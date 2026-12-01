@@ -77,6 +77,25 @@ internal static class LazyHelperPolicyTests
             out mEnabled, out sEnabled, out migrated);
         Check(!migrated && !mEnabled, "explicit master=false is respected and does not re-migrate");
 
+        // 4. Task & activity Mission claimability checks
+        Check(LazyHelperPolicy.IsTaskClaimable(finishStatus: false, taskRunning: false),
+            "completed and unclaimed BaseTaskData (_FinishStatus=false, TaskRunning=false) is claimable");
+        Check(!LazyHelperPolicy.IsTaskClaimable(finishStatus: true, taskRunning: false),
+            "already claimed BaseTaskData (_FinishStatus=true) is rejected");
+        Check(!LazyHelperPolicy.IsTaskClaimable(finishStatus: false, taskRunning: true),
+            "in-progress BaseTaskData (TaskRunning=true) is rejected");
+        Check(!LazyHelperPolicy.IsTaskClaimable(finishStatus: true, taskRunning: true),
+            "both flags true BaseTaskData is rejected");
+
+        Check(LazyHelperPolicy.IsMissionClaimable(finishStatus: false, status: 2, achieveProgress: 1, taskTarget: 1),
+            "MissionData with Status=2 and !finishStatus is claimable");
+        Check(LazyHelperPolicy.IsMissionClaimable(finishStatus: false, status: 1, achieveProgress: 3, taskTarget: 3),
+            "MissionData reaching TaskTarget without Status=3 is claimable");
+        Check(!LazyHelperPolicy.IsMissionClaimable(finishStatus: true, status: 3, achieveProgress: 1, taskTarget: 1),
+            "claimed MissionData (_FinishStatus=true / Status=3) is rejected");
+        Check(!LazyHelperPolicy.IsMissionClaimable(finishStatus: false, status: 1, achieveProgress: 0, taskTarget: 1),
+            "incomplete MissionData (Status=1, 0/1) is rejected");
+
         Console.WriteLine($"LazyHelperPolicyTests: {_checks} checks, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
     }

@@ -58,6 +58,24 @@ internal static class LazyHelperPolicy
                    chest.OwnedCount);
     }
 
+    /// <summary>
+    /// BaseTaskData._FinishStatus == true means already claimed; TaskRunning == true means still in progress.
+    /// </summary>
+    internal static bool IsTaskClaimable(bool finishStatus, bool taskRunning)
+    {
+        return !finishStatus && !taskRunning;
+    }
+
+    /// <summary>
+    /// Matches UI.ActivityBingoPanel::CanClaimTask for MissionData: Status 3 is claimed,
+    /// Status 2 or AchieveProgress >= TaskTarget is ready to claim.
+    /// </summary>
+    internal static bool IsMissionClaimable(bool finishStatus, int status, int achieveProgress, int taskTarget)
+    {
+        if (finishStatus) return false;
+        return status == 2 || (taskTarget > 0 && achieveProgress >= taskTarget);
+    }
+
     internal static int ComputeChestOpenBatch(int ownedCount, int useMax)
     {
         if (ownedCount <= 0) return 0;

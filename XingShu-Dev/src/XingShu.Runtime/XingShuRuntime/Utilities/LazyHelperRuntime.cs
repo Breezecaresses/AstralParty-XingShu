@@ -303,6 +303,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                 else
                 {
                     AddLog("已领取：" + _activeClaimLabel);
+                    _cooldownUntil[_activeClaimLabel] = Time.realtimeSinceStartup + 6f;
                     if (_activeClaimLabel.StartsWith("开箱", StringComparison.Ordinal))
                     {
                         _chestFailures = 0;
@@ -512,6 +513,16 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
         return true;
     }
 
+    private static bool IsTaskClaimable(BaseTaskData t)
+    {
+        if (t == null) return false;
+        if (t is MissionData md)
+        {
+            return LazyHelperPolicy.IsMissionClaimable(md._FinishStatus, md.Status, md.AchieveProgress, md.TaskTarget);
+        }
+        return LazyHelperPolicy.IsTaskClaimable(t._FinishStatus, t.TaskRunning);
+    }
+
     private bool TryDispatchTaskClaim(GameLogicManager logic)
     {
         var task = logic.task;
@@ -522,7 +533,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                 foreach (var kv in task.taskDataDict)
                 {
                     var t = kv.Value;
-                    if (t == null || t._Config == null || !t._FinishStatus || !t.TaskRunning) continue;
+                    if (t == null || t._Config == null || !IsTaskClaimable(t)) continue;
                     string ck = "任务(日常)#" + t._Config.Id;
                     if (IsCoolingDown(ck)) continue;
                     BeginClaim(ck, task.RequestTaskRewardC2S(t._Config.Id, 1));
@@ -531,14 +542,24 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
             }
             if (task.weekTaskDataDict != null)
             {
-                foreach (var kv in task.weekTaskDataDict)
+                int liveness = logic.bag != null ? logic.bag.GetItemCount(52) : 0;
+                int maxWeeklyProgress = 0;
+                var wpList = StaticConfigure.Task?.WeeklyProgresss;
+                if (wpList != null && wpList.Count > 0)
                 {
-                    var t = kv.Value;
-                    if (t == null || t._Config == null || !t._FinishStatus || !t.TaskRunning) continue;
-                    string ck = "周常#" + t._Config.Id;
-                    if (IsCoolingDown(ck)) continue;
-                    BeginClaim(ck, task.RequestTaskRewardC2S(t._Config.Id, 2));
-                    return true;
+                    maxWeeklyProgress = wpList[wpList.Count - 1].Progress;
+                }
+                if (maxWeeklyProgress <= 0 || liveness < maxWeeklyProgress)
+                {
+                    foreach (var kv in task.weekTaskDataDict)
+                    {
+                        var t = kv.Value;
+                        if (t == null || t._Config == null || !IsTaskClaimable(t)) continue;
+                        string ck = "周常#" + t._Config.Id;
+                        if (IsCoolingDown(ck)) continue;
+                        BeginClaim(ck, task.RequestTaskRewardC2S(t._Config.Id, 2));
+                        return true;
+                    }
                 }
             }
             if (task.achieveDataDict != null)
@@ -546,7 +567,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                 foreach (var kv in task.achieveDataDict)
                 {
                     var t = kv.Value;
-                    if (t == null || t._Config == null || !t._FinishStatus || !t.TaskRunning) continue;
+                    if (t == null || t._Config == null || !IsTaskClaimable(t)) continue;
                     string ck = "成就#" + t._Config.Id;
                     if (IsCoolingDown(ck)) continue;
                     BeginClaim(ck, task.RequestTaskRewardC2S(t._Config.Id, 3));
@@ -575,7 +596,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                     for (int i = 0; i < list.Count; i++)
                     {
                         var t = list[i];
-                        if (t == null || t._Config == null || !t._FinishStatus || !t.TaskRunning) continue;
+                        if (t == null || t._Config == null || !IsTaskClaimable(t)) continue;
                         string ck = "七日任务#" + t._Config.Id;
                         if (IsCoolingDown(ck)) continue;
                         BeginClaim(ck, task.RequestTaskRewardC2S(t._Config.Id, 5));
@@ -613,7 +634,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                 foreach (var kv in bpData.taskDataDict)
                 {
                     var t = kv.Value;
-                    if (t == null || !t._FinishStatus || !t.TaskRunning) continue;
+                    if (!IsTaskClaimable(t)) continue;
                     int id = t._Id;
                     string ck = "通行证任务#" + id;
                     if (IsCoolingDown(ck)) continue;
@@ -681,8 +702,40 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
         return true;
     }
 
+    private static List<int> CollectActiveActivityIds(GameLogicManager logic)
+    {
+        var ids = new List<int>();
+        var seen = new HashSet<int>();
+        if (logic.activity?.activityDict != null)
+        {
+            foreach (var kv in logic.activity.activityDict)
+            {
+                if (seen.Add(kv.Key)) ids.Add(kv.Key);
+            }
+        }
+        var infoDict = StaticConfigure.Activity?.InfoDict;
+        if (logic.activity != null && infoDict != null)
+        {
+            foreach (var kv in infoDict)
+            {
+                if (kv.Value == null) continue;
+                try
+                {
+                    if (logic.activity.AdjustActivity(kv.Value) && seen.Add(kv.Key))
+                    {
+                        ids.Add(kv.Key);
+                    }
+                }
+                catch { }
+            }
+        }
+        return ids;
+    }
+
     private bool TryDispatchActivityAndSignInClaim(GameLogicManager logic)
     {
+        List<int> activeActIds = CollectActiveActivityIds(logic);
+
         var signIn = logic.signIn;
         if (signIn != null)
         {
@@ -696,39 +749,53 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                     return true;
                 }
             }
-            if (logic.activity?.activityDict != null)
+            for (int i = 0; i < activeActIds.Count; i++)
             {
-                foreach (var kv in logic.activity.activityDict)
+                int sid = signIn.GetSignInByActivityId(activeActIds[i]);
+                if (sid > 0 && signIn.GetCanSignInToday(sid))
                 {
-                    int sid = signIn.GetSignInByActivityId(kv.Key);
-                    if (sid > 0 && signIn.GetCanSignInToday(sid))
+                    string ck = "活动签到#" + sid;
+                    if (!IsCoolingDown(ck))
                     {
-                        string ck = "活动签到#" + sid;
-                        if (!IsCoolingDown(ck))
-                        {
-                            BeginClaim(ck, signIn.SignIn(sid));
-                            return true;
-                        }
+                        BeginClaim(ck, signIn.SignIn(sid));
+                        return true;
                     }
                 }
             }
         }
 
-        if (logic.activity?.activityDict != null)
+        if (logic.activity != null)
         {
-            foreach (var kv in logic.activity.activityDict)
+            for (int i = 0; i < activeActIds.Count; i++)
             {
-                int actId = kv.Key;
+                int actId = activeActIds[i];
                 var taskData = logic.activity.GetTaskActivityData(actId);
                 if (taskData?.taskDataDict == null) continue;
-                foreach (var tkv in taskData.taskDataDict)
+                List<int> visibleIds = null;
+                try { visibleIds = taskData.GetTaskId(false); } catch { }
+                if (visibleIds != null)
                 {
-                    var t = tkv.Value;
-                    if (t == null || !t._FinishStatus || !t.TaskRunning || !t.ValidityTime()) continue;
-                    string ck = "活动任务#" + actId + "_" + t._Id;
-                    if (IsCoolingDown(ck)) continue;
-                    BeginClaim(ck, logic.activity.OnRequestTaskReward(actId, t));
-                    return true;
+                    for (int j = 0; j < visibleIds.Count; j++)
+                    {
+                        if (!taskData.taskDataDict.TryGetValue(visibleIds[j], out var t)) continue;
+                        if (!IsTaskClaimable(t) || !t.ValidityTime()) continue;
+                        string ck = "活动任务#" + actId + "_" + t._Id;
+                        if (IsCoolingDown(ck)) continue;
+                        BeginClaim(ck, logic.activity.OnRequestTaskReward(actId, t));
+                        return true;
+                    }
+                }
+                else
+                {
+                    foreach (var tkv in taskData.taskDataDict)
+                    {
+                        var t = tkv.Value;
+                        if (!IsTaskClaimable(t) || !t.ValidityTime()) continue;
+                        string ck = "活动任务#" + actId + "_" + t._Id;
+                        if (IsCoolingDown(ck)) continue;
+                        BeginClaim(ck, logic.activity.OnRequestTaskReward(actId, t));
+                        return true;
+                    }
                 }
             }
         }
