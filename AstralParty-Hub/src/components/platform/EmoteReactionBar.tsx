@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Search, SmilePlus, X } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import {
   ALL_GAME_EMOTES,
@@ -318,12 +318,33 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
             type="button"
             className={`mr-emote-add-btn ${activeEmoteIds.length > 0 ? 'is-active' : ''}`}
             aria-expanded={pickerOpen}
-            aria-label={zh ? '添加角色表情包（支持多选）' : 'Add character stickers'}
-            title={zh ? '可点击叠加多个角色表情，无上限' : 'Add multiple character stickers'}
+            aria-label={zh ? '添加或管理角色表情包（支持多选）' : 'Add character stickers'}
+            title={
+              activeEmoteIds.length > 0
+                ? zh
+                  ? `已回应 ${activeEmoteIds.length} 个角色表情，点击继续添加或取消`
+                  : `${activeEmoteIds.length} stickers reacted · click to add more`
+                : zh
+                  ? '点击选择《吉星派对》角色表情包回应（支持多选）'
+                  : 'React with Astral Party character stickers'
+            }
             onClick={togglePicker}
           >
-            <SmilePlus size={14} />
-            <span>{activeEmoteIds.length > 0 ? (zh ? '加表情 +' : 'Add +') : zh ? '表态 +' : 'React +'}</span>
+            <img
+              src={triggerEmoteSrc}
+              alt=""
+              className="mr-emote-add-sticker"
+            />
+            <span>
+              {activeEmoteIds.length > 0
+                ? zh
+                  ? `加表情 (${activeEmoteIds.length})`
+                  : `Add (${activeEmoteIds.length})`
+                : zh
+                  ? '加表情'
+                  : 'React'}
+            </span>
+            <Plus size={12} />
           </button>
         )}
       </div>

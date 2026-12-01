@@ -205,6 +205,13 @@ npx tauri build -- --locked --offline
 
 ---
 
+## 致谢与灵感来源
+
+- **原作者 [一路走来 (Glyceryl6)](https://github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git)**：星枢「怪物行动可视（`monster-action`）」与「手牌整理（`hand-organizer`）」的功能灵感致谢自原作者 **一路走来** 及其开源项目 `AstralParty-MonsterRoutePreview-Cesium`，由星枢团队独立原生重构并扩展双端与双皮肤体验。
+- **木江**：感谢《吉星派对焚决 v1.3》提供的详尽机制核验，用于全面校正与润色局内数值计算与交互提示。
+
+---
+
 ## 免责声明与授权条款
 
 1. 本项目仅供技术研究、本地测试、模组管理与社区交流学习使用。

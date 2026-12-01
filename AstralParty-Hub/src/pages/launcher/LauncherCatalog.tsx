@@ -18,6 +18,8 @@ import {
   Images,
   Info,
   Layers,
+  LayoutGrid,
+  List,
   MapPin,
   Paintbrush,
   Pin,
@@ -296,7 +298,35 @@ type RailSection = 'installed' | 'discover' | 'local' | 'inspect';
 type SourceFilter = 'all' | 'official' | 'workshop' | 'dropped';
 type InstalledFilter = 'all' | 'enabled' | 'disabled' | 'official' | 'community';
 type StatusFilter = 'all' | 'installed' | 'available';
-type SortMode = 'recommended' | 'name' | 'size_asc' | 'size_desc';
+type SortMode = 'recommended' | 'downloads' | 'reactions' | 'name' | 'size_asc' | 'size_desc';
+
+interface InspirationCredit {
+  author: string;
+  repoName: string;
+  url: string;
+}
+
+const INSPIRATION_CREDITS: Record<string, InspirationCredit> = {
+  'monster-action': {
+    author: '一路走来 (Glyceryl6)',
+    repoName: 'AstralParty-MonsterRoutePreview-Cesium',
+    url: 'https://github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git',
+  },
+  'hand-organizer': {
+    author: '一路走来 (Glyceryl6)',
+    repoName: 'AstralParty-MonsterRoutePreview-Cesium',
+    url: 'https://github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git',
+  },
+};
+
+function resolveInspirationCredit(item: { id: string; slug: string }): InspirationCredit | null {
+  const candidates = [item.id, item.slug];
+  for (const raw of candidates) {
+    const clean = (raw || '').replace(/^xingshu\.launcher\./, '').trim().toLowerCase();
+    if (INSPIRATION_CREDITS[clean]) return INSPIRATION_CREDITS[clean];
+  }
+  return null;
+}
 
 interface UnifiedModItem {
   key: string;
@@ -358,8 +388,25 @@ export function LauncherMods() {
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('recommended');
+  const [discoverLayout, setDiscoverLayout] = useState<'grid' | 'list'>(() => {
+    try {
+      const saved = window.localStorage.getItem('xingshu.launcher.discoverLayout');
+      return saved === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
   const [tagFilter, setTagFilter] = useState<string>('');
   const [searchInput, setSearchInput] = useState('');
+
+  const handleSetDiscoverLayout = (next: 'grid' | 'list') => {
+    setDiscoverLayout(next);
+    try {
+      window.localStorage.setItem('xingshu.launcher.discoverLayout', next);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   // Folder drawer toggle inside left rail
   const [folderEditorOpen, setFolderEditorOpen] = useState(false);
@@ -884,6 +931,16 @@ export function LauncherMods() {
       return true;
     });
 
+    if (sortMode === 'downloads') {
+      return [...list].sort((a, b) => (b.workshopItem?.downloads ?? 0) - (a.workshopItem?.downloads ?? 0));
+    }
+    if (sortMode === 'reactions') {
+      const rx = (it: UnifiedModItem) =>
+        it.workshopItem?.reactionTotal
+        ?? it.workshopItem?.reactions?.reduce((s, r) => s + r.count, 0)
+        ?? 0;
+      return [...list].sort((a, b) => rx(b) - rx(a));
+    }
     if (sortMode === 'name') {
       return [...list].sort((a, b) => a.name.localeCompare(b.name, zh ? 'zh-CN' : 'en'));
     }
@@ -2151,13 +2208,73 @@ export function LauncherMods() {
 
         {railSection === 'discover' && (
           <div className="pcl-mods-stack">
+            <section className="pcl-card pcl-atelier-banner">
+              <div className="pcl-atelier-banner-main">
+                <div className="pcl-atelier-baseline-pill">
+                  <span className="pcl-atelier-dot" />
+                  <span>
+                    {zh
+                      ? `吉星派对 v3.3.0 · 资源 160 · ${officialModules.length} 项官方模块`
+                      : `Astral Party v3.3.0 · Res 160 · ${officialModules.length} Official Modules`}
+                  </span>
+                </div>
+                <h2 className="pcl-atelier-title">
+                  {zh ? '星枢模组工坊' : 'XingShu Mod Workshop'}
+                  <span className="pcl-atelier-title-accent">
+                    {zh ? ' · 桌面直装馆' : ' · Desktop Gallery'}
+                  </span>
+                </h2>
+                <p className="pcl-atelier-subtitle">
+                  {zh
+                    ? '对齐最新星枢网页工坊目录与角色表情表态，无需切换浏览器即可点选表情回应并一键无损装卸。'
+                    : 'Synced with the latest XingShu Web Workshop catalog and character sticker reactions, with one-click verified installs.'}
+                </p>
+              </div>
+              <div className="pcl-atelier-banner-side">
+                <div className="pcl-atelier-kpis pcl-tabular">
+                  <div>
+                    <strong>{unifiedItems.length}</strong>
+                    <span>{zh ? '可用模组' : 'Mods'}</span>
+                  </div>
+                  <div>
+                    <strong>{officialModules.length}</strong>
+                    <span>{zh ? '官方模块' : 'Official'}</span>
+                  </div>
+                  <div>
+                    <strong>{allInstalledCount}</strong>
+                    <span>{zh ? '已安装' : 'Installed'}</span>
+                  </div>
+                </div>
+                <div className="pcl-layout-toggle" role="group" aria-label={zh ? '切换卡片视图' : 'Switch layout'}>
+                  <button
+                    type="button"
+                    className={discoverLayout === 'grid' ? 'is-active' : ''}
+                    onClick={() => handleSetDiscoverLayout('grid')}
+                    title={zh ? '双列卡片视图（对齐网页工坊）' : 'Card Grid View'}
+                  >
+                    <LayoutGrid size={13} />
+                    <span>{zh ? '卡片' : 'Grid'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={discoverLayout === 'list' ? 'is-active' : ''}
+                    onClick={() => handleSetDiscoverLayout('list')}
+                    title={zh ? '紧凑列表视图' : 'Compact List View'}
+                  >
+                    <List size={13} />
+                    <span>{zh ? '列表' : 'List'}</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
             <section className="pcl-card pcl-mod-filter-card">
               <div className="pcl-mod-filter-head">
                 <h2>{zh ? '筛选与搜索 Mod' : 'Search & Filter Mods'}</h2>
                 <span>
                   {zh
-                    ? `共 ${filteredDiscoverItems.length} / ${unifiedItems.length} 项`
-                    : `${filteredDiscoverItems.length} / ${unifiedItems.length} mods`}
+                    ? `当前显示 ${filteredDiscoverItems.length} / ${unifiedItems.length} 项`
+                    : `Showing ${filteredDiscoverItems.length} / ${unifiedItems.length} mods`}
                 </span>
               </div>
 
@@ -2208,6 +2325,8 @@ export function LauncherMods() {
                   <span>{zh ? '排序' : 'Sort'}</span>
                   <select value={sortMode} onChange={(e) => setSortMode(e.target.value as SortMode)}>
                     <option value="recommended">{zh ? '默认推荐' : 'Recommended'}</option>
+                    <option value="downloads">{zh ? '最多下载' : 'Most Downloaded'}</option>
+                    <option value="reactions">{zh ? '最多表态' : 'Most Reacted'}</option>
                     <option value="name">{zh ? '名称 A–Z' : 'Name A–Z'}</option>
                     <option value="size_asc">{zh ? '体积由小到大' : 'Smallest First'}</option>
                     <option value="size_desc">{zh ? '体积由大到小' : 'Largest First'}</option>
@@ -2277,9 +2396,10 @@ export function LauncherMods() {
                   </button>
                 </div>
               ) : (
-                <div className="pcl-mod-rows">
+                <div className={`pcl-mod-rows ${discoverLayout === 'grid' ? 'is-grid' : 'is-list'}`}>
                   {filteredDiscoverItems.map((item, idx) => {
                     const ws = item.workshopItem;
+                    const inspiration = resolveInspirationCredit(item);
                     const reactionTotal = ws?.reactionTotal
                       ?? ws?.reactions?.reduce((sum, entry) => sum + entry.count, 0)
                       ?? 0;
@@ -2346,6 +2466,20 @@ export function LauncherMods() {
                               </span>
                             ))}
                             {item.version && <span className="pcl-mod-tag-pill pcl-tabular">v{item.version}</span>}
+                            {inspiration && (
+                              <button
+                                type="button"
+                                className="pcl-inspiration-chip"
+                                title={`${zh ? '点击打开灵感来源仓库' : 'Open inspiration repo'}: ${inspiration.url}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void openExternalUrl(inspiration.url);
+                                }}
+                              >
+                                <span>{zh ? `灵感致谢 · ${inspiration.author}` : `Inspired by ${inspiration.author}`}</span>
+                                <ExternalLink size={11} />
+                              </button>
+                            )}
                           </div>
                           {activeProgressFor(item) && (
                             <div className="pcl-mod-inline-progress">
@@ -2653,6 +2787,23 @@ export function LauncherMods() {
                       <code>{detailItem.targetInfo}</code>
                     </div>
                   )}
+                  {(() => {
+                    const credit = resolveInspirationCredit(detailItem);
+                    if (!credit) return null;
+                    return (
+                      <div className="is-full">
+                        <small>{zh ? '灵感来源与原作者致谢' : 'Inspiration & Original Author'}</small>
+                        <button
+                          type="button"
+                          className="pcl-inspiration-link"
+                          onClick={() => void openExternalUrl(credit.url)}
+                        >
+                          <span>{credit.author} · {credit.repoName}</span>
+                          <ExternalLink size={12} />
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {hasMultipleVersions && (

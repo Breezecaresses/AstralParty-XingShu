@@ -205,6 +205,13 @@ npx tauri build -- --locked --offline
 
 ---
 
+## Acknowledgments & Inspiration
+
+- **[一路走来 (Glyceryl6)](https://github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git)**: Inspiration and original community work for monster route preview (`AstralParty-MonsterRoutePreview-Cesium`) and hand-card filter/merge workflows. XingShu's `monster-action` and `hand-organizer` modules are clean-room native C# implementations inspired by these ideas.
+- **木江**: *Astral Party Mechanics Guide (《吉星派对焚决 v1.3》)*, used to cross-verify combat math, chip synergies, and in-game tip wording.
+
+---
+
 ## Disclaimer & License
 
 1. Intended strictly for technical research, local testing, mod management, and community tooling.
