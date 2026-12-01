@@ -484,6 +484,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                 following: kind === 'follow' ? res.active : Boolean(prev.viewerState?.following),
                 bookmarked: kind === 'bookmark' ? res.active : Boolean(prev.viewerState?.bookmarked),
                 viewerEmoteId: prev.viewerState?.viewerEmoteId ?? null,
+                viewerEmoteIds: prev.viewerState?.viewerEmoteIds ?? [],
                 isOwner: Boolean(prev.viewerState?.isOwner),
               },
             }
@@ -1027,6 +1028,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
               reactions={item.reactions}
               reactionTotal={item.reactionTotal}
               viewerEmoteId={item.viewerState?.viewerEmoteId}
+              viewerEmoteIds={item.viewerState?.viewerEmoteIds}
               mode="detail"
               onUpdated={(next) =>
                 setItem((prev) =>
@@ -1039,6 +1041,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                           following: Boolean(prev.viewerState?.following),
                           bookmarked: Boolean(prev.viewerState?.bookmarked),
                           viewerEmoteId: next.viewerEmoteId,
+                          viewerEmoteIds: next.viewerEmoteIds ?? (next.viewerEmoteId ? [next.viewerEmoteId] : []),
                           isOwner: Boolean(prev.viewerState?.isOwner),
                         },
                       }

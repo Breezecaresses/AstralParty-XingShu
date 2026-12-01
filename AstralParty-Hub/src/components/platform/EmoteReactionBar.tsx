@@ -20,6 +20,7 @@ export interface EmoteReactionUpdate {
   reactions: WorkshopReactionCount[];
   reactionTotal: number;
   viewerEmoteId: string | null;
+  viewerEmoteIds?: string[];
 }
 
 interface EmoteReactionBarProps {
@@ -27,6 +28,7 @@ interface EmoteReactionBarProps {
   reactions?: WorkshopReactionCount[];
   reactionTotal?: number;
   viewerEmoteId?: string | null;
+  viewerEmoteIds?: string[];
   mode: 'card' | 'detail';
   onUpdated?: (next: EmoteReactionUpdate) => void;
 }
@@ -35,6 +37,7 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
   modId,
   reactions = [],
   viewerEmoteId,
+  viewerEmoteIds,
   mode,
   onUpdated,
 }) => {
@@ -59,7 +62,17 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
     suppressUntil: 0,
   });
 
-  const activeEmoteId = platform.reactions[modId] ?? viewerEmoteId ?? null;
+  const activeEmoteIds = useMemo(() => {
+    const fromSnap = platform.reactionsMulti[modId];
+    if (fromSnap && fromSnap.length > 0) return fromSnap;
+    const singleSnap = platform.reactions[modId];
+    if (singleSnap) return [singleSnap];
+    if (viewerEmoteIds && viewerEmoteIds.length > 0) return viewerEmoteIds;
+    return viewerEmoteId ? [viewerEmoteId] : [];
+  }, [platform.reactionsMulti, platform.reactions, modId, viewerEmoteIds, viewerEmoteId]);
+
+  const activeEmoteSet = useMemo(() => new Set(activeEmoteIds), [activeEmoteIds]);
+  const activeEmoteId = activeEmoteIds[0] ?? null;
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -88,13 +101,17 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
 
   const displayedPills = useMemo(() => {
     const base = [...reactions];
-    if (activeEmoteId && !base.some((r) => r.emoteId === activeEmoteId)) {
-      base.unshift({ emoteId: activeEmoteId, count: 1 });
+    const existingIds = new Set(base.map((r) => r.emoteId));
+    for (const eid of activeEmoteIds) {
+      if (!existingIds.has(eid)) {
+        base.unshift({ emoteId: eid, count: 1 });
+        existingIds.add(eid);
+      }
     }
-    return mode === 'card' ? base.slice(0, 6) : base.slice(0, 14);
-  }, [reactions, activeEmoteId, mode]);
+    return base;
+  }, [reactions, activeEmoteIds]);
 
-  const hiddenCount = Math.max(0, reactions.length - displayedPills.length);
+  const hiddenCount = 0;
 
   const visibleEmotes = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -123,7 +140,7 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
 
   const triggerReaction = async (
     emoteId: string,
-    action: 'toggle' | 'set' | 'remove' = 'toggle',
+    action: 'toggle' | 'set' | 'remove' | 'clear' = 'toggle',
     closeAfter = false,
   ) => {
     if (busy) return;
@@ -135,6 +152,7 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
         reactions: res.reactions,
         reactionTotal: res.reactionTotal,
         viewerEmoteId: res.viewerEmoteId,
+        viewerEmoteIds: res.viewerEmoteIds,
       });
       if (closeAfter) setPickerOpen(false);
     } catch (err) {
@@ -172,7 +190,7 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
     >
       {displayedPills.map((item) => {
         const meta = findEmoteMeta(item.emoteId);
-        const isMine = activeEmoteId === item.emoteId;
+        const isMine = activeEmoteSet.has(item.emoteId);
         const label = meta
           ? `${zh ? meta.characterName : meta.characterEnName} · ${meta.name}`
           : item.emoteId;
@@ -184,8 +202,8 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
             className={`mr-emote-pill ${isMine ? 'is-active' : ''}`}
             title={
               isMine
-                ? `${label}（${zh ? '再次点击取消回应' : 'Click to remove'}）`
-                : `${label}（${zh ? '点击切换引用此角色表情' : 'Click to react with this sticker'}）`
+                ? `${label}（${zh ? '再次点击取消此表情回应' : 'Click to remove this sticker'}）`
+                : `${label}（${zh ? '点击叠加此角色表情回应' : 'Click to add this sticker'}）`
             }
             onClick={(e) => {
               e.preventDefault();
@@ -208,37 +226,47 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
       {mode === 'detail' ? (
         <button
           type="button"
-          className={`mr-emote-trigger-btn ${activeEmoteId ? 'is-active' : ''}`}
+          className={`mr-emote-trigger-btn ${activeEmoteIds.length > 0 ? 'is-active' : ''}`}
           aria-expanded={pickerOpen}
-          aria-label={zh ? '选择或切换角色表情包回应' : 'Choose character sticker reaction'}
+          aria-label={zh ? '添加或管理角色表情包回应（支持多选）' : 'Add character sticker reactions'}
           title={
-            activeMeta
-              ? `${zh ? '当前回应' : 'Your reaction'}: ${zh ? activeMeta.characterName : activeMeta.characterEnName} · ${activeMeta.name}`
+            activeEmoteIds.length > 0
+              ? zh
+                ? `已回应 ${activeEmoteIds.length} 个表情，点击继续添加或取消`
+                : `${activeEmoteIds.length} stickers reacted · click to add more`
               : zh
-                ? '使用游戏内角色表情包回应'
-                : 'React with Astral Party sticker'
+                ? '使用游戏内角色表情包回应（支持多选）'
+                : 'React with Astral Party stickers'
           }
           onClick={togglePicker}
         >
           <img
             src={triggerEmoteSrc}
             alt=""
-            className={activeEmoteId ? 'is-selected-sticker' : 'is-default-sticker'}
+            className={activeEmoteIds.length > 0 ? 'is-selected-sticker' : 'is-default-sticker'}
           />
-          <span>{activeEmoteId ? (zh ? '切换表情' : 'Switch') : zh ? '表情回应' : 'React'}</span>
+          <span>
+            {activeEmoteIds.length > 0
+              ? zh
+                ? `加表情 (${activeEmoteIds.length})`
+                : `Add (${activeEmoteIds.length})`
+              : zh
+                ? '表情回应'
+                : 'React'}
+          </span>
           <Plus size={13} />
         </button>
       ) : (
         <button
           type="button"
-          className={`mr-emote-add-btn ${activeEmoteId ? 'is-active' : ''}`}
+          className={`mr-emote-add-btn ${activeEmoteIds.length > 0 ? 'is-active' : ''}`}
           aria-expanded={pickerOpen}
-          aria-label={zh ? '引用角色表情包' : 'Pick character sticker'}
-          title={zh ? '使用游戏内角色表情包表态或切换引用' : 'React / switch character sticker'}
+          aria-label={zh ? '添加角色表情包（支持多选）' : 'Add character stickers'}
+          title={zh ? '可点击叠加多个角色表情，无上限' : 'Add multiple character stickers'}
           onClick={togglePicker}
         >
           <SmilePlus size={14} />
-          <span>{activeEmoteId ? (zh ? '换表情' : 'Switch') : zh ? '表态' : 'React'}</span>
+          <span>{activeEmoteIds.length > 0 ? (zh ? '加表情 +' : 'Add +') : zh ? '表态 +' : 'React +'}</span>
         </button>
       )}
 
@@ -395,7 +423,7 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
               </div>
             ) : (
               visibleEmotes.map((em, idx) => {
-                const isSelected = activeEmoteId === em.id;
+                const isSelected = activeEmoteSet.has(em.id);
                 const charDisplay = zh ? em.characterName : em.characterEnName;
                 return (
                   <button
@@ -404,7 +432,7 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
                     disabled={busy}
                     className={`mr-emote-option ${isSelected ? 'is-active' : ''}`}
                     title={`${charDisplay} · ${em.name}`}
-                    onClick={() => void triggerReaction(em.id, 'toggle', true)}
+                    onClick={() => void triggerReaction(em.id, 'toggle', false)}
                   >
                     <img
                       src={emoteImageUrl(em.id)}
@@ -423,23 +451,27 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
             )}
           </div>
 
-          {activeEmoteId && (
+          {activeEmoteIds.length > 0 && (
             <div className="mr-emote-pop-foot">
               <span className="mr-emote-current-label">
-                <img src={emoteImageUrl(activeEmoteId)} alt="" />
+                {activeEmoteId && <img src={emoteImageUrl(activeEmoteId)} alt="" />}
                 <span>
-                  {activeMeta
-                    ? `${zh ? activeMeta.characterName : activeMeta.characterEnName} · ${activeMeta.name}`
-                    : activeEmoteId}
+                  {activeEmoteIds.length > 1
+                    ? zh
+                      ? `已选 ${activeEmoteIds.length} 个表情（支持无限叠加）`
+                      : `${activeEmoteIds.length} stickers selected`
+                    : activeMeta
+                      ? `${zh ? activeMeta.characterName : activeMeta.characterEnName} · ${activeMeta.name}`
+                      : activeEmoteId}
                 </span>
               </span>
               <button
                 type="button"
                 disabled={busy}
                 className="mr-emote-clear-btn"
-                onClick={() => void triggerReaction(activeEmoteId, 'remove', true)}
+                onClick={() => void triggerReaction('', 'clear', false)}
               >
-                {zh ? '取消当前引用' : 'Remove'}
+                {activeEmoteIds.length > 1 ? (zh ? '清空全部' : 'Clear all') : zh ? '取消引用' : 'Remove'}
               </button>
             </div>
           )}

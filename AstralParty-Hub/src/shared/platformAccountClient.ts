@@ -76,6 +76,7 @@ export interface PlatformAccountSnapshot {
   follows: string[];
   bookmarks: string[];
   reactions: Record<string, string>;
+  reactionsMulti: Record<string, string[]>;
   collections: PlatformCollection[];
   savedAccounts: PlatformSavedAccount[];
   authModalMode: 'login' | 'register' | null;
@@ -161,16 +162,44 @@ function getOrCreateGuestReactionId(): string {
   }
 }
 
-function loadGuestReactions(): Record<string, string> {
+function normalizeReactionsMulti(
+  multi?: Record<string, string[]> | null,
+  legacy?: Record<string, string> | null,
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (multi && typeof multi === 'object') {
+    for (const [k, arr] of Object.entries(multi)) {
+      if (Array.isArray(arr)) {
+        const clean = arr.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+        if (clean.length) out[k] = clean;
+      }
+    }
+  }
+  if (legacy && typeof legacy === 'object') {
+    for (const [k, v] of Object.entries(legacy)) {
+      if (typeof v === 'string' && v.trim() && !out[k]?.length) {
+        out[k] = [v.trim()];
+      }
+    }
+  }
+  return out;
+}
+
+function loadGuestReactionsMulti(): Record<string, string[]> {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return {};
     const raw = window.localStorage.getItem(GUEST_REACTIONS_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const out: Record<string, string> = {};
+    const out: Record<string, string[]> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof v === 'string' && v.trim()) out[k] = v.trim();
+      if (Array.isArray(v)) {
+        const clean = v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+        if (clean.length) out[k] = clean;
+      } else if (typeof v === 'string' && v.trim()) {
+        out[k] = [v.trim()];
+      }
     }
     return out;
   } catch {
@@ -178,7 +207,15 @@ function loadGuestReactions(): Record<string, string> {
   }
 }
 
-function saveGuestReactions(map: Record<string, string>): void {
+function multiToLegacyReactions(multi: Record<string, string[]>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, arr] of Object.entries(multi)) {
+    if (arr.length) out[k] = arr[0];
+  }
+  return out;
+}
+
+function saveGuestReactionsMulti(map: Record<string, string[]>): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.setItem(GUEST_REACTIONS_KEY, JSON.stringify(map));
@@ -187,6 +224,8 @@ function saveGuestReactions(map: Record<string, string>): void {
   }
 }
 
+const initialGuestMulti = readStorage(TOKEN_STORAGE_KEY) ? {} : loadGuestReactionsMulti();
+
 let snapshot: PlatformAccountSnapshot = {
   loaded: false,
   token: readStorage(TOKEN_STORAGE_KEY),
@@ -194,7 +233,8 @@ let snapshot: PlatformAccountSnapshot = {
   gameBindings: [],
   follows: [],
   bookmarks: [],
-  reactions: readStorage(TOKEN_STORAGE_KEY) ? {} : loadGuestReactions(),
+  reactions: multiToLegacyReactions(initialGuestMulti),
+  reactionsMulti: initialGuestMulti,
   collections: [],
   savedAccounts: loadSavedAccounts(),
   authModalMode: null,
@@ -320,6 +360,7 @@ interface AuthSessionPayload {
   follows?: string[];
   bookmarks?: string[];
   reactions?: Record<string, string>;
+  reactionsMulti?: Record<string, string[]>;
   collections?: PlatformCollection[];
 }
 
@@ -327,6 +368,7 @@ function applySessionPayload(payload: AuthSessionPayload, overrideToken?: string
   const token = overrideToken || payload.token || snapshot.token;
   if (token) writeStorage(TOKEN_STORAGE_KEY, token);
   const saved = upsertSavedAccount(payload.user, token);
+  const multi = normalizeReactionsMulti(payload.reactionsMulti, payload.reactions);
   emitSnapshot({
     loaded: true,
     token,
@@ -334,7 +376,8 @@ function applySessionPayload(payload: AuthSessionPayload, overrideToken?: string
     gameBindings: payload.gameBindings || [],
     follows: payload.follows || [],
     bookmarks: payload.bookmarks || [],
-    reactions: payload.reactions || {},
+    reactions: payload.reactions || multiToLegacyReactions(multi),
+    reactionsMulti: multi,
     collections: payload.collections || [],
     savedAccounts: saved,
   });
@@ -346,7 +389,18 @@ export async function refreshPlatformAccount(): Promise<PlatformAccountSnapshot>
   if (inflightRefresh) return inflightRefresh;
   const currentToken = readStorage(TOKEN_STORAGE_KEY);
   if (!currentToken) {
-    emitSnapshot({ loaded: true, token: '', user: null, gameBindings: [], follows: [], bookmarks: [], reactions: loadGuestReactions(), collections: [] });
+    const guestMulti = loadGuestReactionsMulti();
+    emitSnapshot({
+      loaded: true,
+      token: '',
+      user: null,
+      gameBindings: [],
+      follows: [],
+      bookmarks: [],
+      reactions: multiToLegacyReactions(guestMulti),
+      reactionsMulti: guestMulti,
+      collections: [],
+    });
     return snapshot;
   }
 
@@ -358,6 +412,7 @@ export async function refreshPlatformAccount(): Promise<PlatformAccountSnapshot>
       const status = (err as { status?: number })?.status;
       if (status === 401 || status === 403) {
         writeStorage(TOKEN_STORAGE_KEY, '');
+        const guestMulti = loadGuestReactionsMulti();
         emitSnapshot({
           loaded: true,
           token: '',
@@ -365,7 +420,8 @@ export async function refreshPlatformAccount(): Promise<PlatformAccountSnapshot>
           gameBindings: [],
           follows: [],
           bookmarks: [],
-          reactions: {},
+          reactions: multiToLegacyReactions(guestMulti),
+          reactionsMulti: guestMulti,
           collections: [],
         });
       } else {
@@ -430,6 +486,7 @@ export async function logoutPlatformAccount(): Promise<void> {
     ? snapshot.savedAccounts.filter((item) => item.user.id !== curUserId)
     : snapshot.savedAccounts;
   saveSavedAccounts(nextSaved);
+  const guestMulti = loadGuestReactionsMulti();
   emitSnapshot({
     loaded: true,
     token: '',
@@ -437,7 +494,8 @@ export async function logoutPlatformAccount(): Promise<void> {
     gameBindings: [],
     follows: [],
     bookmarks: [],
-    reactions: {},
+    reactions: multiToLegacyReactions(guestMulti),
+    reactionsMulti: guestMulti,
     collections: [],
     savedAccounts: nextSaved,
   });
@@ -761,10 +819,11 @@ export async function deleteWorkshopProject(modIdOrSlug: string): Promise<void> 
 export async function setPlatformModReaction(
   modId: string,
   emoteId: string,
-  action: 'toggle' | 'set' | 'remove' = 'toggle',
+  action: 'toggle' | 'set' | 'remove' | 'clear' = 'toggle',
 ): Promise<{
   modId: string;
   viewerEmoteId: string | null;
+  viewerEmoteIds: string[];
   reactions: WorkshopReactionCount[];
   reactionTotal: number;
 }> {
@@ -776,27 +835,38 @@ export async function setPlatformModReaction(
   const data = await apiJson<{
     modId: string;
     viewerEmoteId: string | null;
+    viewerEmoteIds?: string[];
     reactions: WorkshopReactionCount[];
     reactionTotal: number;
     userReactions?: Record<string, string>;
+    userReactionsMulti?: Record<string, string[]>;
   }>('/api/platform/reactions/set', {
     method: 'POST',
     token: isGuest ? '' : undefined,
     body: payload,
   });
-  if (data.userReactions) {
-    if (isGuest) saveGuestReactions(data.userReactions);
-    emitSnapshot({ reactions: data.userReactions });
-  } else {
-    const nextMap = { ...snapshot.reactions };
-    if (data.viewerEmoteId) nextMap[data.modId] = data.viewerEmoteId;
-    else delete nextMap[data.modId];
-    if (isGuest) saveGuestReactions(nextMap);
-    emitSnapshot({ reactions: nextMap });
-  }
+  const viewerIds = Array.isArray(data.viewerEmoteIds)
+    ? data.viewerEmoteIds
+    : data.viewerEmoteId
+      ? [data.viewerEmoteId]
+      : [];
+  const nextMulti = data.userReactionsMulti
+    ? normalizeReactionsMulti(data.userReactionsMulti, data.userReactions)
+    : (() => {
+        const copy = { ...snapshot.reactionsMulti };
+        if (viewerIds.length) copy[data.modId] = viewerIds;
+        else delete copy[data.modId];
+        return copy;
+      })();
+  if (isGuest) saveGuestReactionsMulti(nextMulti);
+  emitSnapshot({
+    reactions: data.userReactions || multiToLegacyReactions(nextMulti),
+    reactionsMulti: nextMulti,
+  });
   return {
     modId: data.modId,
-    viewerEmoteId: data.viewerEmoteId ?? null,
+    viewerEmoteId: viewerIds[0] ?? data.viewerEmoteId ?? null,
+    viewerEmoteIds: viewerIds,
     reactions: data.reactions || [],
     reactionTotal: Number(data.reactionTotal || 0),
   };

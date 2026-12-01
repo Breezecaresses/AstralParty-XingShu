@@ -57,6 +57,7 @@ export interface WorkshopModViewerState {
   following: boolean;
   bookmarked: boolean;
   viewerEmoteId?: string | null;
+  viewerEmoteIds?: string[];
   isOwner: boolean;
 }
 

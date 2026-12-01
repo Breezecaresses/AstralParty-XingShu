@@ -1317,8 +1317,10 @@ export function LauncherMods() {
       reactions: NonNullable<WorkshopModItem['reactions']>;
       reactionTotal: number;
       viewerEmoteId: string | null;
+      viewerEmoteIds?: string[];
     },
   ) => {
+    const nextIds = next.viewerEmoteIds ?? (next.viewerEmoteId ? [next.viewerEmoteId] : []);
     setDetailFull((prev) =>
       prev && prev.id === targetId
         ? {
@@ -1330,6 +1332,7 @@ export function LauncherMods() {
               bookmarked: prev.viewerState?.bookmarked ?? false,
               isOwner: prev.viewerState?.isOwner ?? false,
               viewerEmoteId: next.viewerEmoteId,
+              viewerEmoteIds: nextIds,
             },
           }
         : prev,
@@ -1342,12 +1345,13 @@ export function LauncherMods() {
               reactions: next.reactions,
               reactionTotal: next.reactionTotal,
               viewerState: w.viewerState
-                ? { ...w.viewerState, viewerEmoteId: next.viewerEmoteId }
+                ? { ...w.viewerState, viewerEmoteId: next.viewerEmoteId, viewerEmoteIds: nextIds }
                 : {
                     following: false,
                     bookmarked: false,
                     isOwner: false,
                     viewerEmoteId: next.viewerEmoteId,
+                    viewerEmoteIds: nextIds,
                   },
             }
           : w,
@@ -2372,6 +2376,7 @@ export function LauncherMods() {
                                 reactions={ws.reactions}
                                 reactionTotal={ws.reactionTotal}
                                 viewerEmoteId={ws.viewerState?.viewerEmoteId}
+                                viewerEmoteIds={ws.viewerState?.viewerEmoteIds}
                                 mode="card"
                                 onUpdated={(next) => handleReactionUpdated(ws.id, next)}
                               />
@@ -2581,6 +2586,7 @@ export function LauncherMods() {
                       reactions={activeReactions}
                       reactionTotal={activeReactionTotal}
                       viewerEmoteId={detailWs.viewerState?.viewerEmoteId}
+                      viewerEmoteIds={detailWs.viewerState?.viewerEmoteIds}
                       mode="detail"
                       onUpdated={(next) => handleReactionUpdated(detailWs.id, next)}
                     />

@@ -304,7 +304,11 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               reactions: next.reactions,
               reactionTotal: next.reactionTotal,
               viewerState: row.viewerState
-                ? { ...row.viewerState, viewerEmoteId: next.viewerEmoteId }
+                ? {
+                    ...row.viewerState,
+                    viewerEmoteId: next.viewerEmoteId,
+                    viewerEmoteIds: next.viewerEmoteIds ?? (next.viewerEmoteId ? [next.viewerEmoteId] : []),
+                  }
                 : undefined,
             }
           : row,
@@ -590,6 +594,7 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
                           reactions={mod.reactions}
                           reactionTotal={mod.reactionTotal}
                           viewerEmoteId={mod.viewerState?.viewerEmoteId}
+                          viewerEmoteIds={mod.viewerState?.viewerEmoteIds}
                           mode="card"
                           onUpdated={(next) => handleReactionUpdated(mod.id, next)}
                         />
@@ -1018,6 +1023,7 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
                         reactions={item.reactions}
                         reactionTotal={item.reactionTotal}
                         viewerEmoteId={item.viewerState?.viewerEmoteId}
+                        viewerEmoteIds={item.viewerState?.viewerEmoteIds}
                         mode="card"
                         onUpdated={(next) => handleReactionUpdated(item.id, next)}
                       />
