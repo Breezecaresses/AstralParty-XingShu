@@ -11,6 +11,8 @@ import {
   LayoutDashboard,
   LayoutGrid,
   List,
+  Pause,
+  Play,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -113,6 +115,9 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
 
   // 3D WAAPI Showcase Deck state
   const [deckIndex, setDeckIndex] = useState(0);
+  const [deckAutoPlay, setDeckAutoPlay] = useState(true);
+  const showcaseWrapRef = useRef<HTMLDivElement | null>(null);
+  const deckHoverRef = useRef(false);
   const deckRefs = useRef<Array<HTMLDivElement | null>>([]);
   const activeAnimsRef = useRef<Animation[]>([]);
   const suppressCardClickUntilRef = useRef(0);
@@ -274,6 +279,17 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
     },
     [cancelDeckAnims, deckIndex, featuredMods.length, fxEnabled],
   );
+
+  // Auto-flip showcase deck every 5s (pauses on hover, open emote picker, drag, or hidden tab)
+  useEffect(() => {
+    if (!deckAutoPlay || featuredMods.length <= 1) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden || deckHoverRef.current || dragOriginRef.current.down) return;
+      if (showcaseWrapRef.current?.querySelector('.mr-emote-bar.is-open')) return;
+      turnDeck(deckIndex + 1, 'next');
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [deckAutoPlay, deckIndex, featuredMods.length, turnDeck]);
 
   // Keyboard shortcuts: '/' searches, Left/Right turns showcase deck
   useEffect(() => {
@@ -515,7 +531,16 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
         </div>
 
         {/* Hero Right: GPU Zero-Lag WAAPI 3D Page-Flip Showcase Deck */}
-        <div className="at-showcase-wrap">
+        <div
+          ref={showcaseWrapRef}
+          className="at-showcase-wrap"
+          onMouseEnter={() => {
+            deckHoverRef.current = true;
+          }}
+          onMouseLeave={() => {
+            deckHoverRef.current = false;
+          }}
+        >
           <div
             className="at-deck-stage"
             data-cursor="drag"
@@ -651,6 +676,25 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="at-circle-btn"
+                title={
+                  deckAutoPlay
+                    ? zh
+                      ? '暂停自动翻页'
+                      : 'Pause auto-flip'
+                    : zh
+                      ? '开启自动翻页'
+                      : 'Resume auto-flip'
+                }
+                aria-label={deckAutoPlay ? (zh ? '暂停自动翻页' : 'Pause auto-flip') : zh ? '开启自动翻页' : 'Resume auto-flip'}
+                aria-pressed={deckAutoPlay}
+                data-cursor="action"
+                onClick={() => setDeckAutoPlay((v) => !v)}
+              >
+                {deckAutoPlay ? <Pause size={13} /> : <Play size={13} />}
+              </button>
               <button
                 type="button"
                 className="at-circle-btn"
