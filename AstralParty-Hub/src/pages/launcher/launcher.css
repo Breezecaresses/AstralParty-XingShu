@@ -3744,6 +3744,39 @@
   color: #93c5fd;
 }
 
+.launcher-frame .pcl-mod-chip.is-update,
+.pcl-mod-chip.is-update {
+  border-color: rgba(217, 119, 6, 0.42);
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+  font-weight: 700;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .pcl-mod-chip.is-update,
+[data-pcl-theme='obsidian'] .pcl-mod-chip.is-update {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+.launcher-frame .pcl-mod-pill.is-update:not(.is-selected) {
+  border-color: rgba(217, 119, 6, 0.42);
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .pcl-mod-pill.is-update:not(.is-selected) {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+}
+
+.launcher-frame .pcl-mod-update-cta {
+  min-height: 28px;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
 .pcl-mod-modal-versions {
   display: flex;
   flex-direction: column;

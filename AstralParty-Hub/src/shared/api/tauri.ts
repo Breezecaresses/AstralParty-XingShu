@@ -530,6 +530,7 @@ export interface WorkshopInstallRequestPayload {
   installationId: string;
   modId: string;
   skipConflicts?: boolean;
+  replaceExisting?: boolean;
 }
 
 export interface WorkshopLocalItemState {
@@ -542,6 +543,9 @@ export interface WorkshopLocalItemState {
   transactionId?: string | null;
   downloadedPath?: string | null;
   canRestore: boolean;
+  installedVersion?: string | null;
+  installedSha256?: string | null;
+  installedFileHashes?: Record<string, string>;
 }
 
 export interface WorkshopInstallResult {

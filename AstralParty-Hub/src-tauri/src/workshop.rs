@@ -61,6 +61,8 @@ pub struct WorkshopInstallRequest {
     pub mod_id: String,
     #[serde(default)]
     pub skip_conflicts: bool,
+    #[serde(default)]
+    pub replace_existing: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -68,6 +70,8 @@ pub struct WorkshopInstallRequest {
 struct PublishedMod {
     id: String,
     pub name: String,
+    #[serde(default)]
+    pub version: String,
     pub install_kind: String,
     #[serde(default)]
     pub platforms: Vec<String>,
@@ -307,6 +311,12 @@ pub struct WorkshopLocalItemState {
     pub transaction_id: Option<String>,
     pub downloaded_path: Option<String>,
     pub can_restore: bool,
+    #[serde(default)]
+    pub installed_version: Option<String>,
+    #[serde(default)]
+    pub installed_sha256: Option<String>,
+    #[serde(default)]
+    pub installed_file_hashes: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -333,6 +343,8 @@ pub(crate) struct WorkshopReceiptFile {
 pub(crate) struct WorkshopReceipt {
     mod_id: String,
     name: String,
+    #[serde(default)]
+    version: Option<String>,
     install_kind: String,
     phase: String,
     transaction_id: Option<String>,
@@ -781,6 +793,21 @@ pub(crate) fn install_bundle_entries(
     staged: &[StagedBundle],
     skip_conflicts: bool,
 ) -> HubResult<(WorkshopReceipt, usize)> {
+    install_bundle_entries_with_meta(game, root, mod_id, mod_name, None, None, staged, skip_conflicts, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn install_bundle_entries_with_meta(
+    game: &GameInstallation,
+    root: &Path,
+    mod_id: &str,
+    mod_name: &str,
+    version: Option<&str>,
+    archive_sha256: Option<&str>,
+    staged: &[StagedBundle],
+    skip_conflicts: bool,
+    replace_existing: bool,
+) -> HubResult<(WorkshopReceipt, usize)> {
     let clean_id = sanitize_mod_id(mod_id)?;
     if staged.is_empty() {
         return Err(HubError::invalid_manifest("模组不含任何可安装的文件。"));
@@ -789,7 +816,12 @@ pub(crate) fn install_bundle_entries(
 
     if let Some(existing) = read_workshop_receipt(root, &clean_id)? {
         if existing.phase != "restored" {
-            return Err(HubError::invalid_manifest("该模组当前已安装或处于未完成状态，请先执行还原。"));
+            if !replace_existing {
+                return Err(HubError::invalid_manifest("该模组当前已安装或处于未完成状态，请先执行还原。"));
+            }
+            if existing.install_kind == "bundle_mod" && !existing.files.is_empty() {
+                restore_bundle_receipt(root, &existing)?;
+            }
         }
     }
 
@@ -890,12 +922,19 @@ pub(crate) fn install_bundle_entries(
     let mut receipt = WorkshopReceipt {
         mod_id: clean_id,
         name: mod_name.to_string(),
+        version: version
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned),
         install_kind: "bundle_mod".into(),
         phase: "prepared".into(),
         transaction_id: None,
         downloaded_path: None,
         files: receipt_files,
-        archive_sha256: None,
+        archive_sha256: archive_sha256
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_ascii_lowercase()),
     };
 
     game_closed(game)?;
@@ -1057,6 +1096,11 @@ fn local_state(root: &Path, receipt: WorkshopReceipt) -> HubResult<WorkshopLocal
             downloaded_path = Some(path.display().to_string());
         }
     }
+    let installed_file_hashes: HashMap<String, String> = receipt
+        .files
+        .into_iter()
+        .map(|f| (f.target, f.mod_sha256))
+        .collect();
     Ok(WorkshopLocalItemState {
         mod_id: receipt.mod_id,
         name: receipt.name,
@@ -1067,6 +1111,9 @@ fn local_state(root: &Path, receipt: WorkshopReceipt) -> HubResult<WorkshopLocal
         phase,
         transaction_id: receipt.transaction_id,
         downloaded_path,
+        installed_version: receipt.version,
+        installed_sha256: receipt.archive_sha256,
+        installed_file_hashes,
     })
 }
 
@@ -1337,13 +1384,40 @@ async fn run_workshop_download_and_install(
             .map(|entry| entry.ok_or_else(|| HubError::storage_error("模组下载结果不完整。")))
             .collect::<HubResult<Vec<_>>>()?;
 
-        emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "installing", total_bytes, total_bytes, 95, "正在备份原版文件并写入模组…");
+        emit_tracked_mod_progress(
+            app,
+            installation_id,
+            task_id,
+            mod_id,
+            "installing",
+            total_bytes,
+            total_bytes,
+            95,
+            if request.replace_existing {
+                "正在安全还原旧版并写入新版模组…"
+            } else {
+                "正在备份原版文件并写入模组…"
+            },
+        );
         let name = published.name;
+        let published_ver = published.version;
+        let published_sha = published.sha256;
         let mod_id_owned = mod_id.to_string();
         let skip_conflicts = request.skip_conflicts;
+        let replace_existing = request.replace_existing;
         let (receipt, skipped_in_install) = tokio::task::spawn_blocking(move || {
             let _lock = operation_lock(&root)?;
-            install_bundle_entries(&game, &root, &mod_id_owned, &name, &staged, skip_conflicts)
+            install_bundle_entries_with_meta(
+                &game,
+                &root,
+                &mod_id_owned,
+                &name,
+                (!published_ver.is_empty()).then_some(published_ver.as_str()),
+                (!published_sha.is_empty()).then_some(published_sha.as_str()),
+                &staged,
+                skip_conflicts,
+                replace_existing,
+            )
         })
         .await
         .map_err(|e| HubError::storage_error(e.to_string()))??;
@@ -1354,7 +1428,12 @@ async fn run_workshop_download_and_install(
             mod_id: receipt.mod_id,
             phase: receipt.phase,
             message: if total_skipped > 0 {
-                format!("已跳过 {total_skipped} 个冲突文件，完成剩余 {installed_count} 个资源的 SHA-256 核验与安装。")
+                format!(
+                    "已跳过 {total_skipped} 个冲突文件，完成剩余 {installed_count} 个资源的 SHA-256 核验与{}。",
+                    if replace_existing { "更新" } else { "安装" }
+                )
+            } else if replace_existing {
+                "已更新至最新模组版本，并通过 SHA-256 核验与原版资产备份。".into()
             } else {
                 "已下载并通过 SHA-256 核验、原子备份原版资产后完成安装。".into()
             },
@@ -1392,16 +1471,41 @@ async fn run_workshop_download_and_install(
 
         let svc = install_service;
         let mod_name = published.name;
+        let published_ver = published.version;
         let mod_id_owned = mod_id.to_string();
-        emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "installing", total_bytes, total_bytes, 97, "正在备份原版文件并写入模组…");
+        let replace_existing = request.replace_existing;
+        emit_tracked_mod_progress(
+            app,
+            installation_id,
+            task_id,
+            mod_id,
+            "installing",
+            total_bytes,
+            total_bytes,
+            97,
+            if replace_existing {
+                "正在替换旧版并写入新版模组…"
+            } else {
+                "正在备份原版文件并写入模组…"
+            },
+        );
         let receipt = tokio::task::block_in_place(|| -> HubResult<WorkshopReceipt> {
             let work = tempfile::NamedTempFile::new().map_err(|e| HubError::storage_error(e.to_string()))?;
             fs::write(work.path(), &archive_bytes).map_err(|e| HubError::storage_error(e.to_string()))?;
             validate_community_package(work.path())?;
             let _lock = operation_lock(&root)?;
             game_closed(&game)?;
-            if read_workshop_receipt(&root, &mod_id_owned)?.is_some_and(|receipt| receipt.phase != "restored") {
-                return Err(HubError::invalid_manifest("此模组已有安装记录，请使用开关。"));
+            if let Some(existing) = read_workshop_receipt(&root, &mod_id_owned)? {
+                if existing.phase != "restored" {
+                    if !replace_existing {
+                        return Err(HubError::invalid_manifest("此模组已有安装记录，请使用开关。"));
+                    }
+                    if matches!(existing.phase.as_str(), "installed" | "prepared") {
+                        if let Some(tx_id) = existing.transaction_id.as_deref() {
+                            svc.rollback_mod_transaction(tx_id, &game.id)?;
+                        }
+                    }
+                }
             }
             let pkg_cache = xspkg_payload_path(&root, &mod_id_owned)?;
             atomic_write(&pkg_cache, &archive_bytes)?;
@@ -1412,6 +1516,7 @@ async fn run_workshop_download_and_install(
             let receipt = WorkshopReceipt {
                 mod_id: mod_id_owned.clone(),
                 name: mod_name,
+                version: (!published_ver.is_empty()).then_some(published_ver),
                 install_kind: "xspkg".into(),
                 phase: "installed".into(),
                 transaction_id: Some(tx.id.clone()),
@@ -1426,22 +1531,53 @@ async fn run_workshop_download_and_install(
         return Ok(WorkshopInstallResult {
             mod_id: receipt.mod_id,
             phase: receipt.phase,
-            message: "已完成 .xspkg 安全验证并安装，可在模组页面或安装事务中一键回滚。".into(),
+            message: if replace_existing {
+                "已完成 .xspkg 安全验证并更新至最新版本，可在模组页面随时开关或回滚。".into()
+            } else {
+                "已完成 .xspkg 安全验证并安装，可在模组页面或安装事务中一键回滚。".into()
+            },
             downloaded_path: receipt.downloaded_path,
             transaction_id: receipt.transaction_id,
         });
     }
 
     if published.install_kind == "bundle_mod" {
-        emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "installing", total_bytes, total_bytes, 96, "正在解析压缩包、备份原版并写入…");
+        let replace_existing = request.replace_existing;
+        emit_tracked_mod_progress(
+            app,
+            installation_id,
+            task_id,
+            mod_id,
+            "installing",
+            total_bytes,
+            total_bytes,
+            96,
+            if replace_existing {
+                "正在解析新版压缩包、安全替换旧版并写入…"
+            } else {
+                "正在解析压缩包、备份原版并写入…"
+            },
+        );
         let root_for_zip = root.clone();
         let name = published.name;
+        let published_ver = published.version;
         let mod_id_owned = mod_id.to_string();
         let skip_conflicts = request.skip_conflicts;
         let (receipt, skipped_count) = tokio::task::spawn_blocking(move || {
             let _lock = operation_lock(&root_for_zip)?;
+            let archive_sha = sha256_hex(&archive_bytes);
             let staged = extract_bundle_entries_from_zip(&root_for_zip, &archive_bytes)?;
-            install_bundle_entries(&game, &root_for_zip, &mod_id_owned, &name, &staged, skip_conflicts)
+            install_bundle_entries_with_meta(
+                &game,
+                &root_for_zip,
+                &mod_id_owned,
+                &name,
+                (!published_ver.is_empty()).then_some(published_ver.as_str()),
+                Some(archive_sha.as_str()),
+                &staged,
+                skip_conflicts,
+                replace_existing,
+            )
         })
         .await
         .map_err(|e| HubError::storage_error(e.to_string()))??;
@@ -1451,7 +1587,12 @@ async fn run_workshop_download_and_install(
             mod_id: receipt.mod_id,
             phase: receipt.phase,
             message: if skipped_count > 0 {
-                format!("已跳过 {skipped_count} 个冲突文件，备份原版并安装其余 {installed_count} 个资源。")
+                format!(
+                    "已跳过 {skipped_count} 个冲突文件，备份原版并{}其余 {installed_count} 个资源。",
+                    if replace_existing { "更新" } else { "安装" }
+                )
+            } else if replace_existing {
+                "已解析新版 Bundle 资源包并完成安全替换更新。".into()
             } else {
                 "已解析 Bundle 资源包、备份原版文件并完成安装。".into()
             },
@@ -1464,16 +1605,20 @@ async fn run_workshop_download_and_install(
         return Err(HubError::invalid_manifest("服务器提供了无法识别的模组类型。"));
     }
     // Generic archives are downloaded as data only.
+    let replace_existing = request.replace_existing;
     emit_mod_progress(app, mod_id, "installing", total_bytes, total_bytes, 97, "正在写入缓存压缩包…");
     let _lock = operation_lock(&root)?;
     let zip_path = downloaded_archive_path(&root, mod_id)?;
-    if read_workshop_receipt(&root, mod_id)?.is_some_and(|receipt| receipt.phase != "restored") {
+    if !replace_existing
+        && read_workshop_receipt(&root, mod_id)?.is_some_and(|receipt| receipt.phase != "restored")
+    {
         return Err(HubError::invalid_manifest("模组已缓存，请从已安装 Mod 管理。"));
     }
     atomic_write(&zip_path, &archive_bytes)?;
     let receipt = WorkshopReceipt {
         mod_id: mod_id.to_string(),
         name: published.name,
+        version: (!published.version.is_empty()).then_some(published.version),
         install_kind: "external_archive".into(),
         phase: "downloaded".into(),
         transaction_id: None,
@@ -1486,10 +1631,14 @@ async fn run_workshop_download_and_install(
     Ok(WorkshopInstallResult {
         mod_id: receipt.mod_id,
         phase: receipt.phase,
-        message: format!(
-            "已下载并校验压缩包至 {}（该包为通用压缩包格式，请按作者说明对照使用）。",
-            zip_path.display()
-        ),
+        message: if replace_existing {
+            format!("已更新缓存压缩包至最新版本：{}", zip_path.display())
+        } else {
+            format!(
+                "已下载并校验压缩包至 {}（该包为通用压缩包格式，请按作者说明对照使用）。",
+                zip_path.display()
+            )
+        },
         downloaded_path: receipt.downloaded_path,
         transaction_id: None,
     })
@@ -1952,5 +2101,67 @@ mod tests {
         fs::write(&cached_file, b"tampered-bytes").unwrap();
         assert!(read_verified_cached_payload(&cache_dir, &digest, payload.len() as u64).is_none());
         assert!(!cached_file.exists());
+    }
+
+    #[test]
+    fn replaces_installed_bundle_mod_atomically_and_updates_metadata() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (game, rel_a, orig_a, _) = fixture_game(tmp.path());
+        let orig_a_hash = sha256_hex(&orig_a);
+        let mod_v13 = b"nunnan-v13-bundle-payload".to_vec();
+        let mod_v14 = b"nunnan-v14-updated-bundle-payload".to_vec();
+        let sha_v13 = "b23d0db74c79a385ecda0d3902f405ae1cf33820fb05c820340e43cfe80de524";
+        let sha_v14 = "1497dd5aa86866a82868dc4b76677cc2da436e6025febfd5dd443a823ba78b80";
+
+        let staged_v13 = vec![StagedBundle {
+            target_rel: rel_a.clone(),
+            expected_sha256: sha256_hex(&mod_v13),
+            expected_original_sha256: orig_a_hash.clone(),
+            bytes: mod_v13.clone(),
+        }];
+        let (r13, _) = install_bundle_entries_with_meta(
+            &game,
+            tmp.path(),
+            "xingshu.community.nunnan-cards",
+            "NunNan Mod v1.3",
+            Some("1.3.0"),
+            Some(sha_v13),
+            &staged_v13,
+            false,
+            false,
+        )
+        .unwrap();
+        let st13 = local_state(tmp.path(), r13).unwrap();
+        assert_eq!(st13.installed_version.as_deref(), Some("1.3.0"));
+        assert_eq!(st13.installed_sha256.as_deref(), Some(sha_v13));
+        assert_eq!(fs::read(tmp.path().join(&rel_a)).unwrap(), mod_v13);
+
+        let staged_v14 = vec![StagedBundle {
+            target_rel: rel_a.clone(),
+            expected_sha256: sha256_hex(&mod_v14),
+            expected_original_sha256: orig_a_hash,
+            bytes: mod_v14.clone(),
+        }];
+        let (r14, skipped) = install_bundle_entries_with_meta(
+            &game,
+            tmp.path(),
+            "xingshu.community.nunnan-cards",
+            "NunNan Mod v1.4",
+            Some("1.4.0"),
+            Some(sha_v14),
+            &staged_v14,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(skipped, 0);
+        assert_eq!(fs::read(tmp.path().join(&rel_a)).unwrap(), mod_v14);
+        let st14 = local_state(tmp.path(), r14.clone()).unwrap();
+        assert_eq!(st14.installed_version.as_deref(), Some("1.4.0"));
+        assert_eq!(st14.installed_sha256.as_deref(), Some(sha_v14));
+
+        // Restoring after an in-place update must still recover the original vanilla file cleanly.
+        restore_bundle_receipt(tmp.path(), &r14).unwrap();
+        assert_eq!(fs::read(tmp.path().join(&rel_a)).unwrap(), orig_a);
     }
 }

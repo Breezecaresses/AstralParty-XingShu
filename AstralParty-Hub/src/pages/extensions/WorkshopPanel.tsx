@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, type WorkshopLocalItemState } from '../../shared/api/tauri';
+import { detectWorkshopModUpdate } from '../../shared/workshopUpdate';
 import { isTauriRuntime, openExternalUrl } from '../../shared/runtime';
 import type { GameInstallation } from '../../shared/types';
 import {
@@ -138,7 +139,7 @@ export function WorkshopPanel({
     return () => window.removeEventListener('keydown', onEsc);
   }, []);
 
-  const handleDesktopInstall = async (item: WorkshopModItem) => {
+  const handleDesktopInstall = async (item: WorkshopModItem, replaceExisting = false) => {
     if (!installationId) {
       setNotice({ kind: 'error', text: '请先在上方选择并定位游戏目录，再一键安装模组。' });
       return;
@@ -147,9 +148,16 @@ export function WorkshopPanel({
     busyRef.current = true;
     setActionId(item.id);
     onBusy?.(true);
-    setNotice({ kind: 'info', text: `正在下载并校验「${item.name}」…` });
+    setNotice({
+      kind: 'info',
+      text: replaceExisting ? `正在下载并更新「${item.name}」…` : `正在下载并校验「${item.name}」…`,
+    });
     try {
-      const result = await api.workshopDownloadAndInstall({ installationId, modId: item.id });
+      const result = await api.workshopDownloadAndInstall({
+        installationId,
+        modId: item.id,
+        replaceExisting,
+      });
       setNotice({ kind: 'success', text: result.message });
       await loadLocalStates();
       onInstalled?.();
@@ -347,6 +355,7 @@ export function WorkshopPanel({
         <div className="workshop-grid">
           {items.map((item) => {
             const local = localStates[item.id];
+            const updateInfo = detectWorkshopModUpdate(local, item);
             const isBusy = actionId === item.id || Boolean(disabled);
             const previewSrc = item.previewUrl && !failedPreviews[item.id] ? workshopAssetUrl(item.previewUrl) : '';
             const canDirectInstall =
@@ -373,12 +382,14 @@ export function WorkshopPanel({
                   )}
                   <div className="workshop-preview-badges">
                     <span className={`workshop-badge cat-${item.category}`}>{item.categoryLabel}</span>
-                    {local?.canRestore && (
+                    {updateInfo.hasUpdate ? (
+                      <span className="workshop-badge downloaded">有更新</span>
+                    ) : local?.canRestore ? (
                       <span className="workshop-badge installed">
                         <CheckCircle2 size={12} /> 已安装
                       </span>
-                    )}
-                    {!local?.canRestore && local?.phase === 'downloaded' && (
+                    ) : null}
+                    {!updateInfo.hasUpdate && !local?.canRestore && local?.phase === 'downloaded' && (
                       <span className="workshop-badge downloaded">已下载</span>
                     )}
                   </div>
@@ -393,7 +404,7 @@ export function WorkshopPanel({
                   <div className="workshop-meta">
                     <span>{item.author}</span>
                     <span>{formatModBytes(item.sizeBytes)}</span>
-                    <span>v{item.gameVersion || '3.3.0'}</span>
+                    <span>v{item.version || item.gameVersion || '3.3.0'}</span>
                   </div>
 
                   <p className="workshop-desc">{item.description}</p>
@@ -411,7 +422,17 @@ export function WorkshopPanel({
 
                   {isDesktop ? (
                     <div className="workshop-footer-actions">
-                      {local?.canRestore ? (
+                      {updateInfo.hasUpdate && canDirectInstall ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={isBusy}
+                          onClick={() => void handleDesktopInstall(item, true)}
+                        >
+                          <RefreshCw size={14} />
+                          {actionId === item.id ? '更新中…' : '更新'}
+                        </button>
+                      ) : local?.canRestore ? (
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
@@ -594,25 +615,38 @@ export function WorkshopPanel({
                 </button>
               )}
               {isDesktop && installationId && (
-                localStates[detailItem.id]?.canRestore ? (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={Boolean(actionId)}
-                    onClick={() => void handleDesktopRestore(detailItem)}
-                  >
-                    <RotateCcw size={14} /> 一键还原
-                  </button>
-                ) : (detailItem.files.length > 0 || detailItem.downloadable) ? (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={Boolean(actionId)}
-                    onClick={() => void handleDesktopInstall(detailItem)}
-                  >
-                    <ShieldCheck size={14} /> 下载并安装到游戏
-                  </button>
-                ) : null
+                <>
+                  {detectWorkshopModUpdate(localStates[detailItem.id], detailItem).hasUpdate &&
+                    (detailItem.files.length > 0 || detailItem.downloadable) && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={Boolean(actionId)}
+                        onClick={() => void handleDesktopInstall(detailItem, true)}
+                      >
+                        <RefreshCw size={14} /> 更新至最新版本
+                      </button>
+                    )}
+                  {localStates[detailItem.id]?.canRestore ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={Boolean(actionId)}
+                      onClick={() => void handleDesktopRestore(detailItem)}
+                    >
+                      <RotateCcw size={14} /> 一键还原
+                    </button>
+                  ) : (detailItem.files.length > 0 || detailItem.downloadable) ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={Boolean(actionId)}
+                      onClick={() => void handleDesktopInstall(detailItem)}
+                    >
+                      <ShieldCheck size={14} /> 下载并安装到游戏
+                    </button>
+                  ) : null}
+                </>
               )}
             </footer>
           </div>

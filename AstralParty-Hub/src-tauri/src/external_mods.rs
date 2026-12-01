@@ -466,6 +466,9 @@ fn local_state(item: &ModItem, phase: String) -> WorkshopLocalItemState {
         transaction_id: None,
         downloaded_path: None,
         can_restore: true,
+        installed_version: None,
+        installed_sha256: None,
+        installed_file_hashes: std::collections::HashMap::new(),
     }
 }
 

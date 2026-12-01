@@ -47,6 +47,7 @@ import { api, type DroppedModRecord, type WorkshopLocalItemState } from '../../s
 import officialModules from '../../shared/launcherModules.json';
 import { usePendingDroppedModPaths } from '../../shared/modDropBridge';
 import { isTauriRuntime, openExternalUrl } from '../../shared/runtime';
+import { detectWorkshopModUpdate } from '../../shared/workshopUpdate';
 import {
   WORKSHOP_CATEGORIES,
   fetchWorkshopModDetail,
@@ -296,8 +297,8 @@ type ModCatalog = { modules: ModRow[]; ready: boolean };
 
 type RailSection = 'installed' | 'discover' | 'local' | 'inspect';
 type SourceFilter = 'all' | 'official' | 'workshop' | 'dropped';
-type InstalledFilter = 'all' | 'enabled' | 'disabled' | 'official' | 'community';
-type StatusFilter = 'all' | 'installed' | 'available';
+type InstalledFilter = 'all' | 'updatable' | 'enabled' | 'disabled' | 'official' | 'community';
+type StatusFilter = 'all' | 'updatable' | 'installed' | 'available';
 type SortMode = 'recommended' | 'downloads' | 'reactions' | 'name' | 'size_asc' | 'size_desc';
 
 interface InspirationCredit {
@@ -365,6 +366,8 @@ interface UnifiedModItem {
   canToggle: boolean;
   canLocalOfficialToggle: boolean;
   canDirectWorkshopInstall: boolean;
+  hasUpdate: boolean;
+  installedVersion?: string;
 }
 
 const WORKSHOP_CACHE_TTL_MS = 60_000;
@@ -748,6 +751,7 @@ export function LauncherMods() {
         canToggle: localReady && (mod.installed || localState?.phase === 'installed' || localState?.phase === 'disabled'),
         canLocalOfficialToggle: canLocalInstall,
         canDirectWorkshopInstall: false,
+        hasUpdate: false,
       });
     }
 
@@ -759,6 +763,7 @@ export function LauncherMods() {
       const phase = localState?.phase;
       const isInstalled = phase === 'installed' || phase === 'disabled' || phase === 'prepared';
       const library = localState?.source === 'library';
+      const updateInfo = detectWorkshopModUpdate(localState, ws);
 
       list.push({
         key: id,
@@ -795,6 +800,8 @@ export function LauncherMods() {
         canToggle: localReady && (phase === 'installed' || phase === 'disabled' || (phase === 'downloaded' && Boolean(localState?.downloadedPath))),
         canLocalOfficialToggle: false,
         canDirectWorkshopInstall: localReady && Boolean(ws?.downloadable && ws.downloadUrl?.startsWith('/api/workshop/')),
+        hasUpdate: updateInfo.hasUpdate,
+        installedVersion: updateInfo.installedVersion,
       });
     }
 
@@ -838,6 +845,7 @@ export function LauncherMods() {
         canToggle: dr.phase === 'installed' || dr.phase === 'disabled',
         canLocalOfficialToggle: false,
         canDirectWorkshopInstall: false,
+        hasUpdate: false,
       });
     }
 
@@ -878,6 +886,7 @@ export function LauncherMods() {
     const q = installedQuery.trim().toLowerCase();
     return unifiedItems.filter((item) => {
       if (!item.installed && !item.downloaded) return false;
+      if (installedFilter === 'updatable' && !item.hasUpdate) return false;
       if (installedFilter === 'enabled' && !item.enabled) return false;
       if (installedFilter === 'disabled' && !(item.disabled || (item.downloaded && !item.installed))) return false;
       if (installedFilter === 'official' && item.sourceKind !== 'official') return false;
@@ -888,6 +897,10 @@ export function LauncherMods() {
     });
   }, [installedFilter, installedQuery, unifiedItems]);
 
+  const updatableCount = useMemo(
+    () => unifiedItems.filter((i) => i.hasUpdate).length,
+    [unifiedItems],
+  );
   const allInstalledCount = useMemo(
     () => unifiedItems.filter((i) => i.installed || i.downloaded).length,
     [unifiedItems],
@@ -921,6 +934,7 @@ export function LauncherMods() {
         return false;
       }
       if (sourceFilter !== 'all' && item.sourceKind !== sourceFilter) return false;
+      if (statusFilter === 'updatable' && !item.hasUpdate) return false;
       if (statusFilter === 'installed' && !item.installed) return false;
       if (statusFilter === 'available' && item.installed) return false;
       if (tagFilter && !item.tags.some((t) => t === tagFilter)) return false;
@@ -953,8 +967,9 @@ export function LauncherMods() {
     return list;
   }, [categoryFilter, searchInput, sortMode, sourceFilter, statusFilter, tagFilter, unifiedItems, zh]);
 
-  const handleInstall = async (item: UnifiedModItem, skipConflicts = false) => {
+  const handleInstall = async (item: UnifiedModItem, skipConflicts = false, replaceExisting = false) => {
     if (!localReady || busyRef.current || pendingKey) return;
+    const isUpdating = Boolean(replaceExisting || item.hasUpdate);
     busyRef.current = true;
     let keepBusy = false;
     setPendingKey(item.key);
@@ -964,15 +979,21 @@ export function LauncherMods() {
       downloadedBytes: 0,
       totalBytes: item.sizeBytes || 0,
       percent: 2,
-      detail: zh ? `准备下载并安装「${item.name}」…` : `Preparing ${item.name}…`,
+      detail: isUpdating
+        ? zh ? `准备更新「${item.name}」…` : `Preparing update for ${item.name}…`
+        : zh ? `准备下载并安装「${item.name}」…` : `Preparing ${item.name}…`,
     });
     setError('');
     setConflictRetryItem(null);
     setNotice({
       kind: 'info',
       text: skipConflicts
-        ? zh ? `正在跳过冲突文件并安装「${item.name}」…` : `Installing ${item.name} (skipping conflicts)…`
-        : zh ? `正在下载并安装「${item.name}」…` : `Installing ${item.name}…`,
+        ? zh
+          ? `正在跳过冲突文件并${isUpdating ? '更新' : '安装'}「${item.name}」…`
+          : `${isUpdating ? 'Updating' : 'Installing'} ${item.name} (skipping conflicts)…`
+        : isUpdating
+          ? zh ? `正在下载并更新「${item.name}」…` : `Updating ${item.name}…`
+          : zh ? `正在下载并安装「${item.name}」…` : `Installing ${item.name}…`,
     });
     try {
       if (item.officialMod && item.canLocalOfficialToggle && !item.officialMod.installed) {
@@ -1003,6 +1024,7 @@ export function LauncherMods() {
           installationId,
           modId: ws.id,
           skipConflicts,
+          replaceExisting: isUpdating,
         });
         if (ws.sizeBytes > 0) {
           void reportWorkshopDownloadComplete(ws.id, { bytesReceived: ws.sizeBytes }).then((rep) => {
@@ -1495,12 +1517,44 @@ export function LauncherMods() {
   const renderActionButton = (item: UnifiedModItem, compact = false) => {
     const isBusy = pendingKey === item.key || pendingKey === item.id;
     const itemProg = activeProgressFor(item);
+    const busyLabel = itemProg
+      ? itemProg.stage === 'installing' || itemProg.stage === 'verifying'
+        ? zh
+          ? `写入中 ${itemProg.percent}%`
+          : `Applying ${itemProg.percent}%`
+        : zh
+          ? `下载中 ${itemProg.percent}%`
+          : `Downloading ${itemProg.percent}%`
+      : item.hasUpdate
+        ? zh
+          ? '更新中…'
+          : 'Updating…'
+        : zh
+          ? '安装中…'
+          : 'Installing…';
     if (item.installed || item.downloaded) {
       const canRemove = Boolean(
         item.officialMod?.managed || item.localState?.canRestore || item.droppedRecord?.canRestore,
       );
       return (
         <>
+          {item.hasUpdate && item.canDirectWorkshopInstall && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm pcl-tabular"
+              disabled={Boolean(pendingKey) || !installationId}
+              onClick={() => void handleInstall(item, false, true)}
+            >
+              <RefreshCw size={13} />
+              <span>
+                {isBusy
+                  ? busyLabel
+                  : compact || !item.version
+                    ? zh ? '更新' : 'Update'
+                    : zh ? `更新至 v${item.version}` : `Update to v${item.version}`}
+              </span>
+            </button>
+          )}
           {renderToggleSwitch(item)}
           <button
             type="button"
@@ -1509,24 +1563,13 @@ export function LauncherMods() {
             onClick={() => void handleRemove(item)}
           >
             <RotateCcw size={13} />
-            <span>{isBusy ? (zh ? '移除中…' : 'Removing…') : zh ? '移除' : 'Remove'}</span>
+            <span>{isBusy && !item.hasUpdate ? (zh ? '移除中…' : 'Removing…') : zh ? '移除' : 'Remove'}</span>
           </button>
         </>
       );
     }
 
     if (item.canLocalOfficialToggle || item.canDirectWorkshopInstall) {
-      const busyLabel = itemProg
-        ? itemProg.stage === 'installing' || itemProg.stage === 'verifying'
-          ? zh
-            ? `写入中 ${itemProg.percent}%`
-            : `Applying ${itemProg.percent}%`
-          : zh
-            ? `下载中 ${itemProg.percent}%`
-            : `Downloading ${itemProg.percent}%`
-        : zh
-          ? '安装中…'
-          : 'Installing…';
       return (
         <button
           type="button"
@@ -1768,10 +1811,14 @@ export function LauncherMods() {
                   type="button"
                   className="btn btn-primary btn-sm"
                   disabled={Boolean(pendingKey) || !localReady}
-                  onClick={() => void handleInstall(conflictRetryItem, true)}
+                  onClick={() => void handleInstall(conflictRetryItem, true, conflictRetryItem.hasUpdate)}
                 >
                   <ShieldCheck size={13} />
-                  <span>{zh ? '跳过冲突文件继续安装' : 'Skip Conflicts & Install'}</span>
+                  <span>
+                    {conflictRetryItem.hasUpdate
+                      ? zh ? '跳过冲突文件继续更新' : 'Skip Conflicts & Update'
+                      : zh ? '跳过冲突文件继续安装' : 'Skip Conflicts & Install'}
+                  </span>
                 </button>
               )}
               <button
@@ -2114,6 +2161,15 @@ export function LauncherMods() {
                   >
                     {zh ? `全部 (${allInstalledCount})` : `All (${allInstalledCount})`}
                   </button>
+                  {updatableCount > 0 && (
+                    <button
+                      type="button"
+                      className={`pcl-mod-pill is-update ${installedFilter === 'updatable' ? 'is-selected' : ''}`}
+                      onClick={() => setInstalledFilter('updatable')}
+                    >
+                      {zh ? `可更新 (${updatableCount})` : `Updates (${updatableCount})`}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`pcl-mod-pill ${installedFilter === 'enabled' ? 'is-selected' : ''}`}
@@ -2178,6 +2234,13 @@ export function LauncherMods() {
                         <div className="pcl-mod-row-title">
                           <strong>{item.name}</strong>
                           <code className="pcl-mod-id">{item.slug}</code>
+                          {item.hasUpdate && (
+                            <span className="pcl-mod-chip is-update pcl-tabular">
+                              {zh
+                                ? item.version ? `可更新 v${item.version}` : '可更新'
+                                : item.version ? `Update v${item.version}` : 'Update'}
+                            </span>
+                          )}
                           {item.enabled ? (
                             <span className="pcl-mod-chip is-on">{zh ? '已开启' : 'Enabled'}</span>
                           ) : item.installed ? (
@@ -2316,6 +2379,9 @@ export function LauncherMods() {
                   <span>{zh ? '状态' : 'Status'}</span>
                   <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}>
                     <option value="all">{zh ? '全部状态' : 'All Status'}</option>
+                    {updatableCount > 0 && (
+                      <option value="updatable">{zh ? `可更新 (${updatableCount})` : `Updates (${updatableCount})`}</option>
+                    )}
                     <option value="available">{zh ? '未安装' : 'Not Installed'}</option>
                     <option value="installed">{zh ? '已安装' : 'Installed'}</option>
                   </select>
@@ -2518,7 +2584,35 @@ export function LauncherMods() {
                           )}
                         </div>
                         <div className="pcl-mod-row-aside">
-                          {item.installed ? (
+                          {item.hasUpdate && item.canDirectWorkshopInstall ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm pcl-tabular pcl-mod-update-cta"
+                              disabled={Boolean(pendingKey) || !installationId}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleInstall(item, false, true);
+                              }}
+                              title={
+                                item.installedVersion && item.version
+                                  ? zh
+                                    ? `已安装 v${item.installedVersion}，点击更新至 v${item.version}`
+                                    : `Installed v${item.installedVersion}, click to update to v${item.version}`
+                                  : zh
+                                    ? '点击更新至最新版本'
+                                    : 'Click to update to latest'
+                              }
+                            >
+                              <RefreshCw size={12} />
+                              <span>
+                                {pendingKey === item.key || pendingKey === item.id
+                                  ? activeProgressFor(item)
+                                    ? `${activeProgressFor(item)!.percent}%`
+                                    : zh ? '更新中…' : 'Updating…'
+                                  : zh ? '更新' : 'Update'}
+                              </span>
+                            </button>
+                          ) : item.installed ? (
                             <span className={`pcl-mod-installed-pill ${item.enabled ? 'is-on' : 'is-off'}`}>
                               <CheckCircle2 size={13} />
                               <span>
@@ -2664,6 +2758,13 @@ export function LauncherMods() {
                   <div className="pcl-mod-modal-title-row">
                     <h3>{detailItem.name}</h3>
                     <span className="pcl-mod-chip pcl-tabular">v{detailItem.version}</span>
+                    {detailItem.hasUpdate && (
+                      <span className="pcl-mod-chip is-update pcl-tabular">
+                        {detailItem.installedVersion
+                          ? zh ? `有更新 (当前 v${detailItem.installedVersion})` : `Update (v${detailItem.installedVersion})`
+                          : zh ? '有更新' : 'Update'}
+                      </span>
+                    )}
                     {detailItem.installed ? (
                       <span className={`pcl-mod-chip ${detailItem.enabled ? 'is-on' : 'is-off'}`}>
                         {detailItem.enabled ? (zh ? '已开启' : 'Enabled') : zh ? '已关闭' : 'Disabled'}
