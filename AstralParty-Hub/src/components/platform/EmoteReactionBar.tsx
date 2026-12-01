@@ -11,7 +11,6 @@ import {
   findEmoteMeta,
 } from '../../shared/gameEmotes';
 import {
-  openPlatformAuthModal,
   setPlatformModReaction,
   usePlatformAccount,
 } from '../../shared/platformAccountClient';
@@ -49,13 +48,18 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
   const [searchText, setSearchText] = useState('');
   const [selectedCharId, setSelectedCharId] = useState<string>('featured');
   const [errMsg, setErrMsg] = useState('');
+  const [tabsDragging, setTabsDragging] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const charTabsRef = useRef<HTMLDivElement | null>(null);
+  const tabDragRef = useRef<{ active: boolean; startX: number; startScroll: number; moved: boolean; suppressUntil: number }>({
+    active: false,
+    startX: 0,
+    startScroll: 0,
+    moved: false,
+    suppressUntil: 0,
+  });
 
-  const activeEmoteId = platform.user
-    ? platform.loaded
-      ? platform.reactions[modId] ?? null
-      : viewerEmoteId ?? null
-    : null;
+  const activeEmoteId = platform.reactions[modId] ?? viewerEmoteId ?? null;
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -122,11 +126,6 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
     action: 'toggle' | 'set' | 'remove' = 'toggle',
     closeAfter = false,
   ) => {
-    if (!platform.user) {
-      setPickerOpen(false);
-      openPlatformAuthModal('login');
-      return;
-    }
     if (busy) return;
     setBusy(true);
     setErrMsg('');
@@ -276,7 +275,75 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
           </div>
 
           {!searchText.trim() && (
-            <div className="mr-emote-char-tabs" role="tablist" aria-label={zh ? '按角色筛选' : 'Filter by character'}>
+            <div
+              ref={charTabsRef}
+              className={`mr-emote-char-tabs ${tabsDragging ? 'is-dragging' : ''}`}
+              role="tablist"
+              aria-label={zh ? '按角色筛选' : 'Filter by character'}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                const el = charTabsRef.current;
+                if (!el) return;
+                tabDragRef.current = {
+                  active: true,
+                  startX: e.clientX,
+                  startScroll: el.scrollLeft,
+                  moved: false,
+                  suppressUntil: tabDragRef.current.suppressUntil,
+                };
+              }}
+              onPointerMove={(e) => {
+                const st = tabDragRef.current;
+                const el = charTabsRef.current;
+                if (!st.active || !el) return;
+                const dx = e.clientX - st.startX;
+                if (!st.moved && Math.abs(dx) > 4) {
+                  st.moved = true;
+                  setTabsDragging(true);
+                  try {
+                    el.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore capture errors on synthetic events.
+                  }
+                }
+                if (st.moved) {
+                  e.preventDefault();
+                  el.scrollLeft = st.startScroll - dx;
+                }
+              }}
+              onPointerUp={(e) => {
+                const st = tabDragRef.current;
+                if (!st.active) return;
+                if (st.moved) {
+                  st.suppressUntil = performance.now() + 160;
+                  try {
+                    charTabsRef.current?.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore.
+                  }
+                }
+                st.active = false;
+                st.moved = false;
+                setTabsDragging(false);
+              }}
+              onPointerCancel={() => {
+                tabDragRef.current.active = false;
+                tabDragRef.current.moved = false;
+                setTabsDragging(false);
+              }}
+              onClickCapture={(e) => {
+                if (performance.now() < tabDragRef.current.suppressUntil) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
+              onWheel={(e) => {
+                const el = charTabsRef.current;
+                if (!el || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+                el.scrollLeft += e.deltaY;
+                e.preventDefault();
+              }}
+            >
               <button
                 type="button"
                 className={selectedCharId === 'featured' ? 'is-active' : ''}

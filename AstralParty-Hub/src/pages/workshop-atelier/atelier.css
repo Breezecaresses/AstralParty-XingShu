@@ -2546,21 +2546,58 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
 /* Emote Picker Tiles & Scrollbars */
 .atelier-root .mr-emote-option {
   background: var(--at-well);
-  border-color: transparent;
+  border-color: var(--at-border);
+  color: var(--at-ink-secondary);
+}
+
+.atelier-root .mr-emote-option span {
+  color: var(--at-ink-secondary);
 }
 
 .atelier-root .mr-emote-option:hover,
-.atelier-root .mr-emote-option.is-picked {
+.atelier-root .mr-emote-option.is-picked,
+.atelier-root .mr-emote-option.is-active {
   background: var(--at-rose-soft);
-  border-color: color-mix(in srgb, var(--at-rose) 42%, transparent);
+  border-color: color-mix(in srgb, var(--at-rose) 48%, transparent);
+  color: var(--at-rose);
 }
 
-.atelier-root .mr-emote-char-tabs,
+.atelier-root .mr-emote-option:hover span,
+.atelier-root .mr-emote-option.is-active span {
+  color: var(--at-rose);
+}
+
+.atelier-root .mr-emote-pop-foot {
+  border-top-color: var(--at-border);
+  color: var(--at-ink-secondary);
+}
+
+.atelier-root .mr-emote-close-btn:hover {
+  background: var(--at-chip);
+  color: var(--at-ink);
+}
+
+.atelier-root .mr-emote-char-tabs {
+  scrollbar-width: none;
+  padding-bottom: 2px;
+  cursor: grab;
+  user-select: none;
+  touch-action: pan-x;
+}
+
+.atelier-root .mr-emote-char-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.atelier-root .mr-emote-char-tabs.is-dragging,
+.atelier-root .mr-emote-char-tabs.is-dragging button {
+  cursor: grabbing !important;
+}
+
 .atelier-root .mr-emote-grid {
   scrollbar-color: var(--at-border-strong) transparent;
 }
 
-.atelier-root .mr-emote-char-tabs::-webkit-scrollbar-thumb,
 .atelier-root .mr-emote-grid::-webkit-scrollbar-thumb {
   background: var(--at-border-strong);
 }

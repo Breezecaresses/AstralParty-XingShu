@@ -141,6 +141,52 @@ function saveSavedAccounts(list: PlatformSavedAccount[]): void {
   writeStorage(SAVED_ACCOUNTS_KEY, list.length ? JSON.stringify(list.slice(0, 6)) : '');
 }
 
+const GUEST_REACTION_ID_KEY = 'xingshu.guest.reaction.id.v1';
+const GUEST_REACTIONS_KEY = 'xingshu.guest.reactions.v1';
+
+function getOrCreateGuestReactionId(): string {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'guest-default-01';
+    const existing = (window.localStorage.getItem(GUEST_REACTION_ID_KEY) || '').trim();
+    if (/^[A-Za-z0-9_-]{8,64}$/.test(existing)) return existing;
+    const rand =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '')
+        : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+    const next = `g_${rand}`.slice(0, 40);
+    window.localStorage.setItem(GUEST_REACTION_ID_KEY, next);
+    return next;
+  } catch {
+    return 'guest-default-01';
+  }
+}
+
+function loadGuestReactions(): Record<string, string> {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return {};
+    const raw = window.localStorage.getItem(GUEST_REACTIONS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) out[k] = v.trim();
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveGuestReactions(map: Record<string, string>): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(GUEST_REACTIONS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 let snapshot: PlatformAccountSnapshot = {
   loaded: false,
   token: readStorage(TOKEN_STORAGE_KEY),
@@ -148,7 +194,7 @@ let snapshot: PlatformAccountSnapshot = {
   gameBindings: [],
   follows: [],
   bookmarks: [],
-  reactions: {},
+  reactions: readStorage(TOKEN_STORAGE_KEY) ? {} : loadGuestReactions(),
   collections: [],
   savedAccounts: loadSavedAccounts(),
   authModalMode: null,
@@ -300,7 +346,7 @@ export async function refreshPlatformAccount(): Promise<PlatformAccountSnapshot>
   if (inflightRefresh) return inflightRefresh;
   const currentToken = readStorage(TOKEN_STORAGE_KEY);
   if (!currentToken) {
-    emitSnapshot({ loaded: true, token: '', user: null, gameBindings: [], follows: [], bookmarks: [], reactions: {}, collections: [] });
+    emitSnapshot({ loaded: true, token: '', user: null, gameBindings: [], follows: [], bookmarks: [], reactions: loadGuestReactions(), collections: [] });
     return snapshot;
   }
 
@@ -722,6 +768,11 @@ export async function setPlatformModReaction(
   reactions: WorkshopReactionCount[];
   reactionTotal: number;
 }> {
+  const isGuest = !snapshot.token;
+  const payload: Record<string, unknown> = { modId, emoteId, action };
+  if (isGuest) {
+    payload.guestId = getOrCreateGuestReactionId();
+  }
   const data = await apiJson<{
     modId: string;
     viewerEmoteId: string | null;
@@ -730,14 +781,17 @@ export async function setPlatformModReaction(
     userReactions?: Record<string, string>;
   }>('/api/platform/reactions/set', {
     method: 'POST',
-    body: { modId, emoteId, action },
+    token: isGuest ? '' : undefined,
+    body: payload,
   });
   if (data.userReactions) {
+    if (isGuest) saveGuestReactions(data.userReactions);
     emitSnapshot({ reactions: data.userReactions });
   } else {
     const nextMap = { ...snapshot.reactions };
     if (data.viewerEmoteId) nextMap[data.modId] = data.viewerEmoteId;
     else delete nextMap[data.modId];
+    if (isGuest) saveGuestReactions(nextMap);
     emitSnapshot({ reactions: nextMap });
   }
   return {

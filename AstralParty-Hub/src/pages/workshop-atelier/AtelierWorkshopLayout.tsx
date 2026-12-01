@@ -174,6 +174,9 @@ export const AtelierWorkshopLayout: React.FC = () => {
     }
     const ring = document.querySelector('.at-cursor-ring');
     if (ring) ring.setAttribute('data-state', '');
+  }, [pathname]);
+
+  useEffect(() => {
     setDiscoverOpen(false);
     setPublishOpen(false);
     setAccountOpen(false);
