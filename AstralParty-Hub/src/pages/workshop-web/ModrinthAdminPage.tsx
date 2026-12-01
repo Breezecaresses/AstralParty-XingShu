@@ -619,6 +619,32 @@ export const ModrinthAdminPage: React.FC = () => {
                 <span>{zh ? '查看全部用户明细 →' : 'Manage Users →'}</span>
               </button>
             </div>
+            <div className="mr-admin-role-bars mr-tabular">
+              {(() => {
+                const total = Math.max(1, overview.platform.totalUsers || 1);
+                const rc = overview.platform.roleCounts || {};
+                const bars = [
+                  { label: zh ? '管理员' : 'Admin', count: rc.admin ?? 0, tone: 'is-rose' },
+                  { label: zh ? '官方维护者' : 'Official', count: rc.official ?? 0, tone: 'is-indigo' },
+                  { label: zh ? '认证创作者' : 'Creator', count: rc.creator ?? 0, tone: 'is-mint' },
+                  { label: zh ? '普通用户' : 'Member', count: rc.member ?? 0, tone: '' },
+                ];
+                return bars.map((b) => {
+                  const pct = Math.min(100, Math.round((b.count / total) * 1000) / 10);
+                  return (
+                    <div key={b.label} className="mr-role-bar-item">
+                      <div className="mr-role-bar-meta">
+                        <span>{b.label}</span>
+                        <span>{b.count} ({pct}%)</span>
+                      </div>
+                      <div className="mr-role-bar-track">
+                        <div className={`mr-role-bar-fill ${b.tone}`} style={{ width: `${Math.max(b.count > 0 ? 4 : 0, pct)}%` }} />
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
             <div className="mr-admin-role-chips mr-tabular">
               <span className="mr-pill">普通用户：{overview.platform.roleCounts?.member ?? 0}</span>
               <span className="mr-pill is-versions">认证创作者：{overview.platform.roleCounts?.creator ?? 0}</span>

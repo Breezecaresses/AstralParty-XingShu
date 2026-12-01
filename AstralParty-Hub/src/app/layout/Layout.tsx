@@ -12,7 +12,7 @@ import { isLauncherPreview, isTauriRuntime } from '../../shared/runtime';
 import { LauncherNav } from '../../pages/launcher/LauncherNav';
 import { LauncherStartupSplash } from '../../pages/launcher/LauncherStartupSplash';
 import { PCL_THEMES, REPLAY_STARTUP_EVENT, useLauncherAppearance, useLauncherTheme } from '../../pages/launcher/launcherTheme';
-import { ModrinthWorkshopLayout } from '../../pages/workshop-web/ModrinthWorkshopLayout';
+import { AtelierWorkshopLayout } from '../../pages/workshop-atelier/AtelierWorkshopLayout';
 import { PlatformGlobalModals } from '../../components/platform/PlatformGlobalModals';
 import '../../pages/launcher/launcher-shell.css';
 import '../../pages/launcher/launcher.css';
@@ -417,7 +417,7 @@ export const DesktopLayout: React.FC = () => {
 
 export const Layout: React.FC = () => {
   if (!isTauriRuntime()) {
-    return <ModrinthWorkshopLayout />;
+    return <AtelierWorkshopLayout />;
   }
   return <DesktopLayout />;
 };

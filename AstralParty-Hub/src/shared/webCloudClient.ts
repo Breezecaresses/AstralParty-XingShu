@@ -36,6 +36,9 @@ export interface PublicPlayerSnapshot {
   level: number;
   online: boolean;
   busy?: boolean;
+  invisible?: boolean;
+  inMatch?: boolean;
+  cached?: boolean;
   observedAt?: string;
   praise?: number;
   career?: {
@@ -465,12 +468,20 @@ export async function logoutWebCloud(): Promise<void> {
   updateWebState({ loaded: true, account: null, libraryAccount: null, observedAt: null });
 }
 
-export async function syncWebCloudLibrary(): Promise<void> {
-  await apiRequest('/account/data/sync', {
+type WebCloudSyncStatus = { status: 'idle' | 'running' | 'ready' | 'error'; stage?: string };
+
+export async function syncWebCloudLibrary(): Promise<WebCloudSyncStatus> {
+  let { sync } = await apiRequest<{ sync: WebCloudSyncStatus }>('/account/data/sync', {
     method: 'POST',
     body: JSON.stringify({ confirm_session_switch: true }),
   }, true);
-  await refreshWebCloudState();
+  const deadline = Date.now() + 195_000;
+  while (sync.status === 'running' && Date.now() < deadline) {
+    await new Promise(resolve => window.setTimeout(resolve, 3000));
+    ({ sync } = await apiRequest<{ sync: WebCloudSyncStatus }>('/account/data', { method: 'GET' }, true));
+  }
+  if (sync.status === 'ready') await refreshWebCloudState();
+  return sync;
 }
 
 export async function getWebCloudMatchDetail(params: {

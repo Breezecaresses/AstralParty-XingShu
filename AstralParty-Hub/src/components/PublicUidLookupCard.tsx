@@ -149,10 +149,13 @@ export const PublicUidLookupCard: React.FC<{
                     Lv.{player.level ?? '—'}
                   </span>
                   <span
-                    className={`status-pill ${player.online ? 'ok' : 'warning'}`}
+                    className={`status-pill ${player.invisible ? 'info' : player.online ? 'ok' : 'warning'}`}
                     style={{ fontSize: 11, padding: '2px 8px' }}
                   >
-                    {player.online ? (player.busy ? '在线 · 对局/房间中' : '在线 · 大厅') : '当前离线'}
+                    {player.cached && '上次记录 · '}
+                    {player.invisible
+                      ? (player.inMatch || player.busy ? '隐身对局中' : '隐身在线')
+                      : player.online ? (player.inMatch || player.busy ? '在线 · 对局/房间中' : '当前在线') : '当前离线'}
                   </span>
                 </div>
                 <small style={{ color: 'var(--text-muted)', fontSize: 12 }}>

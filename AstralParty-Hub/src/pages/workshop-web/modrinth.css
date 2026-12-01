@@ -1886,47 +1886,47 @@ a.mr-side-chip:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* Harmonize `/extensions/creator` Panel Styling inside Web Dark Mode */
-.mr-web-root .panel {
+/* Harmonize `/extensions/creator` Panel Styling inside Web Modes */
+:is(.mr-web-root, .atelier-root) .panel {
   background: var(--mr-surface);
   border: 1px solid var(--mr-border);
   color: var(--mr-text);
   box-shadow: none;
 }
 
-.mr-web-root .workshop-hero {
+:is(.mr-web-root, .atelier-root) .workshop-hero {
   background:
     radial-gradient(ellipse 60% 80% at 15% 20%, rgba(240, 40, 120, 0.14), transparent 70%),
     radial-gradient(ellipse 50% 70% at 85% 30%, rgba(47, 124, 246, 0.1), transparent 70%),
     var(--mr-surface);
 }
 
-.mr-web-root .workshop-eyebrow {
+:is(.mr-web-root, .atelier-root) .workshop-eyebrow {
   color: var(--mr-accent-text);
 }
 
-.mr-web-root .btn-secondary {
+:is(.mr-web-root, .atelier-root) .btn-secondary {
   background: var(--mr-surface-subtle);
   border: 1px solid var(--mr-border);
   color: var(--mr-text);
 }
 
-.mr-web-root .btn-secondary:hover {
+:is(.mr-web-root, .atelier-root) .btn-secondary:hover {
   background: var(--mr-surface-hover);
   border-color: var(--mr-border-hover);
 }
 
-.mr-web-root .btn-primary {
+:is(.mr-web-root, .atelier-root) .btn-primary {
   background: var(--mr-accent);
   color: var(--mr-accent-ink);
   border: 0;
   font-weight: 750;
 }
 
-.mr-web-root .workshop-creator-page input,
-.mr-web-root .workshop-creator-page select,
-.mr-web-root .workshop-creator-page textarea {
-  background: #14161a;
+:is(.mr-web-root, .atelier-root) .workshop-creator-page input,
+:is(.mr-web-root, .atelier-root) .workshop-creator-page select,
+:is(.mr-web-root, .atelier-root) .workshop-creator-page textarea {
+  background: var(--bg-input, #14161a);
   border-color: var(--mr-border);
   color: var(--mr-text);
 }
@@ -4514,15 +4514,15 @@ a.mr-side-chip:hover {
 /* ==========================================================================
    Web Workshop Plugin SDK Integration Guide (`.mr-guide-*`)
    ========================================================================== */
-.mr-web-root .mr-guide-page {
-  padding-top: 28px;
+:is(.mr-web-root, .atelier-root) .mr-guide-page {
+  padding-top: 12px;
   padding-bottom: 56px;
   display: flex;
   flex-direction: column;
   gap: 18px;
 }
 
-.mr-web-root .mr-guide-hero {
+:is(.mr-web-root, .atelier-root) .mr-guide-hero {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -4534,11 +4534,11 @@ a.mr-side-chip:hover {
   background: linear-gradient(145deg, var(--mr-surface) 0%, var(--mr-surface-subtle) 100%);
 }
 
-.mr-web-root .mr-guide-hero-copy {
+:is(.mr-web-root, .atelier-root) .mr-guide-hero-copy {
   max-width: 760px;
 }
 
-.mr-web-root .mr-guide-hero-copy h1 {
+:is(.mr-web-root, .atelier-root) .mr-guide-hero-copy h1 {
   margin: 8px 0 6px;
   font-size: 24px;
   font-weight: 800;
@@ -4546,20 +4546,20 @@ a.mr-side-chip:hover {
   letter-spacing: -0.02em;
 }
 
-.mr-web-root .mr-guide-hero-copy p {
+:is(.mr-web-root, .atelier-root) .mr-guide-hero-copy p {
   margin: 0;
   font-size: 14px;
   line-height: 1.65;
   color: var(--mr-text-secondary);
 }
 
-.mr-web-root .mr-guide-badges {
+:is(.mr-web-root, .atelier-root) .mr-guide-badges {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.mr-web-root .mr-guide-pill {
+:is(.mr-web-root, .atelier-root) .mr-guide-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -4572,13 +4572,13 @@ a.mr-side-chip:hover {
   font-weight: 700;
 }
 
-.mr-web-root .mr-guide-hero-actions {
+:is(.mr-web-root, .atelier-root) .mr-guide-hero-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
 }
 
-.mr-web-root .mr-guide-btn {
+:is(.mr-web-root, .atelier-root) .mr-guide-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -4595,29 +4595,29 @@ a.mr-side-chip:hover {
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
-.mr-web-root .mr-guide-btn:hover {
+:is(.mr-web-root, .atelier-root) .mr-guide-btn:hover {
   border-color: var(--mr-border-hover);
   background: var(--mr-surface-hover);
 }
 
-.mr-web-root .mr-guide-btn.is-primary {
+:is(.mr-web-root, .atelier-root) .mr-guide-btn.is-primary {
   border-color: var(--mr-accent);
   background: var(--mr-accent);
   color: var(--mr-accent-ink);
 }
 
-.mr-web-root .mr-guide-btn.is-primary:hover {
+:is(.mr-web-root, .atelier-root) .mr-guide-btn.is-primary:hover {
   background: var(--mr-accent-hover);
 }
 
-.mr-web-root .mr-guide-card {
+:is(.mr-web-root, .atelier-root) .mr-guide-card {
   padding: 20px 22px;
   border-radius: 16px;
   border: 1px solid var(--mr-border);
   background: var(--mr-surface);
 }
 
-.mr-web-root .mr-guide-card-head {
+:is(.mr-web-root, .atelier-root) .mr-guide-card-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -4626,26 +4626,26 @@ a.mr-side-chip:hover {
   margin-bottom: 14px;
 }
 
-.mr-web-root .mr-guide-card-title {
+:is(.mr-web-root, .atelier-root) .mr-guide-card-title {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.mr-web-root .mr-guide-card-title h2 {
+:is(.mr-web-root, .atelier-root) .mr-guide-card-title h2 {
   margin: 0;
   font-size: 16.5px;
   font-weight: 760;
   color: var(--mr-text);
 }
 
-.mr-web-root .mr-guide-card-title p {
+:is(.mr-web-root, .atelier-root) .mr-guide-card-title p {
   margin: 2px 0 0;
   font-size: 13px;
   color: var(--mr-text-secondary);
 }
 
-.mr-web-root .mr-guide-icon {
+:is(.mr-web-root, .atelier-root) .mr-guide-icon {
   display: inline-grid;
   place-items: center;
   width: 34px;
@@ -4656,7 +4656,7 @@ a.mr-side-chip:hover {
   flex-shrink: 0;
 }
 
-.mr-web-root .mr-guide-tag {
+:is(.mr-web-root, .atelier-root) .mr-guide-tag {
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--mr-border);
@@ -4666,13 +4666,13 @@ a.mr-side-chip:hover {
   font-weight: 650;
 }
 
-.mr-web-root .mr-guide-feature-grid {
+:is(.mr-web-root, .atelier-root) .mr-guide-feature-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
 }
 
-.mr-web-root .mr-guide-feature-item {
+:is(.mr-web-root, .atelier-root) .mr-guide-feature-item {
   padding: 14px 16px;
   border-radius: 12px;
   border: 1px solid var(--mr-border);
@@ -4682,20 +4682,20 @@ a.mr-side-chip:hover {
   gap: 6px;
 }
 
-.mr-web-root .mr-guide-feature-item strong {
+:is(.mr-web-root, .atelier-root) .mr-guide-feature-item strong {
   font-size: 14px;
   font-weight: 720;
   color: var(--mr-text);
 }
 
-.mr-web-root .mr-guide-feature-item p {
+:is(.mr-web-root, .atelier-root) .mr-guide-feature-item p {
   margin: 0;
   font-size: 13px;
   line-height: 1.6;
   color: var(--mr-text-secondary);
 }
 
-.mr-web-root .mr-guide-code {
+:is(.mr-web-root, .atelier-root) .mr-guide-code {
   margin: 0;
   padding: 14px 16px;
   border-radius: 12px;
@@ -4708,7 +4708,7 @@ a.mr-side-chip:hover {
   overflow-x: auto;
 }
 
-.mr-web-root .mr-guide-footer-row {
+:is(.mr-web-root, .atelier-root) .mr-guide-footer-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

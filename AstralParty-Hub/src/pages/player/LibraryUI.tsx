@@ -53,7 +53,7 @@ export function useGameLibrary() {
   const sync = async () => {
     if (isCloud&&!session) {
       const generation=++syncGeneration.current;
-      setBusy(true);setNotice('正在请求云端官方同步，请先退出同账号游戏…');
+      setBusy(true);setNotice('正在请求云端官方同步…');
       try {
         await invoke('sync_cloud_game_library');
         const deadline=Date.now()+210000;
@@ -70,7 +70,12 @@ export function useGameLibrary() {
           }catch{if(generation===syncGeneration.current){setNotice('云端同步状态暂未读取成功，稍后点刷新可查看。');setBusy(false);}}
         };
         await poll();
-      }catch{if(generation===syncGeneration.current){setNotice('云端同步未启动：请确认已登录；重复同步需间隔 60 秒。');setBusy(false);}}
+      } catch (err) {
+        if (generation === syncGeneration.current) {
+          setNotice(typeof err === 'object' && err && 'message' in err ? String(err.message) : String(err));
+          setBusy(false);
+        }
+      }
       return;
     }
     if (!session) { setNotice('请启动所选平台的新版星枢插件并登录游戏，再同步账号数据。'); return; }

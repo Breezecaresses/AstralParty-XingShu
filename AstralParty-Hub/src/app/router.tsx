@@ -21,14 +21,14 @@ import { DiagnosticsPage } from '../pages/diagnostics/DiagnosticsPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { LauncherHome } from '../pages/launcher/LauncherHome';
 import { LauncherTools, LauncherMods } from '../pages/launcher/LauncherCatalog';
-import { ModrinthHomePage } from '../pages/workshop-web/ModrinthHomePage';
-import { ModrinthBrowsePage } from '../pages/workshop-web/ModrinthBrowsePage';
 import { ModrinthAuthorPage } from '../pages/workshop-web/ModrinthAuthorPage';
 import { ModrinthAdminPage } from '../pages/workshop-web/ModrinthAdminPage';
 import { ModrinthProjectDetailPage } from '../pages/workshop-web/ModrinthProjectDetailPage';
 import { ModrinthPluginGuidePage } from '../pages/workshop-web/ModrinthPluginGuidePage';
 import { PlatformAccountPage } from '../pages/account/PlatformAccountPage';
 import { PluginSdkGuidePage } from '../pages/tools/PluginSdkGuidePage';
+import { AtelierBridgePage } from '../pages/workshop-atelier/AtelierWorkshopLayout';
+import { AtelierHomePage } from '../pages/workshop-atelier/AtelierHomePage';
 
 const desktopOnly = (element: ReactNode) =>
   isTauriRuntime() ? element : <Navigate to="/extensions/mods" replace />;
@@ -59,7 +59,7 @@ export const router = createBrowserRouter([
       },
       {
         path: 'dashboard',
-        element: isTauriRuntime() ? <LauncherHome /> : <ModrinthHomePage />,
+        element: isTauriRuntime() ? <LauncherHome /> : <AtelierHomePage />,
       },
       { path: 'tools', element: desktopOnly(<LauncherTools />) },
       { path: 'extensions/launcher', element: desktopOnly(<LauncherMods />) },
@@ -74,11 +74,23 @@ export const router = createBrowserRouter([
       },
       {
         path: 'account',
-        element: isTauriRuntime() ? <GameAccountCenter /> : <PlatformAccountPage />,
+        element: isTauriRuntime() ? (
+          <GameAccountCenter />
+        ) : (
+          <AtelierBridgePage>
+            <PlatformAccountPage />
+          </AtelierBridgePage>
+        ),
       },
       {
         path: 'platform-account',
-        element: <PlatformAccountPage />,
+        element: isTauriRuntime() ? (
+          <PlatformAccountPage />
+        ) : (
+          <AtelierBridgePage>
+            <PlatformAccountPage />
+          </AtelierBridgePage>
+        ),
       },
       {
         path: 'mod/:modId',
@@ -87,7 +99,9 @@ export const router = createBrowserRouter([
             <ModrinthProjectDetailPage />
           </div>
         ) : (
-          <ModrinthProjectDetailPage />
+          <AtelierBridgePage>
+            <ModrinthProjectDetailPage />
+          </AtelierBridgePage>
         ),
       },
       {
@@ -97,7 +111,9 @@ export const router = createBrowserRouter([
             <ModrinthAuthorPage />
           </div>
         ) : (
-          <ModrinthAuthorPage />
+          <AtelierBridgePage>
+            <ModrinthAuthorPage />
+          </AtelierBridgePage>
         ),
       },
       {
@@ -107,7 +123,9 @@ export const router = createBrowserRouter([
             <ModrinthAdminPage />
           </div>
         ) : (
-          <ModrinthAdminPage />
+          <AtelierBridgePage>
+            <ModrinthAdminPage />
+          </AtelierBridgePage>
         ),
       },
       {
@@ -162,11 +180,17 @@ export const router = createBrowserRouter([
       },
       {
         path: 'extensions/mods',
-        element: isTauriRuntime() ? <ModsPage /> : <ModrinthBrowsePage />,
+        element: isTauriRuntime() ? <ModsPage /> : <AtelierHomePage initialScrollToExplorer />,
       },
       {
         path: 'extensions/plugin-guide',
-        element: isTauriRuntime() ? <PluginSdkGuidePage /> : <ModrinthPluginGuidePage />,
+        element: isTauriRuntime() ? (
+          <PluginSdkGuidePage />
+        ) : (
+          <AtelierBridgePage>
+            <ModrinthPluginGuidePage />
+          </AtelierBridgePage>
+        ),
       },
       {
         path: 'tools/plugin-guide',
@@ -177,9 +201,9 @@ export const router = createBrowserRouter([
         element: isTauriRuntime() ? (
           <WorkshopCreatorPage />
         ) : (
-          <div className="mr-container">
+          <AtelierBridgePage>
             <WorkshopCreatorPage />
-          </div>
+          </AtelierBridgePage>
         ),
       },
       {
@@ -208,8 +232,16 @@ export const router = createBrowserRouter([
         element: isTauriRuntime() ? <SettingsPage /> : <Navigate to="/account?tab=settings" replace />,
       },
       {
+        path: 'atelier',
+        element: <Navigate to="/dashboard" replace />,
+      },
+      {
+        path: 'atelier/*',
+        element: <Navigate to="/dashboard" replace />,
+      },
+      {
         path: '*',
-        element: <Navigate to={isTauriRuntime() ? '/dashboard' : '/extensions/mods'} replace />,
+        element: <Navigate to="/dashboard" replace />,
       },
     ],
   },

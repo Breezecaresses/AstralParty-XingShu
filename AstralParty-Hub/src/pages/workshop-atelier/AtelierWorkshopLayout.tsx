@@ -1,0 +1,851 @@
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  ArrowLeft,
+  ArrowRightLeft,
+  Blocks,
+  Bookmark,
+  BookOpen,
+  ChevronDown,
+  Compass,
+  Download,
+  ExternalLink,
+  FolderKanban,
+  FolderPlus,
+  Gamepad2,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  Moon,
+  PackagePlus,
+  Paintbrush,
+  Plus,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  UserRound,
+  X,
+} from 'lucide-react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { PlatformGlobalModals } from '../../components/platform/PlatformGlobalModals';
+import { PlatformUserAvatar } from '../../components/platform/PlatformUserAvatar';
+import { useTranslation } from '../../i18n';
+import {
+  isPlatformAdmin,
+  logoutPlatformAccount,
+  openCreateProjectModal,
+  openPlatformAuthModal,
+  switchSavedPlatformAccount,
+  usePlatformAccount,
+} from '../../shared/platformAccountClient';
+import { PROJECT_SOURCE } from '../../shared/projectSource';
+import { assetUrl } from '../../shared/runtime';
+import { AtelierFxCanvas, type AtelierThemeMode } from './AtelierFxCanvas';
+import '../workshop-web/modrinth.css';
+import './atelier.css';
+
+const DESKTOP_CDN_SETUP_URL =
+  'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.2.3/XingShu_Hub_0.2.3_x64-setup.exe';
+const DESKTOP_CDN_ZIP_URL =
+  'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.2.3/XingShu_Desktop_0.2.3.zip';
+const ANDROID_CDN_APK_URL =
+  'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.2.9/XingShu_Android_0.2.9.apk';
+const DESKTOP_GITHUB_RELEASES_URL =
+  'https://github.com/Breezecaresses/AstralParty-XingShu/releases';
+const ANDROID_GITHUB_RELEASES_URL =
+  'https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases';
+
+const GitHubMark: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+  </svg>
+);
+
+const THEME_STORAGE_KEY = 'xingshu.atelier.theme';
+const FX_STORAGE_KEY = 'xingshu.atelier.fx';
+
+interface AtelierContextValue {
+  theme: AtelierThemeMode;
+  fxEnabled: boolean;
+  openLauncherModal: () => void;
+}
+
+const AtelierContext = createContext<AtelierContextValue>({
+  theme: 'light',
+  fxEnabled: true,
+  openLauncherModal: () => {},
+});
+
+export function useAtelierContext(): AtelierContextValue {
+  return useContext(AtelierContext);
+}
+
+/** Wraps reused Modrinth* pages cleanly inside the Atelier theme & dynamic canvas. */
+export const AtelierBridgePage: React.FC<{ backLabel?: string; children: React.ReactNode }> = ({
+  backLabel,
+  children,
+}) => {
+  const { locale } = useTranslation();
+  const zh = locale === 'zh-CN';
+  return (
+    <div className="atelier-mr-bridge">
+      <div className="atelier-bridge-bar">
+        <Link to="/dashboard" className="at-icon-pill" data-cursor="action">
+          <ArrowLeft size={14} />
+          <span>{backLabel || (zh ? '返回星枢工坊首页' : 'Back to Workshop Home')}</span>
+        </Link>
+        <Link to="/extensions/mods" className="at-icon-pill" data-cursor="action">
+          <Compass size={14} />
+          <span>{zh ? '浏览全部模组' : 'Browse Mods'}</span>
+        </Link>
+      </div>
+      {children}
+    </div>
+  );
+};
+
+export const AtelierWorkshopLayout: React.FC = () => {
+  const { locale } = useTranslation();
+  const zh = locale === 'zh-CN';
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+
+  const { user, gameBindings, savedAccounts } = usePlatformAccount();
+
+  const [theme, setTheme] = useState<AtelierThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      return saved === 'twilight' ? 'twilight' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const [fxEnabled, setFxEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(FX_STORAGE_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+
+  const [launcherModalOpen, setLauncherModalOpen] = useState(false);
+  const [discoverOpen, setDiscoverOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [switchSubOpen, setSwitchSubOpen] = useState(false);
+
+  const navMenusRef = useRef<HTMLDivElement>(null);
+  const scrollFillRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const updateRail = () => {
+      const fill = scrollFillRef.current;
+      if (!fill) return;
+      const doc = document.documentElement;
+      const max = Math.max(1, doc.scrollHeight - window.innerHeight);
+      const pct = Math.min(100, Math.max(0, (window.scrollY / max) * 100));
+      fill.style.width = `${pct.toFixed(1)}%`;
+    };
+    window.addEventListener('scroll', updateRail, { passive: true });
+    updateRail();
+    return () => window.removeEventListener('scroll', updateRail);
+  }, [pathname, search]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = zh
+        ? '星枢工坊 · 吉星派对 Mod 模组工坊'
+        : 'XingShu Mod Workshop · Astral Party';
+    }
+  }, [zh]);
+
+  useEffect(() => {
+    if (!pathname.includes('mods')) {
+      window.scrollTo(0, 0);
+    }
+    const ring = document.querySelector('.at-cursor-ring');
+    if (ring) ring.setAttribute('data-state', '');
+    setDiscoverOpen(false);
+    setPublishOpen(false);
+    setAccountOpen(false);
+    setSwitchSubOpen(false);
+  }, [pathname, search]);
+
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (navMenusRef.current && !navMenusRef.current.contains(e.target as Node)) {
+        setDiscoverOpen(false);
+        setPublishOpen(false);
+        setAccountOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDiscoverOpen(false);
+        setPublishOpen(false);
+        setAccountOpen(false);
+        setLauncherModalOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next: AtelierThemeMode = prev === 'light' ? 'twilight' : 'light';
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage error.
+      }
+      return next;
+    });
+  };
+
+  const toggleFx = () => {
+    setFxEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(FX_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage error.
+      }
+      return next;
+    });
+  };
+
+  const primaryGame = gameBindings.find((b) => b.isPrimary) || gameBindings[0];
+
+  return (
+    <AtelierContext.Provider
+      value={{
+        theme,
+        fxEnabled,
+        openLauncherModal: () => setLauncherModalOpen(true),
+      }}
+    >
+      <div className="atelier-root" data-atelier-theme={theme} ref={navMenusRef}>
+        <div className="at-scroll-rail" aria-hidden="true">
+          <div className="at-scroll-fill" ref={scrollFillRef} />
+        </div>
+        <AtelierFxCanvas theme={theme} enabled={fxEnabled} />
+
+        <div className="at-topbar-wrap">
+          <header className="at-topbar">
+            <div className="at-nav-left">
+              <Link
+                to="/dashboard"
+                className="at-brand"
+                data-cursor="action"
+                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              >
+                <div className="at-brand-mark" aria-hidden="true">
+                  <img
+                    src={assetUrl('brand/xingshu.svg')}
+                    alt=""
+                    style={{ width: 28, height: 28, display: 'block' }}
+                  />
+                </div>
+                <div className="at-brand-title">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <strong>{zh ? '星枢工坊' : 'XingShu'}</strong>
+                    <span className="at-brand-badge">ATELIER</span>
+                  </div>
+                  <span className="at-brand-sub">XINGSHU WORKSHOP</span>
+                </div>
+              </Link>
+
+              <nav className="at-nav-links" aria-label={zh ? '工坊主导航' : 'Workshop Navigation'}>
+                <NavLink
+                  to="/dashboard"
+                  end
+                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
+                  onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                >
+                  <span>{zh ? '概览' : 'Overview'}</span>
+                </NavLink>
+
+                <div className="at-menu-wrap">
+                  <button
+                    type="button"
+                    className="at-nav-trigger"
+                    aria-expanded={discoverOpen}
+                    onClick={() => {
+                      setDiscoverOpen((v) => !v);
+                      setPublishOpen(false);
+                      setAccountOpen(false);
+                    }}
+                  >
+                    <Compass size={14} />
+                    <span>{zh ? '发现内容' : 'Discover'}</span>
+                    <ChevronDown size={13} />
+                  </button>
+
+                  {discoverOpen && (
+                    <div className="at-dropdown is-left" role="menu">
+                      <Link to="/extensions/mods" className="at-dropdown-item" role="menuitem">
+                        <Compass size={15} />
+                        <span>{zh ? '全部模组' : 'All Mods'}</span>
+                      </Link>
+                      <Link to="/extensions/mods?category=optimization" className="at-dropdown-item" role="menuitem">
+                        <Sparkles size={15} />
+                        <span>{zh ? '功能优化 (.xspkg)' : 'Optimization (.xspkg)'}</span>
+                      </Link>
+                      <Link to="/extensions/mods?category=skin" className="at-dropdown-item" role="menuitem">
+                        <Blocks size={15} />
+                        <span>{zh ? '角色皮肤' : 'Character Skins'}</span>
+                      </Link>
+                      <Link to="/extensions/mods?category=card" className="at-dropdown-item" role="menuitem">
+                        <Layers size={15} />
+                        <span>{zh ? '卡牌替换' : 'Cards'}</span>
+                      </Link>
+                      <Link to="/extensions/mods?category=voice_vfx" className="at-dropdown-item" role="menuitem">
+                        <Layers size={15} />
+                        <span>{zh ? '语音 · 特效' : 'Voice & VFX'}</span>
+                      </Link>
+                      <Link to="/extensions/plugin-guide" className="at-dropdown-item" role="menuitem">
+                        <BookOpen size={15} />
+                        <span>{zh ? '外部优化 Mod 接入指南' : 'Plugin SDK Guide'}</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  className="at-nav-trigger"
+                  onClick={() => setLauncherModalOpen(true)}
+                >
+                  <Download size={14} />
+                  <span>{zh ? '获取星枢启动器' : 'Get XingShu App'}</span>
+                </button>
+
+                <NavLink
+                  to="/extensions/mods"
+                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
+                >
+                  <span>{zh ? '模组列表' : 'Mods'}</span>
+                </NavLink>
+
+                <NavLink
+                  to="/extensions/plugin-guide"
+                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
+                >
+                  <BookOpen size={14} />
+                  <span>{zh ? '插件接入指南' : 'Plugin API'}</span>
+                </NavLink>
+
+                {isPlatformAdmin(user) && (
+                  <NavLink
+                    to="/admin"
+                    className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
+                  >
+                    <ShieldCheck size={14} />
+                    <span>{zh ? '管理后台' : 'Admin'}</span>
+                  </NavLink>
+                )}
+              </nav>
+            </div>
+
+            <div className="at-topbar-actions">
+              <a
+                href={PROJECT_SOURCE}
+                target="_blank"
+                rel="noreferrer"
+                className="at-icon-pill"
+                title={zh ? '打开 GitHub 开源仓库' : 'Open GitHub Repository'}
+                data-cursor="action"
+              >
+                <GitHubMark size={14} />
+                <span>GitHub</span>
+              </a>
+
+              <button
+                type="button"
+                className={`at-icon-pill ${fxEnabled ? 'is-on' : ''}`}
+                onClick={toggleFx}
+                title={zh ? '切换动态背景与星轨鼠标特效' : 'Toggle Background & Cursor FX'}
+                data-cursor="action"
+              >
+                <Sparkles size={13} />
+                <span>{fxEnabled ? (zh ? '星轨动效' : 'FX On') : zh ? '静态' : 'Static'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="at-icon-pill"
+                onClick={toggleTheme}
+                title={zh ? '切换晨光瓷白 / 暮夜星绒主题' : 'Toggle Light / Twilight Theme'}
+                data-cursor="action"
+              >
+                {theme === 'light' ? <Moon size={13} /> : <Sun size={13} />}
+                <span>{theme === 'light' ? (zh ? '暮夜' : 'Dark') : zh ? '晨光' : 'Light'}</span>
+              </button>
+
+              <div className="at-menu-wrap">
+                <button
+                  type="button"
+                  className="at-btn-rose"
+                  aria-expanded={publishOpen}
+                  onClick={() => {
+                    setPublishOpen((v) => !v);
+                    setDiscoverOpen(false);
+                    setAccountOpen(false);
+                  }}
+                >
+                  <Plus size={14} />
+                  <span>{zh ? '发布' : 'Create'}</span>
+                  <ChevronDown size={13} />
+                </button>
+
+                {publishOpen && (
+                  <div className="at-dropdown" role="menu">
+                    <Link
+                      to="/extensions/creator"
+                      className="at-dropdown-item"
+                      role="menuitem"
+                      onClick={() => setPublishOpen(false)}
+                    >
+                      <Paintbrush size={15} />
+                      <span>{zh ? '创作者投稿入口' : 'Creator Submission'}</span>
+                    </Link>
+                    <button
+                      type="button"
+                      className="at-dropdown-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setPublishOpen(false);
+                        if (!user) openPlatformAuthModal('login');
+                        else openCreateProjectModal();
+                      }}
+                    >
+                      <PackagePlus size={15} />
+                      <span>{zh ? '新建 Mod 项目' : 'New Mod Project'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="at-dropdown-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setPublishOpen(false);
+                        if (!user) openPlatformAuthModal('login');
+                        else navigate('/account?tab=collections');
+                      }}
+                    >
+                      <FolderPlus size={15} />
+                      <span>{zh ? '新建收藏夹' : 'New Collection'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {!user ? (
+                <button
+                  type="button"
+                  className="at-icon-pill"
+                  onClick={() => openPlatformAuthModal('login')}
+                  data-cursor="action"
+                >
+                  <UserRound size={14} />
+                  <span>{zh ? '登录' : 'Sign in'}</span>
+                </button>
+              ) : (
+                <div className="at-menu-wrap">
+                  <button
+                    type="button"
+                    className="at-avatar-btn"
+                    aria-label={zh ? '平台账号菜单' : 'Account menu'}
+                    onClick={() => {
+                      setAccountOpen((v) => !v);
+                      setPublishOpen(false);
+                      setDiscoverOpen(false);
+                      setSwitchSubOpen(false);
+                    }}
+                  >
+                    <PlatformUserAvatar
+                      name={user.displayName || user.username}
+                      avatarUrl={user.avatarUrl}
+                      avatarColor={user.avatarColor}
+                      size={26}
+                      fontSize={12}
+                    />
+                    <ChevronDown size={13} />
+                  </button>
+
+                  {accountOpen && (
+                    <div className="at-dropdown is-wide" role="menu">
+                      <div className="at-dropdown-header">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <PlatformUserAvatar
+                            name={user.displayName || user.username}
+                            avatarUrl={user.avatarUrl}
+                            avatarColor={user.avatarColor}
+                            size={34}
+                            fontSize={14}
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <strong>{user.displayName}</strong>
+                            <small>
+                              @{user.username}
+                              {user.uid ? ` · UID #${user.uid}` : ''}
+                              {primaryGame ? ` · 游戏 ${primaryGame.gameUid}` : ''}
+                            </small>
+                          </div>
+                        </div>
+                      </div>
+
+                      <Link
+                        to={`/author/${encodeURIComponent(String(user.uid > 0 ? user.uid : user.username))}`}
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setAccountOpen(false)}
+                      >
+                        <Sparkles size={15} />
+                        <span>{zh ? '我的创作者主页' : 'Creator Page'}</span>
+                      </Link>
+                      <Link
+                        to="/account?tab=profile"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setAccountOpen(false)}
+                      >
+                        <UserRound size={15} />
+                        <span>{zh ? '主页' : 'Profile'}</span>
+                      </Link>
+                      <Link
+                        to="/account?tab=game-bindings"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setAccountOpen(false)}
+                      >
+                        <Gamepad2 size={15} />
+                        <span>{zh ? '绑定游戏账号' : 'Game Bindings'}</span>
+                      </Link>
+                      <Link
+                        to="/account?tab=settings"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setAccountOpen(false)}
+                      >
+                        <Settings size={15} />
+                        <span>{zh ? '设置' : 'Settings'}</span>
+                      </Link>
+
+                      <div className="at-dropdown-sep" />
+
+                      <Link
+                        to="/account?tab=collections"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setAccountOpen(false)}
+                      >
+                        <Bookmark size={15} />
+                        <span>{zh ? '收藏与关注' : 'Collections & Follows'}</span>
+                      </Link>
+                      <Link
+                        to="/account?tab=projects"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setAccountOpen(false)}
+                      >
+                        <FolderKanban size={15} />
+                        <span>{zh ? '项目' : 'Projects'}</span>
+                      </Link>
+                      <Link
+                        to="/account"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setAccountOpen(false)}
+                      >
+                        <LayoutDashboard size={15} />
+                        <span>{zh ? '仪表板' : 'Dashboard'}</span>
+                      </Link>
+                      {isPlatformAdmin(user) && (
+                        <Link
+                          to="/admin"
+                          className="at-dropdown-item"
+                          role="menuitem"
+                          onClick={() => setAccountOpen(false)}
+                        >
+                          <ShieldCheck size={15} />
+                          <span>{zh ? '管理员后台 / 审核通道' : 'Admin Console'}</span>
+                        </Link>
+                      )}
+
+                      <div className="at-dropdown-sep" />
+
+                      <button
+                        type="button"
+                        className="at-dropdown-item"
+                        onClick={() => setSwitchSubOpen((v) => !v)}
+                      >
+                        <ArrowRightLeft size={15} />
+                        <span>
+                          {zh
+                            ? `切换账户${savedAccounts.length > 1 ? ` (${savedAccounts.length})` : ''}`
+                            : 'Switch Account'}
+                        </span>
+                      </button>
+
+                      {switchSubOpen && (
+                        <div style={{ padding: '2px 4px', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          {savedAccounts
+                            .filter((acc) => acc.user.id !== user.id)
+                            .map((acc) => (
+                              <button
+                                key={acc.user.id}
+                                type="button"
+                                className="at-dropdown-item"
+                                style={{ fontSize: 12.5, padding: '6px 9px' }}
+                                onClick={() => {
+                                  setAccountOpen(false);
+                                  void switchSavedPlatformAccount(acc.user.id);
+                                }}
+                              >
+                                <PlatformUserAvatar
+                                  name={acc.user.displayName || acc.user.username}
+                                  avatarUrl={acc.user.avatarUrl}
+                                  avatarColor={acc.user.avatarColor}
+                                  size={20}
+                                  fontSize={10}
+                                />
+                                <span>@{acc.user.username}</span>
+                              </button>
+                            ))}
+                          <button
+                            type="button"
+                            className="at-dropdown-item"
+                            style={{ fontSize: 12.5, padding: '6px 9px', color: 'var(--at-rose)' }}
+                            onClick={() => {
+                              setAccountOpen(false);
+                              openPlatformAuthModal('login');
+                            }}
+                          >
+                            <Plus size={14} />
+                            <span>{zh ? '添加 / 登录其他账户' : 'Add account'}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        className="at-dropdown-item is-danger"
+                        role="menuitem"
+                        onClick={() => {
+                          setAccountOpen(false);
+                          void logoutPlatformAccount();
+                        }}
+                      >
+                        <LogOut size={15} />
+                        <span>{zh ? '退出登录' : 'Sign out'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </header>
+        </div>
+
+        <main className="at-main">
+          <Outlet />
+        </main>
+
+        <footer className="at-footer">
+          <div className="at-footer-inner">
+            <div>
+              <Link to="/dashboard" className="at-brand" style={{ marginBottom: 10 }}>
+                <div className="at-brand-mark">
+                  <img src={assetUrl('brand/xingshu.svg')} alt="" style={{ width: 22, height: 22 }} />
+                </div>
+                <div className="at-brand-title">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <strong>{zh ? '星枢工坊' : 'XingShu Workshop'}</strong>
+                    <span className="at-brand-badge">ATELIER v3.3</span>
+                  </div>
+                  <span className="at-brand-sub">XINGSHU WORKSHOP</span>
+                </div>
+              </Link>
+              <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--at-ink-muted)', lineHeight: 1.7, maxWidth: '36ch' }}>
+                {zh
+                  ? '开源的《吉星派对》模组与扩展分发档案库，遵循纯净沙盒规范，支持全端账号绑定、大厅实时表情表态与 SHA-256 完整性验真。'
+                  : 'Open-source mod & package archive for Astral Party with SHA-256 verification and live lobby sticker reactions.'}
+              </p>
+              <div className="at-footer-telemetry">
+                <span className="at-footer-telemetry-dot" />
+                <span>Telemetry: Operational</span>
+                <span style={{ opacity: 0.4 }}>/</span>
+                <span>Game v3.3.0 · Asset 160</span>
+              </div>
+            </div>
+
+            <div className="at-footer-col">
+              <strong>{zh ? '探索' : 'Explore'}</strong>
+              <Link to="/extensions/mods">{zh ? '全部模组' : 'All Mods'}</Link>
+              <Link to="/extensions/mods?category=optimization">{zh ? '优化功能模块' : 'Optimizations'}</Link>
+              <Link to="/extensions/mods?category=skin">{zh ? '角色皮肤' : 'Skins'}</Link>
+              <Link to="/extensions/mods?category=card">{zh ? '卡牌替换' : 'Cards'}</Link>
+            </div>
+
+            <div className="at-footer-col">
+              <strong>{zh ? '产品' : 'Product'}</strong>
+              <button type="button" onClick={() => setLauncherModalOpen(true)}>
+                {zh ? '获取双端启动器' : 'XingShu Launchers'}
+              </button>
+              <Link to="/extensions/plugin-guide">{zh ? '外部 Mod 接入指南' : 'Plugin SDK Guide'}</Link>
+              <Link to="/extensions/creator">{zh ? '创作控制台' : 'Creator Studio'}</Link>
+            </div>
+
+            <div className="at-footer-col">
+              <strong>{zh ? '资源' : 'Resources'}</strong>
+              <Link to="/extensions/plugin-guide">{zh ? '插件接入文档' : 'Plugin API Docs'}</Link>
+              <a href={PROJECT_SOURCE} target="_blank" rel="noreferrer">
+                {zh ? 'GitHub 源码' : 'GitHub Source'}
+              </a>
+              <a href={DESKTOP_GITHUB_RELEASES_URL} target="_blank" rel="noreferrer">
+                {zh ? 'GitHub 发布页' : 'GitHub Releases'}
+              </a>
+              <a href={DESKTOP_CDN_SETUP_URL} target="_blank" rel="noreferrer">
+                {zh ? '桌面端国内直链' : 'Desktop Direct Link'}
+              </a>
+              <a href={ANDROID_CDN_APK_URL} target="_blank" rel="noreferrer">
+                {zh ? '安卓端国内直链' : 'Android APK Link'}
+              </a>
+            </div>
+
+            <div className="at-footer-col">
+              <strong>{zh ? '账号与安全' : 'Account & Safety'}</strong>
+              <Link to="/account">{zh ? '平台账号仪表板' : 'Platform Dashboard'}</Link>
+              <Link to="/account?tab=collections">{zh ? '我的收藏夹' : 'Collections'}</Link>
+              <span>{zh ? '非官方《吉星派对》社区工具' : 'Unofficial community platform'}</span>
+            </div>
+          </div>
+          <div className="at-footer-colophon">
+            <span>XingShu Atelier · Independent Astral Party Community Mod Archive</span>
+            <span>Calibrated with Celestial Print Atelier v2</span>
+          </div>
+        </footer>
+
+        {launcherModalOpen &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div className="atelier-root" data-atelier-theme={theme} style={{ minHeight: 'auto', background: 'transparent' }}>
+              <div className="at-modal-backdrop" onClick={() => setLauncherModalOpen(false)}>
+              <div
+                className="at-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-label={zh ? '获取星枢双端启动器' : 'Get XingShu App'}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="at-modal-head">
+                  <h2>{zh ? '获取星枢双端启动器' : 'Get XingShu Launchers'}</h2>
+                  <button
+                    type="button"
+                    className="at-circle-btn"
+                    onClick={() => setLauncherModalOpen(false)}
+                    aria-label={zh ? '关闭' : 'Close'}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+                <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'var(--at-ink-secondary)' }}>
+                  {zh
+                    ? '桌面端与安卓手机端均已接入工坊动态清单下发与 SHA-256 自动备份安装。'
+                    : 'Both desktop and Android clients support dynamic official module syncing and SHA-256 verified installs.'}
+                </p>
+                <div className="at-launcher-grid">
+                  <div className="at-launcher-card">
+                    <span className="at-badge is-official" style={{ alignSelf: 'flex-start' }}>Windows · v0.2.3</span>
+                    <h4>{zh ? '星枢桌面 Hub' : 'XingShu Desktop Hub'}</h4>
+                    <p>
+                      {zh
+                        ? '支持 Steam 国服、TapTap、哔哩哔哩、WeGame 四渠道及本地网桥一键装模组。'
+                        : 'Supports Steam CN, TapTap, Bilibili, WeGame and one-click mod bridge.'}
+                    </p>
+                    <div className="at-launcher-actions">
+                      <a
+                        href={DESKTOP_CDN_SETUP_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="at-btn-rose"
+                        style={{ justifyContent: 'center' }}
+                      >
+                        <Download size={14} />
+                        <span>{zh ? '桌面安装版 (国内直链)' : 'Download Setup'}</span>
+                        <ExternalLink size={12} />
+                      </a>
+                      <a
+                        href={DESKTOP_CDN_ZIP_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="at-icon-pill"
+                        style={{ justifyContent: 'center' }}
+                      >
+                        <Download size={14} />
+                        <span>{zh ? '便携 ZIP (国内直链)' : 'Portable .zip'}</span>
+                      </a>
+                      <a
+                        href={DESKTOP_GITHUB_RELEASES_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="at-icon-pill"
+                        style={{ justifyContent: 'center' }}
+                      >
+                        <GitHubMark size={14} />
+                        <span>GitHub Releases</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    </div>
+                  </div>
+                  <div className="at-launcher-card">
+                    <span className="at-badge" style={{ alignSelf: 'flex-start', color: 'var(--at-mint)' }}>Android · v0.2.9</span>
+                    <h4>{zh ? '星枢安卓启动器' : 'XingShu Android'}</h4>
+                    <p>
+                      {zh
+                        ? '支持 Root、本机无线调试与 Shizuku，远端清单动态同步官方功能模块。'
+                        : 'Supports Root, Wireless ADB and Shizuku with dynamic module sync.'}
+                    </p>
+                    <div className="at-launcher-actions">
+                      <a
+                        href={ANDROID_CDN_APK_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="at-btn-rose"
+                        style={{ justifyContent: 'center' }}
+                      >
+                        <Download size={14} />
+                        <span>{zh ? '安卓 APK (国内直链)' : 'Download APK'}</span>
+                        <ExternalLink size={12} />
+                      </a>
+                      <a
+                        href={ANDROID_GITHUB_RELEASES_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="at-icon-pill"
+                        style={{ justifyContent: 'center' }}
+                      >
+                        <GitHubMark size={14} />
+                        <span>{zh ? 'Android GitHub Releases' : 'Android Releases'}</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            </div>,
+            document.body,
+          )}
+
+        <PlatformGlobalModals />
+      </div>
+    </AtelierContext.Provider>
+  );
+};

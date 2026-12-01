@@ -44,6 +44,7 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
   const platform = usePlatformAccount();
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
   const [busy, setBusy] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [selectedCharId, setSelectedCharId] = useState<string>('featured');
@@ -66,13 +67,20 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setPickerOpen(false);
     };
+    const onOtherPicker = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== modId) {
+        setPickerOpen(false);
+      }
+    };
     window.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('xs:emote-picker-open', onOtherPicker as EventListener);
     return () => {
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('xs:emote-picker-open', onOtherPicker as EventListener);
     };
-  }, [pickerOpen]);
+  }, [pickerOpen, modId]);
 
   const displayedPills = useMemo(() => {
     const base = [...reactions];
@@ -115,6 +123,7 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
     closeAfter = false,
   ) => {
     if (!platform.user) {
+      setPickerOpen(false);
       openPlatformAuthModal('login');
       return;
     }
@@ -139,12 +148,18 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
   const togglePicker = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!platform.user) {
-      openPlatformAuthModal('login');
-      return;
-    }
     setErrMsg('');
-    setPickerOpen((prev) => !prev);
+    setPickerOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        if (wrapRef.current && typeof window !== 'undefined') {
+          const rect = wrapRef.current.getBoundingClientRect();
+          setAlignRight(rect.left + 372 > window.innerWidth - 12);
+        }
+        window.dispatchEvent(new CustomEvent('xs:emote-picker-open', { detail: modId }));
+      }
+      return next;
+    });
   };
 
   const activeMeta = activeEmoteId ? findEmoteMeta(activeEmoteId) : null;
@@ -230,7 +245,7 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
 
       {pickerOpen && (
         <div
-          className="mr-emote-popover is-left"
+          className={`mr-emote-popover ${alignRight ? 'is-right' : 'is-left'}`}
           role="dialog"
           aria-label={zh ? '选择游戏内角色表情包' : 'Astral Party Sticker Picker'}
         >
@@ -290,7 +305,15 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
                   className={selectedCharId === g.id ? 'is-active' : ''}
                   onClick={() => setSelectedCharId(g.id)}
                 >
-                  {zh ? g.name : g.enName}
+                  {g.emotes[0] && (
+                    <img
+                      src={emoteImageUrl(g.emotes[0].id)}
+                      alt=""
+                      className="mr-emote-tab-avatar"
+                      loading="lazy"
+                    />
+                  )}
+                  <span>{zh ? g.name : g.enName}</span>
                 </button>
               ))}
             </div>

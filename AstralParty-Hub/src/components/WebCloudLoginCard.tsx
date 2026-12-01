@@ -82,8 +82,14 @@ export const WebCloudLoginCard: React.FC<{ isZh: boolean }> = ({ isZh }) => {
     setSyncing(true);
     setNotice('');
     try {
-      await syncWebCloudLibrary();
-      setNotice(isZh ? '已提交云端同步请求，请稍候刷新。' : 'Cloud sync requested.');
+      const sync = await syncWebCloudLibrary();
+      if (sync.status === 'ready') {
+        setNotice(isZh ? '云端账号数据已同步。' : 'Cloud account data synced.');
+      } else if (sync.status === 'running') {
+        setNotice(isZh ? '云端仍在同步，请稍候刷新。' : 'Cloud sync is still running.');
+      } else {
+        setNotice(sync.stage || (isZh ? '云端同步未完成，请稍后重试。' : 'Cloud sync did not finish. Try again later.'));
+      }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : String(err));
     } finally {

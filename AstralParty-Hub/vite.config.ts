@@ -9,6 +9,11 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
   const launcher = mode === 'launcher';
+  const devProxyTarget = process.env.VITE_DEV_PROXY_TARGET || 'http://127.0.0.1:8769';
+  const proxyCfg = devProxyTarget.startsWith('https://')
+    ? { target: devProxyTarget, changeOrigin: true, secure: false }
+    : devProxyTarget;
+
   return {
   base: launcher ? '/' : process.env.VITE_BASE || '/',
   publicDir: launcher && command === 'build' ? false : 'public',
@@ -58,9 +63,9 @@ export default defineConfig(({ command, mode }) => {
     port: 1420,
     strictPort: true,
     proxy: {
-      '/api': 'http://127.0.0.1:8769',
-      '/auth': 'http://127.0.0.1:8769',
-      '/account': 'http://127.0.0.1:8769',
+      '/api': proxyCfg,
+      '/auth': proxyCfg,
+      '/account': proxyCfg,
     },
     host: host || false,
     hmr: host
