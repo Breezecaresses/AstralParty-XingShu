@@ -49,6 +49,7 @@ MODULE_GROUP_BY_ID = {
     "static-portraits": "操作与画面",
     "auto-social": "快捷与娱乐",
     "lazy-helper": "快捷与娱乐",
+    "hand-organizer": "操作与画面",
 }
 
 
