@@ -808,7 +808,7 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
   position: relative;
   width: 100%;
   max-width: 446px;
-  height: 458px;
+  height: 486px;
   perspective: 1750px;
   perspective-origin: 45% 50%;
   touch-action: pan-y;
@@ -930,7 +930,7 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
   flex-shrink: 0;
 }
 
-.at-art-stage.is-deck { height: 196px; }
+.at-art-stage.is-deck { height: 184px; }
 .at-art-stage.is-card { height: 180px; border-radius: 0; border: none; }
 .at-art-stage.is-card .at-art-fg { padding: 40px 14px 12px; }
 .at-card-cover-wrap .at-art-corner { display: none; }
@@ -1746,6 +1746,18 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
 .atelier-root .mr-emote-bar.is-open {
   position: relative;
   z-index: 45;
+}
+
+.atelier-root .mr-emote-pills-scroll {
+  scrollbar-color: color-mix(in srgb, var(--at-ink-muted) 38%, transparent) transparent;
+}
+
+.atelier-root .mr-emote-pills-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--at-ink-muted) 36%, transparent);
+}
+
+.atelier-root .mr-emote-pills-scroll:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--at-rose) 48%, transparent);
 }
 
 .atelier-root .mr-emote-pill {

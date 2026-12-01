@@ -52,7 +52,16 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
   const [selectedCharId, setSelectedCharId] = useState<string>('featured');
   const [errMsg, setErrMsg] = useState('');
   const [tabsDragging, setTabsDragging] = useState(false);
+  const [pillsDragging, setPillsDragging] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const pillsScrollRef = useRef<HTMLDivElement | null>(null);
+  const pillsDragRef = useRef<{ active: boolean; startY: number; startScroll: number; moved: boolean; suppressUntil: number }>({
+    active: false,
+    startY: 0,
+    startScroll: 0,
+    moved: false,
+    suppressUntil: 0,
+  });
   const charTabsRef = useRef<HTMLDivElement | null>(null);
   const tabDragRef = useRef<{ active: boolean; startX: number; startScroll: number; moved: boolean; suppressUntil: number }>({
     active: false,
@@ -188,87 +197,136 @@ export const EmoteReactionBar: React.FC<EmoteReactionBarProps> = ({
       className={`mr-emote-bar ${mode === 'detail' ? 'is-detail' : 'is-card'} ${pickerOpen ? 'is-open' : ''}`}
       onClick={(e) => e.stopPropagation()}
     >
-      {displayedPills.map((item) => {
-        const meta = findEmoteMeta(item.emoteId);
-        const isMine = activeEmoteSet.has(item.emoteId);
-        const label = meta
-          ? `${zh ? meta.characterName : meta.characterEnName} · ${meta.name}`
-          : item.emoteId;
-        return (
-          <button
-            key={item.emoteId}
-            type="button"
-            disabled={busy}
-            className={`mr-emote-pill ${isMine ? 'is-active' : ''}`}
-            title={
-              isMine
-                ? `${label}（${zh ? '再次点击取消此表情回应' : 'Click to remove this sticker'}）`
-                : `${label}（${zh ? '点击叠加此角色表情回应' : 'Click to add this sticker'}）`
+      <div
+        ref={pillsScrollRef}
+        className={`mr-emote-pills-scroll ${pillsDragging ? 'is-dragging' : ''}`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          const el = pillsScrollRef.current;
+          if (!el || el.scrollHeight <= el.clientHeight + 2) return;
+          e.stopPropagation();
+          pillsDragRef.current = {
+            active: true,
+            startY: e.clientY,
+            startScroll: el.scrollTop,
+            moved: false,
+            suppressUntil: pillsDragRef.current.suppressUntil,
+          };
+          const onMove = (mv: MouseEvent) => {
+            if (!pillsDragRef.current.active) return;
+            const dy = mv.clientY - pillsDragRef.current.startY;
+            if (!pillsDragRef.current.moved && Math.abs(dy) > 5) {
+              pillsDragRef.current.moved = true;
+              setPillsDragging(true);
             }
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              void triggerReaction(item.emoteId, 'toggle', false);
-            }}
-          >
-            <img src={emoteImageUrl(item.emoteId)} alt={label} loading="lazy" />
-            <span className="mr-tabular">{item.count}</span>
-          </button>
-        );
-      })}
-
-      {hiddenCount > 0 && (
-        <span className="mr-emote-more" title={zh ? '打开表情面板查看全部' : 'Open picker for all'}>
-          +{hiddenCount}
-        </span>
-      )}
-
-      {mode === 'detail' ? (
-        <button
-          type="button"
-          className={`mr-emote-trigger-btn ${activeEmoteIds.length > 0 ? 'is-active' : ''}`}
-          aria-expanded={pickerOpen}
-          aria-label={zh ? '添加或管理角色表情包回应（支持多选）' : 'Add character sticker reactions'}
-          title={
-            activeEmoteIds.length > 0
-              ? zh
-                ? `已回应 ${activeEmoteIds.length} 个表情，点击继续添加或取消`
-                : `${activeEmoteIds.length} stickers reacted · click to add more`
-              : zh
-                ? '使用游戏内角色表情包回应（支持多选）'
-                : 'React with Astral Party stickers'
+            if (pillsDragRef.current.moved) {
+              el.scrollTop = pillsDragRef.current.startScroll - dy;
+              mv.preventDefault();
+            }
+          };
+          const onUp = () => {
+            if (pillsDragRef.current.moved) {
+              pillsDragRef.current.suppressUntil = Date.now() + 180;
+            }
+            pillsDragRef.current.active = false;
+            pillsDragRef.current.moved = false;
+            setPillsDragging(false);
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+          };
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        }}
+        onClickCapture={(e) => {
+          if (Date.now() < pillsDragRef.current.suppressUntil) {
+            e.preventDefault();
+            e.stopPropagation();
           }
-          onClick={togglePicker}
-        >
-          <img
-            src={triggerEmoteSrc}
-            alt=""
-            className={activeEmoteIds.length > 0 ? 'is-selected-sticker' : 'is-default-sticker'}
-          />
-          <span>
-            {activeEmoteIds.length > 0
-              ? zh
-                ? `加表情 (${activeEmoteIds.length})`
-                : `Add (${activeEmoteIds.length})`
-              : zh
-                ? '表情回应'
-                : 'React'}
+        }}
+      >
+        {displayedPills.map((item) => {
+          const meta = findEmoteMeta(item.emoteId);
+          const isMine = activeEmoteSet.has(item.emoteId);
+          const label = meta
+            ? `${zh ? meta.characterName : meta.characterEnName} · ${meta.name}`
+            : item.emoteId;
+          return (
+            <button
+              key={item.emoteId}
+              type="button"
+              disabled={busy}
+              className={`mr-emote-pill ${isMine ? 'is-active' : ''}`}
+              title={
+                isMine
+                  ? `${label}（${zh ? '再次点击取消此表情回应' : 'Click to remove this sticker'}）`
+                  : `${label}（${zh ? '点击叠加此角色表情回应' : 'Click to add this sticker'}）`
+              }
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void triggerReaction(item.emoteId, 'toggle', false);
+              }}
+            >
+              <img src={emoteImageUrl(item.emoteId)} alt={label} loading="lazy" />
+              <span className="mr-tabular">{item.count}</span>
+            </button>
+          );
+        })}
+
+        {hiddenCount > 0 && (
+          <span className="mr-emote-more" title={zh ? '打开表情面板查看全部' : 'Open picker for all'}>
+            +{hiddenCount}
           </span>
-          <Plus size={13} />
-        </button>
-      ) : (
-        <button
-          type="button"
-          className={`mr-emote-add-btn ${activeEmoteIds.length > 0 ? 'is-active' : ''}`}
-          aria-expanded={pickerOpen}
-          aria-label={zh ? '添加角色表情包（支持多选）' : 'Add character stickers'}
-          title={zh ? '可点击叠加多个角色表情，无上限' : 'Add multiple character stickers'}
-          onClick={togglePicker}
-        >
-          <SmilePlus size={14} />
-          <span>{activeEmoteIds.length > 0 ? (zh ? '加表情 +' : 'Add +') : zh ? '表态 +' : 'React +'}</span>
-        </button>
-      )}
+        )}
+
+        {mode === 'detail' ? (
+          <button
+            type="button"
+            className={`mr-emote-trigger-btn ${activeEmoteIds.length > 0 ? 'is-active' : ''}`}
+            aria-expanded={pickerOpen}
+            aria-label={zh ? '添加或管理角色表情包回应（支持多选）' : 'Add character sticker reactions'}
+            title={
+              activeEmoteIds.length > 0
+                ? zh
+                  ? `已回应 ${activeEmoteIds.length} 个表情，点击继续添加或取消`
+                  : `${activeEmoteIds.length} stickers reacted · click to add more`
+                : zh
+                  ? '使用游戏内角色表情包回应（支持多选）'
+                  : 'React with Astral Party stickers'
+            }
+            onClick={togglePicker}
+          >
+            <img
+              src={triggerEmoteSrc}
+              alt=""
+              className={activeEmoteIds.length > 0 ? 'is-selected-sticker' : 'is-default-sticker'}
+            />
+            <span>
+              {activeEmoteIds.length > 0
+                ? zh
+                  ? `加表情 (${activeEmoteIds.length})`
+                  : `Add (${activeEmoteIds.length})`
+                : zh
+                  ? '表情回应'
+                  : 'React'}
+            </span>
+            <Plus size={13} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`mr-emote-add-btn ${activeEmoteIds.length > 0 ? 'is-active' : ''}`}
+            aria-expanded={pickerOpen}
+            aria-label={zh ? '添加角色表情包（支持多选）' : 'Add character stickers'}
+            title={zh ? '可点击叠加多个角色表情，无上限' : 'Add multiple character stickers'}
+            onClick={togglePicker}
+          >
+            <SmilePlus size={14} />
+            <span>{activeEmoteIds.length > 0 ? (zh ? '加表情 +' : 'Add +') : zh ? '表态 +' : 'React +'}</span>
+          </button>
+        )}
+      </div>
 
       {pickerOpen && (
         <div

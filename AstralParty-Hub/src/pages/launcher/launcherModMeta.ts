@@ -97,6 +97,7 @@ const MODULE_SPECS: Record<string, { group: ModSubGroup; Icon: LucideIcon }> = {
   'player-star-buffs': { group: 'info', Icon: Sparkles },
   'credit-guard': { group: 'utility', Icon: ShieldCheck },
   'lazy-helper': { group: 'utility', Icon: ShoppingBag },
+  'hand-organizer': { group: 'media', Icon: Layers },
 };
 
 export const OFFICIAL_SUB_GROUPS: Array<{ id: ModSubGroup; labelZh: string; labelEn: string }> = [
