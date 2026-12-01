@@ -20,6 +20,10 @@ internal sealed class DefensePointHint : MonoBehaviour
     private const string ConfigKey = "XINGSHU_DEFENSE_POINT_HINT";
     private static readonly FieldInfo DodgeNoAvailableField =
         typeof(FightWindow).GetField("dodgeNoAvailable", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+    private static readonly FieldInfo DefendCardCostField =
+        typeof(FightWindow).GetField("defendCardCost", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+    private static readonly FieldInfo CardItemListField =
+        typeof(FightWindow).GetField("cardItemList", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
     private bool _enabled;
     private float _scale = XingShuConfigKeys.DefenseHintScaleDefault;
@@ -103,6 +107,30 @@ internal sealed class DefensePointHint : MonoBehaviour
             RemoveLabel();
             return;
         }
+
+        // Determine current combat sub-phase accurately:
+        // - step == 3: card selection phase while Finish button is visible; once clicked READY, treat as DiceChoice.
+        // - step == 5: defend-vs-dodge choice phase while btn_Defend / btn_Dodge are visible;
+        //              once clicked, both buttons hide while rolling dice into settlement -> hide overlay immediately!
+        DefenseAdvicePhase phase;
+        if (view.step.selectedIndex == 5)
+        {
+            bool choiceButtonsVisible = (view.btn_Defend != null && view.btn_Defend.visible)
+                || (view.btn_Dodge != null && view.btn_Dodge.visible);
+            if (!choiceButtonsVisible)
+            {
+                RemoveLabel();
+                return;
+            }
+            phase = DefenseAdvicePhase.DiceChoice;
+        }
+        else
+        {
+            bool cardSelectOpen = view.com_Card == null
+                || view.com_Card.btn_FinishPkCard == null
+                || view.com_Card.btn_FinishPkCard.visible;
+            phase = cardSelectOpen ? DefenseAdvicePhase.CardSelect : DefenseAdvicePhase.DiceChoice;
+        }
         BattlePlayerData attacker = null, defender = null;
         foreach (var player in logic.battle.PlayerDatas)
         {
@@ -143,9 +171,12 @@ internal sealed class DefensePointHint : MonoBehaviour
 
         long hp = defender.Property.HP.Value;
         long bonus = MonsterKillProbability.SyncedPveMarkDamage(attacker, defender);
-        int residueCost = Math.Max(0, fight.defenderInfo.Cost);
+        int residueCost = ResolveDefenderResidueCost(logic, window, defender, fight.defenderInfo);
         bool dodgeAvailable = ResolveDodgeAvailable(window, view);
-        List<HandDefenseCard> handDefCards = CollectHandDefenseCards(logic, defender, fight.defenderInfo);
+        List<HandDefenseCard> handDefCards = phase == DefenseAdvicePhase.CardSelect
+            ? CollectHandDefenseCards(logic, window, defender, fight.defenderInfo)
+            : null;
+        DefenseHazardContext hazard = ReadDefenseHazards(defender);
 
         DefenseAdvicePlan plan = DefensePointMath.BuildAdvicePlan(
             atkDist,
@@ -155,7 +186,9 @@ internal sealed class DefensePointHint : MonoBehaviour
             bonus,
             handDefCards,
             residueCost,
-            dodgeAvailable);
+            dodgeAvailable,
+            hazard,
+            phase);
 
         if (window.width < 480f || window.height < 400f)
         {
@@ -164,6 +197,34 @@ internal sealed class DefensePointHint : MonoBehaviour
         }
 
         RenderPanel(window, plan);
+    }
+
+    private static DefenseHazardContext ReadDefenseHazards(BattlePlayerData defender)
+    {
+        var ctx = default(DefenseHazardContext);
+        var dict = defender?.buffContainer?._buffDict;
+        if (dict == null || dict.Count == 0) return ctx;
+        foreach (var b in dict.Values)
+        {
+            if (b == null || b.BuffId <= 0) continue;
+            string name = XingShuRuntime.MatchPort.GameTextResolver.GetBuffName(b.BuffId);
+            if (string.IsNullOrEmpty(name)) continue;
+            if (name.IndexOf("以毒攻毒", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                ctx.HasCounterPoison = true;
+            }
+            else if (name.IndexOf("赤红之毒", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("食品", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("中毒", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                ctx.PendingPoisonDamage += 1;
+            }
+            else if (name.IndexOf("小蛇", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                ctx.FlatDamageReduction += Math.Max(1, b.Progress) * 2;
+            }
+        }
+        return ctx;
     }
 
     private static bool ResolveDodgeAvailable(FightWindow window, UIFightWindow view)
@@ -185,26 +246,121 @@ internal sealed class DefensePointHint : MonoBehaviour
         return true;
     }
 
-    private static List<HandDefenseCard> CollectHandDefenseCards(GameLogicManager logic, BattlePlayerData defender, BattleRole defenderRole)
+    private static int ResolveCardCost(
+        Dictionary<int, Card> cardActions,
+        long playerId,
+        HandCardData cardData,
+        CardInfoConfigure cfg)
+    {
+        int fallbackCost = cardData != null && cardData.BattleCost >= 0 ? cardData.BattleCost : cfg.Cost;
+        if (cardActions != null && playerId > 0 && cardActions.TryGetValue(cfg.Id, out var action) && action != null)
+        {
+            try
+            {
+                return Math.Max(0, action.GetCostValue(playerId, cardData));
+            }
+            catch { }
+        }
+        return Math.Max(0, fallbackCost);
+    }
+
+    private static int ResolveDefenderResidueCost(
+        GameLogicManager logic,
+        FightWindow window,
+        BattlePlayerData defender,
+        BattleRole defenderRole)
+    {
+        int serverResidue = defenderRole != null ? Math.Max(0, defenderRole.Cost) : 0;
+        if (window == null || DefendCardCostField == null) return serverResidue;
+
+        int localSpent = 0;
+        try
+        {
+            object raw = DefendCardCostField.GetValue(window);
+            if (raw is int v && v > 0) localSpent = v;
+        }
+        catch { return serverResidue; }
+
+        if (localSpent <= 0) return serverResidue;
+
+        // Calculate server-confirmed spent cost from UseCards so any in-flight drag-play
+        // deduction (localSpent > serverSpent) is subtracted immediately before server ACK.
+        int serverSpent = 0;
+        var usedCards = defenderRole?.UseCards;
+        var handArchive = defender?.cardContainer?._HandCardData;
+        var cardActions = logic?.card?.cardActions;
+        long defenderId = defender?.player != null ? defender.player.Id : 0L;
+        if (usedCards != null && handArchive != null)
+        {
+            for (int i = 0; i < usedCards.Count; i++)
+            {
+                if (handArchive.TryGetValue(usedCards[i], out var played) && played?.Config != null)
+                {
+                    serverSpent += ResolveCardCost(cardActions, defenderId, played, played.Config);
+                }
+            }
+        }
+
+        int pendingLocalDelta = Math.Max(0, localSpent - serverSpent);
+        return Math.Max(0, serverResidue - pendingLocalDelta);
+    }
+
+    private static List<HandDefenseCard> CollectHandDefenseCards(
+        GameLogicManager logic,
+        FightWindow window,
+        BattlePlayerData defender,
+        BattleRole defenderRole)
     {
         var list = new List<HandDefenseCard>();
-        var handDict = defender?.cardContainer?._HandCardData;
-        if (handDict == null || handDict.Count == 0) return list;
+        // IMPORTANT: Must read _HandCards (actual live hand), matching FightWindow.GetVailCard().
+        // _HandCardData retains historical played/discarded cards for the whole match!
+        var liveHand = defender?.cardContainer?._HandCards;
+        if (liveHand == null || liveHand.Count == 0) return list;
 
-        HashSet<int> used = null;
+        HashSet<int> excludedGuids = null;
         if (defenderRole?.UseCards != null && defenderRole.UseCards.Count > 0)
         {
-            used = new HashSet<int>(defenderRole.UseCards);
+            excludedGuids = new HashSet<int>(defenderRole.UseCards);
+        }
+
+        // Also exclude any card currently hidden mid-play animation in FightWindow.cardItemList
+        if (window != null && CardItemListField != null)
+        {
+            try
+            {
+                if (CardItemListField.GetValue(window) is List<UIHandCard_Button_Card> items)
+                {
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        var item = items[i];
+                        if (item?.CardData == null) continue;
+                        if (item.com_Card != null && !item.com_Card.visible)
+                        {
+                            if (excludedGuids == null) excludedGuids = new HashSet<int>();
+                            excludedGuids.Add(item.CardData.Guid);
+                        }
+                    }
+                }
+            }
+            catch { }
         }
 
         long defenderId = defender.player != null ? defender.player.Id : 0L;
         var cardActions = logic?.card?.cardActions;
+        HashSet<int> seenGuids = null;
 
-        foreach (var kv in handDict)
+        for (int i = 0; i < liveHand.Count; i++)
         {
-            if (used != null && used.Contains(kv.Key)) continue;
-            var cardData = kv.Value;
-            var cfg = cardData?.Config;
+            var cardData = liveHand[i];
+            if (cardData == null) continue;
+            if (excludedGuids != null && excludedGuids.Contains(cardData.Guid)) continue;
+            if (seenGuids != null && !seenGuids.Add(cardData.Guid)) continue;
+            if (seenGuids == null)
+            {
+                seenGuids = new HashSet<int> { cardData.Guid };
+            }
+
+            var cfg = cardData.Config;
             if (cfg == null || cfg.EffectType != EffectType.Defense) continue;
             if (cfg.Params == null || cfg.Params.Count < 2) continue;
 
@@ -212,11 +368,7 @@ internal sealed class DefensePointHint : MonoBehaviour
             int maxBonus = cfg.Params[1];
             if (maxBonus < minBonus || maxBonus <= 0) continue;
 
-            int cost = cfg.Cost;
-            if (cardActions != null && defenderId > 0 && cardActions.TryGetValue(cfg.Id, out var action) && action != null)
-            {
-                try { cost = action.GetCostValue(defenderId, cardData); } catch { }
-            }
+            int cost = ResolveCardCost(cardActions, defenderId, cardData, cfg);
 
             string cardName = null;
             try { cardName = cfg.NameID.GetLocal(UIStringType.Card); } catch { }
@@ -228,7 +380,7 @@ internal sealed class DefensePointHint : MonoBehaviour
                 Name = cardName,
                 MinBonus = minBonus,
                 MaxBonus = maxBonus,
-                Cost = Math.Max(0, cost),
+                Cost = cost,
             });
         }
         return list;

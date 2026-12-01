@@ -29,6 +29,7 @@ namespace XingShuRuntime.UI
         private bool _lastObservedBattle;
         private bool _lastObservedHook;
         private int _lastObservedInterceptCount = -1;
+        private int _lastObservedActionErrorCount = -1;
         private int _lastObservedReconnectCount = -1;
         private string _lastObservedInterceptTime = "";
         private long _lastObservedRoomId = -1L;
@@ -54,8 +55,8 @@ namespace XingShuRuntime.UI
             Text titleText = XingShuUIFactory.CreateText(card1, "Title", "战局守护", 20, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(titleText.rectTransform, new Vector2(24f, -14f), new Vector2(240f, 26f));
 
-            Text subText = XingShuUIFactory.CreateText(card1, "Subtitle", "超时保护 · 战局状态恢复", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceTopLeft(subText.rectTransform, new Vector2(24f, -44f), new Vector2(360f, 20f));
+            Text subText = XingShuUIFactory.CreateText(card1, "Subtitle", "超时踢出拦截 · 11018 动作过期自愈 · 战局无感恢复", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceTopLeft(subText.rectTransform, new Vector2(24f, -44f), new Vector2(420f, 20f));
 
             GameObject badgeGo = XingShuUIFactory.CreateUIObject("StatusBadge", card1);
             RectTransform bRt = badgeGo.GetComponent<RectTransform>();
@@ -82,11 +83,11 @@ namespace XingShuRuntime.UI
             toggleRt.anchoredPosition = new Vector2(24f, 12f);
             toggleRt.sizeDelta = new Vector2(220f, 32f);
 
-            _statusDetailText = XingShuUIFactory.CreateText(card1, "StatusDetail", "战局中自动拦截服务端超时踢出协议并恢复同步；设置自动保存", 12, XingShuUITheme.MutedText, TextAnchor.MiddleRight);
+            _statusDetailText = XingShuUIFactory.CreateText(card1, "StatusDetail", "战局中自动拦截超时踢出与 11018 动作过期弹窗并无感同步；设置自动保存", 12, XingShuUITheme.MutedText, TextAnchor.MiddleRight);
             RectTransform sdtRt = _statusDetailText.rectTransform;
             sdtRt.anchorMin = sdtRt.anchorMax = sdtRt.pivot = new Vector2(1f, 0f);
             sdtRt.anchoredPosition = new Vector2(-24f, 18f);
-            sdtRt.sizeDelta = new Vector2(400f, 20f);
+            sdtRt.sizeDelta = new Vector2(440f, 20f);
 
             // 2. 防护状态看板卡片
             GameObject card2 = XingShuViewCardHelper.CreateCardContainer(content, "Card_Dashboard", 160f);
@@ -111,13 +112,14 @@ namespace XingShuRuntime.UI
             ntRt.sizeDelta = new Vector2(-40f, 18f);
 
             // 3. 运行机制说明卡片
-            GameObject card3 = XingShuViewCardHelper.CreateCardContainer(content, "Card_Mechanism", 104f);
+            GameObject card3 = XingShuViewCardHelper.CreateCardContainer(content, "Card_Mechanism", 132f);
 
             Text c3Title = XingShuUIFactory.CreateText(card3, "Card3Title", "运行机制说明", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(c3Title.rectTransform, new Vector2(20f, -12f), new Vector2(260f, 22f));
 
             string mechanismContent =
                 "• 超时协议拦截：当对局出现超时踢出指令时，战局守护按既定逻辑拦截并请求房间全量无感同步。\n" +
+                "• 11018 / 11019 动作过期防护：长考、高倍速或切窗超时后客户端提交过期 actionSn 会触发「动作不存在于预计表里」；守护会自动清理残留 OperationTimer、静默关闭阻塞框并触发 SyncRoom 拉齐最新回合。\n" +
                 "• 战局无感拉回：若底层网络中断，将自动调用游戏原生安全重连流恢复战局，杜绝误退回登录界面。\n" +
                 "• 零额外网络开销：局外大厅与主菜单保持静默待机，绝不发送任何自建网络请求，保护账号安全。";
 
@@ -169,6 +171,7 @@ namespace XingShuRuntime.UI
             bool isBattle = AutoResetActionTimeGUI.IsInBattle;
             bool hookRegistered = AutoResetActionTimeGUI.IsHookRegistered;
             int interceptCount = AutoResetActionTimeGUI.InterceptedKickCount;
+            int actionErrorCount = AutoResetActionTimeGUI.InterceptedActionErrorCount;
             int reconnectCount = AutoResetActionTimeGUI.ReconnectSuccessCount;
             string lastIntercept = AutoResetActionTimeGUI.LastInterceptTime;
             long roomId = AutoResetActionTimeGUI.CurrentRoomId;
@@ -235,10 +238,16 @@ namespace XingShuRuntime.UI
                 }
             }
 
-            if (interceptCount != _lastObservedInterceptCount)
+            if (interceptCount != _lastObservedInterceptCount || actionErrorCount != _lastObservedActionErrorCount)
             {
                 _lastObservedInterceptCount = interceptCount;
-                if (_interceptCountText != null) _interceptCountText.text = $"{interceptCount} 次";
+                _lastObservedActionErrorCount = actionErrorCount;
+                if (_interceptCountText != null)
+                {
+                    _interceptCountText.text = actionErrorCount > 0
+                        ? $"{interceptCount} 次踢出 · {actionErrorCount} 次 11018"
+                        : $"{interceptCount} 次（11018：0）";
+                }
             }
 
             if (lastIntercept != _lastObservedInterceptTime)

@@ -155,11 +155,24 @@ namespace XingShuRuntime.MatchPort
                     string pName = !string.IsNullOrEmpty(rawNick) ? GameTextResolver.StripRichTags(rawNick) : ("P" + pid);
                     string hName = p.player.Hero != null && p.player.Hero.HeroId > 0 ? GameTextResolver.GetHeroName(p.player.Hero.HeroId) : "";
                     relicsBuf.Clear();
+                    try
+                    {
+                        var liveRelics = p.GetRelicIds();
+                        if (liveRelics != null)
+                        {
+                            for (int r = 0; r < liveRelics.Count; r++)
+                            {
+                                int rid = liveRelics[r];
+                                if (rid > 0 && !relicsBuf.Contains(rid)) relicsBuf.Add(rid);
+                            }
+                        }
+                    }
+                    catch { }
                     if (p.player.Hero?.SelectRelics != null)
                     {
                         foreach (var kv in p.player.Hero.SelectRelics)
                         {
-                            if (kv.Key > 0 && kv.Value) relicsBuf.Add(kv.Key);
+                            if (kv.Key > 0 && kv.Value && !relicsBuf.Contains(kv.Key)) relicsBuf.Add(kv.Key);
                         }
                     }
                     EconomyLedger.UpsertPlayerMeta(pid, pName, hName, relicsBuf);

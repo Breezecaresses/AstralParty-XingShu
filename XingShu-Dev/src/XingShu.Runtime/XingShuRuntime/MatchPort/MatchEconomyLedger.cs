@@ -57,6 +57,7 @@ namespace XingShuRuntime.MatchPort
         internal string PlayerName;
         internal string HeroName;
         internal readonly List<int> OwnedRelicIds = new List<int>();
+        internal readonly List<int> BoughtCardIds = new List<int>();
         internal int TotalBoughtCards;
         internal int TotalChosenRelics;
         internal int TotalSkippedRelics;
@@ -129,7 +130,7 @@ namespace XingShuRuntime.MatchPort
             {
                 var snap = EnsurePlayerLocked(playerId, playerName, heroName);
                 bool changed = false;
-                if (ownedRelicIds != null)
+                if (ownedRelicIds != null && (ownedRelicIds.Count > 0 || snap.TotalChosenRelics == 0))
                 {
                     if (!AreSameIntList(snap.OwnedRelicIds, ownedRelicIds))
                     {
@@ -289,6 +290,7 @@ namespace XingShuRuntime.MatchPort
                             if (cid > 0)
                             {
                                 visit.BoughtCardIds.Add(cid);
+                                snap.BoughtCardIds.Add(cid);
                                 snap.TotalBoughtCards++;
                                 addedBuy = true;
                             }
@@ -303,6 +305,7 @@ namespace XingShuRuntime.MatchPort
                         if (cid > 0)
                         {
                             visit.BoughtCardIds.Add(cid);
+                            snap.BoughtCardIds.Add(cid);
                             snap.TotalBoughtCards++;
                         }
                     }
@@ -342,6 +345,7 @@ namespace XingShuRuntime.MatchPort
                         if (cid > 0)
                         {
                             visit.BoughtCardIds.Add(cid);
+                            snap.BoughtCardIds.Add(cid);
                             snap.TotalBoughtCards++;
                         }
                     }
@@ -553,6 +557,7 @@ namespace XingShuRuntime.MatchPort
                         ActiveRelicChoice = src.ActiveRelicChoice,
                     };
                     copy.OwnedRelicIds.AddRange(src.OwnedRelicIds);
+                    copy.BoughtCardIds.AddRange(src.BoughtCardIds);
                     list.Add(copy);
                 }
                 return list;

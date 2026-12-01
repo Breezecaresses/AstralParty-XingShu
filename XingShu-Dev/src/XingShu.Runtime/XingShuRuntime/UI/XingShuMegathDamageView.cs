@@ -106,15 +106,15 @@ namespace XingShuRuntime.UI
                 value => { if (!_suppressCallbacks) MegathSkillDamageHint.SetStackDamageEnabled(value); });
             XingShuViewCardHelper.PlaceTopLeft(_stackDamageToggle.GetComponent<RectTransform>(), new Vector2(20f, -116f), new Vector2(520f, 30f));
 
-            GameObject ruleCard = XingShuViewCardHelper.CreateCardContainer(content, "MegathRuleCard", 140f);
-            Text ruleTitle = XingShuUIFactory.CreateText(ruleCard, "RuleTitle", "计算与透视口径说明", 14, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(ruleTitle.rectTransform, new Vector2(20f, -12f), new Vector2(240f, 22f));
+            GameObject ruleCard = XingShuViewCardHelper.CreateCardContainer(content, "MegathRuleCard", 162f);
+            Text ruleTitle = XingShuUIFactory.CreateText(ruleCard, "RuleTitle", "计算与机制口径说明（对照《吉星派对焚决 v1.3》核验）", 14, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(ruleTitle.rectTransform, new Vector2(20f, -12f), new Vector2(460f, 22f));
             Text ruleBody = XingShuUIFactory.CreateText(ruleCard, "RuleBody",
-                "• 芬妮潜能激发：读取联机动作广播中的两个候选项与选择结果，全队可实时对比已选项与未选项。\n" +
-                "• 米米补货收益：按当前手牌内战斗牌统计星币（1张=1星币），持有「维生素药丸」时按获得手牌数（原手牌+1）累加治愈。\n" +
-                "• 叠加伤害：自动区分「已计入面板ATK」与「攻击时实时叠加」的美工刀+治愈、鹰眼+标记、强光手电筒+星光、星币锤、电磁炮等效果。",
+                "• 芬妮潜能激发：完整记录联机广播中的双槽位候选与选择结果，支持同项双抽识别，队友可实时对比两项事件。\n" +
+                "• 梅加斯与米米：轰炸伤害按费用向上取整（先轰炸再触发手持风扇）；米米按手牌战斗牌统计星币并预测维生素药丸治愈与回合末衰减。\n" +
+                "• 全角色叠加与联动：区分已入面板与攻击实时加攻，涵盖美工刀战前锁定、忍术飞镖+魔法箭袋先叠 1 标、可口糖果 ≥4 层治愈及惊涛御守/肾上腺素风险提醒。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
-            XingShuViewCardHelper.PlaceStretchTop(ruleBody.rectTransform, 38f, 94f, 40f);
+            XingShuViewCardHelper.PlaceStretchTop(ruleBody.rectTransform, 38f, 114f, 40f);
         }
 
         internal void UpdateSync()

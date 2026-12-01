@@ -481,25 +481,36 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         if (hasRevealed)
         {
             int sum = 0;
+            int allOutCount = 0;
             for (int i = 0; i < role.CardCombatBonus.Count; i++)
             {
                 var cb = role.CardCombatBonus[i];
                 string cname = ResolveCardNameById(cb.CardId, i + 1);
+                if (cname.IndexOf("全力攻击", StringComparison.OrdinalIgnoreCase) >= 0) allOutCount++;
                 string pts = cb.CardBonus >= 0 ? "+" + cb.CardBonus : cb.CardBonus.ToString();
                 sum += cb.CardBonus;
                 sb.Append('\n').Append(cname).Append("  [b][color=#FFC832]").Append(pts).Append("[/color][/b]");
             }
             string sumStr = sum >= 0 ? "+" + sum : sum.ToString();
             sb.Append("\n[color=#9BD1FF]卡牌总点数：[b]").Append(sumStr).Append("[/b][/color]");
+            if (allOutCount >= 2)
+            {
+                sb.Append("\n[color=#FDE68A]注：双全力攻击仅生效 1 次 +50%[/color]");
+            }
             return sb.ToString();
         }
 
         int minSum = 0;
         int maxSum = 0;
+        int playedAllOut = 0;
         bool hasAnyEstimate = false;
         for (int i = 0; i < tracker.Played.Count; i++)
         {
             var rec = tracker.Played[i];
+            if (!string.IsNullOrEmpty(rec.Name) && rec.Name.IndexOf("全力攻击", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                playedAllOut++;
+            }
             minSum += rec.MinDelta;
             maxSum += rec.MaxDelta;
             sb.Append('\n').Append(rec.Name).Append("  ");
@@ -531,12 +542,16 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             }
             else
             {
-                sb.Append("\n[color=#9BD1FF]待揭示区间：[b]+").Append(minSum).Append('~').Append(maxSum).Append("[/b][/color]");
+                sb.Append("\n[color=#9BD1FF]预计区间：[b]+").Append(minSum).Append('~').Append(maxSum).Append("[/b][/color]");
             }
         }
         else
         {
             sb.Append("\n[color=#A9B6CE]等待服务器揭示点数[/color]");
+        }
+        if (playedAllOut >= 2)
+        {
+            sb.Append("\n[color=#FDE68A]注：三星双全力攻击仅生效 1 次 +50%[/color]");
         }
 
         return sb.ToString();

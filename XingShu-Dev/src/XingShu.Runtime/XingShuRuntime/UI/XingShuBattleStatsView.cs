@@ -30,6 +30,7 @@ namespace XingShuRuntime.UI
         private XingShuStatsMetricsPanel _metricsPanel;
         private readonly Text _status;
         private readonly Toggle _floating;
+        private readonly Toggle _economyFloating;
         private bool _suppressCallbacks;
         private bool? _lastObservedObserve;
         private bool? _lastObservedLock;
@@ -47,11 +48,17 @@ namespace XingShuRuntime.UI
             var header = Card(content, "MatchHeader", 112);
             XingShuDetailLayout.Text(header.transform, "对局数据 · 星枢评分 v2", 20, 12, 480, 30, 18);
             _status = XingShuDetailLayout.Text(header.transform, "等待有效对局", 20, 44, 700, 24, 12, true);
-            _floating = XingShuUIFactory.CreateToggle(header, "Floating", "显示统计挂件", BattleStatsOverlay.AutoShowPreference,
+            _floating = XingShuUIFactory.CreateToggle(header, "Floating", "显示对局统计挂件", BattleStatsOverlay.AutoShowPreference,
                 value => BattleStatsOverlay.AutoShowPreference = value);
             var toggleRt = _floating.GetComponent<RectTransform>();
             toggleRt.anchorMin = toggleRt.anchorMax = toggleRt.pivot = new Vector2(0, 1);
-            toggleRt.anchoredPosition = new Vector2(20, -76); toggleRt.sizeDelta = new Vector2(280, 28);
+            toggleRt.anchoredPosition = new Vector2(20, -76); toggleRt.sizeDelta = new Vector2(220, 28);
+
+            _economyFloating = XingShuUIFactory.CreateToggle(header, "EconomyFloating", "显示购牌与筹码挂件", MatchEconomyPanel.IsVisible,
+                value => MatchEconomyPanel.SetVisible(value));
+            var ecoToggleRt = _economyFloating.GetComponent<RectTransform>();
+            ecoToggleRt.anchorMin = ecoToggleRt.anchorMax = ecoToggleRt.pivot = new Vector2(0, 1);
+            ecoToggleRt.anchoredPosition = new Vector2(256, -76); ecoToggleRt.sizeDelta = new Vector2(240, 28);
             BuildWidgetSettingsCard(content);
             int mask = XingShuStatsMetricsPanel.ReadMask();
             float cardHeight = XingShuMatchPlayerCard.PreferredHeight(false, XingShuMobileUIHelper.IsMobile, mask);
@@ -180,29 +187,29 @@ namespace XingShuRuntime.UI
                 scsRt.sizeDelta = new Vector2(-48f, 24f);
 
                 Sprite btnSprite = XingShuUIAssetService.GetSprite("button_secondary.png");
-                Button economyBtn = XingShuUIFactory.CreateButton(cardGo, "EconomyPanelBtn", "切换普通/详细统计卡",
+                Button economyBtn = XingShuUIFactory.CreateButton(cardGo, "ResetEconomyPosBtn", "重置购牌与筹码位置",
                     btnSprite,
                     XingShuUIAssetService.IsFallbackSprite(btnSprite) ? XingShuUITheme.ButtonSecondaryBase : Color.white,
                     XingShuUITheme.PrimaryText,
-                    BattleStatsOverlay.ToggleDetailedMode, 12);
+                    MatchEconomyPanel.ResetPosition, 12);
                 RectTransform epbRt = economyBtn.GetComponent<RectTransform>();
                 epbRt.anchorMin = new Vector2(0f, 1f);
                 epbRt.anchorMax = new Vector2(0f, 1f);
                 epbRt.pivot = new Vector2(0f, 1f);
                 epbRt.anchoredPosition = new Vector2(24f, -298f);
-                epbRt.sizeDelta = new Vector2(180f, 30f);
+                epbRt.sizeDelta = new Vector2(180f, 32f);
 
-                Button resetPosBtn = XingShuUIFactory.CreateButton(cardGo, "ResetPosBtn", "重置挂件位置",
+                Button resetPosBtn = XingShuUIFactory.CreateButton(cardGo, "ResetPosBtn", "重置统计挂件位置",
                     btnSprite,
                     XingShuUIAssetService.IsFallbackSprite(btnSprite) ? XingShuUITheme.ButtonSecondaryBase : Color.white,
                     XingShuUITheme.PrimaryText,
-                    OnResetWidgetPositionClicked, 13);
+                    OnResetWidgetPositionClicked, 12);
                 RectTransform rpbRt = resetPosBtn.GetComponent<RectTransform>();
                 rpbRt.anchorMin = new Vector2(1f, 1f);
                 rpbRt.anchorMax = new Vector2(1f, 1f);
                 rpbRt.pivot = new Vector2(1f, 1f);
                 rpbRt.anchoredPosition = new Vector2(-24f, -298f);
-                rpbRt.sizeDelta = new Vector2(130f, 30f);
+                rpbRt.sizeDelta = new Vector2(150f, 32f);
 
                 _metricsPanel = new XingShuStatsMetricsPanel(cardGo, -340f, RefreshCardsNow);
 
@@ -354,6 +361,7 @@ namespace XingShuRuntime.UI
             if (Time.unscaledTime < _next) return; _next = Time.unscaledTime + .25f;
             var frame = BattleStatsOverlay.GetCurrentFrame();
             _floating.SetIsOnWithoutNotify(BattleStatsOverlay.AutoShowPreference);
+            if (_economyFloating != null) _economyFloating.SetIsOnWithoutNotify(MatchEconomyPanel.IsVisible);
             _status.text = frame == null ? "等待有效对局" : frame.Status + " · " + frame.Footer;
             SyncWidgetSettingsFromConfig();
             int mask = XingShuStatsMetricsPanel.ReadMask();

@@ -37,8 +37,8 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.CreatePageScroll(_root, "MonsterActionScrollView", out GameObject content);
 
             // Card 1: 怪物索敌 · 10格推演与箭头放大
-            GameObject targetCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_MonsterTarget", 276f);
-            Text targetTitle = XingShuUIFactory.CreateText(targetCard, "Title", "怪物索敌 · 最大10格推演", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            GameObject targetCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_MonsterTarget", 308f);
+            Text targetTitle = XingShuUIFactory.CreateText(targetCard, "Title", "怪物索敌 · 10格路径推演", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(targetTitle.rectTransform, new Vector2(20f, -14f), new Vector2(340f, 28f));
 
             _targetingToggle = XingShuUIFactory.CreateToggle(targetCard, "TargetingToggle", "地图索敌", MonsterTargetRuntime.IsEnabled,
@@ -50,18 +50,23 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopRight(_arrowBoostToggle.GetComponent<RectTransform>(), new Vector2(-180f, -12f), new Vector2(170f, 32f));
 
             Text targetHint = XingShuUIFactory.CreateText(targetCard, "Description",
-                "沿怪物箭头前进，不掉头；最大10格（先行1格＋剩余9格），同距按红＞蓝＞绿规则锁定。",
-                12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceStretchTop(targetHint.rectTransform, 48f, 22f, 40f);
+                "沿怪物朝向推演至多 10 格（先行 1 格 + 剩余 9 格）：步数充足时优先追击 1 号位并攻击沿途首个玩家，不足则追最近玩家；同距按顺位锁定（护卫雅央与潜能熊猫嘲讽支持分岔倒车）。",
+                12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
+            XingShuViewCardHelper.PlaceStretchTop(targetHint.rectTransform, 48f, 38f, 40f);
 
             _targetingSummary = XingShuUIFactory.CreateText(targetCard, "Summary", "等待进入 PVE 对局", 13, XingShuUITheme.PrimaryText, TextAnchor.UpperLeft);
             _targetingSummary.supportRichText = false;
-            XingShuViewCardHelper.PlaceStretchTop(_targetingSummary.rectTransform, 80f, 128f, 40f);
+            XingShuViewCardHelper.PlaceStretchTop(_targetingSummary.rectTransform, 92f, 118f, 40f);
 
             Button previous = XingShuViewCardHelper.CreateActionButton(targetCard, "PreviousMonster", "◀ 上个怪物", () => MonsterTargetRuntime.Select(-1), 132f, 32f);
             Button next = XingShuViewCardHelper.CreateActionButton(targetCard, "NextMonster", "下个怪物 ▶", () => MonsterTargetRuntime.Select(1), 132f, 32f);
-            XingShuViewCardHelper.PlaceTopLeft(previous.GetComponent<RectTransform>(), new Vector2(20f, -224f), new Vector2(132f, 32f));
-            XingShuViewCardHelper.PlaceTopLeft(next.GetComponent<RectTransform>(), new Vector2(166f, -224f), new Vector2(132f, 32f));
+            XingShuViewCardHelper.PlaceTopLeft(previous.GetComponent<RectTransform>(), new Vector2(20f, -220f), new Vector2(132f, 32f));
+            XingShuViewCardHelper.PlaceTopLeft(next.GetComponent<RectTransform>(), new Vector2(166f, -220f), new Vector2(132f, 32f));
+
+            Text creditLine = XingShuUIFactory.CreateText(targetCard, "Attribution",
+                "灵感来源与致谢：原作者 一路走来 (Glyceryl6) · github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git",
+                11, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceStretchTop(creditLine.rectTransform, 268f, 24f, 40f);
 
             // Card 2: 怪物投点数与移动路径选择可视化
             GameObject moveCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_MonsterRollAndMove", 216f);

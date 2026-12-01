@@ -20,6 +20,12 @@ internal enum DefenseVerdictTone
     DangerDodge = 2,
 }
 
+internal enum DefenseAdvicePhase
+{
+    CardSelect = 0,
+    DiceChoice = 1,
+}
+
 internal sealed class DefenseAdvicePlan
 {
     internal DefenseVerdictTone Tone;
@@ -32,6 +38,16 @@ internal sealed class DefenseAdvicePlan
     internal double DodgeSuccessProbability;
     internal int RecommendedCardCount;
     internal bool RecommendDodge;
+}
+
+internal struct DefenseHazardContext
+{
+    /// <summary>Unresolved start-of-turn poison damage (e.g. 赤红之毒 / 食品安全) not covered by 以毒攻毒.</summary>
+    internal int PendingPoisonDamage;
+    /// <summary>Active flat damage reduction (e.g. 小蛇玩偶 -2 / 鼠鼠护盾).</summary>
+    internal int FlatDamageReduction;
+    /// <summary>True when 以毒攻毒 is active (heals BEFORE 赤红之毒 deals damage per Fenjue v1.3).</summary>
+    internal bool HasCounterPoison;
 }
 
 internal static class DefensePointMath
@@ -81,6 +97,13 @@ internal static class DefensePointMath
         return Math.Max(0.1, Math.Min(99.9, clamped * 100.0)).ToString("0.#", CultureInfo.InvariantCulture) + "%";
     }
 
+    internal static string FormatRange(long min, long max)
+    {
+        return min == max
+            ? min.ToString(CultureInfo.InvariantCulture)
+            : $"{min}~{max}";
+    }
+
     internal static DefenseAdvicePlan BuildAdvicePlan(
         KillProbabilityMath.Distribution attackBeforeDice,
         KillProbabilityMath.Distribution defenseBeforeDice,
@@ -89,8 +112,17 @@ internal static class DefensePointMath
         long bonusDamage,
         IReadOnlyList<HandDefenseCard> unplayedHandCards,
         int residueCost,
-        bool dodgeAvailable)
+        bool dodgeAvailable,
+        DefenseHazardContext hazard = default,
+        DefenseAdvicePhase phase = DefenseAdvicePhase.CardSelect)
     {
+        // Equivalent HP per Fenjue v1.3 Basics #22 & Map #6:
+        // Start-of-turn order is 以毒攻毒回血 > 赤红之毒扣血 > 治愈回血.
+        // If carrying unresolved poison (no 以毒攻毒), surviving on 1 HP causes a start-of-turn poison KO!
+        int effectivePoison = hazard.HasCounterPoison ? 0 : Math.Max(0, hazard.PendingPoisonDamage);
+        long effectiveHp = Math.Max(1L, hp + Math.Max(0, hazard.FlatDamageReduction) - effectivePoison);
+        bool poisonLethalAtOneHp = effectivePoison > 0 && hp <= 1L + effectivePoison;
+
         var d6 = KillProbabilityMath.Uniform(1, 6);
         var atkDieDist = (revealedAttackPoint >= 1 && revealedAttackPoint <= 6)
             ? KillProbabilityMath.Fixed(revealedAttackPoint)
@@ -98,8 +130,9 @@ internal static class DefensePointMath
         var atkTotal = KillProbabilityMath.Add(attackBeforeDice, atkDieDist);
         var baseDefTotal = KillProbabilityMath.Add(defenseBeforeDice, d6);
 
-        EvaluateDamageOutcomes(atkTotal, baseDefTotal, hp, bonusDamage, out double baseKo, out double baseMinDmgProb);
+        EvaluateDamageOutcomes(atkTotal, baseDefTotal, effectiveHp, bonusDamage, out double baseKo, out double baseMinDmgProb);
         double dodgeProb = ComputeDodgeSuccessProbability(revealedAttackPoint, dodgeAvailable);
+        double defSurvive = Math.Max(0.0, Math.Min(1.0, 1.0 - baseKo));
 
         var plan = new DefenseAdvicePlan
         {
@@ -111,23 +144,108 @@ internal static class DefensePointMath
         long maxAtk = atkTotal.Max;
         long minAtk = atkTotal.Min;
         long floorDef = MinimumDamageDefense(maxAtk);
-        long surviveDef = SurviveDefense(maxAtk, hp, bonusDamage);
+        long surviveDef = SurviveDefense(maxAtk, effectiveHp, bonusDamage);
         string dodgeText = dodgeAvailable
             ? ("闪避成功率 [color=#73DAFF]" + FormatPercent(dodgeProb) + "[/color]")
             : "本次不可闪避";
 
-        plan.SummaryLine = $"敌方总攻 [color=#FF937B]{minAtk}~{maxAtk}[/color] · 你 [color=#FF8DA1]{hp}血[/color] · 当前防 [color=#7ECBFF]{defenseBeforeDice.Min}~{defenseBeforeDice.Max}[/color]";
+        string hpSuffix = "";
+        if (effectivePoison > 0)
+        {
+            hpSuffix += $"[color=#FF6B81]（带毒-{effectivePoison}→等效{effectiveHp}血）[/color]";
+        }
+        else if (hazard.FlatDamageReduction > 0)
+        {
+            hpSuffix += $"[color=#67E480]（含减伤-{hazard.FlatDamageReduction}）[/color]";
+        }
 
-        // Filter playable defense cards by remaining cost & valid bounds, sorted cheapest/weakest first
+        plan.SummaryLine = $"敌方总攻 [color=#FF937B]{FormatRange(minAtk, maxAtk)}[/color] · 你 [color=#FF8DA1]{hp}血[/color]{hpSuffix} · 当前防 [color=#7ECBFF]{FormatRange(defenseBeforeDice.Min, defenseBeforeDice.Max)}[/color]";
+
+        // =====================================================================
+        // Phase B: Dice / Defend-vs-Dodge Decision Phase (card play already closed!)
+        // =====================================================================
+        if (phase == DefenseAdvicePhase.DiceChoice)
+        {
+            if (surviveDef < 0)
+            {
+                plan.Tone = DefenseVerdictTone.DangerDodge;
+                plan.RecommendDodge = dodgeAvailable;
+                plan.Headline = poisonLethalAtOneHp
+                    ? (dodgeAvailable ? "带毒等效 1 血，直接点闪避！" : "带毒扛完也会倒地！")
+                    : (dodgeAvailable ? "防御必倒，直接点闪避！" : "防御扛不住，本次不可闪避");
+                plan.CardActionLine = poisonLethalAtOneHp
+                    ? (dodgeAvailable
+                        ? "毒伤优先于治愈，防御剩 1 血下回合也会毒倒，请直接点闪避"
+                        : "毒伤优先于治愈，当前无法闪避")
+                    : (dodgeAvailable
+                        ? "防御吃满最低伤害也会倒地，请直接点闪避"
+                        : "当前血量无法承受最低伤害");
+                plan.DiceAndDodgeLine = dodgeText + (dodgeAvailable && revealedAttackPoint >= 1 && revealedAttackPoint <= 6
+                    ? $"（敌方已亮骰 {revealedAttackPoint}）"
+                    : "");
+                return plan;
+            }
+
+            if (baseKo <= 0.0001)
+            {
+                plan.Tone = DefenseVerdictTone.Safe;
+                plan.Headline = "直接点防御（稳扛）";
+                plan.CardActionLine = "防御 [color=#67E480]100% 存活[/color]（击飞 0%）";
+                plan.DiceAndDodgeLine = $"{FormatFloorRollText(floorDef, defenseBeforeDice.Min)} · {dodgeText}";
+                return plan;
+            }
+
+            bool preferDodgeDice = dodgeAvailable && (baseKo >= 0.9999 || dodgeProb > defSurvive + 0.02);
+            if (preferDodgeDice)
+            {
+                plan.Tone = DefenseVerdictTone.DangerDodge;
+                plan.RecommendDodge = true;
+                plan.Headline = "建议点闪避（存活率更高）";
+                plan.CardActionLine = $"闪避存活 [color=#73DAFF]{FormatPercent(dodgeProb)}[/color] > 防御存活 [color=#FF937B]{FormatPercent(defSurvive)}[/color]（击飞 {FormatPercent(baseKo)}）";
+            }
+            else
+            {
+                plan.Tone = baseKo >= 0.40 ? DefenseVerdictTone.PlayCards : DefenseVerdictTone.Safe;
+                plan.RecommendDodge = false;
+                plan.Headline = dodgeAvailable ? "建议点防御（存活率更高）" : $"只能防御（击飞 {FormatPercent(baseKo)}）";
+                plan.CardActionLine = $"防御存活 [color=#67E480]{FormatPercent(defSurvive)}[/color]（击飞 {FormatPercent(baseKo)}）";
+            }
+            plan.DiceAndDodgeLine = FormatNeedRollText(surviveDef, defenseBeforeDice.Min, dodgeText, allowCardHint: false);
+            return plan;
+        }
+
+        // =====================================================================
+        // Phase A: Card Selection Phase
+        // =====================================================================
+        // Filter playable defense cards strictly by remaining cost & valid bounds.
         var candidates = new List<HandDefenseCard>();
+        bool hasUnaffordableCards = false;
+        int safeResidueCost = Math.Max(0, residueCost);
         if (unplayedHandCards != null)
         {
             for (int i = 0; i < unplayedHandCards.Count; i++)
             {
                 var c = unplayedHandCards[i];
-                if (c.Cost > residueCost || c.MaxBonus < c.MinBonus || c.MaxBonus <= 0) continue;
+                if (c.MaxBonus < c.MinBonus || c.MaxBonus <= 0) continue;
+                if (c.Cost > safeResidueCost)
+                {
+                    hasUnaffordableCards = true;
+                    continue;
+                }
                 candidates.Add(c);
             }
+        }
+        if (candidates.Count > 8)
+        {
+            // Keep the strongest affordable cards if hand holds >8 defense cards
+            candidates.Sort((a, b) =>
+            {
+                int cmp = b.MaxBonus.CompareTo(a.MaxBonus);
+                if (cmp != 0) return cmp;
+                cmp = a.Cost.CompareTo(b.Cost);
+                return cmp != 0 ? cmp : b.MinBonus.CompareTo(a.MinBonus);
+            });
+            candidates.RemoveRange(8, candidates.Count - 8);
         }
         candidates.Sort((a, b) =>
         {
@@ -136,36 +254,94 @@ internal static class DefensePointMath
             cmp = a.Cost.CompareTo(b.Cost);
             return cmp != 0 ? cmp : a.MinBonus.CompareTo(b.MinBonus);
         });
-        if (candidates.Count > 5) candidates.RemoveRange(5, candidates.Count - 5);
 
-        // Rule 1: HP too low to survive even minimum 1 damage + bonus
+        // If player has NO affordable/playable defense cards in hand during CardSelect,
+        // NEVER suggest playing or saving defense cards — only show clean survival / dodge outlook.
+        if (candidates.Count == 0)
+        {
+            if (surviveDef < 0)
+            {
+                plan.Tone = DefenseVerdictTone.DangerDodge;
+                plan.RecommendDodge = dodgeAvailable;
+                plan.Headline = poisonLethalAtOneHp
+                    ? (dodgeAvailable ? "带毒等效 1 血，待会直接闪避！" : "带毒扛完也会倒地！")
+                    : (dodgeAvailable ? "血量不够，待会直接闪避！" : "当前防御扛不住（击飞 100%）");
+                plan.CardActionLine = poisonLethalAtOneHp
+                    ? (dodgeAvailable
+                        ? "毒伤优先于治愈，剩 1 血下回合会被毒倒，进入下一步直接闪避"
+                        : "毒伤优先于治愈，当前无闪避机会")
+                    : (dodgeAvailable
+                        ? "吃满最低伤害也会倒地，进入下一步直接闪避"
+                        : "当前血量无法承受最低伤害");
+                plan.DiceAndDodgeLine = dodgeText;
+                return plan;
+            }
+
+            if (baseKo <= 0.0001)
+            {
+                plan.Tone = DefenseVerdictTone.Safe;
+                plan.Headline = "当前稳扛（击飞 0%）";
+                plan.CardActionLine = "直接点「搞定」进入下一步即可";
+                plan.DiceAndDodgeLine = $"{FormatFloorRollText(floorDef, defenseBeforeDice.Min)} · {dodgeText}";
+                return plan;
+            }
+
+            bool preferDodgeNoCard = dodgeAvailable && (baseKo >= 0.9999 || dodgeProb > defSurvive + 0.03);
+            plan.Tone = preferDodgeNoCard || baseKo >= 0.50 ? DefenseVerdictTone.DangerDodge : DefenseVerdictTone.PlayCards;
+            plan.RecommendDodge = preferDodgeNoCard;
+            plan.Headline = preferDodgeNoCard
+                ? $"硬防击飞 {FormatPercent(baseKo)}，待会建议闪避"
+                : $"当前硬防击飞 {FormatPercent(baseKo)}";
+            if (hasUnaffordableCards)
+            {
+                plan.CardActionLine = preferDodgeNoCard
+                    ? $"剩余费用不足（{safeResidueCost} 费），无法出防牌 · 闪避成功率 [color=#73DAFF]{FormatPercent(dodgeProb)}[/color]"
+                    : $"剩余费用不足（{safeResidueCost} 费），无法继续出防牌 · 防御存活 {FormatPercent(defSurvive)}";
+            }
+            else
+            {
+                plan.CardActionLine = preferDodgeNoCard
+                    ? $"防御存活 {FormatPercent(defSurvive)} · 闪避成功率 [color=#73DAFF]{FormatPercent(dodgeProb)}[/color]"
+                    : $"防御存活 {FormatPercent(defSurvive)}，进入下一步拼防骰或视点数闪避";
+            }
+            plan.DiceAndDodgeLine = FormatNeedRollText(surviveDef, defenseBeforeDice.Min, dodgeText, allowCardHint: false);
+            return plan;
+        }
+
+        // Rule 1 (with defense cards in hand): Effective HP too low to survive minimum damage
         if (surviveDef < 0)
         {
             plan.Tone = DefenseVerdictTone.DangerDodge;
             plan.RecommendDodge = dodgeAvailable;
-            plan.Headline = dodgeAvailable ? "血量不够，直接选闪避！" : "防不住，必被击飞！";
-            plan.CardActionLine = dodgeAvailable
-                ? "吃满最低伤害也会倒下，千万别交防牌，直接点闪避！"
-                : "当前血量无法承受最低伤害，保留手牌即可。";
+            plan.Headline = poisonLethalAtOneHp
+                ? (dodgeAvailable ? "带毒等效 1 血，直接选闪避！" : "带毒扛完也会倒地！")
+                : (dodgeAvailable ? "血量不够，直接选闪避！" : "防御扛不住（击飞 100%）");
+            plan.CardActionLine = poisonLethalAtOneHp
+                ? (dodgeAvailable
+                    ? "毒伤优先于治愈，扛完剩 1 血下回合就会毒倒，别交防牌直接闪避"
+                    : "毒伤优先于治愈且当前不可闪避，保留防牌即可")
+                : (dodgeAvailable
+                    ? "吃满最低伤害也会倒地，别交防牌，待会直接闪避"
+                    : "当前血量无法承受最低伤害，留着防牌下次再用");
             plan.DiceAndDodgeLine = dodgeText + (dodgeAvailable && revealedAttackPoint >= 1 && revealedAttackPoint <= 6
                 ? $"（敌方已亮骰 {revealedAttackPoint}）"
                 : "");
             return plan;
         }
 
-        // Rule 2: Already 0% KO without playing extra cards
+        // Rule 2 (with defense cards in hand): Already 0% KO without playing extra cards
         if (baseKo <= 0.0001)
         {
             plan.Tone = DefenseVerdictTone.Safe;
-            plan.Headline = "稳了！不用出防牌";
+            plan.Headline = "当前稳扛，可留牌不交";
             HandDefenseCard? singleHelpCard = null;
-            if (baseMinDmgProb < 0.999 && candidates.Count > 0)
+            if (baseMinDmgProb < 0.999)
             {
                 for (int i = 0; i < candidates.Count; i++)
                 {
                     var cand = candidates[i];
                     var withCard = TryAddCard(defenseBeforeDice, cand);
-                    EvaluateDamageOutcomes(atkTotal, KillProbabilityMath.Add(withCard, d6), hp, bonusDamage, out _, out double newMinDmgProb);
+                    EvaluateDamageOutcomes(atkTotal, KillProbabilityMath.Add(withCard, d6), effectiveHp, bonusDamage, out _, out double newMinDmgProb);
                     if (newMinDmgProb >= 0.999)
                     {
                         singleHelpCard = cand;
@@ -174,9 +350,9 @@ internal static class DefensePointMath
                 }
             }
             plan.CardActionLine = singleHelpCard.HasValue
-                ? $"不出牌 0% 被击飞；想压到最低 {MinimumDamage(bonusDamage)} 血可补 1 张「{singleHelpCard.Value.Name}」"
-                : "不出防御牌也 100% 稳扛，省下手牌留着用！";
-            plan.DiceAndDodgeLine = $"压至最低伤害需总防 ≥ {floorDef} · {dodgeText}";
+                ? $"不交牌击飞 0%；想压至最低 {MinimumDamage(bonusDamage)} 血可补 1 张「{singleHelpCard.Value.Name}」"
+                : "不交防御牌也 100% 稳扛，可省下手牌";
+            plan.DiceAndDodgeLine = $"{FormatFloorRollText(floorDef, defenseBeforeDice.Min)} · {dodgeText}";
             return plan;
         }
 
@@ -206,7 +382,7 @@ internal static class DefensePointMath
                 costSum += candidates[i].Cost;
                 maxBonusSum += candidates[i].MaxBonus;
             }
-            if (cnt == 0 || cnt > 3 || costSum > residueCost) continue;
+            if (cnt == 0 || cnt > 3 || costSum > safeResidueCost) continue;
 
             var defCards = defenseBeforeDice;
             bool ok = true;
@@ -219,7 +395,7 @@ internal static class DefensePointMath
             if (!ok) continue;
 
             var defTotal = KillProbabilityMath.Add(defCards, d6);
-            EvaluateDamageOutcomes(atkTotal, defTotal, hp, bonusDamage, out double koProb, out _);
+            EvaluateDamageOutcomes(atkTotal, defTotal, effectiveHp, bonusDamage, out double koProb, out _);
 
             if (koProb <= 0.0001)
             {
@@ -250,9 +426,9 @@ internal static class DefensePointMath
             plan.BestCardKoProbability = 0.0;
             plan.RecommendedCardCount = bestSafeSubset.Count;
             string names = JoinCardNames(bestSafeSubset);
-            plan.Headline = $"出 {bestSafeSubset.Count} 张「{names}」就稳了！";
-            plan.CardActionLine = $"不出牌被击飞 [color=#FF6B81]{FormatPercent(baseKo)}[/color] → 出 {bestSafeSubset.Count} 张「{names}」降至 [color=#67E480]0%[/color] 稳扛";
-            plan.DiceAndDodgeLine = FormatNeedRollText(surviveDef, defenseBeforeDice.Min, dodgeText);
+            plan.Headline = $"出 {bestSafeSubset.Count} 张「{names}」稳扛！";
+            plan.CardActionLine = $"不交牌击飞 [color=#FF6B81]{FormatPercent(baseKo)}[/color] → 出 {bestSafeSubset.Count} 张「{names}」降至 [color=#67E480]0%[/color]";
+            plan.DiceAndDodgeLine = FormatNeedRollText(surviveDef, defenseBeforeDice.Min, dodgeText, allowCardHint: true);
             return plan;
         }
 
@@ -265,21 +441,21 @@ internal static class DefensePointMath
         {
             plan.Tone = DefenseVerdictTone.DangerDodge;
             plan.RecommendDodge = dodgeAvailable;
-            plan.Headline = dodgeAvailable ? "硬防不稳，建议直接闪避！" : "硬防风险极高！";
+            plan.Headline = dodgeAvailable ? "硬防不稳，建议留牌闪避！" : "硬防风险极高！";
             if (hasHelpfulCards)
             {
                 string names = JoinCardNames(bestMinKoSubset);
                 plan.CardActionLine = dodgeAvailable
-                    ? $"就算交 {bestMinKoSubset.Count} 张「{names}」仍会被击飞 [color=#FF6B81]{FormatPercent(minKo)}[/color]，不如留牌直接闪避！"
-                    : $"交 {bestMinKoSubset.Count} 张「{names}」可把被击飞从 {FormatPercent(baseKo)} 压到 {FormatPercent(minKo)}";
+                    ? $"交 {bestMinKoSubset.Count} 张「{names}」仍击飞 [color=#FF6B81]{FormatPercent(minKo)}[/color]，不如留牌直接闪避"
+                    : $"交 {bestMinKoSubset.Count} 张「{names}」可将击飞从 {FormatPercent(baseKo)} 降至 {FormatPercent(minKo)}";
             }
             else
             {
                 plan.CardActionLine = dodgeAvailable
-                    ? $"硬吃被击飞概率 [color=#FF6B81]{FormatPercent(baseKo)}[/color]，手上防御不足，直接点闪避赌赢面更大！"
-                    : $"硬吃被击飞概率 [color=#FF6B81]{FormatPercent(baseKo)}[/color]，当前无可用防牌";
+                    ? $"硬防击飞 [color=#FF6B81]{FormatPercent(baseKo)}[/color]，现有防牌难保命，建议留牌闪避"
+                    : $"硬防击飞 [color=#FF6B81]{FormatPercent(baseKo)}[/color]，现有防牌难以保命";
             }
-            plan.DiceAndDodgeLine = $"{FormatNeedRollText(surviveDef, defenseBeforeDice.Min, dodgeText)}";
+            plan.DiceAndDodgeLine = FormatNeedRollText(surviveDef, defenseBeforeDice.Min, dodgeText, allowCardHint: true);
             return plan;
         }
 
@@ -288,32 +464,42 @@ internal static class DefensePointMath
             plan.Tone = DefenseVerdictTone.PlayCards;
             plan.RecommendedCardCount = bestMinKoSubset.Count;
             string names = JoinCardNames(bestMinKoSubset);
-            plan.Headline = $"建议出 {bestMinKoSubset.Count} 张「{names}」保命";
-            plan.CardActionLine = $"不出牌被击飞 [color=#FF6B81]{FormatPercent(baseKo)}[/color] → 出后降至 [color=#FFD85A]{FormatPercent(minKo)}[/color]";
-            plan.DiceAndDodgeLine = FormatNeedRollText(surviveDef, defenseBeforeDice.Min, dodgeText);
+            plan.Headline = $"建议出 {bestMinKoSubset.Count} 张「{names}」降险";
+            plan.CardActionLine = $"不交牌击飞 [color=#FF6B81]{FormatPercent(baseKo)}[/color] → 出后降至 [color=#FFD85A]{FormatPercent(minKo)}[/color]";
+            plan.DiceAndDodgeLine = FormatNeedRollText(surviveDef, defenseBeforeDice.Min, dodgeText, allowCardHint: true);
             return plan;
         }
 
-        // No helpful cards in hand, rely on dice vs dodge
-        bool preferDodge = dodgeAvailable && dodgeProb > (1.0 - baseKo) + 0.03;
+        // Playable defense cards exist but don't meaningfully reduce KO risk
+        bool preferDodge = dodgeAvailable && dodgeProb > defSurvive + 0.03;
         plan.Tone = preferDodge || baseKo >= 0.50 ? DefenseVerdictTone.DangerDodge : DefenseVerdictTone.PlayCards;
         plan.RecommendDodge = preferDodge;
         plan.Headline = preferDodge
-            ? "手牌无防牌，建议直接闪避！"
-            : $"无可用防牌，硬防被击飞 {FormatPercent(baseKo)}";
+            ? "防牌降险有限，待会建议闪避"
+            : $"当前硬防击飞 {FormatPercent(baseKo)}";
         plan.CardActionLine = preferDodge
-            ? $"硬防活命仅 {FormatPercent(1.0 - baseKo)}，点闪避成功率为 {FormatPercent(dodgeProb)}"
-            : "拼防御骰点数保命，注意留心对手高攻上限";
-        plan.DiceAndDodgeLine = FormatNeedRollText(surviveDef, defenseBeforeDice.Min, dodgeText);
+            ? $"防御存活仅 {FormatPercent(defSurvive)}，闪避成功率 [color=#73DAFF]{FormatPercent(dodgeProb)}[/color]"
+            : "现有防牌降险有限，可留牌拼防骰";
+        plan.DiceAndDodgeLine = FormatNeedRollText(surviveDef, defenseBeforeDice.Min, dodgeText, allowCardHint: false);
         return plan;
     }
 
-    private static string FormatNeedRollText(long surviveDef, long curMinDef, string dodgeText)
+    private static string FormatFloorRollText(long floorDef, long curMinDef)
+    {
+        long needDie = floorDef - curMinDef;
+        if (needDie <= 1) return "防骰全过压至最低伤";
+        if (needDie <= 6) return $"压至最低伤需总防 ≥ {floorDef}（防骰 ≥ {needDie}）";
+        return $"压至最低伤需总防 ≥ {floorDef}";
+    }
+
+    private static string FormatNeedRollText(long surviveDef, long curMinDef, string dodgeText, bool allowCardHint)
     {
         long needDie = surviveDef - curMinDef;
         string needStr = needDie <= 1
             ? "保底防骰全过"
-            : (needDie <= 6 ? $"保命需总防 ≥ {surviveDef}（防骰 ≥ {needDie}）" : $"保命需总防 ≥ {surviveDef}（需补防牌）");
+            : (needDie <= 6
+                ? $"保命需总防 ≥ {surviveDef}（防骰 ≥ {needDie}）"
+                : (allowCardHint ? $"保命需总防 ≥ {surviveDef}（需补防牌）" : $"保命需总防 ≥ {surviveDef}（防骰上限不足）"));
         return needStr + " · " + dodgeText;
     }
 

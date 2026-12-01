@@ -383,7 +383,11 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
                 else
                 {
                     string chosen = FormatEventBrief(entry.ChosenEventId);
-                    string other = entry.UnchosenEventId > 0 ? FormatEventBrief(entry.UnchosenEventId) : "未记录";
+                    string other = entry.UnchosenEventId > 0
+                        ? (entry.IsDuplicateOffer
+                            ? $"{FormatEventBrief(entry.UnchosenEventId)} [color=#9FB2C9](同项双抽)[/color]"
+                            : FormatEventBrief(entry.UnchosenEventId))
+                        : "未记录";
                     body.Append($"[color=#7DD3FC]{entry.PlayerName}(R{entry.Round}) 二选一[/color]\n");
                     body.Append($"• [color=#6EE7B7]已选: {chosen}[/color]\n");
                     body.Append($"• [color=#FCA5A5]另一项: {other}[/color]");
@@ -451,6 +455,10 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             }
             if (body.Length > 0 && headline.StartsWith("梅加斯")) body.Append('\n');
             body.Append(MegathSkillDamageMath.FormatFormulaLine(summary));
+            if (_ownedRelicsBuffer.Contains(GameInsightMath.ChipSmallFan) || _ownedRelicsBuffer.Contains(GameInsightMath.ChipBigFan))
+            {
+                body.Append("\n• [color=#9FB2C9]提示：先轰炸再触发手持风扇，本次轰炸不吃风扇易伤与发牌[/color]");
+            }
         }
 
         // 3. Mimi (108) 商品补货 / 过期回收 / 维生素药丸治愈
@@ -485,13 +493,17 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
                 if (mimi.HasVitaminPill) headline += $" [color=#6EE7B7]+{mimi.ExpectedHealGain}治愈[/color]";
             }
             if (body.Length > 0) body.Append('\n');
-            body.Append($"[color=#FDE68A]米米 补货[/color]: 弃{mimi.HandCount}抽{mimi.ExpectedDrawCount} · 战斗牌{mimi.BattleCardCount}张 -> [color=#FFD54F]+{mimi.ExpectedStarCoins}星币[/color]");
+            body.Append($"[color=#FDE68A]米米 补货[/color]：弃 {mimi.HandCount} 抽 {mimi.ExpectedDrawCount} · 含 {mimi.BattleCardCount} 张战斗牌 → 预计 [color=#FFD54F]+{mimi.ExpectedStarCoins} 星币[/color]");
+            if (mimi.ExpectedStarCoins <= 2 && mimi.HandCount <= 4)
+            {
+                body.Append("\n• [color=#9FB2C9]提示：当前战斗牌偏少，可等队友开事件或发牌后再补货收益更高[/color]");
+            }
             if (mimi.HasVitaminPill)
             {
-                body.Append($"\n• 维生素药丸: [color=#6EE7B7]+{mimi.ExpectedHealGain}治愈[/color]（{mimi.CurrentHealStacks}→{mimi.ProjectedHealStacks}层）");
+                body.Append($"\n• 维生素药丸：[color=#6EE7B7]+{mimi.ExpectedHealGain} 层治愈[/color]（{mimi.CurrentHealStacks} → {mimi.ProjectedHealStacks} 层，回合末约剩 {mimi.ProjectedHealStacks / 2} 层）");
                 if (mimi.UtilityKnifeCount > 0)
                 {
-                    body.Append($" · 美工刀攻击额外 +{mimi.ProjectedKnifeBonusAtk}");
+                    body.Append($" · 美工刀额外 +{mimi.ProjectedKnifeBonusAtk} 攻");
                 }
             }
         }
@@ -593,11 +605,46 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
     private static void CollectOwnedRelics(BattlePlayerData self, HashSet<int> target)
     {
         target.Clear();
-        var rel = self.player?.Hero?.SelectRelics;
-        if (rel == null) return;
-        foreach (var kv in rel)
+        if (self == null) return;
+        // 1. Live equipped relics from BattlePlayerData.GetRelicIds() (authoritative in PVE/PVP!)
+        try
         {
-            if (kv.Key > 0 && kv.Value) target.Add(kv.Key);
+            var liveRelics = self.GetRelicIds();
+            if (liveRelics != null)
+            {
+                for (int i = 0; i < liveRelics.Count; i++)
+                {
+                    if (liveRelics[i] > 0) target.Add(liveRelics[i]);
+                }
+            }
+        }
+        catch { }
+
+        // 2. Fallback/union from Hero.SelectRelics map
+        var rel = self.player?.Hero?.SelectRelics;
+        if (rel != null)
+        {
+            foreach (var kv in rel)
+            {
+                if (kv.Key > 0 && kv.Value) target.Add(kv.Key);
+            }
+        }
+
+        // 3. Fallback/union from MatchProtocolObserver economy ledger (covers packets before native refresh)
+        long selfId = self.player != null ? self.player.Id : 0L;
+        if (selfId > 0L)
+        {
+            var snapshots = MatchProtocolObserver.EconomyLedger.GetPlayerSnapshots();
+            for (int i = 0; i < snapshots.Count; i++)
+            {
+                if (snapshots[i].PlayerId != selfId) continue;
+                var owned = snapshots[i].OwnedRelicIds;
+                for (int r = 0; r < owned.Count; r++)
+                {
+                    if (owned[r] > 0) target.Add(owned[r]);
+                }
+                break;
+            }
         }
     }
 

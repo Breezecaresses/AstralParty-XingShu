@@ -18,29 +18,24 @@ internal sealed class StatsWidgetPreferences
 
 	internal const float Width = 532f;
 
-	internal const float HeaderHeight = 38f;
+	internal const float HeaderHeight = 44f;
 
-	internal const float Height = 230f;
+	internal const float Height = 238f;
 
-	internal const float DetailedMinWidth = 610f;
-
-	internal const float DetailedHeight = 488f;
-
-	internal static float PanelWidth(int visibleMetricCount, bool detailed = false)
+	internal static float PanelWidth(int visibleMetricCount)
 	{
 		int clamped = Math.Max(1, Math.Min(9, visibleMetricCount));
 		float metricColWidth = clamped <= 4 ? 56f : 46f;
-		float normalW = Math.Max(316f, 146f + clamped * metricColWidth + 18f);
-		return detailed ? Math.Max(DetailedMinWidth, normalW) : normalW;
+		return Math.Max(316f, 146f + clamped * metricColWidth + 18f);
 	}
 
-	internal static float PanelHeight(int visibleMetricCount, bool collapsed = false, bool detailed = false)
+	internal static float PanelHeight(int visibleMetricCount, bool collapsed = false)
 	{
 		if (collapsed)
 		{
 			return HeaderHeight;
 		}
-		return detailed ? DetailedHeight : Height;
+		return Height;
 	}
 
 	internal static float Limit(float v, float min, float max, float fallback)

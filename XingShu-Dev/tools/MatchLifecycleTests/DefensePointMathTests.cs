@@ -106,6 +106,119 @@ internal static class DefensePointMathTests
               hp1Plan.Headline.Contains("闪避"),
             "HP=1 recommends direct dodge instead of wasting defense cards");
 
+        // 6. CardSelect with NO defense cards in hand must NOT mention 防牌/防卡
+        var noCardSafe = DefensePointMath.BuildAdvicePlan(
+            KillProbabilityMath.Fixed(2),
+            KillProbabilityMath.Fixed(3),
+            0,
+            10,
+            0,
+            new List<HandDefenseCard>(),
+            3,
+            true,
+            default,
+            DefenseAdvicePhase.CardSelect);
+        Check(noCardSafe.Tone == DefenseVerdictTone.Safe &&
+              !noCardSafe.Headline.Contains("防牌") && !noCardSafe.Headline.Contains("防卡") &&
+              !noCardSafe.CardActionLine.Contains("防牌") && !noCardSafe.CardActionLine.Contains("防卡"),
+            "CardSelect with no defense cards does not prompt about defense cards");
+
+        var noCardRisk = DefensePointMath.BuildAdvicePlan(
+            KillProbabilityMath.Fixed(5),
+            KillProbabilityMath.Fixed(0),
+            0,
+            4,
+            0,
+            new List<HandDefenseCard>(),
+            2,
+            true,
+            default,
+            DefenseAdvicePhase.CardSelect);
+        Check(!noCardRisk.Headline.Contains("防牌") && !noCardRisk.Headline.Contains("防卡") &&
+              !noCardRisk.DiceAndDodgeLine.Contains("补防牌"),
+            "CardSelect risky with no defense cards stays clean without card prompts");
+
+        // 7. DiceChoice phase (attacker already rolled) must NEVER mention 防牌/防卡/不用出防牌
+        var diceSafe = DefensePointMath.BuildAdvicePlan(
+            KillProbabilityMath.Fixed(4),
+            KillProbabilityMath.Fixed(2),
+            2,
+            5,
+            0,
+            new List<HandDefenseCard>
+            {
+                new HandDefenseCard { CardId = 1, Name = "防御(大)", MinBonus = 1, MaxBonus = 6, Cost = 1 }
+            },
+            3,
+            true,
+            default,
+            DefenseAdvicePhase.DiceChoice);
+        Check(diceSafe.Tone == DefenseVerdictTone.Safe &&
+              diceSafe.Headline.Contains("防御") &&
+              !diceSafe.Headline.Contains("防牌") && !diceSafe.Headline.Contains("防卡") &&
+              !diceSafe.CardActionLine.Contains("防牌") && !diceSafe.CardActionLine.Contains("手牌") &&
+              !diceSafe.SummaryLine.Contains("6~6") && !diceSafe.SummaryLine.Contains("2~2"),
+            "DiceChoice safe recommends clicking Defend cleanly with single-value formatting");
+
+        var diceRiskyDodge = DefensePointMath.BuildAdvicePlan(
+            KillProbabilityMath.Fixed(5),
+            KillProbabilityMath.Fixed(0),
+            2,
+            4,
+            0,
+            null,
+            0,
+            true,
+            default,
+            DefenseAdvicePhase.DiceChoice);
+        Check(diceRiskyDodge.Tone == DefenseVerdictTone.DangerDodge &&
+              diceRiskyDodge.RecommendDodge &&
+              diceRiskyDodge.Headline.Contains("闪避") &&
+              !diceRiskyDodge.Headline.Contains("防牌") && !diceRiskyDodge.CardActionLine.Contains("防牌"),
+            "DiceChoice with high KO risk and 4/6 dodge recommends clicking Dodge");
+
+        // 8. Real screenshot scenario 1: 4 cost with 防御(特大)(cost 3) + 防御(大)(cost 2) -> total 5 > 4, must ONLY suggest 1 card!
+        var budgetFourPlan = DefensePointMath.BuildAdvicePlan(
+            KillProbabilityMath.Fixed(7),
+            KillProbabilityMath.Fixed(1),
+            0,
+            7,
+            0,
+            new List<HandDefenseCard>
+            {
+                new HandDefenseCard { CardId = 1, Name = "防御(特大)", MinBonus = 1, MaxBonus = 10, Cost = 3 },
+                new HandDefenseCard { CardId = 2, Name = "防御(大)", MinBonus = 1, MaxBonus = 6, Cost = 2 },
+            },
+            4,
+            true,
+            default,
+            DefenseAdvicePhase.CardSelect);
+        Check(budgetFourPlan.RecommendedCardCount == 1 &&
+              budgetFourPlan.Headline.Contains("防御(特大)") &&
+              !budgetFourPlan.Headline.Contains("防御(大)"),
+            "4 cost with 3-cost + 2-cost defense cards only recommends affordable 1-card play");
+
+        // 9. Real screenshot scenario 2: 1 cost remaining with only 2-cost 防御(大) -> must NOT recommend any card!
+        var insufficientCostPlan = DefensePointMath.BuildAdvicePlan(
+            KillProbabilityMath.Fixed(7),
+            KillProbabilityMath.Uniform(2, 11),
+            0,
+            7,
+            0,
+            new List<HandDefenseCard>
+            {
+                new HandDefenseCard { CardId = 2, Name = "防御(大)", MinBonus = 1, MaxBonus = 6, Cost = 2 },
+            },
+            1,
+            true,
+            default,
+            DefenseAdvicePhase.CardSelect);
+        Check(insufficientCostPlan.RecommendedCardCount == 0 &&
+              !insufficientCostPlan.Headline.Contains("建议出") &&
+              !insufficientCostPlan.Headline.Contains("防御(大)") &&
+              insufficientCostPlan.CardActionLine.Contains("剩余费用不足（1 费）"),
+            "1 cost remaining with only 2-cost defense card never recommends unaffordable card");
+
         Console.WriteLine($"DefensePointMathTests: {_checks} checks, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
     }

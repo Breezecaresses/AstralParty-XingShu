@@ -1,4 +1,6 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 using XingShuRuntime.Core;
 using Core;
@@ -7,6 +9,7 @@ using Core.Scene;
 using Cysharp.Threading.Tasks;
 using GameLogic;
 using Tools;
+using UI;
 using UnityEngine;
 using party.protocol;
 using XingShuRuntime.UI;
@@ -21,7 +24,18 @@ internal sealed class AutoResetActionTimeGUI : MonoBehaviour
 
 	private int _interceptedKickCount;
 
+	private int _interceptedActionErrorCount;
+
 	private int _reconnectSuccessCount;
+
+	private static readonly FieldInfo MsgBoxCurMsgField =
+		typeof(MessageBoxWindow).GetField("curMsg", BindingFlags.Instance | BindingFlags.NonPublic);
+
+	private static readonly FieldInfo MsgBoxStackField =
+		typeof(MessageBoxWindow).GetField("_messagesStack", BindingFlags.Instance | BindingFlags.NonPublic);
+
+	private static readonly FieldInfo OpTimerDictField =
+		typeof(OperationTimer).GetField("timerDict", BindingFlags.Static | BindingFlags.NonPublic);
 
 	private string _lastInterceptTimeStr = "无";
 
@@ -86,6 +100,18 @@ internal sealed class AutoResetActionTimeGUI : MonoBehaviour
 				return 0;
 			}
 			return Instance._interceptedKickCount;
+		}
+	}
+
+	public static int InterceptedActionErrorCount
+	{
+		get
+		{
+			if (!(Instance != null))
+			{
+				return 0;
+			}
+			return Instance._interceptedActionErrorCount;
 		}
 	}
 
@@ -336,6 +362,129 @@ internal sealed class AutoResetActionTimeGUI : MonoBehaviour
 		}
 	}
 
+	private void LateUpdate()
+	{
+		if (_enabled)
+		{
+			GuardRecoverableActionErrorDialog();
+		}
+	}
+
+	/// <summary>
+	/// Cancels all lingering local OperationTimer entries via the native CancelOperatTimer API
+	/// without firing stale onComplete callbacks, preventing expired actionSn submissions after reconnect/resync/10x speed.
+	/// </summary>
+	internal static void CancelAllStaleOperationTimers()
+	{
+		try
+		{
+			if (OpTimerDictField == null) return;
+			var dict = OpTimerDictField.GetValue(null) as IDictionary;
+			if (dict == null || dict.Count == 0) return;
+			var keys = new List<long>(dict.Count);
+			foreach (object key in dict.Keys)
+			{
+				if (key is long sn)
+				{
+					keys.Add(sn);
+				}
+			}
+			for (int i = 0; i < keys.Count; i++)
+			{
+				OperationTimer.CancelOperatTimer(keys[i]);
+			}
+		}
+		catch { }
+	}
+
+	private void GuardRecoverableActionErrorDialog()
+	{
+		try
+		{
+			if (!_enabled || !IsInBattle || !SimpleSingletonProvider<UIManager>.hasInstance)
+			{
+				return;
+			}
+			var uiMgr = SimpleSingletonProvider<UIManager>.inst;
+			var msgBox = ShownNativeWindows.Find<MessageBoxWindow>(uiMgr);
+			if (msgBox == null || msgBox.isDisposed || MsgBoxCurMsgField == null)
+			{
+				return;
+			}
+
+			// Scrub any queued duplicate 11018/11019 entries from the stack first
+			if (MsgBoxStackField != null && MsgBoxStackField.GetValue(msgBox) is Stack<MessageBoxWindow.MessageInfo> stack && stack.Count > 0)
+			{
+				var kept = new List<MessageBoxWindow.MessageInfo>(stack.Count);
+				bool scrubbed = false;
+				while (stack.Count > 0)
+				{
+					var item = stack.Pop();
+					if (ActionGuardPolicy.IsRecoverableActionErrorText(item.content))
+					{
+						scrubbed = true;
+						continue;
+					}
+					kept.Add(item);
+				}
+				for (int i = kept.Count - 1; i >= 0; i--)
+				{
+					stack.Push(kept[i]);
+				}
+				if (scrubbed)
+				{
+					_interceptedActionErrorCount++;
+				}
+			}
+
+			object rawCur = MsgBoxCurMsgField.GetValue(msgBox);
+			if (!(rawCur is MessageBoxWindow.MessageInfo curMsg))
+			{
+				return;
+			}
+
+			double now = ThinkingClock.RealSeconds();
+			ActionErrorGuardOutcome outcome = ActionGuardPolicy.EvaluateActionError(
+				_enabled,
+				IsInBattle,
+				curMsg.content,
+				now,
+				_lastReconnectRealTime);
+			if (outcome == ActionErrorGuardOutcome.Ignore)
+			{
+				return;
+			}
+
+			// Strip destructive callbacks (e.g. ReturnToLogin / Close) and dismiss before the frame renders!
+			curMsg.okCallback = null;
+			curMsg.cancelCallback = null;
+			MsgBoxCurMsgField.SetValue(msgBox, curMsg);
+			msgBox.HideWindowHandel();
+
+			CancelAllStaleOperationTimers();
+			_interceptedActionErrorCount++;
+			_lastInterceptTimeStr = DateTime.Now.ToString("HH:mm:ss");
+
+			try
+			{
+				uiMgr.systemTips?.ShowTips("战局守护：已自动拦截 11018 动作过期并无感同步战局");
+			}
+			catch { }
+
+			if (outcome == ActionErrorGuardOutcome.SuppressAndResync)
+			{
+				_lastReconnectRealTime = now;
+				ShowStatus("已拦截 11018 动作过期，正在无感同步最新战局...");
+				Debug.LogWarning("[XingShu 战局守护] 检测到 11018/11019（动作不存在于预计表），已静默关闭错误框、清理过期计时器并发起 SyncRoom 无感恢复");
+				TriggerSeamlessReconnect(CurrentRoomId);
+			}
+		}
+		catch (Exception ex)
+		{
+			Debug.LogWarning("[XingShu 战局守护] 处理 11018 动作过期弹窗异常: " + ex.Message);
+		}
+	}
+
 	private static void EnsureRPCHook()
 	{
 		try
@@ -461,6 +610,7 @@ internal sealed class AutoResetActionTimeGUI : MonoBehaviour
 	{
 		try
 		{
+			CancelAllStaleOperationTimers();
 			NetManager inst = MonoSingletonProvider<NetManager>.inst;
 			if (inst == null)
 			{
@@ -702,6 +852,7 @@ internal sealed class AutoResetActionTimeGUI : MonoBehaviour
 		GUILayout.BeginVertical(GUI.skin.box);
 		DrawStatusRow("服务端超时踢出协议拦截", _hookRegistered ? "<color=#4ade80>[已接管生效]</color>" : "<color=#f87171>[未生效]</color>");
 		DrawStatusRow("累计成功拦截踢出次数", $"{_interceptedKickCount} 次 (最近: {_lastInterceptTimeStr})");
+		DrawStatusRow("累计拦截 11018 动作过期", $"{_interceptedActionErrorCount} 次");
 		bool flag2 = true;
 		TimeProtector timeProtector = UnityEngine.Object.FindObjectOfType<TimeProtector>();
 		if (timeProtector != null && timeProtector.enabled)

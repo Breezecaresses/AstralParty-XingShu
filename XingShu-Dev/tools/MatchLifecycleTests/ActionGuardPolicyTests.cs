@@ -38,5 +38,29 @@ class ActionGuardPolicyTests
         Check(
             ActionGuardPolicy.EvaluateKick(true, true, 1001, 0, false, 5.0, 0.0) == KickEvaluationOutcome.TriggerReconnect,
             "battle kick with omitted room id falls back to active room reconnect");
+
+        Check(
+            ActionGuardPolicy.EvaluateActionError(true, true, "错误命令号——11018\n动作不存在于预计表里", 20.0, 0.0) == ActionErrorGuardOutcome.SuppressAndResync,
+            "battle 11018 action-not-in-predict dialog is suppressed and triggers resync");
+
+        Check(
+            ActionGuardPolicy.EvaluateActionError(true, true, "动作不存在于预计表里", 20.5, 20.0) == ActionErrorGuardOutcome.SuppressOnly,
+            "duplicate 11018 within cooldown suppresses dialog without resync storm");
+
+        Check(
+            ActionGuardPolicy.EvaluateActionError(true, true, "错误命令号——11019", 25.0, 20.0) == ActionErrorGuardOutcome.SuppressAndResync,
+            "battle 11019 action incorrect dialog after cooldown suppresses and resyncs");
+
+        Check(
+            ActionGuardPolicy.EvaluateActionError(false, true, "错误命令号——11018", 25.0, 0.0) == ActionErrorGuardOutcome.Ignore,
+            "disabled guard ignores 11018 dialog");
+
+        Check(
+            ActionGuardPolicy.EvaluateActionError(true, false, "错误命令号——11018", 25.0, 0.0) == ActionErrorGuardOutcome.Ignore,
+            "non-battle 11018 dialog is left untouched");
+
+        Check(
+            ActionGuardPolicy.EvaluateActionError(true, true, "确定要退出房间吗？", 25.0, 0.0) == ActionErrorGuardOutcome.Ignore,
+            "unrelated confirmation dialog is never suppressed");
     }
 }

@@ -767,27 +767,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		{
 			return "";
 		}
-		double p = probability.Expected;
-		string tag;
-		if (playerDefender)
-		{
-			tag = p >= 0.9999 ? "必被击飞"
-				: p >= 0.70 ? "极高危·被击飞"
-				: p >= 0.40 ? "高危·被击飞"
-				: p >= 0.15 ? "有风险·被击飞"
-				: p > 0.0001 ? "较稳·被击飞"
-				: "稳扛·被击飞";
-		}
-		else
-		{
-			tag = p >= 0.9999 ? "必击飞"
-				: p >= 0.70 ? "极稳·击飞"
-				: p >= 0.40 ? "较大概率·击飞"
-				: p >= 0.15 ? "有机会·击飞"
-				: p > 0.0001 ? "偏低·击飞"
-				: "击不飞";
-		}
-		return "[" + tag + " " + probability.Text + "] ";
+		return "[击飞 " + probability.Text + "] ";
 	}
 
 	internal static bool TryBuildRoleDistribution(BattleRole role, bool attack, out KillProbabilityMath.Distribution dist, out string note)

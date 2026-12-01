@@ -44,7 +44,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopLeft(defTitle.rectTransform, new Vector2(20f, -14f), new Vector2(450f, 28f));
 
             Text defDesc = XingShuUIFactory.CreateText(defCard, "Description",
-                "防御阶段结合双方攻防牌分布、已揭示骰点与当前血量，直白提示：\n不用出牌是否稳扛、具体出哪几张手牌防得住、以及血量不足时直接对比推荐闪避率。",
+                "选牌阶段自动结合可用防御牌、等效血量（含毒伤与减伤）给出出牌建议；无防牌时不冗余提示出防卡。\n进入骰子阶段后仅对比防御与闪避存活率，选完自动隐藏。",
                 13, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(defDesc.rectTransform, 50f, 52f, 40f);
 

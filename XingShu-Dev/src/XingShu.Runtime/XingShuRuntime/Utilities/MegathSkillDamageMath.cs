@@ -131,21 +131,21 @@ namespace XingShuRuntime.Utilities
             if (summary.Shots <= 0)
             {
                 return summary.IsPveScaling
-                    ? string.Format("{0}张(费{1}) = 不足{2}张(无法开炮)", summary.CardCount, summary.TotalCost, summary.CardsPerShot)
-                    : string.Format("{0}张 = 不足{1}张(无法开炮)", summary.CardCount, summary.CardsPerShot);
+                    ? string.Format("当前 {0} 张牌（总费 {1}）· 不足 {2} 张暂无法开炮", summary.CardCount, summary.TotalCost, summary.CardsPerShot)
+                    : string.Format("当前 {0} 张牌 · 不足 {1} 张暂无法开炮", summary.CardCount, summary.CardsPerShot);
             }
 
             if (summary.IsPveScaling)
             {
-                string line = string.Format("{0}张(费{1}) = {2}炮 * {3}伤", summary.CardCount, summary.TotalCost, summary.Shots, summary.DamagePerShot);
+                string line = string.Format("共 {0} 张（总费 {1}，向上取整）= {2} 炮 × {3} 伤", summary.CardCount, summary.TotalCost, summary.Shots, summary.DamagePerShot);
                 if (summary.HasPrecisionMarkedMonster)
                 {
-                    line += string.Format(" · 精准标+1/炮={0}", summary.MarkedTotalDamage);
+                    line += string.Format(" · 精准标每炮 +1（计 {0}）", summary.MarkedTotalDamage);
                 }
                 return line;
             }
 
-            return string.Format("{0}张 = {1}炮 * {2}伤", summary.CardCount, summary.Shots, summary.DamagePerShot);
+            return string.Format("共 {0} 张 = {1} 炮 × {2} 伤", summary.CardCount, summary.Shots, summary.DamagePerShot);
         }
     }
 }
