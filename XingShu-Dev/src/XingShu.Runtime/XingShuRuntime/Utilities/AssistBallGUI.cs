@@ -386,6 +386,8 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 	private Toggle _quickHandCardToggle;
 
+	private Toggle _quickHandOrgToggle;
+
 	private bool _suppressQuickToggle;
 
 	private int _quickMenuBuiltStyle = -1;
@@ -871,6 +873,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		_quickSpeedValueText = null;
 		_quickKnockbackToggle = null;
 		_quickHandCardToggle = null;
+		_quickHandOrgToggle = null;
 		_toastBannerObj = null;
 		_toastCg = null;
 		_toastText = null;
@@ -917,7 +920,8 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		bool hasSpeed = LauncherModules.CanLoad("GameSpeedControllerGUI");
 		bool hasKnockback = LauncherModules.CanLoad("MonsterKillProbability");
 		bool hasHand = LauncherModules.CanLoad("HandCardDisplayManager");
-		int quickCount = (hasSpeed ? 1 : 0) + (hasKnockback ? 1 : 0) + (hasHand ? 1 : 0);
+		bool hasHandOrg = LauncherModules.CanLoad("HandCardOrganizerRuntime");
+		int quickCount = (hasSpeed ? 1 : 0) + (hasKnockback ? 1 : 0) + (hasHand ? 1 : 0) + (hasHandOrg ? 1 : 0);
 
 		bool isMobile = XingShuMobileUIHelper.IsMobile;
 		float bubbleW = isMobile ? 380f : 336f;
@@ -927,7 +931,9 @@ internal sealed class AssistBallGUI : MonoBehaviour
 				? (isMobile ? 228f : 210f)
 				: quickCount == 2
 					? (isMobile ? 282f : 260f)
-					: (isMobile ? 336f : 310f);
+					: quickCount == 3
+						? (isMobile ? 336f : 310f)
+						: (isMobile ? 390f : 360f);
 
 		GameObject windowGo = XingShuUIFactory.CreateUIObject("WindowPanel", _menuRootObj);
 		_windowPanelRt = windowGo.GetComponent<RectTransform>();
@@ -1052,6 +1058,14 @@ internal sealed class AssistBallGUI : MonoBehaviour
 				{
 					HandCardDisplayManager.RefreshAllWidgets();
 				}
+			});
+		}
+		if (hasHandOrg)
+		{
+			BuildQuickToggleRow(quickBody, "QuickHandOrgRow", "手牌整理", isMobile, glassStyle, HandCardOrganizerRuntime.IsEnabled, out _quickHandOrgToggle, out _, val =>
+			{
+				if (_suppressQuickToggle) return;
+				HandCardOrganizerRuntime.SetEnabled(val);
 			});
 		}
 		if (quickCount == 0)
@@ -1365,6 +1379,8 @@ internal sealed class AssistBallGUI : MonoBehaviour
 					XingShuUIFactory.SetToggleRowStateWithoutNotify(_quickKnockbackToggle, MonsterKillProbability.IsEnabled);
 				if (_quickHandCardToggle != null && _quickHandCardToggle.isOn != HandCardDisplayManager.IsEnabled)
 					XingShuUIFactory.SetToggleRowStateWithoutNotify(_quickHandCardToggle, HandCardDisplayManager.IsEnabled);
+				if (_quickHandOrgToggle != null && _quickHandOrgToggle.isOn != HandCardOrganizerRuntime.IsEnabled)
+					XingShuUIFactory.SetToggleRowStateWithoutNotify(_quickHandOrgToggle, HandCardOrganizerRuntime.IsEnabled);
 			}
 			finally
 			{

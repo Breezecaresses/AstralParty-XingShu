@@ -143,6 +143,7 @@ namespace XingShuRuntime.UI
         private Text _glassBadgeText;
         private XingShuGameSpeedView _gameSpeedView;
         private XingShuHandCardView _handCardView;
+        private XingShuHandOrganizerView _handOrganizerView;
         private XingShuKnockbackView _knockbackView;
         private XingShuMonsterActionView _monsterActionView;
         private XingShuCombatPointsView _combatPointsView;
@@ -188,6 +189,7 @@ namespace XingShuRuntime.UI
         {
             0,  // 游戏变速
             1,  // 手牌监视
+            25, // 手牌整理 (筛选/合并/视觉排序)
             2,  // 击飞预测
             11, // 怪物行动可视 (合并索敌/投点选路/冷却)
             13, // 防御与卡牌点数 (合并防御提示/卡牌点数)
@@ -234,7 +236,8 @@ namespace XingShuRuntime.UI
             "",               // 21 (已并入 18)
             "选人地图",       // 22
             "",               // 23 (毛玻璃皮肤“扩展框架”专用保留槽位)
-            "懒人助手"        // 24 (独立模块 lazy-helper)
+            "懒人助手",       // 24 (独立模块 lazy-helper)
+            "手牌整理"        // 25 (独立模块 hand-organizer)
         };
 
         internal static void Install(GameObject host)
@@ -452,6 +455,36 @@ namespace XingShuRuntime.UI
             {
                 // CASE C: Center OPEN && Current Page != HandCard -> KEEP OPEN, SELECT HandCard
                 Instance.SelectTab(1);
+            }
+        }
+
+        internal static void OpenHandOrganizerPage()
+        {
+            if (Instance != null && TabAvailable(25))
+            {
+                if (!Instance._isOpen)
+                {
+                    Instance.SetOpenState(true);
+                }
+                Instance.SelectTab(25);
+            }
+        }
+
+        internal static void ToggleHandOrganizerPage()
+        {
+            if (Instance == null || !TabAvailable(25)) return;
+            if (!Instance._isOpen)
+            {
+                Instance.SetOpenState(true);
+                Instance.SelectTab(25);
+            }
+            else if (Instance._currentTabIndex == 25)
+            {
+                Instance.SetOpenState(false);
+            }
+            else
+            {
+                Instance.SelectTab(25);
             }
         }
 
@@ -1279,6 +1312,8 @@ namespace XingShuRuntime.UI
                 () => _gameSpeedView?.UpdateSync());
             RegisterTabView(1, TabAvailable(1) ? (_handCardView = new XingShuHandCardView(_contentArea.transform)).Root : null,
                 () => _handCardView?.UpdateSync());
+            RegisterTabView(25, TabAvailable(25) ? (_handOrganizerView = new XingShuHandOrganizerView(_contentArea.transform)).Root : null,
+                () => _handOrganizerView?.UpdateSync());
             RegisterTabView(2, TabAvailable(2) ? (_knockbackView = new XingShuKnockbackView(_contentArea.transform)).Root : null,
                 () => _knockbackView?.UpdateSync());
             RegisterTabView(11, TabAvailable(11) ? (_monsterActionView = new XingShuMonsterActionView(_contentArea.transform)).Root : null,
@@ -1404,6 +1439,7 @@ namespace XingShuRuntime.UI
                 case 21: return false;
                 case 22: return LauncherModules.CanLoad("SelectRoleMapNameHint");
                 case 24: return LauncherModules.CanLoad("LazyHelperRuntime") || LauncherModules.CanLoad("DailyStarCoinShop");
+                case 25: return LauncherModules.CanLoad("HandCardOrganizerRuntime");
                 default: return true;
             }
         }

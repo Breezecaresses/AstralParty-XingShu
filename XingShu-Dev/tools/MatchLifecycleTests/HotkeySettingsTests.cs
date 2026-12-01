@@ -9,7 +9,7 @@ namespace UnityEngine
 {
     internal enum KeyCode
     {
-        None = 0, Escape = 27, BackQuote = 96, H = 104, K = 107,
+        None = 0, Tab = 9, Escape = 27, BackQuote = 96, H = 104, K = 107,
         UpArrow = 273, DownArrow = 274, RightArrow = 275, LeftArrow = 276,
         F1 = 282, F6 = 287, F7 = 288, F8 = 289, F9 = 290, F10 = 291, F11 = 292,
         RightShift = 303, LeftShift = 304, RightControl = 305, LeftControl = 306,
@@ -42,7 +42,7 @@ namespace XingShuRuntime.Core
     internal enum XingShuInputCaptureMode { KeyboardOnly }
     internal static class XingShuConfigKeys
     {
-        internal const string SpeedHotkey = "XINGSHU_CONFIG_SPEED_HOTKEY", StaticPortraitHotkey = "XINGSHU_STATIC_HOTKEY", AssistHotkey = "XINGSHU_ASSIST_HOTKEY";
+        internal const string SpeedHotkey = "XINGSHU_CONFIG_SPEED_HOTKEY", StaticPortraitHotkey = "XINGSHU_STATIC_HOTKEY", AssistHotkey = "XINGSHU_ASSIST_HOTKEY", HandOrganizerHotkey = "XINGSHU_HAND_ORG_HOTKEY";
     }
     internal static class XingShuConfigService
     {
@@ -84,7 +84,7 @@ internal static class HotkeySettingsTests
     {
         XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey] = KeyCode.F6;
         Check(XingShuHotkeys.Get(XingShuShortcut.SpeedPanel).Key == KeyCode.F6, "legacy binding survives migration");
-        Check(XingShuHotkeys.Count == 12 && XingShuHotkeys.Display(XingShuShortcut.HandCardDebug) == "Ctrl + Shift + H", "all bindings and default chord");
+        Check(XingShuHotkeys.Count == 13 && XingShuHotkeys.Display(XingShuShortcut.HandCardDebug) == "Ctrl + Shift + H" && XingShuHotkeys.Display(XingShuShortcut.HandOrganizerToggle) == "Tab", "all bindings and default chords including HandOrganizerToggle");
         Check(Set(XingShuShortcut.SpeedPanel, KeyCode.K, XingShuHotkeyModifiers.Ctrl), "set chord");
         Check((KeyCode)XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey] == KeyCode.K &&
             (int)XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey + "_MODIFIERS"] == 1 && XingShuConfigService.Saves == 1, "key and modifiers saved together");

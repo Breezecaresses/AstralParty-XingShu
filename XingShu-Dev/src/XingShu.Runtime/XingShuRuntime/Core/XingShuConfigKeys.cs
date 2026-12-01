@@ -658,4 +658,43 @@ internal static class XingShuConfigKeys
 	internal const float DefenseHintScaleDefault = 1.0f;
 	internal const float DefenseHintScaleMin = 0.7f;
 	internal const float DefenseHintScaleMax = 1.6f;
+
+	// 手牌整理与合并 (HandCardOrganizerRuntime：独立模块 hand-organizer)
+	internal const string HandOrganizerEnabled = "XINGSHU_HAND_ORG_ENABLED";
+	internal const bool HandOrganizerEnabledDefault = true;
+	internal const string HandOrganizerDefaultMerge = "XINGSHU_HAND_ORG_DEFAULT_MERGE";
+	internal const bool HandOrganizerDefaultMergeDefault = true;
+	internal const string HandOrganizerDefaultSort = "XINGSHU_HAND_ORG_DEFAULT_SORT";
+	internal const int HandOrganizerDefaultSortDefault = 0;
+	internal const string HandOrganizerShowToolbar = "XINGSHU_HAND_ORG_SHOW_TOOLBAR";
+	internal const bool HandOrganizerShowToolbarDefault = true;
+	internal const string HandOrganizerToolbarCollapsed = "XINGSHU_HAND_ORG_COLLAPSED";
+	internal const bool HandOrganizerToolbarCollapsedDefault = false;
+	internal const string HandOrganizerToolbarLocked = "XINGSHU_HAND_ORG_LOCKED";
+	internal const bool HandOrganizerToolbarLockedDefault = false;
+	internal const string HandOrganizerToolbarScale = "XINGSHU_HAND_ORG_SCALE";
+	internal const float HandOrganizerToolbarScaleDefault = 1.0f;
+	internal const float HandOrganizerToolbarScaleMin = 0.75f;
+	internal const float HandOrganizerToolbarScaleMax = 1.45f;
+	internal const string HandOrganizerToolbarOffsetX = "XINGSHU_HAND_ORG_OFF_X";
+	internal const float HandOrganizerToolbarOffsetXDefault = 0f;
+	internal const float HandOrganizerToolbarOffsetXMin = -480f;
+	internal const float HandOrganizerToolbarOffsetXMax = 480f;
+	internal const string HandOrganizerToolbarOffsetY = "XINGSHU_HAND_ORG_OFF_Y";
+	internal const float HandOrganizerToolbarOffsetYDefault = 0f;
+	internal const float HandOrganizerToolbarOffsetYMin = -260f;
+	internal const float HandOrganizerToolbarOffsetYMax = 220f;
+	internal const string HandOrganizerBadgePlacement = "XINGSHU_HAND_ORG_BADGE_POS";
+	internal const int HandOrganizerBadgePlacementDefault = 0;
+	internal const string HandOrganizerBadgeScale = "XINGSHU_HAND_ORG_BADGE_SCALE";
+	internal const float HandOrganizerBadgeScaleDefault = 1.0f;
+	internal const float HandOrganizerBadgeScaleMin = 0.75f;
+	internal const float HandOrganizerBadgeScaleMax = 1.50f;
+	internal const string HandOrganizerBadgeColor = "XINGSHU_HAND_ORG_BADGE_COLOR";
+	internal const int HandOrganizerBadgeColorDefault = 0;
+	internal const string HandOrganizerBadgeShowBg = "XINGSHU_HAND_ORG_BADGE_BG";
+	internal const bool HandOrganizerBadgeShowBgDefault = true;
+	internal const string HandOrganizerPlayableFallback = "XINGSHU_HAND_ORG_PLAYABLE_FALLBACK";
+	internal const bool HandOrganizerPlayableFallbackDefault = true;
+	internal const string HandOrganizerHotkey = "XINGSHU_HAND_ORG_HOTKEY";
 }
