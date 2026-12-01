@@ -6,8 +6,10 @@ import {
   Blocks,
   Bookmark,
   BookOpen,
+  Check,
   ChevronDown,
   Compass,
+  Copy,
   Download,
   ExternalLink,
   FolderKanban,
@@ -16,6 +18,8 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
+  Mail,
+  MessageCircle,
   Moon,
   PackagePlus,
   Paintbrush,
@@ -55,6 +59,13 @@ const DESKTOP_GITHUB_RELEASES_URL =
   'https://github.com/Breezecaresses/AstralParty-XingShu/releases';
 const ANDROID_GITHUB_RELEASES_URL =
   'https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases';
+const CONTACT_QQ_GROUPS = [
+  { id: 'qq1', labelZh: 'QQ 群 1', labelEn: 'QQ Group 1', value: '1080908767' },
+  { id: 'qq2', labelZh: 'QQ 群 2', labelEn: 'QQ Group 2', value: '1022045661' },
+  { id: 'qq-test', labelZh: '测试群', labelEn: 'Beta Group', value: '540929823' },
+] as const;
+const CONTACT_DISCORD_URL = 'https://discord.gg/dxVS6ZF393';
+const CONTACT_EMAIL = 'breezecaresses@gmail.com';
 
 const GitHubMark: React.FC<{ size?: number }> = ({ size = 14 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -134,6 +145,35 @@ export const AtelierWorkshopLayout: React.FC = () => {
   const [publishOpen, setPublishOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [switchSubOpen, setSwitchSubOpen] = useState(false);
+  const [copiedContact, setCopiedContact] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const handleCopyContact = (id: string, value: string) => {
+    const markCopied = () => {
+      setCopiedContact(id);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedContact(null), 1800);
+    };
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(value).then(markCopied).catch(() => {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = value;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          markCopied();
+        } catch {
+          // Ignore clipboard errors.
+        }
+      });
+    } else {
+      markCopied();
+    }
+  };
 
   const navMenusRef = useRef<HTMLDivElement>(null);
   const scrollFillRef = useRef<HTMLDivElement>(null);
@@ -727,6 +767,65 @@ export const AtelierWorkshopLayout: React.FC = () => {
               <span>{zh ? '非官方《吉星派对》社区工具' : 'Unofficial community platform'}</span>
             </div>
           </div>
+
+          <div className="at-footer-contact-bar" aria-label={zh ? '社区与联系方式' : 'Community & Contact'}>
+            <div className="at-footer-contact-label">
+              <strong>{zh ? '联系方式' : 'Contact'}</strong>
+              <span>{zh ? '点击群号即可一键复制' : 'Click group ID to copy'}</span>
+            </div>
+            <div className="at-footer-contact-list">
+              {CONTACT_QQ_GROUPS.map((g) => {
+                const isCopied = copiedContact === g.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    className={`at-footer-contact-chip ${isCopied ? 'is-copied' : ''}`}
+                    title={zh ? `点击复制 ${g.labelZh}：${g.value}` : `Copy ${g.labelEn}: ${g.value}`}
+                    onClick={() => handleCopyContact(g.id, g.value)}
+                    data-cursor="action"
+                  >
+                    <MessageCircle size={13} />
+                    <span className="at-contact-k">{zh ? g.labelZh : g.labelEn}</span>
+                    <code className="at-contact-v">{g.value}</code>
+                    {isCopied ? (
+                      <span className="at-contact-copied">
+                        <Check size={12} />
+                        {zh ? '已复制' : 'Copied'}
+                      </span>
+                    ) : (
+                      <Copy size={11} className="at-contact-copy-ico" />
+                    )}
+                  </button>
+                );
+              })}
+
+              <a
+                href={CONTACT_DISCORD_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="at-footer-contact-chip is-discord"
+                title={CONTACT_DISCORD_URL}
+                data-cursor="action"
+              >
+                <span className="at-contact-k">Discord</span>
+                <code className="at-contact-v">discord.gg/dxVS6ZF393</code>
+                <ExternalLink size={11} className="at-contact-copy-ico" />
+              </a>
+
+              <a
+                href={`mailto:${CONTACT_EMAIL}`}
+                className="at-footer-contact-chip"
+                title={zh ? `发送邮件至 ${CONTACT_EMAIL}` : `Email ${CONTACT_EMAIL}`}
+                data-cursor="action"
+              >
+                <Mail size={13} />
+                <span className="at-contact-k">{zh ? '邮箱' : 'Email'}</span>
+                <code className="at-contact-v">{CONTACT_EMAIL}</code>
+              </a>
+            </div>
+          </div>
+
           <div className="at-footer-colophon">
             <span>XingShu Atelier · Independent Astral Party Community Mod Archive</span>
             <span>Calibrated with Celestial Print Atelier v2</span>
