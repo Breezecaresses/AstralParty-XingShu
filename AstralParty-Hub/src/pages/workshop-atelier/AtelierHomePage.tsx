@@ -34,6 +34,7 @@ import {
   installKindLabel,
   modPlatformSummaryBadge,
   modSupportsChannelFilter,
+  readCachedWorkshopMods,
   sanitizeWorkshopPlatforms,
   workshopAssetUrl,
   type WorkshopCategory,
@@ -88,11 +89,15 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
   const { user } = usePlatformAccount();
   const { fxEnabled, openLauncherModal } = useAtelierContext();
 
-  const [allItems, setAllItems] = useState<WorkshopModItem[]>([]);
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [loading, setLoading] = useState(true);
+  const initialCacheRef = useRef(readCachedWorkshopMods());
+  const [allItems, setAllItems] = useState<WorkshopModItem[]>(() => initialCacheRef.current?.items || []);
+  const [counts, setCounts] = useState<Record<string, number>>(() => initialCacheRef.current?.counts || {});
+  const [loading, setLoading] = useState(() => !(initialCacheRef.current?.items?.length));
+  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [failedPreviews, setFailedPreviews] = useState<Record<string, boolean>>({});
+  const hasItemsRef = useRef(allItems.length > 0);
+  hasItemsRef.current = allItems.length > 0;
 
   // Explorer filters synced cleanly with query params
   const categoryParam = (searchParams.get('category') || 'all') as WorkshopCategory;
@@ -115,23 +120,28 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const explorerRef = useRef<HTMLElement | null>(null);
 
-  const loadMods = useCallback(async () => {
-    setLoading(true);
+  const loadMods = useCallback(async (opts?: { silent?: boolean }) => {
+    const isSilent = Boolean(opts?.silent && hasItemsRef.current);
+    if (!isSilent && !hasItemsRef.current) setLoading(true);
+    setRefreshing(true);
     setLoadError('');
     try {
       const res = await fetchWorkshopMods('all', '');
       setAllItems(res.items || []);
       setCounts(res.counts || {});
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : zh ? '加载工坊数据失败' : 'Failed to load workshop');
+      if (!hasItemsRef.current) {
+        setLoadError(err instanceof Error ? err.message : zh ? '加载工坊数据失败' : 'Failed to load workshop');
+      }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [zh]);
 
   useEffect(() => {
-    void loadMods();
-  }, [loadMods]);
+    void loadMods({ silent: hasItemsRef.current });
+  }, [loadMods, user?.id]);
 
   useEffect(() => {
     setQueryText(qParam);
@@ -525,6 +535,15 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               dragOriginRef.current.down = false;
             }}
           >
+            {featuredMods.length === 0 && loading && (
+              <div className="at-skeleton-deck" aria-hidden="true">
+                <div className="at-skel-art" />
+                <div className="at-skel-line" style={{ width: '42%', height: 14 }} />
+                <div className="at-skel-line" style={{ width: '78%', height: 20 }} />
+                <div className="at-skel-line" style={{ width: '92%', height: 13 }} />
+                <div className="at-skel-line" style={{ width: '66%', height: 13 }} />
+              </div>
+            )}
             {featuredMods.map((mod, idx) => {
               const n = featuredMods.length;
               const relPos = (idx - deckIndex + n) % n;
@@ -752,8 +771,8 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               title={zh ? '刷新工坊清单' : 'Refresh'}
               data-cursor="action"
             >
-              <RefreshCw size={13} />
-              <span>{zh ? '刷新' : 'Refresh'}</span>
+              <RefreshCw size={13} className={refreshing ? 'at-spin' : undefined} />
+              <span>{refreshing && !loading ? (zh ? '同步中' : 'Syncing') : zh ? '刷新' : 'Refresh'}</span>
             </button>
             <div className="at-view-switcher" role="group" aria-label={zh ? '视图切换' : 'View mode'}>
               <button
@@ -879,7 +898,18 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
           </div>
         )}
 
-        {!loadError && !loading && pagedMods.length === 0 ? (
+        {!loadError && loading && pagedMods.length === 0 ? (
+          <div className="at-mod-grid" aria-hidden="true">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="at-skeleton-card">
+                <div className="at-skel-art" />
+                <div className="at-skel-line" style={{ width: '70%', height: 18 }} />
+                <div className="at-skel-line" style={{ width: '92%', height: 13 }} />
+                <div className="at-skel-line" style={{ width: '55%', height: 13 }} />
+              </div>
+            ))}
+          </div>
+        ) : !loadError && !loading && pagedMods.length === 0 ? (
           <div className="at-pillar-card" style={{ textAlign: 'center', alignItems: 'center', padding: 40 }}>
             <strong style={{ display: 'block', fontSize: 16, marginBottom: 6 }}>
               {zh ? '未匹配到符合条件的模组' : 'No matching mods found'}

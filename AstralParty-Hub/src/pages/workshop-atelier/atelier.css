@@ -200,7 +200,7 @@ html.atelier-custom-cursor textarea {
   top: 0;
   left: 0;
   pointer-events: none;
-  z-index: 95;
+  z-index: 10050;
   opacity: 0;
   will-change: transform, width, height, opacity;
   transition:
@@ -451,6 +451,65 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
   border-color: color-mix(in srgb, var(--at-rose) 30%, transparent);
   background: var(--at-rose-soft);
   color: var(--at-rose);
+}
+
+.at-icon-pill.is-icon-only {
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
+@keyframes atSpin {
+  to { transform: rotate(360deg); }
+}
+
+.at-spin {
+  animation: atSpin 0.85s linear infinite;
+}
+
+/* Cold-start Shimmer Skeletons */
+@keyframes atShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.at-skeleton-deck,
+.at-skeleton-card {
+  border-radius: var(--at-radius-xl);
+  background: var(--at-surface);
+  border: 1px solid var(--at-border);
+  box-shadow: var(--at-bevel-top), var(--at-shadow-card);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.at-skeleton-deck {
+  position: absolute;
+  inset: 0;
+}
+
+.at-skel-art,
+.at-skel-line {
+  border-radius: 12px;
+  background: linear-gradient(
+    90deg,
+    var(--at-well) 25%,
+    var(--at-chip-hover) 50%,
+    var(--at-well) 75%
+  );
+  background-size: 200% 100%;
+  animation: atShimmer 1.35s ease-in-out infinite;
+}
+
+.at-skel-art {
+  width: 100%;
+  height: 180px;
+}
+
+.at-skeleton-deck .at-skel-art {
+  height: 206px;
 }
 
 .at-btn-rose {
@@ -2308,6 +2367,222 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
   padding: 2px 8px;
   border-radius: 6px;
   background: var(--at-cobalt-soft);
+  color: var(--at-cobalt);
+}
+
+/* ==========================================================================
+   Complete Residual Dark-UI Purge inside `.atelier-root`
+   Overrides every legacy hardcoded dark surface/input/table from `modrinth.css`
+   ========================================================================== */
+.atelier-root .mr-owner-toolbar,
+.atelier-root .mr-editor-card,
+.atelier-root .mr-gallery-card,
+.atelier-root .mr-strip-card,
+.atelier-root .mr-marquee-card {
+  background: var(--at-well);
+  border: 1px solid var(--at-border);
+  color: var(--at-ink);
+  box-shadow: none;
+}
+
+.atelier-root .mr-owner-toolbar h3,
+.atelier-root .mr-owner-toolbar h4,
+.atelier-root .mr-owner-toolbar strong,
+.atelier-root .mr-owner-toolbar label,
+.atelier-root .mr-editor-card h3,
+.atelier-root .mr-editor-card label,
+.atelier-root .mr-gallery-card strong {
+  color: var(--at-ink);
+}
+
+.atelier-root .mr-owner-toolbar p,
+.atelier-root .mr-owner-toolbar small,
+.atelier-root .mr-owner-toolbar span,
+.atelier-root .mr-editor-card p,
+.atelier-root .mr-editor-card small {
+  color: var(--at-ink-secondary);
+}
+
+.atelier-root .mr-editor-field input,
+.atelier-root .mr-editor-field select,
+.atelier-root .mr-editor-field textarea,
+.atelier-root .mr-inline-input,
+.atelier-root .mr-inline-select,
+.atelier-root .mr-owner-toolbar input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.atelier-root .mr-owner-toolbar select,
+.atelier-root .mr-owner-toolbar textarea,
+.atelier-root .mr-admin-search input,
+.atelier-root .mr-admin-select,
+.atelier-root .mr-select-trigger,
+.atelier-root .mr-search-input {
+  background: var(--bg-input) !important;
+  border: 1px solid var(--at-border-strong) !important;
+  color: var(--at-ink) !important;
+  border-radius: 10px;
+}
+
+.atelier-root .mr-owner-toolbar input[type="file"] {
+  background: var(--bg-input);
+  border: 1px dashed var(--at-border-strong);
+  color: var(--at-ink-secondary);
+  border-radius: 10px;
+}
+
+.atelier-root .mr-editor-field input::placeholder,
+.atelier-root .mr-editor-field textarea::placeholder,
+.atelier-root .mr-inline-input::placeholder,
+.atelier-root .mr-owner-toolbar input::placeholder,
+.atelier-root .mr-owner-toolbar textarea::placeholder {
+  color: var(--at-ink-muted);
+}
+
+.atelier-root .mr-editor-field input:focus,
+.atelier-root .mr-editor-field select:focus,
+.atelier-root .mr-editor-field textarea:focus,
+.atelier-root .mr-inline-input:focus,
+.atelier-root .mr-inline-select:focus,
+.atelier-root .mr-owner-toolbar input:focus,
+.atelier-root .mr-owner-toolbar select:focus,
+.atelier-root .mr-owner-toolbar textarea:focus {
+  border-color: var(--at-rose) !important;
+  box-shadow: 0 0 0 3px var(--at-rose-soft);
+  outline: none;
+}
+
+.atelier-root .mr-platform-chip,
+.atelier-root .mr-md-tabs,
+.atelier-root .mr-editor-preview,
+.atelier-root .mr-showcase-stage,
+.atelier-root .mr-showcase-hero-frame,
+.atelier-root .mr-showcase-thumb,
+.atelier-root .mr-gallery-thumb {
+  background: var(--at-well);
+  border-color: var(--at-border);
+  color: var(--at-ink);
+}
+
+.atelier-root .mr-platform-chip.is-active {
+  background: var(--at-rose-soft);
+  border-color: color-mix(in srgb, var(--at-rose) 42%, transparent);
+  color: var(--at-rose);
+}
+
+.atelier-root .mr-select-menu,
+.atelier-root .mr-lightbox-close {
+  background: var(--at-surface-elevated);
+  border-color: var(--at-border-strong);
+  color: var(--at-ink);
+  box-shadow: var(--at-shadow-hover);
+}
+
+/* Version Table & Multi-Version Download Picker (Purge dark grey table header / rows) */
+.atelier-root .mr-ver-table-wrap {
+  border-radius: 13px;
+  border: 1px solid var(--at-border);
+  overflow-x: auto;
+  background: var(--at-surface);
+}
+
+.atelier-root .mr-ver-table thead th {
+  background: var(--at-well);
+  color: var(--at-ink-muted);
+  border-bottom: 1px solid var(--at-border);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.atelier-root .mr-ver-table tbody td {
+  border-bottom: 1px solid var(--at-border);
+  color: var(--at-ink);
+}
+
+.atelier-root .mr-ver-table-row:hover,
+.atelier-root .mr-ver-table-row.is-expanded {
+  background: color-mix(in srgb, var(--at-well) 72%, transparent);
+}
+
+.atelier-root .mr-ver-extra-row {
+  background: var(--at-well);
+  color: var(--at-ink-secondary);
+}
+
+.atelier-root .mr-ver-extra-notes {
+  border-top-color: var(--at-border);
+  color: var(--at-ink-secondary);
+}
+
+.atelier-root .mr-ver-sha-btn {
+  background: var(--at-surface);
+  border: 1px solid var(--at-border-strong);
+  color: var(--at-ink-secondary);
+}
+
+.atelier-root .mr-ver-sha-btn:hover {
+  border-color: var(--at-rose);
+  color: var(--at-rose);
+}
+
+.atelier-root .mr-dl-count-pill {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.atelier-root .mr-dl-modal-backdrop {
+  background: rgba(17, 24, 39, 0.42);
+  backdrop-filter: blur(6px);
+}
+
+.atelier-root .mr-dl-picker-row:hover {
+  background: var(--at-well);
+}
+
+.atelier-root .mr-dl-progress-banner {
+  background: var(--at-cobalt-soft);
+  border-color: color-mix(in srgb, var(--at-cobalt) 35%, transparent);
+  color: var(--at-cobalt);
+}
+
+/* Emote Picker Tiles & Scrollbars */
+.atelier-root .mr-emote-option {
+  background: var(--at-well);
+  border-color: transparent;
+}
+
+.atelier-root .mr-emote-option:hover,
+.atelier-root .mr-emote-option.is-picked {
+  background: var(--at-rose-soft);
+  border-color: color-mix(in srgb, var(--at-rose) 42%, transparent);
+}
+
+.atelier-root .mr-emote-char-tabs,
+.atelier-root .mr-emote-grid {
+  scrollbar-color: var(--at-border-strong) transparent;
+}
+
+.atelier-root .mr-emote-char-tabs::-webkit-scrollbar-thumb,
+.atelier-root .mr-emote-grid::-webkit-scrollbar-thumb {
+  background: var(--at-border-strong);
+}
+
+/* High-Contrast Semantic Badges in Light & Twilight Modes */
+.atelier-root .mr-feedback-banner.is-ok {
+  background: var(--at-cobalt-soft);
+  border-color: color-mix(in srgb, var(--at-cobalt) 35%, transparent);
+  color: var(--at-cobalt);
+}
+
+.atelier-root .mr-pill.is-ok {
+  background: var(--at-mint-soft);
+  border-color: color-mix(in srgb, var(--at-mint) 35%, transparent);
+  color: var(--at-mint);
+}
+
+.atelier-root .mr-official-badge,
+.atelier-root .mr-ver-plat-badge.is-pc,
+.atelier-root .mr-ver-channel-dot.is-optional {
+  background: var(--at-cobalt-soft);
+  border-color: color-mix(in srgb, var(--at-cobalt) 32%, transparent);
   color: var(--at-cobalt);
 }
 

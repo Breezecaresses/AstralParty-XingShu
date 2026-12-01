@@ -57,6 +57,63 @@
   --xp-accent-soft: rgba(59, 130, 246, 0.16);
 }
 
+/* Sync portaled global modals (PlatformAuthModal / CreateProjectModal) with Atelier Web theme */
+html[data-atelier-theme='light'] .xp-scope:not(.is-desktop) {
+  --xp-bg: #F7F8FB;
+  --xp-card: #FFFFFF;
+  --xp-subtle: #F1F3F8;
+  --xp-input: #FFFFFF;
+  --xp-border: rgba(17, 24, 39, 0.12);
+  --xp-border-hover: rgba(17, 24, 39, 0.24);
+  --xp-text: #111827;
+  --xp-text-sub: #4B566B;
+  --xp-text-muted: #7C879C;
+  --xp-accent: #C82D5C;
+  --xp-accent-hover: #AF224E;
+  --xp-accent-ink: #FFFFFF;
+  --xp-accent-soft: rgba(200, 45, 92, 0.10);
+  --xp-danger: #DC2626;
+  --xp-danger-soft: rgba(220, 38, 38, 0.10);
+  color-scheme: light;
+}
+
+html[data-atelier-theme='twilight'] .xp-scope:not(.is-desktop) {
+  --xp-bg: #11151F;
+  --xp-card: #181F2E;
+  --xp-subtle: #1B2232;
+  --xp-input: #141A27;
+  --xp-border: rgba(226, 232, 240, 0.13);
+  --xp-border-hover: rgba(226, 232, 240, 0.24);
+  --xp-text: #EEF2FA;
+  --xp-text-sub: #A6B2CA;
+  --xp-text-muted: #7A87A3;
+  --xp-accent: #F05D88;
+  --xp-accent-hover: #F5779D;
+  --xp-accent-ink: #FFFFFF;
+  --xp-accent-soft: rgba(240, 93, 136, 0.16);
+  --xp-danger: #F87171;
+  --xp-danger-soft: rgba(248, 113, 113, 0.14);
+  color-scheme: dark;
+}
+
+html[data-atelier-theme='light'] .xp-modal-backdrop {
+  background: rgba(17, 24, 39, 0.36);
+  backdrop-filter: blur(8px);
+}
+
+html[data-atelier-theme] .xp-modal {
+  border-radius: 20px;
+  border-top: 3px solid var(--xp-accent);
+  box-shadow: 0 24px 60px -18px rgba(17, 24, 39, 0.28);
+}
+
+html[data-atelier-theme] .xp-field input:focus,
+html[data-atelier-theme] .xp-field select:focus,
+html[data-atelier-theme] .xp-field textarea:focus {
+  border-color: var(--xp-accent);
+  box-shadow: 0 0 0 3px var(--xp-accent-soft);
+}
+
 /* Modal Backdrop & Shell (portaled to body with .xp-scope + optional .is-desktop) */
 .xp-modal-backdrop {
   position: fixed;

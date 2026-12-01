@@ -540,7 +540,7 @@ export const AtelierFxCanvas: React.FC<AtelierFxCanvasProps> = ({ theme, enabled
       if (target.closest('button, a, select, [data-cursor="action"]')) return 'action';
       if (
         target.closest(
-          '.mr-emote-popover, .mr-emote-bar, .at-dropdown, .mr-dropdown, .at-modal, .mr-modal, [data-cursor="default"]'
+          '.mr-emote-popover, .mr-emote-bar, .at-dropdown, .mr-dropdown, .at-modal, .mr-modal, .xp-modal, .xp-modal-backdrop, [data-cursor="default"]'
         )
       ) {
         return 'default';

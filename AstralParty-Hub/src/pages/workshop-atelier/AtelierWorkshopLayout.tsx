@@ -161,6 +161,14 @@ export const AtelierWorkshopLayout: React.FC = () => {
   }, [zh]);
 
   useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.setAttribute('data-atelier-theme', theme);
+    return () => {
+      document.documentElement.removeAttribute('data-atelier-theme');
+    };
+  }, [theme]);
+
+  useEffect(() => {
     if (!pathname.includes('mods')) {
       window.scrollTo(0, 0);
     }
@@ -317,21 +325,21 @@ export const AtelierWorkshopLayout: React.FC = () => {
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  className="at-nav-trigger"
-                  onClick={() => setLauncherModalOpen(true)}
-                >
-                  <Download size={14} />
-                  <span>{zh ? '获取星枢启动器' : 'Get XingShu App'}</span>
-                </button>
-
                 <NavLink
                   to="/extensions/mods"
                   className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
                 >
                   <span>{zh ? '模组列表' : 'Mods'}</span>
                 </NavLink>
+
+                <button
+                  type="button"
+                  className="at-nav-trigger"
+                  onClick={() => setLauncherModalOpen(true)}
+                >
+                  <Download size={14} />
+                  <span>{zh ? '获取启动器' : 'Get App'}</span>
+                </button>
 
                 <NavLink
                   to="/extensions/plugin-guide"
@@ -340,16 +348,6 @@ export const AtelierWorkshopLayout: React.FC = () => {
                   <BookOpen size={14} />
                   <span>{zh ? '插件接入指南' : 'Plugin API'}</span>
                 </NavLink>
-
-                {isPlatformAdmin(user) && (
-                  <NavLink
-                    to="/admin"
-                    className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
-                  >
-                    <ShieldCheck size={14} />
-                    <span>{zh ? '管理后台' : 'Admin'}</span>
-                  </NavLink>
-                )}
               </nav>
             </div>
 
@@ -358,12 +356,12 @@ export const AtelierWorkshopLayout: React.FC = () => {
                 href={PROJECT_SOURCE}
                 target="_blank"
                 rel="noreferrer"
-                className="at-icon-pill"
+                className="at-icon-pill is-icon-only"
                 title={zh ? '打开 GitHub 开源仓库' : 'Open GitHub Repository'}
+                aria-label="GitHub"
                 data-cursor="action"
               >
-                <GitHubMark size={14} />
-                <span>GitHub</span>
+                <GitHubMark size={15} />
               </a>
 
               <button

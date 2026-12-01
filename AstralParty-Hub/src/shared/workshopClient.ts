@@ -314,6 +314,38 @@ export function workshopAssetUrl(pathOrUrl?: string | null): string {
   return `${base}${clean}`;
 }
 
+const WORKSHOP_CATALOG_CACHE_KEY = 'xingshu.workshop.catalog.cache.v1';
+
+export function readCachedWorkshopMods(): WorkshopListResponse | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(WORKSHOP_CATALOG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: number; data?: WorkshopListResponse };
+    if (!parsed?.data || !Array.isArray(parsed.data.items)) return null;
+    // Accept cached catalog up to 24h for instant first-frame SWR hydration
+    if (typeof parsed.savedAt === 'number' && Date.now() - parsed.savedAt > 86_400_000) {
+      return null;
+    }
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedWorkshopMods(data: WorkshopListResponse): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (!Array.isArray(data.items) || data.items.length === 0) return;
+    window.localStorage.setItem(
+      WORKSHOP_CATALOG_CACHE_KEY,
+      JSON.stringify({ savedAt: Date.now(), data }),
+    );
+  } catch {
+    // Ignore quota or private-mode errors.
+  }
+}
+
 export async function fetchWorkshopMods(
   category: WorkshopCategory = 'all',
   query = '',
@@ -352,7 +384,11 @@ export async function fetchWorkshopMods(
   if (!Array.isArray(parsed?.items)) {
     throw new Error('工坊列表格式异常，请刷新重试。');
   }
-  return parsed as unknown as WorkshopListResponse;
+  const result = parsed as unknown as WorkshopListResponse;
+  if ((!category || category === 'all') && !query.trim()) {
+    writeCachedWorkshopMods(result);
+  }
+  return result;
 }
 
 export async function fetchWorkshopModDetail(
