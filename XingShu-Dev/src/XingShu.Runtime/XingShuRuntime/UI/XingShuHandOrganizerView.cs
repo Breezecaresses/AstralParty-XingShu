@@ -178,7 +178,7 @@ namespace XingShuRuntime.UI
             _liveMergeButtonText = _liveMergeButton.GetComponentInChildren<Text>();
 
             Text safetyHint = XingShuUIFactory.CreateText(card, "SafetyHint",
-                "说明：游戏内战斗牌自左向右消耗、新牌从右侧进手牌；本模块绝不修改底层顺序，且临时/净化/变费/不可出牌互不误合，战斗与弃牌窗自动安全让位。",
+                "说明：游戏内战斗牌自左向右消耗、新牌从右侧进手牌；本模块绝不修改底层顺序，同类诅咒牌（如灰烬之羽）自动合并并优先展示净化进度最高的一张，临时/变费/不可出牌互不误合，战斗与弃牌窗自动安全让位。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(safetyHint.rectTransform, 224f, 34f, 40f);
 

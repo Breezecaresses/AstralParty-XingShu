@@ -711,6 +711,7 @@ namespace XingShuRuntime.Utilities
                 bool isPending = card.com_Card == null || !card.com_Card.visible;
                 bool draggable = card.draggable;
                 CardInfoConfigure cfg = datum.Config;
+                bool isCurse = cfg != null && (int)cfg.CardType == 8;
                 HandCardCategory category = cfg != null
                     ? HandCardOrganizerPolicy.ClassifyCard((int)cfg.CardType, (int)cfg.EffectType)
                     : HandCardCategory.Other;
@@ -725,7 +726,8 @@ namespace XingShuRuntime.Utilities
                     draggable,
                     isPending,
                     category,
-                    quickProtected));
+                    quickProtected,
+                    isCurse));
             }
         }
 

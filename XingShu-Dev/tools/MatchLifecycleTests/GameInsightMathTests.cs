@@ -85,7 +85,7 @@ class GameInsightMathTests
         Check(stacked.GoldenStarBossBonusDmg == 11, "golden shooting star vs boss = 2 + 9 = 11");
         Check(stacked.RailgunAoeDmg == 17, "railgun AoE = floor(35 * 0.5) = 17");
 
-        // 4. Fenjue v1.3 chip synergies: Magic Quiver + Ninjutsu Dart (+1 mark before dart), Candy >=4 heal, Adrenaline + Surging Ward
+        // 4. v3.3.0 chip synergies: Magic Quiver + Ninjutsu Dart (+1 mark before dart), Delicious Candy (full HP -> +1 card play, no 4-heal gate), Adrenaline + Surging Ward
         var quiverStack = GameInsightMath.ComputeStackedDamage(new StackedDamageInput
         {
             BasePanelAtk = 4,
@@ -104,8 +104,39 @@ class GameInsightMathTests
         });
         Check(quiverStack.EffectCardBonusDmg == 3, "quiver + dart adds mark BEFORE dart damage: 2 + 1 = 3");
         Check(quiverStack.BreakdownText.Contains("首张效果牌先叠 1 标"), "quiver + dart wording mentions first-card +1 mark");
-        Check(quiverStack.BreakdownText.Contains("至少 4 层治愈"), "delicious candy warns 3 heal stacks is insufficient");
+        Check(quiverStack.BreakdownText.Contains("未满血，打出手牌仅 +1 层治愈") && !quiverStack.BreakdownText.Contains("4 层治愈"),
+            "delicious candy checks full HP (not outdated 4-heal gate) when injured");
         Check(quiverStack.BreakdownText.Contains("惊涛御守蓄力回血超半血会失去免反击"), "adrenaline + surging ward warns about losing anti-counter");
+
+        var candyFullHp = GameInsightMath.ComputeStackedDamage(new StackedDamageInput
+        {
+            BasePanelAtk = 5,
+            Hp = 11,
+            MaxHp = 11,
+            HealStacks = 2,
+            OwnedRelics = new HashSet<int>
+            {
+                GameInsightMath.ChipDeliciousCandy,
+                GameInsightMath.ChipUtilityKnifeBasic,
+            }
+        });
+        Check(candyFullHp.BreakdownText.Contains("可口糖果：已满血，打出手牌 +1 层治愈且本回合出牌数 +1"),
+            "delicious candy triggers +1 card play at full HP even with 2 heal stacks");
+        Check(candyFullHp.TotalAttackGeneral == 7, "utility knife adds +2 heal stacks at full HP (5 + 2 = 7)");
+
+        var knifeInjured = GameInsightMath.ComputeStackedDamage(new StackedDamageInput
+        {
+            BasePanelAtk = 5,
+            Hp = 8,
+            MaxHp = 11,
+            HealStacks = 4,
+            OwnedRelics = new HashSet<int>
+            {
+                GameInsightMath.ChipUtilityKnifeBasic,
+            }
+        });
+        Check(knifeInjured.TotalAttackGeneral == 5, "utility knife adds 0 bonus attack when not at full HP");
+        Check(knifeInjured.BreakdownText.Contains("未满血暂未触发"), "utility knife reports inactive when injured");
 
         // 5. Utility Knife + Basic Sight (50052) and Basic Sight alone must both activate Game Insight
         var knifeAndBasicSight = GameInsightMath.ComputeStackedDamage(new StackedDamageInput

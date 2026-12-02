@@ -22,9 +22,10 @@ class HandCardOrganizerPolicyTests
         bool isTemp = false,
         int purify = 0,
         bool pending = false,
-        bool quickProtected = false)
+        bool quickProtected = false,
+        bool isCurse = false)
     {
-        return new HandCardDescriptor(slot, cardId, isTemp, purify, cost, draggable, pending, cat, quickProtected);
+        return new HandCardDescriptor(slot, cardId, isTemp, purify, cost, draggable, pending, cat, quickProtected, isCurse);
     }
 
     static void Main()
@@ -149,6 +150,22 @@ class HandCardOrganizerPolicyTests
         Check(HandCardOrganizerPolicy.EvaluateCapSeverity(10, 10) == HandCapSeverity.AtOrOverCap, "10/10 cap severity AtOrOverCap");
         Check(HandCardOrganizerPolicy.FormatCountSummary(7, 10, false) == "7/10", "Expanded hand counter formatting");
         Check(HandCardOrganizerPolicy.FormatCountSummary(7, 10, true) == "手牌 7/10", "Collapsed hand counter formatting");
+
+        // 8. Curse cards with different PurifyNum (e.g. Ash Feather 21022) merge cleanly and surface highest progress
+        var ashFeathers = new List<HandCardDescriptor>
+        {
+            Card(0, 21022, HandCardCategory.Effect, cost: 0, draggable: false, purify: 0, isCurse: true), // 4 stacks left
+            Card(1, 21022, HandCardCategory.Effect, cost: 0, draggable: false, purify: 2, isCurse: true), // 2 stacks left (closest!)
+            Card(2, 21022, HandCardCategory.Effect, cost: 0, draggable: false, purify: 1, isCurse: true), // 3 stacks left
+        };
+        var ashPlan = HandCardOrganizerPolicy.BuildPlan(ashFeathers, HandCardFilterMode.All, mergeDuplicates: true, HandCardSortMode.Original);
+        Check(ashPlan.VisibleSlots.Length == 1, "Ash Feather curses with different PurifyNum merge into 1 stack");
+        Check(ashPlan.VisibleSlots[0].StackCount == 3, "Ash Feather stack count equals 3");
+        Check(ashPlan.VisibleSlots[0].RepresentativeSlot == 1, "Ash Feather surfaces highest PurifyNum copy (slot 1)");
+        Check(ashPlan.SlotToVisualIndex[1] == 0 && ashPlan.SlotToVisualIndex[0] == -1 && ashPlan.SlotToVisualIndex[2] == -1,
+            "Only representative Ash Feather slot is visible");
+        Check(ashPlan.SlotToRepresentativeSlot[0] == 1 && ashPlan.SlotToRepresentativeSlot[1] == 1 && ashPlan.SlotToRepresentativeSlot[2] == 1,
+            "All Ash Feather copies map to representative slot 1");
 
         Console.WriteLine($"ALL {_passed} HAND CARD ORGANIZER POLICY TESTS PASSED.");
     }

@@ -186,8 +186,8 @@ namespace XingShuRuntime.Utilities
 
         // Verified chip IDs from gameCatalog / StaticConfigure
         internal const int ChipSandwichDelicious = 50009;   // 夹心饼干-美味: 每2点额外HP上限 ATK+1
-        internal const int ChipUtilityKnifeBasic = 50010;   // 美工刀-初级: 满血+2, 攻击+治愈层数
-        internal const int ChipUtilityKnifeSharp = 50011;   // 美工刀-锋利: 满血+4, 攻击+治愈层数
+        internal const int ChipUtilityKnifeBasic = 50010;   // 美工刀-初级: 满血时ATK+2且攻击额外+治愈层数
+        internal const int ChipUtilityKnifeSharp = 50011;   // 美工刀-锋利: 满血时ATK+4且攻击额外+治愈层数
         internal const int ChipFlashlightStrong = 50013;    // 手电筒-强光: 攻怪每4层星光 ATK+1
         internal const int ChipMedkitBasic = 50021;         // 医疗箱-紧急治疗: 回合开始+1治愈
         internal const int ChipMedkitFull = 50022;          // 医疗箱-完备治疗: 回合开始+3治愈
@@ -195,8 +195,8 @@ namespace XingShuRuntime.Utilities
         internal const int ChipVitaminPill = 50027;         // 维生素药丸: 每获1牌 +1治愈
         internal const int ChipSmallFan = 50030;            // 手持风扇-小: 开主动技能后对6格怪+1标记
         internal const int ChipMarkSpray = 50032;           // 标记喷罐: 效果牌伤怪后+1标记
-        internal const int ChipDeliciousCandy = 50033;      // 可口糖果: 出牌+1治愈；满血且>=4层治愈可触发出牌+1
-        internal const int ChipBigMeatStew = 50034;         // 大碗炖肉: 回合开始5格内+1治愈并回1血（可触发友情徽章）
+        internal const int ChipDeliciousCandy = 50033;      // 可口糖果: 打出手牌+1治愈；满血时本回合出牌数+1（每回合最多1次）
+        internal const int ChipBigMeatStew = 50034;         // 大碗炖肉: 回合开始时5格内所有角色+1治愈并回1血（可触发友情徽章）
         internal const int ChipVengeanceHalberd = 50038;    // 复仇之戟: 青之诅咒 ATK+5
         internal const int ChipPiercingGun = 50039;         // 贯穿之铳: 效果牌额外加目标防御
         internal const int ChipFriendshipBadge = 50041;     // 友情徽章: 转账或治疗友方（含炖肉自疗）双方+2治愈
@@ -325,30 +325,48 @@ namespace XingShuRuntime.Utilities
             bool fullHp = input.MaxHp > 0 && input.Hp >= input.MaxHp;
             bool halfHp = input.MaxHp > 0 && input.Hp * 2 <= input.MaxHp;
 
-            // Utility Knives: full-HP bonus is in Property.Atk if applied natively; heal stack bonus locks in pre-combat on attack!
+            // Utility Knives (v3.3.0): BOTH the flat +2/+4 and the +HealStacks combat bonus require full HP!
             if (hasKnifeBasic)
             {
-                nonTargetCombat += heal;
-                AppendLine(sb, $"美工刀-初级：攻击 +{heal}（当前治愈 {heal} 层，战前锁定）" + (fullHp ? " · 满血 +2 已入面板" : " · 未满血未享 +2"));
+                if (fullHp)
+                {
+                    nonTargetCombat += heal;
+                    AppendLine(sb, $"美工刀-初级：满血生效，攻击 +{heal}（当前治愈 {heal} 层，战前锁定）· 满血 +2 已入面板");
+                }
+                else
+                {
+                    AppendLine(sb, $"美工刀-初级：未满血暂未触发（满血时面板 +2 且攻击额外 +{heal} 治愈层数）");
+                }
             }
             if (hasKnifeSharp)
             {
-                nonTargetCombat += heal;
-                AppendLine(sb, $"美工刀-锋利：攻击 +{heal}（当前治愈 {heal} 层，战前锁定）" + (fullHp ? " · 满血 +4 已入面板" : " · 未满血未享 +4"));
+                if (fullHp)
+                {
+                    nonTargetCombat += heal;
+                    AppendLine(sb, $"美工刀-锋利：满血生效，攻击 +{heal}（当前治愈 {heal} 层，战前锁定）· 满血 +4 已入面板");
+                }
+                else
+                {
+                    AppendLine(sb, $"美工刀-锋利：未满血暂未触发（满血时面板 +4 且攻击额外 +{heal} 治愈层数）");
+                }
             }
             if (hasVitamin && !hasKnifeBasic && !hasKnifeSharp)
             {
-                AppendLine(sb, $"维生素药丸：当前治愈 {heal} 层（回合末衰减后约剩 {heal / 2} 层）");
+                AppendLine(sb, $"维生素药丸：每获 1 牌 +1 治愈（当前 {heal} 层，回合末衰减后约剩 {heal / 2} 层）");
             }
             if (hasStew && hasBadge)
             {
-                AppendLine(sb, "炖肉+友情徽章：炖肉自疗可触发徽章，独行回合末可先叠至 5 层再衰减");
+                AppendLine(sb, "大碗炖肉+友情徽章：回合开始 5 格内 +1 治愈并回 1 血，自疗可触发徽章额外叠治愈");
+            }
+            else if (hasStew)
+            {
+                AppendLine(sb, $"大碗炖肉：回合开始时 5 格内所有角色 +1 层治愈并回 1 血（当前治愈 {heal} 层）");
             }
             if (hasCandy)
             {
-                AppendLine(sb, fullHp && heal >= 4
-                    ? $"可口糖果：已满血且治愈 {heal} 层（≥4），出牌可触发本回合出牌数 +1"
-                    : $"可口糖果：需满血且至少 4 层治愈才加出牌数（当前 {heal} 层）");
+                AppendLine(sb, fullHp
+                    ? $"可口糖果：已满血，打出手牌 +1 层治愈且本回合出牌数 +1（每回合最多 1 次，当前治愈 {heal} 层）"
+                    : $"可口糖果：未满血，打出手牌仅 +1 层治愈（满血时出牌额外 +1 出牌数，每回合最多 1 次）");
             }
 
             // Target / Mark series
@@ -507,7 +525,7 @@ namespace XingShuRuntime.Utilities
 
             return new StackedDamageSummary
             {
-                HasAnyRelevantEffect = true,
+                HasAnyRelevantEffect = sb.Length > 0,
                 BasePanelAtk = input.BasePanelAtk,
                 NonTargetCombatBonusAtk = nonTargetCombat,
                 MonsterAttackBonusAtk = monsterOnlyBonus,

@@ -112,7 +112,7 @@ namespace XingShuRuntime.UI
             Text ruleBody = XingShuUIFactory.CreateText(ruleCard, "RuleBody",
                 "• 芬妮潜能激发：完整记录联机广播中的双槽位候选与选择结果，支持同项双抽识别，队友可实时对比两项事件。\n" +
                 "• 梅加斯与米米：轰炸伤害按费用向上取整（先轰炸再触发手持风扇）；米米按手牌战斗牌统计星币并预测维生素药丸治愈与回合末衰减。\n" +
-                "• 全角色叠加与联动：区分已入面板与攻击实时加攻，涵盖美工刀战前锁定、忍术飞镖+魔法箭袋先叠 1 标、可口糖果 ≥4 层治愈及惊涛御守/肾上腺素风险提醒。",
+                "• 全角色叠加与联动：区分已入面板与攻击实时加攻，涵盖美工刀满血战前锁定、忍术飞镖+魔法箭袋先叠 1 标、可口糖果满血出牌 +1 及惊涛御守/肾上腺素风险提醒。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(ruleBody.rectTransform, 38f, 114f, 40f);
         }

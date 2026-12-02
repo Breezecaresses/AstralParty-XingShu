@@ -133,6 +133,8 @@ namespace XingShuRuntime.Utilities
     {
         internal readonly int SlotIndex;
         internal readonly HandCardMergeKey Key;
+        internal readonly int RawPurifyNum;
+        internal readonly bool IsCurse;
         internal readonly bool IsPending;
         internal readonly bool ProtectedByQuickResponse;
 
@@ -150,10 +152,14 @@ namespace XingShuRuntime.Utilities
             bool draggable,
             bool isPending,
             HandCardCategory category,
-            bool protectedByQuickResponse)
+            bool protectedByQuickResponse,
+            bool isCurse = false)
         {
             SlotIndex = slotIndex;
-            Key = new HandCardMergeKey(cardId, isTemp, purifyNum, battleCost, draggable, category);
+            RawPurifyNum = purifyNum;
+            IsCurse = isCurse;
+            int mergePurifyNum = isCurse ? 0 : purifyNum;
+            Key = new HandCardMergeKey(cardId, isTemp, mergePurifyNum, battleCost, draggable, category);
             IsPending = isPending;
             ProtectedByQuickResponse = protectedByQuickResponse;
         }
@@ -162,6 +168,8 @@ namespace XingShuRuntime.Utilities
         {
             return SlotIndex == other.SlotIndex
                 && Key.Equals(other.Key)
+                && RawPurifyNum == other.RawPurifyNum
+                && IsCurse == other.IsCurse
                 && IsPending == other.IsPending
                 && ProtectedByQuickResponse == other.ProtectedByQuickResponse;
         }
@@ -177,6 +185,8 @@ namespace XingShuRuntime.Utilities
             {
                 int hash = SlotIndex;
                 hash = (hash * 397) ^ Key.GetHashCode();
+                hash = (hash * 397) ^ RawPurifyNum;
+                hash = (hash * 397) ^ (IsCurse ? 1 : 0);
                 hash = (hash * 397) ^ (IsPending ? 1 : 0);
                 hash = (hash * 397) ^ (ProtectedByQuickResponse ? 1 : 0);
                 return hash;
@@ -349,6 +359,7 @@ namespace XingShuRuntime.Utilities
             internal HandCardMergeKey Key;
             internal int FirstSlot;
             internal int RepresentativeSlot;
+            internal int BestPurifyNum;
             internal int VisibleCount;
         }
 
@@ -464,6 +475,13 @@ namespace XingShuRuntime.Utilities
                     {
                         GroupAccumulator g = groups[gIdx];
                         g.VisibleCount++;
+                        if (d.IsCurse && d.RawPurifyNum > g.BestPurifyNum)
+                        {
+                            // For merged curse cards (e.g. Ash Feather 21022), surface the copy
+                            // closest to completing purification on top of the stack.
+                            g.RepresentativeSlot = i;
+                            g.BestPurifyNum = d.RawPurifyNum;
+                        }
                         groups[gIdx] = g;
                         slotGroupIndex[i] = gIdx;
                     }
@@ -476,6 +494,7 @@ namespace XingShuRuntime.Utilities
                             Key = d.Key,
                             FirstSlot = i,
                             RepresentativeSlot = i,
+                            BestPurifyNum = d.RawPurifyNum,
                             VisibleCount = 1,
                         });
                         slotGroupIndex[i] = newIdx;
@@ -489,6 +508,7 @@ namespace XingShuRuntime.Utilities
                         Key = d.Key,
                         FirstSlot = i,
                         RepresentativeSlot = i,
+                        BestPurifyNum = d.RawPurifyNum,
                         VisibleCount = 1,
                     });
                     slotGroupIndex[i] = newIdx;
