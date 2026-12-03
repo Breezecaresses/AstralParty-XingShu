@@ -29,6 +29,7 @@ import { PlatformAccountPage } from '../pages/account/PlatformAccountPage';
 import { PluginSdkGuidePage } from '../pages/tools/PluginSdkGuidePage';
 import { AtelierBridgePage } from '../pages/workshop-atelier/AtelierWorkshopLayout';
 import { AtelierHomePage } from '../pages/workshop-atelier/AtelierHomePage';
+import { BotGuidePage } from '../pages/workshop-atelier/BotGuidePage';
 
 const desktopOnly = (element: ReactNode) =>
   isTauriRuntime() ? element : <Navigate to="/extensions/mods" replace />;
@@ -195,6 +196,18 @@ export const router = createBrowserRouter([
       {
         path: 'tools/plugin-guide',
         element: isTauriRuntime() ? <PluginSdkGuidePage /> : <Navigate to="/extensions/plugin-guide" replace />,
+      },
+      {
+        path: 'bot',
+        element: <BotGuidePage />,
+      },
+      {
+        path: 'bot-guide',
+        element: <Navigate to="/bot" replace />,
+      },
+      {
+        path: 'extensions/bot-guide',
+        element: <Navigate to="/bot" replace />,
       },
       {
         path: 'extensions/creator',

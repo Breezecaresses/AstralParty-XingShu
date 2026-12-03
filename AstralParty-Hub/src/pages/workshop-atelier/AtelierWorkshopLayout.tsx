@@ -6,6 +6,7 @@ import {
   Blocks,
   Bookmark,
   BookOpen,
+  Bot,
   Check,
   ChevronDown,
   Compass,
@@ -360,6 +361,10 @@ export const AtelierWorkshopLayout: React.FC = () => {
                         <Layers size={15} />
                         <span>{zh ? '语音 · 特效' : 'Voice & VFX'}</span>
                       </Link>
+                      <Link to="/bot" className="at-dropdown-item" role="menuitem">
+                        <Bot size={15} />
+                        <span>{zh ? '星枢 QQ Bot 指令教程' : 'XingShu Bot Guide'}</span>
+                      </Link>
                       <Link to="/extensions/plugin-guide" className="at-dropdown-item" role="menuitem">
                         <BookOpen size={15} />
                         <span>{zh ? '外部优化 Mod 接入指南' : 'Plugin SDK Guide'}</span>
@@ -385,11 +390,19 @@ export const AtelierWorkshopLayout: React.FC = () => {
                 </button>
 
                 <NavLink
+                  to="/bot"
+                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
+                >
+                  <Bot size={14} />
+                  <span>{zh ? '星枢 Bot' : 'Bot Docs'}</span>
+                </NavLink>
+
+                <NavLink
                   to="/extensions/plugin-guide"
                   className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
                 >
                   <BookOpen size={14} />
-                  <span>{zh ? '插件接入指南' : 'Plugin API'}</span>
+                  <span>{zh ? '接入指南' : 'Plugin API'}</span>
                 </NavLink>
               </nav>
             </div>
@@ -739,12 +752,14 @@ export const AtelierWorkshopLayout: React.FC = () => {
               <button type="button" onClick={() => setLauncherModalOpen(true)}>
                 {zh ? '获取双端启动器' : 'XingShu Launchers'}
               </button>
+              <Link to="/bot">{zh ? '星枢 QQ Bot 教程' : 'XingShu Bot Guide'}</Link>
               <Link to="/extensions/plugin-guide">{zh ? '外部 Mod 接入指南' : 'Plugin SDK Guide'}</Link>
               <Link to="/extensions/creator">{zh ? '创作控制台' : 'Creator Studio'}</Link>
             </div>
 
             <div className="at-footer-col">
               <strong>{zh ? '资源' : 'Resources'}</strong>
+              <Link to="/bot?section=overview">{zh ? 'Bot 指令总览' : 'Bot Commands'}</Link>
               <Link to="/extensions/plugin-guide">{zh ? '插件接入文档' : 'Plugin API Docs'}</Link>
               <a href={PROJECT_SOURCE} target="_blank" rel="noreferrer">
                 {zh ? 'GitHub 源码' : 'GitHub Source'}
