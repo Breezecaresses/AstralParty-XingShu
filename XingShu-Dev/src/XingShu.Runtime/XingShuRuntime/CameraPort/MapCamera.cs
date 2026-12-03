@@ -191,6 +191,7 @@ internal sealed class MapCamera
 			bool flag = touch.phase == TouchPhase.Ended;
 			bool flag2 = touch.phase == TouchPhase.Canceled;
 			bool owned = _touch.Owns(touch.fingerId);
+			bool inBounds = _touchViewport.Contains(touch.position) && (owned || _touchSafeArea.Contains(touch.position));
 			_touchSamples[i] = new MapTouchSample
 			{
 				Id = touch.fingerId,
@@ -198,7 +199,7 @@ internal sealed class MapCamera
 				Began = (touch.phase == TouchPhase.Began),
 				Ended = flag,
 				Cancelled = flag2,
-				Allowed = (flag || (!flag2 && _touchViewport.Contains(touch.position) && _touchSafeArea.Contains(touch.position) && (owned || !MapCameraNative.TouchBlocked(touch.fingerId, touch.position))))
+				Allowed = (flag || (!flag2 && inBounds && (owned || !MapCameraNative.TouchBlocked(touch.fingerId, touch.position))))
 			};
 		}
 		float dpi = Screen.dpi;
@@ -360,12 +361,18 @@ internal sealed class MapCamera
 				ReadTouchInput();
 				return;
 			}
-			if (MapCameraNative.KeyboardFocused() || MapCameraNative.PointerBlocked())
+			if (MapCameraNative.KeyboardFocused())
 			{
 				CancelDrag();
 				return;
 			}
-			float y = Input.mouseScrollDelta.y;
+			bool pointerBlocked = MapCameraNative.PointerBlocked();
+			if (pointerBlocked && !_drag.Active)
+			{
+				CancelDrag();
+				return;
+			}
+			float y = pointerBlocked ? 0f : Input.mouseScrollDelta.y;
 			if (!PortMath.Finite(y))
 			{
 				CancelDrag();
@@ -387,7 +394,7 @@ internal sealed class MapCamera
 			}
 			float num = (XingShuHotkeys.IsHeld(XingShuShortcut.CameraRight) ? 1 : 0) - (XingShuHotkeys.IsHeld(XingShuShortcut.CameraLeft) ? 1 : 0);
 			float num2 = (XingShuHotkeys.IsHeld(XingShuShortcut.CameraUp) ? 1 : 0) - (XingShuHotkeys.IsHeld(XingShuShortcut.CameraDown) ? 1 : 0);
-			ReadDrag(Math.Abs(y) <= 0.01f && num == 0f && num2 == 0f && !XingShuHotkeys.IsHeld(XingShuShortcut.CameraCancelDrag) && !MapTargetReader.IsMarking(_controller));
+			ReadDrag(Math.Abs(y) <= 0.01f && num == 0f && num2 == 0f && !XingShuHotkeys.IsHeld(XingShuShortcut.CameraCancelDrag) && !MapTargetReader.IsMarking(_controller), pointerBlocked);
 			Vector3 vector = _rotation * Vector3.right;
 			vector.y = 0f;
 			vector.Normalize();
@@ -397,7 +404,7 @@ internal sealed class MapCamera
 		}
 	}
 
-	private void ReadDrag(bool allowed)
+	private void ReadDrag(bool allowed, bool pointerBlocked)
 	{
 		if (_camera == null)
 		{
@@ -411,7 +418,7 @@ internal sealed class MapCamera
 		if (allowed && mouseButtonDown && mouseButton)
 		{
 			EventSystem current = EventSystem.current;
-			_pointerBlocked = (current != null && current.IsPointerOverGameObject()) || MapCameraNative.PointerBlocked();
+			_pointerBlocked = pointerBlocked || (current != null && current.IsPointerOverGameObject());
 		}
 		if (_drag.Update(new Vector2(mousePosition.x, mousePosition.y), mouseButtonDown, mouseButton, _pointerBlocked == false, allowed, out var previous))
 		{

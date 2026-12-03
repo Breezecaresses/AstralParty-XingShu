@@ -12,6 +12,8 @@ internal sealed class MapDragGesture
 
 	internal bool Dragging { get; private set; }
 
+	internal bool Active => _armed || Dragging;
+
 	internal bool Update(Vector2 pointer, bool pressed, bool held, bool canStart, bool allowed, out Vector2 previous)
 	{
 		previous = pointer;

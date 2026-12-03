@@ -11,7 +11,7 @@ namespace XingShuRuntime.Utilities
         private static readonly string[] BlockingTypes = new string[]
         {
             "ChooseRoundCardWindow", "UpgradeWindow", "BattleSelectMonsterWindow", "BattlePreMonsterWindow",
-            "LandShopWindow", "LandVendorWindow", "CardWindow", "SkillWindow", "LoseCardWindow", "FightWindow",
+            "LandShopWindow", "LandBuildShopWindow", "LandVendorWindow", "CardWindow", "SkillWindow", "LoseCardWindow", "FightWindow",
             "SettingWindow", "SettingInBattleWindow", "SinglePlayerSettingInBattleWindow", "BattlePlayerInfoWindow",
             "ExplainWindow", "LandEventWindow", "LandLotteryWindow", "LandGambleWindow", "LandBatteryWindow",
             "LandHospitalWindow", "LandDivinationWindow", "LandFillingStationWindow", "LandRollGoldWindow",
@@ -29,7 +29,10 @@ namespace XingShuRuntime.Utilities
                     for (int i = root.numChildren - 1; i >= 0; i--)
                     {
                         var window = root.GetChildAt(i) as Window;
-                        if (window != null && !window.isDisposed && window.parent != null && window.onStage && window.visible && Array.IndexOf(BlockingTypes, window.GetType().Name) >= 0)
+                        if (window != null && !window.isDisposed && window.parent != null && window.onStage && window.visible
+                            && NativeHideUiPolicy.IsModalBlocking(
+                                Array.IndexOf(BlockingTypes, window.GetType().Name) >= 0,
+                                NativeHideUiHelper.IsWindowInHideUi(window)))
                             return window.GetType().Name;
                     }
                     return null;

@@ -296,5 +296,5 @@ namespace XingShuRuntime.CameraPort
     internal struct MapTouchSample { internal int Id; internal Vector2 Position; internal bool Began, Ended, Cancelled, Allowed; }
     internal struct MapTouchMotion { internal Vector2 Previous, Current; internal float ZoomRatio; internal MapTouchMotion(Vector2 previous, Vector2 current, float ratio) { Previous = previous; Current = current; ZoomRatio = ratio; } }
     internal sealed class MapTouchGesture { internal bool Consumed { get { return false; } } internal void Cancel() { } internal bool Owns(int id) { return false; } internal bool Update(MapTouchSample[] samples, int count, bool allowed, float threshold, out MapTouchMotion motion) { motion = default(MapTouchMotion); return false; } }
-    internal sealed class MapDragGesture { internal void Cancel() { } internal bool Update(Vector2 point, bool began, bool held, bool free, bool allowed, out Vector2 previous) { previous = point; return false; } }
+    internal sealed class MapDragGesture { internal bool Active { get { return false; } } internal void Cancel() { } internal bool Update(Vector2 point, bool began, bool held, bool free, bool allowed, out Vector2 previous) { previous = point; return false; } }
 }

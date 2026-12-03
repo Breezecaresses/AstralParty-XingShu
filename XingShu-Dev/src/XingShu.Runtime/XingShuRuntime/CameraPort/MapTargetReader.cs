@@ -6,6 +6,7 @@ using FairyGUI;
 using GameLogic;
 using Tools;
 using UI;
+using XingShuRuntime.Utilities;
 using party.model;
 
 namespace XingShuRuntime.CameraPort;
@@ -72,9 +73,9 @@ internal static class MapTargetReader
 		bool fight = IsFightWindowBlocking(value2 as Window);
 		Window monsterWin = value as Window;
 		bool monsterWindowHidden = IsMonsterWindowHidden(monsterWin);
-		bool monsterWindow = !monsterWindowHidden && monsterWin != null && !monsterWin.isDisposed && monsterWin.parent != null;
+		bool monsterWindow = !monsterWindowHidden && monsterWin != null && !monsterWin.isDisposed && monsterWin.parent != null && monsterWin.visible && monsterWin.onStage;
 		Window cardWindow = value3 as Window;
-		bool card = cardWindow != null && !cardWindow.isDisposed && cardWindow.parent != null;
+		bool card = cardWindow != null && !cardWindow.isDisposed && cardWindow.parent != null && cardWindow.visible && cardWindow.onStage;
 		bool selectingLand = card && IsSelectingLand(cardWindow);
 		var action = SimpleSingletonProvider<GameLogicManager>.inst.action;
 		bool choosingTarget = !selectingLand && !monsterWindowHidden && action != null && (action.playerAction == PlayerActionEnum.CHOOSETARGET_CARD
@@ -85,18 +86,13 @@ internal static class MapTargetReader
 
 	private static bool IsFightWindowBlocking(Window fightWindow)
 	{
-		if (fightWindow == null || fightWindow.isDisposed || fightWindow.parent == null)
+		if (fightWindow == null || fightWindow.isDisposed || fightWindow.parent == null || !fightWindow.visible || !fightWindow.onStage)
 		{
 			return false;
 		}
-		if (fightWindow.contentPane is UIFightWindow fightUi && !fightUi.isDisposed)
+		if (NativeHideUiHelper.IsWindowInHideUi(fightWindow))
 		{
-			bool inLaunchStep = fightUi.step == null || fightUi.step.selectedIndex == 0;
-			UIFight_LaunchPK launchPk = fightUi.com_LaunchPK;
-			if (inLaunchStep && launchPk != null && !launchPk.isDisposed && (!launchPk.opaque || (launchPk.Hide != null && launchPk.Hide.selectedIndex != 0)))
-			{
-				return false;
-			}
+			return false;
 		}
 		return true;
 	}
@@ -104,8 +100,8 @@ internal static class MapTargetReader
 	private static bool IsMonsterWindowHidden(Window monsterWindow)
 	{
 		return monsterWindow != null && !monsterWindow.isDisposed && monsterWindow.parent != null
-			&& monsterWindow.contentPane is UIBattleSelectMonsterWindow ui && !ui.isDisposed
-			&& ui.Hide != null && ui.Hide.selectedIndex != 0;
+			&& monsterWindow.visible && monsterWindow.onStage
+			&& NativeHideUiHelper.IsWindowInHideUi(monsterWindow);
 	}
 
 	private static bool IsSelectingLand(Window cardWindow)

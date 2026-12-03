@@ -208,7 +208,10 @@ namespace XingShuRuntime.Utilities
                 if (XingShuUICenter.IsOpen) { Hide(); return; }
                 var fight = logic?.fight?.battleFightData;
                 var uiMgr = SimpleSingletonProvider<UIManager>.hasInstance ? SimpleSingletonProvider<UIManager>.inst : null;
-                bool combat = (fight != null && !fight.isEnd) || ShownNativeWindows.Find<FightWindow>(uiMgr) != null;
+                NativeHideUiHelper.MaintainHiddenWindowPassthrough();
+                var fightWin = ShownNativeWindows.Find<FightWindow>(uiMgr);
+                bool fightBlocking = fightWin != null && !NativeHideUiHelper.IsWindowInHideUi(fightWin);
+                bool combat = (fight != null && !fight.isEnd) || fightBlocking;
                 bool chipHidden = StreamPrivacyHands.Enabled || combat;
                 if (_chipHidden != chipHidden)
                 {

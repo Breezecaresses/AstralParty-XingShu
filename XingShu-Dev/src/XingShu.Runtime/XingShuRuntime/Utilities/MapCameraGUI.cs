@@ -281,6 +281,7 @@ public sealed class MapCameraGUI : MonoBehaviour
 				return;
 			}
 			BindStage();
+			NativeHideUiHelper.MaintainHiddenWindowPassthrough();
 			if ((_showUI || _requested || _camera.Enabled) && Time.unscaledTime >= _nextScan)
 			{
 				_nextScan = Time.unscaledTime + 1f;

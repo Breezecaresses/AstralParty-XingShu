@@ -229,6 +229,7 @@ public sealed class XingShuOverlayInput : MonoBehaviour
 	{
 		BindStage();
 		SyncSurfaces();
+		NativeHideUiHelper.MaintainHiddenWindowPassthrough();
 		int frameCount = Time.frameCount;
 		Vector3 mousePosition = Input.mousePosition;
 		bool hit = Hit(new Vector2(mousePosition.x, (float)Screen.height - mousePosition.y), includeNative: false);
