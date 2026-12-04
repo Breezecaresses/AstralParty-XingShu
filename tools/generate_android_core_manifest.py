@@ -15,15 +15,10 @@ DEFAULT_MANIFEST = ROOT / "XingShu-Dev/build/android-r836/candidate.json"
 DEFAULT_VANILLA = ROOT / "XingShu-Dev/build/android-160-official/__data"
 DEFAULT_MODULES = ROOT / "AstralParty-Hub/src/shared/launcherModules.json"
 DEFAULT_OUT = ROOT / "XingShu-Dev/build/android-r836/android-core-manifest.json"
-DEFAULT_CANDIDATE_URL = (
-    "https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-preview8.36/candidate.__data"
-)
-DEFAULT_VANILLA_URL = (
-    "https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-preview8.36/vanilla.__data"
-)
-
 OFFICIAL_HOST = "astralparty-xingshu.lanxichaxu.cn"
 RUNTIME_PATH_PREFIX = "/xingshu-hub/assets/launcher-runtime/"
+RUNTIME_SLUG_RE = re.compile(r"(android-preview[0-9A-Za-z._-]+)$")
+URL_RUNTIME_SLUG_RE = re.compile(r"/(android-preview[0-9A-Za-z._-]+)/")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 SAFE_VERSION_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 SAFE_MODULE_ID_RE = re.compile(r"^[a-z0-9-]{2,48}$")
@@ -98,11 +93,36 @@ def validate_runtime_url(raw_url: str, label: str) -> str:
     return url
 
 
+def derive_runtime_url_slug(runtime_version: str) -> str | None:
+    match = RUNTIME_SLUG_RE.search(runtime_version or "")
+    return match.group(1) if match else None
+
+
+def resolve_runtime_url(raw_url: str | None, runtime_version: str, filename: str, label: str) -> str:
+    expected_slug = derive_runtime_url_slug(runtime_version)
+    url = (raw_url or "").strip()
+    if not url:
+        if not expected_slug:
+            raise ValueError(
+                f"Cannot auto-derive {label} from runtimeVersion={runtime_version!r}; pass {label} explicitly"
+            )
+        url = f"https://{OFFICIAL_HOST}{RUNTIME_PATH_PREFIX}{expected_slug}/{filename}"
+    safe_url = validate_runtime_url(url, label)
+    if expected_slug:
+        url_slug_match = URL_RUNTIME_SLUG_RE.search(urlparse(safe_url).path)
+        if url_slug_match and url_slug_match.group(1) != expected_slug:
+            raise ValueError(
+                f"{label} version directory mismatch: url has {url_slug_match.group(1)!r}, "
+                f"expected {expected_slug!r} for runtimeVersion={runtime_version!r}"
+            )
+    return safe_url
+
+
 def build_android_core_manifest(
     manifest_path: Path,
     vanilla_path: Path,
-    candidate_url: str,
-    vanilla_url: str,
+    candidate_url: str | None,
+    vanilla_url: str | None,
     previous_manifest_paths: list[Path],
     modules_path: Path | None = None,
 ) -> dict:
@@ -147,8 +167,8 @@ def build_android_core_manifest(
     if not (1 <= cand_size <= MAX_PAYLOAD_BYTES) or not (1 <= van_size <= MAX_PAYLOAD_BYTES):
         raise ValueError(f"Payload size out of bounds: candidate={cand_size}, vanilla={van_size}")
 
-    safe_cand_url = validate_runtime_url(candidate_url, "--candidate-url")
-    safe_van_url = validate_runtime_url(vanilla_url, "--vanilla-url")
+    safe_cand_url = resolve_runtime_url(candidate_url, runtime_version, "candidate.__data", "--candidate-url")
+    safe_van_url = resolve_runtime_url(vanilla_url, runtime_version, "vanilla.__data", "--vanilla-url")
     known_prev = sorted(
         h.lower() for h in previous_hashes(m, previous_manifest_paths) if SHA256_RE.match(h.lower())
     )
@@ -185,8 +205,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--vanilla", type=Path, default=DEFAULT_VANILLA)
-    parser.add_argument("--candidate-url", default=DEFAULT_CANDIDATE_URL)
-    parser.add_argument("--vanilla-url", default=DEFAULT_VANILLA_URL)
+    parser.add_argument("--candidate-url", default=None)
+    parser.add_argument("--vanilla-url", default=None)
     parser.add_argument("--previous-manifest", type=Path, action="append", default=[])
     parser.add_argument("--modules", type=Path, default=DEFAULT_MODULES if DEFAULT_MODULES.is_file() else None)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
@@ -206,7 +226,8 @@ def main() -> None:
     digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
     print(
         f"Wrote {args.out} ({len(encoded.encode('utf-8'))} B, sha256={digest}, "
-        f"runtime={bundle['runtimeVersion']}, game={bundle['gameVersion']})"
+        f"runtime={bundle['runtimeVersion']}, game={bundle['gameVersion']}, "
+        f"candidateUrl={bundle['candidateUrl']})"
     )
 
 
