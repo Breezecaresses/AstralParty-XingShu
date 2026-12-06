@@ -57,6 +57,7 @@ KNOWN_ANDROID_VERSIONS_R160 = {
     'a67d3c76853cb858c2476cb338a99e64fc0061e2677cc18e7902a5ac92cc1cf8': '1.0.0-android-preview8.68',
     '32660194be50d3192b28fd137df47daef2ba8c5b56e3fc1ccfafc08f7f57c2d0': '1.0.0-android-preview8.69',
     'f8525ab56f1c21106caf8d9a24f69a0e9d53a77d747fe2b5f273fc2a4d7ff195': '1.0.0-android-preview8.70',
+    'e3ce59d69d4e8e35cfd303d36c7f9b3bc1ebd2e1073aa95b73721ff2627c26e1': '1.0.0-android-preview8.71',
 }
 
 
