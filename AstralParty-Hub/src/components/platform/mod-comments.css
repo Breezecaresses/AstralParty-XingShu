@@ -1,12 +1,12 @@
 /* ==========================================================================
-   Steam Workshop-style Mod Comments Section
-   Calibrated for Celestial Print Atelier v2 (Light Porcelain & Twilight Velvet)
+   Mod Message Board (模组留言)
+   Clean compact layout calibrated for Celestial Print Atelier v2
    ========================================================================== */
 
 .xs-comments-section {
   margin-top: 22px;
-  padding: 22px 24px 24px;
-  border-radius: 18px;
+  padding: 18px 22px 20px;
+  border-radius: 16px;
   background: var(--at-surface, var(--mr-surface));
   border: 1px solid var(--at-border, var(--mr-border));
   box-shadow: var(--at-bevel-top, none), var(--at-shadow-card, none);
@@ -14,21 +14,20 @@
 
 .xs-comments-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 14px;
-  margin-bottom: 16px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
   border-bottom: 1px solid var(--at-border, var(--mr-border));
 }
 
 .xs-comments-title {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   margin: 0;
-  font-size: 16.5px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--at-ink, var(--mr-text));
 }
@@ -36,67 +35,32 @@
 .xs-comments-count {
   font-family: "JetBrains Mono", Consolas, monospace;
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--at-rose-soft, var(--mr-accent-soft));
-  color: var(--at-rose, var(--mr-accent-text));
-}
-
-.xs-comments-sub {
-  font-size: 12px;
-  color: var(--at-ink-muted, var(--mr-text-muted));
-}
-
-/* Composer */
-.xs-comment-composer {
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: var(--at-bg-subtle, rgba(255, 255, 255, 0.03));
-  border: 1px solid var(--at-border, var(--mr-border));
-  margin-bottom: 18px;
-}
-
-.xs-comment-composer-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.xs-comment-identity {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 13px;
   font-weight: 700;
-  color: var(--at-ink, var(--mr-text));
+  font-variant-numeric: tabular-nums;
+  padding: 1.5px 8px;
+  border-radius: 999px;
+  background: var(--at-chip, rgba(255, 255, 255, 0.08));
+  color: var(--at-ink-secondary, var(--mr-text-secondary));
 }
 
-.xs-comment-guest-row {
+/* Inline Composer (Avatar left + Textarea right) */
+.xs-comment-composer {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 16px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--at-border, var(--mr-border));
 }
 
-.xs-comment-guest-input {
-  height: 32px;
-  width: 170px;
-  padding: 0 10px;
-  border-radius: 9px;
-  border: 1px solid var(--at-border, var(--mr-border));
-  background: var(--at-surface, var(--mr-bg));
-  color: var(--at-ink, var(--mr-text));
-  font-size: 12.5px;
-  outline: none;
+.xs-comment-composer-avatar {
+  flex-shrink: 0;
+  padding-top: 2px;
 }
 
-.xs-comment-guest-input:focus {
-  border-color: var(--at-rose, var(--mr-accent));
-  box-shadow: 0 0 0 3px var(--at-rose-soft, var(--mr-accent-soft));
+.xs-comment-composer-main {
+  flex: 1;
+  min-width: 0;
 }
 
 .xs-comment-reply-banner {
@@ -104,11 +68,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 7px 11px;
-  margin-bottom: 9px;
-  border-radius: 9px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
   background: var(--at-cobalt-soft, rgba(59, 130, 246, 0.12));
-  border: 1px solid color-mix(in srgb, var(--at-cobalt, #2d52b8) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--at-cobalt, #2d52b8) 26%, transparent);
   font-size: 12px;
   color: var(--at-ink-secondary, var(--mr-text-secondary));
 }
@@ -134,21 +98,22 @@
 
 .xs-comment-textarea {
   width: 100%;
-  min-height: 82px;
-  padding: 10px 12px;
-  border-radius: 11px;
+  min-height: 64px;
+  padding: 9px 12px;
+  border-radius: 10px;
   border: 1px solid var(--at-border, var(--mr-border));
-  background: var(--at-surface, var(--mr-bg));
+  background: var(--at-bg-subtle, var(--mr-bg));
   color: var(--at-ink, var(--mr-text));
   font-family: inherit;
   font-size: 13.5px;
-  line-height: 1.62;
+  line-height: 1.58;
   resize: vertical;
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .xs-comment-textarea:focus {
+  background: var(--at-surface, var(--mr-bg));
   border-color: var(--at-rose, var(--mr-accent));
   box-shadow: 0 0 0 3px var(--at-rose-soft, var(--mr-accent-soft));
 }
@@ -158,45 +123,73 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-top: 10px;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.xs-comment-guest-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-comment-guest-input {
+  height: 30px;
+  width: 150px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--at-border, var(--mr-border));
+  background: var(--at-bg-subtle, var(--mr-bg));
+  color: var(--at-ink, var(--mr-text));
+  font-size: 12px;
+  outline: none;
+}
+
+.xs-comment-guest-input:focus {
+  border-color: var(--at-rose, var(--mr-accent));
 }
 
 .xs-comment-hint {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--at-ink-muted, var(--mr-text-muted));
   font-variant-numeric: tabular-nums;
 }
 
 .xs-comment-error {
-  margin: 8px 0 0;
+  margin: 7px 0 0;
   font-size: 12.5px;
   color: var(--at-rose, #f43f5e);
   font-weight: 600;
 }
 
-/* Comment Cards */
+/* Clean Hairline-Separated Message List */
 .xs-comment-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
 }
 
-.xs-comment-card {
+.xs-comment-row {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: var(--at-bg-subtle, rgba(255, 255, 255, 0.025));
-  border: 1px solid var(--at-border, var(--mr-border));
-  transition: border-color 0.15s ease;
+  padding: 13px 6px;
+  border-bottom: 1px solid var(--at-border, var(--mr-border));
+  transition: background-color 0.14s ease;
 }
 
-.xs-comment-card.is-pinned {
-  border-color: color-mix(in srgb, var(--at-rose, #c82d5c) 38%, transparent);
+.xs-comment-row:last-child {
+  border-bottom: none;
+  padding-bottom: 4px;
+}
+
+.xs-comment-row.is-pinned {
+  margin: 8px 0 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--at-rose, #c82d5c) 32%, transparent);
   border-left: 3px solid var(--at-rose, #c82d5c);
-  background: color-mix(in srgb, var(--at-rose-soft, rgba(200, 45, 92, 0.08)) 45%, var(--at-bg-subtle, transparent));
+  background: color-mix(in srgb, var(--at-rose-soft, rgba(200, 45, 92, 0.08)) 42%, var(--at-bg-subtle, transparent));
 }
 
 .xs-comment-body-wrap {
@@ -208,8 +201,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 6px;
+  gap: 6px;
+  line-height: 1.3;
+  margin-bottom: 4px;
 }
 
 .xs-comment-author {
@@ -228,8 +222,8 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 1.5px 7px;
-  border-radius: 999px;
+  padding: 1px 6px;
+  border-radius: 5px;
   font-size: 10.5px;
   font-weight: 750;
 }
@@ -250,18 +244,18 @@
 }
 
 .xs-comment-time {
-  margin-left: auto;
   font-family: "JetBrains Mono", Consolas, monospace;
   font-size: 11.5px;
   color: var(--at-ink-muted, var(--mr-text-muted));
+  margin-left: 2px;
 }
 
 .xs-comment-quote {
-  padding: 6px 10px;
-  margin-bottom: 8px;
-  border-radius: 8px;
+  padding: 4px 9px;
+  margin: 4px 0 6px;
+  border-radius: 6px;
   border-left: 2px solid var(--at-cobalt, #2d52b8);
-  background: var(--at-surface, rgba(255, 255, 255, 0.04));
+  background: var(--at-bg-subtle, rgba(255, 255, 255, 0.04));
   font-size: 12px;
   color: var(--at-ink-muted, var(--mr-text-muted));
   overflow: hidden;
@@ -276,7 +270,7 @@
 .xs-comment-text {
   margin: 0;
   font-size: 13.5px;
-  line-height: 1.68;
+  line-height: 1.62;
   color: var(--at-ink-secondary, var(--mr-text-secondary));
   white-space: pre-wrap;
   word-break: break-word;
@@ -286,23 +280,23 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 9px;
+  gap: 4px;
+  margin-top: 6px;
 }
 
 .xs-comment-act-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
-  border-radius: 7px;
-  border: 1px solid transparent;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: none;
   background: transparent;
   color: var(--at-ink-muted, var(--mr-text-muted));
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .xs-comment-act-btn:hover {
@@ -316,12 +310,10 @@
 }
 
 .xs-comment-empty {
-  padding: 26px 16px;
+  padding: 24px 12px 10px;
   text-align: center;
-  border-radius: 13px;
-  border: 1px dashed var(--at-border, var(--mr-border));
   color: var(--at-ink-muted, var(--mr-text-muted));
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .xs-comment-pager {
@@ -329,10 +321,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 16px;
-  padding-top: 14px;
+  margin-top: 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--at-border, var(--mr-border));
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--at-ink-muted, var(--mr-text-muted));
 }
 
@@ -344,10 +336,9 @@
 
 @media (max-width: 640px) {
   .xs-comments-section {
-    padding: 16px 14px 18px;
+    padding: 15px 14px 16px;
   }
-  .xs-comment-time {
-    margin-left: 0;
-    width: 100%;
+  .xs-comment-composer {
+    gap: 9px;
   }
 }
