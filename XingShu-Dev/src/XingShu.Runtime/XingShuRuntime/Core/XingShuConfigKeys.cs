@@ -707,4 +707,8 @@ internal static class XingShuConfigKeys
 	internal const string HandOrganizerPlayableFallback = "XINGSHU_HAND_ORG_PLAYABLE_FALLBACK";
 	internal const bool HandOrganizerPlayableFallbackDefault = true;
 	internal const string HandOrganizerHotkey = "XINGSHU_HAND_ORG_HOTKEY";
+
+	// 后续事件刷怪位置预警（2回合内，EventMonsterSpawnRuntime）
+	internal const string EventSpawnPreviewEnabled = "XINGSHU_EVENT_SPAWN_PREVIEW_ENABLED";
+	internal const bool EventSpawnPreviewEnabledDefault = true;
 }

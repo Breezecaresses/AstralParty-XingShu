@@ -19,6 +19,8 @@ namespace XingShuRuntime.UI
         private Toggle _rollMoveToggle;
         private Toggle _pathMarkersToggle;
         private Text _actionSummaryText;
+        private Toggle _eventSpawnToggle;
+        private Text _eventSpawnSummaryText;
         private Text _cooldownSummaryText;
         private double _nextCooldownRefresh;
         private bool _suppressCallbacks;
@@ -90,7 +92,28 @@ namespace XingShuRuntime.UI
             _actionSummaryText.supportRichText = false;
             XingShuViewCardHelper.PlaceStretchTop(_actionSummaryText.rectTransform, 94f, 108f, 40f);
 
-            // Card 3: 怪物技能冷却与状态推演
+            // Card 3: 后续事件刷怪位置预警（2回合内）
+            GameObject spawnCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_EventMonsterSpawn", 252f);
+            Text spawnTitle = XingShuUIFactory.CreateText(spawnCard, "Title", "后续事件刷怪位置预警（2回合内）", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(spawnTitle.rectTransform, new Vector2(20f, -14f), new Vector2(360f, 28f));
+
+            _eventSpawnToggle = XingShuUIFactory.CreateToggle(spawnCard, "EventSpawnToggle", "显示刷怪位置", EventMonsterSpawnRuntime.IsEnabled,
+                value => { if (!_suppressCallbacks) EventMonsterSpawnRuntime.SetEnabled(value); });
+            XingShuViewCardHelper.PlaceTopRight(_eventSpawnToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(168f, 32f));
+
+            Text spawnHint = XingShuUIFactory.CreateText(spawnCard, "Description",
+                "开启后在棋盘标注未来 2 回合内即将触发的事件刷怪位置（下回合红橙、2回合后琥珀）。配置固定格直接标出；服务端单位组波次首次实测后自动记住固定点，未实测或随机波次先标出场上怪物格候选。局内顶部也提供快捷开关。",
+                12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
+            XingShuViewCardHelper.PlaceStretchTop(spawnHint.rectTransform, 46f, 52f, 40f);
+
+            _eventSpawnSummaryText = XingShuUIFactory.CreateText(spawnCard, "Summary", "", 13, XingShuUITheme.PrimaryText, TextAnchor.UpperLeft);
+            _eventSpawnSummaryText.supportRichText = false;
+            XingShuViewCardHelper.PlaceStretchTop(_eventSpawnSummaryText.rectTransform, 102f, 96f, 40f);
+
+            Button clearMem = XingShuViewCardHelper.CreateActionButton(spawnCard, "ClearSpawnMemory", "清空实测点位缓存", () => EventMonsterSpawnRuntime.ClearLearnedMemory(), 168f, 32f);
+            XingShuViewCardHelper.PlaceTopLeft(clearMem.GetComponent<RectTransform>(), new Vector2(20f, -206f), new Vector2(168f, 32f));
+
+            // Card 4: 怪物技能冷却与状态推演
             GameObject cdCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_MonsterCooldown", 246f);
             Text cdTitle = XingShuUIFactory.CreateText(cdCard, "Title", "怪物技能冷却推演", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(cdTitle.rectTransform, new Vector2(20f, -14f), new Vector2(360f, 28f));
@@ -110,6 +133,8 @@ namespace XingShuRuntime.UI
                 _targetingSummary.text = MonsterTargetRuntime.Summary;
             if (_actionSummaryText != null && _actionSummaryText.text != MonsterTargetRuntime.ActionSummary)
                 _actionSummaryText.text = MonsterTargetRuntime.ActionSummary;
+            if (_eventSpawnSummaryText != null && _eventSpawnSummaryText.text != EventMonsterSpawnRuntime.Summary)
+                _eventSpawnSummaryText.text = EventMonsterSpawnRuntime.Summary;
 
             _suppressCallbacks = true;
             if (_targetingToggle != null && _targetingToggle.isOn != MonsterTargetRuntime.IsEnabled)
@@ -120,6 +145,8 @@ namespace XingShuRuntime.UI
                 _rollMoveToggle.isOn = MonsterTargetRuntime.RollMoveEnabled;
             if (_pathMarkersToggle != null && _pathMarkersToggle.isOn != MonsterTargetRuntime.PathMarkersEnabled)
                 _pathMarkersToggle.isOn = MonsterTargetRuntime.PathMarkersEnabled;
+            if (_eventSpawnToggle != null && _eventSpawnToggle.isOn != EventMonsterSpawnRuntime.IsEnabled)
+                _eventSpawnToggle.isOn = EventMonsterSpawnRuntime.IsEnabled;
             _suppressCallbacks = false;
 
             double now = ThinkingClock.RealSeconds();

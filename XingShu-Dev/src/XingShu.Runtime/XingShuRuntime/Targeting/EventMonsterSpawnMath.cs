@@ -1,0 +1,487 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace XingShuRuntime.Targeting
+{
+    internal enum EventSpawnSourceKind
+    {
+        StaticExact = 0,
+        RecordedExact = 1,
+        RecordedCandidate = 2,
+        MonsterTileCandidate = 3,
+    }
+
+    internal sealed class EventSpawnSpec
+    {
+        public int EventId;
+        public string EventName = "";
+        public string EventDesc = "";
+        public int TriggerProgress;
+        public bool IsDelayedSchedule;
+        public List<int> Params1 = new List<int>();
+        public List<int> Params2 = new List<int>();
+        public List<int> TriggerLandUnits = new List<int>();
+        public List<int> LandUnitGroupIds = new List<int>();
+        public List<int> ActiveBossIds = new List<int>();
+        public List<int> RandomMonsterIds = new List<int>();
+        public bool HasCreateMonsterEffect;
+    }
+
+    internal sealed class EventSpawnObservation
+    {
+        public int NodeId;
+        public int MonsterId;
+        public int ObservedHits;
+        public int TotalRuns;
+
+        public bool IsConsistentFixed => TotalRuns >= 1 && ObservedHits == TotalRuns;
+    }
+
+    internal sealed class ResolvedSpawnPoint
+    {
+        public int NodeId;
+        public int TurnsAhead;
+        public int TriggerProgress;
+        public int EventId;
+        public string EventName = "";
+        public int MonsterId;
+        public string MonsterName = "";
+        public EventSpawnSourceKind SourceKind;
+        public int ObservationCount;
+    }
+
+    internal sealed class UpcomingEventSpawnPlan
+    {
+        public int EventId;
+        public string EventName = "";
+        public string EventDesc = "";
+        public int TriggerProgress;
+        public int TurnsAhead;
+        public bool IsDelayedSchedule;
+        public bool UsesMonsterTileFallback;
+        public bool IsFixedKnown;
+        public readonly List<ResolvedSpawnPoint> Points = new List<ResolvedSpawnPoint>();
+    }
+
+    internal sealed class TileSpawnBadgeGroup
+    {
+        public int NodeId;
+        public int MinTurnsAhead;
+        public EventSpawnSourceKind PrimarySourceKind;
+        public readonly List<ResolvedSpawnPoint> Points = new List<ResolvedSpawnPoint>();
+    }
+
+    /// <summary>
+    /// Pure, Unity-independent resolver for upcoming PVE map event monster spawn positions within a lookahead window.
+    /// Follows strict truth semantics:
+    /// 1. Exact static tiles from MapEventInfoConfigure Params1/Params2 when encoded in client tables.
+    /// 2. Previously observed spawn tiles recorded from real MonsterRefreshS2C callbacks for server-defined LandUnits events.
+    /// 3. Live board LandType.Monster candidate tiles when an upcoming monster-spawning event has random or unobserved positions.
+    /// Non-spawning events (pure stat buffs, boss wake-up without spawn, train damage) are excluded cleanly.
+    /// </summary>
+    internal static class EventMonsterSpawnMath
+    {
+        internal const int DefaultLookaheadRounds = 2;
+
+        internal static bool IsLikelyMonsterUnitId(int id)
+        {
+            return id >= 1000 && id < 20000;
+        }
+
+        internal static bool IsSmallAttrBuffTail(IReadOnlyList<int> list, int startIndex)
+        {
+            if (list == null || startIndex < 0 || startIndex + 2 != list.Count) return false;
+            int a = list[startIndex];
+            int b = list[startIndex + 1];
+            return a >= 0 && a <= 5 && b >= 0 && b <= 5;
+        }
+
+        internal static bool IsMonsterSpawningEvent(EventSpawnSpec spec)
+        {
+            if (spec == null) return false;
+            if (spec.HasCreateMonsterEffect) return true;
+            if (spec.LandUnitGroupIds != null && spec.LandUnitGroupIds.Count > 0) return true;
+            if (spec.TriggerLandUnits != null && spec.TriggerLandUnits.Count > 0) return true;
+            if (spec.ActiveBossIds != null && spec.ActiveBossIds.Count > 0) return true;
+            if (spec.RandomMonsterIds != null && spec.RandomMonsterIds.Count > 0) return true;
+            if (spec.Params1 != null && spec.Params1.Count > 0 && IsLikelyMonsterUnitId(spec.Params1[0])) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Extract exact static (monsterId, nodeId) pairs encoded in MapEventInfoConfigure.Params1/Params2.
+        /// Returns empty list for random-pool or server-side LandUnits events.
+        /// </summary>
+        internal static List<KeyValuePair<int, int>> TryExtractStaticExactSpawns(
+            EventSpawnSpec spec,
+            ICollection<int> validBoardNodeIds,
+            Func<int, bool> isKnownMonsterId = null)
+        {
+            var result = new List<KeyValuePair<int, int>>();
+            if (spec == null || validBoardNodeIds == null || validBoardNodeIds.Count == 0) return result;
+            var p1 = spec.Params1;
+            var p2 = spec.Params2;
+            if (p1 == null || p1.Count == 0 || p2 == null || p2.Count == 0) return result;
+
+            if (!IsLikelyMonsterUnitId(p1[0])) return result;
+
+            // Case A: p1 = [monsterId, count, ...] where p1[1] is a small count (1..20) and p2 = [singleNodeId]
+            // Examples: 32001/32007 p1=[1004,1,1] p2=[27]; 34010/34012/34013 p1=[1002,1] p2=[21]
+            if (p1.Count >= 2 && p1[1] >= 1 && p1[1] <= 20)
+            {
+                if (p2.Count == 1 && validBoardNodeIds.Contains(p2[0]) && MatchesMonster(p1[0], isKnownMonsterId))
+                {
+                    result.Add(new KeyValuePair<int, int>(p1[0], p2[0]));
+                }
+                return result;
+            }
+
+            // Case B: p1 starts with consecutive unit/monster IDs (e.g. [1015, 1016, 1016, 1016] or [1018, 21010])
+            var unitIds = new List<int>();
+            for (int i = 0; i < p1.Count; i++)
+            {
+                int val = p1[i];
+                if (IsLikelyMonsterUnitId(val))
+                {
+                    unitIds.Add(val);
+                }
+                else
+                {
+                    break;
+                }
+            }
+            if (unitIds.Count == 0) return result;
+
+            int k = unitIds.Count;
+            int nodeCount;
+            if (p2.Count == k)
+            {
+                nodeCount = k;
+            }
+            else if (p2.Count == k + 2 && IsSmallAttrBuffTail(p2, k))
+            {
+                // Trailing [atkAdd, defAdd], e.g. 32024 p1=[1009,1010] p2=[55,60,1,1], 32044 p1=[1022,1021] p2=[24,0,1,1],
+                // 32051 p1=[1026,2027,1029,1029,1029] p2=[47,27,15,9,3,1,1]
+                nodeCount = k;
+            }
+            else if (p2.Count > k && k >= 2 && !(p2.Count == k + 2 && IsSmallAttrBuffTail(p2, k)))
+            {
+                // Extra nodes reuse the last monster ID, e.g. 32021 p1=[1011,1007] p2=[48,8,32]
+                nodeCount = p2.Count;
+            }
+            else if (k == 1 && p2.Count == 1)
+            {
+                nodeCount = 1;
+            }
+            else
+            {
+                return result;
+            }
+
+            for (int i = 0; i < nodeCount; i++)
+            {
+                int nodeId = p2[i];
+                if (!validBoardNodeIds.Contains(nodeId)) continue;
+                int unitId = i < unitIds.Count ? unitIds[i] : unitIds[unitIds.Count - 1];
+                if (!MatchesMonster(unitId, isKnownMonsterId)) continue;
+                result.Add(new KeyValuePair<int, int>(unitId, nodeId));
+            }
+            return result;
+        }
+
+        private static bool MatchesMonster(int unitId, Func<int, bool> isKnownMonsterId)
+        {
+            if (isKnownMonsterId == null) return unitId >= 1000 && unitId < 2000;
+            return isKnownMonsterId(unitId);
+        }
+
+        internal static List<UpcomingEventSpawnPlan> BuildUpcomingPlans(
+            int currentProgress,
+            int maxObservedProgress,
+            int progressLimit,
+            int lookaheadRounds,
+            IReadOnlyList<EventSpawnSpec> events,
+            ICollection<int> validBoardNodeIds,
+            IReadOnlyList<int> monsterLandNodeIds,
+            Func<int, IReadOnlyList<EventSpawnObservation>> lookupRecordedObservations,
+            Func<int, string> resolveMonsterName,
+            Func<int, bool> isKnownMonsterId = null)
+        {
+            var plans = new List<UpcomingEventSpawnPlan>();
+            if (events == null || events.Count == 0 || validBoardNodeIds == null || validBoardNodeIds.Count == 0)
+            {
+                return plans;
+            }
+
+            int horizon = Math.Max(1, lookaheadRounds);
+            int baseProgress = Math.Max(0, currentProgress);
+            int maxAlreadyReached = Math.Max(baseProgress, maxObservedProgress);
+
+            for (int i = 0; i < events.Count; i++)
+            {
+                EventSpawnSpec spec = events[i];
+                if (spec == null || !IsMonsterSpawningEvent(spec)) continue;
+
+                int trigger = spec.TriggerProgress;
+                if (trigger <= 0) continue;
+                if (progressLimit > 0 && trigger > progressLimit) continue;
+
+                int delta = trigger - baseProgress;
+                // Show strictly upcoming events within [1, lookaheadRounds] that have not already triggered.
+                if (delta < 1 || delta > horizon) continue;
+                if (trigger <= maxAlreadyReached && !spec.IsDelayedSchedule) continue;
+
+                var plan = new UpcomingEventSpawnPlan
+                {
+                    EventId = spec.EventId,
+                    EventName = string.IsNullOrEmpty(spec.EventName) ? ("事件#" + spec.EventId) : spec.EventName,
+                    EventDesc = spec.EventDesc ?? "",
+                    TriggerProgress = trigger,
+                    TurnsAhead = delta,
+                    IsDelayedSchedule = spec.IsDelayedSchedule,
+                };
+
+                // Tier 1A: Authoritative static exact node IDs from client MapEvent config
+                var staticPairs = TryExtractStaticExactSpawns(spec, validBoardNodeIds, isKnownMonsterId);
+                if (staticPairs.Count > 0)
+                {
+                    plan.IsFixedKnown = true;
+                    for (int s = 0; s < staticPairs.Count; s++)
+                    {
+                        int monId = staticPairs[s].Key;
+                        int nodeId = staticPairs[s].Value;
+                        plan.Points.Add(new ResolvedSpawnPoint
+                        {
+                            NodeId = nodeId,
+                            TurnsAhead = delta,
+                            TriggerProgress = trigger,
+                            EventId = spec.EventId,
+                            EventName = plan.EventName,
+                            MonsterId = monId,
+                            MonsterName = SafeMonsterName(monId, resolveMonsterName),
+                            SourceKind = EventSpawnSourceKind.StaticExact,
+                            ObservationCount = 0,
+                        });
+                    }
+                    plans.Add(plan);
+                    continue;
+                }
+
+                // Tier 1B: Previously observed exact/candidate tiles from real live matches on this map
+                IReadOnlyList<EventSpawnObservation> recorded = lookupRecordedObservations != null
+                    ? lookupRecordedObservations(spec.EventId)
+                    : null;
+                if (recorded != null && recorded.Count > 0)
+                {
+                    bool allConsistent = true;
+                    for (int r = 0; r < recorded.Count; r++)
+                    {
+                        var obs = recorded[r];
+                        if (obs == null || !validBoardNodeIds.Contains(obs.NodeId)) continue;
+                        if (!obs.IsConsistentFixed) allConsistent = false;
+                        plan.Points.Add(new ResolvedSpawnPoint
+                        {
+                            NodeId = obs.NodeId,
+                            TurnsAhead = delta,
+                            TriggerProgress = trigger,
+                            EventId = spec.EventId,
+                            EventName = plan.EventName,
+                            MonsterId = obs.MonsterId,
+                            MonsterName = SafeMonsterName(obs.MonsterId, resolveMonsterName),
+                            SourceKind = obs.IsConsistentFixed
+                                ? EventSpawnSourceKind.RecordedExact
+                                : EventSpawnSourceKind.RecordedCandidate,
+                            ObservationCount = obs.ObservedHits,
+                        });
+                    }
+                    if (plan.Points.Count > 0)
+                    {
+                        plan.IsFixedKnown = allConsistent;
+                        plans.Add(plan);
+                        continue;
+                    }
+                }
+
+                // Tier 2: Random-tile or unobserved LandUnits event -> highlight live board Monster tiles as candidates
+                plan.UsesMonsterTileFallback = true;
+                if (monsterLandNodeIds != null && monsterLandNodeIds.Count > 0)
+                {
+                    for (int m = 0; m < monsterLandNodeIds.Count; m++)
+                    {
+                        int nodeId = monsterLandNodeIds[m];
+                        if (!validBoardNodeIds.Contains(nodeId)) continue;
+                        plan.Points.Add(new ResolvedSpawnPoint
+                        {
+                            NodeId = nodeId,
+                            TurnsAhead = delta,
+                            TriggerProgress = trigger,
+                            EventId = spec.EventId,
+                            EventName = plan.EventName,
+                            MonsterId = 0,
+                            MonsterName = "",
+                            SourceKind = EventSpawnSourceKind.MonsterTileCandidate,
+                            ObservationCount = 0,
+                        });
+                    }
+                }
+                plans.Add(plan);
+            }
+
+            plans.Sort((a, b) =>
+            {
+                int cmp = a.TurnsAhead.CompareTo(b.TurnsAhead);
+                if (cmp != 0) return cmp;
+                return a.EventId.CompareTo(b.EventId);
+            });
+            return plans;
+        }
+
+        internal static List<TileSpawnBadgeGroup> GroupByTile(IReadOnlyList<UpcomingEventSpawnPlan> plans)
+        {
+            var map = new Dictionary<int, TileSpawnBadgeGroup>();
+            if (plans != null)
+            {
+                for (int i = 0; i < plans.Count; i++)
+                {
+                    var plan = plans[i];
+                    if (plan == null) continue;
+                    for (int j = 0; j < plan.Points.Count; j++)
+                    {
+                        var pt = plan.Points[j];
+                        TileSpawnBadgeGroup group;
+                        if (!map.TryGetValue(pt.NodeId, out group))
+                        {
+                            group = new TileSpawnBadgeGroup
+                            {
+                                NodeId = pt.NodeId,
+                                MinTurnsAhead = pt.TurnsAhead,
+                                PrimarySourceKind = pt.SourceKind,
+                            };
+                            map[pt.NodeId] = group;
+                        }
+                        if (pt.TurnsAhead < group.MinTurnsAhead) group.MinTurnsAhead = pt.TurnsAhead;
+                        if ((int)pt.SourceKind < (int)group.PrimarySourceKind) group.PrimarySourceKind = pt.SourceKind;
+                        group.Points.Add(pt);
+                    }
+                }
+            }
+
+            var list = new List<TileSpawnBadgeGroup>(map.Values);
+            list.Sort((a, b) =>
+            {
+                int cmp = a.MinTurnsAhead.CompareTo(b.MinTurnsAhead);
+                if (cmp != 0) return cmp;
+                return a.NodeId.CompareTo(b.NodeId);
+            });
+            return list;
+        }
+
+        internal static string FormatTileBadgeText(TileSpawnBadgeGroup group)
+        {
+            if (group == null || group.Points.Count == 0) return "";
+            string turnTag = group.MinTurnsAhead <= 1 ? "下回合" : (group.MinTurnsAhead + "回合后");
+
+            // Aggregate named monsters on this tile (preserving order)
+            var counts = new Dictionary<string, int>();
+            var order = new List<string>();
+            bool hasExact = false;
+            bool hasRecordedCandidate = false;
+
+            for (int i = 0; i < group.Points.Count; i++)
+            {
+                var pt = group.Points[i];
+                if (pt.SourceKind == EventSpawnSourceKind.StaticExact || pt.SourceKind == EventSpawnSourceKind.RecordedExact)
+                {
+                    hasExact = true;
+                }
+                else if (pt.SourceKind == EventSpawnSourceKind.RecordedCandidate)
+                {
+                    hasRecordedCandidate = true;
+                }
+
+                if (!string.IsNullOrEmpty(pt.MonsterName))
+                {
+                    int cur;
+                    if (!counts.TryGetValue(pt.MonsterName, out cur))
+                    {
+                        order.Add(pt.MonsterName);
+                        counts[pt.MonsterName] = 1;
+                    }
+                    else
+                    {
+                        counts[pt.MonsterName] = cur + 1;
+                    }
+                }
+            }
+
+            if (order.Count == 0)
+            {
+                return turnTag + " 刷怪候选 #" + group.NodeId;
+            }
+
+            var sb = new StringBuilder();
+            sb.Append(turnTag).Append(" · ");
+            int shown = Math.Min(order.Count, 2);
+            for (int i = 0; i < shown; i++)
+            {
+                if (i > 0) sb.Append(" / ");
+                string name = order[i];
+                sb.Append(name);
+                if (counts[name] > 1) sb.Append("×").Append(counts[name]);
+            }
+            if (order.Count > shown) sb.Append(" 等");
+            if (!hasExact && hasRecordedCandidate) sb.Append("?");
+            return sb.ToString();
+        }
+
+        internal static string FormatPlanSummaryLine(UpcomingEventSpawnPlan plan)
+        {
+            if (plan == null) return "";
+            string turnTag = plan.TurnsAhead <= 1 ? "下回合" : (plan.TurnsAhead + "回合后");
+            var sb = new StringBuilder();
+            sb.Append("• 第").Append(plan.TriggerProgress).Append("轮（").Append(turnTag).Append("）");
+            sb.Append("【").Append(plan.EventName).Append("】");
+
+            if (plan.UsesMonsterTileFallback)
+            {
+                sb.Append("：随机/待实测，标出 ").Append(plan.Points.Count).Append(" 处怪物格候选");
+                if (!string.IsNullOrEmpty(plan.EventDesc))
+                {
+                    sb.Append("（").Append(TrimShort(plan.EventDesc, 32)).Append("）");
+                }
+                return sb.ToString();
+            }
+
+            sb.Append(plan.IsFixedKnown ? "（固定点）：" : "（历史实测）：");
+            int limit = Math.Min(plan.Points.Count, 6);
+            for (int i = 0; i < limit; i++)
+            {
+                if (i > 0) sb.Append("、");
+                var pt = plan.Points[i];
+                sb.Append(string.IsNullOrEmpty(pt.MonsterName) ? "怪物" : pt.MonsterName)
+                  .Append("#").Append(pt.NodeId);
+            }
+            if (plan.Points.Count > limit) sb.Append(" 等").Append(plan.Points.Count).Append("处");
+            return sb.ToString();
+        }
+
+        private static string SafeMonsterName(int monsterId, Func<int, string> resolveMonsterName)
+        {
+            if (monsterId <= 0) return "";
+            if (resolveMonsterName != null)
+            {
+                string resolved = resolveMonsterName(monsterId);
+                if (!string.IsNullOrEmpty(resolved)) return resolved;
+            }
+            return "怪物" + monsterId;
+        }
+
+        private static string TrimShort(string text, int maxLen)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            string clean = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            return clean.Length <= maxLen ? clean : clean.Substring(0, maxLen) + "…";
+        }
+    }
+}

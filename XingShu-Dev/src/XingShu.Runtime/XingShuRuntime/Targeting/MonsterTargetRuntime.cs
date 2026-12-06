@@ -157,6 +157,7 @@ namespace XingShuRuntime.Targeting
             _arrowBoostEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterArrowBoostEnabled, XingShuConfigKeys.MonsterArrowBoostEnabledDefault);
             _rollMoveEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterActionRollMoveEnabled, XingShuConfigKeys.MonsterActionRollMoveEnabledDefault);
             _pathMarkersEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterActionPathMarkersEnabled, XingShuConfigKeys.MonsterActionPathMarkersEnabledDefault);
+            EventMonsterSpawnRuntime.Install(gameObject);
             Debug.Log("[XingShu Targeting] 怪物行动可视已接入：索敌推演 + 投点与移动路径可视化");
         }
 
