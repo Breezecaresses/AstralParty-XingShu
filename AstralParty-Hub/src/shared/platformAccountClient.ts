@@ -1254,3 +1254,237 @@ export async function downloadWorkshopArchiveAuthenticated(
     setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
   }
 }
+
+/* ==========================================================================
+   Steam Workshop-style Mod Comments API
+   ========================================================================== */
+
+export interface ModCommentReplyTo {
+  id: string;
+  authorName: string;
+  excerpt: string;
+}
+
+export interface ModCommentItem {
+  id: string;
+  modId: string;
+  parentId: string | null;
+  replyTo: ModCommentReplyTo | null;
+  authorName: string;
+  authorUid: number | null;
+  authorRole: string;
+  authorIsOfficial: boolean;
+  authorIsOwner: boolean;
+  authorAvatarColor: string;
+  authorAvatarUrl: string | null;
+  isPinned: boolean;
+  content: string;
+  createdAt: number;
+  canDelete: boolean;
+  canPin: boolean;
+}
+
+export interface ModCommentListResponse {
+  modId: string;
+  items: ModCommentItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}
+
+export async function fetchModComments(
+  modId: string,
+  page = 1,
+  limit = 10,
+): Promise<ModCommentListResponse> {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (!snapshot.token) {
+    params.set('guestId', getOrCreateGuestReactionId());
+  }
+  return await apiJson<ModCommentListResponse>(
+    `/api/workshop/mods/${encodeURIComponent(modId)}/comments?${params.toString()}`,
+    { token: snapshot.token ? undefined : '' },
+  );
+}
+
+export async function createModComment(
+  modId: string,
+  payload: { content: string; parentId?: string | null; guestName?: string },
+): Promise<{ ok: boolean; total: number; comment: ModCommentItem }> {
+  const isGuest = !snapshot.token;
+  const body: Record<string, unknown> = {
+    content: payload.content,
+    parentId: payload.parentId || '',
+  };
+  if (isGuest) {
+    body.guestId = getOrCreateGuestReactionId();
+    if (payload.guestName?.trim()) body.guestName = payload.guestName.trim();
+  }
+  return await apiJson<{ ok: boolean; total: number; comment: ModCommentItem }>(
+    `/api/workshop/mods/${encodeURIComponent(modId)}/comments`,
+    {
+      method: 'POST',
+      token: isGuest ? '' : undefined,
+      body,
+    },
+  );
+}
+
+export async function deleteModComment(
+  modId: string,
+  commentId: string,
+): Promise<{ ok: boolean; id: string; total: number }> {
+  const isGuest = !snapshot.token;
+  const qs = isGuest ? `?guestId=${encodeURIComponent(getOrCreateGuestReactionId())}` : '';
+  return await apiJson<{ ok: boolean; id: string; total: number }>(
+    `/api/workshop/mods/${encodeURIComponent(modId)}/comments/${encodeURIComponent(commentId)}${qs}`,
+    {
+      method: 'DELETE',
+      token: isGuest ? '' : undefined,
+    },
+  );
+}
+
+export async function togglePinModComment(
+  modId: string,
+  commentId: string,
+): Promise<{ ok: boolean; id: string; isPinned: boolean }> {
+  return await apiJson<{ ok: boolean; id: string; isPinned: boolean }>(
+    `/api/workshop/mods/${encodeURIComponent(modId)}/comments/${encodeURIComponent(commentId)}/pin`,
+    { method: 'POST', body: {} },
+  );
+}
+
+/* ==========================================================================
+   XingShu Bot Issue Feedback API
+   ========================================================================== */
+
+export type BotFeedbackKind = 'bug' | 'command' | 'suggestion' | 'other';
+export type BotFeedbackStatus = 'open' | 'investigating' | 'resolved' | 'closed';
+
+export interface BotFeedbackItem {
+  id: string;
+  kind: BotFeedbackKind;
+  title: string;
+  commandRef: string;
+  detail: string;
+  contact: string;
+  hasContact: boolean;
+  authorName: string;
+  authorUid: number | null;
+  authorRole: string;
+  authorIsOfficial: boolean;
+  authorAvatarColor: string;
+  authorAvatarUrl: string | null;
+  status: BotFeedbackStatus;
+  adminReply: string;
+  repliedBy: string;
+  repliedAt: number;
+  upvotes: number;
+  viewerVoted: boolean;
+  createdAt: number;
+  canDelete: boolean;
+  canManage: boolean;
+}
+
+export interface BotFeedbackListResponse {
+  items: BotFeedbackItem[];
+  total: number;
+  counts: Record<string, number>;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}
+
+export async function fetchBotFeedback(options: {
+  status?: string;
+  kind?: string;
+  page?: number;
+  limit?: number;
+} = {}): Promise<BotFeedbackListResponse> {
+  const params = new URLSearchParams();
+  if (options.status && options.status !== 'all') params.set('status', options.status);
+  if (options.kind && options.kind !== 'all') params.set('kind', options.kind);
+  params.set('page', String(options.page || 1));
+  params.set('limit', String(options.limit || 12));
+  if (!snapshot.token) {
+    params.set('guestId', getOrCreateGuestReactionId());
+  }
+  return await apiJson<BotFeedbackListResponse>(
+    `/api/bot/feedback?${params.toString()}`,
+    { token: snapshot.token ? undefined : '' },
+  );
+}
+
+export async function createBotFeedback(payload: {
+  kind: BotFeedbackKind;
+  title: string;
+  detail: string;
+  commandRef?: string;
+  contact?: string;
+  guestName?: string;
+}): Promise<{ ok: boolean; item: BotFeedbackItem }> {
+  const isGuest = !snapshot.token;
+  const body: Record<string, unknown> = {
+    kind: payload.kind,
+    title: payload.title,
+    detail: payload.detail,
+    commandRef: payload.commandRef || '',
+    contact: payload.contact || '',
+  };
+  if (isGuest) {
+    body.guestId = getOrCreateGuestReactionId();
+    if (payload.guestName?.trim()) body.guestName = payload.guestName.trim();
+  }
+  return await apiJson<{ ok: boolean; item: BotFeedbackItem }>('/api/bot/feedback', {
+    method: 'POST',
+    token: isGuest ? '' : undefined,
+    body,
+  });
+}
+
+export async function toggleBotFeedbackVote(
+  feedbackId: string,
+): Promise<{ ok: boolean; id: string; upvotes: number; viewerVoted: boolean }> {
+  const isGuest = !snapshot.token;
+  const body: Record<string, unknown> = {};
+  if (isGuest) body.guestId = getOrCreateGuestReactionId();
+  return await apiJson<{ ok: boolean; id: string; upvotes: number; viewerVoted: boolean }>(
+    `/api/bot/feedback/${encodeURIComponent(feedbackId)}/vote`,
+    {
+      method: 'POST',
+      token: isGuest ? '' : undefined,
+      body,
+    },
+  );
+}
+
+export async function updateBotFeedbackAdmin(
+  feedbackId: string,
+  payload: { status?: BotFeedbackStatus; adminReply?: string },
+): Promise<{ ok: boolean; id: string; status: BotFeedbackStatus; adminReply: string; repliedBy: string; repliedAt: number }> {
+  return await apiJson<{
+    ok: boolean;
+    id: string;
+    status: BotFeedbackStatus;
+    adminReply: string;
+    repliedBy: string;
+    repliedAt: number;
+  }>(`/api/bot/feedback/${encodeURIComponent(feedbackId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function deleteBotFeedback(feedbackId: string): Promise<{ ok: boolean; id: string }> {
+  const isGuest = !snapshot.token;
+  const qs = isGuest ? `?guestId=${encodeURIComponent(getOrCreateGuestReactionId())}` : '';
+  return await apiJson<{ ok: boolean; id: string }>(
+    `/api/bot/feedback/${encodeURIComponent(feedbackId)}${qs}`,
+    {
+      method: 'DELETE',
+      token: isGuest ? '' : undefined,
+    },
+  );
+}

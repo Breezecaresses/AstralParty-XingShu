@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { EmoteReactionBar } from '../../components/platform/EmoteReactionBar';
+import { ModCommentSection } from '../../components/platform/ModCommentSection';
 import { PlatformUserAvatar } from '../../components/platform/PlatformUserAvatar';
 import { useTranslation } from '../../i18n';
 import {
@@ -2699,6 +2700,8 @@ export const ModrinthProjectDetailPage: React.FC = () => {
               </section>
             </div>
           )}
+
+          {effectiveTab !== 'settings' && <ModCommentSection modId={item.id} />}
         </div>
 
         <aside className="mr-detail-sidebar">

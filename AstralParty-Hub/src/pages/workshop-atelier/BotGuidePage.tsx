@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   ListTree,
   MessageCircle,
+  MessageSquareWarning,
   Rocket,
   Search,
   ShieldCheck,
@@ -32,9 +33,10 @@ import {
   type BotCategorySpec,
   type BotCommandItem,
 } from './botGuideData';
+import { BotFeedbackSection } from './BotFeedbackSection';
 import './bot-guide.css';
 
-type DocSectionId = 'start' | 'overview' | 'faq' | string;
+type DocSectionId = 'start' | 'overview' | 'faq' | 'feedback' | string;
 
 interface TocEntry {
   id: string;
@@ -63,6 +65,7 @@ const ORDERED_SECTIONS: Array<{ id: DocSectionId; label: string }> = [
   { id: 'overview', label: '指令总览' },
   ...BOT_CATEGORIES.map((c) => ({ id: c.id, label: c.navTitle })),
   { id: 'faq', label: '常见问题 FAQ' },
+  { id: 'feedback', label: '问题反馈' },
 ];
 
 /** Renders inline `code` segments wrapped in backticks safely without dangerouslySetInnerHTML. */
@@ -89,6 +92,7 @@ export const BotGuidePage: React.FC = () => {
   const [searchText, setSearchText] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [activeAnchor, setActiveAnchor] = useState<string>('');
+  const [feedbackCount, setFeedbackCount] = useState<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -215,6 +219,12 @@ export const BotGuidePage: React.FC = () => {
     }
     if (activeSection === 'faq') {
       return BOT_FAQS.map((f) => ({ id: f.id, label: f.question }));
+    }
+    if (activeSection === 'feedback') {
+      return [
+        { id: 'feedback-submit', label: '提交新反馈' },
+        { id: 'feedback-board', label: '反馈与处理进度' },
+      ];
     }
     if (activeCategory) {
       return activeCategory.commands.map((c) => ({ id: `cmd-${c.id}`, label: c.command }));
@@ -378,6 +388,18 @@ export const BotGuidePage: React.FC = () => {
               </span>
               <span className="at-bot-nav-count">{BOT_FAQS.length}</span>
             </button>
+            <button
+              type="button"
+              className={`at-bot-nav-btn ${!searchQuery && activeSection === 'feedback' ? 'is-active' : ''}`}
+              onClick={() => selectSection('feedback')}
+              data-cursor="action"
+            >
+              <span className="at-bot-nav-btn-left">
+                <MessageSquareWarning size={15} />
+                <span>问题反馈</span>
+              </span>
+              {feedbackCount !== null && <span className="at-bot-nav-count">{feedbackCount}</span>}
+            </button>
           </div>
 
           <div className="at-bot-nav-group">
@@ -418,7 +440,9 @@ export const BotGuidePage: React.FC = () => {
                     ? '指令总览'
                     : activeSection === 'faq'
                       ? '常见问题 FAQ'
-                      : activeCategory?.navTitle}
+                      : activeSection === 'feedback'
+                        ? '问题反馈'
+                        : activeCategory?.navTitle}
             </span>
           </nav>
 
@@ -484,7 +508,7 @@ export const BotGuidePage: React.FC = () => {
                   <h1>开始使用星枢 QQ Bot</h1>
                 </div>
                 <p className="at-bot-hero-lead">
-                  初次见面，请多指教！星枢官方 QQ 机器人专为《吉星派对》玩家打造，支持免登录查战绩/实时手牌/信誉分/全量图鉴与《焚决 v1.3》黑话速查，也支持安全授权解锁云端打小镇、扫星币商店与群内开黑周报。
+                  初次见面，请多指教！星枢官方 QQ 机器人专为《吉星派对》玩家打造，支持免登录查战绩/实时手牌/信誉分/全量图鉴、《焚决 v1.3》黑话速查与 1,560+ 题档案猜角色，也支持安全授权解锁云端一键清日常（扫店/邮件/任务/通行证/签到/开随机箱）、自动打小镇与离线每日托管。
                 </p>
               </header>
 
@@ -573,12 +597,12 @@ export const BotGuidePage: React.FC = () => {
                   <div className="at-bot-step">
                     <span className="at-bot-step-num">3</span>
                     <div className="at-bot-step-content">
-                      <strong>按需发送「趴登录」解锁深度场次与云端日常</strong>
+                      <strong>按需发送「趴登录」解锁深度场次、一键日常与离线托管</strong>
                       <span>
                         想看全量 <code className="at-bot-inline-code">趴场次</code> /{' '}
-                        <code className="at-bot-inline-code">趴收集</code>，或使用离线{' '}
+                        <code className="at-bot-inline-code">趴收集</code>，或使用一键{' '}
+                        <code className="at-bot-inline-code">趴日常</code>（扫店/领邮件/任务/通行证/签到）、{' '}
                         <code className="at-bot-inline-code">趴小镇</code> /{' '}
-                        <code className="at-bot-inline-code">趴扫店</code> /{' '}
                         <code className="at-bot-inline-code">趴托管</code> 时，发送{' '}
                         <code className="at-bot-inline-code">趴登录</code> 在一次性 HTTPS 授权页完成登录即可。
                       </span>
@@ -782,6 +806,8 @@ export const BotGuidePage: React.FC = () => {
                 ))}
               </div>
             </>
+          ) : activeSection === 'feedback' ? (
+            <BotFeedbackSection onCountChange={setFeedbackCount} />
           ) : activeCategory ? (
             /* ---------- SPECIFIC CATEGORY DETAIL ---------- */
             <>

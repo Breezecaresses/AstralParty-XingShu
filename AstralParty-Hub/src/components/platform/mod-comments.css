@@ -1,0 +1,353 @@
+/* ==========================================================================
+   Steam Workshop-style Mod Comments Section
+   Calibrated for Celestial Print Atelier v2 (Light Porcelain & Twilight Velvet)
+   ========================================================================== */
+
+.xs-comments-section {
+  margin-top: 22px;
+  padding: 22px 24px 24px;
+  border-radius: 18px;
+  background: var(--at-surface, var(--mr-surface));
+  border: 1px solid var(--at-border, var(--mr-border));
+  box-shadow: var(--at-bevel-top, none), var(--at-shadow-card, none);
+}
+
+.xs-comments-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--at-border, var(--mr-border));
+}
+
+.xs-comments-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 800;
+  color: var(--at-ink, var(--mr-text));
+}
+
+.xs-comments-count {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--at-rose-soft, var(--mr-accent-soft));
+  color: var(--at-rose, var(--mr-accent-text));
+}
+
+.xs-comments-sub {
+  font-size: 12px;
+  color: var(--at-ink-muted, var(--mr-text-muted));
+}
+
+/* Composer */
+.xs-comment-composer {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--at-bg-subtle, rgba(255, 255, 255, 0.03));
+  border: 1px solid var(--at-border, var(--mr-border));
+  margin-bottom: 18px;
+}
+
+.xs-comment-composer-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.xs-comment-identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--at-ink, var(--mr-text));
+}
+
+.xs-comment-guest-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-comment-guest-input {
+  height: 32px;
+  width: 170px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--at-border, var(--mr-border));
+  background: var(--at-surface, var(--mr-bg));
+  color: var(--at-ink, var(--mr-text));
+  font-size: 12.5px;
+  outline: none;
+}
+
+.xs-comment-guest-input:focus {
+  border-color: var(--at-rose, var(--mr-accent));
+  box-shadow: 0 0 0 3px var(--at-rose-soft, var(--mr-accent-soft));
+}
+
+.xs-comment-reply-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 11px;
+  margin-bottom: 9px;
+  border-radius: 9px;
+  background: var(--at-cobalt-soft, rgba(59, 130, 246, 0.12));
+  border: 1px solid color-mix(in srgb, var(--at-cobalt, #2d52b8) 28%, transparent);
+  font-size: 12px;
+  color: var(--at-ink-secondary, var(--mr-text-secondary));
+}
+
+.xs-comment-reply-banner strong {
+  color: var(--at-cobalt, #60a5fa);
+}
+
+.xs-comment-reply-cancel {
+  border: none;
+  background: transparent;
+  color: var(--at-ink-muted, var(--mr-text-muted));
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+
+.xs-comment-reply-cancel:hover {
+  color: var(--at-rose, var(--mr-accent));
+}
+
+.xs-comment-textarea {
+  width: 100%;
+  min-height: 82px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--at-border, var(--mr-border));
+  background: var(--at-surface, var(--mr-bg));
+  color: var(--at-ink, var(--mr-text));
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.62;
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.xs-comment-textarea:focus {
+  border-color: var(--at-rose, var(--mr-accent));
+  box-shadow: 0 0 0 3px var(--at-rose-soft, var(--mr-accent-soft));
+}
+
+.xs-comment-composer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.xs-comment-hint {
+  font-size: 12px;
+  color: var(--at-ink-muted, var(--mr-text-muted));
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-comment-error {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--at-rose, #f43f5e);
+  font-weight: 600;
+}
+
+/* Comment Cards */
+.xs-comment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.xs-comment-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--at-bg-subtle, rgba(255, 255, 255, 0.025));
+  border: 1px solid var(--at-border, var(--mr-border));
+  transition: border-color 0.15s ease;
+}
+
+.xs-comment-card.is-pinned {
+  border-color: color-mix(in srgb, var(--at-rose, #c82d5c) 38%, transparent);
+  border-left: 3px solid var(--at-rose, #c82d5c);
+  background: color-mix(in srgb, var(--at-rose-soft, rgba(200, 45, 92, 0.08)) 45%, var(--at-bg-subtle, transparent));
+}
+
+.xs-comment-body-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.xs-comment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+}
+
+.xs-comment-author {
+  font-size: 13.5px;
+  font-weight: 750;
+  color: var(--at-ink, var(--mr-text));
+}
+
+.xs-comment-uid {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--at-ink-muted, var(--mr-text-muted));
+}
+
+.xs-comment-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 750;
+}
+
+.xs-comment-badge.is-owner {
+  background: var(--at-rose-soft, rgba(200, 45, 92, 0.14));
+  color: var(--at-rose, #f43f5e);
+}
+
+.xs-comment-badge.is-official {
+  background: var(--at-cobalt-soft, rgba(45, 82, 184, 0.14));
+  color: var(--at-cobalt, #60a5fa);
+}
+
+.xs-comment-badge.is-pinned {
+  background: var(--at-rose, #c82d5c);
+  color: #fff;
+}
+
+.xs-comment-time {
+  margin-left: auto;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--at-ink-muted, var(--mr-text-muted));
+}
+
+.xs-comment-quote {
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  border-left: 2px solid var(--at-cobalt, #2d52b8);
+  background: var(--at-surface, rgba(255, 255, 255, 0.04));
+  font-size: 12px;
+  color: var(--at-ink-muted, var(--mr-text-muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-comment-quote strong {
+  color: var(--at-ink-secondary, var(--mr-text-secondary));
+}
+
+.xs-comment-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: var(--at-ink-secondary, var(--mr-text-secondary));
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.xs-comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.xs-comment-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--at-ink-muted, var(--mr-text-muted));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.xs-comment-act-btn:hover {
+  background: var(--at-chip, rgba(255, 255, 255, 0.06));
+  color: var(--at-ink, var(--mr-text));
+}
+
+.xs-comment-act-btn.is-danger:hover {
+  background: var(--at-rose-soft, rgba(244, 63, 94, 0.14));
+  color: var(--at-rose, #f43f5e);
+}
+
+.xs-comment-empty {
+  padding: 26px 16px;
+  text-align: center;
+  border-radius: 13px;
+  border: 1px dashed var(--at-border, var(--mr-border));
+  color: var(--at-ink-muted, var(--mr-text-muted));
+  font-size: 13.5px;
+}
+
+.xs-comment-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--at-border, var(--mr-border));
+  font-size: 12.5px;
+  color: var(--at-ink-muted, var(--mr-text-muted));
+}
+
+.xs-comment-pager-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .xs-comments-section {
+    padding: 16px 14px 18px;
+  }
+  .xs-comment-time {
+    margin-left: 0;
+    width: 100%;
+  }
+}
