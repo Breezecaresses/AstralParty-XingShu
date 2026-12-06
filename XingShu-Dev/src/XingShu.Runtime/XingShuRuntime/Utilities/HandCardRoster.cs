@@ -14,30 +14,35 @@ using XingShuRuntime.UI;
 
 namespace XingShuRuntime.Utilities
 {
-    // An additional presentation of the existing hand store. It neither replaces
-    // the movable dock nor issues a different kind of hand-data request.
+    // Inline avatar-adjacent hand strip layered over UIBattleInfoPanel.
+    // Preserves XingShu's 3-source HandTruthSource + movable HandCardDock,
+    // enhanced with native UICom_Card rendering, same-card ×N grouping,
+    // single/double-row compact layout, live local card-count reconciliation,
+    // PC hover tooltips, auto-expand teammates on enter, and hover-paused auto-collapse.
     public sealed class HandCardRoster : MonoBehaviour
     {
         private sealed class Row
         {
-            internal GComponent Root, Grid, Toggle;
-            internal GGraph Highlight;
+            internal GComponent Root, Grid, CardsLayer, Toggle, StatusBadge;
+            internal GGraph Highlight, BorderOverlay, StatusBg;
             internal GImage CardIcon;
-            internal GTextField Caption, Indicator;
+            internal GTextField Caption, Indicator, StatusLabel;
             internal Vector2 DragLast;
             internal int DragPointer = int.MinValue;
             internal UIBattleInfo_Button_PlayerInfo Head;
             internal TrackedPlayerHand Hand;
             internal HandRosterPlan Plan;
+            internal HandRosterSyncView SyncView;
             internal long Player;
-            internal string Signature, DataSignature;
-            internal bool Logged, LastExpanded;
-            internal float LastCell, RenderedCell, RenderedUnit, RenderedOffset, RenderedStep;
-            internal int LastCount, RenderedCount = -1;
+            internal string Signature, DataSignature, StatusSignature, LastKnownCardsKey;
+            internal bool Logged, LastExpanded, HasCardCells;
+            internal float LastCell, RenderedCardW, RenderedCardH, RenderedUnit, RenderedOffset, RenderedStep;
+            internal int LastCount, RenderedCount = -1, RenderedRows;
             internal int Generation;
             internal Rect Anchor, StableAnchor, PendingAnchor, LastSafe;
             internal float PendingSince, InvalidSince;
-            internal readonly List<TrackedCard> Entries = new List<TrackedCard>();
+            internal readonly List<TrackedCard> RawKnown = new List<TrackedCard>();
+            internal readonly List<HandRosterCardGroup> Groups = new List<HandRosterCardGroup>();
             internal readonly List<GObject> Tiles = new List<GObject>();
             internal int Unknown, Count;
         }
@@ -45,7 +50,7 @@ namespace XingShuRuntime.Utilities
         private static HandCardRoster _instance;
         private readonly HandRosterState _state = new HandRosterState();
         private readonly Row[] _rows = new Row[4];
-        private float _nextData, _nextError;
+        private float _nextData, _nextError, _nextMismatchFetch;
         private bool _active, _chipHidden;
         private readonly Dictionary<long, TrackedPlayerHand> _hands = new Dictionary<long, TrackedPlayerHand>();
 
@@ -67,6 +72,46 @@ namespace XingShuRuntime.Utilities
                 if (float.IsNaN(value) || float.IsInfinity(value)) return;
                 XingShuConfigService.SetFloat(XingShuConfigKeys.HandRosterScale, value, .6f, 1.5f);
                 XingShuConfigService.Save();
+            }
+        }
+        internal static bool MergeSameCards
+        {
+            get => XingShuConfigService.GetBool(XingShuConfigKeys.HandRosterMergeSameCards, XingShuConfigKeys.HandRosterMergeSameCardsDefault);
+            set
+            {
+                XingShuConfigService.SetBool(XingShuConfigKeys.HandRosterMergeSameCards, value);
+                XingShuConfigService.Save();
+                InvalidateAllRows();
+            }
+        }
+        internal static bool DoubleRow
+        {
+            get => XingShuConfigService.GetBool(XingShuConfigKeys.HandRosterDoubleRow, XingShuConfigKeys.HandRosterDoubleRowDefault);
+            set
+            {
+                XingShuConfigService.SetBool(XingShuConfigKeys.HandRosterDoubleRow, value);
+                XingShuConfigService.Save();
+                InvalidateAllRows();
+            }
+        }
+        internal static bool AutoExpandOnEnter
+        {
+            get => XingShuConfigService.GetBool(XingShuConfigKeys.HandRosterAutoExpandOnEnter, XingShuConfigKeys.HandRosterAutoExpandOnEnterDefault);
+            set
+            {
+                XingShuConfigService.SetBool(XingShuConfigKeys.HandRosterAutoExpandOnEnter, value);
+                XingShuConfigService.Save();
+            }
+        }
+        internal static int AutoCollapseSeconds
+        {
+            get => Mathf.Clamp(XingShuConfigService.GetInt(XingShuConfigKeys.HandRosterAutoCollapseSeconds, XingShuConfigKeys.HandRosterAutoCollapseSecondsDefault), 0, 60);
+            set
+            {
+                int clamped = Mathf.Clamp(value, 0, 60);
+                XingShuConfigService.SetInt(XingShuConfigKeys.HandRosterAutoCollapseSeconds, clamped);
+                XingShuConfigService.Save();
+                if (clamped == 0 && _instance != null) _instance._state.ClearAllTimers();
             }
         }
         internal static float ToggleOffsetX
@@ -96,6 +141,15 @@ namespace XingShuRuntime.Utilities
             XingShuConfigService.SetFloat(XingShuConfigKeys.HandRosterGridOffsetX, XingShuConfigKeys.HandRosterGridOffsetXDefault);
             XingShuConfigService.SetFloat(XingShuConfigKeys.HandRosterGridOffsetY, XingShuConfigKeys.HandRosterGridOffsetYDefault);
             XingShuConfigService.Save();
+        }
+        private static void InvalidateAllRows()
+        {
+            if (_instance == null) return;
+            _instance._nextData = 0f;
+            foreach (var r in _instance._rows)
+            {
+                if (r != null) { r.Signature = null; r.DataSignature = null; r.StatusSignature = null; }
+            }
         }
         internal static bool IsExpanded(long player) => _instance != null && _instance._active && _instance._state.IsExpanded(player);
         internal static bool HasExpanded
@@ -146,7 +200,7 @@ namespace XingShuRuntime.Utilities
             int targetIndex = anchorSibling != null && anchorSibling.parent == host
                 ? Math.Min(host.numChildren, host.GetChildIndex(anchorSibling) + 1)
                 : host.numChildren;
-            host.AddChildAt(row.Root, targetIndex); // Mounted on stable UIBattleInfoPanel above com_BattlePlayer so portrait animations never shake cards.
+            host.AddChildAt(row.Root, targetIndex);
             row.Toggle = new GComponent { name = "ExpandPlayerHand" };
             XingShuOverlayInput.Protect(row.Toggle); row.Root.AddChild(row.Toggle);
             row.Highlight = new GGraph { touchable = false, visible = false }; row.Toggle.AddChild(row.Highlight);
@@ -156,8 +210,21 @@ namespace XingShuRuntime.Utilities
             row.Indicator = Label(row.Toggle, "▸", 0, 34, 38, 16, 11, Color.white);
             row.Indicator.stroke = 1.5f; row.Indicator.strokeColor = Color.black;
             row.Toggle.onClick.Add((EventCallback0)(() => Toggle(row)));
+
             row.Grid = new GComponent { name = "IndividualCards" };
             XingShuOverlayInput.Protect(row.Grid); row.Root.AddChild(row.Grid);
+            row.CardsLayer = new GComponent { name = "CardsLayer", opaque = false };
+            row.Grid.AddChild(row.CardsLayer);
+            row.BorderOverlay = new GGraph { touchable = false, visible = false };
+            row.Grid.AddChild(row.BorderOverlay);
+            row.StatusBadge = new GComponent { touchable = false, visible = false };
+            row.StatusBg = new GGraph { touchable = false };
+            row.StatusLabel = Label(row.StatusBadge, "", 0, 0, 60, 16, 10, Color.white);
+            row.StatusBadge.AddChildAt(row.StatusBg, 0);
+            row.Grid.AddChild(row.StatusBadge);
+
+            row.Grid.onRollOver.Add((EventCallback0)(() => _state.SetHovered(row.Player, true, Time.unscaledTime)));
+            row.Grid.onRollOut.Add((EventCallback0)(() => _state.SetHovered(row.Player, false, Time.unscaledTime)));
             row.Grid.onTouchBegin.Add((EventCallback1)(context =>
             {
                 var input = context.inputEvent; if (input == null) return;
@@ -172,9 +239,9 @@ namespace XingShuRuntime.Utilities
             row.Grid.onTouchEnd.Add((EventCallback1)(context => row.DragPointer = int.MinValue));
             row.Grid.AddEventListener("onMouseWheel", (EventCallback1)(context =>
             {
-                if (context.inputEvent != null) Scroll(row, -context.inputEvent.mouseWheelDelta * row.Plan.Cell);
+                if (context.inputEvent != null) Scroll(row, -context.inputEvent.mouseWheelDelta * row.Plan.CardWidth);
             }));
-            row.Signature = null; row.RenderedCount = -1;
+            row.Signature = null; row.StatusSignature = null; row.RenderedCount = -1;
         }
         private static GTextField Label(GComponent parent, string text, float x, float y, float width, float height, int fontSize, Color color)
         {
@@ -195,7 +262,7 @@ namespace XingShuRuntime.Utilities
                 string session = room > 0 && battle && supported ? room + "/" + logic?.room?.curRoomInfo?.info?.StartTime : null;
                 if (_state.BeginSession(session))
                 {
-                    _hands.Clear(); _nextData = 0;
+                    _hands.Clear(); _nextData = 0; _nextMismatchFetch = 0;
                     if (_rows[0] != null) foreach (var row in _rows) { Reset(row); row.StableAnchor = default(Rect); row.PendingAnchor = default(Rect); row.LastSafe = default(Rect); row.PendingSince = row.InvalidSince = 0f; }
                 }
                 bool enabled = Enabled && HandCardDisplayManager.IsEnabled;
@@ -232,22 +299,54 @@ namespace XingShuRuntime.Utilities
                 _active = true;
                 _rows[0].Head = container.com_Player_1; _rows[1].Head = container.com_Player_2;
                 _rows[2].Head = container.com_Player_3; _rows[3].Head = container.com_Player_4;
-                bool refreshData = Time.unscaledTime >= _nextData;
+                float now = Time.unscaledTime;
+                _state.TickTimers(now);
+
+                bool refreshData = now >= _nextData;
                 if (refreshData)
                 {
-                    _nextData = Time.unscaledTime + .25f;
+                    _nextData = now + .25f;
                     _hands.Clear();
                     var roster = HandTruthSource.GetActiveRoomPlayerIds();
                     foreach (var pair in HandCardDisplayManager.PlayerHands)
                         if (pair.Value != null && (roster == null || roster.Count == 0 || roster.Contains(pair.Key))) _hands[pair.Key] = pair.Value;
                 }
+
+                // One-shot per-match auto-expand for non-self teammates when enabled
+                if (AutoExpandOnEnter && _state.ShouldAutoExpandSession(session))
+                {
+                    long selfId = logic?.account != null ? logic.account.GetPlayerID() : 0L;
+                    if (selfId > 0L)
+                    {
+                        int opened = 0;
+                        int entryCollapse = HandRosterPolicy.EntryCollapseSeconds(AutoCollapseSeconds);
+                        for (int i = 0; i < _rows.Length; i++)
+                        {
+                            var p = _rows[i].Head?.PlayerData?.player;
+                            if (p != null && p.Id > 0L && p.Id != selfId && _hands.ContainsKey(p.Id))
+                            {
+                                _state.OpenForEntry(p.Id, now, entryCollapse);
+                                opened++;
+                            }
+                        }
+                        if (opened > 0)
+                        {
+                            _state.MarkSessionAutoExpanded(session);
+                            if (HandCardDisplayManager.NeedFetchFromServer)
+                                HandCardDisplayManager.TriggerFetchCards("RosterAutoExpandOnEnter");
+                            XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[HandRoster] auto-expanded teammates on match entry: count=" + opened + ", collapseSec=" + entryCollapse);
+                        }
+                    }
+                }
+
                 Rect safe = XingShuMobileUIHelper.SafeScreenRect;
                 safe.y = Screen.height - safe.yMax;
                 bool mobile = XingShuMobileUIHelper.IsMobile;
                 float size = Scale;
+                bool doubleRow = DoubleRow;
+                bool mergeSame = MergeSameCards;
                 float unit = HandRosterLayout.Clamp(Mathf.Min(safe.width / 1600f, safe.height / 900f), .55f, 2f);
                 float tOffX = ToggleOffsetX, tOffY = ToggleOffsetY, gOffX = GridOffsetX, gOffY = GridOffsetY;
-                float now = Time.unscaledTime;
                 var rawAnchors = new Rect[_rows.Length];
                 for (int i = 0; i < _rows.Length; i++)
                     rawAnchors[i] = _rows[i].Head != null && _rows[i].Head.parent == container ? Anchor(_rows[i].Head) : default(Rect);
@@ -288,6 +387,8 @@ namespace XingShuRuntime.Utilities
                     }
                     row.Anchor = row.StableAnchor;
                 }
+
+                bool anyLiveMismatchOnExpanded = false;
                 foreach (var row in _rows)
                 {
                     var player = row.Head?.PlayerData?.player;
@@ -297,17 +398,35 @@ namespace XingShuRuntime.Utilities
                     { Reset(row); continue; }
                     if (row.Player != player.Id) { Reset(row); row.Player = player.Id; }
                     row.Hand = hand;
-                    if (refreshData || row.DataSignature == null) { ReadEntries(row); row.DataSignature = CardSignature(row); }
+
+                    bool isSelf = logic?.account != null && logic.account.IsSelf(row.Player);
+                    if (refreshData || row.DataSignature == null)
+                    {
+                        ReadEntries(row, mergeSame, isSelf, now);
+                        row.DataSignature = CardSignature(row, mergeSame, doubleRow);
+                    }
                     float lane = float.PositiveInfinity;
                     foreach (var other in _rows)
                         if (other != row && other.Anchor.width > 0)
                         { float gap = Mathf.Abs(other.Anchor.center.y - row.Anchor.center.y); if (gap > 1) lane = Mathf.Min(lane, gap); }
                     if (float.IsInfinity(lane)) lane = row.Anchor.height;
                     bool expanded = _state.IsExpanded(row.Player);
-                    row.Plan = HandRosterLayout.Build(row.Anchor, safe, lane, row.Entries.Count, size, expanded, mobile, tOffX, tOffY, gOffX, gOffY);
+                    if (expanded && (row.SyncView.UnknownTailCount > 0 || row.SyncView.MissingFromLocalCount > 0))
+                    {
+                        anyLiveMismatchOnExpanded = true;
+                    }
+                    int tileCount = row.Groups.Count + (row.SyncView.UnknownTailCount > 0 ? 1 : 0);
+                    if (tileCount == 0) tileCount = 1;
+                    row.Plan = HandRosterLayout.Build(row.Anchor, safe, lane, tileCount, size, expanded, mobile, tOffX, tOffY, gOffX, gOffY, doubleRow);
                     if (!row.Plan.Valid) { Reset(row); continue; }
                     EnsureRow(row, host, anchorSibling); row.Root.visible = true; row.Root.touchable = !modalOpen;
-                    ApplyRow(row, expanded);
+                    ApplyRow(row, expanded, isSelf);
+                }
+
+                if (anyLiveMismatchOnExpanded && now >= _nextMismatchFetch)
+                {
+                    _nextMismatchFetch = now + 1.5f;
+                    HandCardDisplayManager.TriggerFetchCards("RosterLiveCountMismatch");
                 }
             }
             catch (Exception ex)
@@ -315,6 +434,19 @@ namespace XingShuRuntime.Utilities
                 Hide();
                 if (Time.unscaledTime >= _nextError)
                 { _nextError = Time.unscaledTime + 10; Debug.LogWarning("[XingShu HandRoster] " + ex.Message); }
+            }
+        }
+
+        private static int? ReadLiveLocalHandCount(UIBattleInfo_Button_PlayerInfo head)
+        {
+            try
+            {
+                var container = head?.PlayerData?.cardContainer;
+                return container != null ? (int?)container.CardCount : null;
+            }
+            catch
+            {
+                return null;
             }
         }
 
@@ -343,26 +475,76 @@ namespace XingShuRuntime.Utilities
             if (label.width > 0) result = Rect.MinMaxRect(Mathf.Min(result.xMin, label.xMin), Mathf.Min(result.yMin, label.yMin), Mathf.Max(result.xMax, label.xMax), Mathf.Max(result.yMax, label.yMax));
             return result;
         }
-        private static void ReadEntries(Row row)
+        private void ReadEntries(Row row, bool mergeSame, bool isSelf, float now)
         {
-            row.Entries.Clear(); row.Unknown = 0;
-            foreach (var card in row.Hand.Cards)
-            { if (card != null && card.CardId > 0) row.Entries.Add(card); else row.Unknown++; }
-            row.Count = Math.Max(row.Hand.Cards.Count, row.Hand.MaskedHandCount);
-            row.Unknown = Math.Max(row.Unknown, row.Count - row.Entries.Count);
-            if (row.Unknown > 0 || row.Entries.Count == 0) row.Entries.Add(null);
+            row.RawKnown.Clear();
+            int explicitUnknown = 0;
+            var items = new List<HandRosterCardItem>(row.Hand.Cards.Count);
+            var keySb = new StringBuilder();
+            for (int i = 0; i < row.Hand.Cards.Count; i++)
+            {
+                var card = row.Hand.Cards[i];
+                if (card != null && card.CardId > 0)
+                {
+                    int knownIdx = row.RawKnown.Count;
+                    row.RawKnown.Add(card);
+                    items.Add(new HandRosterCardItem
+                    {
+                        OriginalIndex = knownIdx,
+                        CardId = card.CardId,
+                        PurifyNum = card.PurifyNum,
+                        IsTemp = card.IsTemp,
+                        BattleCost = card.BattleCost,
+                    });
+                    keySb.Append(card.CardId).Append(':').Append(card.BattleCost).Append(':').Append(card.PurifyNum).Append(':').Append(card.IsTemp ? 1 : 0).Append('|');
+                }
+                else
+                {
+                    explicitUnknown++;
+                }
+            }
+
+            string knownKey = keySb.ToString();
+            if (row.LastKnownCardsKey != null && row.LastKnownCardsKey != knownKey && row.RawKnown.Count > 0)
+            {
+                _state.ExtendOnSnapshot(row.Player, now);
+            }
+            row.LastKnownCardsKey = knownKey;
+
+            row.Groups.Clear();
+            var grouped = HandRosterPolicy.GroupCards(items, mergeSame);
+            row.Groups.AddRange(grouped);
+
+            int? liveLocal = ReadLiveLocalHandCount(row.Head);
+            int fallbackTotal = Math.Max(row.Hand.Cards.Count, row.Hand.MaskedHandCount);
+            bool isLatest = row.Hand.SyncState == HandSyncState.Latest;
+            bool isFetching = HandCardDisplayManager.NeedFetchFromServer && !isLatest;
+            row.SyncView = HandRosterPolicy.EvaluateSync(row.RawKnown.Count, fallbackTotal, liveLocal, isLatest, isFetching, isSelf);
+
+            row.Count = row.SyncView.LiveCount;
+            row.Unknown = Math.Max(explicitUnknown, row.SyncView.UnknownTailCount);
         }
-        private static string CardSignature(Row row)
+        private static string CardSignature(Row row, bool mergeSame, bool doubleRow)
         {
-            var signature = new StringBuilder().Append(row.Player).Append(':').Append(row.Hand.SyncState).Append(':').Append(row.Hand.IsAuthoritative).Append(':').Append(row.Unknown);
+            var signature = new StringBuilder()
+                .Append(row.Player).Append(':')
+                .Append(row.Hand.SyncState).Append(':')
+                .Append(row.Hand.IsAuthoritative).Append(':')
+                .Append(row.SyncView.UnknownTailCount).Append(':')
+                .Append(mergeSame ? 1 : 0).Append(':')
+                .Append(doubleRow ? 1 : 0);
 #if XINGSHU_ANDROID_PREVIEW
             signature.Append(':').Append((int)XingShu.Runtime.AndroidCloudHands.CurrentHandDiagnostic);
 #endif
-            foreach (var card in row.Hand.Cards) if (card != null) signature.Append('|').Append(card.CardId).Append(':').Append(card.BattleCost).Append(':').Append(card.PurifyNum);
+            for (int i = 0; i < row.Groups.Count; i++)
+            {
+                var g = row.Groups[i];
+                signature.Append('|').Append(g.CardId).Append(':').Append(g.BattleCost).Append(':').Append(g.PurifyNum).Append(':').Append(g.IsTemp ? 1 : 0).Append('x').Append(g.Count);
+            }
             try { signature.Append(':').Append(global::Core.GameSettings.angelMode); } catch { }
             return signature.ToString();
         }
-        private void ApplyRow(Row row, bool expanded)
+        private void ApplyRow(Row row, bool expanded, bool isSelf)
         {
             var p = row.Plan;
             var parent = row.Root.parent ?? row.Head;
@@ -390,7 +572,8 @@ namespace XingShuRuntime.Utilities
             row.CardIcon.color = expanded ? new Color(1f, .94f, .72f, 1f) : Color.white;
             row.Caption.SetXY(0, -p.ToggleHeight * .05f); row.Caption.SetSize(p.ToggleWidth, p.ToggleHeight);
             var format = row.Caption.textFormat; format.size = Mathf.Max(13, Mathf.RoundToInt((XingShuMobileUIHelper.IsMobile ? 18 : 16) * p.Unit)); row.Caption.textFormat = format;
-            row.Caption.text = row.Hand.SyncState == HandSyncState.Latest ? row.Count.ToString() : "…";
+            bool showNumber = row.Hand.SyncState == HandSyncState.Latest || row.SyncView.LiveCount > 0 || isSelf;
+            row.Caption.text = showNumber ? row.SyncView.LiveCount.ToString() : "…";
             float indicatorHeight = Mathf.Max(12f, p.ToggleHeight * .30f);
             row.Indicator.SetXY(0, p.ToggleHeight - indicatorHeight - 2f * p.Unit); row.Indicator.SetSize(p.ToggleWidth, indicatorHeight);
             var indicatorFormat = row.Indicator.textFormat;
@@ -398,93 +581,348 @@ namespace XingShuRuntime.Utilities
             indicatorFormat.color = expanded ? new Color(1f, .90f, .42f, 1f) : Color.white;
             row.Indicator.textFormat = indicatorFormat;
             row.Indicator.text = expanded ? "◂" : "▸";
+            row.Indicator.alpha = expanded && row.SyncView.IsOutdated ? 0.72f : 1f;
+
+            if (!XingShuMobileUIHelper.IsMobile)
+            {
+                row.Toggle.tooltips = (expanded ? "点击收起手牌" : "点击展开并刷新手牌")
+                    + "\n实时手牌：" + row.SyncView.LiveCount + " 张"
+                    + (isSelf ? "" : " · 快照：" + row.SyncView.SnapshotCount + " 张");
+                row.Grid.tooltips = "悬停卡牌查看详情 · 滚轮/拖拽横向查看"
+                    + (AutoCollapseSeconds > 0 ? " · 悬停暂停自动收回" : "");
+            }
+
             row.Grid.visible = expanded;
             if (!row.Logged || row.LastExpanded != expanded || row.LastCount != p.Count || Mathf.Abs(row.LastCell - p.Cell) > .05f)
             {
                 row.Logged = true; row.LastExpanded = expanded; row.LastCount = p.Count; row.LastCell = p.Cell;
-                XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[HandRoster] native layout slot=" + (row.Hand.Slot + 1) + "; expanded=" + expanded + "; bounds=" + p.Bounds +
-                    "; anchor=" + row.Anchor + "; gridX=" + p.GridX.ToString("F1") + "; cell=" + p.Cell.ToString("F1") + "; step=" + p.Step.ToString("F1") + "; cards=" + p.Count + "; host=" + parent.name);
+                XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[HandRoster] native layout slot=" + (row.Hand.Slot + 1) + "; expanded=" + expanded + "; rows=" + p.Rows + "; bounds=" + p.Bounds +
+                    "; anchor=" + row.Anchor + "; gridX=" + p.GridX.ToString("F1") + "; card=" + p.CardWidth.ToString("F1") + "x" + p.CardHeight.ToString("F1") + "; step=" + p.Step.ToString("F1") + "; cards=" + p.Count + "; host=" + parent.name);
             }
             if (!expanded) return;
+
             float offset = _state.Offset(row.Player, p.MaxOffset);
-            row.Grid.SetXY(p.GridX, p.GridY); row.Grid.SetSize(p.GridWidth, p.Cell + 2 * p.Gap);
+            row.Grid.SetXY(p.GridX, p.GridY); row.Grid.SetSize(p.GridWidth, p.GridHeight);
+            row.CardsLayer.SetSize(p.GridWidth, p.GridHeight);
             var gridContainer = (Container)row.Grid.displayObject;
-            var nextClip = new Rect(0, 0, p.GridWidth, p.Cell + 2 * p.Gap);
+            var nextClip = new Rect(0, 0, p.GridWidth, p.GridHeight);
             if (gridContainer.clipRect == null || gridContainer.clipRect.Value != nextClip) gridContainer.clipRect = nextClip;
-            if (row.Signature != row.DataSignature || row.RenderedCount != p.Count || Mathf.Abs(row.RenderedStep - p.Step) > .01f ||
-                Mathf.Abs(row.RenderedCell - p.Cell) > .01f || Mathf.Abs(row.RenderedUnit - p.Unit) > .01f)
+
+            if (row.Signature != row.DataSignature || row.RenderedCount != p.Count || row.RenderedRows != p.Rows ||
+                Mathf.Abs(row.RenderedStep - p.Step) > .01f ||
+                Mathf.Abs(row.RenderedCardW - p.CardWidth) > .01f ||
+                Mathf.Abs(row.RenderedCardH - p.CardHeight) > .01f ||
+                Mathf.Abs(row.RenderedUnit - p.Unit) > .01f)
             {
-                row.Signature = row.DataSignature; row.RenderedCount = p.Count; row.RenderedOffset = offset; row.RenderedStep = p.Step;
-                row.RenderedCell = p.Cell; row.RenderedUnit = p.Unit; Render(row, offset);
+                row.Signature = row.DataSignature; row.RenderedCount = p.Count; row.RenderedRows = p.Rows;
+                row.RenderedOffset = offset; row.RenderedStep = p.Step;
+                row.RenderedCardW = p.CardWidth; row.RenderedCardH = p.CardHeight; row.RenderedUnit = p.Unit;
+                Render(row, offset);
             }
             else if (Mathf.Abs(row.RenderedOffset - offset) > .01f)
             {
                 row.RenderedOffset = offset;
-                for (int i = 0; i < row.Tiles.Count; i++) row.Tiles[i].SetXY(HandRosterLayout.CardX(p, i, offset), p.Gap);
+                for (int i = 0; i < row.Tiles.Count; i++)
+                {
+                    row.Tiles[i].SetXY(HandRosterLayout.CardX(p, i, offset), HandRosterLayout.CardY(p, i));
+                }
+            }
+
+            string statusSig = (row.HasCardCells ? "1" : "0") + "/" + row.SyncView.IsOutdated + "/" + row.SyncView.IsWarning + "/" + row.SyncView.BadgeText + "/" + Mathf.RoundToInt(p.GridWidth) + "/" + Mathf.RoundToInt(p.GridHeight);
+            if (row.StatusSignature != statusSig)
+            {
+                row.StatusSignature = statusSig;
+                RenderStatusOverlay(row, p);
             }
         }
 
         private void Render(Row row, float offset)
         {
-            row.Generation++; row.Grid.RemoveChildren(0, -1, true); row.Tiles.Clear();
+            row.Generation++;
+            row.CardsLayer.RemoveChildren(0, -1, true);
+            row.Tiles.Clear();
             var p = row.Plan;
-            for (int slot = 0; slot < row.Entries.Count; slot++)
+            bool allowHoverTips = !XingShuMobileUIHelper.IsMobile;
+            int groupCount = row.Groups.Count;
+            bool hasUnknownTail = row.SyncView.UnknownTailCount > 0;
+            int totalTiles = groupCount + (hasUnknownTail ? 1 : 0);
+            row.HasCardCells = totalTiles > 0;
+
+            if (totalTiles == 0)
             {
-                var card = row.Entries[slot];
-                var tile = new GComponent { name = card == null ? "UnavailableHandSummary" : "HandCard", touchable = false };
-                tile.SetXY(HandRosterLayout.CardX(p, slot, offset), p.Gap); tile.SetSize(p.Cell, p.Cell);
-                row.Grid.AddChild(tile); row.Tiles.Add(tile);
+                var tile = new GComponent { name = "UnavailableHandSummary", touchable = false };
+                tile.SetXY(HandRosterLayout.CardX(p, 0, offset), HandRosterLayout.CardY(p, 0));
+                tile.SetSize(p.CardWidth, p.CardHeight);
+                row.CardsLayer.AddChild(tile);
+                row.Tiles.Add(tile);
                 var background = new GGraph { touchable = false }; tile.AddChild(background);
-                background.DrawRect(p.Cell, p.Cell, 1, Color.black, new Color(.13f, .12f, .17f, .96f));
-                if (card == null)
-                {
+                background.DrawRect(p.CardWidth, p.CardHeight, 1, Color.black, new Color(.13f, .12f, .17f, .94f));
 #if XINGSHU_ANDROID_PREVIEW
-                    string emptyText = XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(
-                        XingShu.Runtime.AndroidCloudHands.CurrentHandDiagnostic,
-                        HandTruthSource.AllTeammatesBotInActiveRoom(),
-                        row.Unknown,
-                        row.Hand.SyncState == HandSyncState.Latest);
+                string emptyText = XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(
+                    XingShu.Runtime.AndroidCloudHands.CurrentHandDiagnostic,
+                    HandTruthSource.AllTeammatesBotInActiveRoom(),
+                    row.Unknown,
+                    row.Hand.SyncState == HandSyncState.Latest);
 #else
-                    string emptyText = row.Unknown > 0 ? "未同步\n×" + row.Unknown : row.Hand.SyncState == HandSyncState.Latest ? "暂无\n手牌" : "等待\n同步";
+                string emptyText = row.Hand.SyncState == HandSyncState.Latest ? "暂无\n手牌" : "等待\n同步";
 #endif
-                    Label(tile, emptyText,
-                        0, 0, p.Cell, p.Cell, Mathf.RoundToInt(12 * p.Unit), new Color(.92f, .83f, .55f));
+                Label(tile, emptyText, 0, 0, p.CardWidth, p.CardHeight, Mathf.Max(9, Mathf.RoundToInt(11 * p.Unit)), new Color(.92f, .83f, .55f));
+                return;
+            }
+
+            var logic = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst : null;
+            bool isSelf = logic?.account != null && logic.account.IsSelf(row.Player);
+
+            for (int slot = 0; slot < totalTiles; slot++)
+            {
+                var tile = new GComponent
+                {
+                    name = slot < groupCount ? "HandCard" : "UnknownTailCard",
+                    touchable = allowHoverTips,
+                    opaque = allowHoverTips,
+                };
+                tile.SetXY(HandRosterLayout.CardX(p, slot, offset), HandRosterLayout.CardY(p, slot));
+                tile.SetSize(p.CardWidth, p.CardHeight);
+                row.CardsLayer.AddChild(tile);
+                row.Tiles.Add(tile);
+
+                if (slot >= groupCount)
+                {
+                    var unknownBg = new GGraph { touchable = false };
+                    tile.AddChild(unknownBg);
+                    unknownBg.DrawRect(p.CardWidth, p.CardHeight, 1, new Color(1f, 0.72f, 0.28f, 0.92f), new Color(0.08f, 0.11f, 0.18f, 0.94f));
+                    Label(tile, "?", 0, 0, p.CardWidth, p.CardHeight, Mathf.Max(11, Mathf.RoundToInt(15 * p.Unit)), new Color(1f, 0.85f, 0.45f));
+                    if (row.SyncView.UnknownTailCount > 1)
+                    {
+                        AddCountBadge(tile, row.SyncView.UnknownTailCount, p);
+                    }
+                    if (allowHoverTips)
+                    {
+                        tile.tooltips = "对方新增 " + row.SyncView.UnknownTailCount + " 张手牌，正在等待最新快照同步";
+                    }
                     continue;
                 }
-                var image = new GImage { touchable = false }; image.SetXY(2 * p.Unit, 2 * p.Unit); image.SetSize(p.Cell - 4 * p.Unit, p.Cell - 4 * p.Unit); tile.AddChild(image);
-                bool alt; string altTitle;
-                var images = HandCardDisplayManager.GetCardImageCandidates(card.Config, row.Hand, SimpleSingletonProvider<GameLogicManager>.inst.account.IsSelf(row.Player), out alt, out altTitle);
-                if (images.Count == 0 && CardRegistryGenerated.TryGetCard(card.CardId, out var fallback) && !string.IsNullOrEmpty(fallback.ImageKey)) images.Add(fallback.ImageKey);
-                if (images.Count > 0) HandCardDisplayManager.SafeLoadCardTexture(images, image, tile);
-                float nameHeight = 17 * p.Unit;
-                var plate = new GGraph { touchable = false }; plate.SetXY(0, p.Cell - nameHeight); tile.AddChild(plate);
-                plate.DrawRect(p.Cell, nameHeight, 0, Color.clear, new Color(.05f, .04f, .08f, .85f));
-                Label(tile, Name(card), 0, p.Cell - nameHeight, p.Cell, nameHeight, Mathf.RoundToInt(11 * p.Unit), Color.white);
-                if (card.BattleCost > 0)
+
+                HandRosterCardGroup grp = row.Groups[slot];
+                TrackedCard card = grp.RepresentativeIndex >= 0 && grp.RepresentativeIndex < row.RawKnown.Count
+                    ? row.RawKnown[grp.RepresentativeIndex]
+                    : null;
+                CardInfoConfigure cfg = card?.Config;
+                if (cfg == null && grp.CardId > 0)
                 {
-                    var cost = Label(tile, "◆" + card.BattleCost, 2 * p.Unit, 0, p.Cell - 4 * p.Unit, 18 * p.Unit, Mathf.RoundToInt(12 * p.Unit), Color.white);
-                    var format = cost.textFormat; format.align = AlignType.Left; cost.textFormat = format; cost.stroke = 1; cost.strokeColor = Color.black;
+                    try { cfg = grp.CardId.GetCardConfigure(); } catch { }
+                }
+
+                string localName = cfg != null && cfg.NameID > 0
+                    ? cfg.NameID.GetLocal(UIStringType.Card)
+                    : CardRegistryGenerated.GetCardName(grp.CardId);
+                string plainName = HandCardDock.PlainCardText(localName);
+                string dynamicDesc = ResolveDynamicCardDescription(logic, row.Player, cfg, grp);
+
+                // Render full-bleed high-res card artwork (far sharper at compact roster sizes
+                // than squeezing a full UICom_Card with microscopic description text).
+                bool alt; string altTitle;
+                var images = HandCardDisplayManager.GetCardImageCandidates(cfg, row.Hand, isSelf, out alt, out altTitle);
+                if (images.Count == 0 && CardRegistryGenerated.TryGetCard(grp.CardId, out var fallback) && !string.IsNullOrEmpty(fallback.ImageKey))
+                {
+                    images.Add(fallback.ImageKey);
+                }
+                int cardType = cfg != null ? (int)cfg.CardType : 0;
+                Color borderColor = alt
+                    ? new Color(0.95f, 0.48f, 0.84f, 0.96f)
+                    : CardBorderAccent(cardType);
+                var background = new GGraph { touchable = false };
+                tile.AddChild(background);
+                background.DrawRect(p.CardWidth, p.CardHeight, 1, borderColor, new Color(.11f, .10f, .15f, .96f));
+
+                float inset = Mathf.Max(1f, 1.5f * p.Unit);
+                var image = new GImage { touchable = false };
+                image.SetXY(inset, inset);
+                image.SetSize(Mathf.Max(4f, p.CardWidth - inset * 2f), Mathf.Max(4f, p.CardHeight - inset * 2f));
+                tile.AddChild(image);
+                if (images.Count > 0)
+                {
+                    HandCardDisplayManager.SafeLoadCardTexture(images, image, tile);
+                }
+
+                float nameHeight = p.Rows > 1
+                    ? Mathf.Clamp(p.CardHeight * 0.34f, 11f * p.Unit, 14f * p.Unit)
+                    : Mathf.Min(p.CardHeight * 0.36f, 17f * p.Unit);
+                var plate = new GGraph { touchable = false };
+                plate.SetXY(inset, p.CardHeight - nameHeight - inset);
+                tile.AddChild(plate);
+                plate.DrawRect(Mathf.Max(4f, p.CardWidth - inset * 2f), nameHeight, 0, Color.clear, new Color(.04f, .04f, .07f, .86f));
+                var nameLabel = Label(
+                    tile,
+                    plainName,
+                    inset,
+                    p.CardHeight - nameHeight - inset,
+                    Mathf.Max(4f, p.CardWidth - inset * 2f),
+                    nameHeight,
+                    Mathf.Max(8, Mathf.RoundToInt((p.Rows > 1 ? 8.5f : 10.5f) * p.Unit)),
+                    Color.white);
+                nameLabel.stroke = 1f;
+                nameLabel.strokeColor = Color.black;
+
+                int displayCost = grp.BattleCost >= 0 ? grp.BattleCost : (cfg != null ? cfg.Cost : 0);
+                if (displayCost > 0)
+                {
+                    var cost = Label(
+                        tile,
+                        "◆" + displayCost,
+                        inset + 1f * p.Unit,
+                        inset,
+                        Mathf.Max(10f, p.CardWidth - inset * 2f),
+                        Mathf.Clamp(16f * p.Unit, 11f, p.CardHeight * 0.45f),
+                        Mathf.Max(8, Mathf.RoundToInt((p.Rows > 1 ? 9f : 11.5f) * p.Unit)),
+                        Color.white);
+                    var cfmt = cost.textFormat; cfmt.align = AlignType.Left; cost.textFormat = cfmt;
+                    cost.stroke = 1.4f; cost.strokeColor = Color.black;
+                }
+
+                if (grp.Count > 1)
+                {
+                    AddCountBadge(tile, grp.Count, p);
+                }
+
+                if (allowHoverTips)
+                {
+                    var tip = new StringBuilder();
+                    tip.Append(plainName);
+                    if (grp.Count > 1) tip.Append(" ×").Append(grp.Count);
+                    tip.Append("\n费用 ").Append(displayCost);
+                    if (grp.PurifyNum > 0) tip.Append(" · 净化 ").Append(grp.PurifyNum);
+                    if (grp.IsTemp) tip.Append(" · 临时牌");
+                    if (!string.IsNullOrEmpty(dynamicDesc)) tip.Append('\n').Append(HandCardDock.PlainCardText(dynamicDesc));
+                    tile.tooltips = tip.ToString();
                 }
             }
+        }
+
+        private static Color CardBorderAccent(int cardType)
+        {
+            switch (cardType)
+            {
+                case 1: return new Color(0.95f, 0.38f, 0.50f, 0.96f); // 攻击
+                case 2: return new Color(0.36f, 0.84f, 0.96f, 0.96f); // 防御
+                case 3: return new Color(0.76f, 0.92f, 0.34f, 0.96f); // 效果
+                case 4:
+                case 9: return new Color(0.92f, 0.75f, 0.42f, 0.96f); // 反击 / 建筑
+                case 5: return new Color(0.76f, 0.62f, 0.94f, 0.96f); // 事件
+                case 8: return new Color(0.78f, 0.40f, 0.96f, 0.96f); // 诅咒
+                default: return new Color(0.56f, 0.62f, 0.74f, 0.92f);
+            }
+        }
+
+        private static string ResolveDynamicCardDescription(GameLogicManager logic, long playerId, CardInfoConfigure cfg, HandRosterCardGroup grp)
+        {
+            if (cfg == null) return "";
+            string desc = "";
+            try { if (cfg.DescId > 0) desc = cfg.DescId.GetLocal(UIStringType.Card); } catch { }
+            try
+            {
+                var actions = logic?.card?.cardActions;
+                if (actions != null && actions.TryGetValue(grp.CardId, out var cardAction) && cardAction != null)
+                {
+                    var data = new HandCardData(grp.CardId, 0, grp.PurifyNum, grp.IsTemp, grp.BattleCost);
+                    string dyn = cardAction.CardDescription(playerId, data);
+                    if (!string.IsNullOrEmpty(dyn)) desc = dyn;
+                }
+            }
+            catch { }
+            return desc ?? "";
+        }
+
+        private static void AddCountBadge(GComponent tile, int count, HandRosterPlan p)
+        {
+            string label = p.Rows > 1 ? count.ToString() : "×" + count;
+            float badgeH = Mathf.Clamp(p.CardHeight * 0.30f, 13f * p.Unit, 18f * p.Unit);
+            float badgeW = Mathf.Clamp((label.Length >= 3 ? 25f : 19f) * p.Unit, 15f, p.CardWidth);
+            var bg = new GGraph { touchable = false };
+            bg.SetSize(badgeW, badgeH);
+            bg.SetXY(Mathf.Max(0f, p.CardWidth - badgeW), 0f);
+            bg.DrawRect(badgeW, badgeH, 1, new Color(1f, 0.92f, 0.65f, 0.96f), new Color(0.06f, 0.08f, 0.14f, 0.94f));
+            tile.AddChild(bg);
+            var txt = Label(tile, label, bg.x, 0f, badgeW, badgeH, Mathf.Max(8, Mathf.RoundToInt((p.Rows > 1 ? 10f : 11f) * p.Unit)), Color.white);
+            txt.stroke = 1f;
+            txt.strokeColor = Color.black;
+        }
+
+        private static void RenderStatusOverlay(Row row, HandRosterPlan p)
+        {
+            if (!row.HasCardCells)
+            {
+                row.CardsLayer.alpha = 1f;
+                row.BorderOverlay.visible = false;
+                row.StatusBadge.visible = false;
+                return;
+            }
+
+            row.CardsLayer.alpha = row.SyncView.IsOutdated ? 0.72f : 1f;
+
+            if (row.SyncView.IsWarning)
+            {
+                row.BorderOverlay.SetSize(p.GridWidth, p.GridHeight);
+                row.BorderOverlay.DrawRect(p.GridWidth, p.GridHeight, 1, new Color(1f, 0.68f, 0.2f, 0.88f), Color.clear);
+                row.BorderOverlay.visible = true;
+            }
+            else if (row.SyncView.IsOutdated)
+            {
+                row.BorderOverlay.SetSize(p.GridWidth, p.GridHeight);
+                row.BorderOverlay.DrawRect(p.GridWidth, p.GridHeight, 1, new Color(0.58f, 0.82f, 1f, 0.50f), Color.clear);
+                row.BorderOverlay.visible = true;
+            }
+            else
+            {
+                row.BorderOverlay.visible = false;
+            }
+
+            if (string.IsNullOrEmpty(row.SyncView.BadgeText))
+            {
+                row.StatusBadge.visible = false;
+                return;
+            }
+
+            int fontSize = Mathf.Max(8, Mathf.RoundToInt(10f * p.Unit));
+            float pillH = Mathf.Clamp(16f * p.Unit, 13f, p.GridHeight - 2f);
+            float estW = Mathf.Clamp(row.SyncView.BadgeText.Length * fontSize * 0.92f + 12f * p.Unit, 34f, Mathf.Max(34f, p.GridWidth - 4f));
+            Color border = row.SyncView.IsWarning ? new Color(1f, 0.68f, 0.2f, 0.95f) : new Color(0.58f, 0.82f, 1f, 0.88f);
+            Color fill = row.SyncView.IsWarning ? new Color(0.28f, 0.12f, 0.04f, 0.92f) : new Color(0.05f, 0.08f, 0.14f, 0.88f);
+
+            row.StatusBg.SetSize(estW, pillH);
+            row.StatusBg.DrawRect(estW, pillH, 1, border, fill);
+            row.StatusLabel.SetSize(estW - 4f, pillH);
+            row.StatusLabel.SetXY(2f, 0f);
+            var sfmt = row.StatusLabel.textFormat;
+            sfmt.size = fontSize;
+            sfmt.color = Color.white;
+            row.StatusLabel.textFormat = sfmt;
+            row.StatusLabel.text = row.SyncView.BadgeText;
+            row.StatusBadge.SetSize(estW, pillH);
+            row.StatusBadge.SetXY(Mathf.Max(2f, p.GridWidth - estW - 2f), Mathf.Max(1f, p.GridHeight - pillH - 1f));
+            row.StatusBadge.visible = true;
         }
 
         private void Toggle(Row row)
         {
             if (!_active || row.Hand == null) return;
-            bool expanded = _state.Toggle(row.Player); row.Signature = null; _nextData = 0;
-            if (expanded && (HandCardDisplayManager.NeedFetchFromServer || row.Hand.SyncState != HandSyncState.Latest)) HandCardDisplayManager.TriggerFetchCards("RosterGridExpanded");
+            bool expanded = _state.Toggle(row.Player, Time.unscaledTime, AutoCollapseSeconds);
+            row.Signature = null; row.StatusSignature = null; _nextData = 0;
+            if (expanded && (HandCardDisplayManager.NeedFetchFromServer || row.Hand.SyncState != HandSyncState.Latest || row.SyncView.UnknownTailCount > 0 || row.SyncView.MissingFromLocalCount > 0))
+            {
+                HandCardDisplayManager.TriggerFetchCards("RosterGridExpanded");
+            }
             XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[HandRoster] slot=" + (row.Hand.Slot + 1) + "; expanded=" + expanded + "; cards=" + row.Count);
         }
         private void Scroll(Row row, float delta)
         { _state.Scroll(row.Player, delta, row.Plan.MaxOffset); }
-        private static string Name(TrackedCard card)
-        { var config = card.Config; return HandCardDock.PlainCardText(config == null ? CardRegistryGenerated.GetCardName(card.CardId) : config.NameID.GetLocal(UIStringType.Card)); }
 
         private static void Reset(Row row)
         {
             if (row.Root != null && !row.Root.isDisposed) row.Root.visible = false;
             row.Player = 0; row.Hand = null;
-            row.Signature = null; row.DataSignature = null; row.Logged = false; row.RenderedCount = -1; row.Generation++;
+            row.Signature = null; row.DataSignature = null; row.StatusSignature = null; row.LastKnownCardsKey = null;
+            row.Logged = false; row.RenderedCount = -1; row.Generation++;
         }
         private void Hide()
         {

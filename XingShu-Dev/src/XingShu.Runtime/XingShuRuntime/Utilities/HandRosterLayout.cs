@@ -10,14 +10,15 @@ namespace XingShuRuntime.Utilities
     {
         internal bool Valid;
         internal Rect Bounds;
-        internal float Unit, Cell, Gap, ToggleWidth, ToggleHeight, ToggleX, ToggleY, GridX, GridY, GridWidth, Step, ContentWidth, MaxOffset;
-        internal int Count;
+        internal float Unit, Cell, Gap, ToggleWidth, ToggleHeight, ToggleX, ToggleY, GridX, GridY, GridWidth, GridHeight, Step, ContentWidth, MaxOffset;
+        internal float CardWidth, CardHeight, RowGap;
+        internal int Count, Rows, PerRow;
     }
 
     internal static class HandRosterLayout
     {
         internal static HandRosterPlan Build(Rect head, Rect safe, float lane, int items, float size, bool expanded, bool mobile,
-            float toggleOffsetX = 0f, float toggleOffsetY = 0f, float gridOffsetX = 0f, float gridOffsetY = 0f)
+            float toggleOffsetX = 0f, float toggleOffsetY = 0f, float gridOffsetX = 0f, float gridOffsetY = 0f, bool doubleRow = false)
         {
             var result = new HandRosterPlan();
             if (!Finite(head.x) || !Finite(head.y) || !Finite(head.width) || !Finite(head.height) ||
@@ -38,40 +39,79 @@ namespace XingShuRuntime.Utilities
             if (toggleX + toggleWidth > right) return result;
             float baseGridLeft = baseLeft + toggleWidth + gap;
             if (!Finite(size)) size = 1;
-            float cell = 58 * unit * Clamp(size, .6f, 1.5f);
+            float clampedSize = Clamp(size, .6f, 1.5f);
             if (!Finite(lane) || lane < 1) lane = head.height;
             float maxHeight = Math.Min(safe.height, Math.Max(toggleHeight, lane - 8 * unit));
-            cell = Math.Min(cell, Math.Max(24 * unit, maxHeight - 2 * gap));
-            if (right - baseGridLeft - 2 * gap < cell) return result;
-            float gridLeft = Clamp(baseGridLeft + gridOffsetX * unit, safe.xMin + gap, right - cell - 2 * gap);
-            float available = right - gridLeft - 2 * gap;
-            if (available < cell) return result;
+
             int count = Math.Max(1, items);
-            float viewport = Math.Max(cell, Math.Min(available, 6 * cell + 5 * gap));
-            float step = cell + gap;
-            if (count > 1 && cell + (count - 1) * step > viewport)
-                step = Math.Max(cell * .72f, (viewport - cell) / (count - 1));
-            float contentWidth = cell + (count - 1) * step;
+            bool useDoubleRow = doubleRow && count > 1;
+            int rows = useDoubleRow ? 2 : 1;
+            int perRow = HandRosterPolicy.CardsPerRow(count, useDoubleRow);
+            float rowGap = useDoubleRow ? 2f * unit : 0f;
+
+            float cell, cardW, cardH, stripInnerH;
+            if (useDoubleRow)
+            {
+                float targetStripH = Math.Max(toggleHeight, 88f * unit * clampedSize);
+                stripInnerH = Math.Min(targetStripH, Math.Max(44f * unit, maxHeight - 2 * gap));
+                cardH = Math.Max(20f * unit, (stripInnerH - rowGap) * 0.5f);
+                cardW = cardH;
+                cell = stripInnerH;
+            }
+            else
+            {
+                cell = 58 * unit * clampedSize;
+                cell = Math.Min(cell, Math.Max(24 * unit, maxHeight - 2 * gap));
+                cardW = cell;
+                cardH = cell;
+                stripInnerH = cell;
+            }
+
+            if (right - baseGridLeft - 2 * gap < cardW) return result;
+            float gridLeft = Clamp(baseGridLeft + gridOffsetX * unit, safe.xMin + gap, right - cardW - 2 * gap);
+            float available = right - gridLeft - 2 * gap;
+            if (available < cardW) return result;
+
+            int visibleSlots = useDoubleRow ? 8 : 6;
+            float viewport = Math.Max(cardW, Math.Min(available, visibleSlots * cardW + (visibleSlots - 1) * gap));
+            float step = cardW + gap;
+            if (perRow > 1 && cardW + (perRow - 1) * step > viewport)
+                step = Math.Max(cardW * .72f, (viewport - cardW) / (perRow - 1));
+            float contentWidth = cardW + (perRow - 1) * step;
             float gridWidth = Math.Min(contentWidth, viewport) + 2 * gap;
-            float gridHeight = cell + 2 * gap;
+            float gridHeight = stripInnerH + 2 * gap;
             float toggleY = Clamp(head.center.y - toggleHeight * .5f + toggleOffsetY * unit, safe.yMin, safe.yMax - toggleHeight);
             float gridY = Clamp(head.center.y - gridHeight * .5f + gridOffsetY * unit, safe.yMin, safe.yMax - gridHeight);
             float minX = expanded ? Math.Min(toggleX, gridLeft) : toggleX;
             float maxX = expanded ? Math.Max(toggleX + toggleWidth, gridLeft + gridWidth) : toggleX + toggleWidth;
             float minY = expanded ? Math.Min(toggleY, gridY) : toggleY;
             float maxY = expanded ? Math.Max(toggleY + toggleHeight, gridY + gridHeight) : toggleY + toggleHeight;
+
             result.Valid = true;
             result.Bounds = new Rect(minX, minY, maxX - minX, maxY - minY);
             result.Unit = unit; result.Cell = cell; result.Gap = gap;
+            result.CardWidth = cardW; result.CardHeight = cardH; result.RowGap = rowGap;
             result.ToggleWidth = toggleWidth; result.ToggleHeight = toggleHeight;
             result.ToggleX = toggleX - minX; result.ToggleY = toggleY - minY;
             result.GridX = gridLeft - minX; result.GridY = gridY - minY;
-            result.GridWidth = gridWidth; result.Step = step; result.Count = count;
+            result.GridWidth = gridWidth; result.GridHeight = gridHeight;
+            result.Step = step; result.Count = count; result.Rows = rows; result.PerRow = perRow;
             result.ContentWidth = contentWidth; result.MaxOffset = Math.Max(0, contentWidth - viewport);
             return result;
         }
 
-        internal static float CardX(HandRosterPlan plan, int index, float offset) => plan.Gap + index * plan.Step - Clamp(offset, 0, plan.MaxOffset);
+        internal static float CardX(HandRosterPlan plan, int index, float offset)
+        {
+            int col = plan.Rows > 1 ? index % Math.Max(1, plan.PerRow) : index;
+            return plan.Gap + col * plan.Step - Clamp(offset, 0, plan.MaxOffset);
+        }
+
+        internal static float CardY(HandRosterPlan plan, int index)
+        {
+            if (plan.Rows <= 1) return plan.Gap;
+            int row = index / Math.Max(1, plan.PerRow);
+            return plan.Gap + row * (plan.CardHeight + plan.RowGap);
+        }
 
         internal static Rect StabilizeAnchor(Rect candidate, Rect baseline, Rect safe, Rect lastSafe, float lane, float unit)
         {
@@ -102,30 +142,176 @@ namespace XingShuRuntime.Utilities
     }
 
     // Expansion belongs to the player, not their current ranking/row or the old dock.
+    // Supports optional per-player auto-collapse timers with hover-pause and snapshot extension.
     internal sealed class HandRosterState
     {
         private string _session;
+        private string _autoExpandedSession;
         private readonly HashSet<long> _expanded = new HashSet<long>();
+        private readonly HashSet<long> _hovered = new HashSet<long>();
         private readonly Dictionary<long, float> _offsets = new Dictionary<long, float>();
+        private readonly Dictionary<long, float> _closeAt = new Dictionary<long, float>();
+        private readonly Dictionary<long, float> _remainingOnPause = new Dictionary<long, float>();
+        private readonly Dictionary<long, int> _activeCollapseSec = new Dictionary<long, int>();
+
         internal bool BeginSession(string session)
         {
             if (_session == session) return false;
-            _session = session; _expanded.Clear(); _offsets.Clear(); return true;
+            _session = session;
+            _autoExpandedSession = null;
+            _expanded.Clear();
+            _hovered.Clear();
+            _offsets.Clear();
+            _closeAt.Clear();
+            _remainingOnPause.Clear();
+            _activeCollapseSec.Clear();
+            return true;
         }
+
+        internal bool ShouldAutoExpandSession(string session)
+        {
+            return !string.IsNullOrEmpty(session) && _autoExpandedSession != session;
+        }
+
+        internal void MarkSessionAutoExpanded(string session)
+        {
+            _autoExpandedSession = session;
+        }
+
         internal bool IsExpanded(long player) => player > 0 && _expanded.Contains(player);
-        internal bool Toggle(long player)
+
+        internal bool Toggle(long player) => Toggle(player, 0f, 0);
+
+        internal bool Toggle(long player, float now, int autoCollapseSeconds)
         {
             if (player <= 0) return false;
             _offsets.Remove(player);
-            if (_expanded.Remove(player)) return false;
-            _expanded.Add(player); return true;
+            if (_expanded.Remove(player))
+            {
+                ClearTimer(player);
+                return false;
+            }
+            _expanded.Add(player);
+            ArmTimer(player, now, autoCollapseSeconds);
+            return true;
         }
+
+        internal void OpenForEntry(long player, float now, int collapseSeconds)
+        {
+            if (player <= 0) return;
+            _expanded.Add(player);
+            ArmTimer(player, now, collapseSeconds);
+        }
+
+        internal void SetHovered(long player, bool hovered, float now)
+        {
+            if (player <= 0) return;
+            bool wasHovered = _hovered.Contains(player);
+            if (wasHovered == hovered) return;
+
+            if (hovered) _hovered.Add(player);
+            else _hovered.Remove(player);
+
+            if (!_expanded.Contains(player)) return;
+            if (!_activeCollapseSec.TryGetValue(player, out int sec) || sec <= 0) return;
+
+            if (hovered)
+            {
+                if (_closeAt.TryGetValue(player, out float deadline) && deadline > 0f)
+                {
+                    _remainingOnPause[player] = Math.Max(HandRosterPolicy.HoverResumeGraceSeconds, deadline - now);
+                    _closeAt.Remove(player);
+                }
+            }
+            else if (_remainingOnPause.TryGetValue(player, out float remaining) && remaining > 0f)
+            {
+                _closeAt[player] = now + remaining;
+                _remainingOnPause.Remove(player);
+            }
+        }
+
+        internal void ExtendOnSnapshot(long player, float now)
+        {
+            if (player <= 0 || !_expanded.Contains(player)) return;
+            if (!_activeCollapseSec.TryGetValue(player, out int sec) || sec <= 0) return;
+            float duration = sec;
+            if (_hovered.Contains(player))
+            {
+                _remainingOnPause.TryGetValue(player, out float curRem);
+                _remainingOnPause[player] = Math.Max(curRem, duration);
+            }
+            else if (_closeAt.TryGetValue(player, out float deadline) && deadline > 0f)
+            {
+                _closeAt[player] = Math.Max(deadline, now + duration);
+            }
+        }
+
+        internal bool TickTimers(float now)
+        {
+            if (_closeAt.Count == 0) return false;
+            List<long> expired = null;
+            foreach (var kv in _closeAt)
+            {
+                if (kv.Value > 0f && now >= kv.Value && !_hovered.Contains(kv.Key))
+                {
+                    if (expired == null) expired = new List<long>();
+                    expired.Add(kv.Key);
+                }
+            }
+            if (expired == null) return false;
+            for (int i = 0; i < expired.Count; i++)
+            {
+                long pid = expired[i];
+                _expanded.Remove(pid);
+                _offsets.Remove(pid);
+                ClearTimer(pid);
+            }
+            return true;
+        }
+
+        internal void ClearAllTimers()
+        {
+            _closeAt.Clear();
+            _remainingOnPause.Clear();
+            _activeCollapseSec.Clear();
+        }
+
+        private void ArmTimer(long player, float now, int collapseSeconds)
+        {
+            _remainingOnPause.Remove(player);
+            if (collapseSeconds <= 0)
+            {
+                _activeCollapseSec.Remove(player);
+                _closeAt.Remove(player);
+                return;
+            }
+            _activeCollapseSec[player] = collapseSeconds;
+            if (_hovered.Contains(player))
+            {
+                _closeAt.Remove(player);
+                _remainingOnPause[player] = collapseSeconds;
+            }
+            else
+            {
+                _closeAt[player] = now + collapseSeconds;
+            }
+        }
+
+        private void ClearTimer(long player)
+        {
+            _hovered.Remove(player);
+            _closeAt.Remove(player);
+            _remainingOnPause.Remove(player);
+            _activeCollapseSec.Remove(player);
+        }
+
         internal float Offset(long player, float maximum)
         {
             float offset; _offsets.TryGetValue(player, out offset);
             offset = HandRosterLayout.Clamp(offset, 0, Math.Max(0, maximum));
             _offsets[player] = offset; return offset;
         }
+
         internal void Scroll(long player, float delta, float maximum)
         {
             if (float.IsNaN(delta) || float.IsInfinity(delta)) return;

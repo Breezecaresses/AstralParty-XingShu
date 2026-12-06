@@ -142,6 +142,14 @@ internal static class XingShuConfigKeys
 	internal const float HandRosterGridOffsetMaxX = 320f;
 	internal const float HandRosterOffsetMinY = -80f;
 	internal const float HandRosterOffsetMaxY = 80f;
+	internal const string HandRosterMergeSameCards = "XINGSHU_HAND_ROSTER_MERGE_SAME";
+	internal const bool HandRosterMergeSameCardsDefault = true;
+	internal const string HandRosterDoubleRow = "XINGSHU_HAND_ROSTER_DOUBLE_ROW";
+	internal const bool HandRosterDoubleRowDefault = false;
+	internal const string HandRosterAutoExpandOnEnter = "XINGSHU_HAND_ROSTER_AUTO_EXPAND";
+	internal const bool HandRosterAutoExpandOnEnterDefault = false;
+	internal const string HandRosterAutoCollapseSeconds = "XINGSHU_HAND_ROSTER_AUTO_COLLAPSE";
+	internal const int HandRosterAutoCollapseSecondsDefault = 0;
 
 	// Phase HS4-P1.6: 实时手牌悬浮窗进入观战自动开启偏好
 	internal const string HandCardSpectatorAutoOpen = "XINGSHU_HAND_CARD_SPECTATOR_AUTO_OPEN";
@@ -458,6 +466,8 @@ internal static class XingShuConfigKeys
 	internal const float BattleCardPointScaleMax = 1.80f;
 	internal const string BattleCardPointLocked = "XINGSHU_BATTLE_CARD_LOCKED";
 	internal const bool BattleCardPointLockedDefault = false;
+	internal const string BattleCardPointShowForOthers = "XINGSHU_BATTLE_CARD_SHOW_OTHERS";
+	internal const bool BattleCardPointShowForOthersDefault = true;
 
 	// 自定义显示统计项掩码 (9项: 击杀/死亡/输出/实际伤害/承伤/治疗/累计金币/转账/移动步数，默认全选 511)
 	internal const string StatsWidgetMetricsLegacy = "XINGSHU_STATS_WIDGET_METRICS";

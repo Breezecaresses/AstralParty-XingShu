@@ -824,19 +824,61 @@ public sealed class MonsterKillProbability : MonoBehaviour
 				note = "卡牌数量异常，按服务器范围整数等概率估计";
 				return null;
 			}
+			var cardRanges = new List<BattleCardRange>(role.UseCards.Count);
+			var revealed = role.CardCombatBonus;
+			int revealedCount = revealed != null ? revealed.Count : 0;
+			bool[] usedBonus = revealedCount > 0 ? new bool[revealedCount] : null;
+			int matchedRevealed = 0;
+			KillProbabilityMath.Distribution narrowed = KillProbabilityMath.Fixed(attack ? role.InitAtk : role.InitDef);
 			foreach (int useCard in role.UseCards)
 			{
-				if (!_cards.TryGetValue(role.PlayerId, out var value) || !value.TryGetValue(useCard, out var value2) || value2.EffectType != (EffectType)(attack ? 1 : 2) || value2.Params.Count < 2 || value2.Params[0] > value2.Params[1])
+				if (!_cards.TryGetValue(role.PlayerId, out var value) || !value.TryGetValue(useCard, out var value2) || value2.EffectType != (EffectType)(attack ? 1 : 2) || value2.Params.Count < 1)
 				{
 					note = "存在未知卡牌或特殊效果，按服务器范围整数等概率估计";
 					return null;
 				}
-				distribution = KillProbabilityMath.Add(distribution, KillProbabilityMath.Uniform(value2.Params[0], value2.Params[1]));
+				int cMin = value2.Params[0];
+				int cMax = value2.Params.Count >= 2 ? value2.Params[1] : value2.Params[0];
+				if (cMin > cMax)
+				{
+					note = "存在未知卡牌或特殊效果，按服务器范围整数等概率估计";
+					return null;
+				}
+				cardRanges.Add(new BattleCardRange { CardId = value2.Id, Min = cMin, Max = cMax, IsValid = true });
+				distribution = KillProbabilityMath.Add(distribution, cMin == cMax ? KillProbabilityMath.Fixed(cMin) : KillProbabilityMath.Uniform(cMin, cMax));
+
+				int bonusIdx = -1;
+				if (usedBonus != null)
+				{
+					for (int b = 0; b < revealedCount; b++)
+					{
+						if (!usedBonus[b] && revealed[b].CardId == value2.Id && revealed[b].CardBonus >= cMin && revealed[b].CardBonus <= cMax)
+						{
+							usedBonus[b] = true;
+							bonusIdx = b;
+							break;
+						}
+					}
+				}
+				if (bonusIdx >= 0)
+				{
+					matchedRevealed++;
+					narrowed = KillProbabilityMath.Add(narrowed, KillProbabilityMath.Fixed(revealed[bonusIdx].CardBonus));
+				}
+				else
+				{
+					narrowed = KillProbabilityMath.Add(narrowed, cMin == cMax ? KillProbabilityMath.Fixed(cMin) : KillProbabilityMath.Uniform(cMin, cMax));
+				}
 			}
 			if (distribution.Min != num || distribution.Max != num2)
 			{
 				note = "逐卡范围与服务器不同（特殊增幅），按服务器范围整数等概率估计";
 				return null;
+			}
+			if (revealedCount > 0 && matchedRevealed == revealedCount)
+			{
+				note = "逐卡离散卷积（已用服务器揭示卡牌点数收窄）";
+				return narrowed;
 			}
 			note = "逐卡离散卷积（普通随机卡独立等概率假设，非整段均匀）";
 			return distribution;
@@ -908,6 +950,16 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			maxDef = defenderInfo.MaxDef;
 			distribution = RoleDistribution(attackerInfo, attack: true, out note);
 			distribution2 = RoleDistribution(defenderInfo, attack: false, out note2);
+			if (distribution != null)
+			{
+				num = distribution.Min;
+				num2 = distribution.Max;
+			}
+			if (distribution2 != null)
+			{
+				num3 = distribution2.Min;
+				maxDef = distribution2.Max;
+			}
 			estimated = distribution == null || distribution2 == null;
 			num4 = ((attackerInfo.Point >= 1 && attackerInfo.Point <= 6) ? attackerInfo.Point : 0);
 			BattleSceneController inst = BattleSceneController.inst;

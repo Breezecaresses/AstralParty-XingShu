@@ -134,6 +134,7 @@ internal static class HandRosterTests
 namespace XingShuRuntime.Utilities
 {
     internal static class StreamPrivacyHands { internal static bool Enabled; }
+    internal static class NativeHideUiHelper { internal static bool IsWindowInHideUi(FairyGUI.GObject window) => false; }
 }
 
 namespace UI

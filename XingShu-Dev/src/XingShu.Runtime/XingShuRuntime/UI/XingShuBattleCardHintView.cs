@@ -12,6 +12,7 @@ namespace XingShuRuntime.UI
     {
         private readonly GameObject _root;
         private Toggle _battleCardHintToggle;
+        private Toggle _battleCardShowOthersToggle;
         private Toggle _battleCardLockToggle;
         private Slider _battleCardScaleSlider;
         private Slider _battleCardMarginXSlider;
@@ -34,12 +35,12 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "BattleCardHintScrollView", out GameObject content);
 
-            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "BattleCardPointHintCard", 282f);
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "BattleCardPointHintCard", 322f);
             Text title = XingShuUIFactory.CreateText(card, "Title", "战斗卡牌点数提示", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -12f), new Vector2(450f, 26f));
 
             Text desc = XingShuUIFactory.CreateText(card, "Description",
-                "战斗时显示攻防双方卡牌与点数明细；未锁定时可在局内直接拖动调整位置",
+                "战斗中展示原生已出卡面、卡牌实际点数、收窄后牌后数值与实时判定骰；未锁定时可局内拖动",
                 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceStretchTop(desc.rectTransform, 40f, 20f, 40f);
 
@@ -55,20 +56,24 @@ namespace XingShuRuntime.UI
                 () => { BattleCardPointHint.ResetLayout(); UpdateSync(); }, 104f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-20f, -66f), new Vector2(104f, 30f));
 
-            XingShuViewCardHelper.AddPercentSliderRow(card, "BattleCardScale", "显示大小（60%–180%）", 106f,
+            _battleCardShowOthersToggle = XingShuUIFactory.CreateToggle(card, "BattleCardShowOthersToggle", "显示他人战斗点数", BattleCardPointHint.ShowForOthers,
+                value => { if (!_suppressCallbacks) BattleCardPointHint.SetShowForOthers(value); });
+            XingShuViewCardHelper.PlaceTopLeft(_battleCardShowOthersToggle.GetComponent<RectTransform>(), new Vector2(20f, -104f), new Vector2(240f, 32f));
+
+            XingShuViewCardHelper.AddPercentSliderRow(card, "BattleCardScale", "显示大小（60%–180%）", 144f,
                 XingShuConfigKeys.BattleCardPointScaleMin, XingShuConfigKeys.BattleCardPointScaleMax,
                 BattleCardPointHint.Scale,
                 v => { BattleCardPointHint.SetScale(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
                 () => _suppressCallbacks,
                 out _battleCardScaleSlider, out _battleCardScaleText);
 
-            XingShuViewCardHelper.AddPercentSliderRow(card, "BattleCardMarginX", "两侧水平边距（0%–45%）", 160f,
+            XingShuViewCardHelper.AddPercentSliderRow(card, "BattleCardMarginX", "两侧水平边距（0%–45%）", 198f,
                 0f, 0.45f, Mathf.Clamp(BattleCardPointHint.AtkX, 0f, 0.45f),
                 v => { BattleCardPointHint.SetMirrorMarginX(v); UpdateSync(); },
                 () => _suppressCallbacks,
                 out _battleCardMarginXSlider, out _battleCardMarginXText);
 
-            XingShuViewCardHelper.AddPercentSliderRow(card, "BattleCardY", "垂直位置 Y（上 → 下）", 214f,
+            XingShuViewCardHelper.AddPercentSliderRow(card, "BattleCardY", "垂直位置 Y（上 → 下）", 252f,
                 0f, 1f, BattleCardPointHint.AtkY,
                 v => { BattleCardPointHint.SetUnifiedY(v); UpdateSync(); },
                 () => _suppressCallbacks,
@@ -81,9 +86,12 @@ namespace XingShuRuntime.UI
             float marginX = Mathf.Clamp(BattleCardPointHint.AtkX, 0f, 0.45f);
             float posY = BattleCardPointHint.AtkY;
             bool locked = BattleCardPointHint.Locked;
+            bool showOthers = BattleCardPointHint.ShowForOthers;
             _suppressCallbacks = true;
             if (_battleCardHintToggle != null && _battleCardHintToggle.isOn != BattleCardPointHint.IsEnabled)
                 _battleCardHintToggle.isOn = BattleCardPointHint.IsEnabled;
+            if (_battleCardShowOthersToggle != null && _battleCardShowOthersToggle.isOn != showOthers)
+                _battleCardShowOthersToggle.isOn = showOthers;
             if (_battleCardScaleSlider != null && Mathf.Abs(_battleCardScaleSlider.value - scale) > 0.005f)
                 _battleCardScaleSlider.value = scale;
             if (_battleCardMarginXSlider != null && Mathf.Abs(_battleCardMarginXSlider.value - marginX) > 0.005f)

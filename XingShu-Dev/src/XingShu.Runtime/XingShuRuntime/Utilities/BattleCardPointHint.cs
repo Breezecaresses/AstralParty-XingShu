@@ -1,22 +1,26 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Core.Net;
 using Core.Scene;
 using Core.Unit;
+using Cysharp.Threading.Tasks;
 using FairyGUI;
 using GameLogic;
 using Tools;
 using UI;
 using UnityEngine;
 using party.model;
+using party.protocol;
 using XingShuRuntime.Core;
 
 namespace XingShuRuntime.Utilities;
 
 /// <summary>
-/// Configurable floating display of played battle cards and their point rolls / bonus deltas
-/// on the native combat window (<see cref="FightWindow"/>).
-/// Supports dragging each side independently when unlocked as well as size and placement controls.
+/// Configurable floating combat overlay on <see cref="FightWindow"/> displaying:
+/// - Real-time attacker/defender base &amp; narrowed post-card stats + live dice rolls (via RPC hooks + fallback);
+/// - Native miniature <see cref="UICom_Card"/> faces for played battle cards with bold top point badges;
+/// - Independent drag-to-reposition (when unlocked), scale, margin, lock, and show-for-others controls.
 /// </summary>
 internal sealed class BattleCardPointHint : MonoBehaviour
 {
@@ -58,8 +62,14 @@ internal sealed class BattleCardPointHint : MonoBehaviour
 
     private static BattleCardPointHint _instance;
     private const float RefreshIntervalSeconds = 0.05f;
+    private const float HookRetryIntervalSeconds = 1.0f;
+    private const float MiniCardW = 88f;
+    private const float MiniCardH = 88f;
+    private const float MiniCardGap = 10f;
+    private const float BadgeHeadroom = 30f;
 
     private bool _enabled;
+    private bool _showForOthers = XingShuConfigKeys.BattleCardPointShowForOthersDefault;
     private float _atkX = XingShuConfigKeys.BattleCardPointAtkXDefault;
     private float _atkY = XingShuConfigKeys.BattleCardPointAtkYDefault;
     private float _defX = XingShuConfigKeys.BattleCardPointDefXDefault;
@@ -70,10 +80,23 @@ internal sealed class BattleCardPointHint : MonoBehaviour
     private bool _draggingDef;
 
     private float _nextTick;
+    private float _nextHookAttempt;
     private long _battleId;
     private long _attackerId;
     private long _defenderId;
+    private int _observedAtkDice = -1;
+    private int _observedDefDice = -1;
+    private bool _observedDefDodge;
+    private bool _dirty;
     private FightWindow _attachedWindow;
+
+    private BattleThrowDiceS2CRPC _throwDiceRpc;
+    private BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate _throwDiceBefore;
+    private BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate _throwDiceWrapper;
+
+    private BattleChoiceS2CRPC _choiceRpc;
+    private BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate _choiceBefore;
+    private BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate _choiceWrapper;
 
     private readonly Dictionary<long, Dictionary<int, CardInfoConfigure>> _cardCache =
         new Dictionary<long, Dictionary<int, CardInfoConfigure>>();
@@ -82,20 +105,18 @@ internal sealed class BattleCardPointHint : MonoBehaviour
     private readonly SideTracker _defTracker = new SideTracker();
 
     private GComponent _atkPanel;
-    private GGraph _atkBg;
-    private GTextField _atkLabel;
-    private string _atkLastText = "";
-    private float _atkWidth = 260f;
+    private string _atkLastSig = "";
+    private float _atkWidth = 280f;
     private float _atkHeight = 120f;
 
     private GComponent _defPanel;
-    private GGraph _defBg;
-    private GTextField _defLabel;
-    private string _defLastText = "";
-    private float _defWidth = 260f;
+    private string _defLastSig = "";
+    private float _defWidth = 280f;
     private float _defHeight = 120f;
 
     internal static bool IsEnabled => _instance != null && _instance._enabled;
+    internal static bool ShowForOthers => _instance != null ? _instance._showForOthers
+        : XingShuConfigService.GetBool(XingShuConfigKeys.BattleCardPointShowForOthers, XingShuConfigKeys.BattleCardPointShowForOthersDefault);
     internal static float AtkX => _instance != null ? _instance._atkX
         : FloatingHintLayoutMath.FiniteClamp(XingShuConfigService.GetFloat(XingShuConfigKeys.BattleCardPointAtkX, XingShuConfigKeys.BattleCardPointAtkXDefault), 0f, 1f, XingShuConfigKeys.BattleCardPointAtkXDefault);
     internal static float AtkY => _instance != null ? _instance._atkY
@@ -126,6 +147,19 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         }
         else
         {
+            _instance._dirty = true;
+            _instance._nextTick = 0f;
+        }
+    }
+
+    internal static void SetShowForOthers(bool value)
+    {
+        XingShuConfigService.SetBool(XingShuConfigKeys.BattleCardPointShowForOthers, value);
+        XingShuConfigService.Save();
+        if (_instance != null)
+        {
+            _instance._showForOthers = value;
+            _instance._dirty = true;
             _instance._nextTick = 0f;
         }
     }
@@ -185,6 +219,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             _instance._draggingAtk = false;
             _instance._draggingDef = false;
             _instance.RefreshInteractionStates();
+            _instance._dirty = true;
             _instance._nextTick = 0f;
         }
     }
@@ -210,6 +245,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             _instance._draggingDef = false;
             _instance.RefreshInteractionStates();
             _instance.RefreshTransformsOnly();
+            _instance._dirty = true;
             _instance._nextTick = 0f;
         }
     }
@@ -226,6 +262,9 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         _enabled = XingShuConfigService.GetBool(
             XingShuConfigKeys.BattleCardPointHintEnabled,
             XingShuConfigKeys.BattleCardPointHintEnabledDefault);
+        _showForOthers = XingShuConfigService.GetBool(
+            XingShuConfigKeys.BattleCardPointShowForOthers,
+            XingShuConfigKeys.BattleCardPointShowForOthersDefault);
         _atkX = FloatingHintLayoutMath.FiniteClamp(
             XingShuConfigService.GetFloat(XingShuConfigKeys.BattleCardPointAtkX, XingShuConfigKeys.BattleCardPointAtkXDefault),
             0f, 1f, XingShuConfigKeys.BattleCardPointAtkXDefault);
@@ -248,8 +287,15 @@ internal sealed class BattleCardPointHint : MonoBehaviour
 
     private void Update()
     {
-        if (Time.unscaledTime < _nextTick) return;
-        _nextTick = Time.unscaledTime + RefreshIntervalSeconds;
+        float now = Time.unscaledTime;
+        if (now >= _nextHookAttempt)
+        {
+            _nextHookAttempt = now + HookRetryIntervalSeconds;
+            EnsureDiceHooks();
+        }
+        if (!_dirty && now < _nextTick) return;
+        _dirty = false;
+        _nextTick = now + RefreshIntervalSeconds;
         try
         {
             Tick();
@@ -258,6 +304,117 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         {
             ClearAll();
         }
+    }
+
+    private void EnsureDiceHooks()
+    {
+        try
+        {
+            var rpc = MonoSingletonProvider<NetManager>.hasInstance ? MonoSingletonProvider<NetManager>.inst?.RPC : null;
+            if (rpc == null) return;
+
+            var throwRpc = rpc.BattleThrowDiceS2C;
+            if (throwRpc != null)
+            {
+                var cur = throwRpc.OnBattleThrowDiceS2CServerCallBackAsync;
+                if (cur != null && cur != _throwDiceWrapper)
+                {
+                    BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate before = cur;
+                    BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate wrapper = delegate(BattleThrowDiceS2C model, int errId, bool isDispatch)
+                    {
+                        try
+                        {
+                            if (errId == 0 && model != null && model.Val >= 0)
+                            {
+                                var f = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                                    ? SimpleSingletonProvider<GameLogicManager>.inst?.fight?.battleFightData
+                                    : null;
+                                if (f != null)
+                                {
+                                    if (f.attackerInfo != null && model.PlayerId == f.attackerInfo.PlayerId)
+                                    {
+                                        _observedAtkDice = model.Val;
+                                        _dirty = true;
+                                    }
+                                    else if (f.defenderInfo != null && model.PlayerId == f.defenderInfo.PlayerId)
+                                    {
+                                        _observedDefDice = model.Val;
+                                        _dirty = true;
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                        return before(model, errId, isDispatch);
+                    };
+                    _throwDiceRpc = throwRpc;
+                    _throwDiceBefore = before;
+                    _throwDiceWrapper = wrapper;
+                    throwRpc.OnBattleThrowDiceS2CServerCallBackAsync = wrapper;
+                }
+            }
+
+            var choiceRpc = rpc.BattleChoiceS2C;
+            if (choiceRpc != null)
+            {
+                var cur = choiceRpc.OnBattleChoiceS2CServerCallBackAsync;
+                if (cur != null && cur != _choiceWrapper)
+                {
+                    BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate before = cur;
+                    BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate wrapper = delegate(BattleChoiceS2C model, int errId, bool isDispatch)
+                    {
+                        try
+                        {
+                            if (errId == 0 && model != null)
+                            {
+                                var f = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                                    ? SimpleSingletonProvider<GameLogicManager>.inst?.fight?.battleFightData
+                                    : null;
+                                if (f != null && f.defenderInfo != null && model.PlayerId == f.defenderInfo.PlayerId)
+                                {
+                                    if (model.Val >= 0) _observedDefDice = model.Val;
+                                    _observedDefDodge = model.Dodge;
+                                    _dirty = true;
+                                }
+                            }
+                        }
+                        catch { }
+                        return before(model, errId, isDispatch);
+                    };
+                    _choiceRpc = choiceRpc;
+                    _choiceBefore = before;
+                    _choiceWrapper = wrapper;
+                    choiceRpc.OnBattleChoiceS2CServerCallBackAsync = wrapper;
+                }
+            }
+        }
+        catch { }
+    }
+
+    private void UnhookDiceRpc()
+    {
+        try
+        {
+            if (_throwDiceRpc != null && _throwDiceRpc.OnBattleThrowDiceS2CServerCallBackAsync == _throwDiceWrapper)
+            {
+                _throwDiceRpc.OnBattleThrowDiceS2CServerCallBackAsync = _throwDiceBefore;
+            }
+        }
+        catch { }
+        try
+        {
+            if (_choiceRpc != null && _choiceRpc.OnBattleChoiceS2CServerCallBackAsync == _choiceWrapper)
+            {
+                _choiceRpc.OnBattleChoiceS2CServerCallBackAsync = _choiceBefore;
+            }
+        }
+        catch { }
+        _throwDiceRpc = null;
+        _throwDiceBefore = null;
+        _throwDiceWrapper = null;
+        _choiceRpc = null;
+        _choiceBefore = null;
+        _choiceWrapper = null;
     }
 
     private void Tick()
@@ -280,20 +437,40 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             return;
         }
 
-        // Always cache hand cards during battle before they leave _HandCardData on play
+        // Continuously archive players' hand cards before played cards leave _HandCardData.
         foreach (var player in logic.battle.PlayerDatas)
         {
             CacheCards(player);
         }
 
-        var fight = logic.fight?.battleFightData;
+        var fightLogic = logic.fight;
+        var fight = fightLogic?.battleFightData;
         var window = ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst);
-        if (fight == null || fight.attackerInfo == null || fight.defenderInfo == null
+        if (fightLogic == null || !fightLogic.fightStatus
+            || fight == null || fight.attackerInfo == null || fight.defenderInfo == null
             || window == null || window.isDisposed || !window.isShowing
-            || window.width < 480f || window.height < 400f)
+            || window.width < 480f || window.height < 400f
+            || NativeHideUiHelper.IsWindowInHideUi(window))
         {
             ClearSession();
             return;
+        }
+
+        var fightView = window.contentPane as UIFightWindow;
+        if (fightView != null && fightView.step != null && fightView.step.selectedIndex <= 1)
+        {
+            RemovePanels();
+            return;
+        }
+
+        if (!_showForOthers && logic.account != null)
+        {
+            long selfId = logic.account.GetPlayerID();
+            if (selfId > 0 && fight.attackerInfo.PlayerId != selfId && fight.defenderInfo.PlayerId != selfId)
+            {
+                RemovePanels();
+                return;
+            }
         }
 
         if (_battleId != fight.battleId
@@ -303,6 +480,9 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             _battleId = fight.battleId;
             _attackerId = fight.attackerInfo.PlayerId;
             _defenderId = fight.defenderInfo.PlayerId;
+            _observedAtkDice = -1;
+            _observedDefDice = -1;
+            _observedDefDodge = false;
             _atkTracker.Reset(fight.attackerInfo.InitAtk);
             _defTracker.Reset(fight.defenderInfo.InitDef);
             RemovePanels();
@@ -311,27 +491,41 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         UpdateSideTracker(_atkTracker, fight.attackerInfo, isAttack: true);
         UpdateSideTracker(_defTracker, fight.defenderInfo, isAttack: false);
 
-        string atkHeader = _locked ? "攻方卡牌点数" : "攻方卡牌点数 · 可拖动";
-        string atkText = BuildSideText(atkHeader, _atkTracker, fight.attackerInfo);
-        if (!string.IsNullOrEmpty(atkText))
-        {
-            RenderSidePanel(window, isAttacker: true, atkText);
-        }
-        else
-        {
-            RemoveSidePanel(isAttacker: true);
-        }
+        int atkDice = ResolveAttackerDice(fight);
+        int defDice = ResolveDefenderDice(fight);
+        bool defDodge = fight.defenderInfo.Dodge || _observedDefDodge;
 
-        string defHeader = _locked ? "防方卡牌点数" : "防方卡牌点数 · 可拖动";
-        string defText = BuildSideText(defHeader, _defTracker, fight.defenderInfo);
-        if (!string.IsNullOrEmpty(defText))
+        RenderSidePanel(window, isAttacker: true, fight.attackerInfo, _atkTracker, atkDice, isDodge: false);
+        RenderSidePanel(window, isAttacker: false, fight.defenderInfo, _defTracker, defDice, isDodge: defDodge);
+    }
+
+    private int ResolveAttackerDice(BattleFightData fight)
+    {
+        if (fight.isEnd && fight.attackerInfo.Point >= 0) return fight.attackerInfo.Point;
+        if (_observedAtkDice >= 0) return _observedAtkDice;
+        if (fight.attackerInfo.Point > 0) return fight.attackerInfo.Point;
+        try
         {
-            RenderSidePanel(window, isAttacker: false, defText);
+            var attackerUI = BattleSceneController.inst?.directorManager?.attacker?._UI;
+            if (attackerUI != null && !attackerUI.isDisposed && attackerUI.com_Attack != null
+                && attackerUI.com_Attack.showPoint != null && attackerUI.com_Attack.showPoint.selectedIndex > 0
+                && attackerUI.com_Attack.com_Point?.txt_Point != null
+                && int.TryParse(attackerUI.com_Attack.com_Point.txt_Point.text, out int parsed) && parsed >= 0)
+            {
+                _observedAtkDice = parsed;
+                return parsed;
+            }
         }
-        else
-        {
-            RemoveSidePanel(isAttacker: false);
-        }
+        catch { }
+        return -1;
+    }
+
+    private int ResolveDefenderDice(BattleFightData fight)
+    {
+        if (fight.isEnd && fight.defenderInfo.Point >= 0) return fight.defenderInfo.Point;
+        if (_observedDefDice >= 0) return _observedDefDice;
+        if (fight.defenderInfo.Point > 0) return fight.defenderInfo.Point;
+        return -1;
     }
 
     private void CacheCards(BattlePlayerData player)
@@ -393,15 +587,14 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                         minD = totalDeltaMin;
                         maxD = totalDeltaMax;
                     }
-                    else if (cfg != null && cfg.Params != null && cfg.Params.Count >= 2 && cfg.Params[0] <= cfg.Params[1])
+                    else
                     {
-                        minD = cfg.Params[0];
-                        maxD = cfg.Params[1];
-                    }
-                    else if (cfg != null && cfg.Params != null && cfg.Params.Count == 1)
-                    {
-                        minD = cfg.Params[0];
-                        maxD = cfg.Params[0];
+                        BattleCardRange r = BattleCardPointsMath.ResolveCardRange(cfg != null ? cfg.Id : 0, cfg?.Params, isAttack);
+                        if (r.IsValid)
+                        {
+                            minD = r.Min;
+                            maxD = r.Max;
+                        }
                     }
 
                     tracker.Played.Add(new PlayedCardRecord
@@ -467,105 +660,83 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         return "战斗牌 #" + index;
     }
 
-    private static string BuildSideText(string header, SideTracker tracker, BattleRole role)
+    private void ComputeNarrowedRange(BattleRole role, SideTracker tracker, bool isAttack, out int narrowedMin, out int narrowedMax)
     {
-        bool hasRevealed = role.CardCombatBonus != null && role.CardCombatBonus.Count > 0;
-        if (!hasRevealed && tracker.Played.Count == 0 && (role.UseCards == null || role.UseCards.Count == 0))
+        int serverMin = isAttack ? role.MinAtk : role.MinDef;
+        int serverMax = isAttack ? role.MaxAtk : role.MaxDef;
+        narrowedMin = serverMin;
+        narrowedMax = serverMax;
+
+        if (role.CardCombatBonus == null || role.CardCombatBonus.Count == 0 || role.UseCards == null || role.UseCards.Count == 0)
         {
-            return null;
+            return;
         }
 
-        var sb = new StringBuilder();
-        sb.Append("[b][color=#FF77B4]").Append(header).Append("[/color][/b]");
-
-        if (hasRevealed)
+        var playedRanges = new List<BattleCardRange>(role.UseCards.Count);
+        bool allBonusMatchCount = role.CardCombatBonus.Count == role.UseCards.Count;
+        for (int i = 0; i < role.UseCards.Count; i++)
         {
-            int sum = 0;
-            int allOutCount = 0;
+            int cardId;
+            CardInfoConfigure cfg = null;
+            if (allBonusMatchCount)
+            {
+                cardId = role.CardCombatBonus[i].CardId;
+                try { cfg = cardId.GetCardConfigure(); } catch { }
+            }
+            else
+            {
+                cfg = ResolveCardConfig(role.PlayerId, role.UseCards[i]);
+                cardId = cfg != null ? cfg.Id : (i < tracker.Played.Count ? tracker.Played[i].CardId : 0);
+            }
+            playedRanges.Add(BattleCardPointsMath.ResolveCardRange(cardId, cfg?.Params, isAttack));
+        }
+
+        var revealed = new List<BattleCardBonusEntry>(role.CardCombatBonus.Count);
+        for (int i = 0; i < role.CardCombatBonus.Count; i++)
+        {
+            var cb = role.CardCombatBonus[i];
+            revealed.Add(new BattleCardBonusEntry { CardId = cb.CardId, Bonus = cb.CardBonus });
+        }
+
+        BattleCardPointsMath.TryNarrowPlayedRange(serverMin, serverMax, playedRanges, revealed, out narrowedMin, out narrowedMax);
+    }
+
+    private string BuildSideSignature(BattleRole role, SideTracker tracker, bool isAttacker, int dice, bool isDodge, float width)
+    {
+        var sb = new StringBuilder(160);
+        sb.Append(role.PlayerId).Append('|')
+          .Append(isAttacker ? 1 : 0).Append('|')
+          .Append(_locked ? 1 : 0).Append('|')
+          .Append(role.InitAtk).Append(',').Append(role.InitDef).Append('|')
+          .Append(role.Atk).Append(',').Append(role.Def).Append('|')
+          .Append(role.MinAtk).Append(',').Append(role.MaxAtk).Append('|')
+          .Append(role.MinDef).Append(',').Append(role.MaxDef).Append('|')
+          .Append(dice).Append('|').Append(isDodge ? 1 : 0).Append('|')
+          .Append(Mathf.RoundToInt(width)).Append('|');
+        for (int i = 0; i < tracker.Played.Count; i++)
+        {
+            var r = tracker.Played[i];
+            sb.Append(r.Guid).Append(':').Append(r.CardId).Append(':').Append(r.MinDelta).Append('~').Append(r.MaxDelta).Append(',');
+        }
+        sb.Append('|');
+        if (role.CardCombatBonus != null)
+        {
             for (int i = 0; i < role.CardCombatBonus.Count; i++)
             {
                 var cb = role.CardCombatBonus[i];
-                string cname = ResolveCardNameById(cb.CardId, i + 1);
-                if (cname.IndexOf("全力攻击", StringComparison.OrdinalIgnoreCase) >= 0) allOutCount++;
-                string pts = cb.CardBonus >= 0 ? "+" + cb.CardBonus : cb.CardBonus.ToString();
-                sum += cb.CardBonus;
-                sb.Append('\n').Append(cname).Append("  [b][color=#FFC832]").Append(pts).Append("[/color][/b]");
-            }
-            string sumStr = sum >= 0 ? "+" + sum : sum.ToString();
-            sb.Append("\n[color=#9BD1FF]卡牌总点数：[b]").Append(sumStr).Append("[/b][/color]");
-            if (allOutCount >= 2)
-            {
-                sb.Append("\n[color=#FDE68A]注：双全力攻击仅生效 1 次 +50%[/color]");
-            }
-            return sb.ToString();
-        }
-
-        int minSum = 0;
-        int maxSum = 0;
-        int playedAllOut = 0;
-        bool hasAnyEstimate = false;
-        for (int i = 0; i < tracker.Played.Count; i++)
-        {
-            var rec = tracker.Played[i];
-            if (!string.IsNullOrEmpty(rec.Name) && rec.Name.IndexOf("全力攻击", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                playedAllOut++;
-            }
-            minSum += rec.MinDelta;
-            maxSum += rec.MaxDelta;
-            sb.Append('\n').Append(rec.Name).Append("  ");
-            if (rec.MinDelta == rec.MaxDelta)
-            {
-                if (rec.MinDelta != 0)
-                {
-                    hasAnyEstimate = true;
-                    string pts = rec.MinDelta > 0 ? "+" + rec.MinDelta : rec.MinDelta.ToString();
-                    sb.Append("[b][color=#FFC832]").Append(pts).Append("[/color][/b]");
-                }
-                else
-                {
-                    sb.Append("[color=#A9B6CE]已打出[/color]");
-                }
-            }
-            else
-            {
-                hasAnyEstimate = true;
-                sb.Append("[b][color=#7EC8FF]+").Append(rec.MinDelta).Append('~').Append(rec.MaxDelta).Append("[/color][/b]");
+                sb.Append(cb.CardId).Append(':').Append(cb.CardBonus).Append(',');
             }
         }
-
-        if (hasAnyEstimate)
-        {
-            if (minSum == maxSum)
-            {
-                sb.Append("\n[color=#9BD1FF]当前累计：[b]+").Append(minSum).Append("[/b][/color]");
-            }
-            else
-            {
-                sb.Append("\n[color=#9BD1FF]预计区间：[b]+").Append(minSum).Append('~').Append(maxSum).Append("[/b][/color]");
-            }
-        }
-        else
-        {
-            sb.Append("\n[color=#A9B6CE]等待服务器揭示点数[/color]");
-        }
-        if (playedAllOut >= 2)
-        {
-            sb.Append("\n[color=#FDE68A]注：三星双全力攻击仅生效 1 次 +50%[/color]");
-        }
-
         return sb.ToString();
     }
 
-    private void RenderSidePanel(FightWindow window, bool isAttacker, string ubbText)
+    private void RenderSidePanel(FightWindow window, bool isAttacker, BattleRole role, SideTracker tracker, int dice, bool isDodge)
     {
         _attachedWindow = window;
         GComponent panel = isAttacker ? _atkPanel : _defPanel;
-        GGraph bg = isAttacker ? _atkBg : _defBg;
-        GTextField label = isAttacker ? _atkLabel : _defLabel;
-        string lastText = isAttacker ? _atkLastText : _defLastText;
+        float width = Mathf.Clamp(window.width * 0.22f, 264f, 340f);
 
-        if (panel == null || panel.isDisposed || panel.parent != window || bg == null || label == null || label.isDisposed)
+        if (panel == null || panel.isDisposed || panel.parent != window)
         {
             RemoveSidePanel(isAttacker);
             panel = new GComponent
@@ -574,6 +745,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                 touchable = !_locked,
                 opaque = !_locked,
                 draggable = !_locked,
+                sortingOrder = 9500,
             };
             panel.SetPivot(0f, 0f, false);
             bool capturedIsAttacker = isAttacker;
@@ -590,51 +762,308 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             {
                 CommitSideDrag(capturedIsAttacker);
             });
-
-            bg = new GGraph { touchable = false };
-            panel.AddChild(bg);
-
-            label = new GTextField
-            {
-                name = isAttacker ? "XINGSHU_BattleCardPointsLabel_Atk" : "XINGSHU_BattleCardPointsLabel_Def",
-                touchable = false,
-                autoSize = AutoSizeType.Height,
-                align = AlignType.Left,
-                UBBEnabled = true,
-                stroke = 1.2f,
-                strokeColor = new Color(0f, 0f, 0f, 0.9f),
-            };
-            var tf = label.textFormat;
-            tf.size = Application.isMobilePlatform ? 24 : 20;
-            tf.lineSpacing = 5;
-            tf.color = new Color(0.95f, 0.97f, 1f, 1f);
-            label.textFormat = tf;
-            panel.AddChild(label);
             window.AddChild(panel);
-
-            if (isAttacker) { _atkPanel = panel; _atkBg = bg; _atkLabel = label; }
-            else { _defPanel = panel; _defBg = bg; _defLabel = label; }
-            lastText = "";
+            if (isAttacker) { _atkPanel = panel; _atkLastSig = ""; }
+            else { _defPanel = panel; _defLastSig = ""; }
         }
 
-        float width = Mathf.Clamp(window.width * 0.21f, 240f, 340f);
-        label.SetSize(width - 24f, label.height);
-        label.SetXY(12f, 10f);
-        if (lastText != ubbText)
+        string sig = BuildSideSignature(role, tracker, isAttacker, dice, isDodge, width);
+        string lastSig = isAttacker ? _atkLastSig : _defLastSig;
+        if (sig != lastSig)
         {
-            label.text = ubbText;
-            if (isAttacker) _atkLastText = ubbText;
-            else _defLastText = ubbText;
+            if (isAttacker) _atkLastSig = sig;
+            else _defLastSig = sig;
+            RebuildSidePanelVisuals(panel, role, tracker, isAttacker, dice, isDodge, width, out float totalHeight);
+            if (isAttacker) { _atkWidth = width; _atkHeight = totalHeight; }
+            else { _defWidth = width; _defHeight = totalHeight; }
+            panel.SetSize(width, totalHeight);
         }
 
-        float height = label.height + 20f;
-        if (isAttacker) { _atkWidth = width; _atkHeight = height; }
-        else { _defWidth = width; _defHeight = height; }
-
-        panel.SetSize(width, height);
-        bg.DrawRoundRect(width, height, new Color(0.055f, 0.068f, 0.11f, 0.86f), new[] { 10f, 10f, 10f, 10f });
         RefreshSideInteraction(panel);
         RefreshSideTransform(isAttacker);
+    }
+
+    private void RebuildSidePanelVisuals(
+        GComponent panel,
+        BattleRole role,
+        SideTracker tracker,
+        bool isAttacker,
+        int dice,
+        bool isDodge,
+        float width,
+        out float totalHeight)
+    {
+        panel.RemoveChildren(0, -1, true);
+
+        bool hasRevealed = role.CardCombatBonus != null && role.CardCombatBonus.Count > 0;
+        int revealedSum = 0;
+        int estMinSum = 0;
+        int estMaxSum = 0;
+        int allOutCount = 0;
+
+        if (hasRevealed)
+        {
+            for (int i = 0; i < role.CardCombatBonus.Count; i++)
+            {
+                var cb = role.CardCombatBonus[i];
+                revealedSum += cb.CardBonus;
+                string cname = ResolveCardNameById(cb.CardId, i + 1);
+                if (cname.IndexOf("全力攻击", StringComparison.OrdinalIgnoreCase) >= 0) allOutCount++;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < tracker.Played.Count; i++)
+            {
+                var rec = tracker.Played[i];
+                estMinSum += rec.MinDelta;
+                estMaxSum += rec.MaxDelta;
+                if (!string.IsNullOrEmpty(rec.Name) && rec.Name.IndexOf("全力攻击", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    allOutCount++;
+                }
+            }
+        }
+
+        ComputeNarrowedRange(role, tracker, isAttacker, out int narrowedMin, out int narrowedMax);
+
+        int baseStat = isAttacker
+            ? (role.InitAtk > 0 ? role.InitAtk : role.Atk)
+            : (role.InitDef > 0 ? role.InitDef : role.Def);
+        int currentStat = isAttacker ? role.Atk : role.Def;
+        int playedCount = hasRevealed
+            ? role.CardCombatBonus.Count
+            : Math.Max(tracker.Played.Count, role.UseCards != null ? role.UseCards.Count : 0);
+
+        string headerText = BattleCardPointsMath.FormatCombatHeader(
+            isAttacker,
+            isDodge,
+            !_locked,
+            baseStat,
+            currentStat,
+            dice,
+            narrowedMin,
+            narrowedMax,
+            playedCount,
+            hasRevealed,
+            revealedSum,
+            estMinSum,
+            estMaxSum,
+            allOutCount);
+
+        var headerLabel = new GTextField
+        {
+            name = "HeaderLabel",
+            touchable = false,
+            autoSize = AutoSizeType.Height,
+            align = AlignType.Left,
+            UBBEnabled = true,
+            stroke = 1.2f,
+            strokeColor = new Color(0f, 0f, 0f, 0.9f),
+        };
+        var tf = headerLabel.textFormat;
+        tf.size = Application.isMobilePlatform ? 20 : 17;
+        tf.lineSpacing = 4;
+        tf.color = new Color(0.95f, 0.97f, 1f, 1f);
+        headerLabel.textFormat = tf;
+        headerLabel.SetSize(width - 24f, 0f);
+        headerLabel.SetXY(12f, 9f);
+        headerLabel.text = headerText;
+
+        float headerHeight = Mathf.Max(46f, headerLabel.textHeight + 18f);
+        var headerBg = new GGraph { touchable = false };
+        headerBg.SetSize(width, headerHeight);
+        headerBg.DrawRoundRect(width, headerHeight, new Color(0.055f, 0.07f, 0.115f, 0.88f), new[] { 10f, 10f, 10f, 10f });
+        panel.AddChild(headerBg);
+
+        var accentBar = new GGraph { touchable = false };
+        accentBar.SetXY(0f, 8f);
+        accentBar.DrawRoundRect(4f, Mathf.Max(16f, headerHeight - 16f),
+            isAttacker ? new Color(1f, 0.45f, 0.62f, 0.95f) : new Color(0.35f, 0.78f, 1f, 0.95f),
+            new[] { 2f, 2f, 2f, 2f });
+        panel.AddChild(accentBar);
+        panel.AddChild(headerLabel);
+
+        totalHeight = headerHeight;
+        if (playedCount <= 0)
+        {
+            return;
+        }
+
+        int perRow = Math.Max(1, (int)((width + MiniCardGap) / (MiniCardW + MiniCardGap)));
+        float cardsStartY = headerHeight + 8f + BadgeHeadroom;
+        float rowStride = MiniCardH + BadgeHeadroom + 8f;
+
+        for (int i = 0; i < playedCount; i++)
+        {
+            int cardId = 0;
+            int? revealedBonus = null;
+            int estMin = 0;
+            int estMax = 0;
+            string fallbackName = "已出牌";
+
+            if (hasRevealed)
+            {
+                var cb = role.CardCombatBonus[i];
+                cardId = cb.CardId;
+                revealedBonus = cb.CardBonus;
+                fallbackName = ResolveCardNameById(cardId, i + 1);
+            }
+            else if (i < tracker.Played.Count)
+            {
+                var rec = tracker.Played[i];
+                cardId = rec.CardId;
+                estMin = rec.MinDelta;
+                estMax = rec.MaxDelta;
+                fallbackName = rec.Name;
+            }
+            else if (role.UseCards != null && i < role.UseCards.Count)
+            {
+                var cfg = ResolveCardConfig(role.PlayerId, role.UseCards[i]);
+                if (cfg != null)
+                {
+                    cardId = cfg.Id;
+                    fallbackName = ResolveCardName(cfg, i + 1);
+                }
+            }
+
+            string badgeText = BattleCardPointsMath.FormatCardPointBadge(revealedBonus, estMin, estMax);
+            GComponent cardNode = CreatePlayedCardVisual(cardId, fallbackName, badgeText, role.PlayerId, isAttacker, revealedBonus.HasValue);
+
+            int rowIndex = i / perRow;
+            int colIndex = i % perRow;
+            int itemsInRow = Math.Min(perRow, playedCount - rowIndex * perRow);
+            float rowWidth = itemsInRow * MiniCardW + (itemsInRow - 1) * MiniCardGap;
+            float x = (width - rowWidth) * 0.5f + colIndex * (MiniCardW + MiniCardGap);
+            float y = cardsStartY + rowIndex * rowStride;
+            cardNode.SetXY(x, y);
+            panel.AddChild(cardNode);
+        }
+
+        int rowCount = (playedCount + perRow - 1) / perRow;
+        totalHeight = cardsStartY + (rowCount - 1) * rowStride + MiniCardH + 8f;
+    }
+
+    private static GComponent CreatePlayedCardVisual(
+        int cardId,
+        string fallbackName,
+        string badgeText,
+        long playerId,
+        bool isAttacker,
+        bool isConfirmed)
+    {
+        var holder = new GComponent { touchable = false };
+        holder.SetSize(MiniCardW, MiniCardH);
+
+        CardInfoConfigure cfg = null;
+        if (cardId > 0)
+        {
+            try { cfg = cardId.GetCardConfigure(); } catch { }
+        }
+
+        string displayName = fallbackName;
+        if (cfg != null && cfg.NameID > 0)
+        {
+            try
+            {
+                string local = cfg.NameID.GetLocal(UIStringType.Card);
+                if (!string.IsNullOrEmpty(local)) displayName = local;
+            }
+            catch { }
+        }
+        displayName = HandCardDock.PlainCardText(displayName);
+
+        Color borderColor = isAttacker
+            ? new Color(1f, 0.45f, 0.56f, 0.96f)
+            : new Color(0.36f, 0.80f, 1f, 0.96f);
+        var cardBg = new GGraph { touchable = false };
+        cardBg.SetSize(MiniCardW, MiniCardH);
+        cardBg.DrawRect(MiniCardW, MiniCardH, 2, borderColor, new Color(0.09f, 0.10f, 0.16f, 0.95f));
+        holder.AddChild(cardBg);
+
+        var artCandidates = new List<string>();
+        try
+        {
+            if (cfg != null)
+            {
+                TrackedPlayerHand handRef = null;
+                if (HandCardDisplayManager.PlayerHands != null)
+                {
+                    HandCardDisplayManager.PlayerHands.TryGetValue(playerId, out handRef);
+                }
+                bool isSelf = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                    && SimpleSingletonProvider<GameLogicManager>.inst?.account != null
+                    && SimpleSingletonProvider<GameLogicManager>.inst.account.IsSelf(playerId);
+                artCandidates = HandCardDisplayManager.GetCardImageCandidates(cfg, handRef, isSelf, out _, out _);
+            }
+            if (artCandidates.Count == 0 && cardId > 0
+                && XingShu.Cards.CardRegistryGenerated.TryGetCard(cardId, out var reg)
+                && !string.IsNullOrEmpty(reg.ImageKey))
+            {
+                artCandidates.Add(reg.ImageKey);
+            }
+        }
+        catch { }
+
+        if (artCandidates.Count > 0)
+        {
+            var art = new GImage { touchable = false };
+            art.SetXY(2f, 2f);
+            art.SetSize(MiniCardW - 4f, MiniCardH - 4f);
+            holder.AddChild(art);
+            HandCardDisplayManager.SafeLoadCardTexture(artCandidates, art, holder);
+        }
+
+        float barH = 22f;
+        var nameBar = new GGraph { touchable = false };
+        nameBar.SetXY(2f, MiniCardH - barH - 2f);
+        nameBar.DrawRect(MiniCardW - 4f, barH, 0, Color.clear, new Color(0.04f, 0.05f, 0.09f, 0.88f));
+        holder.AddChild(nameBar);
+
+        var nameField = new GTextField
+        {
+            touchable = false,
+            autoSize = AutoSizeType.None,
+            align = AlignType.Center,
+            verticalAlign = VertAlignType.Middle,
+            stroke = 1.2f,
+            strokeColor = Color.black,
+        };
+        var ntf = nameField.textFormat;
+        ntf.size = 13;
+        ntf.bold = true;
+        ntf.color = Color.white;
+        nameField.textFormat = ntf;
+        nameField.SetSize(MiniCardW - 6f, barH);
+        nameField.SetXY(3f, MiniCardH - barH - 2f);
+        nameField.text = displayName;
+        holder.AddChild(nameField);
+
+        string badgeColor = isConfirmed
+            ? (isAttacker ? "#FF5C6C" : "#52B8FF")
+            : "#FDE68A";
+        var badge = new GTextField
+        {
+            name = "PointBadge",
+            touchable = false,
+            autoSize = AutoSizeType.None,
+            align = AlignType.Center,
+            verticalAlign = VertAlignType.Middle,
+            UBBEnabled = true,
+            stroke = 2f,
+            strokeColor = new Color(0.04f, 0.05f, 0.09f, 0.98f),
+        };
+        var btf = badge.textFormat;
+        btf.bold = true;
+        btf.size = isConfirmed ? (Application.isMobilePlatform ? 25 : 23) : (Application.isMobilePlatform ? 18 : 16);
+        btf.color = Color.white;
+        badge.textFormat = btf;
+        badge.SetSize(MiniCardW + 12f, BadgeHeadroom);
+        badge.SetXY(-6f, -BadgeHeadroom + 2f);
+        badge.text = "[color=" + badgeColor + "][b]" + badgeText + "[/b][/color]";
+        holder.AddChild(badge);
+
+        return holder;
     }
 
     private void RefreshSideInteraction(GComponent panel)
@@ -731,18 +1160,14 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             _draggingAtk = false;
             if (_atkPanel != null && !_atkPanel.isDisposed) _atkPanel.Dispose();
             _atkPanel = null;
-            _atkBg = null;
-            _atkLabel = null;
-            _atkLastText = "";
+            _atkLastSig = "";
         }
         else
         {
             _draggingDef = false;
             if (_defPanel != null && !_defPanel.isDisposed) _defPanel.Dispose();
             _defPanel = null;
-            _defBg = null;
-            _defLabel = null;
-            _defLastText = "";
+            _defLastSig = "";
         }
     }
 
@@ -761,6 +1186,9 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         _battleId = 0L;
         _attackerId = 0L;
         _defenderId = 0L;
+        _observedAtkDice = -1;
+        _observedDefDice = -1;
+        _observedDefDodge = false;
     }
 
     private void ClearAll()
@@ -771,6 +1199,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
 
     private void OnDestroy()
     {
+        UnhookDiceRpc();
         ClearAll();
         if (_instance == this) _instance = null;
     }
