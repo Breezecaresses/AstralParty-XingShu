@@ -25,9 +25,9 @@ namespace XingShu.Runtime
         public const string LogFileName = "xingshu_runtime_lifecycle.log";
         public const string LegacyLogFileName = "xingshu_runtime_lifecycle.log";
 #if XINGSHU_ANDROID_PREVIEW
-        public const string RuntimeVersion = "1.0.0-android-preview8.72";
+        public const string RuntimeVersion = "1.0.0-android-preview8.73";
 #elif XINGSHU_MODULAR_LAUNCHER
-        public const string RuntimeVersion = "1.0.0-game-ui-r8.69";
+        public const string RuntimeVersion = "1.0.0-game-ui-r8.70";
 #else
         public const string RuntimeVersion = "1.0.0-game-ui-r8.62";
 #endif
@@ -82,6 +82,8 @@ namespace XingShu.Runtime
                     XingShuRuntime.Utilities.LazyHelperRuntime.Install(targetHost);
                 if (LauncherModules.CanLoad(nameof(XingShuRuntime.Utilities.HandCardOrganizerRuntime)))
                     XingShuRuntime.Utilities.HandCardOrganizerRuntime.Install(targetHost);
+                if (LauncherModules.CanLoad(nameof(XingShuRuntime.Targeting.MonsterTargetRuntime)))
+                    XingShuRuntime.Targeting.EventMonsterSpawnRuntime.Install(targetHost);
                 if (LauncherModules.CanLoad(nameof(XingShuRuntime.Utilities.MegathSkillDamageHint))
                     || LauncherModules.CanLoad(nameof(XingShuRuntime.Utilities.BattleStatsOverlay)))
                     XingShuRuntime.MatchPort.MatchProtocolObserver.Install(targetHost);
