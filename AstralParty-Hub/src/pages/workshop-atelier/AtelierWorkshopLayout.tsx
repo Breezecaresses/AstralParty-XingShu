@@ -52,7 +52,7 @@ import './atelier.css';
 
 const LAUNCHER_RUNTIME_CDN_BASE =
   'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
-const FALLBACK_DESKTOP_TAG = 'v0.2.6';
+const FALLBACK_DESKTOP_TAG = 'v0.2.7';
 const FALLBACK_ANDROID_TAG = 'v0.2.13';
 const SAFE_RELEASE_TAG_RE = /^v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z]+)*$/;
 const DESKTOP_GITHUB_RELEASES_URL =

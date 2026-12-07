@@ -53,9 +53,22 @@ const PAGE_SIZE_OPTIONS = [12, 24, 48] as const;
 const FORMAT_OPTIONS = [
   { id: 'all', labelZh: '全部格式', labelEn: 'All Formats' },
   { id: 'xspkg', labelZh: '.xspkg 扩展包', labelEn: '.xspkg Package' },
+  { id: 'native_config', labelZh: '独立 Mod (免框架)', labelEn: 'Standalone (No Core)' },
   { id: 'bundle_mod', labelZh: 'Bundle 替换', labelEn: 'Bundle Mod' },
   { id: 'external_archive', labelZh: '外部整包', labelEn: 'External Archive' },
 ];
+
+const CORE_MANIFEST_BASE =
+  'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
+const FALLBACK_PC_CORE_LABEL = 'r8.71';
+const FALLBACK_ANDROID_CORE_LABEL = 'preview8.74';
+
+function formatShortCoreTag(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const s = raw.trim();
+  const m = s.match(/(r\d+\.\d+|preview\d+\.\d+)$/i);
+  return m ? m[1] : fallback;
+}
 
 function parseTimeMs(val?: string | null): number {
   if (!val) return 0;
@@ -98,8 +111,44 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [failedPreviews, setFailedPreviews] = useState<Record<string, boolean>>({});
+  const [coreLabels, setCoreLabels] = useState<{ pc: string; android: string }>({
+    pc: FALLBACK_PC_CORE_LABEL,
+    android: FALLBACK_ANDROID_CORE_LABEL,
+  });
   const hasItemsRef = useRef(allItems.length > 0);
   hasItemsRef.current = allItems.length > 0;
+
+  useEffect(() => {
+    let active = true;
+    const loadCoreLabel = async (file: string, fallback: string): Promise<string> => {
+      try {
+        const res = await fetch(`${CORE_MANIFEST_BASE}/${file}?t=${Math.floor(Date.now() / 60000)}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) return fallback;
+        const data = (await res.json()) as { runtimeVersion?: unknown };
+        return formatShortCoreTag(data?.runtimeVersion, fallback);
+      } catch {
+        return fallback;
+      }
+    };
+    void Promise.all([
+      loadCoreLabel('core-manifest.json', FALLBACK_PC_CORE_LABEL),
+      loadCoreLabel('android-core-manifest.json', FALLBACK_ANDROID_CORE_LABEL),
+    ]).then(([pc, android]) => {
+      if (active) setCoreLabels({ pc, android });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const officialModuleCount = useMemo(() => {
+    const count = allItems.filter(
+      (item) => item.id.startsWith('xingshu.launcher.') || Boolean(item.isOfficialSeed),
+    ).length;
+    return count > 0 ? count : 20;
+  }, [allItems]);
 
   // Explorer filters synced cleanly with query params
   const categoryParam = (searchParams.get('category') || 'all') as WorkshopCategory;
@@ -428,7 +477,11 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
           </div>
         )}
         <span className="at-art-corner atelier-tnum">
-          {isOfficial ? 'OFFICIAL .XSPKG' : item.categoryLabel}
+          {isOfficial
+            ? item.installKind === 'native_config'
+              ? 'OFFICIAL NATIVE'
+              : 'OFFICIAL .XSPKG'
+            : item.categoryLabel}
         </span>
       </div>
     );
@@ -453,7 +506,7 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               {zh ? '吉星派对' : 'Astral Party'}{' '}
               <strong className="atelier-tnum">v3.3.0</strong> ·{' '}
               {zh ? '资源' : 'Res'} <span className="atelier-tnum">160</span> ·{' '}
-              {zh ? '核心' : 'Core'} <strong className="atelier-tnum">r8.65 / preview8.68</strong>
+              {zh ? '核心' : 'Core'} <strong className="atelier-tnum">{coreLabels.pc} / {coreLabels.android}</strong>
             </span>
           </div>
 
@@ -466,8 +519,8 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
 
           <p className="at-hero-lead">
             {zh
-              ? '汇聚 18 项官方可插拔模块与社区立绘、全卡面汉化、全曲库 BGM 整合包。无需离开大厅即可直接点选游戏表情包表态，支持多版本详情浏览与 SHA-256 核验直装。'
-              : 'Explore curated .xspkg optimization modules, card packs, character skins, and voice mods with live lobby sticker reactions and SHA-256 verification.'}
+              ? `汇聚 ${officialModuleCount} 项官方可插拔模块（含免框架原版立绘反和谐）与社区立绘、全卡面汉化、全曲库 BGM 整合包。无需离开大厅即可直接点选游戏表情包表态，支持多版本详情浏览与 SHA-256 核验直装。`
+              : `Explore ${officialModuleCount} official modules (including framework-free original artwork), card packs, character skins, and voice mods with live lobby sticker reactions and SHA-256 verification.`}
           </p>
 
           <div className="at-hero-ctas">
@@ -516,7 +569,7 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               <span>{zh ? '线上实时收录模组' : 'Live Workshop Mods'}</span>
             </div>
             <div className="at-stat-item is-rose">
-              <strong className="atelier-tnum">18 项</strong>
+              <strong className="atelier-tnum">{officialModuleCount} 项</strong>
               <span>{zh ? '官方清单动态热更模块' : 'Official Dynamic Modules'}</span>
             </div>
             <div className="at-stat-item">
@@ -602,7 +655,12 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                         <span className={`at-deck-kicker ${toneCls}`}>{mod.categoryLabel}</span>
                         <span className="atelier-tnum" style={{ fontSize: 12, color: 'var(--at-ink-muted)' }}>
-                          v{mod.version || '1.0.0'} · {formatModBytes(mod.sizeBytes)}
+                          v{mod.version || '1.0.0'}
+                          {mod.sizeBytes > 0
+                            ? ` · ${formatModBytes(mod.sizeBytes)}`
+                            : mod.installKind === 'native_config'
+                              ? zh ? ' · 免框架原生' : ' · Native'
+                              : ''}
                           {badge ? ` · ${badge}` : ''}
                         </span>
                       </div>
@@ -723,13 +781,13 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
         <article className="at-pillar-card is-lead">
           <div className="at-pillar-num">
             <span>PILLAR · 01</span>
-            <span className="at-pillar-spec-tag is-rose">{zh ? '.xspkg 规格' : '.xspkg Spec'}</span>
+            <span className="at-pillar-spec-tag is-rose">{zh ? '.xspkg / 免框架' : '.xspkg / Native'}</span>
           </div>
-          <h3>{zh ? '18 项现行官方模块动态下发' : '18 Official Dynamic Modules'}</h3>
+          <h3>{zh ? `${officialModuleCount} 项现行官方模块动态下发` : `${officialModuleCount} Official Dynamic Modules`}</h3>
           <p>
             {zh
-              ? '支持局内手牌监视、信用分安全守护、说人话防御提示与懒人助手等热更新辅助模块，无需重打包客户端，零侵入不改游戏平衡。'
-              : 'Hot-updatable official runtime modules across PC and Android launchers without repacking the client.'}
+              ? '支持局内手牌监视、信用分安全守护、说人话防御提示、懒人助手与免框架原版立绘反和谐（解锁设置内直播模式）等热更新辅助模块，零侵入不改游戏平衡。'
+              : 'Hot-updatable official runtime modules and framework-free original artwork switch across PC and Android launchers without repacking the client.'}
           </p>
           <div className="at-pillar-chips">
             <span className="at-pillar-chip">{zh ? '局内手牌实时推算' : 'Live Hand Monitor'}</span>
@@ -765,7 +823,7 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
 
       <div className="at-quick-cats">
         {[
-          { id: 'optimization', label: zh ? '功能优化 (.xspkg)' : 'Optimizations', icon: Sparkles, bg: 'var(--at-cobalt-soft)', fg: 'var(--at-cobalt)' },
+          { id: 'optimization', label: zh ? '功能优化 (官方模块)' : 'Optimizations', icon: Sparkles, bg: 'var(--at-cobalt-soft)', fg: 'var(--at-cobalt)' },
           { id: 'skin', label: zh ? '角色皮肤' : 'Character Skins', icon: Blocks, bg: 'var(--at-rose-soft)', fg: 'var(--at-rose)' },
           { id: 'card', label: zh ? '卡牌替换' : 'Card Replacers', icon: Layers, bg: 'var(--at-gold-soft)', fg: 'var(--at-gold)' },
           { id: 'voice_vfx', label: zh ? '语音 · 特效' : 'Voice & VFX', icon: Volume2, bg: 'var(--at-mint-soft)', fg: 'var(--at-mint)' },
@@ -980,6 +1038,8 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               const platLabel = hasPc && hasMobile ? 'PC · PE' : hasMobile ? (zh ? '安卓 PE' : 'Android PE') : (zh ? 'PC 专享' : 'PC Only');
               const dateLabel = formatDateLabel(item as ModWithDates, zh);
               const isXspkg = item.installKind === 'xspkg';
+              const isNativeConfig = item.installKind === 'native_config';
+              const isOfficialMod = isXspkg || isNativeConfig || item.id.startsWith('xingshu.launcher.');
 
               return (
                 <article
@@ -994,12 +1054,18 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
                   >
                     {renderArtworkStage(item, 'is-card')}
                     <div className="at-cover-badges">
-                      <span className={`at-badge ${isXspkg ? 'is-official' : 'is-bundle'}`}>
-                        {isXspkg ? (zh ? '官方模块' : 'Official') : (item.categoryLabel || installKindLabel(item.installKind))}
+                      <span className={`at-badge ${isOfficialMod ? 'is-official' : 'is-bundle'}`}>
+                        {isOfficialMod ? (zh ? '官方模块' : 'Official') : (item.categoryLabel || installKindLabel(item.installKind))}
                       </span>
                       <span className="at-badge is-verified atelier-tnum">
                         <Check size={11} strokeWidth={2.6} />
-                        <span>{isXspkg ? (zh ? 'SHA-256 核验' : 'SHA-256') : item.version ? `v${item.version}` : 'Verified'}</span>
+                        <span>
+                          {isNativeConfig
+                            ? zh ? '免框架原生' : 'No Core'
+                            : isXspkg
+                              ? zh ? 'SHA-256 核验' : 'SHA-256'
+                              : item.version ? `v${item.version}` : 'Verified'}
+                        </span>
                       </span>
                     </div>
                     <div className="at-cover-bottom-bar">
@@ -1074,7 +1140,14 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
 
                       <div className="at-mod-stats-line">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span className="atelier-tnum">{item.downloads ?? 0} {zh ? '下载' : 'DLs'} · {formatModBytes(item.sizeBytes)}</span>
+                          <span className="atelier-tnum">
+                            {item.downloads ?? 0} {zh ? '下载' : 'DLs'}
+                            {item.sizeBytes > 0
+                              ? ` · ${formatModBytes(item.sizeBytes)}`
+                              : isNativeConfig
+                                ? zh ? ' · 免框架原生' : ' · Native'
+                                : ''}
+                          </span>
                         </div>
                         <Link to={modUrl} className="at-mod-action-btn">
                           <span>{zh ? '查看详情' : 'Details'}</span>

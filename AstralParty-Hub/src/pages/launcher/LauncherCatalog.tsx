@@ -2441,8 +2441,8 @@ export function LauncherMods() {
                   <span className="pcl-atelier-dot" />
                   <span>
                     {zh
-                      ? `吉星派对 v3.3.0 · 资源 160 · ${officialModules.length} 项官方模块`
-                      : `Astral Party v3.3.0 · Res 160 · ${officialModules.length} Official Modules`}
+                      ? `吉星派对 v3.3.0 · 资源 160 · ${officialCount} 项官方模块`
+                      : `Astral Party v3.3.0 · Res 160 · ${officialCount} Official Modules`}
                   </span>
                 </div>
                 <h2 className="pcl-atelier-title">
@@ -2464,7 +2464,7 @@ export function LauncherMods() {
                     <span>{zh ? '可用模组' : 'Mods'}</span>
                   </div>
                   <div>
-                    <strong>{officialModules.length}</strong>
+                    <strong>{officialCount}</strong>
                     <span>{zh ? '官方模块' : 'Official'}</span>
                   </div>
                   <div>

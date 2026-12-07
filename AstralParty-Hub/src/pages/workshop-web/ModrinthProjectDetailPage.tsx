@@ -1110,6 +1110,11 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                 <span>{zh ? '前往下载' : 'Download'}</span>
               </a>
             )
+          ) : item.installKind === 'native_config' ? (
+            <Link to="/?download=1" className="mr-btn-emerald mr-btn-lg">
+              <Download size={16} />
+              <span>{zh ? '在双端启动器中开启' : 'Enable in Launcher'}</span>
+            </Link>
           ) : (
             <button type="button" className="mr-btn-outline mr-btn-lg" onClick={() => setTab('versions')}>
               <Download size={16} />
