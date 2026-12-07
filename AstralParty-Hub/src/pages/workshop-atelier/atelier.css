@@ -402,7 +402,8 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
   color: var(--at-ink);
 }
 
-.at-nav-link.is-active {
+.at-nav-link.is-active,
+.at-nav-trigger.is-active {
   color: var(--at-ink);
   background: var(--at-surface);
   border-color: var(--at-border);
@@ -413,8 +414,56 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
 .at-topbar-actions {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   flex-shrink: 0;
+}
+
+.at-utility-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--at-well);
+  border: 1px solid var(--at-border);
+}
+
+.at-utility-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--at-ink-secondary);
+  display: inline-grid;
+  place-items: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.16s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.at-utility-btn:hover {
+  color: var(--at-ink);
+  background: var(--at-surface);
+  border-color: var(--at-border);
+}
+
+.at-utility-btn.is-on {
+  color: var(--at-cobalt);
+  background: var(--at-cobalt-soft);
+  border-color: color-mix(in srgb, var(--at-cobalt) 28%, transparent);
+}
+
+@media (max-width: 1120px) {
+  .at-brand-badge,
+  .at-brand-title .at-brand-sub {
+    display: none;
+  }
+  .at-nav-link,
+  .at-nav-trigger {
+    padding: 0 10px;
+    font-size: 12.4px;
+  }
 }
 
 .at-icon-pill {

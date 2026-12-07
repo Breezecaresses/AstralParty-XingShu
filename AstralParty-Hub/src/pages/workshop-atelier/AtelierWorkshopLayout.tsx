@@ -377,10 +377,43 @@ export const AtelierWorkshopLayout: React.FC = () => {
                   <span>{zh ? '概览' : 'Overview'}</span>
                 </NavLink>
 
+                <NavLink
+                  to="/extensions/mods"
+                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
+                >
+                  <Compass size={14} />
+                  <span>{zh ? '模组' : 'Mods'}</span>
+                </NavLink>
+
+                <NavLink
+                  to="/stats"
+                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
+                >
+                  <BarChart3 size={14} />
+                  <span>{zh ? '数据统计' : 'Stats'}</span>
+                </NavLink>
+
+                <NavLink
+                  to="/bot"
+                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
+                >
+                  <Bot size={14} />
+                  <span>{zh ? '星枢 Bot' : 'Bot'}</span>
+                </NavLink>
+
+                <button
+                  type="button"
+                  className="at-nav-trigger"
+                  onClick={() => setLauncherModalOpen(true)}
+                >
+                  <Download size={14} />
+                  <span>{zh ? '启动器' : 'App'}</span>
+                </button>
+
                 <div className="at-menu-wrap">
                   <button
                     type="button"
-                    className="at-nav-trigger"
+                    className={`at-nav-trigger ${pathname.includes('plugin-guide') ? 'is-active' : ''}`}
                     aria-expanded={discoverOpen}
                     onClick={() => {
                       setDiscoverOpen((v) => !v);
@@ -388,17 +421,12 @@ export const AtelierWorkshopLayout: React.FC = () => {
                       setAccountOpen(false);
                     }}
                   >
-                    <Compass size={14} />
-                    <span>{zh ? '发现内容' : 'Discover'}</span>
+                    <span>{zh ? '更多' : 'More'}</span>
                     <ChevronDown size={13} />
                   </button>
 
                   {discoverOpen && (
                     <div className="at-dropdown is-left" role="menu">
-                      <Link to="/extensions/mods" className="at-dropdown-item" role="menuitem">
-                        <Compass size={15} />
-                        <span>{zh ? '全部模组' : 'All Mods'}</span>
-                      </Link>
                       <Link to="/extensions/mods?category=optimization" className="at-dropdown-item" role="menuitem">
                         <Sparkles size={15} />
                         <span>{zh ? '功能优化 (.xspkg)' : 'Optimization (.xspkg)'}</span>
@@ -415,14 +443,7 @@ export const AtelierWorkshopLayout: React.FC = () => {
                         <Layers size={15} />
                         <span>{zh ? '语音 · 特效' : 'Voice & VFX'}</span>
                       </Link>
-                      <Link to="/bot" className="at-dropdown-item" role="menuitem">
-                        <Bot size={15} />
-                        <span>{zh ? '星枢 QQ Bot 指令教程' : 'XingShu Bot Guide'}</span>
-                      </Link>
-                      <Link to="/stats" className="at-dropdown-item" role="menuitem">
-                        <BarChart3 size={15} />
-                        <span>{zh ? '全库对局与角色数据统计' : 'Match & Hero Stats'}</span>
-                      </Link>
+                      <div className="at-dropdown-sep" />
                       <Link to="/extensions/plugin-guide" className="at-dropdown-item" role="menuitem">
                         <BookOpen size={15} />
                         <span>{zh ? '外部优化 Mod 接入指南' : 'Plugin SDK Guide'}</span>
@@ -430,83 +451,62 @@ export const AtelierWorkshopLayout: React.FC = () => {
                     </div>
                   )}
                 </div>
-
-                <NavLink
-                  to="/extensions/mods"
-                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
-                >
-                  <span>{zh ? '模组列表' : 'Mods'}</span>
-                </NavLink>
-
-                <button
-                  type="button"
-                  className="at-nav-trigger"
-                  onClick={() => setLauncherModalOpen(true)}
-                >
-                  <Download size={14} />
-                  <span>{zh ? '获取启动器' : 'Get App'}</span>
-                </button>
-
-                <NavLink
-                  to="/stats"
-                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
-                >
-                  <BarChart3 size={14} />
-                  <span>{zh ? '数据统计' : 'Stats'}</span>
-                </NavLink>
-
-                <NavLink
-                  to="/bot"
-                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
-                >
-                  <Bot size={14} />
-                  <span>{zh ? '星枢 Bot' : 'Bot Docs'}</span>
-                </NavLink>
-
-                <NavLink
-                  to="/extensions/plugin-guide"
-                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
-                >
-                  <BookOpen size={14} />
-                  <span>{zh ? '接入指南' : 'Plugin API'}</span>
-                </NavLink>
               </nav>
             </div>
 
             <div className="at-topbar-actions">
-              <a
-                href={PROJECT_SOURCE}
-                target="_blank"
-                rel="noreferrer"
-                className="at-icon-pill is-icon-only"
-                title={zh ? '打开 GitHub 开源仓库' : 'Open GitHub Repository'}
-                aria-label="GitHub"
-                data-cursor="action"
-              >
-                <GitHubMark size={15} />
-              </a>
+              <div className="at-utility-group" role="group" aria-label={zh ? '工具与显示设置' : 'Utilities'}>
+                <a
+                  href={PROJECT_SOURCE}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="at-utility-btn"
+                  title={zh ? '打开 GitHub 开源仓库' : 'Open GitHub Repository'}
+                  aria-label="GitHub"
+                  data-cursor="action"
+                >
+                  <GitHubMark size={15} />
+                </a>
 
-              <button
-                type="button"
-                className={`at-icon-pill ${fxEnabled ? 'is-on' : ''}`}
-                onClick={toggleFx}
-                title={zh ? '切换动态背景与星轨鼠标特效' : 'Toggle Background & Cursor FX'}
-                data-cursor="action"
-              >
-                <Sparkles size={13} />
-                <span>{fxEnabled ? (zh ? '星轨动效' : 'FX On') : zh ? '静态' : 'Static'}</span>
-              </button>
+                <button
+                  type="button"
+                  className={`at-utility-btn ${fxEnabled ? 'is-on' : ''}`}
+                  onClick={toggleFx}
+                  title={
+                    fxEnabled
+                      ? zh
+                        ? '星轨动效：已开启（点击切换静态模式）'
+                        : 'FX: On (Click for Static)'
+                      : zh
+                        ? '星轨动效：已关闭（点击开启）'
+                        : 'FX: Off (Click to Enable)'
+                  }
+                  aria-label={zh ? '切换星轨动效' : 'Toggle FX'}
+                  aria-pressed={fxEnabled}
+                  data-cursor="action"
+                >
+                  <Sparkles size={14} />
+                </button>
 
-              <button
-                type="button"
-                className="at-icon-pill"
-                onClick={toggleTheme}
-                title={zh ? '切换晨光瓷白 / 暮夜星绒主题' : 'Toggle Light / Twilight Theme'}
-                data-cursor="action"
-              >
-                {theme === 'light' ? <Moon size={13} /> : <Sun size={13} />}
-                <span>{theme === 'light' ? (zh ? '暮夜' : 'Dark') : zh ? '晨光' : 'Light'}</span>
-              </button>
+                <button
+                  type="button"
+                  className="at-utility-btn"
+                  onClick={toggleTheme}
+                  title={
+                    theme === 'light'
+                      ? zh
+                        ? '切换为暮夜星绒深色主题'
+                        : 'Switch to Twilight Dark Theme'
+                      : zh
+                        ? '切换为晨光瓷白浅色主题'
+                        : 'Switch to Morning Light Theme'
+                  }
+                  aria-label={zh ? '切换昼夜主题' : 'Toggle Theme'}
+                  data-cursor="action"
+                >
+                  {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+                </button>
+              </div>
 
               <div className="at-menu-wrap">
                 <button
