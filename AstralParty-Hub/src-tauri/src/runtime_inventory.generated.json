@@ -790,5 +790,29 @@
     "version": "1.0.0-game-ui-r8.69",
     "sha256": "fbd4e783383aef6d3f2a33624235df50e98f4cdbdbdc2708197eefec13ffdc33",
     "bundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\111661d4da79135f6d1fdadbc1140b74\\__data"
+  },
+  {
+    "platform": "STEAM_CN",
+    "version": "1.0.0-game-ui-r8.70",
+    "sha256": "7cc344a64495e3d4a5ff5b11e0e36fbed30f7b4ea4dbc0afdbb0709d8626ce5a",
+    "bundleRelativePath": "AstralParty_CN_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\74ec34421f662150b01741f232d7497c\\__data"
+  },
+  {
+    "platform": "TAPTAP",
+    "version": "1.0.0-game-ui-r8.70",
+    "sha256": "f31f676594ac10b139b2be5a147a0d84aae43e1c5787aea99de994725077e593",
+    "bundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\f468bb754fee0362b0d1074e74e7e885\\__data"
+  },
+  {
+    "platform": "BILIBILI",
+    "version": "1.0.0-game-ui-r8.70",
+    "sha256": "8440deeb87b4e7125af0758facffef9be61a5fcdcad412abf94b83a2d974e95e",
+    "bundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\21b07f52b18434b20781372324ee459f\\__data"
+  },
+  {
+    "platform": "WEGAME",
+    "version": "1.0.0-game-ui-r8.70",
+    "sha256": "d3efe1c226f06b121111f90be3606f56f72d4279714b13fb5bafbea9238d1083",
+    "bundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\111661d4da79135f6d1fdadbc1140b74\\__data"
   }
 ]
