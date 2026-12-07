@@ -50,16 +50,34 @@ import { AtelierFxCanvas, type AtelierThemeMode } from './AtelierFxCanvas';
 import '../workshop-web/modrinth.css';
 import './atelier.css';
 
-const DESKTOP_CDN_SETUP_URL =
-  'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.2.3/XingShu_Hub_0.2.3_x64-setup.exe';
-const DESKTOP_CDN_ZIP_URL =
-  'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.2.3/XingShu_Desktop_0.2.3.zip';
-const ANDROID_CDN_APK_URL =
-  'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.2.9/XingShu_Android_0.2.9.apk';
+const LAUNCHER_RUNTIME_CDN_BASE =
+  'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
+const FALLBACK_DESKTOP_TAG = 'v0.2.6';
+const FALLBACK_ANDROID_TAG = 'v0.2.13';
+const SAFE_RELEASE_TAG_RE = /^v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z]+)*$/;
 const DESKTOP_GITHUB_RELEASES_URL =
   'https://github.com/Breezecaresses/AstralParty-XingShu/releases';
 const ANDROID_GITHUB_RELEASES_URL =
   'https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases';
+
+function buildDesktopCdnUrls(tag: string) {
+  const safeTag = SAFE_RELEASE_TAG_RE.test(tag) ? tag : FALLBACK_DESKTOP_TAG;
+  const ver = safeTag.replace(/^v/i, '');
+  return {
+    tag: safeTag,
+    setupUrl: `${LAUNCHER_RUNTIME_CDN_BASE}/desktop-releases/${safeTag}/XingShu_Hub_${ver}_x64-setup.exe`,
+    zipUrl: `${LAUNCHER_RUNTIME_CDN_BASE}/desktop-releases/${safeTag}/XingShu_Desktop_${ver}.zip`,
+  };
+}
+
+function buildAndroidCdnUrls(tag: string) {
+  const safeTag = SAFE_RELEASE_TAG_RE.test(tag) ? tag : FALLBACK_ANDROID_TAG;
+  const ver = safeTag.replace(/^v/i, '');
+  return {
+    tag: safeTag,
+    apkUrl: `${LAUNCHER_RUNTIME_CDN_BASE}/android-releases/${safeTag}/XingShu_Android_${ver}.apk`,
+  };
+}
 const CONTACT_QQ_GROUPS = [
   { id: 'qq1', labelZh: 'QQ 群 1', labelEn: 'QQ Group 1', value: '1080908767' },
   { id: 'qq2', labelZh: 'QQ 群 2', labelEn: 'QQ Group 2', value: '1022045661' },
@@ -142,6 +160,37 @@ export const AtelierWorkshopLayout: React.FC = () => {
   });
 
   const [launcherModalOpen, setLauncherModalOpen] = useState(false);
+  const [desktopReleaseTag, setDesktopReleaseTag] = useState(FALLBACK_DESKTOP_TAG);
+  const [androidReleaseTag, setAndroidReleaseTag] = useState(FALLBACK_ANDROID_TAG);
+  const desktopRelease = buildDesktopCdnUrls(desktopReleaseTag);
+  const androidRelease = buildAndroidCdnUrls(androidReleaseTag);
+
+  useEffect(() => {
+    let active = true;
+    const loadTag = async (channel: 'desktop-releases' | 'android-releases') => {
+      try {
+        const res = await fetch(`${LAUNCHER_RUNTIME_CDN_BASE}/${channel}/latest.json`, {
+          cache: 'no-cache',
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as { tag?: unknown };
+        const tag = typeof data?.tag === 'string' ? data.tag.trim() : '';
+        return SAFE_RELEASE_TAG_RE.test(tag) ? tag : null;
+      } catch {
+        return null;
+      }
+    };
+    void Promise.all([loadTag('desktop-releases'), loadTag('android-releases')]).then(
+      ([dTag, aTag]) => {
+        if (!active) return;
+        if (dTag) setDesktopReleaseTag(dTag);
+        if (aTag) setAndroidReleaseTag(aTag);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [launcherModalOpen]);
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -222,6 +271,10 @@ export const AtelierWorkshopLayout: React.FC = () => {
     setPublishOpen(false);
     setAccountOpen(false);
     setSwitchSubOpen(false);
+    const params = new URLSearchParams(search);
+    if (params.get('download') === '1' || params.get('launcher') === '1') {
+      setLauncherModalOpen(true);
+    }
   }, [pathname, search]);
 
   useEffect(() => {
@@ -767,10 +820,10 @@ export const AtelierWorkshopLayout: React.FC = () => {
               <a href={DESKTOP_GITHUB_RELEASES_URL} target="_blank" rel="noreferrer">
                 {zh ? 'GitHub 发布页' : 'GitHub Releases'}
               </a>
-              <a href={DESKTOP_CDN_SETUP_URL} target="_blank" rel="noreferrer">
+              <a href={desktopRelease.setupUrl} target="_blank" rel="noreferrer">
                 {zh ? '桌面端国内直链' : 'Desktop Direct Link'}
               </a>
-              <a href={ANDROID_CDN_APK_URL} target="_blank" rel="noreferrer">
+              <a href={androidRelease.apkUrl} target="_blank" rel="noreferrer">
                 {zh ? '安卓端国内直链' : 'Android APK Link'}
               </a>
             </div>
@@ -877,16 +930,16 @@ export const AtelierWorkshopLayout: React.FC = () => {
                 </p>
                 <div className="at-launcher-grid">
                   <div className="at-launcher-card">
-                    <span className="at-badge is-official" style={{ alignSelf: 'flex-start' }}>Windows · v0.2.3</span>
+                    <span className="at-badge is-official" style={{ alignSelf: 'flex-start' }}>Windows · {desktopRelease.tag}</span>
                     <h4>{zh ? '星枢桌面 Hub' : 'XingShu Desktop Hub'}</h4>
                     <p>
                       {zh
-                        ? '支持 Steam 国服、TapTap、哔哩哔哩、WeGame 四渠道及本地网桥一键装模组。'
-                        : 'Supports Steam CN, TapTap, Bilibili, WeGame and one-click mod bridge.'}
+                        ? '支持 Steam 国服、TapTap、哔哩哔哩、WeGame 四渠道，内置 20 项官方独立模块（含免框架原版立绘反和谐）。'
+                        : 'Supports Steam CN, TapTap, Bilibili, WeGame and 20 official standalone modules (including framework-free original artwork).'}
                     </p>
                     <div className="at-launcher-actions">
                       <a
-                        href={DESKTOP_CDN_SETUP_URL}
+                        href={desktopRelease.setupUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="at-btn-rose"
@@ -897,7 +950,7 @@ export const AtelierWorkshopLayout: React.FC = () => {
                         <ExternalLink size={12} />
                       </a>
                       <a
-                        href={DESKTOP_CDN_ZIP_URL}
+                        href={desktopRelease.zipUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="at-icon-pill"
@@ -920,16 +973,16 @@ export const AtelierWorkshopLayout: React.FC = () => {
                     </div>
                   </div>
                   <div className="at-launcher-card">
-                    <span className="at-badge" style={{ alignSelf: 'flex-start', color: 'var(--at-mint)' }}>Android · v0.2.9</span>
+                    <span className="at-badge" style={{ alignSelf: 'flex-start', color: 'var(--at-mint)' }}>Android · {androidRelease.tag}</span>
                     <h4>{zh ? '星枢安卓启动器' : 'XingShu Android'}</h4>
                     <p>
                       {zh
-                        ? '支持 Root、本机无线调试与 Shizuku，远端清单动态同步官方功能模块。'
-                        : 'Supports Root, Wireless ADB and Shizuku with dynamic module sync.'}
+                        ? '支持 Root、本机无线调试（内置分屏图文指引）与 Shizuku，20 项官方模块与免框架反和谐一键开关。'
+                        : 'Supports Root, Wireless ADB (built-in split-screen guide) and Shizuku with 20 official modules.'}
                     </p>
                     <div className="at-launcher-actions">
                       <a
-                        href={ANDROID_CDN_APK_URL}
+                        href={androidRelease.apkUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="at-btn-rose"
