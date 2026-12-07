@@ -38,6 +38,10 @@ mod credit_proxy;
 #[cfg(feature = "web-ui")]
 pub mod launcher;
 #[cfg(feature = "web-ui")]
+pub mod setting_fui_patcher;
+#[cfg(feature = "web-ui")]
+pub mod native_anti_censor;
+#[cfg(feature = "web-ui")]
 pub mod in_game_room;
 #[cfg(feature = "web-ui")]
 pub mod customize;
@@ -471,6 +475,8 @@ pub fn run() {
             launcher::launcher_install_all_official_mods,
             launcher::launcher_uninstall_all_official_mods,
             launcher::launcher_open_mods_dir,
+            native_anti_censor::launcher_get_native_anti_censor,
+            native_anti_censor::launcher_set_native_anti_censor,
             in_game_room::in_game_room_state,
             in_game_room::in_game_room_create,
             in_game_room::in_game_room_modify,

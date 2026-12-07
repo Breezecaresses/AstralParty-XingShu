@@ -860,7 +860,11 @@ pub async fn launcher_start(installation_id: String, center: State<'_, Extension
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub(crate) struct ModuleDefinition { id: String, name: String, description: String }
+pub(crate) struct ModuleDefinition {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) description: String,
+}
 
 impl ModuleDefinition {
     fn package_id(&self) -> String { format!("xingshu.launcher.{}", self.id) }
@@ -928,14 +932,24 @@ fn modules() -> HubResult<Vec<ModuleDefinition>> {
 }
 
 pub(crate) fn current_modules() -> HubResult<Vec<ModuleDefinition>> {
-    modules()
+    let mut list = modules()?;
+    let native_def = crate::native_anti_censor::module_definition();
+    if !list.iter().any(|item| item.id == native_def.id) {
+        list.push(native_def);
+    }
+    Ok(list)
 }
 
 pub(crate) fn is_known_module(id: &str) -> bool {
-    modules().is_ok_and(|items| items.iter().any(|item| item.id == id))
+    id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID
+        || modules().is_ok_and(|items| items.iter().any(|item| item.id == id))
 }
 
 pub(crate) fn installed_module_state(game: &GameInstallation, id: &str) -> HubResult<&'static str> {
+    if id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID {
+        let status = crate::native_anti_censor::status_for_game(game);
+        return Ok(if status.enabled { "enabled" } else { "disabled" });
+    }
     let module = modules()?.into_iter().find(|module| module.id == id)
         .ok_or_else(|| error("MOD_UNKNOWN", "没有这个模组。"))?;
     let (root, _) = canonical_game(game)?;
@@ -968,6 +982,11 @@ pub(crate) fn snapshot_modules_for_game(
         };
         states.insert(module.id, st);
     }
+    let anti = crate::native_anti_censor::status_for_game(game);
+    states.insert(
+        crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID.to_string(),
+        if anti.enabled { "enabled" } else { "disabled" },
+    );
     Ok((ready, states))
 }
 
@@ -1001,7 +1020,7 @@ pub async fn launcher_mods(installation_id: Option<String>, center: State<'_, Ex
         });
         let repo = crate::storage::repositories::ExtensionRepository::new(db);
         let all_defs = modules_from_bundle(&bundle)?;
-        let rows = all_defs.into_iter().map(|definition| {
+        let mut rows = all_defs.into_iter().map(|definition| {
             let (active, is_disabled) = location.as_ref()
                 .and_then(|(root, _)| definition.paths(root).ok())
                 .map(|(active, disabled)| (definition.matches_file(&active), definition.matches_file(&disabled)))
@@ -1018,6 +1037,17 @@ pub async fn launcher_mods(installation_id: Option<String>, center: State<'_, Ex
                 available,
             })
         }).collect::<HubResult<Vec<_>>>()?;
+        let native_def = crate::native_anti_censor::module_definition();
+        if !rows.iter().any(|r| r.definition.id == native_def.id) {
+            let native_status = game.as_ref().map(crate::native_anti_censor::status_for_game);
+            rows.push(LauncherModRow {
+                definition: native_def,
+                installed: native_status.as_ref().is_some_and(|s| s.enabled),
+                disabled: false,
+                managed: true,
+                available: native_status.as_ref().map_or(true, |s| s.supported),
+            });
+        }
         Ok(LauncherMods { modules: rows, ready })
     }).await.map_err(|_| error("MOD_CATALOG", "模组状态读取未完成。"))?
 }
@@ -1230,10 +1260,18 @@ fn uninstall_official_module_sync(
 pub async fn launcher_change_mod(installation_id: String, mod_id: String, install: bool,
     center: State<'_, ExtensionCenter>, app: tauri::AppHandle) -> HubResult<()> {
     use tauri::Manager;
-    let bundle = resolve_core_manifest(false).await?;
     let _guard = INSTALLATION_CHANGE.lock().await;
     let db = center.db.clone();
     let game = extension_center::get_game(&db, &installation_id)?;
+    if mod_id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID {
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            crate::native_anti_censor::set_for_game(&game, install)
+        })
+        .await
+        .map_err(|_| error("MOD_INSTALL", "原生反和谐切换未完成。"))??;
+        return Ok(());
+    }
+    let bundle = resolve_core_manifest(false).await?;
     let module = modules_from_bundle(&bundle)?.into_iter().find(|m| m.id == mod_id).ok_or_else(|| error("MOD_UNKNOWN", "没有这个模组。"))?;
     let pkg_id = module.package_id();
     let archive = if install {
@@ -1309,6 +1347,14 @@ pub(crate) async fn toggle_module_for_game(
     enabled: bool,
 ) -> HubResult<&'static str> {
     let _guard = INSTALLATION_CHANGE.lock().await;
+    if mod_id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID {
+        let status = tauri::async_runtime::spawn_blocking(move || {
+            crate::native_anti_censor::set_for_game(&game, enabled)
+        })
+        .await
+        .map_err(|_| error("MOD_TOGGLE", "原生反和谐切换未完成。"))??;
+        return Ok(if status.enabled { "enabled" } else { "disabled" });
+    }
     let module = modules()?
         .into_iter()
         .find(|m| m.id == mod_id)
@@ -1379,7 +1425,10 @@ pub async fn launcher_install_all_official_mods(
     }
 
     let all_modules = modules_from_bundle(&bundle)?;
-    let total_count = all_modules.len();
+    let include_native = !all_modules
+        .iter()
+        .any(|m| m.id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID);
+    let total_count = all_modules.len() + usize::from(include_native);
     let mut installed_count = 0usize;
     let mut enabled_count = 0usize;
     let mut skipped_count = 0usize;
@@ -1446,6 +1495,34 @@ pub async fn launcher_install_all_official_mods(
         }
     }
 
+    if include_native {
+        let game_native = game.clone();
+        crate::workshop::emit_mod_progress(
+            &app,
+            batch_key,
+            "installing",
+            total_count as u64,
+            total_count as u64,
+            98,
+            format!("正在处理 ({total_count}/{total_count})：原版立绘反和谐"),
+        );
+        let outcome = tauri::async_runtime::spawn_blocking(move || -> HubResult<&'static str> {
+            let current = crate::native_anti_censor::status_for_game(&game_native);
+            if !current.supported || current.enabled {
+                return Ok("skipped");
+            }
+            let _ = crate::native_anti_censor::set_for_game(&game_native, true)?;
+            Ok("enabled")
+        })
+        .await
+        .map_err(|_| error("MOD_INSTALL", "原生反和谐开启未完成。"))??;
+        if outcome == "enabled" {
+            enabled_count += 1;
+        } else {
+            skipped_count += 1;
+        }
+    }
+
     crate::workshop::emit_mod_progress(
         &app,
         batch_key,
@@ -1479,7 +1556,10 @@ pub async fn launcher_uninstall_all_official_mods(
     let game = extension_center::get_game(&db, &installation_id)?;
     let bundle = resolve_core_manifest(false).await?;
     let all_modules = modules_from_bundle(&bundle)?;
-    let total_count = all_modules.len();
+    let include_native = !all_modules
+        .iter()
+        .any(|m| m.id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID);
+    let total_count = all_modules.len() + usize::from(include_native);
 
     let (removed_count, skipped_count) = tauri::async_runtime::spawn_blocking(move || -> HubResult<(usize, usize)> {
         let (_, exe) = canonical_game(&game)?;
@@ -1499,6 +1579,15 @@ pub async fn launcher_uninstall_all_official_mods(
                 format!("正在卸载 ({ordinal}/{total_count})：{}", module.name),
             );
             if uninstall_official_module_sync(&db, &game, &module, true)? {
+                removed += 1;
+            } else {
+                skipped += 1;
+            }
+        }
+        if include_native {
+            let current = crate::native_anti_censor::status_for_game(&game);
+            if current.supported && !current.native_default_uncensored && current.enabled {
+                let _ = crate::native_anti_censor::set_for_game(&game, false)?;
                 removed += 1;
             } else {
                 skipped += 1;

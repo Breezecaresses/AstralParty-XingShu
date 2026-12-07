@@ -25,9 +25,9 @@ namespace XingShu.Runtime
         public const string LogFileName = "xingshu_runtime_lifecycle.log";
         public const string LegacyLogFileName = "xingshu_runtime_lifecycle.log";
 #if XINGSHU_ANDROID_PREVIEW
-        public const string RuntimeVersion = "1.0.0-android-preview8.73";
+        public const string RuntimeVersion = "1.0.0-android-preview8.74";
 #elif XINGSHU_MODULAR_LAUNCHER
-        public const string RuntimeVersion = "1.0.0-game-ui-r8.70";
+        public const string RuntimeVersion = "1.0.0-game-ui-r8.71";
 #else
         public const string RuntimeVersion = "1.0.0-game-ui-r8.62";
 #endif
@@ -134,7 +134,6 @@ namespace XingShu.Runtime
 
             try
             {
-                XingShuRuntime.Utilities.NativeArtworkSettings.Reset();
                 XingShuBridgeClient.Instance.OnHandshakeComplete -= OnBridgeHandshakeComplete;
             }
             catch { }
@@ -322,8 +321,6 @@ namespace XingShu.Runtime
             NativeRoomController.Tick();
             // 1. 场景切换即时感知与事件驱动
             CheckSceneTransition();
-            XingShuRuntime.Utilities.OriginalArtworkService.Instance.Tick();
-            XingShuRuntime.Utilities.NativeArtworkSettings.Tick();
             GameLibraryExporter.Tick();
 
             // Retry at a bounded rate even when the desktop bridge is unavailable.

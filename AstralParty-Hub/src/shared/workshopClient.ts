@@ -181,6 +181,8 @@ export function installKindLabel(kind: string): string {
   switch (kind) {
     case 'xspkg':
       return '.xspkg 扩展包';
+    case 'native_config':
+      return '独立 Mod · 免框架';
     case 'bundle_mod':
       return 'Bundle 替换';
     case 'external_archive':

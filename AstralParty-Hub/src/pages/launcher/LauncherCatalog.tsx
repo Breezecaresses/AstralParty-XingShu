@@ -366,6 +366,7 @@ interface UnifiedModItem {
   canToggle: boolean;
   canLocalOfficialToggle: boolean;
   canDirectWorkshopInstall: boolean;
+  isFrameworkFreeNative?: boolean;
   hasUpdate: boolean;
   installedVersion?: string;
 }
@@ -450,6 +451,17 @@ export function LauncherMods() {
   const [error, setError] = useState('');
   const [conflictRetryItem, setConflictRetryItem] = useState<UnifiedModItem | null>(null);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(null);
+  const [nativeAntiCensor, setNativeAntiCensor] = useState<{
+    platform: string;
+    mode: string;
+    supported: boolean;
+    enabled: boolean;
+    fileExists: boolean;
+    filePath: string;
+    requiresCore: boolean;
+    nativeDefaultUncensored: boolean;
+  } | null>(null);
+  const [antiCensorBusy, setAntiCensorBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [detailFull, setDetailFull] = useState<WorkshopModItem | null>(null);
@@ -473,7 +485,22 @@ export function LauncherMods() {
       installationId
         ? api.listDroppedMods(installationId)
         : Promise.resolve([] as DroppedModRecord[]),
-    ]).then(([modCat, diskRes, localList, droppedList]) => {
+      isTauriRuntime()
+        ? invoke<{
+            platform: string;
+            mode: string;
+            supported: boolean;
+            enabled: boolean;
+            fileExists: boolean;
+            filePath: string;
+            requiresCore: boolean;
+            nativeDefaultUncensored: boolean;
+          }>('launcher_get_native_anti_censor', {
+            installationId: installationId || null,
+            platform: target.channel || null,
+          })
+        : Promise.resolve(null),
+    ]).then(([modCat, diskRes, localList, droppedList, antiCensorRes]) => {
       if (!active) return;
       const states = localList.status === 'fulfilled' ? localList.value.filter((entry) => entry.canRestore) : [];
       setCatalog(modCat.status === 'fulfilled' ? modCat.value : undefined);
@@ -483,12 +510,15 @@ export function LauncherMods() {
         ...states.filter((state) => state.source !== 'library'),
       ].map((entry) => [entry.modId, entry])));
       setDroppedRecords(droppedList.status === 'fulfilled' ? droppedList.value : []);
+      if (antiCensorRes.status === 'fulfilled') {
+        setNativeAntiCensor(antiCensorRes.value);
+      }
       setCurrentInst(installationId);
       const failure = [modCat, diskRes, localList, droppedList].find((result) => result.status === 'rejected');
       if (failure?.status === 'rejected') setError(errorMessage(failure.reason));
     });
     return () => { active = false; };
-  }, [installationId, revision]);
+  }, [installationId, target.channel, revision]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -705,12 +735,87 @@ export function LauncherMods() {
         available: localReady && catalog?.modules?.some((m) => m.available) ? true : false,
       });
     }
+    if (!seenSlugs.has('original-artwork')) {
+      seenSlugs.add('original-artwork');
+      modules.push({
+        id: 'original-artwork',
+        name: zh ? '原版立绘反和谐' : 'Original Artwork (Anti-Censor)',
+        description: zh
+          ? '不依赖星枢核心框架，直接读写游戏原生配置（Temp/bootstrap.apc / SaveFile.es3）；在外面开启后，纯净启动游戏即自动显示原版立绘与卡牌。'
+          : 'Writes native game config (Temp/bootstrap.apc / SaveFile.es3) directly without installing the XingShu core plugin; takes effect automatically on launch.',
+        installed: Boolean(nativeAntiCensor?.enabled),
+        managed: true,
+        available: Boolean(nativeAntiCensor?.supported ?? true),
+      });
+    }
     for (const mod of modules) {
       const wsId = `xingshu.launcher.${mod.id}`;
       const ws = wsMap.get(wsId);
       mergedWorkshopIds.add(wsId);
       const localState = states[wsId];
       const visual = getLauncherModuleMeta(mod.id);
+      if (mod.id === 'original-artwork') {
+        const isNativeEnabled = nativeAntiCensor ? Boolean(nativeAntiCensor.enabled) : Boolean(mod.installed);
+        const isNativeSupported = nativeAntiCensor ? Boolean(nativeAntiCensor.supported) : true;
+        const isSteamNative = nativeAntiCensor?.mode === 'steam_native' || target.channel.startsWith('STEAM');
+        const nativeDesc = isSteamNative
+          ? zh
+            ? 'Steam 渠道默认即为原版立绘，不依赖星枢核心框架，直接同步游戏原生配置（Temp/SaveFile.es3），在外面开启即可自动生效。'
+            : 'Steam defaults to original artwork. Syncs native SaveFile.es3 directly without requiring the XingShu core plugin.'
+          : zh
+            ? '不依赖星枢核心框架，直接读写游戏原生配置（Temp/bootstrap.apc）并解锁设置内官方「直播模式」开关；开启后纯净启动游戏即可自动反和谐且局内随时切换。'
+            : 'Writes native game config (Temp/bootstrap.apc) and unlocks the official in-game Live Mode switch without installing the XingShu core plugin.';
+        list.push({
+          key: wsId,
+          sourceKind: 'official',
+          officialMod: {
+            ...mod,
+            installed: isNativeEnabled,
+            disabled: false,
+            managed: true,
+            available: isNativeSupported,
+          },
+          workshopItem: ws,
+          localState: undefined,
+          id: wsId,
+          slug: mod.id,
+          name: zh ? '原版立绘反和谐' : 'Original Artwork (Anti-Censor)',
+          author: ws?.author || (zh ? '星枢官方' : 'XingShu Official'),
+          category: 'optimization',
+          categoryLabel: zh ? '功能优化' : 'Optimization',
+          installKind: 'native_config',
+          description: nativeDesc,
+          tags: [
+            zh ? visual.groupZh : visual.groupEn,
+            zh ? '免框架' : 'No Core',
+            zh ? '官方模块' : 'Official',
+            isSteamNative ? 'SaveFile.es3' : 'bootstrap.apc',
+          ],
+          platforms: ['STEAM_CN', 'TAPTAP', 'BILIBILI', 'WEGAME', 'ANDROID_CN'],
+          version: ws?.version || '1.0.0',
+          versionCount: ws?.versionCount ?? 1,
+          platformLabels: ws?.platformLabels,
+          versions: ws?.versions,
+          sizeBytes: 0,
+          sha256: '',
+          targets: [isSteamNative ? 'Temp/SaveFile.es3' : 'Temp/bootstrap.apc'],
+          targetInfo: nativeAntiCensor?.filePath || (isSteamNative ? 'Temp/SaveFile.es3' : 'Temp/bootstrap.apc'),
+          previewUrl: ws?.previewUrl || null,
+          externalUrl: ws?.externalUrl || null,
+          downloadUrl: null,
+          downloadable: false,
+          installed: isNativeEnabled,
+          downloaded: false,
+          enabled: isNativeEnabled,
+          disabled: false,
+          canToggle: isTauriRuntime() && isNativeSupported,
+          canLocalOfficialToggle: false,
+          canDirectWorkshopInstall: false,
+          isFrameworkFreeNative: true,
+          hasUpdate: false,
+        });
+        continue;
+      }
       const isDisabled = Boolean(mod.disabled) || localState?.phase === 'disabled';
       const isInstalled = mod.installed || Boolean(localState?.canRestore);
       const isEnabled = mod.installed ? !mod.disabled : localState?.phase === 'installed';
@@ -850,7 +955,7 @@ export function LauncherMods() {
     }
 
     return list;
-  }, [catalog?.modules, droppedRecords, localReady, localStates, target.selected, workshopItems, zh]);
+  }, [catalog?.modules, droppedRecords, localReady, localStates, nativeAntiCensor, target.channel, target.selected, workshopItems, zh]);
 
   const detailItem = unifiedItems.find((item) => item.key === detailKey);
   const detailWsId = detailItem?.workshopItem?.id || '';
@@ -1101,7 +1206,42 @@ export function LauncherMods() {
     }
   };
 
+  const handleToggleNativeAntiCensor = async (nextEnabled: boolean) => {
+    if (!isTauriRuntime() || antiCensorBusy || busyRef.current || pendingKey) return;
+    setAntiCensorBusy(true);
+    setPendingKey('xingshu.launcher.original-artwork');
+    setError('');
+    try {
+      const updated = await invoke<NonNullable<typeof nativeAntiCensor>>('launcher_set_native_anti_censor', {
+        installationId: installationId || null,
+        platform: target.channel || null,
+        enabled: nextEnabled,
+      });
+      setNativeAntiCensor(updated);
+      setNotice({
+        kind: 'success',
+        text: updated.enabled
+          ? zh
+            ? '已开启「原版立绘反和谐」并解锁游戏设置内的官方「直播模式」开关（不依赖星枢核心，重进游戏即自动生效）。'
+            : 'Original Artwork Anti-Censorship and official Live Mode switch enabled (takes effect on launch).'
+          : zh
+            ? '已关闭「原版立绘反和谐」（已无损还原游戏原生配置与设置界面，重进游戏生效）。'
+            : 'Original Artwork Anti-Censorship disabled.',
+      });
+      setRevision((v) => v + 1);
+    } catch (issue) {
+      setNotice({ kind: 'error', text: errorMessage(issue) });
+    } finally {
+      setAntiCensorBusy(false);
+      setPendingKey('');
+    }
+  };
+
   const handleRemove = async (item: UnifiedModItem) => {
+    if (item.isFrameworkFreeNative) {
+      await handleToggleNativeAntiCensor(false);
+      return;
+    }
     if (!localReady || busyRef.current || pendingKey) return;
     busyRef.current = true;
     setPendingKey(item.key);
@@ -1132,6 +1272,10 @@ export function LauncherMods() {
   };
 
   const handleToggleMod = async (item: UnifiedModItem) => {
+    if (item.isFrameworkFreeNative) {
+      await handleToggleNativeAntiCensor(!item.enabled);
+      return;
+    }
     if (!localReady || busyRef.current || pendingKey || !item.canToggle) return;
     busyRef.current = true;
     const nextEnabled = !item.enabled;
@@ -1480,7 +1624,7 @@ export function LauncherMods() {
   };
 
   const renderToggleSwitch = (item: UnifiedModItem) => {
-    const isBusy = pendingKey === item.key || pendingKey === item.id;
+    const isBusy = pendingKey === item.key || pendingKey === item.id || (Boolean(item.isFrameworkFreeNative) && antiCensorBusy);
     if (item.canToggle) {
       return (
         <button
@@ -1489,15 +1633,32 @@ export function LauncherMods() {
           aria-checked={item.enabled}
           aria-label={item.name}
           className={`pcl-mod-switch ${item.enabled ? 'is-on' : 'is-off'}`}
-          disabled={Boolean(pendingKey) || !localReady}
-          onClick={() => void handleToggleMod(item)}
-          title={item.enabled ? (zh ? '点击停用此 Mod（保留本地缓存）' : 'Disable mod') : zh ? '点击一键启用此 Mod' : 'Enable mod'}
+          disabled={Boolean(pendingKey) || antiCensorBusy || (!item.isFrameworkFreeNative && !localReady)}
+          onClick={(e) => {
+            e.stopPropagation();
+            void handleToggleMod(item);
+          }}
+          title={
+            item.isFrameworkFreeNative
+              ? item.enabled
+                ? zh ? '点击关闭原版立绘反和谐（还原游戏原生配置）' : 'Disable native anti-censorship'
+                : zh ? '点击免框架开启原版立绘反和谐（直写游戏原生配置）' : 'Enable native anti-censorship without core plugin'
+              : item.enabled
+                ? zh ? '点击停用此 Mod（保留本地缓存）' : 'Disable mod'
+                : zh ? '点击一键启用此 Mod' : 'Enable mod'
+          }
         >
           <span className="pcl-mod-switch-track">
             <span className="pcl-mod-switch-thumb" />
           </span>
           <span className="pcl-mod-switch-text">
-            {isBusy ? (zh ? '切换中' : '…') : item.enabled ? (zh ? '已开启' : 'On') : item.installed ? (zh ? '已关闭' : 'Off') : (zh ? '启用' : 'Enable')}
+            {isBusy
+              ? zh ? '切换中' : '…'
+              : item.enabled
+                ? zh ? '已开启' : 'On'
+                : item.installed || item.isFrameworkFreeNative
+                  ? zh ? '已关闭' : 'Off'
+                  : zh ? '启用' : 'Enable'}
           </span>
         </button>
       );
@@ -1532,6 +1693,9 @@ export function LauncherMods() {
         : zh
           ? '安装中…'
           : 'Installing…';
+    if (item.isFrameworkFreeNative) {
+      return renderToggleSwitch(item);
+    }
     if (item.installed || item.downloaded) {
       const canRemove = Boolean(
         item.officialMod?.managed || item.localState?.canRestore || item.droppedRecord?.canRestore,
@@ -2514,7 +2678,7 @@ export function LauncherMods() {
                               />
                               <span>by {item.author}</span>
                             </span>
-                            <span className={`pcl-mod-kind-pill ${item.installKind === 'xspkg' ? 'is-xspkg' : ''}`}>
+                            <span className={`pcl-mod-kind-pill ${item.installKind === 'xspkg' || item.installKind === 'native_config' ? 'is-xspkg' : ''}`}>
                               {installKindLabel(item.installKind)}
                             </span>
                           </div>
@@ -2584,7 +2748,11 @@ export function LauncherMods() {
                           )}
                         </div>
                         <div className="pcl-mod-row-aside">
-                          {item.hasUpdate && item.canDirectWorkshopInstall ? (
+                          {item.isFrameworkFreeNative ? (
+                            <div onClick={(e) => e.stopPropagation()}>
+                              {renderToggleSwitch(item)}
+                            </div>
+                          ) : item.hasUpdate && item.canDirectWorkshopInstall ? (
                             <button
                               type="button"
                               className="btn btn-primary btn-sm pcl-tabular pcl-mod-update-cta"
@@ -2859,7 +3027,11 @@ export function LauncherMods() {
                   <div>
                     <small>{zh ? '资源体积' : 'Size'}</small>
                     <strong className="pcl-tabular">
-                      {detailItem.sizeBytes > 0 ? formatModBytes(detailItem.sizeBytes) : zh ? '本地内置包' : 'Built-in'}
+                      {detailItem.sizeBytes > 0
+                        ? formatModBytes(detailItem.sizeBytes)
+                        : detailItem.isFrameworkFreeNative
+                          ? zh ? '原生配置（免下载）' : 'Native Config'
+                          : zh ? '本地内置包' : 'Built-in'}
                     </strong>
                   </div>
                   <div>
