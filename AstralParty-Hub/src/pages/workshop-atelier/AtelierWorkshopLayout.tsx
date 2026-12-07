@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRightLeft,
+  BarChart3,
   Blocks,
   Bookmark,
   BookOpen,
@@ -418,6 +419,10 @@ export const AtelierWorkshopLayout: React.FC = () => {
                         <Bot size={15} />
                         <span>{zh ? '星枢 QQ Bot 指令教程' : 'XingShu Bot Guide'}</span>
                       </Link>
+                      <Link to="/stats" className="at-dropdown-item" role="menuitem">
+                        <BarChart3 size={15} />
+                        <span>{zh ? '全库对局与角色数据统计' : 'Match & Hero Stats'}</span>
+                      </Link>
                       <Link to="/extensions/plugin-guide" className="at-dropdown-item" role="menuitem">
                         <BookOpen size={15} />
                         <span>{zh ? '外部优化 Mod 接入指南' : 'Plugin SDK Guide'}</span>
@@ -441,6 +446,14 @@ export const AtelierWorkshopLayout: React.FC = () => {
                   <Download size={14} />
                   <span>{zh ? '获取启动器' : 'Get App'}</span>
                 </button>
+
+                <NavLink
+                  to="/stats"
+                  className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
+                >
+                  <BarChart3 size={14} />
+                  <span>{zh ? '数据统计' : 'Stats'}</span>
+                </NavLink>
 
                 <NavLink
                   to="/bot"
@@ -806,6 +819,7 @@ export const AtelierWorkshopLayout: React.FC = () => {
                 {zh ? '获取双端启动器' : 'XingShu Launchers'}
               </button>
               <Link to="/bot">{zh ? '星枢 QQ Bot 教程' : 'XingShu Bot Guide'}</Link>
+              <Link to="/stats">{zh ? '全库角色数据统计' : 'Match & Hero Stats'}</Link>
               <Link to="/extensions/plugin-guide">{zh ? '外部 Mod 接入指南' : 'Plugin SDK Guide'}</Link>
               <Link to="/extensions/creator">{zh ? '创作控制台' : 'Creator Studio'}</Link>
             </div>

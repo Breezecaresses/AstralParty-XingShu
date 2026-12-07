@@ -30,6 +30,7 @@ import { PluginSdkGuidePage } from '../pages/tools/PluginSdkGuidePage';
 import { AtelierBridgePage } from '../pages/workshop-atelier/AtelierWorkshopLayout';
 import { AtelierHomePage } from '../pages/workshop-atelier/AtelierHomePage';
 import { BotGuidePage } from '../pages/workshop-atelier/BotGuidePage';
+import { GameStatsPage } from '../pages/workshop-atelier/GameStatsPage';
 
 const desktopOnly = (element: ReactNode) =>
   isTauriRuntime() ? element : <Navigate to="/extensions/mods" replace />;
@@ -200,6 +201,14 @@ export const router = createBrowserRouter([
       {
         path: 'bot',
         element: <BotGuidePage />,
+      },
+      {
+        path: 'stats',
+        element: <GameStatsPage />,
+      },
+      {
+        path: 'data',
+        element: <Navigate to="/stats" replace />,
       },
       {
         path: 'bot-guide',
