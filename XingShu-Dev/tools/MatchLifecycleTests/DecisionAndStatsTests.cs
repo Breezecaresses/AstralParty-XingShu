@@ -271,12 +271,40 @@ class DecisionAndStatsTests
         Check(!noLiveLedger.Rows[1].ActualDamageReady && noLiveFrame.Players[0].Metrics[2] == "20" && noLiveFrame.Players[0].Metrics[9] == "—",
             "settlement without prior live HP observation leaves actual damage unavailable");
 
-        Check(CharacterEmoteRegistry.PickStaticEmote(101, 0).StartsWith("UT_Item_Emoji_101_") && CharacterEmoteRegistry.PickStaticEmote(307, 0) == "",
-            "static emote registry picks static emoji for regular heroes and skips preview heroes");
+        Check(CharacterEmoteRegistry.StaticCharacterCount >= 38
+            && CharacterEmoteRegistry.PickStaticEmote(101, 0).StartsWith("UT_Item_Emoji_101_")
+            && CharacterEmoteRegistry.PickStaticEmote(307, 0).StartsWith("UT_Item_Emoji_307_")
+            && CharacterEmoteRegistry.PickStaticEmote(308, 0).StartsWith("UT_Item_Emoji_308_")
+            && CharacterEmoteRegistry.PickStaticEmote(999999, 0) == "",
+            "static emote registry includes 307/308 released heroes and returns empty for unknown IDs");
+        // Verify dynamic runtime discovery + caching for future unindexed heroes
+        int providerCalls = 0;
+        CharacterEmoteRegistry.ClearRuntimeCache();
+        CharacterEmoteRegistry.RuntimeEmotesProvider = id =>
+        {
+            providerCalls++;
+            return id == 309 ? new[] { "UT_Item_Emoji_309_01", "UT_Item_Emoji_309_02" } : null;
+        };
+        try
+        {
+            string dyn1 = CharacterEmoteRegistry.PickStaticEmote(309, 0);
+            string dyn2 = CharacterEmoteRegistry.PickStaticEmote(309, 1);
+            var cands309 = CharacterEmoteRegistry.BuildAvatarCandidates(309, 0, "UT_AccountHeadShot_709309");
+            var cands307 = CharacterEmoteRegistry.BuildAvatarCandidates(307, 2, null);
+            Check(dyn1.StartsWith("UT_Item_Emoji_309_") && dyn2.StartsWith("UT_Item_Emoji_309_") && providerCalls == 1
+                && cands309.Count == 3 && cands309[2] == "UT_AccountHeadShot_709309"
+                && cands307.Count == 3 && cands307[0].StartsWith("UT_Item_Emoji_307_") && cands307[2] == "UT_AccountHeadShot_709307",
+                "dynamic runtime emote provider auto-discovers future heroes with caching and builds full avatar fallback chain");
+        }
+        finally
+        {
+            CharacterEmoteRegistry.RuntimeEmotesProvider = null;
+            CharacterEmoteRegistry.ClearRuntimeCache();
+        }
         ledger.Register(1, 0, "Alpha");
-        ledger.Rows[1].HeroId = 101;
+        ledger.Rows[1].HeroId = 307;
         var heroFrame = StatsWidgetPresenter.Build(ledger, new HashSet<long> { 1 }, true, DateTime.Now, "");
-        Check(heroFrame.Players[0].HeroId == 101, "presenter propagates HeroId to widget frame");
+        Check(heroFrame.Players[0].HeroId == 307, "presenter propagates HeroId (including 307) to widget frame");
         Console.WriteLine(count + " decision/statistics checks passed");
     }
 }

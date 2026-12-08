@@ -222,16 +222,11 @@ namespace XingShuRuntime.UI
             string head = player?.HeadUrl ?? "";
             if (head != _headUrl || heroId != _heroId)
             {
+                CharacterEmoteRuntimeBridge.EnsureInstalled();
                 _headUrl = head;
                 _heroId = heroId;
                 _avatar.texture = null;
-                var candidates = new List<string>(2);
-                if (heroId > 0)
-                {
-                    string emote = CharacterEmoteRegistry.PickStaticEmote(heroId, slot);
-                    if (!string.IsNullOrEmpty(emote)) candidates.Add(emote);
-                }
-                if (!string.IsNullOrEmpty(head)) candidates.Add(head);
+                var candidates = CharacterEmoteRegistry.BuildAvatarCandidates(heroId, slot, head);
                 _avatar.enabled = candidates.Count > 0;
                 _avatar.rectTransform.sizeDelta = new Vector2(_avatarSize, _avatarSize);
                 if (_avatar.enabled) XingShuDetailImages.Load(_avatar, candidates, 0, () => _headUrl == head && _heroId == heroId);

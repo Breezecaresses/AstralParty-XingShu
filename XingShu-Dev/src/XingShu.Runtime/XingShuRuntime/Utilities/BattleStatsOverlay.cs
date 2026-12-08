@@ -285,6 +285,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 
 	public static void Install(GameObject host)
 	{
+		XingShu.Cards.CharacterEmoteRuntimeBridge.EnsureInstalled();
 		if (!(host == null))
 		{
 			if (host.GetComponent<BattleStatsOverlay>() == null)
@@ -318,6 +319,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 	private void Awake()
 	{
 		Instance = this;
+		XingShu.Cards.CharacterEmoteRuntimeBridge.EnsureInstalled();
 		_enabled = XingShuConfigService.GetBool(XingShuConfigKeys.MatchObserveEnabled, XingShuConfigKeys.MatchObserveEnabledDefault);
 		_userWantsWidget = XingShuConfigService.GetBool(XingShuConfigKeys.StatsWidgetAutoShow, XingShuConfigKeys.StatsWidgetAutoShowDefault);
 		XingShuOverlayInput.Register(this, () => Instance != null && Instance._isWidgetShowing && HasActiveBattleContext, () => (!WidgetReady) ? XingShuOverlayInput.ScaledRect(_windowRect, XingShuMobileUIHelper.ScaleFactor) : _widget.WidgetBounds);
@@ -628,17 +630,16 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 				_ledger.Issue("重复身份/席位已排除");
 				continue;
 			}
-			string text = "未知角色";
 			int heroId = 0;
 			if (player.characterConfig != null)
 			{
 				heroId = player.characterConfig.Id;
-				text = CharacterHandle.GetCharacterName(player.characterConfig.Id, player.characterConfig.CharacterType);
 			}
 			if (heroId <= 0 && player.Hero != null)
 			{
 				heroId = player.Hero.HeroId;
 			}
+			string text = XingShu.Cards.CharacterEmoteRuntimeBridge.ResolveHeroName(player, heroId);
 			_ledger.Register(player.Id, player.Slot, player.GetNick());
 			var ledgerRow = _ledger.Rows[player.Id];
 			ledgerRow.Character = text;
@@ -646,7 +647,13 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 			// Hero.Round is not maintained by the client round notification.
 			ledgerRow.Turns = Math.Max(0, room.Round);
 			ledgerRow.Gold = Math.Max(0, player.Hero?.Gold ?? 0);
-			try { ledgerRow.HeadUrl = _battle.GetPlayerDataById(player.Id)?.GetCharacterHeadUrl(); } catch { }
+			string headUrl = null;
+			try { headUrl = _battle.GetPlayerDataById(player.Id)?.GetCharacterHeadUrl(); } catch { }
+			if (string.IsNullOrEmpty(headUrl) && heroId > 0)
+			{
+				headUrl = XingShu.Cards.CharacterEmoteRegistry.TryBuildCanonicalHeadShot(heroId);
+			}
+			ledgerRow.HeadUrl = headUrl;
 			_live.Add(player.Id);
 		}
 		if (_live.Count != 4)

@@ -277,6 +277,9 @@ namespace XingShuRuntime.Utilities
                 var subText = XingShuDetailLayout.Text(rowRt, "P" + (row + 1) + " · 未入局", 35f, 17f, 104f, 13f, 9);
                 subText.color = TextSubtleLight;
                 subText.verticalOverflow = VerticalWrapMode.Truncate;
+                subText.resizeTextForBestFit = true;
+                subText.resizeTextMinSize = 8;
+                subText.resizeTextMaxSize = 10;
                 _subs[row] = subText;
 
                 for (int c = 0; c < StatsWidgetMetricCatalog.Count; c++)
@@ -379,6 +382,7 @@ namespace XingShuRuntime.Utilities
 
         private void RefreshAvatar(int slot, StatsWidgetFrame.Player player)
         {
+            CharacterEmoteRuntimeBridge.EnsureInstalled();
             int heroId = player?.HeroId ?? 0;
             string head = player?.HeadUrl ?? "";
             if (head == _loadedHeads[slot] && heroId == _loadedHeroIds[slot]) return;
@@ -387,15 +391,9 @@ namespace XingShuRuntime.Utilities
             _loadedHeroIds[slot] = heroId;
             var avatar = _avatars[slot];
             avatar.texture = null;
+            avatar.rectTransform.sizeDelta = new Vector2(24f, 24f);
 
-            var candidates = new List<string>(2);
-            if (heroId > 0)
-            {
-                string emote = CharacterEmoteRegistry.PickStaticEmote(heroId, slot);
-                if (!string.IsNullOrEmpty(emote)) candidates.Add(emote);
-            }
-            if (!string.IsNullOrEmpty(head)) candidates.Add(head);
-
+            var candidates = CharacterEmoteRegistry.BuildAvatarCandidates(heroId, slot, head);
             avatar.enabled = candidates.Count > 0;
             if (avatar.enabled)
             {
