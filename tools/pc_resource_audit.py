@@ -113,10 +113,12 @@ def official_catalog(profile):
         raise ValueError('Official route/version mismatch')
     endpoint = urllib.parse.urlsplit(dispatch['sourceUrl'])
     prefix = f'/{route}/{version}/'
-    resource = endpoint.path[len(prefix):] if endpoint.path.startswith(prefix) else ''
+    subpath = endpoint.path[len(prefix):].strip('/') if endpoint.path.startswith(prefix) else ''
     if (endpoint.scheme not in ('http', 'https') or endpoint.netloc != 'serescn.feimogames.com' or
-            endpoint.query or endpoint.fragment or not re.fullmatch(r'[A-Za-z0-9_.-]+', resource)):
+            endpoint.query or endpoint.fragment or '..' in subpath or
+            not re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?', subpath)):
         raise ValueError('Unrecognized official resource location')
+    resource = subpath.split('/')[0]
     url = 'https://' + endpoint.netloc + endpoint.path + '/catalog_' + version + '.json'
     raw = get(url, 16 * 1024 * 1024)
     return resource, url, raw

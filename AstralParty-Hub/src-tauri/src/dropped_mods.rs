@@ -373,6 +373,18 @@ fn find_data_dirs(game: &GameInstallation, root: &Path) -> Vec<PathBuf> {
 }
 
 fn runtime_bundle_id_for_platform(platform: &str) -> Option<String> {
+    if let Some(id) = crate::extension_center::profiles()
+        .into_iter()
+        .find(|p| p["platformId"].as_str() == Some(platform))
+        .and_then(|p| {
+            p["bundleId"]
+                .as_str()
+                .filter(|s| is_hex32(s))
+                .map(|s| s.to_ascii_lowercase())
+        })
+    {
+        return Some(id);
+    }
     let runtimes: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("runtime_inventory.generated.json")).unwrap_or_default();
     runtimes
