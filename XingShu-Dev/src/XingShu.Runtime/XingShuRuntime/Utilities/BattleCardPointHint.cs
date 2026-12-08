@@ -31,22 +31,29 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         public string Name;
         public int MinDelta;
         public int MaxDelta;
+        public bool IsDodgeBonus;
     }
 
     private sealed class SideTracker
     {
         public readonly List<PlayedCardRecord> Played = new List<PlayedCardRecord>();
         public readonly HashSet<int> SeenGuids = new HashSet<int>();
+        public int InitialPreCardMin;
+        public int InitialPreCardMax;
         public int LastMinTotal;
         public int LastMaxTotal;
+        public string LastDiagKey;
         public bool Initialized;
 
-        public void Reset(int initialValue)
+        public void Reset(int initialMin, int initialMax)
         {
             Played.Clear();
             SeenGuids.Clear();
-            LastMinTotal = initialValue;
-            LastMaxTotal = initialValue;
+            InitialPreCardMin = initialMin;
+            InitialPreCardMax = initialMax;
+            LastMinTotal = initialMin;
+            LastMaxTotal = initialMax;
+            LastDiagKey = null;
             Initialized = true;
         }
 
@@ -54,8 +61,11 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         {
             Played.Clear();
             SeenGuids.Clear();
+            InitialPreCardMin = 0;
+            InitialPreCardMax = 0;
             LastMinTotal = 0;
             LastMaxTotal = 0;
+            LastDiagKey = null;
             Initialized = false;
         }
     }
@@ -81,7 +91,9 @@ internal sealed class BattleCardPointHint : MonoBehaviour
 
     private float _nextTick;
     private float _nextHookAttempt;
+    private float _nextErrorLog;
     private long _battleId;
+    private long _endedBattleId;
     private long _attackerId;
     private long _defenderId;
     private int _observedAtkDice = -1;
@@ -300,8 +312,13 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         {
             Tick();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            if (now >= _nextErrorLog)
+            {
+                _nextErrorLog = now + 10f;
+                XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[BattleCardPointHint] Tick exception: " + ex.GetType().Name + ": " + ex.Message);
+            }
             ClearAll();
         }
     }
@@ -457,10 +474,21 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         }
 
         var fightView = window.contentPane as UIFightWindow;
-        if (fightView != null && fightView.step != null && fightView.step.selectedIndex <= 1)
+        int stepIdx = fightView?.step != null ? fightView.step.selectedIndex : -1;
+        if (stepIdx >= 0 && stepIdx <= 1)
         {
             RemovePanels();
             return;
+        }
+        // When a brand-new FightWindow opens (step=2), battleFightData briefly holds the previous finished battle.
+        if (stepIdx == 2 && fight.isEnd && _endedBattleId != 0L && _endedBattleId == fight.battleId)
+        {
+            RemovePanels();
+            return;
+        }
+        if (fight.isEnd && stepIdx >= 5 && fight.battleId != 0L)
+        {
+            _endedBattleId = fight.battleId;
         }
 
         if (!_showForOthers && logic.account != null)
@@ -483,13 +511,13 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             _observedAtkDice = -1;
             _observedDefDice = -1;
             _observedDefDodge = false;
-            _atkTracker.Reset(fight.attackerInfo.InitAtk);
-            _defTracker.Reset(fight.defenderInfo.InitDef);
+            _atkTracker.Reset(fight.attackerInfo.MinAtk, fight.attackerInfo.MaxAtk);
+            _defTracker.Reset(fight.defenderInfo.MinDef, fight.defenderInfo.MaxDef);
             RemovePanels();
         }
 
-        UpdateSideTracker(_atkTracker, fight.attackerInfo, isAttack: true);
-        UpdateSideTracker(_defTracker, fight.defenderInfo, isAttack: false);
+        UpdateSideTracker(_atkTracker, fight.attackerInfo, isAttack: true, fight.isEnd, stepIdx);
+        UpdateSideTracker(_defTracker, fight.defenderInfo, isAttack: false, fight.isEnd, stepIdx);
 
         int atkDice = ResolveAttackerDice(fight);
         int defDice = ResolveDefenderDice(fight);
@@ -546,15 +574,35 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         }
     }
 
-    private void UpdateSideTracker(SideTracker tracker, BattleRole role, bool isAttack)
+    private void UpdateSideTracker(SideTracker tracker, BattleRole role, bool isAttack, bool isEnd, int stepIdx)
     {
         if (role == null) return;
         int curMin = isAttack ? role.MinAtk : role.MinDef;
         int curMax = isAttack ? role.MaxAtk : role.MaxDef;
+        int curRaw = isAttack ? role.Atk : role.Def;
+        int initStat = isAttack ? role.InitAtk : role.InitDef;
+        int useCount = role.UseCards != null ? role.UseCards.Count : 0;
+        int bonusCount = role.CardCombatBonus != null ? role.CardCombatBonus.Count : 0;
 
         if (!tracker.Initialized)
         {
-            tracker.Reset(isAttack ? role.InitAtk : role.InitDef);
+            tracker.Reset(curMin, curMax);
+        }
+        else if (useCount == 0 && tracker.Played.Count == 0)
+        {
+            tracker.InitialPreCardMin = curMin;
+            tracker.InitialPreCardMax = curMax;
+        }
+
+        if (useCount > 0 || bonusCount > 0)
+        {
+            string diagKey = $"{(isAttack ? "A" : "D")}:{isEnd}:{stepIdx}:{initStat}:{curRaw}:{curMin}..{curMax}:{useCount}:{bonusCount}:{role.Point}:{role.AttackBonus}";
+            if (tracker.LastDiagKey != diagKey)
+            {
+                tracker.LastDiagKey = diagKey;
+                XingShu.Runtime.XingShuRuntimeHost.LogLifecycle(
+                    $"[BattleCardPointHint] battle={_battleId} side={(isAttack ? "atk" : "def")} isEnd={isEnd} step={stepIdx} init={initStat} raw={curRaw} range={curMin}..{curMax} use={useCount} bonus={bonusCount} pt={role.Point} atkBonus={role.AttackBonus}");
+            }
         }
 
         if (role.UseCards != null && role.UseCards.Count > 0)
@@ -581,20 +629,23 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                     CardInfoConfigure cfg = ResolveCardConfig(role.PlayerId, guid);
                     int minD = 0;
                     int maxD = 0;
+                    bool isDodgeCard = false;
 
-                    if (newGuids.Count == 1 && totalDeltaMin >= 0 && totalDeltaMax >= totalDeltaMin && (totalDeltaMin > 0 || totalDeltaMax > 0))
+                    BattleCardRange r = BattleCardPointsMath.ResolveCardRange(
+                        cfg != null ? cfg.Id : 0,
+                        cfg?.Params,
+                        isAttack,
+                        cfg != null ? (int)cfg.EffectType : 0);
+                    if (r.IsValid)
+                    {
+                        minD = r.Min;
+                        maxD = r.Max;
+                        isDodgeCard = r.IsDodgeBonus;
+                    }
+                    else if (newGuids.Count == 1 && totalDeltaMin >= 0 && totalDeltaMax >= totalDeltaMin && (totalDeltaMin > 0 || totalDeltaMax > 0))
                     {
                         minD = totalDeltaMin;
                         maxD = totalDeltaMax;
-                    }
-                    else
-                    {
-                        BattleCardRange r = BattleCardPointsMath.ResolveCardRange(cfg != null ? cfg.Id : 0, cfg?.Params, isAttack);
-                        if (r.IsValid)
-                        {
-                            minD = r.Min;
-                            maxD = r.Max;
-                        }
                     }
 
                     tracker.Played.Add(new PlayedCardRecord
@@ -604,6 +655,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                         Name = ResolveCardName(cfg, tracker.Played.Count + 1),
                         MinDelta = minD,
                         MaxDelta = maxD,
+                        IsDodgeBonus = isDodgeCard,
                     });
                 }
             }
@@ -688,7 +740,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                 cfg = ResolveCardConfig(role.PlayerId, role.UseCards[i]);
                 cardId = cfg != null ? cfg.Id : (i < tracker.Played.Count ? tracker.Played[i].CardId : 0);
             }
-            playedRanges.Add(BattleCardPointsMath.ResolveCardRange(cardId, cfg?.Params, isAttack));
+            playedRanges.Add(BattleCardPointsMath.ResolveCardRange(cardId, cfg?.Params, isAttack, cfg != null ? (int)cfg.EffectType : 0));
         }
 
         var revealed = new List<BattleCardBonusEntry>(role.CardCombatBonus.Count);
@@ -795,33 +847,108 @@ internal sealed class BattleCardPointHint : MonoBehaviour
     {
         panel.RemoveChildren(0, -1, true);
 
-        bool hasRevealed = role.CardCombatBonus != null && role.CardCombatBonus.Count > 0;
+        int revealedCount = role.CardCombatBonus != null ? role.CardCombatBonus.Count : 0;
+        int useCount = role.UseCards != null ? role.UseCards.Count : 0;
+        int playedCount = Math.Max(revealedCount, Math.Max(tracker.Played.Count, useCount));
+        bool allRevealed = revealedCount > 0 && revealedCount >= playedCount;
+
         int revealedSum = 0;
         int estMinSum = 0;
         int estMaxSum = 0;
         int allOutCount = 0;
 
-        if (hasRevealed)
+        // Pre-match revealed CardCombatBonus entries against played card slots so partial reveals never drop cards.
+        bool[] bonusUsed = revealedCount > 0 ? new bool[revealedCount] : null;
+        int[] slotCardIds = new int[playedCount];
+        int?[] slotRevealedBonus = new int?[playedCount];
+        int[] slotEstMin = new int[playedCount];
+        int[] slotEstMax = new int[playedCount];
+        bool[] slotIsDodge = new bool[playedCount];
+        string[] slotNames = new string[playedCount];
+
+        for (int i = 0; i < playedCount; i++)
         {
-            for (int i = 0; i < role.CardCombatBonus.Count; i++)
-            {
-                var cb = role.CardCombatBonus[i];
-                revealedSum += cb.CardBonus;
-                string cname = ResolveCardNameById(cb.CardId, i + 1);
-                if (cname.IndexOf("全力攻击", StringComparison.OrdinalIgnoreCase) >= 0) allOutCount++;
-            }
-        }
-        else
-        {
-            for (int i = 0; i < tracker.Played.Count; i++)
+            int cid = 0;
+            string fname = "已出牌";
+            int eMin = 0;
+            int eMax = 0;
+            bool isDodgeCard = false;
+
+            if (i < tracker.Played.Count)
             {
                 var rec = tracker.Played[i];
-                estMinSum += rec.MinDelta;
-                estMaxSum += rec.MaxDelta;
-                if (!string.IsNullOrEmpty(rec.Name) && rec.Name.IndexOf("全力攻击", StringComparison.OrdinalIgnoreCase) >= 0)
+                cid = rec.CardId;
+                eMin = rec.MinDelta;
+                eMax = rec.MaxDelta;
+                isDodgeCard = rec.IsDodgeBonus;
+                fname = rec.Name;
+            }
+            else if (role.UseCards != null && i < role.UseCards.Count)
+            {
+                var cfg = ResolveCardConfig(role.PlayerId, role.UseCards[i]);
+                if (cfg != null)
                 {
-                    allOutCount++;
+                    cid = cfg.Id;
+                    fname = ResolveCardName(cfg, i + 1);
+                    var r = BattleCardPointsMath.ResolveCardRange(cfg.Id, cfg.Params, isAttacker, (int)cfg.EffectType);
+                    if (r.IsValid) { eMin = r.Min; eMax = r.Max; isDodgeCard = r.IsDodgeBonus; }
                 }
+            }
+
+            if (revealedCount > 0)
+            {
+                int matchIdx = -1;
+                if (cid > 0)
+                {
+                    for (int b = 0; b < revealedCount; b++)
+                    {
+                        if (!bonusUsed[b] && role.CardCombatBonus[b].CardId == cid)
+                        {
+                            matchIdx = b;
+                            break;
+                        }
+                    }
+                }
+                if (matchIdx < 0 && i < revealedCount && !bonusUsed[i])
+                {
+                    matchIdx = i;
+                }
+                if (matchIdx < 0)
+                {
+                    for (int b = 0; b < revealedCount; b++)
+                    {
+                        if (!bonusUsed[b]) { matchIdx = b; break; }
+                    }
+                }
+                if (matchIdx >= 0)
+                {
+                    bonusUsed[matchIdx] = true;
+                    var cb = role.CardCombatBonus[matchIdx];
+                    if (cid <= 0)
+                    {
+                        cid = cb.CardId;
+                        fname = ResolveCardNameById(cid, i + 1);
+                        if (!isAttacker && cid == 10014) isDodgeCard = true;
+                    }
+                    slotRevealedBonus[i] = cb.CardBonus;
+                    if (!isDodgeCard) revealedSum += cb.CardBonus;
+                }
+            }
+
+            slotCardIds[i] = cid;
+            slotEstMin[i] = eMin;
+            slotEstMax[i] = eMax;
+            slotIsDodge[i] = isDodgeCard;
+            slotNames[i] = fname;
+
+            if (!isDodgeCard)
+            {
+                estMinSum += slotRevealedBonus[i] ?? eMin;
+                estMaxSum += slotRevealedBonus[i] ?? eMax;
+            }
+            if (!string.IsNullOrEmpty(fname) && fname.IndexOf("全力攻击", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                allOutCount++;
             }
         }
 
@@ -831,9 +958,22 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             ? (role.InitAtk > 0 ? role.InitAtk : role.Atk)
             : (role.InitDef > 0 ? role.InitDef : role.Def);
         int currentStat = isAttacker ? role.Atk : role.Def;
-        int playedCount = hasRevealed
-            ? role.CardCombatBonus.Count
-            : Math.Max(tracker.Played.Count, role.UseCards != null ? role.UseCards.Count : 0);
+        int passiveExtra = 0;
+        if (dice < 0 && baseStat > 0)
+        {
+            if (tracker.InitialPreCardMin > 0 && tracker.InitialPreCardMin == tracker.InitialPreCardMax && tracker.InitialPreCardMin != baseStat)
+            {
+                passiveExtra = tracker.InitialPreCardMin - baseStat;
+            }
+            else if (playedCount > 0 && allOutCount == 0 && (narrowedMax - narrowedMin) == (estMaxSum - estMinSum))
+            {
+                int inferredBase = narrowedMin - estMinSum;
+                if (inferredBase != baseStat && Math.Abs(inferredBase - baseStat) <= 99)
+                {
+                    passiveExtra = inferredBase - baseStat;
+                }
+            }
+        }
 
         string headerText = BattleCardPointsMath.FormatCombatHeader(
             isAttacker,
@@ -845,11 +985,12 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             narrowedMin,
             narrowedMax,
             playedCount,
-            hasRevealed,
+            allRevealed,
             revealedSum,
             estMinSum,
             estMaxSum,
-            allOutCount);
+            allOutCount,
+            passiveExtra);
 
         var headerLabel = new GTextField
         {
@@ -896,38 +1037,14 @@ internal sealed class BattleCardPointHint : MonoBehaviour
 
         for (int i = 0; i < playedCount; i++)
         {
-            int cardId = 0;
-            int? revealedBonus = null;
-            int estMin = 0;
-            int estMax = 0;
-            string fallbackName = "已出牌";
+            int cardId = slotCardIds[i];
+            int? revealedBonus = slotRevealedBonus[i];
+            int estMin = slotEstMin[i];
+            int estMax = slotEstMax[i];
+            bool isDodgeCard = slotIsDodge[i];
+            string fallbackName = slotNames[i];
 
-            if (hasRevealed)
-            {
-                var cb = role.CardCombatBonus[i];
-                cardId = cb.CardId;
-                revealedBonus = cb.CardBonus;
-                fallbackName = ResolveCardNameById(cardId, i + 1);
-            }
-            else if (i < tracker.Played.Count)
-            {
-                var rec = tracker.Played[i];
-                cardId = rec.CardId;
-                estMin = rec.MinDelta;
-                estMax = rec.MaxDelta;
-                fallbackName = rec.Name;
-            }
-            else if (role.UseCards != null && i < role.UseCards.Count)
-            {
-                var cfg = ResolveCardConfig(role.PlayerId, role.UseCards[i]);
-                if (cfg != null)
-                {
-                    cardId = cfg.Id;
-                    fallbackName = ResolveCardName(cfg, i + 1);
-                }
-            }
-
-            string badgeText = BattleCardPointsMath.FormatCardPointBadge(revealedBonus, estMin, estMax);
+            string badgeText = BattleCardPointsMath.FormatCardPointBadge(revealedBonus, estMin, estMax, isDodgeCard);
             GComponent cardNode = CreatePlayedCardVisual(cardId, fallbackName, badgeText, role.PlayerId, isAttacker, revealedBonus.HasValue);
 
             int rowIndex = i / perRow;
@@ -1023,6 +1140,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         var nameField = new GTextField
         {
             touchable = false,
+            singleLine = true,
             autoSize = AutoSizeType.None,
             align = AlignType.Center,
             verticalAlign = VertAlignType.Middle,
@@ -1194,6 +1312,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
     private void ClearAll()
     {
         ClearSession();
+        _endedBattleId = 0L;
         _cardCache.Clear();
     }
 

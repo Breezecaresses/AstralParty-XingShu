@@ -31,13 +31,19 @@ internal static class BattleCardPointsMathTests
     private static void TestStandardAndConfigRange()
     {
         var rAtkM = BattleCardPointsMath.ResolveCardRange(10003, null, isAttack: true);
-        Check(rAtkM.IsValid && rAtkM.Min == 1 && rAtkM.Max == 6, "standard Attack(M) fallback is 1..6");
+        Check(rAtkM.IsValid && rAtkM.Min == 2 && rAtkM.Max == 6, "230 Attack(L) fallback is 2..6");
 
         var rAtkWrongSide = BattleCardPointsMath.ResolveCardRange(10003, null, isAttack: false);
-        Check(!rAtkWrongSide.IsValid, "Attack(M) should not match defense fallback");
+        Check(!rAtkWrongSide.IsValid, "Attack(L) should not match defense fallback");
 
-        var rDefL = BattleCardPointsMath.ResolveCardRange(10006, null, isAttack: false);
-        Check(rDefL.IsValid && rDefL.Min == 1 && rDefL.Max == 10, "standard Defense(L) fallback is 1..10");
+        var rDefXL = BattleCardPointsMath.ResolveCardRange(10006, null, isAttack: false);
+        Check(rDefXL.IsValid && rDefXL.Min == 3 && rDefXL.Max == 10, "230 Defense(XL) fallback is 3..10");
+
+        var rBlade = BattleCardPointsMath.ResolveCardRange(10007, null, isAttack: true);
+        Check(rBlade.IsValid && rBlade.Min == 4 && rBlade.Max == 20, "230 Mingdao fallback is 4..20");
+
+        var rDodge = BattleCardPointsMath.ResolveCardRange(10014, new[] { 0, 0, 2, 1 }, isAttack: false, effectType: 9);
+        Check(rDodge.IsValid && rDodge.IsDodgeBonus && rDodge.Min == 2 && rDodge.Max == 2, "10014 dodge counter resolves dodge +2");
 
         var rCustom = BattleCardPointsMath.ResolveCardRange(99999, new[] { 3, 8 }, isAttack: true);
         Check(rCustom.IsValid && rCustom.Min == 3 && rCustom.Max == 8, "config params preferred for non-standard cards");
@@ -48,20 +54,20 @@ internal static class BattleCardPointsMathTests
 
     private static void TestNarrowPlayedRange()
     {
-        // Base ATK = 5, played 10003 (1..6) + 10005 (1..10) => server range [7, 21] (span 14)
+        // Base ATK = 5, played 10003 (2..6) + 10005 (3..10) => server range [10, 21] (span 11)
         var played = new List<BattleCardRange>
         {
-            new BattleCardRange { CardId = 10003, Min = 1, Max = 6, IsValid = true },
-            new BattleCardRange { CardId = 10005, Min = 1, Max = 10, IsValid = true },
+            new BattleCardRange { CardId = 10003, Min = 2, Max = 6, IsValid = true },
+            new BattleCardRange { CardId = 10005, Min = 3, Max = 10, IsValid = true },
         };
 
-        // Partial reveal: 10003 rolled +5 => min shifts +4 (7->11), max shrinks -1 (21->20) => [11, 20]
+        // Partial reveal: 10003 rolled +5 => min shifts +3 (10->13), max shrinks -1 (21->20) => [13, 20]
         var partial = new List<BattleCardBonusEntry>
         {
             new BattleCardBonusEntry { CardId = 10003, Bonus = 5 },
         };
-        bool okPartial = BattleCardPointsMath.TryNarrowPlayedRange(7, 21, played, partial, out int pMin, out int pMax);
-        Check(okPartial && pMin == 11 && pMax == 20, $"partial narrowing expected 11..20 got {pMin}..{pMax}");
+        bool okPartial = BattleCardPointsMath.TryNarrowPlayedRange(10, 21, played, partial, out int pMin, out int pMax);
+        Check(okPartial && pMin == 13 && pMax == 20, $"partial narrowing expected 13..20 got {pMin}..{pMax}");
 
         // Full reveal: 10003=+5 and 10005=+8 => exact 5+5+8 = 18
         var full = new List<BattleCardBonusEntry>
@@ -69,34 +75,48 @@ internal static class BattleCardPointsMathTests
             new BattleCardBonusEntry { CardId = 10003, Bonus = 5 },
             new BattleCardBonusEntry { CardId = 10005, Bonus = 8 },
         };
-        bool okFull = BattleCardPointsMath.TryNarrowPlayedRange(7, 21, played, full, out int fMin, out int fMax);
+        bool okFull = BattleCardPointsMath.TryNarrowPlayedRange(10, 21, played, full, out int fMin, out int fMax);
         Check(okFull && fMin == 18 && fMax == 18, $"full narrowing expected 18..18 got {fMin}..{fMax}");
 
-        // Duplicate same-ID cards (two 10004 Defense(M) 1..6, base DEF=4 => server [6, 16])
+        // Live 230 screenshot regression: InitAtk=14 + passive (+8) = 22, played 10003(2..6) + 10001(1..3) => server [25, 31] (span 6)
+        var live230 = new List<BattleCardRange>
+        {
+            new BattleCardRange { CardId = 10003, Min = 2, Max = 6, IsValid = true },
+            new BattleCardRange { CardId = 10001, Min = 1, Max = 3, IsValid = true },
+        };
+        var live230Bonus = new List<BattleCardBonusEntry>
+        {
+            new BattleCardBonusEntry { CardId = 10003, Bonus = 5 },
+            new BattleCardBonusEntry { CardId = 10001, Bonus = 2 },
+        };
+        bool okLive230 = BattleCardPointsMath.TryNarrowPlayedRange(25, 31, live230, live230Bonus, out int lMin, out int lMax);
+        Check(okLive230 && lMin == 29 && lMax == 29, $"230 passive-offset narrowing expected 29..29 got {lMin}..{lMax}");
+
+        // Duplicate same-ID cards (two 10004 Defense(L) 2..6, base DEF=4 => server [8, 16], span 8)
         var dupes = new List<BattleCardRange>
         {
-            new BattleCardRange { CardId = 10004, Min = 1, Max = 6, IsValid = true },
-            new BattleCardRange { CardId = 10004, Min = 1, Max = 6, IsValid = true },
+            new BattleCardRange { CardId = 10004, Min = 2, Max = 6, IsValid = true },
+            new BattleCardRange { CardId = 10004, Min = 2, Max = 6, IsValid = true },
         };
         var dupeBonuses = new List<BattleCardBonusEntry>
         {
             new BattleCardBonusEntry { CardId = 10004, Bonus = 2 },
             new BattleCardBonusEntry { CardId = 10004, Bonus = 6 },
         };
-        bool okDupes = BattleCardPointsMath.TryNarrowPlayedRange(6, 16, dupes, dupeBonuses, out int dMin, out int dMax);
+        bool okDupes = BattleCardPointsMath.TryNarrowPlayedRange(8, 16, dupes, dupeBonuses, out int dMin, out int dMax);
         Check(okDupes && dMin == 12 && dMax == 12, $"duplicate ID narrowing expected 12..12 got {dMin}..{dMax}");
 
         // Span mismatch (e.g. buff multiplier altered server range) must reject and keep server bounds
-        bool okMismatch = BattleCardPointsMath.TryNarrowPlayedRange(7, 25, played, partial, out int mMin, out int mMax);
-        Check(!okMismatch && mMin == 7 && mMax == 25, "span mismatch must safely keep original server range");
+        bool okMismatch = BattleCardPointsMath.TryNarrowPlayedRange(10, 25, played, partial, out int mMin, out int mMax);
+        Check(!okMismatch && mMin == 10 && mMax == 25, "span mismatch must safely keep original server range");
 
         // Out-of-range bonus must reject safely
         var outOfRange = new List<BattleCardBonusEntry>
         {
             new BattleCardBonusEntry { CardId = 10003, Bonus = 9 },
         };
-        bool okOor = BattleCardPointsMath.TryNarrowPlayedRange(7, 21, played, outOfRange, out int oMin, out int oMax);
-        Check(!okOor && oMin == 7 && oMax == 21, "out-of-range bonus must reject safely");
+        bool okOor = BattleCardPointsMath.TryNarrowPlayedRange(10, 21, played, outOfRange, out int oMin, out int oMax);
+        Check(!okOor && oMin == 10 && oMax == 21, "out-of-range bonus must reject safely");
 
         // Regression test: KillProbabilityMath.Evaluate must succeed when fed narrowed Fixed distribution + synced min/max
         // Scenario from live screenshot: ATK=11 + 攻击(特大)(1..10, rolled +4) => narrowed ATK=15, DEF=1, HP=13
@@ -113,6 +133,7 @@ internal static class BattleCardPointsMathTests
         Check(BattleCardPointsMath.FormatCardPointBadge(null, 1, 10) == "+1~10", "pending estimated range badge");
         Check(BattleCardPointsMath.FormatCardPointBadge(null, 3, 3) == "+3", "pending fixed estimate badge");
         Check(BattleCardPointsMath.FormatCardPointBadge(null, 0, 0) == "待结算", "unknown pending badge");
+        Check(BattleCardPointsMath.FormatCardPointBadge(null, 2, 2, isDodgeBonus: true) == "闪避+2", "dodge card badge shows 闪避+2");
     }
 
     private static void TestHeaderFormatting()
@@ -126,7 +147,16 @@ internal static class BattleCardPointsMathTests
         Check(preAtk.Contains("攻方战斗点数 · 可拖动"), "unlocked header shows draggable hint");
         Check(preAtk.Contains("判定骰：[/color][color=#B8C4D8]未投"), "pre-dice shows 未投");
         Check(preAtk.Contains("11～20"), "pre-dice shows narrowed post-card range");
+        Check(preAtk.Contains("就绪后揭示实值"), "pre-ready range clarifies exact points appear after READY");
         Check(preAtk.Contains("双全力攻击"), "dual all-out attack warning preserved");
+
+        string prePassive = BattleCardPointsMath.FormatCombatHeader(
+            isAttack: true, isDodge: false, unlocked: false,
+            baseStat: 14, currentStat: 14, dice: -1,
+            narrowedMin: 25, narrowedMax: 31,
+            playedCount: 2, hasRevealedBonuses: false, revealedBonusSum: 0,
+            estMinSum: 3, estMaxSum: 9, allOutAttackCount: 0, passiveExtra: 8);
+        Check(prePassive.Contains("(+8)") && prePassive.Contains("25～31"), "passive bonus extra shown beside base attack");
 
         string postAtk = BattleCardPointsMath.FormatCombatHeader(
             isAttack: true, isDodge: false, unlocked: false,

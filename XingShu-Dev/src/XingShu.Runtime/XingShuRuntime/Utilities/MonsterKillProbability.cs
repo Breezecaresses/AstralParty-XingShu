@@ -872,8 +872,18 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			}
 			if (distribution.Min != num || distribution.Max != num2)
 			{
-				note = "逐卡范围与服务器不同（特殊增幅），按服务器范围整数等概率估计";
-				return null;
+				// Allow flat additive hero/buff combat bonuses when the server span matches played cards exactly.
+				if ((distribution.Max - distribution.Min) == (num2 - num))
+				{
+					int flatShift = num - distribution.Min;
+					distribution = KillProbabilityMath.Add(distribution, KillProbabilityMath.Fixed(flatShift));
+					narrowed = KillProbabilityMath.Add(narrowed, KillProbabilityMath.Fixed(flatShift));
+				}
+				else
+				{
+					note = "逐卡范围与服务器不同（特殊增幅），按服务器范围整数等概率估计";
+					return null;
+				}
 			}
 			if (revealedCount > 0 && matchedRevealed == revealedCount)
 			{

@@ -10,6 +10,7 @@ namespace XingShuRuntime.Utilities
         public int Min;
         public int Max;
         public bool IsValid;
+        public bool IsDodgeBonus;
     }
 
     internal struct BattleCardBonusEntry
@@ -30,19 +31,39 @@ namespace XingShuRuntime.Utilities
             max = 0;
             switch (cardId)
             {
-                case 10001: if (!isAttack) return false; min = 1; max = 3; return true;
-                case 10002: if (isAttack) return false; min = 1; max = 3; return true;
-                case 10003: if (!isAttack) return false; min = 1; max = 6; return true;
-                case 10004: if (isAttack) return false; min = 1; max = 6; return true;
-                case 10005: if (!isAttack) return false; min = 1; max = 10; return true;
-                case 10006: if (isAttack) return false; min = 1; max = 10; return true;
-                case 10007: if (!isAttack) return false; min = 1; max = 20; return true;
+                // Official resource 230 (v3.4+) Card.bytes combat card ranges
+                case 10001: if (!isAttack) return false; min = 1; max = 3; return true;  // 攻击(中)
+                case 10002: if (isAttack) return false; min = 1; max = 3; return true;   // 防御(中)
+                case 10003: if (!isAttack) return false; min = 2; max = 6; return true;  // 攻击(大)
+                case 10004: if (isAttack) return false; min = 2; max = 6; return true;   // 防御(大)
+                case 10005: if (!isAttack) return false; min = 3; max = 10; return true; // 攻击(特大)
+                case 10006: if (isAttack) return false; min = 3; max = 10; return true;  // 防御(特大)
+                case 10007: if (!isAttack) return false; min = 4; max = 20; return true; // 名刀：嘎呜切
+                case 10008: if (!isAttack) return false; min = 3; max = 3; return true;  // 暗影突袭
+                case 10009: if (!isAttack) return false; min = 5; max = 5; return true;  // 蓄力
+                case 10010: if (!isAttack) return false; min = 6; max = 6; return true;  // 全力攻击
+                case 10013: if (!isAttack) return false; min = 3; max = 3; return true;  // 龙之咆哮
                 default: return false;
             }
         }
 
-        internal static BattleCardRange ResolveCardRange(int cardId, IReadOnlyList<int> configParams, bool isAttack)
+        internal static BattleCardRange ResolveCardRange(int cardId, IReadOnlyList<int> configParams, bool isAttack, int effectType = 0)
         {
+            // Dodge combat card (e.g. 10014 闪避反击: EffectType=9, Params=[0, 0, 2, 1])
+            if (!isAttack && (effectType == 9 || cardId == 10014))
+            {
+                int dodgeBonus = (configParams != null && configParams.Count >= 3 && configParams[2] > 0)
+                    ? configParams[2]
+                    : 2;
+                return new BattleCardRange
+                {
+                    CardId = cardId,
+                    Min = dodgeBonus,
+                    Max = dodgeBonus,
+                    IsValid = true,
+                    IsDodgeBonus = true,
+                };
+            }
             if (configParams != null && configParams.Count >= 2 && configParams[0] <= configParams[1])
             {
                 return new BattleCardRange
@@ -112,6 +133,10 @@ namespace XingShuRuntime.Utilities
             for (int i = 0; i < playedRanges.Count; i++)
             {
                 BattleCardRange range = playedRanges[i];
+                if (range.IsDodgeBonus)
+                {
+                    continue;
+                }
                 if (!range.IsValid || range.Max < range.Min)
                 {
                     return false;
@@ -141,7 +166,13 @@ namespace XingShuRuntime.Utilities
                 }
             }
 
-            if (matchedCount != revealedCount || (long)serverMax - serverMin != totalSpan)
+            // Skip dodge-only bonuses when verifying that every attack/defense revealed bonus was matched.
+            int nonDodgeRevealed = 0;
+            for (int j = 0; j < revealedCount; j++)
+            {
+                if (revealedBonuses[j].CardId != 10014) nonDodgeRevealed++;
+            }
+            if (matchedCount != nonDodgeRevealed || (long)serverMax - serverMin != totalSpan)
             {
                 return false;
             }
@@ -168,8 +199,14 @@ namespace XingShuRuntime.Utilities
             return value >= 0 ? "+" + value : value.ToString();
         }
 
-        internal static string FormatCardPointBadge(int? revealedBonus, int estMin, int estMax)
+        internal static string FormatCardPointBadge(int? revealedBonus, int estMin, int estMax, bool isDodgeBonus = false)
         {
+            if (isDodgeBonus)
+            {
+                if (revealedBonus.HasValue) return "闪避" + FormatSigned(revealedBonus.Value);
+                if (estMin == estMax && estMin != 0) return "闪避" + FormatSigned(estMin);
+                return "闪避";
+            }
             if (revealedBonus.HasValue)
             {
                 return FormatSigned(revealedBonus.Value);
@@ -199,7 +236,8 @@ namespace XingShuRuntime.Utilities
             int revealedBonusSum,
             int estMinSum,
             int estMaxSum,
-            int allOutAttackCount)
+            int allOutAttackCount,
+            int passiveExtra = 0)
         {
             string accent = isAttack ? "#FFD56A" : "#64D2FF";
             string titleColor = isAttack ? "#FF84A8" : "#7DD3FC";
@@ -228,8 +266,12 @@ namespace XingShuRuntime.Utilities
             }
             else
             {
-                sb.Append("[color=#FFFFFF]").Append(isAttack ? "攻击：" : "防御：").Append("[/color][color=").Append(accent).Append("][b]").Append(baseStat).Append("[/b][/color]")
-                  .Append("  [color=#FFFFFF]判定骰：[/color][color=#B8C4D8]未投[/color]");
+                sb.Append("[color=#FFFFFF]").Append(isAttack ? "攻击：" : "防御：").Append("[/color][color=").Append(accent).Append("][b]").Append(baseStat).Append("[/b][/color]");
+                if (passiveExtra != 0)
+                {
+                    sb.Append("[color=#9BD1FF](").Append(FormatSigned(passiveExtra)).Append(")[/color]");
+                }
+                sb.Append("  [color=#FFFFFF]判定骰：[/color][color=#B8C4D8]未投[/color]");
                 sb.Append("\n[color=#FFFFFF]牌后数值：[/color][color=").Append(accent).Append("][b]")
                   .Append(FormatRange(narrowedMin, narrowedMax))
                   .Append("[/b][/color][color=#B8C4D8]（未含判定骰）[/color]");
@@ -247,7 +289,7 @@ namespace XingShuRuntime.Utilities
                 }
                 else if (estMaxSum > estMinSum)
                 {
-                    sb.Append("\n[color=#9BD1FF]已出 ").Append(playedCount).Append(" 张 · 预计：[b]+").Append(estMinSum).Append('~').Append(estMaxSum).Append("[/b][/color]");
+                    sb.Append("\n[color=#9BD1FF]已出 ").Append(playedCount).Append(" 张 · 预计：[b]+").Append(estMinSum).Append('~').Append(estMaxSum).Append("[/b][/color][color=#A9B6CE]（就绪后揭示实值）[/color]");
                 }
                 else
                 {
