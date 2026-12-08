@@ -711,4 +711,22 @@ internal static class XingShuConfigKeys
 	// 后续事件刷怪位置预警（2回合内，EventMonsterSpawnRuntime）
 	internal const string EventSpawnPreviewEnabled = "XINGSHU_EVENT_SPAWN_PREVIEW_ENABLED";
 	internal const bool EventSpawnPreviewEnabledDefault = true;
+	internal const string EventSpawnShowToggle = "XINGSHU_EVENT_SPAWN_SHOW_TOGGLE";
+	internal const bool EventSpawnShowToggleDefault = true;
+	internal const string EventSpawnShowBanner = "XINGSHU_EVENT_SPAWN_SHOW_BANNER";
+	internal const bool EventSpawnShowBannerDefault = true;
+	internal const string EventSpawnUiLocked = "XINGSHU_EVENT_SPAWN_UI_LOCKED";
+	internal const bool EventSpawnUiLockedDefault = false;
+	internal const string EventSpawnUiScale = "XINGSHU_EVENT_SPAWN_UI_SCALE";
+	internal const float EventSpawnUiScaleDefault = 1.0f;
+	internal const float EventSpawnUiScaleMin = 0.65f;
+	internal const float EventSpawnUiScaleMax = 1.60f;
+	internal const string EventSpawnToggleX = "XINGSHU_EVENT_SPAWN_TOGGLE_X";
+	internal const float EventSpawnToggleXDefault = 0.80f;
+	internal const string EventSpawnToggleY = "XINGSHU_EVENT_SPAWN_TOGGLE_Y";
+	internal const float EventSpawnToggleYDefault = 0.105f;
+	internal const string EventSpawnBannerX = "XINGSHU_EVENT_SPAWN_BANNER_X";
+	internal const float EventSpawnBannerXDefault = 0.50f;
+	internal const string EventSpawnBannerY = "XINGSHU_EVENT_SPAWN_BANNER_Y";
+	internal const float EventSpawnBannerYDefault = 0.105f;
 }

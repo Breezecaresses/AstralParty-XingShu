@@ -61,7 +61,9 @@ namespace XingShuRuntime.Targeting
         public bool IsDelayedSchedule;
         public bool UsesMonsterTileFallback;
         public bool IsFixedKnown;
+        public bool IsRandomTileEvent;
         public readonly List<ResolvedSpawnPoint> Points = new List<ResolvedSpawnPoint>();
+        public readonly List<KeyValuePair<string, int>> RandomRoster = new List<KeyValuePair<string, int>>();
     }
 
     internal sealed class TileSpawnBadgeGroup
@@ -107,6 +109,104 @@ namespace XingShuRuntime.Targeting
             if (spec.RandomMonsterIds != null && spec.RandomMonsterIds.Count > 0) return true;
             if (spec.Params1 != null && spec.Params1.Count > 0 && IsLikelyMonsterUnitId(spec.Params1[0])) return true;
             return false;
+        }
+
+        /// <summary>
+        /// True when a spawning event places monsters on random board tiles rather than fixed server-defined LandUnits
+        /// or static Params2 tile coordinates. Random-tile events must NEVER be memorized as "fixed points" after 1 match.
+        /// </summary>
+        internal static bool IsRandomTileSpawnEvent(
+            EventSpawnSpec spec,
+            ICollection<int> validBoardNodeIds = null,
+            Func<int, bool> isKnownMonsterId = null)
+        {
+            if (spec == null) return false;
+            bool hasLandUnits = (spec.LandUnitGroupIds != null && spec.LandUnitGroupIds.Count > 0)
+                || (spec.TriggerLandUnits != null && spec.TriggerLandUnits.Count > 0);
+            if (spec.HasCreateMonsterEffect && !hasLandUnits) return true;
+            if (hasLandUnits) return false;
+
+            if (spec.Params1 == null || spec.Params1.Count < 2 || !IsLikelyMonsterUnitId(spec.Params1[0])) return false;
+
+            // If validBoardNodeIds is supplied, check whether Params1/Params2 encode exact static tiles.
+            if (validBoardNodeIds != null && validBoardNodeIds.Count > 0)
+            {
+                if (TryExtractStaticExactSpawns(spec, validBoardNodeIds, isKnownMonsterId).Count > 0) return false;
+            }
+            else if (spec.Params2 != null && spec.Params2.Count == 1 && spec.Params1[1] >= 1 && spec.Params1[1] <= 20)
+            {
+                // Single fixed tile spawn like 32001/32007 p1=[1004,1,1] p2=[27]
+                return false;
+            }
+
+            // Count-style random spawns: p1=[1002,4,8] p2=[], or p1=[1007,2,1008,1] p2=[], or p1=[1021,2,1022,2] p2=[1,2]
+            return spec.Params1[1] >= 1 && spec.Params1[1] <= 20;
+        }
+
+        /// <summary>
+        /// Extract (monsterId, count) roster for random-tile spawn events so players still see WHICH monsters
+        /// and HOW MANY will spawn even when exact landing tiles are random.
+        /// </summary>
+        internal static List<KeyValuePair<int, int>> TryExtractRandomSpawnRoster(
+            EventSpawnSpec spec,
+            Func<int, bool> isKnownMonsterId = null)
+        {
+            var roster = new List<KeyValuePair<int, int>>();
+            if (spec == null) return roster;
+
+            if (spec.RandomMonsterIds != null && spec.RandomMonsterIds.Count > 0)
+            {
+                // MapEventEffectType.CreateMonster: [mon1, mon2, ...]; CreateMonsterOneKind: [monId, count, ...]
+                if (spec.RandomMonsterIds.Count >= 2 && IsLikelyMonsterUnitId(spec.RandomMonsterIds[0])
+                    && spec.RandomMonsterIds[1] >= 1 && spec.RandomMonsterIds[1] <= 20)
+                {
+                    if (MatchesMonster(spec.RandomMonsterIds[0], isKnownMonsterId))
+                    {
+                        roster.Add(new KeyValuePair<int, int>(spec.RandomMonsterIds[0], spec.RandomMonsterIds[1]));
+                    }
+                    return roster;
+                }
+                for (int i = 0; i < spec.RandomMonsterIds.Count; i++)
+                {
+                    int mid = spec.RandomMonsterIds[i];
+                    if (IsLikelyMonsterUnitId(mid) && MatchesMonster(mid, isKnownMonsterId))
+                    {
+                        AddRosterCount(roster, mid, 1);
+                    }
+                }
+                if (roster.Count > 0) return roster;
+            }
+
+            var p1 = spec.Params1;
+            if (p1 == null || p1.Count < 2 || !IsLikelyMonsterUnitId(p1[0])) return roster;
+
+            // Parse alternating (monsterId, count) pairs, e.g. [1002,4,8], [1007,2,1008,1], [1005,2,1025,1], [1028,3]
+            int idx = 0;
+            while (idx + 1 < p1.Count)
+            {
+                int id = p1[idx];
+                int cnt = p1[idx + 1];
+                if (!IsLikelyMonsterUnitId(id) || cnt < 1 || cnt > 20) break;
+                if (MatchesMonster(id, isKnownMonsterId))
+                {
+                    AddRosterCount(roster, id, cnt);
+                }
+                idx += 2;
+            }
+            return roster;
+        }
+
+        private static void AddRosterCount(List<KeyValuePair<int, int>> roster, int monsterId, int add)
+        {
+            for (int i = 0; i < roster.Count; i++)
+            {
+                if (roster[i].Key == monsterId)
+                {
+                    roster[i] = new KeyValuePair<int, int>(monsterId, roster[i].Value + add);
+                    return;
+                }
+            }
+            roster.Add(new KeyValuePair<int, int>(monsterId, add));
         }
 
         /// <summary>
@@ -268,43 +368,57 @@ namespace XingShuRuntime.Targeting
                     continue;
                 }
 
-                // Tier 1B: Previously observed exact/candidate tiles from real live matches on this map
-                IReadOnlyList<EventSpawnObservation> recorded = lookupRecordedObservations != null
-                    ? lookupRecordedObservations(spec.EventId)
-                    : null;
-                if (recorded != null && recorded.Count > 0)
+                bool isRandomEvent = IsRandomTileSpawnEvent(spec, validBoardNodeIds, isKnownMonsterId);
+                plan.IsRandomTileEvent = isRandomEvent;
+
+                // Tier 1B: Previously observed / Bot-verified exact/candidate tiles for server-side LandUnits events.
+                // Never treat a random-tile spawn event as fixed even if stale local memory has an old entry.
+                if (!isRandomEvent)
                 {
-                    bool allConsistent = true;
-                    for (int r = 0; r < recorded.Count; r++)
+                    IReadOnlyList<EventSpawnObservation> recorded = lookupRecordedObservations != null
+                        ? lookupRecordedObservations(spec.EventId)
+                        : null;
+                    if (recorded != null && recorded.Count > 0)
                     {
-                        var obs = recorded[r];
-                        if (obs == null || !validBoardNodeIds.Contains(obs.NodeId)) continue;
-                        if (!obs.IsConsistentFixed) allConsistent = false;
-                        plan.Points.Add(new ResolvedSpawnPoint
+                        bool allConsistent = true;
+                        for (int r = 0; r < recorded.Count; r++)
                         {
-                            NodeId = obs.NodeId,
-                            TurnsAhead = delta,
-                            TriggerProgress = trigger,
-                            EventId = spec.EventId,
-                            EventName = plan.EventName,
-                            MonsterId = obs.MonsterId,
-                            MonsterName = SafeMonsterName(obs.MonsterId, resolveMonsterName),
-                            SourceKind = obs.IsConsistentFixed
-                                ? EventSpawnSourceKind.RecordedExact
-                                : EventSpawnSourceKind.RecordedCandidate,
-                            ObservationCount = obs.ObservedHits,
-                        });
-                    }
-                    if (plan.Points.Count > 0)
-                    {
-                        plan.IsFixedKnown = allConsistent;
-                        plans.Add(plan);
-                        continue;
+                            var obs = recorded[r];
+                            if (obs == null || !validBoardNodeIds.Contains(obs.NodeId)) continue;
+                            if (!obs.IsConsistentFixed) allConsistent = false;
+                            plan.Points.Add(new ResolvedSpawnPoint
+                            {
+                                NodeId = obs.NodeId,
+                                TurnsAhead = delta,
+                                TriggerProgress = trigger,
+                                EventId = spec.EventId,
+                                EventName = plan.EventName,
+                                MonsterId = obs.MonsterId,
+                                MonsterName = SafeMonsterName(obs.MonsterId, resolveMonsterName),
+                                SourceKind = obs.IsConsistentFixed
+                                    ? EventSpawnSourceKind.RecordedExact
+                                    : EventSpawnSourceKind.RecordedCandidate,
+                                ObservationCount = obs.ObservedHits,
+                            });
+                        }
+                        if (plan.Points.Count > 0)
+                        {
+                            plan.IsFixedKnown = allConsistent;
+                            plans.Add(plan);
+                            continue;
+                        }
                     }
                 }
 
                 // Tier 2: Random-tile or unobserved LandUnits event -> highlight live board Monster tiles as candidates
                 plan.UsesMonsterTileFallback = true;
+                var roster = TryExtractRandomSpawnRoster(spec, isKnownMonsterId);
+                for (int r = 0; r < roster.Count; r++)
+                {
+                    plan.RandomRoster.Add(new KeyValuePair<string, int>(
+                        SafeMonsterName(roster[r].Key, resolveMonsterName),
+                        roster[r].Value));
+                }
                 if (monsterLandNodeIds != null && monsterLandNodeIds.Count > 0)
                 {
                     for (int m = 0; m < monsterLandNodeIds.Count; m++)
@@ -445,7 +559,19 @@ namespace XingShuRuntime.Targeting
 
             if (plan.UsesMonsterTileFallback)
             {
-                sb.Append("：随机/待实测，标出 ").Append(plan.Points.Count).Append(" 处怪物格候选");
+                if (plan.RandomRoster.Count > 0)
+                {
+                    sb.Append("（随机位置）：");
+                    for (int i = 0; i < plan.RandomRoster.Count; i++)
+                    {
+                        if (i > 0) sb.Append("、");
+                        sb.Append(plan.RandomRoster[i].Key).Append("×").Append(plan.RandomRoster[i].Value);
+                    }
+                    if (plan.Points.Count > 0) sb.Append("，标出 ").Append(plan.Points.Count).Append(" 处怪物格");
+                    return sb.ToString();
+                }
+                sb.Append(plan.IsRandomTileEvent ? "：随机刷怪，标出 " : "：随机/待实测，标出 ")
+                  .Append(plan.Points.Count).Append(" 处怪物格候选");
                 if (!string.IsNullOrEmpty(plan.EventDesc))
                 {
                     sb.Append("（").Append(TrimShort(plan.EventDesc, 32)).Append("）");

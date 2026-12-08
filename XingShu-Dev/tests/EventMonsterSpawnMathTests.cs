@@ -184,9 +184,93 @@ public static class EventMonsterSpawnMathTests
         string badge15 = EventMonsterSpawnMath.FormatTileBadgeText(tile15);
         Assert(badge15.Contains("下回合") && badge15.Contains("采集小熊"), "Tile #15 badge text: " + badge15);
 
+        // 9. Built-in Bot-verified catalog for all 4 modern LandUnits maps (82014/82015/82016/82017)
+        Assert(EventMonsterSpawnCatalog.BuiltInEventCount >= 22, "Built-in catalog has 22 verified events");
+        var lib32121 = EventMonsterSpawnCatalog.Lookup(82016, 32121);
+        Assert(lib32121.Count == 5 && lib32121.Exists(x => x.MonsterId == 1067 && x.NodeId == 29 && x.IsConsistentFixed)
+            && lib32121.Exists(x => x.MonsterId == 1068 && x.NodeId == 26)
+            && lib32121.Exists(x => x.MonsterId == 1023 && x.NodeId == 32),
+            "82016 Ev 32121 (异变图书馆第2期 Wave 1) exact built-in spawns");
+        var lib32122 = EventMonsterSpawnCatalog.Lookup(82016, 32122);
+        var lib32123 = EventMonsterSpawnCatalog.Lookup(82016, 32123);
+        var lib32124 = EventMonsterSpawnCatalog.Lookup(82016, 32124);
+        Assert(lib32122.Count == 4 && lib32123.Count == 4 && lib32124.Count == 3,
+            "82016 all 4 waves (32121..32124) present in built-in catalog");
+        Assert(EventMonsterSpawnCatalog.Lookup(82017, 32132).Exists(x => x.MonsterId == 1071 && x.NodeId == 4),
+            "82017 Ev 32132 exact built-in spawns");
+        Assert(EventMonsterSpawnCatalog.Lookup(82015, 32088).Count == 4 && EventMonsterSpawnCatalog.Lookup(82014, 32060).Count == 5,
+            "82015 & 82014 verified built-in spawns");
+
+        // Live memory override precedence: 1 local run keeps built-in catalog; >=2 local runs overrides
+        var liveMem = new EventMonsterSpawnMemory();
+        liveMem.RecordRun(82016, "Map_023", 32124, new List<KeyValuePair<int, int>> { new KeyValuePair<int, int>(1068, 1) });
+        var merged1 = EventMonsterSpawnCatalog.LookupWithFallback(82016, 32124, liveMem.Lookup(82016, "Map_023", 32124));
+        Assert(merged1.Count == 3 && merged1[0].NodeId == 29, "1 local run keeps verified catalog");
+        liveMem.RecordRun(82016, "Map_023", 32124, new List<KeyValuePair<int, int>> { new KeyValuePair<int, int>(1068, 1) });
+        var merged2 = EventMonsterSpawnCatalog.LookupWithFallback(82016, 32124, liveMem.Lookup(82016, "Map_023", 32124));
+        Assert(merged2.Count == 1 && merged2[0].NodeId == 1, ">=2 local runs overrides catalog if map updates");
+
+        // 10. Random-tile spawn guard: random events MUST NOT become false fixed points from stale memory
+        var ev32002 = new EventSpawnSpec
+        {
+            EventId = 32002,
+            EventName = "大逃鲨",
+            TriggerProgress = 1,
+            Params1 = new List<int> { 1002, 4, 8 },
+        };
+        var ev32047 = new EventSpawnSpec
+        {
+            EventId = 32047,
+            EventName = "茶话会",
+            TriggerProgress = 10,
+            Params1 = new List<int> { 1021, 2, 1022, 2 },
+            Params2 = new List<int> { 1, 2 },
+        };
+        Assert(EventMonsterSpawnMath.IsRandomTileSpawnEvent(ev32002, board65), "32002 detected as random-tile spawn");
+        Assert(EventMonsterSpawnMath.IsRandomTileSpawnEvent(ev32047, board65), "32047 detected as random-tile spawn");
+        Assert(!EventMonsterSpawnMath.IsRandomTileSpawnEvent(ev32132, board65), "32132 LandUnits is NOT random-tile");
+        Assert(!EventMonsterSpawnMath.IsRandomTileSpawnEvent(ev32021, board65), "32021 static Params2 is NOT random-tile");
+        var randMem = new EventMonsterSpawnMemory();
+        randMem.RecordRun(82007, "Map_007", 32002, new List<KeyValuePair<int, int>> { new KeyValuePair<int, int>(1002, 42) });
+        var randPlans = EventMonsterSpawnMath.BuildUpcomingPlans(
+            currentProgress: 0,
+            maxObservedProgress: 0,
+            progressLimit: 18,
+            lookaheadRounds: 2,
+            events: new List<EventSpawnSpec> { ev32002 },
+            validBoardNodeIds: board65,
+            monsterLandNodeIds: monsterTiles,
+            lookupRecordedObservations: id => randMem.Lookup(82007, "Map_007", id),
+            resolveMonsterName: id => id == 1002 ? "鲨鱼" : MonsterName(id));
+        Assert(randPlans.Count == 1 && randPlans[0].UsesMonsterTileFallback && !randPlans[0].IsFixedKnown
+            && randPlans[0].RandomRoster.Count == 1 && randPlans[0].RandomRoster[0].Key == "鲨鱼" && randPlans[0].RandomRoster[0].Value == 4,
+            "32002 ignores stale memory and exposes random roster (鲨鱼×4)");
+        string randSummary = EventMonsterSpawnMath.FormatPlanSummaryLine(randPlans[0]);
+        Assert(randSummary.Contains("随机位置") && randSummary.Contains("鲨鱼×4"), "Random summary format: " + randSummary);
+
+        // 11. Progress rollback protection (e.g., Hero 307 二阶堂希罗 passive reduces GameProgress by 1)
+        var ev32122 = new EventSpawnSpec
+        {
+            EventId = 32122,
+            EventName = "异变茶壶",
+            TriggerProgress = 4,
+            LandUnitGroupIds = new List<int> { 2 },
+        };
+        var rollbackPlans = EventMonsterSpawnMath.BuildUpcomingPlans(
+            currentProgress: 3,
+            maxObservedProgress: 4, // Already reached progress 4 before 307 rolled progress back to 3!
+            progressLimit: 17,
+            lookaheadRounds: 2,
+            events: new List<EventSpawnSpec> { ev32122 },
+            validBoardNodeIds: board65,
+            monsterLandNodeIds: monsterTiles,
+            lookupRecordedObservations: id => EventMonsterSpawnCatalog.Lookup(82016, id),
+            resolveMonsterName: MonsterName);
+        Assert(rollbackPlans.Count == 0, "Already-triggered event at progress 4 does not falsely re-trigger after 307 rollback");
+
         if (_failed == 0)
         {
-            Console.WriteLine("ALL EventMonsterSpawnMathTests PASSED (8 groups)");
+            Console.WriteLine("ALL EventMonsterSpawnMathTests PASSED (11 groups)");
             return 0;
         }
         Console.Error.WriteLine("FAILED count: " + _failed);

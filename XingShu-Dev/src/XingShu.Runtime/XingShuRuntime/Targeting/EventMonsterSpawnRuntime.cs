@@ -13,6 +13,7 @@ using UI;
 using UnityEngine;
 using XingShuRuntime.Core;
 using XingShuRuntime.MatchPort;
+using XingShuRuntime.UI;
 using XingShuRuntime.Utilities;
 using party.model;
 using party.protocol;
@@ -61,13 +62,37 @@ namespace XingShuRuntime.Targeting
         private readonly EventMonsterSpawnMemory _memory = new EventMonsterSpawnMemory();
         private readonly List<SpawnMarkerVisual> _markers = new List<SpawnMarkerVisual>();
         private readonly Dictionary<int, int> _extraDelayEvents = new Dictionary<int, int>();
+        private readonly Dictionary<int, int> _triggeredEventProgress = new Dictionary<int, int>();
 
+        private GComponent _toggleRoot;
         private GGraph _toggleBg;
         private GTextField _toggleTxt;
+        private float _toggleW = 112f;
+        private float _toggleH = 26f;
+        private int _toggleTouchId = int.MinValue;
+        private bool _toggleDragging;
+        private Vector2 _toggleTouchStartLocal;
+        private Vector2 _toggleOriginAtTouch;
+
+        private GComponent _bannerRoot;
         private GGraph _bannerBg;
         private GTextField _bannerTxt;
+        private float _bannerW = 240f;
+        private float _bannerH = 30f;
+        private int _bannerTouchId = int.MinValue;
+        private bool _bannerDragging;
+        private Vector2 _bannerTouchStartLocal;
+        private Vector2 _bannerOriginAtTouch;
 
         private bool _enabled;
+        private bool _showToggle = XingShuConfigKeys.EventSpawnShowToggleDefault;
+        private bool _showBanner = XingShuConfigKeys.EventSpawnShowBannerDefault;
+        private bool _uiLocked = XingShuConfigKeys.EventSpawnUiLockedDefault;
+        private float _uiScale = XingShuConfigKeys.EventSpawnUiScaleDefault;
+        private float _toggleX = XingShuConfigKeys.EventSpawnToggleXDefault;
+        private float _toggleY = XingShuConfigKeys.EventSpawnToggleYDefault;
+        private float _bannerX = XingShuConfigKeys.EventSpawnBannerXDefault;
+        private float _bannerY = XingShuConfigKeys.EventSpawnBannerYDefault;
         private object _room;
         private double _nextTick;
         private string _statusSummary = "等待进入 PVE 对局";
@@ -78,6 +103,48 @@ namespace XingShuRuntime.Targeting
         internal static bool IsEnabled => _instance != null
             ? _instance._enabled
             : XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnPreviewEnabled, XingShuConfigKeys.EventSpawnPreviewEnabledDefault);
+
+        internal static bool ShowToggle => _instance != null
+            ? _instance._showToggle
+            : XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnShowToggle, XingShuConfigKeys.EventSpawnShowToggleDefault);
+
+        internal static bool ShowBannerEnabled => _instance != null
+            ? _instance._showBanner
+            : XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnShowBanner, XingShuConfigKeys.EventSpawnShowBannerDefault);
+
+        internal static bool UiLocked => _instance != null
+            ? _instance._uiLocked
+            : XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnUiLocked, XingShuConfigKeys.EventSpawnUiLockedDefault);
+
+        internal static float UiScale => _instance != null
+            ? _instance._uiScale
+            : FloatingHintLayoutMath.FiniteClamp(
+                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnUiScale, XingShuConfigKeys.EventSpawnUiScaleDefault),
+                XingShuConfigKeys.EventSpawnUiScaleMin, XingShuConfigKeys.EventSpawnUiScaleMax, XingShuConfigKeys.EventSpawnUiScaleDefault);
+
+        internal static float ToggleX => _instance != null
+            ? _instance._toggleX
+            : FloatingHintLayoutMath.FiniteClamp(
+                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnToggleX, XingShuConfigKeys.EventSpawnToggleXDefault),
+                0f, 1f, XingShuConfigKeys.EventSpawnToggleXDefault);
+
+        internal static float ToggleY => _instance != null
+            ? _instance._toggleY
+            : FloatingHintLayoutMath.FiniteClamp(
+                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnToggleY, XingShuConfigKeys.EventSpawnToggleYDefault),
+                0f, 1f, XingShuConfigKeys.EventSpawnToggleYDefault);
+
+        internal static float BannerX => _instance != null
+            ? _instance._bannerX
+            : FloatingHintLayoutMath.FiniteClamp(
+                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnBannerX, XingShuConfigKeys.EventSpawnBannerXDefault),
+                0f, 1f, XingShuConfigKeys.EventSpawnBannerXDefault);
+
+        internal static float BannerY => _instance != null
+            ? _instance._bannerY
+            : FloatingHintLayoutMath.FiniteClamp(
+                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnBannerY, XingShuConfigKeys.EventSpawnBannerYDefault),
+                0f, 1f, XingShuConfigKeys.EventSpawnBannerYDefault);
 
         internal static string Summary => _instance == null
             ? "等待事件刷怪预警初始化"
@@ -106,6 +173,104 @@ namespace XingShuRuntime.Targeting
             _instance.UpdateTogglePillVisual();
         }
 
+        internal static void SetShowToggle(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnShowToggle, value);
+            XingShuConfigService.Save();
+            if (_instance == null) return;
+            _instance._showToggle = value;
+            if (!value && _instance._toggleRoot != null && !_instance._toggleRoot.isDisposed)
+                _instance._toggleRoot.visible = false;
+            _instance._nextTick = 0;
+        }
+
+        internal static void SetShowBanner(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnShowBanner, value);
+            XingShuConfigService.Save();
+            if (_instance == null) return;
+            _instance._showBanner = value;
+            if (!value) _instance.HideBanner();
+            _instance._nextTick = 0;
+        }
+
+        internal static void SetUiLocked(bool locked)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnUiLocked, locked);
+            XingShuConfigService.Save();
+            if (_instance == null) return;
+            _instance._uiLocked = locked;
+            _instance._toggleDragging = false;
+            _instance._bannerDragging = false;
+            _instance.RefreshUiInteraction();
+        }
+
+        internal static void SetUiScale(float scale)
+        {
+            float clamped = FloatingHintLayoutMath.FiniteClamp(
+                scale, XingShuConfigKeys.EventSpawnUiScaleMin, XingShuConfigKeys.EventSpawnUiScaleMax, XingShuConfigKeys.EventSpawnUiScaleDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnUiScale, clamped);
+            XingShuConfigService.Save();
+            if (_instance == null) return;
+            _instance._uiScale = clamped;
+            _instance.ApplyToggleTransform();
+            _instance.ApplyBannerTransform();
+        }
+
+        internal static void SetTogglePosition(float normX, float normY)
+        {
+            float cx = FloatingHintLayoutMath.FiniteClamp(normX, 0f, 1f, XingShuConfigKeys.EventSpawnToggleXDefault);
+            float cy = FloatingHintLayoutMath.FiniteClamp(normY, 0f, 1f, XingShuConfigKeys.EventSpawnToggleYDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnToggleX, cx);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnToggleY, cy);
+            XingShuConfigService.Save();
+            if (_instance == null) return;
+            _instance._toggleX = cx;
+            _instance._toggleY = cy;
+            _instance.ApplyToggleTransform();
+        }
+
+        internal static void SetBannerPosition(float normX, float normY)
+        {
+            float cx = FloatingHintLayoutMath.FiniteClamp(normX, 0f, 1f, XingShuConfigKeys.EventSpawnBannerXDefault);
+            float cy = FloatingHintLayoutMath.FiniteClamp(normY, 0f, 1f, XingShuConfigKeys.EventSpawnBannerYDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBannerX, cx);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBannerY, cy);
+            XingShuConfigService.Save();
+            if (_instance == null) return;
+            _instance._bannerX = cx;
+            _instance._bannerY = cy;
+            _instance.ApplyBannerTransform();
+        }
+
+        internal static void ResetUiLayout()
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnShowToggle, XingShuConfigKeys.EventSpawnShowToggleDefault);
+            XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnShowBanner, XingShuConfigKeys.EventSpawnShowBannerDefault);
+            XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnUiLocked, XingShuConfigKeys.EventSpawnUiLockedDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnUiScale, XingShuConfigKeys.EventSpawnUiScaleDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnToggleX, XingShuConfigKeys.EventSpawnToggleXDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnToggleY, XingShuConfigKeys.EventSpawnToggleYDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBannerX, XingShuConfigKeys.EventSpawnBannerXDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBannerY, XingShuConfigKeys.EventSpawnBannerYDefault);
+            XingShuConfigService.Save();
+            if (_instance == null) return;
+            _instance._showToggle = XingShuConfigKeys.EventSpawnShowToggleDefault;
+            _instance._showBanner = XingShuConfigKeys.EventSpawnShowBannerDefault;
+            _instance._uiLocked = XingShuConfigKeys.EventSpawnUiLockedDefault;
+            _instance._uiScale = XingShuConfigKeys.EventSpawnUiScaleDefault;
+            _instance._toggleX = XingShuConfigKeys.EventSpawnToggleXDefault;
+            _instance._toggleY = XingShuConfigKeys.EventSpawnToggleYDefault;
+            _instance._bannerX = XingShuConfigKeys.EventSpawnBannerXDefault;
+            _instance._bannerY = XingShuConfigKeys.EventSpawnBannerYDefault;
+            _instance._toggleDragging = false;
+            _instance._bannerDragging = false;
+            _instance.RefreshUiInteraction();
+            _instance.ApplyToggleTransform();
+            _instance.ApplyBannerTransform();
+            _instance._nextTick = 0;
+        }
+
         internal static void ClearLearnedMemory()
         {
             if (_instance == null) return;
@@ -113,11 +278,34 @@ namespace XingShuRuntime.Targeting
             _instance._nextTick = 0;
         }
 
+        private void LoadUiConfig()
+        {
+            _showToggle = XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnShowToggle, XingShuConfigKeys.EventSpawnShowToggleDefault);
+            _showBanner = XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnShowBanner, XingShuConfigKeys.EventSpawnShowBannerDefault);
+            _uiLocked = XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnUiLocked, XingShuConfigKeys.EventSpawnUiLockedDefault);
+            _uiScale = FloatingHintLayoutMath.FiniteClamp(
+                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnUiScale, XingShuConfigKeys.EventSpawnUiScaleDefault),
+                XingShuConfigKeys.EventSpawnUiScaleMin, XingShuConfigKeys.EventSpawnUiScaleMax, XingShuConfigKeys.EventSpawnUiScaleDefault);
+            _toggleX = FloatingHintLayoutMath.FiniteClamp(
+                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnToggleX, XingShuConfigKeys.EventSpawnToggleXDefault),
+                0f, 1f, XingShuConfigKeys.EventSpawnToggleXDefault);
+            _toggleY = FloatingHintLayoutMath.FiniteClamp(
+                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnToggleY, XingShuConfigKeys.EventSpawnToggleYDefault),
+                0f, 1f, XingShuConfigKeys.EventSpawnToggleYDefault);
+            _bannerX = FloatingHintLayoutMath.FiniteClamp(
+                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnBannerX, XingShuConfigKeys.EventSpawnBannerXDefault),
+                0f, 1f, XingShuConfigKeys.EventSpawnBannerXDefault);
+            _bannerY = FloatingHintLayoutMath.FiniteClamp(
+                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnBannerY, XingShuConfigKeys.EventSpawnBannerYDefault),
+                0f, 1f, XingShuConfigKeys.EventSpawnBannerYDefault);
+        }
+
         private void Awake()
         {
             if (_instance != null && _instance != this) { Destroy(this); return; }
             _instance = this;
             _enabled = XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnPreviewEnabled, XingShuConfigKeys.EventSpawnPreviewEnabledDefault);
+            LoadUiConfig();
             try
             {
                 string dataRoot = Application.persistentDataPath;
@@ -240,6 +428,24 @@ namespace XingShuRuntime.Targeting
 
             double now = ThinkingClock.RealSeconds();
             CommitActiveCapture();
+            _triggeredEventProgress[model.EventId] = room.GameProgress;
+
+            // Skip recording random-tile spawn events so local memory never turns random rolls into false fixed points.
+            MapEventInfoConfigure evCfg = null;
+            if (StaticConfigure.MapEvent != null && StaticConfigure.MapEvent.InfoDict != null)
+            {
+                StaticConfigure.MapEvent.InfoDict.TryGetValue(model.EventId, out evCfg);
+            }
+            if (evCfg != null)
+            {
+                var spec = BuildEventSpec(evCfg, room.GameProgress, false);
+                if (EventMonsterSpawnMath.IsRandomTileSpawnEvent(spec, null, IsKnownMonsterId))
+                {
+                    _nextTick = 0;
+                    return;
+                }
+            }
+
             _capture = new ActiveEventCapture
             {
                 MapId = room.MapId,
@@ -305,6 +511,7 @@ namespace XingShuRuntime.Targeting
             {
                 CommitActiveCapture();
                 _extraDelayEvents.Clear();
+                _triggeredEventProgress.Clear();
                 _room = room;
             }
 
@@ -364,7 +571,7 @@ namespace XingShuRuntime.Targeting
                 specs,
                 validNodeIds,
                 monsterLandIds,
-                eventId => _memory.Lookup(mapId, sceneName, eventId),
+                eventId => EventMonsterSpawnCatalog.LookupWithFallback(mapId, eventId, _memory.Lookup(mapId, sceneName, eventId)),
                 ResolveMonsterName,
                 IsKnownMonsterId);
 
@@ -382,14 +589,21 @@ namespace XingShuRuntime.Targeting
                 return;
             }
 
-            if (groups.Count == 0)
+            if (plans.Count == 0)
             {
                 ClearMarkers();
                 ShowBanner("2回合内暂无事件刷怪", false);
                 return;
             }
 
-            RenderMarkers(groups, nodeDict);
+            if (groups.Count > 0)
+            {
+                RenderMarkers(groups, nodeDict);
+            }
+            else
+            {
+                ClearMarkers();
+            }
             ShowBanner(BuildCompactBannerText(plans), HasAnyNextTurn(plans));
         }
 
@@ -416,11 +630,33 @@ namespace XingShuRuntime.Targeting
                         var cfg = cfgs[i];
                         if (cfg == null || cfg.Triggerparams == null || cfg.Triggerparams.Count == 0) continue;
                         int trig = cfg.Triggerparams[0];
-                        if (trig <= 0 || (progressLimit > 0 && trig > progressLimit)) continue;
-                        long dedup = ((long)cfg.Id << 32) | (uint)trig;
-                        if (seenEventProgress.Add(dedup))
+                        if (trig > 0 && (progressLimit <= 0 || trig <= progressLimit))
                         {
-                            specs.Add(BuildEventSpec(cfg, trig, false));
+                            long dedup = ((long)cfg.Id << 32) | (uint)trig;
+                            if (seenEventProgress.Add(dedup))
+                            {
+                                specs.Add(BuildEventSpec(cfg, trig, false));
+                            }
+                            continue;
+                        }
+                        // Chained delayed map event: Triggerparams = [prereqEventId (>= 30000), offsetRounds (1..20)]
+                        // Examples: 82015 Ev 32089 [32088, 4], 32090 [32088, 7]; 82012 diff4 Ev 32152..32154, 32162..32164
+                        if (cfg.Triggerparams.Count >= 2 && trig >= 30000)
+                        {
+                            int offset = cfg.Triggerparams[1];
+                            int baseProg;
+                            if (offset > 0 && offset <= 20 && _triggeredEventProgress.TryGetValue(trig, out baseProg) && baseProg > 0)
+                            {
+                                int inferredTrig = baseProg + offset;
+                                if (progressLimit <= 0 || inferredTrig <= progressLimit)
+                                {
+                                    long dedup = ((long)cfg.Id << 32) | (uint)inferredTrig;
+                                    if (seenEventProgress.Add(dedup))
+                                    {
+                                        specs.Add(BuildEventSpec(cfg, inferredTrig, true));
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -547,7 +783,9 @@ namespace XingShuRuntime.Targeting
         {
             var sb = new StringBuilder();
             sb.Append(_enabled ? "状态：已开启" : "状态：已关闭");
-            sb.Append(" · 当前进度第 ").Append(curProgress).Append(" 轮 · 已记忆 ").Append(_memory.BucketCount).Append(" 组实测刷怪点\n");
+            sb.Append(" · 当前进度第 ").Append(curProgress).Append(" 轮 · 内置 ")
+              .Append(EventMonsterSpawnCatalog.BuiltInEventCount).Append(" 组实测固定点 / 本地记忆 ")
+              .Append(_memory.BucketCount).Append(" 组\n");
             if (plans.Count == 0)
             {
                 sb.Append("未来 2 回合内无事件刷怪计划。");
@@ -585,11 +823,26 @@ namespace XingShuRuntime.Targeting
                 sb.Append(turn).Append("·").Append(p.EventName);
                 if (p.UsesMonsterTileFallback)
                 {
-                    sb.Append("(怪物格候选").Append(p.Points.Count).Append("处)");
+                    if (p.RandomRoster.Count > 0)
+                    {
+                        sb.Append("(随机:");
+                        int rShown = Math.Min(p.RandomRoster.Count, 2);
+                        for (int r = 0; r < rShown; r++)
+                        {
+                            if (r > 0) sb.Append("/");
+                            sb.Append(p.RandomRoster[r].Key).Append("×").Append(p.RandomRoster[r].Value);
+                        }
+                        if (p.RandomRoster.Count > rShown) sb.Append("等");
+                        sb.Append(")");
+                    }
+                    else
+                    {
+                        sb.Append("(怪物格候选").Append(p.Points.Count).Append("处)");
+                    }
                 }
                 else
                 {
-                    sb.Append("(").Append(p.Points.Count).Append("处点位)");
+                    sb.Append("(").Append(p.Points.Count).Append("处固定点)");
                 }
             }
             if (plans.Count > shown) sb.Append(" 等").Append(plans.Count).Append("项");
@@ -751,13 +1004,60 @@ namespace XingShuRuntime.Targeting
             }
         }
 
+        private void RefreshUiInteraction()
+        {
+            if (_bannerRoot != null && !_bannerRoot.isDisposed)
+            {
+                _bannerRoot.touchable = !_uiLocked;
+                _bannerRoot.opaque = !_uiLocked;
+            }
+        }
+
+        private void ApplyToggleTransform()
+        {
+            if (_toggleRoot == null || _toggleRoot.isDisposed || GRoot.inst == null) return;
+            _toggleRoot.SetScale(_uiScale, _uiScale);
+            if (_toggleDragging) return;
+            FloatingHintLayoutMath.ComputeClampedXY(
+                GRoot.inst.width, GRoot.inst.height,
+                _toggleW, _toggleH,
+                _uiScale, _toggleX, _toggleY,
+                FloatingHintLayoutMath.DefaultScreenMargin,
+                out float px, out float py);
+            _toggleRoot.SetXY(px, py);
+        }
+
+        private void ApplyBannerTransform()
+        {
+            if (_bannerRoot == null || _bannerRoot.isDisposed || GRoot.inst == null) return;
+            _bannerRoot.SetScale(_uiScale, _uiScale);
+            if (_bannerDragging) return;
+            FloatingHintLayoutMath.ComputeClampedXY(
+                GRoot.inst.width, GRoot.inst.height,
+                _bannerW, _bannerH,
+                _uiScale, _bannerX, _bannerY,
+                FloatingHintLayoutMath.DefaultScreenMargin,
+                out float bx, out float by);
+            _bannerRoot.SetXY(bx, by);
+        }
+
         private void EnsureTogglePill(bool inCombat)
         {
             if (GRoot.inst == null) return;
-            if (_toggleBg == null || _toggleBg.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed)
+            if (_toggleRoot == null || _toggleRoot.isDisposed || _toggleBg == null || _toggleBg.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed)
             {
                 DisposeTogglePill();
-                _toggleBg = new GGraph { name = "XINGSHU_EventSpawnToggleBg", touchable = true };
+                _toggleRoot = new GComponent
+                {
+                    name = "XINGSHU_EventSpawnToggleRoot",
+                    touchable = true,
+                    opaque = true,
+                    sortingOrder = 520,
+                };
+                _toggleRoot.SetPivot(0f, 0f, false);
+                XingShuOverlayInput.Protect(_toggleRoot);
+
+                _toggleBg = new GGraph { name = "XINGSHU_EventSpawnToggleBg", touchable = false };
                 _toggleTxt = new GTextField
                 {
                     name = "XINGSHU_EventSpawnToggleTxt",
@@ -767,17 +1067,74 @@ namespace XingShuRuntime.Targeting
                     stroke = 1f,
                     strokeColor = new Color(0.05f, 0.06f, 0.1f, 0.9f),
                 };
-                _toggleBg.onClick.Set((EventCallback0)delegate
+                _toggleRoot.AddChild(_toggleBg);
+                _toggleRoot.AddChild(_toggleTxt);
+
+                _toggleRoot.onTouchBegin.Set((EventCallback1)delegate(EventContext ctx)
                 {
-                    SetEnabled(!_enabled);
+                    if (ctx?.inputEvent == null || GRoot.inst == null) return;
+                    _toggleTouchId = ctx.inputEvent.touchId;
+                    _toggleDragging = false;
+                    _toggleTouchStartLocal = GRoot.inst.GlobalToLocal(ctx.inputEvent.position);
+                    _toggleOriginAtTouch = _toggleRoot.xy;
+                    ctx.CaptureTouch();
+                    ctx.StopPropagation();
                 });
-                GRoot.inst.AddChild(_toggleBg);
-                GRoot.inst.AddChild(_toggleTxt);
+                _toggleRoot.onTouchMove.Set((EventCallback1)delegate(EventContext ctx)
+                {
+                    if (_uiLocked || ctx?.inputEvent == null || GRoot.inst == null) return;
+                    if (ctx.inputEvent.touchId != _toggleTouchId) return;
+                    Vector2 cur = GRoot.inst.GlobalToLocal(ctx.inputEvent.position);
+                    Vector2 delta = cur - _toggleTouchStartLocal;
+                    if (!_toggleDragging && delta.sqrMagnitude >= 36f)
+                    {
+                        _toggleDragging = true;
+                    }
+                    if (_toggleDragging)
+                    {
+                        FloatingHintLayoutMath.ClampXYToBounds(
+                            GRoot.inst.width, GRoot.inst.height,
+                            _toggleW, _toggleH,
+                            _uiScale,
+                            _toggleOriginAtTouch.x + delta.x,
+                            _toggleOriginAtTouch.y + delta.y,
+                            FloatingHintLayoutMath.DefaultScreenMargin,
+                            out float cx, out float cy);
+                        _toggleRoot.SetXY(cx, cy);
+                        ctx.StopPropagation();
+                    }
+                });
+                _toggleRoot.onTouchEnd.Set((EventCallback1)delegate(EventContext ctx)
+                {
+                    if (ctx?.inputEvent == null || ctx.inputEvent.touchId != _toggleTouchId) return;
+                    bool wasDragging = _toggleDragging;
+                    _toggleDragging = false;
+                    _toggleTouchId = int.MinValue;
+                    ctx.StopPropagation();
+                    if (wasDragging)
+                    {
+                        if (GRoot.inst != null && _toggleRoot != null && !_toggleRoot.isDisposed)
+                        {
+                            FloatingHintLayoutMath.ComputeNormalizedFromXY(
+                                GRoot.inst.width, GRoot.inst.height,
+                                _toggleW, _toggleH,
+                                _uiScale, _toggleRoot.x, _toggleRoot.y,
+                                FloatingHintLayoutMath.DefaultScreenMargin,
+                                out float nx, out float ny);
+                            SetTogglePosition(nx, ny);
+                        }
+                    }
+                    else
+                    {
+                        SetEnabled(!_enabled);
+                    }
+                });
+
+                GRoot.inst.AddChild(_toggleRoot);
             }
 
-            bool visible = !inCombat;
-            _toggleBg.visible = visible;
-            _toggleTxt.visible = visible;
+            bool visible = !inCombat && _showToggle && !XingShuUICenter.IsOpen;
+            _toggleRoot.visible = visible;
             if (!visible) return;
 
             UpdateTogglePillVisual();
@@ -785,7 +1142,7 @@ namespace XingShuRuntime.Targeting
 
         private void UpdateTogglePillVisual()
         {
-            if (_toggleBg == null || _toggleBg.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed || GRoot.inst == null) return;
+            if (_toggleRoot == null || _toggleRoot.isDisposed || _toggleBg == null || _toggleBg.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed || GRoot.inst == null) return;
             bool isMobile = XingShuMobileUIHelper.IsMobile;
             var tf = _toggleTxt.textFormat;
             tf.size = isMobile ? 20 : 15;
@@ -800,25 +1157,46 @@ namespace XingShuRuntime.Targeting
 
             float w = Mathf.Max(isMobile ? 128f : 104f, _toggleTxt.width + 18f);
             float h = isMobile ? 34f : 26f;
+            _toggleW = w;
+            _toggleH = h;
             Color bg = _enabled
                 ? new Color(0.78f, 0.24f, 0.20f, 0.90f)
                 : new Color(0.08f, 0.11f, 0.16f, 0.78f);
+            _toggleRoot.SetSize(w, h);
+            _toggleBg.SetSize(w, h);
             _toggleBg.DrawRoundRect(w, h, bg, new[] { 12f, 12f, 12f, 12f });
+            _toggleTxt.SetXY((w - _toggleTxt.width) * 0.5f, (h - _toggleTxt.height) * 0.5f);
 
-            // Dock neatly near top-right of the PVE progress bar without colliding with right-side buttons
-            float rootW = GRoot.inst.width;
-            float px = Mathf.Clamp(rootW * 0.73f, 260f, Math.Max(260f, rootW - w - (isMobile ? 132f : 112f)));
-            float py = isMobile ? 14f : 10f;
-            _toggleBg.SetXY(px, py);
-            _toggleTxt.SetXY(px + (w - _toggleTxt.width) * 0.5f, py + (h - _toggleTxt.height) * 0.5f);
+            if (!isMobile)
+            {
+                _toggleRoot.tooltips = _uiLocked
+                    ? "点击开关刷怪预警（位置已锁定，可在 F1 -> 怪物行动可视 解锁或微调）"
+                    : "点击开关刷怪预警 · 按住拖动可自由调整位置";
+            }
+            ApplyToggleTransform();
         }
 
         private void ShowBanner(string text, bool urgent)
         {
             if (GRoot.inst == null) return;
-            if (_bannerBg == null || _bannerBg.isDisposed || _bannerTxt == null || _bannerTxt.isDisposed)
+            if (!_showBanner || XingShuUICenter.IsOpen)
+            {
+                HideBanner();
+                return;
+            }
+            if (_bannerRoot == null || _bannerRoot.isDisposed || _bannerBg == null || _bannerBg.isDisposed || _bannerTxt == null || _bannerTxt.isDisposed)
             {
                 DisposeBanner();
+                _bannerRoot = new GComponent
+                {
+                    name = "XINGSHU_EventSpawnBannerRoot",
+                    touchable = !_uiLocked,
+                    opaque = !_uiLocked,
+                    sortingOrder = 515,
+                };
+                _bannerRoot.SetPivot(0f, 0f, false);
+                XingShuOverlayInput.Protect(_bannerRoot);
+
                 _bannerBg = new GGraph { name = "XINGSHU_EventSpawnBannerBg", touchable = false };
                 _bannerTxt = new GTextField
                 {
@@ -829,8 +1207,63 @@ namespace XingShuRuntime.Targeting
                     stroke = 1f,
                     strokeColor = new Color(0.05f, 0.06f, 0.09f, 0.92f),
                 };
-                GRoot.inst.AddChild(_bannerBg);
-                GRoot.inst.AddChild(_bannerTxt);
+                _bannerRoot.AddChild(_bannerBg);
+                _bannerRoot.AddChild(_bannerTxt);
+
+                _bannerRoot.onTouchBegin.Set((EventCallback1)delegate(EventContext ctx)
+                {
+                    if (_uiLocked || ctx?.inputEvent == null || GRoot.inst == null) return;
+                    _bannerTouchId = ctx.inputEvent.touchId;
+                    _bannerDragging = false;
+                    _bannerTouchStartLocal = GRoot.inst.GlobalToLocal(ctx.inputEvent.position);
+                    _bannerOriginAtTouch = _bannerRoot.xy;
+                    ctx.CaptureTouch();
+                    ctx.StopPropagation();
+                });
+                _bannerRoot.onTouchMove.Set((EventCallback1)delegate(EventContext ctx)
+                {
+                    if (_uiLocked || ctx?.inputEvent == null || GRoot.inst == null) return;
+                    if (ctx.inputEvent.touchId != _bannerTouchId) return;
+                    Vector2 cur = GRoot.inst.GlobalToLocal(ctx.inputEvent.position);
+                    Vector2 delta = cur - _bannerTouchStartLocal;
+                    if (!_bannerDragging && delta.sqrMagnitude >= 16f)
+                    {
+                        _bannerDragging = true;
+                    }
+                    if (_bannerDragging)
+                    {
+                        FloatingHintLayoutMath.ClampXYToBounds(
+                            GRoot.inst.width, GRoot.inst.height,
+                            _bannerW, _bannerH,
+                            _uiScale,
+                            _bannerOriginAtTouch.x + delta.x,
+                            _bannerOriginAtTouch.y + delta.y,
+                            FloatingHintLayoutMath.DefaultScreenMargin,
+                            out float cx, out float cy);
+                        _bannerRoot.SetXY(cx, cy);
+                        ctx.StopPropagation();
+                    }
+                });
+                _bannerRoot.onTouchEnd.Set((EventCallback1)delegate(EventContext ctx)
+                {
+                    if (ctx?.inputEvent == null || ctx.inputEvent.touchId != _bannerTouchId) return;
+                    bool wasDragging = _bannerDragging;
+                    _bannerDragging = false;
+                    _bannerTouchId = int.MinValue;
+                    ctx.StopPropagation();
+                    if (wasDragging && GRoot.inst != null && _bannerRoot != null && !_bannerRoot.isDisposed)
+                    {
+                        FloatingHintLayoutMath.ComputeNormalizedFromXY(
+                            GRoot.inst.width, GRoot.inst.height,
+                            _bannerW, _bannerH,
+                            _uiScale, _bannerRoot.x, _bannerRoot.y,
+                            FloatingHintLayoutMath.DefaultScreenMargin,
+                            out float nx, out float ny);
+                        SetBannerPosition(nx, ny);
+                    }
+                });
+
+                GRoot.inst.AddChild(_bannerRoot);
             }
 
             bool isMobile = XingShuMobileUIHelper.IsMobile;
@@ -843,23 +1276,27 @@ namespace XingShuRuntime.Targeting
 
             float w = _bannerTxt.width + 24f;
             float h = _bannerTxt.height + 10f;
+            _bannerW = w;
+            _bannerH = h;
             Color fill = urgent
                 ? new Color(0.45f, 0.12f, 0.12f, 0.88f)
                 : new Color(0.08f, 0.14f, 0.22f, 0.84f);
+            _bannerRoot.SetSize(w, h);
+            _bannerBg.SetSize(w, h);
             _bannerBg.DrawRoundRect(w, h, fill, new[] { 10f, 10f, 10f, 10f });
-
-            float bx = (GRoot.inst.width - w) * 0.5f;
-            float by = isMobile ? 64f : 56f;
-            _bannerBg.SetXY(bx, by);
-            _bannerTxt.SetXY(bx + 12f, by + 5f);
-            _bannerBg.visible = true;
-            _bannerTxt.visible = true;
+            _bannerTxt.SetXY(12f, 5f);
+            RefreshUiInteraction();
+            if (!isMobile && !_uiLocked)
+            {
+                _bannerRoot.tooltips = "按住拖动可调整预警横幅位置（可在 F1 -> 怪物行动可视 锁定或隐藏）";
+            }
+            ApplyBannerTransform();
+            _bannerRoot.visible = true;
         }
 
         private void HideBanner()
         {
-            if (_bannerBg != null && !_bannerBg.isDisposed) _bannerBg.visible = false;
-            if (_bannerTxt != null && !_bannerTxt.isDisposed) _bannerTxt.visible = false;
+            if (_bannerRoot != null && !_bannerRoot.isDisposed) _bannerRoot.visible = false;
         }
 
         private void ClearMarkers()
@@ -876,16 +1313,20 @@ namespace XingShuRuntime.Targeting
 
         private void DisposeTogglePill()
         {
-            if (_toggleTxt != null && !_toggleTxt.isDisposed) _toggleTxt.Dispose();
-            if (_toggleBg != null && !_toggleBg.isDisposed) _toggleBg.Dispose();
+            _toggleDragging = false;
+            _toggleTouchId = int.MinValue;
+            if (_toggleRoot != null && !_toggleRoot.isDisposed) _toggleRoot.Dispose();
+            _toggleRoot = null;
             _toggleTxt = null;
             _toggleBg = null;
         }
 
         private void DisposeBanner()
         {
-            if (_bannerTxt != null && !_bannerTxt.isDisposed) _bannerTxt.Dispose();
-            if (_bannerBg != null && !_bannerBg.isDisposed) _bannerBg.Dispose();
+            _bannerDragging = false;
+            _bannerTouchId = int.MinValue;
+            if (_bannerRoot != null && !_bannerRoot.isDisposed) _bannerRoot.Dispose();
+            _bannerRoot = null;
             _bannerTxt = null;
             _bannerBg = null;
         }
@@ -897,6 +1338,7 @@ namespace XingShuRuntime.Targeting
             DisposeBanner();
             DisposeTogglePill();
             _extraDelayEvents.Clear();
+            _triggeredEventProgress.Clear();
             _currentUpcomingCount = 0;
             _currentMarkerTileCount = 0;
             _statusSummary = reason;
