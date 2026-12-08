@@ -91,6 +91,10 @@ internal sealed class MapCamera
 	internal float AnnotationScale => !Enabled || !_control.KeepsZoom || (_control.FollowsNative && !_nativePoseValid) || _referenceZoom <= 0f
 		? 1f : Mathf.Clamp(_referenceZoom / Mathf.Max(_zoom, 0.01f), 0.35f, 1f);
 
+	// Overhead status counters (e.g., CrimeNum butterfly, UniqueNum, ModifyCounter) scale both ways with zoom.
+	internal float OverheadIconScale => !Enabled || !_control.KeepsZoom || (_control.FollowsNative && !_nativePoseValid) || _referenceZoom <= 0f
+		? 1f : Mathf.Clamp(_referenceZoom / Mathf.Max(_zoom, 0.01f), 0.35f, 2.0f);
+
 	internal string OwnerDescription
 	{
 		get

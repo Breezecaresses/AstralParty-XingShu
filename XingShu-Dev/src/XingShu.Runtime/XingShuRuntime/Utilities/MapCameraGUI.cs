@@ -333,6 +333,7 @@ public sealed class MapCameraGUI : MonoBehaviour
 		{
 			_camera.Apply();
 			_projection.AnnotationScale = _camera.AnnotationScale;
+			_projection.OverheadIconScale = _camera.OverheadIconScale;
 			_projection.Bind(_camera.Enabled);
 			_nativeDice.Tick(_camera.Enabled);
 		}

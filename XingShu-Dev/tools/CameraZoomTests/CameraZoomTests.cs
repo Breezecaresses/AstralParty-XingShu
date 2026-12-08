@@ -103,6 +103,16 @@ internal static class CameraZoomTests
             brain.Push(camera, target, 20, 9);
             map.Apply();
             Check(Near(fixture.Distance(), zoom), "after combat restores user zoom");
+
+            // OverheadIconScale scales BOTH down (zoom-out) and up (zoom-in), while AnnotationScale stays <= 1.
+            float refZoom = (float)typeof(MapCamera).GetField("_referenceZoom", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(map);
+            typeof(MapCamera).GetField("_zoom", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(map, refZoom * 2f);
+            Check(Near(map.OverheadIconScale, 0.5f), "zoomed-out OverheadIconScale shrinks to 0.5x");
+            Check(Near(map.AnnotationScale, 0.5f), "zoomed-out AnnotationScale shrinks to 0.5x");
+            typeof(MapCamera).GetField("_zoom", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(map, refZoom * 0.5f);
+            Check(Near(map.OverheadIconScale, 2.0f), "zoomed-in OverheadIconScale grows to 2.0x");
+            Check(Near(map.AnnotationScale, 1.0f), "zoomed-in AnnotationScale remains capped at 1.0x");
+            typeof(MapCamera).GetField("_zoom", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(map, zoom);
             Check(Near(map.Zoom, zoom), "native controls never overwrite stored zoom");
             map.Restore();
             Check(brain.enabled, "closing free camera restores native brain");

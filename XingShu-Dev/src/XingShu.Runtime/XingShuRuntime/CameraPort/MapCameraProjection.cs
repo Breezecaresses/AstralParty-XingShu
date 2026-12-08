@@ -29,16 +29,142 @@ internal sealed class MapCameraProjection
 
 	private string _failure;
 
+	private sealed class SavedOverheadCounter
+	{
+		internal Vector2 NativeScale;
+		internal Vector2 NativePos;
+		internal Vector2 LastAppliedPos;
+		internal bool HasApplied;
+	}
+
 	private readonly Dictionary<UICom_AttrInfo, Vector2> _nativeScales = new Dictionary<UICom_AttrInfo, Vector2>();
+	private readonly Dictionary<GComponent, SavedOverheadCounter> _nativeCounters = new Dictionary<GComponent, SavedOverheadCounter>();
 	private readonly List<UICom_AttrInfo> _compactLabels = new List<UICom_AttrInfo>();
+	private readonly List<GComponent> _staleCounters = new List<GComponent>();
 	internal float AnnotationScale = 1f;
+	internal float OverheadIconScale = 1f;
 
 	private void RestoreLabelScales()
 	{
 		foreach (var entry in _nativeScales)
-			if (!entry.Key.isDisposed) entry.Key.SetScale(entry.Value.x, entry.Value.y);
+		{
+			try
+			{
+				if (entry.Key != null && !entry.Key.isDisposed && entry.Key.displayObject != null)
+					entry.Key.SetScale(entry.Value.x, entry.Value.y);
+			}
+			catch { }
+		}
 		_nativeScales.Clear();
+		foreach (var entry in _nativeCounters)
+		{
+			try
+			{
+				if (entry.Key != null && !entry.Key.isDisposed && entry.Key.displayObject != null)
+				{
+					entry.Key.SetScale(entry.Value.NativeScale.x, entry.Value.NativeScale.y);
+					entry.Key.xy = entry.Value.NativePos;
+				}
+			}
+			catch { }
+		}
+		_nativeCounters.Clear();
+		_staleCounters.Clear();
 		_compactLabels.Clear();
+	}
+
+	private static bool IsScalableOverheadCounter(GObject child, UICom_PlayerAttrInfo owner)
+	{
+		if (!(child is GComponent) || child == owner.list_AttrChange || child == owner.loader_State)
+		{
+			return false;
+		}
+		string typeName = child.GetType().Name;
+		return typeName == "UICom_CrimeNum"
+			|| typeName == "UICom_UniqueNum"
+			|| typeName == "UICom_ModifyCounter"
+			|| typeName == "UICom_NGOCounter"
+			|| (typeName.StartsWith("UICom_", StringComparison.Ordinal)
+				&& (typeName.EndsWith("Num", StringComparison.Ordinal) || typeName.EndsWith("Counter", StringComparison.Ordinal)));
+	}
+
+	internal static Vector2 ComputeScaledChildPosition(
+		Vector2 nativePos,
+		Vector2 anchorLocal,
+		float width,
+		float height,
+		float pivotX,
+		float pivotY,
+		bool pivotAsAnchor,
+		float scale)
+	{
+		if (pivotAsAnchor)
+		{
+			return anchorLocal + (nativePos - anchorLocal) * scale;
+		}
+		Vector2 pivotOffset = new Vector2(pivotX * width, pivotY * height);
+		return anchorLocal + (nativePos + pivotOffset - anchorLocal) * scale - pivotOffset;
+	}
+
+	private void ScaleOverheadCounters(UICom_PlayerAttrInfo info, Vector2 screenFeet, float iconScale)
+	{
+		if (info == null || info.isDisposed || info.displayObject == null) return;
+		Vector2 feetLocal = info.displayObject.GlobalToLocal(screenFeet);
+		if (!PortMath.Finite(feetLocal.x) || !PortMath.Finite(feetLocal.y)) return;
+
+		for (int i = 0; i < info.numChildren; i++)
+		{
+			GObject childObj = info.GetChildAt(i);
+			if (!IsScalableOverheadCounter(childObj, info)) continue;
+			var counter = (GComponent)childObj;
+			if (counter.isDisposed || counter.displayObject == null) continue;
+
+			if (!_nativeCounters.TryGetValue(counter, out var saved))
+			{
+				saved = new SavedOverheadCounter
+				{
+					NativeScale = new Vector2(counter.scaleX, counter.scaleY),
+					NativePos = counter.xy,
+				};
+				_nativeCounters.Add(counter, saved);
+			}
+			else if (saved.HasApplied
+				&& (Mathf.Abs(counter.x - saved.LastAppliedPos.x) > 0.5f || Mathf.Abs(counter.y - saved.LastAppliedPos.y) > 0.5f))
+			{
+				// Native code (e.g. OnCharacterScaleChange / RefreshPos) updated its unscaled position.
+				saved.NativePos = counter.xy;
+			}
+
+			counter.SetScale(saved.NativeScale.x * iconScale, saved.NativeScale.y * iconScale);
+			Vector2 nextPos = ComputeScaledChildPosition(
+				saved.NativePos,
+				feetLocal,
+				counter.width,
+				counter.height,
+				counter.pivotX,
+				counter.pivotY,
+				counter.pivotAsAnchor,
+				iconScale);
+			if (PortMath.Finite(nextPos.x) && PortMath.Finite(nextPos.y))
+			{
+				counter.xy = nextPos;
+				saved.LastAppliedPos = nextPos;
+				saved.HasApplied = true;
+			}
+		}
+	}
+
+	private void PruneDisposedCounters()
+	{
+		if (_nativeCounters.Count == 0) return;
+		_staleCounters.Clear();
+		foreach (var kv in _nativeCounters)
+		{
+			if (kv.Key == null || kv.Key.isDisposed || kv.Key.displayObject == null)
+				_staleCounters.Add(kv.Key);
+		}
+		for (int i = 0; i < _staleCounters.Count; i++)
+			_nativeCounters.Remove(_staleCounters[i]);
 	}
 
 	private void CompactLabels(GComponent container, Camera camera)
@@ -127,6 +253,7 @@ internal sealed class MapCameraProjection
 		{
 			return;
 		}
+		float iconScale = Mathf.Clamp(OverheadIconScale, 0.35f, 2.0f);
 		for (int i = 0; i < com_PlayerAttrInfos.numChildren; i++)
 		{
 			if (!(com_PlayerAttrInfos.GetChildAt(i) is UICom_PlayerAttrInfo { isDisposed: false, visible: not false, parent: { isDisposed: false, displayObject: not null } parent } uICom_PlayerAttrInfo))
@@ -153,9 +280,11 @@ internal sealed class MapCameraProjection
 			if (PortMath.Finite(xy.x) && PortMath.Finite(xy.y))
 			{
 				uICom_PlayerAttrInfo.xy = xy;
+				ScaleOverheadCounters(uICom_PlayerAttrInfo, point, iconScale);
 				_playerAnchors++;
 			}
 		}
+		PruneDisposedCounters();
 	}
 
 	private void CorrectGuideLines()
