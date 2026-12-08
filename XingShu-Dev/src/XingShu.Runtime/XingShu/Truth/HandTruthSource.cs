@@ -100,6 +100,55 @@ namespace XingShu.Truth
         private static readonly object _syncRoot = new object();
         private static HandTruthSnapshot _currentSnapshot = new HandTruthSnapshot();
         private static readonly CloudMirrorStore _cloudMirrorStore = new CloudMirrorStore();
+        private static long _cloudStatusRoomId;
+        private static XingShu.Runtime.CloudHandDiagnosticState _cloudStatusState = XingShu.Runtime.CloudHandDiagnosticState.None;
+        private static int _cloudStatusPoolWatching;
+        private static int _cloudStatusPoolTotal;
+
+        internal static bool SetCloudHandStatus(long roomId, XingShu.Runtime.CloudHandDiagnosticState state, int poolWatching = 0, int poolTotal = 0)
+        {
+            lock (_syncRoot)
+            {
+                int safeWatching = Math.Max(0, poolWatching);
+                int safeTotal = Math.Max(0, poolTotal);
+                bool changed = _cloudStatusRoomId != roomId
+                    || _cloudStatusState != state
+                    || _cloudStatusPoolWatching != safeWatching
+                    || _cloudStatusPoolTotal != safeTotal;
+                _cloudStatusRoomId = roomId;
+                _cloudStatusState = state;
+                _cloudStatusPoolWatching = safeWatching;
+                _cloudStatusPoolTotal = safeTotal;
+                return changed;
+            }
+        }
+
+        internal static void ClearCloudHandStatus()
+        {
+            lock (_syncRoot)
+            {
+                _cloudStatusRoomId = 0;
+                _cloudStatusState = XingShu.Runtime.CloudHandDiagnosticState.None;
+                _cloudStatusPoolWatching = 0;
+                _cloudStatusPoolTotal = 0;
+            }
+        }
+
+        internal static XingShu.Runtime.CloudHandDiagnosticState GetActiveCloudHandStatus(long activeRoomId, out int poolWatching, out int poolTotal)
+        {
+            lock (_syncRoot)
+            {
+                if (activeRoomId > 0 && _cloudStatusRoomId == activeRoomId)
+                {
+                    poolWatching = _cloudStatusPoolWatching;
+                    poolTotal = _cloudStatusPoolTotal;
+                    return _cloudStatusState;
+                }
+            }
+            poolWatching = 0;
+            poolTotal = 0;
+            return XingShu.Runtime.CloudHandDiagnosticState.None;
+        }
 
 #if XINGSHU_ANDROID_PREVIEW
         internal static void ClearCloudMirror()
@@ -262,13 +311,18 @@ namespace XingShu.Truth
                 return false;
             }
 
-            return _cloudMirrorStore.Record(
+            bool recorded = _cloudMirrorStore.Record(
                 payload.roomId,
                 matchSequence,
                 payload.sequenceNumber,
                 observedAtUtc,
                 hands,
                 DateTime.UtcNow);
+            if (recorded)
+            {
+                SetCloudHandStatus(payload.roomId, XingShu.Runtime.CloudHandDiagnosticState.Ready);
+            }
+            return recorded;
         }
 
         internal static bool TryGetTeammateMirrorHand(long roomId, long playerId, out IReadOnlyList<int> cards)
@@ -307,11 +361,27 @@ namespace XingShu.Truth
 
         internal static string GetPendingHandReason()
         {
+            long activeRoom = HandSessionLifecycle.ActiveRoomId();
+            var cloudState = GetActiveCloudHandStatus(activeRoom, out int poolWatching, out int poolTotal);
 #if XINGSHU_ANDROID_PREVIEW
+            if (cloudState == XingShu.Runtime.CloudHandDiagnosticState.None)
+            {
+                cloudState = XingShu.Runtime.AndroidCloudHands.CurrentHandDiagnostic;
+            }
             return XingShu.Runtime.MobileCloudPollPolicy.DescribePendingHandTag(
-                XingShu.Runtime.AndroidCloudHands.CurrentHandDiagnostic,
-                AllTeammatesBotInActiveRoom());
+                cloudState,
+                AllTeammatesBotInActiveRoom(),
+                poolWatching,
+                poolTotal);
 #else
+            if (cloudState != XingShu.Runtime.CloudHandDiagnosticState.None)
+            {
+                return XingShu.Runtime.MobileCloudPollPolicy.DescribePendingHandTag(
+                    cloudState,
+                    AllTeammatesBotInActiveRoom(),
+                    poolWatching,
+                    poolTotal);
+            }
             if (SpectatorStateStore.IsInSpectatorSession())
             {
                 return "等待观战端完整手牌数据";

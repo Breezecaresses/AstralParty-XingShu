@@ -27,6 +27,7 @@ pub mod message_types {
     pub const WATCH_ALREADY_JOINED: &str = "WATCH_ALREADY_JOINED";
     pub const WATCH_TARGET_INVALID: &str = "WATCH_TARGET_INVALID";
     pub const HAND_TRUTH_MIRROR: &str = "HAND_TRUTH_MIRROR";
+    pub const CLOUD_HAND_STATUS: &str = "CLOUD_HAND_STATUS";
     pub const RUNTIME_MATCH_CONTEXT: &str = "RUNTIME_MATCH_CONTEXT";
 }
 

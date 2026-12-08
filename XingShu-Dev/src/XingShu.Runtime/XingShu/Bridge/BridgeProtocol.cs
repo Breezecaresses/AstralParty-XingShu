@@ -32,6 +32,7 @@ namespace XingShu.Bridge
         public const string TypeWatchAlreadyJoined = "WATCH_ALREADY_JOINED";
         public const string TypeWatchTargetInvalid = "WATCH_TARGET_INVALID";
         public const string TypeHandTruthMirror = "HAND_TRUTH_MIRROR";
+        public const string TypeCloudHandStatus = "CLOUD_HAND_STATUS";
         public const string TypeRuntimeMatchContext = "RUNTIME_MATCH_CONTEXT";
 
         /// <summary>

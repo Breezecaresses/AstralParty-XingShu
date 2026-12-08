@@ -66,6 +66,8 @@ namespace XingShu.Runtime
         private static CloudHandDiagnosticState _handDiagnostic = CloudHandDiagnosticState.None;
         private static CloudHandDiagnosticState _lastLoggedDiagnostic = CloudHandDiagnosticState.None;
         private static long _lastDiagnosticRoom;
+        private static long _lastPolledRoom;
+        private static long _lastPolledUid;
 
         private static string _pendingReportJson;
         private static string _inFlightReportJson;
@@ -455,6 +457,7 @@ namespace XingShu.Runtime
                 _lastDiagnosticRoom = room;
                 _lastLoggedDiagnostic = CloudHandDiagnosticState.None;
                 _handDiagnostic = CloudHandDiagnosticState.None;
+                HandTruthSource.ClearCloudHandStatus();
             }
 
             if (_session == null)
@@ -488,6 +491,19 @@ namespace XingShu.Runtime
             if (room <= 0 || manager?.watch?.PlayerIsWatcher() == true || !HandCardDisplayManager.IsPVEMode())
             {
                 _handDiagnostic = CloudHandDiagnosticState.None;
+                HandTruthSource.ClearCloudHandStatus();
+                if (_lastPolledRoom > 0 && _lastPolledUid > 0 && !string.IsNullOrEmpty(_session))
+                {
+                    long releaseUid = _lastPolledUid;
+                    _lastPolledRoom = 0;
+                    _lastPolledUid = 0;
+                    var releaseBody = new Dictionary<string, object>
+                    {
+                        ["playerId"] = releaseUid.ToString(CultureInfo.InvariantCulture),
+                        ["release"] = true
+                    };
+                    PostJson("/account/data/live-hands", BridgeJson.Serialize(releaseBody), _session, (_, __) => { });
+                }
                 if (_activeScope == "mobile_bind")
                     Status = string.IsNullOrEmpty(_lastUploadedReport)
                         ? "已绑定 QQ 全端同步，正在收集资料并准备同步"
@@ -499,12 +515,15 @@ namespace XingShu.Runtime
             if (uid != _authorizedUid)
             {
                 _handDiagnostic = CloudHandDiagnosticState.AccountMismatch;
+                HandTruthSource.SetCloudHandStatus(room, CloudHandDiagnosticState.AccountMismatch);
                 LogDiagnosticTransition(room, CloudHandDiagnosticState.AccountMismatch, 0, "uid_mismatch");
                 Status = "本局账号与绑定账号不一致";
                 return;
             }
             long epoch = HandSessionLifecycle.AndroidMatchEpoch;
             _lastWasHands = true;
+            _lastPolledRoom = room;
+            _lastPolledUid = uid;
             var liveBody = new Dictionary<string, string>
             {
                 ["roomId"] = room.ToString(CultureInfo.InvariantCulture),
@@ -762,10 +781,20 @@ namespace XingShu.Runtime
             }
             string rawStatus = Field(data, "status");
             var state = MobileCloudPollPolicy.ClassifyLiveHandsStatus(code, rawStatus);
+            int poolWatching = 0;
+            int poolTotal = 0;
+            int.TryParse(Field(data, "poolWatching"), NumberStyles.Integer, CultureInfo.InvariantCulture, out poolWatching);
+            int.TryParse(Field(data, "poolTotal"), NumberStyles.Integer, CultureInfo.InvariantCulture, out poolTotal);
             bool allBots = AllTeammatesAreBots(uid);
             if (code != 200)
             {
                 _handDiagnostic = state;
+                if (HandTruthSource.SetCloudHandStatus(room, state))
+                {
+                    HandCardDisplayManager.OverlayRenderDirty = true;
+                    HandCardDisplayManager.MarkOverlayDirty("CloudHandStatusUpdated");
+                    try { HandCardDisplayManager.RefreshAllWidgets(); } catch { }
+                }
                 Status = MobileCloudPollPolicy.DescribeStatusForUi(state, allBots);
                 LogDiagnosticTransition(room, state, code, "http_error");
                 return;
@@ -778,6 +807,7 @@ namespace XingShu.Runtime
                     if (payload == null)
                     {
                         _handDiagnostic = CloudHandDiagnosticState.WaitingCards;
+                        HandTruthSource.SetCloudHandStatus(room, CloudHandDiagnosticState.WaitingCards);
                         Status = "云端快照与本局不匹配，正在重新读取";
                         LogDiagnosticTransition(room, _handDiagnostic, code, "payload_null");
                         return;
@@ -794,12 +824,19 @@ namespace XingShu.Runtime
                     else
                     {
                         _handDiagnostic = CloudHandDiagnosticState.WaitingCards;
+                        HandTruthSource.SetCloudHandStatus(room, CloudHandDiagnosticState.WaitingCards);
                         Status = MobileCloudPollPolicy.DescribeStatusForUi(CloudHandDiagnosticState.WaitingCards, allBots);
                         LogDiagnosticTransition(room, CloudHandDiagnosticState.WaitingCards, code, "mirror_rejected");
                     }
                     return;
                 case "identity_mismatch":
                     _handDiagnostic = CloudHandDiagnosticState.AccountMismatch;
+                    if (HandTruthSource.SetCloudHandStatus(room, CloudHandDiagnosticState.AccountMismatch))
+                    {
+                        HandCardDisplayManager.OverlayRenderDirty = true;
+                        HandCardDisplayManager.MarkOverlayDirty("CloudHandStatusUpdated");
+                        try { HandCardDisplayManager.RefreshAllWidgets(); } catch { }
+                    }
                     Status = MobileCloudPollPolicy.DescribeStatusForUi(CloudHandDiagnosticState.AccountMismatch, allBots);
                     LogDiagnosticTransition(room, CloudHandDiagnosticState.AccountMismatch, code, rawStatus);
                     return;
@@ -807,7 +844,13 @@ namespace XingShu.Runtime
                     // Keep the latest valid teammate mirror alive across transient poll gaps;
                     // match exit and room changes clear it through HandTruthSource lifecycle checks.
                     _handDiagnostic = state;
-                    Status = MobileCloudPollPolicy.DescribeStatusForUi(state, allBots);
+                    if (HandTruthSource.SetCloudHandStatus(room, state, poolWatching, poolTotal))
+                    {
+                        HandCardDisplayManager.OverlayRenderDirty = true;
+                        HandCardDisplayManager.MarkOverlayDirty("CloudHandStatusUpdated");
+                        try { HandCardDisplayManager.RefreshAllWidgets(); } catch { }
+                    }
+                    Status = MobileCloudPollPolicy.DescribeStatusForUi(state, allBots, poolWatching, poolTotal);
                     LogDiagnosticTransition(room, state, code, rawStatus);
                     return;
             }

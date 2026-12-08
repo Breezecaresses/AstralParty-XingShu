@@ -73,6 +73,8 @@ namespace XingShu.Runtime
                 case "idle": return CloudHandDiagnosticState.NoObserverInRoom;
                 case "unsupported": return CloudHandDiagnosticState.UnsupportedMode;
                 case "identity_mismatch": return CloudHandDiagnosticState.AccountMismatch;
+                case "signed_out": return CloudHandDiagnosticState.Unbound;
+                case "unavailable":
                 case "error":
                 case "stale":
                     return CloudHandDiagnosticState.ServerUnavailable;
@@ -81,7 +83,7 @@ namespace XingShu.Runtime
             }
         }
 
-        internal static string DescribeStatusForUi(CloudHandDiagnosticState state, bool allTeammatesBot)
+        internal static string DescribeStatusForUi(CloudHandDiagnosticState state, bool allTeammatesBot, int poolWatching = 0, int poolTotal = 0)
         {
             switch (state)
             {
@@ -92,7 +94,7 @@ namespace XingShu.Runtime
                 case CloudHandDiagnosticState.Connecting:
                     return "已绑定 · 云端观战正在接入当前房间…";
                 case CloudHandDiagnosticState.Busy:
-                    return "已绑定 · 云端观战席位已满，正在排队…";
+                    return "已绑定 · 云端观战席位已满，正在自动排队…";
                 case CloudHandDiagnosticState.NoObserverInRoom:
                     return allTeammatesBot
                         ? "已绑定 · 人机房或当前房间未开官方观战（无云端手牌）"
@@ -110,32 +112,88 @@ namespace XingShu.Runtime
             }
         }
 
-        internal static string ShortRosterTileLabel(CloudHandDiagnosticState state, bool allTeammatesBot, int unknownCount, bool isLatest)
+        internal static string ShortRosterTileLabel(
+            CloudHandDiagnosticState state,
+            bool allTeammatesBot,
+            int unknownCount,
+            bool isLatest,
+            int poolWatching = 0,
+            int poolTotal = 0)
         {
             if (isLatest) return "暂无\n手牌";
             switch (state)
             {
-                case CloudHandDiagnosticState.Unbound: return "未绑定\n账号";
+                case CloudHandDiagnosticState.Unbound: return "未登录\n账号";
                 case CloudHandDiagnosticState.AccountMismatch: return "账号\n不一致";
                 case CloudHandDiagnosticState.Connecting: return "观战\n接入中";
-                case CloudHandDiagnosticState.Busy: return "观战\n排队中";
-                case CloudHandDiagnosticState.NoObserverInRoom: return allTeammatesBot ? "人机房\n无观战" : "无观战\n入口";
+                case CloudHandDiagnosticState.Busy:
+                    return "满载\n排队中";
+                case CloudHandDiagnosticState.NoObserverInRoom: return allTeammatesBot ? "等待\n观战" : "等待\n同步";
                 case CloudHandDiagnosticState.UnsupportedMode: return "模式\n不支持";
-                case CloudHandDiagnosticState.ServerUnavailable: return "云端\n不可用";
+                case CloudHandDiagnosticState.ServerUnavailable: return "云端\n重连中";
                 default: return unknownCount > 0 ? "未同步\n×" + unknownCount : "等待\n同步";
             }
         }
 
-        internal static string DescribePendingHandTag(CloudHandDiagnosticState state, bool allTeammatesBot)
+        internal static string ShortUnknownTailCaption(CloudHandDiagnosticState state, int poolWatching = 0, int poolTotal = 0)
         {
             switch (state)
             {
-                case CloudHandDiagnosticState.Unbound: return "未绑定星枢账号";
-                case CloudHandDiagnosticState.AccountMismatch: return "游戏账号与绑定账号不一致";
-                case CloudHandDiagnosticState.Connecting: return "云端观战正在接入当前房间";
-                case CloudHandDiagnosticState.Busy: return "云端观战席位已满，排队中";
+                case CloudHandDiagnosticState.Busy:
+                    return "满载排队";
+                case CloudHandDiagnosticState.Connecting:
+                    return "连接中";
+                case CloudHandDiagnosticState.Unbound:
+                    return "未登录";
+                case CloudHandDiagnosticState.AccountMismatch:
+                    return "账号不符";
+                case CloudHandDiagnosticState.UnsupportedMode:
+                    return "不支持";
+                case CloudHandDiagnosticState.ServerUnavailable:
+                    return "重连中";
+                default:
+                    return "待同步";
+            }
+        }
+
+        internal static string DescribeUnknownTailTooltip(
+            CloudHandDiagnosticState state,
+            int unknownCount,
+            int poolWatching,
+            int poolTotal,
+            bool allTeammatesBot)
+        {
+            string head = "对方当前有 " + unknownCount + " 张手牌尚未同步";
+            switch (state)
+            {
+                case CloudHandDiagnosticState.Busy:
+                    return head + "\n云端观战席位当前满载，正在自动排队等待空位";
+                case CloudHandDiagnosticState.Connecting:
+                    return head + "\n云端观战正在接入本局，请稍候";
+                case CloudHandDiagnosticState.Unbound:
+                    return head + "\n请先在星枢桌面/手机端登录账号以开启云端手牌";
+                case CloudHandDiagnosticState.AccountMismatch:
+                    return head + "\n当前游戏账号与星枢登录账号不一致";
+                case CloudHandDiagnosticState.ServerUnavailable:
+                    return head + "\n云端观战连接波动，正在自动重连";
                 case CloudHandDiagnosticState.NoObserverInRoom:
-                    return allTeammatesBot ? "人机房/房间未开官方观战" : "当前房间暂无观战端/QQ Bot接入";
+                    return head + (allTeammatesBot ? "\n正在等待官方开放本局观战入口" : "\n正在等待观战快照同步");
+                default:
+                    return head + "，正在等待最新快照同步";
+            }
+        }
+
+        internal static string DescribePendingHandTag(CloudHandDiagnosticState state, bool allTeammatesBot, int poolWatching = 0, int poolTotal = 0)
+        {
+            switch (state)
+            {
+                case CloudHandDiagnosticState.Unbound: return "未登录星枢账号";
+                case CloudHandDiagnosticState.AccountMismatch: return "游戏账号与登录账号不一致";
+                case CloudHandDiagnosticState.Connecting: return "云端观战正在接入当前房间";
+                case CloudHandDiagnosticState.Busy:
+                    return "云端观战席位已满，排队中";
+                case CloudHandDiagnosticState.NoObserverInRoom:
+                    return allTeammatesBot ? "人机房/等待官方观战入口" : "当前房间暂无观战端/QQ Bot接入";
                 case CloudHandDiagnosticState.UnsupportedMode: return "当前模式不支持云端观战";
                 case CloudHandDiagnosticState.ServerUnavailable: return "云端观战服务暂不可用";
                 default: return "等待观战端完整手牌数据";

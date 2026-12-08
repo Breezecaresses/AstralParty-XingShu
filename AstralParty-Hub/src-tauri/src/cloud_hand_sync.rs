@@ -77,6 +77,8 @@ async fn poll(app: AppHandle, token: String, generation: u64) {
     let bridge = app.state::<Arc<BridgeServer>>();
     let account = app.state::<AccountLogin>();
     let mut logged_in_uid: Option<i64> = None;
+    let mut active_lease: Option<(u64, i64)> = None;
+    let mut last_pushed_status: Option<(u64, String, Option<u64>, Option<u64>)> = None;
     loop {
         if logged_in_uid.is_none() {
             match request("/auth/me", None, Some(&token)).await {
@@ -96,38 +98,105 @@ async fn poll(app: AppHandle, token: String, generation: u64) {
             }
         }
         let target = bridge.cloud_hand_target_for(logged_in_uid);
+        if target.is_none() {
+            if let Some((_, old_player_id)) = active_lease.take() {
+                if old_player_id > 0 {
+                    let _ = request("/account/data/live-hands", Some(json!({
+                        "playerId": old_player_id.to_string(),
+                        "release": true
+                    })), Some(&token)).await;
+                }
+            }
+            last_pushed_status = None;
+        }
         let result = if let Some(target) = &target {
+            let rid = target.room_id.unwrap_or_default();
+            let pid = target.live_player_id.unwrap_or_default();
+            if rid > 0 && pid > 0 {
+                active_lease = Some((rid, pid));
+            }
             request("/account/data/live-hands", Some(json!({
-                "roomId": target.room_id.unwrap_or_default().to_string(),
-                "playerId": target.live_player_id.unwrap_or_default().to_string()
+                "roomId": rid.to_string(),
+                "playerId": pid.to_string()
             })), Some(&token)).await.map(Some)
         } else {
             Ok(None)
         };
+        let mut bridge_status: Option<(String, Option<u64>, Option<u64>)> = None;
         let status = match (target.is_some(), result) {
             (_, Err(err)) if err.code == "ACCOUNT_LOGIN_EXPIRED" => {
+                if let Some(target) = &target {
+                    let _ = bridge.send_cloud_hand_status(
+                        target,
+                        logged_in_uid,
+                        target.room_id.unwrap_or_default(),
+                        "signed_out",
+                        None,
+                        None,
+                    );
+                }
                 let mut sync = account.hand_sync.lock().unwrap();
                 if sync.generation == generation {
                     sync.status = "signed_out";
                 }
                 return;
             }
+            (true, Err(_)) => {
+                bridge_status = Some(("unavailable".to_string(), None, None));
+                "unavailable"
+            }
             (_, Err(_)) => "unavailable",
-            (true, Ok(Some(value))) => match value["status"].as_str() {
-                Some("ready") => {
-                    if forward_ready_hands(&bridge, logged_in_uid, &value) {
-                        "forwarded"
-                    } else {
+            (true, Ok(Some(value))) => {
+                let pool_watching = value["poolWatching"].as_u64();
+                let pool_total = value["poolTotal"].as_u64();
+                match value["status"].as_str() {
+                    Some("ready") => {
+                        if forward_ready_hands(&bridge, logged_in_uid, &value) {
+                            bridge_status = Some(("ready".to_string(), None, None));
+                            "forwarded"
+                        } else {
+                            bridge_status = Some(("waiting_cards".to_string(), None, None));
+                            "waiting_snapshot"
+                        }
+                    }
+                    Some("busy") => {
+                        bridge_status = Some(("busy".to_string(), pool_watching, pool_total));
+                        "busy"
+                    }
+                    Some("connecting") => {
+                        bridge_status = Some(("connecting".to_string(), None, None));
+                        "waiting_snapshot"
+                    }
+                    Some("identity_mismatch") => {
+                        bridge_status = Some(("identity_mismatch".to_string(), None, None));
+                        "identity_mismatch"
+                    }
+                    Some("unsupported") => {
+                        bridge_status = Some(("unsupported".to_string(), None, None));
+                        "waiting_match"
+                    }
+                    Some(other) => {
+                        bridge_status = Some((other.to_string(), pool_watching, pool_total));
+                        "waiting_snapshot"
+                    }
+                    None => {
+                        bridge_status = Some(("waiting_cards".to_string(), None, None));
                         "waiting_snapshot"
                     }
                 }
-                Some("busy") => "busy",
-                Some("identity_mismatch") => "identity_mismatch",
-                Some("unsupported") => "waiting_match",
-                _ => "waiting_snapshot",
-            },
+            }
             _ => "waiting_match",
         };
+        if let (Some(target), Some((raw_status, pool_watching, pool_total))) = (&target, bridge_status) {
+            if let Some(room_id) = target.room_id {
+                let next_key = (room_id, raw_status.clone(), pool_watching, pool_total);
+                if last_pushed_status.as_ref() != Some(&next_key) {
+                    if bridge.send_cloud_hand_status(target, logged_in_uid, room_id, &raw_status, pool_watching, pool_total) {
+                        last_pushed_status = Some(next_key);
+                    }
+                }
+            }
+        }
         {
             let mut sync = account.hand_sync.lock().unwrap();
             if sync.generation != generation { return; }

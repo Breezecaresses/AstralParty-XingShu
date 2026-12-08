@@ -164,5 +164,92 @@ namespace XingShuRuntime.Utilities
 
             return view;
         }
+
+        internal static int NormalizeEffectiveCost(int battleCost, int configCost)
+        {
+            return battleCost >= 0 ? battleCost : configCost;
+        }
+
+        internal static float EstimateVisualUnits(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 0f;
+            float units = 0f;
+            for (int i = 0; i < text.Length; i++)
+            {
+                units += CharVisualWidth(text[i]);
+            }
+            return units;
+        }
+
+        private static float CharVisualWidth(char c)
+        {
+            if (c == '(' || c == ')' || c == ' ' || c == '.' || c == ':' || c == '-' || c == '·' || c == '/')
+                return 0.38f;
+            if (c == '×' || c == '+' || c == '…')
+                return 0.78f;
+            if (c < 0x80)
+                return 0.60f;
+            return 1.00f;
+        }
+
+        internal static float ComputeCountBadgeWidth(string label, int fontSize, float unit, float cardWidth)
+        {
+            if (string.IsNullOrEmpty(label)) return 0f;
+            float safeUnit = unit > 0f ? unit : 1f;
+            float safeFont = Math.Max(7, fontSize);
+            // Include bold + stroke + horizontal padding so FairyGUI never wraps/clips "×2" or "+12".
+            float needed = EstimateVisualUnits(label) * safeFont * 1.12f + 8f * safeUnit;
+            float minW = (label.Length >= 3 ? 28f : 22f) * safeUnit;
+            float desired = Math.Max(needed, minW);
+            float maxW = Math.Max(minW, cardWidth * 0.72f);
+            if (cardWidth > 0f) maxW = Math.Min(cardWidth, maxW);
+            return Math.Min(desired, maxW);
+        }
+
+        internal static string FormatCompactCardName(
+            string fullName,
+            float availablePixels,
+            int maxFontSize,
+            int minFontSize,
+            out int chosenFontSize)
+        {
+            int hi = Math.Max(7, maxFontSize);
+            int lo = Math.Max(7, Math.Min(hi, minFontSize));
+            chosenFontSize = hi;
+            if (string.IsNullOrEmpty(fullName)) return string.Empty;
+            string trimmed = fullName.Trim();
+            if (trimmed.Length == 0 || availablePixels <= 1f) return trimmed;
+
+            float totalUnits = EstimateVisualUnits(trimmed);
+            if (totalUnits <= 0.01f) return trimmed;
+
+            // Shrink font smoothly down to minFontSize so full names like "攻击(中)" / "防御(特大)" never truncate.
+            float strokeBudget = 2f;
+            float usable = Math.Max(4f, availablePixels - strokeBudget);
+            for (int fs = hi; fs >= lo; fs--)
+            {
+                if (totalUnits * fs <= usable)
+                {
+                    chosenFontSize = fs;
+                    return trimmed;
+                }
+            }
+
+            chosenFontSize = lo;
+            float ellipsisUnits = CharVisualWidth('…');
+            float maxBodyUnits = Math.Max(1f, (usable / lo) - ellipsisUnits);
+            float acc = 0f;
+            int keep = 0;
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                float cw = CharVisualWidth(trimmed[i]);
+                if (acc + cw > maxBodyUnits) break;
+                acc += cw;
+                keep = i + 1;
+            }
+            if (keep <= 0) keep = 1;
+            if (keep >= trimmed.Length) return trimmed;
+            return trimmed.Substring(0, keep) + "…";
+        }
     }
 }

@@ -790,6 +790,36 @@ impl BridgeServer {
         serde_json::to_string(&envelope).is_ok_and(|line| self.connection_manager.send_to(&target.connection_id, &line))
     }
 
+    pub(crate) fn send_cloud_hand_status(
+        &self,
+        requested: &RuntimeSession,
+        logged_in_uid: Option<i64>,
+        room_id: u64,
+        status: &str,
+        pool_watching: Option<u64>,
+        pool_total: Option<u64>,
+    ) -> bool {
+        let Some(target) = self.cloud_hand_target_for(logged_in_uid) else { return false; };
+        if requested.connection_id != target.connection_id
+            || requested.generation != target.generation
+            || target.room_id != Some(room_id)
+        {
+            return false;
+        }
+        let mut data = serde_json::json!({
+            "roomId": room_id,
+            "status": status,
+        });
+        if let Some(watching) = pool_watching {
+            data["poolWatching"] = serde_json::json!(watching);
+        }
+        if let Some(total) = pool_total {
+            data["poolTotal"] = serde_json::json!(total);
+        }
+        let envelope = BridgeEnvelope::new(message_types::CLOUD_HAND_STATUS, data);
+        serde_json::to_string(&envelope).is_ok_and(|line| self.connection_manager.send_to(&target.connection_id, &line))
+    }
+
     pub fn get_runtime_match_context(&self, connection_id: &str) -> Option<RuntimeMatchContextPayload> {
         let state = self.state.lock().unwrap();
         state.match_contexts.get(connection_id).cloned()
@@ -3319,6 +3349,14 @@ mod tests {
         assert!(!server.send_cloud_hand_mirror(&main_session, &wrong_room));
         let wrong_epoch = SpectatorHandPayload { spectator_session_epoch: 99, ..payload };
         assert!(!server.send_cloud_hand_mirror(&main_session, &wrong_epoch));
+
+        assert!(server.send_cloud_hand_status(&main_session, Some(172852), 501, "busy", Some(10), Some(10)));
+        let status_line = rx_main.try_recv().expect("expected cloud status frame on main session");
+        assert!(status_line.contains(message_types::CLOUD_HAND_STATUS));
+        assert!(status_line.contains("\"poolWatching\":10"));
+        assert!(status_line.contains("\"poolTotal\":10"));
+        assert!(rx_alt.try_recv().is_err());
+        assert!(!server.send_cloud_hand_status(&main_session, Some(172852), 999, "busy", Some(10), Some(10)));
     }
 
     use super::*;

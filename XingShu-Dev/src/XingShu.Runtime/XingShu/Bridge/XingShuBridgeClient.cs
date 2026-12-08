@@ -764,6 +764,14 @@ namespace XingShu.Bridge
                     }
                     break;
 
+                case BridgeProtocol.TypeCloudHandStatus:
+                    lock (_mainThreadMessages)
+                    {
+                        if (_mainThreadMessages.Count >= 128) _mainThreadMessages.Dequeue();
+                        _mainThreadMessages.Enqueue(env);
+                    }
+                    break;
+
                 case BridgeProtocol.TypeError:
                     string errCode = "";
                     string errMsg = "";
@@ -793,6 +801,51 @@ namespace XingShu.Bridge
         public bool HandleHandTruthMirror(BridgeEnvelope env)
         {
             return HandleHandTruthMirror(env, out _);
+        }
+
+        public bool HandleCloudHandStatus(BridgeEnvelope env)
+        {
+            if (env?.payload is Dictionary<string, object> dict)
+            {
+                long roomId = 0;
+                if (dict.TryGetValue("roomId", out var rObj) && rObj != null)
+                {
+                    try { roomId = Convert.ToInt64(rObj); } catch { }
+                }
+                string rawStatus = "";
+                if (dict.TryGetValue("status", out var sObj) && sObj != null)
+                {
+                    rawStatus = Convert.ToString(sObj) ?? "";
+                }
+                int poolWatching = 0;
+                if (dict.TryGetValue("poolWatching", out var wObj) && wObj != null)
+                {
+                    try { poolWatching = Convert.ToInt32(wObj); } catch { }
+                }
+                int poolTotal = 0;
+                if (dict.TryGetValue("poolTotal", out var tObj) && tObj != null)
+                {
+                    try { poolTotal = Convert.ToInt32(tObj); } catch { }
+                }
+                if (roomId <= 0)
+                {
+                    roomId = XingShu.Truth.HandSessionLifecycle.ActiveRoomId();
+                }
+                if (roomId > 0 && !string.IsNullOrEmpty(rawStatus))
+                {
+                    var state = XingShu.Runtime.MobileCloudPollPolicy.ClassifyLiveHandsStatus(200, rawStatus);
+                    if (XingShu.Truth.HandTruthSource.SetCloudHandStatus(roomId, state, poolWatching, poolTotal))
+                    {
+                        Log(string.Format("[XingShuBridgeClient] CLOUD_HAND_STATUS: room={0}, status='{1}' ({2}), pool={3}/{4}",
+                            roomId, rawStatus, state, poolWatching, poolTotal));
+                        XingShuRuntime.Utilities.HandCardDisplayManager.OverlayRenderDirty = true;
+                        XingShuRuntime.Utilities.HandCardDisplayManager.MarkOverlayDirty("CloudHandStatusUpdated");
+                        try { XingShuRuntime.Utilities.HandCardDisplayManager.RefreshAllWidgets(); } catch { }
+                    }
+                    return true;
+                }
+            }
+            return false;
         }
 
         public bool HandleHandTruthMirror(BridgeEnvelope env, out string rejectionReason)

@@ -41,6 +41,7 @@ internal static class HandRosterPolicyTests
     public static int Main()
     {
         TestGrouping();
+        TestCompactLabelAndBadgeSizing();
         TestLiveSyncEvaluation();
         TestDoubleRowLayout();
         TestAutoCollapseAndHoverPause();
@@ -71,6 +72,40 @@ internal static class HandRosterPolicyTests
 
         var unmerged = HandRosterPolicy.GroupCards(items, mergeSame: false);
         Check(unmerged.Count == 6 && unmerged[0].Count == 1 && unmerged[2].Count == 1, "unmerged preserves all known cards individually and skips CardId<=0");
+
+        // Effective cost normalization merges cards where one snapshot carries BattleCost=-1 and another carries cfg.Cost
+        Check(HandRosterPolicy.NormalizeEffectiveCost(-1, 2) == 2 && HandRosterPolicy.NormalizeEffectiveCost(1, 2) == 1, "NormalizeEffectiveCost resolves fallback cleanly");
+        var normItems = new List<HandRosterCardItem>
+        {
+            new HandRosterCardItem { OriginalIndex = 0, CardId = 10001, BattleCost = HandRosterPolicy.NormalizeEffectiveCost(-1, 1) },
+            new HandRosterCardItem { OriginalIndex = 1, CardId = 10001, BattleCost = HandRosterPolicy.NormalizeEffectiveCost(1, 1) },
+        };
+        var normMerged = HandRosterPolicy.GroupCards(normItems, mergeSame: true);
+        Check(normMerged.Count == 1 && normMerged[0].Count == 2, "normalized effective cost merges identical cards");
+    }
+
+    private static void TestCompactLabelAndBadgeSizing()
+    {
+        // Regression for PC card=46.4px (innerW=43.4px): "攻击(中)", "攻击(大)", "防御(特大)" must NOT truncate to "攻击(" / "防御(特"
+        string n1 = HandRosterPolicy.FormatCompactCardName("攻击(中)", 41.4f, 11, 8, out int f1);
+        Check(n1 == "攻击(中)" && f1 >= 8, $"攻击(中) should keep full name, got '{n1}' @ {f1}px");
+
+        string n2 = HandRosterPolicy.FormatCompactCardName("攻击(大)", 41.4f, 11, 8, out int f2);
+        Check(n2 == "攻击(大)" && f2 >= 8, $"攻击(大) should keep full name, got '{n2}' @ {f2}px");
+
+        string n3 = HandRosterPolicy.FormatCompactCardName("防御(特大)", 41.4f, 11, 8, out int f3);
+        Check(n3 == "防御(特大)" && f3 >= 8, $"防御(特大) should keep full name, got '{n3}' @ {f3}px");
+
+        string nLong = HandRosterPolicy.FormatCompactCardName("名刀：嘎呜切超长测试", 41.4f, 11, 8, out int fLong);
+        Check(nLong.EndsWith("…") && fLong == 8, $"very long name trims cleanly with ellipsis, got '{nLong}'");
+
+        // Regression for count badge clipping "×2" / "×3" -> "×"
+        float w2 = HandRosterPolicy.ComputeCountBadgeWidth("×2", 11, 1f, 46.4f);
+        float w3 = HandRosterPolicy.ComputeCountBadgeWidth("+3", 11, 1f, 46.4f);
+        float w12 = HandRosterPolicy.ComputeCountBadgeWidth("×12", 11, 1f, 46.4f);
+        Check(w2 >= 22f && w2 <= 34f, $"×2 badge width should fit cleanly without wrapping, got {w2}");
+        Check(w3 >= 22f && w3 <= 34f, $"+3 badge width should fit cleanly without wrapping, got {w3}");
+        Check(w12 >= 28f && w12 <= 34f, $"×12 badge width should expand cleanly, got {w12}");
     }
 
     private static void TestLiveSyncEvaluation()
