@@ -25,9 +25,9 @@ namespace XingShu.Runtime
         public const string LogFileName = "xingshu_runtime_lifecycle.log";
         public const string LegacyLogFileName = "xingshu_runtime_lifecycle.log";
 #if XINGSHU_ANDROID_PREVIEW
-        public const string RuntimeVersion = "1.0.0-android-preview8.75";
+        public const string RuntimeVersion = "1.0.0-android-preview8.77";
 #elif XINGSHU_MODULAR_LAUNCHER
-        public const string RuntimeVersion = "1.0.0-game-ui-r8.72";
+        public const string RuntimeVersion = "1.0.0-game-ui-r8.74";
 #else
         public const string RuntimeVersion = "1.0.0-game-ui-r8.62";
 #endif
@@ -310,6 +310,7 @@ namespace XingShu.Runtime
                 if (message.messageType == "WATCH_STOP") NativeSpectatorFollow.Stop(message);
                 else if (message.messageType == BridgeProtocol.TypeWatchTarget) NativeSpectatorFollow.Execute(message);
                 else if (message.messageType == BridgeProtocol.TypeHandTruthMirror) XingShuBridgeClient.Instance.HandleHandTruthMirror(message);
+                else if (message.messageType == BridgeProtocol.TypeCloudHandStatus) XingShuBridgeClient.Instance.HandleCloudHandStatus(message);
                 else if (message.messageType == "GAME_LIBRARY_REQUEST") GameLibraryExporter.Request();
                 else if (message.messageType == "GAME_LIBRARY_MATCH_REQUEST") GameLibraryExporter.RequestMatch(message);
                 else if (message.messageType == "GAME_REPLAY_REQUEST") HubReplayController.Execute(message);

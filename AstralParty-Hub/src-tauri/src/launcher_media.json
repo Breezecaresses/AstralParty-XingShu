@@ -1,10 +1,10 @@
 {
   "formatVersion": 1,
-  "pathPrefix": "/xingshu-hub/assets/launcher-runtime/r8.72",
+  "pathPrefix": "/xingshu-hub/assets/launcher-runtime/r8.74",
   "payloadSizes": {
-    "STEAM_CN": 9714296,
-    "TAPTAP": 9739425,
-    "BILIBILI": 9707381,
-    "WEGAME": 9708819
+    "STEAM_CN": 9728530,
+    "TAPTAP": 9749749,
+    "BILIBILI": 9725806,
+    "WEGAME": 9726704
   }
 }
