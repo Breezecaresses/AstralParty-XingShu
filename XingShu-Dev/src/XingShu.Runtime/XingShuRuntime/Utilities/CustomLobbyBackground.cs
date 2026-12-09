@@ -26,6 +26,8 @@ namespace XingShuRuntime.Utilities
         private const string VideoGoName = "[XingShu] LobbyVideoPlayer";
         private const float AutoRescanInterval = 2.5f;
         private const float VideoPrepareTimeoutSeconds = 8.0f;
+        private const int MaxVideoRecoveriesPerVisit = 2;
+        private const double VideoRecoveryCooldownSeconds = 4.0;
 
         private enum CriSwitchPhase
         {
@@ -104,6 +106,15 @@ namespace XingShuRuntime.Utilities
         private bool _videoUsesUnscaledClock;
         private float _lastAppliedNativeScale = -1f;
         private float _lastAppliedUnityTimeScale = -1f;
+        private float _lastAppliedVpSpeed = -1f;
+        private long _lastObservedVideoFrame = -1;
+        private double _lastObservedVideoTime = -1.0;
+        private double _lastVideoProgressAt;
+        private int _consecutiveSoftRestarts;
+        private int _videoRecoveryAttempts;
+        private double _lastVideoRecoveryAt = -99.0;
+        private double _pendingResumeTime;
+        private double _savedAwayVideoTime;
 #if !XINGSHU_ANDROID_PREVIEW
         private readonly WindowsLobbyAudioPlayer _companionAudio = new WindowsLobbyAudioPlayer();
 #else
@@ -144,6 +155,7 @@ namespace XingShuRuntime.Utilities
         private static PropertyInfo _vpIsPausedProp;
         private static PropertyInfo _vpLengthProp;
         private static PropertyInfo _vpTimeProp;
+        private static PropertyInfo _vpFrameProp;
         private static MethodInfo _vpStopMethod;
         private static MethodInfo _vpPrepareMethod;
         private static MethodInfo _vpPlayMethod;
@@ -595,8 +607,8 @@ namespace XingShuRuntime.Utilities
 
                 float curNativeScale = ReadNativeClockScale();
                 float curUnityScale = Time.timeScale;
-                if (Math.Abs(curNativeScale - _lastAppliedNativeScale) > 0.01f ||
-                    Math.Abs(curUnityScale - _lastAppliedUnityTimeScale) > 0.01f)
+                if (!_pausedForAway && (Math.Abs(curNativeScale - _lastAppliedNativeScale) > 0.01f ||
+                    Math.Abs(curUnityScale - _lastAppliedUnityTimeScale) > 0.01f))
                 {
                     ApplyVideoPlaybackSettings();
                 }
@@ -635,12 +647,11 @@ namespace XingShuRuntime.Utilities
                     return;
                 }
 
-                TickPendingCriSwitch(home);
-                TickVideoPlayback();
-
                 bool anyLobbySurfaceVisible = homeVisible || bgVisible;
-                TickMotionStream(anyLobbySurfaceVisible);
+                TickPendingCriSwitch(home);
                 UpdateVideoPowerState(anyLobbySurfaceVisible);
+                TickVideoPlayback(anyLobbySurfaceVisible);
+                TickMotionStream(anyLobbySurfaceVisible);
 
                 GGraph homeGraph = uiHome != null && uiHome.Com_BGSet != null ? uiHome.Com_BGSet.loader_Video : null;
                 GGraph subGraph = uiBg != null ? uiBg.loader_BG : null;
@@ -1047,6 +1058,7 @@ namespace XingShuRuntime.Utilities
 
                 tex.name = "XingShu_LobbyBg_" + fileName;
                 tex.wrapMode = TextureWrapMode.Clamp;
+                tex.hideFlags = HideFlags.DontUnloadUnusedAsset;
                 _loadedImageTex = tex;
 
                 NTexture nt = new NTexture(tex);
@@ -1348,6 +1360,7 @@ namespace XingShuRuntime.Utilities
 
             tex.name = "XingShu_LobbyBg_Poster_" + fileName;
             tex.wrapMode = TextureWrapMode.Clamp;
+            tex.hideFlags = HideFlags.DontUnloadUnusedAsset;
             _loadedImageTex = tex;
             NTexture nt = new NTexture(tex);
             nt.destroyMethod = DestroyMethod.None;
@@ -1391,6 +1404,7 @@ namespace XingShuRuntime.Utilities
 
                 tex.name = "XingShu_LobbyBg_Xsvid_" + fileName;
                 tex.wrapMode = TextureWrapMode.Clamp;
+                tex.hideFlags = HideFlags.DontUnloadUnusedAsset;
                 _xsvidStream = fs;
                 _xsvidHeader = header;
                 _xsvidTex = tex;
@@ -1548,6 +1562,9 @@ namespace XingShuRuntime.Utilities
             _activeVideoFullPath = fullPath;
             _videoPreparedPath = fullPath;
             _videoRetryStage = 0;
+            _videoRecoveryAttempts = 0;
+            _pendingResumeTime = 0.0;
+            _savedAwayVideoTime = 0.0;
             BeginVideoPrepareStage(fullPath, fileName, 0);
         }
 
@@ -1589,11 +1606,12 @@ namespace XingShuRuntime.Utilities
 
                 int initW = XingShuMobileUIHelper.IsMobile ? 1280 : 1920;
                 int initH = XingShuMobileUIHelper.IsMobile ? 720 : 1080;
-                if (_videoRt == null || _videoRt.width != initW || _videoRt.height != initH)
+                if (_videoRt == null || _videoRt.width != initW || _videoRt.height != initH || !_videoRt.IsCreated())
                 {
                     ReleaseRenderTexture();
                     _videoRt = new RenderTexture(initW, initH, 0, RenderTextureFormat.ARGB32);
                     _videoRt.name = "XingShu_LobbyBg_RT";
+                    _videoRt.hideFlags = HideFlags.DontUnloadUnusedAsset;
                     _videoRt.Create();
                 }
 
@@ -1603,14 +1621,19 @@ namespace XingShuRuntime.Utilities
                 SetVpProp(_vpTargetTextureProp, _videoRt);
                 SetVpEnumProp(_vpAspectRatioProp, "NoScaling", 0);
                 SetVpProp(_vpPlayOnAwakeProp, false);
+                _lastAppliedVpSpeed = -1f;
                 SetVpProp(_vpPlaybackSpeedProp, _speed);
+                _pausedForAway = false;
                 ApplyVideoPlaybackSettings();
 
                 _videoRetryStage = stage;
                 _videoPreparing = true;
                 _videoStarted = false;
                 _initialAudioAligned = false;
-                _pausedForAway = false;
+                _consecutiveSoftRestarts = 0;
+                _lastObservedVideoFrame = -1;
+                _lastObservedVideoTime = -1.0;
+                _lastVideoProgressAt = ThinkingClock.RealSeconds();
                 _videoPrepareStartedAt = ThinkingClock.RealSeconds();
                 ActiveMediaKind = LobbyBgMediaKind.Video;
                 ActiveMediaLabel = stage == 0
@@ -1687,7 +1710,7 @@ namespace XingShuRuntime.Utilities
             }
         }
 
-        private void TickVideoPlayback()
+        private void TickVideoPlayback(bool anyLobbyVisible)
         {
             if (ActiveMediaKind != LobbyBgMediaKind.Video || _videoPlayer == null)
             {
@@ -1722,25 +1745,49 @@ namespace XingShuRuntime.Utilities
                 {
                     _videoPreparing = false;
                     CustomLobbyBgPolicy.ComputeRenderTextureSize(vw, vh, XingShuMobileUIHelper.IsMobile, out int rtW, out int rtH);
-                    if (_videoRt == null || _videoRt.width != rtW || _videoRt.height != rtH)
+                    if (_videoRt == null || _videoRt.width != rtW || _videoRt.height != rtH || !_videoRt.IsCreated())
                     {
                         ReleaseRenderTexture();
                         _videoRt = new RenderTexture(rtW, rtH, 0, RenderTextureFormat.ARGB32);
                         _videoRt.name = "XingShu_LobbyBg_RT";
+                        _videoRt.hideFlags = HideFlags.DontUnloadUnusedAsset;
                         _videoRt.Create();
                     }
 
+                    double len = GetVpDouble(_vpLengthProp);
+                    double startAt = (_pendingResumeTime > 0.25 && (len <= 0.5 || _pendingResumeTime < len - 1.0))
+                        ? _pendingResumeTime
+                        : 0.0;
+                    _pendingResumeTime = 0.0;
+
                     SetVpProp(_vpTargetTextureProp, _videoRt);
-                    SetVpProp(_vpPlaybackSpeedProp, _speed);
-                    ApplyVideoPlaybackSettings();
-                    InvokeVp(_vpPlayMethod);
-                    ApplyVideoPlaybackSettings();
+                    _lastAppliedVpSpeed = -1f;
+                    if (startAt > 0.25)
+                    {
+                        SetVpProp(_vpTimeProp, startAt);
+                    }
+                    _pausedForAway = !anyLobbyVisible;
+                    if (!_pausedForAway)
+                    {
+                        ApplyVideoPlaybackSettings();
+                        InvokeVp(_vpPlayMethod);
+                    }
+                    else
+                    {
+                        _companionAudio.SetAudioParams(_muted, _volume, _speed);
+                        InvokeVp(_vpPauseMethod);
+                    }
+                    double now = ThinkingClock.RealSeconds();
                     _videoStarted = true;
                     _initialAudioAligned = false;
-                    _videoStartedAt = ThinkingClock.RealSeconds();
-                    _lastAudioDriftCheckAt = ThinkingClock.RealSeconds();
+                    _consecutiveSoftRestarts = 0;
+                    _videoStartedAt = now;
+                    _lastVideoProgressAt = now;
+                    _lastObservedVideoFrame = GetVpLong(_vpFrameProp);
+                    _lastObservedVideoTime = startAt;
+                    _lastAudioDriftCheckAt = now;
                     string audioPath = !string.IsNullOrEmpty(_videoPreparedPath) ? _videoPreparedPath : _activeVideoFullPath;
-                    _companionAudio.StartFile(audioPath, _muted, _volume, _speed, _pausedForAway, 0.0);
+                    _companionAudio.StartFile(audioPath, _muted, _volume, _speed, _pausedForAway, startAt);
 
                     ReleaseActiveNTexture();
                     NTexture nt = new NTexture(_videoRt);
@@ -1773,83 +1820,138 @@ namespace XingShuRuntime.Utilities
                 return;
             }
 
-            // Software loop guard (essential on Android IL2CPP where VideoPlayer.isLooping may be stripped)
             if (_videoStarted && !_pausedForAway)
             {
-                bool playing = false;
-                bool paused = false;
-                try
+                double now = ThinkingClock.RealSeconds();
+                bool playing = GetVpBool(_vpIsPlayingProp);
+                bool paused = GetVpBool(_vpIsPausedProp);
+                bool prepared = _vpIsPreparedProp == null || GetVpBool(_vpIsPreparedProp);
+                bool rtCreated = _videoRt != null && _videoRt.IsCreated();
+                double len = GetVpDouble(_vpLengthProp);
+                double cur = GetVpDouble(_vpTimeProp);
+                long frame = GetVpLong(_vpFrameProp);
+
+                bool progressed = false;
+                if (frame >= 0 && _lastObservedVideoFrame >= 0 && frame != _lastObservedVideoFrame)
                 {
-                    playing = GetVpBool(_vpIsPlayingProp);
-                    paused = GetVpBool(_vpIsPausedProp);
+                    progressed = true;
                 }
-                catch
+                else if (cur >= 0.0 && (_lastObservedVideoTime < 0.0 || Math.Abs(cur - _lastObservedVideoTime) >= 0.03))
                 {
+                    progressed = true;
                 }
-                if (!playing && !paused)
+                if (progressed)
                 {
-                    double len = 0;
-                    double cur = 0;
+                    _lastObservedVideoFrame = frame;
+                    _lastObservedVideoTime = cur;
+                    _lastVideoProgressAt = now;
+                    if (playing)
+                    {
+                        _consecutiveSoftRestarts = 0;
+                    }
+                }
+
+                double sinceProgress = Math.Max(0.0, now - _lastVideoProgressAt);
+                double sinceStarted = Math.Max(0.0, now - _videoStartedAt);
+                var action = CustomLobbyBgPolicy.EvaluateVideoWatchdog(
+                    playing, paused, prepared, rtCreated, cur, len, sinceProgress, sinceStarted, _consecutiveSoftRestarts);
+
+                if (action == CustomLobbyBgPolicy.LobbyVideoWatchdogAction.SoftLoopRestart)
+                {
                     try
                     {
-                        len = GetVpDouble(_vpLengthProp);
-                        cur = GetVpDouble(_vpTimeProp);
+                        _consecutiveSoftRestarts++;
+                        SetVpProp(_vpTimeProp, 0.0);
+                        InvokeVp(_vpPlayMethod);
+                        _videoStartedAt = now;
+                        _lastVideoProgressAt = now;
+                        _lastObservedVideoFrame = GetVpLong(_vpFrameProp);
+                        _lastObservedVideoTime = 0.0;
+                        _companionAudio.RequestSeek(0.0);
                     }
                     catch
                     {
                     }
-                    bool reachedEnd = (len > 0.05 && cur >= len - 0.15) || (ThinkingClock.RealSeconds() - _videoStartedAt > 0.35);
-                    if (reachedEnd)
-                    {
-                        try
-                        {
-                            SetVpProp(_vpTimeProp, 0.0);
-                            InvokeVp(_vpPlayMethod);
-                            _videoStartedAt = ThinkingClock.RealSeconds();
-                            _companionAudio.RequestSeek(0.0);
-                        }
-                        catch
-                        {
-                        }
-                    }
+                    return;
                 }
-                else if (playing && _companionAudio.HasAudio)
+                if (action == CustomLobbyBgPolicy.LobbyVideoWatchdogAction.FullRecreateRecovery)
                 {
+                    if (_videoRecoveryAttempts < MaxVideoRecoveriesPerVisit
+                        && (now - _lastVideoRecoveryAt) >= VideoRecoveryCooldownSeconds
+                        && !string.IsNullOrEmpty(_activeVideoFullPath)
+                        && File.Exists(_activeVideoFullPath))
+                    {
+                        // First recovery tries to resume near current position; second resets cleanly to 0.0
+                        double resumeAt = (_videoRecoveryAttempts == 0 && cur > 0.25 && (len <= 0.5 || cur < len - 1.0)) ? cur : 0.0;
+                        RecoverVideoPlayback(
+                            $"playing={playing},paused={paused},prepared={prepared},rt={rtCreated},t={cur:F2},stalled={sinceProgress:F2}s",
+                            resumeAt);
+                    }
+                    return;
+                }
+
+                if (playing && _companionAudio.HasAudio)
+                {
+                    bool videoAdvancing = sinceProgress < 1.2 && (sinceStarted < 0.5 || progressed || _lastObservedVideoTime > 0.01);
                     if (!_initialAudioAligned)
                     {
-                        _initialAudioAligned = true;
-                        _lastAudioDriftCheckAt = ThinkingClock.RealSeconds();
-                        try
+                        if (sinceProgress < 1.2 && (progressed || sinceStarted >= 0.4))
                         {
-                            double vt = GetVpDouble(_vpTimeProp);
+                            _initialAudioAligned = true;
+                            _lastAudioDriftCheckAt = now;
                             double at = _companionAudio.CurrentTimeSeconds;
-                            if (vt >= 0.0 && Math.Abs(at - vt) > 0.55)
+                            if (CustomLobbyBgPolicy.ShouldSyncCompanionAudioDrift(videoAdvancing, cur, at, len, 0.55))
                             {
-                                _companionAudio.RequestSeek(vt);
+                                _companionAudio.RequestSeek(cur);
                             }
-                        }
-                        catch
-                        {
                         }
                     }
-                    else if (ThinkingClock.RealSeconds() - _lastAudioDriftCheckAt >= 3.0)
+                    else if (now - _lastAudioDriftCheckAt >= 3.0)
                     {
-                        _lastAudioDriftCheckAt = ThinkingClock.RealSeconds();
-                        try
+                        _lastAudioDriftCheckAt = now;
+                        double at = _companionAudio.CurrentTimeSeconds;
+                        if (CustomLobbyBgPolicy.ShouldSyncCompanionAudioDrift(videoAdvancing, cur, at, len, 1.25))
                         {
-                            double vt = GetVpDouble(_vpTimeProp);
-                            double at = _companionAudio.CurrentTimeSeconds;
-                            if (vt >= 0.0 && Math.Abs(at - vt) > 1.25)
-                            {
-                                _companionAudio.RequestSeek(vt);
-                            }
-                        }
-                        catch
-                        {
+                            _companionAudio.RequestSeek(cur);
                         }
                     }
                 }
             }
+        }
+
+        private void RecoverVideoPlayback(string reason, double resumeTime)
+        {
+            if (string.IsNullOrEmpty(_activeVideoFullPath) || !File.Exists(_activeVideoFullPath))
+            {
+                return;
+            }
+            double now = ThinkingClock.RealSeconds();
+            _videoRecoveryAttempts++;
+            _lastVideoRecoveryAt = now;
+            _pendingResumeTime = resumeTime > 0.25 ? resumeTime : 0.0;
+            string fn = Path.GetFileName(_activeVideoFullPath);
+            RuntimeCompatibilityHost.LogLifecycle(
+                $"[CustomLobbyBackground] 检测到视频背景停滞/失活，重建 VideoPlayer 恢复播放 (attempt={_videoRecoveryAttempts}/{MaxVideoRecoveriesPerVisit}, resume={_pendingResumeTime:F2}s, {reason})");
+
+            // Destroy the wedged VideoPlayer/GameObject so Windows Media Foundation allocates a fresh IMFMediaEngine.
+            if (_videoPlayer != null)
+            {
+                InvokeVp(_vpStopMethod);
+                SetVpProp(_vpTargetTextureProp, null);
+                _videoPlayer = null;
+            }
+            if (_videoGo != null)
+            {
+                try { Destroy(_videoGo); } catch { }
+                _videoGo = null;
+            }
+            ReleaseActiveNTexture();
+            ReleaseRenderTexture();
+            _videoStarted = false;
+            _videoPreparing = false;
+            _consecutiveSoftRestarts = 0;
+
+            BeginVideoPrepareStage(_activeVideoFullPath, fn, 0);
         }
 
         private void UpdateVideoPowerState(bool anyLobbyVisible)
@@ -1861,21 +1963,37 @@ namespace XingShuRuntime.Utilities
             if (!anyLobbyVisible && !_pausedForAway)
             {
                 _pausedForAway = true;
+                double cur = GetVpDouble(_vpTimeProp);
+                double len = GetVpDouble(_vpLengthProp);
+                _savedAwayVideoTime = (cur > 0.25 && (len <= 0.5 || cur < len - 0.5)) ? cur : 0.0;
                 try { InvokeVp(_vpPauseMethod); } catch { }
                 try { _companionAudio.SetPaused(true); } catch { }
             }
             else if (anyLobbyVisible && _pausedForAway)
             {
                 _pausedForAway = false;
+                _videoRecoveryAttempts = 0;
+                _consecutiveSoftRestarts = 0;
+                double now = ThinkingClock.RealSeconds();
+                bool rtOk = _videoRt != null && _videoRt.IsCreated();
+                bool prepared = _vpIsPreparedProp == null || GetVpBool(_vpIsPreparedProp);
+                if (!rtOk || !prepared)
+                {
+                    RecoverVideoPlayback($"return-from-away rt={rtOk},prepared={prepared}", _savedAwayVideoTime);
+                    return;
+                }
                 try
                 {
-                    double vt = 0.0;
-                    try { vt = GetVpDouble(_vpTimeProp); } catch { }
+                    SetVpProp(_vpTargetTextureProp, _videoRt);
+                    double vt = GetVpDouble(_vpTimeProp);
                     InvokeVp(_vpPlayMethod);
                     ApplyVideoPlaybackSettings();
-                    _videoStartedAt = ThinkingClock.RealSeconds();
-                    _initialAudioAligned = true;
-                    _lastAudioDriftCheckAt = ThinkingClock.RealSeconds();
+                    _videoStartedAt = now;
+                    _lastVideoProgressAt = now;
+                    _lastObservedVideoFrame = GetVpLong(_vpFrameProp);
+                    _lastObservedVideoTime = vt;
+                    _initialAudioAligned = false;
+                    _lastAudioDriftCheckAt = now;
                     _companionAudio.RequestSeek(vt);
                     _companionAudio.SetPaused(false);
                 }
@@ -1945,9 +2063,13 @@ namespace XingShuRuntime.Utilities
             float compensatedCriSpeed = CustomLobbyBgPolicy.ComputeCompensatedPlaybackSpeed(
                 _speed, nativeScale, unityScale, true);
 
-            if (_videoPlayer != null)
+            if (_videoPlayer != null && !_pausedForAway)
             {
-                SetVpProp(_vpPlaybackSpeedProp, compensatedVideoSpeed);
+                if (Math.Abs(compensatedVideoSpeed - _lastAppliedVpSpeed) >= 0.005f)
+                {
+                    _lastAppliedVpSpeed = compensatedVideoSpeed;
+                    SetVpProp(_vpPlaybackSpeedProp, compensatedVideoSpeed);
+                }
                 SetVpProp(_vpIsLoopingProp, true);
             }
 
@@ -2237,6 +2359,25 @@ namespace XingShuRuntime.Utilities
 
         private void EnsureOverlayAttached(ref GLoader loader, ref GGraph attachedTo, GGraph targetGraph, string tag)
         {
+            if (_activeNTexture != null && _activeNTexture.disposed)
+            {
+                Texture backing = ActiveMediaKind == LobbyBgMediaKind.Video
+                    ? (Texture)_videoRt
+                    : ActiveMediaKind == LobbyBgMediaKind.MotionStream
+                        ? (Texture)_xsvidTex
+                        : (Texture)_loadedImageTex;
+                if (backing != null)
+                {
+                    if (_videoRt != null && backing == _videoRt && !_videoRt.IsCreated())
+                    {
+                        _videoRt.Create();
+                    }
+                    NTexture nt = new NTexture(backing);
+                    nt.destroyMethod = DestroyMethod.None;
+                    nt.AddRef();
+                    _activeNTexture = nt;
+                }
+            }
             if (loader != null && !loader.isDisposed && attachedTo == targetGraph && loader.parent == targetGraph.parent)
             {
                 if (loader.texture != _activeNTexture && _activeNTexture != null)
@@ -2391,6 +2532,12 @@ namespace XingShuRuntime.Utilities
             _videoStarted = false;
             _initialAudioAligned = false;
             _pausedForAway = false;
+            _lastAppliedVpSpeed = -1f;
+            _lastObservedVideoFrame = -1;
+            _lastObservedVideoTime = -1.0;
+            _consecutiveSoftRestarts = 0;
+            _pendingResumeTime = 0.0;
+            _savedAwayVideoTime = 0.0;
             _criPhase = CriSwitchPhase.Idle;
             _pendingCriPath = "";
             _activeVideoFullPath = "";
@@ -2597,6 +2744,7 @@ namespace XingShuRuntime.Utilities
                     _vpIsPausedProp = vpType.GetProperty("isPaused", anyInst);
                     _vpLengthProp = vpType.GetProperty("length", anyInst);
                     _vpTimeProp = vpType.GetProperty("time", anyInst);
+                    _vpFrameProp = vpType.GetProperty("frame", anyInst);
                     _vpIsLoopingProp = vpType.GetProperty("isLooping", anyInst);
                     _vpAudioModeProp = vpType.GetProperty("audioOutputMode", anyInst);
                     _vpTimeUpdateModeProp = vpType.GetProperty("timeUpdateMode", anyInst);
@@ -2714,6 +2862,17 @@ namespace XingShuRuntime.Utilities
                 return v != null ? Convert.ToInt32(v) : 0;
             }
             catch { return 0; }
+        }
+
+        private long GetVpLong(PropertyInfo prop)
+        {
+            if (_videoPlayer == null || prop == null || !prop.CanRead) return -1L;
+            try
+            {
+                object v = prop.GetValue(_videoPlayer, null);
+                return v != null ? Convert.ToInt64(v) : -1L;
+            }
+            catch { return -1L; }
         }
 
         private double GetVpDouble(PropertyInfo prop)

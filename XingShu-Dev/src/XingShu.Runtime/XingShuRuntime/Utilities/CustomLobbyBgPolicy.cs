@@ -777,6 +777,100 @@ namespace XingShuRuntime.Utilities
             return compensated;
         }
 
+        internal enum LobbyVideoWatchdogAction
+        {
+            None = 0,
+            SoftLoopRestart = 1,
+            FullRecreateRecovery = 2,
+        }
+
+        /// <summary>
+        /// Decides whether an unpaused lobby VideoPlayer needs an EOF loop wrap,
+        /// a single soft restart, or a full VideoPlayer/RenderTexture recreate recovery.
+        /// Prevents the legacy 0.35s infinite reset loop and detects Windows Media Foundation
+        /// post-pause black-screen stalls where isPlaying=true but frame/time stays frozen.
+        /// </summary>
+        internal static LobbyVideoWatchdogAction EvaluateVideoWatchdog(
+            bool isPlaying,
+            bool isPaused,
+            bool isPrepared,
+            bool rtCreated,
+            double currentTime,
+            double videoLength,
+            double secondsSinceProgress,
+            double secondsSinceStarted,
+            int consecutiveSoftRestarts)
+        {
+            if (!rtCreated)
+            {
+                return LobbyVideoWatchdogAction.FullRecreateRecovery;
+            }
+            if (!isPrepared)
+            {
+                return secondsSinceStarted >= 1.5
+                    ? LobbyVideoWatchdogAction.FullRecreateRecovery
+                    : LobbyVideoWatchdogAction.None;
+            }
+            if (!isPlaying && !isPaused)
+            {
+                bool genuineEof = videoLength > 0.05 && currentTime >= videoLength - 0.25;
+                if (genuineEof)
+                {
+                    return consecutiveSoftRestarts < 2
+                        ? LobbyVideoWatchdogAction.SoftLoopRestart
+                        : LobbyVideoWatchdogAction.FullRecreateRecovery;
+                }
+                if (secondsSinceStarted < 1.2)
+                {
+                    return LobbyVideoWatchdogAction.None;
+                }
+                return consecutiveSoftRestarts < 1
+                    ? LobbyVideoWatchdogAction.SoftLoopRestart
+                    : LobbyVideoWatchdogAction.FullRecreateRecovery;
+            }
+            if (isPlaying && secondsSinceStarted >= 2.5 && secondsSinceProgress >= 2.5)
+            {
+                return LobbyVideoWatchdogAction.FullRecreateRecovery;
+            }
+            return LobbyVideoWatchdogAction.None;
+        }
+
+        /// <summary>
+        /// Only permits companion audio drift seek when the video clock is genuinely advancing
+        /// and drift exceeds threshold outside the loop wrap seam.
+        /// Prevents a frozen VideoPlayer from yanking companion audio backwards every 3 seconds.
+        /// </summary>
+        internal static bool ShouldSyncCompanionAudioDrift(
+            bool videoAdvancing,
+            double videoTime,
+            double audioTime,
+            double videoLength,
+            double thresholdSeconds)
+        {
+            if (!videoAdvancing)
+            {
+                return false;
+            }
+            if (double.IsNaN(videoTime) || double.IsInfinity(videoTime) || videoTime < 0.0)
+            {
+                return false;
+            }
+            if (double.IsNaN(audioTime) || double.IsInfinity(audioTime) || audioTime < 0.0)
+            {
+                return false;
+            }
+            double diff = Math.Abs(audioTime - videoTime);
+            if (videoLength > 1.0)
+            {
+                double wrappedDiff = Math.Abs(videoLength - diff);
+                if (wrappedDiff < diff)
+                {
+                    diff = wrappedDiff;
+                }
+            }
+            return diff > thresholdSeconds;
+        }
+
         private static string EscapeJsonString(string value)
         {
             if (string.IsNullOrEmpty(value)) return "";
