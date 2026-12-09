@@ -1944,7 +1944,7 @@ mod tests {
         // Protected runtime bundle container cannot be overwritten by a community mod.
         assert!(validate_bundle_target(
             tmp.path(),
-            "AstralParty_CN_Data/com.unity.addressables/AssetBundles/core/405b5bd7e93e784611b3a4e7f17209ab/__data",
+            "AstralParty_CN_Data/com.unity.addressables/AssetBundles/core/5baaca2a744bc1a1fd14b2d06d9a1b1d/__data",
         ).is_err());
 
         let mut buf = std::io::Cursor::new(Vec::new());

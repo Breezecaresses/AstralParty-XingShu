@@ -395,7 +395,7 @@ mod tests {
         assert!(steam_cn.last_verified_at.is_none());
         assert!(!steam_cn.hook_signatures.is_empty());
         assert!(steam_cn.bundle_id.is_some());
-        assert_eq!(steam_cn.bundle_id.as_deref(), Some("d64fd95588946f2e188a58cdf87f0164"));
+        assert_eq!(steam_cn.bundle_id.as_deref(), Some("3ea3c8796212646fb0c7cfa36f9e0b46"));
 
         let steam_global = profiles.iter().find(|p| p.platform_id == PlatformId::SteamGlobal).unwrap();
         assert_eq!(steam_global.compatibility_status, CompatibilityStatus::PartiallyAudited);
@@ -576,10 +576,10 @@ mod tests {
             None
         );
         assert!(profile.bundle_relative_path.is_some());
-        assert_eq!(profile.bundle_id.as_deref(), Some("d64fd95588946f2e188a58cdf87f0164"));
+        assert_eq!(profile.bundle_id.as_deref(), Some("3ea3c8796212646fb0c7cfa36f9e0b46"));
         assert_eq!(
             profile.container_sha256.as_deref(),
-            Some("52ADC917387EABE8CF1BD57BB0F6FA0C8421BC90C3AF6D85645569F7001BBFE5")
+            Some("06C83B0C5154E5BD07479CAC47D2CAAEF6B7B9FD3F3FE2692E6744C2EA42ED5D")
         );
         assert_eq!(profile.hook_text_asset_path_id, Some(99992000));
         assert_eq!(

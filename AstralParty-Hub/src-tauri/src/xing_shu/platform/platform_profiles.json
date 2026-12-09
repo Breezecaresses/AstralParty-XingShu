@@ -11,9 +11,9 @@
     "gameRuntimeDllPath": "GameAssembly.dll",
     "gameRuntimeDllSha256": "6279B4A1814E9B0DEF32779EBC2DFD5810373F112F0B12EE02F5C97CAA4F46FA",
     "xingshuRuntimeDllSha256": null,
-    "bundleRelativePath": "AstralParty_CN_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\d64fd95588946f2e188a58cdf87f0164\\__data",
-    "bundleId": "d64fd95588946f2e188a58cdf87f0164",
-    "containerSha256": "52ADC917387EABE8CF1BD57BB0F6FA0C8421BC90C3AF6D85645569F7001BBFE5",
+    "bundleRelativePath": "AstralParty_CN_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\3ea3c8796212646fb0c7cfa36f9e0b46\\__data",
+    "bundleId": "3ea3c8796212646fb0c7cfa36f9e0b46",
+    "containerSha256": "06C83B0C5154E5BD07479CAC47D2CAAEF6B7B9FD3F3FE2692E6744C2EA42ED5D",
     "hookTextAssetPathId": 99992000,
     "hookSignatures": [
       "XingShuBootstrap.EnsureRuntimeHost",
@@ -23,7 +23,7 @@
     ],
     "compatibilityStatus": "PARTIALLY_AUDITED",
     "lastVerifiedAt": null,
-    "resourceVersion": "230"
+    "resourceVersion": "232"
   },
   {
     "platformId": "STEAM_GLOBAL",
@@ -64,10 +64,10 @@
     "gameRuntimeDllPath": "GameAssembly.dll",
     "gameRuntimeDllSha256": "BAE3828CEF31104E4B77856115E7106FB8539FCC0A0A6098B57A34E9354044E6",
     "xingshuRuntimeDllSha256": null,
-    "bundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\88369a6c88bd887487f2c8c8bc5dbb2d\\__data",
-    "bundleId": "88369a6c88bd887487f2c8c8bc5dbb2d",
-    "containerSha256": "B26C0AA1D27F3E712A2B0C620FEF1407F7C86CAE03E55A4D897AE2400CEDB363",
-    "containerHash": "B26C0AA1D27F3E712A2B0C620FEF1407F7C86CAE03E55A4D897AE2400CEDB363",
+    "bundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\21b6f31350dfdc781d667b51e0893cea\\__data",
+    "bundleId": "21b6f31350dfdc781d667b51e0893cea",
+    "containerSha256": "83DFCF1CEC9E859E91BFF1D00AB0819B741EC83199972B21BD0ACB49C6AC800B",
+    "containerHash": "83DFCF1CEC9E859E91BFF1D00AB0819B741EC83199972B21BD0ACB49C6AC800B",
     "hookTextAssetPathId": 99992000,
     "hookSignatures": [
       "XingShuBootstrap.EnsureRuntimeHost",
@@ -79,7 +79,7 @@
     "status": "PARTIALLY_AUDITED",
     "runtimeCompatible": true,
     "lastVerifiedAt": null,
-    "resourceVersion": "230"
+    "resourceVersion": "232"
   },
   {
     "platformId": "BILIBILI",
@@ -93,9 +93,9 @@
     "gameRuntimeDllPath": "GameAssembly.dll",
     "gameRuntimeDllSha256": "8C4C0DEE771F85622011A3500E2A69C7A6446AC57C840DFE68E32262A8A3D16B",
     "xingshuRuntimeDllSha256": null,
-    "bundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\405b5bd7e93e784611b3a4e7f17209ab\\__data",
-    "bundleId": "405b5bd7e93e784611b3a4e7f17209ab",
-    "containerSha256": "1FEE93F247C68415DE3283D8F0F8D90CD1330FE68C74E2E4A28FA4A8DB6D4051",
+    "bundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\5baaca2a744bc1a1fd14b2d06d9a1b1d\\__data",
+    "bundleId": "5baaca2a744bc1a1fd14b2d06d9a1b1d",
+    "containerSha256": "9FAB9BB89FB2988A484C7EA1C076CBF0481A7502CDA166193D77B8D26D93423F",
     "hookTextAssetPathId": 99992000,
     "hookSignatures": [
       "XingShuBootstrap.EnsureRuntimeHost",
@@ -105,7 +105,7 @@
     ],
     "compatibilityStatus": "PARTIALLY_AUDITED",
     "lastVerifiedAt": null,
-    "resourceVersion": "230"
+    "resourceVersion": "232"
   },
   {
     "platformId": "WEGAME",
@@ -119,9 +119,9 @@
     "gameRuntimeDllPath": "GameAssembly.dll",
     "gameRuntimeDllSha256": "34E53BD7690ECC97E50EA062A33007845D3CC189D3048AF8CDCBC5000A82F21D",
     "xingshuRuntimeDllSha256": null,
-    "bundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\22dc346d3de43cfe913849ef6dacf456\\__data",
-    "bundleId": "22dc346d3de43cfe913849ef6dacf456",
-    "containerSha256": "BB273B6EDD8AB7DDEAC87661E50F0DDC13879FD1AB37F8A771F710E921AC17B0",
+    "bundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\e4f4ba8c9e57bab7169335335050ae86\\__data",
+    "bundleId": "e4f4ba8c9e57bab7169335335050ae86",
+    "containerSha256": "1162659EA692D541B04C75BAB5E9F20A1B2F610DA2E6191417B732518D4E9D2B",
     "hookTextAssetPathId": 99992000,
     "hookSignatures": [
       "XingShuBootstrap.EnsureRuntimeHost",
@@ -131,6 +131,6 @@
     ],
     "compatibilityStatus": "PARTIALLY_AUDITED",
     "lastVerifiedAt": null,
-    "resourceVersion": "230"
+    "resourceVersion": "232"
   }
 ]

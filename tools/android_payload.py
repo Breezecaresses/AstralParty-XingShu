@@ -26,6 +26,10 @@ BASELINES = {
         'resourceVersion': '231',
         'bundleRelativePath': 'com.unity.addressables/AssetBundles/4da1f23c112208b0f8df2a1327b4e4ce/3e4b92753122c634a4756054b762cfda/__data',
     },
+    '48c15c9366db9a13f9bd91a239a70dda9e4c40491475dcc4c646d83c4344b578': {
+        'resourceVersion': '232',
+        'bundleRelativePath': 'com.unity.addressables/AssetBundles/4da1f23c112208b0f8df2a1327b4e4ce/17e1b6d405394b39e7d2b37c32e33ba5/__data',
+    },
 }
 
 
