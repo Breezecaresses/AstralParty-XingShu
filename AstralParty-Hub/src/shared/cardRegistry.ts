@@ -7,6 +7,7 @@
 
 import rawRegistry from './card_registry.generated.json' with { type: 'json' };
 import rawRuntimeRegistry from './runtime_card_registry.generated.json' with { type: 'json' };
+import rawGameCatalog from './gameCatalog.generated.json' with { type: 'json' };
 
 export interface CardProvenance {
   metadata: 'OFFICIAL_CONFIG';
@@ -113,6 +114,19 @@ export const RUNTIME_CARD_MAP: Map<number, RuntimeCardRecord> = new Map(
   RUNTIME_CARD_LIST.map((c) => [c.cardId, c])
 );
 
+interface CatalogCardRecord {
+  id: number;
+  name?: string;
+  description?: string;
+  image?: string;
+  type?: number;
+  cost?: number;
+}
+
+const CATALOG_CARD_MAP: Map<number, CatalogCardRecord> = new Map(
+  (((rawGameCatalog as { cards?: CatalogCardRecord[] })?.cards) || []).map((c) => [c.id, c])
+);
+
 // Backward-compatible dictionary for existing consumers
 export const CARD_REGISTRY: Record<number, CardDefinition> = Object.fromEntries(
   CARD_REGISTRY_LIST.map((c) => [
@@ -177,6 +191,29 @@ export function getCardMetadata(cardId: number): CardMetadataResolved {
     };
   }
 
+  // Official generated catalog lookup for cards introduced in newer official resource baselines
+  const catalogCard = CATALOG_CARD_MAP.get(cardId);
+  if (catalogCard && catalogCard.name) {
+    const imageKey = catalogCard.image || '';
+    const cardType = typeof catalogCard.type === 'number' ? catalogCard.type : 0;
+    return {
+      cardId,
+      name: catalogCard.name,
+      idText: `ID: ${cardId}`,
+      icon: imageKey ? `/catalog/${imageKey}.webp` : '/cards/card_fallback.svg',
+      category: CARD_CATEGORY_NAMES[cardType] ?? '未知',
+      cardType,
+      effectType: 0,
+      cost: typeof catalogCard.cost === 'number' ? catalogCard.cost : 0,
+      provenance: {
+        metadata: 'OFFICIAL_CONFIG',
+        name: 'OFFICIAL_LOCALIZATION',
+        icon: imageKey ? 'OFFICIAL_ASSET' : 'FALLBACK',
+      },
+      isVerified: true,
+    };
+  }
+
   // Fail-safe fallback for unmapped / DLC / runtime-only cards
   return {
     cardId,
@@ -203,6 +240,7 @@ export function resolveCard(cardId: number): CardDefinition {
   const meta = getCardMetadata(cardId);
   const staticCard = CARD_REGISTRY_MAP.get(cardId);
   const runtimeCard = RUNTIME_CARD_MAP.get(cardId);
+  const catalogCard = CATALOG_CARD_MAP.get(cardId);
   return {
     cardId: meta.cardId,
     name: meta.isVerified ? meta.name : '未知卡牌',
@@ -211,7 +249,8 @@ export function resolveCard(cardId: number): CardDefinition {
     cardType: meta.cardType,
     effectType: meta.effectType,
     cost: meta.cost,
-    imageKey: staticCard?.imageKey ?? runtimeCard?.imageKey,
+    description: runtimeCard?.description ?? catalogCard?.description,
+    imageKey: staticCard?.imageKey ?? runtimeCard?.imageKey ?? catalogCard?.image,
     provenance: meta.provenance,
   };
 }

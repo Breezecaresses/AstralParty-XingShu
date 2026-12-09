@@ -38,8 +38,8 @@ assert.equal(playerSeatColor({ slot: 2, label: 'P2' }), '#3b82f6');
 assert.equal(playerSeatColor({ slot: 4, label: 'P4' }), '#10b981');
 
 assert.ok(pickStaticEmoteAsset(130, 'roster'), 'Hero 130 (苍鲤) must have a static emote fallback');
-assert.equal(pickStaticEmoteAsset(307, 'roster'), '');
-assert.equal(pickStaticEmoteAsset(308, 'roster'), '');
+assert.match(pickStaticEmoteAsset(307, 'roster'), /^UT_Item_Emoji_307_\d+$/);
+assert.match(pickStaticEmoteAsset(308, 'roster'), /^UT_Item_Emoji_308_\d+$/);
 
 assert.equal(formatModBytes(512), '512 B');
 assert.equal(formatModBytes(2048), '2.0 KB');

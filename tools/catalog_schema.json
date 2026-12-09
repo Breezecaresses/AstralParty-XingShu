@@ -33949,75 +33949,23 @@
   },
   "PVEMissionInfoConfigure": {
     "fields": {
-      "2": {
-        "type": "PVEMissionTriggerType",
-        "name": "PveMissionTriggerType"
-      },
-      "13": {
-        "name": "RewardFailedConfigs",
-        "args": [
-          "System.Int32",
-          "PVEMissionInfoConfigureRewardFailedConfigss"
-        ],
-        "type": "Google.Protobuf.Collections.MapField`2"
-      },
-      "10": {
-        "type": "System.Int32",
-        "name": "FailedDescID"
-      },
-      "11": {
-        "name": "RewardParam",
-        "encoding": "SFixed32",
-        "args": [
-          "System.Int32"
-        ],
-        "type": "Google.Protobuf.Collections.RepeatedField`1"
-      },
-      "9": {
-        "type": "System.Int32",
-        "name": "RewardDescID"
-      },
-      "6": {
-        "name": "MissionFailedConfigs",
-        "args": [
-          "System.Int32",
-          "PVEMissionInfoConfigureMissionFailedConfigss"
-        ],
-        "type": "Google.Protobuf.Collections.MapField`2"
-      },
-      "8": {
-        "name": "MissionParam",
-        "encoding": "SFixed32",
-        "args": [
-          "System.Int32"
-        ],
-        "type": "Google.Protobuf.Collections.RepeatedField`1"
-      },
-      "7": {
-        "name": "MissionTarget",
-        "encoding": "SFixed32",
-        "args": [
-          "System.Int32"
-        ],
-        "type": "Google.Protobuf.Collections.RepeatedField`1"
-      },
-      "4": {
-        "type": "System.Int32",
-        "name": "MissionDescID"
-      },
       "1": {
         "type": "System.Int32",
         "name": "Id"
       },
-      "12": {
-        "name": "RewardConfigs",
-        "args": [
-          "System.Int32",
-          "PVEMissionInfoConfigureRewardConfigss"
-        ],
-        "type": "Google.Protobuf.Collections.MapField`2"
+      "2": {
+        "type": "System.Int32",
+        "name": "PveMissionType"
       },
       "3": {
+        "type": "System.Boolean",
+        "name": "IsActive"
+      },
+      "4": {
+        "type": "PVEMissionTriggerType",
+        "name": "PveMissionTriggerType"
+      },
+      "5": {
         "name": "Triggerparams",
         "encoding": "SFixed32",
         "args": [
@@ -34025,11 +33973,71 @@
         ],
         "type": "Google.Protobuf.Collections.RepeatedField`1"
       },
-      "5": {
+      "6": {
+        "type": "System.Int32",
+        "name": "MissionDescID"
+      },
+      "7": {
         "name": "MissionTargetConfigs",
         "args": [
           "System.Int32",
           "PVEMissionInfoConfigureMissionTargetConfigss"
+        ],
+        "type": "Google.Protobuf.Collections.MapField`2"
+      },
+      "8": {
+        "name": "MissionFailedConfigs",
+        "args": [
+          "System.Int32",
+          "PVEMissionInfoConfigureMissionFailedConfigss"
+        ],
+        "type": "Google.Protobuf.Collections.MapField`2"
+      },
+      "9": {
+        "name": "MissionTarget",
+        "encoding": "SFixed32",
+        "args": [
+          "System.Int32"
+        ],
+        "type": "Google.Protobuf.Collections.RepeatedField`1"
+      },
+      "10": {
+        "name": "MissionParam",
+        "encoding": "SFixed32",
+        "args": [
+          "System.Int32"
+        ],
+        "type": "Google.Protobuf.Collections.RepeatedField`1"
+      },
+      "11": {
+        "type": "System.Int32",
+        "name": "RewardDescID"
+      },
+      "12": {
+        "type": "System.Int32",
+        "name": "FailedDescID"
+      },
+      "13": {
+        "name": "RewardParam",
+        "encoding": "SFixed32",
+        "args": [
+          "System.Int32"
+        ],
+        "type": "Google.Protobuf.Collections.RepeatedField`1"
+      },
+      "14": {
+        "name": "RewardConfigs",
+        "args": [
+          "System.Int32",
+          "PVEMissionInfoConfigureRewardConfigss"
+        ],
+        "type": "Google.Protobuf.Collections.MapField`2"
+      },
+      "15": {
+        "name": "RewardFailedConfigs",
+        "args": [
+          "System.Int32",
+          "PVEMissionInfoConfigureRewardFailedConfigss"
         ],
         "type": "Google.Protobuf.Collections.MapField`2"
       }
@@ -34892,19 +34900,23 @@
   },
   "MapEventInfoConfigure": {
     "fields": {
-      "11": {
+      "1": {
         "type": "System.Int32",
-        "name": "Perform1"
+        "name": "Id"
       },
-      "5": {
-        "name": "TriggerLandUnits",
-        "encoding": "SInt32",
-        "args": [
-          "System.Int32"
-        ],
-        "type": "Google.Protobuf.Collections.RepeatedField`1"
+      "2": {
+        "type": "System.Int32",
+        "name": "CardID"
+      },
+      "3": {
+        "type": "System.Boolean",
+        "name": "IsHide"
       },
       "4": {
+        "type": "System.Boolean",
+        "name": "IsActive"
+      },
+      "5": {
         "name": "Triggerparams",
         "encoding": "SInt32",
         "args": [
@@ -34912,15 +34924,15 @@
         ],
         "type": "Google.Protobuf.Collections.RepeatedField`1"
       },
-      "12": {
-        "type": "System.Int32",
-        "name": "Perform2"
-      },
-      "3": {
-        "type": "System.Boolean",
-        "name": "IsHide"
-      },
       "6": {
+        "name": "TriggerLandUnits",
+        "encoding": "SInt32",
+        "args": [
+          "System.Int32"
+        ],
+        "type": "Google.Protobuf.Collections.RepeatedField`1"
+      },
+      "7": {
         "name": "MapEventEffectConfigs",
         "args": [
           "System.Int32",
@@ -34928,7 +34940,7 @@
         ],
         "type": "Google.Protobuf.Collections.MapField`2"
       },
-      "7": {
+      "8": {
         "name": "Params1",
         "encoding": "SInt32",
         "args": [
@@ -34936,15 +34948,7 @@
         ],
         "type": "Google.Protobuf.Collections.RepeatedField`1"
       },
-      "2": {
-        "type": "System.Int32",
-        "name": "CardID"
-      },
-      "1": {
-        "type": "System.Int32",
-        "name": "Id"
-      },
-      "8": {
+      "9": {
         "name": "Params2",
         "encoding": "SInt32",
         "args": [
@@ -34953,6 +34957,10 @@
         "type": "Google.Protobuf.Collections.RepeatedField`1"
       },
       "10": {
+        "type": "System.String",
+        "name": "Params3"
+      },
+      "11": {
         "name": "BuffIds",
         "encoding": "SFixed32",
         "args": [
@@ -34960,9 +34968,13 @@
         ],
         "type": "Google.Protobuf.Collections.RepeatedField`1"
       },
-      "9": {
-        "type": "System.String",
-        "name": "Params3"
+      "12": {
+        "type": "System.Int32",
+        "name": "Perform1"
+      },
+      "13": {
+        "type": "System.Int32",
+        "name": "Perform2"
       }
     }
   },

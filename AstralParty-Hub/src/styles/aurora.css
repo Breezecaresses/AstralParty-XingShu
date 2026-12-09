@@ -1131,6 +1131,51 @@ summary:focus-visible {
   background: #ebe7de;
 }
 
+.mod-ovr-banner {
+  border-color: var(--glass-border-strong);
+  background:
+    linear-gradient(125deg, rgba(255, 255, 255, 0.92), rgba(255, 244, 248, 0.88));
+  box-shadow: var(--glass-shadow);
+}
+
+.mod-ovr-title {
+  color: var(--text-primary);
+}
+
+.mod-ovr-title svg {
+  color: var(--accent-primary);
+}
+
+.mod-ovr-manage-link {
+  color: var(--accent-text);
+}
+
+.mod-ovr-mod-pill {
+  border-color: var(--glass-border-strong);
+  background: var(--glass-surface-strong);
+  color: var(--text-primary);
+}
+
+.mod-ovr-mod-pill small {
+  color: var(--text-secondary);
+}
+
+.mod-ovr-mod-pill.is-active {
+  border-color: #db2777;
+  background: rgba(219, 39, 119, 0.12);
+  color: #9d174d;
+}
+
+.mod-ovr-detail-bar {
+  border-color: var(--glass-border-strong);
+  background: var(--glass-surface-subtle);
+  color: var(--text-secondary);
+}
+
+.mod-ovr-detail-bar code {
+  color: var(--accent-text);
+}
+
 /* Keep crisp white ink strictly on dark physical card-back effect panels */
 .full-game-card {
   color: #f4eff9;

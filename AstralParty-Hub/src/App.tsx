@@ -5,6 +5,7 @@ import { I18nProvider } from './i18n';
 import { api } from './shared/api/tauri';
 import { isTauriRuntime } from './shared/runtime';
 import './App.css';
+import './pages/player/library.css';
 import './styles/aurora.css';
 import './styles/desktop-shell.css';
 

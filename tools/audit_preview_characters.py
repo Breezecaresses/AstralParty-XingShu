@@ -177,7 +177,10 @@ def read_tables(bundle):
             continue
         value = obj.read()
         if value.m_Name + "Configure" in SCHEMA:
-            result[value.m_Name] = decode(value.m_Script.encode("utf8", "surrogateescape"), value.m_Name + "Configure")
+            try:
+                result[value.m_Name] = decode(value.m_Script.encode("utf8", "surrogateescape"), value.m_Name + "Configure")
+            except (ValueError, IndexError, KeyError, UnicodeDecodeError):
+                continue
     if "Character" not in result or "Skill" not in result:
         raise ValueError("Not an official character/skill configuration bundle")
     return result

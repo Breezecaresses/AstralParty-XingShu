@@ -1,7 +1,7 @@
 {
   "version": "3.3.0",
   "source": "官方游戏原版配置",
-  "configSha256": "8db4b6580929a6c24298bf275791faad77a5fa8676995a0e8859f69587e2c2e2",
+  "configSha256": "c64cbf23f898d9bb6eff423223e76643bad6d87b252b04942ec2fe932c3f3c93",
   "characters": [
     {
       "id": 101,
@@ -5763,7 +5763,7 @@
       ],
       "pvePotential": {
         "id": 12001,
-        "description": "使用主动技能时，如果目标距离南希露超过[color=#91e1ff]6[/color]格，获得[color=#91e1ff]1[/color]张战斗牌，并获得[Astral=Buff:1201202][/Astral]，持续[color=#91e1ff]1[/color]轮。\n自身挑战发起的战斗结束后，如果自身的手牌数在[color=#91e1ff]5[/color]及以下，不再丢弃战斗牌。\n拥有[Astral=Buff:1201202][/Astral]时，对于两格外的怪物，视为受到伤害[color=#94FF46]-1[/color]。",
+        "description": "使用主动技能时，如果目标距离南希露超过[color=#91e1ff]6[/color]格，获得[color=#91e1ff]1[/color]张战斗牌，并获得[Astral=Buff:1201302][/Astral]，持续[color=#91e1ff]1[/color]轮。\n自身挑战发起的战斗结束后，如果自身的手牌数在[color=#91e1ff]5[/color]及以下，不再丢弃战斗牌。\n拥有[Astral=Buff:1201302][/Astral]时，对于两格外的怪物，视为受到伤害[color=#94FF46]-1[/color]。",
         "requiredLevel": 6,
         "materials": {
           "78200": 1,
@@ -5791,7 +5791,7 @@
       "pvePotentials": [
         {
           "id": 12001,
-          "description": "使用主动技能时，如果目标距离南希露超过[color=#91e1ff]6[/color]格，获得[color=#91e1ff]1[/color]张战斗牌，并获得[Astral=Buff:1201202][/Astral]，持续[color=#91e1ff]1[/color]轮。\n自身挑战发起的战斗结束后，如果自身的手牌数在[color=#91e1ff]5[/color]及以下，不再丢弃战斗牌。\n拥有[Astral=Buff:1201202][/Astral]时，对于两格外的怪物，视为受到伤害[color=#94FF46]-1[/color]。",
+          "description": "使用主动技能时，如果目标距离南希露超过[color=#91e1ff]6[/color]格，获得[color=#91e1ff]1[/color]张战斗牌，并获得[Astral=Buff:1201302][/Astral]，持续[color=#91e1ff]1[/color]轮。\n自身挑战发起的战斗结束后，如果自身的手牌数在[color=#91e1ff]5[/color]及以下，不再丢弃战斗牌。\n拥有[Astral=Buff:1201302][/Astral]时，对于两格外的怪物，视为受到伤害[color=#94FF46]-1[/color]。",
           "requiredLevel": 6,
           "materials": {
             "78200": 1,
@@ -7054,6 +7054,14 @@
           "name": "特殊委派-摩西",
           "description": "“今天的目标已经清楚了吗？”库拉拉的声音从耳机里传来。\n “嗯，她就算化成灰我也认得。”摩西随口回复道，然后用一个笑脸回复旁边的“同事”服务生。\n “这身还挺合适你的，哈哈哈。”库拉拉突然笑了起来。\n “是吗？我倒是觉得少了点轻浮感。”摩西回话道。\n “差不多了，再轻浮就浮夸了。”库拉拉继续调侃。\n “目标出现，该行动了，轻浮的家伙。”耳机里又传来了南希露的声音。\n “喂喂喂别这么叫啊，你这宅女。”\n “行了别斗嘴了都，专心完成任务。”此时老大的声音打断了所有人。\n “了解。”众人回复道。\n 今天是特殊的委派任务，完成这一单，大家可以休息好久。\n 就像周五工作结束后期待周末的放松一样。\n 摩西带着无比愉悦的心情，开始了这次特殊的委派任务。",
           "image": "UT_Hero_Card_125_01"
+        },
+        {
+          "id": 100125004,
+          "index": 3,
+          "default": false,
+          "name": "极地之巅-摩西",
+          "description": "对于摩西来说，苦修算得上是一种心境与身体的双重磨砺。 在摩西刚踏入“工作”领域时，当时的师傅就教会了他该如何面对极其严苛的自然环境。 任何人在大自然面前都如同新兵蛋子，任何不敬畏自然的自大者，都会葬身在自然狂暴的脾气中。\n\n摩西属于那种嘴碎但心细的家伙，他对自然的敬畏出于方方面面的考虑。他完全是用一副吊儿郎当的外表，完成了一个管理大师才能做到的一切。 \n\n如今的他，依然会在这种每年例行的“进修”中，提醒自己时刻保持这份心态。这或许就是他作为一台精密“机器”运转的必要环节。",
+          "image": "UT_Hero_Card_125_02"
         }
       ],
       "bondRewards": [
@@ -7754,7 +7762,7 @@
         {
           "id": 12802,
           "name": "阻拦冲撞",
-          "description": "下次移动改为冲锋移动。在1-7中选择一个数字，作为下次冲锋移动的最终点数。\n冲锋时挟持经过的所有怪物，停留后依次决定是否挑战它们。如果冲锋时经过了[Astral=Card:20033][/Astral]则使挟持的怪物防御力[color=#FF4646]-2[/color]，自身攻击力[color=#94FF46]+2[/color]，持续[color=#91e1ff]2[/color]轮。",
+          "description": "下次移动改为冲锋移动。在[color=#91e1ff]1-7[/color]中选择一个数字，作为下次冲锋移动的最终点数。\n冲锋时挟持起始地块和经过的所有怪物，停留后依次决定是否挑战它们。如果冲锋时经过了[Astral=Card:20033][/Astral]则使挟持的怪物防御力[color=#FF4646]-2[/color]，自身攻击力[color=#94FF46]+2[/color]，持续[color=#91e1ff]2[/color]轮。",
           "cooldown": 3
         },
         {
@@ -7788,6 +7796,14 @@
           "name": "安全员-玲玲",
           "description": "作为大学老师的玲玲，有一项闺蜜们无法比拟的优势——带薪休假的暑假。\n 但暑假也不能整天无所事事，她便当起了附近小学开放泳池的安全员。\n 别小瞧安全员的职责，会游泳的人也未必能胜任这份工作。\n 所谓的泳池安全员，不仅需要精湛的游泳技巧，还需掌握专业的救生知识。\n 而玲玲作为大学体育老师，这些技能她自然轻车熟路且非常专业。\n 在此期间，泳池还因她的到来推出了免费的儿童游泳课。\n 小学生们在暑假可以在这里学习游泳知识和基础的救生技巧。\n 玲玲每天都会在这里，教授孩子们各种实用知识，也帮助那些怕水不敢下水的孩子克服恐惧，让他们重新认识游泳的趣味。\n 只要有她在，即便发生意外，她也能妥善应对，绝不会让孩子们遇到危险——这就是她的能力。\n 现在，可以开心地游泳啦！",
           "image": "UT_Hero_Card_128_01"
+        },
+        {
+          "id": 100128004,
+          "index": 3,
+          "default": false,
+          "name": "天意骑士-玲玲",
+          "description": "“你的任务就是万一她俩有个三长两短，进去把一切威胁都铲除。”\n蓝海晴一边翻着书，一边给身旁的玲玲下达指令。\n“我怎么帮？我虽然比一般人强一点，但那可是故事书啊？我进去能干嘛？”\n“拿着这个，你进去就是最强的。”蓝海晴掏出一张卡片递给玲玲。\n玲玲接过那张透亮的卡片，满脸大惑不解。\n“你应该听说过一个词，叫‘机械降神’吧。”\n“我已经破解了这本书的部分魔法运行逻辑。这卡片就相当于一个增强器，能让你在故事书中发挥出超乎常人的力量。”\n“啊？那不就是玩游戏开挂吗？”玲玲虽然想不通蓝海晴是怎么做到的，但听起来似乎极其厉害。\n“这就是‘天意’。这玩意能让你变成你想变成的任何样子，并且发挥出超越这个故事本身的力量。”蓝海晴指了指卡片说道。\n“懂了！保证完成任务！”玲玲早就想cos某个动漫骑士角色了，这次可算逮着机会了。",
+          "image": "UT_Hero_Card_128_02"
         }
       ],
       "bondRewards": [
@@ -7926,6 +7942,34 @@
           "image": "UT_Item_Emoji_128_08",
           "default": false,
           "animated": false
+        },
+        {
+          "id": 120128009,
+          "name": "怪力乱神表情9",
+          "image": "UT_Item_Emoji_128_09",
+          "default": false,
+          "animated": false
+        },
+        {
+          "id": 120128010,
+          "name": "怪力乱神表情10（动态）",
+          "image": "UT_Item_Emoji_128_10",
+          "default": false,
+          "animated": true
+        },
+        {
+          "id": 120128011,
+          "name": "怪力乱神表情11",
+          "image": "UT_Item_Emoji_128_11",
+          "default": false,
+          "animated": false
+        },
+        {
+          "id": 120128012,
+          "name": "怪力乱神表情12（动态）",
+          "image": "UT_Item_Emoji_128_12",
+          "default": false,
+          "animated": true
         }
       ]
     },
@@ -7985,6 +8029,14 @@
           "name": "羁绊皮肤-赛克斯",
           "description": "缔结契约成功后可使用",
           "image": "UT_Hero_Card_129_Max"
+        },
+        {
+          "id": 100129003,
+          "index": 2,
+          "default": false,
+          "name": "冬日远行-赛克斯",
+          "description": "“这次又准备去公司给你准备的别墅吗？”帮忙提行李的露佳打量着收拾好行装的赛克斯。 “是啊，公司既然都准备了，那我当然要美美地去休息一番才是。”赛克斯看起来格外开心，手里拿着房门钥匙晃来晃去，旁边快比人还大的行李箱一个接一个。\n露佳暗自纳闷，真不知道这家伙哪来的这么多行李，平时不都是住公司的吗？ \n“看样子你还蛮喜欢那个地方的。虽然我也只去过一次，但那确实是个相当有气氛的小镇，公司选的别墅也非常有风情。” \n“是挺不错的，我很中意那里，所以这次我又指定要去别墅度假，而且是最有感觉的冬季——这样我就可以放肆地用壁炉了，夏天他们都不让我点！”赛克斯气鼓鼓地抱怨道。\n“那肯定啊，夏天点壁炉还不热死了！” \n“我又没什么冷热的感觉，只是觉得那玩意好有趣。”\n 露佳看着眼前这个活泼的女孩，默默心想，但愿她能永远像现在这样天真快乐。\n有些事情还是不要去想了，享受当下最重要。",
+          "image": "UT_Hero_Card_129_01"
         }
       ],
       "bondRewards": [
@@ -9593,206 +9645,60 @@
     },
     {
       "id": 307,
-      "name": "",
-      "title": "",
-      "biography": "",
+      "name": "二阶堂希罗",
+      "title": "希罗",
+      "biography": "二阶堂希罗\n    生日：1月10日\n    喜欢的食物：未知\n    她是一名成绩优秀、无可挑剔的少女。\n    其性格认真，为人彬彬有礼，可谓是大众眼中理想优秀女性形象的化身。\n    只不过，她内心的正义感似乎有些过于强烈。\n    对待“不正确的事物”，她决不会心慈手软。",
       "comment": "",
       "gallery": true,
       "hasBond": false,
       "hp": 7,
       "attack": 1,
       "defense": 0,
-      "image": "",
+      "image": "UT_AccountHeadShot_709307",
       "skills": [
         {
           "id": 30701,
-          "name": "",
-          "description": "",
-          "cooldown": 4,
-          "kind": "active",
-          "params": [
-            6,
-            -2,
-            1
-          ],
-          "buffs": [
-            {
-              "id": 3071101,
-              "name": "",
-              "description": "",
-              "visible": true,
-              "clearedOnDeath": false,
-              "duration": 0,
-              "durationType": 0,
-              "cardIds": []
-            }
-          ],
-          "relatedCharacterIds": []
+          "name": "正义审判",
+          "description": "选择6格内一个角色造成[color=#91e1ff]2[/color]点伤害，如果击倒角色，获得[color=#91e1ff]1[/color]层[Astral=Buff:3071101][/Astral]。",
+          "cooldown": 4
         },
         {
           "id": 30711,
-          "name": "",
-          "description": "",
-          "cooldown": 0,
-          "kind": "passive",
-          "params": [
-            1,
-            1,
-            1,
-            1
-          ],
-          "buffs": [
-            {
-              "id": 3071101,
-              "name": "",
-              "description": "",
-              "visible": true,
-              "clearedOnDeath": false,
-              "duration": 0,
-              "durationType": 0,
-              "cardIds": []
-            }
-          ],
-          "relatedCharacterIds": []
+          "name": "从头开始",
+          "description": "游戏开始时拥有[color=#91e1ff]1[/color]层[Astral=Buff:3071101][/Astral]。\n回合开始时，如果处于被击倒状态且[Astral=Buff:3071101][/Astral]层数大于等于1，则移除[color=#91e1ff]1[/color]层[Astral=Buff:3071101][/Astral]发动以下效果：\n立即恢复行动，攻击力永久[color=#94FF46]+1[/color]，生命值上限永久[color=#94FF46]+1[/color]。",
+          "cooldown": 0
         },
         {
           "id": 30712,
-          "name": "",
-          "description": "",
-          "cooldown": 0,
-          "kind": "passive",
-          "params": [
-            307,
-            3071202,
-            3
-          ],
-          "buffs": [
-            {
-              "id": 3071201,
-              "name": "",
-              "description": "",
-              "visible": false,
-              "clearedOnDeath": false,
-              "duration": 0,
-              "durationType": 0,
-              "cardIds": []
-            }
-          ],
-          "relatedCharacterIds": [
-            307
-          ]
+          "name": "正义的执行者",
+          "description": "敌方角色击倒怪物或角色时，对该敌方角色施加[Astral=Buff:3071202][/Astral]。\n攻击拥有[Astral=Buff:3071202][/Astral]的角色时，攻击力[color=#94FF46]+3[/color]。",
+          "cooldown": 0
         }
       ],
       "pveSkills": [
         {
           "id": 30702,
-          "name": "",
-          "description": "",
-          "cooldown": 3,
-          "kind": "active",
-          "params": [
-            6,
-            -1,
-            3,
-            1,
-            3071202
-          ],
-          "buffs": [
-            {
-              "id": 3071301,
-              "name": "",
-              "description": "",
-              "visible": true,
-              "clearedOnDeath": false,
-              "duration": 0,
-              "durationType": 0,
-              "cardIds": []
-            }
-          ],
-          "relatedCharacterIds": []
+          "name": "正义审判",
+          "description": "选择6格内一个怪物造成[color=#91e1ff]3[/color]次[color=#91e1ff]1[/color]点伤害，并获得[color=#91e1ff]1[/color]层[Astral=Buff:3071301][/Astral]。\n随后，如果目标拥有[Astral=Buff:3071402][/Astral]，则远程挑战该目标。",
+          "cooldown": 3
         },
         {
           "id": 30713,
-          "name": "",
-          "description": "",
-          "cooldown": 0,
-          "kind": "passive",
-          "params": [
-            1,
-            3071202,
-            1,
-            1,
-            -1
-          ],
-          "buffs": [
-            {
-              "id": 3071301,
-              "name": "",
-              "description": "",
-              "visible": true,
-              "clearedOnDeath": false,
-              "duration": 0,
-              "durationType": 0,
-              "cardIds": []
-            }
-          ],
-          "relatedCharacterIds": []
+          "name": "从头开始",
+          "description": "回合开始时，如果处于被击倒状态且[Astral=Buff:3071301][/Astral]层数大于等于1，则移除[color=#91e1ff]1[/color]层[Astral=Buff:3071301][/Astral]发动以下效果：\n立即恢复行动，攻击力永久[color=#94FF46]+1[/color]，生命值上限永久[color=#94FF46]+1[/color]，对所有怪物施加[Astral=Buff:3071402][/Astral]，并使游戏进度[color=#94FF46]-1[/color]。",
+          "cooldown": 0
         },
         {
           "id": 30714,
-          "name": "",
-          "description": "",
-          "cooldown": 0,
-          "kind": "passive",
-          "params": [
-            307,
-            3071202,
-            2
-          ],
-          "buffs": [
-            {
-              "id": 3071401,
-              "name": "",
-              "description": "",
-              "visible": false,
-              "clearedOnDeath": false,
-              "duration": 0,
-              "durationType": 0,
-              "cardIds": []
-            }
-          ],
-          "relatedCharacterIds": [
-            307
-          ]
+          "name": "正义的执行者",
+          "description": "怪物对角色造成伤害后，对该怪物施加[Astral=Buff:3071402][/Astral]（无法叠加）。\n攻击拥有[Astral=Buff:3071402][/Astral]的怪物时，攻击力[color=#94FF46]+2[/color]，自身无法放过拥有[Astral=Buff:3071402][/Astral]的怪物。",
+          "cooldown": 0
         },
         {
           "id": 30715,
-          "name": "",
-          "description": "",
-          "cooldown": 0,
-          "kind": "passive",
-          "params": [
-            308,
-            1,
-            308,
-            3071301,
-            1
-          ],
-          "buffs": [
-            {
-              "id": 3071501,
-              "name": "",
-              "description": "",
-              "visible": false,
-              "clearedOnDeath": false,
-              "duration": 0,
-              "durationType": 0,
-              "cardIds": []
-            }
-          ],
-          "relatedCharacterIds": [
-            308
-          ]
+          "name": "挚友的期许",
+          "description": "被击倒后，如果樱羽艾玛为友方角色，樱羽艾玛使二阶堂希罗获得[color=#91e1ff]1[/color]张随机卡牌。",
+          "cooldown": 0
         }
       ],
       "skins": [
@@ -9800,43 +9706,87 @@
           "id": 100307001,
           "index": 0,
           "default": true,
-          "name": "初始装扮（名称待更新）",
+          "name": "初始皮肤-二阶堂希罗",
           "description": "初始皮肤",
           "image": "UT_Hero_Card_307"
         }
       ],
-      "bondRewards": [],
-      "breakthrough": {},
+      "bondRewards": [
+        {
+          "FavorLevel": 1,
+          "Rewards": {
+            "120120005": 1
+          }
+        },
+        {
+          "FavorLevel": 2,
+          "Rewards": {
+            "120120006": 1
+          }
+        },
+        {
+          "FavorLevel": 3,
+          "Rewards": {
+            "120120007": 1,
+            "120120008": 1
+          }
+        },
+        {
+          "FavorLevel": 4,
+          "Rewards": {
+            "70120": 1
+          }
+        },
+        {
+          "FavorLevel": 5,
+          "Rewards": {
+            "71120": 1
+          }
+        },
+        {
+          "FavorLevel": 6,
+          "Rewards": {
+            "76120": 1
+          }
+        }
+      ],
+      "breakthrough": {
+        "Id": 120,
+        "NeedMaterials": {
+          "78009": 3,
+          "78008": 6,
+          "78007": 9
+        },
+        "Rewards": {
+          "100120002": 1,
+          "72120": 1,
+          "71220": 1
+        }
+      },
       "pveProgression": [
         {
           "level": 1,
-          "description": "达到1星时攻击力+1",
-          "descriptionId": 12001
+          "description": "达到1星时攻击力+1"
         },
         {
           "level": 2,
-          "description": "达到1星时防御力+1、移动速度+1",
-          "descriptionId": 30702
+          "description": "达到1星时防御力+1、移动速度+1"
         },
         {
           "level": 3,
-          "description": "达到2星时攻击力+2",
-          "descriptionId": 12003
+          "description": "达到2星时攻击力+2"
         },
         {
           "level": 4,
-          "description": "达到3星时攻击力+2、移动速度+1",
-          "descriptionId": 12004
+          "description": "达到3星时攻击力+2、移动速度+1"
         },
         {
           "level": 5,
-          "description": "获得2次强化筹码重选次数",
-          "descriptionId": 12005
+          "description": "获得2次强化筹码重选次数"
         },
         {
           "level": 6,
-          "description": "获得星星时，额外获得1次强化筹码重选次数",
-          "descriptionId": 10006
+          "description": "获得星星时，额外获得1次强化筹码重选次数"
         }
       ],
       "pvePotential": null,
@@ -9844,336 +9794,106 @@
       "emotes": [
         {
           "id": 120307001,
-          "name": "",
+          "name": "希罗表情1",
           "image": "UT_Item_Emoji_307_01",
           "default": true,
           "animated": false
         },
         {
           "id": 120307002,
-          "name": "",
+          "name": "希罗表情2",
           "image": "UT_Item_Emoji_307_02",
           "default": true,
           "animated": false
         },
         {
           "id": 120307003,
-          "name": "",
+          "name": "希罗表情3",
           "image": "UT_Item_Emoji_307_03",
           "default": true,
           "animated": false
         },
         {
           "id": 120307004,
-          "name": "",
+          "name": "希罗表情4",
           "image": "UT_Item_Emoji_307_04",
           "default": true,
           "animated": false
         },
         {
           "id": 120307005,
-          "name": "",
+          "name": "希罗表情5",
           "image": "UT_Item_Emoji_307_05",
           "default": true,
           "animated": false
         },
         {
           "id": 120307006,
-          "name": "",
+          "name": "希罗表情6",
           "image": "UT_Item_Emoji_307_06",
           "default": true,
           "animated": false
         },
         {
           "id": 120307007,
-          "name": "",
+          "name": "希罗表情7",
           "image": "UT_Item_Emoji_307_07",
           "default": true,
           "animated": false
         },
         {
           "id": 120307008,
-          "name": "",
+          "name": "希罗表情8",
           "image": "UT_Item_Emoji_307_08",
           "default": true,
           "animated": false
         }
-      ],
-      "isLinkage": true,
-      "category": "攻击",
-      "preview": {
-        "status": "incomplete_official_configuration",
-        "missing": [
-          "角色名",
-          "称号",
-          "档案",
-          "技能名称与说明",
-          "立绘与表情图片",
-          "潜能"
-        ],
-        "missingTextIds": [
-          {
-            "table": "STRCharacter",
-            "id": 3070
-          },
-          {
-            "table": "STRCharacter",
-            "id": 3071
-          },
-          {
-            "table": "STRCharacter",
-            "id": 3073
-          },
-          {
-            "table": "STRBuff",
-            "id": 30713011
-          },
-          {
-            "table": "STRBuff",
-            "id": 3071301
-          },
-          {
-            "table": "STRSkill",
-            "id": 30701
-          },
-          {
-            "table": "STRSkill",
-            "id": 307010
-          },
-          {
-            "table": "STRSkill",
-            "id": 30711
-          },
-          {
-            "table": "STRSkill",
-            "id": 307110
-          },
-          {
-            "table": "STRSkill",
-            "id": 30712
-          },
-          {
-            "table": "STRSkill",
-            "id": 307120
-          },
-          {
-            "table": "STRSkill",
-            "id": 307020
-          },
-          {
-            "table": "STRSkill",
-            "id": 307130
-          },
-          {
-            "table": "STRSkill",
-            "id": 307140
-          },
-          {
-            "table": "STRSkill",
-            "id": 30713
-          },
-          {
-            "table": "STRSkill",
-            "id": 307150
-          }
-        ],
-        "placeholderReferences": [
-          {
-            "field": "角色头像",
-            "value": "UT_AccountHeadShot_709305",
-            "reason": "与角色 #305 共用，不能作为该角色的正式形象。"
-          },
-          {
-            "field": "模型标签",
-            "value": "Hero306",
-            "reason": "引用了其他角色的资源，不能据此确认该角色的身份或正式表现。"
-          },
-          {
-            "field": "装扮预览视频",
-            "value": "VSkin_100305001",
-            "reason": "引用了其他角色的资源，不能据此确认该角色的身份或正式表现。"
-          },
-          {
-            "field": "语音组",
-            "value": 100303001,
-            "reason": "引用了其他角色的资源，不能据此确认该角色的身份或正式表现。"
-          },
-          {
-            "field": "羁绊奖励与突破",
-            "value": "Favor:120 / 120",
-            "reason": "HasKizuna 未启用；共享模板不作为该角色的可用羁绊或奖励展示。"
-          }
-        ],
-        "unavailableAssets": [
-          "UT_Hero_Card_307",
-          "UT_Item_Emoji_307_01",
-          "UT_Item_Emoji_307_02",
-          "UT_Item_Emoji_307_03",
-          "UT_Item_Emoji_307_04",
-          "UT_Item_Emoji_307_05",
-          "UT_Item_Emoji_307_06",
-          "UT_Item_Emoji_307_07",
-          "UT_Item_Emoji_307_08"
-        ],
-        "skinSlots": 1,
-        "emoteSlots": 8,
-        "growthDescriptionIds": [
-          12001,
-          30702,
-          12003,
-          12004,
-          12005,
-          10006
-        ],
-        "notes": [
-          "数值为当前预装配置，可能在上线前调整。",
-          "参数顺序不等于效果含义，空白文案不按猜测补写。",
-          "装扮和表情条目已声明，不代表相应图片已随本机资源提供。"
-        ]
-      }
+      ]
     },
     {
       "id": 308,
-      "name": "",
-      "title": "",
-      "biography": "",
+      "name": "樱羽艾玛",
+      "title": "艾玛",
+      "biography": "樱羽艾玛\n    生日：3月5日\n    喜欢的食物：未知\n    她是一名心思细腻、乐观积极、充满活力的少女。\n    但同时，她也十分怕寂寞，内心渴望跟人亲近。\n    极端害怕被他人讨厌。",
       "comment": "",
       "gallery": true,
       "hasBond": false,
       "hp": 9,
       "attack": 1,
       "defense": 1,
-      "image": "",
+      "image": "UT_AccountHeadShot_709308",
       "skills": [
         {
           "id": 30801,
-          "name": "",
-          "description": "",
-          "cooldown": 3,
-          "kind": "active",
-          "params": [
-            3
-          ],
-          "buffs": [],
-          "relatedCharacterIds": []
+          "name": "可能性",
+          "description": "发现[color=#91e1ff]3[/color]张随机卡牌选择[color=#91e1ff]1[/color]张获得。",
+          "cooldown": 3
         },
         {
           "id": 30811,
-          "name": "",
-          "description": "",
-          "cooldown": 0,
-          "kind": "passive",
-          "params": [
-            5,
-            1
-          ],
-          "buffs": [
-            {
-              "id": 3081101,
-              "name": "",
-              "description": "",
-              "visible": false,
-              "clearedOnDeath": false,
-              "duration": 0,
-              "durationType": 0,
-              "cardIds": []
-            },
-            {
-              "id": 3081102,
-              "name": "",
-              "description": "出牌数+1",
-              "visible": true,
-              "clearedOnDeath": false,
-              "duration": 1,
-              "durationType": 3,
-              "cardIds": []
-            }
-          ],
-          "relatedCharacterIds": []
+          "name": "线索分享",
+          "description": "回合开始时手牌数大于5，本回合出牌数[color=#94FF46]+1[/color]。",
+          "cooldown": 0
         }
       ],
       "pveSkills": [
         {
           "id": 30802,
-          "name": "",
-          "description": "",
-          "cooldown": 3,
-          "kind": "active",
-          "params": [
-            3,
-            2,
-            1,
-            2,
-            2
-          ],
-          "buffs": [
-            {
-              "id": 3080101,
-              "name": "",
-              "description": "",
-              "visible": true,
-              "clearedOnDeath": false,
-              "duration": 1,
-              "durationType": 3,
-              "cardIds": []
-            },
-            {
-              "id": 3080102,
-              "name": "",
-              "description": "",
-              "visible": true,
-              "clearedOnDeath": false,
-              "duration": 0,
-              "durationType": 3,
-              "cardIds": []
-            }
-          ],
-          "relatedCharacterIds": []
+          "name": "可能性",
+          "description": "指定一名角色，发现[color=#91e1ff]3[/color]张随机卡牌选择[color=#91e1ff]1[/color]张给予该角色。随后，根据选择卡牌的类型，额外发动以下效果：\n战斗牌：使目标角色获得攻击力[color=#94FF46]+2[/color]，造成伤害[color=#94FF46]+1[/color]，持续[color=#91e1ff]1[/color]回合。\n效果牌：使目标角色回复[color=#91e1ff]2[/color]点生命值，下次移动速度[color=#94FF46]+2[/color]。",
+          "cooldown": 3
         },
         {
           "id": 30812,
-          "name": "",
-          "description": "",
-          "cooldown": 0,
-          "kind": "passive",
-          "params": [
-            1,
-            5,
-            1
-          ],
-          "buffs": [
-            {
-              "id": 3081201,
-              "name": "",
-              "description": "",
-              "visible": false,
-              "clearedOnDeath": false,
-              "duration": 0,
-              "durationType": 0,
-              "cardIds": []
-            },
-            {
-              "id": 3081202,
-              "name": "",
-              "description": "出牌数+1",
-              "visible": true,
-              "clearedOnDeath": false,
-              "duration": 1,
-              "durationType": 3,
-              "cardIds": []
-            }
-          ],
-          "relatedCharacterIds": []
+          "name": "线索分享",
+          "description": "使其它角色获得卡牌后，自身获得该卡牌的复制。\n回合开始时，如果手牌数大于5，本回合出牌数[color=#94FF46]+1[/color]。",
+          "cooldown": 0
         },
         {
           "id": 30813,
-          "name": "",
-          "description": "",
-          "cooldown": 0,
-          "kind": "passive",
-          "params": [],
-          "buffs": [],
-          "relatedCharacterIds": []
+          "name": "挚友的信任",
+          "description": "游戏开始时，如果二阶堂希罗为友方角色，使其获得[color=#91e1ff]1[/color]层[Astral=Buff:3071301][/Astral]。\n如果橘雪莉为友方角色，使其获得[color=#91e1ff]2[/color]层[Astral=Buff:3061101][/Astral]。\n如果远野汉娜为友方角色，使其获得[color=#91e1ff]1[/color]层[Astral=Buff:3051201][/Astral]。",
+          "cooldown": 0
         }
       ],
       "skins": [
@@ -10181,43 +9901,87 @@
           "id": 100308001,
           "index": 0,
           "default": true,
-          "name": "初始装扮（名称待更新）",
+          "name": "初始皮肤-樱羽艾玛",
           "description": "初始皮肤",
           "image": "UT_Hero_Card_308"
         }
       ],
-      "bondRewards": [],
-      "breakthrough": {},
+      "bondRewards": [
+        {
+          "FavorLevel": 1,
+          "Rewards": {
+            "120120005": 1
+          }
+        },
+        {
+          "FavorLevel": 2,
+          "Rewards": {
+            "120120006": 1
+          }
+        },
+        {
+          "FavorLevel": 3,
+          "Rewards": {
+            "120120007": 1,
+            "120120008": 1
+          }
+        },
+        {
+          "FavorLevel": 4,
+          "Rewards": {
+            "70120": 1
+          }
+        },
+        {
+          "FavorLevel": 5,
+          "Rewards": {
+            "71120": 1
+          }
+        },
+        {
+          "FavorLevel": 6,
+          "Rewards": {
+            "76120": 1
+          }
+        }
+      ],
+      "breakthrough": {
+        "Id": 120,
+        "NeedMaterials": {
+          "78009": 3,
+          "78008": 6,
+          "78007": 9
+        },
+        "Rewards": {
+          "100120002": 1,
+          "72120": 1,
+          "71220": 1
+        }
+      },
       "pveProgression": [
         {
           "level": 1,
-          "description": "达到1星时攻击力+1",
-          "descriptionId": 11601
+          "description": "达到1星时攻击力+1"
         },
         {
           "level": 2,
-          "description": "达到1星时生命值上限+2",
-          "descriptionId": 11602
+          "description": "达到1星时生命值上限+2"
         },
         {
           "level": 3,
-          "description": "初始星币+6",
-          "descriptionId": 11603
+          "description": "初始星币+6"
         },
         {
           "level": 4,
-          "description": "达到3星时攻击力+1、防御力+1、移动速度+1",
-          "descriptionId": 11604
+          "description": "达到3星时攻击力+1、防御力+1、移动速度+1"
         },
         {
           "level": 5,
-          "description": "获得2次强化筹码重选次数",
-          "descriptionId": 11605
+          "description": "获得2次强化筹码重选次数"
         },
         {
           "level": 6,
-          "description": "获得星星时，额外获得1次强化筹码重选次数",
-          "descriptionId": 10006
+          "description": "获得星星时，额外获得1次强化筹码重选次数"
         }
       ],
       "pvePotential": null,
@@ -10225,188 +9989,61 @@
       "emotes": [
         {
           "id": 120308001,
-          "name": "",
+          "name": "艾玛表情1",
           "image": "UT_Item_Emoji_308_01",
           "default": true,
           "animated": false
         },
         {
           "id": 120308002,
-          "name": "",
+          "name": "艾玛表情2",
           "image": "UT_Item_Emoji_308_02",
           "default": true,
           "animated": false
         },
         {
           "id": 120308003,
-          "name": "",
+          "name": "艾玛表情3",
           "image": "UT_Item_Emoji_308_03",
           "default": true,
           "animated": false
         },
         {
           "id": 120308004,
-          "name": "",
+          "name": "艾玛表情4",
           "image": "UT_Item_Emoji_308_04",
           "default": true,
           "animated": false
         },
         {
           "id": 120308005,
-          "name": "",
+          "name": "艾玛表情5",
           "image": "UT_Item_Emoji_308_05",
           "default": true,
           "animated": false
         },
         {
           "id": 120308006,
-          "name": "",
+          "name": "艾玛表情6",
           "image": "UT_Item_Emoji_308_06",
           "default": true,
           "animated": false
         },
         {
           "id": 120308007,
-          "name": "",
+          "name": "艾玛表情7",
           "image": "UT_Item_Emoji_308_07",
           "default": true,
           "animated": false
         },
         {
           "id": 120308008,
-          "name": "",
+          "name": "艾玛表情8",
           "image": "UT_Item_Emoji_308_08",
           "default": true,
           "animated": false
         }
-      ],
-      "isLinkage": true,
-      "category": "卡牌",
-      "preview": {
-        "status": "incomplete_official_configuration",
-        "missing": [
-          "角色名",
-          "称号",
-          "档案",
-          "技能名称与说明",
-          "立绘与表情图片",
-          "潜能"
-        ],
-        "missingTextIds": [
-          {
-            "table": "STRCharacter",
-            "id": 3080
-          },
-          {
-            "table": "STRCharacter",
-            "id": 3081
-          },
-          {
-            "table": "STRCharacter",
-            "id": 3083
-          },
-          {
-            "table": "STRSkill",
-            "id": 30801
-          },
-          {
-            "table": "STRSkill",
-            "id": 308010
-          },
-          {
-            "table": "STRBuff",
-            "id": 30811011
-          },
-          {
-            "table": "STRSkill",
-            "id": 30811
-          },
-          {
-            "table": "STRSkill",
-            "id": 308110
-          },
-          {
-            "table": "STRBuff",
-            "id": 30801011
-          },
-          {
-            "table": "STRBuff",
-            "id": 3080101
-          },
-          {
-            "table": "STRBuff",
-            "id": 30801021
-          },
-          {
-            "table": "STRBuff",
-            "id": 3080102
-          },
-          {
-            "table": "STRSkill",
-            "id": 308020
-          },
-          {
-            "table": "STRSkill",
-            "id": 308120
-          },
-          {
-            "table": "STRSkill",
-            "id": 30813
-          },
-          {
-            "table": "STRSkill",
-            "id": 308130
-          }
-        ],
-        "placeholderReferences": [
-          {
-            "field": "角色头像",
-            "value": "UT_AccountHeadShot_709306",
-            "reason": "与角色 #306 共用，不能作为该角色的正式形象。"
-          },
-          {
-            "field": "装扮预览视频",
-            "value": "VSkin_100306001",
-            "reason": "引用了其他角色的资源，不能据此确认该角色的身份或正式表现。"
-          },
-          {
-            "field": "语音组",
-            "value": 100304001,
-            "reason": "引用了其他角色的资源，不能据此确认该角色的身份或正式表现。"
-          },
-          {
-            "field": "羁绊奖励与突破",
-            "value": "Favor:120 / 120",
-            "reason": "HasKizuna 未启用；共享模板不作为该角色的可用羁绊或奖励展示。"
-          }
-        ],
-        "unavailableAssets": [
-          "UT_Hero_Card_308",
-          "UT_Item_Emoji_308_01",
-          "UT_Item_Emoji_308_02",
-          "UT_Item_Emoji_308_03",
-          "UT_Item_Emoji_308_04",
-          "UT_Item_Emoji_308_05",
-          "UT_Item_Emoji_308_06",
-          "UT_Item_Emoji_308_07",
-          "UT_Item_Emoji_308_08"
-        ],
-        "skinSlots": 1,
-        "emoteSlots": 8,
-        "growthDescriptionIds": [
-          11601,
-          11602,
-          11603,
-          11604,
-          11605,
-          10006
-        ],
-        "notes": [
-          "数值为当前预装配置，可能在上线前调整。",
-          "参数顺序不等于效果含义，空白文案不按猜测补写。",
-          "装扮和表情条目已声明，不代表相应图片已随本机资源提供。"
-        ]
-      }
+      ]
     }
   ],
   "cards": [
@@ -10452,7 +10089,7 @@
       "id": 10003,
       "name": "攻击(大)",
       "number": "CARD-002",
-      "description": "战斗中攻击方可用\n攻击力+1~6",
+      "description": "战斗中攻击方可用\n攻击力+2~6",
       "comment": "",
       "image": "UT_HandCard_10003",
       "type": 1,
@@ -10462,7 +10099,7 @@
       "playable": true,
       "target": 0,
       "params": [
-        1,
+        2,
         6
       ],
       "relatedCards": []
@@ -10471,7 +10108,7 @@
       "id": 10004,
       "name": "防御(大)",
       "number": "CARD-005",
-      "description": "战斗中防御方可用\n防御力+1~6",
+      "description": "战斗中防御方可用\n防御力+2~6",
       "comment": "",
       "image": "UT_HandCard_10004",
       "type": 2,
@@ -10481,7 +10118,7 @@
       "playable": true,
       "target": 0,
       "params": [
-        1,
+        2,
         6
       ],
       "relatedCards": []
@@ -10490,7 +10127,7 @@
       "id": 10005,
       "name": "攻击(特大)",
       "number": "CARD-003",
-      "description": "战斗中攻击方可用\n攻击力+1~10",
+      "description": "战斗中攻击方可用\n攻击力+3~10",
       "comment": "",
       "image": "UT_HandCard_10005",
       "type": 1,
@@ -10500,7 +10137,7 @@
       "playable": true,
       "target": 0,
       "params": [
-        1,
+        3,
         10
       ],
       "relatedCards": []
@@ -10509,7 +10146,7 @@
       "id": 10006,
       "name": "防御(特大)",
       "number": "CARD-006",
-      "description": "战斗中防御方可用\n防御力+1~10",
+      "description": "战斗中防御方可用\n防御力+3~10",
       "comment": "",
       "image": "UT_HandCard_10006",
       "type": 2,
@@ -10519,7 +10156,7 @@
       "playable": true,
       "target": 0,
       "params": [
-        1,
+        3,
         10
       ],
       "relatedCards": []
@@ -10528,7 +10165,7 @@
       "id": 10007,
       "name": "名刀：嘎呜切",
       "number": "",
-      "description": "战斗中攻击方可用\n 攻击力+1~20",
+      "description": "战斗中攻击方可用\n 攻击力+4~20",
       "comment": "",
       "image": "UT_HandCard_10007",
       "type": 1,
@@ -10538,7 +10175,7 @@
       "playable": true,
       "target": 0,
       "params": [
-        1,
+        4,
         20
       ],
       "relatedCards": []
@@ -10669,6 +10306,27 @@
         1261203,
         -9,
         -3
+      ],
+      "relatedCards": []
+    },
+    {
+      "id": 10014,
+      "name": "闪避反击",
+      "number": "",
+      "description": "闪避骰点+2，闪避成功后获得1层反击",
+      "comment": "",
+      "image": "UT_HandCard_10014",
+      "type": 2,
+      "cost": 3,
+      "gallery": true,
+      "dedicated": false,
+      "playable": true,
+      "target": 0,
+      "params": [
+        0,
+        0,
+        2,
+        1
       ],
       "relatedCards": []
     },
@@ -11309,7 +10967,7 @@
       "id": 20033,
       "name": "强化拒止",
       "number": "",
-      "description": "指定{range=10}格内的地块放置，经过的角色会停止移动，该角色下次移动时移动速度+2。",
+      "description": "指定{range=10}格内的地块放置，经过的角色会停止移动，该角色下次移动速度+2\n本回合自身出牌数+1",
       "comment": "",
       "image": "UT_HandCard_20033",
       "type": 3,
@@ -11321,7 +10979,8 @@
       "params": [
         10,
         1,
-        2101
+        2101,
+        1
       ],
       "relatedCards": []
     },
@@ -11460,7 +11119,7 @@
       "id": 21008,
       "name": "支援",
       "number": "",
-      "description": "指定一个其他角色，传送到目标当前的位置",
+      "description": "指定一个其他角色，传送到目标当前的位置，自由选择移动方向",
       "comment": "",
       "image": "UT_HandCard_21008",
       "type": 3,
@@ -11923,6 +11582,65 @@
         1
       ],
       "relatedCards": []
+    },
+    {
+      "id": 21032,
+      "name": "鼓舞",
+      "number": "",
+      "description": "指定一个角色，使其3格内的所有角色攻击力+2，持续2回合",
+      "comment": "",
+      "image": "UT_HandCard_21032",
+      "type": 3,
+      "cost": 0,
+      "gallery": true,
+      "dedicated": false,
+      "playable": true,
+      "target": 2,
+      "params": [
+        1,
+        3,
+        2
+      ],
+      "relatedCards": []
+    },
+    {
+      "id": 21033,
+      "name": "甜甜圈",
+      "number": "",
+      "description": "指定10格内的一个角色，恢复其3点生命值。如果目标生命不高于50%，改为恢复5点生命值",
+      "comment": "",
+      "image": "UT_HandCard_21033",
+      "type": 3,
+      "cost": 0,
+      "gallery": true,
+      "dedicated": false,
+      "playable": true,
+      "target": 2,
+      "params": [
+        10,
+        3,
+        500,
+        5
+      ],
+      "relatedCards": []
+    },
+    {
+      "id": 21034,
+      "name": "突击挑战",
+      "number": "",
+      "description": "突击挑战6格内的一个怪物",
+      "comment": "",
+      "image": "UT_HandCard_21034",
+      "type": 3,
+      "cost": 0,
+      "gallery": true,
+      "dedicated": false,
+      "playable": true,
+      "target": 2,
+      "params": [
+        6
+      ],
+      "relatedCards": []
     }
   ],
   "altArts": [
@@ -11946,11 +11664,11 @@
       "description": "巧克力蛋糕（异画）",
       "image": "UT_IAltArt_13020002",
       "animated": true,
-      "video": "VHandCard_13020002",
-      "spine": "",
+      "video": "",
+      "spine": "SpineHandCard_13020002",
       "front": "UT_AltArt_CardFront_00001",
-      "animationKind": "video",
-      "animationAvailable": true
+      "animationKind": "spine",
+      "animationAvailable": false
     },
     {
       "id": 13020013,
@@ -11972,11 +11690,11 @@
       "description": "活体书页（异画）",
       "image": "UT_IAltArt_13020031",
       "animated": true,
-      "video": "VHandCard_13020031",
-      "spine": "",
+      "video": "",
+      "spine": "SpineHandCard_13020031",
       "front": "UT_AltArt_CardFront_00001",
-      "animationKind": "video",
-      "animationAvailable": true
+      "animationKind": "spine",
+      "animationAvailable": false
     },
     {
       "id": 13020031,
@@ -11985,11 +11703,11 @@
       "description": "活体书页（异画）",
       "image": "UT_IAltArt_13020031",
       "animated": true,
-      "video": "VHandCard_13020031",
-      "spine": "",
+      "video": "",
+      "spine": "SpineHandCard_13020031",
       "front": "UT_AltArt_CardFront_00001",
-      "animationKind": "video",
-      "animationAvailable": true
+      "animationKind": "spine",
+      "animationAvailable": false
     },
     {
       "id": 13021002,
@@ -11998,11 +11716,11 @@
       "description": "你有我有（异画）",
       "image": "UT_IAltArt_13021002",
       "animated": true,
-      "video": "VHandCard_13021002",
-      "spine": "",
+      "video": "",
+      "spine": "SpineHandCard_13021002",
       "front": "UT_AltArt_CardFront_00002",
-      "animationKind": "video",
-      "animationAvailable": true
+      "animationKind": "spine",
+      "animationAvailable": false
     },
     {
       "id": 13021003,
@@ -12126,7 +11844,7 @@
     {
       "id": 60014,
       "name": "晕船",
-      "description": "如果角色移动的最终点数大于8，则回合结束时在所在的地块放置【谜之物体】",
+      "description": "如果角色移动的最终点数大于8，则回合结束时在所在的地块放置【谜之物体】：角色停留后消耗，对该角色造成[color=#ffe774]3[/color]点伤害",
       "image": "UT_Mutator_60014"
     },
     {
@@ -12248,6 +11966,42 @@
       "name": "广域标记",
       "description": "所有单位登场后，获得[color=#ffe774]3[/color]层标记",
       "image": "UT_Mutator_60159"
+    },
+    {
+      "id": 60201,
+      "name": "特化防御",
+      "description": "游戏开始时，在随机位置刷新[color=#ffe774]1[/color]个果冻护卫，每回合开始为随机1个果冻护卫施加【餐点护盾】(受到伤害[color=#94FF46]-3[/color]，抵挡一次伤害后移除，持续[color=#ffe774]1[/color]回合)",
+      "image": "UT_Mutator_60201"
+    },
+    {
+      "id": 60202,
+      "name": "魔法课堂",
+      "description": "游戏开始时，在随机位置刷新[color=#ffe774]1[/color]个果冻巫师，增加地图任务：击倒2个果冻巫师，所有角色获得筹码【古老法杖】",
+      "image": "UT_Mutator_60202"
+    },
+    {
+      "id": 60203,
+      "name": "竞选募款",
+      "description": "选举结束后，获胜党每有1张选票，所有角色获得[color=#ffe774]5[/color]星币，且当选首领永久获得攻击力[color=#94FF46]+1[/color]、防御力[color=#94FF46]+1[/color]、移动速度[color=#94FF46]+1[/color]",
+      "image": "UT_Mutator_60203"
+    },
+    {
+      "id": 60251,
+      "name": "检查作业",
+      "description": "每轮随机指定一个角色，其手牌的随机[color=#ffe774]1[/color]张变为临时牌",
+      "image": "UT_Mutator_60251"
+    },
+    {
+      "id": 60252,
+      "name": "争分夺秒",
+      "description": "首个轮次奖励时，所有角色额外选择[color=#ffe774]1[/color]次筹码",
+      "image": "UT_Mutator_60252"
+    },
+    {
+      "id": 60253,
+      "name": "强制会费",
+      "description": "离开商店时，如果没有购买卡牌，失去[color=#ffe774]2[/color]星币",
+      "image": "UT_Mutator_60253"
     }
   ],
   "chips": [
@@ -13086,7 +12840,7 @@
       "mapLimit": [
         82012
       ],
-      "order": 9004
+      "order": 9021
     },
     {
       "id": 50050,
@@ -13106,7 +12860,7 @@
       "mapLimit": [
         82012
       ],
-      "order": 9005
+      "order": 9022
     },
     {
       "id": 50051,
@@ -13127,7 +12881,7 @@
       "mapLimit": [
         82012
       ],
-      "order": 9006
+      "order": 9023
     },
     {
       "id": 50052,
@@ -13165,7 +12919,7 @@
       "mapLimit": [
         82007
       ],
-      "order": 9007
+      "order": 9041
     },
     {
       "id": 50054,
@@ -13186,7 +12940,7 @@
       "mapLimit": [
         82007
       ],
-      "order": 9009
+      "order": 9042
     },
     {
       "id": 50055,
@@ -13207,7 +12961,7 @@
       "mapLimit": [
         82007
       ],
-      "order": 9008
+      "order": 9043
     },
     {
       "id": 50056,
@@ -13227,7 +12981,7 @@
       "mapLimit": [
         81005
       ],
-      "order": 9010
+      "order": 9061
     },
     {
       "id": 50057,
@@ -13249,7 +13003,7 @@
       "mapLimit": [
         81005
       ],
-      "order": 9011
+      "order": 9062
     },
     {
       "id": 50058,
@@ -13269,7 +13023,7 @@
       "mapLimit": [
         81005
       ],
-      "order": 9012
+      "order": 9063
     },
     {
       "id": 50059,
@@ -13288,7 +13042,7 @@
       "mapLimit": [
         81005
       ],
-      "order": 9013
+      "order": 9064
     },
     {
       "id": 50060,
@@ -13308,7 +13062,7 @@
       "mapLimit": [
         82013
       ],
-      "order": 9014
+      "order": 9065
     },
     {
       "id": 50061,
@@ -13329,7 +13083,7 @@
       "mapLimit": [
         82013
       ],
-      "order": 9015
+      "order": 9066
     },
     {
       "id": 50062,
@@ -13351,7 +13105,7 @@
       "mapLimit": [
         82014
       ],
-      "order": 9016
+      "order": 9081
     },
     {
       "id": 50063,
@@ -13372,7 +13126,7 @@
       "mapLimit": [
         82014
       ],
-      "order": 9017
+      "order": 9082
     },
     {
       "id": 50064,
@@ -13395,7 +13149,7 @@
       "mapLimit": [
         82014
       ],
-      "order": 9018
+      "order": 9083
     },
     {
       "id": 50065,
@@ -13454,7 +13208,7 @@
       "mapLimit": [
         82015
       ],
-      "order": 9019
+      "order": 9101
     },
     {
       "id": 50068,
@@ -13476,7 +13230,7 @@
       "mapLimit": [
         82015
       ],
-      "order": 9020
+      "order": 9102
     },
     {
       "id": 50069,
@@ -13500,7 +13254,7 @@
       "mapLimit": [
         82015
       ],
-      "order": 9021
+      "order": 9103
     },
     {
       "id": 50070,
@@ -13522,7 +13276,7 @@
       "mapLimit": [
         82010
       ],
-      "order": 9022
+      "order": 9121
     },
     {
       "id": 50071,
@@ -13564,7 +13318,7 @@
       "mapLimit": [
         82010
       ],
-      "order": 9023
+      "order": 9122
     },
     {
       "id": 50072,
@@ -13586,7 +13340,7 @@
       "mapLimit": [
         81005
       ],
-      "order": 9024
+      "order": 9141
     },
     {
       "id": 50073,
@@ -13608,7 +13362,7 @@
         83002,
         83003
       ],
-      "order": 9025
+      "order": 9142
     },
     {
       "id": 50074,
@@ -13630,12 +13384,12 @@
         83002,
         83003
       ],
-      "order": 9026
+      "order": 9143
     },
     {
       "id": 50075,
       "name": "自适应核心",
-      "description": "心智小于等于3时，受到伤害[color=#FF4646]-1[/color]。\n心智大于等于3时，攻击力[color=#94FF46]+2[/color]。",
+      "description": "心智小于等于3时，受到伤害[color=#94FF46]-1[/color]。\n心智大于等于3时，攻击力[color=#94FF46]+2[/color]。",
       "image": "UT_Relic_50075",
       "quality": 1,
       "qualityName": "蓝色",
@@ -13654,7 +13408,7 @@
       "mapLimit": [
         83003
       ],
-      "order": 9028
+      "order": 9145
     },
     {
       "id": 50076,
@@ -13675,7 +13429,7 @@
       "mapLimit": [
         83003
       ],
-      "order": 9029
+      "order": 9146
     },
     {
       "id": 50077,
@@ -13695,7 +13449,7 @@
       "mapLimit": [
         81005
       ],
-      "order": 9030
+      "order": 9147
     },
     {
       "id": 50078,
@@ -13748,7 +13502,7 @@
       "mapLimit": [
         81005
       ],
-      "order": 9027
+      "order": 9144
     },
     {
       "id": 50081,
@@ -13980,15 +13734,15 @@
       "mapLimit": [
         82016
       ],
-      "order": 9031
+      "order": 9161
     },
     {
       "id": 50093,
       "name": "汉娜人偶",
       "description": "转账后，获得[color=#91e1ff]1[/color]层【罪证】。\n回合结束时，获得自身【罪证】层数[color=#91e1ff]*2[/color]的星币。",
       "image": "UT_Relic_50093",
-      "quality": 3,
-      "qualityName": "金色",
+      "quality": 2,
+      "qualityName": "紫色",
       "type": 0,
       "tags": [
         "支援"
@@ -14000,7 +13754,7 @@
       "mapLimit": [
         82016
       ],
-      "order": 9032
+      "order": 9162
     },
     {
       "id": 50094,
@@ -14020,7 +13774,7 @@
       "mapLimit": [
         82017
       ],
-      "order": 9033
+      "order": 9181
     },
     {
       "id": 50095,
@@ -14041,7 +13795,7 @@
       "mapLimit": [
         82017
       ],
-      "order": 9034
+      "order": 9182
     },
     {
       "id": 50096,
@@ -14062,7 +13816,155 @@
       "mapLimit": [
         82017
       ],
-      "order": 9035
+      "order": 9183
+    },
+    {
+      "id": 50097,
+      "name": "未解的形态",
+      "description": "移动速度[color=#94FF46]+1[/color]。轮次结束时，如果已收集3个线索，与友方竞争选择此筹码转变方向。",
+      "image": "UT_Relic_50097",
+      "quality": 1,
+      "qualityName": "蓝色",
+      "type": 0,
+      "tags": [
+        "通用"
+      ],
+      "params": [
+        1,
+        1,
+        3,
+        50098,
+        50099,
+        50100,
+        50101
+      ],
+      "mapLimit": [
+        81005
+      ],
+      "order": 9163
+    },
+    {
+      "id": 50098,
+      "name": "魔法扫帚",
+      "description": "移动速度[color=#94FF46]+2[/color]。每累计转账2次，移动速度额外[color=#94FF46]+1[/color]。",
+      "image": "UT_Relic_50098",
+      "quality": 3,
+      "qualityName": "金色",
+      "type": 0,
+      "tags": [
+        "通用"
+      ],
+      "params": [
+        2,
+        2,
+        1
+      ],
+      "mapLimit": [
+        81005
+      ],
+      "order": 9164
+    },
+    {
+      "id": 50099,
+      "name": "小白鸟",
+      "description": "每次自身发起的挑战结束后，攻击力永久[color=#94FF46]+1[/color]。",
+      "image": "UT_Relic_50099",
+      "quality": 3,
+      "qualityName": "金色",
+      "type": 0,
+      "tags": [
+        "通用"
+      ],
+      "params": [
+        1
+      ],
+      "mapLimit": [
+        81005
+      ],
+      "order": 9165
+    },
+    {
+      "id": 50100,
+      "name": "仪礼剑",
+      "description": "造成伤害[color=#94FF46]+1[/color]。被击倒后造成伤害额外永久[color=#94FF46]+1[/color]。",
+      "image": "UT_Relic_50100",
+      "quality": 3,
+      "qualityName": "金色",
+      "type": 0,
+      "tags": [
+        "通用"
+      ],
+      "params": [
+        1,
+        1
+      ],
+      "mapLimit": [
+        81005
+      ],
+      "order": 9166
+    },
+    {
+      "id": 50101,
+      "name": "花型头饰",
+      "description": "出牌数[color=#94FF46]+1[/color]。回合开始时，使手牌数最少的所有友方角色获得[color=#91e1ff]1[/color]张随机卡牌。",
+      "image": "UT_Relic_50101",
+      "quality": 3,
+      "qualityName": "金色",
+      "type": 0,
+      "tags": [
+        "通用"
+      ],
+      "params": [
+        1,
+        1
+      ],
+      "mapLimit": [
+        81005
+      ],
+      "order": 9167
+    },
+    {
+      "id": 50102,
+      "name": "甜点旗帜",
+      "description": "回合开始获得[color=#91e1ff]1[/color]张巧克力蛋糕。\n使用巧克力蛋糕后，本回合出牌数[color=#94FF46]+2[/color]、造成伤害[color=#94FF46]+1[/color]。",
+      "image": "UT_Relic_50102",
+      "quality": 3,
+      "qualityName": "金色",
+      "type": 0,
+      "tags": [
+        "卡牌"
+      ],
+      "params": [
+        1,
+        20002,
+        2,
+        1
+      ],
+      "mapLimit": [
+        82012
+      ],
+      "order": 9024
+    },
+    {
+      "id": 50103,
+      "name": "剑盾挂坠",
+      "description": "每轮第一次被挑战后，立即反击对方\n攻击力[color=#94FF46]+1[/color]，防御力[color=#94FF46]+1[/color]",
+      "image": "UT_Relic_50103",
+      "quality": 2,
+      "qualityName": "紫色",
+      "type": 0,
+      "tags": [
+        "攻击"
+      ],
+      "params": [
+        1,
+        1,
+        10010
+      ],
+      "mapLimit": [
+        82012
+      ],
+      "order": 9025
     }
   ],
   "favorLevels": [
@@ -15217,7 +15119,9 @@
       "specialChipIds": [
         50049,
         50050,
-        50051
+        50051,
+        50102,
+        50103
       ],
       "difficulties": []
     },
@@ -15850,7 +15754,12 @@
       "specialEventIds": [],
       "specialChipIds": [
         50092,
-        50093
+        50093,
+        50097,
+        50098,
+        50099,
+        50100,
+        50101
       ],
       "difficulties": [
         {
@@ -16475,14 +16384,199 @@
           "missionIds": [
             360010,
             360020,
-            360030,
-            360040,
-            360050
+            360030
           ],
           "eventIds": [
             36001,
             36002,
             36003
+          ],
+          "mutatorPool": []
+        }
+      ]
+    },
+    {
+      "id": 2002,
+      "name": "",
+      "description": "",
+      "galleryDescription": "",
+      "image": "",
+      "sceneImage": "",
+      "sceneIds": [
+        2002
+      ],
+      "modeIds": [
+        13
+      ],
+      "galleryTypes": [],
+      "eventIds": [],
+      "specialCardIds": [],
+      "specialEventIds": [],
+      "specialChipIds": [],
+      "difficulties": [
+        {
+          "index": 0,
+          "name": "难度 1",
+          "description": "适合新手的入门难度<img src='ui://m6sn3r22gyhsq3m' width='50' height='50'/>\n轻松友好的游戏体验\n敌人为标准强度",
+          "turnLimit": 99,
+          "monsters": [
+            {
+              "id": 1007,
+              "name": "冰冷蓝灵",
+              "title": "冰冷蓝灵"
+            }
+          ],
+          "missionIds": [
+            360110,
+            360120,
+            360130
+          ],
+          "eventIds": [
+            36011,
+            36012,
+            36013,
+            36014
+          ],
+          "mutatorPool": []
+        }
+      ]
+    },
+    {
+      "id": 2003,
+      "name": "",
+      "description": "",
+      "galleryDescription": "",
+      "image": "",
+      "sceneImage": "",
+      "sceneIds": [
+        2003
+      ],
+      "modeIds": [
+        13
+      ],
+      "galleryTypes": [],
+      "eventIds": [],
+      "specialCardIds": [],
+      "specialEventIds": [],
+      "specialChipIds": [],
+      "difficulties": [
+        {
+          "index": 0,
+          "name": "难度 1",
+          "description": "适合新手的入门难度<img src='ui://m6sn3r22gyhsq3m' width='50' height='50'/>\n轻松友好的游戏体验\n敌人为标准强度",
+          "turnLimit": 99,
+          "monsters": [
+            {
+              "id": 1007,
+              "name": "冰冷蓝灵",
+              "title": "冰冷蓝灵"
+            }
+          ],
+          "missionIds": [
+            360210,
+            360220,
+            360230,
+            360240
+          ],
+          "eventIds": [
+            36021,
+            36022,
+            36023,
+            36024,
+            36025
+          ],
+          "mutatorPool": []
+        }
+      ]
+    },
+    {
+      "id": 2004,
+      "name": "",
+      "description": "",
+      "galleryDescription": "",
+      "image": "",
+      "sceneImage": "",
+      "sceneIds": [
+        2004
+      ],
+      "modeIds": [
+        13
+      ],
+      "galleryTypes": [],
+      "eventIds": [],
+      "specialCardIds": [],
+      "specialEventIds": [],
+      "specialChipIds": [],
+      "difficulties": [
+        {
+          "index": 0,
+          "name": "难度 1",
+          "description": "适合新手的入门难度<img src='ui://m6sn3r22gyhsq3m' width='50' height='50'/>\n轻松友好的游戏体验\n敌人为标准强度",
+          "turnLimit": 99,
+          "monsters": [
+            {
+              "id": 1007,
+              "name": "冰冷蓝灵",
+              "title": "冰冷蓝灵"
+            }
+          ],
+          "missionIds": [
+            360310,
+            360320,
+            360330,
+            360340
+          ],
+          "eventIds": [
+            36031,
+            36032,
+            36033,
+            36034
+          ],
+          "mutatorPool": []
+        }
+      ]
+    },
+    {
+      "id": 2005,
+      "name": "",
+      "description": "",
+      "galleryDescription": "",
+      "image": "",
+      "sceneImage": "",
+      "sceneIds": [
+        2005
+      ],
+      "modeIds": [
+        13
+      ],
+      "galleryTypes": [],
+      "eventIds": [],
+      "specialCardIds": [],
+      "specialEventIds": [],
+      "specialChipIds": [],
+      "difficulties": [
+        {
+          "index": 0,
+          "name": "难度 1",
+          "description": "适合新手的入门难度<img src='ui://m6sn3r22gyhsq3m' width='50' height='50'/>\n轻松友好的游戏体验\n敌人为标准强度",
+          "turnLimit": 99,
+          "monsters": [
+            {
+              "id": 1007,
+              "name": "冰冷蓝灵",
+              "title": "冰冷蓝灵"
+            }
+          ],
+          "missionIds": [
+            360410,
+            360420,
+            360430
+          ],
+          "eventIds": [
+            36041,
+            36042,
+            36043,
+            36044
           ],
           "mutatorPool": []
         }
@@ -16496,8 +16590,8 @@
       "description": "玩家合作，共克难关",
       "rules": "",
       "mapIds": [
-        82017,
         82016,
+        82017,
         82015,
         82014,
         82013,
@@ -16684,7 +16778,11 @@
       "description": "",
       "rules": "",
       "mapIds": [
-        2001
+        2001,
+        2002,
+        2003,
+        2004,
+        2005
       ],
       "group": 1,
       "visible": false,
@@ -16729,6 +16827,8 @@
     "UT_AccountHeadShot_709304": "/catalog/UT_AccountHeadShot_709304.webp",
     "UT_AccountHeadShot_709305": "/catalog/UT_AccountHeadShot_709305.webp",
     "UT_AccountHeadShot_709306": "/catalog/UT_AccountHeadShot_709306.webp",
+    "UT_AccountHeadShot_709307": "/catalog/UT_AccountHeadShot_709307.webp",
+    "UT_AccountHeadShot_709308": "/catalog/UT_AccountHeadShot_709308.webp",
     "UT_AltArt_CardFront_00001": "/catalog/UT_AltArt_CardFront_00001.webp",
     "UT_AltArt_CardFront_00002": "/catalog/UT_AltArt_CardFront_00002.webp",
     "UT_HandCard_10001": "/catalog/UT_HandCard_10001.webp",
@@ -16744,6 +16844,7 @@
     "UT_HandCard_10011": "/catalog/UT_HandCard_10011.webp",
     "UT_HandCard_10012": "/catalog/UT_HandCard_10012.webp",
     "UT_HandCard_10013": "/catalog/UT_HandCard_10013.webp",
+    "UT_HandCard_10014": "/catalog/UT_HandCard_10014.webp",
     "UT_HandCard_20001": "/catalog/UT_HandCard_20001.webp",
     "UT_HandCard_20002": "/catalog/UT_HandCard_20002.webp",
     "UT_HandCard_20003": "/catalog/UT_HandCard_20003.webp",
@@ -16802,6 +16903,9 @@
     "UT_HandCard_21029": "/catalog/UT_HandCard_21029.webp",
     "UT_HandCard_21030": "/catalog/UT_HandCard_21030.webp",
     "UT_HandCard_21031": "/catalog/UT_HandCard_21031.webp",
+    "UT_HandCard_21032": "/catalog/UT_HandCard_21032.webp",
+    "UT_HandCard_21033": "/catalog/UT_HandCard_21033.webp",
+    "UT_HandCard_21034": "/catalog/UT_HandCard_21034.webp",
     "UT_Hero_Card_101": "/catalog/UT_Hero_Card_101.webp",
     "UT_Hero_Card_101_01": "/catalog/UT_Hero_Card_101_01.webp",
     "UT_Hero_Card_101_02": "/catalog/UT_Hero_Card_101_02.webp",
@@ -16917,6 +17021,7 @@
     "UT_Hero_Card_124_Max": "/catalog/UT_Hero_Card_124_Max.webp",
     "UT_Hero_Card_125": "/catalog/UT_Hero_Card_125.webp",
     "UT_Hero_Card_125_01": "/catalog/UT_Hero_Card_125_01.webp",
+    "UT_Hero_Card_125_02": "/catalog/UT_Hero_Card_125_02.webp",
     "UT_Hero_Card_125_Max": "/catalog/UT_Hero_Card_125_Max.webp",
     "UT_Hero_Card_126": "/catalog/UT_Hero_Card_126.webp",
     "UT_Hero_Card_126_01": "/catalog/UT_Hero_Card_126_01.webp",
@@ -16927,8 +17032,10 @@
     "UT_Hero_Card_127_Max": "/catalog/UT_Hero_Card_127_Max.webp",
     "UT_Hero_Card_128": "/catalog/UT_Hero_Card_128.webp",
     "UT_Hero_Card_128_01": "/catalog/UT_Hero_Card_128_01.webp",
+    "UT_Hero_Card_128_02": "/catalog/UT_Hero_Card_128_02.webp",
     "UT_Hero_Card_128_Max": "/catalog/UT_Hero_Card_128_Max.webp",
     "UT_Hero_Card_129": "/catalog/UT_Hero_Card_129.webp",
+    "UT_Hero_Card_129_01": "/catalog/UT_Hero_Card_129_01.webp",
     "UT_Hero_Card_129_Max": "/catalog/UT_Hero_Card_129_Max.webp",
     "UT_Hero_Card_130": "/catalog/UT_Hero_Card_130.webp",
     "UT_Hero_Card_130_Max": "/catalog/UT_Hero_Card_130_Max.webp",
@@ -16940,6 +17047,8 @@
     "UT_Hero_Card_304": "/catalog/UT_Hero_Card_304.webp",
     "UT_Hero_Card_305": "/catalog/UT_Hero_Card_305.webp",
     "UT_Hero_Card_306": "/catalog/UT_Hero_Card_306.webp",
+    "UT_Hero_Card_307": "/catalog/UT_Hero_Card_307.webp",
+    "UT_Hero_Card_308": "/catalog/UT_Hero_Card_308.webp",
     "UT_IAltArt_13020001": "/catalog/UT_IAltArt_13020001.webp",
     "UT_IAltArt_13020002": "/catalog/UT_IAltArt_13020002.webp",
     "UT_IAltArt_13020013": "/catalog/UT_IAltArt_13020013.webp",
@@ -17318,6 +17427,10 @@
     "UT_Item_Emoji_128_06": "/catalog/UT_Item_Emoji_128_06.webp",
     "UT_Item_Emoji_128_07": "/catalog/UT_Item_Emoji_128_07.webp",
     "UT_Item_Emoji_128_08": "/catalog/UT_Item_Emoji_128_08.webp",
+    "UT_Item_Emoji_128_09": "/catalog/UT_Item_Emoji_128_09.webp",
+    "UT_Item_Emoji_128_10": "/catalog/UT_Item_Emoji_128_10.webp",
+    "UT_Item_Emoji_128_11": "/catalog/UT_Item_Emoji_128_11.webp",
+    "UT_Item_Emoji_128_12": "/catalog/UT_Item_Emoji_128_12.webp",
     "UT_Item_Emoji_129_01": "/catalog/UT_Item_Emoji_129_01.webp",
     "UT_Item_Emoji_129_02": "/catalog/UT_Item_Emoji_129_02.webp",
     "UT_Item_Emoji_129_03": "/catalog/UT_Item_Emoji_129_03.webp",
@@ -17382,6 +17495,22 @@
     "UT_Item_Emoji_306_06": "/catalog/UT_Item_Emoji_306_06.webp",
     "UT_Item_Emoji_306_07": "/catalog/UT_Item_Emoji_306_07.webp",
     "UT_Item_Emoji_306_08": "/catalog/UT_Item_Emoji_306_08.webp",
+    "UT_Item_Emoji_307_01": "/catalog/UT_Item_Emoji_307_01.webp",
+    "UT_Item_Emoji_307_02": "/catalog/UT_Item_Emoji_307_02.webp",
+    "UT_Item_Emoji_307_03": "/catalog/UT_Item_Emoji_307_03.webp",
+    "UT_Item_Emoji_307_04": "/catalog/UT_Item_Emoji_307_04.webp",
+    "UT_Item_Emoji_307_05": "/catalog/UT_Item_Emoji_307_05.webp",
+    "UT_Item_Emoji_307_06": "/catalog/UT_Item_Emoji_307_06.webp",
+    "UT_Item_Emoji_307_07": "/catalog/UT_Item_Emoji_307_07.webp",
+    "UT_Item_Emoji_307_08": "/catalog/UT_Item_Emoji_307_08.webp",
+    "UT_Item_Emoji_308_01": "/catalog/UT_Item_Emoji_308_01.webp",
+    "UT_Item_Emoji_308_02": "/catalog/UT_Item_Emoji_308_02.webp",
+    "UT_Item_Emoji_308_03": "/catalog/UT_Item_Emoji_308_03.webp",
+    "UT_Item_Emoji_308_04": "/catalog/UT_Item_Emoji_308_04.webp",
+    "UT_Item_Emoji_308_05": "/catalog/UT_Item_Emoji_308_05.webp",
+    "UT_Item_Emoji_308_06": "/catalog/UT_Item_Emoji_308_06.webp",
+    "UT_Item_Emoji_308_07": "/catalog/UT_Item_Emoji_308_07.webp",
+    "UT_Item_Emoji_308_08": "/catalog/UT_Item_Emoji_308_08.webp",
     "UT_MapPreview_003": "/catalog/UT_MapPreview_003.webp",
     "UT_MapPreview_004": "/catalog/UT_MapPreview_004.webp",
     "UT_MapPreview_005": "/catalog/UT_MapPreview_005.webp",
@@ -17451,6 +17580,12 @@
     "UT_Mutator_60157": "/catalog/UT_Mutator_60157.webp",
     "UT_Mutator_60158": "/catalog/UT_Mutator_60158.webp",
     "UT_Mutator_60159": "/catalog/UT_Mutator_60159.webp",
+    "UT_Mutator_60201": "/catalog/UT_Mutator_60201.webp",
+    "UT_Mutator_60202": "/catalog/UT_Mutator_60202.webp",
+    "UT_Mutator_60203": "/catalog/UT_Mutator_60203.webp",
+    "UT_Mutator_60251": "/catalog/UT_Mutator_60251.webp",
+    "UT_Mutator_60252": "/catalog/UT_Mutator_60252.webp",
+    "UT_Mutator_60253": "/catalog/UT_Mutator_60253.webp",
     "UT_Relic_50010": "/catalog/UT_Relic_50010.webp",
     "UT_Relic_50025": "/catalog/UT_Relic_50025.webp",
     "UT_Relic_50026": "/catalog/UT_Relic_50026.webp",
@@ -17521,6 +17656,13 @@
     "UT_Relic_50094": "/catalog/UT_Relic_50094.webp",
     "UT_Relic_50095": "/catalog/UT_Relic_50095.webp",
     "UT_Relic_50096": "/catalog/UT_Relic_50096.webp",
+    "UT_Relic_50097": "/catalog/UT_Relic_50097.webp",
+    "UT_Relic_50098": "/catalog/UT_Relic_50098.webp",
+    "UT_Relic_50099": "/catalog/UT_Relic_50099.webp",
+    "UT_Relic_50100": "/catalog/UT_Relic_50100.webp",
+    "UT_Relic_50101": "/catalog/UT_Relic_50101.webp",
+    "UT_Relic_50102": "/catalog/UT_Relic_50102.webp",
+    "UT_Relic_50103": "/catalog/UT_Relic_50103.webp",
     "UT_Relic_Attack": "/catalog/UT_Relic_Attack.webp",
     "UT_Relic_Defend": "/catalog/UT_Relic_Defend.webp",
     "UT_Relic_Enmity": "/catalog/UT_Relic_Enmity.webp",
@@ -17528,10 +17670,7 @@
     "UT_Relic_Heal": "/catalog/UT_Relic_Heal.webp",
     "UT_Relic_Hp": "/catalog/UT_Relic_Hp.webp",
     "UT_Relic_KillReward": "/catalog/UT_Relic_KillReward.webp",
-    "UT_Relic_Speed": "/catalog/UT_Relic_Speed.webp",
-    "VHandCard_13020002": "/catalog/video/VHandCard_13020002.mp4",
-    "VHandCard_13020031": "/catalog/video/VHandCard_13020031.webm",
-    "VHandCard_13021002": "/catalog/video/VHandCard_13021002.mp4"
+    "UT_Relic_Speed": "/catalog/UT_Relic_Speed.webp"
   },
   "spineAssets": {
     "SpineHandCard_13020001": {
@@ -17555,6 +17694,16 @@
       "animation": "Idle",
       "playbackAvailable": true,
       "poster": "/catalog/spine/SpineHandCard_13020013/poster.png"
+    },
+    "SpineHandCard_13021002": {
+      "skeleton": "/catalog/spine/SpineHandCard_13021002/skeleton.skel",
+      "atlas": "/catalog/spine/SpineHandCard_13021002/atlas.atlas",
+      "images": [
+        "/catalog/spine/SpineHandCard_13021002/SpineHandCard_13021002.png"
+      ],
+      "runtimeVersion": "4.3",
+      "animation": "Idle",
+      "playbackAvailable": true
     },
     "SpineHandCard_13021003": {
       "skeleton": "/catalog/spine/SpineHandCard_13021003/skeleton.skel",
@@ -17624,6 +17773,8 @@
     "304": "多萝西·海兹",
     "305": "远野汉娜",
     "306": "橘雪莉",
+    "307": "二阶堂希罗",
+    "308": "樱羽艾玛",
     "1001": "皮肤组合包",
     "1002": "皮肤组合包",
     "1003": "皮肤组合包",
@@ -17634,6 +17785,7 @@
     "1008": "皮肤组合包",
     "1009": "皮肤组合包",
     "1010": "皮肤组合包",
+    "1011": "皮肤组合包",
     "70001": "头像-默认",
     "70002": "头像-汉堡鼠",
     "70003": "头像-可爱鼠",
@@ -17734,11 +17886,16 @@
     "70201": "头像-远野汉娜鼠鼠",
     "70202": "头像-橘雪莉鼠鼠",
     "70203": "头像-公会鼠",
+    "70204": "头像-二阶堂希罗鼠鼠",
+    "70205": "头像-樱羽艾玛鼠鼠",
     "70206": "头像-居家鼠鼠",
     "70207": "头像-熊孩子鼠",
     "70208": "头像-骑士鼠",
     "70209": "头像-秋日鼠鼠",
     "70210": "头像-像素孩子王嘎呜",
+    "70211": "头像-众望所归大院长",
+    "70212": "头像-危机统辖安全官",
+    "70213": "头像-骑士鼠鼠",
     "70101": "头像-鼠鼠帕露南",
     "70102": "头像-鼠鼠芬妮",
     "70103": "头像-鼠鼠阿兰娜",
@@ -17769,6 +17926,10 @@
     "70128": "头像-鼠鼠玲玲",
     "70129": "头像-鼠鼠赛克斯",
     "70130": "头像-鼠鼠苍鲤",
+    "70884": "头像-像素二阶堂希罗",
+    "70885": "头像-像素樱羽艾玛",
+    "70886": "头像-像素果冻大法师",
+    "70887": "头像-像素果冻决斗者",
     "70888": "头像-像素玩具恐龙",
     "70889": "头像-像素急救兔兔",
     "70890": "头像-像素远野汉娜",
@@ -17983,14 +18144,16 @@
     "71322": "名片-海滨救援",
     "71323": "名片-祥瑞天章（动态）",
     "71324": "名片-小护士照",
+    "71325": "名片-极地之巅",
     "71328": "名片-安全员",
+    "71329": "名片-冬日远行",
     "71402": "名片-悠闲假日",
     "71404": "名片-秘密清扫",
     "71405": "名片-酷暑难耐",
     "71407": "名片-雪地精灵",
     "71408": "名片-冰沙快递",
     "71413": "名片-潮流公主",
-    "71414": "名片-女仆蓝海晴",
+    "71414": "名片-优雅身姿",
     "71415": "名片-真龙御礼（动态）",
     "71416": "名片-暮色魔女娜蒂斯",
     "71417": "名片-冲浪海岸",
@@ -18009,8 +18172,16 @@
     "71601": "名片-晨暑惊眠（动态）",
     "71602": "名片-仓栗骑士",
     "71603": "名片-仓栗骑士（动态）",
+    "71604": "名片-二阶堂希罗",
+    "71605": "名片-樱羽艾玛",
+    "71606": "名片-魔法少女的魔女审判联动二期（动态）",
+    "71607": "名片-魔法少女的魔女审判联动二期",
     "71608": "名片-踏秋寻芳",
     "71609": "名片-踏秋寻芳（动态）",
+    "71610": "名片-天意骑士",
+    "71611": "名片-天意骑士（动态）",
+    "71985": "名片-学院食堂争夺战极限",
+    "71986": "名片-学院食堂争夺战极限（动态）",
     "71987": "名片-公会名片",
     "71988": "名片-裁判艾米",
     "71989": "名片-幸运星争夺战",
@@ -18178,9 +18349,14 @@
     "75081": "卡牌-嬉闹夏日",
     "75082": "卡牌-金秋寻芳",
     "75083": "卡牌-向日葵（动态）",
+    "75084": "卡牌-要上咯！",
+    "75085": "卡牌-天意降临（动态）",
+    "75086": "卡牌-希罗&艾玛",
+    "75087": "卡牌-像素之心",
     "76001": "背景：吉星派对",
     "76002": "背景：主播女孩重度依赖联动",
     "76003": "背景：魔法少女的魔女审判联动一期",
+    "76004": "背景：魔法少女的魔女审判联动二期",
     "76101": "背景：财富管理-帕露南",
     "76102": "背景：风雨无阻-芬妮",
     "76103": "背景：祈祷时刻-阿兰娜",
@@ -18377,6 +18553,12 @@
     "91134": "萤火虫雪花球*5",
     "91135": "秘密清扫-小町",
     "91136": "玉兔挥毫-姬梦朝",
+    "91137": "魔法少女的魔女审判联动二期角色 组合包",
+    "91138": "二阶堂希罗 组合包",
+    "91139": "樱羽艾玛 组合包",
+    "91140": "极地之巅-摩西",
+    "91141": "冬日远行-赛克斯",
+    "91142": "像素卡包",
     "98001": "众筹蓝海晴特殊出场动画",
     "99001": "商城皮肤5折券",
     "99002": "商城皮肤3折券",
@@ -18452,6 +18634,10 @@
     "1000069": "星之积木",
     "1000070": "魔法书",
     "1000071": "金鱼纸捞",
+    "1000072": "双选代币",
+    "1000073": "星之积木",
+    "1000074": "花型头饰",
+    "1000075": "卡牌碎片",
     "100101001": "初始皮肤-帕露南",
     "100101002": "羁绊皮肤-帕露南",
     "100101003": "时尚达人-帕露南",
@@ -18568,6 +18754,7 @@
     "100125001": "初始皮肤-摩西",
     "100125002": "羁绊皮肤-摩西",
     "100125003": "特殊委派-摩西",
+    "100125004": "极地之巅-摩西",
     "100126001": "初始皮肤-真梦梓",
     "100126002": "羁绊皮肤-真梦梓",
     "100126003": "冰上舞者-真梦梓",
@@ -18578,8 +18765,10 @@
     "100128001": "初始皮肤-玲玲",
     "100128002": "羁绊皮肤-玲玲",
     "100128003": "安全员-玲玲",
+    "100128004": "天意骑士-玲玲",
     "100129001": "初始皮肤-赛克斯",
     "100129002": "羁绊皮肤-赛克斯",
+    "100129003": "冬日远行-赛克斯",
     "100130001": "初始皮肤-苍鲤",
     "100130002": "羁绊皮肤-苍鲤",
     "100301001": "初始皮肤-超天酱",
@@ -18590,6 +18779,8 @@
     "100304001": "初始皮肤-多萝西",
     "100305001": "初始皮肤-远野汉娜",
     "100306001": "初始皮肤-橘雪莉",
+    "100307001": "初始皮肤-二阶堂希罗",
+    "100308001": "初始皮肤-樱羽艾玛",
     "120101001": "商业之主表情1",
     "120101002": "商业之主表情2",
     "120101003": "商业之主表情3",
@@ -18962,6 +19153,10 @@
     "120128006": "怪力乱神表情6",
     "120128007": "怪力乱神表情7",
     "120128008": "怪力乱神表情8",
+    "120128009": "怪力乱神表情9",
+    "120128010": "怪力乱神表情10（动态）",
+    "120128011": "怪力乱神表情11",
+    "120128012": "怪力乱神表情12（动态）",
     "120129001": "魔渊幼体表情1",
     "120129002": "魔渊幼体表情2",
     "120129003": "魔渊幼体表情3",
@@ -19026,6 +19221,22 @@
     "120306006": "雪莉表情6",
     "120306007": "雪莉表情7",
     "120306008": "雪莉表情8",
+    "120307001": "希罗表情1",
+    "120307002": "希罗表情2",
+    "120307003": "希罗表情3",
+    "120307004": "希罗表情4",
+    "120307005": "希罗表情5",
+    "120307006": "希罗表情6",
+    "120307007": "希罗表情7",
+    "120307008": "希罗表情8",
+    "120308001": "艾玛表情1",
+    "120308002": "艾玛表情2",
+    "120308003": "艾玛表情3",
+    "120308004": "艾玛表情4",
+    "120308005": "艾玛表情5",
+    "120308006": "艾玛表情6",
+    "120308007": "艾玛表情7",
+    "120308008": "艾玛表情8",
     "13020001": "激光（异画）",
     "13020002": "巧克力蛋糕（异画）",
     "13020030": "活体书页（异画）",
@@ -19035,27 +19246,39 @@
     "13020013": "板砖（异画）",
     "13021012": "对怪激光（异画）",
     "13021013": "对怪板砖（异画）",
-    "307": "预更新角色 #307",
-    "100307001": "初始装扮（名称待更新）",
-    "120307001": "",
-    "120307002": "",
-    "120307003": "",
-    "120307004": "",
-    "120307005": "",
-    "120307006": "",
-    "120307007": "",
-    "120307008": "",
-    "308": "预更新角色 #308",
-    "100308001": "初始装扮（名称待更新）",
-    "120308001": "",
-    "120308002": "",
-    "120308003": "",
-    "120308004": "",
-    "120308005": "",
-    "120308006": "",
-    "120308007": "",
-    "120308008": ""
+    "14020001": "鱼鱼",
+    "14020002": "宝箱",
+    "14020003": "西瓜汁",
+    "14020004": "救生圈",
+    "14020005": "遮阳伞",
+    "14020006": "精英鲨",
+    "14020007": "好晒呀",
+    "14020008": "王嘎呜",
+    "14020009": "小夜灯",
+    "14020010": "阁楼",
+    "14020011": "魂灯",
+    "14020012": "坊间",
+    "14020013": "烛光",
+    "14020014": "双武士",
+    "14020015": "小幽灵",
+    "14020016": "天王寺雅央",
+    "14020017": "魔法小镇",
+    "14020018": "金色珊瑚",
+    "14020019": "天井",
+    "14020020": "樱桃蛋糕",
+    "14020021": "甜甜圈",
+    "14020022": "刀叉",
+    "14020023": "魔法果冻",
+    "14020024": "学院派对",
+    "14020025": "庭园池",
+    "14020026": "窗景",
+    "14020027": "廊灯",
+    "14020028": "金色折扇",
+    "14020029": "金色灯柱",
+    "14020030": "呱呱乱叫",
+    "14020031": "飞龙在天",
+    "14020032": "舞狮"
   },
-  "resourceVersion": "152",
-  "catalogSha256": "3f49a625060aa2559855488e463ecd60669d627347b651e53ec7c46f99131d75"
+  "resourceVersion": "232",
+  "catalogSha256": "48ca08d941f27aa512374b8ba84936958b4cecef89279a3f5812c8a3190037be"
 }

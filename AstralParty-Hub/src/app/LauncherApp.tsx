@@ -14,6 +14,7 @@ import { TransactionsPage } from '../pages/maintenance/TransactionsPage';
 import { BackupsPage } from '../pages/maintenance/BackupsPage';
 import { DesktopLayout } from './layout/Layout';
 import '../App.css';
+import '../pages/player/library.css';
 import '../styles/aurora.css';
 import '../styles/desktop-shell.css';
 

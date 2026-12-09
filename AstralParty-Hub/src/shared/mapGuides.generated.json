@@ -1,7 +1,7 @@
 {
   "version": 1,
   "gameVersion": "3.3.0",
-  "configSha256": "674e027707b5a5890487008d1014efae11b03242213ca67d064ddad46d4c00da",
+  "configSha256": "c64cbf23f898d9bb6eff423223e76643bad6d87b252b04942ec2fe932c3f3c93",
   "maps": [
     {
       "id": 81003,
@@ -210,6 +210,7 @@
               ],
               "rawConfig": {
                 "Id": 320020,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -241,6 +242,7 @@
               ],
               "rawConfig": {
                 "Id": 320050,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -274,6 +276,7 @@
               ],
               "rawConfig": {
                 "Id": 320120,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -395,6 +398,7 @@
               ],
               "rawConfig": {
                 "Id": 320020,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -426,6 +430,7 @@
               ],
               "rawConfig": {
                 "Id": 320060,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -459,6 +464,7 @@
               ],
               "rawConfig": {
                 "Id": 320120,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -589,6 +595,7 @@
               ],
               "rawConfig": {
                 "Id": 320020,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -620,6 +627,7 @@
               ],
               "rawConfig": {
                 "Id": 320060,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -653,6 +661,7 @@
               ],
               "rawConfig": {
                 "Id": 320120,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -783,6 +792,7 @@
               ],
               "rawConfig": {
                 "Id": 320020,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -814,6 +824,7 @@
               ],
               "rawConfig": {
                 "Id": 320060,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -847,6 +858,7 @@
               ],
               "rawConfig": {
                 "Id": 320120,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -977,6 +989,7 @@
               ],
               "rawConfig": {
                 "Id": 320020,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1008,6 +1021,7 @@
               ],
               "rawConfig": {
                 "Id": 320060,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1041,6 +1055,7 @@
               ],
               "rawConfig": {
                 "Id": 320120,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1199,6 +1214,7 @@
               ],
               "rawConfig": {
                 "Id": 320210,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1231,6 +1247,7 @@
               ],
               "rawConfig": {
                 "Id": 320220,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1264,6 +1281,7 @@
               ],
               "rawConfig": {
                 "Id": 320230,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1404,6 +1422,7 @@
               ],
               "rawConfig": {
                 "Id": 320210,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1436,6 +1455,7 @@
               ],
               "rawConfig": {
                 "Id": 320220,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1469,6 +1489,7 @@
               ],
               "rawConfig": {
                 "Id": 320230,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1618,6 +1639,7 @@
               ],
               "rawConfig": {
                 "Id": 320210,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1650,6 +1672,7 @@
               ],
               "rawConfig": {
                 "Id": 320220,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1683,6 +1706,7 @@
               ],
               "rawConfig": {
                 "Id": 320230,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1841,6 +1865,7 @@
               ],
               "rawConfig": {
                 "Id": 320210,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1873,6 +1898,7 @@
               ],
               "rawConfig": {
                 "Id": 320220,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -1906,6 +1932,7 @@
               ],
               "rawConfig": {
                 "Id": 320230,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2065,6 +2092,7 @@
               ],
               "rawConfig": {
                 "Id": 320260,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2097,6 +2125,7 @@
               ],
               "rawConfig": {
                 "Id": 320280,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2132,6 +2161,7 @@
               ],
               "rawConfig": {
                 "Id": 320290,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2165,6 +2195,7 @@
               ],
               "rawConfig": {
                 "Id": 320300,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2314,6 +2345,7 @@
               ],
               "rawConfig": {
                 "Id": 320350,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2345,6 +2377,7 @@
               ],
               "rawConfig": {
                 "Id": 320370,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2377,6 +2410,7 @@
               ],
               "rawConfig": {
                 "Id": 320360,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2504,6 +2538,7 @@
               ],
               "rawConfig": {
                 "Id": 320350,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2535,6 +2570,7 @@
               ],
               "rawConfig": {
                 "Id": 320370,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2567,6 +2603,7 @@
               ],
               "rawConfig": {
                 "Id": 320360,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2694,6 +2731,7 @@
               ],
               "rawConfig": {
                 "Id": 320350,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2725,6 +2763,7 @@
               ],
               "rawConfig": {
                 "Id": 320370,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2757,6 +2796,7 @@
               ],
               "rawConfig": {
                 "Id": 320380,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2885,6 +2925,7 @@
               ],
               "rawConfig": {
                 "Id": 320350,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2916,6 +2957,7 @@
               ],
               "rawConfig": {
                 "Id": 320370,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -2948,6 +2990,7 @@
               ],
               "rawConfig": {
                 "Id": 320380,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -3087,6 +3130,7 @@
               ],
               "rawConfig": {
                 "Id": 321000,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -3118,6 +3162,7 @@
               ],
               "rawConfig": {
                 "Id": 321010,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -3150,6 +3195,7 @@
               ],
               "rawConfig": {
                 "Id": 321020,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -3183,6 +3229,7 @@
               ],
               "rawConfig": {
                 "Id": 321030,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -3205,26 +3252,34 @@
             {
               "id": 321040,
               "name": "特殊任务 #321040（条件待解析）",
-              "description": "轮次7以前{0}的生命值低于189",
+              "description": "轮次7及以前{0}的生命值低于189",
               "reward": "所有角色获得 强化筹码*1",
               "failure": "",
               "count": null,
               "targetNames": [],
               "rawConfig": {
                 "Id": 321040,
-                "PveMissionTriggerType": 3,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
                 "Triggerparams": [
-                  1,
-                  7
+                  1
                 ],
                 "MissionDescID": 321040,
-                "MissionTarget": [
-                  1013
-                ],
-                "MissionParam": [
-                  1,
-                  189
-                ],
+                "MissionTargetConfigs": {
+                  "2": {
+                    "Values": [
+                      1013,
+                      1,
+                      189
+                    ]
+                  },
+                  "15": {
+                    "Values": [
+                      1,
+                      7
+                    ]
+                  }
+                },
                 "RewardDescID": 3203501,
                 "RewardParam": [
                   2
@@ -3263,7 +3318,9 @@
       "specialChipIds": [
         50049,
         50050,
-        50051
+        50051,
+        50102,
+        50103
       ],
       "routeStatus": "pending-verification",
       "routeNotes": [],
@@ -3419,6 +3476,7 @@
               ],
               "rawConfig": {
                 "Id": 320500,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -3451,6 +3509,7 @@
               ],
               "rawConfig": {
                 "Id": 320510,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -3482,6 +3541,7 @@
               ],
               "rawConfig": {
                 "Id": 320520,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -3513,6 +3573,7 @@
               ],
               "rawConfig": {
                 "Id": 320530,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -3544,6 +3605,7 @@
               ],
               "rawConfig": {
                 "Id": 320540,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -3576,6 +3638,7 @@
               ],
               "rawConfig": {
                 "Id": 320550,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -3606,6 +3669,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320560,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -3637,6 +3701,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320570,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -3803,6 +3868,7 @@
               ],
               "rawConfig": {
                 "Id": 320500,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -3835,6 +3901,7 @@
               ],
               "rawConfig": {
                 "Id": 320510,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -3866,6 +3933,7 @@
               ],
               "rawConfig": {
                 "Id": 320520,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -3897,6 +3965,7 @@
               ],
               "rawConfig": {
                 "Id": 320530,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -3928,6 +3997,7 @@
               ],
               "rawConfig": {
                 "Id": 320540,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -3960,6 +4030,7 @@
               ],
               "rawConfig": {
                 "Id": 320550,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -3990,6 +4061,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320560,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -4021,6 +4093,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320570,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -4187,6 +4260,7 @@
               ],
               "rawConfig": {
                 "Id": 320500,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -4219,6 +4293,7 @@
               ],
               "rawConfig": {
                 "Id": 320510,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -4250,6 +4325,7 @@
               ],
               "rawConfig": {
                 "Id": 320520,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -4281,6 +4357,7 @@
               ],
               "rawConfig": {
                 "Id": 320530,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -4312,6 +4389,7 @@
               ],
               "rawConfig": {
                 "Id": 320540,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -4344,6 +4422,7 @@
               ],
               "rawConfig": {
                 "Id": 320550,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -4374,6 +4453,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320560,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -4405,6 +4485,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320570,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -4571,6 +4652,7 @@
               ],
               "rawConfig": {
                 "Id": 320500,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -4603,6 +4685,7 @@
               ],
               "rawConfig": {
                 "Id": 320510,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -4634,6 +4717,7 @@
               ],
               "rawConfig": {
                 "Id": 320520,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -4665,6 +4749,7 @@
               ],
               "rawConfig": {
                 "Id": 320530,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -4696,6 +4781,7 @@
               ],
               "rawConfig": {
                 "Id": 320540,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -4728,6 +4814,7 @@
               ],
               "rawConfig": {
                 "Id": 320550,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -4758,6 +4845,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320560,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2027
@@ -4789,6 +4877,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320570,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   2026
@@ -4953,6 +5042,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320650,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -4985,6 +5075,7 @@
               ],
               "rawConfig": {
                 "Id": 320610,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5016,6 +5107,7 @@
               ],
               "rawConfig": {
                 "Id": 320620,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5048,6 +5140,7 @@
               ],
               "rawConfig": {
                 "Id": 320630,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5080,6 +5173,7 @@
               ],
               "rawConfig": {
                 "Id": 320640,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5221,6 +5315,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320650,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5253,6 +5348,7 @@
               ],
               "rawConfig": {
                 "Id": 320610,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5284,6 +5380,7 @@
               ],
               "rawConfig": {
                 "Id": 320620,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5316,6 +5413,7 @@
               ],
               "rawConfig": {
                 "Id": 320630,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5348,6 +5446,7 @@
               ],
               "rawConfig": {
                 "Id": 320640,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5489,6 +5588,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320650,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5521,6 +5621,7 @@
               ],
               "rawConfig": {
                 "Id": 320610,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5552,6 +5653,7 @@
               ],
               "rawConfig": {
                 "Id": 320620,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5584,6 +5686,7 @@
               ],
               "rawConfig": {
                 "Id": 320640,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5616,6 +5719,7 @@
               ],
               "rawConfig": {
                 "Id": 320660,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5757,6 +5861,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320650,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5789,6 +5894,7 @@
               ],
               "rawConfig": {
                 "Id": 320610,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5820,6 +5926,7 @@
               ],
               "rawConfig": {
                 "Id": 320620,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5852,6 +5959,7 @@
               ],
               "rawConfig": {
                 "Id": 320640,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -5884,6 +5992,7 @@
               ],
               "rawConfig": {
                 "Id": 320660,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6121,6 +6230,7 @@
               ],
               "rawConfig": {
                 "Id": 320800,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6154,6 +6264,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320810,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6189,6 +6300,7 @@
               ],
               "rawConfig": {
                 "Id": 320820,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6220,6 +6332,7 @@
               ],
               "rawConfig": {
                 "Id": 320830,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1046
@@ -6252,6 +6365,7 @@
               ],
               "rawConfig": {
                 "Id": 320840,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1047
@@ -6284,6 +6398,7 @@
               ],
               "rawConfig": {
                 "Id": 320850,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6315,6 +6430,7 @@
               ],
               "rawConfig": {
                 "Id": 320860,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1046
@@ -6346,6 +6462,7 @@
               ],
               "rawConfig": {
                 "Id": 320870,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1047
@@ -6375,6 +6492,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320880,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6412,6 +6530,7 @@
               ],
               "rawConfig": {
                 "Id": 320890,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1053
@@ -6443,6 +6562,7 @@
               ],
               "rawConfig": {
                 "Id": 320900,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1053
@@ -6656,6 +6776,7 @@
               ],
               "rawConfig": {
                 "Id": 320800,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6689,6 +6810,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320810,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6724,6 +6846,7 @@
               ],
               "rawConfig": {
                 "Id": 320820,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6755,6 +6878,7 @@
               ],
               "rawConfig": {
                 "Id": 320830,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1046
@@ -6787,6 +6911,7 @@
               ],
               "rawConfig": {
                 "Id": 320840,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1047
@@ -6819,6 +6944,7 @@
               ],
               "rawConfig": {
                 "Id": 320850,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6850,6 +6976,7 @@
               ],
               "rawConfig": {
                 "Id": 320860,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1046
@@ -6881,6 +7008,7 @@
               ],
               "rawConfig": {
                 "Id": 320870,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1047
@@ -6910,6 +7038,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320880,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -6947,6 +7076,7 @@
               ],
               "rawConfig": {
                 "Id": 320890,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1053
@@ -6978,6 +7108,7 @@
               ],
               "rawConfig": {
                 "Id": 320900,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1053
@@ -7191,6 +7322,7 @@
               ],
               "rawConfig": {
                 "Id": 320800,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -7224,6 +7356,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320810,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -7259,6 +7392,7 @@
               ],
               "rawConfig": {
                 "Id": 320820,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -7290,6 +7424,7 @@
               ],
               "rawConfig": {
                 "Id": 320830,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1046
@@ -7322,6 +7457,7 @@
               ],
               "rawConfig": {
                 "Id": 320840,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1047
@@ -7354,6 +7490,7 @@
               ],
               "rawConfig": {
                 "Id": 320850,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -7385,6 +7522,7 @@
               ],
               "rawConfig": {
                 "Id": 320860,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1046
@@ -7416,6 +7554,7 @@
               ],
               "rawConfig": {
                 "Id": 320870,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1047
@@ -7445,6 +7584,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320880,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -7482,6 +7622,7 @@
               ],
               "rawConfig": {
                 "Id": 320890,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1053
@@ -7513,6 +7654,7 @@
               ],
               "rawConfig": {
                 "Id": 320900,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1053
@@ -7726,6 +7868,7 @@
               ],
               "rawConfig": {
                 "Id": 320800,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -7759,6 +7902,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320810,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -7794,6 +7938,7 @@
               ],
               "rawConfig": {
                 "Id": 320820,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -7825,6 +7970,7 @@
               ],
               "rawConfig": {
                 "Id": 320830,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1046
@@ -7857,6 +8003,7 @@
               ],
               "rawConfig": {
                 "Id": 320840,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1047
@@ -7889,6 +8036,7 @@
               ],
               "rawConfig": {
                 "Id": 320850,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -7920,6 +8068,7 @@
               ],
               "rawConfig": {
                 "Id": 320860,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1046
@@ -7951,6 +8100,7 @@
               ],
               "rawConfig": {
                 "Id": 320870,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1047
@@ -7980,6 +8130,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 320880,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8017,6 +8168,7 @@
               ],
               "rawConfig": {
                 "Id": 320890,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1053
@@ -8048,6 +8200,7 @@
               ],
               "rawConfig": {
                 "Id": 320900,
+                "IsActive": true,
                 "PveMissionTriggerType": 2,
                 "Triggerparams": [
                   1053
@@ -8163,7 +8316,7 @@
             {
               "id": 32123,
               "name": "恐怖监视",
-              "description": "刷新1个看守，2个果冻巫师，1个大盗",
+              "description": "刷新1个看守，1个果冻巫师，1个潮流巫师，1个大盗",
               "image": "UT_MapEvent_32123",
               "triggerParams": [
                 7
@@ -8172,8 +8325,8 @@
             {
               "id": 32124,
               "name": "异变巫师",
-              "description": "刷新1个看守，2个果冻巫师。所有怪物攻击力+1，防御力+1",
-              "image": "UT_MapEvent_32044",
+              "description": "刷新1个看守，2个潮流巫师。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32124",
               "triggerParams": [
                 10
               ]
@@ -8198,6 +8351,7 @@
               ],
               "rawConfig": {
                 "Id": 321100,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8238,6 +8392,7 @@
               ],
               "rawConfig": {
                 "Id": 321110,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8278,6 +8433,7 @@
               ],
               "rawConfig": {
                 "Id": 321120,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8318,6 +8474,7 @@
               ],
               "rawConfig": {
                 "Id": 321130,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8425,7 +8582,7 @@
             {
               "id": 32123,
               "name": "恐怖监视",
-              "description": "刷新1个看守，2个果冻巫师，1个大盗",
+              "description": "刷新1个看守，1个果冻巫师，1个潮流巫师，1个大盗",
               "image": "UT_MapEvent_32123",
               "triggerParams": [
                 7
@@ -8434,8 +8591,8 @@
             {
               "id": 32124,
               "name": "异变巫师",
-              "description": "刷新1个看守，2个果冻巫师。所有怪物攻击力+1，防御力+1",
-              "image": "UT_MapEvent_32044",
+              "description": "刷新1个看守，2个潮流巫师。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32124",
               "triggerParams": [
                 10
               ]
@@ -8460,6 +8617,7 @@
               ],
               "rawConfig": {
                 "Id": 321100,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8500,6 +8658,7 @@
               ],
               "rawConfig": {
                 "Id": 321110,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8540,6 +8699,7 @@
               ],
               "rawConfig": {
                 "Id": 321120,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8580,6 +8740,7 @@
               ],
               "rawConfig": {
                 "Id": 321130,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8705,7 +8866,7 @@
             {
               "id": 32123,
               "name": "恐怖监视",
-              "description": "刷新1个看守，2个果冻巫师，1个大盗",
+              "description": "刷新1个看守，1个果冻巫师，1个潮流巫师，1个大盗",
               "image": "UT_MapEvent_32123",
               "triggerParams": [
                 7
@@ -8714,8 +8875,8 @@
             {
               "id": 32124,
               "name": "异变巫师",
-              "description": "刷新1个看守，2个果冻巫师。所有怪物攻击力+1，防御力+1",
-              "image": "UT_MapEvent_32044",
+              "description": "刷新1个看守，2个潮流巫师。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32124",
               "triggerParams": [
                 10
               ]
@@ -8740,6 +8901,7 @@
               ],
               "rawConfig": {
                 "Id": 321100,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8780,6 +8942,7 @@
               ],
               "rawConfig": {
                 "Id": 321110,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8820,6 +8983,7 @@
               ],
               "rawConfig": {
                 "Id": 321120,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8860,6 +9024,7 @@
               ],
               "rawConfig": {
                 "Id": 321130,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -8985,7 +9150,7 @@
             {
               "id": 32123,
               "name": "恐怖监视",
-              "description": "刷新1个看守，2个果冻巫师，1个大盗",
+              "description": "刷新1个看守，1个果冻巫师，1个潮流巫师，1个大盗",
               "image": "UT_MapEvent_32123",
               "triggerParams": [
                 7
@@ -8994,8 +9159,8 @@
             {
               "id": 32124,
               "name": "异变巫师",
-              "description": "刷新1个看守，2个果冻巫师。所有怪物攻击力+1，防御力+1",
-              "image": "UT_MapEvent_32044",
+              "description": "刷新1个看守，2个潮流巫师。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32124",
               "triggerParams": [
                 10
               ]
@@ -9020,6 +9185,7 @@
               ],
               "rawConfig": {
                 "Id": 321100,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9060,6 +9226,7 @@
               ],
               "rawConfig": {
                 "Id": 321110,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9100,6 +9267,7 @@
               ],
               "rawConfig": {
                 "Id": 321120,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9140,6 +9308,7 @@
               ],
               "rawConfig": {
                 "Id": 321130,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9183,7 +9352,12 @@
       ],
       "specialChipIds": [
         50092,
-        50093
+        50093,
+        50097,
+        50098,
+        50099,
+        50100,
+        50101
       ],
       "routeStatus": "pending-verification",
       "routeNotes": [],
@@ -9261,7 +9435,7 @@
             {
               "id": 32133,
               "name": "潜伏",
-              "description": "刷新2个采集小熊，1个玩具恐龙。所有怪物攻击力+1，防御力+1",
+              "description": "刷新1个急救兔兔，1个采集小熊，1个玩具恐龙。所有怪物攻击力+1，防御力+1",
               "image": "UT_MapEvent_32133",
               "triggerParams": [
                 7
@@ -9270,7 +9444,7 @@
             {
               "id": 32134,
               "name": "游玩时光",
-              "description": "刷新2个采集小熊，2个玩具恐龙。所有怪物攻击力+1，防御力+1",
+              "description": "刷新1个急救兔兔，1个采集小熊，2个玩具恐龙。所有怪物攻击力+1，防御力+1",
               "image": "UT_MapEvent_32134",
               "triggerParams": [
                 10
@@ -9296,6 +9470,7 @@
               ],
               "rawConfig": {
                 "Id": 321210,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9326,7 +9501,11 @@
                       21028,
                       2000,
                       21029,
-                      2000
+                      2000,
+                      21030,
+                      3000,
+                      21031,
+                      3000
                     ]
                   }
                 }
@@ -9346,6 +9525,7 @@
               ],
               "rawConfig": {
                 "Id": 321220,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9383,6 +9563,7 @@
               ],
               "rawConfig": {
                 "Id": 321230,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9423,6 +9604,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 321250,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9514,7 +9696,7 @@
             {
               "id": 32133,
               "name": "潜伏",
-              "description": "刷新2个采集小熊，1个玩具恐龙。所有怪物攻击力+1，防御力+1",
+              "description": "刷新1个急救兔兔，1个采集小熊，1个玩具恐龙。所有怪物攻击力+1，防御力+1",
               "image": "UT_MapEvent_32133",
               "triggerParams": [
                 7
@@ -9523,7 +9705,7 @@
             {
               "id": 32134,
               "name": "游玩时光",
-              "description": "刷新2个采集小熊，2个玩具恐龙。所有怪物攻击力+1，防御力+1",
+              "description": "刷新1个急救兔兔，1个采集小熊，2个玩具恐龙。所有怪物攻击力+1，防御力+1",
               "image": "UT_MapEvent_32134",
               "triggerParams": [
                 10
@@ -9549,6 +9731,7 @@
               ],
               "rawConfig": {
                 "Id": 321210,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9579,7 +9762,11 @@
                       21028,
                       2000,
                       21029,
-                      2000
+                      2000,
+                      21030,
+                      3000,
+                      21031,
+                      3000
                     ]
                   }
                 }
@@ -9599,6 +9786,7 @@
               ],
               "rawConfig": {
                 "Id": 321220,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9636,6 +9824,7 @@
               ],
               "rawConfig": {
                 "Id": 321230,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9676,6 +9865,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 321250,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9767,7 +9957,7 @@
             {
               "id": 32133,
               "name": "潜伏",
-              "description": "刷新2个采集小熊，1个玩具恐龙。所有怪物攻击力+1，防御力+1",
+              "description": "刷新1个急救兔兔，1个采集小熊，1个玩具恐龙。所有怪物攻击力+1，防御力+1",
               "image": "UT_MapEvent_32133",
               "triggerParams": [
                 7
@@ -9776,7 +9966,7 @@
             {
               "id": 32134,
               "name": "游玩时光",
-              "description": "刷新2个采集小熊，2个玩具恐龙。所有怪物攻击力+1，防御力+1",
+              "description": "刷新1个急救兔兔，1个采集小熊，2个玩具恐龙。所有怪物攻击力+1，防御力+1",
               "image": "UT_MapEvent_32134",
               "triggerParams": [
                 10
@@ -9802,6 +9992,7 @@
               ],
               "rawConfig": {
                 "Id": 321210,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9832,7 +10023,11 @@
                       21028,
                       2000,
                       21029,
-                      2000
+                      2000,
+                      21030,
+                      3000,
+                      21031,
+                      3000
                     ]
                   }
                 }
@@ -9852,6 +10047,7 @@
               ],
               "rawConfig": {
                 "Id": 321220,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9889,6 +10085,7 @@
               ],
               "rawConfig": {
                 "Id": 321230,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -9929,6 +10126,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 321250,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -10020,7 +10218,7 @@
             {
               "id": 32133,
               "name": "潜伏",
-              "description": "刷新2个采集小熊，1个玩具恐龙。所有怪物攻击力+1，防御力+1",
+              "description": "刷新1个急救兔兔，1个采集小熊，1个玩具恐龙。所有怪物攻击力+1，防御力+1",
               "image": "UT_MapEvent_32133",
               "triggerParams": [
                 7
@@ -10029,7 +10227,7 @@
             {
               "id": 32134,
               "name": "游玩时光",
-              "description": "刷新2个采集小熊，2个玩具恐龙。所有怪物攻击力+1，防御力+1",
+              "description": "刷新1个急救兔兔，1个采集小熊，2个玩具恐龙。所有怪物攻击力+1，防御力+1",
               "image": "UT_MapEvent_32134",
               "triggerParams": [
                 10
@@ -10055,6 +10253,7 @@
               ],
               "rawConfig": {
                 "Id": 321210,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -10085,7 +10284,11 @@
                       21028,
                       2000,
                       21029,
-                      2000
+                      2000,
+                      21030,
+                      3000,
+                      21031,
+                      3000
                     ]
                   }
                 }
@@ -10105,6 +10308,7 @@
               ],
               "rawConfig": {
                 "Id": 321220,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -10142,6 +10346,7 @@
               ],
               "rawConfig": {
                 "Id": 321230,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -10182,6 +10387,7 @@
               "targetNames": [],
               "rawConfig": {
                 "Id": 321250,
+                "IsActive": true,
                 "PveMissionTriggerType": 1,
                 "Triggerparams": [
                   1
@@ -10214,9 +10420,15 @@
         21026,
         21027,
         21028,
-        21029
+        21029,
+        21030,
+        21031
       ],
-      "specialChipIds": [],
+      "specialChipIds": [
+        50094,
+        50095,
+        50096
+      ],
       "routeStatus": "pending-verification",
       "routeNotes": [],
       "community": {

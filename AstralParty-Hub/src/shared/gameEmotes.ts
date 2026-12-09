@@ -2482,6 +2482,30 @@ const RAW_GROUPS: Array<{
         "name": "怪力乱神表情8",
         "isDefault": false,
         "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_128_09",
+        "name": "怪力乱神表情9",
+        "isDefault": false,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_128_10",
+        "name": "怪力乱神表情10",
+        "isDefault": false,
+        "animated": true
+      },
+      {
+        "id": "UT_Item_Emoji_128_11",
+        "name": "怪力乱神表情11",
+        "isDefault": false,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_128_12",
+        "name": "怪力乱神表情12",
+        "isDefault": false,
+        "animated": true
       }
     ]
   },
@@ -2928,6 +2952,118 @@ const RAW_GROUPS: Array<{
       {
         "id": "UT_Item_Emoji_306_08",
         "name": "雪莉表情8",
+        "isDefault": true,
+        "animated": false
+      }
+    ]
+  },
+  {
+    "id": "307",
+    "name": "二阶堂希罗",
+    "enName": "307",
+    "avatar": "",
+    "emotes": [
+      {
+        "id": "UT_Item_Emoji_307_01",
+        "name": "希罗表情1",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_307_02",
+        "name": "希罗表情2",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_307_03",
+        "name": "希罗表情3",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_307_04",
+        "name": "希罗表情4",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_307_05",
+        "name": "希罗表情5",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_307_06",
+        "name": "希罗表情6",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_307_07",
+        "name": "希罗表情7",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_307_08",
+        "name": "希罗表情8",
+        "isDefault": true,
+        "animated": false
+      }
+    ]
+  },
+  {
+    "id": "308",
+    "name": "樱羽艾玛",
+    "enName": "308",
+    "avatar": "",
+    "emotes": [
+      {
+        "id": "UT_Item_Emoji_308_01",
+        "name": "艾玛表情1",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_308_02",
+        "name": "艾玛表情2",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_308_03",
+        "name": "艾玛表情3",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_308_04",
+        "name": "艾玛表情4",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_308_05",
+        "name": "艾玛表情5",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_308_06",
+        "name": "艾玛表情6",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_308_07",
+        "name": "艾玛表情7",
+        "isDefault": true,
+        "animated": false
+      },
+      {
+        "id": "UT_Item_Emoji_308_08",
+        "name": "艾玛表情8",
         "isDefault": true,
         "animated": false
       }

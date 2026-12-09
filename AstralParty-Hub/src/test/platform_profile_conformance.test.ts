@@ -29,7 +29,7 @@ console.log('PROJECT XINGSHU HS4-A.2: TYPESCRIPT PLATFORMPROFILE CONFORMANCE TES
 console.log('================================================================================');
 
 try {
-  // Scenario 1: Resource 160 selects the new cache without inheriting previous runtime verification
+  // Scenario 1: Resource 232 selects the new cache without inheriting previous runtime verification
   {
     const p = getDefaultPlatformProfile(PlatformId.STEAM_CN);
     assert(p !== undefined, 'Scenario 1: STEAM_CN profile exists');
@@ -53,9 +53,9 @@ try {
       'Scenario 1: old runtime hash cleared'
     );
     assert(p.bundleRelativePath !== null && p.bundleRelativePath.length > 0, 'Scenario 1: bundleRelativePath is set');
-    assert(p.bundleId === '74ec34421f662150b01741f232d7497c', 'Scenario 1: bundleId matches resource 160');
+    assert(p.bundleId === '3ea3c8796212646fb0c7cfa36f9e0b46', 'Scenario 1: bundleId matches resource 232');
     assert(
-      p.containerSha256 === '9292A1B5D4C743F2EDB42D37CDFD76FBD1DE806ECF09406E2D64A391B54D68EE',
+      p.containerSha256 === '06C83B0C5154E5BD07479CAC47D2CAAEF6B7B9FD3F3FE2692E6744C2EA42ED5D',
       'Scenario 1: containerSha256 matches baseline'
     );
     assert(p.hookTextAssetPathId === 99992000, 'Scenario 1: hookTextAssetPathId === 99992000');
@@ -156,8 +156,8 @@ try {
     assert(pt.installRoot === 'F:\\TapTap\\PC Games\\524022\\CN_TAPTAP_V3.3.0', 'Scenario 4: TAPTAP installRoot matches');
     assert(pt.processExecutable === '吉星派对.exe', 'Scenario 4: TAPTAP processExecutable === 吉星派对.exe');
     assert(pt.gameRuntimeDllSha256 === 'BAE3828CEF31104E4B77856115E7106FB8539FCC0A0A6098B57A34E9354044E6', 'Scenario 4: TAPTAP gameRuntimeDllSha256 matches');
-    assert(pt.bundleId === 'f468bb754fee0362b0d1074e74e7e885', 'Scenario 4: TAPTAP bundleId matches resource 160');
-    assert(pt.containerSha256 === '0EB59A6D9AA2BB080DAF0158D341E1A0D4E4A55C2E19E0B81556A9523190B69D', 'Scenario 4: TAPTAP containerSha256 matches official resource 160');
+    assert(pt.bundleId === '21b6f31350dfdc781d667b51e0893cea', 'Scenario 4: TAPTAP bundleId matches resource 232');
+    assert(pt.containerSha256 === '83DFCF1CEC9E859E91BFF1D00AB0819B741EC83199972B21BD0ACB49C6AC800B', 'Scenario 4: TAPTAP containerSha256 matches official resource 232');
     assert(pt.hookTextAssetPathId === 99992000, 'Scenario 4: TAPTAP hookTextAssetPathId is 99992000');
     assert(pt.hookSignatures !== null && pt.hookSignatures.length === 4, 'Scenario 4: TAPTAP hookSignatures has 4 signatures');
     const resTap = validatePlatformProfile(pt);
