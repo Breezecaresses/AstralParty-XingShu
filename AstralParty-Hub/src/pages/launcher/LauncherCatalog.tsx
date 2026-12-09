@@ -68,6 +68,7 @@ import {
 } from '../extensions/ExtensionWorkspace';
 import { ExternalModsPanel } from '../extensions/ExternalModsPanel';
 import { ModDropInspector } from '../extensions/ModDropInspector';
+import { PeAndroidModsView } from './PeAndroidModsView';
 import { type ConflictInspectReport, type LauncherDiskState, errorMessage } from './launcherModel';
 import { useLauncherTheme } from './launcherTheme';
 import {
@@ -414,6 +415,13 @@ export function LauncherMods() {
 
   // Folder drawer toggle inside left rail
   const [folderEditorOpen, setFolderEditorOpen] = useState(false);
+  const [peAndroidMode, setPeAndroidMode] = useState(() => {
+    try {
+      return window.localStorage.getItem('extensions.modsChannel') === 'ANDROID_PE';
+    } catch {
+      return false;
+    }
+  });
 
   // Data state
   const [catalog, setCatalog] = useState<ModCatalog>();
@@ -1796,62 +1804,87 @@ export function LauncherMods() {
           </div>
           <select
             aria-label={zh ? '选择游戏渠道' : 'Select edition'}
-            value={target.channel}
+            value={peAndroidMode ? 'ANDROID_PE' : target.channel}
             disabled={Boolean(pendingKey)}
-            onChange={(e) => target.setChannel(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              try {
+                window.localStorage.setItem('extensions.modsChannel', next);
+              } catch {
+                // ignore storage errors
+              }
+              if (next === 'ANDROID_PE') {
+                setPeAndroidMode(true);
+                setRailSection('installed');
+              } else {
+                setPeAndroidMode(false);
+                target.setChannel(next);
+              }
+            }}
           >
             {extensionChannels.map(([id, name]) => (
               <option key={id} value={id}>
                 {name}
               </option>
             ))}
+            <option value="ANDROID_PE">{zh ? 'PE 安卓版（手机直连）' : 'Android PE (Phone)'}</option>
           </select>
-          <select
-            aria-label={zh ? '选择安装目录' : 'Select folder'}
-            value={installationId}
-            disabled={Boolean(pendingKey) || !target.options.length}
-            onChange={(e) => target.select(e.target.value)}
-          >
-            {!target.options.length && (
-              <option value="">{target.busy ? (zh ? '检测中…' : 'Scanning…') : zh ? '未找到目录' : 'No folder found'}</option>
-            )}
-            {target.options.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.install_path}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="pcl-mods-folder-toggle"
-            onClick={() => setFolderEditorOpen((v) => !v)}
-          >
-            <FolderOpen size={13} />
-            <span>{folderEditorOpen ? (zh ? '收起路径输入' : 'Hide path input') : zh ? '手动指定目录' : 'Set custom path'}</span>
-          </button>
-          {folderEditorOpen && (
-            <form
-              className="pcl-mods-path-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void target.save().then(() => setFolderEditorOpen(false));
-              }}
-            >
-              <input
-                value={target.path}
-                onChange={(e) => target.setPath(e.target.value)}
-                placeholder={zh ? '粘贴游戏文件夹路径' : 'Paste game folder path'}
-              />
-              <button
-                type="submit"
-                className="btn btn-secondary btn-sm"
-                disabled={target.busy || !target.path.trim()}
+          {peAndroidMode ? (
+            <p className="pcl-pe-rail-hint">
+              {zh
+                ? '通过 USB 或无线调试连接手机，可直接安装手机版 APK 与安卓官方核心框架。'
+                : 'Connect your Android phone over USB or Wireless ADB to install the APK and core runtime.'}
+            </p>
+          ) : (
+            <>
+              <select
+                aria-label={zh ? '选择安装目录' : 'Select folder'}
+                value={installationId}
+                disabled={Boolean(pendingKey) || !target.options.length}
+                onChange={(e) => target.select(e.target.value)}
               >
-                {zh ? '保存' : 'Save'}
+                {!target.options.length && (
+                  <option value="">{target.busy ? (zh ? '检测中…' : 'Scanning…') : zh ? '未找到目录' : 'No folder found'}</option>
+                )}
+                {target.options.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.install_path}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="pcl-mods-folder-toggle"
+                onClick={() => setFolderEditorOpen((v) => !v)}
+              >
+                <FolderOpen size={13} />
+                <span>{folderEditorOpen ? (zh ? '收起路径输入' : 'Hide path input') : zh ? '手动指定目录' : 'Set custom path'}</span>
               </button>
-            </form>
+              {folderEditorOpen && (
+                <form
+                  className="pcl-mods-path-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void target.save().then(() => setFolderEditorOpen(false));
+                  }}
+                >
+                  <input
+                    value={target.path}
+                    onChange={(e) => target.setPath(e.target.value)}
+                    placeholder={zh ? '粘贴游戏文件夹路径' : 'Paste game folder path'}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-secondary btn-sm"
+                    disabled={target.busy || !target.path.trim()}
+                  >
+                    {zh ? '保存' : 'Save'}
+                  </button>
+                </form>
+              )}
+              {target.error && <p className="pcl-mods-rail-err">{target.error}</p>}
+            </>
           )}
-          {target.error && <p className="pcl-mods-rail-err">{target.error}</p>}
         </div>
 
         <nav className="pcl-mods-rail-nav">
@@ -1936,6 +1969,29 @@ export function LauncherMods() {
 
       {/* Main Content Area */}
       <div className="pcl-mods-main">
+        {peAndroidMode && railSection !== 'discover' ? (
+          <PeAndroidModsView zh={zh} />
+        ) : (
+          <>
+        {peAndroidMode && railSection === 'discover' && (
+          <div className="pcl-mods-notice is-info" style={{ marginBottom: 12 }}>
+            <div className="pcl-mods-notice-top">
+              <Info size={15} />
+              <span>
+                {zh
+                  ? '当前已选「PE 安卓版」渠道。点右侧返回手机直连界面安装 APK 与官方核心框架，或下方浏览工坊 Mod。'
+                  : 'Android PE mode active. Return to phone link to install APK & core framework, or browse workshop mods below.'}
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setRailSection('installed')}
+              >
+                {zh ? '返回手机直连' : 'Phone Link'}
+              </button>
+            </div>
+          </div>
+        )}
         {notice && (
           <div className={`pcl-mods-notice is-${notice.kind} ${pendingKey && installProgress ? 'has-progress' : ''}`} role="status">
             <div className="pcl-mods-notice-top">
@@ -1999,7 +2055,7 @@ export function LauncherMods() {
           </div>
         )}
 
-        {(railSection === 'installed' || railSection === 'discover') && (
+        {!peAndroidMode && (railSection === 'installed' || railSection === 'discover') && (
           <div className="pcl-mods-stack" style={{ marginBottom: 14 }}>
             <section className="pcl-card pcl-core-plugin-card">
               <div className="pcl-core-plugin-head">
@@ -2884,6 +2940,8 @@ export function LauncherMods() {
               </section>
             )}
           </div>
+        )}
+          </>
         )}
       </div>
 

@@ -4759,3 +4759,173 @@
   background: rgba(244, 63, 126, 0.24);
   color: #fbcfe8;
 }
+
+/* PE Android channel inside Desktop Hub Mods view */
+.pcl-pe-rail-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--pcl-muted);
+}
+
+.pcl-pe-subbox {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--glass-border);
+}
+
+.pcl-pe-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pcl-pe-device-bar {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--glass-border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pcl-pe-inline-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--pcl-muted);
+}
+
+.pcl-pe-inline-field select {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--glass-border-strong);
+  background: var(--pcl-card);
+  color: var(--pcl-ink);
+  font-size: 12.5px;
+}
+
+.pcl-pe-adb-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(var(--pcl-3-rgb), 0.1);
+  color: var(--pcl-muted);
+  border: 1px solid var(--glass-border);
+  white-space: nowrap;
+}
+
+.pcl-pe-adb-tag.is-warn {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.pcl-pe-wireless-grid {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--glass-border);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 10px;
+}
+
+.pcl-pe-wireless-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(var(--pcl-3-rgb), 0.05);
+  border: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pcl-pe-wireless-box strong {
+  font-size: 12.5px;
+  color: var(--pcl-ink);
+}
+
+.pcl-pe-wireless-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pcl-pe-wireless-row input {
+  flex: 1 1 150px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--glass-border-strong);
+  background: var(--pcl-card);
+  color: var(--pcl-ink);
+  font-size: 12.5px;
+}
+
+.pcl-pe-conflict-card {
+  border-color: rgba(239, 68, 68, 0.48) !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pcl-pe-preline {
+  margin: 0;
+  white-space: pre-line;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--pcl-muted);
+}
+
+.pcl-pe-modules-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.pcl-pe-mod-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--glass-border);
+  background: rgba(var(--pcl-3-rgb), 0.04);
+}
+
+.pcl-pe-mod-chip.is-on {
+  border-color: rgba(22, 163, 74, 0.36);
+  background: rgba(22, 163, 74, 0.08);
+}
+
+.pcl-pe-mod-chip-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pcl-pe-mod-chip-text strong {
+  font-size: 12.5px;
+  color: var(--pcl-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pcl-pe-mod-chip-text span {
+  font-size: 11px;
+  color: var(--pcl-muted);
+}

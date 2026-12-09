@@ -53,8 +53,14 @@ import './atelier.css';
 
 const LAUNCHER_RUNTIME_CDN_BASE =
   'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
-const FALLBACK_DESKTOP_TAG = 'v0.2.7';
-const FALLBACK_ANDROID_TAG = 'v0.2.13';
+const FALLBACK_DESKTOP_TAG = 'v0.2.8';
+const FALLBACK_ANDROID_TAG = 'v0.2.14';
+const FALLBACK_ANDROID_CORE = {
+  runtimeVersion: '1.0.0-android-preview8.79',
+  gameVersion: '3.3.0',
+  resourceVersion: '232',
+  candidateUrl: `${LAUNCHER_RUNTIME_CDN_BASE}/android-preview8.79/candidate.__data`,
+};
 const SAFE_RELEASE_TAG_RE = /^v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z]+)*$/;
 const DESKTOP_GITHUB_RELEASES_URL =
   'https://github.com/Breezecaresses/AstralParty-XingShu/releases';
@@ -163,8 +169,10 @@ export const AtelierWorkshopLayout: React.FC = () => {
   const [launcherModalOpen, setLauncherModalOpen] = useState(false);
   const [desktopReleaseTag, setDesktopReleaseTag] = useState(FALLBACK_DESKTOP_TAG);
   const [androidReleaseTag, setAndroidReleaseTag] = useState(FALLBACK_ANDROID_TAG);
+  const [androidCoreInfo, setAndroidCoreInfo] = useState(FALLBACK_ANDROID_CORE);
   const desktopRelease = buildDesktopCdnUrls(desktopReleaseTag);
   const androidRelease = buildAndroidCdnUrls(androidReleaseTag);
+  const shortAndroidCoreVer = androidCoreInfo.runtimeVersion.replace(/^1\.0\.0-android-/, '');
 
   useEffect(() => {
     let active = true;
@@ -181,13 +189,49 @@ export const AtelierWorkshopLayout: React.FC = () => {
         return null;
       }
     };
-    void Promise.all([loadTag('desktop-releases'), loadTag('android-releases')]).then(
-      ([dTag, aTag]) => {
-        if (!active) return;
-        if (dTag) setDesktopReleaseTag(dTag);
-        if (aTag) setAndroidReleaseTag(aTag);
-      },
-    );
+    const loadAndroidCore = async () => {
+      try {
+        const res = await fetch(`${LAUNCHER_RUNTIME_CDN_BASE}/android-core-manifest.json`, {
+          cache: 'no-cache',
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as {
+          runtimeVersion?: unknown;
+          gameVersion?: unknown;
+          resourceVersion?: unknown;
+          candidateUrl?: unknown;
+        };
+        const candidateUrl = typeof data?.candidateUrl === 'string' ? data.candidateUrl.trim() : '';
+        if (!candidateUrl.startsWith(`${LAUNCHER_RUNTIME_CDN_BASE}/`)) return null;
+        return {
+          runtimeVersion:
+            typeof data?.runtimeVersion === 'string' && data.runtimeVersion.trim()
+              ? data.runtimeVersion.trim()
+              : FALLBACK_ANDROID_CORE.runtimeVersion,
+          gameVersion:
+            typeof data?.gameVersion === 'string' && data.gameVersion.trim()
+              ? data.gameVersion.trim()
+              : FALLBACK_ANDROID_CORE.gameVersion,
+          resourceVersion:
+            typeof data?.resourceVersion === 'string' && data.resourceVersion.trim()
+              ? data.resourceVersion.trim()
+              : FALLBACK_ANDROID_CORE.resourceVersion,
+          candidateUrl,
+        };
+      } catch {
+        return null;
+      }
+    };
+    void Promise.all([
+      loadTag('desktop-releases'),
+      loadTag('android-releases'),
+      loadAndroidCore(),
+    ]).then(([dTag, aTag, core]) => {
+      if (!active) return;
+      if (dTag) setDesktopReleaseTag(dTag);
+      if (aTag) setAndroidReleaseTag(aTag);
+      if (core) setAndroidCoreInfo(core);
+    });
     return () => {
       active = false;
     };
@@ -948,8 +992,8 @@ export const AtelierWorkshopLayout: React.FC = () => {
                     <h4>{zh ? '星枢桌面 Hub' : 'XingShu Desktop Hub'}</h4>
                     <p>
                       {zh
-                        ? '支持 Steam 国服、TapTap、哔哩哔哩、WeGame 四渠道，内置 20 项官方独立模块（含免框架原版立绘反和谐）。'
-                        : 'Supports Steam CN, TapTap, Bilibili, WeGame and 20 official standalone modules (including framework-free original artwork).'}
+                        ? '支持 Steam 国服、TapTap、哔哩哔哩、WeGame 四渠道及 PE 安卓版手机直连，内置 20 项官方独立模块（含免框架原版立绘反和谐）与最新全量图鉴。'
+                        : 'Supports Steam CN, TapTap, Bilibili, WeGame, PE Android phone link, and 20 official standalone modules.'}
                     </p>
                     <div className="at-launcher-actions">
                       <a
@@ -991,8 +1035,8 @@ export const AtelierWorkshopLayout: React.FC = () => {
                     <h4>{zh ? '星枢安卓启动器' : 'XingShu Android'}</h4>
                     <p>
                       {zh
-                        ? '支持 Root、本机无线调试（内置分屏图文指引）与 Shizuku，20 项官方模块与免框架反和谐一键开关。'
-                        : 'Supports Root, Wireless ADB (built-in split-screen guide) and Shizuku with 20 official modules.'}
+                        ? '支持 Root、本机无线调试（内置分屏图文指引与连接自动下一步）与 Shizuku，支持 20 项官方模块、免框架反和谐与手动替换插件文件。'
+                        : 'Supports Root, Wireless ADB (auto-advance guide), Shizuku, 20 official modules, and manual core bundle replacement.'}
                     </p>
                     <div className="at-launcher-actions">
                       <a
@@ -1007,6 +1051,21 @@ export const AtelierWorkshopLayout: React.FC = () => {
                         <ExternalLink size={12} />
                       </a>
                       <a
+                        href={androidCoreInfo.candidateUrl}
+                        download="candidate.__data"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="at-icon-pill"
+                        style={{ justifyContent: 'center' }}
+                      >
+                        <Download size={14} />
+                        <span>
+                          {zh
+                            ? `手动替换插件文件 __data (${shortAndroidCoreVer})`
+                            : `Manual Core Bundle __data (${shortAndroidCoreVer})`}
+                        </span>
+                      </a>
+                      <a
                         href={ANDROID_GITHUB_RELEASES_URL}
                         target="_blank"
                         rel="noreferrer"
@@ -1018,6 +1077,22 @@ export const AtelierWorkshopLayout: React.FC = () => {
                         <ExternalLink size={12} />
                       </a>
                     </div>
+                    <p
+                      style={{
+                        margin: '10px 0 0',
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        fontSize: 12,
+                        lineHeight: 1.55,
+                        color: 'var(--at-ink-secondary)',
+                        background: 'var(--at-surface-soft, rgba(148, 163, 184, 0.12))',
+                        border: '1px solid var(--at-border, rgba(148, 163, 184, 0.24))',
+                      }}
+                    >
+                      {zh
+                        ? `手动替换说明：若手机在线拉取核心较慢或需离线替换，请先下载上方 __data 核心插件文件（${androidCoreInfo.runtimeVersion} · 适配游戏 ${androidCoreInfo.gameVersion} / 资源 ${androidCoreInfo.resourceVersion}），再打开星枢安卓启动器「模组 → 手动替换插件文件」选中即可（自动备份原版，随时可还原）。`
+                        : `Manual replace: Download the __data core bundle (${androidCoreInfo.runtimeVersion}, game ${androidCoreInfo.gameVersion} / res ${androidCoreInfo.resourceVersion}), then choose it in XingShu Android -> Mods -> Manual Replace Core Bundle (auto-backed up & restorable anytime).`}
+                    </p>
                   </div>
                 </div>
               </div>

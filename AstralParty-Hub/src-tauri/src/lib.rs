@@ -390,6 +390,7 @@ pub fn run() {
             extension_center::get_extension_runtime_state,
             extension_center::open_group_installer,
             android_installer::get_android_installer_status,
+            android_installer::inspect_android_device,
             android_installer::android_installer_action,
             external_mods::get_external_mod_report,
             external_mods::external_mod_action,
