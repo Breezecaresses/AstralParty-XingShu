@@ -588,6 +588,19 @@ internal static class GroupTest
         finally { if (File.Exists(stage)) File.Delete(stage); }
     }
 
+    private static string ResolveBackupKey(string version, PlatformInfo platform)
+    {
+        var baseVer = String.IsNullOrWhiteSpace(version) ? "default" : version.Trim();
+        var res = platform != null ? (platform.ResourceVersion ?? "").Trim() : "";
+        if (!String.IsNullOrEmpty(res) && Regex.IsMatch(res, "^[A-Za-z0-9._-]{1,32}$"))
+        {
+            var suffix = "-r" + res;
+            if (!baseVer.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                return baseVer + suffix;
+        }
+        return baseVer;
+    }
+
     private static string ResolveBackupRoot(string root, string version, string platformId)
     {
         return Within(root, ".xingshu-backup/" + version + "/" + platformId);
@@ -644,7 +657,7 @@ internal static class GroupTest
             : "";
         var candidates = new List<Tuple<string, string, InstallReceipt, DateTime>>();
 
-        var currentDir = ResolveBackupRoot(root, Release.Version, platform.Id);
+        var currentDir = ResolveBackupRoot(root, ResolveBackupKey(Release.Version, platform), platform.Id);
         string src;
         InstallReceipt rec;
         if (Directory.Exists(currentDir) && TryReadValidBackup(platform, root, currentDir, out src, out rec))
@@ -797,7 +810,7 @@ internal static class GroupTest
                 }
                 EnsureGameClosed(platform, root);
                 if (action == "check-closed") return platform.Label + "：所选目录的游戏未运行。";
-                var backupDirectory = Within(root, ".xingshu-backup/" + Release.Version + "/" + platform.Id);
+                var backupDirectory = ResolveBackupRoot(root, ResolveBackupKey(Release.Version, platform), platform.Id);
                 var backup = Within(backupDirectory, "__data.before");
                 var receiptPath = Within(backupDirectory, "receipt.json");
                 if (action == "restore")
@@ -874,6 +887,21 @@ internal static class GroupTest
                             }
                             effectiveBeforeSha256 = backupHash;
                             if (diag != null) diag.Add("检测到已有受信任原版备份，保留原备份并原地升级组件。");
+                        }
+                        else if (existingReceipt != null &&
+                                 String.Equals(existingReceipt.Platform, platform.Id, StringComparison.OrdinalIgnoreCase) &&
+                                 !String.IsNullOrEmpty(existingReceipt.Target) &&
+                                 !String.Equals(NormalizeRel(existingReceipt.Target), NormalizeRel(platform.BundleRelativePath), StringComparison.OrdinalIgnoreCase) &&
+                                 String.Equals(existingReceipt.BeforeSha256, backupHash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var staleDir = Within(backupDirectory, "stale-backups/" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                            Directory.CreateDirectory(staleDir);
+                            File.Move(backup, Path.Combine(staleDir, "__data.before"));
+                            if (File.Exists(receiptPath)) File.Move(receiptPath, Path.Combine(staleDir, "receipt.json"));
+                            File.Copy(target, backup, false);
+                            if (Hash(backup) != current) throw new IOException("安装前备份校验失败，未替换游戏文件。");
+                            effectiveBeforeSha256 = current;
+                            if (diag != null) diag.Add("检测到旧资源版本残留备份，已归档至 " + staleDir + " 并为当前资源建立全新原版备份。");
                         }
                         else
                         {

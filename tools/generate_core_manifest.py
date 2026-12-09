@@ -66,6 +66,26 @@ def validate_manifest_payload(bundle: dict) -> None:
         seen_mod_ids.add(mod_id)
 
 
+def resolve_backup_isolated_release_version(release: dict) -> str:
+    """Namespace release.Version by official ResourceVersion so deployed desktop
+    installers isolate `.xingshu-backup/<Version>/<Platform>/` across official
+    resource updates (e.g. 230 -> 232) without hitting stale prior backups."""
+    base = str(release.get("Version") or "").strip()
+    platforms = release.get("Platforms") or []
+    res_versions = {
+        str(p.get("ResourceVersion") or "").strip()
+        for p in platforms
+        if isinstance(p, dict) and str(p.get("ResourceVersion") or "").strip()
+    }
+    if base and len(res_versions) == 1:
+        res_ver = next(iter(res_versions))
+        if re.fullmatch(r"[A-Za-z0-9._-]{1,32}", res_ver):
+            suffix = f"-r{res_ver}"
+            if not base.endswith(suffix):
+                return f"{base}{suffix}"
+    return base
+
+
 def build_core_manifest(
     release_path: Path,
     media_path: Path,
@@ -73,6 +93,9 @@ def build_core_manifest(
     modules_path: Path = DEFAULT_MODULES,
 ) -> dict:
     release = json.loads(release_path.read_text(encoding="utf-8-sig"))
+    isolated_ver = resolve_backup_isolated_release_version(release)
+    if isolated_ver:
+        release["Version"] = isolated_ver
     media = json.loads(media_path.read_text(encoding="utf-8-sig"))
     inventory = json.loads(inventory_path.read_text(encoding="utf-8-sig"))
     raw_modules = json.loads(modules_path.read_text(encoding="utf-8-sig")) if modules_path.is_file() else []

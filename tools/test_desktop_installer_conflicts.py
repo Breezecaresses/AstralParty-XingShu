@@ -129,6 +129,31 @@ class DesktopConflictAndLogTests(unittest.TestCase):
         self.assertTrue(fail_log.is_file())
         self.assertIn('当前资源与本发布包不匹配', fail_log.read_text('utf8'))
 
+    def test_resource_update_isolates_backup_directory_from_stale_prior_resource(self):
+        game, target = self.make_game('game-res-upgrade')
+        # Pre-populate a stale backup under the legacy un-namespaced .xingshu-backup/0.1.2-test/STEAM_CN
+        stale_dir = game / '.xingshu-backup/0.1.2-test/STEAM_CN'
+        stale_dir.mkdir(parents=True)
+        old_vanilla = b'UnityFS\x00' + b'OLD230' * 40
+        (stale_dir / '__data.before').write_bytes(old_vanilla)
+        (stale_dir / 'receipt.json').write_text(json.dumps({
+            'Version': '0.1.2-test',
+            'Platform': 'STEAM_CN',
+            'Target': 'AstralParty_CN_Data/com.unity.addressables/AssetBundles/' + '1' * 32 + '/' + '9' * 32 + '/__data',
+            'BeforeSha256': hashlib.sha256(old_vanilla).hexdigest(),
+            'InstalledSha256': 'f' * 64,
+        }), encoding='utf8')
+
+        out = self.run_cli('--install', 'STEAM_CN', str(game), ok=True)
+        self.assertIn('安装完成', out)
+        self.assertEqual(sha(target), sha(self.pkg / 'Runtime/STEAM_CN/__data'))
+        # Stale legacy backup remains untouched while new resource backup is isolated under -r152
+        self.assertEqual((stale_dir / '__data.before').read_bytes(), old_vanilla)
+        self.assertTrue((game / '.xingshu-backup/0.1.2-test-r152/STEAM_CN/__data.before').is_file())
+        restored = self.run_cli('--restore', 'STEAM_CN', str(game), ok=True)
+        self.assertIn('已还原到安装前版本', restored)
+        self.assertEqual(target.read_bytes(), self.vanilla)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
