@@ -1,9 +1,9 @@
 {
   "FormatVersion": 1,
-  "Version": "0.2.7",
+  "Version": "0.2.8",
   "HubSha256": "8f4436764029679550c7c0943cb423a2c52033c171056e1a8637511e509b3a77",
-  "RuntimeVersion": "1.0.0-game-ui-r8.75",
-  "HubVersion": "0.2.7",
+  "RuntimeVersion": "1.0.0-game-ui-r8.76",
+  "HubVersion": "0.2.8",
   "ExtensionManagementChannels": [
     "STEAM_CN",
     "STEAM_GLOBAL",
@@ -23,10 +23,11 @@
       "ResourceVersion": "232",
       "BundleRelativePath": "AstralParty_CN_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\3ea3c8796212646fb0c7cfa36f9e0b46\\__data",
       "Payload": "Runtime/STEAM_CN/__data",
-      "PayloadSha256": "80c8529ff25bea9513b892a0440144aba9505b5998952aaccb258b117b186fe2",
+      "PayloadSha256": "dcd88cb76c2eedb7d96291bae765569d81522b46e55f4e75d79b7b3c8054f167",
       "VanillaSha256": "06c83b0c5154e5bd07479cac47d2caaef6b7b9fd3f3fe2692e6744c2ea42ed5d",
       "AcceptedHashes": [
-        "06c83b0c5154e5bd07479cac47d2caaef6b7b9fd3f3fe2692e6744c2ea42ed5d"
+        "06c83b0c5154e5bd07479cac47d2caaef6b7b9fd3f3fe2692e6744c2ea42ed5d",
+        "80c8529ff25bea9513b892a0440144aba9505b5998952aaccb258b117b186fe2"
       ]
     },
     {
@@ -38,10 +39,11 @@
       "ResourceVersion": "232",
       "BundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\21b6f31350dfdc781d667b51e0893cea\\__data",
       "Payload": "Runtime/TAPTAP/__data",
-      "PayloadSha256": "86ed43747a356387cac0f005ac3a5962e888e156cca2eebdf1ae81d47e6d915b",
+      "PayloadSha256": "3b3881d6487e564c55e286ac90329c08feabccb68e5c4d6e3a73b4579f7e0787",
       "VanillaSha256": "83dfcf1cec9e859e91bff1d00ab0819b741ec83199972b21bd0acb49c6ac800b",
       "AcceptedHashes": [
-        "83dfcf1cec9e859e91bff1d00ab0819b741ec83199972b21bd0acb49c6ac800b"
+        "83dfcf1cec9e859e91bff1d00ab0819b741ec83199972b21bd0acb49c6ac800b",
+        "86ed43747a356387cac0f005ac3a5962e888e156cca2eebdf1ae81d47e6d915b"
       ]
     },
     {
@@ -53,10 +55,11 @@
       "ResourceVersion": "232",
       "BundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\5baaca2a744bc1a1fd14b2d06d9a1b1d\\__data",
       "Payload": "Runtime/BILIBILI/__data",
-      "PayloadSha256": "d44eb66d03a085f97ee9b2fe2fd9571ab5026c4f963a00ddd2b808ac19d9973c",
+      "PayloadSha256": "101d13cc4f97d7181175116fd57bee8194e99cb6f2c1041bab336685bc967c60",
       "VanillaSha256": "9fab9bb89fb2988a484c7ea1c076cbf0481a7502cda166193d77b8d26d93423f",
       "AcceptedHashes": [
-        "9fab9bb89fb2988a484c7ea1c076cbf0481a7502cda166193d77b8d26d93423f"
+        "9fab9bb89fb2988a484c7ea1c076cbf0481a7502cda166193d77b8d26d93423f",
+        "d44eb66d03a085f97ee9b2fe2fd9571ab5026c4f963a00ddd2b808ac19d9973c"
       ]
     },
     {
@@ -68,14 +71,15 @@
       "ResourceVersion": "232",
       "BundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\e4f4ba8c9e57bab7169335335050ae86\\__data",
       "Payload": "Runtime/WEGAME/__data",
-      "PayloadSha256": "7020a93ea20aa2ff4d90804c311d9fd31dacff7d81b93afe1b091c687290a33a",
+      "PayloadSha256": "5a50c534f5c615754ad99459c003d4b4a0f033116bef8c626abebe5e1953d04d",
       "VanillaSha256": "1162659ea692d541b04c75bab5e9f20a1b2f610da2e6191417b732518d4e9d2b",
       "AcceptedHashes": [
-        "1162659ea692d541b04c75bab5e9f20a1b2f610da2e6191417b732518d4e9d2b"
+        "1162659ea692d541b04c75bab5e9f20a1b2f610da2e6191417b732518d4e9d2b",
+        "7020a93ea20aa2ff4d90804c311d9fd31dacff7d81b93afe1b091c687290a33a"
       ]
     }
   ],
-  "HubBuildVersion": "0.2.7",
-  "HubBuildSequence": 2026120702,
+  "HubBuildVersion": "0.2.8",
+  "HubBuildSequence": 2026121001,
   "BaseCommit": "65ef68834e08794f85892967fd1a3a2c1f40ec96"
 }
