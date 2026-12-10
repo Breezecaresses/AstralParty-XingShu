@@ -5,10 +5,12 @@ import {
   ArrowUp,
   ArrowUpDown,
   BarChart3,
+  Check,
   ChevronDown,
   Cpu,
   Database,
   Flame,
+  ImageDown,
   Layers,
   MapPin,
   RefreshCw,
@@ -21,7 +23,10 @@ import {
   X,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
+import { isPlatformAdmin, usePlatformAccount } from '../../shared/platformAccountClient';
 import { assetUrl, webApiBaseUrl } from '../../shared/runtime';
+import { useAtelierContext } from './AtelierWorkshopLayout';
+import { exportHeroRankingPosterPng } from './exportHeroRankingImage';
 import './game-stats.css';
 
 /* ── API Response Types ─────────────────────────────────────────────────── */
@@ -201,8 +206,8 @@ type SortKey =
 
 const SLOT_OPTIONS: Array<{ key: SlotKey; label: string; heading: string }> = [
   { key: 'all', label: '全部号位', heading: '全号位 (1·2·3·4 号位) 角色排行' },
-  { key: 'back', label: '输出位 (3·4)', heading: '输出位 (3·4 号位) 角色排行' },
-  { key: 'front', label: '前排位 (1·2)', heading: '前排/辅助位 (1·2 号位) 角色排行' },
+  { key: 'back', label: '后置位 (3·4)', heading: '后置位 (3·4 号位) 角色排行' },
+  { key: 'front', label: '前置位 (1·2)', heading: '前置位 (1·2 号位) 角色排行' },
   { key: '0', label: '1号位', heading: '1 号位角色排行' },
   { key: '1', label: '2号位', heading: '2 号位角色排行' },
   { key: '2', label: '3号位', heading: '3 号位角色排行' },
@@ -247,7 +252,7 @@ function heroAvatarUrl(heroId: number): string {
   if (heroId >= 101 && heroId <= 130) {
     return assetUrl(`catalog/UT_AccountHeadShot_709${String(heroId - 100).padStart(2, '0')}.webp`);
   }
-  if (heroId >= 301 && heroId <= 306) {
+  if (heroId >= 301 && heroId <= 399) {
     return assetUrl(`catalog/UT_AccountHeadShot_709${heroId}.webp`);
   }
   return assetUrl('brand/xingshu.svg');
@@ -298,6 +303,9 @@ const statsCache = new Map<string, MatchStatsPayload>();
 
 export const GameStatsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = usePlatformAccount();
+  const { theme } = useAtelierContext();
+  const isAdmin = isPlatformAdmin(user);
 
   const initialSlot = ((): SlotKey => {
     const raw = (searchParams.get('slot') || 'all').toLowerCase();
@@ -320,7 +328,7 @@ export const GameStatsPage: React.FC = () => {
   const [mode, setMode] = useState<ModeKey>(initialMode);
   const [days, setDays] = useState<number>(initialDays);
   const [viewTab, setViewTab] = useState<ViewTab>(initialTab);
-  const [minFilterMode, setMinFilterMode] = useState<'recommended' | 'all' | '100'>('recommended');
+  const [minFilterMode, setMinFilterMode] = useState<'recommended' | 'all' | '100'>('all');
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('winRate');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
@@ -337,6 +345,8 @@ export const GameStatsPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(() => !statsCache.has(cacheKey));
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [exportingImage, setExportingImage] = useState<boolean>(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   // Sync URL query params quietly
   useEffect(() => {
@@ -395,7 +405,7 @@ export const GameStatsPage: React.FC = () => {
 
   const effectiveMinMatches = useMemo(() => {
     if (!data) return 0;
-    if (minFilterMode === 'all') return 1;
+    if (minFilterMode === 'all') return 0;
     if (minFilterMode === '100') return 100;
     return data.overview.recommendedMinMatches;
   }, [data, minFilterMode]);
@@ -410,6 +420,53 @@ export const GameStatsPage: React.FC = () => {
     }
   };
 
+  const sortHeroes = useCallback(
+    (list: HeroStatRow[]) => {
+      const getVal = (h: HeroStatRow): number | null => {
+        switch (sortKey) {
+          case 'winRate':
+            return h.winRate;
+          case 'pickRate':
+            return h.pickRate;
+          case 'matches':
+            return h.matches;
+          case 'picks':
+            return h.picks;
+          case 'avgTurns':
+            return h.avgTurns;
+          case 'avgDeaths':
+            return h.avgDeaths;
+          case 'avgDamage':
+            return h.avgDamage;
+          case 'avgTransfer':
+            return h.avgTransfer;
+          case 'avgAttack':
+            return h.avgAttack;
+          case 'giveUpRate':
+            return h.giveUpRate;
+          case 'careerFights':
+            return h.career.fightCount;
+        }
+      };
+
+      return [...list].sort((a, b) => {
+        const va = getVal(a);
+        const vb = getVal(b);
+        if (va === null && vb === null) return b.picks - a.picks;
+        if (va === null) return 1;
+        if (vb === null) return -1;
+        if (va === vb) return b.picks - a.picks;
+        return sortDir === 'desc' ? vb - va : va - vb;
+      });
+    },
+    [sortKey, sortDir],
+  );
+
+  const allSortedHeroes = useMemo(() => {
+    if (!data) return [];
+    return sortHeroes(data.heroes);
+  }, [data, sortHeroes]);
+
   const filteredHeroes = useMemo(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
@@ -419,44 +476,8 @@ export const GameStatsPage: React.FC = () => {
       if (h.name.toLowerCase().includes(q) || h.slang.toLowerCase().includes(q)) return true;
       return h.aliases.some((a) => a.toLowerCase().includes(q));
     });
-
-    const getVal = (h: HeroStatRow): number | null => {
-      switch (sortKey) {
-        case 'winRate':
-          return h.winRate;
-        case 'pickRate':
-          return h.pickRate;
-        case 'matches':
-          return h.matches;
-        case 'picks':
-          return h.picks;
-        case 'avgTurns':
-          return h.avgTurns;
-        case 'avgDeaths':
-          return h.avgDeaths;
-        case 'avgDamage':
-          return h.avgDamage;
-        case 'avgTransfer':
-          return h.avgTransfer;
-        case 'avgAttack':
-          return h.avgAttack;
-        case 'giveUpRate':
-          return h.giveUpRate;
-        case 'careerFights':
-          return h.career.fightCount;
-      }
-    };
-
-    return [...list].sort((a, b) => {
-      const va = getVal(a);
-      const vb = getVal(b);
-      if (va === null && vb === null) return b.picks - a.picks;
-      if (va === null) return 1;
-      if (vb === null) return -1;
-      if (va === vb) return b.picks - a.picks;
-      return sortDir === 'desc' ? vb - va : va - vb;
-    });
-  }, [data, effectiveMinMatches, query, sortKey, sortDir]);
+    return sortHeroes(list);
+  }, [data, effectiveMinMatches, query, sortHeroes]);
 
   const maxPickRate = useMemo(() => {
     if (!filteredHeroes.length) return 10;
@@ -483,6 +504,55 @@ export const GameStatsPage: React.FC = () => {
 
   const slotMeta = SLOT_OPTIONS.find((o) => o.key === slot) || SLOT_OPTIONS[0];
   const ov = data?.overview;
+
+  const handleExportAllHeroesImage = useCallback(async () => {
+    if (!isAdmin || !data || exportingImage) return;
+    setExportingImage(true);
+    setExportNotice(null);
+    try {
+      const modeLabel = mode === 'coop' ? '合作挑战' : mode === 'pvp' ? '标准 PVP' : '全部模式';
+      const daysLabel = days === 0 ? '全部时期' : `近 ${days} 天`;
+      const dateSpan =
+        data.overview.earliestMatchAt && data.overview.latestMatchAt
+          ? `${fmtDateShort(data.overview.earliestMatchAt)} ~ ${fmtDateShort(data.overview.latestMatchAt)}`
+          : '';
+      await exportHeroRankingPosterPng({
+        title: slotMeta.heading,
+        slotLabel: slotMeta.label,
+        modeLabel,
+        daysLabel,
+        sortLabel: SORT_LABELS[sortKey],
+        sortDirLabel: sortDir === 'asc' ? '升序' : '降序',
+        dateSpan,
+        theme,
+        overview: data.overview,
+        heroes: allSortedHeroes.map((h) => ({
+          heroId: h.heroId,
+          name: h.name,
+          slang: h.slang,
+          matches: h.matches,
+          picks: h.picks,
+          pickRate: h.pickRate,
+          winRate: h.winRate,
+          giveUpRate: h.giveUpRate,
+          avgTurns: h.avgTurns,
+          avgDeaths: h.avgDeaths,
+          avgDamage: h.avgDamage,
+          avgTransfer: h.avgTransfer,
+          avgAttack: h.avgAttack,
+          careerFights: h.career.fightCount,
+          avatarUrl: heroAvatarUrl(h.heroId),
+          barColor: heroBarColor(h.heroId),
+        })),
+      });
+      setExportNotice(`已导出 ${allSortedHeroes.length} 名角色 PNG`);
+      window.setTimeout(() => setExportNotice(null), 2600);
+    } catch (err) {
+      setError(err instanceof Error ? `导出排行图失败：${err.message}` : '导出排行图失败，请重试');
+    } finally {
+      setExportingImage(false);
+    }
+  }, [isAdmin, data, exportingImage, mode, days, slotMeta, sortKey, sortDir, theme, allSortedHeroes]);
 
   const renderSortIcon = (key: SortKey) => {
     if (sortKey !== key) return <ArrowUpDown size={11} style={{ opacity: 0.4 }} />;
@@ -556,6 +626,28 @@ export const GameStatsPage: React.FC = () => {
               </span>
             </span>
           )}
+          {isAdmin && data && (
+            <button
+              type="button"
+              className={`gs-export-btn ${exportNotice ? 'is-done' : ''}`}
+              onClick={() => void handleExportAllHeroesImage()}
+              disabled={loading || exportingImage || allSortedHeroes.length === 0}
+              title={`仅管理员可见 · 按当前号位与排序导出全部 ${allSortedHeroes.length} 名角色高清 PNG 排行长图`}
+            >
+              {exportingImage ? (
+                <RefreshCw size={13} className="gs-spin" />
+              ) : exportNotice ? (
+                <Check size={13} />
+              ) : (
+                <ImageDown size={13} />
+              )}
+              <span>
+                {exportingImage
+                  ? '生成排行图中…'
+                  : exportNotice || `导出全部角色排行图 (${allSortedHeroes.length})`}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className="gs-refresh-btn"
@@ -600,7 +692,7 @@ export const GameStatsPage: React.FC = () => {
             </div>
             <div className="gs-kpi-val">{fmtInt(ov.totalCareerFights)}</div>
             <div className="gs-kpi-sub">
-              来自 {fmtInt(ov.syncedAccountsCount)} 个同步号 · {fmtInt(ov.publicPlayersCount)} 公开档案
+              来自 {fmtInt(ov.syncedAccountsCount)} 同步号 + {fmtInt(Math.max(0, ov.uniqueTrackedUids - ov.syncedAccountsCount))} 已录玩家
             </div>
           </div>
 
@@ -695,10 +787,10 @@ export const GameStatsPage: React.FC = () => {
               value={minFilterMode}
               onChange={(e) => setMinFilterMode(e.target.value as 'recommended' | 'all' | '100')}
             >
+              <option value="all">显示全部角色 (含新角色)</option>
               <option value="recommended">
                 推荐门槛 (≥ {ov?.recommendedMinMatches ?? 10} 人次)
               </option>
-              <option value="all">显示全部角色 (≥ 1 人次)</option>
               <option value="100">仅高样本 (≥ 100 人次)</option>
             </select>
 
@@ -805,8 +897,9 @@ export const GameStatsPage: React.FC = () => {
             </h2>
             <div className="gs-panel-badge">
               按{SORT_LABELS[sortKey]}
-              {sortDir === 'asc' ? '升序' : '降序'} · {fmtInt(data.overview.totalPicks)} 人次 · ≥{' '}
-              {fmtInt(effectiveMinMatches)} 人次 · 显示 {filteredHeroes.length} / {data.heroes.length} 角色
+              {sortDir === 'asc' ? '升序' : '降序'} · {fmtInt(data.overview.totalPicks)} 人次
+              {effectiveMinMatches > 0 ? ` · ≥ ${fmtInt(effectiveMinMatches)} 人次` : ' · 全角色'} · 显示{' '}
+              {filteredHeroes.length} / {data.heroes.length} 角色
             </div>
           </div>
 
@@ -1202,7 +1295,7 @@ export const GameStatsPage: React.FC = () => {
               <div key={st.slot} className="gs-slot-card">
                 <div className="gs-slot-card-head">
                   <span>{st.label}</span>
-                  <span className="gs-panel-badge">{st.slot < 2 ? '前排/辅助' : '输出/核心'}</span>
+                  <span className="gs-panel-badge">{st.slot < 2 ? '前置位' : '后置位'}</span>
                 </div>
                 <div className="gs-kpi-val" style={{ fontSize: 22 }}>
                   {fmtInt(st.picks)} <span style={{ fontSize: 12, fontWeight: 500 }} className="gs-muted">人次</span>
@@ -1228,8 +1321,8 @@ export const GameStatsPage: React.FC = () => {
                     <th>2号位（胜率 / 占比）</th>
                     <th>3号位（胜率 / 占比）</th>
                     <th>4号位（胜率 / 占比）</th>
-                    <th>前排倾向</th>
-                    <th>输出倾向</th>
+                    <th>前置位倾向</th>
+                    <th>后置位倾向</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1583,7 +1676,7 @@ export const GameStatsPage: React.FC = () => {
         1. 「场数 / 人次 / 胜率 / 拔线率」来自星枢 QQ Bot 全库采集并按 <code>replayId</code> 严格去重的真实对局记录（自动剔除人机 AI）；
         2. 「平均轮次 / 平均倒地 / 平均伤害 / 平均转账 / 承伤 / 治疗 / 击杀 / 最高单伤 / 掷6」来自已深度解析的回放战报样本（无深度样本的角色显示 <code>—</code>，绝不编造）；
         3. 「平均攻击 / 防御 / 血量上限 / 热门筹码 / 地图进度」来自星枢云端观战系统记录的实时对局快照；
-        4. 「生涯总场 / 拥有率 / 终突率」来自已同步账号的全量角色生涯统计；全页仅公开聚合指标，不暴露任何玩家个人账号与隐私。
+        4. 「生涯总场」合并已同步账号生涯快照、同步后新增对局与全库已录玩家对局（与 QQ Bot 趴总排行同口径）；「拥有率 / 终突率」基于已同步账号实际持有角色统计；全页仅公开聚合指标，不暴露任何玩家个人账号与隐私。
       </footer>
     </div>
   );
