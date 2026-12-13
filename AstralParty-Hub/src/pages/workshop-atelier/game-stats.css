@@ -1166,10 +1166,67 @@
 
 @media (max-width: 680px) {
   .gs-page {
-    padding: 18px 14px 48px;
+    padding: 16px 12px 44px;
+  }
+  .gs-head h1 {
+    font-size: 21px;
   }
   .gs-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .gs-kpi-card {
+    padding: 11px 12px;
+  }
+  .gs-kpi-val {
+    font-size: 20px;
+  }
+  .gs-controls {
+    padding: 11px;
+  }
+  .gs-seg-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    max-width: 100%;
+    width: 100%;
+  }
+  .gs-seg-group::-webkit-scrollbar {
+    display: none;
+  }
+  .gs-filter-right {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 7px;
+  }
+  .gs-filter-right .gs-select {
+    width: 100%;
+    font-size: 12px;
+  }
+  .gs-filter-right .gs-search-box {
+    grid-column: 1 / -1;
+    min-width: 0;
+    width: 100%;
+  }
+  .gs-view-tab-list {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    width: 100%;
+  }
+  .gs-view-tab-list::-webkit-scrollbar {
+    display: none;
+  }
+  .gs-view-tab {
+    flex-shrink: 0;
+    padding: 7px 12px;
+    font-size: 12.5px;
+  }
+  .gs-panel-head {
+    padding: 12px 14px;
   }
   .gs-chip-table-row {
     grid-template-columns: 26px 1fr;

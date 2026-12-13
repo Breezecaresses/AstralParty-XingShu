@@ -938,7 +938,7 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               })}
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <div className="at-filter-tools">
               <div className={`at-search-wrap ${queryText.trim() ? 'has-query' : ''}`}>
                 <Search size={14} />
                 <input

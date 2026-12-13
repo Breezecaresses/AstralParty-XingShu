@@ -1278,9 +1278,19 @@
   .at-bot-sidebar {
     position: static;
     max-height: none;
+    padding: 12px;
+  }
+  .at-bot-nav-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .at-bot-nav-item {
+    padding: 7px 9px;
+    font-size: 12px;
   }
   .at-bot-main {
-    padding: 20px 18px 24px;
+    padding: 16px 14px 22px;
   }
   .at-bot-invite-grid,
   .at-bot-pager {
