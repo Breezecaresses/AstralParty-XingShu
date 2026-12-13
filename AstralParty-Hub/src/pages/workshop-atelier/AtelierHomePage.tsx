@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   Blocks,
+  Bot,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Compass,
   Download,
+  Heart,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -56,6 +59,14 @@ const FORMAT_OPTIONS = [
   { id: 'native_config', labelZh: '独立 Mod (免框架)', labelEn: 'Standalone (No Core)' },
   { id: 'bundle_mod', labelZh: 'Bundle 替换', labelEn: 'Bundle Mod' },
   { id: 'external_archive', labelZh: '外部整包', labelEn: 'External Archive' },
+];
+
+const SORT_OPTIONS: Array<{ id: SortKind; labelZh: string; labelEn: string }> = [
+  { id: 'heat', labelZh: '按综合热度', labelEn: 'Relevance / Heat' },
+  { id: 'downloads', labelZh: '按下载最多', labelEn: 'Most Downloads' },
+  { id: 'updated', labelZh: '按最近更新', labelEn: 'Recently Updated' },
+  { id: 'created', labelZh: '按最新发布', labelEn: 'Newest' },
+  { id: 'size', labelZh: '按文件体积', labelEn: 'File Size' },
 ];
 
 const CORE_MANIFEST_BASE =
@@ -111,10 +122,30 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [failedPreviews, setFailedPreviews] = useState<Record<string, boolean>>({});
+  const [mobileMenu, setMobileMenu] = useState<null | 'channel' | 'sort'>(null);
+  const mobileMenuRef = useRef<HTMLDivElement | null>(null);
   const [coreLabels, setCoreLabels] = useState<{ pc: string; android: string }>({
     pc: FALLBACK_PC_CORE_LABEL,
     android: FALLBACK_ANDROID_CORE_LABEL,
   });
+
+  useEffect(() => {
+    if (!mobileMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setMobileMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenu(null);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenu]);
   const hasItemsRef = useRef(allItems.length > 0);
   hasItemsRef.current = allItems.length > 0;
 
@@ -165,6 +196,7 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
 
   // 3D WAAPI Showcase Deck state
   const [deckIndex, setDeckIndex] = useState(0);
+  const [mobileCarouselIdx, setMobileCarouselIdx] = useState(0);
   const [deckAutoPlay, setDeckAutoPlay] = useState(true);
   const showcaseWrapRef = useRef<HTMLDivElement | null>(null);
   const deckHoverRef = useRef(false);
@@ -514,11 +546,16 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
 
           <div className="at-baseline-pill" style={{ marginBottom: 16 }}>
             <span className="at-live-dot" />
-            <span>
+            <span className="at-baseline-desktop">
               {zh ? '吉星派对' : 'Astral Party'}{' '}
               <strong className="atelier-tnum">v3.3.0</strong> ·{' '}
               {zh ? '资源' : 'Res'} <span className="atelier-tnum">160</span> ·{' '}
               {zh ? '核心' : 'Core'} <strong className="atelier-tnum">{coreLabels.pc} / {coreLabels.android}</strong>
+            </span>
+            <span className="at-baseline-mobile">
+              {zh ? '吉星派对' : 'Astral Party'}{' '}
+              <strong className="atelier-tnum">v3.3.0</strong> ·{' '}
+              <strong className="atelier-tnum">{allItems.length || 32}</strong> {zh ? '件模组' : 'Mods'}
             </span>
           </div>
 
@@ -548,14 +585,14 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
             </button>
 
             {user ? (
-              <Link to="/account" className="at-btn-secondary" data-cursor="action">
+              <Link to="/account" className="at-btn-secondary at-desktop-only-cta" data-cursor="action">
                 <LayoutDashboard size={15} />
                 <span>{zh ? '前往仪表板' : 'Dashboard'}</span>
               </Link>
             ) : (
               <button
                 type="button"
-                className="at-btn-secondary"
+                className="at-btn-secondary at-desktop-only-cta"
                 data-cursor="action"
                 onClick={() => openPlatformAuthModal('login')}
               >
@@ -571,26 +608,35 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               onClick={openLauncherModal}
             >
               <Download size={15} />
-              <span>{zh ? '获取启动器' : 'Get App'}</span>
+              <span>{zh ? '获取双端启动器' : 'Get App'}</span>
             </button>
+
+            <Link to="/bot" className="at-btn-secondary at-mobile-only-cta" data-cursor="action">
+              <Bot size={15} style={{ color: 'var(--at-cobalt)' }} />
+              <span>{zh ? '星枢 QQ Bot' : 'XingShu Bot'}</span>
+            </Link>
           </div>
 
           <div className="at-hero-stats">
             <div className="at-stat-item">
-              <strong className="atelier-tnum">{allItems.length || '—'} 件</strong>
-              <span>{zh ? '线上实时收录模组' : 'Live Workshop Mods'}</span>
+              <strong className="atelier-tnum">{allItems.length || '—'}<em className="at-stat-unit"> 件</em></strong>
+              <span className="at-stat-label-desktop">{zh ? '线上实时收录模组' : 'Live Workshop Mods'}</span>
+              <span className="at-stat-label-mobile">{zh ? '模组' : 'Mods'}</span>
             </div>
             <div className="at-stat-item is-rose">
-              <strong className="atelier-tnum">{officialModuleCount} 项</strong>
-              <span>{zh ? '官方清单动态热更模块' : 'Official Dynamic Modules'}</span>
+              <strong className="atelier-tnum">{officialModuleCount}<em className="at-stat-unit"> 项</em></strong>
+              <span className="at-stat-label-desktop">{zh ? '官方清单动态热更模块' : 'Official Dynamic Modules'}</span>
+              <span className="at-stat-label-mobile">{zh ? '官方模块' : 'Official'}</span>
             </div>
             <div className="at-stat-item">
-              <strong className="atelier-tnum">5 渠道</strong>
-              <span>{zh ? 'PC 四服 & 安卓 PE' : 'PC & Android PE'}</span>
+              <strong className="atelier-tnum">5<em className="at-stat-unit"> 渠道</em></strong>
+              <span className="at-stat-label-desktop">{zh ? 'PC 四服 & 安卓 PE' : 'PC & Android PE'}</span>
+              <span className="at-stat-label-mobile">{zh ? '渠道' : 'Channels'}</span>
             </div>
             <div className="at-stat-item is-indigo">
               <strong className="atelier-tnum">SHA-256</strong>
-              <span>{zh ? '全包体校验零损还原' : 'Verified Packages'}</span>
+              <span className="at-stat-label-desktop">{zh ? '全包体校验零损还原' : 'Verified Packages'}</span>
+              <span className="at-stat-label-mobile">{zh ? '校验' : 'Verified'}</span>
             </div>
           </div>
         </div>
@@ -788,6 +834,76 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
         </div>
       </section>
 
+      {/* ==================== STITCH MOBILE HORIZONTAL FEATURED CAROUSEL (<= 768px) ==================== */}
+      {featuredMods.length > 0 && (
+        <section className="at-mobile-featured" aria-label={zh ? '精选推荐' : 'Featured Mods'}>
+          <div className="at-mobile-sec-head">
+            <h2>{zh ? '精选推荐' : 'Featured'}</h2>
+            <span className="atelier-tnum">
+              {String(mobileCarouselIdx + 1).padStart(2, '0')} / {String(featuredMods.length).padStart(2, '0')}
+            </span>
+          </div>
+          <div
+            className="at-mobile-carousel"
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              const cardW = el.clientWidth * 0.86;
+              if (cardW > 0) {
+                const idx = Math.max(0, Math.min(featuredMods.length - 1, Math.round(el.scrollLeft / cardW)));
+                if (idx !== mobileCarouselIdx) setMobileCarouselIdx(idx);
+              }
+            }}
+          >
+            {featuredMods.map((mod) => {
+              const modUrl = `/mod/${encodeURIComponent(mod.slug || mod.id)}`;
+              const reactTotal =
+                mod.reactionTotal ??
+                (mod.reactions || []).reduce((acc, r) => acc + (r.count || 0), 0);
+              return (
+                <article
+                  key={`mf-${mod.id}`}
+                  className="at-mf-card"
+                  onClick={() => navigate(modUrl)}
+                >
+                  <div className="at-mf-art">
+                    {renderArtworkStage(mod, 'is-deck')}
+                    <span className="at-mf-cat-badge">{mod.categoryLabel}</span>
+                  </div>
+                  <div className="at-mf-body">
+                    <h3>{mod.name}</h3>
+                    <p>{mod.description}</p>
+                    <div className="at-mf-meta-pills">
+                      <span className="at-mf-pill atelier-tnum">
+                        <Heart size={11} className="is-rose" />
+                        <span>{reactTotal}</span>
+                      </span>
+                      <span className="at-mf-pill">
+                        <ShieldCheck size={11} className="is-indigo" />
+                        <span>{zh ? '已校验' : 'Verified'}</span>
+                      </span>
+                    </div>
+                    <div className="at-mf-foot">
+                      <span className="atelier-tnum">
+                        <Download size={12} />
+                        <span>{mod.downloads ?? 0} {zh ? '次下载' : 'DLs'}</span>
+                      </span>
+                      <Link
+                        to={modUrl}
+                        className="at-mf-link"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span>{zh ? '查看' : 'View'}</span>
+                        <ArrowRight size={13} />
+                      </Link>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* ==================== ASYMMETRIC BENTO PILLARS & QUICK CATEGORY ==================== */}
       <section className="at-pillars">
         <article className="at-pillar-card is-lead">
@@ -956,8 +1072,109 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
                 <kbd className="at-search-kbd" aria-hidden="true">/</kbd>
               </div>
 
+              <div className="at-mobile-select-row" ref={mobileMenuRef}>
+                <div className={`at-mselect ${mobileMenu === 'channel' ? 'is-open' : ''}`}>
+                  <button
+                    type="button"
+                    className={`at-mselect-trigger ${channelParam !== 'ALL' ? 'has-filter' : ''}`}
+                    aria-haspopup="listbox"
+                    aria-expanded={mobileMenu === 'channel'}
+                    aria-label={zh ? '按渠道筛选' : 'Filter by channel'}
+                    onClick={() => setMobileMenu((cur) => (cur === 'channel' ? null : 'channel'))}
+                  >
+                    <span className="at-mselect-label">
+                      {channelParam === 'ALL'
+                        ? zh ? '全部渠道' : 'All Channels'
+                        : (() => {
+                            const found = WORKSHOP_CHANNEL_FILTER_OPTIONS.find((ch) => ch.id === channelParam);
+                            return found ? (zh ? found.labelZh : found.labelEn) : channelParam;
+                          })()}
+                    </span>
+                    <ChevronDown size={14} className="at-mselect-caret" />
+                  </button>
+                  {mobileMenu === 'channel' && (
+                    <div className="at-mselect-menu" role="listbox">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={channelParam === 'ALL'}
+                        className={`at-mselect-opt ${channelParam === 'ALL' ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setFilterParam({ channel: 'ALL' });
+                          setMobileMenu(null);
+                        }}
+                      >
+                        <span>{zh ? '全部渠道' : 'All Channels'}</span>
+                        {channelParam === 'ALL' && <Check size={14} />}
+                      </button>
+                      {WORKSHOP_CHANNEL_FILTER_OPTIONS.map((ch) => {
+                        const active = channelParam === ch.id;
+                        return (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            className={`at-mselect-opt ${active ? 'is-active' : ''}`}
+                            onClick={() => {
+                              setFilterParam({ channel: ch.id });
+                              setMobileMenu(null);
+                            }}
+                          >
+                            <span>{zh ? ch.labelZh : ch.labelEn}</span>
+                            {active && <Check size={14} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className={`at-mselect is-right ${mobileMenu === 'sort' ? 'is-open' : ''}`}>
+                  <button
+                    type="button"
+                    className="at-mselect-trigger"
+                    aria-haspopup="listbox"
+                    aria-expanded={mobileMenu === 'sort'}
+                    aria-label={zh ? '排序方式' : 'Sort'}
+                    onClick={() => setMobileMenu((cur) => (cur === 'sort' ? null : 'sort'))}
+                  >
+                    <span className="at-mselect-label">
+                      {(() => {
+                        const found = SORT_OPTIONS.find((s) => s.id === sortParam);
+                        return found ? (zh ? found.labelZh : found.labelEn) : zh ? '按综合热度' : 'Relevance';
+                      })()}
+                    </span>
+                    <ChevronDown size={14} className="at-mselect-caret" />
+                  </button>
+                  {mobileMenu === 'sort' && (
+                    <div className="at-mselect-menu" role="listbox">
+                      {SORT_OPTIONS.map((s) => {
+                        const active = sortParam === s.id;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            className={`at-mselect-opt ${active ? 'is-active' : ''}`}
+                            onClick={() => {
+                              setFilterParam({ sort: s.id });
+                              setMobileMenu(null);
+                            }}
+                          >
+                            <span>{zh ? s.labelZh : s.labelEn}</span>
+                            {active && <Check size={14} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <select
-                className="at-select"
+                className="at-select at-desktop-format-select"
                 value={formatParam}
                 onChange={(e) => setFilterParam({ format: e.target.value })}
                 aria-label={zh ? '按格式筛选' : 'Filter by format'}
@@ -970,21 +1187,21 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               </select>
 
               <select
-                className="at-select"
+                className="at-select at-desktop-sort-select"
                 value={sortParam}
                 onChange={(e) => setFilterParam({ sort: e.target.value })}
                 aria-label={zh ? '排序方式' : 'Sort'}
               >
-                <option value="heat">{zh ? '按综合热度' : 'Relevance / Heat'}</option>
-                <option value="downloads">{zh ? '按下载最多' : 'Most Downloads'}</option>
-                <option value="updated">{zh ? '按最近更新' : 'Recently Updated'}</option>
-                <option value="created">{zh ? '按最新发布' : 'Newest'}</option>
-                <option value="size">{zh ? '按文件体积' : 'File Size'}</option>
+                {SORT_OPTIONS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {zh ? s.labelZh : s.labelEn}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
-          <div className="at-pill-group">
+          <div className="at-pill-group at-desktop-channel-row">
             <button
               type="button"
               className={`at-chip is-channel ${channelParam === 'ALL' ? 'is-active' : ''}`}
@@ -1014,6 +1231,19 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
               </button>
             )}
           </div>
+          {tagParam && (
+            <div className="at-mobile-active-tag-bar">
+              <button
+                type="button"
+                className="at-chip is-active-tag"
+                onClick={() => setFilterParam({ tag: null })}
+                title={zh ? '点击取消该标签筛选' : 'Clear tag filter'}
+              >
+                <span>#{tagParam}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {loadError && (
@@ -1071,139 +1301,146 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
                   style={{ animationDelay: `${Math.min(idx, 11) * 26}ms` }}
                   data-cursor="card"
                 >
-                  <div
-                    className="at-card-cover-wrap"
-                    onClick={() => navigate(modUrl)}
-                  >
-                    {renderArtworkStage(item, 'is-card')}
-                    <div className="at-cover-badges">
-                      <span className={`at-badge ${isOfficialMod ? 'is-official' : 'is-bundle'}`}>
-                        {isOfficialMod ? (zh ? '官方模块' : 'Official') : (item.categoryLabel || installKindLabel(item.installKind))}
+                  <div className="at-mod-card-top">
+                    <div
+                      className="at-card-cover-wrap"
+                      onClick={() => navigate(modUrl)}
+                    >
+                      {renderArtworkStage(item, 'is-card')}
+                      <span className={`at-mobile-thumb-pill ${isOfficialMod ? 'is-official' : hasPc && hasMobile ? 'is-dual' : ''}`}>
+                        {isOfficialMod ? (zh ? '官方' : 'Official') : hasPc && hasMobile ? (zh ? '双端' : 'Dual') : item.categoryLabel}
                       </span>
-                      <span className="at-badge is-verified atelier-tnum">
-                        <Check size={11} strokeWidth={2.6} />
-                        <span>
-                          {isNativeConfig
-                            ? zh ? '免框架原生' : 'No Core'
-                            : isXspkg
-                              ? zh ? 'SHA-256 核验' : 'SHA-256'
-                              : item.version ? `v${item.version}` : 'Verified'}
+                      <div className="at-cover-badges">
+                        <span className={`at-badge ${isOfficialMod ? 'is-official' : 'is-bundle'}`}>
+                          {isOfficialMod ? (zh ? '官方模块' : 'Official') : (item.categoryLabel || installKindLabel(item.installKind))}
                         </span>
-                      </span>
+                        <span className="at-badge is-verified atelier-tnum">
+                          <Check size={11} strokeWidth={2.6} />
+                          <span>
+                            {isNativeConfig
+                              ? zh ? '免框架原生' : 'No Core'
+                              : isXspkg
+                                ? zh ? 'SHA-256 核验' : 'SHA-256'
+                                : item.version ? `v${item.version}` : 'Verified'}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="at-cover-bottom-bar">
+                        <span className={`at-badge is-plat ${!hasPc && hasMobile ? 'is-plat-pe' : ''}`}>
+                          {platLabel}
+                        </span>
+                        {multiBadge && <span className="at-badge is-multi atelier-tnum">{multiBadge}</span>}
+                      </div>
                     </div>
-                    <div className="at-cover-bottom-bar">
-                      <span className={`at-badge is-plat ${!hasPc && hasMobile ? 'is-plat-pe' : ''}`}>
-                        {platLabel}
-                      </span>
-                      {multiBadge && <span className="at-badge is-multi atelier-tnum">{multiBadge}</span>}
+
+                    <div className="at-mod-body">
+                      <Link to={modUrl} className="at-mod-title" title={item.name}>
+                        {item.name}
+                      </Link>
+
+                      <div className="at-mod-author-row">
+                        <Link
+                          to={authorUrl}
+                          className="at-author-link"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <PlatformUserAvatar
+                            name={item.author}
+                            avatarUrl={item.authorAvatarUrl}
+                            avatarColor={item.authorAvatarColor}
+                            size={18}
+                            fontSize={10}
+                          />
+                          <span>{item.author}</span>
+                        </Link>
+                        {dateLabel && <span className="atelier-tnum at-mod-date">{dateLabel}</span>}
+                      </div>
+
+                      <p
+                        className="at-mod-desc"
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => navigate(modUrl)}
+                        title={item.description}
+                      >
+                        {item.description}
+                      </p>
+
+                      <div className="at-mod-tags">
+                        <button
+                          type="button"
+                          className="at-tag is-clickable"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setFilterParam({ category: item.category, tag: null });
+                          }}
+                          title={zh ? `筛选分类：${item.categoryLabel}` : `Filter by ${item.categoryLabel}`}
+                        >
+                          {item.categoryLabel}
+                        </button>
+                        <span className="at-tag">{zh ? 'PC 四服' : 'PC'}</span>
+                        {hasMobile && (
+                          <button
+                            type="button"
+                            className="at-tag pe is-clickable"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFilterParam({ channel: 'ANDROID_CN' });
+                            }}
+                            title={zh ? '筛选支持安卓 / PE 的模组' : 'Filter Android / PE mods'}
+                          >
+                            {formatWorkshopChannelName('ANDROID_CN', zh)}
+                          </button>
+                        )}
+                        {(item.tags || [])
+                          .filter((t) => t && t !== item.categoryLabel)
+                          .slice(0, 2)
+                          .map((t) => (
+                            <button
+                              key={t}
+                              type="button"
+                              className="at-tag is-clickable"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setFilterParam({ tag: t });
+                              }}
+                              title={zh ? `按标签「${t}」筛选` : `Filter by tag ${t}`}
+                            >
+                              {t}
+                            </button>
+                          ))}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="at-mod-body">
-                    <Link to={modUrl} className="at-mod-title" title={item.name}>
-                      {item.name}
-                    </Link>
+                  {/* Directly clickable Lobby EmoteReactionBar (full parity with classic browse cards) */}
+                  <div className="at-card-emotes" onClick={(e) => e.stopPropagation()}>
+                    <EmoteReactionBar
+                      modId={item.id}
+                      reactions={item.reactions}
+                      reactionTotal={item.reactionTotal}
+                      viewerEmoteId={item.viewerState?.viewerEmoteId}
+                      viewerEmoteIds={item.viewerState?.viewerEmoteIds}
+                      mode="card"
+                      onUpdated={(next) => handleReactionUpdated(item.id, next)}
+                    />
 
-                    <div className="at-mod-author-row">
-                      <Link
-                        to={authorUrl}
-                        className="at-author-link"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <PlatformUserAvatar
-                          name={item.author}
-                          avatarUrl={item.authorAvatarUrl}
-                          avatarColor={item.authorAvatarColor}
-                          size={18}
-                          fontSize={10}
-                        />
-                        <span>{item.author}</span>
-                      </Link>
-                      {dateLabel && <span className="atelier-tnum">{dateLabel}</span>}
-                    </div>
-
-                    <p
-                      className="at-mod-desc"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => navigate(modUrl)}
-                      title={item.description}
-                    >
-                      {item.description}
-                    </p>
-
-                    <div className="at-mod-tags">
-                      <button
-                        type="button"
-                        className="at-tag is-clickable"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setFilterParam({ category: item.category, tag: null });
-                        }}
-                        title={zh ? `筛选分类：${item.categoryLabel}` : `Filter by ${item.categoryLabel}`}
-                      >
-                        {item.categoryLabel}
-                      </button>
-                      <span className="at-tag">{zh ? 'PC 四服' : 'PC'}</span>
-                      {hasMobile && (
-                        <button
-                          type="button"
-                          className="at-tag pe is-clickable"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setFilterParam({ channel: 'ANDROID_CN' });
-                          }}
-                          title={zh ? '筛选支持安卓 / PE 的模组' : 'Filter Android / PE mods'}
-                        >
-                          {formatWorkshopChannelName('ANDROID_CN', zh)}
-                        </button>
-                      )}
-                      {(item.tags || [])
-                        .filter((t) => t && t !== item.categoryLabel)
-                        .slice(0, 2)
-                        .map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            className="at-tag is-clickable"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setFilterParam({ tag: t });
-                            }}
-                            title={zh ? `按标签「${t}」筛选` : `Filter by tag ${t}`}
-                          >
-                            {t}
-                          </button>
-                        ))}
-                    </div>
-
-                    {/* Directly clickable Lobby EmoteReactionBar (full parity with classic browse cards) */}
-                    <div className="at-card-emotes" onClick={(e) => e.stopPropagation()}>
-                      <EmoteReactionBar
-                        modId={item.id}
-                        reactions={item.reactions}
-                        reactionTotal={item.reactionTotal}
-                        viewerEmoteId={item.viewerState?.viewerEmoteId}
-                        viewerEmoteIds={item.viewerState?.viewerEmoteIds}
-                        mode="card"
-                        onUpdated={(next) => handleReactionUpdated(item.id, next)}
-                      />
-
-                      <div className="at-mod-stats-line">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span className="atelier-tnum">
-                            {item.downloads ?? 0} {zh ? '下载' : 'DLs'}
+                    <div className="at-mod-stats-line">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span className="atelier-tnum">
+                          {item.downloads ?? 0} {zh ? '下载' : 'DLs'}
+                          <span className="at-mod-size-inline">
                             {item.sizeBytes > 0
                               ? ` · ${formatModBytes(item.sizeBytes)}`
                               : isNativeConfig
                                 ? zh ? ' · 免框架原生' : ' · Native'
                                 : ''}
                           </span>
-                        </div>
-                        <Link to={modUrl} className="at-mod-action-btn">
-                          <span>{zh ? '查看详情' : 'Details'}</span>
-                          <Download size={13} />
-                        </Link>
+                        </span>
                       </div>
+                      <Link to={modUrl} className="at-mod-action-btn">
+                        <span>{zh ? '查看详情' : 'Details'}</span>
+                        <Download size={13} className="at-mod-action-ico" />
+                      </Link>
                     </div>
                   </div>
                 </article>

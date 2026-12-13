@@ -21,7 +21,6 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
-  Menu,
   MessageCircle,
   Moon,
   PackagePlus,
@@ -252,7 +251,6 @@ export const AtelierWorkshopLayout: React.FC = () => {
   const [publishOpen, setPublishOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [switchSubOpen, setSwitchSubOpen] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [copiedContact, setCopiedContact] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -329,7 +327,6 @@ export const AtelierWorkshopLayout: React.FC = () => {
     setPublishOpen(false);
     setAccountOpen(false);
     setSwitchSubOpen(false);
-    setMobileMenuOpen(false);
     const params = new URLSearchParams(search);
     if (params.get('download') === '1' || params.get('launcher') === '1') {
       setLauncherModalOpen(true);
@@ -342,7 +339,6 @@ export const AtelierWorkshopLayout: React.FC = () => {
         setDiscoverOpen(false);
         setPublishOpen(false);
         setAccountOpen(false);
-        setMobileMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -350,7 +346,6 @@ export const AtelierWorkshopLayout: React.FC = () => {
         setDiscoverOpen(false);
         setPublishOpen(false);
         setAccountOpen(false);
-        setMobileMenuOpen(false);
         setLauncherModalOpen(false);
       }
     };
@@ -829,121 +824,8 @@ export const AtelierWorkshopLayout: React.FC = () => {
                   )}
                 </div>
               )}
-
-              <button
-                type="button"
-                className={`at-mobile-menu-btn ${mobileMenuOpen ? 'is-open' : ''}`}
-                onClick={() => {
-                  setMobileMenuOpen((v) => !v);
-                  setDiscoverOpen(false);
-                  setPublishOpen(false);
-                  setAccountOpen(false);
-                }}
-                aria-expanded={mobileMenuOpen}
-                aria-label={zh ? '展开菜单' : 'Toggle navigation menu'}
-              >
-                {mobileMenuOpen ? <X size={17} /> : <Menu size={17} />}
-              </button>
             </div>
           </header>
-
-          {/* Compact single-line mobile quick navigation rail (visible <= 900px) */}
-          <nav className="at-mobile-nav-rail" aria-label={zh ? '移动端快捷导航' : 'Mobile Navigation'}>
-            <NavLink
-              to="/dashboard"
-              end
-              className={({ isActive }) => `at-mobile-nav-pill ${isActive ? 'is-active' : ''}`}
-              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            >
-              <span>{zh ? '概览' : 'Home'}</span>
-            </NavLink>
-            <NavLink
-              to="/extensions/mods"
-              className={({ isActive }) => `at-mobile-nav-pill ${isActive ? 'is-active' : ''}`}
-            >
-              <Compass size={13} />
-              <span>{zh ? '模组' : 'Mods'}</span>
-            </NavLink>
-            <NavLink
-              to="/stats"
-              className={({ isActive }) => `at-mobile-nav-pill ${isActive ? 'is-active' : ''}`}
-            >
-              <BarChart3 size={13} />
-              <span>{zh ? '数据统计' : 'Stats'}</span>
-            </NavLink>
-            <NavLink
-              to="/bot"
-              className={({ isActive }) => `at-mobile-nav-pill ${isActive ? 'is-active' : ''}`}
-            >
-              <Bot size={13} />
-              <span>{zh ? '星枢 Bot' : 'Bot'}</span>
-            </NavLink>
-            <button
-              type="button"
-              className="at-mobile-nav-pill"
-              onClick={() => setLauncherModalOpen(true)}
-            >
-              <Download size={13} />
-              <span>{zh ? '启动器' : 'App'}</span>
-            </button>
-            <NavLink
-              to="/extensions/plugin-guide"
-              className={({ isActive }) => `at-mobile-nav-pill ${isActive ? 'is-active' : ''}`}
-            >
-              <BookOpen size={13} />
-              <span>{zh ? '接入指南' : 'SDK'}</span>
-            </NavLink>
-          </nav>
-
-          {/* Expandable mobile drawer for categories & extra settings */}
-          {mobileMenuOpen && (
-            <div className="at-mobile-drawer" role="menu">
-              <div className="at-mobile-drawer-section">
-                <span className="at-mobile-drawer-label">{zh ? '模组分类直达' : 'Mod Categories'}</span>
-                <div className="at-mobile-drawer-grid">
-                  <Link to="/extensions/mods?category=optimization" className="at-mobile-drawer-item" role="menuitem">
-                    <Sparkles size={14} />
-                    <span>{zh ? '功能优化' : 'Optimizations'}</span>
-                  </Link>
-                  <Link to="/extensions/mods?category=skin" className="at-mobile-drawer-item" role="menuitem">
-                    <Blocks size={14} />
-                    <span>{zh ? '角色皮肤' : 'Skins'}</span>
-                  </Link>
-                  <Link to="/extensions/mods?category=card" className="at-mobile-drawer-item" role="menuitem">
-                    <Layers size={14} />
-                    <span>{zh ? '卡牌替换' : 'Cards'}</span>
-                  </Link>
-                  <Link to="/extensions/mods?category=voice_vfx" className="at-mobile-drawer-item" role="menuitem">
-                    <Layers size={14} />
-                    <span>{zh ? '语音 · 特效' : 'Voice & VFX'}</span>
-                  </Link>
-                </div>
-              </div>
-
-              <div className="at-mobile-drawer-section">
-                <span className="at-mobile-drawer-label">{zh ? '偏好与外链' : 'Preferences & Links'}</span>
-                <div className="at-mobile-drawer-grid">
-                  <button
-                    type="button"
-                    className={`at-mobile-drawer-item ${fxEnabled ? 'is-active' : ''}`}
-                    onClick={toggleFx}
-                  >
-                    <Sparkles size={14} />
-                    <span>{fxEnabled ? (zh ? '星轨动效：开' : 'FX: On') : zh ? '星轨动效：关' : 'FX: Off'}</span>
-                  </button>
-                  <a
-                    href={PROJECT_SOURCE}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="at-mobile-drawer-item"
-                  >
-                    <GitHubMark size={14} />
-                    <span>GitHub 源码</span>
-                  </a>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         <main className="at-main">
@@ -1229,6 +1111,58 @@ export const AtelierWorkshopLayout: React.FC = () => {
             </div>,
             document.body,
           )}
+
+        {/* Fixed Frosted Mobile Bottom Tab Bar (Stitch Mobile Blueprint, visible <= 900px) */}
+        <nav className="at-mobile-tabbar" aria-label={zh ? '底部主导航' : 'Bottom Navigation'}>
+          <NavLink
+            to="/dashboard"
+            end
+            className={({ isActive }) => `at-tabbar-item ${isActive ? 'is-active' : ''}`}
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          >
+            <LayoutDashboard size={20} />
+            <span>{zh ? '概览' : 'Home'}</span>
+          </NavLink>
+          <NavLink
+            to="/extensions/mods"
+            className={({ isActive }) => `at-tabbar-item ${isActive ? 'is-active' : ''}`}
+          >
+            <Compass size={20} />
+            <span>{zh ? '模组' : 'Mods'}</span>
+          </NavLink>
+          <NavLink
+            to="/stats"
+            className={({ isActive }) => `at-tabbar-item ${isActive ? 'is-active' : ''}`}
+          >
+            <BarChart3 size={20} />
+            <span>{zh ? '数据统计' : 'Stats'}</span>
+          </NavLink>
+          <NavLink
+            to="/bot"
+            className={({ isActive }) => `at-tabbar-item ${isActive ? 'is-active' : ''}`}
+          >
+            <Bot size={20} />
+            <span>{zh ? '星枢 Bot' : 'Bot'}</span>
+          </NavLink>
+          {user ? (
+            <NavLink
+              to="/account"
+              className={({ isActive }) => `at-tabbar-item ${isActive ? 'is-active' : ''}`}
+            >
+              <UserRound size={20} />
+              <span>{zh ? '我的' : 'Me'}</span>
+            </NavLink>
+          ) : (
+            <button
+              type="button"
+              className="at-tabbar-item"
+              onClick={() => openPlatformAuthModal('login')}
+            >
+              <UserRound size={20} />
+              <span>{zh ? '我的' : 'Sign In'}</span>
+            </button>
+          )}
+        </nav>
 
         <PlatformGlobalModals />
       </div>
