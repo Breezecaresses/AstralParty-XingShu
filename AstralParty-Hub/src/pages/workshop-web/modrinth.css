@@ -1886,6 +1886,318 @@ a.mr-side-chip:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.mr-license-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--mr-border);
+  background: var(--mr-surface-subtle);
+  color: var(--mr-accent);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  max-width: 175px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.mr-license-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mr-license-btn:hover {
+  border-color: var(--mr-accent);
+  background: color-mix(in srgb, var(--mr-accent) 10%, var(--mr-surface));
+  transform: translateY(-1px);
+}
+
+.mr-copy-id-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mr-text-secondary);
+  cursor: pointer;
+  max-width: 175px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.mr-copy-id-btn code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.mr-copy-id-btn:hover {
+  border-color: var(--mr-border);
+  background: var(--mr-surface-subtle);
+  color: var(--mr-text);
+}
+
+.mr-copy-id-btn.is-copied,
+.mr-copy-id-btn.is-copied code {
+  color: #10b981;
+}
+
+/* License Detail Modal (Portal-safe Morning Porcelain + Twilight Velvet) */
+.mr-license-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9850;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.mr-license-modal {
+  --ml-bg: #ffffff;
+  --ml-soft: #f8fafc;
+  --ml-border: rgba(15, 23, 42, 0.1);
+  --ml-ink: #0f172a;
+  --ml-sub: #475569;
+  --ml-muted: #64748b;
+  --ml-accent: #e11d48;
+
+  width: 100%;
+  max-width: 680px;
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 20px;
+  background: var(--ml-bg);
+  border: 1px solid var(--ml-border);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+  color: var(--ml-ink);
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+html[data-atelier-theme='twilight'] .mr-license-modal {
+  --ml-bg: #171c2b;
+  --ml-soft: #1f263a;
+  --ml-border: rgba(226, 232, 240, 0.12);
+  --ml-ink: #f1f5f9;
+  --ml-sub: #cbd5e1;
+  --ml-muted: #94a3b8;
+  --ml-accent: #fb7185;
+  box-shadow: 0 28px 70px rgba(2, 6, 23, 0.65);
+}
+
+.mr-license-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.mr-license-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mr-license-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mr-license-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+}
+
+.mr-license-cat.is-cc {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
+.mr-license-cat.is-community {
+  background: rgba(225, 29, 72, 0.11);
+  color: #e11d48;
+}
+
+.mr-license-cat.is-proprietary {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+html[data-atelier-theme='twilight'] .mr-license-cat { color: #60a5fa; }
+html[data-atelier-theme='twilight'] .mr-license-cat.is-cc { color: #34d399; }
+html[data-atelier-theme='twilight'] .mr-license-cat.is-community { color: #fb7185; }
+html[data-atelier-theme='twilight'] .mr-license-cat.is-proprietary { color: #fbbf24; }
+
+.mr-license-code {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--ml-soft);
+  border: 1px solid var(--ml-border);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ml-ink);
+}
+
+.mr-license-head h3 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 800;
+  color: var(--ml-ink);
+}
+
+.mr-license-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--ml-border);
+  background: var(--ml-soft);
+  color: var(--ml-sub);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mr-license-close:hover {
+  color: var(--ml-ink);
+  border-color: var(--ml-accent);
+}
+
+.mr-license-summary {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ml-soft);
+  border: 1px solid var(--ml-border);
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ml-sub);
+}
+
+.mr-license-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mr-license-col {
+  padding: 12px 13px;
+  border-radius: 12px;
+  background: var(--ml-soft);
+  border: 1px solid var(--ml-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mr-license-col h4 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.mr-license-col.is-allow h4 { color: #059669; }
+.mr-license-col.is-cond h4 { color: #2563eb; }
+.mr-license-col.is-limit h4 { color: #e11d48; }
+
+html[data-atelier-theme='twilight'] .mr-license-col.is-allow h4 { color: #34d399; }
+html[data-atelier-theme='twilight'] .mr-license-col.is-cond h4 { color: #60a5fa; }
+html[data-atelier-theme='twilight'] .mr-license-col.is-limit h4 { color: #fb7185; }
+
+.mr-license-col ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.2px;
+  line-height: 1.5;
+  color: var(--ml-sub);
+}
+
+.mr-license-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ml-border);
+}
+
+.mr-license-note {
+  font-size: 11.5px;
+  color: var(--ml-muted);
+  flex: 1;
+  min-width: 220px;
+}
+
+.mr-license-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mr-license-official-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--ml-accent);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.mr-license-official-btn:hover {
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
+.mr-license-dismiss-btn {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ml-border);
+  background: var(--ml-soft);
+  color: var(--ml-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mr-license-dismiss-btn:hover {
+  border-color: var(--ml-accent);
+}
+
+@media (max-width: 680px) {
+  .mr-license-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Harmonize `/extensions/creator` Panel Styling inside Web Modes */
 :is(.mr-web-root, .atelier-root) .panel {
   background: var(--mr-surface);

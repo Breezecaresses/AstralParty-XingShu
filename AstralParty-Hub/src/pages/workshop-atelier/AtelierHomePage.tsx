@@ -156,6 +156,7 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
   const formatParam = searchParams.get('format') || 'all';
   const sortParam = (searchParams.get('sort') || 'heat') as SortKind;
   const qParam = searchParams.get('q') || '';
+  const tagParam = (searchParams.get('tag') || '').trim();
 
   const [queryText, setQueryText] = useState(qParam);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -397,6 +398,17 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
       if (formatParam !== 'all' && item.installKind !== formatParam) {
         return false;
       }
+      if (tagParam) {
+        const tagLower = tagParam.toLowerCase();
+        const tagPool = [
+          ...(item.tags || []),
+          item.categoryLabel || '',
+          installKindLabel(item.installKind),
+        ].map((t) => String(t || '').trim().toLowerCase());
+        if (!tagPool.some((t) => t === tagLower || t.includes(tagLower))) {
+          return false;
+        }
+      }
       if (q) {
         const hay = `${item.name} ${item.author} ${item.description} ${(item.tags || []).join(' ')} ${item.categoryLabel} ${item.id}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -425,7 +437,7 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
       sorted.sort((a, b) => compareModsByHeat(a, b, zh ? 'zh-CN' : 'en'));
     }
     return sorted;
-  }, [allItems, categoryParam, channelParam, formatParam, queryText, sortParam, zh]);
+  }, [allItems, categoryParam, channelParam, formatParam, tagParam, queryText, sortParam, zh]);
 
   const totalPages = Math.max(1, Math.ceil(filteredMods.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -990,6 +1002,17 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
                 {zh ? ch.labelZh : ch.labelEn}
               </button>
             ))}
+            {tagParam && (
+              <button
+                type="button"
+                className="at-chip is-active-tag"
+                onClick={() => setFilterParam({ tag: null })}
+                title={zh ? '点击取消该标签筛选' : 'Clear tag filter'}
+              >
+                <span>#{tagParam}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1109,20 +1132,47 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
                     </p>
 
                     <div className="at-mod-tags">
-                      <span className="at-tag">{item.categoryLabel}</span>
+                      <button
+                        type="button"
+                        className="at-tag is-clickable"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFilterParam({ category: item.category, tag: null });
+                        }}
+                        title={zh ? `筛选分类：${item.categoryLabel}` : `Filter by ${item.categoryLabel}`}
+                      >
+                        {item.categoryLabel}
+                      </button>
                       <span className="at-tag">{zh ? 'PC 四服' : 'PC'}</span>
                       {hasMobile && (
-                        <span className="at-tag pe">
+                        <button
+                          type="button"
+                          className="at-tag pe is-clickable"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setFilterParam({ channel: 'ANDROID_CN' });
+                          }}
+                          title={zh ? '筛选支持安卓 / PE 的模组' : 'Filter Android / PE mods'}
+                        >
                           {formatWorkshopChannelName('ANDROID_CN', zh)}
-                        </span>
+                        </button>
                       )}
                       {(item.tags || [])
                         .filter((t) => t && t !== item.categoryLabel)
                         .slice(0, 2)
                         .map((t) => (
-                          <span key={t} className="at-tag">
+                          <button
+                            key={t}
+                            type="button"
+                            className="at-tag is-clickable"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFilterParam({ tag: t });
+                            }}
+                            title={zh ? `按标签「${t}」筛选` : `Filter by tag ${t}`}
+                          >
                             {t}
-                          </span>
+                          </button>
                         ))}
                     </div>
 

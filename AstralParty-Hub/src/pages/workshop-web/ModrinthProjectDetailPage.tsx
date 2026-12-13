@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bookmark,
   Camera,
@@ -57,7 +58,14 @@ import {
   uploadWorkshopProjectVersion,
   usePlatformAccount,
 } from '../../shared/platformAccountClient';
+import {
+  LICENSE_PRESET_OPTIONS,
+  normalizeSafeExternalUrl,
+  resolveLicenseInfo,
+} from '../../shared/licenseCatalog';
 import { PROJECT_SOURCE } from '../../shared/projectSource';
+import { isTauriRuntime } from '../../shared/runtime';
+import { useAtelierContext } from '../workshop-atelier/AtelierWorkshopLayout';
 import {
   WORKSHOP_CATEGORIES,
   WORKSHOP_UPLOAD_CHANNEL_PRESETS,
@@ -229,6 +237,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
   const { locale } = useTranslation();
   const zh = locale === 'zh-CN';
   const platform = usePlatformAccount();
+  const { openLauncherModal } = useAtelierContext();
 
   const initialTabParam = searchParams.get('tab') as DetailTab | null;
   const [tab, setTabState] = useState<DetailTab>(
@@ -241,6 +250,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
   const [copiedKey, setCopiedKey] = useState('');
   const [imgFailed, setImgFailed] = useState(false);
   const [collectionMenuOpen, setCollectionMenuOpen] = useState(false);
+  const [licenseModalOpen, setLicenseModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   // Avatar upload ref/state
@@ -920,6 +930,18 @@ export const ModrinthProjectDetailPage: React.FC = () => {
   const effectiveTab: DetailTab = !isOwner && tab === 'settings' ? 'description' : tab;
   const detailUrl =
     typeof window !== 'undefined' ? window.location.href : `https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/mod/${item.slug || item.id}`;
+  const licenseInfo = resolveLicenseInfo(item.license || 'MIT');
+  const safeExternalUrl = normalizeSafeExternalUrl(item.externalUrl);
+  const safeDirectDownloadUrl = item.downloadUrl && !item.downloadUrl.startsWith('/api/')
+    ? normalizeSafeExternalUrl(item.downloadUrl)
+    : item.downloadUrl || '';
+  const dedupedSidebarTags = Array.from(
+    new Set(
+      (item.tags || [])
+        .map((t) => String(t || '').trim())
+        .filter((t) => Boolean(t) && t !== item.categoryLabel),
+    ),
+  );
 
   return (
     <div className="mr-detail-page">
@@ -1104,17 +1126,27 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                   </span>
                 </button>
               )
-            ) : (
-              <a href={item.downloadUrl} target="_blank" rel="noreferrer" className="mr-btn-emerald mr-btn-lg">
+            ) : safeDirectDownloadUrl ? (
+              <a href={safeDirectDownloadUrl} target="_blank" rel="noreferrer" className="mr-btn-emerald mr-btn-lg">
                 <ExternalLink size={16} />
                 <span>{zh ? '前往下载' : 'Download'}</span>
               </a>
-            )
+            ) : null
           ) : item.installKind === 'native_config' ? (
-            <Link to="/?download=1" className="mr-btn-emerald mr-btn-lg">
+            <button
+              type="button"
+              className="mr-btn-emerald mr-btn-lg"
+              onClick={() => {
+                if (isTauriRuntime()) {
+                  navigate('/extensions/launcher');
+                } else {
+                  openLauncherModal();
+                }
+              }}
+            >
               <Download size={16} />
               <span>{zh ? '在双端启动器中开启' : 'Enable in Launcher'}</span>
-            </Link>
+            </button>
           ) : (
             <button type="button" className="mr-btn-outline mr-btn-lg" onClick={() => setTab('versions')}>
               <Download size={16} />
@@ -2527,10 +2559,17 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                         <input
                           id="mr-set-lic"
                           type="text"
+                          list="mr-license-presets"
                           maxLength={32}
                           value={setLicense}
                           onChange={(e) => setSetLicense(e.target.value)}
+                          placeholder="CC BY-NC-SA 4.0 / MIT"
                         />
+                        <datalist id="mr-license-presets">
+                          {LICENSE_PRESET_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt} />
+                          ))}
+                        </datalist>
                       </div>
                     </div>
 
@@ -2763,6 +2802,12 @@ export const ModrinthProjectDetailPage: React.FC = () => {
           <div className="mr-side-card">
             <h3>{zh ? '相关链接' : 'Links'}</h3>
             <div className="mr-side-links">
+              {safeExternalUrl && (
+                <a href={safeExternalUrl} target="_blank" rel="noreferrer" className="mr-side-link">
+                  <ExternalLink size={14} />
+                  <span>{zh ? '前往模组外部主页 / 原帖 ↗' : 'Visit Project Homepage ↗'}</span>
+                </a>
+              )}
               <a href={PROJECT_SOURCE} target="_blank" rel="noreferrer" className="mr-side-link">
                 <ExternalLink size={14} />
                 <span>{zh ? '查看星枢开源仓库 ↗' : 'View source on GitHub ↗'}</span>
@@ -2786,7 +2831,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
               <Link to={`/extensions/mods?category=${encodeURIComponent(item.category)}`} className="mr-side-chip">
                 {item.categoryLabel}
               </Link>
-              {item.tags.map((tag) => (
+              {dedupedSidebarTags.map((tag) => (
                 <Link key={tag} to={`/extensions/mods?tag=${encodeURIComponent(tag)}`} className="mr-side-chip">
                   {tag}
                 </Link>
@@ -2824,7 +2869,15 @@ export const ModrinthProjectDetailPage: React.FC = () => {
             <div className="mr-info-kv">
               <div>
                 <span><Scale size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />{zh ? '许可证' : 'License'}</span>
-                <strong>{item.license || 'MIT'}</strong>
+                <button
+                  type="button"
+                  className="mr-license-btn"
+                  onClick={() => setLicenseModalOpen(true)}
+                  title={zh ? `点击查看「${licenseInfo.displayName}」条款说明与官方原文` : `View ${licenseInfo.displayName} license terms`}
+                >
+                  <span>{licenseInfo.displayName}</span>
+                  <ExternalLink size={11} />
+                </button>
               </div>
               <div>
                 <span>{zh ? '包大小' : 'Size'}</span>
@@ -2836,7 +2889,15 @@ export const ModrinthProjectDetailPage: React.FC = () => {
               </div>
               <div>
                 <span>{zh ? '模组 ID' : 'Project ID'}</span>
-                <code style={{ maxWidth: 165, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.id}</code>
+                <button
+                  type="button"
+                  className={`mr-copy-id-btn ${copiedKey === 'mod-id' ? 'is-copied' : ''}`}
+                  onClick={() => void copyValue('mod-id', item.id)}
+                  title={zh ? `点击复制完整模组 ID：${item.id}` : `Click to copy ID: ${item.id}`}
+                >
+                  <code>{copiedKey === 'mod-id' ? (zh ? '已复制 ID' : 'Copied') : item.id}</code>
+                  {copiedKey === 'mod-id' ? <Check size={11} /> : <Copy size={11} />}
+                </button>
               </div>
             </div>
           </div>
@@ -2958,12 +3019,12 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                                   : 'Download'}
                             </span>
                           </button>
-                        ) : (
-                          <a href={ver.downloadUrl} target="_blank" rel="noreferrer" className="mr-btn-outline">
+                        ) : normalizeSafeExternalUrl(ver.downloadUrl) ? (
+                          <a href={normalizeSafeExternalUrl(ver.downloadUrl)} target="_blank" rel="noreferrer" className="mr-btn-outline">
                             <ExternalLink size={14} />
                             <span>{zh ? '前往' : 'Open'}</span>
                           </a>
-                        )
+                        ) : null
                       ) : null}
                     </div>
                   </div>
@@ -2987,6 +3048,111 @@ export const ModrinthProjectDetailPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {licenseModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="mr-license-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={zh ? '许可证条款详情' : 'License Details'}
+            onClick={() => setLicenseModalOpen(false)}
+          >
+            <div className="mr-license-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="mr-license-head">
+                <div className="mr-license-title-wrap">
+                  <div className="mr-license-badge-row">
+                    <span className={`mr-license-cat is-${licenseInfo.category}`}>
+                      <Scale size={12} />
+                      <span>
+                        {licenseInfo.category === 'cc'
+                          ? zh ? '知识共享协议 (CC)' : 'Creative Commons'
+                          : licenseInfo.category === 'oss'
+                            ? zh ? '开源软件许可证' : 'Open Source'
+                            : licenseInfo.category === 'community'
+                              ? zh ? '社区分享授权' : 'Community License'
+                              : licenseInfo.category === 'proprietary'
+                                ? zh ? '版权保留声明' : 'All Rights Reserved'
+                                : zh ? '自定义授权声明' : 'Custom License'}
+                      </span>
+                    </span>
+                    <code className="mr-license-code">{licenseInfo.displayName}</code>
+                  </div>
+                  <h3>{zh ? licenseInfo.fullNameZh : licenseInfo.fullNameEn}</h3>
+                </div>
+                <button
+                  type="button"
+                  className="mr-license-close"
+                  onClick={() => setLicenseModalOpen(false)}
+                  aria-label={zh ? '关闭弹窗' : 'Close'}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <p className="mr-license-summary">
+                {zh ? licenseInfo.summaryZh : licenseInfo.summaryEn}
+              </p>
+
+              <div className="mr-license-grid">
+                <div className="mr-license-col is-allow">
+                  <h4>{zh ? '✓ 允许' : '✓ Permissions'}</h4>
+                  <ul>
+                    {(zh ? licenseInfo.permissionsZh : licenseInfo.permissionsEn).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="mr-license-col is-cond">
+                  <h4>{zh ? '! 必须遵守' : '! Conditions'}</h4>
+                  <ul>
+                    {(zh ? licenseInfo.conditionsZh : licenseInfo.conditionsEn).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="mr-license-col is-limit">
+                  <h4>{zh ? '× 限制与免责' : '× Limitations'}</h4>
+                  <ul>
+                    {(zh ? licenseInfo.limitationsZh : licenseInfo.limitationsEn).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <div className="mr-license-foot">
+                <span className="mr-license-note">
+                  {zh
+                    ? '以上摘要仅供快速参考，具体权利义务以完整协议原文及模组作者说明为准。'
+                    : 'This summary is for quick reference; consult the official legal text and author notes.'}
+                </span>
+                <div className="mr-license-actions">
+                  {licenseInfo.officialUrl && (
+                    <a
+                      href={licenseInfo.officialUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mr-license-official-btn"
+                    >
+                      <span>{zh ? licenseInfo.officialLabelZh || '查看官方条款原文' : licenseInfo.officialLabelEn || 'View Official License'}</span>
+                      <ExternalLink size={13} />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="mr-license-dismiss-btn"
+                    onClick={() => setLicenseModalOpen(false)}
+                  >
+                    {zh ? '我知道了' : 'Close'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {lightboxIdx !== null && gallery[lightboxIdx] && (
         <div

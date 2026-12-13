@@ -53,8 +53,8 @@ import './atelier.css';
 
 const LAUNCHER_RUNTIME_CDN_BASE =
   'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
-const FALLBACK_DESKTOP_TAG = 'v0.2.8';
-const FALLBACK_ANDROID_TAG = 'v0.2.14';
+const FALLBACK_DESKTOP_TAG = 'v0.2.9';
+const FALLBACK_ANDROID_TAG = 'v0.2.15';
 const FALLBACK_ANDROID_CORE = {
   runtimeVersion: '1.0.0-android-preview8.79',
   gameVersion: '3.3.0',
@@ -167,6 +167,17 @@ export const AtelierWorkshopLayout: React.FC = () => {
   });
 
   const [launcherModalOpen, setLauncherModalOpen] = useState(false);
+
+  // Support deep links such as /?download=1 or /dashboard?download=1
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    if (params.get('download') === '1') {
+      setLauncherModalOpen(true);
+      params.delete('download');
+      const nextSearch = params.toString();
+      navigate(`${pathname}${nextSearch ? `?${nextSearch}` : ''}`, { replace: true });
+    }
+  }, [pathname, search, navigate]);
   const [desktopReleaseTag, setDesktopReleaseTag] = useState(FALLBACK_DESKTOP_TAG);
   const [androidReleaseTag, setAndroidReleaseTag] = useState(FALLBACK_ANDROID_TAG);
   const [androidCoreInfo, setAndroidCoreInfo] = useState(FALLBACK_ANDROID_CORE);

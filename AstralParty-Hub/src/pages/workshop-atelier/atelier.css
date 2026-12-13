@@ -1774,6 +1774,31 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
   color: var(--at-mint);
 }
 
+.at-tag.is-clickable {
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.at-tag.is-clickable:hover {
+  border-color: color-mix(in srgb, var(--at-rose) 42%, transparent);
+  color: var(--at-rose);
+}
+
+.at-chip.is-active-tag {
+  background: var(--at-rose-soft);
+  border-color: color-mix(in srgb, var(--at-rose) 38%, transparent);
+  color: var(--at-rose);
+  font-weight: 700;
+  gap: 5px;
+}
+
+.at-chip.is-active-tag:hover {
+  background: var(--at-rose);
+  color: #ffffff;
+}
+
 .at-card-emotes {
   margin-top: auto;
   padding-top: 10px;

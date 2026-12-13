@@ -53,7 +53,7 @@ export const router = createBrowserRouter([
                   typeof window !== 'undefined' &&
                   (window.location.search.includes('diagnostics') || window.location.hash.includes('diagnostics'))
                 ? '/diagnostics'
-                : '/dashboard'
+                : `/dashboard${typeof window !== 'undefined' ? window.location.search : ''}`
             }
             replace
           />
