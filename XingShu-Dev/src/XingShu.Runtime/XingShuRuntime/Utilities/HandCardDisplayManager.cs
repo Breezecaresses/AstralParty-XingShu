@@ -2999,7 +2999,7 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 				{
 					if (parent != null && targetImg != null && !parent.isDisposed && !targetImg.isDisposed)
 					{
-						if (ntex != null)
+						if (ntex != null && !ntex.disposed && ntex.nativeTexture != null && ntex.width > 4 && ntex.height > 4)
 						{
 							NTexture texture = ntex;
 							try

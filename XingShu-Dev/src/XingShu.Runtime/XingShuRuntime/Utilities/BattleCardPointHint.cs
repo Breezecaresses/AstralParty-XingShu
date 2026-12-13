@@ -113,6 +113,9 @@ internal sealed class BattleCardPointHint : MonoBehaviour
     private readonly Dictionary<long, Dictionary<int, CardInfoConfigure>> _cardCache =
         new Dictionary<long, Dictionary<int, CardInfoConfigure>>();
 
+    private readonly Dictionary<long, List<int>> _battleStartHands =
+        new Dictionary<long, List<int>>();
+
     private readonly SideTracker _atkTracker = new SideTracker();
     private readonly SideTracker _defTracker = new SideTracker();
 
@@ -459,6 +462,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         {
             CacheCards(player);
         }
+        CacheTrackedHands();
 
         var fightLogic = logic.fight;
         var fight = fightLogic?.battleFightData;
@@ -513,6 +517,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             _observedDefDodge = false;
             _atkTracker.Reset(fight.attackerInfo.MinAtk, fight.attackerInfo.MaxAtk);
             _defTracker.Reset(fight.defenderInfo.MinDef, fight.defenderInfo.MaxDef);
+            SnapshotBattleStartHands(fight.attackerInfo.PlayerId, fight.defenderInfo.PlayerId);
             RemovePanels();
         }
 
@@ -574,6 +579,91 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         }
     }
 
+    private void CacheTrackedHands()
+    {
+        var hands = HandCardDisplayManager.PlayerHands;
+        if (hands == null || hands.Count == 0) return;
+        foreach (var kv in hands)
+        {
+            var hand = kv.Value;
+            if (hand == null || hand.Cards == null || hand.Cards.Count == 0) continue;
+            long pid = kv.Key;
+            if (!_cardCache.TryGetValue(pid, out var dict))
+            {
+                dict = new Dictionary<int, CardInfoConfigure>();
+                _cardCache[pid] = dict;
+            }
+            for (int i = 0; i < hand.Cards.Count; i++)
+            {
+                var c = hand.Cards[i];
+                if (c != null && c.UniqueId > 0 && c.CardId > 0)
+                {
+                    var cfg = c.Config;
+                    if (cfg != null) dict[c.UniqueId] = cfg;
+                }
+            }
+        }
+    }
+
+    private void SnapshotBattleStartHands(long attackerId, long defenderId)
+    {
+        _battleStartHands.Clear();
+        CaptureHandBaseline(attackerId);
+        if (defenderId != attackerId) CaptureHandBaseline(defenderId);
+    }
+
+    private void CaptureHandBaseline(long playerId)
+    {
+        if (playerId <= 0) return;
+        var list = ReadCurrentTrackedCardIds(playerId);
+        if (list.Count > 0) _battleStartHands[playerId] = list;
+    }
+
+    private static List<int> ReadCurrentTrackedCardIds(long playerId)
+    {
+        var result = new List<int>();
+        var hands = HandCardDisplayManager.PlayerHands;
+        if (hands != null && hands.TryGetValue(playerId, out var hand) && hand?.Cards != null)
+        {
+            for (int i = 0; i < hand.Cards.Count; i++)
+            {
+                var c = hand.Cards[i];
+                if (c != null && c.CardId > 0) result.Add(c.CardId);
+            }
+        }
+        return result;
+    }
+
+    private List<int> ComputeDisappearedCardIds(long playerId)
+    {
+        var disappeared = new List<int>();
+        if (!_battleStartHands.TryGetValue(playerId, out var baseline) || baseline == null || baseline.Count == 0)
+        {
+            return disappeared;
+        }
+        var current = ReadCurrentTrackedCardIds(playerId);
+        if (current.Count == 0) return disappeared;
+        var remaining = new Dictionary<int, int>();
+        for (int i = 0; i < current.Count; i++)
+        {
+            int id = current[i];
+            remaining[id] = remaining.TryGetValue(id, out int c) ? c + 1 : 1;
+        }
+        for (int i = 0; i < baseline.Count; i++)
+        {
+            int id = baseline[i];
+            if (remaining.TryGetValue(id, out int c) && c > 0)
+            {
+                remaining[id] = c - 1;
+            }
+            else
+            {
+                disappeared.Add(id);
+            }
+        }
+        return disappeared;
+    }
+
     private void UpdateSideTracker(SideTracker tracker, BattleRole role, bool isAttack, bool isEnd, int stepIdx)
     {
         if (role == null) return;
@@ -592,6 +682,10 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         {
             tracker.InitialPreCardMin = curMin;
             tracker.InitialPreCardMax = curMax;
+            if (!_battleStartHands.ContainsKey(role.PlayerId))
+            {
+                CaptureHandBaseline(role.PlayerId);
+            }
         }
 
         if (useCount > 0 || bonusCount > 0)
@@ -602,6 +696,41 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                 tracker.LastDiagKey = diagKey;
                 XingShu.Runtime.XingShuRuntimeHost.LogLifecycle(
                     $"[BattleCardPointHint] battle={_battleId} side={(isAttack ? "atk" : "def")} isEnd={isEnd} step={stepIdx} init={initStat} raw={curRaw} range={curMin}..{curMax} use={useCount} bonus={bonusCount} pt={role.Point} atkBonus={role.AttackBonus}");
+            }
+        }
+
+        // Retry resolving any previously unrevealed played cards if observer/cache caught up.
+        if (tracker.Played.Count > 0)
+        {
+            List<int> disappearedRetry = null;
+            _battleStartHands.TryGetValue(role.PlayerId, out var baselineRetry);
+            for (int i = 0; i < tracker.Played.Count; i++)
+            {
+                var rec = tracker.Played[i];
+                if (rec.CardId > 0) continue;
+                CardInfoConfigure retryCfg = ResolveCardConfig(role.PlayerId, rec.Guid);
+                if (retryCfg == null)
+                {
+                    if (disappearedRetry == null) disappearedRetry = ComputeDisappearedCardIds(role.PlayerId);
+                    if (BattleCardPointsMath.TryInferPlayedCardId(isAttack, rec.MinDelta, rec.MaxDelta, disappearedRetry, baselineRetry, out int inferredId))
+                    {
+                        try { retryCfg = inferredId.GetCardConfigure(); } catch { }
+                        rec.CardId = inferredId;
+                        rec.Name = ResolveCardNameById(inferredId, i + 1);
+                    }
+                }
+                if (retryCfg != null)
+                {
+                    rec.CardId = retryCfg.Id;
+                    rec.Name = ResolveCardName(retryCfg, i + 1);
+                    var rr = BattleCardPointsMath.ResolveCardRange(retryCfg.Id, retryCfg.Params, isAttack, (int)retryCfg.EffectType);
+                    if (rr.IsValid)
+                    {
+                        rec.MinDelta = rr.Min;
+                        rec.MaxDelta = rr.Max;
+                        rec.IsDodgeBonus = rr.IsDodgeBonus;
+                    }
+                }
             }
         }
 
@@ -622,6 +751,8 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             {
                 int totalDeltaMin = curMin - tracker.LastMinTotal;
                 int totalDeltaMax = curMax - tracker.LastMaxTotal;
+                List<int> disappearedNow = null;
+                _battleStartHands.TryGetValue(role.PlayerId, out var baselineNow);
 
                 for (int i = 0; i < newGuids.Count; i++)
                 {
@@ -648,11 +779,36 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                         maxD = totalDeltaMax;
                     }
 
+                    int resolvedCardId = cfg != null ? cfg.Id : 0;
+                    if (resolvedCardId <= 0 && newGuids.Count == 1)
+                    {
+                        if (disappearedNow == null) disappearedNow = ComputeDisappearedCardIds(role.PlayerId);
+                        if (BattleCardPointsMath.TryInferPlayedCardId(isAttack, minD, maxD, disappearedNow, baselineNow, out int inferredId))
+                        {
+                            resolvedCardId = inferredId;
+                            try { cfg = inferredId.GetCardConfigure(); } catch { }
+                            if (cfg != null)
+                            {
+                                var r2 = BattleCardPointsMath.ResolveCardRange(cfg.Id, cfg.Params, isAttack, (int)cfg.EffectType);
+                                if (r2.IsValid)
+                                {
+                                    minD = r2.Min;
+                                    maxD = r2.Max;
+                                    isDodgeCard = r2.IsDodgeBonus;
+                                }
+                            }
+                        }
+                    }
+
                     tracker.Played.Add(new PlayedCardRecord
                     {
                         Guid = guid,
-                        CardId = cfg != null ? cfg.Id : 0,
-                        Name = ResolveCardName(cfg, tracker.Played.Count + 1),
+                        CardId = resolvedCardId,
+                        Name = cfg != null
+                            ? ResolveCardName(cfg, tracker.Played.Count + 1)
+                            : (resolvedCardId > 0
+                                ? ResolveCardNameById(resolvedCardId, tracker.Played.Count + 1)
+                                : ResolveHiddenCardName(isAttack, tracker.Played.Count + 1)),
                         MinDelta = minD,
                         MaxDelta = maxD,
                         IsDodgeBonus = isDodgeCard,
@@ -663,6 +819,11 @@ internal sealed class BattleCardPointHint : MonoBehaviour
 
         tracker.LastMinTotal = curMin;
         tracker.LastMaxTotal = curMax;
+    }
+
+    private static string ResolveHiddenCardName(bool isAttack, int index)
+    {
+        return (isAttack ? "暗置攻牌 #" : "暗置防牌 #") + index;
     }
 
     private CardInfoConfigure ResolveCardConfig(long playerId, int guid)
@@ -1095,8 +1256,37 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             : new Color(0.36f, 0.80f, 1f, 0.96f);
         var cardBg = new GGraph { touchable = false };
         cardBg.SetSize(MiniCardW, MiniCardH);
-        cardBg.DrawRect(MiniCardW, MiniCardH, 2, borderColor, new Color(0.09f, 0.10f, 0.16f, 0.95f));
+        cardBg.DrawRect(MiniCardW, MiniCardH, 2, borderColor, new Color(0.11f, 0.14f, 0.22f, 0.96f));
         holder.AddChild(cardBg);
+
+        // Styled inner placeholder visible while texture loads or for facedown cards (never a dead black box).
+        var innerTrim = new GGraph { touchable = false };
+        innerTrim.SetXY(5f, 5f);
+        innerTrim.SetSize(MiniCardW - 10f, MiniCardH - 28f);
+        innerTrim.DrawRect(MiniCardW - 10f, MiniCardH - 28f, 1,
+            new Color(borderColor.r, borderColor.g, borderColor.b, 0.32f),
+            new Color(0.15f, 0.19f, 0.30f, 0.92f));
+        holder.AddChild(innerTrim);
+
+        var placeholderGlyph = new GTextField
+        {
+            touchable = false,
+            singleLine = true,
+            autoSize = AutoSizeType.None,
+            align = AlignType.Center,
+            verticalAlign = VertAlignType.Middle,
+            stroke = 1.5f,
+            strokeColor = new Color(0.04f, 0.05f, 0.09f, 0.95f),
+        };
+        var ptf = placeholderGlyph.textFormat;
+        ptf.size = cardId > 0 ? 22 : 28;
+        ptf.bold = true;
+        ptf.color = cardId > 0 ? new Color(0.75f, 0.84f, 0.96f, 0.82f) : new Color(1f, 0.86f, 0.48f, 0.95f);
+        placeholderGlyph.textFormat = ptf;
+        placeholderGlyph.SetSize(MiniCardW - 8f, MiniCardH - 26f);
+        placeholderGlyph.SetXY(4f, 3f);
+        placeholderGlyph.text = cardId > 0 ? (isAttacker ? "攻" : "防") : "?";
+        holder.AddChild(placeholderGlyph);
 
         var artCandidates = new List<string>();
         try
@@ -1113,22 +1303,59 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                     && SimpleSingletonProvider<GameLogicManager>.inst.account.IsSelf(playerId);
                 artCandidates = HandCardDisplayManager.GetCardImageCandidates(cfg, handRef, isSelf, out _, out _);
             }
-            if (artCandidates.Count == 0 && cardId > 0
-                && XingShu.Cards.CardRegistryGenerated.TryGetCard(cardId, out var reg)
-                && !string.IsNullOrEmpty(reg.ImageKey))
+            if (cardId > 0)
             {
-                artCandidates.Add(reg.ImageKey);
+                if (XingShu.Cards.CardRegistryGenerated.TryGetCard(cardId, out var reg)
+                    && !string.IsNullOrEmpty(reg.ImageKey)
+                    && !artCandidates.Contains(reg.ImageKey))
+                {
+                    artCandidates.Add(reg.ImageKey);
+                }
+                string directKey = "UT_HandCard_" + cardId;
+                if (!artCandidates.Contains(directKey))
+                {
+                    artCandidates.Add(directKey);
+                }
             }
         }
         catch { }
 
+        bool isFaceDown = cardId <= 0;
+        if (isFaceDown && artCandidates.Count == 0)
+        {
+            artCandidates.Add("UT_CardBack_75010");
+        }
+
         if (artCandidates.Count > 0)
         {
-            var art = new GImage { touchable = false };
+            var art = new GImage { touchable = false, visible = false };
             art.SetXY(2f, 2f);
             art.SetSize(MiniCardW - 4f, MiniCardH - 4f);
             holder.AddChild(art);
             HandCardDisplayManager.SafeLoadCardTexture(artCandidates, art, holder);
+        }
+
+        if (isFaceDown)
+        {
+            var hiddenBadge = new GTextField
+            {
+                touchable = false,
+                singleLine = true,
+                autoSize = AutoSizeType.None,
+                align = AlignType.Center,
+                verticalAlign = VertAlignType.Middle,
+                stroke = 2f,
+                strokeColor = new Color(0.03f, 0.04f, 0.08f, 0.98f),
+            };
+            var htf = hiddenBadge.textFormat;
+            htf.size = 26;
+            htf.bold = true;
+            htf.color = new Color(1f, 0.88f, 0.48f, 0.98f);
+            hiddenBadge.textFormat = htf;
+            hiddenBadge.SetSize(MiniCardW - 8f, MiniCardH - 26f);
+            hiddenBadge.SetXY(4f, 3f);
+            hiddenBadge.text = "?";
+            holder.AddChild(hiddenBadge);
         }
 
         float barH = 22f;
@@ -1301,6 +1528,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         RemovePanels();
         _atkTracker.Clear();
         _defTracker.Clear();
+        _battleStartHands.Clear();
         _battleId = 0L;
         _attackerId = 0L;
         _defenderId = 0L;

@@ -31,7 +31,7 @@ namespace XingShuRuntime.Utilities
             max = 0;
             switch (cardId)
             {
-                // Official resource 230 (v3.4+) Card.bytes combat card ranges
+                // Official resource 230+ (v3.3+) Card.bytes combat card ranges
                 case 10001: if (!isAttack) return false; min = 1; max = 3; return true;  // 攻击(中)
                 case 10002: if (isAttack) return false; min = 1; max = 3; return true;   // 防御(中)
                 case 10003: if (!isAttack) return false; min = 2; max = 6; return true;  // 攻击(大)
@@ -42,9 +42,89 @@ namespace XingShuRuntime.Utilities
                 case 10008: if (!isAttack) return false; min = 3; max = 3; return true;  // 暗影突袭
                 case 10009: if (!isAttack) return false; min = 5; max = 5; return true;  // 蓄力
                 case 10010: if (!isAttack) return false; min = 6; max = 6; return true;  // 全力攻击
+                case 10011: if (!isAttack) return false; min = 0; max = 0; return true;  // 毒牙
+                case 10012: if (!isAttack) return false; min = 0; max = 0; return true;  // 撕咬
                 case 10013: if (!isAttack) return false; min = 3; max = 3; return true;  // 龙之咆哮
                 default: return false;
             }
+        }
+
+        internal static bool TryGetUniqueStandardCardIdByRange(bool isAttack, int minDelta, int maxDelta, out int cardId)
+        {
+            cardId = 0;
+            if (minDelta <= 0 || maxDelta < minDelta) return false;
+            if (isAttack)
+            {
+                if (minDelta == 1 && maxDelta == 3) { cardId = 10001; return true; }  // 攻击(中)
+                if (minDelta == 2 && maxDelta == 6) { cardId = 10003; return true; }  // 攻击(大)
+                if (minDelta == 3 && maxDelta == 10) { cardId = 10005; return true; } // 攻击(特大)
+                if (minDelta == 4 && maxDelta == 20) { cardId = 10007; return true; } // 名刀：嘎呜切
+                if (minDelta == 5 && maxDelta == 5) { cardId = 10009; return true; }  // 蓄力
+                if (minDelta == 6 && maxDelta == 6) { cardId = 10010; return true; }  // 全力攻击
+                // Note: [3,3] is shared by 10008 (暗影突袭) and 10013 (龙之咆哮), so require hand context.
+                return false;
+            }
+            if (minDelta == 1 && maxDelta == 3) { cardId = 10002; return true; }  // 防御(中)
+            if (minDelta == 2 && maxDelta == 6) { cardId = 10004; return true; }  // 防御(大)
+            if (minDelta == 3 && maxDelta == 10) { cardId = 10006; return true; } // 防御(特大)
+            return false;
+        }
+
+        /// <summary>
+        /// Infers a played combat card ID for teammates/bots when native _HandCardData is masked
+        /// before Ready reveal, using (1) cards that just left tracked hand, (2) unique match in
+        /// tracked battle-start hand, or (3) globally unique standard combat card delta range.
+        /// </summary>
+        internal static bool TryInferPlayedCardId(
+            bool isAttack,
+            int minDelta,
+            int maxDelta,
+            IList<int> disappearedCardIds,
+            IList<int> baselineHandCardIds,
+            out int cardId)
+        {
+            cardId = 0;
+            if (TryFindUniqueRangeMatch(disappearedCardIds, isAttack, minDelta, maxDelta, out cardId))
+            {
+                return true;
+            }
+            if (TryFindUniqueRangeMatch(baselineHandCardIds, isAttack, minDelta, maxDelta, out cardId))
+            {
+                return true;
+            }
+            return TryGetUniqueStandardCardIdByRange(isAttack, minDelta, maxDelta, out cardId);
+        }
+
+        private static bool TryFindUniqueRangeMatch(IList<int> candidates, bool isAttack, int minDelta, int maxDelta, out int matchedId)
+        {
+            matchedId = 0;
+            if (candidates == null || candidates.Count == 0) return false;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                int cid = candidates[i];
+                if (cid <= 0) continue;
+                bool isMatch = false;
+                if (!isAttack && cid == 10014 && minDelta == 0 && maxDelta == 0)
+                {
+                    isMatch = true;
+                }
+                else if (TryGetStandardCardRange(cid, isAttack, out int rMin, out int rMax)
+                    && rMin == minDelta && rMax == maxDelta)
+                {
+                    isMatch = true;
+                }
+                if (!isMatch) continue;
+                if (matchedId == 0)
+                {
+                    matchedId = cid;
+                }
+                else if (matchedId != cid)
+                {
+                    matchedId = 0;
+                    return false;
+                }
+            }
+            return matchedId > 0;
         }
 
         internal static BattleCardRange ResolveCardRange(int cardId, IReadOnlyList<int> configParams, bool isAttack, int effectType = 0)

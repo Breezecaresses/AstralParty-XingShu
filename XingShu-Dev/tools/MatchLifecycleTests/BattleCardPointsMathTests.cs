@@ -20,6 +20,7 @@ internal static class BattleCardPointsMathTests
     public static int Main()
     {
         TestStandardAndConfigRange();
+        TestInferPlayedCardId();
         TestNarrowPlayedRange();
         TestBadgeFormatting();
         TestHeaderFormatting();
@@ -50,6 +51,49 @@ internal static class BattleCardPointsMathTests
 
         var rFixed = BattleCardPointsMath.ResolveCardRange(99998, new[] { 4 }, isAttack: false);
         Check(rFixed.IsValid && rFixed.Min == 4 && rFixed.Max == 4, "single config param produces fixed bonus");
+    }
+
+    private static void TestInferPlayedCardId()
+    {
+        // Reproduces live screenshot: Bot plays 1 card giving +1..3 ATK while holding [10001, 10001, 20005]
+        bool okBotAtk = BattleCardPointsMath.TryInferPlayedCardId(
+            isAttack: true, minDelta: 1, maxDelta: 3,
+            disappearedCardIds: new[] { 10001 },
+            baselineHandCardIds: new[] { 10001, 10001, 20005 },
+            out int botAtkId);
+        Check(okBotAtk && botAtkId == 10001, "bot +1~3 attack resolves to 10001 攻击(中)");
+
+        // Disambiguates [3,3] attack via hand diff / baseline (10008 暗影突袭 vs 10013 龙之咆哮)
+        bool okShadow = BattleCardPointsMath.TryInferPlayedCardId(
+            isAttack: true, minDelta: 3, maxDelta: 3,
+            disappearedCardIds: new int[0],
+            baselineHandCardIds: new[] { 10008, 20005 },
+            out int shadowId);
+        Check(okShadow && shadowId == 10008, "ambiguous +3 attack disambiguated to 10008 via baseline hand");
+
+        // Refuses to guess [3,3] when no hand context exists (10008 vs 10013)
+        bool okAmb = BattleCardPointsMath.TryInferPlayedCardId(
+            isAttack: true, minDelta: 3, maxDelta: 3,
+            disappearedCardIds: null,
+            baselineHandCardIds: null,
+            out int ambId);
+        Check(!okAmb && ambId == 0, "ambiguous +3 attack safely stays unknown without hand context");
+
+        // Unique standard defense fallback without hand context (+2..6 -> 10004 防御(大))
+        bool okDefL = BattleCardPointsMath.TryInferPlayedCardId(
+            isAttack: false, minDelta: 2, maxDelta: 6,
+            disappearedCardIds: null,
+            baselineHandCardIds: null,
+            out int defLId);
+        Check(okDefL && defLId == 10004, "unique +2~6 defense resolves to 10004 防御(大)");
+
+        // Disambiguates 0-delta card (10011 毒牙) via disappeared hand card
+        bool okVenom = BattleCardPointsMath.TryInferPlayedCardId(
+            isAttack: true, minDelta: 0, maxDelta: 0,
+            disappearedCardIds: new[] { 10011 },
+            baselineHandCardIds: new[] { 10011, 10012 },
+            out int venomId);
+        Check(okVenom && venomId == 10011, "0-delta attack resolves to disappeared 10011 毒牙");
     }
 
     private static void TestNarrowPlayedRange()
