@@ -85,6 +85,16 @@ internal sealed class MapCamera
 
 	private bool _logNativePose;
 
+	private const float FocusGlideDuration = 0.22f;
+
+	private bool _glideActive;
+
+	private Vector3 _glideStart;
+
+	private Vector3 _glideTarget;
+
+	private float _glideElapsed;
+
 	internal float Zoom => _zoom;
 
 	// World labels should shrink with the board when zooming out, never grow past native size.
@@ -125,11 +135,39 @@ internal sealed class MapCamera
 
 	internal bool Enabled { get; private set; }
 
-	private void ClampFocus()
+	private Vector3 ClampFocusValue(Vector3 focus)
 	{
 		float num = Mathf.Max(25f, Mathf.Max(_mapBounds.extents.x, _mapBounds.extents.z));
-		_focus.x = Mathf.Clamp(_focus.x, _mapBounds.min.x - num, _mapBounds.max.x + num);
-		_focus.z = Mathf.Clamp(_focus.z, _mapBounds.min.z - num, _mapBounds.max.z + num);
+		focus.x = Mathf.Clamp(focus.x, _mapBounds.min.x - num, _mapBounds.max.x + num);
+		focus.z = Mathf.Clamp(focus.z, _mapBounds.min.z - num, _mapBounds.max.z + num);
+		return focus;
+	}
+
+	private void ClampFocus()
+	{
+		_focus = ClampFocusValue(_focus);
+	}
+
+	internal void StepFocusGlide(float deltaTime)
+	{
+		if (!_glideActive) return;
+		if (!Enabled || _control.Yielded || _camera == null || !_camera)
+		{
+			_glideActive = false;
+			return;
+		}
+		float dt = Mathf.Clamp(deltaTime, 0f, 0.1f);
+		_glideElapsed += dt;
+		float t = Mathf.Clamp(_glideElapsed / FocusGlideDuration, 0f, 1f);
+		float inv = 1f - t;
+		float eased = 1f - inv * inv * inv;
+		_focus = _glideStart + (_glideTarget - _glideStart) * eased;
+		ClampFocus();
+		if (t >= 1f)
+		{
+			_focus = _glideTarget;
+			_glideActive = false;
+		}
 	}
 
 	internal void DrainTouchClicks()
@@ -229,6 +267,7 @@ internal sealed class MapCamera
 				_touch.Cancel();
 				return;
 			}
+			_glideActive = false;
 			_focus = nextFocus;
 			_zoom = num2;
 			ClampFocus();
@@ -399,12 +438,16 @@ internal sealed class MapCamera
 			float num = (XingShuHotkeys.IsHeld(XingShuShortcut.CameraRight) ? 1 : 0) - (XingShuHotkeys.IsHeld(XingShuShortcut.CameraLeft) ? 1 : 0);
 			float num2 = (XingShuHotkeys.IsHeld(XingShuShortcut.CameraUp) ? 1 : 0) - (XingShuHotkeys.IsHeld(XingShuShortcut.CameraDown) ? 1 : 0);
 			ReadDrag(Math.Abs(y) <= 0.01f && num == 0f && num2 == 0f && !XingShuHotkeys.IsHeld(XingShuShortcut.CameraCancelDrag) && !MapTargetReader.IsMarking(_controller), pointerBlocked);
-			Vector3 vector = _rotation * Vector3.right;
-			vector.y = 0f;
-			vector.Normalize();
-			Vector3 vector2 = Vector3.Cross(vector, Vector3.up);
-			_focus += (vector * num + vector2 * num2) * Mathf.Max(10f, _zoom * 0.45f) * Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
-			ClampFocus();
+			if (num != 0f || num2 != 0f)
+			{
+				_glideActive = false;
+				Vector3 vector = _rotation * Vector3.right;
+				vector.y = 0f;
+				vector.Normalize();
+				Vector3 vector2 = Vector3.Cross(vector, Vector3.up);
+				_focus += (vector * num + vector2 * num2) * Mathf.Max(10f, _zoom * 0.45f) * Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
+				ClampFocus();
+			}
 		}
 	}
 
@@ -432,7 +475,9 @@ internal sealed class MapCamera
 			if (MapDragMath.TryTranslation(ray.origin, ray.direction, ray2.origin, ray2.direction, _boardHeight, out var translation)
 				&& translation.magnitude <= maxStep)
 			{
+				_glideActive = false;
 				_focus += translation;
+				ClampFocus();
 			}
 			else
 			{
@@ -453,6 +498,7 @@ internal sealed class MapCamera
 
 	internal void Fit(Vector3[] points)
 	{
+		_glideActive = false;
 		CancelDrag();
 		if (points.Length < 4 || !Start(points) || _camera == null)
 		{
@@ -607,6 +653,7 @@ internal sealed class MapCamera
 		if (change != CameraControlChange.None || previousMode != cameraControlMode)
 		{
 			XingShuRuntime.UI.XingShuUIAssetService.LogUIRuntime("[CAMERA_OWNER] " + change + "; Mode=" + cameraControlMode + "; SavedZoom=" + _zoom.ToString("0.00") + "; KeepZoom=" + _control.KeepsZoom);
+			_glideActive = false;
 			CancelDrag();
 			_pointerBlocked = null;
 			_awaitFreshInput = true;
@@ -644,26 +691,48 @@ internal sealed class MapCamera
 		}
 	}
 
-	internal bool FocusWorldPosition(Vector3 worldPos)
+	internal bool FocusWorldPosition(Vector3 worldPos, bool smooth = true)
 	{
 		if (!Enabled || !CanControl() || _control.Yielded || _camera == null || !_camera)
 		{
 			return false;
 		}
-		if (!PortMath.Finite(worldPos.x) || !PortMath.Finite(worldPos.z))
+		if (!PortMath.Finite(worldPos.x) || !PortMath.Finite(worldPos.y) || !PortMath.Finite(worldPos.z))
 		{
 			return false;
 		}
 		CancelDrag();
 		_pointerBlocked = null;
-		_focus = new Vector3(worldPos.x, _boardHeight, worldPos.z);
-		ClampFocus();
+		Vector3 forward = _rotation * Vector3.forward;
+		Vector3 targetFocus;
+		if (Mathf.Abs(forward.y) > 0.05f && MapDragMath.TryHit(worldPos, forward, _boardHeight, out var hitFocus))
+		{
+			targetFocus = hitFocus;
+		}
+		else
+		{
+			targetFocus = new Vector3(worldPos.x, _boardHeight, worldPos.z);
+		}
+		targetFocus = ClampFocusValue(targetFocus);
+		if (!smooth || (targetFocus - _focus).magnitude <= 0.1f)
+		{
+			_glideActive = false;
+			_focus = targetFocus;
+		}
+		else
+		{
+			_glideStart = _focus;
+			_glideTarget = targetFocus;
+			_glideElapsed = 0f;
+			_glideActive = true;
+		}
 		ApplyPose();
 		return true;
 	}
 
 	internal void Restore()
 	{
+		_glideActive = false;
 		if (_cameraUpdatedEvent != null)
 		{
 			_cameraUpdatedEvent.RemoveListener(OnNativeCameraUpdated);

@@ -237,7 +237,9 @@ class ThinkingClockPatcher
         foreach (var target in new[] {
             new[] { "GameLogic.BattleLandMessage", "ShowAddressInfo" },
             new[] { "GameLogic.BattlePlayerMarkMessage", "ShowAddressInfo" },
-            new[] { "UI.BattleInfoPanel", "OnClickMiniMap" }
+            new[] { "UI.BattleInfoPanel", "OnClickMiniMap" },
+            new[] { "Core.Camera.CameraManager", "MoveCameraToPlayer" },
+            new[] { "UI.UIBattleInfo_Com_Player", "OnClickPlayer" }
         })
         {
             var type = module.Types.Single(t => t.FullName == target[0]);

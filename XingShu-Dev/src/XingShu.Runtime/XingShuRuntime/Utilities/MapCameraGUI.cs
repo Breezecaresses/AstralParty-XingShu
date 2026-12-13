@@ -294,6 +294,7 @@ public sealed class MapCameraGUI : MonoBehaviour
 			}
 			if (_camera.Enabled)
 			{
+				_camera.StepFocusGlide(Time.unscaledDeltaTime);
 				if (XingShuUICenter.IsOpen)
 				{
 					_camera.CancelDrag();

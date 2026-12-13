@@ -50,7 +50,9 @@ foreach($taskName in $taskOldMethods.Keys) {
             $taskName -notmatch 'Core.GameEffect::(Play|PlayTimeline)\(' -and
             $taskName -notmatch 'Core.GameCycleEffect::PlayLoopEffect\(' -and
             $taskName -notmatch 'GameLogic\.(BattleLandMessage|BattlePlayerMarkMessage)::ShowAddressInfo\(' -and
-            $taskName -notmatch 'UI\.BattleInfoPanel::OnClickMiniMap\(') { throw "Unexpected method change: $taskName" }
+            $taskName -notmatch 'UI\.BattleInfoPanel::OnClickMiniMap\(' -and
+            $taskName -notmatch 'Core\.Camera\.CameraManager::MoveCameraToPlayer\(' -and
+            $taskName -notmatch 'UI\.UIBattleInfo_Com_Player::OnClickPlayer\(') { throw "Unexpected method change: $taskName" }
     }
 }
 $taskHeroTimers = @($taskNewMethods.Values | Where-Object {
@@ -87,7 +89,9 @@ foreach ($taskTarget in @(
     @('Core.GameCycleEffect::PlayLoopEffect(', 'PingDisplayTiming::ResolveEffectDuration'),
     @('GameLogic.BattleLandMessage::ShowAddressInfo(', 'MapCameraGUI::JumpToFreeCameraTarget'),
     @('GameLogic.BattlePlayerMarkMessage::ShowAddressInfo(', 'MapCameraGUI::JumpToFreeCameraTarget'),
-    @('UI.BattleInfoPanel::OnClickMiniMap(', 'MapCameraGUI::JumpToFreeCameraTarget')
+    @('UI.BattleInfoPanel::OnClickMiniMap(', 'MapCameraGUI::JumpToFreeCameraTarget'),
+    @('Core.Camera.CameraManager::MoveCameraToPlayer(', 'MapCameraGUI::JumpToFreeCameraTarget'),
+    @('UI.UIBattleInfo_Com_Player::OnClickPlayer(', 'MapCameraGUI::JumpToFreeCameraTarget')
 )) {
     $taskMethod = @($taskNewMethods.Values | Where-Object { $_.FullName.Contains($taskTarget[0]) })
     if ($taskMethod.Count -ne 1) { throw "Ambiguous method: $($taskTarget[0])" }

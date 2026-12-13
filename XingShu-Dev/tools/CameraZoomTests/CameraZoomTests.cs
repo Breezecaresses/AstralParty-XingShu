@@ -114,6 +114,25 @@ internal static class CameraZoomTests
             Check(Near(map.AnnotationScale, 1.0f), "zoomed-in AnnotationScale remains capped at 1.0x");
             typeof(MapCamera).GetField("_zoom", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(map, zoom);
             Check(Near(map.Zoom, zoom), "native controls never overwrite stored zoom");
+
+            // Clicking player avatar / minimap in FreeCamera mode must smoothly glide to character position while preserving zoom.
+            Vector3 avatarTarget = new Vector3(14f, 0f, -11f);
+            bool jumped = map.FocusWorldPosition(avatarTarget, smooth: true);
+            Check(jumped, "avatar click jump succeeds under free camera");
+            for (int step = 0; step < 20; step++)
+            {
+                map.StepFocusGlide(0.02f);
+                map.Apply();
+            }
+            Check((fixture.Focus() - avatarTarget).magnitude < 0.02f, "smooth avatar jump reaches target cleanly");
+            Check(Near(fixture.Distance(), zoom), "avatar click jump preserves saved zoom");
+            // Instant jump with elevated tile height compensates oblique camera angle so elevatedTarget sits dead-center on camera ray
+            Vector3 elevatedTarget = new Vector3(-6f, 4f, 9f);
+            Check(map.FocusWorldPosition(elevatedTarget, smooth: false), "elevated avatar jump succeeds");
+            Check(Math.Abs(fixture.Focus().x - elevatedTarget.x) < 0.02f && fixture.Focus().z > elevatedTarget.z,
+                "elevated avatar target compensates camera angle onto board plane");
+            Check(Near(fixture.Distance(), zoom), "elevated avatar jump preserves saved zoom");
+
             map.Restore();
             Check(brain.enabled, "closing free camera restores native brain");
             Check(Near(camera.orthographicSize, 14) && Near(camera.fieldOfView, 60), "closing restores original lens");
