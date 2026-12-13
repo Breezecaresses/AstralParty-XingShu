@@ -1,9 +1,9 @@
 {
   "FormatVersion": 1,
-  "Version": "0.2.8",
+  "Version": "0.2.9",
   "HubSha256": "8f4436764029679550c7c0943cb423a2c52033c171056e1a8637511e509b3a77",
   "RuntimeVersion": "1.0.0-game-ui-r8.76",
-  "HubVersion": "0.2.8",
+  "HubVersion": "0.2.9",
   "ExtensionManagementChannels": [
     "STEAM_CN",
     "STEAM_GLOBAL",
@@ -79,7 +79,7 @@
       ]
     }
   ],
-  "HubBuildVersion": "0.2.8",
-  "HubBuildSequence": 2026121001,
+  "HubBuildVersion": "0.2.9",
+  "HubBuildSequence": 2026121301,
   "BaseCommit": "65ef68834e08794f85892967fd1a3a2c1f40ec96"
 }

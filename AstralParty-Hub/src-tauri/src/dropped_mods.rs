@@ -564,6 +564,14 @@ pub(crate) fn collect_active_target_owners(root: &Path, current_mod_id: &str) ->
                 }
                 if let Ok(raw) = fs::read(&p) {
                     if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&raw) {
+                        let receipt_mod_id = val["modId"]
+                            .as_str()
+                            .or_else(|| val["mod_id"].as_str())
+                            .or_else(|| p.file_stem().and_then(|s| s.to_str()))
+                            .unwrap_or("");
+                        if !current_mod_id.is_empty() && receipt_mod_id == current_mod_id {
+                            continue;
+                        }
                         let phase = val["phase"].as_str().unwrap_or("");
                         let name = val["name"].as_str().unwrap_or("工坊模组");
                         if matches!(phase, "installed" | "prepared") {
@@ -595,6 +603,9 @@ pub(crate) fn collect_active_target_owners(root: &Path, current_mod_id: &str) ->
                         if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&raw) {
                             let phase = val["phase"].as_str().unwrap_or("");
                             let item_id = val["itemId"].as_str().or_else(|| val["item_id"].as_str()).unwrap_or("");
+                            if !current_mod_id.is_empty() && item_id == current_mod_id {
+                                continue;
+                            }
                             if matches!(phase, "installed" | "prepared") && !item_id.is_empty() {
                                 if let Some(item) = catalog["items"].as_array().and_then(|arr| arr.iter().find(|i| i["id"].as_str() == Some(item_id))) {
                                     let name = item["name"].as_str().unwrap_or(item_id);

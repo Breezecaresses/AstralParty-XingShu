@@ -1171,7 +1171,9 @@ async fn run_workshop_download_and_install(
         }
 
         // Preflight active target owners before downloading large payloads.
-        let owners = crate::dropped_mods::collect_active_target_owners(&root, mod_id)?;
+        // When updating in place (`replace_existing`), exclude targets owned by this mod itself.
+        let exclude_owner = if request.replace_existing { mod_id } else { "" };
+        let owners = crate::dropped_mods::collect_active_target_owners(&root, exclude_owner)?;
         let mut preflight_conflicts: Vec<(String, String)> = Vec::new();
         let mut downloadable: Vec<(&WorkshopDownloadFile, String)> = Vec::with_capacity(published.files.len());
         let mut unique_targets = HashSet::new();
@@ -2163,5 +2165,50 @@ mod tests {
         // Restoring after an in-place update must still recover the original vanilla file cleanly.
         restore_bundle_receipt(tmp.path(), &r14).unwrap();
         assert_eq!(fs::read(tmp.path().join(&rel_a)).unwrap(), orig_a);
+    }
+
+    #[test]
+    fn active_target_owners_excludes_self_workshop_receipt_on_update() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (game, rel_a, orig_a, _) = fixture_game(tmp.path());
+        let orig_a_hash = sha256_hex(&orig_a);
+        let mod_bytes = b"misaki-v1-bundle-payload".to_vec();
+        let staged = vec![StagedBundle {
+            target_rel: rel_a.clone(),
+            expected_sha256: sha256_hex(&mod_bytes),
+            expected_original_sha256: orig_a_hash,
+            bytes: mod_bytes,
+        }];
+        install_bundle_entries_with_meta(
+            &game,
+            tmp.path(),
+            "xingshu.community.misaki-jp-collab",
+            "太刀 日服联动皮",
+            Some("3.3.0"),
+            None,
+            &staged,
+            false,
+            false,
+        )
+        .unwrap();
+
+        let key = target_key(&rel_a);
+        // Excluding self (update preflight) must not report self-conflict.
+        let owners_for_self = crate::dropped_mods::collect_active_target_owners(
+            tmp.path(),
+            "xingshu.community.misaki-jp-collab",
+        )
+        .unwrap();
+        assert!(!owners_for_self.contains_key(&key));
+
+        // Checking for a different mod must still detect the active workshop owner.
+        let owners_for_other = crate::dropped_mods::collect_active_target_owners(
+            tmp.path(),
+            "xingshu.community.other-mod",
+        )
+        .unwrap();
+        assert!(owners_for_other
+            .get(&key)
+            .is_some_and(|owner| owner.contains("太刀 日服联动皮")));
     }
 }
