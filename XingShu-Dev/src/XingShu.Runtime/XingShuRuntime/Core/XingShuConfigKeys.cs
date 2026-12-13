@@ -546,6 +546,60 @@ internal static class XingShuConfigKeys
 	internal const string MatchEconomyPanelY = "XINGSHU_ECONOMY_PANEL_Y";
 	internal const float MatchEconomyPanelYDefault = 88f;
 
+	// 独立窗口：商店购牌 (MatchShopPanel) 与 筹码选择 (MatchChipPanel) + 可自定义配色与显示选项
+	internal const string MatchShopPanelVisible = "XINGSHU_SHOP_PANEL_VISIBLE";
+	internal const bool MatchShopPanelVisibleDefault = false;
+	internal const string MatchShopPanelX = "XINGSHU_SHOP_PANEL_X";
+	internal const float MatchShopPanelXDefault = 24f;
+	internal const string MatchShopPanelY = "XINGSHU_SHOP_PANEL_Y";
+	internal const float MatchShopPanelYDefault = 88f;
+
+	internal const string MatchChipPanelVisible = "XINGSHU_CHIP_PANEL_VISIBLE";
+	internal const bool MatchChipPanelVisibleDefault = false;
+	internal const string MatchChipPanelX = "XINGSHU_CHIP_PANEL_X";
+	internal const float MatchChipPanelXDefault = 576f;
+	internal const string MatchChipPanelY = "XINGSHU_CHIP_PANEL_Y";
+	internal const float MatchChipPanelYDefault = 88f;
+
+	internal const string ChipColorByQuality = "XINGSHU_CHIP_COLOR_BY_QUALITY";
+	internal const bool ChipColorByQualityDefault = true;
+	internal const string ChipBoldFont = "XINGSHU_CHIP_BOLD_FONT";
+	internal const bool ChipBoldFontDefault = true;
+	internal const string ChipColorNone = "XINGSHU_CHIP_COLOR_NONE";
+	internal const string ChipColorNoneDefault = "#E2E8F0";
+	internal const string ChipColorBlue = "XINGSHU_CHIP_COLOR_BLUE";
+	internal const string ChipColorBlueDefault = "#58B8FF";
+	internal const string ChipColorPurple = "XINGSHU_CHIP_COLOR_PURPLE";
+	internal const string ChipColorPurpleDefault = "#D56BFF";
+	internal const string ChipColorOrange = "XINGSHU_CHIP_COLOR_ORANGE";
+	internal const string ChipColorOrangeDefault = "#FFAA2B";
+	internal const string ChipShowQualityBadge = "XINGSHU_CHIP_SHOW_QUALITY_BADGE";
+	internal const bool ChipShowQualityBadgeDefault = false;
+	internal const string ChipShowUnchosen = "XINGSHU_CHIP_SHOW_UNCHOSEN";
+	internal const bool ChipShowUnchosenDefault = true;
+	internal const string ChipShowReroll = "XINGSHU_CHIP_SHOW_REROLL";
+	internal const bool ChipShowRerollDefault = true;
+	internal const string ChipSortByQuality = "XINGSHU_CHIP_SORT_BY_QUALITY";
+	internal const bool ChipSortByQualityDefault = true;
+	internal const string ChipShowKeyword = "XINGSHU_CHIP_SHOW_KEYWORD";
+	internal const bool ChipShowKeywordDefault = false;
+
+	internal const string ShopColorByCardType = "XINGSHU_SHOP_COLOR_BY_TYPE";
+	internal const bool ShopColorByCardTypeDefault = true;
+	internal const string ShopShowCardCost = "XINGSHU_SHOP_SHOW_COST";
+	internal const bool ShopShowCardCostDefault = true;
+	internal const string ShopShowUnboughtShelf = "XINGSHU_SHOP_SHOW_UNBOUGHT";
+	internal const bool ShopShowUnboughtShelfDefault = true;
+	internal const string ShopAggregateCards = "XINGSHU_SHOP_AGGREGATE_CARDS";
+	internal const bool ShopAggregateCardsDefault = true;
+	internal const string ShopHideEmptyVisits = "XINGSHU_SHOP_HIDE_EMPTY";
+	internal const bool ShopHideEmptyVisitsDefault = false;
+
+	internal const string EconomyPanelFontDelta = "XINGSHU_ECONOMY_FONT_DELTA";
+	internal const int EconomyPanelFontDeltaDefault = 0;
+	internal const int EconomyPanelFontDeltaMin = -2;
+	internal const int EconomyPanelFontDeltaMax = 4;
+
 	// 角色状态显示 (PlayerCombatStatusHud：棋盘角色头顶与怪物推演同层锁死 + 左侧头像下方可调位置)
 	internal const string PlayerCombatHudEnabled = "XINGSHU_PLAYER_COMBAT_HUD";
 	internal const bool PlayerCombatHudEnabledDefault = true;
@@ -729,4 +783,20 @@ internal static class XingShuConfigKeys
 	internal const float EventSpawnBannerXDefault = 0.50f;
 	internal const string EventSpawnBannerY = "XINGSHU_EVENT_SPAWN_BANNER_Y";
 	internal const float EventSpawnBannerYDefault = 0.105f;
+
+	// 行动辅助（独立模块 action-assist：遥控骰子/选点数多岔路落点与棋盘路线预览）
+	internal const string ActionAssistEnabled = "XINGSHU_ACTION_ASSIST_ENABLED";
+	internal const bool ActionAssistEnabledDefault = true;
+	internal const string ActionAssistShowIcons = "XINGSHU_ACTION_ASSIST_SHOW_ICONS";
+	internal const bool ActionAssistShowIconsDefault = true;
+	internal const string ActionAssistShowBranchFilter = "XINGSHU_ACTION_ASSIST_SHOW_BRANCH_FILTER";
+	internal const bool ActionAssistShowBranchFilterDefault = true;
+	internal const string ActionAssistShowBoardPath = "XINGSHU_ACTION_ASSIST_SHOW_BOARD_PATH";
+	internal const bool ActionAssistShowBoardPathDefault = true;
+	internal const string ActionAssistShowSummaryBar = "XINGSHU_ACTION_ASSIST_SHOW_SUMMARY_BAR";
+	internal const bool ActionAssistShowSummaryBarDefault = true;
+	internal const string ActionAssistIconScale = "XINGSHU_ACTION_ASSIST_ICON_SCALE";
+	internal const float ActionAssistIconScaleDefault = 1.0f;
+	internal const float ActionAssistIconScaleMin = 0.70f;
+	internal const float ActionAssistIconScaleMax = 1.40f;
 }

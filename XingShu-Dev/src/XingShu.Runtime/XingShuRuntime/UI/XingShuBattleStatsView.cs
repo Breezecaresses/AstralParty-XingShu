@@ -16,6 +16,13 @@ namespace XingShuRuntime.UI
         private static string StatsXKey => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidX : XingShuConfigKeys.StatsWidgetPcX;
         private static string StatsYKey => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidY : XingShuConfigKeys.StatsWidgetPcY;
 
+        private readonly struct ColorPreset
+        {
+            internal readonly string Name;
+            internal readonly string Hex;
+            internal ColorPreset(string name, string hex) { Name = name; Hex = hex; }
+        }
+
         private readonly GameObject _root;
         private readonly XingShuMatchPlayerCard[] _players = new XingShuMatchPlayerCard[4];
         private readonly LayoutElement[] _playerLayouts = new LayoutElement[4];
@@ -30,7 +37,35 @@ namespace XingShuRuntime.UI
         private XingShuStatsMetricsPanel _metricsPanel;
         private readonly Text _status;
         private readonly Toggle _floating;
-        private readonly Toggle _economyFloating;
+        private readonly Toggle _shopFloating;
+        private readonly Toggle _chipFloating;
+
+        // Economy (Shop & Chip) customization UI controls
+        private Text _economyPreviewText;
+        private Toggle _chipColorToggle;
+        private Toggle _chipBoldToggle;
+        private Toggle _chipBadgeToggle;
+        private Toggle _chipUnchosenToggle;
+        private Toggle _chipRerollToggle;
+        private Toggle _chipSortToggle;
+        private Toggle _chipKeywordToggle;
+        private Toggle _shopColorToggle;
+        private Toggle _shopCostToggle;
+        private Toggle _shopUnboughtToggle;
+        private Toggle _shopAggregateToggle;
+        private Toggle _shopHideEmptyToggle;
+        private InputField _chipBlueInput;
+        private Image _chipBlueSwatch;
+        private Text _chipBlueErr;
+        private InputField _chipPurpleInput;
+        private Image _chipPurpleSwatch;
+        private Text _chipPurpleErr;
+        private InputField _chipOrangeInput;
+        private Image _chipOrangeSwatch;
+        private Text _chipOrangeErr;
+        private Slider _economyFontSlider;
+        private Text _economyFontValueText;
+
         private bool _suppressCallbacks;
         private bool? _lastObservedObserve;
         private bool? _lastObservedLock;
@@ -45,21 +80,28 @@ namespace XingShuRuntime.UI
             _root = XingShuUIFactory.CreateUIObject("Page_BattleStats", parent.gameObject);
             XingShuDetailLayout.Fill(_root.GetComponent<RectTransform>());
             XingShuUIFactory.CreateVerticalScrollView(_root, "MatchDetails", out GameObject content);
-            var header = Card(content, "MatchHeader", 112);
+            var header = Card(content, "MatchHeader", 116);
             XingShuDetailLayout.Text(header.transform, "对局数据 · 星枢评分 v2", 20, 12, 480, 30, 18);
             _status = XingShuDetailLayout.Text(header.transform, "等待有效对局", 20, 44, 700, 24, 12, true);
             _floating = XingShuUIFactory.CreateToggle(header, "Floating", "显示对局统计挂件", BattleStatsOverlay.AutoShowPreference,
                 value => BattleStatsOverlay.AutoShowPreference = value);
             var toggleRt = _floating.GetComponent<RectTransform>();
             toggleRt.anchorMin = toggleRt.anchorMax = toggleRt.pivot = new Vector2(0, 1);
-            toggleRt.anchoredPosition = new Vector2(20, -76); toggleRt.sizeDelta = new Vector2(220, 28);
+            toggleRt.anchoredPosition = new Vector2(20, -76); toggleRt.sizeDelta = new Vector2(196, 28);
 
-            _economyFloating = XingShuUIFactory.CreateToggle(header, "EconomyFloating", "显示购牌与筹码挂件", MatchEconomyPanel.IsVisible,
-                value => MatchEconomyPanel.SetVisible(value));
-            var ecoToggleRt = _economyFloating.GetComponent<RectTransform>();
-            ecoToggleRt.anchorMin = ecoToggleRt.anchorMax = ecoToggleRt.pivot = new Vector2(0, 1);
-            ecoToggleRt.anchoredPosition = new Vector2(256, -76); ecoToggleRt.sizeDelta = new Vector2(240, 28);
+            _shopFloating = XingShuUIFactory.CreateToggle(header, "ShopFloating", "显示商店购牌窗口", MatchShopPanel.IsVisible,
+                value => MatchShopPanel.SetVisible(value));
+            var shopToggleRt = _shopFloating.GetComponent<RectTransform>();
+            shopToggleRt.anchorMin = shopToggleRt.anchorMax = shopToggleRt.pivot = new Vector2(0, 1);
+            shopToggleRt.anchoredPosition = new Vector2(224, -76); shopToggleRt.sizeDelta = new Vector2(196, 28);
+
+            _chipFloating = XingShuUIFactory.CreateToggle(header, "ChipFloating", "显示筹码选择窗口", MatchChipPanel.IsVisible,
+                value => MatchChipPanel.SetVisible(value));
+            var chipToggleRt = _chipFloating.GetComponent<RectTransform>();
+            chipToggleRt.anchorMin = chipToggleRt.anchorMax = chipToggleRt.pivot = new Vector2(0, 1);
+            chipToggleRt.anchoredPosition = new Vector2(428, -76); chipToggleRt.sizeDelta = new Vector2(196, 28);
             BuildWidgetSettingsCard(content);
+            BuildEconomyCustomizationCard(content);
             int mask = XingShuStatsMetricsPanel.ReadMask();
             float cardHeight = XingShuMatchPlayerCard.PreferredHeight(false, XingShuMobileUIHelper.IsMobile, mask);
             for (int i = 0; i < 4; i++)
@@ -187,17 +229,29 @@ namespace XingShuRuntime.UI
                 scsRt.sizeDelta = new Vector2(-48f, 24f);
 
                 Sprite btnSprite = XingShuUIAssetService.GetSprite("button_secondary.png");
-                Button economyBtn = XingShuUIFactory.CreateButton(cardGo, "ResetEconomyPosBtn", "重置购牌与筹码位置",
+                Button shopPosBtn = XingShuUIFactory.CreateButton(cardGo, "ResetShopPosBtn", "重置商店窗口位置",
                     btnSprite,
                     XingShuUIAssetService.IsFallbackSprite(btnSprite) ? XingShuUITheme.ButtonSecondaryBase : Color.white,
                     XingShuUITheme.PrimaryText,
-                    MatchEconomyPanel.ResetPosition, 12);
-                RectTransform epbRt = economyBtn.GetComponent<RectTransform>();
-                epbRt.anchorMin = new Vector2(0f, 1f);
-                epbRt.anchorMax = new Vector2(0f, 1f);
-                epbRt.pivot = new Vector2(0f, 1f);
-                epbRt.anchoredPosition = new Vector2(24f, -298f);
-                epbRt.sizeDelta = new Vector2(180f, 32f);
+                    MatchShopPanel.ResetPosition, 12);
+                RectTransform spbRt = shopPosBtn.GetComponent<RectTransform>();
+                spbRt.anchorMin = new Vector2(0f, 1f);
+                spbRt.anchorMax = new Vector2(0f, 1f);
+                spbRt.pivot = new Vector2(0f, 1f);
+                spbRt.anchoredPosition = new Vector2(24f, -298f);
+                spbRt.sizeDelta = new Vector2(150f, 32f);
+
+                Button chipPosBtn = XingShuUIFactory.CreateButton(cardGo, "ResetChipPosBtn", "重置筹码窗口位置",
+                    btnSprite,
+                    XingShuUIAssetService.IsFallbackSprite(btnSprite) ? XingShuUITheme.ButtonSecondaryBase : Color.white,
+                    XingShuUITheme.PrimaryText,
+                    MatchChipPanel.ResetPosition, 12);
+                RectTransform cpbRt = chipPosBtn.GetComponent<RectTransform>();
+                cpbRt.anchorMin = new Vector2(0f, 1f);
+                cpbRt.anchorMax = new Vector2(0f, 1f);
+                cpbRt.pivot = new Vector2(0f, 1f);
+                cpbRt.anchoredPosition = new Vector2(184f, -298f);
+                cpbRt.sizeDelta = new Vector2(150f, 32f);
 
                 Button resetPosBtn = XingShuUIFactory.CreateButton(cardGo, "ResetPosBtn", "重置统计挂件位置",
                     btnSprite,
@@ -225,6 +279,271 @@ namespace XingShuRuntime.UI
             {
                 _suppressCallbacks = false;
             }
+        }
+
+        private void BuildEconomyCustomizationCard(GameObject parent)
+        {
+            _suppressCallbacks = true;
+            try
+            {
+                var cardGo = Card(parent, "Card_EconomyCustomization", 522f);
+
+                Text cardTitle = XingShuUIFactory.CreateText(cardGo, "CardTitle", "商店购牌与筹码选择自定义", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+                XingShuViewCardHelper.PlaceTopLeft(cardTitle.rectTransform, new Vector2(24f, -14f), new Vector2(320f, 22f));
+
+                Text subtitle = XingShuUIFactory.CreateText(cardGo, "Subtitle", "自定义筹码品质字体色（蓝/紫/金）、商店卡类着色、筛选与窗口字号", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+                XingShuViewCardHelper.PlaceTopLeft(subtitle.rectTransform, new Vector2(24f, -38f), new Vector2(560f, 18f));
+
+                _economyPreviewText = XingShuUIFactory.CreateText(cardGo, "PreviewText", "", 12, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+                _economyPreviewText.supportRichText = true;
+                XingShuViewCardHelper.PlaceTopLeft(_economyPreviewText.rectTransform, new Vector2(24f, -62f), new Vector2(640f, 22f));
+
+                // Chip options (2 columns x 3 rows)
+                _chipColorToggle = CreateCompactToggle(cardGo, "ChipColorToggle", "按筹码品质着色", 24f, -92f, 220f, MatchEconomyPreferences.ChipColorByQuality,
+                    v => { MatchEconomyPreferences.ChipColorByQuality = v; OnEconomyCustomizationChanged(); });
+                _chipBadgeToggle = CreateCompactToggle(cardGo, "ChipBadgeToggle", "显示品质前缀 [金/紫/蓝]", 296f, -92f, 240f, MatchEconomyPreferences.ChipShowQualityBadge,
+                    v => { MatchEconomyPreferences.ChipShowQualityBadge = v; OnEconomyCustomizationChanged(); });
+
+                _chipUnchosenToggle = CreateCompactToggle(cardGo, "ChipUnchosenToggle", "显示未选候选筹码", 24f, -124f, 220f, MatchEconomyPreferences.ChipShowUnchosen,
+                    v => { MatchEconomyPreferences.ChipShowUnchosen = v; OnEconomyCustomizationChanged(); });
+                _chipRerollToggle = CreateCompactToggle(cardGo, "ChipRerollToggle", "显示刷新/跳过记录", 296f, -124f, 240f, MatchEconomyPreferences.ChipShowReroll,
+                    v => { MatchEconomyPreferences.ChipShowReroll = v; OnEconomyCustomizationChanged(); });
+
+                _chipSortToggle = CreateCompactToggle(cardGo, "ChipSortToggle", "总览按品质排序 (金→紫→蓝)", 24f, -156f, 250f, MatchEconomyPreferences.ChipSortByQuality,
+                    v => { MatchEconomyPreferences.ChipSortByQuality = v; OnEconomyCustomizationChanged(); });
+                _chipKeywordToggle = CreateCompactToggle(cardGo, "ChipKeywordToggle", "显示筹码关键词 (治愈/充能)", 296f, -156f, 250f, MatchEconomyPreferences.ChipShowKeyword,
+                    v => { MatchEconomyPreferences.ChipShowKeyword = v; OnEconomyCustomizationChanged(); });
+
+                // Per-rarity custom font colors (Blue / Purple / Gold)
+                CreateChipColorRow(cardGo, "ChipBlue", "蓝色筹码", -196f, 1,
+                    new[] { new ColorPreset("亮蓝", "#58B8FF"), new ColorPreset("冰青", "#38BDF8"), new ColorPreset("钴蓝", "#60A5FA"), new ColorPreset("碧青", "#2DD4BF") },
+                    out _chipBlueInput, out _chipBlueSwatch, out _chipBlueErr);
+
+                CreateChipColorRow(cardGo, "ChipPurple", "紫色筹码", -232f, 2,
+                    new[] { new ColorPreset("霓紫", "#D56BFF"), new ColorPreset("浅紫", "#C985FF"), new ColorPreset("丁香", "#D8B4FE"), new ColorPreset("玫紫", "#F472B6") },
+                    out _chipPurpleInput, out _chipPurpleSwatch, out _chipPurpleErr);
+
+                CreateChipColorRow(cardGo, "ChipOrange", "金色筹码", -268f, 3,
+                    new[] { new ColorPreset("耀金", "#FFAA2B"), new ColorPreset("亮黄", "#FDE047"), new ColorPreset("琥珀", "#FB923C"), new ColorPreset("烈橙", "#F97316") },
+                    out _chipOrangeInput, out _chipOrangeSwatch, out _chipOrangeErr);
+
+                // Shop optimization & style toggles (2 columns x 3 rows)
+                _shopColorToggle = CreateCompactToggle(cardGo, "ShopColorToggle", "商店按卡牌类型着色", 24f, -310f, 220f, MatchEconomyPreferences.ShopColorByCardType,
+                    v => { MatchEconomyPreferences.ShopColorByCardType = v; OnEconomyCustomizationChanged(); });
+                _shopCostToggle = CreateCompactToggle(cardGo, "ShopCostToggle", "显示卡牌费用 (X)", 296f, -310f, 220f, MatchEconomyPreferences.ShopShowCardCost,
+                    v => { MatchEconomyPreferences.ShopShowCardCost = v; OnEconomyCustomizationChanged(); });
+
+                _shopUnboughtToggle = CreateCompactToggle(cardGo, "ShopUnboughtToggle", "显示完整货架 (含未购)", 24f, -342f, 220f, MatchEconomyPreferences.ShopShowUnboughtShelf,
+                    v => { MatchEconomyPreferences.ShopShowUnboughtShelf = v; OnEconomyCustomizationChanged(); });
+                _shopAggregateToggle = CreateCompactToggle(cardGo, "ShopAggregateToggle", "总览合并同名卡牌 (×N)", 296f, -342f, 240f, MatchEconomyPreferences.ShopAggregateCards,
+                    v => { MatchEconomyPreferences.ShopAggregateCards = v; OnEconomyCustomizationChanged(); });
+
+                _shopHideEmptyToggle = CreateCompactToggle(cardGo, "ShopHideEmptyToggle", "流水隐藏未购牌逛店", 24f, -374f, 220f, MatchEconomyPreferences.ShopHideEmptyVisits,
+                    v => { MatchEconomyPreferences.ShopHideEmptyVisits = v; OnEconomyCustomizationChanged(); });
+                _chipBoldToggle = CreateCompactToggle(cardGo, "ChipBoldToggle", "筹码字体加粗显示", 296f, -374f, 220f, MatchEconomyPreferences.ChipBoldFont,
+                    v => { MatchEconomyPreferences.ChipBoldFont = v; OnEconomyCustomizationChanged(); });
+
+                // Font delta slider for both Shop & Chip windows
+                Text fontLbl = XingShuUIFactory.CreateText(cardGo, "EconFontLabel", "购牌 / 筹码窗口字号微调", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+                XingShuViewCardHelper.PlaceTopLeft(fontLbl.rectTransform, new Vector2(24f, -412f), new Vector2(220f, 20f));
+
+                int initDelta = MatchEconomyPreferences.FontDelta;
+                _economyFontValueText = XingShuUIFactory.CreateText(cardGo, "EconFontVal", FormatFontDelta(initDelta), 13, XingShuUITheme.CyanAccent, TextAnchor.MiddleRight, FontStyle.Bold);
+                XingShuViewCardHelper.PlaceTopRight(_economyFontValueText.rectTransform, new Vector2(-24f, -412f), new Vector2(90f, 20f));
+
+                _economyFontSlider = XingShuUIFactory.CreateSlider(cardGo, "EconFontSlider",
+                    XingShuConfigKeys.EconomyPanelFontDeltaMin,
+                    XingShuConfigKeys.EconomyPanelFontDeltaMax,
+                    initDelta,
+                    OnEconomyFontSliderChanged);
+                _economyFontSlider.wholeNumbers = true;
+                XingShuViewCardHelper.PlaceStretchTop(_economyFontSlider.GetComponent<RectTransform>(), 434f, 24f, 48f);
+
+                Button resetEconStyleBtn = XingShuViewCardHelper.CreateActionButton(cardGo, "ResetEconStyleBtn", "恢复筹码配色与商店显示默认", delegate
+                {
+                    MatchEconomyPreferences.ResetAllCustomizationDefaults();
+                    if (_chipBlueErr != null) _chipBlueErr.text = "";
+                    if (_chipPurpleErr != null) _chipPurpleErr.text = "";
+                    if (_chipOrangeErr != null) _chipOrangeErr.text = "";
+                    SyncEconomyCustomizationFromConfig();
+                    MatchEconomyPanel.RefreshAppearance();
+                }, 240f, 30f, 12);
+                XingShuViewCardHelper.PlaceTopLeft(resetEconStyleBtn.GetComponent<RectTransform>(), new Vector2(24f, -472f), new Vector2(240f, 30f));
+
+                RefreshEconomyPreviewText();
+            }
+            finally
+            {
+                _suppressCallbacks = false;
+            }
+        }
+
+        private Toggle CreateCompactToggle(GameObject parent, string name, string label, float x, float y, float w, bool initial, System.Action<bool> onChanged)
+        {
+            var t = XingShuUIFactory.CreateToggle(parent, name, label, initial, val =>
+            {
+                if (!_suppressCallbacks) onChanged(val);
+            });
+            XingShuViewCardHelper.PlaceTopLeft(t.GetComponent<RectTransform>(), new Vector2(x, y), new Vector2(w, 26f));
+            return t;
+        }
+
+        private void CreateChipColorRow(
+            GameObject parent,
+            string rowName,
+            string labelTitle,
+            float yPos,
+            int quality,
+            ColorPreset[] presets,
+            out InputField inputField,
+            out Image swatchImg,
+            out Text errorText)
+        {
+            Text label = XingShuUIFactory.CreateText(parent, rowName + "_Label", labelTitle, 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceTopLeft(label.rectTransform, new Vector2(24f, yPos), new Vector2(72f, 28f));
+
+            string initHex = MatchEconomyPreferences.GetChipColorHex(quality);
+            GameObject swatchObj = XingShuUIFactory.CreateUIObject(rowName + "_Swatch", parent);
+            XingShuViewCardHelper.PlaceTopLeft(swatchObj.GetComponent<RectTransform>(), new Vector2(100f, yPos + 1f), new Vector2(26f, 26f));
+            Sprite swatchSprite = XingShuUIAssetService.GetSprite("hotkey_badge.png") ?? XingShuUIAssetService.WhiteSprite;
+            swatchImg = swatchObj.AddComponent<Image>();
+            swatchImg.sprite = swatchSprite;
+            swatchImg.type = (swatchSprite != null && swatchSprite.border != Vector4.zero) ? Image.Type.Sliced : Image.Type.Simple;
+            MatchEconomyPreferences.TryParseColor(initHex, out Color initCol, out _);
+            swatchImg.color = initCol;
+
+            inputField = XingShuUIFactory.CreateInputField(parent, rowName + "_Input", "#RRGGBB", initHex, "Economy." + rowName, null, null, 12);
+            XingShuViewCardHelper.PlaceTopLeft(inputField.GetComponent<RectTransform>(), new Vector2(134f, yPos), new Vector2(92f, 28f));
+
+            InputField capInput = inputField;
+            Image capSwatch = swatchImg;
+
+            errorText = XingShuUIFactory.CreateText(parent, rowName + "_Error", "", 11, XingShuUITheme.Danger, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceTopLeft(errorText.rectTransform, new Vector2(456f, yPos), new Vector2(170f, 28f));
+            Text capErr = errorText;
+
+            float pStartX = 234f;
+            float pW = 50f;
+            float pGap = 5f;
+            for (int i = 0; i < presets.Length; i++)
+            {
+                var p = presets[i];
+                Button pBtn = XingShuViewCardHelper.CreateActionButton(parent, $"{rowName}_Preset_{i}", p.Name, delegate
+                {
+                    MatchEconomyPreferences.SetChipColorHex(quality, p.Hex);
+                    _suppressCallbacks = true;
+                    try { capInput.text = p.Hex; } finally { _suppressCallbacks = false; }
+                    if (MatchEconomyPreferences.TryParseColor(p.Hex, out Color col, out _)) capSwatch.color = col;
+                    capErr.text = "";
+                    OnEconomyCustomizationChanged();
+                }, pW, 26f, 11);
+                XingShuViewCardHelper.PlaceTopLeft(pBtn.GetComponent<RectTransform>(), new Vector2(pStartX + i * (pW + pGap), yPos + 1f), new Vector2(pW, 26f));
+            }
+
+            capInput.onValueChanged.AddListener(delegate(string val)
+            {
+                if (_suppressCallbacks) return;
+                if (MatchEconomyPreferences.TryParseColor(val, out Color col, out string norm))
+                {
+                    capSwatch.color = col;
+                    capErr.text = "";
+                    MatchEconomyPreferences.SetChipColorHex(quality, norm);
+                    OnEconomyCustomizationChanged();
+                }
+            });
+
+            capInput.onEndEdit.AddListener(delegate(string val)
+            {
+                if (_suppressCallbacks) return;
+                if (MatchEconomyPreferences.TryParseColor(val, out Color col, out string norm))
+                {
+                    _suppressCallbacks = true;
+                    try { capInput.text = norm; } finally { _suppressCallbacks = false; }
+                    capSwatch.color = col;
+                    capErr.text = "";
+                    MatchEconomyPreferences.SetChipColorHex(quality, norm);
+                    OnEconomyCustomizationChanged();
+                }
+                else
+                {
+                    capErr.text = "格式需 #RRGGBB";
+                }
+            });
+        }
+
+        private void OnEconomyFontSliderChanged(float val)
+        {
+            int delta = Mathf.RoundToInt(val);
+            if (_economyFontValueText != null) _economyFontValueText.text = FormatFontDelta(delta);
+            if (_suppressCallbacks) return;
+            MatchEconomyPreferences.FontDelta = delta;
+            MatchEconomyPanel.RefreshAppearance();
+        }
+
+        private void OnEconomyCustomizationChanged()
+        {
+            RefreshEconomyPreviewText();
+            MatchEconomyPanel.RefreshAppearance();
+        }
+
+        private void RefreshEconomyPreviewText()
+        {
+            if (_economyPreviewText == null) return;
+            string sampleGold = MatchEconomyPreferences.FormatChipRichText(1, _ => "金色飞星", _ => 3, _ => "标记");
+            string samplePurple = MatchEconomyPreferences.FormatChipRichText(2, _ => "大背包", _ => 2, _ => "");
+            string sampleBlue = MatchEconomyPreferences.FormatChipRichText(3, "★", "(已选)", _ => "医疗箱", _ => 1, _ => "治愈");
+            string sampleAtk = MatchEconomyPreferences.FormatCardRichText(10001, 1, false, _ => "暗影突袭", _ => 1, _ => 2);
+            string sampleEff = MatchEconomyPreferences.FormatCardRichText(10002, 2, false, _ => "加急加快", _ => 3, _ => 1);
+            _economyPreviewText.text = $"<color=#94A3B8>效果预览:</color> {sampleGold}、{samplePurple}、{sampleBlue}  <color=#64748B>|</color>  {sampleAtk} {sampleEff}";
+        }
+
+        private void SyncEconomyCustomizationFromConfig()
+        {
+            bool prev = _suppressCallbacks;
+            _suppressCallbacks = true;
+            try
+            {
+                if (_chipColorToggle != null) _chipColorToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipColorByQuality);
+                if (_chipBoldToggle != null) _chipBoldToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipBoldFont);
+                if (_chipBadgeToggle != null) _chipBadgeToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipShowQualityBadge);
+                if (_chipUnchosenToggle != null) _chipUnchosenToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipShowUnchosen);
+                if (_chipRerollToggle != null) _chipRerollToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipShowReroll);
+                if (_chipSortToggle != null) _chipSortToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipSortByQuality);
+                if (_chipKeywordToggle != null) _chipKeywordToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipShowKeyword);
+
+                if (_shopColorToggle != null) _shopColorToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopColorByCardType);
+                if (_shopCostToggle != null) _shopCostToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopShowCardCost);
+                if (_shopUnboughtToggle != null) _shopUnboughtToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopShowUnboughtShelf);
+                if (_shopAggregateToggle != null) _shopAggregateToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopAggregateCards);
+                if (_shopHideEmptyToggle != null) _shopHideEmptyToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopHideEmptyVisits);
+
+                SyncColorRowField(1, _chipBlueInput, _chipBlueSwatch);
+                SyncColorRowField(2, _chipPurpleInput, _chipPurpleSwatch);
+                SyncColorRowField(3, _chipOrangeInput, _chipOrangeSwatch);
+
+                int delta = MatchEconomyPreferences.FontDelta;
+                if (_economyFontSlider != null) _economyFontSlider.SetValueWithoutNotify(delta);
+                if (_economyFontValueText != null) _economyFontValueText.text = FormatFontDelta(delta);
+
+                RefreshEconomyPreviewText();
+            }
+            finally
+            {
+                _suppressCallbacks = prev;
+            }
+        }
+
+        private static void SyncColorRowField(int quality, InputField input, Image swatch)
+        {
+            string hex = MatchEconomyPreferences.GetChipColorHex(quality);
+            if (input != null && !input.isFocused && input.text != hex) input.text = hex;
+            if (swatch != null && MatchEconomyPreferences.TryParseColor(hex, out Color col, out _)) swatch.color = col;
+        }
+
+        private static string FormatFontDelta(int delta)
+        {
+            if (delta == 0) return "默认 (0)";
+            return delta > 0 ? $"+{delta} px" : $"{delta} px";
         }
 
         private void SyncWidgetSettingsFromConfig()
@@ -272,6 +591,7 @@ namespace XingShuRuntime.UI
                 }
 
                 _metricsPanel?.SyncFromConfig();
+                SyncEconomyCustomizationFromConfig();
             }
             finally
             {
@@ -361,7 +681,8 @@ namespace XingShuRuntime.UI
             if (Time.unscaledTime < _next) return; _next = Time.unscaledTime + .25f;
             var frame = BattleStatsOverlay.GetCurrentFrame();
             _floating.SetIsOnWithoutNotify(BattleStatsOverlay.AutoShowPreference);
-            if (_economyFloating != null) _economyFloating.SetIsOnWithoutNotify(MatchEconomyPanel.IsVisible);
+            if (_shopFloating != null) _shopFloating.SetIsOnWithoutNotify(MatchShopPanel.IsVisible);
+            if (_chipFloating != null) _chipFloating.SetIsOnWithoutNotify(MatchChipPanel.IsVisible);
             _status.text = frame == null ? "等待有效对局" : frame.Status + " · " + frame.Footer;
             SyncWidgetSettingsFromConfig();
             int mask = XingShuStatsMetricsPanel.ReadMask();

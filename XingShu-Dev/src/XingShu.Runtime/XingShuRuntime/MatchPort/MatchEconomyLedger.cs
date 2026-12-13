@@ -15,14 +15,66 @@ namespace XingShuRuntime.MatchPort
         internal int Sequence;
         internal int Round;
         internal long PlayerId;
+        internal int SeatIndex;
         internal string PlayerName;
         internal string HeroName;
         internal string ShopKind;
         internal int[] OfferedCardIds;
         internal readonly List<int> BoughtCardIds = new List<int>();
+        internal readonly List<int> BoughtSlotIndices = new List<int>();
         internal readonly List<long> AssistPlayerIds = new List<long>();
+        internal int CardUnitPrice = -1;
+        internal int FreeCardCount;
         internal bool IsActive;
         internal double UpdatedRealTime;
+
+        internal int[] GetUnboughtCardIds()
+        {
+            if (OfferedCardIds == null || OfferedCardIds.Length == 0) return new int[0];
+            if (BoughtSlotIndices.Count == 0 && BoughtCardIds.Count == 0)
+            {
+                var all = new List<int>(OfferedCardIds.Length);
+                for (int i = 0; i < OfferedCardIds.Length; i++)
+                {
+                    if (OfferedCardIds[i] > 0) all.Add(OfferedCardIds[i]);
+                }
+                return all.ToArray();
+            }
+
+            if (BoughtSlotIndices.Count > 0)
+            {
+                var rem = new List<int>(OfferedCardIds.Length);
+                for (int i = 0; i < OfferedCardIds.Length; i++)
+                {
+                    if (OfferedCardIds[i] > 0 && !BoughtSlotIndices.Contains(i))
+                    {
+                        rem.Add(OfferedCardIds[i]);
+                    }
+                }
+                return rem.ToArray();
+            }
+
+            // Fallback when only direct card IDs were recorded without slot indices
+            var consumed = new Dictionary<int, int>();
+            for (int i = 0; i < BoughtCardIds.Count; i++)
+            {
+                int id = BoughtCardIds[i];
+                consumed[id] = consumed.TryGetValue(id, out int c) ? c + 1 : 1;
+            }
+            var fallback = new List<int>(OfferedCardIds.Length);
+            for (int i = 0; i < OfferedCardIds.Length; i++)
+            {
+                int id = OfferedCardIds[i];
+                if (id <= 0) continue;
+                if (consumed.TryGetValue(id, out int c) && c > 0)
+                {
+                    consumed[id] = c - 1;
+                    continue;
+                }
+                fallback.Add(id);
+            }
+            return fallback.ToArray();
+        }
     }
 
     internal sealed class RelicChoiceRecord
@@ -30,13 +82,16 @@ namespace XingShuRuntime.MatchPort
         internal int Sequence;
         internal int Round;
         internal long PlayerId;
+        internal int SeatIndex;
         internal string PlayerName;
         internal string HeroName;
+        internal readonly List<int[]> RerollHistory = new List<int[]>();
         internal int[] OfferedRelicIds;
         internal int ChosenRelicId;
         internal int[] UnchosenRelicIds;
         internal bool IsReroll;
         internal bool IsPending;
+        internal bool AwaitingRerollOffer;
         internal bool IsShopBuy;
         internal double UpdatedRealTime;
     }
@@ -54,10 +109,12 @@ namespace XingShuRuntime.MatchPort
     internal sealed class PlayerEconomySnapshot
     {
         internal long PlayerId;
+        internal int SeatIndex;
         internal string PlayerName;
         internal string HeroName;
         internal readonly List<int> OwnedRelicIds = new List<int>();
         internal readonly List<int> BoughtCardIds = new List<int>();
+        internal int TotalShopVisits;
         internal int TotalBoughtCards;
         internal int TotalChosenRelics;
         internal int TotalSkippedRelics;
@@ -123,13 +180,18 @@ namespace XingShuRuntime.MatchPort
             }
         }
 
-        internal void UpsertPlayerMeta(long playerId, string playerName, string heroName, IList<int> ownedRelicIds)
+        internal void UpsertPlayerMeta(long playerId, string playerName, string heroName, IList<int> ownedRelicIds, int seatIndex = 0)
         {
             if (playerId <= 0) return;
             lock (_lock)
             {
-                var snap = EnsurePlayerLocked(playerId, playerName, heroName);
+                var snap = EnsurePlayerLocked(playerId, playerName, heroName, seatIndex);
                 bool changed = false;
+                if (seatIndex > 0 && snap.SeatIndex != seatIndex)
+                {
+                    snap.SeatIndex = seatIndex;
+                    changed = true;
+                }
                 if (ownedRelicIds != null && (ownedRelicIds.Count > 0 || snap.TotalChosenRelics == 0))
                 {
                     if (!AreSameIntList(snap.OwnedRelicIds, ownedRelicIds))
@@ -158,7 +220,9 @@ namespace XingShuRuntime.MatchPort
             string shopKind,
             IList<int> cards,
             IList<bool> alreadys,
-            double realNow)
+            double realNow,
+            int cardUnitPrice = -1,
+            int freeCardCount = 0)
         {
             if (playerId <= 0 || cards == null || cards.Count == 0) return;
             lock (_lock)
@@ -173,6 +237,8 @@ namespace XingShuRuntime.MatchPort
                     && existing.Round == useRound
                     && AreSameArray(existing.OfferedCardIds, offeredCopy))
                 {
+                    if (cardUnitPrice >= 0) existing.CardUnitPrice = cardUnitPrice;
+                    if (freeCardCount > 0) existing.FreeCardCount = freeCardCount;
                     existing.UpdatedRealTime = realNow;
                     _version++;
                     return;
@@ -189,10 +255,13 @@ namespace XingShuRuntime.MatchPort
                     Sequence = ++_sequence,
                     Round = useRound,
                     PlayerId = playerId,
+                    SeatIndex = snap.SeatIndex,
                     PlayerName = snap.PlayerName,
                     HeroName = snap.HeroName,
                     ShopKind = string.IsNullOrEmpty(shopKind) ? "商店" : shopKind,
                     OfferedCardIds = offeredCopy,
+                    CardUnitPrice = cardUnitPrice,
+                    FreeCardCount = Math.Max(0, freeCardCount),
                     IsActive = true,
                     UpdatedRealTime = realNow,
                 };
@@ -201,12 +270,17 @@ namespace XingShuRuntime.MatchPort
                 {
                     for (int i = 0; i < alreadys.Count && i < offeredCopy.Length; i++)
                     {
-                        if (alreadys[i]) boughtIdxSet.Add(i);
+                        if (alreadys[i])
+                        {
+                            boughtIdxSet.Add(i);
+                            if (!visit.BoughtSlotIndices.Contains(i)) visit.BoughtSlotIndices.Add(i);
+                        }
                     }
                 }
                 _activeShops[playerId] = visit;
                 _activeBoughtIndices[playerId] = boughtIdxSet;
                 snap.ActiveShopVisit = visit;
+                snap.TotalShopVisits++;
                 _shopVisits.Add(visit);
                 _history.Add(new EconomyHistoryEntry
                 {
@@ -248,6 +322,7 @@ namespace XingShuRuntime.MatchPort
                         Sequence = ++_sequence,
                         Round = useRound,
                         PlayerId = playerId,
+                        SeatIndex = snap.SeatIndex,
                         PlayerName = snap.PlayerName,
                         HeroName = snap.HeroName,
                         ShopKind = string.IsNullOrEmpty(shopKind) ? "商店" : shopKind,
@@ -258,6 +333,7 @@ namespace XingShuRuntime.MatchPort
                     _activeShops[playerId] = visit;
                     _activeBoughtIndices[playerId] = new HashSet<int>();
                     snap.ActiveShopVisit = visit;
+                    snap.TotalShopVisits++;
                     _shopVisits.Add(visit);
                     _history.Add(new EconomyHistoryEntry
                     {
@@ -279,33 +355,72 @@ namespace XingShuRuntime.MatchPort
                     _activeBoughtIndices[playerId] = seenIdx;
                 }
 
-                bool addedBuy = false;
+                bool addedFromAlreadys = false;
                 if (alreadys != null && visit.OfferedCardIds != null && visit.OfferedCardIds.Length > 0)
                 {
                     for (int i = 0; i < alreadys.Count && i < visit.OfferedCardIds.Length; i++)
                     {
                         if (alreadys[i] && seenIdx.Add(i))
                         {
+                            if (!visit.BoughtSlotIndices.Contains(i)) visit.BoughtSlotIndices.Add(i);
                             int cid = visit.OfferedCardIds[i];
                             if (cid > 0)
                             {
                                 visit.BoughtCardIds.Add(cid);
                                 snap.BoughtCardIds.Add(cid);
                                 snap.TotalBoughtCards++;
-                                addedBuy = true;
+                                addedFromAlreadys = true;
                             }
                         }
                     }
                 }
-                if (!addedBuy && buyCards != null && buyCards.Count > 0)
+
+                // PVEShopBuyS2C.BuyCards & ShopBuyS2C.BuyCards carry 0-based shelf slot indices (0..Cards.Count-1).
+                // Resolve slot indices against OfferedCardIds and dedup via seenIdx so slots 1/3 never leak as "卡牌#1"/"卡牌#3"
+                // and never double-count with Alreadys. Direct card IDs (>= 1000) remain supported as fallback.
+                if (buyCards != null && buyCards.Count > 0)
                 {
+                    int shelfLen = visit.OfferedCardIds != null ? visit.OfferedCardIds.Length : 0;
                     for (int i = 0; i < buyCards.Count; i++)
                     {
-                        int cid = buyCards[i];
-                        if (cid > 0)
+                        int rawVal = buyCards[i];
+                        if (shelfLen > 0 && rawVal >= 0 && rawVal < shelfLen)
                         {
-                            visit.BoughtCardIds.Add(cid);
-                            snap.BoughtCardIds.Add(cid);
+                            if (seenIdx.Add(rawVal))
+                            {
+                                if (!visit.BoughtSlotIndices.Contains(rawVal)) visit.BoughtSlotIndices.Add(rawVal);
+                                int cid = visit.OfferedCardIds[rawVal];
+                                if (cid > 0)
+                                {
+                                    visit.BoughtCardIds.Add(cid);
+                                    snap.BoughtCardIds.Add(cid);
+                                    snap.TotalBoughtCards++;
+                                }
+                            }
+                        }
+                        else if (!addedFromAlreadys && rawVal >= 1000)
+                        {
+                            // Direct card ID fallback (e.g. unit tests or non-slot-indexed callers)
+                            int matchedSlot = -1;
+                            for (int s = 0; s < shelfLen; s++)
+                            {
+                                if (visit.OfferedCardIds[s] == rawVal && !seenIdx.Contains(s))
+                                {
+                                    matchedSlot = s;
+                                    break;
+                                }
+                            }
+                            if (matchedSlot >= 0)
+                            {
+                                seenIdx.Add(matchedSlot);
+                                if (!visit.BoughtSlotIndices.Contains(matchedSlot)) visit.BoughtSlotIndices.Add(matchedSlot);
+                            }
+                            else if (shelfLen > 0 && visit.BoughtCardIds.Contains(rawVal))
+                            {
+                                continue;
+                            }
+                            visit.BoughtCardIds.Add(rawVal);
+                            snap.BoughtCardIds.Add(rawVal);
                             snap.TotalBoughtCards++;
                         }
                     }
@@ -344,6 +459,7 @@ namespace XingShuRuntime.MatchPort
                         int cid = visit.OfferedCardIds[0];
                         if (cid > 0)
                         {
+                            if (!visit.BoughtSlotIndices.Contains(0)) visit.BoughtSlotIndices.Add(0);
                             visit.BoughtCardIds.Add(cid);
                             snap.BoughtCardIds.Add(cid);
                             snap.TotalBoughtCards++;
@@ -374,20 +490,49 @@ namespace XingShuRuntime.MatchPort
                 int[] offered = CopyUniquePositive(offeredRelics);
                 if (offered.Length == 0) return;
 
-                if (_pendingRelics.TryGetValue(playerId, out var prev) && prev != null && prev.IsPending)
+                if (_pendingRelics.TryGetValue(playerId, out var prev) && prev != null && (prev.IsPending || prev.AwaitingRerollOffer))
                 {
-                    if (AreSameArray(prev.OfferedRelicIds, offered))
+                    if (prev.IsPending && AreSameArray(prev.OfferedRelicIds, offered))
                     {
                         prev.UpdatedRealTime = realNow;
                         _version++;
                         return;
                     }
-                    // Previous offer was skipped/rerolled without picking one
+
+                    // If this is a reroll continuation of the same selection session, group all rerolls into ONE card!
+                    if (isReroll || (prev.AwaitingRerollOffer && useRound == prev.Round))
+                    {
+                        if (!prev.AwaitingRerollOffer && prev.OfferedRelicIds != null && prev.OfferedRelicIds.Length > 0)
+                        {
+                            prev.RerollHistory.Add((int[])prev.OfferedRelicIds.Clone());
+                            snap.TotalSkippedRelics += prev.OfferedRelicIds.Length;
+                        }
+                        prev.Round = useRound;
+                        prev.SeatIndex = snap.SeatIndex;
+                        prev.PlayerName = snap.PlayerName;
+                        prev.HeroName = snap.HeroName;
+                        prev.OfferedRelicIds = offered;
+                        prev.ChosenRelicId = 0;
+                        prev.UnchosenRelicIds = new int[0];
+                        prev.IsPending = true;
+                        prev.AwaitingRerollOffer = false;
+                        prev.IsReroll = false;
+                        prev.UpdatedRealTime = realNow;
+                        snap.ActiveRelicChoice = prev;
+                        _version++;
+                        return;
+                    }
+
+                    // Otherwise close previous abandoned pending offer before opening a fresh session
                     prev.IsPending = false;
+                    prev.AwaitingRerollOffer = false;
                     prev.IsReroll = true;
                     prev.ChosenRelicId = 0;
-                    prev.UnchosenRelicIds = (int[])prev.OfferedRelicIds.Clone();
-                    snap.TotalSkippedRelics += prev.UnchosenRelicIds.Length;
+                    if (prev.OfferedRelicIds != null && prev.OfferedRelicIds.Length > 0)
+                    {
+                        prev.UnchosenRelicIds = (int[])prev.OfferedRelicIds.Clone();
+                        snap.TotalSkippedRelics += prev.UnchosenRelicIds.Length;
+                    }
                 }
 
                 var rec = new RelicChoiceRecord
@@ -395,13 +540,15 @@ namespace XingShuRuntime.MatchPort
                     Sequence = ++_sequence,
                     Round = useRound,
                     PlayerId = playerId,
+                    SeatIndex = snap.SeatIndex,
                     PlayerName = snap.PlayerName,
                     HeroName = snap.HeroName,
                     OfferedRelicIds = offered,
                     ChosenRelicId = 0,
                     UnchosenRelicIds = new int[0],
-                    IsReroll = isReroll,
+                    IsReroll = false,
                     IsPending = true,
+                    AwaitingRerollOffer = false,
                     IsShopBuy = false,
                     UpdatedRealTime = realNow,
                 };
@@ -436,17 +583,47 @@ namespace XingShuRuntime.MatchPort
                 var snap = EnsurePlayerLocked(playerId, playerName, heroName);
                 if (_pendingRelics.TryGetValue(playerId, out var pending) && pending != null && pending.IsPending)
                 {
-                    pending.IsPending = false;
                     pending.UpdatedRealTime = realNow;
-                    if (isReroll || chosenRelicId <= 0)
+                    pending.SeatIndex = snap.SeatIndex;
+                    if (isReroll)
                     {
+                        // Archive this rerolled offer into the session's RerollHistory and wait for the next offer
+                        if (pending.OfferedRelicIds != null && pending.OfferedRelicIds.Length > 0)
+                        {
+                            pending.RerollHistory.Add((int[])pending.OfferedRelicIds.Clone());
+                            snap.TotalSkippedRelics += pending.OfferedRelicIds.Length;
+                            pending.UnchosenRelicIds = (int[])pending.OfferedRelicIds.Clone();
+                        }
+                        pending.OfferedRelicIds = new int[0];
+                        pending.IsPending = false;
+                        pending.AwaitingRerollOffer = true;
                         pending.IsReroll = true;
                         pending.ChosenRelicId = 0;
-                        pending.UnchosenRelicIds = (int[])pending.OfferedRelicIds.Clone();
-                        snap.TotalSkippedRelics += pending.UnchosenRelicIds.Length;
+                        _version++;
+                        return;
+                    }
+                    else if (chosenRelicId <= 0)
+                    {
+                        // Genuine skip/cancel without rerolling: keep final OfferedRelicIds intact (do not duplicate into RerollHistory)
+                        if (pending.OfferedRelicIds != null && pending.OfferedRelicIds.Length > 0)
+                        {
+                            pending.UnchosenRelicIds = (int[])pending.OfferedRelicIds.Clone();
+                            snap.TotalSkippedRelics += pending.UnchosenRelicIds.Length;
+                        }
+                        pending.IsPending = false;
+                        pending.AwaitingRerollOffer = false;
+                        pending.IsReroll = true;
+                        pending.ChosenRelicId = 0;
+                        if (snap.ActiveRelicChoice == pending) snap.ActiveRelicChoice = null;
+                        _pendingRelics.Remove(playerId);
+                        _version++;
+                        return;
                     }
                     else
                     {
+                        pending.IsPending = false;
+                        pending.AwaitingRerollOffer = false;
+                        pending.IsReroll = false;
                         pending.ChosenRelicId = chosenRelicId;
                         pending.UnchosenRelicIds = ExcludeOne(pending.OfferedRelicIds, chosenRelicId);
                         snap.TotalChosenRelics++;
@@ -455,11 +632,11 @@ namespace XingShuRuntime.MatchPort
                         {
                             snap.OwnedRelicIds.Add(chosenRelicId);
                         }
+                        if (snap.ActiveRelicChoice == pending) snap.ActiveRelicChoice = null;
+                        _pendingRelics.Remove(playerId);
+                        _version++;
+                        return;
                     }
-                    if (snap.ActiveRelicChoice == pending) snap.ActiveRelicChoice = null;
-                    _pendingRelics.Remove(playerId);
-                    _version++;
-                    return;
                 }
 
                 if (!isReroll && chosenRelicId > 0)
@@ -469,6 +646,7 @@ namespace XingShuRuntime.MatchPort
                         Sequence = ++_sequence,
                         Round = useRound,
                         PlayerId = playerId,
+                        SeatIndex = snap.SeatIndex,
                         PlayerName = snap.PlayerName,
                         HeroName = snap.HeroName,
                         OfferedRelicIds = new[] { chosenRelicId },
@@ -476,6 +654,7 @@ namespace XingShuRuntime.MatchPort
                         UnchosenRelicIds = new int[0],
                         IsReroll = false,
                         IsPending = false,
+                        AwaitingRerollOffer = false,
                         IsShopBuy = false,
                         UpdatedRealTime = realNow,
                     };
@@ -507,6 +686,7 @@ namespace XingShuRuntime.MatchPort
                     Sequence = ++_sequence,
                     Round = useRound,
                     PlayerId = playerId,
+                    SeatIndex = snap.SeatIndex,
                     PlayerName = snap.PlayerName,
                     HeroName = snap.HeroName,
                     OfferedRelicIds = new[] { relicId },
@@ -548,8 +728,10 @@ namespace XingShuRuntime.MatchPort
                     var copy = new PlayerEconomySnapshot
                     {
                         PlayerId = src.PlayerId,
+                        SeatIndex = src.SeatIndex,
                         PlayerName = src.PlayerName,
                         HeroName = src.HeroName,
+                        TotalShopVisits = src.TotalShopVisits,
                         TotalBoughtCards = src.TotalBoughtCards,
                         TotalChosenRelics = src.TotalChosenRelics,
                         TotalSkippedRelics = src.TotalSkippedRelics,
@@ -560,6 +742,13 @@ namespace XingShuRuntime.MatchPort
                     copy.BoughtCardIds.AddRange(src.BoughtCardIds);
                     list.Add(copy);
                 }
+                list.Sort((a, b) =>
+                {
+                    int sa = a.SeatIndex > 0 ? a.SeatIndex : int.MaxValue;
+                    int sb = b.SeatIndex > 0 ? b.SeatIndex : int.MaxValue;
+                    int cmp = sa.CompareTo(sb);
+                    return cmp != 0 ? cmp : a.PlayerId.CompareTo(b.PlayerId);
+                });
                 return list;
             }
         }
@@ -591,13 +780,14 @@ namespace XingShuRuntime.MatchPort
             return round > 0 ? round : Math.Max(1, CurrentRound);
         }
 
-        private PlayerEconomySnapshot EnsurePlayerLocked(long playerId, string playerName, string heroName)
+        private PlayerEconomySnapshot EnsurePlayerLocked(long playerId, string playerName, string heroName, int seatIndex = 0)
         {
             if (!_players.TryGetValue(playerId, out var snap))
             {
                 snap = new PlayerEconomySnapshot
                 {
                     PlayerId = playerId,
+                    SeatIndex = seatIndex > 0 ? seatIndex : (_players.Count + 1),
                     PlayerName = string.IsNullOrEmpty(playerName) ? ("P" + playerId) : playerName,
                     HeroName = heroName ?? "",
                 };
@@ -605,6 +795,7 @@ namespace XingShuRuntime.MatchPort
             }
             else
             {
+                if (seatIndex > 0) snap.SeatIndex = seatIndex;
                 if (!string.IsNullOrEmpty(playerName) && (string.IsNullOrEmpty(snap.PlayerName) || snap.PlayerName.StartsWith("P")))
                 {
                     snap.PlayerName = playerName;

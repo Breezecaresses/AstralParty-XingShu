@@ -145,12 +145,14 @@ namespace XingShuRuntime.MatchPort
                 var list = SimpleSingletonProvider<GameLogicManager>.inst.battle?.PlayerDatas;
                 if (list == null) return;
                 var relicsBuf = new List<int>(16);
+                int seat = 0;
                 for (int i = 0; i < list.Count; i++)
                 {
                     var p = list[i];
                     if (p == null || p.characterType != CharacterType.Hero || p.player == null) continue;
                     long pid = p.player.Id;
                     if (pid <= 0) continue;
+                    seat++;
                     string rawNick = p.player.GetNick();
                     string pName = !string.IsNullOrEmpty(rawNick) ? GameTextResolver.StripRichTags(rawNick) : ("P" + pid);
                     string hName = p.player.Hero != null && p.player.Hero.HeroId > 0 ? GameTextResolver.GetHeroName(p.player.Hero.HeroId) : "";
@@ -175,7 +177,7 @@ namespace XingShuRuntime.MatchPort
                             if (kv.Key > 0 && kv.Value && !relicsBuf.Contains(kv.Key)) relicsBuf.Add(kv.Key);
                         }
                     }
-                    EconomyLedger.UpsertPlayerMeta(pid, pName, hName, relicsBuf);
+                    EconomyLedger.UpsertPlayerMeta(pid, pName, hName, relicsBuf, seat);
                 }
             }
             catch { }
@@ -447,7 +449,8 @@ namespace XingShuRuntime.MatchPort
                             var shop = ByteBuf.ReadObject<PVEShopBuyC2S>(action.Data.ToByteArray());
                             if (shop != null && shop.Cards != null && shop.Cards.Count > 0)
                             {
-                                EconomyLedger.OnShopOffer(round, action.PlayerId, pName, hName, "PVE商店", shop.Cards, shop.Alreadys, now);
+                                int unitPrice = shop.Gold > 0 ? Math.Max(0, shop.Gold - shop.DisCountGold) : -1;
+                                EconomyLedger.OnShopOffer(round, action.PlayerId, pName, hName, "PVE商店", shop.Cards, shop.Alreadys, now, unitPrice, shop.FreeCardNum);
                             }
                             break;
                         }
@@ -456,7 +459,8 @@ namespace XingShuRuntime.MatchPort
                             var shop = ByteBuf.ReadObject<ShopBuyC2S>(action.Data.ToByteArray());
                             if (shop != null && shop.Cards != null && shop.Cards.Count > 0)
                             {
-                                EconomyLedger.OnShopOffer(round, action.PlayerId, pName, hName, "PVP商店", shop.Cards, shop.Alreadys, now);
+                                int unitPrice = shop.Gold > 0 ? shop.Gold : -1;
+                                EconomyLedger.OnShopOffer(round, action.PlayerId, pName, hName, "PVP商店", shop.Cards, shop.Alreadys, now, unitPrice, shop.FreeCardNum);
                             }
                             break;
                         }

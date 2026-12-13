@@ -53,6 +53,30 @@ namespace XingShuRuntime.MatchPort
             return "卡牌#" + cardId;
         }
 
+        internal static int GetCardType(int cardId)
+        {
+            if (cardId <= 0) return 0;
+            try
+            {
+                var cfg = cardId.GetCardConfigure();
+                if (cfg != null) return (int)cfg.CardType;
+            }
+            catch { }
+            return 0;
+        }
+
+        internal static int GetCardCost(int cardId)
+        {
+            if (cardId <= 0) return -1;
+            try
+            {
+                var cfg = cardId.GetCardConfigure();
+                if (cfg != null) return cfg.Cost;
+            }
+            catch { }
+            return -1;
+        }
+
         internal static string GetRelicName(int relicId)
         {
             if (relicId <= 0) return "未知筹码";
@@ -67,6 +91,42 @@ namespace XingShuRuntime.MatchPort
             }
             catch { }
             return "筹码#" + relicId;
+        }
+
+        /// <summary>
+        /// Returns official RelicQualityType int: 0=None(普通), 1=Blue(蓝), 2=Purple(紫), 3=Orange(金/橙).
+        /// </summary>
+        internal static int GetRelicQuality(int relicId)
+        {
+            if (relicId <= 0) return 0;
+            try
+            {
+                var cfg = UIHelper.GetRelicInfoConfigure(relicId);
+                if (cfg != null) return (int)cfg.RelicQualityType;
+            }
+            catch { }
+            return 0;
+        }
+
+        internal static string GetRelicKeywordLabel(int relicId)
+        {
+            if (relicId <= 0) return "";
+            try
+            {
+                var cfg = UIHelper.GetRelicInfoConfigure(relicId);
+                if (cfg != null)
+                {
+                    switch ((int)cfg.KeyWordType)
+                    {
+                        case 1: return "治愈";
+                        case 2: return "工资";
+                        case 3: return "标记";
+                        case 4: return "充能";
+                    }
+                }
+            }
+            catch { }
+            return "";
         }
 
         internal static string GetEventName(int eventId)
