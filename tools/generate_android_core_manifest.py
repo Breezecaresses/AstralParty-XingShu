@@ -38,6 +38,7 @@ MODULE_GROUP_BY_ID = {
     "monster-action": "战术推演",
     "select-map-name": "战术推演",
     "megath-damage": "战术推演",
+    "action-assist": "战术推演",
     "free-camera": "操作与画面",
     "game-speed": "操作与画面",
     "thinking-time": "操作与画面",

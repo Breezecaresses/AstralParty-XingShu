@@ -98,6 +98,7 @@ const MODULE_SPECS: Record<string, { group: ModSubGroup; Icon: LucideIcon }> = {
   'credit-guard': { group: 'utility', Icon: ShieldCheck },
   'lazy-helper': { group: 'utility', Icon: ShoppingBag },
   'hand-organizer': { group: 'media', Icon: Layers },
+  'action-assist': { group: 'combat', Icon: Dices },
   'original-artwork': { group: 'media', Icon: ImageIcon },
 };
 

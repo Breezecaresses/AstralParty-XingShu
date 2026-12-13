@@ -144,6 +144,7 @@ namespace XingShuRuntime.UI
         private XingShuGameSpeedView _gameSpeedView;
         private XingShuHandCardView _handCardView;
         private XingShuHandOrganizerView _handOrganizerView;
+        private XingShuActionAssistView _actionAssistView;
         private XingShuKnockbackView _knockbackView;
         private XingShuMonsterActionView _monsterActionView;
         private XingShuCombatPointsView _combatPointsView;
@@ -190,6 +191,7 @@ namespace XingShuRuntime.UI
             0,  // 游戏变速
             1,  // 手牌监视
             25, // 手牌整理 (筛选/合并/视觉排序)
+            26, // 行动辅助 (遥控骰子/选点数多岔路预览)
             2,  // 击飞预测
             11, // 怪物行动可视 (合并索敌/投点选路/冷却)
             13, // 防御与卡牌点数 (合并防御提示/卡牌点数)
@@ -237,7 +239,8 @@ namespace XingShuRuntime.UI
             "选人地图",       // 22
             "",               // 23 (毛玻璃皮肤“扩展框架”专用保留槽位)
             "懒人助手",       // 24 (独立模块 lazy-helper)
-            "手牌整理"        // 25 (独立模块 hand-organizer)
+            "手牌整理",       // 25 (独立模块 hand-organizer)
+            "行动辅助"        // 26 (独立模块 action-assist)
         };
 
         internal static void Install(GameObject host)
@@ -1314,6 +1317,8 @@ namespace XingShuRuntime.UI
                 () => _handCardView?.UpdateSync());
             RegisterTabView(25, TabAvailable(25) ? (_handOrganizerView = new XingShuHandOrganizerView(_contentArea.transform)).Root : null,
                 () => _handOrganizerView?.UpdateSync());
+            RegisterTabView(26, TabAvailable(26) ? (_actionAssistView = new XingShuActionAssistView(_contentArea.transform)).Root : null,
+                () => _actionAssistView?.UpdateSync());
             RegisterTabView(2, TabAvailable(2) ? (_knockbackView = new XingShuKnockbackView(_contentArea.transform)).Root : null,
                 () => _knockbackView?.UpdateSync());
             RegisterTabView(11, TabAvailable(11) ? (_monsterActionView = new XingShuMonsterActionView(_contentArea.transform)).Root : null,
@@ -1440,6 +1445,7 @@ namespace XingShuRuntime.UI
                 case 22: return LauncherModules.CanLoad("SelectRoleMapNameHint");
                 case 24: return LauncherModules.CanLoad("LazyHelperRuntime") || LauncherModules.CanLoad("DailyStarCoinShop");
                 case 25: return LauncherModules.CanLoad("HandCardOrganizerRuntime");
+                case 26: return LauncherModules.CanLoad("ActionAssistRuntime");
                 default: return true;
             }
         }

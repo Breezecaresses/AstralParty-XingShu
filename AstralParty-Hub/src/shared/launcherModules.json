@@ -17,5 +17,6 @@
   {"id":"player-star-buffs","name":"角色Buff显示","description":"在角色头像星标区域清晰展示疾行、角色专属、攻防增益与减益状态，支持分类筛选与自定义位置","types":["PlayerStarBuffHud"]},
   {"id":"credit-guard","name":"信誉分与车队","description":"房间与局内实时显示星枢社区信誉分与拔线率，支持点赞、个人拉黑、高信誉密码开房、真实时钟保活与自动跟房","types":["CreditGuardRuntime"]},
   {"id":"lazy-helper","name":"懒人助手","description":"回到大厅空闲时按账号独立开关自动购买每日免费与星币商品，并一键领取日常周常、通行证、邮件、活动签到与非自选随机箱","types":["LazyHelperRuntime","DailyStarCoinShop"]},
-  {"id":"hand-organizer","name":"手牌整理","description":"原生表现层手牌筛选（全部/效果/战斗/可出）、6 维防误合同牌合并与数量角标（×N）、视觉分类/费用排序及双皮肤可折叠拖动悬浮栏（灵感致谢原作者 一路走来 / Glyceryl6）","types":["HandCardOrganizerRuntime"]}
+  {"id":"hand-organizer","name":"手牌整理","description":"原生表现层手牌筛选（全部/效果/战斗/可出）、6 维防误合同牌合并与数量角标（×N）、视觉分类/费用排序及双皮肤可折叠拖动悬浮栏（灵感致谢原作者 一路走来 / Glyceryl6）","types":["HandCardOrganizerRuntime"]},
+  {"id":"action-assist","name":"行动辅助","description":"使用遥控骰子或选点数技能时，在点数上方按岔路方向分色预览落点地块、移速修正真实步数、路线筛选胶囊栏与棋盘实时路线高亮","types":["ActionAssistRuntime"]}
 ]
