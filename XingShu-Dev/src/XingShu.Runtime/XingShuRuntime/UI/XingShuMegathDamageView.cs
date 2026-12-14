@@ -13,6 +13,9 @@ namespace XingShuRuntime.UI
         private readonly GameObject _root;
         private Toggle _megathEnabledToggle;
         private Toggle _fannyEnabledToggle;
+        private Toggle _fannyShowcaseToggle;
+        private Toggle _emmaShowcaseToggle;
+        private Toggle _showcaseAutoHideToggle;
         private Toggle _mimiEnabledToggle;
         private Toggle _stackDamageToggle;
         private Toggle _megathLockToggle;
@@ -84,37 +87,55 @@ namespace XingShuRuntime.UI
                 () => _suppressCallbacks,
                 out _megathYSlider, out _megathYText);
 
-            GameObject subCard = XingShuViewCardHelper.CreateCardContainer(content, "GameInsightFeaturesCard", 156f);
-            Text subTitle = XingShuUIFactory.CreateText(subCard, "SubTitle", "推演子项开关", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(subTitle.rectTransform, new Vector2(20f, -12f), new Vector2(260f, 24f));
+            GameObject subCard = XingShuViewCardHelper.CreateCardContainer(content, "GameInsightFeaturesCard", 268f);
+            Text subTitle = XingShuUIFactory.CreateText(subCard, "SubTitle", "推演子项与选卡框开关", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(subTitle.rectTransform, new Vector2(20f, -12f), new Vector2(320f, 24f));
+
+            _emmaShowcaseToggle = XingShuUIFactory.CreateToggle(subCard, "EnableEmmaShowcase",
+                "艾玛「可能性」选牌队友透视（原生选卡框模式，支持点我关闭）",
+                SelectionShowcaseOverlay.EmmaEnabled,
+                value => { if (!_suppressCallbacks) SelectionShowcaseOverlay.SetEmmaEnabled(value); });
+            XingShuViewCardHelper.PlaceTopLeft(_emmaShowcaseToggle.GetComponent<RectTransform>(), new Vector2(20f, -44f), new Vector2(540f, 30f));
+
+            _fannyShowcaseToggle = XingShuUIFactory.CreateToggle(subCard, "EnableFannyShowcase",
+                "芬妮「潜能激发」事件二选一升级为原生选卡框弹出（支持点我关闭）",
+                SelectionShowcaseOverlay.FannyEnabled,
+                value => { if (!_suppressCallbacks) SelectionShowcaseOverlay.SetFannyEnabled(value); });
+            XingShuViewCardHelper.PlaceTopLeft(_fannyShowcaseToggle.GetComponent<RectTransform>(), new Vector2(20f, -80f), new Vector2(540f, 30f));
 
             _fannyEnabledToggle = XingShuUIFactory.CreateToggle(subCard, "EnableFannyReveal",
-                "芬妮潜能二选一透视（队友可见选了哪项及另一项是什么）",
+                "芬妮二选一浮窗文字摘要（保留于游戏理解面板内）",
                 MegathSkillDamageHint.FannyEnabled,
                 value => { if (!_suppressCallbacks) MegathSkillDamageHint.SetFannyEnabled(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_fannyEnabledToggle.GetComponent<RectTransform>(), new Vector2(20f, -44f), new Vector2(520f, 30f));
+            XingShuViewCardHelper.PlaceTopLeft(_fannyEnabledToggle.GetComponent<RectTransform>(), new Vector2(20f, -116f), new Vector2(540f, 30f));
 
             _mimiEnabledToggle = XingShuUIFactory.CreateToggle(subCard, "EnableMimiInsight",
                 "米米「商品补货」预计星币与「维生素药丸」治愈层数预测",
                 MegathSkillDamageHint.MimiEnabled,
                 value => { if (!_suppressCallbacks) MegathSkillDamageHint.SetMimiEnabled(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_mimiEnabledToggle.GetComponent<RectTransform>(), new Vector2(20f, -80f), new Vector2(520f, 30f));
+            XingShuViewCardHelper.PlaceTopLeft(_mimiEnabledToggle.GetComponent<RectTransform>(), new Vector2(20f, -152f), new Vector2(540f, 30f));
 
             _stackDamageToggle = XingShuUIFactory.CreateToggle(subCard, "EnableStackDamage",
                 "全角色叠加伤害（美工刀+治愈、标靶/鹰眼/飞镖、星光与特殊筹码）",
                 MegathSkillDamageHint.StackDamageEnabled,
                 value => { if (!_suppressCallbacks) MegathSkillDamageHint.SetStackDamageEnabled(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_stackDamageToggle.GetComponent<RectTransform>(), new Vector2(20f, -116f), new Vector2(520f, 30f));
+            XingShuViewCardHelper.PlaceTopLeft(_stackDamageToggle.GetComponent<RectTransform>(), new Vector2(20f, -188f), new Vector2(540f, 30f));
 
-            GameObject ruleCard = XingShuViewCardHelper.CreateCardContainer(content, "MegathRuleCard", 162f);
+            _showcaseAutoHideToggle = XingShuUIFactory.CreateToggle(subCard, "EnableShowcaseAutoHide",
+                "原生选卡框在队友选定 10 秒后自动收起（关闭则常驻直至点我关闭）",
+                SelectionShowcaseOverlay.AutoHide,
+                value => { if (!_suppressCallbacks) SelectionShowcaseOverlay.SetAutoHide(value); });
+            XingShuViewCardHelper.PlaceTopLeft(_showcaseAutoHideToggle.GetComponent<RectTransform>(), new Vector2(20f, -224f), new Vector2(540f, 30f));
+
+            GameObject ruleCard = XingShuViewCardHelper.CreateCardContainer(content, "MegathRuleCard", 184f);
             Text ruleTitle = XingShuUIFactory.CreateText(ruleCard, "RuleTitle", "计算与机制口径说明（对照《吉星派对焚决 v1.3》核验）", 14, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(ruleTitle.rectTransform, new Vector2(20f, -12f), new Vector2(460f, 22f));
             Text ruleBody = XingShuUIFactory.CreateText(ruleCard, "RuleBody",
-                "• 芬妮潜能激发：完整记录联机广播中的双槽位候选与选择结果，支持同项双抽识别，队友可实时对比两项事件。\n" +
+                "• 艾玛可能性与芬妮二选一：队友触发选牌/选事件时，屏幕中央以游戏原生卡框实时展示全部候选并高亮选定项（自身操作时自动避让不遮挡），可随时点击下方「点我关闭」。\n" +
                 "• 梅加斯与米米：轰炸伤害按费用向上取整（先轰炸再触发手持风扇）；米米按手牌战斗牌统计星币并预测维生素药丸治愈与回合末衰减。\n" +
                 "• 全角色叠加与联动：区分已入面板与攻击实时加攻，涵盖美工刀满血战前锁定、忍术飞镖+魔法箭袋先叠 1 标、可口糖果满血出牌 +1 及惊涛御守/肾上腺素风险提醒。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
-            XingShuViewCardHelper.PlaceStretchTop(ruleBody.rectTransform, 38f, 114f, 40f);
+            XingShuViewCardHelper.PlaceStretchTop(ruleBody.rectTransform, 38f, 136f, 40f);
         }
 
         internal void UpdateSync()
@@ -126,6 +147,12 @@ namespace XingShuRuntime.UI
             _suppressCallbacks = true;
             if (_megathEnabledToggle != null && _megathEnabledToggle.isOn != MegathSkillDamageHint.IsEnabled)
                 _megathEnabledToggle.isOn = MegathSkillDamageHint.IsEnabled;
+            if (_emmaShowcaseToggle != null && _emmaShowcaseToggle.isOn != SelectionShowcaseOverlay.EmmaEnabled)
+                _emmaShowcaseToggle.isOn = SelectionShowcaseOverlay.EmmaEnabled;
+            if (_fannyShowcaseToggle != null && _fannyShowcaseToggle.isOn != SelectionShowcaseOverlay.FannyEnabled)
+                _fannyShowcaseToggle.isOn = SelectionShowcaseOverlay.FannyEnabled;
+            if (_showcaseAutoHideToggle != null && _showcaseAutoHideToggle.isOn != SelectionShowcaseOverlay.AutoHide)
+                _showcaseAutoHideToggle.isOn = SelectionShowcaseOverlay.AutoHide;
             if (_fannyEnabledToggle != null && _fannyEnabledToggle.isOn != MegathSkillDamageHint.FannyEnabled)
                 _fannyEnabledToggle.isOn = MegathSkillDamageHint.FannyEnabled;
             if (_mimiEnabledToggle != null && _mimiEnabledToggle.isOn != MegathSkillDamageHint.MimiEnabled)

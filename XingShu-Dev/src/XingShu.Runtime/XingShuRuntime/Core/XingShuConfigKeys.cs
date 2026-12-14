@@ -799,4 +799,20 @@ internal static class XingShuConfigKeys
 	internal const float ActionAssistIconScaleDefault = 1.0f;
 	internal const float ActionAssistIconScaleMin = 0.70f;
 	internal const float ActionAssistIconScaleMax = 1.40f;
+
+	// 原生选卡框队友透视展示（艾玛选牌 / 芬妮二选一事件 / 商店购牌 / 筹码选择）
+	internal const string GameInsightEmmaCardShowcaseEnabled = "XINGSHU_GAME_INSIGHT_EMMA_SHOWCASE";
+	internal const bool GameInsightEmmaCardShowcaseEnabledDefault = true;
+	internal const string GameInsightFannyCardShowcaseEnabled = "XINGSHU_GAME_INSIGHT_FANNY_SHOWCASE";
+	internal const bool GameInsightFannyCardShowcaseEnabledDefault = true;
+	internal const string EconomyShopCardShowcaseEnabled = "XINGSHU_ECONOMY_SHOP_SHOWCASE";
+	internal const bool EconomyShopCardShowcaseEnabledDefault = true;
+	internal const string EconomyChipCardShowcaseEnabled = "XINGSHU_ECONOMY_CHIP_SHOWCASE";
+	internal const bool EconomyChipCardShowcaseEnabledDefault = true;
+	internal const string SelectionShowcaseAutoHide = "XINGSHU_SELECTION_SHOWCASE_AUTO_HIDE";
+	internal const bool SelectionShowcaseAutoHideDefault = true;
+	internal const string SelectionShowcaseScale = "XINGSHU_SELECTION_SHOWCASE_SCALE";
+	internal const float SelectionShowcaseScaleDefault = 0.92f;
+	internal const float SelectionShowcaseScaleMin = 0.70f;
+	internal const float SelectionShowcaseScaleMax = 1.20f;
 }

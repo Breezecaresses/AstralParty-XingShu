@@ -22,6 +22,7 @@ namespace XingShuRuntime.MatchPort
 
         internal static readonly FannyEventChoiceState FannyEvents = new FannyEventChoiceState();
         internal static readonly MatchEconomyLedger EconomyLedger = new MatchEconomyLedger();
+        internal static readonly SelectionShowcaseStore Showcase = new SelectionShowcaseStore();
 
         private RPCMsgManager _rpc;
         private double _nextCheckRealTime;
@@ -57,6 +58,12 @@ namespace XingShuRuntime.MatchPort
 
         private RoundStartS2CRPC.OnRoundStartS2CServerDelegate _prevRoundStart;
         private RoundStartS2CRPC.OnRoundStartS2CServerDelegate _wrapRoundStart;
+
+        private SelectCardS2CRPC.OnSelectCardS2CServerDelegate _prevSelectCard;
+        private SelectCardS2CRPC.OnSelectCardS2CServerDelegate _wrapSelectCard;
+
+        private SelectRewardCardS2CRPC.OnSelectRewardCardS2CServerDelegate _prevSelectRewardCard;
+        private SelectRewardCardS2CRPC.OnSelectRewardCardS2CServerDelegate _wrapSelectRewardCard;
 
         internal static void Install(GameObject host)
         {
@@ -113,6 +120,7 @@ namespace XingShuRuntime.MatchPort
                         _startTime = 0L;
                         FannyEvents.Clear();
                         EconomyLedger.Reset(0L, 0L);
+                        Showcase.Clear();
                     }
                     return;
                 }
@@ -128,6 +136,7 @@ namespace XingShuRuntime.MatchPort
                     _lastObservedPveShop = null;
                     FannyEvents.Clear();
                     EconomyLedger.Reset(rid, st);
+                    Showcase.Clear();
                 }
                 if (roomInfo.Round > 0)
                 {
@@ -248,7 +257,16 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapSelectEvent = (SelectEventS2C model, int err, bool dispatch) =>
                         {
-                            try { if (err == 0 && model != null) FannyEvents.RecordSelection(model.PlayerId, model.EventId, ThinkingClock.RealSeconds()); } catch { }
+                            try
+                            {
+                                if (err == 0 && model != null)
+                                {
+                                    double now = ThinkingClock.RealSeconds();
+                                    FannyEvents.RecordSelection(model.PlayerId, model.EventId, now);
+                                    Showcase.RecordFannyEventSelection(model.PlayerId, model.EventId, now);
+                                }
+                            }
+                            catch { }
                             return _prevSelectEvent != null ? _prevSelectEvent(model, err, dispatch) : UniTask.CompletedTask;
                         };
                     }
@@ -372,6 +390,44 @@ namespace XingShuRuntime.MatchPort
                         rpc.RoundStartS2C.OnRoundStartS2CServerCallBackAsync = _wrapRoundStart;
                     }
                 }
+
+                // 10. SelectCardS2C (Emma 30801/30802 & skill card discovery selection)
+                if (rpc.SelectCardS2C != null)
+                {
+                    var cur = rpc.SelectCardS2C.OnSelectCardS2CServerCallBackAsync;
+                    if (_wrapSelectCard == null)
+                    {
+                        _wrapSelectCard = (SelectCardS2C model, int err, bool dispatch) =>
+                        {
+                            try { if (err == 0 && model != null) Showcase.RecordSkillCardSelection(model.PlayerId, model.CardId, ThinkingClock.RealSeconds()); } catch { }
+                            return _prevSelectCard != null ? _prevSelectCard(model, err, dispatch) : UniTask.CompletedTask;
+                        };
+                    }
+                    if (cur != _wrapSelectCard && cur != null)
+                    {
+                        _prevSelectCard = cur;
+                        rpc.SelectCardS2C.OnSelectCardS2CServerCallBackAsync = _wrapSelectCard;
+                    }
+                }
+
+                // 11. SelectRewardCardS2C (Round reward card selection)
+                if (rpc.SelectRewardCardS2C != null)
+                {
+                    var cur = rpc.SelectRewardCardS2C.OnSelectRewardCardS2CServerCallBackAsync;
+                    if (_wrapSelectRewardCard == null)
+                    {
+                        _wrapSelectRewardCard = (SelectRewardCardS2C model, int err, bool dispatch) =>
+                        {
+                            try { if (err == 0 && model != null) Showcase.RecordRewardCardSelection(model.PlayerId, model.CardId, ThinkingClock.RealSeconds()); } catch { }
+                            return _prevSelectRewardCard != null ? _prevSelectRewardCard(model, err, dispatch) : UniTask.CompletedTask;
+                        };
+                    }
+                    if (cur != _wrapSelectRewardCard && cur != null)
+                    {
+                        _prevSelectRewardCard = cur;
+                        rpc.SelectRewardCardS2C.OnSelectRewardCardS2CServerCallBackAsync = _wrapSelectRewardCard;
+                    }
+                }
             }
             catch { }
         }
@@ -399,6 +455,10 @@ namespace XingShuRuntime.MatchPort
                     _rpc.SyncRelicsS2C.OnSyncRelicsS2CServerCallBackAsync = _prevSyncRelics;
                 if (_rpc.RoundStartS2C != null && _wrapRoundStart != null && _rpc.RoundStartS2C.OnRoundStartS2CServerCallBackAsync == _wrapRoundStart)
                     _rpc.RoundStartS2C.OnRoundStartS2CServerCallBackAsync = _prevRoundStart;
+                if (_rpc.SelectCardS2C != null && _wrapSelectCard != null && _rpc.SelectCardS2C.OnSelectCardS2CServerCallBackAsync == _wrapSelectCard)
+                    _rpc.SelectCardS2C.OnSelectCardS2CServerCallBackAsync = _prevSelectCard;
+                if (_rpc.SelectRewardCardS2C != null && _wrapSelectRewardCard != null && _rpc.SelectRewardCardS2C.OnSelectRewardCardS2CServerCallBackAsync == _wrapSelectRewardCard)
+                    _rpc.SelectRewardCardS2C.OnSelectRewardCardS2CServerCallBackAsync = _prevSelectRewardCard;
             }
             catch { }
             _rpc = null;
@@ -417,21 +477,51 @@ namespace XingShuRuntime.MatchPort
             for (int i = 0; i < actions.Count; i++)
             {
                 var action = actions[i];
-                if (action == null || action.NotBro || action.PlayerId <= 0 || action.Data == null || action.Data.Length == 0)
+                if (action == null || action.PlayerId <= 0 || action.Data == null || action.Data.Length == 0)
+                {
+                    continue;
+                }
+                if (action.NotBro && action.Id != 5403 && action.Id != 5377)
                 {
                     continue;
                 }
                 GameTextResolver.ResolvePlayerLabels(action.PlayerId, out string pName, out string hName);
+                int seat = ResolvePlayerSeat(action.PlayerId);
                 try
                 {
                     switch (action.Id)
                     {
+                        case 5403:
+                        {
+                            var sel = ByteBuf.ReadObject<SelectCardC2S>(action.Data.ToByteArray());
+                            if (sel != null && sel.CardIds != null && sel.CardIds.Count > 0)
+                            {
+                                string targetName = "";
+                                if (sel.TargetPlayerId > 0 && sel.TargetPlayerId != action.PlayerId)
+                                {
+                                    GameTextResolver.ResolvePlayerLabels(sel.TargetPlayerId, out string tPlayer, out string tHero);
+                                    targetName = !string.IsNullOrEmpty(tPlayer) ? tPlayer : tHero;
+                                }
+                                Showcase.RecordSkillCardOffer(round, action.PlayerId, pName, hName, seat, sel.TargetPlayerId, targetName, sel.SkillId, sel.CardIds, now);
+                            }
+                            break;
+                        }
+                        case 5377:
+                        {
+                            var rew = ByteBuf.ReadObject<SelectRewardCardC2S>(action.Data.ToByteArray());
+                            if (rew != null && rew.CardIds != null && rew.CardIds.Count > 0)
+                            {
+                                Showcase.RecordRewardCardOffer(round, action.PlayerId, pName, hName, seat, rew.CardIds, now);
+                            }
+                            break;
+                        }
                         case 5317:
                         {
                             var ev = ByteBuf.ReadObject<SelectEventC2S>(action.Data.ToByteArray());
                             if (ev != null && ev.Events != null && ev.Events.Count > 0)
                             {
                                 FannyEvents.RecordOffer(action.PlayerId, pName, round, ev.Events, now);
+                                Showcase.RecordFannyEventOffer(round, action.PlayerId, pName, hName, seat, ev.Events, now);
                             }
                             break;
                         }
@@ -441,6 +531,7 @@ namespace XingShuRuntime.MatchPort
                             if (rel != null && rel.Relics != null && rel.Relics.Count > 0)
                             {
                                 EconomyLedger.OnRelicOffer(round, action.PlayerId, pName, hName, rel.Relics, rel.IsReroll, now);
+                                Showcase.RecordRelicOffer(round, action.PlayerId, pName, hName, seat, rel.Relics, rel.IsReroll, now);
                             }
                             break;
                         }
@@ -451,6 +542,7 @@ namespace XingShuRuntime.MatchPort
                             {
                                 int unitPrice = shop.Gold > 0 ? Math.Max(0, shop.Gold - shop.DisCountGold) : -1;
                                 EconomyLedger.OnShopOffer(round, action.PlayerId, pName, hName, "PVE商店", shop.Cards, shop.Alreadys, now, unitPrice, shop.FreeCardNum);
+                                Showcase.RecordShopOffer(round, action.PlayerId, pName, hName, seat, "PVE商店", shop.Cards, shop.Alreadys, unitPrice, shop.FreeCardNum, now);
                             }
                             break;
                         }
@@ -461,6 +553,7 @@ namespace XingShuRuntime.MatchPort
                             {
                                 int unitPrice = shop.Gold > 0 ? shop.Gold : -1;
                                 EconomyLedger.OnShopOffer(round, action.PlayerId, pName, hName, "PVP商店", shop.Cards, shop.Alreadys, now, unitPrice, shop.FreeCardNum);
+                                Showcase.RecordShopOffer(round, action.PlayerId, pName, hName, seat, "PVP商店", shop.Cards, shop.Alreadys, unitPrice, shop.FreeCardNum, now);
                             }
                             break;
                         }
@@ -470,6 +563,7 @@ namespace XingShuRuntime.MatchPort
                             if (vendor != null && vendor.CardId > 0)
                             {
                                 EconomyLedger.OnVendorOffer(round, action.PlayerId, pName, hName, vendor.CardId, now);
+                                Showcase.RecordShopOffer(round, action.PlayerId, pName, hName, seat, "贩卖机", new[] { vendor.CardId }, null, -1, 0, now);
                             }
                             break;
                         }
@@ -484,7 +578,15 @@ namespace XingShuRuntime.MatchPort
             if (model == null || ReferenceEquals(_lastObservedPveShop, model)) return;
             _lastObservedPveShop = model;
             int round = ResolveCurrentRound(0);
+            double now = ThinkingClock.RealSeconds();
             GameTextResolver.ResolvePlayerLabels(model.PlayerId, out string pName, out string hName);
+            int seat = ResolvePlayerSeat(model.PlayerId);
+            string assistName = "";
+            if (model.AssistPlayer > 0 && model.AssistPlayer != model.PlayerId)
+            {
+                GameTextResolver.ResolvePlayerLabels(model.AssistPlayer, out string apName, out string apHero);
+                assistName = !string.IsNullOrEmpty(apName) ? apName : apHero;
+            }
             EconomyLedger.OnShopBuy(
                 round,
                 model.PlayerId,
@@ -496,13 +598,28 @@ namespace XingShuRuntime.MatchPort
                 model.AssistPlayer,
                 model.Alreadys,
                 model.IsClose,
-                ThinkingClock.RealSeconds());
+                now);
+            Showcase.RecordShopBuy(
+                round,
+                model.PlayerId,
+                pName,
+                hName,
+                seat,
+                "PVE商店",
+                model.Cards,
+                model.BuyCards,
+                model.Alreadys,
+                assistName,
+                model.IsClose,
+                now);
         }
 
         private static void HandleShopBuy(ShopBuyS2C model)
         {
             int round = ResolveCurrentRound(0);
+            double now = ThinkingClock.RealSeconds();
             GameTextResolver.ResolvePlayerLabels(model.PlayerId, out string pName, out string hName);
+            int seat = ResolvePlayerSeat(model.PlayerId);
             EconomyLedger.OnShopBuy(
                 round,
                 model.PlayerId,
@@ -514,29 +631,73 @@ namespace XingShuRuntime.MatchPort
                 0L,
                 model.Alreadys,
                 false,
-                ThinkingClock.RealSeconds());
+                now);
+            Showcase.RecordShopBuy(
+                round,
+                model.PlayerId,
+                pName,
+                hName,
+                seat,
+                "PVP商店",
+                model.Cards,
+                model.BuyCards,
+                model.Alreadys,
+                "",
+                false,
+                now);
         }
 
         private static void HandleVendorBuy(VendorBuyCardS2C model)
         {
             int round = ResolveCurrentRound(0);
+            double now = ThinkingClock.RealSeconds();
             GameTextResolver.ResolvePlayerLabels(model.PlayerId, out string pName, out string hName);
-            EconomyLedger.OnVendorResult(round, model.PlayerId, pName, hName, model.IsBuy, ThinkingClock.RealSeconds());
+            EconomyLedger.OnVendorResult(round, model.PlayerId, pName, hName, model.IsBuy, now);
+            Showcase.RecordVendorResult(model.PlayerId, model.IsBuy, now);
         }
 
         private static void HandleSelectRelic(SelectRelicS2C model)
         {
             int round = ResolveCurrentRound(0);
+            double now = ThinkingClock.RealSeconds();
             GameTextResolver.ResolvePlayerLabels(model.PlayerId, out string pName, out string hName);
-            EconomyLedger.OnRelicSelect(round, model.PlayerId, pName, hName, model.RelicId, model.IsReroll, ThinkingClock.RealSeconds());
+            EconomyLedger.OnRelicSelect(round, model.PlayerId, pName, hName, model.RelicId, model.IsReroll, now);
+            Showcase.RecordRelicSelection(model.PlayerId, model.RelicId, model.IsReroll, now);
         }
 
         private static void HandleBuyRelic(BuyRelicS2C model)
         {
             if (model.Select <= 0) return;
             int round = ResolveCurrentRound(0);
+            double now = ThinkingClock.RealSeconds();
             GameTextResolver.ResolvePlayerLabels(model.PlayerId, out string pName, out string hName);
-            EconomyLedger.OnRelicBuy(round, model.PlayerId, pName, hName, model.Select, ThinkingClock.RealSeconds());
+            EconomyLedger.OnRelicBuy(round, model.PlayerId, pName, hName, model.Select, now);
+            Showcase.RecordRelicSelection(model.PlayerId, model.Select, false, now);
+        }
+
+        private static int ResolvePlayerSeat(long playerId)
+        {
+            if (playerId <= 0) return 0;
+            try
+            {
+                if (SimpleSingletonProvider<GameLogicManager>.hasInstance)
+                {
+                    var list = SimpleSingletonProvider<GameLogicManager>.inst.battle?.PlayerDatas;
+                    if (list != null)
+                    {
+                        int seat = 0;
+                        for (int i = 0; i < list.Count; i++)
+                        {
+                            var p = list[i];
+                            if (p == null || p.characterType != CharacterType.Hero || p.player == null) continue;
+                            seat++;
+                            if (p.player.Id == playerId) return seat;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return 0;
         }
 
         private static void HandleSyncRelics(SyncRelicsS2C model)

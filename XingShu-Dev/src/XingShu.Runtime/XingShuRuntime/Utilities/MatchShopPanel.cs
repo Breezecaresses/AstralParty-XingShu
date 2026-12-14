@@ -228,7 +228,7 @@ namespace XingShuRuntime.Utilities
                 GameTextResolver.ResolvePlayerLabels(v.AssistPlayerIds[a], out string an, out _);
                 names.Add(an);
             }
-            return " · <color=#93C5FD>代付:" + string.Join("、", names.ToArray()) + "</color>";
+            return " · <color=#93C5FD>转账给:" + string.Join("、", names.ToArray()) + "</color>";
         }
 
         private static string FormatCards(IList<int> ids, bool aggregate, bool dimmed)

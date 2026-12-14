@@ -54,6 +54,9 @@ namespace XingShuRuntime.UI
         private Toggle _shopUnboughtToggle;
         private Toggle _shopAggregateToggle;
         private Toggle _shopHideEmptyToggle;
+        private Toggle _shopShowcaseToggle;
+        private Toggle _chipShowcaseToggle;
+        private Toggle _showcaseAutoHideToggle;
         private InputField _chipBlueInput;
         private Image _chipBlueSwatch;
         private Text _chipBlueErr;
@@ -286,7 +289,7 @@ namespace XingShuRuntime.UI
             _suppressCallbacks = true;
             try
             {
-                var cardGo = Card(parent, "Card_EconomyCustomization", 522f);
+                var cardGo = Card(parent, "Card_EconomyCustomization", 592f);
 
                 Text cardTitle = XingShuUIFactory.CreateText(cardGo, "CardTitle", "商店购牌与筹码选择自定义", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
                 XingShuViewCardHelper.PlaceTopLeft(cardTitle.rectTransform, new Vector2(24f, -14f), new Vector2(320f, 22f));
@@ -343,13 +346,21 @@ namespace XingShuRuntime.UI
                 _chipBoldToggle = CreateCompactToggle(cardGo, "ChipBoldToggle", "筹码字体加粗显示", 296f, -374f, 220f, MatchEconomyPreferences.ChipBoldFont,
                     v => { MatchEconomyPreferences.ChipBoldFont = v; OnEconomyCustomizationChanged(); });
 
+                // Native-card live showcase toggles (Shop cards & Relic 3-choose-1)
+                _shopShowcaseToggle = CreateCompactToggle(cardGo, "ShopShowcaseToggle", "他人商店弹出原生选卡框", 24f, -406f, 248f, SelectionShowcaseOverlay.ShopEnabled,
+                    v => SelectionShowcaseOverlay.SetShopEnabled(v));
+                _chipShowcaseToggle = CreateCompactToggle(cardGo, "ChipShowcaseToggle", "他人筹码弹出原生选卡框", 296f, -406f, 248f, SelectionShowcaseOverlay.ChipEnabled,
+                    v => SelectionShowcaseOverlay.SetChipEnabled(v));
+                _showcaseAutoHideToggle = CreateCompactToggle(cardGo, "ShowcaseAutoHideToggle", "选卡框选定后 10 秒自动收起（关闭则常驻直至点我关闭）", 24f, -438f, 520f, SelectionShowcaseOverlay.AutoHide,
+                    v => SelectionShowcaseOverlay.SetAutoHide(v));
+
                 // Font delta slider for both Shop & Chip windows
                 Text fontLbl = XingShuUIFactory.CreateText(cardGo, "EconFontLabel", "购牌 / 筹码窗口字号微调", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
-                XingShuViewCardHelper.PlaceTopLeft(fontLbl.rectTransform, new Vector2(24f, -412f), new Vector2(220f, 20f));
+                XingShuViewCardHelper.PlaceTopLeft(fontLbl.rectTransform, new Vector2(24f, -476f), new Vector2(220f, 20f));
 
                 int initDelta = MatchEconomyPreferences.FontDelta;
                 _economyFontValueText = XingShuUIFactory.CreateText(cardGo, "EconFontVal", FormatFontDelta(initDelta), 13, XingShuUITheme.CyanAccent, TextAnchor.MiddleRight, FontStyle.Bold);
-                XingShuViewCardHelper.PlaceTopRight(_economyFontValueText.rectTransform, new Vector2(-24f, -412f), new Vector2(90f, 20f));
+                XingShuViewCardHelper.PlaceTopRight(_economyFontValueText.rectTransform, new Vector2(-24f, -476f), new Vector2(90f, 20f));
 
                 _economyFontSlider = XingShuUIFactory.CreateSlider(cardGo, "EconFontSlider",
                     XingShuConfigKeys.EconomyPanelFontDeltaMin,
@@ -357,7 +368,7 @@ namespace XingShuRuntime.UI
                     initDelta,
                     OnEconomyFontSliderChanged);
                 _economyFontSlider.wholeNumbers = true;
-                XingShuViewCardHelper.PlaceStretchTop(_economyFontSlider.GetComponent<RectTransform>(), 434f, 24f, 48f);
+                XingShuViewCardHelper.PlaceStretchTop(_economyFontSlider.GetComponent<RectTransform>(), 498f, 24f, 48f);
 
                 Button resetEconStyleBtn = XingShuViewCardHelper.CreateActionButton(cardGo, "ResetEconStyleBtn", "恢复筹码配色与商店显示默认", delegate
                 {
@@ -368,7 +379,7 @@ namespace XingShuRuntime.UI
                     SyncEconomyCustomizationFromConfig();
                     MatchEconomyPanel.RefreshAppearance();
                 }, 240f, 30f, 12);
-                XingShuViewCardHelper.PlaceTopLeft(resetEconStyleBtn.GetComponent<RectTransform>(), new Vector2(24f, -472f), new Vector2(240f, 30f));
+                XingShuViewCardHelper.PlaceTopLeft(resetEconStyleBtn.GetComponent<RectTransform>(), new Vector2(24f, -536f), new Vector2(240f, 30f));
 
                 RefreshEconomyPreviewText();
             }
@@ -516,6 +527,9 @@ namespace XingShuRuntime.UI
                 if (_shopUnboughtToggle != null) _shopUnboughtToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopShowUnboughtShelf);
                 if (_shopAggregateToggle != null) _shopAggregateToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopAggregateCards);
                 if (_shopHideEmptyToggle != null) _shopHideEmptyToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopHideEmptyVisits);
+                if (_shopShowcaseToggle != null) _shopShowcaseToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ShopEnabled);
+                if (_chipShowcaseToggle != null) _chipShowcaseToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ChipEnabled);
+                if (_showcaseAutoHideToggle != null) _showcaseAutoHideToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.AutoHide);
 
                 SyncColorRowField(1, _chipBlueInput, _chipBlueSwatch);
                 SyncColorRowField(2, _chipPurpleInput, _chipPurpleSwatch);
