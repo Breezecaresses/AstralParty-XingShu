@@ -71,8 +71,8 @@ const SORT_OPTIONS: Array<{ id: SortKind; labelZh: string; labelEn: string }> = 
 
 const CORE_MANIFEST_BASE =
   'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
-const FALLBACK_PC_CORE_LABEL = 'r8.71';
-const FALLBACK_ANDROID_CORE_LABEL = 'preview8.74';
+const FALLBACK_PC_CORE_LABEL = 'r8.79';
+const FALLBACK_ANDROID_CORE_LABEL = 'preview8.82';
 
 function formatShortCoreTag(raw: unknown, fallback: string): string {
   if (typeof raw !== 'string') return fallback;
@@ -178,7 +178,7 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
     const count = allItems.filter(
       (item) => item.id.startsWith('xingshu.launcher.') || Boolean(item.isOfficialSeed),
     ).length;
-    return count > 0 ? count : 20;
+    return count > 0 ? count : 31;
   }, [allItems]);
 
   // Explorer filters synced cleanly with query params
@@ -914,12 +914,12 @@ export const AtelierHomePage: React.FC<{ initialScrollToExplorer?: boolean }> = 
           <h3>{zh ? `${officialModuleCount} 项现行官方模块动态下发` : `${officialModuleCount} Official Dynamic Modules`}</h3>
           <p>
             {zh
-              ? '支持局内手牌监视、信用分安全守护、说人话防御提示、懒人助手与免框架原版立绘反和谐（解锁设置内直播模式）等热更新辅助模块，零侵入不改游戏平衡。'
-              : 'Hot-updatable official runtime modules and framework-free original artwork switch across PC and Android launchers without repacking the client.'}
+              ? '升级独立核心框架引擎 v2（零 Mod 纯净启动 + 第三方 DLL 插件隔离加载）：涵盖手牌监视、组队开黑查询、怪物状态、防御闪避提示助手、懒人助手与免框架原版立绘反和谐等细粒独立模块，按需启停互不绑定。'
+              : 'Independent Core Engine v2 (clean zero-mod boot + isolated external plugin loader) powering 31 granular official modules including Hand Monitor, Party Detector, Monster Status, Defense Helper, and framework-free Original Artwork.'}
           </p>
           <div className="at-pillar-chips">
-            <span className="at-pillar-chip">{zh ? '局内手牌实时推算' : 'Live Hand Monitor'}</span>
-            <span className="at-pillar-chip">{zh ? '自动日常调度' : 'Daily Automation'}</span>
+            <span className="at-pillar-chip">{zh ? '独立插件引擎 v2' : 'Plugin Engine v2'}</span>
+            <span className="at-pillar-chip">{zh ? '组队查询 · 怪物状态' : 'Party & Monster HUD'}</span>
             <span className="at-pillar-chip">{zh ? '无损客户端注入' : 'Lossless Injection'}</span>
           </div>
         </article>

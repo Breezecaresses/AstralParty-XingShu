@@ -86,8 +86,12 @@ import './launcher.css';
 
 const RETIRED_BUILTIN_OFFICIAL_SLUGS = new Set([
   'custom-lobby-bg',
+  'monster-action',
+  'auto-social',
   'monster-targeting',
   'monster-cooldown',
+  'monster-skill-cd',
+  'thinking-time',
   'battle-card-points',
   'quick-thanks',
   'avatar-praise',
@@ -309,6 +313,11 @@ interface InspirationCredit {
 }
 
 const INSPIRATION_CREDITS: Record<string, InspirationCredit> = {
+  'monster-route': {
+    author: '一路走来 (Glyceryl6)',
+    repoName: 'AstralParty-MonsterRoutePreview-Cesium',
+    url: 'https://github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git',
+  },
   'monster-action': {
     author: '一路走来 (Glyceryl6)',
     repoName: 'AstralParty-MonsterRoutePreview-Cesium',

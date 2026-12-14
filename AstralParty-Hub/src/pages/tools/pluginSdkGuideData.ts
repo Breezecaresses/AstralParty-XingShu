@@ -11,54 +11,82 @@ export interface GuideFeatureCard {
 
 export const GUIDE_FEATURES: GuideFeatureCard[] = [
   {
-    title: '1. 自动导航与排序',
-    body: '调用 RegisterPage 或 RegisterSimplePage 后，左侧栏「扩展框架」会自动生成对应页签按钮并按 order 排序。',
+    title: '1. 独立引擎 v2 与 DLL 自动发现',
+    body: '将编译好的 C# 插件放入 xingshu/plugins/*.dll（兼容 PC 与安卓 HybridCLR），实现 IXingShuPlugin 接口即可自动加载、隔离异常并支持在「插件与引擎」页一键启停。',
   },
   {
-    title: '2. 皮肤同步与热重载',
-    body: '使用 XingShuViewCardHelper / XingShuUIFactory 构建卡片、开关与滑动条时，会自动适配自定义毛玻璃配色与透明度。',
+    title: '2. 双皮肤 UI 与标准徽章插槽',
+    body: '通过 IXingShuPluginContext 挂载双皮肤设置页（RegisterSimplePage / RegisterSettingsPage）、怪物头顶双行徽章（RegisterMonsterHeadBadge）与房间/局内玩家卡徽章（RegisterPlayerCardBadge）。',
   },
   {
-    title: '3. 持久化与辅助开关',
-    body: '可通过 XingShuConfigService 统一读写模块偏好，并通过 AssistBall.RegisterAction 向悬浮球添加快捷开关。',
+    title: '3. 命名空间配置与只读事件总线',
+    body: '提供隔离持久化配置 context.Config、悬浮球快捷按钮 RegisterQuickAction 与回合/技能/行动只读事件总线 context.Events，单个外部插件异常熔断不影响核心引擎稳定。',
   },
 ];
 
-export const SIMPLE_PAGE_SNIPPET = `using XingShuRuntime.UI;
+export const SIMPLE_PAGE_SNIPPET = `using XingShuRuntime.Engine;
+using XingShuRuntime.UI;
 using UnityEngine;
 using UnityEngine.UI;
 
-// 在你的独立 Mod / 插件初始化时注册到星枢功能中心：
-XingShuCenterPluginHost.RegisterSimplePage(
+// 将编译后的 DLL 放入游戏目录 xingshu/plugins/ 即可由星枢独立核心引擎 v2 自动发现并隔离加载：
+[XingShuPlugin(
     id: "com.example.my-helper",
-    title: "示例助手",
-    category: "外部扩展",
-    subtitle: "自动融入星枢毛玻璃 v2 外观与侧边栏导航",
-    order: 20,
-    buildContent: (contentRoot, markDirty) =>
+    name: "示例战术助手",
+    version: "1.0.0",
+    author: "Community",
+    description: "通过星枢核心引擎 v2 接入双皮肤设置页与棋盘徽章位")]
+public sealed class MyHelperPlugin : IXingShuPlugin
+{
+    public string Id => "com.example.my-helper";
+    public string Name => "示例战术助手";
+    public string Version => "1.0.0";
+    public string Author => "Community";
+    public string Description => "通过星枢核心引擎 v2 接入双皮肤设置页与棋盘徽章位";
+    public string Category => "扩展插件";
+
+    private IXingShuPluginContext _ctx;
+
+    public void Initialize(IXingShuPluginContext context)
     {
-        var card = XingShuViewCardHelper.CreateCardContainer(
-            contentRoot, "Card_MyHelper", 148f, featureHeader: true);
+        _ctx = context;
 
-        Text title = XingShuUIFactory.CreateText(
-            card, "Title", "我的自定义优化模块", 17,
-            XingShuGlassSkin.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-        XingShuViewCardHelper.PlaceTopLeft(
-            title.rectTransform, new Vector2(20f, -14f), new Vector2(360f, 26f));
+        // 1. 注册双皮肤（原版 + 毛玻璃 v2）设置页
+        context.RegisterSimplePage(
+            id: Id,
+            title: Name,
+            category: Category,
+            subtitle: "自动同步侧栏导航与皮肤配色",
+            order: 20,
+            buildContent: contentRoot =>
+            {
+                var card = XingShuViewCardHelper.CreateCardContainer(
+                    contentRoot, "Card_MyHelper", 136f, featureHeader: true);
 
-        Toggle toggle = XingShuUIFactory.CreateToggle(
-            card, "EnableToggle", "启用优化功能", true,
-            enabled => {
-                // 在此写入你的逻辑或保存配置
-                markDirty?.Invoke();
+                Text title = XingShuUIFactory.CreateText(
+                    card, "Title", "我的自定义优化模块", 17,
+                    XingShuGlassSkin.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
+                XingShuViewCardHelper.PlaceTopLeft(
+                    title.rectTransform, new Vector2(20f, -14f), new Vector2(360f, 26f));
+
+                bool enabled = context.Config.GetBool("enabled", true);
+                Toggle toggle = XingShuUIFactory.CreateToggle(
+                    card, "EnableToggle", "启用优化功能", enabled,
+                    val => { context.Config.SetBool("enabled", val); context.Config.Save(); });
+                XingShuViewCardHelper.PlaceTopRight(
+                    toggle.GetComponent<RectTransform>(), new Vector2(-20f, -14f), new Vector2(180f, 32f));
             });
-        XingShuViewCardHelper.PlaceTopRight(
-            toggle.GetComponent<RectTransform>(), new Vector2(-20f, -14f), new Vector2(180f, 32f));
-    },
-    onSync: () =>
+
+        // 2. 可选：向怪物头顶徽章位或房间玩家卡注册独立标签（与击飞预测/信誉分互不遮挡）
+        context.RegisterMonsterHeadBadge(Id + ".badge", order: 30, monster =>
+            context.Config.GetBool("enabled", true) ? "[color=#38BDF8]自定义标注[/color]" : null);
+    }
+
+    public void Shutdown()
     {
-        // 打开或刷新该页签时自动回调，保持状态同步
-    });`;
+        _ctx?.UnregisterMonsterHeadBadge(Id + ".badge");
+    }
+}`;
 
 export const INTERFACE_SNIPPET = `using XingShuRuntime.UI;
 using UnityEngine;

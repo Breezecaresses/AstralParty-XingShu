@@ -53,13 +53,13 @@ import './atelier.css';
 
 const LAUNCHER_RUNTIME_CDN_BASE =
   'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
-const FALLBACK_DESKTOP_TAG = 'v0.2.9';
+const FALLBACK_DESKTOP_TAG = 'v0.2.10';
 const FALLBACK_ANDROID_TAG = 'v0.2.15';
 const FALLBACK_ANDROID_CORE = {
-  runtimeVersion: '1.0.0-android-preview8.79',
+  runtimeVersion: '1.0.0-android-preview8.82',
   gameVersion: '3.3.0',
   resourceVersion: '232',
-  candidateUrl: `${LAUNCHER_RUNTIME_CDN_BASE}/android-preview8.79/candidate.__data`,
+  candidateUrl: `${LAUNCHER_RUNTIME_CDN_BASE}/android-preview8.82/candidate.__data`,
 };
 const SAFE_RELEASE_TAG_RE = /^v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z]+)*$/;
 const DESKTOP_GITHUB_RELEASES_URL =
@@ -1003,8 +1003,8 @@ export const AtelierWorkshopLayout: React.FC = () => {
                     <h4>{zh ? '星枢桌面 Hub' : 'XingShu Desktop Hub'}</h4>
                     <p>
                       {zh
-                        ? '支持 Steam 国服、TapTap、哔哩哔哩、WeGame 四渠道及 PE 安卓版手机直连，内置 20 项官方独立模块（含免框架原版立绘反和谐）与最新全量图鉴。'
-                        : 'Supports Steam CN, TapTap, Bilibili, WeGame, PE Android phone link, and 20 official standalone modules.'}
+                        ? '支持 Steam 国服、TapTap、哔哩哔哩、WeGame 四渠道及 PE 安卓版手机直连，接入独立核心框架引擎 v2 与 31 项细粒官方独立模块（含免框架原版立绘反和谐与单实例网桥守护）。'
+                        : 'Supports Steam CN, TapTap, Bilibili, WeGame, PE Android phone link, Core Engine v2, and 31 standalone official modules.'}
                     </p>
                     <div className="at-launcher-actions">
                       <a
@@ -1046,8 +1046,8 @@ export const AtelierWorkshopLayout: React.FC = () => {
                     <h4>{zh ? '星枢安卓启动器' : 'XingShu Android'}</h4>
                     <p>
                       {zh
-                        ? '支持 Root、本机无线调试（内置分屏图文指引与连接自动下一步）与 Shizuku，支持 20 项官方模块、免框架反和谐与手动替换插件文件。'
-                        : 'Supports Root, Wireless ADB (auto-advance guide), Shizuku, 20 official modules, and manual core bundle replacement.'}
+                        ? '支持 Root、本机无线调试（内置分屏图文指引与连接自动下一步）与 Shizuku，适配独立插件引擎 v2、31 项独立官方模块、免框架反和谐与手动替换插件文件。'
+                        : 'Supports Root, Wireless ADB (auto-advance guide), Shizuku, Core Engine v2, 31 standalone official modules, and manual core bundle replacement.'}
                     </p>
                     <div className="at-launcher-actions">
                       <a
