@@ -1,0 +1,149 @@
+import { matchResult } from './matchResults.ts';
+
+/**
+ * 个人战绩分析：只依赖对局列表本身，启动器（本地/云端账号）和网页版（公开 UID 查询）共用。
+ *
+ * 注意：战绩接口里的 `mapId` 字段实际是「模式 ID」（与 matchResult / matchModeName 的用法一致）。
+ */
+export type StatsMatch = { time: number; rank: number; heroId: number; mapId: number };
+type Mode = { id: number; group: number };
+
+export type Outcome = 'win' | 'loss';
+
+export interface GroupStats {
+  /** 角色 ID 或模式 ID */
+  id: number;
+  /** 该分组内的全部场次（含结果未知的） */
+  matches: number;
+  /** 有明确胜负的场次 */
+  decided: number;
+  wins: number;
+  /** 胜率（0–100），没有已知结果时为 null */
+  winRate: number | null;
+  /** PVP 平均名次，没有 PVP 对局时为 null */
+  averagePvpRank: number | null;
+  /** 最近一次使用的时间（与原始数据同单位） */
+  lastPlayed: number;
+}
+
+export interface Streak { outcome: Outcome; length: number }
+
+export interface PersonalStats {
+  total: number;
+  decided: number;
+  wins: number;
+  winRate: number | null;
+  averagePvpRank: number | null;
+  /** 最近一场有结果的对局开始往前数的连胜/连败；没有已知结果时为 null */
+  currentStreak: Streak | null;
+  longestWinStreak: number;
+  /** 最近 N 场有结果的对局，按时间从旧到新排列，方便画走势 */
+  recentForm: Outcome[];
+  /** 最近 N 场的胜率，用来和总胜率对比 */
+  recentWinRate: number | null;
+  /** 按场次从多到少排序 */
+  byHero: GroupStats[];
+  byMode: GroupStats[];
+  /** PVP 名次分布：key 为名次（1、2、3、4…），value 为次数 */
+  pvpRankCounts: Record<number, number>;
+  /** 数据覆盖的时间范围（与原始数据同单位），没有对局时为 null */
+  firstTime: number | null;
+  lastTime: number | null;
+}
+
+const rate = (wins: number, decided: number) => (decided ? (wins / decided) * 100 : null);
+
+/** 游戏官方的生涯统计（公开战绩接口的 `career` 字段） */
+export type CareerSummary = { matches?: number; wins?: number };
+
+/** 官方生涯胜率（0–100）；没有场次或数据不合理时为 null */
+export function careerWinRate(career: CareerSummary | null | undefined): number | null {
+  const matches = career?.matches ?? 0;
+  const wins = career?.wins ?? 0;
+  if (!(matches > 0) || wins < 0 || wins > matches) return null;
+  return rate(wins, matches);
+}
+
+function groupBy(records: readonly StatsMatch[], key: (m: StatsMatch) => number, modes: readonly Mode[]): GroupStats[] {
+  const groups = new Map<number, { matches: number; decided: number; wins: number; pvp: number; rankSum: number; lastPlayed: number }>();
+  for (const m of records) {
+    const id = key(m);
+    const g = groups.get(id) ?? { matches: 0, decided: 0, wins: 0, pvp: 0, rankSum: 0, lastPlayed: -Infinity };
+    g.matches++;
+    g.lastPlayed = Math.max(g.lastPlayed, m.time);
+    const r = matchResult(m.rank, m.mapId, modes);
+    if (r.outcome !== 'unknown') {
+      g.decided++;
+      if (r.outcome === 'win') g.wins++;
+      if (r.kind === 'pvp') { g.pvp++; g.rankSum += m.rank; }
+    }
+    groups.set(id, g);
+  }
+  return [...groups.entries()]
+    .map(([id, g]) => ({
+      id,
+      matches: g.matches,
+      decided: g.decided,
+      wins: g.wins,
+      winRate: rate(g.wins, g.decided),
+      averagePvpRank: g.pvp ? g.rankSum / g.pvp : null,
+      lastPlayed: g.lastPlayed,
+    }))
+    .sort((a, b) => b.matches - a.matches || b.lastPlayed - a.lastPlayed);
+}
+
+export function personalStats(records: readonly StatsMatch[], modes: readonly Mode[], recentCount = 10): PersonalStats {
+  // 不假设接口返回的顺序，统一按时间从新到旧排
+  const sorted = [...records].sort((a, b) => b.time - a.time);
+
+  let wins = 0, decided = 0, pvp = 0, rankSum = 0;
+  const pvpRankCounts: Record<number, number> = {};
+  // 从新到旧的已知结果序列
+  const outcomes: Outcome[] = [];
+  for (const m of sorted) {
+    const r = matchResult(m.rank, m.mapId, modes);
+    if (r.outcome === 'unknown') continue;
+    decided++;
+    const outcome: Outcome = r.outcome === 'win' ? 'win' : 'loss';
+    outcomes.push(outcome);
+    if (outcome === 'win') wins++;
+    if (r.kind === 'pvp') {
+      pvp++;
+      rankSum += m.rank;
+      pvpRankCounts[m.rank] = (pvpRankCounts[m.rank] ?? 0) + 1;
+    }
+  }
+
+  let currentStreak: Streak | null = null;
+  if (outcomes.length) {
+    let length = 0;
+    while (length < outcomes.length && outcomes[length] === outcomes[0]) length++;
+    currentStreak = { outcome: outcomes[0], length };
+  }
+
+  let longestWinStreak = 0, run = 0;
+  for (const o of outcomes) {
+    run = o === 'win' ? run + 1 : 0;
+    longestWinStreak = Math.max(longestWinStreak, run);
+  }
+
+  const recentNewestFirst = outcomes.slice(0, recentCount);
+  const recentWins = recentNewestFirst.filter(o => o === 'win').length;
+
+  return {
+    total: sorted.length,
+    decided,
+    wins,
+    winRate: rate(wins, decided),
+    averagePvpRank: pvp ? rankSum / pvp : null,
+    currentStreak,
+    longestWinStreak,
+    recentForm: [...recentNewestFirst].reverse(),
+    recentWinRate: rate(recentWins, recentNewestFirst.length),
+    byHero: groupBy(sorted, m => m.heroId, modes),
+    byMode: groupBy(sorted, m => m.mapId, modes),
+    pvpRankCounts,
+    firstTime: sorted.length ? sorted[sorted.length - 1].time : null,
+    lastTime: sorted.length ? sorted[0].time : null,
+  };
+}

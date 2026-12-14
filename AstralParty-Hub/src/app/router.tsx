@@ -7,6 +7,7 @@ import { CharactersPage } from '../pages/player/CharactersPage';
 import { CardsPage } from '../pages/player/CardsPage';
 import { ChipsPage, MapsPage } from '../pages/player/EncyclopediaPage';
 import { MatchesPage } from '../pages/player/MatchesPage';
+import { PersonalStatsPage } from '../pages/workshop-atelier/PersonalStatsPage';
 import { ReplayAnalyzerPage } from '../pages/player/ReplayAnalyzerPage';
 import { isTauriRuntime, routerBasename } from '../shared/runtime';
 import { ModsPage } from '../pages/extensions/ModsPage';
@@ -205,6 +206,10 @@ export const router = createBrowserRouter([
       {
         path: 'stats',
         element: <GameStatsPage />,
+      },
+      {
+        path: 'stats/me',
+        element: isTauriRuntime() ? <Navigate to="/player/matches" replace /> : <PersonalStatsPage />,
       },
       {
         path: 'data',

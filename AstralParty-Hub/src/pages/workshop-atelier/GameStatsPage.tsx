@@ -22,7 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { isPlatformAdmin, usePlatformAccount } from '../../shared/platformAccountClient';
 import { assetUrl, webApiBaseUrl } from '../../shared/runtime';
 import { useAtelierContext } from './AtelierWorkshopLayout';
@@ -648,6 +648,9 @@ export const GameStatsPage: React.FC = () => {
               </span>
             </button>
           )}
+          <Link to="/stats/me" className="gs-refresh-btn" style={{ textDecoration: 'none' }}>
+            <span>我的战绩分析 →</span>
+          </Link>
           <button
             type="button"
             className="gs-refresh-btn"

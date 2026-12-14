@@ -14,6 +14,7 @@ import { GameImage, LibraryHeader, LibraryModal, LibraryStats, useGameLibrary } 
 import type { LibraryState } from './LibraryUI';
 import './matches.css';
 import {ReplayCodePlayer} from './ReplayCodePlayer';
+import { PersonalStatsPanel } from './PersonalStatsPanel';
 
 const errorMessage = (e: unknown) => typeof e === 'object' && e && 'message' in e ? String(e.message) : String(e);
 const metric = (v: number | null | undefined) => v == null ? '—' : v.toLocaleString('zh-CN');
@@ -136,6 +137,7 @@ export function MatchesPage() {
     <ReplayCodePlayer state={state}/>
     <LibraryStats items={[{label:'已保存对局',value:records?.length ?? '待同步'},{label:'胜利次数 / 胜率',value:summary.winRate!=null ? `${summary.wins} / ${Math.round(summary.winRate)}%` : '—'},{label:'平均名次（PVP）',value:summary.averagePvpRank?.toFixed(2) ?? '—'},{label:'已保存单场详情',value:records ? `${records.filter(m=>m.detailAvailable).length} / ${records.length}` : '—'}]} />
     <div className="match-source-note">点击对局查看详情。PVE 显示胜负，平均名次仅统计 PVP；胜率按已知结果计算。历史记录和结算按账号保存，未提供的指标显示“—”。星枢评分规则可在详情中查看，也可直接前往 <Link to="/player/replay">深度回放解析</Link> 复盘完整对局。</div>
+    <PersonalStatsPanel records={records} sourceNote={state.isCloud || !isTauriRuntime() ? '云端账号已保存的战绩' : '本账号已保存的战绩'} />
     <div className="library-filters"><select aria-label="战绩筛选" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}><option value="all">全部结果</option><option value="win">仅胜利</option></select><select aria-label="对局模式筛选" value={mode} onChange={e=>{setMode(e.target.value);setPage(0);}}><option value="all">全部模式</option>{[...new Set(records?.map(m=>m.mapId))].map(id=><option key={id} value={id}>{matchModeName(id,gameCatalog.modes)}</option>)}</select><span>{visible.length} 场</span></div>
     <div className="match-record-list">{visible.slice(safePage*20,(safePage+1)*20).map(m=>{
       const result=matchResult(m.rank,m.mapId,gameCatalog.modes);
