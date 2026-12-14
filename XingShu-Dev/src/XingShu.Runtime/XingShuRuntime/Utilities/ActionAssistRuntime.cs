@@ -446,7 +446,9 @@ namespace XingShuRuntime.Utilities
             }
             catch { }
 
-            int extraMove = self.Property != null ? self.Property.ExtraMovePoint : 0;
+            // Remote dice (selectType == 0: "作为下次移动的最终点数") and skill fixed-point dice (selectType == 1)
+            // set the exact final step count and do NOT add ExtraMovePoint.
+            int extraMove = 0;
             Camera cam = ResolveBoardCamera();
 
             Func<int, MoveTileInfo> tileResolver = nodeId =>
