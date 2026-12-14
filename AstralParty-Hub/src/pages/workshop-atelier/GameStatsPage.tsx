@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowDown,
@@ -301,6 +301,33 @@ function chipTagLabel(tag: string): string {
 
 const statsCache = new Map<string, MatchStatsPayload>();
 
+/** 选中某张地图时，结算收录少于这个数就提示「样本较少」 */
+const SMALL_MAP_SAMPLE = 100;
+
+const statsKey = (slot: SlotKey, mode: ModeKey, days: number, arenaId: number) =>
+  `${slot}:${mode}:${days}:${arenaId}`;
+
+async function requestStats(
+  slot: SlotKey,
+  mode: ModeKey,
+  days: number,
+  arenaId: number,
+  forceRefresh = false,
+): Promise<MatchStatsPayload> {
+  const qs = new URLSearchParams({ slot, mode, days: String(days) });
+  // 服务端支持按地图（arenaId）筛选；只统计带地图信息的对局（已解析回放的深度样本）
+  if (arenaId) qs.set('arenaId', String(arenaId));
+  const res = await fetch(`${webApiBaseUrl()}/api/stats/matches?${qs.toString()}`, {
+    cache: forceRefresh ? 'no-cache' : 'default',
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const payload = (await res.json()) as MatchStatsPayload;
+  statsCache.set(statsKey(slot, mode, days, arenaId), payload);
+  return payload;
+}
+
 export const GameStatsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = usePlatformAccount();
@@ -319,6 +346,10 @@ export const GameStatsPage: React.FC = () => {
     const n = Number(searchParams.get('days') || '0');
     return n === 7 || n === 30 || n === 90 ? n : 0;
   })();
+  const initialArena = ((): number => {
+    const n = Number(searchParams.get('map') || '0');
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  })();
   const initialTab = ((): ViewTab => {
     const raw = (searchParams.get('tab') || 'heroes').toLowerCase();
     return raw === 'slots' || raw === 'meta' || raw === 'synergy' ? raw : 'heroes';
@@ -327,6 +358,7 @@ export const GameStatsPage: React.FC = () => {
   const [slot, setSlot] = useState<SlotKey>(initialSlot);
   const [mode, setMode] = useState<ModeKey>(initialMode);
   const [days, setDays] = useState<number>(initialDays);
+  const [arenaId, setArenaId] = useState<number>(initialArena);
   const [viewTab, setViewTab] = useState<ViewTab>(initialTab);
   const [minFilterMode, setMinFilterMode] = useState<'recommended' | 'all' | '100'>('all');
   const [query, setQuery] = useState('');
@@ -340,7 +372,13 @@ export const GameStatsPage: React.FC = () => {
   const [synSort, setSynSort] = useState<'matches' | 'winRate'>('matches');
   const [activeTrendIdx, setActiveTrendIdx] = useState<number | null>(null);
 
-  const cacheKey = `${slot}:${mode}:${days}`;
+  const cacheKey = statsKey(slot, mode, days, arenaId);
+  // 地图下拉框的选项来自「不筛地图」的那份数据（筛了地图后，返回的地图列表只剩一张）
+  const baseKey = statsKey(slot, mode, days, 0);
+  const [mapOptions, setMapOptions] = useState<{ key: string; maps: MapStatRow[] } | null>(() => {
+    const base = statsCache.get(baseKey);
+    return base ? { key: baseKey, maps: base.maps } : null;
+  });
   const [data, setData] = useState<MatchStatsPayload | null>(() => statsCache.get(cacheKey) || null);
   const [loading, setLoading] = useState<boolean>(() => !statsCache.has(cacheKey));
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -354,16 +392,22 @@ export const GameStatsPage: React.FC = () => {
     if (slot !== 'all') next.set('slot', slot);
     if (mode !== 'all') next.set('mode', mode);
     if (days !== 0) next.set('days', String(days));
+    if (arenaId !== 0) next.set('map', String(arenaId));
     if (viewTab !== 'heroes') next.set('tab', viewTab);
     setSearchParams(next, { replace: true });
-  }, [slot, mode, days, viewTab, setSearchParams]);
+  }, [slot, mode, days, arenaId, viewTab, setSearchParams]);
+
+  // 最近一次请求的筛选条件；快速切换筛选时，只采用最后一次请求的结果
+  const latestStatsKey = useRef(cacheKey);
 
   const fetchStats = useCallback(
     async (forceRefresh = false) => {
-      const key = `${slot}:${mode}:${days}`;
+      const key = statsKey(slot, mode, days, arenaId);
+      latestStatsKey.current = key;
       const cached = !forceRefresh ? statsCache.get(key) : undefined;
       if (cached) {
         setData(cached);
+        if (arenaId === 0) setMapOptions({ key, maps: cached.maps });
         setLoading(false);
         setError(null);
       } else if (!data) {
@@ -373,35 +417,64 @@ export const GameStatsPage: React.FC = () => {
       }
 
       try {
-        const base = webApiBaseUrl();
-        const qs = new URLSearchParams({
-          slot,
-          mode,
-          days: String(days),
-        });
-        const res = await fetch(`${base}/api/stats/matches?${qs.toString()}`, {
-          cache: forceRefresh ? 'no-cache' : 'default',
-        });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const payload = (await res.json()) as MatchStatsPayload;
-        statsCache.set(key, payload);
+        const payload = await requestStats(slot, mode, days, arenaId, forceRefresh);
+        // 已经切到别的筛选了：结果仍会进缓存，但不再显示
+        if (latestStatsKey.current !== key) return;
         setData(payload);
+        if (arenaId === 0) setMapOptions({ key, maps: payload.maps });
         setError(null);
       } catch (err) {
+        if (latestStatsKey.current !== key) return;
         setError(err instanceof Error ? err.message : '数据加载失败，请稍后重试');
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (latestStatsKey.current === key) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [slot, mode, days],
+    [slot, mode, days, arenaId],
   );
 
   useEffect(() => {
     void fetchStats(false);
   }, [fetchStats]);
+
+  // 已选地图时，另外取一份「不筛地图」的数据，用来填地图下拉框
+  useEffect(() => {
+    if (arenaId === 0 || mapOptions?.key === baseKey) return;
+    const cached = statsCache.get(baseKey);
+    if (cached) {
+      setMapOptions({ key: baseKey, maps: cached.maps });
+      return;
+    }
+    let cancelled = false;
+    requestStats(slot, mode, days, 0)
+      .then((payload) => {
+        if (!cancelled) setMapOptions({ key: baseKey, maps: payload.maps });
+      })
+      .catch(() => {
+        // 下拉框拿不到选项时只影响切换地图，主数据的错误由 fetchStats 负责展示
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [arenaId, baseKey, mapOptions?.key, slot, mode, days]);
+
+  // 有结算收录的地图才能筛选，按场次从多到少排
+  const selectableMaps = useMemo(
+    () =>
+      mapOptions?.key === baseKey
+        ? mapOptions.maps.filter((m) => m.matchCount > 0).sort((a, b) => b.matchCount - a.matchCount)
+        : [],
+    [mapOptions, baseKey],
+  );
+  const selectedMap = selectableMaps.find((m) => m.arenaId === arenaId) ?? null;
+
+  // 换了模式或时间后，原来选的地图在新范围里没有对局，就退回「全部地图」
+  useEffect(() => {
+    if (arenaId !== 0 && mapOptions?.key === baseKey && !selectedMap) setArenaId(0);
+  }, [arenaId, mapOptions?.key, baseKey, selectedMap]);
 
   const effectiveMinMatches = useMemo(() => {
     if (!data) return 0;
@@ -510,7 +583,8 @@ export const GameStatsPage: React.FC = () => {
     setExportingImage(true);
     setExportNotice(null);
     try {
-      const modeLabel = mode === 'coop' ? '合作挑战' : mode === 'pvp' ? '标准 PVP' : '全部模式';
+      const baseModeLabel = mode === 'coop' ? '合作挑战' : mode === 'pvp' ? '标准 PVP' : '全部模式';
+      const modeLabel = arenaId !== 0 ? `${baseModeLabel} · ${selectedMap?.name ?? `地图 #${arenaId}`}` : baseModeLabel;
       const daysLabel = days === 0 ? '全部时期' : `近 ${days} 天`;
       const dateSpan =
         data.overview.earliestMatchAt && data.overview.latestMatchAt
@@ -552,7 +626,7 @@ export const GameStatsPage: React.FC = () => {
     } finally {
       setExportingImage(false);
     }
-  }, [isAdmin, data, exportingImage, mode, days, slotMeta, sortKey, sortDir, theme, allSortedHeroes]);
+  }, [isAdmin, data, exportingImage, mode, days, arenaId, selectedMap, slotMeta, sortKey, sortDir, theme, allSortedHeroes]);
 
   const renderSortIcon = (key: SortKey) => {
     if (sortKey !== key) return <ArrowUpDown size={11} style={{ opacity: 0.4 }} />;
@@ -783,6 +857,22 @@ export const GameStatsPage: React.FC = () => {
 
             <select
               className="gs-select"
+              aria-label="地图筛选"
+              value={arenaId}
+              onChange={(e) => setArenaId(Number(e.target.value))}
+              disabled={selectableMaps.length === 0 && arenaId === 0}
+            >
+              <option value={0}>全部地图</option>
+              {arenaId !== 0 && !selectedMap && <option value={arenaId}>地图 #{arenaId}</option>}
+              {selectableMaps.map((m) => (
+                <option key={m.arenaId} value={m.arenaId}>
+                  {m.name} ({fmtInt(m.matchCount)})
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="gs-select"
               aria-label="最小出场门槛"
               value={minFilterMode}
               onChange={(e) => setMinFilterMode(e.target.value as 'recommended' | 'all' | '100')}
@@ -816,6 +906,22 @@ export const GameStatsPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {arenaId !== 0 && (
+          <div className="gs-map-scope" role="status">
+            <MapPin size={14} />
+            <span>
+              当前只统计「{selectedMap?.name ?? `地图 #${arenaId}`}」
+              {ov && <>：{fmtInt(ov.uniqueMatches)} 局</>}。只有已解析回放的对局才知道地图，所以这里的数据只来自这部分对局。
+              {ov && ov.uniqueMatches < SMALL_MAP_SAMPLE && (
+                <strong className="gs-map-scope-warn"> 样本较少，结果仅供参考。</strong>
+              )}
+            </span>
+            <button type="button" className="gs-map-scope-clear" onClick={() => setArenaId(0)}>
+              查看全部地图
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Primary View Tabs */}
@@ -1411,6 +1517,18 @@ export const GameStatsPage: React.FC = () => {
                         <span className="gs-muted" style={{ fontSize: 12, marginLeft: 8 }}>
                           #{m.arenaId}
                         </span>
+                        {arenaId === 0 && m.matchCount > 0 && (
+                          <button
+                            type="button"
+                            className="gs-map-focus-btn"
+                            onClick={() => {
+                              setArenaId(m.arenaId);
+                              setViewTab('heroes');
+                            }}
+                          >
+                            看这张图的角色排行
+                          </button>
+                        )}
                       </div>
                       <strong>
                         {fmtInt(m.totalCount)} 局 <span className="gs-muted">({fmtPct(m.shareRate, 1)})</span>
