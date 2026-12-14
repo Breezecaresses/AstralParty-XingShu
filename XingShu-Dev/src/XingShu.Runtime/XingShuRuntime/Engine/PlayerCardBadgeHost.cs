@@ -1,0 +1,449 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using FairyGUI;
+using GameLogic;
+using Tools;
+using UI;
+using UnityEngine;
+using XingShu.Runtime;
+
+namespace XingShuRuntime.Engine
+{
+    /// <summary>
+    /// Engine-level composable badge host for RoomWait (<see cref="UIRoomPlayer_Com_PlayerLabel"/>),
+    /// HeroSelect (<see cref="UIRoomHero_Com_Player"/>), and Battle (<see cref="UIBattleInfo_Button_PlayerInfo"/>)
+    /// player cards plus room-top summary banners.
+    /// Allows <c>party-detector</c>, <c>credit-guard</c>, and third-party plugins to mount badges
+    /// independently without colliding with each other.
+    /// </summary>
+    public sealed class PlayerCardBadgeHost : MonoBehaviour
+    {
+        private const string CardBadgePrefix = "XINGSHU_CardBadge_";
+        private const string RoomBannerPrefix = "XINGSHU_RoomBanner_";
+
+        private sealed class CardProviderEntry
+        {
+            public string Id;
+            public int Order;
+            public PlayerCardBadgeProvider Provider;
+        }
+
+        private sealed class BannerProviderEntry
+        {
+            public string Id;
+            public int Order;
+            public RoomBannerProvider Provider;
+        }
+
+        private sealed class PillVisual
+        {
+            public GComponent Host;
+            public GComponent Root;
+            public GGraph Bg;
+            public GTextField Txt;
+            public string LastKey;
+        }
+
+        private static readonly FieldInfo HeroPlayerDataField =
+            typeof(UIRoomHero_Com_Player).GetField("playerData", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        private static readonly object SyncRoot = new object();
+        private static readonly List<CardProviderEntry> CardProviders = new List<CardProviderEntry>();
+        private static readonly List<BannerProviderEntry> BannerProviders = new List<BannerProviderEntry>();
+        private static PlayerCardBadgeHost _instance;
+
+        private readonly Dictionary<string, PillVisual> _cardVisuals = new Dictionary<string, PillVisual>(StringComparer.Ordinal);
+        private readonly Dictionary<string, PillVisual> _bannerVisuals = new Dictionary<string, PillVisual>(StringComparer.Ordinal);
+        private readonly HashSet<string> _seenCards = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _seenBanners = new HashSet<string>(StringComparer.Ordinal);
+        private readonly List<string> _removeKeys = new List<string>();
+        private float _nextTick;
+
+        public static void RegisterCardProvider(string providerId, int order, PlayerCardBadgeProvider provider)
+        {
+            if (string.IsNullOrEmpty(providerId) || provider == null) return;
+            lock (SyncRoot)
+            {
+                for (int i = CardProviders.Count - 1; i >= 0; i--)
+                {
+                    if (string.Equals(CardProviders[i].Id, providerId, StringComparison.OrdinalIgnoreCase))
+                        CardProviders.RemoveAt(i);
+                }
+                CardProviders.Add(new CardProviderEntry { Id = providerId, Order = order, Provider = provider });
+                CardProviders.Sort((a, b) =>
+                {
+                    int c = a.Order.CompareTo(b.Order);
+                    return c != 0 ? c : string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
+                });
+            }
+            EnsureMounted();
+        }
+
+        public static void UnregisterCardProvider(string providerId)
+        {
+            if (string.IsNullOrEmpty(providerId)) return;
+            lock (SyncRoot)
+            {
+                for (int i = CardProviders.Count - 1; i >= 0; i--)
+                {
+                    if (string.Equals(CardProviders[i].Id, providerId, StringComparison.OrdinalIgnoreCase))
+                        CardProviders.RemoveAt(i);
+                }
+            }
+        }
+
+        public static void RegisterBannerProvider(string providerId, int order, RoomBannerProvider provider)
+        {
+            if (string.IsNullOrEmpty(providerId) || provider == null) return;
+            lock (SyncRoot)
+            {
+                for (int i = BannerProviders.Count - 1; i >= 0; i--)
+                {
+                    if (string.Equals(BannerProviders[i].Id, providerId, StringComparison.OrdinalIgnoreCase))
+                        BannerProviders.RemoveAt(i);
+                }
+                BannerProviders.Add(new BannerProviderEntry { Id = providerId, Order = order, Provider = provider });
+                BannerProviders.Sort((a, b) =>
+                {
+                    int c = a.Order.CompareTo(b.Order);
+                    return c != 0 ? c : string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
+                });
+            }
+            EnsureMounted();
+        }
+
+        public static void UnregisterBannerProvider(string providerId)
+        {
+            if (string.IsNullOrEmpty(providerId)) return;
+            lock (SyncRoot)
+            {
+                for (int i = BannerProviders.Count - 1; i >= 0; i--)
+                {
+                    if (string.Equals(BannerProviders[i].Id, providerId, StringComparison.OrdinalIgnoreCase))
+                        BannerProviders.RemoveAt(i);
+                }
+            }
+        }
+
+        private static void EnsureMounted()
+        {
+            if (_instance != null) return;
+            try
+            {
+                GameObject host = XSRuntimeBridge.GetCanonicalHostObject();
+                if (host != null && host.GetComponent<PlayerCardBadgeHost>() == null)
+                {
+                    _instance = host.AddComponent<PlayerCardBadgeHost>();
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void Awake()
+        {
+            if (_instance != null && _instance != this)
+            {
+                Destroy(this);
+                return;
+            }
+            _instance = this;
+        }
+
+        private void OnDestroy()
+        {
+            DisposeAll(_cardVisuals);
+            DisposeAll(_bannerVisuals);
+            if (_instance == this) _instance = null;
+        }
+
+        private void Update()
+        {
+            if (Time.unscaledTime < _nextTick) return;
+            _nextTick = Time.unscaledTime + 0.18f;
+
+            CardProviderEntry[] cardSnap;
+            BannerProviderEntry[] bannerSnap;
+            lock (SyncRoot)
+            {
+                cardSnap = CardProviders.ToArray();
+                bannerSnap = BannerProviders.ToArray();
+            }
+
+            if (cardSnap.Length == 0 && bannerSnap.Length == 0)
+            {
+                if (_cardVisuals.Count > 0) DisposeAll(_cardVisuals);
+                if (_bannerVisuals.Count > 0) DisposeAll(_bannerVisuals);
+                return;
+            }
+
+            _seenCards.Clear();
+            _seenBanners.Clear();
+
+            try
+            {
+                GComponent bannerHost = null;
+                PlayerCardScene? bannerScene = null;
+
+                if (SimpleSingletonProvider<UIManager>.hasInstance && SimpleSingletonProvider<UIManager>.inst != null)
+                {
+                    object current = SimpleSingletonProvider<UIManager>.inst.currentPanel;
+                    if (current is RoomWaitPanel waitPanel && waitPanel.UIObject != null && !waitPanel.UIObject.isDisposed)
+                    {
+                        bannerHost = waitPanel.UIObject;
+                        bannerScene = PlayerCardScene.RoomWait;
+                        UICom_RoomPlayer comPlayer = waitPanel.UIObject.com_Player as UICom_RoomPlayer;
+                        if (comPlayer != null && comPlayer.list_playerWait != null && !comPlayer.list_playerWait.isDisposed)
+                        {
+                            GList list = comPlayer.list_playerWait;
+                            for (int i = 0; i < list.numChildren; i++)
+                            {
+                                UIRoomPlayer_Com_PlayerLabel card = list.GetChildAt(i) as UIRoomPlayer_Com_PlayerLabel;
+                                if (card == null || card.isDisposed || !card.visible || card.playerInfo == null || card.playerInfo.Id <= 0) continue;
+                                RenderCardStack(card, card.playerInfo.Id, PlayerCardScene.RoomWait, cardSnap);
+                            }
+                        }
+                    }
+                    else if (current is RoomHeroPanel heroPanel && heroPanel.UIObject != null && !heroPanel.UIObject.isDisposed)
+                    {
+                        bannerHost = heroPanel.UIObject;
+                        bannerScene = PlayerCardScene.HeroSelect;
+                        UIRoomHeroPanel ui = heroPanel.UIObject;
+                        UIRoomHero_Com_Player[] slots = { ui.com_player_1, ui.com_player_2, ui.com_player_3, ui.com_player_4 };
+                        for (int i = 0; i < slots.Length; i++)
+                        {
+                            UIRoomHero_Com_Player card = slots[i];
+                            if (card == null || card.isDisposed || !card.visible) continue;
+                            RoomPlayer rp = HeroPlayerDataField != null ? HeroPlayerDataField.GetValue(card) as RoomPlayer : null;
+                            if (rp == null || rp.Id <= 0) continue;
+                            RenderCardStack(card, rp.Id, PlayerCardScene.HeroSelect, cardSnap);
+                        }
+                    }
+                }
+
+                // In-Battle player cards (compact top-right tag on each hero portrait frame)
+                if (cardSnap.Length > 0 && SimpleSingletonProvider<GameLogicManager>.hasInstance)
+                {
+                    BattleLogic battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
+                    UIBattleInfoPanel bUi = battle?.battleInfo?.UIObject;
+                    if (bUi != null && !bUi.isDisposed && bUi.visible &&
+                        bUi.com_BattlePlayer != null && bUi.com_BattlePlayer.com_Container != null)
+                    {
+                        UIBattleInfo_Com_PlayerContainer cont = bUi.com_BattlePlayer.com_Container;
+                        UIBattleInfo_Button_PlayerInfo[] frames = { cont.com_Player_1, cont.com_Player_2, cont.com_Player_3, cont.com_Player_4 };
+                        for (int i = 0; i < frames.Length; i++)
+                        {
+                            UIBattleInfo_Button_PlayerInfo card = frames[i];
+                            if (card == null || card.isDisposed || !card.visible || card.PlayerData == null || card.PlayerData.player == null) continue;
+                            long pid = card.PlayerData.player.Id;
+                            if (pid <= 0) continue;
+                            RenderCardStack(card, pid, PlayerCardScene.Battle, cardSnap);
+                        }
+                    }
+                }
+
+                if (bannerHost != null && bannerScene.HasValue && bannerSnap.Length > 0)
+                {
+                    RenderBannerStack(bannerHost, bannerScene.Value, bannerSnap);
+                }
+            }
+            catch
+            {
+            }
+
+            CleanupUnseen(_cardVisuals, _seenCards);
+            CleanupUnseen(_bannerVisuals, _seenBanners);
+        }
+
+        private void RenderCardStack(GComponent card, long playerId, PlayerCardScene scene, CardProviderEntry[] providers)
+        {
+            float stackOffsetY = scene == PlayerCardScene.Battle ? 4f : 8f;
+            float cardW = Math.Max(80f, card.width);
+            int fontSize = scene == PlayerCardScene.Battle ? 13 : 15;
+            float pillH = scene == PlayerCardScene.Battle ? 22f : 26f;
+
+            for (int i = 0; i < providers.Length; i++)
+            {
+                PlayerCardBadgeSpec spec = null;
+                try
+                {
+                    spec = providers[i].Provider(playerId, scene);
+                }
+                catch
+                {
+                    spec = null;
+                }
+                if (spec == null || string.IsNullOrEmpty(spec.Text)) continue;
+
+                string key = providers[i].Id + "|" + (int)scene + "|" + card.id;
+                _seenCards.Add(key);
+
+                PillVisual vis = EnsureVisual(_cardVisuals, key, card, CardBadgePrefix + providers[i].Id, fontSize);
+                ApplyPillStyle(vis, spec.Text, spec.BackgroundColor, spec.BorderColor, spec.TextColor, pillH, fontSize, scene == PlayerCardScene.Battle ? 10f : 16f);
+
+                // Right-aligned on RoomWait / HeroSelect so it never overlaps CreditGuard's top-left pill.
+                // On Battle portraits, place neatly at top-right inside the card frame.
+                float x = scene == PlayerCardScene.Battle
+                    ? Math.Max(4f, cardW - vis.Root.width - 6f)
+                    : Math.Max(8f, cardW - vis.Root.width - 10f);
+                vis.Root.SetXY(x, stackOffsetY);
+                if (card.numChildren > 0 && card.GetChildIndex(vis.Root) < card.numChildren - 1)
+                {
+                    card.SetChildIndex(vis.Root, card.numChildren - 1);
+                }
+                stackOffsetY += pillH + 4f;
+            }
+        }
+
+        private void RenderBannerStack(GComponent panelUi, PlayerCardScene scene, BannerProviderEntry[] providers)
+        {
+            // Anchor below CreditGuard's warning banner if one is visible.
+            float y = 76f;
+            try
+            {
+                GObject creditWarn = panelUi.GetChild("XINGSHU_RoomLowCreditBanner");
+                if (creditWarn != null && !creditWarn.isDisposed && creditWarn.visible)
+                {
+                    y = Math.Max(y, creditWarn.y + creditWarn.height + 6f);
+                }
+            }
+            catch { }
+
+            float panelW = Math.Max(640f, panelUi.width);
+            for (int i = 0; i < providers.Length; i++)
+            {
+                RoomBannerSpec spec = null;
+                try
+                {
+                    spec = providers[i].Provider(scene);
+                }
+                catch
+                {
+                    spec = null;
+                }
+                if (spec == null || string.IsNullOrEmpty(spec.Text)) continue;
+
+                string key = providers[i].Id + "|" + (int)scene + "|" + panelUi.id;
+                _seenBanners.Add(key);
+
+                PillVisual vis = EnsureVisual(_bannerVisuals, key, panelUi, RoomBannerPrefix + providers[i].Id, 16);
+                ApplyPillStyle(vis, spec.Text, spec.BackgroundColor, spec.BorderColor, spec.TextColor, 32f, 16, 26f);
+
+                float x = Math.Max(16f, (panelW - vis.Root.width) * 0.5f);
+                vis.Root.SetXY(x, y);
+                if (panelUi.numChildren > 0 && panelUi.GetChildIndex(vis.Root) < panelUi.numChildren - 1)
+                {
+                    panelUi.SetChildIndex(vis.Root, panelUi.numChildren - 1);
+                }
+                y += 38f;
+            }
+        }
+
+        private static PillVisual EnsureVisual(Dictionary<string, PillVisual> map, string key, GComponent host, string childName, int fontSize)
+        {
+            PillVisual vis;
+            if (!map.TryGetValue(key, out vis) || vis.Root == null || vis.Root.isDisposed || vis.Host != host || vis.Root.parent != host)
+            {
+                if (vis != null) DisposePill(vis);
+                vis = new PillVisual { Host = host };
+                vis.Root = new GComponent
+                {
+                    name = childName,
+                    touchable = false,
+                    opaque = false,
+                };
+                vis.Bg = new GGraph { touchable = false };
+                vis.Txt = new GTextField
+                {
+                    touchable = false,
+                    autoSize = AutoSizeType.Both,
+                    singleLine = true,
+                    UBBEnabled = true,
+                    stroke = 1f,
+                    strokeColor = new Color(0f, 0f, 0f, 0.72f),
+                };
+                TextFormat fmt = vis.Txt.textFormat;
+                fmt.size = fontSize;
+                fmt.bold = true;
+                fmt.color = Color.white;
+                vis.Txt.textFormat = fmt;
+                vis.Root.AddChild(vis.Bg);
+                vis.Root.AddChild(vis.Txt);
+                host.AddChild(vis.Root);
+                map[key] = vis;
+            }
+            return vis;
+        }
+
+        private static void ApplyPillStyle(
+            PillVisual vis,
+            string text,
+            Color bg,
+            Color border,
+            Color textColor,
+            float height,
+            int fontSize,
+            float horizPad)
+        {
+            string sig = text + "|" + bg.GetHashCode() + "|" + border.GetHashCode() + "|" + textColor.GetHashCode() + "|" + fontSize;
+            if (string.Equals(vis.LastKey, sig, StringComparison.Ordinal)) return;
+            vis.LastKey = sig;
+
+            TextFormat fmt = vis.Txt.textFormat;
+            fmt.size = fontSize;
+            fmt.color = textColor;
+            fmt.bold = true;
+            vis.Txt.textFormat = fmt;
+            vis.Txt.text = text;
+
+            float w = Math.Max(48f, vis.Txt.width + horizPad);
+            vis.Root.SetSize(w, height);
+            vis.Bg.DrawRoundRect(w, height, bg, new[] { height * 0.45f, height * 0.45f, height * 0.45f, height * 0.45f });
+            vis.Bg.DrawRect(w, height, 1, border, bg);
+            vis.Bg.SetXY(0f, 0f);
+            vis.Txt.SetXY((w - vis.Txt.width) * 0.5f, Math.Max(0f, (height - vis.Txt.height) * 0.5f));
+        }
+
+        private void CleanupUnseen(Dictionary<string, PillVisual> map, HashSet<string> seen)
+        {
+            _removeKeys.Clear();
+            foreach (var kv in map)
+            {
+                if (!seen.Contains(kv.Key) || kv.Value == null || kv.Value.Host == null || kv.Value.Host.isDisposed)
+                {
+                    _removeKeys.Add(kv.Key);
+                }
+            }
+            for (int i = 0; i < _removeKeys.Count; i++)
+            {
+                string k = _removeKeys[i];
+                if (map.TryGetValue(k, out PillVisual vis))
+                {
+                    DisposePill(vis);
+                    map.Remove(k);
+                }
+            }
+        }
+
+        private static void DisposeAll(Dictionary<string, PillVisual> map)
+        {
+            foreach (var kv in map)
+            {
+                DisposePill(kv.Value);
+            }
+            map.Clear();
+        }
+
+        private static void DisposePill(PillVisual vis)
+        {
+            if (vis == null) return;
+            try
+            {
+                if (vis.Root != null && !vis.Root.isDisposed) vis.Root.Dispose();
+            }
+            catch { }
+        }
+    }
+}

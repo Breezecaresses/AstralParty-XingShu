@@ -5,76 +5,193 @@ using UnityEngine;
 
 namespace XingShuRuntime.Core
 {
-    // The launcher build enables only explicitly installed first-party modules.
-    // Package files select a known feature, never an assembly or executable path.
+    /// <summary>
+    /// Strict allowlist module registry for the independent XingShu Core Engine.
+    /// In modular builds (<c>XINGSHU_MODULAR_LAUNCHER</c>):
+    /// - Core engine infrastructure types are explicitly allowlisted and contain ZERO gameplay overlays.
+    /// - Every gameplay / QoL module MUST be declared in <c>launcherModules.json</c> and activated by its
+    ///   own <c>xingshu/plugins/xingshu.launcher.&lt;id&gt;.module</c> file.
+    /// - Unmapped types NEVER leak into the core engine (<c>CanLoad</c> returns <c>false</c>).
+    /// </summary>
     internal static class LauncherModules
     {
+        internal const string MigrationV2Marker = ".migrated-modular-v3";
+
+        internal static readonly HashSet<string> CoreInfrastructureTypes = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "XingShuRuntimeHost",
+            "RuntimeCompatibilityHost",
+            "XingShuSceneWatcher",
+            "XingShuCentralInputManager",
+            "CharacterAnimProbe",
+            "StarEngineDataService",
+            "DiagnosticProbeHost",
+            "MatchProtocolObserver",
+            "XingShuUICenter",
+            "AssistBallGUI",
+            "LoseCardHitboxGuard",
+            "UtilityRuntime",
+            "XingShuPluginEngine",
+            "MonsterHeadBadgeHost",
+            "PlayerCardBadgeHost",
+        };
+
+        private sealed class LegacyMigrationRule
+        {
+            internal readonly string SourceId;
+            internal readonly bool DeleteSource;
+            internal readonly string[] Targets;
+
+            internal LegacyMigrationRule(string sourceId, bool deleteSource, string[] targets)
+            {
+                SourceId = sourceId;
+                DeleteSource = deleteSource;
+                Targets = targets;
+            }
+        }
+
+        /// <summary>
+        /// One-time migration rules from older composite bundles into granular standalone mods.
+        /// Composite source IDs with <c>deleteSource=true</c> are removed after splitting so users can
+        /// freely toggle/uninstall each split mod individually.
+        /// </summary>
+        private static readonly LegacyMigrationRule[] LegacySplitMigrations =
+        {
+            new LegacyMigrationRule("monster-action", true, new[] { "monster-route", "monster-status", "event-spawn-preview" }),
+            new LegacyMigrationRule("auto-social", true, new[] { "auto-thanks", "auto-praise", "auto-screenshot", "color-nickname" }),
+            new LegacyMigrationRule("monster-targeting", true, new[] { "monster-route" }),
+            new LegacyMigrationRule("monster-cooldown", true, new[] { "monster-status" }),
+            new LegacyMigrationRule("monster-skill-cd", true, new[] { "monster-status" }),
+            new LegacyMigrationRule("thinking-time", true, new[] { "game-speed" }),
+            new LegacyMigrationRule("battle-card-points", true, new[] { "combat-card-points" }),
+            new LegacyMigrationRule("quick-thanks", true, new[] { "auto-thanks" }),
+            new LegacyMigrationRule("avatar-praise", true, new[] { "auto-praise" }),
+            new LegacyMigrationRule("settlement-capture", true, new[] { "auto-screenshot" }),
+            new LegacyMigrationRule("star-coin-shop", true, new[] { "lazy-helper" }),
+            new LegacyMigrationRule("custom-lobby-bg", true, new[] { "lobby-background" }),
+            new LegacyMigrationRule("defense-hint", false, new[] { "combat-card-points" }),
+            new LegacyMigrationRule("battle-stats", false, new[] { "shop-tracker", "chip-tracker" }),
+            new LegacyMigrationRule("megath-damage", false, new[] { "skill-choice-showcase" }),
+        };
+
         internal static bool CanLoad(string typeName)
         {
+            if (string.IsNullOrEmpty(typeName)) return false;
+            if (CoreInfrastructureTypes.Contains(typeName)) return true;
 #if XINGSHU_MODULAR_LAUNCHER
-            if (_optionalTypes == null) Load();
-            return !_optionalTypes.Contains(typeName) || _enabledTypes.Contains(typeName);
+            EnsureLoaded();
+            return _enabledTypes.Contains(typeName);
 #else
             return true;
 #endif
         }
 
+        internal static bool IsModuleActive(string moduleId)
+        {
+            if (string.IsNullOrEmpty(moduleId)) return false;
 #if XINGSHU_MODULAR_LAUNCHER
-        private static readonly string[][] LegacyModuleAliases =
-        {
-            new[] { "monster-targeting", "monster-action" },
-            new[] { "monster-cooldown", "monster-action" },
-            new[] { "battle-card-points", "defense-hint" },
-            new[] { "quick-thanks", "auto-social" },
-            new[] { "avatar-praise", "auto-social" },
-            new[] { "star-coin-shop", "lazy-helper" },
-            new[] { "settlement-capture", "auto-social" },
-        };
-
-        private static HashSet<string> _optionalTypes;
-        private static HashSet<string> _enabledTypes;
-
-        private static void Load()
-        {
-            var optional = new HashSet<string>(StringComparer.Ordinal);
-            var enabled = new HashSet<string>(StringComparer.Ordinal);
-#if XINGSHU_ANDROID_PREVIEW
-            var gameRoot = Application.persistentDataPath;
+            EnsureLoaded();
+            return _enabledModuleIds.Contains(moduleId);
 #else
-            var gameRoot = Path.GetDirectoryName(Application.dataPath);
+            return true;
 #endif
-            var directory = Path.Combine(gameRoot ?? "", "xingshu/plugins");
-            foreach (string[] module in LauncherModuleCatalog.Modules)
-            {
-                bool active = IsModuleOrLegacyInstalled(directory, module[0]);
-                for (int index = 1; index < module.Length; index++)
-                {
-                    optional.Add(module[index]);
-                    if (active) enabled.Add(module[index]);
-                }
-            }
-            _enabledTypes = enabled;
-            _optionalTypes = optional;
         }
 
-        private static bool IsModuleOrLegacyInstalled(string directory, string canonicalId)
+        internal static string[] GetActiveModuleIds()
         {
-            if (Installed(directory, canonicalId)) return true;
-            foreach (string[] pair in LegacyModuleAliases)
-            {
-                if (pair.Length >= 2 && string.Equals(pair[1], canonicalId, StringComparison.Ordinal) &&
-                    Installed(directory, pair[0]))
-                {
-                    return true;
-                }
-            }
-            return false;
+#if XINGSHU_MODULAR_LAUNCHER
+            EnsureLoaded();
+            var list = new List<string>(_enabledModuleIds);
+            list.Sort(StringComparer.Ordinal);
+            return list.ToArray();
+#else
+            return Array.Empty<string>();
+#endif
         }
 
-        private static bool Installed(string directory, string id)
+        internal static int TotalCatalogModuleCount
+        {
+            get
+            {
+#if XINGSHU_MODULAR_LAUNCHER
+                return LauncherModuleCatalog.Modules.Length;
+#else
+                return 0;
+#endif
+            }
+        }
+
+        internal static string[] GetEnabledModuleTypeNames()
+        {
+#if XINGSHU_MODULAR_LAUNCHER
+            EnsureLoaded();
+            var list = new List<string>(_enabledTypes);
+            list.Sort(StringComparer.Ordinal);
+            return list.ToArray();
+#else
+            return Array.Empty<string>();
+#endif
+        }
+
+        /// <summary>
+        /// Pure, Unity-independent one-time migration helper for unit testing and runtime boot.
+        /// Splits obsolete composite <c>.module</c> markers into individual granular markers once,
+        /// writes <see cref="MigrationV2Marker"/>, and never re-enables mods that the user later uninstalls.
+        /// Fresh bare-engine installs with zero <c>.module</c> files remain at zero modules.
+        /// </summary>
+        internal static int MigrateLegacyDirectory(string directory)
+        {
+            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return 0;
+            string markerPath = Path.Combine(directory, MigrationV2Marker);
+            if (File.Exists(markerPath)) return 0;
+
+            int migratedCount = 0;
+            try
+            {
+                bool anyExistingModule = false;
+                string[] existingFiles = Directory.GetFiles(directory, "xingshu.launcher.*.module");
+                anyExistingModule = existingFiles != null && existingFiles.Length > 0;
+
+                if (anyExistingModule)
+                {
+                    for (int i = 0; i < LegacySplitMigrations.Length; i++)
+                    {
+                        var rule = LegacySplitMigrations[i];
+                        if (!Installed(directory, rule.SourceId)) continue;
+                        for (int t = 0; t < rule.Targets.Length; t++)
+                        {
+                            if (!Installed(directory, rule.Targets[t]))
+                            {
+                                WriteModuleMarker(directory, rule.Targets[t]);
+                                migratedCount++;
+                            }
+                        }
+                        if (rule.DeleteSource)
+                        {
+                            try
+                            {
+                                string oldPath = Path.Combine(directory, "xingshu.launcher." + rule.SourceId + ".module");
+                                if (File.Exists(oldPath)) File.Delete(oldPath);
+                            }
+                            catch { }
+                        }
+                    }
+                }
+
+                // Always seal migration marker if directory already exists so fresh installs stay clean too.
+                File.WriteAllText(markerPath, "migrated-v2\n");
+            }
+            catch
+            {
+            }
+            return migratedCount;
+        }
+
+        internal static bool Installed(string directory, string id)
         {
             try
             {
+                if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(id)) return false;
                 var path = Path.Combine(directory, "xingshu.launcher." + id + ".module");
                 if (!File.Exists(path)) return false;
                 using (var stream = File.OpenRead(path))
@@ -87,6 +204,68 @@ namespace XingShuRuntime.Core
             }
             catch (IOException) { return false; }
             catch (UnauthorizedAccessException) { return false; }
+        }
+
+        private static void WriteModuleMarker(string directory, string id)
+        {
+            try
+            {
+                var path = Path.Combine(directory, "xingshu.launcher." + id + ".module");
+                File.WriteAllText(path, "xingshu-module-v1:" + id + "\n");
+            }
+            catch { }
+        }
+
+#if XINGSHU_MODULAR_LAUNCHER
+        private static HashSet<string> _knownModuleTypes;
+        private static HashSet<string> _enabledTypes;
+        private static HashSet<string> _enabledModuleIds;
+        private static bool _loaded;
+
+        internal static void ResetForTests()
+        {
+            _loaded = false;
+            _knownModuleTypes = null;
+            _enabledTypes = null;
+            _enabledModuleIds = null;
+        }
+
+        internal static void LoadFromDirectory(string directory)
+        {
+            MigrateLegacyDirectory(directory);
+            var known = new HashSet<string>(StringComparer.Ordinal);
+            var enabled = new HashSet<string>(StringComparer.Ordinal);
+            var activeIds = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (string[] module in LauncherModuleCatalog.Modules)
+            {
+                if (module == null || module.Length == 0) continue;
+                string id = module[0];
+                bool active = Installed(directory, id);
+                if (active) activeIds.Add(id);
+                for (int index = 1; index < module.Length; index++)
+                {
+                    known.Add(module[index]);
+                    if (active) enabled.Add(module[index]);
+                }
+            }
+
+            _knownModuleTypes = known;
+            _enabledTypes = enabled;
+            _enabledModuleIds = activeIds;
+            _loaded = true;
+        }
+
+        private static void EnsureLoaded()
+        {
+            if (_loaded) return;
+#if XINGSHU_ANDROID_PREVIEW
+            var gameRoot = Application.persistentDataPath;
+#else
+            var gameRoot = Path.GetDirectoryName(Application.dataPath);
+#endif
+            var directory = Path.Combine(gameRoot ?? "", "xingshu/plugins");
+            LoadFromDirectory(directory);
         }
 #endif
     }

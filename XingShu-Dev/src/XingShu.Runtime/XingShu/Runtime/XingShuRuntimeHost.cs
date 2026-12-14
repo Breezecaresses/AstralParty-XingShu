@@ -25,9 +25,9 @@ namespace XingShu.Runtime
         public const string LogFileName = "xingshu_runtime_lifecycle.log";
         public const string LegacyLogFileName = "xingshu_runtime_lifecycle.log";
 #if XINGSHU_ANDROID_PREVIEW
-        public const string RuntimeVersion = "1.0.0-android-preview8.81";
+        public const string RuntimeVersion = "1.0.0-android-preview8.82";
 #elif XINGSHU_MODULAR_LAUNCHER
-        public const string RuntimeVersion = "1.0.0-game-ui-r8.78";
+        public const string RuntimeVersion = "1.0.0-game-ui-r8.79";
 #else
         public const string RuntimeVersion = "1.0.0-game-ui-r8.62";
 #endif
@@ -69,29 +69,12 @@ namespace XingShu.Runtime
 
             LogLifecycle($"[XingShuRuntimeHost.Initialize] 规范运行时核心初始化完成; Version={RuntimeVersion}, HostName='{gameObject.name}', PID={Context.ProcessId}");
 
-            // 挂载 SpectatorEventInterceptor 并启动生产 LoopbackTcpTransport 与 XingShuBridgeService
+            // 挂载核心 SpectatorEventInterceptor 并启动生产 LoopbackTcpTransport 与 XingShuBridgeService
+            // 所有可选业务 Mod 统一由 UtilityRuntime + LauncherModules 严格白名单挂载，核心宿主不再硬编码任何玩法功能。
             try
             {
                 GameObject targetHost = hostObject != null ? hostObject : gameObject;
                 XingShu.SpectatorTelemetry.SpectatorEventInterceptor.Initialize(targetHost);
-                if (LauncherModules.CanLoad(nameof(XingShuRuntime.MatchPort.SettlementScreenshot)))
-                    XingShuRuntime.MatchPort.SettlementScreenshot.Install(targetHost);
-                if (LauncherModules.CanLoad(nameof(XingShuRuntime.Utilities.CreditGuardRuntime)))
-                    XingShuRuntime.Utilities.CreditGuardRuntime.Install(targetHost);
-                if (LauncherModules.CanLoad("LazyHelperRuntime") || LauncherModules.CanLoad("DailyStarCoinShop"))
-                    XingShuRuntime.Utilities.LazyHelperRuntime.Install(targetHost);
-                if (LauncherModules.CanLoad(nameof(XingShuRuntime.Utilities.HandCardOrganizerRuntime)))
-                    XingShuRuntime.Utilities.HandCardOrganizerRuntime.Install(targetHost);
-                if (LauncherModules.CanLoad(nameof(XingShuRuntime.Utilities.ActionAssistRuntime)))
-                    XingShuRuntime.Utilities.ActionAssistRuntime.Install(targetHost);
-                if (LauncherModules.CanLoad(nameof(XingShuRuntime.Targeting.MonsterTargetRuntime)))
-                    XingShuRuntime.Targeting.EventMonsterSpawnRuntime.Install(targetHost);
-                if (LauncherModules.CanLoad(nameof(XingShuRuntime.Utilities.MegathSkillDamageHint))
-                    || LauncherModules.CanLoad(nameof(XingShuRuntime.Utilities.BattleStatsOverlay)))
-                {
-                    XingShuRuntime.MatchPort.MatchProtocolObserver.Install(targetHost);
-                    XingShuRuntime.Utilities.SelectionShowcaseOverlay.Install(targetHost);
-                }
                 LogLifecycle("[XingShuRuntimeHost.Initialize] SpectatorEventInterceptor 初始化完成");
             }
             catch (Exception ex)
