@@ -147,8 +147,13 @@ namespace XingShuRuntime.UI
         private XingShuActionAssistView _actionAssistView;
         private XingShuKnockbackView _knockbackView;
         private XingShuMonsterActionView _monsterActionView;
+        private XingShuMonsterCooldownView _monsterCooldownView;
+        private XingShuEventSpawnView _eventSpawnView;
         private XingShuCombatPointsView _combatPointsView;
+        private XingShuCombatCardPointsView _combatCardPointsView;
         private XingShuMegathDamageView _megathDamageView;
+        private XingShuSkillChoiceView _skillChoiceView;
+        private XingShuPartyDetectorView _partyDetectorView;
         private XingShuPlayerCombatHudView _playerCombatHudView;
         private XingShuPlayerStarBuffView _playerStarBuffView;
         private XingShuStaticPortraitView _staticPortraitView;
@@ -156,10 +161,15 @@ namespace XingShuRuntime.UI
         private XingShuFreeCameraView _freeCameraView;
         private XingShuActionGuardView _actionGuardView;
         private XingShuAutoSocialView _autoSocialView;
+        private XingShuAutoPraiseView _autoPraiseView;
+        private XingShuAutoScreenshotView _autoScreenshotView;
+        private XingShuColorNameView _colorNameView;
         private XingShuLazyHelperView _lazyHelperView;
         private XingShuCreditView _creditView;
         private XingShuSelectRoleMapView _selectRoleMapView;
         private XingShuBattleStatsView _battleStatsView;
+        private XingShuShopTrackerView _shopTrackerView;
+        private XingShuChipTrackerView _chipTrackerView;
         private XingShuAdvancedSettingsView _advancedSettingsView;
         private XingShuHotkeySettingsView _hotkeySettingsView;
         private XingShuLobbyBgView _lobbyBgView;
@@ -188,26 +198,36 @@ namespace XingShuRuntime.UI
 
         private static readonly int[] DISPLAY_TAB_ORDER = new int[]
         {
-            0,  // 游戏变速
-            1,  // 手牌监视
-            25, // 手牌整理 (筛选/合并/视觉排序)
-            26, // 行动辅助 (遥控骰子/选点数多岔路预览)
-            2,  // 击飞预测
-            11, // 怪物行动可视 (合并索敌/投点选路/冷却)
-            13, // 防御与卡牌点数 (合并防御提示/卡牌点数)
-            15, // 梅加斯伤害
-            16, // 角色状态
-            17, // 角色Buff显示
-            6,  // 战局守护
-            18, // 自动化社交 (合并快捷致谢/头像点赞/结算截图/动态名字)
-            24, // 懒人助手 (独立模块 lazy-helper)
-            19, // 信誉与车队
-            22, // 选人地图
-            7,  // 对局数据
-            5,  // 自由镜头
-            4,  // 录像回放
-            10, // 大厅背景 (仅手机端展示)
-            3,  // 模组加载 (仅手机端展示)
+            0,  // 游戏变速 (game-speed，含思考时间倍数)
+            1,  // 手牌监视 (hand-monitor)
+            25, // 手牌整理 (hand-organizer)
+            26, // 行动辅助 (action-assist)
+            2,  // 击飞预测 (knockback-preview)
+            11, // 怪物索敌路线 (monster-route)
+            12, // 怪物状态 (monster-status)
+            28, // 事件刷怪预警 (event-spawn-preview)
+            13, // 防御闪避提示助手 (defense-hint)
+            14, // 战斗牌点数 (combat-card-points)
+            15, // 角色伤害理解 (megath-damage)
+            29, // 技能选牌透视 (skill-choice-showcase)
+            32, // 组队开黑查询 (party-detector)
+            19, // 信誉与车队 (credit-guard)
+            16, // 角色状态 (player-combat-hud)
+            17, // 角色Buff (player-star-buffs)
+            7,  // 对局伤害统计 (battle-stats)
+            30, // 商店购牌追踪 (shop-tracker)
+            31, // 筹码选择追踪 (chip-tracker)
+            22, // 选人地图 (select-map-name)
+            6,  // 战局守护 (action-guard)
+            18, // 自动致谢 (auto-thanks)
+            20, // 结算点赞 (auto-praise)
+            21, // 结算截图 (auto-screenshot)
+            33, // 彩色名字 (color-nickname)
+            24, // 懒人助手 (lazy-helper)
+            5,  // 自由镜头 (free-camera)
+            4,  // 录像回放 (replay-player)
+            10, // 大厅背景 (lobby-background)
+            3,  // 立绘替换 (static-portraits)
             8,  // 高级设置
             9   // 快捷键
         };
@@ -221,26 +241,33 @@ namespace XingShuRuntime.UI
             "录像回放",       // 4
             "自由镜头",       // 5
             "战局守护",       // 6
-            "对局数据",       // 7
+            "对局伤害统计",   // 7
             "高级设置",       // 8
             "快捷键",         // 9
             "大厅背景",       // 10
-            "怪物行动可视",   // 11
-            "",               // 12 (已并入 11)
-            "防御与卡牌点数", // 13
-            "",               // 14 (已并入 13)
-            "游戏理解",       // 15 (原梅加斯伤害计算，整合芬妮/米米/全角色叠加伤害)
+            "怪物索敌路线",     // 11
+            "怪物状态",         // 12
+            "防御闪避提示助手", // 13
+            "战斗牌点数",     // 14
+            "角色伤害理解",   // 15
             "角色状态",       // 16
             "角色Buff显示",   // 17
-            "自动化社交",     // 18
-            "信誉与车队",     // 19 (独立模块 credit-guard)
-            "",               // 20 (已并入 18)
-            "",               // 21 (已并入 18)
+            "自动快捷致谢",   // 18
+            "信誉与车队",     // 19
+            "结算自动点赞",   // 20
+            "结算自动截图",   // 21
             "选人地图",       // 22
-            "",               // 23 (毛玻璃皮肤“扩展框架”专用保留槽位)
-            "懒人助手",       // 24 (独立模块 lazy-helper)
-            "手牌整理",       // 25 (独立模块 hand-organizer)
-            "行动辅助"        // 26 (独立模块 action-assist)
+            "插件与引擎",     // 23 (双皮肤通用核心引擎宿主总览)
+            "懒人助手",       // 24
+            "手牌整理",       // 25
+            "行动辅助",       // 26
+            "思考时间",       // 27
+            "事件刷怪预警",   // 28
+            "技能选牌透视",   // 29
+            "商店购牌追踪",   // 30
+            "筹码选择追踪",   // 31
+            "组队开黑查询",   // 32
+            "彩色动态名字"    // 33
         };
 
         internal static void Install(GameObject host)
@@ -282,7 +309,7 @@ namespace XingShuRuntime.UI
 
         private void OnExternalPagesChanged()
         {
-            if (this == null || _activeBuiltStyle != 1) return;
+            if (this == null) return;
             RebuildCenterUi();
         }
 
@@ -692,6 +719,18 @@ namespace XingShuRuntime.UI
                     Instance.SetOpenState(true);
                 }
                 Instance.SelectTab(15);
+            }
+        }
+
+        internal static void OpenPartyDetectorPage()
+        {
+            if (Instance != null && TabAvailable(32))
+            {
+                if (!Instance._isOpen)
+                {
+                    Instance.SetOpenState(true);
+                }
+                Instance.SelectTab(32);
             }
         }
 
@@ -1248,6 +1287,9 @@ namespace XingShuRuntime.UI
             Sprite hover = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.TabSelected) ?? XingShuUIAssetService.GetSprite("sidebar_tab_hover.png");
             Sprite dotFb = XingShuUIAssetService.GetRoundedFallbackSprite(8);
 
+            _tabEntries.Clear();
+            _externalPagesByTabId.Clear();
+
             for (int k = 0; k < DISPLAY_TAB_ORDER.Length; k++)
             {
                 int tabId = DISPLAY_TAB_ORDER[k];
@@ -1255,44 +1297,66 @@ namespace XingShuRuntime.UI
 
                 if (tabId == 8)
                 {
-                    GameObject sep = XingShuUIFactory.CreateUIObject("SidebarGroupSpacer", sidebar);
-                    LayoutElement sepLe = sep.AddComponent<LayoutElement>();
-                    sepLe.minHeight = 6f; sepLe.preferredHeight = 6f; sepLe.flexibleHeight = 0f;
-                    Image sepLine = sep.AddComponent<Image>();
-                    sepLine.color = new Color(1f, 0.75f, 0f, 0.45f);
-                    sepLine.raycastTarget = false;
+                    AddNativeSidebarSeparator(sidebar);
                 }
-
-                GameObject tab = XingShuUIFactory.CreateUIObject("Tab_" + tabId, sidebar);
-                LayoutElement le = tab.AddComponent<LayoutElement>();
-                le.minHeight = 44f; le.preferredHeight = 44f; le.flexibleHeight = 0f;
-                Image image = tab.AddComponent<Image>();
-                image.sprite = tabId == _currentTabIndex ? selected : normal; image.type = Image.Type.Sliced; image.color = Color.white;
-
-                Image dotImg = XingShuUIFactory.CreateImage(tab, "Dot", XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.TabDot) ?? dotFb, Color.white, Image.Type.Simple);
-                dotImg.preserveAspect = true;
-                dotImg.raycastTarget = false;
-                XingShuNativeGameUI.Bind(dotImg, XingShuNativeSprite.TabDot, Image.Type.Simple, true, Color.white);
-                Place(dotImg.gameObject, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(18f, 0f), new Vector2(14f, 14f));
-
-                Text text = XingShuUIFactory.CreateText(tab, "Text", TAB_NAMES[tabId], 18, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
-                text.rectTransform.anchorMin = Vector2.zero; text.rectTransform.anchorMax = Vector2.one;
-                text.rectTransform.offsetMin = new Vector2(44f, 0f); text.rectTransform.offsetMax = new Vector2(-8f, 0f);
-                text.raycastTarget = false;
-                XingShuUIFactory.AddOutline(text.gameObject, new Color(0.10f, 0.08f, 0.13f, 1f), new Vector2(1.8f, -1.8f));
-                Button button = tab.AddComponent<Button>(); button.targetGraphic = image;
-                button.transition = Selectable.Transition.SpriteSwap;
-                button.spriteState = new SpriteState { highlightedSprite=hover, pressedSprite=selected };
-                button.onClick.AddListener(delegate { SelectTab(tabId); });
-                _tabEntries.Add(new TabNavEntry
-                {
-                    TabId = tabId,
-                    Button = button,
-                    Bg = image,
-                    Label = text,
-                    IsPill = false,
-                });
+                AddNativeSidebarTab(sidebar, tabId, TAB_NAMES[tabId], normal, selected, hover, dotFb);
             }
+
+            // Core Engine Plugin Manager (Tab 23) + External Plugins — available in Native skin too!
+            AddNativeSidebarSeparator(sidebar);
+            AddNativeSidebarTab(sidebar, 23, "插件与引擎", normal, selected, hover, dotFb);
+            IXingShuExternalPage[] nativeExtPages = XingShuCenterPluginHost.GetPagesSnapshot();
+            for (int i = 0; i < nativeExtPages.Length; i++)
+            {
+                IXingShuExternalPage ext = nativeExtPages[i];
+                if (ext == null || !ext.IsAvailable()) continue;
+                int extId = 1000 + i;
+                _externalPagesByTabId[extId] = ext;
+                AddNativeSidebarTab(sidebar, extId, ext.Title, normal, selected, hover, dotFb);
+            }
+        }
+
+        private static void AddNativeSidebarSeparator(GameObject sidebar)
+        {
+            GameObject sep = XingShuUIFactory.CreateUIObject("SidebarGroupSpacer", sidebar);
+            LayoutElement sepLe = sep.AddComponent<LayoutElement>();
+            sepLe.minHeight = 6f; sepLe.preferredHeight = 6f; sepLe.flexibleHeight = 0f;
+            Image sepLine = sep.AddComponent<Image>();
+            sepLine.color = new Color(1f, 0.75f, 0f, 0.45f);
+            sepLine.raycastTarget = false;
+        }
+
+        private void AddNativeSidebarTab(GameObject sidebar, int tabId, string labelText, Sprite normal, Sprite selected, Sprite hover, Sprite dotFb)
+        {
+            GameObject tab = XingShuUIFactory.CreateUIObject("Tab_" + tabId, sidebar);
+            LayoutElement le = tab.AddComponent<LayoutElement>();
+            le.minHeight = 44f; le.preferredHeight = 44f; le.flexibleHeight = 0f;
+            Image image = tab.AddComponent<Image>();
+            image.sprite = tabId == _currentTabIndex ? selected : normal; image.type = Image.Type.Sliced; image.color = Color.white;
+
+            Image dotImg = XingShuUIFactory.CreateImage(tab, "Dot", XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.TabDot) ?? dotFb, Color.white, Image.Type.Simple);
+            dotImg.preserveAspect = true;
+            dotImg.raycastTarget = false;
+            XingShuNativeGameUI.Bind(dotImg, XingShuNativeSprite.TabDot, Image.Type.Simple, true, Color.white);
+            Place(dotImg.gameObject, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(18f, 0f), new Vector2(14f, 14f));
+
+            Text text = XingShuUIFactory.CreateText(tab, "Text", labelText, 18, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
+            text.rectTransform.anchorMin = Vector2.zero; text.rectTransform.anchorMax = Vector2.one;
+            text.rectTransform.offsetMin = new Vector2(44f, 0f); text.rectTransform.offsetMax = new Vector2(-8f, 0f);
+            text.raycastTarget = false;
+            XingShuUIFactory.AddOutline(text.gameObject, new Color(0.10f, 0.08f, 0.13f, 1f), new Vector2(1.8f, -1.8f));
+            Button button = tab.AddComponent<Button>(); button.targetGraphic = image;
+            button.transition = Selectable.Transition.SpriteSwap;
+            button.spriteState = new SpriteState { highlightedSprite = hover, pressedSprite = selected };
+            button.onClick.AddListener(delegate { SelectTab(tabId); });
+            _tabEntries.Add(new TabNavEntry
+            {
+                TabId = tabId,
+                Button = button,
+                Bg = image,
+                Label = text,
+                IsPill = false,
+            });
         }
 
         private void BuildVerticalDivider(GameObject parent)
@@ -1323,10 +1387,20 @@ namespace XingShuRuntime.UI
                 () => _knockbackView?.UpdateSync());
             RegisterTabView(11, TabAvailable(11) ? (_monsterActionView = new XingShuMonsterActionView(_contentArea.transform)).Root : null,
                 () => _monsterActionView?.UpdateSync());
+            RegisterTabView(12, TabAvailable(12) ? (_monsterCooldownView = new XingShuMonsterCooldownView(_contentArea.transform)).Root : null,
+                () => _monsterCooldownView?.UpdateSync());
+            RegisterTabView(28, TabAvailable(28) ? (_eventSpawnView = new XingShuEventSpawnView(_contentArea.transform)).Root : null,
+                () => _eventSpawnView?.UpdateSync());
             RegisterTabView(13, TabAvailable(13) ? (_combatPointsView = new XingShuCombatPointsView(_contentArea.transform)).Root : null,
                 () => _combatPointsView?.UpdateSync());
+            RegisterTabView(14, TabAvailable(14) ? (_combatCardPointsView = new XingShuCombatCardPointsView(_contentArea.transform)).Root : null,
+                () => _combatCardPointsView?.UpdateSync());
             RegisterTabView(15, TabAvailable(15) ? (_megathDamageView = new XingShuMegathDamageView(_contentArea.transform)).Root : null,
                 () => _megathDamageView?.UpdateSync());
+            RegisterTabView(29, TabAvailable(29) ? (_skillChoiceView = new XingShuSkillChoiceView(_contentArea.transform)).Root : null,
+                () => _skillChoiceView?.UpdateSync());
+            RegisterTabView(32, TabAvailable(32) ? (_partyDetectorView = new XingShuPartyDetectorView(_contentArea.transform)).Root : null,
+                () => _partyDetectorView?.UpdateSync());
             RegisterTabView(16, TabAvailable(16) ? (_playerCombatHudView = new XingShuPlayerCombatHudView(_contentArea.transform)).Root : null,
                 () => _playerCombatHudView?.UpdateSync());
             RegisterTabView(17, TabAvailable(17) ? (_playerStarBuffView = new XingShuPlayerStarBuffView(_contentArea.transform)).Root : null,
@@ -1335,6 +1409,12 @@ namespace XingShuRuntime.UI
                 () => _actionGuardView?.UpdateSync());
             RegisterTabView(18, TabAvailable(18) ? (_autoSocialView = new XingShuAutoSocialView(_contentArea.transform)).Root : null,
                 () => _autoSocialView?.UpdateSync());
+            RegisterTabView(20, TabAvailable(20) ? (_autoPraiseView = new XingShuAutoPraiseView(_contentArea.transform)).Root : null,
+                () => _autoPraiseView?.UpdateSync());
+            RegisterTabView(21, TabAvailable(21) ? (_autoScreenshotView = new XingShuAutoScreenshotView(_contentArea.transform)).Root : null,
+                () => _autoScreenshotView?.UpdateSync());
+            RegisterTabView(33, TabAvailable(33) ? (_colorNameView = new XingShuColorNameView(_contentArea.transform)).Root : null,
+                () => _colorNameView?.UpdateSync());
             RegisterTabView(24, TabAvailable(24) ? (_lazyHelperView = new XingShuLazyHelperView(_contentArea.transform)).Root : null,
                 () => _lazyHelperView?.UpdateSync());
             RegisterTabView(19, TabAvailable(19) ? (_creditView = new XingShuCreditView(_contentArea.transform)).Root : null,
@@ -1343,6 +1423,10 @@ namespace XingShuRuntime.UI
                 () => _selectRoleMapView?.UpdateSync());
             RegisterTabView(7, TabAvailable(7) ? (_battleStatsView = new XingShuBattleStatsView(_contentArea.transform)).Root : null,
                 () => _battleStatsView?.UpdateSync());
+            RegisterTabView(30, TabAvailable(30) ? (_shopTrackerView = new XingShuShopTrackerView(_contentArea.transform)).Root : null,
+                () => _shopTrackerView?.UpdateSync());
+            RegisterTabView(31, TabAvailable(31) ? (_chipTrackerView = new XingShuChipTrackerView(_contentArea.transform)).Root : null,
+                () => _chipTrackerView?.UpdateSync());
             RegisterTabView(5, TabAvailable(5) ? (_freeCameraView = new XingShuFreeCameraView(_contentArea.transform)).Root : null,
                 () => _freeCameraView?.UpdateSync());
             RegisterTabView(4, TabAvailable(4) ? (_replayView = new XingShuReplayView(_contentArea.transform)).Root : null,
@@ -1358,32 +1442,30 @@ namespace XingShuRuntime.UI
             _hotkeySettingsView = new XingShuHotkeySettingsView(_contentArea.transform);
             RegisterTabView(9, _hotkeySettingsView.Root, () => _hotkeySettingsView?.UpdateSync());
 
-            if (_activeBuiltStyle == 1)
-            {
-                _pluginHubView = new XingShuPluginHubView(_contentArea.transform, () => SetCenterStyle(0));
-                RegisterTabView(23, _pluginHubView.Root, () => _pluginHubView?.UpdateSync());
+            // Core Engine Plugin Manager (Tab 23) + ALL external plugin pages work in BOTH skins!
+            _pluginHubView = new XingShuPluginHubView(_contentArea.transform, () => SetCenterStyle(_activeBuiltStyle == 1 ? 0 : 1));
+            RegisterTabView(23, _pluginHubView.Root, () => _pluginHubView?.UpdateSync());
 
-                foreach (var kv in _externalPagesByTabId)
+            foreach (var kv in _externalPagesByTabId)
+            {
+                int extTabId = kv.Key;
+                IXingShuExternalPage page = kv.Value;
+                GameObject extRoot = XingShuUIFactory.CreateUIObject("Page_Ext_" + page.Id, _contentArea);
+                RectTransform ert = extRoot.GetComponent<RectTransform>();
+                ert.anchorMin = Vector2.zero; ert.anchorMax = Vector2.one;
+                ert.offsetMin = Vector2.zero; ert.offsetMax = Vector2.zero;
+                try
                 {
-                    int extTabId = kv.Key;
-                    IXingShuExternalPage page = kv.Value;
-                    GameObject extRoot = XingShuUIFactory.CreateUIObject("Page_Ext_" + page.Id, _contentArea);
-                    RectTransform ert = extRoot.GetComponent<RectTransform>();
-                    ert.anchorMin = Vector2.zero; ert.anchorMax = Vector2.one;
-                    ert.offsetMin = Vector2.zero; ert.offsetMax = Vector2.zero;
-                    try
-                    {
-                        page.BuildContent(extRoot);
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.LogWarning("[XingShuCenterPluginHost] 渲染外部插件页面异常 (" + page.Id + "): " + ex.Message);
-                    }
-                    RegisterTabView(extTabId, extRoot, () =>
-                    {
-                        try { page.OnSync(); } catch { }
-                    });
+                    page.BuildContent(extRoot);
                 }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[XingShuCenterPluginHost] 渲染外部插件页面异常 (" + page.Id + "): " + ex.Message);
+                }
+                RegisterTabView(extTabId, extRoot, () =>
+                {
+                    try { page.OnSync(); } catch { }
+                });
             }
 
             // 占位提示页面 (Coming Soon)
@@ -1430,22 +1512,30 @@ namespace XingShuRuntime.UI
                 case 5: return LauncherModules.CanLoad("MapCameraGUI");
                 case 6: return LauncherModules.CanLoad("AutoResetActionTimeGUI");
                 case 7: return LauncherModules.CanLoad("BattleStatsOverlay");
-                case 10: return XingShuMobileUIHelper.IsMobile;
-                case 11: return LauncherModules.CanLoad("MonsterTargetRuntime") || LauncherModules.CanLoad("MonsterCooldownRuntime");
-                case 12: return false;
-                case 13: return LauncherModules.CanLoad("DefensePointHint") || LauncherModules.CanLoad("BattleCardPointHint");
-                case 14: return false;
+                case 10: return LauncherModules.CanLoad("CustomLobbyBackground");
+                case 11: return LauncherModules.CanLoad("MonsterTargetRuntime");
+                case 12: return LauncherModules.CanLoad("MonsterCooldownRuntime");
+                case 13: return LauncherModules.CanLoad("DefensePointHint");
+                case 14: return LauncherModules.CanLoad("BattleCardPointHint");
                 case 15: return LauncherModules.CanLoad("MegathSkillDamageHint");
                 case 16: return LauncherModules.CanLoad("PlayerCombatStatusHud");
                 case 17: return LauncherModules.CanLoad("PlayerStarBuffHud");
-                case 18: return LauncherModules.CanLoad("XingShuAutoThanks") || LauncherModules.CanLoad("XingShuAutoPraise") || LauncherModules.CanLoad("SettlementScreenshot") || LauncherModules.CanLoad("XingShuColorName");
+                case 18: return LauncherModules.CanLoad("XingShuAutoThanks");
                 case 19: return LauncherModules.CanLoad("CreditGuardRuntime");
-                case 20:
-                case 21: return false;
+                case 20: return LauncherModules.CanLoad("XingShuAutoPraise");
+                case 21: return LauncherModules.CanLoad("SettlementScreenshot");
                 case 22: return LauncherModules.CanLoad("SelectRoleMapNameHint");
+                case 23: return true;
                 case 24: return LauncherModules.CanLoad("LazyHelperRuntime") || LauncherModules.CanLoad("DailyStarCoinShop");
                 case 25: return LauncherModules.CanLoad("HandCardOrganizerRuntime");
                 case 26: return LauncherModules.CanLoad("ActionAssistRuntime");
+                case 27: return false;
+                case 28: return LauncherModules.CanLoad("EventMonsterSpawnRuntime");
+                case 29: return LauncherModules.CanLoad("SkillChoiceShowcaseModule");
+                case 30: return LauncherModules.CanLoad("MatchShopPanel");
+                case 31: return LauncherModules.CanLoad("MatchChipPanel");
+                case 32: return LauncherModules.CanLoad("PartyDetectorRuntime");
+                case 33: return LauncherModules.CanLoad("XingShuColorName");
                 default: return true;
             }
         }
@@ -1456,20 +1546,20 @@ namespace XingShuRuntime.UI
             {
                 if (TabAvailable(DISPLAY_TAB_ORDER[k])) return DISPLAY_TAB_ORDER[k];
             }
-            return 8;
+            return 23;
         }
 
         private bool IsTabAvailableCurrentStyle(int index)
         {
-            if (index == 23) return _activeBuiltStyle == 1;
+            if (index == 23) return true;
             if (_externalPagesByTabId.TryGetValue(index, out IXingShuExternalPage extPage))
-                return _activeBuiltStyle == 1 && extPage != null && extPage.IsAvailable();
+                return extPage != null && extPage.IsAvailable();
             return TabAvailable(index);
         }
 
         private string ResolveTabTitle(int index)
         {
-            if (index == 23) return "扩展框架";
+            if (index == 23) return "插件与引擎";
             if (_externalPagesByTabId.TryGetValue(index, out IXingShuExternalPage extPage) && extPage != null)
                 return extPage.Title;
             if (index >= 0 && index < TAB_NAMES.Length) return TAB_NAMES[index];
@@ -1668,9 +1758,9 @@ namespace XingShuRuntime.UI
                 AddGlassSidebarTab(sidebar, tabId, TAB_NAMES[tabId], tabId == _currentTabIndex);
             }
 
-            // Extension Framework + External Plugins section
-            AddGlassSidebarDivider(sidebar, "扩展框架");
-            AddGlassSidebarTab(sidebar, 23, "扩展总览", _currentTabIndex == 23);
+            // Extension Engine + External Plugins section
+            AddGlassSidebarDivider(sidebar, "插件引擎");
+            AddGlassSidebarTab(sidebar, 23, "插件与引擎", _currentTabIndex == 23);
 
             IXingShuExternalPage[] extPages = XingShuCenterPluginHost.GetPagesSnapshot();
             for (int i = 0; i < extPages.Length; i++)
