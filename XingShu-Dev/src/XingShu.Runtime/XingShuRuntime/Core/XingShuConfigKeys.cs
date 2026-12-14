@@ -52,7 +52,7 @@ internal static class XingShuConfigKeys
 
 	internal const float PingAccelExtendSecondsMax = 15.0f;
 
-	// 思考时间倍数 (1.0x 原速 ~ 20.0x，默认 10.0x)
+	// 思考时间倍数 (1.0x 原速 ~ 20.0x，默认 10.0x；含官服 ~150s 硬截止安全上限校准)
 	internal const string ThinkingTimeScale = "XINGSHU_THINKING_TIME_SCALE";
 
 	internal const float ThinkingTimeScaleMin = 1.0f;
@@ -60,6 +60,12 @@ internal static class XingShuConfigKeys
 	internal const float ThinkingTimeScaleMax = 20.0f;
 
 	internal const float ThinkingTimeScaleDefault = 10.0f;
+
+	internal const string ThinkingTimeServerCapEnabled = "XINGSHU_THINKING_TIME_SERVER_CAP";
+
+	internal const bool ThinkingTimeServerCapEnabledDefault = true;
+
+	internal const float ThinkingTimeServerSafeMaxSeconds = 145.0f;
 
 	internal const string NativeSpeedEnabled = "XINGSHU_NATIVE_SPEED_ENABLED";
 
@@ -815,4 +821,30 @@ internal static class XingShuConfigKeys
 	internal const float SelectionShowcaseScaleDefault = 0.92f;
 	internal const float SelectionShowcaseScaleMin = 0.70f;
 	internal const float SelectionShowcaseScaleMax = 1.20f;
+
+	// 怪物状态独立模块（monster-status，原怪物技能冷却升级：血量/攻防/反击/技能冷却，完全解耦击飞预测）
+	internal const string MonsterCooldownEnabled = "XINGSHU_MONSTER_COOLDOWN_ENABLED";
+	internal const bool MonsterCooldownEnabledDefault = true;
+	internal const string MonsterStatusShowHp = "XINGSHU_MONSTER_STATUS_SHOW_HP";
+	internal const bool MonsterStatusShowHpDefault = true;
+	internal const string MonsterStatusShowAtkDef = "XINGSHU_MONSTER_STATUS_SHOW_ATKDEF";
+	internal const bool MonsterStatusShowAtkDefDefault = true;
+	internal const string MonsterStatusShowCounter = "XINGSHU_MONSTER_STATUS_SHOW_COUNTER";
+	internal const bool MonsterStatusShowCounterDefault = true;
+	internal const string MonsterStatusShowCooldown = "XINGSHU_MONSTER_STATUS_SHOW_CD";
+	internal const bool MonsterStatusShowCooldownDefault = true;
+
+	// 组队与开黑查询独立模块（party-detector）
+	internal const string PartyDetectorEnabled = "XINGSHU_PARTY_DETECTOR_ENABLED";
+	internal const bool PartyDetectorEnabledDefault = true;
+	internal const string PartyDetectorShowInRoom = "XINGSHU_PARTY_SHOW_ROOM";
+	internal const bool PartyDetectorShowInRoomDefault = true;
+	internal const string PartyDetectorShowInBattle = "XINGSHU_PARTY_SHOW_BATTLE";
+	internal const bool PartyDetectorShowInBattleDefault = true;
+	internal const string PartyDetectorShowRoomBanner = "XINGSHU_PARTY_SHOW_BANNER";
+	internal const bool PartyDetectorShowRoomBannerDefault = true;
+	internal const string PartyDetectorShowSoloTag = "XINGSHU_PARTY_SHOW_SOLO";
+	internal const bool PartyDetectorShowSoloTagDefault = false;
+	internal const string PartyDetectorCloudEnabled = "XINGSHU_PARTY_CLOUD_ENABLED";
+	internal const bool PartyDetectorCloudEnabledDefault = true;
 }

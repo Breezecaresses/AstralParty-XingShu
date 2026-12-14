@@ -165,6 +165,7 @@ namespace XingShuRuntime.Utilities
 
         internal static void Install(GameObject host)
         {
+            if (!LauncherModules.CanLoad(nameof(CustomLobbyBackground))) return;
             if (host != null && host.GetComponent<CustomLobbyBackground>() == null)
             {
                 host.AddComponent<CustomLobbyBackground>();

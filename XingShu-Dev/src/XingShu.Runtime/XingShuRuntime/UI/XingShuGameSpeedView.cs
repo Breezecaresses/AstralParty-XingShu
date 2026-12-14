@@ -44,18 +44,19 @@ namespace XingShuRuntime.UI
         private Text _tipText;
         private float _lastObservedPingExtend = -1f;
 
-        // 思考时间倍数卡片 (1x ~ 20x，默认 10x)
+        // 思考时间倍数卡片 (1x ~ 20x，默认 10x，集成于游戏变速模块)
         private Slider _thinkingTimeSlider;
         private Text _thinkingTimeValueText;
+        private Toggle _thinkingServerCapToggle;
         private Text _thinkingLiveStatusText;
         private string _lastThinkingLiveStatus;
         private readonly List<Button> _thinkingPresetButtons = new List<Button>();
         private readonly List<Image> _thinkingPresetImages = new List<Image>();
         private readonly List<Text> _thinkingPresetTexts = new List<Text>();
-        private static readonly float[] THINKING_PRESET_VALUES = new float[] { 1.0f, 5.0f, 10.0f, 15.0f, 20.0f };
-        private static readonly string[] THINKING_PRESET_LABELS = new string[] { "1x 原速", "5x", "10x 默认", "15x", "20x 最高" };
+        private static readonly float[] THINKING_PRESET_VALUES = new float[] { 1.0f, 3.0f, 5.0f, 10.0f, 20.0f };
+        private static readonly string[] THINKING_PRESET_LABELS = new string[] { "1x 原速", "3x", "5x 满格", "10x 默认", "20x 最高" };
         private float _lastObservedThinkingScale = -1f;
-        private bool _lastObservedThinkingModule = false;
+        private bool _lastObservedThinkingCap = true;
 
         private readonly List<Button> _presetButtons = new List<Button>();
         private readonly List<Image> _presetImages = new List<Image>();
@@ -429,12 +430,12 @@ namespace XingShuRuntime.UI
             peSlRt.sizeDelta = new Vector2(210f, 26f);
 
             // ==========================================
-            // 3.8 思考时间倍数调节卡片 (Thinking Time Card: 176px)
+            // 3.8 思考时间倍数调节卡片 (Thinking Time Card: 214px，已整合入游戏变速)
             // ==========================================
             GameObject thinkCard = XingShuUIFactory.CreateUIObject("ThinkingTimeCard", content);
             LayoutElement thinkLe = thinkCard.AddComponent<LayoutElement>();
-            thinkLe.minHeight = 176f;
-            thinkLe.preferredHeight = 176f;
+            thinkLe.minHeight = 214f;
+            thinkLe.preferredHeight = 214f;
             thinkLe.flexibleHeight = 0f;
 
             Image thinkBg = thinkCard.AddComponent<Image>();
@@ -445,18 +446,18 @@ namespace XingShuRuntime.UI
             Text thinkTitle = XingShuUIFactory.CreateText(thinkCard, "ThinkingTitle", "思考时间倍数 (1x ~ 20x)", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(thinkTitle.rectTransform, new Vector2(24f, -12f), new Vector2(280f, 24f));
 
-            Text thinkSub = XingShuUIFactory.CreateText(thinkCard, "ThinkingSub", "选人、自身操作与筹码按真实时钟计时（默认 10x，最低 1x 原速，最高 20x）", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            Text thinkSub = XingShuUIFactory.CreateText(thinkCard, "ThinkingSub", "选人、自身回合与筹码按真实墙钟计时（默认自动对齐官服 145s 安全上限，确保进度条跑满 100% 不中途强跳）", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceStretchTop(thinkSub.rectTransform, 38f, 20f, 48f);
 
-            bool hasThinking = LauncherModules.CanLoad(nameof(ThinkingTime));
-            float initThink = hasThinking ? ThinkingTime.ScaleMultiplier : ThinkingTime.DefaultScale;
+            float initThink = ThinkingTime.ScaleMultiplier;
+            bool initCap = ThinkingTime.ServerCapEnabled;
             _lastObservedThinkingScale = initThink;
-            _lastObservedThinkingModule = hasThinking;
+            _lastObservedThinkingCap = initCap;
 
             _thinkingTimeValueText = XingShuUIFactory.CreateText(
                 thinkCard,
                 "ThinkingTimeVal",
-                hasThinking ? FormatThinkingScale(initThink) : "未安装模块",
+                FormatThinkingScale(initThink),
                 22,
                 XingShuUITheme.NumericAccent,
                 TextAnchor.MiddleRight,
@@ -472,7 +473,7 @@ namespace XingShuRuntime.UI
                 initThink,
                 delegate(float val)
                 {
-                    if (_suppressCallbacks || !LauncherModules.CanLoad(nameof(ThinkingTime))) return;
+                    if (_suppressCallbacks) return;
                     float snapped = Mathf.Clamp(Mathf.Round(val), ThinkingTime.MinScale, ThinkingTime.MaxScale);
                     ThinkingTime.ScaleMultiplier = snapped;
                     _lastObservedThinkingScale = snapped;
@@ -480,10 +481,22 @@ namespace XingShuRuntime.UI
                     UpdateThinkingPresetVisuals(snapped);
                 });
             _thinkingTimeSlider.wholeNumbers = true;
-            _thinkingTimeSlider.interactable = hasThinking;
             XingShuViewCardHelper.PlaceStretchTop(_thinkingTimeSlider.GetComponent<RectTransform>(), 66f, 28f, 48f);
 
-            CreateThinkingPresetButtons(thinkCard, initThink, hasThinking);
+            CreateThinkingPresetButtons(thinkCard, initThink, true);
+
+            _thinkingServerCapToggle = XingShuUIFactory.CreateToggle(
+                thinkCard,
+                "ThinkingServerCapToggle",
+                "贴合官服上限防提前跳步（≤145s，确保进度条跑满且触发最后 3 秒预警）",
+                initCap,
+                delegate(bool val)
+                {
+                    if (_suppressCallbacks) return;
+                    ThinkingTime.ServerCapEnabled = val;
+                    _lastObservedThinkingCap = val;
+                });
+            XingShuViewCardHelper.PlaceStretchTop(_thinkingServerCapToggle.GetComponent<RectTransform>(), 148f, 28f, 48f);
 
             _thinkingLiveStatusText = XingShuUIFactory.CreateText(
                 thinkCard,
@@ -492,7 +505,7 @@ namespace XingShuRuntime.UI
                 11,
                 initThinkActive ? XingShuUITheme.Positive : XingShuUITheme.MutedText,
                 TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceStretchTop(_thinkingLiveStatusText.rectTransform, 148f, 20f, 48f);
+            XingShuViewCardHelper.PlaceStretchTop(_thinkingLiveStatusText.rectTransform, 182f, 22f, 48f);
             _lastThinkingLiveStatus = _thinkingLiveStatusText.text;
 
             // ==========================================
@@ -531,21 +544,21 @@ namespace XingShuRuntime.UI
 
         private static string FormatThinkingLiveStatus(out bool active)
         {
-            if (!LauncherModules.CanLoad(nameof(ThinkingTime)))
-            {
-                active = false;
-                return "未安装思考时间模块";
-            }
             if (ThinkingTime.HasActiveTurnTimer)
             {
                 active = true;
                 int remain = Mathf.Max(0, Mathf.CeilToInt(ThinkingTime.ActiveRemainingSeconds));
                 int total = Mathf.Max(1, Mathf.RoundToInt(ThinkingTime.ActiveScaledDuration));
                 int baseSec = Mathf.Max(1, Mathf.RoundToInt(ThinkingTime.ActiveBaseDuration));
-                return $"● 当前回合计时生效中 · 剩余 {remain}s / {total}s（基础 {baseSec}s × {FormatThinkingScale(ThinkingTime.ScaleMultiplier)}，调节实时生效）";
+                string capNote = ThinkingTime.ActiveCappedByServerLimit
+                    ? $"已按官服安全上限封顶 {total}s"
+                    : $"基础 {baseSec}s × {FormatThinkingScale(ThinkingTime.ScaleMultiplier)}";
+                return $"● 当前回合计时生效中 · 剩余 {remain}s / {total}s（{capNote}，进度条可完整跑满）";
             }
             active = false;
-            return "○ 当前无进行中的操作倒计时 · 选人或自身回合开启后自动生效（单人剧情/不限时房无回合计时）";
+            return ThinkingTime.ServerCapEnabled
+                ? "○ 当前无操作倒计时 · 选人/回合自动按真实墙钟计时并校准至官服 ≤145s 上限（防跑一半被服务端强跳）"
+                : "○ 当前无操作倒计时 · 已关闭官服上限校准（超过 ~150s 时服务端可能提前强制推进下一步）";
         }
 
         private void CreateThinkingPresetButtons(GameObject parent, float currentScale, bool enabled)
@@ -588,7 +601,6 @@ namespace XingShuRuntime.UI
                     isMatching ? Color.white : XingShuUITheme.PrimaryText,
                     delegate
                     {
-                        if (!LauncherModules.CanLoad(nameof(ThinkingTime))) return;
                         ThinkingTime.ScaleMultiplier = target;
                         _lastObservedThinkingScale = target;
                         _suppressCallbacks = true;
@@ -621,12 +633,11 @@ namespace XingShuRuntime.UI
 
         private void UpdateThinkingPresetVisuals(float currentScale)
         {
-            bool enabled = LauncherModules.CanLoad(nameof(ThinkingTime));
             for (int i = 0; i < _thinkingPresetButtons.Count; i++)
             {
                 if (i >= THINKING_PRESET_VALUES.Length) break;
-                if (_thinkingPresetButtons[i] != null) _thinkingPresetButtons[i].interactable = enabled;
-                bool isMatching = enabled && Mathf.Abs(currentScale - THINKING_PRESET_VALUES[i]) < 0.2f;
+                if (_thinkingPresetButtons[i] != null) _thinkingPresetButtons[i].interactable = true;
+                bool isMatching = Mathf.Abs(currentScale - THINKING_PRESET_VALUES[i]) < 0.2f;
                 Image img = i < _thinkingPresetImages.Count ? _thinkingPresetImages[i] : null;
                 Text txt = i < _thinkingPresetTexts.Count ? _thinkingPresetTexts[i] : null;
                 XingShuGlassSkin.ApplySelectableButton(img, txt, isMatching);
@@ -1076,32 +1087,28 @@ namespace XingShuRuntime.UI
                 }
                 if (_pingExtendValueText != null) _pingExtendValueText.text = FormatExtend(curExtend);
             }
-            if (_lastObservedThinkingModule != LauncherModules.CanLoad(nameof(ThinkingTime)))
+            float curThinking = ThinkingTime.ScaleMultiplier;
+            if (Mathf.Abs(curThinking - _lastObservedThinkingScale) > 0.05f)
             {
-                _lastObservedThinkingModule = LauncherModules.CanLoad(nameof(ThinkingTime));
-                if (_thinkingTimeSlider != null) _thinkingTimeSlider.interactable = _lastObservedThinkingModule;
-                float curT = _lastObservedThinkingModule ? ThinkingTime.ScaleMultiplier : ThinkingTime.DefaultScale;
-                _lastObservedThinkingScale = curT;
-                if (_thinkingTimeValueText != null)
+                _lastObservedThinkingScale = curThinking;
+                if (_thinkingTimeSlider != null && Mathf.Abs(_thinkingTimeSlider.value - curThinking) > 0.05f)
                 {
-                    _thinkingTimeValueText.text = _lastObservedThinkingModule ? FormatThinkingScale(curT) : "未安装模块";
+                    _suppressCallbacks = true;
+                    try { _thinkingTimeSlider.value = curThinking; }
+                    finally { _suppressCallbacks = false; }
                 }
-                UpdateThinkingPresetVisuals(curT);
+                if (_thinkingTimeValueText != null) _thinkingTimeValueText.text = FormatThinkingScale(curThinking);
+                UpdateThinkingPresetVisuals(curThinking);
             }
-            else if (_lastObservedThinkingModule)
+            bool curCap = ThinkingTime.ServerCapEnabled;
+            if (curCap != _lastObservedThinkingCap)
             {
-                float curThinking = ThinkingTime.ScaleMultiplier;
-                if (Mathf.Abs(curThinking - _lastObservedThinkingScale) > 0.05f)
+                _lastObservedThinkingCap = curCap;
+                if (_thinkingServerCapToggle != null && _thinkingServerCapToggle.isOn != curCap)
                 {
-                    _lastObservedThinkingScale = curThinking;
-                    if (_thinkingTimeSlider != null && Mathf.Abs(_thinkingTimeSlider.value - curThinking) > 0.05f)
-                    {
-                        _suppressCallbacks = true;
-                        try { _thinkingTimeSlider.value = curThinking; }
-                        finally { _suppressCallbacks = false; }
-                    }
-                    if (_thinkingTimeValueText != null) _thinkingTimeValueText.text = FormatThinkingScale(curThinking);
-                    UpdateThinkingPresetVisuals(curThinking);
+                    _suppressCallbacks = true;
+                    try { _thinkingServerCapToggle.isOn = curCap; }
+                    finally { _suppressCallbacks = false; }
                 }
             }
             string liveThinkStatus = FormatThinkingLiveStatus(out bool liveThinkActive);

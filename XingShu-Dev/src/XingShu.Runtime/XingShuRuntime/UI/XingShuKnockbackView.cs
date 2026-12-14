@@ -371,7 +371,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopLeft(cardTitle.rectTransform, new Vector2(24f, -14f), new Vector2(200f, 20f));
 
             Text infoText = XingShuUIFactory.CreateText(cardGo, "InfoContent",
-                "• 一次攻击击飞，防御方按防御计算；双方普通 1–6 骰。\n• 概率按高低分色；主动技能冷却仅在地图上显示，战斗浮字不显示冷却。\n• 原版名字与血量保留；关闭功能中心不会停用后台预测。",
+                "• 一次攻击击飞，防御方按防御计算；双方普通 1–6 骰。\n• 概率按高低分色；本模块仅负责击飞概率与期望伤害，怪物状态（血量/攻防/反击/冷却）已拆分为独立模块（可单独开关，互不绑定）。\n• 原版名字与血量保留；关闭功能中心不会停用后台预测。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(infoText.rectTransform, 38f, 64f, 48f);
             infoText.lineSpacing = 1.2f;

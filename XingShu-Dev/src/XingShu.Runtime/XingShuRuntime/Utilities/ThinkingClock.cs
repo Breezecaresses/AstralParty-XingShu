@@ -18,10 +18,13 @@ namespace XingShuRuntime.Utilities
         private const float MinScale = 1f;
         private const float MaxScale = 20f;
         internal static Func<float> DefaultScaleProvider;
+        internal static Func<float, float> PendingBaseDurationResolver;
+        internal static Func<float, float> LiveDurationResolver;
 
         private readonly Func<double> _now;
         private readonly Func<float> _scaleProvider;
-        private readonly float _from, _to, _createdScale;
+        private readonly Func<float, float> _durationResolver;
+        private readonly float _from, _to, _initialDuration, _baseDuration, _createdScale;
         private readonly Action _complete, _cancelled;
         private readonly Action<float> _update;
         private Action _stop;
@@ -32,18 +35,36 @@ namespace XingShuRuntime.Utilities
         public readonly Action<float> Tick;
 
         public ThinkingClock(float from, float to, Action complete, Action cancelled, Action<float> update)
-            : this(from, to, complete, cancelled, update, RealSeconds, DefaultScaleProvider) { }
+            : this(from, to, complete, cancelled, update, RealSeconds, DefaultScaleProvider,
+                PendingBaseDurationResolver, LiveDurationResolver) { }
 
         internal ThinkingClock(float from, float to, Action complete, Action cancelled,
             Action<float> update, Func<double> now)
-            : this(from, to, complete, cancelled, update, now, null) { }
+            : this(from, to, complete, cancelled, update, now, null, null, null) { }
 
         internal ThinkingClock(float from, float to, Action complete, Action cancelled,
             Action<float> update, Func<double> now, Func<float> scaleProvider)
+            : this(from, to, complete, cancelled, update, now, scaleProvider, null, null) { }
+
+        internal ThinkingClock(float from, float to, Action complete, Action cancelled,
+            Action<float> update, Func<double> now, Func<float> scaleProvider,
+            Func<float, float> baseDurationResolver, Func<float, float> liveDurationResolver)
         {
             _from = from; _to = to; _complete = complete; _cancelled = cancelled;
             _update = update; _now = now; _scaleProvider = scaleProvider;
+            _initialDuration = Math.Max(0f, to - from);
             _createdScale = scaleProvider != null ? ClampScale(scaleProvider()) : 1f;
+            if (liveDurationResolver != null && _initialDuration > 0f)
+            {
+                float resolvedBase = baseDurationResolver != null ? baseDurationResolver(_initialDuration) : 0f;
+                _baseDuration = resolvedBase > 0f ? resolvedBase : (_initialDuration / _createdScale);
+                _durationResolver = liveDurationResolver;
+            }
+            else
+            {
+                _baseDuration = _initialDuration > 0f ? (_initialDuration / _createdScale) : 0f;
+                _durationResolver = null;
+            }
             _last = now();
             Cancelled = Cancel; Tick = Advance;
         }
@@ -88,11 +109,24 @@ namespace XingShuRuntime.Utilities
             if (_finished) return;
             double now = _now();
             // Keep elapsed time monotonic if the fallback wall clock is adjusted,
-            // and dynamically scale advance rate when ThinkingTime.ScaleMultiplier changes mid-turn.
+            // and dynamically scale advance rate when multiplier or server-cap changes mid-turn.
             double dtReal = Math.Max(0, now - _last);
             _last = Math.Max(_last, now);
-            float currentScale = _scaleProvider != null ? ClampScale(_scaleProvider()) : _createdScale;
-            _elapsed += dtReal * (_createdScale / currentScale);
+            double rate = 1d;
+            if (_durationResolver != null && _initialDuration > 0f && _baseDuration > 0f)
+            {
+                float currentEffective = _durationResolver(_baseDuration);
+                if (!float.IsNaN(currentEffective) && !float.IsInfinity(currentEffective) && currentEffective > 0.05f)
+                {
+                    rate = (double)_initialDuration / currentEffective;
+                }
+            }
+            else if (_scaleProvider != null)
+            {
+                float currentScale = ClampScale(_scaleProvider());
+                rate = (double)_createdScale / currentScale;
+            }
+            _elapsed += dtReal * rate;
             float value = (float)Math.Min(_to, _from + _elapsed);
             _update?.Invoke(value);
             if (_finished || value < _to) return;

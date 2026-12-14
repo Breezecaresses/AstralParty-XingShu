@@ -292,7 +292,6 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 			{
 				host.AddComponent<BattleStatsOverlay>();
 			}
-			MatchEconomyPanel.Install(host);
 			AssistBall.RegisterAction("battle_stats", "对局统计", ToggleWindow, 30, "轻量统计挂件 · 大小/透明度/位置设置 · 独立采集开关", "统计", () => Instance != null && Instance._enabled);
 		}
 	}

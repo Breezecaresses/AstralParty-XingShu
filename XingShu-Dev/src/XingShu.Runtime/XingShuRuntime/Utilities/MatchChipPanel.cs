@@ -35,7 +35,10 @@ namespace XingShuRuntime.Utilities
 
         internal static void Install(GameObject host)
         {
+            if (!LauncherModules.CanLoad(nameof(MatchChipPanel))) return;
             if (host == null) return;
+            MatchProtocolObserver.EnsureInstalled(host);
+            SelectionShowcaseOverlay.Install(host);
             if (_instance == null)
             {
                 _instance = host.GetComponent<MatchChipPanel>() ?? host.AddComponent<MatchChipPanel>();

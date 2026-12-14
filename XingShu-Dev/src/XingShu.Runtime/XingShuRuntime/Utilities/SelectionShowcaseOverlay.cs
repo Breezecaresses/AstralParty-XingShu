@@ -180,13 +180,14 @@ namespace XingShuRuntime.Utilities
                 return;
             }
 
-            // Respect module permissions dynamically so disabled modules never pop showcases
-            bool canInsight = LauncherModules.CanLoad(nameof(MegathSkillDamageHint));
-            bool canEconomy = LauncherModules.CanLoad(nameof(BattleStatsOverlay));
-            bool allowEmma = canInsight && _emmaEnabled;
-            bool allowFanny = canInsight && _fannyEnabled;
-            bool allowShop = canEconomy && _shopEnabled;
-            bool allowChip = canEconomy && _chipEnabled;
+            // Respect independent split module permissions strictly so each showcase is decoupled
+            bool canSkillChoice = LauncherModules.CanLoad(nameof(SkillChoiceShowcaseModule));
+            bool canShop = LauncherModules.CanLoad(nameof(MatchShopPanel));
+            bool canChip = LauncherModules.CanLoad(nameof(MatchChipPanel));
+            bool allowEmma = canSkillChoice && _emmaEnabled;
+            bool allowFanny = canSkillChoice && _fannyEnabled;
+            bool allowShop = canShop && _shopEnabled;
+            bool allowChip = canChip && _chipEnabled;
 
             if (!allowEmma && !allowFanny && !allowShop && !allowChip)
             {

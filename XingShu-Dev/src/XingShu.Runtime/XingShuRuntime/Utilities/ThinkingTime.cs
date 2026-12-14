@@ -11,24 +11,47 @@ namespace XingShuRuntime.Utilities
     {
         private const string Key = "XINGSHU_THINKING_TIME_X10";
         private const string ScaleKey = XingShuConfigKeys.ThinkingTimeScale;
+        private const string ServerCapKey = XingShuConfigKeys.ThinkingTimeServerCapEnabled;
         public const float MinScale = XingShuConfigKeys.ThinkingTimeScaleMin;
         public const float MaxScale = XingShuConfigKeys.ThinkingTimeScaleMax;
         public const float DefaultScale = XingShuConfigKeys.ThinkingTimeScaleDefault;
+        public const float ServerSafeMaxSeconds = XingShuConfigKeys.ThinkingTimeServerSafeMaxSeconds;
 
         private static readonly DecisionProgressOwner Progress = new DecisionProgressOwner();
-        private static FieldInfo _operationTimeField;
-        private static bool _operationTimeLookupDone;
+
+        // Tracks the most recent ScaleSeconds(base) -> effective mapping on the main thread
+        // so BeginProgress and ThinkingClock know the true unscaled vanilla base duration even when capped.
+        private static float _lastBaseSeconds;
+        private static float _lastEffectiveSeconds;
+
         static ThinkingTime()
         {
             ThinkingClock.DefaultScaleProvider = () => ActiveScale;
+            ThinkingClock.PendingBaseDurationResolver = ResolveBaseForClock;
+            ThinkingClock.LiveDurationResolver = ResolveLiveEffectiveDuration;
         }
 
-        public static bool Enabled => LauncherModules.CanLoad(nameof(ThinkingTime)) && XingShuConfigService.GetBool(Key, true);
+        public static bool Enabled =>
+            (LauncherModules.CanLoad(nameof(ThinkingTime)) || LauncherModules.CanLoad(nameof(GameSpeedControllerGUI))) &&
+            XingShuConfigService.GetBool(Key, true);
+
+        public static bool ServerCapEnabled
+        {
+            get => XingShuConfigService.GetBool(ServerCapKey, XingShuConfigKeys.ThinkingTimeServerCapEnabledDefault);
+            set
+            {
+                XingShuConfigService.SetBool(ServerCapKey, value);
+                XingShuConfigService.Save();
+                OnLiveScaleChanged();
+            }
+        }
+
         internal static float ActiveScale => UseRealClock() ? ScaleMultiplier : MinScale;
         internal static bool HasActiveTurnTimer => Progress.Active;
         internal static float ActiveBaseDuration => Progress.BaseDuration;
         internal static float ActiveScaledDuration => Progress.ScaledDuration;
         internal static float ActiveRemainingSeconds => Progress.RemainingSeconds;
+        internal static bool ActiveCappedByServerLimit => Progress.IsCappedByServerLimit;
 
         public static float ScaleMultiplier
         {
@@ -54,51 +77,62 @@ namespace XingShuRuntime.Utilities
             }
         }
 
+        public static float ComputeEffectiveDuration(float baseSeconds, float scale, bool capEnabled, float capSeconds)
+        {
+            if (baseSeconds <= 0f || float.IsNaN(baseSeconds) || float.IsInfinity(baseSeconds)) return baseSeconds;
+            float clampedScale = (float.IsNaN(scale) || float.IsInfinity(scale))
+                ? MinScale
+                : Math.Max(MinScale, Math.Min(MaxScale, scale));
+            float scaled = baseSeconds * clampedScale;
+            if (!capEnabled || capSeconds <= 0f || float.IsNaN(capSeconds) || float.IsInfinity(capSeconds))
+            {
+                return scaled;
+            }
+            // Never shorten below the game's vanilla base duration (e.g., if a special mode sets base > cap).
+            float safeLimit = Math.Max(baseSeconds, capSeconds);
+            return Math.Min(scaled, safeLimit);
+        }
+
+        private static float ResolveBaseForClock(float initialDuration)
+        {
+            if (initialDuration > 0f && _lastBaseSeconds > 0f && Math.Abs(initialDuration - _lastEffectiveSeconds) <= 1.05f)
+            {
+                return _lastBaseSeconds;
+            }
+            if (Progress.Active && Progress.BaseDuration > 0f && Math.Abs(initialDuration - Progress.ScaledDuration) <= 1.05f)
+            {
+                return Progress.BaseDuration;
+            }
+            return initialDuration / Math.Max(MinScale, ActiveScale);
+        }
+
+        private static float ResolveLiveEffectiveDuration(float baseSeconds)
+        {
+            return ComputeEffectiveDuration(baseSeconds, ActiveScale, ServerCapEnabled, ServerSafeMaxSeconds);
+        }
+
         private static void OnLiveScaleChanged()
         {
-            Progress.OnScaleChanged(ActiveScale);
-            if (!Progress.Active) return;
-            try
-            {
-                if (!_operationTimeLookupDone)
-                {
-                    _operationTimeLookupDone = true;
-                    Type opType = Type.GetType("GameLogic.OperationTimer, AstralParty.Runtime");
-                    if (opType != null)
-                    {
-                        _operationTimeField = opType.GetField("operationTime", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-                    }
-                }
-                if (_operationTimeField != null)
-                {
-                    _operationTimeField.SetValue(null, Progress.ScaledDuration);
-                }
-            }
-            catch { }
+            Progress.OnScaleChanged(ActiveScale, ServerCapEnabled, ServerSafeMaxSeconds);
         }
 
         public static void Install(GameObject host)
         {
-            AssistBall.RegisterAction("xingshu.thinking_time", "思考时间倍数", Toggle, 39,
-                "选人、自己的操作回合及筹码选择使用真实时钟与自定义倍数计时（1x~20x，默认10x）；服务端强制截止仍有效", "clock", () => Enabled);
-        }
-
-        private static void Toggle()
-        {
-            XingShuConfigService.SetBool(Key, !Enabled);
-            XingShuConfigService.Save();
-            OnLiveScaleChanged();
+            // ThinkingTime is now integrated directly into the game-speed module; no standalone AssistBall clutter.
         }
 
         public static int ScaleSeconds(int seconds)
         {
-            return (int)ScaleSeconds((float)seconds);
+            return (int)Math.Round(ScaleSeconds((float)seconds));
         }
 
         public static float ScaleSeconds(float seconds)
         {
-            if (seconds <= 0 || !UseRealClock()) return seconds;
-            return seconds * ScaleMultiplier;
+            if (seconds <= 0f || !UseRealClock()) return seconds;
+            float effective = ComputeEffectiveDuration(seconds, ScaleMultiplier, ServerCapEnabled, ServerSafeMaxSeconds);
+            _lastBaseSeconds = seconds;
+            _lastEffectiveSeconds = effective;
+            return effective;
         }
 
         public static bool UseRealClock()
@@ -110,10 +144,25 @@ namespace XingShuRuntime.Utilities
 
         public static void BeginProgress(object owner, float duration)
         {
-            if (UseRealClock()) Progress.Begin(owner, duration, ActiveScale); else Progress.Clear();
+            if (UseRealClock())
+            {
+                float baseOverride = (_lastBaseSeconds > 0f && Math.Abs(duration - _lastEffectiveSeconds) <= 0.5f)
+                    ? _lastBaseSeconds
+                    : 0f;
+                Progress.Begin(owner, duration, ActiveScale, baseOverride, ServerCapEnabled, ServerSafeMaxSeconds);
+            }
+            else
+            {
+                Progress.Clear();
+            }
         }
 
-        public static void ClearProgress() { Progress.Clear(); }
+        public static void ClearProgress()
+        {
+            Progress.Clear();
+            _lastBaseSeconds = 0f;
+            _lastEffectiveSeconds = 0f;
+        }
 
         public static bool AllowRemoteProgress()
         {
@@ -125,7 +174,13 @@ namespace XingShuRuntime.Utilities
             string head, bool warning, object owner)
         {
             if (window == null) return;
-            if (UseRealClock() && !Progress.Update(owner, total, elapsed, ActiveScale, out total, out elapsed)) return;
+            // Even if user toggles Enabled off mid-turn, continue updating through Progress while active
+            // so total and elapsed stay mathematically consistent and never jump/clip halfway.
+            if (UseRealClock() || Progress.Active)
+            {
+                if (!Progress.Update(owner, total, elapsed, ActiveScale, ServerCapEnabled, ServerSafeMaxSeconds, out total, out elapsed))
+                    return;
+            }
             window.UpdateOperationProgress(total, elapsed, head, warning);
         }
     }

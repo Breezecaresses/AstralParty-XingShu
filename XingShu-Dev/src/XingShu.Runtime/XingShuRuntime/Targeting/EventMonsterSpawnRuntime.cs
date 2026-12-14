@@ -154,6 +154,7 @@ namespace XingShuRuntime.Targeting
 
         internal static void Install(GameObject host)
         {
+            if (!LauncherModules.CanLoad(nameof(EventMonsterSpawnRuntime))) return;
             if (host == null || _instance != null) return;
             _instance = host.GetComponent<EventMonsterSpawnRuntime>() ?? host.AddComponent<EventMonsterSpawnRuntime>();
         }

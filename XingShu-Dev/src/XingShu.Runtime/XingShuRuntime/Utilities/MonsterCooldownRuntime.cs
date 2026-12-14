@@ -1,30 +1,101 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Core.Scene;
 using GameLogic;
 using Tools;
 using UnityEngine;
-using party.model;
+using XingShuRuntime.Core;
+using XingShuRuntime.Engine;
 using party.protocol;
 
 namespace XingShuRuntime.Utilities;
 
-// NPC hero-info requests did not supply an attributable CD in the live test.
-// Keep actor snapshots/cast notifications, project across real round numbers,
-// and disclose every projected value. Never modify the game's skill state.
+/// <summary>
+/// Standalone Monster Status runtime (<c>monster-status</c>, Tab 12).
+/// Displays each live monster's real-time HP, ATK, DEF, Counter-attack capability (可反击/不反击),
+/// and Active Skill Cooldown via <see cref="MonsterHeadBadgeHost"/> — completely decoupled from
+/// <c>knockback-preview</c> and <c>monster-route</c>.
+/// Preserves the <c>MonsterCooldownRuntime</c> type name and static <c>Observe*</c> callbacks
+/// hooked by <c>tools/patch_thinking_clock.cs</c>.
+/// </summary>
 public sealed class MonsterCooldownRuntime : MonoBehaviour
 {
+    private const string StatsBadgeProviderId = "xingshu.monster-status-attrs";
+    private const string CooldownBadgeProviderId = "xingshu.monster-skill-cd";
+
     private static MonsterCooldownRuntime _instance;
     private readonly MonsterCooldownLedger _ledger = new MonsterCooldownLedger();
     private readonly Dictionary<long, BattlePlayerData> _players = new Dictionary<long, BattlePlayerData>();
-    private readonly List<long> _remove = new List<long>();
     private readonly HashSet<long> _seen = new HashSet<long>();
+    private readonly List<long> _remove = new List<long>();
     private BattleLogic _battle;
-    private double _nextTick, _nextError;
-    private double _lastClock = ThinkingClock.RealSeconds(), _clock;
+    private double _lastClock = ThinkingClock.RealSeconds(), _clock, _nextTick, _nextError;
+
+    private bool _enabled = XingShuConfigKeys.MonsterCooldownEnabledDefault;
+    private bool _showHp = XingShuConfigKeys.MonsterStatusShowHpDefault;
+    private bool _showAtkDef = XingShuConfigKeys.MonsterStatusShowAtkDefDefault;
+    private bool _showCounter = XingShuConfigKeys.MonsterStatusShowCounterDefault;
+    private bool _showCooldown = XingShuConfigKeys.MonsterStatusShowCooldownDefault;
+
+    internal static bool IsEnabled => _instance != null
+        ? _instance._enabled
+        : XingShuConfigService.GetBool(XingShuConfigKeys.MonsterCooldownEnabled, XingShuConfigKeys.MonsterCooldownEnabledDefault);
+
+    internal static bool ShowHp => _instance != null
+        ? _instance._showHp
+        : XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowHp, XingShuConfigKeys.MonsterStatusShowHpDefault);
+
+    internal static bool ShowAtkDef => _instance != null
+        ? _instance._showAtkDef
+        : XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowAtkDef, XingShuConfigKeys.MonsterStatusShowAtkDefDefault);
+
+    internal static bool ShowCounter => _instance != null
+        ? _instance._showCounter
+        : XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowCounter, XingShuConfigKeys.MonsterStatusShowCounterDefault);
+
+    internal static bool ShowCooldown => _instance != null
+        ? _instance._showCooldown
+        : XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowCooldown, XingShuConfigKeys.MonsterStatusShowCooldownDefault);
+
+    internal static void SetEnabled(bool enabled)
+    {
+        XingShuConfigService.SetBool(XingShuConfigKeys.MonsterCooldownEnabled, enabled);
+        XingShuConfigService.Save();
+        if (_instance != null) _instance._enabled = enabled;
+    }
+
+    internal static void SetShowHp(bool value)
+    {
+        XingShuConfigService.SetBool(XingShuConfigKeys.MonsterStatusShowHp, value);
+        XingShuConfigService.Save();
+        if (_instance != null) _instance._showHp = value;
+    }
+
+    internal static void SetShowAtkDef(bool value)
+    {
+        XingShuConfigService.SetBool(XingShuConfigKeys.MonsterStatusShowAtkDef, value);
+        XingShuConfigService.Save();
+        if (_instance != null) _instance._showAtkDef = value;
+    }
+
+    internal static void SetShowCounter(bool value)
+    {
+        XingShuConfigService.SetBool(XingShuConfigKeys.MonsterStatusShowCounter, value);
+        XingShuConfigService.Save();
+        if (_instance != null) _instance._showCounter = value;
+    }
+
+    internal static void SetShowCooldown(bool value)
+    {
+        XingShuConfigService.SetBool(XingShuConfigKeys.MonsterStatusShowCooldown, value);
+        XingShuConfigService.Save();
+        if (_instance != null) _instance._showCooldown = value;
+    }
 
     internal static void Install(GameObject host)
     {
+        if (!LauncherModules.CanLoad(nameof(MonsterCooldownRuntime))) return;
         if (host != null && host.GetComponent<MonsterCooldownRuntime>() == null) host.AddComponent<MonsterCooldownRuntime>();
     }
 
@@ -34,34 +105,123 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         return _instance == null || !_instance.Context() ? -1 : _instance._ledger.Read(monster, skill, out estimated);
     }
 
+    /// <summary>
+    /// Pure, Unity-independent formatter for a monster's real-time HP, ATK/DEF, and counter status line.
+    /// </summary>
+    internal static string FormatMonsterStatsMarkup(
+        int hp,
+        int maxHp,
+        int atk,
+        int def,
+        bool canCounter,
+        int counterCount,
+        bool showHp,
+        bool showAtkDef,
+        bool showCounter)
+    {
+        var sb = new StringBuilder(96);
+        if (showHp)
+        {
+            int safeMax = Math.Max(maxHp, hp);
+            string hpColor = (safeMax > 0 && hp * 100 <= safeMax * 35) ? "#FF6B6B" : "#FCA5A5";
+            sb.Append("[color=").Append(hpColor).Append("]血").Append(hp);
+            if (safeMax > 0) sb.Append('/').Append(safeMax);
+            sb.Append("[/color]");
+        }
+        if (showAtkDef)
+        {
+            if (sb.Length > 0) sb.Append("  ");
+            sb.Append("[color=#FDBA74]攻").Append(atk).Append("[/color] ");
+            sb.Append("[color=#7DD3FC]防").Append(def).Append("[/color]");
+        }
+        if (showCounter)
+        {
+            if (sb.Length > 0) sb.Append("  ");
+            if (canCounter)
+            {
+                sb.Append("[color=#FF8A65]可反击");
+                if (counterCount > 0) sb.Append('×').Append(counterCount);
+                sb.Append("[/color]");
+            }
+            else
+            {
+                sb.Append("[color=#94A3B8]不反击[/color]");
+            }
+        }
+        return sb.Length > 0 ? sb.ToString() : null;
+    }
+
+    private static bool ReadMonsterCanCounter(BattlePlayerData monster)
+    {
+        if (monster?.Property?.Counter != null)
+        {
+            return monster.Property.Counter.Value;
+        }
+        if (monster?.player?.characterConfig != null)
+        {
+            return monster.player.characterConfig.CanCounter;
+        }
+        return false;
+    }
+
+    private static int ReadMonsterCounterCount(BattlePlayerData monster)
+    {
+        if (monster?.Property?.CounterCount != null && monster.Property.CounterCount.property != null)
+        {
+            return monster.Property.CounterCount.property.Value;
+        }
+        return 0;
+    }
+
     internal static string GetStatusSummary()
     {
         var self = _instance;
         if (self == null || !self.Context(false))
         {
-            return "当前未在对局中；进入 PVE 对局后将自动记录并推演场上怪物的主动技能冷却。";
+            return "当前未在对局中；进入 PVE 对局后将自动实时显示场上怪物的血量、攻防、是否反击与主动技能冷却。";
         }
-        var sb = new System.Text.StringBuilder();
+        var sb = new StringBuilder();
         sb.Append("当前回合：第 ").Append(self._ledger.Round).Append(" 轮\n");
         int shown = 0;
         foreach (var kv in self._players)
         {
             var p = kv.Value;
             if (p == null || p.player?.Hero == null || p.Property?.HP == null || p.Property.HP.Value <= 0) continue;
-            int skill = p.player.GetBattleActiveSkillId();
-            if (skill <= 0) continue;
-            bool est;
-            int cd = self._ledger.Read(kv.Key, skill, out est);
             string name = CharacterHandle.GetCharacterName(p.player.characterConfig.Id, p.player.characterConfig.CharacterType);
-            string cdStr = cd < 0 ? "未知" : (cd == 0 ? "就绪 (0)" : $"CD {cd}");
-            if (est && cd >= 0) cdStr += " (推演)";
+            int hp = p.Property.HP.Value;
+            int maxHp = Math.Max(p.Property.maxHP, hp);
+            int atk = p.Property.ATK != null ? p.Property.ATK.Value : 0;
+            int def = p.Property.DEF != null ? p.Property.DEF.Value : 0;
+            bool canCounter = ReadMonsterCanCounter(p);
+            int counterCount = ReadMonsterCounterCount(p);
+            string counterStr = canCounter ? (counterCount > 0 ? $"可反击×{counterCount}" : "可反击") : "不反击";
+
+            int skill = p.player.GetBattleActiveSkillId();
+            string cdStr;
+            if (skill <= 0)
+            {
+                cdStr = "无主动技";
+            }
+            else
+            {
+                bool est;
+                int cd = self._ledger.Read(kv.Key, skill, out est);
+                cdStr = cd < 0 ? "未知" : (cd == 0 ? "就绪 (0)" : $"CD {cd}");
+                if (est && cd >= 0) cdStr += " (推演)";
+            }
+
             if (shown > 0) sb.Append('\n');
-            sb.Append("• ").Append(name).Append("：").Append(cdStr);
+            sb.Append("• ").Append(name)
+              .Append("：血 ").Append(hp).Append('/').Append(maxHp)
+              .Append(" · 攻 ").Append(atk)
+              .Append(" · 防 ").Append(def)
+              .Append(" · ").Append(counterStr)
+              .Append(" · 技能 ").Append(cdStr);
             shown++;
         }
         if (shown == 0)
         {
-            sb.Append("场上暂无存活的带主动技能怪物。");
+            sb.Append("场上暂无存活怪物。");
         }
         return sb.ToString();
     }
@@ -69,9 +229,52 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
     private void Awake()
     {
         _instance = this;
-        Log("Monitor installed; event tracking, disclosed round projections, no NPC hero-info polling");
+        _enabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterCooldownEnabled, XingShuConfigKeys.MonsterCooldownEnabledDefault);
+        _showHp = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowHp, XingShuConfigKeys.MonsterStatusShowHpDefault);
+        _showAtkDef = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowAtkDef, XingShuConfigKeys.MonsterStatusShowAtkDefDefault);
+        _showCounter = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowCounter, XingShuConfigKeys.MonsterStatusShowCounterDefault);
+        _showCooldown = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowCooldown, XingShuConfigKeys.MonsterStatusShowCooldownDefault);
+
+        MonsterHeadBadgeHost.RegisterProvider(StatsBadgeProviderId, 5, ProvideMonsterStatsBadge);
+        MonsterHeadBadgeHost.RegisterProvider(CooldownBadgeProviderId, 20, ProvideMonsterCooldownBadge);
+        Log("MonsterStatus monitor installed (HP/ATK/DEF/Counter/SkillCD via MonsterHeadBadgeHost, decoupled from knockback-preview)");
     }
-    private void OnDestroy() { Reset(); if (_instance == this) _instance = null; }
+
+    private void OnDestroy()
+    {
+        MonsterHeadBadgeHost.UnregisterProvider(StatsBadgeProviderId);
+        MonsterHeadBadgeHost.UnregisterProvider(CooldownBadgeProviderId);
+        Reset();
+        if (_instance == this) _instance = null;
+    }
+
+    private string ProvideMonsterStatsBadge(BattlePlayerData monster)
+    {
+        if (!_enabled || (!_showHp && !_showAtkDef && !_showCounter)) return null;
+        if (monster?.player == null || monster.characterType != CharacterType.Monster || monster.Property == null) return null;
+        int hp = monster.Property.HP != null ? monster.Property.HP.Value : 0;
+        if (hp <= 0) return null;
+        int maxHp = Math.Max(monster.Property.maxHP, hp);
+        int atk = monster.Property.ATK != null ? monster.Property.ATK.Value : 0;
+        int def = monster.Property.DEF != null ? monster.Property.DEF.Value : 0;
+        bool canCounter = ReadMonsterCanCounter(monster);
+        int counterCount = ReadMonsterCounterCount(monster);
+        return FormatMonsterStatsMarkup(hp, maxHp, atk, def, canCounter, counterCount, _showHp, _showAtkDef, _showCounter);
+    }
+
+    private string ProvideMonsterCooldownBadge(BattlePlayerData monster)
+    {
+        if (!_enabled || !_showCooldown || monster?.player == null || monster.characterType != CharacterType.Monster) return null;
+        int skillId = monster.player.GetBattleActiveSkillId();
+        if (skillId <= 0) return null;
+        if (!Context(false)) return null;
+        bool estimated;
+        int cd = _ledger.Read(monster.player.Id, skillId, out estimated);
+        string text = MonsterCooldownLedger.Format(cd, estimated);
+        if (string.IsNullOrEmpty(text)) return null;
+        string color = cd < 0 ? "#BEC7D5" : (cd == 0 ? "#67E480" : "#73DAFF");
+        return $"[color={color}]{text}[/color]";
+    }
 
     private void Reset()
     {
@@ -79,7 +282,7 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         _battle = null;
     }
 
-    private static void Log(string message) { XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[MonsterCD] " + message); }
+    private static void Log(string message) { XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[MonsterStatus] " + message); }
 
     private bool Context(bool requireBattleView = true)
     {
@@ -161,9 +364,10 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         {
             PlayerCombatStatusHud.ObserveHeroInfo(model);
             var self = _instance;
-            if (model == null || self == null || !self.Context(false) || model.Cd < 0) return;
+            if (model == null || self == null || !self.Context(false)) return;
             var monster = self.Monster(model.PlayerId);
-            if (monster == null) return; // A zero/mismatched ID is not an NPC CD.
+            if (monster == null) return;
+            if (model.Cd < 0 || model.PlayerId != monster.player.Id) return; // A zero/mismatched ID is not an NPC CD.
             int skill = monster.player.GetBattleActiveSkillId();
             self._ledger.ObserveServer(model.PlayerId, skill, model.Cd, self._clock);
             Log("Official info: monster=" + model.PlayerId + ", skill=" + skill + ", round=" + self._ledger.Round + ", cd=" + model.Cd);
@@ -199,6 +403,10 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         try
         {
             PlayerCombatStatusHud.ObserveUse(model);
+            if (model != null && model.UseSkill)
+            {
+                XingShuPluginEngine.Events.RaiseSkillUsed(model.PlayerId, model.SkillId);
+            }
             var self = _instance;
             if (model == null || !model.UseSkill || self == null || !self.Context(false)) return;
             var monster = self.Monster(model.PlayerId);
@@ -221,6 +429,10 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         try
         {
             PlayerCombatStatusHud.ObserveRound(model);
+            if (model != null)
+            {
+                XingShuPluginEngine.Events.RaiseRoundStarted(model.Round);
+            }
             var self = _instance;
             if (model == null || self == null || !self.Context(false)) return;
             int before = self._ledger.Round;
@@ -243,6 +455,10 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
     {
         try
         {
+            if (model != null)
+            {
+                XingShuPluginEngine.Events.RaiseActionActorChanged(model.PlayerId);
+            }
             var self = _instance;
             if (model == null || self == null || !self.Context(false) || self._ledger.CurrentActor == model.PlayerId) return;
             long previous = self._ledger.ObserveAction(model.PlayerId);
