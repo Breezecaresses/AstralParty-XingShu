@@ -36,6 +36,8 @@ pub mod account_login;
 #[cfg(feature = "web-ui")]
 mod credit_proxy;
 #[cfg(feature = "web-ui")]
+mod single_instance;
+#[cfg(feature = "web-ui")]
 pub mod launcher;
 #[cfg(feature = "web-ui")]
 pub mod setting_fui_patcher;
@@ -177,6 +179,20 @@ pub fn run() {
     HubLogger::init();
     info!("Starting XingShu Hub Core Backend...");
 
+    let allow_multi = std::env::args().any(|arg| arg == "--offline-replay" || arg == "--allow-multi-instance")
+        || (cfg!(debug_assertions) && std::env::var("XINGSHU_OFFLINE_REPLAY").is_ok());
+    let _instance_lock = if allow_multi {
+        None
+    } else {
+        match single_instance::acquire_or_focus_existing() {
+            Some(lock) => Some(lock),
+            None => {
+                info!("Another XingShu Hub instance is already running; focused existing window and exiting.");
+                return;
+            }
+        }
+    };
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(game_art::GameArt::default())
@@ -257,7 +273,33 @@ pub fn run() {
             app.manage(room_auto_enter_store);
             bridge_server.set_app_handle(app_handle.clone());
             if let Err(error) = bridge_server.start() {
-                tracing::warn!(%error, "Local bridge unavailable; continuing launcher startup");
+                tracing::warn!(%error, "Local bridge unavailable at startup; background auto-rebind watchdog will keep retrying");
+            }
+            // Self-healing bridge watchdog: if port 127.0.0.1:25890 was transiently busy during an
+            // upgrade/restart (or if the listener ever stops unexpectedly), automatically rebind it
+            // as soon as the port becomes available so teammate hand sync never silently stays dead.
+            if !offline_replay {
+                let bridge_watchdog = bridge_server.clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        let interval = if bridge_watchdog.is_tcp_started() {
+                            Duration::from_secs(10)
+                        } else {
+                            Duration::from_millis(2500)
+                        };
+                        tokio::time::sleep(interval).await;
+                        if !bridge_watchdog.is_tcp_started() {
+                            match bridge_watchdog.start() {
+                                Ok(()) => {
+                                    info!("XingShu Bridge watchdog self-healed and bound 127.0.0.1:25890");
+                                }
+                                Err(err) => {
+                                    tracing::debug!(%err, "XingShu Bridge watchdog retry deferred (port still busy)");
+                                }
+                            }
+                        }
+                    }
+                });
             }
             credit_proxy::start_credit_proxy(app_handle.clone());
             let spectator_service = Arc::new(SpectatorService::new(bridge_server.clone()));

@@ -1356,10 +1356,12 @@ impl BridgeServer {
         let local_addr = listener.local_addr().map_err(|e| e.to_string())?;
         info!("Starting XingShu Bridge TCP listener on {}", local_addr);
 
+        let mut stopped_by_shutdown = false;
         loop {
             tokio::select! {
                 _ = self.shutdown_notify.notified() => {
                     info!("XingShu Bridge TCP listener received shutdown signal on {}", local_addr);
+                    stopped_by_shutdown = true;
                     break;
                 }
                 accept_res = listener.accept() => {
@@ -1384,6 +1386,13 @@ impl BridgeServer {
                     });
                 }
             }
+        }
+        if !stopped_by_shutdown {
+            let mut started = self.is_server_started.lock().unwrap();
+            let mut state = self.state.lock().unwrap();
+            *started = false;
+            state.tcp_server_started = false;
+            state.tcp_addr = None;
         }
         Ok(())
     }
@@ -6010,5 +6019,35 @@ mod tests {
 
         let after_bytes = real_path.as_ref().and_then(|p| std::fs::read(p).ok());
         assert_eq!(before_bytes, after_bytes, "test BridgeServer must never clobber real APPDATA challenge file");
+    }
+
+    #[tokio::test]
+    async fn test_tcp_bridge_rebind_succeeds_after_port_released() {
+        let occupied = super::super::tcp_security::create_exclusive_tcp_listener(
+            "127.0.0.1:0".parse().unwrap(),
+        )
+        .expect("occupy ephemeral loopback port");
+        let addr = occupied.local_addr().unwrap();
+        let addr_str = addr.to_string();
+
+        let server = BridgeServer::new_test();
+        assert!(
+            server.start_tcp_sync(&addr_str).is_err(),
+            "start_tcp_sync must fail closed while port is occupied"
+        );
+        assert!(
+            !server.is_tcp_started(),
+            "failed start_tcp_sync must leave tcp_server_started=false so watchdog can retry"
+        );
+
+        drop(occupied);
+        tokio::time::sleep(tokio::time::Duration::from_millis(30)).await;
+
+        let rebound = server
+            .start_tcp_sync(&addr_str)
+            .expect("watchdog retry must bind cleanly once conflicting holder exits");
+        assert_eq!(rebound, addr);
+        assert!(server.is_tcp_started());
+        server.stop();
     }
 }

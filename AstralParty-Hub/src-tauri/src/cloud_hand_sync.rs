@@ -97,6 +97,9 @@ async fn poll(app: AppHandle, token: String, generation: u64) {
                 Err(_) => {}
             }
         }
+        if !bridge.is_tcp_started() {
+            let _ = bridge.start();
+        }
         let target = bridge.cloud_hand_target_for(logged_in_uid);
         if target.is_none() {
             if let Some((_, old_player_id)) = active_lease.take() {
