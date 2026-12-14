@@ -157,7 +157,8 @@ export const router = createBrowserRouter([
       },
       {
         path: 'player/replay',
-        element: desktopOnly(<ReplayAnalyzerPage />),
+        // 回放分析页不依赖启动器（Tauri）功能，网页版也能直接使用
+        element: <ReplayAnalyzerPage />,
       },
       // XingShu Core Integration (Desktop)
       {

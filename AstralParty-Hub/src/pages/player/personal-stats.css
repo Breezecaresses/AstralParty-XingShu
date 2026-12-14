@@ -227,3 +227,11 @@
   .pstats-recent-time { width: 64px; }
   .pstats-recent-toggle { width: auto; }
 }
+
+/* 单局复盘下方跳到完整回放分析页的入口 */
+.pstats-full-replay {
+  display: inline-block; margin-top: 10px; padding: 6px 12px; border-radius: 8px;
+  font-size: 13px; font-weight: 600; text-decoration: none;
+  color: var(--ps-accent); border: 1px solid color-mix(in srgb, var(--ps-accent) 40%, transparent);
+}
+.pstats-full-replay:hover { background: color-mix(in srgb, var(--ps-accent) 8%, transparent); }
