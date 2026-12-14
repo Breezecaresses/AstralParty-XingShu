@@ -6,6 +6,9 @@ namespace XingShuRuntime.Utilities
     // still run their game logic, but cannot repaint or clear a newer operation.
     internal sealed class DecisionProgressOwner
     {
+        private const float MinScaleValue = 1f;
+        private const float MaxScaleValue = 20f;
+
         private object _owner;
         private float _initialDuration;
         private float _baseDuration;
@@ -17,7 +20,7 @@ namespace XingShuRuntime.Utilities
         internal bool Active => _owner != null;
         internal float BaseDuration => _owner != null ? _baseDuration : 0f;
         internal float ScaledDuration => _owner != null
-            ? ThinkingTime.ComputeEffectiveDuration(_baseDuration, _currentScale, _capEnabled, _capSeconds)
+            ? ComputeDuration(_baseDuration, _currentScale, _capEnabled, _capSeconds)
             : 0f;
         internal float RemainingSeconds
         {
@@ -42,9 +45,21 @@ namespace XingShuRuntime.Utilities
         private static float ClampScale(float scale)
         {
             if (float.IsNaN(scale) || float.IsInfinity(scale)) return 1f;
-            if (scale < ThinkingTime.MinScale) return ThinkingTime.MinScale;
-            if (scale > ThinkingTime.MaxScale) return ThinkingTime.MaxScale;
+            if (scale < MinScaleValue) return MinScaleValue;
+            if (scale > MaxScaleValue) return MaxScaleValue;
             return scale;
+        }
+
+        private static float ComputeDuration(float baseSeconds, float scale, bool capEnabled, float capSeconds)
+        {
+            if (baseSeconds <= 0f || float.IsNaN(baseSeconds) || float.IsInfinity(baseSeconds)) return baseSeconds;
+            float scaled = baseSeconds * ClampScale(scale);
+            if (capEnabled && capSeconds > 0f)
+            {
+                float maxAllowed = Math.Max(baseSeconds, capSeconds);
+                if (scaled > maxAllowed) scaled = maxAllowed;
+            }
+            return scaled;
         }
 
         internal void Begin(object owner, float duration, float initialScale = 1f,

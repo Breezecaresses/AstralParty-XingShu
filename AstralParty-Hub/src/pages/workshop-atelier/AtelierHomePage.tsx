@@ -71,8 +71,8 @@ const SORT_OPTIONS: Array<{ id: SortKind; labelZh: string; labelEn: string }> = 
 
 const CORE_MANIFEST_BASE =
   'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
-const FALLBACK_PC_CORE_LABEL = 'r8.79';
-const FALLBACK_ANDROID_CORE_LABEL = 'preview8.82';
+const FALLBACK_PC_CORE_LABEL = 'r8.80';
+const FALLBACK_ANDROID_CORE_LABEL = 'preview8.83';
 
 function formatShortCoreTag(raw: unknown, fallback: string): string {
   if (typeof raw !== 'string') return fallback;

@@ -45,6 +45,8 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 	private bool _hpAttached;
 	private bool _settled;
 	private readonly Queue<object> _goldSeen = new Queue<object>();
+	private readonly Queue<object> _skillTransferSeen = new Queue<object>();
+	private long _skillTransferSeq;
 	private RPCAsyncResult _healingRpc;
 	private Action<RPCAsyncResult> _healingListener;
 	private double _nextHealingSync, _healingDeadline;
@@ -592,7 +594,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		{
 			var instance = Instance;
 			if (instance == null || message == null || message.Cause == null || instance._settled ||
-				!Context(out _, out var battle, out var key) || instance._battle != battle || instance._ledger.Key != key ||
+				!Context(out var room, out var battle, out var key) || instance._battle != battle || instance._ledger.Key != key ||
 				!instance._enabled || !instance._live.Contains(message.PlayerId)) return;
 			// Card/skill show actions identify PlayerId as the user. Buff, terrain
 			// and relic notifications do not establish a healing source.
@@ -601,8 +603,58 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 				if (effect != null && effect.Hp != null && effect.Hp.Killer == 0 && effect.Hp.PlayerId == effect.PlayerId &&
 					(effect.Hp.ChangeHp > 0 || effect.Hp.RealChangeHp > 0) && instance._live.Contains(effect.PlayerId))
 					instance._healingSources.Remember(key, effect.Hp, effect.PlayerId, message.PlayerId);
+			instance.ObserveSkillTransfers(room, key, message);
 		}
 		catch (Exception ex) { Debug.LogWarning("[XingShu Stats] Healing source: " + ex.GetType().Name); }
+	}
+
+	private void ObserveSkillTransfers(RoomInfo room, string key, UpdateHeroAttrS2C message)
+	{
+		if (room == null || message == null || message.Cause == null ||
+			message.Cause.S != CauseOrigin.Types.source.Skill ||
+			message.EffectDatas == null || message.EffectDatas.Count < 2 ||
+			!BattleConfig.IsPVE(room.MapType))
+		{
+			return;
+		}
+		foreach (var seen in _skillTransferSeen)
+		{
+			if (ReferenceEquals(seen, message)) return;
+		}
+		_skillTransferSeen.Enqueue(message);
+		if (_skillTransferSeen.Count > 128) _skillTransferSeen.Dequeue();
+
+		var deltas = new List<SkillTransferGoldDelta>(message.EffectDatas.Count);
+		foreach (var effect in message.EffectDatas)
+		{
+			if (effect == null || effect.Gold == null || effect.Gold.ChangeGold == 0) continue;
+			long targetId = effect.Gold.PlayerId != 0
+				? effect.Gold.PlayerId
+				: (effect.PlayerId != 0 ? effect.PlayerId : message.PlayerId);
+			deltas.Add(new SkillTransferGoldDelta
+			{
+				PlayerId = targetId,
+				ChangeGold = effect.Gold.ChangeGold
+			});
+		}
+		if (deltas.Count < 2) return;
+
+		var matches = SkillTransferMatcher.Extract(true, true, message.PlayerId, deltas, _live.Contains);
+		if (matches.Count == 0) return;
+		for (int i = 0; i < matches.Count; i++)
+		{
+			var transfer = matches[i];
+			string uniqueId = key + ":skill:" + (++_skillTransferSeq).ToString(CultureInfo.InvariantCulture) + ":" +
+				transfer.Sender.ToString(CultureInfo.InvariantCulture) + ":" +
+				transfer.Recipient.ToString(CultureInfo.InvariantCulture);
+			_ledger.Transfer(key, uniqueId, transfer.Sender, transfer.Recipient, transfer.Amount);
+			XingShu.Runtime.XingShuRuntimeHost.LogLifecycle(
+				"[Stats] Skill transfer observed: causeId=" + message.Cause.Id +
+				", sender=" + transfer.Sender +
+				", recipient=" + transfer.Recipient +
+				", amount=" + transfer.Amount);
+		}
+		_nextWidgetRefresh = 0f;
 	}
 
 	private void ReadRoster(RoomInfo room)
@@ -762,6 +814,8 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		_healingQueued.Clear();
 		_healingLastValues.Clear();
 		_goldSeen.Clear();
+		_skillTransferSeen.Clear();
+		_skillTransferSeq = 0;
 		_generation++;
 		DetachHp();
 		MovementBridge.Reset();

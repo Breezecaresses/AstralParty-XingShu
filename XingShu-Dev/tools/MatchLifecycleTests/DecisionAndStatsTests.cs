@@ -305,6 +305,96 @@ class DecisionAndStatsTests
         ledger.Rows[1].HeroId = 307;
         var heroFrame = StatsWidgetPresenter.Build(ledger, new HashSet<long> { 1 }, true, DateTime.Now, "");
         Check(heroFrame.Players[0].HeroId == 307, "presenter propagates HeroId (including 307) to widget frame");
+
+        // Skill transfer extraction tests (e.g. Hannah 30512 passing ally with Buff 3050101)
+        var liveHumans = new HashSet<long> { 101, 102, 103, 104 };
+        var hannahPass = SkillTransferMatcher.Extract(
+            true, true, 101,
+            new[]
+            {
+                new SkillTransferGoldDelta { PlayerId = 101, ChangeGold = -2 },
+                new SkillTransferGoldDelta { PlayerId = 102, ChangeGold = 3 }
+            },
+            liveHumans.Contains);
+        Check(hannahPass.Count == 1 && hannahPass[0].Sender == 101 && hannahPass[0].Recipient == 102 && hannahPass[0].Amount == 3,
+            "Hannah 30512 (-2 net sender, +3 recipient) credits full +3 transfer matching official pveTransferGold");
+
+        var splitPacket = SkillTransferMatcher.Extract(
+            true, true, 101,
+            new[]
+            {
+                new SkillTransferGoldDelta { PlayerId = 101, ChangeGold = 1 },
+                new SkillTransferGoldDelta { PlayerId = 101, ChangeGold = -3 },
+                new SkillTransferGoldDelta { PlayerId = 103, ChangeGold = 3 }
+            },
+            liveHumans.Contains);
+        Check(splitPacket.Count == 1 && splitPacket[0].Recipient == 103 && splitPacket[0].Amount == 3,
+            "split sender bonus + transfer outflow aggregates cleanly and credits recipient amount");
+
+        var stealSkill = SkillTransferMatcher.Extract(
+            true, true, 101,
+            new[]
+            {
+                new SkillTransferGoldDelta { PlayerId = 101, ChangeGold = 3 },
+                new SkillTransferGoldDelta { PlayerId = 102, ChangeGold = -3 }
+            },
+            liveHumans.Contains);
+        Check(stealSkill.Count == 0, "steal skill (actor gains, victim loses) is never counted as transfer");
+
+        var teamBonus = SkillTransferMatcher.Extract(
+            true, true, 101,
+            new[]
+            {
+                new SkillTransferGoldDelta { PlayerId = 101, ChangeGold = 1 },
+                new SkillTransferGoldDelta { PlayerId = 102, ChangeGold = 1 }
+            },
+            liveHumans.Contains);
+        Check(teamBonus.Count == 0, "team coin bonus / ATM chip (both positive) is never counted as skill transfer");
+
+        var nonPve = SkillTransferMatcher.Extract(
+            false, true, 101,
+            new[]
+            {
+                new SkillTransferGoldDelta { PlayerId = 101, ChangeGold = -2 },
+                new SkillTransferGoldDelta { PlayerId = 102, ChangeGold = 3 }
+            },
+            liveHumans.Contains);
+        Check(nonPve.Count == 0, "non-PVE mode ignores skill transfers");
+
+        var nonSkill = SkillTransferMatcher.Extract(
+            true, false, 101,
+            new[]
+            {
+                new SkillTransferGoldDelta { PlayerId = 101, ChangeGold = -2 },
+                new SkillTransferGoldDelta { PlayerId = 102, ChangeGold = 3 }
+            },
+            liveHumans.Contains);
+        Check(nonSkill.Count == 0, "non-skill cause (e.g. shop/relic) is ignored by SkillTransferMatcher");
+
+        var monsterTarget = SkillTransferMatcher.Extract(
+            true, true, 101,
+            new[]
+            {
+                new SkillTransferGoldDelta { PlayerId = 101, ChangeGold = -3 },
+                new SkillTransferGoldDelta { PlayerId = 99999, ChangeGold = 3 }
+            },
+            liveHumans.Contains);
+        Check(monsterTarget.Count == 0, "non-human / monster recipient is ignored");
+
+        // End-to-end MatchLedger check: 20 shop transfer + 3x3 Hannah skill transfers = 29
+        var hannahLedger = new MatchLedger();
+        hannahLedger.Clear("match-hannah");
+        hannahLedger.Register(101, 0, "远野汉娜");
+        hannahLedger.Register(102, 1, "队友A");
+        hannahLedger.Register(103, 2, "队友B");
+        hannahLedger.Transfer("match-hannah", "shop:1", 101, 102, 20);
+        hannahLedger.Transfer("match-hannah", "match-hannah:skill:1:101:102", 101, 102, 3);
+        hannahLedger.Transfer("match-hannah", "match-hannah:skill:2:101:103", 101, 103, 3);
+        hannahLedger.Transfer("match-hannah", "match-hannah:skill:3:101:102", 101, 102, 3);
+        hannahLedger.Transfer("match-hannah", "match-hannah:skill:3:101:102", 101, 102, 3); // duplicate id ignored
+        Check(hannahLedger.Rows[101].Transferred == 29 && hannahLedger.Rows[101].TransferReady,
+            "MatchLedger combines shop transfer (20) and 3 Hannah skill transfers (+9) to 29 with id dedup");
+
         Console.WriteLine(count + " decision/statistics checks passed");
     }
 }
