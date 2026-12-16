@@ -17,6 +17,7 @@ import {
   FolderKanban,
   FolderPlus,
   Gamepad2,
+  History,
   Layers,
   LayoutDashboard,
   LogOut,
@@ -30,6 +31,7 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  TrendingUp,
   UserRound,
   X,
 } from 'lucide-react';
@@ -442,6 +444,7 @@ export const AtelierWorkshopLayout: React.FC = () => {
 
                 <NavLink
                   to="/stats"
+                  end
                   className={({ isActive }) => `at-nav-link ${isActive ? 'is-active' : ''}`}
                 >
                   <BarChart3 size={14} />
@@ -468,7 +471,13 @@ export const AtelierWorkshopLayout: React.FC = () => {
                 <div className="at-menu-wrap">
                   <button
                     type="button"
-                    className={`at-nav-trigger ${pathname.includes('plugin-guide') ? 'is-active' : ''}`}
+                    className={`at-nav-trigger ${
+                      pathname.includes('plugin-guide') ||
+                      pathname === '/stats/me' ||
+                      pathname.startsWith('/player/replay')
+                        ? 'is-active'
+                        : ''
+                    }`}
                     aria-expanded={discoverOpen}
                     onClick={() => {
                       setDiscoverOpen((v) => !v);
@@ -482,24 +491,68 @@ export const AtelierWorkshopLayout: React.FC = () => {
 
                   {discoverOpen && (
                     <div className="at-dropdown is-left" role="menu">
-                      <Link to="/extensions/mods?category=optimization" className="at-dropdown-item" role="menuitem">
+                      <Link
+                        to="/stats/me"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setDiscoverOpen(false)}
+                      >
+                        <TrendingUp size={15} />
+                        <span>{zh ? '我的战绩分析' : 'Personal Stats'}</span>
+                      </Link>
+                      <Link
+                        to="/player/replay"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setDiscoverOpen(false)}
+                      >
+                        <History size={15} />
+                        <span>{zh ? '深度回放复盘' : 'Replay Analyzer'}</span>
+                      </Link>
+                      <div className="at-dropdown-sep" />
+                      <Link
+                        to="/extensions/mods?category=optimization"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setDiscoverOpen(false)}
+                      >
                         <Sparkles size={15} />
                         <span>{zh ? '功能优化 (.xspkg)' : 'Optimization (.xspkg)'}</span>
                       </Link>
-                      <Link to="/extensions/mods?category=skin" className="at-dropdown-item" role="menuitem">
+                      <Link
+                        to="/extensions/mods?category=skin"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setDiscoverOpen(false)}
+                      >
                         <Blocks size={15} />
                         <span>{zh ? '角色皮肤' : 'Character Skins'}</span>
                       </Link>
-                      <Link to="/extensions/mods?category=card" className="at-dropdown-item" role="menuitem">
+                      <Link
+                        to="/extensions/mods?category=card"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setDiscoverOpen(false)}
+                      >
                         <Layers size={15} />
                         <span>{zh ? '卡牌替换' : 'Cards'}</span>
                       </Link>
-                      <Link to="/extensions/mods?category=voice_vfx" className="at-dropdown-item" role="menuitem">
+                      <Link
+                        to="/extensions/mods?category=voice_vfx"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setDiscoverOpen(false)}
+                      >
                         <Layers size={15} />
                         <span>{zh ? '语音 · 特效' : 'Voice & VFX'}</span>
                       </Link>
                       <div className="at-dropdown-sep" />
-                      <Link to="/extensions/plugin-guide" className="at-dropdown-item" role="menuitem">
+                      <Link
+                        to="/extensions/plugin-guide"
+                        className="at-dropdown-item"
+                        role="menuitem"
+                        onClick={() => setDiscoverOpen(false)}
+                      >
                         <BookOpen size={15} />
                         <span>{zh ? '外部优化 Mod 接入指南' : 'Plugin SDK Guide'}</span>
                       </Link>
