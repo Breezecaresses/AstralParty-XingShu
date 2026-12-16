@@ -1,0 +1,229 @@
+/* 个人战绩分析面板：只用启动器和网页版都定义了的通用变量（--bg-card、--border-color、--text-*），两种主题下都能正常显示 */
+.pstats {
+  --ps-win: #22c55e;
+  --ps-loss: #f43f5e;
+  --ps-accent: var(--primary, #8b7dff);
+  margin-bottom: 24px;
+  padding: 22px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+.pstats-head h2 { font-size: 18px; margin: 0 0 6px; }
+.pstats-head p { font-size: 12px; color: var(--text-muted); margin: 0; }
+.pstats-head p.pstats-hint { margin-top: 6px; line-height: 1.6; color: var(--text-secondary); }
+
+.pstats-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+.pstats-card {
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  display: grid;
+  gap: 6px;
+}
+.pstats-card span { font-size: 12px; color: var(--text-secondary); }
+.pstats-card strong { font-size: 24px; }
+.pstats-card small { font-size: 11px; color: var(--text-muted); }
+.pstats-card.is-win strong { color: var(--ps-win); }
+.pstats-card.is-loss strong { color: var(--ps-loss); }
+.pstats-card small.is-up { color: var(--ps-win); }
+.pstats-card small.is-down { color: var(--ps-loss); }
+
+.pstats-form { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
+.pstats-form > span { font-size: 12px; color: var(--text-secondary); }
+.pstats-form ol { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.pstats-form li {
+  width: 28px; height: 28px; border-radius: 7px;
+  display: grid; place-items: center;
+  font-size: 12px; font-weight: 700; color: #fff;
+}
+.pstats-form li.is-win { background: var(--ps-win); }
+.pstats-form li.is-loss { background: var(--ps-loss); }
+
+.pstats-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 18px; }
+.pstats-side { display: grid; gap: 18px; align-content: start; }
+.pstats-block h3 { font-size: 14px; margin: 0 0 10px; }
+.pstats-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+
+.pstats-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+.pstats-row .pstats-avatar {
+  width: 40px; height: 40px; padding: 3px; flex-shrink: 0;
+  object-fit: contain; border-radius: 9px;
+  background: color-mix(in srgb, var(--ps-accent) 12%, transparent);
+}
+.pstats-row-name { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.pstats-row-name strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pstats-row-name small { font-size: 11px; color: var(--text-muted); }
+.pstats-tag {
+  font-style: normal; margin-left: 6px; padding: 1px 5px; border-radius: 4px;
+  font-size: 10px; color: var(--text-secondary); border: 1px solid var(--border-color);
+}
+.pstats-row-rate { display: grid; gap: 5px; width: 96px; flex-shrink: 0; }
+.pstats-row-rate b { font-size: 15px; }
+.pstats-row-rank { display: grid; text-align: right; width: 62px; flex-shrink: 0; font-size: 15px; font-weight: 600; }
+.pstats-row-rank small { font-size: 10px; font-weight: 400; color: var(--text-muted); }
+
+.pstats-bar {
+  display: block; height: 6px; border-radius: 3px; overflow: hidden;
+  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
+}
+.pstats-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--ps-accent); }
+
+.pstats-ranks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pstats-ranks li { display: grid; grid-template-columns: 56px 1fr 52px; align-items: center; gap: 10px; font-size: 12px; }
+.pstats-ranks li b { text-align: right; font-weight: 600; }
+.pstats-ranks li.is-first .pstats-bar > span { background: var(--ps-win); }
+
+.pstats-more {
+  margin-top: 10px; padding: 6px 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 12px; color: var(--ps-accent);
+}
+.pstats-note { margin: 18px 0 0; font-size: 11px; line-height: 1.7; color: var(--text-muted); }
+
+@media (max-width: 860px) {
+  .pstats-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .pstats { padding: 16px; }
+  .pstats-row-rate { width: 70px; }
+  .pstats-row-rank { display: none; }
+}
+
+/* 网页版「我的战绩分析」页 */
+.pstats-page { max-width: 1180px; margin: 0 auto; padding: 28px 24px 64px; color: var(--text-primary); }
+.pstats-page-head { margin-bottom: 22px; }
+.pstats-eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--primary); }
+.pstats-page-head h1 { font-size: 34px; margin: 8px 0 10px; }
+.pstats-page-head p { font-size: 14px; color: var(--text-secondary); line-height: 1.7; margin: 0; }
+.pstats-page-head a { color: var(--primary); text-decoration: none; }
+.pstats-login-hint { color: var(--text-secondary); }
+.pstats-lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px; }
+.pstats-lookup input {
+  flex: 0 1 260px; min-width: 180px; padding: 10px 12px; font: inherit;
+  border: 1px solid var(--border-color); border-radius: 10px;
+  background: var(--bg-input); color: var(--text-primary);
+}
+.pstats-login-hint { font-size: 13px; }
+.pstats-error {
+  margin-bottom: 18px; padding: 12px 16px; border-radius: 10px; font-size: 13px;
+  color: #be123c; background: rgba(225, 29, 72, .1); border: 1px solid rgba(225, 29, 72, .25);
+}
+.pstats-player { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 14px; }
+.pstats-player strong { font-size: 20px; }
+.pstats-player span { font-size: 13px; color: var(--text-secondary); }
+.pstats-empty {
+  padding: 40px 20px; text-align: center; font-size: 14px; color: var(--text-secondary);
+  border: 1px dashed var(--border-color); border-radius: 12px;
+}
+
+/* 网页版「最近对局 + 单局复盘」 */
+.pstats-recent { margin-top: 0; }
+.pstats-recent-list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
+.pstats-recent-list > li { border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden; }
+.pstats-recent-list > li.is-open { border-color: var(--ps-accent); }
+.pstats-recent-row {
+  width: 100%; display: flex; align-items: center; gap: 12px;
+  padding: 8px 12px; border: 0; background: none; cursor: pointer;
+  font: inherit; color: inherit; text-align: left;
+}
+.pstats-recent-row:disabled { cursor: default; opacity: .7; }
+.pstats-recent-row:not(:disabled):hover { background: color-mix(in srgb, var(--ps-accent) 6%, transparent); }
+.pstats-recent-row .pstats-avatar {
+  width: 34px; height: 34px; padding: 2px; flex-shrink: 0; object-fit: contain; border-radius: 8px;
+  background: color-mix(in srgb, var(--ps-accent) 12%, transparent);
+}
+.pstats-recent-time { width: 82px; flex-shrink: 0; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pstats-recent-hero { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.pstats-recent-hero strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pstats-recent-hero small { font-size: 11px; color: var(--text-muted); }
+.pstats-recent-result { width: 46px; flex-shrink: 0; text-align: center; font-size: 13px; font-weight: 700; color: var(--text-secondary); }
+.pstats-recent-result.is-win { color: var(--ps-win); }
+.pstats-recent-result.is-loss { color: var(--ps-loss); }
+.pstats-recent-toggle { width: 64px; flex-shrink: 0; text-align: right; font-size: 12px; color: var(--ps-accent); }
+.pstats-recent-detail { padding: 4px 12px 14px; border-top: 1px dashed var(--border-color); }
+.pstats-recent-status { margin: 10px 0 0; font-size: 13px; color: var(--text-secondary); }
+.pstats-recent-status.is-error { color: var(--ps-loss); }
+.pstats-recent-status .pstats-more { margin: 0 0 0 10px; padding: 0; }
+
+.pstats-replay-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 10px 0; font-size: 12px; color: var(--text-secondary); }
+.pstats-replay-meta strong { font-size: 15px; color: var(--text-primary); }
+/* 单局结算卡：每位玩家一张，口径同 QQ Bot「趴战绩」 */
+.pstats-replay { container-type: inline-size; }
+/* 按复盘区域自身宽度排成 4 / 2 / 1 列，避免出现「3 + 1」 */
+.pstats-settle-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@container (max-width: 780px) { .pstats-settle-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 400px) { .pstats-settle-grid { grid-template-columns: 1fr; } }
+.pstats-settle {
+  --ps-gold: #d69e2e;
+  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  padding: 10px; border: 1px solid var(--border-color); border-top: 3px solid var(--seat); border-radius: 10px;
+}
+.pstats-settle.is-self { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ps-accent) 35%, transparent); }
+.pstats-settle.is-mvp { border-color: color-mix(in srgb, var(--ps-gold) 55%, transparent); border-top-color: var(--seat); }
+.pstats-settle-head { display: flex; align-items: flex-start; gap: 8px; }
+.pstats-settle-avatar {
+  width: 44px; height: 44px; flex-shrink: 0; object-fit: contain; border-radius: 10px;
+  background: color-mix(in srgb, var(--seat) 14%, transparent);
+}
+.pstats-settle-id { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.pstats-settle-id strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pstats-settle-id strong em {
+  margin-left: 6px; padding: 0 5px; border-radius: 4px; font-style: normal; font-size: 10px; vertical-align: 2px;
+  color: #fff; background: var(--ps-accent);
+}
+.pstats-settle-id small { font-size: 11px; color: var(--text-muted); }
+.pstats-settle-hero { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--seat); }
+.pstats-settle-hero > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pstats-settle-hero i, .pstats-settle-hero b { flex-shrink: 0; }
+.pstats-settle-hero i {
+  padding: 0 4px; border-radius: 4px; font-style: normal; font-size: 10px; color: #fff; background: var(--seat);
+}
+.pstats-settle-hero b { color: var(--ps-gold); font-size: 11px; letter-spacing: 1px; }
+.pstats-settle-tags { display: grid; justify-items: end; gap: 4px; font-size: 11px; color: var(--text-secondary); }
+.pstats-settle-tags span { padding: 0 6px; border-radius: 999px; border: 1px solid var(--border-color); white-space: nowrap; }
+.pstats-settle-tags .pstats-settle-mvp { color: var(--ps-gold); border-color: var(--ps-gold); font-weight: 700; }
+
+.pstats-settle-chips { padding: 8px; border-radius: 8px; background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+.pstats-settle-chips > small { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 11px; color: var(--text-secondary); }
+.pstats-settle-chips > small span { color: var(--text-muted); }
+.pstats-settle-chips > div { display: flex; flex-wrap: wrap; gap: 5px; min-height: 34px; }
+.pstats-settle-none { font-size: 12px; color: var(--text-muted); align-self: center; }
+.pstats-chip-icon {
+  width: 34px; height: 34px; padding: 2px; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
+  border: 2px solid var(--border-color); background: #1e293b;
+}
+.pstats-chip-icon .library-image { width: 100%; height: 100%; object-fit: contain; border-radius: 50%; }
+.pstats-chip-icon .library-image-missing { font-size: 0; }
+.pstats-chip-icon em { font-style: normal; font-size: 10px; color: #fff; }
+.pstats-chip-icon.is-gold { border-color: #d69e2e; }
+.pstats-chip-icon.is-accent { border-color: #805ad5; }
+.pstats-chip-icon.is-info { border-color: #3182ce; }
+
+.pstats-settle-stats { margin: 0; display: grid; font-size: 12.5px; }
+.pstats-settle-stats > div {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: 4px 6px; border-bottom: 1px solid color-mix(in srgb, var(--border-color) 60%, transparent);
+}
+.pstats-settle-stats > div:last-child { border-bottom: 0; }
+.pstats-settle-stats dt { color: var(--text-secondary); }
+.pstats-settle-stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pstats-settle-stats > div.is-best { border-radius: 6px; background: color-mix(in srgb, var(--ps-gold) 14%, transparent); box-shadow: inset 3px 0 0 var(--ps-gold); }
+.pstats-settle-stats > div.is-best dt, .pstats-settle-stats > div.is-best dd { color: color-mix(in srgb, var(--ps-gold) 80%, var(--text-primary)); font-weight: 700; }
+.pstats-settle-stats.is-economy { padding: 2px 0; border-radius: 8px; background: color-mix(in srgb, var(--ps-gold) 6%, transparent); }
+.pstats-settle-note { margin: 10px 0 0; font-size: 11px; color: var(--text-muted); }
+
+@media (max-width: 520px) {
+  .pstats-recent-time { width: 64px; }
+  .pstats-recent-toggle { width: auto; }
+}
