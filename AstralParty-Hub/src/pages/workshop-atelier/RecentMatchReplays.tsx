@@ -1,4 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
+import { Link } from 'react-router-dom';
 import { characterName, gameCatalog, pickStaticEmoteAsset, plainGameText } from '../../shared/gameLibrary';
 import { matchModeName } from '../../shared/matchRating';
 import { matchResult } from '../../shared/matchResults';
@@ -6,6 +7,7 @@ import { analyzeReplayById, type PublicPlayerMatch, type ReplayAnalysisReport, t
 import { GameImage } from '../player/LibraryUI';
 import {
   chipQualityTone,
+  DEFAULT_SERVER,
   formatDuration,
   formatInt,
   formatTime,
@@ -205,7 +207,12 @@ export function RecentMatchReplays({ matches, selfUid }: { matches: readonly Pub
                       <button type="button" className="pstats-more" onClick={() => load(replayId)}>重试</button>
                     </p>
                   ) : (
-                    <ReplaySummary report={entry.report} selfUid={selfUid} />
+                    <>
+                      <ReplaySummary report={entry.report} selfUid={selfUid} />
+                      <Link className="pstats-full-replay" to={`/player/replay?mid=${encodeURIComponent(replayId)}&server=${DEFAULT_SERVER}`}>
+                        完整复盘：逐轮棋盘、筹码三选一、经济流转 →
+                      </Link>
+                    </>
                   )}
                 </div>
               )}
