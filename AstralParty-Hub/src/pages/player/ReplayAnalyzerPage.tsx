@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ChevronDown,
   ChevronRight,
@@ -15,9 +15,9 @@ import {
   uploadReplayFile,
   type ReplayAnalysisReport,
 } from '../../shared/webCloudClient';
+import { isTauriRuntime } from '../../shared/runtime';
 import {
   DEFAULT_SERVER,
-  SAMPLE_REPLAY_ID,
   formatDuration,
   formatTime,
 } from './replay/replayShared';
@@ -185,7 +185,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
             <input
               type="text"
               className="replay-input"
-              placeholder={`输入对局编号，例如 ${SAMPLE_REPLAY_ID}`}
+              placeholder="输入 16 位对局回放编号（如 1797253652230683）"
               aria-label="对局回放编号"
               value={replayInput}
               onChange={(e) => setReplayInput(e.target.value)}
@@ -200,17 +200,13 @@ export const ReplayAnalyzerPage: React.FC = () => {
 
           <div className="replay-actions-sub">
             <span>编号可在游戏对局记录或 UID 战绩列表中复制</span>
-            <button
-              type="button"
+            <Link
               className="replay-link-btn"
-              disabled={loading}
-              onClick={() => {
-                setReplayInput(SAMPLE_REPLAY_ID);
-                void runAnalyzeId(SAMPLE_REPLAY_ID, 'cn', true);
-              }}
+              to={isTauriRuntime() ? '/player/matches' : '/stats/me'}
+              style={{ textDecoration: 'none' }}
             >
-              试试示例对局 ({SAMPLE_REPLAY_ID})
-            </button>
+              {isTauriRuntime() ? '去「对战记录」选择对局 →' : '没有编号？去「我的战绩分析」查 UID →'}
+            </Link>
           </div>
 
           <div

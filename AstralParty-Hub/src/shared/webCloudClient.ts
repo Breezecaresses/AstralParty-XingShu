@@ -507,11 +507,15 @@ export async function fetchPublicPlayer(uid: string): Promise<PublicPlayerSnapsh
   return res.player;
 }
 
-function unwrapReplayReport(
-  res: ReplayAnalysisReport | { report?: ReplayAnalysisReport },
-): ReplayAnalysisReport {
+export type ReplaySummaryReport = Pick<ReplayAnalysisReport, 'replayId' | 'server' | 'meta' | 'players'> & {
+  summaryOnly?: boolean;
+};
+
+function unwrapReplayReport<T extends ReplaySummaryReport>(
+  res: T | { report?: T },
+): T {
   if ('report' in res && res.report) return res.report;
-  return res as ReplayAnalysisReport;
+  return res as T;
 }
 
 export async function analyzeReplayById(
@@ -527,6 +531,25 @@ export async function analyzeReplayById(
     {
       method: 'POST',
       body: JSON.stringify({ replayId: clean, server }),
+    },
+  );
+  return unwrapReplayReport(res);
+}
+
+/** 轻量结算查询：仅拉取 meta 与 players（不传逐轮棋盘快照，节省约 99% 流量并预热服务端完整缓存）。 */
+export async function analyzeReplaySummaryById(
+  replayId: string,
+  server = 'cn',
+): Promise<ReplaySummaryReport> {
+  const clean = replayId.trim();
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(clean)) {
+    throw new Error('请输入有效的回放编号（4~64 位数字或字母）');
+  }
+  const res = await apiRequest<ReplaySummaryReport | { report?: ReplaySummaryReport }>(
+    '/api/replay/analyze',
+    {
+      method: 'POST',
+      body: JSON.stringify({ replayId: clean, server, summaryOnly: true }),
     },
   );
   return unwrapReplayReport(res);

@@ -235,3 +235,66 @@
   color: var(--ps-accent); border: 1px solid color-mix(in srgb, var(--ps-accent) 40%, transparent);
 }
 .pstats-full-replay:hover { background: color-mix(in srgb, var(--ps-accent) 8%, transparent); }
+
+/* 网页版个人战绩按钮：与 Atelier 浅色/深色主题统一 */
+.pstats-btn {
+  padding: 10px 16px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--border-color);
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.pstats-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.pstats-btn-primary {
+  background: var(--at-rose, var(--primary, #ec4899));
+  border-color: transparent;
+  color: #fff;
+}
+.pstats-btn-primary:not(:disabled):hover { opacity: 0.92; }
+.pstats-btn-secondary {
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+.pstats-btn-secondary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--text-primary) 6%, var(--bg-card));
+}
+
+/* 桌面端「对战记录」内折叠收纳，避免将主对局列表挤出首屏 */
+.pstats-collapse {
+  margin-bottom: 18px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+.pstats-collapse > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  list-style: none;
+}
+.pstats-collapse > summary::-webkit-details-marker { display: none; }
+.pstats-collapse > summary::before {
+  content: '▸';
+  margin-right: 6px;
+  color: var(--primary, #8b7dff);
+  display: inline-block;
+  transition: transform 0.16s ease;
+}
+.pstats-collapse[open] > summary::before { transform: rotate(90deg); }
+.pstats-collapse > summary > span { flex: 1; }
+.pstats-collapse > summary > small { font-weight: 500; font-size: 12px; color: var(--text-muted); }
+.pstats-collapse > .pstats {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  border-radius: 0 0 12px 12px;
+}

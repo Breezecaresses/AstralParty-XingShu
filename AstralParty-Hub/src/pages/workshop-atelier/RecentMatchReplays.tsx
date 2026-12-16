@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { characterName, gameCatalog, pickStaticEmoteAsset, plainGameText } from '../../shared/gameLibrary';
 import { matchModeName } from '../../shared/matchRating';
 import { matchResult } from '../../shared/matchResults';
-import { analyzeReplayById, type PublicPlayerMatch, type ReplayAnalysisReport, type ReplayPlayerReport } from '../../shared/webCloudClient';
+import { analyzeReplaySummaryById, type PublicPlayerMatch, type ReplayPlayerReport, type ReplaySummaryReport } from '../../shared/webCloudClient';
 import { GameImage } from '../player/LibraryUI';
 import {
   chipQualityTone,
@@ -18,7 +18,7 @@ import {
 
 type ReplayEntry =
   | { status: 'loading' }
-  | { status: 'ready'; report: ReplayAnalysisReport }
+  | { status: 'ready'; report: ReplaySummaryReport }
   | { status: 'error'; message: string };
 
 /** 服务器实际还返回了星级、骰 6 次数、单次最高伤，但共用类型里没有声明，这里按可选字段补上。 */
@@ -53,15 +53,34 @@ function replayErrorText(e: unknown): string {
   const raw = e instanceof Error ? e.message : String(e);
   // 官方回放服务器已不保留这场回放
   if (/HTTP 404\b/.test(raw)) return '官方已不再保留这场回放（回放过期），无法分析。';
+  if (/HTTP 429\b|频繁/.test(raw)) return '当前回放解析请求过于频繁，请稍等片刻再试。';
   if (/Failed to fetch|NetworkError|Load failed/i.test(raw)) return '网络连接失败，请检查网络后重试。';
   return `这场回放暂时无法分析：${raw}`;
 }
 
-function ReplaySummary({ report, selfUid }: { report: ReplayAnalysisReport; selfUid: string }) {
+function pickMvpIndex(players: readonly SettlementPlayer[]): number {
+  if (players.length <= 1) return -1;
+  let mvpIdx = -1;
+  let mvpScore = 0;
+  players.forEach((p, idx) => {
+    const realDmg = statValue(p, 'realDamage') ?? 0;
+    const totalDmg = statValue(p, 'totalDamage') ?? 0;
+    // 与 QQ Bot「趴战绩」同口径：优先按有效伤害评选，无有效伤害时回退至输出总伤
+    const score = realDmg > 0 ? realDmg : totalDmg;
+    if (score > mvpScore) {
+      mvpScore = score;
+      mvpIdx = idx;
+    }
+  });
+  return mvpIdx;
+}
+
+function ReplaySummary({ report, selfUid }: { report: ReplaySummaryReport; selfUid: string }) {
   const { meta } = report;
   const players = report.players as SettlementPlayer[];
   const top = (key: StatKey) => Math.max(0, ...players.map(p => statValue(p, key) ?? 0));
   const tops = Object.fromEntries([...BATTLE_STATS, ...ECONOMY_STATS].map(s => [s.key, top(s.key)])) as Record<StatKey, number>;
+  const mvpIdx = pickMvpIndex(players);
 
   const statList = (p: SettlementPlayer, stats: typeof BATTLE_STATS, className: string) => (
     <dl className={className}>
@@ -89,9 +108,9 @@ function ReplaySummary({ report, selfUid }: { report: ReplayAnalysisReport; self
         <span>回放 {report.replayId}</span>
       </p>
       <div className="pstats-settle-grid">
-        {players.map(p => {
-          const self = String(p.pid) === selfUid;
-          const mvp = tops.totalDamage > 0 && p.totalDamage === tops.totalDamage;
+        {players.map((p, idx) => {
+          const self = !!selfUid && String(p.pid) === selfUid;
+          const mvp = idx === mvpIdx;
           const stars = Math.max(0, Math.min(3, p.stars ?? 0));
           return (
             <article
@@ -111,7 +130,7 @@ function ReplaySummary({ report, selfUid }: { report: ReplayAnalysisReport; self
                   </span>
                 </div>
                 <div className="pstats-settle-tags">
-                  {mvp && <span className="pstats-settle-mvp" title="全场输出伤害最高">MVP</span>}
+                  {mvp && <span className="pstats-settle-mvp" title="全场有效伤害最高（同 QQ Bot 趴战绩口径）">MVP</span>}
                   {p.level > 0 && <span>Lv.{p.level}</span>}
                 </div>
               </header>
@@ -134,7 +153,7 @@ function ReplaySummary({ report, selfUid }: { report: ReplayAnalysisReport; self
           );
         })}
       </div>
-      <p className="pstats-settle-note">官方回放结算 · 筹码按拿取顺序排列 · 金色高亮为本项全场最高（承受伤害、死亡不标）· MVP 为全场输出最高</p>
+      <p className="pstats-settle-note">官方回放结算 · 筹码按拿取顺序排列 · 金色高亮为本项全场最高（承受伤害、死亡不标）· MVP 为全场有效伤害最高</p>
     </div>
   );
 }
@@ -149,7 +168,7 @@ export function RecentMatchReplays({ matches, selfUid }: { matches: readonly Pub
 
   const load = (replayId: string) => {
     setReplays(prev => ({ ...prev, [replayId]: { status: 'loading' } }));
-    analyzeReplayById(replayId).then(
+    analyzeReplaySummaryById(replayId).then(
       report => setReplays(prev => ({ ...prev, [replayId]: { status: 'ready', report } })),
       (e: unknown) =>
         setReplays(prev => ({ ...prev, [replayId]: { status: 'error', message: replayErrorText(e) } })),

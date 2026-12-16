@@ -875,6 +875,8 @@ export const AtelierWorkshopLayout: React.FC = () => {
               </button>
               <Link to="/bot">{zh ? '星枢 QQ Bot 教程' : 'XingShu Bot Guide'}</Link>
               <Link to="/stats">{zh ? '全库角色数据统计' : 'Match & Hero Stats'}</Link>
+              <Link to="/stats/me">{zh ? '我的战绩分析' : 'Personal Stats'}</Link>
+              <Link to="/player/replay">{zh ? '深度回放复盘' : 'Replay Analyzer'}</Link>
               <Link to="/extensions/plugin-guide">{zh ? '外部 Mod 接入指南' : 'Plugin SDK Guide'}</Link>
               <Link to="/extensions/creator">{zh ? '创作控制台' : 'Creator Studio'}</Link>
             </div>

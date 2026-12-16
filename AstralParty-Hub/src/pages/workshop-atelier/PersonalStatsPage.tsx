@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PersonalStatsPanel } from '../player/PersonalStatsPanel';
 import { RecentMatchReplays } from './RecentMatchReplays';
 import type { StatsMatch } from '../../shared/personalStats';
-import { plainGameText } from '../../shared/gameLibrary';
+import { plainGameText, type PlayedMatch } from '../../shared/gameLibrary';
 import { useWebCloudState } from '../../shared/useWebCloudState';
 import { fetchPublicPlayer, type PublicPlayerSnapshot } from '../../shared/webCloudClient';
 
@@ -24,12 +24,13 @@ function lookupErrorText(e: unknown): string {
   const raw = e instanceof Error ? e.message : String(e);
   // 官方对不存在的 UID 返回 code 10013
   if (/code 10013\b/.test(raw)) return '没有找到这个 UID 的玩家，请确认 UID 是否输入正确。';
+  if (/HTTP 429\b|频繁/.test(raw)) return '公开战绩查询过于频繁，请稍等片刻再试。';
   if (/Failed to fetch|NetworkError|Load failed/i.test(raw)) return '网络连接失败，请检查网络后重试。';
   return `查询失败：${raw}`;
 }
 
 type Source =
-  | { kind: 'cloud'; name: string; records: readonly StatsMatch[] }
+  | { kind: 'cloud'; name: string; playerId: string; records: readonly PlayedMatch[] }
   | { kind: 'public'; player: PublicPlayerSnapshot };
 
 /** 网页版「我的战绩分析」：已登录云端账号就直接分析自己的全部战绩，否则输入 UID 查公开战绩。 */
@@ -45,19 +46,23 @@ export function PersonalStatsPage() {
   const [source, setSource] = useState<Source | null>(null);
   // 连续查询时只采用最后一次的结果，避免先发的请求后返回把新结果覆盖掉
   const lookupSeq = useRef(0);
+  const autoLookedUpUid = useRef<string | null>(null);
+  const urlUid = searchParams.get('uid');
 
-  const lookup = async (target: string) => {
+  const lookup = useCallback(async (target: string) => {
     const clean = target.trim();
     if (!UID_PATTERN.test(clean)) {
       setError('UID 应为纯数字，可在游戏内个人资料页查看。');
       return;
     }
     const seq = ++lookupSeq.current;
+    autoLookedUpUid.current = clean;
     setLoading(true);
     setError('');
     try {
       const player = await fetchPublicPlayer(clean);
       if (seq !== lookupSeq.current) return;
+      autoLookedUpUid.current = player.uid || clean;
       setSource({ kind: 'public', player });
       setSearchParams({ uid: player.uid || clean }, { replace: true });
       try {
@@ -73,26 +78,47 @@ export function PersonalStatsPage() {
     } finally {
       if (seq === lookupSeq.current) setLoading(false);
     }
-  };
+  }, [setSearchParams]);
 
-  // 链接里带了 ?uid= 就直接查（方便分享给别人看）；否则登录了云端账号就默认用自己的战绩
+  // 链接带 ?uid= 时仅在该 UID 尚未查询过时自动查，避免云端账号刷新重复触发公开查询
   useEffect(() => {
-    const fromUrl = searchParams.get('uid');
-    if (fromUrl && UID_PATTERN.test(fromUrl)) {
-      void lookup(fromUrl);
-    } else if (cloudMatches?.length && !source) {
-      setSource({ kind: 'cloud', name: cloudAccount?.snapshot.name || '我的云端账号', records: cloudMatches });
+    if (urlUid && UID_PATTERN.test(urlUid) && autoLookedUpUid.current !== urlUid) {
+      setUid(urlUid);
+      void lookup(urlUid);
     }
-    // 只在首次进入和云端账号加载完成时触发
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cloudMatches]);
+  }, [urlUid, lookup]);
+
+  // 无 ?uid= 参数且尚未选择数据源时，默认展示已登录云端账号的战绩
+  useEffect(() => {
+    if (!urlUid && cloudMatches?.length && !source) {
+      setSource({
+        kind: 'cloud',
+        name: cloudAccount?.snapshot.name || '我的云端账号',
+        playerId: cloudAccount?.snapshot.playerId ? String(cloudAccount.snapshot.playerId) : '',
+        records: cloudMatches,
+      });
+    }
+  }, [urlUid, cloudMatches, cloudAccount?.snapshot.name, cloudAccount?.snapshot.playerId, source]);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     void lookup(uid);
   };
 
-  const records = source ? (source.kind === 'cloud' ? source.records : source.player.matches) : null;
+  const records: readonly StatsMatch[] | null = source
+    ? (source.kind === 'cloud' ? source.records : source.player.matches ?? null)
+    : null;
+  const recentMatches = useMemo(() => {
+    if (!source) return null;
+    if (source.kind === 'public') return source.player.matches ?? null;
+    return [...source.records].sort((a, b) => b.time - a.time).slice(0, 10);
+  }, [source]);
+  const recentSelfUid = source
+    ? (source.kind === 'public' ? source.player.uid : source.playerId)
+    : '';
+  const recentKey = source
+    ? (source.kind === 'public' ? `public:${source.player.uid}` : `cloud:${source.playerId || source.name}`)
+    : '';
   const sourceNote =
     source?.kind === 'cloud'
       ? '云端账号已保存的全部战绩'
@@ -105,7 +131,9 @@ export function PersonalStatsPage() {
       <header className="pstats-page-head">
         <span className="pstats-eyebrow">PERSONAL STATS · 个人战绩分析</span>
         <h1>我的战绩分析</h1>
-        <p>看看自己哪个角色最拿手、哪个模式胜率最高、最近状态是上升还是下滑。全服数据请看 <Link to="/stats">数据统计</Link>。</p>
+        <p>
+          看看自己哪个角色最拿手、哪个模式胜率最高、最近状态是上升还是下滑。全服数据请看 <Link to="/stats">数据统计</Link>，或直接前往 <Link to="/player/replay">深度回放复盘</Link>。
+        </p>
       </header>
 
       <form className="pstats-lookup" onSubmit={onSubmit}>
@@ -116,15 +144,21 @@ export function PersonalStatsPage() {
           value={uid}
           onChange={e => setUid(e.target.value)}
         />
-        <button type="submit" className="btn btn-primary" disabled={loading || !uid.trim()}>
+        <button type="submit" className="pstats-btn pstats-btn-primary" disabled={loading || !uid.trim()}>
           {loading ? '查询中…' : '查询公开战绩'}
         </button>
         {cloudMatches?.length ? (
           <button
             type="button"
-            className="btn btn-secondary"
+            className="pstats-btn pstats-btn-secondary"
             onClick={() => {
-              setSource({ kind: 'cloud', name: cloudAccount?.snapshot.name || '我的云端账号', records: cloudMatches });
+              autoLookedUpUid.current = null;
+              setSource({
+                kind: 'cloud',
+                name: cloudAccount?.snapshot.name || '我的云端账号',
+                playerId: cloudAccount?.snapshot.playerId ? String(cloudAccount.snapshot.playerId) : '',
+                records: cloudMatches,
+              });
               setSearchParams({}, { replace: true });
             }}
           >
@@ -166,8 +200,8 @@ export function PersonalStatsPage() {
         <div className="pstats-empty">这个账号暂时没有可分析的对局记录。</div>
       ))}
 
-      {source?.kind === 'public' && source.player.matches?.length ? (
-        <RecentMatchReplays key={source.player.uid} matches={source.player.matches} selfUid={source.player.uid} />
+      {recentMatches?.length ? (
+        <RecentMatchReplays key={recentKey} matches={recentMatches} selfUid={recentSelfUid} />
       ) : null}
 
       {!source && !loading && !error && (

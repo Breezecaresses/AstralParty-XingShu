@@ -421,7 +421,18 @@ export const GameStatsPage: React.FC = () => {
         // 已经切到别的筛选了：结果仍会进缓存，但不再显示
         if (latestStatsKey.current !== key) return;
         setData(payload);
-        if (arenaId === 0) setMapOptions({ key, maps: payload.maps });
+        if (arenaId === 0) {
+          setMapOptions({ key, maps: payload.maps });
+        } else if (forceRefresh) {
+          const curBaseKey = statsKey(slot, mode, days, 0);
+          void requestStats(slot, mode, days, 0, true)
+            .then((basePayload) => {
+              if (latestStatsKey.current === key) {
+                setMapOptions({ key: curBaseKey, maps: basePayload.maps });
+              }
+            })
+            .catch(() => {});
+        }
         setError(null);
       } catch (err) {
         if (latestStatsKey.current !== key) return;
