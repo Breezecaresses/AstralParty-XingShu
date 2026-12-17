@@ -102,6 +102,7 @@ export const SettingsPage: React.FC = () => {
     try {
       const updated = await api.setManualGamePath(manualPath.trim());
       setGame(updated);
+      setManualPath(updated.install_path);
       setMessage({ text: t('settings.savedSuccess'), isError: false });
     } catch (e: any) {
       setMessage({ text: e.message || String(e), isError: true });
@@ -111,7 +112,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div>
+    <div data-update-busy={saving || cacheBusy || manualPath !== (game?.install_path ?? '')}>
       <div style={{ marginBottom: 20 }}>
         <h1 style={{ fontSize: 22, fontWeight: 700 }}>{t('settings.title')}</h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginTop: 4 }}>

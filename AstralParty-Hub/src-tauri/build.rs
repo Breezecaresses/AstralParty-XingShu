@@ -14,7 +14,7 @@ fn main() {
         let output_dir = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
         let output = output_dir.join("XingShuUpdate.exe");
         let status = Command::new(&compiler).args(["/nologo", "/target:exe", "/optimize+", "/codepage:65001",
-            "/reference:System.Web.Extensions.dll", "/reference:System.Windows.Forms.dll",
+            "/reference:System.Web.Extensions.dll", "/reference:System.Windows.Forms.dll", "/reference:System.Security.dll",
             "/reference:System.IO.Compression.dll", "/reference:System.IO.Compression.FileSystem.dll"])
             .arg(format!("/resource:{},update-cert", root.join("update-public-cert.txt").display()))
             .arg(format!("/out:{}", output.display())).arg(root.join("HubUpdater.cs"))

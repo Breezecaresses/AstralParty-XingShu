@@ -384,7 +384,8 @@ fn game_closed(game: &GameInstallation) -> HubResult<()> {
         game.executable_path.as_deref().unwrap_or_default(),
     ))
 }
-fn operation_lock(root: &Path) -> HubResult<fs::File> {
+fn operation_lock(root: &Path) -> HubResult<crate::app_update::ModFileGuard> {
+    let job = crate::app_update::mod_job()?;
     let path = confined(root, ".xingshu-mods/operation.lock")?;
     fs::create_dir_all(path.parent().unwrap())
         .map_err(|e| HubError::storage_error(e.to_string()))?;
@@ -397,6 +398,7 @@ fn operation_lock(root: &Path) -> HubResult<fs::File> {
     }
     options
         .open(path)
+        .map(|file| (file, job))
         .map_err(|_| HubError::storage_error("另一个模组操作尚未结束，请稍后重试。"))
 }
 fn restore(root: &Path, item: &ModItem) -> HubResult<()> {

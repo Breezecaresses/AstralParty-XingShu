@@ -127,13 +127,73 @@ class Harness { static int Main(string[] a) { try {
   return 0;
  }
  else if(a[0]=="extract") { var m=HubUpdater.Verify(File.ReadAllText(a[3]),a[4]); HubUpdater.Extract(a[1],a[2],m); }
- else if(a[0]=="apply") { var files=HubUpdater.Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(a[3])); HubUpdater.Apply(a[1],a[2],files,a[4],Int32.Parse(a[5])); }
+ else if(a[0]=="cache") {
+  var manifest=HubUpdater.Object(File.ReadAllText(a[2]));
+  Console.WriteLine(HubUpdater.MatchesCache(a[1],manifest,a[3],a[4],true)?"hit":"miss");return 0;
+ }
+ else if(a[0]=="history") {
+  for(int i=1;i<=102;i++)HubUpdater.AppendHistory(a[1],i==102?"rolledBack":"installed","old","v"+i,"fixture",0);
+ }
+ else if(a[0]=="progress") {
+  typeof(HubUpdater).GetField("reportTransfer",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).SetValue(null,true);
+  HubUpdater.Transfer(1000,0,true,false);
+  HubUpdater.Transfer(1000,400,false,false);
+  HubUpdater.Transfer(1000,600,false,false);
+  HubUpdater.Transfer(1000,0,true,false);
+  HubUpdater.Transfer(1000,1000,true,true);
+  return 0;
+ }
+ else if(a[0]=="locked-commit") {
+  var files=HubUpdater.Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(a[3]));
+  FileStream held=null;
+  try {
+   HubUpdater.ApplyDesktop(a[1],a[2],files,a[4],false,0,() => {
+    held=new FileStream(Path.Combine(a[1],".xingshu-updates","pending.bin"),FileMode.Open,FileAccess.Read,FileShare.Read);
+   });
+  } finally { if(held!=null)held.Dispose(); }
+ }
+ else if(a[0]=="retire") {
+  var files=HubUpdater.Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(a[2]));
+  HubUpdater.RetireDamagedRecords(a[1],a[3]=="installed",files);
+ }
+ else if(a[0]=="closed") {
+  Console.WriteLine(HubUpdater.ClosedNormally(a[1]=="probe",a[2]=="warned",Int32.Parse(a[3]),a[4],42)?"ok":"failed");
+  return 0;
+ }
+ else if(a[0]=="temporary-lock") {
+  var files=HubUpdater.Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(a[3]));
+  using(var held=File.OpenRead(Path.Combine(a[1],"Hub","xingshu-hub.exe"))) {
+   var release=Task.Run(() => { Thread.Sleep(400); held.Dispose(); });
+   HubUpdater.ApplyDesktop(a[1],a[2],files,a[4],false,0);
+   release.Wait();
+  }
+ }
+ else if(a[0]=="interrupt") {
+  var files=HubUpdater.Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(a[3]));
+  HubUpdater.ApplyDesktop(a[1],a[2],files,a[4],a[5]=="installed",0,() => Environment.Exit(73));
+ }
+ else if(a[0]=="recover") HubUpdater.Recover(a[1],a[2]=="installed");
+ else if(a[0]=="protocol") { Console.WriteLine(HubUpdater.UsesReceipt(a[1])?"receipt":"legacy");return 0; }
+ else if(a[0]=="startup-failure") {
+  var files=HubUpdater.Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(a[3]));
+  HubUpdater.ApplyDesktop(a[1],a[2],files,a[4],a[5]=="installed",0,() => { throw new IOException("fixture startup failure"); });
+ }
+ else if(a[0]=="prune") HubUpdater.PruneBackups(a[1]);
+ else if(a[0]=="space") {
+  var files=HubUpdater.Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(a[3]));
+  Console.WriteLine(HubUpdater.InstallBytes(a[1],a[2],files.Keys,a[4]=="installed"));return 0;
+ }
+ else if(a[0]=="confirm") {
+  var data=HubUpdater.Object(File.ReadAllText(a[1]));
+  HubUpdater.ConfirmRelease((Dictionary<string,object>)data["staged"],(Dictionary<string,object>)data["latest"],a[2],true,a[3]=="yes");
+ }
+ else if(a[0]=="apply" || a[0]=="installed") { var files=HubUpdater.Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(a[3])); HubUpdater.ApplyDesktop(a[1],a[2],files,a[4],a[0]=="installed",Int32.Parse(a[5])); }
  Console.WriteLine("PASS");return 0;
  }catch(Exception e){Console.WriteLine(e.Message);return 2;} } }
 ''', encoding='utf-8')
         cls.exe = cls.root / 'tests.exe'
         compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-        subprocess.run([str(compiler), '/nologo', '/codepage:65001', '/main:Harness', '/reference:System.Web.Extensions.dll',
+        subprocess.run([str(compiler), '/nologo', '/codepage:65001', '/main:Harness', '/reference:System.Web.Extensions.dll', '/reference:System.Security.dll',
                         '/reference:System.Windows.Forms.dll', '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
                         '/resource:' + str(cls.cert) + ',update-cert', '/out:' + str(cls.exe), str(ROOT / 'tools/HubUpdater.cs'), str(harness)], check=True)
 
@@ -264,7 +324,8 @@ class Harness { static int Main(string[] a) { try {
 
     def apply_fixture(self):
         folder, _, _ = self.fixture()
-        current, stage, backup = folder / 'current', folder / 'stage', folder / 'backup'
+        current, stage = folder / 'current', folder / 'stage'
+        backup = current / '.xingshu-updates' / ('20261216000000-' + 'a' * 32)
         (current / 'Hub').mkdir(parents=True)
         stage.mkdir()
         (current / 'Hub/xingshu-hub.exe').write_bytes(b'old hub')
@@ -279,12 +340,289 @@ class Harness { static int Main(string[] a) { try {
         manifest.write_text(json.dumps(files))
         return current, stage, manifest, backup
 
+    def test_cache_reuse_requires_signature_scope_channel_and_exact_hash(self):
+        folder, archive, release = self.fixture()
+        manifest = folder / 'release-check.json'
+        manifest.write_text(json.dumps(release))
+        plan = dict(tag=release['tag'], envelope=self.sign(folder, release).read_text(),
+                    channel='stable', installationId='a')
+        (folder / 'plan.json').write_text(json.dumps(plan))
+        package = folder / 'update.zip'
+        data = archive.read_bytes()
+        package.write_bytes(data)
+        self.assertEqual(self.run_case('cache', folder, manifest, 'stable', 'a').strip(), 'hit')
+        self.assertEqual(self.run_case('cache', folder, manifest, 'stable', 'b').strip(), 'miss')
+        self.assertEqual(self.run_case('cache', folder, manifest, 'preview', 'a').strip(), 'miss')
+        package.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+        self.assertEqual(self.run_case('cache', folder, manifest, 'stable', 'a').strip(), 'miss')
+        package.write_bytes(data)
+        (folder / 'plan.json').write_text(json.dumps({**plan, 'envelope': '{}'}))
+        self.assertEqual(self.run_case('cache', folder, manifest, 'stable', 'a').strip(), 'miss')
+
+    def test_history_is_bounded_and_includes_rollback_details(self):
+        path = self.root / 'history.json'
+        self.run_case('history', path)
+        history = json.loads(path.read_text('utf-8'))
+        self.assertEqual(len(history), 100)
+        self.assertEqual(history[0]['version'], 'v3')
+        self.assertEqual(history[-1]['status'], 'rolledBack')
+        self.assertEqual(history[-1]['previous'], 'old')
+        self.assertEqual(history[-1]['detail'], 'fixture')
+        self.assertTrue(history[-1]['at'].endswith('Z'))
+
+    def test_transfer_counts_written_bytes_and_resets_on_fallback(self):
+        events = [json.loads(line)['progress'] for line in self.run_case('progress').splitlines()]
+        self.assertEqual(events[0]['downloaded'], 0)
+        self.assertEqual(events[-3]['downloaded'], 1000)
+        self.assertEqual(events[-2]['downloaded'], 0)
+        self.assertTrue(events[-1]['verifying'])
+        self.assertTrue(all(0 <= event['downloaded'] <= event['total'] for event in events))
+
+    def test_retired_files_require_a_matching_inventory_and_are_recoverable(self):
+        for scenario in ('normal', 'modified', 'rollback', 'interrupt', 'untrusted'):
+            current, stage, manifest, first = self.apply_fixture()
+            self.run_case('apply', current, stage, manifest, first, 0)
+            obsolete = current / 'Android/new.apk'
+            before = obsolete.read_bytes()
+            user = current / 'Android/user.apk'
+            user.write_bytes(b'local')
+            if scenario == 'modified':
+                obsolete.write_bytes(b'customized')
+            if scenario == 'untrusted':
+                (first / 'committed.bin').write_bytes(b'broken')
+            files = json.loads(manifest.read_text())
+            del files['Android/new.apk']
+            for name in files:
+                content = b'second ' + name.encode()
+                (stage / name).write_bytes(content)
+                files[name] = hashlib.sha256(content).hexdigest()
+            manifest.write_text(json.dumps(files))
+            second = first.parent / ('20261217000000-' + 'b' * 32)
+            if scenario == 'interrupt':
+                self.run_case('interrupt', current, stage, manifest, second, 'portable', ok=False)
+                self.assertFalse(obsolete.exists())
+                self.run_case('recover', current, 'portable')
+            elif scenario == 'rollback':
+                self.run_case('startup-failure', current, stage, manifest, second, 'portable', ok=False)
+            else:
+                self.run_case('apply', current, stage, manifest, second, 0)
+            self.assertEqual(user.read_bytes(), b'local')
+            if scenario == 'normal':
+                self.assertFalse(obsolete.exists())
+                self.assertEqual((second / 'Android/new.apk').read_bytes(), before)
+            else:
+                self.assertEqual(obsolete.read_bytes(), b'customized' if scenario == 'modified' else before)
+
     def test_apply_preserves_unmanaged_files_and_backup(self):
         current, stage, manifest, backup = self.apply_fixture()
         self.run_case('apply', current, stage, manifest, backup, 0)
         self.assertEqual((current / 'user-file.txt').read_bytes(), b'keep')
         self.assertEqual((backup / 'Hub/xingshu-hub.exe').read_bytes(), b'old hub')
         self.assertEqual((current / 'Hub/xingshu-hub.exe').read_bytes(), (stage / 'Hub/xingshu-hub.exe').read_bytes())
+
+    def test_installed_hub_only_replaces_executable(self):
+        current, stage, manifest, backup = self.apply_fixture()
+        (current / 'xingshu-hub.exe').write_bytes(b'old install')
+        (current / 'uninstall.exe').write_bytes(b'uninstaller')
+        self.run_case('installed', current, stage, manifest, backup, 0)
+        self.assertEqual((current / 'xingshu-hub.exe').read_bytes(), (stage / 'Hub/xingshu-hub.exe').read_bytes())
+        self.assertEqual((backup / 'xingshu-hub.exe').read_bytes(), b'old install')
+        self.assertEqual((current / 'Hub/xingshu-hub.exe').read_bytes(), b'old hub')
+        self.assertEqual((current / 'uninstall.exe').read_bytes(), b'uninstaller')
+        self.assertEqual((current / 'user-file.txt').read_bytes(), b'keep')
+        self.assertFalse((current / 'release.json').exists())
+        self.assertFalse((current / 'Android').exists())
+
+    def test_installed_hub_rollback_and_tamper(self):
+        current, stage, manifest, backup = self.apply_fixture()
+        exe = current / 'xingshu-hub.exe'
+        exe.write_bytes(b'original')
+        self.run_case('installed', current, stage, manifest, backup, 1, ok=False)
+        self.assertEqual(exe.read_bytes(), b'original')
+        (stage / 'Hub/xingshu-hub.exe').write_bytes(b'changed')
+        self.run_case('installed', current, stage, manifest, backup / 'again', 0, ok=False)
+        self.assertEqual(exe.read_bytes(), b'original')
+
+    def test_new_process_exiting_before_confirmation_restores_both_layouts(self):
+        for layout in ('installed', 'portable'):
+            current, stage, manifest, backup = self.apply_fixture()
+            exe = current / 'xingshu-hub.exe'
+            exe.write_bytes(b'installed')
+            out = self.run_case('startup-failure', current, stage, manifest, backup, layout, ok=False)
+            self.assertIn('fixture startup failure', out)
+            self.assertFalse((backup / 'completed.txt').exists())
+            self.assertEqual(exe.read_bytes(), b'installed')
+            self.assertEqual((current / 'Hub/xingshu-hub.exe').read_bytes(), b'old hub')
+            self.assertEqual((current / 'user-file.txt').read_bytes(), b'keep')
+            self.assertFalse((current / 'Android/new.apk').exists())
+            self.assertFalse((current / 'release.json').exists())
+
+    def test_pruning_only_removes_old_complete_backups(self):
+        parent = self.root / 'backups'
+        dirs = [parent / ('20261212000000-' + str(i) * 32) for i in range(5)]
+        for i, folder in enumerate(dirs):
+            folder.mkdir(parents=True)
+            (folder / 'before.json').write_text('{}')
+            if i != 4:
+                stamp = folder / 'completed.txt'
+                stamp.write_text('ok')
+                os.utime(stamp, (1700000000 + i * 10,) * 2)
+        (parent / 'personal').mkdir()
+        self.run_case('prune', parent)
+        self.assertEqual(set(parent.iterdir()), {dirs[2], dirs[3], dirs[4], parent / 'personal'})
+
+    def test_space_includes_old_files_and_rollback_copy(self):
+        current, stage, manifest, _ = self.apply_fixture()
+        (current / 'xingshu-hub.exe').write_bytes(b'123456')
+        size = int(self.run_case('space', current, stage, manifest, 'installed'))
+        self.assertEqual(size, 12 + (stage / 'Hub/xingshu-hub.exe').stat().st_size)
+        size = int(self.run_case('space', current, stage, manifest, 'portable'))
+        self.assertEqual(size, 14 + sum((stage / path).stat().st_size for path in json.loads(manifest.read_text())))
+
+    def test_final_release_check_requires_matching_signed_identity_and_channel(self):
+        folder, _, staged = self.fixture()
+        data = folder / 'release-check.json'
+        latest = dict(available=True, release=staged, channel='stable', checkWarning=None)
+
+        def check(channel='stable', allow='no', ok=False, **changes):
+            data.write_text(json.dumps(dict(staged=staged, latest={**latest, **changes})))
+            self.run_case('confirm', data, channel, allow, ok=ok)
+
+        check(ok=True)
+        check(available=False, release=None)
+        check(release={**staged, 'sequence': 2})
+        check(release={**staged, 'desktop': {**staged['desktop'], 'sha256': '0' * 64}})
+        check(checkWarning='incomplete')
+        latest['channel'] = 'preview'
+        check()
+        check('preview')
+        check('preview', 'yes', ok=True)
+        latest['channel'] = 'unknown'
+        check('unknown', 'yes')
+
+    def test_short_lived_read_lock_does_not_abort_replacement(self):
+        current, stage, manifest, backup = self.apply_fixture()
+        self.run_case('temporary-lock', current, stage, manifest, backup)
+        self.assertEqual((current / 'Hub/xingshu-hub.exe').read_bytes(), b'new Hub/xingshu-hub.exe')
+        self.assertEqual((backup / 'Hub/xingshu-hub.exe').read_bytes(), b'old hub')
+        self.assertFalse((backup.parent / 'pending.bin').exists())
+
+    def interrupted_update(self, layout):
+        current, stage, manifest, backup = self.apply_fixture()
+        (current / 'xingshu-hub.exe').write_bytes(b'installed')
+        # Exit the fixture process without executing a catch/finally or starting any executable.
+        result = subprocess.run([str(self.exe), 'interrupt', str(current), str(stage), str(manifest),
+                                 str(backup), layout], capture_output=True)
+        self.assertEqual(result.returncode, 73, result.stdout)
+        self.assertTrue((backup.parent / 'pending.bin').is_file())
+        return current, backup
+
+    def test_fresh_process_recovers_interrupted_install_and_portable(self):
+        for layout in ('installed', 'portable'):
+            current, backup = self.interrupted_update(layout)
+            self.run_case('recover', current, layout)
+            self.assertEqual((current / 'xingshu-hub.exe').read_bytes(), b'installed')
+            self.assertEqual((current / 'Hub/xingshu-hub.exe').read_bytes(), b'old hub')
+            self.assertEqual((current / 'user-file.txt').read_bytes(), b'keep')
+            self.assertFalse((current / 'Android/new.apk').exists())
+            self.assertFalse((current / 'release.json').exists())
+            self.assertFalse((backup.parent / 'pending.bin').exists())
+
+    def test_interrupted_recovery_can_resume_after_partial_restore(self):
+        current, backup = self.interrupted_update('portable')
+        (current / 'Android/new.apk').unlink()
+        (current / 'Hub/xingshu-hub.exe').write_bytes(b'old hub')
+        self.run_case('recover', current, 'portable')
+        self.assertFalse((current / 'release.json').exists())
+        self.assertFalse((backup.parent / 'pending.bin').exists())
+
+    def test_recovery_rejects_modified_journal_backup_or_target_before_any_rewrite(self):
+        for problem in ('record', 'backup', 'target', 'layout'):
+            current, backup = self.interrupted_update('portable')
+            record = backup.parent / 'pending.bin'
+            if problem == 'record':
+                record.write_bytes(b'bad record')
+                (backup.parent / 'pending-copy.bin').write_bytes(b'bad copy')
+            if problem == 'backup':
+                (backup / 'Hub/xingshu-hub.exe').write_bytes(b'not the original')
+            if problem == 'target':
+                (current / 'release.json').write_bytes(b'changed elsewhere')
+            self.run_case('recover', current, 'installed' if problem == 'layout' else 'portable', ok=False)
+            self.assertTrue(record.exists())
+            self.assertTrue((current / 'Android/new.apk').exists())
+            self.assertEqual((current / 'Hub/xingshu-hub.exe').read_bytes(), b'new Hub/xingshu-hub.exe')
+
+    def test_early_close_requires_user_signal_matching_process_and_clean_exit(self):
+        for mode, warning, code, signal, expected in [
+            ('main', 'early', 0, '42', 'ok'), ('main', 'early', 1, '42', 'failed'),
+            ('main', 'early', 0, '41', 'failed'), ('main', 'early', 0, '', 'failed'),
+            ('probe', 'early', 0, '42', 'failed'), ('main', 'warned', 0, '42', 'failed'),
+        ]:
+            self.assertEqual(self.run_case('closed', mode, warning, code, signal).strip(), expected)
+
+    def test_corrupt_primary_uses_protected_copy_and_preserves_original(self):
+        current, backup = self.interrupted_update('portable')
+        (backup.parent / 'pending.bin').write_bytes(b'bad record')
+        self.run_case('recover', current, 'portable')
+        self.assertEqual((current / 'Hub/xingshu-hub.exe').read_bytes(), b'old hub')
+        self.assertEqual(next(backup.glob('damaged-*.bin')).read_bytes(), b'bad record')
+        self.assertFalse((backup.parent / 'pending.bin').exists())
+        self.assertFalse((backup.parent / 'pending-copy.bin').exists())
+
+    def test_repair_only_retires_corrupt_records_after_all_files_match(self):
+        for layout in ('installed', 'portable'):
+            current, backup = self.interrupted_update(layout)
+            manifest = current.parent / 'files.json'
+            record = backup.parent / 'pending.bin'
+            record.write_bytes(b'bad record')
+            (backup.parent / 'pending-copy.bin').write_bytes(b'bad copy')
+            target = current / ('xingshu-hub.exe' if layout == 'installed' else 'Android/new.apk')
+            correct = target.read_bytes()
+            target.write_bytes(b'changed elsewhere')
+            self.run_case('retire', current, manifest, layout, ok=False)
+            self.assertTrue(record.exists())
+            self.assertEqual(target.read_bytes(), b'changed elsewhere')
+            target.write_bytes(correct)
+            self.run_case('retire', current, manifest, layout)
+            self.assertFalse(record.exists())
+            damaged = next(backup.parent.glob('damaged-*'))
+            self.assertEqual((damaged / 'pending.bin').read_bytes(), b'bad record')
+            self.assertEqual((damaged / 'pending-copy.bin').read_bytes(), b'bad copy')
+
+    def test_restart_keeps_confirmed_build_if_final_rename_failed(self):
+        for corrupt in (False, True):
+            current, stage, manifest, backup = self.apply_fixture()
+            self.run_case('locked-commit', current, stage, manifest, backup)
+            record = backup.parent / 'pending.bin'
+            self.assertTrue(record.exists())
+            self.assertTrue((backup / 'started.bin').exists())
+            if corrupt:
+                record.write_bytes(b'bad record')
+            self.run_case('recover', current, 'portable')
+            self.assertFalse(record.exists())
+            self.assertTrue((backup / 'completed.txt').exists())
+            self.assertEqual((current / 'Hub/xingshu-hub.exe').read_bytes(), (stage / 'Hub/xingshu-hub.exe').read_bytes())
+            self.assertTrue((current / 'Android/new.apk').exists())
+
+    def test_invalid_confirmation_or_changed_files_never_trigger_blind_rollback(self):
+        for change in ('proof', 'file'):
+            current, stage, manifest, backup = self.apply_fixture()
+            self.run_case('locked-commit', current, stage, manifest, backup)
+            target = backup / 'started.bin' if change == 'proof' else current / 'release.json'
+            target.write_bytes(b'changed')
+            self.run_case('recover', current, 'portable', ok=False)
+            self.assertTrue((backup.parent / 'pending.bin').exists())
+            self.assertEqual((current / 'Hub/xingshu-hub.exe').read_bytes(), (stage / 'Hub/xingshu-hub.exe').read_bytes())
+
+    def test_legacy_and_receipt_protocols(self):
+        folder, _, _ = self.fixture()
+        release = folder / 'release.json'
+        release.write_text('{}')
+        self.assertEqual(self.run_case('protocol', folder).strip(), 'legacy')
+        release.write_text(json.dumps({'HubUpdateProtocol': 1}))
+        self.assertEqual(self.run_case('protocol', folder).strip(), 'receipt')
+        release.write_text(json.dumps({'HubUpdateProtocol': 2}))
+        self.run_case('protocol', folder, ok=False)
 
     def test_partial_failure_rolls_back(self):
         current, stage, manifest, backup = self.apply_fixture()
@@ -464,9 +802,11 @@ class Harness { static int Main(string[] a) { try {
         rules = [{'match': '/releases?', 'host': 'api.github.com', 'delay': 20, 'body': json.dumps(releases)}, *manifests]
         stable = self.check_fixture(rules, preview=False)
         self.assertEqual(stable['result']['release']['sequence'], 1)
+        self.assertEqual(stable['result']['channel'], 'stable')
         self.assertFalse(any('/v0.0.2/' in u or '/v0.0.3/' in u for u in stable['calls']))
         preview = self.check_fixture(rules)
         self.assertEqual(preview['result']['release']['sequence'], 2)
+        self.assertEqual(preview['result']['channel'], 'preview')
         self.assertFalse(any('/v0.0.3/' in u for u in preview['calls']))
 
     def test_atom_fallback_retains_legacy_manifest_compatibility(self):

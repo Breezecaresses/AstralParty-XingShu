@@ -86,6 +86,7 @@ fn reveal_main_and_close_splash(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<SplashState>() {
         state.active.store(false, Ordering::SeqCst);
     }
+    if app_update::close_after_probe() { return; }
     if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.show();
         let _ = main_win.unminimize();
@@ -179,6 +180,18 @@ pub fn run() {
     HubLogger::init();
     info!("Starting XingShu Hub Core Backend...");
 
+    match app_update::allow_startup() {
+        Ok(true) => {}
+        Ok(false) => {
+            info!("Update or recovery in progress. Skipping duplicate startup.");
+            return;
+        }
+        Err(e) => {
+            tracing::error!("Cannot safely start Hub during update recovery: {}", e);
+            return;
+        }
+    }
+
     let allow_multi = std::env::args().any(|arg| arg == "--offline-replay" || arg == "--allow-multi-instance")
         || (cfg!(debug_assertions) && std::env::var("XINGSHU_OFFLINE_REPLAY").is_ok());
     let _instance_lock = if allow_multi {
@@ -193,6 +206,11 @@ pub fn run() {
         }
     };
 
+    let mut context = tauri::generate_context!();
+    if app_update::close_after_probe() {
+        // Install-on-exit validates the actual main WebView without reopening the UI.
+        context.config_mut().app.windows.retain(|window| window.label != "splash");
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(game_art::GameArt::default())
@@ -200,6 +218,11 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("lobby-media", customize::respond_lobby_media)
         .manage(module_panel::ModulePanelTarget::default())
         .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::CloseRequested { .. })
+                && window.is_visible().unwrap_or(false)
+            {
+                app_update::note_main_close();
+            }
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 if let Some(panel) = window.app_handle().get_webview_window(module_panel::LABEL) {
                     let _ = panel.close();
@@ -215,6 +238,13 @@ pub fn run() {
         })
         .setup(|app| {
             let app_handle = app.handle();
+            if app_update::close_after_probe() {
+                let handle = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(75)).await;
+                    handle.exit(1);
+                });
+            }
             let app_data_dir = app_handle
                 .path()
                 .app_data_dir()
@@ -453,8 +483,11 @@ pub fn run() {
             mod_inspector::get_encyclopedia_mod_overrides,
             mod_inspector::get_mod_texture_preview,
             app_update::get_app_build,
+            app_update::get_app_update_history,
+            app_update::confirm_app_update_startup,
             app_update::check_app_update,
             app_update::prepare_app_update,
+            app_update::app_update_idle,
             app_update::apply_app_update,
             cache_cleanup::get_hub_cache_summary,
             cache_cleanup::clear_hub_caches,
@@ -564,7 +597,7 @@ pub fn run() {
             }
         }
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running XingShu Hub application");
 }
 

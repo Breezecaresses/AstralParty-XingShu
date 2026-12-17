@@ -93,6 +93,10 @@ pub struct AndroidInstaller {
 }
 
 impl AndroidInstaller {
+    pub(crate) fn is_busy(&self) -> bool {
+        self.gate.try_lock().is_err()
+    }
+
     /// Hold the same gate used by phone writes through the entire update handoff.
     /// Only stop a verified local/packaged ADB server so we never leave dangling locks.
     pub async fn pause_for_app_update(&self) -> HubResult<tokio::sync::OwnedMutexGuard<()>> {

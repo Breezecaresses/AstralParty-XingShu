@@ -3,6 +3,9 @@ import { openExternalUrl } from '../../shared/runtime';
 import { CheckCircle2, Download, RefreshCw } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { appUpdateStore, useAppUpdateState } from '../../shared/appUpdateStore';
+import { RESTART_SECONDS } from '../../shared/appUpdateCore';
+import { UpdateDownloadProgress } from '../../components/UpdateDownloadProgress';
+import { AppUpdateHistory } from './AppUpdateHistory';
 import { PROJECT_SOURCE } from '../../shared/projectSource';
 
 function formatCheckTime(timestamp: number | null, locale: string): string {
@@ -97,7 +100,7 @@ export function AppUpdatePanel() {
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={busy || !isDesktopRuntime}
+          disabled={busy || !isDesktopRuntime || typeof state.autoRestart === 'number' || state.installOnExit}
           onClick={() => void appUpdateStore.checkForUpdates({ silent: false })}
         >
           {phase === 'checking'
@@ -142,9 +145,27 @@ export function AppUpdatePanel() {
           disabled={busy || !prefs.autoCheck}
           title={isZh ? '发现新版本后自动后台下载安装包' : 'Auto-download & verify updates in background'}
           description={isZh
-            ? '仅在已开启「自动接收更新」且可原地替换时生效：后台静默下载并校验 SHA256 与签名，就绪后仍需你点击确认再重启安装。'
-            : 'Silently downloads and verifies SHA256 + signature when an applicable update is found; still waits for your click to restart.'}
+            ? '后台下载并校验签名与 SHA256。默认等待你确认后再安装。'
+            : 'Download and verify the signed update in the background. By default, installation waits for confirmation.'}
           onChange={checked => appUpdateStore.setPreference('autoDownload', checked)}
+        />
+        <UpdateSwitchRow
+          id="xingshu-pref-auto-install"
+          checked={prefs.autoInstall}
+          disabled={!isDesktopRuntime || !prefs.autoCheck || phase === 'applying'}
+          title={isZh ? '自动安装并重启星枢' : 'Automatically install and restart Hub'}
+          description={isZh
+            ? `同时开启后台下载。游戏和安装任务结束、星枢在前台空闲后，倒计时 ${RESTART_SECONDS} 秒再重启，可取消。${prefs.autoInstallPreview ? '当前也会安装测试版。' : '仅安装正式版。'}`
+            : `Also enables background downloads. After games and installs finish, you can cancel during a ${RESTART_SECONDS}-second countdown. ${prefs.autoInstallPreview ? 'Includes preview releases.' : 'Stable releases only.'}`}
+          onChange={checked => appUpdateStore.setPreference('autoInstall', checked)}
+        />
+        <UpdateSwitchRow
+          id="xingshu-pref-auto-install-preview"
+          checked={prefs.autoInstallPreview}
+          disabled={!prefs.autoInstall || !prefs.includePreview || busy}
+          title={isZh ? '允许自动安装群测版' : 'Allow automatic preview installation'}
+          description={isZh ? '默认关闭。群测版可能不稳定，关闭后仍可手动安装。' : 'Off by default. Preview releases may be unstable and can still be installed manually.'}
+          onChange={checked => appUpdateStore.setPreference('autoInstallPreview', checked)}
         />
       </div>
 
@@ -160,9 +181,20 @@ export function AppUpdatePanel() {
         </p>
       )}
 
-      {!result && lastAutoError && phase === 'idle' && (
+      {phase === 'downloading' && <UpdateDownloadProgress progress={state.progress} zh={isZh} />}
+      {phase === 'ready' && result?.reusedCache && (
+        <p role="status">{isZh ? '已重新校验并使用本地更新包。' : 'Reverified the saved update package.'}</p>
+      )}
+
+      {state.autoRestart === 'waiting' && (
+        <p role="status">{isZh ? '更新已就绪，等待游戏和任务结束，并在星枢前台空闲时倒计时。' : 'Update ready. Waiting for tasks to finish and Hub to be idle in the foreground.'}</p>
+      )}
+
+      {state.installOnExit && <p role="status">{isZh ? '已安排退出时安装，验证完成后将自动关闭。' : 'Installing on exit. Hub will close after verification.'}</p>}
+
+      {lastAutoError && phase === 'idle' && (
         <p role="status" style={{ marginTop: 12, color: 'var(--text-muted)', fontSize: 12.5 }}>
-          {isZh ? `后台自动检查暂未完成：${lastAutoError}` : `Background auto-check did not complete: ${lastAutoError}`}
+          {isZh ? `后台更新未完成：${lastAutoError}` : `Background update did not complete: ${lastAutoError}`}
         </p>
       )}
 
@@ -177,13 +209,19 @@ export function AppUpdatePanel() {
                 {' · '}
                 {(result.release.desktop.size / 1048576).toFixed(1)} MB
               </p>
+              {state.previewNotice && (
+                <p>{isZh ? `另有群测版 ${state.previewNotice}，自动安装仍使用正式版。` : `Preview ${state.previewNotice} is available separately. Automatic updates use stable releases.`}</p>
+              )}
+              {result.legacyStartup && (
+                <p>{isZh ? '此版本需重启后验证启动窗口，不支持退出时安装。' : 'This release needs a visible window after restart. Install on exit is unavailable.'}</p>
+              )}
               <p style={{ whiteSpace: 'pre-wrap', color: 'var(--text-secondary)' }}>{result.release.notes}</p>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
                 {phase === 'ready' ? (
                   <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={busy}
+                    disabled={busy || !result.canApply || !!result.checkWarning}
                     onClick={() => void appUpdateStore.applyUpdate()}
                   >
                     <CheckCircle2 size={14} />
@@ -204,6 +242,13 @@ export function AppUpdatePanel() {
                     </span>
                   </button>
                 )}
+                {phase === 'ready' && !result.checkWarning && !result.legacyStartup && (
+                  <button type="button" className="btn btn-secondary" onClick={appUpdateStore.toggleInstallOnExit}>
+                    {state.installOnExit
+                      ? (isZh ? '取消退出时安装' : 'Cancel install on exit')
+                      : (isZh ? '下次退出时安装' : 'Install on exit')}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -218,8 +263,8 @@ export function AppUpdatePanel() {
                     ? '请等待安装或还原任务完成，再更新并重启。更新时会暂停本包的手机连接服务，保留配对身份；下次连接手机时服务自动启动。更新前会备份本包文件。'
                     : 'Wait for active install/restore jobs before restarting. Phone pairing identity is preserved and files are backed up first.')
                   : (isZh
-                    ? '请完整解压电脑版 ZIP，并从其中的 Hub 文件夹启动后更新。'
-                    : 'Extract the full Desktop ZIP and run from the Hub folder to enable one-click apply.')}
+                    ? '请从已安装的星枢启动器或完整解压的电脑版 ZIP 中的 Hub 文件夹启动。'
+                    : 'Start the installed Hub or run it from the Hub folder of the fully extracted desktop ZIP.')}
               </p>
             </>
           )}
@@ -245,6 +290,7 @@ export function AppUpdatePanel() {
       >
         {isZh ? '打开官方发布页 ↗' : 'Open Official Releases ↗'}
       </button>
+      {isDesktopRuntime && <AppUpdateHistory phase={phase} zh={isZh} />}
     </section>
   );
 }

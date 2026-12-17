@@ -4,6 +4,7 @@ import {
   UPDATE_PREF_KEYS,
   type AppUpdateCheckResult,
   type UpdateStorageLike,
+  type UpdateProgress,
   type UpdateTimerApi,
 } from '../shared/appUpdateCore.ts';
 
@@ -55,6 +56,8 @@ async function flushMicrotasks(): Promise<void> {
 function makeReleaseResult(sequence: number, canApply = true): AppUpdateCheckResult {
   return {
     available: true,
+    channel: 'stable',
+    installationId: 'installed-a',
     currentVersion: '0.1.4',
     canApply,
     release: {
@@ -104,6 +107,8 @@ async function runTests(): Promise<void> {
     autoCheck: true,
     includePreview: true,
     autoDownload: false,
+    autoInstall: false,
+    autoInstallPreview: false,
   });
 
   const stop = controller.startBackgroundSync();
@@ -167,6 +172,8 @@ async function runTests(): Promise<void> {
     autoCheck: false,
     includePreview: false,
     autoDownload: true,
+    autoInstall: false,
+    autoInstallPreview: false,
   });
   const stop2 = reloaded.startBackgroundSync();
   await flushMicrotasks();
@@ -200,4 +207,440 @@ async function runTests(): Promise<void> {
   console.log('PASS: desktop auto-update preferences, scheduling, auto-download, and error isolation verified');
 }
 
-void runTests();
+// The timer, Tauri IPC and local storage are isolated. No installed Hub or game is touched.
+function setupAuto(storage = new MemoryStorage(), withProgress = false) {
+  const timers = new FakeTimers();
+  const calls: string[] = [];
+  const applies: unknown[] = [];
+  const checks: unknown[] = [];
+  const preparations: (Record<string, unknown> | undefined)[] = [];
+  const listeners: ((data: UpdateProgress) => void)[] = [];
+  const fixture = {
+    check: makeReleaseResult(12),
+    stable: undefined as AppUpdateCheckResult | undefined,
+    prepare: async () => makeReleaseResult(12),
+    idle: async () => true,
+    apply: async () => {},
+    desktop: true,
+    safe: true,
+    now: 10000,
+  };
+  const controller = new AppUpdateController({
+    storage, timers, isDesktopRuntime: () => fixture.desktop,
+    canInterrupt: () => fixture.safe, now: () => fixture.now,
+    progressChannel: withProgress ? receive => { listeners.push(receive); return {}; } : undefined,
+    invoke: async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+      calls.push(command);
+      if (command === 'get_app_build') return { version: '0.1.4' } as T;
+      if (command === 'check_app_update') {
+        checks.push(args?.preview);
+        return (args?.preview === false && fixture.stable ? fixture.stable : fixture.check) as T;
+      }
+      if (command === 'prepare_app_update') {
+        preparations.push(args);
+        return await fixture.prepare() as T;
+      }
+      if (command === 'app_update_idle') return await fixture.idle() as T;
+      if (command === 'apply_app_update') {
+        applies.push(args?.onExit ? 'exit' : args?.automatic);
+        return await fixture.apply() as T;
+      }
+      throw new Error(command);
+    },
+  });
+  const tick = async (count = 1) => {
+    for (let i = 0; i < count; i++) {
+      timers.fireTimeouts();
+      await flushMicrotasks();
+    }
+  };
+  const start = async () => {
+    controller.setPreference('autoInstall', true);
+    const stop = controller.startBackgroundSync();
+    await tick();
+    return stop;
+  };
+  return { controller, fixture, calls, applies, checks, preparations, listeners, timers, storage, tick, start };
+}
+
+async function testAutomaticInstall(): Promise<void> {
+  const a = setupAuto();
+  const stop = await a.start();
+  assert.equal(a.storage.getItem(UPDATE_PREF_KEYS.autoInstall), 'true');
+  assert.equal(a.controller.getSnapshot().prefs.autoDownload, true);
+  assert.equal(a.controller.getSnapshot().autoRestart, 10);
+  assert.equal(a.controller.getSnapshot().modalOpen, true);
+  await a.tick(9);
+  assert.equal(a.controller.getSnapshot().autoRestart, 1);
+  assert.deepEqual(a.applies, []);
+  a.timers.fireIntervals();
+  assert.equal(a.calls.filter(c => c === 'check_app_update').length, 1);
+  await a.tick();
+  assert.deepEqual(a.applies, [true]);
+  assert.equal(a.controller.getSnapshot().phase, 'applying');
+  await a.controller.applyUpdate();
+  assert.equal(a.applies.length, 1);
+  stop();
+
+  // An old build coming back after a rollback cannot re-apply the same version in a loop.
+  const rollback = setupAuto(a.storage);
+  assert.ok(rollback.controller.getSnapshot().prefs.autoInstall);
+  await rollback.start();
+  await rollback.tick(12);
+  assert.equal(rollback.controller.getSnapshot().autoRestart, null);
+  assert.deepEqual(rollback.applies, []);
+  assert.ok(!rollback.calls.includes('prepare_app_update'));
+  assert.ok(rollback.controller.getSnapshot().error);
+
+  // The same WebView profile can contain an installed Hub and several portable copies.
+  const second = setupAuto(a.storage);
+  second.fixture.check.installationId = 'portable-b';
+  second.fixture.prepare = async () => second.fixture.check;
+  await second.start();
+  await second.tick(10);
+  assert.deepEqual(second.applies, [true]);
+  assert.equal(a.storage.getItem('xingshu.update.lastAutoAttempt.installed-a'), '12');
+  assert.equal(a.storage.getItem('xingshu.update.lastAutoAttempt.portable-b'), '12');
+  assert.equal(a.storage.getItem('xingshu.update.lastAutoAttempt'), null);
+  const legacy = new MemoryStorage();
+  legacy.setItem('xingshu.update.lastAutoAttempt', '12');
+  const unscoped = setupAuto(legacy);
+  await unscoped.start();
+  await unscoped.tick(10);
+  assert.deepEqual(unscoped.applies, [true]);
+  const moved = setupAuto();
+  moved.fixture.prepare = async () => ({ ...makeReleaseResult(12), installationId: 'other' });
+  await moved.start();
+  await moved.tick(10);
+  assert.deepEqual(moved.applies, []);
+  const unidentified = setupAuto();
+  unidentified.fixture.check.installationId = null;
+  await unidentified.start();
+  await unidentified.tick(10);
+  assert.deepEqual(unidentified.applies, []);
+
+  const waiting = setupAuto();
+  waiting.fixture.idle = async () => false;
+  await waiting.start();
+  assert.equal(waiting.controller.getSnapshot().autoRestart, 'waiting');
+  assert.equal([...waiting.timers.timeouts.values()][0].ms, 30000);
+  assert.equal(waiting.controller.getSnapshot().modalOpen, false);
+  waiting.fixture.idle = async () => true;
+  await waiting.tick();
+  assert.equal(waiting.controller.getSnapshot().autoRestart, 10);
+  waiting.fixture.idle = async () => false;
+  await waiting.tick(10);
+  assert.equal(waiting.controller.getSnapshot().autoRestart, 'waiting');
+  assert.deepEqual(waiting.applies, []);
+  waiting.fixture.idle = async () => true;
+  await waiting.tick(11);
+  assert.deepEqual(waiting.applies, [true]);
+
+  const deferred = setupAuto();
+  await deferred.start();
+  deferred.controller.closeModal();
+  deferred.timers.fireIntervals();
+  await flushMicrotasks();
+  await deferred.tick(12);
+  assert.equal(deferred.controller.getSnapshot().phase, 'ready');
+  assert.deepEqual(deferred.applies, []);
+  await deferred.controller.applyUpdate();
+  assert.deepEqual(deferred.applies, [false]);
+
+  for (const key of ['autoCheck', 'autoDownload', 'autoInstall'] as const) {
+    const x = setupAuto();
+    await x.start();
+    x.controller.setPreference(key, false);
+    await x.tick(12);
+    assert.deepEqual(x.applies, []);
+    assert.equal(x.controller.getSnapshot().prefs.autoInstall, false);
+  }
+
+  const pending = setupAuto();
+  let resolve!: (idle: boolean) => void;
+  pending.fixture.idle = () => new Promise(done => { resolve = done; });
+  const unsubscribe = await pending.start();
+  unsubscribe();
+  resolve(true);
+  await flushMicrotasks();
+  assert.equal(pending.timers.timeouts.size, 0);
+  assert.equal(pending.controller.getSnapshot().autoRestart, null);
+
+  const download = setupAuto();
+  let finish!: (data: AppUpdateCheckResult) => void;
+  download.fixture.prepare = () => new Promise(done => { finish = done; });
+  await download.start();
+  download.controller.dismissBanner();
+  finish(makeReleaseResult(12));
+  await flushMicrotasks();
+  await download.tick(10);
+  assert.equal(download.controller.getSnapshot().phase, 'ready');
+  assert.deepEqual(download.applies, []);
+
+  for (const kind of ['web', 'blocked', 'warning', 'changed', 'failed', 'idleError']) {
+    const x = setupAuto();
+    if (kind === 'web') x.fixture.desktop = false;
+    if (kind === 'blocked') x.fixture.check.canApply = false;
+    if (kind === 'warning') x.fixture.check.checkWarning = 'incomplete';
+    if (kind === 'changed') x.fixture.prepare = async () => makeReleaseResult(13);
+    if (kind === 'failed') x.fixture.prepare = async () => { throw new Error('signature error'); };
+    if (kind === 'idleError') x.fixture.idle = async () => { throw new Error('status unknown'); };
+    await x.start();
+    await x.tick(12);
+    assert.deepEqual(x.applies, [], kind);
+    if (kind === 'web') assert.equal(x.calls.length, 0);
+    if (kind === 'warning' || kind === 'blocked') assert.ok(!x.calls.includes('prepare_app_update'));
+    if (kind === 'idleError') assert.equal(x.controller.getSnapshot().error, 'status unknown');
+  }
+
+  // Cancellation during the last process check must win over the late IPC reply.
+  const finalCheck = setupAuto();
+  await finalCheck.start();
+  let confirm!: (value: boolean) => void;
+  finalCheck.fixture.idle = () => new Promise(done => { confirm = done; });
+  await finalCheck.tick(10);
+  finalCheck.controller.closeModal();
+  confirm(true);
+  await flushMicrotasks();
+  assert.deepEqual(finalCheck.applies, []);
+
+  // A new release channel invalidates the previous countdown and prepared package.
+  const channel = setupAuto();
+  await channel.start();
+  channel.fixture.check = { ...makeReleaseResult(12), available: false, release: null };
+  channel.controller.setPreference('includePreview', false);
+  await flushMicrotasks();
+  await channel.tick(12);
+  assert.equal(channel.controller.getSnapshot().preparedSequence, null);
+  assert.deepEqual(channel.applies, []);
+
+  // Manual installation during the countdown takes over without a second apply.
+  const manual = setupAuto();
+  await manual.start();
+  await Promise.all([manual.controller.applyUpdate(), manual.controller.applyUpdate()]);
+  await manual.tick(12);
+  assert.deepEqual(manual.applies, [false]);
+
+  const failed = setupAuto();
+  failed.fixture.apply = async () => { throw new Error('busy'); };
+  await failed.start();
+  await failed.tick(10);
+  assert.equal(failed.controller.getSnapshot().phase, 'ready');
+  assert.equal(failed.controller.getSnapshot().error, 'busy');
+  failed.timers.fireIntervals();
+  await flushMicrotasks();
+  await failed.tick(12);
+  assert.deepEqual(failed.applies, [true]);
+}
+
+async function testUpdateSafeguards(): Promise<void> {
+  const busy = setupAuto();
+  busy.fixture.apply = async () => { throw { code: 'UPDATE_BUSY', message: 'locked' }; };
+  await busy.start();
+  await busy.tick(10);
+  assert.equal([...busy.timers.timeouts.values()][0].ms, 60000);
+  await busy.tick(11);
+  assert.equal([...busy.timers.timeouts.values()][0].ms, 120000);
+  await busy.tick(11);
+  assert.equal(busy.timers.timeouts.size, 0);
+  assert.equal(busy.applies.length, 3);
+  const retry = setupAuto(busy.storage);
+  await retry.start();
+  await retry.tick(10);
+  assert.deepEqual(retry.applies, [true]);
+
+  const stale = setupAuto();
+  stale.fixture.apply = async () => { throw { code: 'UPDATE_STALE', message: 'withdrawn' }; };
+  await stale.start();
+  await stale.tick(10);
+  assert.equal(stale.controller.getSnapshot().preparedSequence, null);
+  assert.equal(stale.controller.getSnapshot().result, null);
+  assert.equal(stale.controller.getSnapshot().phase, 'idle');
+  assert.equal(stale.controller.getSnapshot().error, 'withdrawn');
+  await stale.controller.applyUpdate();
+  assert.equal(stale.applies.length, 1);
+
+  for (const channel of ['preview', 'unknown'] as const) {
+    const x = setupAuto();
+    x.fixture.check.channel = channel;
+    x.fixture.prepare = async () => x.fixture.check;
+    await x.start();
+    await x.tick(12);
+    assert.deepEqual(x.applies, []);
+    assert.equal(x.controller.getSnapshot().modalOpen, true);
+    x.controller.setPreference('autoInstallPreview', true);
+    await flushMicrotasks();
+    await x.tick(10);
+    assert.deepEqual(x.applies, channel === 'preview' ? [true] : []);
+  }
+
+  const split = setupAuto();
+  split.fixture.check = { ...makeReleaseResult(12), channel: 'preview' };
+  split.fixture.stable = makeReleaseResult(11);
+  split.fixture.prepare = async () => makeReleaseResult(11);
+  await split.start();
+  assert.deepEqual(split.checks, [true, false]);
+  assert.deepEqual(split.preparations, [{ preview: false, sequence: 11 }]);
+  assert.equal(split.controller.getSnapshot().previewNotice, '0.1.12');
+  assert.equal(split.controller.getSnapshot().preparedSequence, 11);
+  await split.tick(10);
+  assert.deepEqual(split.applies, [true]);
+
+  const previewOnly = setupAuto();
+  previewOnly.fixture.check.channel = 'preview';
+  previewOnly.fixture.stable = { ...makeReleaseResult(10), available: false };
+  await previewOnly.start();
+  await previewOnly.tick(12);
+  assert.equal(previewOnly.controller.getSnapshot().result?.channel, 'preview');
+  assert.deepEqual(previewOnly.preparations, []);
+  assert.deepEqual(previewOnly.applies, []);
+
+  const legacy = setupAuto();
+  legacy.fixture.prepare = async () => ({ ...makeReleaseResult(12), legacyStartup: true });
+  await legacy.start();
+  legacy.controller.toggleInstallOnExit();
+  assert.equal(legacy.controller.getSnapshot().installOnExit, false);
+  await legacy.tick(10);
+  assert.deepEqual(legacy.applies, [true]);
+
+  const editing = setupAuto();
+  editing.fixture.safe = false;
+  await editing.start();
+  assert.equal(editing.controller.getSnapshot().autoRestart, 'waiting');
+  editing.fixture.safe = true;
+  await editing.tick(10);
+  assert.equal(editing.controller.getSnapshot().autoRestart, 1);
+  editing.fixture.now += 600000;
+  await editing.tick();
+  assert.equal(editing.controller.getSnapshot().autoRestart, 'waiting');
+  await editing.tick();
+  assert.equal(editing.controller.getSnapshot().autoRestart, 10);
+  editing.fixture.safe = false;
+  await editing.tick(12);
+  assert.deepEqual(editing.applies, []);
+
+  const onExit = setupAuto();
+  await onExit.start();
+  onExit.controller.toggleInstallOnExit();
+  onExit.timers.fireIntervals();
+  onExit.controller.openModal();
+  onExit.controller.closeModal();
+  await onExit.tick(12);
+  assert.equal(onExit.calls.filter(c => c === 'check_app_update').length, 1);
+  assert.deepEqual(onExit.applies, []);
+  assert.equal(onExit.controller.getSnapshot().installOnExit, true);
+  await onExit.controller.applyUpdate(false, true);
+  assert.deepEqual(onExit.applies, ['exit']);
+
+  const unsaved = setupAuto();
+  await unsaved.start();
+  unsaved.controller.toggleInstallOnExit();
+  unsaved.fixture.safe = false;
+  await unsaved.controller.applyUpdate(false, true);
+  assert.equal(unsaved.controller.getSnapshot().phase, 'ready');
+  assert.ok(unsaved.controller.getSnapshot().error);
+  assert.deepEqual(unsaved.applies, []);
+
+  const delayed = setupAuto();
+  await delayed.start();
+  delayed.fixture.idle = async () => { delayed.fixture.now += 60000; return true; };
+  await delayed.tick(10);
+  assert.equal(delayed.controller.getSnapshot().autoRestart, 'waiting');
+  assert.deepEqual(delayed.applies, []);
+
+  const canceled = setupAuto();
+  await canceled.start();
+  canceled.controller.toggleInstallOnExit();
+  canceled.controller.toggleInstallOnExit();
+  await canceled.controller.applyUpdate(false, true);
+  await canceled.tick(12);
+  assert.deepEqual(canceled.applies, []);
+}
+
+async function testPreparedUpdates(): Promise<void> {
+  const x = setupAuto(new MemoryStorage(), true);
+  x.fixture.check.channel = 'preview';
+  x.fixture.stable = makeReleaseResult(11);
+  let finish!: (data: AppUpdateCheckResult) => void;
+  x.fixture.prepare = () => new Promise(resolve => { finish = resolve; });
+  await x.start();
+  assert.equal(x.controller.getSnapshot().phase, 'downloading');
+  const message = { downloaded: 200, total: 1000, bytesPerSecond: 100, verifying: false };
+  x.listeners[0](message);
+  x.listeners[0]({ ...message, downloaded: 1001 });
+  assert.equal(x.controller.getSnapshot().progress?.downloaded, 200);
+  x.controller.setPreference('autoInstall', false);
+  assert.equal(x.controller.getSnapshot().result?.release?.sequence, 11);
+  x.listeners[0]({ ...message, downloaded: 1000, verifying: true });
+  assert.equal(x.controller.getSnapshot().progress?.verifying, true);
+  finish(makeReleaseResult(11));
+  await flushMicrotasks();
+  await x.tick(12);
+  assert.equal(x.controller.getSnapshot().phase, 'ready');
+  assert.equal(x.controller.getSnapshot().preparedSequence, 11);
+  assert.equal(x.controller.getSnapshot().lastAutoError, '');
+  assert.equal(x.controller.getSnapshot().progress, null);
+  x.listeners[0](message);
+  assert.equal(x.controller.getSnapshot().progress, null);
+  assert.deepEqual(x.applies, []);
+  assert.equal(x.preparations.length, 1);
+
+  const waiting = setupAuto();
+  waiting.fixture.safe = false;
+  await waiting.start();
+  waiting.timers.fireIntervals();
+  await flushMicrotasks();
+  assert.equal(waiting.checks.length, 2);
+  assert.equal(waiting.preparations.length, 1);
+  assert.equal(waiting.controller.getSnapshot().autoRestart, 'waiting');
+  waiting.fixture.check = makeReleaseResult(13);
+  waiting.fixture.prepare = async () => makeReleaseResult(13);
+  await waiting.controller.checkForUpdates();
+  assert.equal(waiting.controller.getSnapshot().preparedSequence, 13);
+  assert.equal(waiting.timers.timeouts.size, 1);
+  waiting.fixture.check = { ...makeReleaseResult(13), available: false, release: null };
+  waiting.timers.fireIntervals();
+  await flushMicrotasks();
+  waiting.fixture.safe = true;
+  await waiting.tick(14);
+  assert.equal(waiting.controller.getSnapshot().preparedSequence, null);
+  assert.deepEqual(waiting.applies, []);
+
+  const changed = setupAuto();
+  changed.fixture.safe = false;
+  await changed.start();
+  changed.fixture.check.release!.desktop.sha256 = 'different';
+  changed.fixture.prepare = async () => changed.fixture.check;
+  await changed.controller.checkForUpdates();
+  assert.equal(changed.preparations.length, 2);
+
+  const late = setupAuto();
+  let resolve!: (idle: boolean) => void;
+  late.fixture.idle = () => new Promise(done => { resolve = done; });
+  await late.start();
+  late.fixture.check = { ...makeReleaseResult(12), available: false, release: null };
+  await late.controller.checkForUpdates();
+  resolve(true);
+  await late.tick(12);
+  assert.deepEqual(late.applies, []);
+  assert.equal(late.controller.getSnapshot().autoRestart, null);
+
+  for (const available of [true, false]) {
+    const cached = setupAuto();
+    cached.fixture.check.cached = true;
+    cached.fixture.prepare = async () => ({ ...makeReleaseResult(12), reusedCache: available });
+    await cached.controller.checkForUpdates();
+    assert.deepEqual(cached.preparations, [{ preview: false, sequence: 12, cachedOnly: true }]);
+    assert.equal(cached.controller.getSnapshot().phase, available ? 'ready' : 'idle');
+    assert.equal(cached.controller.getSnapshot().prefs.autoDownload, false);
+    assert.deepEqual(cached.applies, []);
+  }
+}
+
+await testPreparedUpdates();
+console.log('PASS: preferences during transfer, progress, refresh while waiting, stale replies and cache-only reuse');
+await runTests();
+await testUpdateSafeguards();
+console.log('PASS: bounded retries, release withdrawal, preview consent, sleep, active edits and install-on-exit');
+await testAutomaticInstall();
+console.log('PASS: opt-in, countdown, cancellation, busy tasks, isolated installation records and rollback loop prevention');
