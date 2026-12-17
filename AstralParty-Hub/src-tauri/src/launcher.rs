@@ -19,7 +19,7 @@ const CORE_MANIFEST_MAX_BYTES: usize = 2 * 1024 * 1024;
 const CORE_MANIFEST_TTL: Duration = Duration::from_secs(60);
 const CORE_MANIFEST_OFFLINE_BACKOFF: Duration = Duration::from_secs(15);
 const MAX_CORE_PAYLOAD_BYTES: u64 = 64 * 1024 * 1024;
-static INSTALLATION_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static INSTALLATION_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static CORE_MANIFEST_CACHE: OnceLock<Mutex<Option<(Instant, Duration, CoreManifestBundle)>>> = OnceLock::new();
 
 #[derive(Serialize)]

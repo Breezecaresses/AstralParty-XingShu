@@ -209,7 +209,8 @@ def main():
         raise SystemExit('This release already exists; choose a new --version')
     stage = publish / ('.building-' + name + '-' + uuid.uuid4().hex)
     hub = args.hub_binary.resolve(strict=True) if args.hub_binary else ROOT / 'AstralParty-Hub/src-tauri/target/release/xingshu-hub.exe'
-    if b'assets/index-' not in hub.read_bytes():
+    hub_bytes = hub.read_bytes()
+    if b'assets/index-' not in hub_bytes:
         raise SystemExit('Hub binary lacks embedded frontend assets (built without custom-protocol); run npm run tauri build -- --no-bundle first')
     if hub.stat().st_mtime < (ROOT / 'AstralParty-Hub/dist/index.html').stat().st_mtime:
         raise SystemExit('The current Hub production build has not finished')
@@ -231,6 +232,9 @@ def main():
     if args.version != update_build['version'] and not args.local_build:
         raise SystemExit('Published version must match the build identity embedded in Hub')
     release.update(HubBuildVersion=update_build['version'], HubBuildSequence=update_build['sequence'])
+    # Only declare the handshake for a Hub that actually contains the startup command.
+    if b'confirm_app_update_startup' in hub_bytes and b'XINGSHU_UPDATE_TOKEN' in hub_bytes:
+        release['HubUpdateProtocol'] = 1
     if args.local_build:
         release['LocalWorktreeCandidate'] = True
     if args.mod_library:

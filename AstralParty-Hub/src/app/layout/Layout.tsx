@@ -342,6 +342,15 @@ export const DesktopLayout: React.FC = () => {
     };
   }, [navigate]);
 
+  useEffect(() => {
+    if (startupStage !== 'ready' || !isTauriRuntime() || isLauncherPreview) return;
+    // Confirm only once the real main WebView has rendered and stayed responsive.
+    const timer = window.setTimeout(() => {
+      void invoke('confirm_app_update_startup').catch(() => {});
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [startupStage]);
+
   const launcherBgStyle = customBgUrl
     ? ({
         '--xs-bg-blur': `${Math.round(customBgBlur * 0.28)}px`,

@@ -1378,6 +1378,8 @@ summary:focus-visible {
 
 .xingshu-update-modal {
   width: min(460px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
   background: #ffffff;
   border: 1px solid rgba(28, 28, 28, 0.09);
   border-radius: 22px;
@@ -1464,27 +1466,60 @@ summary:focus-visible {
   color: var(--text-secondary, #494640);
 }
 
+.xingshu-transfer,
+.xingshu-history {
+  margin: 14px 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xingshu-transfer-row {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
 .xingshu-update-progress-track {
-  width: 100%;
-  height: 6px;
+  height: 7px;
   border-radius: 999px;
-  background: #efeae0;
+  background: var(--border, #efeae0);
   overflow: hidden;
-  margin-bottom: 12px;
+  margin: 8px 0;
 }
 
 .xingshu-update-progress-bar {
-  width: 45%;
   height: 100%;
-  border-radius: 999px;
+  border-radius: inherit;
   background: linear-gradient(90deg, #ff7a2f, #f43f5e);
-  animation: xingshu-progress-slide 1.2s ease-in-out infinite;
+  transition: width 180ms linear;
 }
 
-@keyframes xingshu-progress-slide {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(240%); }
+.xingshu-history summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 8px 0;
+  color: var(--text-primary);
 }
+
+.xingshu-history ol {
+  margin: 8px 0 0;
+  padding: 0 8px 0 0;
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.xingshu-history li {
+  border-top: 1px solid var(--border, #efeae0);
+  padding: 10px 0;
+  line-height: 1.7;
+}
+
+.xingshu-history time { color: var(--text-muted); font-size: 12px; }
+.xingshu-history-detail { overflow-wrap: anywhere; color: var(--danger); }
 
 .xingshu-update-warning {
   margin: 0 0 12px;

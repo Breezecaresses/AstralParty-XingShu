@@ -1,5 +1,8 @@
 import React, { useEffect } from 'react';
 import { CheckCircle2, Download, ExternalLink, X } from 'lucide-react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { UpdateDownloadProgress } from './UpdateDownloadProgress';
+import { allowsAutoInstall } from '../shared/appUpdateCore';
 import { useTranslation } from '../i18n';
 import { appUpdateStore, useAppUpdateState } from '../shared/appUpdateStore';
 
@@ -17,16 +20,54 @@ export const UpdatePromptController: React.FC = () => {
 
   useEffect(() => appUpdateStore.startBackgroundSync(), []);
 
+  useEffect(() => {
+    if (!state.isDesktopRuntime) return;
+    const unlisten = getCurrentWindow().onCloseRequested(event => {
+      const current = appUpdateStore.getSnapshot();
+      if (current.phase === 'applying') {
+        event.preventDefault();
+      } else if (current.installOnExit && current.phase === 'ready') {
+        event.preventDefault();
+        void appUpdateStore.applyUpdate(false, true);
+      }
+    });
+    return () => { void unlisten.then(stop => stop()); };
+  }, [state.isDesktopRuntime]);
+
   const result = state.result;
-  if (!result?.available || !result.release) return null;
+  if (!result?.available || !result.release) {
+    if (!result && state.error && state.phase === 'idle' && state.isDesktopRuntime) {
+      return (
+        <div className="xingshu-update-banner" role="alert">
+          <span>{state.error}</span>
+          <button type="button" className="xingshu-update-banner-cta" onClick={() => void appUpdateStore.checkForUpdates()}>
+            {isZh ? '重新检查' : 'Check again'}
+          </button>
+          <button type="button" className="xingshu-update-banner-close" onClick={appUpdateStore.dismissError}
+            aria-label={isZh ? '关闭' : 'Dismiss'}><X size={14} /></button>
+        </div>
+      );
+    }
+    return null;
+  }
 
   const release = result.release;
   const phase = state.phase === 'checking' ? 'idle' : state.phase;
-  const busy = phase === 'downloading' || phase === 'applying';
+  const busy = state.phase === 'checking' || phase === 'downloading' || phase === 'applying';
+  const countdown = typeof state.autoRestart === 'number' ? state.autoRestart : null;
+  const waiting = state.autoRestart === 'waiting';
+  const automatic = state.autoRestart !== null || (allowsAutoInstall(state.prefs, result) && phase === 'downloading');
+  const restartText = state.installOnExit
+    ? (isZh ? '将在退出时安装，验证后自动关闭' : 'Will install on exit and close after verification')
+    : countdown !== null
+    ? (isZh ? `${countdown} 秒后自动安装并重启星枢` : `Installing and restarting Hub in ${countdown}s`)
+    : waiting
+      ? (isZh ? '等待游戏或任务结束，并在星枢前台空闲时倒计时' : 'Waiting for tasks to finish and Hub to be idle in the foreground')
+      : '';
   const sizeLabel = formatSizeMb(release.desktop?.size);
   const bannerDismissed = state.bannerDismissedSequence === release.sequence;
   const blockedReason = !result.canApply
-    ? (isZh ? '请完整解压电脑版 ZIP，并从其中的 Hub 文件夹启动后即可一键在线更新。' : 'Extract the full Desktop ZIP and launch from Hub/ to enable one-click updates.')
+    ? (isZh ? '请从已安装的星枢启动器或完整解压的电脑版 ZIP 中的 Hub 文件夹启动。' : 'Start the installed Hub or run it from the Hub folder of the fully extracted desktop ZIP.')
     : (result.checkWarning || '');
 
   const handlePrimaryAction = () => {
@@ -43,21 +84,21 @@ export const UpdatePromptController: React.FC = () => {
     if (phase === 'ready') return isZh ? `立即更新并重启 · ${release.version}` : `Install & Restart · ${release.version}`;
     if (phase === 'applying') return isZh ? '正在切换版本并重启 Hub…' : 'Applying update & restarting…';
     return isZh
-      ? `下载并安装 ${release.version}${sizeLabel ? ` · ${sizeLabel}` : ''}`
-      : `Download & Install ${release.version}${sizeLabel ? ` · ${sizeLabel}` : ''}`;
+      ? `下载更新 ${release.version}${sizeLabel ? ` · ${sizeLabel}` : ''}`
+      : `Download Update ${release.version}${sizeLabel ? ` · ${sizeLabel}` : ''}`;
   })();
 
   return (
     <>
-      {!bannerDismissed && (
+      {(!bannerDismissed || state.installOnExit) && (
         <div className="xingshu-update-banner" role="status" aria-live="polite">
           <div className="xingshu-update-banner-left">
             <span className="xingshu-update-banner-icon" aria-hidden="true">
               <Download size={14} />
             </span>
             <span className="xingshu-update-banner-title">
-              {phase === 'downloading'
-                ? (isZh ? `正在后台下载新版本 ${release.version}…` : `Downloading ${release.version} in background…`)
+              {waiting || state.installOnExit ? restartText : phase === 'downloading'
+                ? <>{release.version} · <UpdateDownloadProgress progress={state.progress} zh={isZh} compact /></>
                 : (isZh ? `发现新版本 ${release.version}` : `New version ${release.version} available`)}
             </span>
             {phase === 'ready' && (
@@ -75,10 +116,10 @@ export const UpdatePromptController: React.FC = () => {
             <button
               type="button"
               className="xingshu-update-banner-close"
-              disabled={busy}
-              onClick={appUpdateStore.dismissBanner}
-              aria-label={isZh ? '关闭更新提示' : 'Dismiss update notice'}
-              title={isZh ? '暂不提示' : 'Dismiss'}
+              disabled={phase === 'applying'}
+              onClick={state.installOnExit ? appUpdateStore.toggleInstallOnExit : appUpdateStore.dismissBanner}
+              aria-label={state.installOnExit ? (isZh ? '取消退出时安装' : 'Cancel install on exit') : automatic ? (isZh ? '取消本次自动重启' : 'Cancel automatic restart') : (isZh ? '关闭更新提示' : 'Dismiss update notice')}
+              title={state.installOnExit ? (isZh ? '取消退出时安装' : 'Cancel install on exit') : automatic ? (isZh ? '取消本次自动重启' : 'Cancel automatic restart') : (isZh ? '暂不提示' : 'Dismiss')}
             >
               <X size={14} />
             </button>
@@ -101,7 +142,7 @@ export const UpdatePromptController: React.FC = () => {
               <button
                 type="button"
                 className="xingshu-update-modal-x"
-                disabled={busy}
+                disabled={phase === 'applying'}
                 onClick={appUpdateStore.closeModal}
                 aria-label={isZh ? '关闭窗口' : 'Close dialog'}
               >
@@ -114,6 +155,8 @@ export const UpdatePromptController: React.FC = () => {
             </h2>
             <p className="xingshu-update-modal-subtitle">
               {isZh ? `当前版本 ${result.currentVersion}` : `Current version ${result.currentVersion}`}
+              {result.channel === 'preview' && (isZh ? ' · 群测版' : ' · Preview')}
+              {result.channel === 'unknown' && (isZh ? ' · 发布类型未确认' : ' · Unconfirmed channel')}
               {result.downloadSource ? ` · ${result.downloadSource}` : ''}
             </p>
 
@@ -125,13 +168,24 @@ export const UpdatePromptController: React.FC = () => {
             </div>
 
             {phase === 'downloading' && (
-              <div className="xingshu-update-progress-track" aria-hidden="true">
-                <div className="xingshu-update-progress-bar" />
-              </div>
+              <UpdateDownloadProgress progress={state.progress} zh={isZh} />
             )}
 
+            {phase === 'ready' && result.reusedCache && (
+              <p role="status">{isZh ? '已重新校验并使用本地更新包。' : 'Reverified the saved update package.'}</p>
+            )}
+            {state.previewNotice && (
+              <p role="status">{isZh ? `另有群测版 ${state.previewNotice}，本次仅安装正式版。` : `Preview ${state.previewNotice} is also available. Only the stable release will be installed.`}</p>
+            )}
+            {result.legacyStartup && (
+              <p className="xingshu-update-warning">{isZh ? '此版本通过启动窗口验证，需重启后保持窗口打开约 10 秒。' : 'This version uses a window check. Leave Hub open for about 10 seconds after restart.'}</p>
+            )}
             {blockedReason && (
               <p className="xingshu-update-warning">{blockedReason}</p>
+            )}
+
+            {restartText && (
+              <p role="status" className="xingshu-update-warning">{restartText}</p>
             )}
 
             {state.error && (
@@ -160,13 +214,20 @@ export const UpdatePromptController: React.FC = () => {
               </a>
             )}
 
+            {phase === 'ready' && !blockedReason && !result.legacyStartup && (
+              <button type="button" className="xingshu-update-later-btn" onClick={appUpdateStore.toggleInstallOnExit}>
+                {state.installOnExit
+                  ? (isZh ? '取消退出时安装' : 'Cancel install on exit')
+                  : (isZh ? '下次退出时安装' : 'Install on exit')}
+              </button>
+            )}
             <button
               type="button"
               className="xingshu-update-later-btn"
-              disabled={busy}
+              disabled={phase === 'applying'}
               onClick={appUpdateStore.closeModal}
             >
-              {isZh ? '稍后再说' : 'Later'}
+              {automatic ? (isZh ? '取消本次自动重启' : 'Cancel automatic restart') : (isZh ? '稍后再说' : 'Later')}
             </button>
 
             <p className="xingshu-update-footer-note">

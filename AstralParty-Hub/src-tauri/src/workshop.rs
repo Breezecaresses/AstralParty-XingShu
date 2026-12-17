@@ -555,7 +555,8 @@ fn save_workshop_receipt(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()
     atomic_write(&path, &bytes)
 }
 
-pub(crate) fn operation_lock(root: &Path) -> HubResult<fs::File> {
+pub(crate) fn operation_lock(root: &Path) -> HubResult<crate::app_update::ModFileGuard> {
+    let job = crate::app_update::mod_job()?;
     let path = confined(root, ".xingshu-mods/operation.lock")?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| HubError::storage_error(e.to_string()))?;
@@ -569,6 +570,7 @@ pub(crate) fn operation_lock(root: &Path) -> HubResult<fs::File> {
     }
     options
         .open(path)
+        .map(|file| (file, job))
         .map_err(|_| HubError::storage_error("另一个模组或扩展安装任务正在进行中，请稍后重试。"))
 }
 
@@ -1125,6 +1127,7 @@ pub async fn workshop_download_and_install(
     app: AppHandle,
 ) -> HubResult<WorkshopInstallResult> {
     let mod_id = sanitize_mod_id(&request.mod_id)?;
+    let _job = crate::app_update::mod_job()?;
     let guard = ActiveInstallGuard::try_acquire(&request.installation_id, &mod_id)?;
     let track_id = guard.installation_id.clone();
     let task_id = guard.task_id;
