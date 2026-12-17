@@ -152,7 +152,7 @@ export function AppUpdatePanel() {
         <UpdateSwitchRow
           id="xingshu-pref-auto-install"
           checked={prefs.autoInstall}
-          disabled={!isDesktopRuntime || !prefs.autoCheck || phase === 'applying'}
+          disabled={!isDesktopRuntime || !prefs.autoCheck || phase === 'checking' || phase === 'applying'}
           title={isZh ? '自动安装并重启星枢' : 'Automatically install and restart Hub'}
           description={isZh
             ? `同时开启后台下载。游戏和安装任务结束、星枢在前台空闲后，倒计时 ${RESTART_SECONDS} 秒再重启，可取消。${prefs.autoInstallPreview ? '当前也会安装测试版。' : '仅安装正式版。'}`
@@ -242,7 +242,7 @@ export function AppUpdatePanel() {
                     </span>
                   </button>
                 )}
-                {phase === 'ready' && !result.checkWarning && !result.legacyStartup && (
+                {phase === 'ready' && state.preparedSequence !== null && result.canApply && !result.checkWarning && !result.legacyStartup && (
                   <button type="button" className="btn btn-secondary" onClick={appUpdateStore.toggleInstallOnExit}>
                     {state.installOnExit
                       ? (isZh ? '取消退出时安装' : 'Cancel install on exit')

@@ -50,6 +50,7 @@ export type AppUpdateState = {
   previewNotice: string | null;
   preparedSequence: number | null;
   installOnExit: boolean;
+  applyingOnExit: boolean;
   autoRestart: 'waiting' | number | null;
   lastCheckedAt: number | null;
   lastCheckOrigin: 'auto' | 'manual' | null;
@@ -214,6 +215,7 @@ export class AppUpdateController {
       prefs: loadUpdatePreferences(this.storage),
       phase: 'idle',
       installOnExit: false,
+      applyingOnExit: false,
       autoRestart: null,
       result: null,
       previewNotice: null,
@@ -416,6 +418,9 @@ export class AppUpdateController {
       this.deferredSequence = null;
       writeBoolPref(this.storage, UPDATE_PREF_KEYS.autoDownload, true);
     }
+    if (key === 'autoInstallPreview' && value) {
+      this.deferredSequence = null;
+    }
     if (!nextPrefs.autoCheck || !nextPrefs.autoDownload) {
       nextPrefs.autoInstall = false;
       writeBoolPref(this.storage, UPDATE_PREF_KEYS.autoInstall, false);
@@ -426,7 +431,6 @@ export class AppUpdateController {
     }
     if (!nextPrefs.autoInstall || key === 'includePreview' || key === 'autoInstallPreview') {
       this.clearRestart();
-      if (this.state.installOnExit) this.setState({ installOnExit: false });
     }
     writeBoolPref(this.storage, UPDATE_PREF_KEYS[key], value);
 
@@ -441,6 +445,7 @@ export class AppUpdateController {
         result: null,
         previewNotice: null,
         preparedSequence: null,
+        installOnExit: false,
         error: '',
         lastAutoError: '',
       });
@@ -453,6 +458,7 @@ export class AppUpdateController {
     if (key === 'autoCheck') {
       this.setState({
         prefs: nextPrefs,
+        previewNotice: nextPrefs.autoInstall ? this.state.previewNotice : null,
         lastAutoError: '',
       });
       this.rescheduleTimers(false);
@@ -462,9 +468,12 @@ export class AppUpdateController {
       return;
     }
 
-    this.setState({ prefs: nextPrefs });
+    this.setState({
+      prefs: nextPrefs,
+      previewNotice: nextPrefs.autoInstall ? this.state.previewNotice : null,
+    });
     if (value && this.detectDesktop() && canAutoPrepare(nextPrefs, this.state.result, this.state.preparedSequence)
-        && !this.blockedAttempt(this.state.result.release.sequence)) {
+        && (!nextPrefs.autoInstall || !this.blockedAttempt(this.state.result.release.sequence))) {
       void this.prepareUpdate({ silent: true });
     } else if (key === 'autoInstall' || key === 'autoInstallPreview') {
       this.scheduleRestart();
@@ -475,9 +484,15 @@ export class AppUpdateController {
     this.setState({ modalOpen: true });
   };
 
+  private shouldDeferOnDismiss(): boolean {
+    if (this.state.installOnExit) return false;
+    if (this.state.autoRestart !== null) return true;
+    return Boolean(this.state.result && allowsAutoInstall(this.state.prefs, this.state.result));
+  }
+
   closeModal = (): void => {
     if (this.state.phase === 'applying') return;
-    if (this.state.prefs.autoInstall && !this.state.installOnExit) this.deferRestart();
+    if (this.shouldDeferOnDismiss()) this.deferRestart();
     this.setState({ modalOpen: false });
   };
 
@@ -487,7 +502,7 @@ export class AppUpdateController {
 
   dismissBanner = (): void => {
     if (this.state.phase === 'applying') return;
-    if (this.state.prefs.autoInstall && !this.state.installOnExit) this.deferRestart();
+    if (this.shouldDeferOnDismiss()) this.deferRestart();
     const seq = this.state.result?.release?.sequence ?? this.state.bannerDismissedSequence;
     this.setState({ bannerDismissedSequence: seq });
   };
@@ -548,7 +563,7 @@ export class AppUpdateController {
         if (alreadyPrepared) next = {
           ...next, legacyStartup: this.state.result?.legacyStartup, reusedCache: this.state.result?.reusedCache,
         };
-        const blocked = releaseSeq !== null && next.canApply && this.blockedAttempt(releaseSeq, next);
+        const blocked = this.state.prefs.autoInstall && releaseSeq !== null && next.canApply && this.blockedAttempt(releaseSeq, next);
         const shouldAutoOpenModal = Boolean(
           silent
           && !(allowsAutoInstall(this.state.prefs, next) && !blocked && next.canApply && !next.checkWarning)
@@ -686,8 +701,26 @@ export class AppUpdateController {
     return run;
   }
 
+  canApplyOnExit = (): boolean => {
+    const { result, phase, preparedSequence, installOnExit } = this.state;
+    return Boolean(
+      this.detectDesktop()
+      && !this.inFlight
+      && installOnExit
+      && phase === 'ready'
+      && preparedSequence !== null
+      && result?.available
+      && result.canApply
+      && !result.checkWarning
+      && !result.legacyStartup
+      && result.release?.sequence === preparedSequence,
+    );
+  };
+
   toggleInstallOnExit = (): void => {
-    if (this.state.phase !== 'ready' || this.state.result?.checkWarning || this.state.result?.legacyStartup) return;
+    const { phase, preparedSequence, result } = this.state;
+    if (phase !== 'ready' || preparedSequence === null || !result?.canApply
+        || result.checkWarning || result.legacyStartup) return;
     const enabled = !this.state.installOnExit;
     this.deferRestart();
     this.setState({ installOnExit: enabled, modalOpen: false, bannerDismissedSequence: null });
@@ -696,15 +729,21 @@ export class AppUpdateController {
   async applyUpdate(automatic = false, onExit = false): Promise<void> {
     if (this.inFlight) return this.inFlight;
     if (!this.detectDesktop()) {
-      this.setState({ error: '当前处于浏览器网页预览模式，重启更新请在桌面端应用中使用。' });
+      this.setState({ installOnExit: false, error: '当前处于浏览器网页预览模式，重启更新请在桌面端应用中使用。' });
       return;
     }
 
     const { result, phase, preparedSequence } = this.state;
     if (phase !== 'ready' || preparedSequence === null || !result?.available || !result.canApply
-        || result.checkWarning || result.release?.sequence !== preparedSequence) return;
+        || result.checkWarning || result.release?.sequence !== preparedSequence) {
+      if (onExit && this.state.installOnExit) this.setState({ installOnExit: false });
+      return;
+    }
     if (automatic && !this.canRestart(preparedSequence)) return;
-    if (onExit && (!this.state.installOnExit || result.legacyStartup)) return;
+    if (onExit && (!this.state.installOnExit || result.legacyStartup)) {
+      if (this.state.installOnExit) this.setState({ installOnExit: false });
+      return;
+    }
     if ((automatic || onExit) && !this.canInterrupt(onExit)) {
       this.deferRestart();
       this.setState({ error: '请先保存修改并完成当前操作，再安装更新。', modalOpen: true });
@@ -712,7 +751,7 @@ export class AppUpdateController {
     }
     this.deferRestart();
     const run = (async () => {
-      this.setState({ phase: 'applying', modalOpen: true, error: '' });
+      this.setState({ phase: 'applying', applyingOnExit: onExit, modalOpen: true, error: '' });
       const key = attemptKey(result);
       let previousAttempt: string | null = null;
       try {
@@ -739,11 +778,15 @@ export class AppUpdateController {
         const code = (err as { code?: string } | null)?.code;
         const stale = code === 'UPDATE_STALE';
         const retry = automatic && code === 'UPDATE_BUSY' && this.retryCount < 2 && this.schedulerRefCount > 0;
+        const msg = extractErrorMessage(err);
         this.setState({
           phase: stale ? 'idle' : 'ready',
+          applyingOnExit: false,
+          installOnExit: false,
           preparedSequence: stale ? null : preparedSequence,
           result: stale ? null : result,
-          error: extractErrorMessage(err),
+          error: retry ? '' : msg,
+          ...(retry ? { lastAutoError: msg } : {}),
           modalOpen: !stale && !retry,
           bannerDismissedSequence: null,
         });

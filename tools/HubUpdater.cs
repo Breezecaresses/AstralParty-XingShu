@@ -137,11 +137,14 @@ internal static class HubUpdater {
     }
     internal const int CheckTimeoutMs=25000;
     const int SourceTimeoutMs=8000;
-    static HttpWebRequest UpdateRequest(Uri u,int timeoutMs,int readTimeoutMs) {
+    static HttpWebRequest UpdateRequest(Uri u,int timeoutMs,int readTimeoutMs,bool immutableAsset=false) {
         ValidateEndpoint(u);
         var request=(HttpWebRequest)WebRequest.Create(u);
         request.AllowAutoRedirect=false;
-        request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+        request.CachePolicy=new System.Net.Cache.RequestCachePolicy(
+            immutableAsset
+                ? System.Net.Cache.RequestCacheLevel.BypassCache
+                : System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
         request.Timeout=timeoutMs; request.ReadWriteTimeout=readTimeoutMs; request.UserAgent="XingShu-Updater/2";
         // Proxies share a ServicePoint across hosts. Stalled official tunnels must leave room for mirrors.
         request.ServicePoint.ConnectionLimit=Math.Max(32,request.ServicePoint.ConnectionLimit);
@@ -425,7 +428,7 @@ internal static class HubUpdater {
     static async Task<DownloadSource> ProbeDownloadAsync(string url,long size,CancellationToken cancellation) {
         string original=url;
         for(int redirects=0;redirects<6;redirects++) {
-            var u=new Uri(url); var request=UpdateRequest(u,SourceTimeoutMs,SourceTimeoutMs);
+            var u=new Uri(url); var request=UpdateRequest(u,SourceTimeoutMs,SourceTimeoutMs,true);
             request.AddRange(0,Math.Min(size,DownloadProbeBytes)-1);
             try {
                 cancellation.ThrowIfCancellationRequested();
@@ -500,7 +503,7 @@ internal static class HubUpdater {
         using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellation)) {
             deadline.CancelAfter(30000);
             for(int redirects=0;redirects<6;redirects++) {
-                var u=new Uri(url);var request=UpdateRequest(u,SourceTimeoutMs,10000);
+                var u=new Uri(url);var request=UpdateRequest(u,SourceTimeoutMs,10000,true);
                 request.AddRange(offset,offset+count-1);
                 try {
                     deadline.Token.ThrowIfCancellationRequested();
@@ -615,7 +618,7 @@ internal static class HubUpdater {
     }
     static void DownloadOnce(string url,string destination,long size,string hash) {
         for(int redirects=0;redirects<6;redirects++) {
-            var u=new Uri(url); var req=UpdateRequest(u,SourceTimeoutMs,60000);
+            var u=new Uri(url); var req=UpdateRequest(u,SourceTimeoutMs,60000,true);
             try {
                 using(var response=(HttpWebResponse)req.GetResponse()) {
                     if((int)response.StatusCode>=300&&(int)response.StatusCode<400) { url=new Uri(u,response.Headers["Location"]).AbsoluteUri; continue; }
@@ -759,6 +762,7 @@ internal static class HubUpdater {
         public string PreviousVersion {get;set;}
         public string TargetVersion {get;set;}
         public bool Installed {get;set;}
+        public string UninstallerHash {get;set;}
         public Dictionary<string,string> Before {get;set;}
         public Dictionary<string,string> After {get;set;}
         public UpdateJournal() {}
@@ -768,12 +772,12 @@ internal static class HubUpdater {
     static string HubName(bool installed) { return installed?"xingshu-hub.exe":"Hub/xingshu-hub.exe"; }
 
     static void ReplaceChecked(string temp,string target,string expected) {
-        // Windows can briefly map the EXE before a duplicate launch reaches its startup guard.
+        // Windows can briefly map the EXE or scan it with AV before a duplicate launch reaches its startup guard.
         for(int attempt=0;;attempt++) {
             NoLinks(target);
-            string actual=File.Exists(target)?Hash(target):null;
-            if(actual!=expected)throw new IOException("替换期间文件发生变化："+Path.GetFileName(target));
             try {
+                string actual=File.Exists(target)?Hash(target):null;
+                if(actual!=expected)throw new IOException("替换期间文件发生变化："+Path.GetFileName(target));
                 if(actual==null)File.Move(temp,target); else File.Replace(temp,target,null);
                 return;
             } catch(Exception ex) {
@@ -948,6 +952,18 @@ internal static class HubUpdater {
             throw new IOException("恢复记录与当前安装位置不一致");
         sourceVersion=journal.PreviousVersion??sourceVersion;
         targetVersion=journal.TargetVersion;
+        if(installed && !String.IsNullOrEmpty(journal.UninstallerHash)) {
+            string uninstaller=Path.Combine(root,"uninstall.exe");
+            NoLinks(uninstaller);
+            string currentUninstaller=File.Exists(uninstaller)?Hash(uninstaller):null;
+            if(currentUninstaller!=null && currentUninstaller!=journal.UninstallerHash) {
+                // An external NSIS reinstall/repair replaced uninstall.exe and the executable.
+                // Retire the stale journal instead of downgrading or blocking the fresh installation.
+                ArchivePendingRecords(root);
+                Record("repaired","检测到外部安装程序已覆盖安装，已清理旧更新记录");
+                return;
+            }
+        }
         var backup=BackupPath(root,journal.Backup);
         var proof=Path.Combine(backup,"started.bin");
         NoLinks(proof);
@@ -1019,8 +1035,15 @@ internal static class HubUpdater {
         var after=new Dictionary<string,string>(files,StringComparer.OrdinalIgnoreCase);
         // A null after-hash records a removal. The same journal restores it on failure or power loss.
         foreach(var name in retired.Keys)after.Add(name,null);
+        string uninstallerHash=null;
+        if(installed) {
+            string uninstaller=Path.Combine(root,"uninstall.exe");
+            NoLinks(uninstaller);
+            if(File.Exists(uninstaller))uninstallerHash=Hash(uninstaller);
+        }
         var journal=new UpdateJournal { Root=root, Backup=Path.GetFileName(backup), Installed=installed,
-            PreviousVersion=sourceVersion, TargetVersion=targetVersion, Before=new Dictionary<string,string>(), After=after };
+            UninstallerHash=uninstallerHash, PreviousVersion=sourceVersion, TargetVersion=targetVersion,
+            Before=new Dictionary<string,string>(), After=after };
         if(!String.Equals(BackupPath(root,journal.Backup),Path.GetFullPath(backup),StringComparison.OrdinalIgnoreCase))
             throw new IOException("更新备份位置无效");
         Directory.CreateDirectory(backup);
@@ -1087,8 +1110,10 @@ internal static class HubUpdater {
                                         string channel,bool automatic,bool allowPreview) {
         if(latest["checkWarning"]!=null)throw new TransportException("暂时无法确认最新发布，请稍后重试",0,null);
         var current=latest["release"] as Dictionary<string,object>;
+        string latestChannel=S(latest,"channel");
+        bool channelMatch=latestChannel==channel || (!automatic && latestChannel=="unknown");
         if(!Convert.ToBoolean(latest["available"]) || current==null || N(current,"sequence")!=N(staged,"sequence")
-            || S(current,"tag")!=S(staged,"tag") || S(latest,"channel")!=channel
+            || S(current,"tag")!=S(staged,"tag") || !channelMatch
             || S((Dictionary<string,object>)current["desktop"],"sha256")!=S((Dictionary<string,object>)staged["desktop"],"sha256"))
             throw new StaleUpdate("此版本已撤回或已变化，请重新检查更新。");
         if(automatic && channel!="stable" && !(channel=="preview" && allowPreview))
@@ -1235,6 +1260,29 @@ internal static class HubUpdater {
         return !hiddenProbe && !warned && exitCode==0 && signal==pid.ToString();
     }
 
+    static void DeleteQuietly(string path) {
+        for(int i=0;i<5;i++) {
+            try { if(File.Exists(path))File.Delete(path); return; }
+            catch(IOException) { if(i==4)break; Thread.Sleep(50); }
+            catch(Exception ex) { Trace.TraceWarning(ex.Message); return; }
+        }
+    }
+
+    static string TryReadSignal(string path,bool retry) {
+        int attempts=retry?10:1;
+        for(int i=0;i<attempts;i++) {
+            try { if(File.Exists(path))return File.ReadAllText(path); return null; }
+            catch(IOException) { if(i+1==attempts)return null; Thread.Sleep(100); }
+        }
+        return null;
+    }
+
+    static void WaitProbeExit(Process child) {
+        if(!child.WaitForExit(15000)) {
+            try { child.Kill(); child.WaitForExit(5000); } catch {}
+        }
+    }
+
     static void StartAndConfirm(string executable,long sequence,bool onExit,bool usesReceipt) {
         string token=Guid.NewGuid().ToString("N");
         string dir=Path.GetDirectoryName(executable);
@@ -1254,23 +1302,32 @@ internal static class HubUpdater {
                 bool warned=false;
                 while(true) {
                     bool exited=child.WaitForExit(250);
-                    try {
-                        if(File.Exists(receipt) && File.ReadAllText(receipt)==child.Id.ToString())return;
-                    } catch(IOException) {} // Receipt may still be open for writing.
+                    if(TryReadSignal(receipt,exited)==child.Id.ToString()) {
+                        if(onExit)WaitProbeExit(child);
+                        return;
+                    }
                     if(exited) {
-                        var signal=File.Exists(closed)?File.ReadAllText(closed):null;
+                        var signal=TryReadSignal(closed,true);
                         if(ClosedNormally(onExit,warned,child.ExitCode,signal,child.Id))return;
                         throw new IOException("新版星枢在就绪前退出");
                     }
-                    if(!warned && timer.Elapsed.TotalSeconds>=90) {
-                        warned=true;
-                        Task.Run(() => MessageBox.Show("新版本尚未确认启动。若窗口无响应，请关闭新版星枢，关闭后将自动恢复旧版。",
-                            "星枢正在等待启动确认",MessageBoxButtons.OK,MessageBoxIcon.Warning));
+                    if(timer.Elapsed.TotalSeconds>=90) {
+                        if(onExit) {
+                            try { child.Kill(); child.WaitForExit(5000); } catch {}
+                            throw new IOException("新版星枢后台验证超时，已自动恢复旧版");
+                        }
+                        if(!warned) {
+                            warned=true;
+                            Task.Run(() => MessageBox.Show("新版本尚未确认启动。若窗口无响应，请关闭新版星枢，关闭后将自动恢复旧版。",
+                                "星枢正在等待启动确认",MessageBoxButtons.OK,MessageBoxIcon.Warning));
+                        }
                     }
                 }
             }
         } finally {
-            try { File.Delete(receipt); File.Delete(closed); File.Delete(permit); } catch(Exception ex) { Trace.TraceWarning(ex.Message); }
+            DeleteQuietly(receipt);
+            DeleteQuietly(closed);
+            DeleteQuietly(permit);
         }
     }
     static FileStream LockPackage(string root) {
@@ -1287,17 +1344,21 @@ internal static class HubUpdater {
         }
     }
 
-    // Never use paths or hashes from a damaged journal. An independent signed
-    // package can prove a complete installation without overwriting user files.
-    internal static void RetireDamagedRecords(string root,bool installed,Dictionary<string,string> files) {
-        if(installed)files=new Dictionary<string,string> { {HubName(true),files[HubName(false)]} };
-        VerifyCurrent(root,files,installed);
+    static void ArchivePendingRecords(string root) {
         string primary=Pending(root), copy=PendingCopy(root);
         NoLinks(primary); NoLinks(copy);
         var archive=Path.Combine(root,".xingshu-updates","damaged-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(archive);
         if(File.Exists(copy))File.Move(copy,Path.Combine(archive,"pending-copy.bin"));
-        File.Move(primary,Path.Combine(archive,"pending.bin"));
+        if(File.Exists(primary))File.Move(primary,Path.Combine(archive,"pending.bin"));
+    }
+
+    // Never use paths or hashes from a damaged journal. An independent signed
+    // package can prove a complete installation without overwriting user files.
+    internal static void RetireDamagedRecords(string root,bool installed,Dictionary<string,string> files) {
+        if(installed)files=new Dictionary<string,string> { {HubName(true),files[HubName(false)]} };
+        VerifyCurrent(root,files,installed);
+        ArchivePendingRecords(root);
     }
 
     static bool OfferRepair(string root,bool installed,Exception failure) {
@@ -1340,7 +1401,7 @@ internal static class HubUpdater {
         } finally { if(cache!=null)Cleanup(cache); }
     }
 
-    static int RecoverAtStartup(Dictionary<string,object> request) {
+    static int RecoverAtStartup(Dictionary<string,object> request,ref bool sentReady) {
         string root=Path.GetFullPath(S(request,"root"));
         bool installed=Convert.ToBoolean(request["installed"]);
         string exe=Path.Combine(root,SafeRelative(HubName(installed)));
@@ -1351,6 +1412,7 @@ internal static class HubUpdater {
                 throw new IOException("启动器路径和恢复位置不一致");
             if(!File.Exists(Pending(root)))throw new IOException("更新恢复已结束，请重新启动。");
             Print(new { ready=true });
+            sentReady=true;
             // The bootstrap process is holding the EXE. Recover only after it has left.
             if(!parent.WaitForExit(45000))throw new IOException("启动器未退出，无法恢复");
             WaitForPackageExit(root);
@@ -1366,19 +1428,29 @@ internal static class HubUpdater {
         return 0;
     }
     static void CheckPackageProcesses(string root, int parentPid) {
-        foreach(var p in Process.GetProcesses())try {
-            if(p.Id!=Process.GetCurrentProcess().Id && p.Id!=parentPid &&
-                p.MainModule.FileName.StartsWith(Path.GetFullPath(root)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
-                throw new IOException("本包内程序仍在运行："+p.ProcessName+"（PID "+p.Id+"）。请等待安装任务完成并关闭配套程序，再重试更新。");
-        } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
+        string prefix=Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar;
+        int selfPid=Process.GetCurrentProcess().Id;
+        foreach(var p in Process.GetProcesses()) {
+            using(p) {
+                try {
+                    if(p.Id!=selfPid && p.Id!=parentPid &&
+                        p.MainModule.FileName.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("本包内程序仍在运行："+p.ProcessName+"（PID "+p.Id+"）。请等待安装任务完成并关闭配套程序，再重试更新。");
+                } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
+            }
+        }
     }
     static string installScope,sourceVersion,targetVersion;
     static int removedCount;
     internal static void AppendHistory(string path,string status,string from,string to,string detail,int removed) {
         NoLinks(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
         var previousHash=File.Exists(path)?Hash(path):null;
-        var entries=previousHash!=null && new FileInfo(path).Length<1048576
-            ?Json.Deserialize<List<object>>(File.ReadAllText(path)):new List<object>();
+        List<object> entries=null;
+        if(previousHash!=null && new FileInfo(path).Length<1048576) {
+            try { entries=Json.Deserialize<List<object>>(File.ReadAllText(path)); }
+            catch(Exception ex) { Trace.TraceWarning(ex.Message); }
+        }
         if(entries==null)entries=new List<object>();
         if(detail!=null && detail.Length>400)detail=detail.Substring(0,400);
         entries.Add(new { at=DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),status=status,
@@ -1405,7 +1477,7 @@ internal static class HubUpdater {
         // A GUI parent has no console code page. Always use the same UTF-8 IPC as Rust.
         Console.InputEncoding=new UTF8Encoding(false);
         Console.OutputEncoding=new UTF8Encoding(false);
-        bool applying=args.Length>0&&args[0]=="--apply", sentReady=false, parentExited=false; string original=null, cachePath=null, stage=null, downloading=null;
+        bool applying=args.Length>0&&args[0]=="--apply", sentReady=false, parentExited=false; string original=null, targetRoot=null, cachePath=null, stage=null, downloading=null;
         bool onExit=false, recovering=args.Length>0&&args[0]=="--recover";
         string originalHash=null;
         try {
@@ -1414,9 +1486,9 @@ internal static class HubUpdater {
             if(request.ContainsKey("installationId") && Regex.IsMatch(S(request,"installationId"),"^[a-f0-9]{64}$"))
                 installScope=S(request,"installationId");
             if(request.ContainsKey("currentVersion"))sourceVersion=S(request,"currentVersion");
-            if(recovering)return RecoverAtStartup(request);
+            if(recovering)return RecoverAtStartup(request,ref sentReady);
             if(applying) {
-                string cache=S(request,"cache"), root=S(request,"root"); cachePath=cache;
+                string cache=S(request,"cache"), root=S(request,"root"); cachePath=cache; targetRoot=root;
                 Dictionary<string,object> plan,m;
                 try {
                     plan=Object(File.ReadAllText(Path.Combine(cache,"plan.json")));
@@ -1443,33 +1515,47 @@ internal static class HubUpdater {
                 catch(Exception ex) { throw new StaleUpdate("更新包失效，请重新下载。"+ex.Message); }
                 bool usesReceipt=UsesReceipt(stage);
                 if(onExit && !usesReceipt)throw new InvalidOperationException("此版本需在前台重启验证，不支持退出时安装。");
-                // One fresh lookup per install, never on each idle poll.
-                var latest=Check(N(request,"current"),Convert.ToBoolean(request["preview"]));
-                ConfirmRelease(m,latest,S(plan,"channel"),Convert.ToBoolean(request["automatic"]),Convert.ToBoolean(request["allowPreview"]));
+                bool automatic=Convert.ToBoolean(request["automatic"]);
+                bool allowPreview=Convert.ToBoolean(request["allowPreview"]);
+                if(automatic) {
+                    // One fresh lookup per unattended auto-install, never on each idle poll.
+                    var latest=Check(N(request,"current"),Convert.ToBoolean(request["preview"]));
+                    ConfirmRelease(m,latest,S(plan,"channel"),true,allowPreview);
+                } else if(!onExit) {
+                    // Explicit manual install: verify against latest when online, but do not block
+                    // an already RSA-signed + SHA-256-verified cached package when offline.
+                    try {
+                        var latest=Check(N(request,"current"),Convert.ToBoolean(request["preview"]));
+                        if(latest["checkWarning"]==null)
+                            ConfirmRelease(m,latest,S(plan,"channel"),false,allowPreview);
+                    } catch(TransportException ex) { Trace.TraceWarning(ex.Message); }
+                }
                 RequireSpace(root,InstallBytes(root,stage,files.Keys,installed));
                 original=Path.Combine(installed?Path.GetFullPath(root):Path.Combine(Path.GetFullPath(root),"Hub"),"xingshu-hub.exe"); NoLinks(original);
                 originalHash=Hash(original);
-                int pid=Convert.ToInt32(request["pid"]); var parent=Process.GetProcessById(pid);
-                if(!String.Equals(Path.GetFullPath(parent.MainModule.FileName),original,StringComparison.OrdinalIgnoreCase))throw new Exception("更新目标与当前 Hub 不一致");
-                // A process-held lock prevents two workers writing the same package.
-                using(var gate=LockPackage(root)) {
-                    if(File.Exists(Pending(root)))throw new InvalidOperationException("上次更新未完成，请先重启星枢恢复。");
-                    // Reject occupied files while the original Hub is still open.
-                    CheckPackageProcesses(root,pid);
-                    Print(new { ready=true });
-                    sentReady=true;
-                    // If the caller timed out, lost focus or found a new game, EOF cancels handoff.
-                    if(Console.In.ReadLine()!="commit")return 1;
-                    if(!parent.WaitForExit(45000))throw new Exception("Hub 未退出，取消本次更新");
-                    parentExited=true;
-                    // Do not overwrite another running Hub or maintenance worker from this package.
-                    WaitForPackageExit(root);
-                    string backups=Path.Combine(root,".xingshu-updates");
-                    string backup=Path.Combine(backups,DateTime.UtcNow.ToString("yyyyMMddHHmmss")+"-"+Guid.NewGuid().ToString("N"));
-                    ApplyDesktop(root,stage,files,backup,installed,0,() => StartAndConfirm(original,N(m,"sequence"),onExit,usesReceipt));
-                    Record("installed",null);
-                    if(installed)UpdateDisplayVersion(root,S(m,"version"));
-                    if(!File.Exists(Pending(root)))PruneBackups(backups);
+                int pid=Convert.ToInt32(request["pid"]);
+                using(var parent=Process.GetProcessById(pid)) {
+                    if(!String.Equals(Path.GetFullPath(parent.MainModule.FileName),original,StringComparison.OrdinalIgnoreCase))throw new Exception("更新目标与当前 Hub 不一致");
+                    // A process-held lock prevents two workers writing the same package.
+                    using(var gate=LockPackage(root)) {
+                        if(File.Exists(Pending(root)))throw new InvalidOperationException("上次更新未完成，请先重启星枢恢复。");
+                        // Reject occupied files while the original Hub is still open.
+                        CheckPackageProcesses(root,pid);
+                        Print(new { ready=true });
+                        sentReady=true;
+                        // If the caller timed out, lost focus or found a new game, EOF cancels handoff.
+                        if(Console.In.ReadLine()!="commit")return 1;
+                        if(!parent.WaitForExit(45000))throw new Exception("Hub 未退出，取消本次更新");
+                        parentExited=true;
+                        // Do not overwrite another running Hub or maintenance worker from this package.
+                        WaitForPackageExit(root);
+                        string backups=Path.Combine(root,".xingshu-updates");
+                        string backup=Path.Combine(backups,DateTime.UtcNow.ToString("yyyyMMddHHmmss")+"-"+Guid.NewGuid().ToString("N"));
+                        ApplyDesktop(root,stage,files,backup,installed,0,() => StartAndConfirm(original,N(m,"sequence"),onExit,usesReceipt));
+                        Record("installed",null);
+                        if(installed)UpdateDisplayVersion(root,S(m,"version"));
+                        if(!File.Exists(Pending(root)))PruneBackups(backups);
+                    }
                 }
                 Cleanup(cache);
                 return 0;
@@ -1519,6 +1605,12 @@ internal static class HubUpdater {
             result.Remove("envelope"); Print(result); return 0;
         } catch(Exception e) {
             if(recovering) {
+                if(!sentReady) {
+                    int code=e.HResult&65535;
+                    try { Print(new { ready=false, error=e.Message }); Console.Out.Close(); } catch {}
+                    // Another update or recovery worker already holds .xingshu-update.lock (double-click race).
+                    if(e is IOException && (code==32 || code==33))return 0;
+                }
                 Record("recoveryFailed",e.Message);
                 MessageBox.Show("自动恢复未完成，已保留备份。请关闭星枢相关程序后重试。守护程序报告："+e.Message,
                     "星枢更新恢复",MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -1529,10 +1621,10 @@ internal static class HubUpdater {
             if(!sentReady) {
                 string code=e is StaleUpdate || e is FileNotFoundException || e is DirectoryNotFoundException
                     ?"UPDATE_STALE":e is IOException || e is TransportException?"UPDATE_BUSY":"APP_UPDATE";
-                Print(new { error=e.Message,code=code });
+                try { Print(new { error=e.Message,code=code }); } catch {}
             }
             if(applying&&sentReady) { if(cachePath!=null)try { File.WriteAllText(Path.Combine(cachePath,"update-error.txt"),e.ToString()); } catch {}
-                if(parentExited && !onExit && original!=null && File.Exists(original))try {
+                if(parentExited && !onExit && original!=null && (targetRoot==null || !File.Exists(Pending(targetRoot))) && File.Exists(original))try {
                     if(Hash(original)==originalHash)Process.Start(new ProcessStartInfo(original){WorkingDirectory=Path.GetDirectoryName(original),UseShellExecute=false});
                 } catch {}
                 MessageBox.Show(e.Message+"\n更新不会改动游戏目录。", "星枢更新未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);

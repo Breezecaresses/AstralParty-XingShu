@@ -24,6 +24,31 @@ const labels: Record<string, [string, string]> = {
   repaired: ['已核验安装并修复记录', 'Installation verified and records repaired'],
 };
 
+function formatEntryTime(raw: unknown, zh: boolean): string {
+  if (typeof raw !== 'string' || !raw) return '—';
+  const dt = new Date(raw);
+  return Number.isNaN(dt.getTime()) ? raw : dt.toLocaleString(zh ? 'zh-CN' : 'en-US');
+}
+
+function normalizeEntries(raw: unknown): Entry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Entry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.status !== 'string' || !rec.status) continue;
+    out.push({
+      at: typeof rec.at === 'string' ? rec.at : '',
+      status: rec.status,
+      previous: typeof rec.previous === 'string' ? rec.previous : null,
+      version: typeof rec.version === 'string' ? rec.version : null,
+      detail: typeof rec.detail === 'string' ? rec.detail : null,
+      removed: typeof rec.removed === 'number' && Number.isFinite(rec.removed) ? rec.removed : 0,
+    });
+  }
+  return out;
+}
+
 export function AppUpdateHistory({ phase, zh }: { phase: AppUpdatePhase; zh: boolean }) {
   const [open, setOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -33,8 +58,8 @@ export function AppUpdateHistory({ phase, zh }: { phase: AppUpdatePhase; zh: boo
     if (!open) return;
     let active = true;
     setFailed(false);
-    invoke<Entry[]>('get_app_update_history')
-      .then(data => { if (active) setEntries(data); })
+    invoke<unknown>('get_app_update_history')
+      .then(data => { if (active) setEntries(normalizeEntries(data)); })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [open, phase, refresh]);
@@ -53,10 +78,10 @@ export function AppUpdateHistory({ phase, zh }: { phase: AppUpdatePhase; zh: boo
         : entries.length === 0 ? <p>{zh ? '暂无更新记录。' : 'No updates recorded yet.'}</p>
         : <ol>
           {entries.map((item, index) => (
-            <li key={item.at + index}>
+            <li key={`${item.at || 'entry'}-${index}`}>
               <div className="xingshu-transfer-row">
                 <strong>{labels[item.status]?.[zh ? 0 : 1] ?? item.status}</strong>
-                <time dateTime={item.at}>{new Date(item.at).toLocaleString(zh ? 'zh-CN' : 'en-US')}</time>
+                <time dateTime={item.at || undefined}>{formatEntryTime(item.at, zh)}</time>
               </div>
               <span>{item.previous || '—'}{item.version && ` → ${item.version}`}</span>
               {item.removed > 0 && (zh ? ` · 已清理 ${item.removed} 个旧文件` : ` · ${item.removed} obsolete files removed`)}

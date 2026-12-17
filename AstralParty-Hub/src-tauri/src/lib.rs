@@ -238,7 +238,8 @@ pub fn run() {
         })
         .setup(|app| {
             let app_handle = app.handle();
-            if app_update::close_after_probe() {
+            let is_update_probe = app_update::close_after_probe();
+            if is_update_probe {
                 let handle = app_handle.clone();
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_secs(75)).await;
@@ -279,10 +280,12 @@ pub fn run() {
             let install_service = InstallService::new(db.clone(), backup_dir);
             let diagnostic_service = DiagnosticService::new(db.clone());
 
-            // Startup Crash Recovery
-            if let Ok(recovered) = install_service.recover_crashes() {
-                if !recovered.is_empty() {
-                    info!("Startup recovery: resolved {} interrupted transactions: {:?}", recovered.len(), recovered);
+            // Startup Crash Recovery (skip during headless install-on-exit probe)
+            if !is_update_probe {
+                if let Ok(recovered) = install_service.recover_crashes() {
+                    if !recovered.is_empty() {
+                        info!("Startup recovery: resolved {} interrupted transactions: {:?}", recovered.len(), recovered);
+                    }
                 }
             }
 
@@ -302,39 +305,43 @@ pub fn run() {
             app.manage(game_replay_store);
             app.manage(room_auto_enter_store);
             bridge_server.set_app_handle(app_handle.clone());
-            if let Err(error) = bridge_server.start() {
-                tracing::warn!(%error, "Local bridge unavailable at startup; background auto-rebind watchdog will keep retrying");
-            }
-            // Self-healing bridge watchdog: if port 127.0.0.1:25890 was transiently busy during an
-            // upgrade/restart (or if the listener ever stops unexpectedly), automatically rebind it
-            // as soon as the port becomes available so teammate hand sync never silently stays dead.
-            if !offline_replay {
-                let bridge_watchdog = bridge_server.clone();
-                tauri::async_runtime::spawn(async move {
-                    loop {
-                        let interval = if bridge_watchdog.is_tcp_started() {
-                            Duration::from_secs(10)
-                        } else {
-                            Duration::from_millis(2500)
-                        };
-                        tokio::time::sleep(interval).await;
-                        if !bridge_watchdog.is_tcp_started() {
-                            match bridge_watchdog.start() {
-                                Ok(()) => {
-                                    info!("XingShu Bridge watchdog self-healed and bound 127.0.0.1:25890");
-                                }
-                                Err(err) => {
-                                    tracing::debug!(%err, "XingShu Bridge watchdog retry deferred (port still busy)");
+            if !is_update_probe {
+                if let Err(error) = bridge_server.start() {
+                    tracing::warn!(%error, "Local bridge unavailable at startup; background auto-rebind watchdog will keep retrying");
+                }
+                // Self-healing bridge watchdog: if port 127.0.0.1:25890 was transiently busy during an
+                // upgrade/restart (or if the listener ever stops unexpectedly), automatically rebind it
+                // as soon as the port becomes available so teammate hand sync never silently stays dead.
+                if !offline_replay {
+                    let bridge_watchdog = bridge_server.clone();
+                    tauri::async_runtime::spawn(async move {
+                        loop {
+                            let interval = if bridge_watchdog.is_tcp_started() {
+                                Duration::from_secs(10)
+                            } else {
+                                Duration::from_millis(2500)
+                            };
+                            tokio::time::sleep(interval).await;
+                            if !bridge_watchdog.is_tcp_started() {
+                                match bridge_watchdog.start() {
+                                    Ok(()) => {
+                                        info!("XingShu Bridge watchdog self-healed and bound 127.0.0.1:25890");
+                                    }
+                                    Err(err) => {
+                                        tracing::debug!(%err, "XingShu Bridge watchdog retry deferred (port still busy)");
+                                    }
                                 }
                             }
                         }
-                    }
-                });
+                    });
+                }
+                credit_proxy::start_credit_proxy(app_handle.clone());
             }
-            credit_proxy::start_credit_proxy(app_handle.clone());
             let spectator_service = Arc::new(SpectatorService::new(bridge_server.clone()));
             spectator_service.set_app_handle(app_handle.clone());
-            spectator_service.start_snapshot_listener();
+            if !is_update_probe {
+                spectator_service.start_snapshot_listener();
+            }
             let package_manager = Arc::new(XingShuPackageManager::new());
 
             // Register default provider(s)
@@ -365,7 +372,7 @@ pub fn run() {
             app.manage(package_manager);
             app.manage(xing_shu::local_watcher::LocalWatcher::default());
 
-            if !offline_replay {
+            if !offline_replay && !is_update_probe {
                 let handle = app_handle.clone();
                 tauri::async_runtime::spawn(async move {
                     if let Err(err) = account_login::cloud_hand_sync::restore_on_startup(handle).await {
@@ -484,6 +491,7 @@ pub fn run() {
             mod_inspector::get_mod_texture_preview,
             app_update::get_app_build,
             app_update::get_app_update_history,
+            app_update::mark_app_ui_mounted,
             app_update::confirm_app_update_startup,
             app_update::check_app_update,
             app_update::prepare_app_update,

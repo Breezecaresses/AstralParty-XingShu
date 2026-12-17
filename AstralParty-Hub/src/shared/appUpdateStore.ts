@@ -27,7 +27,7 @@ function safeLocalStorage(): Storage | null {
 }
 
 let lastInteraction = 0;
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && isTauriRuntime()) {
   const interacted = (event: Event) => {
     if (event.target instanceof Element && event.target.closest('.xingshu-update-modal-backdrop')) return;
     lastInteraction = Date.now();
@@ -42,9 +42,15 @@ if (typeof window !== 'undefined') {
     const editor = event.target.closest<HTMLElement>('form.mr-editor-card, [contenteditable="true"]');
     if (editor) editor.dataset.updateDraft = 'true';
   });
-  document.addEventListener('reset', event => {
-    if (event.target instanceof HTMLFormElement) delete event.target.dataset.updateDraft;
-  });
+  const clearFormDraft = (event: Event) => {
+    if (!(event.target instanceof HTMLFormElement)) return;
+    delete event.target.dataset.updateDraft;
+    event.target.querySelectorAll<HTMLElement>('[data-update-draft]').forEach(el => {
+      delete el.dataset.updateDraft;
+    });
+  };
+  document.addEventListener('reset', clearFormDraft, true);
+  document.addEventListener('submit', clearFormDraft, true);
 }
 
 function canInterrupt(onExit: boolean): boolean {

@@ -212,7 +212,12 @@ def main():
     hub_bytes = hub.read_bytes()
     if b'assets/index-' not in hub_bytes:
         raise SystemExit('Hub binary lacks embedded frontend assets (built without custom-protocol); run npm run tauri build -- --no-bundle first')
-    if hub.stat().st_mtime < (ROOT / 'AstralParty-Hub/dist/index.html').stat().st_mtime:
+    dist_index = next(
+        (ROOT / p for p in ('AstralParty-Hub/dist-launcher/index.html', 'AstralParty-Hub/dist/index.html')
+         if (ROOT / p).is_file()),
+        None,
+    )
+    if dist_index is None or hub.stat().st_mtime < dist_index.stat().st_mtime:
         raise SystemExit('The current Hub production build has not finished')
     if any((ROOT / p).stat().st_mtime > hub.stat().st_mtime for p in (
         'AstralParty-Hub/src-tauri/build.rs', 'tools/HubUpdater.cs', 'tools/update-public-cert.txt')):

@@ -1485,7 +1485,7 @@ summary:focus-visible {
 .xingshu-update-progress-track {
   height: 7px;
   border-radius: 999px;
-  background: var(--border, #efeae0);
+  background: var(--border-color, #efeae0);
   overflow: hidden;
   margin: 8px 0;
 }
@@ -1513,7 +1513,7 @@ summary:focus-visible {
 }
 
 .xingshu-history li {
-  border-top: 1px solid var(--border, #efeae0);
+  border-top: 1px solid var(--border-color, #efeae0);
   padding: 10px 0;
   line-height: 1.7;
 }
@@ -1714,6 +1714,99 @@ summary:focus-visible {
 
 .xingshu-switch-track.is-on .xingshu-switch-thumb {
   transform: translateX(18px);
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-banner {
+  background: linear-gradient(95deg, rgba(40, 48, 64, 0.96), rgba(30, 36, 48, 0.96));
+  border-color: rgba(148, 163, 184, 0.28);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34);
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-banner-icon {
+  background: #1a202c;
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #f6ad55;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-banner-title,
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-banner-close {
+  color: #f1f5f9;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-banner-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-pill-ready {
+  background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.36);
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-banner-cta {
+  background: #273041;
+  border-color: rgba(148, 163, 184, 0.34);
+  color: #f8fafc;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-banner-cta:hover {
+  background: #334056;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-modal {
+  background: #1b2029;
+  border-color: rgba(226, 232, 240, 0.14);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
+  color: #edf2f7;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-modal-badge {
+  background: rgba(246, 173, 85, 0.14);
+  border-color: rgba(246, 173, 85, 0.32);
+  color: #fbd38d;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-modal-x {
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-modal-x:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-notes-box {
+  background: #141820;
+  border-color: rgba(226, 232, 240, 0.12);
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-warning {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.32);
+  color: #fcd34d;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-error {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.36);
+  color: #fda4af;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-progress-track {
+  background: rgba(226, 232, 240, 0.14);
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-mode-pill {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(226, 232, 240, 0.14);
+  color: #cbd5e1;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-update-mode-pill.is-auto {
+  background: rgba(246, 173, 85, 0.14);
+  border-color: rgba(246, 173, 85, 0.32);
+  color: #fbd38d;
 }
 
 /* --------------------------------------------------------------------------

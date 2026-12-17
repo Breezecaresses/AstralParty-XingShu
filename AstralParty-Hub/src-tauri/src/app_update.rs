@@ -1,7 +1,7 @@
 //! Application updates are separate from game runtime installation.
 use crate::domain::error::{HubError, HubResult};
 use serde_json::{json, Value};
-use std::{path::{Path, PathBuf}, process::Stdio, time::Duration};
+use std::{path::{Path, PathBuf}, process::Stdio, sync::atomic::{AtomicBool, Ordering}, time::Duration};
 use tauri::{Manager, State};
 use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, process::Command, sync::Mutex};
 
@@ -62,10 +62,19 @@ fn write_startup_signal(kind: &str) -> HubResult<()> {
         .map_err(|e| error(e.to_string()))
 }
 
+static UI_MOUNTED: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+pub fn mark_app_ui_mounted() {
+    UI_MOUNTED.store(true, Ordering::SeqCst);
+}
+
 pub(crate) fn note_main_close() {
-    // A close request alone is not a successful start. The worker must also
-    // observe a clean exit from the exact process it launched.
-    if !close_after_probe() {
+    // A close request alone is not a successful start. Require the UI shell to
+    // have mounted (preventing blank/crashed WebView builds shown by the splash
+    // watchdog from committing) and let the worker verify a clean exit from the
+    // exact process it launched.
+    if !close_after_probe() && UI_MOUNTED.load(Ordering::SeqCst) {
         let _ = write_startup_signal("closed");
     }
 }
@@ -205,17 +214,49 @@ fn start_recovery(root: &Path, installed: bool) -> HubResult<()> {
     let target = if installed { UpdateTarget::Installed(root.to_owned()) } else { UpdateTarget::Portable(root.to_owned()) };
     let request = json!({"root": root, "installed": installed, "pid": std::process::id(),
         "installationId":installation_id(&target), "currentVersion":identity()["version"]});
-    let mut input = child.stdin.take().ok_or_else(|| error("无法连接恢复工具"))?;
-    writeln!(input, "{request}").map_err(|e| error(e.to_string()))?;
-    drop(input);
-    let stdout = child.stdout.take().ok_or_else(|| error("无法读取恢复状态"))?;
-    let mut line = String::new();
-    std::io::BufReader::new(stdout).read_line(&mut line).map_err(|e| error(e.to_string()))?;
-    if serde_json::from_str::<Value>(&line).ok().is_some_and(|v| v["ready"] == true) {
-        let _ = dir.keep();
-        return Ok(());
+    let mut input = child.stdin.take().ok_or_else(|| {
+        let _ = child.kill();
+        let _ = child.wait();
+        error("无法连接恢复工具")
+    })?;
+    if let Err(e) = writeln!(input, "{request}") {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error(e.to_string()));
     }
-    Err(error("更新恢复未就绪，请关闭其他星枢窗口后再试。"))
+    drop(input);
+    let stdout = child.stdout.take().ok_or_else(|| {
+        let _ = child.kill();
+        let _ = child.wait();
+        error("无法读取恢复状态")
+    })?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let res = std::io::BufReader::new(stdout).read_line(&mut line).map(|_| line);
+        let _ = tx.send(res);
+    });
+    match rx.recv_timeout(Duration::from_secs(15)) {
+        Ok(Ok(line)) if serde_json::from_str::<Value>(&line).ok().is_some_and(|v| v["ready"] == true) => {
+            let _ = dir.keep();
+            Ok(())
+        }
+        Ok(Ok(_)) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(error("更新恢复未就绪，请关闭其他星枢窗口后再试。"))
+        }
+        Ok(Err(e)) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(error(e.to_string()))
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(error("更新恢复响应超时，请关闭其他星枢窗口后再试。"))
+        }
+    }
 }
 
 fn worker() -> HubResult<(tempfile::TempDir, PathBuf)> {
@@ -347,9 +388,21 @@ pub async fn apply_app_update(
     let result = hand_off_update(&app, &state, &android, &prepared, automatic, on_exit, allow_preview.unwrap_or(false)).await;
     if let Err(failure) = &result {
         // Until commit the parent owns error reporting, including game/phone locks and timeouts.
-        write_preflight_failure(&prepared, failure).await;
+        // Skip recording benign automatic deferrals (game running, window unfocused, etc.).
+        if !(automatic && failure.code == "UPDATE_BUSY") {
+            write_preflight_failure(&prepared, failure).await;
+        }
     }
     result
+}
+
+struct AbortChild(Option<tokio::process::Child>);
+impl Drop for AbortChild {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.start_kill();
+        }
+    }
 }
 
 async fn hand_off_update(
@@ -370,7 +423,11 @@ async fn hand_off_update(
         .map_err(|_| busy("有启动、安装或还原任务正在进行，请稍后更新。"))?;
     let _mods = MOD_JOBS.try_write().map_err(|_| busy("模组任务尚未结束，请稍后更新。"))?;
     if (automatic || on_exit) && !game_closed().await? {
-        return Err(busy("游戏正在运行，已取消本次自动重启。"));
+        return Err(busy(if on_exit {
+            "游戏正在运行，已取消本次退出安装。"
+        } else {
+            "游戏正在运行，已取消本次自动重启。"
+        }));
     }
     if android.is_busy() {
         return Err(busy("手机安装或连接操作尚未结束。"));
@@ -380,8 +437,8 @@ async fn hand_off_update(
     let mut command = Command::new(exe);
     command.arg("--apply").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)] command.creation_flags(0x08000000);
-    let mut child = command.spawn().map_err(|e| error(e.to_string()))?;
-    let mut input = child.stdin.take().ok_or_else(|| error("无法连接更新工具"))?;
+    let mut child = AbortChild(Some(command.spawn().map_err(|e| error(e.to_string()))?));
+    let mut input = child.0.as_mut().and_then(|c| c.stdin.take()).ok_or_else(|| error("无法连接更新工具"))?;
     let request = json!({
         "cache":cache, "root":root, "installed":installed, "sequence":sequence,
         "pid":std::process::id(), "current":identity()["sequence"], "preview":preview,
@@ -390,7 +447,7 @@ async fn hand_off_update(
     });
     input.write_all(format!("{request}\n").as_bytes()).await.map_err(|e| error(e.to_string()))?;
     let mut line = String::new();
-    let stdout = child.stdout.take().ok_or_else(|| error("无法读取更新工具状态"))?;
+    let stdout = child.0.as_mut().and_then(|c| c.stdout.take()).ok_or_else(|| error("无法读取更新工具状态"))?;
     tokio::time::timeout(Duration::from_secs(120), BufReader::new(stdout).read_line(&mut line)).await
         .map_err(|_| busy("更新准备超时，Hub 保持运行。"))?.map_err(|e| error(e.to_string()))?;
     let ready: Value = serde_json::from_str(&line).map_err(|_| error("更新工具未就绪。"))?;
@@ -407,7 +464,11 @@ async fn hand_off_update(
     }
     // A worker cannot install without this second message, even on timeout or a late IPC reply.
     if (automatic || on_exit) && !game_closed().await? {
-        return Err(busy("游戏已启动，已暂停更新。"));
+        return Err(busy(if on_exit {
+            "游戏已启动，已暂停退出安装。"
+        } else {
+            "游戏已启动，已暂停更新。"
+        }));
     }
     if automatic && !app.get_webview_window("main").is_some_and(|window| {
         window.is_focused().unwrap_or(false) && window.is_visible().unwrap_or(false)
@@ -417,6 +478,8 @@ async fn hand_off_update(
     }
     input.write_all(b"commit\n").await.map_err(|e| error(e.to_string()))?;
     drop(input);
+    // Disarm abort guard now that the worker has been committed and owns the restart.
+    child.0 = None;
     // The child is now waiting for this process to exit. Keep its embedded helper on disk.
     let _ = dir.keep();
     app.exit(0);
@@ -433,14 +496,17 @@ async fn read_history(file: &Path) -> HubResult<Vec<Value>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(error(e.to_string())),
     };
-    if !meta.is_file() || meta.len() > 1024 * 1024 { return Err(error("更新记录文件无效")); }
+    if !meta.is_file() || meta.len() > 1024 * 1024 { return Ok(Vec::new()); }
     let bytes = tokio::fs::read(file).await.map_err(|e| error(e.to_string()))?;
-    serde_json::from_slice(&bytes).map_err(|_| error("无法解析更新记录"))
+    match serde_json::from_slice::<Vec<Value>>(&bytes) {
+        Ok(items) => Ok(items.into_iter().filter(|v| v.is_object()).collect()),
+        Err(_) => Ok(Vec::new()),
+    }
 }
 
 async fn write_preflight_failure(prepared: &PreparedUpdate, failure: &HubError) {
     let Ok(file) = history_path(&prepared.target) else { return };
-    let Ok(mut entries) = read_history(&file).await else { return };
+    let mut entries = read_history(&file).await.unwrap_or_default();
     entries.push(json!({
         "at":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         "status":"failed", "previous":identity()["version"], "version":prepared.version,
@@ -449,7 +515,9 @@ async fn write_preflight_failure(prepared: &PreparedUpdate, failure: &HubError) 
     entries.drain(..entries.len().saturating_sub(100));
     // Keep diagnostics best-effort. The update gate excludes other writers until handoff.
     let _ = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-        let temp = tempfile::NamedTempFile::new_in(file.parent().unwrap())?;
+        let Some(parent) = file.parent() else { return Ok(()) };
+        std::fs::create_dir_all(parent)?;
+        let temp = tempfile::NamedTempFile::new_in(parent)?;
         serde_json::to_writer(temp.as_file(), &entries)?;
         temp.persist(&file).map_err(|e| e.error)?;
         Ok(())
@@ -536,5 +604,27 @@ mod tests {
         assert!(resolve_target(&portable, None).is_err());
         std::fs::write(temp.path().join("release.json"), []).unwrap();
         assert!(matches!(resolve_target(&portable, Some(&location)), Ok(UpdateTarget::Portable(_))));
+    }
+
+    #[tokio::test]
+    async fn corrupt_history_returns_empty_and_filters_non_objects() {
+        let temp = tempfile::tempdir().unwrap();
+        let corrupt = temp.path().join("corrupt.json");
+        std::fs::write(&corrupt, b"{not valid json").unwrap();
+        assert!(read_history(&corrupt).await.unwrap().is_empty());
+
+        let mixed = temp.path().join("mixed.json");
+        std::fs::write(&mixed, br#"[{"status":"installed"}, 123, null, "bad"]"#).unwrap();
+        let parsed = read_history(&mixed).await.unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0]["status"], "installed");
+    }
+
+    #[test]
+    fn ui_mounted_flag_is_set_by_command() {
+        UI_MOUNTED.store(false, Ordering::SeqCst);
+        assert!(!UI_MOUNTED.load(Ordering::SeqCst));
+        mark_app_ui_mounted();
+        assert!(UI_MOUNTED.load(Ordering::SeqCst));
     }
 }

@@ -637,6 +637,75 @@ async function testPreparedUpdates(): Promise<void> {
   }
 }
 
+async function testRegressionFixes(): Promise<void> {
+  // 1. Toggling autoDownload or autoCheck when autoInstall is off must preserve installOnExit.
+  const keepExit = setupAuto();
+  await keepExit.controller.checkForUpdates();
+  await keepExit.controller.prepareUpdate();
+  keepExit.controller.toggleInstallOnExit();
+  assert.equal(keepExit.controller.getSnapshot().installOnExit, true);
+  assert.equal(keepExit.controller.canApplyOnExit(), true);
+  keepExit.controller.setPreference('autoDownload', true);
+  assert.equal(keepExit.controller.getSnapshot().installOnExit, true);
+  keepExit.controller.setPreference('autoCheck', false);
+  assert.equal(keepExit.controller.getSnapshot().installOnExit, true);
+  // Switching channel still clears installOnExit.
+  keepExit.controller.setPreference('includePreview', false);
+  assert.equal(keepExit.controller.getSnapshot().installOnExit, false);
+  assert.equal(keepExit.controller.canApplyOnExit(), false);
+
+  // 2. Dismissing a preview modal before opting into autoInstallPreview must not block it later.
+  const previewOpt = setupAuto();
+  previewOpt.fixture.check.channel = 'preview';
+  previewOpt.fixture.prepare = async () => previewOpt.fixture.check;
+  await previewOpt.start();
+  assert.equal(previewOpt.controller.getSnapshot().modalOpen, true);
+  previewOpt.controller.closeModal();
+  previewOpt.controller.setPreference('autoInstallPreview', true);
+  await flushMicrotasks();
+  await previewOpt.tick(10);
+  assert.deepEqual(previewOpt.applies, [true]);
+
+  // 3. Turning autoInstall off clears stale previewNotice.
+  const notice = setupAuto();
+  notice.fixture.check = { ...makeReleaseResult(12), channel: 'preview' };
+  notice.fixture.stable = makeReleaseResult(11);
+  notice.fixture.prepare = async () => makeReleaseResult(11);
+  await notice.start();
+  assert.equal(notice.controller.getSnapshot().previewNotice, '0.1.12');
+  notice.controller.setPreference('autoInstall', false);
+  assert.equal(notice.controller.getSnapshot().previewNotice, null);
+
+  // 4. Previous failed auto-install marker must not block manual autoDownload or cache reuse.
+  const blockedStorage = new MemoryStorage();
+  blockedStorage.setItem('xingshu.update.lastAutoAttempt.installed-a', '12');
+  const manualReuse = setupAuto(blockedStorage);
+  manualReuse.fixture.check.cached = true;
+  manualReuse.fixture.prepare = async () => ({ ...makeReleaseResult(12), reusedCache: true });
+  await manualReuse.controller.checkForUpdates();
+  assert.equal(manualReuse.controller.getSnapshot().phase, 'ready');
+  assert.equal(manualReuse.controller.getSnapshot().error, '');
+
+  // 5. UPDATE_BUSY backoff clears stale visible error while preserving lastAutoError.
+  const busyClean = setupAuto();
+  busyClean.fixture.apply = async () => { throw { code: 'UPDATE_BUSY', message: 'game active' }; };
+  await busyClean.start();
+  await busyClean.tick(10);
+  assert.equal(busyClean.controller.getSnapshot().error, '');
+  assert.equal(busyClean.controller.getSnapshot().lastAutoError, 'game active');
+
+  // 6. Failed install-on-exit clears installOnExit so the user is never trapped on close.
+  const trap = setupAuto();
+  await trap.controller.checkForUpdates();
+  await trap.controller.prepareUpdate();
+  trap.controller.toggleInstallOnExit();
+  trap.fixture.apply = async () => { throw { code: 'UPDATE_BUSY', message: 'game running' }; };
+  await trap.controller.applyUpdate(false, true);
+  assert.equal(trap.controller.getSnapshot().installOnExit, false);
+  assert.equal(trap.controller.canApplyOnExit(), false);
+  assert.equal(trap.controller.getSnapshot().applyingOnExit, false);
+}
+
 await testPreparedUpdates();
 console.log('PASS: preferences during transfer, progress, refresh while waiting, stale replies and cache-only reuse');
 await runTests();
@@ -644,3 +713,5 @@ await testUpdateSafeguards();
 console.log('PASS: bounded retries, release withdrawal, preview consent, sleep, active edits and install-on-exit');
 await testAutomaticInstall();
 console.log('PASS: opt-in, countdown, cancellation, busy tasks, isolated installation records and rollback loop prevention');
+await testRegressionFixes();
+console.log('PASS: regression fixes for installOnExit, preview opt-in, previewNotice, cache reuse, and close-trap prevention');

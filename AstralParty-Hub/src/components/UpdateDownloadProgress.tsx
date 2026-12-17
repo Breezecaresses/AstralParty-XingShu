@@ -13,10 +13,10 @@ export function UpdateDownloadProgress({ progress, zh, compact = false }: {
   zh: boolean;
   compact?: boolean;
 }) {
-  if (!progress) return <span role="status">{zh ? '正在检查更新包和下载源…' : 'Checking package and sources…'}</span>;
+  if (!progress) return <span role={compact ? undefined : 'status'}>{zh ? '正在检查更新包和下载源…' : 'Checking package and sources…'}</span>;
   const { downloaded, total, bytesPerSecond, verifying } = progress;
-  const percent = Math.floor(downloaded / total * 100);
-  const label = verifying || downloaded === total
+  const percent = total > 0 ? Math.min(100, Math.max(0, Math.floor((downloaded / total) * 100))) : 0;
+  const label = verifying || (total > 0 && downloaded >= total)
     ? (zh ? '正在校验更新包…' : 'Verifying package…')
     : (zh ? `正在下载 ${percent}%` : `Downloading ${percent}%`);
   if (compact) return <span>{label}</span>;

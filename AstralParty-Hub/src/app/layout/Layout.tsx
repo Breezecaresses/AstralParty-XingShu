@@ -343,6 +343,13 @@ export const DesktopLayout: React.FC = () => {
   }, [navigate]);
 
   useEffect(() => {
+    if (!isTauriRuntime() || isLauncherPreview) return;
+    // Mark that the real UI shell mounted so user-initiated closes are distinguished
+    // from blank/crashed WebView windows revealed by the splash watchdog.
+    void invoke('mark_app_ui_mounted').catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (startupStage !== 'ready' || !isTauriRuntime() || isLauncherPreview) return;
     // Confirm only once the real main WebView has rendered and stayed responsive.
     const timer = window.setTimeout(() => {

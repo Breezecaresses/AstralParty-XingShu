@@ -115,6 +115,13 @@ class Harness { static int Main(string[] a) { try {
   }catch(Exception e){Console.WriteLine(HubUpdater.Json.Serialize(new {error=e.Message,elapsedMs=timer.ElapsedMilliseconds,calls=fake.Calls}));return 2;}
  }
  if(a[0]=="wire") return (int)typeof(HubUpdater).GetMethod("Main",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).Invoke(null,new object[]{new[]{"--apply"}});
+ else if(a[0]=="wire-recover") return (int)typeof(HubUpdater).GetMethod("Main",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).Invoke(null,new object[]{new[]{"--recover"}});
+ else if(a[0]=="hold-lock") {
+  using(var f=new FileStream(Path.Combine(a[1],".xingshu-update.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
+   Console.WriteLine("LOCKED");Console.Out.Flush();Console.In.ReadLine();
+  }
+  return 0;
+ }
  else if(a[0]=="verify") HubUpdater.Verify(File.ReadAllText(a[1]),a[2]);
  else if(a[0]=="manifest") { Console.WriteLine(HubUpdater.ManifestName(a[1].Split(','))??"NONE");return 0; }
  else if(a[0]=="hosts") {
@@ -186,6 +193,10 @@ class Harness { static int Main(string[] a) { try {
  else if(a[0]=="confirm") {
   var data=HubUpdater.Object(File.ReadAllText(a[1]));
   HubUpdater.ConfirmRelease((Dictionary<string,object>)data["staged"],(Dictionary<string,object>)data["latest"],a[2],true,a[3]=="yes");
+ }
+ else if(a[0]=="confirm-manual") {
+  var data=HubUpdater.Object(File.ReadAllText(a[1]));
+  HubUpdater.ConfirmRelease((Dictionary<string,object>)data["staged"],(Dictionary<string,object>)data["latest"],a[2],false,a[3]=="yes");
  }
  else if(a[0]=="apply" || a[0]=="installed") { var files=HubUpdater.Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(a[3])); HubUpdater.ApplyDesktop(a[1],a[2],files,a[4],a[0]=="installed",Int32.Parse(a[5])); }
  Console.WriteLine("PASS");return 0;
@@ -948,6 +959,54 @@ class Harness { static int Main(string[] a) { try {
     def test_fast_stream_is_not_replaced_by_slower_range_sources(self):
         self.assertEqual(self.run_case('parallel-choice', 20000000, 55000).strip(), 'stream')
         self.assertEqual(self.run_case('parallel-choice', 1000000, 4000000).strip(), 'parallel')
+
+    def test_nsis_external_reinstall_retires_stale_journal_instead_of_downgrading(self):
+        current, stage, manifest, backup = self.apply_fixture()
+        (current / 'xingshu-hub.exe').write_bytes(b'old installed v1')
+        (current / 'uninstall.exe').write_bytes(b'nsis uninstaller v1')
+        result = subprocess.run([str(self.exe), 'interrupt', str(current), str(stage), str(manifest),
+                                 str(backup), 'installed'], capture_output=True)
+        self.assertEqual(result.returncode, 73, result.stdout)
+        self.assertTrue((backup.parent / 'pending.bin').is_file())
+        # Simulate external NSIS installer reinstalling/repairing over the interrupted update.
+        (current / 'xingshu-hub.exe').write_bytes(b'fresh nsis hub v3')
+        (current / 'uninstall.exe').write_bytes(b'nsis uninstaller v3')
+        self.run_case('recover', current, 'installed')
+        self.assertFalse((backup.parent / 'pending.bin').exists())
+        self.assertEqual((current / 'xingshu-hub.exe').read_bytes(), b'fresh nsis hub v3')
+        self.assertTrue(list(backup.parent.glob('damaged-*')))
+
+    def test_manual_confirm_accepts_atom_unknown_channel_when_signed_hash_matches(self):
+        folder, _, staged = self.fixture()
+        data = folder / 'release-check-manual.json'
+        latest = dict(available=True, release=staged, channel='unknown', checkWarning=None)
+        data.write_text(json.dumps(dict(staged=staged, latest=latest)))
+        self.run_case('confirm-manual', data, 'stable', 'no', ok=True)
+        # Tampered hash is still rejected for manual confirmation.
+        bad = dict(available=True, release={**staged, 'desktop': {**staged['desktop'], 'sha256': '0' * 64}},
+                   channel='unknown', checkWarning=None)
+        data.write_text(json.dumps(dict(staged=staged, latest=bad)))
+        self.run_case('confirm-manual', data, 'stable', 'no', ok=False)
+
+    def test_recover_lock_conflict_returns_ready_false_and_exits_quietly(self):
+        current, _ = self.interrupted_update('installed')
+        holder = subprocess.Popen([str(self.exe), 'hold-lock', str(current)],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            assert holder.stdout is not None and holder.stdout.readline().strip() == b'LOCKED'
+            request = json.dumps({'root': str(current), 'installed': True, 'pid': os.getpid()}) + '\n'
+            result = subprocess.run([str(self.exe), 'wire-recover'], input=request.encode('utf-8'),
+                                    capture_output=True, timeout=10,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(result.returncode, 0, result.stdout.decode('utf-8', 'replace'))
+            reply = json.loads(result.stdout.decode('utf-8'))
+            self.assertEqual(reply.get('ready'), False)
+        finally:
+            if holder.stdin:
+                holder.stdin.write(b'\n')
+                holder.stdin.flush()
+            holder.wait(timeout=5)
 
 
 if __name__ == '__main__':

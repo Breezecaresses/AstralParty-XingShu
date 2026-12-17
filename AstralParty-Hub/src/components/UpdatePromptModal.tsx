@@ -22,29 +22,48 @@ export const UpdatePromptController: React.FC = () => {
 
   useEffect(() => {
     if (!state.isDesktopRuntime) return;
-    const unlisten = getCurrentWindow().onCloseRequested(event => {
-      const current = appUpdateStore.getSnapshot();
-      if (current.phase === 'applying') {
-        event.preventDefault();
-      } else if (current.installOnExit && current.phase === 'ready') {
-        event.preventDefault();
-        void appUpdateStore.applyUpdate(false, true);
-      }
-    });
-    return () => { void unlisten.then(stop => stop()); };
+    let unlisten: Promise<() => void> | null = null;
+    try {
+      unlisten = getCurrentWindow().onCloseRequested(event => {
+        const current = appUpdateStore.getSnapshot();
+        if (current.phase === 'applying') {
+          event.preventDefault();
+        } else if (appUpdateStore.canApplyOnExit()) {
+          event.preventDefault();
+          void appUpdateStore.applyUpdate(false, true);
+        }
+      });
+    } catch {
+      return;
+    }
+    return () => { void unlisten?.then(stop => stop()).catch(() => {}); };
   }, [state.isDesktopRuntime]);
+
+  useEffect(() => {
+    if (!state.modalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && appUpdateStore.getSnapshot().phase !== 'applying') {
+        event.preventDefault();
+        appUpdateStore.closeModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [state.modalOpen]);
 
   const result = state.result;
   if (!result?.available || !result.release) {
     if (!result && state.error && state.phase === 'idle' && state.isDesktopRuntime) {
       return (
         <div className="xingshu-update-banner" role="alert">
-          <span>{state.error}</span>
-          <button type="button" className="xingshu-update-banner-cta" onClick={() => void appUpdateStore.checkForUpdates()}>
-            {isZh ? '重新检查' : 'Check again'}
-          </button>
-          <button type="button" className="xingshu-update-banner-close" onClick={appUpdateStore.dismissError}
-            aria-label={isZh ? '关闭' : 'Dismiss'}><X size={14} /></button>
+          <span className="xingshu-update-banner-title">{state.error}</span>
+          <div className="xingshu-update-banner-actions">
+            <button type="button" className="xingshu-update-banner-cta" onClick={() => void appUpdateStore.checkForUpdates()}>
+              {isZh ? '重新检查' : 'Check again'}
+            </button>
+            <button type="button" className="xingshu-update-banner-close" onClick={appUpdateStore.dismissError}
+              aria-label={isZh ? '关闭' : 'Dismiss'}><X size={14} /></button>
+          </div>
         </div>
       );
     }
@@ -82,7 +101,11 @@ export const UpdatePromptController: React.FC = () => {
   const ctaText = (() => {
     if (phase === 'downloading') return isZh ? '正在下载并校验更新包…' : 'Downloading & verifying…';
     if (phase === 'ready') return isZh ? `立即更新并重启 · ${release.version}` : `Install & Restart · ${release.version}`;
-    if (phase === 'applying') return isZh ? '正在切换版本并重启 Hub…' : 'Applying update & restarting…';
+    if (phase === 'applying') {
+      return state.applyingOnExit
+        ? (isZh ? '正在退出并安装更新…' : 'Exiting to install update…')
+        : (isZh ? '正在切换版本并重启 Hub…' : 'Applying update & restarting…');
+    }
     return isZh
       ? `下载更新 ${release.version}${sizeLabel ? ` · ${sizeLabel}` : ''}`
       : `Download Update ${release.version}${sizeLabel ? ` · ${sizeLabel}` : ''}`;
@@ -214,7 +237,7 @@ export const UpdatePromptController: React.FC = () => {
               </a>
             )}
 
-            {phase === 'ready' && !blockedReason && !result.legacyStartup && (
+            {phase === 'ready' && state.preparedSequence !== null && !blockedReason && !result.legacyStartup && (
               <button type="button" className="xingshu-update-later-btn" onClick={appUpdateStore.toggleInstallOnExit}>
                 {state.installOnExit
                   ? (isZh ? '取消退出时安装' : 'Cancel install on exit')
