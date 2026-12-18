@@ -187,6 +187,10 @@ namespace XingShuRuntime.Core
             return migratedCount;
         }
 
+        internal static string ActivePluginsDirectory { get; private set; } = string.Empty;
+        internal static string LastProbeError { get; private set; } = string.Empty;
+        internal static int Revision { get; private set; }
+
         internal static bool Installed(string directory, string id)
         {
             try
@@ -199,11 +203,23 @@ namespace XingShuRuntime.Core
                 {
                     var buffer = new char[128];
                     int count = reader.ReadBlock(buffer, 0, buffer.Length);
-                    return new string(buffer, 0, count) == "xingshu-module-v1:" + id + "\n";
+                    string raw = new string(buffer, 0, count);
+                    if (raw.Length > 0 && raw[0] == '\uFEFF') raw = raw.Substring(1);
+                    return string.Equals(raw.Trim(), "xingshu-module-v1:" + id, StringComparison.Ordinal);
                 }
             }
-            catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
+            catch (UnauthorizedAccessException ex)
+            {
+                if (string.IsNullOrEmpty(LastProbeError))
+                    LastProbeError = "权限受限(" + id + "): " + ex.Message;
+                return false;
+            }
+            catch (IOException ex)
+            {
+                if (string.IsNullOrEmpty(LastProbeError))
+                    LastProbeError = "读取失败(" + id + "): " + ex.Message;
+                return false;
+            }
         }
 
         private static void WriteModuleMarker(string directory, string id)
@@ -228,10 +244,14 @@ namespace XingShuRuntime.Core
             _knownModuleTypes = null;
             _enabledTypes = null;
             _enabledModuleIds = null;
+            ActivePluginsDirectory = string.Empty;
+            LastProbeError = string.Empty;
         }
 
         internal static void LoadFromDirectory(string directory)
         {
+            LastProbeError = string.Empty;
+            ActivePluginsDirectory = directory ?? string.Empty;
             MigrateLegacyDirectory(directory);
             var known = new HashSet<string>(StringComparer.Ordinal);
             var enabled = new HashSet<string>(StringComparer.Ordinal);
@@ -250,21 +270,75 @@ namespace XingShuRuntime.Core
                 }
             }
 
+            bool changed = !_loaded
+                || _enabledModuleIds == null
+                || _enabledModuleIds.Count != activeIds.Count
+                || !_enabledModuleIds.SetEquals(activeIds);
+
             _knownModuleTypes = known;
             _enabledTypes = enabled;
             _enabledModuleIds = activeIds;
             _loaded = true;
+            if (changed) Revision++;
+        }
+
+        private static string ResolveBestPluginsDirectory()
+        {
+#if XINGSHU_ANDROID_PREVIEW
+            string primary = Path.Combine(Application.persistentDataPath ?? "", "xingshu/plugins");
+            var candidates = new List<string>(3);
+            if (!string.IsNullOrEmpty(primary)) candidates.Add(primary);
+            try
+            {
+                string pkg = Application.identifier;
+                if (!string.IsNullOrEmpty(pkg) && pkg.IndexOf('/') < 0 && pkg.IndexOf('\\') < 0 && !pkg.Contains(".."))
+                {
+                    string extEmulated = "/storage/emulated/0/Android/data/" + pkg + "/files/xingshu/plugins";
+                    string extSdcard = "/sdcard/Android/data/" + pkg + "/files/xingshu/plugins";
+                    if (!candidates.Contains(extEmulated)) candidates.Add(extEmulated);
+                    if (!candidates.Contains(extSdcard)) candidates.Add(extSdcard);
+                }
+            }
+            catch { }
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string dir = candidates[i];
+                try
+                {
+                    if (!Directory.Exists(dir)) continue;
+                    string[] mods = Directory.GetFiles(dir, "xingshu.launcher.*.module");
+                    if (mods != null && mods.Length > 0)
+                    {
+                        return dir;
+                    }
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    if (string.IsNullOrEmpty(LastProbeError))
+                        LastProbeError = "目录权限受限(" + dir + "): " + ex.Message;
+                }
+                catch (IOException) { }
+            }
+            return primary;
+#else
+            var gameRoot = Path.GetDirectoryName(Application.dataPath);
+            return Path.Combine(gameRoot ?? "", "xingshu/plugins");
+#endif
+        }
+
+        internal static bool ReloadFromDisk()
+        {
+            int prevRev = Revision;
+            string dir = ResolveBestPluginsDirectory();
+            LoadFromDirectory(dir);
+            return Revision != prevRev;
         }
 
         private static void EnsureLoaded()
         {
             if (_loaded) return;
-#if XINGSHU_ANDROID_PREVIEW
-            var gameRoot = Application.persistentDataPath;
-#else
-            var gameRoot = Path.GetDirectoryName(Application.dataPath);
-#endif
-            var directory = Path.Combine(gameRoot ?? "", "xingshu/plugins");
+            var directory = ResolveBestPluginsDirectory();
             LoadFromDirectory(directory);
         }
 #endif

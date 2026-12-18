@@ -108,6 +108,18 @@ public static class AssistBall
 		}
 	}
 
+	internal static void UnregisterIfMatch(string id, Action expectedCallback)
+	{
+		if (string.IsNullOrEmpty(id))
+		{
+			return;
+		}
+		lock (_syncLock)
+		{
+			_actions.RemoveAll((ActionItem x) => x.Id == id && (expectedCallback == null || ReferenceEquals(x.Callback, expectedCallback)));
+		}
+	}
+
 	public static List<ActionItem> GetActions()
 	{
 		lock (_syncLock)

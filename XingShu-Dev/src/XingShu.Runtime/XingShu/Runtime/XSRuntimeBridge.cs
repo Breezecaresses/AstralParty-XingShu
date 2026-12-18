@@ -65,6 +65,22 @@ namespace XingShu.Runtime
         }
 
         /// <summary>
+        /// 注销已装配的插件（仅当当前登记实例与预期一致时才移除，确保热替换事务安全）
+        /// </summary>
+        public static void UnregisterPluginIfMatch(string pluginName, object expectedInstance)
+        {
+            if (string.IsNullOrEmpty(pluginName)) return;
+            lock (_pluginLock)
+            {
+                if (_registeredPlugins.TryGetValue(pluginName, out object current)
+                    && (expectedInstance == null || ReferenceEquals(current, expectedInstance)))
+                {
+                    _registeredPlugins.Remove(pluginName);
+                }
+            }
+        }
+
+        /// <summary>
         /// 获取所有已登记插件名称列表
         /// </summary>
         public static List<string> GetRegisteredPluginNames()

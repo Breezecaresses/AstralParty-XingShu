@@ -313,6 +313,16 @@ namespace XingShuRuntime.UI
             RebuildCenterUi();
         }
 
+        internal static void NotifyOfficialModulesChanged()
+        {
+            if (Instance == null) return;
+            if (!Instance.IsTabAvailableCurrentStyle(Instance._currentTabIndex) || Instance._currentTabIndex == 23)
+            {
+                Instance._currentTabIndex = FirstAvailableTab();
+            }
+            Instance.RebuildCenterUi();
+        }
+
         private void RebuildCenterUi()
         {
             bool wasOpen = _isOpen;

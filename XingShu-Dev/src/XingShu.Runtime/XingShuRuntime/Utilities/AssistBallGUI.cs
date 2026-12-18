@@ -394,11 +394,23 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 	private int _quickMenuGlassRevision = -1;
 
+	private int _quickMenuModulesRevision = -1;
+
+	private float _lastModuleFocusCheckTime = -10f;
+
 	public static AssistBallGUI Instance { get; private set; }
 
 	public bool IsVisible => _visible;
 
 	public bool IsMenuOpen => _menuOpen;
+
+	internal static void NotifyOfficialModulesChanged()
+	{
+		if (Instance != null)
+		{
+			Instance.EnsureQuickMenuSkinMatches(forceRebuild: true);
+		}
+	}
 
 	internal static void RefreshQuickMenuSkin()
 	{
@@ -852,6 +864,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		bool needsRebuild = forceRebuild
 			|| _menuRootObj == null
 			|| _quickMenuBuiltStyle != targetStyle
+			|| _quickMenuModulesRevision != LauncherModules.Revision
 			|| (wantGlass && _quickMenuGlassRevision != XingShuGlassSkin.PaletteRevision);
 		if (!needsRebuild) return;
 
@@ -904,6 +917,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		}
 		_quickMenuBuiltStyle = glassStyle ? 1 : 0;
 		_quickMenuGlassRevision = glassStyle ? XingShuGlassSkin.PaletteRevision : -1;
+		_quickMenuModulesRevision = LauncherModules.Revision;
 
 		_menuRootObj = new GameObject("XINGSHU_NativeAssistMenu", typeof(RectTransform));
 		UnityEngine.Object.DontDestroyOnLoad(_menuRootObj);
@@ -1089,10 +1103,14 @@ internal sealed class AssistBallGUI : MonoBehaviour
 				emptyBg.color = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.RoundedLightCard) != null ? emptyTint : new Color(0.96f, 0.97f, 0.99f, 0.86f);
 				XingShuNativeGameUI.Bind(emptyBg, XingShuNativeSprite.RoundedLightCard, UnityEngine.UI.Image.Type.Sliced, false, emptyTint);
 			}
+			int activeModCount = LauncherModules.GetActiveModuleIds().Length;
+			string emptyNotice = activeModCount > 0
+				? ("已加载 " + activeModCount + " 项官方模块\n请点下方「打开完整功能中心」调节")
+				: "当前仅加载星枢核心插件\n可在启动器「模组」页按需安装功能模块";
 			Text emptyTxt = XingShuUIFactory.CreateText(
 				emptyRow,
 				"Text",
-				"当前仅加载星枢核心插件\n可在启动器「模组」页按需安装功能模块",
+				emptyNotice,
 				isMobile ? 13 : 12,
 				glassStyle ? XingShuGlassSkin.TextSecondary : XingShuUITheme.PrimaryText,
 				TextAnchor.MiddleCenter);
@@ -2348,6 +2366,10 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		_menuOpen = open;
 		if (_menuOpen)
 		{
+			if (LauncherModules.GetActiveModuleIds().Length == 0)
+			{
+				UtilityRuntime.ReloadAndMountOfficialModules();
+			}
 			EnsureQuickMenuSkinMatches(forceRebuild: false);
 			SyncNativeQuickMenuState();
 			UpdateMenuPosition();
@@ -2725,6 +2747,11 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		{
 			CancelScaleEdit();
 			CancelPointer();
+		}
+		else if (XingShuMobileUIHelper.IsMobile && Time.unscaledTime - _lastModuleFocusCheckTime >= 1.5f)
+		{
+			_lastModuleFocusCheckTime = Time.unscaledTime;
+			UtilityRuntime.ReloadAndMountOfficialModules();
 		}
 	}
 

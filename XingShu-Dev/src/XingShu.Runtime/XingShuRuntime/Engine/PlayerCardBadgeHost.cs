@@ -82,12 +82,18 @@ namespace XingShuRuntime.Engine
 
         public static void UnregisterCardProvider(string providerId)
         {
+            UnregisterCardProviderIfMatch(providerId, null);
+        }
+
+        internal static void UnregisterCardProviderIfMatch(string providerId, PlayerCardBadgeProvider expected)
+        {
             if (string.IsNullOrEmpty(providerId)) return;
             lock (SyncRoot)
             {
                 for (int i = CardProviders.Count - 1; i >= 0; i--)
                 {
-                    if (string.Equals(CardProviders[i].Id, providerId, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(CardProviders[i].Id, providerId, StringComparison.OrdinalIgnoreCase)
+                        && (expected == null || ReferenceEquals(CardProviders[i].Provider, expected)))
                         CardProviders.RemoveAt(i);
                 }
             }
@@ -115,12 +121,18 @@ namespace XingShuRuntime.Engine
 
         public static void UnregisterBannerProvider(string providerId)
         {
+            UnregisterBannerProviderIfMatch(providerId, null);
+        }
+
+        internal static void UnregisterBannerProviderIfMatch(string providerId, RoomBannerProvider expected)
+        {
             if (string.IsNullOrEmpty(providerId)) return;
             lock (SyncRoot)
             {
                 for (int i = BannerProviders.Count - 1; i >= 0; i--)
                 {
-                    if (string.Equals(BannerProviders[i].Id, providerId, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(BannerProviders[i].Id, providerId, StringComparison.OrdinalIgnoreCase)
+                        && (expected == null || ReferenceEquals(BannerProviders[i].Provider, expected)))
                         BannerProviders.RemoveAt(i);
                 }
             }

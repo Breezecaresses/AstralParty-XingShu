@@ -104,7 +104,27 @@ namespace XingShuRuntime.UI
             RegisterPage(new DelegateExternalPage(id, title, category, subtitle, order, isAvailable, buildContent, onSync));
         }
 
+        internal static IXingShuExternalPage RegisterSimplePageTracked(
+            string id,
+            string title,
+            string category,
+            string subtitle,
+            int order,
+            Action<GameObject> buildContent,
+            Action onSync = null,
+            Func<bool> isAvailable = null)
+        {
+            var page = new DelegateExternalPage(id, title, category, subtitle, order, isAvailable, buildContent, onSync);
+            RegisterPage(page);
+            return page;
+        }
+
         public static bool UnregisterPage(string id)
+        {
+            return UnregisterPageIfMatch(id, null);
+        }
+
+        internal static bool UnregisterPageIfMatch(string id, IXingShuExternalPage expectedPage)
         {
             if (string.IsNullOrEmpty(id)) return false;
             bool removed = false;
@@ -112,7 +132,8 @@ namespace XingShuRuntime.UI
             {
                 for (int i = Pages.Count - 1; i >= 0; i--)
                 {
-                    if (string.Equals(Pages[i].Id, id, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(Pages[i].Id, id, StringComparison.OrdinalIgnoreCase)
+                        && (expectedPage == null || ReferenceEquals(Pages[i], expectedPage)))
                     {
                         Pages.RemoveAt(i);
                         removed = true;

@@ -93,7 +93,45 @@ public static class UtilityRuntime
 			Debug.LogWarning("[XingShu Core Engine] 外部插件发现阶段异常: " + ex.Message);
 		}
 
-		Debug.Log("[XingShu Core Engine] Engine v" + XingShuPluginEngine.EngineVersion + " activated (active official mods=" + LauncherModules.GetActiveModuleIds().Length + ")");
+		Debug.Log("[XingShu Core Engine] Engine v" + XingShuPluginEngine.EngineVersion + " activated (active official mods=" + LauncherModules.GetActiveModuleIds().Length + ", dir=" + LauncherModules.ActivePluginsDirectory + ")");
+	}
+
+	/// <summary>
+	/// Re-scans official <c>xingshu.launcher.*.module</c> descriptors on disk and mounts any
+	/// newly enabled built-in modules in-place (helpful when a mobile user toggled modules in
+	/// the launcher while the game stayed alive in background RAM).
+	/// </summary>
+	internal static bool ReloadAndMountOfficialModules(GameObject host = null)
+	{
+#if XINGSHU_MODULAR_LAUNCHER
+		try
+		{
+			bool changed = LauncherModules.ReloadFromDisk();
+			if (!changed) return false;
+			GameObject targetHost = host != null ? host : XSRuntimeBridge.EnsureInitialized();
+			if (targetHost != null)
+			{
+				InstallAllowedBuiltinModules(targetHost);
+				if (LauncherModules.CanLoad("SkillChoiceShowcaseModule")
+					|| LauncherModules.CanLoad(nameof(MatchShopPanel))
+					|| LauncherModules.CanLoad(nameof(MatchChipPanel)))
+				{
+					InvokeSafeInstall(typeof(SelectionShowcaseOverlay), targetHost);
+				}
+			}
+			AssistBallGUI.NotifyOfficialModulesChanged();
+			XingShuUICenter.NotifyOfficialModulesChanged();
+			Debug.Log("[XingShu Core Engine] 热刷新官方模块完成: active=" + LauncherModules.GetActiveModuleIds().Length + ", dir=" + LauncherModules.ActivePluginsDirectory);
+			return true;
+		}
+		catch (Exception ex)
+		{
+			Debug.LogWarning("[XingShu Core Engine] 热刷新官方模块异常: " + ex.Message);
+			return false;
+		}
+#else
+		return false;
+#endif
 	}
 
 	private static void BindAssemblyResolve()

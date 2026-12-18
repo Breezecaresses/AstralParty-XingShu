@@ -25,9 +25,9 @@ namespace XingShu.Runtime
         public const string LogFileName = "xingshu_runtime_lifecycle.log";
         public const string LegacyLogFileName = "xingshu_runtime_lifecycle.log";
 #if XINGSHU_ANDROID_PREVIEW
-        public const string RuntimeVersion = "1.0.0-android-preview8.84";
+        public const string RuntimeVersion = "1.0.0-android-preview8.85";
 #elif XINGSHU_MODULAR_LAUNCHER
-        public const string RuntimeVersion = "1.0.0-game-ui-r8.81";
+        public const string RuntimeVersion = "1.0.0-game-ui-r8.82";
 #else
         public const string RuntimeVersion = "1.0.0-game-ui-r8.62";
 #endif
@@ -280,6 +280,7 @@ namespace XingShu.Runtime
         private void Update()
         {
             XingShu.Truth.HandSessionLifecycle.Observe();
+            XingShuRuntime.Engine.XingShuPluginHotUpdater.Tick();
 #if XINGSHU_ANDROID_PREVIEW
             AndroidCloudHands.Tick();
 #endif

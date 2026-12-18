@@ -588,20 +588,25 @@ namespace XingShuRuntime.UI
     }
 
     /// <summary>
-    /// <summary>
     /// Built-in Core Engine &amp; Plugin Manager page (Tab 23, available in BOTH Native &amp; Glass skins)
-    /// showing active XingShu Core Engine status, installed official modules count, external DLL plugins
-    /// discovered in <c>xingshu/plugins/</c>, and mounted <see cref="IXingShuExternalPage"/> pages.
+    /// showing active XingShu Core Engine status, HybridCLR dynamic assembly slot budget,
+    /// external DLL plugins with live hot-reload / instant toggle / hot-uninstall, and
+    /// in-game XingShu Workshop online plugin discovery &amp; one-click hot-update.
     /// </summary>
     internal sealed class XingShuPluginHubView
     {
         private readonly GameObject _root;
         private readonly Action _onSwitchStyle;
         private Text _pluginSummaryText;
+        private Text _actionStatusText;
         private GameObject _content;
         private int _lastPageCount = -1;
-        private int _lastDllCount = -1;
+        private int _lastEngineRevision = -1;
+        private int _lastUpdaterRevision = -1;
         private int _lastActiveModCount = -1;
+        private string _localStatusBanner = string.Empty;
+        private string _pendingUninstallPath = string.Empty;
+        private float _lastProgressTick;
 
         internal GameObject Root => _root;
 
@@ -622,36 +627,93 @@ namespace XingShuRuntime.UI
             Color secondary = glass ? XingShuGlassSkin.TextSecondary : XingShuUITheme.SecondaryText;
             Color accent = glass ? XingShuGlassSkin.AccentMint : new Color(0.10f, 0.56f, 0.36f, 1f);
 
-            GameObject hero = XingShuViewCardHelper.CreateCardContainer(_content, "Card_GlassFrameworkHeader", 168f, featureHeader: true);
-            Text title = XingShuUIFactory.CreateText(hero, "Title", $"星枢核心框架引擎 v{XingShuPluginEngine.EngineVersion}  ·  独立插件宿主 (API v{XingShuPluginEngine.ApiVersion})", 18, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -12f), new Vector2(640f, 28f));
+            GameObject hero = XingShuViewCardHelper.CreateCardContainer(_content, "Card_GlassFrameworkHeader", 216f, featureHeader: true);
+            Text title = XingShuUIFactory.CreateText(hero, "Title", $"星枢核心框架引擎 v{XingShuPluginEngine.EngineVersion}  ·  局内热载宿主 (API v{XingShuPluginEngine.ApiVersion})", 18, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -12f), new Vector2(680f, 28f));
 
             Text desc = XingShuUIFactory.CreateText(
                 hero,
                 "Description",
-                "核心引擎采用严格白名单装载：未安装任何 Mod 时不渲染任何玩法叠层；所有官方优化 Mod 均已独立拆分，互不强制绑定。同时支持社区第三方 C# Mod 插件（xingshu/plugins/*.dll）双端异常隔离接入。",
-                13,
+                "支持社区第三方 C# 插件（xingshu/plugins/）局内免重启热扫描、即时启停、热卸载与星枢工坊在线热安装/热更新；内置 HybridCLR 槽位安全账本与事务化回滚。",
+                12,
                 secondary,
                 TextAnchor.UpperLeft);
-            XingShuViewCardHelper.PlaceStretchTop(desc.rectTransform, 44f, 48f, 40f);
+            XingShuViewCardHelper.PlaceStretchTop(desc.rectTransform, 42f, 38f, 40f);
 
-            _pluginSummaryText = XingShuUIFactory.CreateText(hero, "Status", "", 13, accent, TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceStretchTop(_pluginSummaryText.rectTransform, 102f, 46f, 220f);
+            _pluginSummaryText = XingShuUIFactory.CreateText(hero, "Status", "", 12, accent, TextAnchor.UpperLeft);
+            XingShuViewCardHelper.PlaceStretchTop(_pluginSummaryText.rectTransform, 84f, 38f, 40f);
 
-            string styleBtnLabel = glass ? "切换原版 UI 皮肤" : "切换毛玻璃 UI 皮肤";
-            Button switchBtn = XingShuViewCardHelper.CreateActionButton(hero, "SwitchSkinStyle", styleBtnLabel, () => _onSwitchStyle?.Invoke(), 172f, 34f, 13);
-            XingShuViewCardHelper.PlaceTopRight(switchBtn.GetComponent<RectTransform>(), new Vector2(-20f, -112f), new Vector2(172f, 34f));
+            _actionStatusText = XingShuUIFactory.CreateText(hero, "ActionStatus", XingShuPluginHotUpdater.StatusMessage, 12, primary, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceStretchTop(_actionStatusText.rectTransform, 124f, 26f, 40f);
+
+            // Clean horizontal action bar inside header card
+            GameObject btnRow = XingShuUIFactory.CreateUIObject("HeaderActionRow", hero);
+            RectTransform rowRt = btnRow.GetComponent<RectTransform>();
+            rowRt.anchorMin = new Vector2(0f, 1f);
+            rowRt.anchorMax = new Vector2(1f, 1f);
+            rowRt.pivot = new Vector2(0.5f, 1f);
+            rowRt.anchoredPosition = new Vector2(0f, -162f);
+            rowRt.sizeDelta = new Vector2(-40f, 36f);
+            HorizontalLayoutGroup hlg = btnRow.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 10f;
+            hlg.childControlWidth = false;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            XingShuViewCardHelper.CreateActionButton(btnRow, "RescanHotLoad", "扫描热加载", () =>
+            {
+                _pendingUninstallPath = string.Empty;
+                bool modsChanged = XingShuRuntime.Utilities.UtilityRuntime.ReloadAndMountOfficialModules();
+                string extMsg = XingShuPluginEngine.RescanAndHotReloadAll();
+                _localStatusBanner = modsChanged
+                    ? ($"官方模块已同步（{LauncherModules.GetActiveModuleIds().Length} 项）；" + extMsg)
+                    : extMsg;
+                RebuildMountedPluginCards();
+            }, 136f, 34f, 13);
+
+            XingShuViewCardHelper.CreateActionButton(btnRow, "CheckWorkshop", "检查工坊插件", () =>
+            {
+                _pendingUninstallPath = string.Empty;
+                _localStatusBanner = string.Empty;
+                if (!XingShuPluginHotUpdater.RefreshCatalog())
+                    _localStatusBanner = "正在执行工坊任务，请稍候…";
+                RefreshActionStatusLine();
+            }, 148f, 34f, 13);
+
+            string styleBtnLabel = glass ? "切换原版皮肤" : "切换毛玻璃皮肤";
+            XingShuViewCardHelper.CreateActionButton(btnRow, "SwitchSkinStyle", styleBtnLabel, () => _onSwitchStyle?.Invoke(), 144f, 34f, 13);
 
             RebuildMountedPluginCards();
+        }
+
+        private void RefreshActionStatusLine()
+        {
+            if (_actionStatusText == null) return;
+            if (XingShuPluginHotUpdater.IsBusy && !string.IsNullOrEmpty(XingShuPluginHotUpdater.ActiveInstallModId))
+            {
+                int pct = Mathf.RoundToInt(XingShuPluginHotUpdater.DownloadProgress * 100f);
+                _actionStatusText.text = $"{XingShuPluginHotUpdater.StatusMessage} ({pct}%)";
+            }
+            else if (!string.IsNullOrEmpty(_localStatusBanner))
+            {
+                _actionStatusText.text = _localStatusBanner;
+            }
+            else
+            {
+                _actionStatusText.text = XingShuPluginHotUpdater.StatusMessage;
+            }
         }
 
         private void RebuildMountedPluginCards()
         {
             IXingShuExternalPage[] pages = XingShuCenterPluginHost.GetPagesSnapshot();
             XingShuPluginRecord[] dlls = XingShuPluginEngine.GetExternalPluginSnapshot();
+            XingShuWorkshopPluginItem[] remoteItems = XingShuPluginHotUpdater.GetCatalogSnapshot();
             string[] activeMods = LauncherModules.GetActiveModuleIds();
             _lastPageCount = pages.Length;
-            _lastDllCount = dlls.Length;
+            _lastEngineRevision = XingShuPluginEngine.Revision;
+            _lastUpdaterRevision = XingShuPluginHotUpdater.Revision;
             _lastActiveModCount = activeMods.Length;
 
             bool glass = XingShuUICenter.IsGlassActive;
@@ -660,11 +722,19 @@ namespace XingShuRuntime.UI
 
             if (_pluginSummaryText != null)
             {
+                XingShuPluginEngine.GetLoadBudgetStats(out int usedSlots, out int maxSlots);
                 string activePart = LauncherModules.TotalCatalogModuleCount > 0
-                    ? $"已装官方模块：{activeMods.Length} / {LauncherModules.TotalCatalogModuleCount}"
-                    : "运行模式：全量开发模式";
-                _pluginSummaryText.text = $"{activePart}  ·  外部 DLL 插件：{dlls.Length}  ·  外部设置页：{pages.Length}\n运行时：{XingShuRuntimeHost.RuntimeVersion}  ·  目录：{XingShuPluginEngine.PluginsDirectory}";
+                    ? $"官方模块：{activeMods.Length}/{LauncherModules.TotalCatalogModuleCount}"
+                    : "运行模式：全量开发";
+                string probeWarn = string.IsNullOrEmpty(LauncherModules.LastProbeError)
+                    ? ""
+                    : $"  ·  诊断：{LauncherModules.LastProbeError}";
+                string dirShown = !string.IsNullOrEmpty(LauncherModules.ActivePluginsDirectory)
+                    ? LauncherModules.ActivePluginsDirectory
+                    : XingShuPluginEngine.PluginsDirectory;
+                _pluginSummaryText.text = $"{activePart}  ·  外部插件：{dlls.Length}  ·  外部页：{pages.Length}  ·  热载槽位：{usedSlots}/{maxSlots}\n运行时：{XingShuRuntimeHost.RuntimeVersion}  ·  目录：{dirShown}{probeWarn}";
             }
+            RefreshActionStatusLine();
 
             if (_content == null) return;
             for (int i = _content.transform.childCount - 1; i >= 1; i--)
@@ -672,54 +742,193 @@ namespace XingShuRuntime.UI
                 UnityEngine.Object.Destroy(_content.transform.GetChild(i).gameObject);
             }
 
-            // 1. External DLL Plugins discovered in xingshu/plugins/
+            // 1. Installed External DLL Plugins discovered in xingshu/plugins/
             if (dlls.Length > 0)
             {
                 for (int i = 0; i < dlls.Length; i++)
                 {
                     XingShuPluginRecord rec = dlls[i];
-                    GameObject card = XingShuViewCardHelper.CreateCardContainer(_content, "Card_Dll_" + i, 108f);
-                    string stateLabel = rec.State == XingShuPluginState.Loaded
-                        ? "运行中"
-                        : (rec.State == XingShuPluginState.Disabled ? "已禁用（重启生效）" : "加载异常（已隔离）");
-                    Text t = XingShuUIFactory.CreateText(card, "Title", $"{rec.Name} v{rec.Version}  [{stateLabel}]", 15, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
-                    XingShuViewCardHelper.PlaceTopLeft(t.rectTransform, new Vector2(20f, -12f), new Vector2(540f, 24f));
+                    GameObject card = XingShuViewCardHelper.CreateCardContainer(_content, "Card_Dll_" + i, 146f);
+                    string stateLabel;
+                    switch (rec.State)
+                    {
+                        case XingShuPluginState.Loaded: stateLabel = "运行中"; break;
+                        case XingShuPluginState.Disabled: stateLabel = "已热停用"; break;
+                        case XingShuPluginState.PendingRestart:
+                            stateLabel = string.IsNullOrEmpty(rec.PendingVersion) ? "已更新 · 重启生效" : $"已更新 v{rec.PendingVersion} · 重启生效";
+                            break;
+                        default: stateLabel = "加载异常（已隔离）"; break;
+                    }
 
-                    string detail = $"作者：{rec.Author}  ·  分类：{rec.Category}  ·  ID：{rec.Id}";
+                    Text t = XingShuUIFactory.CreateText(card, "Title", $"{rec.Name} v{rec.Version}  [{stateLabel}]", 15, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    XingShuViewCardHelper.PlaceStretchTop(t.rectTransform, 12f, 24f, 40f);
+
+                    string asmPart = string.IsNullOrEmpty(rec.AssemblyName) ? "" : $"  ·  程序集：{rec.AssemblyName}";
+                    string detail = $"作者：{rec.Author}  ·  分类：{rec.Category}{asmPart}";
                     if (!string.IsNullOrEmpty(rec.ErrorMessage))
                     {
                         detail += "\n异常：" + rec.ErrorMessage;
+                    }
+                    else if (!string.IsNullOrEmpty(rec.StatusNote) && rec.State == XingShuPluginState.PendingRestart)
+                    {
+                        detail += "\n提示：" + rec.StatusNote;
                     }
                     else if (!string.IsNullOrEmpty(rec.Description))
                     {
                         detail += "\n" + rec.Description;
                     }
                     Text d = XingShuUIFactory.CreateText(card, "Description", detail, 12, secondary, TextAnchor.UpperLeft);
-                    XingShuViewCardHelper.PlaceStretchTop(d.rectTransform, 42f, 52f, 150f);
+                    XingShuViewCardHelper.PlaceStretchTop(d.rectTransform, 38f, 52f, 40f);
+
+                    // Action row at bottom of card
+                    GameObject row = XingShuUIFactory.CreateUIObject("DllActions_" + i, card);
+                    RectTransform rowRt = row.GetComponent<RectTransform>();
+                    rowRt.anchorMin = new Vector2(0f, 1f);
+                    rowRt.anchorMax = new Vector2(1f, 1f);
+                    rowRt.pivot = new Vector2(0.5f, 1f);
+                    rowRt.anchoredPosition = new Vector2(0f, -98f);
+                    rowRt.sizeDelta = new Vector2(-40f, 34f);
+                    HorizontalLayoutGroup hlg = row.AddComponent<HorizontalLayoutGroup>();
+                    hlg.spacing = 8f;
+                    hlg.childControlWidth = false;
+                    hlg.childControlHeight = true;
+                    hlg.childForceExpandWidth = false;
+                    hlg.childForceExpandHeight = false;
 
                     string capturedPath = rec.FilePath;
                     bool currentlyDisabled = rec.State == XingShuPluginState.Disabled;
-                    Button toggleBtn = XingShuViewCardHelper.CreateActionButton(
-                        card,
-                        "ToggleDll_" + i,
-                        currentlyDisabled ? "启用插件" : "禁用插件",
-                        () =>
+
+                    // Hot-reload button
+                    if (!currentlyDisabled)
+                    {
+                        XingShuViewCardHelper.CreateActionButton(row, "ReloadDll_" + i, "热重载", () =>
                         {
-                            XingShuPluginEngine.SetExternalPluginDisabledOnDisk(capturedPath, !currentlyDisabled);
+                            _pendingUninstallPath = string.Empty;
+                            XingShuPluginEngine.HotReloadPlugin(capturedPath, forceRestart: true, out string msg);
+                            _localStatusBanner = msg;
                             RebuildMountedPluginCards();
-                        },
-                        112f,
-                        32f,
-                        12);
-                    XingShuViewCardHelper.PlaceTopRight(toggleBtn.GetComponent<RectTransform>(), new Vector2(-20f, -34f), new Vector2(112f, 32f));
+                        }, 88f, 30f, 12);
+                    }
+
+                    // Instant disable / enable button
+                    XingShuViewCardHelper.CreateActionButton(row, "ToggleDll_" + i, currentlyDisabled ? "即时启用" : "即时停用", () =>
+                    {
+                        _pendingUninstallPath = string.Empty;
+                        XingShuPluginEngine.HotSetPluginDisabled(capturedPath, !currentlyDisabled, out string msg);
+                        _localStatusBanner = msg;
+                        RebuildMountedPluginCards();
+                    }, 98f, 30f, 12);
+
+                    // Check if Workshop catalog has an update for this plugin
+                    XingShuWorkshopPluginItem matchedRemote = null;
+                    for (int r = 0; r < remoteItems.Length; r++)
+                    {
+                        XingShuPluginRecord m = XingShuPluginHotUpdater.MatchInstalledRecord(remoteItems[r], new[] { rec });
+                        if (m != null)
+                        {
+                            matchedRemote = remoteItems[r];
+                            break;
+                        }
+                    }
+                    if (matchedRemote != null && XingShuPluginMetadata.CompareVersions(rec.Version, matchedRemote.Version) < 0)
+                    {
+                        XingShuWorkshopPluginItem capturedRemote = matchedRemote;
+                        XingShuViewCardHelper.CreateActionButton(row, "UpdateDll_" + i, $"热更新 v{capturedRemote.Version}", () =>
+                        {
+                            _pendingUninstallPath = string.Empty;
+                            _localStatusBanner = string.Empty;
+                            XingShuPluginHotUpdater.StartInstallOrUpdate(capturedRemote);
+                            RefreshActionStatusLine();
+                        }, 132f, 30f, 12);
+                    }
+
+                    // Two-tap safe hot-uninstall button
+                    bool awaitingConfirm = string.Equals(_pendingUninstallPath, capturedPath, StringComparison.OrdinalIgnoreCase);
+                    XingShuViewCardHelper.CreateActionButton(row, "UninstallDll_" + i, awaitingConfirm ? "确认卸载" : "热卸载", () =>
+                    {
+                        if (!string.Equals(_pendingUninstallPath, capturedPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _pendingUninstallPath = capturedPath;
+                            _localStatusBanner = $"再次点击「确认卸载」将立即停止并移除 {rec.Name}。";
+                            RebuildMountedPluginCards();
+                            return;
+                        }
+                        _pendingUninstallPath = string.Empty;
+                        XingShuPluginEngine.HotUninstallPlugin(capturedPath, out string msg);
+                        _localStatusBanner = msg;
+                        RebuildMountedPluginCards();
+                    }, 92f, 30f, 12);
                 }
             }
 
-            // 2. Registered external UI pages
+            // 2. Online Workshop Community Plugins (in-game one-click install / hot-update)
+            if (remoteItems.Length > 0)
+            {
+                for (int i = 0; i < remoteItems.Length; i++)
+                {
+                    XingShuWorkshopPluginItem item = remoteItems[i];
+                    XingShuPluginRecord installed = XingShuPluginHotUpdater.MatchInstalledRecord(item, dlls);
+                    bool isInstalled = installed != null;
+                    bool hasUpdate = isInstalled && XingShuPluginMetadata.CompareVersions(installed.Version, item.Version) < 0;
+                    bool isDownloadingThis = XingShuPluginHotUpdater.IsBusy
+                        && string.Equals(XingShuPluginHotUpdater.ActiveInstallModId, item.Id, StringComparison.OrdinalIgnoreCase);
+
+                    string badge = isInstalled
+                        ? (hasUpdate ? $"工坊有更新 · v{installed.Version} → v{item.Version}" : $"工坊已同步 · 已装 v{installed.Version}")
+                        : "星枢工坊 · 未安装";
+                    string sizeLabel = item.SizeBytes > 0 ? $"  ·  {item.SizeBytes / 1048576f:F1} MB" : "";
+
+                    GameObject card = XingShuViewCardHelper.CreateCardContainer(_content, "Card_Workshop_" + i, 126f);
+                    Text t = XingShuUIFactory.CreateText(card, "Title", $"{item.Name} v{item.Version}  [{badge}]", 15, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    t.horizontalOverflow = HorizontalWrapMode.Wrap;
+                    t.verticalOverflow = VerticalWrapMode.Truncate;
+                    t.rectTransform.anchorMin = new Vector2(0f, 1f);
+                    t.rectTransform.anchorMax = new Vector2(1f, 1f);
+                    t.rectTransform.pivot = new Vector2(0f, 1f);
+                    t.rectTransform.offsetMin = new Vector2(20f, -38f);
+                    t.rectTransform.offsetMax = new Vector2(-168f, -10f);
+
+                    Text d = XingShuUIFactory.CreateText(
+                        card,
+                        "Description",
+                        $"作者：{item.Author}{sizeLabel}\n{item.Description}",
+                        12,
+                        secondary,
+                        TextAnchor.UpperLeft);
+                    d.horizontalOverflow = HorizontalWrapMode.Wrap;
+                    d.verticalOverflow = VerticalWrapMode.Truncate;
+                    d.rectTransform.anchorMin = new Vector2(0f, 1f);
+                    d.rectTransform.anchorMax = new Vector2(1f, 1f);
+                    d.rectTransform.pivot = new Vector2(0f, 1f);
+                    d.rectTransform.offsetMin = new Vector2(20f, -114f);
+                    d.rectTransform.offsetMax = new Vector2(-168f, -42f);
+
+                    string btnText = isDownloadingThis
+                        ? "下载中…"
+                        : (hasUpdate ? "局内热更新" : (isInstalled ? "重新热装" : "局内一键安装"));
+                    XingShuWorkshopPluginItem capturedItem = item;
+                    Button actBtn = XingShuViewCardHelper.CreateActionButton(card, "InstallWs_" + i, btnText, () =>
+                    {
+                        if (XingShuPluginHotUpdater.IsBusy)
+                        {
+                            _localStatusBanner = "当前已有下载任务进行中，请稍候…";
+                            RefreshActionStatusLine();
+                            return;
+                        }
+                        _pendingUninstallPath = string.Empty;
+                        _localStatusBanner = string.Empty;
+                        XingShuPluginHotUpdater.StartInstallOrUpdate(capturedItem);
+                        RebuildMountedPluginCards();
+                    }, 126f, 34f, 12);
+                    XingShuViewCardHelper.PlaceTopRight(actBtn.GetComponent<RectTransform>(), new Vector2(-20f, -38f), new Vector2(126f, 34f));
+                }
+            }
+
+            // 3. Registered external UI pages
             for (int i = 0; i < pages.Length; i++)
             {
                 IXingShuExternalPage p = pages[i];
-                GameObject card = XingShuViewCardHelper.CreateCardContainer(_content, "Card_Ext_" + p.Id, 88f);
+                GameObject card = XingShuViewCardHelper.CreateCardContainer(_content, "Card_Ext_" + p.Id, 86f);
                 Text t = XingShuUIFactory.CreateText(card, "Title", $"外部设置页：{p.Title}  ({p.Category})", 15, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
                 XingShuViewCardHelper.PlaceTopLeft(t.rectTransform, new Vector2(20f, -12f), new Vector2(560f, 24f));
 
@@ -727,21 +936,22 @@ namespace XingShuRuntime.UI
                 XingShuViewCardHelper.PlaceStretchTop(s.rectTransform, 42f, 30f, 40f);
             }
 
-            // 3. SDK integration card
-            GameObject guide = XingShuViewCardHelper.CreateCardContainer(_content, "Card_PluginSdkHint", 172f);
-            Text gTitle = XingShuUIFactory.CreateText(guide, "Title", "第三方 Mod 插件接入规范（PC & 安卓 HybridCLR 通用）", 16, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(gTitle.rectTransform, new Vector2(20f, -12f), new Vector2(540f, 24f));
+            // 4. SDK & Hot-Swap integration guide card
+            GameObject guide = XingShuViewCardHelper.CreateCardContainer(_content, "Card_PluginSdkHint", 204f);
+            Text gTitle = XingShuUIFactory.CreateText(guide, "Title", "第三方插件接入与免重启热替换规范（PC & 安卓/鸿蒙通用）", 16, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceStretchTop(gTitle.rectTransform, 12f, 24f, 40f);
 
             Text gDesc = XingShuUIFactory.CreateText(
                 guide,
                 "Description",
-                "1. 将编译好的 .NET C# 插件放入游戏目录 xingshu/plugins/*.dll（零 P/Invoke 即可双端通用）；\n" +
-                "2. 实现 IXingShuPlugin 接口（或标记 [XingShuPlugin] + public static void Install(GameObject)）；\n" +
-                "3. 通过 IXingShuPluginContext 接入：RegisterSimplePage（双皮肤设置页）、RegisterQuickAction（悬浮球快捷按钮）、RegisterMonsterHeadBadge（怪物头顶徽章位）、RegisterPlayerCardBadge（房间/局内玩家卡徽章位）与 Events 只读对局事件总线。",
+                "1. 插件放进 xingshu/plugins/<插件目录>/（零 P/Invoke 即双端通用），局内点「扫描热加载」或「检查工坊插件」即可免重启装载；\n" +
+                "2. 实现 IXingShuPlugin 接口即可获得引擎自动作用域回收（停用/热替换自动释放组件、设置页、悬浮球按钮与徽章）；\n" +
+                "3. 若希望版本升级时免重启秒级热替换：请为新版 DLL 编译唯一 AssemblyName 并通过 plugin.json 指向 hotpatches/<新版>.dll（同名程序集更新将安全落盘并标记重启生效）；\n" +
+                "4. 可选实现 IXingShuHotReloadablePlugin 接口以在热替换时无损迁移内存运行态。",
                 12,
                 secondary,
                 TextAnchor.UpperLeft);
-            XingShuViewCardHelper.PlaceStretchTop(gDesc.rectTransform, 42f, 118f, 40f);
+            XingShuViewCardHelper.PlaceStretchTop(gDesc.rectTransform, 42f, 150f, 40f);
 
             if (glass)
             {
@@ -752,11 +962,18 @@ namespace XingShuRuntime.UI
         internal void UpdateSync()
         {
             IXingShuExternalPage[] pages = XingShuCenterPluginHost.GetPagesSnapshot();
-            XingShuPluginRecord[] dlls = XingShuPluginEngine.GetExternalPluginSnapshot();
             string[] activeMods = LauncherModules.GetActiveModuleIds();
-            if (pages.Length != _lastPageCount || dlls.Length != _lastDllCount || activeMods.Length != _lastActiveModCount)
+            if (pages.Length != _lastPageCount
+                || XingShuPluginEngine.Revision != _lastEngineRevision
+                || XingShuPluginHotUpdater.Revision != _lastUpdaterRevision
+                || activeMods.Length != _lastActiveModCount)
             {
                 RebuildMountedPluginCards();
+            }
+            else if (XingShuPluginHotUpdater.IsBusy && Time.unscaledTime - _lastProgressTick >= 0.15f)
+            {
+                _lastProgressTick = Time.unscaledTime;
+                RefreshActionStatusLine();
             }
         }
     }

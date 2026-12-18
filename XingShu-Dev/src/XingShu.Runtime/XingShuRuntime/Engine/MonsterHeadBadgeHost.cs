@@ -73,12 +73,18 @@ namespace XingShuRuntime.Engine
 
         public static void UnregisterProvider(string providerId)
         {
+            UnregisterProviderIfMatch(providerId, null);
+        }
+
+        internal static void UnregisterProviderIfMatch(string providerId, MonsterHeadBadgeProvider expected)
+        {
             if (string.IsNullOrEmpty(providerId)) return;
             lock (Sync)
             {
                 for (int i = Providers.Count - 1; i >= 0; i--)
                 {
-                    if (string.Equals(Providers[i].Id, providerId, StringComparison.Ordinal))
+                    if (string.Equals(Providers[i].Id, providerId, StringComparison.Ordinal)
+                        && (expected == null || ReferenceEquals(Providers[i].Provider, expected)))
                     {
                         Providers.RemoveAt(i);
                     }

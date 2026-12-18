@@ -54,6 +54,16 @@ namespace XingShuRuntime.Engine
     }
 
     /// <summary>
+    /// Optional interface implemented by external plugins that want to preserve in-memory state
+    /// across an in-game hot-reload or hot-swap transition (similar to state handoff).
+    /// </summary>
+    public interface IXingShuHotReloadablePlugin
+    {
+        void CaptureHotReloadState(System.Collections.Generic.IDictionary<string, string> state);
+        void RestoreHotReloadState(System.Collections.Generic.IDictionary<string, string> state);
+    }
+
+    /// <summary>
     /// Namespaced key-value persistent config store passed to plugins.
     /// </summary>
     public interface IXingShuConfigStore
@@ -146,10 +156,12 @@ namespace XingShuRuntime.Engine
         Loaded = 0,
         Disabled = 1,
         Failed = 2,
+        PendingRestart = 3,
+        Stopped = 4,
     }
 
     /// <summary>
-    /// Immutable diagnostic record for a loaded/disabled/failed external plugin.
+    /// Diagnostic record for a loaded/disabled/failed/pending-restart external plugin.
     /// </summary>
     public sealed class XingShuPluginRecord
     {
@@ -163,6 +175,13 @@ namespace XingShuRuntime.Engine
         public XingShuPluginState State;
         public string ErrorMessage;
         public bool IsLegacyEntry;
+        public string AssemblyName;
+        public string Sha256;
+        public string WorkshopModId;
+        public string PluginDirectory;
+        public string PendingVersion;
+        public string StatusNote;
+        public bool IsHotReloadable;
     }
 
     /// <summary>
