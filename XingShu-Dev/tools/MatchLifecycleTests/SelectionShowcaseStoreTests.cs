@@ -25,6 +25,8 @@ internal static class SelectionShowcaseStoreTests
         TestLocalPlayerFilterAndSpectator();
         TestDismissAndAutoHidePolicy();
         TestSimultaneousMultiPlayerRelics();
+        TestPerCategoryAutoHideSeconds();
+        TestLayoutPolicyClampingAndRoundTrip();
 
         Console.WriteLine($"SelectionShowcaseStoreTests: {_checks - _failed}/{_checks} passed");
         return _failed == 0 ? 0 : 1;
@@ -198,5 +200,86 @@ internal static class SelectionShowcaseStoreTests
         store.DismissMany(new[] { active[0].SequenceId, active[1].SequenceId });
         active = store.GetActiveEntries(999, false, 201.5, true, true, true, true, true, 10.0);
         Check(active.Count == 0, "DismissMany dismisses all shown rows in one click");
+    }
+
+    private static void TestPerCategoryAutoHideSeconds()
+    {
+        var store = new SelectionShowcaseStore();
+        // Shop closes at t=100; Chip closes at t=100; Shop auto-hides in 4s, Chip auto-hides in 25s
+        store.RecordRelicOffer(3, 201, "队友甲", "苍鲤", 1, new[] { 50018, 50019, 50020 }, false, 95.0);
+        store.RecordRelicSelection(201, 50019, false, 100.0);
+
+        store.RecordShopOffer(3, 202, "队友乙", "邦妮", 2, "PVE商店",
+            new[] { 10001, 10002, 10007 }, new[] { false, false, false }, 4, 0, 96.0);
+        store.RecordShopBuy(3, 202, "队友乙", "邦妮", 2, "PVE商店",
+            new[] { 10001, 10002, 10007 }, new[] { 2 }, new[] { false, false, true }, "", true, 100.0);
+
+        Func<SelectionShowcaseKind, bool> autoHide = k => true;
+        Func<SelectionShowcaseKind, double> seconds = k => k == SelectionShowcaseKind.ShopCards ? 4.0 : 25.0;
+
+        // At t=103 (3s elapsed): newest entry is ShopCards and still within its 4s window
+        var at103 = store.GetActiveEntries(999, false, 103.0, true, true, true, true, autoHide, seconds);
+        Check(at103.Count == 1 && at103[0].Kind == SelectionShowcaseKind.ShopCards,
+            "Shop showcase stays visible within its custom 4s auto-hide window");
+
+        // At t=105 (5s elapsed): Shop expired (>4s), falls through cleanly to Chip still within 25s window
+        var at105 = store.GetActiveEntries(999, false, 105.0, true, true, true, true, autoHide, seconds);
+        Check(at105.Count == 1 && at105[0].Kind == SelectionShowcaseKind.RelicChoices,
+            "Shop auto-hides after custom 4s while Chip remains visible within custom 25s");
+
+        // At t=126 (26s elapsed): Chip also expires (>25s)
+        var at126 = store.GetActiveEntries(999, false, 126.0, true, true, true, true, autoHide, seconds);
+        Check(at126.Count == 0, "Chip auto-hides cleanly after its custom 25s window");
+
+        // Independent autoHide=false for Chip keeps Chip pinned while Shop still auto-hides
+        Func<SelectionShowcaseKind, bool> chipPinned = k => k != SelectionShowcaseKind.RelicChoices;
+        var pinnedAt200 = store.GetActiveEntries(999, false, 200.0, true, true, true, true, chipPinned, seconds);
+        Check(pinnedAt200.Count == 1 && pinnedAt200[0].Kind == SelectionShowcaseKind.RelicChoices,
+            "Disabling Chip auto-hide keeps Chip pinned while Shop still respects auto-hide");
+    }
+
+    private static void TestLayoutPolicyClampingAndRoundTrip()
+    {
+        Check(SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(-5) == 1, "Auto-hide seconds clamps low to 1s");
+        Check(SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(1) == 1, "Auto-hide seconds accepts 1s");
+        Check(SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(15) == 15, "Auto-hide seconds preserves valid value");
+        Check(SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(120) == 60, "Auto-hide seconds clamps high to 60s");
+
+        Check(Math.Abs(SelectionShowcaseLayoutPolicy.ClampScale(float.NaN) - SelectionShowcaseLayoutPolicy.ScaleDefault) < 0.001f,
+            "NaN scale falls back to default");
+        Check(Math.Abs(SelectionShowcaseLayoutPolicy.ClampScale(0.1f) - SelectionShowcaseLayoutPolicy.ScaleMin) < 0.001f,
+            "Scale clamps low to 50%");
+        Check(Math.Abs(SelectionShowcaseLayoutPolicy.ClampScale(2.5f) - SelectionShowcaseLayoutPolicy.ScaleMax) < 0.001f,
+            "Scale clamps high to 135%");
+
+        // Default uncustomized origin stays at defaultX/defaultY when inside bounds
+        SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(1920f, 1080f, 800f, 400f, 560f, 340f, false, 0.2f, 0.2f, 14f, out float defX, out float defY);
+        Check(Math.Abs(defX - 560f) < 0.01f && Math.Abs(defY - 340f) < 0.01f,
+            "Uncustomized position uses canonical default origin");
+
+        // Dragging to (120, 40) round-trips cleanly through normalized center
+        SelectionShowcaseLayoutPolicy.ComputeNormalizedCenter(1920f, 1080f, 120f, 40f, 800f, 400f, 14f, out float rx, out float ry);
+        SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(1920f, 1080f, 800f, 400f, 560f, 340f, true, rx, ry, 14f, out float rtX, out float rtY);
+        Check(Math.Abs(rtX - 120f) < 0.1f && Math.Abs(rtY - 40f) < 0.1f,
+            "Normalized center round-trips dragged position accurately");
+
+        // Dragging past extreme screen edges clamps strictly inside margin
+        SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(1920f, 1080f, 800f, 400f, 560f, 340f, true, 0.99f, 0.99f, 14f, out float maxX, out float maxY);
+        Check(Math.Abs(maxX - (1920f - 14f - 800f)) < 0.1f && Math.Abs(maxY - (1080f - 14f - 400f)) < 0.1f,
+            "Extreme bottom-right custom ratio clamps safely inside screen margin");
+
+        SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(1920f, 1080f, 800f, 400f, 560f, 340f, true, 0.0f, 0.0f, 14f, out float minX, out float minY);
+        Check(Math.Abs(minX - 14f) < 0.1f && Math.Abs(minY - 14f) < 0.1f,
+            "Extreme top-left custom ratio clamps safely inside screen margin");
+
+        // Scaling up near edge keeps panel inside screen bounds without clipping
+        SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(1280f, 720f, 1100f, 650f, 90f, 35f, true, 0.95f, 0.95f, 14f, out float scaledX, out float scaledY);
+        Check(scaledX >= 14f && scaledX + 1100f <= 1280f - 14f + 0.1f
+            && scaledY >= 14f && scaledY + 650f <= 720f - 14f + 0.1f,
+            "Enlarged panel stays completely within screen bounds at smaller resolution");
+
+        Check(SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(15.0, 0.1) == 15, "Countdown ceiling 14.9 -> 15s");
+        Check(SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(15.0, 14.99) == 1, "Countdown ceiling 0.01 -> 1s");
+        Check(SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(15.0, 18.0) == 1, "Countdown never drops below 1s");
     }
 }

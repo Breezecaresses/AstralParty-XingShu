@@ -27,10 +27,23 @@ namespace XingShuRuntime.Utilities
         protected override float DefaultPosX => XingShuConfigKeys.MatchShopPanelXDefault;
         protected override string PosYConfigKey => XingShuConfigKeys.MatchShopPanelY;
         protected override float DefaultPosY => XingShuConfigKeys.MatchShopPanelYDefault;
+        protected override string ScaleConfigKey => XingShuConfigKeys.MatchShopPanelScale;
+        protected override float DefaultScale => XingShuConfigKeys.MatchShopPanelScaleDefault;
+        protected override string LockedConfigKey => XingShuConfigKeys.MatchShopPanelLocked;
+        protected override bool DefaultLocked => XingShuConfigKeys.MatchShopPanelLockedDefault;
 
         internal static bool IsVisible => _instance != null
             ? _instance.InstanceVisible
             : XingShuConfigService.GetBool(XingShuConfigKeys.MatchShopPanelVisible, XingShuConfigKeys.MatchShopPanelVisibleDefault);
+
+        internal static float Scale => _instance != null
+            ? _instance.InstanceScale
+            : Mathf.Clamp(XingShuConfigService.GetFloat(XingShuConfigKeys.MatchShopPanelScale, XingShuConfigKeys.MatchShopPanelScaleDefault),
+                XingShuConfigKeys.MatchShopPanelScaleMin, XingShuConfigKeys.MatchShopPanelScaleMax);
+
+        internal static bool Locked => _instance != null
+            ? _instance.InstanceLocked
+            : XingShuConfigService.GetBool(XingShuConfigKeys.MatchShopPanelLocked, XingShuConfigKeys.MatchShopPanelLockedDefault);
 
         internal static void Install(GameObject host)
         {
@@ -70,12 +83,38 @@ namespace XingShuRuntime.Utilities
             if (_instance != null) _instance.RefreshAppearanceNow();
         }
 
+        internal static void SetScale(float value)
+        {
+            float clamped = Mathf.Clamp(value, XingShuConfigKeys.MatchShopPanelScaleMin, XingShuConfigKeys.MatchShopPanelScaleMax);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchShopPanelScale, clamped,
+                XingShuConfigKeys.MatchShopPanelScaleMin, XingShuConfigKeys.MatchShopPanelScaleMax);
+            XingShuConfigService.Save();
+            if (_instance != null) _instance.SetScaleNow(clamped);
+        }
+
+        internal static void SetLocked(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.MatchShopPanelLocked, value);
+            XingShuConfigService.Save();
+            if (_instance != null) _instance.SetLockedNow(value);
+        }
+
         internal static void ResetPosition()
         {
             XingShuConfigService.SetFloat(XingShuConfigKeys.MatchShopPanelX, XingShuConfigKeys.MatchShopPanelXDefault);
             XingShuConfigService.SetFloat(XingShuConfigKeys.MatchShopPanelY, XingShuConfigKeys.MatchShopPanelYDefault);
             XingShuConfigService.Save();
             if (_instance != null) _instance.ResetPositionNow();
+        }
+
+        internal static void ResetLayout()
+        {
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchShopPanelX, XingShuConfigKeys.MatchShopPanelXDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchShopPanelY, XingShuConfigKeys.MatchShopPanelYDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchShopPanelScale, XingShuConfigKeys.MatchShopPanelScaleDefault);
+            XingShuConfigService.SetBool(XingShuConfigKeys.MatchShopPanelLocked, XingShuConfigKeys.MatchShopPanelLockedDefault);
+            XingShuConfigService.Save();
+            if (_instance != null) _instance.ResetLayoutNow();
         }
 
         private void Awake()
@@ -96,6 +135,7 @@ namespace XingShuRuntime.Utilities
         }
 
         protected override void OnCloseClicked() => SetVisible(false);
+        protected override void OnSettingsClicked() => XingShuRuntime.UI.XingShuUICenter.OpenShopTrackerPage();
 
         protected override void RenderDomainRows(MatchEconomyLedger ledger, List<PlayerEconomySnapshot> snapshots, ref int usedRows)
         {

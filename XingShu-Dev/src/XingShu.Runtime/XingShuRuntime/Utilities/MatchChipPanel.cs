@@ -28,10 +28,23 @@ namespace XingShuRuntime.Utilities
         protected override float DefaultPosX => Mobile ? 44f : XingShuConfigKeys.MatchChipPanelXDefault;
         protected override string PosYConfigKey => XingShuConfigKeys.MatchChipPanelY;
         protected override float DefaultPosY => Mobile ? 148f : XingShuConfigKeys.MatchChipPanelYDefault;
+        protected override string ScaleConfigKey => XingShuConfigKeys.MatchChipPanelScale;
+        protected override float DefaultScale => XingShuConfigKeys.MatchChipPanelScaleDefault;
+        protected override string LockedConfigKey => XingShuConfigKeys.MatchChipPanelLocked;
+        protected override bool DefaultLocked => XingShuConfigKeys.MatchChipPanelLockedDefault;
 
         internal static bool IsVisible => _instance != null
             ? _instance.InstanceVisible
             : XingShuConfigService.GetBool(XingShuConfigKeys.MatchChipPanelVisible, XingShuConfigKeys.MatchChipPanelVisibleDefault);
+
+        internal static float Scale => _instance != null
+            ? _instance.InstanceScale
+            : Mathf.Clamp(XingShuConfigService.GetFloat(XingShuConfigKeys.MatchChipPanelScale, XingShuConfigKeys.MatchChipPanelScaleDefault),
+                XingShuConfigKeys.MatchChipPanelScaleMin, XingShuConfigKeys.MatchChipPanelScaleMax);
+
+        internal static bool Locked => _instance != null
+            ? _instance.InstanceLocked
+            : XingShuConfigService.GetBool(XingShuConfigKeys.MatchChipPanelLocked, XingShuConfigKeys.MatchChipPanelLockedDefault);
 
         internal static void Install(GameObject host)
         {
@@ -71,6 +84,22 @@ namespace XingShuRuntime.Utilities
             if (_instance != null) _instance.RefreshAppearanceNow();
         }
 
+        internal static void SetScale(float value)
+        {
+            float clamped = Mathf.Clamp(value, XingShuConfigKeys.MatchChipPanelScaleMin, XingShuConfigKeys.MatchChipPanelScaleMax);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchChipPanelScale, clamped,
+                XingShuConfigKeys.MatchChipPanelScaleMin, XingShuConfigKeys.MatchChipPanelScaleMax);
+            XingShuConfigService.Save();
+            if (_instance != null) _instance.SetScaleNow(clamped);
+        }
+
+        internal static void SetLocked(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.MatchChipPanelLocked, value);
+            XingShuConfigService.Save();
+            if (_instance != null) _instance.SetLockedNow(value);
+        }
+
         internal static void ResetPosition()
         {
             float defX = XingShuMobileUIHelper.IsMobile ? 44f : XingShuConfigKeys.MatchChipPanelXDefault;
@@ -79,6 +108,18 @@ namespace XingShuRuntime.Utilities
             XingShuConfigService.SetFloat(XingShuConfigKeys.MatchChipPanelY, defY);
             XingShuConfigService.Save();
             if (_instance != null) _instance.ResetPositionNow();
+        }
+
+        internal static void ResetLayout()
+        {
+            float defX = XingShuMobileUIHelper.IsMobile ? 44f : XingShuConfigKeys.MatchChipPanelXDefault;
+            float defY = XingShuMobileUIHelper.IsMobile ? 148f : XingShuConfigKeys.MatchChipPanelYDefault;
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchChipPanelX, defX);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchChipPanelY, defY);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchChipPanelScale, XingShuConfigKeys.MatchChipPanelScaleDefault);
+            XingShuConfigService.SetBool(XingShuConfigKeys.MatchChipPanelLocked, XingShuConfigKeys.MatchChipPanelLockedDefault);
+            XingShuConfigService.Save();
+            if (_instance != null) _instance.ResetLayoutNow();
         }
 
         private void Awake()
@@ -99,6 +140,7 @@ namespace XingShuRuntime.Utilities
         }
 
         protected override void OnCloseClicked() => SetVisible(false);
+        protected override void OnSettingsClicked() => XingShuRuntime.UI.XingShuUICenter.OpenChipTrackerPage();
 
         protected override void RenderDomainRows(MatchEconomyLedger ledger, List<PlayerEconomySnapshot> snapshots, ref int usedRows)
         {

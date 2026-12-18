@@ -14,8 +14,17 @@ namespace XingShuRuntime.UI
     {
         private readonly GameObject _root;
         private Toggle _windowVisibleToggle;
+        private Toggle _panelLockToggle;
+        private Slider _panelScaleSlider;
+        private Text _panelScaleValueText;
         private Toggle _shopShowcaseToggle;
         private Toggle _autoHideToggle;
+        private Slider _autoHideSecSlider;
+        private Text _autoHideSecValueText;
+        private Slider _showcaseScaleSlider;
+        private Text _showcaseScaleValueText;
+        private Toggle _showcaseLockToggle;
+        private Text _showcasePosStatusText;
         private Toggle _shopColorToggle;
         private Toggle _shopCostToggle;
         private Toggle _shopUnboughtToggle;
@@ -38,33 +47,114 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "ShopTrackerScrollView", out GameObject content);
 
-            // Card 1: 商店购牌浮窗与他人选卡框
-            GameObject card1 = XingShuViewCardHelper.CreateCardContainer(content, "Card_ShopWindowControl", 232f);
-            Text title1 = XingShuUIFactory.CreateText(card1, "Title", "商店购牌浮窗与他人货架透视", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(title1.rectTransform, new Vector2(20f, -14f), new Vector2(400f, 28f));
+            // Card 1: 队友逛店原生选卡弹窗（自动关闭秒数 / 大小缩放 / 拖动定位 / 确认锁定）
+            GameObject card1 = XingShuViewCardHelper.CreateCardContainer(content, "Card_ShopShowcaseControl", 338f);
+            Text title1 = XingShuUIFactory.CreateText(card1, "Title", "他人逛店弹窗（原生选卡框）", 17, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(title1.rectTransform, new Vector2(20f, -12f), new Vector2(320f, 28f));
 
-            _windowVisibleToggle = XingShuUIFactory.CreateToggle(card1, "ShopWindowVisible", "显示购牌记录窗", MatchShopPanel.IsVisible,
-                v => { if (!_suppressCallbacks) MatchShopPanel.SetVisible(v); });
-            XingShuViewCardHelper.PlaceTopRight(_windowVisibleToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(180f, 32f));
+            _shopShowcaseToggle = XingShuUIFactory.CreateToggle(card1, "ShopShowcaseToggle", "开启逛店弹窗", SelectionShowcaseOverlay.ShopEnabled,
+                v => { if (!_suppressCallbacks) SelectionShowcaseOverlay.SetShopEnabled(v); });
+            XingShuViewCardHelper.PlaceTopRight(_shopShowcaseToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(180f, 28f));
 
             Text desc1 = XingShuUIFactory.CreateText(card1, "Description",
-                "独立追踪 PVE / PVP / 贩卖机商店货架、购入卡牌、免费张数与队友 ATM 转账记录；他人逛店时弹出游戏原生 UICom_Card 选卡框实时高亮已购卡牌。",
+                "他人打开 PVE / PVP / 贩卖机商店时弹出原生 UICom_Card 选卡框并高亮已购卡牌。未锁定时可直接按住弹窗拖动位置，满意后点击「确认并锁定位置」防止误触。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
-            XingShuViewCardHelper.PlaceStretchTop(desc1.rectTransform, 48f, 40f, 40f);
+            XingShuViewCardHelper.PlaceStretchTop(desc1.rectTransform, 46f, 38f, 40f);
 
-            _shopShowcaseToggle = XingShuUIFactory.CreateToggle(card1, "ShopShowcaseToggle", "他人逛店弹出原生选卡框", SelectionShowcaseOverlay.ShopEnabled,
-                v => { if (!_suppressCallbacks) SelectionShowcaseOverlay.SetShopEnabled(v); });
-            XingShuViewCardHelper.PlaceTopLeft(_shopShowcaseToggle.GetComponent<RectTransform>(), new Vector2(20f, -96f), new Vector2(280f, 32f));
+            _autoHideToggle = XingShuUIFactory.CreateToggle(card1, "ShopAutoHideToggle", "选定/关店后自动关闭", SelectionShowcaseOverlay.ShopAutoHide,
+                v =>
+                {
+                    if (_suppressCallbacks) return;
+                    SelectionShowcaseOverlay.SetShopAutoHide(v);
+                    UpdateSync();
+                });
+            XingShuViewCardHelper.PlaceTopLeft(_autoHideToggle.GetComponent<RectTransform>(), new Vector2(20f, -92f), new Vector2(240f, 30f));
 
-            _autoHideToggle = XingShuUIFactory.CreateToggle(card1, "ShopAutoHideToggle", "选定/关店后 10 秒自动收起", SelectionShowcaseOverlay.AutoHide,
-                v => { if (!_suppressCallbacks) SelectionShowcaseOverlay.SetAutoHide(v); });
-            XingShuViewCardHelper.PlaceTopLeft(_autoHideToggle.GetComponent<RectTransform>(), new Vector2(20f, -134f), new Vector2(300f, 32f));
+            _showcaseLockToggle = XingShuUIFactory.CreateToggle(card1, "ShopShowcaseLockToggle", "锁定弹窗位置（防误触拖动）", SelectionShowcaseOverlay.ShopPosLocked,
+                v =>
+                {
+                    if (_suppressCallbacks) return;
+                    SelectionShowcaseOverlay.SetShopPosLocked(v);
+                    UpdateSync();
+                });
+            XingShuViewCardHelper.PlaceTopLeft(_showcaseLockToggle.GetComponent<RectTransform>(), new Vector2(276f, -92f), new Vector2(260f, 30f));
 
-            Button resetPosBtn = XingShuViewCardHelper.CreateActionButton(card1, "ResetShopPos", "重置浮窗位置",
-                () => MatchShopPanel.ResetPosition(), 132f, 32f, 12);
-            XingShuViewCardHelper.PlaceTopLeft(resetPosBtn.GetComponent<RectTransform>(), new Vector2(20f, -182f), new Vector2(132f, 32f));
+            XingShuViewCardHelper.AddSliderRow(card1, "ShopAutoHideSec", "自动关闭时长（1–60 秒）", 132f,
+                XingShuConfigKeys.ShowcaseAutoHideSecMin, XingShuConfigKeys.ShowcaseAutoHideSecMax,
+                SelectionShowcaseOverlay.ShopAutoHideSeconds, FormatAutoHideSeconds(SelectionShowcaseOverlay.ShopAutoHide, SelectionShowcaseOverlay.ShopAutoHideSeconds),
+                v =>
+                {
+                    SelectionShowcaseOverlay.SetShopAutoHideSeconds(Mathf.RoundToInt(v));
+                    UpdateSync();
+                },
+                () => _suppressCallbacks,
+                out _autoHideSecSlider, out _autoHideSecValueText);
+            if (_autoHideSecSlider != null) _autoHideSecSlider.wholeNumbers = true;
 
-            // Card 2: 商店记录显示选项
+            XingShuViewCardHelper.AddPercentSliderRow(card1, "ShopShowcaseScale", "弹窗大小缩放（50%–135%）", 192f,
+                SelectionShowcaseLayoutPolicy.ScaleMin, SelectionShowcaseLayoutPolicy.ScaleMax,
+                SelectionShowcaseOverlay.ShopScale,
+                v =>
+                {
+                    SelectionShowcaseOverlay.SetShopScale(Mathf.Round(v * 20f) / 20f);
+                    UpdateSync();
+                },
+                () => _suppressCallbacks,
+                out _showcaseScaleSlider, out _showcaseScaleValueText);
+
+            _showcasePosStatusText = XingShuUIFactory.CreateText(card1, "ShopShowcasePosStatus", "", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceStretchTop(_showcasePosStatusText.rectTransform, 252f, 22f, 40f);
+
+            Button previewPosBtn = XingShuViewCardHelper.CreateActionButton(card1, "PreviewShopShowcasePos", "拖动调整位置与大小",
+                () => SelectionShowcaseOverlay.StartPositionPreview(SelectionShowcaseKind.ShopCards, reopenTab: 30), 178f, 34f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(previewPosBtn.GetComponent<RectTransform>(), new Vector2(20f, -286f), new Vector2(178f, 34f));
+
+            Button resetShowcaseBtn = XingShuViewCardHelper.CreateActionButton(card1, "ResetShopShowcaseLayout", "重置弹窗位置与大小",
+                () =>
+                {
+                    SelectionShowcaseOverlay.ResetShopLayout();
+                    UpdateSync();
+                }, 162f, 34f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(resetShowcaseBtn.GetComponent<RectTransform>(), new Vector2(210f, -286f), new Vector2(162f, 34f));
+
+            // Card 2: 商店购牌记录浮窗（显示 / 缩放 / 拖动锁定）
+            GameObject cardPanel = XingShuViewCardHelper.CreateCardContainer(content, "Card_ShopWindowControl", 196f);
+            Text titlePanel = XingShuUIFactory.CreateText(cardPanel, "Title", "商店购牌记录浮窗（货架与购牌流水）", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(titlePanel.rectTransform, new Vector2(20f, -12f), new Vector2(310f, 26f));
+
+            _windowVisibleToggle = XingShuUIFactory.CreateToggle(cardPanel, "ShopWindowVisible", "显示购牌记录窗", MatchShopPanel.IsVisible,
+                v => { if (!_suppressCallbacks) MatchShopPanel.SetVisible(v); });
+            XingShuViewCardHelper.PlaceTopRight(_windowVisibleToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(180f, 26f));
+
+            _panelLockToggle = XingShuUIFactory.CreateToggle(cardPanel, "ShopPanelLockToggle", "锁定记录窗位置（禁止标题栏拖动）", MatchShopPanel.Locked,
+                v =>
+                {
+                    if (_suppressCallbacks) return;
+                    MatchShopPanel.SetLocked(v);
+                    UpdateSync();
+                });
+            XingShuViewCardHelper.PlaceTopLeft(_panelLockToggle.GetComponent<RectTransform>(), new Vector2(20f, -46f), new Vector2(300f, 28f));
+
+            XingShuViewCardHelper.AddPercentSliderRow(cardPanel, "ShopPanelScale", "记录窗大小缩放（60%–160%）", 82f,
+                XingShuConfigKeys.MatchShopPanelScaleMin, XingShuConfigKeys.MatchShopPanelScaleMax,
+                MatchShopPanel.Scale,
+                v =>
+                {
+                    MatchShopPanel.SetScale(Mathf.Round(v * 20f) / 20f);
+                    UpdateSync();
+                },
+                () => _suppressCallbacks,
+                out _panelScaleSlider, out _panelScaleValueText);
+
+            Button resetPosBtn = XingShuViewCardHelper.CreateActionButton(cardPanel, "ResetShopPos", "重置记录窗位置与大小",
+                () =>
+                {
+                    MatchShopPanel.ResetLayout();
+                    UpdateSync();
+                }, 168f, 32f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(resetPosBtn.GetComponent<RectTransform>(), new Vector2(20f, -146f), new Vector2(168f, 32f));
+
+            // Card 3: 商店记录显示样式
             GameObject card2 = XingShuViewCardHelper.CreateCardContainer(content, "Card_ShopOptions", 232f);
             Text title2 = XingShuUIFactory.CreateText(card2, "Title", "购牌记录显示样式", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title2.rectTransform, new Vector2(20f, -12f), new Vector2(300f, 24f));
@@ -103,13 +193,19 @@ namespace XingShuRuntime.UI
         }
 
         private static string FormatFontDelta(int delta) => delta > 0 ? $"+{delta}px" : (delta < 0 ? $"{delta}px" : "标准");
+        private static string FormatAutoHideSeconds(bool enabled, int sec) => enabled ? $"{sec} 秒" : "常驻";
 
         internal void UpdateSync()
         {
             _suppressCallbacks = true;
             if (_windowVisibleToggle != null) _windowVisibleToggle.SetIsOnWithoutNotify(MatchShopPanel.IsVisible);
+            if (_panelLockToggle != null) _panelLockToggle.SetIsOnWithoutNotify(MatchShopPanel.Locked);
+            if (_panelScaleSlider != null) _panelScaleSlider.SetValueWithoutNotify(MatchShopPanel.Scale);
             if (_shopShowcaseToggle != null) _shopShowcaseToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ShopEnabled);
-            if (_autoHideToggle != null) _autoHideToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.AutoHide);
+            if (_autoHideToggle != null) _autoHideToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ShopAutoHide);
+            if (_autoHideSecSlider != null) _autoHideSecSlider.SetValueWithoutNotify(SelectionShowcaseOverlay.ShopAutoHideSeconds);
+            if (_showcaseScaleSlider != null) _showcaseScaleSlider.SetValueWithoutNotify(SelectionShowcaseOverlay.ShopScale);
+            if (_showcaseLockToggle != null) _showcaseLockToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ShopPosLocked);
             if (_shopColorToggle != null) _shopColorToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopColorByCardType);
             if (_shopCostToggle != null) _shopCostToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopShowCardCost);
             if (_shopUnboughtToggle != null) _shopUnboughtToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopShowUnboughtShelf);
@@ -118,6 +214,17 @@ namespace XingShuRuntime.UI
             if (_fontSlider != null) _fontSlider.SetValueWithoutNotify(MatchEconomyPreferences.FontDelta);
             _suppressCallbacks = false;
 
+            if (_autoHideSecValueText != null) _autoHideSecValueText.text = FormatAutoHideSeconds(SelectionShowcaseOverlay.ShopAutoHide, SelectionShowcaseOverlay.ShopAutoHideSeconds);
+            if (_showcaseScaleValueText != null) _showcaseScaleValueText.text = $"{Mathf.RoundToInt(SelectionShowcaseOverlay.ShopScale * 100f)}%";
+            if (_panelScaleValueText != null) _panelScaleValueText.text = $"{Mathf.RoundToInt(MatchShopPanel.Scale * 100f)}%";
+            if (_showcasePosStatusText != null)
+            {
+                string posLabel = SelectionShowcaseOverlay.ShopPosCustom
+                    ? $"自定义 ({Mathf.RoundToInt(SelectionShowcaseOverlay.ShopPosX * 100f)}%, {Mathf.RoundToInt(SelectionShowcaseOverlay.ShopPosY * 100f)}%)"
+                    : "默认居中";
+                string lockLabel = SelectionShowcaseOverlay.ShopPosLocked ? "已锁定位置" : "未锁定（可直接拖动）";
+                _showcasePosStatusText.text = $"弹窗当前状态：{posLabel} · {lockLabel}";
+            }
             if (_fontValueText != null) _fontValueText.text = FormatFontDelta(MatchEconomyPreferences.FontDelta);
         }
     }

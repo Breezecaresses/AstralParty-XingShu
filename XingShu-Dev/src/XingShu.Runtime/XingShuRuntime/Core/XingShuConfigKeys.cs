@@ -559,6 +559,12 @@ internal static class XingShuConfigKeys
 	internal const float MatchShopPanelXDefault = 24f;
 	internal const string MatchShopPanelY = "XINGSHU_SHOP_PANEL_Y";
 	internal const float MatchShopPanelYDefault = 88f;
+	internal const string MatchShopPanelScale = "XINGSHU_SHOP_PANEL_SCALE";
+	internal const float MatchShopPanelScaleDefault = 1.0f;
+	internal const float MatchShopPanelScaleMin = 0.60f;
+	internal const float MatchShopPanelScaleMax = 1.60f;
+	internal const string MatchShopPanelLocked = "XINGSHU_SHOP_PANEL_LOCKED";
+	internal const bool MatchShopPanelLockedDefault = false;
 
 	internal const string MatchChipPanelVisible = "XINGSHU_CHIP_PANEL_VISIBLE";
 	internal const bool MatchChipPanelVisibleDefault = false;
@@ -566,6 +572,12 @@ internal static class XingShuConfigKeys
 	internal const float MatchChipPanelXDefault = 576f;
 	internal const string MatchChipPanelY = "XINGSHU_CHIP_PANEL_Y";
 	internal const float MatchChipPanelYDefault = 88f;
+	internal const string MatchChipPanelScale = "XINGSHU_CHIP_PANEL_SCALE";
+	internal const float MatchChipPanelScaleDefault = 1.0f;
+	internal const float MatchChipPanelScaleMin = 0.60f;
+	internal const float MatchChipPanelScaleMax = 1.60f;
+	internal const string MatchChipPanelLocked = "XINGSHU_CHIP_PANEL_LOCKED";
+	internal const bool MatchChipPanelLockedDefault = false;
 
 	internal const string ChipColorByQuality = "XINGSHU_CHIP_COLOR_BY_QUALITY";
 	internal const bool ChipColorByQualityDefault = true;
@@ -819,8 +831,42 @@ internal static class XingShuConfigKeys
 	internal const bool SelectionShowcaseAutoHideDefault = true;
 	internal const string SelectionShowcaseScale = "XINGSHU_SELECTION_SHOWCASE_SCALE";
 	internal const float SelectionShowcaseScaleDefault = 0.92f;
-	internal const float SelectionShowcaseScaleMin = 0.70f;
-	internal const float SelectionShowcaseScaleMax = 1.20f;
+	internal const float SelectionShowcaseScaleMin = 0.50f;
+	internal const float SelectionShowcaseScaleMax = 1.35f;
+
+	// 筹码追踪弹窗独立配置（自动关闭秒数 / 大小缩放 / 拖动位置 / 确认锁定）
+	internal const string ChipShowcaseAutoHide = "XINGSHU_CHIP_SHOWCASE_AUTO_HIDE";
+	internal const bool ChipShowcaseAutoHideDefault = true;
+	internal const string ChipShowcaseAutoHideSec = "XINGSHU_CHIP_SHOWCASE_AUTO_HIDE_SEC";
+	internal const int ChipShowcaseAutoHideSecDefault = 10;
+	internal const int ShowcaseAutoHideSecMin = 1;
+	internal const int ShowcaseAutoHideSecMax = 60;
+	internal const string ChipShowcaseScale = "XINGSHU_CHIP_SHOWCASE_SCALE";
+	internal const float ChipShowcaseScaleDefault = 0.92f;
+	internal const string ChipShowcasePosX = "XINGSHU_CHIP_SHOWCASE_POS_X";
+	internal const float ChipShowcasePosXDefault = 0.50f;
+	internal const string ChipShowcasePosY = "XINGSHU_CHIP_SHOWCASE_POS_Y";
+	internal const float ChipShowcasePosYDefault = 0.48f;
+	internal const string ChipShowcasePosCustom = "XINGSHU_CHIP_SHOWCASE_POS_CUSTOM";
+	internal const bool ChipShowcasePosCustomDefault = false;
+	internal const string ChipShowcasePosLocked = "XINGSHU_CHIP_SHOWCASE_POS_LOCKED";
+	internal const bool ChipShowcasePosLockedDefault = false;
+
+	// 商店追踪弹窗独立配置（自动关闭秒数 / 大小缩放 / 拖动位置 / 确认锁定）
+	internal const string ShopShowcaseAutoHide = "XINGSHU_SHOP_SHOWCASE_AUTO_HIDE";
+	internal const bool ShopShowcaseAutoHideDefault = true;
+	internal const string ShopShowcaseAutoHideSec = "XINGSHU_SHOP_SHOWCASE_AUTO_HIDE_SEC";
+	internal const int ShopShowcaseAutoHideSecDefault = 10;
+	internal const string ShopShowcaseScale = "XINGSHU_SHOP_SHOWCASE_SCALE";
+	internal const float ShopShowcaseScaleDefault = 0.92f;
+	internal const string ShopShowcasePosX = "XINGSHU_SHOP_SHOWCASE_POS_X";
+	internal const float ShopShowcasePosXDefault = 0.50f;
+	internal const string ShopShowcasePosY = "XINGSHU_SHOP_SHOWCASE_POS_Y";
+	internal const float ShopShowcasePosYDefault = 0.47f;
+	internal const string ShopShowcasePosCustom = "XINGSHU_SHOP_SHOWCASE_POS_CUSTOM";
+	internal const bool ShopShowcasePosCustomDefault = false;
+	internal const string ShopShowcasePosLocked = "XINGSHU_SHOP_SHOWCASE_POS_LOCKED";
+	internal const bool ShopShowcasePosLockedDefault = false;
 
 	// 怪物状态独立模块（monster-status，原怪物技能冷却升级：血量/攻防/反击/技能冷却，完全解耦击飞预测）
 	internal const string MonsterCooldownEnabled = "XINGSHU_MONSTER_COOLDOWN_ENABLED";

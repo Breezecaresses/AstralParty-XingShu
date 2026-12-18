@@ -33,6 +33,9 @@ namespace XingShuRuntime.Utilities
         protected Text _roundText;
         protected Text _footerText;
         protected Button _btnCollapse;
+        protected Button _btnLock;
+        protected Image _btnLockBg;
+        protected Text _btnLockLabel;
         protected Button _btnSettings;
         protected Button _btnClose;
 
@@ -79,6 +82,10 @@ namespace XingShuRuntime.Utilities
         protected abstract float DefaultPosX { get; }
         protected abstract string PosYConfigKey { get; }
         protected abstract float DefaultPosY { get; }
+        protected abstract string ScaleConfigKey { get; }
+        protected abstract float DefaultScale { get; }
+        protected abstract string LockedConfigKey { get; }
+        protected abstract bool DefaultLocked { get; }
 
         protected bool Mobile => XingShuMobileUIHelper.IsMobile;
         protected virtual float PanelWidth => Mobile ? 548f : 520f;
@@ -89,6 +96,8 @@ namespace XingShuRuntime.Utilities
         protected float CurrentHeight => _collapsed ? HeaderHeight : ExpandedHeight;
 
         internal bool InstanceVisible => _userVisible;
+        internal float InstanceScale => _userScale;
+        internal bool InstanceLocked => _locked;
 
         protected virtual void InitState()
         {
@@ -127,6 +136,30 @@ namespace XingShuRuntime.Utilities
         {
             _posX = DefaultPosX;
             _posY = DefaultPosY;
+            ApplyLayout();
+        }
+
+        internal void SetScaleNow(float scale)
+        {
+            _userScale = Mathf.Clamp(scale, 0.60f, 1.60f);
+            ApplyLayout();
+        }
+
+        internal void SetLockedNow(bool locked)
+        {
+            _locked = locked;
+            if (locked) _dragging = false;
+            SyncLockVisuals();
+        }
+
+        internal void ResetLayoutNow()
+        {
+            _posX = DefaultPosX;
+            _posY = DefaultPosY;
+            _userScale = DefaultScale;
+            _locked = DefaultLocked;
+            _dragging = false;
+            SyncLockVisuals();
             ApplyLayout();
         }
 
@@ -216,16 +249,21 @@ namespace XingShuRuntime.Utilities
             XingShuTouchEvents.Add(_dragHandleRt.gameObject, EventTriggerType.Drag, data => OnDrag((PointerEventData)data));
             XingShuTouchEvents.Add(_dragHandleRt.gameObject, EventTriggerType.EndDrag, data => OnEndDrag((PointerEventData)data));
 
-            float iconBtnW = Mobile ? 46f : 38f;
-            float settingsBtnW = Mobile ? 68f : 56f;
+            float iconBtnW = Mobile ? 44f : 38f;
+            float lockBtnW = Mobile ? 62f : 54f;
+            float settingsBtnW = Mobile ? 62f : 54f;
             float headBtnH = Mobile ? 38f : 32f;
             int iconFont = Mobile ? 18 : 15;
-            int btnFont = Mobile ? 14 : 12;
+            int btnFont = Mobile ? 13 : 12;
 
             _btnCollapse = StatsWidgetView.CreateTouchButton(_headerRt, "Btn_Collapse", "−", iconBtnW, headBtnH, iconFont,
                 StatsWidgetView.BtnNeutralBg, StatsWidgetView.TextPrimaryLight, ToggleCollapse);
+            _btnLock = StatsWidgetView.CreateTouchButton(_headerRt, "Btn_Lock", _locked ? "已锁" : "锁定", lockBtnW, headBtnH, btnFont,
+                _locked ? StatsWidgetView.BtnActiveBg : StatsWidgetView.BtnNeutralBg, StatsWidgetView.TextPrimaryLight, ToggleLockClicked);
+            _btnLockBg = _btnLock.GetComponent<Image>();
+            _btnLockLabel = _btnLock.GetComponentInChildren<Text>();
             _btnSettings = StatsWidgetView.CreateTouchButton(_headerRt, "Btn_Settings", "设置", settingsBtnW, headBtnH, btnFont,
-                StatsWidgetView.BtnAccentBg, StatsWidgetView.TextPrimaryLight, XingShuUICenter.OpenBattleStatsPage);
+                StatsWidgetView.BtnAccentBg, StatsWidgetView.TextPrimaryLight, OnSettingsClicked);
             _btnClose = StatsWidgetView.CreateTouchButton(_headerRt, "Btn_Close", "×", iconBtnW, headBtnH, iconFont,
                 StatsWidgetView.BtnCloseBg, StatsWidgetView.TextPrimaryLight, OnCloseClicked);
 
@@ -275,6 +313,33 @@ namespace XingShuRuntime.Utilities
         }
 
         protected abstract void OnCloseClicked();
+        protected virtual void OnSettingsClicked() => XingShuUICenter.OpenBattleStatsPage();
+
+        private void ToggleLockClicked()
+        {
+            _locked = !_locked;
+            if (_locked)
+            {
+                _dragging = false;
+                XingShuConfigService.SetFloat(PosXConfigKey, _posX);
+                XingShuConfigService.SetFloat(PosYConfigKey, _posY);
+            }
+            XingShuConfigService.SetBool(LockedConfigKey, _locked);
+            XingShuConfigService.Save();
+            SyncLockVisuals();
+        }
+
+        protected void SyncLockVisuals()
+        {
+            if (_btnLockLabel != null) _btnLockLabel.text = _locked ? "已锁" : "锁定";
+            if (_btnLockBg != null) _btnLockBg.color = _locked ? StatsWidgetView.BtnActiveBg : StatsWidgetView.BtnNeutralBg;
+            if (_footerText != null)
+            {
+                _footerText.text = _locked
+                    ? FooterHint + "（位置已锁定，点「已锁」可解锁）"
+                    : FooterHint + " · 点「锁定」固定位置";
+            }
+        }
 
         private void ToggleCollapse()
         {
@@ -342,10 +407,13 @@ namespace XingShuRuntime.Utilities
                 XingShuConfigService.GetFloat(Key(XingShuConfigKeys.StatsWidgetPcText, XingShuConfigKeys.StatsWidgetAndroidText), 0.96f),
                 0.55f, 1.0f);
             _userScale = Mathf.Clamp(
-                XingShuConfigService.GetFloat(Key(XingShuConfigKeys.StatsWidgetPcScale, XingShuConfigKeys.StatsWidgetAndroidScale),
-                    Mobile ? XingShuConfigKeys.StatsWidgetAndroidScaleDefault : XingShuConfigKeys.StatsWidgetScaleDefault),
-                0.65f, 1.60f);
-            _locked = XingShuConfigService.GetBool(Key(XingShuConfigKeys.StatsWidgetPcLock, XingShuConfigKeys.StatsWidgetAndroidLock), false);
+                XingShuConfigService.HasKey(ScaleConfigKey)
+                    ? XingShuConfigService.GetFloat(ScaleConfigKey, DefaultScale)
+                    : DefaultScale,
+                0.60f, 1.60f);
+            _locked = XingShuConfigService.HasKey(LockedConfigKey)
+                ? XingShuConfigService.GetBool(LockedConfigKey, DefaultLocked)
+                : DefaultLocked;
             _fontDelta = MatchEconomyPreferences.FontDelta;
         }
 
@@ -356,6 +424,7 @@ namespace XingShuRuntime.Utilities
             {
                 _background.color = new Color(StatsWidgetView.PanelTint.r, StatsWidgetView.PanelTint.g, StatsWidgetView.PanelTint.b, _bgAlpha);
             }
+            SyncLockVisuals();
             if (forceContent) RefreshContent(force: true);
             ApplyLayout();
         }
@@ -370,21 +439,24 @@ namespace XingShuRuntime.Utilities
             _panelRt.sizeDelta = new Vector2(w, h);
             _headerRt.sizeDelta = new Vector2(w, HeaderHeight);
 
-            float iconBtnW = Mobile ? 46f : 38f;
-            float settingsBtnW = Mobile ? 68f : 56f;
+            float iconBtnW = Mobile ? 44f : 38f;
+            float lockBtnW = Mobile ? 62f : 54f;
+            float settingsBtnW = Mobile ? 62f : 54f;
             float headBtnH = Mobile ? 38f : 32f;
-            float gap = 8f;
+            float gap = 6f;
             float rightPad = 12f;
             float btnY = -(HeaderHeight - headBtnH) * 0.5f;
 
             float closeX = w - rightPad - iconBtnW;
             float settingsX = closeX - gap - settingsBtnW;
-            float collapseX = settingsX - gap - iconBtnW;
+            float lockX = settingsX - gap - lockBtnW;
+            float collapseX = lockX - gap - iconBtnW;
 
             _btnClose.GetComponent<RectTransform>().anchoredPosition = new Vector2(closeX, btnY);
             _btnSettings.GetComponent<RectTransform>().anchoredPosition = new Vector2(settingsX, btnY);
+            if (_btnLock != null) _btnLock.GetComponent<RectTransform>().anchoredPosition = new Vector2(lockX, btnY);
             _btnCollapse.GetComponent<RectTransform>().anchoredPosition = new Vector2(collapseX, btnY);
-            _dragHandleRt.sizeDelta = new Vector2(Math.Max(100f, collapseX - 8f), HeaderHeight);
+            _dragHandleRt.sizeDelta = new Vector2(Math.Max(90f, collapseX - 8f), HeaderHeight);
 
             if (!_collapsed)
             {

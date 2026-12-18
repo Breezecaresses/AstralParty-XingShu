@@ -22,8 +22,17 @@ namespace XingShuRuntime.UI
 
         private readonly GameObject _root;
         private Toggle _windowVisibleToggle;
+        private Toggle _panelLockToggle;
+        private Slider _panelScaleSlider;
+        private Text _panelScaleValueText;
         private Toggle _chipShowcaseToggle;
         private Toggle _autoHideToggle;
+        private Slider _autoHideSecSlider;
+        private Text _autoHideSecValueText;
+        private Slider _showcaseScaleSlider;
+        private Text _showcaseScaleValueText;
+        private Toggle _showcaseLockToggle;
+        private Text _showcasePosStatusText;
         private Toggle _chipColorToggle;
         private Toggle _chipBoldToggle;
         private Toggle _chipBadgeToggle;
@@ -58,33 +67,114 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "ChipTrackerScrollView", out GameObject content);
 
-            // Card 1: 筹码记录窗与多人官方圆形选筹码浮层
-            GameObject card1 = XingShuViewCardHelper.CreateCardContainer(content, "Card_ChipWindowControl", 232f);
-            Text title1 = XingShuUIFactory.CreateText(card1, "Title", "筹码选择追踪与多人同屏官方徽章", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(title1.rectTransform, new Vector2(20f, -14f), new Vector2(420f, 28f));
+            // Card 1: 队友选筹码官方圆形弹窗（自动关闭秒数 / 大小缩放 / 拖动定位 / 确认锁定）
+            GameObject card1 = XingShuViewCardHelper.CreateCardContainer(content, "Card_ChipShowcaseControl", 338f);
+            Text title1 = XingShuUIFactory.CreateText(card1, "Title", "他人选筹码弹窗（官方圆形徽章）", 17, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(title1.rectTransform, new Vector2(20f, -12f), new Vector2(320f, 28f));
 
-            _windowVisibleToggle = XingShuUIFactory.CreateToggle(card1, "ChipWindowVisible", "显示筹码记录窗", MatchChipPanel.IsVisible,
-                v => { if (!_suppressCallbacks) MatchChipPanel.SetVisible(v); });
-            XingShuViewCardHelper.PlaceTopRight(_windowVisibleToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(180f, 32f));
+            _chipShowcaseToggle = XingShuUIFactory.CreateToggle(card1, "ChipShowcaseToggle", "开启选筹码弹窗", SelectionShowcaseOverlay.ChipEnabled,
+                v => { if (!_suppressCallbacks) SelectionShowcaseOverlay.SetChipEnabled(v); });
+            XingShuViewCardHelper.PlaceTopRight(_chipShowcaseToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(180f, 28f));
 
             Text desc1 = XingShuUIFactory.CreateText(card1, "Description",
-                "独立追踪所有玩家的蓝/紫/金筹码三选一与多轮刷新历史；队友选筹码时自动以官方圆形 Battle Token 徽章弹出（多人同时选筹码按楼层同屏合并展示）。",
+                "队友选筹码时弹出官方圆形 Battle Token 徽章（多人同屏按楼层合并）。未锁定时可直接按住弹窗拖动位置，满意后点击「确认并锁定位置」防止误触。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
-            XingShuViewCardHelper.PlaceStretchTop(desc1.rectTransform, 48f, 40f, 40f);
+            XingShuViewCardHelper.PlaceStretchTop(desc1.rectTransform, 46f, 38f, 40f);
 
-            _chipShowcaseToggle = XingShuUIFactory.CreateToggle(card1, "ChipShowcaseToggle", "他人选筹码弹出官方圆形徽章", SelectionShowcaseOverlay.ChipEnabled,
-                v => { if (!_suppressCallbacks) SelectionShowcaseOverlay.SetChipEnabled(v); });
-            XingShuViewCardHelper.PlaceTopLeft(_chipShowcaseToggle.GetComponent<RectTransform>(), new Vector2(20f, -96f), new Vector2(300f, 32f));
+            _autoHideToggle = XingShuUIFactory.CreateToggle(card1, "ChipAutoHideToggle", "全部选定后自动关闭", SelectionShowcaseOverlay.ChipAutoHide,
+                v =>
+                {
+                    if (_suppressCallbacks) return;
+                    SelectionShowcaseOverlay.SetChipAutoHide(v);
+                    UpdateSync();
+                });
+            XingShuViewCardHelper.PlaceTopLeft(_autoHideToggle.GetComponent<RectTransform>(), new Vector2(20f, -92f), new Vector2(240f, 30f));
 
-            _autoHideToggle = XingShuUIFactory.CreateToggle(card1, "ChipAutoHideToggle", "全部选定后 10 秒自动收起", SelectionShowcaseOverlay.AutoHide,
-                v => { if (!_suppressCallbacks) SelectionShowcaseOverlay.SetAutoHide(v); });
-            XingShuViewCardHelper.PlaceTopLeft(_autoHideToggle.GetComponent<RectTransform>(), new Vector2(20f, -134f), new Vector2(300f, 32f));
+            _showcaseLockToggle = XingShuUIFactory.CreateToggle(card1, "ChipShowcaseLockToggle", "锁定弹窗位置（防误触拖动）", SelectionShowcaseOverlay.ChipPosLocked,
+                v =>
+                {
+                    if (_suppressCallbacks) return;
+                    SelectionShowcaseOverlay.SetChipPosLocked(v);
+                    UpdateSync();
+                });
+            XingShuViewCardHelper.PlaceTopLeft(_showcaseLockToggle.GetComponent<RectTransform>(), new Vector2(276f, -92f), new Vector2(260f, 30f));
 
-            Button resetPosBtn = XingShuViewCardHelper.CreateActionButton(card1, "ResetChipPos", "重置浮窗位置",
-                () => MatchChipPanel.ResetPosition(), 132f, 32f, 12);
-            XingShuViewCardHelper.PlaceTopLeft(resetPosBtn.GetComponent<RectTransform>(), new Vector2(20f, -182f), new Vector2(132f, 32f));
+            XingShuViewCardHelper.AddSliderRow(card1, "ChipAutoHideSec", "自动关闭时长（1–60 秒）", 132f,
+                XingShuConfigKeys.ShowcaseAutoHideSecMin, XingShuConfigKeys.ShowcaseAutoHideSecMax,
+                SelectionShowcaseOverlay.ChipAutoHideSeconds, FormatAutoHideSeconds(SelectionShowcaseOverlay.ChipAutoHide, SelectionShowcaseOverlay.ChipAutoHideSeconds),
+                v =>
+                {
+                    SelectionShowcaseOverlay.SetChipAutoHideSeconds(Mathf.RoundToInt(v));
+                    UpdateSync();
+                },
+                () => _suppressCallbacks,
+                out _autoHideSecSlider, out _autoHideSecValueText);
+            if (_autoHideSecSlider != null) _autoHideSecSlider.wholeNumbers = true;
 
-            // Card 2: 筹码品质配色与显示自定义
+            XingShuViewCardHelper.AddPercentSliderRow(card1, "ChipShowcaseScale", "弹窗大小缩放（50%–135%）", 192f,
+                SelectionShowcaseLayoutPolicy.ScaleMin, SelectionShowcaseLayoutPolicy.ScaleMax,
+                SelectionShowcaseOverlay.ChipScale,
+                v =>
+                {
+                    SelectionShowcaseOverlay.SetChipScale(Mathf.Round(v * 20f) / 20f);
+                    UpdateSync();
+                },
+                () => _suppressCallbacks,
+                out _showcaseScaleSlider, out _showcaseScaleValueText);
+
+            _showcasePosStatusText = XingShuUIFactory.CreateText(card1, "ChipShowcasePosStatus", "", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceStretchTop(_showcasePosStatusText.rectTransform, 252f, 22f, 40f);
+
+            Button previewPosBtn = XingShuViewCardHelper.CreateActionButton(card1, "PreviewChipShowcasePos", "拖动调整位置与大小",
+                () => SelectionShowcaseOverlay.StartPositionPreview(SelectionShowcaseKind.RelicChoices, reopenTab: 31), 178f, 34f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(previewPosBtn.GetComponent<RectTransform>(), new Vector2(20f, -286f), new Vector2(178f, 34f));
+
+            Button resetShowcaseBtn = XingShuViewCardHelper.CreateActionButton(card1, "ResetChipShowcaseLayout", "重置弹窗位置与大小",
+                () =>
+                {
+                    SelectionShowcaseOverlay.ResetChipLayout();
+                    UpdateSync();
+                }, 162f, 34f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(resetShowcaseBtn.GetComponent<RectTransform>(), new Vector2(210f, -286f), new Vector2(162f, 34f));
+
+            // Card 2: 筹码记录浮窗（显示 / 缩放 / 拖动锁定）
+            GameObject cardPanel = XingShuViewCardHelper.CreateCardContainer(content, "Card_ChipWindowControl", 196f);
+            Text titlePanel = XingShuUIFactory.CreateText(cardPanel, "Title", "筹码记录浮窗（历史与三选一流水）", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(titlePanel.rectTransform, new Vector2(20f, -12f), new Vector2(310f, 26f));
+
+            _windowVisibleToggle = XingShuUIFactory.CreateToggle(cardPanel, "ChipWindowVisible", "显示筹码记录窗", MatchChipPanel.IsVisible,
+                v => { if (!_suppressCallbacks) MatchChipPanel.SetVisible(v); });
+            XingShuViewCardHelper.PlaceTopRight(_windowVisibleToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(180f, 26f));
+
+            _panelLockToggle = XingShuUIFactory.CreateToggle(cardPanel, "ChipPanelLockToggle", "锁定记录窗位置（禁止标题栏拖动）", MatchChipPanel.Locked,
+                v =>
+                {
+                    if (_suppressCallbacks) return;
+                    MatchChipPanel.SetLocked(v);
+                    UpdateSync();
+                });
+            XingShuViewCardHelper.PlaceTopLeft(_panelLockToggle.GetComponent<RectTransform>(), new Vector2(20f, -46f), new Vector2(300f, 28f));
+
+            XingShuViewCardHelper.AddPercentSliderRow(cardPanel, "ChipPanelScale", "记录窗大小缩放（60%–160%）", 82f,
+                XingShuConfigKeys.MatchChipPanelScaleMin, XingShuConfigKeys.MatchChipPanelScaleMax,
+                MatchChipPanel.Scale,
+                v =>
+                {
+                    MatchChipPanel.SetScale(Mathf.Round(v * 20f) / 20f);
+                    UpdateSync();
+                },
+                () => _suppressCallbacks,
+                out _panelScaleSlider, out _panelScaleValueText);
+
+            Button resetPosBtn = XingShuViewCardHelper.CreateActionButton(cardPanel, "ResetChipPos", "重置记录窗位置与大小",
+                () =>
+                {
+                    MatchChipPanel.ResetLayout();
+                    UpdateSync();
+                }, 168f, 32f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(resetPosBtn.GetComponent<RectTransform>(), new Vector2(20f, -146f), new Vector2(168f, 32f));
+
+            // Card 3: 筹码品质配色与显示自定义
             GameObject card2 = XingShuViewCardHelper.CreateCardContainer(content, "Card_ChipStyleCustom", 438f);
             Text title2 = XingShuUIFactory.CreateText(card2, "Title", "筹码品质配色与记录自定义", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title2.rectTransform, new Vector2(20f, -12f), new Vector2(320f, 24f));
@@ -250,13 +340,19 @@ namespace XingShuRuntime.UI
         }
 
         private static string FormatFontDelta(int delta) => delta > 0 ? $"+{delta}px" : (delta < 0 ? $"{delta}px" : "标准");
+        private static string FormatAutoHideSeconds(bool enabled, int sec) => enabled ? $"{sec} 秒" : "常驻";
 
         internal void UpdateSync()
         {
             _suppressCallbacks = true;
             if (_windowVisibleToggle != null) _windowVisibleToggle.SetIsOnWithoutNotify(MatchChipPanel.IsVisible);
+            if (_panelLockToggle != null) _panelLockToggle.SetIsOnWithoutNotify(MatchChipPanel.Locked);
+            if (_panelScaleSlider != null) _panelScaleSlider.SetValueWithoutNotify(MatchChipPanel.Scale);
             if (_chipShowcaseToggle != null) _chipShowcaseToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ChipEnabled);
-            if (_autoHideToggle != null) _autoHideToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.AutoHide);
+            if (_autoHideToggle != null) _autoHideToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ChipAutoHide);
+            if (_autoHideSecSlider != null) _autoHideSecSlider.SetValueWithoutNotify(SelectionShowcaseOverlay.ChipAutoHideSeconds);
+            if (_showcaseScaleSlider != null) _showcaseScaleSlider.SetValueWithoutNotify(SelectionShowcaseOverlay.ChipScale);
+            if (_showcaseLockToggle != null) _showcaseLockToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ChipPosLocked);
             if (_chipColorToggle != null) _chipColorToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipColorByQuality);
             if (_chipBoldToggle != null) _chipBoldToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipBoldFont);
             if (_chipBadgeToggle != null) _chipBadgeToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipShowQualityBadge);
@@ -270,6 +366,17 @@ namespace XingShuRuntime.UI
             SyncColorInput(_chipOrangeInput, _chipOrangeSwatch, 3);
             _suppressCallbacks = false;
 
+            if (_autoHideSecValueText != null) _autoHideSecValueText.text = FormatAutoHideSeconds(SelectionShowcaseOverlay.ChipAutoHide, SelectionShowcaseOverlay.ChipAutoHideSeconds);
+            if (_showcaseScaleValueText != null) _showcaseScaleValueText.text = $"{Mathf.RoundToInt(SelectionShowcaseOverlay.ChipScale * 100f)}%";
+            if (_panelScaleValueText != null) _panelScaleValueText.text = $"{Mathf.RoundToInt(MatchChipPanel.Scale * 100f)}%";
+            if (_showcasePosStatusText != null)
+            {
+                string posLabel = SelectionShowcaseOverlay.ChipPosCustom
+                    ? $"自定义 ({Mathf.RoundToInt(SelectionShowcaseOverlay.ChipPosX * 100f)}%, {Mathf.RoundToInt(SelectionShowcaseOverlay.ChipPosY * 100f)}%)"
+                    : "默认居中";
+                string lockLabel = SelectionShowcaseOverlay.ChipPosLocked ? "已锁定位置" : "未锁定（可直接拖动）";
+                _showcasePosStatusText.text = $"弹窗当前状态：{posLabel} · {lockLabel}";
+            }
             if (_fontValueText != null) _fontValueText.text = FormatFontDelta(MatchEconomyPreferences.FontDelta);
             RefreshPreview();
         }

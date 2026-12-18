@@ -547,6 +547,29 @@ namespace XingShuRuntime.MatchPort
             bool autoHide,
             double autoHideSeconds = DefaultAutoHideSeconds)
         {
+            return GetActiveEntries(
+                localPlayerId,
+                isSpectator,
+                realNow,
+                emmaEnabled,
+                fannyEnabled,
+                shopEnabled,
+                chipEnabled,
+                _ => autoHide,
+                _ => autoHideSeconds);
+        }
+
+        internal List<SelectionShowcaseEntry> GetActiveEntries(
+            long localPlayerId,
+            bool isSpectator,
+            double realNow,
+            bool emmaEnabled,
+            bool fannyEnabled,
+            bool shopEnabled,
+            bool chipEnabled,
+            Func<SelectionShowcaseKind, bool> autoHideForKind,
+            Func<SelectionShowcaseKind, double> autoHideSecondsForKind)
+        {
             var result = new List<SelectionShowcaseEntry>(4);
             var lead = GetActiveEntry(
                 localPlayerId,
@@ -556,9 +579,12 @@ namespace XingShuRuntime.MatchPort
                 fannyEnabled,
                 shopEnabled,
                 chipEnabled,
-                autoHide,
-                autoHideSeconds);
+                autoHideForKind,
+                autoHideSecondsForKind);
             if (lead == null) return result;
+
+            bool autoHide = autoHideForKind != null ? autoHideForKind(lead.Kind) : true;
+            double autoHideSeconds = autoHideSecondsForKind != null ? autoHideSecondsForKind(lead.Kind) : DefaultAutoHideSeconds;
 
             // Simultaneous multi-player selection grouping for RelicChoices (and team RewardCard)
             if (lead.Kind != SelectionShowcaseKind.RelicChoices && lead.Kind != SelectionShowcaseKind.RewardCard)
@@ -660,6 +686,29 @@ namespace XingShuRuntime.MatchPort
             bool autoHide,
             double autoHideSeconds = DefaultAutoHideSeconds)
         {
+            return GetActiveEntry(
+                localPlayerId,
+                isSpectator,
+                realNow,
+                emmaEnabled,
+                fannyEnabled,
+                shopEnabled,
+                chipEnabled,
+                _ => autoHide,
+                _ => autoHideSeconds);
+        }
+
+        internal SelectionShowcaseEntry GetActiveEntry(
+            long localPlayerId,
+            bool isSpectator,
+            double realNow,
+            bool emmaEnabled,
+            bool fannyEnabled,
+            bool shopEnabled,
+            bool chipEnabled,
+            Func<SelectionShowcaseKind, bool> autoHideForKind,
+            Func<SelectionShowcaseKind, double> autoHideSecondsForKind)
+        {
             for (int i = _entries.Count - 1; i >= 0; i--)
             {
                 var e = _entries[i];
@@ -678,6 +727,8 @@ namespace XingShuRuntime.MatchPort
                     return e;
                 }
 
+                bool autoHide = autoHideForKind != null ? autoHideForKind(e.Kind) : true;
+                double autoHideSeconds = autoHideSecondsForKind != null ? autoHideSecondsForKind(e.Kind) : DefaultAutoHideSeconds;
                 if (autoHide && autoHideSeconds > 0d)
                 {
                     double finishTs = e.FinalizedRealTime > 0d ? e.FinalizedRealTime : e.UpdatedRealTime;

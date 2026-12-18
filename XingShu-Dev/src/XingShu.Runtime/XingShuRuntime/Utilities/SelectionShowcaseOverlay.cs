@@ -32,8 +32,37 @@ namespace XingShuRuntime.Utilities
         private bool _autoHide = XingShuConfigKeys.SelectionShowcaseAutoHideDefault;
         private float _scale = XingShuConfigKeys.SelectionShowcaseScaleDefault;
 
+        // Independent Chip showcase settings (auto-close, scale, draggable position, lock)
+        private bool _chipAutoHide = XingShuConfigKeys.ChipShowcaseAutoHideDefault;
+        private int _chipAutoHideSec = XingShuConfigKeys.ChipShowcaseAutoHideSecDefault;
+        private float _chipScale = XingShuConfigKeys.ChipShowcaseScaleDefault;
+        private bool _chipPosCustom = XingShuConfigKeys.ChipShowcasePosCustomDefault;
+        private float _chipPosX = XingShuConfigKeys.ChipShowcasePosXDefault;
+        private float _chipPosY = XingShuConfigKeys.ChipShowcasePosYDefault;
+        private bool _chipPosLocked = XingShuConfigKeys.ChipShowcasePosLockedDefault;
+
+        // Independent Shop showcase settings (auto-close, scale, draggable position, lock)
+        private bool _shopAutoHide = XingShuConfigKeys.ShopShowcaseAutoHideDefault;
+        private int _shopAutoHideSec = XingShuConfigKeys.ShopShowcaseAutoHideSecDefault;
+        private float _shopScale = XingShuConfigKeys.ShopShowcaseScaleDefault;
+        private bool _shopPosCustom = XingShuConfigKeys.ShopShowcasePosCustomDefault;
+        private float _shopPosX = XingShuConfigKeys.ShopShowcasePosXDefault;
+        private float _shopPosY = XingShuConfigKeys.ShopShowcasePosYDefault;
+        private bool _shopPosLocked = XingShuConfigKeys.ShopShowcasePosLockedDefault;
+
+        // Live preview calibration state (lets user drag & scale from Settings anytime, even in Lobby)
+        private SelectionShowcaseKind? _previewKind;
+        private int _previewReopenTab = -1;
+        private int _previewRevision;
+        private bool _dragging;
+        private SelectionShowcaseKind _activeGroupKind = SelectionShowcaseKind.RelicChoices;
+        private bool _activeGroupCustomizable;
+
         private GComponent _layer;
+        private GComponent _dragShield;
+        private GComponent _panelGroup;
         private GTextField _closeText;
+        private GTextField _previewStatusText;
         private string _renderedSig = "";
         private int _renderedVersion = -1;
         private int _lastCountdownSec = -1;
@@ -63,8 +92,79 @@ namespace XingShuRuntime.Utilities
 
         internal static float Scale => _instance != null
             ? _instance._scale
-            : XingShuConfigService.GetFloat(XingShuConfigKeys.SelectionShowcaseScale, XingShuConfigKeys.SelectionShowcaseScaleDefault,
-                XingShuConfigKeys.SelectionShowcaseScaleMin, XingShuConfigKeys.SelectionShowcaseScaleMax);
+            : SelectionShowcaseLayoutPolicy.ClampScale(XingShuConfigService.GetFloat(XingShuConfigKeys.SelectionShowcaseScale, XingShuConfigKeys.SelectionShowcaseScaleDefault));
+
+        internal static bool ChipAutoHide => _instance != null
+            ? _instance._chipAutoHide
+            : ReadBoolWithLegacy(XingShuConfigKeys.ChipShowcaseAutoHide, XingShuConfigKeys.SelectionShowcaseAutoHide, XingShuConfigKeys.ChipShowcaseAutoHideDefault);
+
+        internal static int ChipAutoHideSeconds => _instance != null
+            ? _instance._chipAutoHideSec
+            : SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(XingShuConfigService.GetInt(XingShuConfigKeys.ChipShowcaseAutoHideSec, XingShuConfigKeys.ChipShowcaseAutoHideSecDefault));
+
+        internal static float ChipScale => _instance != null
+            ? _instance._chipScale
+            : ReadScaleWithLegacy(XingShuConfigKeys.ChipShowcaseScale, XingShuConfigKeys.SelectionShowcaseScale, XingShuConfigKeys.ChipShowcaseScaleDefault);
+
+        internal static bool ChipPosCustom => _instance != null
+            ? _instance._chipPosCustom
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ChipShowcasePosCustom, XingShuConfigKeys.ChipShowcasePosCustomDefault);
+
+        internal static float ChipPosX => _instance != null
+            ? _instance._chipPosX
+            : SelectionShowcaseLayoutPolicy.ClampRatio(XingShuConfigService.GetFloat(XingShuConfigKeys.ChipShowcasePosX, XingShuConfigKeys.ChipShowcasePosXDefault), XingShuConfigKeys.ChipShowcasePosXDefault);
+
+        internal static float ChipPosY => _instance != null
+            ? _instance._chipPosY
+            : SelectionShowcaseLayoutPolicy.ClampRatio(XingShuConfigService.GetFloat(XingShuConfigKeys.ChipShowcasePosY, XingShuConfigKeys.ChipShowcasePosYDefault), XingShuConfigKeys.ChipShowcasePosYDefault);
+
+        internal static bool ChipPosLocked => _instance != null
+            ? _instance._chipPosLocked
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ChipShowcasePosLocked, XingShuConfigKeys.ChipShowcasePosLockedDefault);
+
+        internal static bool ShopAutoHide => _instance != null
+            ? _instance._shopAutoHide
+            : ReadBoolWithLegacy(XingShuConfigKeys.ShopShowcaseAutoHide, XingShuConfigKeys.SelectionShowcaseAutoHide, XingShuConfigKeys.ShopShowcaseAutoHideDefault);
+
+        internal static int ShopAutoHideSeconds => _instance != null
+            ? _instance._shopAutoHideSec
+            : SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(XingShuConfigService.GetInt(XingShuConfigKeys.ShopShowcaseAutoHideSec, XingShuConfigKeys.ShopShowcaseAutoHideSecDefault));
+
+        internal static float ShopScale => _instance != null
+            ? _instance._shopScale
+            : ReadScaleWithLegacy(XingShuConfigKeys.ShopShowcaseScale, XingShuConfigKeys.SelectionShowcaseScale, XingShuConfigKeys.ShopShowcaseScaleDefault);
+
+        internal static bool ShopPosCustom => _instance != null
+            ? _instance._shopPosCustom
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ShopShowcasePosCustom, XingShuConfigKeys.ShopShowcasePosCustomDefault);
+
+        internal static float ShopPosX => _instance != null
+            ? _instance._shopPosX
+            : SelectionShowcaseLayoutPolicy.ClampRatio(XingShuConfigService.GetFloat(XingShuConfigKeys.ShopShowcasePosX, XingShuConfigKeys.ShopShowcasePosXDefault), XingShuConfigKeys.ShopShowcasePosXDefault);
+
+        internal static float ShopPosY => _instance != null
+            ? _instance._shopPosY
+            : SelectionShowcaseLayoutPolicy.ClampRatio(XingShuConfigService.GetFloat(XingShuConfigKeys.ShopShowcasePosY, XingShuConfigKeys.ShopShowcasePosYDefault), XingShuConfigKeys.ShopShowcasePosYDefault);
+
+        internal static bool ShopPosLocked => _instance != null
+            ? _instance._shopPosLocked
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ShopShowcasePosLocked, XingShuConfigKeys.ShopShowcasePosLockedDefault);
+
+        internal static bool IsPreviewActive => _instance != null && _instance._previewKind.HasValue;
+
+        private static bool ReadBoolWithLegacy(string key, string legacyKey, bool defaultVal)
+        {
+            if (XingShuConfigService.HasKey(key)) return XingShuConfigService.GetBool(key, defaultVal);
+            return XingShuConfigService.GetBool(legacyKey, defaultVal);
+        }
+
+        private static float ReadScaleWithLegacy(string key, string legacyKey, float defaultVal)
+        {
+            float raw = XingShuConfigService.HasKey(key)
+                ? XingShuConfigService.GetFloat(key, defaultVal)
+                : XingShuConfigService.GetFloat(legacyKey, defaultVal);
+            return SelectionShowcaseLayoutPolicy.ClampScale(raw);
+        }
 
         internal static void Install(GameObject host)
         {
@@ -112,11 +212,156 @@ namespace XingShuRuntime.Utilities
 
         internal static void SetScale(float value)
         {
-            float clamped = Mathf.Clamp(value, XingShuConfigKeys.SelectionShowcaseScaleMin, XingShuConfigKeys.SelectionShowcaseScaleMax);
+            float clamped = SelectionShowcaseLayoutPolicy.ClampScale(value);
             XingShuConfigService.SetFloat(XingShuConfigKeys.SelectionShowcaseScale, clamped,
-                XingShuConfigKeys.SelectionShowcaseScaleMin, XingShuConfigKeys.SelectionShowcaseScaleMax);
+                SelectionShowcaseLayoutPolicy.ScaleMin, SelectionShowcaseLayoutPolicy.ScaleMax);
             XingShuConfigService.Save();
             if (_instance != null) { _instance._scale = clamped; _instance.InvalidateView(); }
+        }
+
+        internal static void SetChipAutoHide(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ChipShowcaseAutoHide, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._chipAutoHide = value; _instance.InvalidateView(); }
+        }
+
+        internal static void SetChipAutoHideSeconds(int seconds)
+        {
+            int clamped = SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(seconds);
+            XingShuConfigService.SetInt(XingShuConfigKeys.ChipShowcaseAutoHideSec, clamped);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._chipAutoHideSec = clamped; _instance.InvalidateView(); }
+        }
+
+        internal static void SetChipScale(float value)
+        {
+            float clamped = SelectionShowcaseLayoutPolicy.ClampScale(value);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.ChipShowcaseScale, clamped,
+                SelectionShowcaseLayoutPolicy.ScaleMin, SelectionShowcaseLayoutPolicy.ScaleMax);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._chipScale = clamped; _instance._previewRevision++; _instance.InvalidateView(); }
+        }
+
+        internal static void SetChipPosition(float ratioX, float ratioY, bool custom)
+        {
+            float rx = SelectionShowcaseLayoutPolicy.ClampRatio(ratioX, XingShuConfigKeys.ChipShowcasePosXDefault);
+            float ry = SelectionShowcaseLayoutPolicy.ClampRatio(ratioY, XingShuConfigKeys.ChipShowcasePosYDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.ChipShowcasePosX, rx);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.ChipShowcasePosY, ry);
+            XingShuConfigService.SetBool(XingShuConfigKeys.ChipShowcasePosCustom, custom);
+            XingShuConfigService.Save();
+            if (_instance != null)
+            {
+                _instance._chipPosX = rx;
+                _instance._chipPosY = ry;
+                _instance._chipPosCustom = custom;
+                _instance._previewRevision++;
+            }
+        }
+
+        internal static void SetChipPosLocked(bool locked)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ChipShowcasePosLocked, locked);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._chipPosLocked = locked; _instance._previewRevision++; _instance.InvalidateView(); }
+        }
+
+        internal static void ResetChipLayout()
+        {
+            SetChipPosition(XingShuConfigKeys.ChipShowcasePosXDefault, XingShuConfigKeys.ChipShowcasePosYDefault, false);
+            SetChipScale(XingShuConfigKeys.ChipShowcaseScaleDefault);
+            SetChipPosLocked(false);
+            if (_instance != null) _instance.InvalidateView();
+        }
+
+        internal static void SetShopAutoHide(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ShopShowcaseAutoHide, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._shopAutoHide = value; _instance.InvalidateView(); }
+        }
+
+        internal static void SetShopAutoHideSeconds(int seconds)
+        {
+            int clamped = SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(seconds);
+            XingShuConfigService.SetInt(XingShuConfigKeys.ShopShowcaseAutoHideSec, clamped);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._shopAutoHideSec = clamped; _instance.InvalidateView(); }
+        }
+
+        internal static void SetShopScale(float value)
+        {
+            float clamped = SelectionShowcaseLayoutPolicy.ClampScale(value);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.ShopShowcaseScale, clamped,
+                SelectionShowcaseLayoutPolicy.ScaleMin, SelectionShowcaseLayoutPolicy.ScaleMax);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._shopScale = clamped; _instance._previewRevision++; _instance.InvalidateView(); }
+        }
+
+        internal static void SetShopPosition(float ratioX, float ratioY, bool custom)
+        {
+            float rx = SelectionShowcaseLayoutPolicy.ClampRatio(ratioX, XingShuConfigKeys.ShopShowcasePosXDefault);
+            float ry = SelectionShowcaseLayoutPolicy.ClampRatio(ratioY, XingShuConfigKeys.ShopShowcasePosYDefault);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.ShopShowcasePosX, rx);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.ShopShowcasePosY, ry);
+            XingShuConfigService.SetBool(XingShuConfigKeys.ShopShowcasePosCustom, custom);
+            XingShuConfigService.Save();
+            if (_instance != null)
+            {
+                _instance._shopPosX = rx;
+                _instance._shopPosY = ry;
+                _instance._shopPosCustom = custom;
+                _instance._previewRevision++;
+            }
+        }
+
+        internal static void SetShopPosLocked(bool locked)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ShopShowcasePosLocked, locked);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._shopPosLocked = locked; _instance._previewRevision++; _instance.InvalidateView(); }
+        }
+
+        internal static void ResetShopLayout()
+        {
+            SetShopPosition(XingShuConfigKeys.ShopShowcasePosXDefault, XingShuConfigKeys.ShopShowcasePosYDefault, false);
+            SetShopScale(XingShuConfigKeys.ShopShowcaseScaleDefault);
+            SetShopPosLocked(false);
+            if (_instance != null) _instance.InvalidateView();
+        }
+
+        internal static void StartPositionPreview(SelectionShowcaseKind kind, int reopenTab = -1)
+        {
+            if (_instance == null)
+            {
+                var host = GameObject.Find(XingShu.Runtime.XingShuRuntimeHost.CanonicalHostName)
+                    ?? GameObject.Find(XingShu.Runtime.XingShuRuntimeHost.LegacyHostName);
+                if (host != null) Install(host);
+            }
+            if (_instance == null) return;
+            _instance._previewKind = kind;
+            _instance._previewReopenTab = reopenTab;
+            _instance._previewRevision++;
+            _instance._dragging = false;
+            _instance.InvalidateView();
+            XingShuRuntime.UI.XingShuUICenter.Close();
+        }
+
+        internal static void StopPositionPreview(bool reopenSettings)
+        {
+            if (_instance == null) return;
+            int tab = _instance._previewReopenTab;
+            _instance._previewKind = null;
+            _instance._previewReopenTab = -1;
+            _instance._dragging = false;
+            _instance.HideLayer();
+            if (reopenSettings)
+            {
+                if (tab == 30) XingShuRuntime.UI.XingShuUICenter.OpenShopTrackerPage();
+                else if (tab == 31) XingShuRuntime.UI.XingShuUICenter.OpenChipTrackerPage();
+                else XingShuRuntime.UI.XingShuUICenter.Open();
+            }
         }
 
         private void Awake()
@@ -137,8 +382,116 @@ namespace XingShuRuntime.Utilities
             _shopEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.EconomyShopCardShowcaseEnabled, XingShuConfigKeys.EconomyShopCardShowcaseEnabledDefault);
             _chipEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.EconomyChipCardShowcaseEnabled, XingShuConfigKeys.EconomyChipCardShowcaseEnabledDefault);
             _autoHide = XingShuConfigService.GetBool(XingShuConfigKeys.SelectionShowcaseAutoHide, XingShuConfigKeys.SelectionShowcaseAutoHideDefault);
-            _scale = XingShuConfigService.GetFloat(XingShuConfigKeys.SelectionShowcaseScale, XingShuConfigKeys.SelectionShowcaseScaleDefault,
-                XingShuConfigKeys.SelectionShowcaseScaleMin, XingShuConfigKeys.SelectionShowcaseScaleMax);
+            _scale = SelectionShowcaseLayoutPolicy.ClampScale(XingShuConfigService.GetFloat(XingShuConfigKeys.SelectionShowcaseScale, XingShuConfigKeys.SelectionShowcaseScaleDefault));
+
+            _chipAutoHide = ReadBoolWithLegacy(XingShuConfigKeys.ChipShowcaseAutoHide, XingShuConfigKeys.SelectionShowcaseAutoHide, XingShuConfigKeys.ChipShowcaseAutoHideDefault);
+            _chipAutoHideSec = SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(XingShuConfigService.GetInt(XingShuConfigKeys.ChipShowcaseAutoHideSec, XingShuConfigKeys.ChipShowcaseAutoHideSecDefault));
+            _chipScale = ReadScaleWithLegacy(XingShuConfigKeys.ChipShowcaseScale, XingShuConfigKeys.SelectionShowcaseScale, XingShuConfigKeys.ChipShowcaseScaleDefault);
+            _chipPosCustom = XingShuConfigService.GetBool(XingShuConfigKeys.ChipShowcasePosCustom, XingShuConfigKeys.ChipShowcasePosCustomDefault);
+            _chipPosX = SelectionShowcaseLayoutPolicy.ClampRatio(XingShuConfigService.GetFloat(XingShuConfigKeys.ChipShowcasePosX, XingShuConfigKeys.ChipShowcasePosXDefault), XingShuConfigKeys.ChipShowcasePosXDefault);
+            _chipPosY = SelectionShowcaseLayoutPolicy.ClampRatio(XingShuConfigService.GetFloat(XingShuConfigKeys.ChipShowcasePosY, XingShuConfigKeys.ChipShowcasePosYDefault), XingShuConfigKeys.ChipShowcasePosYDefault);
+            _chipPosLocked = XingShuConfigService.GetBool(XingShuConfigKeys.ChipShowcasePosLocked, XingShuConfigKeys.ChipShowcasePosLockedDefault);
+
+            _shopAutoHide = ReadBoolWithLegacy(XingShuConfigKeys.ShopShowcaseAutoHide, XingShuConfigKeys.SelectionShowcaseAutoHide, XingShuConfigKeys.ShopShowcaseAutoHideDefault);
+            _shopAutoHideSec = SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(XingShuConfigService.GetInt(XingShuConfigKeys.ShopShowcaseAutoHideSec, XingShuConfigKeys.ShopShowcaseAutoHideSecDefault));
+            _shopScale = ReadScaleWithLegacy(XingShuConfigKeys.ShopShowcaseScale, XingShuConfigKeys.SelectionShowcaseScale, XingShuConfigKeys.ShopShowcaseScaleDefault);
+            _shopPosCustom = XingShuConfigService.GetBool(XingShuConfigKeys.ShopShowcasePosCustom, XingShuConfigKeys.ShopShowcasePosCustomDefault);
+            _shopPosX = SelectionShowcaseLayoutPolicy.ClampRatio(XingShuConfigService.GetFloat(XingShuConfigKeys.ShopShowcasePosX, XingShuConfigKeys.ShopShowcasePosXDefault), XingShuConfigKeys.ShopShowcasePosXDefault);
+            _shopPosY = SelectionShowcaseLayoutPolicy.ClampRatio(XingShuConfigService.GetFloat(XingShuConfigKeys.ShopShowcasePosY, XingShuConfigKeys.ShopShowcasePosYDefault), XingShuConfigKeys.ShopShowcasePosYDefault);
+            _shopPosLocked = XingShuConfigService.GetBool(XingShuConfigKeys.ShopShowcasePosLocked, XingShuConfigKeys.ShopShowcasePosLockedDefault);
+        }
+
+        private bool GetAutoHideForKind(SelectionShowcaseKind kind)
+        {
+            if (kind == SelectionShowcaseKind.RelicChoices) return _chipAutoHide;
+            if (kind == SelectionShowcaseKind.ShopCards) return _shopAutoHide;
+            return _autoHide;
+        }
+
+        private double GetAutoHideSecondsForKind(SelectionShowcaseKind kind)
+        {
+            if (kind == SelectionShowcaseKind.RelicChoices) return _chipAutoHideSec;
+            if (kind == SelectionShowcaseKind.ShopCards) return _shopAutoHideSec;
+            return SelectionShowcaseStore.DefaultAutoHideSeconds;
+        }
+
+        private float GetScaleForKind(SelectionShowcaseKind kind)
+        {
+            if (kind == SelectionShowcaseKind.RelicChoices) return _chipScale;
+            if (kind == SelectionShowcaseKind.ShopCards) return _shopScale;
+            return _scale;
+        }
+
+        private bool IsPositionCustomizable(SelectionShowcaseKind kind)
+        {
+            return kind == SelectionShowcaseKind.RelicChoices || kind == SelectionShowcaseKind.ShopCards;
+        }
+
+        private bool IsPositionLockedForKind(SelectionShowcaseKind kind)
+        {
+            if (kind == SelectionShowcaseKind.RelicChoices) return _chipPosLocked;
+            if (kind == SelectionShowcaseKind.ShopCards) return _shopPosLocked;
+            return true;
+        }
+
+        private void GetSavedPositionForKind(SelectionShowcaseKind kind, out bool custom, out float ratioX, out float ratioY)
+        {
+            if (kind == SelectionShowcaseKind.RelicChoices)
+            {
+                custom = _chipPosCustom;
+                ratioX = _chipPosX;
+                ratioY = _chipPosY;
+                return;
+            }
+            if (kind == SelectionShowcaseKind.ShopCards)
+            {
+                custom = _shopPosCustom;
+                ratioX = _shopPosX;
+                ratioY = _shopPosY;
+                return;
+            }
+            custom = false;
+            ratioX = 0.50f;
+            ratioY = 0.48f;
+        }
+
+        private void SaveDraggedPosition(SelectionShowcaseKind kind, float ratioX, float ratioY)
+        {
+            if (kind == SelectionShowcaseKind.RelicChoices)
+            {
+                SetChipPosition(ratioX, ratioY, true);
+            }
+            else if (kind == SelectionShowcaseKind.ShopCards)
+            {
+                SetShopPosition(ratioX, ratioY, true);
+            }
+        }
+
+        private void ConfirmAndLockPosition(SelectionShowcaseKind kind, bool exitPreview)
+        {
+            if (_panelGroup != null && !_panelGroup.isDisposed && GRoot.inst != null && _panelGroup.width > 10f && _panelGroup.height > 10f)
+            {
+                float margin = 14f;
+                SelectionShowcaseLayoutPolicy.ComputeNormalizedCenter(
+                    GRoot.inst.width, GRoot.inst.height,
+                    _panelGroup.x, _panelGroup.y,
+                    _panelGroup.width, _panelGroup.height,
+                    margin,
+                    out float rx, out float ry);
+                SaveDraggedPosition(kind, rx, ry);
+            }
+
+            if (kind == SelectionShowcaseKind.RelicChoices) SetChipPosLocked(true);
+            else if (kind == SelectionShowcaseKind.ShopCards) SetShopPosLocked(true);
+
+            if (exitPreview)
+            {
+                StopPositionPreview(reopenSettings: true);
+            }
+            else
+            {
+                InvalidateView();
+            }
         }
 
         private void InvalidateView()
@@ -168,11 +521,54 @@ namespace XingShuRuntime.Utilities
 
         private void Tick()
         {
+            if (GRoot.inst == null)
+            {
+                HideLayer();
+                return;
+            }
+
             bool inBattle = SimpleSingletonProvider<SceneManager>.hasInstance
                 && SimpleSingletonProvider<SceneManager>.inst.currentType != null
                 && SimpleSingletonProvider<SceneManager>.inst.currentType.Value == SceneType.Battle
-                && SimpleSingletonProvider<GameLogicManager>.hasInstance
-                && GRoot.inst != null;
+                && SimpleSingletonProvider<GameLogicManager>.hasInstance;
+
+            // Live position/size calibration preview works in both Lobby and Battle
+            if (_previewKind.HasValue)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape))
+                {
+                    StopPositionPreview(reopenSettings: true);
+                    return;
+                }
+                if (XingShuRuntime.UI.XingShuUICenter.IsOpen || (inBattle && IsLocalInteractiveModalBlocking()))
+                {
+                    StopPositionPreview(reopenSettings: false);
+                    return;
+                }
+
+                if (_dragging)
+                {
+                    return;
+                }
+
+                SelectionShowcaseKind pKind = _previewKind.Value;
+                EnsureLayer();
+                _layer.visible = true;
+
+                bool screenChangedP = Mathf.Abs(_lastScreenW - GRoot.inst.width) > 1f
+                    || Mathf.Abs(_lastScreenH - GRoot.inst.height) > 1f;
+                string previewSig = $"PREVIEW:{(int)pKind}:{_previewRevision}:{Mathf.RoundToInt(GetScaleForKind(pKind) * 100f)}:{(IsPositionLockedForKind(pKind) ? 1 : 0)}";
+                if (_renderedSig != previewSig || screenChangedP)
+                {
+                    _renderedSig = previewSig;
+                    _renderedVersion = -2;
+                    _lastScreenW = GRoot.inst.width;
+                    _lastScreenH = GRoot.inst.height;
+                    _lastCountdownSec = -1;
+                    RebuildContent(BuildPreviewEntries(pKind), ThinkingClock.RealSeconds(), isPreview: true);
+                }
+                return;
+            }
 
             if (!inBattle)
             {
@@ -198,7 +594,14 @@ namespace XingShuRuntime.Utilities
             // Defer cleanly while XingShu settings or local player's own interactive modal/fight is active
             if (XingShuRuntime.UI.XingShuUICenter.IsOpen || IsLocalInteractiveModalBlocking())
             {
+                _dragging = false;
                 if (_layer != null && !_layer.isDisposed) _layer.visible = false;
+                return;
+            }
+
+            // Pause auto-hide expiration & DOM rebuild while the user is actively dragging the popup
+            if (_dragging)
+            {
                 return;
             }
 
@@ -214,8 +617,8 @@ namespace XingShuRuntime.Utilities
                 allowFanny,
                 allowShop,
                 allowChip,
-                _autoHide,
-                SelectionShowcaseStore.DefaultAutoHideSeconds);
+                GetAutoHideForKind,
+                GetAutoHideSecondsForKind);
 
             if (activeList == null || activeList.Count == 0)
             {
@@ -226,10 +629,15 @@ namespace XingShuRuntime.Utilities
             EnsureLayer();
             _layer.visible = true;
 
+            SelectionShowcaseKind leadKind = activeList[0].Kind;
             int storeVer = MatchProtocolObserver.Showcase.Version;
             bool screenChanged = Mathf.Abs(_lastScreenW - GRoot.inst.width) > 1f
                 || Mathf.Abs(_lastScreenH - GRoot.inst.height) > 1f;
-            string sig = BuildActiveSignature(activeList, storeVer);
+            bool lockedNow = IsPositionLockedForKind(leadKind);
+            int scalePct = Mathf.RoundToInt(GetScaleForKind(leadKind) * 100f);
+            bool autoHideNow = GetAutoHideForKind(leadKind);
+            double autoHideSecNow = GetAutoHideSecondsForKind(leadKind);
+            string sig = BuildActiveSignature(activeList, storeVer) + $"|{(lockedNow ? 1 : 0)}|{scalePct}|{(autoHideNow ? 1 : 0)}|{(int)autoHideSecNow}";
 
             if (_renderedSig != sig || _renderedVersion != storeVer || screenChanged)
             {
@@ -238,14 +646,14 @@ namespace XingShuRuntime.Utilities
                 _lastScreenW = GRoot.inst.width;
                 _lastScreenH = GRoot.inst.height;
                 _lastCountdownSec = -1;
-                RebuildContent(activeList, realNow);
+                RebuildContent(activeList, realNow, isPreview: false);
             }
-            else if (_autoHide && _closeText != null && !_closeText.isDisposed)
+            else if (autoHideNow && _closeText != null && !_closeText.isDisposed)
             {
                 ComputeGroupStatus(activeList, out bool anyPending, out double maxFinishTs);
                 if (!anyPending)
                 {
-                    int remain = Math.Max(1, (int)Math.Ceiling(SelectionShowcaseStore.DefaultAutoHideSeconds - (realNow - maxFinishTs)));
+                    int remain = SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(autoHideSecNow, realNow - maxFinishTs);
                     if (remain != _lastCountdownSec)
                     {
                         _lastCountdownSec = remain;
@@ -253,6 +661,51 @@ namespace XingShuRuntime.Utilities
                     }
                 }
             }
+        }
+
+        private static List<SelectionShowcaseEntry> BuildPreviewEntries(SelectionShowcaseKind kind)
+        {
+            if (kind == SelectionShowcaseKind.RelicChoices)
+            {
+                return new List<SelectionShowcaseEntry>(1)
+                {
+                    new SelectionShowcaseEntry
+                    {
+                        SequenceId = -101,
+                        Kind = SelectionShowcaseKind.RelicChoices,
+                        Round = 1,
+                        PlayerId = -1,
+                        PlayerName = "位置与大小预览",
+                        HeroName = "按住拖动",
+                        SeatIndex = 1,
+                        SourceLabel = "筹码三选一",
+                        ItemIds = new[] { 50018, 50019, 50020 },
+                        SelectedSlots = new[] { false, true, false },
+                        UnitPrice = -1,
+                        IsPending = false,
+                    }
+                };
+            }
+
+            return new List<SelectionShowcaseEntry>(1)
+            {
+                new SelectionShowcaseEntry
+                {
+                    SequenceId = -102,
+                    Kind = SelectionShowcaseKind.ShopCards,
+                    Round = 1,
+                    PlayerId = -1,
+                    PlayerName = "位置与大小预览",
+                    HeroName = "按住拖动",
+                    SeatIndex = 1,
+                    SourceLabel = "PVE商店",
+                    ItemIds = new[] { 10001, 10002, 10007, 10008 },
+                    SelectedSlots = new[] { false, false, true, false },
+                    UnitPrice = 4,
+                    FreeCardCount = 1,
+                    IsPending = false,
+                }
+            };
         }
 
         private static string BuildActiveSignature(List<SelectionShowcaseEntry> list, int storeVer)
@@ -329,7 +782,9 @@ namespace XingShuRuntime.Utilities
 
         private void EnsureLayer()
         {
-            if (_layer != null && !_layer.isDisposed && _layer.parent == GRoot.inst)
+            if (_layer != null && !_layer.isDisposed && _layer.parent == GRoot.inst
+                && _dragShield != null && !_dragShield.isDisposed && _dragShield.parent == _layer
+                && _panelGroup != null && !_panelGroup.isDisposed && _panelGroup.parent == _layer)
             {
                 _layer.SetSize(GRoot.inst.width, GRoot.inst.height);
                 return;
@@ -339,41 +794,181 @@ namespace XingShuRuntime.Utilities
             {
                 name = "XINGSHU_SelectionShowcase",
                 touchable = true,
-                opaque = false, // Click-through outside card row & close button so hand cards/board remain accessible
+                opaque = false, // Click-through outside showcase group so hand cards/board remain accessible
                 sortingOrder = 220,
             };
             _layer.SetSize(GRoot.inst.width, GRoot.inst.height);
             GRoot.inst.AddChild(_layer);
+
+            // Dedicated input shield behind _panelGroup: active ONLY while unlocked/previewing so
+            // dragging blocks MapCamera panning, while locked popups remain click-through on non-button areas.
+            _dragShield = new GComponent
+            {
+                name = "XINGSHU_SelectionShowcase_DragShield",
+                touchable = false,
+                opaque = false,
+                visible = false,
+            };
+            _dragShield.SetPivot(0f, 0f, false);
+            XingShuOverlayInput.Protect(_dragShield);
+            _dragShield.visible = false;
+            _dragShield.touchable = false;
+            _dragShield.opaque = false;
+            _layer.AddChild(_dragShield);
+
+            _panelGroup = new GComponent
+            {
+                name = "XINGSHU_SelectionShowcase_Group",
+                touchable = true,
+                opaque = false,
+                draggable = false,
+            };
+            _panelGroup.SetPivot(0f, 0f, false);
+            _panelGroup.onTouchBegin.Add((EventCallback1)(ctx =>
+            {
+                if (_panelGroup != null && _panelGroup.draggable) ctx?.StopPropagation();
+            }));
+            _panelGroup.onClick.Add((EventCallback1)(ctx =>
+            {
+                if (_panelGroup != null && _panelGroup.draggable) ctx?.StopPropagation();
+            }));
+
+            _panelGroup.onDragStart.Set((EventCallback0)OnGroupDragStart);
+            _panelGroup.onDragMove.Set((EventCallback0)OnGroupDragMove);
+            _panelGroup.onDragEnd.Set((EventCallback0)OnGroupDragEnd);
+
+            _layer.AddChild(_panelGroup);
         }
 
-        private void RebuildContent(List<SelectionShowcaseEntry> entries, double realNow)
+        private void OnGroupDragStart()
         {
-            if (_layer == null || _layer.isDisposed || entries == null || entries.Count == 0) return;
-            _layer.RemoveChildren(0, -1, true);
+            if (!_activeGroupCustomizable && !_previewKind.HasValue) return;
+            if (!_previewKind.HasValue && IsPositionLockedForKind(_activeGroupKind)) return;
+            _dragging = true;
+        }
+
+        private void OnGroupDragMove()
+        {
+            if (!_dragging || _panelGroup == null || _panelGroup.isDisposed || GRoot.inst == null) return;
+            float gx = _panelGroup.x;
+            float gy = _panelGroup.y;
+            const float margin = 14f;
+            SelectionShowcaseLayoutPolicy.ClampDragPosition(
+                GRoot.inst.width, GRoot.inst.height,
+                _panelGroup.width, _panelGroup.height,
+                margin, ref gx, ref gy);
+            _panelGroup.SetXY(gx, gy);
+            if (_dragShield != null && !_dragShield.isDisposed) _dragShield.SetXY(gx, gy);
+
+            if (_previewStatusText != null && !_previewStatusText.isDisposed)
+            {
+                SelectionShowcaseLayoutPolicy.ComputeNormalizedCenter(
+                    GRoot.inst.width, GRoot.inst.height,
+                    gx, gy, _panelGroup.width, _panelGroup.height,
+                    margin, out float rx, out float ry);
+                int pct = Mathf.RoundToInt(GetScaleForKind(_activeGroupKind) * 100f);
+                _previewStatusText.text = FormatPreviewStatusText(_activeGroupKind, pct, rx, ry);
+            }
+        }
+
+        private void OnGroupDragEnd()
+        {
+            if (!_dragging) return;
+            _dragging = false;
+            if (_panelGroup == null || _panelGroup.isDisposed || GRoot.inst == null) return;
+            float gx = _panelGroup.x;
+            float gy = _panelGroup.y;
+            const float margin = 14f;
+            SelectionShowcaseLayoutPolicy.ComputeNormalizedCenter(
+                GRoot.inst.width, GRoot.inst.height,
+                gx, gy, _panelGroup.width, _panelGroup.height,
+                margin, out float rx, out float ry);
+            SelectionShowcaseLayoutPolicy.ClampDragPosition(
+                GRoot.inst.width, GRoot.inst.height,
+                _panelGroup.width, _panelGroup.height,
+                margin, ref gx, ref gy);
+            _panelGroup.SetXY(gx, gy);
+            if (_dragShield != null && !_dragShield.isDisposed) _dragShield.SetXY(gx, gy);
+            SaveDraggedPosition(_activeGroupKind, rx, ry);
+        }
+
+        private static string FormatPreviewStatusText(SelectionShowcaseKind kind, int scalePct, float rx, float ry)
+        {
+            string kindName = kind == SelectionShowcaseKind.RelicChoices ? "筹码弹窗" : "商店弹窗";
+            return $"✥ {kindName}调整模式（按住任意位置拖动）· 大小 {scalePct}% · 位置 {Mathf.RoundToInt(rx * 100f)}%, {Mathf.RoundToInt(ry * 100f)}%";
+        }
+
+        private void ConfigurePanelGroupFrame(SelectionShowcaseKind kind, float groupW, float groupH, float defaultX, float defaultY, bool isPreview)
+        {
+            float rootW = GRoot.inst.width;
+            float rootH = GRoot.inst.height;
+            bool customizable = IsPositionCustomizable(kind);
+            bool locked = !isPreview && IsPositionLockedForKind(kind);
+            bool canDrag = (customizable && !locked) || isPreview;
+
+            _activeGroupKind = kind;
+            _activeGroupCustomizable = customizable;
+
+            GetSavedPositionForKind(kind, out bool hasCustom, out float rx, out float ry);
+            const float margin = 14f;
+            SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(
+                rootW, rootH, groupW, groupH,
+                defaultX, defaultY,
+                hasCustom, rx, ry,
+                margin,
+                out float gx, out float gy);
+
+            _panelGroup.SetSize(groupW, groupH);
+            _panelGroup.SetXY(gx, gy);
+            _panelGroup.touchable = true;
+            _panelGroup.opaque = canDrag;
+            _panelGroup.draggable = canDrag;
+            _panelGroup.dragBounds = canDrag
+                ? new Rect(margin, margin, Math.Max(groupW, rootW - margin * 2f), Math.Max(groupH, rootH - margin * 2f))
+                : (Rect?)null;
+
+            if (_dragShield != null && !_dragShield.isDisposed)
+            {
+                _dragShield.SetSize(groupW, groupH);
+                _dragShield.SetXY(gx, gy);
+                _dragShield.visible = canDrag;
+                _dragShield.touchable = canDrag;
+                _dragShield.opaque = canDrag;
+            }
+        }
+
+        private void RebuildContent(List<SelectionShowcaseEntry> entries, double realNow, bool isPreview)
+        {
+            if (_layer == null || _layer.isDisposed || _panelGroup == null || _panelGroup.isDisposed || entries == null || entries.Count == 0) return;
+            _panelGroup.RemoveChildren(0, -1, true);
             _closeText = null;
+            _previewStatusText = null;
 
             bool isMobile = XingShuMobileUIHelper.IsMobile;
             if (entries[0].Kind == SelectionShowcaseKind.RelicChoices)
             {
-                RebuildOfficialRelicShowcase(entries, realNow, isMobile);
+                RebuildOfficialRelicShowcase(entries, realNow, isMobile, isPreview);
                 return;
             }
 
             if (entries.Count == 1)
             {
-                RebuildSingleCardShowcase(entries[0], realNow, isMobile);
+                RebuildSingleCardShowcase(entries[0], realNow, isMobile, isPreview);
             }
             else
             {
-                RebuildMultiCardShowcase(entries, realNow, isMobile);
+                RebuildMultiCardShowcase(entries, realNow, isMobile, isPreview);
             }
         }
 
-        private void RebuildOfficialRelicShowcase(List<SelectionShowcaseEntry> entries, double realNow, bool isMobile)
+        private void RebuildOfficialRelicShowcase(List<SelectionShowcaseEntry> entries, double realNow, bool isMobile, bool isPreview)
         {
             float rootW = GRoot.inst.width;
             float rootH = GRoot.inst.height;
             int rowCount = entries.Count;
+            bool locked = !isPreview && IsPositionLockedForKind(SelectionShowcaseKind.RelicChoices);
+            bool canDrag = !locked || isPreview;
+            float targetScale = GetScaleForKind(SelectionShowcaseKind.RelicChoices);
 
             int maxItems = 3;
             for (int r = 0; r < rowCount; r++)
@@ -395,48 +990,67 @@ namespace XingShuRuntime.Utilities
             float rawRowH = headerH + 6f + itemH + rowPadY * 2f;
             float rawTotalH = rowCount * rawRowH + Math.Max(0, rowCount - 1) * rowGap;
 
-            float topSafe = isMobile ? 84f : 90f;
-            float bottomSafe = isMobile ? 132f : 138f;
-            float availW = rootW * (isMobile ? 0.94f : 0.86f);
-            float availH = Math.Max(220f, rootH - topSafe - bottomSafe - 62f);
+            float dragBannerH = canDrag ? (isMobile ? 34f : 30f) : 0f;
+            float dragBannerGap = canDrag ? 8f : 0f;
+            float bottomBarH = isPreview ? (isMobile ? 54f : 46f) : (isMobile ? 48f : 42f);
+            float bottomBarGap = 12f;
+
+            float availW = rootW * (isMobile ? 0.94f : 0.90f);
+            float availH = Math.Max(220f, rootH - 36f - dragBannerH - dragBannerGap - bottomBarH - bottomBarGap);
 
             float fitScaleW = availW / Math.Max(1f, rawRowW);
             float fitScaleH = availH / Math.Max(1f, rawTotalH);
-            float maxCap = rowCount == 1 ? _scale : Math.Min(_scale, 0.86f);
-            float scale = Mathf.Clamp(Mathf.Min(maxCap, Mathf.Min(fitScaleW, fitScaleH)), 0.36f, 1.05f);
+            float maxCap = rowCount == 1 ? targetScale : Math.Min(targetScale, 0.90f);
+            float scale = Mathf.Clamp(Mathf.Min(maxCap, Mathf.Min(fitScaleW, fitScaleH)), 0.36f, SelectionShowcaseLayoutPolicy.ScaleMax);
 
             float dispRowW = rawRowW * scale;
             float dispRowH = rawRowH * scale;
             float dispRowGap = rowGap * scale;
             float totalDispH = rowCount * dispRowH + Math.Max(0, rowCount - 1) * dispRowGap;
 
-            float startX = (rootW - dispRowW) * 0.5f;
-            float startY = topSafe + (availH - totalDispH) * 0.5f;
-            startY = Mathf.Clamp(startY, topSafe, Math.Max(topSafe, rootH - bottomSafe - totalDispH - 56f));
+            float minBarW = isPreview ? (isMobile ? 640f : 560f) : (canDrag ? (isMobile ? 420f : 370f) : 200f);
+            float groupW = Math.Min(rootW - 28f, Math.Max(dispRowW, minBarW));
+            float contentOffsetX = Math.Max(0f, (groupW - dispRowW) * 0.5f);
+            float contentTopY = dragBannerH + dragBannerGap;
+            float groupH = contentTopY + totalDispH + bottomBarGap + bottomBarH;
+
+            float topSafe = isMobile ? 76f : 84f;
+            float bottomSafe = isMobile ? 116f : 120f;
+            float defaultX = (rootW - groupW) * 0.5f;
+            float defaultY = topSafe + Math.Max(0f, rootH - topSafe - bottomSafe - groupH) * 0.5f;
+
+            ConfigurePanelGroupFrame(SelectionShowcaseKind.RelicChoices, groupW, groupH, defaultX, defaultY, isPreview);
+
+            if (canDrag)
+            {
+                BuildTopDragBanner(SelectionShowcaseKind.RelicChoices, groupW, dragBannerH, isPreview, isMobile);
+            }
 
             var shownIds = new List<long>(rowCount);
             for (int r = 0; r < rowCount; r++)
             {
                 var entry = entries[r];
                 shownIds.Add(entry.SequenceId);
-                float ry = startY + r * (dispRowH + dispRowGap);
+                float ry = contentTopY + r * (dispRowH + dispRowGap);
 
                 // Build canonical unscaled row container and scale uniformly so inline <img width='32'/> & text scale together cleanly
                 var rowContainer = new GComponent
                 {
-                    touchable = true,
+                    touchable = rowCount > 1,
                     opaque = false,
                 };
                 rowContainer.SetSize(rawRowW, rawRowH);
                 rowContainer.SetPivot(0f, 0f, false);
                 rowContainer.SetScale(scale, scale);
-                rowContainer.SetXY(startX, ry);
+                rowContainer.SetXY(contentOffsetX, ry);
 
                 // Sleek dark translucent scrim (matches official RelicWindow backdrop contrast without clunky solid cards)
-                Color scrimBorder = entry.IsPending
-                    ? new Color(0.96f, 0.80f, 0.34f, 0.52f)
-                    : new Color(0.84f, 0.52f, 0.98f, 0.62f);
-                AddBorderedRoundRect(rowContainer, 0f, 0f, rawRowW, rawRowH, 1.6f,
+                Color scrimBorder = isPreview
+                    ? new Color(0.22f, 0.85f, 0.65f, 0.88f)
+                    : (entry.IsPending
+                        ? new Color(0.96f, 0.80f, 0.34f, 0.52f)
+                        : new Color(0.84f, 0.52f, 0.98f, 0.62f));
+                AddBorderedRoundRect(rowContainer, 0f, 0f, rawRowW, rawRowH, isPreview ? 2.2f : 1.6f,
                     scrimBorder, new Color(0.03f, 0.05f, 0.09f, 0.78f), 18f);
 
                 // Player header text centered on top of this row
@@ -468,6 +1082,7 @@ namespace XingShuRuntime.Utilities
                     xLbl.SetSize(xBtnSz, xBtnSz);
                     xBtn.AddChild(xLbl);
                     long rowSeq = entry.SequenceId;
+                    xBtn.onTouchBegin.Add((EventCallback1)(ctx => ctx?.StopPropagation()));
                     xBtn.onClick.Set((EventCallback0)delegate
                     {
                         MatchProtocolObserver.Showcase.Dismiss(rowSeq);
@@ -490,20 +1105,32 @@ namespace XingShuRuntime.Utilities
                     rowContainer.AddChild(tokenItem);
                 }
 
-                _layer.AddChild(rowContainer);
+                _panelGroup.AddChild(rowContainer);
             }
 
-            // Single unified centered "点我关闭" button closing all shown players at once
-            BuildDismissButton(entries, shownIds, rootW * 0.5f, startY + totalDispH + 14f, realNow, isMobile);
+            // Bottom action bar: preview calibration toolbar OR confirm-lock + close buttons
+            float bottomY = contentTopY + totalDispH + bottomBarGap;
+            if (isPreview)
+            {
+                BuildPreviewControlBar(SelectionShowcaseKind.RelicChoices, groupW, bottomY, bottomBarH, isMobile);
+            }
+            else
+            {
+                BuildBottomActionBar(entries, shownIds, groupW, bottomY, bottomBarH, realNow, isMobile, canDrag);
+            }
         }
 
-        private void RebuildSingleCardShowcase(SelectionShowcaseEntry entry, double realNow, bool isMobile)
+        private void RebuildSingleCardShowcase(SelectionShowcaseEntry entry, double realNow, bool isMobile, bool isPreview)
         {
             int count = entry.ItemIds != null ? entry.ItemIds.Length : 0;
             if (count <= 0) return;
 
             float rootW = GRoot.inst.width;
             float rootH = GRoot.inst.height;
+            bool customizable = IsPositionCustomizable(entry.Kind);
+            bool locked = !isPreview && IsPositionLockedForKind(entry.Kind);
+            bool canDrag = (customizable && !locked) || isPreview;
+            float targetScale = GetScaleForKind(entry.Kind);
 
             float baseCardW = 240f;
             float baseCardH = 340f;
@@ -529,41 +1156,82 @@ namespace XingShuRuntime.Utilities
 
             if (cardViews.Count == 0) return;
 
+            float dragBannerH = canDrag ? (isMobile ? 34f : 30f) : 0f;
+            float dragBannerGap = canDrag ? 8f : 0f;
+            float headerAreaH = isMobile ? 42f : 38f;
+            float cardPadX = canDrag ? 18f : 12f;
+            float cardTopGap = 14f;
+            float bottomBarH = isPreview ? (isMobile ? 54f : 46f) : (isMobile ? 48f : 42f);
+            float bottomBarGap = 14f;
+
             float rawGap = count >= 5 ? 16f : (count == 4 ? 22f : 32f);
-            float availW = rootW * (isMobile ? 0.90f : 0.80f);
-            float availH = rootH * (isMobile ? 0.50f : 0.48f);
+            float availW = rootW * (isMobile ? 0.92f : 0.88f) - cardPadX * 2f;
+            float availH = Math.Max(180f, rootH - 48f - dragBannerH - dragBannerGap - headerAreaH - cardTopGap - bottomBarH - bottomBarGap);
 
             float totalRawW = cardViews.Count * baseCardW + (cardViews.Count - 1) * rawGap;
             float fitScaleW = availW / Math.Max(1f, totalRawW);
             float fitScaleH = availH / Math.Max(1f, baseCardH);
-            float cardScale = Mathf.Min(_scale, Mathf.Min(fitScaleW, fitScaleH));
-            cardScale = Mathf.Clamp(cardScale, 0.42f, 1.15f);
+            float cardScale = Mathf.Clamp(Mathf.Min(targetScale, Mathf.Min(fitScaleW, fitScaleH)), 0.38f, SelectionShowcaseLayoutPolicy.ScaleMax);
 
             float dispW = baseCardW * cardScale;
             float dispH = baseCardH * cardScale;
             float gap = rawGap * Math.Min(1f, cardScale + 0.12f);
             float rowW = cardViews.Count * dispW + (cardViews.Count - 1) * gap;
-            float startX = (rootW - rowW) * 0.5f;
-            float rowY = rootH * 0.47f - dispH * 0.5f;
-            rowY = Mathf.Clamp(rowY, 96f, Math.Max(96f, rootH - dispH - 135f));
+
+            float minBarW = isPreview ? (isMobile ? 640f : 560f) : (canDrag ? (isMobile ? 420f : 370f) : 280f);
+            float groupW = Math.Min(rootW - 28f, Math.Max(rowW + cardPadX * 2f, minBarW));
+            float contentStartX = Math.Max(cardPadX, (groupW - rowW) * 0.5f);
+
+            float headerTopY = dragBannerH + dragBannerGap;
+            float rowY = headerTopY + headerAreaH + cardTopGap;
+            float frameBottomY = rowY + dispH + (canDrag ? 14f : 0f);
+            float bottomBarY = frameBottomY + bottomBarGap;
+            float groupH = bottomBarY + bottomBarH;
+
+            float defaultX = (rootW - groupW) * 0.5f;
+            float defaultY = Math.Max(20f, rootH * 0.47f - groupH * 0.5f);
+
+            ConfigurePanelGroupFrame(entry.Kind, groupW, groupH, defaultX, defaultY, isPreview);
+
+            if (canDrag)
+            {
+                Color frameBorder = isPreview
+                    ? new Color(0.22f, 0.85f, 0.65f, 0.88f)
+                    : new Color(0.20f, 0.83f, 0.60f, 0.56f);
+                AddBorderedRoundRect(_panelGroup, 0f, headerTopY - 4f, groupW, (frameBottomY - headerTopY) + 4f,
+                    isPreview ? 2.0f : 1.5f, frameBorder, new Color(0.03f, 0.06f, 0.11f, 0.62f), 18f);
+                BuildTopDragBanner(entry.Kind, groupW, dragBannerH, isPreview, isMobile);
+            }
 
             // 1. Header pill above card row
-            BuildHeaderPill(entry, rootW * 0.5f, rowY - 14f, isMobile);
+            BuildHeaderPill(_panelGroup, entry, groupW * 0.5f, headerTopY + headerAreaH - 2f, groupW - 16f, isMobile);
 
             // 2. Native UICom_Card row with violet selection glow frame
-            RenderCardSlots(_layer, entry, cardViews, startX, rowY, dispW, dispH, gap, cardScale, isMobile);
+            RenderCardSlots(_panelGroup, entry, cardViews, contentStartX, rowY, dispW, dispH, gap, cardScale, isMobile);
 
-            // 3. Centered "点我关闭" button
+            // 3. Bottom action bar
             var singleList = new List<SelectionShowcaseEntry>(1) { entry };
             var singleIds = new List<long>(1) { entry.SequenceId };
-            BuildDismissButton(singleList, singleIds, rootW * 0.5f, rowY + dispH + 18f, realNow, isMobile);
+            if (isPreview)
+            {
+                BuildPreviewControlBar(entry.Kind, groupW, bottomBarY, bottomBarH, isMobile);
+            }
+            else
+            {
+                BuildBottomActionBar(singleList, singleIds, groupW, bottomBarY, bottomBarH, realNow, isMobile, canDrag);
+            }
         }
 
-        private void RebuildMultiCardShowcase(List<SelectionShowcaseEntry> entries, double realNow, bool isMobile)
+        private void RebuildMultiCardShowcase(List<SelectionShowcaseEntry> entries, double realNow, bool isMobile, bool isPreview)
         {
             float rootW = GRoot.inst.width;
             float rootH = GRoot.inst.height;
             int rowCount = entries.Count;
+            SelectionShowcaseKind kind = entries[0].Kind;
+            bool customizable = IsPositionCustomizable(kind);
+            bool locked = !isPreview && IsPositionLockedForKind(kind);
+            bool canDrag = (customizable && !locked) || isPreview;
+            float targetScale = GetScaleForKind(kind);
 
             float baseCardW = 240f;
             float baseCardH = 340f;
@@ -596,40 +1264,63 @@ namespace XingShuRuntime.Utilities
                 allRowViews.Add(views);
             }
 
+            float dragBannerH = canDrag ? (isMobile ? 34f : 30f) : 0f;
+            float dragBannerGap = canDrag ? 8f : 0f;
             float rawGap = 24f;
             float headerStripH = 34f;
             float rowGap = 18f;
+            float bottomBarH = isPreview ? (isMobile ? 54f : 46f) : (isMobile ? 48f : 42f);
+            float bottomBarGap = 14f;
+            float cardPadX = canDrag ? 16f : 12f;
+
             float rawW = maxCols * baseCardW + Math.Max(0, maxCols - 1) * rawGap;
-            float topSafe = 88f;
-            float bottomSafe = 136f;
-            float availW = rootW * (isMobile ? 0.90f : 0.80f);
-            float availH = Math.Max(220f, rootH - topSafe - bottomSafe - 60f - rowCount * headerStripH - Math.Max(0, rowCount - 1) * rowGap);
+            float availW = rootW * (isMobile ? 0.90f : 0.84f) - cardPadX * 2f;
+            float availH = Math.Max(200f, rootH - 56f - dragBannerH - dragBannerGap - bottomBarH - bottomBarGap - rowCount * headerStripH - Math.Max(0, rowCount - 1) * rowGap);
 
             float fitScaleW = availW / Math.Max(1f, rawW);
             float fitScaleH = availH / Math.Max(1f, rowCount * baseCardH);
-            float cardScale = Mathf.Clamp(Mathf.Min(_scale, Mathf.Min(fitScaleW, fitScaleH)), 0.34f, 0.85f);
+            float cardScale = Mathf.Clamp(Mathf.Min(targetScale, Mathf.Min(fitScaleW, fitScaleH)), 0.34f, 0.90f);
 
             float dispW = baseCardW * cardScale;
             float dispH = baseCardH * cardScale;
             float gap = rawGap * Math.Min(1f, cardScale + 0.12f);
+            float maxRowW = maxCols * dispW + Math.Max(0, maxCols - 1) * gap;
             float eachBlockH = headerStripH + dispH;
-            float totalH = rowCount * eachBlockH + Math.Max(0, rowCount - 1) * rowGap;
-            float curY = Mathf.Clamp(topSafe + (rootH - topSafe - bottomSafe - 56f - totalH) * 0.5f, topSafe, Math.Max(topSafe, rootH - bottomSafe - totalH - 56f));
+            float totalCardsH = rowCount * eachBlockH + Math.Max(0, rowCount - 1) * rowGap;
 
+            float minBarW = canDrag ? (isMobile ? 420f : 370f) : 280f;
+            float groupW = Math.Min(rootW - 28f, Math.Max(maxRowW + cardPadX * 2f, minBarW));
+            float contentTopY = dragBannerH + dragBannerGap;
+            float bottomBarY = contentTopY + totalCardsH + bottomBarGap;
+            float groupH = bottomBarY + bottomBarH;
+
+            float defaultX = (rootW - groupW) * 0.5f;
+            float defaultY = Math.Max(24f, (rootH - groupH) * 0.5f);
+
+            ConfigurePanelGroupFrame(kind, groupW, groupH, defaultX, defaultY, isPreview);
+
+            if (canDrag)
+            {
+                AddBorderedRoundRect(_panelGroup, 0f, contentTopY - 4f, groupW, totalCardsH + 14f, 1.5f,
+                    new Color(0.20f, 0.83f, 0.60f, 0.56f), new Color(0.03f, 0.06f, 0.11f, 0.62f), 18f);
+                BuildTopDragBanner(kind, groupW, dragBannerH, isPreview, isMobile);
+            }
+
+            float curY = contentTopY;
             var shownIds = new List<long>(rowCount);
             for (int r = 0; r < rowCount; r++)
             {
                 var entry = entries[r];
                 var views = allRowViews[r];
                 shownIds.Add(entry.SequenceId);
-                BuildHeaderPill(entry, rootW * 0.5f, curY + headerStripH - 4f, isMobile);
+                BuildHeaderPill(_panelGroup, entry, groupW * 0.5f, curY + headerStripH - 4f, groupW - 16f, isMobile);
                 float rowW = views.Count * dispW + Math.Max(0, views.Count - 1) * gap;
-                float startX = (rootW - rowW) * 0.5f;
-                RenderCardSlots(_layer, entry, views, startX, curY + headerStripH, dispW, dispH, gap, cardScale, isMobile);
+                float startX = (groupW - rowW) * 0.5f;
+                RenderCardSlots(_panelGroup, entry, views, startX, curY + headerStripH, dispW, dispH, gap, cardScale, isMobile);
                 curY += eachBlockH + rowGap;
             }
 
-            BuildDismissButton(entries, shownIds, rootW * 0.5f, curY - rowGap + 16f, realNow, isMobile);
+            BuildBottomActionBar(entries, shownIds, groupW, bottomBarY, bottomBarH, realNow, isMobile, canDrag);
         }
 
         private static void RenderCardSlots(
@@ -752,7 +1443,9 @@ namespace XingShuRuntime.Utilities
 
                     try
                     {
-                        var cardLogic = SimpleSingletonProvider<GameLogicManager>.inst.card;
+                        var cardLogic = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                            ? SimpleSingletonProvider<GameLogicManager>.inst?.card
+                            : null;
                         if (cardLogic?.cardActions != null && cardLogic.cardActions.TryGetValue(cfg.Id, out var act) && act != null)
                         {
                             desc = act.CardDescription(ownerId, replaceDamage: true);
@@ -1051,24 +1744,66 @@ namespace XingShuRuntime.Utilities
             return sb.ToString();
         }
 
-        private void BuildHeaderPill(SelectionShowcaseEntry entry, float centerX, float bottomY, bool isMobile)
+        private void BuildTopDragBanner(SelectionShowcaseKind kind, float groupW, float bannerH, bool isPreview, bool isMobile)
+        {
+            int pct = Mathf.RoundToInt(GetScaleForKind(kind) * 100f);
+            float rx = 0.50f;
+            float ry = 0.48f;
+            if (_panelGroup != null && GRoot.inst != null && _panelGroup.width > 1f)
+            {
+                SelectionShowcaseLayoutPolicy.ComputeNormalizedCenter(
+                    GRoot.inst.width, GRoot.inst.height,
+                    _panelGroup.x, _panelGroup.y,
+                    _panelGroup.width, _panelGroup.height,
+                    14f, out rx, out ry);
+            }
+            string text = isPreview
+                ? FormatPreviewStatusText(kind, pct, rx, ry)
+                : "✥ 按住弹窗可拖动调整位置 · 满意后点下方「确认并锁定位置」";
+
+            int fontSize = isMobile ? 15 : 13;
+            var lbl = CreateLabel(text, fontSize, isPreview ? new Color(0.68f, 0.98f, 0.86f) : new Color(0.86f, 0.93f, 1f), bold: true);
+            lbl.autoSize = AutoSizeType.Both;
+            float pw = Mathf.Clamp(lbl.width + 28f, Math.Min(groupW, 240f), groupW);
+            float px = (groupW - pw) * 0.5f;
+
+            Color borderCol = isPreview
+                ? new Color(0.20f, 0.86f, 0.64f, 0.88f)
+                : new Color(0.42f, 0.72f, 0.98f, 0.70f);
+            AddBorderedRoundRect(_panelGroup, px, 0f, pw, bannerH, 1.4f,
+                borderCol, new Color(0.05f, 0.09f, 0.16f, 0.90f), bannerH * 0.5f);
+
+            lbl.autoSize = AutoSizeType.Shrink;
+            lbl.align = AlignType.Center;
+            lbl.verticalAlign = VertAlignType.Middle;
+            lbl.SetSize(pw - 16f, bannerH);
+            lbl.SetXY(px + 8f, 0f);
+            _panelGroup.AddChild(lbl);
+            if (isPreview) _previewStatusText = lbl;
+        }
+
+        private void BuildHeaderPill(GComponent parent, SelectionShowcaseEntry entry, float centerX, float bottomY, float maxW, bool isMobile)
         {
             string accentHex = ResolveHeaderAccentHex(entry.Kind);
             int fontSize = isMobile ? 17 : 15;
             var txt = CreateLabel(BuildHeaderUbb(entry), fontSize, Color.white, bold: false, ubb: true);
             txt.autoSize = AutoSizeType.Both;
-            float pw = Mathf.Clamp(txt.width + 32f, 240f, _layer.width - 32f);
+            float pw = Mathf.Clamp(txt.width + 32f, Math.Min(maxW, 220f), Math.Max(220f, maxW));
             float ph = Mathf.Max(isMobile ? 36f : 32f, txt.height + 12f);
-            float px = Mathf.Clamp(centerX - pw * 0.5f, 16f, Math.Max(16f, _layer.width - pw - 16f));
-            float py = Math.Max(10f, bottomY - ph);
+            float px = Mathf.Clamp(centerX - pw * 0.5f, 4f, Math.Max(4f, parent.width - pw - 4f));
+            float py = Math.Max(2f, bottomY - ph);
 
             Color borderCol = ParseHexColor(accentHex, Color.cyan);
-            AddBorderedRoundRect(_layer, px, py, pw, ph, 1.5f,
+            AddBorderedRoundRect(parent, px, py, pw, ph, 1.5f,
                 new Color(borderCol.r, borderCol.g, borderCol.b, 0.78f),
                 new Color(0.05f, 0.08f, 0.14f, 0.90f), ph * 0.5f);
 
-            txt.SetXY(px + (pw - txt.width) * 0.5f, py + (ph - txt.height) * 0.5f);
-            _layer.AddChild(txt);
+            txt.autoSize = AutoSizeType.Shrink;
+            txt.align = AlignType.Center;
+            txt.verticalAlign = VertAlignType.Middle;
+            txt.SetSize(pw - 18f, ph);
+            txt.SetXY(px + 9f, py);
+            parent.AddChild(txt);
         }
 
         private static void BuildCardBadgePill(GComponent parent, float centerX, float y, string label, Color borderCol, Color fillCol, bool isMobile)
@@ -1085,56 +1820,169 @@ namespace XingShuRuntime.Utilities
             parent.AddChild(txt);
         }
 
-        private void BuildDismissButton(List<SelectionShowcaseEntry> entries, List<long> shownIds, float centerX, float topY, double realNow, bool isMobile)
+        private GComponent CreatePillButton(
+            string label,
+            float w,
+            float h,
+            int fontSize,
+            Color borderCol,
+            Color fillCol,
+            Color textCol,
+            Action onClick,
+            out GTextField textField)
         {
-            ComputeGroupStatus(entries, out bool anyPending, out double maxFinishTs);
-            string label = "点我关闭";
-            if (!anyPending && _autoHide)
-            {
-                int remain = Math.Max(1, (int)Math.Ceiling(SelectionShowcaseStore.DefaultAutoHideSeconds - (realNow - maxFinishTs)));
-                _lastCountdownSec = remain;
-                label = $"点我关闭 ({remain}s)";
-            }
-
-            int fontSize = isMobile ? 26 : 24;
-            var txt = CreateLabel(label, fontSize, Color.white, bold: true);
-            txt.stroke = 2.4f;
-            txt.strokeColor = new Color(0.03f, 0.04f, 0.08f, 0.98f);
-            txt.autoSize = AutoSizeType.Both;
-            _closeText = txt;
-
-            float btnW = Math.Max(isMobile ? 190f : 170f, txt.width + 44f);
-            float btnH = isMobile ? 48f : 42f;
-            float btnX = Mathf.Clamp(centerX - btnW * 0.5f, 16f, Math.Max(16f, _layer.width - btnW - 16f));
-            float btnY = Mathf.Clamp(topY, 40f, Math.Max(40f, _layer.height - btnH - 24f));
-
             var btn = new GComponent
             {
                 touchable = true,
                 opaque = true,
             };
-            btn.SetSize(btnW, btnH);
-            btn.SetXY(btnX, btnY);
+            btn.SetSize(w, h);
+            AddBorderedRoundRect(btn, 0f, 0f, w, h, 1.5f, borderCol, fillCol, h * 0.5f);
 
-            AddBorderedRoundRect(btn, 0f, 0f, btnW, btnH, 1.5f,
-                new Color(1f, 1f, 1f, 0.42f), new Color(0.05f, 0.08f, 0.14f, 0.72f), btnH * 0.5f);
+            textField = CreateLabel(label, fontSize, textCol, bold: true);
+            textField.stroke = 2.0f;
+            textField.strokeColor = new Color(0.03f, 0.04f, 0.08f, 0.98f);
+            textField.autoSize = AutoSizeType.Shrink;
+            textField.align = AlignType.Center;
+            textField.verticalAlign = VertAlignType.Middle;
+            textField.SetSize(w - 14f, h);
+            textField.SetXY(7f, 0f);
+            btn.AddChild(textField);
 
-            txt.autoSize = AutoSizeType.None;
-            txt.align = AlignType.Center;
-            txt.verticalAlign = VertAlignType.Middle;
-            txt.SetSize(btnW, btnH);
-            txt.SetXY(0f, 0f);
-            btn.AddChild(txt);
+            btn.onTouchBegin.Add((EventCallback1)(ctx => ctx?.StopPropagation()));
+            btn.onClick.Set((EventCallback0)delegate { onClick?.Invoke(); });
+            return btn;
+        }
+
+        private void BuildPreviewControlBar(SelectionShowcaseKind kind, float groupW, float topY, float barH, bool isMobile)
+        {
+            int fontSize = isMobile ? 18 : 15;
+            float gap = isMobile ? 10f : 8f;
+            float smallW = isMobile ? 76f : 64f;
+            float resetW = isMobile ? 112f : 96f;
+            float confirmW = isMobile ? 196f : 168f;
+            float doneW = isMobile ? 106f : 92f;
+            float totalW = smallW * 2f + resetW + confirmW + doneW + gap * 4f;
+            float scaleBar = totalW > groupW - 8f ? Math.Max(0.72f, (groupW - 8f) / totalW) : 1f;
+
+            smallW *= scaleBar;
+            resetW *= scaleBar;
+            confirmW *= scaleBar;
+            doneW *= scaleBar;
+            gap *= scaleBar;
+            totalW = smallW * 2f + resetW + confirmW + doneW + gap * 4f;
+
+            float x = Math.Max(4f, (groupW - totalW) * 0.5f);
+            SelectionShowcaseKind capKind = kind;
+
+            var btnMinus = CreatePillButton("缩小 −", smallW, barH, fontSize,
+                new Color(0.56f, 0.72f, 0.96f, 0.75f), new Color(0.08f, 0.13f, 0.22f, 0.90f), Color.white,
+                () => AdjustKindScale(capKind, -0.05f), out _);
+            btnMinus.SetXY(x, topY);
+            _panelGroup.AddChild(btnMinus);
+            x += smallW + gap;
+
+            var btnPlus = CreatePillButton("放大 +", smallW, barH, fontSize,
+                new Color(0.56f, 0.72f, 0.96f, 0.75f), new Color(0.08f, 0.13f, 0.22f, 0.90f), Color.white,
+                () => AdjustKindScale(capKind, +0.05f), out _);
+            btnPlus.SetXY(x, topY);
+            _panelGroup.AddChild(btnPlus);
+            x += smallW + gap;
+
+            var btnReset = CreatePillButton("重置居中", resetW, barH, fontSize,
+                new Color(0.95f, 0.76f, 0.36f, 0.80f), new Color(0.16f, 0.13f, 0.06f, 0.90f), new Color(1f, 0.94f, 0.76f),
+                () =>
+                {
+                    if (capKind == SelectionShowcaseKind.RelicChoices)
+                        SetChipPosition(XingShuConfigKeys.ChipShowcasePosXDefault, XingShuConfigKeys.ChipShowcasePosYDefault, false);
+                    else
+                        SetShopPosition(XingShuConfigKeys.ShopShowcasePosXDefault, XingShuConfigKeys.ShopShowcasePosYDefault, false);
+                    InvalidateView();
+                }, out _);
+            btnReset.SetXY(x, topY);
+            _panelGroup.AddChild(btnReset);
+            x += resetW + gap;
+
+            var btnConfirm = CreatePillButton("✓ 确认并锁定位置", confirmW, barH, fontSize,
+                new Color(0.28f, 0.92f, 0.66f, 0.95f), new Color(0.06f, 0.34f, 0.24f, 0.94f), Color.white,
+                () => ConfirmAndLockPosition(capKind, exitPreview: true), out _);
+            btnConfirm.SetXY(x, topY);
+            _panelGroup.AddChild(btnConfirm);
+            x += confirmW + gap;
+
+            var btnCancel = CreatePillButton("退出预览", doneW, barH, fontSize,
+                new Color(1f, 1f, 1f, 0.42f), new Color(0.09f, 0.12f, 0.18f, 0.86f), new Color(0.90f, 0.94f, 1f),
+                () => StopPositionPreview(reopenSettings: true), out _);
+            btnCancel.SetXY(x, topY);
+            _panelGroup.AddChild(btnCancel);
+        }
+
+        private void AdjustKindScale(SelectionShowcaseKind kind, float delta)
+        {
+            float next = Mathf.Round((GetScaleForKind(kind) + delta) * 20f) / 20f;
+            if (kind == SelectionShowcaseKind.RelicChoices) SetChipScale(next);
+            else if (kind == SelectionShowcaseKind.ShopCards) SetShopScale(next);
+            else SetScale(next);
+        }
+
+        private void BuildBottomActionBar(
+            List<SelectionShowcaseEntry> entries,
+            List<long> shownIds,
+            float groupW,
+            float topY,
+            float barH,
+            double realNow,
+            bool isMobile,
+            bool showConfirmLock)
+        {
+            SelectionShowcaseKind leadKind = entries[0].Kind;
+            bool autoHide = GetAutoHideForKind(leadKind);
+            double autoHideSec = GetAutoHideSecondsForKind(leadKind);
+            ComputeGroupStatus(entries, out bool anyPending, out double maxFinishTs);
+
+            string label = "点我关闭";
+            if (!anyPending && autoHide)
+            {
+                int remain = SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(autoHideSec, realNow - maxFinishTs);
+                _lastCountdownSec = remain;
+                label = $"点我关闭 ({remain}s)";
+            }
+
+            int closeFontSize = isMobile ? 22 : 20;
+            float closeW = isMobile ? 210f : 186f;
+            float lockW = isMobile ? 196f : 168f;
+            float gap = isMobile ? 12f : 10f;
 
             var capturedIds = new List<long>(shownIds);
-            btn.onClick.Set((EventCallback0)delegate
-            {
-                MatchProtocolObserver.Showcase.DismissMany(capturedIds);
-                InvalidateView();
-                HideLayer();
-            });
+            var closeBtn = CreatePillButton(label, closeW, barH, closeFontSize,
+                new Color(1f, 1f, 1f, 0.42f), new Color(0.05f, 0.08f, 0.14f, 0.78f), Color.white,
+                () =>
+                {
+                    MatchProtocolObserver.Showcase.DismissMany(capturedIds);
+                    InvalidateView();
+                    HideLayer();
+                },
+                out _closeText);
 
-            _layer.AddChild(btn);
+            if (showConfirmLock)
+            {
+                float totalW = lockW + gap + closeW;
+                float startX = Math.Max(4f, (groupW - totalW) * 0.5f);
+                SelectionShowcaseKind capKind = leadKind;
+                var lockBtn = CreatePillButton("✓ 确认并锁定位置", lockW, barH, isMobile ? 18 : 15,
+                    new Color(0.28f, 0.92f, 0.66f, 0.92f), new Color(0.06f, 0.34f, 0.24f, 0.92f), Color.white,
+                    () => ConfirmAndLockPosition(capKind, exitPreview: false),
+                    out _);
+                lockBtn.SetXY(startX, topY);
+                closeBtn.SetXY(startX + lockW + gap, topY);
+                _panelGroup.AddChild(lockBtn);
+                _panelGroup.AddChild(closeBtn);
+            }
+            else
+            {
+                closeBtn.SetXY(Math.Max(4f, (groupW - closeW) * 0.5f), topY);
+                _panelGroup.AddChild(closeBtn);
+            }
         }
 
         private static void AddBorderedRoundRect(GComponent parent, float x, float y, float w, float h, float border, Color borderColor, Color fillColor, float radius)
@@ -1202,6 +2050,7 @@ namespace XingShuRuntime.Utilities
 
         private void HideLayer()
         {
+            _dragging = false;
             if (_layer != null && !_layer.isDisposed)
             {
                 _layer.visible = false;
@@ -1213,9 +2062,13 @@ namespace XingShuRuntime.Utilities
 
         private void DisposeLayer()
         {
+            _dragging = false;
             if (_layer != null && !_layer.isDisposed) _layer.Dispose();
             _layer = null;
+            _dragShield = null;
+            _panelGroup = null;
             _closeText = null;
+            _previewStatusText = null;
             _renderedSig = "";
             _renderedVersion = -1;
         }

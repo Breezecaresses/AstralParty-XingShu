@@ -710,6 +710,30 @@ namespace XingShuRuntime.UI
             }
         }
 
+        internal static void OpenShopTrackerPage()
+        {
+            if (Instance != null)
+            {
+                if (!Instance._isOpen)
+                {
+                    Instance.SetOpenState(true);
+                }
+                Instance.SelectTab(30);
+            }
+        }
+
+        internal static void OpenChipTrackerPage()
+        {
+            if (Instance != null)
+            {
+                if (!Instance._isOpen)
+                {
+                    Instance.SetOpenState(true);
+                }
+                Instance.SelectTab(31);
+            }
+        }
+
         internal static void OpenGameInsightPage()
         {
             if (Instance != null)
