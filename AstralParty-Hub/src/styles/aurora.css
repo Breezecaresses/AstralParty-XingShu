@@ -1810,6 +1810,178 @@ summary:focus-visible {
 }
 
 /* --------------------------------------------------------------------------
+   8.5 Close Behavior Confirmation Modal & Settings Grid
+   -------------------------------------------------------------------------- */
+.xingshu-close-modal {
+  max-width: 472px;
+}
+
+.xingshu-close-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.xingshu-close-option {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-color, #e6e1d7);
+  background: var(--bg-subtle, #f7f5ef);
+  color: var(--text-primary, #1c1c1c);
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.xingshu-close-option:hover {
+  border-color: var(--primary, #e11d74);
+}
+
+.xingshu-close-option.is-selected {
+  border-color: var(--primary, #e11d74);
+  background: color-mix(in srgb, var(--primary, #e11d74) 8%, var(--bg-card, #ffffff));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary, #e11d74) 14%, transparent);
+}
+
+.xingshu-close-option-icon {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--primary, #e11d74) 12%, transparent);
+  color: var(--primary, #e11d74);
+  margin-top: 1px;
+}
+
+.xingshu-close-option-icon.is-danger {
+  background: color-mix(in srgb, var(--danger, #e11d48) 12%, transparent);
+  color: var(--danger, #e11d48);
+}
+
+.xingshu-close-option-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.xingshu-close-option-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary, #1c1c1c);
+}
+
+.xingshu-close-option-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary, #e11d74) 14%, transparent);
+  color: var(--primary, #e11d74);
+}
+
+.xingshu-close-option-desc {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary, #5f5c56);
+}
+
+.xingshu-close-option-check {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-color, #d5cfc4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+  color: #ffffff;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.xingshu-close-option.is-selected .xingshu-close-option-check {
+  background: var(--primary, #e11d74);
+  border-color: var(--primary, #e11d74);
+}
+
+.xingshu-close-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary, #5f5c56);
+  cursor: pointer;
+  user-select: none;
+  margin-bottom: 16px;
+}
+
+.xingshu-close-remember input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary, #e11d74);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.xingshu-close-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.xingshu-close-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-close-option {
+  background: #141820;
+  border-color: rgba(226, 232, 240, 0.14);
+  color: #edf2f7;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-close-option.is-selected {
+  background: rgba(246, 173, 85, 0.12);
+  border-color: #f6ad55;
+  box-shadow: 0 0 0 3px rgba(246, 173, 85, 0.16);
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-close-option-title {
+  color: #f8fafc;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-close-option-desc,
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-close-remember {
+  color: #cbd5e1;
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-close-option-check {
+  border-color: rgba(226, 232, 240, 0.28);
+}
+
+.launcher-frame[data-pcl-theme='obsidian'] .xingshu-close-option.is-selected .xingshu-close-option-check {
+  background: #f6ad55;
+  border-color: #f6ad55;
+  color: #111827;
+}
+
+/* --------------------------------------------------------------------------
    9. Dashboard Usage Guide Card & Modal
    -------------------------------------------------------------------------- */
 .xingshu-help-card {

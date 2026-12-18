@@ -5,6 +5,7 @@ import type { DiagnosticReport } from '../../shared/types';
 import { FolderUp } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { UpdatePromptController } from '../../components/UpdatePromptModal';
+import { WindowCloseController } from '../../components/CloseBehaviorModal';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -426,6 +427,7 @@ export const DesktopLayout: React.FC = () => {
           onSkip={handleSplashSkip}
         />
       )}
+      <WindowCloseController />
       <PlatformGlobalModals />
     </div>
   );

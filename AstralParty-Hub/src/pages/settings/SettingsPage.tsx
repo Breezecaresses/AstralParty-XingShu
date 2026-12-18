@@ -5,10 +5,11 @@ import { DesktopOnlyBanner } from '../../components/DesktopOnlyBanner';
 import { PROJECT_SOURCE, PROJECT_SOURCE_LABEL } from '../../shared/projectSource';
 import { api } from '../../shared/api/tauri';
 import type { GameInstallation, ProbeResult, ProviderMetadata } from '../../shared/types';
-import { Folder, Save, Database, Shield, RefreshCw, Globe, Check, Trash2 } from 'lucide-react';
+import { Folder, Save, Database, Shield, RefreshCw, Globe, Check, Trash2, Minimize2 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useTranslation } from '../../i18n';
 import { AppUpdatePanel } from './AppUpdatePanel';
+import { useCloseBehavior, type CloseBehaviorMode } from '../../shared/closeBehavior';
 
 type CacheCategorySummary = { key: string; label: string; bytes: number; files: number };
 type CacheSummary = { totalBytes: number; totalFiles: number; categories: CacheCategorySummary[] };
@@ -40,6 +41,7 @@ export const SettingsPage: React.FC = () => {
   const [cacheSummary, setCacheSummary] = useState<CacheSummary | null>(null);
   const [cacheBusy, setCacheBusy] = useState(false);
   const [cacheNotice, setCacheNotice] = useState<{ text: string; isError: boolean } | null>(null);
+  const [closeBehavior, setCloseBehaviorMode] = useCloseBehavior();
 
   const loadCacheSummary = async () => {
     if (!isTauriRuntime()) return;
@@ -123,6 +125,77 @@ export const SettingsPage: React.FC = () => {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
         <DesktopOnlyBanner feature="diagnostics" compact />
         {!isLauncherPreview && <AppUpdatePanel />}
+        {/* Close Window & System Tray Behavior */}
+        <section className="panel">
+          <div className="panel-header">
+            <div className="xingshu-update-panel-heading">
+              <h2 className="panel-title">
+                <Minimize2 size={18} color="var(--primary)" />
+                <span>{isZh ? '关闭窗口与后台托盘' : 'Window Close & System Tray'}</span>
+              </h2>
+              <span className={`xingshu-update-mode-pill${closeBehavior === 'minimize_to_tray' ? ' is-auto' : ''}`}>
+                {closeBehavior === 'minimize_to_tray'
+                  ? (isZh ? '默认缩小到后台' : 'Default: Minimize to tray')
+                  : closeBehavior === 'quit'
+                    ? (isZh ? '直接退出星枢' : 'Default: Exit Hub')
+                    : (isZh ? '每次关闭时询问' : 'Ask every time')}
+              </span>
+            </div>
+            {isTauriRuntime() && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void invoke('hide_main_to_tray').catch(() => {})}
+              >
+                <Minimize2 size={13} />
+                <span>{isZh ? '立即缩小到后台' : 'Hide to Tray Now'}</span>
+              </button>
+            )}
+          </div>
+          <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 }}>
+            {isZh
+              ? '设置点击右上角关闭按钮时的默认行为。缩小到后台后，星枢会驻留在任务栏右下角系统托盘中，左键点击托盘图标可随时恢复主窗口，右键可退出程序。'
+              : 'Choose what happens when clicking the window close button. When minimized to the tray, left-click the tray icon to restore or right-click to exit.'}
+          </p>
+          <div className="lang-card-selector xingshu-close-mode-grid">
+            {([
+              {
+                mode: 'ask' as CloseBehaviorMode,
+                title: isZh ? '每次关闭时询问' : 'Ask every time',
+                desc: isZh
+                  ? '点击关闭时弹出提示，自由选择缩小到后台或直接退出，并支持勾选记住本次选择。'
+                  : 'Show a confirmation prompt when closing to pick tray or exit.',
+              },
+              {
+                mode: 'minimize_to_tray' as CloseBehaviorMode,
+                title: isZh ? '默认缩小到后台（托盘）' : 'Minimize to tray by default',
+                desc: isZh
+                  ? '点击关闭直接隐藏至右下角系统托盘，保持本机网桥、观战与信誉代签持续在线。'
+                  : 'Hide directly to the system tray so bridge and spectator stay online.',
+              },
+              {
+                mode: 'quit' as CloseBehaviorMode,
+                title: isZh ? '直接退出星枢' : 'Exit directly',
+                desc: isZh
+                  ? '点击关闭立即完全退出主程序与后台服务，不驻留系统托盘。'
+                  : 'Quit XingShu Hub completely without staying in the system tray.',
+              },
+            ]).map((opt) => (
+              <button
+                key={opt.mode}
+                type="button"
+                className={`lang-card-btn ${closeBehavior === opt.mode ? 'active' : ''}`}
+                onClick={() => setCloseBehaviorMode(opt.mode)}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                  <span className="lang-card-title">{opt.title}</span>
+                  {closeBehavior === opt.mode && <Check size={16} color="var(--primary)" />}
+                </div>
+                <span className="lang-card-desc">{opt.desc}</span>
+              </button>
+            ))}
+          </div>
+        </section>
         {/* Language Selection Card */}
         <div className="panel">
           <h2 className="panel-title" style={{ marginBottom: 8 }}>

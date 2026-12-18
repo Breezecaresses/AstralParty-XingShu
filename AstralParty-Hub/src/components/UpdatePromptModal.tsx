@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { CheckCircle2, Download, ExternalLink, X } from 'lucide-react';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { UpdateDownloadProgress } from './UpdateDownloadProgress';
 import { allowsAutoInstall } from '../shared/appUpdateCore';
 import { useTranslation } from '../i18n';
@@ -19,25 +18,6 @@ export const UpdatePromptController: React.FC = () => {
   const state = useAppUpdateState();
 
   useEffect(() => appUpdateStore.startBackgroundSync(), []);
-
-  useEffect(() => {
-    if (!state.isDesktopRuntime) return;
-    let unlisten: Promise<() => void> | null = null;
-    try {
-      unlisten = getCurrentWindow().onCloseRequested(event => {
-        const current = appUpdateStore.getSnapshot();
-        if (current.phase === 'applying') {
-          event.preventDefault();
-        } else if (appUpdateStore.canApplyOnExit()) {
-          event.preventDefault();
-          void appUpdateStore.applyUpdate(false, true);
-        }
-      });
-    } catch {
-      return;
-    }
-    return () => { void unlisten?.then(stop => stop()).catch(() => {}); };
-  }, [state.isDesktopRuntime]);
 
   useEffect(() => {
     if (!state.modalOpen) return;

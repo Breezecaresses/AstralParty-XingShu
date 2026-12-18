@@ -60,8 +60,112 @@ use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use tauri::menu::MenuBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
-use tracing::info;
+use tracing::{info, warn};
+
+const MAIN_TRAY_ID: &str = "main-tray";
+static TRAY_QUIT_ACKED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn hide_main_tray(app: &tauri::AppHandle) {
+    if let Some(tray) = app.tray_by_id(MAIN_TRAY_ID) {
+        let _ = tray.set_visible(false);
+    }
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(state) = app.try_state::<SplashState>() {
+        if state.active.load(Ordering::SeqCst) {
+            reveal_main_and_close_splash(app);
+            return;
+        }
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.unminimize();
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+    }
+}
+
+fn perform_clean_exit(app: &tauri::AppHandle) {
+    app_update::note_main_close();
+    if let Some(panel) = app.get_webview_window(module_panel::LABEL) {
+        let _ = panel.close();
+    }
+    hide_main_tray(app);
+    app.exit(0);
+}
+
+fn request_quit_from_tray(app: &tauri::AppHandle) {
+    if app.get_webview_window("main").is_none() {
+        perform_clean_exit(app);
+        return;
+    }
+    TRAY_QUIT_ACKED.store(false, Ordering::SeqCst);
+    let _ = app.emit_to("main", "xingshu:tray-quit-requested", ());
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        if !TRAY_QUIT_ACKED.load(Ordering::SeqCst) {
+            perform_clean_exit(&handle);
+        }
+    });
+}
+
+fn setup_system_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let menu = MenuBuilder::new(app)
+        .text("tray_show", "显示主窗口")
+        .separator()
+        .text("tray_quit", "退出星枢")
+        .build()?;
+    let mut builder = TrayIconBuilder::with_id(MAIN_TRAY_ID)
+        .menu(&menu)
+        .tooltip("星枢启动器 (XingShu Hub)")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "tray_show" => show_main_window(app),
+            "tray_quit" => request_quit_from_tray(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| match event {
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+            | TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } => {
+                show_main_window(tray.app_handle());
+            }
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    let _ = builder.build(app)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_main_to_tray(app: tauri::AppHandle) {
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.hide();
+    }
+}
+
+#[tauri::command]
+fn ack_tray_quit() {
+    TRAY_QUIT_ACKED.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn quit_hub_app(app: tauri::AppHandle) {
+    TRAY_QUIT_ACKED.store(true, Ordering::SeqCst);
+    perform_clean_exit(&app);
+}
 
 use application::{
     CatalogService, DiagnosticService, ExtensionService, GameService, InstallService, PlayerService,
@@ -218,15 +322,12 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("lobby-media", customize::respond_lobby_media)
         .manage(module_panel::ModulePanelTarget::default())
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::CloseRequested { .. })
-                && window.is_visible().unwrap_or(false)
-            {
-                app_update::note_main_close();
-            }
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                app_update::note_main_close();
                 if let Some(panel) = window.app_handle().get_webview_window(module_panel::LABEL) {
                     let _ = panel.close();
                 }
+                hide_main_tray(window.app_handle());
             }
             if window.label() == "splash" && matches!(event, tauri::WindowEvent::Destroyed) {
                 if let Some(state) = window.app_handle().try_state::<SplashState>() {
@@ -425,6 +526,12 @@ pub fn run() {
                 spawn_splash_watchdog(app_handle.clone(), splash_active, splash_gen, 1);
             }
 
+            if !is_update_probe {
+                if let Err(err) = setup_system_tray(app_handle) {
+                    warn!("Failed to initialize system tray icon: {}", err);
+                }
+            }
+
             info!("XingShu Hub state and services successfully registered.");
             Ok(())
         })
@@ -544,6 +651,9 @@ pub fn run() {
             finish_splash_and_show_main,
             get_startup_splash_active,
             replay_startup_splash,
+            hide_main_to_tray,
+            ack_tray_quit,
+            quit_hub_app,
             check_game_process_status,
             launch_game_uri,
             launcher::launcher_check,
@@ -610,5 +720,7 @@ pub fn run() {
 }
 
 }
+#[cfg(feature = "web-ui")]
+pub(crate) use web_host::hide_main_tray;
 #[cfg(feature = "web-ui")]
 pub use web_host::run;

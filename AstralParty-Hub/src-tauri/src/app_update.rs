@@ -83,6 +83,7 @@ pub(crate) fn note_main_close() {
 pub fn confirm_app_update_startup(app: tauri::AppHandle) -> HubResult<()> {
     write_startup_signal("ready")?;
     if close_after_probe() {
+        crate::hide_main_tray(&app);
         app.exit(0);
     }
     Ok(())
@@ -482,6 +483,7 @@ async fn hand_off_update(
     child.0 = None;
     // The child is now waiting for this process to exit. Keep its embedded helper on disk.
     let _ = dir.keep();
+    crate::hide_main_tray(&app);
     app.exit(0);
     Ok(())
 }
