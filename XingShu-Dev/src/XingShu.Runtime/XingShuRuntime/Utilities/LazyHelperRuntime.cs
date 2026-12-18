@@ -24,6 +24,8 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
     private static LazyHelperRuntime _instance;
     private static readonly FieldInfo ActivityPassDictField =
         typeof(ActivityPassLogic).GetField("activityPass", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+    private static readonly PropertyInfo SignInInfoActivityIdProp =
+        typeof(SignInInfoConfigure).GetProperty("ActivityId", BindingFlags.Instance | BindingFlags.Public);
 
     private long _uid;
     private bool _online;
@@ -588,8 +590,8 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
             }
             if (task.sevenDayData != null)
             {
-                int maxDay = Math.Max(7, task.sevenDayData.GetRunningTaskDay());
-                for (int d = 1; d <= maxDay; d++)
+                int unlockedDay = Math.Min(7, task.sevenDayData.SystemProgress);
+                for (int d = 1; d <= unlockedDay; d++)
                 {
                     var list = task.sevenDayData.GetSevenDayTaskByDay(d);
                     if (list == null) continue;
@@ -702,7 +704,69 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
         return true;
     }
 
-    private static List<int> CollectActiveActivityIds(GameLogicManager logic)
+    private static void ResolveComebackIds(out int comebackActId, out int comebackSignInId, out int comebackChestId)
+    {
+        comebackActId = LazyHelperPolicy.DefaultComebackActivityId;
+        comebackSignInId = LazyHelperPolicy.DefaultComebackSignInId;
+        comebackChestId = LazyHelperPolicy.DefaultComebackChestId;
+        try
+        {
+            var dict = StaticConfigure.Comeback?.ParamsDict;
+            if (dict != null && dict.TryGetValue(1, out var cfg) && cfg != null)
+            {
+                if (cfg.ActivityId > 0) comebackActId = cfg.ActivityId;
+                if (cfg.SignInId > 0) comebackSignInId = cfg.SignInId;
+                if (cfg.ChestId > 0) comebackChestId = cfg.ChestId;
+            }
+        }
+        catch { }
+    }
+
+    private static bool IsComebackActivityId(int actId, int comebackActId)
+    {
+        int panelType = 0;
+        try
+        {
+            var infoDict = StaticConfigure.Activity?.InfoDict;
+            if (infoDict != null && infoDict.TryGetValue(actId, out var info) && info != null)
+            {
+                panelType = (int)info.PanelType;
+            }
+        }
+        catch { }
+        return LazyHelperPolicy.IsComebackActivity(actId, panelType, comebackActId);
+    }
+
+    private static bool IsComebackSignInId(SignInLogic signIn, int signInId, int comebackSignInId, int comebackActId)
+    {
+        int infoActId = 0;
+        try
+        {
+            var infoDict = StaticConfigure.SignIn?.InfoDict;
+            if (infoDict != null && infoDict.TryGetValue(signInId, out var info) && info != null && SignInInfoActivityIdProp != null)
+            {
+                object rawActId = SignInInfoActivityIdProp.GetValue(info, null);
+                if (rawActId is int parsedActId) infoActId = parsedActId;
+            }
+        }
+        catch { }
+        if (LazyHelperPolicy.IsComebackSignIn(signInId, infoActId, comebackSignInId, comebackActId))
+        {
+            return true;
+        }
+        if (signIn != null && comebackActId > 0)
+        {
+            try
+            {
+                int mapped = signIn.GetSignInByActivityId(comebackActId);
+                if (mapped > 0 && signInId == mapped) return true;
+            }
+            catch { }
+        }
+        return false;
+    }
+
+    private static List<int> CollectActiveActivityIds(GameLogicManager logic, int comebackActId)
     {
         var ids = new List<int>();
         var seen = new HashSet<int>();
@@ -710,6 +774,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
         {
             foreach (var kv in logic.activity.activityDict)
             {
+                if (IsComebackActivityId(kv.Key, comebackActId)) continue;
                 if (seen.Add(kv.Key)) ids.Add(kv.Key);
             }
         }
@@ -719,6 +784,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
             foreach (var kv in infoDict)
             {
                 if (kv.Value == null) continue;
+                if (LazyHelperPolicy.IsComebackActivity(kv.Key, (int)kv.Value.PanelType, comebackActId)) continue;
                 try
                 {
                     if (logic.activity.AdjustActivity(kv.Value) && seen.Add(kv.Key))
@@ -734,13 +800,16 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
 
     private bool TryDispatchActivityAndSignInClaim(GameLogicManager logic)
     {
-        List<int> activeActIds = CollectActiveActivityIds(logic);
+        ResolveComebackIds(out int cbActId, out int cbSignInId, out _);
+        List<int> activeActIds = CollectActiveActivityIds(logic, cbActId);
 
         var signIn = logic.signIn;
         if (signIn != null)
         {
             int? baseId = signIn.GetSignInID();
-            if (baseId.HasValue && baseId.Value > 0 && signIn.GetCanSignInToday(baseId.Value))
+            if (baseId.HasValue && baseId.Value > 0 &&
+                !IsComebackSignInId(signIn, baseId.Value, cbSignInId, cbActId) &&
+                signIn.CanSignIn(baseId.Value) && signIn.GetCanSignInToday(baseId.Value))
             {
                 string ck = "每日签到#" + baseId.Value;
                 if (!IsCoolingDown(ck))
@@ -752,7 +821,9 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
             for (int i = 0; i < activeActIds.Count; i++)
             {
                 int sid = signIn.GetSignInByActivityId(activeActIds[i]);
-                if (sid > 0 && signIn.GetCanSignInToday(sid))
+                if (sid > 0 &&
+                    !IsComebackSignInId(signIn, sid, cbSignInId, cbActId) &&
+                    signIn.CanSignIn(sid) && signIn.GetCanSignInToday(sid))
                 {
                     string ck = "活动签到#" + sid;
                     if (!IsCoolingDown(ck))
@@ -769,6 +840,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
             for (int i = 0; i < activeActIds.Count; i++)
             {
                 int actId = activeActIds[i];
+                if (IsComebackActivityId(actId, cbActId)) continue;
                 var taskData = logic.activity.GetTaskActivityData(actId);
                 if (taskData?.taskDataDict == null) continue;
                 List<int> visibleIds = null;
@@ -800,41 +872,6 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
             }
         }
 
-        var cb = logic.comeback;
-        var cbData = cb?.Data;
-        if (cb != null && cbData != null && cbData.IsInPeriod() && cbData.ReturnInfo != null)
-        {
-            if (!cbData.ReturnInfo.FreeGiftClaimed && !IsCoolingDown("回归免费礼"))
-            {
-                BeginClaim("回归免费礼", cb.RequestFreeGift());
-                return true;
-            }
-            var rs = cbData.ReturnInfo.SignIn;
-            if (rs != null)
-            {
-                for (int d = 1; d <= rs.UnlockDay; d++)
-                {
-                    if ((rs.FreeClaimedDays == null || !rs.FreeClaimedDays.Contains(d)))
-                    {
-                        string ck = "回归签到#" + d;
-                        if (!IsCoolingDown(ck))
-                        {
-                            BeginClaim(ck, cb.RequestSignInClaim(d, false));
-                            return true;
-                        }
-                    }
-                    if (rs.AdvUnlocked && (rs.AdvClaimedDays == null || !rs.AdvClaimedDays.Contains(d)))
-                    {
-                        string ck = "回归进阶签到#" + d;
-                        if (!IsCoolingDown(ck))
-                        {
-                            BeginClaim(ck, cb.RequestSignInClaim(d, true));
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
         return false;
     }
 
@@ -844,11 +881,13 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
         var itemIds = logic.bag.GetItemsByType(ItemType.Chest);
         if (itemIds == null || itemIds.Count == 0) return false;
 
+        ResolveComebackIds(out _, out _, out int cbChestId);
         var candidates = new List<LazyHelperPolicy.ChestCandidate>(itemIds.Count);
         for (int i = 0; i < itemIds.Count; i++)
         {
             var chest = logic.bag.GetItem<ChestItem>(itemIds[i]);
             if (chest?.config == null || chest.chestConfig == null || chest.count == null) continue;
+            if (LazyHelperPolicy.IsComebackChest(chest.config.Id, cbChestId)) continue;
             string name = "随机箱 #" + chest.config.Id;
             try
             {

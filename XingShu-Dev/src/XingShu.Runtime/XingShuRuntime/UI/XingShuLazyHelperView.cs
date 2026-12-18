@@ -103,7 +103,7 @@ namespace XingShuRuntime.UI
                 v => LazyHelperRuntime.SetSubToggle(LazyHelperPolicy.KeyMail, v), out _mailToggle);
 
             AddFeatureRow(claimCard, "Activities", 184f,
-                "自动完成每日签到、活动任务领奖与回归免费/签到奖励",
+                "自动完成每日签到与常规活动任务领奖（不含回归奖励）",
                 "活动与签到奖励", LazyHelperRuntime.IsActivitiesEnabled,
                 v => LazyHelperRuntime.SetSubToggle(LazyHelperPolicy.KeyActivities, v), out _activitiesToggle);
 

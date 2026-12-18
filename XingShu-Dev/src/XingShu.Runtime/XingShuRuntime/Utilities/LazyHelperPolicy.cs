@@ -20,6 +20,11 @@ internal static class LazyHelperPolicy
     internal const string KeyChests = "CHESTS";
     internal const string KeyActivities = "ACTIVITIES";
 
+    internal const int DefaultComebackActivityId = 699980;
+    internal const int DefaultComebackSignInId = 69998;
+    internal const int DefaultComebackChestId = 91119;
+    internal const int ActivityComebackPanelType = 51; // UIPanelType.ActivityComeback
+
     internal sealed class ChestCandidate
     {
         internal int DefId;
@@ -46,10 +51,48 @@ internal static class LazyHelperPolicy
                ownedCount > 0;
     }
 
+    internal static bool IsComebackActivity(
+        int activityId,
+        int panelTypeValue,
+        int configuredComebackActivityId = 0)
+    {
+        if (panelTypeValue == ActivityComebackPanelType) return true;
+        if (activityId <= 0) return false;
+        if (activityId == DefaultComebackActivityId) return true;
+        return configuredComebackActivityId > 0 && activityId == configuredComebackActivityId;
+    }
+
+    internal static bool IsComebackSignIn(
+        int signInId,
+        int signInActivityId,
+        int configuredComebackSignInId = 0,
+        int configuredComebackActivityId = 0)
+    {
+        if (signInId > 0 &&
+            (signInId == DefaultComebackSignInId ||
+             (configuredComebackSignInId > 0 && signInId == configuredComebackSignInId)))
+        {
+            return true;
+        }
+        if (signInActivityId > 0 && IsComebackActivity(signInActivityId, 0, configuredComebackActivityId))
+        {
+            return true;
+        }
+        return false;
+    }
+
+    internal static bool IsComebackChest(int chestDefId, int configuredComebackChestId = 0)
+    {
+        if (chestDefId <= 0) return false;
+        if (chestDefId == DefaultComebackChestId) return true;
+        return configuredComebackChestId > 0 && chestDefId == configuredComebackChestId;
+    }
+
     internal static bool CanAutoOpenChest(ChestCandidate chest)
     {
         return chest != null &&
                chest.DefId > 0 &&
+               !IsComebackChest(chest.DefId) &&
                CanAutoOpenChest(
                    chest.IsChestType,
                    chest.IsValidItem,

@@ -96,6 +96,23 @@ internal static class LazyHelperPolicyTests
         Check(!LazyHelperPolicy.IsMissionClaimable(finishStatus: false, status: 1, achieveProgress: 0, taskTarget: 1),
             "incomplete MissionData (Status=1, 0/1) is rejected");
 
+        // 5. Comeback rewards / sign-ins / activities / chests are strictly excluded
+        Check(LazyHelperPolicy.IsComebackActivity(699980, 0), "default comeback activity 699980 is excluded");
+        Check(LazyHelperPolicy.IsComebackActivity(123456, 51), "ActivityComeback panel type (51) is excluded");
+        Check(!LazyHelperPolicy.IsComebackActivity(699990, 39), "permanent newbie activity 699990 is allowed");
+        Check(!LazyHelperPolicy.IsComebackActivity(612080, 56), "regular event activity 612080 is allowed");
+        Check(LazyHelperPolicy.IsComebackSignIn(69998, 699980), "comeback sign-in 69998 is excluded");
+        Check(LazyHelperPolicy.IsComebackSignIn(99999, 699980), "sign-in bound to comeback activity 699980 is excluded");
+        Check(!LazyHelperPolicy.IsComebackSignIn(61208, 612080), "regular sign-in 61208 is allowed");
+        Check(!LazyHelperPolicy.IsComebackSignIn(69999, 699990), "permanent newbie sign-in 69999 is allowed");
+        Check(LazyHelperPolicy.IsComebackChest(91119), "comeback gift chest 91119 is excluded");
+        Check(!LazyHelperPolicy.IsComebackChest(91003), "regular random chest 91003 is allowed");
+        var comebackOnlyChests = new List<LazyHelperPolicy.ChestCandidate>
+        {
+            new LazyHelperPolicy.ChestCandidate { DefId = 91119, Name = "回归礼物", IsChestType = true, IsValidItem = true, IsOptional = false, OptionalRewardCount = 0, OwnedCount = 1, UseMax = 99 },
+        };
+        Check(LazyHelperPolicy.NextRandomChest(comebackOnlyChests) == null, "NextRandomChest strictly skips comeback chest 91119");
+
         Console.WriteLine($"LazyHelperPolicyTests: {_checks} checks, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
     }
