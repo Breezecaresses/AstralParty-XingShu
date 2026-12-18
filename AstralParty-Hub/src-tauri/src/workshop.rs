@@ -40,6 +40,40 @@ const FORBIDDEN_ARCHIVE_EXTS: &[&str] = &[
     ".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jse", ".wsf", ".msi", ".msp",
     ".sh", ".scr", ".com", ".pif", ".lnk",
 ];
+const MAX_PLUGIN_ENTRIES: usize = 256;
+const MAX_PLUGIN_UNCOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_SINGLE_PLUGIN_DLL_BYTES: usize = 32 * 1024 * 1024;
+const RESERVED_PLUGIN_DLL_PREFIXES: &[&str] = &[
+    "xingshu.runtime",
+    "xingshu.live2d",
+    "xingshu.spine",
+    "xingshu.dynamic",
+    "astralparty.",
+    "assembly-csharp",
+    "unityengine",
+    "unity.",
+    "system",
+    "mscorlib",
+    "fairygui",
+    "google.",
+    "newtonsoft.",
+    "hybridclr",
+    "dotween",
+    "unitask",
+    "easysave3",
+    "spine-",
+    "cinemachine",
+];
+const ALLOWED_PLUGIN_EXTS: &[&str] = &[
+    ".dll", ".mp3", ".ogg", ".wav", ".m4a", ".flac",
+    ".png", ".jpg", ".jpeg", ".webp",
+    ".json", ".txt", ".ini", ".cfg", ".xml", ".bytes", ".ttf", ".otf", ".md",
+];
+const FORBIDDEN_PLUGIN_EXTS: &[&str] = &[
+    ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jse", ".wsf",
+    ".msi", ".msp", ".sh", ".so", ".dex", ".apk", ".jar",
+    ".scr", ".com", ".pif", ".lnk", ".module",
+];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -359,6 +393,471 @@ pub(crate) struct StagedBundle {
     expected_sha256: String,
     expected_original_sha256: String,
     bytes: Vec<u8>,
+}
+
+struct StagedPluginFile {
+    target_rel: String,
+    expected_sha256: String,
+    bytes: Vec<u8>,
+}
+
+fn is_reserved_plugin_dll(file_name: &str) -> bool {
+    let lower = file_name.to_ascii_lowercase();
+    RESERVED_PLUGIN_DLL_PREFIXES
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+}
+
+fn lower_file_ext(file_name: &str) -> String {
+    match file_name.rfind('.') {
+        Some(pos) if pos + 1 < file_name.len() => file_name[pos..].to_ascii_lowercase(),
+        _ => String::new(),
+    }
+}
+
+fn sanitize_plugin_rel_under_plugins(rel: &str) -> Option<String> {
+    if rel.is_empty() || rel.len() > 200 || rel.contains('\0') || rel.contains(':') || rel.contains('\r') || rel.contains('\n') {
+        return None;
+    }
+    let norm = rel.replace('\\', "/");
+    if norm.starts_with('/') || norm.ends_with('/') {
+        return None;
+    }
+    let parts: Vec<&str> = norm.split('/').collect();
+    if parts.len() < 2 || parts.len() > 4 {
+        return None;
+    }
+    for (i, seg) in parts.iter().enumerate() {
+        if seg.is_empty()
+            || *seg == "."
+            || *seg == ".."
+            || seg.starts_with("._")
+            || seg.eq_ignore_ascii_case("__MACOSX")
+        {
+            return None;
+        }
+        if i == 0
+            && (seg.starts_with('.')
+                || seg.eq_ignore_ascii_case("xingshu")
+                || seg.eq_ignore_ascii_case("disabled-modules"))
+        {
+            return None;
+        }
+    }
+    let leaf = *parts.last()?;
+    let ext = lower_file_ext(leaf);
+    if ext.is_empty()
+        || FORBIDDEN_PLUGIN_EXTS.iter().any(|f| *f == ext)
+        || !ALLOWED_PLUGIN_EXTS.iter().any(|a| *a == ext)
+    {
+        return None;
+    }
+    if ext == ".dll" && (parts.len() != 2 || is_reserved_plugin_dll(leaf)) {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+fn validate_plugin_target(root: &Path, target_rel: &str) -> HubResult<(String, PathBuf)> {
+    let norm = target_rel.trim().replace('\\', "/");
+    let sub = norm
+        .strip_prefix("xingshu/plugins/")
+        .ok_or_else(|| HubError::security_violation("插件目标路径必须位于 xingshu/plugins/ 目录下。"))?;
+    let clean_sub = sanitize_plugin_rel_under_plugins(sub)
+        .ok_or_else(|| HubError::security_violation("插件文件路径不符合安全白名单规范。"))?;
+    let full_rel = format!("xingshu/plugins/{clean_sub}");
+    let abs = confined(root, &full_rel)?;
+    Ok((full_rel, abs))
+}
+
+fn derive_fallback_plugin_folder(dll_segs_list: &[Vec<String>], mod_id: &str) -> String {
+    if let Some(first) = dll_segs_list.first() {
+        if let Some(leaf) = first.last() {
+            let stem = leaf.strip_suffix(".dll").or_else(|| leaf.strip_suffix(".DLL")).unwrap_or(leaf);
+            let mut clean: String = stem
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
+                .collect();
+            while clean.starts_with('.') {
+                clean.remove(0);
+            }
+            if !clean.is_empty() && !clean.eq_ignore_ascii_case("xingshu") {
+                clean.truncate(64);
+                return clean;
+            }
+        }
+    }
+    let mut safe_id: String = mod_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
+        .collect();
+    while safe_id.starts_with('.') {
+        safe_id.remove(0);
+    }
+    if safe_id.is_empty() {
+        "CommunityPlugin".into()
+    } else {
+        safe_id.truncate(64);
+        safe_id
+    }
+}
+
+fn extract_plugin_entries_from_zip(
+    archive_bytes: &[u8],
+    mod_id: &str,
+) -> HubResult<Vec<StagedPluginFile>> {
+    let cursor = std::io::Cursor::new(archive_bytes);
+    let mut zf = zip::ZipArchive::new(cursor)
+        .map_err(|_| HubError::invalid_manifest("下载的模组压缩包已损坏，无法读取。"))?;
+    if zf.is_empty() || zf.len() > MAX_ZIP_ENTRIES {
+        return Err(HubError::security_violation("压缩包文件条目数量异常。"));
+    }
+
+    let mut entries_meta: Vec<(usize, Vec<String>)> = Vec::new();
+    let mut dll_segs_list: Vec<Vec<String>> = Vec::new();
+
+    for idx in 0..zf.len() {
+        let entry = zf
+            .by_index(idx)
+            .map_err(|e| HubError::invalid_manifest(format!("读取压缩包条目失败：{e}")))?;
+        if entry.is_symlink() {
+            return Err(HubError::security_violation("出于安全限制，压缩包禁止包含符号链接。"));
+        }
+        let raw_name = crate::security::archive_guard::decode_zip_entry_name(entry.name_raw())
+            .replace('\\', "/");
+        if entry.is_dir() {
+            if !raw_name.trim_matches('/').is_empty() {
+                let _ = PathGuard::sanitize_relative_path(&raw_name)?;
+            }
+            continue;
+        }
+        let clean = PathGuard::sanitize_relative_path(&raw_name)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let segs: Vec<String> = clean
+            .split('/')
+            .filter(|s| !s.is_empty() && *s != ".")
+            .map(ToOwned::to_owned)
+            .collect();
+        if segs.is_empty()
+            || segs.iter().any(|s| s == ".." || s.eq_ignore_ascii_case("__MACOSX") || s.starts_with("._"))
+        {
+            continue;
+        }
+        if segs
+            .last()
+            .is_some_and(|leaf| lower_file_ext(leaf) == ".dll")
+        {
+            dll_segs_list.push(segs.clone());
+        }
+        entries_meta.push((idx, segs));
+    }
+
+    if dll_segs_list.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    for dsegs in &dll_segs_list {
+        if let Some(leaf) = dsegs.last() {
+            if is_reserved_plugin_dll(leaf) {
+                return Err(HubError::security_violation(format!(
+                    "拦截危险插件：禁止覆盖或伪装核心/系统程序集（{leaf}）。"
+                )));
+            }
+        }
+    }
+
+    let explicit_anchor: Option<usize> = dll_segs_list.iter().find_map(|dsegs| {
+        (0..dsegs.len().saturating_sub(1)).find_map(|i| {
+            if dsegs[i].eq_ignore_ascii_case("xingshu") && dsegs[i + 1].eq_ignore_ascii_case("plugins") {
+                Some(i + 2)
+            } else {
+                None
+            }
+        })
+    });
+
+    let fallback_folder = derive_fallback_plugin_folder(&dll_segs_list, mod_id);
+    let mut dll_folder_prefixes: HashSet<String> = HashSet::new();
+    let mut has_root_dll = false;
+    if explicit_anchor.is_none() {
+        for dsegs in &dll_segs_list {
+            if dsegs.len() == 1 {
+                has_root_dll = true;
+            } else {
+                dll_folder_prefixes.insert(dsegs[..dsegs.len() - 1].join("/").to_ascii_lowercase());
+            }
+        }
+    }
+
+    let mut staged = Vec::new();
+    let mut seen_targets: HashSet<String> = HashSet::new();
+    let mut total_uncompressed: u64 = 0;
+    let mut dll_count: usize = 0;
+
+    for (idx, segs) in entries_meta {
+        let rel_segs: Option<Vec<String>> = if let Some(anchor) = explicit_anchor {
+            if segs.len() > anchor
+                && segs[anchor - 2].eq_ignore_ascii_case("xingshu")
+                && segs[anchor - 1].eq_ignore_ascii_case("plugins")
+            {
+                let sub = &segs[anchor..];
+                if sub.len() == 1 {
+                    Some(vec![fallback_folder.clone(), sub[0].clone()])
+                } else {
+                    Some(sub.to_vec())
+                }
+            } else {
+                None
+            }
+        } else if has_root_dll && dll_folder_prefixes.is_empty() {
+            let mut v = Vec::with_capacity(segs.len() + 1);
+            v.push(fallback_folder.clone());
+            v.extend(segs.iter().cloned());
+            Some(v)
+        } else {
+            let mut matched = None;
+            for end_idx in (1..segs.len()).rev() {
+                let prefix = segs[..end_idx].join("/").to_ascii_lowercase();
+                if dll_folder_prefixes.contains(&prefix) {
+                    matched = Some(segs[end_idx - 1..].to_vec());
+                    break;
+                }
+            }
+            if matched.is_none() && has_root_dll && segs.len() == 1 {
+                matched = Some(vec![fallback_folder.clone(), segs[0].clone()]);
+            }
+            matched
+        };
+
+        let Some(rel_segs) = rel_segs else {
+            continue;
+        };
+
+        let leaf = rel_segs.last().map(String::as_str).unwrap_or("");
+        let ext = lower_file_ext(leaf);
+        if FORBIDDEN_PLUGIN_EXTS.iter().any(|f| *f == ext) {
+            return Err(HubError::security_violation(format!(
+                "安全拦截：社区插件包禁止包含可执行脚本、原生库或官方模块标记（{leaf}）。"
+            )));
+        }
+        if !ALLOWED_PLUGIN_EXTS.iter().any(|a| *a == ext) {
+            return Err(HubError::security_violation(format!(
+                "插件目录包含不支持的文件类型：{leaf}"
+            )));
+        }
+        let sub_rel = sanitize_plugin_rel_under_plugins(&rel_segs.join("/"))
+            .ok_or_else(|| HubError::security_violation(format!("插件路径不符合安全规范：{leaf}")))?;
+        let full_rel = format!("xingshu/plugins/{sub_rel}");
+        if !seen_targets.insert(full_rel.to_ascii_lowercase()) {
+            return Err(HubError::invalid_manifest(format!("插件包包含重复目标文件：{sub_rel}")));
+        }
+        if staged.len() >= MAX_PLUGIN_ENTRIES {
+            return Err(HubError::security_violation("社区插件包内文件数量超出上限。"));
+        }
+
+        let mut entry = zf
+            .by_index(idx)
+            .map_err(|e| HubError::invalid_manifest(format!("读取压缩包条目失败：{e}")))?;
+        let mut data = Vec::new();
+        let limit = if ext == ".dll" {
+            MAX_SINGLE_PLUGIN_DLL_BYTES as u64
+        } else {
+            MAX_PLUGIN_UNCOMPRESSED_BYTES
+        };
+        entry
+            .by_ref()
+            .take(limit + 1)
+            .read_to_end(&mut data)
+            .map_err(|e| HubError::storage_error(e.to_string()))?;
+        if (data.len() as u64) > limit {
+            return Err(HubError::security_violation("插件单文件体积超出安全上限。"));
+        }
+        total_uncompressed = total_uncompressed.saturating_add(data.len() as u64);
+        if total_uncompressed > MAX_PLUGIN_UNCOMPRESSED_BYTES {
+            return Err(HubError::security_violation("插件压缩包解压总大小超出 256MB 安全上限。"));
+        }
+        if ext == ".dll" {
+            if data.len() < 128 || &data[0..2] != b"MZ" {
+                return Err(HubError::security_violation(format!(
+                    "插件 DLL 格式无效（缺少有效 PE/MZ 头）：{leaf}"
+                )));
+            }
+            dll_count += 1;
+        }
+        let digest = sha256_hex(&data);
+        staged.push(StagedPluginFile {
+            target_rel: full_rel,
+            expected_sha256: digest,
+            bytes: data,
+        });
+    }
+
+    if dll_count == 0 {
+        return Err(HubError::invalid_manifest("压缩包中未检测到有效的星枢插件程序集 (.dll)。"));
+    }
+    Ok(staged)
+}
+
+fn collect_active_plugin_owners(root: &Path, exclude_mod_id: &str) -> HubResult<HashMap<String, String>> {
+    let mut owners = HashMap::new();
+    let receipts = confined(root, ".xingshu-mods/workshop-receipts")?;
+    if !receipts.is_dir() {
+        return Ok(owners);
+    }
+    for entry in fs::read_dir(&receipts)
+        .map_err(|e| HubError::storage_error(e.to_string()))?
+        .flatten()
+    {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if id == exclude_mod_id {
+            continue;
+        }
+        if let Ok(Some(rec)) = read_workshop_receipt(root, id) {
+            if rec.install_kind != "plugin_mod" || matches!(rec.phase.as_str(), "restored" | "disabled") {
+                continue;
+            }
+            let label = if rec.name.is_empty() { rec.mod_id.clone() } else { rec.name.clone() };
+            for f in rec.files {
+                owners.entry(target_key(&f.target)).or_insert_with(|| label.clone());
+            }
+        }
+    }
+    Ok(owners)
+}
+
+fn prune_empty_plugin_dirs(root: &Path, target_abs: &Path) {
+    let Ok(plugins_root) = confined(root, "xingshu/plugins") else {
+        return;
+    };
+    let mut cur = target_abs.parent().map(Path::to_path_buf);
+    while let Some(dir) = cur {
+        if dir == plugins_root || !dir.starts_with(&plugins_root) {
+            break;
+        }
+        let is_empty = fs::read_dir(&dir)
+            .map(|mut it| it.next().is_none())
+            .unwrap_or(false);
+        if !is_empty || fs::remove_dir(&dir).is_err() {
+            break;
+        }
+        cur = dir.parent().map(Path::to_path_buf);
+    }
+}
+
+fn remove_plugin_receipt_files(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()> {
+    let other_owners = collect_active_plugin_owners(root, &receipt.mod_id)?;
+    for f in &receipt.files {
+        let (norm_target, target_abs) = validate_plugin_target(root, &f.target)?;
+        if other_owners.contains_key(&target_key(&norm_target)) {
+            continue;
+        }
+        if target_abs.is_file() {
+            let _ = fs::remove_file(&target_abs);
+        }
+        if norm_target.to_ascii_lowercase().ends_with(".dll") {
+            let mut dis_os = target_abs.as_os_str().to_os_string();
+            dis_os.push(".disabled");
+            let dis_path = PathBuf::from(dis_os);
+            if dis_path.is_file() {
+                let _ = fs::remove_file(dis_path);
+            }
+        }
+        prune_empty_plugin_dirs(root, &target_abs);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install_plugin_entries_with_meta(
+    game: &GameInstallation,
+    root: &Path,
+    mod_id: &str,
+    mod_name: &str,
+    version: Option<&str>,
+    archive_sha256: Option<&str>,
+    staged: &[StagedPluginFile],
+    replace_existing: bool,
+) -> HubResult<WorkshopReceipt> {
+    let clean_id = sanitize_mod_id(mod_id)?;
+    if staged.is_empty() {
+        return Err(HubError::invalid_manifest("插件包不含任何可安装文件。"));
+    }
+    game_closed(game)?;
+
+    if let Some(existing) = read_workshop_receipt(root, &clean_id)? {
+        if existing.phase != "restored" {
+            if !replace_existing {
+                return Err(HubError::invalid_manifest("该插件当前已安装，请先在模组页操作或选择更新。"));
+            }
+            if existing.install_kind == "plugin_mod" {
+                remove_plugin_receipt_files(root, &existing)?;
+            }
+        }
+    }
+
+    let owners = collect_active_plugin_owners(root, &clean_id)?;
+    let mut normalized = Vec::with_capacity(staged.len());
+    for entry in staged {
+        let (norm_target, target_abs) = validate_plugin_target(root, &entry.target_rel)?;
+        if let Some(owner) = owners.get(&target_key(&norm_target)) {
+            return Err(HubError::new(
+                "MOD_TARGET_CONFLICT",
+                format!("目标插件文件与已启用的「{owner}」冲突（{norm_target}），请先卸载冲突项。"),
+                "WORKSHOP",
+            )
+            .with_recoverable(true));
+        }
+        normalized.push((entry, norm_target, target_abs));
+    }
+
+    let mut receipt_files = Vec::with_capacity(normalized.len());
+    let mut written_paths: Vec<PathBuf> = Vec::new();
+    for (idx, (entry, norm_target, target_abs)) in normalized.iter().enumerate() {
+        if let Ok(payload_dest) = payload_file_path(root, &clean_id, idx) {
+            atomic_write(&payload_dest, &entry.bytes)?;
+        }
+        if let Err(err) = atomic_write(target_abs, &entry.bytes) {
+            for p in written_paths.iter().rev() {
+                let _ = fs::remove_file(p);
+                prune_empty_plugin_dirs(root, p);
+            }
+            return Err(err);
+        }
+        written_paths.push(target_abs.clone());
+        receipt_files.push(WorkshopReceiptFile {
+            index: idx,
+            target: norm_target.clone(),
+            mod_sha256: entry.expected_sha256.clone(),
+            baseline_sha256: String::new(),
+        });
+    }
+
+    let receipt = WorkshopReceipt {
+        mod_id: clean_id,
+        name: mod_name.to_string(),
+        version: version
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned),
+        install_kind: "plugin_mod".into(),
+        phase: "installed".into(),
+        transaction_id: None,
+        downloaded_path: None,
+        files: receipt_files,
+        archive_sha256: archive_sha256
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_ascii_lowercase()),
+    };
+    save_workshop_receipt(root, &receipt)?;
+    Ok(receipt)
 }
 
 fn net_error(msg: impl Into<String>) -> HubError {
@@ -1606,11 +2105,66 @@ async fn run_workshop_download_and_install(
         });
     }
 
-    if published.install_kind != "external_archive" {
+    if published.install_kind != "external_archive" && published.install_kind != "plugin_mod" {
         return Err(HubError::invalid_manifest("服务器提供了无法识别的模组类型。"));
     }
-    // Generic archives are downloaded as data only.
+
     let replace_existing = request.replace_existing;
+    let plugin_probe = extract_plugin_entries_from_zip(&archive_bytes, mod_id)?;
+    if !plugin_probe.is_empty() || published.install_kind == "plugin_mod" {
+        if plugin_probe.is_empty() {
+            return Err(HubError::invalid_manifest("压缩包中未检测到有效的星枢外部插件 (.dll)。"));
+        }
+        emit_tracked_mod_progress(
+            app,
+            installation_id,
+            task_id,
+            mod_id,
+            "installing",
+            total_bytes,
+            total_bytes,
+            96,
+            if replace_existing {
+                "正在安全更新星枢外部插件至 xingshu/plugins/…"
+            } else {
+                "正在校验并将星枢外部插件安装至 xingshu/plugins/…"
+            },
+        );
+        let root_for_plugin = root.clone();
+        let name = published.name;
+        let published_ver = published.version;
+        let mod_id_owned = mod_id.to_string();
+        let archive_sha = sha256_hex(&archive_bytes);
+        let receipt = tokio::task::spawn_blocking(move || {
+            let _lock = operation_lock(&root_for_plugin)?;
+            install_plugin_entries_with_meta(
+                &game,
+                &root_for_plugin,
+                &mod_id_owned,
+                &name,
+                (!published_ver.is_empty()).then_some(published_ver.as_str()),
+                Some(archive_sha.as_str()),
+                &plugin_probe,
+                replace_existing,
+            )
+        })
+        .await
+        .map_err(|e| HubError::storage_error(e.to_string()))??;
+        let count = receipt.files.len();
+        return Ok(WorkshopInstallResult {
+            mod_id: receipt.mod_id,
+            phase: receipt.phase,
+            message: if replace_existing {
+                format!("已安全更新星枢外部插件（共 {count} 个文件写入 xingshu/plugins/），重启游戏后生效。")
+            } else {
+                format!("已通过安全校验并安装星枢外部插件至 xingshu/plugins/（共 {count} 个文件），需安装星枢核心框架后重启游戏生效。")
+            },
+            downloaded_path: None,
+            transaction_id: None,
+        });
+    }
+
+    // Generic archives are downloaded as data only.
     emit_mod_progress(app, mod_id, "installing", total_bytes, total_bytes, 97, "正在写入缓存压缩包…");
     let _lock = operation_lock(&root)?;
     let zip_path = downloaded_archive_path(&root, mod_id)?;
@@ -1693,6 +2247,13 @@ pub async fn workshop_restore_mod(
             ("bundle_mod", "installed" | "prepared") => {
                 restore_bundle_receipt(&root, &receipt)?;
                 return Ok("已还原安装前备份文件。".into());
+            },
+            ("plugin_mod", "installed" | "prepared") => {
+                remove_plugin_receipt_files(&root, &receipt)?;
+                let payload_dir = confined(&root, &format!(".xingshu-mods/workshop-payloads/{clean_id}"))?;
+                if payload_dir.is_dir() {
+                    let _ = fs::remove_dir_all(payload_dir);
+                }
             },
             _ => return Err(HubError::invalid_manifest("此模组没有可移除的安装记录。")),
         }
@@ -1799,6 +2360,34 @@ pub async fn workshop_toggle_mod(
                     })
                 }).collect::<HubResult<Vec<_>>>()?;
                 mod_resources::set_enabled(&files, enabled)?;
+            },
+            "plugin_mod" => {
+                if enabled {
+                    let owners = collect_active_plugin_owners(&root, &clean_id)?;
+                    for file in &receipt.files {
+                        let (norm_target, _) = validate_plugin_target(&root, &file.target)?;
+                        if let Some(owner) = owners.get(&target_key(&norm_target)) {
+                            return Err(HubError::new(
+                                "MOD_TARGET_CONFLICT",
+                                format!("目标插件文件与已启用的「{owner}」冲突（{norm_target}），请先停用冲突项。"),
+                                "WORKSHOP",
+                            )
+                            .with_recoverable(true));
+                        }
+                    }
+                    for file in &receipt.files {
+                        let (_, target_abs) = validate_plugin_target(&root, &file.target)?;
+                        let payload_abs = payload_file_path(&root, &clean_id, file.index)?;
+                        let bytes = fs::read(&payload_abs)
+                            .map_err(|_| HubError::storage_error("插件离线缓存缺失，请移除后重新下载安装。"))?;
+                        if !sha256_hex(&bytes).eq_ignore_ascii_case(&file.mod_sha256) {
+                            return Err(HubError::security_violation("插件离线缓存校验失败，请重新下载安装。"));
+                        }
+                        atomic_write(&target_abs, &bytes)?;
+                    }
+                } else {
+                    remove_plugin_receipt_files(&root, &receipt)?;
+                }
             },
             _ => return Err(HubError::invalid_manifest("此模组类型不支持启停。")),
         }
@@ -2213,5 +2802,117 @@ mod tests {
         assert!(owners_for_other
             .get(&key)
             .is_some_and(|owner| owner.contains("太刀 日服联动皮")));
+    }
+
+    fn fake_pe_dll(tag: &[u8]) -> Vec<u8> {
+        let mut out = vec![0u8; 256];
+        out[0] = b'M';
+        out[1] = b'Z';
+        let n = tag.len().min(out.len() - 4);
+        out[4..4 + n].copy_from_slice(&tag[..n]);
+        out
+    }
+
+    #[test]
+    fn extracts_installs_updates_and_removes_community_plugin_zip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (game, _, _, _) = fixture_game(tmp.path());
+
+        let dll_v1 = fake_pe_dll(b"LOWHP-V1");
+        let mp3_a = b"ID3-YUAI-DJ".to_vec();
+        let mp3_b = b"ID3-GUANYU".to_vec();
+
+        let mut z1_buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut z1_buf);
+            let opts = zip::write::SimpleFileOptions::default();
+            z.start_file("XingShu.LowHpMusic/XingShu.LowHpMusic.dll", opts).unwrap();
+            z.write_all(&dll_v1).unwrap();
+            z.start_file("XingShu.LowHpMusic/lowhp_yuai_dj.mp3", opts).unwrap();
+            z.write_all(&mp3_a).unwrap();
+            z.start_file("XingShu.LowHpMusic/death_guanyu.mp3", opts).unwrap();
+            z.write_all(&mp3_b).unwrap();
+            z.start_file("安装说明.txt", opts).unwrap();
+            z.write_all(b"readme").unwrap();
+            z.finish().unwrap();
+        }
+
+        let staged = extract_plugin_entries_from_zip(z1_buf.get_ref(), "xingshu.community.lowhp-music").unwrap();
+        assert_eq!(staged.len(), 3);
+        assert!(staged.iter().any(|s| s.target_rel == "xingshu/plugins/XingShu.LowHpMusic/XingShu.LowHpMusic.dll"));
+        assert!(!staged.iter().any(|s| s.target_rel.contains("安装说明")));
+
+        let rec = install_plugin_entries_with_meta(
+            &game,
+            tmp.path(),
+            "xingshu.community.lowhp-music",
+            "半血雨爱DJ",
+            Some("1.0.0"),
+            None,
+            &staged,
+            false,
+        )
+        .unwrap();
+        assert_eq!(rec.install_kind, "plugin_mod");
+        assert_eq!(rec.phase, "installed");
+        let dll_disk = tmp.path().join("xingshu/plugins/XingShu.LowHpMusic/XingShu.LowHpMusic.dll");
+        assert_eq!(fs::read(&dll_disk).unwrap(), dll_v1);
+
+        // Cross-mod conflict must be rejected
+        let conflict = install_plugin_entries_with_meta(
+            &game,
+            tmp.path(),
+            "xingshu.community.other-lowhp",
+            "冲突插件",
+            Some("1.0.0"),
+            None,
+            &staged,
+            false,
+        );
+        assert!(conflict.is_err());
+
+        // Uninstall removes files, .disabled marker, and empty folder
+        fs::write(tmp.path().join("xingshu/plugins/XingShu.LowHpMusic/XingShu.LowHpMusic.dll.disabled"), b"1").unwrap();
+        remove_plugin_receipt_files(tmp.path(), &rec).unwrap();
+        assert!(!dll_disk.exists());
+        assert!(!tmp.path().join("xingshu/plugins/XingShu.LowHpMusic").exists());
+    }
+
+    #[test]
+    fn rejects_reserved_dll_fake_pe_and_forbidden_plugin_extensions() {
+        // 1. Reserved core DLL spoofing
+        let mut spoof = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut spoof);
+            let opts = zip::write::SimpleFileOptions::default();
+            z.start_file("Evil/XingShu.Runtime.dll", opts).unwrap();
+            z.write_all(&fake_pe_dll(b"SPOOF")).unwrap();
+            z.finish().unwrap();
+        }
+        assert!(extract_plugin_entries_from_zip(spoof.get_ref(), "xingshu.evil").is_err());
+
+        // 2. Fake non-MZ DLL
+        let mut fake = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut fake);
+            let opts = zip::write::SimpleFileOptions::default();
+            z.start_file("Demo/Demo.dll", opts).unwrap();
+            z.write_all(&vec![b'X'; 256]).unwrap();
+            z.finish().unwrap();
+        }
+        assert!(extract_plugin_entries_from_zip(fake.get_ref(), "xingshu.fake").is_err());
+
+        // 3. Forbidden companion .ps1 / .module inside plugin folder
+        let mut bad_ext = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut bad_ext);
+            let opts = zip::write::SimpleFileOptions::default();
+            z.start_file("Demo/Demo.dll", opts).unwrap();
+            z.write_all(&fake_pe_dll(b"OK")).unwrap();
+            z.start_file("Demo/xingshu.launcher.hand-monitor.module", opts).unwrap();
+            z.write_all(b"module").unwrap();
+            z.finish().unwrap();
+        }
+        assert!(extract_plugin_entries_from_zip(bad_ext.get_ref(), "xingshu.badext").is_err());
     }
 }

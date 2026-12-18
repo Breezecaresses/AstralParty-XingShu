@@ -56,12 +56,12 @@ import './atelier.css';
 const LAUNCHER_RUNTIME_CDN_BASE =
   'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
 const FALLBACK_DESKTOP_TAG = 'v0.2.10';
-const FALLBACK_ANDROID_TAG = 'v0.2.15';
+const FALLBACK_ANDROID_TAG = 'v0.2.16';
 const FALLBACK_ANDROID_CORE = {
-  runtimeVersion: '1.0.0-android-preview8.83',
+  runtimeVersion: '1.0.0-android-preview8.84',
   gameVersion: '3.3.0',
   resourceVersion: '232',
-  candidateUrl: `${LAUNCHER_RUNTIME_CDN_BASE}/android-preview8.83/candidate.__data`,
+  candidateUrl: `${LAUNCHER_RUNTIME_CDN_BASE}/android-preview8.84/candidate.__data`,
 };
 const SAFE_RELEASE_TAG_RE = /^v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z]+)*$/;
 const DESKTOP_GITHUB_RELEASES_URL =

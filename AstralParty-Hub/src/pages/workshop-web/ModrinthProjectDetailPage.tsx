@@ -2775,10 +2775,18 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                 <span className="mr-side-chip">星枢桌面启动器</span>
                 {(cleanItemPlatforms.some((p) => ['ANDROID_CN', 'PE', 'MOBILE'].includes(p.toUpperCase())) ||
                   versions.some((v) => formatVersionPlatformText(v, zh).isMobile)) &&
-                  (item.installKind === 'xspkg' ? (
+                  (item.installKind === 'xspkg' || item.installKind === 'bundle_mod' ? (
                     <>
                       <span className="mr-side-chip">安卓客户端 (PE)</span>
                       <span className="mr-side-chip">星枢安卓启动器</span>
+                    </>
+                  ) : item.installKind === 'plugin_mod' ||
+                    (item.installKind === 'external_archive' &&
+                      ((item.targetInfo || '').toLowerCase().includes('xingshu/plugins/') ||
+                        (item.targets || []).some((t) => String(t).toLowerCase().startsWith('xingshu/plugins/')))) ? (
+                    <>
+                      <span className="mr-side-chip">安卓客户端 (PE)</span>
+                      <span className="mr-side-chip">星枢安卓启动器（外部插件）</span>
                     </>
                   ) : (
                     <span className="mr-side-chip">手机端 / PE (modimg)</span>

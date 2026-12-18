@@ -185,6 +185,8 @@ export function installKindLabel(kind: string): string {
       return '独立 Mod · 免框架';
     case 'bundle_mod':
       return 'Bundle 替换';
+    case 'plugin_mod':
+      return '星枢插件 (.dll)';
     case 'external_archive':
       return '外部整包';
     default:
