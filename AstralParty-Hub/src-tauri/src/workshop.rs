@@ -137,6 +137,16 @@ async fn published_mod(client: &reqwest::Client, id: &str) -> HubResult<Publishe
     Ok(published.item)
 }
 
+fn matches_hosted_mod_download_url(actual: Option<&str>, expected_path: &str) -> bool {
+    let Some(raw) = actual else { return false };
+    if raw == expected_path {
+        return true;
+    }
+    raw.strip_prefix(expected_path)
+        .and_then(|rest| rest.strip_prefix("?h="))
+        .is_some_and(|tag| (4..=64).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 pub(crate) async fn official_module_archive_with_progress<F>(
     id: &str,
     on_progress: F,
@@ -147,7 +157,7 @@ where
     let client = remote_content::client()?;
     let published = published_mod(&client, id).await?;
     let path = format!("/api/workshop/mods/{id}/download");
-    if published.install_kind != "xspkg" || published.download_url.as_deref() != Some(&path) {
+    if published.install_kind != "xspkg" || !matches_hosted_mod_download_url(published.download_url.as_deref(), &path) {
         return Err(HubError::invalid_manifest("该官方模块的服务器发布清单不完整。"));
     }
     remote_content::verified_with_progress(
@@ -1948,7 +1958,7 @@ async fn run_workshop_download_and_install(
 
     // Path 2: Single downloadable package archive (.xspkg or .zip).
     let path = format!("/api/workshop/mods/{mod_id}/download");
-    if published.download_url.as_deref() != Some(&path) {
+    if !matches_hosted_mod_download_url(published.download_url.as_deref(), &path) {
         return Err(HubError::invalid_manifest("该条目没有星枢服务器托管包。"));
     }
     let total_bytes = published.size_bytes;
@@ -2914,5 +2924,28 @@ mod tests {
             z.finish().unwrap();
         }
         assert!(extract_plugin_entries_from_zip(bad_ext.get_ref(), "xingshu.badext").is_err());
+    }
+
+    #[test]
+    fn hosted_mod_download_url_accepts_canonical_and_cache_bust_hash_only() {
+        let expected = "/api/workshop/mods/xingshu.community.lowhp-music/download";
+        assert!(matches_hosted_mod_download_url(Some(expected), expected));
+        assert!(matches_hosted_mod_download_url(
+            Some("/api/workshop/mods/xingshu.community.lowhp-music/download?h=2f3813a6343c"),
+            expected
+        ));
+        assert!(!matches_hosted_mod_download_url(None, expected));
+        assert!(!matches_hosted_mod_download_url(
+            Some("https://evil.example/api/workshop/mods/xingshu.community.lowhp-music/download"),
+            expected
+        ));
+        assert!(!matches_hosted_mod_download_url(
+            Some("/api/workshop/mods/xingshu.community.lowhp-music/download?h=nothex!"),
+            expected
+        ));
+        assert!(!matches_hosted_mod_download_url(
+            Some("/api/workshop/mods/xingshu.community.lowhp-music/download?h=2f3813a6343c&extra=1"),
+            expected
+        ));
     }
 }
