@@ -870,7 +870,8 @@ impl ModuleDefinition {
     fn package_id(&self) -> String { format!("xingshu.launcher.{}", self.id) }
     fn module_path(&self) -> String { format!("xingshu/plugins/{}.module", self.package_id()) }
     fn disabled_module_path(&self) -> String { format!(".xingshu-mods/disabled-modules/{}.module", self.package_id()) }
-    fn payload(&self) -> String { format!("xingshu-module-v1:{}\n", self.id) }
+    fn expected_token(&self) -> String { format!("xingshu-module-v1:{}", self.id) }
+    fn payload(&self) -> String { format!("{}\n", self.expected_token()) }
 
     fn paths(&self, root: &Path) -> HubResult<(PathBuf, PathBuf)> {
         let active = crate::install::engine::InstallEngine::resolve_logical_target(root, &self.module_path())?;
@@ -883,18 +884,60 @@ impl ModuleDefinition {
         Ok((active, disabled))
     }
 
+    fn matches_marker_text(&self, text: &str) -> bool {
+        let normalized = text
+            .strip_prefix('\u{feff}')
+            .unwrap_or(text)
+            .trim_end_matches(&['\r', '\n'][..]);
+        normalized == self.expected_token()
+    }
+
     fn matches_file(&self, path: &Path) -> bool {
-        let expected = self.payload();
-        std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == expected.len() as u64)
-            && std::fs::read_to_string(path).is_ok_and(|text| text == expected)
+        // Tolerate UTF-8 BOM and Windows CRLF (\r\n) alongside canonical LF (\n)
+        // to stay aligned with in-game LauncherModules.cs, while strictly rejecting
+        // symlinks, directories, oversized files, and tampered content.
+        std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() <= 256)
+            && std::fs::read_to_string(path).is_ok_and(|text| self.matches_marker_text(&text))
     }
 
     fn verify_marker_if_present(&self, path: &Path) -> HubResult<()> {
-        if path.exists() && !self.matches_file(path) {
-            return Err(error("MOD_VERIFY", "模块文件与官方清单不一致，已停止操作。"));
+        if (path.exists() || std::fs::symlink_metadata(path).is_ok()) && !self.matches_file(path) {
+            return Err(error(
+                "MOD_VERIFY",
+                format!(
+                    "模块文件「{} ({}.module)」与官方清单不一致，已停止操作。",
+                    self.name,
+                    self.package_id()
+                ),
+            ));
         }
         Ok(())
     }
+
+    fn normalize_marker_if_matched(&self, path: &Path) -> HubResult<()> {
+        if !self.matches_file(path) {
+            return Ok(());
+        }
+        let expected = self.payload();
+        let needs_rewrite = std::fs::symlink_metadata(path)
+            .map(|m| m.len() != expected.len() as u64)
+            .unwrap_or(true)
+            || std::fs::read(path).map(|bytes| bytes != expected.as_bytes()).unwrap_or(true);
+        if needs_rewrite {
+            std::fs::write(path, expected.as_bytes())
+                .map_err(|e| error("MOD_VERIFY", format!("无法规范化官方模块标记文件：{e}")))?;
+        }
+        Ok(())
+    }
+}
+
+fn verify_official_markers_in_root(root: &Path, modules: &[ModuleDefinition]) -> HubResult<()> {
+    for module in modules {
+        let (active, disabled) = module.paths(root)?;
+        module.verify_marker_if_present(&active)?;
+        module.verify_marker_if_present(&disabled)?;
+    }
+    Ok(())
 }
 
 fn embedded_modules() -> HubResult<Vec<ModuleDefinition>> {
@@ -1025,10 +1068,11 @@ pub async fn launcher_mods(installation_id: Option<String>, center: State<'_, Ex
                 .and_then(|(root, _)| definition.paths(root).ok())
                 .map(|(active, disabled)| (definition.matches_file(&active), definition.matches_file(&disabled)))
                 .unwrap_or_default();
-            let managed = if let Some(game) = &game {
+            let has_db_record = if let Some(game) = &game {
                 let id = extension_center::scoped_package_id(&definition.package_id(), game);
                 !repo.get_installed_files_by_package(&id)?.is_empty()
             } else { false };
+            let managed = has_db_record || active || is_disabled;
             Ok(LauncherModRow {
                 definition,
                 installed: active || is_disabled,
@@ -1170,9 +1214,11 @@ fn install_official_module_sync(
             return Err(error("MOD_DISABLED", "该模块已停用，可直接使用开关恢复。"));
         }
         if target.is_file() {
+            module.normalize_marker_if_matched(&target)?;
             let _ = std::fs::remove_file(&disabled_target);
             return Ok("skipped");
         }
+        module.normalize_marker_if_matched(&disabled_target)?;
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| error("MOD_TOGGLE", e.to_string()))?;
         }
@@ -1180,7 +1226,9 @@ fn install_official_module_sync(
         return Ok("enabled");
     }
 
-    if target.is_file() && !records.is_empty() {
+    if target.is_file() {
+        // verify_marker_if_present already proved this is an authentic official marker.
+        module.normalize_marker_if_matched(&target)?;
         return Ok("skipped");
     }
     if target.exists() && records.is_empty() {
@@ -1211,6 +1259,59 @@ fn install_official_module_sync(
     Ok("installed")
 }
 
+fn uninstall_official_module_in_locked_root(
+    db: &crate::storage::database::Database,
+    root: &Path,
+    exe: &Path,
+    game: &GameInstallation,
+    module: &ModuleDefinition,
+    allow_unmanaged_verified: bool,
+) -> HubResult<bool> {
+    ProcessGate::check_target(exe)?;
+    let id = module.package_id();
+    let scoped = extension_center::scoped_package_id(&id, game);
+    let (target, disabled_target) = module.paths(root)?;
+    let repo = crate::storage::repositories::ExtensionRepository::new(db.clone());
+    let records = repo.get_installed_files_by_package(&scoped)?;
+    module.verify_marker_if_present(&target)?;
+    module.verify_marker_if_present(&disabled_target)?;
+
+    if records.is_empty() && !target.exists() && !disabled_target.exists() {
+        return Ok(false);
+    }
+
+    // Self-heal valid CRLF / UTF-8 BOM markers to canonical LF before ExtensionService
+    // checks raw file SHA-256 against installed_files.
+    module.normalize_marker_if_matched(&target)?;
+
+    let expected = crate::security::hash::compute_sha256_bytes(module.payload().as_bytes());
+    let record_valid = records.len() == 1
+        && same_executable(Path::new(&records[0].target_path), &target)
+        && records[0].installed_sha256 == expected;
+    if !record_valid {
+        if allow_unmanaged_verified {
+            if target.is_file() {
+                std::fs::remove_file(&target).map_err(|e| error("MOD_INSTALL", e.to_string()))?;
+            }
+            if disabled_target.is_file() {
+                std::fs::remove_file(&disabled_target).map_err(|e| error("MOD_INSTALL", e.to_string()))?;
+            }
+            if !records.is_empty() {
+                let _ = repo.delete_installed_files_by_package(&scoped);
+                let _ = repo.delete_mod(&scoped);
+            }
+            return Ok(true);
+        }
+        return Err(error("MOD_RECORD", "此模组没有匹配的安装记录。"));
+    }
+
+    crate::application::ExtensionService::new(db.clone()).uninstall_extension(&scoped, false, exe)?;
+    if disabled_target.is_file() {
+        std::fs::remove_file(&disabled_target).map_err(|e| error("MOD_INSTALL", e.to_string()))?;
+    }
+    Ok(true)
+}
+
 fn uninstall_official_module_sync(
     db: &crate::storage::database::Database,
     game: &GameInstallation,
@@ -1219,41 +1320,7 @@ fn uninstall_official_module_sync(
 ) -> HubResult<bool> {
     let (root, exe) = canonical_game(game)?;
     let _lock = crate::workshop::operation_lock(&root)?;
-    ProcessGate::check_target(&exe)?;
-    let id = module.package_id();
-    let scoped = extension_center::scoped_package_id(&id, game);
-    let (target, disabled_target) = module.paths(&root)?;
-    let records = crate::storage::repositories::ExtensionRepository::new(db.clone())
-        .get_installed_files_by_package(&scoped)?;
-    module.verify_marker_if_present(&target)?;
-    module.verify_marker_if_present(&disabled_target)?;
-
-    if records.is_empty() && !target.exists() && !disabled_target.exists() {
-        return Ok(false);
-    }
-
-    let expected = crate::security::hash::compute_sha256_bytes(module.payload().as_bytes());
-    let record_valid = records.len() == 1
-        && same_executable(Path::new(&records[0].target_path), &target)
-        && records[0].installed_sha256 == expected;
-    if !record_valid {
-        if allow_unmanaged_verified && records.is_empty() {
-            if target.is_file() {
-                std::fs::remove_file(&target).map_err(|e| error("MOD_INSTALL", e.to_string()))?;
-            }
-            if disabled_target.is_file() {
-                std::fs::remove_file(&disabled_target).map_err(|e| error("MOD_INSTALL", e.to_string()))?;
-            }
-            return Ok(true);
-        }
-        return Err(error("MOD_RECORD", "此模组没有匹配的安装记录。"));
-    }
-
-    crate::application::ExtensionService::new(db.clone()).uninstall_extension(&scoped, false, &exe)?;
-    if disabled_target.is_file() {
-        std::fs::remove_file(&disabled_target).map_err(|e| error("MOD_INSTALL", e.to_string()))?;
-    }
-    Ok(true)
+    uninstall_official_module_in_locked_root(db, &root, &exe, game, module, allow_unmanaged_verified)
 }
 
 #[tauri::command]
@@ -1297,7 +1364,7 @@ pub async fn launcher_change_mod(installation_id: String, mod_id: String, instal
     let pkg_id_for_end = pkg_id.clone();
     let res = tauri::async_runtime::spawn_blocking(move || -> HubResult<()> {
         if !install {
-            let _ = uninstall_official_module_sync(&db, &game, &module, false)?;
+            let _ = uninstall_official_module_sync(&db, &game, &module, true)?;
             return Ok(());
         }
         let archive = archive.ok_or_else(|| error("MOD_INSTALL", "官方模块未下载。"))?;
@@ -1327,6 +1394,7 @@ fn toggle_module_sync(
     let (source, target) = if enabled { (disabled, active) } else { (active, disabled) };
     let next_state = if enabled { "enabled" } else { "disabled" };
     if target.is_file() {
+        module.normalize_marker_if_matched(&target)?;
         if source.is_file() {
             std::fs::remove_file(source).map_err(|e| error("MOD_TOGGLE", e.to_string()))?;
         }
@@ -1335,6 +1403,7 @@ fn toggle_module_sync(
     if !source.is_file() {
         return Err(error("MOD_NOT_INSTALLED", "未找到此模块的本地文件，请先安装。"));
     }
+    module.normalize_marker_if_matched(&source)?;
     let parent = target.parent().ok_or_else(|| error("MOD_PATH", "无效的模块路径。"))?;
     std::fs::create_dir_all(parent).map_err(|e| error("MOD_TOGGLE", e.to_string()))?;
     std::fs::rename(source, target).map_err(|e| error("MOD_TOGGLE", e.to_string()))?;
@@ -1425,6 +1494,16 @@ pub async fn launcher_install_all_official_mods(
     }
 
     let all_modules = modules_from_bundle(&bundle)?;
+    let game_preflight = game.clone();
+    let mods_preflight = all_modules.clone();
+    tauri::async_runtime::spawn_blocking(move || -> HubResult<()> {
+        let (root, exe) = canonical_game(&game_preflight)?;
+        ProcessGate::check_target(&exe)?;
+        verify_official_markers_in_root(&root, &mods_preflight)
+    })
+    .await
+    .map_err(|_| error("MOD_INSTALL", "模组环境预检未完成。"))??;
+
     let include_native = !all_modules
         .iter()
         .any(|m| m.id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID);
@@ -1556,14 +1635,28 @@ pub async fn launcher_uninstall_all_official_mods(
     let game = extension_center::get_game(&db, &installation_id)?;
     let bundle = resolve_core_manifest(false).await?;
     let all_modules = modules_from_bundle(&bundle)?;
+    let game_preflight = game.clone();
+    let mods_preflight = all_modules.clone();
+    tauri::async_runtime::spawn_blocking(move || -> HubResult<()> {
+        let (root, exe) = canonical_game(&game_preflight)?;
+        ProcessGate::check_target(&exe)?;
+        verify_official_markers_in_root(&root, &mods_preflight)
+    })
+    .await
+    .map_err(|_| error("MOD_INSTALL", "模组环境预检未完成。"))??;
+
     let include_native = !all_modules
         .iter()
         .any(|m| m.id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID);
     let total_count = all_modules.len() + usize::from(include_native);
 
     let (removed_count, skipped_count) = tauri::async_runtime::spawn_blocking(move || -> HubResult<(usize, usize)> {
-        let (_, exe) = canonical_game(&game)?;
+        let (root, exe) = canonical_game(&game)?;
+        let _lock = crate::workshop::operation_lock(&root)?;
         ProcessGate::check_target(&exe)?;
+        // Pre-verify every official marker before removing anything so an unexpected
+        // or tampered file never leaves a half-uninstalled state.
+        verify_official_markers_in_root(&root, &all_modules)?;
         let mut removed = 0usize;
         let mut skipped = 0usize;
         for (idx, module) in all_modules.into_iter().enumerate() {
@@ -1578,7 +1671,7 @@ pub async fn launcher_uninstall_all_official_mods(
                 pct,
                 format!("正在卸载 ({ordinal}/{total_count})：{}", module.name),
             );
-            if uninstall_official_module_sync(&db, &game, &module, true)? {
+            if uninstall_official_module_in_locked_root(&db, &root, &exe, &game, &module, true)? {
                 removed += 1;
             } else {
                 skipped += 1;
@@ -2120,5 +2213,136 @@ mod tests {
         let (adopted, remote_won) = prefer_newer_core_manifest(newer_remote, embedded);
         assert!(remote_won);
         assert_eq!(adopted.release.runtime_version, "1.0.0-game-ui-r8.99");
+    }
+
+    #[test]
+    fn module_marker_tolerates_crlf_and_bom_while_rejecting_tampering() {
+        let dir = tempfile::tempdir().unwrap();
+        let module = ModuleDefinition {
+            id: "party-detector".to_string(),
+            name: "组队开黑查询".to_string(),
+            description: "测试".to_string(),
+        };
+        let path = dir.path().join("xingshu.launcher.party-detector.module");
+
+        // Canonical LF, Windows CRLF, UTF-8 BOM + CRLF, and bare token are all accepted.
+        for valid in [
+            "xingshu-module-v1:party-detector\n".as_bytes(),
+            "xingshu-module-v1:party-detector\r\n".as_bytes(),
+            "\u{feff}xingshu-module-v1:party-detector\r\n".as_bytes(),
+            "xingshu-module-v1:party-detector".as_bytes(),
+        ] {
+            std::fs::write(&path, valid).unwrap();
+            assert!(module.matches_file(&path));
+            module.verify_marker_if_present(&path).unwrap();
+        }
+
+        // Wrong module ID, arbitrary content, and oversized content must be rejected with module details.
+        for invalid in [
+            b"xingshu-module-v1:hand-monitor\n".to_vec(),
+            b"tampered-file\n".to_vec(),
+            format!("xingshu-module-v1:party-detector\n{}", " ".repeat(300)).into_bytes(),
+        ] {
+            std::fs::write(&path, &invalid).unwrap();
+            assert!(!module.matches_file(&path));
+            let err = module.verify_marker_if_present(&path).unwrap_err();
+            assert_eq!(err.code, "MOD_VERIFY");
+            assert!(err.message.contains("组队开黑查询"));
+            assert!(err.message.contains("xingshu.launcher.party-detector.module"));
+        }
+
+        // Directory at marker path must also be rejected.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(!module.matches_file(&path));
+        assert_eq!(module.verify_marker_if_present(&path).unwrap_err().code, "MOD_VERIFY");
+    }
+
+    #[test]
+    fn uninstall_and_toggle_handle_crlf_tracked_and_unmanaged_official_markers() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("AstralParty_CN.exe");
+        std::fs::write(&exe, b"stub-exe").unwrap();
+        std::fs::write(dir.path().join("GameAssembly.dll"), b"stub-ga").unwrap();
+        std::fs::create_dir_all(dir.path().join("AstralParty_CN_Data")).unwrap();
+        let backup_root = dir.path().join("backups");
+        let db = crate::storage::database::Database::in_memory().unwrap();
+        let game = GameInstallation {
+            id: "inst-test".to_string(),
+            platform: "STEAM_CN".to_string(),
+            platform_app_id: None,
+            install_path: dir.path().to_string_lossy().to_string(),
+            executable_path: Some(exe.to_string_lossy().to_string()),
+            detected_build_id: None,
+            detected_version: None,
+            detection_method: "TEST".to_string(),
+            is_valid: true,
+            is_primary: true,
+            last_verified_at: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        };
+
+        // 1) DB-tracked module rewritten externally with Windows CRLF -> toggle normalizes and uninstall cleans both file & DB.
+        let tracked = ModuleDefinition {
+            id: "hand-monitor".to_string(),
+            name: "手牌监视".to_string(),
+            description: "测试".to_string(),
+        };
+        let archive = build_official_module_xspkg(&tracked).unwrap();
+        assert_eq!(
+            install_official_module_sync(&db, &backup_root, &game, &tracked, archive, false).unwrap(),
+            "installed"
+        );
+        let (active_tracked, disabled_tracked) = tracked.paths(dir.path()).unwrap();
+        std::fs::write(&active_tracked, b"xingshu-module-v1:hand-monitor\r\n").unwrap();
+        assert_eq!(toggle_module_sync(&game, &tracked, false).unwrap(), "disabled");
+        assert_eq!(std::fs::read(&disabled_tracked).unwrap(), tracked.payload().as_bytes());
+        assert_eq!(toggle_module_sync(&game, &tracked, true).unwrap(), "enabled");
+        // Rewrite active marker with UTF-8 BOM + CRLF right before uninstalling DB-tracked module.
+        std::fs::write(&active_tracked, "\u{feff}xingshu-module-v1:hand-monitor\r\n".as_bytes()).unwrap();
+        assert!(uninstall_official_module_sync(&db, &game, &tracked, true).unwrap());
+        assert!(!active_tracked.exists());
+        assert!(!disabled_tracked.exists());
+        let scoped = extension_center::scoped_package_id(&tracked.package_id(), &game);
+        let repo = crate::storage::repositories::ExtensionRepository::new(db.clone());
+        assert!(repo.get_installed_files_by_package(&scoped).unwrap().is_empty());
+
+        // 2) Unmanaged verified module (e.g. runtime-migrated with CRLF) -> uninstall succeeds cleanly.
+        let unmanaged = ModuleDefinition {
+            id: "party-detector".to_string(),
+            name: "组队开黑查询".to_string(),
+            description: "测试".to_string(),
+        };
+        let (active_unmanaged, _) = unmanaged.paths(dir.path()).unwrap();
+        std::fs::create_dir_all(active_unmanaged.parent().unwrap()).unwrap();
+        std::fs::write(&active_unmanaged, b"xingshu-module-v1:party-detector\r\n").unwrap();
+        assert!(uninstall_official_module_sync(&db, &game, &unmanaged, true).unwrap());
+        assert!(!active_unmanaged.exists());
+    }
+
+    #[test]
+    fn preflight_marker_verification_blocks_tampered_batch_before_deleting_anything() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = vec![
+            ModuleDefinition { id: "hand-monitor".into(), name: "手牌监视".into(), description: "".into() },
+            ModuleDefinition { id: "party-detector".into(), name: "组队开黑查询".into(), description: "".into() },
+            ModuleDefinition { id: "lazy-helper".into(), name: "懒人助手".into(), description: "".into() },
+        ];
+        let (p0, _) = mods[0].paths(dir.path()).unwrap();
+        let (p1, _) = mods[1].paths(dir.path()).unwrap();
+        let (p2, _) = mods[2].paths(dir.path()).unwrap();
+        std::fs::create_dir_all(p0.parent().unwrap()).unwrap();
+        std::fs::write(&p0, b"xingshu-module-v1:hand-monitor\n").unwrap();
+        std::fs::write(&p1, b"not-an-official-marker\n").unwrap();
+        std::fs::write(&p2, b"xingshu-module-v1:lazy-helper\r\n").unwrap();
+
+        let err = verify_official_markers_in_root(dir.path(), &mods).unwrap_err();
+        assert_eq!(err.code, "MOD_VERIFY");
+        assert!(err.message.contains("party-detector"));
+        // None of the sibling markers were touched.
+        assert!(p0.is_file());
+        assert!(p1.is_file());
+        assert!(p2.is_file());
     }
 }

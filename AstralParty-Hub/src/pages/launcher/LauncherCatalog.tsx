@@ -1491,13 +1491,13 @@ export function LauncherMods() {
           ? `已完成一键安装（共 ${res.totalCount} 项官方功能：新增 ${res.installedCount} · 启用 ${res.enabledCount} · 原已开启 ${res.skippedCount}${res.coreInstalled ? ' · 含核心插件' : ''}${touched === 0 ? '，全部均已处于开启状态' : ''}）。`
           : `Installed/enabled all ${res.totalCount} official modules.`,
       });
-      setRevision((v) => v + 1);
     } catch (issue) {
       setNotice({ kind: 'error', text: errorMessage(issue) });
     } finally {
       busyRef.current = false;
       setPendingKey('');
       setInstallProgress(null);
+      setRevision((v) => v + 1);
     }
   };
 
@@ -1527,13 +1527,13 @@ export function LauncherMods() {
           ? `已卸载 ${res.removedCount} 项官方功能模组；如需还原纯净原版客户端，可点击上方核心插件「卸载并还原原版」。`
           : `Removed ${res.removedCount} official modules.`,
       });
-      setRevision((v) => v + 1);
     } catch (issue) {
       setNotice({ kind: 'error', text: errorMessage(issue) });
     } finally {
       busyRef.current = false;
       setPendingKey('');
       setInstallProgress(null);
+      setRevision((v) => v + 1);
     }
   };
 
