@@ -56,6 +56,11 @@ const KNOWN_ANDROID_CHANNELS: &[KnownAndroidChannel] = &[
         platform: "TAPTAP",
     },
     KnownAndroidChannel {
+        package_name: "com.feimo.jxpd",
+        label: "TapTap / 官服",
+        platform: "TAPTAP",
+    },
+    KnownAndroidChannel {
         package_name: "com.feimo.astralparty.bilibili",
         label: "哔哩哔哩（新版）",
         platform: "BILIBILI",
@@ -66,12 +71,47 @@ const KNOWN_ANDROID_CHANNELS: &[KnownAndroidChannel] = &[
         platform: "BILIBILI",
     },
     KnownAndroidChannel {
+        package_name: "com.jxpd.feimo.huawei",
+        label: "华为 / 鸿蒙渠道",
+        platform: "HUAWEI",
+    },
+    KnownAndroidChannel {
+        package_name: "com.feimo.jxpd.huawei",
+        label: "华为 / 鸿蒙渠道",
+        platform: "HUAWEI",
+    },
+    KnownAndroidChannel {
+        package_name: "com.feimo.astralparty.huawei",
+        label: "华为 / 鸿蒙渠道",
+        platform: "HUAWEI",
+    },
+    KnownAndroidChannel {
+        package_name: "com.feimo.jxpd.honor",
+        label: "荣耀渠道",
+        platform: "HONOR",
+    },
+    KnownAndroidChannel {
+        package_name: "com.jxpd.feimo.honor",
+        label: "荣耀渠道",
+        platform: "HONOR",
+    },
+    KnownAndroidChannel {
         package_name: "com.feimo.jxpd.mi",
         label: "小米渠道",
         platform: "XIAOMI",
     },
     KnownAndroidChannel {
+        package_name: "com.jxpd.feimo.mi",
+        label: "小米渠道",
+        platform: "XIAOMI",
+    },
+    KnownAndroidChannel {
         package_name: "com.feimo.jxpd.vivo",
+        label: "vivo 渠道",
+        platform: "VIVO",
+    },
+    KnownAndroidChannel {
+        package_name: "com.jxpd.feimo.vivo",
         label: "vivo 渠道",
         platform: "VIVO",
     },
@@ -1852,6 +1892,12 @@ mod tests {
     #[test]
     fn validates_android_package_and_relative_paths_strictly() {
         assert!(validate_android_package(Some("com.feimo.astralparty")).is_ok());
+        assert_eq!(
+            validate_android_package(Some("com.jxpd.feimo.huawei"))
+                .unwrap()
+                .platform,
+            "HUAWEI"
+        );
         assert!(validate_android_package(Some("com.feimo.astralparty;rm -rf /")).is_err());
         assert!(validate_android_relative_path(
             "com.unity.addressables/AssetBundles/4da1f23c112208b0f8df2a1327b4e4ce/17e1b6d405394b39e7d2b37c32e33ba5/__data"
