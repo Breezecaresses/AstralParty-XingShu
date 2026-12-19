@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { ExternalLink, LogOut, QrCode, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ExternalLink, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { CloudLoginControls, type CloudPanel } from '../pages/account/CloudLoginControls';
 import { RichGameName } from './common/RichGameName';
 import { deriveQqAuthorizedBanner } from '../pages/account/cloudLoginStatus';
 import {
@@ -7,6 +8,8 @@ import {
   logoutWebCloud,
   pollWebCloudLogin,
   refreshWebCloudState,
+  retryWebCloudPersistence,
+  setWebCloudRememberLogin,
   startWebCloudLogin,
   subscribeWebCloud,
   syncWebCloudLibrary,
@@ -14,7 +17,7 @@ import {
 } from '../shared/webCloudClient';
 import { openExternalUrl } from '../shared/runtime';
 
-export const WebCloudLoginCard: React.FC<{ isZh: boolean }> = ({ isZh }) => {
+export const WebCloudLoginCard: React.FC<{ isZh: boolean; panel?: CloudPanel }> = ({ isZh, panel }) => {
   const cloud = useSyncExternalStore(subscribeWebCloud, getWebCloudSnapshot, getWebCloudSnapshot);
   const [grant, setGrant] = useState<WebCloudGrant | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -22,29 +25,61 @@ export const WebCloudLoginCard: React.FC<{ isZh: boolean }> = ({ isZh }) => {
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState('');
-
-  useEffect(() => {
-    void refreshWebCloudState();
+  const login = useRef<AbortController | null>(null);
+  const [remember, setRemember] = useState(true);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const standalone = !panel;
+  const close = useCallback(() => {
+    login.current?.abort();
+    setGrant(null);
+    setModalOpen(false);
+    setStage('idle');
+    setBusy(false);
   }, []);
 
   useEffect(() => {
-    if (!modalOpen || !grant) return;
+    // Both profile and bindings already check the cloud identity. Do not fetch
+    // the whole library on the bindings tab, or before verifying the profile.
+    if (standalone) void refreshWebCloudState();
+    return () => login.current?.abort();
+  }, [standalone]);
+
+  useEffect(() => {
+    const node = dialog.current;
+    if (!node || !modalOpen) return;
+    node.showModal();
+    return () => node.close();
+  }, [modalOpen]);
+
+  useEffect(() => {
+    if (!modalOpen || !grant || !login.current) return;
+    const signal = login.current.signal;
     let cancelled = false;
+    let polling = false;
+    let failures = 0;
+    const expire = () => {
+      if (cancelled || signal.aborted || polling) return;
+      close();
+      setNotice(isZh ? '二维码已过期，请重新获取。' : 'QR expired. Request a new code.');
+    };
     const tick = async () => {
+      if (polling || cancelled || signal.aborted) return;
+      if (Date.now() >= grant.expiresAt) return expire();
+      polling = true;
       try {
-        const res = await pollWebCloudLogin(grant);
-        if (cancelled) return;
+        const res = await pollWebCloudLogin(grant, signal, standalone ? 'auto' : 'defer');
+        if (cancelled || signal.aborted) return;
+        failures = 0;
+        setNotice('');
         if (res.status === 'opened') setStage('opened');
         if (res.status === 'succeeded') {
           setModalOpen(false);
           setGrant(null);
           setStage('idle');
-          setNotice(isZh ? '云端账号登录成功，已解锁私有同步数据。' : 'Signed in to cloud account.');
           return;
         }
         if (['expired', 'superseded', 'failed'].includes(res.status)) {
-          setGrant(null);
-          setStage('idle');
+          close();
           setNotice(
             res.message ||
               (res.status === 'superseded'
@@ -53,29 +88,51 @@ export const WebCloudLoginCard: React.FC<{ isZh: boolean }> = ({ isZh }) => {
           );
         }
       } catch (err) {
-        if (!cancelled) setNotice(err instanceof Error ? err.message : String(err));
+        if (cancelled || signal.aborted) return;
+        if (++failures >= 3 || (err as { code?: string })?.code === 'RATE_LIMITED') close();
+        setNotice(err instanceof Error ? err.message : String(err));
+      } finally {
+        polling = false;
       }
     };
     const timer = window.setInterval(() => void tick(), 2000);
+    const expiry = window.setTimeout(expire, Math.max(0, grant.expiresAt - Date.now()));
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.clearTimeout(expiry);
     };
-  }, [modalOpen, grant, isZh]);
+  }, [modalOpen, grant, isZh, close, standalone]);
 
   const handleStart = async () => {
+    login.current?.abort();
+    const controller = new AbortController();
+    login.current = controller;
     setBusy(true);
     setNotice('');
     try {
-      const next = await startWebCloudLogin();
+      const next = await startWebCloudLogin(controller.signal, canEdit ? cloud.rememberLogin : remember);
+      if (controller.signal.aborted) return;
       setGrant(next);
       setStage('pending');
       setModalOpen(true);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : String(err));
+      if (!controller.signal.aborted) setNotice(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
     }
+  };
+
+  const change = async (action: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    setNotice('');
+    try { await action(); }
+    catch {
+      if (!getWebCloudSnapshot().persistenceIssue) {
+        setNotice(isZh ? '无法完成云端授权操作，请重试。' : 'Unable to update cloud access. Try again.');
+      }
+    } finally { setBusy(false); }
   };
 
   const handleSync = async () => {
@@ -98,10 +155,26 @@ export const WebCloudLoginCard: React.FC<{ isZh: boolean }> = ({ isZh }) => {
   };
 
   const qqNotice = deriveQqAuthorizedBanner(cloud.account, null, isZh);
+  const status = cloud.authIssue ?? panel?.status ?? (cloud.account ? 'signed-in'
+    : !cloud.loaded ? 'checking' : cloud.hasToken ? 'network' : 'signed-out');
+  const issue = cloud.persistenceIssue && {
+    read: isZh ? '无法读取浏览器保存的授权。请检查网站存储权限。' : 'Cannot read saved access. Check site storage permissions.',
+    write: isZh ? '未能保存云端授权，关闭网页后可能需要再次授权。' : 'Cloud access could not be saved for later.',
+    clear: isZh ? '未能确认已清除本机授权，请重试或清除网站数据。' : 'Removal is unconfirmed. Retry or clear site data.',
+  }[cloud.persistenceIssue];
+  const canEdit = cloud.hasToken && status !== 'expired';
+  const controls = <CloudLoginControls isZh={isZh} desktop={false} uid={panel?.uid} recheck={panel?.recheck}
+    status={status} hasToken={cloud.hasToken} disabled={busy || syncing || modalOpen}
+    remember={canEdit ? cloud.rememberLogin : remember}
+    onChange={value => canEdit ? void change(() => setWebCloudRememberLogin(value)) : setRemember(value)}
+    onStart={() => void handleStart()}
+    onLogout={() => { close(); void change(logoutWebCloud); }}
+    issue={issue || undefined} onRetry={() => void change(retryWebCloudPersistence)}
+    notice={!modalOpen ? notice : undefined} />;
 
   return (
     <>
-      <section className="panel" style={{ marginBottom: 22 }}>
+      {panel ? controls : <section className="panel xp-scope" style={{ marginBottom: 22 }}>
         <div
           style={{
             display: 'flex',
@@ -139,75 +212,24 @@ export const WebCloudLoginCard: React.FC<{ isZh: boolean }> = ({ isZh }) => {
             )}
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {cloud.account ? (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={syncing}
-                  onClick={() => void handleSync()}
-                >
-                  <RefreshCw size={14} className={syncing ? 'spin' : ''} />
-                  <span>{syncing ? (isZh ? '同步中…' : 'Syncing…') : isZh ? '同步云端账号数据' : 'Sync Cloud Data'}</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => void logoutWebCloud()}
-                >
-                  <LogOut size={14} />
-                  <span>{isZh ? '退出登录' : 'Sign Out'}</span>
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() => void handleStart()}
-              >
-                <QrCode size={15} />
-                <span>{busy ? (isZh ? '正在生成二维码…' : 'Creating QR…') : isZh ? '扫码 / 跳转登录' : 'Sign In via QR'}</span>
-              </button>
-            )}
-          </div>
+          {cloud.account && <button type="button" className="btn btn-primary"
+            disabled={syncing || busy} onClick={() => void handleSync()}>
+            <RefreshCw size={14} className={syncing ? 'spin' : ''} />
+            <span>{syncing ? (isZh ? '同步中…' : 'Syncing…') : isZh ? '同步云端账号数据' : 'Sync Cloud Data'}</span>
+          </button>}
         </div>
-        {notice && (
-          <p role="status" style={{ marginTop: 10, fontSize: 12.5, color: 'var(--accent-text)' }}>
-            {notice}
-          </p>
-        )}
-      </section>
+        {controls}
+      </section>}
 
       {modalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={isZh ? '星枢网页版扫码登录' : 'XingShu Web Sign In'}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 18, 28, 0.65)',
-            backdropFilter: 'blur(4px)',
-            zIndex: 1200,
-            display: 'grid',
-            placeItems: 'center',
-            padding: 20,
-          }}
-        >
-          <div className="panel" style={{ width: 'min(430px, 100%)', textAlign: 'center', position: 'relative' }}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              aria-label={isZh ? '关闭' : 'Close'}
-              onClick={() => setModalOpen(false)}
-              style={{ position: 'absolute', top: 14, right: 14 }}
-            >
-              <X size={15} />
+        <dialog ref={dialog} className="xc-dialog" onCancel={close}
+          aria-label={isZh ? '游戏云端扫码授权' : 'Game cloud authorization'}>
+          <div>
+            <button type="button" className="xc-close" aria-label={isZh ? '关闭' : 'Close'} onClick={close}>
+              <X size={16} />
             </button>
             <h3 style={{ fontSize: 19, margin: '8px 0 12px' }}>
-              {isZh ? '扫码或跳转登录星枢' : 'Sign in to XingShu'}
+              {isZh ? '扫码授权游戏云端' : 'Authorize game cloud'}
             </h3>
             {grant && stage === 'pending' ? (
               <>
@@ -231,7 +253,7 @@ export const WebCloudLoginCard: React.FC<{ isZh: boolean }> = ({ isZh }) => {
                 </p>
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="xp-btn-primary"
                   onClick={() => void openExternalUrl(grant.loginUrl)}
                 >
                   <ExternalLink size={14} />
@@ -247,8 +269,9 @@ export const WebCloudLoginCard: React.FC<{ isZh: boolean }> = ({ isZh }) => {
                   : notice || (isZh ? '二维码已失效。' : 'QR expired.')}
               </p>
             )}
+            {notice && <p role="status">{notice}</p>}
           </div>
-        </div>
+        </dialog>
       )}
     </>
   );

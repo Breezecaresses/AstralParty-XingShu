@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { readNativeIdentity } from '../../shared/nativeCloudIdentity';
 import { listen } from '@tauri-apps/api/event';
 import {
   ArrowRight,
@@ -50,9 +51,7 @@ import './launcher.css';
 type Account = { uid: string; nick?: string };
 type NodeState = 'ok' | 'info' | 'warn' | 'idle';
 
-const ACCOUNT_CACHE_TTL_MS = 60_000;
 const DISK_CACHE_TTL_MS = 30_000;
-let cachedAccount: { value: Account | null; error: boolean; at: number } | null = null;
 const cachedDiskByInstallId = new Map<string, { value: LauncherDiskState; at: number }>();
 const cachedSessionByInstallId = new Map<string, LauncherSession>();
 
@@ -70,6 +69,7 @@ export function LauncherHome() {
   const target = useExtensionTarget();
   const installationId = target.selected?.id ?? '';
   const platform = usePlatformAccount();
+  const recoveringPlatform = !platform.user && (!platform.loaded || platform.recoveryPending);
   const [diskRead, setDiskRead] = useState<{ id: string; value: LauncherDiskState } | undefined>(() => {
     if (!installationId) return undefined;
     const hit = cachedDiskByInstallId.get(installationId);
@@ -82,8 +82,8 @@ export function LauncherHome() {
   });
   const disk = diskRead?.id === installationId ? diskRead.value : undefined;
   const session = sessionRead?.id === installationId ? sessionRead.value : undefined;
-  const [account, setAccount] = useState<Account | null | undefined>(() => cachedAccount?.value);
-  const [accountError, setAccountError] = useState(() => Boolean(cachedAccount?.error));
+  const [account, setAccount] = useState<Account | null>();
+  const [accountError, setAccountError] = useState(false);
   const [phase, setPhase] = useState<LaunchPhase>('idle');
   const phaseRef = useRef<LaunchPhase>('idle');
   phaseRef.current = phase;
@@ -115,23 +115,15 @@ export function LauncherHome() {
   }, []);
 
   useEffect(() => {
-    if (refreshes === 0 && cachedAccount && !cachedAccount.error && Date.now() - cachedAccount.at < ACCOUNT_CACHE_TTL_MS) {
-      setAccount(cachedAccount.value);
-      setAccountError(false);
-      return;
-    }
     let active = true;
-    invoke<{ account?: Account }>('get_cloud_account')
-      .then((result) => {
-        const nextAccount = result.account ?? null;
-        cachedAccount = { value: nextAccount, error: false, at: Date.now() };
+    readNativeIdentity(undefined, refreshes > 0)
+      .then((nextAccount) => {
         if (active) {
           setAccount(nextAccount);
           setAccountError(false);
         }
       })
       .catch(() => {
-        cachedAccount = { value: null, error: true, at: Date.now() };
         if (active) {
           setAccount(null);
           setAccountError(true);
@@ -586,7 +578,9 @@ export function LauncherHome() {
                   className="pcl-account-action"
                   tabIndex={showLaunchingPanel ? -1 : undefined}
                 >
-                  {account ? (zh ? '管理' : 'Manage') : zh ? '登录' : 'Sign in'}
+                  {account ? (zh ? '管理' : 'Manage')
+                    : account === undefined || accountError ? (zh ? '查看' : 'View')
+                    : zh ? '登录' : 'Sign in'}
                   <ArrowRight size={13} />
                 </Link>
               </div>
@@ -608,6 +602,10 @@ export function LauncherHome() {
                           : `${platform.user.displayName} · UID #${platform.user.uid} (${platform.gameBindings.length})`}
                       </span>
                     </>
+                  ) : recoveringPlatform ? (
+                    <span role="status">{platform.recoveryPending
+                      ? (zh ? '平台账号 · 恢复失败' : 'Platform · Restore failed')
+                      : (zh ? '正在恢复平台账号…' : 'Restoring platform account…')}</span>
                   ) : (
                     <span>{zh ? '星枢平台账号 · 未登录' : 'XingShu Platform · Signed out'}</span>
                   )}
@@ -615,6 +613,10 @@ export function LauncherHome() {
                 {platform.user ? (
                   <Link to="/platform-account?tab=game-bindings" tabIndex={showLaunchingPanel ? -1 : undefined}>
                     {zh ? '绑定游戏 →' : 'Bindings →'}
+                  </Link>
+                ) : recoveringPlatform ? (
+                  <Link to="/platform-account" tabIndex={showLaunchingPanel ? -1 : undefined}>
+                    {platform.recoveryPending ? (zh ? '去重试 →' : 'Retry →') : (zh ? '账号页 →' : 'Account →')}
                   </Link>
                 ) : (
                   <button

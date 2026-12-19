@@ -5,7 +5,7 @@ import { matchResult } from './matchResults.ts';
  *
  * 注意：战绩接口里的 `mapId` 字段实际是「模式 ID」（与 matchResult / matchModeName 的用法一致）。
  */
-export type StatsMatch = { time: number; rank: number; heroId: number; mapId: number };
+export type StatsMatch = { time: number; rank: number; heroId: number; mapId: number; replayId?: string };
 type Mode = { id: number; group: number };
 
 export type Outcome = 'win' | 'loss';
@@ -39,6 +39,10 @@ export interface PersonalStats {
   longestWinStreak: number;
   /** 最近 N 场有结果的对局，按时间从旧到新排列，方便画走势 */
   recentForm: Outcome[];
+  /** 和 recentForm 逐场对应。未知角色保留其位置。 */
+  recentHeroIds: (number | null)[];
+  /** 仅供本人跳转回放。保留缺少编号的位置，不序列化到分享名片。 */
+  recentReplayIds: (string | undefined)[];
   /** 最近 N 场的胜率，用来和总胜率对比 */
   recentWinRate: number | null;
   /** 按场次从多到少排序 */
@@ -55,6 +59,15 @@ const rate = (wins: number, decided: number) => (decided ? (wins / decided) * 10
 
 /** 游戏官方的生涯统计（公开战绩接口的 `career` 字段） */
 export type CareerSummary = { matches?: number; wins?: number };
+export type CareerTotals = { matches: number; wins: number };
+
+// Keep the two counters from a single snapshot. Missing wins do not mean zero wins.
+export function careerTotals(value: CareerSummary | null | undefined): CareerTotals | undefined {
+  const { matches, wins } = value ?? {};
+  if (matches == null || wins == null || !Number.isSafeInteger(matches) || !Number.isSafeInteger(wins)
+      || matches <= 0 || wins < 0 || wins > matches) return;
+  return { matches, wins };
+}
 
 /** 官方生涯胜率（0–100）；没有场次或数据不合理时为 null */
 export function careerWinRate(career: CareerSummary | null | undefined): number | null {
@@ -98,14 +111,32 @@ export function personalStats(records: readonly StatsMatch[], modes: readonly Mo
 
   let wins = 0, decided = 0, pvp = 0, rankSum = 0;
   const pvpRankCounts: Record<number, number> = {};
-  // 从新到旧的已知结果序列
-  const outcomes: Outcome[] = [];
+  // Keep the entire match together across unknown outcomes, truncation and reversal.
+  const recent: { outcome: Outcome; heroId: number | null; replayId?: string }[] = [];
+  const limit = Math.max(0, Math.trunc(recentCount));
+  let longestWinStreak = 0, run = 0;
+  let currentStreak: Streak | null = null;
+  let currentEnded = false;
   for (const m of sorted) {
     const r = matchResult(m.rank, m.mapId, modes);
-    if (r.outcome === 'unknown') continue;
+    // Unknown matches stay out of rates/form, but cannot bridge two streaks.
+    // currentStreak still begins with the most recent *known* outcome.
+    if (r.outcome === 'unknown') {
+      run = 0;
+      if (currentStreak) currentEnded = true;
+      continue;
+    }
     decided++;
     const outcome: Outcome = r.outcome === 'win' ? 'win' : 'loss';
-    outcomes.push(outcome);
+    if (recent.length < limit) {
+      const heroId = Number.isSafeInteger(m.heroId) && m.heroId > 0 && m.heroId <= 1_000_000 ? m.heroId : null;
+      recent.push({ outcome, heroId, replayId: m.replayId });
+    }
+    if (!currentStreak) currentStreak = { outcome, length: 1 };
+    else if (!currentEnded && currentStreak.outcome === outcome) currentStreak.length++;
+    else currentEnded = true;
+    run = outcome === 'win' ? run + 1 : 0;
+    longestWinStreak = Math.max(longestWinStreak, run);
     if (outcome === 'win') wins++;
     if (r.kind === 'pvp') {
       pvp++;
@@ -114,21 +145,8 @@ export function personalStats(records: readonly StatsMatch[], modes: readonly Mo
     }
   }
 
-  let currentStreak: Streak | null = null;
-  if (outcomes.length) {
-    let length = 0;
-    while (length < outcomes.length && outcomes[length] === outcomes[0]) length++;
-    currentStreak = { outcome: outcomes[0], length };
-  }
-
-  let longestWinStreak = 0, run = 0;
-  for (const o of outcomes) {
-    run = o === 'win' ? run + 1 : 0;
-    longestWinStreak = Math.max(longestWinStreak, run);
-  }
-
-  const recentNewestFirst = outcomes.slice(0, recentCount);
-  const recentWins = recentNewestFirst.filter(o => o === 'win').length;
+  recent.reverse();
+  const recentWins = recent.filter(m => m.outcome === 'win').length;
 
   return {
     total: sorted.length,
@@ -138,8 +156,10 @@ export function personalStats(records: readonly StatsMatch[], modes: readonly Mo
     averagePvpRank: pvp ? rankSum / pvp : null,
     currentStreak,
     longestWinStreak,
-    recentForm: [...recentNewestFirst].reverse(),
-    recentWinRate: rate(recentWins, recentNewestFirst.length),
+    recentForm: recent.map(m => m.outcome),
+    recentHeroIds: recent.map(m => m.heroId),
+    recentReplayIds: recent.map(m => m.replayId),
+    recentWinRate: rate(recentWins, recent.length),
     byHero: groupBy(sorted, m => m.heroId, modes),
     byMode: groupBy(sorted, m => m.mapId, modes),
     pvpRankCounts,

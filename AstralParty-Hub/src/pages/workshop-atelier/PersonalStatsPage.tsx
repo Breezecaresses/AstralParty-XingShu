@@ -43,11 +43,19 @@ export function PersonalStatsPage() {
   const [uid, setUid] = useState(() => searchParams.get('uid') || readLastUid());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [source, setSource] = useState<Source | null>(null);
+  const urlUid = searchParams.get('uid');
+  const [publicPlayer, setPublicPlayer] = useState<PublicPlayerSnapshot | null>(null);
+  // Derive private rows directly from the live login. A logout, account
+  // switch or new sync must also invalidate the replay list immediately.
+  const source = useMemo<Source | null>(() => {
+    if (publicPlayer) return { kind: 'public', player: publicPlayer };
+    if (urlUid || error || !cloudMatches?.length || String(cloudAccount?.snapshot.playerId) !== String(webCloud.account?.uid)) return null;
+    return { kind: 'cloud', name: cloudAccount?.snapshot.name || '我的云端账号',
+      playerId: String(cloudAccount?.snapshot.playerId), records: cloudMatches };
+  }, [publicPlayer, urlUid, error, cloudMatches, cloudAccount, webCloud.account]);
   // 连续查询时只采用最后一次的结果，避免先发的请求后返回把新结果覆盖掉
   const lookupSeq = useRef(0);
   const autoLookedUpUid = useRef<string | null>(null);
-  const urlUid = searchParams.get('uid');
 
   const lookup = useCallback(async (target: string) => {
     const clean = target.trim();
@@ -63,7 +71,7 @@ export function PersonalStatsPage() {
       const player = await fetchPublicPlayer(clean);
       if (seq !== lookupSeq.current) return;
       autoLookedUpUid.current = player.uid || clean;
-      setSource({ kind: 'public', player });
+      setPublicPlayer(player);
       setSearchParams({ uid: player.uid || clean }, { replace: true });
       try {
         localStorage.setItem(LAST_UID_KEY, player.uid || clean);
@@ -73,7 +81,7 @@ export function PersonalStatsPage() {
     } catch (e) {
       if (seq !== lookupSeq.current) return;
       // 查询失败时清掉上一个玩家的数据，免得把旧数据误认成这个 UID 的
-      setSource(null);
+      setPublicPlayer(null);
       setError(lookupErrorText(e));
     } finally {
       if (seq === lookupSeq.current) setLoading(false);
@@ -87,18 +95,6 @@ export function PersonalStatsPage() {
       void lookup(urlUid);
     }
   }, [urlUid, lookup]);
-
-  // 无 ?uid= 参数且尚未选择数据源时，默认展示已登录云端账号的战绩
-  useEffect(() => {
-    if (!urlUid && cloudMatches?.length && !source) {
-      setSource({
-        kind: 'cloud',
-        name: cloudAccount?.snapshot.name || '我的云端账号',
-        playerId: cloudAccount?.snapshot.playerId ? String(cloudAccount.snapshot.playerId) : '',
-        records: cloudMatches,
-      });
-    }
-  }, [urlUid, cloudMatches, cloudAccount?.snapshot.name, cloudAccount?.snapshot.playerId, source]);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -153,12 +149,10 @@ export function PersonalStatsPage() {
             className="pstats-btn pstats-btn-secondary"
             onClick={() => {
               autoLookedUpUid.current = null;
-              setSource({
-                kind: 'cloud',
-                name: cloudAccount?.snapshot.name || '我的云端账号',
-                playerId: cloudAccount?.snapshot.playerId ? String(cloudAccount.snapshot.playerId) : '',
-                records: cloudMatches,
-              });
+              lookupSeq.current++;
+              setLoading(false);
+              setPublicPlayer(null);
+              setError('');
               setSearchParams({}, { replace: true });
             }}
           >

@@ -1,16 +1,27 @@
 import type { CloudAccount } from '../pages/account/cloudLoginStatus';
 import type { LibraryAccount, MatchDetail } from './gameLibrary';
-import { webApiBaseUrl } from './runtime.ts';
+import { isTauriRuntime, webApiBaseUrl } from './runtime.ts';
+import { checkMatchList, profileRequests, REFRESH_DELAY, retryAt } from './profileRequests.ts';
+import { checkedLibraryAccount } from './profileLibrary.ts';
+import { WebCloudLoginStore, WEB_CLOUD_MARKER, WEB_CLOUD_TOKEN, type CloudLogin } from './webCloudLoginStore.ts';
 
-const TOKEN_KEY = 'xingshu.web.cloudToken';
+const loginStore = new WebCloudLoginStore(() => localStorage, () => sessionStorage);
 const DEVICE_KEY = 'xingshu.web.deviceId';
+let loginAttempt = 0;
+let cloudGeneration = 0;
+let permissionRevision = 0;
+let deviceRetryAt = 0;
+let pendingGrant: { source: CloudLogin; grant: WebCloudGrant } | undefined;
 
 export interface WebCloudGrant {
+  attempt: number;
   requestId: string;
   verifier: string;
   loginUrl: string;
   qrPng: string;
   expiresIn: number;
+  expiresAt: number;
+  rememberLogin: boolean;
 }
 
 export interface WebCloudState {
@@ -18,6 +29,10 @@ export interface WebCloudState {
   account: CloudAccount | null;
   libraryAccount: LibraryAccount | null;
   observedAt: string | null;
+  hasToken: boolean;
+  rememberLogin: boolean;
+  persistenceIssue: CloudLogin['issue'];
+  authIssue: 'expired' | 'forbidden' | null;
 }
 
 export interface PublicPlayerMatch {
@@ -31,6 +46,7 @@ export interface PublicPlayerMatch {
 }
 
 export interface PublicPlayerSnapshot {
+  partialMatches?: boolean;
   uid: string;
   nick: string;
   level: number;
@@ -279,21 +295,25 @@ export interface ReplayAnalysisReport {
 }
 
 function getToken(): string | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
-  } catch {
-    return null;
-  }
+  return loginStore.read().token;
 }
 
-function setToken(token: string | null): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    // Ignore storage quota errors
-  }
+function publicLogin(login: CloudLogin) {
+  return { hasToken: !!login.token, rememberLogin: login.rememberLogin, persistenceIssue: login.issue };
+}
+
+function resetLogin(login: CloudLogin, authIssue: WebCloudState['authIssue'] = null) {
+  displayedLogin = login;
+  pendingGrant = undefined;
+  loginAttempt++;
+  cloudGeneration++;
+  lastToken = undefined;
+  profileRequests.clearPrivate();
+  updateWebState({ ...publicLogin(login), authIssue, loaded: !login.token, account: null, libraryAccount: null, observedAt: null });
+}
+
+function setToken(token: string | null, rememberLogin = true, authIssue: WebCloudState['authIssue'] = null): void {
+  resetLogin(loginStore.save(token, rememberLogin), authIssue);
 }
 
 function getOrCreateDeviceId(): string {
@@ -327,35 +347,88 @@ async function pkceChallenge(verifier: string): Promise<string> {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+// A 403 by itself is insufficient to throw away a credential. Match the
+// explicit revocation codes recognized by the Windows cloud client.
+async function explicitlyExpired(response: Response) {
+  try {
+    const data = await response.json();
+    return [data?.code, data?.error, data?.error?.code].some(code => typeof code === 'string' &&
+      ['ACCOUNT_LOGIN_EXPIRED', 'SESSION_EXPIRED', 'TOKEN_EXPIRED', 'INVALID_TOKEN',
+        'SESSION_REVOKED', 'TOKEN_REVOKED', '登录已过期', '登录已过期，请重新登录。'].includes(code.trim().toUpperCase()));
+  } catch { return false; }
+}
+
 async function apiRequest<T>(path: string, init: RequestInit = {}, auth = false): Promise<T> {
   const base = webApiBaseUrl();
   const headers = new Headers(init.headers);
-  if (auth) {
-    const token = getToken();
-    if (!token) throw new Error('尚未登录星枢云端账号');
-    headers.set('Authorization', `Bearer ${token}`);
+  const device = path === '/auth/device' || path === '/auth/device/poll';
+  const rateLimited = () => Object.assign(new Error('扫码授权请求过于频繁，请稍后重试。'),
+    { code: 'RATE_LIMITED', retryAt: deviceRetryAt });
+  if (device && deviceRetryAt > Date.now()) throw rateLimited();
+  if (auth || path.startsWith('/auth/')) init = { ...init, redirect: 'error' };
+  const login = auth ? loginStore.read() : null;
+  const generation = cloudGeneration;
+  const permission = permissionRevision;
+  const stillCurrent = () => {
+    const active = loginStore.read();
+    return generation === cloudGeneration && !init.signal?.aborted && login?.token === active.token &&
+      (login.marker === active.marker || sameLogin(displayedLogin, active));
+  };
+  if (login) {
+    if (!login.token) throw new Error('尚未登录星枢云端账号');
+    headers.set('Authorization', `Bearer ${login.token}`);
   }
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   let res: Response;
   let text: string;
+  const profileRequest = ['/api/player/public', '/auth/me', '/account/data', '/account/data/sync'].includes(path);
+  if (init.signal?.aborted) throw new DOMException('Request cancelled', 'AbortError');
+  if (profileRequest) profileRequests.reserveHttp();
   try {
     res = await fetch(`${base}${path}`, { ...init, headers });
-    text = await res.text();
   } catch {
     throw new Error('无法连接星枢云端，请检查网络后重试。');
   }
+  if (device && (res.status === 429 || (res.status === 503 && res.headers.has('Retry-After')))) {
+    void res.body?.cancel().catch(() => {});
+    deviceRetryAt = Math.max(deviceRetryAt, retryAt(res.headers.get('Retry-After')));
+    throw rateLimited();
+  }
+  if (res.status === 429 && profileRequest) {
+    void res.body?.cancel().catch(() => {});
+    throw profileRequests.throttle(retryAt(res.headers.get('Retry-After')));
+  }
+  // Auth failures can also be returned as an empty or HTML response.
+  if (login && (res.status === 401 || (res.status === 403 && (path === '/auth/me' || path === '/account/data')))) {
+    const expired = res.status === 401 || await explicitlyExpired(res);
+    if (res.status === 401) void res.body?.cancel().catch(() => {});
+    if (stillCurrent()) {
+      if (expired) setToken(null, true, 'expired');
+      else {
+        // A permission denial must discard older successful reads. It cannot
+        // make a subsequent 401 for the same credential any less authoritative.
+        permissionRevision++;
+        profileRequests.observeOwner(null);
+        updateWebState({ ...publicLogin(loginStore.read()), authIssue: 'forbidden', loaded: true,
+          account: null, libraryAccount: null, observedAt: null });
+      }
+    }
+    if (!expired) throw Object.assign(new Error('当前云端账号暂无访问这些资料的权限。'), { code: 'ACCOUNT_LOGIN_FORBIDDEN' });
+    throw Object.assign(new Error('云端登录状态已过期，请重新扫码登录'), { code: 'ACCOUNT_LOGIN_EXPIRED' });
+  }
+  try {
+    text = await res.text();
+  } catch {
+    throw new Error('无法读取星枢云端响应，请稍后重试。');
+  }
+  if (login && (permissionRevision !== permission || !stillCurrent())) throw new Error('云端会话已切换或请求已取消');
   let parsed: Record<string, unknown> = {};
   try {
     parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
   } catch {
-    if (!res.ok) throw new Error(`请求失败（HTTP ${res.status}）`);
-  }
-  if (res.status === 401 && auth) {
-    setToken(null);
-    updateWebState({ loaded: true, account: null, libraryAccount: null, observedAt: null });
-    throw new Error('云端登录状态已过期，请重新扫码登录');
+    if (!res.ok || profileRequest) throw new Error(`请求失败（HTTP ${res.status}）`);
   }
   if (!res.ok) {
     const msg =
@@ -367,13 +440,32 @@ async function apiRequest<T>(path: string, init: RequestInit = {}, auth = false)
   return parsed as unknown as T;
 }
 
+let displayedLogin = loginStore.read();
 let state: WebCloudState = {
+  ...publicLogin(displayedLogin),
+  authIssue: null,
   loaded: false,
   account: null,
   libraryAccount: null,
   observedAt: null,
 };
 const listeners = new Set<() => void>();
+
+function sameLogin(a: CloudLogin, b: CloudLogin) {
+  return a.token === b.token && a.marker === b.marker && a.issue === b.issue;
+}
+
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('storage', event => {
+    if (event.key !== WEB_CLOUD_TOKEN && event.key !== WEB_CLOUD_MARKER && event.key !== null) return;
+    const login = loginStore.externalChange();
+    if (!sameLogin(displayedLogin, login)) resetLogin(login);
+  });
+  window.addEventListener('pageshow', () => {
+    const login = loginStore.read();
+    if (!sameLogin(displayedLogin, login)) resetLogin(login);
+  });
+}
 
 function updateWebState(next: Partial<WebCloudState>) {
   state = { ...state, ...next };
@@ -389,32 +481,162 @@ export function getWebCloudSnapshot(): WebCloudState {
   return state;
 }
 
-export async function refreshWebCloudState(): Promise<WebCloudState> {
+function persistLogin(login: CloudLogin, remember: boolean) {
+  if (!sameLogin(login, displayedLogin)) {
+    resetLogin(login);
+    throw new Error('云端账号已切换，请重新确认。');
+  }
+  loginAttempt++;
+  pendingGrant = undefined;
+  displayedLogin = loginStore.save(login.token, remember);
+  updateWebState(publicLogin(displayedLogin));
+  if (displayedLogin.issue) throw new Error('未能更新云端登录设置，请检查浏览器存储权限。');
+}
+
+export async function setWebCloudRememberLogin(remember: boolean): Promise<void> {
+  const login = loginStore.read();
+  if (!login.token) throw new Error('尚未登录星枢云端账号');
+  persistLogin(login, remember);
+}
+
+export async function retryWebCloudPersistence(): Promise<void> {
+  const login = loginStore.read();
+  if (state.persistenceIssue === 'read') {
+    resetLogin(login);
+    if (login.issue === 'read') throw new Error('无法读取浏览器保存的云端登录。');
+    if (login.token) await refreshWebCloudState();
+  } else if (!sameLogin(login, displayedLogin)) resetLogin(login);
+  else if (login.issue) persistLogin(login, login.rememberLogin);
+}
+
+// A storage event can arrive after another tab has already changed the
+// token. Partition pending requests without putting credentials in keys.
+let lastToken: string | undefined;
+let loginRevision = 0;
+function webIdentityKey(token: string) {
+  if (lastToken !== token) {
+    lastToken = token;
+    loginRevision++;
+  }
+  return 'web:identity:' + loginRevision;
+}
+
+function currentCloud(token: string, signal?: AbortSignal) {
+  if (signal?.aborted || getToken() !== token) throw new Error('云端会话已切换或请求已取消');
+}
+
+function rejectCloudIdentity(): never {
+  profileRequests.observeOwner(null);
+  updateWebState({ loaded: false, account: null, libraryAccount: null, observedAt: null });
+  throw Object.assign(new Error('云端资料和当前登录账号不匹配'), { code: 'PROFILE_ID_MISMATCH' });
+}
+
+async function readIdentity(token: string, signal?: AbortSignal) {
+  const session = profileRequests.privateSession;
+  currentCloud(token, signal);
+  const me = await apiRequest<{ account: CloudAccount }>('/auth/me', { method: 'GET', signal }, true);
+  currentCloud(token, signal);
+  if (session !== profileRequests.privateSession) throw new Error('云端会话已切换或请求已取消');
+  const uid = String(me.account?.uid ?? '');
+  if (!uid) return rejectCloudIdentity();
+  // Invalidate the previous account before reading the library, which can
+  // independently fail or be rate limited.
+  profileRequests.observeOwner(uid);
+  displayedLogin = loginStore.read();
+  const signedIn = { ...publicLogin(displayedLogin), authIssue: null, account: me.account };
+  if (String(state.account?.uid) !== uid) {
+    updateWebState({ ...signedIn, loaded: false, libraryAccount: null, observedAt: null });
+  } else updateWebState(signedIn);
+  return me.account;
+}
+
+// The bindings tab needs the login identity only, never a download of the
+// account's matches. Profile requests share this check across verified UIDs.
+export async function getWebCloudIdentity(signal?: AbortSignal, refresh = false) {
   const token = getToken();
   if (!token) {
-    updateWebState({ loaded: true, account: null, libraryAccount: null, observedAt: null });
-    return state;
+    profileRequests.observeOwner(null);
+    return null;
   }
-  try {
-    const me = await apiRequest<{ account: CloudAccount }>('/auth/me', { method: 'GET' }, true);
-    const data = await apiRequest<{ identity?: CloudAccount; account?: LibraryAccount | null }>(
-      '/account/data',
-      { method: 'GET' },
-      true,
+  currentCloud(token, signal);
+  return profileRequests.read('cloud', webIdentityKey(token), shared => readIdentity(token, shared), signal, refresh);
+}
+
+export async function fetchWebCloudState(
+  signal?: AbortSignal, profileUid?: string, refresh = profileUid === undefined, capExpiry?: (until: number) => void,
+): Promise<WebCloudState> {
+  const token = getToken();
+  if (!token) {
+    profileRequests.observeOwner(null);
+    return { ...publicLogin(loginStore.read()), authIssue: state.authIssue,
+      loaded: true, account: null, libraryAccount: null, observedAt: null };
+  }
+  currentCloud(token, signal);
+  const session = profileRequests.privateSession;
+  const identityKey = webIdentityKey(token);
+  const account = await getWebCloudIdentity(signal, refresh);
+  currentCloud(token, signal);
+  if (!account || profileRequests.privateSession !== session) throw new Error('云端会话已切换或请求已取消');
+  const uid = String(account.uid);
+  const libraryKey = webLibraryKey(identityKey, uid);
+  capExpiry?.(profileRequests.deadline('cloud', identityKey));
+  if (profileUid && uid !== profileUid) {
+    return { ...publicLogin(loginStore.read()), authIssue: null, loaded: true, account, libraryAccount: null, observedAt: null };
+  }
+  const readLibrary = async (shared: AbortSignal, cap: (until: number) => void) => {
+    currentCloud(token, shared);
+    const data = await apiRequest<{ identity?: CloudAccount | null; account?: LibraryAccount | null }>(
+      '/account/data', { method: 'GET', signal: shared }, true,
     );
-    updateWebState({
-      loaded: true,
-      account: me.account,
-      libraryAccount: data.account ?? null,
-      observedAt: data.account?.observedAt ?? null,
-    });
+    currentCloud(token, shared);
+    if (session !== profileRequests.privateSession || profileRequests.cloudOwner !== uid) {
+      throw new Error('云端会话已切换或请求已取消');
+    }
+    // Older servers omit identity. An explicit null means signed out.
+    if ((data.identity !== undefined && String(data.identity?.uid ?? '') !== uid)
+        || (data.account && String(data.account.snapshot?.playerId) !== uid)) return rejectCloudIdentity();
+    return checkedLibraryAccount(data.account, cap);
+  };
+  const libraryAccount = await profileRequests.read('cloud', libraryKey, readLibrary, signal, refresh);
+  currentCloud(token, signal);
+  if (session !== profileRequests.privateSession || profileRequests.cloudOwner !== uid) {
+    throw new Error('云端会话已切换或请求已取消');
+  }
+  const result = { ...publicLogin(loginStore.read()), authIssue: null, loaded: true,
+    account, libraryAccount, observedAt: libraryAccount?.observedAt ?? null };
+  capExpiry?.(profileRequests.deadline('cloud', libraryKey));
+  updateWebState(result);
+  return result;
+}
+
+export async function refreshWebCloudState(afterSync = false): Promise<WebCloudState> {
+  // Invalidate before the new read. All mounted views can join this request,
+  // and a late pre-sync response no longer belongs to the current session.
+  if (afterSync) profileRequests.clearPrivate('sync');
+  const token = getToken();
+  const session = profileRequests.privateSession;
+  try {
+    const result = await fetchWebCloudState(undefined, undefined, false);
+    if (!token && !getToken() && session === profileRequests.privateSession) updateWebState(result);
   } catch {
-    updateWebState({ loaded: true });
+    if (getToken() === token && session === profileRequests.privateSession) {
+      updateWebState({ loaded: true });
+    }
   }
   return state;
 }
 
-export async function startWebCloudLogin(): Promise<WebCloudGrant> {
+const LOGIN_ORIGIN = 'https://124.221.176.134/login#';
+
+function loginSignal(signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(15_000);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+export async function startWebCloudLogin(signal?: AbortSignal, rememberLogin = true): Promise<WebCloudGrant> {
+  const attempt = ++loginAttempt;
+  pendingGrant = undefined;
+  const source = loginStore.read();
   const verifier = randomVerifier();
   const codeChallenge = await pkceChallenge(verifier);
   const res = await apiRequest<{
@@ -423,65 +645,167 @@ export async function startWebCloudLogin(): Promise<WebCloudGrant> {
     qr_png: string;
     expires_in: number;
   }>('/auth/device', {
+    signal: loginSignal(signal),
     method: 'POST',
     body: JSON.stringify({
       device_id: getOrCreateDeviceId(),
       code_challenge: codeChallenge,
     }),
   });
-  return {
+  if (signal?.aborted || attempt !== loginAttempt || !sameLogin(source, loginStore.read())) {
+    throw new DOMException('Login cancelled', 'AbortError');
+  }
+  const prefix = LOGIN_ORIGIN + res.request_id + '.';
+  if (typeof res.request_id !== 'string' || !/^[A-Za-z0-9_=-]{8,128}$/.test(res.request_id)
+      || typeof res.login_url !== 'string' || !res.login_url.startsWith(prefix) || /[\r\n]/.test(res.login_url)
+      || !/^[A-Za-z0-9_.=-]{16,256}$/.test(res.login_url.slice(prefix.length))
+      || typeof res.qr_png !== 'string' || res.qr_png.length > 512_000
+      || !/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(res.qr_png)) {
+    throw new Error('星枢授权地址或二维码不符合预期，请重新获取。');
+  }
+  const expiresIn = Number.isSafeInteger(res.expires_in) && res.expires_in > 0 ? Math.min(res.expires_in, 600) : 120;
+  const grant = {
+    attempt,
     requestId: res.request_id,
     verifier,
     loginUrl: res.login_url,
     qrPng: res.qr_png,
-    expiresIn: res.expires_in || 120,
+    expiresIn,
+    expiresAt: Date.now() + expiresIn * 1000,
+    rememberLogin,
   };
+  pendingGrant = { source, grant };
+  signal?.addEventListener('abort', () => {
+    if (pendingGrant?.grant === grant) pendingGrant = undefined;
+  }, { once: true });
+  return grant;
 }
 
 export async function pollWebCloudLogin(
-  grant: WebCloudGrant,
+  grant: WebCloudGrant, signal?: AbortSignal, readAfterLogin: 'auto' | 'defer' = 'auto',
 ): Promise<{ status: string; account?: CloudAccount; message?: string }> {
+  const current = () => !signal?.aborted && grant.attempt === loginAttempt
+    && pendingGrant?.grant === grant && sameLogin(pendingGrant.source, loginStore.read());
+  if (!current()) return { status: 'superseded' };
+  if (Date.now() >= grant.expiresAt) { pendingGrant = undefined; return { status: 'expired' }; }
   const res = await apiRequest<{
     status: string;
     access_token?: string;
     account?: CloudAccount;
     message?: string;
   }>('/auth/device/poll', {
+    signal: loginSignal(signal),
     method: 'POST',
     body: JSON.stringify({
       request_id: grant.requestId,
       code_verifier: grant.verifier,
     }),
   });
-  if (res.status === 'succeeded' && res.access_token) {
-    setToken(res.access_token);
-    await refreshWebCloudState();
+  // Fetch can still resolve after the dialog closed or a newer login finished.
+  if (!current()) return { status: 'superseded' };
+  if (Date.now() >= grant.expiresAt) { pendingGrant = undefined; return { status: 'expired' }; }
+  if (['succeeded', 'expired', 'superseded', 'failed'].includes(res.status)) pendingGrant = undefined;
+  if (res.status === 'succeeded') {
+    if (typeof res.access_token !== 'string' || !/^[!-~]{1,8192}$/.test(res.access_token)) {
+      return { status: 'failed', message: '云端登录响应不完整，请重新扫码。' };
+    }
+    setToken(res.access_token, grant.rememberLogin !== false);
+    // Profile and binding panels own the identity check. Let them verify
+    // the selected UID before initiating any download of private matches.
+    if (readAfterLogin === 'auto') await refreshWebCloudState();
+    if (getToken() !== res.access_token) return state.authIssue === 'expired'
+      ? { status: 'failed', message: '云端授权已失效，请重新扫码。' }
+      : { status: 'superseded' };
   }
-  return res;
+  return { status: res.status, account: res.account, message: res.message };
 }
 
 export async function logoutWebCloud(): Promise<void> {
-  if (getToken()) {
-    await apiRequest('/auth/logout', { method: 'POST', body: '{}' }, true).catch(() => {});
+  const active = loginStore.read();
+  // Another tab can replace the account before its storage event arrives.
+  // For a tab-only grant the new marker is visible here but the token is not.
+  if ((state.hasToken || active.marker) && !sameLogin(active, displayedLogin)) {
+    resetLogin(active);
+    return;
   }
+  const token = active.token;
   setToken(null);
-  updateWebState({ loaded: true, account: null, libraryAccount: null, observedAt: null });
+  // Remote revocation is best effort. A late logout must never consume the
+  // next login's credential or clear the next account on a stale 401.
+  if (token) await apiRequest('/auth/logout', {
+    method: 'POST', body: '{}', headers: { Authorization: 'Bearer ' + token }, signal: loginSignal(),
+  }).catch(() => {});
 }
 
 type WebCloudSyncStatus = { status: 'idle' | 'running' | 'ready' | 'error'; stage?: string };
 
-export async function syncWebCloudLibrary(): Promise<WebCloudSyncStatus> {
-  let { sync } = await apiRequest<{ sync: WebCloudSyncStatus }>('/account/data/sync', {
-    method: 'POST',
-    body: JSON.stringify({ confirm_session_switch: true }),
-  }, true);
+type SyncResponse = { sync: WebCloudSyncStatus; identity?: CloudAccount | null; account?: LibraryAccount | null };
+const webLibraryKey = (identity: string, uid: string) => identity + ':library:' + uid;
+let activeSync: { key: string; promise: Promise<WebCloudSyncStatus> } | undefined;
+
+async function syncLibrary(token: string, identityKey: string): Promise<WebCloudSyncStatus> {
+  const current = (signal?: AbortSignal) => {
+    currentCloud(token, signal);
+    if (identityKey !== webIdentityKey(token)) throw new Error('账号已切换，已停止读取同步进度。');
+  };
+  const request = (start: boolean) => profileRequests.read('cloud', identityKey + (start ? ':sync' : ':poll'),
+    async (signal, cap) => {
+      current(signal);
+      // A poll is a progress observation. Never reuse it as a later poll.
+      cap(0);
+      const data = await apiRequest<SyncResponse>(start ? '/account/data/sync' : '/account/data', start
+        ? { method: 'POST', signal, body: JSON.stringify({ confirm_session_switch: true }) }
+        : { method: 'GET', signal }, true);
+      current(signal);
+      return data;
+    }, undefined, true);
+  let data = await request(true);
   const deadline = Date.now() + 195_000;
-  while (sync.status === 'running' && Date.now() < deadline) {
-    await new Promise(resolve => window.setTimeout(resolve, 3000));
-    ({ sync } = await apiRequest<{ sync: WebCloudSyncStatus }>('/account/data', { method: 'GET' }, true));
+  while (data.sync?.status === 'running' && Date.now() < deadline) {
+    await new Promise(resolve => window.setTimeout(resolve, 4000));
+    current();
+    data = await request(false);
   }
-  if (sync.status === 'ready') await refreshWebCloudState();
-  return sync;
+  current();
+  if (!data.sync?.status) throw new Error('同步状态响应不完整，请稍后重试。');
+  if (data.sync.status !== 'ready') return data.sync;
+
+  // A ready poll often includes the entire library. Validate it against the
+  // signed-in account before replacing both cached reads in one operation.
+  const owner = state.account ?? data.identity;
+  if (data.identity !== undefined && (!data.identity?.uid || String(data.identity.uid) !== String(owner?.uid))) {
+    return rejectCloudIdentity();
+  }
+  if (data.account && owner?.uid) {
+    const uid = String(owner.uid);
+    if (String(data.account.snapshot?.playerId) !== uid) return rejectCloudIdentity();
+    const library = checkedLibraryAccount(data.account, () => {});
+    if (!library || library.partialMatches) throw new Error('同步返回的战绩不完整，请稍后刷新。');
+    profileRequests.clearPrivate('sync');
+    profileRequests.observeOwner(uid);
+    profileRequests.primeCloud(identityKey, owner);
+    profileRequests.primeCloud(webLibraryKey(identityKey, uid), library);
+    updateWebState({ loaded: true, account: owner, libraryAccount: library, observedAt: library.observedAt ?? null });
+  } else {
+    // Older servers send status only. A failed follow-up must reach the UI,
+    // even if an earlier snapshot is still available for offline viewing.
+    profileRequests.clearPrivate('sync');
+    const fresh = await fetchWebCloudState(undefined, undefined, false);
+    current();
+    if (!fresh.libraryAccount || fresh.libraryAccount.partialMatches) throw new Error('同步后的战绩暂未完整读取，请稍后刷新。');
+  }
+  return data.sync;
+}
+
+export async function syncWebCloudLibrary(): Promise<WebCloudSyncStatus> {
+  const token = getToken();
+  if (!token) throw new Error('尚未登录星枢云端账号');
+  const key = webIdentityKey(token);
+  if (activeSync?.key === key) return activeSync.promise;
+  const promise = syncLibrary(token, key);
+  activeSync = { key, promise };
+  try { return await promise; }
+  finally { if (activeSync?.promise === promise) activeSync = undefined; }
 }
 
 export async function getWebCloudMatchDetail(params: {
@@ -497,14 +821,34 @@ export async function getWebCloudMatchDetail(params: {
   );
 }
 
-export async function fetchPublicPlayer(uid: string): Promise<PublicPlayerSnapshot> {
+// Direct UID lookups also show presence. Keep their shorter freshness window
+// while the profile can use the same match history for five minutes.
+export async function fetchPublicPlayer(
+  uid: string, signal?: AbortSignal, refresh = false, maxAge = 30_000,
+): Promise<PublicPlayerSnapshot> {
   const clean = uid.trim();
   if (!/^\d{1,18}$/.test(clean)) throw new Error('请输入有效的纯数字游戏 UID');
-  const res = await apiRequest<{ player: PublicPlayerSnapshot }>('/api/player/public', {
-    method: 'POST',
-    body: JSON.stringify({ uid: clean }),
-  });
-  return res.player;
+  const native = isTauriRuntime();
+  return profileRequests.read('public', clean, async (sharedSignal, cap) => {
+    type PlayerResponse = { player: PublicPlayerSnapshot };
+    const res = native
+      ? await (await import('@tauri-apps/api/core')).invoke<PlayerResponse>('get_profile_public_player', { uid: clean })
+      : await apiRequest<PlayerResponse>('/api/player/public', {
+          method: 'POST',
+          body: JSON.stringify({ uid: clean }),
+          signal: sharedSignal,
+        });
+    if (String(res.player?.uid) !== clean) throw new Error('PROFILE_ID_MISMATCH');
+    const matches = checkMatchList(res.player.matches);
+    if (matches) {
+      res.player = { ...res.player, matches, partialMatches: true };
+      cap(Date.now() + REFRESH_DELAY);
+    }
+    // Stamp an undated live lookup once, before caching. Reopening the
+    // profile must not make an older result appear newly observed.
+    return res.player.cached || res.player.observedAt ? res.player
+      : { ...res.player, observedAt: new Date(Date.now()).toISOString() };
+  }, signal, refresh, { maxAge, native });
 }
 
 export type ReplaySummaryReport = Pick<ReplayAnalysisReport, 'replayId' | 'server' | 'meta' | 'players'> & {

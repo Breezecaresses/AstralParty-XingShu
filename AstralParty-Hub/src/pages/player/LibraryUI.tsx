@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { NavLink } from 'react-router-dom';
 import { assetUrl, installedArtworkUrl, isTauriRuntime } from '../../shared/runtime';
@@ -7,40 +7,74 @@ import { api } from '../../shared/api/tauri';
 import { accountKey, defaultLibraryKey, gameCatalog, plainGameText, platformName, sessionKey } from '../../shared/gameLibrary';
 import type { LibraryAccount, LibrarySession } from '../../shared/gameLibrary';
 import {cloudMatchesAccount,mergeCloudLibrary} from '../../shared/cloudLibrary';
+import { profileRequests } from '../../shared/profileRequests';
+import { NATIVE_LIBRARY, readNativeLibrary, type NativeLibrary } from '../../shared/profileLibrary';
 import './library.css';
 
-type CloudLibrary = {identity?: {uid: string; nick: string} | null; account?: LibraryAccount | null;
-  sync?: {status: string; stage: string}};
+const subscribeOwner = (notify: () => void) => profileRequests.subscribeOwner(notify);
+const ownerSnapshot = () => profileRequests.cloudOwner;
+const readCloudLibrary = (force: boolean) => readNativeLibrary(() => invoke<NativeLibrary>('get_cloud_game_library'), undefined, force);
 
 export function useGameLibrary() {
-  const [accounts, setAccounts] = useState<LibraryAccount[]>([]);
+  const [localAccounts, setLocalAccounts] = useState<LibraryAccount[]>([]);
   const [sessions, setSessions] = useState<LibrarySession[]>([]);
   const [selected, setSelected] = useState<string | null>(() => localStorage.getItem('library.account'));
   const [error, setError] = useState('');
+  const [remoteError, setRemoteError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [cloud, setCloud] = useState<CloudLibrary>({});
+  const [remote, setCloud] = useState<NativeLibrary>({});
+  const owner = useSyncExternalStore(subscribeOwner, ownerSnapshot, ownerSnapshot);
+  const cloud: NativeLibrary = owner && owner === remote.identity?.uid ? remote : {};
+  const accounts = useMemo(() => mergeCloudLibrary(localAccounts, cloud.account), [localAccounts, cloud.account]);
   const refreshing = useRef(false);
-  const localAccounts = useRef<LibraryAccount[]>([]);
+  const nextCloud = useRef(0);
   const syncGeneration = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const refresh = useCallback(async () => {
-    if (!isTauri() || refreshing.current) return;
+  const refresh = useCallback(async (force = false) => {
+    if (!isTauri() || refreshing.current || (!force && document.hidden)) return;
     refreshing.current = true;
     try {
-      const [local, live, remote] = await Promise.allSettled([invoke<LibraryAccount[]>('get_game_library'), api.getRuntimeSessions(), invoke<CloudLibrary>('get_cloud_game_library')]);
-      if (live.status==='fulfilled') setSessions(live.value as LibrarySession[]);
-      if (remote.status==='fulfilled') setCloud(remote.value);
-      if (local.status==='fulfilled') {localAccounts.current=local.value;setAccounts(mergeCloudLibrary(local.value,remote.status==='fulfilled'?remote.value.account:null));}
-      setError(local.status==='rejected' ? '本机资料暂未读取成功，请刷新重试。' : remote.status==='rejected' ? '云端资料暂未读取成功；本机资料仍可查看。' : '');
-    } catch (e) { setError(typeof e === 'object' && e && 'message' in e ? String(e.message) : String(e)); }
-    finally { refreshing.current=false; }
+      const generation = syncGeneration.current;
+      const session = profileRequests.privateSession;
+      const checkCloud = force || Date.now() >= nextCloud.current;
+      const [local, live, result] = await Promise.allSettled([
+        invoke<LibraryAccount[]>('get_game_library'), api.getRuntimeSessions(),
+        checkCloud ? readCloudLibrary(force) : undefined,
+      ]);
+      if (generation !== syncGeneration.current) return;
+      if (live.status === 'fulfilled') setSessions(live.value as LibrarySession[]);
+      if (local.status === 'fulfilled') setLocalAccounts(local.value);
+      setError(local.status === 'rejected' ? '本机资料暂未读取成功，请刷新重试。' : '');
+      if (!checkCloud || session !== profileRequests.privateSession) return;
+      if (result.status === 'fulfilled' && result.value) {
+        if (force) profileRequests.clearPrivate('sync', NATIVE_LIBRARY);
+        setCloud(result.value);
+        nextCloud.current = Math.max(Date.now() + 15_000, profileRequests.deadline('cloud', NATIVE_LIBRARY));
+        setRemoteError(result.value.account?.partialMatches ? '云端部分战绩格式异常，已跳过异常记录。' : '');
+      } else {
+        nextCloud.current = Math.max(Date.now() + 60_000, profileRequests.retryTime('cloud'));
+        setRemoteError('云端资料暂未读取成功，本机资料仍可查看。');
+      }
+    } finally { refreshing.current = false; }
   }, []);
   useEffect(() => {
-    void refresh();
-    const poll = setInterval(() => void refresh(), 5000);
-    return () => { clearInterval(poll); syncGeneration.current++; if (timer.current) clearTimeout(timer.current); };
-  }, [refresh]);
+    return () => { syncGeneration.current++; if (timer.current) clearTimeout(timer.current); };
+  }, []);
+  // Local sessions change as the game runs. The large cloud response is
+  // shared with the dashboard, and neither source needs hidden-window polls.
+  useEffect(() => {
+    if (busy || !isTauri()) return;
+    const visible = () => { if (!document.hidden) void refresh(); };
+    const start = window.setTimeout(visible, 0);
+    const poll = window.setInterval(visible, 5000);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      window.clearTimeout(start);
+      window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [busy, refresh]);
   const linkedCloud=accounts.find(a=>a.role==='MAIN'&&cloudMatchesAccount(cloud.identity?.uid,a))||accounts.find(a=>cloudMatchesAccount(cloud.identity?.uid,a));
   const cloudKey = cloud.identity ? linkedCloud?accountKey(linkedCloud):`PHONE_CN:${cloud.identity.uid}` : '';
   const selectedCloud=!!cloud.identity&&selected===`PHONE_CN:${cloud.identity.uid}`;
@@ -55,24 +89,48 @@ export function useGameLibrary() {
       const generation=++syncGeneration.current;
       setBusy(true);setNotice('正在请求云端官方同步…');
       try {
+        const sessionBeforeSync = profileRequests.privateSession;
+        const until = profileRequests.retryTime('cloud');
+        if (until > Date.now()) throw new Error('查询过于频繁，请稍后同步。');
         await invoke('sync_cloud_game_library');
+        // The native sync still commits when its initiating view is gone.
+        if (sessionBeforeSync !== profileRequests.privateSession) {
+          if (generation === syncGeneration.current) setBusy(false);
+          return;
+        }
+        profileRequests.clearPrivate('sync');
+        if (generation !== syncGeneration.current) return;
+        const syncSession = profileRequests.privateSession;
         const deadline=Date.now()+210000;
         const poll=async()=>{
           if(generation!==syncGeneration.current)return;
           try {
-            const result=await invoke<CloudLibrary>('get_cloud_game_library');
+            if (syncSession !== profileRequests.privateSession) { setBusy(false); return; }
+            const result=await readCloudLibrary(true);
+            if (syncSession !== profileRequests.privateSession) {
+              if (generation === syncGeneration.current) setBusy(false);
+              return;
+            }
+            if (result.sync?.status === 'ready' && result.account) profileRequests.clearPrivate('sync', NATIVE_LIBRARY);
             if(generation!==syncGeneration.current)return;
             setCloud(result);
-            if(result.account)setAccounts(mergeCloudLibrary(localAccounts.current,result.account));
             setNotice(result.sync?.stage||'等待官方数据…');
+            if (result.sync?.status === 'ready' && result.account) {
+              nextCloud.current = profileRequests.deadline('cloud', NATIVE_LIBRARY);
+              setRemoteError(result.account.partialMatches ? '仅部分战绩同步成功。' : '');
+            } else if (result.sync?.status === 'ready') {
+              setNotice('同步已结束，暂未读取到该账号的战绩，请稍后刷新。');
+            }
             if(result.sync?.status!=='running'||Date.now()>deadline){setBusy(false);return;}
-            timer.current=setTimeout(()=>void poll(),1500);
+            timer.current=setTimeout(()=>void poll(),4000);
           }catch{if(generation===syncGeneration.current){setNotice('云端同步状态暂未读取成功，稍后点刷新可查看。');setBusy(false);}}
         };
         await poll();
       } catch (err) {
         if (generation === syncGeneration.current) {
-          setNotice(typeof err === 'object' && err && 'message' in err ? String(err.message) : String(err));
+          const error = profileRequests.requestError(err);
+          if ((error as { code?: string })?.code === 'ACCOUNT_LOGIN_EXPIRED') profileRequests.observeOwner(null);
+          setNotice(error instanceof Error ? error.message : String(error));
           setBusy(false);
         }
       }
@@ -88,9 +146,10 @@ export function useGameLibrary() {
       try {
         const next = await invoke<LibraryAccount[]>('get_game_library');
         if (generation !== syncGeneration.current) return;
-        setAccounts(next);
+        setLocalAccounts(next);
         const updated = next.find(a => accountKey(a) === key);
         if (updated && updated.observedAt !== previous) {
+          profileRequests.clearPrivate('local-sync');
           setNotice('账号数据已更新。结算后的新战绩会继续自动同步。'); setBusy(false); return;
         }
         if (Date.now() >= deadline) {
@@ -104,7 +163,7 @@ export function useGameLibrary() {
       if (generation === syncGeneration.current) timer.current = setTimeout(() => void waitForData(), 1000);
     } catch (e) { if (generation === syncGeneration.current) { setNotice(`同步未完成：${typeof e === 'object' && e && 'message' in e ? e.message : String(e)}`); setBusy(false); } }
   };
-  return { accounts, sessions, account, session, key, select, refresh, sync, error, notice, busy, cloud, cloudKey, isCloud };
+  return { accounts, sessions, account, session, key, select, refresh, sync, error: error || remoteError, notice, busy, cloud, cloudKey, isCloud };
 }
 export type LibraryState = ReturnType<typeof useGameLibrary>;
 
@@ -122,7 +181,7 @@ export function LibraryHeader({ title, description, state }: { title: string; de
     <header className="library-header"><div><h1 className="aurora-sheen-text">{title}</h1><p>{description}</p></div><div className="library-actions">
       <select aria-label="选择资料账号" value={state.key} onChange={e => state.select(e.target.value)}><option value="">选择账号</option>{[...options].map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
       <button className="btn btn-primary" onClick={() => void state.sync()} disabled={state.busy}>{state.busy ? '同步中…' : '同步游戏数据'}</button>
-      <button className="btn btn-secondary" onClick={() => void state.refresh()}>刷新</button>
+      <button className="btn btn-secondary" onClick={() => void state.refresh(true)} disabled={state.busy}>刷新</button>
     </div></header>
     <div className="library-source"><span>图鉴：官方配置 {gameCatalog.version}</span><span className={state.session || state.isCloud ? 'library-online' : ''}>{state.session ? '所选账号游戏已连接' : state.isCloud ? '同 UID 云端账号已授权 · 可直接同步' : '当前显示离线资料'}</span>
       <span>{state.account ? `账号同步于 ${new Date(state.account.observedAt).toLocaleString('zh-CN')}` : '账号尚未同步，持有情况与进度未知'}</span>

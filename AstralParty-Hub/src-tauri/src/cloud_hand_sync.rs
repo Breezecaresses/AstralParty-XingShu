@@ -1,5 +1,5 @@
-use super::{data_root, request, token, AccountLogin};
-use crate::domain::error::HubResult;
+use super::{cloud_session, data_root, request, AccountLogin, Session};
+use crate::domain::error::{HubError, HubResult};
 use crate::xing_shu::bridge::protocol::{PlayerHandSummary, SpectatorHandPayload};
 use crate::xing_shu::bridge::server::BridgeServer;
 use crate::xing_shu::bridge::session::RuntimeSession;
@@ -24,7 +24,7 @@ fn clear_legacy_opt_out(root: &Path) {
 }
 
 impl CloudHandSync {
-    pub(super) fn restore(&mut self, app: AppHandle, root: &Path, session: Option<String>) -> HubResult<Value> {
+    pub(super) fn restore(&mut self, app: AppHandle, root: &Path, session: Option<Session>) -> HubResult<Value> {
         self.stop();
         clear_legacy_opt_out(root);
         if let Some(session) = session {
@@ -44,6 +44,11 @@ impl CloudHandSync {
         self.status = "disabled";
     }
 
+    pub(super) fn expire(&mut self) {
+        self.stop();
+        self.status = "signed_out";
+    }
+
     fn status(&self) -> Value {
         json!({"enabled": self.task.as_ref().is_some_and(|t| !t.is_finished()),
                "status": if self.status.is_empty() { "signed_out" } else { self.status }})
@@ -54,7 +59,8 @@ pub(crate) async fn restore_on_startup(app: AppHandle) -> HubResult<()> {
     let state = app.state::<AccountLogin>();
     let _gate = state.gate.lock().await;
     let root = data_root(&app)?;
-    let status = state.hand_sync.lock().unwrap().restore(app.clone(), &root, token(&root)?)?;
+    let session = cloud_session::active(&root, &state)?;
+    let status = state.hand_sync.lock().unwrap().restore(app.clone(), &root, session)?;
     tracing::info!(status = status["status"].as_str().unwrap_or("unavailable"), "Restored cloud hands on startup");
     Ok(())
 }
@@ -69,32 +75,49 @@ pub async fn set_cloud_hand_sync(app: AppHandle, state: State<'_, AccountLogin>,
     let _gate = state.gate.lock().await;
     let root = data_root(&app)?;
     clear_legacy_opt_out(&root);
-    let session = token(&root)?;
+    let session = cloud_session::active(&root, &state)?;
     state.hand_sync.lock().unwrap().restore(app, &root, session)
 }
 
-async fn poll(app: AppHandle, token: String, generation: u64) {
+fn retry_delay(err: &HubError, now: i64) -> Option<Duration> {
+    match err.code.as_str() {
+        "PROFILE_RATE_LIMIT" => {
+            let ms = err.context.as_ref().and_then(|c| c["retryAt"].as_i64())
+                .map(|until| until.saturating_sub(now).max(15_000)).unwrap_or(60_000);
+            Some(Duration::from_millis(ms as u64))
+        }
+        "ACCOUNT_LOGIN_FORBIDDEN" => Some(Duration::from_secs(60)),
+        _ => None,
+    }
+}
+
+async fn poll(app: AppHandle, session: Session, generation: u64) {
+    let Session { id, token } = session;
     let bridge = app.state::<Arc<BridgeServer>>();
     let account = app.state::<AccountLogin>();
     let mut logged_in_uid: Option<i64> = None;
     let mut active_lease: Option<(u64, i64)> = None;
     let mut last_pushed_status: Option<(u64, String, Option<u64>, Option<u64>)> = None;
+    let current = || cloud_session::is_current(&account, id) && account.hand_sync.lock().unwrap().generation == generation;
     loop {
+        if !current() { return; }
         if logged_in_uid.is_none() {
-            match request("/auth/me", None, Some(&token)).await {
+            let result = request("/auth/me", None, Some(&token)).await;
+            if !current() { return; }
+            let mut wait = Duration::from_secs(30);
+            match cloud_session::finish(&account, id, result) {
                 Ok(value) => {
-                    logged_in_uid = value["account"]["uid"].as_str()
-                        .and_then(|raw| raw.parse::<i64>().ok())
+                    let uid = &value["account"]["uid"];
+                    logged_in_uid = uid.as_i64().or_else(|| uid.as_str().and_then(|raw| raw.parse::<i64>().ok()))
                         .filter(|&id| id > 0);
                 }
-                Err(err) if err.code == "ACCOUNT_LOGIN_EXPIRED" => {
-                    let mut sync = account.hand_sync.lock().unwrap();
-                    if sync.generation == generation {
-                        sync.status = "signed_out";
-                    }
-                    return;
-                }
-                Err(_) => {}
+                Err(err) if matches!(err.code.as_str(), "ACCOUNT_LOGIN_EXPIRED" | "ACCOUNT_LOGIN_CHANGED") => return,
+                Err(err) => wait = retry_delay(&err, Utc::now().timestamp_millis()).unwrap_or(wait),
+            }
+            if logged_in_uid.is_none() {
+                // Do not guess a recipient or repeatedly query a rate-limited service.
+                tokio::time::sleep(wait).await;
+                continue;
             }
         }
         if !bridge.is_tcp_started() {
@@ -104,10 +127,16 @@ async fn poll(app: AppHandle, token: String, generation: u64) {
         if target.is_none() {
             if let Some((_, old_player_id)) = active_lease.take() {
                 if old_player_id > 0 {
-                    let _ = request("/account/data/live-hands", Some(json!({
+                    let release = request("/account/data/live-hands", Some(json!({
                         "playerId": old_player_id.to_string(),
                         "release": true
                     })), Some(&token)).await;
+                    if !current() { return; }
+                    if let Err(err) = cloud_session::finish(&account, id, release) {
+                        if let Some(wait) = retry_delay(&err, Utc::now().timestamp_millis()) {
+                            tokio::time::sleep(wait).await;
+                        }
+                    }
                 }
             }
             last_pushed_status = None;
@@ -125,6 +154,8 @@ async fn poll(app: AppHandle, token: String, generation: u64) {
         } else {
             Ok(None)
         };
+        if !current() { return; }
+        let delay = result.as_ref().err().and_then(|e| retry_delay(e, Utc::now().timestamp_millis()));
         let mut bridge_status: Option<(String, Option<u64>, Option<u64>)> = None;
         let status = match (target.is_some(), result) {
             (_, Err(err)) if err.code == "ACCOUNT_LOGIN_EXPIRED" => {
@@ -138,10 +169,7 @@ async fn poll(app: AppHandle, token: String, generation: u64) {
                         None,
                     );
                 }
-                let mut sync = account.hand_sync.lock().unwrap();
-                if sync.generation == generation {
-                    sync.status = "signed_out";
-                }
+                let _ = cloud_session::finish::<()>(&account, id, Err(err));
                 return;
             }
             (true, Err(_)) => {
@@ -205,7 +233,7 @@ async fn poll(app: AppHandle, token: String, generation: u64) {
             if sync.generation != generation { return; }
             sync.status = status;
         }
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        tokio::time::sleep(delay.unwrap_or(Duration::from_millis(1500))).await;
     }
 }
 
@@ -291,6 +319,17 @@ fn mirror(target: &RuntimeSession, value: Value) -> Option<SpectatorHandPayload>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_poll_respects_server_backoff_without_marking_login_expired() {
+        let err = HubError::new("PROFILE_RATE_LIMIT", "slow down", "HUB")
+            .with_context(json!({"retryAt": 94_000}));
+        assert_eq!(retry_delay(&err, 1_000), Some(Duration::from_secs(93)));
+        assert_eq!(retry_delay(&err, 100_000), Some(Duration::from_secs(15)));
+        let denied = HubError::new("ACCOUNT_LOGIN_FORBIDDEN", "denied", "HUB");
+        assert_eq!(retry_delay(&denied, 0), Some(Duration::from_secs(60)));
+        assert!(retry_delay(&cloud_session::expired(), 0).is_none());
+    }
     use crate::xing_shu::bridge::protocol::RuntimeMatchContext;
 
     #[test]

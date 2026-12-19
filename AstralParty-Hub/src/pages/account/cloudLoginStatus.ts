@@ -1,6 +1,7 @@
 export type CloudAccount = {
   uid: string;
   nick: string;
+  platform?: string;
   qqAuthorized?: boolean;
   qqAuthorizedExpiresAt?: string | null;
 };

@@ -6,6 +6,20 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::Mutex as SyncMutex, time::{Duration, Instant}};
 use tauri::{Manager, State};
 use tokio::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[path = "profile_traffic.rs"]
+mod profile_traffic;
+use profile_traffic::{ProfileTraffic, Query};
+
+#[path = "platform_login.rs"]
+pub(crate) mod platform_login;
+
+#[path = "cloud_session.rs"]
+mod cloud_session;
+use cloud_session::{Credentials, Session};
+#[cfg(test)]
+use cloud_session::clear_local_session;
 
 #[path = "cloud_hand_sync.rs"]
 pub(crate) mod cloud_hand_sync;
@@ -17,13 +31,30 @@ const QQ_SESSION_TTL: Duration = Duration::from_secs(540);
 
 #[derive(Default)]
 pub struct AccountLogin {
+    platform_gate: Mutex<()>,
+    profile_traffic: ProfileTraffic,
+    credentials: SyncMutex<Credentials>,
+    cloud_session: AtomicU64,
+    grant_revision: AtomicU64,
+    library_revision: AtomicU64,
     gate: Mutex<()>,
     pending: Mutex<Option<Pending>>,
     qq_sessions: Mutex<HashMap<String, ClaimedQqSession>>,
     hand_sync: SyncMutex<CloudHandSync>,
 }
 
-struct Pending { request_id: String, verifier: String, started: Instant }
+struct Pending { attempt_id: String, request_id: String, verifier: String, started: Instant, remember_login: bool }
+
+impl Pending {
+    fn new(request_id: String, verifier: String, remember_login: Option<bool>) -> Self {
+        Self { attempt_id: uuid::Uuid::new_v4().simple().to_string(), request_id, verifier, started: Instant::now(),
+            remember_login: remember_login.unwrap_or(true) }
+    }
+}
+
+fn cancel_pending(pending: &mut Option<Pending>, attempt_id: &str) {
+    if pending.as_ref().is_some_and(|p| p.attempt_id == attempt_id) { *pending = None; }
+}
 #[derive(Clone)]
 struct ClaimedQqSession { cookie_kv: String, csrf: String, claimed_at: Instant }
 fn error(text: &str) -> HubError { HubError::new("ACCOUNT_LOGIN", text, "HUB").with_recoverable(true) }
@@ -38,19 +69,46 @@ fn should_drop_qq_session(status: reqwest::StatusCode, msg: &str) -> bool {
         || msg.contains("已使用")
 }
 
-async fn request_inner(path: &str, body: Option<Value>, token: Option<&str>, timeout_secs: u64, allow_conflict: bool) -> HubResult<Value> {
+// A 403 can describe a room permission or a restricted cloud operation.
+// Only an explicit authentication failure invalidates the signed-in session.
+fn forbidden(body: &[u8]) -> HubError {
+    let data: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    if [&data["code"], &data["error"], &data["error"]["code"]].iter().any(|field| {
+        matches!(field.as_str().unwrap_or("").trim().to_ascii_uppercase().as_str(),
+            "ACCOUNT_LOGIN_EXPIRED" | "SESSION_EXPIRED" | "TOKEN_EXPIRED" | "INVALID_TOKEN"
+            | "SESSION_REVOKED" | "TOKEN_REVOKED" | "登录已过期" | "登录已过期，请重新登录。")
+    }) {
+        return cloud_session::expired();
+    }
+    HubError::new("ACCOUNT_LOGIN_FORBIDDEN", "当前账号没有执行此操作的权限。", "HUB").with_recoverable(true)
+}
+
+async fn request_inner(path: &str, body: Option<Value>, token: Option<&str>, timeout_secs: u64, allow_conflict: bool,
+                       traffic: Option<&ProfileTraffic>) -> HubResult<Value> {
     // Destination is fixed in native code; frontend input cannot redirect credentials elsewhere.
     let client = reqwest::Client::builder().timeout(Duration::from_secs(timeout_secs))
         .connect_timeout(Duration::from_secs(8)).redirect(reqwest::redirect::Policy::none())
         .build().map_err(|_| error("无法初始化安全登录连接。"))?;
-    let mut call = if body.is_some() { client.post(format!("{ORIGIN}{path}")) }
-        else { client.get(format!("{ORIGIN}{path}")) };
+    let origin = if path == "/api/player/public" && token.is_none() { crate::remote_content::ORIGIN } else { ORIGIN };
+    let mut call = if body.is_some() { client.post(format!("{origin}{path}")) }
+        else { client.get(format!("{origin}{path}")) };
     if let Some(data) = body { call = call.json(&data); }
     if let Some(token) = token { call = call.bearer_auth(token); }
+    if let Some(traffic) = traffic { traffic.reserve()?; }
     let mut response = call.send().await.map_err(|_| error("登录服务连接未完成，请检查网络后重试。"))?;
     let status = response.status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        let retry = response.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok());
+        return Err(match traffic {
+            Some(traffic) => traffic.throttle(retry),
+            None => profile_traffic::rate_limited(retry),
+        });
+    }
     if status == reqwest::StatusCode::UNAUTHORIZED {
-        return Err(HubError::new("ACCOUNT_LOGIN_EXPIRED", "登录已过期，请重新登录。", "HUB").with_recoverable(true));
+        return Err(if token.is_some() { cloud_session::expired() } else { error("本次授权无效，请重新发起登录。") });
+    }
+    if path == "/auth/logout" && status.is_success() {
+        return Ok(Value::Null); // Logout may return HTTP 204 without JSON.
     }
     let ok = status.is_success() || (allow_conflict && status == reqwest::StatusCode::CONFLICT);
     let mut bytes = Vec::new();
@@ -58,6 +116,7 @@ async fn request_inner(path: &str, body: Option<Value>, token: Option<&str>, tim
         if bytes.len() + chunk.len() > MAX_RESPONSE { return Err(error("登录响应无效。")); }
         bytes.extend_from_slice(&chunk);
     }
+    if status == reqwest::StatusCode::FORBIDDEN && token.is_some() { return Err(forbidden(&bytes)); }
     let parsed: Value = serde_json::from_slice(&bytes).map_err(|_| error(if ok { "登录服务返回了无效响应。" } else { "登录请求未完成，请稍后重试或重新发起登录。" }))?;
     if !ok {
         let max_len = if allow_conflict { 180 } else { 160 };
@@ -69,11 +128,11 @@ async fn request_inner(path: &str, body: Option<Value>, token: Option<&str>, tim
 }
 
 async fn request(path: &str, body: Option<Value>, token: Option<&str>) -> HubResult<Value> {
-    request_inner(path, body, token, 18, false).await
+    request_inner(path, body, token, 18, false, None).await
 }
 
 async fn request_room(path: &str, body: Option<Value>, token: Option<&str>) -> HubResult<Value> {
-    request_inner(path, body, token, 25, true).await
+    request_inner(path, body, token, 25, true, None).await
 }
 fn data_root(app: &tauri::AppHandle) -> HubResult<PathBuf> {
     let path = app.path().app_data_dir().map_err(|_| error("无法读取 Hub 数据目录。"))?.join("account-login");
@@ -117,65 +176,103 @@ fn protect(input: &[u8], decrypt: bool) -> HubResult<Vec<u8>> {
 #[cfg(not(windows))]
 fn protect(_input: &[u8], _decrypt: bool) -> HubResult<Vec<u8>> { Err(error("此 Hub 登录版本需要 Windows。")) }
 
-fn save_token(root: &Path, token: &str) -> HubResult<()> {
-    if !(32..=200).contains(&token.len()) { return Err(error("登录凭据无效。")); }
-    let encrypted = protect(token.as_bytes(), false)?;
-    let temporary = root.join(format!("session.{}.tmp", uuid::Uuid::new_v4()));
-    std::fs::write(&temporary, encrypted).map_err(|_| error("无法保存受保护的登录状态。"))?;
-    let destination = root.join("session.dat");
-    // Replace only this login's DPAPI file, never game files or other Hub account data.
-    if destination.exists() { std::fs::remove_file(&destination).map_err(|_| error("无法更新登录状态。"))?; }
-    std::fs::rename(temporary, destination).map_err(|_| error("无法完成登录状态保存。"))
-}
-fn token(root: &Path) -> HubResult<Option<String>> {
-    let file = root.join("session.dat");
-    if !file.exists() { return Ok(None); }
-    let bytes = std::fs::read(file).map_err(|_| error("无法读取登录状态。"))?;
-    if bytes.len() > 4096 { return Err(error("登录状态无效，请退出后重新登录。")); }
-    let value = String::from_utf8(protect(&bytes, true)?).map_err(|_| error("登录状态无效。"))?;
-    Ok(Some(value))
-}
-
 pub(crate) fn current_session_token(app: &tauri::AppHandle) -> Option<String> {
     let root = data_root(app).ok()?;
-    token(&root).ok().flatten()
+    let state = app.try_state::<AccountLogin>()?;
+    cloud_session::active(&root, &state).ok().flatten().map(|session| session.token)
 }
 
 #[tauri::command]
-pub async fn get_cloud_account(app: tauri::AppHandle) -> HubResult<Value> {
-    let root = data_root(&app)?;
-    let Some(token) = token(&root)? else { return Ok(json!({"status":"signed_out"})); };
-    let result = request("/auth/me", None, Some(&token)).await?;
-    Ok(json!({"status":"signed_in","account":result["account"]}))
+pub async fn get_cloud_login_preference(app: tauri::AppHandle, state: State<'_, AccountLogin>) -> HubResult<Value> {
+    cloud_session::preference(&data_root(&app)?, &state)
 }
+
 #[tauri::command]
-pub async fn start_cloud_login(app: tauri::AppHandle, state: State<'_, AccountLogin>) -> HubResult<Value> {
-    let _gate = state.gate.try_lock().map_err(|_| error("登录请求正在处理。"))?;
+pub async fn set_cloud_login_remembered(
+    app: tauri::AppHandle, state: State<'_, AccountLogin>, session_id: String, remember_login: bool,
+) -> HubResult<Value> {
+    let _gate = state.gate.lock().await;
+    cloud_session::set_remembered(&data_root(&app)?, &state, &session_id, remember_login)
+}
+
+#[tauri::command]
+pub async fn get_cloud_account(app: tauri::AppHandle, state: State<'_, AccountLogin>) -> HubResult<Value> {
     let root = data_root(&app)?;
+    let Some(Session { id, token }) = cloud_session::active(&root, &state)? else { return Ok(json!({"status":"signed_out"})); };
+    let traffic = &state.profile_traffic;
+    let response = traffic.read(Query::Identity(id), || async {
+        if !cloud_session::is_current(&state, id) { return Err(cloud_session::changed()); }
+        request_inner("/auth/me", None, Some(&token), 18, false, Some(traffic)).await
+    }).await;
+    let result = cloud_session::finish(&state, id, response)?;
+    cloud_session::signed_in(&state, id, "signed_in", &result["account"])
+}
+// Do not block logout or a replacement QR request while waiting for HTTP.
+async fn begin_grant(state: &AccountLogin, root: &Path) -> HubResult<(u64, String)> {
+    let _gate = state.gate.lock().await;
+    *state.pending.lock().await = None;
+    let revision = state.grant_revision.fetch_add(1, Ordering::SeqCst) + 1;
+    Ok((revision, identity(root)?))
+}
+
+async fn publish_grant(state: &AccountLogin, revision: u64, flow: Pending) -> HubResult<()> {
+    let _gate = state.gate.lock().await;
+    if revision != state.grant_revision.load(Ordering::SeqCst) { return Err(cloud_session::changed()); }
+    *state.pending.lock().await = Some(flow);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn start_cloud_login(
+    app: tauri::AppHandle, state: State<'_, AccountLogin>, remember_login: Option<bool>,
+) -> HubResult<Value> {
+    let root = data_root(&app)?;
+    let (revision, device_id) = begin_grant(&state, &root).await?;
     let verifier = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-    let result = request("/auth/device", Some(json!({"device_id":identity(&root)?, "code_challenge":pkce(&verifier)})), None).await?;
+    let result = request("/auth/device", Some(json!({"device_id":device_id, "code_challenge":pkce(&verifier)})), None).await?;
     let request_id = result["request_id"].as_str().ok_or_else(|| error("未生成有效的登录二维码。"))?.to_string();
     let url = result["login_url"].as_str().unwrap_or("");
     if !url.starts_with(&format!("{ORIGIN}/login#")) || !result["qr_png"].is_string() { return Err(error("登录二维码来源无效。")); }
-    *state.pending.lock().await = Some(Pending { request_id, verifier, started: Instant::now() });
-    Ok(json!({"loginUrl":url,"qrPng":result["qr_png"],"expiresIn":result["expires_in"]}))
+    let flow = Pending::new(request_id, verifier, remember_login);
+    let grant = json!({"attemptId":flow.attempt_id,"loginUrl":url,"qrPng":result["qr_png"],"expiresIn":result["expires_in"]});
+    publish_grant(&state, revision, flow).await?;
+    Ok(grant)
 }
 #[tauri::command]
-pub async fn poll_cloud_login(app: tauri::AppHandle, state: State<'_, AccountLogin>) -> HubResult<Value> {
-    let _gate = state.gate.try_lock().map_err(|_| error("登录请求正在处理。"))?;
+pub async fn cancel_cloud_login(state: State<'_, AccountLogin>, attempt_id: String) -> HubResult<()> {
     let mut pending = state.pending.lock().await;
-    let Some(flow) = pending.as_ref() else { return Ok(json!({"status":"expired"})); };
+    cancel_pending(&mut pending, &attempt_id);
+    Ok(())
+}
+#[tauri::command]
+pub async fn poll_cloud_login(app: tauri::AppHandle, state: State<'_, AccountLogin>, attempt_id: String) -> HubResult<Value> {
+    // Neither lock may be held during HTTP. Closing the QR dialog, signing
+    // out and replacing a grant must all be able to invalidate this poll.
+    let body = {
+        let mut pending = state.pending.lock().await;
+        let Some(flow) = pending.as_ref() else { return Ok(json!({"status":"expired"})); };
+        if flow.attempt_id != attempt_id { return Ok(json!({"status":"superseded"})); }
+        if flow.started.elapsed() > Duration::from_secs(600) { *pending = None; return Ok(json!({"status":"expired"})); }
+        json!({"request_id":flow.request_id,"code_verifier":flow.verifier})
+    };
+    let result = request("/auth/device/poll", Some(body), None).await?;
+    let _gate = state.gate.lock().await;
+    let mut pending = state.pending.lock().await;
+    let Some(flow) = pending.as_ref() else { return Ok(json!({"status":"superseded"})); };
+    if flow.attempt_id != attempt_id { return Ok(json!({"status":"superseded"})); }
     if flow.started.elapsed() > Duration::from_secs(600) { *pending = None; return Ok(json!({"status":"expired"})); }
-    let result = request("/auth/device/poll", Some(json!({"request_id":flow.request_id,"code_verifier":flow.verifier})), None).await?;
     if result["status"] == "succeeded" {
+        let remember = flow.remember_login;
+        // A successful grant is single-use, even if the disk operation fails.
+        *pending = None;
         let token = result["access_token"].as_str().ok_or_else(|| error("登录未能建立会话。"))?;
         let root = data_root(&app)?;
-        save_token(&root, token)?;
-        if let Err(err) = state.hand_sync.lock().unwrap().restore(app, &root, Some(token.to_owned())) {
+        let session = cloud_session::commit(&root, &state, token, remember)?;
+        let id = session.id;
+        if let Err(err) = state.hand_sync.lock().unwrap().restore(app, &root, Some(session)) {
             tracing::warn!(code = %err.code, "Unable to restore cloud hands after login");
         }
-        *pending = None;
-        return Ok(json!({"status":"succeeded","account":result["account"]}));
+        return cloud_session::signed_in(&state, id, "succeeded", &result["account"]);
     }
     if result["status"] == "expired" || result["status"] == "superseded" || result["status"] == "failed" { *pending = None; }
     if let Some(msg) = result["message"].as_str().map(str::trim).filter(|s| !s.is_empty() && s.chars().count() <= 160) {
@@ -183,35 +280,100 @@ pub async fn poll_cloud_login(app: tauri::AppHandle, state: State<'_, AccountLog
     }
     Ok(json!({"status":result["status"]}))
 }
-#[tauri::command]
-pub async fn logout_cloud_account(app: tauri::AppHandle, state: State<'_, AccountLogin>) -> HubResult<()> {
-    let _gate = state.gate.try_lock().map_err(|_| error("登录请求正在处理。"))?;
-    state.hand_sync.lock().unwrap().stop();
-    *state.pending.lock().await = None;
-    let root = data_root(&app)?;
-    if let Some(token) = token(&root)? { request("/auth/logout", Some(json!({})), Some(&token)).await?; }
-    let file = root.join("session.dat");
-    if file.exists() { std::fs::remove_file(file).map_err(|_| error("无法清除本机登录状态。"))?; }
-    Ok(())
+fn revocation_confirmed(response: HubResult<Value>) -> bool {
+    response.is_ok() || matches!(response, Err(e) if e.code == "ACCOUNT_LOGIN_EXPIRED")
 }
 
 #[tauri::command]
-pub async fn get_cloud_game_library(app: tauri::AppHandle) -> HubResult<Value> {
-    let Some(token) = token(&data_root(&app)?)? else { return Ok(json!({"account":null,"identity":null})); };
-    request("/account/data", None, Some(&token)).await
+pub async fn logout_cloud_account(
+    app: tauri::AppHandle, state: State<'_, AccountLogin>, session_id: Option<String>,
+) -> HubResult<Value> {
+    let previous = {
+        let _gate = state.gate.lock().await;
+        let mut pending = state.pending.lock().await;
+        let root = data_root(&app)?;
+        // Even a corrupted DPAPI record can be removed. Never hold the login
+        // gate during network I/O or change the next session after the await.
+        let previous = cloud_session::sign_out(&root, &state, session_id.as_deref())?;
+        state.grant_revision.fetch_add(1, Ordering::SeqCst);
+        *pending = None;
+        previous
+    };
+    let remote_revoked = match previous {
+        Ok(Some(token)) => revocation_confirmed(
+            request_inner("/auth/logout", Some(json!({})), Some(&token), 5, false, None).await,
+        ),
+        Ok(None) => true,
+        Err(_) => false,
+    };
+    Ok(json!({ "remoteRevoked": remote_revoked }))
 }
 
 #[tauri::command]
-pub async fn sync_cloud_game_library(app: tauri::AppHandle) -> HubResult<Value> {
-    let token = token(&data_root(&app)?)?.ok_or_else(|| error("请先在游戏账号页登录。"))?;
-    request("/account/data/sync", Some(json!({"confirm_session_switch":true})), Some(&token)).await
+pub async fn get_cloud_game_library(app: tauri::AppHandle, state: State<'_, AccountLogin>) -> HubResult<Value> {
+    let Some(Session { id, token }) = cloud_session::active(&data_root(&app)?, &state)? else {
+        return Ok(json!({"account":null,"identity":null}));
+    };
+    let revision = state.library_revision.load(Ordering::SeqCst);
+    let current = || revision == state.library_revision.load(Ordering::SeqCst);
+    let traffic = &state.profile_traffic;
+    let response = traffic.read(Query::Cloud(id, revision), || async {
+        if !current() || !cloud_session::is_current(&state, id) { return Err(cloud_session::changed()); }
+        request_inner("/account/data", None, Some(&token), 18, false, Some(traffic)).await
+    }).await;
+    if !current() { return Err(cloud_session::changed()); }
+    cloud_session::finish(&state, id, response)
+}
+
+#[tauri::command]
+pub async fn get_profile_public_player(uid: String, state: State<'_, AccountLogin>) -> HubResult<Value> {
+    if uid.is_empty() || uid.len() > 18 || !uid.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(error("游戏 UID 无效。"));
+    }
+    let traffic = &state.profile_traffic;
+    traffic.read(Query::Public(uid.clone()), || async {
+        request_inner("/api/player/public", Some(json!({"uid":uid})), None, 12, false, Some(traffic)).await
+    }).await
+}
+
+#[tauri::command]
+pub async fn sync_cloud_game_library(app: tauri::AppHandle, state: State<'_, AccountLogin>) -> HubResult<Value> {
+    let Session { id, token } = cloud_session::active(&data_root(&app)?, &state)?
+        .ok_or_else(|| error("请先在游戏账号页登录。"))?;
+    let traffic = &state.profile_traffic;
+    let result = traffic.read(Query::Sync(id), || async {
+        if !cloud_session::is_current(&state, id) { return Err(cloud_session::changed()); }
+        let data = request_inner("/account/data/sync", Some(json!({"confirm_session_switch":true})),
+            Some(&token), 18, false, Some(traffic)).await?;
+        // A post-sync poll cannot join a read that began before the sync.
+        if !cloud_session::is_current(&state, id) { return Err(cloud_session::changed()); }
+        state.library_revision.fetch_add(1, Ordering::SeqCst);
+        Ok(data)
+    }).await;
+    cloud_session::finish(&state, id, result)
+}
+
+async fn authenticated_request(app: &tauri::AppHandle, path: &str, body: Option<Value>) -> HubResult<Value> {
+    let state = app.state::<AccountLogin>();
+    let Some(Session { id, token }) = cloud_session::active(&data_root(app)?, &state)? else {
+        return if path == "/account/room/current" {
+            Ok(json!({ "signedIn":false, "active":false, "room":null }))
+        } else {
+            Err(error("请先在游戏账号页登录。"))
+        };
+    };
+    let response = if path.starts_with("/account/room/") {
+        request_room(path, body, Some(&token)).await
+    } else {
+        request(path, body, Some(&token)).await
+    };
+    cloud_session::finish(&state, id, response)
 }
 
 #[tauri::command]
 pub async fn get_cloud_match_detail(app: tauri::AppHandle, time: i64, hero_id: i32, map_id: i32, read_replay: Option<bool>) -> HubResult<Value> {
     if time <= 0 || hero_id <= 0 { return Err(error("战绩标识无效。")); }
-    let token = token(&data_root(&app)?)?.ok_or_else(|| error("请先在游戏账号页登录。"))?;
-    request("/account/data/match", Some(json!({"time":time,"heroId":hero_id,"mapId":map_id,"read_replay":read_replay.unwrap_or(false)})), Some(&token)).await
+    authenticated_request(&app, "/account/data/match", Some(json!({"time":time,"heroId":hero_id,"mapId":map_id,"read_replay":read_replay.unwrap_or(false)}))).await
 }
 
 struct ChannelSpec {
@@ -378,21 +540,22 @@ pub async fn start_channel_cloud_login(
     state: State<'_, AccountLogin>,
     platform: String,
     app_id: String,
+    remember_login: Option<bool>,
 ) -> HubResult<Value> {
-    let _gate = state.gate.try_lock().map_err(|_| error("登录请求正在处理。"))?;
     let spec = validate_channel(&platform, &app_id)?;
+    let root = data_root(&app)?;
+    let (revision, device_id) = begin_grant(&state, &root).await?;
     let app_id_owned = spec.app_id.to_string();
     let (sdk_token, _) = tokio::task::spawn_blocking(move || local_bnsdk_token(&app_id_owned))
         .await
         .map_err(|_| error("读取本机渠道票据失败。"))?
         .ok_or_else(|| error("未找到该渠道有效的本机 BnSdk 登录票据，请先启动该渠道服并进入大厅后再试。"))?;
 
-    let root = data_root(&app)?;
     let verifier = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
     let result = request(
         "/auth/channel/device",
         Some(json!({
-            "device_id": identity(&root)?,
+            "device_id": device_id,
             "code_challenge": pkce(&verifier),
             "platform": spec.platform,
             "app_id": spec.app_id,
@@ -402,8 +565,10 @@ pub async fn start_channel_cloud_login(
     )
     .await?;
     let request_id = result["request_id"].as_str().ok_or_else(|| error("未生成渠道授权请求。"))?.to_string();
-    *state.pending.lock().await = Some(Pending { request_id, verifier, started: Instant::now() });
-    Ok(json!({ "status": "pending", "expiresIn": result["expires_in"] }))
+    let flow = Pending::new(request_id, verifier, remember_login);
+    let grant = json!({ "attemptId":flow.attempt_id, "status": "pending", "expiresIn": result["expires_in"] });
+    publish_grant(&state, revision, flow).await?;
+    Ok(grant)
 }
 
 #[tauri::command]
@@ -522,12 +687,9 @@ pub async fn account_room_catalog() -> HubResult<Value> {
 
 #[tauri::command]
 pub async fn account_room_current(app: tauri::AppHandle) -> HubResult<Value> {
-    let Some(token) = token(&data_root(&app)?)? else {
-        return Ok(json!({ "signedIn": false, "active": false, "room": null }));
-    };
-    let mut result = request_room("/account/room/current", None, Some(&token)).await?;
+    let mut result = authenticated_request(&app, "/account/room/current", None).await?;
     if let Some(obj) = result.as_object_mut() {
-        obj.insert("signedIn".to_string(), Value::Bool(true));
+        obj.entry("signedIn").or_insert(Value::Bool(true));
     }
     Ok(result)
 }
@@ -537,8 +699,7 @@ pub async fn account_room_create(app: tauri::AppHandle, payload: Value) -> HubRe
     if !payload.is_object() {
         return Err(error("建房参数格式无效。"));
     }
-    let token = token(&data_root(&app)?)?.ok_or_else(|| error("请先在游戏账号页登录。"))?;
-    request_room("/account/room/create", Some(payload), Some(&token)).await
+    authenticated_request(&app, "/account/room/create", Some(payload)).await
 }
 
 #[tauri::command]
@@ -546,35 +707,29 @@ pub async fn account_room_update(app: tauri::AppHandle, payload: Value) -> HubRe
     if !payload.is_object() {
         return Err(error("修改房间参数格式无效。"));
     }
-    let token = token(&data_root(&app)?)?.ok_or_else(|| error("请先在游戏账号页登录。"))?;
-    request_room("/account/room/update", Some(payload), Some(&token)).await
+    authenticated_request(&app, "/account/room/update", Some(payload)).await
 }
 
 #[tauri::command]
 pub async fn account_room_kick(app: tauri::AppHandle, player_id: String) -> HubResult<Value> {
     let clean = validate_numeric_id(&player_id, "玩家 UID")?;
-    let token = token(&data_root(&app)?)?.ok_or_else(|| error("请先在游戏账号页登录。"))?;
-    request_room("/account/room/kick", Some(json!({ "player_id": clean })), Some(&token)).await
+    authenticated_request(&app, "/account/room/kick", Some(json!({ "player_id": clean }))).await
 }
 
 #[tauri::command]
 pub async fn account_room_exit(app: tauri::AppHandle) -> HubResult<Value> {
-    let token = token(&data_root(&app)?)?.ok_or_else(|| error("请先在游戏账号页登录。"))?;
-    request_room("/account/room/exit", Some(json!({})), Some(&token)).await
+    authenticated_request(&app, "/account/room/exit", Some(json!({}))).await
 }
 
 #[tauri::command]
 pub async fn account_room_lobby(app: tauri::AppHandle, mode: Option<i32>) -> HubResult<Value> {
     let m = sanitize_room_mode(mode);
-    let token = token(&data_root(&app)?)?.ok_or_else(|| error("请先在游戏账号页登录。"))?;
-    request_room(&format!("/account/room/lobby?mode={m}"), None, Some(&token)).await
+    authenticated_request(&app, &format!("/account/room/lobby?mode={m}"), None).await
 }
 
 pub(crate) async fn search_room_internal(app: &tauri::AppHandle, room_id: &str) -> Option<(bool, i32)> {
     let clean = validate_numeric_id(room_id, "房间号").ok()?;
-    let root = data_root(app).ok()?;
-    let token = token(&root).ok().flatten()?;
-    let resp = request_room("/account/room/search", Some(json!({ "room_id": clean })), Some(&token))
+    let resp = authenticated_request(app, "/account/room/search", Some(json!({ "room_id": clean })))
         .await
         .ok()?;
     let found = resp["found"].as_bool().unwrap_or(false);
@@ -585,13 +740,69 @@ pub(crate) async fn search_room_internal(app: &tauri::AppHandle, room_id: &str) 
 #[tauri::command]
 pub async fn account_room_search(app: tauri::AppHandle, room_id: String) -> HubResult<Value> {
     let clean = validate_numeric_id(&room_id, "房间号")?;
-    let token = token(&data_root(&app)?)?.ok_or_else(|| error("请先在游戏账号页登录。"))?;
-    request_room("/account/room/search", Some(json!({ "room_id": clean })), Some(&token)).await
+    authenticated_request(&app, "/account/room/search", Some(json!({ "room_id": clean }))).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn permission_denial_is_not_a_revoked_login() {
+        for body in ["", "<html>Forbidden</html>", r#"{"error":"房间操作权限不足"}"#,
+            r#"{"code":"INSUFFICIENT_SCOPE","message":"此操作已过期"}"#] {
+            assert_eq!(forbidden(body.as_bytes()).code, "ACCOUNT_LOGIN_FORBIDDEN");
+        }
+        for body in [r#"{"code":"SESSION_EXPIRED"}"#, r#"{"error":"invalid_token"}"#,
+            r#"{"error":{"code":"TOKEN_REVOKED"}}"#] {
+            assert_eq!(forbidden(body.as_bytes()).code, "ACCOUNT_LOGIN_EXPIRED");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delayed_grant_cannot_replace_the_latest_attempt() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AccountLogin::default();
+        let (old, _) = begin_grant(&state, root.path()).await.unwrap();
+        let (next, _) = begin_grant(&state, root.path()).await.unwrap();
+        let pending = Pending::new("new".into(), "verifier".into(), Some(false));
+        publish_grant(&state, next, pending).await.unwrap();
+        assert!(publish_grant(&state, old, Pending::new("old".into(), "verifier".into(), None)).await.is_err());
+        let current = state.pending.lock().await;
+        assert_eq!(current.as_ref().unwrap().request_id, "new");
+        assert!(!current.as_ref().unwrap().remember_login);
+    }
+
+    #[test]
+    fn local_signout_survives_remote_failures_and_unreadable_tokens() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AccountLogin::default();
+        let session = root.path().join("session.dat");
+        std::fs::write(&session, b"invalid").unwrap();
+        clear_local_session(root.path(), &state).unwrap();
+        assert!(!session.exists());
+        assert_eq!(state.cloud_session.load(Ordering::SeqCst), 1);
+        assert!(!revocation_confirmed(Err(error("offline"))));
+        assert!(revocation_confirmed(Err(HubError::new("ACCOUNT_LOGIN_EXPIRED", "expired", "HUB"))));
+        assert!(revocation_confirmed(Ok(Value::Null)));
+        clear_local_session(root.path(), &state).unwrap();
+        std::fs::create_dir(&session).unwrap();
+        assert!(clear_local_session(root.path(), &state).is_err());
+        assert_eq!(state.cloud_session.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn cancelling_an_old_login_cannot_cancel_its_replacement() {
+        let first = Pending::new("mock".into(), "verifier".into(), Some(false));
+        let second = Pending::new("mock".into(), "verifier".into(), None);
+        assert!(!first.remember_login && second.remember_login);
+        let current = second.attempt_id.clone();
+        let mut pending = Some(second);
+        cancel_pending(&mut pending, &first.attempt_id);
+        assert_eq!(pending.as_ref().unwrap().attempt_id, current);
+        cancel_pending(&mut pending, &current);
+        assert!(pending.is_none());
+    }
+
     #[test]
     fn pkce_uses_s256_known_vector() {
         assert_eq!(pkce("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
