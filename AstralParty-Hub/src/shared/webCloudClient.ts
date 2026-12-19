@@ -347,18 +347,32 @@ async function pkceChallenge(verifier: string): Promise<string> {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-// A 403 by itself is insufficient to throw away a credential. Match the
-// explicit revocation codes recognized by the Windows cloud client.
+// A 403 or legacy 400 by itself is insufficient to throw away a credential.
+// Match the explicit revocation codes recognized by the Windows cloud client.
 async function explicitlyExpired(response: Response) {
   try {
     const data = await response.json();
     return [data?.code, data?.error, data?.error?.code].some(code => typeof code === 'string' &&
       ['ACCOUNT_LOGIN_EXPIRED', 'SESSION_EXPIRED', 'TOKEN_EXPIRED', 'INVALID_TOKEN',
-        'SESSION_REVOKED', 'TOKEN_REVOKED', '登录已过期', '登录已过期，请重新登录。'].includes(code.trim().toUpperCase()));
+        'SESSION_REVOKED', 'TOKEN_REVOKED', 'LOGIN SESSION EXPIRED', 'LOGIN_SESSION_EXPIRED',
+        'GAME_AUTH_EXPIRED', '登录已过期', '登录已过期，请重新登录。'].includes(code.trim().toUpperCase()));
   } catch { return false; }
 }
 
-async function apiRequest<T>(path: string, init: RequestInit = {}, auth = false): Promise<T> {
+export function readActiveWebCloudTokenForVerify(): string | null {
+  if (isTauriRuntime()) return null;
+  const active = loginStore.read();
+  return active.token || null;
+}
+
+export function markWebCloudSessionExpired(): void {
+  if (isTauriRuntime()) return;
+  if (loginStore.read().token) {
+    setToken(null, true, 'expired');
+  }
+}
+
+async function apiRequest<T>(path: string, init: RequestInit = {}, auth = false, skipBudget = false): Promise<T> {
   const base = webApiBaseUrl();
   const headers = new Headers(init.headers);
   const device = path === '/auth/device' || path === '/auth/device/poll';
@@ -385,10 +399,11 @@ async function apiRequest<T>(path: string, init: RequestInit = {}, auth = false)
   let text: string;
   const profileRequest = ['/api/player/public', '/auth/me', '/account/data', '/account/data/sync'].includes(path);
   if (init.signal?.aborted) throw new DOMException('Request cancelled', 'AbortError');
-  if (profileRequest) profileRequests.reserveHttp();
+  if (profileRequest && !skipBudget) profileRequests.reserveHttp();
   try {
     res = await fetch(`${base}${path}`, { ...init, headers });
   } catch {
+    init.signal?.throwIfAborted();
     throw new Error('无法连接星枢云端，请检查网络后重试。');
   }
   if (device && (res.status === 429 || (res.status === 503 && res.headers.has('Retry-After')))) {
@@ -400,23 +415,26 @@ async function apiRequest<T>(path: string, init: RequestInit = {}, auth = false)
     void res.body?.cancel().catch(() => {});
     throw profileRequests.throttle(retryAt(res.headers.get('Retry-After')));
   }
-  // Auth failures can also be returned as an empty or HTML response.
-  if (login && (res.status === 401 || (res.status === 403 && (path === '/auth/me' || path === '/account/data')))) {
-    const expired = res.status === 401 || await explicitlyExpired(res);
-    if (res.status === 401) void res.body?.cancel().catch(() => {});
-    if (stillCurrent()) {
-      if (expired) setToken(null, true, 'expired');
-      else {
-        // A permission denial must discard older successful reads. It cannot
-        // make a subsequent 401 for the same credential any less authoritative.
-        permissionRevision++;
-        profileRequests.observeOwner(null);
-        updateWebState({ ...publicLogin(loginStore.read()), authIssue: 'forbidden', loaded: true,
-          account: null, libraryAccount: null, observedAt: null });
+  // Auth failures can also be returned as an empty/HTML 401/403 or legacy 400 "Login session expired".
+  const authStatusCheck = path === '/auth/me' || path === '/account/data' || path === '/account/data/sync' || path === '/account/data/match';
+  if (login && (res.status === 401 || ((res.status === 403 || res.status === 400) && authStatusCheck))) {
+    const expired = res.status === 401 || await explicitlyExpired(res.status === 400 ? res.clone() : res);
+    if (res.status !== 400 || expired) {
+      if (res.status === 401 || res.status === 400) void res.body?.cancel().catch(() => {});
+      if (stillCurrent()) {
+        if (expired) setToken(null, true, 'expired');
+        else {
+          // A permission denial must discard older successful reads. It cannot
+          // make a subsequent 401 for the same credential any less authoritative.
+          permissionRevision++;
+          profileRequests.observeOwner(null);
+          updateWebState({ ...publicLogin(loginStore.read()), authIssue: 'forbidden', loaded: true,
+            account: null, libraryAccount: null, observedAt: null });
+        }
       }
+      if (!expired) throw Object.assign(new Error('当前云端账号暂无访问这些资料的权限。'), { code: 'ACCOUNT_LOGIN_FORBIDDEN' });
+      throw Object.assign(new Error('云端登录状态已过期，请重新扫码登录'), { code: 'ACCOUNT_LOGIN_EXPIRED' });
     }
-    if (!expired) throw Object.assign(new Error('当前云端账号暂无访问这些资料的权限。'), { code: 'ACCOUNT_LOGIN_FORBIDDEN' });
-    throw Object.assign(new Error('云端登录状态已过期，请重新扫码登录'), { code: 'ACCOUNT_LOGIN_EXPIRED' });
   }
   try {
     text = await res.text();
@@ -626,11 +644,77 @@ export async function refreshWebCloudState(afterSync = false): Promise<WebCloudS
   return state;
 }
 
-const LOGIN_ORIGIN = 'https://124.221.176.134/login#';
+const TRUSTED_LOGIN_ORIGINS = [
+  'https://124.221.176.134',
+  'https://astralparty-xingshu.lanxichaxu.cn',
+];
+
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedLoginUrl(loginUrl: string, requestId: string): boolean {
+  if (/[\r\n]/.test(loginUrl)) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(loginUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.pathname !== '/login' || parsed.search !== '' || parsed.username !== '' || parsed.password !== '') {
+    return false;
+  }
+  const allowed = new Set(TRUSTED_LOGIN_ORIGINS);
+  const apiBase = webApiBaseUrl();
+  if (apiBase) {
+    try { allowed.add(new URL(apiBase).origin); } catch { /* ignore */ }
+  }
+  const currentOrigin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  if (currentOrigin && (currentOrigin.startsWith('https://') || isLoopbackOrigin(currentOrigin))) {
+    allowed.add(currentOrigin);
+  }
+  const allowLoopback = isLoopbackOrigin(currentOrigin) || (apiBase ? isLoopbackOrigin(apiBase) : false);
+  const originOk = allowed.has(parsed.origin) || (allowLoopback && isLoopbackOrigin(parsed.origin));
+  if (!originOk) return false;
+  const expectedPrefix = '#' + requestId + '.';
+  if (!parsed.hash.startsWith(expectedPrefix)) return false;
+  return /^[A-Za-z0-9_.=-]{16,256}$/.test(parsed.hash.slice(expectedPrefix.length));
+}
+
+function combineSignals(signals: AbortSignal[]): AbortSignal {
+  if (signals.length === 1) return signals[0];
+  if (typeof AbortSignal !== 'undefined' && typeof (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any === 'function') {
+    return AbortSignal.any(signals);
+  }
+  const controller = new AbortController();
+  const onAbort = (ev: Event) => {
+    const target = ev.target as AbortSignal | null;
+    controller.abort(target?.reason);
+  };
+  for (const s of signals) {
+    if (s.aborted) {
+      controller.abort(s.reason);
+      return controller.signal;
+    }
+    s.addEventListener('abort', onAbort, { once: true });
+  }
+  return controller.signal;
+}
 
 function loginSignal(signal?: AbortSignal) {
-  const timeout = AbortSignal.timeout(15_000);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const timeout = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(15_000)
+    : (() => {
+        const c = new AbortController();
+        setTimeout(() => c.abort(new DOMException('Timeout', 'TimeoutError')), 15_000);
+        return c.signal;
+      })();
+  return signal ? combineSignals([signal, timeout]) : timeout;
 }
 
 export async function startWebCloudLogin(signal?: AbortSignal, rememberLogin = true): Promise<WebCloudGrant> {
@@ -655,10 +739,8 @@ export async function startWebCloudLogin(signal?: AbortSignal, rememberLogin = t
   if (signal?.aborted || attempt !== loginAttempt || !sameLogin(source, loginStore.read())) {
     throw new DOMException('Login cancelled', 'AbortError');
   }
-  const prefix = LOGIN_ORIGIN + res.request_id + '.';
   if (typeof res.request_id !== 'string' || !/^[A-Za-z0-9_=-]{8,128}$/.test(res.request_id)
-      || typeof res.login_url !== 'string' || !res.login_url.startsWith(prefix) || /[\r\n]/.test(res.login_url)
-      || !/^[A-Za-z0-9_.=-]{16,256}$/.test(res.login_url.slice(prefix.length))
+      || typeof res.login_url !== 'string' || !isTrustedLoginUrl(res.login_url, res.request_id)
       || typeof res.qr_png !== 'string' || res.qr_png.length > 512_000
       || !/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(res.qr_png)) {
     throw new Error('星枢授权地址或二维码不符合预期，请重新获取。');
@@ -755,14 +837,17 @@ async function syncLibrary(token: string, identityKey: string): Promise<WebCloud
       cap(0);
       const data = await apiRequest<SyncResponse>(start ? '/account/data/sync' : '/account/data', start
         ? { method: 'POST', signal, body: JSON.stringify({ confirm_session_switch: true }) }
-        : { method: 'GET', signal }, true);
+        : { method: 'GET', signal }, true, !start);
       current(signal);
       return data;
     }, undefined, true);
   let data = await request(true);
   const deadline = Date.now() + 195_000;
+  let pollCount = 0;
   while (data.sync?.status === 'running' && Date.now() < deadline) {
-    await new Promise(resolve => window.setTimeout(resolve, 4000));
+    const delayMs = pollCount < 4 ? 4000 : pollCount < 10 ? 6000 : 8000;
+    pollCount++;
+    await new Promise(resolve => window.setTimeout(resolve, delayMs));
     current();
     data = await request(false);
   }

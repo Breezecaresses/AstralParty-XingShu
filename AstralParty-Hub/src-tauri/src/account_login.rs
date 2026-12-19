@@ -43,12 +43,12 @@ pub struct AccountLogin {
     hand_sync: SyncMutex<CloudHandSync>,
 }
 
-struct Pending { attempt_id: String, request_id: String, verifier: String, started: Instant, remember_login: bool }
+struct Pending { attempt_id: String, request_id: String, verifier: String, started: Instant, remember_login: bool, polling: bool }
 
 impl Pending {
     fn new(request_id: String, verifier: String, remember_login: Option<bool>) -> Self {
         Self { attempt_id: uuid::Uuid::new_v4().simple().to_string(), request_id, verifier, started: Instant::now(),
-            remember_login: remember_login.unwrap_or(true) }
+            remember_login: remember_login.unwrap_or(true), polling: false }
     }
 }
 
@@ -69,15 +69,20 @@ fn should_drop_qq_session(status: reqwest::StatusCode, msg: &str) -> bool {
         || msg.contains("已使用")
 }
 
-// A 403 can describe a room permission or a restricted cloud operation.
-// Only an explicit authentication failure invalidates the signed-in session.
-fn forbidden(body: &[u8]) -> HubError {
+// A 403 or legacy 400 can describe either a permission/request error or an expired cloud token.
+// Only explicit authentication failure codes/messages invalidate the signed-in session.
+fn is_expired_error_body(body: &[u8]) -> bool {
     let data: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
-    if [&data["code"], &data["error"], &data["error"]["code"]].iter().any(|field| {
+    [&data["code"], &data["error"], &data["error"]["code"]].iter().any(|field| {
         matches!(field.as_str().unwrap_or("").trim().to_ascii_uppercase().as_str(),
             "ACCOUNT_LOGIN_EXPIRED" | "SESSION_EXPIRED" | "TOKEN_EXPIRED" | "INVALID_TOKEN"
-            | "SESSION_REVOKED" | "TOKEN_REVOKED" | "登录已过期" | "登录已过期，请重新登录。")
-    }) {
+            | "SESSION_REVOKED" | "TOKEN_REVOKED" | "LOGIN SESSION EXPIRED" | "LOGIN_SESSION_EXPIRED"
+            | "GAME_AUTH_EXPIRED" | "登录已过期" | "登录已过期，请重新登录。")
+    })
+}
+
+fn forbidden(body: &[u8]) -> HubError {
+    if is_expired_error_body(body) {
         return cloud_session::expired();
     }
     HubError::new("ACCOUNT_LOGIN_FORBIDDEN", "当前账号没有执行此操作的权限。", "HUB").with_recoverable(true)
@@ -117,6 +122,9 @@ async fn request_inner(path: &str, body: Option<Value>, token: Option<&str>, tim
         bytes.extend_from_slice(&chunk);
     }
     if status == reqwest::StatusCode::FORBIDDEN && token.is_some() { return Err(forbidden(&bytes)); }
+    if status == reqwest::StatusCode::BAD_REQUEST && token.is_some() && is_expired_error_body(&bytes) {
+        return Err(cloud_session::expired());
+    }
     let parsed: Value = serde_json::from_slice(&bytes).map_err(|_| error(if ok { "登录服务返回了无效响应。" } else { "登录请求未完成，请稍后重试或重新发起登录。" }))?;
     if !ok {
         let max_len = if allow_conflict { 180 } else { 160 };
@@ -161,7 +169,8 @@ fn protect(input: &[u8], decrypt: bool) -> HubResult<Vec<u8>> {
     }
     #[link(name = "Kernel32")]
     unsafe extern "system" { fn LocalFree(value: *mut std::ffi::c_void) -> *mut std::ffi::c_void; }
-    let source = Blob { size: input.len() as u32, data: input.as_ptr() as *mut u8 };
+    let input_len = u32::try_from(input.len()).map_err(|_| error("登录数据体积超出安全上限。"))?;
+    let source = Blob { size: input_len, data: input.as_ptr() as *mut u8 };
     let mut output = Blob { size: 0, data: std::ptr::null_mut() };
     // CRYPTPROTECT_UI_FORBIDDEN, current Windows user; do not use machine-wide encryption.
     let ok = unsafe {
@@ -169,8 +178,23 @@ fn protect(input: &[u8], decrypt: bool) -> HubResult<Vec<u8>> {
         else { CryptProtectData(&source, std::ptr::null(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), 1, &mut output) }
     };
     if ok == 0 { return Err(error("Windows 无法保护此登录状态，请重新登录。")); }
-    let result = unsafe { std::slice::from_raw_parts(output.data, output.size as usize).to_vec() };
-    unsafe { LocalFree(output.data.cast()); }
+    let out_len = output.size as usize;
+    if output.data.is_null() {
+        return if out_len == 0 { Ok(Vec::new()) } else { Err(error("Windows 无法保护此登录状态，请重新登录。")) };
+    }
+    let result = if out_len == 0 {
+        Vec::new()
+    } else {
+        unsafe { std::slice::from_raw_parts(output.data, out_len).to_vec() }
+    };
+    // Zero decrypted/protected Win32 heap buffer before releasing to prevent token remnants.
+    unsafe {
+        for idx in 0..out_len {
+            std::ptr::write_volatile(output.data.add(idx), 0u8);
+        }
+        std::sync::atomic::compiler_fence(Ordering::SeqCst);
+        LocalFree(output.data.cast());
+    }
     Ok(result)
 }
 #[cfg(not(windows))]
@@ -232,7 +256,9 @@ pub async fn start_cloud_login(
     let result = request("/auth/device", Some(json!({"device_id":device_id, "code_challenge":pkce(&verifier)})), None).await?;
     let request_id = result["request_id"].as_str().ok_or_else(|| error("未生成有效的登录二维码。"))?.to_string();
     let url = result["login_url"].as_str().unwrap_or("");
-    if !url.starts_with(&format!("{ORIGIN}/login#")) || !result["qr_png"].is_string() { return Err(error("登录二维码来源无效。")); }
+    let trusted_url = url.starts_with(&format!("{ORIGIN}/login#"))
+        || url.starts_with(&format!("{}/login#", crate::remote_content::ORIGIN));
+    if !trusted_url || !result["qr_png"].is_string() { return Err(error("登录二维码来源无效。")); }
     let flow = Pending::new(request_id, verifier, remember_login);
     let grant = json!({"attemptId":flow.attempt_id,"loginUrl":url,"qrPng":result["qr_png"],"expiresIn":result["expires_in"]});
     publish_grant(&state, revision, flow).await?;
@@ -250,16 +276,20 @@ pub async fn poll_cloud_login(app: tauri::AppHandle, state: State<'_, AccountLog
     // out and replacing a grant must all be able to invalidate this poll.
     let body = {
         let mut pending = state.pending.lock().await;
-        let Some(flow) = pending.as_ref() else { return Ok(json!({"status":"expired"})); };
+        let Some(flow) = pending.as_mut() else { return Ok(json!({"status":"expired"})); };
         if flow.attempt_id != attempt_id { return Ok(json!({"status":"superseded"})); }
         if flow.started.elapsed() > Duration::from_secs(600) { *pending = None; return Ok(json!({"status":"expired"})); }
+        if flow.polling { return Ok(json!({"status":"pending"})); }
+        flow.polling = true;
         json!({"request_id":flow.request_id,"code_verifier":flow.verifier})
     };
-    let result = request("/auth/device/poll", Some(body), None).await?;
+    let polled = request("/auth/device/poll", Some(body), None).await;
     let _gate = state.gate.lock().await;
     let mut pending = state.pending.lock().await;
-    let Some(flow) = pending.as_ref() else { return Ok(json!({"status":"superseded"})); };
+    let Some(flow) = pending.as_mut() else { return Ok(json!({"status":"superseded"})); };
     if flow.attempt_id != attempt_id { return Ok(json!({"status":"superseded"})); }
+    flow.polling = false;
+    let result = polled?;
     if flow.started.elapsed() > Duration::from_secs(600) { *pending = None; return Ok(json!({"status":"expired"})); }
     if result["status"] == "succeeded" {
         let remember = flow.remember_login;
@@ -368,6 +398,79 @@ async fn authenticated_request(app: &tauri::AppHandle, path: &str, body: Option<
         request(path, body, Some(&token)).await
     };
     cloud_session::finish(&state, id, response)
+}
+
+/// Bind or upgrade an existing platform game binding with server-side game OAuth verification,
+/// keeping the DPAPI-protected game cloud token strictly inside native Rust memory.
+#[tauri::command]
+pub async fn bind_verified_platform_game_account(
+    app: tauri::AppHandle,
+    state: State<'_, AccountLogin>,
+    platform_token: String,
+    platform: String,
+    game_nick: Option<String>,
+    set_primary: Option<bool>,
+) -> HubResult<Value> {
+    let ptok = platform_token.trim();
+    if !(1..=8192).contains(&ptok.len()) || !ptok.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(HubError::new("PLATFORM_AUTH_EXPIRED", "平台登录已失效，请重新登录星枢平台账号。", "HUB").with_recoverable(true));
+    }
+    let clean_platform = platform.trim().to_ascii_uppercase();
+    if !(2..=32).contains(&clean_platform.len())
+        || !clean_platform.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    {
+        return Err(error("不支持的游戏渠道标识。"));
+    }
+    let clean_nick = game_nick.unwrap_or_default().trim().chars().take(64).collect::<String>();
+    let Session { id, token: game_token } = cloud_session::active(&data_root(&app)?, &state)?
+        .ok_or_else(|| error("请先在下方登录游戏云端后再进行核验绑定。"))?;
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(18))
+        .connect_timeout(Duration::from_secs(8))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| error("无法初始化安全绑定连接。"))?;
+    let url = format!("{}/api/platform/game-accounts", crate::remote_content::ORIGIN);
+    let mut payload = json!({
+        "platform": clean_platform,
+        "setPrimary": set_primary.unwrap_or(false),
+    });
+    if !clean_nick.is_empty() {
+        payload["gameNick"] = Value::String(clean_nick);
+    }
+
+    let mut response = client
+        .post(&url)
+        .bearer_auth(ptok)
+        .header("X-Game-Auth-Token", &game_token)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|_| error("核验绑定请求未完成，请检查网络后重试。"))?;
+    let status = response.status();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| error("核验绑定响应读取失败。"))? {
+        if bytes.len() + chunk.len() > MAX_RESPONSE {
+            return Err(error("核验绑定响应无效。"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(HubError::new("PLATFORM_AUTH_EXPIRED", "平台登录已失效，请重新登录星枢平台账号。", "HUB").with_recoverable(true));
+    }
+    if (status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::FORBIDDEN) && is_expired_error_body(&bytes) {
+        let _ = cloud_session::finish::<Value>(&state, id, Err(cloud_session::expired()));
+        return Err(cloud_session::expired());
+    }
+    let parsed: Value = serde_json::from_slice(&bytes).map_err(|_| error("核验绑定服务返回了无效响应。"))?;
+    if !status.is_success() {
+        let msg = parsed["error"].as_str().map(str::trim).filter(|s| !s.is_empty() && s.chars().count() <= 160)
+            .unwrap_or("核验绑定未完成，请稍后重试。");
+        return Err(error(msg));
+    }
+    Ok(parsed)
 }
 
 #[tauri::command]
@@ -753,8 +856,10 @@ mod tests {
             assert_eq!(forbidden(body.as_bytes()).code, "ACCOUNT_LOGIN_FORBIDDEN");
         }
         for body in [r#"{"code":"SESSION_EXPIRED"}"#, r#"{"error":"invalid_token"}"#,
-            r#"{"error":{"code":"TOKEN_REVOKED"}}"#] {
+            r#"{"error":{"code":"TOKEN_REVOKED"}}"#, r#"{"error":"Login session expired"}"#,
+            r#"{"code":"GAME_AUTH_EXPIRED"}"#] {
             assert_eq!(forbidden(body.as_bytes()).code, "ACCOUNT_LOGIN_EXPIRED");
+            assert!(is_expired_error_body(body.as_bytes()));
         }
     }
 
@@ -810,6 +915,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn dpapi_session_roundtrip_and_corruption_rejected() {
+        let empty_enc = protect(b"", false).unwrap();
+        assert_eq!(protect(&empty_enc, true).unwrap(), b"");
         let encrypted = protect(b"test-opaque-hub-session-never-game-token", false).unwrap();
         assert!(!encrypted.windows(12).any(|s| s == b"test-opaque-"));
         assert_eq!(protect(&encrypted, true).unwrap(), b"test-opaque-hub-session-never-game-token");

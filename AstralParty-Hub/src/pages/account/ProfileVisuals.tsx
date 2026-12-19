@@ -84,7 +84,7 @@ export function ProfileTrend({ form, heroIds, replayIds, onReplay, trendRef }: {
             </>;
             const hint = label(i);
             return <li key={i} className={'pp-' + outcome} onMouseEnter={() => setActive(i)} onFocus={() => setActive(i)}>
-              {replay ? <Link to={replay} aria-label={hint} title={hint} onClick={event => {
+              {replay ? <Link to={replay} state={{ fromProfile: true }} aria-label={hint} title={hint} onClick={event => {
                 if (!event.defaultPrevented && event.button === 0 && !event.altKey && !event.ctrlKey &&
                     !event.metaKey && !event.shiftKey && event.currentTarget.target !== '_blank') onReplay?.();
               }}>{content}</Link>

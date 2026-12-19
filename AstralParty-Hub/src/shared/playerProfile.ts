@@ -34,7 +34,7 @@ export interface PlayerHistory {
 export const DAY_MS = 86400000;
 
 export const supportsCnLookup = (platform: string) =>
-  ['STEAM_CN', 'STEAM', 'TAPTAP', 'BILIBILI', 'WEGAME', 'ANDROID_CN', 'PHONE_CN'].includes(platform);
+  ['STEAM_CN', 'STEAM', 'TAPTAP', 'BILIBILI', 'WEGAME', 'ANDROID_CN', 'IOS_CN', 'PHONE_CN', 'XIAOMI', 'VIVO', 'OPPO', 'M4399'].includes(platform);
 
 export function profileReplayPath(id: string | undefined) {
   // Keep the opt-out on refresh and when opening this link in a new tab.

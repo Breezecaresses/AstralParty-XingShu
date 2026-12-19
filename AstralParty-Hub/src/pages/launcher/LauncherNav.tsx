@@ -211,6 +211,19 @@ function resolveRouteMeta(
       },
     };
   }
+  if (pathname === '/player/card') {
+    return {
+      tab: 'launch',
+      subPage: {
+        tab: 'launch',
+        backTo: '/platform-account',
+        backZh: '返回平台账号',
+        backEn: 'Back to Account',
+        titleZh: '玩家名片',
+        titleEn: 'Player Card',
+      },
+    };
+  }
   if (pathname.startsWith('/player/cards')) {
     return {
       tab: 'tools',
@@ -348,7 +361,7 @@ function resolveRouteMeta(
 export function LauncherNav() {
   const { locale } = useTranslation();
   const zh = locale === 'zh-CN';
-  const { pathname, search } = useLocation();
+  const { pathname, search, state: routeState } = useLocation();
   const navigate = useNavigate();
   const { user: platUser, gameBindings, loaded, recoveryPending } = usePlatformAccount();
   const recovering = !platUser && (!loaded || recoveryPending);
@@ -570,10 +583,19 @@ export function LauncherNav() {
       <div className="pcl-title-left" data-tauri-drag-region>
         {subPage ? (
           <div className="pcl-title-inner" key={`${subPage.backTo}:${subPage.titleEn}`} data-tauri-drag-region>
-            <Link to={subPage.backTo} className="pcl-back-btn">
-              <ArrowLeft size={14} />
-              <span>{zh ? subPage.backZh : subPage.backEn}</span>
-            </Link>
+            {pathname.startsWith('/player/replay')
+              && (routeState as { fromProfile?: boolean } | null)?.fromProfile === true
+              && window.history.length > 1 ? (
+              <button type="button" className="pcl-back-btn" onClick={() => navigate(-1)}>
+                <ArrowLeft size={14} />
+                <span>{zh ? '返回个人主页' : 'Back to Profile'}</span>
+              </button>
+            ) : (
+              <Link to={subPage.backTo} className="pcl-back-btn">
+                <ArrowLeft size={14} />
+                <span>{zh ? subPage.backZh : subPage.backEn}</span>
+              </Link>
+            )}
             <span className="pcl-title-sep" aria-hidden="true" data-tauri-drag-region />
             <span className="pcl-subpage-title" data-tauri-drag-region>
               {zh ? subPage.titleZh : subPage.titleEn}

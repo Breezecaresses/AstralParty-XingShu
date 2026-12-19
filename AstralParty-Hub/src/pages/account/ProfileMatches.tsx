@@ -83,7 +83,7 @@ export function ProfileMatches({ ref, period, items, filters, setFilters, day, c
             </div>
             <b className={'pp-' + result.outcome}>{label}</b>
             {replay
-              ? <Link className="pp-replay" to={replay} onClick={event => {
+              ? <Link className="pp-replay" to={replay} state={{ fromProfile: true }} onClick={event => {
                   if (!event.defaultPrevented && event.button === 0 && !event.altKey && !event.ctrlKey &&
                       !event.metaKey && !event.shiftKey && event.currentTarget.target !== '_blank') onReplay();
                 }}>

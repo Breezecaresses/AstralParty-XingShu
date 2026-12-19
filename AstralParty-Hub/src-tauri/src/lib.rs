@@ -546,6 +546,7 @@ pub fn run() {
             account_login::get_profile_public_player,
             account_login::sync_cloud_game_library,
             account_login::get_cloud_match_detail,
+            account_login::bind_verified_platform_game_account,
             account_login::start_cloud_login,
             account_login::cancel_cloud_login,
             account_login::poll_cloud_login,

@@ -83,7 +83,7 @@ fn retry_delay(err: &HubError, now: i64) -> Option<Duration> {
     match err.code.as_str() {
         "PROFILE_RATE_LIMIT" => {
             let ms = err.context.as_ref().and_then(|c| c["retryAt"].as_i64())
-                .map(|until| until.saturating_sub(now).max(15_000)).unwrap_or(60_000);
+                .map(|until| until.saturating_sub(now).clamp(15_000, 300_000)).unwrap_or(60_000);
             Some(Duration::from_millis(ms as u64))
         }
         "ACCOUNT_LOGIN_FORBIDDEN" => Some(Duration::from_secs(60)),
@@ -98,21 +98,36 @@ async fn poll(app: AppHandle, session: Session, generation: u64) {
     let mut logged_in_uid: Option<i64> = None;
     let mut active_lease: Option<(u64, i64)> = None;
     let mut last_pushed_status: Option<(u64, String, Option<u64>, Option<u64>)> = None;
+    let mut startup_me_failures: u32 = 0;
     let current = || cloud_session::is_current(&account, id) && account.hand_sync.lock().unwrap().generation == generation;
     loop {
         if !current() { return; }
         if logged_in_uid.is_none() {
             let result = request("/auth/me", None, Some(&token)).await;
             if !current() { return; }
-            let mut wait = Duration::from_secs(30);
+            let backoff_secs = match startup_me_failures {
+                0 => 3,
+                1 => 6,
+                2 => 15,
+                _ => 30,
+            };
+            let mut wait = Duration::from_secs(backoff_secs);
             match cloud_session::finish(&account, id, result) {
                 Ok(value) => {
                     let uid = &value["account"]["uid"];
                     logged_in_uid = uid.as_i64().or_else(|| uid.as_str().and_then(|raw| raw.parse::<i64>().ok()))
                         .filter(|&id| id > 0);
+                    if logged_in_uid.is_some() {
+                        startup_me_failures = 0;
+                    } else {
+                        startup_me_failures = startup_me_failures.saturating_add(1);
+                    }
                 }
                 Err(err) if matches!(err.code.as_str(), "ACCOUNT_LOGIN_EXPIRED" | "ACCOUNT_LOGIN_CHANGED") => return,
-                Err(err) => wait = retry_delay(&err, Utc::now().timestamp_millis()).unwrap_or(wait),
+                Err(err) => {
+                    startup_me_failures = startup_me_failures.saturating_add(1);
+                    wait = retry_delay(&err, Utc::now().timestamp_millis()).unwrap_or(wait);
+                }
             }
             if logged_in_uid.is_none() {
                 // Do not guess a recipient or repeatedly query a rate-limited service.

@@ -18,9 +18,10 @@ export interface QqBinding {
 }
 
 export const validQqId = (id: unknown): id is string =>
-  typeof id === 'string' && /^[a-zA-Z0-9_:-]{1,128}$/.test(id);
+  typeof id === 'string' && !id.includes('..')
+  && /^[a-zA-Z0-9_:-](?:[a-zA-Z0-9_.:-]{0,126}[a-zA-Z0-9_:-])?$/.test(id);
 
-const cn = new Set(['STEAM_CN', 'STEAM', 'TAPTAP', 'BILIBILI', 'WEGAME', 'ANDROID_CN', 'PHONE_CN']);
+const cn = new Set(['STEAM_CN', 'STEAM', 'TAPTAP', 'BILIBILI', 'WEGAME', 'ANDROID_CN', 'IOS_CN', 'PHONE_CN']);
 export function eligibleForQq(binding: QqBinding) {
   return binding.verified === true && validQqId(binding.id) && cn.has(binding.platform)
     && typeof binding.gameUid === 'string' && /^[1-9]\d{0,15}$/.test(binding.gameUid)

@@ -123,7 +123,7 @@ export function decodeCard(hash: string): ProfileCard | null {
         || (!results && (days || heroes)))) return null;
     if (data.filtered !== undefined && data.filtered !== true) return null;
     if (!count(start) || !count(end) || end < start || end - start >= 366) return null;
-    if (name !== undefined && (typeof name !== 'string' || name !== cardName(name))) return null;
+    if (name !== undefined && (typeof name !== 'string' || !name || name !== cardName(name))) return null;
     if (days !== undefined && (!Array.isArray(days) || days.length !== end - start + 1 || !days.every(count))) return null;
     if (heroes !== undefined && (!Array.isArray(heroes) || heroes.length > 5 || new Set(heroes).size !== heroes.length
         || !heroes.every(validHero))) return null;
@@ -139,7 +139,7 @@ export function decodeCard(hash: string): ProfileCard | null {
     if (results !== undefined) {
       const { total, wins, decided, best, form, formHeroIds, active } = results;
       if (!onlyKeys(results, ['total', 'wins', 'decided', 'best', 'form', 'formHeroIds', 'active'])
-          || ![total, wins, decided, best].every(count) || best > wins || wins > decided || decided > total
+          || ![total, wins, decided, best].every(count) || total < 1 || best > wins || wins > decided || decided > total
           || (active !== undefined && (!count(active) || active < 1 || active > total || active > end - start + 1
             || (days && days.filter(Boolean).length !== active)))
           || !Array.isArray(form) || form.length !== Math.min(decided, 10)

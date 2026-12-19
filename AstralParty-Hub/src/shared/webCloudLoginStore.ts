@@ -11,6 +11,12 @@ export interface CloudLogin {
   issue: Issue;
 }
 
+function randomMarkerId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
 function store(source: StorageSource, key: string, value: string | null) {
   try {
     const storage = source();
@@ -68,7 +74,7 @@ export class WebCloudLoginStore {
 
   save(token: string | null, rememberLogin: boolean): CloudLogin {
     const temporary = !!token && !rememberLogin;
-    const marker = token ? (temporary ? 'tab:' : 'saved:') + crypto.randomUUID() : null;
+    const marker = token ? (temporary ? 'tab:' : 'saved:') + randomMarkerId() : null;
     const current = store(this.durable, WEB_CLOUD_TOKEN, temporary ? null : token);
     // A quota error can leave the previous account's token intact. Never
     // publish a new saved marker over it, even if the smaller write would fit.

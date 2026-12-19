@@ -2,6 +2,7 @@
 // the server's backoff. Private keys include the session and verified binding.
 export const REFRESH_DELAY = 15_000;
 const MINUTE = 60_000;
+const MAX_RETRY_DELAY_MS = 5 * MINUTE;
 export const PROFILE_CACHE_MS = 5 * MINUTE;
 
 // Return a replacement only for a partially usable list. A completely bad
@@ -12,7 +13,7 @@ export function checkMatchList<T extends { time: number; heroId: number; mapId: 
   if (!Array.isArray(matches)) throw new Error('PROFILE_INVALID_MATCHES');
   const valid = matches.filter(row => row && Number.isSafeInteger(row.time) && row.time > 0
     && (row.time < 1e12 ? row.time * 1000 : row.time) <= now
-    && Number.isSafeInteger(row.heroId) && row.heroId > 0 && Number.isSafeInteger(row.mapId)
+    && Number.isSafeInteger(row.heroId) && row.heroId > 0 && row.heroId <= 1_000_000 && Number.isSafeInteger(row.mapId)
     && Number.isSafeInteger(row.rank) && row.rank >= 0 && row.rank <= 64
     && (row.replayId == null || typeof row.replayId === 'string') && (row.version == null || typeof row.version === 'string'));
   if (valid.length === matches.length) return;
@@ -30,7 +31,10 @@ export class ProfileRateLimit extends Error {
 
 export function retryAt(header: string | null, now = Date.now()) {
   const ms = header && /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header ?? '') - now;
-  return now + (Number.isFinite(ms) && ms > 0 ? Math.max(ms, REFRESH_DELAY) : MINUTE);
+  const clamped = Number.isFinite(ms) && ms > 0
+    ? Math.min(Math.max(ms, REFRESH_DELAY), MAX_RETRY_DELAY_MS)
+    : MINUTE;
+  return now + clamped;
 }
 
 type Change = 'session' | 'sync' | 'local-sync' | 'qq';
@@ -70,14 +74,17 @@ export class ProfileRequests {
   // requests are counted by the Rust transport, including after a route change.
   reserveHttp() {
     const now = this.now();
-    this.starts = this.starts.filter(t => t > now - MINUTE);
+    this.starts = this.starts.filter(t => t > now - MINUTE && t <= now);
+    this.blockedUntil = Math.min(this.blockedUntil, now + MAX_RETRY_DELAY_MS);
     if (this.starts.length >= 20) this.blockedUntil = Math.max(this.blockedUntil, this.starts[0] + MINUTE);
     if (this.blockedUntil > now) throw new ProfileRateLimit(this.blockedUntil);
     this.starts.push(now);
   }
 
   throttle(until: number) {
-    this.blockedUntil = Math.max(this.blockedUntil, until);
+    const now = this.now();
+    const bounded = Number.isFinite(until) ? Math.min(until, now + MAX_RETRY_DELAY_MS) : now + MINUTE;
+    this.blockedUntil = Math.max(Math.min(this.blockedUntil, now + MAX_RETRY_DELAY_MS), bounded);
     return new ProfileRateLimit(this.blockedUntil);
   }
 

@@ -11,6 +11,7 @@ use tokio::sync::{OnceCell, Semaphore};
 const WINDOW_MS: i64 = 60_000;
 const REQUEST_LIMIT: usize = 20;
 const MAX_PENDING: usize = 14; // 2 running + 12 waiting
+const MAX_RETRY_DELAY_MS: i64 = 5 * 60_000;
 
 #[derive(Hash, Eq, PartialEq)]
 pub(super) enum Query {
@@ -37,9 +38,9 @@ fn limited(until: i64) -> HubError {
 fn retry_at(header: Option<&str>, now: i64) -> i64 {
     let value = header.unwrap_or_default().trim();
     let delay = value.parse::<i64>().ok().and_then(|n| n.checked_mul(1000))
-        .or_else(|| DateTime::parse_from_rfc2822(value).ok().map(|t| t.timestamp_millis() - now))
+        .or_else(|| DateTime::parse_from_rfc2822(value).ok().map(|t| t.timestamp_millis().saturating_sub(now)))
         .filter(|ms| *ms > 0).unwrap_or(WINDOW_MS);
-    now.saturating_add(delay.max(15_000))
+    now.saturating_add(delay.clamp(15_000, MAX_RETRY_DELAY_MS))
 }
 
 // Other cloud endpoints have no profile budget, but a 429 must still
@@ -52,7 +53,8 @@ pub(super) fn rate_limited(header: Option<&str>) -> HubError {
 
 impl Budget {
     fn reserve(&mut self, now: i64) -> HubResult<()> {
-        self.starts.retain(|start| *start > now - WINDOW_MS);
+        self.starts.retain(|start| *start > now - WINDOW_MS && *start <= now);
+        self.blocked_until = self.blocked_until.min(now.saturating_add(MAX_RETRY_DELAY_MS));
         if self.starts.len() >= REQUEST_LIMIT {
             self.blocked_until = self.blocked_until.max(self.starts[0] + WINDOW_MS);
         }
@@ -133,6 +135,8 @@ mod tests {
         assert_eq!(retry_at(Some("73"), 0), 73_000);
         assert_eq!(retry_at(Some("Thu, 01 Jan 1970 00:01:30 GMT"), 0), 90_000);
         assert_eq!(retry_at(None, 0), 60_000);
+        assert_eq!(retry_at(Some("999999999"), 0), MAX_RETRY_DELAY_MS);
+        assert_eq!(retry_at(Some("Thu, 01 Jan 2099 00:00:00 GMT"), 0), MAX_RETRY_DELAY_MS);
         let traffic = ProfileTraffic::default();
         let err = traffic.throttle(Some("120"));
         assert_eq!(err.context.unwrap()["status"], 429);

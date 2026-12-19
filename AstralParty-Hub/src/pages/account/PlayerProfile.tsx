@@ -226,9 +226,12 @@ export function Dashboard({ history: loaded, displayName, initiallyExpanded = fa
           <button type="button" ref={shareAction} className="pp-button pp-share-action"
             onClick={() => {
               if (sharing) { setShareView(undefined); setJump(undefined); return; }
-              if (partial && cn && binding?.gameUid && !career && history.source !== 'public' &&
-                  !history.includesPublic && lookup?.source !== loaded) setLookup({ source: loaded });
-              setRange(openingRange(range, scope !== period, !!(career || history.careerHeroes?.length)));
+              const willLookupCareer = !!(partial && cn && binding?.gameUid && !career && history.source !== 'public' &&
+                !history.includesPublic && lookup?.source !== loaded);
+              if (willLookupCareer) setLookup({ source: loaded });
+              if (!willLookupCareer) {
+                setRange(openingRange(range, scope !== period, !!(career || history.careerHeroes?.length)));
+              }
               setShareView({ start, end });
               setJump('card');
             }}
@@ -253,7 +256,7 @@ export function Dashboard({ history: loaded, displayName, initiallyExpanded = fa
     </section>
     {sharing && checkingCareer && <p className="pp-section" role="status">{zh ? '正在读取生涯统计…' : 'Loading career stats…'}</p>}
     {sharing && !updating && !checkingCareer && <ProfileSharing panelRef={panel} onReplay={() => rememberReplay('card')}
-      range={range ?? 'all'} setRange={setRange}
+      range={openingRange(range, scope !== period, !!(career || history.careerHeroes?.length))} setRange={setRange}
       career={career} careerHeroes={history.careerHeroes} gameNick={gameNick}
       fields={fields} setFields={setFields}
       binding={binding} viaBot={viaBot} cn={cn} period={period} scope={scope} displayName={displayName} close={() => {
@@ -340,10 +343,13 @@ function BoundProfile({ bindings, binding, select, manage, ...props }: PlayerPro
     {eligibleForQq(binding) && <QqBotAccessPanel binding={binding} isZh={zh} qqStatus={qqStatus}
       qqSummaryOnly={qqSummaryOnly} onRetryProfile={retryQqProfile} retrySeconds={cooldown} compact />}
     {cloudStatus && <GameCloudAccess isZh={zh} uid={binding.gameUid} status={cloudStatus} />}
-    {binding.verified !== true && supportsCnLookup(binding.platform) && <p className="pp-note">
-      {zh ? '该绑定尚未核验，仅展示近期公开战绩，不读取本机或云端私人记录。'
-        : 'Unverified game account. Only recent public matches are shown. Private records are not accessed.'}
-    </p>}
+    {binding.verified !== true && supportsCnLookup(binding.platform) && <div className="pp-note" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+      <span>{zh ? '该绑定尚未核验，仅展示近期公开战绩，不读取本机或云端私人记录。请在绑定管理页登录游戏云端后点击「核验绑定」。'
+        : 'Unverified game account. Only recent public matches are shown. Sign in to Game Cloud in Manage Bindings and click Verify.'}</span>
+      <button type="button" className="pp-button" onClick={manage}>
+        <Link2 size={14} />{zh ? '前往核验绑定' : 'Verify binding'}
+      </button>
+    </div>}
     {partial && history && <p className="pp-note" role="status">{zh ? '部分战绩未读取成功，以下统计和分享仅包含已获取的记录。' : 'Some records are unavailable. Stats and sharing only include the loaded matches.'}</p>}
     {(loading || (restoring && updating)) && <div role="status" className="pp-section pp-empty">{zh ? '正在读取战绩…' : 'Loading matches…'}</div>}
     {failure && <div role="status" className="pp-section pp-empty"><BookOpen />{messages[failure]}</div>}

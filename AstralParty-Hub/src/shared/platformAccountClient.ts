@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { isTauriRuntime, webApiBaseUrl } from './runtime.ts';
+import { markWebCloudSessionExpired, readActiveWebCloudTokenForVerify } from './webCloudClient.ts';
 import { profileRequests, ProfileRateLimit, PROFILE_CACHE_MS, REFRESH_DELAY, retryAt } from './profileRequests.ts';
 import { qqBotAccess, sameQqAccess, validQqId, type QqBotAccess, type QqBinding } from './qqBotProtocol.ts';
 import { observeQqClock, qqNow } from './qqBotClock.ts';
@@ -334,12 +336,42 @@ export function closeCreateProjectModal(): void {
   emitSnapshot({ createProjectModalOpen: false });
 }
 
+function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
+  if (signals.length === 1) return signals[0];
+  if (typeof AbortSignal !== 'undefined' && typeof (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any === 'function') {
+    return AbortSignal.any(signals);
+  }
+  const controller = new AbortController();
+  const onAbort = (ev: Event) => {
+    const target = ev.target as AbortSignal | null;
+    controller.abort(target?.reason);
+  };
+  for (const s of signals) {
+    if (s.aborted) {
+      controller.abort(s.reason);
+      return controller.signal;
+    }
+    s.addEventListener('abort', onAbort, { once: true });
+  }
+  return controller.signal;
+}
+
+function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(ms);
+  }
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new DOMException('Timeout', 'TimeoutError')), ms);
+  return controller.signal;
+}
+
 async function apiJson<T = Record<string, unknown>>(
   path: string,
   options: {
     method?: string;
     body?: unknown;
     token?: string;
+    headers?: Record<string, string>;
     signal?: AbortSignal;
   } = {},
 ): Promise<T> {
@@ -349,7 +381,7 @@ async function apiJson<T = Record<string, unknown>>(
     : options.method === 'DELETE' ? (path.endsWith('/grant') ? 'unlink' : 'cancel') : undefined;
   const clockSource = path.startsWith('/api/platform/game-accounts')
     || /^\/api\/platform\/(me|login|register)$/.test(path);
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...(options.headers || {}) };
   const generation = sessionGeneration;
   const tok = options.token ?? snapshot.token;
   if (tok) headers.Authorization = `Bearer ${tok}`;
@@ -369,8 +401,8 @@ async function apiJson<T = Record<string, unknown>>(
   try {
     res = await fetch(`${base}${path}`, {
       method: options.method || (options.body !== undefined ? 'POST' : 'GET'),
-      signal: bot ? AbortSignal.any([AbortSignal.timeout(15_000), ...(options.signal ? [options.signal] : [])])
-        : /^\/api\/platform\/(me|login|register|logout)$/.test(path) ? AbortSignal.timeout(15_000) : undefined,
+      signal: bot ? combineAbortSignals([timeoutSignal(15_000), ...(options.signal ? [options.signal] : [])])
+        : /^\/api\/platform\/(me|login|register|logout)$/.test(path) ? timeoutSignal(15_000) : undefined,
       ...(clockSource ? { cache: 'no-store' as const } : {}),
       headers,
       body: reqBody,
@@ -924,14 +956,19 @@ export async function changePlatformPassword(currentPassword: string, newPasswor
 }
 
 let pendingBindingChange: number | undefined;
-async function changeGameBindings(path: string, method: string, body?: unknown) {
+async function changeGameBindings(
+  path: string,
+  method: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+) {
   const generation = sessionGeneration;
   if (!snapshot.user) throw new Error('请先登录星枢平台账号');
   if (pendingBindingChange === generation) throw new Error('正在更新游戏绑定，请稍后再试');
   pendingBindingChange = generation;
   const revision = bindingRevision;
   try {
-    const data = await apiJson<{ bindings: PlatformGameBinding[] }>(path, { method, body });
+    const data = await apiJson<{ bindings: PlatformGameBinding[] }>(path, { method, body, headers });
     assertCurrentSession(generation);
     if (!Array.isArray(data?.bindings)) throw new Error('平台未返回游戏账号列表，请刷新后重试。');
     // Another tab may have unbound a player after this mutation was applied
@@ -966,6 +1003,89 @@ export async function bindPlatformGameAccount(input: {
   setPrimary?: boolean;
 }): Promise<PlatformGameBinding[]> {
   return changeGameBindings('/api/platform/game-accounts', 'POST', input);
+}
+
+/**
+ * Bind or upgrade an existing game binding with server-side game OAuth verification.
+ * On Desktop Tauri, the native Rust command attaches the DPAPI game cloud token directly
+ * so it never enters the WebView. On Web, the active web cloud token is attached via header.
+ */
+export async function bindVerifiedPlatformGameAccount(input: {
+  gameUid?: string;
+  gameNick?: string;
+  platform: string;
+  setPrimary?: boolean;
+}): Promise<PlatformGameBinding[]> {
+  if (!isTauriRuntime()) {
+    const gameToken = readActiveWebCloudTokenForVerify();
+    if (!gameToken) {
+      throw new Error('请先在下方登录游戏云端后再进行核验绑定。');
+    }
+    try {
+      return await changeGameBindings(
+        '/api/platform/game-accounts',
+        'POST',
+        {
+          gameUid: input.gameUid,
+          gameNick: input.gameNick,
+          platform: input.platform,
+          setPrimary: input.setPrimary,
+        },
+        { 'X-Game-Auth-Token': gameToken },
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/login session expired|游戏云端授权已过期|GAME_AUTH_EXPIRED/i.test(msg)) {
+        markWebCloudSessionExpired();
+        throw new Error('游戏云端授权已过期，请重新扫码登录后再核验绑定。');
+      }
+      throw err;
+    }
+  }
+
+  const generation = sessionGeneration;
+  const tok = snapshot.token;
+  if (!tok) throw new Error('请先登录星枢平台账号');
+  if (pendingBindingChange === generation) throw new Error('正在更新游戏绑定，请稍后再试');
+  pendingBindingChange = generation;
+  const revision = bindingRevision;
+  try {
+    const data = await invoke<{ bindings?: PlatformGameBinding[] }>('bind_verified_platform_game_account', {
+      platformToken: tok,
+      platform: input.platform,
+      gameNick: input.gameNick || null,
+      setPrimary: input.setPrimary ?? false,
+    });
+    assertCurrentSession(generation);
+    if (!Array.isArray(data?.bindings)) throw new Error('平台未返回游戏账号列表，请刷新后重试。');
+    const concurrent = revision !== bindingRevision;
+    bindingRevision++;
+    bindingsInvalid = concurrent;
+    forcedCheck = -1;
+    if (!concurrent) {
+      bindingsCheckedAt = Date.now();
+      retryBindingsAt = 0;
+    }
+    profileRequests.clearPrivate('session');
+    emitSnapshot({ gameBindings: concurrent ? [] : platformBindings(data.bindings) });
+    notifyBindingChange();
+    if (concurrent) {
+      await refreshPlatformAccount();
+      assertCurrentSession(generation);
+    }
+    return snapshot.gameBindings;
+  } catch (err) {
+    const detail = err as { code?: string; message?: string } | null;
+    if (detail?.code === 'PLATFORM_AUTH_EXPIRED') {
+      assertCurrentSession(generation);
+      if (tok === snapshot.token && tok === loginStore.token) await revokeLocalLogin(tok);
+      throw new Error('平台登录已过期，请重新登录。');
+    }
+    if (detail?.message) throw new Error(detail.message);
+    throw err;
+  } finally {
+    if (pendingBindingChange === generation) pendingBindingChange = undefined;
+  }
 }
 
 export async function setPrimaryPlatformGameBinding(bindingId: string): Promise<PlatformGameBinding[]> {

@@ -616,9 +616,9 @@
 }
 .pp-results.has-heroes .pp-result { line-height: 24px; border-radius: 0 0 11px 11px; }
 
-.pp-matches { scroll-margin-block-start: 16px; }
-.atelier-root :is(.pp-matches, .pp-share, .pp-share-action) { scroll-margin-block-start: 96px; }
-.pp-matches:focus-visible { outline: 2px solid var(--xp-accent); outline-offset: 2px; }
+.pp-matches, .pp-trend { scroll-margin-block-start: 16px; }
+.atelier-root :is(.pp-matches, .pp-trend, .pp-share, .pp-share-action) { scroll-margin-block-start: 96px; }
+:is(.pp-matches, .pp-trend, .pp-share):focus-visible { outline: 2px solid var(--xp-accent); outline-offset: 2px; }
 .pp-match-info {
   flex: 1;
   display: grid;

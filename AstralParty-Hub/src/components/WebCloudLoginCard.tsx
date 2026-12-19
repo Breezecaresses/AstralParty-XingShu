@@ -40,9 +40,10 @@ export const WebCloudLoginCard: React.FC<{ isZh: boolean; panel?: CloudPanel }> 
   useEffect(() => {
     // Both profile and bindings already check the cloud identity. Do not fetch
     // the whole library on the bindings tab, or before verifying the profile.
-    if (standalone) void refreshWebCloudState();
-    return () => login.current?.abort();
-  }, [standalone]);
+    if (standalone && !cloud.loaded) void refreshWebCloudState();
+  }, [standalone, cloud.loaded]);
+
+  useEffect(() => () => login.current?.abort(), []);
 
   useEffect(() => {
     const node = dialog.current;

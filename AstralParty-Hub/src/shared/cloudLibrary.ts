@@ -1,7 +1,7 @@
 import type {LibraryAccount,MatchDetail,PlayedMatch} from './gameLibrary';
 import { replayTuples, validReplayId } from './matchResults.ts';
 
-const cnPlatforms=new Set(['STEAM_CN','STEAM','TAPTAP','BILIBILI','WEGAME','PHONE_CN']);
+const cnPlatforms=new Set(['STEAM_CN','STEAM','TAPTAP','BILIBILI','WEGAME','ANDROID_CN','IOS_CN','PHONE_CN','XIAOMI','VIVO','OPPO','M4399']);
 export function cloudMatchesAccount(uid:string|undefined,account:Pick<LibraryAccount,'platform'|'snapshot'>|undefined){
   return !!uid&&!!account&&cnPlatforms.has(account.platform)&&String(account.snapshot.playerId)===uid;
 }

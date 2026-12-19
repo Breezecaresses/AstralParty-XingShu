@@ -130,6 +130,7 @@ export function ProfileSharing({
   const remaining = Math.max(0, Math.ceil((retryAt - now) / 1000));
   const checking = phase !== 'idle' || remaining > 0;
   const writing = phase === 'writing';
+  const locking = phase !== 'idle';
   useEffect(() => {
     if (!remaining) return;
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, Math.min(1000, retryAt - Date.now())));
@@ -198,7 +199,8 @@ export function ProfileSharing({
         const finished = Date.now();
         busy.current = false;
         setNow(finished);
-        setRetryAt(Math.max(finished + COPY_COOLDOWN_MS, profileBindingRetryAt()));
+        const minRetry = revision === copyRevision.current ? finished + COPY_COOLDOWN_MS : 0;
+        setRetryAt(Math.max(minRetry, profileBindingRetryAt()));
         setPhase('idle');
       }
     }
@@ -210,7 +212,7 @@ export function ProfileSharing({
         <h3><Share2 />{zh ? '分享名片 · 预览' : 'Share card · Preview'}</h3>
         <label className="pp-share-scope">
           {zh ? '分享范围' : 'Share scope'}
-          <select value={range} disabled={writing} onChange={e => {
+          <select value={range} disabled={locking} onChange={e => {
             setCopy(undefined);
             const value = e.target.value;
             setRange(value === 'filtered' || value === 'career' ? value : 'all');
@@ -230,7 +232,7 @@ export function ProfileSharing({
       </header>
       <div className="pp-choices">{choices.map(([key, label, unavailable]) => (
         <label key={key}>
-          <input type="checkbox" checked={!!fields[key] && !unavailable} disabled={writing || unavailable}
+          <input type="checkbox" checked={!!fields[key] && !unavailable} disabled={locking || unavailable}
             onChange={e => { setCopy(undefined); setFields({ ...fields, [key]: e.target.checked }); }} />
           {label}
         </label>

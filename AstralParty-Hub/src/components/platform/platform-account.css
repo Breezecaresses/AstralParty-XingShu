@@ -55,6 +55,9 @@
   --xp-accent-hover: #2563eb;
   --xp-accent-ink: #ffffff;
   --xp-accent-soft: rgba(59, 130, 246, 0.16);
+  --xp-danger: #f87171;
+  --xp-danger-soft: rgba(248, 113, 113, 0.14);
+  color-scheme: dark;
 }
 
 /* Sync portaled global modals (PlatformAuthModal / CreateProjectModal) with Atelier Web theme */

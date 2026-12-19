@@ -31,6 +31,7 @@ import {
   GAME_BIND_PLATFORMS,
   PLATFORM_AVATAR_SWATCHES,
   bindPlatformGameAccount,
+  bindVerifiedPlatformGameAccount,
   bindingChannel,
   changePlatformPassword,
   createPlatformCollection,
@@ -250,12 +251,38 @@ function AccountContent({ platform }: { platform: ReturnType<typeof usePlatformA
     setNotice('');
     setBindBusy(true);
     try {
-      await bindPlatformGameAccount({
+      await bindVerifiedPlatformGameAccount({
         gameUid: activeGameCandidate.uid,
         gameNick: activeGameCandidate.nick || '',
         platform: cloudChannel.id,
       });
-      setNotice(zh ? `已同步绑定游戏 UID ${activeGameCandidate.uid}。` : `Linked game UID ${activeGameCandidate.uid}.`);
+      setNotice(zh ? `已核验并绑定游戏 UID ${activeGameCandidate.uid}。` : `Verified & linked game UID ${activeGameCandidate.uid}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBindBusy(false);
+    }
+  };
+
+  const handleVerifyExistingBinding = async (binding: {
+    gameUid: string;
+    gameNick: string;
+    platform: string;
+    isPrimary: boolean;
+  }) => {
+    if (!activeGameCandidate || activeGameCandidate.uid !== binding.gameUid
+        || session !== cloudSession() || activeGameCandidate.uid !== profileRequests.cloudOwner) return;
+    setError('');
+    setNotice('');
+    setBindBusy(true);
+    try {
+      await bindVerifiedPlatformGameAccount({
+        gameUid: binding.gameUid,
+        gameNick: binding.gameNick || activeGameCandidate.nick || '',
+        platform: binding.platform,
+        setPrimary: binding.isPrimary,
+      });
+      setNotice(zh ? `已完成 UID ${binding.gameUid} 的游戏归属核验。` : `Verified game UID ${binding.gameUid}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -389,7 +416,15 @@ function AccountContent({ platform }: { platform: ReturnType<typeof usePlatformA
   );
 
   if (!platform.loaded && !user) {
-    return <div role="status">{zh ? '正在读取平台账号…' : 'Loading platform account…'}</div>;
+    return (
+      <div className={`xp-scope${isTauriRuntime() ? ' is-desktop' : ''}`}>
+        <div className="xp-acc-wrap">
+          <div role="status" className="pp-section pp-empty">
+            {zh ? '正在读取平台账号…' : 'Loading platform account…'}
+          </div>
+        </div>
+      </div>
+    );
   }
   if (!user || !platform.token) {
     return (
@@ -601,6 +636,17 @@ function AccountContent({ platform }: { platform: ReturnType<typeof usePlatformA
                         <small>UID {b.gameUid}</small>
                       </div>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {!b.verified && activeGameCandidate?.uid === b.gameUid && (
+                          <button
+                            type="button"
+                            className="xp-btn-primary"
+                            disabled={bindBusy}
+                            onClick={() => void handleVerifyExistingBinding(b)}
+                          >
+                            <ShieldCheck size={13} />
+                            <span>{zh ? '核验绑定' : 'Verify'}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="xp-btn-secondary"
@@ -636,7 +682,8 @@ function AccountContent({ platform }: { platform: ReturnType<typeof usePlatformA
                       {eligibleForQq(b) && <QqBotAccessPanel binding={b} isZh={zh}
                         key={JSON.stringify([b.id, b.gameUid, b.platform])}
                         botAccount={activeGameCandidate?.uid === b.gameUid && (detectedChannel
-                          ? detectedChannel.id === bindingChannel(b.platform)?.id : activeGameCandidate.platform === 'PHONE_CN')
+                          ? detectedChannel.id === bindingChannel(b.platform)?.id
+                          : (!activeGameCandidate.platform || activeGameCandidate.platform === 'PHONE_CN'))
                           ? activeGameCandidate : null} />}
                     </div>
                   ))
