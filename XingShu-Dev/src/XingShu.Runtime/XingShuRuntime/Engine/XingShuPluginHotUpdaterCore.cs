@@ -42,6 +42,13 @@ namespace XingShuRuntime.Engine
             string expectedZipSha256,
             out string installedFolder)
         {
+            return StagePluginZip(pluginsRoot, zipBytes, workshopModId, modName, version, expectedZipSha256, false, out installedFolder);
+        }
+
+        internal static string StagePluginZip(
+            string pluginsRoot, byte[] zipBytes, string workshopModId, string modName, string version,
+            string expectedZipSha256, bool activateLater, out string installedFolder)
+        {
             if (string.IsNullOrEmpty(pluginsRoot))
                 throw new InvalidOperationException("插件目录不可用。");
             if (zipBytes == null || zipBytes.Length < 22)
@@ -63,6 +70,8 @@ namespace XingShuRuntime.Engine
 
             var payloadEntries = new List<XingShuZipReader.Entry>();
             var dllEntries = new List<XingShuZipReader.Entry>();
+            var directories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string commonTopDir = null;
             bool hasMultipleTopDirs = false;
             bool hasRootFiles = false;
@@ -72,6 +81,18 @@ namespace XingShuRuntime.Engine
                 XingShuZipReader.Entry e = reader.Entries[i];
                 string rel = e.Name;
                 if (rel.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (string part in rel.Split('/'))
+                    if (part.StartsWith(".", StringComparison.Ordinal) || part.StartsWith(" ", StringComparison.Ordinal))
+                        throw new FormatException("插件路径不能使用隐藏名称或以空格开头：" + rel);
+                if (Encoding.UTF8.GetByteCount(rel) > 200 || directories.ContainsKey(rel) || !files.Add(rel))
+                    throw new FormatException("插件路径重复、冲突或过长：" + rel);
+                for (int end = rel.IndexOf('/'); end >= 0; end = rel.IndexOf('/', end + 1))
+                {
+                    string prefix = rel.Substring(0, end);
+                    if (files.Contains(prefix) || (directories.TryGetValue(prefix, out string exact) && exact != prefix))
+                        throw new FormatException("插件目录大小写不一致或与文件同名：" + prefix);
+                    directories[prefix] = prefix;
+                }
                 int slash = rel.IndexOf('/');
                 if (slash < 0 && (rel.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || rel.EndsWith(".md", StringComparison.OrdinalIgnoreCase)))
                     continue;
@@ -121,6 +142,7 @@ namespace XingShuRuntime.Engine
             try
             {
                 var relPaths = new List<string>();
+                var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 string manifestRel = null;
                 string primaryDllRel = null;
                 byte[] primaryDllBytes = null;
@@ -129,7 +151,11 @@ namespace XingShuRuntime.Engine
                 {
                     XingShuZipReader.Entry e = payloadEntries[i];
                     string innerRel = stripCommonTop ? e.Name.Substring(commonTopDir.Length + 1) : e.Name;
-                    if (!XingShuPluginMetadata.IsSafeRelativePath(innerRel))
+                    if (!XingShuPluginMetadata.IsSafeRelativePath(innerRel)
+                        || innerRel.StartsWith(".", StringComparison.Ordinal)
+                        || innerRel.Equals("plugin.previous", StringComparison.OrdinalIgnoreCase)
+                        || innerRel.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
+                        || !unique.Add(innerRel))
                         throw new FormatException("解压路径非法: " + innerRel);
 
                     byte[] fileBytes = reader.ReadEntry(e);
@@ -147,6 +173,7 @@ namespace XingShuRuntime.Engine
                     if (string.Equals(innerRel, XingShuPluginMetadata.PluginManifestFileName, StringComparison.OrdinalIgnoreCase)
                         || string.Equals(innerRel, XingShuPluginMetadata.AltModManifestFileName, StringComparison.OrdinalIgnoreCase))
                     {
+                        if (manifestRel != null) throw new FormatException("插件包应只声明一个入口清单。");
                         manifestRel = innerRel;
                     }
 
@@ -161,44 +188,34 @@ namespace XingShuRuntime.Engine
                 if (!string.IsNullOrEmpty(manifestRel))
                 {
                     XingShuPluginSidecar declaredSidecar = XingShuPluginMetadata.TryReadSidecar(stageDir);
-                    if (declaredSidecar != null && !string.IsNullOrEmpty(declaredSidecar.File)
+                    if (declaredSidecar == null || (dllEntries.Count > 1 && string.IsNullOrEmpty(declaredSidecar.File)))
+                        throw new FormatException("清单损坏或未指明多个 DLL 中的主入口。");
+                    if (!string.IsNullOrEmpty(declaredSidecar.File)
                         && XingShuPluginMetadata.IsSafeRelativePath(declaredSidecar.File.Replace('\\', '/')))
                     {
                         string declaredPath = Path.Combine(stageDir, declaredSidecar.File.Replace('/', Path.DirectorySeparatorChar));
-                        if (File.Exists(declaredPath))
+                        if (File.Exists(declaredPath) && declaredPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                         {
                             primaryDllRel = declaredSidecar.File.Replace('\\', '/');
                             primaryDllBytes = File.ReadAllBytes(declaredPath);
                         }
+                        else throw new FormatException("清单指定的入口 DLL 不存在。");
                     }
                 }
 
+                if (dllEntries.Count > 1 && manifestRel == null)
+                    throw new FormatException("多 DLL 插件包需要清单指明主入口。");
                 if (string.IsNullOrEmpty(primaryDllRel) || primaryDllBytes == null)
                     throw new FormatException("未能定位主插件 DLL。");
 
                 string targetDir = Path.Combine(fullRoot, folderName);
                 XingShuPluginMetadata.RejectEscapingOrSymlink(fullRoot, targetDir);
-                Directory.CreateDirectory(targetDir);
-
-                XingShuPluginSidecar oldMeta = XingShuPluginMetadata.TryReadSidecar(targetDir);
-                string previousFile = oldMeta != null ? oldMeta.File : string.Empty;
-
-                for (int i = 0; i < relPaths.Count; i++)
-                {
-                    string rel = relPaths[i];
-                    if (string.Equals(rel, manifestRel, StringComparison.OrdinalIgnoreCase)) continue;
-                    string src = Path.Combine(stageDir, rel.Replace('/', Path.DirectorySeparatorChar));
-                    string dst = Path.Combine(targetDir, rel.Replace('/', Path.DirectorySeparatorChar));
-                    CopyFileAtomically(targetDir, src, dst);
-                }
-
-                if (!string.IsNullOrEmpty(manifestRel))
-                {
-                    string srcM = Path.Combine(stageDir, manifestRel.Replace('/', Path.DirectorySeparatorChar));
-                    string dstM = Path.Combine(targetDir, manifestRel.Replace('/', Path.DirectorySeparatorChar));
-                    string prevM = Path.Combine(targetDir, "plugin.previous");
-                    CopyFileAtomically(targetDir, srcM, dstM, prevM);
-                }
+                var declared = XingShuPluginMetadata.TryReadSidecar(stageDir);
+                if (declared != null &&
+                    ((!string.IsNullOrEmpty(declared.File) && !XingShuPluginMetadata.IsSafeRelativePath(declared.File.Replace('\\','/'))) ||
+                     (!string.IsNullOrEmpty(declared.Sha256) && !string.Equals(
+                        XingShuPluginMetadata.ComputeSha256Hex(primaryDllBytes), declared.Sha256, StringComparison.OrdinalIgnoreCase))))
+                    throw new FormatException("插件入口或摘要与清单不一致。");
 
                 string dllSha = XingShuPluginMetadata.ComputeSha256Hex(primaryDllBytes);
                 string asmName = XingShuPluginMetadata.TryReadPeAssemblySimpleName(primaryDllBytes) ?? Path.GetFileNameWithoutExtension(primaryDllRel);
@@ -211,15 +228,9 @@ namespace XingShuRuntime.Engine
                     File = primaryDllRel,
                     Assembly = asmName,
                     Sha256 = dllSha,
-                    PreviousFile = !string.Equals(previousFile, primaryDllRel, StringComparison.OrdinalIgnoreCase) ? previousFile : string.Empty,
                     InstalledFiles = relPaths,
                 };
-                XingShuPluginMetadata.WriteSidecarAtomically(
-                    fullRoot,
-                    Path.Combine(targetDir, XingShuPluginMetadata.SidecarMetaFileName),
-                    meta);
-
-                PruneOldHotpatches(targetDir, primaryDllRel, previousFile);
+                PluginInstallTransaction.Publish(fullRoot, stageDir, targetDir, meta, activateLater);
 
                 installedFolder = targetDir;
                 return Path.GetFullPath(Path.Combine(targetDir, primaryDllRel.Replace('/', Path.DirectorySeparatorChar)));
@@ -238,8 +249,30 @@ namespace XingShuRuntime.Engine
 
         public static List<XingShuWorkshopPluginItem> ParseCommunityPluginsFromCatalogJson(string json, bool isAndroid)
         {
+            return ParseCommunityPluginsFromCatalogJson(json, isAndroid ? "ANDROID_CN" : "PC");
+        }
+
+        private static bool Supports(List<string> platforms, string channel)
+        {
+            if (platforms.Count == 0) return true;
+            if (channel == "PC")
+                return DesktopChannels.Exists(p => ContainsIgnoreCase(platforms, p));
+            if (channel == "ANDROID_CN")
+                return ContainsIgnoreCase(platforms, channel) || ContainsIgnoreCase(platforms, "PE")
+                    || ContainsIgnoreCase(platforms, "MOBILE") || ContainsIgnoreCase(platforms, "ANDROID");
+            return ContainsIgnoreCase(platforms, "PC") || ContainsIgnoreCase(platforms, "WINDOWS")
+                || (!string.IsNullOrEmpty(channel) && channel != "UNKNOWN" && ContainsIgnoreCase(platforms, channel));
+        }
+
+        private static readonly List<string> DesktopChannels = new List<string>
+            { "STEAM_CN", "STEAM_GLOBAL", "TAPTAP", "BILIBILI", "WEGAME", "PC", "WINDOWS" };
+
+        public static List<XingShuWorkshopPluginItem> ParseCommunityPluginsFromCatalogJson(string json, string channel)
+        {
             var result = new List<XingShuWorkshopPluginItem>();
             if (string.IsNullOrEmpty(json)) return result;
+            channel = (channel ?? string.Empty).Trim().ToUpperInvariant();
+            if (channel == "ANDROID" || channel == "PE" || channel == "MOBILE") channel = "ANDROID_CN";
 
             object parsed = XingShuPluginMetadata.ParseJson(json);
             List<object> rawItems = null;
@@ -267,29 +300,41 @@ namespace XingShuRuntime.Engine
                 List<string> tags = GetStrList(d, "tags");
                 List<string> platforms = GetStrList(d, "platforms");
 
-                if (!IsCommunityDllPlugin(installKind, targetInfo, targets, tags)) continue;
-                if (isAndroid && platforms.Count > 0 && !ContainsIgnoreCase(platforms, "ANDROID_CN")) continue;
-
-                string dlUrl = GetStr(d, "downloadUrl");
-                string sha = GetStr(d, "sha256");
-                long sz = GetLong(d, "sizeBytes");
-
-                if (d.TryGetValue("versions", out object versObj) && versObj is List<object> vers && vers.Count > 0)
+                Dictionary<string, object> selected = d;
+                d.TryGetValue("versions", out object versObj);
+                if (versObj != null && !(versObj is List<object>)) continue;
+                if (versObj is List<object> vers && vers.Count > 0)
                 {
-                    for (int v = 0; v < vers.Count; v++)
+                    selected = null;
+                    foreach (object value in vers)
                     {
-                        if (!(vers[v] is Dictionary<string, object> vd)) continue;
-                        List<string> vPlats = GetStrList(vd, "platforms");
-                        if (isAndroid && vPlats.Count > 0 && !ContainsIgnoreCase(vPlats, "ANDROID_CN")) continue;
-                        string vDl = GetStr(vd, "downloadUrl");
-                        if (!string.IsNullOrEmpty(vDl)) dlUrl = vDl;
-                        string vSha = GetStr(vd, "sha256");
-                        if (XingShuPluginMetadata.IsValidSha256(vSha)) sha = vSha;
-                        long vSz = GetLong(vd, "sizeBytes");
-                        if (vSz > 0) sz = vSz;
-                        break;
+                        if (!(value is Dictionary<string, object> row)) continue;
+                        var channels = GetStrList(row, "platforms");
+                        if (!Supports(channels.Count > 0 ? channels : platforms, channel)) continue;
+                        long rowSize = GetLong(row, "sizeBytes");
+                        if (rowSize < 0 || rowSize > XingShuZipReader.MaxArchiveBytes) continue;
+                        string kind = GetStr(row, "installKind");
+                        string track = GetStr(row, "channel");
+                        if (!string.IsNullOrEmpty(track) && !string.Equals(track, "release", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!IsCommunityDllPlugin(string.IsNullOrEmpty(kind) ? installKind : kind, targetInfo, targets, tags)) continue;
+                        string label = GetStr(row, "version");
+                        if (string.IsNullOrEmpty(label) || string.IsNullOrEmpty(GetStr(row, "downloadUrl"))
+                            || !XingShuPluginMetadata.IsValidSha256(GetStr(row, "sha256"))) continue;
+                        if (selected == null || XingShuPluginMetadata.CompareVersions(label, GetStr(selected, "version")) > 0)
+                            selected = row;
                     }
+                    // Never silently fall back to a package for a different platform.
+                    if (selected == null) continue;
+                    var rowPlatforms = GetStrList(selected, "platforms");
+                    if (rowPlatforms.Count > 0) platforms = rowPlatforms;
+                    if (!string.IsNullOrEmpty(GetStr(selected, "installKind"))) installKind = GetStr(selected, "installKind");
                 }
+                else if (!Supports(platforms, channel) || !IsCommunityDllPlugin(installKind, targetInfo, targets, tags)) continue;
+                string dlUrl = GetStr(selected, "downloadUrl");
+                string sha = GetStr(selected, "sha256");
+                if (!string.IsNullOrEmpty(sha) && !XingShuPluginMetadata.IsValidSha256(sha)) continue;
+                long sz = GetLong(selected, "sizeBytes");
+                if (sz < 0 || sz > XingShuZipReader.MaxArchiveBytes) continue;
 
                 if (string.IsNullOrEmpty(dlUrl))
                     dlUrl = "/api/workshop/mods/" + Uri.EscapeDataString(id) + "/download";
@@ -300,7 +345,7 @@ namespace XingShuRuntime.Engine
                     Slug = GetStr(d, "slug"),
                     Name = GetStr(d, "name"),
                     Author = GetStr(d, "author"),
-                    Version = GetStr(d, "version"),
+                    Version = GetStr(selected, "version"),
                     Description = GetStr(d, "description"),
                     InstallKind = installKind,
                     DownloadUrl = dlUrl,
@@ -349,53 +394,33 @@ namespace XingShuRuntime.Engine
             return false;
         }
 
-        private static void CopyFileAtomically(string rootDir, string src, string dst, string backup = null)
-        {
-            XingShuPluginMetadata.RejectEscapingOrSymlink(rootDir, dst);
-            string parent = Path.GetDirectoryName(dst);
-            if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-            string tmp = dst + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.Copy(src, tmp, overwrite: true);
-                if (File.Exists(dst))
-                {
-                    if (!string.IsNullOrEmpty(backup))
-                    {
-                        XingShuPluginMetadata.RejectEscapingOrSymlink(rootDir, backup);
-                        File.Replace(tmp, dst, backup);
-                    }
-                    else
-                    {
-                        File.Replace(tmp, dst, null);
-                    }
-                }
-                else
-                {
-                    File.Move(tmp, dst);
-                }
-            }
-            finally
-            {
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
-            }
-        }
 
-        private static void PruneOldHotpatches(string targetDir, string activeRel, string previousRel)
+        internal static void PruneOldHotpatches(string targetDir, XingShuPluginSidecar meta)
         {
+            string activeRel = meta.File;
+            string previousRel = meta.PreviousFile;
             string hotDir = Path.Combine(targetDir, "hotpatches");
             if (!Directory.Exists(hotDir)) return;
             try
             {
                 XingShuPluginMetadata.RejectEscapingOrSymlink(targetDir, hotDir);
                 var protectedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string incoming in meta.InstalledFiles)
+                    protectedSet.Add(Path.GetFullPath(Path.Combine(targetDir, incoming.Replace('/', Path.DirectorySeparatorChar))));
                 if (!string.IsNullOrEmpty(activeRel))
                     protectedSet.Add(Path.GetFullPath(Path.Combine(targetDir, activeRel.Replace('/', Path.DirectorySeparatorChar))));
                 if (!string.IsNullOrEmpty(previousRel) && XingShuPluginMetadata.IsSafeRelativePath(previousRel.Replace('\\', '/')))
                     protectedSet.Add(Path.GetFullPath(Path.Combine(targetDir, previousRel.Replace('/', Path.DirectorySeparatorChar))));
 
                 string[] files = Directory.GetFiles(hotDir, "*.dll");
-                var list = new List<string>(files);
+                var list = new List<string>();
+                foreach (string file in files)
+                {
+                    // Carried-forward patches have a recorded hash only when their original
+                    // bytes have been verified. Local DLLs never count toward retention.
+                    if (protectedSet.Contains(Path.GetFullPath(file)) ||
+                        meta.InstalledHashes.ContainsKey("hotpatches/" + Path.GetFileName(file))) list.Add(file);
+                }
                 list.Sort((a, b) =>
                 {
                     int pa = protectedSet.Contains(Path.GetFullPath(b)).CompareTo(protectedSet.Contains(Path.GetFullPath(a)));
@@ -440,20 +465,24 @@ namespace XingShuRuntime.Engine
         private static long GetLong(Dictionary<string, object> d, string key)
         {
             if (!d.TryGetValue(key, out object v) || v == null) return 0;
-            try { return Convert.ToInt64(v); } catch { return 0; }
+            return long.TryParse(Convert.ToString(v), out long size) ? size : -1;
         }
 
         private static List<string> GetStrList(Dictionary<string, object> d, string key)
         {
             var list = new List<string>();
-            if (d.TryGetValue(key, out object v) && v is List<object> raw)
+            if (!d.TryGetValue(key, out object v) || v == null) return list;
+            if (v is List<object> raw)
             {
                 for (int i = 0; i < raw.Count; i++)
                 {
-                    string s = Convert.ToString(raw[i]);
+                    string s = Convert.ToString(raw[i])?.Trim();
                     if (!string.IsNullOrEmpty(s)) list.Add(s);
                 }
+                if (raw.Count > 0 && list.Count == 0 && key == "platforms") list.Add("INVALID");
             }
+            else if (key == "platforms")
+                list.Add(v is string platform ? platform.Trim() : "INVALID");
             return list;
         }
 

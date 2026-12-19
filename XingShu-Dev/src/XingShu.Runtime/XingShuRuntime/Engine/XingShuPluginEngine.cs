@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using UnityEngine;
@@ -44,16 +45,39 @@ namespace XingShuRuntime.Engine
             public string ActiveAssemblyName;
             public string ActiveSha256;
             public string WorkshopModId;
+            public bool LegacyActive;
+            public string PendingDllPath;
+            public string PendingSha256;
             public List<IXingShuPlugin> LivePlugins = new List<IXingShuPlugin>();
             public List<PluginScope> LiveScopes = new List<PluginScope>();
             public List<XingShuPluginRecord> Records = new List<XingShuPluginRecord>();
         }
 
         private static readonly object SyncRoot = new object();
+        private static readonly HashSet<string> ActivatingSlots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<Type> LegacyAttempts = new HashSet<Type>();
         private static readonly Dictionary<string, PluginSlot> SlotsByKey = new Dictionary<string, PluginSlot>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, LoadedAssemblyEntry> LoadedAssembliesByName = new Dictionary<string, LoadedAssemblyEntry>(StringComparer.OrdinalIgnoreCase);
         private static readonly XingShuAssemblyLoadBudget LoadBudget = new XingShuAssemblyLoadBudget();
         private static readonly XingShuEngineEvents SharedEvents = new XingShuEngineEvents();
+        // Initialize/Restore/Shutdown run synchronously. An ID alone cannot distinguish
+        // a staged instance from the still-running instance it is replacing.
+        [ThreadStatic] private static PluginScope _callbackScope;
+
+        internal static object RegistrationOwner => _callbackScope;
+
+        internal static bool CanUnregisterOwner(object owner)
+        {
+            return _callbackScope == null || ReferenceEquals(owner, _callbackScope);
+        }
+
+        internal static void CheckRegistrationOwner(object current, string id)
+        {
+            if (_callbackScope == null || ReferenceEquals(current, _callbackScope)) return;
+            if (!_callbackScope.Stopping && current is PluginScope previous && previous.Slot == _callbackScope.Slot
+                && string.Equals(previous.PluginId, _callbackScope.PluginId, StringComparison.OrdinalIgnoreCase)) return;
+            throw new InvalidOperationException("快捷操作或页面 ID 已被其他实例占用：" + id);
+        }
         private static GameObject _hostObject;
         private static bool _externalBooted;
         private static int _revision;
@@ -130,11 +154,17 @@ namespace XingShuRuntime.Engine
         }
 
         /// <summary>
-        /// Registers an optional cleanup callback bound to the currently active plugin scope.
+        /// Binds cleanup to the calling instance during Initialize/Restore/Shutdown,
+        /// otherwise to the active plugin with this ID.
         /// </summary>
         public static void RegisterPluginCleanup(string pluginId, Action cleanup)
         {
             if (string.IsNullOrEmpty(pluginId) || cleanup == null) return;
+            if (_callbackScope != null && string.Equals(_callbackScope.PluginId, pluginId, StringComparison.OrdinalIgnoreCase))
+            {
+                _callbackScope.AddCleanup(cleanup);
+                return;
+            }
             lock (SyncRoot)
             {
                 foreach (var slot in SlotsByKey.Values)
@@ -152,89 +182,193 @@ namespace XingShuRuntime.Engine
         }
 
         /// <summary>
-        /// Backwards-compatible entry point: immediately disables or enables an external plugin live in-game
-        /// and persists the <c>.disabled</c> marker on disk.
+        /// Toggle a plugin. Static Install entries can only be stopped by restarting the game.
         /// </summary>
         public static bool SetExternalPluginDisabledOnDisk(string dllPath, bool disabled)
         {
             return HotSetPluginDisabled(dllPath, disabled, out _);
         }
 
-        /// <summary>
-        /// Live enables or disables an external plugin immediately without restarting the game.
-        /// Disabling tears down components/pages/quick-actions/badges cleanly; enabling hot-loads immediately.
-        /// </summary>
+        internal static string GetPluginDisableMarkerPath(string dllPath)
+        {
+            string root = PluginsDirectory;
+            if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(dllPath))
+                throw new InvalidOperationException("插件路径不可用。");
+            string full = Path.GetFullPath(dllPath);
+            XingShuPluginMetadata.RejectEscapingOrSymlink(root, full);
+            string folder = ResolvePluginFolder(root, full);
+            // Dedicated folders survive versioned DLL filenames. Loose DLLs must
+            // never share a marker, even when placed next to each other.
+            string marker = string.IsNullOrEmpty(folder) ? full + ".disabled" : Path.Combine(folder, PluginInstallTransaction.Disabled);
+            XingShuPluginMetadata.RejectEscapingOrSymlink(root, marker);
+            return marker;
+        }
+
+        private static List<string> DisableMarkers(string dllPath)
+        {
+            string root = PluginsDirectory;
+            string marker = GetPluginDisableMarkerPath(dllPath);
+            var markers = new List<string> { marker };
+            string folder = ResolvePluginFolder(root, dllPath);
+            if (string.IsNullOrEmpty(folder)) return markers;
+            string fullFolder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            void IncludeOldMarker(string path)
+            {
+                if (string.IsNullOrEmpty(path) || !path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) return;
+                if (!string.Equals(ComputeSlotKey(root, path), fullFolder, StringComparison.OrdinalIgnoreCase)) return;
+                string old = Path.GetFullPath(path) + ".disabled";
+                XingShuPluginMetadata.RejectEscapingOrSymlink(root, old);
+                if (!markers.Contains(old)) markers.Add(old);
+            }
+            IncludeOldMarker(dllPath);
+            PluginSlot slot = FindSlotByPath(dllPath);
+            if (slot != null)
+            {
+                IncludeOldMarker(slot.ActiveDllPath);
+                IncludeOldMarker(slot.PendingDllPath);
+            }
+            XingShuPluginSidecar meta = XingShuPluginMetadata.TryReadSidecar(folder);
+            if (meta != null)
+            {
+                if (File.Exists(marker) && new FileInfo(marker).Length <= 1024)
+                {
+                    string[] lines = File.ReadAllLines(marker);
+                    string id = !string.IsNullOrEmpty(meta.WorkshopModId) ? meta.WorkshopModId : meta.Id;
+                    if (lines.Length > 1 && lines[0] == "disabled-by-xingshu-engine"
+                        && !string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(lines[1])
+                        && !string.Equals(lines[1], id, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("停用记录属于其他插件，请检查插件目录。");
+                }
+                if (XingShuPluginMetadata.IsSafeRelativePath(meta.File)) IncludeOldMarker(Path.Combine(folder, meta.File));
+                if (XingShuPluginMetadata.IsSafeRelativePath(meta.PreviousFile)) IncludeOldMarker(Path.Combine(folder, meta.PreviousFile));
+            }
+            // Pre-slot versions could leave the only marker beside a removed DLL.
+            // Look only at the two documented DLL locations, never arbitrary subtrees.
+            foreach (string dir in new[] { folder, Path.Combine(folder, "hotpatches") })
+            {
+                if (!Directory.Exists(dir)) continue;
+                XingShuPluginMetadata.RejectEscapingOrSymlink(root, dir);
+                foreach (string old in Directory.GetFiles(dir, "*.dll.disabled"))
+                {
+                    if (markers.Contains(old)) continue;
+                    XingShuPluginMetadata.RejectEscapingOrSymlink(root, old);
+                    // Only migrate orphaned markers the engine itself wrote.
+                    if (new FileInfo(old).Length <= 1024
+                        && File.ReadAllText(old).StartsWith("disabled-by-xingshu-engine", StringComparison.Ordinal))
+                        IncludeOldMarker(old.Substring(0, old.Length - ".disabled".Length));
+                }
+            }
+            return markers;
+        }
+
+        internal static bool IsPluginDisabledOnDisk(string dllPath)
+        {
+            return DisableMarkers(dllPath).Exists(File.Exists);
+        }
+
+        private static void PersistDisabled(string dllPath)
+        {
+            string marker = GetPluginDisableMarkerPath(dllPath);
+            if (File.Exists(marker)) return;
+            string folder = ResolvePluginFolder(PluginsDirectory, dllPath);
+            XingShuPluginSidecar meta = string.IsNullOrEmpty(folder) ? null : XingShuPluginMetadata.TryReadSidecar(folder);
+            string identity = !string.IsNullOrEmpty(meta?.WorkshopModId) ? meta.WorkshopModId : meta?.Id;
+            using (var stream = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream))
+                writer.WriteLine("disabled-by-xingshu-engine\n" + (identity ?? string.Empty));
+        }
+
+        private static void MarkLegacyState(PluginSlot slot, string dllPath, bool disabled)
+        {
+            foreach (var record in slot.Records)
+            {
+                record.FilePath = dllPath;
+                record.State = disabled ? XingShuPluginState.Disabled
+                    : slot.PendingDllPath != null ? XingShuPluginState.PendingRestart : XingShuPluginState.Loaded;
+                record.StatusNote = disabled ? "静态入口仍在运行，重启游戏后停用。"
+                    : slot.PendingDllPath != null ? "静态入口更新将在重启游戏后生效。" : "静态入口已运行，未重复初始化。";
+            }
+            NotifyChanged();
+        }
+
         public static bool HotSetPluginDisabled(string dllPath, bool disabled, out string statusMessage)
         {
             statusMessage = string.Empty;
-            if (string.IsNullOrEmpty(dllPath))
-            {
-                statusMessage = "无效的插件路径。";
-                return false;
-            }
-
+            bool restoreMarker = false;
             try
             {
-                string pluginsDir = PluginsDirectory;
-                if (!string.IsNullOrEmpty(pluginsDir) && Directory.Exists(pluginsDir))
-                {
-                    XingShuPluginMetadata.RejectEscapingOrSymlink(pluginsDir, dllPath);
-                }
-
-                string marker = dllPath + ".disabled";
+                PluginInstallTransaction.RequireDesktopReady(PluginsDirectory);
+                var markers = DisableMarkers(dllPath);
+                lock (SyncRoot)
+                    if (ActivatingSlots.Contains(ComputeSlotKey(PluginsDirectory, dllPath)))
+                        throw new InvalidOperationException("此插件正在切换版本，请稍后重试。");
+                PluginSlot slot = FindSlotByPath(dllPath);
                 if (disabled)
                 {
-                    File.WriteAllText(marker, "disabled-by-xingshu-engine\n");
-                    PluginSlot slot = FindSlotByPath(dllPath);
+                    PersistDisabled(dllPath);
+                    if (slot != null && slot.LegacyActive)
+                    {
+                        MarkLegacyState(slot, dllPath, true);
+                        statusMessage = "静态入口仍在运行，重启游戏后停用。";
+                        return true;
+                    }
                     if (slot != null)
                     {
                         StopSlotInstances(slot);
-                        string name = slot.Records.Count > 0 ? slot.Records[0].Name : Path.GetFileNameWithoutExtension(dllPath);
-                        string id = slot.Records.Count > 0 ? slot.Records[0].Id : name;
-                        string ver = slot.Records.Count > 0 ? slot.Records[0].Version : "-";
-                        string author = slot.Records.Count > 0 ? slot.Records[0].Author : "外部插件";
-                        string cat = slot.Records.Count > 0 ? slot.Records[0].Category : "扩展插件";
-                        string wsId = slot.WorkshopModId;
-                        slot.Records.Clear();
-                        slot.Records.Add(new XingShuPluginRecord
+                        foreach (var record in slot.Records)
                         {
-                            Id = id,
-                            Name = name,
-                            Version = ver,
-                            Author = author,
-                            Description = "已即时停用（点「启用插件」可立即恢复，无需重启）",
-                            Category = cat,
-                            FilePath = dllPath,
-                            PluginDirectory = slot.PluginDirectory,
-                            WorkshopModId = wsId,
-                            AssemblyName = slot.ActiveAssemblyName,
-                            Sha256 = slot.ActiveSha256,
-                            State = XingShuPluginState.Disabled,
-                            StatusNote = "已热停用",
-                        });
+                            record.FilePath = dllPath;
+                            record.State = XingShuPluginState.Disabled;
+                            record.StatusNote = "已停用";
+                            record.ErrorMessage = null;
+                        }
                         NotifyChanged();
                     }
-                    statusMessage = "已即时停用插件（页面与悬浮球项已回收）。";
+                    statusMessage = "已停用插件。";
                     return true;
                 }
-                else
+
+                restoreMarker = markers.Exists(File.Exists);
+                // Remove the folder marker last so a partial failure stays disabled.
+                for (int i = markers.Count - 1; i >= 0; i--)
+                    if (File.Exists(markers[i])) File.Delete(markers[i]);
+                if (slot != null && slot.LegacyActive)
                 {
-                    if (File.Exists(marker)) File.Delete(marker);
-                    bool ok = HotReloadPlugin(dllPath, forceRestart: true, out statusMessage);
-                    if (ok && string.IsNullOrEmpty(statusMessage))
-                        statusMessage = "已即时启用并激活插件。";
-                    return ok;
+                    restoreMarker = false;
+                    MarkLegacyState(slot, dllPath, false);
+                    statusMessage = slot.Records[0].StatusNote;
+                    return true;
                 }
+                bool ok = HotReloadPlugin(dllPath, forceRestart: false, out statusMessage);
+                if (ok) restoreMarker = false;
+                return ok;
             }
             catch (Exception ex)
             {
                 statusMessage = "切换插件状态失败：" + ex.Message;
                 return false;
             }
+            finally
+            {
+                if (restoreMarker)
+                {
+                    try
+                    {
+                        PersistDisabled(dllPath);
+                        PluginSlot slot = FindSlotByPath(dllPath);
+                        if (slot != null && slot.LivePlugins.Count == 0)
+                        {
+                            foreach (var record in slot.Records) record.State = XingShuPluginState.Disabled;
+                            NotifyChanged();
+                        }
+                    }
+                    catch (Exception ex) { statusMessage += " 恢复停用标记失败：" + ex.Message; }
+                }
+            }
         }
 
         /// <summary>
-        /// Immediately stops and removes an external plugin from disk (and frees all live UI/components/badges).
+        /// Archives the external plugin outside scan paths before stopping its live UI/components/badges.
         /// Never touches <c>xingshu/plugins/</c> root or official <c>.module</c> files.
         /// </summary>
         public static bool HotUninstallPlugin(string dllOrFolderPath, out string statusMessage)
@@ -259,57 +393,26 @@ namespace XingShuRuntime.Engine
                 XingShuPluginMetadata.RejectEscapingOrSymlink(fullRoot, dllOrFolderPath);
 
                 PluginSlot slot = FindSlotByPath(dllOrFolderPath);
+                lock (SyncRoot)
+                    if (slot != null && ActivatingSlots.Contains(slot.SlotKey))
+                        throw new InvalidOperationException("此插件正在切换版本，请稍后重试。");
+                if (slot != null && slot.LegacyActive)
+                {
+                    statusMessage = "静态入口仍在运行，请先停用并重启游戏后再卸载。";
+                    return false;
+                }
+                // Validate and retire whole trees before unregistering the running instance.
+                // Manual projects, modified files and settings remain recoverable.
+                string full = Path.GetFullPath(dllOrFolderPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string targetDir = Directory.Exists(full) ? full : ResolvePluginFolder(fullRoot, full);
+                string archived = PluginInstallTransaction.Retire(fullRoot, targetDir, full);
                 if (slot != null)
                 {
                     StopSlotInstances(slot);
-                    lock (SyncRoot)
-                    {
-                        SlotsByKey.Remove(slot.SlotKey);
-                    }
+                    lock (SyncRoot) SlotsByKey.Remove(slot.SlotKey);
                 }
-
-                string targetDir = null;
-                if (Directory.Exists(dllOrFolderPath))
-                {
-                    targetDir = Path.GetFullPath(dllOrFolderPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                }
-                else if (File.Exists(dllOrFolderPath) || File.Exists(dllOrFolderPath + ".disabled"))
-                {
-                    string parent = Path.GetFullPath(Path.GetDirectoryName(dllOrFolderPath) ?? string.Empty)
-                        .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                    if (!string.Equals(parent, fullRoot, StringComparison.OrdinalIgnoreCase))
-                    {
-                        // Dedicated plugin subfolder (e.g. xingshu/plugins/XingShu.LowHpMusic)
-                        targetDir = GetTopLevelSubfolderUnderRoot(fullRoot, parent);
-                    }
-                }
-
-                if (!string.IsNullOrEmpty(targetDir) && !string.Equals(targetDir, fullRoot, StringComparison.OrdinalIgnoreCase))
-                {
-                    XingShuPluginMetadata.RejectEscapingOrSymlink(fullRoot, targetDir);
-                    if (Directory.Exists(targetDir))
-                    {
-                        // Guard: never delete a directory containing official .module files
-                        string[] officialModules = Directory.GetFiles(targetDir, "*.module", SearchOption.AllDirectories);
-                        if (officialModules.Length > 0)
-                        {
-                            statusMessage = "目标目录包含官方模块文件，已中止卸载以保护核心。";
-                            return false;
-                        }
-                        Directory.Delete(targetDir, recursive: true);
-                    }
-                }
-                else
-                {
-                    // Loose top-level DLL inside xingshu/plugins/
-                    if (File.Exists(dllOrFolderPath) && dllOrFolderPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-                        File.Delete(dllOrFolderPath);
-                    if (File.Exists(dllOrFolderPath + ".disabled"))
-                        File.Delete(dllOrFolderPath + ".disabled");
-                }
-
                 NotifyChanged();
-                statusMessage = "已热卸载插件并清理全部文件。";
+                statusMessage = "已停止并移出插件，原文件已保留在 " + archived;
                 XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 已热卸载外部插件: " + dllOrFolderPath);
                 return true;
             }
@@ -334,54 +437,67 @@ namespace XingShuRuntime.Engine
 
             string dir = PluginsDirectory;
             if (string.IsNullOrEmpty(dir)) return "插件目录不可用。";
+            try { PluginInstallTransaction.RequireDesktopReady(dir); }
+            catch (Exception ex) { return ex.Message; }
             try { Directory.CreateDirectory(dir); } catch { }
 
             List<string> candidates = CollectCandidateDlls(dir);
             var activeKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int loadedNew = 0, reloaded = 0, pending = 0, failed = 0, removed = 0;
+            int loadedNew = 0, reloaded = 0, pending = 0, failed = 0, removed = 0, disabledCount = 0;
 
+            var notes = new List<string>();
             for (int i = 0; i < candidates.Count; i++)
             {
                 string dllPath = candidates[i];
                 string slotKey = ComputeSlotKey(dir, dllPath);
                 activeKeys.Add(slotKey);
-
                 PluginSlot existing;
                 lock (SyncRoot) SlotsByKey.TryGetValue(slotKey, out existing);
 
-                if (existing == null)
+                string message;
+                bool ok;
+                try
                 {
-                    if (HotReloadPlugin(dllPath, forceRestart: false, out _)) loadedNew++;
-                    else failed++;
-                    continue;
-                }
-
-                // Check if disk DLL path, SHA-256, or disabled marker changed
-                bool diskDisabled = File.Exists(dllPath + ".disabled");
-                bool wasDisabled = existing.Records.Count > 0 && existing.Records[0].State == XingShuPluginState.Disabled;
-                if (diskDisabled != wasDisabled)
-                {
-                    HotSetPluginDisabled(dllPath, diskDisabled, out _);
-                    reloaded++;
-                    continue;
-                }
-                if (diskDisabled) continue;
-
-                string diskSha = SafeReadFileSha256(dllPath);
-                bool changed = !string.Equals(existing.ActiveDllPath, dllPath, StringComparison.OrdinalIgnoreCase)
-                    || (!string.IsNullOrEmpty(diskSha) && !string.Equals(existing.ActiveSha256, diskSha, StringComparison.OrdinalIgnoreCase));
-                if (changed)
-                {
-                    HotReloadPlugin(dllPath, forceRestart: true, out _);
-                    PluginSlot after;
-                    lock (SyncRoot) SlotsByKey.TryGetValue(slotKey, out after);
-                    if (after != null && after.Records.Count > 0 && after.Records[0].State == XingShuPluginState.PendingRestart)
-                        pending++;
-                    else if (after != null && after.Records.Count > 0 && after.Records[0].State == XingShuPluginState.Loaded)
-                        reloaded++;
+                    bool diskDisabled = IsPluginDisabledOnDisk(dllPath);
+                    bool wasDisabled = existing != null && existing.Records.Count > 0
+                        && existing.Records[0].State == XingShuPluginState.Disabled;
+                    if (existing != null && diskDisabled != wasDisabled)
+                    {
+                        ok = HotSetPluginDisabled(dllPath, diskDisabled, out message);
+                    }
                     else
-                        failed++;
+                    {
+                        bool samePath = existing != null && string.Equals(existing.ActiveDllPath, dllPath, StringComparison.OrdinalIgnoreCase);
+                        if (diskDisabled && existing != null && existing.Records.Count > 0
+                            && string.Equals(existing.Records[0].FilePath, dllPath, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!diskDisabled && existing != null)
+                        {
+                            string diskSha = SafeReadFileSha256(dllPath);
+                            bool samePending = string.Equals(existing.PendingDllPath, dllPath, StringComparison.OrdinalIgnoreCase)
+                                && string.Equals(existing.PendingSha256, diskSha, StringComparison.OrdinalIgnoreCase);
+                            if (samePending || (samePath && existing.PendingDllPath == null && !string.IsNullOrEmpty(diskSha)
+                                && string.Equals(existing.ActiveSha256, diskSha, StringComparison.OrdinalIgnoreCase))) continue;
+                        }
+                        ok = HotReloadPlugin(dllPath, forceRestart: false, out message);
+                    }
                 }
+                catch (Exception ex) { ok = false; message = ex.Message; }
+
+                PluginSlot after;
+                lock (SyncRoot) SlotsByKey.TryGetValue(slotKey, out after);
+                XingShuPluginRecord record = after != null && after.Records.Count > 0 ? after.Records[0] : null;
+                if (!ok)
+                {
+                    failed++;
+                    string live = record != null && (after.LivePlugins.Count > 0 || after.LegacyActive)
+                        ? "（仍运行 " + record.Name + " v" + record.Version + "）" : string.Empty;
+                    notes.Add(Path.GetFileName(dllPath) + "：" + message + live);
+                }
+                else if (record != null && (record.State == XingShuPluginState.PendingRestart
+                    || (record.State == XingShuPluginState.Disabled && after.LegacyActive))) pending++;
+                else if (record != null && record.State == XingShuPluginState.Disabled) disabledCount++;
+                else if (existing == null) loadedNew++;
+                else reloaded++;
             }
 
             // Stop & remove slots whose files were deleted from disk
@@ -396,15 +512,25 @@ namespace XingShuRuntime.Engine
             }
             for (int i = 0; i < toRemove.Count; i++)
             {
+                if (toRemove[i].LegacyActive)
+                {
+                    foreach (var record in toRemove[i].Records)
+                    {
+                        record.State = XingShuPluginState.PendingRestart;
+                        record.StatusNote = "入口文件已移除，静态插件将在重启游戏后停止。";
+                    }
+                    pending++;
+                    continue;
+                }
                 StopSlotInstances(toRemove[i]);
                 lock (SyncRoot) SlotsByKey.Remove(toRemove[i].SlotKey);
                 removed++;
             }
 
-            if (loadedNew > 0 || reloaded > 0 || pending > 0 || failed > 0 || removed > 0)
+            if (loadedNew > 0 || reloaded > 0 || pending > 0 || failed > 0 || removed > 0 || disabledCount > 0)
                 NotifyChanged();
 
-            if (loadedNew == 0 && reloaded == 0 && pending == 0 && failed == 0 && removed == 0)
+            if (loadedNew == 0 && reloaded == 0 && pending == 0 && failed == 0 && removed == 0 && disabledCount == 0)
                 return $"扫描完成：当前共 {candidates.Count} 项插件，均无变动。";
 
             var parts = new List<string>();
@@ -412,7 +538,9 @@ namespace XingShuRuntime.Engine
             if (reloaded > 0) parts.Add($"热替换 {reloaded}");
             if (pending > 0) parts.Add($"待重启 {pending}");
             if (removed > 0) parts.Add($"已移除 {removed}");
+            if (disabledCount > 0) parts.Add($"已停用 {disabledCount}");
             if (failed > 0) parts.Add($"异常 {failed}");
+            parts.AddRange(notes);
             return "热扫描完成：" + string.Join(" · ", parts.ToArray());
         }
 
@@ -426,6 +554,122 @@ namespace XingShuRuntime.Engine
         ///   the running old version and marks <see cref="XingShuPluginState.PendingRestart"/> so HybridCLR never corrupts.
         /// </summary>
         public static bool HotReloadPlugin(string dllOrFolderPath, bool forceRestart, out string statusMessage)
+        {
+            statusMessage = string.Empty;
+            string slotKey = null;
+            bool reserved = false;
+            try
+            {
+                string root = PluginsDirectory;
+                PluginInstallTransaction.RequireDesktopReady(root);
+                string dll = string.IsNullOrEmpty(root) ? null : ResolveTargetDllPath(root, dllOrFolderPath);
+                if (string.IsNullOrEmpty(dll))
+                    return TryReloadPluginCore(dllOrFolderPath, forceRestart, out statusMessage);
+                XingShuPluginMetadata.RejectEscapingOrSymlink(root, dll);
+                slotKey = ComputeSlotKey(root, dll);
+                lock (SyncRoot) reserved = ActivatingSlots.Add(slotKey);
+                if (!reserved)
+                {
+                    statusMessage = "此插件正在切换版本，请稍后重试。";
+                    return false;
+                }
+
+                string target = ResolvePluginFolder(root, dll);
+                if (string.IsNullOrEmpty(target)) return TryReloadPluginCore(dll, forceRestart, out statusMessage);
+                if (PluginInstallTransaction.Incomplete(target))
+                    throw new InvalidOperationException("更新尚未完成，请重启游戏恢复。");
+                if (!PluginInstallTransaction.Pending(target) || IsPluginDisabledOnDisk(dll))
+                    return TryReloadPluginCore(dll, forceRestart, out statusMessage);
+                string active = ResolveTargetDllPath(root, target);
+                if (!string.Equals(active, dll, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("请先确认待激活的插件版本。");
+
+                var previous = FindSlotByPath(target);
+                string pendingPath = previous?.PendingDllPath;
+                string pendingSha = previous?.PendingSha256;
+                if (previous != null && previous.Records.Count > 0
+                    && previous.Records[0].State == XingShuPluginState.PendingRestart
+                    && string.Equals(pendingPath, dll, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrEmpty(pendingSha)
+                    && string.Equals(pendingSha, SafeReadFileSha256(dll), StringComparison.OrdinalIgnoreCase))
+                {
+                    statusMessage = "该版本已登记，将在下次启动游戏时加载。";
+                    return true;
+                }
+
+                // Keep both the previous live instance and its diagnostics until
+                // the new UI, config and installation journal have all succeeded.
+                var oldRecords = previous?.Records.ConvertAll(CloneRecord);
+                bool confirmed = false;
+                PluginInstallTransaction.Begin(target);
+                try
+                {
+                    if (!PluginInstallTransaction.ValidPending(target))
+                        throw new InvalidOperationException("待激活的入口文件与安装记录不一致。");
+                    bool ok = TryReloadPluginCore(dll, true, out statusMessage, () =>
+                    {
+                        PluginInstallTransaction.Commit(target);
+                        confirmed = true;
+                    });
+                    if (ok)
+                    {
+                        // Same-name replacements and static entries cannot be
+                        // confirmed by the old instance, even at the same path.
+                        if (!confirmed) PluginInstallTransaction.Defer(target);
+                        return true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    statusMessage = "插件更新异常：" + ex.Message;
+                    if (confirmed) return false;
+                }
+
+                try
+                {
+                    PluginInstallTransaction.Rollback(target);
+                    PluginSlot slot = FindSlotByPath(target);
+                    if (slot != null && (slot.LegacyActive || slot.LivePlugins.Count > 0))
+                    {
+                        if (previous == slot && oldRecords != null)
+                        {
+                            slot.PendingDllPath = pendingPath;
+                            slot.PendingSha256 = pendingSha;
+                            slot.Records = oldRecords;
+                            NotifyChanged();
+                        }
+                        statusMessage += " 已恢复旧版文件，原实例仍在运行。";
+                    }
+                    else if (Directory.Exists(target))
+                    {
+                        bool restored = TryReloadPluginCore(target, false, out string message);
+                        statusMessage += restored ? " 已恢复上个版本。" : " 旧版文件已恢复，加载异常：" + message;
+                    }
+                    else
+                    {
+                        if (slot != null)
+                        {
+                            lock (SyncRoot) SlotsByKey.Remove(slot.SlotKey);
+                            NotifyChanged();
+                        }
+                        statusMessage += " 首次激活未成功，已移出加载目录。";
+                    }
+                }
+                catch (Exception ex) { statusMessage += " 文件恢复未完成，请重启游戏：" + ex.Message; }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                statusMessage = "插件更新异常：" + ex.Message;
+                return false;
+            }
+            finally
+            {
+                if (reserved) lock (SyncRoot) ActivatingSlots.Remove(slotKey);
+            }
+        }
+
+        private static bool TryReloadPluginCore(string dllOrFolderPath, bool forceRestart, out string statusMessage, Action confirmInstall = null)
         {
             statusMessage = string.Empty;
             GameObject host = ResolveHostObject();
@@ -486,18 +730,38 @@ namespace XingShuRuntime.Engine
                     };
                     SlotsByKey[slotKey] = slot;
                 }
-                else
-                {
-                    slot.PluginDirectory = pluginDir;
-                    if (sidecar != null && !string.IsNullOrEmpty(sidecar.WorkshopModId))
-                        slot.WorkshopModId = sidecar.WorkshopModId;
-                }
             }
 
+            string workshopModId = sidecar != null && !string.IsNullOrEmpty(sidecar.WorkshopModId)
+                ? sidecar.WorkshopModId : slot.WorkshopModId;
             string stem = Path.GetFileNameWithoutExtension(dllPath) ?? "plugin";
-            if (File.Exists(dllPath + ".disabled"))
+            bool diskDisabled;
+            try
             {
+                diskDisabled = IsPluginDisabledOnDisk(dllPath);
+                if (diskDisabled) PersistDisabled(dllPath);
+            }
+            catch (Exception ex)
+            {
+                statusMessage = "读取停用状态失败：" + ex.Message;
+                return false;
+            }
+            if (diskDisabled)
+            {
+                if (slot.LegacyActive)
+                {
+                    if (!string.IsNullOrEmpty(pluginDir) && PluginInstallTransaction.Pending(pluginDir))
+                    {
+                        slot.PendingDllPath = dllPath;
+                        slot.PendingSha256 = SafeReadFileSha256(dllPath);
+                    }
+                    MarkLegacyState(slot, dllPath, true);
+                    statusMessage = slot.Records[0].StatusNote;
+                    return true;
+                }
                 StopSlotInstances(slot);
+                slot.PluginDirectory = pluginDir;
+                slot.WorkshopModId = workshopModId;
                 slot.ActiveDllPath = dllPath;
                 slot.Records.Clear();
                 slot.Records.Add(new XingShuPluginRecord
@@ -555,8 +819,29 @@ namespace XingShuRuntime.Engine
                 LoadedAssembliesByName.TryGetValue(effectiveAsmName, out cachedAsm);
             }
 
-            if (cachedAsm != null && !string.Equals(cachedAsm.Sha256, newSha256, StringComparison.OrdinalIgnoreCase))
+            bool sameRunningFile = string.Equals(slot.ActiveSha256, newSha256, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(slot.ActiveDllPath, dllPath, StringComparison.OrdinalIgnoreCase);
+            if (confirmInstall == null && sameRunningFile && (slot.LegacyActive || (!forceRestart && slot.LivePlugins.Count > 0)))
             {
+                if (slot.PendingDllPath != null || slot.LegacyActive)
+                {
+                    slot.PendingDllPath = slot.PendingSha256 = null;
+                    foreach (var record in slot.Records)
+                    {
+                        record.State = XingShuPluginState.Loaded;
+                        record.PendingVersion = null;
+                        record.FilePath = dllPath;
+                        record.StatusNote = slot.LegacyActive ? "静态入口已运行，未重复初始化。" : "运行中";
+                    }
+                    NotifyChanged();
+                }
+                statusMessage = slot.LegacyActive ? "静态入口已运行，重启游戏后才能重新加载。" : "插件已是当前运行版本。";
+                return true;
+            }
+            if (slot.LegacyActive || (cachedAsm != null && !string.Equals(cachedAsm.Sha256, newSha256, StringComparison.OrdinalIgnoreCase)))
+            {
+                slot.PendingDllPath = dllPath;
+                slot.PendingSha256 = newSha256;
                 // Same AssemblyName with DIFFERENT bytes cannot be safely unloaded/reloaded in HybridCLR.
                 // Preserve running old version & clearly mark PendingRestart.
                 string pendingVer = sidecar != null && !string.IsNullOrEmpty(sidecar.Version) ? sidecar.Version : "新版";
@@ -567,7 +852,8 @@ namespace XingShuRuntime.Engine
                         slot.Records[i].State = XingShuPluginState.PendingRestart;
                         slot.Records[i].PendingVersion = pendingVer;
                         slot.Records[i].FilePath = dllPath;
-                        slot.Records[i].StatusNote = $"已更新至 {pendingVer}（同名程序集需重启游戏生效）";
+                        slot.Records[i].StatusNote = slot.LegacyActive ? "静态入口更新将在重启游戏后生效。"
+                            : $"已更新至 {pendingVer}（同名程序集需重启游戏生效）";
                     }
                 }
                 else
@@ -591,17 +877,9 @@ namespace XingShuRuntime.Engine
                     });
                 }
                 NotifyChanged();
-                statusMessage = $"新版文件已落地 ({pendingVer})，因复用程序集名「{effectiveAsmName}」需重启游戏生效。";
+                statusMessage = slot.LegacyActive ? "静态入口更新将在重启游戏后生效。"
+                    : $"新版文件已落地 ({pendingVer})，因复用程序集名「{effectiveAsmName}」需重启游戏生效。";
                 XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 检测到同名程序集更新，已标记待重启: " + effectiveAsmName + " -> " + pendingVer);
-                return true;
-            }
-
-            // If exact same assembly & SHA-256 is already live and caller didn't request forceRestart, no-op.
-            if (!forceRestart && slot.LivePlugins.Count > 0
-                && string.Equals(slot.ActiveSha256, newSha256, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(slot.ActiveDllPath, dllPath, StringComparison.OrdinalIgnoreCase))
-            {
-                statusMessage = "插件已是当前运行版本。";
                 return true;
             }
 
@@ -609,14 +887,9 @@ namespace XingShuRuntime.Engine
             var carriedState = new Dictionary<string, string>(StringComparer.Ordinal);
             CaptureSlotState(slot, carriedState);
 
-            // If reusing the SAME Assembly (same SHA-256 hot-restart), stop old instance FIRST
-            // so AddComponent<T>() on HostObject doesn't pick up a soon-to-be-destroyed same-Type component.
+            // Same-assembly restarts must survive a failed candidate as well.
             bool sameAssemblyRestart = cachedAsm != null && slot.LivePlugins.Count > 0
                 && string.Equals(slot.ActiveAssemblyName, effectiveAsmName, StringComparison.OrdinalIgnoreCase);
-            if (sameAssemblyRestart)
-            {
-                StopSlotInstances(slot);
-            }
 
             Assembly asm;
             if (cachedAsm != null)
@@ -676,6 +949,11 @@ namespace XingShuRuntime.Engine
             }
             catch (ReflectionTypeLoadException rtle)
             {
+                if (slot.LivePlugins.Count > 0 || confirmInstall != null)
+                {
+                    statusMessage = "插件部分类型无法加载，已取消激活：" + rtle.Message;
+                    return false;
+                }
                 try
                 {
                     PropertyInfo tp = typeof(ReflectionTypeLoadException).GetProperty("Types", BindingFlags.Instance | BindingFlags.Public);
@@ -708,23 +986,23 @@ namespace XingShuRuntime.Engine
                 mountedCount++;
                 IXingShuPlugin plugin = null;
                 PluginScope scope = null;
+                PluginScope previous = _callbackScope;
                 try
                 {
                     plugin = (IXingShuPlugin)Activator.CreateInstance(t);
                     string id = string.IsNullOrEmpty(plugin.Id) ? t.FullName : plugin.Id;
-                    scope = new PluginScope(id, plugin);
+                    scope = new PluginScope(slot, id, plugin);
+                    _callbackScope = scope;
                     var ctx = new PluginContextImpl(id, host, pluginsDir, scope);
                     plugin.Initialize(ctx);
 
                     if (carriedState.Count > 0 && plugin is IXingShuHotReloadablePlugin hotPlugin)
                     {
-                        try { hotPlugin.RestoreHotReloadState(carriedState); }
-                        catch (Exception rex) { XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 恢复热载状态异常 (" + id + "): " + rex.Message); }
+                        hotPlugin.RestoreHotReloadState(carriedState);
                     }
 
-                    XSRuntimeBridge.RegisterPlugin(id, plugin);
-                    newPlugins.Add(plugin);
-                    newScopes.Add(scope);
+                    // Property getters are plugin code too. Stage the instance only
+                    // after all metadata was read successfully.
                     newRecords.Add(new XingShuPluginRecord
                     {
                         Id = id,
@@ -735,13 +1013,15 @@ namespace XingShuRuntime.Engine
                         Category = string.IsNullOrEmpty(plugin.Category) ? "扩展插件" : plugin.Category,
                         FilePath = dllPath,
                         PluginDirectory = pluginDir,
-                        WorkshopModId = slot.WorkshopModId,
+                        WorkshopModId = workshopModId,
                         AssemblyName = effectiveAsmName,
                         Sha256 = newSha256,
                         State = XingShuPluginState.Loaded,
                         IsHotReloadable = true,
                         StatusNote = sameAssemblyRestart ? "已热重载" : (slot.LivePlugins.Count > 0 ? "已热替换生效" : "运行中"),
                     });
+                    newPlugins.Add(plugin);
+                    newScopes.Add(scope);
                 }
                 catch (Exception ex)
                 {
@@ -749,6 +1029,7 @@ namespace XingShuRuntime.Engine
                     XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 外部插件初始化异常 (" + t.FullName + "): " + ex.Message);
                     TeardownSingle(plugin, scope);
                 }
+                finally { _callbackScope = previous; }
             }
 
             // 2. Compatibility fallback: [XingShuPlugin] or static Install(GameObject) / Install()
@@ -770,11 +1051,30 @@ namespace XingShuRuntime.Engine
                     MethodInfo installEmpty = installHost == null ? t.GetMethod("Install", BindingFlags.Static | BindingFlags.Public, null, Type.EmptyTypes, null) : null;
                     if (installHost == null && installEmpty == null) continue;
 
+                    if (slot.LivePlugins.Count > 0)
+                    {
+                        slot.PendingDllPath = dllPath;
+                        slot.PendingSha256 = newSha256;
+                        foreach (var record in slot.Records)
+                        {
+                            record.FilePath = dllPath;
+                            record.State = XingShuPluginState.PendingRestart;
+                            record.StatusNote = "新版使用静态入口，重启游戏后生效。";
+                        }
+                        statusMessage = "新版使用静态入口，重启游戏后生效。";
+                        NotifyChanged();
+                        return true;
+                    }
+
                     mountedCount++;
                     string id = attr != null && !string.IsNullOrEmpty(attr.Id) ? attr.Id : (t.FullName ?? stem);
                     string name = attr != null && !string.IsNullOrEmpty(attr.Name) ? attr.Name : stem;
                     try
                     {
+                        // A static Install may already have side effects when it throws.
+                        // Never call it twice for the same type in this process.
+                        lock (SyncRoot)
+                            if (!LegacyAttempts.Add(t)) throw new InvalidOperationException("静态入口已经调用过，请重启游戏。");
                         if (installHost != null) installHost.Invoke(null, new object[] { host });
                         else installEmpty.Invoke(null, null);
 
@@ -789,7 +1089,7 @@ namespace XingShuRuntime.Engine
                             Category = attr != null ? attr.Category : "扩展插件",
                             FilePath = dllPath,
                             PluginDirectory = pluginDir,
-                            WorkshopModId = slot.WorkshopModId,
+                            WorkshopModId = workshopModId,
                             AssemblyName = effectiveAsmName,
                             Sha256 = newSha256,
                             State = XingShuPluginState.Loaded,
@@ -806,7 +1106,16 @@ namespace XingShuRuntime.Engine
                 }
             }
 
-            // Transaction Decision: if candidate failed to mount anything, roll back and keep old live version!
+            // A replacement is all-or-nothing. On first install independent entries
+            // still keep the historical per-entry isolation.
+            if ((slot.LivePlugins.Count > 0 || confirmInstall != null) && firstInitError != null && newScopes.Count > 0)
+            {
+                for (int i = newScopes.Count - 1; i >= 0; i--)
+                    TeardownSingle(newPlugins[i], newScopes[i]);
+                statusMessage = "插件含初始化失败的入口，已取消激活：" + firstInitError.Message;
+                return false;
+            }
+
             if (newRecords.Count == 0)
             {
                 if (slot.LivePlugins.Count > 0)
@@ -823,15 +1132,64 @@ namespace XingShuRuntime.Engine
                 return false;
             }
 
-            // Commit! Stop old instances (owner-checked unregister won't touch new instances' pages/actions/badges)
+            // Publish only after every candidate has initialized. A registry can
+            // itself throw (e.g. a page listener). Restore previous bindings then.
+            var undo = new Dictionary<string, string>(StringComparer.Ordinal);
+            try
+            {
+                bool published = false;
+                XingShuCenterPluginHost.BeginPageUpdate();
+                try
+                {
+                    for (int i = 0; i < newScopes.Count; i++) newScopes[i].Publish();
+                    published = true;
+                }
+                finally { XingShuCenterPluginHost.EndPageUpdate(published); }
+                // Confirm the install before retiring the old instance. A failed
+                // journal write still rolls the staged preferences and UI back.
+                bool save = false;
+                foreach (var scope in newScopes) save |= scope.Config.Apply(undo);
+                if (save) XingShuConfigService.Save();
+                confirmInstall?.Invoke();
+                foreach (var scope in newScopes) scope.Config.Accept();
+            }
+            catch (Exception ex)
+            {
+                PluginConfigStoreImpl.Rollback(undo);
+                XingShuCenterPluginHost.BeginPageUpdate();
+                try
+                {
+                    for (int i = newScopes.Count - 1; i >= 0; i--)
+                        TeardownSingle(newPlugins[i], newScopes[i]);
+                    for (int i = 0; i < slot.LiveScopes.Count; i++) slot.LiveScopes[i].RestoreBindings();
+                }
+                finally
+                {
+                    try { XingShuCenterPluginHost.EndPageUpdate(true); }
+                    catch (Exception notify) { XingShuRuntimeHost.LogLifecycle("恢复插件页面通知失败：" + notify.Message); }
+                }
+                if (slot.LivePlugins.Count == 0)
+                    RecordSlotFailure(slot, stem, dllPath, pluginDir, "插件资源注册失败", ex);
+                statusMessage = "插件资源或安装确认失败：" + ex.Message;
+                if (newRecords[0].IsLegacyEntry) statusMessage += " 静态入口已经执行，请重启游戏。";
+                return false;
+            }
+
             if (slot.LivePlugins.Count > 0 || slot.LiveScopes.Count > 0)
             {
+                // The old instance can still flush unrelated preferences during
+                // Shutdown, but it must not overwrite newly committed values.
+                foreach (var scope in slot.LiveScopes) scope.Config.Protect(undo);
                 StopSlotInstances(slot);
             }
 
+            slot.PluginDirectory = pluginDir;
+            slot.WorkshopModId = workshopModId;
             slot.ActiveDllPath = dllPath;
             slot.ActiveAssemblyName = effectiveAsmName;
             slot.ActiveSha256 = newSha256;
+            slot.PendingDllPath = slot.PendingSha256 = null;
+            slot.LegacyActive = newRecords[0].IsLegacyEntry;
             slot.LivePlugins = newPlugins;
             slot.LiveScopes = newScopes;
             slot.Records = newRecords;
@@ -870,6 +1228,8 @@ namespace XingShuRuntime.Engine
                 return;
             }
 
+            try { PluginInstallTransaction.Recover(dir, message => XingShuRuntimeHost.LogLifecycle(message)); }
+            catch (Exception ex) { XingShuRuntimeHost.LogLifecycle("插件恢复目录不可用：" + ex.Message); return; }
             List<string> candidates = CollectCandidateDlls(dir);
             if (candidates.Count == 0) return;
 
@@ -906,6 +1266,7 @@ namespace XingShuRuntime.Engine
                         string folderName = Path.GetFileName(subDirs[d]);
                         if (string.IsNullOrEmpty(folderName) || folderName.StartsWith(".", StringComparison.Ordinal))
                             continue;
+                        if (PluginInstallTransaction.Incomplete(subDirs[d])) continue;
 
                         // If subfolder declares an active DLL via plugin.json / mod.json / .xingshu-plugin-meta.json,
                         // load ONLY that declared active DLL (never double-load rollback DLLs in hotpatches/).
@@ -922,6 +1283,7 @@ namespace XingShuRuntime.Engine
                             }
                         }
 
+                        if (PluginInstallTransaction.Pending(subDirs[d])) continue;
                         string[] subFiles = Directory.GetFiles(subDirs[d], "*.dll");
                         Array.Sort(subFiles, StringComparer.OrdinalIgnoreCase);
                         for (int j = 0; j < subFiles.Length; j++)
@@ -1006,6 +1368,9 @@ namespace XingShuRuntime.Engine
             lock (SyncRoot)
             {
                 if (SlotsByKey.TryGetValue(full, out PluginSlot direct)) return direct;
+                if (full.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                    && SlotsByKey.TryGetValue(ComputeSlotKey(PluginsDirectory, full), out PluginSlot owner))
+                    return owner;
                 foreach (var slot in SlotsByKey.Values)
                 {
                     if (!string.IsNullOrEmpty(slot.ActiveDllPath)
@@ -1051,19 +1416,28 @@ namespace XingShuRuntime.Engine
 
         private static void TeardownSingle(IXingShuPlugin plugin, PluginScope scope)
         {
-            if (plugin != null)
-            {
-                try { plugin.Shutdown(); }
-                catch (Exception ex) { XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 外部插件 Shutdown 异常: " + ex.Message); }
-            }
+            PluginScope previous = _callbackScope;
+            _callbackScope = scope;
             if (scope != null)
             {
-                scope.Release();
+                scope.Stopping = true;
+                scope.Events.Stop();
+            }
+            try
+            {
+                if (plugin != null) plugin.Shutdown();
+            }
+            catch (Exception ex) { XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 外部插件 Shutdown 异常: " + ex.Message); }
+            finally
+            {
+                try { scope?.Release(); }
+                finally { _callbackScope = previous; }
             }
         }
 
         private static void RecordSlotFailure(PluginSlot slot, string stem, string dllPath, string pluginDir, string desc, Exception ex)
         {
+            if (slot.LivePlugins.Count > 0 || slot.LegacyActive) return;
             slot.ActiveDllPath = dllPath;
             slot.Records.Clear();
             slot.Records.Add(new XingShuPluginRecord
@@ -1124,77 +1498,170 @@ namespace XingShuRuntime.Engine
             };
         }
 
-        /// <summary>
-        /// Tracks every Unity component, settings page, quick action, badge provider, and cleanup action
-        /// registered by a single plugin instance so teardown / hot-swap is 100% leak-free and owner-checked.
-        /// </summary>
+        private enum BindingKind { Page, QuickAction, MonsterBadge, CardBadge, RoomBanner }
+
+        private sealed class PluginBinding
+        {
+            internal BindingKind Kind;
+            internal string Id;
+            internal Action Register;
+            internal Action RemoveIfMatch;
+            internal bool Published;
+
+            internal void Publish()
+            {
+                // A registry may notify listeners after having already installed the entry.
+                Published = true;
+                Register();
+            }
+
+            internal void Remove()
+            {
+                if (!Published) return;
+                Published = false;
+                try { RemoveIfMatch(); } catch { }
+            }
+        }
+
         private sealed class PluginScope
         {
             internal readonly string PluginId;
+            internal readonly PluginSlot Slot;
+            internal readonly PluginConfigStoreImpl Config;
+            internal readonly XingShuEngineEvents Events = new XingShuEngineEvents();
             private readonly object _pluginInstance;
             private readonly List<Component> _components = new List<Component>();
-            private readonly List<KeyValuePair<string, IXingShuExternalPage>> _pages = new List<KeyValuePair<string, IXingShuExternalPage>>();
-            private readonly List<KeyValuePair<string, Action>> _quickActions = new List<KeyValuePair<string, Action>>();
-            private readonly List<KeyValuePair<string, MonsterHeadBadgeProvider>> _monsterBadges = new List<KeyValuePair<string, MonsterHeadBadgeProvider>>();
-            private readonly List<KeyValuePair<string, PlayerCardBadgeProvider>> _cardBadges = new List<KeyValuePair<string, PlayerCardBadgeProvider>>();
-            private readonly List<KeyValuePair<string, RoomBannerProvider>> _roomBanners = new List<KeyValuePair<string, RoomBannerProvider>>();
+            private readonly List<PluginBinding> _bindings = new List<PluginBinding>();
             private readonly List<Action> _cleanups = new List<Action>();
-            private bool _released;
+            private bool _published;
+            internal bool Stopping;
+            internal bool Released { get; private set; }
 
-            internal PluginScope(string pluginId, object pluginInstance)
+            // Destroy is deferred to the end of the frame. Do not retain destroyed
+            // objects, but remember plugin-created components across rapid restarts.
+            private static readonly List<WeakReference> OwnedComponents = new List<WeakReference>();
+
+            internal PluginScope(PluginSlot slot, string pluginId, object pluginInstance)
             {
+                Slot = slot;
                 PluginId = pluginId ?? string.Empty;
+                Config = new PluginConfigStoreImpl(PluginId);
                 _pluginInstance = pluginInstance;
             }
 
-            internal void TrackComponent(Component c) { if (c != null) _components.Add(c); }
-            internal void TrackPage(string id, IXingShuExternalPage page) { if (!string.IsNullOrEmpty(id) && page != null) _pages.Add(new KeyValuePair<string, IXingShuExternalPage>(id, page)); }
-            internal void TrackQuickAction(string id, Action wrappedCallback) { if (!string.IsNullOrEmpty(id) && wrappedCallback != null) _quickActions.Add(new KeyValuePair<string, Action>(id, wrappedCallback)); }
-            internal void TrackMonsterBadge(string id, MonsterHeadBadgeProvider p) { if (!string.IsNullOrEmpty(id) && p != null) _monsterBadges.Add(new KeyValuePair<string, MonsterHeadBadgeProvider>(id, p)); }
-            internal void TrackCardBadge(string id, PlayerCardBadgeProvider p) { if (!string.IsNullOrEmpty(id) && p != null) _cardBadges.Add(new KeyValuePair<string, PlayerCardBadgeProvider>(id, p)); }
-            internal void TrackRoomBanner(string id, RoomBannerProvider p) { if (!string.IsNullOrEmpty(id) && p != null) _roomBanners.Add(new KeyValuePair<string, RoomBannerProvider>(id, p)); }
-            internal void AddCleanup(Action a) { if (a != null) _cleanups.Add(a); }
+            internal T AddComponent<T>(GameObject host) where T : Component
+            {
+                if (Stopping || host == null) return null;
+                for (int i = 0; i < _components.Count; i++)
+                    if (_components[i] is T own && own != null) return own;
+
+                T existing = host.GetComponent<T>();
+                bool borrowed = existing != null;
+                for (int i = OwnedComponents.Count - 1; i >= 0; i--)
+                {
+                    Component item = OwnedComponents[i].Target as Component;
+                    if (item == null) OwnedComponents.RemoveAt(i);
+                    else if (ReferenceEquals(item, existing)) borrowed = false;
+                }
+                // A component supplied by the host belongs to the host. A component
+                // supplied by another instance must never be reused by its successor.
+                if (borrowed) return existing;
+                T component = host.AddComponent<T>();
+                if (component == null || ReferenceEquals(component, existing))
+                    throw new InvalidOperationException("无法为插件创建独立组件：" + typeof(T).Name);
+                _components.Add(component);
+                OwnedComponents.Add(new WeakReference(component));
+                return component;
+            }
+
+            internal void AddCleanup(Action action)
+            {
+                if (action == null) return;
+                lock (SyncRoot)
+                {
+                    if (!Released) _cleanups.Add(action);
+                }
+            }
+
+            internal void Bind(BindingKind kind, string id, Action register, Action removeIfMatch)
+            {
+                if (Stopping || string.IsNullOrEmpty(id)) return;
+                var entry = new PluginBinding { Kind = kind, Id = id, Register = register, RemoveIfMatch = removeIfMatch };
+                int index = Find(kind, id);
+                if (index >= 0) _bindings[index] = entry;
+                else _bindings.Add(entry);
+                if (_published) RunOwned(entry.Publish);
+            }
+
+            internal void RunOwned(Action callback)
+            {
+                PluginScope previous = _callbackScope;
+                _callbackScope = this;
+                try { callback(); }
+                finally { _callbackScope = previous; }
+            }
+
+            private int Find(BindingKind kind, string id)
+            {
+                StringComparison comparison = kind == BindingKind.MonsterBadge || kind == BindingKind.QuickAction
+                    ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+                for (int i = 0; i < _bindings.Count; i++)
+                    if (_bindings[i].Kind == kind && string.Equals(_bindings[i].Id, id, comparison)) return i;
+                return -1;
+            }
+
+            internal void Unbind(BindingKind kind, string id)
+            {
+                int index = Find(kind, id);
+                if (index < 0 || Released) return;
+                PluginBinding entry = _bindings[index];
+                _bindings.RemoveAt(index);
+                entry.Remove();
+            }
+
+            internal void Publish()
+            {
+                for (int i = 0; i < _bindings.Count; i++) RunOwned(_bindings[i].Publish);
+                XSRuntimeBridge.RegisterPlugin(PluginId, _pluginInstance);
+                SharedEvents.RoundStarted += Events.RaiseRoundStarted;
+                SharedEvents.SkillUsed += Events.RaiseSkillUsed;
+                SharedEvents.MapEventTriggered += Events.RaiseMapEventTriggered;
+                SharedEvents.ActionActorChanged += Events.RaiseActionActorChanged;
+                _published = true;
+            }
+
+            internal void RestoreBindings()
+            {
+                if (!_published || Released) return;
+                for (int i = 0; i < _bindings.Count; i++)
+                {
+                    try { RunOwned(_bindings[i].Publish); }
+                    catch (Exception ex) { XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 恢复插件注册失败：" + ex.Message); }
+                }
+                XSRuntimeBridge.RegisterPlugin(PluginId, _pluginInstance);
+            }
 
             internal void Release()
             {
-                if (_released) return;
-                _released = true;
+                lock (SyncRoot)
+                {
+                    if (Released) return;
+                    Released = true;
+                }
+                SharedEvents.RoundStarted -= Events.RaiseRoundStarted;
+                SharedEvents.SkillUsed -= Events.RaiseSkillUsed;
+                SharedEvents.MapEventTriggered -= Events.RaiseMapEventTriggered;
+                SharedEvents.ActionActorChanged -= Events.RaiseActionActorChanged;
 
                 for (int i = _cleanups.Count - 1; i >= 0; i--)
                 {
                     try { _cleanups[i](); } catch { }
                 }
                 _cleanups.Clear();
+                Config.Close();
 
-                for (int i = _pages.Count - 1; i >= 0; i--)
-                {
-                    try { XingShuCenterPluginHost.UnregisterPageIfMatch(_pages[i].Key, _pages[i].Value); } catch { }
-                }
-                _pages.Clear();
-
-                for (int i = _quickActions.Count - 1; i >= 0; i--)
-                {
-                    try { AssistBall.UnregisterIfMatch(_quickActions[i].Key, _quickActions[i].Value); } catch { }
-                }
-                _quickActions.Clear();
-
-                for (int i = _monsterBadges.Count - 1; i >= 0; i--)
-                {
-                    try { MonsterHeadBadgeHost.UnregisterProviderIfMatch(_monsterBadges[i].Key, _monsterBadges[i].Value); } catch { }
-                }
-                _monsterBadges.Clear();
-
-                for (int i = _cardBadges.Count - 1; i >= 0; i--)
-                {
-                    try { PlayerCardBadgeHost.UnregisterCardProviderIfMatch(_cardBadges[i].Key, _cardBadges[i].Value); } catch { }
-                }
-                _cardBadges.Clear();
-
-                for (int i = _roomBanners.Count - 1; i >= 0; i--)
-                {
-                    try { PlayerCardBadgeHost.UnregisterBannerProviderIfMatch(_roomBanners[i].Key, _roomBanners[i].Value); } catch { }
-                }
-                _roomBanners.Clear();
+                for (int i = _bindings.Count - 1; i >= 0; i--) _bindings[i].Remove();
+                _bindings.Clear();
 
                 for (int i = _components.Count - 1; i >= 0; i--)
                 {
@@ -1210,29 +1677,178 @@ namespace XingShuRuntime.Engine
             }
         }
 
+        // Pages can be cached across same-assembly restarts. Keep their dynamic
+        // properties, but give each registration an owner-specific identity.
+        private sealed class ScopedPage : IXingShuExternalPage
+        {
+            private readonly PluginScope _owner;
+            private readonly IXingShuExternalPage _page;
+            public string Id { get; }
+            public string Title => _page.Title;
+            public string Category => _page.Category;
+            public string Subtitle => _page.Subtitle;
+            public int Order => _page.Order;
+
+            internal ScopedPage(PluginScope owner, IXingShuExternalPage page)
+            {
+                _owner = owner;
+                _page = page;
+                Id = page.Id;
+            }
+
+            public bool IsAvailable() => !_owner.Stopping && _page.IsAvailable();
+            public void BuildContent(GameObject parent) { if (!_owner.Stopping) _owner.RunOwned(() => _page.BuildContent(parent)); }
+            public void OnSync()
+            {
+                if (_owner.Stopping) return;
+                PluginScope previous = _callbackScope;
+                _callbackScope = _owner;
+                try { _page.OnSync(); }
+                finally { _callbackScope = previous; }
+            }
+        }
+
         private sealed class PluginConfigStoreImpl : IXingShuConfigStore
         {
+            // The ID length is part of the key. A separate prefix prevents a
+            // legacy ID from imitating the new format by choosing a special name.
             private readonly string _prefix;
+            private readonly string _legacyPrefix;
+            private Dictionary<string, string> _pending = new Dictionary<string, string>(StringComparer.Ordinal);
+            private Dictionary<string, string> _protected;
+            private bool _save;
+            private bool _closed;
+            private const string Deleted = "-";
 
             internal PluginConfigStoreImpl(string pluginId)
             {
-                string clean = string.IsNullOrEmpty(pluginId) ? "ext" : pluginId.Trim().Replace(' ', '_');
-                _prefix = "XINGSHU_EXT_" + clean + "_";
+                string id = string.IsNullOrEmpty(pluginId) ? "ext" : pluginId;
+                _prefix = "XINGSHU_V2EXT_" + id.Length.ToString(CultureInfo.InvariantCulture) + "_" + id + "_";
+                _legacyPrefix = "XINGSHU_EXT_" + id.Trim().Replace(' ', '_') + "_";
             }
 
-            private string Key(string key) => _prefix + (key ?? string.Empty);
+            // Store one tagged string per key so the previous value can be
+            // restored even when a plugin changes a preference's type.
+            private string Read(string key)
+            {
+                string name = _prefix + key;
+                if (_pending != null && _pending.TryGetValue(name, out string staged)) return staged;
+                return XingShuConfigService.HasKey(name) ? XingShuConfigService.GetString(name, Deleted) : null;
+            }
 
-            public bool HasKey(string key) => XingShuConfigService.HasKey(Key(key));
-            public bool GetBool(string key, bool defaultValue = false) => XingShuConfigService.GetBool(Key(key), defaultValue);
-            public void SetBool(string key, bool value) => XingShuConfigService.SetBool(Key(key), value);
-            public int GetInt(string key, int defaultValue = 0) => XingShuConfigService.GetInt(Key(key), defaultValue);
-            public void SetInt(string key, int value) => XingShuConfigService.SetInt(Key(key), value);
-            public float GetFloat(string key, float defaultValue = 0f) => XingShuConfigService.GetFloat(Key(key), defaultValue);
-            public void SetFloat(string key, float value) => XingShuConfigService.SetFloat(Key(key), value);
-            public string GetString(string key, string defaultValue = "") => XingShuConfigService.GetString(Key(key), defaultValue);
-            public void SetString(string key, string value) => XingShuConfigService.SetString(Key(key), value);
-            public void ResetKey(string key) => XingShuConfigService.ResetKey(Key(key));
-            public void Save() => XingShuConfigService.Save();
+            private void Write(string key, string value)
+            {
+                string name = _prefix + key;
+                if (_closed || (_protected != null && _protected.ContainsKey(name))) return;
+                if (_pending != null) _pending[name] = value;
+                else XingShuConfigService.SetString(name, value);
+            }
+
+            public bool HasKey(string key)
+            {
+                string value = Read(key);
+                return value != null ? value != Deleted : XingShuConfigService.HasKey(_legacyPrefix + key);
+            }
+
+            public bool GetBool(string key, bool defaultValue = false)
+            {
+                return GetInt(key, defaultValue ? 1 : 0) != 0;
+            }
+
+            public void SetBool(string key, bool value) => SetInt(key, value ? 1 : 0);
+
+            public int GetInt(string key, int defaultValue = 0)
+            {
+                string value = Read(key);
+                if (value == null && XingShuConfigService.HasKey(_legacyPrefix + key))
+                {
+                    int old = XingShuConfigService.GetInt(_legacyPrefix + key, defaultValue);
+                    SetInt(key, old);
+                    return old;
+                }
+                return value != null && value.StartsWith("i", StringComparison.Ordinal)
+                    && int.TryParse(value.Substring(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+                    ? parsed : defaultValue;
+            }
+
+            public void SetInt(string key, int value) => Write(key, "i" + value.ToString(CultureInfo.InvariantCulture));
+
+            public float GetFloat(string key, float defaultValue = 0f)
+            {
+                string value = Read(key);
+                if (value == null && XingShuConfigService.HasKey(_legacyPrefix + key))
+                {
+                    float old = XingShuConfigService.GetFloat(_legacyPrefix + key, defaultValue);
+                    SetFloat(key, old);
+                    return old;
+                }
+                return value != null && value.StartsWith("f", StringComparison.Ordinal)
+                    && float.TryParse(value.Substring(1), NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)
+                    ? parsed : defaultValue;
+            }
+
+            public void SetFloat(string key, float value)
+            {
+                if (!float.IsNaN(value) && !float.IsInfinity(value))
+                    Write(key, "f" + value.ToString("R", CultureInfo.InvariantCulture));
+            }
+
+            public string GetString(string key, string defaultValue = "")
+            {
+                string value = Read(key);
+                if (value == null && XingShuConfigService.HasKey(_legacyPrefix + key))
+                {
+                    string old = XingShuConfigService.GetString(_legacyPrefix + key, defaultValue);
+                    SetString(key, old);
+                    return old;
+                }
+                return value != null && value.StartsWith("s", StringComparison.Ordinal) ? value.Substring(1) : defaultValue;
+            }
+
+            public void SetString(string key, string value) => Write(key, "s" + (value ?? string.Empty));
+
+            // A tombstone prevents fallback from resurrecting an old value.
+            // Never delete a legacy key: it may also match a different plugin.
+            public void ResetKey(string key) => Write(key, Deleted);
+
+            public void Save()
+            {
+                if (_closed) return;
+                if (_pending != null) _save = true;
+                else XingShuConfigService.Save();
+            }
+
+            internal bool Apply(Dictionary<string, string> undo)
+            {
+                foreach (var pair in _pending)
+                {
+                    if (!undo.ContainsKey(pair.Key))
+                        undo[pair.Key] = XingShuConfigService.HasKey(pair.Key)
+                            ? XingShuConfigService.GetString(pair.Key, Deleted) : null;
+                    XingShuConfigService.SetString(pair.Key, pair.Value);
+                }
+                return _save;
+            }
+
+            internal static void Rollback(Dictionary<string, string> undo)
+            {
+                if (undo.Count == 0) return;
+                foreach (var pair in undo)
+                {
+                    try
+                    {
+                        if (pair.Value == null) XingShuConfigService.ResetKey(pair.Key);
+                        else XingShuConfigService.SetString(pair.Key, pair.Value);
+                    }
+                    catch (Exception ex) { XingShuRuntimeHost.LogLifecycle("插件配置恢复失败：" + ex.Message); }
+                }
+                try { XingShuConfigService.Save(); }
+                catch (Exception ex) { XingShuRuntimeHost.LogLifecycle("保存恢复的插件配置失败：" + ex.Message); }
+            }
+
+            internal void Accept() => _pending = null;
+            internal void Protect(Dictionary<string, string> committed) => _protected = committed;
+            internal void Close() { _closed = true; _pending = null; _protected = null; }
         }
 
         private sealed class PluginContextImpl : IXingShuPluginContext
@@ -1246,7 +1862,7 @@ namespace XingShuRuntime.Engine
             public string PluginsDirectory { get; }
             public GameObject HostObject { get; }
             public IXingShuConfigStore Config { get; }
-            public XingShuEngineEvents Events => SharedEvents;
+            public XingShuEngineEvents Events => _scope.Events;
 
             internal PluginContextImpl(string pluginId, GameObject host, string pluginsDir, PluginScope scope)
             {
@@ -1254,22 +1870,17 @@ namespace XingShuRuntime.Engine
                 _scope = scope;
                 HostObject = host;
                 PluginsDirectory = pluginsDir ?? string.Empty;
-                Config = new PluginConfigStoreImpl(_pluginId);
+                Config = scope.Config;
             }
 
-            public T AddComponent<T>() where T : Component
-            {
-                if (HostObject == null) return null;
-                T existing = HostObject.GetComponent<T>();
-                T comp = existing != null ? existing : HostObject.AddComponent<T>();
-                _scope?.TrackComponent(comp);
-                return comp;
-            }
+            public T AddComponent<T>() where T : Component => _scope.AddComponent<T>(HostObject);
 
             public void RegisterSettingsPage(IXingShuExternalPage page)
             {
-                XingShuCenterPluginHost.RegisterPage(page);
-                if (page != null) _scope?.TrackPage(page.Id, page);
+                if (_scope.Stopping || page == null || string.IsNullOrEmpty(page.Title)) return;
+                var owned = new ScopedPage(_scope, page);
+                _scope.Bind(BindingKind.Page, owned.Id, () => XingShuCenterPluginHost.RegisterPage(owned),
+                    () => XingShuCenterPluginHost.UnregisterPageIfMatch(owned.Id, owned));
             }
 
             public void RegisterSimplePage(
@@ -1282,65 +1893,74 @@ namespace XingShuRuntime.Engine
                 Action onSync = null,
                 Func<bool> isAvailable = null)
             {
-                IXingShuExternalPage page = XingShuCenterPluginHost.RegisterSimplePageTracked(id, title, category, subtitle, order, buildContent, onSync, isAvailable);
-                _scope?.TrackPage(id, page);
+                RegisterSettingsPage(new DelegateExternalPage(id, title, category, subtitle, order,
+                    isAvailable, buildContent, onSync));
             }
 
             public void RegisterQuickAction(XingShuQuickActionSpec spec)
             {
                 if (spec == null || string.IsNullOrEmpty(spec.Title) || spec.OnClick == null) return;
                 string id = string.IsNullOrEmpty(spec.Id) ? (_pluginId + "." + spec.Title) : spec.Id;
+                string title = spec.Title;
+                string description = spec.Description ?? string.Empty;
+                string icon = string.IsNullOrEmpty(spec.Icon) ? "✦" : spec.Icon;
+                int order = spec.Order;
                 Action wrapped = () =>
                 {
+                    if (_scope.Released) return;
                     try { spec.OnClick(); }
                     catch (Exception ex) { LogError("QuickAction failed (" + id + "): " + ex.Message); }
                 };
-                AssistBall.RegisterAction(
-                    id,
-                    spec.Title,
-                    wrapped,
-                    spec.Order,
-                    spec.Description ?? string.Empty,
-                    string.IsNullOrEmpty(spec.Icon) ? "✦" : spec.Icon,
-                    spec.IsActive == null ? null : (Func<bool>)(() =>
-                    {
-                        try { return spec.IsActive(); }
-                        catch { return false; }
-                    }));
-                _scope?.TrackQuickAction(id, wrapped);
+                Func<bool> active = spec.IsActive == null ? null : (Func<bool>)(() =>
+                {
+                    try { return !_scope.Released && spec.IsActive(); }
+                    catch { return false; }
+                });
+                _scope.Bind(BindingKind.QuickAction, id,
+                    () => AssistBall.RegisterAction(id, title, wrapped, order, description, icon, active),
+                    () => AssistBall.UnregisterIfMatch(id, wrapped));
             }
 
             public void RegisterMonsterHeadBadge(string providerId, int order, MonsterHeadBadgeProvider provider)
             {
-                MonsterHeadBadgeHost.RegisterProvider(providerId, order, provider);
-                _scope?.TrackMonsterBadge(providerId, provider);
+                if (provider == null) return;
+                MonsterHeadBadgeProvider wrapped = monster => _scope.Released ? null : provider(monster);
+                _scope.Bind(BindingKind.MonsterBadge, providerId,
+                    () => MonsterHeadBadgeHost.RegisterProvider(providerId, order, wrapped),
+                    () => MonsterHeadBadgeHost.UnregisterProviderIfMatch(providerId, wrapped));
             }
 
             public void UnregisterMonsterHeadBadge(string providerId)
             {
-                MonsterHeadBadgeHost.UnregisterProvider(providerId);
+                _scope.Unbind(BindingKind.MonsterBadge, providerId);
             }
 
             public void RegisterPlayerCardBadge(string providerId, int order, PlayerCardBadgeProvider provider)
             {
-                PlayerCardBadgeHost.RegisterCardProvider(providerId, order, provider);
-                _scope?.TrackCardBadge(providerId, provider);
+                if (provider == null) return;
+                PlayerCardBadgeProvider wrapped = (playerId, scene) => _scope.Released ? null : provider(playerId, scene);
+                _scope.Bind(BindingKind.CardBadge, providerId,
+                    () => PlayerCardBadgeHost.RegisterCardProvider(providerId, order, wrapped),
+                    () => PlayerCardBadgeHost.UnregisterCardProviderIfMatch(providerId, wrapped));
             }
 
             public void UnregisterPlayerCardBadge(string providerId)
             {
-                PlayerCardBadgeHost.UnregisterCardProvider(providerId);
+                _scope.Unbind(BindingKind.CardBadge, providerId);
             }
 
             public void RegisterRoomBanner(string providerId, int order, RoomBannerProvider provider)
             {
-                PlayerCardBadgeHost.RegisterBannerProvider(providerId, order, provider);
-                _scope?.TrackRoomBanner(providerId, provider);
+                if (provider == null) return;
+                RoomBannerProvider wrapped = scene => _scope.Released ? null : provider(scene);
+                _scope.Bind(BindingKind.RoomBanner, providerId,
+                    () => PlayerCardBadgeHost.RegisterBannerProvider(providerId, order, wrapped),
+                    () => PlayerCardBadgeHost.UnregisterBannerProviderIfMatch(providerId, wrapped));
             }
 
             public void UnregisterRoomBanner(string providerId)
             {
-                PlayerCardBadgeHost.UnregisterBannerProvider(providerId);
+                _scope.Unbind(BindingKind.RoomBanner, providerId);
             }
 
             public void LogInfo(string message)

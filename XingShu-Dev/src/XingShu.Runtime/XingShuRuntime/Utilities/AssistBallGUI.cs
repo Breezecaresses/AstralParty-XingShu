@@ -321,6 +321,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	private float _hoverTimer = 0f;
 
 	private int _cachedActionCount = -1;
+	private int _cachedActionRevision = -1;
 
 	private Texture2D _texWhite;
 
@@ -395,6 +396,9 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	private int _quickMenuGlassRevision = -1;
 
 	private int _quickMenuModulesRevision = -1;
+
+	private PluginQuickMenu _pluginQuickMenu;
+	private int _quickMenuRows;
 
 	private float _lastModuleFocusCheckTime = -10f;
 
@@ -863,6 +867,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		}
 		bool needsRebuild = forceRebuild
 			|| _menuRootObj == null
+			|| _pluginQuickMenu == null || _pluginQuickMenu.NeedsRefresh
 			|| _quickMenuBuiltStyle != targetStyle
 			|| _quickMenuModulesRevision != LauncherModules.Revision
 			|| (wantGlass && _quickMenuGlassRevision != XingShuGlassSkin.PaletteRevision);
@@ -875,6 +880,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 		if (_menuRootObj != null)
 		{
+			_menuRootObj.SetActive(false);
 			XingShuNativeGameUI.ClearPendingBindingsUnder(_menuRootObj);
 			UnityEngine.Object.Destroy(_menuRootObj);
 			_menuRootObj = null;
@@ -936,6 +942,9 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		bool hasHand = LauncherModules.CanLoad("HandCardDisplayManager");
 		bool hasHandOrg = LauncherModules.CanLoad("HandCardOrganizerRuntime");
 		int quickCount = (hasSpeed ? 1 : 0) + (hasKnockback ? 1 : 0) + (hasHand ? 1 : 0) + (hasHandOrg ? 1 : 0);
+		_pluginQuickMenu = new PluginQuickMenu();
+		quickCount += _pluginQuickMenu.Count;
+		_quickMenuRows = Mathf.Clamp(quickCount, 1, 6);
 
 		bool isMobile = XingShuMobileUIHelper.IsMobile;
 		float bubbleW = isMobile ? 380f : 336f;
@@ -1043,7 +1052,15 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			glassStyle ? 62f : 54f,
 			glassStyle ? 12f : 14f,
 			glassStyle ? 66f : 70f);
-		VerticalLayoutGroup qVlg = quickBody.AddComponent<VerticalLayoutGroup>();
+		// The header and the full-center button stay fixed on small screens.
+		VerticalLayoutGroup qVlg;
+		if (_pluginQuickMenu.Count > 0)
+		{
+			XingShuUIFactory.CreateVerticalScrollView(quickBody, "QuickScroll", out GameObject content);
+			quickBody = content;
+			qVlg = quickBody.GetComponent<VerticalLayoutGroup>();
+		}
+		else qVlg = quickBody.AddComponent<VerticalLayoutGroup>();
 		qVlg.spacing = isMobile ? 10f : 8f;
 		qVlg.childControlWidth = true;
 		qVlg.childControlHeight = true;
@@ -1081,6 +1098,12 @@ internal sealed class AssistBallGUI : MonoBehaviour
 				if (_suppressQuickToggle) return;
 				HandCardOrganizerRuntime.SetEnabled(val);
 			});
+		}
+		if (_pluginQuickMenu.Count > 0)
+		{
+			_pluginQuickMenu.AppendButtons(quickBody, isMobile,
+				glassStyle ? XingShuGlassSkin.ButtonSprite : XingShuUIAssetService.GetRoundedFallbackSprite(12),
+				glassStyle ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText);
 		}
 		if (quickCount == 0)
 		{
@@ -1386,6 +1409,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		}
 		if (_menuOpen && _usingNativeBallUI)
 		{
+			_pluginQuickMenu?.Sync();
 			_suppressQuickToggle = true;
 			try
 			{
@@ -2106,7 +2130,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		{
 			return;
 		}
-		List<AssistBall.ActionItem> actions = AssistBall.GetActions();
+		List<AssistBall.ActionItem> actions = AssistBall.GetActions(out _cachedActionRevision);
 		_cachedActionCount = actions.Count;
 		if (_tab0Text != null)
 		{
@@ -2436,7 +2460,9 @@ internal sealed class AssistBallGUI : MonoBehaviour
 				if (Time.unscaledTime - _lastVisualUpdate >= 0.2f)
 				{
 					_lastVisualUpdate = Time.unscaledTime;
-					SyncNativeQuickMenuState();
+					if (_pluginQuickMenu != null && _pluginQuickMenu.NeedsRefresh)
+						EnsureQuickMenuSkinMatches(forceRebuild: false);
+					else SyncNativeQuickMenuState();
 				}
 			}
 			else
@@ -2526,9 +2552,9 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		{
 			ToggleVisible();
 		}
-		if (_menuOpen && _currentTab == 0)
+		if (!_usingNativeBallUI && _menuOpen && _currentTab == 0)
 		{
-			if (AssistBall.GetActions().Count != _cachedActionCount)
+			if (AssistBall.Revision != _cachedActionRevision)
 			{
 				RefreshActionList();
 			}
@@ -3717,9 +3743,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			bool isMobile = XingShuMobileUIHelper.IsMobile;
 			if (_usingNativeBallUI || _quickMenuBuiltStyle >= 0)
 			{
-				int rows = 1;
-				Transform qb = _windowPanelRt.Find("QuickBody");
-				if (qb != null && qb.childCount > 0) rows = qb.childCount;
+				int rows = _quickMenuRows;
 				float rowH = isMobile ? 54f : 48f;
 				float gap = isMobile ? 10f : 8f;
 				float nw = isMobile ? 380f : 336f;

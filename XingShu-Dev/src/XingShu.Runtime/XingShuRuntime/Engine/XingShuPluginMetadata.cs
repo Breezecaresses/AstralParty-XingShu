@@ -23,6 +23,7 @@ namespace XingShuRuntime.Engine
         public string Sha256 = string.Empty;
         public string PreviousFile = string.Empty;
         public List<string> InstalledFiles = new List<string>();
+        public readonly Dictionary<string, string> InstalledHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -135,10 +136,10 @@ namespace XingShuRuntime.Engine
                 string part = parts[i];
                 if (part.Length == 0 || part == "." || part == "..") return false;
                 if (part.EndsWith(".", StringComparison.Ordinal) || part.EndsWith(" ", StringComparison.Ordinal)) return false;
-                string stem = part.Split('.')[0].ToUpperInvariant();
-                if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL") return false;
+                string stem = part.Split('.')[0].TrimEnd().ToUpperInvariant();
+                if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" || stem == "CONOUT$") return false;
                 if (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
-                    && stem[3] >= '0' && stem[3] <= '9')
+                    && "0123456789¹²³".IndexOf(stem[3]) >= 0)
                 {
                     return false;
                 }
@@ -410,7 +411,6 @@ namespace XingShuRuntime.Engine
 
                     if (result == null) result = new XingShuPluginSidecar();
                     MergeField(dict, "id", ref result.Id);
-                    MergeField(dict, "workshopModId", ref result.WorkshopModId);
                     MergeField(dict, "name", ref result.Name);
                     MergeField(dict, "version", ref result.Version);
                     MergeField(dict, "file", ref result.File);
@@ -419,6 +419,14 @@ namespace XingShuRuntime.Engine
                     MergeField(dict, "sha256", ref result.Sha256);
                     MergeField(dict, "previousFile", ref result.PreviousFile);
 
+                    // Ownership and cleanup data are written by the installer, never by plugin.json.
+                    if (Path.GetFileName(path) != SidecarMetaFileName) continue;
+                    MergeField(dict, "workshopModId", ref result.WorkshopModId);
+                    if (dict.TryGetValue("installedHashes", out object hashes) && hashes is Dictionary<string, object> values)
+                    {
+                        foreach (var entry in values)
+                            if (entry.Value is string hash && IsValidSha256(hash)) result.InstalledHashes[entry.Key] = hash;
+                    }
                     if (result.InstalledFiles.Count == 0 && dict.TryGetValue("installedFiles", out object filesObj) && filesObj is List<object> list)
                     {
                         for (int j = 0; j < list.Count; j++)
@@ -452,6 +460,9 @@ namespace XingShuRuntime.Engine
                 ["previousFile"] = sidecar.PreviousFile ?? string.Empty,
                 ["installedFiles"] = sidecar.InstalledFiles ?? new List<string>(),
             };
+            var hashes = new Dictionary<string, object>();
+            foreach (var pair in sidecar.InstalledHashes) hashes[pair.Key] = pair.Value;
+            map["installedHashes"] = hashes;
             string json = SerializeJson(map);
             string tmp = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
@@ -551,56 +562,56 @@ namespace XingShuRuntime.Engine
         {
             if (string.IsNullOrEmpty(json)) return null;
             int idx = 0;
-            return ParseJsonValue(json, ref idx);
+            try
+            {
+                object result = ParseJsonValue(json, ref idx, 0);
+                SkipWs(json, ref idx);
+                return idx == json.Length ? result : null;
+            }
+            catch (FormatException) { return null; }
         }
 
-        private static object ParseJsonValue(string s, ref int i)
+        private static object ParseJsonValue(string s, ref int i, int depth)
         {
             SkipWs(s, ref i);
-            if (i >= s.Length) return null;
+            if (i >= s.Length || depth > 64) throw new FormatException();
             char c = s[i];
-            if (c == '{') return ParseJsonObject(s, ref i);
-            if (c == '[') return ParseJsonArray(s, ref i);
+            if (c == '{' || c == '[')
+            {
+                bool obj = c == '{';
+                var dict = obj ? new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) : null;
+                var list = obj ? null : new List<object>();
+                char end = obj ? '}' : ']';
+                i++;
+                SkipWs(s, ref i);
+                if (i < s.Length && s[i] != end)
+                {
+                    while (true)
+                    {
+                        if (obj)
+                        {
+                            string key = ParseJsonString(s, ref i);
+                            SkipWs(s, ref i);
+                            if (key == null || dict.ContainsKey(key) || i >= s.Length || s[i++] != ':')
+                                throw new FormatException();
+                            dict.Add(key, ParseJsonValue(s, ref i, depth + 1));
+                        }
+                        else list.Add(ParseJsonValue(s, ref i, depth + 1));
+                        SkipWs(s, ref i);
+                        if (i >= s.Length || s[i] != ',') break;
+                        i++;
+                        SkipWs(s, ref i);
+                    }
+                }
+                if (i >= s.Length || s[i++] != end) throw new FormatException();
+                return obj ? (object)dict : list;
+            }
             if (c == '"') return ParseJsonString(s, ref i);
             if (c == 't' && i + 4 <= s.Length && s.Substring(i, 4) == "true") { i += 4; return true; }
             if (c == 'f' && i + 5 <= s.Length && s.Substring(i, 5) == "false") { i += 5; return false; }
             if (c == 'n' && i + 4 <= s.Length && s.Substring(i, 4) == "null") { i += 4; return null; }
             if (c == '-' || (c >= '0' && c <= '9')) return ParseJsonNumber(s, ref i);
-            return null;
-        }
-
-        private static Dictionary<string, object> ParseJsonObject(string s, ref int i)
-        {
-            var dict = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-            i++; // '{'
-            while (i < s.Length)
-            {
-                SkipWs(s, ref i);
-                if (i >= s.Length) break;
-                if (s[i] == '}') { i++; return dict; }
-                if (s[i] == ',') { i++; continue; }
-                string key = ParseJsonString(s, ref i);
-                SkipWs(s, ref i);
-                if (i < s.Length && s[i] == ':') i++;
-                object val = ParseJsonValue(s, ref i);
-                if (key != null) dict[key] = val;
-            }
-            return dict;
-        }
-
-        private static List<object> ParseJsonArray(string s, ref int i)
-        {
-            var list = new List<object>();
-            i++; // '['
-            while (i < s.Length)
-            {
-                SkipWs(s, ref i);
-                if (i >= s.Length) break;
-                if (s[i] == ']') { i++; return list; }
-                if (s[i] == ',') { i++; continue; }
-                list.Add(ParseJsonValue(s, ref i));
-            }
-            return list;
+            throw new FormatException();
         }
 
         private static string ParseJsonString(string s, ref int i)
@@ -612,6 +623,7 @@ namespace XingShuRuntime.Engine
             {
                 char c = s[i++];
                 if (c == '"') return sb.ToString();
+                if (c < ' ') throw new FormatException();
                 if (c != '\\') { sb.Append(c); continue; }
                 if (i >= s.Length) break;
                 char e = s[i++];
@@ -629,10 +641,12 @@ namespace XingShuRuntime.Engine
                             sb.Append((char)code);
                             i += 4;
                         }
+                        else throw new FormatException();
                         break;
+                    default: throw new FormatException();
                 }
             }
-            return sb.ToString();
+            throw new FormatException();
         }
 
         private static object ParseJsonNumber(string s, ref int i)
@@ -648,7 +662,7 @@ namespace XingShuRuntime.Engine
             string raw = s.Substring(start, i - start);
             if (!isFloat && long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long l)) return l;
             if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)) return d;
-            return 0L;
+            throw new FormatException();
         }
 
         private static void SkipWs(string s, ref int i)

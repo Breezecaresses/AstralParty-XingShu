@@ -119,6 +119,189 @@ public static class PluginHotReloadTests
         return b;
     }
 
+    private static void CheckPublication(string sandbox)
+    {
+        var root = Path.Combine(sandbox, "game", "xingshu", "plugins");
+        var target = Path.Combine(root, "org.demo");
+        string Install(int n, bool deferred)
+        {
+            string file = "org.demo.v" + n + ".dll";
+            var zip = BuildSyntheticZip(new Dictionary<string, byte[]>
+            {
+                ["org.demo/" + file] = MakeMinimalMzPayload(256, (byte)n),
+                ["org.demo/plugin.json"] = Encoding.UTF8.GetBytes("{\"workshopModId\":\"sample-id\",\"file\":\"" + file + "\",\"version\":\"" + n + "\"}"),
+                ["org.demo/assets/help.txt"] = Encoding.UTF8.GetBytes("v" + n)
+            });
+            return XingShuPluginHotUpdaterCore.StagePluginZip(root, zip, "shop-42", "Demo", n.ToString(), "", deferred, out _);
+        }
+        string first = Install(1, false);
+        Assert(XingShuPluginMetadata.TryReadSidecar(target).WorkshopModId == "shop-42", "installer owns the workshop identity");
+        var renamed = BuildSyntheticZip(new Dictionary<string, byte[]>
+        {
+            ["new.folder/changed.dll"] = MakeMinimalMzPayload(256, 1)
+        });
+        bool duplicate = false;
+        try { XingShuPluginHotUpdaterCore.StagePluginZip(root, renamed, "shop-42", "Demo", "2", "", true, out _); }
+        catch (InvalidOperationException) { duplicate = true; }
+        Assert(duplicate && !Directory.Exists(Path.Combine(root, "new.folder")), "renamed ZIP cannot leave two active installations");
+        string asset = Path.Combine(target, "assets", "help.txt");
+        File.WriteAllText(Path.Combine(target, "custom.ini"), "mine");
+        string other = Install(2, true);
+        Assert(File.Exists(other) && !File.Exists(first) && File.ReadAllText(asset) == "v2", "single active release");
+        PluginInstallTransaction.Begin(target);
+        PluginInstallTransaction.Recover(root, null);
+        Assert(File.Exists(first) && !File.Exists(other) && File.ReadAllText(asset) == "v1", "recover interrupted activation including resources");
+        Assert(XingShuPluginMetadata.TryReadSidecar(target).Version == "1", "old manifest after interrupted activation");
+        File.Delete(Install(2, true));
+        PluginInstallTransaction.Recover(root, null);
+        Assert(File.Exists(first) && !PluginInstallTransaction.Pending(target), "missing pending DLL restores former installation");
+        File.WriteAllText(Install(2, true), "changed");
+        PluginInstallTransaction.Recover(root, null);
+        Assert(File.Exists(first) && !PluginInstallTransaction.Pending(target), "bad pending digest restores former installation");
+        Install(2, true);
+        File.Delete(asset);
+        File.WriteAllText(Path.Combine(target, PluginInstallTransaction.Disabled), "disabled");
+        PluginInstallTransaction.Recover(root, null);
+        Assert(File.Exists(first) && File.ReadAllText(asset) == "v1" && File.Exists(Path.Combine(target, PluginInstallTransaction.Disabled)),
+            "incomplete resources roll back and keep the latest disabled preference");
+        File.Delete(Path.Combine(target, PluginInstallTransaction.Disabled));
+        File.WriteAllText(first + ".disabled", "1");
+        Install(2, true);
+        Assert(File.Exists(Path.Combine(target, PluginInstallTransaction.Disabled)), "upgrade migrates disabled marker");
+        PluginInstallTransaction.Begin(target);
+        PluginInstallTransaction.Defer(target);
+        PluginInstallTransaction.Recover(root, null);
+        Assert(PluginInstallTransaction.Pending(target) && File.Exists(other), "deferred activation waits for enable");
+        PluginInstallTransaction.Begin(target);
+        PluginInstallTransaction.Commit(target);
+        PluginInstallTransaction.Recover(root, null);
+        Assert(File.Exists(other) && File.ReadAllText(Path.Combine(target, "custom.ini")) == "mine", "committed update preserves plugin data");
+        Install(3, false);
+        Assert(!File.Exists(other) && File.ReadAllText(asset) == "v3", "no stale dll after third version");
+        Assert(!Directory.Exists(Path.Combine(root, ".xingshu-preserved")), "carried-forward custom files do not duplicate backups");
+        string receipts = Path.Combine(sandbox, "game", ".xingshu-mods", "workshop-receipts");
+        Directory.CreateDirectory(receipts);
+        string desktop = Path.Combine(sandbox, "game", ".xingshu-mods", "workshop-plugin-recovery.json");
+        File.WriteAllText(desktop, "{}");
+        bool interrupted = false;
+        try { PluginInstallTransaction.Recover(root, null); } catch (InvalidOperationException) { interrupted = true; }
+        Assert(interrupted, "direct game start respects interrupted desktop transaction");
+        File.Delete(desktop);
+        string record = Path.Combine(receipts, "legacy.json");
+        File.WriteAllText(record, "{\"installKind\":\"plugin_mod\",\"phase\":\"disabled\",\"files\":[{\"target\":\"xingshu/plugins/ORG.DEMO/plugin.json\"}]}");
+        bool blocked = false;
+        try { Install(4, false); } catch (InvalidOperationException) { blocked = true; }
+        Assert(blocked && File.ReadAllText(asset) == "v3", "legacy desktop owner blocks mixed install");
+        File.Delete(record);
+        string owner = Path.Combine(target, PluginInstallTransaction.DesktopOwner);
+        File.WriteAllText(owner, "{}");
+        blocked = false;
+        try { PluginInstallTransaction.Retire(root, target, target); } catch (InvalidOperationException) { blocked = true; }
+        Assert(blocked && Directory.Exists(target), "desktop owner blocks in-game uninstall");
+        File.Delete(owner);
+        File.WriteAllText(Path.Combine(target, "core.module"), "protected");
+        blocked = false;
+        try { PluginInstallTransaction.Retire(root, target, target); } catch (InvalidOperationException) { blocked = true; }
+        Assert(blocked && Directory.Exists(target), "module cancels retirement");
+        File.Delete(Path.Combine(target, "core.module"));
+        string saved = PluginInstallTransaction.Retire(root, target, target);
+        Assert(!Directory.Exists(target) && File.ReadAllText(Path.Combine(saved, "custom.ini")) == "mine", "uninstall archives extra files");
+        Install(4, true);
+        PluginInstallTransaction.Begin(target);
+        PluginInstallTransaction.Rollback(target);
+        Assert(!Directory.Exists(target), "failed first install removed from scan");
+        string txn = Path.Combine(root, ".xingshu-transactions", "org.demo");
+        Directory.CreateDirectory(txn);
+        File.WriteAllText(Path.Combine(txn, "pending"), "");
+        File.WriteAllText(Path.Combine(txn, "committed"), "");
+        Assert(!PluginInstallTransaction.Pending(target), "commit takes priority over leftover pending");
+        PluginInstallTransaction.Recover(root, null);
+        Install(4, false);
+        Install(5, true);
+        File.WriteAllText(Path.Combine(txn, "retiring"), "");
+        Directory.Move(target, Path.Combine(root, ".removed-in-test"));
+        PluginInstallTransaction.Recover(root, null);
+        PluginInstallTransaction.Recover(root, null);
+        Assert(!Directory.Exists(target) && !Directory.Exists(txn), "interrupted uninstall never reactivates old plugin");
+
+        var multi = new Dictionary<string, byte[]>();
+        for (byte i = 0; i < 5; i++) multi["multi/hotpatches/component" + i + ".dll"] = MakeMinimalMzPayload(256, i);
+        void CheckInvalid(string label)
+        {
+            bool rejected = false;
+            try { XingShuPluginHotUpdaterCore.StagePluginZip(root, BuildSyntheticZip(multi), "multi", "Demo", "1", "", false, out _); }
+            catch (FormatException) { rejected = true; }
+            Assert(rejected && !Directory.Exists(Path.Combine(root, "multi")), label);
+        }
+        CheckInvalid("multiple DLLs require an explicit entry");
+        multi["multi/plugin.json"] = Encoding.UTF8.GetBytes("{broken");
+        CheckInvalid("damaged manifest does not fall back to first DLL");
+        multi["multi/plugin.json"] = Encoding.UTF8.GetBytes("{\"file\":\"hotpatches/component0.dll\"}");
+        multi["multi/Assets/readme.txt"] = Encoding.UTF8.GetBytes("a");
+        multi["multi/assets/tip.txt"] = Encoding.UTF8.GetBytes("b");
+        CheckInvalid("inconsistent ancestor spelling");
+        multi.Remove("multi/Assets/readme.txt");
+        XingShuPluginHotUpdaterCore.StagePluginZip(root, BuildSyntheticZip(multi), "multi", "Demo", "1", "", false, out string dir);
+        string custom = Path.Combine(dir, "hotpatches", "custom.dll");
+        File.WriteAllText(custom, "mine");
+        XingShuPluginHotUpdaterCore.StagePluginZip(root, BuildSyntheticZip(multi), "multi", "Demo", "2", "", false, out _);
+        Assert(File.ReadAllText(custom) == "mine" && Directory.GetFiles(Path.Combine(dir, "hotpatches"), "*.dll").Length == 6,
+            "retention does not touch new dependencies or unowned DLLs");
+
+        // Some authors alternate two patch names. A saved patch remains
+        // installer-owned only while its bytes still match the old receipt.
+        string InstallPatch(string entry, byte version)
+        {
+            var zip = BuildSyntheticZip(new Dictionary<string, byte[]>
+            {
+                ["alternate/hotpatches/" + entry + ".dll"] = MakeMinimalMzPayload(256, version)
+            });
+            return XingShuPluginHotUpdaterCore.StagePluginZip(root, zip, "alternate", "Demo", version.ToString(), "", false, out _);
+        }
+        string patchA = InstallPatch("a", 1);
+        string patchB = InstallPatch("b", 2);
+        File.WriteAllText(patchA, "custom");
+        bool protectedUserPatch = false;
+        try { InstallPatch("a", 3); } catch (InvalidOperationException) { protectedUserPatch = true; }
+        Assert(protectedUserPatch && File.ReadAllText(patchA) == "custom" && File.Exists(patchB),
+            "modified historical DLL remains user-owned");
+        File.WriteAllBytes(patchA, MakeMinimalMzPayload(256, 1));
+        string reused = null;
+        try { reused = InstallPatch("a", 3); }
+        catch (InvalidOperationException ex) { Console.WriteLine(ex.Message); }
+        Assert(reused == patchA && File.ReadAllBytes(patchA)[3] == 3 && File.Exists(patchB),
+            "verified historical patch name can be reused by an upgrade");
+    }
+
+    private static void CheckChannelSelection()
+    {
+        string row(string platform, string version, char stamp) =>
+            "{\"version\":\"" + version + "\",\"downloadUrl\":\"/" + version + "\",\"platforms\":[\"" + platform +
+            "\"],\"sizeBytes\":" + version + ",\"sha256\":\"" + new string(stamp, 64) + "\"}";
+        string catalog(string rows) => "[{\"id\":\"demo\",\"installKind\":\"plugin_mod\",\"version\":\"99\",\"downloadUrl\":\"/wrong\",\"versions\":[" + rows + "]}]";
+        string mobile = row("ANDROID_CN", "4", 'a');
+        string desktop = row("STEAM_CN", "2", 'b');
+        foreach (string rows in new[] { mobile + "," + desktop, desktop + "," + mobile })
+        {
+            var pc = XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(rows), "STEAM_CN");
+            Assert(pc.Count == 1 && pc[0].Version == "2" && pc[0].SizeBytes == 2 && pc[0].DownloadUrl == "/2" && pc[0].Sha256 == new string('b', 64), "channel fields from same record");
+            var pe = XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(rows), true);
+            Assert(pe.Count == 1 && pe[0].Version == "4", "Android selects compatible row");
+        }
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(mobile), false).Count == 0, "no Android fallback on PC");
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(mobile.Replace("[\"ANDROID_CN\"]", "\"ANDROID_CN\"")), false).Count == 0,
+            "a single platform string is not a universal release");
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(row("PE", "7", 'a')), true).Count == 1, "mobile alias");
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(row("MOBILE", "7", 'a')), "STEAM_CN").Count == 0, "mobile alias excluded on desktop");
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(desktop), true).Count == 0, "no PC fallback on Android");
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(desktop), "WEGAME").Count == 0, "no Steam fallback on WeGame");
+        string misleading = catalog(desktop).Replace("\"99\"", "\"99\",\"platforms\":[\"ANDROID_CN\"]");
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(misleading, "STEAM_CN").Count == 1, "version platform overrides top level");
+        string tooBig = row("STEAM_CN", "9", 'a').Replace("\"sizeBytes\":9", "\"sizeBytes\":90000000");
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(tooBig + "," + desktop), "STEAM_CN")[0].Version == "2", "skip oversized version before ranking");
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(desktop + "," + row("STEAM_CN", "5", 'c')), "STEAM_CN")[0].Version == "5", "newest compatible release");
+    }
+
     public static int Main(string[] args)
     {
         // 1. HybridCLR 4-tier Assembly Load Budget tests
@@ -152,6 +335,10 @@ public static class PluginHotReloadTests
         Assert(!XingShuPluginMetadata.IsSafeRelativePath("../evil.dll"), "Reject parent traversal");
         Assert(!XingShuPluginMetadata.IsSafeRelativePath("/abs/evil.dll"), "Reject leading slash");
         Assert(!XingShuPluginMetadata.IsSafeRelativePath("dir/CON.dll"), "Reject Windows reserved device name");
+        foreach (var invalid in new[] { "COM¹.dll", "LPT².ini", "CONOUT$.png", "CONIN$.txt", "COM1 .txt" })
+            Assert(!XingShuPluginMetadata.IsSafeRelativePath("a/" + invalid), "reserved " + invalid);
+        foreach (var invalid in new[] { "{broken", "[oops]", "{\"a\":}", "{\"file\":1,\"file\":2}", "[1,]", "false trailing", new string('[', 80) })
+            Assert(XingShuPluginMetadata.ParseJson(invalid) == null, "reject malformed JSON without looping");
         Assert(XingShuPluginMetadata.IsForbiddenExtension("payload.exe"), "Reject .exe");
         Assert(XingShuPluginMetadata.IsForbiddenExtension("xingshu.launcher.hand-monitor.module"), "Reject .module");
         Assert(!XingShuPluginMetadata.IsForbiddenExtension("XingShu.LowHpMusic.dll"), "Allow .dll");
@@ -199,6 +386,8 @@ public static class PluginHotReloadTests
         Directory.CreateDirectory(tempRoot);
         try
         {
+            CheckPublication(tempRoot);
+            CheckChannelSelection();
             // 6a. Install v1.0.0 with plugin.json -> hotpatches/demo_v1.dll, then upgrade through v1.0.4
             string folderOut = null;
             for (int v = 1; v <= 5; v++)
@@ -230,6 +419,7 @@ public static class PluginHotReloadTests
             Assert(File.Exists(Path.Combine(folderOut, "hotpatches", "demo_v5.dll")), "Active v5 preserved");
             Assert(File.Exists(Path.Combine(folderOut, "hotpatches", "demo_v4.dll")), "Previous rollback v4 preserved");
             Assert(File.Exists(Path.Combine(folderOut, "plugin.previous")), "plugin.previous backup created");
+            Assert(!Directory.Exists(Path.Combine(tempRoot, ".xingshu-preserved")), "verified hotpatches do not grow the user backups");
 
             XingShuPluginSidecar readBack = XingShuPluginMetadata.TryReadSidecar(folderOut);
             Assert(readBack != null && readBack.WorkshopModId == "xingshu.community.demo-hot", "Sidecar workshopModId round-trip");

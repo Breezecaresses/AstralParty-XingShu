@@ -1,5 +1,6 @@
 """Regression checks for document migration without deleting checkout edits."""
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -8,6 +9,43 @@ from project_paths import project_document
 
 
 class DocumentationExportTests(unittest.TestCase):
+    def test_missing_license_is_reported_on_first_export(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, checkout = Path(temp) / 'working', Path(temp) / 'checkout'
+            root.mkdir()
+            with patch.object(export, 'ROOT', root), patch.object(sys, 'argv', ['export', str(checkout)]):
+                with self.assertRaisesRegex(SystemExit, 'Missing source file: LICENSE'):
+                    export.main()
+                self.assertFalse(any(checkout.iterdir()))
+
+    def test_fresh_export_contains_sdk_and_distribution_files_and_keeps_license(self):
+        required = [
+            'LICENSE', 'tools/xingshu_sdk.py', 'tools/test_community_sdk.py',
+            'tools/community_sdk/workspace.py', 'tools/community_sdk/PluginBase.cs.in',
+            'tools/community_sdk/release.py', 'tools/community_sdk/examples/events.cs',
+            'XingShu-Dev/src/XingShu.Runtime/XingShuRuntime/Engine/PluginInstallTransaction.cs',
+            'docs/community-sdk.md',
+            'XingShu-Dev/src/XingShu.Runtime/XingShuRuntime/Engine/IXingShuPlugin.cs',
+            'AstralParty-Hub/scripts/communitySdkArchive.mjs',
+            'AstralParty-Hub/scripts/communitySdkArchive.d.mts',
+            'AstralParty-Hub/scripts/build-web.mjs', 'AstralParty-Hub/src-tauri/nsis/hooks.nsh',
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root, checkout = Path(temp) / 'working', Path(temp) / 'checkout'
+            # Use tiny text fixtures and the real allowlist, without building any distribution.
+            for name in set(export.FILES).union(required):
+                source = root / name
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text('fixture', encoding='utf8')
+            with patch.object(export, 'ROOT', root), patch.object(sys, 'argv', ['export', str(checkout)]):
+                export.main()
+                for name in required:
+                    self.assertEqual((checkout / name).read_text('utf8'), 'fixture')
+                self.assertIn('(community-sdk.md)', (checkout / 'docs/README.md').read_text('utf8'))
+                (checkout / 'LICENSE').write_text('checkout license', encoding='utf8')
+                export.main()
+                self.assertEqual((checkout / 'LICENSE').read_text('utf8'), 'checkout license')
+
     def test_packaging_reads_archived_guides(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

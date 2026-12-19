@@ -442,6 +442,7 @@ fn sanitize_plugin_rel_under_plugins(rel: &str) -> Option<String> {
             || *seg == "."
             || *seg == ".."
             || seg.starts_with("._")
+            || plugin_transaction::reserved_component(seg)
             || seg.eq_ignore_ascii_case("__MACOSX")
         {
             return None;
@@ -525,6 +526,7 @@ fn extract_plugin_entries_from_zip(
 
     let mut entries_meta: Vec<(usize, Vec<String>)> = Vec::new();
     let mut dll_segs_list: Vec<Vec<String>> = Vec::new();
+    let mut directories = Vec::new();
 
     for idx in 0..zf.len() {
         let entry = zf
@@ -537,7 +539,8 @@ fn extract_plugin_entries_from_zip(
             .replace('\\', "/");
         if entry.is_dir() {
             if !raw_name.trim_matches('/').is_empty() {
-                let _ = PathGuard::sanitize_relative_path(&raw_name)?;
+                let clean = PathGuard::sanitize_relative_path(&raw_name)?;
+                directories.push(clean.to_string_lossy().replace('\\', "/"));
             }
             continue;
         }
@@ -565,6 +568,14 @@ fn extract_plugin_entries_from_zip(
 
     if dll_segs_list.is_empty() {
         return Ok(Vec::new());
+    }
+
+    let mut zip_paths = plugin_transaction::PluginPaths::default();
+    for dir in directories {
+        zip_paths.add(&dir, true)?;
+    }
+    for (_, segs) in &entries_meta {
+        zip_paths.add(&segs.join("/"), false)?;
     }
 
     for dsegs in &dll_segs_list {
@@ -601,7 +612,7 @@ fn extract_plugin_entries_from_zip(
     }
 
     let mut staged = Vec::new();
-    let mut seen_targets: HashSet<String> = HashSet::new();
+    let mut seen_targets = plugin_transaction::PluginPaths::default();
     let mut total_uncompressed: u64 = 0;
     let mut dll_count: usize = 0;
 
@@ -645,6 +656,9 @@ fn extract_plugin_entries_from_zip(
         };
 
         let leaf = rel_segs.last().map(String::as_str).unwrap_or("");
+        if rel_segs.iter().any(|part| part.starts_with(['.', ' '])) {
+            return Err(HubError::invalid_manifest("插件路径不能使用隐藏名称或以空格开头。"));
+        }
         let ext = lower_file_ext(leaf);
         if FORBIDDEN_PLUGIN_EXTS.iter().any(|f| *f == ext) {
             return Err(HubError::security_violation(format!(
@@ -659,9 +673,7 @@ fn extract_plugin_entries_from_zip(
         let sub_rel = sanitize_plugin_rel_under_plugins(&rel_segs.join("/"))
             .ok_or_else(|| HubError::security_violation(format!("插件路径不符合安全规范：{leaf}")))?;
         let full_rel = format!("xingshu/plugins/{sub_rel}");
-        if !seen_targets.insert(full_rel.to_ascii_lowercase()) {
-            return Err(HubError::invalid_manifest(format!("插件包包含重复目标文件：{sub_rel}")));
-        }
+        seen_targets.add(&full_rel, false)?;
         if staged.len() >= MAX_PLUGIN_ENTRIES {
             return Err(HubError::security_violation("社区插件包内文件数量超出上限。"));
         }
@@ -709,38 +721,7 @@ fn extract_plugin_entries_from_zip(
     Ok(staged)
 }
 
-fn collect_active_plugin_owners(root: &Path, exclude_mod_id: &str) -> HubResult<HashMap<String, String>> {
-    let mut owners = HashMap::new();
-    let receipts = confined(root, ".xingshu-mods/workshop-receipts")?;
-    if !receipts.is_dir() {
-        return Ok(owners);
-    }
-    for entry in fs::read_dir(&receipts)
-        .map_err(|e| HubError::storage_error(e.to_string()))?
-        .flatten()
-    {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if id == exclude_mod_id {
-            continue;
-        }
-        if let Ok(Some(rec)) = read_workshop_receipt(root, id) {
-            if rec.install_kind != "plugin_mod" || matches!(rec.phase.as_str(), "restored" | "disabled") {
-                continue;
-            }
-            let label = if rec.name.is_empty() { rec.mod_id.clone() } else { rec.name.clone() };
-            for f in rec.files {
-                owners.entry(target_key(&f.target)).or_insert_with(|| label.clone());
-            }
-        }
-    }
-    Ok(owners)
-}
+mod plugin_transaction;
 
 fn prune_empty_plugin_dirs(root: &Path, target_abs: &Path) {
     let Ok(plugins_root) = confined(root, "xingshu/plugins") else {
@@ -761,29 +742,6 @@ fn prune_empty_plugin_dirs(root: &Path, target_abs: &Path) {
     }
 }
 
-fn remove_plugin_receipt_files(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()> {
-    let other_owners = collect_active_plugin_owners(root, &receipt.mod_id)?;
-    for f in &receipt.files {
-        let (norm_target, target_abs) = validate_plugin_target(root, &f.target)?;
-        if other_owners.contains_key(&target_key(&norm_target)) {
-            continue;
-        }
-        if target_abs.is_file() {
-            let _ = fs::remove_file(&target_abs);
-        }
-        if norm_target.to_ascii_lowercase().ends_with(".dll") {
-            let mut dis_os = target_abs.as_os_str().to_os_string();
-            dis_os.push(".disabled");
-            let dis_path = PathBuf::from(dis_os);
-            if dis_path.is_file() {
-                let _ = fs::remove_file(dis_path);
-            }
-        }
-        prune_empty_plugin_dirs(root, &target_abs);
-    }
-    Ok(())
-}
-
 #[allow(clippy::too_many_arguments)]
 fn install_plugin_entries_with_meta(
     game: &GameInstallation,
@@ -800,50 +758,14 @@ fn install_plugin_entries_with_meta(
         return Err(HubError::invalid_manifest("插件包不含任何可安装文件。"));
     }
     game_closed(game)?;
+    plugin_transaction::recover(root)?;
 
-    if let Some(existing) = read_workshop_receipt(root, &clean_id)? {
-        if existing.phase != "restored" {
-            if !replace_existing {
-                return Err(HubError::invalid_manifest("该插件当前已安装，请先在模组页操作或选择更新。"));
-            }
-            if existing.install_kind == "plugin_mod" {
-                remove_plugin_receipt_files(root, &existing)?;
-            }
-        }
-    }
-
-    let owners = collect_active_plugin_owners(root, &clean_id)?;
-    let mut normalized = Vec::with_capacity(staged.len());
-    for entry in staged {
-        let (norm_target, target_abs) = validate_plugin_target(root, &entry.target_rel)?;
-        if let Some(owner) = owners.get(&target_key(&norm_target)) {
-            return Err(HubError::new(
-                "MOD_TARGET_CONFLICT",
-                format!("目标插件文件与已启用的「{owner}」冲突（{norm_target}），请先卸载冲突项。"),
-                "WORKSHOP",
-            )
-            .with_recoverable(true));
-        }
-        normalized.push((entry, norm_target, target_abs));
-    }
-
-    let mut receipt_files = Vec::with_capacity(normalized.len());
-    let mut written_paths: Vec<PathBuf> = Vec::new();
-    for (idx, (entry, norm_target, target_abs)) in normalized.iter().enumerate() {
-        if let Ok(payload_dest) = payload_file_path(root, &clean_id, idx) {
-            atomic_write(&payload_dest, &entry.bytes)?;
-        }
-        if let Err(err) = atomic_write(target_abs, &entry.bytes) {
-            for p in written_paths.iter().rev() {
-                let _ = fs::remove_file(p);
-                prune_empty_plugin_dirs(root, p);
-            }
-            return Err(err);
-        }
-        written_paths.push(target_abs.clone());
+    let mut receipt_files = Vec::with_capacity(staged.len());
+    for (index, entry) in staged.iter().enumerate() {
+        let (target, _) = validate_plugin_target(root, &entry.target_rel)?;
         receipt_files.push(WorkshopReceiptFile {
-            index: idx,
-            target: norm_target.clone(),
+            index,
+            target,
             mod_sha256: entry.expected_sha256.clone(),
             baseline_sha256: String::new(),
         });
@@ -866,8 +788,7 @@ fn install_plugin_entries_with_meta(
             .filter(|s| !s.is_empty())
             .map(|s| s.to_ascii_lowercase()),
     };
-    save_workshop_receipt(root, &receipt)?;
-    Ok(receipt)
+    plugin_transaction::install(root, receipt, staged, replace_existing)
 }
 
 fn net_error(msg: impl Into<String>) -> HubError {
@@ -1087,6 +1008,15 @@ fn game_closed(game: &GameInstallation) -> HubResult<()> {
     ProcessGate::check_target(Path::new(
         game.executable_path.as_deref().unwrap_or_default(),
     ))
+}
+
+pub(crate) fn recover_interrupted_plugins(root: &Path, game: &GameInstallation) -> HubResult<()> {
+    if plugin_transaction::pending(root)? {
+        let _lock = operation_lock(root)?;
+        game_closed(game)?;
+        plugin_transaction::recover(root)?;
+    }
+    Ok(())
 }
 
 fn addressables_candidate_target(data_dir: &str, clean_entry: &str) -> Option<String> {
@@ -1324,9 +1254,13 @@ pub(crate) fn install_bundle_entries_with_meta(
         return Err(HubError::invalid_manifest("模组不含任何可安装的文件。"));
     }
     game_closed(game)?;
+    plugin_transaction::recover(root)?;
 
     if let Some(existing) = read_workshop_receipt(root, &clean_id)? {
         if existing.phase != "restored" {
+            if existing.install_kind == "plugin_mod" {
+                return Err(HubError::invalid_manifest("模组类型已变更，请先卸载旧版插件。"));
+            }
             if !replace_existing {
                 return Err(HubError::invalid_manifest("该模组当前已安装或处于未完成状态，请先执行还原。"));
             }
@@ -1567,6 +1501,7 @@ pub async fn workshop_list_local_state(
     let game = get_game(&center.db, &installation_id)?;
     tokio::task::spawn_blocking(move || {
         let root = game_root(&game)?;
+        recover_interrupted_plugins(&root, &game)?;
         let mut states = Vec::new();
         let receipts = confined(&root, ".xingshu-mods/workshop-receipts")?;
         if receipts.is_dir() {
@@ -1593,7 +1528,11 @@ fn downloaded_archive_path(root: &Path, id: &str) -> HubResult<PathBuf> {
 }
 
 fn local_state(root: &Path, receipt: WorkshopReceipt) -> HubResult<WorkshopLocalItemState> {
-    let mut phase = receipt.phase;
+    let mut phase = if plugin_transaction::game_disabled(root, &receipt) {
+        "disabled".to_owned()
+    } else {
+        receipt.phase
+    };
     let mut linked_drop_id = None;
     let mut downloaded_path = None;
     if receipt.install_kind == "external_archive" && phase == "downloaded" {
@@ -2009,8 +1948,12 @@ async fn run_workshop_download_and_install(
             validate_community_package(work.path())?;
             let _lock = operation_lock(&root)?;
             game_closed(&game)?;
+            plugin_transaction::recover(&root)?;
             if let Some(existing) = read_workshop_receipt(&root, &mod_id_owned)? {
                 if existing.phase != "restored" {
+                    if existing.install_kind == "plugin_mod" {
+                        return Err(HubError::invalid_manifest("模组类型已变更，请先卸载旧版插件。"));
+                    }
                     if !replace_existing {
                         return Err(HubError::invalid_manifest("此模组已有安装记录，请使用开关。"));
                     }
@@ -2161,10 +2104,13 @@ async fn run_workshop_download_and_install(
         .await
         .map_err(|e| HubError::storage_error(e.to_string()))??;
         let count = receipt.files.len();
+        let disabled = receipt.phase == "disabled" || plugin_transaction::game_disabled(&root, &receipt);
         return Ok(WorkshopInstallResult {
             mod_id: receipt.mod_id,
-            phase: receipt.phase,
-            message: if replace_existing {
+            phase: if disabled { "disabled".into() } else { receipt.phase },
+            message: if disabled {
+                format!("已更新星枢外部插件（共 {count} 个文件），已保留停用状态。")
+            } else if replace_existing {
                 format!("已安全更新星枢外部插件（共 {count} 个文件写入 xingshu/plugins/），重启游戏后生效。")
             } else {
                 format!("已通过安全校验并安装星枢外部插件至 xingshu/plugins/（共 {count} 个文件），需安装星枢核心框架后重启游戏生效。")
@@ -2177,11 +2123,16 @@ async fn run_workshop_download_and_install(
     // Generic archives are downloaded as data only.
     emit_mod_progress(app, mod_id, "installing", total_bytes, total_bytes, 97, "正在写入缓存压缩包…");
     let _lock = operation_lock(&root)?;
+    game_closed(&game)?;
+    plugin_transaction::recover(&root)?;
     let zip_path = downloaded_archive_path(&root, mod_id)?;
-    if !replace_existing
-        && read_workshop_receipt(&root, mod_id)?.is_some_and(|receipt| receipt.phase != "restored")
-    {
-        return Err(HubError::invalid_manifest("模组已缓存，请从已安装 Mod 管理。"));
+    if let Some(existing) = read_workshop_receipt(&root, mod_id)?.filter(|r| r.phase != "restored") {
+        if existing.install_kind == "plugin_mod" {
+            return Err(HubError::invalid_manifest("模组类型已变更，请先卸载旧版插件。"));
+        }
+        if !replace_existing {
+            return Err(HubError::invalid_manifest("模组已缓存，请从已安装 Mod 管理。"));
+        }
     }
     atomic_write(&zip_path, &archive_bytes)?;
     let receipt = WorkshopReceipt {
@@ -2228,6 +2179,7 @@ pub async fn workshop_restore_mod(
     tokio::task::block_in_place(|| {
         let _lock = operation_lock(&root)?;
         game_closed(&game)?;
+        plugin_transaction::recover(&root)?;
         let receipt = read_workshop_receipt(&root, &clean_id)?;
         if clean_id.starts_with("local.") && receipt.as_ref().is_none_or(|receipt| receipt.phase == "restored") {
             crate::external_mods::restore_item_by_id(&root, &clean_id)?;
@@ -2236,6 +2188,10 @@ pub async fn workshop_restore_mod(
         let mut receipt = receipt.ok_or_else(|| HubError::storage_error("未找到此模组的安装记录。"))?;
         match (receipt.install_kind.as_str(), receipt.phase.as_str()) {
             (_, "restored") => return Ok("模组已移除。".into()),
+            ("plugin_mod", "installed" | "prepared" | "disabled") => {
+                plugin_transaction::uninstall(&root, &receipt)?;
+                return Ok("已移除插件及其离线缓存。".into());
+            },
             (_, "disabled") => {},
             ("external_archive", "downloaded") => {
                 let path = downloaded_archive_path(&root, &clean_id)?;
@@ -2257,13 +2213,6 @@ pub async fn workshop_restore_mod(
             ("bundle_mod", "installed" | "prepared") => {
                 restore_bundle_receipt(&root, &receipt)?;
                 return Ok("已还原安装前备份文件。".into());
-            },
-            ("plugin_mod", "installed" | "prepared") => {
-                remove_plugin_receipt_files(&root, &receipt)?;
-                let payload_dir = confined(&root, &format!(".xingshu-mods/workshop-payloads/{clean_id}"))?;
-                if payload_dir.is_dir() {
-                    let _ = fs::remove_dir_all(payload_dir);
-                }
             },
             _ => return Err(HubError::invalid_manifest("此模组没有可移除的安装记录。")),
         }
@@ -2289,6 +2238,7 @@ pub async fn workshop_toggle_mod(
     tokio::task::block_in_place(|| {
         let _lock = operation_lock(&root)?;
         game_closed(&game)?;
+        plugin_transaction::recover(&root)?;
         let receipt = read_workshop_receipt(&root, &clean_id)?;
         if clean_id.starts_with("local.") && receipt.as_ref().is_none_or(|receipt| receipt.phase == "restored") {
             return crate::external_mods::toggle_managed_library(&game, &root, &clean_id, enabled);
@@ -2318,6 +2268,9 @@ pub async fn workshop_toggle_mod(
             return local_state(&root, receipt);
         }
 
+        if receipt.install_kind == "plugin_mod" {
+            return local_state(&root, plugin_transaction::toggle(&root, &receipt, enabled)?);
+        }
         let phase = if enabled { "installed" } else { "disabled" };
         if receipt.phase == phase {
             return local_state(&root, receipt);
@@ -2370,34 +2323,6 @@ pub async fn workshop_toggle_mod(
                     })
                 }).collect::<HubResult<Vec<_>>>()?;
                 mod_resources::set_enabled(&files, enabled)?;
-            },
-            "plugin_mod" => {
-                if enabled {
-                    let owners = collect_active_plugin_owners(&root, &clean_id)?;
-                    for file in &receipt.files {
-                        let (norm_target, _) = validate_plugin_target(&root, &file.target)?;
-                        if let Some(owner) = owners.get(&target_key(&norm_target)) {
-                            return Err(HubError::new(
-                                "MOD_TARGET_CONFLICT",
-                                format!("目标插件文件与已启用的「{owner}」冲突（{norm_target}），请先停用冲突项。"),
-                                "WORKSHOP",
-                            )
-                            .with_recoverable(true));
-                        }
-                    }
-                    for file in &receipt.files {
-                        let (_, target_abs) = validate_plugin_target(&root, &file.target)?;
-                        let payload_abs = payload_file_path(&root, &clean_id, file.index)?;
-                        let bytes = fs::read(&payload_abs)
-                            .map_err(|_| HubError::storage_error("插件离线缓存缺失，请移除后重新下载安装。"))?;
-                        if !sha256_hex(&bytes).eq_ignore_ascii_case(&file.mod_sha256) {
-                            return Err(HubError::security_violation("插件离线缓存校验失败，请重新下载安装。"));
-                        }
-                        atomic_write(&target_abs, &bytes)?;
-                    }
-                } else {
-                    remove_plugin_receipt_files(&root, &receipt)?;
-                }
             },
             _ => return Err(HubError::invalid_manifest("此模组类型不支持启停。")),
         }
@@ -2823,6 +2748,328 @@ mod tests {
         out
     }
 
+    fn plugin_zip(version: &str, extra: &[&str]) -> Vec<u8> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        let mut zip = zip::ZipWriter::new(&mut buf);
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file(format!("Demo/Demo.{version}.dll"), opts).unwrap();
+        zip.write_all(&fake_pe_dll(version.as_bytes())).unwrap();
+        zip.start_file("Demo/plugin.json", opts).unwrap();
+        zip.write_all(format!(r#"{{"file":"Demo.{version}.dll"}}"#).as_bytes()).unwrap();
+        for path in ["Demo/art/a.png", "Demo/art/icons/b.png"].into_iter().chain(extra.iter().copied()) {
+            zip.start_file(path, opts).unwrap();
+            zip.write_all(version.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        buf.into_inner()
+    }
+
+    fn demo(root: &Path, game: &GameInstallation, version: &str) -> HubResult<WorkshopReceipt> {
+        let files = extract_plugin_entries_from_zip(&plugin_zip(version, &[]), "workshop.demo")?;
+        install_plugin_entries_with_meta(
+            game, root, "workshop.demo", "Demo", Some(version), None, &files, true,
+        )
+    }
+
+    #[test]
+    #[ignore = "Set XINGSHU_SDK_TEST_ZIP to a locally built SDK package and use --include-ignored"]
+    fn sdk_release_zip_roundtrips_in_a_temporary_installation() {
+        let archive = std::env::var_os("XINGSHU_SDK_TEST_ZIP").expect("SDK release ZIP required");
+        let bytes = read_local_archive(Path::new(&archive), MAX_ARCHIVE_BYTES as u64).unwrap();
+        let zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mod_id = "workshop.sdk-test";
+        let staged = extract_plugin_entries_from_zip(&bytes, mod_id).unwrap();
+        assert_eq!(staged.len(), zip.len(), "the SDK package must install every file");
+        let manifest = staged.iter().find(|f| f.target_rel.ends_with("/plugin.json")).unwrap();
+        let meta: serde_json::Value = serde_json::from_slice(&manifest.bytes).unwrap();
+        let id = meta["id"].as_str().unwrap();
+        let file = meta["file"].as_str().unwrap();
+        let version = meta["version"].as_str().unwrap();
+        assert_eq!(manifest.target_rel, format!("xingshu/plugins/{id}/plugin.json"));
+        let folder = format!("xingshu/plugins/{id}");
+        let dll = staged.iter().find(|f| f.target_rel == format!("{folder}/{file}")).unwrap();
+        assert_eq!(dll.expected_sha256, meta["sha256"].as_str().unwrap());
+
+        // Never load the DLL. All operations below use a temporary game fixture.
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (game, _, _, _) = fixture_game(root);
+        let install = |replace| install_plugin_entries_with_meta(
+            &game, root, mod_id, id, Some(version), Some(&sha256_hex(&bytes)), &staged, replace,
+        ).unwrap();
+        let first = install(false);
+        assert_eq!(first.version.as_deref(), Some(version));
+        plugin_transaction::toggle(root, &first, false).unwrap();
+        assert!(staged.iter().all(|f| !root.join(&f.target_rel).exists()));
+        let updated = install(true);
+        assert_eq!(updated.phase, "disabled");
+        let active = plugin_transaction::toggle(root, &updated, true).unwrap();
+        for f in &staged {
+            assert_eq!(fs::read(root.join(&f.target_rel)).unwrap(), f.bytes);
+        }
+        let active = if let Some(update) = std::env::var_os("XINGSHU_SDK_TEST_UPDATE_ZIP") {
+            let bytes = read_local_archive(Path::new(&update), MAX_ARCHIVE_BYTES as u64).unwrap();
+            let newer = extract_plugin_entries_from_zip(&bytes, mod_id).unwrap();
+            let zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+            assert_eq!(newer.len(), zip.len());
+            let entry = newer.iter().find(|f| f.target_rel == manifest.target_rel).unwrap();
+            let update: serde_json::Value = serde_json::from_slice(&entry.bytes).unwrap();
+            assert_eq!(update["id"], meta["id"]);
+            assert_ne!(update["version"], meta["version"]);
+            let next = install_plugin_entries_with_meta(
+                &game, root, mod_id, id, update["version"].as_str(), Some(&sha256_hex(&bytes)), &newer, true,
+            ).unwrap();
+            assert_eq!(next.phase, "installed");
+            assert_eq!(next.version.as_deref(), update["version"].as_str());
+            for f in &newer {
+                assert_eq!(fs::read(root.join(&f.target_rel)).unwrap(), f.bytes);
+            }
+            for old in &staged {
+                if !newer.iter().any(|f| f.target_rel == old.target_rel) {
+                    assert!(!root.join(&old.target_rel).exists(), "old file left behind: {}", old.target_rel);
+                }
+            }
+            next
+        } else {
+            active
+        };
+        plugin_transaction::uninstall(root, &active).unwrap();
+        assert!(!root.join(&folder).exists());
+        assert!(!plugin_transaction::pending(root).unwrap());
+        assert_eq!(read_workshop_receipt(root, mod_id).unwrap().unwrap().phase, "restored");
+    }
+
+    #[test]
+    fn plugin_zip_rejects_reserved_components_and_conflicting_prefixes() {
+        for name in [
+            "Demo/art.png", "Demo/aRT/other.png", "Demo/art/a.png/other.png",
+            "Demo/CONIN$.txt", "Demo/conout$.png", "Demo/control\u{85}.txt",
+            "Demo/COM0.txt", "Demo/lpt0.png", "Demo/.hidden/data.txt", "Demo/ image.png",
+            "Demo/.xingshu-desktop-owner.json", "Demo/.XINGSHU-plugin-meta.json",
+            "Demo/.xingshu-disabled/file.json", "Demo/.xingshu-transactions/other.json",
+        ] {
+            let paths = if name == "Demo/art.png" {
+                vec![name, "Demo/art.png/sub.png"]
+            } else {
+                vec![name]
+            };
+            assert!(extract_plugin_entries_from_zip(&plugin_zip("1", &paths), "workshop.demo").is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn plugin_update_and_uninstall_rollback_files_cache_and_receipt() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (game, _, _, _) = fixture_game(root);
+        let old = demo(root, &game, "1").unwrap();
+        let receipt = receipt_path(root, &old.mod_id).unwrap();
+        let original = fs::read(&receipt).unwrap();
+        let dir = root.join("xingshu/plugins/Demo");
+        let verify = || {
+            assert_eq!(fs::read(&receipt).unwrap(), original);
+            assert!(!dir.join("Demo.2.dll").exists());
+            assert!(dir.join(".xingshu-desktop-owner.json").is_file());
+            for f in &old.files {
+                let cache = payload_file_path(root, &old.mod_id, f.index).unwrap();
+                for path in [root.join(&f.target), cache] {
+                    assert_eq!(sha256_hex(&fs::read(path).unwrap()), f.mod_sha256);
+                }
+            }
+        };
+        for path in [
+            dir.join("Demo.1.dll"), dir.join("art/icons/b.png"),
+            payload_file_path(root, &old.mod_id, 2).unwrap(), receipt.clone(),
+        ] {
+            plugin_transaction::fail_at(Some(dunce::canonicalize(&path).unwrap()));
+            let err = demo(root, &game, "2").unwrap_err();
+            assert!(err.message.contains("simulated"), "{err}");
+            verify();
+            let err = plugin_transaction::uninstall(root, &old).unwrap_err();
+            assert!(err.message.contains("simulated"), "{err}");
+            verify();
+            plugin_transaction::fail_at(None);
+        }
+        let off = plugin_transaction::toggle(root, &old, false).unwrap();
+        plugin_transaction::toggle(root, &off, true).unwrap();
+        verify();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn locked_old_dll_rolls_back_replaced_cache_and_can_retry() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (game, _, _, _) = fixture_game(root);
+        let old = demo(root, &game, "1").unwrap();
+        let dll = root.join("xingshu/plugins/Demo/Demo.1.dll");
+        // Permit reads but hold back delete sharing, as when another app has the DLL open.
+        let lock = fs::OpenOptions::new().read(true).share_mode(1).open(&dll).unwrap();
+        assert!(demo(root, &game, "2").is_err());
+        assert!(plugin_transaction::uninstall(root, &old).is_err());
+        assert!(!plugin_transaction::pending(root).unwrap());
+        assert_eq!(read_workshop_receipt(root, &old.mod_id).unwrap().unwrap().version, old.version);
+        for f in &old.files {
+            let cache = payload_file_path(root, &old.mod_id, f.index).unwrap();
+            assert_eq!(sha256_hex(&fs::read(cache).unwrap()), f.mod_sha256);
+            assert_eq!(sha256_hex(&fs::read(root.join(&f.target)).unwrap()), f.mod_sha256);
+        }
+        drop(lock);
+        demo(root, &game, "2").unwrap();
+        assert!(!dll.exists());
+    }
+
+    #[test]
+    fn interrupted_plugin_switch_recovers_at_each_publication_boundary() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (game, _, _, _) = fixture_game(root);
+        let old = demo(root, &game, "1").unwrap();
+        let receipt = receipt_path(root, &old.mod_id).unwrap();
+        let original = fs::read(&receipt).unwrap();
+        let dir = root.join("xingshu/plugins/Demo");
+        for path in [
+            payload_file_path(root, &old.mod_id, 0).unwrap(),
+            dir.join("Demo.1.dll"), dir.join("art/icons/b.png"), receipt.clone(),
+        ] {
+            plugin_transaction::crash_after(Some(dunce::canonicalize(&path).unwrap()));
+            let err = demo(root, &game, "2").unwrap_err();
+            plugin_transaction::crash_after(None);
+            assert_eq!(err.code, "SIMULATED_CRASH");
+            assert!(plugin_transaction::pending(root).unwrap());
+            plugin_transaction::recover(root).unwrap();
+            plugin_transaction::recover(root).unwrap();
+            assert!(!plugin_transaction::pending(root).unwrap());
+            assert_eq!(fs::read(&receipt).unwrap(), original);
+            assert!(!dir.join("Demo.2.dll").exists());
+            for f in &old.files {
+                let cache = payload_file_path(root, &old.mod_id, f.index).unwrap();
+                for path in [root.join(&f.target), cache] {
+                    assert_eq!(sha256_hex(&fs::read(path).unwrap()), f.mod_sha256);
+                }
+            }
+        }
+        demo(root, &game, "2").unwrap();
+    }
+
+    #[test]
+    fn interrupted_plugin_removal_preserves_backups_until_recovery_succeeds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (game, _, _, _) = fixture_game(root);
+        let old = demo(root, &game, "1").unwrap();
+        let path = receipt_path(root, &old.mod_id).unwrap();
+        plugin_transaction::crash_after(Some(path.clone()));
+        assert!(plugin_transaction::uninstall(root, &old).is_err());
+        plugin_transaction::crash_after(None);
+        let dir = root.join("xingshu/plugins/Demo");
+        let dll = dir.join("Demo.1.dll");
+        assert!(!dll.exists());
+        fs::write(&dll, b"user replacement").unwrap();
+        assert!(plugin_transaction::recover(root).is_err());
+        assert!(plugin_transaction::pending(root).unwrap());
+        assert_eq!(fs::read(&dll).unwrap(), b"user replacement");
+        fs::remove_file(&dll).unwrap();
+        plugin_transaction::recover(root).unwrap();
+        assert_eq!(fs::read(&dll).unwrap(), fake_pe_dll(b"1"));
+        assert_eq!(read_workshop_receipt(root, &old.mod_id).unwrap().unwrap().phase, "installed");
+        plugin_transaction::uninstall(root, &old).unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn game_flags_survive_dll_renames_and_desktop_toggle_can_clear_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (game, _, _, _) = fixture_game(root);
+        let first = demo(root, &game, "1").unwrap();
+        let dir = root.join("xingshu/plugins/Demo");
+        let owner = dir.join(".xingshu-desktop-owner.json");
+        let legacy = dir.join("Demo.1.dll.disabled");
+        let disabled = dir.join(".xingshu-disabled");
+        fs::remove_file(&owner).unwrap(); // pre-owner desktop receipt
+        fs::write(&legacy, b"1").unwrap();
+        assert_eq!(local_state(root, first).unwrap().phase, "disabled");
+        demo(root, &game, "2").unwrap();
+        assert!(owner.exists() && disabled.exists() && !legacy.exists());
+        assert!(!dir.join("Demo.1.dll").exists());
+        let third = demo(root, &game, "3").unwrap();
+        assert_eq!(local_state(root, third.clone()).unwrap().phase, "disabled");
+        let on = plugin_transaction::toggle(root, &third, true).unwrap();
+        assert!(!disabled.exists());
+        assert_eq!(local_state(root, on.clone()).unwrap().phase, "installed");
+        fs::write(dir.join("notes.txt"), b"user").unwrap();
+        plugin_transaction::uninstall(root, &on).unwrap();
+        assert!(!owner.exists() && !dir.join("Demo.3.dll").exists());
+        assert_eq!(fs::read(dir.join("notes.txt")).unwrap(), b"user");
+    }
+
+    #[test]
+    fn disabled_desktop_update_stays_disabled_and_validates_whole_cache_before_enable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (game, _, _, _) = fixture_game(root);
+        let old = demo(root, &game, "1").unwrap();
+        let dir = root.join("xingshu/plugins/Demo");
+        plugin_transaction::toggle(root, &old, false).unwrap();
+        let updated = demo(root, &game, "2").unwrap();
+        assert_eq!(updated.phase, "disabled");
+        assert!(dir.join(".xingshu-desktop-owner.json").exists());
+        let other = extract_plugin_entries_from_zip(&plugin_zip("9", &[]), "other.demo").unwrap();
+        assert!(install_plugin_entries_with_meta(
+            &game, root, "other.demo", "Demo", None, None, &other, false,
+        ).is_err());
+        let cache = payload_file_path(root, &old.mod_id, 3).unwrap();
+        fs::write(&cache, b"corrupt").unwrap();
+        assert!(plugin_transaction::toggle(root, &updated, true).is_err());
+        assert!(updated.files.iter().all(|f| !root.join(&f.target).exists()));
+        fs::write(&cache, b"2").unwrap();
+        let on = plugin_transaction::toggle(root, &updated, true).unwrap();
+        assert_eq!(fs::read(dir.join("art/icons/b.png")).unwrap(), b"2");
+        assert!(dir.join("Demo.2.dll").exists());
+        let off = plugin_transaction::toggle(root, &on, false).unwrap();
+        plugin_transaction::uninstall(root, &off).unwrap();
+        assert!(!cache.exists() && !dir.exists());
+    }
+
+    #[test]
+    fn mixed_ownership_and_modified_files_are_never_overwritten() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (game, _, _, _) = fixture_game(root);
+        let dir = root.join("xingshu/plugins/Demo");
+        fs::create_dir_all(&dir).unwrap();
+        let manual = dir.join("other.dll");
+        fs::write(&manual, b"other").unwrap();
+        assert!(demo(root, &game, "1").is_err());
+        fs::remove_file(manual).unwrap();
+        let renamed = root.join("xingshu/plugins/OldName/.xingshu-plugin-meta.json");
+        fs::create_dir_all(renamed.parent().unwrap()).unwrap();
+        for prefix in ["", "\u{feff}"] {
+            fs::write(&renamed, format!(r#"{prefix}{{"workshopModId":"WORKSHOP.DEMO"}}"#)).unwrap();
+            assert!(demo(root, &game, "1").is_err(), "legacy game receipt with prefix {prefix:?}");
+        }
+        fs::remove_file(renamed).unwrap();
+        let old = demo(root, &game, "1").unwrap();
+        for path in [
+            dir.join(".xingshu-plugin-meta.json"), dir.join(".xingshu-desktop-owner.json"),
+            root.join("xingshu/plugins/.xingshu-transactions/Demo"),
+            dir.join("art/icons/b.png"), dir.join("other.dll"),
+        ] {
+            let saved = fs::read(&path).ok();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, br#"{"modId":"other.demo"}"#).unwrap();
+            assert!(demo(root, &game, "2").is_err(), "{}", path.display());
+            assert!(plugin_transaction::toggle(root, &old, false).is_err());
+            assert!(plugin_transaction::uninstall(root, &old).is_err());
+            assert!(dir.join("Demo.1.dll").exists() && path.exists());
+            if let Some(saved) = saved { fs::write(path, saved).unwrap(); }
+            else { fs::remove_file(path).unwrap(); }
+        }
+        demo(root, &game, "2").unwrap();
+    }
+
     #[test]
     fn extracts_installs_updates_and_removes_community_plugin_zip() {
         let tmp = tempfile::tempdir().unwrap();
@@ -2883,7 +3130,7 @@ mod tests {
 
         // Uninstall removes files, .disabled marker, and empty folder
         fs::write(tmp.path().join("xingshu/plugins/XingShu.LowHpMusic/XingShu.LowHpMusic.dll.disabled"), b"1").unwrap();
-        remove_plugin_receipt_files(tmp.path(), &rec).unwrap();
+        plugin_transaction::uninstall(tmp.path(), &rec).unwrap();
         assert!(!dll_disk.exists());
         assert!(!tmp.path().join("xingshu/plugins/XingShu.LowHpMusic").exists());
     }

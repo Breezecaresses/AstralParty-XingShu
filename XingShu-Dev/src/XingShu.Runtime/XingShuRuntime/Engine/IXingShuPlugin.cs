@@ -190,6 +190,17 @@ namespace XingShuRuntime.Engine
     public sealed class XingShuEngineEvents
     {
         internal XingShuEngineEvents() { }
+        // A stopped scope may still occur in a multicast invocation snapshot.
+        // Check before every call, including callbacks of a self-disabling plugin.
+        private bool _stopped;
+        internal void Stop()
+        {
+            _stopped = true;
+            RoundStarted = null;
+            SkillUsed = null;
+            MapEventTriggered = null;
+            ActionActorChanged = null;
+        }
 
         public event Action<int> RoundStarted;
         public event Action<long, int> SkillUsed;
@@ -216,13 +227,14 @@ namespace XingShuRuntime.Engine
             InvokeSafely(ActionActorChanged, d => d(playerId), nameof(ActionActorChanged));
         }
 
-        private static void InvokeSafely<TDelegate>(TDelegate multicast, Action<TDelegate> invoker, string eventName)
+        private void InvokeSafely<TDelegate>(TDelegate multicast, Action<TDelegate> invoker, string eventName)
             where TDelegate : Delegate
         {
-            if (multicast == null) return;
+            if (_stopped || multicast == null) return;
             Delegate[] list = multicast.GetInvocationList();
             for (int i = 0; i < list.Length; i++)
             {
+                if (_stopped) return;
                 try
                 {
                     invoker((TDelegate)list[i]);

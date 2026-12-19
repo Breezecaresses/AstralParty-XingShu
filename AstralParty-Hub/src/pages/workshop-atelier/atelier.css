@@ -2139,9 +2139,6 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
 .atelier-root .mr-admin-kpi,
 .atelier-root .mr-admin-kpi-card,
 .atelier-root .mr-admin-tab-bar,
-.atelier-root .mr-guide-hero,
-.atelier-root .mr-guide-card,
-.atelier-root .mr-guide-feature-item,
 .atelier-root .workshop-creator-page .panel {
   background: var(--at-surface);
   border-color: var(--at-border);
@@ -2739,12 +2736,6 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
   background: var(--at-cobalt-soft);
   border-color: color-mix(in srgb, var(--at-cobalt) 32%, transparent);
   color: var(--at-cobalt);
-}
-
-.atelier-root .mr-guide-code {
-  background: #141924;
-  color: #e6edf7;
-  border-color: var(--at-border-strong);
 }
 
 .atelier-root .workshop-creator-page .workshop-hero {

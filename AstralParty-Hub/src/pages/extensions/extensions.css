@@ -715,6 +715,59 @@
   padding: 18px 0 0;
 }
 
+.workshop-creator-form .sdk-submission {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+}
+
+.workshop-creator-heading .workshop-sdk-notice {
+  border-left: 3px solid #d79928;
+  padding: 10px 12px;
+  background: color-mix(in srgb, #d79928 10%, transparent);
+  color: var(--text-primary);
+}
+
+.sdk-submission p {
+  font-size: 12.5px;
+  line-height: 1.65;
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sdk-submission fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sdk-submission legend {
+  padding: 0;
+  margin-bottom: 6px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.sdk-submission fieldset label {
+  flex-direction: row;
+  align-items: center;
+  cursor: pointer;
+}
+
+.workshop-creator-form .workshop-file-picker span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .workshop-creator-form [aria-disabled="true"] {
   opacity: 0.6;
   cursor: wait;

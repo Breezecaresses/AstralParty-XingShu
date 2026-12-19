@@ -87,9 +87,9 @@ class Program {
             "connecting status maps to Connecting");
         Check(XingShu.Runtime.MobileCloudPollPolicy.ClassifyLiveHandsStatus(502, "") == XingShu.Runtime.CloudHandDiagnosticState.ServerUnavailable,
             "non-200 HTTP maps to ServerUnavailable");
-        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.Unbound, false, 3, false) == "未绑定\n账号",
+        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.Unbound, false, 3, false) == "未登录\n账号",
             "unbound diagnostic renders short tile label");
-        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.NoObserverInRoom, true, 3, false) == "人机房\n无观战",
+        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.NoObserverInRoom, true, 3, false) == "等待\n观战",
             "bot room without observer renders short tile label");
     }
 }
