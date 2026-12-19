@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -17,19 +17,52 @@ import {
   heroImageKey,
   lookupCard,
   lookupChip,
-  playerSeatColor,
   stepKindMeta,
 } from './replayShared';
 import { ReplayBoardCanvas } from './ReplayBoardCanvas';
+import { boardSeats, emptyEventText, monsterPortrait } from './replayBoard';
+import { ReplayMomentBar } from './ReplayMomentsPanel';
+import type { ReplayMoment } from './replayMoments';
+import { playbackTargets, roundStarts, updateBoardDisplay } from './replayNavigation';
+
+const StepRow = React.memo(function StepRow({ step, position, activeRef, onSelect }: {
+  step: ReplayStep;
+  position: number;
+  activeRef?: React.RefObject<HTMLButtonElement | null>;
+  onSelect: (position: number) => void;
+}) {
+  const km = stepKindMeta(step.kind);
+  return (
+    <button
+      ref={activeRef}
+      type="button"
+      aria-current={activeRef ? 'step' : undefined}
+      className={'replay-step-row' + (activeRef ? ' active' : '')}
+      onClick={() => onSelect(position)}
+    >
+      <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+        <span className={'replay-badge ' + km.tone}>{km.label}</span>
+        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+          R{step.round} · #{position + 1}
+        </span>
+      </span>
+      <strong>{step.title}</strong>
+    </button>
+  );
+});
 
 export interface ReplayBoardViewProps {
   report: ReplayAnalysisReport;
+  moments: ReplayMoment[];
+  canShare: boolean;
   stepIndex: number;
   onSelectStep: (idx: number) => void;
 }
 
 export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
   report,
+  moments,
+  canShare,
   stepIndex,
   onSelectStep,
 }) => {
@@ -39,9 +72,18 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
   const [kindFilter, setKindFilter] = useState<string>('all');
+  const [display, dispatch] = useReducer(updateBoardDisplay, { pinnedNodeId: null, showIds: false });
+  const feed = useRef<HTMLDivElement>(null);
+  const activeRow = useRef<HTMLButtonElement>(null);
+  const controls = useRef<HTMLElement>(null);
+  const select = useCallback((position: number | undefined) => {
+    if (position == null) return;
+    setPlaying(false);
+    onSelectStep(position);
+  }, [onSelectStep]);
 
   useEffect(() => {
-    if (!playing || steps.length <= 1) return;
+    if (!playing) return;
     if (safeIndex >= steps.length - 1) {
       setPlaying(false);
       return;
@@ -53,38 +95,44 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
     return () => window.clearTimeout(id);
   }, [playing, speed, safeIndex, steps.length, onSelectStep]);
 
-  const roundFirstIndex = useMemo(() => {
-    const map = new Map<number, number>();
-    for (const st of steps) {
-      if (!map.has(st.round)) map.set(st.round, st.index);
-    }
-    return map;
-  }, [steps]);
+  const roundFirstIndex = useMemo(() => roundStarts(steps), [steps]);
 
-  const rounds = useMemo(() => Array.from(roundFirstIndex.keys()).sort((a, b) => a - b), [roundFirstIndex]);
+  const rounds = useMemo(() => Array.from(roundFirstIndex.keys()), [roundFirstIndex]);
 
-  const playerMetaMap = useMemo(() => {
-    const map = new Map<string, (typeof report.players)[number]>();
-    for (const p of report.players) map.set(p.id, p);
-    return map;
-  }, [report.players]);
+  const seats = useMemo(() => boardSeats(report), [report]);
+  const monsterImages = useMemo(() => new Map(
+    (current?.monsters ?? []).map(m => [m, monsterPortrait(m)]),
+  ), [current?.monsters]);
 
-  const filteredSteps = useMemo(() => {
-    if (kindFilter === 'all') return steps;
-    if (kindFilter === 'economy') {
-      return steps.filter((s) => s.kind === 'shop' || s.kind === 'transfer' || s.kind === 'star');
-    }
-    return steps.filter((s) => s.kind === kindFilter);
-  }, [steps, kindFilter]);
+  const filteredSteps = useMemo(() => steps.map((step, position) => ({ step, position }))
+    .filter(({ step }) => kindFilter === 'all' || (kindFilter === 'economy'
+      ? ['shop', 'transfer', 'star'].includes(step.kind)
+      : step.kind === kindFilter)), [steps, kindFilter]);
 
-  const jumpRound = (delta: number) => {
-    setPlaying(false);
-    if (!current || rounds.length === 0) return;
-    const pos = rounds.indexOf(current.round);
-    const targetRound = rounds[Math.max(0, Math.min(rounds.length - 1, pos + delta))];
-    const idx = roundFirstIndex.get(targetRound);
-    if (idx != null) onSelectStep(idx);
-  };
+  useEffect(() => {
+    // Keep the selected event in view without scrolling the surrounding page during playback.
+    const list = feed.current;
+    const row = activeRow.current;
+    if (!list || !row) return;
+    const area = list.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    if (rect.top < area.top || rect.bottom > area.bottom) list.scrollTop += rect.top - area.top;
+  }, [safeIndex, filteredSteps]);
+
+  useEffect(() => {
+    // Reveal the jump inside each strip, without moving the tabs or link notice.
+    const active = controls.current?.querySelectorAll<HTMLElement>(
+      '.replay-round-list .active, .replay-moment-heading .active',
+    );
+    active?.forEach(button => {
+      const strip = button.parentElement;
+      if (!strip?.clientWidth || strip.scrollWidth <= strip.clientWidth) return;
+      const area = strip.getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      if (rect.left < area.left) strip.scrollLeft += rect.left - area.left;
+      else if (rect.right > area.right) strip.scrollLeft += rect.right - area.right;
+    });
+  }, [safeIndex]);
 
   if (steps.length === 0 || !current) {
     return (
@@ -97,24 +145,34 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
   }
 
   const currentMeta = stepKindMeta(current.kind);
+  const { previousRound, nextRound, previousStep, nextStep, canPlay } =
+    playbackTargets(roundFirstIndex, current.round, safeIndex, steps.length);
+  const restart = canPlay && nextStep == null;
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      <section className="panel" style={{ display: 'grid', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-sm" onClick={() => jumpRound(-1)} title="上一轮">
+    <div className="replay-playback">
+      <section ref={controls} className="panel replay-playback-controls">
+        <ReplayMomentBar report={report} moments={moments} canShare={canShare} stepIndex={safeIndex}
+          onPause={() => setPlaying(false)}
+          onJump={(position) => {
+            dispatch({ type: 'follow' });
+            setKindFilter('all');
+            select(position);
+          }} />
+        <div className="replay-playback-toolbar">
+          <div className="replay-playback-actions">
+            <button type="button" className="btn btn-sm" disabled={previousRound == null}
+              onClick={() => select(previousRound)} title="上一轮" aria-label="上一轮">
               <ChevronsLeft size={14} />
               <span>上一轮</span>
             </button>
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => {
-                setPlaying(false);
-                onSelectStep(Math.max(0, safeIndex - 1));
-              }}
+              disabled={previousStep == null}
+              onClick={() => select(previousStep)}
               title="上一步"
+              aria-label="上一步"
             >
               <ChevronLeft size={14} />
               <span>上一步</span>
@@ -122,35 +180,41 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => setPlaying((p) => !p)}
+              disabled={!canPlay}
+              onClick={() => {
+                if (!playing && restart) onSelectStep(0);
+                setPlaying(!playing);
+              }}
             >
               {playing ? <Pause size={14} /> : <Play size={14} />}
-              <span>{playing ? '暂停' : '播放'}</span>
+              <span>{playing ? '暂停' : restart ? '重播' : '播放'}</span>
             </button>
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => {
-                setPlaying(false);
-                onSelectStep(Math.min(steps.length - 1, safeIndex + 1));
-              }}
+              disabled={nextStep == null}
+              onClick={() => select(nextStep)}
               title="下一步"
+              aria-label="下一步"
             >
               <span>下一步</span>
               <ChevronRight size={14} />
             </button>
-            <button type="button" className="btn btn-sm" onClick={() => jumpRound(1)} title="下一轮">
+            <button type="button" className="btn btn-sm" disabled={nextRound == null}
+              onClick={() => select(nextRound)} title="下一轮" aria-label="下一轮">
               <span>下一轮</span>
               <ChevronsRight size={14} />
             </button>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="replay-playback-position">
             <div className="replay-pill-tabs">
               {([1, 2, 4] as const).map((spd) => (
                 <button
                   key={spd}
                   type="button"
+                  disabled={!canPlay}
+                  aria-pressed={speed === spd}
                   className={`replay-pill-tab${speed === spd ? ' active' : ''}`}
                   onClick={() => setSpeed(spd)}
                 >
@@ -158,8 +222,14 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
                 </button>
               ))}
             </div>
-            <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
-              第 {current.round} 轮 · 步 {safeIndex + 1} / {steps.length}
+            <select className="replay-select replay-round-select" value="" aria-label={`跳转轮次，当前第 ${current.round} 轮`}
+              onChange={event => select(roundFirstIndex.get(Number(event.target.value)))}>
+              <option value="" disabled>R{current.round}</option>
+              {rounds.map(r => <option value={r} key={r}>第 {r} 轮</option>)}
+            </select>
+            <span>
+              <span className="replay-round-number">第 {current.round} 轮 · </span>
+              步 {safeIndex + 1} / {steps.length}
             </span>
           </div>
         </div>
@@ -169,25 +239,20 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
           min={0}
           max={steps.length - 1}
           value={safeIndex}
-          onChange={(e) => {
-            setPlaying(false);
-            onSelectStep(Number(e.target.value));
-          }}
+          disabled={!canPlay}
+          onChange={(e) => select(Number(e.target.value))}
           aria-label="回放步进滑块"
           style={{ width: '100%', accentColor: '#10b981' }}
         />
 
-        <div className="replay-pill-tabs">
+        <div className="replay-pill-tabs replay-round-list" role="group" aria-label="跳转轮次">
           {rounds.map((r) => (
             <button
               key={r}
               type="button"
               className={`replay-pill-tab${current.round === r ? ' active' : ''}`}
-              onClick={() => {
-                setPlaying(false);
-                const idx = roundFirstIndex.get(r);
-                if (idx != null) onSelectStep(idx);
-              }}
+              aria-pressed={current.round === r}
+              onClick={() => select(roundFirstIndex.get(r))}
             >
               R{r}
             </button>
@@ -199,7 +264,10 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
         <section className="panel replay-board-card">
           <ReplayBoardCanvas
             board={report.board}
-            players={report.players}
+            display={display}
+            dispatch={dispatch}
+            seats={seats}
+            monsterImages={monsterImages}
             current={current}
             prevStep={safeIndex > 0 ? steps[safeIndex - 1] : undefined}
           />
@@ -210,7 +278,7 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <span className={`replay-badge ${currentMeta.tone}`}>{currentMeta.label}</span>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                第 {current.round} 轮 · #{current.index + 1}
+                第 {current.round} 轮 · #{safeIndex + 1}
               </span>
             </div>
             <strong style={{ fontSize: 15 }}>{current.title}</strong>
@@ -222,10 +290,9 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
           </section>
 
           <section className="panel" style={{ display: 'grid', gap: 10 }}>
-            <strong style={{ fontSize: 14 }}>当前四位角色实时状态与手牌</strong>
-            {(current.players || []).map((sp, idx) => {
-              const meta = playerMetaMap.get(sp.pid);
-              const color = playerSeatColor(meta, idx + 1);
+            <strong style={{ fontSize: 14 }}>当前步骤的角色状态与手牌</strong>
+            {(current.players || []).map(sp => {
+              const { player: meta, label, color } = seats.get(sp.pid)!;
               const hpPct = sp.maxHp > 0 ? Math.max(0, Math.min(100, (sp.hp / sp.maxHp) * 100)) : 0;
               return (
                 <div
@@ -245,7 +312,7 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
                         )}
                       </div>
                       <strong style={{ fontSize: 13 }}>
-                        <span style={{ color }}>{meta?.label || sp.pid}</span> {meta ? heroDisplayName(meta) : sp.pid}
+                        <span style={{ color }}>{label}</span> {meta ? heroDisplayName(meta) : '结算未收录'}
                       </strong>
                     </div>
                     <div style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums', color: 'var(--text-secondary)' }}>
@@ -283,7 +350,7 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
 
                   {sp.relics.length > 0 && (
                     <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>
-                      筹码：{sp.relics.map((rid) => lookupChip(rid).name).join(' · ')}
+                      此步筹码记录：{sp.relics.map((rid) => lookupChip(rid).name).join(' · ')}
                     </div>
                   )}
                 </div>
@@ -301,7 +368,9 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
                     key={`m-${m.id}-${i}`}
                     style={{
                       display: 'flex',
-                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 6,
+                      flexWrap: 'wrap',
                       fontSize: 12,
                       padding: '6px 10px',
                       borderRadius: 8,
@@ -309,11 +378,15 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
                       background: 'var(--bg-input)',
                     }}
                   >
-                    <span>
+                    {monsterImages.get(m) && (
+                      <img key={monsterImages.get(m)} src={monsterImages.get(m)} width={26} height={26} alt=""
+                        style={{ imageRendering: 'pixelated' }} onError={e => { e.currentTarget.hidden = true; }} />
+                    )}
+                    <span style={{ overflowWrap: 'anywhere' }}>
                       {m.isBoss && <strong style={{ color: '#ef4444', marginRight: 5 }}>[BOSS]</strong>}
                       {m.name} · 格#{m.node}
                     </span>
-                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    <span style={{ fontVariantNumeric: 'tabular-nums', marginLeft: 'auto' }}>
                       HP {m.hp}/{m.maxHp}
                     </span>
                   </div>
@@ -327,41 +400,25 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
               <strong style={{ fontSize: 14 }}>关键事件轴</strong>
               <select
                 className="replay-select"
+                aria-label="筛选关键事件"
                 value={kindFilter}
                 onChange={(e) => setKindFilter(e.target.value)}
                 style={{ padding: '4px 8px', fontSize: 12 }}
               >
                 <option value="all">全部事件 ({steps.length})</option>
                 <option value="battle">仅战斗</option>
-                <option value="economy">商店 / 代付 / 升星</option>
+                <option value="economy">商店 / 转账 / 升星</option>
                 <option value="chip">筹码选择</option>
                 <option value="mission">地图任务</option>
                 <option value="card">出牌</option>
               </select>
             </div>
-            <div className="replay-step-feed">
-              {filteredSteps.map((st) => {
-                const km = stepKindMeta(st.kind);
-                return (
-                  <button
-                    key={st.index}
-                    type="button"
-                    className={`replay-step-row${st.index === safeIndex ? ' active' : ''}`}
-                    onClick={() => {
-                      setPlaying(false);
-                      onSelectStep(st.index);
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <span className={`replay-badge ${km.tone}`}>{km.label}</span>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        R{st.round} · #{st.index + 1}
-                      </span>
-                    </div>
-                    <strong>{st.title}</strong>
-                  </button>
-                );
-              })}
+            <div className="replay-step-feed" ref={feed}>
+              {filteredSteps.map(({ step, position }) => (
+                <StepRow key={position} step={step} position={position} onSelect={select}
+                  activeRef={position === safeIndex ? activeRow : undefined} />
+              ))}
+              {!filteredSteps.length && <span>{emptyEventText(kindFilter, report)}</span>}
             </div>
           </section>
         </div>

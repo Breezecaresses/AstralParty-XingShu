@@ -13,6 +13,10 @@ export default defineConfig(({ command, mode }) => {
   const profilePngs = !launcher && existsSync(profileArt)
     ? readdirSync(profileArt).filter((file: string) => /^UT_(?:Hero_ProfilePhoto_|Item_Emoji_)\w+\.png$/.test(file))
     : [];
+  const replayArt = new URL('./public/catalog/', import.meta.url);
+  const replayPngs = !launcher && existsSync(replayArt)
+    ? readdirSync(replayArt).filter((file: string) => /^UT_AccountHeadShot_(Boss|Monster)_\d{2}\.png$/.test(file))
+    : [];
   const devProxyTarget = process.env.VITE_DEV_PROXY_TARGET || 'http://127.0.0.1:8769';
   const proxyCfg = devProxyTarget.startsWith('https://')
     ? { target: devProxyTarget, changeOrigin: true, secure: false }
@@ -20,7 +24,10 @@ export default defineConfig(({ command, mode }) => {
 
   return {
   base: launcher ? '/' : process.env.VITE_BASE || '/',
-  define: { __PROFILE_PNGS__: JSON.stringify(profilePngs) },
+  define: {
+    __PROFILE_PNGS__: JSON.stringify(profilePngs),
+    __REPLAY_PNGS__: JSON.stringify(replayPngs),
+  },
   publicDir: launcher && command === 'build' ? false : 'public',
   build: { outDir: launcher ? 'dist-launcher' : 'dist' },
   plugins: [{

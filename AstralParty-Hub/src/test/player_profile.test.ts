@@ -132,6 +132,21 @@ assert.deepEqual(mergeProfileHistory(knownNewer, correctedFields)?.records, know
 // A newer observation with a numeric rank but no known mode cannot erase
 // a usable match, including its timestamp, hero, streak and replay link.
 const unknownMode = { ...row, time: stamp(3, 2), heroId: 129, mapId: 999, resultAt: stamp(3, 4) };
+// An explicit change to team/solo/practice play is not an absent result.
+for (const mapId of [2, 5, 8, 11]) for (const rank of [0, 1]) {
+  const personal = { ...row, resultAt: stamp(3, 1) };
+  const revised = { ...row, mapId, rank, time: t + 2000, heroId: 129, resultAt: stamp(3, 2) };
+  for (const rows of [[personal, revised], [revised, personal]]) {
+    const result = normalizeHistory(rows, now);
+    assert.deepEqual(result, normalizeHistory([revised], now));
+    const stats = profilePeriod(result, gameCatalog.modes, leap.start, leap.end).stats;
+    assert.equal(stats.total, 1);
+    assert.equal(stats.winRate, null);
+    assert.equal(stats.averagePvpRank, null);
+    assert.deepEqual(normalizeHistory([...result, unknownMode, personal], now), result);
+    assert.equal(normalizeHistory([...result, { ...personal, resultAt: stamp(3, 3) }], now)[0].mapId, 1);
+  }
+}
 for (const rows of [[row, unknownMode], [unknownMode, row]]) {
   const resolved = normalizeHistory(rows, now);
   assert.deepEqual(resolved, normalizeHistory([row], now));

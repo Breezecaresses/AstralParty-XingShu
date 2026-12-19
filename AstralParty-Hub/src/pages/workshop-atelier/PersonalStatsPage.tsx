@@ -4,6 +4,7 @@ import { PersonalStatsPanel } from '../player/PersonalStatsPanel';
 import { RecentMatchReplays } from './RecentMatchReplays';
 import type { StatsMatch } from '../../shared/personalStats';
 import { plainGameText, type PlayedMatch } from '../../shared/gameLibrary';
+import { reviewedMatches } from '../../shared/matchResults';
 import { useWebCloudState } from '../../shared/useWebCloudState';
 import { fetchPublicPlayer, type PublicPlayerSnapshot } from '../../shared/webCloudClient';
 
@@ -183,20 +184,20 @@ export function PersonalStatsPage() {
         </div>
       )}
 
-      {source && (records?.length ? (
-        <PersonalStatsPanel
-          records={records}
-          sourceNote={sourceNote}
-          recentOnly={source.kind === 'public'}
-          career={source.kind === 'public' ? source.player.career : null}
+      {source && (records?.length && recentMatches ? (
+        <RecentMatchReplays key={recentKey} matches={recentMatches} selfUid={recentSelfUid}
+          renderStats={issues => (
+            <PersonalStatsPanel
+              records={reviewedMatches(records, issues)}
+              sourceNote={issues.size ? `${sourceNote} · ${issues.size} 场结果待核实` : sourceNote}
+              recentOnly={source.kind === 'public'}
+              career={source.kind === 'public' ? source.player.career : null}
+            />
+          )}
         />
       ) : (
         <div className="pstats-empty">这个账号暂时没有可分析的对局记录。</div>
       ))}
-
-      {recentMatches?.length ? (
-        <RecentMatchReplays key={recentKey} matches={recentMatches} selfUid={recentSelfUid} />
-      ) : null}
 
       {!source && !loading && !error && (
         <div className="pstats-empty">输入游戏 UID，查询最近的公开战绩。</div>

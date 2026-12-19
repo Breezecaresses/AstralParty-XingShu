@@ -3,6 +3,9 @@ import type { LibraryAccount, MatchDetail } from './gameLibrary';
 import { isTauriRuntime, webApiBaseUrl } from './runtime.ts';
 import { checkMatchList, profileRequests, REFRESH_DELAY, retryAt } from './profileRequests.ts';
 import { checkedLibraryAccount } from './profileLibrary.ts';
+import { replayLookupId } from './matchResults.ts';
+import { checkReplayReport, checkReplaySummary } from './replayReport.ts';
+import { limitReplayRequests, requestReplay } from './replayRequests.ts';
 import { WebCloudLoginStore, WEB_CLOUD_MARKER, WEB_CLOUD_TOKEN, type CloudLogin } from './webCloudLoginStore.ts';
 
 const loginStore = new WebCloudLoginStore(() => localStorage, () => sessionStorage);
@@ -92,6 +95,17 @@ export interface ReplayTransferEvent {
   stepIndex: number;
 }
 
+/** Optional chronological wallet entries. gold is the balance AFTER the change. */
+export interface ReplayEconomyEvent {
+  round: number;
+  pid: string;
+  kind: string;
+  delta: number;
+  gold: number;
+  peerPid?: string;
+  stars?: number;
+}
+
 export interface ReplayTransferOpportunity {
   round: number;
   pid: string;
@@ -118,6 +132,8 @@ export interface ReplayPlayerReport {
   heroName: string;
   level: number;
   initGold: number;
+  rank?: number;
+  pkDamageMax?: number;
   killCount: number;
   totalDamage: number;
   realDamage: number;
@@ -132,6 +148,7 @@ export interface ReplayPlayerReport {
   transferIn: number;
   stolenGold: number;
   starSpend: number;
+  stars?: number;
   netEconomy: number;
   conversionRatio: number;
   pre6PayCount: number;
@@ -278,6 +295,7 @@ export interface ReplayAnalysisReport {
   missions: ReplayMissionItem[];
   roundTrends: ReplayRoundTrendItem[];
   roundEconomy: ReplayRoundEconomyItem[];
+  economyEvents?: ReplayEconomyEvent[];
   chipEvents: ReplayChipEvent[];
   highlights: string[];
   board: {
@@ -406,7 +424,12 @@ async function apiRequest<T>(path: string, init: RequestInit = {}, auth = false,
     init.signal?.throwIfAborted();
     throw new Error('无法连接星枢云端，请检查网络后重试。');
   }
-  if (device && (res.status === 429 || (res.status === 503 && res.headers.has('Retry-After')))) {
+  const limited = res.status === 429 || (res.status === 503 && res.headers.has('Retry-After'));
+  if (limited && path.startsWith('/api/replay/')) {
+    void res.body?.cancel().catch(() => {});
+    throw limitReplayRequests(res.headers.get('Retry-After'));
+  }
+  if (device && limited) {
     void res.body?.cancel().catch(() => {});
     deviceRetryAt = Math.max(deviceRetryAt, retryAt(res.headers.get('Retry-After')));
     throw rateLimited();
@@ -943,56 +966,52 @@ export type ReplaySummaryReport = Pick<ReplayAnalysisReport, 'replayId' | 'serve
 function unwrapReplayReport<T extends ReplaySummaryReport>(
   res: T | { report?: T },
 ): T {
-  if ('report' in res && res.report) return res.report;
+  if (res && typeof res === 'object' && 'report' in res && res.report) return res.report;
   return res as T;
+}
+
+function checkedReplayLookup(replayId: string, server: string) {
+  const clean = replayLookupId(replayId);
+  if (!clean) throw new Error('请输入有效的回放编号（4～64 位，不能全为零）');
+  if (server !== 'cn') throw new Error('暂时只支持国服回放。');
+  return clean;
 }
 
 export async function analyzeReplayById(
   replayId: string,
   server = 'cn',
+  signal?: AbortSignal,
 ): Promise<ReplayAnalysisReport> {
-  const clean = replayId.trim();
-  if (!/^[A-Za-z0-9_-]{4,64}$/.test(clean)) {
-    throw new Error('请输入有效的回放编号（4~64 位数字或字母）');
-  }
-  const res = await apiRequest<ReplayAnalysisReport | { report?: ReplayAnalysisReport }>(
-    '/api/replay/analyze',
-    {
-      method: 'POST',
-      body: JSON.stringify({ replayId: clean, server }),
-    },
-  );
-  return unwrapReplayReport(res);
+  const clean = checkedReplayLookup(replayId, server);
+  const res = await requestReplay(s => apiRequest<ReplayAnalysisReport | { report?: ReplayAnalysisReport }>(
+    '/api/replay/analyze', { method: 'POST', body: JSON.stringify({ replayId: clean, server }), signal: s },
+  ), signal);
+  return checkReplayReport(unwrapReplayReport(res), clean, server);
 }
 
 /** 轻量结算查询：仅拉取 meta 与 players（不传逐轮棋盘快照，节省约 99% 流量并预热服务端完整缓存）。 */
 export async function analyzeReplaySummaryById(
   replayId: string,
   server = 'cn',
+  signal?: AbortSignal,
 ): Promise<ReplaySummaryReport> {
-  const clean = replayId.trim();
-  if (!/^[A-Za-z0-9_-]{4,64}$/.test(clean)) {
-    throw new Error('请输入有效的回放编号（4~64 位数字或字母）');
-  }
-  const res = await apiRequest<ReplaySummaryReport | { report?: ReplaySummaryReport }>(
+  const clean = checkedReplayLookup(replayId, server);
+  const res = await requestReplay(s => apiRequest<ReplaySummaryReport | { report?: ReplaySummaryReport }>(
     '/api/replay/analyze',
     {
       method: 'POST',
       body: JSON.stringify({ replayId: clean, server, summaryOnly: true }),
+      signal: s,
     },
-  );
-  return unwrapReplayReport(res);
+  ), signal);
+  return checkReplaySummary(unwrapReplayReport(res), clean, server);
 }
 
-export async function uploadReplayFile(file: File): Promise<ReplayAnalysisReport> {
+export async function uploadReplayFile(file: File, signal?: AbortSignal): Promise<ReplayAnalysisReport> {
   const form = new FormData();
   form.append('file', file, file.name);
-  const res = await apiRequest<ReplayAnalysisReport | { report?: ReplayAnalysisReport }>(
-    '/api/replay/upload',
-    {
-      method: 'POST',
-      body: form,
-    },
-  );
-  return unwrapReplayReport(res);
+  const res = await requestReplay(s => apiRequest<ReplayAnalysisReport | { report?: ReplayAnalysisReport }>(
+    '/api/replay/upload', { method: 'POST', body: form, signal: s },
+  ), signal, 90_000);
+  return checkReplayReport(unwrapReplayReport(res));
 }

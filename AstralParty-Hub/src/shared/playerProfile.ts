@@ -1,6 +1,6 @@
 import { gameCatalog, type LibraryAccount } from './gameLibrary.ts';
 import { rankCareerHeroes, type CareerHero } from './heroUsage.ts';
-import { matchResult, replayTuples, validReplayId } from './matchResults.ts';
+import { matchResult, replayTuples, resultEvidence, validReplayId } from './matchResults.ts';
 import { careerTotals, personalStats, type CareerSummary, type StatsMatch } from './personalStats.ts';
 import type { PlatformGameBinding } from './platformAccountClient.ts';
 import type { PublicPlayerSnapshot } from './webCloudClient.ts';
@@ -86,13 +86,9 @@ export function latestCareer(...sources: CareerSnapshot[]) {
 // Sources are ordered from lower to higher priority for ties. A missing
 // result can never erase a known one.
 function acceptResult(target: ProfileMatch, candidate: ProfileMatch, time = candidate.time) {
-  if (!Number.isInteger(candidate.rank) || candidate.rank <= 0 || candidate.rank > 64) return;
-  if (target.rank) {
-    const oldKnown = matchResult(target.rank, target.mapId, gameCatalog.modes).outcome !== 'unknown';
-    const newKnown = matchResult(candidate.rank, candidate.mapId, gameCatalog.modes).outcome !== 'unknown';
-    if (oldKnown && !newKnown) return;
-    if (oldKnown === newKnown && (target.resultAt ?? 0) > (candidate.resultAt ?? 0)) return;
-  }
+  const before = resultEvidence(target, gameCatalog.modes);
+  const next = resultEvidence(candidate, gameCatalog.modes);
+  if (!next || next < before || (next === before && (target.resultAt ?? 0) > (candidate.resultAt ?? 0))) return;
   // The result, date, character and mode are one observation. Keeping the
   // old mode can turn a corrected win into an unknown result.
   target.time = time;

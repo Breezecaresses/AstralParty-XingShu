@@ -1,0 +1,310 @@
+{
+  "version": "3.3.0",
+  "configSha256": "4a0715c43e6a07bae29a92498c68020070ea73705e4f17dcb31a82975529d181",
+  "characters": [
+    {
+      "id": 101,
+      "tag": 3,
+      "attack": 15,
+      "card": 60,
+      "support": 60,
+      "tank": 15
+    },
+    {
+      "id": 102,
+      "tag": 4,
+      "attack": 15,
+      "card": 15,
+      "support": 100,
+      "tank": 15
+    },
+    {
+      "id": 103,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 104,
+      "tag": 3,
+      "attack": 15,
+      "card": 100,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 105,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 106,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 107,
+      "tag": 4,
+      "attack": 15,
+      "card": 60,
+      "support": 60,
+      "tank": 15
+    },
+    {
+      "id": 108,
+      "tag": 4,
+      "attack": 15,
+      "card": 30,
+      "support": 80,
+      "tank": 15
+    },
+    {
+      "id": 109,
+      "tag": 5,
+      "attack": 100,
+      "card": 30,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 110,
+      "tag": 5,
+      "attack": 15,
+      "card": 15,
+      "support": 60,
+      "tank": 60
+    },
+    {
+      "id": 111,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 112,
+      "tag": 4,
+      "attack": 15,
+      "card": 15,
+      "support": 15,
+      "tank": 100
+    },
+    {
+      "id": 113,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 114,
+      "tag": 4,
+      "attack": 15,
+      "card": 15,
+      "support": 100,
+      "tank": 15
+    },
+    {
+      "id": 115,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 116,
+      "tag": 3,
+      "attack": 60,
+      "card": 60,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 117,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 118,
+      "tag": 4,
+      "attack": 15,
+      "card": 30,
+      "support": 80,
+      "tank": 15
+    },
+    {
+      "id": 119,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 120,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 121,
+      "tag": 2,
+      "attack": 15,
+      "card": 80,
+      "support": 30,
+      "tank": 15
+    },
+    {
+      "id": 122,
+      "tag": 3,
+      "attack": 15,
+      "card": 60,
+      "support": 60,
+      "tank": 15
+    },
+    {
+      "id": 123,
+      "tag": 5,
+      "attack": 15,
+      "card": 15,
+      "support": 15,
+      "tank": 100
+    },
+    {
+      "id": 124,
+      "tag": 2,
+      "attack": 80,
+      "card": 15,
+      "support": 30,
+      "tank": 15
+    },
+    {
+      "id": 125,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 126,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 127,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 128,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 129,
+      "tag": 4,
+      "attack": 15,
+      "card": 80,
+      "support": 30,
+      "tank": 15
+    },
+    {
+      "id": 130,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 301,
+      "tag": 4,
+      "attack": 15,
+      "card": 15,
+      "support": 100,
+      "tank": 15
+    },
+    {
+      "id": 302,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 303,
+      "tag": 4,
+      "attack": 15,
+      "card": 15,
+      "support": 80,
+      "tank": 30
+    },
+    {
+      "id": 304,
+      "tag": 5,
+      "attack": 60,
+      "card": 15,
+      "support": 15,
+      "tank": 60
+    },
+    {
+      "id": 305,
+      "tag": 4,
+      "attack": 15,
+      "card": 60,
+      "support": 60,
+      "tank": 15
+    },
+    {
+      "id": 306,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 307,
+      "tag": 2,
+      "attack": 100,
+      "card": 15,
+      "support": 15,
+      "tank": 15
+    },
+    {
+      "id": 308,
+      "tag": 3,
+      "attack": 60,
+      "card": 60,
+      "support": 15,
+      "tank": 15
+    }
+  ]
+}

@@ -1,19 +1,36 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpRight, Coins, Cpu, Flag, ListChecks, Sparkles, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, Coins, Cpu, Crosshair, Flag, HandCoins, HeartPulse, ListChecks, Sparkles, Swords, TrendingUp } from 'lucide-react';
 import type {
   ReplayAnalysisReport,
   ReplayRoundTrendPlayerStats,
 } from '../../../shared/webCloudClient';
 import { GameImage } from '../LibraryUI';
+import { ReplayHeldChips } from './ReplayHeldChips';
+import { hasCompleteRoster, replayMissions } from '../../../shared/replayEvidence';
+import { recordedTransfers, replayEventTargets, transferParticipants, transferSummaryNotice } from './replayNavigation';
+import { analyzeReplayTransfers } from './replayTransfers';
+import { chartTooltipPosition, roundChartLayout, trendPath } from './replayCharts';
+import { trendCounter, trendGains } from './replayCounters';
+import { formatPre6Counts, formatPre6Rate, individualRank, pre6Rate, rerollSummary } from './replayExports';
+import { replayReview, reviewText } from './replayReview';
+import {
+  bossContribution, bossFinisher, contributionStats, economyNet, economyTotals, formatBossDamage, missionProgress, opportunityStatus,
+  recordedOpportunities, replayOverview, trendReading,
+} from './replayOverview';
 import {
   formatInt,
-  formatPercent,
   formatRatio,
   formatSignedInt,
   heroDisplayName,
   heroImageKey,
   playerSeatColor,
+  replayActor,
 } from './replayShared';
+
+const reviewIcons = {
+  mission: Flag, taskMonsterDamage: Crosshair, bossDamage: Swords, treatmentScore: HeartPulse,
+  transferOut: Coins, support: HandCoins, contest: TrendingUp,
+};
 
 type TrendMetric = keyof ReplayRoundTrendPlayerStats;
 type EconomySortKey =
@@ -52,22 +69,26 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('totalDamage');
   const [ecoSortKey, setEcoSortKey] = useState<EconomySortKey>('slot');
   const [ecoSortDir, setEcoSortDir] = useState<'asc' | 'desc'>('asc');
+  const targets = useMemo(() => replayEventTargets(report), [report]);
 
-  const topDamage = useMemo(
-    () => Math.max(0, ...report.players.map((p) => p.totalDamage || 0)),
-    [report.players],
-  );
+  const complete = hasCompleteRoster(report);
+  const overview = useMemo(() => replayOverview(report.meta.modeId, report.players, complete), [report, complete]);
+  const missions = replayMissions(report);
+  const finisher = bossFinisher(report);
+  const observations = useMemo(() => replayReview(report), [report]);
 
   const sortedEconomyPlayers = useMemo(() => {
     const list = [...report.players];
     list.sort((a, b) => {
-      const av = (a[ecoSortKey] ?? -999999) as number;
-      const bv = (b[ecoSortKey] ?? -999999) as number;
-      if (av === bv) return a.slot - b.slot;
+      const av = ecoSortKey === 'pre6Willingness' ? pre6Rate(a, report.meta.rounds) : a[ecoSortKey];
+      const bv = ecoSortKey === 'pre6Willingness' ? pre6Rate(b, report.meta.rounds) : b[ecoSortKey];
+      if (av === bv || (av == null && bv == null)) return a.slot - b.slot;
+      if (av == null) return 1;
+      if (bv == null) return -1;
       return ecoSortDir === 'asc' ? av - bv : bv - av;
     });
     return list;
-  }, [report.players, ecoSortKey, ecoSortDir]);
+  }, [report.players, report.meta.rounds, ecoSortKey, ecoSortDir]);
 
   const toggleEcoSort = (key: EconomySortKey) => {
     if (ecoSortKey === key) {
@@ -83,22 +104,18 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
     return ecoSortDir === 'desc' ? '▼' : '▲';
   };
 
-  const totalRerolls = useMemo(
-    () => report.chipEvents.reduce((acc, ev) => acc + (ev.rerollCount || 0), 0),
-    [report.chipEvents],
-  );
-  const netEconomySum = useMemo(
-    () => report.players.reduce((acc, p) => acc + (p.netEconomy || 0), 0),
-    [report.players],
-  );
-
+  const rerolls = useMemo(() => rerollSummary(report.chipEvents), [report.chipEvents]);
   const roundsList = useMemo(
     () => Array.from({ length: Math.max(0, report.meta.rounds) }, (_, i) => i + 1),
     [report.meta.rounds],
   );
 
+  const transfers = useMemo(() => recordedTransfers(report), [report]);
+  const participants = useMemo(() => transferParticipants(report), [report]);
+  const summaryNotice = transferSummaryNotice(report.transferSummary, transfers);
+  const { roles, reviews, best, incompletePayments } = useMemo(() => analyzeReplayTransfers(report), [report]);
   const filteredTransfers = useMemo(() => {
-    return report.transfers.filter((t) => {
+    return transfers.rows.filter((t) => {
       if (
         transferPlayerFilter !== 'all' &&
         t.fromPid !== transferPlayerFilter &&
@@ -111,30 +128,18 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
       }
       return true;
     });
-  }, [report.transfers, transferPlayerFilter, transferRoundFilter]);
+  }, [transfers, transferPlayerFilter, transferRoundFilter]);
 
+  const opportunityCounts = useMemo(() => recordedOpportunities(report.transferSummary, report.meta.rounds), [report]);
   const filteredOpportunities = useMemo(() => {
-    return (report.transferSummary.opportunities || []).filter((o) => {
+    return opportunityCounts.rows.filter((o) => {
       if (transferPlayerFilter !== 'all' && o.pid !== transferPlayerFilter) return false;
       if (transferRoundFilter !== 'all' && String(o.round) !== transferRoundFilter) return false;
       return true;
     });
-  }, [report.transferSummary.opportunities, transferPlayerFilter, transferRoundFilter]);
+  }, [opportunityCounts, transferPlayerFilter, transferRoundFilter]);
 
-  const economyTotals = useMemo(() => {
-    const sums = { monster: 0, transfer: 0, chip: 0, other: 0, out: 0, net: 0 };
-    for (const r of report.roundEconomy) {
-      for (const st of Object.values(r.players || {})) {
-        sums.monster += st.monster || 0;
-        sums.transfer += st.transfer || 0;
-        sums.chip += st.chip || 0;
-        sums.other += st.other || 0;
-        sums.out += st.out || 0;
-        sums.net += st.net || 0;
-      }
-    }
-    return sums;
-  }, [report.roundEconomy]);
+  const totals = useMemo(() => economyTotals(report), [report]);
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
@@ -154,7 +159,7 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
             <Cpu size={15} color="#10b981" />
           </strong>
           <span>
-            {report.chipEvents.length} 次三选一 · 刷新 {totalRerolls} 次
+            {report.chipEvents.length} 条记录 · {rerolls}
           </span>
         </button>
 
@@ -165,12 +170,12 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
         >
           <strong>
             <span>
-              转账明细 <em style={{ fontStyle: 'normal', color: '#10b981' }}>{report.transferSummary.count} 笔</em>
+              {overview.transfers} <em style={{ fontStyle: 'normal', color: '#10b981' }}>已记录 {formatInt(transfers.count)} 笔</em>
             </span>
             <Coins size={15} color="#f59e0b" />
           </strong>
           <span>
-            合计 {formatInt(report.transferSummary.totalGold)} 星币 · 未到店 {report.transferSummary.missedCount} 轮
+            合计 {formatInt(transfers.total)} 星币 · 未到店 {opportunityCounts.missed}
           </span>
         </button>
 
@@ -183,9 +188,7 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
             <span>逐轮经济</span>
             <TrendingUp size={15} color="#3b82f6" />
           </strong>
-          <span>
-            团队净经济 {formatInt(netEconomySum)} · 转化 {formatInt(report.players.reduce((a, b) => a + b.starSpend, 0))} 升星
-          </span>
+          <span>{overview.economy}</span>
         </button>
 
         <button
@@ -203,10 +206,16 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
         </button>
       </div>
 
-      <section aria-label="四人战斗总览">
+      <section aria-label={overview.heading}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          <h3 style={{ fontSize: 16, margin: 0 }}>{overview.heading}</h3>
+          {overview.summary && <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{overview.summary}</span>}
+        </div>
         <div className="replay-combat-grid">
           {report.players.map((p, idx) => {
             const color = playerSeatColor(p, idx + 1);
+            const rank = individualRank(report, p);
+            const boss = bossContribution(p.bossDamage, overview.bossTotal);
             return (
               <article key={p.id} className="replay-player-card">
                 <div className="replay-player-stripe" style={{ background: color }} />
@@ -222,21 +231,43 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
                       <span style={{ fontSize: 12, fontWeight: 700, color }}>{p.label}</span>
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      Lv.{p.level} · {p.nick}
+                      {rank != null && <strong style={{ color }}>第 {rank} 名 · </strong>}
+                      {p.level != null && <>Lv.{p.level} · </>}{p.nick}
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <div className="replay-big-metric">{formatInt(p.totalDamage)}</div>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    输出伤害 · 有效 {formatInt(p.realDamage)}
-                  </div>
+                  {overview.cooperative ? (
+                    <div className="replay-mini-stats">
+                      {contributionStats(p).map(stat => (
+                        <div key={stat.label}>
+                          <span>{stat.label}</span>
+                          <strong>{stat.value}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  ) : <div className="replay-big-metric">{formatInt(p.totalDamage)}</div>}
                   <div className="replay-damage-breakdown" style={{ marginTop: 6 }}>
-                    <span>任务怪 {formatInt(p.taskMonsterDamage)}</span>
-                    <span>· Boss {formatInt(p.bossDamage)}</span>
-                    {p.finalKillBoss && <span className="replay-badge gold">最终击杀 Boss</span>}
+                    <span>
+                      {!overview.cooperative && '输出伤害 · '}有效伤害 {formatInt(p.realDamage)}
+                      {overview.mode === 'pvp' && <> · 净经济 {formatSignedInt(p.netEconomy)}</>}
+                    </span>
+                    {(overview.mode !== 'pvp' || p.taskMonsterDamage > 0) && <span>任务怪 {formatInt(p.taskMonsterDamage)}</span>}
+                    {!boss && (overview.mode !== 'pvp' || p.bossDamage > 0) && <span>Boss {formatBossDamage(p.bossDamage)}</span>}
+                    {p === finisher && <span className="replay-badge gold">Boss 最后一击</span>}
                   </div>
+                  {boss && (
+                    <div className="replay-boss-share" title={`个人 ${formatInt(p.bossDamage)} 点 / 全队 ${formatInt(overview.bossTotal)} 点`}>
+                      <div>
+                        <span>BOSS 伤害贡献</span>
+                        <span>{formatInt(p.bossDamage)} 点 <strong>{boss.label}</strong></span>
+                      </div>
+                      <div className="replay-boss-track" aria-hidden="true">
+                        <span style={{ width: boss.percent + '%', backgroundColor: color }} />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="replay-mini-stats">
@@ -249,27 +280,12 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
                     <strong>{formatInt(p.totalDie)}</strong>
                   </div>
                   <div>
-                    <span>治疗</span>
-                    <strong>{formatInt(p.treatmentScore)}</strong>
+                    <span>{overview.cooperative ? '收到星币' : '结算治疗'}</span>
+                    <strong>{formatInt(overview.cooperative ? p.transferIn : p.treatmentScore)}</strong>
                   </div>
                 </div>
 
-                {p.relics.length > 0 && (
-                  <div className="replay-card-chip-list">
-                    {p.relics.slice(0, 6).map((relic) => (
-                      <span
-                        key={relic.id}
-                        className="replay-hand-pill"
-                        title={relic.desc || relic.description || relic.name}
-                      >
-                        {relic.name}
-                      </span>
-                    ))}
-                    {p.relics.length > 6 && (
-                      <span className="replay-hand-pill">+{p.relics.length - 6}</span>
-                    )}
-                  </div>
-                )}
+                <ReplayHeldChips key={report.replayId} relics={p.relics} seat={p.label} />
               </article>
             );
           })}
@@ -279,12 +295,16 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
       <section id="replay-transfers-section" className="panel" style={{ display: 'grid', gap: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
           <div>
-            <h3 style={{ fontSize: 17, margin: 0 }}>转账明细</h3>
+            <h3 style={{ fontSize: 17, margin: 0 }}>{overview.transfers}</h3>
             <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-              实际转账与转账机会，点击记录回看 · 共 <strong>{report.transferSummary.count}</strong> 笔 · 合计{' '}
-              <strong>{formatInt(report.transferSummary.totalGold)}</strong> 星币 · 可到店但未去{' '}
-              <strong>{report.transferSummary.missedCount}</strong> 轮
+              点击记录回看 · 明细共 <strong>{formatInt(transfers.count)}</strong> 笔 · 合计{' '}
+              <strong>{formatInt(transfers.total)}</strong> 星币 · 可到店但未去{' '}
+              <strong>{opportunityCounts.missed}</strong>
+              {transfers.omitted > 0 && <> · 另有 {transfers.omitted} 条记录无法核实，未计入实际转账</>}
+              {transfers.duplicates && <> · 已合并 {transfers.duplicates} 条重复记录</>}
             </p>
+            {summaryNotice && <p className="replay-transfer-hint">{summaryNotice}</p>}
+            {opportunityCounts.incomplete && <p className="replay-transfer-hint">部分到店记录缺失或相互矛盾，机会统计仅列可核实的明细。</p>}
           </div>
           <div className="replay-pill-tabs">
             <button
@@ -292,24 +312,31 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
               className={`replay-pill-tab${transferView === 'actual' ? ' active' : ''}`}
               onClick={() => setTransferView('actual')}
             >
-              实际转账 {report.transfers.length} 笔
+              实际转账 {transfers.rows.length} 笔
             </button>
             <button
               type="button"
               className={`replay-pill-tab${transferView === 'opportunities' ? ' active' : ''}`}
               onClick={() => setTransferView('opportunities')}
             >
-              转账机会 {report.transferSummary.opportunityCount} 轮
+              转账机会 {opportunityCounts.total}
             </button>
           </div>
         </div>
 
+        {roles.size > 0 && (
+          <p className="replay-transfer-hint">
+            根据筹码倾向、角色技能和本局表现推测分工，仅供参考。点开定位可查看依据。
+          </p>
+        )}
         <div className="replay-combat-grid">
           {report.players.map((p, idx) => {
             const color = playerSeatColor(p, idx + 1);
+            const role = roles.get(p.id);
             return (
               <div
                 key={`pre6-${p.id}`}
+                className="replay-transfer-player"
                 style={{
                   border: '1px solid var(--border-color)',
                   borderRadius: 11,
@@ -326,23 +353,58 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
                   转出 {formatInt(p.transferOut)} · 收到 {formatInt(p.transferIn)}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>前6轮转账意愿</span>
-                  <strong style={{ fontSize: 20 }}>{formatPercent(p.pre6Willingness)}</strong>
+                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>前 6 轮代付率</span>
+                  <strong style={{ fontSize: 20 }}>{formatPre6Rate(p, report.meta.rounds)}</strong>
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  {p.pre6PayCount} 轮代付 / {p.pre6OppCount} 轮机会
+                  {formatPre6Counts(p, report.meta.rounds)}
                 </div>
-                <div style={{ fontSize: 11.5, color: p.missedShopRounds.length > 0 ? '#d97706' : 'var(--text-muted)' }}>
-                  可到店但未去：{p.missedShopRounds.length > 0 ? p.missedShopRounds.map((r) => `第 ${r} 轮`).join('、') : '无'}
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  可到店但未去 · {p.missedShopRounds.length > 0 ? p.missedShopRounds.map((r) => `第 ${r} 轮`).join('、') : '无'}
                 </div>
+                {role && (
+                  <details className="replay-transfer-role">
+                    <summary>{role.label !== '定位待定' && '推测定位 · '}<strong>{role.label}</strong></summary>
+                    {role.reason}
+                    {role.weights && (
+                      <div className="replay-role-weights" aria-label="角色筹码倾向分">
+                        <span>攻击 {role.weights.attack}</span>
+                        <span>卡牌 {role.weights.card}</span>
+                        <span>辅助 {role.weights.support}</span>
+                        <span>坦克 {role.weights.tank}</span>
+                      </div>
+                    )}
+                  </details>
+                )}
               </div>
             );
           })}
         </div>
 
         <p style={{ fontSize: 11.5, color: 'var(--text-muted)', margin: 0 }}>
-          前6轮转账意愿 = 进店代付轮数 ÷ 转账机会轮数。进店或持有星币且按掷骰可到达商店但未经过商店，分别计入对应统计。
+          全局机会按人次统计，同一轮可有多人获得机会。个人前 6 轮代付率按代付轮数除以机会轮数计算。持有星币且按掷骰可到达商店的轮次也会计入机会。
         </p>
+
+        {transferView === 'actual' && incompletePayments && (
+          <p className="replay-transfer-hint">部分转账记录缺失或与回放无法核对。</p>
+        )}
+        {transferView === 'actual' && best?.funding && (
+          <div className="replay-funding">
+            <div>
+              <strong><Sparkles size={15} aria-hidden="true" /> 全局升星支援 · {replayActor(best.from, report.players)}</strong>
+              <p className="replay-transfer-hint">{best.funding.detail}</p>
+            </div>
+            <div className="replay-funding-jumps">
+              {Array.from(best.funding.items, ([t, { play, stars, round }]) => (
+                <button key={play.target.position} type="button" className="btn btn-sm"
+                  title={`回看第 ${play.target.position + 1} 步的代付 · ${replayActor(play.to, report.players)} 在第 ${round} 轮升到 ${stars} 星`}
+                  onClick={() => onJumpToStep(play.target.position)}>
+                  第 {t.round} 轮 · 第 {play.target.position + 1} 步 <ArrowUpRight size={13} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <label style={{ fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -353,10 +415,8 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
               onChange={(e) => setTransferPlayerFilter(e.target.value)}
             >
               <option value="all">全部玩家</option>
-              {report.players.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label} {heroDisplayName(p)}
-                </option>
+              {Array.from(participants, ([id, player]) => (
+                <option key={id} value={id}>{player.name}</option>
               ))}
             </select>
           </label>
@@ -384,35 +444,46 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
             </div>
           ) : (
             <div className="replay-transfer-list">
-              {filteredTransfers.map((t) => {
-                const fromPlayer = report.players.find((p) => p.id === t.fromPid);
-                const toPlayer = report.players.find((p) => p.id === t.toPid);
+              {filteredTransfers.map((t, idx) => {
+                const from = participants.get(t.fromPid);
+                const to = participants.get(t.toPid);
+                const target = targets.get(t);
+                const review = reviews.get(t);
+                const featured = best?.funding ? best.funding.items.has(t) : best?.event === t;
                 return (
-                  <div key={`${t.index}-${t.stepIndex}`} className="replay-transfer-row">
+                  <div key={`${t.index}-${t.stepIndex}-${idx}`} className={`replay-transfer-row${featured ? ' is-featured' : ''}`}>
                     <div>
                       <strong style={{ display: 'block' }}>第 {t.round} 轮</strong>
                       <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{t.source}</span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span style={{ fontWeight: 700, color: playerSeatColor(fromPlayer, 1) }}>
-                        {t.fromLabel} {t.fromName}
+                      <span style={{ fontWeight: 700, color: from?.color }}>
+                        {from?.name ?? '未列名玩家'}
                       </span>
                       <span style={{ color: 'var(--text-muted)' }}>→</span>
-                      <span style={{ fontWeight: 700, color: playerSeatColor(toPlayer, 2) }}>
-                        {t.toLabel} {t.toName}
+                      <span style={{ fontWeight: 700, color: to?.color }}>
+                        {to?.name ?? '未列名玩家'}
                       </span>
                     </div>
                     <strong style={{ color: '#d97706', fontSize: 15 }}>
                       {t.amount} <small style={{ fontWeight: 500 }}>星币</small>
                     </strong>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => onJumpToStep(t.stepIndex)}
-                    >
-                      <span>回看</span>
-                      <ArrowUpRight size={13} />
-                    </button>
+                    {target ? (
+                      <button type="button" className="btn btn-sm" onClick={() => onJumpToStep(target.position)}>
+                        <span>{target.precision === 'step' ? '回看' : '查看本轮'}</span>
+                        <ArrowUpRight size={13} />
+                      </button>
+                    ) : <span />}
+                    {review && (
+                      <div className={`replay-transfer-review${review.positive ? ' is-positive' : ''}`}>
+                        {featured && (
+                          <span className="replay-badge">
+                            <Sparkles size={12} aria-hidden="true" /> {best?.funding ? '支援片段' : '本局精选'}
+                          </span>
+                        )}
+                        <strong>{review.title}</strong>{' '}{review.reason}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -425,35 +496,31 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
         ) : (
           <div className="replay-transfer-list">
             {filteredOpportunities.map((o, idx) => {
-              const stepTarget = report.steps.find((s) => s.round === o.round && s.actorPid === o.pid)?.index;
+              const target = targets.get(o);
               return (
                 <div key={`${o.round}-${o.pid}-${idx}`} className="replay-transfer-row">
                   <div>
                     <strong style={{ display: 'block' }}>第 {o.round} 轮</strong>
                     <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      骰 {o.roll} · 携 {o.gold} 星币
+                      {o.isRemote ? '远程商店' : '骰 ' + formatInt(o.roll)} · 携 {formatInt(o.gold)} 星币
                     </span>
                   </div>
                   <div>
                     <strong>
-                      {o.playerLabel} {o.playerName}
+                      {participants.get(o.pid)?.name ?? '未列名玩家'}
                     </strong>
                     <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
                       可达商店格：{o.reachableShops.length > 0 ? o.reachableShops.join(', ') : o.isRemote ? '远程' : '无'}
                     </div>
                   </div>
                   <div>
-                    <span
-                      className={`replay-badge ${
-                        o.paid ? 'ok' : o.missedShop ? 'danger' : 'info'
-                      }`}
-                    >
-                      {o.paid ? '已代付' : o.missedShop ? '可到店但未去' : o.openedShop ? '进店未代付' : '未代付'}
+                    <span className={`replay-badge ${o.paid && !o.missedShop ? 'ok' : 'info'}`}>
+                      {opportunityStatus(o)}
                     </span>
                   </div>
-                  {stepTarget != null ? (
-                    <button type="button" className="btn btn-sm" onClick={() => onJumpToStep(stepTarget)}>
-                      <span>回看</span>
+                  {target ? (
+                    <button type="button" className="btn btn-sm" onClick={() => onJumpToStep(target.position)}>
+                      <span>{target.precision === 'step' ? '回看' : '查看本轮'}</span>
                       <ArrowUpRight size={13} />
                     </button>
                   ) : (
@@ -466,71 +533,66 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
         )}
       </section>
 
-      <section className="panel" style={{ display: 'grid', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <ListChecks size={17} color="#10b981" />
-          <h3 style={{ fontSize: 17, margin: 0 }}>地图任务与任务怪伤害</h3>
-        </div>
-        {report.missions.length === 0 ? (
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>本局未记录到地图任务事件。</p>
-        ) : (
-          <div style={{ display: 'grid', gap: 10 }}>
-            {report.missions.map((m, idx) => {
-              const pct = m.total > 0 ? Math.min(100, Math.round((m.progress / m.total) * 100)) : 0;
-              return (
-                <div
-                  key={`${m.id}-${idx}`}
-                  style={{
-                    border: '1px solid var(--border-color)',
-                    borderRadius: 11,
-                    padding: '12px 14px',
-                    background: 'var(--bg-input)',
-                    display: 'grid',
-                    gap: 8,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <strong style={{ fontSize: 14 }}>{m.title}</strong>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>
-                        第 {m.appearedRound} 轮出现 · {m.completedRound ? `第 ${m.completedRound} 轮完成` : '未完成'}
-                      </span>
-                      <span className={`replay-badge ${m.completedRound ? 'ok' : 'info'}`}>
-                        {m.progress}/{m.total} ({pct}%)
-                      </span>
-                    </div>
-                  </div>
-                  <div style={{ height: 6, borderRadius: 999, background: 'var(--border-color)', overflow: 'hidden' }}>
-                    <div
-                      style={{
-                        height: '100%',
-                        width: `${pct}%`,
-                        background: m.completedRound ? '#10b981' : '#3b82f6',
-                      }}
-                    />
-                  </div>
-                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12 }}>
-                    {report.players.map((p) => {
-                      const val = m.damageByPlayer?.[p.id];
-                      return (
-                        <span key={p.id} style={{ color: 'var(--text-secondary)' }}>
-                          <strong style={{ color: playerSeatColor(p) }}>{p.label}</strong> {heroDisplayName(p)}：
-                          <strong>{val == null ? '—' : formatInt(val)}</strong>
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
+      {(overview.mode !== 'pvp' || missions.length > 0) && (
+        <section className="panel" style={{ display: 'grid', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ListChecks size={17} color="#10b981" />
+            <h3 style={{ fontSize: 17, margin: 0 }}>{overview.cooperative && complete ? '团队任务与伤害贡献' : '地图任务与任务怪伤害'}</h3>
           </div>
-        )}
-      </section>
+          {missions.length === 0 ? (
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>本局未记录到地图任务事件。</p>
+          ) : (
+            <div style={{ display: 'grid', gap: 10 }}>
+              {missions.map((m, idx) => {
+                const { status, completed, percent } = missionProgress(m, report.meta.rounds);
+                return (
+                  <div
+                    key={`${m.id}-${idx}`}
+                    style={{
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 11,
+                      padding: '12px 14px',
+                      background: 'var(--bg-input)',
+                      display: 'grid',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 14 }}>{m.title}</strong>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
+                        <span style={{ color: 'var(--text-secondary)' }}>{status}</span>
+                        <span className={`replay-badge ${completed ? 'ok' : 'info'}`}>
+                          {completed && percent == null ? '已完成' : <>{formatInt(m.progress)}/{formatInt(m.total)}{percent != null && ` (${percent}%)`}</>}
+                        </span>
+                      </div>
+                    </div>
+                    {percent != null && (
+                      <div style={{ height: 6, borderRadius: 999, background: 'var(--border-color)', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${percent}%`, background: completed ? '#10b981' : '#3b82f6' }} />
+                      </div>
+                    )}
+                    {report.players.some(p => m.damageByPlayer?.[p.id] != null) && (
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12 }}>
+                        {report.players.map(p => (
+                          <span key={p.id} style={{ color: 'var(--text-secondary)' }}>
+                            <strong style={{ color: playerSeatColor(p) }}>{p.label}</strong> {heroDisplayName(p)} · 伤害{' '}
+                            <strong>{formatInt(m.damageByPlayer?.[p.id])}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="replay-trends-grid">
         <section className="panel" style={{ display: 'grid', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <h3 style={{ fontSize: 17, margin: 0 }}>逐轮走势</h3>
+            <h3 style={{ fontSize: 17, margin: 0 }}>逐轮走势 · 累计值</h3>
             <div className="replay-pill-tabs">
               {TREND_METRICS.map((opt) => (
                 <button
@@ -550,14 +612,27 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
         <section className="panel" style={{ display: 'grid', gap: 10, alignContent: 'start' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Sparkles size={16} color="#10b981" />
-            <h3 style={{ fontSize: 17, margin: 0 }}>本局观察</h3>
+            <h3 style={{ fontSize: 17, margin: 0 }}>{overview.analysis}</h3>
           </div>
-          {report.highlights.length === 0 ? (
+          {observations.length === 0 ? (
             <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>暂无自动摘要。</p>
+          ) : overview.cooperative && complete ? (
+            <ul className="replay-coop-review">
+              {observations.map(item => {
+                const Icon = reviewIcons[item.kind];
+                return <li key={item.kind} className={'is-' + item.kind}>
+                  <span className="replay-review-icon"><Icon size={16} aria-hidden="true" /></span>
+                  <div>
+                    <strong>{item.heading}</strong>
+                    {item.detail && <p>{item.detail}</p>}
+                  </div>
+                </li>;
+              })}
+            </ul>
           ) : (
             <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 8, fontSize: 13, lineHeight: 1.6 }}>
-              {report.highlights.map((h, i) => (
-                <li key={i}>{h}</li>
+              {observations.map((h, i) => (
+                <li key={i}>{reviewText(h)}</li>
               ))}
             </ul>
           )}
@@ -569,17 +644,20 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
           <div>
             <h3 style={{ fontSize: 17, margin: 0 }}>逐轮经济统计</h3>
             <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-              打怪 +{formatInt(economyTotals.monster)} · 代付收入 {formatSignedInt(economyTotals.transfer)} · 筹码 +{formatInt(economyTotals.chip)} ·
-              其他 +{formatInt(economyTotals.other)} · 流出 -{formatInt(economyTotals.out)}
+              {!complete && '已记录成员 · '}开局星币 {totals.opening} · 正式轮净经济 {totals.net}
+              {totals.coverage && '（' + totals.coverage + '）'}
+              <br />
+              打怪 {totals.monster} · 转账收入 {totals.transfer} · 筹码 {totals.chip} ·
+              其他 {totals.other} · 流出 {totals.out}
             </p>
           </div>
         </div>
-        <RoundEconomySvg report={report} />
+        <RoundEconomySvg report={report} rows={totals.rows} />
       </section>
 
       <section className="panel" style={{ display: 'grid', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <h3 style={{ fontSize: 17, margin: 0 }}>推进与经济汇总</h3>
+          <h3 style={{ fontSize: 17, margin: 0 }}>{overview.ledger}</h3>
           <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>点击表头可排序 · 正负经济已标明符号</span>
         </div>
         <div className="replay-table-wrap">
@@ -625,7 +703,7 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
                 </th>
                 <th className="num">
                   <button type="button" className="replay-sort-btn" onClick={() => toggleEcoSort('pre6Willingness')}>
-                    前6轮意愿 <span>{ecoArrow('pre6Willingness')}</span>
+                    前 6 轮代付率 <span>{ecoArrow('pre6Willingness')}</span>
                   </button>
                 </th>
               </tr>
@@ -639,9 +717,6 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <strong>{heroDisplayName(p)}</strong>
-                      {topDamage > 0 && p.totalDamage === topDamage && (
-                        <span className="replay-badge gold">MVP 输出</span>
-                      )}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{p.nick}</div>
                   </td>
@@ -661,7 +736,7 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
                   </td>
                   <td className="num">{formatRatio(p.conversionRatio)}</td>
                   <td className="num">{formatInt(p.movePoint)}</td>
-                  <td className="num">{formatPercent(p.pre6Willingness)}</td>
+                  <td className="num">{formatPre6Rate(p, report.meta.rounds)}</td>
                 </tr>
               ))}
             </tbody>
@@ -705,12 +780,54 @@ const ReplayPlayerLegend: React.FC<{
   </div>
 );
 
+function useRoundInspection() {
+  const stage = React.useRef<HTMLDivElement>(null);
+  const scroller = React.useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState<{ index: number; style: React.CSSProperties; scrollLeft: number } | null>(null);
+  const clear = () => setActive(null);
+  const hit = (index: number) => {
+    const show = (event: React.PointerEvent<SVGRectElement>) => {
+      if (!stage.current || !scroller.current) return;
+      const style = chartTooltipPosition(stage.current.getBoundingClientRect(), event.currentTarget.getBoundingClientRect());
+      setActive({ index, style, scrollLeft: scroller.current.scrollLeft });
+    };
+    // Touch can synthesize mouse enter followed by a click. Handle only the
+    // original pointer so the initial tap does not immediately hide the tip.
+    return {
+      onPointerEnter(event: React.PointerEvent<SVGRectElement>) {
+        if (event.pointerType === 'mouse') show(event);
+      },
+      onPointerDown(event: React.PointerEvent<SVGRectElement>) {
+        if (event.pointerType === 'mouse') return;
+        if (active?.index === index) clear();
+        else show(event);
+      },
+    };
+  };
+  const stageProps = {
+    ref: stage,
+    onPointerLeave(event: React.PointerEvent<HTMLDivElement>) {
+      if (event.pointerType === 'mouse') clear();
+    },
+  };
+  const scrollProps = {
+    ref: scroller,
+    onScroll(event: React.UIEvent<HTMLDivElement>) {
+      // A scroll notification can arrive after a tap at the new position.
+      const { scrollLeft } = event.currentTarget;
+      setActive(prev => prev?.scrollLeft === scrollLeft ? prev : null);
+    },
+  };
+  return { hoveredIdx: active?.index, style: active?.style, stageProps, hit, scrollProps };
+}
+
 const RoundTrendsSvg: React.FC<{ report: ReplayAnalysisReport; metric: TrendMetric }> = ({
   report,
   metric,
 }) => {
   const rows = report.roundTrends || [];
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const gains = useMemo(() => trendGains(rows, report.players, metric), [rows, report.players, metric]);
+  const { hoveredIdx, style, stageProps, hit, scrollProps } = useRoundInspection();
   const [focusedPid, setFocusedPid] = useState<string | null>(null);
 
   if (rows.length === 0) {
@@ -720,15 +837,14 @@ const RoundTrendsSvg: React.FC<{ report: ReplayAnalysisReport; metric: TrendMetr
   let maxVal = 1;
   for (const r of rows) {
     for (const p of report.players) {
-      const val = r.players?.[p.id]?.[metric] ?? 0;
-      if (val > maxVal) maxVal = val;
+      const val = trendCounter(r, p, metric);
+      if (val != null && val > maxVal) maxVal = val;
     }
   }
 
-  const w = 680;
+  const { width: w, minWidth, left: padL, right: padR } =
+    roundChartLayout(rows.length, rows[rows.length - 1].round);
   const h = 236;
-  const padL = 44;
-  const padR = 18;
   const padT = 18;
   const padB = 30;
   const innerW = w - padL - padR;
@@ -747,9 +863,10 @@ const RoundTrendsSvg: React.FC<{ report: ReplayAnalysisReport; metric: TrendMetr
   });
 
   return (
-    <div style={{ display: 'grid', gap: 10 }}>
-      <div className="replay-chart-stage" onMouseLeave={() => setHoveredIdx(null)}>
-        <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
+    <div className="replay-round-chart">
+      <div className="replay-chart-stage" {...stageProps}>
+        <div className="replay-chart-scroll" {...scrollProps}>
+        <svg viewBox={`0 0 ${w} ${h}`} style={{ minWidth }}>
           {[0, 0.25, 0.5, 0.75, 1].map((t) => {
             const y = padT + innerH * (1 - t);
             return (
@@ -791,31 +908,30 @@ const RoundTrendsSvg: React.FC<{ report: ReplayAnalysisReport; metric: TrendMetr
           {orderedPlayers.map((p) => {
             const color = playerSeatColor(p);
             const dimmed = focusedPid !== null && focusedPid !== p.id;
-            const pts = rows.map((r, i) => {
-              const v = r.players?.[p.id]?.[metric] ?? 0;
-              return { x: xFor(i), y: yFor(v), v, round: r.round };
+            const pts = rows.flatMap((r, i) => {
+              const v = trendCounter(r, p, metric);
+              return v == null ? [] : [{ x: xFor(i), y: yFor(v), idx: i, round: r.round }];
             });
-            const poly = pts.map((pt) => `${pt.x},${pt.y}`).join(' ');
             return (
               <g key={p.id} style={{ opacity: dimmed ? 0.18 : 1, transition: 'opacity 0.18s ease' }}>
-                <polyline
+                <path
                   className="replay-trend-line"
                   fill="none"
                   stroke={color}
                   strokeWidth={focusedPid === p.id ? '3.1' : '2.4'}
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  points={poly}
+                  d={trendPath(pts)}
                 />
-                {pts.map((pt, idx) => (
+                {pts.map(pt => (
                   <circle
                     key={`${p.id}-${pt.round}`}
                     cx={pt.x}
                     cy={pt.y}
-                    r={hoveredIdx === idx ? '5.2' : focusedPid === p.id ? '4.1' : '3.3'}
+                    r={hoveredIdx === pt.idx ? '5.2' : focusedPid === p.id ? '4.1' : '3.3'}
                     fill={color}
                     stroke="#ffffff"
-                    strokeWidth={hoveredIdx === idx ? '1.5' : '0.8'}
+                    strokeWidth={hoveredIdx === pt.idx ? '1.5' : '0.8'}
                   />
                 ))}
               </g>
@@ -835,30 +951,25 @@ const RoundTrendsSvg: React.FC<{ report: ReplayAnalysisReport; metric: TrendMetr
                 height={innerH + 18}
                 fill="transparent"
                 style={{ cursor: 'crosshair' }}
-                onMouseEnter={() => setHoveredIdx(i)}
-                onClick={() => setHoveredIdx((prev) => (prev === i ? null : i))}
+                {...hit(i)}
               />
             );
           })}
         </svg>
+        </div>
 
         {activeRow && (
-          <div
-            className="replay-chart-tooltip"
-            style={{
-              left: `${Math.min(72, Math.max(8, (activeX / w) * 100))}%`,
-            }}
-          >
-            <strong>第 {activeRow.round} 轮 · {TREND_METRICS.find((m) => m.key === metric)?.label}</strong>
+          <div className="replay-chart-tooltip" style={style}>
+            <strong>截至第 {activeRow.round} 轮 · {TREND_METRICS.find((m) => m.key === metric)?.label}</strong>
             {(focusedPid ? report.players.filter((p) => p.id === focusedPid) : [...report.players])
-              .sort((a, b) => (activeRow.players?.[b.id]?.[metric] ?? 0) - (activeRow.players?.[a.id]?.[metric] ?? 0))
+              .sort((a, b) => (trendCounter(activeRow, b, metric) ?? -1) - (trendCounter(activeRow, a, metric) ?? -1))
               .map((p) => (
                 <div key={p.id} className="replay-chart-tooltip-row">
                   <span>
                     <i style={{ background: playerSeatColor(p) }} />
                     {p.label} {heroDisplayName(p)}
                   </span>
-                  <strong>{formatInt(activeRow.players?.[p.id]?.[metric] ?? 0)}</strong>
+                  <strong>{trendReading(trendCounter(activeRow, p, metric), gains.get(p.id)?.get(activeRow.round))}</strong>
                 </div>
               ))}
           </div>
@@ -870,9 +981,8 @@ const RoundTrendsSvg: React.FC<{ report: ReplayAnalysisReport; metric: TrendMetr
   );
 };
 
-const RoundEconomySvg: React.FC<{ report: ReplayAnalysisReport }> = ({ report }) => {
-  const rows = report.roundEconomy || [];
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+const RoundEconomySvg: React.FC<{ report: ReplayAnalysisReport; rows: ReplayAnalysisReport['roundEconomy'] }> = ({ report, rows }) => {
+  const { hoveredIdx, style, stageProps, hit, scrollProps } = useRoundInspection();
   const [focusedPid, setFocusedPid] = useState<string | null>(null);
 
   if (rows.length === 0) {
@@ -883,31 +993,28 @@ const RoundEconomySvg: React.FC<{ report: ReplayAnalysisReport }> = ({ report })
   let minNet = 0;
   for (const r of rows) {
     for (const p of report.players) {
-      const v = r.players?.[p.id]?.net ?? 0;
+      const v = economyNet(r.players?.[p.id]?.net);
+      if (v == null) continue;
       if (v > maxNet) maxNet = v;
       if (v < minNet) minNet = v;
     }
   }
   const span = Math.max(1, maxNet - minNet);
 
-  const w = 880;
+  const { width: w, minWidth, left: padL, right: padR, group: groupW, bar: barW, gap, barsWidth } =
+    roundChartLayout(rows.length, rows[rows.length - 1].round, report.players.length);
   const h = 238;
-  const padL = 44;
-  const padR = 16;
   const padT = 18;
   const padB = 30;
-  const innerW = w - padL - padR;
   const innerH = h - padT - padB;
   const zeroY = padT + (maxNet / span) * innerH;
-  const groupW = innerW / rows.length;
-  const barW = Math.max(4, Math.min(16, (groupW * 0.78) / Math.max(1, report.players.length)));
   const activeRow = hoveredIdx != null ? rows[hoveredIdx] : null;
-  const activeCx = hoveredIdx != null ? padL + hoveredIdx * groupW + groupW / 2 : 0;
 
   return (
-    <div style={{ display: 'grid', gap: 10 }}>
-      <div className="replay-chart-stage" style={{ overflowX: 'auto' }} onMouseLeave={() => setHoveredIdx(null)}>
-        <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', minWidth: 520, height: 'auto', display: 'block' }}>
+    <div className="replay-round-chart">
+      <div className="replay-chart-stage" {...stageProps}>
+        <div className="replay-chart-scroll" {...scrollProps}>
+        <svg viewBox={`0 0 ${w} ${h}`} style={{ minWidth }}>
           <line x1={padL} y1={zeroY} x2={w - padR} y2={zeroY} stroke="var(--text-muted)" strokeWidth="1" />
           <text x={padL - 6} y={padT + 8} textAnchor="end" fontSize="10" fill="var(--text-muted)">
             +{Math.round(maxNet)}
@@ -936,13 +1043,13 @@ const RoundEconomySvg: React.FC<{ report: ReplayAnalysisReport }> = ({ report })
 
           {rows.map((r, ri) => {
             const cx = padL + ri * groupW + groupW / 2;
-            const totalBarsW = report.players.length * barW + (report.players.length - 1) * 2;
-            const startX = cx - totalBarsW / 2;
+            const startX = cx - barsWidth / 2;
             return (
               <g key={r.round}>
                 {report.players.map((p, pi) => {
                   const st = r.players?.[p.id];
-                  const net = st?.net ?? 0;
+                  const net = economyNet(st?.net);
+                  if (net == null) return null;
                   const yVal = padT + ((maxNet - net) / span) * innerH;
                   const y = Math.min(zeroY, yVal);
                   const bh = Math.max(2, Math.abs(zeroY - yVal));
@@ -951,7 +1058,7 @@ const RoundEconomySvg: React.FC<{ report: ReplayAnalysisReport }> = ({ report })
                     <rect
                       key={`${r.round}-${p.id}`}
                       className="replay-eco-bar"
-                      x={startX + pi * (barW + 2)}
+                      x={startX + pi * (barW + gap)}
                       y={y}
                       width={barW}
                       height={bh}
@@ -979,32 +1086,27 @@ const RoundEconomySvg: React.FC<{ report: ReplayAnalysisReport }> = ({ report })
                   height={innerH + 18}
                   fill="transparent"
                   style={{ cursor: 'crosshair' }}
-                  onMouseEnter={() => setHoveredIdx(ri)}
-                  onClick={() => setHoveredIdx((prev) => (prev === ri ? null : ri))}
+                  {...hit(ri)}
                 />
               </g>
             );
           })}
         </svg>
+        </div>
 
         {activeRow && (
-          <div
-            className="replay-chart-tooltip"
-            style={{
-              left: `${Math.min(72, Math.max(8, (activeCx / w) * 100))}%`,
-            }}
-          >
+          <div className="replay-chart-tooltip" style={style}>
             <strong>{activeRow.label || `第 ${activeRow.round} 轮`} · 净经济</strong>
             {(focusedPid ? report.players.filter((p) => p.id === focusedPid) : report.players).map((p) => {
               const st = activeRow.players?.[p.id];
-              const net = st?.net ?? 0;
+              const net = economyNet(st?.net);
               return (
                 <div key={p.id} className="replay-chart-tooltip-row">
                   <span>
                     <i style={{ background: playerSeatColor(p) }} />
                     {p.label} {heroDisplayName(p)}
                   </span>
-                  <strong className={net > 0 ? 'eco-pos' : net < 0 ? 'eco-neg' : undefined}>
+                  <strong className={net == null ? undefined : net > 0 ? 'eco-pos' : net < 0 ? 'eco-neg' : undefined}>
                     {formatSignedInt(net)}
                   </strong>
                 </div>

@@ -1,24 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowUpRight, Download, FileCode2, FileJson, Image as ImageIcon, Printer } from 'lucide-react';
 import type { ReplayAnalysisReport } from '../../../shared/webCloudClient';
+import { replayMissions } from '../../../shared/replayEvidence';
+import { bossFinisher, formatBossDamage, missionProgress } from './replayOverview';
+import { replayEventTargets } from './replayNavigation';
+import { chipPlayerName, chipPoolLabel, chosenChip, heldChipNames, replayChipIcon } from './replayChipIcons';
 import {
-  chipQualityTone,
+  buildStandaloneHtmlReport, formatPre6Rate, individualRank, posterPages, pre6Rate, renderChipPoster,
+  reportObservations, rerollSummary, rerollText,
+} from './replayExports';
+import {
+  bossDamageValue,
   formatDuration,
   formatInt,
-  formatPercent,
   formatSignedInt,
   heroDisplayName,
-  lookupChip,
+  isCooperativeReplay,
   playerSeatColor,
+  reportBossTotal,
+  replayOutcome,
+  replayReportPerspective,
+  replayRoundLabel,
 } from './replayShared';
-
-function escapeHtml(text: unknown): string {
-  return String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 function triggerDownload(filename: string, content: BlobPart, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -32,118 +35,61 @@ function triggerDownload(filename: string, content: BlobPart, mime: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function downloadChipPosterPng(report: ReplayAnalysisReport) {
-  const width = 1080;
-  const rows = Math.max(1, report.chipEvents.length);
-  const height = Math.max(520, 260 + report.players.length * 90 + Math.min(24, rows) * 44);
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+function ChipPosterExport({ report, compact = false }: { report: ReplayAnalysisReport; compact?: boolean }) {
+  const pages = useMemo(() => posterPages(report), [report]);
+  const [page, setPage] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, width, height);
+  async function download() {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const image = await renderChipPoster(report, page);
+      const suffix = pages.length > 1 ? `-${page}-of-${pages.length}` : '';
+      triggerDownload(`xingshu-chips-${report.replayId}${suffix}.png`, image, 'image/png');
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
 
-  ctx.fillStyle = '#10b981';
-  ctx.font = 'bold 16px system-ui, sans-serif';
-  ctx.fillText(`XINGSHU HUB · REPLAY #${report.replayId}`, 44, 48);
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 30px system-ui, sans-serif';
-  ctx.fillText(`${report.meta.mapName} · ${report.meta.difficultyName}`, 44, 88);
-
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '16px system-ui, sans-serif';
-  ctx.fillText(
-    `${report.meta.rounds} 轮 · ${formatDuration(report.meta.durationSec)} · ${report.meta.win ? '通关胜利' : '未能通关'} · ${report.meta.version}`,
-    44,
-    120,
+  return (
+    <div style={{ display: 'grid', alignContent: 'start', gap: 8 }}>
+      {pages.length > 1 && (
+        <label>
+          分页保存{' '}
+          <select className="replay-select" value={page} disabled={busy} onChange={e => setPage(Number(e.target.value))}>
+            {pages.map((part, i) => <option key={i} value={i + 1}>
+              第 {i + 1} / {pages.length} 页 · {part.end > part.start ? `第 ${part.start + 1}–${part.end} 次` : '玩家战绩'}
+            </option>)}
+          </select>
+        </label>
+      )}
+      <button type="button" className={compact ? 'btn btn-sm' : 'panel'}
+        style={compact ? undefined : { textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8 }}
+        disabled={busy} onClick={download}>
+        {compact ? <>
+          <ImageIcon size={14} />
+          <span>{busy ? '正在生成…' : '导出全局筹码长图 (.png)'}</span>
+        </> : <>
+          <strong style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ImageIcon size={16} color="#8b5cf6" />
+            <span>生成筹码总结海报 PNG</span>
+          </strong>
+          <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            1080px 宽长图，含 {report.players.length} 名角色战绩与 {report.chipEvents.length} 次筹码选择。
+          </span>
+          <span className="replay-link-btn">
+            <Download size={13} /> {busy ? '正在生成…' : pages.length > 1 ? `保存第 ${page} 页 .png` : '导出 .png'}
+          </span>
+        </>}
+      </button>
+      {failed && <span role="alert">图片生成失败，请重试或导出 HTML 战报。</span>}
+    </div>
   );
-
-  let y = 160;
-  for (const [idx, p] of report.players.entries()) {
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
-    ctx.fillRect(44, y, width - 88, 72);
-    ctx.fillStyle = playerSeatColor(p, idx + 1);
-    ctx.fillRect(44, y, 6, 72);
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 18px system-ui, sans-serif';
-    ctx.fillText(`${p.label} ${heroDisplayName(p)} · ${p.nick}`, 64, y + 28);
-
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '14px system-ui, sans-serif';
-    const relicsText = p.relics.map((r) => r.name).join(' / ') || '无最终筹码记录';
-    ctx.fillText(
-      `总伤害 ${formatInt(p.totalDamage)} · 净经济 ${formatInt(p.netEconomy)} · 筹码：${relicsText.slice(0, 56)}`,
-      64,
-      y + 54,
-    );
-    y += 84;
-  }
-
-  y += 18;
-  ctx.fillStyle = '#10b981';
-  ctx.font = 'bold 18px system-ui, sans-serif';
-  ctx.fillText(`筹码三选一记录（共 ${report.chipEvents.length} 次）`, 44, y);
-  y += 28;
-
-  for (const ev of report.chipEvents.slice(0, 24)) {
-    const chosen = lookupChip(ev.chosenId, ev.chosen);
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(44, y, width - 88, 34);
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText(`R${ev.round} · ${ev.playerLabel} ${ev.playerName}`, 58, y + 22);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 14px system-ui, sans-serif';
-    ctx.fillText(`选择：${chosen.name}`, 330, y + 22);
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText(`${ev.source} · 刷新 ${ev.rerollCount} 次`, 700, y + 22);
-    y += 42;
-  }
-
-  canvas.toBlob((blob) => {
-    if (!blob) return;
-    triggerDownload(`xingshu-chips-${report.replayId}.png`, blob, 'image/png');
-  }, 'image/png');
-}
-
-function buildStandaloneHtmlReport(report: ReplayAnalysisReport): string {
-  const rowsHtml = report.players
-    .map(
-      (p) => `<tr>
-      <td>${escapeHtml(p.label)}</td>
-      <td>${escapeHtml(heroDisplayName(p))} (${escapeHtml(p.nick)})</td>
-      <td>${formatInt(p.totalDamage)}</td>
-      <td>${formatInt(p.realDamage)}</td>
-      <td>${formatInt(p.bossDamage)}</td>
-      <td>${formatInt(p.killCount)}/${formatInt(p.totalDie)}/${formatInt(p.treatmentScore)}</td>
-      <td>${formatInt(p.netEconomy)}</td>
-      <td>${formatPercent(p.pre6Willingness)}</td>
-    </tr>`,
-    )
-    .join('');
-
-  const chipsHtml = report.chipEvents
-    .map((ev) => {
-      const c = lookupChip(ev.chosenId, ev.chosen);
-      return `<li>R${ev.round} · ${escapeHtml(ev.playerLabel)} ${escapeHtml(ev.playerName)} · <strong>${escapeHtml(c.name)}</strong> (${escapeHtml(ev.source)}，刷新 ${ev.rerollCount} 次)</li>`;
-    })
-    .join('');
-
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>星枢战报 #${escapeHtml(report.replayId)}</title>
-  <style>body{font-family:system-ui,-apple-system,sans-serif;max-width:980px;margin:28px auto;padding:0 18px;color:#0f172a;line-height:1.6}
-  h1,h2{margin:0 0 10px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border:1px solid #cbd5e1;padding:8px 10px;text-align:left;font-size:13px}th{background:#f1f5f9}</style></head>
-  <body><h1>${escapeHtml(report.meta.mapName)} · ${escapeHtml(report.meta.difficultyName)}</h1>
-  <p>对局编号：${escapeHtml(report.replayId)} · ${report.meta.rounds} 轮 · ${escapeHtml(formatDuration(report.meta.durationSec))} · ${report.meta.win ? '胜利' : '失败'} · 版本 ${escapeHtml(report.meta.version)}</p>
-  <h2>玩家汇总</h2>
-  <table><thead><tr><th>席位</th><th>角色 / 玩家</th><th>总伤害</th><th>有效</th><th>Boss伤害</th><th>击倒/倒下/治疗</th><th>净经济</th><th>前6轮意愿</th></tr></thead><tbody>${rowsHtml}</tbody></table>
-  <h2>本局观察</h2><ul>${report.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('') || '<li>无</li>'}</ul>
-  <h2>筹码选择 (${report.chipEvents.length} 次)</h2><ul>${chipsHtml || '<li>无筹码记录</li>'}</ul>
-  </body></html>`;
 }
 
 export const ReplayChipsTab: React.FC<{
@@ -151,16 +97,12 @@ export const ReplayChipsTab: React.FC<{
   onJumpToStep: (stepIndex: number) => void;
 }> = ({ report, onJumpToStep }) => {
   const [playerFilter, setPlayerFilter] = useState<string>('all');
+  const targets = useMemo(() => replayEventTargets(report), [report]);
 
   const events = useMemo(() => {
     if (playerFilter === 'all') return report.chipEvents;
     return report.chipEvents.filter((e) => e.pid === playerFilter);
   }, [report.chipEvents, playerFilter]);
-
-  const totalRerolls = useMemo(
-    () => events.reduce((acc, e) => acc + (e.rerollCount || 0), 0),
-    [events],
-  );
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
@@ -168,7 +110,7 @@ export const ReplayChipsTab: React.FC<{
         <div>
           <h3 style={{ fontSize: 17, margin: 0 }}>筹码选择与刷新记录</h3>
           <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-            共 {events.length} 次选择 · 合计刷新 {totalRerolls} 次
+            共 {events.length} 条记录 · {rerollSummary(events)}
           </p>
         </div>
 
@@ -193,14 +135,7 @@ export const ReplayChipsTab: React.FC<{
             ))}
           </div>
 
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => downloadChipPosterPng(report)}
-          >
-            <ImageIcon size={14} />
-            <span>导出筹码长图 (.png)</span>
-          </button>
+          <ChipPosterExport report={report} compact />
         </div>
       </section>
 
@@ -212,29 +147,27 @@ export const ReplayChipsTab: React.FC<{
         <div style={{ display: 'grid', gap: 12 }}>
           {events.map((ev, idx) => {
             const pMeta = report.players.find((p) => p.id === ev.pid);
-            const chosen = lookupChip(ev.chosenId, ev.chosen);
-            const jumpStep = report.steps.find(
-              (s) => s.round === ev.round && s.actorPid === ev.pid && s.kind === 'chip',
-            )?.index;
+            const chosen = chosenChip(ev);
+            const target = targets.get(ev);
             return (
               <section key={`${ev.round}-${ev.pid}-${ev.order}-${idx}`} className="panel" style={{ display: 'grid', gap: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span className="replay-badge info">第 {ev.round} 轮</span>
                     <strong style={{ color: playerSeatColor(pMeta, 1) }}>
-                      {ev.playerLabel} {ev.playerName}
+                      {chipPlayerName(ev, pMeta)}
                     </strong>
                     <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                      来源：{ev.source} · 第 {ev.order} 次 · 刷新 {ev.rerollCount} 次
+                      来源：{ev.source || '筹码'}{ev.order != null && ` · 第 ${ev.order} 次`} · {rerollText(ev.rerollCount)}
                     </span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span className={`replay-badge ${chipQualityTone(chosen.quality)}`}>
-                      已选：{chosen.name}
+                    <span className={`replay-badge ${chosen.tone}`}>
+                      {chosen.id != null && '已选 '}{chosen.name}
                     </span>
-                    {jumpStep != null && (
-                      <button type="button" className="btn btn-sm" onClick={() => onJumpToStep(jumpStep)}>
-                        <span>定位回放步</span>
+                    {target && (
+                      <button type="button" className="btn btn-sm" onClick={() => onJumpToStep(target.position)}>
+                        <span>{target.precision === 'step' ? '定位回放步' : '查看本轮'}</span>
                         <ArrowUpRight size={13} />
                       </button>
                     )}
@@ -245,25 +178,25 @@ export const ReplayChipsTab: React.FC<{
                   {(ev.pools || []).map((pool, pi) => (
                     <div key={pi} style={{ display: 'grid', gap: 6 }}>
                       <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {pi === 0 ? '初始三选一' : `第 ${pi} 次刷新候选`}
+                        {chipPoolLabel(ev, pi)}
                       </div>
                       <div className="replay-chip-pool">
                         {pool.map((raw, ci) => {
-                          const chip = lookupChip(raw.id, raw);
+                          const chip = replayChipIcon(raw, ci);
                           const isChosen =
-                            pi === ev.pools.length - 1 && chip.id === ev.chosenId;
+                            pi === ev.pools.length - 1 && raw.id === chosen.id;
                           return (
                             <div
-                              key={`${chip.id}-${ci}`}
+                              key={chip.key}
                               className={`replay-chip-option${isChosen ? ' chosen' : ''}`}
                             >
                               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'center' }}>
                                 <strong>{chip.name}</strong>
                                 {isChosen && <span className="replay-badge ok">选中</span>}
                               </div>
-                              {(chip.desc || chip.description) && (
+                              {chip.text && (
                                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 4 }}>
-                                  {chip.desc || chip.description}
+                                  {chip.text}
                                 </div>
                               )}
                             </div>
@@ -296,21 +229,25 @@ export const ReplayFullReportTab: React.FC<{ report: ReplayAnalysisReport }> = (
   const [sortKey, setSortKey] = useState<ReportSortKey>('slot');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
-  const topDamage = useMemo(
-    () => Math.max(0, ...report.players.map((p) => p.totalDamage || 0)),
-    [report.players],
-  );
+  const observations = useMemo(() => reportObservations(report), [report]);
+  const missions = replayMissions(report);
+  const finisher = bossFinisher(report);
+  const bossTotal = reportBossTotal(report);
+  const coop = isCooperativeReplay(report.meta.modeId, report.players.length);
 
   const sortedPlayers = useMemo(() => {
     const list = [...report.players];
     list.sort((a, b) => {
-      const av = (a[sortKey] ?? -1) as number;
-      const bv = (b[sortKey] ?? -1) as number;
+      const av = sortKey === 'pre6Willingness' ? pre6Rate(a, report.meta.rounds) :
+        sortKey === 'bossDamage' ? bossDamageValue(a.bossDamage) : a[sortKey];
+      const bv = sortKey === 'pre6Willingness' ? pre6Rate(b, report.meta.rounds) :
+        sortKey === 'bossDamage' ? bossDamageValue(b.bossDamage) : b[sortKey];
+      if (av == null || bv == null) return av == null && bv == null ? a.slot - b.slot : av == null ? 1 : -1;
       if (av === bv) return a.slot - b.slot;
       return sortDir === 'asc' ? av - bv : bv - av;
     });
     return list;
-  }, [report.players, sortKey, sortDir]);
+  }, [report.players, report.meta.rounds, sortKey, sortDir]);
 
   const toggleSort = (key: ReportSortKey) => {
     if (sortKey === key) {
@@ -334,8 +271,8 @@ export const ReplayFullReportTab: React.FC<{ report: ReplayAnalysisReport }> = (
             {report.meta.mapName} · {report.meta.difficultyName} 完整复盘报告
           </h3>
           <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-            对局编号 {report.replayId} · {report.meta.rounds} 轮 · {formatDuration(report.meta.durationSec)} ·{' '}
-            {report.meta.win ? '通关成功' : '未能通关'} · {report.meta.roomMode} · {report.meta.version}
+            {replayReportPerspective(report)} · 对局编号 {report.replayId} · {replayRoundLabel(report.meta.rounds)} · {formatDuration(report.meta.durationSec)} ·{' '}
+            {replayOutcome(report).label} · {report.meta.roomMode} · {report.meta.version}
           </p>
         </div>
         <button type="button" className="btn btn-primary btn-sm no-print" onClick={() => window.print()}>
@@ -361,7 +298,7 @@ export const ReplayFullReportTab: React.FC<{ report: ReplayAnalysisReport }> = (
               </th>
               <th className="num">
                 <button type="button" className="replay-sort-btn" onClick={() => toggleSort('bossDamage')}>
-                  任务怪 / Boss <span>{sortArrow('bossDamage')}</span>
+                  任务怪 / Boss{bossTotal ? '（占比）' : ''} <span>{sortArrow('bossDamage')}</span>
                 </button>
               </th>
               <th className="num">
@@ -375,16 +312,18 @@ export const ReplayFullReportTab: React.FC<{ report: ReplayAnalysisReport }> = (
                 </button>
               </th>
               <th className="num">
+                {coop && '转出 / '}
                 <button type="button" className="replay-sort-btn" onClick={() => toggleSort('pre6Willingness')}>
-                  前6轮代付意愿 <span>{sortArrow('pre6Willingness')}</span>
+                  前 6 轮代付率 <span>{sortArrow('pre6Willingness')}</span>
                 </button>
               </th>
-              <th>持有筹码</th>
+              <th>结算持有筹码</th>
             </tr>
           </thead>
           <tbody>
-            {sortedPlayers.map((p) => (
-              <tr key={p.id}>
+            {sortedPlayers.map((p) => {
+              const rank = individualRank(report, p);
+              return <tr key={p.id}>
                 <td>
                   <strong style={{ color: playerSeatColor(p) }}>{p.label}</strong>
                 </td>
@@ -392,17 +331,17 @@ export const ReplayFullReportTab: React.FC<{ report: ReplayAnalysisReport }> = (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <strong>{heroDisplayName(p)}</strong>
                     <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>({p.nick})</span>
-                    {topDamage > 0 && p.totalDamage === topDamage && (
-                      <span className="replay-badge gold">输出最高</span>
+                    {rank != null && (
+                      <span className="replay-badge info">第 {rank} 名</span>
                     )}
-                    {p.finalKillBoss && <span className="replay-badge ok">尾刀 Boss</span>}
+                    {p === finisher && <span className="replay-badge ok">Boss 最后一击</span>}
                   </div>
                 </td>
                 <td className="num">
                   <strong>{formatInt(p.totalDamage)}</strong> / {formatInt(p.realDamage)}
                 </td>
                 <td className="num">
-                  {formatInt(p.taskMonsterDamage)} / {formatInt(p.bossDamage)}
+                  {formatInt(p.taskMonsterDamage)} / {formatBossDamage(p.bossDamage, bossTotal)}
                 </td>
                 <td className="num">
                   {formatInt(p.killCount)} / {formatInt(p.totalDie)} / {formatInt(p.treatmentScore)}
@@ -413,35 +352,34 @@ export const ReplayFullReportTab: React.FC<{ report: ReplayAnalysisReport }> = (
                   </strong>{' '}
                   / {formatInt(p.starSpend)}
                 </td>
-                <td className="num">{formatPercent(p.pre6Willingness)}</td>
-                <td style={{ fontSize: 11.5, minWidth: 160 }}>{p.relics.map((r) => r.name).join(' · ') || '—'}</td>
-              </tr>
-            ))}
+                <td className="num">{coop && formatInt(p.transferOut) + ' / '}{formatPre6Rate(p, report.meta.rounds)}</td>
+                <td style={{ fontSize: 11.5, minWidth: 160 }}>{heldChipNames(p.relics) || '—'}</td>
+              </tr>;
+            })}
           </tbody>
         </table>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
-        <div>
-          <h4 style={{ fontSize: 14.5, margin: '0 0 8px' }}>关键结论</h4>
+        {observations.length > 0 && <div>
+          <h4 style={{ fontSize: 14.5, margin: '0 0 8px' }}>{coop ? '协作记录' : '本局观察'}</h4>
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.7 }}>
-            {report.highlights.map((h, i) => (
+            {observations.map((h, i) => (
               <li key={i}>{h}</li>
             ))}
           </ul>
-        </div>
-        <div>
-          <h4 style={{ fontSize: 14.5, margin: '0 0 8px' }}>任务完成清单</h4>
+        </div>}
+        {missions.length > 0 && <div>
+          <h4 style={{ fontSize: 14.5, margin: '0 0 8px' }}>地图任务进度</h4>
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.7 }}>
-            {report.missions.map((m, i) => (
-              <li key={i}>
-                {m.title} — {m.progress}/{m.total}（第 {m.appearedRound} 轮出现
-                {m.completedRound ? `，第 ${m.completedRound} 轮完成` : '，未完成'}）
-              </li>
-            ))}
-            {report.missions.length === 0 && <li>无任务记录</li>}
+            {missions.map((m, i) => {
+              const { completed, percent, status } = missionProgress(m, report.meta.rounds);
+              return <li key={i}>
+                {m.title}{(!completed || percent != null) && ` — ${formatInt(m.progress)}/${formatInt(m.total)}`} · {status}
+              </li>;
+            })}
           </ul>
-        </div>
+        </div>}
       </div>
     </section>
   );
@@ -453,7 +391,7 @@ export const ReplayExportsTab: React.FC<{ report: ReplayAnalysisReport }> = ({ r
       <div>
         <h3 style={{ fontSize: 17, margin: 0 }}>导出战报</h3>
         <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-          全部战报均在浏览器本地即时生成，无需额外上传。
+          全部战报均在本机生成，包含对局编号和玩家昵称，分享前请确认。
         </p>
       </div>
 
@@ -499,30 +437,14 @@ export const ReplayExportsTab: React.FC<{ report: ReplayAnalysisReport }> = ({ r
             <span>导出完整结构化 JSON</span>
           </strong>
           <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            含全部 {report.steps.length} 步棋盘帧、手牌、转账与任务数据，可用于二次统计。
+            含玩家 UID、手牌、转账与任务数据，以及全部 {report.steps.length} 步棋盘帧。分享前请确认可以公开这些信息。
           </span>
           <span className="replay-link-btn">
             <Download size={13} /> 导出 .json
           </span>
         </button>
 
-        <button
-          type="button"
-          className="panel"
-          style={{ textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8 }}
-          onClick={() => downloadChipPosterPng(report)}
-        >
-          <strong style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ImageIcon size={16} color="#8b5cf6" />
-            <span>生成筹码总结海报 PNG</span>
-          </strong>
-          <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            1080px 清晰暗色卡片长图，包含 4 名角色战绩与全流程三选一筹码列表。
-          </span>
-          <span className="replay-link-btn">
-            <Download size={13} /> 导出 .png
-          </span>
-        </button>
+        <ChipPosterExport report={report} />
       </div>
     </section>
   );
