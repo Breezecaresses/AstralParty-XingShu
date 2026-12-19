@@ -1,5 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Layers, Save, Trash2 } from 'lucide-react';
+import {
+  MAX_PRESETS,
+  MAX_PRESET_NAME as MAX_NAME,
+  presetChanges,
+  presetStorageKey as storageKey,
+  readPresets,
+  type PresetChange,
+  type PresetItem,
+  type StoredPreset,
+} from './modPresets';
+
+export { presetChanges, type PresetChange, type PresetItem };
 
 /**
  * 模组方案：把“现在开着哪些模组”存成一个名字，之后一键切回这套开关。
@@ -7,47 +19,6 @@ import { Layers, Save, Trash2 } from 'lucide-react';
  * 方案只记录开关，不安装也不卸载任何模组；方案里有、但本机已经没装的模组会被跳过。
  * 方案保存在本机（localStorage），按游戏目录分开。
  */
-
-export interface PresetItem {
-  key: string;
-  name: string;
-  enabled: boolean;
-}
-
-export interface PresetChange {
-  key: string;
-  name: string;
-  enabled: boolean;
-}
-
-interface StoredPreset {
-  name: string;
-  enabledKeys: string[];
-}
-
-const MAX_PRESETS = 12;
-const MAX_NAME = 16;
-const storageKey = (installationId: string) => `xingshu.mod.presets.v1:${installationId}`;
-
-function readPresets(installationId: string): StoredPreset[] {
-  try {
-    const raw = localStorage.getItem(storageKey(installationId));
-    const parsed = raw ? (JSON.parse(raw) as StoredPreset[]) : [];
-    return Array.isArray(parsed)
-      ? parsed.filter((p) => p && typeof p.name === 'string' && Array.isArray(p.enabledKeys))
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-/** 应用方案时需要拨动哪些开关（只看本机能开关的模组）。 */
-export function presetChanges(items: PresetItem[], enabledKeys: string[]): PresetChange[] {
-  const want = new Set(enabledKeys);
-  return items
-    .filter((item) => item.enabled !== want.has(item.key))
-    .map((item) => ({ key: item.key, name: item.name, enabled: want.has(item.key) }));
-}
 
 export const ModPresetBar: React.FC<{
   zh: boolean;

@@ -1681,8 +1681,14 @@ export function LauncherMods() {
         {/* 预览图盖在图标上面，加载完才显示，慢网下不会出现空白方块 */}
         {previewSrc && (
           <img
+            key={previewSrc}
             src={previewSrc}
             alt=""
+            ref={(el) => {
+              if (el?.complete && el.naturalWidth > 0) {
+                el.classList.add('is-loaded');
+              }
+            }}
             onLoad={(event) => event.currentTarget.classList.add('is-loaded')}
             onError={() => setFailedPreviews((prev) => ({ ...prev, [item.key]: true }))}
           />
@@ -2432,13 +2438,15 @@ export function LauncherMods() {
             </section>
 
             <section className="pcl-card pcl-mod-list-card">
-              <ModPresetBar
-                zh={zh}
-                installationId={installationId}
-                items={presetItems}
-                busy={!localReady || Boolean(pendingKey)}
-                onApply={handleApplyPreset}
-              />
+              {!peAndroidMode && (
+                <ModPresetBar
+                  zh={zh}
+                  installationId={installationId}
+                  items={presetItems}
+                  busy={!localReady || Boolean(pendingKey)}
+                  onApply={handleApplyPreset}
+                />
+              )}
               <header className="pcl-card-head pcl-mod-list-head">
                 <div className="pcl-mod-filter-pills">
                   <button

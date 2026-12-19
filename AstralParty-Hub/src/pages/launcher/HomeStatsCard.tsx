@@ -4,7 +4,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { ArrowUpRight } from 'lucide-react';
 import { mergeCloudLibrary } from '../../shared/cloudLibrary';
 import type { LibraryAccount } from '../../shared/gameLibrary';
+import { readNativeLibrary, type NativeLibrary } from '../../shared/profileLibrary';
+import { profileRequests } from '../../shared/profileRequests';
 import { assetUrl, isTauriRuntime, openExternalUrl, webApiBaseUrl } from '../../shared/runtime';
+import { RichGameName } from '../../components/common/RichGameName';
 
 /**
  * 启动器首页的数据卡片：左边是当前账号的累计战绩，右边是近 7 天全库最热门的角色。
@@ -42,8 +45,8 @@ function readCache(): { at: number; data: HomeStats } | null {
   }
 }
 
-async function fetchHomeStats(): Promise<HomeStats> {
-  const res = await fetch(`${webApiBaseUrl()}/api/stats/matches?slot=all&mode=all&days=${DAYS}`);
+async function fetchHomeStats(signal?: AbortSignal): Promise<HomeStats> {
+  const res = await fetch(`${webApiBaseUrl()}/api/stats/matches?slot=all&mode=all&days=${DAYS}`, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const payload = (await res.json()) as {
     overview?: { uniqueMatches?: number };
@@ -122,10 +125,10 @@ export const HomeStatsCard: React.FC<{ zh: boolean; uid: number | null }> = ({ z
   useEffect(() => {
     const cached = readCache();
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) return;
-    let cancelled = false;
-    fetchHomeStats()
+    const controller = new AbortController();
+    fetchHomeStats(controller.signal)
       .then((data) => {
-        if (cancelled || data.heroes.length === 0) return;
+        if (controller.signal.aborted || data.heroes.length === 0) return;
         setStats(data);
         try {
           localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), data }));
@@ -137,20 +140,33 @@ export const HomeStatsCard: React.FC<{ zh: boolean; uid: number | null }> = ({ z
         // 读不到就保持现状（缓存或不显示），首页不为此报错。
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 
   useEffect(() => {
+    return profileRequests.subscribePrivate((change) => {
+      if (change === 'session') {
+        setCareer(null);
+        writeCachedCareer(null, null);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     if (!isTauriRuntime()) return;
-    let cancelled = false;
+    if (uid == null) {
+      setCareer(null);
+      return;
+    }
+    const controller = new AbortController();
     setCareer(readCachedCareer(uid));
-    // 累计战绩在云端同步的那份资料里，和玩家资料页一样把本机与云端合并后再取。
+    // 累计战绩在云端同步的那份资料里，复用 PR #6 共享云端缓存与限流总线后与本机合并。
     void Promise.allSettled([
       invoke<LibraryAccount[]>('get_game_library'),
-      invoke<{ account?: LibraryAccount | null }>('get_cloud_game_library'),
+      readNativeLibrary(() => invoke<NativeLibrary>('get_cloud_game_library'), controller.signal),
     ]).then(([local, remote]) => {
-      if (cancelled) return;
+      if (controller.signal.aborted) return;
       const accounts = mergeCloudLibrary(
         local.status === 'fulfilled' ? local.value : [],
         remote.status === 'fulfilled' ? remote.value.account ?? null : null,
@@ -160,8 +176,6 @@ export const HomeStatsCard: React.FC<{ zh: boolean; uid: number | null }> = ({ z
       if (fresh) {
         setCareer(fresh);
         writeCachedCareer(uid, fresh);
-      } else if (uid == null) {
-        setCareer(null);
       } else if (local.status === 'fulfilled' && remote.status === 'fulfilled') {
         // 两边都读成功却没有战绩，才认为确实没有；读取失败时保留上次的数字。
         setCareer(null);
@@ -169,7 +183,7 @@ export const HomeStatsCard: React.FC<{ zh: boolean; uid: number | null }> = ({ z
       }
     });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [uid]);
 
@@ -183,7 +197,9 @@ export const HomeStatsCard: React.FC<{ zh: boolean; uid: number | null }> = ({ z
       {career && (
         <div className="pcl-home-stats-me">
           <h2>{zh ? '我的战绩' : 'My record'}</h2>
-          <p className="pcl-home-stats-name">{career.name}</p>
+          <p className="pcl-home-stats-name">
+            <RichGameName text={career.name} fallback={String(uid ?? '')} />
+          </p>
           <dl>
             <div>
               <dt>{zh ? '累计对局' : 'Matches'}</dt>
