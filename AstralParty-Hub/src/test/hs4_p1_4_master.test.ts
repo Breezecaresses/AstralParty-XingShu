@@ -455,15 +455,15 @@ runGate(12, 'In-game / Hub snapshot parity (Room 152953 Seq=22)', () => {
     assertStrictEqual(tree?.card.name, '招财树', `Gate 12: Card 21029 name is "招财树"`);
   }
 
-  // Verify physical screenshot file exists
-  const screenshotCandidates = [
-    path.resolve(repoRoot, 'ingame_hand_monitor_synced.png'),
-    path.resolve(repoRoot, '项目资料归档', '05_历史截图与自动截图', 'ingame_hand_monitor_synced.png'),
-  ];
-  const screenshotPath = screenshotCandidates.find((p) => fs.existsSync(p)) || screenshotCandidates[0];
-  assert(fs.existsSync(screenshotPath), 'Gate 12: ingame_hand_monitor_synced.png physically exists');
-  const imgStats = fs.statSync(screenshotPath);
-  assert(imgStats.size > 50000, `Gate 12: Screenshot size ${imgStats.size} > 50KB`);
+  // Note: Do not require untracked local QA screenshots (e.g. ingame_hand_monitor_synced.png)
+  // that are excluded from Git so clean contributor checkouts and CI pass deterministically.
+  // Instead, verify every distinct card icon referenced by this snapshot is a non-empty path.
+  for (const player of snapshotData) {
+    for (const cid of player.cardIds) {
+      const def = resolveCard(cid);
+      assert(Boolean(def.icon && def.icon.startsWith('/')), `Gate 12: Card ${cid} resolves a valid icon path`);
+    }
+  }
 });
 
 // =============================================================================
