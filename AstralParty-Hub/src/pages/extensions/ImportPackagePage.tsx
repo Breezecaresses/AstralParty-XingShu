@@ -189,7 +189,7 @@ export const ImportPackagePage: React.FC<{ target: ReturnType<typeof useExtensio
           <div className="panel-header">
             <h2 className="panel-title" style={{ color: 'var(--success)' }}>
               <CheckCircle2 size={18} />
-              <span>{isZh ? '安装事务执行完成' : 'Installation Transaction Completed'}</span>
+              <span>{isZh ? '安装完成' : 'Installation Transaction Completed'}</span>
             </h2>
             <Link to="/maintenance/transactions" className="btn btn-secondary btn-sm">
               <span>{isZh ? '查看历史' : 'View History'}</span>

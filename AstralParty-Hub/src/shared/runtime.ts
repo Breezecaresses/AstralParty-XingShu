@@ -37,7 +37,7 @@ const DESKTOP_FEATURES: Record<string, DesktopFeatureMeta> = {
   },
   maintenance: {
     id: 'maintenance',
-    titleZh: '安装事务回滚与本地备份',
+    titleZh: '安装记录与本地备份',
     titleEn: 'Transactions & Local Backups',
     reasonZh: '磁盘事务日志与模组备份快照保存在本机应用目录，仅桌面版支持管理。',
     reasonEn: 'Install transactions and file backups reside on the local machine.',

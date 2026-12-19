@@ -82,6 +82,7 @@ import {
   findToolByPath,
   usePinnedTopTools,
 } from './topBarTools';
+import { ModPresetBar, type PresetChange } from './ModPresetBar';
 import './launcher.css';
 
 const RETIRED_BUILTIN_OFFICIAL_SLUGS = new Set([
@@ -1288,6 +1289,61 @@ export function LauncherMods() {
     }
   };
 
+  // 模组方案只管“已安装、能开关”的模组；原版立绘反和谐走的是另一套机制，不纳入方案。
+  const presetItems = useMemo(
+    () =>
+      unifiedItems
+        .filter((i) => i.canToggle && !i.isFrameworkFreeNative && (i.enabled || i.disabled))
+        .map((i) => ({ key: i.key, name: i.name, enabled: i.enabled })),
+    [unifiedItems],
+  );
+
+  const handleApplyPreset = async (presetName: string, changes: PresetChange[]) => {
+    if (!localReady || busyRef.current || pendingKey || changes.length === 0) return;
+    busyRef.current = true;
+    setError('');
+    setConflictRetryItem(null);
+    let done = 0;
+    try {
+      for (const change of changes) {
+        const item = unifiedItems.find((i) => i.key === change.key);
+        if (!item || !item.canToggle) continue;
+        setPendingKey(item.key);
+        if (item.officialMod?.installed) {
+          await invoke('launcher_toggle_mod', {
+            installationId,
+            modId: item.officialMod.id,
+            enabled: change.enabled,
+          });
+        } else if (item.droppedRecord) {
+          await api.toggleDroppedMod(installationId, item.droppedRecord.modId, change.enabled);
+        } else if (item.localState) {
+          await api.workshopToggleMod(installationId, item.localState.modId, change.enabled);
+        } else {
+          continue;
+        }
+        done += 1;
+      }
+      setNotice({
+        kind: 'success',
+        text: zh
+          ? `已切换到方案「${presetName}」，改动了 ${done} 个开关。`
+          : `Switched to “${presetName}” (${done} changes).`,
+      });
+    } catch (issue) {
+      setNotice({
+        kind: 'error',
+        text: zh
+          ? `切换方案「${presetName}」时中断，已改动 ${done} 个开关：${errorMessage(issue)}`
+          : `Preset “${presetName}” stopped after ${done} changes: ${errorMessage(issue)}`,
+      });
+    } finally {
+      busyRef.current = false;
+      setPendingKey('');
+      setRevision((v) => v + 1);
+    }
+  };
+
   const handleToggleMod = async (item: UnifiedModItem) => {
     if (item.isFrameworkFreeNative) {
       await handleToggleNativeAntiCensor(!item.enabled);
@@ -1604,20 +1660,6 @@ export function LauncherMods() {
     const iconPx = size === 'sm' ? 19 : size === 'lg' ? 28 : 22;
     const previewSrc =
       item.previewUrl && !failedPreviews[item.key] ? workshopAssetUrl(item.previewUrl) : '';
-    if (previewSrc) {
-      return (
-        <div
-          className={`pcl-mod-icon-badge is-${size} has-img`}
-          style={{ width: px, height: px }}
-        >
-          <img
-            src={previewSrc}
-            alt=""
-            onError={() => setFailedPreviews((prev) => ({ ...prev, [item.key]: true }))}
-          />
-        </div>
-      );
-    }
     const visual =
       item.sourceKind === 'official'
         ? getLauncherModuleMeta(item.slug)
@@ -1625,7 +1667,7 @@ export function LauncherMods() {
     const ModIcon = visual.Icon;
     return (
       <div
-        className={`pcl-mod-icon-badge is-${size}`}
+        className={`pcl-mod-icon-badge is-${size}${previewSrc ? ' has-img' : ''}`}
         style={{
           width: px,
           height: px,
@@ -1636,6 +1678,15 @@ export function LauncherMods() {
         aria-hidden="true"
       >
         <ModIcon size={iconPx} />
+        {/* 预览图盖在图标上面，加载完才显示，慢网下不会出现空白方块 */}
+        {previewSrc && (
+          <img
+            src={previewSrc}
+            alt=""
+            onLoad={(event) => event.currentTarget.classList.add('is-loaded')}
+            onError={() => setFailedPreviews((prev) => ({ ...prev, [item.key]: true }))}
+          />
+        )}
       </div>
     );
   };
@@ -2089,11 +2140,11 @@ export function LauncherMods() {
                         {!localReady
                           ? zh ? '待选择游戏目录' : 'Select game folder'
                           : disk?.state === 'installed'
-                            ? zh ? `已安装 ${disk.version?.replace(/^1\\.0\\.0-game-ui-/, '') || ''}` : 'Installed'
+                            ? zh ? `已安装 ${disk.version?.replace(/^1\.0\.0-game-ui-/, '') || ''}` : 'Installed'
                             : disk?.state === 'updateAvailable'
                               ? zh
-                                ? `已安装旧版 ${disk.version?.replace(/^1\\.0\\.0-game-ui-/, '') || ''} · 可升级至 ${disk.availableVersion?.replace(/^1\\.0\\.0-game-ui-/, '') || ''}`
-                                : `Installed ${disk.version?.replace(/^1\\.0\\.0-game-ui-/, '') || ''} · Update available`
+                                ? `已安装旧版 ${disk.version?.replace(/^1\.0\.0-game-ui-/, '') || ''} · 可升级至 ${disk.availableVersion?.replace(/^1\.0\.0-game-ui-/, '') || ''}`
+                                : `Installed ${disk.version?.replace(/^1\.0\.0-game-ui-/, '') || ''} · Update available`
                               : disk?.state === 'installable'
                                 ? zh ? '未安装 · 当前纯净启动' : 'Not installed · Vanilla'
                                 : disk?.state === 'incompatible'
@@ -2106,7 +2157,7 @@ export function LauncherMods() {
                     <p>
                       {disk?.state === 'updateAvailable'
                         ? zh
-                          ? `当前游戏目录仍安装着旧版星枢插件（${disk.version?.replace(/^1\\.0\\.0-game-ui-/, '') || '旧版'}），尚未还原为官方原版。可点击右侧「更新插件至新版」升级修复，或点击「卸载并还原原版」恢复纯净客户端。`
+                          ? `当前游戏目录仍安装着旧版星枢插件（${disk.version?.replace(/^1\.0\.0-game-ui-/, '') || '旧版'}），尚未还原为官方原版。可点击右侧「更新插件至新版」升级修复，或点击「卸载并还原原版」恢复纯净客户端。`
                           : `An older XingShu plugin (${disk.version || 'older'}) is still installed in this game folder. Update to the latest version or uninstall & restore to vanilla.`
                         : zh
                           ? `星枢默认纯净启动官方游戏。仅当你需要启用下方 ${officialCount} 项局内功能或使用游戏内开房时，才需要在此安装此核心插件；随时可一键卸载还原回官方原版。`
@@ -2381,6 +2432,13 @@ export function LauncherMods() {
             </section>
 
             <section className="pcl-card pcl-mod-list-card">
+              <ModPresetBar
+                zh={zh}
+                installationId={installationId}
+                items={presetItems}
+                busy={!localReady || Boolean(pendingKey)}
+                onApply={handleApplyPreset}
+              />
               <header className="pcl-card-head pcl-mod-list-head">
                 <div className="pcl-mod-filter-pills">
                   <button

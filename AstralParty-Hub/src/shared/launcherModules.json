@@ -1,5 +1,5 @@
 [
-  {"id":"hand-monitor","name":"手牌监视","description":"局内实时查看合作局队友手牌与剩余费用，支持角色头像旁轻叠展开或独立悬浮窗自由停靠","types":["HandCardDisplayManager","HandCardDock"]},
+  {"id":"hand-monitor","name":"手牌监视","description":"局内实时查看合作局队友手牌，支持角色头像旁轻叠展开或独立悬浮窗自由停靠","types":["HandCardDisplayManager","HandCardDock"]},
   {"id":"hand-organizer","name":"手牌整理","description":"原生表现层手牌筛选（全部/效果/战斗/可出）、6 维防误合同牌合并与数量角标（×N）、视觉分类/费用排序及双皮肤可折叠拖动悬浮栏（灵感致谢原作者 一路走来 / Glyceryl6）","types":["HandCardOrganizerRuntime"]},
   {"id":"action-assist","name":"行动辅助","description":"使用遥控骰子或选点数技能时，在点数上方按岔路方向分色预览固定步数真实落点地块、路线筛选胶囊栏与棋盘实时路线高亮","types":["ActionAssistRuntime"]},
   {"id":"battle-stats","name":"对局伤害统计","description":"局内实时统计各玩家输出、实际伤害、承伤、治疗、星币与星枢综合评分，支持简明与详尽双视图及自由缩放停靠","types":["BattleStatsOverlay"]},
