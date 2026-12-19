@@ -314,13 +314,18 @@ export const CreateProjectModal: React.FC = () => {
 
                 <div className="xp-grid-2">
                   <div className="xp-field">
-                    <label htmlFor="xp-proj-archive">{zh ? '模组文件 (.xspkg / .zip)' : 'Mod Archive'}</label>
+                    <label htmlFor="xp-proj-archive">{zh ? '模组文件 (.zip / .xspkg)' : 'Mod Archive (.zip / .xspkg)'}</label>
                     <input
                       id="xp-proj-archive"
                       type="file"
                       accept=".xspkg,.zip,.apmm"
                       onChange={(e) => setArchiveFile(e.target.files?.[0] || null)}
                     />
+                    <small>
+                      {zh
+                        ? '支持打包为 .zip 的社区 C# 插件（.dll）及皮肤/卡面资源包；含 .dll 代码插件将自动校验托管头并进入人工代码审核（建议在说明中附上开源仓库地址以加速过审）。'
+                        : 'Supports .zip community C# (.dll) plugins and asset packs; .dll plugins undergo managed PE validation and manual code review.'}
+                    </small>
                   </div>
                   <div className="xp-field">
                     <label htmlFor="xp-proj-preview">{zh ? '预览图 (PNG/JPG/WebP)' : 'Icon / Preview'}</label>

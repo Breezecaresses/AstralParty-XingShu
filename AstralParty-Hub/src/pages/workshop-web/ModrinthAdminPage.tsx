@@ -3,6 +3,7 @@ import {
   Activity,
   CheckCircle2,
   Clock,
+  Code2,
   Download,
   ExternalLink,
   Flag,
@@ -750,6 +751,12 @@ export const ModrinthAdminPage: React.FC = () => {
                 const badge = modPlatformSummaryBadge(sub, zh);
                 const cleanPlats = sanitizeWorkshopPlatforms(sub.platforms);
                 const pendingVersions = (sub.versions || []).filter((v) => v.reviewStatus === 'pending');
+                const subDllFiles = sub.dllFiles || [];
+                const hasCodePayload = Boolean(
+                  sub.containsCode ||
+                    subDllFiles.length > 0 ||
+                    pendingVersions.some((v) => v.containsCode || (v.dllFiles && v.dllFiles.length > 0)),
+                );
 
                 return (
                   <article key={sub.id} className="mr-admin-card mr-admin-queue-card">
@@ -758,6 +765,15 @@ export const ModrinthAdminPage: React.FC = () => {
                         <div className="mr-admin-queue-title">
                           <Link to={`/mod/${encodeURIComponent(sub.slug || sub.id)}`}>{sub.name}</Link>
                           <span className={`mr-pill ${st.cls}`}>{st.label}</span>
+                          {hasCodePayload && (
+                            <span
+                              className="mr-pill is-danger"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                            >
+                              <Code2 size={12} />
+                              <span>{zh ? '含 C# 代码 (.dll) · 需代码审验' : 'Contains C# Code (.dll)'}</span>
+                            </span>
+                          )}
                           {badge && <span className="mr-pill is-versions">{badge}</span>}
                           {(sub.pendingVersionCount ?? 0) > 0 && (
                             <span className="mr-pill is-warn mr-tabular">
@@ -818,14 +834,68 @@ export const ModrinthAdminPage: React.FC = () => {
                       </div>
                     )}
 
+                    {subDllFiles.length > 0 && (
+                      <div
+                        style={{
+                          padding: '9px 12px',
+                          borderRadius: 10,
+                          border: '1px solid rgba(239, 68, 68, 0.35)',
+                          background: 'rgba(239, 68, 68, 0.08)',
+                          marginBottom: 10,
+                          fontSize: 12.5,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 4,
+                        }}
+                      >
+                        <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#f87171' }}>
+                          <Code2 size={13} />
+                          <span>
+                            {zh
+                              ? `托管 C# 程序集清单（${subDllFiles.length} 个 .dll，请下载核验源码/反编译后放行）：`
+                              : `Managed C# Assemblies (${subDllFiles.length} .dll files):`}
+                          </span>
+                        </strong>
+                        {subDllFiles.map((dll) => (
+                          <div key={`${dll.name}:${dll.sha256}`} className="mr-tabular" style={{ opacity: 0.92 }}>
+                            <code>{dll.name}</code> · {formatModBytes(dll.sizeBytes)} · SHA-256:{' '}
+                            <code>{dll.sha256.slice(0, 16)}…</code>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {pendingVersions.length > 0 && (
                       <div className="mr-admin-subver-list">
                         <strong>{zh ? '待审核新版本包体：' : 'Pending version uploads:'}</strong>
                         {pendingVersions.map((ver) => (
                           <div key={ver.id || ver.version} className="mr-admin-subver-row">
-                            <span className="mr-tabular">
-                              <strong>v{ver.version}</strong> · {ver.fileName} · {formatModBytes(ver.sizeBytes)} ·{' '}
-                              {sanitizeWorkshopPlatforms(ver.platforms).join('/')}
+                            <span className="mr-tabular" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                              <span>
+                                <strong>v{ver.version}</strong> · {ver.fileName} · {formatModBytes(ver.sizeBytes)} ·{' '}
+                                {sanitizeWorkshopPlatforms(ver.platforms).join('/')}
+                              </span>
+                              {(ver.containsCode || (ver.dllFiles && ver.dllFiles.length > 0)) && (
+                                <span
+                                  className="mr-pill is-danger"
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                  title={(ver.dllFiles || []).map((d) => `${d.name} (${d.sha256.slice(0, 12)})`).join('\n')}
+                                >
+                                  <Code2 size={11} />
+                                  <span>
+                                    {zh
+                                      ? `含 ${ver.dllFiles?.length || 1} 个 .dll`
+                                      : `${ver.dllFiles?.length || 1} .dll`}
+                                  </span>
+                                </span>
+                              )}
+                              {ver.dllFiles && ver.dllFiles.length > 0 && (
+                                <span style={{ width: '100%', fontSize: 11.5, color: '#fca5a5' }}>
+                                  {ver.dllFiles
+                                    .map((d) => `${d.name} (${formatModBytes(d.sizeBytes)}, ${d.sha256.slice(0, 12)}…)`)
+                                    .join(' · ')}
+                                </span>
+                              )}
                             </span>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                               {ver.downloadUrl && ver.downloadUrl.startsWith('/api/') && (

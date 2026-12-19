@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Code2,
   Copy,
   Download,
   ExternalLink,
@@ -1020,6 +1021,22 @@ export const ModrinthProjectDetailPage: React.FC = () => {
               <span className={`mr-kind-badge ${item.installKind === 'xspkg' ? 'is-xspkg' : ''}`}>
                 {installKindLabel(item.installKind)}
               </span>
+              {item.containsCode && (
+                <span
+                  className="mr-pill is-warn"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                  title={
+                    item.dllFiles && item.dllFiles.length > 0
+                      ? item.dllFiles.map((d) => `${d.name} (${d.sha256.slice(0, 12)})`).join('\n')
+                      : zh
+                        ? '包含托管 C# 游戏内插件程序集 (.dll)'
+                        : 'Contains managed C# in-game plugin assembly (.dll)'
+                  }
+                >
+                  <Code2 size={12} />
+                  <span>{zh ? '含 C# 代码插件 (.dll)' : 'C# Code Plugin (.dll)'}</span>
+                </span>
+              )}
               {platformBadgeText && (
                 <span className="mr-pill is-versions mr-tabular">{platformBadgeText}</span>
               )}
@@ -1975,9 +1992,14 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                     type="text"
                     value={verNotes}
                     onChange={(e) => setVerNotes(e.target.value)}
-                    placeholder={zh ? '版本更新说明（例如：新增 PC/PE 双端卡面替换）' : 'Release notes'}
+                    placeholder={zh ? '版本更新说明（例如：新增 PC/PE 双端卡面替换或 C# 插件功能修复）' : 'Release notes'}
                     className="mr-inline-input"
                   />
+                  <span style={{ fontSize: 12, color: 'var(--mr-text-muted)' }}>
+                    {zh
+                      ? '支持打包为 .zip 的社区 C# 插件（.dll）及资源整包；普通创作者上传的新版本将独立进入人工审核队列，过审前不会覆盖当前线上已通过的下载包。'
+                      : 'Supports .zip C# (.dll) plugins and asset packs; pending updates are isolated until approved.'}
+                  </span>
                 </form>
               )}
 

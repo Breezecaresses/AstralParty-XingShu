@@ -11,6 +11,12 @@ export interface WorkshopModFile {
   payloadUrl?: string | null;
 }
 
+export interface WorkshopDllFileInfo {
+  name: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
 export interface WorkshopVersionEntry {
   id?: string;
   version: string;
@@ -23,6 +29,8 @@ export interface WorkshopVersionEntry {
   platforms: string[];
   platformLabel?: string;
   installKind: string;
+  containsCode?: boolean;
+  dllFiles?: WorkshopDllFileInfo[];
   downloadUrl?: string | null;
   publishedAt: string;
   downloads?: number;
@@ -79,6 +87,8 @@ export interface WorkshopModItem {
   secondaryCategories?: string[];
   categoryLabel: string;
   installKind: 'bundle_mod' | 'xspkg' | 'external_archive' | string;
+  containsCode?: boolean;
+  dllFiles?: WorkshopDllFileInfo[];
   status: string;
   isSeed: boolean;
   isOfficialSeed?: boolean;

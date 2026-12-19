@@ -294,7 +294,7 @@ export function WorkshopCreatorPage() {
                 </label>
 
                 <p className="workshop-detail-note">
-                  安全说明：所有投稿压缩包都会检查可执行脚本黑名单、路径穿越，并记录 SHA-256 摘要；管理员审核通过后将对全部玩家开放下载与桌面端一键安装。
+                  安全说明：支持打包为 <code>.zip</code> 的社区 C# 插件（托管 <code>.dll</code> + 配套资源）以及皮肤/卡面资源包；服务端会自动校验 PE/.NET 托管程序集头、保留名黑名单、可执行脚本拦截并记录 SHA-256 摘要，管理员完成审验后公开上架并支持双端启动器一键安装（含代码模组建议附开源仓库链接加速审核）。
                 </p>
               </>
             )}
@@ -331,9 +331,9 @@ export function WorkshopCreatorPage() {
         <aside className="panel workshop-creator-guide" aria-label="创作者投稿指南">
           <h2>投稿指南</h2>
           <ol>
-            <li><strong>准备作品</strong><p>支持优化 Mod、卡牌替换、角色皮肤与语音特效；请写清适配的游戏版本、渠道和替换目标。</p></li>
-            <li><strong>上传或提供链接</strong><p>压缩包支持 .zip / .xspkg，最大 32MB；更大的作品可填写 HTTPS 发布页或网盘链接。预览图最大 2MB。</p></li>
-            <li><strong>提交审核</strong><p>提交后保存投稿编号，审核通过的作品会在模组工坊展示。</p></li>
+            <li><strong>准备作品</strong><p>支持优化 Mod（含打包为 .zip 的星枢 C# 托管插件 .dll）、卡牌替换、角色皮肤与语音特效；请写清适配的游戏版本、渠道和替换目标。</p></li>
+            <li><strong>上传或提供链接</strong><p>压缩包支持 .zip / .xspkg，最大 32MB（C# 插件请直接打包为普通 .zip，勿附 .xspkg manifest）；更大的作品可填写 HTTPS 发布页或网盘链接。预览图最大 2MB。</p></li>
+            <li><strong>提交审核</strong><p>提交后保存投稿编号，含代码插件将在管理员完成代码审验后公开展示，建议在说明中附上开源仓库地址以便快速过审。</p></li>
           </ol>
           <div className="workshop-creator-credit">
             <h3>创作与署名</h3>
