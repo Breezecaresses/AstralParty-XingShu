@@ -57,8 +57,8 @@ import './atelier.css';
 
 const LAUNCHER_RUNTIME_CDN_BASE =
   'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
-const FALLBACK_DESKTOP_TAG = 'v0.2.13';
-const FALLBACK_ANDROID_TAG = 'v0.2.17';
+const FALLBACK_DESKTOP_TAG = 'v0.2.14';
+const FALLBACK_ANDROID_TAG = 'v0.2.18';
 const FALLBACK_ANDROID_CORE = {
   runtimeVersion: '1.0.0-android-preview8.86',
   gameVersion: '3.3.0',
