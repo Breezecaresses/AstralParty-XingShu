@@ -113,7 +113,7 @@ export const DiagnosticsPage: React.FC = () => {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <NavLink to="/maintenance/transactions" className="btn btn-secondary">
             <History size={14} />
-            <span>{isZh ? '安装事务记录' : 'Transactions'}</span>
+            <span>{isZh ? '安装记录' : 'Transactions'}</span>
           </NavLink>
           <NavLink to="/maintenance/backups" className="btn btn-secondary">
             <Archive size={14} />

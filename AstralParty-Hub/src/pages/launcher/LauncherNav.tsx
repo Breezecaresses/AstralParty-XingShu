@@ -314,7 +314,7 @@ function resolveRouteMeta(
         backTo: fromTools ? '/tools' : '/settings',
         backZh: fromTools ? '返回工具库' : '返回设置',
         backEn: fromTools ? 'Back to Tools' : 'Back to Settings',
-        titleZh: isTransactions ? '安装事务记录' : '备份与还原',
+        titleZh: isTransactions ? '安装记录' : '备份与还原',
         titleEn: isTransactions ? 'Transactions' : 'Backups',
       },
     };

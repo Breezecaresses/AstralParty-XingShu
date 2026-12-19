@@ -4,6 +4,31 @@ import type { InstallTransaction } from '../../shared/types';
 import { RefreshCw, RotateCcw, Clock } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { DesktopOnlyBanner } from '../../components/DesktopOnlyBanner';
+import launcherModules from '../../shared/launcherModules.json';
+
+const MODULE_NAMES = new Map<string, string>(
+  (launcherModules as Array<{ id: string; name: string }>).map((m) => [m.id, m.name]),
+);
+
+/** 把 `xingshu.launcher.hand-monitor@ceb774…` 这样的包标识换成玩家认识的名字。 */
+function packageDisplayName(packageId: string, isZh: boolean): string {
+  const bare = packageId.split('@')[0];
+  const slug = bare.startsWith('xingshu.launcher.') ? bare.slice('xingshu.launcher.'.length) : bare;
+  if (isZh && MODULE_NAMES.has(slug)) return MODULE_NAMES.get(slug)!;
+  return slug;
+}
+
+function formatWhen(iso: string, isZh: boolean): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(isZh ? 'zh-CN' : 'en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
 
 export const TransactionsPage: React.FC = () => {
   const { locale, t } = useTranslation();
@@ -29,10 +54,10 @@ export const TransactionsPage: React.FC = () => {
     }
     try {
       await api.rollbackTransaction(txId);
-      alert(isZh ? '事务已成功回滚！' : 'Transaction successfully rolled back!');
+      alert(isZh ? '已撤销，文件恢复到安装前的状态。' : 'Undone. Files were restored.');
       fetchTransactions();
     } catch (e: any) {
-      alert(`${isZh ? '回滚失败' : 'Rollback failed'}: ${e.message || e}`);
+      alert(`${isZh ? '撤销失败' : 'Undo failed'}: ${e.message || e}`);
     }
   };
 
@@ -53,22 +78,24 @@ export const TransactionsPage: React.FC = () => {
       </div>
 
       <div className="panel">
-        {transactions.length === 0 ? (
+        {loading && transactions.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)', fontSize: 14 }}>
+            {isZh ? '正在读取安装记录…' : 'Loading…'}
+          </div>
+        ) : transactions.length === 0 ? (
           <div style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
             <Clock size={36} style={{ marginBottom: 12, opacity: 0.5 }} />
-            <p style={{ fontSize: 14 }}>{isZh ? '暂无安装事务记录。' : 'No installation transactions recorded yet.'}</p>
+            <p style={{ fontSize: 14 }}>{isZh ? '还没有安装记录。装上第一个模组后，这里会出现它。' : 'Nothing installed yet.'}</p>
           </div>
         ) : (
           <table className="data-table">
             <thead>
               <tr>
-                <th>{isZh ? '事务标识' : 'Transaction ID'}</th>
-                <th>{isZh ? '扩展包' : 'Package'}</th>
+                <th>{isZh ? '模组' : 'Mod'}</th>
                 <th>{isZh ? '操作类型' : 'Operation'}</th>
                 <th>{t('common.status')}</th>
-                <th>{isZh ? '发起时间' : 'Started At'}</th>
-                <th>{isZh ? '关联备份' : 'Backup ID'}</th>
-                <th style={{ textAlign: 'right' }}>{isZh ? '操作' : 'Actions'}</th>
+                <th>{isZh ? '时间' : 'When'}</th>
+                <th style={{ textAlign: 'right' }} />
               </tr>
             </thead>
             <tbody>
@@ -78,10 +105,11 @@ export const TransactionsPage: React.FC = () => {
                 const isFailed = tx.state.includes('FAIL');
 
                 return (
-                  <tr key={tx.id}>
-                    <td><code>{tx.id.substring(0, 8)}...</code></td>
+                  <tr key={tx.id} title={`${tx.package_id} · ${tx.id}`}>
                     <td>
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{tx.package_id}</div>
+                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                        {packageDisplayName(tx.package_id, isZh)}
+                      </div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>v{tx.package_version}</div>
                     </td>
                     <td><span className="sidebar-tag">{tx.operation}</span></td>
@@ -91,27 +119,21 @@ export const TransactionsPage: React.FC = () => {
                           isSuccess ? 'ok' : isRolledBack ? 'info' : isFailed ? 'error' : 'warning'
                         }`}
                         style={{ fontSize: 11, padding: '2px 8px' }}
+                        title={tx.error_message || undefined}
                       >
                         {tx.state}
                       </span>
                     </td>
-                    <td>{new Date(tx.started_at).toLocaleString()}</td>
-                    <td>
-                      {tx.backup_id ? (
-                        <code style={{ color: 'var(--info)' }}>{tx.backup_id.substring(0, 8)}...</code>
-                      ) : (
-                        <span style={{ color: 'var(--text-muted)' }}>{isZh ? '无' : 'None'}</span>
-                      )}
-                    </td>
+                    <td>{formatWhen(tx.started_at, isZh)}</td>
                     <td style={{ textAlign: 'right' }}>
                       {tx.backup_id && tx.state === 'COMPLETED' && (
                         <button
                           className="btn btn-secondary btn-sm"
                           onClick={() => handleRollback(tx.id)}
-                          title={isZh ? '从备份还原原始文件' : 'Restore original files from backup'}
+                          title={isZh ? '恢复成安装前的样子' : 'Restore original files from backup'}
                         >
                           <RotateCcw size={12} />
-                          <span>{t('maintenance.rollback')}</span>
+                          <span>{isZh ? '撤销' : t('maintenance.rollback')}</span>
                         </button>
                       )}
                     </td>

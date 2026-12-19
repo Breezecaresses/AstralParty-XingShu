@@ -46,6 +46,7 @@ import {
   launcherAction,
   shortFolderName,
 } from './launcherModel';
+import { HomeStatsCard } from './HomeStatsCard';
 import './launcher.css';
 
 type Account = { uid: string; nick?: string };
@@ -366,8 +367,8 @@ export function LauncherHome() {
         installed: zh ? '已安装' : 'Installed',
         installable: zh ? '未安装 · 纯净启动' : 'Optional · Clean launch',
         updateAvailable: zh
-          ? `已安装旧版 ${disk.version?.replace(/^1\\.0\\.0-game-ui-/, '') || '旧版'}`
-          : `Installed ${disk.version?.replace(/^1\\.0\\.0-game-ui-/, '') || 'older'} (Update available)`,
+          ? `已安装旧版 ${disk.version?.replace(/^1\.0\.0-game-ui-/, '') || '旧版'}`
+          : `Installed ${disk.version?.replace(/^1\.0\.0-game-ui-/, '') || 'older'} (Update available)`,
         incompatible: zh ? '资源版本需核对' : 'Version mismatch',
         resourceMissing: zh ? '需先进入游戏一次' : 'Open the game first',
         packageMissing: zh ? '缺少安装包' : 'Package missing',
@@ -466,7 +467,7 @@ export function LauncherHome() {
     },
     {
       key: 'component',
-      label: zh ? '星枢官方插件 Mod' : 'XingShu Plugin Mod',
+      label: zh ? '星枢插件' : 'XingShu Plugin',
       value: diskLabel,
       detail: componentDetail,
       state: disk?.state === 'installed' ? 'ok' : disk?.state === 'installable' || componentUpdate ? 'info' : disk ? 'warn' : 'idle',
@@ -482,11 +483,36 @@ export function LauncherHome() {
         : session?.playerId
           ? `UID ${session.playerId}`
           : zh
-            ? '进入大厅后自动建立网桥'
+            ? '进入游戏大厅后自动连接'
             : 'Connects after entering lobby',
       state: session?.runtimeVersion ? 'ok' : session?.running ? 'info' : 'idle',
     },
   ];
+
+  const hasPlugin = disk?.state === 'installed' || componentUpdate;
+  const setupSteps = [
+    {
+      key: 'game',
+      done: Boolean(installationId),
+      title: zh ? '找到游戏' : 'Find the game',
+      text: installationId
+        ? folderShort || target.selected?.install_path || (zh ? '已找到' : 'Found')
+        : zh
+          ? '星枢需要知道《吉星派对》装在哪。点左侧的「目录选择」选一下。'
+          : 'Pick the Astral Party folder on the left.',
+    },
+    {
+      key: 'mods',
+      done: Boolean(hasPlugin),
+      title: zh ? '安装模组' : 'Install mods',
+      text: hasPlugin
+        ? zh ? '星枢插件已装好，可以在模组页逐个开关功能。' : 'The plugin is installed. Toggle features on the Mods page.'
+        : zh
+          ? '想用手牌监视、伤害统计这些局内功能，就装星枢插件。不装也能正常启动原版游戏。'
+          : 'Install the XingShu plugin for in-game features. The vanilla game still launches without it.',
+    },
+  ];
+  const setupDone = setupSteps.every((step) => step.done);
 
   const {
     shortcuts: quickShortcuts,
@@ -801,6 +827,37 @@ export function LauncherHome() {
 
       <div className="pcl-launch-right">
         <div className="pcl-card-stack">
+          {/* Card 0: Two-step setup guide, only while setup is incomplete */}
+          {!setupDone && (
+            <section className="pcl-card pcl-setup-card" aria-label={zh ? '开始使用' : 'Get started'}>
+              <h2>{zh ? '两步开始使用' : 'Two steps to get started'}</h2>
+              <ol className="pcl-setup-steps">
+                {setupSteps.map((step, index) => (
+                  <li key={step.key} className={`pcl-setup-step ${step.done ? 'is-done' : ''}`}>
+                    <span className="pcl-setup-index" aria-hidden="true">
+                      {step.done ? <Check size={13} /> : index + 1}
+                    </span>
+                    <div className="pcl-setup-body">
+                      <strong>{step.title}</strong>
+                      <p>{step.text}</p>
+                    </div>
+                    {step.key === 'mods' && !step.done && installationId && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => navigate('/extensions/launcher')}
+                      >
+                        {zh ? '去安装' : 'Install'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          <HomeStatsCard zh={zh} uid={account ? Number(account.uid) || null : null} />
+
           {/* Card 1: Overview & 4-node Connection Pipeline */}
           <section className="pcl-card" style={{ '--card-index': 0 } as React.CSSProperties} aria-label={zh ? '运行总览与连接链路' : 'Overview and pipeline'}>
             <header className="pcl-card-head">
