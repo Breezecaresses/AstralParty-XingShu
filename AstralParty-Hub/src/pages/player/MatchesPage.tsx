@@ -10,6 +10,7 @@ import { matchHistorySummary, matchResult } from '../../shared/matchResults';
 import { isTauriRuntime } from '../../shared/runtime';
 import { useWebCloudState } from '../../shared/useWebCloudState';
 import { getWebCloudMatchDetail } from '../../shared/webCloudClient';
+import { localDetailArgs, matchingCloudDetail } from '../../shared/cloudLibrary';
 import { GameImage, LibraryHeader, LibraryModal, LibraryStats, useGameLibrary } from './LibraryUI';
 import type { LibraryState } from './LibraryUI';
 import './matches.css';
@@ -41,30 +42,40 @@ function MatchInspector({ record, state, account, close }: { record: PlayedMatch
   const pid=account.snapshot.playerId;
   const platform=account.platform;
   const session=state.session;
+  const args=localDetailArgs(account,record);
   useEffect(() => {
+    if (!args) return;
     let cancelled=false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const args={platform,playerId:pid,time:record.time,heroId:record.heroId,mapId:record.mapId};
+    const readLocal=async()=>{
+      const saved=await invoke<MatchDetail | null>('get_game_match_detail',args);
+      if(saved && !matchingCloudDetail(record,account.snapshot.matches,saved,pid)) {
+        throw new Error('账号或回放已变更，请刷新对局记录。');
+      }
+      return saved;
+    };
     async function run() {
       setLoading(true);setError('');
       if (!isTauri()) {
         try {
           const res=await getWebCloudMatchDetail({time:record.time,heroId:record.heroId,mapId:record.mapId,read_replay:true});
-          if(!cancelled){setDetail(res.detail);setLoading(false);}
+          if(!cancelled){setDetail(matchingCloudDetail(record,account.snapshot.matches,res.detail,pid));setLoading(false);}
         } catch(e) {if(!cancelled){setError(errorMessage(e));setLoading(false);}}
         return;
       }
       try {
-        const localSaved=await invoke<MatchDetail | null>('get_game_match_detail',args);
+        const localSaved=await readLocal();
         if(cancelled)return;
         if(state.isCloud&&!session){
+          setDetail(localSaved);
           const cloudArgs={time:record.time,heroId:record.heroId,mapId:record.mapId};
           const started=Date.now();
           const cloudPoll=async(first=false)=>{
             const result=await invoke<{detail: MatchDetail | null; pending: boolean}>('get_cloud_match_detail',{...cloudArgs,readReplay:first});
             if(cancelled)return;
             const hasMetrics=(value:MatchDetail|null)=>['replay_settlement','game_settlement'].includes(value?.statsSource||'');
-            setDetail(result.detail&&(!hasMetrics(localSaved)||hasMetrics(result.detail))?result.detail:localSaved||result.detail);
+            const remote=matchingCloudDetail(record,account.snapshot.matches,result.detail,pid);
+            setDetail(remote&&(!hasMetrics(localSaved)||hasMetrics(remote))?remote:localSaved||remote);
             if(result.pending&&Date.now()-started<65000){timer=setTimeout(()=>void cloudPoll().catch(e=>{if(!cancelled){setError(errorMessage(e));setLoading(false);}}),1200);}
             else setLoading(false);
           };
@@ -79,7 +90,7 @@ function MatchInspector({ record, state, account, close }: { record: PlayedMatch
         async function poll() {
           if (cancelled) return;
           try {
-            next=await invoke<MatchDetail | null>('get_game_match_detail',args);
+            next=await readLocal();
             if (cancelled) return;
             setDetail(next);
             if (matchDetailRefreshComplete(next,requestId)) {setLoading(false);void state.refresh();return;}
@@ -92,7 +103,7 @@ function MatchInspector({ record, state, account, close }: { record: PlayedMatch
     }
     void run();
     return ()=>{cancelled=true;if(timer)clearTimeout(timer);};
-  },[platform,pid,record.time,record.heroId,record.mapId,session?.connectionId,request,state.isCloud]);
+  },[platform,pid,record.time,record.heroId,record.mapId,record.replayId,args?.time,args?.heroId,args?.mapId,args?.replayId,session?.connectionId,request,state.isCloud]);
   const players=detail?.participants || [];
   const ratings=['replay_settlement','game_settlement'].includes(detail?.statsSource || '') ? rateMatch(players) : players.map(()=>null);
   const best=Math.max(...ratings.filter((v):v is number=>v!=null));
@@ -126,9 +137,14 @@ export function MatchesPage() {
   const [filter,setFilter]=useState('all');
   const [mode,setMode]=useState('all');
   const [page,setPage]=useState(0);
-  const [selected,setSelected]=useState<PlayedMatch | null>(null);
-  useEffect(()=>{setSelected(null);setPage(0);},[state.key,activeAccount?.snapshot.playerId]);
+  const [selection,setSelected]=useState<string | null>(null);
+  useEffect(()=>{setSelected(null);setPage(0);},[state.key,activeAccount?.platform,activeAccount?.snapshot.playerId]);
   const records=activeAccount?.snapshot.matches;
+  // Resolve against the current account before rendering, including the first
+  // render after an account switch and fresh rows received during a poll.
+  const selectionKey=(m: PlayedMatch)=>JSON.stringify([activeAccount?.platform,activeAccount?.snapshot.playerId,
+    m.time,m.heroId,m.mapId,m.replayId]);
+  const selected=selection && records?.find(m=>selectionKey(m)===selection);
   const visible=(records || []).filter(m=>(filter!=='win'||matchResult(m.rank,m.mapId,gameCatalog.modes).outcome==='win')&&(mode==='all'||String(m.mapId)===mode));
   const safePage=Math.min(page,Math.max(0,Math.ceil(visible.length/20)-1));
   const summary=matchHistorySummary(records || [],gameCatalog.modes);
@@ -149,7 +165,7 @@ export function MatchesPage() {
     <div className="library-filters"><select aria-label="战绩筛选" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}><option value="all">全部结果</option><option value="win">仅胜利</option></select><select aria-label="对局模式筛选" value={mode} onChange={e=>{setMode(e.target.value);setPage(0);}}><option value="all">全部模式</option>{[...new Set(records?.map(m=>m.mapId))].map(id=><option key={id} value={id}>{matchModeName(id,gameCatalog.modes)}</option>)}</select><span>{visible.length} 场</span></div>
     <div className="match-record-list">{visible.slice(safePage*20,(safePage+1)*20).map(m=>{
       const result=matchResult(m.rank,m.mapId,gameCatalog.modes);
-      return <button className={`match-record-card${result.outcome==='win' ? ' match-win' : ''}`} key={`${m.time}:${m.heroId}:${m.mapId}`} onClick={()=>setSelected(m)}>
+      return <button className={`match-record-card${result.outcome==='win' ? ' match-win' : ''}`} key={`${m.time}:${m.heroId}:${m.mapId}:${m.replayId}`} onClick={()=>setSelected(selectionKey(m))}>
         <span className="match-record-rank">{result.label}<small>{result.caption}</small></span><GameImage asset={pickStaticEmoteAsset(m.heroId, `match:${m.time}:${m.index}`)} name={characterName(m.heroId)} /><span className="match-record-content"><strong>{characterName(m.heroId)}</strong><span>{matchModeName(m.mapId,gameCatalog.modes)} · {m.version}</span><small>回放 {m.replayId || '未提供'}</small></span><span className="match-record-end"><time>{matchDate(m.time)}</time><span>{m.detailAvailable ? '已保存详情' : '查看对局详情'} <b>↗</b></span></span>
       </button>;
     })}</div>

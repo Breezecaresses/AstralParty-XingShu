@@ -66,6 +66,13 @@ export const router = createBrowserRouter([
       },
       { path: 'tools', element: desktopOnly(<LauncherTools />) },
       { path: 'extensions/launcher', element: desktopOnly(<LauncherMods />) },
+      {
+        path: 'player/card',
+        lazy: async () => {
+          const { SharedPlayerPage } = await import('../pages/account/ProfileSharing');
+          return { element: isTauriRuntime() ? <SharedPlayerPage /> : <AtelierBridgePage><SharedPlayerPage /></AtelierBridgePage> };
+        },
+      },
       // Player & Game Data Centers (Desktop)
       {
         path: 'player/profile',

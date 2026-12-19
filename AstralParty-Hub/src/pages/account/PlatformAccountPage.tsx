@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { readNativeIdentity } from '../../shared/nativeCloudIdentity';
 import {
   Bookmark,
+  ChartNoAxesCombined,
   Camera,
   CheckCircle2,
   ExternalLink,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RichGameName } from '../../components/common/RichGameName';
+import { loginStorageMessage, RememberLoginChoice } from '../../components/platform/PlatformAuthModal';
 import { PlatformUserAvatar } from '../../components/platform/PlatformUserAvatar';
 import { useTranslation } from '../../i18n';
 import { isTauriRuntime } from '../../shared/runtime';
@@ -29,6 +31,7 @@ import {
   GAME_BIND_PLATFORMS,
   PLATFORM_AVATAR_SWATCHES,
   bindPlatformGameAccount,
+  bindingChannel,
   changePlatformPassword,
   createPlatformCollection,
   deletePlatformAvatar,
@@ -38,7 +41,13 @@ import {
   logoutPlatformAccount,
   openCreateProjectModal,
   openPlatformAuthModal,
+  platformSessionGeneration,
+  profileBindingRetryAt,
+  refreshPlatformAccount,
+  removeSavedPlatformAccount,
+  retryPlatformLoginPersistence,
   setPrimaryPlatformGameBinding,
+  setRememberLogin,
   switchSavedPlatformAccount,
   unbindPlatformGameAccount,
   updatePlatformProfile,
@@ -46,26 +55,65 @@ import {
   usePlatformAccount,
 } from '../../shared/platformAccountClient';
 import { fetchWorkshopMods, formatModBytes, workshopAssetUrl, type WorkshopModItem } from '../../shared/workshopClient';
-import { getWebCloudSnapshot, subscribeWebCloud } from '../../shared/webCloudClient';
+import { getWebCloudIdentity, getWebCloudSnapshot, subscribeWebCloud } from '../../shared/webCloudClient';
+import { profileRequests, ProfileRateLimit } from '../../shared/profileRequests';
+import type { CloudAccount } from './cloudLoginStatus';
+import { ProfileLoginGate } from './ProfileLoginGate';
+import { GameCloudAccess } from './GameCloudAccess';
+import { QqBotAccessPanel } from './QqBotAccessPanel';
+import { eligibleForQq } from '../../shared/qqBotProtocol';
+import { cloudAccessIssue } from '../../shared/profileLibrary';
+import type { ProfileCloudStatus } from '../../shared/profileHistoryLoader';
 import '../../components/platform/platform-account.css';
 
-type TabKey = 'profile' | 'game-bindings' | 'projects' | 'collections' | 'settings';
+const PlayerProfile = React.lazy(() => import('./PlayerProfile').then(m => ({ default: m.PlayerProfile })));
+const tabs = ['profile', 'game-bindings', 'projects', 'collections', 'settings'] as const;
+type TabKey = typeof tabs[number];
+const subscribeSession = (listener: () => void) => profileRequests.subscribePrivate(listener);
+const cloudSession = () => profileRequests.privateSession;
+const subscribeOwner = (listener: () => void) => profileRequests.subscribeOwner(listener);
+const cloudOwner = () => profileRequests.cloudOwner;
 
 export const PlatformAccountPage: React.FC = () => {
+  const platform = usePlatformAccount();
+  return <AccountContent key={platformSessionGeneration() + ':' + (platform.user?.id ?? '')} platform={platform} />;
+};
+
+function AccountContent({ platform }: { platform: ReturnType<typeof usePlatformAccount> }) {
   const { locale, setLocale } = useTranslation();
   const zh = locale === 'zh-CN';
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = (searchParams.get('tab') as TabKey) || 'profile';
-  const [tab, setTab] = useState<TabKey>(initialTab);
+  const requestedTab = searchParams.get('tab');
+  const tab = tabs.find(key => key === requestedTab) ?? 'profile';
+  // Old game-data bookmarks now open the match list within the profile.
+  const openMatches = requestedTab === 'game-data' || searchParams.get('matches') === 'all';
+  const [selection, setSelection] = useState<{ owner: string; id: string }>();
 
-  const platform = usePlatformAccount();
   const webCloud = useSyncExternalStore(subscribeWebCloud, getWebCloudSnapshot, getWebCloudSnapshot);
   const { user, gameBindings, follows, bookmarks, collections, savedAccounts } = platform;
 
-  const [myProjects, setMyProjects] = useState<WorkshopModItem[]>([]);
+  const [myProjects, setMyProjects] = useState<WorkshopModItem[] | null>();
   const [allCatalog, setAllCatalog] = useState<WorkshopModItem[]>([]);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginFeedback, setLoginFeedback] = useState<{ failed: boolean; message: string }>();
+
+  // Serialize changes to saved sign-ins. AccountContent remounts on a session
+  // change so an old completion cannot mark the new account as remembered.
+  async function changeSignIn(action: () => Promise<boolean | void>, success: string, failure: string) {
+    if (loginBusy) return;
+    setLoginBusy(true);
+    setLoginFeedback(undefined);
+    try {
+      const applied = await action();
+      setLoginFeedback({ failed: applied === false, message: applied === false ? failure : success });
+    } catch {
+      setLoginFeedback({ failed: true, message: failure });
+    } finally {
+      setLoginBusy(false);
+    }
+  }
 
   // Bind Game Account form
   const [bindPlatform, setBindPlatform] = useState('STEAM_CN');
@@ -73,8 +121,12 @@ export const PlatformAccountPage: React.FC = () => {
   const [bindNick, setBindNick] = useState('');
   const [bindBusy, setBindBusy] = useState(false);
 
-  // Desktop active cloud game session (for 1-click bind)
-  const [desktopCloudAcc, setDesktopCloudAcc] = useState<{ uid: string; nick?: string } | null>(null);
+  const session = useSyncExternalStore(subscribeSession, cloudSession, cloudSession);
+  const owner = useSyncExternalStore(subscribeOwner, cloudOwner, cloudOwner);
+  const [candidate, setCandidate] = useState<{ account: CloudAccount; session: number }>();
+  const [cloudCheck, setCloudCheck] = useState<{ status: ProfileCloudStatus; session: number }>();
+  const [cloudRetry, setCloudRetry] = useState(0);
+  const [chosenChannel, setChosenChannel] = useState('');
 
   // Profile Edit state
   const [editDisplayName, setEditDisplayName] = useState('');
@@ -96,13 +148,6 @@ export const PlatformAccountPage: React.FC = () => {
   const [colBusy, setColBusy] = useState(false);
 
   useEffect(() => {
-    const paramTab = searchParams.get('tab') as TabKey | null;
-    if (paramTab && ['profile', 'game-bindings', 'projects', 'collections', 'settings'].includes(paramTab)) {
-      setTab(paramTab);
-    }
-  }, [searchParams]);
-
-  useEffect(() => {
     if (user) {
       setEditDisplayName(user.displayName);
       setEditEmail(user.email || '');
@@ -112,47 +157,70 @@ export const PlatformAccountPage: React.FC = () => {
   }, [user]);
 
   useEffect(() => {
-    if (!isTauriRuntime()) return;
-    invoke<{ account?: { uid?: string; nick?: string } }>('get_cloud_account')
-      .then((res) => {
-        if (res.account?.uid) {
-          setDesktopCloudAcc({ uid: String(res.account.uid), nick: res.account.nick });
-        }
-      })
-      .catch(() => {});
-  }, []);
+    setCandidate(undefined);
+    setCloudCheck(undefined);
+    setChosenChannel('');
+    if (!user || tab !== 'game-bindings') return;
+    const controller = new AbortController();
+    const account = isTauriRuntime()
+      ? readNativeIdentity(controller.signal)
+      : getWebCloudIdentity(controller.signal);
+    void account.then(value => {
+      if (controller.signal.aborted || session !== cloudSession()) return;
+      const uid = value?.uid == null ? '' : String(value.uid);
+      if (value && uid) setCandidate({ account: { ...value, uid }, session });
+      setCloudCheck({ session, status: uid ? 'signed-in' : 'signed-out' });
+    }).catch(error => {
+      if (controller.signal.aborted || session !== cloudSession()) return;
+      setCloudCheck({ session, status: cloudAccessIssue(error) ?? (error instanceof ProfileRateLimit ? 'limit' : 'network') });
+    });
+    return () => controller.abort();
+  }, [tab, user?.id, session, cloudRetry]);
 
+  const userId = user?.id;
+  const loadingProjects = useRef(false);
   const loadProjects = useCallback(async () => {
-    if (!user) return;
+    if (!userId || loadingProjects.current) return;
+    loadingProjects.current = true;
+    setMyProjects(previous => previous ?? undefined);
     try {
       const items = await fetchMyWorkshopProjects();
       setMyProjects(items);
     } catch {
-      // Ignore transient load error.
+      setMyProjects(null);
+    } finally {
+      loadingProjects.current = false;
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
-    void loadProjects();
-    fetchWorkshopMods('all', '')
-      .then((res) => setAllCatalog(res.items || []))
-      .catch(() => {});
-  }, [loadProjects]);
+    if (tab === 'projects') void loadProjects();
+  }, [loadProjects, tab]);
 
-  const switchTab = (next: TabKey) => {
-    setTab(next);
+  useEffect(() => {
+    if (!user || tab !== 'collections') return;
+    let active = true;
+    fetchWorkshopMods('all', '')
+      .then(res => { if (active) setAllCatalog(res.items || []); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [tab, user]);
+
+  const switchTab = (next: TabKey, showMatches = false) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set('tab', next);
+    if (showMatches) nextParams.set('matches', 'all');
+    else nextParams.delete('matches');
     setSearchParams(nextParams, { replace: true });
     setNotice('');
     setError('');
   };
 
-  const activeGameCandidate = isTauriRuntime()
-    ? desktopCloudAcc
-    : webCloud.account
-    ? { uid: String(webCloud.account.uid), nick: webCloud.account.nick }
-    : null;
+  const activeGameCandidate = candidate?.session === session && candidate.account.uid === owner ? candidate.account : null;
+  const matchingLibrary = !isTauriRuntime() && activeGameCandidate
+    && String(webCloud.libraryAccount?.snapshot.playerId) === activeGameCandidate.uid ? webCloud.libraryAccount : null;
+  const detectedChannel = bindingChannel(activeGameCandidate?.platform) ?? bindingChannel(matchingLibrary?.platform);
+  const cloudChannel = detectedChannel ?? bindingChannel(chosenChannel);
 
   const handleBindSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,7 +244,8 @@ export const PlatformAccountPage: React.FC = () => {
   };
 
   const handleOneClickCloudBind = async () => {
-    if (!activeGameCandidate) return;
+    if (!activeGameCandidate || !cloudChannel || session !== cloudSession()
+        || activeGameCandidate.uid !== profileRequests.cloudOwner) return;
     setError('');
     setNotice('');
     setBindBusy(true);
@@ -184,7 +253,7 @@ export const PlatformAccountPage: React.FC = () => {
       await bindPlatformGameAccount({
         gameUid: activeGameCandidate.uid,
         gameNick: activeGameCandidate.nick || '',
-        platform: 'STEAM_CN',
+        platform: cloudChannel.id,
       });
       setNotice(zh ? `已同步绑定游戏 UID ${activeGameCandidate.uid}。` : `Linked game UID ${activeGameCandidate.uid}.`);
     } catch (err) {
@@ -319,29 +388,18 @@ export const PlatformAccountPage: React.FC = () => {
     </section>
   );
 
-  if (!user) {
+  if (!platform.loaded && !user) {
+    return <div role="status">{zh ? '正在读取平台账号…' : 'Loading platform account…'}</div>;
+  }
+  if (!user || !platform.token) {
     return (
       <div className={`xp-scope ${isTauriRuntime() ? 'is-desktop' : ''}`}>
         <div className="xp-acc-wrap" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div className="xp-card" style={{ textAlign: 'center', padding: '44px 24px' }}>
-            <UserRound size={42} style={{ marginBottom: 12, color: 'var(--xp-accent)' }} />
-            <h1 style={{ margin: '0 0 8px', fontSize: 22 }}>
-              {zh ? '登录或注册星枢平台账号' : 'Sign in to XingShu Platform Account'}
-            </h1>
-            <p style={{ margin: '0 auto 20px', maxWidth: 500, color: 'var(--xp-text-sub)', fontSize: 13.5, lineHeight: 1.65 }}>
-              {zh
-                ? '拥有星枢账号后，可在网页工坊与桌面启动器全端同步个人档案、发布 Mod 项目、管理收藏夹并绑定多个《吉星派对》游戏渠道身份。'
-                : 'Use one XingShu account across Web and Desktop to publish mods, sync collections, and bind your Astral Party game identities.'}
-            </p>
-            <div style={{ display: 'inline-flex', gap: 10 }}>
-              <button type="button" className="xp-btn-primary" onClick={() => openPlatformAuthModal('login')}>
-                {zh ? '立即登录' : 'Sign In'}
-              </button>
-              <button type="button" className="xp-btn-secondary" onClick={() => openPlatformAuthModal('register')}>
-                {zh ? '注册新账号' : 'Create Account'}
-              </button>
-            </div>
-          </div>
+          <ProfileLoginGate onLogin={() => openPlatformAuthModal('login')}
+            recovery={platform.recoveryPending ? {
+              retry: refreshPlatformAccount, retryAt: profileBindingRetryAt(), signOut: logoutPlatformAccount,
+            } : undefined}
+            onRegister={() => openPlatformAuthModal('register')} />
 
           {renderLanguageCard()}
         </div>
@@ -392,11 +450,12 @@ export const PlatformAccountPage: React.FC = () => {
                 {primaryBinding && (
                   <span className="xp-pill is-accent">
                     <Gamepad2 size={12} />
-                    {primaryBinding.platformLabel} · UID {primaryBinding.gameUid}
+                    {zh ? '主账号' : 'Primary'} · {primaryBinding.platformLabel} · UID {primaryBinding.gameUid}
                   </span>
                 )}
                 {user.email && <span className="xp-pill">{user.email}</span>}
               </div>
+              {tab === 'profile' && user.bio?.trim() && <p className="xp-acc-bio">{user.bio}</p>}
             </div>
           </div>
 
@@ -423,7 +482,7 @@ export const PlatformAccountPage: React.FC = () => {
         <nav className="xp-acc-tabs" aria-label={zh ? '平台账号分区' : 'Account Sections'}>
           {(
             [
-              { id: 'profile', Icon: UserRound, labelZh: '主页概览', labelEn: 'Overview' },
+              { id: 'profile', Icon: UserRound, labelZh: '个人主页', labelEn: 'Profile' },
               {
                 id: 'game-bindings',
                 Icon: Gamepad2,
@@ -433,8 +492,8 @@ export const PlatformAccountPage: React.FC = () => {
               {
                 id: 'projects',
                 Icon: FolderKanban,
-                labelZh: `我的项目 (${myProjects.length})`,
-                labelEn: `Projects (${myProjects.length})`,
+                labelZh: myProjects ? `我的项目 (${myProjects.length})` : '我的项目',
+                labelEn: myProjects ? `Projects (${myProjects.length})` : 'Projects',
               },
               {
                 id: 'collections',
@@ -448,6 +507,7 @@ export const PlatformAccountPage: React.FC = () => {
             <button
               key={id}
               type="button"
+              aria-current={tab === id ? 'page' : undefined}
               className={`xp-acc-tab ${tab === id ? 'is-active' : ''}`}
               onClick={() => switchTab(id)}
             >
@@ -461,33 +521,24 @@ export const PlatformAccountPage: React.FC = () => {
         {notice && <div className="xp-alert-ok">{notice}</div>}
 
         {tab === 'profile' && (
-          <>
-            <div className="xp-stat-grid">
-              <div className="xp-stat-box">
-                <small>{zh ? '已绑定游戏身份' : 'Linked Game Accounts'}</small>
-                <strong>{gameBindings.length}</strong>
-              </div>
-              <div className="xp-stat-box">
-                <small>{zh ? '发布的 Mod 项目' : 'Published Projects'}</small>
-                <strong>{myProjects.length}</strong>
-              </div>
-              <div className="xp-stat-box">
-                <small>{zh ? '关注 / 收藏模组' : 'Followed & Bookmarked'}</small>
-                <strong>{follows.length + bookmarks.length}</strong>
-              </div>
-            </div>
-
-            <div className="xp-card">
-              <h3>{zh ? '个人简介' : 'Bio'}</h3>
-              <p style={{ margin: '8px 0 0', fontSize: 13.5, color: 'var(--xp-text-sub)', lineHeight: 1.65 }}>
-                {user.bio || (zh ? '暂未填写个人简介，可在「账号设置」中补充。' : 'No bio yet.')}
-              </p>
-            </div>
-          </>
+          <React.Suspense fallback={<div role="status">{zh ? '正在加载主页…' : 'Loading profile…'}</div>}>
+            <PlayerProfile
+              key={user.id}
+              owner={user.id}
+              displayName={user.displayName || user.username}
+              bindings={gameBindings}
+              selected={selection?.owner === user.id ? selection.id : undefined}
+              select={id => setSelection({ owner: user.id, id })}
+              initiallyExpanded={openMatches}
+              manage={() => switchTab('game-bindings')}
+            />
+          </React.Suspense>
         )}
 
         {tab === 'game-bindings' && (
           <div className="xp-bind-layout">
+            <GameCloudAccess isZh={zh} status={cloudCheck?.session === session ? cloudCheck.status : 'checking'}
+              recheck={() => setCloudRetry(n => n + 1)} />
             <section className="xp-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <div>
@@ -498,11 +549,17 @@ export const PlatformAccountPage: React.FC = () => {
                       : 'Connect your Steam CN/Global, TapTap, Bilibili, or WeGame UIDs'}
                   </p>
                 </div>
-                {activeGameCandidate && (
+                {activeGameCandidate && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  {!detectedChannel && <select className="xp-input" value={chosenChannel}
+                    aria-label={zh ? '当前游戏账号渠道' : 'Active game channel'}
+                    disabled={bindBusy} onChange={event => setChosenChannel(event.target.value)}>
+                    <option value="">{zh ? '请选择当前账号的游戏渠道' : 'Select the game channel'}</option>
+                    {GAME_BIND_PLATFORMS.map(p => <option key={p.id} value={p.id}>{zh ? p.labelZh : p.labelEn}</option>)}
+                  </select>}
                   <button
                     type="button"
                     className="xp-btn-primary"
-                    disabled={bindBusy}
+                    disabled={bindBusy || !cloudChannel}
                     onClick={() => void handleOneClickCloudBind()}
                   >
                     <CheckCircle2 size={14} />
@@ -510,9 +567,10 @@ export const PlatformAccountPage: React.FC = () => {
                       {zh
                         ? `一键绑定当前 UID ${activeGameCandidate.uid}`
                         : `Link Active UID ${activeGameCandidate.uid}`}
+                      {detectedChannel && ' · ' + (zh ? detectedChannel.labelZh : detectedChannel.labelEn)}
                     </span>
                   </button>
-                )}
+                </div>}
               </div>
 
               <div className="xp-bind-list">
@@ -533,21 +591,34 @@ export const PlatformAccountPage: React.FC = () => {
                               {zh ? '主账号' : 'Primary'}
                             </span>
                           )}
-                          {b.verified && (
+                          {b.verified ? (
                             <span className="xp-pill is-accent">
                               <ShieldCheck size={11} />
                               {zh ? '已核验' : 'Verified'}
                             </span>
-                          )}
+                          ) : <span className="xp-pill">{zh ? '未核验' : 'Unverified'}</span>}
                         </strong>
                         <small>UID {b.gameUid}</small>
                       </div>
-                      <div style={{ display: 'flex', gap: 8 }}>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="xp-btn-secondary"
+                          onClick={() => {
+                            setSelection({ owner: user.id, id: b.id });
+                            switchTab('profile', true);
+                          }}
+                        >
+                          <ChartNoAxesCombined size={13} />
+                          {zh ? '查看战绩' : 'View matches'}
+                        </button>
                         {!b.isPrimary && (
                           <button
                             type="button"
                             className="xp-btn-secondary"
-                            onClick={() => void setPrimaryPlatformGameBinding(b.id)}
+                            onClick={() => void setPrimaryPlatformGameBinding(b.id)
+                              .then(() => setSelection(undefined))
+                              .catch(e => setError(e instanceof Error ? e.message : String(e)))}
                           >
                             {zh ? '设为主账号' : 'Set Primary'}
                           </button>
@@ -555,12 +626,18 @@ export const PlatformAccountPage: React.FC = () => {
                         <button
                           type="button"
                           className="xp-btn-danger"
-                          onClick={() => void unbindPlatformGameAccount(b.id)}
+                          onClick={() => void unbindPlatformGameAccount(b.id)
+                            .catch(e => setError(e instanceof Error ? e.message : String(e)))}
                         >
                           <Trash2 size={13} />
                           <span>{zh ? '解绑' : 'Unlink'}</span>
                         </button>
                       </div>
+                      {eligibleForQq(b) && <QqBotAccessPanel binding={b} isZh={zh}
+                        key={JSON.stringify([b.id, b.gameUid, b.platform])}
+                        botAccount={activeGameCandidate?.uid === b.gameUid && (detectedChannel
+                          ? detectedChannel.id === bindingChannel(b.platform)?.id : activeGameCandidate.platform === 'PHONE_CN')
+                          ? activeGameCandidate : null} />}
                     </div>
                   ))
                 )}
@@ -636,7 +713,9 @@ export const PlatformAccountPage: React.FC = () => {
               </button>
             </div>
 
-            {myProjects.length === 0 ? (
+            {myProjects === null ? <button type="button" className="xp-btn-secondary" onClick={loadProjects}>
+              {zh ? '项目读取失败，点击重试' : 'Failed to load projects. Retry'}
+            </button> : !myProjects ? <p role="status">{zh ? '正在读取项目…' : 'Loading projects…'}</p> : myProjects.length === 0 ? (
               <p style={{ fontSize: 13.5, color: 'var(--xp-text-muted)' }}>
                 {zh ? '还没有创建项目，点击右上角「新建项目」即可发布你的第一款 Mod！' : 'No projects yet.'}
               </p>
@@ -790,6 +869,75 @@ export const PlatformAccountPage: React.FC = () => {
 
         {tab === 'settings' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <section className="xp-card xp-login-settings">
+              <h2>{zh ? '平台账号登录' : 'Platform sign-in'}</h2>
+              <RememberLoginChoice checked={platform.rememberLogin} disabled={loginBusy}
+                onChange={remember => void changeSignIn(
+                  () => setRememberLogin(remember),
+                  remember ? (zh ? '已保存当前账号的登录状态。' : 'Sign-in saved for this account.')
+                    : (zh ? '已移除当前账号在本机保存的登录，本次登录仍可使用。' : 'Saved sign-in removed. Your current session stays active.'),
+                  zh ? '未能更新登录设置，请重试。' : 'Could not change your sign-in preference. Please try again.',
+                )} />
+              <small className="xp-help-text">{zh
+                ? '取消勾选只会移除此账号在本机保存的登录，不影响其他账号。'
+                : 'Unchecking removes this saved sign-in only. Other accounts on this device are unaffected.'}</small>
+              {platform.persistenceIssue && <div className="xp-alert-err" role="alert">
+                {loginFeedback?.failed && loginFeedback.message + ' '}
+                {loginStorageMessage(platform.persistenceIssue, zh)}
+                {platform.persistenceIssue !== 'read' && <div className="xp-storage-actions">
+                  <button type="button" className="xp-btn-secondary" disabled={loginBusy}
+                    onClick={() => void changeSignIn(retryPlatformLoginPersistence,
+                      zh ? '登录设置已更新。' : 'Sign-in preferences updated.',
+                      zh ? '重试失败，请检查存储权限。' : 'Retry failed. Check storage permissions.')}>
+                    {zh ? '重试' : 'Retry'}
+                  </button>
+                </div>}
+              </div>}
+              {loginBusy ? <span role="status">{zh ? '正在更新登录状态…' : 'Updating sign-in…'}</span>
+                : !platform.persistenceIssue && loginFeedback && <div className={loginFeedback.failed ? 'xp-alert-err' : 'xp-alert-ok'}
+                    role={loginFeedback.failed ? 'alert' : 'status'}>{loginFeedback.message}</div>}
+              {savedAccounts.some(acc => acc.user.id !== user.id) && (
+                <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--xp-border)' }}>
+                  <h3 style={{ fontSize: 14, marginBottom: 8 }}>{zh ? '本机已保存的账号' : 'Saved accounts on this device'}</h3>
+                  <div className="xp-bind-list">
+                    {savedAccounts.map((acc) => (
+                      <div key={acc.user.id} className="xp-binding-row">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <div className="xp-avatar is-sm" style={{ background: acc.user.avatarColor }}>
+                            {(acc.user.displayName || acc.user.username).slice(0, 1).toUpperCase()}
+                          </div>
+                          <div>
+                            <strong style={{ fontSize: 13 }}>{acc.user.displayName}</strong>
+                            <small style={{ display: 'block', fontSize: 11.5, color: 'var(--xp-text-muted)' }}>
+                              @{acc.user.username}
+                            </small>
+                          </div>
+                        </div>
+                        {acc.user.id === user.id ? (
+                          <span className="xp-pill is-accent">{zh ? '当前' : 'Active'}</span>
+                        ) : (
+                          <div className="xp-saved-actions">
+                            <button type="button" className="xp-btn-secondary" disabled={loginBusy}
+                              onClick={() => void changeSignIn(() => switchSavedPlatformAccount(acc.user.id),
+                                zh ? '已切换账号。' : 'Account switched.',
+                                zh ? '切换失败，请重新登录该账号。' : 'Could not switch accounts. Please sign in again.')}>
+                              {zh ? '切换' : 'Switch'}
+                            </button>
+                            <button type="button" className="xp-btn-secondary" disabled={loginBusy}
+                              aria-label={zh ? '忘记本机保存的登录 @' + acc.user.username : 'Forget saved sign-in for @' + acc.user.username}
+                              onClick={() => void changeSignIn(() => removeSavedPlatformAccount(acc.user.id),
+                                zh ? '已忘记此账号在本机保存的登录。' : 'Saved sign-in removed from this device.',
+                                zh ? '未能忘记此账号，请重试。' : 'Could not remove this saved sign-in. Please try again.')}>
+                              {zh ? '忘记' : 'Forget'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
             {renderLanguageCard()}
             <div className="xp-bind-layout">
             <section className="xp-card">
@@ -879,7 +1027,7 @@ export const PlatformAccountPage: React.FC = () => {
             </section>
 
             <section className="xp-card">
-              <h2>{zh ? '修改密码 & 已存账户' : 'Security & Saved Accounts'}</h2>
+              <h2>{zh ? '修改密码' : 'Change Password'}</h2>
               <form className="xp-form" style={{ marginTop: 14 }} onSubmit={(e) => void handlePasswordSave(e)}>
                 <div className="xp-field">
                   <label htmlFor="xp-cur-pwd">{zh ? '当前密码' : 'Current Password'}</label>
@@ -906,40 +1054,6 @@ export const PlatformAccountPage: React.FC = () => {
                   {pwdBusy ? (zh ? '更新中…' : 'Updating…') : zh ? '更新密码' : 'Change Password'}
                 </button>
               </form>
-
-              {savedAccounts.length > 1 && (
-                <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--xp-border)' }}>
-                  <h3 style={{ fontSize: 14, marginBottom: 8 }}>{zh ? '快速切换本地已保存账户' : 'Switch Account'}</h3>
-                  <div className="xp-bind-list">
-                    {savedAccounts.map((acc) => (
-                      <div key={acc.user.id} className="xp-binding-row">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <div className="xp-avatar is-sm" style={{ background: acc.user.avatarColor }}>
-                            {(acc.user.displayName || acc.user.username).slice(0, 1).toUpperCase()}
-                          </div>
-                          <div>
-                            <strong style={{ fontSize: 13 }}>{acc.user.displayName}</strong>
-                            <small style={{ display: 'block', fontSize: 11.5, color: 'var(--xp-text-muted)' }}>
-                              @{acc.user.username}
-                            </small>
-                          </div>
-                        </div>
-                        {acc.user.id === user.id ? (
-                          <span className="xp-pill is-accent">{zh ? '当前' : 'Active'}</span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="xp-btn-secondary"
-                            onClick={() => void switchSavedPlatformAccount(acc.user.id)}
-                          >
-                            {zh ? '切换' : 'Switch'}
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </section>
             </div>
           </div>

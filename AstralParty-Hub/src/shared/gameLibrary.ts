@@ -35,7 +35,7 @@ export interface LibraryCard {
 }
 export interface LibraryAltArt { id: number; cardId: number; name: string; description: string; image: string; animated: boolean }
 export interface LibraryMutator { id: number; name: string; description: string; image: string }
-export interface HeroProgress { id: number; level: number; exp: number; skin: number; breakthrough: boolean; pveLevel?: number | null; pveExp?: number | null; potential?: number[] }
+export interface HeroProgress { id: number; level: number; exp: number; skin: number; breakthrough: boolean; pveLevel?: number | null; pveExp?: number | null; potential?: number[]; fightCount?: number }
 export interface PlayedMatch { time: number; rank: number; heroId: number; mapId: number; index: number; replayId: string; version: string; detailAvailable?: boolean }
 export interface MatchParticipant {
   playerId: number; name: string; heroId: number; rank: number; level: number; gold: number;
@@ -54,9 +54,12 @@ export function matchDetailRefreshComplete(detail: MatchDetail | null, requestId
   return detail?.requestId === requestId && (detail.status === 'ready' || detail.status === 'error');
 }
 export interface LibraryAccount {
+  partialMatches?: boolean;
   platform: string; role: string; observedAt: string;
   source?: string;
   official?: {inventory: {id: number; count: number}[]; career?: {matches: number; wins: number; heroes: number; adorns: number; skins: number};
+    heroUsage?: { id: number; fightCount: number; doneCount?: number; winCount?: number;
+      source?: string; owned?: boolean }[];
     battlePass?: {id: number; level: number; exp: number; gear: number}; wins?: number; unlockedDifficulty?: number;
     mapPlayCounts?: Record<string, number>; mapWinCounts?: Record<string, number>};
   snapshot: { playerId: number; name: string; level: number; exp: number; heroes: HeroProgress[]; skins: number[]; altArts: number[]; matches: PlayedMatch[] | null };

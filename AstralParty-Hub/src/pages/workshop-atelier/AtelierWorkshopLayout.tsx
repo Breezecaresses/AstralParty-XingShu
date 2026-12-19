@@ -10,6 +10,7 @@ import {
   Bot,
   Check,
   ChevronDown,
+  Clock3,
   Compass,
   Copy,
   Download,
@@ -27,6 +28,7 @@ import {
   PackagePlus,
   Paintbrush,
   Plus,
+  RotateCw,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -150,7 +152,13 @@ export const AtelierWorkshopLayout: React.FC = () => {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
 
-  const { user, gameBindings, savedAccounts } = usePlatformAccount();
+  const { user, gameBindings, savedAccounts, loaded, recoveryPending } = usePlatformAccount();
+  const recovering = !user && (!loaded || recoveryPending);
+  const recoveryTitle = recoveryPending
+    ? (zh ? '暂时无法恢复登录，前往平台账号页重试' : 'Could not restore sign-in. Retry on the platform account page.')
+    : (zh ? '正在恢复登录，查看平台账号' : 'Restoring sign-in. View platform account.');
+  const recoveryLabel = recoveryPending ? (zh ? '去重试' : 'Retry') : (zh ? '恢复中' : 'Restoring');
+  const RecoveryIcon = recoveryPending ? RotateCw : Clock3;
 
   const [theme, setTheme] = useState<AtelierThemeMode>(() => {
     try {
@@ -334,6 +342,11 @@ export const AtelierWorkshopLayout: React.FC = () => {
       setLauncherModalOpen(true);
     }
   }, [pathname, search]);
+
+  useEffect(() => {
+    setAccountOpen(false);
+    setSwitchSubOpen(false);
+  }, [user?.id]);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -649,7 +662,8 @@ export const AtelierWorkshopLayout: React.FC = () => {
                       role="menuitem"
                       onClick={() => {
                         setPublishOpen(false);
-                        if (!user) openPlatformAuthModal('login');
+                        if (recovering) navigate('/account?tab=projects');
+                        else if (!user) openPlatformAuthModal('login');
                         else openCreateProjectModal();
                       }}
                     >
@@ -662,7 +676,7 @@ export const AtelierWorkshopLayout: React.FC = () => {
                       role="menuitem"
                       onClick={() => {
                         setPublishOpen(false);
-                        if (!user) openPlatformAuthModal('login');
+                        if (!user && !recovering) openPlatformAuthModal('login');
                         else navigate('/account?tab=collections');
                       }}
                     >
@@ -673,7 +687,12 @@ export const AtelierWorkshopLayout: React.FC = () => {
                 )}
               </div>
 
-              {!user ? (
+              {recovering ? (
+                <Link to="/account" className="at-icon-pill" data-cursor="action" title={recoveryTitle} aria-label={recoveryTitle}>
+                  <RecoveryIcon size={14} />
+                  <span>{recoveryLabel}</span>
+                </Link>
+              ) : !user ? (
                 <button
                   type="button"
                   className="at-icon-pill"
@@ -1199,13 +1218,14 @@ export const AtelierWorkshopLayout: React.FC = () => {
             <Bot size={20} />
             <span>{zh ? '星枢 Bot' : 'Bot'}</span>
           </NavLink>
-          {user ? (
+          {user || recovering ? (
             <NavLink
               to="/account"
+              aria-label={recovering ? recoveryTitle : undefined}
               className={({ isActive }) => `at-tabbar-item ${isActive ? 'is-active' : ''}`}
             >
-              <UserRound size={20} />
-              <span>{zh ? '我的' : 'Me'}</span>
+              {recovering ? <RecoveryIcon size={20} /> : <UserRound size={20} />}
+              <span>{recovering ? recoveryLabel : zh ? '我的' : 'Me'}</span>
             </NavLink>
           ) : (
             <button

@@ -14,6 +14,7 @@ assert.equal(empty.winRate, null);
 assert.equal(empty.currentStreak, null);
 assert.equal(empty.longestWinStreak, 0);
 assert.deepEqual(empty.recentForm, []);
+assert.deepEqual(empty.recentHeroIds, []);
 assert.deepEqual(empty.byHero, []);
 assert.equal(empty.firstTime, null);
 
@@ -42,6 +43,14 @@ assert.deepEqual(s.currentStreak, { outcome: 'win', length: 4 });
 assert.equal(s.longestWinStreak, 4);
 // 走势从旧到新
 assert.deepEqual(s.recentForm, ['loss', 'loss', 'win', 'win', 'win', 'win']);
+assert.deepEqual(s.recentHeroIds, [FENNI, FENNI, SAIKESI, SAIKESI, SAIKESI, SAIKESI]);
+const shortForm = personalStats([...records,
+  { time: 108, rank: 2, heroId: FENNI, mapId: PVP },
+  { time: 107, rank: 1, heroId: 0, mapId: PVP },
+], modes, 3);
+assert.deepEqual(shortForm.recentForm, ['win', 'win', 'loss']);
+assert.deepEqual(shortForm.recentHeroIds, [SAIKESI, null, FENNI]);
+assert.deepEqual(personalStats(records, modes, 0).recentHeroIds, []);
 
 // 角色：赛克斯 4 场全胜排第一；芬妮 3 场（含 1 场未知）
 assert.equal(s.byHero[0].id, SAIKESI);

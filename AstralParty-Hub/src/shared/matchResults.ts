@@ -1,6 +1,27 @@
 type Mode = { id: number; group: number };
 type Match = { rank: number; mapId: number };
 
+export const validReplayId = (id: unknown): id is string => typeof id === 'string' && /^(?!0{16}$)\d{16}$/.test(id);
+
+// An anonymous summary may identify one replay, several (null) or none
+// (undefined). Scan first so the choice never depends on arrival order.
+export function replayTuples<T extends { replayId?: string }>(
+  rows: readonly T[], tupleOf: (row: T) => string | ReadonlySet<string> | undefined,
+) {
+  const tuples = new Map<string, string | null>();
+  const register = (key: string, id: string) => {
+    const prior = tuples.get(key);
+    tuples.set(key, prior === undefined || prior === id ? id : null);
+  };
+  for (const row of rows) {
+    if (!validReplayId(row?.replayId)) continue;
+    const keys = tupleOf(row);
+    if (typeof keys === 'string') register(keys, row.replayId);
+    else if (keys) for (const key of keys) register(key, row.replayId);
+  }
+  return tuples;
+}
+
 /** The game's mode group identifies cooperative (1) and competitive (2) results. */
 export function matchResult(rank: number, modeId: number, modes: readonly Mode[]) {
   const group = modes.find(m => m.id === modeId)?.group;

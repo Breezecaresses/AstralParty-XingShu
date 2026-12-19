@@ -1,5 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { isTauriRuntime, webApiBaseUrl } from './runtime.ts';
+import { profileRequests, ProfileRateLimit, PROFILE_CACHE_MS, REFRESH_DELAY, retryAt } from './profileRequests.ts';
+import { qqBotAccess, sameQqAccess, validQqId, type QqBotAccess, type QqBinding } from './qqBotProtocol.ts';
+import { observeQqClock, qqNow } from './qqBotClock.ts';
+import {
+  PlatformLoginStore, savedLogin, validPlatformToken, writeLocal, SAVED_ACCOUNTS_KEY, TEMPORARY_LOGIN_KEY, TOKEN_STORAGE_KEY,
+  type LoginState, type PersistenceIssue,
+} from './platformLoginStore.ts';
 import type {
   WorkshopCategory,
   WorkshopChangelogEntry,
@@ -7,8 +14,13 @@ import type {
   WorkshopReactionCount,
 } from './workshopClient.ts';
 
-const TOKEN_STORAGE_KEY = 'xingshu.platform.token';
-const SAVED_ACCOUNTS_KEY = 'xingshu.platform.savedAccounts';
+const loginStore = new PlatformLoginStore();
+const BINDINGS_CHANGED_KEY = 'xingshu.platform.bindingsChanged';
+
+function notifyBindingChange(retryAfter = 0) {
+  // No grant, binding or login identifiers leave this tab.
+  if (!isTauriRuntime()) writeLocal(BINDINGS_CHANGED_KEY, retryAfter + ':' + Math.random());
+}
 
 export interface PlatformUser {
   id: string;
@@ -50,6 +62,16 @@ export interface PlatformGameBinding {
   verified: boolean;
   verifiedSource: string;
   boundAt: number;
+  qqBotAccess?: QqBotAccess | null;
+  /** Local only, until /me reconciles a lost response to an unlink. */
+  qqUnlinkPending?: boolean;
+}
+
+function platformBindings(bindings: PlatformGameBinding[]) {
+  return bindings.map(binding => {
+    if (binding.qqBotAccess == null && !binding.qqUnlinkPending) return binding;
+    return { ...binding, qqUnlinkPending: undefined, qqBotAccess: qqBotAccess(binding) };
+  });
 }
 
 export interface PlatformCollection {
@@ -64,12 +86,15 @@ export interface PlatformCollection {
 }
 
 export interface PlatformSavedAccount {
-  user: PlatformUser;
+  user: Pick<PlatformUser, 'id' | 'username' | 'displayName' | 'avatarColor' | 'avatarUrl'>;
   token: string;
 }
 
 export interface PlatformAccountSnapshot {
   loaded: boolean;
+  recoveryPending: boolean;
+  rememberLogin: boolean;
+  persistenceIssue: PersistenceIssue;
   token: string;
   user: PlatformUser | null;
   gameBindings: PlatformGameBinding[];
@@ -92,6 +117,13 @@ export const GAME_BIND_PLATFORMS = [
   { id: 'ANDROID_CN', labelZh: '手机端 (安卓 / PE)', labelEn: 'Mobile (Android / PE)' },
 ] as const;
 
+// PHONE_CN describes a cloud snapshot, not the channel used to sign in.
+// Unsupported or missing channels require an explicit choice.
+export function bindingChannel(value?: string) {
+  const channel = value === 'STEAM' ? 'STEAM_CN' : value;
+  return GAME_BIND_PLATFORMS.find(item => item.id === channel);
+}
+
 export const PLATFORM_AVATAR_SWATCHES = [
   '#f02878',
   '#2f7cf6',
@@ -102,45 +134,6 @@ export const PLATFORM_AVATAR_SWATCHES = [
   '#ef4444',
   '#10b981',
 ] as const;
-
-function readStorage(key: string): string {
-  try {
-    const storage = isTauriRuntime() ? sessionStorage : localStorage;
-    if (isTauriRuntime()) localStorage.removeItem(key);
-    return storage.getItem(key) || '';
-  } catch {
-    return '';
-  }
-}
-
-function writeStorage(key: string, value: string): void {
-  try {
-    const storage = isTauriRuntime() ? sessionStorage : localStorage;
-    if (value) storage.setItem(key, value);
-    else storage.removeItem(key);
-  } catch {
-    // Ignore storage restriction errors.
-  }
-}
-
-function loadSavedAccounts(): PlatformSavedAccount[] {
-  const raw = readStorage(SAVED_ACCOUNTS_KEY);
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (entry): entry is PlatformSavedAccount =>
-        Boolean(entry && typeof entry.token === 'string' && entry.user && typeof entry.user.id === 'string'),
-    );
-  } catch {
-    return [];
-  }
-}
-
-function saveSavedAccounts(list: PlatformSavedAccount[]): void {
-  writeStorage(SAVED_ACCOUNTS_KEY, list.length ? JSON.stringify(list.slice(0, 6)) : '');
-}
 
 const GUEST_REACTION_ID_KEY = 'xingshu.guest.reaction.id.v1';
 const GUEST_REACTIONS_KEY = 'xingshu.guest.reactions.v1';
@@ -224,11 +217,14 @@ function saveGuestReactionsMulti(map: Record<string, string[]>): void {
   }
 }
 
-const initialGuestMulti = readStorage(TOKEN_STORAGE_KEY) ? {} : loadGuestReactionsMulti();
+const initialGuestMulti = loginStore.token ? {} : loadGuestReactionsMulti();
 
 let snapshot: PlatformAccountSnapshot = {
   loaded: false,
-  token: readStorage(TOKEN_STORAGE_KEY),
+  recoveryPending: false,
+  rememberLogin: loginStore.rememberLogin,
+  persistenceIssue: null,
+  token: loginStore.token,
   user: null,
   gameBindings: [],
   follows: [],
@@ -236,12 +232,60 @@ let snapshot: PlatformAccountSnapshot = {
   reactions: multiToLegacyReactions(initialGuestMulti),
   reactionsMulti: initialGuestMulti,
   collections: [],
-  savedAccounts: loadSavedAccounts(),
+  savedAccounts: loginStore.savedAccounts,
   authModalMode: null,
   createProjectModalOpen: false,
 };
 
 const listeners = new Set<() => void>();
+// Generation changes even on A -> B -> A. Never use a token as a cache key.
+let sessionGeneration = 0;
+let loginIntent = 0;
+let bindingRevision = 0;
+let bindingChecks = 0;
+let bindingsCheckedAt = -Infinity;
+let retryBindingsAt = 0;
+let forcedCheck = -1;
+// Keep the platform budget independent of game-library traffic. A long
+// Retry-After applies to this endpoint even across switches of saved login.
+let platformBlockedUntil = 0;
+let platformStarts: number[] = [];
+
+// Reading profiles cannot consume the budget for cancelling a code or
+// withdrawing access. Each mutation has its own budget across account switches.
+type BotMutation = 'start' | 'cancel' | 'unlink';
+const mutations: Record<BotMutation, { starts: number[]; blockedUntil: number }> = {
+  start: { starts: [], blockedUntil: 0 },
+  cancel: { starts: [], blockedUntil: 0 },
+  unlink: { starts: [], blockedUntil: 0 },
+};
+
+function mutationLimit(action: BotMutation, until: number, status: number) {
+  const budget = mutations[action];
+  budget.blockedUntil = Math.max(budget.blockedUntil, until);
+  return Object.assign(new ProfileRateLimit(budget.blockedUntil), { status, retryAt: budget.blockedUntil });
+}
+
+function reserveMutation(action: BotMutation) {
+  const now = Date.now();
+  const budget = mutations[action];
+  budget.starts = budget.starts.filter(at => at > now - 60_000);
+  if (budget.starts.length >= 6) throw mutationLimit(action, budget.starts[0] + 60_000, 429);
+  if (budget.blockedUntil > now) throw mutationLimit(action, budget.blockedUntil, 429);
+  budget.starts.push(now);
+}
+export function profileBindingRetryAt(): number {
+  const until = Math.max(platformBlockedUntil, retryBindingsAt);
+  return until > Date.now() ? until : 0;
+}
+export function platformRateLimited() { return platformBlockedUntil > Date.now(); }
+export function platformSessionGeneration() { return sessionGeneration; }
+
+function assertCurrentSession(generation: number) {
+  if (generation !== sessionGeneration || loginStore.token !== snapshot.token) {
+    throw new Error('账号已切换，已忽略过期请求。');
+  }
+}
 
 function emitSnapshot(next: Partial<PlatformAccountSnapshot>): void {
   snapshot = { ...snapshot, ...next };
@@ -274,6 +318,7 @@ export function openPlatformAuthModal(mode: 'login' | 'register' = 'login'): voi
 }
 
 export function closePlatformAuthModal(): void {
+  loginIntent++;
   emitSnapshot({ authModalMode: null });
 }
 
@@ -295,10 +340,17 @@ async function apiJson<T = Record<string, unknown>>(
     method?: string;
     body?: unknown;
     token?: string;
+    signal?: AbortSignal;
   } = {},
 ): Promise<T> {
   const base = webApiBaseUrl();
+  const bot = path.startsWith('/api/platform/game-accounts/') && path.includes('/qq-bot/');
+  const mutation = !bot ? undefined : options.method === 'POST' ? 'start'
+    : options.method === 'DELETE' ? (path.endsWith('/grant') ? 'unlink' : 'cancel') : undefined;
+  const clockSource = path.startsWith('/api/platform/game-accounts')
+    || /^\/api\/platform\/(me|login|register)$/.test(path);
   const headers: Record<string, string> = {};
+  const generation = sessionGeneration;
   const tok = options.token ?? snapshot.token;
   if (tok) headers.Authorization = `Bearer ${tok}`;
 
@@ -312,22 +364,71 @@ async function apiJson<T = Record<string, unknown>>(
 
   let res: Response;
   let text: string;
+  if (mutation) reserveMutation(mutation);
+  const startedAt = Date.now();
   try {
     res = await fetch(`${base}${path}`, {
       method: options.method || (options.body !== undefined ? 'POST' : 'GET'),
+      signal: bot ? AbortSignal.any([AbortSignal.timeout(15_000), ...(options.signal ? [options.signal] : [])])
+        : /^\/api\/platform\/(me|login|register|logout)$/.test(path) ? AbortSignal.timeout(15_000) : undefined,
+      ...(clockSource ? { cache: 'no-store' as const } : {}),
       headers,
       body: reqBody,
       redirect: 'error',
     });
+  } catch {
+    options.signal?.throwIfAborted();
+    throw new Error('暂时无法连接星枢平台服务，请检查网络后重试。');
+  }
+  const receivedAt = Date.now();
+  options.signal?.throwIfAborted();
+  if (mutation && (res.status === 429 || res.status === 503)) {
+    void res.body?.cancel().catch(() => {});
+    // A gateway 503 is not a definitive rejection. Keep its original status
+    // so an ambiguous unlink can suspend the local grant before rechecking.
+    throw mutationLimit(mutation, retryAt(res.headers.get('Retry-After')), res.status);
+  }
+  if (bot && (res.status === 429 || (res.status === 503 && res.headers.has('Retry-After')))) {
+    void res.body?.cancel().catch(() => {});
+    const limited = profileRequests.throttle(retryAt(res.headers.get('Retry-After')));
+    throw Object.assign(limited, { status: 429, retryAt: limited.until });
+  }
+  // Authenticate the response before trying to decode a proxy's HTML error.
+  // A forbidden action alone is not evidence that the whole session expired.
+  const me = path === '/api/platform/me';
+  if (me && (res.status === 429 || (res.status === 503 && res.headers.has('Retry-After')))) {
+    void res.body?.cancel().catch(() => {});
+    platformBlockedUntil = Math.max(platformBlockedUntil, retryAt(res.headers.get('Retry-After')));
+    throw new Error('平台账号查询过于频繁，请稍后重试。');
+  }
+  if (tok && (me || options.token === undefined) && (res.status === 401 || (me && res.status === 403))) {
+    void res.body?.cancel().catch(() => {});
+    assertCurrentSession(generation);
+    if (tok === snapshot.token && tok === loginStore.token) await revokeLocalLogin(tok);
+    throw Object.assign(new Error('平台登录已过期，请重新登录。'), { status: res.status });
+  }
+  if (bot && !res.ok) {
+    void res.body?.cancel().catch(() => {});
+    assertCurrentSession(generation);
+    throw Object.assign(new Error('QQ Bot 授权请求未完成。'), { status: res.status });
+  }
+  try {
     text = await res.text();
   } catch {
     throw new Error('暂时无法连接星枢平台服务，请检查网络后重试。');
   }
 
+  // Session-specific writes (bindings, profile, projects, etc.) must not
+  // publish their results into the next signed-in account.
+  options.signal?.throwIfAborted();
+  if (options.token === undefined) assertCurrentSession(generation);
+  const invalidCancel = () => Object.assign(new Error('无法确认关联请求是否已取消。'), { code: 'QQ_BOT_CANCEL_UNKNOWN' });
+  if (mutation === 'cancel' && res.status !== 204 && (res.status !== 200 || !text.trim())) throw invalidCancel();
   let parsed: Record<string, unknown> = {};
   try {
     parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
   } catch {
+    if (mutation === 'cancel') throw invalidCancel();
     if (res.status === 413) {
       throw new Error('上传文件体积过大，请选择较小的图片重试（HTTP 413）');
     }
@@ -343,14 +444,43 @@ async function apiJson<T = Record<string, unknown>>(
     throw err;
   }
 
+  if (mutation === 'cancel' && (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length)) {
+    throw invalidCancel();
+  }
+  if (clockSource && !res.redirected && Number(res.headers.get('Age') ?? '0') === 0 &&
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
+      (bot || Array.isArray(parsed.bindings) || (parsed.user as PlatformUser | undefined)?.id)) {
+    observeQqClock(res.headers.get('Date'), startedAt, receivedAt);
+  }
   return parsed as T;
 }
 
+function accountList(user: PlatformUser, token: string, remember: boolean): PlatformSavedAccount[] {
+  const saved = loginStore.savedAccounts;
+  const filtered = saved.filter(item => item.user.id !== user.id && item.token !== token);
+  return remember ? [savedLogin(user, token), ...filtered].slice(0, 6) : filtered;
+}
+
+// Persist only explicit account operations. A routine /me check never writes
+// credentials back, especially after another tab has removed an account.
+async function persist(state: LoginState, failure: 'write' | 'clear') {
+  await loginStore.save(state, failure);
+  if (snapshot.persistenceIssue !== loginStore.issue) emitSnapshot({ persistenceIssue: loginStore.issue });
+}
+
+function revokeLocalLogin(token: string) {
+  const savedAccounts = loginStore.savedAccounts.filter(item => item.token !== token && item.user.id !== snapshot.user?.id);
+  const saving = persist({ token: '', rememberLogin: true, savedAccounts }, 'clear');
+  resetPlatformSession();
+  return saving;
+}
+
 function upsertSavedAccount(user: PlatformUser, token: string): PlatformSavedAccount[] {
-  const filtered = snapshot.savedAccounts.filter((item) => item.user.id !== user.id);
-  const next = [{ user, token }, ...filtered].slice(0, 6);
-  saveSavedAccounts(next);
-  return next;
+  const saved = loginStore.savedAccounts;
+  if (!token || token !== loginStore.token || !loginStore.rememberLogin || !saved.some(item => item.token === token)) return saved;
+  const savedAccounts = accountList(user, token, true);
+  void persist({ token, rememberLogin: true, savedAccounts }, 'write');
+  return savedAccounts;
 }
 
 interface AuthSessionPayload {
@@ -364,16 +494,43 @@ interface AuthSessionPayload {
   collections?: PlatformCollection[];
 }
 
-function applySessionPayload(payload: AuthSessionPayload, overrideToken?: string): void {
+function applySessionPayload(payload: AuthSessionPayload, overrideToken?: string, rememberLogin = loginStore.rememberLogin) {
+  if (!payload.user?.id || (payload.gameBindings != null && !Array.isArray(payload.gameBindings))) {
+    throw new Error('账号信息不完整，请稍后重试。');
+  }
+  const bindings = platformBindings(payload.gameBindings ?? []);
+  const removed = snapshot.user && (snapshot.user.id !== payload.user.id || snapshot.gameBindings.some(old =>
+    old.verified && !bindings.some(next => sameBinding(old, next))));
+  const accessChanged = snapshot.gameBindings.some(old => old.verified && bindings.some(next =>
+    sameBinding(old, next) && !sameQqAccess(old, next)));
+  // A concurrent mutation can have an older full list than this /me. Fence
+  // its result on real changes only, not on identical background rechecks.
+  if (overrideToken && snapshot.user && (removed || accessChanged || snapshot.gameBindings.length !== bindings.length
+      || snapshot.gameBindings.some(old => !bindings.some(next => sameBinding(old, next) && old.isPrimary === next.isPrimary)))) {
+    bindingRevision++;
+  }
+  if (removed) profileRequests.clearPrivate();
+  else if (accessChanged) profileRequests.clearPrivate('qq');
+  // Notify as part of committing the confirmed state. The UI can unmount or
+  // abort its own check synchronously when the new snapshot is published.
+  if (overrideToken && !bindingsInvalid && (removed || accessChanged)) notifyBindingChange();
+  bindingsCheckedAt = Date.now();
+  retryBindingsAt = 0;
+  clearRecovery();
+  bindingChecks++;
   const token = overrideToken || payload.token || snapshot.token;
-  if (token) writeStorage(TOKEN_STORAGE_KEY, token);
-  const saved = upsertSavedAccount(payload.user, token);
+  const saved = overrideToken ? loginStore.savedAccounts : accountList(payload.user, token, rememberLogin);
+  const saving = overrideToken ? undefined :
+    persist({ token, rememberLogin, savedAccounts: saved }, rememberLogin ? 'write' : 'clear');
   const multi = normalizeReactionsMulti(payload.reactionsMulti, payload.reactions);
   emitSnapshot({
     loaded: true,
+    recoveryPending: false,
+    rememberLogin,
+    persistenceIssue: loginStore.issue,
     token,
     user: payload.user,
-    gameBindings: payload.gameBindings || [],
+    gameBindings: bindings,
     follows: payload.follows || [],
     bookmarks: payload.bookmarks || [],
     reactions: payload.reactions || multiToLegacyReactions(multi),
@@ -381,59 +538,184 @@ function applySessionPayload(payload: AuthSessionPayload, overrideToken?: string
     collections: payload.collections || [],
     savedAccounts: saved,
   });
+  return saving;
 }
 
-let inflightRefresh: Promise<PlatformAccountSnapshot> | null = null;
+let inflightRefresh: { generation: number; revision: number; promise: Promise<PlatformAccountSnapshot> } | undefined;
+let bindingsInvalid = false;
+let recoveryTimer: number | undefined;
+let recoveryAttempts = 0;
+
+function clearRecovery() {
+  clearTimeout(recoveryTimer);
+  recoveryTimer = undefined;
+  recoveryAttempts = 0;
+}
+
+function needsRecovery() {
+  return !!snapshot.token && (bindingsInvalid || snapshot.recoveryPending || snapshot.gameBindings.some(b => b.qqUnlinkPending));
+}
+
+function scheduleRecheck() {
+  if (typeof window === 'undefined' || !needsRecovery()) return;
+  clearTimeout(recoveryTimer);
+  // Debounce storage, online and focus bursts together. Check the deadline
+  // again on wake in case a still-running request extended the backoff.
+  const delay = Math.min(2_147_483_647, Math.max(120, profileBindingRetryAt() - Date.now()));
+  recoveryTimer = window.setTimeout(() => {
+    recoveryTimer = undefined;
+    if (!needsRecovery() || (typeof document !== 'undefined' && document.hidden)
+        || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    if (profileBindingRetryAt()) scheduleRecheck();
+    else void refreshPlatformAccount();
+  }, delay);
+}
+
+function deferRecovery() {
+  emitSnapshot({ loaded: true, recoveryPending: !snapshot.user && !!snapshot.token });
+  if (needsRecovery() && recoveryAttempts < 2) {
+    recoveryAttempts++;
+    scheduleRecheck();
+  }
+}
+
+function resetPlatformSession() {
+  const { token, savedAccounts, rememberLogin } = loginStore;
+  sessionGeneration++;
+  clearRecovery();
+  bindingsCheckedAt = -Infinity;
+  retryBindingsAt = 0;
+  bindingsInvalid = false;
+  profileRequests.clearPrivate();
+  loginIntent++;
+  inflightRefresh = undefined;
+  const guestMulti = token ? {} : loadGuestReactionsMulti();
+  emitSnapshot({
+    loaded: !token, recoveryPending: false, token, rememberLogin, persistenceIssue: loginStore.issue,
+    user: null, gameBindings: [], follows: [], bookmarks: [],
+    reactions: multiToLegacyReactions(guestMulti), reactionsMulti: guestMulti,
+    collections: [], savedAccounts, authModalMode: null, createProjectModalOpen: false,
+  });
+}
 
 export async function refreshPlatformAccount(): Promise<PlatformAccountSnapshot> {
-  if (inflightRefresh) return inflightRefresh;
-  const currentToken = readStorage(TOKEN_STORAGE_KEY);
-  if (!currentToken) {
-    const guestMulti = loadGuestReactionsMulti();
-    emitSnapshot({
-      loaded: true,
-      token: '',
-      user: null,
-      gameBindings: [],
-      follows: [],
-      bookmarks: [],
-      reactions: multiToLegacyReactions(guestMulti),
-      reactionsMulti: guestMulti,
-      collections: [],
-    });
+  if (!loginStore.ready) {
+    const generation = sessionGeneration;
+    await loginStore.restore();
+    if (generation !== sessionGeneration) return snapshot;
+    // Nothing from disk grants profile access. Wait for /me to publish
+    // the authenticated user and their current bindings.
+    if (!snapshot.loaded && !snapshot.token) {
+      const { token, savedAccounts, rememberLogin, issue } = loginStore;
+      emitSnapshot({ token, savedAccounts, rememberLogin, persistenceIssue: issue });
+    }
+  }
+  const token = loginStore.token;
+  if (token !== snapshot.token) resetPlatformSession();
+  if (!token) {
+    if (!snapshot.loaded) emitSnapshot({ loaded: true });
     return snapshot;
   }
-
-  inflightRefresh = (async () => {
+  const generation = sessionGeneration;
+  if (inflightRefresh?.generation === generation && inflightRefresh.revision === bindingRevision) return inflightRefresh.promise;
+  const now = Date.now();
+  platformStarts = platformStarts.filter(start => start > now - 60_000);
+  if (platformStarts.length >= 20) platformBlockedUntil = Math.max(platformBlockedUntil, platformStarts[0] + 60_000);
+  if (profileBindingRetryAt()) {
+    if (!snapshot.user || needsRecovery()) deferRecovery();
+    return snapshot;
+  }
+  platformStarts.push(now);
+  const current = () => generation === sessionGeneration && loginStore.token === token;
+  const revision = bindingRevision;
+  const promise = (async () => {
     try {
-      const data = await apiJson<AuthSessionPayload>('/api/platform/me', { token: currentToken });
-      applySessionPayload(data, currentToken);
-    } catch (err) {
-      const status = (err as { status?: number })?.status;
-      if (status === 401 || status === 403) {
-        writeStorage(TOKEN_STORAGE_KEY, '');
-        const guestMulti = loadGuestReactionsMulti();
-        emitSnapshot({
-          loaded: true,
-          token: '',
-          user: null,
-          gameBindings: [],
-          follows: [],
-          bookmarks: [],
-          reactions: multiToLegacyReactions(guestMulti),
-          reactionsMulti: guestMulti,
-          collections: [],
-        });
-      } else {
-        emitSnapshot({ loaded: true });
+      const data = await apiJson<AuthSessionPayload>('/api/platform/me', { token });
+      if (current() && revision === bindingRevision) {
+        applySessionPayload(data, token);
+        bindingsInvalid = false;
+      }
+    } catch {
+      if (current() && revision === bindingRevision) {
+        retryBindingsAt = Date.now() + REFRESH_DELAY;
+        deferRecovery();
       }
     } finally {
-      inflightRefresh = null;
+      if (inflightRefresh?.generation === generation && inflightRefresh.revision === revision) inflightRefresh = undefined;
     }
     return snapshot;
   })();
+  inflightRefresh = { generation, revision, promise };
+  return promise;
+}
 
-  return inflightRefresh;
+type BindingIdentity = Pick<PlatformGameBinding, 'id' | 'gameUid' | 'platform' | 'verified'>;
+function sameBinding(a: BindingIdentity, b: BindingIdentity) {
+  return a.id === b.id && a.gameUid === b.gameUid && a.platform === b.platform && a.verified === b.verified;
+}
+
+export function profileBindingDue(maxAge = PROFILE_CACHE_MS) {
+  const age = Date.now() - bindingsCheckedAt;
+  return bindingsInvalid || age < 0 || age >= maxAge;
+}
+
+// Private refreshes and copies require a current server confirmation. Ordinary
+// navigation reuses a short lease and simultaneous checks share one /me.
+export async function confirmProfileBinding(binding: BindingIdentity, force = false) {
+  const generation = sessionGeneration;
+  const owner = snapshot.user?.id;
+  const current = () => generation === sessionGeneration && !!owner && snapshot.user?.id === owner
+    && !!snapshot.token && loginStore.token === snapshot.token
+    && snapshot.gameBindings.some(item => sameBinding(binding, item));
+  if (!current()) return false;
+  if (!force && !profileBindingDue()) return true;
+  if (profileBindingRetryAt()) return false;
+  // Only an explicit confirmation may satisfy another force request.
+  // An ordinary /me on startup must not skip the first clipboard check.
+  if (force && forcedCheck === bindingChecks && !profileBindingDue(5_000) && !inflightRefresh) return true;
+  const previous = bindingChecks;
+  await refreshPlatformAccount();
+  const confirmed = previous !== bindingChecks && current() && !bindingsInvalid;
+  if (confirmed && force) forcedCheck = bindingChecks;
+  return confirmed;
+}
+
+if (typeof window !== 'undefined') {
+  if (!isTauriRuntime()) window.addEventListener('storage', event => {
+    if (event.key === TOKEN_STORAGE_KEY || event.key === TEMPORARY_LOGIN_KEY || event.key === SAVED_ACCOUNTS_KEY || event.key === null) {
+      loginStore.externalChange();
+      if (loginStore.token !== snapshot.token) void refreshPlatformAccount();
+      else emitSnapshot({ savedAccounts: loginStore.savedAccounts, rememberLogin: loginStore.rememberLogin, persistenceIssue: null });
+    } else if (event.key === BINDINGS_CHANGED_KEY && snapshot.token) {
+      // Withdraw access immediately, even when revalidation fails offline.
+      bindingRevision++;
+      bindingsInvalid = true;
+      const after = Number(event.newValue?.split(':', 1)[0]);
+      if (Number.isSafeInteger(after) && after > Date.now()) retryBindingsAt = Math.max(retryBindingsAt, after);
+      profileRequests.clearPrivate();
+      emitSnapshot({ gameBindings: [] });
+      scheduleRecheck();
+    }
+  });
+  window.addEventListener('online', scheduleRecheck);
+  window.addEventListener('focus', scheduleRecheck);
+  window.addEventListener('pageshow', scheduleRecheck);
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', scheduleRecheck);
+}
+
+async function acceptLogin(data: AuthSessionPayload, intent: number, rememberLogin: boolean) {
+  if (!loginStore.ready) await loginStore.restore();
+  if (intent !== loginIntent) throw new Error('登录请求已被新的账号操作取代。');
+  if (!validPlatformToken(data.token) || !data.user?.id || (data.gameBindings != null && !Array.isArray(data.gameBindings))) {
+    throw new Error('登录响应缺少账号信息。');
+  }
+  sessionGeneration++;
+  bindingsInvalid = false;
+  inflightRefresh = undefined;
+  profileRequests.clearPrivate();
+  await applySessionPayload(data, undefined, rememberLogin);
+  if (intent !== loginIntent) throw new Error('登录请求已被新的账号操作取代。');
+  return data.user;
 }
 
 export async function registerPlatformAccount(input: {
@@ -442,78 +724,99 @@ export async function registerPlatformAccount(input: {
   displayName?: string;
   email?: string;
   bio?: string;
+  rememberLogin?: boolean;
 }): Promise<PlatformUser> {
+  const intent = ++loginIntent;
+  const { rememberLogin = true, ...credentials } = input;
   const data = await apiJson<AuthSessionPayload>('/api/platform/register', {
     method: 'POST',
     token: '',
     body: {
-      ...input,
+      ...credentials,
       clientType: isTauriRuntime() ? 'desktop' : 'web',
     },
   });
-  applySessionPayload(data);
-  return data.user;
+  return acceptLogin(data, intent, rememberLogin);
 }
 
 export async function loginPlatformAccount(input: {
   username: string;
   password: string;
+  rememberLogin?: boolean;
 }): Promise<PlatformUser> {
+  const intent = ++loginIntent;
+  const { rememberLogin = true, ...credentials } = input;
   const data = await apiJson<AuthSessionPayload>('/api/platform/login', {
     method: 'POST',
     token: '',
     body: {
-      ...input,
+      ...credentials,
       clientType: isTauriRuntime() ? 'desktop' : 'web',
     },
   });
-  applySessionPayload(data);
-  return data.user;
+  return acceptLogin(data, intent, rememberLogin);
 }
 
 export async function logoutPlatformAccount(): Promise<void> {
-  const curToken = snapshot.token;
-  const curUserId = snapshot.user?.id;
-  if (curToken) {
-    try {
-      await apiJson('/api/platform/logout', { method: 'POST', body: {}, token: curToken });
-    } catch {
-      // Clear client state even if session was already expired.
-    }
+  const { token } = snapshot;
+  if (loginStore.token !== token) {
+    await refreshPlatformAccount();
+    return;
   }
-  writeStorage(TOKEN_STORAGE_KEY, '');
-  const nextSaved = curUserId
-    ? snapshot.savedAccounts.filter((item) => item.user.id !== curUserId)
-    : snapshot.savedAccounts;
-  saveSavedAccounts(nextSaved);
-  const guestMulti = loadGuestReactionsMulti();
-  emitSnapshot({
-    loaded: true,
-    token: '',
-    user: null,
-    gameBindings: [],
-    follows: [],
-    bookmarks: [],
-    reactions: multiToLegacyReactions(guestMulti),
-    reactionsMulti: guestMulti,
-    collections: [],
-    savedAccounts: nextSaved,
-  });
+  const saving = revokeLocalLogin(token);
+  if (token) {
+    // Drop private state immediately. A late logout must never clear a new login.
+    await apiJson('/api/platform/logout', { method: 'POST', body: {}, token }).catch(() => {});
+  }
+  await saving;
 }
 
 export async function switchSavedPlatformAccount(userId: string): Promise<boolean> {
-  const entry = snapshot.savedAccounts.find((item) => item.user.id === userId);
+  const savedAccounts = loginStore.savedAccounts;
+  const entry = savedAccounts.find(item => item.user.id === userId);
   if (!entry) return false;
-  writeStorage(TOKEN_STORAGE_KEY, entry.token);
-  emitSnapshot({ token: entry.token });
-  await refreshPlatformAccount();
-  return Boolean(snapshot.user && snapshot.user.id === userId);
+  const saving = persist({ token: entry.token, rememberLogin: true, savedAccounts }, 'write');
+  resetPlatformSession();
+  const generation = sessionGeneration;
+  await Promise.all([refreshPlatformAccount(), saving]);
+  return generation === sessionGeneration && snapshot.user?.id === userId;
 }
 
-export function removeSavedPlatformAccount(userId: string): void {
-  const nextSaved = snapshot.savedAccounts.filter((item) => item.user.id !== userId);
-  saveSavedAccounts(nextSaved);
-  emitSnapshot({ savedAccounts: nextSaved });
+export async function setRememberLogin(rememberLogin: boolean): Promise<void> {
+  const { token, user } = snapshot;
+  if (!user || !token) throw new Error('请先登录星枢平台账号。');
+  assertCurrentSession(sessionGeneration);
+  const savedAccounts = accountList(user, token, rememberLogin);
+  const saving = persist({ token, rememberLogin, savedAccounts }, rememberLogin ? 'write' : 'clear');
+  emitSnapshot({ rememberLogin, savedAccounts });
+  await saving;
+  if (loginStore.issue) throw new Error('登录偏好保存失败。');
+}
+
+export async function retryPlatformLoginPersistence(): Promise<void> {
+  const { issue, token, rememberLogin, savedAccounts } = loginStore;
+  if (issue !== 'clear' && issue !== 'write') return;
+  await persist({ token, rememberLogin, savedAccounts }, issue);
+  if (loginStore.issue) throw new Error('登录偏好保存失败。');
+}
+
+export async function removeSavedPlatformAccount(userId: string): Promise<boolean | void> {
+  const { token } = loginStore;
+  const saved = loginStore.savedAccounts;
+  const entry = saved.find(item => item.user.id === userId);
+  if (!entry) return;
+  if (entry.token === token) {
+    if (token === snapshot.token && snapshot.user?.id === userId) return setRememberLogin(false);
+    // Another tab selected this account before we got its storage event.
+    await refreshPlatformAccount();
+    return false;
+  }
+  const savedAccounts = saved.filter(item => item.user.id !== userId);
+  const saving = loginStore.savePicker(savedAccounts);
+  emitSnapshot({ savedAccounts });
+  await saving;
+  if (snapshot.persistenceIssue !== loginStore.issue) emitSnapshot({ persistenceIssue: loginStore.issue });
+  return !loginStore.issue;
 }
 
 export function platformAvatarUrl(pathOrUrl?: string | null): string {
@@ -566,7 +869,9 @@ async function prepareAvatarUploadFile(file: File): Promise<File> {
 }
 
 export async function uploadPlatformAvatar(file: File): Promise<PlatformUser> {
+  const generation = sessionGeneration;
   const ready = await prepareAvatarUploadFile(file);
+  assertCurrentSession(generation);
   const form = new FormData();
   form.set('file', ready);
   const data = await apiJson<{ user: PlatformUser }>('/api/platform/avatar', {
@@ -618,6 +923,41 @@ export async function changePlatformPassword(currentPassword: string, newPasswor
   });
 }
 
+let pendingBindingChange: number | undefined;
+async function changeGameBindings(path: string, method: string, body?: unknown) {
+  const generation = sessionGeneration;
+  if (!snapshot.user) throw new Error('请先登录星枢平台账号');
+  if (pendingBindingChange === generation) throw new Error('正在更新游戏绑定，请稍后再试');
+  pendingBindingChange = generation;
+  const revision = bindingRevision;
+  try {
+    const data = await apiJson<{ bindings: PlatformGameBinding[] }>(path, { method, body });
+    assertCurrentSession(generation);
+    if (!Array.isArray(data?.bindings)) throw new Error('平台未返回游戏账号列表，请刷新后重试。');
+    // Another tab may have unbound a player after this mutation was applied
+    // but before its response arrived. Only a fresh read can settle the order.
+    const concurrent = revision !== bindingRevision;
+    bindingRevision++;
+    bindingsInvalid = concurrent;
+    forcedCheck = -1;
+    if (!concurrent) {
+      bindingsCheckedAt = Date.now();
+      retryBindingsAt = 0;
+    }
+    profileRequests.clearPrivate(!concurrent && path.endsWith('/qq-bot/grant') ? 'qq' : 'session');
+    emitSnapshot({ gameBindings: concurrent ? [] : platformBindings(data.bindings) });
+    // Send only a change signal. Each tab obtains its own verified bindings.
+    notifyBindingChange();
+    if (concurrent) {
+      await refreshPlatformAccount();
+      assertCurrentSession(generation);
+    }
+    return snapshot.gameBindings;
+  } finally {
+    if (pendingBindingChange === generation) pendingBindingChange = undefined;
+  }
+}
+
 export async function bindPlatformGameAccount(input: {
   gameUid?: string;
   gameNick?: string;
@@ -625,30 +965,103 @@ export async function bindPlatformGameAccount(input: {
   gameAuthToken?: string;
   setPrimary?: boolean;
 }): Promise<PlatformGameBinding[]> {
-  const data = await apiJson<{ bindings: PlatformGameBinding[] }>('/api/platform/game-accounts', {
-    method: 'POST',
-    body: input,
-  });
-  emitSnapshot({ gameBindings: data.bindings || [] });
-  return data.bindings || [];
+  return changeGameBindings('/api/platform/game-accounts', 'POST', input);
 }
 
 export async function setPrimaryPlatformGameBinding(bindingId: string): Promise<PlatformGameBinding[]> {
-  const data = await apiJson<{ bindings: PlatformGameBinding[] }>(
-    `/api/platform/game-accounts/${encodeURIComponent(bindingId)}/primary`,
-    { method: 'PATCH', body: {} },
-  );
-  emitSnapshot({ gameBindings: data.bindings || [] });
-  return data.bindings || [];
+  return changeGameBindings(`/api/platform/game-accounts/${encodeURIComponent(bindingId)}/primary`, 'PATCH', {});
 }
 
 export async function unbindPlatformGameAccount(bindingId: string): Promise<PlatformGameBinding[]> {
-  const data = await apiJson<{ bindings: PlatformGameBinding[] }>(
-    `/api/platform/game-accounts/${encodeURIComponent(bindingId)}`,
-    { method: 'DELETE' },
-  );
-  emitSnapshot({ gameBindings: data.bindings || [] });
-  return data.bindings || [];
+  return changeGameBindings(`/api/platform/game-accounts/${encodeURIComponent(bindingId)}`, 'DELETE');
+}
+
+function qqChanged() {
+  return Object.assign(new Error('QQ Bot 关联状态已变更，请刷新后重试。'), { code: 'QQ_BOT_ACCESS_CHANGED' });
+}
+
+// Check the selected binding against the current authenticated snapshot.
+// Neither a game UID entered by hand nor a flag on a cloud session suffices.
+export function currentQqBinding(binding: QqBinding): PlatformGameBinding {
+  if (!snapshot.user || !snapshot.token || loginStore.token !== snapshot.token || bindingsInvalid) throw qqChanged();
+  const found = snapshot.gameBindings.find(item => item.id === binding.id && item.verified === true
+    && item.platform === binding.platform && item.gameUid === binding.gameUid);
+  if (!found || !qqBotAccess(found) || !sameQqAccess(binding, found)) throw qqChanged();
+  return found;
+}
+
+type QqOperation = { action: 'start' } | { action: 'profile' } | { action: 'unlink' } | { action: 'cancel'; requestId: string };
+export async function platformQqRequest(binding: QqBinding, op: QqOperation, signal?: AbortSignal): Promise<unknown> {
+  signal?.throwIfAborted();
+  const generation = sessionGeneration;
+  const current = currentQqBinding(binding);
+  const access = qqBotAccess(current)!;
+  const root = '/api/platform/game-accounts/' + encodeURIComponent(current.id) + '/qq-bot/';
+  if (op.action === 'unlink') {
+    if (!access.grantId) throw qqChanged();
+    // Once dispatched let the account store reconcile the mutation even
+    // when the user has left the settings page.
+    try {
+      const updated = await changeGameBindings(root + 'grant', 'DELETE', { grantId: access.grantId });
+      assertCurrentSession(generation);
+      if (updated.some(item => item.id === current.id && qqBotAccess(item)?.grantId)) throw qqChanged();
+    } catch (error) {
+      // The server might have committed the deletion before the connection
+      // failed. Withdraw the old grant while obtaining an authoritative /me.
+      const old = snapshot.gameBindings.find(item => sameBinding(current, item) && sameQqAccess(current, item));
+      const failure = error as { status?: number; retryAt?: number } | null;
+      if (generation === sessionGeneration && !bindingsInvalid && old
+          && failure?.status !== 429 && pendingBindingChange !== generation) {
+        bindingRevision++;
+        const after = failure?.status === 503 ? failure.retryAt ?? Date.now() + REFRESH_DELAY : 0;
+        if (after) retryBindingsAt = Math.max(retryBindingsAt, after);
+        profileRequests.clearPrivate('qq');
+        emitSnapshot({ gameBindings: snapshot.gameBindings.map(b => b === old
+          ? { ...b, qqBotAccess: undefined, qqUnlinkPending: true } : b) });
+        notifyBindingChange(after);
+        if (profileBindingRetryAt()) scheduleRecheck();
+        else await refreshPlatformAccount();
+      }
+      throw error;
+    }
+    return;
+  }
+  let data: unknown;
+  if (op.action === 'profile') {
+    if (access.status !== 'linked' || access.expiresAt <= qqNow()) throw qqChanged();
+    if (platformRateLimited()) throw Object.assign(new Error('平台请求过于频繁。'), { status: 429, retryAt: platformBlockedUntil });
+    profileRequests.reserveHttp();
+    data = await apiJson(root + 'profile', { signal });
+  } else if (op.action === 'start') {
+    if (access.status === 'linked' && access.expiresAt > qqNow()) throw qqChanged();
+    data = await apiJson(root + 'requests', { method: 'POST', signal,
+      body: { scope: 'profile.read', gameUid: current.gameUid, platform: current.platform } });
+  } else {
+    if (!validQqId(op.requestId) || op.requestId.length < 16) throw qqChanged();
+    data = await apiJson(root + 'requests/' + encodeURIComponent(op.requestId), { method: 'DELETE', signal });
+  }
+  assertCurrentSession(generation);
+  currentQqBinding(binding);
+  return data;
+}
+
+// Checking a QQ confirmation is a deliberate /me refresh, not a second
+// background poller. Reuse its concurrent check and server retry budget.
+export async function recheckPlatformQq(binding: QqBinding, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const generation = sessionGeneration;
+  const current = currentQqBinding(binding);
+  const previous = bindingChecks;
+  await refreshPlatformAccount();
+  signal?.throwIfAborted();
+  assertCurrentSession(generation);
+  if (previous === bindingChecks) {
+    if (platformRateLimited()) throw Object.assign(new Error('平台请求过于频繁。'), { status: 429, retryAt: platformBlockedUntil });
+    throw new Error('暂时无法确认关联，请稍后重试。');
+  }
+  const next = snapshot.gameBindings.find(item => sameBinding(current, item));
+  if (!next || bindingsInvalid) throw qqChanged();
+  return next;
 }
 
 export async function togglePlatformModFavorite(

@@ -430,11 +430,17 @@ pub fn run() {
         })
         .invoke_handler({
         let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+            account_login::platform_login::get_platform_login_state,
+            account_login::platform_login::set_platform_login_state,
             account_login::get_cloud_account,
+            account_login::get_cloud_login_preference,
+            account_login::set_cloud_login_remembered,
             account_login::get_cloud_game_library,
+            account_login::get_profile_public_player,
             account_login::sync_cloud_game_library,
             account_login::get_cloud_match_detail,
             account_login::start_cloud_login,
+            account_login::cancel_cloud_login,
             account_login::poll_cloud_login,
             account_login::detect_local_channel_tokens,
             account_login::start_channel_cloud_login,
@@ -451,6 +457,7 @@ pub fn run() {
             account_login::cloud_hand_sync::cloud_hand_sync_status,
             account_login::cloud_hand_sync::set_cloud_hand_sync,
             game_library::get_game_library,
+            game_library::get_profile_history_page,
             game_library::sync_game_library,
             game_replay::request_game_replay,
             game_replay::get_game_replay_status,

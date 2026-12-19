@@ -22,6 +22,7 @@ function LauncherAccount() {
   const { locale } = useTranslation();
   const isZh = locale === 'zh-CN';
   const platformAccount = usePlatformAccount();
+  const recovering = !platformAccount.user && (!platformAccount.loaded || platformAccount.recoveryPending);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <CloudLoginCard isZh={isZh} />
@@ -32,9 +33,11 @@ function LauncherAccount() {
               <h3 style={{ margin: 0, fontSize: 16 }}>
                 {isZh ? '星枢平台账号（工坊与社区）' : 'XingShu Platform Account'}
               </h3>
-              <span style={{ fontSize: 12, padding: '2px 9px', borderRadius: 999, background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
+              <span role="status" style={{ fontSize: 12, padding: '2px 9px', borderRadius: 999, background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
                 {platformAccount.user
                   ? `${platformAccount.user.displayName} (@${platformAccount.user.username})`
+                  : platformAccount.recoveryPending ? (isZh ? '恢复失败' : 'Restore failed')
+                  : recovering ? (isZh ? '正在恢复…' : 'Restoring…')
                   : isZh ? '未登录' : 'Signed out'}
               </span>
             </div>
@@ -43,13 +46,17 @@ function LauncherAccount() {
                 ? isZh
                   ? `平台 UID ${platformAccount.user.uid} · 已关联 ${platformAccount.gameBindings.length} 个游戏账号，可在网页工坊与桌面端同步项目、收藏和表情回应。`
                   : `Platform UID ${platformAccount.user.uid} · ${platformAccount.gameBindings.length} linked game accounts.`
+                : platformAccount.recoveryPending
+                  ? (isZh ? '暂时无法确认登录状态，请前往平台账号页重试。' : 'Could not verify your session. Retry on the platform account page.')
+                : recovering
+                  ? (isZh ? '正在检查平台登录状态，其他功能可以照常使用。' : 'Checking your platform session. You can keep using the launcher.')
                 : isZh
                   ? '登录独立的星枢平台账号后，可将本机各渠道游戏 UID 绑定到平台主页，并同步模组工坊项目与收藏。'
                   : 'Sign in with a XingShu Platform Account to sync game bindings and mod projects across Web & Desktop.'}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {!platformAccount.user && (
+            {!platformAccount.user && !recovering && (
               <>
                 <button type="button" className="btn btn-primary" onClick={() => openPlatformAuthModal('login')}>
                   {isZh ? '登录星枢平台' : 'Sign in'}
@@ -60,7 +67,9 @@ function LauncherAccount() {
               </>
             )}
             <Link className="btn btn-secondary" to="/platform-account">
-              {platformAccount.user ? (isZh ? '管理平台主页与绑定' : 'Manage platform account') : (isZh ? '打开平台账号页' : 'Open platform page')}
+              {platformAccount.user ? (isZh ? '管理平台主页与绑定' : 'Manage platform account')
+                : platformAccount.recoveryPending ? (isZh ? '前往账号页重试' : 'Retry on account page')
+                : (isZh ? '打开平台账号页' : 'Open platform page')}
             </Link>
           </div>
         </section>
@@ -124,6 +133,7 @@ const router = isModulePanel ? null : createBrowserRouter([{
     { path: 'player/accounts', element: <LauncherAccount /> },
     { path: 'account', element: <LauncherAccount /> },
     { path: 'platform-account', element: <PlatformAccountPage /> },
+    { path: 'player/card', lazy: async () => ({ Component: (await import('../pages/account/ProfileSharing')).SharedPlayerPage }) },
     {
       path: 'author/:authorKey',
       lazy: async () => {

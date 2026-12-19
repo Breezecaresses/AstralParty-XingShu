@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { readNativeIdentity } from '../../shared/nativeCloudIdentity';
 import {
   Blocks,
   Check,
@@ -229,9 +230,8 @@ export const RoomLobbyPage: React.FC = () => {
       void refreshCatalog();
       void refreshInGameState();
       try {
-        const res = await invoke<{ status?: string; account?: AccountInfo | null }>('get_cloud_account');
+        const acct = await readNativeIdentity();
         if (!active) return;
-        const acct = res?.status === 'signed_in' && res.account?.uid ? res.account : null;
         setAccount(acct);
         if (acct) {
           void refreshLobby(lobbyModeId, false);

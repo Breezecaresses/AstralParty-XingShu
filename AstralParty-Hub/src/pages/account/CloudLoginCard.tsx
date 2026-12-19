@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {invoke} from '@tauri-apps/api/core';
 import {openUrl} from '@tauri-apps/plugin-opener';
@@ -6,10 +6,20 @@ import {LogIn, LogOut, RefreshCw, X, ShieldCheck, Link2, Sparkles} from 'lucide-
 import {Link, useSearchParams} from 'react-router-dom';
 import {RichGameName} from '../../components/common/RichGameName';
 import {deriveQqAuthorizedBanner, type CloudAccount} from './cloudLoginStatus';
+import { profileRequests } from '../../shared/profileRequests';
+import { readNativeIdentity } from '../../shared/nativeCloudIdentity';
+import { CloudLoginControls, RememberCloudChoice, type CloudPanel } from './CloudLoginControls';
 
 type Account = CloudAccount;
-type Grant = {loginUrl: string; qrPng: string; expiresIn: number};
-type LoginState = {status: string; account?: Account; message?: string};
+type Grant = {attemptId: string; loginUrl: string; qrPng: string; expiresIn: number};
+function releaseAttempt(attemptId: string) {
+  if (attemptId) void invoke('cancel_cloud_login', { attemptId }).catch(() => {});
+}
+type Preference = { hasToken: boolean; rememberLogin: boolean; sessionId: string; expired?: boolean };
+type LoginState = {status: string; account?: Account; message?: string} & Partial<Preference>;
+// Native calls may outlive this component. A late logout response must not
+// clear the next successful sign-in, even after remounting this page.
+let credentialRevision = 0;
 type CloudHandState = {enabled: boolean; status: string};
 type DetectedChannel = {platform: string; appId: string; label: string; updatedAt: number};
 type NoticeTone = 'info' | 'ok' | 'error';
@@ -19,12 +29,46 @@ const readable = (error: unknown) => {
   return typeof value?.message === 'string' ? value.message : '登录连接未完成，请稍后重试。';
 };
 
-export function CloudLoginCard({isZh}: {isZh: boolean}) {
+export function CloudLoginCard({isZh, panel}: {isZh: boolean; panel?: CloudPanel}) {
   const [searchParams] = useSearchParams();
   const preferredPlatform = searchParams.get('platform');
   const [account, setAccount] = useState<Account | null>(null);
+  const [preference, setPreference] = useState<Preference>();
+  const [remember, setRemember] = useState(true);
+  const [unreadable, setUnreadable] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const prefRequest = useRef(0);
+  const readPreference = useCallback(async () => {
+    const request = ++prefRequest.current;
+    try {
+      const state = await invoke<Preference>('get_cloud_login_preference');
+      if (request !== prefRequest.current) return;
+      setPreference(state);
+      setUnreadable(false);
+    } catch {
+      if (request === prefRequest.current) setUnreadable(true);
+    }
+  }, []);
+  const isPanel = !!panel;
+  const replaceLogin = expired || panel?.status === 'expired' || !!preference?.expired;
+  const canEdit = preference?.hasToken && !replaceLogin;
+  const rememberLogin = canEdit ? preference.rememberLogin : remember;
   const [grant, setGrant] = useState<Grant | null>(null);
-  const [polling, setPolling] = useState(false);
+  const [attemptId, setAttemptId] = useState('');
+  const polling = !!attemptId;
+  const pending = useRef('');
+  const generation = useRef(0);
+  const invalidate = useCallback(() => {
+    generation.current++;
+    releaseAttempt(pending.current);
+    pending.current = '';
+  }, []);
+  const closeLogin = useCallback(() => {
+    invalidate();
+    setAttemptId('');
+    setGrant(null);
+    setVisible(false);
+  }, [invalidate]);
   const [stage, setStage] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNoticeText] = useState('');
@@ -52,80 +96,125 @@ export function CloudLoginCard({isZh}: {isZh: boolean}) {
     } catch { /* non-tauri or not ready */ }
   };
 
-  const refresh = async () => {
+  const refresh = async (force = false) => {
+    const session = profileRequests.privateSession;
     setBusy(true); setNotice('');
     try {
       const [result, ch, hands] = await Promise.all([
-        invoke<LoginState>('get_cloud_account'),
+        readNativeIdentity(undefined, force),
         invoke<{channels: DetectedChannel[]}>('detect_local_channel_tokens').catch(() => ({channels: []})),
         invoke<CloudHandState>('cloud_hand_sync_status').catch(() => null),
       ]);
+      if (session !== profileRequests.privateSession) return;
       const list = ch.channels ?? [];
-      setAccount(result.account ?? null);
+      setExpired(false);
+      setAccount(result);
       setChannels(list);
       const preferred = list.find(item => item.platform === preferredPlatform) ?? list[0];
       setQqChannelKey(prev => list.some(item => channelKey(item) === prev) ? prev : preferred ? channelKey(preferred) : '');
       if (hands) setCloudHands(hands);
       setLoaded(true);
-    } catch (error) { setNotice(readable(error), 'error'); }
+    } catch (error) {
+      if (session !== profileRequests.privateSession) return;
+      if ((error as {code?: string})?.code === 'ACCOUNT_LOGIN_EXPIRED') {
+        setAccount(null);
+        setExpired(true);
+      } else if ((error as {code?: string})?.code === 'ACCOUNT_LOGIN_FORBIDDEN') {
+        setAccount(null);
+      }
+      setNotice(readable(error), 'error');
+    }
     finally { setBusy(false); }
   };
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    void readPreference();
+    // The profile and bindings tab perform their own identity checks. In a
+    // panel only read local metadata, never enumerate local game channels.
+    if (!isPanel) void refresh();
+    // A native poll may have committed just as its modal closed or a route
+    // changed. A new owner needs fresh metadata, even on a different card.
+    const unsubscribe = profileRequests.subscribePrivate(change => {
+      if (change === 'session') void readPreference();
+    });
+    return () => { unsubscribe(); prefRequest.current++; invalidate(); };
+  }, [invalidate, isPanel, readPreference]);
   useEffect(() => {
     if (!visible) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setVisible(false);
+      if (event.key === 'Escape') closeLogin();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [visible]);
+  }, [visible, closeLogin]);
   useEffect(() => {
-    if (!polling) return;
+    if (!attemptId) return;
     let cancelled = false;
     let failures = 0;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
+      const revision = credentialRevision;
       try {
-        const result = await invoke<LoginState>('poll_cloud_login');
-        if (cancelled) return;
+        const result = await invoke<LoginState>('poll_cloud_login', { attemptId });
+        // A successful native commit can precede delivery of the UI event.
+        if (result.status === 'succeeded') {
+          if (revision !== credentialRevision) return;
+          credentialRevision++;
+          profileRequests.clearPrivate();
+          if (result.account?.uid) profileRequests.observeOwner(String(result.account.uid));
+        }
+        if (cancelled || pending.current !== attemptId) return;
         failures = 0; setStage(result.status);
         if (result.status === 'succeeded') {
-          setAccount(result.account ?? null); setGrant(null); setPolling(false); setVisible(false); setLoaded(true);
+          pending.current = '';
+          setExpired(false);
+          setAccount(result.account ?? null); setGrant(null); setAttemptId(''); setVisible(false); setLoaded(true);
+          if (isPanel) { setNotice(''); return; }
           void refreshCloudHands();
           setNotice(isZh ? '登录成功，合作对局云端手牌将自动同步。' : 'Signed in. Co-op cloud hands will sync automatically.', 'ok'); return;
         }
         if (result.status === 'failed') {
-          setGrant(null); setPolling(false);
+          pending.current = '';
+          setGrant(null); setAttemptId('');
           setNotice(result.message || (isZh ? '渠道服登录未成功，请确认游戏内已登录进入大厅后再试。' : 'Channel sign in failed.'), 'error');
           return;
         }
         if (result.status === 'expired' || result.status === 'superseded') {
-          setGrant(null); setPolling(false); setNotice(isZh ? '本次登录已过期，请重新发起。' : 'Login expired. Please try again.', 'error'); return;
+          pending.current = '';
+          setGrant(null); setAttemptId(''); setNotice(isZh ? '本次登录已过期，请重新发起。' : 'Login expired. Please try again.', 'error'); return;
         }
       } catch (error) {
-        if (cancelled) return;
+        if (cancelled || pending.current !== attemptId) return;
         setNotice(readable(error), 'error');
-        if (++failures >= 5) { setGrant(null); setPolling(false); return; }
+        const code = (error as {code?: string})?.code;
+        if (code === 'ACCOUNT_LOGIN_STORAGE' || code === 'PROFILE_RATE_LIMIT' || ++failures >= 5) {
+          invalidate(); setGrant(null); setAttemptId(''); void readPreference(); return;
+        }
       }
       timer = setTimeout(poll, 2000);
     };
     timer = setTimeout(poll, 1200);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [polling, isZh]);
+  }, [attemptId, isZh, invalidate, isPanel, readPreference]);
 
   const start = async () => {
+    const request = ++generation.current;
     setBusy(true); setNotice('');
     try {
-      const result = await invoke<Grant>('start_cloud_login');
-      setGrant(result); setPolling(true); setStage('pending'); setVisible(true);
+      const result = await invoke<Grant>('start_cloud_login', { rememberLogin });
+      if (request !== generation.current) { releaseAttempt(result.attemptId); return; }
+      pending.current = result.attemptId;
+      setGrant(result); setAttemptId(result.attemptId); setStage('pending'); setVisible(true);
     } catch (error) { setNotice(readable(error), 'error'); }
     finally { setBusy(false); }
   };
   const startChannel = async (ch: DetectedChannel) => {
+    const request = ++generation.current;
     setBusy(true); setNotice(isZh ? `正在使用本机 ${ch.label} 票据登录…` : `Signing in via ${ch.label}…`, 'info');
     try {
-      await invoke('start_channel_cloud_login', {platform: ch.platform, appId: ch.appId});
-      setGrant(null); setPolling(true); setStage('opened');
+      const result = await invoke<{ attemptId: string }>('start_channel_cloud_login', {platform: ch.platform, appId: ch.appId, rememberLogin});
+      if (request !== generation.current) { releaseAttempt(result.attemptId); return; }
+      pending.current = result.attemptId;
+      setGrant(null); setAttemptId(result.attemptId); setStage('opened');
     } catch (error) { setNotice(readable(error), 'error'); }
     finally { setBusy(false); }
   };
@@ -145,20 +234,68 @@ export function CloudLoginCard({isZh}: {isZh: boolean}) {
         const bound = res.account;
         setQqPairedAccount(bound);
         setAccount(prev => (prev && prev.uid === bound.uid) ? {...prev, qqAuthorized: true} : prev);
-        void refresh();
+        void refresh(true);
       }
       setNotice(isZh ? `已授权给 QQ Bot：${res.account?.nick ?? ''}（UID ${res.account?.uid ?? ''}）` : `Authorized QQ Bot: ${res.account?.nick ?? ''}`, 'ok');
     } catch (error) { setNotice(readable(error), 'error'); }
     finally { setBusy(false); }
   };
-  const logout = async () => {
+  const changeRemember = async (value: boolean) => {
+    if (!canEdit || !preference) { setRemember(value); return; }
+    if (busy || polling) return;
     setBusy(true); setNotice('');
-    try { await invoke('logout_cloud_account'); setAccount(null); setQqPairedAccount(null); setGrant(null); setPolling(false); setLoaded(true); void refreshCloudHands(); }
-    catch (error) { setNotice(readable(error), 'error'); }
+    const request = ++prefRequest.current;
+    try {
+      const next = await invoke<Pick<Preference, 'sessionId' | 'rememberLogin'>>('set_cloud_login_remembered', {
+        rememberLogin: value, sessionId: preference.sessionId,
+      });
+      if (request === prefRequest.current) setPreference({ ...next, hasToken: true });
+    } catch (error) {
+      if (request !== prefRequest.current) return;
+      setNotice(readable(error), 'error');
+      await readPreference();
+    } finally { setBusy(false); }
+  };
+  const logout = async () => {
+    closeLogin();
+    const revision = ++credentialRevision;
+    setBusy(true); setNotice('');
+    try {
+      const request = invoke<{ remoteRevoked: boolean } | null>('logout_cloud_account', {
+        sessionId: preference?.sessionId,
+      });
+      // Remote revocation can take seconds. Remove private previews and
+      // invalidate in-flight reads before another route can reuse them.
+      profileRequests.clearPrivate();
+      setAccount(null); setQqPairedAccount(null);
+      const result = await request;
+      if (revision !== credentialRevision) return;
+      setRemember(true);
+      setExpired(false);
+      void readPreference();
+      if (profileRequests.cloudOwner) profileRequests.clearPrivate();
+      setLoaded(true);
+      if (result?.remoteRevoked === false) setNotice(isZh
+        ? '本机已退出，但未能确认服务器已撤销此次登录。'
+        : 'Signed out on this device. Server session revocation could not be confirmed.', 'info');
+      if (!isPanel) void refreshCloudHands();
+    }
+    catch (error) {
+      if (revision !== credentialRevision) return;
+      if (!isPanel) await refresh(true);
+      setNotice(readable(error), 'error');
+      void readPreference();
+    }
     finally { setBusy(false); }
   };
+  const choice = { isZh, desktop: true, remember: rememberLogin, disabled: busy || polling || !preference || unreadable,
+    onChange: (value: boolean) => void changeRemember(value) };
+  const issue = unreadable ? (isZh ? '暂时无法读取本机授权设置，请重试。' : 'Cannot read local cloud settings. Try again.') : undefined;
   return <>
-    <section className="card" style={{padding: 22, marginBottom: 22}} aria-label={isZh ? '星枢账号登录' : 'XingShu sign in'}>
+    {panel ? <CloudLoginControls {...choice} {...panel} status={replaceLogin ? 'expired' : panel.status}
+      hasToken={!!preference?.hasToken} onStart={start} onLogout={logout}
+      notice={visible ? undefined : notice} issue={issue} onRetry={readPreference} />
+    : <section className="card" style={{padding: 22, marginBottom: 22}} aria-label={isZh ? '星枢账号登录' : 'XingShu sign in'}>
       <div style={{display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap'}}>
         <ShieldCheck size={28} style={{color: 'var(--primary, #818cf8)', flexShrink: 0}}/>
         <div style={{flex: 1, minWidth: 220}}>
@@ -169,11 +306,13 @@ export function CloudLoginCard({isZh}: {isZh: boolean}) {
           </div>
         </div>
         {grant && <button className="btn btn-secondary" onClick={() => setVisible(true)}>{isZh ? '查看登录进度' : 'View login'}</button>}
-        {account ? <button className="btn btn-secondary" disabled={busy} onClick={logout}><LogOut size={15}/>{isZh ? '退出登录' : 'Sign out'}</button> :
-          <button className="btn btn-primary" disabled={busy} onClick={start}><LogIn size={16}/>{busy ? (isZh ? '连接中…' : 'Connecting…') : (isZh ? '登录账号' : 'Sign in')}</button>}
+        {(account || preference?.hasToken) && <button className="btn btn-secondary" disabled={busy || polling} onClick={logout}><LogOut size={15}/>{isZh ? '退出云端' : 'Sign out of cloud'}</button>}
+        {(!preference?.hasToken || replaceLogin) && <button className="btn btn-primary" disabled={choice.disabled} onClick={start}><LogIn size={16}/>{busy ? (isZh ? '连接中…' : 'Connecting…') : (isZh ? '扫码授权' : 'Sign in')}</button>}
         {account && import.meta.env.MODE !== 'launcher' && <Link className="btn btn-secondary" to="/player/profile" onClick={()=>localStorage.setItem('library.account',`PHONE_CN:${account.uid}`)}>{isZh ? '查看游戏资料' : 'Game profile'}</Link>}
-        <button className="btn btn-secondary" disabled={busy} onClick={refresh} aria-label={isZh ? '刷新登录状态' : 'Refresh login'}><RefreshCw size={15}/></button>
+        <button className="btn btn-secondary" disabled={busy || polling} onClick={() => { void readPreference(); void refresh(true); }} aria-label={isZh ? '刷新登录状态' : 'Refresh login'}><RefreshCw size={15}/></button>
       </div>
+      <RememberCloudChoice {...choice} />
+      {issue && <p role="alert">{issue}</p>}
       {account && (
         <div style={{marginTop: 12, padding: '10px 14px', borderRadius: 10, background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap'}}>
           <div style={{fontSize: 13, color: 'var(--text-secondary)'}}>
@@ -198,8 +337,8 @@ export function CloudLoginCard({isZh}: {isZh: boolean}) {
               <Sparkles size={13} style={{color: 'var(--primary, #818cf8)'}}/>
               {isZh ? '检测到本机渠道服日志票据：' : 'Local channel tickets detected:'}
             </span>
-            {!account && channels.map(ch => (
-              <button key={`${ch.platform}:${ch.appId}`} className="btn btn-secondary" disabled={busy || polling}
+            {(!preference?.hasToken || replaceLogin) && channels.map(ch => (
+              <button key={`${ch.platform}:${ch.appId}`} className="btn btn-secondary" disabled={choice.disabled}
                 onClick={() => startChannel(ch)} style={{padding: '5px 11px', fontSize: 12}}>
                 {isZh ? `用 ${ch.label} 一键登录` : `Sign in via ${ch.label}`}
               </button>
@@ -236,13 +375,13 @@ export function CloudLoginCard({isZh}: {isZh: boolean}) {
         <p role="status" style={{margin: '10px 0 0', fontSize: 13, color: noticeTone === 'error' ? '#dc2626' : noticeTone === 'ok' ? '#059669' : 'var(--text-secondary)'}}>{notice}</p>
       )}
       {!loaded && busy && <span role="status" style={{fontSize: 12}}>{isZh ? '正在读取登录状态…' : 'Loading account…'}</span>}
-    </section>
+    </section>}
     {visible && createPortal(
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={isZh ? '手机号登录' : 'Phone sign in'}
-        onClick={(e) => { if (e.target === e.currentTarget) setVisible(false); }}
+        aria-label={isZh ? '游戏云端扫码授权' : 'Game cloud authorization'}
+        onClick={(e) => { if (e.target === e.currentTarget) closeLogin(); }}
         style={{
           position: 'fixed',
           inset: 0,
@@ -267,14 +406,15 @@ export function CloudLoginCard({isZh}: {isZh: boolean}) {
             boxShadow: '0 24px 60px rgba(15, 23, 42, 0.28)',
           }}
         >
-          <button className="btn btn-secondary" onClick={() => setVisible(false)} aria-label={isZh ? '关闭' : 'Close'} style={{position: 'absolute', top: 12, right: 12, padding: 7}}><X size={17}/></button>
-          <h2 style={{fontSize: 21, margin: '10px 0 12px'}}>{isZh ? '扫码登录星枢' : 'Sign in to XingShu'}</h2>
+          <button className="btn btn-secondary" onClick={closeLogin} aria-label={isZh ? '取消登录' : 'Cancel sign-in'} style={{position: 'absolute', top: 12, right: 12, padding: 7}}><X size={17}/></button>
+          <h2 style={{fontSize: 21, margin: '10px 0 12px'}}>{isZh ? '扫码授权游戏云端' : 'Authorize game cloud'}</h2>
           {grant && stage === 'pending' ? <>
             <img src={`data:image/png;base64,${grant.qrPng}`} width={250} height={250} alt={isZh ? '星枢手机号授权二维码' : 'Phone authorization QR code'} style={{maxWidth: '100%', height: 'auto', borderRadius: 12, background: 'white', padding: 8}}/>
             <p style={{lineHeight: 1.7, color: 'var(--text-secondary)', fontSize: 13}}>{isZh ? '使用手机扫码，或在浏览器中用手机号、Steam、B 站、TapTap、WeGame 及手机渠道完成授权。二维码有效期 2 分钟。' : 'Scan with your phone or authorize in browser with Phone, Steam, Bilibili, TapTap, WeGame, or mobile channels. QR expires in 2 minutes.'}</p>
             <button className="btn btn-primary" onClick={() => openUrl(grant.loginUrl).catch(() => setNotice(isZh ? '无法打开浏览器，请使用手机扫码。' : 'Unable to open browser. Please scan the QR.'))}>{isZh ? '在浏览器打开登录页' : 'Open login page'}</button>
           </> : grant ? <p style={{padding: '50px 0', lineHeight: 1.8}}>{isZh ? '授权页已打开，请完成手机号登录。成功后此处将自动更新。' : 'Authorization page opened. Finish sign in to continue.'}</p> :
             <p style={{lineHeight: 1.8}}>{notice}</p>}
+          {grant && !isPanel && <button className="btn btn-secondary" style={{marginTop: 10}} onClick={() => setVisible(false)}>{isZh ? '后台等待' : 'Wait in background'}</button>}
           {!grant && <button className="btn btn-primary" disabled={busy} onClick={start}>{isZh ? '重新生成二维码' : 'New QR code'}</button>}
         </div>
       </div>,

@@ -3,12 +3,16 @@ import react from "@vitejs/plugin-react";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
 // @ts-expect-error type error without @types/node package
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
   const launcher = mode === 'launcher';
+  const profileArt = new URL('./public/profile-art/', import.meta.url);
+  const profilePngs = !launcher && existsSync(profileArt)
+    ? readdirSync(profileArt).filter((file: string) => /^UT_(?:Hero_ProfilePhoto_|Item_Emoji_)\w+\.png$/.test(file))
+    : [];
   const devProxyTarget = process.env.VITE_DEV_PROXY_TARGET || 'http://127.0.0.1:8769';
   const proxyCfg = devProxyTarget.startsWith('https://')
     ? { target: devProxyTarget, changeOrigin: true, secure: false }
@@ -16,6 +20,7 @@ export default defineConfig(({ command, mode }) => {
 
   return {
   base: launcher ? '/' : process.env.VITE_BASE || '/',
+  define: { __PROFILE_PNGS__: JSON.stringify(profilePngs) },
   publicDir: launcher && command === 'build' ? false : 'public',
   build: { outDir: launcher ? 'dist-launcher' : 'dist' },
   plugins: [{

@@ -6,6 +6,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock3,
   Copy,
   Gamepad2,
   LogOut,
@@ -15,6 +16,7 @@ import {
   Pin,
   Play,
   Plus,
+  RotateCw,
   Settings2,
   Square,
   Trash2,
@@ -348,7 +350,11 @@ export function LauncherNav() {
   const zh = locale === 'zh-CN';
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const { user: platUser, gameBindings } = usePlatformAccount();
+  const { user: platUser, gameBindings, loaded, recoveryPending } = usePlatformAccount();
+  const recovering = !platUser && (!loaded || recoveryPending);
+  const recoveryTitle = recoveryPending
+    ? (zh ? '暂时无法恢复登录，前往平台账号页重试' : 'Could not restore sign-in. Retry on the platform account page.')
+    : (zh ? '正在恢复登录，查看平台账号' : 'Restoring sign-in. View platform account.');
   const { pinnedKeys, pinnedTools, isPinned, togglePin, movePin, clearPins } = usePinnedTopTools();
 
   const { tab, subPage } = resolveRouteMeta(pathname, search, pinnedKeys);
@@ -461,6 +467,8 @@ export function LauncherNav() {
       }
     };
   }, []);
+
+  useEffect(() => { setPlatMenuOpen(false); }, [platUser?.id]);
 
   useEffect(() => {
     if (!platMenuOpen && !pinMenuOpen) return;
@@ -746,7 +754,18 @@ export function LauncherNav() {
       <div className="pcl-title-right" data-tauri-drag-region>
         <div className="pcl-title-actions" data-no-drag>
           <div className="pcl-plat-wrap" ref={platPickerRef}>
-            {!platUser ? (
+            {recovering ? (
+              <button
+                type="button"
+                className="pcl-plat-pill is-guest"
+                title={recoveryTitle}
+                aria-label={recoveryTitle}
+                onClick={() => navigate('/platform-account')}
+              >
+                {recoveryPending ? <RotateCw size={13} /> : <Clock3 size={13} />}
+                <span>{recoveryPending ? (zh ? '去重试' : 'Retry') : (zh ? '恢复中…' : 'Restoring…')}</span>
+              </button>
+            ) : !platUser ? (
               <button
                 type="button"
                 className="pcl-plat-pill is-guest"

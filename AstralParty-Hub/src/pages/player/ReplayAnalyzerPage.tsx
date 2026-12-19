@@ -61,18 +61,20 @@ export const ReplayAnalyzerPage: React.FC = () => {
   const [historyTab, setHistoryTab] = useState<'recent' | 'favorite'>('recent');
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const applyReport = useCallback((next: ReplayAnalysisReport, source: 'id' | 'upload') => {
-    const key = historyKeyFor(next.replayId, next.server);
-    sessionReportsRef.current.set(key, next);
+  const applyReport = useCallback((next: ReplayAnalysisReport, source: 'id' | 'upload', remember = true) => {
+    // Profile deep links must not add another player's data to shared device history.
+    if (remember) {
+      sessionReportsRef.current.set(historyKeyFor(next.replayId, next.server), next);
+      setHistory(upsertReplayHistory(next, source));
+    }
     setReport(next);
     setBoardStepIndex(0);
     setActiveTab('overview');
     setError('');
-    setHistory(upsertReplayHistory(next, source));
   }, []);
 
   const runAnalyzeId = useCallback(
-    async (mid: string, srv = server, syncUrl = true) => {
+    async (mid: string, srv = server, origin: 'manual' | 'link' | 'private' = 'manual') => {
       const clean = mid.trim();
       if (!clean) {
         setError('请输入对局回放编号，或导入本地 .rep 文件');
@@ -82,8 +84,8 @@ export const ReplayAnalyzerPage: React.FC = () => {
       setError('');
       try {
         const res = await analyzeReplayById(clean, srv);
-        applyReport(res, 'id');
-        if (syncUrl) {
+        applyReport(res, 'id', origin !== 'private');
+        if (origin === 'manual') {
           setSearchParams({ mid: res.replayId, server: res.server || srv }, { replace: true });
         }
       } catch (err) {
@@ -123,7 +125,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
     if (report && report.replayId === queryMid && report.server === queryServer) return;
     setReplayInput(queryMid);
     setServer(queryServer);
-    void runAnalyzeId(queryMid, queryServer, false);
+    void runAnalyzeId(queryMid, queryServer, searchParams.get('history') === 'off' ? 'private' : 'link');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryMid, queryServer]);
 
@@ -168,7 +170,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
           className="replay-lookup-form"
           onSubmit={(e) => {
             e.preventDefault();
-            void runAnalyzeId(replayInput, server, true);
+            void runAnalyzeId(replayInput, server);
           }}
         >
           <div className="replay-lookup-row">
@@ -367,7 +369,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
                           }
                           setReplayInput(item.replayId);
                           setServer(item.server || DEFAULT_SERVER);
-                          void runAnalyzeId(item.replayId, item.server || DEFAULT_SERVER, true);
+                          void runAnalyzeId(item.replayId, item.server || DEFAULT_SERVER);
                         }}
                       >
                         {item.source === 'upload' && !sessionReportsRef.current.has(item.key)

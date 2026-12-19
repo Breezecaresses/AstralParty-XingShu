@@ -42,6 +42,8 @@ lerna-debug.log*
 # Build outputs
 **/dist/
 **/dist-launcher/
+# Optional original artwork for the web profile. The public checkout uses the catalog.
+/AstralParty-Hub/public/profile-art/
 **/build/
 **/out/
 *.tsbuildinfo
