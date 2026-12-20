@@ -319,6 +319,11 @@ class DevToolsTests(unittest.TestCase):
                 return
             tabs.select(0)
             root.update()
+            with patch("community_sdk.designer.design_project", side_effect=[True, False]):
+                buttons["可视化设计"].invoke()
+                self.assertIn("已同步", output.get("1.0", "end"))
+                buttons["可视化设计"].invoke()
+                self.assertNotIn("已同步", output.get("1.0", "end"))
             deploy_button = buttons["部署并查看日志"]
             self.assertEqual(deploy_button.tk_focusNext(), buttons["恢复上版"])
             deploy_button.invoke()
@@ -348,7 +353,7 @@ class DevToolsTests(unittest.TestCase):
             return dict(id="org.demo.events", action="unchanged", applied=False,
                         blocked="请先退出游戏", changes=dict(added=[], modified=[], removed=[]))
 
-        for dpi in (96, 144, 192):
+        for dpi in (96, 144, 192, 240):
             try:
                 root = tk.Tk()
             except tk.TclError:
@@ -359,7 +364,7 @@ class DevToolsTests(unittest.TestCase):
                 root.attributes("-alpha", 0.0)
                 root.tk.call("tk", "scaling", dpi / 72)
                 with self.subTest(dpi=dpi), patch("tkinter.Tk", return_value=root), \
-                        patch.object(root, "winfo_screenheight", return_value=720 if dpi == 192 else 900), \
+                        patch.object(root, "winfo_screenheight", return_value=720 if dpi >= 192 else 900), \
                         patch.object(root, "mainloop", side_effect=exercise):
                     studio.open_studio(Path(cli.__file__), self.project, self.game, blocked)
             finally:

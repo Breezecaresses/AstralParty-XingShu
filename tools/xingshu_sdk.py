@@ -17,8 +17,8 @@ from community_sdk.project import (
     assembly, inputs, inspect_package, manifest, plain, require, sha, write_package,
 )
 from community_sdk.workspace import bundle, editor_project, publish
-from community_sdk.release import VERSION, TEMPLATES, dev_snapshot, preflight, display, release_path
-from community_sdk import devtools
+from community_sdk.release import VERSION, TEMPLATES, dev_snapshot, preflight, display, release_candidate, release_path
+from community_sdk import devtools, environment
 
 TOOLS = Path(__file__).resolve().parent
 SDK = TOOLS / "community_sdk"
@@ -108,7 +108,7 @@ def reference_pack(sdk, major):
 def select_sdk():
     """Respect PATH order, skipping runtime-only hosts, broken SDKs and previews."""
     tried = set()
-    for entry in [*os.get_exec_path(), os.environ.get("DOTNET_ROOT", "")]:
+    for entry in environment.sdk_roots():
         if not entry:
             continue
         binary = Path(entry.strip('"')) / ("dotnet.exe" if os.name == "nt" else "dotnet")
@@ -218,14 +218,18 @@ def framework_library():
 
 
 def references(project, location):
-    explicit = location or os.environ.get("XINGSHU_SDK_REFS")
+    explicit = environment.reference_root(project, location)
     directory = Path(explicit).expanduser().resolve() if explicit else project / "references"
     if not explicit and not directory.exists():
         return []
     refs = [directory / (name + ".dll") for name in REFERENCE_NAMES]
     missing = [p.name for p in refs[:2] if not p.is_file()]
     if missing:
-        hint = f"缺少 {', '.join(missing)}。请核对 --refs、XINGSHU_SDK_REFS 或项目 references/。"
+        origin = environment.reference_source(project, location)
+        hint = (f"缺少 {', '.join(missing)}。当前引用来源为{origin}。"
+                "请按优先级核对 --refs、XINGSHU_SDK_REFS、项目 references/ 和本机偏好。")
+        if origin == "本机偏好":
+            hint += "可用 env --save --refs 新目录 更新，或用 env --reset 清除偏好。"
         raise SdkProblem("missing_references", hint, f"{directory} {hint}暂时没有引用可先运行 test")
     return [p for p in refs if p.is_file()]
 
@@ -307,7 +311,7 @@ def verify(compiler, folder, inspector, archive, *, stage=False):
         print(f"已核对 {m['id']}  {m['version']}  ·  ZIP SHA-256 {digest}" + (" · 临时试装通过" if stage else ""))
 
 
-def build_zip(compiler, folder, project, m, files, resources, location):
+def build_zip(compiler, folder, project, m, files, resources, location, *, release=None):
     refs = references(project, location)
     inspector = compiler.inspector(folder)
     if refs:
@@ -325,19 +329,23 @@ def build_zip(compiler, folder, project, m, files, resources, location):
         raise
     artifact = folder / "plugin.zip"
     write_package(artifact, m, dll.read_bytes(), resources)
+    if release is not None:
+        artifact = release_candidate(artifact, release)
     verify(compiler, folder, inspector, artifact, stage=True)
     return artifact
 
 
 def pack(compiler, folder, project, m, files, resources, location, *, demo=False):
-    artifact = build_zip(compiler, folder, project, m, files, resources, location)
     final = release_path(project, m)
     if demo:
         # Leave dist/<id>-1.0.0.zip free for the author's first real build.
         final.parent.mkdir(exist_ok=True)
         plain(final.parent)
         final = final.parent / "demo" / final.name
+    artifact = build_zip(compiler, folder, project, m, files, resources, location, release=final)
     publish(artifact, final)
+    if artifact != folder / "plugin.zip":
+        print("压缩结果不同，逐文件核对一致。已验证并保留原发行包。")
     if not demo and (m["id"] == "com.example.hello" or m["author"].casefold() == "community"):
         print("仍在使用示例身份。请修改插件 ID 和署名后再投稿。")
     print(("示例包保存在" if demo else "发行包保存在") + f"\n{final}")
@@ -374,8 +382,7 @@ def doctor(project, location, as_json):
     refs = references(project, location)
     compiler = Compiler()
     compiler.quiet = as_json
-    explicit = location or os.environ.get("XINGSHU_SDK_REFS")
-    source = "参数" if location else ("环境变量" if explicit else ("项目目录" if refs else "自动"))
+    source = environment.reference_source(project, location)
     result = {"sdk": VERSION, "api": 1, "python": sys.version.split()[0], "dotnet": compiler.sdk.name,
               "referenceSource": source, "references": [p.name for p in refs],
                "ignoredCount": 0, "basicCompile": "untested", "uiCompile": "untested", "moduleCompile": "untested",
@@ -494,6 +501,12 @@ def main(argv=None):
     parser.add_argument("--version", action="version", version=f"星枢社区 SDK {VERSION} · 引擎 2.1 / API 1")
     cmds = parser.add_subparsers(dest="action", required=True)
     devtools.add_commands(cmds)
+    environment.add_commands(cmds)
+    design = cmds.add_parser("design", allow_abbrev=False, help="检查可视化设计与源码，不编译或运行插件")
+    design.add_argument("project", type=Path)
+    mode = design.add_mutually_exclusive_group()
+    mode.add_argument("--print", dest="preview", action="store_true", help="只预览生成的 Plugin.cs")
+    mode.add_argument("--write", action="store_true", help="从 design.json 更新设计器生成的源码")
     cmds.add_parser("examples", help="列出可用模板")
     trial = cmds.add_parser("demo", help="在新目录创建、试跑并尝试打包 SDK 自带示例")
     trial.add_argument("project", type=Path, nargs="?", default=Path("HelloParty"))
@@ -503,7 +516,7 @@ def main(argv=None):
     kit.add_argument("output", type=Path, nargs="?", default=Path("dist/XingShu-SDK.zip"))
     new.add_argument("project", type=Path)
     new.add_argument("--id", default="com.example.hello", help="长期稳定的唯一 ID")
-    new.add_argument("--template", default="reminder", choices=TEMPLATES)
+    new.add_argument("--template", default="reminder", choices=(*TEMPLATES, "visual"))
     for action, help_text in (("doctor", "用最小示例检查实际编译环境"),
                               ("check", "检查源码项目或临时试装 SDK ZIP，不执行作者代码"),
                               ("ide", "生成可供编辑器打开的 C# 工程"),
@@ -528,6 +541,20 @@ def main(argv=None):
             cmd.add_argument("--previous", type=Path, help="对比同 ID 的上一版 ZIP")
             cmd.add_argument("--strict", action="store_true", help="有警告或未核对发行编译时返回非零")
     args = parser.parse_args(argv)
+    if args.action == "env":
+        return environment.run(args)
+    if args.action == "design":
+        from community_sdk import visual_project
+        document = visual_project.load(args.project)
+        if args.preview:
+            print(visual_project.source(document.design).decode(), end="")
+        elif args.write:
+            document.save(document.design)
+            print("已更新 Plugin.cs。自定义代码请写在 src/Extensions.cs。")
+        else:
+            require(document.current, "设计与生成源码不一致，请检查改动后使用 design 项目目录 --write")
+            print("可视化设计和生成源码一致。")
+        return
     if args.action == "studio":
         from community_sdk.studio import open_studio
         return open_studio(Path(__file__).absolute(), args.project, args.game, prepare_deployment)
@@ -539,6 +566,7 @@ def main(argv=None):
     if args.action == "replay":
         return replay_project(args)
     if args.action == "examples":
+        print("visual 可视化项目 · 使用 studio 编辑控件和事件规则")
         for key, label in TEMPLATES.items():
             print(key, label, "· 发行需要真实 Unity UI 引用" if key == "settings" else "")
         return
@@ -547,6 +575,13 @@ def main(argv=None):
     if args.action == "bundle":
         return bundle(TOOLS.parent, args.output.absolute())
     if args.action == "new":
+        if args.template == "visual":
+            from community_sdk import visual_project
+            meta = visual_project.metadata(args.id, "房间提醒", "Community", "通过快捷开关控制横幅和回合日志。",
+                                           "1.0.0", ["windows"])
+            path = visual_project.create(args.project, meta, visual_project.starter())
+            print(f"已创建 {path}。请填写 plugin.json 中的署名并使用独立 ID。用 studio 打开项目后点「可视化设计」。")
+            return
         return new_project(args.project, args.id, template=args.template)
     project = args.project.absolute()
     if args.action == "doctor":
@@ -579,8 +614,11 @@ def main(argv=None):
             if args.compile:
                 compiler = Compiler()
                 compiler.quiet = args.json
-                compiled = build_zip(compiler, folder, project, m, files, resources, args.refs)
+                compiled = build_zip(compiler, folder, project, m, files, resources, args.refs,
+                                     release=release_path(project, m))
             report = preflight(project, m, sources, resources, references(project, args.refs), args.previous, compiled)
+            if compiled and compiled != folder / "plugin.zip" and "archive" in report:
+                report["archive"]["rebuiltSha256"] = sha((folder / "plugin.zip").read_bytes())
             display(report, args.json)
             if args.strict and (report["warnings"] or not args.compile):
                 raise SystemExit(2)
@@ -602,6 +640,11 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # Redirected output contains code, manifests and paths. Keep it lossless on
+    # legacy Windows code pages, including when a project has just been created.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         main()
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile,

@@ -1,8 +1,91 @@
-# 星枢社区插件 SDK 1.2.0
+# 星枢社区插件 SDK 1.3.0
 
 用 C# 写一个地图提醒。进入等待房间后先看横幅。在支持外部快捷操作的菜单里点击“地图提醒”可以关闭提示，下次启动时插件会记住这个选择。部分已发布的 PC 核心在默认菜单里不显示外部按钮，离线测试通过后仍需核对玩家使用的核心版本。重要开关建议同时提供设置页。
 
-**适用范围**　星枢引擎 2.1、插件 API 1，单入口 C# 插件。准备 Python 3.10+ 和正式版 .NET SDK 8+。工具直接调用 SDK 自带的 Roslyn，使用 C# 11，无需构建启动器、下载 NuGet 包或启动游戏。只有 .NET 运行时的电脑还需安装 SDK。
+**适用范围**　星枢引擎 2.1、插件 API 1，单入口 C# 插件。可视化编辑需要带 Tk 的 Python 3.10+。编译和运行插件还需要正式版 .NET SDK 8+。工具直接调用 SDK 自带的 Roslyn，使用 C# 11，无需构建启动器、下载 NuGet 包或启动游戏。只有 .NET 运行时的电脑还需安装 SDK。
+
+## 可视化入门
+
+在包含 `tools/` 的 SDK 根目录打开终端。Windows 可把 `python` 换成 `py -3`。首次设计只需要带 Tk 的 Python 3.10+，不用游戏、账号或 .NET。
+
+```sh
+python tools/xingshu_sdk.py studio
+```
+
+1. **新建项目**　填写署名、名称、简介、版本和目标平台。自动生成的 ID 可手动改写。保留默认的快捷开关、房间横幅和事件规则，选择保存位置与新目录名。向导检查同级项目和已选游戏目录的常见重复 ID。它不会联网确认全局唯一性。更新旧项目请直接打开原目录，保持原 ID。
+2. **界面设计**　点选房间横幅，修改提示语。可以拖动列表或用上移、下移调整顺序。切换手机宽度和毛玻璃配色查看布局示意，实际游戏字体、裁切和皮肤仍需进游戏核对。
+3. **事件规则**　选中回合开始规则，将比较条件设为「等于」，比较值填 2，日志填写 `回合 {round}`。在「试用规则」中保持快捷开关开启，分别触发第 1、2 轮，只有第二次应命中。关闭前置开关再试一次，此时不应有日志。
+4. **保存并生成**　点击「预览源码」核对 C#，然后保存或按 Ctrl+S。返回项目后可以点击「检查源码」。只有明确选择离线试跑、回放运行等操作时才会执行插件代码，请先确认项目来源可信。
+
+### 设计内容与行为
+
+| 功能 | 可以设置的内容 |
+| --- | --- |
+| 设置页面 | 文字、设置开关、整数滑动条、恢复默认设置按钮。自动排版。重置会恢复设计中全部开关和滑条，包括快捷开关。滑条值会保存，可在扩展代码中使用 |
+| 快捷开关 | 标题、配置键与默认值。可控制横幅、角色徽章或规则。使用该功能需要支持外部快捷操作的游戏核心 |
+| 房间横幅与角色徽章 | 设置显示文字、前置开关和场景。横幅可用于等待房间和选角，徽章还可用于对局。徽章在选定场景的所有角色卡上显示 |
+| 回合开始 | 可按轮次比较，或每隔指定轮数触发一次。日志支持 `{round}` |
+| 行动者切换、使用技能 | 行动者切换按每次通知触发。技能可按技能 ID 比较，日志支持 `{skill}`。不会往日志模板中填入玩家身份 |
+| 执行动作 | 写普通或警告日志，开启、关闭或切换已有开关。日志可在开发者控制台查看 |
+
+每个项目最多 32 个控件、32 条规则。向导同时加入快捷开关、设置页、显示内容和回合事件时，快捷开关管横幅或徽章，设置页开关管回合日志。可以在属性里重新指定关联。
+
+- **试用规则**　规则依次执行，前一条修改的开关会影响后续判断。同一轮可能收到多次通知。命中时若开关没有变化，试用会单独标明。例如要打开关闭中的开关，请别把它本身设为前置条件。试用从默认值开始，关闭时丢弃状态，不执行 C# 或读取玩家偏好。
+- **事件与条件**　切换动作和比较条件时，编辑器会在本次会话内暂存未选中的输入。只有当前选项会写入设计。技能 ID 支持与 0 比较，按轮次间隔触发仍需正整数。原始回放中的显式 0 与分析 JSON 中代表缺失的 0 仍按各自格式处理。
+- **滑条与文字**　滑条实时更新数值，停止拖动约 250 毫秒后合并保存，失焦、退出或插件停用时补存。横幅和徽章按单行纯文本预览，方括号、尖括号转为全角，过长时加省略号。横幅约容纳 32 个汉字，普通徽章约 6 个，对局内徽章约 4 个。原文留在设计文件里，具体宽度还受游戏字体和屏幕影响。
+- **配置键**　新增控件会生成独立的键，删除或重命名后不会按顺序自动补用旧编号。改名会同步设计中的引用。手动使用旧键会沿用玩家的旧值，发布后请保持配置键稳定。
+
+### 设计文件与自定义代码
+
+- `plugin.json` 保存插件身份。可视化项目也能使用现有的检查、回放、部署和投稿流程。
+- `design.json` 保存控件和规则。`Plugin.cs` 由设计器生成，请勿手改或让 IDE 自动加版权头。交接源码时，请保留隐藏标记 `.xingshu-designer`。早期项目重新保存后会补上标记。请把项目保存在游戏目录之外。
+- 自定义代码写入 `src/Extensions.cs`。如需迁移配置，请在读取设置前的 `OnBeforeSettings` 完成。其他初始化和资源释放分别使用 `OnReady`、`OnStopping`。旧项目更新生成源码后，可自行在扩展文件中补上新的分部方法。保存不会改写扩展文件。
+- **误删入口**　先用 `design VisualNote --print` 核对源码，再用 `design VisualNote --write` 或「保存并生成」恢复缺失的 `Plugin.cs`。若只是改名，请先还原文件名。若改了生成文件，请先备份并移出项目，把自定义逻辑移入扩展文件。丢失的 `design.json` 需从备份或版本库恢复。
+- **保存冲突**　用「导出草稿」把当前设计保存到项目外的新 JSON 文件，重新打开项目再对照合并。草稿可能包含未完成的字段，合并后请重新验证。若留下 `.xingshu-design-saving/`，先关闭相关窗口、备份整个项目，核对磁盘文件和其中的 `.bak`、`.new`、`.draft`。确认已找回需要的版本后，将备份目录移到项目外再重新检查。请勿在保存期间清理目录。
+- 普通 C# 项目继续使用原有流程。设计器不会把手写插件强制转换为可视化项目。
+
+也可以在命令行创建并检查。以下命令使用新目录，不执行插件或编译器。
+
+```sh
+python tools/xingshu_sdk.py new VisualNote --id org.me.visualnote --template visual
+python tools/xingshu_sdk.py design VisualNote
+python tools/xingshu_sdk.py design VisualNote --print
+python tools/xingshu_sdk.py check VisualNote
+```
+
+手动调整设计 JSON 后，用 `design VisualNote --print` 确认生成内容，再用 `design VisualNote --write` 更新生成源码。检查或部署时发现设计与生成源码不同步会停止。设置页控件在发行时需要真实 Unity UI 和宿主引用。只有快捷开关、横幅、徽章或事件的项目可以使用 Windows 基础发行模式。
+
+例如，将旧开关 `enabled` 迁移到设计中的新键 `enabled_v2` 时，可将下面的方法放入 `src/Extensions.cs` 的 `Plugin` 类中，替换同名空方法。保留旧键便于回退。
+
+```csharp
+partial void OnBeforeSettings()
+{
+    if (context.Config.HasKey("enabled") && !context.Config.HasKey("enabled_v2"))
+    {
+        context.Config.SetBool("enabled_v2", context.Config.GetBool("enabled", true));
+        context.Config.Save();
+    }
+}
+```
+
+## 开发环境预检与本机配置
+
+```sh
+python tools/xingshu_sdk.py env
+python tools/xingshu_sdk.py env VisualNote --json
+```
+
+在「开发环境」中检查 Python、Tk、正式版 .NET SDK 8+、Roslyn、目标框架引用包、宿主与 Unity UI 依赖。也可以点「自动选择 SDK」，确认路径后保存偏好。窗口和命令行共用这份设置。它仅对当前用户的这份 SDK 生效，不会安装软件、修改系统环境变量或复制游戏 DLL。检查只看文件布局，实际编译另用 `doctor`。
+
+如需指定便携 SDK，可在下列命令中换成自己的可信绝对目录。去掉 `--save` 只做预检。只传 `env --save` 时会自动选择可用的 SDK。使用 `env --reset` 清除本机偏好，临时隔离可以设环境变量 `XINGSHU_SDK_NO_PROFILE=1`。
+
+```powershell
+python tools/xingshu_sdk.py env --dotnet "D:\DotNetSDK" --refs "D:\XingShuRefs" --save
+```
+
+在含 `plugin.json` 的项目目录运行 `env` 会自动识别当前项目。检查时会区分已失效的偏好和当前实际采用的路径。只改一项时，其余偏好会保留。窗口中可单独清空一项后保存。手写项目的设置页依赖显示「未判定」时，请核对代码所用引用。命令行重定向的源码、JSON 和路径使用 UTF-8。
+
+选择已有项目后，「打开编辑器」可调用检测到的 VS Code、Visual Studio 或 Rider。需要完整代码提示或更改 SDK、引用、清单后，请先用 `ide` 重新生成工程文件。编辑器可能加载项目任务，请仅打开可信项目。
 
 ## 第一次试跑
 
@@ -74,7 +157,7 @@ python tools/xingshu_sdk.py check HelloParty --compile
 
 `doctor` 不传项目时检查当前目录。指定项目后可看到实际编译器、引用来源和忽略的 DLL。具备发行引用时会试编译基础示例，检测到 `UnityEngine.UI.dll` 后还会试编译设置页。检查自己的项目请用 `check HelloParty --compile`。
 
-如果 `dotnet --list-sdks` 没有输出，系统可能只装了运行时。已解压便携 SDK 的 Windows 用户可在当前 PowerShell 窗口用 `$env:DOTNET_ROOT = 'D:\DotNetSDK'` 指向含 `dotnet.exe` 的目录，然后重试。工具会先查找 PATH 中可用的正式 SDK。
+如果 `dotnet --list-sdks` 没有输出，系统可能只装了运行时。已解压便携 SDK 的 Windows 用户可在当前 PowerShell 窗口用 `$env:DOTNET_ROOT = 'D:\DotNetSDK'` 指向含 `dotnet.exe` 的目录，然后重试。工具优先查找本机偏好的 SDK，其次检查 PATH、DOTNET_ROOT 和常用安装位置。
 
 发现 `System.Core` 或 Unity 网络模块及配套引用时，`doctor` 会编译最小调用来检查组合，结果写入 `moduleCompile`。不会运行这些调用或发送请求。遇到 CS0012 提示缺少 `Uri` 或 `ISet`，请检查 `System.dll`、`System.Core.dll` 和 Unity 引用是否配套。同名文件的程序集身份可能不同。
 
@@ -94,7 +177,7 @@ python tools/xingshu_sdk.py ide HelloParty --refs "D:\XingShuRefs"
 python tools/xingshu_sdk.py check HelloParty --compile --refs "D:\XingShuRefs"
 ```
 
-优先使用 `--refs`，其次为环境变量 `XINGSHU_SDK_REFS` 和项目的 `references/`，均未提供时尝试基础模式。指定目录缺少必要文件会报错。后续发行命令请使用同一组引用。
+优先使用 `--refs`，其次为环境变量 `XINGSHU_SDK_REFS`、项目的 `references/` 和本机偏好，均未提供时尝试基础模式。指定目录缺少必要文件会报错。后续发行命令请使用同一组引用。
 
 ## 离线测试能说明什么
 
@@ -242,7 +325,7 @@ python tools/xingshu_sdk.py replay "xingshu-analysis-example.json" --events --js
 
 | 选项 | 行为 |
 | --- | --- |
-| `--compile` | 使用当前引用重新编译并临时试装。已有正式 ZIP 时对比整包 SHA-256，不覆盖文件 |
+| `--compile` | 使用当前引用重新编译并临时试装。已有正式 ZIP 时核对整包 SHA-256，不覆盖文件。若压缩结果不同，逐项核对文件名、顺序、元数据和解压后的全部字节，匹配后对原包副本执行临时试装并复核原包摘要。JSON 的 `archive.rebuiltSha256` 会列出此次重新生成的摘要 |
 | `--previous <上一版.zip>` | 对比同 ID 的旧包，列出变化的清单字段、增删改的资源，提醒版本号是否递增 |
 | `--strict` | 有警告或未指定 `--compile` 时返回退出码 2。通过仍需实机验证 |
 | `--json` | 输出结构化报告，适合本地脚本。`doctor` 也支持这一选项 |
@@ -267,6 +350,8 @@ python tools/xingshu_sdk.py preflight HelloParty --compile --strict --previous H
 **代码插件审核**　工坊的托管 C# 插件使用普通 ZIP，内含入口 DLL、插件清单和配套资源。请勿加入 `.xspkg` 清单。建议在说明中附上对应版本的源码仓库链接，方便管理员进行代码审核。本地预检和试装通过后，仍需经过工坊校验与人工审核。若上传时提示禁止二进制文件，请保留原始 ZIP、摘要和报错信息，检查是否混入脚本、原生 DLL 或宿主文件。仍有疑问时请联系管理员，不要更改后缀或重新套包。
 
 ## 版本与维护
+
+**1.3.0 变更**　新增可视化项目向导、界面设计、低代码事件规则、规则试用和本机环境配置。命令行新增 `env`、`design` 和 `new --template visual`。引擎 2.1 与 API 1 保持不变。
 
 **1.2.0 变更**　新增本地开发者窗口与 `deploy`、`console`、`replay`。引擎和 API 版本不变。运行 `python -B -m unittest discover -s tools -p "test_sdk_*.py"` 可用临时目录和合成回放检查开发工具，无需编译插件。
 

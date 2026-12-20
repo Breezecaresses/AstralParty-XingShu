@@ -148,7 +148,7 @@ AstralParty-XingShu/
 
 ## Community plugins
 
-The [community SDK 1.2.0 guide (Chinese)](docs/community-sdk.md) covers six C# templates for XingShu Engine 2.1 and plugin API 1. With Python 3.10+ and .NET SDK 8+, run `python tools/xingshu_sdk.py demo` from a trusted checkout to try a lobby reminder offline. Open `python tools/xingshu_sdk.py studio` with Python's Tk component to preview a Windows deployment, inspect plugin logs or replay recorded callbacks. The demo and replay viewer require no game installation.
+The [community SDK 1.3.0 guide (Chinese)](docs/community-sdk.md) covers six C# templates for XingShu Engine 2.1 and plugin API 1. With Python 3.10+ and .NET SDK 8+, run `python tools/xingshu_sdk.py demo` from a trusted checkout to try a lobby reminder offline. Open `python tools/xingshu_sdk.py studio` with Python's Tk component to create a visual project, design UI and event rules, configure local tools, preview a Windows deployment, inspect logs or replay callbacks. Designing and trying rules requires neither .NET nor the game. The demo and replay viewer require no game installation.
 
 Use `dev` for local previews and `pack` for release ZIPs. Before submitting to the Workshop, replace the sample ID and author, test the release in game, then run `python tools/xingshu_sdk.py preflight HelloParty` for the submission link and checklist.
 

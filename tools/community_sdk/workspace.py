@@ -44,9 +44,12 @@ def kit_files():
     runtime = "XingShu-Dev/src/XingShu.Runtime/XingShuRuntime/"
     files = ["LICENSE", "docs/community-sdk.md", "tools/xingshu_sdk.py", "tools/test_community_sdk.py",
              "tools/test_sdk_deploy.py", "tools/test_sdk_console.py", "tools/test_sdk_replay.py",
-             "tools/test_sdk_devtools.py", "tools/community_sdk/examples/replay.json"]
+             "tools/test_sdk_devtools.py", "tools/community_sdk/examples/replay.json",
+             "tools/test_sdk_environment.py", "tools/test_sdk_visual_code.py", "tools/test_sdk_visual_editor.py",
+             "tools/test_sdk_visual_project.py"]
     files += ["tools/community_sdk/" + f for f in (
         "project.py", "workspace.py", "release.py", "studio.py", "devtools.py", "deploy.py", "console.py",
+        "environment.py", "visual_project.py", "visual_store.py", "visual_code.py", "visual_editor.py", "designer.py",
         "replay.py", "Plugin.cs", "PluginBase.cs.in",
         "Smoke.cs", "ContractStubs.cs", "Inspect.cs")]
     files += ["tools/community_sdk/examples/" + name + ".cs" for name in
@@ -70,7 +73,8 @@ def bundle(root, target):
             z.writestr(zipfile.ZipInfo("XingShu-SDK/README.md"),
                        "# 星枢社区开发工具\n\n安装 Python 3.10+ 和 .NET SDK 8+，在本目录运行 "
                        "`python tools/xingshu_sdk.py demo` 创建并执行随包示例。只运行可信源码。\n\n"
-                       "运行 `python tools/xingshu_sdk.py studio` 打开开发者窗口。支持部署和恢复、按插件查日志、用本地回放验证回调。\n\n"
+                       "运行 `python tools/xingshu_sdk.py studio` 打开开发者窗口。使用「新建项目」设计界面和规则，"
+                       "在「开发环境」检查与配置依赖。也可部署和恢复、按插件查日志、用本地回放验证回调。\n\n"
                        "见 [快速入门](docs/community-sdk.md)。工坊只提交 pack 生成的插件包。\n")
         publish(artifact, target)
     print(f"已生成 SDK 源码包 {target}")
