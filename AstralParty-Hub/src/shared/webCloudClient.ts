@@ -4,6 +4,7 @@ import { isTauriRuntime, webApiBaseUrl } from './runtime.ts';
 import { checkMatchList, profileRequests, REFRESH_DELAY, retryAt } from './profileRequests.ts';
 import { checkedLibraryAccount } from './profileLibrary.ts';
 import { replayLookupId } from './matchResults.ts';
+import { replayFileError } from './replayDrop.ts';
 import { checkReplayReport, checkReplaySummary } from './replayReport.ts';
 import { limitReplayRequests, requestReplay } from './replayRequests.ts';
 import { WebCloudLoginStore, WEB_CLOUD_MARKER, WEB_CLOUD_TOKEN, type CloudLogin } from './webCloudLoginStore.ts';
@@ -1008,6 +1009,8 @@ export async function analyzeReplaySummaryById(
 }
 
 export async function uploadReplayFile(file: File, signal?: AbortSignal): Promise<ReplayAnalysisReport> {
+  const fileIssue = replayFileError(file);
+  if (fileIssue) throw new Error(fileIssue);
   const form = new FormData();
   form.append('file', file, file.name);
   const res = await requestReplay(s => apiRequest<ReplayAnalysisReport | { report?: ReplayAnalysisReport }>(

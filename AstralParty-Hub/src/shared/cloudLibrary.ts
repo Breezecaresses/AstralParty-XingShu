@@ -50,8 +50,11 @@ export function mergeCloudLibrary(local:LibraryAccount[],cloud:LibraryAccount|nu
       const replay=validReplayId(record.replayId)?record.replayId:tuples.get(tuple);
       if(replay===null)continue; // No safe owner for this legacy result or its detail flag.
       const key=replay??tuple,previous=records.get(key);
-      const best = previous && ((validReplayId(previous.replayId) && !validReplayId(record.replayId)) ||
-        resultEvidence(previous, gameCatalog.modes) > resultEvidence(record, gameCatalog.modes)) ? previous : record;
+      const prevEvidence = previous ? resultEvidence(previous, gameCatalog.modes) : -1;
+      const recEvidence = resultEvidence(record, gameCatalog.modes);
+      const best = previous && (prevEvidence > recEvidence ||
+        (prevEvidence === recEvidence && validReplayId(previous.replayId) && !validReplayId(record.replayId)))
+        ? previous : record;
       const merged = {...best,replayId:replay ?? best.replayId,detailAvailable:!!record.detailAvailable||!!previous?.detailAvailable};
       const prior = previous && deviceSources.get(previous);
       if (device.has(record) && !prior?.row.detailAvailable) {

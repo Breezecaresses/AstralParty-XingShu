@@ -616,13 +616,10 @@
 
 @media (max-width: 720px) {
   .replay-transfer-row {
-    grid-template-columns: 1fr auto;
-  }
-  /* Keep the amount beside the round, leaving the wider cell for both players. */
-  .replay-transfer-row:has(.replay-transfer-review) {
     grid-template-columns: minmax(0, 1fr) auto;
     overflow-wrap: anywhere;
   }
+  /* Keep the amount beside the round, leaving the wider cell for both players. */
   .replay-transfer-row:has(.replay-transfer-review) > strong {
     grid-area: 1 / 2;
     justify-self: end;

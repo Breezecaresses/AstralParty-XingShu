@@ -47,6 +47,7 @@ assert.ok(!isReplayDrop('/player/replay', ['D:/demo.rep.zip']));
 assert.ok(!isReplayDrop('/extensions/launcher', ['D:/other.zip']));
 assert.ok(!isReplayDrop('/player/replay', []));
 assert.match(replayFileError({ name: 'empty.rep', size: 0 }), /为空/);
+assert.match(replayFileError({ name: 'huge.rep', size: 16 * 1024 * 1024 + 1 }), /16 MB/);
 assert.match(replayFileError({ name: 'fake.rep.txt', size: 123 }), /扩展名/);
 assert.equal(replayFileError({ name: 'TEST.REP', size: 123 }), '');
 
@@ -203,4 +204,15 @@ store.set(HISTORY_KEY, '{');
 assert.match(readReplayHistory().issue, /读取/);
 assert.throws(() => upsertReplayHistory(online, 'id'));
 assert.equal(store.get(HISTORY_KEY), '{');
+store.set(HISTORY_KEY, JSON.stringify([
+  { replayId: '   ', server: 'cn', source: 'id' },
+  { replayId: mid, server: 'cn', source: 'id', note: 'x'.repeat(260), extraEvil: 'drop-me', win: 'yes' },
+]));
+const sanitized = loadReplayHistory();
+assert.equal(sanitized.length, 1);
+assert.equal(sanitized[0].note.length, 200);
+assert.equal(sanitized[0].win, false);
+assert.equal('extraEvil' in sanitized[0], false);
+const wsNote = updateReplayNote(sanitized[0].key, ' '.repeat(210) + 'late');
+assert.equal(wsNote[0].note, '');
 console.log('PASS replay routes, source isolation, frame eviction, deletion, favorites, notes and storage failures');

@@ -107,7 +107,7 @@ export async function renderChipPoster(report: ReplayAnalysisReport, pageNumber:
 
   ctx.fillStyle = '#f8fafc';
   ctx.font = 'bold 30px system-ui, sans-serif';
-  ctx.fillText(`${report.meta.mapName} · ${report.meta.difficultyName}`, 44, 88);
+  ctx.fillText([report.meta.mapName, report.meta.difficultyName].filter(Boolean).join(' · '), 44, 88);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '16px system-ui, sans-serif';
@@ -190,7 +190,8 @@ function escapeHtml(text: unknown): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export function buildStandaloneHtmlReport(report: ReplayAnalysisReport): string {
@@ -220,16 +221,17 @@ export function buildStandaloneHtmlReport(report: ReplayAnalysisReport): string 
     .map((ev) => {
       const c = chosenChip(ev);
       const player = chipPlayerName(ev, report.players.find(p => p.id === ev.pid));
-      return `<li>R${ev.round} · ${escapeHtml(player)} · <strong>${escapeHtml(c.name)}</strong> (${escapeHtml(ev.source || '筹码')}，${rerollText(ev.rerollCount)})</li>`;
+      return `<li>R${escapeHtml(ev.round)} · ${escapeHtml(player)} · <strong>${escapeHtml(c.name)}</strong> (${escapeHtml(ev.source || '筹码')}，${escapeHtml(rerollText(ev.rerollCount))})</li>`;
     })
     .join('');
+  const reportHeading = [report.meta.mapName, report.meta.difficultyName].filter(Boolean).join(' · ');
 
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>星枢战报 #${escapeHtml(report.replayId)}</title>
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>星枢战报 #${escapeHtml(report.replayId)}</title>
   <style>body{font-family:system-ui,-apple-system,sans-serif;max-width:980px;margin:28px auto;padding:0 18px;color:#0f172a;line-height:1.6}
   h1,h2{margin:0 0 10px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border:1px solid #cbd5e1;padding:8px 10px;text-align:left;font-size:13px}th{background:#f1f5f9}
   @media screen{body{overflow-wrap:anywhere}.players{overflow-x:auto}table{min-width:740px}th:first-child,td:first-child{width:3em}ul{padding-left:1.4em}}</style></head>
-  <body><h1>${escapeHtml(report.meta.mapName)} · ${escapeHtml(report.meta.difficultyName)}</h1>
-  <p>${replayReportPerspective(report)} · 对局编号 ${escapeHtml(report.replayId)} · ${replayRoundLabel(report.meta.rounds)} · ${escapeHtml(formatDuration(report.meta.durationSec))} · ${escapeHtml(replayOutcome(report).label)} · 版本 ${escapeHtml(report.meta.version)}</p>
+  <body><h1>${escapeHtml(reportHeading)}</h1>
+  <p>${escapeHtml(replayReportPerspective(report))} · 对局编号 ${escapeHtml(report.replayId)} · ${escapeHtml(replayRoundLabel(report.meta.rounds))} · ${escapeHtml(formatDuration(report.meta.durationSec))} · ${escapeHtml(replayOutcome(report).label)} · 版本 ${escapeHtml(report.meta.version)}</p>
   <h2>玩家汇总</h2>
   <div class="players" role="region" aria-label="玩家汇总" tabindex="0"><table><thead><tr><th>席位</th><th>角色 / 玩家</th><th>总伤害</th><th>有效</th><th>任务怪 / Boss 伤害</th><th>击倒/倒下/治疗</th><th>净经济</th><th>${coop ? '转出 / ' : ''}前 6 轮代付率</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
   ${observations.length ? `<h2>本局观察</h2><ul>${observations.map(h => `<li>${escapeHtml(h)}</li>`).join('')}</ul>` : ''}

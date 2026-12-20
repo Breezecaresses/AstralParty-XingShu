@@ -25,6 +25,8 @@ import { ReplayMomentBar } from './ReplayMomentsPanel';
 import type { ReplayMoment } from './replayMoments';
 import { playbackTargets, roundStarts, updateBoardDisplay } from './replayNavigation';
 
+const failedHudMonsterIcons = new Set<string>();
+
 const StepRow = React.memo(function StepRow({ step, position, activeRef, onSelect }: {
   step: ReplayStep;
   position: number;
@@ -378,9 +380,12 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
                       background: 'var(--bg-input)',
                     }}
                   >
-                    {monsterImages.get(m) && (
+                    {monsterImages.get(m) && !failedHudMonsterIcons.has(monsterImages.get(m)!) && (
                       <img key={monsterImages.get(m)} src={monsterImages.get(m)} width={26} height={26} alt=""
-                        style={{ imageRendering: 'pixelated' }} onError={e => { e.currentTarget.hidden = true; }} />
+                        style={{ imageRendering: 'pixelated' }} onError={e => {
+                          failedHudMonsterIcons.add(monsterImages.get(m)!);
+                          e.currentTarget.hidden = true;
+                        }} />
                     )}
                     <span style={{ overflowWrap: 'anywhere' }}>
                       {m.isBoss && <strong style={{ color: '#ef4444', marginRight: 5 }}>[BOSS]</strong>}

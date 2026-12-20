@@ -57,6 +57,7 @@ assert.deepEqual(together([team], [oldWin]), [oldWin]);
 assert.deepEqual(together([oldWin], [{ ...oldWin, rank: 0 }]), [oldWin]);
 assert.deepEqual(together([team], [{ ...oldWin, mapId: 999 }]), [{ ...team, detailAvailable: true }]);
 assert.deepEqual(together([{ ...oldWin, replayId: '' }], [{ ...oldWin, rank: 0 }]), [oldWin]);
+assert.deepEqual(together([{ ...oldWin, rank: 0 }], [{ ...oldWin, replayId: '' }]), [oldWin]);
 const corrected = mergedAccount([first], [moved]);
 const updated = corrected.snapshot.matches![0];
 assert.deepEqual(updated, { ...moved, detailAvailable: true });

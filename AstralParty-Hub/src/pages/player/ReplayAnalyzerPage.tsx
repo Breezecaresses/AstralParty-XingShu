@@ -62,6 +62,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
   const tabsRef = useRef<HTMLElement>(null);
   const request = useRef<ReplayPageRequest | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const preservedRoute = useRef<{ baseKey: string; routeKey?: string; awaiting: boolean } | null>(null);
   const [session] = useState(() => new ReplaySession());
   const desktop = isTauriRuntime();
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -190,7 +191,15 @@ export const ReplayAnalyzerPage: React.FC = () => {
     request.current = null;
   }, []);
 
+  if (preservedRoute.current?.awaiting && privateLink && queryMid) {
+    preservedRoute.current = { baseKey: preservedRoute.current.baseKey, routeKey, awaiting: false };
+  }
+
   useLayoutEffect(() => {
+    if (preservedRoute.current && !preservedRoute.current.awaiting && preservedRoute.current.routeKey === routeKey) {
+      return;
+    }
+    preservedRoute.current = null;
     request.current = requestForReplayRoute(request.current, queryMid, privateLink);
     setLoading(!!request.current);
     setLinkNotice('');
@@ -237,24 +246,28 @@ export const ReplayAnalyzerPage: React.FC = () => {
 
   const linked = loaded?.source === 'id' && report?.replayId === queryMid;
   // Reopen the target and reset playback on each navigation, even at the same offset.
-  const playbackKey = routeKey + ':' + (loaded?.revision ?? 0);
+  const playbackKey = routeKey === preservedRoute.current?.routeKey ? preservedRoute.current.baseKey : routeKey + ':' + (loaded?.revision ?? 0);
   useEffect(() => {
     if (!linked || !report) return;
     const { index, notice } = resolveReplayStep(report, searchParams, moments);
     if (index !== null) jumpToStep(index);
     else setActiveTab('overview');
     setLinkNotice(notice);
-  }, [playbackKey, linked, report, searchParams, jumpToStep, moments]);
+    // Only re-resolve when playbackKey / report / moments change; flipping history=off after
+    // local deletion intentionally keeps playbackKey stable so the viewer stays on the same step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playbackKey, linked, report, jumpToStep, moments]);
 
   // Keep the open report readable after deletion. Refreshing this entry must
   // not silently recreate it, including after deletion in another window.
   useEffect(() => {
     if (!linked || privateLink || loading || historyIssue ||
         history.some(item => item.key === historyKeyFor(queryMid, DEFAULT_SERVER, 'id'))) return;
+    preservedRoute.current = { baseKey: playbackKey, awaiting: true };
     const params = new URLSearchParams(searchParams);
     params.set('history', 'off');
     setSearchParams(params, { replace: true, state: routeState });
-  }, [linked, privateLink, loading, historyIssue, history, queryMid, searchParams, setSearchParams, routeState]);
+  }, [linked, privateLink, loading, historyIssue, history, queryMid, playbackKey, searchParams, setSearchParams, routeState]);
 
   const recent = history.slice(0, MAX_RECENT);
   const favorites = history.filter(item => item.favorite);

@@ -23,6 +23,11 @@ import {
   replayRoundLabel,
 } from './replayShared';
 
+function safeFilenameToken(raw: string): string {
+  const cleaned = String(raw || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').replace(/^\.+|\.+$/g, '').trim();
+  return (cleaned || 'replay').slice(0, 80);
+}
+
 function triggerDownload(filename: string, content: BlobPart, mime: string) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -32,7 +37,7 @@ function triggerDownload(filename: string, content: BlobPart, mime: string) {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 function ChipPosterExport({ report, compact = false }: { report: ReplayAnalysisReport; compact?: boolean }) {
@@ -48,7 +53,7 @@ function ChipPosterExport({ report, compact = false }: { report: ReplayAnalysisR
     try {
       const image = await renderChipPoster(report, page);
       const suffix = pages.length > 1 ? `-${page}-of-${pages.length}` : '';
-      triggerDownload(`xingshu-chips-${report.replayId}${suffix}.png`, image, 'image/png');
+      triggerDownload(`xingshu-chips-${safeFilenameToken(report.replayId)}${suffix}.png`, image, 'image/png');
     } catch {
       setFailed(true);
     } finally {
@@ -73,7 +78,7 @@ function ChipPosterExport({ report, compact = false }: { report: ReplayAnalysisR
         disabled={busy} onClick={download}>
         {compact ? <>
           <ImageIcon size={14} />
-          <span>{busy ? '正在生成…' : '导出全局筹码长图 (.png)'}</span>
+          <span>{busy ? '正在生成…' : pages.length > 1 ? `导出第 ${page} 页筹码长图 (.png)` : '导出全局筹码长图 (.png)'}</span>
         </> : <>
           <strong style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <ImageIcon size={16} color="#8b5cf6" />
@@ -268,7 +273,7 @@ export const ReplayFullReportTab: React.FC<{ report: ReplayAnalysisReport }> = (
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h3 style={{ fontSize: 19, margin: 0 }}>
-            {report.meta.mapName} · {report.meta.difficultyName} 完整复盘报告
+            {[report.meta.mapName, report.meta.difficultyName].filter(Boolean).join(' · ')} 完整复盘报告
           </h3>
           <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: '4px 0 0' }}>
             {replayReportPerspective(report)} · 对局编号 {report.replayId} · {replayRoundLabel(report.meta.rounds)} · {formatDuration(report.meta.durationSec)} ·{' '}
@@ -402,7 +407,7 @@ export const ReplayExportsTab: React.FC<{ report: ReplayAnalysisReport }> = ({ r
           style={{ textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8 }}
           onClick={() =>
             triggerDownload(
-              `xingshu-report-${report.replayId}.html`,
+              `xingshu-report-${safeFilenameToken(report.replayId)}.html`,
               buildStandaloneHtmlReport(report),
               'text/html;charset=utf-8',
             )
@@ -426,7 +431,7 @@ export const ReplayExportsTab: React.FC<{ report: ReplayAnalysisReport }> = ({ r
           style={{ textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8 }}
           onClick={() =>
             triggerDownload(
-              `xingshu-analysis-${report.replayId}.json`,
+              `xingshu-analysis-${safeFilenameToken(report.replayId)}.json`,
               JSON.stringify(report, null, 2),
               'application/json;charset=utf-8',
             )

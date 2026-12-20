@@ -62,10 +62,20 @@ export class ReplaySession {
   }
 }
 
+const MAX_PINNED_RECORDS = 200;
+
 // A favorite or a personal note survives the rolling recent list. Full frames
 // remain subject to the separate, much smaller in-memory limit.
 function retainSaved(items: ReplayHistoryRecord[]) {
-  return items.filter((item, index) => index < MAX_RECENT || item.favorite || item.note?.trim());
+  let pinned = 0;
+  return items.filter((item, index) => {
+    if (index < MAX_RECENT) return true;
+    if (item.favorite || item.note?.trim()) {
+      pinned += 1;
+      return pinned <= MAX_PINNED_RECORDS;
+    }
+    return false;
+  });
 }
 
 function decodeHistory(raw: string | null): ReplayHistoryRecord[] {
@@ -76,16 +86,33 @@ function decodeHistory(raw: string | null): ReplayHistoryRecord[] {
   const seen = new Set<string>();
   const items: ReplayHistoryRecord[] = [];
   for (const item of parsed) {
-    if (!item || typeof item.replayId !== 'string' || typeof item.server !== 'string' ||
+    if (!item || typeof item !== 'object' || typeof item.replayId !== 'string' || !item.replayId.trim() ||
+        typeof item.server !== 'string' ||
         !(item.source === 'upload' || (item.source === 'id' && item.server === 'cn')) ||
         ![item.mapName, item.difficultyName, item.note, item.playersSummary, item.outcomeLabel]
           .every(v => v == null || typeof v === 'string') ||
         (item.rounds != null && !Number.isSafeInteger(item.rounds))) continue;
-    const key = historyKeyFor(item.replayId, item.server, item.source);
+    const replayId = item.replayId.trim().slice(0, 128);
+    const key = historyKeyFor(replayId, item.server, item.source);
     if (seen.has(key)) continue;
     seen.add(key);
-    items.push({ ...item, key, favorite: item.favorite === true, note: item.note ?? '',
-      savedAt: Number.isFinite(item.savedAt) ? item.savedAt : 0 });
+    const rawNote = typeof item.note === 'string' ? item.note.slice(0, 200) : '';
+    const record: ReplayHistoryRecord = {
+      key,
+      replayId,
+      server: item.server.slice(0, 16),
+      source: item.source,
+      mapName: typeof item.mapName === 'string' ? item.mapName.slice(0, 120) : '',
+      difficultyName: typeof item.difficultyName === 'string' ? item.difficultyName.slice(0, 64) : '',
+      rounds: typeof item.rounds === 'number' ? item.rounds : 0,
+      win: item.win === true,
+      ...(typeof item.outcomeLabel === 'string' ? { outcomeLabel: item.outcomeLabel.slice(0, 32) } : {}),
+      savedAt: Number.isFinite(item.savedAt) ? Number(item.savedAt) : 0,
+      favorite: item.favorite === true,
+      note: rawNote.trim() ? rawNote : '',
+      playersSummary: typeof item.playersSummary === 'string' ? item.playersSummary.slice(0, 400) : '',
+    };
+    items.push(record);
   }
   return retainSaved(items);
 }
@@ -201,7 +228,8 @@ export function clearsSavedReplay(item: ReplayHistoryRecord, recent: boolean, te
 export class ReplayNoteConflict extends Error {}
 
 export function updateReplayNote(key: string, note: string, original?: string): ReplayHistoryRecord[] {
-  const clean = note.trim() ? note.slice(0, 200) : '';
+  const clipped = note.slice(0, 200);
+  const clean = clipped.trim() ? clipped : '';
   const items = readHistory();
   const entry = items.find(item => item.key === key);
   if (original !== undefined && entry?.note !== original) {

@@ -17,7 +17,7 @@ export async function requestReplay<T>(
   if (running.size >= 2) throw new Error('正在解析其他回放，请稍后再试。');
   const controller = new AbortController();
   const { signal } = controller;
-  const cancel = () => controller.abort();
+  const cancel = () => controller.abort(caller?.reason);
   const timer = setTimeout(() => controller.abort(new Error('回放解析超时，请稍后再试。')), timeoutMs);
   const stopped = new Promise<never>((_, reject) => {
     signal.addEventListener('abort', () => {
