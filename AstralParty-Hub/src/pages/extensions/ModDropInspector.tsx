@@ -77,6 +77,7 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
   const [installResult, setInstallResult] = useState<DroppedModInstallResult | null>(null);
   const [records, setRecords] = useState<DroppedModRecord[]>([]);
   const [includeCatalog, setIncludeCatalog] = useState(false);
+  const [confirmedOptional, setConfirmedOptional] = useState<string>();
   const [archivePassword, setArchivePassword] = useState('');
   const [needsPassword, setNeedsPassword] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -126,6 +127,7 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
         const res = await api.inspectDroppedMod(installationId, clean, passwordOverride || undefined);
         setInspectResult(res);
         setIncludeCatalog(false);
+        setConfirmedOptional(undefined);
         setNeedsPassword(Boolean(passwordOverride));
       } catch (e) {
         setInspectResult(null);
@@ -195,7 +197,8 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
     setFeedback('');
     try {
       const pw = archivePassword.trim() || undefined;
-      const res = await api.installDroppedMod(installationId, inspectResult.sourcePath, includeCatalog, pw);
+      if (inspectResult.optionalToken && confirmedOptional !== inspectResult.optionalToken) return;
+      const res = await api.installDroppedMod(installationId, inspectResult.sourcePath, includeCatalog, pw, inspectResult.optionalToken);
       setInstallResult(res);
       setFeedback(res.message);
       await loadRecords();
@@ -265,6 +268,7 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
     : 0;
   const canExecuteInstall =
     Boolean(inspectResult?.canInstall) &&
+    (!inspectResult?.optionalToken || confirmedOptional === inspectResult.optionalToken) &&
     Boolean(installationId) &&
     installableCount > 0 &&
     !busy &&
@@ -474,6 +478,18 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
             </div>
           )}
 
+          {inspectResult.optionalToken && !inspectResult.alreadyInstalled && (
+            <label className="mod-drop-catalog-toggle">
+              <input
+                type="checkbox"
+                disabled={busy || disabled}
+                checked={confirmedOptional === inspectResult.optionalToken}
+                onChange={(e) => setConfirmedOptional(e.target.checked ? inspectResult.optionalToken : undefined)}
+              />
+              <span>我已核对下方列表，同意跳过 {inspectResult.unmatchedFiles.length} 个未找到的可选项</span>
+            </label>
+          )}
+
           {inspectResult.hasCatalogBundle && (
             <label className="mod-drop-catalog-toggle">
               <input
@@ -483,7 +499,7 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
                 onChange={(e) => setIncludeCatalog(e.target.checked)}
               />
               <span>
-                同时替换 <code>catalog.bundle</code>（高风险：游戏版本不一致可能导致白屏或闪退{nonCatalogCount === 0 ? '；此包仅含 catalog.bundle，需勾选后才能安装' : ''}）
+                同时替换 <code>catalog.bundle</code>（仅支持与当前生效的内置清单内容一致的文件{nonCatalogCount === 0 ? '，此包仅含清单，需勾选后才能安装' : ''}）
               </span>
             </label>
           )}
@@ -501,7 +517,7 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
 
           <div className="mod-drop-stats-row">
             <span>匹配目标：<strong>{inspectResult.matchedFiles.length}</strong></span>
-            <span>未匹配跳过：<strong>{inspectResult.unmatchedFiles.length}</strong></span>
+            <span>未匹配：<strong>{inspectResult.unmatchedFiles.length}</strong></span>
             <span>预览图/视频：<strong>{inspectResult.previewFiles.length}</strong></span>
             <span>说明文档：<strong>{inspectResult.docFiles.length}</strong></span>
           </div>
@@ -532,7 +548,7 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
 
           {inspectResult.unmatchedFiles.length > 0 && (
             <details className="mod-drop-extra">
-              <summary>查看未匹配并自动跳过的 Bundle（{inspectResult.unmatchedFiles.length}）</summary>
+              <summary>查看未匹配的资源（{inspectResult.unmatchedFiles.length}）</summary>
               <div className="mod-drop-file-list">
                 {inspectResult.unmatchedFiles.map((u) => (
                   <div key={u.sourceEntry} className="mod-drop-file-row">
@@ -586,6 +602,7 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
                 <div key={rec.modId} className="mod-drop-record-card">
                   <div>
                     <strong>{rec.name}</strong>
+                    {rec.needsAdaptation && <span>需重新适配 · {rec.adaptationReason || '请重新检测模组资源。'}</span>}
                     <span>
                       {SOURCE_KIND_LABELS[rec.sourceKind] || rec.sourceKind} · {rec.fileCount} 个文件
                       {rec.hasCatalog ? ' · 含 catalog' : ''}

@@ -1,0 +1,588 @@
+[
+  {
+    "source": "03f8330e60b7db7ed70566d21e6c865e",
+    "target": "a024c167c8b923d3c7317b517a9cb92f",
+    "key": "2f286681251bfeb499d59e7b742d3d48",
+    "steam": {
+      "group": "cc6628e11fbcfb2aba5c2ca09b922f00",
+      "cab": "CAB-9b8eedd6c4606d6a7ba213b0f7edde7b",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "2b66f36f02c298ae99ed2ff05d5222ad229129a61cb974e5bb92f719b4e14a22"
+    },
+    "tap": {
+      "group": "e90c7f38541964862edbdc0ca99dc3a0",
+      "cab": "CAB-5854a26214dc4fd72ee42d98e507fd5b",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "ab843fe344106475abfc145e0ab812c32ee79bc2f175921f52707b39bd5eaff0"
+    }
+  },
+  {
+    "source": "1eee315b6158db4e44acfa3742df5e28",
+    "target": "4deb4be1fdef917c0e4683690a019c87",
+    "key": "Hero102_PC",
+    "steam": {
+      "group": "a8d15bbc64e699d17cf78c7300a56187",
+      "cab": "CAB-af2d8cdd6d11e19f63d1bdb8dba3b6e7",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a",
+        "archive:/CAB-3e4e178e75d48583bb56133cff4579e3/CAB-3e4e178e75d48583bb56133cff4579e3",
+        "archive:/CAB-b095fbad5e224b46d23ce6d3e60bcdce/CAB-b095fbad5e224b46d23ce6d3e60bcdce",
+        "archive:/CAB-c49323797d6685e77f1b8c0b5c7867fd/CAB-c49323797d6685e77f1b8c0b5c7867fd"
+      ],
+      "sha256": "447f3323fbef355371bd7908580fbffcb02b81cc21ff37822401f3815adf87c8"
+    },
+    "tap": {
+      "group": "a8d15bbc64e699d17cf78c7300a56187",
+      "cab": "CAB-af2d8cdd6d11e19f63d1bdb8dba3b6e7",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd",
+        "archive:/CAB-3e4e178e75d48583bb56133cff4579e3/CAB-3e4e178e75d48583bb56133cff4579e3",
+        "archive:/CAB-b095fbad5e224b46d23ce6d3e60bcdce/CAB-b095fbad5e224b46d23ce6d3e60bcdce",
+        "archive:/CAB-c49323797d6685e77f1b8c0b5c7867fd/CAB-c49323797d6685e77f1b8c0b5c7867fd"
+      ],
+      "sha256": "0b10493486b21ef9dc6d83a9280c40cd25ac3a59914f9a095354de458af31649"
+    }
+  },
+  {
+    "source": "1fe71378edc4d4f7fd97a7e5fe2fbc84",
+    "target": "c8d981e8090ff166fc78a9397ec0b069",
+    "key": "Hero115_04_PC",
+    "steam": {
+      "group": "d68909a40a57f6e007da3bd35a8faaea",
+      "cab": "CAB-81c6599ca227656becca026a3866d594",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a",
+        "archive:/CAB-3e4e178e75d48583bb56133cff4579e3/CAB-3e4e178e75d48583bb56133cff4579e3",
+        "archive:/CAB-c49323797d6685e77f1b8c0b5c7867fd/CAB-c49323797d6685e77f1b8c0b5c7867fd",
+        "archive:/CAB-72622c6bdaf608ebbba8da0677aab594/CAB-72622c6bdaf608ebbba8da0677aab594"
+      ],
+      "sha256": "5384ea28b4585c88a1adf77c65752880b24f17657062afcc7b89aa7f1b53e7b0"
+    },
+    "tap": {
+      "group": "d68909a40a57f6e007da3bd35a8faaea",
+      "cab": "CAB-81c6599ca227656becca026a3866d594",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd",
+        "archive:/CAB-3e4e178e75d48583bb56133cff4579e3/CAB-3e4e178e75d48583bb56133cff4579e3",
+        "archive:/CAB-c49323797d6685e77f1b8c0b5c7867fd/CAB-c49323797d6685e77f1b8c0b5c7867fd",
+        "archive:/CAB-72622c6bdaf608ebbba8da0677aab594/CAB-72622c6bdaf608ebbba8da0677aab594"
+      ],
+      "sha256": "26838918971b873ecc23224bba21bc9c9ee566a4a2d7d8040752e0bfaa329a81"
+    }
+  },
+  {
+    "source": "2ddb79f2064c4f97eb5f50a208b343b5",
+    "target": "a539197a088b4dcb849f40e297a5eedc",
+    "key": "VSkill_Hero103__sfw",
+    "steam": {
+      "group": "5568407f0ca1c2b8a78e6a132ccb097a",
+      "cab": "CAB-63ff56e4adc7295864d9a8c2a2a1d2d5",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "75e405eccc103a89e4a776f00e6d3412c3edd03fdcbd50a3611d329f746eaab9"
+    },
+    "tap": {
+      "group": "5568407f0ca1c2b8a78e6a132ccb097a",
+      "cab": "CAB-63ff56e4adc7295864d9a8c2a2a1d2d5",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "6f03c4c03f4a71168e13e0def504b16221ec404fe32d5e8483f8ffd927a5dde2"
+    }
+  },
+  {
+    "source": "2ee48b328aaafb9e75bf0cdc2df6f2e2",
+    "target": "41920214e47803f69ae76fe588755515",
+    "key": "Hero115_PC",
+    "steam": {
+      "group": "ca284e88b0ac95ffa660611cbfcdef32",
+      "cab": "CAB-21f9a475af90dca3e9390be59c780283",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a",
+        "archive:/CAB-d7b481b81f70e36c8aa14c8bcbc3a54d/CAB-d7b481b81f70e36c8aa14c8bcbc3a54d",
+        "archive:/CAB-3e4e178e75d48583bb56133cff4579e3/CAB-3e4e178e75d48583bb56133cff4579e3",
+        "archive:/CAB-c49323797d6685e77f1b8c0b5c7867fd/CAB-c49323797d6685e77f1b8c0b5c7867fd"
+      ],
+      "sha256": "d77080ad2db873376ab16b893b58c6d95fe82ac98febc766eb0b711dc48ed956"
+    },
+    "tap": {
+      "group": "ca284e88b0ac95ffa660611cbfcdef32",
+      "cab": "CAB-21f9a475af90dca3e9390be59c780283",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd",
+        "archive:/CAB-d7b481b81f70e36c8aa14c8bcbc3a54d/CAB-d7b481b81f70e36c8aa14c8bcbc3a54d",
+        "archive:/CAB-3e4e178e75d48583bb56133cff4579e3/CAB-3e4e178e75d48583bb56133cff4579e3",
+        "archive:/CAB-c49323797d6685e77f1b8c0b5c7867fd/CAB-c49323797d6685e77f1b8c0b5c7867fd"
+      ],
+      "sha256": "c79eede2b84e9d7ac9a46ec8195759cefb47ab6269c07ec6c9e6f95bcedc7254"
+    }
+  },
+  {
+    "source": "2f4fd50df8aefca44f1ae97fbf6dd82c",
+    "target": "a86308f632133fc5208d21c6bd84e794",
+    "key": "9bd31054a0ad03540815aef1296999c9",
+    "steam": {
+      "group": "704824232d5490ecd9bf6e07631e8fd0",
+      "cab": "CAB-c31e8d2674045082f265883a4743d467",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "9a23ff6f6378d934cce979f896a830ee51daf9725638f6b67436a2780edf30b6"
+    },
+    "tap": {
+      "group": "a44b29a044f8f17f3dfe66254d165618",
+      "cab": "CAB-33e57019081588203dcc31ea3075d930",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "bd94cffe2eb7ec15a03ac78d0c0fc06b66632f6317736bbd7709d01c6872c1cf"
+    }
+  },
+  {
+    "source": "34a8b84e22520c47089822fa82f32ad6",
+    "target": "57c4e8558644c8963911285420dec999",
+    "key": "0c9a9d545ef4601438966d77482604df",
+    "steam": {
+      "group": "ae25d4d2a8fe96a09dd9404717cb1c43",
+      "cab": "CAB-794d1277f8c877473fca692991b4fbe8",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "bdbf2c8ceeefd8ad1e06bd7b81713b096fa3bc8e306a66b96f41352ae456530d"
+    },
+    "tap": {
+      "group": "5d054091763fbb757759d5e18459c1da",
+      "cab": "CAB-6ada3a5563cc53c9ee73d7ddf77ca0f2",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "963951825cb30d4f4d7ce691e263a703a3516547a2ae5dbac3afe02f7b4cbd68"
+    }
+  },
+  {
+    "source": "50cb1c0b63df7920b6b97d97f69ae5e2",
+    "target": "ebacec113387bbfe74ba69ea8a060378",
+    "key": "Hero113_PC",
+    "steam": {
+      "group": "febe72218946146a84d390359b613f1e",
+      "cab": "CAB-ebe681663b8b45bdc04f89268306839a",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a",
+        "archive:/CAB-d53d60ff8773794fe5ad44d2fcf46458/CAB-d53d60ff8773794fe5ad44d2fcf46458",
+        "archive:/CAB-349fe204370e49bc7d342dc377725d48/CAB-349fe204370e49bc7d342dc377725d48",
+        "archive:/CAB-cd877c4aee99eeea830aa02cf39f69b5/CAB-cd877c4aee99eeea830aa02cf39f69b5"
+      ],
+      "sha256": "3f29b21b5bafac0b292e5fca0f2f42aa29a39c5b293a079e07365638e0c08ffa"
+    },
+    "tap": {
+      "group": "febe72218946146a84d390359b613f1e",
+      "cab": "CAB-ebe681663b8b45bdc04f89268306839a",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd",
+        "archive:/CAB-d53d60ff8773794fe5ad44d2fcf46458/CAB-d53d60ff8773794fe5ad44d2fcf46458",
+        "archive:/CAB-349fe204370e49bc7d342dc377725d48/CAB-349fe204370e49bc7d342dc377725d48",
+        "archive:/CAB-cd877c4aee99eeea830aa02cf39f69b5/CAB-cd877c4aee99eeea830aa02cf39f69b5"
+      ],
+      "sha256": "bd84d4c56cac1fece51082d8aeabacee77126d73131cd0a2258d677e5c23c3ff"
+    }
+  },
+  {
+    "source": "536699fe07f7709fc6f57a2930a38b98",
+    "target": "52ced4ddb738320118249fd7f8a01b3c",
+    "key": "d2b40503eb567714ea5bbcf2d037d84a",
+    "steam": {
+      "group": "eff0a5b834a18b473e0c2c09dd5f20a4",
+      "cab": "CAB-26759d3b040560f2d8d8ca67c7e95e4a",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "0667c4c5354f4bb60e431ec3217121171b3b10c7650993bf74cb290ed0d40ba5"
+    },
+    "tap": {
+      "group": "2dd230b63945b4e0b6ef756a7d3a6429",
+      "cab": "CAB-ce38498010e4910250be3d6a0d16417c",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "66128e73b389cfffaab95d11911bfff425c7601dbce895517955dd2fbbbbe223"
+    }
+  },
+  {
+    "source": "5487a02197b9b4c2f138df71e2f67209",
+    "target": "d7825ba1603f2db71549496a37e9ebf3",
+    "key": "VSkill_Hero103",
+    "steam": {
+      "group": "bcc95947ca5be08f3605df0bc6ac6fe3",
+      "cab": "CAB-137710464ef45c6b692965c7369d5713",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "8e457ffa1fe0dbef86bacf313a9ba009675d8998adb3b33152f4678789b96900"
+    },
+    "tap": {
+      "group": "bcc95947ca5be08f3605df0bc6ac6fe3",
+      "cab": "CAB-137710464ef45c6b692965c7369d5713",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "02eb2a46f0b6e07356da4c7b3da9064e17f5fef3472544349e0f9aae0e80644d"
+    }
+  },
+  {
+    "source": "580068f1ad96f3089f6969cd7034956d",
+    "target": "be93d6281b396f56eb4d73c60d6e27c4",
+    "key": "8f670814584397347aa72349079408c7",
+    "steam": {
+      "group": "0ee8538740d8ce02d562041b662775c3",
+      "cab": "CAB-b0a037871f3b9fc9a953abffa6103d4a",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "49c9e6b7ff85a142a2627bb6b3d71d54cdf2b0147e58802e463ed8425f1c1bc3"
+    },
+    "tap": {
+      "group": "2f60922e211db7ace7790be983649279",
+      "cab": "CAB-5fe6da2b7bdf1a01aa1d4f9497797b91",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "6399c86fcb19d7cddcd751d7ae0e93023bbbae627435d0f957bbbc8c1d1d0aa2"
+    }
+  },
+  {
+    "source": "5873b96a0e36cb6ed2f02ca2c6810004",
+    "target": "6ff517dfd27025b60c74756bde6ccba1",
+    "key": "VSkill_Hero113",
+    "steam": {
+      "group": "c3305bc598aaa093a962166f6a7e5505",
+      "cab": "CAB-dc4cae0bfa05fcf04d71089da7efd832",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "dc8f276d3b259c1fd9648dfbb495a6f70c177d9e2a8092b2598908ebcbc7b144"
+    },
+    "tap": {
+      "group": "c3305bc598aaa093a962166f6a7e5505",
+      "cab": "CAB-dc4cae0bfa05fcf04d71089da7efd832",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "6e227a2ee3fbfa83814cb431c8ebf18a684df7711f72dbcca95cb5c682ec48ca"
+    }
+  },
+  {
+    "source": "6677c6ba920c029e77afb22fb20b5b35",
+    "target": "3c886433bc04eabeaafef2d4f7afc270",
+    "key": "ee9289ac0e38be54286d7f684401129e",
+    "steam": {
+      "group": "3197231fb6ffd8e7ed698702358604d8",
+      "cab": "CAB-701719d6b0a991be94c2db662c692978",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "cadac8b7156d0c4ff0f30b2b5e8ed4ac67d98b1159d01b06a83b0391f87c8ea2"
+    },
+    "tap": {
+      "group": "5ade45ea57ca547d6b64ec57ce971b91",
+      "cab": "CAB-8fe0c15ce756c935928b90cbc863a725",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "ff1c65613ee237920bca69299a5609c89c81a93315a654a463ae33ef271877aa"
+    }
+  },
+  {
+    "source": "67638f10c8bff0c547878c64dc6b5c23",
+    "target": "157f9f836269046ca4521927f43705cc",
+    "key": "Hero127_PC",
+    "steam": {
+      "group": "949371ed9f1efa9b664cfe82cc8d8691",
+      "cab": "CAB-65d175149d876bcd31f517d9097f5a1b",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a",
+        "archive:/CAB-a3bc04695bbfb2e4e8410284d9a8442c/CAB-a3bc04695bbfb2e4e8410284d9a8442c",
+        "archive:/CAB-f9d80c740c3393c6ba612a4aa96ea9c2/CAB-f9d80c740c3393c6ba612a4aa96ea9c2"
+      ],
+      "sha256": "499d188bf82b3722877f8e9a0ee00ffedbef233b1717cdab1ec9832f29794751"
+    },
+    "tap": {
+      "group": "949371ed9f1efa9b664cfe82cc8d8691",
+      "cab": "CAB-65d175149d876bcd31f517d9097f5a1b",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd",
+        "archive:/CAB-a3bc04695bbfb2e4e8410284d9a8442c/CAB-a3bc04695bbfb2e4e8410284d9a8442c",
+        "archive:/CAB-f9d80c740c3393c6ba612a4aa96ea9c2/CAB-f9d80c740c3393c6ba612a4aa96ea9c2"
+      ],
+      "sha256": "3527103f83ca6dc01902f3a658375cdfe9bba1dee8a8dc17e5f434ad16461002"
+    }
+  },
+  {
+    "source": "81471317bdf3e6b4b4813bf19acb26ab",
+    "target": "6540f2f2c272fd715ae802cb1c552564",
+    "key": "d01ed7dafa6b0d04a8fa8f3bac01ac34",
+    "steam": {
+      "group": "84a3316767975e87f1cd22f3852eaa33",
+      "cab": "CAB-b138d9900f1f4846c61fdea0d53977b2",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "a7c270c148f4e052cf5b493d0c384c1ec548720b48ac8e6c73ef80240b3371bf"
+    },
+    "tap": {
+      "group": "0cc8ab6fcfbcd35cd80f9325f5717f0f",
+      "cab": "CAB-f7b9a1a286abbfbfac5bb0ae06505b4d",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "973318235d38bebf0be9bf771bf9be63e8c2a29ce3ce6305872411fe67ab4a43"
+    }
+  },
+  {
+    "source": "9648aae2b918d4ab199afe74fa2a55b7",
+    "target": "150486a94d90e73338f8f315903c393b",
+    "key": "0b81996d7bd0cdc44914cad4e0cfb47c",
+    "steam": {
+      "group": "432565258568be7410c7dea80140f95c",
+      "cab": "CAB-40b7f7d124caa17417f2ac40e04f9ef9",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "b9029b3a1325d95a28d09738ecccd583c81663c9cd070da1227ec4d19c392c77"
+    },
+    "tap": {
+      "group": "fc2f29ac3162c955f499cf3b2567272e",
+      "cab": "CAB-7c0494d79484cb3cafe3769554db326f",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "448564def43ec49ee52c908452290dd4659fdfdedda552246953246e7030bdb5"
+    }
+  },
+  {
+    "source": "987bf96428c959f1827d6b3fe845e539",
+    "target": "0352e9e910e4f3d496984e4d36823f7d",
+    "key": "Hero115_02_PC",
+    "steam": {
+      "group": "17b749d1499e1158c135b1539bcee94d",
+      "cab": "CAB-1a6ec48ece72ea670b727a7bda287c2b",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a",
+        "archive:/CAB-507944871ce5bac86f7d0148ec024cd4/CAB-507944871ce5bac86f7d0148ec024cd4",
+        "archive:/CAB-3e4e178e75d48583bb56133cff4579e3/CAB-3e4e178e75d48583bb56133cff4579e3",
+        "archive:/CAB-c49323797d6685e77f1b8c0b5c7867fd/CAB-c49323797d6685e77f1b8c0b5c7867fd"
+      ],
+      "sha256": "cdf4f0dc925cf2ae904593b19aad5df7f8b6a90eeb391ad2f8534d4999a31dcf"
+    },
+    "tap": {
+      "group": "17b749d1499e1158c135b1539bcee94d",
+      "cab": "CAB-1a6ec48ece72ea670b727a7bda287c2b",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd",
+        "archive:/CAB-507944871ce5bac86f7d0148ec024cd4/CAB-507944871ce5bac86f7d0148ec024cd4",
+        "archive:/CAB-3e4e178e75d48583bb56133cff4579e3/CAB-3e4e178e75d48583bb56133cff4579e3",
+        "archive:/CAB-c49323797d6685e77f1b8c0b5c7867fd/CAB-c49323797d6685e77f1b8c0b5c7867fd"
+      ],
+      "sha256": "2b518508600541b712499b2c0a41cae9a4a7a93b3b840fcb0bd6f61171af4cb8"
+    }
+  },
+  {
+    "source": "a41d307cbb59dcbdb80b4cf4ae365e33",
+    "target": "592bb4f4c1da2ce87c9ad650b525cc66",
+    "key": "VSkill_Hero115",
+    "steam": {
+      "group": "ffb0da286743601b8bfd5732dc410a4a",
+      "cab": "CAB-bedb8e13fa1fff6f37f3dda04065605c",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "4134bfe95ca0f0e27fee82d21a43082aa23b13acc73a309fe0c04c2f0fadc51f"
+    },
+    "tap": {
+      "group": "ffb0da286743601b8bfd5732dc410a4a",
+      "cab": "CAB-bedb8e13fa1fff6f37f3dda04065605c",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "52e6eb95960570e4049429e8c7053b83fb089784719a9c05d5068b4dc05e0799"
+    }
+  },
+  {
+    "source": "bf1398ecbeb48cd93758e7b81b499b46",
+    "target": "0d57f62e60ac42c61059236a280c2970",
+    "key": "VSkill_Hero102",
+    "steam": {
+      "group": "8383119b76b1dcbdafd90eef919f2a69",
+      "cab": "CAB-414679977ec2fdc5e2db729895d470cd",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "9bde4e9e61c919188468037d85563c74eff1ec0d673c1ccbe6119ab69cb98dbc"
+    },
+    "tap": {
+      "group": "8383119b76b1dcbdafd90eef919f2a69",
+      "cab": "CAB-414679977ec2fdc5e2db729895d470cd",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "107f145ab201cf34a330f9e884ba0a4e4eca00ee18dcefdaf1511b8d363dedf1"
+    }
+  },
+  {
+    "source": "c12f118382f4939f26e5634181b4f26d",
+    "target": "45c4a76072f96107b4a17b359d008908",
+    "key": "debe18fe89b67ad4f947c4346d553d54",
+    "steam": {
+      "group": "2fd9d4688aad92abd893426b6f58fefd",
+      "cab": "CAB-bdf2abe266ea94a22186a3b62eecd616",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "101bb2506f8bf8e59cbb9ac3eb2dd6bd5bc65f5f1ae53764fbed68ac61348c28"
+    },
+    "tap": {
+      "group": "ece1832854d97be38f68395032e34173",
+      "cab": "CAB-bfc063bb248b50436ff9a12fd2f7355d",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "4432fffb346789859c0409269647ccd9da20447e40e8a1b51e0af17481f4c7a7"
+    }
+  },
+  {
+    "source": "c512c6143f2c04035f137a47520b6046",
+    "target": "f9522d169483d26df28d1ecc0e3a31e6",
+    "key": "VSkill_Hero121",
+    "steam": {
+      "group": "84b4db73dd92159b878cc3f867f8daa5",
+      "cab": "CAB-e71d8179d74f3fc40c834252912ff6fd",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "fac4191e9f0620cf6ac29b64d4f0b20c1970834f704549de17f8bf41a94cb375"
+    },
+    "tap": {
+      "group": "84b4db73dd92159b878cc3f867f8daa5",
+      "cab": "CAB-e71d8179d74f3fc40c834252912ff6fd",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "14496ebec27e5dcb4e3cd00a1d2d3d724df10b7a19569c1f21b35a8dbfa4100f"
+    }
+  },
+  {
+    "source": "c93d227de9a1b377c1deda605118971b",
+    "target": "17051234c5e750e305f951ffe892390e",
+    "key": "041c78423bd555a47ad94a1f4f22ed66",
+    "steam": {
+      "group": "8c5e74c664f762fa47253c5a8c816d87",
+      "cab": "CAB-edfc1b51de54f93e3074edea8bfa3d4e",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "f74c095d797c6f16bf8b1747d4d5e6a940dad20aebfeff4b59707dc5b92da4c0"
+    },
+    "tap": {
+      "group": "c19685748bab8f58184816d62e83705a",
+      "cab": "CAB-9fc3f844ff6d3b87224636168c2eec5e",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "df9dcb45b8f7be96e67bd7f2adf6a43270cfe7cd0072ad8940c1d8529b22c38d"
+    }
+  },
+  {
+    "source": "d9d2a0c494714f4f762083cff96e759e",
+    "target": "d798a229ae5d30c3e0493494afeab082",
+    "key": "fb2573f4f3d3e0744a8e3e2998c10640",
+    "steam": {
+      "group": "be5f0f861873dd1d37d119aebf238351",
+      "cab": "CAB-18dcfee103d6484a642e25f26d99c5e9",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "b434cacfa67b224e89a7ca7516fc50bd5034b723f3c7a7e14820b85c715e6490"
+    },
+    "tap": {
+      "group": "4f9b66e60ec2fa2b2204cd1be1a387f5",
+      "cab": "CAB-e84653c7a41ca744b1f155ca2e7445c2",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "c1c53d3b56c870b626a0c901b74917d6834d78f94c633000147592b918a32cf1"
+    }
+  },
+  {
+    "source": "e8b3adf73ecc6b368aa9b3589574c583",
+    "target": "fc9ba442434512d689665cb39bb72d1b",
+    "key": "VSkill_Hero127",
+    "steam": {
+      "group": "e6158396c11e7a2c909871042708c74b",
+      "cab": "CAB-baa90d1c55269058d2c9683f5f738a94",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "7c9bad0b7b0e273be6fbf1ed260bf3d9cf494c8184e752740c556f48d4ace3b0"
+    },
+    "tap": {
+      "group": "e6158396c11e7a2c909871042708c74b",
+      "cab": "CAB-baa90d1c55269058d2c9683f5f738a94",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "d27e97dedce6ff7d8429310980cf11a7a4bee09d3ff10b0d09416d6ca51e78c8"
+    }
+  },
+  {
+    "source": "f2ba7e9b93d4b6b9b3b0e11bb66041e0",
+    "target": "1d127bcbdcbe417cebb623cd02aead6a",
+    "key": "383ab807f163b8a448c9918d694d4fe9",
+    "steam": {
+      "group": "36aa68ad451d6b1d32550683ed49e9e9",
+      "cab": "CAB-6e8302c873695716e0cfc9e515bc6e05",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a"
+      ],
+      "sha256": "a24040bff0e5d37009bff7bac0b357708ff2a72f14101a296e6eb556655923db"
+    },
+    "tap": {
+      "group": "acf7fd0404ffe82d97659714ab5a8dca",
+      "cab": "CAB-8b8d26267f521da8948b8a6295116ef9",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd"
+      ],
+      "sha256": "fddc779447b10158b37d5fe5c23cbf750c7d52d0f907fced3d026b220a2fa427"
+    }
+  },
+  {
+    "source": "f7d5db54c83346843c1fe463edddbcf8",
+    "target": "0088336858a38744bed081e41e41afdd",
+    "key": "Hero121_PC",
+    "steam": {
+      "group": "ee5bffd033924cfe3cf89ce36e067b95",
+      "cab": "CAB-73daf396c7c6f020c0cfabfdd8e4de2c",
+      "externals": [
+        "archive:/CAB-7efe667f02ab3fd5a9d6f1294104ca6a/CAB-7efe667f02ab3fd5a9d6f1294104ca6a",
+        "archive:/CAB-bd1d8b605036097bca2c8844404feda3/CAB-bd1d8b605036097bca2c8844404feda3",
+        "archive:/CAB-349fe204370e49bc7d342dc377725d48/CAB-349fe204370e49bc7d342dc377725d48",
+        "archive:/CAB-cd877c4aee99eeea830aa02cf39f69b5/CAB-cd877c4aee99eeea830aa02cf39f69b5"
+      ],
+      "sha256": "3e6c2084c5974ccac172f7e3b459064e3f30ce33f4d25b1621e373364c4724a4"
+    },
+    "tap": {
+      "group": "ee5bffd033924cfe3cf89ce36e067b95",
+      "cab": "CAB-73daf396c7c6f020c0cfabfdd8e4de2c",
+      "externals": [
+        "archive:/CAB-73e5bc058c6e3df53c816abec0fc30cd/CAB-73e5bc058c6e3df53c816abec0fc30cd",
+        "archive:/CAB-bd1d8b605036097bca2c8844404feda3/CAB-bd1d8b605036097bca2c8844404feda3",
+        "archive:/CAB-349fe204370e49bc7d342dc377725d48/CAB-349fe204370e49bc7d342dc377725d48",
+        "archive:/CAB-cd877c4aee99eeea830aa02cf39f69b5/CAB-cd877c4aee99eeea830aa02cf39f69b5"
+      ],
+      "sha256": "82a79dc6cb91582b2965df1c1938ed5956c85c50de999b6dde7964849f26bd6a"
+    }
+  }
+]

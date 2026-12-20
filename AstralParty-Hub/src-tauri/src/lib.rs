@@ -24,6 +24,7 @@ pub mod external_mods;
 pub mod dropped_mods;
 #[cfg(feature = "web-ui")]
 pub mod mod_inspector;
+#[cfg(feature = "web-ui")]
 mod game_art;
 #[cfg(feature = "web-ui")]
 pub mod workshop;

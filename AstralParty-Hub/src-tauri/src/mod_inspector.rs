@@ -13,11 +13,19 @@ use crate::extension_center::{game_root, get_game, ExtensionCenter};
 use crate::security::hash::compute_file_sha256;
 use crate::security::path_guard::PathGuard;
 
-const MAX_BUNDLE_SCAN_BYTES: u64 = 160 * 1024 * 1024;
-const MAX_DECOMPRESSED_BYTES: usize = 192 * 1024 * 1024;
+mod migration;
+#[cfg(test)]
+pub(crate) use migration::migrate_channel_bundle;
+pub(crate) use migration::{migrate_single_monobehaviour_bundle, migrate_verified_pair};
+#[cfg(test)]
+pub(crate) mod migration_tests;
+
+// The largest checked animation expands to 216 MiB including its .resS stream.
+const MAX_BUNDLE_SCAN_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_DECOMPRESSED_BYTES: usize = MAX_BUNDLE_SCAN_BYTES as usize;
 const MAX_PREVIEW_DIM: u32 = 512;
-const META_CACHE_VERSION: u32 = 1;
-const TEX_CACHE_VERSION: &str = "v1";
+const META_CACHE_VERSION: u32 = 2;
+const TEX_CACHE_VERSION: &str = "v2";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +49,7 @@ pub struct EncyclopediaAssetOverride {
     pub source: String,
     pub enabled: bool,
     pub bundle_path: String,
+    pub target_path: String,
     pub sha256: String,
 }
 
@@ -70,27 +79,7 @@ struct CachedAssetMeta {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct WorkshopReceiptFileLite {
-    index: usize,
-    target: String,
-    mod_sha256: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WorkshopReceiptLite {
-    mod_id: String,
-    name: String,
-    #[serde(default)]
-    install_kind: String,
-    phase: String,
-    #[serde(default)]
-    files: Vec<WorkshopReceiptFileLite>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DroppedReceiptFileLite {
+struct ReceiptFileLite {
     index: usize,
     target: String,
     mod_sha256: String,
@@ -98,21 +87,35 @@ struct DroppedReceiptFileLite {
     is_catalog: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct DroppedReceiptLite {
+struct ReceiptLite {
     mod_id: String,
     name: String,
     phase: String,
     #[serde(default)]
-    files: Vec<DroppedReceiptFileLite>,
+    install_kind: String,
+    #[serde(default)]
+    files: Vec<ReceiptFileLite>,
+    #[serde(default)]
+    installation_id: String,
+    #[serde(default)]
+    platform: String,
+    workshop_id: Option<String>,
+    #[serde(skip)]
+    source: &'static str,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LegacyReceiptLite {
+    #[serde(alias = "item_id")]
     item_id: String,
     phase: String,
+    #[serde(default)]
+    targets: Vec<String>,
+    #[serde(default)]
+    installed_sha256: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -134,8 +137,6 @@ struct LegacyCatalogItemLite {
 struct LegacyCatalogFileLite {
     target: String,
     sha256: String,
-    #[serde(default)]
-    assets: Vec<String>,
 }
 
 fn cache_dir(app: &AppHandle) -> Option<PathBuf> {
@@ -211,6 +212,10 @@ pub fn classify_asset_name(raw_name: &str) -> Option<(String, String, String)> {
         };
         return Some(("character".to_string(), entity, slot));
     }
+    if let Some(tail) = lower.strip_prefix("ut_item_hero_") {
+        let entity = first_numeric_segment(tail.split('_'))?;
+        return Some(("character".to_string(), entity, "item".to_string()));
+    }
     if let Some(tail) = lower.strip_prefix("ut_accountheadshot_") {
         let entity = first_numeric_segment(tail.split('_')).unwrap_or_else(|| tail.to_string());
         return Some(("character".to_string(), entity, "headshot".to_string()));
@@ -262,7 +267,10 @@ fn scan_bundle_assets_cached(bundle_abs: &Path, sha256: &str, cache_root: Option
     let Ok(raw) = fs::read(bundle_abs) else {
         return Vec::new();
     };
-    let names = extract_texture_names_from_bundle(&raw).unwrap_or_default();
+    if !crate::security::hash::compute_sha256_bytes(&raw).eq_ignore_ascii_case(sha256) {
+        return Vec::new();
+    }
+    let Ok(names) = extract_texture_names_from_bundle(&raw) else { return Vec::new() };
     let mut assets = Vec::new();
     let mut seen = HashSet::new();
     for asset_name in names {
@@ -295,46 +303,325 @@ fn scan_bundle_assets_cached(bundle_abs: &Path, sha256: &str, cache_root: Option
     assets
 }
 
-fn collect_bundle_overrides(
-    root: &Path,
-    bundle_abs: &Path,
-    mod_id: &str,
-    mod_name: &str,
-    source: &str,
-    enabled: bool,
-    sha_hint: &str,
-    cache_root: Option<&Path>,
-    out: &mut Vec<EncyclopediaAssetOverride>,
-) -> usize {
-    if !bundle_abs.is_file() {
-        return 0;
+fn checked_path(root: &Path, relative: &str) -> Option<PathBuf> {
+    let path = root.join(PathGuard::sanitize_relative_path(relative).ok()?);
+    let absolute = PathGuard::ensure_within_root(root, &path).ok()?;
+    (absolute == path).then_some(absolute)
+}
+
+fn receipt_rows(root: &Path, installation: &str, platform: &str) -> Vec<ReceiptLite> {
+    let mut rows = Vec::new();
+    for (folder, source) in [
+        ("workshop-receipts", "workshop"),
+        ("dropped-receipts", "dropped"),
+    ] {
+        let Some(dir) = checked_path(root, &format!(".xingshu-mods/{folder}")) else {
+            continue;
+        };
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let Ok(raw) = fs::read(&path) else { continue };
+            let Ok(mut rec) = serde_json::from_slice::<ReceiptLite>(&raw) else {
+                continue;
+            };
+            if !matches!(rec.phase.as_str(), "installed" | "disabled")
+                || path.file_stem().and_then(|s| s.to_str()) != Some(rec.mod_id.as_str())
+                || (!rec.installation_id.is_empty() && rec.installation_id != installation)
+                || (!rec.platform.is_empty() && rec.platform != platform)
+            {
+                continue;
+            }
+            rec.source = source;
+            rows.push(rec);
+        }
     }
-    let Some(bundle_rel) = to_rel_forward(root, bundle_abs) else {
-        return 0;
+
+    // Only receipts predating per-installation paths may inherit catalog targets.
+    let Ok(catalog) =
+        serde_json::from_str::<LegacyCatalogLite>(include_str!("mod_library.generated.json"))
+    else {
+        return rows;
     };
-    let sha256 = if !sha_hint.is_empty() {
-        sha_hint.to_string()
-    } else {
-        compute_file_sha256(bundle_abs).unwrap_or_default()
-    };
-    let assets = scan_bundle_assets_cached(bundle_abs, &sha256, cache_root);
-    let mut count = 0usize;
-    for asset in assets {
-        count += 1;
-        out.push(EncyclopediaAssetOverride {
-            kind: asset.kind,
-            entity_id: asset.entity_id,
-            slot: Some(asset.slot),
-            asset_name: asset.asset_name,
-            mod_id: mod_id.to_string(),
-            mod_name: mod_name.to_string(),
-            source: source.to_string(),
-            enabled,
-            bundle_path: bundle_rel.clone(),
-            sha256: sha256.clone(),
+    for item in catalog.items {
+        let Some(path) = checked_path(
+            root,
+            &format!(".xingshu-mods/receipts/{}/receipt.json", item.id),
+        ) else {
+            continue;
+        };
+        let Ok(raw) = fs::read(path) else { continue };
+        let Ok(mut rec) = serde_json::from_slice::<LegacyReceiptLite>(&raw) else {
+            continue;
+        };
+        if rec.item_id != item.id || !matches!(rec.phase.as_str(), "installed" | "disabled") {
+            continue;
+        }
+        if rec.targets.is_empty() && rec.installed_sha256.is_empty() {
+            for file in &item.files {
+                rec.targets.push(file.target.clone());
+                rec.installed_sha256.push(file.sha256.clone());
+            }
+        }
+        if rec.targets.len() != item.files.len() || rec.installed_sha256.len() != item.files.len() {
+            continue;
+        }
+        let files = rec
+            .targets
+            .into_iter()
+            .zip(rec.installed_sha256)
+            .enumerate()
+            .map(|(index, (target, mod_sha256))| ReceiptFileLite {
+                index,
+                target,
+                mod_sha256,
+                is_catalog: false,
+            })
+            .collect();
+        rows.push(ReceiptLite {
+            mod_id: item.id,
+            name: item.name,
+            phase: rec.phase,
+            files,
+            source: "legacy",
+            ..Default::default()
         });
     }
-    count
+    rows
+}
+
+fn receipt_payload(
+    root: &Path,
+    rec: &ReceiptLite,
+    f: &ReceiptFileLite,
+    image: bool,
+) -> Option<PathBuf> {
+    match rec.source {
+        "workshop" => crate::workshop::payload_file_path(root, &rec.mod_id, f.index).ok(),
+        "dropped" => crate::dropped_mods::payload_file_path(root, &rec.mod_id, f.index).ok(),
+        "legacy" => checked_path(
+            root,
+            &format!(
+                ".xingshu-mods/receipts/{}/payload/{}.{}",
+                rec.mod_id,
+                f.index,
+                if image { "png" } else { "bundle" }
+            ),
+        ),
+        _ => None,
+    }
+}
+
+fn image_target(relative: &str) -> bool {
+    let key = relative.to_ascii_lowercase();
+    key.starts_with("modimg/")
+        && key.matches('/').count() == 1
+        && key
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| matches!(ext, "png" | "jpg" | "jpeg"))
+}
+
+fn current_bundle(
+    active: Option<&crate::game_art::InstallCatalog>,
+    target: &str,
+    name: &str,
+) -> bool {
+    let Some(catalog) = active else { return false };
+    let mut parts = target.rsplit('/');
+    let id = match parts.next() {
+        Some("__data") => parts.next(),
+        Some(file) => file.strip_suffix(".bundle"),
+        _ => None,
+    };
+    let Some(id) = id else { return false };
+    if !catalog
+        .exact_target(id)
+        .is_some_and(|p| p.eq_ignore_ascii_case(target))
+    {
+        return false;
+    }
+    let ids = catalog.ids(name);
+    ids.iter().any(|key| key.eq_ignore_ascii_case(id))
+}
+
+fn verified_file(path: &Path, expected: &str) -> bool {
+    expected.len() == 64
+        && fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX_BUNDLE_SCAN_BYTES)
+        && compute_file_sha256(path).is_ok_and(|h| h.eq_ignore_ascii_case(expected))
+}
+
+fn inventory(
+    root: &Path,
+    mut rows: Vec<ReceiptLite>,
+    cache: Option<&Path>,
+    active: Option<&crate::game_art::InstallCatalog>,
+) -> (
+    Vec<EncyclopediaInstalledMod>,
+    Vec<EncyclopediaAssetOverride>,
+) {
+    let mut installed = Vec::new();
+    let mut overrides = Vec::new();
+    let mut claims = HashMap::<String, usize>::new();
+    for rec in &rows {
+        if rec.phase == "installed" {
+            for f in &rec.files {
+                *claims
+                    .entry(crate::mod_resources::target_key(&f.target))
+                    .or_default() += 1;
+            }
+        }
+    }
+    // A PNG matching an installed receipt is attributed to that package once.
+    // Replaced or unmanaged bytes have an independent local origin.
+    let mut loose = ReceiptLite {
+        source: "modimg",
+        mod_id: "local.modimg".into(),
+        name: "本地 modimg 图片包".into(),
+        phase: "installed".into(),
+        ..Default::default()
+    };
+    if let Some(dir) = checked_path(root, "modimg") {
+        if let Ok(files) = fs::read_dir(dir) {
+            for entry in files.flatten() {
+                if !entry.file_type().is_ok_and(|t| t.is_file()) {
+                    continue;
+                }
+                let path = entry.path();
+                let Some(target) = to_rel_forward(root, &path) else {
+                    continue;
+                };
+                if !image_target(&target) {
+                    continue;
+                }
+                let Ok(mod_sha256) = compute_file_sha256(&path) else {
+                    continue;
+                };
+                if rows.iter().any(|r| {
+                    r.phase == "installed"
+                        && r.files.iter().any(|f| {
+                            f.target.replace('\\', "/").eq_ignore_ascii_case(&target)
+                                && f.mod_sha256.eq_ignore_ascii_case(&mod_sha256)
+                        })
+                }) {
+                    continue;
+                }
+                loose.files.push(ReceiptFileLite {
+                    index: loose.files.len(),
+                    target,
+                    mod_sha256,
+                    is_catalog: false,
+                });
+            }
+        }
+    }
+    rows.push(loose);
+
+    for rec in rows {
+        let source = match rec.source {
+            "workshop" if rec.install_kind == "xspkg" => "official",
+            "dropped" if rec.workshop_id.is_some() => "workshop",
+            other => other,
+        };
+        let mod_id = if rec.source == "dropped" {
+            rec.workshop_id.as_ref().unwrap_or(&rec.mod_id)
+        } else {
+            &rec.mod_id
+        };
+        let start = overrides.len();
+        for f in &rec.files {
+            let target = f.target.replace('\\', "/");
+            let image = image_target(&target);
+            if f.is_catalog
+                || (!image
+                    && !target.to_ascii_lowercase().ends_with(".bundle")
+                    && !target.ends_with("/__data"))
+            {
+                continue;
+            }
+            let Some(dest) = checked_path(root, &target) else {
+                continue;
+            };
+            let live = rec.phase == "installed" && verified_file(&dest, &f.mod_sha256);
+            let path = if live {
+                dest
+            } else {
+                let Some(payload) = receipt_payload(root, &rec, f, image) else {
+                    continue;
+                };
+                if !verified_file(&payload, &f.mod_sha256) {
+                    continue;
+                }
+                payload
+            };
+            let Some(bundle_path) = to_rel_forward(root, &path) else {
+                continue;
+            };
+            let unique = claims
+                .get(&crate::mod_resources::target_key(&target))
+                .copied()
+                .unwrap_or(0)
+                <= 1;
+            let assets = if image {
+                let Some(stem) = Path::new(&target).file_stem().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                let Some((kind, entity_id, slot)) = classify_asset_name(stem) else {
+                    continue;
+                };
+                vec![CachedAssetMeta {
+                    asset_name: stem.to_owned(),
+                    kind,
+                    entity_id,
+                    slot,
+                }]
+            } else {
+                scan_bundle_assets_cached(&path, &f.mod_sha256, cache)
+            };
+            for asset in assets {
+                let enabled = live
+                    && unique
+                    && if image {
+                        // image_hit checks static-module state and competing paths, too.
+                        crate::mod_resources::image_hit(root, &target)
+                    } else {
+                        current_bundle(active, &target, &asset.asset_name)
+                    };
+                overrides.push(EncyclopediaAssetOverride {
+                    kind: asset.kind,
+                    entity_id: asset.entity_id,
+                    slot: Some(asset.slot),
+                    asset_name: asset.asset_name,
+                    mod_id: mod_id.clone(),
+                    mod_name: rec.name.clone(),
+                    source: source.into(),
+                    enabled,
+                    bundle_path: bundle_path.clone(),
+                    target_path: target.clone(),
+                    sha256: f.mod_sha256.clone(),
+                });
+            }
+        }
+        let assets = &overrides[start..];
+        if !assets.is_empty() || (!rec.files.is_empty() && rec.source != "modimg") {
+            installed.push(EncyclopediaInstalledMod {
+                mod_id: mod_id.clone(),
+                mod_name: rec.name,
+                source: source.into(),
+                enabled: !assets.is_empty() && assets.iter().all(|asset| asset.enabled),
+                asset_count: assets.len(),
+            });
+        }
+    }
+    overrides.sort_by_key(|item| !item.enabled);
+    (installed, overrides)
 }
 
 #[tauri::command]
@@ -345,272 +632,11 @@ pub async fn get_encyclopedia_mod_overrides(
 ) -> HubResult<EncyclopediaModOverridesReport> {
     let game = get_game(&center.db, &installation_id)?;
     let root = game_root(&game)?;
-    let cache_root = cache_dir(&app);
-
-    let mut installed_mods: Vec<EncyclopediaInstalledMod> = Vec::new();
-    let mut overrides: Vec<EncyclopediaAssetOverride> = Vec::new();
-
-    // 1. Workshop receipts
-    let workshop_dir = PathGuard::ensure_within_root(
-        &root,
-        &root.join(".xingshu-mods").join("workshop-receipts"),
-    )?;
-    if workshop_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&workshop_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                    continue;
-                }
-                let Ok(raw) = fs::read(&path) else { continue };
-                let Ok(rec) = serde_json::from_slice::<WorkshopReceiptLite>(&raw) else { continue };
-                if !matches!(rec.phase.as_str(), "installed" | "disabled") {
-                    continue;
-                }
-                let enabled = rec.phase == "installed";
-                let mut asset_count = 0usize;
-                for f in &rec.files {
-                    if !f.target.to_ascii_lowercase().ends_with(".bundle") {
-                        continue;
-                    }
-                    let candidate = if enabled {
-                        PathGuard::sanitize_relative_path(&f.target)
-                            .ok()
-                            .and_then(|rel| PathGuard::ensure_within_root(&root, &root.join(rel)).ok())
-                    } else {
-                        crate::workshop::payload_file_path(&root, &rec.mod_id, f.index).ok()
-                    };
-                    if let Some(bundle_abs) = candidate {
-                        let fallback_payload = crate::workshop::payload_file_path(&root, &rec.mod_id, f.index).ok();
-                        let actual = if bundle_abs.is_file() {
-                            bundle_abs
-                        } else if let Some(fb) = fallback_payload {
-                            fb
-                        } else {
-                            continue;
-                        };
-                        asset_count += collect_bundle_overrides(
-                            &root,
-                            &actual,
-                            &rec.mod_id,
-                            &rec.name,
-                            "workshop",
-                            enabled,
-                            &f.mod_sha256,
-                            cache_root.as_deref(),
-                            &mut overrides,
-                        );
-                    }
-                }
-                if asset_count > 0 || !rec.files.is_empty() {
-                    installed_mods.push(EncyclopediaInstalledMod {
-                        mod_id: rec.mod_id,
-                        mod_name: rec.name,
-                        source: if rec.install_kind == "xspkg" { "official".to_string() } else { "workshop".to_string() },
-                        enabled,
-                        asset_count,
-                    });
-                }
-            }
-        }
-    }
-
-    // 2. Dropped/local imported mod receipts
-    let dropped_dir = PathGuard::ensure_within_root(
-        &root,
-        &root.join(".xingshu-mods").join("dropped-receipts"),
-    )?;
-    if dropped_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&dropped_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                    continue;
-                }
-                let Ok(raw) = fs::read(&path) else { continue };
-                let Ok(rec) = serde_json::from_slice::<DroppedReceiptLite>(&raw) else { continue };
-                if !matches!(rec.phase.as_str(), "installed" | "disabled") {
-                    continue;
-                }
-                let enabled = rec.phase == "installed";
-                let mut asset_count = 0usize;
-                for f in &rec.files {
-                    if f.is_catalog || !f.target.to_ascii_lowercase().ends_with(".bundle") {
-                        continue;
-                    }
-                    let candidate = if enabled {
-                        PathGuard::sanitize_relative_path(&f.target)
-                            .ok()
-                            .and_then(|rel| PathGuard::ensure_within_root(&root, &root.join(rel)).ok())
-                    } else {
-                        crate::dropped_mods::payload_file_path(&root, &rec.mod_id, f.index).ok()
-                    };
-                    if let Some(bundle_abs) = candidate {
-                        let fallback_payload = crate::dropped_mods::payload_file_path(&root, &rec.mod_id, f.index).ok();
-                        let actual = if bundle_abs.is_file() {
-                            bundle_abs
-                        } else if let Some(fb) = fallback_payload {
-                            fb
-                        } else {
-                            continue;
-                        };
-                        asset_count += collect_bundle_overrides(
-                            &root,
-                            &actual,
-                            &rec.mod_id,
-                            &rec.name,
-                            "dropped",
-                            enabled,
-                            &f.mod_sha256,
-                            cache_root.as_deref(),
-                            &mut overrides,
-                        );
-                    }
-                }
-                if asset_count > 0 || !rec.files.is_empty() {
-                    installed_mods.push(EncyclopediaInstalledMod {
-                        mod_id: rec.mod_id,
-                        mod_name: rec.name,
-                        source: "dropped".to_string(),
-                        enabled,
-                        asset_count,
-                    });
-                }
-            }
-        }
-    }
-
-    // 3. Legacy ModLibrary receipts
-    let legacy_dir = PathGuard::ensure_within_root(
-        &root,
-        &root.join(".xingshu-mods").join("receipts"),
-    )?;
-    if legacy_dir.is_dir() {
-        let catalog: Option<LegacyCatalogLite> =
-            serde_json::from_str(include_str!("mod_library.generated.json")).ok();
-        let catalog_items: HashMap<String, LegacyCatalogItemLite> = catalog
-            .map(|c| c.items.into_iter().map(|it| (it.id.clone(), it)).collect())
-            .unwrap_or_default();
-        if let Ok(entries) = fs::read_dir(&legacy_dir) {
-            for entry in entries.flatten() {
-                let rec_path = entry.path().join("receipt.json");
-                if !rec_path.is_file() {
-                    continue;
-                }
-                let Ok(raw) = fs::read(&rec_path) else { continue };
-                let Ok(rec) = serde_json::from_slice::<LegacyReceiptLite>(&raw) else { continue };
-                if rec.phase != "installed" {
-                    continue;
-                }
-                let Some(item) = catalog_items.get(&rec.item_id) else {
-                    continue;
-                };
-                let mut asset_count = 0usize;
-                for f in &item.files {
-                    if let Ok(rel) = PathGuard::sanitize_relative_path(&f.target) {
-                        if let Ok(abs) = PathGuard::ensure_within_root(&root, &root.join(rel)) {
-                            let added = collect_bundle_overrides(
-                                &root,
-                                &abs,
-                                &item.id,
-                                &item.name,
-                                "legacy",
-                                true,
-                                &f.sha256,
-                                cache_root.as_deref(),
-                                &mut overrides,
-                            );
-                            if added > 0 {
-                                asset_count += added;
-                            } else if abs.is_file() {
-                                let bundle_rel = to_rel_forward(&root, &abs).unwrap_or_default();
-                                for raw_asset in &f.assets {
-                                    let Some((kind, entity_id, slot)) = classify_asset_name(raw_asset) else {
-                                        continue;
-                                    };
-                                    asset_count += 1;
-                                    overrides.push(EncyclopediaAssetOverride {
-                                        kind,
-                                        entity_id,
-                                        slot: Some(slot),
-                                        asset_name: raw_asset.clone(),
-                                        mod_id: item.id.clone(),
-                                        mod_name: item.name.clone(),
-                                        source: "legacy".to_string(),
-                                        enabled: true,
-                                        bundle_path: bundle_rel.clone(),
-                                        sha256: f.sha256.clone(),
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-                installed_mods.push(EncyclopediaInstalledMod {
-                    mod_id: item.id.clone(),
-                    mod_name: item.name.clone(),
-                    source: "legacy".to_string(),
-                    enabled: true,
-                    asset_count,
-                });
-            }
-        }
-    }
-
-    // 4. Loose image overrides inside <game_root>/modimg/ (e.g. Android/PE compatible art pack)
-    let modimg_dir = PathGuard::ensure_within_root(&root, &root.join("modimg"))?;
-    if modimg_dir.is_dir() {
-        let mut count = 0usize;
-        if let Ok(entries) = fs::read_dir(&modimg_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if !path.is_file() {
-                    continue;
-                }
-                let ext = path
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .map(|s| s.to_ascii_lowercase())
-                    .unwrap_or_default();
-                if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
-                    continue;
-                }
-                let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-                    continue;
-                };
-                let Some((kind, entity_id, slot)) = classify_asset_name(stem) else {
-                    continue;
-                };
-                let Some(rel) = to_rel_forward(&root, &path) else {
-                    continue;
-                };
-                let sha256 = compute_file_sha256(&path).unwrap_or_default();
-                count += 1;
-                overrides.push(EncyclopediaAssetOverride {
-                    kind,
-                    entity_id,
-                    slot: Some(slot),
-                    asset_name: stem.to_string(),
-                    mod_id: "local.modimg".to_string(),
-                    mod_name: "本地 modimg 图片包".to_string(),
-                    source: "modimg".to_string(),
-                    enabled: true,
-                    bundle_path: rel,
-                    sha256,
-                });
-            }
-        }
-        if count > 0 {
-            installed_mods.push(EncyclopediaInstalledMod {
-                mod_id: "local.modimg".to_string(),
-                mod_name: "本地 modimg 图片包".to_string(),
-                source: "modimg".to_string(),
-                enabled: true,
-                asset_count: count,
-            });
-        }
-    }
-
+    let root = PathGuard::ensure_within_root(&root, &root)?;
+    let active = crate::game_art::InstallCatalog::load(Some(&game), &root).ok();
+    let rows = receipt_rows(&root, &installation_id, &game.platform);
+    let (installed_mods, overrides) =
+        inventory(&root, rows, cache_dir(&app).as_deref(), active.as_ref());
     Ok(EncyclopediaModOverridesReport {
         installation_id,
         installed_mods,
@@ -641,23 +667,36 @@ pub async fn get_mod_texture_preview(
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
 
-    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
-        let bytes = fs::read(&abs_path).map_err(|e| HubError::storage_error(e.to_string()))?;
-        let mime = match ext.as_str() {
-            "jpg" | "jpeg" => "image/jpeg",
-            "webp" => "image/webp",
-            _ => "image/png",
-        };
-        return Ok(format!("data:{mime};base64,{}", B64.encode(&bytes)));
-    }
-
-    if ext != "bundle" {
+    let payload = clean_rel.starts_with(".xingshu-mods") && ext == "bundle";
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bundle")
+        && clean_rel.file_name().and_then(|s| s.to_str()) != Some("__data")
+    {
         return Err(HubError::invalid_manifest("不支持的 Mod 预览资源格式。"));
     }
-
-    let resolved_sha = sha256
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| compute_file_sha256(&abs_path).unwrap_or_default());
+    if fs::metadata(&abs_path)
+        .map_err(|e| HubError::storage_error(e.to_string()))?
+        .len()
+        > MAX_BUNDLE_SCAN_BYTES
+    {
+        return Err(HubError::security_violation("Mod 资源超过预览上限。"));
+    }
+    let raw = fs::read(&abs_path).map_err(|e| HubError::storage_error(e.to_string()))?;
+    let resolved_sha = crate::security::hash::compute_sha256_bytes(&raw);
+    if sha256
+        .as_deref()
+        .is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case(&resolved_sha))
+    {
+        return Err(HubError::invalid_manifest("Mod 文件已更改，请刷新图鉴。"));
+    }
+    // Disabled image payloads can use the installer's numbered .bundle cache.
+    if payload || matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
+        if raw.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Ok(format!("data:image/png;base64,{}", B64.encode(&raw)));
+        }
+        if raw.starts_with(b"\xff\xd8\xff") {
+            return Ok(format!("data:image/jpeg;base64,{}", B64.encode(&raw)));
+        }
+    }
 
     let cache_root = cache_dir(&app);
     if let Some(dir) = &cache_root {
@@ -673,11 +712,6 @@ pub async fn get_mod_texture_preview(
         }
     }
 
-    let meta = fs::metadata(&abs_path).map_err(|e| HubError::storage_error(e.to_string()))?;
-    if meta.len() > MAX_BUNDLE_SCAN_BYTES {
-        return Err(HubError::security_violation("Bundle 体积超出预览解析上限。"));
-    }
-    let raw = fs::read(&abs_path).map_err(|e| HubError::storage_error(e.to_string()))?;
     let png_bytes = extract_texture_png_from_bundle(&raw, &asset_name)
         .map_err(|msg| HubError::storage_error(format!("解析贴图失败：{msg}")))?;
 
@@ -728,7 +762,7 @@ pub fn lz4_decompress_block(src: &[u8], expected_len: usize) -> Result<Vec<u8>, 
         if ip.saturating_add(lit_len) > src.len() {
             return Err("LZ4 literal 数据截断".to_string());
         }
-        if out.len().saturating_add(lit_len) > MAX_DECOMPRESSED_BYTES {
+        if out.len().saturating_add(lit_len) > expected_len {
             return Err("LZ4 解压超出内存上限".to_string());
         }
         out.extend_from_slice(&src[ip..ip + lit_len]);
@@ -760,7 +794,7 @@ pub fn lz4_decompress_block(src: &[u8], expected_len: usize) -> Result<Vec<u8>, 
                 }
             }
         }
-        if out.len().saturating_add(match_len) > MAX_DECOMPRESSED_BYTES {
+        if out.len().saturating_add(match_len) > expected_len {
             return Err("LZ4 match 展开超出内存上限".to_string());
         }
         for _ in 0..match_len {
@@ -769,6 +803,9 @@ pub fn lz4_decompress_block(src: &[u8], expected_len: usize) -> Result<Vec<u8>, 
         }
     }
 
+    if out.len() != expected_len {
+        return Err("LZ4 解压长度与块表不一致".into());
+    }
     Ok(out)
 }
 
@@ -854,7 +891,7 @@ impl<'a> BinReader<'a> {
         let start = self.pos;
         while self.pos < self.data.len() {
             if self.data[self.pos] == 0 {
-                let s = String::from_utf8_lossy(&self.data[start..self.pos]).into_owned();
+                let s = std::str::from_utf8(&self.data[start..self.pos]).map_err(|_| "CString 编码无效")?.to_owned();
                 self.pos += 1;
                 return Ok(s);
             }
@@ -868,8 +905,8 @@ impl<'a> BinReader<'a> {
         if len < 0 || (len as usize) > self.remaining() {
             return Err("Unity String 长度无效".to_string());
         }
-        let s = String::from_utf8_lossy(self.read_bytes(len as usize)?).into_owned();
-        self.align(4);
+        let s = std::str::from_utf8(self.read_bytes(len as usize)?).map_err(|_| "Unity String 编码无效")?.to_owned();
+        self.read_bytes((4 - self.pos % 4) % 4)?;
         Ok(s)
     }
 }
@@ -935,7 +972,9 @@ fn parse_unityfs_header_and_nodes(
     if format_ver < 6 {
         return Err("仅支持 UnityFS v6+ 格式".to_string());
     }
-    let _bundle_size = r.read_i64()?;
+    if r.read_u64()? != data.len() as u64 {
+        return Err("UnityFS 文件长度与声明不符".into());
+    }
     let c_blocks_info_size = r.read_u32()? as usize;
     let u_blocks_info_size = r.read_u32()? as usize;
     let flags = r.read_u32()?;
@@ -980,17 +1019,63 @@ fn parse_unityfs_header_and_nodes(
     let mut nodes = Vec::with_capacity(node_count as usize);
     let mut max_cab_end = 0usize;
     for _ in 0..node_count {
-        let offset = usize::try_from(br.read_i64()?).map_err(|_| "Bundle 节点偏移无效".to_string())?;
-        let size = usize::try_from(br.read_i64()?).map_err(|_| "Bundle 节点大小无效".to_string())?;
+        let offset =
+            usize::try_from(br.read_i64()?).map_err(|_| "Bundle 节点偏移无效".to_string())?;
+        let size =
+            usize::try_from(br.read_i64()?).map_err(|_| "Bundle 节点大小无效".to_string())?;
         let nflags = br.read_u32()?;
         let path = br.read_cstring()?;
         if !path.ends_with(".resS") {
             max_cab_end = max_cab_end.max(offset.saturating_add(size));
         }
-        nodes.push(FsNode { offset, size, nflags, path });
+        nodes.push(FsNode {
+            offset,
+            size,
+            nflags,
+            path,
+        });
     }
 
-    Ok((format_ver, player_ver, engine_ver, blocks_start, blocks, nodes, max_cab_end))
+    let info_tail = if blocks_info_at_end {
+        c_blocks_info_size
+    } else {
+        0
+    };
+    let mut file_end = blocks_start + info_tail;
+    let mut stream_len = 0usize;
+    for block in &blocks {
+        file_end = file_end.saturating_add(block.c_size as usize);
+        stream_len = stream_len.saturating_add(block.u_size as usize);
+    }
+    if file_end != data.len() || br.remaining() != 0 || nodes.is_empty() || stream_len == 0 {
+        return Err("UnityFS 块表或索引长度异常".into());
+    }
+    let mut ordered: Vec<_> = nodes.iter().collect();
+    ordered.sort_by_key(|n| n.offset);
+    let mut end = 0;
+    let mut names = HashSet::new();
+    for node in ordered {
+        if node.offset < end
+            || node.path.is_empty()
+            || !names.insert(node.path.to_ascii_lowercase())
+        {
+            return Err("UnityFS 节点重叠、缺名或重复".into());
+        }
+        end = node
+            .offset
+            .checked_add(node.size)
+            .filter(|&v| v <= stream_len)
+            .ok_or("UnityFS 节点越界")?;
+    }
+    Ok((
+        format_ver,
+        player_ver,
+        engine_ver,
+        blocks_start,
+        blocks,
+        nodes,
+        max_cab_end,
+    ))
 }
 
 fn parse_unityfs(data: &[u8], stop_after_cab_only: bool) -> Result<UnityFsParsed, String> {
@@ -998,25 +1083,43 @@ fn parse_unityfs(data: &[u8], stop_after_cab_only: bool) -> Result<UnityFsParsed
         parse_unityfs_header_and_nodes(data)?;
 
     let mut stream = Vec::new();
+    if !stop_after_cab_only {
+        let total = blocks
+            .iter()
+            .fold(0usize, |n, b| n.saturating_add(b.u_size as usize));
+        if total > MAX_DECOMPRESSED_BYTES {
+            return Err("UnityFS 总解压体积超出限制".into());
+        }
+        stream.reserve_exact(total);
+    }
     let mut cursor = blocks_start;
     for blk in &blocks {
         if stop_after_cab_only && stream.len() >= max_cab_end && max_cab_end > 0 {
             break;
         }
         let c_end = cursor.saturating_add(blk.c_size as usize);
-        if c_end > data.len() || stream.len().saturating_add(blk.u_size as usize) > MAX_DECOMPRESSED_BYTES {
+        if c_end > data.len()
+            || stream.len().saturating_add(blk.u_size as usize) > MAX_DECOMPRESSED_BYTES
+        {
             return Err("Bundle block 数据越界".to_string());
         }
-        let dec = decompress_block_by_flags(
-            &data[cursor..c_end],
-            blk.u_size as usize,
-            (blk.flags & 0x3f) as u32,
-        )?;
-        stream.extend_from_slice(&dec);
+        let comp = (blk.flags & 0x3f) as u32;
+        if comp == 0 && blk.c_size == blk.u_size {
+            stream.extend_from_slice(&data[cursor..c_end]);
+        } else {
+            let dec = decompress_block_by_flags(&data[cursor..c_end], blk.u_size as usize, comp)?;
+            stream.extend_from_slice(&dec);
+        }
         cursor = c_end;
     }
 
-    Ok(UnityFsParsed { format_ver, player_ver, engine_ver, stream, nodes })
+    Ok(UnityFsParsed {
+        format_ver,
+        player_ver,
+        engine_ver,
+        stream,
+        nodes,
+    })
 }
 
 pub(crate) fn extract_bundle_cab_names(raw: &[u8]) -> Result<Vec<String>, String> {
@@ -1046,7 +1149,9 @@ pub(crate) fn extract_bundle_cab_names_from_file(path: &std::path::Path) -> Resu
     if format_ver < 6 {
         return Err("仅支持 UnityFS v6+ 格式".to_string());
     }
-    let _bundle_size = r.read_i64()?;
+    if r.read_u64()? != file_len as u64 {
+        return Err("UnityFS 文件长度与声明不符".into());
+    }
     let c_blocks_info_size = r.read_u32()? as usize;
     let u_blocks_info_size = r.read_u32()? as usize;
     let flags = r.read_u32()?;
@@ -1107,8 +1212,12 @@ pub(crate) fn extract_bundle_cab_names_from_file(path: &std::path::Path) -> Resu
     Ok((cabs, has_ress))
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 struct TypeNode {
+    version: u16,
+    flags: u8,
+    meta_flags: i32,
+    ref_hash: u64,
     type_name: String,
     name: String,
     byte_size: i32,
@@ -1117,13 +1226,19 @@ struct TypeNode {
     children: Vec<TypeNode>,
 }
 
+#[derive(PartialEq, Eq)]
 struct SerializedTypeEntry {
     class_id: i32,
+    stripped: bool,
+    script_index: i16,
+    script_id: Option<[u8; 16]>,
+    type_hash: [u8; 16],
+    dependencies: Vec<i32>,
+    managed_name: Option<[String; 3]>,
     nodes: Vec<TypeNode>,
 }
 
 struct SerializedObjEntry {
-    #[allow(dead_code)]
     path_id: i64,
     byte_start: usize,
     byte_size: usize,
@@ -1134,7 +1249,15 @@ struct ParsedSerializedFile {
     version: u32,
     little_endian: bool,
     data_offset: usize,
+    object_count_offset: usize,
     object_table_offset: usize,
+    metadata_end: usize,
+    engine: String,
+    platform: i32,
+    scripts: Vec<(i32, i64)>,
+    externals: Vec<String>,
+    external_ids: Vec<(String, [u8; 16], i32)>,
+    ref_types: Vec<SerializedTypeEntry>,
     types: Vec<SerializedTypeEntry>,
     objects: Vec<SerializedObjEntry>,
 }
@@ -1279,6 +1402,8 @@ fn parse_typetree_blob(r: &mut BinReader<'_>, ver: u32) -> Result<Vec<TypeNode>,
         return Err("TypeTree 节点规模异常".to_string());
     }
     struct FlatNode {
+        version: u16,
+        ref_hash: u64,
         level: u8,
         type_flags: u8,
         type_off: u32,
@@ -1288,7 +1413,7 @@ fn parse_typetree_blob(r: &mut BinReader<'_>, ver: u32) -> Result<Vec<TypeNode>,
     }
     let mut flat = Vec::with_capacity(n_nodes);
     for _ in 0..n_nodes {
-        let _node_ver = r.read_u16()?;
+        let version = r.read_u16()?;
         let level = r.read_u8()?;
         let type_flags = r.read_u8()?;
         let type_off = r.read_u32()?;
@@ -1296,10 +1421,10 @@ fn parse_typetree_blob(r: &mut BinReader<'_>, ver: u32) -> Result<Vec<TypeNode>,
         let byte_size = r.read_i32()?;
         let _index = r.read_i32()?;
         let meta_flag = r.read_i32()?;
-        if ver >= 19 {
-            let _ref_hash = r.read_u64()?;
-        }
+        let ref_hash = if ver >= 19 { r.read_u64()? } else { 0 };
         flat.push(FlatNode {
+            version,
+            ref_hash,
             level,
             type_flags,
             type_off,
@@ -1313,8 +1438,27 @@ fn parse_typetree_blob(r: &mut BinReader<'_>, ver: u32) -> Result<Vec<TypeNode>,
     let mut stack: Vec<(u8, TypeNode)> = Vec::new();
     let mut roots: Vec<TypeNode> = Vec::new();
     for item in flat {
+        if item.level > 64
+            || item.level as usize > stack.len()
+            || (item.level == 0 && !stack.is_empty())
+        {
+            return Err("TypeTree 层级无效".into());
+        }
+        for off in [item.type_off, item.name_off] {
+            if off & 0x8000_0000 == 0
+                && !str_buf
+                    .get(off as usize..)
+                    .is_some_and(|s| s.iter().take(4096).any(|&b| b == 0))
+            {
+                return Err("TypeTree 字符串表越界".into());
+            }
+        }
         let type_name = resolve_tt_string(item.type_off, str_buf);
         let node = TypeNode {
+            version: item.version,
+            flags: item.type_flags,
+            meta_flags: item.meta_flag,
+            ref_hash: item.ref_hash,
             is_array: (item.type_flags & 0x01) != 0 || type_name == "Array",
             type_name,
             name: resolve_tt_string(item.name_off, str_buf),
@@ -1343,86 +1487,126 @@ fn parse_typetree_blob(r: &mut BinReader<'_>, ver: u32) -> Result<Vec<TypeNode>,
             roots.push(finished);
         }
     }
+    if roots.len() != 1 {
+        return Err("TypeTree 缺少根节点".into());
+    }
     Ok(roots)
 }
 
-fn parse_serialized_file(raw: &[u8]) -> Result<ParsedSerializedFile, String> {
-    if raw.len() < 48 {
-        return Err("SerializedFile 数据过短".to_string());
-    }
-    let mut hr = BinReader::new(raw, true);
-    let _meta_sz = hr.read_u32()?;
-    let _file_sz = hr.read_u32()?;
-    let ver = hr.read_u32()?;
-    let data_off_v1 = hr.read_u32()? as usize;
-    let endian = hr.read_u8()?;
-    let _reserved = hr.read_bytes(3)?;
-    let data_offset = if ver >= 22 {
-        let _large_meta = hr.read_u32()?;
-        let _large_file = hr.read_i64()?;
-        let large_data_off = hr.read_i64()? as usize;
-        let _unk = hr.read_i64()?;
-        large_data_off
+fn read_type_entry(
+    mr: &mut BinReader<'_>,
+    ver: u32,
+    tree: bool,
+    managed: bool,
+) -> Result<SerializedTypeEntry, String> {
+    let class_id = mr.read_i32()?;
+    let stripped = mr.read_u8()? != 0;
+    let script_index = mr.read_i16()?;
+    let script_id = if class_id == 114 || (managed && script_index >= 0) {
+        Some(mr.read_bytes(16)?.try_into().unwrap())
     } else {
-        data_off_v1
+        None
     };
-
-    let little_endian = endian == 0;
-    let mut mr = BinReader::new(raw, !little_endian);
-    mr.pos = hr.pos;
-
-    let _unity_ver = mr.read_cstring()?;
-    let _target_platform = mr.read_i32()?;
-    let enable_type_tree = mr.read_u8()? != 0;
-    let type_count = mr.read_i32()?;
-    if type_count < 0 || type_count > 16384 {
-        return Err("SerializedFile 类型表大小异常".to_string());
+    let type_hash = mr.read_bytes(16)?.try_into().unwrap();
+    let mut dependencies = Vec::new();
+    let mut managed_name = None;
+    let mut nodes = Vec::new();
+    if tree {
+        nodes = parse_typetree_blob(mr, ver)?;
+        if ver >= 21 {
+            if managed {
+                managed_name = Some([mr.read_cstring()?, mr.read_cstring()?, mr.read_cstring()?]);
+            } else {
+                let n = mr.read_u32()?;
+                if n > 4096 {
+                    return Err("TypeTree 依赖长度异常".into());
+                }
+                for _ in 0..n {
+                    dependencies.push(mr.read_i32()?);
+                }
+            }
+        }
     }
+    Ok(SerializedTypeEntry {
+        class_id,
+        stripped,
+        script_index,
+        script_id,
+        type_hash,
+        dependencies,
+        managed_name,
+        nodes,
+    })
+}
 
+fn parse_serialized_file(raw: &[u8]) -> Result<ParsedSerializedFile, String> {
+    let mut hr = BinReader::new(raw, true);
+    let mut metadata_size = hr.read_u32()? as usize;
+    let mut file_size = hr.read_u32()? as u64;
+    let version = hr.read_u32()?;
+    let mut data_offset = hr.read_u32()? as usize;
+    let endian = hr.read_u8()?;
+    hr.read_bytes(3)?;
+    if !(17..=22).contains(&version) || endian > 1 {
+        return Err("SerializedFile 版本或字节序不受支持".into());
+    }
+    if version >= 22 {
+        metadata_size = hr.read_u32()? as usize;
+        file_size = hr.read_u64()?;
+        data_offset = usize::try_from(hr.read_u64()?).map_err(|_| "数据偏移越界")?;
+        hr.read_u64()?;
+    }
+    let metadata_end = hr.pos.saturating_add(metadata_size);
+    if file_size != raw.len() as u64 || metadata_end > data_offset || data_offset > raw.len() {
+        return Err("SerializedFile 元数据或数据区边界不符".into());
+    }
+    let little_endian = endian == 0;
+    let mut mr = BinReader::new(&raw[..metadata_end], !little_endian);
+    mr.pos = hr.pos;
+    let engine = mr.read_cstring()?;
+    let platform = mr.read_i32()?;
+    let tree = match mr.read_u8()? {
+        0 => false,
+        1 => true,
+        _ => return Err("TypeTree 开关无效".into()),
+    };
+    let type_count = mr.read_u32()?;
+    if !(1..=16384).contains(&type_count) {
+        return Err("SerializedFile 类型表大小异常".into());
+    }
     let mut types = Vec::with_capacity(type_count as usize);
     for _ in 0..type_count {
-        let class_id = mr.read_i32()?;
-        let _is_stripped = mr.read_u8()?;
-        let _script_idx = mr.read_i16()?;
-        if class_id < 0 || (ver >= 16 && class_id == 114) {
-            let _script_id = mr.read_bytes(16)?;
-        }
-        let _old_type_hash = mr.read_bytes(16)?;
-        let nodes = if enable_type_tree {
-            let tree = parse_typetree_blob(&mut mr, ver)?;
-            if ver >= 21 {
-                let dep_cnt = mr.read_i32()?;
-                if dep_cnt < 0 || dep_cnt > 4096 {
-                    return Err("TypeTree 依赖长度异常".to_string());
-                }
-                let _ = mr.read_bytes(dep_cnt as usize * 4)?;
-            }
-            tree
-        } else {
-            Vec::new()
-        };
-        types.push(SerializedTypeEntry { class_id, nodes });
+        types.push(read_type_entry(&mut mr, version, tree, false)?);
     }
-
-    let obj_count = mr.read_i32()?;
-    if obj_count < 0 || obj_count > 100_000 {
-        return Err("SerializedFile 对象数量异常".to_string());
+    let object_count_offset = mr.pos;
+    let obj_count = mr.read_u32()?;
+    if !(1..=100_000).contains(&obj_count) {
+        return Err("SerializedFile 对象数量异常".into());
     }
-    if ver >= 14 {
-        mr.align(4);
-    }
+    mr.align(4);
     let object_table_offset = mr.pos;
-
+    let mut ids = HashSet::new();
+    let mut ranges = Vec::with_capacity(obj_count as usize);
     let mut objects = Vec::with_capacity(obj_count as usize);
     for _ in 0..obj_count {
         let path_id = mr.read_i64()?;
-        let byte_start = if ver >= 22 {
-            mr.read_i64()? as usize
+        let byte_start = if version >= 22 {
+            usize::try_from(mr.read_u64()?).map_err(|_| "对象偏移越界")?
         } else {
             mr.read_u32()? as usize
         };
         let byte_size = mr.read_u32()? as usize;
-        let type_id = mr.read_i32()? as usize;
+        let type_id = mr.read_u32()? as usize;
+        let end = byte_start.saturating_add(byte_size);
+        if path_id == 0
+            || !ids.insert(path_id)
+            || type_id >= types.len()
+            || byte_size == 0
+            || end > raw.len() - data_offset
+        {
+            return Err("SerializedFile 对象编号、类型或数据范围无效".into());
+        }
+        ranges.push((byte_start, end));
         objects.push(SerializedObjEntry {
             path_id,
             byte_start,
@@ -1430,45 +1614,76 @@ fn parse_serialized_file(raw: &[u8]) -> Result<ParsedSerializedFile, String> {
             type_id,
         });
     }
+    ranges.sort_unstable();
+    if ranges.windows(2).any(|w| w[0].1 > w[1].0) {
+        return Err("SerializedFile 对象数据重叠".into());
+    }
 
+    let mut scripts = Vec::new();
+    let count = mr.read_u32()?;
+    if count > 16384 {
+        return Err("脚本引用表过大".into());
+    }
+    for _ in 0..count {
+        let index = mr.read_i32()?;
+        mr.align(4);
+        scripts.push((index, mr.read_i64()?));
+    }
+    let count = mr.read_u32()?;
+    if count > 65536 {
+        return Err("外部引用表过大".into());
+    }
+    let mut externals = Vec::new();
+    let mut external_ids = Vec::new();
+    for _ in 0..count {
+        external_ids.push((
+            mr.read_cstring()?,
+            mr.read_bytes(16)?.try_into().unwrap(),
+            mr.read_i32()?,
+        ));
+        externals.push(mr.read_cstring()?);
+    }
+    let mut ref_types = Vec::new();
+    if version >= 20 {
+        let count = mr.read_u32()?;
+        if count > 4096 {
+            return Err("托管引用类型表过大".into());
+        }
+        for _ in 0..count {
+            ref_types.push(read_type_entry(&mut mr, version, tree, true)?);
+        }
+    }
+    mr.read_cstring()?;
+    if mr.remaining() != 0
+        || scripts
+            .iter()
+            .any(|&(f, p)| f < 0 || f as usize > externals.len() || p == 0)
+        || types
+            .iter()
+            .any(|t| t.script_index >= 0 && t.script_index as usize >= scripts.len())
+    {
+        return Err("SerializedFile 元数据未完整解析或脚本引用越界".into());
+    }
     Ok(ParsedSerializedFile {
-        version: ver,
+        version,
         little_endian,
         data_offset,
+        object_count_offset,
         object_table_offset,
+        metadata_end,
+        engine,
+        platform,
+        scripts,
+        externals,
+        external_ids,
+        ref_types,
         types,
         objects,
     })
 }
 
 fn extract_texture_names_from_bundle(raw: &[u8]) -> Result<Vec<String>, String> {
-    let fs_parsed = parse_unityfs(raw, true)?;
-    let mut names = Vec::new();
-    for node in &fs_parsed.nodes {
-        if node.path.ends_with(".resS") || node.offset.saturating_add(node.size) > fs_parsed.stream.len() {
-            continue;
-        }
-        let cab_raw = &fs_parsed.stream[node.offset..node.offset + node.size];
-        let Ok(sf) = parse_serialized_file(cab_raw) else { continue };
-        for obj in &sf.objects {
-            let Some(ty) = sf.types.get(obj.type_id) else { continue };
-            if ty.class_id != 28 {
-                continue;
-            }
-            let start = sf.data_offset.saturating_add(obj.byte_start);
-            let end = start.saturating_add(obj.byte_size);
-            if end > cab_raw.len() {
-                continue;
-            }
-            let mut or = BinReader::new(&cab_raw[start..end], !sf.little_endian);
-            if let Ok(name) = or.read_len_string_aligned() {
-                if !name.is_empty() {
-                    names.push(name);
-                }
-            }
-        }
-    }
-    Ok(names)
+    Ok(inspect_bundle_contents(raw)?.texture_names)
 }
 
 #[derive(Default)]
@@ -1596,7 +1811,7 @@ fn parse_texture2d_fallback_2022(obj_raw: &[u8], little_endian: bool) -> Result<
     let _gl_settings = r.read_bytes(24)?;
     let _lightmap = r.read_i32()?;
     let _colorspace = r.read_i32()?;
-    let blob_len = r.read_i32()?.max(0) as usize;
+    let blob_len = r.read_u32()? as usize;
     let _ = r.read_bytes(blob_len)?;
     r.align(4);
     let img_len = r.read_i32()?;
@@ -1605,10 +1820,13 @@ fn parse_texture2d_fallback_2022(obj_raw: &[u8], little_endian: bool) -> Result<
     }
     out.image_data = r.read_bytes(img_len as usize)?.to_vec();
     r.align(4);
-    if r.remaining() >= 16 {
+    if r.remaining() != 0 {
         out.stream_offset = r.read_u64()?;
         out.stream_size = r.read_u32()?;
-        out.stream_path = r.read_len_string_aligned().unwrap_or_default();
+        out.stream_path = r.read_len_string_aligned()?;
+    }
+    if r.remaining() != 0 {
+        return Err("Texture2D 存在未解析的尾部字段".into());
     }
     Ok(out)
 }
@@ -1626,11 +1844,15 @@ pub(crate) fn extract_texture_full_png_from_bundle(raw: &[u8], target_asset_name
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct BundleContentSummary {
+    // Names are deduplicated and can be absent. Count actual objects for lossless conversion.
+    pub texture_count: usize,
+    pub monobehaviour_count: usize,
     pub texture_names: Vec<String>,
     pub monobehaviour_names: Vec<String>,
     pub cab_names: Vec<String>,
     pub asset_bundle_names: Vec<String>,
     pub other_object_count: usize,
+    pub text_asset_names: Vec<String>,
     pub has_text_asset: bool,
     pub has_astral_runtime_dll: bool,
     pub has_apenc_drm: bool,
@@ -1650,115 +1872,99 @@ fn extract_monobehaviour_name(obj_raw: &[u8], little_endian: bool) -> Result<Str
 }
 
 pub(crate) fn inspect_bundle_contents(raw: &[u8]) -> Result<BundleContentSummary, String> {
-    let fs_parsed = parse_unityfs(raw, true)?;
-    let mut summary = BundleContentSummary::default();
-    let mut parsed_cab_count = 0usize;
+    inspect_parsed(&parse_unityfs(raw, false)?, None)
+}
 
-    for node in &fs_parsed.nodes {
-        if !node.path.ends_with(".resS") && !node.path.is_empty() && !summary.cab_names.contains(&node.path) {
-            summary.cab_names.push(node.path.clone());
-        }
-        if node.path.ends_with(".resS") || node.offset.saturating_add(node.size) > fs_parsed.stream.len() {
+fn inspect_parsed(
+    fs: &UnityFsParsed,
+    patch: Option<(i32, &str)>,
+) -> Result<BundleContentSummary, String> {
+    let mut summary = BundleContentSummary::default();
+    let mut matches = 0;
+    for node in &fs.nodes {
+        if let Some(cab) = node.path.strip_suffix(".resS") {
+            if node.nflags != 0 || !fs.nodes.iter().any(|n| n.path == cab && n.nflags == 4) {
+                return Err("纹理流缺少对应序列化节点".into());
+            }
             continue;
         }
-        let cab_raw = &fs_parsed.stream[node.offset..node.offset + node.size];
-        let Ok(sf) = parse_serialized_file(cab_raw) else { continue };
-        parsed_cab_count += 1;
-
+        if node.nflags != 4 {
+            return Err("容器包含无法校验的非序列化节点".into());
+        }
+        let cab = &fs.stream[node.offset..node.offset + node.size];
+        let sf = parse_serialized_file(cab)?;
+        summary.cab_names.push(node.path.clone());
+        let local: HashSet<_> = sf.objects.iter().map(|o| o.path_id).collect();
         for obj in &sf.objects {
-            let Some(ty) = sf.types.get(obj.type_id) else { continue };
-            let start = sf.data_offset.saturating_add(obj.byte_start);
-            let end = start.saturating_add(obj.byte_size);
-            if end > cab_raw.len() {
-                continue;
-            }
-            let obj_raw = &cab_raw[start..end];
-            match ty.class_id {
+            let ty = &sf.types[obj.type_id];
+            let bytes = sf.object_data(cab, obj);
+            migration::check_layout(bytes, ty, &sf, &local, fs)?;
+            let mut reader = BinReader::new(bytes, !sf.little_endian);
+            let (names, name) = match ty.class_id {
                 28 => {
-                    let mut nr = BinReader::new(obj_raw, !sf.little_endian);
-                    if let Ok(name) = nr.read_len_string_aligned() {
-                        if !name.is_empty() && !summary.texture_names.contains(&name) {
-                            summary.texture_names.push(name);
-                        }
-                    }
+                    summary.texture_count += 1;
+                    (
+                        &mut summary.texture_names,
+                        reader.read_len_string_aligned()?,
+                    )
                 }
                 114 => {
-                    if contains_apenc_magic(obj_raw) {
-                        summary.has_apenc_drm = true;
-                    }
-                    if let Ok(name) = extract_monobehaviour_name(obj_raw, sf.little_endian) {
-                        if !name.is_empty() && !summary.monobehaviour_names.contains(&name) {
-                            summary.monobehaviour_names.push(name);
-                        }
-                    }
+                    summary.monobehaviour_count += 1;
+                    summary.has_apenc_drm |= contains_apenc_magic(bytes);
+                    (
+                        &mut summary.monobehaviour_names,
+                        extract_monobehaviour_name(bytes, sf.little_endian)?,
+                    )
                 }
                 49 => {
                     summary.has_text_asset = true;
-                    let mut nr = BinReader::new(obj_raw, !sf.little_endian);
-                    if let Ok(name) = nr.read_len_string_aligned() {
-                        if name.to_ascii_lowercase().contains("astralparty.runtime") {
-                            summary.has_astral_runtime_dll = true;
-                        }
+                    let name = reader.read_len_string_aligned()?;
+                    summary.has_astral_runtime_dll |=
+                        name.to_ascii_lowercase().contains("astralparty.runtime");
+                    let size = reader.read_u32()? as usize;
+                    reader.read_bytes(size)?;
+                    reader.read_bytes((4 - reader.pos % 4) % 4)?;
+                    if reader.remaining() != 0 {
+                        return Err("TextAsset 长度异常".into());
                     }
+                    (&mut summary.text_asset_names, name)
                 }
-                142 => {
-                    let mut nr = BinReader::new(obj_raw, !sf.little_endian);
-                    if let Ok(ab_name) = nr.read_len_string_aligned() {
-                        if !ab_name.is_empty() && !summary.asset_bundle_names.contains(&ab_name) {
-                            summary.asset_bundle_names.push(ab_name);
-                        }
-                    }
-                }
+                142 => (
+                    &mut summary.asset_bundle_names,
+                    reader.read_len_string_aligned()?,
+                ),
                 _ => {
                     summary.other_object_count += 1;
+                    continue;
                 }
+            };
+            if patch.is_some_and(|(cid, key)| cid == ty.class_id && name.eq_ignore_ascii_case(key))
+            {
+                matches += 1;
+            }
+            if !name.is_empty() && !names.contains(&name) {
+                names.push(name);
             }
         }
     }
-
-    if parsed_cab_count == 0 {
-        return Err("Bundle 中未包含可解析的 SerializedFile".to_string());
+    if summary.cab_names.is_empty() {
+        return Err("Bundle 中未包含可解析的 SerializedFile".into());
+    }
+    if let Some((_, name)) = patch {
+        if name.is_empty() || matches != 1 {
+            return Err(format!(
+                "Bundle 中应仅有一个补丁目标 '{name}'，实际为 {matches} 个"
+            ));
+        }
     }
     Ok(summary)
 }
 
-fn find_single_monobehaviour<'a>(
-    fs_parsed: &'a UnityFsParsed,
-    label: &str,
-) -> Result<(usize, &'a [u8], ParsedSerializedFile, usize, &'a [u8], String), String> {
-    let mut found: Option<(usize, &'a [u8], ParsedSerializedFile, usize, &'a [u8], String)> = None;
-    let mut total_mb = 0usize;
-
-    for (node_idx, node) in fs_parsed.nodes.iter().enumerate() {
-        if node.path.ends_with(".resS") || node.offset.saturating_add(node.size) > fs_parsed.stream.len() {
-            continue;
-        }
-        let cab_raw = &fs_parsed.stream[node.offset..node.offset + node.size];
-        let Ok(sf) = parse_serialized_file(cab_raw) else { continue };
-        for (obj_idx, obj) in sf.objects.iter().enumerate() {
-            let Some(ty) = sf.types.get(obj.type_id) else { continue };
-            if ty.class_id != 114 {
-                continue;
-            }
-            total_mb += 1;
-            let start = sf.data_offset.saturating_add(obj.byte_start);
-            let end = start.saturating_add(obj.byte_size);
-            if end > cab_raw.len() || obj.byte_size < 28 {
-                return Err(format!("{label} MonoBehaviour 对象范围或头部无效"));
-            }
-            let obj_raw = &cab_raw[start..end];
-            let name = extract_monobehaviour_name(obj_raw, sf.little_endian)?;
-            if found.is_none() {
-                found = Some((node_idx, cab_raw, sf, obj_idx, obj_raw, name));
-                break;
-            }
-        }
+impl ParsedSerializedFile {
+    fn object_data<'a>(&self, cab: &'a [u8], obj: &SerializedObjEntry) -> &'a [u8] {
+        let start = self.data_offset + obj.byte_start;
+        &cab[start..start + obj.byte_size]
     }
-
-    if total_mb != 1 {
-        return Err(format!("{label} 期望包含 1 个 MonoBehaviour，实际为 {total_mb} 个"));
-    }
-    found.ok_or_else(|| format!("{label} 未找到 MonoBehaviour"))
 }
 
 fn replace_object_in_unityfs(
@@ -1828,25 +2034,27 @@ fn replace_object_in_unityfs(
         new_cab[4..8].copy_from_slice(&len_u32.to_be_bytes());
     }
 
-    let mut new_stream = Vec::with_capacity(new_cab_len);
-    let mut rebuilt_nodes = Vec::with_capacity(v_fs.nodes.len());
-    for (idx, node) in v_fs.nodes.iter().enumerate() {
-        let new_off = new_stream.len();
-        let new_sz = if idx == v_node_idx {
-            new_stream.extend_from_slice(&new_cab);
-            new_cab.len()
-        } else {
-            let end = node.offset.saturating_add(node.size);
-            if end > v_fs.stream.len() {
-                return Err("原版 Bundle 节点数据越界".to_string());
-            }
-            new_stream.extend_from_slice(&v_fs.stream[node.offset..end]);
-            node.size
-        };
-        rebuilt_nodes.push((new_off, new_sz, node.nflags, node.path.as_str()));
-    }
+    pack_unityfs(v_fs, v_node_idx, &new_cab)
+}
 
-    let stream_len_u32 = u32::try_from(new_stream.len()).map_err(|_| "重构 Bundle 数据流超出 4GB".to_string())?;
+fn pack_unityfs(fs: &UnityFsParsed, cab_index: usize, cab: &[u8]) -> Result<Vec<u8>, String> {
+    let mut size = 0usize;
+    let mut rebuilt_nodes = Vec::with_capacity(fs.nodes.len());
+    let mut data = Vec::with_capacity(fs.nodes.len());
+    for (idx, node) in fs.nodes.iter().enumerate() {
+        let raw = if idx == cab_index {
+            cab
+        } else {
+            &fs.stream[node.offset..node.offset + node.size]
+        };
+        rebuilt_nodes.push((size, raw.len(), node.nflags, node.path.as_str()));
+        size = size
+            .checked_add(raw.len())
+            .filter(|&n| n <= MAX_DECOMPRESSED_BYTES)
+            .ok_or("重构 Bundle 数据过大")?;
+        data.push(raw);
+    }
+    let stream_len_u32 = size as u32;
     let mut blocks_info = Vec::new();
     blocks_info.extend_from_slice(&[0u8; 16]);
     blocks_info.extend_from_slice(&1i32.to_be_bytes());
@@ -1862,52 +2070,32 @@ fn replace_object_in_unityfs(
         blocks_info.push(0);
     }
 
-    let blocks_info_u32 = u32::try_from(blocks_info.len()).map_err(|_| "blocks_info 过大".to_string())?;
-    let mut out = Vec::with_capacity(128 + blocks_info.len() + new_stream.len());
+    let blocks_info_u32 =
+        u32::try_from(blocks_info.len()).map_err(|_| "blocks_info 过大".to_string())?;
+    let mut out = Vec::with_capacity(128 + blocks_info.len() + size);
     out.extend_from_slice(b"UnityFS\0");
-    out.extend_from_slice(&v_fs.format_ver.to_be_bytes());
-    out.extend_from_slice(v_fs.player_ver.as_bytes());
+    out.extend_from_slice(&fs.format_ver.to_be_bytes());
+    out.extend_from_slice(fs.player_ver.as_bytes());
     out.push(0);
-    out.extend_from_slice(v_fs.engine_ver.as_bytes());
+    out.extend_from_slice(fs.engine_ver.as_bytes());
     out.push(0);
     let sz_pos = out.len();
     out.extend_from_slice(&0i64.to_be_bytes());
     out.extend_from_slice(&blocks_info_u32.to_be_bytes());
     out.extend_from_slice(&blocks_info_u32.to_be_bytes());
     out.extend_from_slice(&0x0040u32.to_be_bytes());
-    if v_fs.format_ver >= 7 {
+    if fs.format_ver >= 7 {
         while out.len() % 16 != 0 {
             out.push(0);
         }
     }
     out.extend_from_slice(&blocks_info);
-    out.extend_from_slice(&new_stream);
+    for raw in data {
+        out.extend_from_slice(raw);
+    }
     let total_len = out.len() as i64;
     out[sz_pos..sz_pos + 8].copy_from_slice(&total_len.to_be_bytes());
     Ok(out)
-}
-
-pub(crate) fn migrate_single_monobehaviour_bundle(vanilla_raw: &[u8], mod_raw: &[u8]) -> Result<Vec<u8>, String> {
-    let v_fs = parse_unityfs(vanilla_raw, false)?;
-    let m_fs = parse_unityfs(mod_raw, false)?;
-
-    let (v_node_idx, v_cab, v_sf, v_mb_idx, v_mb_raw, v_name) =
-        find_single_monobehaviour(&v_fs, "原版容器")?;
-    let (_, _, _, _, m_mb_raw, m_name) = find_single_monobehaviour(&m_fs, "模组容器")?;
-
-    if contains_apenc_magic(m_mb_raw) {
-        return Err("检测到 APENC01 加密视频载体（不支持绕过官方加密）".to_string());
-    }
-    if v_name.is_empty() || !v_name.eq_ignore_ascii_case(&m_name) {
-        return Err(format!(
-            "MonoBehaviour 资产名不匹配：原版 '{v_name}' != 模组 '{m_name}'"
-        ));
-    }
-
-    let mut replaced = Vec::with_capacity(28 + m_mb_raw.len().saturating_sub(28));
-    replaced.extend_from_slice(&v_mb_raw[..28]);
-    replaced.extend_from_slice(&m_mb_raw[28..]);
-    replace_object_in_unityfs(&v_fs, v_node_idx, v_cab, &v_sf, v_mb_idx, &replaced)
 }
 
 pub(crate) fn extract_ascii_hex32_tokens(data: &[u8]) -> Vec<String> {
@@ -1950,6 +2138,7 @@ pub(crate) fn patch_text_asset_in_bundle(
     new_bytes: &[u8],
 ) -> Result<Vec<u8>, String> {
     let v_fs = parse_unityfs(vanilla_raw, false)?;
+    inspect_parsed(&v_fs, Some((49, target_name)))?;
     for (node_idx, node) in v_fs.nodes.iter().enumerate() {
         if node.path.ends_with(".resS") || node.offset.saturating_add(node.size) > v_fs.stream.len() {
             continue;
@@ -1996,6 +2185,7 @@ pub(crate) fn patch_wwise_bnk_in_monobehaviour_bundle(
         return Err("补丁音频不是有效的 Wwise RIFF WEM 文件".to_string());
     }
     let v_fs = parse_unityfs(vanilla_raw, false)?;
+    inspect_parsed(&v_fs, Some((114, mb_name)))?;
     for (node_idx, node) in v_fs.nodes.iter().enumerate() {
         if node.path.ends_with(".resS") || node.offset.saturating_add(node.size) > v_fs.stream.len() {
             continue;
@@ -2372,11 +2562,33 @@ pub(crate) fn extract_game_emote(raw: &[u8], name: &str) -> Result<Vec<u8>, Stri
 
 /// Read the one Addressables JSON TextAsset from the game's packaged fallback catalogue.
 pub(crate) fn extract_addressables_json(raw: &[u8]) -> Result<Vec<u8>, String> {
-    extract_text_asset(raw, "catalog")
+    let fs = parse_unityfs(raw, false)?;
+    inspect_parsed(&fs, Some((49, "catalog")))?;
+    let [node] = fs.nodes.as_slice() else {
+        return Err("清单必须位于唯一的序列化节点中".into());
+    };
+    let cab = &fs.stream[node.offset..node.offset + node.size];
+    let sf = parse_serialized_file(cab)?;
+    let mut result = None;
+    let mut has_entry = false;
+    for obj in &sf.objects {
+        match sf.types[obj.type_id].class_id {
+            142 if !has_entry => has_entry = true,
+            49 if result.is_none() => {
+                let mut reader = BinReader::new(sf.object_data(cab, obj), !sf.little_endian);
+                reader.read_len_string_aligned()?;
+                let count = reader.read_u32()? as usize;
+                result = Some(reader.read_bytes(count)?.to_vec());
+            }
+            _ => return Err("清单容器混入额外对象".into()),
+        }
+    }
+    result.ok_or_else(|| "清单缺少 catalog 文本".into())
 }
 
 pub(crate) fn extract_text_asset(raw: &[u8], name: &str) -> Result<Vec<u8>, String> {
-    let bundle = parse_unityfs(raw, true)?;
+    let bundle = parse_unityfs(raw, false)?;
+    inspect_parsed(&bundle, Some((49, name)))?;
     for node in &bundle.nodes {
         if node.path.ends_with(".resS") {
             continue;
@@ -3075,6 +3287,7 @@ mod tests {
             meta.extend_from_slice(&sz.to_le_bytes());
             meta.extend_from_slice(&0i32.to_le_bytes());
         }
+        meta.extend_from_slice(&[0u8; 13]); // scripts, externals, ref types, user information
         let data_offset = (48 + meta.len()).next_multiple_of(16);
         let mut cab = vec![0u8; data_offset + obj_data.len()];
         let total = cab.len() as i64;
@@ -3125,7 +3338,7 @@ mod tests {
         assert!(extract_text_asset(&bundle, "missing").is_err());
     }
 
-    fn build_test_unityfs_bundle(cab_name: &str, types: Vec<(i32, usize)>, objects: Vec<(i64, usize, Vec<u8>)>) -> Vec<u8> {
+    pub(super) fn build_test_unityfs_bundle(cab_name: &str, types: Vec<(i32, usize)>, objects: Vec<(i64, usize, Vec<u8>)>) -> Vec<u8> {
         let mut obj_data = Vec::new();
         let mut entries = Vec::with_capacity(objects.len());
         for (pid, tid, payload) in &objects {
@@ -3161,6 +3374,7 @@ mod tests {
             meta.extend_from_slice(&sz.to_le_bytes());
             meta.extend_from_slice(&tid.to_le_bytes());
         }
+        meta.extend_from_slice(&[0u8; 13]); // scripts, externals, ref types, user information
         let data_offset = (48 + meta.len()).next_multiple_of(16);
         let mut cab = vec![0u8; data_offset + obj_data.len()];
         let total = cab.len() as i64;
@@ -3218,26 +3432,8 @@ mod tests {
 
     #[test]
     fn inspects_bundle_contents_and_migrates_single_monobehaviour() {
-        let van_hdr = [0xAAu8; 28];
-        let mut mod_hdr = [0x11u8; 28];
-        mod_hdr[0] = 0x22;
-        let van = build_test_unityfs_bundle(
-            "CAB-van",
-            vec![(142, 0), (114, 1)],
-            vec![
-                (1, 0, vec![0x99u8; 24]),
-                (100, 1, make_mb_obj(van_hdr, "VSkill_Test", b"VAN")),
-            ],
-        );
-        let mod_b = build_test_unityfs_bundle(
-            "CAB-mod",
-            vec![(142, 0), (114, 1)],
-            vec![
-                (1, 0, vec![0x88u8; 16]),
-                (200, 1, make_mb_obj(mod_hdr, "VSkill_Test", b"MOD_LONGER_PAYLOAD_123456")),
-            ],
-        );
-
+        let van = migration_tests::skill_fixture("VSkill_Test", b"VAN");
+        let mod_b = migration_tests::skill_fixture("VSkill_Test", b"MOD_LONGER_PAYLOAD_123456");
         let sum = inspect_bundle_contents(&mod_b).unwrap();
         assert_eq!(sum.monobehaviour_names, vec!["VSkill_Test"]);
         assert!(sum.texture_names.is_empty());
@@ -3246,34 +3442,31 @@ mod tests {
 
         let migrated = migrate_single_monobehaviour_bundle(&van, &mod_b).unwrap();
         let fs = parse_unityfs(&migrated, false).unwrap();
-        assert_eq!(fs.nodes[0].path, "CAB-van");
+        assert_eq!(fs.nodes[0].path, "CAB-fixture");
         let cab = &fs.stream[fs.nodes[0].offset..fs.nodes[0].offset + fs.nodes[0].size];
         let sf = parse_serialized_file(cab).unwrap();
-        assert_eq!(sf.objects.len(), 2);
-        let mb = &sf.objects[1];
+        assert_eq!(sf.objects.len(), 1);
+        let mb = &sf.objects[0];
         let mb_bytes = &cab[sf.data_offset + mb.byte_start..sf.data_offset + mb.byte_start + mb.byte_size];
-        assert_eq!(&mb_bytes[..28], &van_hdr);
-        assert!(mb_bytes.ends_with(b"MOD_LONGER_PAYLOAD_123456"));
+        assert_eq!(&mb_bytes[16..20], &1i32.to_le_bytes());
+        assert!(mb_bytes.windows(25).any(|s| s == b"MOD_LONGER_PAYLOAD_123456"));
 
         let apenc_mod = build_test_unityfs_bundle(
             "CAB-drm",
             vec![(114, 0)],
-            vec![(1, 0, make_mb_obj(mod_hdr, "VUT_Hero_Card_114_01", b"\0\0APENC01_DRM"))],
+            vec![(1, 0, make_mb_obj([0; 28], "VUT_Hero_Card_114_01", b"\0\0APENC01_DRM"))],
         );
         let ap_sum = inspect_bundle_contents(&apenc_mod).unwrap();
         assert!(ap_sum.has_apenc_drm);
         assert!(migrate_single_monobehaviour_bundle(&van, &apenc_mod).is_err());
 
-        let mut rt_payload = Vec::new();
-        let rt_name = b"AstralParty.Runtime.dll";
-        rt_payload.extend_from_slice(&(rt_name.len() as u32).to_le_bytes());
-        rt_payload.extend_from_slice(rt_name);
+        let rt_payload = make_text_asset_obj("AstralParty.Runtime.dll", b"");
         let rt_bundle = build_test_unityfs_bundle("CAB-rt", vec![(49, 0)], vec![(1, 0, rt_payload)]);
         let rt_sum = inspect_bundle_contents(&rt_bundle).unwrap();
         assert!(rt_sum.has_text_asset && rt_sum.has_astral_runtime_dll);
     }
 
-    fn make_text_asset_obj(name: &str, script: &[u8]) -> Vec<u8> {
+    pub(super) fn make_text_asset_obj(name: &str, script: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(&(name.len() as u32).to_le_bytes());
         out.extend_from_slice(name.as_bytes());

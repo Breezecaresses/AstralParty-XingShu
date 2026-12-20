@@ -59,6 +59,7 @@ FILES = [
     'tools/patch_taptap_runtime.cs', 'tools/legacy_runtime_names.json',
     'tools/check_runtime_compatibility.ps1',
     'tools/pc_resource_audit.py', 'tools/test_pc_resource_audit.py', 'tools/install_checked_runtime.ps1',
+    'tools/audit_mod_transfer.py', 'tools/test_mod_transfer.py', 'tools/test_resource_targets.py',
     'docs/guides/RESOURCE_COMPATIBILITY.md',
     'tools/extract_target_map_graphs.py', 'tools/inspect_target_maps.py',
     'docs/records/MATCH_SYNC_TARGETING_20261024.md',

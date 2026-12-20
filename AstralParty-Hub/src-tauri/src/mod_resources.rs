@@ -10,6 +10,15 @@ use crate::{
     security::hash::{compute_file_sha256, compute_sha256_bytes},
 };
 
+pub(crate) mod targets;
+pub(crate) mod transaction;
+pub(crate) mod transfer;
+#[cfg(test)]
+mod transfer_tests;
+
+#[cfg(test)]
+mod targets_tests;
+
 const MAX_RESOURCE_BYTES: u64 = 1024 * 1024 * 1024;
 
 pub(crate) struct SwitchFile {
@@ -21,21 +30,261 @@ pub(crate) struct SwitchFile {
 }
 
 pub(crate) fn target_key(path: &str) -> String {
-    path.replace('\\', "/").to_lowercase()
+    let mut key = path.replace('\\', "/").to_lowercase();
+    if key.starts_with("modimg/") || key.contains("/modimg/") {
+        if let Some((stem, "jpg" | "jpeg")) = key.rsplit_once('.') {
+            key = format!("{stem}.png");
+        }
+    }
+    key
+}
+
+pub(crate) fn ensure_image_available(root: &Path, rel: &str) -> HubResult<()> {
+    if !rel.starts_with("modimg/") {
+        return Ok(());
+    }
+    let key = target_key(rel);
+    if ![".png", ".jpg", ".jpeg"]
+        .iter()
+        .any(|ext| rel.to_ascii_lowercase().ends_with(ext))
+    {
+        return Err(HubError::invalid_manifest(
+            "静态立绘只支持 PNG、JPG 和 JPEG。",
+        ));
+    }
+    let root = dunce::canonicalize(root).map_err(io_error)?;
+    for folder in ["modimg", "xingshu_dynamic_cards"] {
+        let dir = root.join(folder);
+        if !dir.try_exists().map_err(io_error)? {
+            continue;
+        }
+        if crate::security::path_guard::PathGuard::ensure_within_root(&root, &dir)? != dir {
+            return Err(HubError::security_violation("立绘目录已重定向。"));
+        }
+        for entry in fs::read_dir(&dir).map_err(io_error)? {
+            let path = entry.map_err(io_error)?.path();
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let other = format!("{folder}/{name}");
+            let video = dynamic_shadows_image(rel, &other);
+            if video || (target_key(&other) == key && !other.eq_ignore_ascii_case(rel)) {
+                return Err(HubError::invalid_manifest(format!(
+                    "同名立绘或优先播放的动态卡面已存在：{other}。请先处理冲突。"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn dynamic_shadows_image(image_rel: &str, dynamic_rel: &str) -> bool {
+    let image = target_key(image_rel);
+    let Some(stem) = image
+        .strip_prefix("modimg/")
+        .and_then(|v| v.strip_suffix(".png"))
+    else {
+        return false;
+    };
+    let dynamic = dynamic_rel.replace('\\', "/").to_lowercase();
+    let Some(file) = dynamic.strip_prefix("xingshu_dynamic_cards/") else {
+        return false;
+    };
+    let key = match file.rsplit_once('.') {
+        Some((k, "mp4" | "webm" | "mov" | "m4v" | "usm" | "bundle")) => k,
+        Some(_) => return false,
+        None => file,
+    };
+    [stem, stem.strip_suffix("_sfw").unwrap_or(stem)]
+        .iter()
+        .any(|s| key == *s || key.strip_prefix('v') == Some(*s))
+}
+
+fn status_text(root: &Path, path: &Path) -> Option<String> {
+    if crate::security::path_guard::PathGuard::ensure_within_root(root, path).ok()? != path {
+        return None;
+    }
+    let mut text = String::new();
+    File::open(path)
+        .ok()?
+        .take(16385)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() <= 16384).then_some(text)
+}
+fn data_dirs(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    [
+        "AstralParty_CN_Data",
+        "吉星派对_Data",
+        "AstralParty_INT_Data",
+        "AstralParty_Data",
+    ]
+    .into_iter()
+    .map(|name| root.join(name))
+    .filter(|dir| dir.is_dir())
+}
+fn static_module(root: &Path) -> bool {
+    let path = root.join("xingshu/plugins/xingshu.launcher.static-portraits.module");
+    status_text(root, &path).is_some_and(|s| {
+        s.trim_start_matches('\u{feff}').trim() == "xingshu-module-v1:static-portraits"
+    })
+}
+fn same_dir(expected: &Path, actual: &str) -> bool {
+    let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    norm(&expected.to_string_lossy()) == norm(actual)
+}
+pub(crate) fn image_hit(root: &Path, rel: &str) -> bool {
+    let Some(modified) = fs::metadata(root.join(rel)).and_then(|m| m.modified()).ok() else {
+        return false;
+    };
+    data_dirs(root).any(|dir| {
+        let p = dir.join("xingshu_modimg_status.txt");
+        let Some(text) = status_text(root, &p) else {
+            return false;
+        };
+        if !fs::metadata(&p)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t >= modified)
+        {
+            return false;
+        }
+        let field = |key: &str| text.lines().find_map(|s| s.strip_prefix(key)).unwrap_or("");
+        let url = field("last=");
+        if url.is_empty()
+            || url.starts_with("dynamic:")
+            || !same_dir(&root.join("modimg"), field("dir="))
+        {
+            return false;
+        }
+        let leaf = url
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or("");
+        let name = Path::new(leaf)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        let wanted = target_key(rel);
+        let requested = target_key(&format!("modimg/{name}.png"));
+        if requested == wanted {
+            return true;
+        }
+        if requested
+            .strip_suffix("_sfw.png")
+            .is_none_or(|stem| format!("{stem}.png") != wanted)
+        {
+            return false;
+        }
+        let Ok(entries) = fs::read_dir(root.join("modimg")) else {
+            return false;
+        };
+        !entries.into_iter().any(|entry| {
+            entry.map_or(true, |e| {
+                target_key(&format!("modimg/{}", e.file_name().to_string_lossy())) == requested
+            })
+        })
+    }) && image_readiness(root, rel).is_ok()
+}
+// PlayerPrefs is a read-only hint. A custom directory is never a write target.
+#[cfg(all(windows, not(test)))]
+fn check_image_preferences(root: &Path, dir: &Path) -> HubResult<()> {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    let Some(product) = dir
+        .file_name()
+        .and_then(|v| v.to_str())
+        .and_then(|v| v.strip_suffix("_Data"))
+    else {
+        return Ok(());
+    };
+    let Ok(key) =
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey(format!(r"Software\feimo\{product}"))
+    else {
+        return Ok(());
+    };
+    let mut prefs: [Option<Vec<u8>>; 3] = [None, None, None];
+    for (name, value) in key.enum_values().flatten() {
+        for (i, suffix) in ["STATIC_ENABLE_LOAD", "STATIC_BASE_PATH", "STATIC_MODIMG"]
+            .iter()
+            .enumerate()
+        {
+            let name = name
+                .split_once("_h")
+                .map_or(name.as_str(), |(stem, _)| stem);
+            let current = name == format!("XINGSHU_{suffix}");
+            if current || (prefs[i].is_none() && name == format!("APX_{suffix}")) {
+                prefs[i] = Some(value.bytes.clone());
+            }
+        }
+    }
+    if prefs[0]
+        .as_ref()
+        .is_some_and(|v| v.as_slice() == [0, 0, 0, 0])
+    {
+        return Err(HubError::invalid_manifest(
+            "游戏内已关闭静态立绘加载，请在「立绘替换」中启用。",
+        ));
+    }
+    let pref = |i: usize| {
+        prefs[i]
+            .as_ref()
+            .and_then(|v| std::str::from_utf8(v).ok())
+            .unwrap_or("")
+            .trim_matches('\0')
+            .trim()
+            .replace('\\', "/")
+    };
+    let base = pref(1);
+    let output = pref(2);
+    let default_base = base.is_empty() || same_dir(dir, &base);
+    let default_output = output.is_empty() || output == "../modimg";
+    if !(default_base && default_output) && !same_dir(&root.join("modimg"), &output) {
+        return Err(HubError::invalid_manifest(
+            "游戏使用自定义立绘目录。星枢仅管理游戏目录内的 modimg，请恢复默认设置后验证。",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn image_readiness(root: &Path, rel: &str) -> HubResult<()> {
+    ensure_image_available(root, rel)?;
+    if !static_module(root) {
+        return Err(HubError::invalid_manifest(
+            "尚未启用「立绘替换」模块，静态图片暂不能显示。",
+        ));
+    }
+    for dir in data_dirs(root) {
+        #[cfg(all(windows, not(test)))]
+        check_image_preferences(root, &dir)?;
+        if let Some(text) = status_text(root, &dir.join("xingshu_modimg_status.txt")) {
+            if let Some(actual) = text.lines().find_map(|s| s.strip_prefix("dir=")) {
+                if !actual.is_empty() && !same_dir(&root.join("modimg"), actual) {
+                    return Err(HubError::invalid_manifest(
+                        "游戏上次使用了自定义立绘目录。请恢复默认目录并重启游戏验证。",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn io_error(error: std::io::Error) -> HubError {
     HubError::storage_error(error.to_string())
 }
 
-fn read_verified(path: &Path, expected: &str) -> HubResult<Vec<u8>> {
+pub(crate) fn read_verified(path: &Path, expected: &str) -> HubResult<Vec<u8>> {
     let mut bytes = Vec::new();
     File::open(path)
         .map_err(io_error)?
         .take(MAX_RESOURCE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(io_error)?;
-    if bytes.len() as u64 > MAX_RESOURCE_BYTES || !compute_sha256_bytes(&bytes).eq_ignore_ascii_case(expected) {
+    if bytes.len() as u64 > MAX_RESOURCE_BYTES
+        || !compute_sha256_bytes(&bytes).eq_ignore_ascii_case(expected)
+    {
         return Err(HubError::security_violation("资源文件大小或哈希校验失败。"));
     }
     Ok(bytes)
@@ -51,113 +300,27 @@ fn verify_file(path: &Path, expected: &str) -> HubResult<()> {
 }
 
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> HubResult<()> {
-    let parent = path.parent().ok_or_else(|| HubError::storage_error("无效的资源文件路径。"))?;
+    persist(path, bytes, true)
+}
+
+pub(crate) fn atomic_create(path: &Path, bytes: &[u8]) -> HubResult<()> {
+    persist(path, bytes, false)
+}
+
+fn persist(path: &Path, bytes: &[u8], overwrite: bool) -> HubResult<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| HubError::storage_error("无效的资源文件路径。"))?;
     fs::create_dir_all(parent).map_err(io_error)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(io_error)?;
     temporary.write_all(bytes).map_err(io_error)?;
     temporary.as_file().sync_all().map_err(io_error)?;
-    temporary.persist(path).map_err(|e| io_error(e.error))?;
-    Ok(())
-}
-
-/// Check every target before writing. Record a legacy payload only from a verified active file.
-pub(crate) fn set_enabled(files: &[SwitchFile], enabled: bool) -> HubResult<()> {
-    if files.is_empty() {
-        return Err(HubError::invalid_manifest("没有可切换的模组资源。"));
+    if overwrite {
+        temporary.persist(path)
+    } else {
+        temporary.persist_noclobber(path)
     }
-    let mut seen = HashSet::new();
-    let mut changes = Vec::new();
-    for file in files {
-        if !seen.insert(target_key(&file.target.to_string_lossy())) {
-            return Err(HubError::invalid_manifest("模组收据包含重复的资源目标。"));
-        }
-        let absent_baseline = file.baseline_sha256.is_empty();
-        let is_mod = if file.target.is_file() {
-            let current = compute_file_sha256(&file.target)?;
-            let matched_mod = current.eq_ignore_ascii_case(&file.mod_sha256);
-            if !matched_mod && (absent_baseline || !current.eq_ignore_ascii_case(&file.baseline_sha256)) {
-                return Err(HubError::security_violation("游戏资源已被更新或由其他模组修改，已停止切换。"));
-            }
-            matched_mod
-        } else if absent_baseline {
-            false
-        } else {
-            return Err(HubError::storage_error("目标游戏资源文件不存在，无法切换。"));
-        };
-        if !absent_baseline {
-            verify_file(&file.baseline, &file.baseline_sha256)?;
-        }
-        if !file.payload.is_file() && is_mod {
-            let bytes = read_verified(&file.target, &file.mod_sha256)?;
-            atomic_write(&file.payload, &bytes)?;
-        }
-        verify_file(&file.payload, &file.mod_sha256)?;
-        if is_mod != enabled {
-            changes.push(file);
-        }
-    }
-
-    let mut written: Vec<(&PathBuf, &PathBuf, &String, &String)> = Vec::new();
-    for file in changes {
-        let absent_baseline = file.baseline_sha256.is_empty();
-        let (from, from_sha, to, to_sha) = if enabled {
-            (&file.baseline, &file.baseline_sha256, &file.payload, &file.mod_sha256)
-        } else {
-            (&file.payload, &file.mod_sha256, &file.baseline, &file.baseline_sha256)
-        };
-        let result = (|| {
-            if enabled {
-                let bytes = read_verified(to, to_sha)?;
-                if absent_baseline {
-                    if file.target.exists() {
-                        return Err(HubError::security_violation("目标位置已存在同名文件，已停止启用。"));
-                    }
-                } else {
-                    verify_file(&file.target, from_sha)?;
-                }
-                atomic_write(&file.target, &bytes)?;
-                written.push((&file.target, from, from_sha, to_sha));
-                verify_file(&file.target, to_sha)
-            } else {
-                verify_file(&file.target, from_sha)?;
-                if absent_baseline {
-                    fs::remove_file(&file.target).map_err(io_error)?;
-                    written.push((&file.target, from, from_sha, to_sha));
-                    Ok(())
-                } else {
-                    let bytes = read_verified(to, to_sha)?;
-                    atomic_write(&file.target, &bytes)?;
-                    written.push((&file.target, from, from_sha, to_sha));
-                    verify_file(&file.target, to_sha)
-                }
-            }
-        })();
-        if let Err(error) = result {
-            let mut rollback_failed = false;
-            for (target, previous, previous_sha, new_sha) in written.into_iter().rev() {
-                let rollback = if previous_sha.is_empty() {
-                    if target.is_file() {
-                        fs::remove_file(target).map_err(io_error)
-                    } else {
-                        Ok(())
-                    }
-                } else {
-                    read_verified(previous, previous_sha).and_then(|bytes| {
-                        if !new_sha.is_empty() && target.is_file() {
-                            verify_file(target, new_sha)?;
-                        }
-                        atomic_write(target, &bytes)
-                    })
-                };
-                rollback_failed |= rollback.is_err();
-            }
-            return if rollback_failed {
-                Err(HubError::storage_error(format!("{error}；部分资源待恢复，已保留收据和备份。")))
-            } else {
-                Err(error)
-            };
-        }
-    }
+    .map_err(|e| io_error(e.error))?;
     Ok(())
 }
 
@@ -170,17 +333,31 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let file = |name: &str, live: &[u8]| {
             let target = temp.path().join(name);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
             let baseline = target.with_extension("original");
             let payload = target.with_extension("mod");
             fs::write(&target, live).unwrap();
             fs::write(&baseline, b"original").unwrap();
             SwitchFile {
-                target, baseline, payload,
+                target,
+                baseline,
+                payload,
                 baseline_sha256: compute_sha256_bytes(b"original"),
                 mod_sha256: compute_sha256_bytes(b"mod"),
             }
         };
-        let files = [file("first.bundle", b"mod"), file("second.bundle", b"updated")];
+        let files = [
+            file("modimg/first.png", b"mod"),
+            file("modimg/second.png", b"updated"),
+        ];
+        let receipt = temp
+            .path()
+            .join(".xingshu-mods/workshop-receipts/test.json");
+        let set_enabled = |files: &[SwitchFile], enabled: bool| {
+            transaction::switch(temp.path(), &receipt, files, enabled, || {
+                atomic_write(&receipt, if enabled { b"on" } else { b"off" })
+            })
+        };
         assert!(set_enabled(&files, false).is_err());
         assert_eq!(fs::read(&files[0].target).unwrap(), b"mod");
         assert_eq!(fs::read(&files[1].target).unwrap(), b"updated");

@@ -19,6 +19,8 @@ use crate::domain::installation::GameInstallation;
 use crate::extension_center::{game_root, get_game, ExtensionCenter};
 use crate::install::gates::ProcessGate;
 use crate::mod_resources::{self, SwitchFile, target_key};
+use crate::mod_resources::targets::{ResourceTargets, overlay_png, validate_active, validate_install_target};
+use crate::game_art::InstallCatalog;
 use crate::remote_content;
 use crate::security::hash::compute_file_sha256;
 use crate::security::path_guard::PathGuard;
@@ -34,8 +36,8 @@ const VALID_DATA_DIRS: &[&str] = &[
     "AstralParty_INT_Data",
     "AstralParty_Data",
 ];
-const BUNDLE_REL_SUFFIX: &str = "StreamingAssets/aa/StandaloneWindows64/";
-const ADDRESSABLES_REL_PREFIX: &str = "com.unity.addressables/AssetBundles/";
+pub(crate) const BUNDLE_REL_SUFFIX: &str = "StreamingAssets/aa/StandaloneWindows64/";
+pub(crate) const ADDRESSABLES_REL_PREFIX: &str = "com.unity.addressables/AssetBundles/";
 const FORBIDDEN_ARCHIVE_EXTS: &[&str] = &[
     ".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jse", ".wsf", ".msi", ".msp",
     ".sh", ".scr", ".com", ".pif", ".lnk",
@@ -86,6 +88,8 @@ pub struct WorkshopDownloadFile {
     pub sha256: String,
     #[serde(default)]
     pub original_sha256: String,
+    #[serde(default)]
+    pub assets: Vec<String>,
     #[serde(default)]
     pub size: u64,
     #[serde(default)]
@@ -365,6 +369,10 @@ pub struct WorkshopLocalItemState {
     pub installed_sha256: Option<String>,
     #[serde(default)]
     pub installed_file_hashes: HashMap<String, String>,
+    #[serde(default)]
+    pub needs_adaptation: bool,
+    #[serde(default)]
+    pub adaptation_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -379,11 +387,33 @@ pub struct WorkshopInstallResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct PublishedResource {
+    target: String,
+    sha256: String,
+    assets: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct WorkshopReceiptFile {
     index: usize,
     target: String,
     mod_sha256: String,
     baseline_sha256: String,
+    // Updates compare the published target/hash. Restore and conflict checks always
+    // use the actual path and bytes installed on this device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    published: Option<PublishedResource>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    verified_keys: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    catalog_fingerprint: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    channel: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    resource_kind: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1042,6 +1072,8 @@ fn install_plugin_entries_with_meta(
         receipt_files.push(WorkshopReceiptFile {
             index,
             target,
+            published: None,
+            verified_keys:Vec::new(),catalog_fingerprint:String::new(),channel:String::new(),group:None,resource_kind:String::new(),
             mod_sha256: entry.expected_sha256.clone(),
             baseline_sha256: String::new(),
         });
@@ -1103,14 +1135,6 @@ fn is_protected_runtime_bundle(bundle_id: &str) -> bool {
         .any(|p| p["bundleId"].as_str().is_some_and(|id| id.eq_ignore_ascii_case(bundle_id)))
 }
 
-fn active_game_data_dir(root: &Path) -> &'static str {
-    VALID_DATA_DIRS
-        .iter()
-        .copied()
-        .find(|dir| root.join(dir).is_dir())
-        .unwrap_or("AstralParty_CN_Data")
-}
-
 pub(crate) fn validate_bundle_target(root: &Path, target_rel: &str) -> HubResult<(String, PathBuf)> {
     let clean = target_rel.trim().replace('\\', "/");
     let Some((data_dir, sub_rel)) = clean.split_once('/') else {
@@ -1148,6 +1172,10 @@ pub(crate) fn validate_bundle_target(root: &Path, target_rel: &str) -> HubResult
         return Err(HubError::security_violation("该资源属于星枢运行时核心容器，第三方模组禁止覆盖。"));
     }
     let resolved = confined(root, &clean)?;
+    let expected = dunce::canonicalize(root).map_err(|e| HubError::storage_error(e.to_string()))?.join(&clean);
+    if resolved != expected && !(cfg!(windows) && resolved.as_os_str().eq_ignore_ascii_case(expected.as_os_str())) {
+        return Err(HubError::security_violation("资源路径指向其他目录，已停止安装。"));
+    }
     Ok((clean, resolved))
 }
 
@@ -1257,8 +1285,9 @@ fn read_workshop_receipt(root: &Path, mod_id: &str) -> HubResult<Option<Workshop
 
 fn save_workshop_receipt(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()> {
     let path = receipt_path(root, &receipt.mod_id)?;
-    let bytes = serde_json::to_vec_pretty(receipt).map_err(|e| HubError::storage_error(e.to_string()))?;
-    atomic_write(&path, &bytes)
+    let bytes =
+        serde_json::to_vec_pretty(receipt).map_err(|e| HubError::storage_error(e.to_string()))?;
+    mod_resources::transaction::save_receipt(root, &path, &bytes)
 }
 
 pub(crate) fn operation_lock(root: &Path) -> HubResult<crate::app_update::ModFileGuard> {
@@ -1274,10 +1303,26 @@ pub(crate) fn operation_lock(root: &Path) -> HubResult<crate::app_update::ModFil
         use std::os::windows::fs::OpenOptionsExt;
         options.share_mode(0);
     }
-    options
+    let file = options
         .open(path)
-        .map(|file| (file, job))
-        .map_err(|_| HubError::storage_error("另一个模组或扩展安装任务正在进行中，请稍后重试。"))
+        .map_err(|_| HubError::storage_error("另一个模组或扩展安装任务正在进行中，请稍后重试。"))?;
+    if mod_resources::transaction::pending(root)? {
+        let mut found = false;
+        for data in VALID_DATA_DIRS {
+            let exe = root.join(format!("{}.exe", data.trim_end_matches("_Data")));
+            if exe.is_file() {
+                ProcessGate::check_target(&exe)?;
+                found = true;
+            }
+        }
+        if !found {
+            return Err(HubError::storage_error(
+                "无法确认游戏是否关闭，资源恢复已暂停。",
+            ));
+        }
+        mod_resources::transaction::recover(root)?;
+    }
+    Ok((file, job))
 }
 
 fn game_closed(game: &GameInstallation) -> HubResult<()> {
@@ -1287,7 +1332,7 @@ fn game_closed(game: &GameInstallation) -> HubResult<()> {
 }
 
 pub(crate) fn recover_interrupted_plugins(root: &Path, game: &GameInstallation) -> HubResult<()> {
-    if plugin_transaction::pending(root)? {
+    if plugin_transaction::pending(root)? || mod_resources::transaction::pending(root)? {
         let _lock = operation_lock(root)?;
         game_closed(game)?;
         plugin_transaction::recover(root)?;
@@ -1307,11 +1352,6 @@ fn addressables_candidate_target(data_dir: &str, clean_entry: &str) -> Option<St
 }
 
 fn bundle_candidate_target(data_dir: &str, clean_entry: &str) -> String {
-    if let Some((prefix_dir, sub_rel)) = clean_entry.split_once('/') {
-        if VALID_DATA_DIRS.contains(&prefix_dir) && sub_rel.starts_with(BUNDLE_REL_SUFFIX) {
-            return clean_entry.to_string();
-        }
-    }
     let base_name = Path::new(clean_entry)
         .file_name()
         .and_then(|s| s.to_str())
@@ -1319,9 +1359,17 @@ fn bundle_candidate_target(data_dir: &str, clean_entry: &str) -> String {
     format!("{data_dir}/{BUNDLE_REL_SUFFIX}{base_name}")
 }
 
-fn extract_bundle_entries_from_zip(
+#[cfg(test)]
+fn extract_bundle_entries_from_zip(root: &Path, archive_bytes: &[u8]) -> HubResult<Vec<StagedBundle>> {
+    let mut targets = ResourceTargets::load(None, root)?;
+    extract_bundle_entries_with_catalog(root, archive_bytes, &mut targets,&mut HashMap::new())
+}
+
+fn extract_bundle_entries_with_catalog(
     root: &Path,
     archive_bytes: &[u8],
+    targets: &mut ResourceTargets,
+    sources: &mut HashMap<String, PublishedResource>,
 ) -> HubResult<Vec<StagedBundle>> {
     let cursor = std::io::Cursor::new(archive_bytes);
     let mut zf = zip::ZipArchive::new(cursor)
@@ -1330,7 +1378,7 @@ fn extract_bundle_entries_from_zip(
         return Err(HubError::security_violation("压缩包文件条目数量异常。"));
     }
 
-    let data_dir = active_game_data_dir(root);
+    let data_dir = targets.active.data_dir.clone();
     let mut staged = Vec::new();
     let mut total_uncompressed: u64 = 0;
     let mut seen_targets = HashSet::new();
@@ -1340,7 +1388,9 @@ fn extract_bundle_entries_from_zip(
             .by_index(idx)
             .map_err(|e| HubError::invalid_manifest(format!("读取压缩包条目失败：{e}")))?;
         if entry.is_symlink() {
-            return Err(HubError::security_violation("出于安全限制，压缩包禁止包含符号链接。"));
+            return Err(HubError::security_violation(
+                "出于安全限制，压缩包禁止包含符号链接。",
+            ));
         }
         let raw_name = crate::security::archive_guard::decode_zip_entry_name(entry.name_raw())
             .replace('\\', "/");
@@ -1352,35 +1402,30 @@ fn extract_bundle_entries_from_zip(
         }
         total_uncompressed = total_uncompressed.saturating_add(entry.size());
         if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES {
-            return Err(HubError::security_violation("压缩包解压体积超过 2GB 安全上限。"));
+            return Err(HubError::security_violation(
+                "压缩包解压体积超过 2GB 安全上限。",
+            ));
         }
         let clean_entry = PathGuard::sanitize_relative_path(&raw_name)?
             .to_string_lossy()
             .replace('\\', "/");
         let lower = clean_entry.to_ascii_lowercase();
-        if FORBIDDEN_ARCHIVE_EXTS.iter().any(|ext| lower.ends_with(ext)) {
-            return Err(HubError::security_violation("压缩包禁止包含可执行脚本或二进制文件。"));
+        if FORBIDDEN_ARCHIVE_EXTS
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+        {
+            return Err(HubError::security_violation(
+                "压缩包禁止包含可执行脚本或二进制文件。",
+            ));
         }
         let candidate_target = if lower.ends_with(".bundle") {
-            bundle_candidate_target(data_dir, &clean_entry)
-        } else if let Some(addr) = addressables_candidate_target(data_dir, &clean_entry) {
+            bundle_candidate_target(&data_dir, &clean_entry)
+        } else if let Some(addr) = addressables_candidate_target(&data_dir, &clean_entry) {
             addr
         } else {
             continue;
         };
-        let (target_rel, target_abs) = validate_bundle_target(root, &candidate_target)?;
-        if !target_abs.is_file() {
-            return Err(HubError::invalid_manifest(format!(
-                "游戏目录中不存在对应的原始资产 {}，版本可能不匹配。",
-                Path::new(&target_rel)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&target_rel)
-            )));
-        }
-        if !seen_targets.insert(target_rel.clone()) {
-            return Err(HubError::invalid_manifest("压缩包内包含重复的 Bundle 替换目标。"));
-        }
+        validate_bundle_target(root, &candidate_target)?;
         let mut data = Vec::new();
         entry
             .by_ref()
@@ -1390,11 +1435,37 @@ fn extract_bundle_entries_from_zip(
         if data.is_empty() || data.len() > MAX_PAYLOAD_BYTES {
             return Err(HubError::security_violation("单个 Bundle 文件体积异常。"));
         }
+        let target_rel = targets.resolve(root, &candidate_target, &[], Some(&data))?;
+        if !seen_targets.insert(target_key(&target_rel)) {
+            return Err(HubError::invalid_manifest(
+                "压缩包内包含重复的 Bundle 替换目标。",
+            ));
+        }
+        sources.insert(
+            target_key(&target_rel),
+            PublishedResource {
+                target: candidate_target.clone(),
+                sha256: sha256_hex(&data),
+                assets: Vec::new(),
+            },
+        );
+        let id = mod_resources::targets::id_of(&candidate_target)?;
+        let mut original = String::new();
+        if let Some((verified, bytes)) =
+            mod_resources::transfer::migrate(root, &targets.active, &id, &data)?
+        {
+            if verified != target_rel {
+                return Err(HubError::invalid_manifest("跨渠道目标发生变化。"));
+            }
+            original = mod_resources::transfer::original(&targets.active, &id)?
+                .ok_or_else(|| HubError::invalid_manifest("缺少渠道原件摘要。"))?;
+            data = bytes;
+        }
         let digest = sha256_hex(&data);
         staged.push(StagedBundle {
             target_rel,
             expected_sha256: digest,
-            expected_original_sha256: String::new(),
+            expected_original_sha256: original,
             bytes: data,
         });
     }
@@ -1502,6 +1573,35 @@ fn format_conflict_error(conflicts: &[(String, String)], action: &str) -> HubErr
     HubError::new("MOD_TARGET_CONFLICT", msg, "WORKSHOP").with_recoverable(true)
 }
 
+fn prepare_images(staged: &mut [StagedBundle]) -> HubResult<()> {
+    let mut total = 0u64;
+    for entry in staged {
+        if entry.target_rel.starts_with("modimg/") {
+            if sha256_hex(&entry.bytes) != entry.expected_sha256 {
+                return Err(HubError::security_violation("转换前的模组资源哈希不匹配。"));
+            }
+            entry.bytes = overlay_png(&entry.bytes, &entry.target_rel)?;
+            entry.expected_sha256 = sha256_hex(&entry.bytes);
+            // This target is a new image. Never write to the obsolete source bundle.
+            entry.expected_original_sha256.clear();
+        }
+        total = total.saturating_add(entry.bytes.len() as u64);
+        if total > MAX_ZIP_UNCOMPRESSED_BYTES {
+            return Err(HubError::security_violation("适配后的资源总大小超过限制。"));
+        }
+    }
+    Ok(())
+}
+
+fn install_message(files: &[WorkshopReceiptFile], mut message: String) -> String {
+    let count = files.iter().filter(|f| f.target.starts_with("modimg/")).count();
+    if count > 0 {
+        message.push_str(&format!("其中 {count} 张贴图已适配到 modimg，需启用静态立绘并使用默认目录。"));
+    }
+    message
+}
+
+#[cfg(test)]
 pub(crate) fn install_bundle_entries(
     game: &GameInstallation,
     root: &Path,
@@ -1513,6 +1613,7 @@ pub(crate) fn install_bundle_entries(
     install_bundle_entries_with_meta(game, root, mod_id, mod_name, None, None, staged, skip_conflicts, false)
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn install_bundle_entries_with_meta(
     game: &GameInstallation,
@@ -1525,46 +1626,152 @@ pub(crate) fn install_bundle_entries_with_meta(
     skip_conflicts: bool,
     replace_existing: bool,
 ) -> HubResult<(WorkshopReceipt, usize)> {
+    let active = InstallCatalog::load(Some(game), root)?;
+    // Older transaction fixtures model file changes with plain bytes. Keep
+    // their stub local to these tests, never in the real catalog validator.
+    apply_resolved(
+        game,
+        root,
+        mod_id,
+        mod_name,
+        version,
+        archive_sha256,
+        staged,
+        skip_conflicts,
+        replace_existing,
+        &active,
+        &HashMap::new(),
+        |root, active, rel, raw| {
+            if active.catalog.is_some() {
+                return mod_resources::targets::validate_payload(root, active, rel, raw);
+            }
+            Ok(mod_resources::targets::PayloadEvidence {
+                keys: Vec::new(),
+                kind: "fixture",
+                original: None,
+            })
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install_resolved(
+    game: &GameInstallation,
+    root: &Path,
+    mod_id: &str,
+    mod_name: &str,
+    version: Option<&str>,
+    archive_sha256: Option<&str>,
+    staged: &[StagedBundle],
+    skip_conflicts: bool,
+    replace_existing: bool,
+    active: &InstallCatalog,
+    published: &HashMap<String, PublishedResource>,
+) -> HubResult<(WorkshopReceipt, usize)> {
+    apply_resolved(
+        game,
+        root,
+        mod_id,
+        mod_name,
+        version,
+        archive_sha256,
+        staged,
+        skip_conflicts,
+        replace_existing,
+        active,
+        published,
+        mod_resources::targets::validate_payload,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_resolved(
+    game: &GameInstallation,
+    root: &Path,
+    mod_id: &str,
+    mod_name: &str,
+    version: Option<&str>,
+    archive_sha256: Option<&str>,
+    staged: &[StagedBundle],
+    skip_conflicts: bool,
+    replace_existing: bool,
+    active: &InstallCatalog,
+    published: &HashMap<String, PublishedResource>,
+    inspect: impl Fn(
+        &Path,
+        &InstallCatalog,
+        &str,
+        &[u8],
+    ) -> HubResult<mod_resources::targets::PayloadEvidence>,
+) -> HubResult<(WorkshopReceipt, usize)> {
     let clean_id = sanitize_mod_id(mod_id)?;
     if staged.is_empty() {
         return Err(HubError::invalid_manifest("模组不含任何可安装的文件。"));
     }
     game_closed(game)?;
     plugin_transaction::recover(root)?;
+    active.ensure_current()?;
 
-    if let Some(existing) = read_workshop_receipt(root, &clean_id)? {
-        if existing.phase != "restored" {
-            if existing.install_kind == "plugin_mod" {
-                return Err(HubError::invalid_manifest("模组类型已变更，请先卸载旧版插件。"));
-            }
-            if !replace_existing {
-                return Err(HubError::invalid_manifest("该模组当前已安装或处于未完成状态，请先执行还原。"));
-            }
-            if existing.install_kind == "bundle_mod" && !existing.files.is_empty() {
-                restore_bundle_receipt(root, &existing)?;
-            }
+    let last_receipt = read_workshop_receipt(root, &clean_id)?;
+    let previous = last_receipt.as_ref().filter(|r| r.phase != "restored");
+    if let Some(existing) = previous {
+        if existing.install_kind == "plugin_mod" {
+            return Err(HubError::invalid_manifest(
+                "模组类型已变更，请先卸载旧版插件。",
+            ));
+        }
+        if !replace_existing {
+            return Err(HubError::invalid_manifest(
+                "该模组当前已安装或处于未完成状态，请先执行还原。",
+            ));
+        }
+        if existing.install_kind != "bundle_mod"
+            || existing.files.is_empty()
+            || !matches!(existing.phase.as_str(), "installed" | "disabled")
+        {
+            return Err(HubError::invalid_manifest(
+                "旧版安装尚未完成或类型已变化，请先还原。",
+            ));
+        }
+        if existing.phase == "disabled" {
+            verify_disabled_targets(root, existing)?;
         }
     }
 
     // Check legacy ModLibrary receipts too so we never double-install over an active ModLibrary entry.
     if clean_id.starts_with("local.") {
-        let legacy_receipt = confined(root, &format!(".xingshu-mods/receipts/{clean_id}/receipt.json"))?;
+        let legacy_receipt = confined(
+            root,
+            &format!(".xingshu-mods/receipts/{clean_id}/receipt.json"),
+        )?;
         if legacy_receipt.is_file() {
             let text = fs::read_to_string(&legacy_receipt).unwrap_or_default();
             if text.contains("\"installed\"") || text.contains("\"prepared\"") {
-                return Err(HubError::invalid_manifest("此模组已通过内置模组库启用，请勿重复安装。"));
+                return Err(HubError::invalid_manifest(
+                    "此模组已通过内置模组库启用，请勿重复安装。",
+                ));
             }
         }
     }
 
     let mut unique = HashSet::new();
-    let owners = crate::dropped_mods::collect_active_target_owners(root, "")?;
+    let owners = crate::dropped_mods::collect_active_target_owners(root, &clean_id)?;
     let mut conflicts: Vec<(String, String)> = Vec::new();
-    let mut normalized_entries: Vec<(&StagedBundle, String, PathBuf, bool)> = Vec::with_capacity(staged.len());
+    let mut evidence = HashMap::new();
+    let mut normalized_entries: Vec<(&StagedBundle, String, PathBuf, bool)> =
+        Vec::with_capacity(staged.len());
 
     for entry in staged {
-        let (norm_target, target_abs) = validate_bundle_target(root, &entry.target_rel)?;
+        let (norm_target, target_abs) = validate_install_target(root, &entry.target_rel)?;
         let target_id = target_key(&norm_target);
+        let assets = published
+            .get(&target_id)
+            .map(|p| p.assets.as_slice())
+            .unwrap_or_default();
+        validate_active(active, &norm_target, assets)?;
+        if sha256_hex(&entry.bytes) != entry.expected_sha256 {
+            return Err(HubError::security_violation("暂存的模组字节校验失败。"));
+        }
         if !unique.insert(target_id.clone()) {
             return Err(HubError::invalid_manifest("模组内包含重复的目标路径。"));
         }
@@ -1572,6 +1779,10 @@ pub(crate) fn install_bundle_entries_with_meta(
             conflicts.push((norm_target, owner.clone()));
             continue;
         }
+        evidence.insert(
+            target_id,
+            inspect(root, active, &norm_target, &entry.bytes)?,
+        );
         let is_addr = is_addressables_target(&norm_target);
         normalized_entries.push((entry, norm_target, target_abs, is_addr));
     }
@@ -1580,19 +1791,52 @@ pub(crate) fn install_bundle_entries_with_meta(
         return Err(format_conflict_error(&conflicts, "安装"));
     }
     if normalized_entries.is_empty() {
-        return Err(HubError::invalid_manifest("所有目标资源均与其他已启用模组冲突，无剩余可安装文件。"));
+        return Err(HubError::invalid_manifest(
+            "所有目标资源均与其他已启用模组冲突，无剩余可安装文件。",
+        ));
     }
     let skipped_count = conflicts.len();
 
-    let mut targets_and_baselines: Vec<(PathBuf, String, bool)> = Vec::with_capacity(normalized_entries.len());
+    let mut targets_and_baselines: Vec<(PathBuf, String, bool)> =
+        Vec::with_capacity(normalized_entries.len());
 
+    let prior_targets: HashMap<_, _> = previous
+        .into_iter()
+        .filter(|r| r.phase != "disabled")
+        .flat_map(|r| &r.files)
+        .map(|file| (target_key(&file.target), file))
+        .collect();
     // Preflight every remaining file and verify checksums before mutating any game file.
-    for (entry, _norm_target, target_abs, is_addr) in &normalized_entries {
-        if sha256_hex(&entry.bytes) != entry.expected_sha256 {
-            return Err(HubError::security_violation("暂存的模组字节校验失败。"));
+    for (entry, norm_target, target_abs, is_addr) in &normalized_entries {
+        // When updating, validate the original file that restore will put back before
+        // uninstalling the previous version. Never replace an unrelated loose image.
+        let prior = prior_targets.get(&target_key(norm_target));
+        let image = norm_target.starts_with("modimg/");
+        let baseline_hash = if let Some(old) = prior {
+            old.baseline_sha256.clone()
+        } else if image && target_abs.exists() {
+            return Err(HubError::security_violation(
+                "静态立绘目录已有同名文件，已停止安装。",
+            ));
+        } else if target_abs.is_file() {
+            compute_file_sha256(target_abs)?
+        } else if image {
+            String::new()
+        } else {
+            return Err(HubError::invalid_manifest(
+                "游戏目标资产不存在，请先完成游戏资源更新。",
+            ));
+        };
+        if image {
+            mod_resources::ensure_image_available(root, norm_target)?;
         }
-        let baseline_hash = if target_abs.is_file() {
-            let current_hash = compute_file_sha256(target_abs)?;
+        if !image && baseline_hash.is_empty() {
+            return Err(HubError::invalid_manifest(
+                "缺少游戏原件，请先还原并完成热更新。",
+            ));
+        }
+        if !baseline_hash.is_empty() {
+            let current_hash = &baseline_hash;
             if !entry.expected_original_sha256.is_empty()
                 && !current_hash.eq_ignore_ascii_case(&entry.expected_original_sha256)
             {
@@ -1605,98 +1849,312 @@ pub(crate) fn install_bundle_entries_with_meta(
                     "检测到游戏目录已存在相同外部模组文件且缺少备份，请先还原原版文件后再用星枢安装。",
                 ));
             }
-            current_hash
-        } else if *is_addr {
-            // Uncached Addressables container (__data) can be safely created and cleaned up on restore.
-            String::new()
-        } else {
-            return Err(HubError::invalid_manifest(
-                "游戏目标资产文件不存在，当前游戏版本或渠道可能尚未适配。",
-            ));
-        };
+        }
         targets_and_baselines.push((target_abs.clone(), baseline_hash, *is_addr));
     }
 
-    let mut receipt_files = Vec::with_capacity(normalized_entries.len());
-    for (idx, ((target_abs, baseline_hash, _is_addr), (entry, norm_target, _, _))) in
-        targets_and_baselines.iter().zip(normalized_entries.iter()).enumerate()
+    active.ensure_current()?;
+    let mut plan = mod_resources::transaction::Plan::new(root, &receipt_path(root, &clean_id)?)?;
+    let mut files = Vec::new();
+    let mut retained = HashSet::new();
+    let disabled = previous.is_some_and(|r| r.phase == "disabled");
+    for (idx, ((target, baseline, _), (entry, rel, _, _))) in targets_and_baselines
+        .iter()
+        .zip(&normalized_entries)
+        .enumerate()
     {
-        if !baseline_hash.is_empty() {
-            let backup_dest = backup_file_path(root, &clean_id, idx)?;
-            let baseline_bytes = fs::read(target_abs).map_err(|e| HubError::storage_error(e.to_string()))?;
-            if sha256_hex(&baseline_bytes) != *baseline_hash {
-                return Err(HubError::security_violation("备份期间原游戏文件发生变化，已终止。"));
-            }
-            atomic_write(&backup_dest, &baseline_bytes)?;
-            if compute_file_sha256(&backup_dest)? != *baseline_hash {
-                return Err(HubError::security_violation("安装前备份校验失败。"));
-            }
+        let key = target_key(rel);
+        retained.insert(key.clone());
+        let prior = prior_targets.get(&key);
+        if !baseline.is_empty() {
+            let source = match prior {
+                Some(f) => backup_file_path(root, &clean_id, f.index)?,
+                None => target.clone(),
+            };
+            let original = mod_resources::read_verified(&source, baseline)?;
+            plan.put_cache(&backup_file_path(root, &clean_id, idx)?, &original)?;
         }
-        receipt_files.push(WorkshopReceiptFile {
+        plan.put_cache(&payload_file_path(root, &clean_id, idx)?, &entry.bytes)?;
+        if !disabled {
+            let before = prior
+                .map(|f| f.mod_sha256.as_str())
+                .unwrap_or(baseline.as_str());
+            plan.put(target, before, Some(&entry.bytes))?;
+        } else {
+            // A disabled update must leave the original in place, even on failure.
+            let bytes = if baseline.is_empty() {
+                None
+            } else {
+                Some(mod_resources::read_verified(target, baseline)?)
+            };
+            plan.put(target, baseline, bytes.as_deref())?;
+        }
+        let proof = evidence
+            .remove(&key)
+            .ok_or_else(|| HubError::invalid_manifest("缺少预检信息。"))?;
+        if proof.original.as_ref().is_some_and(|hash| hash != baseline) {
+            return Err(HubError::invalid_manifest("预检后原件发生变化。"));
+        }
+        files.push(WorkshopReceiptFile {
             index: idx,
-            target: norm_target.clone(),
+            target: rel.clone(),
+            published: published.get(&key).cloned(),
+            verified_keys: proof.keys,
+            resource_kind: proof.kind.into(),
+            catalog_fingerprint: active.fingerprint(),
+            channel: active.platform.clone(),
+            group: mod_resources::targets::id_of(rel)
+                .ok()
+                .and_then(|id| active.group_for_id(&id).map(str::to_owned)),
             mod_sha256: entry.expected_sha256.clone(),
-            baseline_sha256: baseline_hash.clone(),
+            baseline_sha256: baseline.clone(),
         });
     }
-
-    let mut receipt = WorkshopReceipt {
+    // Payload slots follow the new order, not the identity of a retired target.
+    // Only retire verified surplus slots from the last receipt. Keep original backups.
+    if let Some(old) = last_receipt.as_ref().filter(|r| r.install_kind == "bundle_mod") {
+        for (index, file) in old.files.iter().enumerate().skip(files.len()) {
+            if file.index == index {
+                let path = payload_file_path(root, &clean_id, index)?;
+                plan.retire_payload(&path, &file.mod_sha256)?;
+            }
+        }
+    }
+    // Targets dropped by the new version belong to the same transaction.
+    for (key, f) in prior_targets {
+        if retained.contains(&key) {
+            continue;
+        }
+        let (rel, path) = validate_install_target(root, &f.target)?;
+        if owners.contains_key(&key) {
+            return Err(HubError::invalid_manifest(
+                "旧模组资源已被占用，请先处理冲突。",
+            ));
+        }
+        let original = if f.baseline_sha256.is_empty() {
+            if !rel.starts_with("modimg/") && !is_addressables_target(&rel) {
+                return Err(HubError::invalid_manifest("缺少旧版备份。"));
+            }
+            None
+        } else {
+            Some(mod_resources::read_verified(
+                &backup_file_path(root, &clean_id, f.index)?,
+                &f.baseline_sha256,
+            )?)
+        };
+        plan.put(&path, &f.mod_sha256, original.as_deref())?;
+    }
+    let receipt = WorkshopReceipt {
         mod_id: clean_id,
-        name: mod_name.to_string(),
+        name: mod_name.to_owned(),
         version: version
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned),
+            .map(str::to_owned),
         install_kind: "bundle_mod".into(),
-        phase: "prepared".into(),
-        transaction_id: None,
+        phase: if disabled { "disabled" } else { "installed" }.into(),
+        transaction_id: Some(uuid::Uuid::new_v4().to_string()),
         downloaded_path: None,
-        files: receipt_files,
+        files,
         archive_sha256: archive_sha256
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|s| s.to_ascii_lowercase()),
+            .map(str::to_ascii_lowercase),
     };
-
     game_closed(game)?;
-    save_workshop_receipt(root, &receipt)?;
+    active.ensure_current()?;
+    plan.run(|| {
+        active.ensure_current()?;
+        game_closed(game)?;
+        save_workshop_receipt(root, &receipt)
+    })?;
+    Ok((receipt, skipped_count))
+}
 
-    let commit = (|| -> HubResult<()> {
-        for (idx, ((target_abs, baseline_hash, is_addr), (entry, _, _, _))) in
-            targets_and_baselines.iter().zip(normalized_entries.iter()).enumerate()
+fn check_mapping(active: &InstallCatalog, file: &WorkshopReceiptFile) -> HubResult<()> {
+    if active.catalog.is_none() && !file.catalog_fingerprint.is_empty() {
+        return Err(HubError::invalid_manifest(
+            "当前清单不可用，请完成游戏更新。",
+        ));
+    }
+    if !file.channel.is_empty() && active.platform != file.channel {
+        return Err(HubError::invalid_manifest("此安装记录属于另一游戏渠道。"));
+    }
+    if let Some(group) = &file.group {
+        if active.id_for_group(group).as_deref()
+            != Some(mod_resources::targets::id_of(&file.target)?.as_str())
         {
-            if let Ok(payload_dest) = payload_file_path(root, &receipt.mod_id, idx) {
-                let _ = atomic_write(&payload_dest, &entry.bytes);
-            }
-            if *is_addr && baseline_hash.is_empty() {
-                if let Some(parent_dir) = target_abs.parent() {
-                    let info_path = parent_dir.join("__info");
-                    if !info_path.exists() {
-                        let ts = chrono::Utc::now().timestamp().max(0);
-                        let _ = atomic_write(&info_path, format!("{ts}\n1\n{ts}\n").as_bytes());
-                    }
-                }
-            }
-            atomic_write(target_abs, &entry.bytes)?;
-            let post_hash = compute_file_sha256(target_abs)?;
-            if !post_hash.eq_ignore_ascii_case(&receipt.files[idx].mod_sha256) {
-                return Err(HubError::security_violation("写入后的模组文件哈希校验失败。"));
+            return Err(HubError::invalid_manifest(
+                "资源分组关联已变化，请重新适配。",
+            ));
+        }
+    }
+    let assets = file
+        .published
+        .as_ref()
+        .map(|p| p.assets.as_slice())
+        .unwrap_or_default();
+    validate_active(active, &file.target, assets)?;
+    if !file.verified_keys.is_empty() {
+        validate_active(active, &file.target, &file.verified_keys)?;
+    }
+    if !file.target.starts_with("modimg/") {
+        if file.baseline_sha256.is_empty() {
+            return Err(HubError::invalid_manifest(
+                "旧安装缺少可核验的原件，请先还原并完成热更新。",
+            ));
+        }
+        if !file.catalog_fingerprint.is_empty() && active.fingerprint() != file.catalog_fingerprint
+        {
+            let id = mod_resources::targets::id_of(&file.target)?;
+            if file.verified_keys.is_empty() && !assets.iter().any(|a| active.ids(a).contains(&id))
+            {
+                return Err(HubError::invalid_manifest(
+                    "清单已变化，旧资源缺少可重验的资源键，请重新适配。",
+                ));
             }
         }
-        receipt.phase = "installed".into();
-        save_workshop_receipt(root, &receipt)
-    })();
-
-    if let Err(err) = commit {
-        return match restore_bundle_receipt(root, &receipt) {
-            Ok(()) => Err(err),
-            Err(rollback_err) => Err(HubError::storage_error(format!(
-                "{err}；自动回滚未完成：{rollback_err}。已保留备份，请重试还原。"
-            ))),
-        };
     }
+    Ok(())
+}
 
-    Ok((receipt, skipped_count))
+fn review_installed(
+    root: &Path,
+    receipt: &WorkshopReceipt,
+    active: &HubResult<InstallCatalog>,
+) -> HubResult<()> {
+    let active = active
+        .as_ref()
+        .map_err(|e| HubError::invalid_manifest(e.message.clone()))?;
+    let disabled = receipt.phase == "disabled";
+    if receipt.phase == "prepared" {
+        return Err(HubError::invalid_manifest("上次安装未完成，请先还原。"));
+    }
+    let mut verified_module = false;
+    for f in &receipt.files {
+        let (rel, path) = validate_install_target(root, &f.target)?;
+        check_mapping(active, f)?;
+        if disabled {
+            let payload = payload_file_path(root, &receipt.mod_id, f.index)?;
+            if !payload.is_file()
+                || !compute_file_sha256(&payload)?.eq_ignore_ascii_case(&f.mod_sha256)
+            {
+                return Err(HubError::invalid_manifest(
+                    "模组缓存缺失或已改变，请重新安装。",
+                ));
+            }
+        }
+        let current = if path.is_file() {
+            compute_file_sha256(&path)?
+        } else {
+            String::new()
+        };
+        let expected = if disabled {
+            &f.baseline_sha256
+        } else {
+            &f.mod_sha256
+        };
+        if !current.eq_ignore_ascii_case(expected) {
+            return Err(HubError::invalid_manifest(
+                "资源已更新、缺失或被其他模组修改，请先核对安装状态。",
+            ));
+        }
+        if rel.starts_with("modimg/") {
+            if !disabled {
+                if verified_module {
+                    mod_resources::ensure_image_available(root, &rel)?;
+                } else {
+                    mod_resources::image_readiness(root, &rel)?;
+                    verified_module = true;
+                }
+            }
+        } else if f.catalog_fingerprint.is_empty() || f.catalog_fingerprint != active.fingerprint()
+        {
+            let payload = payload_file_path(root, &receipt.mod_id, f.index)?;
+            let raw = mod_resources::read_verified(
+                if disabled { &payload } else { &path },
+                &f.mod_sha256,
+            )?;
+            mod_resources::targets::validate_payload(root, active, &rel, &raw)?;
+        }
+    }
+    Ok(())
+}
+
+fn switch_bundle_files(
+    game: &GameInstallation,
+    root: &Path,
+    receipt: &WorkshopReceipt,
+    enabled: bool,
+) -> HubResult<()> {
+    let active = enabled
+        .then(|| InstallCatalog::load(Some(game), root))
+        .transpose()?;
+    let files = receipt
+        .files
+        .iter()
+        .map(|file| {
+            let (relative, target) = validate_install_target(root, &file.target)?;
+            let image = relative.starts_with("modimg/");
+            if (image && !file.baseline_sha256.is_empty())
+                || (!image && !is_addressables_target(&relative) && file.baseline_sha256.is_empty())
+            {
+                return Err(HubError::security_violation(
+                    "资源收据备份标识无效，停止切换。",
+                ));
+            }
+            let payload = payload_file_path(root, &receipt.mod_id, file.index)?;
+            if let Some(active) = &active {
+                check_mapping(active, file)?;
+                if !image {
+                    let raw = mod_resources::read_verified(&payload, &file.mod_sha256)?;
+                    mod_resources::targets::validate_payload(root, active, &relative, &raw)?;
+                }
+            }
+            Ok(SwitchFile {
+                target,
+                baseline: backup_file_path(root, &receipt.mod_id, file.index)?,
+                payload,
+                baseline_sha256: file.baseline_sha256.clone(),
+                mod_sha256: file.mod_sha256.clone(),
+            })
+        })
+        .collect::<HubResult<Vec<_>>>()?;
+    if let Some(active) = &active {
+        active.ensure_current()?;
+    }
+    let mut updated = receipt.clone();
+    updated.phase = if enabled { "installed" } else { "disabled" }.into();
+    mod_resources::transaction::switch(
+        root,
+        &receipt_path(root, &receipt.mod_id)?,
+        &files,
+        enabled,
+        || {
+            if let Some(active) = &active {
+                active.ensure_current()?;
+            }
+            game_closed(game)?;
+            save_workshop_receipt(root, &updated)
+        },
+    )
+}
+
+fn verify_disabled_targets(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()> {
+    for f in &receipt.files {
+        let (_, path) = validate_install_target(root, &f.target)?;
+        if f.mod_sha256 != f.baseline_sha256
+            && path
+                .try_exists()
+                .map_err(|e| HubError::storage_error(e.to_string()))?
+            && compute_file_sha256(&path)?.eq_ignore_ascii_case(&f.mod_sha256)
+        {
+            return Err(HubError::security_violation(
+                "停用记录与实际资源不一致，请核对文件归属。已保留文件、收据和备份。",
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn restore_bundle_receipt(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()> {
@@ -1707,17 +2165,29 @@ pub(crate) fn restore_bundle_receipt(root: &Path, receipt: &WorkshopReceipt) -> 
         return Err(HubError::storage_error("没有可还原的文件记录。"));
     }
 
+    if receipt.phase == "disabled" {
+        verify_disabled_targets(root, receipt)?;
+        let mut updated = receipt.clone();
+        updated.phase = "restored".into();
+        return save_workshop_receipt(root, &updated);
+    }
+
     // Verify all backups and current target states before restoring any file.
     for f in &receipt.files {
-        let (norm_target, target_abs) = validate_bundle_target(root, &f.target)?;
+        let (norm_target, target_abs) = validate_install_target(root, &f.target)?;
+        if norm_target.starts_with("modimg/") && !f.baseline_sha256.is_empty() {
+            return Err(HubError::security_violation("静态立绘收据异常，停止还原。"));
+        }
         let current_hash = if target_abs.is_file() {
             compute_file_sha256(&target_abs)?
         } else {
             String::new()
         };
         if f.baseline_sha256.is_empty() {
-            if !is_addressables_target(&norm_target) {
-                return Err(HubError::storage_error("安装前备份校验标识缺失，无法还原。"));
+            if !is_addressables_target(&norm_target) && !norm_target.starts_with("modimg/") {
+                return Err(HubError::storage_error(
+                    "安装前备份校验标识缺失，无法还原。",
+                ));
             }
             if !current_hash.is_empty() && !current_hash.eq_ignore_ascii_case(&f.mod_sha256) {
                 return Err(HubError::security_violation(
@@ -1731,7 +2201,9 @@ pub(crate) fn restore_bundle_receipt(root: &Path, receipt: &WorkshopReceipt) -> 
             return Err(HubError::storage_error("安装前备份文件缺失，无法还原。"));
         }
         if !compute_file_sha256(&backup_abs)?.eq_ignore_ascii_case(&f.baseline_sha256) {
-            return Err(HubError::security_violation("安装前备份文件校验失败，停止还原。"));
+            return Err(HubError::security_violation(
+                "安装前备份文件校验失败，停止还原。",
+            ));
         }
         if !current_hash.eq_ignore_ascii_case(&f.mod_sha256)
             && !current_hash.eq_ignore_ascii_case(&f.baseline_sha256)
@@ -1742,28 +2214,30 @@ pub(crate) fn restore_bundle_receipt(root: &Path, receipt: &WorkshopReceipt) -> 
         }
     }
 
-    for f in &receipt.files {
-        let (_, target_abs) = validate_bundle_target(root, &f.target)?;
-        if f.baseline_sha256.is_empty() {
-            if target_abs.is_file() {
-                fs::remove_file(&target_abs).map_err(|e| HubError::storage_error(e.to_string()))?;
+    let files = receipt
+        .files
+        .iter()
+        .map(|f| {
+            let (_, target) = validate_install_target(root, &f.target)?;
+            if receipt.phase == "prepared" && f.baseline_sha256.is_empty() && target.exists() {
+                return Err(HubError::security_violation(
+                    "旧安装记录无法证明新建文件的归属，已保留文件。",
+                ));
             }
-            continue;
-        }
-        let backup_abs = backup_file_path(root, &receipt.mod_id, f.index)?;
-        let baseline_bytes = fs::read(&backup_abs).map_err(|e| HubError::storage_error(e.to_string()))?;
-        if !sha256_hex(&baseline_bytes).eq_ignore_ascii_case(&f.baseline_sha256) {
-            return Err(HubError::security_violation("读取备份时校验不一致，停止还原。"));
-        }
-        atomic_write(&target_abs, &baseline_bytes)?;
-        if !compute_file_sha256(&target_abs)?.eq_ignore_ascii_case(&f.baseline_sha256) {
-            return Err(HubError::security_violation("还原后的文件校验失败，保留收据以便重试。"));
-        }
-    }
-
+            Ok(SwitchFile {
+                target,
+                baseline: backup_file_path(root, &receipt.mod_id, f.index)?,
+                payload: payload_file_path(root, &receipt.mod_id, f.index)?,
+                baseline_sha256: f.baseline_sha256.clone(),
+                mod_sha256: f.mod_sha256.clone(),
+            })
+        })
+        .collect::<HubResult<Vec<_>>>()?;
     let mut updated = receipt.clone();
     updated.phase = "restored".into();
-    save_workshop_receipt(root, &updated)
+    mod_resources::transaction::restore(root, &receipt_path(root, &receipt.mod_id)?, &files, || {
+        save_workshop_receipt(root, &updated)
+    })
 }
 
 #[tauri::command]
@@ -1779,23 +2253,77 @@ pub async fn workshop_list_local_state(
         let root = game_root(&game)?;
         recover_interrupted_plugins(&root, &game)?;
         let mut states = Vec::new();
+        let active = InstallCatalog::load(Some(&game), &root);
         let receipts = confined(&root, ".xingshu-mods/workshop-receipts")?;
         if receipts.is_dir() {
-            for entry in fs::read_dir(&receipts).map_err(|e| HubError::storage_error(e.to_string()))?.flatten() {
+            for entry in fs::read_dir(&receipts)
+                .map_err(|e| HubError::storage_error(e.to_string()))?
+                .flatten()
+            {
                 let path = entry.path();
-                if path.extension().and_then(|ext| ext.to_str()) != Some("json") { continue; }
+                if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                    continue;
+                }
                 if let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) {
                     if let Ok(Some(receipt)) = read_workshop_receipt(&root, id) {
-                        if let Ok(state) = local_state(&root, receipt) {
+                        if receipt.phase == "restored" {
+                            continue;
+                        }
+                        let mut review = if receipt.install_kind == "bundle_mod" {
+                            review_installed(&root, &receipt, &active)
+                        } else {
+                            Ok(())
+                        };
+                        if let Ok(mut state) = local_state(&root, receipt) {
+                            if let Some(id) = &state.linked_drop_id {
+                                review = crate::dropped_mods::check_managed_drop(&game, &root, id);
+                            }
+                            if let Err(e) = review {
+                                state.needs_adaptation = true;
+                                state.adaptation_reason = Some(e.message);
+                            }
                             states.push(state);
                         }
                     }
                 }
             }
         }
-        states.extend(crate::external_mods::list_managed_library(&root)?);
+        states.extend(crate::external_mods::list_managed_library(&root, &game)?);
         Ok(states)
-    }).await.map_err(|e| HubError::storage_error(e.to_string()))?
+    })
+    .await
+    .map_err(|e| HubError::storage_error(e.to_string()))?
+}
+
+fn archive_baseline(
+    root: &Path,
+    path: &Path,
+    existing: &WorkshopReceipt,
+    replace: bool,
+) -> HubResult<String> {
+    if existing.install_kind != "external_archive" || existing.phase != "downloaded" || !replace {
+        return Err(HubError::invalid_manifest(
+            "模组类型已变化或已有安装记录，请先还原旧版。",
+        ));
+    }
+    let sha = existing
+        .archive_sha256
+        .as_deref()
+        .filter(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit()))
+        .ok_or_else(|| HubError::invalid_manifest("旧版缺少包摘要，请先核对下载文件。"))?;
+    if crate::dropped_mods::workshop_drop(root, path, sha)?.is_some() {
+        return Err(HubError::invalid_manifest(
+            "旧版压缩包仍关联已安装或停用的资源，请先还原后再更新。",
+        ));
+    }
+    if path
+        .try_exists()
+        .map_err(|e| HubError::storage_error(e.to_string()))?
+    {
+        Ok(sha.to_owned())
+    } else {
+        Ok(String::new())
+    }
 }
 
 fn downloaded_archive_path(root: &Path, id: &str) -> HubResult<PathBuf> {
@@ -1813,10 +2341,13 @@ fn local_state(root: &Path, receipt: WorkshopReceipt) -> HubResult<WorkshopLocal
     let mut downloaded_path = None;
     if receipt.install_kind == "external_archive" && phase == "downloaded" {
         let path = downloaded_archive_path(root, &receipt.mod_id)?;
-        let id = crate::dropped_mods::derive_mod_id(&path);
-        if let Some(drop) = crate::dropped_mods::managed_drop(root, &id)? {
+        if let Some(drop) = crate::dropped_mods::workshop_drop(
+            root,
+            &path,
+            receipt.archive_sha256.as_deref().unwrap_or_default(),
+        )? {
             phase = drop.phase;
-            linked_drop_id = Some(id);
+            linked_drop_id = Some(drop.mod_id);
         }
         if path.is_file() {
             downloaded_path = Some(path.display().to_string());
@@ -1825,7 +2356,10 @@ fn local_state(root: &Path, receipt: WorkshopReceipt) -> HubResult<WorkshopLocal
     let installed_file_hashes: HashMap<String, String> = receipt
         .files
         .into_iter()
-        .map(|f| (f.target, f.mod_sha256))
+        .map(|f| match f.published {
+            Some(original) => (original.target, original.sha256),
+            None => (f.target, f.mod_sha256),
+        })
         .collect();
     Ok(WorkshopLocalItemState {
         mod_id: receipt.mod_id,
@@ -1833,13 +2367,18 @@ fn local_state(root: &Path, receipt: WorkshopReceipt) -> HubResult<WorkshopLocal
         install_kind: receipt.install_kind,
         source: "workshop".into(),
         linked_drop_id,
-        can_restore: matches!(phase.as_str(), "installed" | "prepared" | "disabled" | "downloaded"),
+        can_restore: matches!(
+            phase.as_str(),
+            "installed" | "prepared" | "disabled" | "downloaded"
+        ),
         phase,
         transaction_id: receipt.transaction_id,
         downloaded_path,
         installed_version: receipt.version,
         installed_sha256: receipt.archive_sha256,
         installed_file_hashes,
+        needs_adaptation: false,
+        adaptation_reason: None,
     })
 }
 
@@ -1897,17 +2436,34 @@ async fn run_workshop_download_and_install(
             return Err(HubError::security_violation("工坊资源数量或总大小超过限制。"));
         }
 
+        let catalog_root = root.clone();
+        let catalog_game = game.clone();
+        let manifest = published.files;
+        let (active, resolved) = tokio::task::spawn_blocking(move || {
+            let mut targets = ResourceTargets::load(Some(&catalog_game), &catalog_root)?;
+            let mut resolved = Vec::with_capacity(manifest.len());
+            for file in manifest {
+                let relative = targets.resolve(&catalog_root, &file.target, &file.assets, None)?;
+                validate_install_target(&catalog_root, &relative)?;
+                resolved.push((file, relative));
+            }
+            targets.active.ensure_current()?;
+            Ok::<_, HubError>((targets.active, resolved))
+        }).await.map_err(|e| HubError::storage_error(e.to_string()))??;
+
         // Preflight active target owners before downloading large payloads.
         // When updating in place (`replace_existing`), exclude targets owned by this mod itself.
         let exclude_owner = if request.replace_existing { mod_id } else { "" };
         let owners = crate::dropped_mods::collect_active_target_owners(&root, exclude_owner)?;
         let mut preflight_conflicts: Vec<(String, String)> = Vec::new();
-        let mut downloadable: Vec<(&WorkshopDownloadFile, String)> = Vec::with_capacity(published.files.len());
-        let mut unique_targets = HashSet::new();
-        for f in &published.files {
-            let (norm_target, _) = validate_bundle_target(&root, &f.target)?;
+        let mut downloadable = Vec::with_capacity(resolved.len());
+        let mut sources = HashMap::new();
+        let mut declared = HashSet::new();
+        for (f, norm_target) in resolved {
             let key = target_key(&norm_target);
-            if !unique_targets.insert(key.clone()) {
+            if !declared.insert(target_key(f.target.trim())) || sources.insert(key.clone(), PublishedResource {
+                target: f.target.clone(), sha256: f.sha256.to_ascii_lowercase(), assets: f.assets.clone(),
+            }).is_some() {
                 return Err(HubError::invalid_manifest("工坊模组清单包含重复的目标路径。"));
             }
             if let Some(owner) = owners.get(&key) {
@@ -2108,7 +2664,7 @@ async fn run_workshop_download_and_install(
             }
         }
 
-        let staged: Vec<StagedBundle> = results
+        let mut staged: Vec<StagedBundle> = results
             .into_iter()
             .map(|entry| entry.ok_or_else(|| HubError::storage_error("模组下载结果不完整。")))
             .collect::<HubResult<Vec<_>>>()?;
@@ -2136,7 +2692,22 @@ async fn run_workshop_download_and_install(
         let replace_existing = request.replace_existing;
         let (receipt, skipped_in_install) = tokio::task::spawn_blocking(move || {
             let _lock = operation_lock(&root)?;
-            install_bundle_entries_with_meta(
+            for entry in &mut staged{
+                let source=sources.get(&target_key(&entry.target_rel)).ok_or_else(||HubError::invalid_manifest("缺少发布目标。"))?;
+                if !source.sha256.eq_ignore_ascii_case(&sha256_hex(&entry.bytes)){
+                    return Err(HubError::security_violation("迁移前发布文件校验失败。"))
+                }
+                let id=mod_resources::targets::id_of(&source.target.replace('\\',"/"))?;
+                mod_resources::transfer::validate_source(&active,&id,&entry.expected_original_sha256,&source.assets)?;
+                if let Some((rel,bytes))=mod_resources::transfer::migrate(&root,&active,&id,&entry.bytes)?{
+                    if rel!=entry.target_rel{return Err(HubError::invalid_manifest("迁移期间目标发生变化。"))}
+                    entry.expected_original_sha256=mod_resources::transfer::original(&active,&id)?.ok_or_else(||HubError::invalid_manifest("缺少目标原件摘要。"))?;
+                    entry.expected_sha256=sha256_hex(&bytes);
+                    entry.bytes=bytes;
+                }
+            }
+            prepare_images(&mut staged)?;
+            install_resolved(
                 &game,
                 &root,
                 &mod_id_owned,
@@ -2146,6 +2717,7 @@ async fn run_workshop_download_and_install(
                 &staged,
                 skip_conflicts,
                 replace_existing,
+                &active, &sources,
             )
         })
         .await
@@ -2156,7 +2728,7 @@ async fn run_workshop_download_and_install(
         return Ok(WorkshopInstallResult {
             mod_id: receipt.mod_id,
             phase: receipt.phase,
-            message: if total_skipped > 0 {
+            message: install_message(&receipt.files, if total_skipped > 0 {
                 format!(
                     "已跳过 {total_skipped} 个冲突文件，完成剩余 {installed_count} 个资源的 SHA-256 核验与{}。",
                     if replace_existing { "更新" } else { "安装" }
@@ -2165,7 +2737,7 @@ async fn run_workshop_download_and_install(
                 "已更新至最新模组版本，并通过 SHA-256 核验与原版资产备份。".into()
             } else {
                 "已下载并通过 SHA-256 核验、原子备份原版资产后完成安装。".into()
-            },
+            }),
             downloaded_path: None,
             transaction_id: None,
         });
@@ -2227,8 +2799,8 @@ async fn run_workshop_download_and_install(
             plugin_transaction::recover(&root)?;
             if let Some(existing) = read_workshop_receipt(&root, &mod_id_owned)? {
                 if existing.phase != "restored" {
-                    if existing.install_kind == "plugin_mod" {
-                        return Err(HubError::invalid_manifest("模组类型已变更，请先卸载旧版插件。"));
+                    if existing.install_kind != "xspkg" {
+                        return Err(HubError::invalid_manifest("模组类型已变更，请先还原旧版。"));
                     }
                     if !replace_existing {
                         return Err(HubError::invalid_manifest("此模组已有安装记录，请使用开关。"));
@@ -2299,8 +2871,11 @@ async fn run_workshop_download_and_install(
         let (receipt, skipped_count) = tokio::task::spawn_blocking(move || {
             let _lock = operation_lock(&root_for_zip)?;
             let archive_sha = sha256_hex(&archive_bytes);
-            let staged = extract_bundle_entries_from_zip(&root_for_zip, &archive_bytes)?;
-            install_bundle_entries_with_meta(
+            let mut targets = ResourceTargets::load(Some(&game), &root_for_zip)?;
+            let mut sources=HashMap::new();
+            let mut staged = extract_bundle_entries_with_catalog(&root_for_zip, &archive_bytes, &mut targets,&mut sources)?;
+            prepare_images(&mut staged)?;
+            install_resolved(
                 &game,
                 &root_for_zip,
                 &mod_id_owned,
@@ -2310,6 +2885,7 @@ async fn run_workshop_download_and_install(
                 &staged,
                 skip_conflicts,
                 replace_existing,
+                &targets.active,&sources,
             )
         })
         .await
@@ -2319,7 +2895,7 @@ async fn run_workshop_download_and_install(
         return Ok(WorkshopInstallResult {
             mod_id: receipt.mod_id,
             phase: receipt.phase,
-            message: if skipped_count > 0 {
+            message: install_message(&receipt.files, if skipped_count > 0 {
                 format!(
                     "已跳过 {skipped_count} 个冲突文件，备份原版并{}其余 {installed_count} 个资源。",
                     if replace_existing { "更新" } else { "安装" }
@@ -2328,7 +2904,7 @@ async fn run_workshop_download_and_install(
                 "已解析新版 Bundle 资源包并完成安全替换更新。".into()
             } else {
                 "已解析 Bundle 资源包、备份原版文件并完成安装。".into()
-            },
+            }),
             downloaded_path: None,
             transaction_id: None,
         });
@@ -2402,15 +2978,12 @@ async fn run_workshop_download_and_install(
     game_closed(&game)?;
     plugin_transaction::recover(&root)?;
     let zip_path = downloaded_archive_path(&root, mod_id)?;
-    if let Some(existing) = read_workshop_receipt(&root, mod_id)?.filter(|r| r.phase != "restored") {
-        if existing.install_kind == "plugin_mod" {
-            return Err(HubError::invalid_manifest("模组类型已变更，请先卸载旧版插件。"));
-        }
-        if !replace_existing {
-            return Err(HubError::invalid_manifest("模组已缓存，请从已安装 Mod 管理。"));
-        }
+    let mut before=String::new();
+    if let Some(existing)=read_workshop_receipt(&root,mod_id)?.filter(|r|r.phase!="restored"){
+        before=archive_baseline(&root,&zip_path,&existing,replace_existing)?;
     }
-    atomic_write(&zip_path, &archive_bytes)?;
+    let mut plan=mod_resources::transaction::Plan::new(&root,&receipt_path(&root,mod_id)?)?;
+    plan.put(&zip_path,&before,Some(&archive_bytes))?;
     let receipt = WorkshopReceipt {
         mod_id: mod_id.to_string(),
         name: published.name,
@@ -2422,7 +2995,7 @@ async fn run_workshop_download_and_install(
         files: Vec::new(),
         archive_sha256: Some(sha256_hex(&archive_bytes)),
     };
-    save_workshop_receipt(&root, &receipt)?;
+    plan.run(||save_workshop_receipt(&root,&receipt))?;
 
     Ok(WorkshopInstallResult {
         mod_id: receipt.mod_id,
@@ -2457,39 +3030,64 @@ pub async fn workshop_restore_mod(
         game_closed(&game)?;
         plugin_transaction::recover(&root)?;
         let receipt = read_workshop_receipt(&root, &clean_id)?;
-        if clean_id.starts_with("local.") && receipt.as_ref().is_none_or(|receipt| receipt.phase == "restored") {
+        if clean_id.starts_with("local.")
+            && receipt
+                .as_ref()
+                .is_none_or(|receipt| receipt.phase == "restored")
+        {
             crate::external_mods::restore_item_by_id(&root, &clean_id)?;
             return Ok("已还原本地模组库条目。".into());
         }
-        let mut receipt = receipt.ok_or_else(|| HubError::storage_error("未找到此模组的安装记录。"))?;
+        let mut receipt =
+            receipt.ok_or_else(|| HubError::storage_error("未找到此模组的安装记录。"))?;
         match (receipt.install_kind.as_str(), receipt.phase.as_str()) {
             (_, "restored") => return Ok("模组已移除。".into()),
             ("plugin_mod", "installed" | "prepared" | "disabled") => {
                 plugin_transaction::uninstall(&root, &receipt)?;
                 return Ok("已移除插件及其离线缓存。".into());
-            },
-            (_, "disabled") => {},
+            }
+            ("bundle_mod", "disabled") => {
+                restore_bundle_receipt(&root, &receipt)?;
+                return Ok("已移除停用的资源模组。".into());
+            }
+            (_, "disabled") => {}
             ("external_archive", "downloaded") => {
                 let path = downloaded_archive_path(&root, &clean_id)?;
-                let drop_id = crate::dropped_mods::derive_mod_id(&path);
-                if crate::dropped_mods::managed_drop(&root, &drop_id)?.is_some() {
-                    crate::dropped_mods::restore_dropped_in_locked_root(&game, &root, &drop_id, Some(service))?;
+                let sha = receipt.archive_sha256.as_deref().unwrap_or_default();
+                if path
+                    .try_exists()
+                    .map_err(|e| HubError::storage_error(e.to_string()))?
+                    && !compute_file_sha256(&path)?.eq_ignore_ascii_case(sha)
+                {
+                    return Err(HubError::security_violation(
+                        "下载文件已改变，无法确认归属，已保留文件。",
+                    ));
+                }
+                if let Some(drop) = crate::dropped_mods::workshop_drop(&root, &path, sha)? {
+                    crate::dropped_mods::restore_dropped_in_locked_root(
+                        &game,
+                        &root,
+                        &drop.mod_id,
+                        Some(service),
+                    )?;
                 }
                 match fs::remove_file(path) {
-                    Ok(()) => {},
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                     Err(e) => return Err(HubError::storage_error(e.to_string())),
                 }
-            },
+            }
             ("xspkg", "installed" | "prepared") => {
-                let tx = receipt.transaction_id.as_deref()
+                let tx = receipt
+                    .transaction_id
+                    .as_deref()
                     .ok_or_else(|| HubError::storage_error("缺少模组安装事务标识。"))?;
                 service.rollback_mod_transaction(tx, &game.id)?;
-            },
+            }
             ("bundle_mod", "installed" | "prepared") => {
                 restore_bundle_receipt(&root, &receipt)?;
                 return Ok("已还原安装前备份文件。".into());
-            },
+            }
             _ => return Err(HubError::invalid_manifest("此模组没有可移除的安装记录。")),
         }
         receipt.phase = "restored".into();
@@ -2516,30 +3114,60 @@ pub async fn workshop_toggle_mod(
         game_closed(&game)?;
         plugin_transaction::recover(&root)?;
         let receipt = read_workshop_receipt(&root, &clean_id)?;
-        if clean_id.starts_with("local.") && receipt.as_ref().is_none_or(|receipt| receipt.phase == "restored") {
+        if clean_id.starts_with("local.")
+            && receipt
+                .as_ref()
+                .is_none_or(|receipt| receipt.phase == "restored")
+        {
             return crate::external_mods::toggle_managed_library(&game, &root, &clean_id, enabled);
         }
-        let mut receipt = receipt.ok_or_else(|| HubError::storage_error("未找到此模组的安装记录。"))?;
+        let mut receipt =
+            receipt.ok_or_else(|| HubError::storage_error("未找到此模组的安装记录。"))?;
 
         if receipt.install_kind == "external_archive" && receipt.phase == "downloaded" {
             let path = downloaded_archive_path(&root, &clean_id)?;
-            let drop_id = crate::dropped_mods::derive_mod_id(&path);
-            if crate::dropped_mods::managed_drop(&root, &drop_id)?.is_some() {
-                crate::dropped_mods::toggle_dropped_in_locked_root(&game, &root, &drop_id, enabled, service)?;
+            let sha = receipt
+                .archive_sha256
+                .as_deref()
+                .ok_or_else(|| HubError::invalid_manifest("旧下载记录缺少包摘要，请重新下载。"))?;
+            if let Some(drop) = crate::dropped_mods::workshop_drop(&root, &path, sha)? {
+                crate::dropped_mods::toggle_dropped_in_locked_root(
+                    &game,
+                    &root,
+                    &drop.mod_id,
+                    enabled,
+                    service,
+                )?;
             } else if enabled {
                 let bytes = read_local_archive(&path, MAX_ARCHIVE_BYTES as u64)?;
-                if receipt.archive_sha256.as_ref().is_some_and(|expected| {
-                    !sha256_hex(&bytes).eq_ignore_ascii_case(expected)
-                }) {
-                    return Err(HubError::security_violation("下载模组包校验失败，请移除后重新下载。"));
+                if receipt
+                    .archive_sha256
+                    .as_ref()
+                    .is_some_and(|expected| !sha256_hex(&bytes).eq_ignore_ascii_case(expected))
+                {
+                    return Err(HubError::security_violation(
+                        "下载模组包校验失败，请移除后重新下载。",
+                    ));
                 }
                 if crate::dropped_mods::is_xspkg_archive(&path)? {
                     validate_community_package(&path)?;
                 }
-                let backups = crate::storage::repositories::backup_repository::BackupRepository::new(center.db.clone());
-                crate::dropped_mods::install_dropped_in_locked_root(
-                    &game, &root, &path, false, Some(service), Some(&backups),
+                let backups =
+                    crate::storage::repositories::backup_repository::BackupRepository::new(
+                        center.db.clone(),
+                    );
+                let installed = crate::dropped_mods::install_dropped_in_locked_root(
+                    &game,
+                    &root,
+                    &path,
+                    false,
+                    Some(service),
+                    Some(&backups),
+                    sha,
                 )?;
+                if installed.phase != "installed" {
+                    return Err(HubError::transaction_error(installed.message));
+                }
             }
             return local_state(&root, receipt);
         }
@@ -2558,7 +3186,11 @@ pub async fn workshop_toggle_mod(
         match receipt.install_kind.as_str() {
             "xspkg" => {
                 let cache = xspkg_payload_path(&root, &clean_id)?;
-                validate_cached_package(&cache, receipt.archive_sha256.as_deref(), MAX_ARCHIVE_BYTES as u64)?;
+                validate_cached_package(
+                    &cache,
+                    receipt.archive_sha256.as_deref(),
+                    MAX_ARCHIVE_BYTES as u64,
+                )?;
                 if enabled {
                     validate_community_package(&cache)?;
                     let tx = service.install_mod_package_in_locked_root(&cache, &game)?;
@@ -2567,14 +3199,17 @@ pub async fn workshop_toggle_mod(
                     }
                     receipt.transaction_id = Some(tx.id);
                 } else {
-                    let tx = receipt.transaction_id.as_deref()
+                    let tx = receipt
+                        .transaction_id
+                        .as_deref()
                         .ok_or_else(|| HubError::storage_error("缺少模组安装事务标识。"))?;
                     service.rollback_mod_transaction(tx, &game.id)?;
                 }
-            },
+            }
             "bundle_mod" => {
                 if enabled {
-                    let owners = crate::dropped_mods::collect_active_target_owners(&root, &clean_id)?;
+                    let owners =
+                        crate::dropped_mods::collect_active_target_owners(&root, &clean_id)?;
                     let conflicts: Vec<(String, String)> = receipt
                         .files
                         .iter()
@@ -2588,18 +3223,10 @@ pub async fn workshop_toggle_mod(
                         return Err(format_conflict_error(&conflicts, "启用"));
                     }
                 }
-                let files = receipt.files.iter().map(|file| {
-                    let (_, target) = validate_bundle_target(&root, &file.target)?;
-                    Ok(SwitchFile {
-                        target,
-                        baseline: backup_file_path(&root, &clean_id, file.index)?,
-                        payload: payload_file_path(&root, &clean_id, file.index)?,
-                        baseline_sha256: file.baseline_sha256.clone(),
-                        mod_sha256: file.mod_sha256.clone(),
-                    })
-                }).collect::<HubResult<Vec<_>>>()?;
-                mod_resources::set_enabled(&files, enabled)?;
-            },
+                switch_bundle_files(&game, &root, &receipt, enabled)?;
+                receipt.phase = phase.into();
+                return local_state(&root, receipt);
+            }
             _ => return Err(HubError::invalid_manifest("此模组类型不支持启停。")),
         }
         receipt.phase = phase.into();
@@ -2624,7 +3251,7 @@ mod tests {
         assert!(validate_bundle_target(dir.path(), "../../etc/passwd").is_err());
     }
 
-    fn fixture_game(root: &Path) -> (GameInstallation, String, Vec<u8>, Vec<u8>) {
+    pub(super) fn fixture_game(root: &Path) -> (GameInstallation, String, Vec<u8>, Vec<u8>) {
         let exe = root.join("AstralParty_CN.exe");
         fs::write(&exe, b"exe").unwrap();
         fs::write(root.join("GameAssembly.dll"), b"dll").unwrap();
@@ -2650,6 +3277,78 @@ mod tests {
             updated_at: chrono::Utc::now(),
         };
         (game, rel.into(), orig, modded)
+    }
+
+    #[test]
+    fn taptap_rejects_unverified_shared_executable_before_writing() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let (mut game, published, _, _) = fixture_game(root);
+        let actual = published.replace("AstralParty_CN_Data", "吉星派对_Data");
+        let exe = root.join("吉星派对.exe");
+        fs::write(&exe, b"tap").unwrap();
+        game.platform = "TAPTAP".into();
+        game.executable_path = Some(exe.display().to_string());
+        fs::create_dir_all(root.join(&actual).parent().unwrap()).unwrap();
+        fs::write(root.join(&actual), b"tap-original").unwrap();
+        assert!(ResourceTargets::load(Some(&game),root).is_err());
+        assert_eq!(fs::read(root.join(&actual)).unwrap(),b"tap-original");
+        assert_eq!(fs::read(root.join(&published)).unwrap(),b"original-bundle-content");
+    }
+
+    #[test]
+    fn hot_texture_installs_loose_with_separate_published_hash_and_pinned_restore() {
+        use crate::dropped_mods::tests::{build_min_unityfs_bundle, make_texture2d_obj_rgba32};
+        use crate::game_art::tests::build_catalog_json;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let (game, rel, orig, _) = fixture_game(root);
+        let key = "UT_Item_Hero_304";
+        let live = "22222222222222222222222222222222.bundle";
+        let path = root.join("AstralParty_CN_Data/StreamingAssets/aa/catalog.json");
+        fs::write(&path, build_catalog_json(&[(key, false, &[live])])).unwrap();
+        let mut targets = ResourceTargets::load(Some(&game), root).unwrap();
+        let assets = vec![key.to_owned()];
+        let target = targets.resolve(root, &rel, &assets, None).unwrap();
+        assert_eq!(target, "modimg/UT_Item_Hero_304.png");
+        let raw = build_min_unityfs_bundle("CAB-tex", vec![28],
+            vec![(1, 0, make_texture2d_obj_rgba32(key, 2, 2, &[32; 16]))]);
+        let raw_hash = sha256_hex(&raw);
+        let sources = HashMap::from([(target_key(&target), PublishedResource {
+            target: rel.clone(), sha256: raw_hash.clone(), assets,
+        })]);
+        let mut entries = [StagedBundle {
+            target_rel: target.clone(), expected_sha256: "wrong".into(),
+            expected_original_sha256: sha256_hex(&orig), bytes: raw,
+        }];
+        assert!(prepare_images(&mut entries).is_err());
+        entries[0].expected_sha256 = raw_hash.clone();
+        prepare_images(&mut entries).unwrap();
+        let image = root.join(&target);
+        fs::create_dir_all(image.parent().unwrap()).unwrap();
+        fs::write(&image, b"user").unwrap();
+        let install = || install_resolved(&game, root, "sub.hot001", "Hot", None, None,
+            &entries, false, false, &targets.active, &sources);
+        assert!(install().is_err());
+        assert_eq!(fs::read(&image).unwrap(), b"user");
+        fs::remove_file(&image).unwrap();
+        let (receipt, _) = install().unwrap();
+        assert_eq!(fs::read(&image).unwrap(), entries[0].bytes);
+        assert_eq!(fs::read(root.join(&rel)).unwrap(), orig);
+        assert!(!root.join("modimg/__info").exists());
+        assert_ne!(receipt.files[0].mod_sha256, raw_hash);
+        let state = local_state(root, receipt.clone()).unwrap();
+        assert_eq!(state.installed_file_hashes.get(&rel), Some(&raw_hash));
+        switch_bundle_files(&game, root, &receipt, false).unwrap();
+        assert!(!image.exists());
+        switch_bundle_files(&game, root, &receipt, true).unwrap();
+        fs::write(&path, build_catalog_json(&[("Retired", false, &[live])])).unwrap();
+        assert!(targets.active.ensure_current().is_err());
+        switch_bundle_files(&game, root, &receipt, false).unwrap();
+        assert!(switch_bundle_files(&game, root, &receipt, true).is_err());
+        restore_bundle_receipt(root, &receipt).unwrap();
+        assert!(!image.exists());
+        assert_eq!(fs::read(root.join(&rel)).unwrap(), orig);
     }
 
     #[test]
@@ -2832,7 +3531,7 @@ mod tests {
     }
 
     #[test]
-    fn installs_and_restores_uncached_addressables_target() {
+    fn refuses_uncached_addressables_target_without_creating_data_or_info() {
         let tmp = tempfile::tempdir().unwrap();
         let (game, _, _, _) = fixture_game(tmp.path());
         let addr_rel = "AstralParty_CN_Data/com.unity.addressables/AssetBundles/432565258568be7410c7dea80140f95c/9648aae2b918d4ab199afe74fa2a55b7/__data";
@@ -2846,27 +3545,8 @@ mod tests {
             bytes: mod_voice.clone(),
         }];
 
-        let (receipt, skipped) = install_bundle_entries(&game, tmp.path(), "sub.voice01", "Hannah Voice", &staged, false).unwrap();
-        assert_eq!(skipped, 0);
-        assert_eq!(receipt.files[0].baseline_sha256, "");
-        assert_eq!(fs::read(&addr_abs).unwrap(), mod_voice);
-        assert!(addr_abs.parent().unwrap().join("__info").is_file());
-
-        // Toggling off/on via mod_resources::set_enabled works cleanly for empty baseline_sha256.
-        let (_, target) = validate_bundle_target(tmp.path(), addr_rel).unwrap();
-        let switch = [SwitchFile {
-            target,
-            baseline: backup_file_path(tmp.path(), "sub.voice01", 0).unwrap(),
-            payload: payload_file_path(tmp.path(), "sub.voice01", 0).unwrap(),
-            baseline_sha256: receipt.files[0].baseline_sha256.clone(),
-            mod_sha256: receipt.files[0].mod_sha256.clone(),
-        }];
-        mod_resources::set_enabled(&switch, false).unwrap();
-        assert!(!addr_abs.exists());
-        mod_resources::set_enabled(&switch, true).unwrap();
-        assert_eq!(fs::read(&addr_abs).unwrap(), mod_voice);
-
-        restore_bundle_receipt(tmp.path(), &receipt).unwrap();
+        assert!(install_bundle_entries(&game,tmp.path(),"sub.voice01","Voice",&staged,false).is_err());
+        assert!(!addr_abs.parent().unwrap().join("__info").exists());
         assert!(!addr_abs.exists());
     }
 
@@ -3585,3 +4265,7 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "workshop/compat_tests.rs"]
+mod compat_tests;

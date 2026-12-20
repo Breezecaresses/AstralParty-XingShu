@@ -1,5 +1,6 @@
 //! Installation-scoped extension inventory. Never treats an example package as installed.
 use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -30,34 +31,141 @@ pub fn get_game(db: &Database, id: &str) -> HubResult<GameInstallation> {
     GameRepository::new(db.clone()).list_all()?.into_iter().find(|g| g.id == id)
         .ok_or_else(|| HubError::game_not_found("未找到所选安装位置，请刷新。"))
 }
+pub(crate) const SHARED_EXE: &str = "吉星派对.exe";
+
+// TapTap, Bilibili and WeGame use the same executable name and user data
+// directory. Never infer one of them from the folder name or a saved label.
+pub(crate) fn shared_channel<'a>(
+    root: &Path,
+    platforms: &'a [serde_json::Value],
+) -> HubResult<&'a serde_json::Value> {
+    let dll = root.join("GameAssembly.dll");
+    for path in [root.join(SHARED_EXE), dll.clone()] {
+        let actual = dunce::canonicalize(&path)
+            .map_err(|_| HubError::game_not_found("缺少游戏程序或渠道组件。"))?;
+        if !actual.is_file() || !actual.as_os_str().eq_ignore_ascii_case(path.as_os_str()) {
+            return Err(HubError::game_not_found("游戏程序或渠道组件指向其他位置。"));
+        }
+    }
+    let digest = compute_file_sha256(dll)?;
+    let mut found = platforms.iter().filter(|p| {
+        p["processExecutable"] == SHARED_EXE
+            && matches!(p["compatibilityStatus"].as_str(), Some("VERIFIED" | "PARTIALLY_AUDITED"))
+            && p["gameRuntimeDllSha256"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(&digest))
+    });
+    match (found.next(), found.next()) {
+        (Some(profile), None) => Ok(profile),
+        _ => Err(HubError::game_not_found("无法从 GameAssembly.dll 唯一确认渠道，请检查游戏完整性和星枢版本。")),
+    }
+}
+
+fn is_tap_version(name: &str) -> bool {
+    name.to_ascii_uppercase().strip_prefix("CN_TAPTAP_V").is_some_and(|s| {
+        s.len() <= 64 && s.split('.').all(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+    })
+}
+
+// Only inspect known library levels. Never walk arbitrary user-selected trees.
+fn tap_versions(base: &Path) -> BTreeSet<PathBuf> {
+    let mut roots = BTreeSet::new();
+    for dir in [base.to_owned(), base.join("524022"), base.join("PC Games/524022")] {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let Ok(parent) = dunce::canonicalize(&dir) else { continue };
+        for entry in entries.flatten() {
+            if !entry.file_name().to_str().is_some_and(is_tap_version) { continue; }
+            let Ok(path) = dunce::canonicalize(entry.path()) else { continue };
+            if path.parent() == Some(parent.as_path()) && path.join(SHARED_EXE).is_file()
+                && path.join("GameAssembly.dll").is_file() {
+                roots.insert(path);
+            }
+        }
+    }
+    roots
+}
+
+fn tap_libraries(drives: impl IntoIterator<Item = PathBuf>, saved: &[GameInstallation]) -> BTreeSet<PathBuf> {
+    let mut bases = BTreeSet::new();
+    let mut candidates = BTreeSet::new();
+    for drive in drives {
+        for dir in ["TapTap", "Games", "PC Games"] {
+            bases.insert(drive.join(dir));
+        }
+        for dir in ["吉星派对", "TapTap/吉星派对", "Program Files/TapTap/吉星派对", "Program Files (x86)/TapTap/吉星派对"] {
+            let path = drive.join(dir);
+            if path.join(SHARED_EXE).is_file() { candidates.insert(path); }
+        }
+    }
+    for game in saved.iter().filter(|g| g.platform == "TAPTAP") {
+        let root = Path::new(&game.install_path);
+        if root.file_name().and_then(|s| s.to_str()).is_some_and(is_tap_version) {
+            if let Some(parent) = root.parent() { bases.insert(parent.to_owned()); }
+        }
+    }
+    for base in bases { candidates.extend(tap_versions(&base)); }
+    candidates
+}
+
 fn register(db: &Database, platform: &str, selection: &str) -> HubResult<GameInstallation> {
-    let p = profiles().into_iter().find(|p| p["platformId"] == platform)
+    register_with(db, platform, selection, &profiles(), false)
+}
+
+fn register_with(db: &Database, platform: &str, selection: &str, platforms: &[serde_json::Value], auto: bool) -> HubResult<GameInstallation> {
+    let p = platforms.iter().find(|p| p["platformId"] == platform)
         .ok_or_else(|| HubError::game_not_found("未知游戏渠道。"))?;
     let selection = PathBuf::from(selection.trim().trim_matches('"'));
-    let mut root = if selection.is_file() { selection.parent().unwrap().to_path_buf() } else { selection.clone() };
     let exe = p["processExecutable"].as_str().unwrap_or_default();
+    if selection.as_os_str().is_empty() || (selection.is_file()
+        && !selection.file_name().is_some_and(|s| s.eq_ignore_ascii_case(exe))) {
+        return Err(HubError::game_not_found(&format!("请选择 {exe} 或对应的游戏目录。")));
+    }
+    let mut root = if selection.is_file() { selection.parent().unwrap().to_path_buf() } else { selection.clone() };
+    let repo = GameRepository::new(db.clone());
+    let all = repo.list_all()?;
     if !root.join(exe).is_file() {
         let sub = if platform == "STEAM_GLOBAL" { "8vJXnINT" } else { "8vJXn6CN" };
         if platform.starts_with("STEAM_") && root.join(sub).join(exe).is_file() { root = root.join(sub); }
+        if platform == "TAPTAP" && !auto {
+            let versions: Vec<_> = tap_versions(&root).into_iter()
+                .filter(|dir| shared_channel(dir, platforms).is_ok_and(|p| p["platformId"] == platform))
+                .collect();
+            if let [only] = versions.as_slice() {
+                root = only.clone();
+            } else if !versions.is_empty() {
+                let remembered: Vec<_> = versions.iter().filter(|dir| all.iter().any(|g|
+                    g.platform == platform && g.detection_method == "CHANNEL_DIRECTORY"
+                        && normal(&g.install_path) == normal(&dir.to_string_lossy())
+                )).collect();
+                if let [only] = remembered.as_slice() {
+                    root = (*only).clone();
+                } else {
+                    return Err(HubError::game_not_found("此库中有多个可用的 TapTap 版本，请直接选择当前使用的版本目录或吉星派对.exe。"));
+                }
+            }
+        }
     }
-    if !root.join(exe).is_file() || !root.join("GameAssembly.dll").is_file()
-        || (selection.is_file() && selection.file_name() != Some(std::ffi::OsStr::new(exe))) {
+    if !root.join(exe).is_file() || !root.join("GameAssembly.dll").is_file() {
         return Err(HubError::game_not_found(&format!("请选择 {} 及其所在的游戏目录，不能选择渠道启动器。", exe)));
     }
     let root = dunce::canonicalize(root).map_err(|e| HubError::game_not_found(&e.to_string()))?;
-    let repo = GameRepository::new(db.clone());
-    let all = repo.list_all()?;
+    if exe == SHARED_EXE && shared_channel(&root, platforms)?["platformId"] != platform {
+        return Err(HubError::game_not_found("此安装的 GameAssembly.dll 与所选渠道不符。"));
+    }
     // Do not allow one directory to be relabelled as a different channel.
     if all.iter().any(|g| g.platform != platform && g.platform != "steam" && normal(&g.install_path) == normal(&root.display().to_string())) {
         return Err(HubError::game_not_found("该目录已登记在另一渠道下，请检查选择。"));
     }
     let existing = all.iter().find(|g| g.platform == platform && normal(&g.install_path) == normal(&root.display().to_string()));
+    if auto && let Some(game) = existing.filter(|g| g.is_valid && game_root(g).is_ok()) {
+        return Ok(game.clone());
+    }
     let game = GameInstallation {
         id: existing.map(|g| g.id.clone()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
         platform: platform.into(), platform_app_id: p["steamAppId"].as_u64().map(|v| v.to_string()),
         install_path: root.display().to_string(), executable_path: Some(root.join(exe).display().to_string()),
-        detected_build_id: None, detected_version: None, detection_method: "CHANNEL_DIRECTORY".into(),
-        is_valid: true, is_primary: false, last_verified_at: Some(Utc::now()),
+        detected_build_id: existing.and_then(|g| g.detected_build_id.clone()),
+        detected_version: existing.and_then(|g| g.detected_version.clone()),
+        detection_method: if auto { "CHANNEL_AUTO" } else { "CHANNEL_DIRECTORY" }.into(),
+        is_valid: true, is_primary: existing.is_some_and(|g| g.is_primary), last_verified_at: Some(Utc::now()),
         created_at: existing.map(|g| g.created_at).unwrap_or_else(Utc::now), updated_at: Utc::now(),
     };
     repo.save(&game)?;
@@ -80,11 +188,17 @@ pub fn list_targets(db: &Database) -> HubResult<Vec<GameInstallation>> {
         let platform = p["platformId"].as_str().unwrap_or_default();
         let mut candidates = Vec::new();
         if let Some(root) = p["installRoot"].as_str() { candidates.push(root.to_string()); }
-        if platform.starts_with("STEAM_") {
+        if platform == "TAPTAP" {
+            let disks = sysinfo::Disks::new_with_refreshed_list();
+            let drives = disks.list().iter().map(|d| d.mount_point().to_path_buf());
+            candidates.extend(tap_libraries(drives, &saved).into_iter().map(|p| p.display().to_string()));
+        } else if platform.starts_with("STEAM_") {
             if let Some(d) = &steam { candidates.push(d.install_path.clone()); }
             for g in &saved { if g.platform == "steam" { candidates.push(g.install_path.clone()); } }
         }
-        for root in candidates { let _ = register(db, platform, &root); }
+        candidates.sort_unstable();
+        candidates.dedup();
+        for root in candidates { let _ = register_with(db, platform, &root, &platforms, true); }
     }
     Ok(repo.list_all()?.into_iter()
         .filter(|g| platforms.iter().any(|p| p["platformId"] == g.platform) && game_root(g).is_ok())
@@ -324,12 +438,21 @@ mod tests {
     use crate::install::engine::InstallEngine;
     use crate::application::ExtensionService;
 
+    fn fixture_profiles() -> Vec<serde_json::Value> {
+        let mut platforms = profiles();
+        for p in &mut platforms {
+            let hash = hex::encode(Sha256::digest(p["platformId"].as_str().unwrap().as_bytes()));
+            p["gameRuntimeDllSha256"] = hash.into();
+        }
+        platforms
+    }
+
     fn fixture(db: &Database, root: &Path, channel: &str) -> GameInstallation {
         let profile = profiles().into_iter().find(|p| p["platformId"] == channel).unwrap();
         std::fs::create_dir_all(root).unwrap();
         std::fs::write(root.join(profile["processExecutable"].as_str().unwrap()), b"fixture").unwrap();
-        std::fs::write(root.join("GameAssembly.dll"), b"fixture").unwrap();
-        register(db, channel, root.to_str().unwrap()).unwrap()
+        std::fs::write(root.join("GameAssembly.dll"), channel.as_bytes()).unwrap();
+        register_with(db, channel, root.to_str().unwrap(), &fixture_profiles(), false).unwrap()
     }
 
     fn archive(root: &Path, version: &str, platforms: &[&str], content: &[u8]) -> PathBuf {
@@ -434,17 +557,70 @@ mod tests {
     fn channels_and_scoped_ids_do_not_collide() {
         let temp = tempfile::tempdir().unwrap();
         let db = Database::in_memory().unwrap();
-        for (channel,exe) in [("STEAM_CN","AstralParty_CN.exe"),("STEAM_GLOBAL","AstralParty_INT.exe"),("TAPTAP","吉星派对.exe"),("BILIBILI","吉星派对.exe"),("WEGAME","吉星派对.exe")] {
-            let root = temp.path().join(channel); std::fs::create_dir(&root).unwrap();
-            std::fs::write(root.join(exe), b"fixture").unwrap(); std::fs::write(root.join("GameAssembly.dll"), b"fixture").unwrap();
-            let game = register(&db,channel,root.to_str().unwrap()).unwrap();
+        for channel in ["STEAM_CN", "STEAM_GLOBAL", "TAPTAP", "BILIBILI", "WEGAME"] {
+            let root = temp.path().join(channel);
+            let game = fixture(&db, &root, channel);
             assert_eq!(game.platform,channel);
-            assert_eq!(register(&db,channel,root.to_str().unwrap()).unwrap().id,game.id);
+            assert_eq!(register_with(&db, channel, root.to_str().unwrap(), &fixture_profiles(), false).unwrap().id,game.id);
         }
         let games = GameRepository::new(db).list_all().unwrap();
         assert_eq!(games.len(),5);
         let ids: std::collections::HashSet<_> = games.iter().map(|g| scoped_package_id("same.package",g)).collect();
         assert_eq!(ids.len(),5);
+    }
+
+    #[test]
+    fn shared_executable_requires_unique_channel_evidence_before_registration() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let db = Database::in_memory().unwrap();
+        std::fs::write(root.join(SHARED_EXE), b"fixture").unwrap();
+        std::fs::write(root.join("GameAssembly.dll"), b"BILIBILI").unwrap();
+        let mut profiles = fixture_profiles();
+        let path = root.to_str().unwrap();
+        assert!(register_with(&db, "TAPTAP", path, &profiles, false).is_err());
+        assert!(register_with(&db, "WEGAME", path, &profiles, true).is_err());
+        assert!(register(&db, "BILIBILI", path).is_err(), "unknown native component");
+        let hash = hex::encode(Sha256::digest(b"BILIBILI"));
+        profiles.iter_mut().find(|p| p["platformId"] == "TAPTAP").unwrap()["gameRuntimeDllSha256"] = hash.into();
+        assert!(register_with(&db, "BILIBILI", path, &profiles, false).is_err());
+        assert!(GameRepository::new(db).list_all().unwrap().is_empty());
+    }
+
+    #[test]
+    fn tap_libraries_enumerate_mounts_and_preserve_explicit_version_selection() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = Database::in_memory().unwrap();
+        let profiles = fixture_profiles();
+        let first = temp.path().join("本地磁盘 D");
+        let second = temp.path().join("游戏盘 F");
+        let library = first.join("TapTap/PC Games/524022");
+        let old = library.join("CN_TAPTAP_V3.2.1");
+        let new = library.join("CN_TAPTAP_V3.3.0");
+        let other = second.join("Games/CN_TAPTAP_V3.10.0");
+        for dir in [&old, &new, &other] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(SHARED_EXE), b"game").unwrap();
+            std::fs::write(dir.join("GameAssembly.dll"), b"TAPTAP").unwrap();
+        }
+        let drives = [first, second];
+        let roots = tap_libraries(drives.clone(), &[]);
+        assert_eq!(roots.len(), 3);
+        for root in &roots {
+            register_with(&db, "TAPTAP", root.to_str().unwrap(), &profiles, true).unwrap();
+        }
+        let select = |path: &Path| register_with(&db, "TAPTAP", path.to_str().unwrap(), &profiles, false);
+        assert!(select(&library).is_err(), "no implicit choice between live versions");
+        let saved = select(&old.join(SHARED_EXE)).unwrap();
+        assert_eq!(saved.id, select(&library).unwrap().id);
+        let automatic = register_with(&db, "TAPTAP", old.to_str().unwrap(), &profiles, true).unwrap();
+        assert_eq!(automatic.detection_method, "CHANNEL_DIRECTORY");
+        assert_eq!(tap_libraries([], &[saved]).len(), 2);
+        std::fs::remove_file(old.join(SHARED_EXE)).unwrap();
+        assert_eq!(tap_libraries(drives, &[]).len(), 2);
+        let current = select(library.parent().unwrap()).unwrap();
+        assert_eq!(current.id, select(&new).unwrap().id);
+        assert_eq!(GameRepository::new(db).list_all().unwrap().len(), 3);
     }
 
     #[test]

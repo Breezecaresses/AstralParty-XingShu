@@ -427,11 +427,12 @@ export const api = {
       sourcePath,
       ...(password ? { password } : {}),
     }),
-  installDroppedMod: (installationId: string, sourcePath: string, includeCatalog: boolean, password?: string) =>
+  installDroppedMod: (installationId: string, sourcePath: string, includeCatalog: boolean, password?: string, optionalToken?: string) =>
     safeInvoke<DroppedModInstallResult>('install_dropped_mod', {
       installationId,
       sourcePath,
       includeCatalog,
+      ...(optionalToken ? { optionalToken } : {}),
       ...(password ? { password } : {}),
     }),
   exportDroppedModAndroidPack: (
@@ -481,6 +482,7 @@ export interface DroppedModUnmatchedFile {
 }
 
 export interface DroppedModInspectResult {
+  optionalToken?: string;
   modId: string;
   displayName: string;
   sourcePath: string;
@@ -513,6 +515,8 @@ export interface DroppedModInstallResult {
 }
 
 export interface DroppedModRecord {
+  needsAdaptation?: boolean;
+  adaptationReason?: string | null;
   modId: string;
   name: string;
   sourceKind: string;
@@ -534,6 +538,8 @@ export interface WorkshopInstallRequestPayload {
 }
 
 export interface WorkshopLocalItemState {
+  needsAdaptation?: boolean;
+  adaptationReason?: string | null;
   modId: string;
   name?: string;
   source?: 'library' | 'workshop';

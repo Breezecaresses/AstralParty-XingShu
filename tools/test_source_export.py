@@ -21,6 +21,10 @@ class DocumentationExportTests(unittest.TestCase):
     def test_fresh_export_contains_sdk_and_distribution_files_and_keeps_license(self):
         required = [
             'LICENSE', 'tools/xingshu_sdk.py', 'tools/test_community_sdk.py',
+            'tools/audit_mod_transfer.py', 'tools/test_mod_transfer.py', 'tools/test_resource_targets.py',
+            'tools/export_game_catalog.py', 'tools/catalog_schema.json', 'tools/pc_resource_audit.py',
+            'AstralParty-Hub/src-tauri/src/mod_resources/compat_data.json',
+            'docs/guides/RESOURCE_COMPATIBILITY.md',
             'tools/community_sdk/workspace.py', 'tools/community_sdk/PluginBase.cs.in',
             'tools/community_sdk/release.py', 'tools/community_sdk/examples/events.cs',
             'tools/community_sdk/examples/replay.json', 'tools/community_sdk/studio.py',

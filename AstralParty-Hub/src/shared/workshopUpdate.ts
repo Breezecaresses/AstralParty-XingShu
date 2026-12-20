@@ -6,6 +6,8 @@ const NAME_VERSION_RE = /(?:^|[\s([（【])v(\d+(?:\.\d+){1,3}(?:-[a-z0-9.]+)?)(
 
 export interface WorkshopModUpdateInfo {
   hasUpdate: boolean;
+  needsAdaptation?: boolean;
+  adaptationReason?: string;
   installedVersion?: string;
   remoteVersion?: string;
 }
@@ -49,6 +51,15 @@ function normalizeTargetKey(target: string): string {
 }
 
 export function detectWorkshopModUpdate(
+  localState?: WorkshopLocalItemState | null,
+  workshopItem?: WorkshopModItem | null,
+): WorkshopModUpdateInfo {
+  const update = comparePublishedVersion(localState, workshopItem);
+  if (!localState?.needsAdaptation || localState.phase === 'restored') return update;
+  return { ...update, needsAdaptation: true, adaptationReason: localState.adaptationReason || '游戏资源已变化，请检查模组兼容性。' };
+}
+
+function comparePublishedVersion(
   localState?: WorkshopLocalItemState | null,
   workshopItem?: WorkshopModItem | null,
 ): WorkshopModUpdateInfo {
