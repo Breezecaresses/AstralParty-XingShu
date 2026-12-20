@@ -106,19 +106,29 @@ def main() -> None:
                     args.release_dir / f"XingShu_Desktop_{ver}.zip",
                     args.release_dir / f"XingShu_Desktop_{ver}.zip.sha256",
                 ]
-                upd = args.release_dir / "xingshu-update.json"
-                upd_sha = args.release_dir / "xingshu-update.json.sha256"
-                for fp in (*files, upd):
+                desktop_upd = args.release_dir / "xingshu-desktop-update.json"
+                upd = desktop_upd if desktop_upd.is_file() else (args.release_dir / "xingshu-update.json")
+                upd_sha = pathlib.Path(str(upd) + ".sha256")
+                assert upd.is_file(), f"Missing desktop update manifest: {upd}"
+                env_obj = json.loads(upd.read_text("utf-8"))
+                import base64 as _b64
+                payload_obj = json.loads(_b64.b64decode(env_obj["payload"]).decode("utf-8"))
+                assert payload_obj.get("tag") == args.desktop_tag, (
+                    f"Refusing to sync stale desktop manifest {upd.name}: payload tag={payload_obj.get('tag')} != {args.desktop_tag}"
+                )
+                for fp in files:
                     assert fp.is_file(), f"Missing desktop file: {fp}"
                     upload_atomic(ssh, sftp, fp, f"{args.media_root}/desktop-releases/{args.desktop_tag}/{fp.name}")
                     if fp.suffix in (".exe", ".zip"):
                         warm_targets.append((f"{args.domain}/xingshu-hub/assets/launcher-runtime/desktop-releases/{args.desktop_tag}/{fp.name}", fp.stat().st_size))
+                upload_atomic(ssh, sftp, upd, f"{args.media_root}/desktop-releases/{args.desktop_tag}/xingshu-desktop-update.json")
+                upload_atomic(ssh, sftp, upd, f"{args.media_root}/desktop-releases/{args.desktop_tag}/xingshu-update.json")
                 if upd_sha.is_file():
                     upload_atomic(ssh, sftp, upd_sha, f"{args.media_root}/desktop-releases/{args.desktop_tag}/{upd_sha.name}")
                 latest = args.release_dir / ".desktop-latest.tmp.json"
                 staging_files.append(latest)
                 latest.write_text(
-                    json.dumps({"tag": args.desktop_tag, "prerelease": args.prerelease, "envelope": json.loads(upd.read_text("utf-8"))}, ensure_ascii=False, separators=(",", ":")),
+                    json.dumps({"tag": args.desktop_tag, "prerelease": args.prerelease, "envelope": env_obj}, ensure_ascii=False, separators=(",", ":")),
                     encoding="utf-8",
                 )
                 upload_atomic(ssh, sftp, latest, f"{args.media_root}/desktop-releases/latest.json")
