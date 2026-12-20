@@ -39,8 +39,12 @@ def _modal(win):
 
 def _scroll(parent, width=0, height=0):
     """Provide an overflow fallback for large fonts and small laptop displays."""
-    area = ttk.Frame(parent)
+    area = ttk.Frame(parent, width=1, height=1)
     area.pack(fill="both", expand=True)
+    # Keep scrollbar pack/unpack from changing the outer container's requested size
+    # (which otherwise oscillates at high DPI when a vertical scrollbar's min height
+    # exceeds the viewport's initial share and makes the content suddenly fit).
+    area.pack_propagate(False)
     view = tk.Canvas(area, highlightthickness=0, background="#f1f5fa", width=1, height=1)
     view.pack(fill="both", expand=True)
     vertical = ttk.Scrollbar(area, orient="vertical", command=view.yview)
