@@ -1,4 +1,4 @@
-# 星枢社区插件 SDK 1.1.0
+# 星枢社区插件 SDK 1.2.0
 
 用 C# 写一个地图提醒。进入等待房间后先看横幅。在支持外部快捷操作的菜单里点击“地图提醒”可以关闭提示，下次启动时插件会记住这个选择。部分已发布的 PC 核心在默认菜单里不显示外部按钮，离线测试通过后仍需核对玩家使用的核心版本。重要开关建议同时提供设置页。
 
@@ -153,6 +153,89 @@ python tools/xingshu_sdk.py preflight HelloParty
 
 `pack` 编译、校验和临时试装成功后，写入 `dist/<id>-<版本>.zip`。同版本已有不同产物时保留旧包。日常迭代用 `dev`，正式更新请提高 `version`。ZIP 顶层只有一个 ID 文件夹，内含入口 DLL、`plugin.json` 和可选资源。`file`、`assembly`、`sha256` 由打包器生成。
 
+## 本地开发者窗口
+
+在 SDK 根目录运行以下命令。省略 `HelloParty` 时，可在窗口中选择任意已有项目。窗口使用 Python 自带的 Tk 组件，没有 Tk 时可直接使用下面的命令行。
+
+```sh
+python tools/xingshu_sdk.py studio HelloParty
+```
+
+- **部署与调试**　选择含 `plugin.json` 的项目目录和含游戏 EXE 的目录。「检查源码」只接受项目目录，不会执行编译。「预览变更」会编译并临时试装。点击「部署并查看日志」后，工具会编译、校验、临时试装，再请你确认版本、目标和文件变化。确认后使用同一份产物部署。只有写入成功才会切到控制台，届时请用平时的启动器进入游戏。被阻止、取消或内容一致时不会自动切换。
+- **开发者控制台**　刷新或跟随日志，检查安装版本、最近一次激活和错误。跟随时每 3 秒读取增量，每个来源保留最近 100 条匹配记录。向上滚动可查看历史，取消勾选可暂停。游戏目录和日志路径只在本次窗口会话中使用。
+- **回放模拟器**　点击「选择示例」再点「预览事件」，无需安装游戏或编译插件。要执行事件回调，请先选好可信项目，再点「用回放运行插件」。建议填写「预期日志」核对插件响应。超长输出保留摘要、提示和末尾结果，按完整行统计省略数量。
+
+### 部署、重复调试和撤回
+
+只支持 Windows 本机开发版。先通过星枢启用游戏核心，确认游戏目录中已有 `xingshu/plugins/`。请选择实际放置 `AstralParty_CN.exe` 等游戏程序的目录。开发项目应当在游戏目录之外。建议给本机开发版使用独立 ID。
+
+```powershell
+$Game = 'D:\Games\AstralParty'
+python tools/xingshu_sdk.py deploy HelloParty --game "$Game"
+```
+
+这一步只在临时目录编译，列出新增、替换、移出的文件和阻止部署的原因。可用 `--refs` 指定发行引用，或使用与 `pack` 相同的环境变量和项目引用目录。**确认项目可信且游戏已经退出后**，再执行写入命令。
+
+```powershell
+python tools/xingshu_sdk.py deploy HelloParty --game "$Game" --apply
+```
+
+开发版允许反复修改同一版本，正式包仍由 `pack` 管理。工具不启动游戏、不改核心，也不会代替用户开启已停用的插件。游戏仍在运行、进程状态无法确认、工坊正在操作、发现同 ID 的手动或工坊版本、已部署文件被本地改动时，会阻止替换。工具也会检查旧插件目录下的独立 DLL 和清单指定的入口。无法仅凭文件名识别所有在运行时动态返回的 ID。请先核对原安装渠道和文件，保留自己的修改。使用 `--json` 自动部署时，收到 `workshop_busy` 表示另一个操作正在占用工坊锁，请等待该操作结束。若返回 `workshop_lock_unavailable`，请检查目录权限。
+
+```powershell
+python tools/xingshu_sdk.py deploy HelloParty --game "$Game" --restore
+python tools/xingshu_sdk.py deploy HelloParty --game "$Game" --restore --apply
+```
+
+第一行预览恢复，第二行才写入。恢复无需编译。请保留原项目路径，确保 `plugin.json` 仍为有效 JSON 且插件 ID 未变。编辑中的源码或说明不影响恢复。纯撤回不会加载邻居的插件清单，恢复旧入口时仍需查重。确认期间若部署记录、备份链或文件变化，需要重新预览。更新时原目录备份到游戏的 `xingshu/.sdk-deploy/<id>/`。更新和逐次恢复保留当前配置（含点号开头的普通配置）、用户空目录和停用状态。若新版资源临时使用了原来的用户目录，部署记录会增加共享目录信息。旧版工具无法读取此字段，请使用新版 SDK 恢复。确认撤回首次部署前请核对额外文件、目录数量和备份位置，当前目录将连同这些内容一起移到备份区。若切换途中断电，请退出游戏，先预览恢复。看到「修复中断的部署」后按提示恢复，不要手动移动备份。备份会占用磁盘空间，依然需要回退的项目请保留其历史记录。
+
+### 按插件定位问题
+
+```powershell
+python tools/xingshu_sdk.py console HelloParty --game "$Game" --follow
+python tools/xingshu_sdk.py console org.me.plugin --log .\xingshu_runtime_lifecycle.log --player-log .\Player.log --level warn --tail 20 --json
+```
+
+- 可传源码项目路径或完整插件 ID。`--game` 会查看安装目录，并尝试定位当前用户 `AppData/LocalLow/feimo/<游戏程序名>/` 下的日志。手动指定任一日志时只读显式选择的文件。团队成员也可在本机分析收到的脱敏日志。
+- 控制台分开显示安装来源、磁盘版本、入口状态和停用标记。入口存在只表示找到文件，跟随时不会反复计算 DLL 的哈希。「最近日志」表示最后观察到的生命周期事件。游戏刚升级、日志轮换或上次已退出时，两者可能不同。日志缺失时无法确认激活。新版宿主会写出插件 ID、版本和失败阶段。同一个插件实例的同一类事件连续抛错时，5 秒内只记一次。旧版 Unity 日志可能没有严重级别，查不到时先取消等级筛选。无法确定插件身份的错误只统计为宿主级记录。
+- `--level` 支持 `info`、`warn`、`error`，默认包含未知级别。每个源最多扫描末尾 512 KiB，`--tail` 限制首次读取每个源的最近记录数，范围为 0 到 500。命令行跟随后续每次每个源最多输出 500 条。超限时会显示省略原因及条数或字节数，JSON 的 `omitted` 按来源分别统计。命令行跟随时按 Ctrl+C 停止。配合 `--json` 每次有更新时输出一行 JSON。
+- 工具会隐藏一部分疑似路径、账号或凭据的消息，包括常见的 UserId、OpenId 和玩家 ID 字段。作者可以写入任意文本，分享前仍需自己核对。
+
+### 用实际回放验证回调
+
+先用随包的[两轮合成样例](../tools/community_sdk/examples/replay.json)检验事件订阅。第一条命令无需 .NET。第二条新建项目，请使用空闲目录名。第三条只在电脑上执行可信项目的代码。
+
+```sh
+python tools/xingshu_sdk.py replay tools/community_sdk/examples/replay.json --events
+python tools/xingshu_sdk.py new RoundCheck --id org.me.roundcheck --template events
+python tools/xingshu_sdk.py replay tools/community_sdk/examples/replay.json --run RoundCheck --from-round 2 --events --expect-log "回合 2"
+```
+
+样例共有 7 步，普通卡牌不触发技能事件，因此实际派发 6 个回调。选取第 2 轮后应派发 3 个。插件在回调期间通过 `LogInfo` 或 `LogWarn` 输出完整的「回合 2」才满足断言。未匹配、事件异常或 `LogError` 都会导致失败。仅有 PASS 说明派发过程没有报告错误，建议为要检查的行为加上明确断言。
+
+实战报告有时只有开局快照（`init`），第 1 轮有行动但没有 `RoundStarted`。此时事件模板不会打印「回合 1」。先用 `--events` 核对选区里的轮次开始记录，再设置预期日志。模拟器不会根据快照补造事件。
+
+**保管自己的对局文件**
+
+- 请把原始回放和战报放在项目根目录的 `fixtures/` 或工程外。新建项目的 `.gitignore` 默认忽略 `/fixtures/`、`*.rep` 和 `xingshu-analysis-*.json`。旧项目可自行补上这些规则。已经提交过的文件仍会被 Git 跟踪。
+- `assets/` 会复制给模拟插件并随插件发行。工具会拦截 .rep 和可识别的分析战报，但不能保证发现所有改名、变形或隐藏的私人数据。
+
+以下命令只读，第二条输出适合脚本消费的匿名事件。
+
+```sh
+python tools/xingshu_sdk.py replay "example.rep" --from-round 2 --to-round 5 --events
+python tools/xingshu_sdk.py replay "xingshu-analysis-example.json" --events --json
+```
+
+| 输入 | 用途和限制 |
+| --- | --- |
+| 原始 `.rep`，或 `Temp/Replay/<id>/<id>` 中的同名无扩展文件 | 按 PC 3.3.0 资源版 232 的帧格式读取运行中的房间到结算。选择无扩展名文件时切换到「全部」。上限 32 MiB |
+| 星枢回放分析导出的完整 JSON | 需要 `meta` 和 `steps`。读取明确的轮次与行动者。现有分析报告可能缺少 `skillId`，此时跳过对应技能并给出提示。上限 16 MiB |
+
+保留原始帧或步骤顺序和重复事件，编号从 0 开始。每场先对参与者分配匿名编号，再筛选起止轮次，包含两端。原始帧保留行动者的正负号以及显式的 0 号行动者和技能。分析 JSON 中缺失或用 0 占位的字段会跳过。战役和练习 PVP 分别对应模式 5 和 8，未识别模式保留 `unknown`。原始播放区出现非正命令时停止解析并指出帧号。选中轮次前的状态不会预演。原始文件名、昵称和账号 ID 不传入回调。每次最多处理 10 万步、2 万个事件和 1,024 个非零参与者。缺失提示只统计选区，JSON 的 `skipped` 对应选区，`totalSkipped` 对应整场。失败时可根据 `error` 和 `hint` 区分轮次范围、字段缺失与格式问题。
+
+`--run` 仅派发 `RoundStarted`、`ActionActorChanged`、`SkillUsed`，每个模拟平台从初始化到关闭执行一次。回放不模拟地图事件、技能效果、Unity 画面、实时帧速或网络时序。默认模拟桌面，可追加 `--platform mobile` 或 `--platform both`。选择两端时，即使第一端模拟失败，也会继续尝试另一端。任一端失败都会返回非零退出码。若回调和关闭同时失败，诊断会保留两个异常。移动标志不能替代手机实测。仅解析时使用 `--json`，不与 `--run` 混用。
+
 ## 投稿前复核
 
 `preflight` 核对清单、资源、正式包、示例身份和投稿字段长度，输出投稿摘要、入口链接与检查结果。默认只用时间戳提示源码可能比 ZIP 更新。需核对源码与发行包是否一致时，使用 `--compile`。
@@ -185,9 +268,12 @@ python tools/xingshu_sdk.py preflight HelloParty --compile --strict --previous H
 
 ## 版本与维护
 
+**1.2.0 变更**　新增本地开发者窗口与 `deploy`、`console`、`replay`。引擎和 API 版本不变。运行 `python -B -m unittest discover -s tools -p "test_sdk_*.py"` 可用临时目录和合成回放检查开发工具，无需编译插件。
+
 **1.1.0 变更**　提供六个模板、项目级环境诊断、按发行引用试编译、独立双平台模拟、本地预览切换和投稿前复核。继续使用 API 1，单入口与目录要求适用于本工具生成的包。不强制其他已发布插件迁移。不同宿主版本的安装恢复与热重载能力可能有差异。
 
 - 网页和启动器随构建提供的 SDK 对应该次构建，优先使用包内指南。在线源码与文档跟随 GitHub `main`，版本可能不同。开发预览或未附包的构建保留源码入口。
 - 维护者用 `python tools/xingshu_sdk.py bundle` 导出 `dist/XingShu-SDK.zip`，内含许可证、工具、模板、检查所需源码及本指南。也可在 `bundle` 后指定输出路径。完整仓库正式构建网页或启动器前设置 `XINGSHU_REQUIRE_SDK=1`，SDK 导出失败时构建会停止。独立 Hub 默认允许仅提供源码链接。
+- `python -B -m unittest discover -s tools -p "test_sdk_*.py"` 可单独验证部署、控制台、回放和窗口。用例使用临时目录、占位文件和合成日志，无需游戏和 .NET。窗口布局测试仅在带 Tk 的 Windows 桌面会话运行。
 - `python -B tools/test_community_sdk.py` 运行工具规则测试。显式设置 `XINGSHU_TEST_SDK=1` 会额外执行编译、模拟和临时试装，设置 `XINGSHU_SDK_REFS` 可对照真实引用。Windows 完整仓库还可运行 `XingShu-Dev/tools/test_match_lifecycle.ps1 -PluginScopeOnly` 检查宿主。追加 `-SdkIntegration` 会从仓库模板生成两版插件 ZIP，在临时目录中用宿主加载 DLL，检查升级、开关和卸载。该测试用替身模拟 Unity 控件，仍需进游戏核对画面。
 - 完整仓库中，运行 `python -B tools/test_source_export.py` 验证源码导出。使用支持 TypeScript 的 Node.js 运行 `node AstralParty-Hub/src/test/sdk_submission.test.mjs` 验证投稿数据与下载包逻辑。页面渲染另由 `plugin_sdk_guide.test.mjs` 覆盖。

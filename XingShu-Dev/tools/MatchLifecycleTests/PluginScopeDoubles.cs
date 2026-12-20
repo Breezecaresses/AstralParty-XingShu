@@ -32,9 +32,10 @@ namespace UnityEngine
     public static class Application { public static string dataPath; }
     public static class Debug
     {
+        internal static string LastWarning, LastError;
         public static void Log(string text) { }
-        public static void LogWarning(string text) { }
-        public static void LogError(string text) { }
+        public static void LogWarning(string text) => LastWarning = text;
+        public static void LogError(string text) => LastError = text;
     }
     public struct Color
     {
@@ -70,7 +71,11 @@ namespace UnityEngine.UI
 
 namespace XingShu.Runtime
 {
-    internal static class XingShuRuntimeHost { internal static void LogLifecycle(string text) { } }
+    internal static class XingShuRuntimeHost
+    {
+        internal static readonly List<string> Diagnostics = new List<string>();
+        internal static void LogLifecycle(string text) => Diagnostics.Add(text);
+    }
     internal static class XSRuntimeBridge
     {
         internal static readonly Dictionary<string, object> Plugins = new Dictionary<string, object>();

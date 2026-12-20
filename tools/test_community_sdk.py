@@ -121,7 +121,8 @@ class CommunityTests(unittest.TestCase):
             self.assertIn("XingShu-SDK/tools/xingshu_sdk.py", z.namelist())
             self.assertIn("XingShu-SDK/docs/community-sdk.md", z.namelist())
             self.assertIn("XingShu-SDK/LICENSE", z.namelist())
-            self.assertTrue(all(Path(n).suffix in ("", ".cs", ".py", ".md", ".in") for n in z.namelist()))
+            self.assertTrue(all(Path(n).suffix in ("", ".cs", ".py", ".md", ".in")
+                                or n == "XingShu-SDK/tools/community_sdk/examples/replay.json" for n in z.namelist()))
 
     def test_examples_are_complete_and_standalone(self):
         for key in cli.TEMPLATES:
@@ -158,6 +159,10 @@ class CommunityTests(unittest.TestCase):
 
         self.assertIn(cli.VERSION, standalone("--version"))
         self.assertIn("assets", standalone("examples"))
+        for action in ("studio", "console", "deploy", "replay"):
+            self.assertIn(action, standalone(action, "--help"))
+        self.assertEqual(json.loads(standalone("replay", "tools/community_sdk/examples/replay.json",
+                                              "--json"))["eventCount"], 6)
         standalone("new", "作品 A", "--template", "assets", "--id", "org.demo.one")
         standalone("new", "作品 B", "--id", "org.demo.two")
         for project, pid in (("作品 A", "org.demo.one"), ("作品 B", "org.demo.two")):
@@ -385,6 +390,32 @@ class CommunityTests(unittest.TestCase):
                 self.assertFalse((project / "dist").exists())
         trial = self.root / "第一次 使用"
         self.assertIn("PASS com.example.hello", run("demo", trial))
+        sample = cli.SDK / "examples/replay.json"
+        fixture = self.root / "事件验证"
+        run("new", fixture, "--template", "events", "--id", "org.demo.events")
+        trace = run("replay", sample, "--from-round", "2", "--run", fixture,
+                    "--events", "--expect-log", "回合 2", "--platform", "both")
+        self.assertEqual(trace.count("PASS org.demo.events"), 2)
+        self.assertEqual(trace.count("已匹配预期插件日志"), 2)
+        self.assertNotIn("[info] 回合 1", trace)
+        self.assertEqual(trace.count("· SkillUsed ·"), 2)
+        run("replay", sample, "--run", fixture, "--expect-log", "回合 12", expected=1)
+        source = fixture / "Plugin.cs"
+        original = source.read_text(encoding="utf-8")
+        source.write_text(original.replace("context.Events.RoundStarted += OnRound;", ""), encoding="utf-8")
+        self.assertIn("未验证插件是否响应", run("replay", sample, "--run", fixture))
+        trace = run("replay", sample, "--run", fixture, "--expect-log", "回合 2", expected=1)
+        self.assertIn("未收到预期插件日志", trace)
+        source.write_text(original.replace('context.LogInfo("回合 " + round);', 'context.LogError("primary");')
+                          .replace("context = null;", 'throw new System.Exception("secondary");'), encoding="utf-8")
+        trace = run("replay", sample, "--run", fixture, "--platform", "both", expected=1)
+        for detail in ("步骤 #0", "secondary", "[desktop] 失败", "[mobile] 失败"):
+            self.assertIn(detail, trace)
+        source.write_text(original.replace(
+            "context = value;", 'context = value; context.LogError("初始化失败");'), encoding="utf-8")
+        trace = run("replay", sample, "--run", fixture, "--events", expected=1)
+        self.assertIn("插件初始化时报告错误，未开始回放", trace)
+        self.assertNotIn("步骤 #", trace)
         self.assertTrue((trial / "XingShu.Plugin.csproj").is_file())
         self.assertFalse((trial / "dist/com.example.hello-1.0.0.zip").exists())
         if cli.framework_library():

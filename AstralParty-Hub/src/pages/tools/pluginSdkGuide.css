@@ -127,6 +127,7 @@
 }
 .sdk-code pre { min-width: 0; background: none; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sdk-code pre code { color: var(--sdk-ink); background: none; padding: 0; }
+.sdk-code .sdk-option { white-space: nowrap; }
 .sdk-code button {
   padding: 6px 9px;
   border-radius: 7px;

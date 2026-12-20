@@ -190,12 +190,16 @@ namespace XingShuRuntime.Engine
     public sealed class XingShuEngineEvents
     {
         internal XingShuEngineEvents() { }
+        // The runtime provides the owning plugin's diagnostic sink. Standalone
+        // simulators and the shared engine bus keep their existing warning path.
+        internal Action<string, Exception> ReportCallbackFailure;
         // A stopped scope may still occur in a multicast invocation snapshot.
         // Check before every call, including callbacks of a self-disabling plugin.
         private bool _stopped;
         internal void Stop()
         {
             _stopped = true;
+            ReportCallbackFailure = null;
             RoundStarted = null;
             SkillUsed = null;
             MapEventTriggered = null;
@@ -231,6 +235,7 @@ namespace XingShuRuntime.Engine
             where TDelegate : Delegate
         {
             if (_stopped || multicast == null) return;
+            var report = ReportCallbackFailure; // A handler may disable its own scope before throwing.
             Delegate[] list = multicast.GetInvocationList();
             for (int i = 0; i < list.Length; i++)
             {
@@ -241,7 +246,12 @@ namespace XingShuRuntime.Engine
                 }
                 catch (Exception ex)
                 {
-                    Debug.LogWarning("[XingShu Engine] Event handler error (" + eventName + "): " + ex.Message);
+                    if (report != null)
+                    {
+                        try { report(eventName, ex); }
+                        catch { } // Logging must not stop another listener.
+                    }
+                    else Debug.LogWarning("[XingShu Engine] Event handler error (" + eventName + "): " + ex.Message);
                 }
             }
         }

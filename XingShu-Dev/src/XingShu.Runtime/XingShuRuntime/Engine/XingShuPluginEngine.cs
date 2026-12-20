@@ -410,6 +410,9 @@ namespace XingShuRuntime.Engine
                 string full = Path.GetFullPath(dllOrFolderPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
                 string targetDir = Directory.Exists(full) ? full : ResolvePluginFolder(fullRoot, full);
                 string archived = PluginInstallTransaction.Retire(fullRoot, targetDir, full);
+                // Failed and disabled records may use a DLL stem as their ID.
+                // Only report an unload for scopes that actually ran.
+                var stopped = slot?.LiveScopes;
                 if (slot != null)
                 {
                     StopSlotInstances(slot);
@@ -417,7 +420,9 @@ namespace XingShuRuntime.Engine
                 }
                 NotifyChanged();
                 statusMessage = "已停止并移出插件，原文件已保留在 " + archived;
-                XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 已热卸载外部插件: " + dllOrFolderPath);
+                if (stopped != null)
+                    foreach (var scope in stopped)
+                        Diagnostic("unloaded", scope.PluginId, scope.Version, "已热卸载外部插件");
                 return true;
             }
             catch (Exception ex)
@@ -605,11 +610,16 @@ namespace XingShuRuntime.Engine
                 // the new UI, config and installation journal have all succeeded.
                 var oldRecords = previous?.Records.ConvertAll(CloneRecord);
                 bool confirmed = false;
-                PluginInstallTransaction.Begin(target);
+                bool started = false;
+                string phase = "开始插件更新失败";
                 try
                 {
+                    PluginInstallTransaction.Begin(target);
+                    started = true;
+                    phase = "待激活入口校验失败";
                     if (!PluginInstallTransaction.ValidPending(target))
                         throw new InvalidOperationException("待激活的入口文件与安装记录不一致。");
+                    phase = null; // Core already reports its own load/commit failures.
                     bool ok = TryReloadPluginCore(dll, true, out statusMessage, () =>
                     {
                         PluginInstallTransaction.Commit(target);
@@ -619,14 +629,27 @@ namespace XingShuRuntime.Engine
                     {
                         // Same-name replacements and static entries cannot be
                         // confirmed by the old instance, even at the same path.
-                        if (!confirmed) PluginInstallTransaction.Defer(target);
+                        if (!confirmed)
+                        {
+                            phase = "延后插件更新失败";
+                            PluginInstallTransaction.Defer(target);
+                            var candidate = PluginInstallTransaction.TryDiagnosticMetadata(target);
+                            Diagnostic("pending", candidate?.Id, candidate?.Version, statusMessage);
+                        }
                         return true;
                     }
                 }
                 catch (Exception ex)
                 {
                     statusMessage = "插件更新异常：" + ex.Message;
-                    if (confirmed) return false;
+                    if (phase != null)
+                    {
+                        var candidate = PluginInstallTransaction.TryDiagnosticMetadata(target);
+                        Diagnostic("failed", candidate?.Id, candidate?.Version, phase + "：" + ex.Message);
+                    }
+                    // A failed Begin never acquired the transaction. Do not
+                    // roll back a journal another caller may still own.
+                    if (!started || confirmed) return false;
                 }
 
                 try
@@ -673,7 +696,43 @@ namespace XingShuRuntime.Engine
             }
         }
 
+        private static void Diagnostic(string kind, string id, string version, string detail)
+        {
+            XingShuRuntimeHost.LogLifecycle(PluginDiagnostic.Format(kind, id, version, detail));
+        }
+
+        // One diagnostic per failed attempt, including failures discarded by
+        // boot discovery. Capture identity before rollback can swap the files.
+        private sealed class LoadAttempt
+        {
+            internal string Id, Version;
+            internal bool Reported;
+
+            internal void Failure(string detail, string id = null, string version = null)
+            {
+                Reported = true;
+                Diagnostic("failed", id ?? Id, version ?? Version, detail);
+            }
+        }
+
         private static bool TryReloadPluginCore(string dllOrFolderPath, bool forceRestart, out string statusMessage, Action confirmInstall = null)
+        {
+            var attempt = new LoadAttempt();
+            try
+            {
+                bool ok = TryActivateCandidate(dllOrFolderPath, forceRestart, out statusMessage, confirmInstall, attempt);
+                if (!ok && !attempt.Reported) attempt.Failure(statusMessage);
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                if (!attempt.Reported) attempt.Failure("候选插件加载异常：" + ex.Message);
+                throw; // Keep the existing transaction rollback path.
+            }
+        }
+
+        private static bool TryActivateCandidate(string dllOrFolderPath, bool forceRestart, out string statusMessage,
+            Action confirmInstall, LoadAttempt attempt)
         {
             statusMessage = string.Empty;
             GameObject host = ResolveHostObject();
@@ -719,6 +778,8 @@ namespace XingShuRuntime.Engine
             XingShuPluginSidecar sidecar = !string.IsNullOrEmpty(pluginDir)
                 ? XingShuPluginMetadata.TryReadSidecar(pluginDir)
                 : null;
+            attempt.Id = sidecar?.Id;
+            attempt.Version = sidecar?.Version;
 
             PluginSlot slot;
             lock (SyncRoot)
@@ -893,7 +954,7 @@ namespace XingShuRuntime.Engine
                 NotifyChanged();
                 statusMessage = slot.LegacyActive ? "静态入口更新将在重启游戏后生效。"
                     : $"新版文件已落地 ({pendingVer})，因复用程序集名「{effectiveAsmName}」需重启游戏生效。";
-                XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 检测到同名程序集更新，已标记待重启: " + effectiveAsmName + " -> " + pendingVer);
+                if (confirmInstall == null) Diagnostic("pending", attempt.Id, attempt.Version, statusMessage);
                 return true;
             }
 
@@ -952,7 +1013,6 @@ namespace XingShuRuntime.Engine
                 }
                 catch (Exception ex)
                 {
-                    XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 外部 DLL 加载失败 (" + stem + "): " + ex.Message);
                     if (slot.LivePlugins.Count == 0)
                         RecordSlotFailure(slot, stem, dllPath, pluginDir, "程序集加载失败", ex);
                     statusMessage = "程序集加载失败：" + ex.Message;
@@ -972,6 +1032,7 @@ namespace XingShuRuntime.Engine
                     statusMessage = "插件部分类型无法加载，已取消激活：" + rtle.Message;
                     return false;
                 }
+                Diagnostic("warning", attempt.Id, attempt.Version, "部分插件类型无法加载：" + rtle.Message);
                 try
                 {
                     PropertyInfo tp = typeof(ReflectionTypeLoadException).GetProperty("Types", BindingFlags.Instance | BindingFlags.Public);
@@ -1009,7 +1070,7 @@ namespace XingShuRuntime.Engine
                 {
                     plugin = (IXingShuPlugin)Activator.CreateInstance(t);
                     string id = string.IsNullOrEmpty(plugin.Id) ? t.FullName : plugin.Id;
-                    scope = new PluginScope(slot, id, plugin);
+                    scope = new PluginScope(slot, id, plugin, attempt.Version);
                     _callbackScope = scope;
                     var ctx = new PluginContextImpl(id, host, pluginsDir, scope);
                     plugin.Initialize(ctx);
@@ -1038,13 +1099,14 @@ namespace XingShuRuntime.Engine
                         IsHotReloadable = true,
                         StatusNote = sameAssemblyRestart ? "已热重载" : (slot.LivePlugins.Count > 0 ? "已热替换生效" : "运行中"),
                     });
+                    scope.Version = newRecords[newRecords.Count - 1].Version;
                     newPlugins.Add(plugin);
                     newScopes.Add(scope);
                 }
                 catch (Exception ex)
                 {
                     firstInitError = firstInitError ?? ex;
-                    XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 外部插件初始化异常 (" + t.FullName + "): " + ex.Message);
+                    attempt.Failure("初始化异常：" + t.FullName + ": " + ex.Message, scope?.PluginId, scope?.Version);
                     TeardownSingle(plugin, scope);
                 }
                 finally { _callbackScope = previous; }
@@ -1080,6 +1142,7 @@ namespace XingShuRuntime.Engine
                             record.StatusNote = "新版使用静态入口，重启游戏后生效。";
                         }
                         statusMessage = "新版使用静态入口，重启游戏后生效。";
+                        if (confirmInstall == null) Diagnostic("pending", attempt.Id, attempt.Version, statusMessage);
                         NotifyChanged();
                         return true;
                     }
@@ -1119,7 +1182,7 @@ namespace XingShuRuntime.Engine
                     catch (Exception ex)
                     {
                         firstInitError = firstInitError ?? ex;
-                        XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 静态 Install 入口调用异常 (" + id + "): " + ex.Message);
+                        attempt.Failure("静态入口异常：" + ex.Message, attr?.Id, attr?.Version);
                     }
                 }
             }
@@ -1139,7 +1202,6 @@ namespace XingShuRuntime.Engine
                 if (slot.LivePlugins.Count > 0)
                 {
                     statusMessage = "新版本初始化失败，已自动回滚保留原版本：" + (firstInitError != null ? firstInitError.Message : "未找到有效入口");
-                    XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] " + statusMessage);
                     return false;
                 }
 
@@ -1190,6 +1252,7 @@ namespace XingShuRuntime.Engine
                     RecordSlotFailure(slot, stem, dllPath, pluginDir, "插件资源注册失败", ex);
                 statusMessage = "插件资源或安装确认失败：" + ex.Message;
                 if (newRecords[0].IsLegacyEntry) statusMessage += " 静态入口已经执行，请重启游戏。";
+                attempt.Failure(statusMessage, newRecords[0].Id, newRecords[0].Version);
                 return false;
             }
 
@@ -1217,7 +1280,8 @@ namespace XingShuRuntime.Engine
             statusMessage = sameAssemblyRestart
                 ? $"已热重载 {label}"
                 : $"已热激活 {label}";
-            XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 外部插件已激活: " + newRecords[0].Id + " (" + newRecords[0].Version + ", asm=" + effectiveAsmName + ")");
+            foreach (var record in newRecords)
+                Diagnostic("activated", record.Id, record.Version, "外部插件已激活");
             return true;
         }
 
@@ -1445,7 +1509,7 @@ namespace XingShuRuntime.Engine
             {
                 if (plugin != null) plugin.Shutdown();
             }
-            catch (Exception ex) { XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 外部插件 Shutdown 异常: " + ex.Message); }
+            catch (Exception ex) { Diagnostic("callback", scope?.PluginId, scope?.Version, "Shutdown：" + ex.Message); }
             finally
             {
                 try { scope?.Release(); }
@@ -1547,6 +1611,8 @@ namespace XingShuRuntime.Engine
             internal readonly PluginSlot Slot;
             internal readonly PluginConfigStoreImpl Config;
             internal readonly XingShuEngineEvents Events = new XingShuEngineEvents();
+            internal string Version;
+            private readonly Dictionary<string, int> _lastFailure = new Dictionary<string, int>();
             private readonly object _pluginInstance;
             private readonly List<Component> _components = new List<Component>();
             private readonly List<PluginBinding> _bindings = new List<PluginBinding>();
@@ -1559,12 +1625,27 @@ namespace XingShuRuntime.Engine
             // objects, but remember plugin-created components across rapid restarts.
             private static readonly List<WeakReference> OwnedComponents = new List<WeakReference>();
 
-            internal PluginScope(PluginSlot slot, string pluginId, object pluginInstance)
+            internal PluginScope(PluginSlot slot, string pluginId, object pluginInstance, string version)
             {
                 Slot = slot;
                 PluginId = pluginId ?? string.Empty;
+                Version = version;
+                Events.ReportCallbackFailure = ReportCallbackFailure;
                 Config = new PluginConfigStoreImpl(PluginId);
                 _pluginInstance = pluginInstance;
+            }
+
+            private void ReportCallbackFailure(string name, Exception error)
+            {
+                // Bound disk writes for a broken high-frequency handler. The key
+                // space is the fixed event bus, and is private to this instance.
+                int now = Environment.TickCount;
+                lock (_lastFailure)
+                {
+                    if (_lastFailure.TryGetValue(name, out int last) && unchecked((uint)(now - last)) < 5000) return;
+                    _lastFailure[name] = now;
+                }
+                Diagnostic("callback", PluginId, Version, name + "：" + error.GetType().Name + ": " + error.Message);
             }
 
             internal T AddComponent<T>(GameObject host) where T : Component
@@ -1983,17 +2064,22 @@ namespace XingShuRuntime.Engine
 
             public void LogInfo(string message)
             {
-                XingShuRuntimeHost.LogLifecycle("[Plugin:" + _pluginId + "] " + (message ?? string.Empty));
+                XingShuRuntimeHost.LogLifecycle("[Plugin:" + PluginDiagnostic.Token(_pluginId) + "] " + LogText(message));
             }
 
             public void LogWarn(string message)
             {
-                Debug.LogWarning("[XingShu Plugin:" + _pluginId + "] " + (message ?? string.Empty));
+                Debug.LogWarning("[XingShu Plugin:" + PluginDiagnostic.Token(_pluginId) + "] [WARN] " + LogText(message));
             }
 
             public void LogError(string message)
             {
-                Debug.LogError("[XingShu Plugin:" + _pluginId + "] " + (message ?? string.Empty));
+                Debug.LogError("[XingShu Plugin:" + PluginDiagnostic.Token(_pluginId) + "] [ERROR] " + LogText(message));
+            }
+
+            private string LogText(string message)
+            {
+                return "[version=" + PluginDiagnostic.Token(_scope.Version) + "] " + PluginDiagnostic.SingleLine(message);
             }
         }
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline community plugin tools. No game installation, NuGet access or deployment."""
+"""Local plugin tools. Only an explicit deploy --apply can change a game installation."""
 import argparse
 import json
 import os
@@ -18,6 +18,7 @@ from community_sdk.project import (
 )
 from community_sdk.workspace import bundle, editor_project, publish
 from community_sdk.release import VERSION, TEMPLATES, dev_snapshot, preflight, display, release_path
+from community_sdk import devtools
 
 TOOLS = Path(__file__).resolve().parent
 SDK = TOOLS / "community_sdk"
@@ -59,9 +60,15 @@ def new_project(path, pid, *, show_commands=True, template="reminder"):
     if template == "assets":
         (path / "assets").mkdir()
         (path / "assets/提示.txt").write_text("欢迎使用自定义提示", encoding="utf-8")
-    (path / ".gitignore").write_text("/dist/\n/references/\n/bin/\n/obj/\n/XingShu.Plugin.csproj\n", encoding="utf-8")
+    (path / ".gitignore").write_text(
+        "/dist/\n/references/\n/bin/\n/obj/\n/XingShu.Plugin.csproj\n"
+        "/fixtures/\n*.rep\nxingshu-analysis-*.json\n", encoding="utf-8")
     extra = ""
-    if template == "settings":
+    if template == "events":
+        extra = ("在开发者窗口打开「回放模拟器」，点击「选择示例」和「预览事件」。"
+                 "在「预期日志」填入「回合 2」（不含引号），再点「用回放运行插件」。"
+                 "模板收到第 2 轮回调并输出对应日志后，窗口会显示「已匹配预期插件日志」。\n\n")
+    elif template == "settings":
         extra = ("设置页面使用 Unity UI。test 能离线验证注册，完整界面发行前请将与核心匹配的引用放入项目 references/，"
                  "包含 UnityEngine.UI、CoreModule、UIModule、TextRenderingModule 和宿主所需引用。"
                  "先用 doctor 检查，再运行 ide、dev 和 pack。\n\n")
@@ -70,7 +77,9 @@ def new_project(path, pid, *, show_commands=True, template="reminder"):
         "修改 Plugin.cs，其他 C# 文件放在 src/，资源放在 assets/。\n\n"
         + extra + "从本目录执行以下命令。路径移动后请相应调整。\n\n"
         + "\x60\x60\x60sh\n" + commands(path) + "\n\x60\x60\x60\n\n"
-        "test 会执行项目代码，只测试可信源码。切勿将 references/ 中的游戏与宿主文件随插件发布。\n",
+        "用 studio 打开开发者窗口。deploy 默认只预览，追加 --apply 才写入指定游戏。"
+        "test 和 replay --run 会执行项目代码，只测试可信源码。原始回放和战报放在 fixtures/ 或工程外，"
+        "请勿放进会随插件发布的 assets/。切勿将 references/ 中的游戏与宿主文件随插件发布。\n",
         encoding="utf-8")
     if show_commands:
         if extra:
@@ -84,8 +93,9 @@ def commands(path, inside=True):
     except ValueError:  # Windows drive boundary
         cmd = str(Path(__file__).resolve())
     project = "." if inside else str(path)
-    return "\n".join(f'python "{cmd}" {action} "{project}"'
-                     for action in ("check", "doctor", "ide", "test", "dev", "pack", "preflight"))
+    terminal = "\n".join(f'python "{cmd}" {action} "{project}"'
+                         for action in ("check", "doctor", "ide", "test", "dev", "pack", "preflight"))
+    return f'# 开发者窗口\npython "{cmd}" studio "{project}"\n\n# 命令行操作，按需选择\n{terminal}'
 
 
 def reference_pack(sdk, major):
@@ -158,11 +168,16 @@ class Compiler:
                                 env=dict(os.environ, DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1"),
                                 capture_output=self.quiet)
         if result.returncode:
-            step = "compile" if args[0] == self.roslyn else ("references" if args[1] == "refs" else "verification")
+            step = ("compile" if args[0] == self.roslyn else "simulation" if Path(args[0]).name == "Smoke.dll"
+                    else "references" if args[1] == "refs" else "verification")
             hint = {"compile": "发行编译未通过，请在本机核对编译错误及引用模块。",
+                    "simulation": "插件模拟失败，请检查回调与预期日志。",
                     "references": "宿主引用未通过检查，请核对 DLL 身份和 API 版本。",
                     "verification": "程序集或临时试装未通过，请核对插件入口和包结构。"}[step]
-            raise SdkProblem(step, hint, f"{Path(args[0]).name} 未通过，请检查上面的错误信息")
+            detail = ""
+            if self.quiet:
+                detail = (result.stdout + result.stderr)[-8192:].decode("utf-8", "replace")
+            raise SdkProblem(step, hint, detail + "\n" + hint if detail else f"{Path(args[0]).name} 未通过，请检查上面的错误信息")
 
     def build(self, folder, name, files, *, references=None, extra=(), exe=False, ref_only=False, simulated=False):
         dll = folder / (name + ".dll")
@@ -250,16 +265,33 @@ def mock_host(compiler, folder):
     return compiler.build(folder, "XingShu.Runtime", [*contract_files(folder), SDK / "ContractStubs.cs"])
 
 
-def smoke(compiler, folder, m, files, *, host=None, resources=None):
+def smoke(compiler, folder, m, files, *, host=None, resources=None, replay=None, platforms=("desktop", "mobile")):
     # Compile plugin and host separately so an inaccessible member fails at compile time.
     host = host or mock_host(compiler, folder)
     runner = compiler.build(folder, "Smoke", [SDK / "Smoke.cs"], extra=[host], exe=True)
     dll = compiler.build(folder, assembly(m), files, extra=[host], simulated=True)
     print("即将执行可信项目代码。仅验证模拟回调，不提供沙箱、Unity 渲染或地图事件。发行兼容性请用 check --compile。", flush=True)
-    for platform in ("desktop", "mobile"):
-        work = folder / platform
-        plugins = simulate_layout(work, m, dll, resources or {})
-        compiler.run(work, runner, plugins / m["id"] / dll.name, m["id"], m["version"], plugins, platform, timeout=30)
+    results = []
+    failed = False
+    for platform in platforms:
+        try:
+            work = folder / platform
+            plugins = simulate_layout(work, m, dll, resources or {})
+            extra = []
+            if replay is not None:
+                # Never pass the recording, its path or player identities to the simulator.
+                path = work / "callbacks.json"
+                path.write_text(json.dumps(replay, ensure_ascii=False), encoding="utf-8")
+                extra.append(path)
+            compiler.run(work, runner, plugins / m["id"] / dll.name, m["id"], m["version"], plugins, platform,
+                         *extra, timeout=90 if replay is not None else 30)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            failed = True
+            results.append(f"[{platform}] 失败 · {error}")
+        else:
+            results.append(f"[{platform}] 通过")
+    if failed:
+        raise SdkProblem("simulation_failed", "请逐个平台核对插件模拟结果。", "\n".join(results))
 
 
 def verify(compiler, folder, inspector, archive, *, stage=False):
@@ -408,10 +440,60 @@ def doctor(project, location, as_json):
         print("未启动游戏。")
 
 
+def replay_project(args):
+    events = devtools.read_replay(args)
+    if args.run is None:
+        return
+    project = args.run.absolute()
+    m, sources, resources = inputs(project)
+    platforms = ("desktop", "mobile") if args.platform == "both" else (args.platform or "desktop",)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        smoke(Compiler(), folder, m, plugin_sources(folder, m, sources), resources=resources, platforms=platforms,
+              replay={"events": events, "trace": args.events, "expectedLog": args.expect_log})
+
+
+def prepare_deployment(project, game, *, restore=False, apply=False, refs=None, quiet=False, confirm=None):
+    from community_sdk.deploy import deploy, read_restore_id
+
+    def install(m, package):
+        options = {"restore": True} if restore else {}
+        if apply and confirm is not None:
+            plan = deploy(game, project, m, package, apply=False, **options)
+            if plan["blocked"] or plan["action"] == "unchanged" or not confirm(plan):
+                return plan
+            options["expected"] = plan["plan"]
+        return deploy(game, project, m, package, apply=apply, **options)
+
+    if restore:
+        require(not refs, "恢复无需编译，请移除 --refs")
+        return install({"id": read_restore_id(project)}, None)
+    m, sources, resources = inputs(project)
+    require("windows" in m["platforms"], "请仅向 Windows 游戏部署支持 windows 的插件")
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        compiler = Compiler()
+        compiler.quiet = quiet
+        package = build_zip(compiler, folder, project, m, plugin_sources(folder, m, sources), resources, refs)
+        return install(m, package)
+
+
+def deploy_project(args):
+    result = prepare_deployment(args.project.absolute(), args.game.absolute(), restore=args.restore,
+                                apply=args.apply, refs=args.refs, quiet=args.json)
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        print(devtools.describe_deployment(result))
+    if args.apply and result.get("blocked"):
+        raise SystemExit(2)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="星枢社区插件 SDK · 独立编译、本地自测与打包")
     parser.add_argument("--version", action="version", version=f"星枢社区 SDK {VERSION} · 引擎 2.1 / API 1")
     cmds = parser.add_subparsers(dest="action", required=True)
+    devtools.add_commands(cmds)
     cmds.add_parser("examples", help="列出可用模板")
     trial = cmds.add_parser("demo", help="在新目录创建、试跑并尝试打包 SDK 自带示例")
     trial.add_argument("project", type=Path, nargs="?", default=Path("HelloParty"))
@@ -446,6 +528,16 @@ def main(argv=None):
             cmd.add_argument("--previous", type=Path, help="对比同 ID 的上一版 ZIP")
             cmd.add_argument("--strict", action="store_true", help="有警告或未核对发行编译时返回非零")
     args = parser.parse_args(argv)
+    if args.action == "studio":
+        from community_sdk.studio import open_studio
+        return open_studio(Path(__file__).absolute(), args.project, args.game, prepare_deployment)
+    if args.action == "console":
+        from community_sdk.console import run_console
+        return run_console(args)
+    if args.action == "deploy":
+        return deploy_project(args)
+    if args.action == "replay":
+        return replay_project(args)
     if args.action == "examples":
         for key, label in TEMPLATES.items():
             print(key, label, "· 发行需要真实 Unity UI 引用" if key == "settings" else "")
@@ -461,6 +553,8 @@ def main(argv=None):
         require(project.is_dir(), "找不到项目，请指定现有目录")
         return doctor(project, args.refs, args.json)
     if args.action == "check" and project.is_file():
+        plain(project)
+        require(zipfile.is_zipfile(project), "检查源码请指定包含 plugin.json 的上级目录。检查发行包请指定 ZIP 文件。")
         with tempfile.TemporaryDirectory() as tmp:
             compiler = Compiler()
             folder = Path(tmp)

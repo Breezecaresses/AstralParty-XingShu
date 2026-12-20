@@ -71,6 +71,11 @@ assert.equal(selected.length, 2);
 const cli = 'python tools/xingshu_sdk.py';
 assert.deepEqual(SDK_COMMANDS, {
   demo: `${cli} demo`,
+  studio: `${cli} studio HelloParty`,
+  deployPreview: `${cli} deploy HelloParty --game "D:\\Games\\AstralParty"`,
+  console: `${cli} console HelloParty --game "D:\\Games\\AstralParty" --follow`,
+  replayPreview: `${cli} replay tools/community_sdk/examples/replay.json --events`,
+  replayRun: `${cli} replay tools/community_sdk/examples/replay.json --run MyPlugin --from-round 2 --events --expect-log "回合 2"`,
   version: `${cli} --version`,
   doctor: `${cli} doctor`,
   create: `${cli} new HelloParty --id com.example.hello`,
@@ -94,7 +99,12 @@ assert.equal(SDK_LINKS.creatorRoute, '/extensions/creator?source=sdk');
 assert.equal(SDK_LINKS.creator, 'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub' + SDK_LINKS.creatorRoute);
 for (locale of ['zh-CN', 'en-US']) {
   for (const [kind, page] of [['desktop', desktop.PluginSdkGuidePage], ['web', web.ModrinthPluginGuidePage]]) {
-    const html = renderToStaticMarkup(h(MemoryRouter, null, h(page))).replaceAll('&quot;', '"');
+    const markup = renderToStaticMarkup(h(MemoryRouter, null, h(page))).replaceAll('&quot;', '"');
+    for (const flag of ['--follow', '--events', '--run', '--from-round', '--expect-log']) {
+      assert.ok(markup.includes(`<span class="sdk-option">${flag}</span>`), `keep ${flag} on one line`);
+    }
+    // Ignoring only non-breaking flag wrappers, the selection must still match each command verbatim.
+    const html = markup.replace(/<span class="sdk-option">(--[a-z-]+)<\/span>/g, '$1');
     assert.doesNotMatch(html, /download="XingShu-SDK.zip"/);
     for (const text of [...Object.values(SDK_COMMANDS), CONFIG_EXAMPLE]) {
       assert.ok(html.includes(`<code>${text}</code>`), `${kind} ${locale} missing ${text}`);
@@ -121,6 +131,14 @@ for (locale of ['zh-CN', 'en-US']) {
     assert.match(html, /32 MiB/);
     assert.match(html, /CS0122/);
     assert.match(html, /RoomWait/);
+    assert.ok(!SDK_COMMANDS.deployPreview.includes('--apply'));
+    assert.ok(!SDK_COMMANDS.replayPreview.includes('--run'));
+    assert.match(html, /--apply/);
+    assert.match(html, /Ctrl\+C/);
+    assert.ok(html.indexOf(SDK_COMMANDS.replayPreview) < html.indexOf(SDK_COMMANDS.replayRun));
+    assert.match(html, /fixtures\//);
+    assert.match(html, locale === 'en-US' ? /snapshot.*RoundStarted/ : /开局快照.*RoundStarted/);
+    assert.match(html, locale === 'en-US' ? /PASS only means dispatch/ : /PASS 只表示派发/);
     assert.match(html, /MapEventTriggered/);
     assert.match(html, /bool IsAvailable\(\)/);
     assert.match(html, /void BuildContent\(GameObject parent\)/);
@@ -130,7 +148,8 @@ for (locale of ['zh-CN', 'en-US']) {
     assert.ok(html.indexOf('RoomWait') < html.indexOf(SDK_COMMANDS.preflight));
     assert.doesNotMatch(html, /XingShuUIFactory|XingShuViewCardHelper|XingShuGlassSkin|MyPluginView|BuildView\(|\.xspkg/);
     if (locale === 'en-US') {
-      assert.doesNotMatch(html, /[\u4e00-\u9fff]/);
+      // The events template logs this literal in both locales. Leave the command copyable.
+      assert.doesNotMatch(html.replaceAll(SDK_COMMANDS.replayRun, ''), /[\u4e00-\u9fff]/);
       assert.match(html, /trusted source/);
       assert.match(html, /Some released PC cores omit external quick actions/);
       assert.match(html, /after Plugins &amp; Engine/);

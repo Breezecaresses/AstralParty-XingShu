@@ -1,0 +1,12 @@
+{
+  "meta": { "modeId": 4, "rounds": 2 },
+  "steps": [
+    { "index": 0, "round": 1, "kind": "round" },
+    { "index": 1, "round": 1, "kind": "turn", "actorPid": "A" },
+    { "index": 2, "round": 1, "kind": "skill", "actorPid": "A", "skillId": 101 },
+    { "index": 3, "round": 1, "kind": "card", "actorPid": "A" },
+    { "index": 4, "round": 2, "kind": "round" },
+    { "index": 5, "round": 2, "kind": "turn", "actorPid": "B" },
+    { "index": 6, "round": 2, "kind": "skill", "actorPid": "B", "skillId": 202 }
+  ]
+}

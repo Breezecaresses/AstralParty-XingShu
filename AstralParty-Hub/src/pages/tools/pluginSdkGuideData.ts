@@ -18,6 +18,11 @@ const cli = 'python tools/xingshu_sdk.py';
 
 export const SDK_COMMANDS = {
   demo: `${cli} demo`,
+  studio: `${cli} studio HelloParty`,
+  deployPreview: `${cli} deploy HelloParty --game "D:\\Games\\AstralParty"`,
+  console: `${cli} console HelloParty --game "D:\\Games\\AstralParty" --follow`,
+  replayPreview: `${cli} replay tools/community_sdk/examples/replay.json --events`,
+  replayRun: `${cli} replay tools/community_sdk/examples/replay.json --run MyPlugin --from-round 2 --events --expect-log "回合 2"`,
   version: `${cli} --version`,
   doctor: `${cli} doctor`,
   create: `${cli} new HelloParty --id com.example.hello`,

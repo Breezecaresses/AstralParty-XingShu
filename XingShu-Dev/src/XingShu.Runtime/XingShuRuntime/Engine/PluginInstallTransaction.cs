@@ -5,6 +5,32 @@ using System.Text;
 
 namespace XingShuRuntime.Engine
 {
+    // Shared log format for recovery and the running engine. The standalone
+    // package verifier builds this file without Unity or XingShuRuntimeHost.
+    internal static class PluginDiagnostic
+    {
+        internal static string Token(string value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length > 64) return "?";
+            foreach (char c in value)
+                if (!char.IsLetterOrDigit(c) && c != '.' && c != '-' && c != '_') return "?";
+            return value;
+        }
+
+        internal static string SingleLine(string message)
+        {
+            return (message ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ');
+        }
+
+        internal static string Format(string kind, string id, string version, string detail)
+        {
+            string message = detail ?? string.Empty;
+            if (message.Length > 1200) message = message.Substring(0, 1200) + "…";
+            return "[XingShuPluginEngine] [plugin=" + Token(id) + " version=" + Token(version)
+                + " event=" + kind + "] " + SingleLine(message);
+        }
+    }
+
     // One directory swap per plugin. No journal contains paths supplied by the package.
     // Before publication: "first" or "update" + optional old/. After publication:
     // pending -> activating -> committed. An interrupted activation restores the old tree.
@@ -375,6 +401,21 @@ namespace XingShuRuntime.Engine
             return found;
         }
 
+        // Never guess a plugin ID from a directory or a versioned DLL stem.
+        // A broken manifest must not prevent recovery or trigger a second failure.
+        internal static XingShuPluginSidecar TryDiagnosticMetadata(string target)
+        {
+            try
+            {
+                if (!Directory.Exists(target)) return null;
+                Child(target, XingShuPluginMetadata.PluginManifestFileName);
+                Child(target, XingShuPluginMetadata.AltModManifestFileName);
+                Child(target, XingShuPluginMetadata.SidecarMetaFileName);
+                return XingShuPluginMetadata.TryReadSidecar(target);
+            }
+            catch { return null; }
+        }
+
         internal static void Recover(string root, Action<string> log)
         {
             RequireDesktopReady(root);
@@ -382,6 +423,7 @@ namespace XingShuRuntime.Engine
             if (!Directory.Exists(parent)) return;
             foreach (string dir in Directory.GetDirectories(parent))
             {
+                XingShuPluginSidecar candidate = null;
                 try
                 {
                     string name = Path.GetFileName(dir);
@@ -399,13 +441,23 @@ namespace XingShuRuntime.Engine
                         File.Delete(retiring);
                     }
                     if (File.Exists(Child(dir, "committed"))) Finish(target);
-                    else if (!Pending(target) || !ValidPending(target))
+                    else
                     {
+                        // Without first/old the original tree may still be in place,
+                        // or rollback may already have restored it. Never blame it.
+                        if (File.Exists(Child(dir, "first")) || Directory.Exists(Child(dir, "old")))
+                            candidate = TryDiagnosticMetadata(target);
+                        if (Pending(target) && ValidPending(target)) continue;
                         Rollback(target);
-                        log?.Invoke("已撤回未完成或入口损坏的插件更新：" + name);
+                        log?.Invoke(PluginDiagnostic.Format("failed", candidate?.Id, candidate?.Version,
+                            "已撤回未完成或入口损坏的插件更新"));
                     }
                 }
-                catch (Exception ex) { log?.Invoke("插件恢复失败：" + ex.Message); }
+                catch (Exception ex)
+                {
+                    log?.Invoke(PluginDiagnostic.Format("failed", candidate?.Id, candidate?.Version,
+                        "插件恢复失败：" + ex.Message));
+                }
             }
         }
     }
