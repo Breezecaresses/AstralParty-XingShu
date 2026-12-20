@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using XingShuRuntime.Engine;
 
 namespace XingShuRuntime.Utilities;
 
@@ -13,6 +14,7 @@ public static class AssistBall
 		public string Title;
 
 		public Action Callback;
+		internal object Owner;
 
 		public int Order;
 
@@ -37,6 +39,8 @@ public static class AssistBall
 	private static readonly List<ActionItem> _actions = new List<ActionItem>();
 
 	private static readonly object _syncLock = new object();
+	private static int _revision;
+	internal static int Revision { get { lock (_syncLock) return _revision; } }
 
 	public static Action OnToggle;
 
@@ -89,9 +93,15 @@ public static class AssistBall
 		}
 		lock (_syncLock)
 		{
+			var existing = _actions.Find(x => x.Id == id);
+			if (existing != null) XingShuPluginEngine.CheckRegistrationOwner(existing.Owner, id);
 			_actions.RemoveAll((ActionItem x) => x.Id == id);
-			_actions.Add(new ActionItem(id, title, callback, order, description, icon, isActive));
+			_actions.Add(new ActionItem(id, title, callback, order, description, icon, isActive)
+			{
+				Owner = XingShuPluginEngine.RegistrationOwner
+			});
 			_actions.Sort((ActionItem a, ActionItem b) => a.Order.CompareTo(b.Order));
+			_revision++;
 		}
 		Debug.Log("[XingShu AssistBall] 已注册功能项: " + title + " (id=" + id + ", order=" + order + ")");
 	}
@@ -104,7 +114,7 @@ public static class AssistBall
 		}
 		lock (_syncLock)
 		{
-			_actions.RemoveAll((ActionItem x) => x.Id == id);
+			if (_actions.RemoveAll(x => x.Id == id && XingShuPluginEngine.CanUnregisterOwner(x.Owner)) > 0) _revision++;
 		}
 	}
 
@@ -116,16 +126,28 @@ public static class AssistBall
 		}
 		lock (_syncLock)
 		{
-			_actions.RemoveAll((ActionItem x) => x.Id == id && (expectedCallback == null || ReferenceEquals(x.Callback, expectedCallback)));
+			if (_actions.RemoveAll(x => x.Id == id && (expectedCallback == null
+				? XingShuPluginEngine.CanUnregisterOwner(x.Owner) : ReferenceEquals(x.Callback, expectedCallback))) > 0) _revision++;
 		}
 	}
 
 	public static List<ActionItem> GetActions()
 	{
+		return GetActions(out _);
+	}
+
+	internal static List<ActionItem> GetActions(out int revision)
+	{
 		lock (_syncLock)
 		{
+			revision = _revision;
 			return new List<ActionItem>(_actions);
 		}
+	}
+
+	internal static bool IsRegistered(ActionItem item)
+	{
+		lock (_syncLock) return _actions.Contains(item);
 	}
 
 	public static void Toggle()

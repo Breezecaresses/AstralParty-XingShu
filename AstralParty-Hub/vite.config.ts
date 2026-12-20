@@ -4,11 +4,13 @@ import react from "@vitejs/plugin-react";
 import process from "node:process";
 // @ts-expect-error type error without @types/node package
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { communitySdkArchive } from './scripts/communitySdkArchive.mjs';
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
   const launcher = mode === 'launcher';
+  const sdkArchive = command === 'build' ? communitySdkArchive(new URL('../', import.meta.url)) : null;
   const profileArt = new URL('./public/profile-art/', import.meta.url);
   const profilePngs = !launcher && existsSync(profileArt)
     ? readdirSync(profileArt).filter((file: string) => /^UT_(?:Hero_ProfilePhoto_|Item_Emoji_)\w+\.png$/.test(file))
@@ -27,6 +29,7 @@ export default defineConfig(({ command, mode }) => {
   define: {
     __PROFILE_PNGS__: JSON.stringify(profilePngs),
     __REPLAY_PNGS__: JSON.stringify(replayPngs),
+    __COMMUNITY_SDK_ARCHIVE__: JSON.stringify(sdkArchive?.fileName ?? ''),
   },
   publicDir: launcher && command === 'build' ? false : 'public',
   build: { outDir: launcher ? 'dist-launcher' : 'dist' },
@@ -50,6 +53,12 @@ export default defineConfig(({ command, mode }) => {
       return JSON.stringify(catalog);
     },
   }, react(), {
+    name: 'community-sdk-archive',
+    apply: 'build',
+    generateBundle() {
+      if (sdkArchive) this.emitFile({ type: 'asset', ...sdkArchive });
+    },
+  }, {
     name: 'launcher-public-assets',
     apply: 'build',
     generateBundle() {

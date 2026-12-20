@@ -5,6 +5,7 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
 using XingShu.Runtime;
+using XingShu.Bridge;
 
 namespace XingShuRuntime.Engine
 {
@@ -175,13 +176,22 @@ namespace XingShuRuntime.Engine
             return null;
         }
 
-        private static void StartCatalogRequest(string origin)
+        private static string CurrentPlatform()
         {
 #if XINGSHU_ANDROID_PREVIEW
-            string url = origin + "/api/workshop/mods?platform=ANDROID_CN&limit=100";
+            return "ANDROID_CN";
 #else
-            string url = origin + "/api/workshop/mods?limit=100";
+            string platform = XingShuBridgeClient.DetectPlatform();
+            return string.IsNullOrEmpty(platform) || platform == "UNKNOWN"
+                ? XingShuBridgeClient.ClassifyPlatform(null, Application.dataPath) : platform;
 #endif
+        }
+
+        private static void StartCatalogRequest(string origin)
+        {
+            string platform = CurrentPlatform();
+            string url = origin + "/api/workshop/mods?limit=100";
+            if (platform != "UNKNOWN") url += "&platform=" + Uri.EscapeDataString(platform);
             _activeKind = RequestKind.Catalog;
             _activeRequest = UnityWebRequest.Get(url);
             _activeRequest.timeout = 18;
@@ -207,40 +217,36 @@ namespace XingShuRuntime.Engine
         private static void HandleCatalogPayload(byte[] data)
         {
             string text = data != null ? Encoding.UTF8.GetString(data).TrimStart('\ufeff') : string.Empty;
-#if XINGSHU_ANDROID_PREVIEW
-            bool isAndroid = true;
-#else
-            bool isAndroid = false;
-#endif
-            List<XingShuWorkshopPluginItem> parsed = XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(text, isAndroid);
+            string channel = CurrentPlatform();
+            List<XingShuWorkshopPluginItem> parsed = XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(text, channel);
             CatalogItems.Clear();
             CatalogItems.AddRange(parsed);
             StatusMessage = parsed.Count > 0
                 ? $"已同步星枢工坊：发现 {parsed.Count} 款可用外部插件。"
-                : "已同步星枢工坊：暂无可直装的社区外部插件。";
+                : channel == "UNKNOWN" ? "未能识别当前渠道，工坊暂无可通用安装的插件。"
+                : $"本次工坊列表没有与当前渠道 {channel} 兼容的可安装插件。";
             NotifyStateChanged();
         }
 
         private static void HandleDownloadedPluginZip(XingShuWorkshopPluginItem item, byte[] zipBytes)
         {
             string pluginsDir = XingShuPluginEngine.PluginsDirectory;
-            string activeDll = XingShuPluginHotUpdaterCore.ExtractAndStagePluginZip(
+            string activeDll = XingShuPluginHotUpdaterCore.StagePluginZip(
                 pluginsDir,
                 zipBytes,
                 item.Id,
                 item.Name,
                 item.Version,
                 item.Sha256,
+                true,
                 out _);
 
             TryReportDownloadComplete(item.Id);
 
-            try { if (File.Exists(activeDll + ".disabled")) File.Delete(activeDll + ".disabled"); } catch { }
-
             bool ok = XingShuPluginEngine.HotReloadPlugin(activeDll, forceRestart: true, out string reloadMsg);
             StatusMessage = ok
                 ? $"{item.Name} v{item.Version}：{reloadMsg}"
-                : $"{item.Name} 安装完成但激活异常：{reloadMsg}";
+                : $"{item.Name} 更新未生效：{reloadMsg}";
             NotifyStateChanged();
         }
 

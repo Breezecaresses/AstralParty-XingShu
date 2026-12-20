@@ -845,6 +845,7 @@ pub async fn launcher_start(installation_id: String, center: State<'_, Extension
     let _guard = INSTALLATION_CHANGE.lock().await;
     let game = extension_center::get_game(&center.db, &installation_id)?;
     let (root, exe) = canonical_game(&game)?;
+    crate::workshop::recover_interrupted_plugins(&root, &game)?;
     let bundle = resolve_core_manifest(false).await?;
     // Non-Steam launch is limited to a recognized game binary's install root.
     if !game.platform.starts_with("STEAM_") {

@@ -1,0 +1,14 @@
+using XingShuRuntime.Engine;
+
+public abstract class PluginBase : IXingShuPlugin
+{
+    public string Id => $id;
+    public string Name => $name;
+    public string Version => $version;
+    public string Author => $author;
+    public string Description => $description;
+    public string Category => $category;
+
+    public abstract void Initialize(IXingShuPluginContext context);
+    public abstract void Shutdown();
+}

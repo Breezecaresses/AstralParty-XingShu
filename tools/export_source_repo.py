@@ -8,6 +8,7 @@ from project_paths import project_document
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDERS = [
+    'tools/community_sdk',
     'AndroidInstaller',
     'XingShu-Dev/src/XingShu.Runtime', 'XingShu-Dev/assets/vanilla-ui-r3',
     'XingShu-Dev/tools/MatchLifecycleTests',
@@ -20,6 +21,9 @@ FOLDERS = [
     'AstralParty-Hub/native-windows',
 ]
 FILES = [
+    'AstralParty-Hub/scripts/communitySdkArchive.mjs', 'AstralParty-Hub/scripts/communitySdkArchive.d.mts',
+    'AstralParty-Hub/scripts/build-web.mjs', 'AstralParty-Hub/src-tauri/nsis/hooks.nsh',
+    'tools/xingshu_sdk.py', 'tools/test_community_sdk.py', 'docs/community-sdk.md',
     'CARD_ASSET_INVENTORY_V2.csv', 'card_metadata_official.json',
     'card_names_zh_cn_official.json', 'runtime_card_registry.generated.json',
     'HAND_TRUTH_SOURCE_ARCHITECTURE.md', 'OVERLAY_LIFECYCLE_RECONCILIATION.md', 'GAME_UI_R1.md', 'GAME_UI_R2.md', 'GAME_UI_R3.md', 'GAME_UI_R4.md', 'GAME_UI_R7.md', 'R7_VERIFICATION_20261022.md', 'R7_LIVE_VERIFICATION_20261022.md', 'MONSTER_TARGETING.md',
@@ -136,6 +140,8 @@ def migrate_root_documents(destination):
             if after != before:
                 path.write_bytes(after.encode('utf-8'))
     index = '# 项目文档\n\n使用与架构说明集中在 `guides/`，历史更新和验证记录集中在 `records/`。\n\n'
+    if (destination / 'docs/community-sdk.md').is_file():
+        index += '[社区插件 SDK 1.1.0 快速入门](community-sdk.md) · 六个 C# 模板、离线模拟、开发预览、发行包检查、安装恢复与工坊投稿。适配星枢引擎 2.1 和插件 API 1。\n\n'
     for directory, heading in (('guides', '使用与架构'), ('records', '更新与验证记录')):
         index += '## ' + heading + '\n\n'
         entries = dict(DOC_PATHS)
@@ -162,6 +168,14 @@ def main():
     destination.mkdir(parents=True, exist_ok=True)
     if any(destination.iterdir()) and not (destination / '.xingshu-source-export').exists():
         raise SystemExit('Refusing to overwrite an unrelated directory')
+    # The SDK source kit includes the repository license. Never replace a checkout's license.
+    license_path = destination / 'LICENSE'
+    if license_path.is_symlink() or (license_path.exists() and not license_path.is_file()):
+        raise SystemExit('Expected a regular checkout LICENSE file')
+    if not license_path.exists():
+        if not (ROOT / 'LICENSE').is_file():
+            raise SystemExit('Missing source file: LICENSE')
+        shutil.copyfile(ROOT / 'LICENSE', license_path)
     selected = {project_document(ROOT, item) if item in DOC_PATHS else ROOT / item for item in FILES}
     for folder in FOLDERS:
         if (ROOT / folder).exists():

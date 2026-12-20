@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
+using XingShuRuntime.Engine;
 
 namespace XingShuRuntime.UI
 {
@@ -70,8 +71,40 @@ namespace XingShuRuntime.UI
     {
         private static readonly object SyncRoot = new object();
         private static readonly List<IXingShuExternalPage> Pages = new List<IXingShuExternalPage>();
+        private static readonly Dictionary<string, object> Owners = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        [ThreadStatic] private static int _batchDepth;
+        [ThreadStatic] private static bool _pending;
+        [ThreadStatic] private static bool _notifying;
 
         public static event Action PagesChanged;
+
+        internal static void BeginPageUpdate() => _batchDepth++;
+
+        internal static void EndPageUpdate(bool published)
+        {
+            if (--_batchDepth != 0) return;
+            if (!published) _pending = false;
+            else if (_pending) NotifyPagesChanged();
+        }
+
+        private static void NotifyPagesChanged()
+        {
+            _pending = true;
+            if (_batchDepth > 0 || _notifying) return;
+            _notifying = true;
+            try
+            {
+                // A page may register another page during BuildContent. Drain
+                // after the current view finished, without recursive UI rebuilds.
+                for (int pass = 0; _pending; pass++)
+                {
+                    if (pass >= 8) throw new InvalidOperationException("插件页面反复注册，已停止重复刷新。");
+                    _pending = false;
+                    PagesChanged?.Invoke();
+                }
+            }
+            finally { _notifying = false; _pending = false; }
+        }
 
         public static void RegisterPage(IXingShuExternalPage page)
         {
@@ -80,15 +113,18 @@ namespace XingShuRuntime.UI
 
             lock (SyncRoot)
             {
+                if (Owners.TryGetValue(page.Id, out object previous))
+                    XingShuPluginEngine.CheckRegistrationOwner(previous, page.Id);
                 for (int i = Pages.Count - 1; i >= 0; i--)
                 {
                     if (string.Equals(Pages[i].Id, page.Id, StringComparison.OrdinalIgnoreCase))
                         Pages.RemoveAt(i);
                 }
                 Pages.Add(page);
+                Owners[page.Id] = XingShuPluginEngine.RegistrationOwner;
                 Pages.Sort(ComparePages);
             }
-            PagesChanged?.Invoke();
+            NotifyPagesChanged();
         }
 
         public static void RegisterSimplePage(
@@ -130,17 +166,20 @@ namespace XingShuRuntime.UI
             bool removed = false;
             lock (SyncRoot)
             {
+                Owners.TryGetValue(id, out object owner);
                 for (int i = Pages.Count - 1; i >= 0; i--)
                 {
                     if (string.Equals(Pages[i].Id, id, StringComparison.OrdinalIgnoreCase)
-                        && (expectedPage == null || ReferenceEquals(Pages[i], expectedPage)))
+                        && (expectedPage == null ? XingShuPluginEngine.CanUnregisterOwner(owner)
+                            : ReferenceEquals(Pages[i], expectedPage)))
                     {
                         Pages.RemoveAt(i);
+                        Owners.Remove(id);
                         removed = true;
                     }
                 }
             }
-            if (removed) PagesChanged?.Invoke();
+            if (removed) NotifyPagesChanged();
             return removed;
         }
 

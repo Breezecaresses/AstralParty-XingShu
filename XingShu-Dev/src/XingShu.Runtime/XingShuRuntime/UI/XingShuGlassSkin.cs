@@ -753,7 +753,7 @@ namespace XingShuRuntime.UI
                     switch (rec.State)
                     {
                         case XingShuPluginState.Loaded: stateLabel = "运行中"; break;
-                        case XingShuPluginState.Disabled: stateLabel = "已热停用"; break;
+                        case XingShuPluginState.Disabled: stateLabel = rec.IsLegacyEntry ? "重启后停用" : "已停用"; break;
                         case XingShuPluginState.PendingRestart:
                             stateLabel = string.IsNullOrEmpty(rec.PendingVersion) ? "已更新 · 重启生效" : $"已更新 v{rec.PendingVersion} · 重启生效";
                             break;
@@ -769,7 +769,7 @@ namespace XingShuRuntime.UI
                     {
                         detail += "\n异常：" + rec.ErrorMessage;
                     }
-                    else if (!string.IsNullOrEmpty(rec.StatusNote) && rec.State == XingShuPluginState.PendingRestart)
+                    else if (!string.IsNullOrEmpty(rec.StatusNote) && (rec.State == XingShuPluginState.PendingRestart || rec.IsLegacyEntry))
                     {
                         detail += "\n提示：" + rec.StatusNote;
                     }
@@ -799,7 +799,7 @@ namespace XingShuRuntime.UI
                     bool currentlyDisabled = rec.State == XingShuPluginState.Disabled;
 
                     // Hot-reload button
-                    if (!currentlyDisabled)
+                    if (!currentlyDisabled && !rec.IsLegacyEntry)
                     {
                         XingShuViewCardHelper.CreateActionButton(row, "ReloadDll_" + i, "热重载", () =>
                         {
@@ -811,7 +811,9 @@ namespace XingShuRuntime.UI
                     }
 
                     // Instant disable / enable button
-                    XingShuViewCardHelper.CreateActionButton(row, "ToggleDll_" + i, currentlyDisabled ? "即时启用" : "即时停用", () =>
+                    string toggleText = rec.IsLegacyEntry ? (currentlyDisabled ? "取消停用" : "重启后停用")
+                        : (currentlyDisabled ? "即时启用" : "即时停用");
+                    XingShuViewCardHelper.CreateActionButton(row, "ToggleDll_" + i, toggleText, () =>
                     {
                         _pendingUninstallPath = string.Empty;
                         XingShuPluginEngine.HotSetPluginDisabled(capturedPath, !currentlyDisabled, out string msg);
@@ -833,7 +835,8 @@ namespace XingShuRuntime.UI
                     if (matchedRemote != null && XingShuPluginMetadata.CompareVersions(rec.Version, matchedRemote.Version) < 0)
                     {
                         XingShuWorkshopPluginItem capturedRemote = matchedRemote;
-                        XingShuViewCardHelper.CreateActionButton(row, "UpdateDll_" + i, $"热更新 v{capturedRemote.Version}", () =>
+                        string updateText = rec.IsLegacyEntry ? $"更新后重启 v{capturedRemote.Version}" : $"热更新 v{capturedRemote.Version}";
+                        XingShuViewCardHelper.CreateActionButton(row, "UpdateDll_" + i, updateText, () =>
                         {
                             _pendingUninstallPath = string.Empty;
                             _localStatusBanner = string.Empty;
@@ -843,6 +846,7 @@ namespace XingShuRuntime.UI
                     }
 
                     // Two-tap safe hot-uninstall button
+                    if (rec.IsLegacyEntry) continue;
                     bool awaitingConfirm = string.Equals(_pendingUninstallPath, capturedPath, StringComparison.OrdinalIgnoreCase);
                     XingShuViewCardHelper.CreateActionButton(row, "UninstallDll_" + i, awaitingConfirm ? "确认卸载" : "热卸载", () =>
                     {
@@ -947,7 +951,7 @@ namespace XingShuRuntime.UI
                 "1. 插件放进 xingshu/plugins/<插件目录>/（零 P/Invoke 即双端通用），局内点「扫描热加载」或「检查工坊插件」即可免重启装载；\n" +
                 "2. 实现 IXingShuPlugin 接口即可获得引擎自动作用域回收（停用/热替换自动释放组件、设置页、悬浮球按钮与徽章）；\n" +
                 "3. 若希望版本升级时免重启秒级热替换：请为新版 DLL 编译唯一 AssemblyName 并通过 plugin.json 指向 hotpatches/<新版>.dll（同名程序集更新将安全落盘并标记重启生效）；\n" +
-                "4. 可选实现 IXingShuHotReloadablePlugin 接口以在热替换时无损迁移内存运行态。",
+                    "4. 旧式静态 Install 需重启才能停用。迁移时将 Install(host) 的初始化放入 Initialize(context)，改用 context.HostObject，在 Shutdown 中清理自行创建的资源。",
                 12,
                 secondary,
                 TextAnchor.UpperLeft);

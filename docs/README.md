@@ -2,6 +2,8 @@
 
 使用与架构说明集中在 `guides/`，历史更新和验证记录集中在 `records/`。
 
+[社区插件 SDK 1.1.0 快速入门](community-sdk.md) · 六个 C# 模板、离线模拟、开发预览、发行包检查、安装恢复与工坊投稿。适配星枢引擎 2.1 和插件 API 1。
+
 ## 使用与架构
 
 - [ANDROID_COMPATIBILITY.md](guides/ANDROID_COMPATIBILITY.md)

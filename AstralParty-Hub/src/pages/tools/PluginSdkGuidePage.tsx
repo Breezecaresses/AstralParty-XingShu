@@ -1,222 +1,278 @@
-import React, { useState } from 'react';
-import { BookOpen, Check, Code2, Copy, ExternalLink, Layers, PackagePlus, Puzzle } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { BookOpen, Braces, Check, ChevronDown, Code2, Copy, Download, ExternalLink, PackageOpen, Puzzle, Terminal, Wrench } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from '../../i18n';
-import { openExternalUrl } from '../../shared/runtime';
-import '../launcher/launcher.css';
-import {
-  GUIDE_FEATURES,
-  INTERFACE_SNIPPET,
-  SIMPLE_PAGE_SNIPPET,
-  WORKSHOP_MODS_URL,
-  WORKSHOP_PLUGIN_GUIDE_URL,
-  XSPKG_MANIFEST_SNIPPET,
-} from './pluginSdkGuideData';
+import { assetUrl, isTauriRuntime, openExternalUrl } from '../../shared/runtime';
+import { CONFIG_EXAMPLE, SDK_COMMANDS, SDK_LINKS, sdkTroubleshooting, sdkWorkshopNotice } from './pluginSdkGuideData';
+import './pluginSdkGuide.css';
 
-export const PluginSdkGuidePage: React.FC = () => {
-  const zh = useTranslation().locale === 'zh-CN';
-  const [copiedKey, setCopiedKey] = useState<string>('');
+declare const __COMMUNITY_SDK_ARCHIVE__: string;
+const sdkArchive = typeof __COMMUNITY_SDK_ARCHIVE__ === 'string' ? __COMMUNITY_SDK_ARCHIVE__ : '';
 
-  const handleCopy = (key: string, text: string) => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopiedKey(key);
-      window.setTimeout(() => {
-        setCopiedKey((prev) => (prev === key ? '' : prev));
-      }, 1800);
-    }).catch(() => {});
-  };
+export async function copySdkSnippet(text: string, code: HTMLElement | null): Promise<'copied' | 'manual'> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return 'copied';
+  } catch {
+    // Non-secure browser contexts and restricted WebViews can deny clipboard access.
+    if (code?.isConnected) code.ownerDocument.getSelection()?.selectAllChildren(code);
+    return 'manual';
+  }
+}
+
+function CopyBlock({ text, zh, example = false }: { text: string; zh: boolean; example?: boolean }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'manual'>('idle');
+  const code = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (state !== 'copied') return;
+    const timeout = window.setTimeout(() => setState('idle'), 1800);
+    return () => window.clearTimeout(timeout);
+  }, [state]);
+
+  async function copy() {
+    setState(await copySdkSnippet(text, code.current));
+  }
 
   return (
-    <div className="launcher-catalog pcl-catalog-page">
-      <div className="pcl-page-header">
+    <div className={example ? 'sdk-code is-example' : 'sdk-code'}>
+      <pre><code ref={code}>{text}</code></pre>
+      <button type="button" onClick={copy} aria-label={`${zh ? '复制' : 'Copy'} ${example ? 'C#' : text}`}>
+        {state === 'copied' ? <Check size={14} /> : <Copy size={14} />}
+        <span aria-live="polite">
+          {state === 'copied' ? (zh ? '已复制' : 'Copied') : (zh ? '复制' : 'Copy')}
+        </span>
+      </button>
+      {state === 'manual' && <small role="status">{zh ? '剪贴板不可用，请手动复制。' : 'Clipboard unavailable. Copy the text manually.'}</small>}
+    </div>
+  );
+}
+
+function GuideLink({ href, children }: { href: string; children: ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  async function open(event: MouseEvent<HTMLAnchorElement>) {
+    if (!isTauriRuntime()) return;
+    event.preventDefault();
+    try {
+      await openExternalUrl(href);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  return (
+    <>
+      <a href={href} target="_blank" rel="noopener noreferrer" onClick={open}>
+        {children}<ExternalLink size={13} aria-hidden />
+      </a>
+      {failed && <code role="status">{href}</code>}
+    </>
+  );
+}
+
+// The desktop router has no creator page. The workshop uses its own in-app route.
+export function PluginSdkGuidePage({ web = false }: { web?: boolean }) {
+  const zh = useTranslation().locale === 'zh-CN';
+  const submit = zh ? '查看工坊投稿表单' : 'View Workshop form';
+
+  return (
+    <div className="sdk-guide">
+      <header className="sdk-intro">
         <div>
-          <h1>{zh ? '外部优化 Mod / 插件接入指南' : 'External Mod & Plugin Integration Guide'}</h1>
-          <p style={{ marginTop: 4, fontSize: 13, color: 'var(--pcl-muted)' }}>
-            {zh
-              ? '面向社区作者与独立优化 Mod 开发者：免修改星枢核心源码，直接挂载至游戏内 F1「星枢功能中心（毛玻璃框架 v2）」。'
-              : 'For modders: register external pages directly into the in-game F1 XingShu Center Glass v2 host.'}
-          </p>
+          <div className="sdk-kicker"><Puzzle size={15} /> XingShu SDK · C#</div>
+          <h1>{zh ? '开发你的第一个星枢插件' : 'Build your first XingShu plugin'}</h1>
+          <p>{zh
+            ? '用 HelloParty 给等待房间加一条地图提醒，先在本机试跑，再进游戏看横幅。'
+            : 'Build HelloParty, a map reminder for the waiting room. Try it offline, then check the banner in game.'}</p>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <button
-            type="button"
-            className="pcl-btn-mini"
-            onClick={() => openExternalUrl(WORKSHOP_PLUGIN_GUIDE_URL)}
-            title={WORKSHOP_PLUGIN_GUIDE_URL}
-          >
-            <BookOpen size={13} />
-            <span>{zh ? '星枢工坊网页指南' : 'Web Workshop Guide'}</span>
-            <ExternalLink size={12} />
-          </button>
-          <div className="pcl-tools-pin-status">
-            <Puzzle size={13} />
-            <span>XingShuCenterPluginHost v2 · PC &amp; Android</span>
-          </div>
+        <div className="sdk-actions">
+          {sdkArchive && (
+            <a className="sdk-download" href={assetUrl(sdkArchive)} download="XingShu-SDK.zip">
+              <Download size={16} />{zh ? '下载 SDK 源码包' : 'Download SDK ZIP'}
+            </a>
+          )}
+          <GuideLink href={SDK_LINKS.source}><Code2 size={16} />{zh ? '获取源码' : 'Source code'}</GuideLink>
+          <GuideLink href={SDK_LINKS.docs}><BookOpen size={16} />{zh ? '开发文档' : 'SDK docs'}</GuideLink>
         </div>
-      </div>
+      </header>
 
-      <div className="pcl-catalog-groups">
-        {/* 1. Architecture Overview */}
-        <section className="pcl-card pcl-catalog-card" style={{ '--card-index': 0 } as React.CSSProperties}>
-          <header className="pcl-card-head">
-            <div className="pcl-card-title-group">
-              <span className="pcl-card-icon">
-                <Layers size={16} />
-              </span>
-              <div>
-                <h2>{zh ? '一、宿主契约与自动适配能力' : '1. Host Contract & Auto-Adaptation'}</h2>
-                <p>{zh ? '一次注册，自动共享侧边栏入口、滚动容器、原版与毛玻璃皮肤切换。' : 'One registration handles sidebar navigation, scrolling, and skin theming.'}</p>
+      <div className="sdk-columns">
+        <section className="sdk-panel sdk-workflow">
+          <h2><Terminal size={18} />{zh ? '一条命令试跑' : 'Try the sample'}</h2>
+          <p>{zh
+            ? '安装 Python 3.10+ 和 .NET SDK 8+。解压可信的 SDK 源码包，在含有 tools 文件夹的根目录打开终端。'
+            : 'Install Python 3.10+ and .NET SDK 8+. Extract a trusted SDK archive. Open a terminal at the root, next to the tools folder.'}</p>
+          {!sdkArchive && <p>{zh
+            ? '开发预览或未附带 SDK 的版本请点「获取源码」，下载并解压含 tools/xingshu_sdk.py 的仓库源码。'
+            : 'In development previews or builds without an SDK ZIP, use Source code. Download and extract the repository containing tools/xingshu_sdk.py.'}</p>}
+          <CopyBlock zh={zh} text={SDK_COMMANDS.demo} />
+          <p>{zh
+            ? 'demo 在新目录 HelloParty 里建立工程并运行随包示例。具备编译引用时会把示例包放入 dist/demo。不会安装到游戏。'
+            : 'This creates HelloParty and runs the bundled sample. With compatible references it also builds a ZIP in dist/demo. Nothing is installed in your game.'}</p>
+          <h3 className="sdk-steps">{zh ? '分步开发' : 'Step by step'}</h3>
+          <p>{zh
+            ? '跑通 demo 后，可修改 HelloParty/Plugin.cs 的提示语，从第 3 步继续练习。'
+            : 'After demo, edit the reminder in HelloParty/Plugin.cs and continue practicing from step 3.'}</p>
+          <p><strong>{zh ? '准备发布自己的作品？' : 'Publishing your own work? '}</strong>{zh
+            ? '请先在 plugin.json 中替换示例 ID com.example.hello 和默认署名 Community。同 ID 的插件会共用目录与配置，可能互相覆盖。'
+            : 'Replace the sample ID com.example.hello and default author Community in plugin.json first. Plugins with the same ID share a folder and settings and can overwrite each other.'}</p>
+          <ol>
+            <li>
+              <h3>{zh ? '检查环境' : 'Check your environment'}</h3>
+              <CopyBlock zh={zh} text={SDK_COMMANDS.doctor} />
+              <details>
+                <summary>{zh ? '确认 SDK 版本' : 'Check the SDK version'}<ChevronDown size={16} /></summary>
+                <p>{zh
+                  ? '随构建提供的 SDK 对应该次构建，优先看解压后的 docs/community-sdk.md。在线文档与接口链接跟随 GitHub main，内容可能更新。'
+                  : 'Bundled SDKs match their build. Start with docs/community-sdk.md in your archive. Online docs and API links track GitHub main and may differ.'}</p>
+                <CopyBlock zh={zh} text={SDK_COMMANDS.version} />
+              </details>
+            </li>
+            <li>
+              <h3>{zh ? '创建示例项目' : 'Create the sample project'}</h3>
+              <CopyBlock zh={zh} text={SDK_COMMANDS.create} />
+              <p>{zh
+                ? '在 HelloParty/Plugin.cs 修改提示语。发布自己的插件时，请从创建项目起就使用唯一 ID。'
+                : 'Edit the reminder in HelloParty/Plugin.cs. For your own plugin, use a unique ID from the start.'}</p>
+              <details>
+                <summary>{zh ? '可选 · 在编辑器中启用代码提示' : 'Optional · Enable code completion'}<ChevronDown size={16} /></summary>
+                <CopyBlock zh={zh} text={SDK_COMMANDS.ide} />
+                <p>{zh ? '在编辑器中打开生成的 ' : 'Open the generated '}
+                  <code>HelloParty/XingShu.Plugin.csproj</code>
+                  {zh ? '。需要完整引用时，在 ide 命令末尾添加 --refs 和引用目录。发布仍用 pack。' : ' in your editor. For full references, append --refs and the references directory to the ide command. Use pack for releases.'}</p>
+              </details>
+              <details>
+                <summary>{zh ? '可选 · 另建一个事件示例' : 'Optional · Create an event sample'}<ChevronDown size={16} /></summary>
+                <p>{zh ? '列出模板，再用自己的 ID 创建独立项目。后续命令请把 HelloParty 换成 MyPlugin。' : 'List templates, then create a separate project with your own ID. Replace HelloParty with MyPlugin in later commands.'}</p>
+                <CopyBlock zh={zh} text={SDK_COMMANDS.examples} />
+                <CopyBlock zh={zh} text={SDK_COMMANDS.events} />
+              </details>
+            </li>
+            <li>
+              <h3>{zh ? '检查项目，再测试' : 'Check the project, then test'}</h3>
+              <p>{zh
+                ? 'check 检查项目结构。test 会在本机运行插件代码，只测试可信源码。桌面和移动标志各在独立进程中启停两轮。看到两条 PASS 后，仍需实测画面和设备兼容性。'
+                : 'check validates the project structure. test runs plugin code locally, so only test trusted source. It runs two cycles in separate desktop and mobile simulations. Two PASS messages still leave actual UI and device compatibility to verify.'}</p>
+              <CopyBlock zh={zh} text={SDK_COMMANDS.check} />
+              <CopyBlock zh={zh} text={SDK_COMMANDS.test} />
+              <details>
+                <summary>{zh ? '项目诊断与反复试打包' : 'Project diagnostics and repeat builds'}<ChevronDown size={16} /></summary>
+                <p>{zh ? '检查项目环境。用 check --compile 验证发行引用，在临时目录编译和试装。' : 'Check the project environment. Use check --compile to build with release references and test installation in a temporary directory.'}</p>
+                <CopyBlock zh={zh} text={SDK_COMMANDS.doctorProject} />
+                <CopyBlock zh={zh} text={SDK_COMMANDS.compile} />
+                <p>{zh ? '用 dev 在 dist/dev 中反复试打包，不覆盖发行包。有两个不同的预览包时，用 --restore 切回上一个预览。两条命令都不会改动游戏。' : 'Use dev for repeated previews in dist/dev, separate from your release ZIP. After two different previews, use --restore to switch back. Both commands leave your game untouched.'}</p>
+                <CopyBlock zh={zh} text={SDK_COMMANDS.dev} />
+                <CopyBlock zh={zh} text={SDK_COMMANDS.restore} />
+              </details>
+            </li>
+            <li>
+              <h3>{zh ? '编译并核对 ZIP' : 'Build and verify the ZIP'}</h3>
+              <p>{zh
+                ? 'Windows 已有 .NET Framework 4.x 时，示例可直接打包，无需游戏文件。'
+                : 'On Windows with .NET Framework 4.x, the sample builds without any game files.'}</p>
+              <CopyBlock zh={zh} text={SDK_COMMANDS.pack} />
+              <details>
+                <summary>{zh ? '进阶打包 · 完整 UI、游戏类型或其他系统' : 'Advanced build · Full UI, game types or other systems'}<ChevronDown size={16} /></summary>
+                <p>{zh ? '这种情况请改用下面的命令。按开发文档准备匹配的引用文件，把 ' : 'Use this command instead. Follow the docs to prepare matching local references. Replace '}
+                  <code>D:\XingShuRefs</code>{zh ? ' 换成本机路径。' : ' with your folder.'}</p>
+                <CopyBlock zh={zh} text={SDK_COMMANDS.packWithRefs} />
+              </details>
+              <p>{zh ? '按示例检查生成的压缩包。改过 ID 或版本时，用 dist 里的实际文件名。' : 'Verify the archive. If you changed the ID or version, use the actual filename from dist.'}</p>
+              <CopyBlock zh={zh} text={SDK_COMMANDS.verify} />
+              <p>{zh ? '插件含有 DLL，通用模组拖入检查会拒绝。上面的 check 只读原包，在临时目录试装，不改动游戏。' : 'The generic drag-and-drop inspector rejects DLLs. The check command reads your plugin ZIP and tries installation in a temporary folder, leaving your game untouched.'}</p>
+            </li>
+            <li>
+              <h3>{zh ? '在 PC 游戏内临时验证' : 'Try a temporary install on PC'}</h3>
+              <p>{zh
+                ? '选择已启用星枢核心的游戏，退出后把 ZIP 顶层的 ID 文件夹解压到游戏目录下的 xingshu/plugins/。示例目录里应同时看到 plugin.json 和插件 DLL。'
+                : 'Close the game with XingShu enabled. Extract the top-level ID folder from the ZIP into xingshu/plugins/ under the game directory. Check for plugin.json and the plugin DLL together in this sample folder.'}</p>
+              <code className="sdk-path">xingshu/plugins/com.example.hello/</code>
+              <p>{zh
+                ? '重启游戏，按 F1 打开功能中心，在「插件与引擎」确认已启用。默认示例只在等待房间（RoomWait）顶部显示「出发前记得确认地图」，选角和战斗时不显示。'
+                : 'Restart and open the Center (F1 by default). Check Plugins & Engine. The default reminder appears near the top of the waiting room (RoomWait), outside character selection and battles.'}</p>
+              <p>{zh
+                ? '部分已发布的 PC 核心不会在悬浮球中显示外部快捷按钮。能看到横幅但没有按钮时，用 test 检查开关回调。'
+                : 'Some released PC cores omit external quick actions from the floating menu. If the banner appears without a button, use test to check the callback.'}</p>
+              <p>{zh
+                ? '请勿覆盖同 ID 目录。验证完成后退出游戏，移走自己手动放入的测试目录。工坊安装的版本请回原渠道管理。'
+                : 'Avoid overwriting an existing ID folder. After testing, exit the game and move out only the folder you installed manually. Manage Workshop installations through the original channel.'}</p>
+            </li>
+            <li>
+              <h3>{zh ? '投稿前检查' : 'Prepare for submission'}</h3>
+              <p>{zh
+                ? '核对专属 ID、署名和版本，记录实测的游戏版本与渠道。只提交 pack 生成的发行 ZIP，不含宿主 DLL，最大 32 MiB。'
+                : 'Verify your ID, author and version. Record the game version and channels tested. Submit only the release ZIP from pack, up to 32 MiB, without host DLLs.'}</p>
+              <CopyBlock zh={zh} text={SDK_COMMANDS.preflight} />
+              <p className="sdk-notice" role="note">{sdkWorkshopNotice(zh)}</p>
+              <div className="sdk-links">
+                {web
+                  ? <Link to={SDK_LINKS.creatorRoute}>{submit}</Link>
+                  : <GuideLink href={SDK_LINKS.creator}>{submit}</GuideLink>}
               </div>
+            </li>
+          </ol>
+        </section>
+
+        <aside>
+          <section className="sdk-panel">
+            <h2><Braces size={18} />{zh ? '认识项目文件' : 'Project files'}</h2>
+            <dl>
+              <dt>Plugin.cs</dt>
+              <dd>{zh ? '在 Initialize 注册按钮和横幅，在 Shutdown 注销横幅。' : 'Register the button and banner in Initialize. Remove the banner in Shutdown.'}</dd>
+              <dt>plugin.json</dt>
+              <dd>{zh ? '设置 ID、名称、版本和作者。工具会生成 PluginBase，打包时自动写入 file、assembly 和 sha256。' : 'Set the ID, name, version and author. The SDK generates PluginBase and fills in file, assembly and sha256 when packaging.'}</dd>
+              <dt>README.md</dt>
+              <dd>{zh ? '记录用法、适用版本和已知限制。' : 'Document usage, supported versions and limitations.'}</dd>
+            </dl>
+            <details>
+              <summary>{zh ? '示例 · 记录加载次数' : 'Example · Count plugin loads'}<ChevronDown size={16} /></summary>
+              <p>{zh ? '可选。将这段 C# 放进 Plugin.cs 的 Initialize 方法，保存计数并写入日志。' : 'Optional. Paste this C# into Initialize in Plugin.cs to save the count and log it.'}</p>
+              <CopyBlock zh={zh} text={CONFIG_EXAMPLE} example />
+              <p>{zh ? 'Save() 会保存所有键。若想观察未保存的结果，需同时注释此处和 Toggle() 里的 Save()，试完后恢复。' : 'Save() stores all keys. To test without saving, temporarily comment out both this call and the one in Toggle(). Restore both when done.'}</p>
+            </details>
+            <div className="sdk-links">
+              <GuideLink href={SDK_LINKS.plugin}>{zh ? '插件接口' : 'Plugin API'}</GuideLink>
+              <GuideLink href={SDK_LINKS.pages}>{zh ? '页面接口' : 'Page API'}</GuideLink>
+              <GuideLink href={SDK_LINKS.cli}>{zh ? '工具源码' : 'CLI source'}</GuideLink>
             </div>
-            <span className="pcl-count-chip">XingShuRuntime.UI</span>
-          </header>
+          </section>
 
-          <div
-            className="pcl-card-body"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-              gap: 12,
-            }}
-          >
-            {GUIDE_FEATURES.map((item) => (
-              <div
-                key={item.title}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  gap: 6,
-                  padding: '12px 14px',
-                  borderRadius: 10,
-                  border: '1px solid var(--pcl-border)',
-                  background: 'var(--pcl-card-hover)',
-                }}
-              >
-                <strong style={{ fontSize: 13.5, fontWeight: 720, color: 'var(--pcl-ink)' }}>
-                  {item.title}
-                </strong>
-                <span style={{ fontSize: 12.5, color: 'var(--pcl-muted)', lineHeight: 1.58 }}>
-                  {item.body}
-                </span>
-              </div>
+          <section className="sdk-panel">
+            <h2><Wrench size={17} />{zh ? '常见问题' : 'Troubleshooting'}</h2>
+            {sdkTroubleshooting(zh).map(([question, answer]) => (
+              <details key={question}>
+                <summary>{question}<ChevronDown size={16} /></summary>
+                <p>{answer}</p>
+              </details>
             ))}
-          </div>
-        </section>
+          </section>
 
-        {/* 2. Quick Callback API */}
-        <section className="pcl-card pcl-catalog-card" style={{ '--card-index': 1 } as React.CSSProperties}>
-          <header className="pcl-card-head">
-            <div className="pcl-card-title-group">
-              <span className="pcl-card-icon">
-                <Code2 size={16} />
-              </span>
-              <div>
-                <h2>{zh ? '二、快速接入：RegisterSimplePage（推荐）' : '2. Quick Start: RegisterSimplePage'}</h2>
-                <p>{zh ? '适合大多数设置面板、开关矩阵与状态监控类外部 Mod。' : 'Best for settings, toggle grids and status monitors.'}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="pcl-btn-mini"
-              onClick={() => handleCopy('simple', SIMPLE_PAGE_SNIPPET)}
-            >
-              {copiedKey === 'simple' ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copiedKey === 'simple' ? '已复制' : '复制代码'}</span>
-            </button>
-          </header>
-
-          <pre className="code-box" style={{ overflowX: 'auto', fontSize: 12, lineHeight: 1.55, margin: 0 }}>
-            <code>{SIMPLE_PAGE_SNIPPET}</code>
-          </pre>
-        </section>
-
-        {/* 3. Full Interface API */}
-        <section className="pcl-card pcl-catalog-card" style={{ '--card-index': 2 } as React.CSSProperties}>
-          <header className="pcl-card-head">
-            <div className="pcl-card-title-group">
-              <span className="pcl-card-icon">
-                <BookOpen size={16} />
-              </span>
-              <div>
-                <h2>{zh ? '三、完整生命周期接入：IXingShuExternalPage' : '3. Full Interface: IXingShuExternalPage'}</h2>
-                <p>{zh ? '需要维护独立实例、缓存控件或动态刷新的复杂模块可实现该接口。' : 'Implement IXingShuExternalPage for complex stateful custom tabs.'}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="pcl-btn-mini"
-              onClick={() => handleCopy('interface', INTERFACE_SNIPPET)}
-            >
-              {copiedKey === 'interface' ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copiedKey === 'interface' ? '已复制' : '复制代码'}</span>
-            </button>
-          </header>
-
-          <pre className="code-box" style={{ overflowX: 'auto', fontSize: 12, lineHeight: 1.55, margin: 0 }}>
-            <code>{INTERFACE_SNIPPET}</code>
-          </pre>
-        </section>
-
-        {/* 4. Distribution & .xspkg */}
-        <section className="pcl-card pcl-catalog-card" style={{ '--card-index': 3 } as React.CSSProperties}>
-          <header className="pcl-card-head">
-            <div className="pcl-card-title-group">
-              <span className="pcl-card-icon">
-                <PackagePlus size={16} />
-              </span>
-              <div>
-                <h2>{zh ? '四、打包与模组工坊分发规范' : '4. Packaging & Workshop Publishing'}</h2>
-                <p>{zh ? '可将优化扩展打包为 .xspkg / .zip 导入启动器或在星枢工坊创作者中心投稿。' : 'Bundle into .xspkg / .zip and submit via Creator Portal.'}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="pcl-btn-mini"
-              onClick={() => handleCopy('xspkg', XSPKG_MANIFEST_SNIPPET)}
-            >
-              {copiedKey === 'xspkg' ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copiedKey === 'xspkg' ? '已复制' : '复制示例清单'}</span>
-            </button>
-          </header>
-
-          <pre className="code-box" style={{ overflowX: 'auto', fontSize: 12, lineHeight: 1.55, marginBottom: 12 }}>
-            <code>{XSPKG_MANIFEST_SNIPPET}</code>
-          </pre>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: 12.5, color: 'var(--pcl-muted)' }}>
-              网页版指引已同步上线星枢工坊；游戏内按 F1 切换「毛玻璃 UI」可在「扩展框架 → 扩展总览」直接查看。
-            </span>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              <button
-                type="button"
-                className="pcl-btn-mini"
-                onClick={() => openExternalUrl(WORKSHOP_PLUGIN_GUIDE_URL)}
-              >
-                <ExternalLink size={12} />
-                <span>打开星枢工坊 · 插件接入指南</span>
-              </button>
-              <button
-                type="button"
-                className="pcl-btn-mini"
-                onClick={() => openExternalUrl(WORKSHOP_MODS_URL)}
-              >
-                <ExternalLink size={12} />
-                <span>打开星枢工坊网页</span>
-              </button>
-              <Link className="pcl-btn-mini" to="/extensions/launcher?section=inspect">
-                前往本地 Mod 导入
-              </Link>
-              <Link className="pcl-btn-mini" to="/extensions/creator">
-                前往创作者投稿入口
-              </Link>
-            </div>
-          </div>
-        </section>
+          <section className="sdk-panel">
+            <h2><PackageOpen size={18} />{zh ? '设置页与事件' : 'Settings pages and events'}</h2>
+            <p>{zh
+              ? '需要设置入口时，用自己的 ID 另建 settings 项目。发行时需要真实 Unity UI 引用。'
+              : 'For a settings page, create a separate settings project with your own ID. Release builds need real Unity UI references.'}</p>
+            <CopyBlock zh={zh} text={SDK_COMMANDS.settings} />
+            <p>{zh
+              ? '当前核心把外部页面按标题列在「插件与引擎」之后。导航位置由引擎维护，category 不会创建分组，order 只影响外部页面之间的顺序。'
+              : 'The current core lists external page titles after Plugins & Engine. The engine controls placement. category does not create a group, and order only sorts external pages relative to each other.'}</p>
+            <details>
+              <summary>{zh ? '如何创建页面布局？' : 'How do I lay out the page?'}<ChevronDown size={16} /></summary>
+              <p>{zh
+                ? '用 context.RegisterSimplePage 注册。通过 XingShuCenterPluginHost 的公开方法 CreatePageScrollContainer、CreateCard 添加滚动容器和卡片，再用 RectTransform 摆放控件。'
+                : 'Register with context.RegisterSimplePage. Use the public XingShuCenterPluginHost methods CreatePageScrollContainer and CreateCard, then position controls using RectTransform.'}</p>
+              <p>{zh ? '直接实现 IXingShuExternalPage 时，注意这两个成员。' : 'For IXingShuExternalPage implementations, check these signatures.'}</p>
+              <code className="sdk-path">bool IsAvailable()<br />void BuildContent(GameObject parent)</code>
+            </details>
+            <p>{zh
+              ? '回合事件可能重复。当前核心尚未接通 MapEventTriggered，模拟器也不发送该地图事件。'
+              : 'Round events can repeat. The current core has no live source for MapEventTriggered, and the simulator does not emit it.'}</p>
+          </section>
+        </aside>
       </div>
     </div>
   );
-};
+}
 
 export default PluginSdkGuidePage;

@@ -1,0 +1,171 @@
+.sdk-guide {
+  --sdk-ink: var(--at-ink, var(--pcl-ink, var(--text-primary)));
+  --sdk-muted: var(--at-ink-secondary, var(--pcl-muted, var(--text-secondary)));
+  --sdk-line: var(--at-border, var(--pcl-border, var(--border-color)));
+  --sdk-paper: var(--at-surface, var(--pcl-card-bg, var(--bg-card)));
+  --sdk-accent: var(--at-rose, var(--pcl-2, var(--primary)));
+  --sdk-tint: color-mix(in srgb, var(--sdk-accent) 8%, transparent);
+  --sdk-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  container: sdk / inline-size;
+  max-width: 1160px;
+  margin: 0 auto;
+  width: 100%;
+  color: var(--sdk-ink);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.launcher-frame[data-pcl-theme="obsidian"] .sdk-guide { --sdk-accent: #a3caff; }
+
+.sdk-guide :is(h1, h2, h3, p, pre, dl, dd, ol) { margin: 0; }
+.sdk-guide :is(h1, h2, h3) { color: inherit; line-height: 1.35; }
+.sdk-guide h1 { margin: 6px 0; font-size: clamp(22px, 2.6cqi, 30px); letter-spacing: -.025em; }
+.sdk-guide h2 { font-size: 17px; }
+.sdk-guide h3 { font-size: 15px; }
+.sdk-guide .sdk-steps { margin-top: 20px; border-top: 1px solid var(--sdk-line); padding-top: 18px; }
+.sdk-guide p, .sdk-guide dd { font-size: 13px; color: var(--sdk-muted); }
+.sdk-guide p { margin-top: 7px; }
+.sdk-guide code, .sdk-guide dt { font: 13px/1.6 var(--sdk-mono); user-select: text; }
+.sdk-guide dt { margin-top: 12px; font-weight: 700; }
+.sdk-guide svg { flex: none; }
+.sdk-guide :is(a, button, summary):focus-visible {
+  outline: 2px solid var(--sdk-accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.sdk-guide :is(h2, a, .sdk-kicker, .sdk-actions, .sdk-links, summary, button) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sdk-guide :is(.sdk-kicker, a, h2 svg) { color: var(--sdk-accent); }
+.sdk-guide .sdk-kicker { font: 700 12px/1.4 var(--sdk-mono); }
+.sdk-guide .sdk-links { flex-wrap: wrap; margin-top: 14px; gap: 8px 18px; }
+.sdk-guide a { width: fit-content; gap: 5px; font-size: 13px; font-weight: 650; text-decoration: none; }
+.sdk-guide a:hover { text-decoration: underline; }
+.sdk-guide .sdk-actions { flex-wrap: wrap; }
+.sdk-guide .sdk-actions a {
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--sdk-paper);
+  border: 1px solid var(--sdk-line);
+  white-space: nowrap;
+}
+.sdk-guide .sdk-actions a:hover { border-color: var(--sdk-accent); text-decoration: none; }
+.sdk-guide .sdk-actions .sdk-download { background: var(--sdk-tint); }
+
+.sdk-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 8px 0 20px;
+}
+
+.sdk-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 32%, 366px);
+  gap: 18px;
+  align-items: start;
+}
+.sdk-columns aside { display: grid; min-width: 0; gap: 14px; }
+.sdk-panel {
+  min-width: 0;
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--sdk-paper);
+  border: 1px solid var(--sdk-line);
+  box-shadow: var(--at-shadow-card, var(--pcl-card-shadow));
+}
+
+.sdk-guide .sdk-workflow { padding: clamp(18px, 2.4cqi, 28px); }
+.sdk-guide ol { list-style: none; padding: 0; counter-reset: step; }
+.sdk-guide li {
+  list-style: none;
+  position: relative;
+  padding: 0 0 24px 40px;
+  counter-increment: step;
+}
+.sdk-guide li:first-child { margin-top: 24px; }
+.sdk-guide li:last-child { padding-bottom: 0; }
+.sdk-guide li::before {
+  content: counter(step);
+  position: absolute;
+  top: -4px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--sdk-accent);
+  background: var(--sdk-tint);
+  border-radius: 50%;
+  font: 700 13px var(--sdk-mono);
+}
+.sdk-guide li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 28px;
+  bottom: 8px;
+  left: 13px;
+  border-left: 1px solid var(--sdk-line);
+}
+.sdk-code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin-top: 10px;
+  padding: 8px 8px 8px 13px;
+  border: 1px solid var(--sdk-line);
+  background: color-mix(in srgb, var(--sdk-ink) 4%, transparent);
+  border-radius: 10px;
+  gap: 8px;
+}
+.sdk-code pre { min-width: 0; background: none; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sdk-code pre code { color: var(--sdk-ink); background: none; padding: 0; }
+.sdk-code button {
+  padding: 6px 9px;
+  border-radius: 7px;
+  color: var(--sdk-accent);
+  background: var(--sdk-paper);
+  border: 1px solid var(--sdk-line);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+}
+.sdk-code button:hover { border-color: var(--sdk-accent); }
+.sdk-code small { grid-column: 1 / -1; color: var(--sdk-muted); }
+.sdk-code.is-example { grid-template-columns: minmax(0, 1fr); background: #192234; padding: 12px; }
+.sdk-code.is-example pre { overflow-x: auto; white-space: pre; }
+.sdk-code.is-example pre code, .sdk-code.is-example small { color: #e8f1ff; }
+.sdk-code.is-example button { justify-self: end; }
+.sdk-guide details { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--sdk-line); }
+.sdk-guide summary { cursor: pointer; justify-content: space-between; list-style: none; font-size: 13px; font-weight: 650; }
+.sdk-guide summary::-webkit-details-marker { display: none; }
+.sdk-guide summary:hover, .sdk-guide details[open] summary { color: var(--sdk-accent); }
+.sdk-guide details[open] summary svg { transform: rotate(180deg); }
+.sdk-guide .sdk-path { display: block; color: var(--sdk-accent); margin-top: 8px; }
+.sdk-guide .sdk-notice {
+  border-left: 3px solid #d79928;
+  padding: 10px 12px;
+  margin-top: 12px;
+  background: color-mix(in srgb, #d79928 10%, transparent);
+  color: var(--sdk-ink);
+}
+
+@container sdk (max-width: 840px) {
+  .sdk-columns { grid-template-columns: minmax(0, 1fr); }
+  .sdk-panel { padding: 17px; }
+}
+@container sdk (max-width: 490px) {
+  .sdk-guide .sdk-workflow { padding: 16px; }
+  .sdk-guide li { padding-left: 0; }
+  .sdk-guide li h3 { padding-left: 36px; margin-bottom: 12px; }
+  .sdk-guide li::after { display: none; }
+  .sdk-code { grid-template-columns: minmax(0, 1fr); }
+  .sdk-code button { justify-self: end; }
+}
