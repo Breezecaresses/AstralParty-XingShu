@@ -1570,12 +1570,43 @@ export async function fetchAdminOverview(): Promise<AdminOverviewResponse> {
   return await apiJson<AdminOverviewResponse>('/api/admin/overview');
 }
 
-export async function fetchAdminUsers(query = '', role = ''): Promise<{ items: AdminUserEntry[]; total: number }> {
+export type AdminUserSort = 'uid_asc' | 'uid_desc' | 'active_desc';
+
+export interface AdminUsersRoleCounts {
+  member: number;
+  creator: number;
+  official: number;
+  admin: number;
+  banned: number;
+  [key: string]: number;
+}
+
+export interface AdminUsersListResponse {
+  items: AdminUserEntry[];
+  total: number;
+  totalAll: number;
+  roleCounts: AdminUsersRoleCounts;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  sort: AdminUserSort;
+}
+
+export async function fetchAdminUsers(options: {
+  query?: string;
+  role?: string;
+  page?: number;
+  pageSize?: number;
+  sort?: AdminUserSort;
+} = {}): Promise<AdminUsersListResponse> {
   const params = new URLSearchParams();
-  if (query.trim()) params.set('q', query.trim());
-  if (role.trim() && role !== 'all') params.set('role', role.trim());
+  if (options.query?.trim()) params.set('q', options.query.trim());
+  if (options.role?.trim() && options.role !== 'all') params.set('role', options.role.trim());
+  if (options.page && options.page > 0) params.set('page', String(options.page));
+  if (options.pageSize && options.pageSize > 0) params.set('pageSize', String(options.pageSize));
+  if (options.sort) params.set('sort', options.sort);
   const qs = params.toString();
-  return await apiJson<{ items: AdminUserEntry[]; total: number }>(`/api/admin/users${qs ? `?${qs}` : ''}`);
+  return await apiJson<AdminUsersListResponse>(`/api/admin/users${qs ? `?${qs}` : ''}`);
 }
 
 export async function updateAdminUserRole(
@@ -1586,6 +1617,17 @@ export async function updateAdminUserRole(
   return await apiJson<{ ok: boolean; user: PlatformUser }>(
     `/api/admin/users/${encodeURIComponent(userId)}/role`,
     { method: 'PATCH', body: { role, note } },
+  );
+}
+
+export async function resetAdminUserPassword(
+  userId: string,
+  newPassword: string,
+  note = '',
+): Promise<{ ok: boolean; user: PlatformUser; revokedSessions: number }> {
+  return await apiJson<{ ok: boolean; user: PlatformUser; revokedSessions: number }>(
+    `/api/admin/users/${encodeURIComponent(userId)}/reset-password`,
+    { method: 'POST', body: { newPassword, note } },
   );
 }
 

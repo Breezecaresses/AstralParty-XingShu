@@ -2485,6 +2485,33 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
   color: var(--at-cobalt);
 }
 
+.atelier-root .mr-page-btn {
+  background: var(--at-surface);
+  border-color: var(--at-border);
+  color: var(--at-ink);
+}
+
+.atelier-root .mr-page-btn:hover:not(:disabled) {
+  border-color: var(--at-rose);
+  color: var(--at-rose);
+}
+
+.atelier-root .mr-page-btn.is-active {
+  background: var(--at-rose);
+  border-color: var(--at-rose);
+  color: #ffffff;
+}
+
+.atelier-root .mr-page-jump input {
+  background: var(--at-surface);
+  border-color: var(--at-border);
+  color: var(--at-ink);
+}
+
+.atelier-root .mr-admin-pagination {
+  border-top-color: var(--at-border);
+}
+
 /* ==========================================================================
    Complete Residual Dark-UI Purge inside `.atelier-root`
    Overrides every legacy hardcoded dark surface/input/table from `modrinth.css`

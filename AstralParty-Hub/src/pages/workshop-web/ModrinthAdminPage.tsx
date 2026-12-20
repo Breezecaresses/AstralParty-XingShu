@@ -1,20 +1,29 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Code2,
+  Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   Flag,
+  KeyRound,
   Package,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Shuffle,
   Trash2,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -32,6 +41,7 @@ import {
   fetchAdminUsers,
   isPlatformAdmin,
   openPlatformAuthModal,
+  resetAdminUserPassword,
   reviewAdminCreditReport,
   revokeAdminCreditAdjustment,
   submitAdminReview,
@@ -41,6 +51,8 @@ import {
   type AdminCreditReportItem,
   type AdminOverviewResponse,
   type AdminUserEntry,
+  type AdminUserSort,
+  type AdminUsersRoleCounts,
 } from '../../shared/platformAccountClient';
 import {
   formatModBytes,
@@ -55,6 +67,43 @@ type AdminTab = 'overview' | 'queue' | 'credit' | 'users' | 'mods';
 type RoleChoice = 'member' | 'creator' | 'official' | 'admin' | 'banned';
 
 const VALID_ADMIN_TABS: readonly AdminTab[] = ['overview', 'queue', 'credit', 'users', 'mods'];
+
+function generateStrongTempPassword(length = 14): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const all = upper + lower + digits;
+  const pick = (pool: string) => {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    return pool[arr[0] % pool.length];
+  };
+  const chars = [pick(upper), pick(upper), pick(lower), pick(lower), pick(digits), pick(digits)];
+  while (chars.length < length) {
+    chars.push(pick(all));
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    const j = arr[0] % (i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
+function buildPaginationItems(current: number, total: number): Array<number | 'ellipsis'> {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  const items: Array<number | 'ellipsis'> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) items.push('ellipsis');
+  for (let p = start; p <= end; p++) items.push(p);
+  if (end < total - 1) items.push('ellipsis');
+  items.push(total);
+  return items;
+}
 
 function creditTierPillClass(tier?: string): string {
   switch ((tier || '').toLowerCase()) {
@@ -140,15 +189,41 @@ export const ModrinthAdminPage: React.FC = () => {
   );
 
   const isAdmin = isPlatformAdmin(platform.user);
+  const isFounder = platform.user?.uid === 1;
 
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [users, setUsers] = useState<AdminUserEntry[]>([]);
   const [usersTotal, setUsersTotal] = useState(0);
+  const [usersTotalAll, setUsersTotalAll] = useState(0);
+  const [usersRoleCounts, setUsersRoleCounts] = useState<AdminUsersRoleCounts>({
+    member: 0,
+    creator: 0,
+    official: 0,
+    admin: 0,
+    banned: 0,
+  });
+  const [userPage, setUserPage] = useState(1);
+  const [userPageSize, setUserPageSize] = useState(50);
+  const [userTotalPages, setUserTotalPages] = useState(1);
+  const [userSort, setUserSort] = useState<AdminUserSort>('uid_asc');
+  const [userJumpDraft, setUserJumpDraft] = useState('');
+  const [usersLoading, setUsersLoading] = useState(false);
+
+  const [resetTarget, setResetTarget] = useState<AdminUserEntry | null>(null);
+  const [resetPasswordInput, setResetPasswordInput] = useState('');
+  const [resetNoteInput, setResetNoteInput] = useState('');
+  const [resetShowPwd, setResetShowPwd] = useState(true);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetResult, setResetResult] = useState<{ password: string; revokedSessions: number } | null>(null);
+  const [resetCopied, setResetCopied] = useState(false);
+
   const [submissions, setSubmissions] = useState<WorkshopModItem[]>([]);
   const [allMods, setAllMods] = useState<WorkshopModItem[]>([]);
 
   const [queueStatus, setQueueStatus] = useState<'pending' | 'approved' | 'rejected' | 'unpublished' | 'all'>('pending');
   const [queueQuery, setQueueQuery] = useState('');
+  const [userQueryInput, setUserQueryInput] = useState('');
   const [userQuery, setUserQuery] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('all');
   const [modsQuery, setModsQuery] = useState('');
@@ -205,18 +280,61 @@ export const ModrinthAdminPage: React.FC = () => {
     }
   }, [isAdmin, queueQuery, queueStatus]);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setUserQuery((prev) => {
+        if (prev !== userQueryInput) {
+          setUserPage(1);
+        }
+        return userQueryInput;
+      });
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [userQueryInput]);
+
+  useEffect(() => {
+    if (!resetTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !resetBusy) {
+        setResetTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [resetBusy, resetTarget]);
+
   const loadUsers = useCallback(async () => {
     if (!isAdmin) return;
-    const res = await fetchAdminUsers(userQuery, userRoleFilter);
-    setUsers(res.items || []);
-    setUsersTotal(Number(res.total || (res.items || []).length));
-    const drafts: Record<string, RoleChoice> = {};
-    for (const u of res.items || []) {
-      const r = (u.role || 'member').toLowerCase();
-      drafts[u.id] = (['member', 'creator', 'official', 'admin', 'banned'].includes(r) ? r : 'member') as RoleChoice;
+    setUsersLoading(true);
+    try {
+      const res = await fetchAdminUsers({
+        query: userQuery,
+        role: userRoleFilter,
+        page: userPage,
+        pageSize: userPageSize,
+        sort: userSort,
+      });
+      setUsers(res.items || []);
+      setUsersTotal(Number(res.total ?? (res.items || []).length));
+      setUsersTotalAll(Number(res.totalAll ?? res.total ?? (res.items || []).length));
+      if (res.roleCounts) {
+        setUsersRoleCounts(res.roleCounts);
+      }
+      const nextTotalPages = Math.max(1, Number(res.totalPages || 1));
+      setUserTotalPages(nextTotalPages);
+      if (res.page && res.page !== userPage) {
+        setUserPage(res.page);
+      }
+      const drafts: Record<string, RoleChoice> = {};
+      for (const u of res.items || []) {
+        const r = (u.role || 'member').toLowerCase();
+        drafts[u.id] = (['member', 'creator', 'official', 'admin', 'banned'].includes(r) ? r : 'member') as RoleChoice;
+      }
+      setRoleDrafts(drafts);
+    } finally {
+      setUsersLoading(false);
     }
-    setRoleDrafts(drafts);
-  }, [isAdmin, userQuery, userRoleFilter]);
+  }, [isAdmin, userPage, userPageSize, userQuery, userRoleFilter, userSort]);
 
   const loadAllMods = useCallback(async () => {
     if (!isAdmin) return;
@@ -310,6 +428,63 @@ export const ModrinthAdminPage: React.FC = () => {
     } finally {
       setActionBusyKey('');
     }
+  };
+
+  const openResetPasswordModal = (u: AdminUserEntry) => {
+    setResetTarget(u);
+    setResetPasswordInput('');
+    setResetNoteInput('');
+    setResetShowPwd(true);
+    setResetError('');
+    setResetResult(null);
+    setResetCopied(false);
+  };
+
+  const handleCopyText = async (val: string) => {
+    if (!val) return;
+    try {
+      await navigator.clipboard.writeText(val);
+      setResetCopied(true);
+      window.setTimeout(() => setResetCopied(false), 1800);
+    } catch {
+      setResetCopied(false);
+    }
+  };
+
+  const handleConfirmResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget || resetBusy) return;
+    const pwd = resetPasswordInput;
+    if (pwd.length < 8 || pwd.length > 128 || !pwd.trim()) {
+      setResetError(zh ? '新密码长度需在 8~128 位之间且不可全为空白。' : 'Password must be 8-128 non-blank characters.');
+      return;
+    }
+    setResetBusy(true);
+    setResetError('');
+    try {
+      const res = await resetAdminUserPassword(resetTarget.id, pwd, resetNoteInput.trim());
+      setResetResult({ password: pwd, revokedSessions: res.revokedSessions });
+      setNotice({
+        kind: 'ok',
+        text: zh
+          ? `已重置 UID #${resetTarget.uid} (${resetTarget.displayName || resetTarget.username}) 的密码，并吊销 ${res.revokedSessions} 个活跃会话。`
+          : `Password reset for UID #${resetTarget.uid}; revoked ${res.revokedSessions} sessions.`,
+      });
+      await Promise.all([loadOverview(), loadUsers()]);
+    } catch (err) {
+      setResetError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleUserPageJump = (e: React.FormEvent) => {
+    e.preventDefault();
+    const n = Number.parseInt(userJumpDraft.trim(), 10);
+    if (!Number.isFinite(n)) return;
+    const clamped = Math.max(1, Math.min(userTotalPages, n));
+    setUserPage(clamped);
+    setUserJumpDraft('');
   };
 
   const handleInspectDownload = async (urlOrPath?: string | null, fallbackName?: string) => {
@@ -1389,139 +1564,444 @@ export const ModrinthAdminPage: React.FC = () => {
 
       {tab === 'users' && (
         <div className="mr-admin-stack">
-          <div className="mr-admin-toolbar">
+          <div className="mr-admin-toolbar mr-admin-users-toolbar">
             <div className="mr-admin-filter-pills">
               {(
                 [
-                  { id: 'all', label: zh ? `全部角色 (${usersTotal})` : `All (${usersTotal})` },
-                  { id: 'member', label: zh ? '普通用户' : 'Member' },
-                  { id: 'creator', label: zh ? '认证创作者' : 'Creator' },
-                  { id: 'official', label: zh ? '官方' : 'Official' },
-                  { id: 'admin', label: zh ? '管理员' : 'Admin' },
-                  { id: 'banned', label: zh ? '已封禁' : 'Banned' },
+                  { id: 'all', label: zh ? `全部角色 (${usersTotalAll || overview?.platform.totalUsers || usersTotal})` : `All (${usersTotalAll})` },
+                  { id: 'member', label: zh ? `普通用户 (${usersRoleCounts.member ?? 0})` : `Member (${usersRoleCounts.member ?? 0})` },
+                  { id: 'creator', label: zh ? `认证创作者 (${usersRoleCounts.creator ?? 0})` : `Creator (${usersRoleCounts.creator ?? 0})` },
+                  { id: 'official', label: zh ? `官方 (${usersRoleCounts.official ?? 0})` : `Official (${usersRoleCounts.official ?? 0})` },
+                  { id: 'admin', label: zh ? `管理员 (${usersRoleCounts.admin ?? 0})` : `Admin (${usersRoleCounts.admin ?? 0})` },
+                  { id: 'banned', label: zh ? `已封禁 (${usersRoleCounts.banned ?? 0})` : `Banned (${usersRoleCounts.banned ?? 0})` },
                 ] as const
               ).map((r) => (
                 <button
                   key={r.id}
                   type="button"
                   className={`mr-facet-btn ${userRoleFilter === r.id ? 'is-active' : ''}`}
-                  onClick={() => setUserRoleFilter(r.id)}
+                  onClick={() => {
+                    setUserRoleFilter(r.id);
+                    setUserPage(1);
+                  }}
                 >
                   {r.label}
                 </button>
               ))}
             </div>
-            <div className="mr-admin-search-wrap">
-              <Search size={14} />
-              <input
-                type="search"
-                value={userQuery}
-                onChange={(e) => setUserQuery(e.target.value)}
-                placeholder={zh ? '搜索 UID / 用户名 / 昵称…' : 'Search users…'}
-              />
+            <div className="mr-admin-users-controls">
+              <div className="mr-admin-search-wrap">
+                <Search size={14} />
+                <input
+                  type="search"
+                  value={userQueryInput}
+                  onChange={(e) => setUserQueryInput(e.target.value)}
+                  placeholder={zh ? '搜索 #UID / 用户名 / 昵称 / 邮箱 / 游戏 UID…' : 'Search UID, username, email…'}
+                />
+              </div>
+              <select
+                className="mr-ver-select"
+                aria-label={zh ? '排序方式' : 'Sort users'}
+                value={userSort}
+                onChange={(e) => {
+                  setUserSort(e.target.value as AdminUserSort);
+                  setUserPage(1);
+                }}
+              >
+                <option value="uid_asc">{zh ? 'UID 升序 (#1 → #N)' : 'UID Ascending'}</option>
+                <option value="uid_desc">{zh ? '最新注册 (#N → #1)' : 'Newest Joined'}</option>
+                <option value="active_desc">{zh ? '最近活跃优先' : 'Most Recently Active'}</option>
+              </select>
+              <select
+                className="mr-ver-select"
+                aria-label={zh ? '每页数量' : 'Page size'}
+                value={userPageSize}
+                onChange={(e) => {
+                  setUserPageSize(Number(e.target.value) || 50);
+                  setUserPage(1);
+                }}
+              >
+                <option value={20}>{zh ? '20 条 / 页' : '20 / page'}</option>
+                <option value={50}>{zh ? '50 条 / 页' : '50 / page'}</option>
+                <option value={100}>{zh ? '100 条 / 页' : '100 / page'}</option>
+              </select>
             </div>
           </div>
 
           <div className="mr-admin-card">
             <div className="mr-admin-table-wrap">
-              <table className="mr-admin-table">
+              <table className="mr-admin-table mr-admin-users-table">
                 <thead>
                   <tr>
-                    <th>UID</th>
+                    <th style={{ width: 68 }}>UID</th>
                     <th>{zh ? '账号与昵称' : 'Account'}</th>
                     <th>{zh ? '邮箱' : 'Email'}</th>
-                    <th>{zh ? '角色' : 'Role'}</th>
-                    <th>{zh ? '绑定/投稿' : 'Stats'}</th>
-                    <th>{zh ? '注册时间' : 'Joined'}</th>
-                    <th>{zh ? '权限控制' : 'Role Action'}</th>
+                    <th style={{ whiteSpace: 'nowrap' }}>{zh ? '角色' : 'Role'}</th>
+                    <th style={{ whiteSpace: 'nowrap' }}>{zh ? '绑定 / 投稿 / 会话' : 'Stats'}</th>
+                    <th style={{ whiteSpace: 'nowrap' }}>{zh ? '注册时间' : 'Joined'}</th>
+                    <th style={{ whiteSpace: 'nowrap' }}>{zh ? '权限与安全' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((u) => {
-                    const isUid1 = u.uid === 1;
-                    const draft = roleDrafts[u.id] || 'member';
-                    const changed = draft !== (u.role || 'member').toLowerCase();
-                    return (
-                      <tr key={u.id}>
-                        <td className="mr-tabular">
-                          <strong>#{u.uid}</strong>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <PlatformUserAvatar
-                              name={u.displayName || u.username}
-                              avatarUrl={u.avatarUrl}
-                              avatarColor={u.avatarColor}
-                              size={26}
-                              fontSize={11}
-                            />
-                            <div>
-                              <div style={{ fontWeight: 700, color: 'var(--mr-text)' }}>{u.displayName || u.username}</div>
-                              <div style={{ fontSize: 12, color: 'var(--mr-text-muted)' }}>@{u.username}</div>
+                  {users.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--mr-text-muted)' }}>
+                        {usersLoading
+                          ? (zh ? '正在加载注册用户列表…' : 'Loading users…')
+                          : (zh ? '没有匹配当前筛选条件的注册用户。' : 'No matching users found.')}
+                      </td>
+                    </tr>
+                  ) : (
+                    users.map((u) => {
+                      const isUid1 = u.uid === 1;
+                      const draft = roleDrafts[u.id] || 'member';
+                      const changed = draft !== (u.role || 'member').toLowerCase();
+                      const gameCount = Number(u.gameBindingsCount ?? 0);
+                      const subCount = Number(u.submissionCount ?? 0);
+                      const sessCount = Number(u.activeSessionCount ?? 0);
+                      return (
+                        <tr key={u.id}>
+                          <td className="mr-tabular" style={{ whiteSpace: 'nowrap' }}>
+                            <strong>#{u.uid}</strong>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <PlatformUserAvatar
+                                name={u.displayName || u.username}
+                                avatarUrl={u.avatarUrl}
+                                avatarColor={u.avatarColor}
+                                size={26}
+                                fontSize={11}
+                              />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 700, color: 'var(--mr-text)' }}>{u.displayName || u.username}</div>
+                                <div style={{ fontSize: 12, color: 'var(--mr-text-muted)' }}>@{u.username}</div>
+                              </div>
                             </div>
-                          </div>
-                        </td>
-                        <td>{u.email || '—'}</td>
-                        <td>
-                          <span
-                            className={`mr-pill ${
-                              u.role === 'banned'
-                                ? 'is-danger'
-                                : isPlatformAdmin(u as never)
-                                  ? 'is-ok'
-                                  : u.role === 'creator'
-                                    ? 'is-versions'
-                                    : ''
-                            }`}
-                          >
-                            {roleLabel(u.role, zh)}
-                          </span>
-                        </td>
-                        <td className="mr-tabular">
-                          {zh
-                            ? `游戏 ${u.gameBindingsCount} · 投稿 ${u.submissionCount} · 会话 ${u.activeSessionCount}`
-                            : `Games ${u.gameBindingsCount} · Mods ${u.submissionCount}`}
-                        </td>
-                        <td className="mr-tabular">{formatEpochOrIso(u.createdAt, zh)}</td>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <select
-                              className="mr-ver-select"
-                              value={draft}
-                              disabled={isUid1}
-                              onChange={(e) =>
-                                setRoleDrafts((prev) => ({ ...prev, [u.id]: e.target.value as RoleChoice }))
-                              }
+                          </td>
+                          <td style={{ wordBreak: 'break-all', fontSize: 12.5 }}>{u.email || '—'}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <span
+                              className={`mr-pill ${
+                                u.role === 'banned'
+                                  ? 'is-danger'
+                                  : isPlatformAdmin(u as never)
+                                    ? 'is-ok'
+                                    : u.role === 'creator'
+                                      ? 'is-versions'
+                                      : ''
+                              }`}
+                              style={{ whiteSpace: 'nowrap' }}
                             >
-                              <option value="member">{zh ? '普通用户' : 'Member'}</option>
-                              <option value="creator">{zh ? '认证创作者' : 'Creator'}</option>
-                              <option value="official">{zh ? '官方' : 'Official'}</option>
-                              <option value="admin">{zh ? '管理员' : 'Admin'}</option>
-                              <option value="banned">{zh ? '封禁' : 'Banned'}</option>
-                            </select>
-                            {isUid1 ? (
-                              <span style={{ fontSize: 11.5, color: 'var(--mr-text-muted)' }}>
-                                {zh ? '创始账号受保护' : 'Protected'}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="mr-btn-emerald"
-                                style={{ padding: '5px 10px', fontSize: 12, minHeight: 0 }}
-                                disabled={!changed || actionBusyKey === `role:${u.id}`}
-                                onClick={() => void handleSaveUserRole(u)}
+                              {roleLabel(u.role, zh)}
+                            </span>
+                          </td>
+                          <td className="mr-tabular" style={{ whiteSpace: 'nowrap' }}>
+                            <div>
+                              {zh
+                                ? `游戏 ${gameCount} · 投稿 ${subCount} · 会话 ${sessCount}`
+                                : `Games ${gameCount} · Mods ${subCount} · Sess ${sessCount}`}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: 'var(--mr-text-muted)', marginTop: 2 }}>
+                              {u.lastActiveAt
+                                ? (zh ? `最近活跃 ${formatEpochOrIso(u.lastActiveAt, true)}` : `Active ${formatEpochOrIso(u.lastActiveAt, false)}`)
+                                : (zh ? '暂无会话活跃记录' : 'No recent session')}
+                            </div>
+                          </td>
+                          <td className="mr-tabular" style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>
+                            {formatEpochOrIso(u.createdAt, zh)}
+                          </td>
+                          <td>
+                            <div className="mr-admin-user-actions">
+                              <select
+                                className="mr-ver-select"
+                                value={draft}
+                                disabled={isUid1}
+                                onChange={(e) =>
+                                  setRoleDrafts((prev) => ({ ...prev, [u.id]: e.target.value as RoleChoice }))
+                                }
                               >
-                                {zh ? '保存' : 'Save'}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                                <option value="member">{zh ? '普通用户' : 'Member'}</option>
+                                <option value="creator">{zh ? '认证创作者' : 'Creator'}</option>
+                                <option value="official">{zh ? '官方' : 'Official'}</option>
+                                <option value="admin">{zh ? '管理员' : 'Admin'}</option>
+                                <option value="banned">{zh ? '封禁' : 'Banned'}</option>
+                              </select>
+                              {isUid1 ? (
+                                <span style={{ fontSize: 11.5, color: 'var(--mr-text-muted)', whiteSpace: 'nowrap' }}>
+                                  {zh ? '创始账号受保护' : 'Protected'}
+                                </span>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="mr-btn-emerald"
+                                    style={{ padding: '5px 10px', fontSize: 12, minHeight: 0, whiteSpace: 'nowrap' }}
+                                    disabled={!changed || actionBusyKey === `role:${u.id}`}
+                                    onClick={() => void handleSaveUserRole(u)}
+                                  >
+                                    {zh ? '保存' : 'Save'}
+                                  </button>
+                                  {isFounder && (
+                                    <button
+                                      type="button"
+                                      className="mr-btn-outline mr-admin-pwd-btn"
+                                      title={zh ? '创始人重置该账号登录密码并吊销旧会话' : 'Reset user password'}
+                                      disabled={Boolean(actionBusyKey)}
+                                      onClick={() => openResetPasswordModal(u)}
+                                    >
+                                      <KeyRound size={12} />
+                                      <span>{zh ? '重置密码' : 'Reset PW'}</span>
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
+
+            {usersTotal > 0 && (
+              <div className="mr-admin-pagination mr-tabular">
+                <div className="mr-admin-pagination-info">
+                  {(() => {
+                    const startIdx = (userPage - 1) * userPageSize + 1;
+                    const endIdx = Math.min(userPage * userPageSize, usersTotal);
+                    return zh
+                      ? `显示第 ${startIdx}–${endIdx} 位，共 ${usersTotal} 位匹配用户${usersTotalAll > usersTotal ? `（全站累计 ${usersTotalAll} 人）` : ''}`
+                      : `Showing ${startIdx}–${endIdx} of ${usersTotal} users`;
+                  })()}
+                </div>
+                <div className="mr-admin-pagination-nav">
+                  <button
+                    type="button"
+                    className="mr-page-btn"
+                    disabled={userPage <= 1 || usersLoading}
+                    onClick={() => setUserPage(1)}
+                  >
+                    {zh ? '首页' : 'First'}
+                  </button>
+                  <button
+                    type="button"
+                    className="mr-page-btn"
+                    disabled={userPage <= 1 || usersLoading}
+                    onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                    aria-label={zh ? '上一页' : 'Previous page'}
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  {buildPaginationItems(userPage, userTotalPages).map((item, idx) =>
+                    item === 'ellipsis' ? (
+                      <span key={`el-${idx}`} className="mr-page-ellipsis">
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        key={item}
+                        type="button"
+                        className={`mr-page-btn ${item === userPage ? 'is-active' : ''}`}
+                        disabled={usersLoading}
+                        onClick={() => setUserPage(item)}
+                      >
+                        {item}
+                      </button>
+                    ),
+                  )}
+                  <button
+                    type="button"
+                    className="mr-page-btn"
+                    disabled={userPage >= userTotalPages || usersLoading}
+                    onClick={() => setUserPage((p) => Math.min(userTotalPages, p + 1))}
+                    aria-label={zh ? '下一页' : 'Next page'}
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="mr-page-btn"
+                    disabled={userPage >= userTotalPages || usersLoading}
+                    onClick={() => setUserPage(userTotalPages)}
+                  >
+                    {zh ? '末页' : 'Last'}
+                  </button>
+                  {userTotalPages > 1 && (
+                    <form className="mr-page-jump" onSubmit={handleUserPageJump}>
+                      <span>{zh ? '跳至' : 'Go'}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={userTotalPages}
+                        value={userJumpDraft}
+                        onChange={(e) => setUserJumpDraft(e.target.value)}
+                        placeholder={String(userPage)}
+                      />
+                      <button type="submit" className="mr-page-btn" disabled={usersLoading}>
+                        {zh ? '跳转' : 'Go'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {resetTarget && (
+        <div
+          className="mr-admin-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mr-reset-pwd-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !resetBusy) setResetTarget(null);
+          }}
+        >
+          <div className="mr-admin-modal">
+            <div className="mr-admin-modal-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div className="mr-admin-modal-icon">
+                  <KeyRound size={18} />
+                </div>
+                <div>
+                  <h3 id="mr-reset-pwd-title">{zh ? '创始人重置账号密码' : 'Founder Password Reset'}</h3>
+                  <p>
+                    UID #{resetTarget.uid} · {resetTarget.displayName || resetTarget.username} (@{resetTarget.username})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="mr-admin-modal-close"
+                disabled={resetBusy}
+                onClick={() => setResetTarget(null)}
+                aria-label={zh ? '关闭弹窗' : 'Close'}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {resetResult ? (
+              <div className="mr-admin-modal-body">
+                <div className="mr-admin-reset-done">
+                  <CheckCircle2 size={18} />
+                  <div>
+                    <strong>{zh ? '密码已重置生效' : 'Password Reset Complete'}</strong>
+                    <p>
+                      {zh
+                        ? `已为 UID #${resetTarget.uid} (@${resetTarget.username}) 写入新密码，并强制吊销 ${resetResult.revokedSessions} 个历史活跃会话。服务器不留存明文，请立即复制发送给对应用户并提醒其登录后自行修改。`
+                        : `Password updated and ${resetResult.revokedSessions} session(s) revoked.`}
+                    </p>
+                  </div>
+                </div>
+                <div className="mr-admin-reset-copybox">
+                  <code>{resetResult.password}</code>
+                  <button
+                    type="button"
+                    className="mr-btn-emerald"
+                    style={{ padding: '6px 12px', fontSize: 12.5, minHeight: 0 }}
+                    onClick={() => void handleCopyText(resetResult.password)}
+                  >
+                    {resetCopied ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{resetCopied ? (zh ? '已复制' : 'Copied') : (zh ? '复制新密码' : 'Copy')}</span>
+                  </button>
+                </div>
+                <div className="mr-admin-modal-foot">
+                  <button type="button" className="mr-btn-primary" onClick={() => setResetTarget(null)}>
+                    {zh ? '完成并关闭' : 'Done'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form className="mr-admin-modal-body" onSubmit={(e) => void handleConfirmResetPassword(e)}>
+                <div className="mr-admin-reset-warn">
+                  <ShieldAlert size={15} />
+                  <span>
+                    {zh
+                      ? '此操作仅限创始人 UID #1 执行：确认后将立即覆盖该账号的 scrypt 密码哈希并吊销其全部已登录设备会话，审计日志不会保存明文密码。'
+                      : 'Overwrites password hash immediately and revokes all active sessions.'}
+                  </span>
+                </div>
+
+                <label className="mr-admin-field">
+                  <span>{zh ? '设置新密码（8~128 位）' : 'New Password (8-128 chars)'}</span>
+                  <div className="mr-admin-pwd-input-row">
+                    <input
+                      type={resetShowPwd ? 'text' : 'password'}
+                      className="mr-inline-input"
+                      value={resetPasswordInput}
+                      onChange={(e) => {
+                        setResetPasswordInput(e.target.value);
+                        if (resetError) setResetError('');
+                      }}
+                      placeholder={zh ? '输入自定义新密码，或点击右侧随机生成…' : 'Enter new password or generate…'}
+                      autoFocus
+                      autoComplete="new-password"
+                    />
+                    <button
+                      type="button"
+                      className="mr-btn-outline"
+                      style={{ padding: '6px 10px', minHeight: 0 }}
+                      onClick={() => setResetShowPwd((v) => !v)}
+                      title={resetShowPwd ? (zh ? '隐藏密码' : 'Hide') : (zh ? '显示密码' : 'Show')}
+                    >
+                      {resetShowPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="mr-btn-outline"
+                      style={{ padding: '6px 10px', fontSize: 12.5, minHeight: 0, whiteSpace: 'nowrap' }}
+                      onClick={() => {
+                        setResetPasswordInput(generateStrongTempPassword(14));
+                        setResetShowPwd(true);
+                        setResetError('');
+                      }}
+                    >
+                      <Shuffle size={13} />
+                      <span>{zh ? '随机强密码' : 'Generate'}</span>
+                    </button>
+                  </div>
+                </label>
+
+                <label className="mr-admin-field">
+                  <span>{zh ? '审计备注（可选，不含密码）' : 'Audit Note (optional)'}</span>
+                  <input
+                    type="text"
+                    className="mr-inline-input"
+                    value={resetNoteInput}
+                    onChange={(e) => setResetNoteInput(e.target.value)}
+                    maxLength={160}
+                    placeholder={zh ? '例如：用户忘密申诉人工核验后协助重置' : 'Optional reason for audit log'}
+                  />
+                </label>
+
+                {resetError && <div className="mr-admin-reset-err">{resetError}</div>}
+
+                <div className="mr-admin-modal-foot">
+                  <button
+                    type="button"
+                    className="mr-btn-outline"
+                    disabled={resetBusy}
+                    onClick={() => setResetTarget(null)}
+                  >
+                    {zh ? '取消' : 'Cancel'}
+                  </button>
+                  <button
+                    type="submit"
+                    className="mr-btn-primary"
+                    disabled={resetBusy || resetPasswordInput.length < 8}
+                  >
+                    <KeyRound size={14} />
+                    <span>{resetBusy ? (zh ? '正在重置…' : 'Resetting…') : (zh ? '确认重置密码' : 'Confirm Reset')}</span>
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
