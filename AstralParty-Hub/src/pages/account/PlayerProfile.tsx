@@ -250,8 +250,8 @@ export function Dashboard({ history: loaded, displayName, initiallyExpanded = fa
           </span>
           <span><Info size={14} />{zh ? '统计说明' : 'How stats work'}<ChevronDown size={14} /></span>
         </summary>
-        <p>{zh ? '生涯总数据不受时段限制。星枢记录按本地日期统计，空白日期可能缺少记录。PVP 第一名算胜，未知结果打断连胜且不计入星枢记录胜率。'
-          : 'Career totals cover all dates. Recorded matches use local dates and some days may be incomplete. Only first place wins PvP. Unknown results break streaks and are excluded from the recorded win rate.'}</p>
+        <p>{zh ? '生涯总数据不受时段限制。星枢记录按本地日期统计，空白日期可能缺少记录。个人 PVP 第一名算胜。组队竞技、新手、对战练习、单人对战及其他结果未知的对局会打断连胜，不计入星枢记录胜率。'
+          : 'Career totals cover all dates. Recorded matches use local dates and some days may be incomplete. First place wins individual PvP. Team PvP, tutorials, PvP practice, solo PvP and other matches with unknown results break streaks and are excluded from the recorded win rate.'}</p>
       </details>
     </section>
     {sharing && checkingCareer && <p className="pp-section" role="status">{zh ? '正在读取生涯统计…' : 'Loading career stats…'}</p>}

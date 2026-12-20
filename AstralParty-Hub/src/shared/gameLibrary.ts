@@ -24,6 +24,7 @@ export interface LibraryCharacter {
   id: number; name: string; title: string; biography: string; comment: string; gallery: boolean;
   hasBond: boolean; hp: number; attack: number; defense: number; image: string;
   skills: LibrarySkill[]; pveSkills: LibrarySkill[]; skins: LibrarySkin[]; emotes?: LibraryEmote[];
+  pveProgression?: { level: number; description: string }[];
   bondRewards: { FavorLevel: number; Rewards?: Record<string, number> }[];
   breakthrough: { NeedMaterials?: Record<string, number>; Rewards?: Record<string, number> };
   isLinkage?: boolean; category?: string; preview?: PreviewCharacterData;
@@ -68,6 +69,7 @@ export interface LibrarySession { connectionId: string; platformId: string; live
 export const gameCatalog = rawCatalog as unknown as {
   version: string; resourceVersion?: string; source: string; configSha256: string; characters: LibraryCharacter[];
   cards: LibraryCard[]; altArts: LibraryAltArt[]; mutators: LibraryMutator[];
+  chips: { id: number; name: string; tags: string[] }[];
   favorLevels: { Id?: number; NeedExp?: number; TotalExp: number }[];
   playerLevels: { Level: number; NeedExp: number }[];
   maps: { id: number; name: string }[]; modes: { id: number; name: string; group: number }[];

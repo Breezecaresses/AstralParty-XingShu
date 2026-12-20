@@ -18,6 +18,7 @@ import { PlatformGlobalModals } from '../../components/platform/PlatformGlobalMo
 import '../../pages/launcher/launcher-shell.css';
 import '../../pages/launcher/launcher.css';
 import { enqueueDroppedModPaths } from '../../shared/modDropBridge';
+import { isReplayDrop, REPLAY_DROP_HINT } from '../../shared/replayDrop';
 import updateBuild from '../../../src-tauri/src/update_build.json';
 
 const SPLASH_PLAYED_KEY = 'xingshu.launcher.splashPlayed';
@@ -301,6 +302,7 @@ export const DesktopLayout: React.FC = () => {
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
+    let droppingReplay = false;
     const preventNativeDrop = (event: DragEvent) => {
       event.preventDefault();
     };
@@ -312,13 +314,20 @@ export const DesktopLayout: React.FC = () => {
         .onDragDropEvent((event) => {
           if (disposed) return;
           const payload = event.payload;
+          if (payload.type === 'enter') droppingReplay = isReplayDrop(pathnameRef.current, payload.paths);
           if (payload.type === 'enter' || payload.type === 'over') {
-            setDragOverWindow(true);
+            setDragOverWindow(!droppingReplay);
           } else if (payload.type === 'leave') {
+            droppingReplay = false;
             setDragOverWindow(false);
           } else if (payload.type === 'drop') {
+            droppingReplay = false;
             setDragOverWindow(false);
             if (payload.paths?.length) {
+              if (isReplayDrop(pathnameRef.current, payload.paths)) {
+                window.dispatchEvent(new Event(REPLAY_DROP_HINT));
+                return;
+              }
               enqueueDroppedModPaths(payload.paths);
               if (pathnameRef.current !== '/extensions/launcher' && pathnameRef.current !== '/extensions/mods') {
                 navigate('/extensions/launcher?section=inspect');

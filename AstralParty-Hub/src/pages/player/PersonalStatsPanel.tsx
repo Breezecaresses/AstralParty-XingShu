@@ -39,7 +39,7 @@ function GroupRow({ g, name, icon, showRank }: { g: GroupStats; name: string; ic
         <WinRateBar value={g.winRate} />
       </span>
       {showRank && (
-        <span className="pstats-row-rank" title="PVP 平均名次，越小越好">
+        <span className="pstats-row-rank" title="个人 PVP 平均名次，越小越好">
           {rankText(g.averagePvpRank)}
           <small>平均名次</small>
         </span>
@@ -184,7 +184,7 @@ export function PersonalStatsPanel({ records, sourceNote, recentOnly = false, ca
 
           {rankTotal > 0 && (
             <div className="pstats-block">
-              <h3>PVP 名次分布</h3>
+              <h3>个人 PVP 名次分布</h3>
               <ul className="pstats-ranks">
                 {rankEntries.map(r => (
                   <li key={r.rank} className={r.rank === 1 ? 'is-first' : ''}>
@@ -202,7 +202,7 @@ export function PersonalStatsPanel({ records, sourceNote, recentOnly = false, ca
       </div>
 
       <p className="pstats-note">
-        胜负口径与「对战记录」一致：PVE 看胜负，PVP 第一名算胜；平均名次只统计 PVP。少于 {SMALL_SAMPLE} 场有结果的角色或模式标为「样本少」，胜率仅供参考。
+        PVE 按通关结果统计。个人 PVP 第一名算胜，平均名次只统计个人 PVP。组队竞技、新手、对战练习和单人对战不计入胜率。少于 {SMALL_SAMPLE} 场有结果的角色或模式标为「样本少」，胜率仅供参考。
       </p>
     </section>
   );

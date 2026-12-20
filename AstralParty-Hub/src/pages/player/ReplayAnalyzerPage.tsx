@@ -1,9 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   ChevronDown,
   ChevronRight,
-  Link2,
   Loader2,
   Sparkles,
   Star,
@@ -16,22 +15,38 @@ import {
   type ReplayAnalysisReport,
 } from '../../shared/webCloudClient';
 import { isTauriRuntime } from '../../shared/runtime';
+import { REPLAY_DROP_HINT, replayFileError } from '../../shared/replayDrop';
 import {
   DEFAULT_SERVER,
   formatDuration,
   formatTime,
+  replayOutcome,
+  replayReportPerspective,
+  replayRoundLabel,
 } from './replay/replayShared';
 import {
+  HISTORY_KEY,
+  MAX_RECENT,
+  ReplayHistoryWatch,
+  ReplayNoteConflict,
+  ReplaySession,
   historyKeyFor,
-  loadReplayHistory,
+  readReplayHistory,
   removeReplayHistory,
+  sameReplayRecord,
   toggleReplayFavorite,
   updateReplayNote,
   upsertReplayHistory,
   type ReplayHistoryRecord,
 } from './replay/replayHistory';
+import { ReplayNoteInput } from './replay/ReplayNoteInput';
 import { ReplayOverviewTabs } from './replay/ReplayOverviewTabs';
 import { ReplayBoardView } from './replay/ReplayBoardView';
+import { findReplayMoments } from './replay/replayMoments';
+import {
+  buildReplayLink, readReplayRoute, requestForReplayRoute, resolveReplayStep, type ReplayPageRequest,
+} from './replay/replayLink';
+import { CopyReplayLink, ReplayMomentsPanel } from './replay/ReplayMomentsPanel';
 import {
   ReplayChipsTab,
   ReplayExportsTab,
@@ -43,117 +58,214 @@ type ReplayTabKey = 'overview' | 'board' | 'chips' | 'report' | 'export';
 
 export const ReplayAnalyzerPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { state: routeState, key: routeKey } = useLocation();
+  const tabsRef = useRef<HTMLElement>(null);
+  const request = useRef<ReplayPageRequest | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const sessionReportsRef = useRef<Map<string, ReplayAnalysisReport>>(new Map());
+  const [session] = useState(() => new ReplaySession());
+  const desktop = isTauriRuntime();
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [uploadHint, setUploadHint] = useState('');
+  const { mid: queryMid, privateLink, invalid: invalidLink } = readReplayRoute(searchParams);
 
-  const [server, setServer] = useState(() => searchParams.get('server') || DEFAULT_SERVER);
-  const [replayInput, setReplayInput] = useState(() => searchParams.get('mid') || '');
+  const [replayInput, setReplayInput] = useState(queryMid);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [report, setReport] = useState<ReplayAnalysisReport | null>(null);
+  const [loaded, setLoaded] = useState<{
+    report: ReplayAnalysisReport; source: ReplayHistoryRecord['source']; saved?: ReplayHistoryRecord; revision: number;
+  } | null>(null);
+  const report = loaded?.report;
+  const outcome = report && replayOutcome(report);
+  const moments = useMemo(() => report ? findReplayMoments(report) : [], [report]);
+  const shareUrl = report && loaded?.source === 'id' ? buildReplayLink(report) : null;
   const [activeTab, setActiveTab] = useState<ReplayTabKey>('overview');
   const [boardStepIndex, setBoardStepIndex] = useState(0);
+  const [linkNotice, setLinkNotice] = useState('');
   const [dragging, setDragging] = useState(false);
 
-  const [history, setHistory] = useState<ReplayHistoryRecord[]>(() => loadReplayHistory());
+  const [{ items: history, issue: historyIssue }, setHistory] = useState(readReplayHistory);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [historyTab, setHistoryTab] = useState<'recent' | 'favorite'>('recent');
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [historyTab, setHistoryTab] = useState<'recent' | 'favorite' | 'notes'>('recent');
 
-  const applyReport = useCallback((next: ReplayAnalysisReport, source: 'id' | 'upload', remember = true) => {
-    // Profile deep links must not add another player's data to shared device history.
-    if (remember) {
-      sessionReportsRef.current.set(historyKeyFor(next.replayId, next.server), next);
-      setHistory(upsertReplayHistory(next, source));
+  const changeHistory = useCallback((change: () => ReplayHistoryRecord[]) => {
+    try {
+      const items = change();
+      session.retain(items);
+      setHistory({ items, issue: '' });
+      return items;
+    } catch (error) {
+      setHistory(prev => ({ ...prev, issue: error instanceof ReplayNoteConflict
+        ? error.message : '本机历史更改未保存，请检查存储权限和剩余空间后重试。' }));
     }
-    setReport(next);
+  }, [session]);
+
+  const saveNote = (key: string, value: string, original: string) =>
+    !!changeHistory(() => updateReplayNote(key, value, original));
+
+  useEffect(() => {
+    const refresh = (event: StorageEvent) => {
+      if (event.key !== HISTORY_KEY && event.key !== null) return;
+      request.current?.watch?.observe(event);
+      const snapshot = readReplayHistory();
+      session.retain(snapshot.items);
+      setHistory(snapshot);
+    };
+    const nativeDrop = () => {
+      setPendingFile(null);
+      setUploadHint('未上传文件。请点击「选择 .rep 文件」，确认后再上传。');
+      fileInputRef.current?.parentElement?.scrollIntoView({ block: 'center' });
+    };
+    window.addEventListener('storage', refresh);
+    window.addEventListener(REPLAY_DROP_HINT, nativeDrop);
+    return () => {
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener(REPLAY_DROP_HINT, nativeDrop);
+    };
+  }, [session]);
+
+  const selectFile = (file: File) => {
+    const issue = replayFileError(file);
+    setError('');
+    setUploadHint(issue);
+    setPendingFile(issue ? null : file);
+    setHistoryOpen(false);
+    fileInputRef.current?.parentElement?.scrollIntoView({ block: 'center' });
+  };
+
+  const applyReport = useCallback((next: ReplayAnalysisReport, source: ReplayHistoryRecord['source'],
+    watch: ReplayHistoryWatch | null) => {
+    // Profile and moment links never write to shared-device history.
+    let saved: ReplayHistoryRecord | undefined;
+    if (watch) {
+      const items = changeHistory(() => upsertReplayHistory(next, source, watch));
+      saved = items && watch.saved;
+      if (saved) session.remember(next, saved);
+    }
+    setLoaded(prev => ({ report: next, source, saved, revision: (prev?.revision ?? 0) + 1 }));
     setBoardStepIndex(0);
     setActiveTab('overview');
     setError('');
+    setPendingFile(null);
+    setUploadHint('');
+    setShareOpen(false);
+    setHistoryOpen(false);
+  }, [changeHistory, session]);
+
+  const runAnalysis = useCallback(async (input: File | string, fromLink = false) => {
+    const mid = typeof input === 'string' ? input.trim() : null;
+    if (mid === '') {
+      setError('请输入对局回放编号，或导入本地 .rep 文件');
+      return;
+    }
+    request.current?.controller.abort();
+    const controller = new AbortController();
+    const retryPrivate = privateLink && mid === queryMid;
+    const watch = retryPrivate ? null : new ReplayHistoryWatch(history);
+    request.current = { controller, watch, autoMid: fromLink ? mid : null };
+    setLoading(true);
+    setError('');
+    try {
+      const res = typeof input === 'string'
+        ? await analyzeReplayById(input, DEFAULT_SERVER, controller.signal)
+        : await uploadReplayFile(input, controller.signal);
+      if (controller.signal.aborted) return;
+      applyReport(res, mid ? 'id' : 'upload', watch);
+      if (!mid) setReplayInput('');
+      if (!fromLink && !retryPrivate) {
+        setSearchParams(mid ? { mid, server: DEFAULT_SERVER } : {}, { replace: true, state: routeState });
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (request.current?.controller === controller) {
+        request.current = null;
+        setLoading(false);
+      }
+    }
+  }, [applyReport, privateLink, queryMid, routeState, setSearchParams, history]);
+
+  useLayoutEffect(() => () => {
+    request.current?.controller.abort();
+    request.current = null;
   }, []);
 
-  const runAnalyzeId = useCallback(
-    async (mid: string, srv = server, origin: 'manual' | 'link' | 'private' = 'manual') => {
-      const clean = mid.trim();
-      if (!clean) {
-        setError('请输入对局回放编号，或导入本地 .rep 文件');
-        return;
-      }
-      setLoading(true);
-      setError('');
-      try {
-        const res = await analyzeReplayById(clean, srv);
-        applyReport(res, 'id', origin !== 'private');
-        if (origin === 'manual') {
-          setSearchParams({ mid: res.replayId, server: res.server || srv }, { replace: true });
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [applyReport, server, setSearchParams],
-  );
-
-  const runUploadFile = useCallback(
-    async (file: File) => {
-      if (!file.name.toLowerCase().endsWith('.rep')) {
-        setError('请选择扩展名为 .rep 的吉星派对回放文件');
-        return;
-      }
-      setLoading(true);
-      setError('');
-      try {
-        const res = await uploadReplayFile(file);
-        applyReport(res, 'upload');
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [applyReport],
-  );
-
-  const queryMid = searchParams.get('mid');
-  const queryServer = searchParams.get('server') || DEFAULT_SERVER;
-
-  useEffect(() => {
-    if (!queryMid) return;
-    if (report && report.replayId === queryMid && report.server === queryServer) return;
+  useLayoutEffect(() => {
+    request.current = requestForReplayRoute(request.current, queryMid, privateLink);
+    setLoading(!!request.current);
+    setLinkNotice('');
     setReplayInput(queryMid);
-    setServer(queryServer);
-    void runAnalyzeId(queryMid, queryServer, searchParams.get('history') === 'off' ? 'private' : 'link');
+    setPendingFile(null);
+    setUploadHint('');
+    setError(invalidLink ? '链接中的回放编号或服务器无效，请输入国服回放编号。' : '');
+    setHistoryOpen(false);
+    setShareOpen(false);
+    if (!queryMid) {
+      // Removing a deep link must not leave the previous private ID in the form.
+      // A file explicitly opened through the picker has no URL of its own.
+      setLoaded(prev => !invalidLink && prev?.source === 'upload' ? prev : null);
+      setActiveTab('overview');
+      setBoardStepIndex(0);
+    } else {
+      setLoaded(prev => prev?.source === 'id' && prev.report.replayId === queryMid ? prev : null);
+    }
+  }, [routeKey, queryMid, privateLink, invalidLink]);
+
+  // Schedule network work after passive effects. A layout-effect timer may fire
+  // before Strict Mode has replayed and cleaned up the first mount.
+  useEffect(() => {
+    if (!queryMid || request.current || (loaded?.source === 'id' && report?.replayId === queryMid)) return;
+    const timer = window.setTimeout(() => {
+      if (!request.current) void runAnalysis(queryMid, true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // Step-only changes are resolved below against the same report.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryMid, queryServer]);
+  }, [routeKey, queryMid, privateLink]);
+
+  const selectStep = useCallback((idx: number) => {
+    setLinkNotice('');
+    setBoardStepIndex(Math.max(0, idx));
+  }, []);
 
   const jumpToStep = useCallback((idx: number) => {
-    setBoardStepIndex(Math.max(0, idx));
+    selectStep(idx);
     setActiveTab('board');
-  }, []);
+    tabsRef.current?.focus({ preventScroll: true });
+    tabsRef.current?.scrollIntoView({ block: 'start' });
+  }, [selectStep]);
 
-  const visibleHistory =
-    historyTab === 'favorite' ? history.filter((item) => item.favorite) : history;
+  const linked = loaded?.source === 'id' && report?.replayId === queryMid;
+  // Reopen the target and reset playback on each navigation, even at the same offset.
+  const playbackKey = routeKey + ':' + (loaded?.revision ?? 0);
+  useEffect(() => {
+    if (!linked || !report) return;
+    const { index, notice } = resolveReplayStep(report, searchParams, moments);
+    if (index !== null) jumpToStep(index);
+    else setActiveTab('overview');
+    setLinkNotice(notice);
+  }, [playbackKey, linked, report, searchParams, jumpToStep, moments]);
 
-  const activeHistoryEntry = report
-    ? history.find((item) => item.key === historyKeyFor(report.replayId, report.server))
+  // Keep the open report readable after deletion. Refreshing this entry must
+  // not silently recreate it, including after deletion in another window.
+  useEffect(() => {
+    if (!linked || privateLink || loading || historyIssue ||
+        history.some(item => item.key === historyKeyFor(queryMid, DEFAULT_SERVER, 'id'))) return;
+    const params = new URLSearchParams(searchParams);
+    params.set('history', 'off');
+    setSearchParams(params, { replace: true, state: routeState });
+  }, [linked, privateLink, loading, historyIssue, history, queryMid, searchParams, setSearchParams, routeState]);
+
+  const recent = history.slice(0, MAX_RECENT);
+  const favorites = history.filter(item => item.favorite);
+  const annotated = history.filter(item => item.note.trim());
+  const visibleHistory = historyTab === 'favorite' ? favorites : historyTab === 'notes' ? annotated : recent;
+  const historyWarning = historyIssue && <div role="alert" className="replay-notice">{historyIssue}</div>;
+
+  const saved = loaded?.saved;
+  const activeHistoryEntry = saved && !(linked && privateLink)
+    ? history.find(item => sameReplayRecord(item, saved))
     : undefined;
-
-  const copyShareUrl = async () => {
-    if (!report) return;
-    const url = `${window.location.origin}${window.location.pathname}?mid=${encodeURIComponent(
-      report.replayId,
-    )}&server=${encodeURIComponent(report.server || DEFAULT_SERVER)}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedLink(true);
-      window.setTimeout(() => setCopiedLink(false), 1800);
-    } catch {
-      setError(`请手动复制链接：${url}`);
-    }
-  };
 
   return (
     <div className="replay-page">
@@ -162,7 +274,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
           <div className="replay-kicker">REPLAY / 对局复盘</div>
           <h1>从一局回放，看清每一轮。</h1>
           <p className="replay-hero-sub">
-            输入对局编号或上传 .rep 文件，直接在网页端深度解析完整战斗输出、前 6 轮代付意愿、逐轮经济来源、筹码三选一与逐轮棋盘行动。
+            输入对局编号或导入 .rep 文件。PVP 回看领先变化和个人表现，PVE 回看任务进度和队友配合。
           </p>
         </div>
 
@@ -170,16 +282,15 @@ export const ReplayAnalyzerPage: React.FC = () => {
           className="replay-lookup-form"
           onSubmit={(e) => {
             e.preventDefault();
-            void runAnalyzeId(replayInput, server);
+            if (!loading) void runAnalysis(replayInput);
           }}
         >
           <div className="replay-lookup-row">
             <select
               className="replay-select"
-              value={server}
-              onChange={(e) => setServer(e.target.value)}
+              value={DEFAULT_SERVER}
               aria-label="回放服务器"
-              disabled={loading}
+              disabled
             >
               <option value="cn">国服</option>
             </select>
@@ -198,6 +309,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
               {loading ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
               <span>{loading ? '解析中…' : '分析回放'}</span>
             </button>
+            {loading && <button type="button" className="btn" onClick={() => request.current?.controller.abort()}>取消解析</button>}
           </div>
 
           <div className="replay-actions-sub">
@@ -215,14 +327,14 @@ export const ReplayAnalyzerPage: React.FC = () => {
             className={`replay-dropzone${dragging ? ' dragging' : ''}`}
             onDragOver={(e) => {
               e.preventDefault();
-              setDragging(true);
+              if (!desktop) setDragging(true);
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={(e) => {
               e.preventDefault();
               setDragging(false);
               const file = e.dataTransfer.files?.[0];
-              if (file) void runUploadFile(file);
+              if (file && !loading && !desktop) selectFile(file);
             }}
           >
             <input
@@ -232,7 +344,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
               style={{ display: 'none' }}
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) void runUploadFile(file);
+                if (file && !loading) selectFile(file);
                 e.target.value = '';
               }}
             />
@@ -243,11 +355,19 @@ export const ReplayAnalyzerPage: React.FC = () => {
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload size={14} />
-              <span>导入 .rep 回放文件</span>
+              <span>选择 .rep 文件</span>
             </button>
             <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-              支持拖拽本地 .rep 文件直接解析
+              {desktop ? '' : '也可拖入文件。'}确认后将上传至星枢服务器解析，导入的回放不生成分享链接。
             </span>
+            {uploadHint && <span role="status">{uploadHint}</span>}
+            {pendingFile && <div className="replay-actions-sub" style={{ width: '100%', overflowWrap: 'anywhere' }}>
+              <span>{pendingFile.name} · {Math.ceil(pendingFile.size / 1024)} KB</span>
+              <button type="button" className="btn btn-primary btn-sm" disabled={loading}
+                onClick={() => void runAnalysis(pendingFile)}>确认上传并解析</button>
+              <button type="button" className="btn btn-sm" disabled={loading}
+                onClick={() => setPendingFile(null)}>取消选择</button>
+            </div>}
           </div>
         </form>
       </section>
@@ -268,6 +388,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
       )}
 
       <section className="panel replay-drawer no-print">
+        {historyWarning}
         <button
           type="button"
           className="replay-drawer-toggle"
@@ -278,7 +399,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
             <span>本机历史与收藏 ({history.length})</span>
           </span>
           <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 400 }}>
-            仅保存在当前浏览器，不保留回放原文件
+            仅存本机，最近 {MAX_RECENT} 场，收藏和备注单独保留
           </span>
         </button>
 
@@ -290,20 +411,27 @@ export const ReplayAnalyzerPage: React.FC = () => {
                 className={`replay-pill-tab${historyTab === 'recent' ? ' active' : ''}`}
                 onClick={() => setHistoryTab('recent')}
               >
-                最近 ({history.length})
+                最近 ({recent.length})
               </button>
               <button
                 type="button"
                 className={`replay-pill-tab${historyTab === 'favorite' ? ' active' : ''}`}
                 onClick={() => setHistoryTab('favorite')}
               >
-                收藏 ({history.filter((h) => h.favorite).length})
+                收藏 ({favorites.length})
+              </button>
+              <button
+                type="button"
+                className={`replay-pill-tab${historyTab === 'notes' ? ' active' : ''}`}
+                onClick={() => setHistoryTab('notes')}
+              >
+                有备注 ({annotated.length})
               </button>
             </div>
 
             {visibleHistory.length === 0 ? (
               <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0 }}>
-                暂无{historyTab === 'favorite' ? '收藏' : '分析'}记录。
+                暂无{historyTab === 'favorite' ? '收藏' : historyTab === 'notes' ? '备注' : '分析'}记录。
               </p>
             ) : (
               <div className="replay-history-list">
@@ -317,7 +445,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
                         <button
                           type="button"
                           className="btn btn-sm"
-                          onClick={() => setHistory(toggleReplayFavorite(item.key))}
+                          onClick={() => changeHistory(() => toggleReplayFavorite(item.key))}
                           title={item.favorite ? '取消收藏' : '加入收藏'}
                         >
                           <Star
@@ -330,7 +458,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
                         <button
                           type="button"
                           className="btn btn-sm"
-                          onClick={() => setHistory(removeReplayHistory(item.key))}
+                          onClick={() => changeHistory(() => removeReplayHistory(item.key))}
                           title="删除记录"
                         >
                           <Trash2 size={13} />
@@ -339,28 +467,34 @@ export const ReplayAnalyzerPage: React.FC = () => {
                     </div>
 
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      {item.source === 'upload' ? '本地导入' : '国服'} · {item.replayId} · {item.rounds} 轮 ·{' '}
-                      {item.win ? '胜利' : '失败'} · {formatTime(item.savedAt)}
+                      {item.source === 'upload' ? '本地导入' : '国服'} · {item.replayId} · {replayRoundLabel(item.rounds)} ·{' '}
+                      {item.outcomeLabel || '对局结束'} · {formatTime(item.savedAt)}
                     </div>
                     <div style={{ fontSize: 12 }}>{item.playersSummary}</div>
 
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 4 }}>
-                      <input
-                        type="text"
-                        className="replay-input"
-                        style={{ flex: '1 1 200px', padding: '5px 9px', fontSize: 12 }}
-                        placeholder="添加本局备注…"
-                        value={item.note}
-                        onChange={(e) => setHistory(updateReplayNote(item.key, e.target.value))}
-                      />
+                      <ReplayNoteInput item={item} recent={recent.includes(item)} save={saveNote} />
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
+                        disabled={loading}
                         onClick={() => {
-                          const cached = sessionReportsRef.current.get(item.key);
+                          // A storage event can still be queued when the user clicks.
+                          const snapshot = readReplayHistory();
+                          if (!snapshot.items.some(current => sameReplayRecord(current, item))) {
+                            session.retain(snapshot.items);
+                            setHistory(snapshot);
+                            return;
+                          }
+                          const cached = session.get(item.key);
                           if (cached) {
-                            setReport(cached);
-                            setBoardStepIndex(0);
+                            const byId = item.source === 'id';
+                            setReplayInput(byId ? item.replayId : '');
+                            const samePrivate = byId && privateLink && item.replayId === queryMid;
+                            applyReport(cached, item.source, samePrivate ? null : new ReplayHistoryWatch(history));
+                            if (samePrivate) return;
+                            setSearchParams(byId ? { mid: item.replayId, server: item.server } : {},
+                              { replace: true, state: routeState });
                             return;
                           }
                           if (item.source === 'upload') {
@@ -368,11 +502,10 @@ export const ReplayAnalyzerPage: React.FC = () => {
                             return;
                           }
                           setReplayInput(item.replayId);
-                          setServer(item.server || DEFAULT_SERVER);
-                          void runAnalyzeId(item.replayId, item.server || DEFAULT_SERVER);
+                          void runAnalysis(item.replayId);
                         }}
                       >
-                        {item.source === 'upload' && !sessionReportsRef.current.has(item.key)
+                        {item.source === 'upload' && !session.has(item.key)
                           ? '重新选择 .rep'
                           : '载入战报'}
                       </button>
@@ -385,7 +518,7 @@ export const ReplayAnalyzerPage: React.FC = () => {
         )}
       </section>
 
-      {report && (
+      {report && outcome && (
         <>
           <section className="panel replay-drawer no-print">
             <button
@@ -398,24 +531,19 @@ export const ReplayAnalyzerPage: React.FC = () => {
                 <span>换局、收藏与分享</span>
               </span>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 400 }}>
-                复制直达链接或为当前对局添加备注
+                {shareUrl ? '链接可查看整局公开回放' : '此回放不可通过链接分享'}
               </span>
             </button>
 
             {shareOpen && (
               <div style={{ marginTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                {report.server !== 'local' && (
-                  <button type="button" className="btn btn-sm" onClick={() => void copyShareUrl()}>
-                    <Link2 size={14} />
-                    <span>{copiedLink ? '已复制分享链接' : '复制复盘直达链接'}</span>
-                  </button>
-                )}
+                {shareUrl && <CopyReplayLink key={shareUrl} url={shareUrl} context="本局" label="复制复盘直达链接" />}
                 {activeHistoryEntry && (
                   <>
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() => setHistory(toggleReplayFavorite(activeHistoryEntry.key))}
+                      onClick={() => changeHistory(() => toggleReplayFavorite(activeHistoryEntry.key))}
                     >
                       <Star
                         size={14}
@@ -424,16 +552,8 @@ export const ReplayAnalyzerPage: React.FC = () => {
                       />
                       <span>{activeHistoryEntry.favorite ? '已收藏本局' : '收藏本局'}</span>
                     </button>
-                    <input
-                      type="text"
-                      className="replay-input"
-                      style={{ flex: '1 1 240px', padding: '6px 10px', fontSize: 12.5 }}
-                      placeholder="为当前对局写一段复盘备注…"
-                      value={activeHistoryEntry.note}
-                      onChange={(e) =>
-                        setHistory(updateReplayNote(activeHistoryEntry.key, e.target.value))
-                      }
-                    />
+                    <ReplayNoteInput key={activeHistoryEntry.key} current item={activeHistoryEntry}
+                      recent={recent.includes(activeHistoryEntry)} save={saveNote} />
                   </>
                 )}
               </div>
@@ -447,12 +567,12 @@ export const ReplayAnalyzerPage: React.FC = () => {
                   对局编号 <code>{report.replayId}</code>
                 </div>
                 <h2>
-                  {report.meta.mapName} · {report.meta.difficultyName}
+                  {[report.meta.mapName, report.meta.difficultyName].filter(Boolean).join(' · ')}
                 </h2>
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3 }}>
-                  {report.meta.rounds} 轮 · {formatDuration(report.meta.durationSec)} ·{' '}
-                  <strong style={{ color: report.meta.win ? '#10b981' : '#ef4444' }}>
-                    {report.meta.win ? '已结算胜利' : '已结算未通关'}
+                  {replayReportPerspective(report)} · {replayRoundLabel(report.meta.rounds)} · {formatDuration(report.meta.durationSec)} ·{' '}
+                  <strong style={{ color: outcome.tone === 'win' ? '#10b981' : outcome.tone === 'loss' ? '#ef4444' : undefined }}>
+                    {outcome.label}
                   </strong>{' '}
                   · 版本 {report.meta.version}
                 </div>
@@ -465,11 +585,11 @@ export const ReplayAnalyzerPage: React.FC = () => {
             </div>
 
             <div className="replay-notice no-print">
-              本局已完成全帧与事件块结构化解析（{report.steps.length} 个行动步 · {report.chipEvents.length} 次筹码记录）。地图专项规则仍在持续校准，部分极端卡牌交互以原生对局为准。
+              共 {report.steps.length} 个行动步骤、{report.chipEvents.length} 条筹码记录。部分地图规则和卡牌效果以游戏内回放为准。
             </div>
           </div>
 
-          <nav className="replay-tabs no-print" aria-label="复盘分析视图切换">
+          <nav className="replay-tabs no-print" ref={tabsRef} tabIndex={-1} aria-label="复盘分析视图切换">
             {(
               [
                 ['overview', '数据总览'],
@@ -483,15 +603,22 @@ export const ReplayAnalyzerPage: React.FC = () => {
                 key={key}
                 type="button"
                 className={`replay-tab${activeTab === key ? ' active' : ''}`}
-                onClick={() => setActiveTab(key)}
+                aria-pressed={activeTab === key}
+                onClick={() => { setLinkNotice(''); setActiveTab(key); }}
               >
                 {label}
               </button>
             ))}
           </nav>
+          {linkNotice && (
+            <div className="replay-notice no-print" role="status">{linkNotice}</div>
+          )}
 
+          {activeTab === 'overview' && <ReplayMomentsPanel key={report.replayId}
+            report={report} moments={moments} canShare={!!shareUrl} onJump={jumpToStep} />}
           {activeTab === 'overview' && (
             <ReplayOverviewTabs
+              key={loaded.revision}
               report={report}
               onSwitchTab={setActiveTab}
               onJumpToStep={jumpToStep}
@@ -500,9 +627,12 @@ export const ReplayAnalyzerPage: React.FC = () => {
 
           {activeTab === 'board' && (
             <ReplayBoardView
+              key={playbackKey}
               report={report}
+              moments={moments}
+              canShare={!!shareUrl}
               stepIndex={boardStepIndex}
-              onSelectStep={setBoardStepIndex}
+              onSelectStep={selectStep}
             />
           )}
 

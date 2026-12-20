@@ -4,7 +4,7 @@ import { Globe, Search, Sparkles, User, Trophy, RefreshCw } from 'lucide-react';
 import { characterName, gameCatalog, matchDate, pickStaticEmoteAsset } from '../shared/gameLibrary';
 import { fetchPublicPlayer, type PublicPlayerSnapshot } from '../shared/webCloudClient';
 import { matchModeName } from '../shared/matchRating';
-import { matchResult } from '../shared/matchResults';
+import { matchResult, replayLookupId } from '../shared/matchResults';
 import { GameImage } from '../pages/player/LibraryUI';
 
 const LAST_UID_KEY = 'xingshu.public.lastUid';
@@ -200,6 +200,7 @@ export const PublicUidLookupCard: React.FC<{
               <div style={{ display: 'grid', gap: 8 }}>
                 {player.matches.slice(0, 10).map((m, idx) => {
                   const result = matchResult(m.rank, m.mapId, gameCatalog.modes);
+                  const replayId = replayLookupId(m.replayId);
                   return (
                     <div
                       key={`${m.time}-${m.heroId}-${idx}`}
@@ -231,12 +232,12 @@ export const PublicUidLookupCard: React.FC<{
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <code style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                          {m.replayId || '无回放号'}
+                          {replayId || '无回放号'}
                         </code>
-                        {m.replayId && (
+                        {replayId && (
                           <Link
                             className="btn btn-primary btn-sm"
-                            to={`/player/replay?mid=${encodeURIComponent(m.replayId)}&server=cn`}
+                            to={`/player/replay?mid=${encodeURIComponent(replayId)}&server=cn`}
                           >
                             <Sparkles size={13} />
                             <span>深度解析</span>

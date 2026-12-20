@@ -72,8 +72,7 @@ export function ProfileMatches({ ref, period, items, filters, setFilters, day, c
         {items.slice(current * size, (current + 1) * size).map((m, index) => {
           const result = matchResult(m.rank, m.mapId, gameCatalog.modes);
           const replay = cn && profileReplayPath(m.replayId);
-          const label = zh || result.kind !== 'pve' ? result.label :
-            result.outcome === 'win' ? 'Win' : result.outcome === 'loss' ? 'Loss' : '—';
+          const label = zh ? result.label : result.labelEn;
           return <li key={m.replayId ?? [m.time, m.heroId, m.mapId].join('-')}>
             <HeroIcon id={m.heroId} emote={emotes[current * size + index]} />
             <div className="pp-match-info">

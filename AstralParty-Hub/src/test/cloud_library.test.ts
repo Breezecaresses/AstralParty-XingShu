@@ -50,6 +50,13 @@ for (const replayId of ['', '0000000000000000', 'invalid']) {
   }
 }
 const moved = { ...first, time: first.time + 1, heroId: 104, mapId: 3, detailAvailable: false };
+const oldWin = { ...first, mapId: 1 };
+const team = { ...oldWin, mapId: 11, rank: 0, detailAvailable: false };
+assert.deepEqual(together([oldWin], [team]), [{ ...team, detailAvailable: true }]);
+assert.deepEqual(together([team], [oldWin]), [oldWin]);
+assert.deepEqual(together([oldWin], [{ ...oldWin, rank: 0 }]), [oldWin]);
+assert.deepEqual(together([team], [{ ...oldWin, mapId: 999 }]), [{ ...team, detailAvailable: true }]);
+assert.deepEqual(together([{ ...oldWin, replayId: '' }], [{ ...oldWin, rank: 0 }]), [oldWin]);
 const corrected = mergedAccount([first], [moved]);
 const updated = corrected.snapshot.matches![0];
 assert.deepEqual(updated, { ...moved, detailAvailable: true });

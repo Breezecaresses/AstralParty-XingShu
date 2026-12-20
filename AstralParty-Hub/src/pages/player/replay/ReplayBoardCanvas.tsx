@@ -1,18 +1,21 @@
-import React, { useMemo, useState } from 'react';
-import { Hash, MapPin } from 'lucide-react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Hash, LocateFixed, MapPin, ZoomIn, ZoomOut } from 'lucide-react';
 import type {
   ReplayAnalysisReport,
   ReplayBoardNode,
   ReplayStep,
   ReplayStepMonsterState,
-  ReplayStepPlayerState,
 } from '../../../shared/webCloudClient';
 import { assetUrl } from '../../../shared/runtime';
-import { playerColor, playerSeatColor } from './replayShared';
+import { boardGeometry, boardOccupancy, boardOccupants, boardTokenLayout, GRID_PATTERN, TEMP_SEAT_COLOR, type boardSeats } from './replayBoard';
+import { tileLabel, type BoardAction, type BoardDisplay } from './replayNavigation';
 
 export interface ReplayBoardCanvasProps {
   board: ReplayAnalysisReport['board'];
-  players: ReplayAnalysisReport['players'];
+  display: BoardDisplay;
+  dispatch: React.Dispatch<BoardAction>;
+  seats: ReturnType<typeof boardSeats>;
+  monsterImages: ReadonlyMap<ReplayStepMonsterState, string | undefined>;
   current: ReplayStep;
   prevStep?: ReplayStep;
 }
@@ -86,65 +89,64 @@ const LAND_FALLBACK_COLORS: Record<number, string> = {
   28: '#10b981',
 };
 
-const GRID_CELL = 82;
-const GRID_PAD = 56;
+const TOKEN_FRAME = 'M-14 -20H14V-17H17V-14H20V14H17V17H14V20H-14V17H-17V14H-20V-14H-17V-17H-14Z';
+
+function MonsterToken({ monster, portrait, portraitScale, failIcon }: {
+  monster: ReplayStepMonsterState; portrait?: string; failIcon: (key: string) => void;
+  portraitScale: number;
+}) {
+  const { isBoss, hp, maxHp, name } = monster;
+  const border = isBoss ? '#ffca47' : '#f5ae5c';
+  const ink = isBoss ? '#971b38' : '#713608';
+  const digits = String(hp);
+  return <>
+    <title>{isBoss ? 'BOSS · ' : ''}{name} · HP {hp}/{maxHp}</title>
+    <rect x={-10} y={-11} width={45} height={22} rx={5} fill={ink} stroke={border} strokeWidth={2} />
+    <g transform={`translate(-19 0) scale(${0.8 * portraitScale})`}>
+      <path d={TOKEN_FRAME} fill={border} stroke={ink} strokeWidth={1.5} />
+      <path d={TOKEN_FRAME} transform="scale(.86)" fill={isBoss ? '#fff1db' : '#fffaf3'} />
+      {portrait ? (
+        <image href={portrait} x={-20} y={-20} width={40} height={40}
+          style={{ imageRendering: 'pixelated' }} preserveAspectRatio="xMidYMid meet"
+          onError={() => failIcon(portrait)} />
+      ) : (
+        <g fill={ink} shapeRendering="crispEdges">
+          {isBoss ? (
+            <path d="M-14 -10H-10V-6H-6V-2H-4V-8H-2V-12H2V-8H4V-2H6V-6H10V-10H14V2H11V10H-11V2H-14Z" />
+          ) : (
+            <path d="M-10 -12H-6V-8H6V-12H10V-4H14V6H10V10H4V6H-4V10H-10V6H-14V-4H-10Z" />
+          )}
+          <path fill="#fff" transform={isBoss ? 'translate(0 4)' : undefined} d="M-7 -2H-3V2H-7ZM3 -2H7V2H3Z" />
+        </g>
+      )}
+    </g>
+    {isBoss ? (
+      <path d="M-1 -5L2 -2L4.5 -6L7 -2L10 -5L9 4H0Z" fill="#ffdc61" />
+    ) : (
+      <path d="M0 -3H2V-5H4V-3H6V-5H8V-3H10V1H8V3H6V5H4V3H2V1H0Z" fill="#ffb5a4" />
+    )}
+    <text x={22} y={4.6} textAnchor="middle" fontWeight={900} fontSize={14} fill="#ffffff"
+      textLength={digits.length >= 3 ? 21 : undefined} lengthAdjust="spacingAndGlyphs">{digits}</text>
+  </>;
+}
 
 export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
   board,
-  players,
+  display: { showIds, pinnedNodeId },
+  dispatch,
+  seats,
+  monsterImages,
   current,
   prevStep,
 }) => {
-  const [showIds, setShowIds] = useState(false);
-  const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
   const [failedIcons, setFailedIcons] = useState<Record<string, boolean>>({});
+  const failIcon = (key: string) => setFailedIcons(prev => prev[key] ? prev : { ...prev, [key]: true });
 
-  const playerMetaMap = useMemo(() => {
-    const map = new Map<string, (typeof players)[number]>();
-    for (const p of players) map.set(p.id, p);
-    return map;
-  }, [players]);
+  const roster = useMemo(() => [...seats.values()].filter(s => s.player), [seats]);
 
-  const nodes = board.nodes || [];
-  const isOfficialGrid =
-    board.layoutMode === 'official_grid' &&
-    nodes.length > 0 &&
-    nodes.every((n) => typeof n.gx === 'number' && typeof n.gy === 'number');
-
-  const geometry = useMemo(() => {
-    if (!isOfficialGrid) {
-      return {
-        vbW: 1000,
-        vbH: 760,
-        tileSize: 36,
-        gridLinesX: [] as number[],
-        gridLinesY: [] as number[],
-        coords: new Map<number, { cx: number; cy: number }>(
-          nodes.map((n) => [n.id, { cx: n.x, cy: n.y }]),
-        ),
-      };
-    }
-    const maxGx = Math.max(...nodes.map((n) => n.gx ?? 0), 1);
-    const maxGy = Math.max(...nodes.map((n) => n.gy ?? 0), 1);
-    const vbW = Math.max(380, Math.round(maxGx * GRID_CELL + 2 * GRID_PAD));
-    const vbH = Math.max(340, Math.round(maxGy * GRID_CELL + 2 * GRID_PAD));
-    const minSpacing = Math.max(0.68, board.minSpacing ?? 1);
-    const tileSize = Math.min(GRID_CELL * 0.9, Math.max(GRID_CELL * 0.68, minSpacing * GRID_CELL * 0.88));
-    const cols = Math.ceil(maxGx) + 2;
-    const rows = Math.ceil(maxGy) + 2;
-    const gridLinesX = Array.from({ length: cols }, (_, i) => GRID_PAD + i * GRID_CELL - GRID_CELL * 0.5);
-    const gridLinesY = Array.from({ length: rows }, (_, i) => GRID_PAD + i * GRID_CELL - GRID_CELL * 0.5);
-    const coords = new Map<number, { cx: number; cy: number }>(
-      nodes.map((n) => [
-        n.id,
-        {
-          cx: Math.round((GRID_PAD + (n.gx ?? 0) * GRID_CELL) * 10) / 10,
-          cy: Math.round((GRID_PAD + (n.gy ?? 0) * GRID_CELL) * 10) / 10,
-        },
-      ]),
-    );
-    return { vbW, vbH, tileSize, gridLinesX, gridLinesY, coords };
-  }, [isOfficialGrid, nodes, board.minSpacing]);
+  const nodes = board.nodes;
+  const geometry = useMemo(() => boardGeometry(board), [board]);
+  const { isOfficialGrid } = geometry;
 
   const nodeMap = useMemo(() => {
     const map = new Map<number, ReplayBoardNode>();
@@ -152,25 +154,7 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
     return map;
   }, [nodes]);
 
-  const playersByNode = useMemo(() => {
-    const map = new Map<number, ReplayStepPlayerState[]>();
-    for (const p of current.players || []) {
-      const list = map.get(p.node) || [];
-      list.push(p);
-      map.set(p.node, list);
-    }
-    return map;
-  }, [current.players]);
-
-  const monstersByNode = useMemo(() => {
-    const map = new Map<number, ReplayStepMonsterState[]>();
-    for (const m of current.monsters || []) {
-      const list = map.get(m.node) || [];
-      list.push(m);
-      map.set(m.node, list);
-    }
-    return map;
-  }, [current.monsters]);
+  const { playersByNode, monstersByNode } = useMemo(() => boardOccupants(current, seats), [current, seats]);
 
   const actorCur = useMemo(
     () => (current.players || []).find((p) => p.pid === current.actorPid),
@@ -194,15 +178,34 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
     return { fromNode: actorPrev.node, toNode: actorCur.node, from, to, midX, midY };
   }, [actorCur, actorPrev, geometry.coords]);
 
-  const activeNodeId =
-    (selectedNodeId !== null && nodeMap.has(selectedNodeId) ? selectedNodeId : null) ??
-    actorCur?.node ??
-    nodes[0]?.id ??
-    null;
-
-  const activeNode = activeNodeId !== null ? nodeMap.get(activeNodeId) : undefined;
+  const pinned = pinnedNodeId !== null && nodeMap.has(pinnedNodeId);
+  const activeNodeId = pinned ? pinnedNodeId : actorCur?.node;
+  const activeNode = activeNodeId != null ? nodeMap.get(activeNodeId) : undefined;
   const activeOccupants = activeNode ? playersByNode.get(activeNode.id) || [] : [];
   const activeMonsters = activeNode ? monstersByNode.get(activeNode.id) || [] : [];
+
+  const [zoomed, setZoomed] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  const focus = activeNodeId == null ? undefined : geometry.coords.get(activeNodeId);
+  // Keep the selected cell in view without scrolling the surrounding page.
+  // Manual panning stays put until the focus moves to another cell.
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    if (!zoomed) {
+      el.scrollLeft = el.scrollTop = 0;
+      return;
+    }
+    if (!focus) return;
+    const center = () => {
+      el.scrollLeft = focus.cx / geometry.vbW * el.scrollWidth - el.clientWidth / 2;
+      el.scrollTop = focus.cy / geometry.vbH * el.scrollHeight - el.clientHeight / 2;
+    };
+    center();
+    const observer = new ResizeObserver(center);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [zoomed, focus, geometry]);
 
   const halfTile = geometry.tileSize / 2;
   const iconRadius = isOfficialGrid ? geometry.tileSize * 0.39 : 16;
@@ -221,26 +224,50 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
           )}
         </div>
         <div className="replay-board-tools">
-          <span className="replay-board-legend" title="角色棋子配色（点击任意格子可查看详情）">
-            {[1, 2, 3, 4].map((slotNum) => (
-              <span key={`leg-${slotNum}`}>
-                <i className="dot" style={{ background: playerColor(slotNum) }} /> P{slotNum}
+          <span className="replay-board-legend" title="点击格子固定查看，再点一次恢复跟随行动角色">
+            {roster.map(seat => (
+              <span key={seat.label} title={seat.name}>
+                {seat.portrait && !failedIcons[seat.portrait] ? (
+                  <img src={seat.portrait} alt={seat.name} style={{ borderColor: seat.color }}
+                    onError={() => failIcon(seat.portrait!)} />
+                ) : <i className="dot" style={{ background: seat.color }} />}
+                {seat.label}
               </span>
             ))}
+            {seats.size > roster.length && <span><i className="dot" style={{ background: TEMP_SEAT_COLOR }} />临时席位</span>}
           </span>
           <button
             type="button"
+            className="btn btn-sm replay-board-toggle"
+            disabled={!pinned}
+            onClick={() => dispatch({ type: 'follow' })}
+            title={pinned ? '取消固定格子，恢复跟随行动角色' : '正在跟随行动角色，点击格子可固定查看'}
+          >
+            <LocateFixed size={13} />
+            <span>{pinned ? '恢复跟随' : '自动跟随'}</span>
+          </button>
+          <button
+            type="button"
             className={`btn btn-sm replay-board-toggle ${showIds ? 'active' : ''}`}
-            onClick={() => setShowIds((v) => !v)}
+            aria-pressed={showIds}
+            onClick={() => dispatch({ type: 'toggleIds' })}
             title="切换显示每个格子的编号"
           >
             <Hash size={13} />
             <span>{showIds ? '隐藏格号' : '显示格号'}</span>
           </button>
+          {nodes.length > 0 && (
+            <button type="button" className={`btn btn-sm replay-board-toggle${zoomed ? ' active' : ''}`}
+              aria-pressed={zoomed} onClick={() => setZoomed(v => !v)}
+              title={zoomed ? '恢复完整棋盘' : '放大查看角色和血量，可滚动查看其他格子'}>
+              {zoomed ? <ZoomOut size={14} /> : <ZoomIn size={14} />}
+              <span>{zoomed ? '全图' : '放大'}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="replay-svg-frame">
+      <div ref={frame} className={`replay-svg-frame${zoomed ? ' is-zoomed' : ''}`}>
         <svg
           viewBox={`0 0 ${geometry.vbW} ${geometry.vbH}`}
           className="replay-board-svg"
@@ -248,6 +275,11 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
           aria-label="对战棋盘地图"
         >
           <defs>
+            <pattern id="replay-grid" patternUnits="userSpaceOnUse"
+              width={GRID_PATTERN.cell} height={GRID_PATTERN.cell}>
+              <path d={`M${GRID_PATTERN.start} 0v${GRID_PATTERN.cell} M0 ${GRID_PATTERN.start}h${GRID_PATTERN.cell}`}
+                stroke="#e7ebf2" strokeWidth={1} />
+            </pattern>
             <clipPath id="replay-tile-circle" clipPathUnits="objectBoundingBox">
               <circle cx="0.5" cy="0.5" r="0.49" />
             </clipPath>
@@ -264,30 +296,7 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
           </defs>
 
           {isOfficialGrid && (
-            <g className="replay-grid-backdrop" aria-hidden="true">
-              {geometry.gridLinesX.map((gx, i) => (
-                <line
-                  key={`gx-${i}`}
-                  x1={gx}
-                  y1={0}
-                  x2={gx}
-                  y2={geometry.vbH}
-                  stroke="#e7ebf2"
-                  strokeWidth={1}
-                />
-              ))}
-              {geometry.gridLinesY.map((gy, i) => (
-                <line
-                  key={`gy-${i}`}
-                  x1={0}
-                  y1={gy}
-                  x2={geometry.vbW}
-                  y2={gy}
-                  stroke="#e7ebf2"
-                  strokeWidth={1}
-                />
-              ))}
-            </g>
+            <rect width={geometry.vbW} height={geometry.vbH} fill="url(#replay-grid)" aria-hidden="true" />
           )}
 
           {/* Connected track joints */}
@@ -341,20 +350,33 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
               const pos = geometry.coords.get(n.id);
               if (!pos) return null;
               const { cx, cy } = pos;
-              const iconKey = n.icon || LAND_ICON_BY_TYPE[n.type] || '';
+              const iconKey = n.icon && /^UT_Platform_[a-zA-Z0-9_]+$/.test(n.icon) ? n.icon : LAND_ICON_BY_TYPE[n.type] || '';
               const isSelected = activeNodeId === n.id;
               const isActorTile = actorCur?.node === n.id;
               const spawnIdx = typeof n.spawn === 'number' ? n.spawn : 0;
               const spawnStyle = SPAWN_STYLES[spawnIdx] || SPAWN_STYLES[0];
               const fallbackFill = LAND_FALLBACK_COLORS[n.type] || '#94a3b8';
 
+              const occupants = playersByNode.get(n.id)?.map(p => {
+                const seat = seats.get(p.pid)!;
+                return seat.name || seat.label;
+              });
+              const monsters = monstersByNode.get(n.id)?.map(m =>
+                `${m.isBoss ? 'BOSS ' : ''}${m.name} (HP ${m.hp}/${m.maxHp})`);
+              const tileTitle = `#${n.id} ${n.label}` +
+                (typeof n.spawn === 'number' ? ` (P${n.spawn + 1})` : '') +
+                (occupants?.length ? ' · ' + occupants.join('、') : '') +
+                (monsters?.length ? ' · ' + monsters.join('、') : '');
               if (!isOfficialGrid) {
                 return (
                   <g
                     key={`n-${n.id}`}
                     className="replay-tile-hit"
-                    onClick={() => setSelectedNodeId(n.id)}
+                    onClick={() => dispatch({ type: 'tile', id: n.id })}
                   >
+                    <title>{tileTitle}</title>
+                    {!!(occupants?.length || monsters?.length) &&
+                      <rect x={cx - 24} y={cy - 24} width={48} height={48} fill="transparent" />}
                     <circle
                       cx={cx}
                       cy={cy}
@@ -371,7 +393,7 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
                       fontWeight={700}
                       fill="#1e293b"
                     >
-                      {n.isShop ? `商${n.id}` : n.id}
+                      {tileLabel(n, showIds)}
                     </text>
                   </g>
                 );
@@ -381,9 +403,9 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
                 <g
                   key={`n-${n.id}`}
                   className="replay-tile-hit"
-                  onClick={() => setSelectedNodeId(n.id)}
+                  onClick={() => dispatch({ type: 'tile', id: n.id })}
                 >
-                  <title>{`#${n.id} ${n.label}${typeof n.spawn === 'number' ? ` (P${n.spawn + 1})` : ''}`}</title>
+                  <title>{tileTitle}</title>
                   {/* Tile square body */}
                   <rect
                     x={cx - halfTile}
@@ -444,7 +466,7 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
                         height={iconRadius * 2}
                         clipPath="url(#replay-tile-circle)"
                         preserveAspectRatio="xMidYMid slice"
-                        onError={() => setFailedIcons((prev) => (prev[iconKey] ? prev : { ...prev, [iconKey]: true }))}
+                        onError={() => failIcon(iconKey)}
                       />
                       <circle
                         cx={cx}
@@ -473,13 +495,13 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
                         fontWeight={800}
                         fill="#ffffff"
                       >
-                        {n.id}
+                        {tileLabel(n, false)}
                       </text>
                     </g>
                   )}
 
                   {/* Optional corner node ID badge */}
-                  {(showIds || isSelected) && (
+                  {showIds && (
                     <g pointerEvents="none">
                       <rect
                         x={cx - halfTile + 2}
@@ -526,33 +548,16 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
             {Array.from(monstersByNode.entries()).map(([nid, mList]) => {
               const pos = geometry.coords.get(nid);
               if (!pos) return null;
+              const { firstY, pitch, scale, portraitScale } = boardOccupancy(
+                geometry.tileSize, showIds && isOfficialGrid, mList.length, playersByNode.get(nid)?.length ?? 0,
+              );
               return mList.map((m, idx) => {
-                const spread = mList.length > 1 ? (idx - (mList.length - 1) / 2) * 24 : 0;
-                const mx = pos.cx + spread;
-                const my = pos.cy - (isOfficialGrid ? halfTile * 0.68 : 24);
-                const badgeW = m.isBoss ? 48 : 38;
+                const portrait = monsterImages.get(m);
                 return (
-                  <g key={`mon-${nid}-${m.id}-${idx}`}>
-                    <rect
-                      x={mx - badgeW / 2}
-                      y={my - 11}
-                      width={badgeW}
-                      height={20}
-                      rx={10}
-                      fill={m.isBoss ? '#991b1b' : '#b45309'}
-                      stroke="#ffffff"
-                      strokeWidth={1.8}
-                    />
-                    <text
-                      x={mx}
-                      y={my + 3}
-                      textAnchor="middle"
-                      fontSize="10.5"
-                      fontWeight={800}
-                      fill="#ffffff"
-                    >
-                      {m.isBoss ? `B·${m.hp}` : `M·${m.hp}`}
-                    </text>
+                  <g key={`mon-${nid}-${m.id}-${idx}`}
+                    transform={`translate(${pos.cx} ${pos.cy + firstY + idx * pitch}) scale(${scale})`}>
+                    <MonsterToken monster={m} portrait={portrait && !failedIcons[portrait] ? portrait : undefined}
+                      portraitScale={portraitScale} failIcon={failIcon} />
                   </g>
                 );
               });
@@ -561,54 +566,41 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
 
           {/* Player tokens */}
           <g className="replay-board-players" pointerEvents="none">
-            {Array.from(playersByNode.entries()).map(([nid, list]) => {
+            {Array.from(playersByNode.entries()).flatMap(([nid, list]) => {
               const pos = geometry.coords.get(nid);
-              if (!pos) return null;
-              const offsetDist = isOfficialGrid ? halfTile * 0.56 : 16;
+              if (!pos) return [];
+              const monsters = monstersByNode.get(nid)?.length ?? 0;
               return list.map((p, idx) => {
-                const meta = playerMetaMap.get(p.pid);
-                const rosterIdx = players.findIndex((item) => item.id === p.pid);
-                const fallbackSlot = rosterIdx >= 0 ? rosterIdx + 1 : idx + 1;
-                const col = playerSeatColor(meta, fallbackSlot);
-                const angle =
-                  list.length === 1
-                    ? Math.PI / 4
-                    : -Math.PI / 4 + (idx * (2 * Math.PI)) / list.length;
-                const px = pos.cx + Math.cos(angle) * offsetDist;
-                const py = pos.cy + Math.sin(angle) * offsetDist;
+                const { label, color, name, portrait } = seats.get(p.pid)!;
+                const { x, y, size } = boardTokenLayout(geometry.tileSize, list.length, idx, showIds && isOfficialGrid, monsters);
                 const isActor = p.pid === current.actorPid;
                 const dead = p.hp <= 0;
                 return (
-                  <g key={`pl-${p.pid}`} opacity={dead ? 0.55 : 1}>
+                  <g key={p.pid} transform={`translate(${pos.cx + x} ${pos.cy + y}) scale(${size / 40})`}>
+                    <title>{name || label}{isActor ? ' · 行动中' : ''}{dead ? ' · 休息中' : ''}</title>
+                    <g opacity={dead ? 0.6 : 1}>
+                      <path d={TOKEN_FRAME} fill={color} stroke={isActor ? '#ffb020' : '#fff'}
+                        strokeWidth={isActor ? 4 : 1.8} paintOrder="stroke" />
+                      <path d={TOKEN_FRAME} transform="scale(.84)" fill="#fff" fillOpacity={0.94} />
+                      {portrait && !failedIcons[portrait] ? (
+                        <image href={portrait} x={-20} y={-20} width={40} height={40}
+                          style={{ imageRendering: 'pixelated' }} preserveAspectRatio="xMidYMid meet"
+                          onError={() => failIcon(portrait)} />
+                      ) : (
+                        <text textAnchor="middle" y={5} fontSize={label.length > 2 ? 11 : 14}
+                          fontWeight={900} fill="#1e293b">{label.length <= 3 ? label : '?'}</text>
+                      )}
+                    </g>
                     {isActor && (
-                      <circle
-                        cx={px}
-                        cy={py}
-                        r={19}
-                        fill="none"
-                        stroke={col}
-                        strokeWidth={3}
-                        strokeOpacity={0.75}
-                      />
+                      <path d="M-9 -28H9V-23H6V-20H3V-17H-3V-20H-6V-23H-9Z"
+                        fill="#ffb020" stroke="#573411" strokeWidth={1.5} />
                     )}
-                    <circle
-                      cx={px}
-                      cy={py}
-                      r={isActor ? 15 : 13}
-                      fill={col}
-                      stroke="#ffffff"
-                      strokeWidth={2.4}
-                    />
-                    <text
-                      x={px}
-                      y={py + 4}
-                      textAnchor="middle"
-                      fontSize="10.5"
-                      fontWeight={900}
-                      fill="#ffffff"
-                    >
-                      {dead ? '休' : meta?.label || `P${fallbackSlot}`}
-                    </text>
+                    {dead && (
+                      <g transform="translate(11 12)">
+                        <rect x={-10} y={-9} width={20} height={18} rx={3} fill="#334155" stroke="#fff" strokeWidth={1.5} />
+                        <text textAnchor="middle" y={5} fontWeight={900} fontSize={14} fill="#fff">休</text>
+                      </g>
+                    )}
                   </g>
                 );
               });
@@ -617,8 +609,8 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
         </svg>
       </div>
 
-      {/* Tap / Hover Node Inspector */}
-      {activeNode && (
+      {/* A round marker may have no actor. Do not highlight an arbitrary tile. */}
+      {activeNode ? (
         <div className="replay-board-inspector">
           <div className="replay-board-inspector-main">
             <MapPin size={14} />
@@ -642,20 +634,24 @@ export const ReplayBoardCanvas: React.FC<ReplayBoardCanvasProps> = ({
                 角色：
                 {activeOccupants
                   .map((p) => {
-                    const meta = playerMetaMap.get(p.pid);
-                    return `${meta?.label || p.pid} ${meta?.heroName || ''} (HP ${p.hp}/${p.maxHp})`;
+                    const seat = seats.get(p.pid)!;
+                    return `${seat.name || seat.label + '（结算未收录）'} (HP ${p.hp}/${p.maxHp})`;
                   })
                   .join(' / ')}
               </span>
             )}
             {activeMonsters.length > 0 && (
               <span>
-                怪物：{activeMonsters.map((m) => `${m.name} (HP ${m.hp}/${m.maxHp})`).join(' / ')}
+                怪物：{activeMonsters.map((m) => `${m.isBoss ? 'BOSS · ' : ''}${m.name} (HP ${m.hp}/${m.maxHp})`).join(' / ')}
               </span>
             )}
           </div>
         </div>
-      )}
+      ) : nodes.length > 0 ? (
+        <div className="replay-board-inspector">
+          当前步骤没有行动角色的位置，点击格子可查看详情。
+        </div>
+      ) : null}
     </div>
   );
 };

@@ -1,5 +1,5 @@
-import type {LibraryAccount,MatchDetail,PlayedMatch} from './gameLibrary';
-import { replayTuples, validReplayId } from './matchResults.ts';
+import { gameCatalog, type LibraryAccount, type MatchDetail, type PlayedMatch } from './gameLibrary.ts';
+import { replayTuples, resultEvidence, validReplayId } from './matchResults.ts';
 
 const cnPlatforms=new Set(['STEAM_CN','STEAM','TAPTAP','BILIBILI','WEGAME','ANDROID_CN','IOS_CN','PHONE_CN','XIAOMI','VIVO','OPPO','M4399']);
 export function cloudMatchesAccount(uid:string|undefined,account:Pick<LibraryAccount,'platform'|'snapshot'>|undefined){
@@ -50,8 +50,9 @@ export function mergeCloudLibrary(local:LibraryAccount[],cloud:LibraryAccount|nu
       const replay=validReplayId(record.replayId)?record.replayId:tuples.get(tuple);
       if(replay===null)continue; // No safe owner for this legacy result or its detail flag.
       const key=replay??tuple,previous=records.get(key);
-      const best=previous&&validReplayId(previous.replayId)&&!validReplayId(record.replayId)?previous:record;
-      const merged = {...best,detailAvailable:!!record.detailAvailable||!!previous?.detailAvailable};
+      const best = previous && ((validReplayId(previous.replayId) && !validReplayId(record.replayId)) ||
+        resultEvidence(previous, gameCatalog.modes) > resultEvidence(record, gameCatalog.modes)) ? previous : record;
+      const merged = {...best,replayId:replay ?? best.replayId,detailAvailable:!!record.detailAvailable||!!previous?.detailAvailable};
       const prior = previous && deviceSources.get(previous);
       if (device.has(record) && !prior?.row.detailAvailable) {
         deviceSources.set(merged, { platform: account.platform, playerId: account.snapshot.playerId, row: record });
