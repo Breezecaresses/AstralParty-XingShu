@@ -173,7 +173,7 @@ class Compiler:
             args.append("-refonly")
         if simulated:
             args.append("-define:XINGSHU_SIMULATOR")
-        for path in [*refs, *extra, *files]:
+        for path in [dll, *refs, *extra, *files]:
             require(not any(c in str(path) for c in '"\r\n'), f"编译路径含无效字符 {path}")
         args.extend(f'-reference:"{p}"' for p in [*refs, *extra])
         args.extend(f'"{p}"' for p in files)

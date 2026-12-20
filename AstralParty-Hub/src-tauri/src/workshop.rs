@@ -63,6 +63,9 @@ const RESERVED_PLUGIN_DLL_PREFIXES: &[&str] = &[
     "easysave3",
     "spine-",
     "cinemachine",
+    "0harmony",
+    "bepinex",
+    "melonloader",
 ];
 const ALLOWED_PLUGIN_EXTS: &[&str] = &[
     ".dll", ".mp3", ".ogg", ".wav", ".m4a", ".flac",
@@ -540,7 +543,10 @@ fn extract_plugin_entries_from_zip(
         if entry.is_dir() {
             if !raw_name.trim_matches('/').is_empty() {
                 let clean = PathGuard::sanitize_relative_path(&raw_name)?;
-                directories.push(clean.to_string_lossy().replace('\\', "/"));
+                let clean_str = clean.to_string_lossy().replace('\\', "/");
+                if !clean_str.split('/').any(|s| s.eq_ignore_ascii_case("__MACOSX") || s.starts_with("._")) {
+                    directories.push(clean_str);
+                }
             }
             continue;
         }

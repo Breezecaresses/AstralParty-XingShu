@@ -137,10 +137,10 @@ fn check_other_receipts(root: &Path, id: &str, dirs: &BTreeSet<String>) -> HubRe
         let Some(other_id) = path.file_stem().and_then(|x| x.to_str()) else {
             continue;
         };
-        if id == other_id {
+        if id == other_id || (cfg!(windows) && id.eq_ignore_ascii_case(other_id)) {
             continue;
         }
-        let Some(other) = read_workshop_receipt(root, other_id)? else {
+        let Ok(Some(other)) = read_workshop_receipt(root, other_id) else {
             continue;
         };
         if other.install_kind != "plugin_mod" || other.phase == "restored" {
@@ -332,12 +332,22 @@ impl Journal {
             undo.push((path, backup, change.before.is_some()));
         }
         // Keep the new receipt until all previous files are in place.
+        // Remove newly created files and prune empty parent directories BEFORE restoring backups
+        // so file-to-directory replacements across versions never hit EISDIR/AccessDenied.
+        for (path, _, restore) in &undo {
+            if !*restore {
+                fs::remove_file(path).map_err(storage)?;
+            }
+        }
+        for (path, _, restore) in &undo {
+            if !*restore {
+                prune_empty_plugin_dirs(root, path);
+            }
+        }
         for (path, backup, restore) in &undo {
             if *restore {
                 fs::create_dir_all(path.parent().unwrap()).map_err(storage)?;
                 fs::rename(backup, path).map_err(storage)?;
-            } else {
-                fs::remove_file(path).map_err(storage)?;
             }
         }
         for (path, _, _) in undo {
@@ -608,7 +618,13 @@ fn apply(
             if let Some(entries) = staged {
                 let bytes = &entries[f.index].bytes;
                 plan.put(payload, bytes)?;
-                if path.try_exists().map_err(storage)? && !plan.changes.contains_key(&path) {
+                let owned_in_plan = plan.changes.contains_key(&path)
+                    || (cfg!(windows)
+                        && plan
+                            .changes
+                            .keys()
+                            .any(|existing| target_key(&existing.to_string_lossy()) == target_key(&path.to_string_lossy())));
+                if path.try_exists().map_err(storage)? && !owned_in_plan {
                     return Err(conflict(format!("{} 已存在且不属于该插件。", f.target)));
                 }
                 if next.phase == "installed" {

@@ -4,7 +4,7 @@
   --sdk-line: var(--at-border, var(--pcl-border, var(--border-color)));
   --sdk-paper: var(--at-surface, var(--pcl-card-bg, var(--bg-card)));
   --sdk-accent: var(--at-rose, var(--pcl-2, var(--primary)));
-  --sdk-tint: color-mix(in srgb, var(--sdk-accent) 8%, transparent);
+  --sdk-tint: color-mix(in srgb, var(--sdk-accent) 4%, transparent);
   --sdk-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   container: sdk / inline-size;
   max-width: 1160px;

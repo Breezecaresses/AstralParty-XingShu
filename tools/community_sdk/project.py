@@ -15,7 +15,7 @@ FIELDS = {"id", "name", "version", "author", "description", "category", "apiVers
 GENERATED = {"file", "assembly", "sha256"}
 RESERVED = tuple("xingshu.runtime xingshu.live2d xingshu.spine xingshu.dynamic astralparty. "
                  "assembly-csharp unityengine unity. system mscorlib fairygui google. newtonsoft. "
-                 "hybridclr dotween unitask easysave3 spine- cinemachine".split())
+                 "hybridclr dotween unitask easysave3 spine- cinemachine bepinex melonloader".split())
 DEVICE = re.compile(r"(?i)(?:con|conin\$|conout\$|nul|prn|aux|com[0-9¹²³]|lpt[0-9¹²³])")
 
 
@@ -190,7 +190,7 @@ def inspect_package(path):
         m = manifest(z.read(config), packed=True)
         require(prefix == m["id"] + "/", "顶层目录和插件 ID 不一致")
         target = prefix + m["file"]
-        require(target in z.namelist() and z.getinfo(target).file_size <= 32 * MIB, "入口 DLL 缺失或超过上限")
+        require(target in z.namelist() and z.getinfo(target).file_size <= 16 * MIB, "入口 DLL 缺失或超过 16 MiB 上限")
         for i in entries:
             if i.filename not in (target, config):
                 asset(i.filename)

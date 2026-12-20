@@ -33,6 +33,7 @@ const RESERVED_PREFIXES = [
   'xingshu.runtime', 'xingshu.live2d', 'xingshu.spine', 'xingshu.dynamic', 'astralparty.',
   'assembly-csharp', 'unityengine', 'unity.', 'system', 'mscorlib', 'fairygui', 'google.',
   'newtonsoft.', 'hybridclr', 'dotween', 'unitask', 'easysave3', 'spine-', 'cinemachine',
+  'bepinex', 'melonloader',
 ];
 
 function isPluginId(value: string) {
@@ -92,6 +93,12 @@ export function sdkSubmissionError(details: SubmissionDetails, archive: string, 
     return zh ? '插件 ID 与压缩包文件名不符，请核对 plugin.json 和打包产物。' : 'The ID and archive name differ. Check plugin.json and the packaged ZIP.';
   }
   if (!details.platforms) return zh ? '请至少选择一个实测渠道。' : 'Select at least one tested channel.';
-  if (!details.gameVersion.trim()) return zh ? '请填写实测游戏版本。' : 'Enter the game version you tested.';
+  const ver = details.gameVersion.trim();
+  if (!ver) return zh ? '请填写实测游戏版本。' : 'Enter the game version you tested.';
+  if (!/^[0-9A-Za-z._-]{1,24}$/.test(ver)) {
+    return zh
+      ? '实测游戏版本仅支持 1~24 位字母、数字、点、连字符或下划线（例如 3.3.0）。'
+      : 'Game version must be 1-24 ASCII characters (letters, digits, ., _, -), e.g. 3.3.0.';
+  }
   return '';
 }

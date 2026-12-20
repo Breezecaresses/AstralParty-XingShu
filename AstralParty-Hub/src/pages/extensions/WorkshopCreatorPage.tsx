@@ -220,7 +220,7 @@ function CreatorForm({ search }: { search: string }) {
                       </label>
                       <label>
                         <span>{zh ? '实测游戏版本 *' : 'Tested game version *'}</span>
-                        <input type="text" required maxLength={48} value={gameVersion} placeholder={zh ? '例如 3.3.0' : 'e.g. 3.3.0'}
+                        <input type="text" required maxLength={24} value={gameVersion} placeholder={zh ? '例如 3.3.0' : 'e.g. 3.3.0'}
                           onChange={e => setDetails({ ...details, gameVersion: e.target.value })} />
                       </label>
                     </div>

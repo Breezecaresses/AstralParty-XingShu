@@ -11,6 +11,11 @@ from .project import plain, require, sha
 
 def publish(src, dest):
     """Preserve existing builds, including when two pack commands finish at once."""
+    ancestor = dest.parent
+    while not ancestor.exists() and not ancestor.is_symlink() and ancestor != ancestor.parent:
+        ancestor = ancestor.parent
+    if ancestor.exists() or ancestor.is_symlink():
+        plain(ancestor)
     dest.parent.mkdir(parents=True, exist_ok=True)
     plain(dest.parent)
     if dest.exists() or dest.is_symlink():
@@ -53,6 +58,7 @@ def bundle(root, target):
             for name in sorted(files):
                 f = root / name
                 require(f.resolve().is_relative_to(root.resolve()) and f.is_file(), f"缺少 SDK 源文件 {name}")
+                plain(f)
                 z.writestr(zipfile.ZipInfo("XingShu-SDK/" + name), f.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
             z.writestr(zipfile.ZipInfo("XingShu-SDK/README.md"),
                        "# 星枢社区开发工具\n\n安装 Python 3.10+ 和 .NET SDK 8+，在本目录运行 "

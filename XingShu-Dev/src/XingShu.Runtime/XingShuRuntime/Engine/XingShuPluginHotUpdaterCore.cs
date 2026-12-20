@@ -193,10 +193,11 @@ namespace XingShuRuntime.Engine
                     if (!string.IsNullOrEmpty(declaredSidecar.File)
                         && XingShuPluginMetadata.IsSafeRelativePath(declaredSidecar.File.Replace('\\', '/')))
                     {
-                        string declaredPath = Path.Combine(stageDir, declaredSidecar.File.Replace('/', Path.DirectorySeparatorChar));
+                        string normalizedDeclared = declaredSidecar.File.Replace('\\', '/');
+                        string declaredPath = Path.Combine(stageDir, normalizedDeclared.Replace('/', Path.DirectorySeparatorChar));
                         if (File.Exists(declaredPath) && declaredPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                         {
-                            primaryDllRel = declaredSidecar.File.Replace('\\', '/');
+                            primaryDllRel = normalizedDeclared;
                             primaryDllBytes = File.ReadAllBytes(declaredPath);
                         }
                         else throw new FormatException("清单指定的入口 DLL 不存在。");
@@ -410,7 +411,7 @@ namespace XingShuRuntime.Engine
                 if (!string.IsNullOrEmpty(activeRel))
                     protectedSet.Add(Path.GetFullPath(Path.Combine(targetDir, activeRel.Replace('/', Path.DirectorySeparatorChar))));
                 if (!string.IsNullOrEmpty(previousRel) && XingShuPluginMetadata.IsSafeRelativePath(previousRel.Replace('\\', '/')))
-                    protectedSet.Add(Path.GetFullPath(Path.Combine(targetDir, previousRel.Replace('/', Path.DirectorySeparatorChar))));
+                    protectedSet.Add(Path.GetFullPath(Path.Combine(targetDir, previousRel.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar))));
 
                 string[] files = Directory.GetFiles(hotDir, "*.dll");
                 var list = new List<string>();

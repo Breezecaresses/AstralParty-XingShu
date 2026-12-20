@@ -107,10 +107,12 @@ namespace XingShuRuntime.Engine
             var owned = new HashSet<string>(old.InstalledFiles, StringComparer.OrdinalIgnoreCase);
             var incoming = new HashSet<string>(next.InstalledFiles, StringComparer.OrdinalIgnoreCase);
             bool disabled = File.Exists(Child(target, Disabled));
+            string legacyDisabledRel = null;
             if (!string.IsNullOrEmpty(old.File))
             {
                 string file = old.File.Replace('\\', '/');
-                disabled |= File.Exists(Child(target, file + ".disabled"));
+                legacyDisabledRel = file + ".disabled";
+                disabled |= File.Exists(Child(target, legacyDisabledRel));
                 if (!string.Equals(file, next.File, StringComparison.OrdinalIgnoreCase)) next.PreviousFile = file;
             }
             foreach (string rel in Walk(target))
@@ -119,8 +121,11 @@ namespace XingShuRuntime.Engine
                     throw new InvalidOperationException("插件目录中包含官方模块，无法自动更新。");
                 if (rel.Equals(XingShuPluginMetadata.SidecarMetaFileName, StringComparison.OrdinalIgnoreCase)
                     || rel.Equals(Disabled, StringComparison.OrdinalIgnoreCase)
-                    || rel.Equals("plugin.previous", StringComparison.OrdinalIgnoreCase)) continue;
-                if (rel == "plugin.json" || rel == "mod.json")
+                    || rel.Equals("plugin.previous", StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrEmpty(legacyDisabledRel)
+                        && rel.Equals(legacyDisabledRel, StringComparison.OrdinalIgnoreCase))) continue;
+                if (rel.Equals("plugin.json", StringComparison.OrdinalIgnoreCase)
+                    || rel.Equals("mod.json", StringComparison.OrdinalIgnoreCase))
                 {
                     if (!owned.Contains(rel)) throw new InvalidOperationException("发现额外清单，请先备份：" + rel);
                     File.Copy(Child(target, rel), Child(stage, "plugin.previous"), true);
@@ -299,10 +304,15 @@ namespace XingShuRuntime.Engine
                     // Keep unique user data. Identical custom files already carried
                     // into the next backup do not require a separate full archive.
                     var previous = XingShuPluginMetadata.TryReadSidecar(backup);
+                    string previousLegacyDisabled = previous != null && !string.IsNullOrEmpty(previous.File)
+                        ? previous.File.Replace('\\', '/') + ".disabled" : null;
                     bool clean = previous != null && previous.InstalledHashes.Count > 0;
                     foreach (string rel in Walk(backup))
                     {
-                        if (rel == XingShuPluginMetadata.SidecarMetaFileName || rel == Disabled) continue;
+                        if (rel.Equals(XingShuPluginMetadata.SidecarMetaFileName, StringComparison.OrdinalIgnoreCase)
+                            || rel.Equals(Disabled, StringComparison.OrdinalIgnoreCase)
+                            || (!string.IsNullOrEmpty(previousLegacyDisabled)
+                                && rel.Equals(previousLegacyDisabled, StringComparison.OrdinalIgnoreCase))) continue;
                         if (!clean) break;
                         string digest = FileDigest(Child(backup, rel));
                         if (previous.InstalledHashes.TryGetValue(rel, out string hash)

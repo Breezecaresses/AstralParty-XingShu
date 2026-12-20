@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,11 @@ export function communitySdkArchive(repository, run = spawnSync, required = proc
     let result = run('python', args, options);
     if (result.error?.code === 'ENOENT' && process.platform !== 'win32') {
       result = run('python3', args, options);
+    } else if (
+      process.platform === 'win32' &&
+      (result.error?.code === 'ENOENT' || result.status === 9009 || /Microsoft Store/i.test(result.stderr?.toString() || ''))
+    ) {
+      result = run('py', ['-3', ...args], options);
     }
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error(result.stderr?.toString().trim() || `bundle exited with status ${result.status}`);
@@ -38,8 +43,7 @@ export function communitySdkArchive(repository, run = spawnSync, required = proc
     return null;
   } finally {
     if (temp) {
-      try { unlinkSync(join(temp, 'XingShu-SDK.zip')); } catch { /* No output. */ }
-      try { rmdirSync(temp); } catch { /* Best effort in locked-down build environments. */ }
+      try { rmSync(temp, { recursive: true, force: true }); } catch { /* Best effort in locked-down build environments. */ }
     }
   }
 }

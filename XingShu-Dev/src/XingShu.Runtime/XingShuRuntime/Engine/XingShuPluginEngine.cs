@@ -239,8 +239,12 @@ namespace XingShuRuntime.Engine
                         && !string.Equals(lines[1], id, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("停用记录属于其他插件，请检查插件目录。");
                 }
-                if (XingShuPluginMetadata.IsSafeRelativePath(meta.File)) IncludeOldMarker(Path.Combine(folder, meta.File));
-                if (XingShuPluginMetadata.IsSafeRelativePath(meta.PreviousFile)) IncludeOldMarker(Path.Combine(folder, meta.PreviousFile));
+                string metaFile = string.IsNullOrEmpty(meta.File) ? null : meta.File.Replace('\\', '/');
+                string metaPrev = string.IsNullOrEmpty(meta.PreviousFile) ? null : meta.PreviousFile.Replace('\\', '/');
+                if (XingShuPluginMetadata.IsSafeRelativePath(metaFile))
+                    IncludeOldMarker(Path.Combine(folder, metaFile.Replace('/', Path.DirectorySeparatorChar)));
+                if (XingShuPluginMetadata.IsSafeRelativePath(metaPrev))
+                    IncludeOldMarker(Path.Combine(folder, metaPrev.Replace('/', Path.DirectorySeparatorChar)));
             }
             // Pre-slot versions could leave the only marker beside a removed DLL.
             // Look only at the two documented DLL locations, never arbitrary subtrees.
@@ -800,7 +804,7 @@ namespace XingShuRuntime.Engine
             string newSha256 = XingShuPluginMetadata.ComputeSha256Hex(raw);
             if (sidecar != null && XingShuPluginMetadata.IsValidSha256(sidecar.Sha256)
                 && !string.IsNullOrEmpty(sidecar.File)
-                && string.Equals(Path.GetFullPath(Path.Combine(pluginDir, sidecar.File.Replace('/', Path.DirectorySeparatorChar))), Path.GetFullPath(dllPath), StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Path.GetFullPath(Path.Combine(pluginDir, sidecar.File.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar))), Path.GetFullPath(dllPath), StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(sidecar.Sha256, newSha256, StringComparison.OrdinalIgnoreCase))
             {
                 RecordSlotFailure(slot, stem, dllPath, pluginDir, "清单 SHA-256 校验不匹配", new InvalidOperationException("DLL 哈希与清单不一致"));
@@ -1274,7 +1278,7 @@ namespace XingShuRuntime.Engine
                         if (sidecar != null && !string.IsNullOrEmpty(sidecar.File)
                             && XingShuPluginMetadata.IsSafeRelativePath(sidecar.File.Replace('\\', '/')))
                         {
-                            string declared = Path.GetFullPath(Path.Combine(subDirs[d], sidecar.File.Replace('/', Path.DirectorySeparatorChar)));
+                            string declared = Path.GetFullPath(Path.Combine(subDirs[d], sidecar.File.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar)));
                             if (File.Exists(declared) && declared.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
                                 && !IsReservedSystemDll(Path.GetFileName(declared)))
                             {
@@ -1317,7 +1321,7 @@ namespace XingShuRuntime.Engine
                 XingShuPluginSidecar sc = XingShuPluginMetadata.TryReadSidecar(dllOrFolderPath);
                 if (sc != null && !string.IsNullOrEmpty(sc.File) && XingShuPluginMetadata.IsSafeRelativePath(sc.File.Replace('\\', '/')))
                 {
-                    string candidate = Path.GetFullPath(Path.Combine(dllOrFolderPath, sc.File.Replace('/', Path.DirectorySeparatorChar)));
+                    string candidate = Path.GetFullPath(Path.Combine(dllOrFolderPath, sc.File.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar)));
                     if (File.Exists(candidate)) return candidate;
                 }
                 string[] dlls = Directory.GetFiles(dllOrFolderPath, "*.dll");

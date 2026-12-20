@@ -23,6 +23,7 @@ assert.equal(submissionDefaults('?source=sdk&pluginId=..%2Fx').pluginId, '');
 assert.equal(sdkSubmissionError(android, 'org.demo.map-1.2.3.zip', true), '');
 assert.match(sdkSubmissionError({ ...android, platforms: '' }, '', true), /渠道/);
 assert.match(sdkSubmissionError({ ...android, gameVersion: ' ' }, '', true), /版本/);
+assert.match(sdkSubmissionError({ ...android, gameVersion: '3.3.0 (资源 160)' }, '', true), /版本/);
 assert.match(sdkSubmissionError({ ...android, pluginId: 'com.example.hello' }, '', true), /示例 ID/);
 assert.match(sdkSubmissionError(android, 'com.example.hello-1.0.0.zip', true), /示例 ID/);
 assert.match(sdkSubmissionError(android, 'org.demo.other-1.0.0.zip', true), /文件名/);
@@ -39,7 +40,7 @@ assert.equal(sdkSubmission.sdkSubmissionFailure('Network unavailable', false), '
 assert.deepEqual(submissionDefaults('?source=sdk&pluginId=org.demo.map', true), {
   sdk: true, category: 'optimization', platforms: '', tags: '星枢插件', targetInfo: '', pluginId: '', gameVersion: '',
 });
-for (const id of ['system.test', 'unityengine.demo', 'com1.demo', 'prn.name', 'org.test_']) {
+for (const id of ['system.test', 'unityengine.demo', 'bepinex.helper', 'melonloader.bridge', 'com1.demo', 'prn.name', 'org.test_']) {
   assert.equal(sdkTargets(id), '');
   assert.equal(submissionDefaults('?source=sdk&pluginId=' + id).pluginId, '');
 }

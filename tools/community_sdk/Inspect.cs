@@ -35,6 +35,8 @@ internal static class Inspect
 
             var bytes = File.ReadAllBytes(args[1]);
             using var reader = new PEReader(new MemoryStream(bytes));
+            if (!reader.PEHeaders.IsDll)
+                throw new Exception("入口文件不是有效的 DLL 程序集（缺少 IMAGE_FILE_DLL 标记）。");
             var md = reader.GetMetadataReader();
             if (md.GetString(md.GetAssemblyDefinition().Name) != args[2]
                 || XingShuPluginMetadata.TryReadPeAssemblySimpleName(bytes) != args[2])
