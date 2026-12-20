@@ -260,6 +260,7 @@ export const ModrinthAdminPage: React.FC = () => {
     modId: string,
     action: 'approve' | 'reject' | 'unpublish' | 'restore' | 'delete',
     versionId?: string,
+    expectedSha256?: string,
   ) => {
     if (action === 'delete' && !versionId && confirmDeleteId !== modId) {
       setConfirmDeleteId(modId);
@@ -274,6 +275,7 @@ export const ModrinthAdminPage: React.FC = () => {
         action,
         note: (noteDrafts[modId] || '').trim(),
         versionId,
+        expectedSha256: expectedSha256 || undefined,
       });
       setConfirmDeleteId(null);
       setNotice({
@@ -834,105 +836,141 @@ export const ModrinthAdminPage: React.FC = () => {
                       </div>
                     )}
 
-                    {subDllFiles.length > 0 && (
-                      <div
-                        style={{
-                          padding: '9px 12px',
-                          borderRadius: 10,
-                          border: '1px solid rgba(239, 68, 68, 0.35)',
-                          background: 'rgba(239, 68, 68, 0.08)',
-                          marginBottom: 10,
-                          fontSize: 12.5,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 4,
-                        }}
-                      >
-                        <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#f87171' }}>
-                          <Code2 size={13} />
-                          <span>
+                    {(subDllFiles.length > 0 || (sub.archiveFiles && sub.archiveFiles.length > 0)) && (() => {
+                      const filesToShow = sub.archiveFiles && sub.archiveFiles.length > 0
+                        ? sub.archiveFiles
+                        : subDllFiles.map((d) => ({ ...d, isDll: true, suspiciousPe: false }));
+                      const suspiciousCount = filesToShow.filter((f) => f.suspiciousPe).length;
+                      return (
+                        <div
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 10,
+                            border: '1px solid rgba(239, 68, 68, 0.35)',
+                            background: 'rgba(239, 68, 68, 0.08)',
+                            marginBottom: 10,
+                            fontSize: 12.5,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 5,
+                          }}
+                        >
+                          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#f87171', flexWrap: 'wrap' }}>
+                            <Code2 size={13} />
+                            <span>
+                              {zh
+                                ? `代码包全量文件清单（共 ${filesToShow.length} 个文件，含 ${subDllFiles.length} 个 .dll${suspiciousCount > 0 ? `，检测到 ${suspiciousCount} 个可疑隐藏 PE` : ''}）：`
+                                : `Full Code Archive Manifest (${filesToShow.length} files, ${subDllFiles.length} .dll):`}
+                            </span>
+                          </strong>
+                          <div style={{ fontSize: 11.5, opacity: 0.85 }}>
                             {zh
-                              ? `托管 C# 程序集清单（${subDllFiles.length} 个 .dll，请下载核验源码/反编译后放行）：`
-                              : `Managed C# Assemblies (${subDllFiles.length} .dll files):`}
-                          </span>
-                        </strong>
-                        {subDllFiles.map((dll) => (
-                          <div key={`${dll.name}:${dll.sha256}`} className="mr-tabular" style={{ opacity: 0.92 }}>
-                            <code>{dll.name}</code> · {formatModBytes(dll.sizeBytes)} · SHA-256:{' '}
-                            <code>{dll.sha256.slice(0, 16)}…</code>
+                              ? '人工审计重点：下载反编译核查 Assembly.Load、反射调用、Process 进程执行与外部网络请求；放行将强绑定当前包体 SHA-256 防审核期掉包。'
+                              : 'Audit focus: check Assembly.Load, reflection, Process calls, and network requests. Approval binds this exact archive SHA-256.'}
                           </div>
-                        ))}
-                      </div>
-                    )}
+                          {filesToShow.map((f) => (
+                            <div key={`${f.name}:${f.sha256}`} className="mr-tabular" style={{ opacity: 0.94, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                              <code>{f.name}</code>
+                              {f.isDll && (
+                                <span className="mr-pill is-warn" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                                  DLL{f.assemblyName ? ` · ${f.assemblyName}` : ''}
+                                </span>
+                              )}
+                              {f.suspiciousPe && (
+                                <span className="mr-pill is-danger" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                                  {zh ? '疑似隐藏 PE/DLL 魔数' : 'Embedded PE/MZ'}
+                                </span>
+                              )}
+                              <span>{formatModBytes(f.sizeBytes)}</span>
+                              <span title={f.sha256}>
+                                SHA-256: <code>{f.sha256.slice(0, 16)}…</code>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
 
                     {pendingVersions.length > 0 && (
                       <div className="mr-admin-subver-list">
                         <strong>{zh ? '待审核新版本包体：' : 'Pending version uploads:'}</strong>
-                        {pendingVersions.map((ver) => (
-                          <div key={ver.id || ver.version} className="mr-admin-subver-row">
-                            <span className="mr-tabular" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-                              <span>
-                                <strong>v{ver.version}</strong> · {ver.fileName} · {formatModBytes(ver.sizeBytes)} ·{' '}
-                                {sanitizeWorkshopPlatforms(ver.platforms).join('/')}
-                              </span>
-                              {(ver.containsCode || (ver.dllFiles && ver.dllFiles.length > 0)) && (
-                                <span
-                                  className="mr-pill is-danger"
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                                  title={(ver.dllFiles || []).map((d) => `${d.name} (${d.sha256.slice(0, 12)})`).join('\n')}
-                                >
-                                  <Code2 size={11} />
-                                  <span>
-                                    {zh
-                                      ? `含 ${ver.dllFiles?.length || 1} 个 .dll`
-                                      : `${ver.dllFiles?.length || 1} .dll`}
+                        {pendingVersions.map((ver) => {
+                          const verFiles = ver.archiveFiles && ver.archiveFiles.length > 0
+                            ? ver.archiveFiles
+                            : (ver.dllFiles || []).map((d) => ({ ...d, isDll: true, suspiciousPe: false }));
+                          return (
+                            <div key={ver.id || ver.version} className="mr-admin-subver-row">
+                              <span className="mr-tabular" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                                <span>
+                                  <strong>v{ver.version}</strong> · {ver.fileName} · {formatModBytes(ver.sizeBytes)} ·{' '}
+                                  {sanitizeWorkshopPlatforms(ver.platforms).join('/')}
+                                  {ver.sha256 ? <> · <code>{ver.sha256.slice(0, 12)}…</code></> : null}
+                                </span>
+                                {(ver.containsCode || (ver.dllFiles && ver.dllFiles.length > 0)) && (
+                                  <span
+                                    className="mr-pill is-danger"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                    title={(ver.dllFiles || []).map((d) => `${d.name}${d.assemblyName ? ` [${d.assemblyName}]` : ''} (${d.sha256.slice(0, 12)})`).join('\n')}
+                                  >
+                                    <Code2 size={11} />
+                                    <span>
+                                      {zh
+                                        ? `含 ${ver.dllFiles?.length || 1} 个 .dll`
+                                        : `${ver.dllFiles?.length || 1} .dll`}
+                                    </span>
                                   </span>
-                                </span>
-                              )}
-                              {ver.dllFiles && ver.dllFiles.length > 0 && (
-                                <span style={{ width: '100%', fontSize: 11.5, color: '#fca5a5' }}>
-                                  {ver.dllFiles
-                                    .map((d) => `${d.name} (${formatModBytes(d.sizeBytes)}, ${d.sha256.slice(0, 12)}…)`)
-                                    .join(' · ')}
-                                </span>
-                              )}
-                            </span>
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                              {ver.downloadUrl && ver.downloadUrl.startsWith('/api/') && (
-                                <button
-                                  type="button"
-                                  className="mr-btn-outline"
-                                  style={{ padding: '4px 10px', fontSize: 12 }}
-                                  onClick={() => void handleInspectDownload(ver.downloadUrl, ver.fileName)}
-                                >
-                                  <Download size={12} />
-                                  <span>{zh ? '下载此包' : 'Download'}</span>
-                                </button>
-                              )}
-                              {ver.id && (
-                                <>
+                                )}
+                                {verFiles.length > 0 && (
+                                  <span style={{ width: '100%', fontSize: 11.5, color: '#fca5a5', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                    {verFiles.map((f) => (
+                                      <span key={`${f.name}:${f.sha256}`} title={f.sha256}>
+                                        <code>{f.name}</code>
+                                        {f.assemblyName ? ` [${f.assemblyName}]` : ''}
+                                        {f.suspiciousPe ? (zh ? ' [警告: 疑似隐藏 PE]' : ' [WARN: PE header]') : ''}
+                                        {' · '}
+                                        {formatModBytes(f.sizeBytes)} · {f.sha256.slice(0, 14)}…
+                                      </span>
+                                    ))}
+                                  </span>
+                                )}
+                              </span>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                {ver.downloadUrl && ver.downloadUrl.startsWith('/api/') && (
                                   <button
                                     type="button"
-                                    className="mr-btn-emerald"
-                                    style={{ padding: '4px 10px', fontSize: 12, minHeight: 0 }}
-                                    disabled={Boolean(actionBusyKey)}
-                                    onClick={() => void handleReviewAction(sub.id, 'approve', ver.id)}
+                                    className="mr-btn-outline"
+                                    style={{ padding: '4px 10px', fontSize: 12 }}
+                                    onClick={() => void handleInspectDownload(ver.downloadUrl, ver.fileName)}
                                   >
-                                    {zh ? '通过此版本' : 'Approve Version'}
+                                    <Download size={12} />
+                                    <span>{zh ? '下载此包' : 'Download'}</span>
                                   </button>
-                                  <button
-                                    type="button"
-                                    className="mr-btn-danger-sm"
-                                    disabled={Boolean(actionBusyKey)}
-                                    onClick={() => void handleReviewAction(sub.id, 'reject', ver.id)}
-                                  >
-                                    {zh ? '驳回此版本' : 'Reject Version'}
-                                  </button>
-                                </>
-                              )}
+                                )}
+                                {ver.id && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="mr-btn-emerald"
+                                      style={{ padding: '4px 10px', fontSize: 12, minHeight: 0 }}
+                                      disabled={Boolean(actionBusyKey)}
+                                      onClick={() => void handleReviewAction(sub.id, 'approve', ver.id, ver.sha256 || undefined)}
+                                    >
+                                      {zh ? '通过此版本' : 'Approve Version'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="mr-btn-danger-sm"
+                                      disabled={Boolean(actionBusyKey)}
+                                      onClick={() => void handleReviewAction(sub.id, 'reject', ver.id)}
+                                    >
+                                      {zh ? '驳回此版本' : 'Reject Version'}
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
 
@@ -951,7 +989,12 @@ export const ModrinthAdminPage: React.FC = () => {
                             className="mr-btn-emerald"
                             disabled={Boolean(actionBusyKey)}
                             onClick={() =>
-                              void handleReviewAction(sub.id, sub.status === 'unpublished' ? 'restore' : 'approve')
+                              void handleReviewAction(
+                                sub.id,
+                                sub.status === 'unpublished' ? 'restore' : 'approve',
+                                undefined,
+                                sub.sha256 || undefined,
+                              )
                             }
                           >
                             <CheckCircle2 size={14} />

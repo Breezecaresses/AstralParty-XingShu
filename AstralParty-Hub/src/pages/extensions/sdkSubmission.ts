@@ -31,9 +31,9 @@ export interface SubmissionDetails {
 // assemblies or Windows device paths and are rejected by the packer.
 const RESERVED_PREFIXES = [
   'xingshu.runtime', 'xingshu.live2d', 'xingshu.spine', 'xingshu.dynamic', 'astralparty.',
-  'assembly-csharp', 'unityengine', 'unity.', 'system', 'mscorlib', 'fairygui', 'google.',
+  'assembly-csharp', 'unityengine', 'unity.', 'system.', 'mscorlib.', 'fairygui', 'google.',
   'newtonsoft.', 'hybridclr', 'dotween', 'unitask', 'easysave3', 'spine-', 'cinemachine',
-  'bepinex', 'melonloader',
+  '0harmony', 'bepinex', 'melonloader',
 ];
 
 function isPluginId(value: string) {

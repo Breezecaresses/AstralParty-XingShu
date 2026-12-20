@@ -14,8 +14,8 @@ ASSETS = set("mp3 ogg wav m4a flac png jpg jpeg webp json txt ini cfg xml bytes 
 FIELDS = {"id", "name", "version", "author", "description", "category", "apiVersion", "platforms"}
 GENERATED = {"file", "assembly", "sha256"}
 RESERVED = tuple("xingshu.runtime xingshu.live2d xingshu.spine xingshu.dynamic astralparty. "
-                 "assembly-csharp unityengine unity. system mscorlib fairygui google. newtonsoft. "
-                 "hybridclr dotween unitask easysave3 spine- cinemachine bepinex melonloader".split())
+                 "assembly-csharp unityengine unity. system. mscorlib. fairygui google. newtonsoft. "
+                 "hybridclr dotween unitask easysave3 spine- cinemachine 0harmony bepinex melonloader".split())
 DEVICE = re.compile(r"(?i)(?:con|conin\$|conout\$|nul|prn|aux|com[0-9¹²³]|lpt[0-9¹²³])")
 
 

@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Blocks,
   BookOpen,
   CheckCircle2,
+  Code2,
   Coins,
   Download,
   ExternalLink,
@@ -355,6 +357,8 @@ interface UnifiedModItem {
   secondaryCategories?: string[];
   categoryLabel: string;
   installKind: string;
+  containsCode?: boolean;
+  dllFiles?: WorkshopModItem['dllFiles'];
   description: string;
   tags: string[];
   platforms: string[];
@@ -468,6 +472,11 @@ export function LauncherMods() {
   } | null>(null);
   const [error, setError] = useState('');
   const [conflictRetryItem, setConflictRetryItem] = useState<UnifiedModItem | null>(null);
+  const [codeInstallConfirm, setCodeInstallConfirm] = useState<{
+    item: UnifiedModItem;
+    skipConflicts: boolean;
+    replaceExisting: boolean;
+  } | null>(null);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [nativeAntiCensor, setNativeAntiCensor] = useState<{
     platform: string;
@@ -901,6 +910,8 @@ export function LauncherMods() {
         secondaryCategories: ws?.secondaryCategories,
         categoryLabel: ws?.categoryLabel || (zh ? '本地记录' : 'Local record'),
         installKind: ws?.installKind || localState?.installKind || '',
+        containsCode: Boolean(ws?.containsCode || (ws?.dllFiles && ws.dllFiles.length > 0)),
+        dllFiles: ws?.dllFiles,
         description: ws?.description || (library ? (zh ? '来自本地模组库' : 'From the local mod library') : (zh ? '来自已保存的工坊记录' : 'From saved workshop records')),
         tags: ws?.tags || [],
         platforms: ws?.platforms || (target.selected ? [target.selected.platform] : []),
@@ -1090,8 +1101,17 @@ export function LauncherMods() {
     return list;
   }, [categoryFilter, searchInput, sortMode, sourceFilter, statusFilter, tagFilter, unifiedItems, zh]);
 
-  const handleInstall = async (item: UnifiedModItem, skipConflicts = false, replaceExisting = false) => {
+  const handleInstall = async (
+    item: UnifiedModItem,
+    skipConflicts = false,
+    replaceExisting = false,
+    confirmedCode = false,
+  ) => {
     if (!localReady || busyRef.current || pendingKey) return;
+    if (!confirmedCode && !item.officialMod && item.containsCode && !item.installed) {
+      setCodeInstallConfirm({ item, skipConflicts, replaceExisting });
+      return;
+    }
     const isUpdating = Boolean(replaceExisting || item.hasUpdate);
     busyRef.current = true;
     let keepBusy = false;
@@ -2529,6 +2549,15 @@ export function LauncherMods() {
                         <div className="pcl-mod-row-title">
                           <strong>{item.name}</strong>
                           <code className="pcl-mod-id">{item.slug}</code>
+                          {item.containsCode && (
+                            <span
+                              className="pcl-mod-code-pill"
+                              title={zh ? '含托管 C# 游戏内代码插件 (.dll)' : 'Contains managed C# code plugin (.dll)'}
+                            >
+                              <Code2 size={11} />
+                              <span>{zh ? '含 C# 代码' : 'C# Code'}</span>
+                            </span>
+                          )}
                           {item.hasUpdate && (
                             <span className="pcl-mod-chip is-update pcl-tabular">
                               {zh
@@ -2812,6 +2841,23 @@ export function LauncherMods() {
                             <span className={`pcl-mod-kind-pill ${item.installKind === 'xspkg' || item.installKind === 'native_config' ? 'is-xspkg' : ''}`}>
                               {installKindLabel(item.installKind)}
                             </span>
+                            {item.containsCode && (
+                              <span
+                                className="pcl-mod-code-pill"
+                                title={
+                                  item.dllFiles && item.dllFiles.length > 0
+                                    ? item.dllFiles
+                                        .map((d) => `${d.name}${d.assemblyName ? ` [${d.assemblyName}]` : ''}`)
+                                        .join('\n')
+                                    : zh
+                                      ? '含托管 C# 游戏内代码插件 (.dll)，首次安装将提示确认'
+                                      : 'Contains managed C# code plugin (.dll)'
+                                }
+                              >
+                                <Code2 size={11} />
+                                <span>{zh ? '含 C# 代码' : 'C# Code'}</span>
+                              </span>
+                            )}
                           </div>
                           <p className="pcl-mod-row-desc">{item.description}</p>
                           <div className="pcl-mod-row-tags">
@@ -3058,6 +3104,12 @@ export function LauncherMods() {
                 <div className="pcl-mod-modal-title">
                   <div className="pcl-mod-modal-title-row">
                     <h3>{detailItem.name}</h3>
+                    {(detailItem.containsCode || detailWs?.containsCode) && (
+                      <span className="pcl-mod-code-pill">
+                        <Code2 size={11} />
+                        <span>{zh ? '含 C# 代码插件 (.dll)' : 'C# Code Plugin (.dll)'}</span>
+                      </span>
+                    )}
                     <span className="pcl-mod-chip pcl-tabular">v{detailItem.version}</span>
                     {detailItem.hasUpdate && (
                       <span className="pcl-mod-chip is-update pcl-tabular">
@@ -3147,6 +3199,34 @@ export function LauncherMods() {
                     })}
                   </section>
                 )}
+
+                {(detailItem.containsCode || detailWs?.containsCode) && (() => {
+                  const dlls = detailWs?.dllFiles || detailItem.dllFiles || [];
+                  return (
+                    <section className="pcl-code-notice-box" aria-label={zh ? '代码插件说明' : 'Code plugin notice'}>
+                      <div className="pcl-code-notice-head">
+                        <AlertTriangle size={14} />
+                        <span>
+                          {zh
+                            ? '此社区模组包含托管 C# 程序集 (.dll)，将在游戏进程内执行自定义代码'
+                            : 'This community mod contains managed C# assemblies (.dll) executed in-game'}
+                        </span>
+                      </div>
+                      {dlls.length > 0 && (
+                        <div className="pcl-code-dll-list pcl-tabular">
+                          {dlls.map((d) => (
+                            <div key={`${d.name}:${d.sha256}`} className="pcl-code-dll-row" title={d.sha256}>
+                              <code>{d.name}</code>
+                              {d.assemblyName && <span>[{d.assemblyName}]</span>}
+                              <span>{formatModBytes(d.sizeBytes)}</span>
+                              <code>SHA-256: {d.sha256.slice(0, 14)}…</code>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })()}
 
                 <div className="pcl-mod-modal-desc">
                   {detailWs?.longDescription || detailItem.description}
@@ -3309,6 +3389,114 @@ export function LauncherMods() {
                 </div>
               </div>
             )}
+          </div>,
+          modalRoot,
+        );
+      })()}
+
+      {codeInstallConfirm && (() => {
+        const modalRoot = typeof document !== 'undefined'
+          ? (document.querySelector('.launcher-frame') as HTMLElement | null) ?? document.body
+          : null;
+        if (!modalRoot) return null;
+        const targetItem = codeInstallConfirm.item;
+        const dlls = targetItem.workshopItem?.dllFiles || targetItem.dllFiles || [];
+        return createPortal(
+          <div
+            className="pcl-mod-modal-backdrop"
+            data-pcl-theme={theme}
+            style={{ zIndex: 9650 }}
+            onClick={() => setCodeInstallConfirm(null)}
+          >
+            <div
+              className="pcl-mod-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label={zh ? '确认安装含 C# 代码的社区插件' : 'Confirm C# Code Plugin Installation'}
+              style={{ width: 'min(520px, calc(100vw - 32px))' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <header className="pcl-mod-modal-head">
+                <div className="pcl-mod-modal-title">
+                  <div className="pcl-mod-modal-title-row">
+                    <h3>{zh ? '确认安装社区代码插件' : 'Confirm Code Plugin Installation'}</h3>
+                    <span className="pcl-mod-code-pill">
+                      <Code2 size={11} />
+                      <span>{zh ? '含 C# 代码 (.dll)' : 'C# Code (.dll)'}</span>
+                    </span>
+                  </div>
+                  <p className="pcl-mod-modal-sub pcl-tabular">
+                    {targetItem.name} · {targetItem.author}
+                    {targetItem.version ? ` · v${targetItem.version}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="pcl-mod-modal-close"
+                  onClick={() => setCodeInstallConfirm(null)}
+                  aria-label={zh ? '取消' : 'Cancel'}
+                >
+                  <X size={16} />
+                </button>
+              </header>
+
+              <div className="pcl-mod-modal-body">
+                <div className="pcl-code-notice-box">
+                  <div className="pcl-code-notice-head">
+                    <AlertTriangle size={15} />
+                    <span>{zh ? '与纯皮肤/资源包不同，该插件将在游戏内运行 C# 代码' : 'Runs managed C# code inside the game process'}</span>
+                  </div>
+                  <p style={{ margin: 0 }}>
+                    {zh
+                      ? '安装前启动器会自动校验 PE/.NET 托管程序集头与官方保留名黑名单，防止覆盖系统与核心组件；但托管代码本身仍具有读写本地文件或发起网络请求的能力，请仅在信任作者与功能来源后继续安装。'
+                      : 'The launcher verifies PE/.NET managed headers and blocks reserved core names, but managed plugins can still run custom logic in-game. Continue only if you trust the author.'}
+                  </p>
+                  {dlls.length > 0 && (
+                    <div className="pcl-code-dll-list pcl-tabular">
+                      {dlls.map((d) => (
+                        <div key={`${d.name}:${d.sha256}`} className="pcl-code-dll-row" title={d.sha256}>
+                          <code>{d.name}</code>
+                          {d.assemblyName && <span>[{d.assemblyName}]</span>}
+                          <span>{formatModBytes(d.sizeBytes)}</span>
+                          <code>{d.sha256.slice(0, 16)}…</code>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {targetItem.sha256 && (
+                    <div className="pcl-tabular" style={{ fontSize: 11.5, opacity: 0.85 }}>
+                      {zh ? '压缩包 SHA-256：' : 'Archive SHA-256: '}
+                      <code>{targetItem.sha256.slice(0, 24)}…</code>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <footer className="pcl-mod-modal-foot">
+                <div className="pcl-mod-modal-foot-links" />
+                <div className="pcl-mod-modal-foot-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setCodeInstallConfirm(null)}
+                  >
+                    {zh ? '取消' : 'Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      const req = codeInstallConfirm;
+                      setCodeInstallConfirm(null);
+                      void handleInstall(req.item, req.skipConflicts, req.replaceExisting, true);
+                    }}
+                  >
+                    <Download size={13} />
+                    <span>{zh ? '确认并安装' : 'Confirm & Install'}</span>
+                  </button>
+                </div>
+              </footer>
+            </div>
           </div>,
           modalRoot,
         );

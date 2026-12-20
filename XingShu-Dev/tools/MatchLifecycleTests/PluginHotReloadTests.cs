@@ -454,6 +454,16 @@ public static class PluginHotReloadTests
             catch (FormatException) { threwNonMz = true; }
             Assert(threwNonMz, "Rejects non-MZ fake .dll");
 
+            Assert(!XingShuPluginMetadata.IsReservedSystemDll("SystemInfo.dll"), "Allows SystemInfo.dll");
+            Assert(!XingShuPluginMetadata.IsReservedSystemDll("SystemInfo"), "Allows SystemInfo assembly name");
+            Assert(XingShuPluginMetadata.IsReservedSystemDll("System.dll"), "Rejects exact System.dll");
+            Assert(XingShuPluginMetadata.IsReservedSystemDll("System"), "Rejects exact System assembly name");
+            Assert(XingShuPluginMetadata.IsReservedSystemDll("System.Core.dll"), "Rejects System.Core.dll");
+            Assert(XingShuPluginMetadata.IsReservedSystemDll("mscorlib.dll"), "Rejects exact mscorlib.dll");
+            Assert(XingShuPluginMetadata.IsReservedSystemDll("0Harmony.dll"), "Rejects 0Harmony.dll");
+            Assert(XingShuPluginMetadata.IsReservedSystemDll("BepInEx.Core.dll"), "Rejects BepInEx prefix");
+            Assert(XingShuPluginMetadata.IsReservedSystemDll("MelonLoader.dll"), "Rejects MelonLoader prefix");
+
             // 7. Workshop catalog parser filtering (PC vs Android)
             string sampleCatalog = "{\"items\":["
                 + "{\"id\":\"xingshu.community.lowhp-music\",\"slug\":\"lowhp-music\",\"name\":\"半血雨爱DJ\",\"author\":\"抚夏\",\"version\":\"1.0.0\",\"installKind\":\"external_archive\",\"targetInfo\":\"xingshu/plugins/XingShu.LowHpMusic/XingShu.LowHpMusic.dll\",\"platforms\":[\"STEAM_CN\",\"ANDROID_CN\"],\"tags\":[\"星枢插件\"]},"

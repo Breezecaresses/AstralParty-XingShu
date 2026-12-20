@@ -51,6 +51,7 @@ class FakeMetadata {
   if(track)lock(Calls) { Active++;MaxActive=Math.Max(Active,MaxActive); }
   try {
    await Task.Delay(Convert.ToInt32(rule["delay"]),rule.ContainsKey("ignoreCancellation")&&Convert.ToBoolean(rule["ignoreCancellation"])?CancellationToken.None:cancellation);
+   if(rule.ContainsKey("redirectTo"))HubUpdater.ResolveRedirectUrl(new Uri(url),HubUpdater.S(rule,"redirectTo"));
    if(rule.ContainsKey("status"))throw new HubUpdater.TransportException("fixture network failure",Convert.ToInt32(rule["status"]),null);
    byte[] bytes=Encoding.UTF8.GetBytes(HubUpdater.S(rule,"body"));
    if(bytes.Length>limit)throw new Exception("fixture response limit");
@@ -1007,6 +1008,40 @@ class Harness { static int Main(string[] a) { try {
                 holder.stdin.write(b'\n')
                 holder.stdin.flush()
             holder.wait(timeout=5)
+
+    def test_untrusted_mirror_redirect_does_not_abort_healthy_official_mirror(self):
+        folder, _, _ = self.fixture()
+        cfg_ok = folder / 'redir-ok.json'
+        dest_ok = folder / 'out-ok.zip'
+        cfg_ok.write_text(json.dumps({
+            'urls': [
+                'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.2.15/a.zip',
+                'https://ghfast.top/https://github.com/Breezecaresses/AstralParty-XingShu/releases/download/v0.2.15/a.zip',
+            ],
+            'destination': str(dest_ok),
+            'rules': [
+                {'match': 'a.zip', 'host': 'ghfast.top', 'delay': 5, 'redirectTo': 'https://evil.example/hijack.zip'},
+                {'match': 'a.zip', 'host': 'astralparty-xingshu.lanxichaxu.cn', 'delay': 50, 'body': 'ok', 'speed': 5000000},
+            ],
+        }), encoding='utf-8')
+        out_ok = json.loads(self.run_case('download', cfg_ok))
+        self.assertEqual(out_ok['host'], 'astralparty-xingshu.lanxichaxu.cn')
+        self.assertEqual(out_ok['content'], 'complete')
+
+        # When ALL candidates redirect to untrusted hosts, the download MUST still fail with the trusted-host error.
+        cfg_bad = folder / 'redir-bad.json'
+        dest_bad = folder / 'out-bad.zip'
+        cfg_bad.write_text(json.dumps({
+            'urls': [
+                'https://ghfast.top/https://github.com/Breezecaresses/AstralParty-XingShu/releases/download/v0.2.15/a.zip',
+            ],
+            'destination': str(dest_bad),
+            'rules': [
+                {'match': 'a.zip', 'host': 'ghfast.top', 'delay': 5, 'redirectTo': 'https://evil.example/hijack.zip'},
+            ],
+        }), encoding='utf-8')
+        out_bad = json.loads(self.run_case('download', cfg_bad, ok=False))
+        self.assertIn('受信任的官方或国内加速服务', out_bad['error'])
 
 
 if __name__ == '__main__':

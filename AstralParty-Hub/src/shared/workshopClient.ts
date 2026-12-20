@@ -15,6 +15,16 @@ export interface WorkshopDllFileInfo {
   name: string;
   sizeBytes: number;
   sha256: string;
+  assemblyName?: string;
+}
+
+export interface WorkshopArchiveFileInfo {
+  name: string;
+  sizeBytes: number;
+  sha256: string;
+  isDll?: boolean;
+  assemblyName?: string;
+  suspiciousPe?: boolean;
 }
 
 export interface WorkshopVersionEntry {
@@ -31,6 +41,7 @@ export interface WorkshopVersionEntry {
   installKind: string;
   containsCode?: boolean;
   dllFiles?: WorkshopDllFileInfo[];
+  archiveFiles?: WorkshopArchiveFileInfo[];
   downloadUrl?: string | null;
   publishedAt: string;
   downloads?: number;
@@ -89,6 +100,7 @@ export interface WorkshopModItem {
   installKind: 'bundle_mod' | 'xspkg' | 'external_archive' | string;
   containsCode?: boolean;
   dllFiles?: WorkshopDllFileInfo[];
+  archiveFiles?: WorkshopArchiveFileInfo[];
   status: string;
   isSeed: boolean;
   isOfficialSeed?: boolean;

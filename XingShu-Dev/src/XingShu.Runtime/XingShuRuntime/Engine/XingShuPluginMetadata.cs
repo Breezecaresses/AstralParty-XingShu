@@ -53,8 +53,8 @@ namespace XingShuRuntime.Engine
             "Assembly-CSharp",
             "UnityEngine",
             "Unity.",
-            "System",
-            "mscorlib",
+            "System.",
+            "mscorlib.",
             "FairyGUI",
             "Google.",
             "Newtonsoft.",
@@ -64,14 +64,34 @@ namespace XingShuRuntime.Engine
             "EasySave3",
             "spine-",
             "Cinemachine",
+            "0Harmony",
+            "BepInEx",
+            "MelonLoader",
+        };
+
+        private static readonly string[] ReservedSystemDllExactStems =
+        {
+            "System",
+            "mscorlib",
         };
 
         public static bool IsReservedSystemDll(string fileName)
         {
             if (string.IsNullOrEmpty(fileName)) return true;
+            string trimmed = fileName.Trim();
+            if (trimmed.Length == 0) return true;
+            string stem = trimmed.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                ? trimmed.Substring(0, trimmed.Length - 4)
+                : trimmed;
+            for (int i = 0; i < ReservedSystemDllExactStems.Length; i++)
+            {
+                if (string.Equals(stem, ReservedSystemDllExactStems[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
             for (int i = 0; i < ReservedSystemDllPrefixes.Length; i++)
             {
-                if (fileName.StartsWith(ReservedSystemDllPrefixes[i], StringComparison.OrdinalIgnoreCase))
+                if (trimmed.StartsWith(ReservedSystemDllPrefixes[i], StringComparison.OrdinalIgnoreCase)
+                    || stem.StartsWith(ReservedSystemDllPrefixes[i], StringComparison.OrdinalIgnoreCase))
                     return true;
             }
             return false;

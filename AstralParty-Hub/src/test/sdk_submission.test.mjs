@@ -40,10 +40,11 @@ assert.equal(sdkSubmission.sdkSubmissionFailure('Network unavailable', false), '
 assert.deepEqual(submissionDefaults('?source=sdk&pluginId=org.demo.map', true), {
   sdk: true, category: 'optimization', platforms: '', tags: '星枢插件', targetInfo: '', pluginId: '', gameVersion: '',
 });
-for (const id of ['system.test', 'unityengine.demo', 'bepinex.helper', 'melonloader.bridge', 'com1.demo', 'prn.name', 'org.test_']) {
+for (const id of ['system.test', '0harmony.patch', 'unityengine.demo', 'bepinex.helper', 'melonloader.bridge', 'com1.demo', 'prn.name', 'org.test_']) {
   assert.equal(sdkTargets(id), '');
   assert.equal(submissionDefaults('?source=sdk&pluginId=' + id).pluginId, '');
 }
+assert.equal(submissionDefaults('?source=sdk&pluginId=systeminfo.monitor').pluginId, 'systeminfo.monitor');
 
 // Exercise the build helper independently of Python availability. The CLI has its own ZIP tests.
 const root = new URL('../../../', import.meta.url);

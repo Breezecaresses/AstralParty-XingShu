@@ -163,6 +163,9 @@ namespace XingShuRuntime.Engine
                     {
                         if (!XingShuPluginMetadata.HasPeMzHeader(fileBytes))
                             throw new FormatException("插件 DLL 文件头损坏（非有效 PE 程序集）: " + innerRel);
+                        string peInternalName = XingShuPluginMetadata.TryReadPeAssemblySimpleName(fileBytes);
+                        if (!string.IsNullOrEmpty(peInternalName) && XingShuPluginMetadata.IsReservedSystemDll(peInternalName))
+                            throw new FormatException("插件 DLL 内部程序集名称命中系统或星枢保留名单: " + peInternalName);
                         if (primaryDllRel == null)
                         {
                             primaryDllRel = innerRel;

@@ -887,11 +887,18 @@ export const ModrinthProjectDetailPage: React.FC = () => {
     setReviewBusy(true);
     setFeedback(null);
     try {
+      const targetVer = versionId
+        ? (item.versions || []).find((v) => v.id === versionId || v.version === versionId)
+        : undefined;
+      const expectedSha256 = action === 'approve' || action === 'restore'
+        ? (targetVer?.sha256 || (!versionId ? item.sha256 : '') || undefined)
+        : undefined;
       const res = await submitAdminReview({
         id: item.id,
         action,
         note: reviewNoteInput.trim(),
         versionId,
+        expectedSha256,
       });
       if (res.deleted) {
         navigate('/admin');
@@ -1027,7 +1034,9 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
                   title={
                     item.dllFiles && item.dllFiles.length > 0
-                      ? item.dllFiles.map((d) => `${d.name} (${d.sha256.slice(0, 12)})`).join('\n')
+                      ? item.dllFiles
+                          .map((d) => `${d.name}${d.assemblyName ? ` [${d.assemblyName}]` : ''} (${d.sha256.slice(0, 12)})`)
+                          .join('\n')
                       : zh
                         ? '包含托管 C# 游戏内插件程序集 (.dll)'
                         : 'Contains managed C# in-game plugin assembly (.dll)'

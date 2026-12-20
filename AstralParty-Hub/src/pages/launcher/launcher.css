@@ -4525,6 +4525,78 @@
   color: var(--accent-text);
 }
 
+.launcher-frame .pcl-mod-code-pill,
+.pcl-mod-modal .pcl-mod-code-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 119, 6, 0.36);
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+  white-space: nowrap;
+}
+
+[data-pcl-theme='obsidian'] .pcl-mod-code-pill {
+  border-color: rgba(251, 191, 36, 0.38);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}
+
+.pcl-code-notice-box {
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(217, 119, 6, 0.32);
+  background: rgba(245, 158, 11, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+[data-pcl-theme='obsidian'] .pcl-code-notice-box {
+  border-color: rgba(251, 191, 36, 0.32);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.pcl-code-notice-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #b45309;
+}
+
+[data-pcl-theme='obsidian'] .pcl-code-notice-head {
+  color: #fcd34d;
+}
+
+.pcl-code-dll-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 11.5px;
+}
+
+.pcl-code-dll-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.05);
+}
+
+[data-pcl-theme='obsidian'] .pcl-code-dll-row {
+  background: rgba(255, 255, 255, 0.06);
+}
+
 .launcher-frame .pcl-mod-row.is-discover .pcl-mod-row-desc {
   white-space: normal;
   display: -webkit-box;

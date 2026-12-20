@@ -816,6 +816,16 @@ namespace XingShuRuntime.Engine
             string declaredAsmName = sidecar != null && !string.IsNullOrEmpty(sidecar.Assembly) ? sidecar.Assembly : peAsmName;
             string effectiveAsmName = !string.IsNullOrEmpty(peAsmName) ? peAsmName : (!string.IsNullOrEmpty(declaredAsmName) ? declaredAsmName : stem);
 
+            if (XingShuPluginMetadata.IsReservedSystemDll(stem)
+                || (!string.IsNullOrEmpty(peAsmName) && XingShuPluginMetadata.IsReservedSystemDll(peAsmName))
+                || (!string.IsNullOrEmpty(declaredAsmName) && XingShuPluginMetadata.IsReservedSystemDll(declaredAsmName))
+                || XingShuPluginMetadata.IsReservedSystemDll(effectiveAsmName))
+            {
+                RecordSlotFailure(slot, stem, dllPath, pluginDir, "拦截保留程序集名称", new InvalidOperationException("禁止伪装或覆盖核心/系统程序集: " + effectiveAsmName));
+                statusMessage = "拦截保留程序集名称：" + effectiveAsmName;
+                return false;
+            }
+
             // Check assembly identity cache BEFORE calling Assembly.Load(raw)
             LoadedAssemblyEntry cachedAsm = null;
             lock (SyncRoot)
@@ -925,6 +935,10 @@ namespace XingShuRuntime.Engine
                 {
                     asm = Assembly.Load(raw);
                     string realAsmName = asm.GetName().Name ?? effectiveAsmName;
+                    if (XingShuPluginMetadata.IsReservedSystemDll(realAsmName))
+                    {
+                        throw new InvalidOperationException("程序集内部名称命中核心保留名单: " + realAsmName);
+                    }
                     effectiveAsmName = realAsmName;
                     lock (SyncRoot)
                     {

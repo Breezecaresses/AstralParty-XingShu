@@ -42,7 +42,7 @@ const FORBIDDEN_ARCHIVE_EXTS: &[&str] = &[
 ];
 const MAX_PLUGIN_ENTRIES: usize = 256;
 const MAX_PLUGIN_UNCOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_SINGLE_PLUGIN_DLL_BYTES: usize = 32 * 1024 * 1024;
+const MAX_SINGLE_PLUGIN_DLL_BYTES: usize = 16 * 1024 * 1024;
 const RESERVED_PLUGIN_DLL_PREFIXES: &[&str] = &[
     "xingshu.runtime",
     "xingshu.live2d",
@@ -52,8 +52,8 @@ const RESERVED_PLUGIN_DLL_PREFIXES: &[&str] = &[
     "assembly-csharp",
     "unityengine",
     "unity.",
-    "system",
-    "mscorlib",
+    "system.",
+    "mscorlib.",
     "fairygui",
     "google.",
     "newtonsoft.",
@@ -67,6 +67,7 @@ const RESERVED_PLUGIN_DLL_PREFIXES: &[&str] = &[
     "bepinex",
     "melonloader",
 ];
+const RESERVED_PLUGIN_DLL_EXACT_STEMS: &[&str] = &["system", "mscorlib"];
 const ALLOWED_PLUGIN_EXTS: &[&str] = &[
     ".dll", ".mp3", ".ogg", ".wav", ".m4a", ".flac",
     ".png", ".jpg", ".jpeg", ".webp",
@@ -415,10 +416,283 @@ struct StagedPluginFile {
 }
 
 fn is_reserved_plugin_dll(file_name: &str) -> bool {
-    let lower = file_name.to_ascii_lowercase();
+    let lower = file_name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return true;
+    }
+    let stem = lower.strip_suffix(".dll").unwrap_or(&lower);
+    if RESERVED_PLUGIN_DLL_EXACT_STEMS.iter().any(|exact| stem == *exact) {
+        return true;
+    }
     RESERVED_PLUGIN_DLL_PREFIXES
         .iter()
-        .any(|prefix| lower.starts_with(prefix))
+        .any(|prefix| lower.starts_with(prefix) || stem.starts_with(prefix))
+}
+
+fn read_u16_le(data: &[u8], off: usize) -> Option<u16> {
+    let bytes: [u8; 2] = data.get(off..off.checked_add(2)?)?.try_into().ok()?;
+    Some(u16::from_le_bytes(bytes))
+}
+
+fn read_u32_le(data: &[u8], off: usize) -> Option<u32> {
+    let bytes: [u8; 4] = data.get(off..off.checked_add(4)?)?.try_into().ok()?;
+    Some(u32::from_le_bytes(bytes))
+}
+
+fn read_u64_le(data: &[u8], off: usize) -> Option<u64> {
+    let bytes: [u8; 8] = data.get(off..off.checked_add(8)?)?.try_into().ok()?;
+    Some(u64::from_le_bytes(bytes))
+}
+
+fn pe_rva_to_file_offset(data: &[u8], sec_table_off: usize, num_sections: usize, rva: u32) -> Option<usize> {
+    for i in 0..num_sections {
+        let s_off = sec_table_off.checked_add(i.checked_mul(40)?)?;
+        if s_off.checked_add(40)? > data.len() {
+            break;
+        }
+        let v_size = read_u32_le(data, s_off + 8)?;
+        let v_addr = read_u32_le(data, s_off + 12)?;
+        let raw_size = read_u32_le(data, s_off + 16)?;
+        let raw_ptr = read_u32_le(data, s_off + 20)?;
+        let span = v_size.max(raw_size);
+        if rva >= v_addr && rva < v_addr.saturating_add(span) {
+            let f_off = (raw_ptr as usize).checked_add((rva - v_addr) as usize)?;
+            return (f_off < data.len()).then_some(f_off);
+        }
+    }
+    None
+}
+
+fn compute_cli_metadata_row_size(tid: usize, rc: &[u32; 64], s_idx: usize, g_idx: usize, b_idx: usize) -> Option<usize> {
+    let max_of = |ids: &[usize]| -> u32 { ids.iter().map(|&id| rc[id]).max().unwrap_or(0) };
+    let c_type_def_or_ref = if max_of(&[0x02, 0x01, 0x1B]) < (1 << 14) { 2 } else { 4 };
+    let c_has_const = if max_of(&[0x04, 0x08, 0x17]) < (1 << 14) { 2 } else { 4 };
+    let c_has_cust_attr = if max_of(&[
+        0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B,
+        0x20, 0x23, 0x26, 0x27, 0x28, 0x2A, 0x2C, 0x2B,
+    ]) < (1 << 11) { 2 } else { 4 };
+    let c_has_field_marshal = if max_of(&[0x04, 0x08]) < (1 << 15) { 2 } else { 4 };
+    let c_has_decl_sec = if max_of(&[0x02, 0x06, 0x20]) < (1 << 14) { 2 } else { 4 };
+    let c_member_ref_parent = if max_of(&[0x02, 0x01, 0x1A, 0x06, 0x1B]) < (1 << 13) { 2 } else { 4 };
+    let c_has_semantics = if max_of(&[0x14, 0x17]) < (1 << 15) { 2 } else { 4 };
+    let c_method_def_or_ref = if max_of(&[0x06, 0x0A]) < (1 << 15) { 2 } else { 4 };
+    let c_member_forwarded = if max_of(&[0x04, 0x06]) < (1 << 15) { 2 } else { 4 };
+    let c_cust_attr_type = if max_of(&[0x06, 0x0A]) < (1 << 13) { 2 } else { 4 };
+    let c_res_scope = if max_of(&[0x00, 0x1A, 0x23, 0x01]) < (1 << 14) { 2 } else { 4 };
+    let field_idx = if rc[0x04] < 65536 { 2 } else { 4 };
+    let method_idx = if rc[0x06] < 65536 { 2 } else { 4 };
+    let param_idx = if rc[0x08] < 65536 { 2 } else { 4 };
+    let type_def_idx = if rc[0x02] < 65536 { 2 } else { 4 };
+    let event_idx = if rc[0x14] < 65536 { 2 } else { 4 };
+    let prop_idx = if rc[0x17] < 65536 { 2 } else { 4 };
+    let mod_ref_idx = if rc[0x1A] < 65536 { 2 } else { 4 };
+    match tid {
+        0x00 => Some(2 + s_idx + g_idx * 3),
+        0x01 => Some(c_res_scope + s_idx * 2),
+        0x02 => Some(4 + s_idx * 2 + c_type_def_or_ref + field_idx + method_idx),
+        0x03 => Some(field_idx),
+        0x04 => Some(2 + s_idx + b_idx),
+        0x05 => Some(method_idx),
+        0x06 => Some(4 + 2 + 2 + s_idx + b_idx + param_idx),
+        0x07 => Some(param_idx),
+        0x08 => Some(2 + 2 + s_idx),
+        0x09 => Some(type_def_idx + c_type_def_or_ref),
+        0x0A => Some(c_member_ref_parent + s_idx + b_idx),
+        0x0B => Some(2 + c_has_const + b_idx),
+        0x0C => Some(c_has_cust_attr + c_cust_attr_type + b_idx),
+        0x0D => Some(c_has_field_marshal + b_idx),
+        0x0E => Some(2 + c_has_decl_sec + b_idx),
+        0x0F => Some(2 + 4 + type_def_idx),
+        0x10 => Some(4 + field_idx),
+        0x11 => Some(b_idx),
+        0x12 => Some(type_def_idx + event_idx),
+        0x13 => Some(event_idx),
+        0x14 => Some(2 + s_idx + c_type_def_or_ref),
+        0x15 => Some(type_def_idx + prop_idx),
+        0x16 => Some(prop_idx),
+        0x17 => Some(2 + s_idx + b_idx),
+        0x18 => Some(2 + method_idx + c_has_semantics),
+        0x19 => Some(type_def_idx + c_method_def_or_ref * 2),
+        0x1A => Some(s_idx),
+        0x1B => Some(b_idx),
+        0x1C => Some(2 + c_member_forwarded + s_idx + mod_ref_idx),
+        0x1D => Some(4 + field_idx),
+        0x1E | 0x1F => Some(4),
+        _ => None,
+    }
+}
+
+fn read_cli_assembly_name(pe: &[u8], meta_off: usize) -> Option<String> {
+    if read_u32_le(pe, meta_off)? != 0x424A_5342 {
+        return None;
+    }
+    let ver_len = read_u32_le(pe, meta_off + 12)? as usize;
+    let mut pos = meta_off.checked_add(16)?.checked_add(ver_len)?;
+    if pos & 3 != 0 {
+        pos = pos.checked_add(4 - (pos & 3))?;
+    }
+    let stream_count = read_u16_le(pe, pos.checked_add(2)?)? as usize;
+    let mut cur = pos.checked_add(4)?;
+    let mut tilde_off: Option<usize> = None;
+    let mut strings_off: Option<usize> = None;
+    let mut strings_size: usize = 0;
+    for _ in 0..stream_count {
+        let s_off = read_u32_le(pe, cur)? as usize;
+        let s_size = read_u32_le(pe, cur.checked_add(4)?)? as usize;
+        let name_start = cur.checked_add(8)?;
+        let nul_rel = pe.get(name_start..)?.iter().position(|&b| b == 0)?;
+        let name_end = name_start.checked_add(nul_rel)?;
+        let s_name = std::str::from_utf8(pe.get(name_start..name_end)?).ok()?;
+        let mut next_cur = name_end.checked_add(1)?;
+        if next_cur & 3 != 0 {
+            next_cur = next_cur.checked_add(4 - (next_cur & 3))?;
+        }
+        cur = next_cur;
+        if s_name == "#~" || s_name == "#-" {
+            tilde_off = meta_off.checked_add(s_off);
+        } else if s_name == "#Strings" {
+            strings_off = meta_off.checked_add(s_off);
+            strings_size = s_size;
+        }
+    }
+    let tilde = tilde_off?;
+    let strings = strings_off?;
+    if tilde.checked_add(24)? > pe.len() || strings.checked_add(strings_size)? > pe.len() {
+        return None;
+    }
+    let heap_sizes = *pe.get(tilde + 6)?;
+    let s_idx = if heap_sizes & 0x01 != 0 { 4 } else { 2 };
+    let g_idx = if heap_sizes & 0x02 != 0 { 4 } else { 2 };
+    let b_idx = if heap_sizes & 0x04 != 0 { 4 } else { 2 };
+    let valid_mask = read_u64_le(pe, tilde + 8)?;
+    if (valid_mask & (1u64 << 0x20)) == 0 {
+        return None;
+    }
+    let mut row_counts = [0u32; 64];
+    let mut p = tilde + 24;
+    for tid in 0..64 {
+        if (valid_mask & (1u64 << tid)) != 0 {
+            row_counts[tid] = read_u32_le(pe, p)?;
+            p = p.checked_add(4)?;
+        }
+    }
+    if row_counts[0x20] < 1 {
+        return None;
+    }
+    for tid in 0..0x20 {
+        if row_counts[tid] == 0 {
+            continue;
+        }
+        let row_size = compute_cli_metadata_row_size(tid, &row_counts, s_idx, g_idx, b_idx)?;
+        let advance = (row_counts[tid] as usize).checked_mul(row_size)?;
+        p = p.checked_add(advance)?;
+        if p > pe.len() {
+            return None;
+        }
+    }
+    let name_idx_off = p.checked_add(16)?.checked_add(b_idx)?;
+    let str_idx = if s_idx == 4 {
+        read_u32_le(pe, name_idx_off)? as usize
+    } else {
+        read_u16_le(pe, name_idx_off)? as usize
+    };
+    if str_idx == 0 || str_idx >= strings_size {
+        return None;
+    }
+    let start = strings.checked_add(str_idx)?;
+    let limit = strings.checked_add(strings_size)?.min(pe.len());
+    let slice = pe.get(start..limit)?;
+    let nul = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
+    let asm_name = std::str::from_utf8(&slice[..nul]).ok()?.trim().to_string();
+    (!asm_name.is_empty()).then_some(asm_name)
+}
+
+fn validate_managed_pe_dotnet_dll(data: &[u8], leaf: &str) -> HubResult<String> {
+    if data.len() < 256 || &data[0..2] != b"MZ" {
+        return Err(HubError::security_violation(format!(
+            "插件 DLL 格式无效（缺少有效 PE/MZ 头）：{leaf}"
+        )));
+    }
+    let pe_off = read_u32_le(data, 0x3C).unwrap_or(0) as usize;
+    if pe_off < 0x40 || pe_off.saturating_add(24) > data.len() || &data[pe_off..pe_off + 4] != b"PE  " {
+        return Err(HubError::security_violation(format!(
+            "插件 DLL 缺少有效 PE 头签名：{leaf}"
+        )));
+    }
+    let num_sections = read_u16_le(data, pe_off + 6).unwrap_or(0) as usize;
+    let opt_header_size = read_u16_le(data, pe_off + 20).unwrap_or(0) as usize;
+    let characteristics = read_u16_le(data, pe_off + 22).unwrap_or(0);
+    if (characteristics & 0x2000) == 0 {
+        return Err(HubError::security_violation(format!(
+            "插件文件不是有效的 DLL（缺少 IMAGE_FILE_DLL 标志）：{leaf}"
+        )));
+    }
+    if num_sections == 0 || num_sections > 96 {
+        return Err(HubError::security_violation(format!(
+            "插件 DLL 节表数量异常：{leaf}"
+        )));
+    }
+    let opt_off = pe_off + 24;
+    if opt_header_size < 112 || opt_off.saturating_add(opt_header_size) > data.len() {
+        return Err(HubError::security_violation(format!(
+            "插件 DLL 可选头不完整：{leaf}"
+        )));
+    }
+    let magic = read_u16_le(data, opt_off).unwrap_or(0);
+    let (num_rva_off, dd_off) = match magic {
+        0x010B => (opt_off + 92, opt_off + 96),
+        0x020B => (opt_off + 108, opt_off + 112),
+        _ => {
+            return Err(HubError::security_violation(format!(
+                "不支持的插件 DLL PE 架构头：{leaf}"
+            )));
+        }
+    };
+    if dd_off + 15 * 8 > opt_off + opt_header_size || read_u32_le(data, num_rva_off).unwrap_or(0) <= 14 {
+        return Err(HubError::security_violation(format!(
+            "仅允许托管 C#/.NET 插件 DLL，拒绝原生二进制库：{leaf}"
+        )));
+    }
+    let clr_rva = read_u32_le(data, dd_off + 14 * 8).unwrap_or(0);
+    let clr_size = read_u32_le(data, dd_off + 14 * 8 + 4).unwrap_or(0);
+    if clr_rva == 0 || clr_size < 72 {
+        return Err(HubError::security_violation(format!(
+            "仅允许托管 C#/.NET 插件 DLL，拒绝原生二进制库：{leaf}"
+        )));
+    }
+    let sec_table_off = opt_off + opt_header_size;
+    let clr_off = pe_rva_to_file_offset(data, sec_table_off, num_sections, clr_rva).ok_or_else(|| {
+        HubError::security_violation(format!("插件 DLL 的 CLR 元数据头地址无效：{leaf}"))
+    })?;
+    if clr_off.saturating_add(72) > data.len() || read_u32_le(data, clr_off).unwrap_or(0) < 72 {
+        return Err(HubError::security_violation(format!(
+            "插件 DLL 的 CLR 元数据头不完整：{leaf}"
+        )));
+    }
+    let meta_rva = read_u32_le(data, clr_off + 8).unwrap_or(0);
+    let meta_size = read_u32_le(data, clr_off + 12).unwrap_or(0);
+    if meta_rva == 0 || meta_size < 32 {
+        return Err(HubError::security_violation(format!(
+            "插件 DLL 缺少 .NET 元数据流：{leaf}"
+        )));
+    }
+    let meta_off = pe_rva_to_file_offset(data, sec_table_off, num_sections, meta_rva).ok_or_else(|| {
+        HubError::security_violation(format!("插件 DLL 元数据偏移无效：{leaf}"))
+    })?;
+    if meta_off.saturating_add(16) > data.len() || &data[meta_off..meta_off + 4] != b"BSJB" {
+        return Err(HubError::security_violation(format!(
+            "插件 DLL 缺少有效 .NET CLI 元数据（BSJB）：{leaf}"
+        )));
+    }
+    let asm_name = read_cli_assembly_name(data, meta_off).ok_or_else(|| {
+        HubError::security_violation(format!("插件 DLL 缺少有效的 .NET Assembly 元数据程序集名称：{leaf}"))
+    })?;
+    if is_reserved_plugin_dll(&asm_name) {
+        return Err(HubError::security_violation(format!(
+            "拦截伪装插件：内部程序集名称命中核心保留名单（{asm_name}）"
+        )));
+    }
+    Ok(asm_name)
 }
 
 fn lower_file_ext(file_name: &str) -> String {
@@ -706,11 +980,7 @@ fn extract_plugin_entries_from_zip(
             return Err(HubError::security_violation("插件压缩包解压总大小超出 256MB 安全上限。"));
         }
         if ext == ".dll" {
-            if data.len() < 128 || &data[0..2] != b"MZ" {
-                return Err(HubError::security_violation(format!(
-                    "插件 DLL 格式无效（缺少有效 PE/MZ 头）：{leaf}"
-                )));
-            }
+            validate_managed_pe_dotnet_dll(&data, leaf)?;
             dll_count += 1;
         }
         let digest = sha256_hex(&data);
@@ -2745,13 +3015,85 @@ mod tests {
             .is_some_and(|owner| owner.contains("太刀 日服联动皮")));
     }
 
+    fn fake_pe_dll_opts(tag: &[u8], assembly_name: Option<&str>, is_dll: bool, include_clr: bool, include_bsjb: bool) -> Vec<u8> {
+        let mut buf = vec![0u8; 0x800];
+        buf[0..2].copy_from_slice(b"MZ");
+        let n = tag.len().min(0x38);
+        buf[4..4 + n].copy_from_slice(&tag[..n]);
+        let pe_off: usize = 0x80;
+        buf[0x3C..0x40].copy_from_slice(&(pe_off as u32).to_le_bytes());
+        buf[pe_off..pe_off + 4].copy_from_slice(b"PE\0\0");
+        let opt_size: u16 = 0xE0;
+        let chars: u16 = if is_dll { 0x2002 } else { 0x0002 };
+        buf[pe_off + 6..pe_off + 8].copy_from_slice(&1u16.to_le_bytes());
+        buf[pe_off + 20..pe_off + 22].copy_from_slice(&opt_size.to_le_bytes());
+        buf[pe_off + 22..pe_off + 24].copy_from_slice(&chars.to_le_bytes());
+
+        let opt_off = pe_off + 24;
+        buf[opt_off..opt_off + 2].copy_from_slice(&0x010Bu16.to_le_bytes());
+        buf[opt_off + 92..opt_off + 96].copy_from_slice(&16u32.to_le_bytes());
+        let dd_off = opt_off + 96;
+        if include_clr {
+            buf[dd_off + 14 * 8..dd_off + 14 * 8 + 4].copy_from_slice(&0x2008u32.to_le_bytes());
+            buf[dd_off + 14 * 8 + 4..dd_off + 14 * 8 + 8].copy_from_slice(&72u32.to_le_bytes());
+        }
+        let sec_off = opt_off + opt_size as usize;
+        buf[sec_off..sec_off + 8].copy_from_slice(b".text\0\0\0");
+        buf[sec_off + 8..sec_off + 12].copy_from_slice(&0x600u32.to_le_bytes());
+        buf[sec_off + 12..sec_off + 16].copy_from_slice(&0x2000u32.to_le_bytes());
+        buf[sec_off + 16..sec_off + 20].copy_from_slice(&0x600u32.to_le_bytes());
+        buf[sec_off + 20..sec_off + 24].copy_from_slice(&0x200u32.to_le_bytes());
+
+        if include_clr {
+            buf[0x208..0x20C].copy_from_slice(&72u32.to_le_bytes());
+            buf[0x20C..0x20E].copy_from_slice(&2u16.to_le_bytes());
+            buf[0x20E..0x210].copy_from_slice(&5u16.to_le_bytes());
+            buf[0x210..0x214].copy_from_slice(&0x2080u32.to_le_bytes());
+            buf[0x214..0x218].copy_from_slice(&0x200u32.to_le_bytes());
+            if include_bsjb {
+                let meta_off: usize = 0x280;
+                buf[meta_off..meta_off + 4].copy_from_slice(b"BSJB");
+                buf[meta_off + 4..meta_off + 6].copy_from_slice(&1u16.to_le_bytes());
+                buf[meta_off + 6..meta_off + 8].copy_from_slice(&1u16.to_le_bytes());
+                let ver_bytes = b"v4.0.30319\0\0";
+                buf[meta_off + 12..meta_off + 16].copy_from_slice(&(ver_bytes.len() as u32).to_le_bytes());
+                buf[meta_off + 16..meta_off + 16 + ver_bytes.len()].copy_from_slice(ver_bytes);
+                let sh_base = meta_off + 16 + ver_bytes.len();
+                if let Some(name) = assembly_name {
+                    buf[sh_base + 2..sh_base + 4].copy_from_slice(&2u16.to_le_bytes());
+                    let cur = sh_base + 4;
+                    buf[cur..cur + 4].copy_from_slice(&0x60u32.to_le_bytes());
+                    buf[cur + 4..cur + 8].copy_from_slice(&0x40u32.to_le_bytes());
+                    buf[cur + 8..cur + 12].copy_from_slice(b"#~\0\0");
+                    let cur2 = cur + 12;
+                    buf[cur2..cur2 + 4].copy_from_slice(&0xA0u32.to_le_bytes());
+                    buf[cur2 + 4..cur2 + 8].copy_from_slice(&0x100u32.to_le_bytes());
+                    buf[cur2 + 8..cur2 + 20].copy_from_slice(b"#Strings\0\0\0\0");
+
+                    let tilde = meta_off + 0x60;
+                    buf[tilde + 4] = 2;
+                    buf[tilde + 7] = 1;
+                    buf[tilde + 8..tilde + 16].copy_from_slice(&(1u64 << 0x20).to_le_bytes());
+                    buf[tilde + 24..tilde + 28].copy_from_slice(&1u32.to_le_bytes());
+                    let row = tilde + 28;
+                    buf[row..row + 4].copy_from_slice(&0x8004u32.to_le_bytes());
+                    buf[row + 4..row + 6].copy_from_slice(&1u16.to_le_bytes());
+                    buf[row + 18..row + 20].copy_from_slice(&1u16.to_le_bytes());
+
+                    let str_off = meta_off + 0xA0;
+                    let nb = name.as_bytes();
+                    let nb_len = nb.len().min(200);
+                    buf[str_off] = 0;
+                    buf[str_off + 1..str_off + 1 + nb_len].copy_from_slice(&nb[..nb_len]);
+                    buf[str_off + 1 + nb_len] = 0;
+                }
+            }
+        }
+        buf
+    }
+
     fn fake_pe_dll(tag: &[u8]) -> Vec<u8> {
-        let mut out = vec![0u8; 256];
-        out[0] = b'M';
-        out[1] = b'Z';
-        let n = tag.len().min(out.len() - 4);
-        out[4..4 + n].copy_from_slice(&tag[..n]);
-        out
+        fake_pe_dll_opts(tag, Some("DemoPlugin"), true, true, true)
     }
 
     fn plugin_zip(version: &str, extra: &[&str]) -> Vec<u8> {
@@ -3177,6 +3519,47 @@ mod tests {
             z.finish().unwrap();
         }
         assert!(extract_plugin_entries_from_zip(bad_ext.get_ref(), "xingshu.badext").is_err());
+
+        // 4. Native C/C++ DLL, disguised EXE, missing CLI metadata, and spoofed internal AssemblyName MUST be rejected
+        for (label, bytes) in [
+            ("native", fake_pe_dll_opts(b"NAT", Some("NativeLib"), true, false, false)),
+            ("exe", fake_pe_dll_opts(b"EXE", Some("EvilExe"), false, true, true)),
+            ("no_bsjb", fake_pe_dll_opts(b"NB", Some("NoBsjb"), true, true, false)),
+            ("no_asm", fake_pe_dll_opts(b"NA", None, true, true, true)),
+            ("spoof_runtime", fake_pe_dll_opts(b"SP1", Some("XingShu.Runtime"), true, true, true)),
+            ("spoof_game", fake_pe_dll_opts(b"SP2", Some("Assembly-CSharp"), true, true, true)),
+            ("spoof_system", fake_pe_dll_opts(b"SP3", Some("System"), true, true, true)),
+            ("spoof_harmony", fake_pe_dll_opts(b"SP4", Some("0Harmony"), true, true, true)),
+        ] {
+            let mut cur = std::io::Cursor::new(Vec::new());
+            {
+                let mut z = zip::ZipWriter::new(&mut cur);
+                let opts = zip::write::SimpleFileOptions::default();
+                z.start_file("Foo/Innocent.dll", opts).unwrap();
+                z.write_all(&bytes).unwrap();
+                z.finish().unwrap();
+            }
+            assert!(
+                extract_plugin_entries_from_zip(cur.get_ref(), "xingshu.bad").is_err(),
+                "expected rejection for {label}"
+            );
+        }
+
+        // 5. SystemInfo.dll MUST be allowed while System.dll and System.Core.dll remain rejected
+        assert!(!is_reserved_plugin_dll("SystemInfo.dll"));
+        assert!(!is_reserved_plugin_dll("SystemInfo"));
+        assert!(is_reserved_plugin_dll("System.dll"));
+        assert!(is_reserved_plugin_dll("System"));
+        assert!(is_reserved_plugin_dll("System.Core.dll"));
+        let mut ok_sysinfo = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut ok_sysinfo);
+            let opts = zip::write::SimpleFileOptions::default();
+            z.start_file("SystemInfo/SystemInfo.dll", opts).unwrap();
+            z.write_all(&fake_pe_dll_opts(b"SYSINFO", Some("SystemInfo"), true, true, true)).unwrap();
+            z.finish().unwrap();
+        }
+        assert!(extract_plugin_entries_from_zip(ok_sysinfo.get_ref(), "xingshu.sysinfo").is_ok());
     }
 
     #[test]

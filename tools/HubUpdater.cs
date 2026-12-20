@@ -69,7 +69,15 @@ internal static class HubUpdater {
 
     internal static void ValidateEndpoint(Uri u) {
         if(u.Scheme!="https" || !u.IsDefaultPort || !String.IsNullOrEmpty(u.UserInfo) || !IsAllowedUpdateHost(u.Host))
-            throw new Exception("更新地址不属于受信任的官方或国内加速服务");
+            throw new TransportException("更新地址不属于受信任的官方或国内加速服务",0,null);
+    }
+
+    internal static string ResolveRedirectUrl(Uri current,string location) {
+        if(String.IsNullOrEmpty(location))throw new TransportException("更新通道返回无效重定向",0,null);
+        Uri next;
+        if(!Uri.TryCreate(current,location,out next))throw new TransportException("更新通道返回无效重定向地址",0,null);
+        ValidateEndpoint(next);
+        return next.AbsoluteUri;
     }
 
     internal static List<string> CandidateUrls(string directUrl,long assetId,bool preferDomestic) {
@@ -163,7 +171,7 @@ internal static class HubUpdater {
                 cancellation.ThrowIfCancellationRequested();
                 using(cancellation.Register(request.Abort))
                 using(var response=(HttpWebResponse)await request.GetResponseAsync().ConfigureAwait(false)) {
-                    if((int)response.StatusCode>=300 && (int)response.StatusCode<400) { url=new Uri(u,response.Headers["Location"]).AbsoluteUri; continue; }
+                    if((int)response.StatusCode>=300 && (int)response.StatusCode<400) { url=ResolveRedirectUrl(u,response.Headers["Location"]); continue; }
                     if(response.ContentLength>limit)throw new Exception("更新响应超过大小限制");
                     using(var source=response.GetResponseStream())using(var output=new MemoryStream()) {
                         byte[] b=new byte[65536]; int n; long size=0;
@@ -434,7 +442,7 @@ internal static class HubUpdater {
                 cancellation.ThrowIfCancellationRequested();
                 using(cancellation.Register(request.Abort))
                 using(var response=(HttpWebResponse)await request.GetResponseAsync().ConfigureAwait(false)) {
-                    if((int)response.StatusCode>=300 && (int)response.StatusCode<400) { url=new Uri(u,response.Headers["Location"]).AbsoluteUri; continue; }
+                    if((int)response.StatusCode>=300 && (int)response.StatusCode<400) { url=ResolveRedirectUrl(u,response.Headers["Location"]); continue; }
                     ValidateDownloadProbe((int)response.StatusCode,response.ContentLength,response.Headers["Content-Range"],size);
                     long total=0; bool sampled=false;
                     var timer=Stopwatch.StartNew();
@@ -511,7 +519,7 @@ internal static class HubUpdater {
                     progress.CancelAfter(SourceTimeoutMs);
                     using(progress.Token.Register(request.Abort))
                     using(var response=(HttpWebResponse)await request.GetResponseAsync().ConfigureAwait(false)) {
-                        if((int)response.StatusCode>=300 && (int)response.StatusCode<400) {url=new Uri(u,response.Headers["Location"]).AbsoluteUri;continue;}
+                        if((int)response.StatusCode>=300 && (int)response.StatusCode<400) {url=ResolveRedirectUrl(u,response.Headers["Location"]);continue;}
                         ValidateDownloadRange((int)response.StatusCode,response.ContentLength,response.Headers["Content-Range"],offset,count,size);
                         using(var stream=response.GetResponseStream()) {
                             var bytes=new byte[count];int read=0,n;
@@ -621,13 +629,13 @@ internal static class HubUpdater {
             var u=new Uri(url); var req=UpdateRequest(u,SourceTimeoutMs,60000,true);
             try {
                 using(var response=(HttpWebResponse)req.GetResponse()) {
-                    if((int)response.StatusCode>=300&&(int)response.StatusCode<400) { url=new Uri(u,response.Headers["Location"]).AbsoluteUri; continue; }
-                    if(response.ContentLength>=0&&response.ContentLength!=size)throw new Exception("更新文件大小不符");
+                    if((int)response.StatusCode>=300&&(int)response.StatusCode<400) { url=ResolveRedirectUrl(u,response.Headers["Location"]); continue; }
+                    if(response.ContentLength>=0&&response.ContentLength!=size)throw new TransportException("更新文件大小不符",0,null);
                     try {
                         using(var source=response.GetResponseStream())using(var target=new FileStream(destination,FileMode.CreateNew,FileAccess.Write)) {
                             Transfer(size,0,true,false);
                             byte[] b=new byte[65536]; long total=0; int n;
-                            while((n=source.Read(b,0,b.Length))>0) { total+=n; if(total>size)throw new Exception("更新文件超出声明大小"); target.Write(b,0,n); Transfer(size,n,false,false); }
+                            while((n=source.Read(b,0,b.Length))>0) { total+=n; if(total>size)throw new TransportException("更新文件超出声明大小",0,null); target.Write(b,0,n); Transfer(size,n,false,false); }
                             target.Flush(true); if(total!=size)throw new TransportException("下载未完成，请重试",0,null);
                         }
                         if(Hash(destination)!=hash)throw new Exception("更新文件 SHA256 校验失败"); return;
@@ -640,7 +648,20 @@ internal static class HubUpdater {
         throw new TransportException("更新下载重定向次数过多",0,null);
     }
     static string DownloadWithFallback(IList<string> candidates,string destination,long size,string hash) {
-        var sources=SelectDownloadSourcesAsync(candidates,size,ProbeDownloadAsync).GetAwaiter().GetResult();
+        // Prefer our first-party China mirror alone first so healthy domestic updates never touch flaky third-party proxies.
+        var officialOnly=candidates.Where(u => {
+            Uri uri;
+            return Uri.TryCreate(u,UriKind.Absolute,out uri)
+                && String.Equals(uri.Host,OfficialMirrorHost,StringComparison.OrdinalIgnoreCase);
+        }).ToList();
+        List<DownloadSource> sources=null;
+        if(officialOnly.Count>0) {
+            try { sources=SelectDownloadSourcesAsync(officialOnly,size,ProbeDownloadAsync).GetAwaiter().GetResult(); }
+            catch(TransportException) { sources=null; }
+        }
+        if(sources==null || sources.Count==0) {
+            sources=SelectDownloadSourcesAsync(candidates,size,ProbeDownloadAsync).GetAwaiter().GetResult();
+        }
         var ranged=sources.Where(s => s.Ranges).ToList();
         if(ShouldDownloadParallel(sources,size)) {
             try { return DownloadParallelAsync(ranged,destination,size,hash,DownloadRangeAsync).GetAwaiter().GetResult(); }

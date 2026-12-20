@@ -1607,6 +1607,7 @@ export async function submitAdminReview(input: {
   action: 'approve' | 'reject' | 'unpublish' | 'restore' | 'delete';
   note?: string;
   versionId?: string;
+  expectedSha256?: string;
 }): Promise<{ ok: boolean; status?: string; deleted?: boolean; item?: WorkshopModItem }> {
   return await apiJson<{ ok: boolean; status?: string; deleted?: boolean; item?: WorkshopModItem }>(
     '/api/admin/review',
