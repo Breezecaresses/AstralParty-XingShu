@@ -39,23 +39,30 @@ def publish(src, dest):
             raise ValueError(f"无法安全发布 {dest}。请检查目录权限、剩余空间和文件系统支持，或使用本地磁盘。{exc}") from exc
 
 
-def bundle(root, target):
+def kit_files():
     # Explicit list: never forward checkout contents, private references or local test projects.
     runtime = "XingShu-Dev/src/XingShu.Runtime/XingShuRuntime/"
-    files = ["LICENSE", "docs/community-sdk.md", "tools/xingshu_sdk.py", "tools/test_community_sdk.py"]
+    files = ["LICENSE", "docs/community-sdk.md", "tools/xingshu_sdk.py", "tools/test_community_sdk.py",
+             "tools/test_sdk_deploy.py", "tools/test_sdk_console.py", "tools/test_sdk_replay.py",
+             "tools/test_sdk_devtools.py", "tools/community_sdk/examples/replay.json"]
     files += ["tools/community_sdk/" + f for f in (
-        "project.py", "workspace.py", "release.py", "Plugin.cs", "PluginBase.cs.in",
+        "project.py", "workspace.py", "release.py", "studio.py", "devtools.py", "deploy.py", "console.py",
+        "replay.py", "Plugin.cs", "PluginBase.cs.in",
         "Smoke.cs", "ContractStubs.cs", "Inspect.cs")]
     files += ["tools/community_sdk/examples/" + name + ".cs" for name in
               ("assets", "events", "legacy", "migration", "settings")]
     files += [runtime + "Engine/" + f for f in (
         "IXingShuPlugin.cs", "XingShuPluginMetadata.cs", "XingShuPluginHotUpdaterCore.cs", "PluginInstallTransaction.cs", "XingShuZipReader.cs")]
     files.append(runtime + "UI/XingShuCenterPluginHost.cs")
+    return sorted(files)
+
+
+def bundle(root, target):
     require(target.suffix.lower() == ".zip", "工具包输出应为 ZIP")
     with tempfile.TemporaryDirectory() as work:
         artifact = Path(work) / "kit.zip"
         with zipfile.ZipFile(artifact, "x") as z:
-            for name in sorted(files):
+            for name in kit_files():
                 f = root / name
                 require(f.resolve().is_relative_to(root.resolve()) and f.is_file(), f"缺少 SDK 源文件 {name}")
                 plain(f)
@@ -63,7 +70,8 @@ def bundle(root, target):
             z.writestr(zipfile.ZipInfo("XingShu-SDK/README.md"),
                        "# 星枢社区开发工具\n\n安装 Python 3.10+ 和 .NET SDK 8+，在本目录运行 "
                        "`python tools/xingshu_sdk.py demo` 创建并执行随包示例。只运行可信源码。\n\n"
-                       "见 [快速入门](docs/community-sdk.md)。游戏内只安装 pack 生成的插件包。\n")
+                       "运行 `python tools/xingshu_sdk.py studio` 打开开发者窗口。支持部署和恢复、按插件查日志、用本地回放验证回调。\n\n"
+                       "见 [快速入门](docs/community-sdk.md)。工坊只提交 pack 生成的插件包。\n")
         publish(artifact, target)
     print(f"已生成 SDK 源码包 {target}")
 

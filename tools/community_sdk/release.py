@@ -6,10 +6,10 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from .project import inspect_package, plain, require, sha
+from .project import check_resource, inspect_package, plain, require, sha
 from .workspace import publish
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SAMPLE_ID = "com.example.hello"
 TEMPLATES = {
     "reminder": "地图提醒",
@@ -33,6 +33,8 @@ def release_path(project, m):
 
 def preflight(project, m, sources, assets, refs, previous=None, compiled=None):
     """Only share relative resource names, manifest identity and known reference names."""
+    for name, data in assets.items():
+        check_resource(name, data)
     issues, changes = [], {}
     package = release_path(project, m)
     result = {

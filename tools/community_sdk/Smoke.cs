@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using GameLogic;
 using UnityEngine;
 using XingShuRuntime.Engine;
@@ -14,13 +15,14 @@ internal static class Smoke
     private static int Main(string[] args)
     {
         Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-        if (args.Length != 5 || (args[4] != "mobile" && args[4] != "desktop"))
+        if ((args.Length != 5 && args.Length != 6) || (args[4] != "mobile" && args[4] != "desktop"))
         {
-            Console.Error.WriteLine("Usage: dotnet Smoke.dll path/to/Plugin.dll expectedId expectedVersion pluginsRoot desktop|mobile");
+            Console.Error.WriteLine("Usage: dotnet Smoke.dll path/to/Plugin.dll expectedId expectedVersion pluginsRoot desktop|mobile [callbacks.json]");
             return 2;
         }
         try
         {
+            using var replay = args.Length == 6 ? JsonDocument.Parse(File.ReadAllBytes(args[5])) : null;
             string path = Path.GetFullPath(args[0]);
             var types = Assembly.LoadFrom(path).GetTypes()
                 .Where(t => !t.IsAbstract && typeof(IXingShuPlugin).IsAssignableFrom(t)).ToArray();
@@ -31,39 +33,56 @@ internal static class Smoke
             {
                 var store = new Dictionary<string, object>();
                 var state = new Dictionary<string, string>();
-                for (int pass = 1; pass <= 2; pass++)
+                for (int pass = 1; pass <= (replay == null ? 2 : 1); pass++)
                 {
                     var events = new XingShuEngineEvents();
                     Console.WriteLine($"[{(mobile ? "mobile" : "desktop")} #{pass}] {types[0].FullName}");
                     var ctx = new FakeContext(args[1], args[3], mobile, store, events);
                     var plugin = (IXingShuPlugin)Activator.CreateInstance(types[0]);
+                    Exception primary = null;
                     try
                     {
                         Run("Initialize", () => plugin.Initialize(ctx));
+                        if (replay != null && (Debug.EventErrors != 0 || ctx.Errors != 0))
+                            throw new InvalidOperationException("插件初始化时报告错误，未开始回放。");
                         if (state.Count > 0 && plugin is IXingShuHotReloadablePlugin restored)
                             Run("RestoreHotReloadState", () => restored.RestoreHotReloadState(state));
                         if (plugin.Id != args[1] || plugin.Version != args[2])
                             throw new InvalidOperationException(
                                 $"预期 {args[1]}@{args[2]}，插件返回 {plugin.Id}@{plugin.Version}。");
                         Console.WriteLine($"{plugin.Name} / {plugin.Category} / {plugin.Author} / {plugin.Description}");
-                        ctx.Exercise();
-                        if (pass == 1 && plugin is IXingShuHotReloadablePlugin hot)
+                        if (replay == null) ctx.Exercise();
+                        else ctx.Replay(replay.RootElement);
+                        if (replay == null && pass == 1 && plugin is IXingShuHotReloadablePlugin hot)
                             Run("CaptureHotReloadState", () => hot.CaptureHotReloadState(state));
+                    }
+                    catch (Exception error)
+                    {
+                        primary = error;
+                        throw;
                     }
                     finally
                     {
-                        Run("Shutdown", plugin.Shutdown);
+                        try { Run("Shutdown", plugin.Shutdown); }
+                        catch (Exception cleanup) when (primary != null)
+                        {
+                            throw new AggregateException("插件执行与关闭均失败。", primary, cleanup);
+                        }
                     }
                     if (Debug.EventErrors != 0 || ctx.Errors != 0)
                         throw new InvalidOperationException($"事件异常 {Debug.EventErrors} 次，插件报错 {ctx.Errors} 次。");
                 }
             }
-            Console.WriteLine($"PASS {args[1]}@{args[2]} · {args[4]} 标志下完成启动、关闭和复开。未验证 Unity 渲染和设备兼容性。");
+            string task = replay == null ? "完成启动、关闭和复开"
+                : replay.RootElement.GetProperty("expectedLog").GetString() == null
+                    ? "完成回放事件派发，未验证插件是否响应"
+                    : "完成回放事件派发，已匹配预期插件日志";
+            Console.WriteLine($"PASS {args[1]}@{args[2]} · {args[4]} 标志下{task}。未验证 Unity 渲染和设备兼容性。");
             return 0;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("FAIL " + ex);
+            Console.Error.WriteLine($"FAIL [{args[4]}] {ex}");
             return 1;
         }
     }
@@ -165,12 +184,57 @@ internal static class Smoke
         public void UnregisterPlayerCardBadge(string id) => cards.Remove(id);
         public void RegisterRoomBanner(string id, int order, RoomBannerProvider provider) => banners[id] = provider;
         public void UnregisterRoomBanner(string id) => banners.Remove(id);
-        public void LogInfo(string message) => Console.WriteLine("[info] " + message);
-        public void LogWarn(string message) => Console.Error.WriteLine("[warn] " + message);
+        private string expectedLog;
+        private bool matched;
+        public void LogInfo(string message)
+        {
+            if (message == expectedLog) matched = true;
+            Console.WriteLine("[info] " + message);
+        }
+        public void LogWarn(string message)
+        {
+            if (message == expectedLog) matched = true;
+            Console.Error.WriteLine("[warn] " + message);
+        }
         public void LogError(string message)
         {
             Errors++;
             Console.Error.WriteLine("[error] " + message);
+        }
+
+        // Feed only callbacks evidenced by the recording, once, in source order. Never synthesize
+        // an opening round, click a UI button or inject the smoke test's fixed sequence here.
+        internal void Replay(JsonElement recording)
+        {
+            expectedLog = recording.GetProperty("expectedLog").GetString();
+            matched = false;
+            bool trace = recording.GetProperty("trace").GetBoolean();
+            var sequence = recording.GetProperty("events");
+            if (sequence.GetArrayLength() == 0) throw new InvalidDataException("回放中没有可派发的事件。");
+            foreach (var item in sequence.EnumerateArray())
+            {
+                int round = item.GetProperty("round").GetInt32();
+                long actor = item.GetProperty("actor").GetInt64();
+                int skill = item.GetProperty("skill").GetInt32();
+                string kind = item.GetProperty("type").GetString();
+                int index = item.GetProperty("index").GetInt32();
+                string where = $"步骤 #{index} · 第 {round} 轮 · {kind}";
+                if (kind != "RoundStarted") where += $" · 参与者 {actor}";
+                if (kind == "SkillUsed") where += $" · 技能 {skill}";
+                if (trace) Console.WriteLine(where);
+                switch (kind)
+                {
+                    case "RoundStarted": Events.RaiseRoundStarted(round); break;
+                    case "ActionActorChanged": Events.RaiseActionActorChanged(actor); break;
+                    case "SkillUsed": Events.RaiseSkillUsed(actor, skill); break;
+                    default: throw new InvalidDataException(where + " 未知事件");
+                }
+                if (Debug.EventErrors != 0 || Errors != 0)
+                    throw new InvalidOperationException(where + "，检测到事件异常或插件报错。");
+            }
+            if (expectedLog != null && !matched)
+                throw new InvalidOperationException("回放期间未收到预期插件日志 · " + expectedLog);
+            Console.WriteLine($"已派发 {sequence.GetArrayLength()} 个事件。");
         }
 
         internal void Exercise()

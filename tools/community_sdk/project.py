@@ -36,10 +36,11 @@ def pairs(items):
     return result
 
 
-def segment(part):
-    require(part and not part.startswith((".", " ")) and not part.endswith((".", " "))
+def segment(part, *, host_entry=False):
+    # Existing sidecars follow IsSafeRelativePath. New packages have stricter names.
+    require(part and not part.endswith((".", " "))
             and not DEVICE.fullmatch(part.split(".")[0].rstrip())
-            and part.lower() != "__macosx"
+            and (host_entry or (not part.startswith((".", " ")) and part.lower() != "__macosx"))
             and not re.search(r'[\\/:<>|?*"\x00-\x1f\x7f-\x9f]', part), f"不支持的目录或文件名 {part!r}")
 
 
@@ -101,12 +102,75 @@ def plain(path):
     return info
 
 
+class ReplayAssetError(ValueError):
+    code = "replay_asset"
+    hint = "发行资源中发现疑似对局回放，可能包含账号或观战码。请将回放移到项目根目录的 fixtures/ 或工程外，再重新检查。"
+
+    def __init__(self):
+        # Report filenames can contain the replay ID. Keep them out of shared diagnostics.
+        super().__init__(self.hint)
+
+
+def _is_replay_report(report):
+    if not isinstance(report, dict) or not isinstance(report.get("meta"), dict):
+        return False
+    meta = report["meta"]
+    players = report.get("players")
+    if "replayId" in report and ("watchCode" in meta or isinstance(players, list)):
+        return True  # A summary can still contain private player data without detailed steps.
+    steps = report.get("steps")
+    if not isinstance(steps, list):
+        return False
+    if "replayId" in report or "watchCode" in meta:
+        return True
+    if isinstance(players, list) and any(isinstance(p, dict) and ("nick" in p or "pid" in p) for p in players):
+        return True
+    return any(isinstance(s, dict) and ("actorPid" in s or "targetPid" in s or
+                                       ("modeId" in meta and "kind" in s and "round" in s))
+               for s in steps)
+
+
+def check_resource(name: str, data: bytes):
+    """Keep local analysis exports out of simulator assets, deployment and publication."""
+    if Path(name).suffix.lower() == ".rep":
+        raise ReplayAssetError()
+    # Inspect the contents even when the user has renamed the original export.
+    # Require replay markers, so ordinary config files can use meta and steps.
+    # Windows editors may have saved a copy in UTF-16. The normalizer is
+    # only a fast probe for ASCII keys. The parser sees the original bytes.
+    probe = data.replace(b"\0", b"") if data.startswith((b"\xff\xfe", b"\xfe\xff")) else data
+    if not re.match(rb"(?:\xef\xbb\xbf|\xff\xfe|\xfe\xff)?\s*\{", probe):
+        return
+    if b'"meta"' not in probe or (b'"steps"' not in probe and b'"replayId"' not in probe):
+        return
+    private = any(key in probe for key in (b'"replayId"', b'"watchCode"', b'"actorPid"', b'"targetPid"'))
+    roster = b'"players"' in probe and (b'"nick"' in probe or b'"pid"' in probe)
+    if not (private or roster or b'"modeId"' in probe):
+        return
+    # Apply the same complexity budget as the viewer before allocating nested objects.
+    if len(data) > 16 * MIB or sum(data.count(c) for c in (b"{", b"[", b",")) > 1_000_000:
+        if private or roster:
+            raise ReplayAssetError()
+        return
+    try:
+        document = json.loads(data)
+    except (ValueError, RecursionError):
+        # A truncated export is still private. Do not echo its contents.
+        if private or roster:
+            raise ReplayAssetError() from None
+        return
+    if _is_replay_report(document) or _is_replay_report(document.get("report")):
+        raise ReplayAssetError()
+
+
 def asset(name):
     parts = name.split("/")
     require(3 <= len(parts) <= 4 and parts[1] == "assets", f"资源只允许放在 assets 或其一级子目录下 {name}")
     for part in parts:
         segment(part)
     require(len(name.encode("utf-8")) <= 200, f"资源路径超过 200 字节 {name}")
+    if Path(name).suffix.lower() == ".rep":
+        raise ReplayAssetError()
     require(Path(name).suffix[1:].lower() in ASSETS, f"工坊不支持该资源格式 {name}")
 
 
@@ -143,7 +207,9 @@ def inputs(project):
                 total += info.st_size
                 require(len(resources) + 3 <= MAX_FILES and info.st_size <= 48 * MIB and total <= MAX_TOTAL,
                         "资源文件过多或超过游戏内解包上限")
-                resources[rel] = item.read_bytes()
+                data = item.read_bytes()
+                check_resource(rel, data)
+                resources[rel] = data
             else:
                 require(item.suffix.lower() == ".cs", f"src 内只放 C# 文件，素材请放 assets/，发现 {rel}")
                 sources.append(item)
@@ -153,6 +219,8 @@ def inputs(project):
 
 
 def write_package(dest, m, dll, resources):
+    for name, data in resources.items():
+        check_resource(name, data)
     packed = dict(m, assembly=assembly(m), file=assembly(m) + ".dll", sha256=sha(dll))
     files = {packed["file"]: dll, "plugin.json": json.dumps(packed, ensure_ascii=False, indent=2, sort_keys=True).encode()}
     files.update(resources)
@@ -194,7 +262,8 @@ def inspect_package(path):
         for i in entries:
             if i.filename not in (target, config):
                 asset(i.filename)
+                check_resource(i.filename, z.read(i))
         dll = z.read(target)
         require(dll.startswith(b"MZ") and sha(dll) == m["sha256"], "DLL 文件头或 SHA-256 与清单不符")
-        require(z.testzip() is None, "ZIP 的文件校验失败，请重新打包")
+        # Each entry was fully read above and zipfile verified its CRC on read.
         return m, dll

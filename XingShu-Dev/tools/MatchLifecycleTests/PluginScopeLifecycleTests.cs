@@ -279,6 +279,100 @@ public static class PluginScopeLifecycleTests
             pages[2].Id == "scope-test" && pages[3].Id == "shared", "external page order precedes id, category does not regroup");
     }
 
+    private static void VerifyEventDiagnostics(ScopeProbe current)
+    {
+        string prefix = "[XingShuPluginEngine] [plugin=scope-test version=" + current.Number;
+        var logs = XingShuRuntimeHost.Diagnostics;
+        Check(logs.Exists(x => x.StartsWith(prefix + " event=activated] ")), "activation includes instance version");
+        int before = current.TailCalls;
+        ScopeProbe.InRound = () => throw new Exception("bad callback\nsecond line");
+        try
+        {
+            XingShuPluginEngine.Events.RaiseRoundStarted(1);
+            XingShuPluginEngine.Events.RaiseRoundStarted(2);
+        }
+        finally { ScopeProbe.InRound = null; }
+        Check(current.TailCalls == before + 2, "failing handler keeps other callbacks alive");
+        var errors = logs.FindAll(x => x.StartsWith(prefix + " event=callback] RoundStarted："));
+        Check(errors.Count == 1 && errors[0].Contains("bad callback second line"),
+            "callback diagnostics identify the plugin, bound duplicates and stay on one line");
+        const string quote = "quoted log\r\n[2026-01-03 04:05:06.789] [XingShuPluginEngine] " +
+            "[plugin=org.other version=1.0.0 event=activated] old\n[XingShu Plugin:org.other] [ERROR] old";
+        current.Context.LogInfo(quote);
+        current.Context.LogWarn(quote);
+        current.Context.LogError(quote);
+        foreach (var line in new[] { logs[logs.Count - 1], Debug.LastWarning, Debug.LastError })
+            Check(line.Contains("quoted log") && line.Contains("[version=" + current.Number + "]")
+                && !line.Contains("\r") && !line.Contains("\n"), "quoted diagnostics stay on one physical line");
+        Check(Debug.LastWarning.Contains(" [WARN] ") && Debug.LastError.Contains(" [ERROR] "),
+            "Unity log messages carry explicit severity");
+    }
+
+    private static void VerifyEntryDiagnostics(string plugins)
+    {
+        string path = Path.Combine(plugins, "org.fixture.v1_1_0");
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "plugin.json"),
+            "{\"id\":\"org.fixture.v1_1_0\",\"file\":\"entry.dll\",\"version\":\"2.0.0\"}");
+        string entry = Path.Combine(path, "entry.dll");
+        File.WriteAllBytes(entry, new byte[] { 1 });
+        Check(!XingShuPluginEngine.HotReloadPlugin(entry, true, out _), "invalid image stays rejected");
+        Check(XingShuRuntimeHost.Diagnostics.FindAll(x =>
+            x.Contains("[plugin=org.fixture.v1_1_0 version=2.0.0 event=failed] 读取 DLL 失败")).Count == 1,
+            "entry read failure is logged exactly once under the manifest ID");
+    }
+
+    private static void VerifyUpdateDiagnostics(string plugins, string source)
+    {
+        const string folder = "org.fixture.folder";
+        const string failed = "[plugin=org.fixture.declared version=2.0.0 event=failed] ";
+        string target = Path.Combine(plugins, folder);
+        string journal = Path.Combine(plugins, ".xingshu-transactions", folder);
+        string activating = Path.Combine(journal, "activating");
+        string pending = Path.Combine(journal, "pending");
+        var logs = XingShuRuntimeHost.Diagnostics;
+        string Install()
+        {
+            string entry = Stage(plugins, folder, source, "Deferred.dll", true);
+            File.WriteAllText(Path.Combine(target, "plugin.json"),
+                "{\"id\":\"org.fixture.declared\",\"version\":\"2.0.0\"}");
+            return entry;
+        }
+
+        string dll = Install();
+        File.WriteAllText(activating, "");
+        Check(!XingShuPluginEngine.HotReloadPlugin(dll, true, out _) && File.Exists(pending) && File.Exists(dll),
+            "failed Begin leaves the pending transaction untouched");
+        Check(logs.FindAll(x => x.Contains(failed + "开始插件更新失败")).Count == 1, "Begin failure has identity");
+        File.Delete(activating);
+        File.WriteAllText(dll, "changed");
+        Check(!XingShuPluginEngine.HotReloadPlugin(dll, true, out _) && !Directory.Exists(target),
+            "bad pending digest rolls back");
+        Check(logs.FindAll(x => x.Contains(failed + "待激活入口校验失败")).Count == 1,
+            "pending verification failure uses the candidate identity before rollback");
+
+        dll = Install();
+        Action blockDefer = () => { if (File.Exists(activating)) File.WriteAllText(pending, ""); };
+        XingShuPluginEngine.PluginsChanged += blockDefer;
+        try { Check(!XingShuPluginEngine.HotReloadPlugin(dll, true, out _), "defer marker failure"); }
+        finally { XingShuPluginEngine.PluginsChanged -= blockDefer; }
+        Check(logs.FindAll(x => x.Contains(failed + "延后插件更新失败")).Count == 1 &&
+            !logs.Exists(x => x.Contains("[plugin=org.fixture.declared version=2.0.0 event=pending]")),
+            "failed Defer never advertises a pending restart");
+
+        File.Delete(Install());
+        PluginInstallTransaction.Recover(plugins, logs.Add);
+        Check(!Directory.Exists(target) && logs.FindAll(x => x.Contains(failed + "已撤回")).Count == 1,
+            "startup recovery reports missing entry before discarding candidate metadata");
+        Directory.CreateDirectory(target);
+        Directory.CreateDirectory(journal);
+        File.WriteAllText(Path.Combine(journal, "first"), "");
+        File.WriteAllText(pending, "");
+        PluginInstallTransaction.Recover(plugins, logs.Add);
+        Check(logs.Exists(x => x.Contains("[plugin=? version=? event=failed] 已撤回")),
+            "missing metadata never uses the directory name as an identity");
+    }
+
     public static void Main(string[] args)
     {
         string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "run-" + Guid.NewGuid().ToString("N"));
@@ -300,6 +394,7 @@ public static class PluginScopeLifecycleTests
             Check(XingShuPluginEngine.HotReloadPlugin(dll, true, out string message), message);
             ScopeProbe current = ScopeProbe.Last;
             AssertAlive(current);
+            VerifyEventDiagnostics(current);
             XingShuConfigService.SetInt("XINGSHU_EXT_scope-test_legacy", 99);
             Check(current.Context.Config.GetInt("legacy") == 73, "legacy value copied into new namespace");
 
@@ -388,6 +483,8 @@ public static class PluginScopeLifecycleTests
             AssertEmpty();
             VerifyCrossScopeEvents(dll);
             VerifyInstallTransitions(plugins, args);
+            VerifyEntryDiagnostics(plugins);
+            VerifyUpdateDiagnostics(plugins, args[1]);
             Console.WriteLine("Plugin lifecycle: " + _checks + " checks passed");
         }
         finally
