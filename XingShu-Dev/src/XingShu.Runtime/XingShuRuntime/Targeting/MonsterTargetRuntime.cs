@@ -391,6 +391,17 @@ namespace XingShuRuntime.Targeting
             _nextTick = 0.0;
         }
 
+        private static readonly HashSet<int> UntargetableBuffIds = new HashSet<int>
+        {
+            20000,    // 无敌
+            1030101,  // 铁壁（无法被挑战）
+            1030201,  // 遮蔽气息（无法被挑战）
+            1270202,  // 隐匿（无法被挑战）
+            10331101, // 深度改造（无法被攻击或选中）
+        };
+        private const int BuffIdTaunt = 10011;          // 嘲讽
+        private const int BuffIdProblemStudent = 2101001; // 问题学生
+
         private void ObserveAttack()
         {
             if (!_enabled || !HandCardDisplayManager.IsPVEMode()) return;
@@ -404,7 +415,108 @@ namespace XingShuRuntime.Targeting
             if (fight == null || fight.isEnd || fight.attackerInfo == null || fight.attackerInfo.PlayerId != turn) return;
             foreach (var monster in logic.battle.PlayerDatas)
                 if (monster?.player != null && monster.player.Id == turn && monster.characterType == CharacterType.Monster)
-                { _attack.ObserveAttack(turn); break; }
+                {
+                    int attackNode = monster.CharacterInst?.standLand != null ? monster.CharacterInst.standLand.Id : monster.player.NodeId;
+                    _attack.ObserveAttack(turn, attackNode);
+                    break;
+                }
+        }
+
+        private static List<CandidatePlayer> EnrichLivePlayers(IReadOnlyList<CandidatePlayer> basePlayers, IList<BattlePlayerData> data)
+        {
+            var enriched = new List<CandidatePlayer>(basePlayers != null ? basePlayers.Count : 0);
+            if (basePlayers == null || data == null) return enriched;
+
+            var byId = new Dictionary<long, BattlePlayerData>();
+            for (int i = 0; i < data.Count; i++)
+            {
+                var bpd = data[i];
+                if (bpd?.player != null && bpd.characterType == CharacterType.Hero)
+                {
+                    byId[bpd.player.Id] = bpd;
+                }
+            }
+
+            for (int i = 0; i < basePlayers.Count; i++)
+            {
+                var cp = basePlayers[i];
+                BattlePlayerData bpd;
+                if (byId.TryGetValue(cp.PlayerId, out bpd) && bpd.player != null)
+                {
+                    var hero = bpd.player.Hero;
+                    if (hero != null)
+                    {
+                        cp.CrimeNum = hero.CrimeNum;
+                        if (hero.NotSelect || hero.ReviveRoundNum > 0)
+                        {
+                            cp.IsUntargetable = true;
+                        }
+                    }
+
+                    var buffDict = bpd.buffContainer?._buffDict;
+                    if (buffDict != null && buffDict.Count > 0)
+                    {
+                        foreach (var kv in buffDict)
+                        {
+                            var buff = kv.Value;
+                            if (buff == null) continue;
+                            int bid = buff.BuffId;
+                            if (bid == BuffIdProblemStudent) cp.IsProblemStudent = true;
+                            if (UntargetableBuffIds.Contains(bid)) cp.IsUntargetable = true;
+                        }
+                    }
+                }
+                enriched.Add(cp);
+            }
+
+            return enriched;
+        }
+
+        private static IReadOnlyList<CandidatePlayer> ApplyMonsterTaunt(BattlePlayerData monster, List<CandidatePlayer> enrichedPlayers)
+        {
+            var buffDict = monster?.buffContainer?._buffDict;
+            if (buffDict == null || buffDict.Count == 0 || enrichedPlayers == null || enrichedPlayers.Count == 0)
+            {
+                return enrichedPlayers;
+            }
+
+            HashSet<long> tauntTargets = null;
+            foreach (var kv in buffDict)
+            {
+                var buff = kv.Value;
+                if (buff == null || buff.BuffId != BuffIdTaunt) continue;
+                if (buff.TargetIds != null && buff.TargetIds.Count > 0)
+                {
+                    if (tauntTargets == null) tauntTargets = new HashSet<long>();
+                    for (int i = 0; i < buff.TargetIds.Count; i++)
+                    {
+                        if (buff.TargetIds[i] > 0) tauntTargets.Add(buff.TargetIds[i]);
+                    }
+                }
+            }
+
+            if (tauntTargets == null || tauntTargets.Count == 0) return enrichedPlayers;
+
+            var withTaunt = new List<CandidatePlayer>(enrichedPlayers.Count);
+            for (int i = 0; i < enrichedPlayers.Count; i++)
+            {
+                var cp = enrichedPlayers[i];
+                if (tauntTargets.Contains(cp.PlayerId)) cp.IsTauntingMonster = true;
+                withTaunt.Add(cp);
+            }
+            return withTaunt;
+        }
+
+        private static string ColorLabel(BranchColor color)
+        {
+            switch (color)
+            {
+                case BranchColor.Red: return "红";
+                case BranchColor.Yellow: return "黄";
+                case BranchColor.Green: return "绿";
+                case BranchColor.Fourth: return "蓝";
+                default: return "默认";
+            }
         }
 
         private void SyncLiveCharacterMoveState(BattlePlayerData monster, int round, int currentNode, long turnPlayerId, double nowReal)
@@ -497,6 +609,8 @@ namespace XingShuRuntime.Targeting
 
             // Build the shared graph/player snapshot once, not once per monster.
             var snapshot = MonsterTargetContext.ExtractInput();
+            var enrichedPlayers = EnrichLivePlayers(snapshot.Players, data);
+            snapshot.Players = enrichedPlayers;
             _seen.Clear();
             _details.Clear();
             _actionLines.Clear();
@@ -514,10 +628,14 @@ namespace XingShuRuntime.Targeting
                     monster.player.Hero.MonsterType == Hero.Types.MonsterType.PveAllyMonster) continue;
                 var input = snapshot;
                 input.MonsterId = monster.player.Id;
+                input.MonsterHeroId = monster.player.Hero.HeroId;
+                input.BossTargetPlayerId = monster.player.Hero.BossTargetId;
                 input.CurrentNode = monster.CharacterInst?.standLand != null ? monster.CharacterInst.standLand.Id : monster.player.NodeId;
                 input.MonsterNodeKnown = input.CurrentNode >= 0;
                 input.HasAttackedKnown = _attack.HasAttacked(input.MonsterId, room.Round);
                 input.HasAttackedThisTurn = input.HasAttackedKnown;
+                input.AttackedOnCurrentFork = _attack.AttackedOnNode(input.MonsterId, room.Round, input.CurrentNode);
+                input.Players = ApplyMonsterTaunt(monster, enrichedPlayers);
 
                 SyncLiveCharacterMoveState(monster, room.Round, input.CurrentNode, currentTurnPlayer, nowReal);
                 MonsterActionState actionState;
@@ -545,27 +663,52 @@ namespace XingShuRuntime.Targeting
                 string directionSource;
                 var steps = MonsterTargetContext.ExtractForwardSteps(monster, input.GraphEdges, out directionSource);
                 var preview = MonsterTargetPreview.Calculate(input, steps);
+                string aiBadge = !string.IsNullOrEmpty(preview.SpecialAiTag) ? ("[" + preview.SpecialAiTag + "]") : "";
                 string compact;
                 string reason;
-                if (preview.AlreadyAttacked)
-                {
-                    compact = "本回合已攻击 · 继续原路线";
-                    reason = "已观察到本回合主动战斗；本回合不再选择追击目标。";
-                }
-                else if (!preview.IsValid)
+                if (!preview.IsValid)
                 {
                     compact = steps == null ? "索敌：等待箭头同步" : "索敌：等待路径数据";
                     reason = steps == null ? directionSource + "，暂不推测目标。" : "地图连接或玩家位置尚未同步完整，暂不推测目标。";
                 }
+                else if (preview.AlreadyAttacked && preview.Candidates.Count == 0 && !preview.SteeringTargetBeyondBudget.HasValue)
+                {
+                    compact = preview.ResumedOnForkAfterBattle
+                        ? "本回合已战 · 红>黄>绿默认出口"
+                        : "本回合已战 · 沿当前路线前进";
+                    reason = preview.ResumedOnForkAfterBattle
+                        ? "实测规律：在分叉格触发战斗后继续移动，固定按红＞黄＞绿默认出口起步。"
+                        : "本回合已触发过主动战斗；前方10格内无其他可达目标。";
+                }
                 else if (preview.Candidates.Count == 0)
                 {
-                    compact = "10格推演：无候选 · 沿原路线";
-                    reason = "仅沿箭头前进，每步排除来路；先行一格后，剩余9格内没有可达的存活玩家。";
+                    if (preview.SteeringTargetBeyondBudget.HasValue)
+                    {
+                        var steer = preview.SteeringTargetBeyondBudget.Value;
+                        string steerTag = PlayerTag(data, steer.TargetPlayerId, true);
+                        compact = (preview.AlreadyAttacked ? "已战趋向" : "分叉趋向") + aiBadge + " → " + steerTag + " · " + steer.Distance + "格(超10)";
+                        reason = "10格骰程内暂不可达，但经过前方分叉口时怪物仍会朝最近前方目标 " + steerTag + " 转向。";
+                    }
+                    else if (preview.HasRandomNoFrontFork)
+                    {
+                        compact = "10格无目标 · 岔路随机(全员在身后)";
+                        reason = "前方无可见目标（最短路全经来路），实测官服在移动中进入该分叉口会随机选路。";
+                    }
+                    else
+                    {
+                        compact = "10格推演：无目标 · 沿原路线";
+                        reason = "沿怪物当前朝向推演10格，未遇可攻击玩家（隐匿/免战/住院目标已自动过滤）。";
+                    }
                 }
                 else
                 {
                     bool uncertain = preview.HasUncertainTarget;
-                    var text = new StringBuilder(uncertain ? "10格候选 → " : "10格推演 → ");
+                    string prefix;
+                    if (preview.AlreadyAttacked) prefix = uncertain ? "已战移向候选" : "已战移向";
+                    else if (preview.HasSameTargetMultiExitTie && preview.HasSingleTargetGroup) prefix = "同距双路";
+                    else prefix = uncertain ? "10格候选" : "10格推演";
+
+                    var text = new StringBuilder(prefix).Append(aiBadge).Append(" → ");
                     var groups = new Dictionary<int, List<MonsterTargetPrediction>>();
                     foreach (var candidate in preview.Candidates)
                     {
@@ -588,14 +731,35 @@ namespace XingShuRuntime.Targeting
                     if (preview.TargetTileCount == 1 && !preview.AmbiguousFirstStep)
                         text.Append(" · ").Append(preview.Candidates[0].Distance).Append("格");
                     compact = text.ToString();
-                    reason = uncertain ? "仅沿箭头前进；多个箭头出口或同距离先后未确认，保留可能目标。" : "沿箭头前进，不掉头；先选最近目标格，同距按红＞蓝＞绿。该格存活玩家一起受击，本回合不再索敌。最大骰10格，实际骰点可能不足。";
+
+                    if (preview.AlreadyAttacked)
+                    {
+                        reason = preview.ResumedOnForkAfterBattle
+                            ? "本格战后起步固定走红＞黄＞绿默认出口，随后移动途中仍会朝前方最近玩家趋近。"
+                            : "实测规律：在非分叉格战后若仍有剩余步数，经过后续分叉口时怪物仍会朝前方最近玩家转向（本回合通常不再重复发起攻击）。";
+                    }
+                    else if (uncertain)
+                    {
+                        reason = preview.HasRandomNoFrontFork
+                            ? "前方无可见目标（全员在身后），分叉口随机走向不同分支，保留全部可能目标。"
+                            : "存在未决分叉或同目标双路等距随机，保留全部可能目标。";
+                    }
+                    else
+                    {
+                        reason = "全量实测规则：回合初站在分叉口按红＞黄＞绿起步；途中分叉过滤身后玩家，优先最近前方玩家，同距按 1~4 号位顺位决胜。最大骰10格，实际骰点可能不足。";
+                    }
+                    if (preview.HasSameTargetMultiExitTie && preview.HasSingleTargetGroup)
+                        reason += " 该目标存在两条等距前向支路（官服 50/50 随机选路，但最终目标一致）。";
                     if (preview.AmbiguousFirstStep && preview.HasSingleTargetGroup)
                         reason += " 多个箭头出口均指向同一目标格；目标组相同，具体路线及步数仍待确认。";
-                    if (preview.SomeRoutesHaveNoTarget) reason += " 部分出口无可达目标。";
+                    if (preview.SomeRoutesHaveNoTarget) reason += " 部分随机支路 10 格内无可达目标。";
                 }
 
                 var detail = new StringBuilder();
-                detail.Append(monster.player.GetNick()).Append("  ·  地图格 #").Append(input.CurrentNode).Append('\n');
+                detail.Append(monster.player.GetNick()).Append("  ·  地图格 #").Append(input.CurrentNode);
+                if (!string.IsNullOrEmpty(preview.SpecialAiTag))
+                    detail.Append("  ·  特殊AI：").Append(preview.SpecialAiTag);
+                detail.Append('\n');
                 detail.Append("当前箭头：");
                 if (steps == null) detail.Append("等待同步");
                 else for (int i = 0; i < steps.Count; i++)
@@ -611,6 +775,19 @@ namespace XingShuRuntime.Targeting
                 }
                 detail.Append('\n').Append("方向来源：").Append(directionSource).Append('\n');
                 detail.Append(compact).Append('\n').Append(reason);
+                if (preview.ForkDecisions.Count > 0)
+                {
+                    detail.Append("\n分叉推演：");
+                    int shownForks = Math.Min(preview.ForkDecisions.Count, 3);
+                    for (int i = 0; i < shownForks; i++)
+                    {
+                        var fd = preview.ForkDecisions[i];
+                        if (i > 0) detail.Append("；");
+                        detail.Append('#').Append(fd.ForkNodeId).Append("→#").Append(fd.ChosenExitNodeId)
+                            .Append('(').Append(ColorLabel(fd.ChosenColor)).Append(')');
+                        if (!string.IsNullOrEmpty(fd.Note)) detail.Append('[').Append(fd.Note).Append(']');
+                    }
+                }
                 if (preview.Candidates.Count > 0)
                 {
                     detail.Append("\n路径示例：");

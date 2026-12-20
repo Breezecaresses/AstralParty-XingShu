@@ -61,6 +61,7 @@ internal static class PluginEngineIsolationTests
             Check(!LauncherModules.CanLoad("EventMonsterSpawnRuntime"), "EventMonsterSpawnRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("MonsterCooldownRuntime"), "MonsterCooldownRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("MonsterTargetRuntime"), "MonsterTargetRuntime blocked when 0 mods installed");
+            Check(!LauncherModules.CanLoad("MonsterForkArrowRuntime"), "MonsterForkArrowRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("MonsterKillProbability"), "MonsterKillProbability blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("MatchShopPanel"), "MatchShopPanel blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("MatchChipPanel"), "MatchChipPanel blocked when 0 mods installed");
@@ -179,6 +180,7 @@ internal static class PluginEngineIsolationTests
             Check(LauncherModules.CanLoad("MonsterCooldownRuntime"), "Only monster-status loads monster status runtime");
             Check(!LauncherModules.CanLoad("MonsterKillProbability"), "knockback-preview is NOT pulled in by monster-status");
             Check(!LauncherModules.CanLoad("MonsterTargetRuntime"), "monster-route is NOT pulled in by monster-status");
+            Check(!LauncherModules.CanLoad("MonsterForkArrowRuntime"), "monster-fork-arrows is NOT pulled in by monster-status");
             Check(!LauncherModules.CanLoad("EventMonsterSpawnRuntime"), "event-spawn-preview is NOT pulled in by monster-status");
             Check(LauncherModules.CanLoad("PartyDetectorRuntime"), "party-detector loads independently");
             Check(!LauncherModules.CanLoad("CreditGuardRuntime"), "credit-guard is NOT pulled in by party-detector");

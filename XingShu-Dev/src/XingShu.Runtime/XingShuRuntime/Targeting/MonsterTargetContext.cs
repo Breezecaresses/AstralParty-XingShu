@@ -148,7 +148,9 @@ namespace XingShuRuntime.Targeting
                     }
                     input.GraphEdges = edges;
                     input.GraphKnown = edges.Count > 0;
-                    input.BranchPriorities = MonsterBranchProfiles.Match(edges);
+                    string _sceneName, _displayName;
+                    bool _usedFallback;
+                    input.BranchPriorities = MonsterBranchProfiles.ResolveForLiveBoard(edges, out _sceneName, out _displayName, out _usedFallback);
                 }
 
                 // 2. 只读提取对局玩家与怪物状态

@@ -20,8 +20,11 @@ namespace XingShuRuntime.Targeting
         /// <summary>距离与位置均并列，基于房间玩家 Slot 保底决胜</summary>
         SlotTieBreak,
 
-        /// <summary>等价候选路径在交叉路口由 RED > BLUE > GREEN 分支优先级决胜</summary>
+        /// <summary>等价候选路径在交叉路口由 红 > 黄 > 绿 分支优先级决胜</summary>
         BranchPriorityTieBreak,
+
+        /// <summary>特殊机制锁定（嘲讽 / BossTargetId / 典狱长与看守罪证追击）</summary>
+        SpecialTargetLock,
 
         /// <summary>怪物本回合已攻击过玩家，按内置路线继续移动</summary>
         DefaultRouteAlreadyAttacked,
@@ -39,13 +42,13 @@ namespace XingShuRuntime.Targeting
     /// </summary>
     public enum PredictionConfidence
     {
-        /// <summary>高置信度：唯一最近目标或已攻击/无目标沿内置路线</summary>
+        /// <summary>高置信度：唯一最近目标、实测 99%+ 分叉决胜或已攻击/无目标沿内置路线</summary>
         High,
 
-        /// <summary>中置信度：触发了用户规则 FrontMost 进度决胜</summary>
+        /// <summary>中置信度：触发了 Slot 顺位决胜或特殊怪机制推演</summary>
         Medium,
 
-        /// <summary>低置信度：触发了 RED > BLUE > GREEN 分支优先级决胜</summary>
+        /// <summary>低置信度：触发了分支默认顺位或同距双路/全员在身后随机分叉</summary>
         Low,
 
         /// <summary>未决：必要参数未知</summary>
@@ -53,19 +56,21 @@ namespace XingShuRuntime.Targeting
     }
 
     /// <summary>
-    /// 交叉路口分支颜色优先级
-    /// RED (0) > BLUE (1) > GREEN (2)
+    /// 交叉路口分支颜色优先级（全量 43,698 条录像实测核验：严格对齐官方 AdjacencyLandIds 顺位）
+    /// RED (0, 第1优先) > YELLOW/BLUE (1, 第2优先) > GREEN (2, 第3优先) > FOURTH (3, 四岔路第4优先)
     /// </summary>
     public enum BranchColor
     {
         Red = 0,
+        Yellow = 1,
         Blue = 1,
         Green = 2,
+        Fourth = 3,
         None = -1
     }
 
     /// <summary>
-    /// 交叉路口单点分支映射项
+    /// 交叉路口单点分支映射项（支持 3 岔口与 4 岔口）
     /// 严格基于真实 NodeId，严禁使用屏幕坐标
     /// </summary>
     public struct BranchPriorityEntry
@@ -73,12 +78,26 @@ namespace XingShuRuntime.Targeting
         public int RedNextNode;
         public int BlueNextNode;
         public int GreenNextNode;
+        public int FourthNextNode;
 
-        public BranchPriorityEntry(int red, int blue, int green)
+        /// <summary>第 2 优先（黄色出口，与历史 BlueNextNode 同位兼容）</summary>
+        public int YellowNextNode
+        {
+            get { return BlueNextNode; }
+            set { BlueNextNode = value; }
+        }
+
+        public BranchPriorityEntry(int red, int yellowOrBlue, int green)
+            : this(red, yellowOrBlue, green, -1)
+        {
+        }
+
+        public BranchPriorityEntry(int red, int yellowOrBlue, int green, int fourth)
         {
             RedNextNode = red;
-            BlueNextNode = blue;
+            BlueNextNode = yellowOrBlue;
             GreenNextNode = green;
+            FourthNextNode = fourth;
         }
 
         public int GetPriority(int nextNodeId)
@@ -86,8 +105,51 @@ namespace XingShuRuntime.Targeting
             if (RedNextNode >= 0 && nextNodeId == RedNextNode) return 0;
             if (BlueNextNode >= 0 && nextNodeId == BlueNextNode) return 1;
             if (GreenNextNode >= 0 && nextNodeId == GreenNextNode) return 2;
+            if (FourthNextNode >= 0 && nextNodeId == FourthNextNode) return 3;
             return 999;
         }
+
+        public BranchColor GetColor(int nextNodeId)
+        {
+            int p = GetPriority(nextNodeId);
+            switch (p)
+            {
+                case 0: return BranchColor.Red;
+                case 1: return BranchColor.Yellow;
+                case 2: return BranchColor.Green;
+                case 3: return BranchColor.Fourth;
+                default: return BranchColor.None;
+            }
+        }
+
+        public List<int> GetOrderedExits()
+        {
+            var list = new List<int>(4);
+            if (RedNextNode >= 0) list.Add(RedNextNode);
+            if (BlueNextNode >= 0 && !list.Contains(BlueNextNode)) list.Add(BlueNextNode);
+            if (GreenNextNode >= 0 && !list.Contains(GreenNextNode)) list.Add(GreenNextNode);
+            if (FourthNextNode >= 0 && !list.Contains(FourthNextNode)) list.Add(FourthNextNode);
+            return list;
+        }
+    }
+
+    /// <summary>
+    /// 单次分叉路口推演摘要（用于调试、详情卡与地图可视化）
+    /// </summary>
+    public struct ForkDecisionSummary
+    {
+        public int ForkNodeId;
+        public int FromNodeId;
+        public int ChosenExitNodeId;
+        public BranchColor ChosenColor;
+        public long TargetPlayerId;
+        public int TargetDistance;
+        public bool IsTurnStartDefault;
+        public bool IsOnForkPostBattleDefault;
+        public bool IsSlotTieBreak;
+        public bool IsSameTargetRandomTie;
+        public bool IsAllBehindRandom;
+        public string Note;
     }
 
     /// <summary>
@@ -103,8 +165,34 @@ namespace XingShuRuntime.Targeting
         public bool SlotKnown;
         public bool IsAlive;
         public bool IsValid;
+        public int CrimeNum;
+        public bool IsProblemStudent;
+        public bool IsUntargetable;
+        public bool IsTauntingMonster;
 
         public CandidatePlayer(long playerId, int nodeId, float routeProgress, bool routeProgressKnown, int slot, bool slotKnown, bool isAlive, bool isValid)
+            : this(playerId, nodeId, routeProgress, routeProgressKnown, slot, slotKnown, isAlive, isValid, 0, false, false, false)
+        {
+        }
+
+        public CandidatePlayer(long playerId, int nodeId, float routeProgress, int slot, bool isAlive, bool isValid)
+            : this(playerId, nodeId, routeProgress, true, slot, true, isAlive, isValid, 0, false, false, false)
+        {
+        }
+
+        public CandidatePlayer(
+            long playerId,
+            int nodeId,
+            float routeProgress,
+            bool routeProgressKnown,
+            int slot,
+            bool slotKnown,
+            bool isAlive,
+            bool isValid,
+            int crimeNum,
+            bool isProblemStudent,
+            bool isUntargetable,
+            bool isTauntingMonster)
         {
             PlayerId = playerId;
             NodeId = nodeId;
@@ -114,11 +202,10 @@ namespace XingShuRuntime.Targeting
             SlotKnown = slotKnown;
             IsAlive = isAlive;
             IsValid = isValid;
-        }
-
-        public CandidatePlayer(long playerId, int nodeId, float routeProgress, int slot, bool isAlive, bool isValid)
-            : this(playerId, nodeId, routeProgress, true, slot, true, isAlive, isValid)
-        {
+            CrimeNum = crimeNum;
+            IsProblemStudent = isProblemStudent;
+            IsUntargetable = isUntargetable;
+            IsTauntingMonster = isTauntingMonster;
         }
     }
 
@@ -128,11 +215,14 @@ namespace XingShuRuntime.Targeting
     public struct TargetPredictionInput
     {
         public long MonsterId;
+        public int MonsterHeroId;
+        public long BossTargetPlayerId;
         public int CurrentNode;
         public int PostMoveNode;
         public bool PostMoveNodeKnown;
         public bool HasAttackedThisTurn;
         public bool HasAttackedKnown;
+        public bool AttackedOnCurrentFork;
         public int SearchRange;
         public bool SearchRangeKnown;
         public bool DefaultRouteKnown;

@@ -893,4 +893,28 @@ internal static class XingShuConfigKeys
 	internal const bool PartyDetectorShowSoloTagDefault = false;
 	internal const string PartyDetectorCloudEnabled = "XINGSHU_PARTY_CLOUD_ENABLED";
 	internal const bool PartyDetectorCloudEnabledDefault = true;
+
+	// 分叉路口走向箭头独立模块（monster-fork-arrows：地图红黄绿分叉优先级箭头）
+	internal const string MonsterForkArrowsEnabled = "XINGSHU_FORK_ARROWS_ENABLED";
+	internal const bool MonsterForkArrowsEnabledDefault = true;
+	internal const string MonsterForkArrowsPveOnly = "XINGSHU_FORK_ARROWS_PVE_ONLY";
+	internal const bool MonsterForkArrowsPveOnlyDefault = true;
+	internal const string MonsterForkArrowsShowRankNumber = "XINGSHU_FORK_ARROWS_SHOW_RANK";
+	internal const bool MonsterForkArrowsShowRankNumberDefault = true;
+	internal const string MonsterForkArrowsShowToggle = "XINGSHU_FORK_ARROWS_SHOW_TOGGLE";
+	internal const bool MonsterForkArrowsShowToggleDefault = true;
+	internal const string MonsterForkArrowsUiLocked = "XINGSHU_FORK_ARROWS_UI_LOCKED";
+	internal const bool MonsterForkArrowsUiLockedDefault = false;
+	internal const string MonsterForkArrowsScale = "XINGSHU_FORK_ARROWS_SCALE";
+	internal const float MonsterForkArrowsScaleDefault = 1.0f;
+	internal const float MonsterForkArrowsScaleMin = 0.60f;
+	internal const float MonsterForkArrowsScaleMax = 1.80f;
+	internal const string MonsterForkArrowsAlpha = "XINGSHU_FORK_ARROWS_ALPHA";
+	internal const float MonsterForkArrowsAlphaDefault = 0.92f;
+	internal const float MonsterForkArrowsAlphaMin = 0.35f;
+	internal const float MonsterForkArrowsAlphaMax = 1.00f;
+	internal const string MonsterForkArrowsToggleX = "XINGSHU_FORK_ARROWS_TOGGLE_X";
+	internal const float MonsterForkArrowsToggleXDefault = 0.80f;
+	internal const string MonsterForkArrowsToggleY = "XINGSHU_FORK_ARROWS_TOGGLE_Y";
+	internal const float MonsterForkArrowsToggleYDefault = 0.165f;
 }

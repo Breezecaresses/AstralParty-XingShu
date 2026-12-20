@@ -41,6 +41,7 @@ MODULE_GROUP_BY_ID = {
     "combat-card-points": "战术推演",
     "knockback-preview": "战术推演",
     "monster-route": "战术推演",
+    "monster-fork-arrows": "战术推演",
     "monster-status": "战术推演",
     "event-spawn-preview": "战术推演",
     "select-map-name": "战术推演",

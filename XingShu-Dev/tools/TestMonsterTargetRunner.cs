@@ -766,8 +766,12 @@ namespace XingShu.Tests
             AssertCheck("Case 27: 未映射岔路保留不同目标", branches.IsValid && branches.AmbiguousFirstStep && branches.Candidates.Count == 2, "fork was guessed");
 
             input.GraphEdges = new Dictionary<int, List<int>> { { 1, new List<int> { 2 } }, { 2, new List<int> { 4, 5 } }, { 4, new List<int>() }, { 5, new List<int>() } };
+            var slotBrokenTie = MonsterTargetPreview.Calculate(input, new[] { 2 });
+            AssertCheck("Case 28a: 同距离异玩家按1~4号位顺位决胜（全量录像实测）", !slotBrokenTie.TiedTargets && slotBrokenTie.Candidates.Count == 1 && slotBrokenTie.Candidates[0].TargetPlayerId == 1001L && slotBrokenTie.Candidates[0].Reason == PredictionReason.SlotTieBreak, "slot tie-break did not select Slot 0");
+
+            input.Players = new[] { new CandidatePlayer(1001L, 4, 0f, false, -1, false, true, true), new CandidatePlayer(1002L, 5, 0f, false, -1, false, true, true) };
             var tied = MonsterTargetPreview.Calculate(input, new[] { 2 });
-            AssertCheck("Case 28: 同距离且位置靠前未知，保留双方", tied.TiedTargets && tied.Candidates.Count == 2 && tied.Candidates.TrueForAll(p => p.Confidence == PredictionConfidence.Unresolved), "tie collapsed");
+            AssertCheck("Case 28b: 同距离且顺位与分支映射均未知，保留双方", tied.TiedTargets && tied.Candidates.Count == 2 && tied.Candidates.TrueForAll(p => p.Confidence == PredictionConfidence.Unresolved), "tie collapsed");
 
             input.Players = new[] { new CandidatePlayer(1001L, 4, 0f, false, 0, true, false, true), new CandidatePlayer(1002L, 5, 0f, false, 1, true, true, true) };
             var dead = MonsterTargetPreview.Calculate(input, new[] { 2 });
@@ -815,8 +819,11 @@ namespace XingShu.Tests
             AssertCheck("最近格优先于更远红色路线", near.Candidates.Count == 1 && near.Candidates[0].TargetPlayerId == 1002, "colour overrode distance");
             input.BranchPriorities = new Dictionary<int,BranchPriorityEntry> { {1,new BranchPriorityEntry(0,3,2)} };
             input.Players = new[] { new CandidatePlayer(1001L,2,0,false,0,true,true,true),new CandidatePlayer(1002L,3,0,false,1,true,true,true) };
-            var blue = MonsterTargetPreview.Calculate(input,new[]{1});
-            AssertCheck("红色为来路时不掉头，蓝优先于绿", blue.Candidates.Count == 1 && blue.Candidates[0].TargetPlayerId == 1002, "incoming red used");
+            var slotBeatsBranch = MonsterTargetPreview.Calculate(input,new[]{1});
+            AssertCheck("同距异玩家顺位优先于分支颜色（Slot 0胜黄路Slot 1）", slotBeatsBranch.Candidates.Count == 1 && slotBeatsBranch.Candidates[0].TargetPlayerId == 1001, "slot did not beat branch color");
+            input.Players = new[] { new CandidatePlayer(1001L,2,0,false,-1,false,true,true),new CandidatePlayer(1002L,3,0,false,-1,false,true,true) };
+            var yellowOverGreen = MonsterTargetPreview.Calculate(input,new[]{1});
+            AssertCheck("红色为来路时不掉头，顺位未知时黄优先于绿", yellowOverGreen.Candidates.Count == 1 && yellowOverGreen.Candidates[0].TargetPlayerId == 1002, "incoming red used or yellow lost to green");
             var priorities = new Dictionary<int,BranchPriorityEntry> { {1,new BranchPriorityEntry(2,3,4)}, {2,new BranchPriorityEntry(5,6,7)} };
             AssertCheck("嵌套岔路比较真正分叉处", MonsterTargetMath.ComparePaths(new[]{0,1,2,5},new[]{0,1,2,6},priorities)<0 && MonsterTargetMath.ComparePaths(new[]{0,1,2,7},new[]{0,1,3,8},priorities)<0, "nested route priorities flattened");
 
@@ -882,6 +889,278 @@ namespace XingShu.Tests
                 AssertCheck("场景"+scene+"结构变动停用旧顺位",MonsterBranchProfiles.Match(graphFixture).Count==0,"changed map accepted");
             }
             AssertCheck("参考地图共46个岔路",forkCount==46,"fork coverage mismatch");
+            RunEmpiricalServerRuleTests();
+        }
+
+        private static void RunEmpiricalServerRuleTests()
+        {
+            // 1. Verify corrected Map_010 forks (#6: 5>7>38, #14: 13>29>15) and Map_013 forks (#9: 8>47>11, #28: 33>27>30)
+            var g10 = LoadFixture("scene_10.txt");
+            var p10 = MonsterBranchProfiles.Match(g10);
+            AssertCheck("Case 42: Map_010 #6 实测修正红>黄>绿 = 5>7>38",
+                p10[6].RedNextNode == 5 && p10[6].YellowNextNode == 7 && p10[6].GreenNextNode == 38, "Map_010 #6 mismatch");
+            AssertCheck("Case 43: Map_010 #14 实测修正红>黄>绿 = 13>29>15",
+                p10[14].RedNextNode == 13 && p10[14].YellowNextNode == 29 && p10[14].GreenNextNode == 15, "Map_010 #14 mismatch");
+
+            var g13 = LoadFixture("scene_13.txt");
+            var p13 = MonsterBranchProfiles.Match(g13);
+            AssertCheck("Case 44: Map_013 #9/#28 实测修正顺位",
+                p13[9].RedNextNode == 8 && p13[9].YellowNextNode == 47 && p13[9].GreenNextNode == 11 &&
+                p13[28].RedNextNode == 33 && p13[28].YellowNextNode == 27 && p13[28].GreenNextNode == 30, "Map_013 mismatch");
+
+            // 2. Live-board fallback on unseen map graph uses AdjacencyLandIds order (Red > Yellow > Green > Fourth)
+            var unseen = new Dictionary<int, List<int>>
+            {
+                { 1, new List<int> { 2, 3, 4, 5 } },
+                { 2, new List<int> { 1 } }, { 3, new List<int> { 1 } }, { 4, new List<int> { 1 } }, { 5, new List<int> { 1 } }
+            };
+            string scName, dispName; bool usedFb;
+            var liveProf = MonsterBranchProfiles.ResolveForLiveBoard(unseen, out scName, out dispName, out usedFb);
+            AssertCheck("Case 45: 未知新图动态回落实时邻接顺位（含4岔口）",
+                usedFb && liveProf.Count == 1 && liveProf[1].RedNextNode == 2 && liveProf[1].YellowNextNode == 3 &&
+                liveProf[1].GreenNextNode == 4 && liveProf[1].FourthNextNode == 5, "live adjacency fallback failed");
+
+            // 3. Undirected Behind Filter on loop map:
+            // Loop 0-1-2-3-4-5-6-7-0 with shortcut fork at 2 -> {1, 3, 8}, 8 -> {2, 6}.
+            // Monster walks 1 -> 2. Player A at 0 (behind via 1 at undir dist=2, forward via 3->4->5->6->7->0 dist=6).
+            // Player B at 4 (in front via 3 at dist=2). Even if Player A were closer forward via 8 than B, A is BEHIND so ignored!
+            var loopGraph = new Dictionary<int, List<int>>
+            {
+                { 0, new List<int> { 7, 1 } },
+                { 1, new List<int> { 0, 2 } },
+                { 2, new List<int> { 1, 3, 8 } },
+                { 3, new List<int> { 2, 4 } },
+                { 4, new List<int> { 3, 5 } },
+                { 5, new List<int> { 4, 6 } },
+                { 6, new List<int> { 5, 7, 8 } },
+                { 7, new List<int> { 6, 0 } },
+                { 8, new List<int> { 2, 6 } }
+            };
+            // Player A at node 0 (undir dist from fork 2 is 2 via `1` = BEHIND! Forward via 8->6->7->0 is 4).
+            // Player B at node 5 (undir dist from fork 2 is 3 via `3->4->5` or `8->6->5`, wait make B at 4 so via `3->4` dist=2 vs `8->6->5->4` dist=4 -> uniquely in front via `3`!)
+            // Better: make Player A at 0 (behind via 1, dist=2; forward via 8->6->7->0 = 4) and Player B at 4 (in front via 3, dist=2; wait let's put B on a branch of 3 at dist 5 so forward to A=4 < B=5!)
+            var behindGraph = new Dictionary<int, List<int>>
+            {
+                { 0, new List<int> { 7, 1 } },
+                { 1, new List<int> { 0, 2 } },
+                { 2, new List<int> { 1, 3, 8 } },
+                { 3, new List<int> { 2, 4 } },
+                { 4, new List<int> { 3, 5 } },
+                { 5, new List<int> { 4, 9 } },
+                { 9, new List<int> { 5, 10 } },
+                { 10, new List<int> { 9, 11 } },
+                { 11, new List<int> { 10 } },
+                { 8, new List<int> { 2, 7 } },
+                { 7, new List<int> { 8, 0 } }
+            };
+            // From fork 2 entered from 1:
+            //   - Player A at node 0: undir shortest path = 2->1->0 (dist 2, STRICTLY behind `1`!), forward via 8->7->0 = 3!
+            //   - Player B at node 10: undir shortest path = 2->3->4->5->9->10 (dist 5, IN FRONT via `3`!)
+            // Old forward BFS picked A via `8` (3 < 5); REAL SERVER ignores behind A and chases B via `3`!
+            var behindDecision = MonsterTargetMath.ResolveMidMoveForkDecision(
+                behindGraph,
+                new Dictionary<int, BranchPriorityEntry> { { 2, new BranchPriorityEntry(1, 8, 3) } },
+                2, 1,
+                new[]
+                {
+                    new CandidatePlayer(101L, 0, 0f, false, 0, true, true, true),  // Behind!
+                    new CandidatePlayer(102L, 10, 0f, false, 1, true, true, true)  // In front via 3!
+                });
+            AssertCheck("Case 46: 无向身后过滤（忽略来路方向更近的玩家，追击前方目标）",
+                behindDecision.ChosenExits.Count == 1 && behindDecision.ChosenExits[0] == 3 && behindDecision.TargetPlayerId == 102L,
+                "behind player was chased via loop instead of in-front player");
+
+            // 4. All players behind -> mid-move fork flagged as IsAllBehindRandom (50/50)
+            var allBehindDecision = MonsterTargetMath.ResolveMidMoveForkDecision(
+                behindGraph,
+                new Dictionary<int, BranchPriorityEntry> { { 2, new BranchPriorityEntry(1, 8, 3) } },
+                2, 1,
+                new[] { new CandidatePlayer(101L, 0, 0f, false, 0, true, true, true) });
+            AssertCheck("Case 47: 全员在身后时途中分叉标记为随机选路",
+                allBehindDecision.IsAllBehindRandom && allBehindDecision.ChosenExits.Count == 2 && allBehindDecision.ChosenExits[0] == 8,
+                "all-behind random flag missing");
+
+            // 5. Same player reachable equally via 2 forward exits -> IsSameTargetRandomTie
+            var diamondGraph = new Dictionary<int, List<int>>
+            {
+                { 0, new List<int> { 1 } },
+                { 1, new List<int> { 0, 2, 3 } },
+                { 2, new List<int> { 1, 4 } },
+                { 3, new List<int> { 1, 4 } },
+                { 4, new List<int> { 2, 3 } }
+            };
+            var sameTargetTie = MonsterTargetMath.ResolveMidMoveForkDecision(
+                diamondGraph,
+                new Dictionary<int, BranchPriorityEntry> { { 1, new BranchPriorityEntry(2, 3, 0) } },
+                1, 0,
+                new[] { new CandidatePlayer(201L, 4, 0f, false, 0, true, true, true) });
+            AssertCheck("Case 48: 同目标双路等距标记为50/50随机且保持目标一致",
+                sameTargetTie.IsSameTargetRandomTie && sameTargetTie.ChosenExits.Count == 2 && sameTargetTie.TargetPlayerId == 201L,
+                "same-target 2-exit tie not flagged");
+
+            // 6. Warden (1067 典狱长) prioritizes CrimeNum > 0 over closer innocent player
+            var fork3 = new Dictionary<int, List<int>>
+            {
+                { 0, new List<int> { 1 } },
+                { 1, new List<int> { 0, 2, 3 } },
+                { 2, new List<int> { 1, 4 } },
+                { 3, new List<int> { 1, 5 } },
+                { 4, new List<int> { 2 } },
+                { 5, new List<int> { 3, 6 } },
+                { 6, new List<int> { 5 } }
+            };
+            var wardenInput = new TargetPredictionInput
+            {
+                MonsterId = 500L, MonsterHeroId = MonsterTargetMath.MonsterHeroIdWarden,
+                CurrentNode = 0, MonsterNodeKnown = true, GraphKnown = true, PlayersKnown = true,
+                GraphEdges = fork3,
+                BranchPriorities = new Dictionary<int, BranchPriorityEntry> { { 1, new BranchPriorityEntry(2, 3, 0) } },
+                Players = new[]
+                {
+                    new CandidatePlayer(301L, 2, 0f, false, 0, true, true, true, 0, false, false, false), // Closer (2 steps), innocent
+                    new CandidatePlayer(302L, 6, 0f, false, 1, true, true, true, 2, false, false, false)  // Farther (4 steps), CrimeNum=2!
+                }
+            };
+            var wardenPrev = MonsterTargetPreview.Calculate(wardenInput, new[] { 1 });
+            AssertCheck("Case 49: 典狱长(1067)优先追击有罪证玩家而非更近无辜玩家",
+                wardenPrev.SpecialAiTag == "罪证" && wardenPrev.Candidates.Count == 1 && wardenPrev.Candidates[0].TargetPlayerId == 302L,
+                "warden did not prioritize crime player");
+
+            // 7. BossTargetId (1018 学院安全官) locks onto specified player
+            var bossLockInput = wardenInput;
+            bossLockInput.MonsterHeroId = 1018;
+            bossLockInput.BossTargetPlayerId = 302L;
+            bossLockInput.Players = new[]
+            {
+                new CandidatePlayer(301L, 2, 0f, false, 0, true, true, true),
+                new CandidatePlayer(302L, 6, 0f, false, 1, true, true, true)
+            };
+            var bossLockPrev = MonsterTargetPreview.Calculate(bossLockInput, new[] { 1 });
+            AssertCheck("Case 50: BossTargetId(学院安全官1018)锁定指定目标",
+                bossLockPrev.SpecialAiTag == "锁定" && bossLockPrev.Candidates.Count == 1 && bossLockPrev.Candidates[0].TargetPlayerId == 302L,
+                "BossTargetPlayerId lock failed");
+
+            // 8. Stealth / Untargetable player skipped
+            var stealthInput = bossLockInput;
+            stealthInput.BossTargetPlayerId = 0;
+            stealthInput.MonsterHeroId = 1069;
+            stealthInput.Players = new[]
+            {
+                new CandidatePlayer(301L, 2, 0f, false, 0, true, true, true, 0, false, true, false),  // Untargetable (隐匿/无敌)
+                new CandidatePlayer(302L, 6, 0f, false, 1, true, true, true, 0, false, false, false)
+            };
+            var stealthPrev = MonsterTargetPreview.Calculate(stealthInput, new[] { 1 });
+            AssertCheck("Case 51: 隐匿/免战/不可选中玩家自动过滤不追击",
+                stealthPrev.Candidates.Count == 1 && stealthPrev.Candidates[0].TargetPlayerId == 302L,
+                "untargetable player was chased");
+
+            // 9. Taunt (Buff 10011) allows U-turn at fork toward taunting player behind
+            var tauntInput = new TargetPredictionInput
+            {
+                MonsterId = 501L, MonsterHeroId = 1069,
+                CurrentNode = 2, MonsterNodeKnown = true, GraphKnown = true, PlayersKnown = true,
+                GraphEdges = behindGraph,
+                BranchPriorities = new Dictionary<int, BranchPriorityEntry> { { 2, new BranchPriorityEntry(1, 8, 3) } },
+                Players = new[]
+                {
+                    new CandidatePlayer(401L, 0, 0f, false, 0, true, true, true, 0, false, false, true),  // Taunting behind!
+                    new CandidatePlayer(402L, 3, 0f, false, 1, true, true, true, 0, false, false, false)
+                }
+            };
+            var tauntPrev = MonsterTargetPreview.Calculate(tauntInput, new[] { 1, 3 });
+            AssertCheck("Case 52: 嘲讽(Buff 10011)强制锁定嘲讽目标",
+                tauntPrev.SpecialAiTag == "嘲讽" && tauntPrev.Candidates.Count == 1 && tauntPrev.Candidates[0].TargetPlayerId == 401L,
+                "taunt did not override target");
+
+            // 10. Post-battle ON fork vs BEFORE fork
+            var atkWin = new MonsterAttackWindow();
+            atkWin.ObserveTurn(3, 888L);
+            atkWin.ObserveAttack(888L, 1);
+            AssertCheck("Case 53: 攻击窗口精确记录战斗发生格位",
+                atkWin.HasAttacked(888L, 3) && atkWin.AttackedOnNode(888L, 3, 1) && !atkWin.AttackedOnNode(888L, 3, 2),
+                "attack node tracking failed");
+
+            var onForkAtkInput = new TargetPredictionInput
+            {
+                MonsterId = 888L, MonsterHeroId = 1069,
+                CurrentNode = 1, MonsterNodeKnown = true, GraphKnown = true, PlayersKnown = true,
+                HasAttackedKnown = true, HasAttackedThisTurn = true, AttackedOnCurrentFork = true,
+                GraphEdges = fork3,
+                BranchPriorities = new Dictionary<int, BranchPriorityEntry> { { 1, new BranchPriorityEntry(2, 3, 0) } },
+                Players = new[]
+                {
+                    new CandidatePlayer(501L, 3, 0f, false, 0, true, true, true) // 1 step away on YELLOW (3), while RED is (2)!
+                }
+            };
+            var onForkPrev = MonsterTargetPreview.Calculate(onForkAtkInput, new[] { 2, 3 });
+            AssertCheck("Case 54: 本格战后在分叉口起步固定走红>黄>绿(不走黄路近距玩家)",
+                onForkPrev.AlreadyAttacked && onForkPrev.ResumedOnForkAfterBattle && onForkPrev.Candidates.Count == 0 &&
+                onForkPrev.ForkDecisions.Count == 1 && onForkPrev.ForkDecisions[0].ChosenExitNodeId == 2,
+                "on-fork post-battle did not take default Red exit");
+
+            var beforeForkAtkInput = onForkAtkInput;
+            beforeForkAtkInput.CurrentNode = 0;
+            beforeForkAtkInput.AttackedOnCurrentFork = false;
+            var beforeForkPrev = MonsterTargetPreview.Calculate(beforeForkAtkInput, new[] { 1 });
+            AssertCheck("Case 55: 非分叉格战后继续移动，经后续分叉仍朝前方玩家转向",
+                beforeForkPrev.AlreadyAttacked && !beforeForkPrev.ResumedOnForkAfterBattle &&
+                beforeForkPrev.Candidates.Count == 1 && beforeForkPrev.Candidates[0].TargetPlayerId == 501L,
+                "before-fork post-battle failed to continue steering");
+
+            // 11. MonsterForkArrowMath: build Red/Yellow/Green arrows on verified official map (Map_010) & 4-way unseen map
+            string aSc, aDisp; bool aFb; int aForks;
+            var arrows10 = MonsterForkArrowMath.BuildForkArrows(g10, out aSc, out aDisp, out aFb, out aForks);
+            AssertCheck("Case 56: 分叉箭头构建完整覆盖 Map_010 8处分叉 (24支红黄绿箭头)",
+                !aFb && aSc == "Map_010" && aForks == 8 && arrows10.Count == 24,
+                string.Format("sc={0}, forks={1}, arrows={2}, fb={3}", aSc, aForks, arrows10.Count, aFb));
+
+            // Verify Map_010 fork #6 emits exact Red(#5) -> Yellow(#7) -> Green(#38)
+            var f6 = arrows10.FindAll(a => a.ForkNodeId == 6);
+            AssertCheck("Case 57: Map_010 #6 红黄绿箭头顺位与颜色严格匹配实测",
+                f6.Count == 3 &&
+                f6[0].ExitNodeId == 5 && f6[0].Color == BranchColor.Red && f6[0].RankLabel == "1" &&
+                f6[1].ExitNodeId == 7 && f6[1].Color == BranchColor.Yellow && f6[1].RankLabel == "2" &&
+                f6[2].ExitNodeId == 38 && f6[2].Color == BranchColor.Green && f6[2].RankLabel == "3",
+                "Map_010 #6 fork arrows order/color wrong");
+
+            // Verify 4-way unseen fork emits Red/Yellow/Green/Fourth
+            var arrows4 = MonsterForkArrowMath.BuildForkArrows(unseen, out aSc, out aDisp, out aFb, out aForks);
+            AssertCheck("Case 58: 未知新图四岔口生成红/黄/绿/蓝4支箭头",
+                aFb && aForks == 1 && arrows4.Count == 4 &&
+                arrows4[0].Color == BranchColor.Red && arrows4[1].Color == BranchColor.Yellow &&
+                arrows4[2].Color == BranchColor.Green && arrows4[3].Color == BranchColor.Fourth,
+                "4-way fallback fork arrows mismatch");
+
+            // Verify screen projection math
+            float ang, sx, sy, bx, by;
+            bool okProj = MonsterForkArrowMath.ComputeScreenArrowTransform(100f, 100f, 140f, 100f, 1.0f, out ang, out sx, out sy, out bx, out by);
+            AssertCheck("Case 59: 屏幕向量箭头旋转角与缩放计算精确（+X=0度）",
+                okProj && Math.Abs(ang) < 0.01f && sx > 0.5f && bx > 100f && Math.Abs(by - 100f) < 0.01f,
+                string.Format("ok={0}, ang={1}, sx={2}", okProj, ang, sx));
+            bool okDeg = MonsterForkArrowMath.ComputeScreenArrowTransform(100f, 100f, 100f, 140f, 1.0f, out ang, out sx, out sy, out bx, out by);
+            AssertCheck("Case 60: 屏幕向量箭头向下方向 (+Y=90度) 计算精确",
+                okDeg && Math.Abs(ang - 90f) < 0.01f && Math.Abs(bx - 100f) < 0.01f && by > 100f,
+                string.Format("ok={0}, ang={1}", okDeg, ang));
+            bool zeroCollapsed = MonsterForkArrowMath.ComputeScreenArrowTransform(100f, 100f, 100.1f, 100.1f, 1.0f, out ang, out sx, out sy, out bx, out by);
+            AssertCheck("Case 61: 起终点重合时安全跳过不除零", !zeroCollapsed, "collapsed arrow should return false");
+
+            string overview = MonsterForkArrowMath.FormatForkOverview(arrows10, "水乡古镇", false, aForks);
+            AssertCheck("Case 62: 分叉总览文案含红黄绿顺位明细",
+                overview.Contains("水乡古镇") && overview.Contains("#6：红#5 ＞ 黄#7 ＞ 绿#38"),
+                overview);
+        }
+
+        private static Dictionary<int, List<int>> LoadFixture(string fileName)
+        {
+            var g = new Dictionary<int, List<int>>();
+            foreach (string line in System.IO.File.ReadAllLines(System.IO.Path.Combine("XingShu-Dev/tools/TargetingFixtures", fileName)))
+            {
+                var pair = line.Split(':');
+                var exits = new List<int>();
+                foreach (string n in pair[1].Split(',')) if (n.Length > 0) exits.Add(int.Parse(n));
+                g[int.Parse(pair[0])] = exits;
+            }
+            return g;
         }
     }
 }
