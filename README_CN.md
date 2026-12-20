@@ -148,7 +148,7 @@ AstralParty-XingShu/
 
 ## 开发社区插件
 
-[社区插件 SDK 1.2.0 快速入门](docs/community-sdk.md) 提供六个 C# 模板，适配星枢引擎 2.1 和插件 API 1。准备好 Python 3.10+ 与 .NET SDK 8+ 后，在可信源码根目录运行 `python tools/xingshu_sdk.py demo`，即可离线体验一条可开关的房间地图提醒。使用带 Tk 的 Python 运行 `python tools/xingshu_sdk.py studio`，可以预览 Windows 部署、跟随插件日志或用本地回放验证事件。
+[社区插件 SDK 1.3.0 快速入门](docs/community-sdk.md) 提供六个 C# 模板，适配星枢引擎 2.1 和插件 API 1。准备好 Python 3.10+ 与 .NET SDK 8+ 后，在可信源码根目录运行 `python tools/xingshu_sdk.py demo`，即可离线体验一条可开关的房间地图提醒。使用带 Tk 的 Python 运行 `python tools/xingshu_sdk.py studio`，可新建可视化项目、设计界面和事件规则、配置本机环境，也能预览 Windows 部署、跟随插件日志或用本地回放验证事件。设计和试用规则无需 .NET 或游戏。
 
 反复调试用 `dev` 生成本地预览。发布前先换掉示例 ID 和默认署名，用 `pack` 生成发行 ZIP。实际进游戏测试后，运行 `python tools/xingshu_sdk.py preflight HelloParty` 获取投稿清单和入口。
 

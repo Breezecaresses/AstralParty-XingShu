@@ -70,6 +70,10 @@ assert.equal(selected.length, 2);
 
 const cli = 'python tools/xingshu_sdk.py';
 assert.deepEqual(SDK_COMMANDS, {
+  openStudio: `${cli} studio`,
+  environment: `${cli} env`,
+  visual: `${cli} new VisualNote --id org.me.visualnote --template visual`,
+  design: `${cli} design VisualNote`,
   demo: `${cli} demo`,
   studio: `${cli} studio HelloParty`,
   deployPreview: `${cli} deploy HelloParty --game "D:\\Games\\AstralParty"`,
@@ -100,7 +104,7 @@ assert.equal(SDK_LINKS.creator, 'https://astralparty-xingshu.lanxichaxu.cn/xings
 for (locale of ['zh-CN', 'en-US']) {
   for (const [kind, page] of [['desktop', desktop.PluginSdkGuidePage], ['web', web.ModrinthPluginGuidePage]]) {
     const markup = renderToStaticMarkup(h(MemoryRouter, null, h(page))).replaceAll('&quot;', '"');
-    for (const flag of ['--follow', '--events', '--run', '--from-round', '--expect-log']) {
+    for (const flag of ['--id', '--template', '--follow', '--events', '--run', '--from-round', '--expect-log']) {
       assert.ok(markup.includes(`<span class="sdk-option">${flag}</span>`), `keep ${flag} on one line`);
     }
     // Ignoring only non-breaking flag wrappers, the selection must still match each command verbatim.
@@ -122,8 +126,22 @@ for (locale of ['zh-CN', 'en-US']) {
     assert.match(html, /Windows.*\.NET Framework 4\.x/);
     assert.match(html, /HelloParty\/XingShu\.Plugin\.csproj/);
     assert.match(html, /dist\/demo/);
+    assert.match(html, /XingShu SDK 1\.3\.0/);
+    assert.match(html, /design\.json/);
+    assert.match(html, /\.xingshu-designer/);
+    assert.match(html, /OnBeforeSettings/);
+    assert.match(html, /导出草稿|Export a draft/);
+    assert.match(html, /src\/Extensions\.cs/);
+    assert.match(html, locale === 'en-US'
+      ? /Development environment.*Project wizard.*UI editor.*Event rules.*rule tester/s
+      : /开发环境.*新建项目向导.*界面设计.*事件规则.*试用规则/s);
+    assert.ok(html.indexOf(SDK_COMMANDS.openStudio) < html.indexOf(SDK_COMMANDS.demo));
     assert.ok(html.indexOf(SDK_COMMANDS.demo) < html.indexOf(SDK_COMMANDS.create));
     const optionals = [...html.matchAll(/<details>(.*?)<\/details>/gs)].map(match => match[1]);
+    assert.ok(optionals.some(section => section.includes(`<code>${SDK_COMMANDS.environment}</code>`) &&
+      section.indexOf(SDK_COMMANDS.environment) < section.indexOf(SDK_COMMANDS.visual) &&
+      section.indexOf(SDK_COMMANDS.visual) < section.indexOf(SDK_COMMANDS.design)));
+    assert.doesNotMatch(SDK_COMMANDS.environment + SDK_COMMANDS.design, /--save|--write|--compile/);
     assert.ok(optionals.some(section => section.includes(`<code>${SDK_COMMANDS.ide}</code>`)));
     assert.ok(optionals.some(section => section.includes(`<code>${SDK_COMMANDS.packWithRefs}</code>`)));
     assert.ok(!optionals.some(section => section.includes(`<code>${SDK_COMMANDS.pack}</code>`)));

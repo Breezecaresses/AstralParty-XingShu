@@ -174,19 +174,14 @@ def asset(name):
     require(Path(name).suffix[1:].lower() in ASSETS, f"工坊不支持该资源格式 {name}")
 
 
-def inputs(project):
-    """Snapshot only author-owned source and explicit assets. Do not follow links."""
-    require(stat.S_ISDIR(plain(project).st_mode), f"找不到项目目录 {project}")
-    config = project / "plugin.json"
-    require(stat.S_ISREG(plain(config).st_mode) and config.stat().st_size <= 16384, "请检查 plugin.json")
-    m = manifest(config.read_bytes())
-    sources, resources = [], {}
+def _project_files(project, *, include_assets):
+    """Use the same opt-in tree for entry recovery and for compiler inputs."""
     seen = {}
-    total = 0
 
     def visit(folder, kind):
-        nonlocal total
         for item in sorted(folder.iterdir()):
+            if kind == "root" and not include_assets and item.name.lower() == "assets":
+                continue
             if kind == "root" and item.name.lower() in ("src", "assets"):
                 require(item.name == item.name.lower(), f"目录名请使用小写 {item.name.lower()}/")
             if kind == "root" and item.name not in ("src", "assets") and item.suffix.lower() != ".cs":
@@ -198,22 +193,41 @@ def inputs(project):
                     require(item.name in ("src", "assets"), f"不能用 .cs 作为目录名 {rel}")
                 if kind == "assets":
                     require(folder == project / "assets", f"资源子目录过深 {rel}")
-                visit(item, item.name if kind == "root" else kind)
+                yield from visit(item, item.name if kind == "root" else kind)
                 continue
             require(stat.S_ISREG(info.st_mode), f"仅支持普通文件 {rel}")
             register_path(seen, rel)
-            if kind == "assets":
-                asset(m["id"] + "/" + rel)
-                total += info.st_size
-                require(len(resources) + 3 <= MAX_FILES and info.st_size <= 48 * MIB and total <= MAX_TOTAL,
-                        "资源文件过多或超过游戏内解包上限")
-                data = item.read_bytes()
-                check_resource(rel, data)
-                resources[rel] = data
-            else:
+            if kind != "assets":
                 require(item.suffix.lower() == ".cs", f"src 内只放 C# 文件，素材请放 assets/，发现 {rel}")
-                sources.append(item)
-    visit(project, "root")
+            yield item, rel, info, kind == "assets"
+    yield from visit(project, "root")
+
+
+def source_files(project):
+    return (row[0] for row in _project_files(project, include_assets=False))
+
+
+def inputs(project):
+    """Snapshot only author-owned source and explicit assets. Do not follow links."""
+    require(stat.S_ISDIR(plain(project).st_mode), f"找不到项目目录 {project}")
+    config = project / "plugin.json"
+    require(stat.S_ISREG(plain(config).st_mode) and config.stat().st_size <= 16384, "请检查 plugin.json")
+    m = manifest(config.read_bytes())
+    sources, resources = [], {}
+    total = 0
+    for item, rel, info, is_asset in _project_files(project, include_assets=True):
+        if not is_asset:
+            sources.append(item)
+            continue
+        asset(m["id"] + "/" + rel)
+        total += info.st_size
+        require(len(resources) + 3 <= MAX_FILES and info.st_size <= 48 * MIB and total <= MAX_TOTAL,
+                "资源文件过多或超过游戏内解包上限")
+        data = item.read_bytes()
+        check_resource(rel, data)
+        resources[rel] = data
+    from .visual_project import check_sync
+    check_sync(project, sources)
     require(sources, f"{project} 缺少 .cs 源文件，请先运行 new")
     return m, sources, resources
 

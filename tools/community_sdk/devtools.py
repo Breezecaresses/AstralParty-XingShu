@@ -10,7 +10,7 @@ from .project import manifest, plain, require
 def add_commands(commands):
     from .console import add_console_parser
     add_console_parser(commands)
-    studio = commands.add_parser("studio", help="打开本地开发者窗口，管理部署、日志和回放")
+    studio = commands.add_parser("studio", help="打开可视化项目向导、界面与规则设计器、环境配置和调试工具")
     studio.add_argument("project", nargs="?", type=Path, help="可在窗口内选择项目")
     studio.add_argument("--game", type=Path, help="预填游戏目录，不会自动部署")
 

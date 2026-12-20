@@ -119,14 +119,19 @@ def open_studio(cli, project, game, prepare_deployment):
     except tk.TclError as exc:
         raise ValueError("无法初始化图形窗口。请在桌面会话中启动，或使用命令行工具。") from exc
     window.title("星枢 · 社区插件开发")
-    compact = window.winfo_fpixels("1i") >= 156
-    window.geometry(f"950x{min(705, window.winfo_screenheight() - 90)}")
+    dpi, screen = window.winfo_fpixels("1i"), window.winfo_screenheight()
+    compact = dpi >= 156
+    # Reserve room for the title bar and taskbar on short, highly scaled screens.
+    # Bound fonts in pixels only when the normal point sizes would overflow.
+    short_screen = screen < 800 and dpi > 198
+    window.geometry(f"950x{min(705, screen - 90)}")
     window.minsize(790, 560)
     window.configure(background="#f1f5fa")
     style = ttk.Style(window)
     if "clam" in style.theme_names():
         style.theme_use("clam")
-    style.configure(".", font=("Microsoft YaHei UI", 10), background="#f1f5fa", foreground="#172d47")
+    style.configure(".", font=("Microsoft YaHei UI", -27 if short_screen else 10),
+                    background="#f1f5fa", foreground="#172d47")
     style.configure("TButton", width=0, padding=(10, 3 if compact else 5), background="#e1ebf6", borderwidth=0)
     style.map("TButton", background=[("focus", "#cddff4"), ("active", "#cddff4")])
     style.configure("Action.TButton", background="#165fbd", foreground="white")
@@ -138,8 +143,10 @@ def open_studio(cli, project, game, prepare_deployment):
     state = tk.StringVar(value="就绪")
     top = ttk.Frame(body)
     top.pack(fill="x", pady=(0, 6))
-    ttk.Label(top, text="星枢开发者工具", font=("Microsoft YaHei UI", 14 if compact else 16, "bold")).pack(side="left")
-    ttk.Label(top, textvariable=state, foreground="#165fbd", wraplength=355).pack(side="right")
+    ttk.Label(top, text="星枢开发者工具", font=("Microsoft YaHei UI", -21, "bold")).pack(side="left")
+    style.configure("Tool.TButton", font=("Microsoft YaHei UI", -15))
+    style.configure("New.Tool.TButton", background="#165fbd", foreground="white")
+    style.map("New.Tool.TButton", background=[("disabled", "#94a9c1"), ("active", "#154d9e")])
     controls = []
 
     def picker(parent, label, initial="", types=None):
@@ -199,7 +206,7 @@ def open_studio(cli, project, game, prepare_deployment):
     footer.pack(fill="x", side="bottom", pady=(8, 0))
     area = ttk.Frame(body)
     area.pack(fill="both", expand=True)
-    output = tk.Text(area, background="#102139", foreground="#dcecff", font=("Consolas", 11),
+    output = tk.Text(area, background="#102139", foreground="#dcecff", font=("Consolas", -29 if short_screen else 11),
                      relief="flat", wrap="word", padx=13, pady=10, state="disabled", selectbackground="#26588d")
     scroll = ttk.Scrollbar(area, command=output.yview)
     output.configure(yscrollcommand=scroll.set)
@@ -225,16 +232,63 @@ def open_studio(cli, project, game, prepare_deployment):
             match = output.search(anchor, "1.0", stopindex="end", exact=True) if anchor else ""
             output.yview(match or top_index)
 
-    show("选择包含 plugin.json 的项目即可检查源码。\n\n部署只管理本项目安装的开发版，保留其他插件。\n"
-         "查看回放无需游戏目录，也可以直接选择随包样例。")
+    show("第一次制作插件？点击「新建项目」选择功能，在「可视化设计」中调整界面和规则。\n"
+         "已有项目请选择包含 plugin.json 的目录。「开发环境」可检查本机依赖，不会编译项目。\n\n"
+         "设计和查看回放无需游戏目录。部署只管理本项目安装的开发版，保留其他插件。")
     ttk.Button(footer, text="清空显示", command=lambda: show("")).pack(side="right")
-    ttk.Label(footer, text="无沙箱保护，仅运行可信项目。",
-              foreground="#52677a", wraplength=560).pack(side="left")
+    ttk.Label(footer, textvariable=state, foreground="#165fbd", wraplength=255).pack(side="left")
+    ttk.Label(footer, text="无沙箱保护，仅运行可信项目。", font=("Microsoft YaHei UI", -14),
+              foreground="#52677a").pack(side="right", padx=12)
     results = queue.SimpleQueue()
     busy = False
     view = _LogView()
     following = False
     log_visible = False
+
+    def project_tool(action):
+        nonlocal busy, log_visible
+        if busy:
+            return
+        from . import designer, environment
+        busy = True
+        watch.set(False)
+        log_visible = False
+        state.set("就绪")
+        try:
+            path = Path(source.get()).absolute() if source.get().strip() else None
+            if action == "environment":
+                environment.open_environment(window, path)
+                return
+            if action == "create":
+                path = designer.wizard(window, Path(root.get()) if root.get().strip() else None)
+                if path is None:
+                    return
+                source.set(str(path))
+                tabs.select(deploy)
+                show("已创建项目  " + str(path) + "\n设计和源代码已保存。可在「开发环境」检查本机依赖。")
+            require(path and path.is_dir(), "请先新建项目或选择包含 plugin.json 的项目目录")
+            if action == "editor":
+                designer.choose_editor(window, path)
+            else:
+                # Never leave the previous session's confirmation visible after a conflict.
+                show("项目  " + str(path) + "\n返回项目后，可用「检查源码」核对磁盘上的设计与生成文件。")
+                if designer.design_project(window, path):
+                    state.set("设计已保存")
+                    show("已同步 design.json 和 Plugin.cs。自定义代码请写入 src/Extensions.cs。\n"
+                         "可以检查源码，或在「回放模拟器」中选取样例验证事件。")
+        except (ValueError, OSError, tk.TclError) as exc:
+            messagebox.showwarning("星枢开发者工具", str(exc), parent=window)
+        finally:
+            busy = False
+
+    actions = ttk.Frame(top)
+    actions.pack(side="right")
+    for label, action in (("新建项目", "create"), ("可视化设计", "design"), ("打开编辑器", "editor"),
+                          ("开发环境", "environment")):
+        button = ttk.Button(actions, text=label, command=lambda key=action: project_tool(key),
+                            style="New.Tool.TButton" if action == "create" else "Tool.TButton")
+        button.pack(side="left", padx=(7, 0))
+        controls.append(button)
 
     def start(action):
         nonlocal busy, following, log_visible
@@ -419,7 +473,7 @@ def open_studio(cli, project, game, prepare_deployment):
 
     window.protocol("WM_DELETE_WINDOW", close)
     # Reserve log space even when scaled fonts require multiple rows of controls.
-    output.configure(height=2 if compact and window.winfo_screenheight() < 768 else 3)
+    output.configure(height=2 if compact and screen < 768 else 3)
     window.update_idletasks()
     window.minsize(790, max(560, body.winfo_reqheight()))
     window.after(3000, poll)

@@ -2,14 +2,16 @@
 import json
 import re
 import stat
+import struct
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
-from .project import check_resource, inspect_package, plain, require, sha
+from .project import MAX_DOWNLOAD, check_resource, inspect_package, plain, require, sha
 from .workspace import publish
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 SAMPLE_ID = "com.example.hello"
 TEMPLATES = {
     "reminder": "地图提醒",
@@ -29,6 +31,65 @@ def file_list(package, m):
 
 def release_path(project, m):
     return project / "dist" / (m["id"] + "-" + m["version"] + ".zip")
+
+
+def _same_deflate_stream(compressed, expected):
+    """ZipFile.read can ignore extra bytes after an otherwise valid stream."""
+    decoder = zlib.decompressobj(-zlib.MAX_WBITS)
+    data = decoder.decompress(compressed, len(expected) + 1)
+    return decoder.eof and not decoder.unused_data and data == expected
+
+
+def release_candidate(rebuilt, existing):
+    """Keep immutable release bytes when only the DEFLATE encoder differs.
+
+    The caller must stage and inspect the returned file, then match the original
+    archive to that verified snapshot again before publishing or reporting.
+    """
+    if not existing.exists():
+        return rebuilt
+    plain(existing.parent)
+    info = plain(existing)
+    require(stat.S_ISREG(info.st_mode) and info.st_size <= MAX_DOWNLOAD, "已有发行包类型或大小异常")
+    with existing.open("rb") as stream:
+        original = stream.read(MAX_DOWNLOAD + 1)
+    require(len(original) <= MAX_DOWNLOAD, "已有发行包过大")
+    if original == rebuilt.read_bytes():
+        return rebuilt
+    snapshot = rebuilt.with_name("existing-release.zip")
+    with snapshot.open("xb") as stream:
+        stream.write(original)
+    inspect_package(snapshot)
+    # Only compressed lengths, member offsets and the deflated data can vary.
+    # Reject extra metadata, reordered entries, trailing data and non-SDK layouts.
+    fields = ("filename", "date_time", "compress_type", "create_system", "create_version",
+              "extract_version", "reserved", "volume", "flag_bits", "internal_attr", "external_attr",
+              "file_size", "CRC", "extra", "comment")
+    with zipfile.ZipFile(rebuilt) as fresh, zipfile.ZipFile(snapshot) as old:
+        if fresh.namelist() != old.namelist() or old.comment:
+            return rebuilt
+        delta = end = 0
+        for a, b in zip(fresh.infolist(), old.infolist()):
+            if b.header_offset != a.header_offset + delta or any(getattr(a, k) != getattr(b, k) for k in fields):
+                return rebuilt
+            # ZipFile reads metadata from the central directory. Confirm the
+            # corresponding local header, including the actual compressed size.
+            header = b.FileHeader()
+            if not original.startswith(header, b.header_offset):
+                return rebuilt
+            start = b.header_offset + len(header)
+            end = start + b.compress_size
+            if not _same_deflate_stream(memoryview(original)[start:end], fresh.read(a)):
+                return rebuilt
+            delta += b.compress_size - a.compress_size
+        # SDK archives have a single disk, no ZIP64 records and no comment.
+        footer = struct.Struct("<4s4H2LH")
+        count = len(old.infolist())
+        directory_size = len(original) - footer.size - end
+        if (len(original) != rebuilt.stat().st_size + delta or directory_size < 0 or
+                not original.endswith(footer.pack(b"PK\x05\x06", 0, 0, count, count, directory_size, end, 0))):
+            return rebuilt
+    return snapshot
 
 
 def preflight(project, m, sources, assets, refs, previous=None, compiled=None):
@@ -101,6 +162,8 @@ def display(report, as_json=False):
         print(f"  {path}  {size} B")
     if "archive" in report:
         print("ZIP", report["archive"]["bytes"], "B · SHA-256", report["archive"]["sha256"])
+        if "rebuiltSha256" in report["archive"]:
+            print("压缩结果不同，逐文件核对一致。已验证并保留原发行包。")
     if report["changes"]:
         for key, label in zip(("previous", "added", "removed", "modified", "fields"),
                               ("上一版", "新增资源", "删除资源", "修改资源", "清单变化")):
