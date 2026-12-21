@@ -43,7 +43,7 @@
 
   position: relative;
   z-index: 2;
-  max-width: 1320px;
+  max-width: 1360px;
   margin: 0 auto;
   padding: 26px 24px 68px;
   color: var(--gs-ink);
@@ -495,20 +495,39 @@
 .gs-table-scroll {
   width: 100%;
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gs-border-strong) transparent;
+}
+
+.gs-table-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.gs-table-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gs-table-scroll::-webkit-scrollbar-thumb {
+  background: var(--gs-border-strong);
+  border-radius: 999px;
+}
+
+.gs-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--gs-ink-muted);
 }
 
 .gs-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
-  min-width: 1040px;
+  min-width: 960px;
 }
 
 .gs-table thead th {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 11px 10px;
+  padding: 11px 8px;
   text-align: right;
   font-size: 11.5px;
   font-weight: 700;
@@ -517,6 +536,16 @@
   border-bottom: 1px solid var(--gs-border);
   white-space: nowrap;
   user-select: none;
+}
+
+.gs-table thead th:first-child,
+.gs-table tbody td:first-child {
+  padding-left: 12px;
+}
+
+.gs-table thead th:last-child,
+.gs-table tbody td:last-child {
+  padding-right: 14px;
 }
 
 .gs-table thead th.is-left {
@@ -564,7 +593,7 @@
 }
 
 .gs-table tbody td {
-  padding: 10px 10px;
+  padding: 10px 8px;
   text-align: right;
   white-space: nowrap;
   color: var(--gs-ink);
@@ -658,12 +687,12 @@
 .gs-rate-cell {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  min-width: 138px;
+  gap: 8px;
+  min-width: 118px;
 }
 
 .gs-rate-pct {
-  width: 46px;
+  width: 42px;
   text-align: right;
   font-weight: 600;
   font-size: 12.5px;
@@ -1785,14 +1814,14 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
-  min-width: 1120px;
+  min-width: 1020px;
 }
 
 .gs-matrix-table thead th {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 11px 9px;
+  padding: 11px 7px;
   text-align: right;
   font-size: 11.5px;
   font-weight: 700;
@@ -1800,6 +1829,18 @@
   background: var(--gs-surface-soft);
   border-bottom: 1px solid var(--gs-border);
   white-space: nowrap;
+}
+
+.gs-matrix-table thead th:first-child,
+.gs-matrix-table tbody td:first-child,
+.gs-matrix-table tfoot td:first-child {
+  padding-left: 14px;
+}
+
+.gs-matrix-table thead th:last-child,
+.gs-matrix-table tbody td:last-child,
+.gs-matrix-table tfoot td:last-child {
+  padding-right: 14px;
 }
 
 .gs-matrix-table thead th.is-left {
@@ -1824,7 +1865,7 @@
 }
 
 .gs-matrix-table tbody td {
-  padding: 10px 9px;
+  padding: 10px 7px;
   text-align: right;
   vertical-align: middle;
   white-space: nowrap;
@@ -1835,7 +1876,7 @@
 }
 
 .gs-matrix-table tfoot td {
-  padding: 12px 9px;
+  padding: 12px 7px;
   text-align: right;
   font-weight: 800;
   background: var(--gs-surface-soft);
@@ -1876,7 +1917,7 @@
 .gs-stacked-bar-sm {
   display: flex;
   height: 8px;
-  width: 118px;
+  width: 96px;
   border-radius: 999px;
   overflow: hidden;
   background: var(--gs-bar-track);
@@ -1888,8 +1929,8 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
-  min-width: 72px;
-  padding: 5px 8px;
+  min-width: 62px;
+  padding: 5px 6px;
   border-radius: 9px;
   border: 1px solid transparent;
   background: transparent;

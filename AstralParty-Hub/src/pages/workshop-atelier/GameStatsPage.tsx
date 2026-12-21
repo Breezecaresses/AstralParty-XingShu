@@ -1694,9 +1694,9 @@ export const GameStatsPage: React.FC = () => {
             <table className="gs-table">
               <thead>
                 <tr>
-                  <th className="is-center" style={{ width: 42 }}>#</th>
-                  <th className="is-left" style={{ minWidth: 168 }}>角色（点击展开分难度明细）</th>
-                  <th style={{ minWidth: 150 }}>
+                  <th className="is-center" style={{ width: 40 }}>#</th>
+                  <th className="is-left" style={{ minWidth: 152 }}>角色（点击展开）</th>
+                  <th style={{ minWidth: 124 }}>
                     <button
                       type="button"
                       className={`gs-sort-btn ${sortKey === 'pickRate' ? 'is-active' : ''}`}
@@ -1802,7 +1802,7 @@ export const GameStatsPage: React.FC = () => {
                       className={`gs-sort-btn ${sortKey === 'careerFights' ? 'is-active' : ''}`}
                       onClick={() => handleSort('careerFights')}
                     >
-                      <span>官方生涯总场</span>
+                      <span>官方生涯</span>
                       {renderSortIcon('careerFights')}
                     </button>
                   </th>
@@ -2272,7 +2272,7 @@ export const GameStatsPage: React.FC = () => {
             </div>
 
             <div className="gs-table-scroll">
-              <table className="gs-matrix-table" style={{ minWidth: 980 }}>
+              <table className="gs-matrix-table" style={{ minWidth: 920 }}>
                 <thead>
                   <tr>
                     <th className="is-left">月份（UTC+8 起止日）</th>
@@ -2436,8 +2436,8 @@ export const GameStatsPage: React.FC = () => {
                 <table className="gs-matrix-table">
                   <thead>
                     <tr>
-                      <th className="is-left" style={{ minWidth: 185 }}>
-                        地图名称（点击任意难度单元格钻取角色榜）
+                      <th className="is-left" style={{ minWidth: 168 }}>
+                        地图名称（点击难度钻取角色榜）
                       </th>
                       <th>{mapMetricMode === 'matches' ? '结算场次 / 占比' : '总样本 / 占比'}</th>
                       <th className="is-left">难度构成</th>
