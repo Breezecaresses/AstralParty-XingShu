@@ -31,12 +31,11 @@ fn invalid() -> HubError {
 fn checked(root: &Path, rel: &str) -> HubResult<PathBuf> {
     let clean = PathGuard::sanitize_relative_path(rel)?;
     let path = root.join(rel);
-    if clean.to_string_lossy().replace('\\', "/") != rel
-        || PathGuard::ensure_within_root(root, &path)? != path
-    {
+    let resolved = PathGuard::ensure_within_root(root, &path)?;
+    if clean.to_string_lossy().replace('\\', "/") != rel || !same_canonical_path(&resolved, &path) {
         return Err(invalid());
     }
-    Ok(path)
+    Ok(resolved)
 }
 fn relative(root: &Path, path: &Path) -> HubResult<String> {
     let rel = path
@@ -148,14 +147,25 @@ impl Journal {
         }
     }
     fn undo(&self, root: &Path, count: usize) -> HubResult<()> {
+        self.undo_with_created(root, count, None)
+    }
+    fn undo_with_created(
+        &self,
+        root: &Path,
+        count: usize,
+        unmarked_created: Option<usize>,
+    ) -> HubResult<()> {
         let mut failed = false;
         for (i, c) in self.changes[..count].iter().enumerate().rev() {
             let undo = || -> HubResult<()> {
                 let p = target(root, &self.receipt, &c.relative)?;
-                if digest(&p)? == c.before {
+                if digest(&p)?.eq_ignore_ascii_case(&c.before) {
                     return Ok(());
                 }
-                if c.before.is_empty() && !self.stage(root, i, "created")?.is_file() {
+                if c.before.is_empty()
+                    && unmarked_created != Some(i)
+                    && !self.stage(root, i, "created")?.is_file()
+                {
                     // A matching file alone cannot prove that we won exclusive creation.
                     return Err(invalid());
                 }
@@ -256,6 +266,7 @@ impl Plan {
         let root = &self.root;
         let j = &self.journal;
         let mut done = 0;
+        let mut unmarked_created = None;
         let result = (|| -> HubResult<()> {
             for (i, c) in j.changes.iter().enumerate() {
                 let p = target(root, &j.receipt, &c.relative)?;
@@ -266,7 +277,10 @@ impl Plan {
                     replace(&p, &c.before, &c.after, &j.stage(root, i, "new")?)?;
                     done = i + 1;
                     if c.before.is_empty() {
-                        atomic_create(&j.stage(root, i, "created")?, b"1")?;
+                        if let Err(err) = atomic_create(&j.stage(root, i, "created")?, b"1") {
+                            unmarked_created = Some(i);
+                            return Err(err);
+                        }
                     }
                 }
             }
@@ -277,7 +291,7 @@ impl Plan {
             finalize()
         })();
         if let Err(ref cause) = result {
-            if let Err(e) = j.undo(root, done) {
+            if let Err(e) = j.undo_with_created(root, done, unmarked_created) {
                 return Err(HubError::storage_error(format!(
                     "{cause}；部分资源待恢复，已保留备份。{e}"
                 )));
@@ -299,7 +313,7 @@ pub(crate) fn save_receipt(root: &Path, path: &Path, bytes: &[u8]) -> HubResult<
     let log = checked(&root, PENDING)?;
     if log.try_exists().map_err(io_error)? {
         let j = read_journal(&log)?;
-        if path != checked(&root, &j.receipt)? {
+        if !same_canonical_path(path, &checked(&root, &j.receipt)?) {
             return Err(invalid());
         }
         expect(path, &j.original)?;
@@ -394,7 +408,7 @@ fn change(
     let mut plan = Plan::new(root, receipt)?;
     for f in files {
         let now = digest(&f.target)?;
-        if restoring && now == f.baseline_sha256 {
+        if restoring && now.eq_ignore_ascii_case(&f.baseline_sha256) {
             continue;
         }
         if enabled && f.baseline_sha256.is_empty() && !now.is_empty() {
@@ -414,7 +428,7 @@ fn change(
         } else {
             (&f.mod_sha256, &f.baseline_sha256, &f.baseline)
         };
-        if before != &now || f.mod_sha256.is_empty() {
+        if !before.eq_ignore_ascii_case(&now) || f.mod_sha256.is_empty() {
             return Err(invalid());
         }
         let bytes = if after.is_empty() {

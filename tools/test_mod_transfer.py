@@ -64,9 +64,17 @@ class TransferTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("XINGSHU_TEST_CATALOG"), "no local catalog supplied")
     def test_data_matches_active_catalog_both_key_and_group(self):
-        path = Path(os.environ["XINGSHU_TEST_CATALOG"])
+        path = Path(os.environ["XINGSHU_TEST_CATALOG"]).resolve()
         bundles, ids = transfer.catalog(path)
-        channel = "steam" if path.parents[1].name == "AstralParty_CN" else "tap"
+        steam_hits = sum(1 for row in self.pairs if row["source"] in bundles)
+        tap_hits = sum(1 for row in self.pairs if row["target"] in bundles)
+        if steam_hits and not tap_hits:
+            channel = "steam"
+        elif tap_hits and not steam_hits:
+            channel = "tap"
+        else:
+            parts_lower = {p.lower() for p in path.parts}
+            channel = "steam" if ("astralparty_cn" in parts_lower or "astralparty_cn_data" in parts_lower) else "tap"
         for row in self.pairs:
             h = row["source" if channel == "steam" else "target"]
             self.assertIn(h, ids(row["key"]))

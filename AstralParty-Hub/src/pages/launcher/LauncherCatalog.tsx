@@ -384,6 +384,8 @@ interface UnifiedModItem {
   isFrameworkFreeNative?: boolean;
   hasUpdate: boolean;
   installedVersion?: string;
+  needsAdaptation?: boolean;
+  adaptationReason?: string | null;
 }
 
 const WORKSHOP_CACHE_TTL_MS = 60_000;
@@ -936,6 +938,8 @@ export function LauncherMods() {
         canDirectWorkshopInstall: localReady && Boolean(ws?.downloadable && ws.downloadUrl?.startsWith('/api/workshop/')),
         hasUpdate: updateInfo.hasUpdate,
         installedVersion: updateInfo.installedVersion,
+        needsAdaptation: updateInfo.needsAdaptation,
+        adaptationReason: updateInfo.adaptationReason,
       });
     }
 
@@ -980,6 +984,8 @@ export function LauncherMods() {
         canLocalOfficialToggle: false,
         canDirectWorkshopInstall: false,
         hasUpdate: false,
+        needsAdaptation: Boolean(dr.needsAdaptation),
+        adaptationReason: dr.adaptationReason ?? null,
       });
     }
 
@@ -2565,6 +2571,14 @@ export function LauncherMods() {
                                 : item.version ? `Update v${item.version}` : 'Update'}
                             </span>
                           )}
+                          {item.needsAdaptation && (
+                            <span
+                              className="pcl-mod-chip is-update"
+                              title={item.adaptationReason || (zh ? '当前游戏清单已变化，需要重新适配' : 'Active game catalog changed; re-adaptation required')}
+                            >
+                              {zh ? '需重新适配' : 'Needs adaptation'}
+                            </span>
+                          )}
                           {item.enabled ? (
                             <span className="pcl-mod-chip is-on">{zh ? '已开启' : 'Enabled'}</span>
                           ) : item.installed ? (
@@ -2573,7 +2587,9 @@ export function LauncherMods() {
                             <span className="pcl-mod-chip">{zh ? '已下载' : 'Downloaded'}</span>
                           )}
                         </div>
-                        <p className="pcl-mod-row-desc">{item.description}</p>
+                        <p className="pcl-mod-row-desc">
+                          {item.needsAdaptation && item.adaptationReason ? item.adaptationReason : item.description}
+                        </p>
                       </div>
                       <div className="pcl-mod-row-actions">
                         <button
@@ -2859,7 +2875,9 @@ export function LauncherMods() {
                               </span>
                             )}
                           </div>
-                          <p className="pcl-mod-row-desc">{item.description}</p>
+                          <p className="pcl-mod-row-desc">
+                          {item.needsAdaptation && item.adaptationReason ? item.adaptationReason : item.description}
+                        </p>
                           <div className="pcl-mod-row-tags">
                             <span className="pcl-mod-tag-pill pcl-mod-cat-pill">{item.categoryLabel}</span>
                             {modPlatformSummaryBadge(item, zh) && (

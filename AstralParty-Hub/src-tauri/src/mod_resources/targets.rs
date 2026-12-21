@@ -71,12 +71,11 @@ pub(crate) fn validate_install_target(root: &Path, relative: &str) -> HubResult<
         return validate_bundle_target(root, relative);
     }
     overlay_name(relative)?;
+    let expected = dunce::canonicalize(root)
+        .map_err(|e| HubError::storage_error(e.to_string()))?
+        .join(relative);
     let path = PathGuard::ensure_within_root(root, &root.join(relative))?;
-    if path
-        != dunce::canonicalize(root)
-            .map_err(|e| HubError::storage_error(e.to_string()))?
-            .join(relative)
-    {
+    if !super::same_canonical_path(&path, &expected) {
         return Err(HubError::security_violation("静态立绘路径发生重定向。"));
     }
     Ok((relative.to_owned(), path))

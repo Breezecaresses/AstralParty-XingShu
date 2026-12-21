@@ -315,7 +315,7 @@ fn catalog_error(message: impl Into<String>) -> HubError {
 // root would make an otherwise valid catalog point to the wrong game.
 fn check_catalog_path(root: &Path, path: &Path) -> HubResult<()> {
     let checked = PathGuard::ensure_within_root(root, path)?;
-    if checked != path && !(cfg!(windows) && checked.as_os_str().eq_ignore_ascii_case(path.as_os_str())) {
+    if !crate::mod_resources::same_canonical_path(&checked, path) {
         return Err(HubError::security_violation("游戏资源路径指向其他位置，已停止安装。"));
     }
     Ok(())

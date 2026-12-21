@@ -200,6 +200,7 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
       if (inspectResult.optionalToken && confirmedOptional !== inspectResult.optionalToken) return;
       const res = await api.installDroppedMod(installationId, inspectResult.sourcePath, includeCatalog, pw, inspectResult.optionalToken);
       setInstallResult(res);
+      setConfirmedOptional(undefined);
       setFeedback(res.message);
       await loadRecords();
       const refreshed = await api.inspectDroppedMod(installationId, inspectResult.sourcePath, pw);
@@ -243,6 +244,7 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
     setFeedback('');
     try {
       const msg = await api.restoreDroppedMod(installationId, record.modId);
+      setConfirmedOptional(undefined);
       setFeedback(msg);
       await loadRecords();
       if (inspectResult && inspectResult.modId === record.modId) {
@@ -460,6 +462,7 @@ export function ModDropInspector({ installationId, onBusy, disabled = false, onI
                   setQueuedPaths([]);
                   setArchivePassword('');
                   setNeedsPassword(false);
+                  setConfirmedOptional(undefined);
                 }}
               >
                 清除

@@ -372,7 +372,7 @@ pub(crate) fn validate_dropped_target_rel(root: &Path, target_rel: &str) -> HubR
     }
     let resolved = confined(root, &clean)?;
     let expected = dunce::canonicalize(root).map_err(|e| HubError::storage_error(e.to_string()))?.join(&clean);
-    if resolved != expected {
+    if !crate::mod_resources::same_canonical_path(&resolved, &expected) {
         return Err(HubError::security_violation(format!("拖入模组目标路径发生重定向：{clean}")));
     }
     Ok((clean, resolved))
@@ -428,7 +428,7 @@ fn discover_game_targets(game: &GameInstallation, root: &Path) -> HubResult<Disc
     let canonical_root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let to_rel = |abs: &Path| -> Option<String> {
         let canonical = dunce::canonicalize(abs).ok()?;
-        if canonical != abs {
+        if !crate::mod_resources::same_canonical_path(&canonical, abs) {
             return None;
         }
         canonical
@@ -1229,7 +1229,11 @@ fn read_source_entries_with_password(
                                         .take((MAX_DROP_PAYLOAD_BYTES + 1) as u64)
                                         .read_to_end(&mut data)
                                         .map_err(|e| HubError::storage_error(e.to_string()))?;
-                                    if data.is_empty() || data.len() > MAX_DROP_PAYLOAD_BYTES {
+                                    let extra = (data.len() as u64).saturating_sub(entry.size());
+                                    total_uncompressed = total_uncompressed.saturating_add(extra);
+                                    if total_uncompressed > MAX_DROP_UNCOMPRESSED_BYTES {
+                                        Some(HubError::security_violation("压缩包解压总体积超过 2GB 安全上限。"))
+                                    } else if data.is_empty() || data.len() > MAX_DROP_PAYLOAD_BYTES {
                                         Some(HubError::security_violation(format!(
                                             "压缩包内资源文件体积异常（{clean}）。"
                                         )))
@@ -3130,7 +3134,7 @@ pub(crate) fn restore_dropped_in_locked_root(
             let owners = collect_active_target_owners(root, &clean_id)?;
             for f in &receipt.files {
                 let (_, path) = validate_dropped_target_rel(root, &f.target)?;
-                if f.mod_sha256 != f.baseline_sha256 && path.is_file()
+                if !f.mod_sha256.eq_ignore_ascii_case(&f.baseline_sha256) && path.is_file()
                     && !owners.contains_key(&target_key(&f.target))
                     && compute_file_sha256(&path)?.eq_ignore_ascii_case(&f.mod_sha256)
                 {

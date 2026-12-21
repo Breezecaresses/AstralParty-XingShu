@@ -304,9 +304,11 @@ fn scan_bundle_assets_cached(bundle_abs: &Path, sha256: &str, cache_root: Option
 }
 
 fn checked_path(root: &Path, relative: &str) -> Option<PathBuf> {
-    let path = root.join(PathGuard::sanitize_relative_path(relative).ok()?);
-    let absolute = PathGuard::ensure_within_root(root, &path).ok()?;
-    (absolute == path).then_some(absolute)
+    let canonical_root = dunce::canonicalize(root).ok()?;
+    let clean = PathGuard::sanitize_relative_path(relative).ok()?;
+    let path = canonical_root.join(clean);
+    let absolute = PathGuard::ensure_within_root(&canonical_root, &path).ok()?;
+    crate::mod_resources::same_canonical_path(&absolute, &path).then_some(absolute)
 }
 
 fn receipt_rows(root: &Path, installation: &str, platform: &str) -> Vec<ReceiptLite> {
@@ -737,7 +739,8 @@ pub fn lz4_decompress_block(src: &[u8], expected_len: usize) -> Result<Vec<u8>, 
     if expected_len > MAX_DECOMPRESSED_BYTES {
         return Err("LZ4 预期解压体积超出限制".to_string());
     }
-    let mut out = Vec::with_capacity(expected_len);
+    let initial_cap = expected_len.min(src.len().saturating_mul(16).min(16 * 1024 * 1024));
+    let mut out = Vec::with_capacity(initial_cap);
     let mut ip = 0usize;
 
     while ip < src.len() {
@@ -940,7 +943,8 @@ fn decompress_block_by_flags(data: &[u8], u_size: usize, comp: u32) -> Result<Ve
         0 if data.len() == u_size => Ok(data.to_vec()),
         0 => Err("Bundle 数据块大小不匹配".to_string()),
         1 => {
-            let mut output = Vec::with_capacity(u_size);
+            let initial_cap = u_size.min(data.len().saturating_mul(16).min(16 * 1024 * 1024));
+            let mut output = Vec::with_capacity(initial_cap);
             let options = lzma_rs::decompress::Options {
                 unpacked_size: lzma_rs::decompress::UnpackedSize::UseProvided(Some(u_size as u64)),
                 memlimit: Some(32 * 1024 * 1024),
@@ -977,6 +981,9 @@ fn parse_unityfs_header_and_nodes(
     }
     let c_blocks_info_size = r.read_u32()? as usize;
     let u_blocks_info_size = r.read_u32()? as usize;
+    if u_blocks_info_size > 16 * 1024 * 1024 {
+        return Err("UnityFS 索引块解压体积超出限制".to_string());
+    }
     let flags = r.read_u32()?;
     if format_ver >= 7 {
         r.align(16);
@@ -1090,7 +1097,7 @@ fn parse_unityfs(data: &[u8], stop_after_cab_only: bool) -> Result<UnityFsParsed
         if total > MAX_DECOMPRESSED_BYTES {
             return Err("UnityFS 总解压体积超出限制".into());
         }
-        stream.reserve_exact(total);
+        stream.reserve(total.min(data.len().saturating_mul(16).min(32 * 1024 * 1024)));
     }
     let mut cursor = blocks_start;
     for blk in &blocks {
@@ -1154,6 +1161,9 @@ pub(crate) fn extract_bundle_cab_names_from_file(path: &std::path::Path) -> Resu
     }
     let c_blocks_info_size = r.read_u32()? as usize;
     let u_blocks_info_size = r.read_u32()? as usize;
+    if u_blocks_info_size > 16 * 1024 * 1024 {
+        return Err("UnityFS 索引块解压体积超出限制".to_string());
+    }
     let flags = r.read_u32()?;
     if format_ver >= 7 {
         r.align(16);
@@ -1703,7 +1713,12 @@ fn read_node_recursive(
     node: &TypeNode,
     parent_name: &str,
     out: &mut ParsedTexture2D,
+    budget: &mut usize,
 ) -> Result<(), String> {
+    if *budget == 0 {
+        return Err("Texture2D TypeTree 节点解析步数超出限制".to_string());
+    }
+    *budget -= 1;
     if node.type_name == "string" {
         let s = r.read_len_string_aligned()?;
         if node.name == "m_Name" {
@@ -1746,7 +1761,7 @@ fn read_node_recursive(
             }
         } else {
             for _ in 0..count {
-                read_node_recursive(r, elem, &node.name, out)?;
+                read_node_recursive(r, elem, &node.name, out, budget)?;
             }
         }
         if node.align_after {
@@ -1776,7 +1791,7 @@ fn read_node_recursive(
     }
 
     for child in &node.children {
-        read_node_recursive(r, child, &node.name, out)?;
+        read_node_recursive(r, child, &node.name, out, budget)?;
     }
     if node.align_after {
         r.align(4);
@@ -2645,7 +2660,8 @@ fn extract_texture_rgba(raw: &[u8], target_asset_name: &str) -> Result<(u32, u32
             let mut tex = ParsedTexture2D::default();
             if let Some(root_node) = ty.nodes.first() {
                 let mut tr = BinReader::new(obj_raw, !sf.little_endian);
-                read_node_recursive(&mut tr, root_node, "", &mut tex)?;
+                let mut budget = 4_000_000usize;
+                read_node_recursive(&mut tr, root_node, "", &mut tex, &mut budget)?;
             } else {
                 tex = parse_texture2d_fallback_2022(obj_raw, sf.little_endian)?;
             }
@@ -2658,18 +2674,22 @@ fn extract_texture_rgba(raw: &[u8], target_asset_name: &str) -> Result<(u32, u32
                     .next()
                     .unwrap_or(&tex.stream_path)
                     .to_ascii_lowercase();
-                if let Some(res_node) = fs_parsed.nodes.iter().find(|n| {
-                    n.path
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or(&n.path)
-                        .to_ascii_lowercase()
-                        == stream_base
-                }) {
-                    let s_start = res_node.offset.saturating_add(tex.stream_offset as usize);
-                    let s_end = s_start.saturating_add(tex.stream_size as usize);
-                    if s_end <= fs_parsed.stream.len() {
-                        pixel_bytes = fs_parsed.stream[s_start..s_end].to_vec();
+                if stream_base.ends_with(".ress") {
+                    if let Some(res_node) = fs_parsed.nodes.iter().find(|n| {
+                        n.nflags == 0
+                            && n.path
+                                .rsplit('/')
+                                .next()
+                                .unwrap_or(&n.path)
+                                .to_ascii_lowercase()
+                                == stream_base
+                    }) {
+                        let rel_end = tex.stream_offset.saturating_add(u64::from(tex.stream_size));
+                        let s_start = res_node.offset.saturating_add(tex.stream_offset as usize);
+                        let s_end = s_start.saturating_add(tex.stream_size as usize);
+                        if rel_end <= res_node.size as u64 && s_end <= fs_parsed.stream.len() {
+                            pixel_bytes = fs_parsed.stream[s_start..s_end].to_vec();
+                        }
                     }
                 }
             }

@@ -29,6 +29,32 @@ pub(crate) struct SwitchFile {
     pub mod_sha256: String,
 }
 
+pub(crate) fn same_canonical_path(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        let mut ca = a.components();
+        let mut cb = b.components();
+        loop {
+            match (ca.next(), cb.next()) {
+                (None, None) => return true,
+                (Some(x), Some(y)) => {
+                    if !x.as_os_str().eq_ignore_ascii_case(y.as_os_str()) {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 pub(crate) fn target_key(path: &str) -> String {
     let mut key = path.replace('\\', "/").to_lowercase();
     if key.starts_with("modimg/") || key.contains("/modimg/") {
@@ -58,7 +84,10 @@ pub(crate) fn ensure_image_available(root: &Path, rel: &str) -> HubResult<()> {
         if !dir.try_exists().map_err(io_error)? {
             continue;
         }
-        if crate::security::path_guard::PathGuard::ensure_within_root(&root, &dir)? != dir {
+        if !same_canonical_path(
+            &crate::security::path_guard::PathGuard::ensure_within_root(&root, &dir)?,
+            &dir,
+        ) {
             return Err(HubError::security_violation("立绘目录已重定向。"));
         }
         for entry in fs::read_dir(&dir).map_err(io_error)? {
@@ -101,11 +130,15 @@ pub(crate) fn dynamic_shadows_image(image_rel: &str, dynamic_rel: &str) -> bool 
 }
 
 fn status_text(root: &Path, path: &Path) -> Option<String> {
-    if crate::security::path_guard::PathGuard::ensure_within_root(root, path).ok()? != path {
+    let canonical_root = dunce::canonicalize(root).ok()?;
+    let rel = path.strip_prefix(root).ok()?;
+    let expected = canonical_root.join(rel);
+    let checked = crate::security::path_guard::PathGuard::ensure_within_root(&canonical_root, &expected).ok()?;
+    if !same_canonical_path(&checked, &expected) {
         return None;
     }
     let mut text = String::new();
-    File::open(path)
+    File::open(checked)
         .ok()?
         .take(16385)
         .read_to_string(&mut text)

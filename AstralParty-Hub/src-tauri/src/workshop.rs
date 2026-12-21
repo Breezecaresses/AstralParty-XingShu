@@ -1173,7 +1173,7 @@ pub(crate) fn validate_bundle_target(root: &Path, target_rel: &str) -> HubResult
     }
     let resolved = confined(root, &clean)?;
     let expected = dunce::canonicalize(root).map_err(|e| HubError::storage_error(e.to_string()))?.join(&clean);
-    if resolved != expected && !(cfg!(windows) && resolved.as_os_str().eq_ignore_ascii_case(expected.as_os_str())) {
+    if !mod_resources::same_canonical_path(&resolved, &expected) {
         return Err(HubError::security_violation("资源路径指向其他目录，已停止安装。"));
     }
     Ok((clean, resolved))
@@ -1432,6 +1432,13 @@ fn extract_bundle_entries_with_catalog(
             .take((MAX_PAYLOAD_BYTES + 1) as u64)
             .read_to_end(&mut data)
             .map_err(|e| HubError::storage_error(e.to_string()))?;
+        let extra = (data.len() as u64).saturating_sub(entry.size());
+        total_uncompressed = total_uncompressed.saturating_add(extra);
+        if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES {
+            return Err(HubError::security_violation(
+                "压缩包解压体积超过 2GB 安全上限。",
+            ));
+        }
         if data.is_empty() || data.len() > MAX_PAYLOAD_BYTES {
             return Err(HubError::security_violation("单个 Bundle 文件体积异常。"));
         }
@@ -2143,7 +2150,7 @@ fn switch_bundle_files(
 fn verify_disabled_targets(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()> {
     for f in &receipt.files {
         let (_, path) = validate_install_target(root, &f.target)?;
-        if f.mod_sha256 != f.baseline_sha256
+        if !f.mod_sha256.eq_ignore_ascii_case(&f.baseline_sha256)
             && path
                 .try_exists()
                 .map_err(|e| HubError::storage_error(e.to_string()))?

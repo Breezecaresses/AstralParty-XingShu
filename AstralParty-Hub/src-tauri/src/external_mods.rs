@@ -152,7 +152,7 @@ fn target(root: &Path, file: &ModFile) -> HubResult<PathBuf> {
     let clean = steam_relative(file)?;
     let path = confined(root, &clean)?;
     let base = dunce::canonicalize(root).map_err(|e| HubError::storage_error(e.to_string()))?;
-    if path != base.join(&clean) {
+    if !crate::mod_resources::same_canonical_path(&path, &base.join(&clean)) {
         return Err(HubError::security_violation("纹理目录或文件发生重定向。"));
     }
     Ok(path)
