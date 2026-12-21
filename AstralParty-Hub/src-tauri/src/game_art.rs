@@ -321,6 +321,46 @@ fn check_catalog_path(root: &Path, path: &Path) -> HubResult<()> {
     Ok(())
 }
 
+/// Resolves Unity's read-only user cache directory under `AppData\LocalLow\feimo\<stem>`.
+/// Players often relocate `LocalLow\feimo` (or a child directory) to another drive via a
+/// Windows directory junction (`mklink /J`). Canonicalizing the deepest existing directory
+/// prefix lets read-only catalog checks follow user-created junctions while still confining
+/// `catalog_*.json` / `.hash` leaves strictly inside the resolved cache directory.
+fn resolve_user_cache_root(app_data: &Path, stem: &str) -> HubResult<PathBuf> {
+    let raw = app_data
+        .join("LocalLow")
+        .join("feimo")
+        .join(stem)
+        .join("com.unity.addressables");
+    let absolute = std::path::absolute(&raw)
+        .map_err(|e| catalog_error(format!("无法定位用户资源缓存目录：{e}")))?;
+    let mut ancestor = absolute.as_path();
+    let mut missing = Vec::new();
+    loop {
+        match fs::symlink_metadata(ancestor) {
+            Ok(_) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if let Some(name) = ancestor.file_name() {
+                    missing.push(name.to_os_string());
+                }
+                ancestor = ancestor
+                    .parent()
+                    .ok_or_else(|| catalog_error("无法定位用户资源缓存目录。"))?;
+            }
+            Err(e) => return Err(catalog_error(format!("无法访问用户资源缓存目录：{e}"))),
+        }
+    }
+    let mut resolved = dunce::canonicalize(ancestor).map_err(|e| {
+        catalog_error(format!(
+            "无法解析用户资源缓存目录（如已迁移至其他盘符，请确认目标盘符已连接且目录有效）：{e}"
+        ))
+    })?;
+    for name in missing.into_iter().rev() {
+        resolved.push(name);
+    }
+    Ok(resolved)
+}
+
 fn install_data_dir(game: Option<&GameInstallation>, root: &Path) -> HubResult<String> {
     let profile = game.and_then(|game| {
         crate::extension_center::profiles().into_iter().find(|p| p["platformId"] == game.platform)
@@ -550,7 +590,8 @@ impl InstallCatalog {
         let (stem, _) = data_dir.rsplit_once('_').ok_or_else(|| catalog_error("游戏数据目录名称无效。"))?;
         let mut caches = vec![(root.clone(), cache)];
         if let Some(app_data) = app_data {
-            caches.push((app_data.to_owned(), app_data.join("LocalLow/feimo").join(stem).join("com.unity.addressables")));
+            let user_cache = resolve_user_cache_root(app_data, stem)?;
+            caches.push((user_cache.clone(), user_cache));
         }
         let undeclared_caches = if let Some(name) = &hot {
             for (base, dir) in caches {

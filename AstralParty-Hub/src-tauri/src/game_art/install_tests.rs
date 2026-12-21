@@ -171,3 +171,78 @@ fn replacement_requires_identical_embedded_json_and_active_builtin_bundle() {
     assert!(active.validate_replacement(&bundle).is_err());
     assert!(load().unwrap().validate_replacement(&bundle).is_err());
 }
+
+fn create_dir_link(link: &Path, target: &Path) {
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .status()
+            .expect("invoke cmd mklink /J");
+        assert!(status.success(), "mklink /J failed: {} -> {}", link.display(), target.display());
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link).expect("create symlink");
+    }
+}
+
+#[test]
+fn relocated_user_cache_junction_loads_catalog_and_preserves_leaf_confinement() {
+    let game_dir = tempfile::tempdir().unwrap();
+    let app_data_dir = tempfile::tempdir().unwrap();
+    let relocated_root = tempfile::tempdir().unwrap();
+
+    let aa = game_dir.path().join("AstralParty_CN_Data/StreamingAssets/aa");
+    fs::create_dir_all(&aa).unwrap();
+    fs::write(
+        aa.join("settings.json"),
+        br#"{"m_CatalogLocations":[{"m_InternalId":"{App.WebServerConfig.Path}/catalog_3.3.0.hash"},{"m_InternalId":"runtime/catalog.bundle"}]}"#,
+    )
+    .unwrap();
+    let builtin_raw = paired([C, GROUP]);
+    fs::write(aa.join("catalog.bundle"), build_text_asset_bundle(&[("catalog", &builtin_raw)])).unwrap();
+
+    let relocated_feimo = relocated_root.path().join("feimo");
+    let relocated_cache = relocated_feimo.join("AstralParty_CN/com.unity.addressables");
+    fs::create_dir_all(&relocated_cache).unwrap();
+    let hot_raw = paired([GROUP, C]);
+    fs::write(relocated_cache.join("catalog_3.3.0.json"), &hot_raw).unwrap();
+    fs::write(relocated_cache.join("catalog_3.3.0.hash"), b"0123456789abcdef0123456789abcdef").unwrap();
+
+    let local_low = app_data_dir.path().join("LocalLow");
+    fs::create_dir_all(&local_low).unwrap();
+    let feimo_junction = local_low.join("feimo");
+    create_dir_link(&feimo_junction, &relocated_feimo);
+
+    let load = || InstallCatalog::load_from(None, game_dir.path(), Some(app_data_dir.path()));
+    let active = load().expect("relocated LocalLow/feimo junction should load hot catalog");
+    assert_eq!(active.group_for_id(A), Some(GROUP));
+    assert!(active.ensure_current().is_ok());
+
+    // Leaf confinement still rejects paths escaping outside the resolved relocated cache directory.
+    let outside = relocated_root.path().join("outside.json");
+    fs::write(&outside, &hot_raw).unwrap();
+    let resolved_cache = resolve_user_cache_root(app_data_dir.path(), "AstralParty_CN").unwrap();
+    assert!(check_catalog_path(&resolved_cache, &outside).is_err());
+
+    // Live updates inside the relocated directory still invalidate the snapshot.
+    fs::write(relocated_cache.join("catalog_3.3.0.json"), &builtin_raw).unwrap();
+    assert!(active.ensure_current().is_err());
+
+    // Undeclared hot catalogs inside a relocated cache are still detected when settings.json is absent.
+    fs::remove_file(aa.join("settings.json")).unwrap();
+    assert!(load().is_err(), "undeclared catalog in relocated cache must still block fallback");
+    fs::remove_file(relocated_cache.join("catalog_3.3.0.json")).unwrap();
+    fs::remove_file(relocated_cache.join("catalog_3.3.0.hash")).unwrap();
+    let fallback = load().expect("builtin fallback works when relocated cache is empty");
+    assert_eq!(fallback.group_for_id(A), Some(C));
+    fs::write(relocated_cache.join("catalog_3.3.0.json"), &hot_raw).unwrap();
+    assert!(fallback.ensure_current().is_err());
+
+    // Dangling junction pointing to a deleted target returns a clean recoverable error.
+    fs::remove_dir_all(&relocated_feimo).unwrap();
+    assert!(load().is_err(), "dangling LocalLow/feimo junction must fail cleanly");
+}
