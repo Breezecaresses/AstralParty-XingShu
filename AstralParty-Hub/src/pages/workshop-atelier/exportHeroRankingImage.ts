@@ -24,6 +24,7 @@ export interface ExportHeroRow {
 
 export interface ExportHeroPosterOptions {
   title: string;
+  difficultyLabel?: string;
   slotLabel: string;
   modeLabel: string;
   daysLabel: string;
@@ -281,6 +282,7 @@ export async function exportHeroRankingPosterPng(opts: ExportHeroPosterOptions):
 
   // Subtitle metadata line
   const subParts = [
+    ...(opts.difficultyLabel ? [`难度：${opts.difficultyLabel}`] : []),
     `号位：${opts.slotLabel}`,
     `模式：${opts.modeLabel}`,
     `范围：${opts.daysLabel}`,
@@ -643,7 +645,9 @@ export async function exportHeroRankingPosterPng(opts: ExportHeroPosterOptions):
   const dateSlug = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
     now.getDate(),
   ).padStart(2, '0')}`;
-  const fileName = `星枢角色排行_${sanitizeFileSegment(opts.slotLabel)}_${sanitizeFileSegment(
+  const diffSegment = opts.difficultyLabel ? `_${sanitizeFileSegment(opts.difficultyLabel)}` : '';
+  const periodSegment = opts.daysLabel ? `_${sanitizeFileSegment(opts.daysLabel)}` : '';
+  const fileName = `星枢角色排行${diffSegment}${periodSegment}_${sanitizeFileSegment(opts.slotLabel)}_${sanitizeFileSegment(
     opts.modeLabel,
   )}_按${sanitizeFileSegment(opts.sortLabel)}_${dateSlug}.png`;
 
