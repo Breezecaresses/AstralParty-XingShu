@@ -148,6 +148,7 @@ namespace XingShuRuntime.UI
         private XingShuKnockbackView _knockbackView;
         private XingShuMonsterActionView _monsterActionView;
         private XingShuMonsterForkArrowView _monsterForkArrowView;
+        private XingShuLandingThreatView _landingThreatView;
         private XingShuMonsterCooldownView _monsterCooldownView;
         private XingShuEventSpawnView _eventSpawnView;
         private XingShuCombatPointsView _combatPointsView;
@@ -203,6 +204,7 @@ namespace XingShuRuntime.UI
             1,  // 手牌监视 (hand-monitor)
             25, // 手牌整理 (hand-organizer)
             26, // 行动辅助 (action-assist)
+            35, // 落点受击预警 (landing-threat-count)
             2,  // 击飞预测 (knockback-preview)
             11, // 怪物索敌路线 (monster-route)
             34, // 分叉路口箭头 (monster-fork-arrows)
@@ -270,7 +272,8 @@ namespace XingShuRuntime.UI
             "筹码选择追踪",   // 31
             "组队开黑查询",   // 32
             "彩色动态名字",   // 33
-            "分叉路口箭头"    // 34
+            "分叉路口箭头",   // 34
+            "落点受击预警"    // 35
         };
 
         internal static void Install(GameObject host)
@@ -1420,6 +1423,8 @@ namespace XingShuRuntime.UI
                 () => _handOrganizerView?.UpdateSync());
             RegisterTabView(26, TabAvailable(26) ? (_actionAssistView = new XingShuActionAssistView(_contentArea.transform)).Root : null,
                 () => _actionAssistView?.UpdateSync());
+            RegisterTabView(35, TabAvailable(35) ? (_landingThreatView = new XingShuLandingThreatView(_contentArea.transform)).Root : null,
+                () => _landingThreatView?.UpdateSync());
             RegisterTabView(2, TabAvailable(2) ? (_knockbackView = new XingShuKnockbackView(_contentArea.transform)).Root : null,
                 () => _knockbackView?.UpdateSync());
             RegisterTabView(11, TabAvailable(11) ? (_monsterActionView = new XingShuMonsterActionView(_contentArea.transform)).Root : null,
@@ -1576,6 +1581,7 @@ namespace XingShuRuntime.UI
                 case 32: return LauncherModules.CanLoad("PartyDetectorRuntime");
                 case 33: return LauncherModules.CanLoad("XingShuColorName");
                 case 34: return LauncherModules.CanLoad("MonsterForkArrowRuntime");
+                case 35: return LauncherModules.CanLoad("LandingThreatRuntime");
                 default: return true;
             }
         }

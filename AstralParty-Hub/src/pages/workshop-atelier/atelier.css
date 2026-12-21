@@ -2159,12 +2159,57 @@ html.atelier-custom-cursor.atelier-cursor-visible .at-cursor-ring {
 }
 
 .atelier-root .mr-detail-header {
-  padding: 24px 26px;
+  padding: 24px 26px 20px;
   border-radius: var(--at-radius-xl);
   background: var(--at-surface);
   border: 1px solid var(--at-border);
   border-top: 3px solid var(--at-rose);
   box-shadow: var(--at-bevel-top), var(--at-shadow-card);
+}
+
+.atelier-root .mr-detail-install-bar {
+  border-top-color: var(--at-border);
+}
+
+.atelier-root .mr-launcher-hint {
+  color: var(--at-ink-muted);
+}
+
+.atelier-root .mr-launcher-hint code {
+  background: var(--at-well);
+  border: 1px solid var(--at-border);
+  color: var(--at-ink-secondary);
+}
+
+.atelier-root .mr-launcher-hint-link {
+  color: var(--at-cobalt);
+}
+
+.atelier-root .mr-launcher-hint-link:hover {
+  color: var(--at-rose);
+}
+
+.atelier-root .mr-btn-launcher {
+  background: var(--at-rose);
+  border-color: var(--at-rose);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(217, 38, 108, 0.24), 0 10px 22px -12px rgba(217, 38, 108, 0.52);
+}
+
+.atelier-root .mr-btn-launcher:hover {
+  background: var(--at-rose-hover);
+  border-color: var(--at-rose-hover);
+}
+
+.atelier-root .mr-ver-icon-btn.is-launcher {
+  color: var(--at-rose);
+  border-color: color-mix(in srgb, var(--at-rose) 32%, var(--at-border));
+  background: var(--at-rose-soft);
+}
+
+.atelier-root .mr-ver-icon-btn.is-launcher:hover {
+  background: color-mix(in srgb, var(--at-rose) 18%, transparent);
+  border-color: var(--at-rose);
 }
 
 .atelier-root .mr-detail-icon {

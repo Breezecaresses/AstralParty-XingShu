@@ -27,6 +27,8 @@ internal static class SelectionShowcaseStoreTests
         TestSimultaneousMultiPlayerRelics();
         TestPerCategoryAutoHideSeconds();
         TestLayoutPolicyClampingAndRoundTrip();
+        TestSelfVendorPreviewPolicy();
+        TestPlantBuildShopFlowAndPoolPolicy();
 
         Console.WriteLine($"SelectionShowcaseStoreTests: {_checks - _failed}/{_checks} passed");
         return _failed == 0 ? 0 : 1;
@@ -281,5 +283,119 @@ internal static class SelectionShowcaseStoreTests
         Check(SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(15.0, 0.1) == 15, "Countdown ceiling 14.9 -> 15s");
         Check(SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(15.0, 14.99) == 1, "Countdown ceiling 0.01 -> 1s");
         Check(SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(15.0, 18.0) == 1, "Countdown never drops below 1s");
+    }
+
+    private static void TestSelfVendorPreviewPolicy()
+    {
+        var store = new SelectionShowcaseStore();
+        // Teammate recently finished a PVE shop (still inside auto-hide window)
+        store.RecordShopOffer(4, 202, "队友乙", "小叮", 3, "PVE商店",
+            new[] { 10001, 10002 }, new[] { false, false }, 4, 0, 95.0);
+        store.RecordShopBuy(4, 202, "队友乙", "小叮", 3, "PVE商店",
+            new[] { 10001, 10002 }, new[] { 0 }, new[] { true, false }, "", true, 98.0);
+
+        // Local player (999) opens own PVE shop — must STILL be suppressed even when selfVendorEnabled=true
+        store.RecordShopOffer(4, 999, "本机玩家", "邦妮", 1, "PVE商店",
+            new[] { 10005, 10006 }, new[] { false, false }, 4, 0, 99.0);
+        var ownPve = store.GetActiveEntries(999, false, 99.5, true, true, true, true, true, 10.0, selfVendorEnabled: true);
+        Check(ownPve.Count == 1 && ownPve[0].PlayerId == 202,
+            "Local player's own PVE shop is never surfaced even when selfVendorEnabled=true");
+
+        // Local player (999) enters Ghost Alley candy vending machine (贩卖机)
+        var vendorOffer = store.RecordShopOffer(4, 999, "本机玩家", "邦妮", 1, "贩卖机",
+            new[] { 20088 }, null, unitPrice: 5, freeCardCount: 0, realNow: 100.0);
+        Check(vendorOffer != null && vendorOffer.UnitPrice == 5 && SelectionShowcaseStore.IsVendorShopEntry(vendorOffer),
+            "Self candy vendor offer records cardId & gold price cleanly");
+
+        // With selfVendorEnabled=true, local player immediately sees the hidden candy card EVEN if teammate shopEnabled=false!
+        var selfVisible = store.GetActiveEntries(999, false, 101.0,
+            emmaEnabled: false, fannyEnabled: false, shopEnabled: false, chipEnabled: false,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: true);
+        Check(selfVisible.Count == 1 && selfVisible[0] == vendorOffer && selfVisible[0].ItemIds[0] == 20088,
+            "Self candy vendor card is visible while pending even when teammate shop popup toggle is off");
+
+        // With selfVendorEnabled=false, self candy vendor is hidden (falls back to teammate entry if enabled)
+        var selfHidden = store.GetActiveEntries(999, false, 101.0,
+            emmaEnabled: false, fannyEnabled: false, shopEnabled: false, chipEnabled: false,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: false);
+        Check(selfHidden.Count == 0, "Disabling selfVendorEnabled suppresses local player's candy vendor preview");
+
+        // Once local player clicks Buy or Cancel (VendorBuyCardS2C -> IsPending=false), self preview closes immediately (no 10s linger)
+        store.RecordVendorResult(999, isBuy: true, realNow: 103.0);
+        var afterBuy = store.GetActiveEntries(999, false, 103.5,
+            emmaEnabled: false, fannyEnabled: false, shopEnabled: false, chipEnabled: false,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: true);
+        Check(afterBuy.Count == 0, "Self candy vendor preview closes immediately after VendorBuyCardS2C without lingering");
+
+        // Teammate candy vendor still works normally & stays visible during auto-hide countdown after finalize
+        var mateVendor = store.RecordShopOffer(5, 303, "猫的幸运仪式", "二阶堂梦罗", 4, "贩卖机",
+            new[] { 20089 }, null, unitPrice: 5, freeCardCount: 0, realNow: 120.0);
+        store.RecordVendorResult(303, isBuy: true, realNow: 122.0);
+        var mateAfterBuy = store.GetActiveEntries(999, false, 125.0,
+            emmaEnabled: false, fannyEnabled: false, shopEnabled: true, chipEnabled: false,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: false);
+        Check(mateAfterBuy.Count == 1 && mateAfterBuy[0] == mateVendor && mateAfterBuy[0].SelectedSlots[0],
+            "Teammate candy vendor continues showing bought highlight during auto-hide window");
+    }
+
+    private static void TestPlantBuildShopFlowAndPoolPolicy()
+    {
+        var store = new SelectionShowcaseStore();
+        int[] pool = { 21026, 21027, 21028, 21029, 21030, 21031 };
+
+        // 1. Local player (999) opens Forest Autumn plant building shop prompt (5399)
+        var prompt = store.RecordPlantShopPrompt(3, 999, "本机玩家", "邦妮", 1, pool, unitPrice: 6, candidateCount: 3, realNow: 200.0);
+        Check(prompt != null && SelectionShowcaseStore.IsPlantShopPromptEntry(prompt) && prompt.UnitPrice == 6 && prompt.CandidateCount == 3,
+            "Plant building shop prompt records pool, gold cost, and candidate count");
+
+        // Visible to self when selfBuildShopEnabled=true even when teammate shopEnabled=false
+        var selfPool = store.GetActiveEntries(999, false, 201.0,
+            emmaEnabled: false, fannyEnabled: false, shopEnabled: false, chipEnabled: false,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: false, selfBuildShopEnabled: true);
+        Check(selfPool.Count == 1 && selfPool[0] == prompt && selfPool[0].ItemIds.Length == 6,
+            "Self sees 6-card purchasable plant building pool while LandBuildShopWindow is pending");
+
+        // Hidden when selfBuildShopEnabled=false
+        var selfPoolOff = store.GetActiveEntries(999, false, 201.0,
+            emmaEnabled: false, fannyEnabled: false, shopEnabled: true, chipEnabled: false,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: true, selfBuildShopEnabled: false);
+        Check(selfPoolOff.Count == 0, "Disabling selfBuildShopEnabled hides self plant building pool");
+
+        // Never shown to other players (teammate 888 must NOT see 999's static 6-card pool!)
+        var mateViewingPrompt = store.GetActiveEntries(888, false, 201.0,
+            emmaEnabled: true, fannyEnabled: true, shopEnabled: true, chipEnabled: true,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: true, selfBuildShopEnabled: true);
+        Check(mateViewingPrompt.Count == 0, "Static 6-card plant building pool never pops on teammates' screens");
+
+        // Local player clicks Buy (BuyPlantS2C 5400 -> prompt closes immediately without lingering)
+        store.RecordPlantShopPromptResult(999, isBuy: true, realNow: 202.0);
+        var afterPay = store.GetActiveEntries(999, false, 202.5,
+            emmaEnabled: false, fannyEnabled: false, shopEnabled: false, chipEnabled: false,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: false, selfBuildShopEnabled: true);
+        Check(afterPay.Count == 0, "Self plant shop pool closes immediately on BuyPlantS2C");
+
+        // 2. Server then sends 5401 SelectPlantCardC2S (actual 3-choose-1 rolled plant cards)
+        var offer3 = store.RecordShopOffer(3, 999, "本机玩家", "邦妮", 1, "植物商店",
+            new[] { 21026, 21029, 21031 }, null, unitPrice: 6, freeCardCount: 0, realNow: 203.0);
+
+        // Self must NOT get duplicate overlay over native ChooseRoundCardWindow
+        var selfDuringPick = store.GetActiveEntries(999, false, 203.5,
+            emmaEnabled: true, fannyEnabled: true, shopEnabled: true, chipEnabled: true,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: true, selfBuildShopEnabled: true);
+        Check(selfDuringPick.Count == 0, "Self 5401 3-choose-1 plant cards never overlap native ChooseRoundCardWindow");
+
+        // Teammate (888) DOES see the 3 rolled plant cards while 999 is choosing, and sees highlight after 5402!
+        var mateDuringPick = store.GetActiveEntries(888, false, 203.5,
+            emmaEnabled: false, fannyEnabled: false, shopEnabled: true, chipEnabled: false,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: false, selfBuildShopEnabled: false);
+        Check(mateDuringPick.Count == 1 && mateDuringPick[0] == offer3 && mateDuringPick[0].IsPending,
+            "Teammate sees player's 5401 3-choose-1 plant building cards live");
+
+        store.RecordPlantCardSelection(999, 21029, realNow: 205.0);
+        var mateAfterPick = store.GetActiveEntries(888, false, 207.0,
+            emmaEnabled: false, fannyEnabled: false, shopEnabled: true, chipEnabled: false,
+            autoHide: true, autoHideSeconds: 10.0, selfVendorEnabled: false, selfBuildShopEnabled: false);
+        Check(mateAfterPick.Count == 1 && !mateAfterPick[0].IsPending && !mateAfterPick[0].SelectedSlots[0] && mateAfterPick[0].SelectedSlots[1] && !mateAfterPick[0].SelectedSlots[2],
+            "5402 SelectPlantCardS2C highlights exact chosen plant card (招财树) for teammates");
     }
 }

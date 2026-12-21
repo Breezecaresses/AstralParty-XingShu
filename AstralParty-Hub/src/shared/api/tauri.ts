@@ -59,6 +59,10 @@ export const api = {
   // Locale & Startup
   getStartupLocale: () => safeInvoke<string | null>('get_startup_locale', undefined, null).catch(() => null),
   getStartupRoute: () => safeInvoke<string | null>('get_startup_route', undefined, null).catch(() => null),
+  takePendingDeepLink: () =>
+    safeInvoke<DeepLinkPayload | null>('take_pending_deep_link', undefined, null).catch(() => null),
+  ensureProtocolRegistered: () =>
+    safeInvoke<string>('ensure_protocol_registered', undefined, '').catch(() => ''),
 
   // Game
   detectGame: () => safeInvoke<GameInstallation>('detect_game'),
@@ -460,6 +464,13 @@ export const api = {
       headers: { 'x-file-name': encodeURIComponent(fileName) },
     }),
 };
+
+export interface DeepLinkPayload {
+  uri: string;
+  route: string;
+  modId?: string | null;
+  version?: string | null;
+}
 
 export interface DroppedModTargetMatch {
   sourceEntry: string;

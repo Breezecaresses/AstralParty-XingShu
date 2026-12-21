@@ -1148,6 +1148,174 @@ namespace XingShu.Tests
             AssertCheck("Case 62: 分叉总览文案含红黄绿顺位明细",
                 overview.Contains("水乡古镇") && overview.Contains("#6：红#5 ＞ 黄#7 ＞ 绿#38"),
                 overview);
+
+            // 12. LandingThreatMath: counterfactual landing-tile threat counter (landing-threat-count)
+            RunLandingThreatTests(fork3);
+        }
+
+        private static void RunLandingThreatTests(Dictionary<int, List<int>> fork3)
+        {
+            // Graph: linear + fork (0 - 1 - {2-20, 3-30}; 10-11-12-20 so two monsters converge on 20)
+            var board = new Dictionary<int, List<int>>
+            {
+                { 0, new List<int> { 1 } },
+                { 1, new List<int> { 0, 2, 3 } },
+                { 2, new List<int> { 1, 20 } },
+                { 20, new List<int> { 2, 12, 21 } },
+                { 21, new List<int> { 20 } },
+                { 3, new List<int> { 1, 30 } },
+                { 30, new List<int> { 3, 31 } },
+                { 31, new List<int> { 30 } },
+                { 10, new List<int> { 11 } },
+                { 11, new List<int> { 10, 12 } },
+                { 12, new List<int> { 11, 20 } },
+            };
+            var prios = new Dictionary<int, BranchPriorityEntry>
+            {
+                { 1, new BranchPriorityEntry(2, 3, 0) },
+                { 20, new BranchPriorityEntry(21, 12, 2) },
+            };
+
+            // Self player 100 currently stands at 31 (far away); teammate 200 stands at 30.
+            // Monster A at 0 heading -> 1 (can reach 20 in 3 steps, or 30 in 3 steps; if self lands on 20, slot 0 beats teammate slot 1!)
+            // Monster B at 10 heading -> 11 (reaches 20 in 3 steps; cannot reach 31 within 10? Wait: 10->11->12->20->2->1->3->30 stops at teammate 200!)
+            var livePlayers = new List<CandidatePlayer>
+            {
+                new CandidatePlayer(100L, 31, 0f, false, 0, true, true, true), // Self (Slot 0)
+                new CandidatePlayer(200L, 30, 0f, false, 1, true, true, true), // Teammate (Slot 1) at 30
+            };
+            var monsters = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9001L, HeroId = 1001, Name = "小怪A", CurrentNode = 0, ForwardSteps = new[] { 1 } },
+                new LandingMonsterActor { MonsterId = 9002L, HeroId = 1002, Name = "小怪B", CurrentNode = 10, ForwardSteps = new[] { 11 } },
+            };
+
+            // Case 63: Counterfactual relocation to landing tile 20 -> BOTH Monster A (3 steps, Slot 0 tie-break) and Monster B (3 steps) hit self!
+            var land20 = LandingThreatMath.EvaluateLandingTile(board, prios, livePlayers, 100L, 20, monsters, 10, true, 4);
+            AssertCheck("Case 63: 反事实落点模拟：落点#20被双怪集火(Confirmed=2, MinDist=3)",
+                land20.ConfirmedCount == 2 && land20.PossibleCount == 0 && land20.MinDistance == 3 && land20.Severity == LandingThreatSeverity.Danger2,
+                string.Format("conf={0}, poss={1}, minD={2}, sev={3}", land20.ConfirmedCount, land20.PossibleCount, land20.MinDistance, land20.Severity));
+
+            // Case 64: Landing tile 31 is shielded by teammate at 30 -> 0 monsters can hit self!
+            var land31 = LandingThreatMath.EvaluateLandingTile(board, prios, livePlayers, 100L, 31, monsters, 10, true, 4);
+            AssertCheck("Case 64: 队友在#30挡路时，落点#31安全(0怪)",
+                land31.ConfirmedCount == 0 && land31.PossibleCount == 0 && land31.Severity == LandingThreatSeverity.Safe,
+                string.Format("conf={0}, poss={1}", land31.ConfirmedCount, land31.PossibleCount));
+
+            // Case 65: Random-fork uncertainty (all players behind monster at fork) -> PossibleCount=1 (0~1怪)
+            var behindBoard = new Dictionary<int, List<int>>
+            {
+                { 0, new List<int> { 1 } },
+                { 1, new List<int> { 0, 2, 3 } },
+                { 2, new List<int> { 1, 4 } },
+                { 4, new List<int> { 2, 5 } },
+                { 5, new List<int> { 4, 0 } }, // loop back via 2->4->5->0->... so 0 is BEHIND fork 1 (dist 1 via 0 vs 3 via 2)
+                { 3, new List<int> { 1, 6 } },
+                { 6, new List<int> { 3 } },
+            };
+            // Monster walks 0 -> 1; player lands on 0 (1 step behind fork 1 via 0, so behind-filtered -> fork 1 chooses 2 or 3 at random; branch 2 loops 2->4->5->0 in 5 steps!)
+            var behindMonsters = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9003L, HeroId = 1003, Name = "随机怪", CurrentNode = 0, ForwardSteps = new[] { 1 } }
+            };
+            var behindPlayers = new List<CandidatePlayer>
+            {
+                new CandidatePlayer(100L, 6, 0f, false, 0, true, true, true)
+            };
+            var landBehind = LandingThreatMath.EvaluateLandingTile(behindBoard, null, behindPlayers, 100L, 0, behindMonsters, 10, true, 2);
+            AssertCheck("Case 65: 环路全员在身后触发随机分叉，记为可能受击(0~1怪)且同时标记同格怪",
+                landBehind.ConfirmedCount == 0 && landBehind.PossibleCount == 1 && landBehind.StandingMonsterCount == 1 &&
+                landBehind.Severity == LandingThreatSeverity.PossibleOnly &&
+                LandingThreatMath.FormatBadgeText(landBehind, false).Contains("0~1怪") &&
+                LandingThreatMath.FormatBadgeText(landBehind, false).Contains("踩怪"),
+                string.Format("conf={0}, poss={1}, stand={2}, txt={3}", landBehind.ConfirmedCount, landBehind.PossibleCount, landBehind.StandingMonsterCount, LandingThreatMath.FormatBadgeText(landBehind, false)));
+
+            // Case 66: Monster speed modifier (ExtraMovePoint -2 reduces 10-step reach to 8, blocking a 9-step target; +2 expands 6-step budget to 8)
+            var line12 = new Dictionary<int, List<int>>();
+            for (int n = 0; n <= 12; n++)
+            {
+                var adj = new List<int>();
+                if (n > 0) adj.Add(n - 1);
+                if (n < 12) adj.Add(n + 1);
+                line12[n] = adj;
+            }
+            var slowMonster = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9004L, HeroId = 1004, Name = "减速怪", CurrentNode = 0, ForwardSteps = new[] { 1 }, ExtraMovePoint = -2 }
+            };
+            var singlePlayer = new List<CandidatePlayer> { new CandidatePlayer(100L, 12, 0f, false, 0, true, true, true) };
+            var hitAt9WithSpeed = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 9, slowMonster, 10, includeMonsterSpeed: true);
+            var hitAt9NoSpeed = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 9, slowMonster, 10, includeMonsterSpeed: false);
+            AssertCheck("Case 66: 怪物减速(-2)使10格推演缩至8格，9格落点不再误报；关移速时恢复10格",
+                hitAt9WithSpeed.TotalPossibleCount == 0 && hitAt9NoSpeed.ConfirmedCount == 1 && hitAt9NoSpeed.MinDistance == 9,
+                string.Format("withSpd={0}, noSpd={1}", hitAt9WithSpeed.TotalPossibleCount, hitAt9NoSpeed.ConfirmedCount));
+
+            // Case 67: Taunt overrides onto teammate -> self landing tile is safe (0 threats)
+            var tauntMonsters = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9005L, HeroId = 1005, Name = "嘲讽受控怪", CurrentNode = 0, ForwardSteps = new[] { 1 }, TauntTargetIds = new[] { 200L } }
+            };
+            var tauntLand20 = LandingThreatMath.EvaluateLandingTile(board, prios, livePlayers, 100L, 20, tauntMonsters, 10, true);
+            AssertCheck("Case 67: 怪物被队友嘲讽时，不会把落点上的自己计入受击",
+                tauntLand20.TotalPossibleCount == 0,
+                string.Format("total={0}", tauntLand20.TotalPossibleCount));
+
+            // Case 68: Warden (1067) chases teammate with CrimeNum > 0 over closer non-criminal self
+            var crimePlayers = new List<CandidatePlayer>
+            {
+                new CandidatePlayer(100L, 20, 0f, false, 0, true, true, true), // Self (no crime) at 20 (3 steps)
+                new CandidatePlayer(200L, 30, 0f, false, 1, true, true, true) { CrimeNum = 2 }, // Criminal teammate at 30
+            };
+            var wardenList = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9006L, HeroId = MonsterTargetMath.MonsterHeroIdWarden, Name = "典狱长", CurrentNode = 0, ForwardSteps = new[] { 1 } }
+            };
+            var wardenRes = LandingThreatMath.EvaluateLandingTile(board, prios, crimePlayers, 100L, 20, wardenList, 10, true);
+            AssertCheck("Case 68: 典狱长优先追有罪证队友，无罪证玩家在#20不受击(0怪)",
+                wardenRes.TotalPossibleCount == 0,
+                string.Format("total={0}", wardenRes.TotalPossibleCount));
+
+            // Case 69: Untargetable self (隐匿/免战) -> 0 threats & badge marks 免战·0怪
+            var stealthPlayers = new List<CandidatePlayer>
+            {
+                new CandidatePlayer(100L, 12, 0f, false, 0, true, true, true) { IsUntargetable = true }
+            };
+            var stealthMonster = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9007L, HeroId = 1007, Name = "近身怪", CurrentNode = 0, ForwardSteps = new[] { 1 } }
+            };
+            var stealthRes = LandingThreatMath.EvaluateLandingTile(line12, null, stealthPlayers, 100L, 3, stealthMonster, 10, true);
+            AssertCheck("Case 69: 玩家隐匿/免战时落点安全并标注免战·0怪",
+                stealthRes.TargetUntargetable && stealthRes.TotalPossibleCount == 0 &&
+                LandingThreatMath.FormatBadgeText(stealthRes, true) == "免战·0怪",
+                LandingThreatMath.FormatBadgeText(stealthRes, true));
+
+            // Case 70: Unknown direction monster never fabricates false threat & increments UnknownDirectionMonsterCount
+            var unknownDirMonsters = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9008L, HeroId = 1008, Name = "未同步怪", CurrentNode = 0, ForwardSteps = null },
+                new LandingMonsterActor { MonsterId = 9009L, HeroId = 1009, Name = "推估怪", CurrentNode = 1, ForwardSteps = new[] { 2 }, DirectionInferred = true },
+            };
+            var unkRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 4, unknownDirMonsters, 10, true);
+            AssertCheck("Case 70: 未知方向怪不虚报，推估方向怪降级为可能受击(PossibleCount=1)",
+                unkRes.UnknownDirectionMonsterCount == 1 && unkRes.ConfirmedCount == 0 && unkRes.PossibleCount == 1 &&
+                unkRes.Threats.Count == 1 && unkRes.Threats[0].Note == "方向推估",
+                string.Format("unk={0}, conf={1}, poss={2}", unkRes.UnknownDirectionMonsterCount, unkRes.ConfirmedCount, unkRes.PossibleCount));
+
+            // Case 71: 3+ monsters -> Critical3Plus severity & hover detail lists all monster names
+            var tripleMonsters = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9010L, HeroId = 1010, Name = "怪一", CurrentNode = 0, ForwardSteps = new[] { 1 } },
+                new LandingMonsterActor { MonsterId = 9011L, HeroId = 1011, Name = "怪二", CurrentNode = 1, ForwardSteps = new[] { 2 } },
+                new LandingMonsterActor { MonsterId = 9012L, HeroId = 1012, Name = "怪三", CurrentNode = 2, ForwardSteps = new[] { 3 } },
+            };
+            var critRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 5, tripleMonsters, 10, true, 5);
+            string detail = LandingThreatMath.FormatHoverDetailText(critRes, "商店格");
+            AssertCheck("Case 71: 3怪集火判定为 Critical3Plus 且悬停明细按近→远列出全部怪物",
+                critRes.ConfirmedCount == 3 && critRes.Severity == LandingThreatSeverity.Critical3Plus &&
+                critRes.MinDistance == 3 && critRes.Threats[0].MonsterName == "怪三" &&
+                detail.Contains("商店格") && detail.Contains("共 3 只怪可打到你") && detail.Contains("怪一") && detail.Contains("怪三"),
+                detail);
         }
 
         private static Dictionary<int, List<int>> LoadFixture(string fileName)

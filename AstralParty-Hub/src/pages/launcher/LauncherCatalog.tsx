@@ -41,7 +41,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EmoteReactionBar } from '../../components/platform/EmoteReactionBar';
 import { PlatformUserAvatar } from '../../components/platform/PlatformUserAvatar';
 import { useTranslation } from '../../i18n';
@@ -398,7 +398,10 @@ export function LauncherMods() {
   const target = useExtensionTarget();
   const installationId = target.selected?.id ?? '';
   const location = useLocation();
+  const navigate = useNavigate();
   const [droppedPaths] = usePendingDroppedModPaths();
+  const [pendingDeepLinkMod, setPendingDeepLinkMod] = useState<{ modRef: string; version?: string } | null>(null);
+  const deepLinkFetchingRef = useRef<string>('');
 
   const [railSection, setRailSection] = useState<RailSection>('installed');
   const [installedFilter, setInstalledFilter] = useState<InstalledFilter>('all');
@@ -578,6 +581,15 @@ export function LauncherMods() {
     const section = query.get('section');
     if (section === 'inspect' || section === 'local' || section === 'installed' || section === 'discover') {
       setRailSection(section);
+    }
+    const openMod = (query.get('openMod') || '').trim();
+    const openVer = (query.get('openVer') || '').trim();
+    if (openMod && /^[A-Za-z0-9._-]{1,120}$/.test(openMod) && !openMod.includes('..')) {
+      setPeAndroidMode(false);
+      setRailSection('discover');
+      deepLinkFetchingRef.current = '';
+      setPendingDeepLinkMod({ modRef: openMod, version: openVer || undefined });
+      return;
     }
     const module = query.get('module');
     if (module && /^[a-z0-9-]{2,64}$/.test(module)) {
@@ -905,7 +917,7 @@ export function LauncherMods() {
         workshopItem: ws,
         localState,
         id,
-        slug: normalizeModuleSlug(id),
+        slug: ws?.slug || normalizeModuleSlug(id),
         name: ws?.name || localState?.name || id,
         author: ws?.author || (library ? (zh ? '本地模组库' : 'Local library') : (zh ? '社区工坊' : 'Workshop')),
         category: ws?.category || 'optimization',
@@ -992,6 +1004,88 @@ export function LauncherMods() {
     return list;
   }, [catalog?.modules, droppedRecords, localReady, localStates, nativeAntiCensor, target.channel, target.selected, workshopItems, zh]);
 
+  useEffect(() => {
+    if (!pendingDeepLinkMod) return;
+    const refLower = pendingDeepLinkMod.modRef.toLowerCase();
+    const officialPrefixed = refLower.startsWith('xingshu.launcher.')
+      ? refLower
+      : `xingshu.launcher.${refLower}`;
+    const strippedOfficial = refLower.startsWith('xingshu.launcher.')
+      ? refLower.slice('xingshu.launcher.'.length)
+      : refLower;
+
+    const matched = unifiedItems.find((item) => {
+      const candidates = [
+        item.id,
+        item.slug,
+        item.key,
+        item.officialMod?.id,
+        item.workshopItem?.id,
+        item.workshopItem?.slug,
+      ]
+        .filter(Boolean)
+        .map((s) => String(s).trim().toLowerCase());
+      return (
+        candidates.includes(refLower) ||
+        candidates.includes(officialPrefixed) ||
+        candidates.includes(strippedOfficial)
+      );
+    });
+
+    const clearQuery = () => {
+      const next = new URLSearchParams(location.search);
+      if (next.has('openMod') || next.has('openVer')) {
+        next.delete('openMod');
+        next.delete('openVer');
+        const qs = next.toString();
+        navigate(qs ? `${location.pathname}?${qs}` : location.pathname, { replace: true });
+      }
+    };
+
+    if (matched) {
+      setDetailKey(matched.key);
+      setNotice({
+        kind: 'info',
+        text: zh
+          ? `已从星枢工坊定位模组「${matched.name}」，请核对信息后确认安装。`
+          : `Opened "${matched.name}" from XingShu Workshop. Please review before installing.`,
+      });
+      setPendingDeepLinkMod(null);
+      clearQuery();
+      return;
+    }
+
+    if (workshopLoading) return;
+    if (deepLinkFetchingRef.current === refLower) return;
+    deepLinkFetchingRef.current = refLower;
+
+    let cancelled = false;
+    void fetchWorkshopModDetail(pendingDeepLinkMod.modRef)
+      .then((detail) => {
+        if (cancelled) return;
+        setWorkshopItems((prev) => (prev.some((w) => w.id === detail.id) ? prev : [detail, ...prev]));
+        cachedWorkshopItems = cachedWorkshopItems
+          ? (cachedWorkshopItems.some((w) => w.id === detail.id) ? cachedWorkshopItems : [detail, ...cachedWorkshopItems])
+          : [detail];
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSearchInput(pendingDeepLinkMod.modRef);
+        setNotice({
+          kind: 'error',
+          text: zh
+            ? `未能直接定位模组「${pendingDeepLinkMod.modRef}」，已填入搜索框供您查找。`
+            : `Could not open mod "${pendingDeepLinkMod.modRef}" directly; filled search bar instead.`,
+        });
+        setPendingDeepLinkMod(null);
+        clearQuery();
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [location.pathname, location.search, navigate, pendingDeepLinkMod, unifiedItems, workshopLoading, zh]);
+
   const detailItem = unifiedItems.find((item) => item.key === detailKey);
   const detailWsId = detailItem?.workshopItem?.id || '';
 
@@ -1032,7 +1126,7 @@ export function LauncherMods() {
       if (installedFilter === 'official' && item.sourceKind !== 'official') return false;
       if (installedFilter === 'community' && item.sourceKind === 'official') return false;
       if (!q) return true;
-      const hay = `${item.name} ${item.description} ${item.id} ${item.author} ${item.tags.join(' ')}`.toLowerCase();
+      const hay = `${item.name} ${item.description} ${item.id} ${item.slug} ${item.author} ${item.tags.join(' ')}`.toLowerCase();
       return hay.includes(q);
     });
   }, [installedFilter, installedQuery, unifiedItems]);
@@ -1079,7 +1173,7 @@ export function LauncherMods() {
       if (statusFilter === 'available' && item.installed) return false;
       if (tagFilter && !item.tags.some((t) => t === tagFilter)) return false;
       if (q) {
-        const hay = `${item.name} ${item.author} ${item.description} ${item.id} ${item.targetInfo} ${item.tags.join(' ')}`.toLowerCase();
+        const hay = `${item.name} ${item.author} ${item.description} ${item.id} ${item.slug} ${item.targetInfo} ${item.tags.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

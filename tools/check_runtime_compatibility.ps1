@@ -33,7 +33,12 @@ foreach ($taskRequirement in @(
     @('GameLogic.AccountLogic', 'playerCareer'),
     @('GameLogic.ReplayLogic', '_cdnBaseUrl'),
     @('Core.Unit.CharacterMove', '_walkDirections'),
-    @('Core.Unit.Character', 'move')
+    @('Core.Unit.Character', 'move'),
+    @('Core.RoadLineManager', '_RunningCharacter'),
+    @('Core.RoadLineManager', 'stopEffects'),
+    @('Core.RoadLineManager', '_SearchTerminals'),
+    @('Core.StopEffectData', 'WalkStopEffect'),
+    @('Core.WalkStopEffect', '_SelectedLand')
 )) {
     $taskType = $taskRuntime.MainModule.Types | Where-Object FullName -eq $taskRequirement[0]
     if (!$taskType -or !($taskType.Fields | Where-Object Name -eq $taskRequirement[1])) {

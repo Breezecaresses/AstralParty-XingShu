@@ -102,6 +102,7 @@ const MODULE_SPECS: Record<string, { group: ModSubGroup; Icon: LucideIcon }> = {
   'monster-action': { group: 'combat', Icon: Crosshair },
   'monster-route': { group: 'combat', Icon: Crosshair },
   'monster-fork-arrows': { group: 'combat', Icon: GitFork },
+  'landing-threat-count': { group: 'combat', Icon: Crosshair },
   'monster-status': { group: 'combat', Icon: Activity },
   'monster-skill-cd': { group: 'combat', Icon: Hourglass },
   'event-spawn-preview': { group: 'combat', Icon: BellRing },

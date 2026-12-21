@@ -30,6 +30,7 @@ namespace XingShuRuntime.MatchPort
         internal int RerollCount;
         internal int UnitPrice;
         internal int FreeCardCount;
+        internal int CandidateCount;
         internal string AssistPlayerName;
         internal bool IsPending;
         internal bool IsDismissed;
@@ -416,6 +417,88 @@ namespace XingShuRuntime.MatchPort
             return entry;
         }
 
+        internal SelectionShowcaseEntry RecordPlantShopPrompt(
+            int round,
+            long playerId,
+            string playerName,
+            string heroName,
+            int seatIndex,
+            IList<int> poolCardIds,
+            int unitPrice,
+            int candidateCount,
+            double realNow)
+        {
+            if (playerId <= 0 || poolCardIds == null || poolCardIds.Count == 0) return null;
+            int[] clean = CopyPositiveIds(poolCardIds);
+            if (clean.Length == 0) return null;
+
+            var existing = FindPendingShopByLabel(playerId, PlantShopPromptLabel);
+            if (existing != null && existing.Round == round)
+            {
+                existing.PlayerName = NonEmpty(playerName, existing.PlayerName);
+                existing.HeroName = NonEmpty(heroName, existing.HeroName);
+                if (seatIndex > 0) existing.SeatIndex = seatIndex;
+                existing.ItemIds = clean;
+                existing.SelectedSlots = new bool[clean.Length];
+                if (unitPrice >= 0) existing.UnitPrice = unitPrice;
+                if (candidateCount > 0) existing.CandidateCount = candidateCount;
+                existing.IsDismissed = false;
+                existing.UpdatedRealTime = realNow;
+                MoveToBack(existing);
+                _version++;
+                return existing;
+            }
+
+            return PushNew(new SelectionShowcaseEntry
+            {
+                SequenceId = _nextSeq++,
+                Kind = SelectionShowcaseKind.ShopCards,
+                Round = round,
+                PlayerId = playerId,
+                PlayerName = NonEmpty(playerName, "P" + playerId),
+                HeroName = heroName ?? "",
+                SeatIndex = seatIndex,
+                SourceLabel = PlantShopPromptLabel,
+                ItemIds = clean,
+                SelectedSlots = new bool[clean.Length],
+                UnitPrice = unitPrice,
+                CandidateCount = Math.Max(0, candidateCount),
+                IsPending = true,
+                UpdatedRealTime = realNow,
+            });
+        }
+
+        internal SelectionShowcaseEntry RecordPlantShopPromptResult(long playerId, bool isBuy, double realNow)
+        {
+            if (playerId <= 0) return null;
+            var entry = FindPendingShopByLabel(playerId, PlantShopPromptLabel);
+            if (entry == null) return null;
+            entry.IsPending = false;
+            entry.FinalizedRealTime = realNow;
+            entry.UpdatedRealTime = realNow;
+            _version++;
+            return entry;
+        }
+
+        internal SelectionShowcaseEntry RecordPlantCardSelection(long playerId, int chosenCardId, double realNow)
+        {
+            if (playerId <= 0) return null;
+            var entry = FindPendingShopByLabel(playerId, "植物商店");
+            if (entry == null) return null;
+            if (chosenCardId > 0)
+            {
+                MarkSingleSelection(entry, chosenCardId, realNow);
+            }
+            else
+            {
+                entry.IsPending = false;
+                entry.FinalizedRealTime = realNow;
+                entry.UpdatedRealTime = realNow;
+                _version++;
+            }
+            return entry;
+        }
+
         internal SelectionShowcaseEntry RecordRelicOffer(
             int round,
             long playerId,
@@ -545,7 +628,9 @@ namespace XingShuRuntime.MatchPort
             bool shopEnabled,
             bool chipEnabled,
             bool autoHide,
-            double autoHideSeconds = DefaultAutoHideSeconds)
+            double autoHideSeconds = DefaultAutoHideSeconds,
+            bool selfVendorEnabled = false,
+            bool selfBuildShopEnabled = false)
         {
             return GetActiveEntries(
                 localPlayerId,
@@ -556,7 +641,9 @@ namespace XingShuRuntime.MatchPort
                 shopEnabled,
                 chipEnabled,
                 _ => autoHide,
-                _ => autoHideSeconds);
+                _ => autoHideSeconds,
+                selfVendorEnabled,
+                selfBuildShopEnabled);
         }
 
         internal List<SelectionShowcaseEntry> GetActiveEntries(
@@ -568,7 +655,9 @@ namespace XingShuRuntime.MatchPort
             bool shopEnabled,
             bool chipEnabled,
             Func<SelectionShowcaseKind, bool> autoHideForKind,
-            Func<SelectionShowcaseKind, double> autoHideSecondsForKind)
+            Func<SelectionShowcaseKind, double> autoHideSecondsForKind,
+            bool selfVendorEnabled = false,
+            bool selfBuildShopEnabled = false)
         {
             var result = new List<SelectionShowcaseEntry>(4);
             var lead = GetActiveEntry(
@@ -580,7 +669,9 @@ namespace XingShuRuntime.MatchPort
                 shopEnabled,
                 chipEnabled,
                 autoHideForKind,
-                autoHideSecondsForKind);
+                autoHideSecondsForKind,
+                selfVendorEnabled,
+                selfBuildShopEnabled);
             if (lead == null) return result;
 
             bool autoHide = autoHideForKind != null ? autoHideForKind(lead.Kind) : true;
@@ -675,6 +766,8 @@ namespace XingShuRuntime.MatchPort
             return candidates;
         }
 
+        internal const string PlantShopPromptLabel = "植物商店卡池";
+
         internal SelectionShowcaseEntry GetActiveEntry(
             long localPlayerId,
             bool isSpectator,
@@ -684,7 +777,9 @@ namespace XingShuRuntime.MatchPort
             bool shopEnabled,
             bool chipEnabled,
             bool autoHide,
-            double autoHideSeconds = DefaultAutoHideSeconds)
+            double autoHideSeconds = DefaultAutoHideSeconds,
+            bool selfVendorEnabled = false,
+            bool selfBuildShopEnabled = false)
         {
             return GetActiveEntry(
                 localPlayerId,
@@ -695,7 +790,9 @@ namespace XingShuRuntime.MatchPort
                 shopEnabled,
                 chipEnabled,
                 _ => autoHide,
-                _ => autoHideSeconds);
+                _ => autoHideSeconds,
+                selfVendorEnabled,
+                selfBuildShopEnabled);
         }
 
         internal SelectionShowcaseEntry GetActiveEntry(
@@ -707,7 +804,9 @@ namespace XingShuRuntime.MatchPort
             bool shopEnabled,
             bool chipEnabled,
             Func<SelectionShowcaseKind, bool> autoHideForKind,
-            Func<SelectionShowcaseKind, double> autoHideSecondsForKind)
+            Func<SelectionShowcaseKind, double> autoHideSecondsForKind,
+            bool selfVendorEnabled = false,
+            bool selfBuildShopEnabled = false)
         {
             for (int i = _entries.Count - 1; i >= 0; i--)
             {
@@ -715,8 +814,23 @@ namespace XingShuRuntime.MatchPort
                 if (e == null || e.IsDismissed) continue;
                 if (e.ItemIds == null || e.ItemIds.Length == 0) continue;
 
-                // Never show over the local player's own native selection window (unless spectating)
-                if (!isSpectator && localPlayerId > 0 && e.PlayerId == localPlayerId) continue;
+                bool isSelf = !isSpectator && localPlayerId > 0 && e.PlayerId == localPlayerId;
+                if (isSelf)
+                {
+                    // Native game windows already show cards for self's own PVE/PVP shops, 5401 3-choose-1, skills, and relics.
+                    // The two exceptions whose native UI hides cards while deciding whether to buy are:
+                    //   1) Ghost Alley candy vending machine (贩卖机 / 5323 LandVendorWindow) — exact rolled card;
+                    //   2) Forest Autumn plant building shop prompt (植物商店卡池 / 5399 LandBuildShopWindow) — purchasable pool.
+                    bool allowSelfVendor = selfVendorEnabled && IsVendorShopEntry(e) && e.IsPending;
+                    bool allowSelfBuild = selfBuildShopEnabled && IsPlantShopPromptEntry(e) && e.IsPending;
+                    if (!allowSelfVendor && !allowSelfBuild) continue;
+                    if (realNow - e.UpdatedRealTime > PendingStaleTimeoutSeconds) continue;
+                    return e;
+                }
+
+                // Never pop the static 6-card plant shop pool over other players' screens;
+                // teammates see the actual 3-choose-1 cards once 5401 ("植物商店") arrives.
+                if (IsPlantShopPromptEntry(e)) continue;
 
                 if (!IsCategoryEnabled(e.Kind, emmaEnabled, fannyEnabled, shopEnabled, chipEnabled)) continue;
 
@@ -735,6 +849,36 @@ namespace XingShuRuntime.MatchPort
                     if (realNow - finishTs > autoHideSeconds) continue;
                 }
                 return e;
+            }
+            return null;
+        }
+
+        internal static bool IsVendorShopEntry(SelectionShowcaseEntry entry)
+        {
+            return entry != null
+                && entry.Kind == SelectionShowcaseKind.ShopCards
+                && string.Equals(entry.SourceLabel, "贩卖机", StringComparison.Ordinal);
+        }
+
+        internal static bool IsPlantShopPromptEntry(SelectionShowcaseEntry entry)
+        {
+            return entry != null
+                && entry.Kind == SelectionShowcaseKind.ShopCards
+                && string.Equals(entry.SourceLabel, PlantShopPromptLabel, StringComparison.Ordinal);
+        }
+
+        private SelectionShowcaseEntry FindPendingShopByLabel(long playerId, string label)
+        {
+            for (int i = _entries.Count - 1; i >= 0; i--)
+            {
+                var e = _entries[i];
+                if (e.Kind == SelectionShowcaseKind.ShopCards
+                    && e.PlayerId == playerId
+                    && e.IsPending
+                    && string.Equals(e.SourceLabel, label, StringComparison.Ordinal))
+                {
+                    return e;
+                }
             }
             return null;
         }

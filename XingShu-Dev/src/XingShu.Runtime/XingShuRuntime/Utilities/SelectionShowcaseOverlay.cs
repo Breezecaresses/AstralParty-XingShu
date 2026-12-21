@@ -49,6 +49,9 @@ namespace XingShuRuntime.Utilities
         private float _shopPosX = XingShuConfigKeys.ShopShowcasePosXDefault;
         private float _shopPosY = XingShuConfigKeys.ShopShowcasePosYDefault;
         private bool _shopPosLocked = XingShuConfigKeys.ShopShowcasePosLockedDefault;
+        private bool _shopSelfVendor = XingShuConfigKeys.ShopShowcaseSelfVendorDefault;
+        private bool _shopSelfBuildShop = XingShuConfigKeys.ShopShowcaseSelfBuildShopDefault;
+        private LandBuildShopWindow _dismissedFallbackBuildShopWin;
 
         // Live preview calibration state (lets user drag & scale from Settings anytime, even in Lobby)
         private SelectionShowcaseKind? _previewKind;
@@ -149,6 +152,14 @@ namespace XingShuRuntime.Utilities
         internal static bool ShopPosLocked => _instance != null
             ? _instance._shopPosLocked
             : XingShuConfigService.GetBool(XingShuConfigKeys.ShopShowcasePosLocked, XingShuConfigKeys.ShopShowcasePosLockedDefault);
+
+        internal static bool ShopSelfVendor => _instance != null
+            ? _instance._shopSelfVendor
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ShopShowcaseSelfVendor, XingShuConfigKeys.ShopShowcaseSelfVendorDefault);
+
+        internal static bool ShopSelfBuildShop => _instance != null
+            ? _instance._shopSelfBuildShop
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ShopShowcaseSelfBuildShop, XingShuConfigKeys.ShopShowcaseSelfBuildShopDefault);
 
         internal static bool IsPreviewActive => _instance != null && _instance._previewKind.HasValue;
 
@@ -323,6 +334,25 @@ namespace XingShuRuntime.Utilities
             if (_instance != null) { _instance._shopPosLocked = locked; _instance._previewRevision++; _instance.InvalidateView(); }
         }
 
+        internal static void SetShopSelfVendor(bool enabled)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ShopShowcaseSelfVendor, enabled);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._shopSelfVendor = enabled; _instance.InvalidateView(); }
+        }
+
+        internal static void SetShopSelfBuildShop(bool enabled)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ShopShowcaseSelfBuildShop, enabled);
+            XingShuConfigService.Save();
+            if (_instance != null)
+            {
+                _instance._shopSelfBuildShop = enabled;
+                if (enabled) _instance._dismissedFallbackBuildShopWin = null;
+                _instance.InvalidateView();
+            }
+        }
+
         internal static void ResetShopLayout()
         {
             SetShopPosition(XingShuConfigKeys.ShopShowcasePosXDefault, XingShuConfigKeys.ShopShowcasePosYDefault, false);
@@ -399,6 +429,8 @@ namespace XingShuRuntime.Utilities
             _shopPosX = SelectionShowcaseLayoutPolicy.ClampRatio(XingShuConfigService.GetFloat(XingShuConfigKeys.ShopShowcasePosX, XingShuConfigKeys.ShopShowcasePosXDefault), XingShuConfigKeys.ShopShowcasePosXDefault);
             _shopPosY = SelectionShowcaseLayoutPolicy.ClampRatio(XingShuConfigService.GetFloat(XingShuConfigKeys.ShopShowcasePosY, XingShuConfigKeys.ShopShowcasePosYDefault), XingShuConfigKeys.ShopShowcasePosYDefault);
             _shopPosLocked = XingShuConfigService.GetBool(XingShuConfigKeys.ShopShowcasePosLocked, XingShuConfigKeys.ShopShowcasePosLockedDefault);
+            _shopSelfVendor = XingShuConfigService.GetBool(XingShuConfigKeys.ShopShowcaseSelfVendor, XingShuConfigKeys.ShopShowcaseSelfVendorDefault);
+            _shopSelfBuildShop = XingShuConfigService.GetBool(XingShuConfigKeys.ShopShowcaseSelfBuildShop, XingShuConfigKeys.ShopShowcaseSelfBuildShopDefault);
         }
 
         private bool GetAutoHideForKind(SelectionShowcaseKind kind)
@@ -584,15 +616,18 @@ namespace XingShuRuntime.Utilities
             bool allowFanny = canSkillChoice && _fannyEnabled;
             bool allowShop = canShop && _shopEnabled;
             bool allowChip = canChip && _chipEnabled;
+            bool allowSelfVendor = canShop && _shopSelfVendor;
+            bool allowSelfBuildShop = canShop && _shopSelfBuildShop;
 
-            if (!allowEmma && !allowFanny && !allowShop && !allowChip)
+            if (!allowEmma && !allowFanny && !allowShop && !allowChip && !allowSelfVendor && !allowSelfBuildShop)
             {
                 HideLayer();
                 return;
             }
 
-            // Defer cleanly while XingShu settings or local player's own interactive modal/fight is active
-            if (XingShuRuntime.UI.XingShuUICenter.IsOpen || IsLocalInteractiveModalBlocking())
+            // Defer cleanly while XingShu settings or local player's own interactive modal/fight is active.
+            // Allow LandVendorWindow / LandBuildShopWindow through when self preview is enabled so we can dock cleanly without blocking buttons.
+            if (XingShuRuntime.UI.XingShuUICenter.IsOpen || IsLocalInteractiveModalBlocking(allowLandVendor: allowSelfVendor, allowLandBuildShop: allowSelfBuildShop))
             {
                 _dragging = false;
                 if (_layer != null && !_layer.isDisposed) _layer.visible = false;
@@ -609,6 +644,14 @@ namespace XingShuRuntime.Utilities
             bool isSpec = XingShu.Spectator.SpectatorStateStore.IsInSpectatorSession();
             double realNow = ThinkingClock.RealSeconds();
 
+            LandVendorWindow vendorWin = SimpleSingletonProvider<UIManager>.hasInstance
+                ? ShownNativeWindows.Find<LandVendorWindow>(SimpleSingletonProvider<UIManager>.inst)
+                : null;
+            LandBuildShopWindow buildShopWin = SimpleSingletonProvider<UIManager>.hasInstance
+                ? ShownNativeWindows.Find<LandBuildShopWindow>(SimpleSingletonProvider<UIManager>.inst)
+                : null;
+            if (buildShopWin == null) _dismissedFallbackBuildShopWin = null;
+
             var activeList = MatchProtocolObserver.Showcase.GetActiveEntries(
                 localId,
                 isSpec,
@@ -618,7 +661,44 @@ namespace XingShuRuntime.Utilities
                 allowShop,
                 allowChip,
                 GetAutoHideForKind,
-                GetAutoHideSecondsForKind);
+                GetAutoHideSecondsForKind,
+                selfVendorEnabled: allowSelfVendor,
+                selfBuildShopEnabled: allowSelfBuildShop);
+
+            // Reconnect fallback: if LandBuildShopWindow is already open for self even if 5399 was missed before reconnect,
+            // synthesize the live official plant building card pool cleanly.
+            bool isFallbackBuildShop = false;
+            if (allowSelfBuildShop && !isSpec && buildShopWin != null && _dismissedFallbackBuildShopWin != buildShopWin)
+            {
+                bool hasLivePlantPrompt = activeList != null
+                    && activeList.Count == 1
+                    && localId > 0
+                    && activeList[0].PlayerId == localId
+                    && SelectionShowcaseStore.IsPlantShopPromptEntry(activeList[0]);
+                if (!hasLivePlantPrompt)
+                {
+                    int[] pool = MatchProtocolObserver.ResolvePlantBuildingCardPool();
+                    if (pool != null && pool.Length > 0)
+                    {
+                        isFallbackBuildShop = true;
+                        activeList = new List<SelectionShowcaseEntry>(1)
+                        {
+                            new SelectionShowcaseEntry
+                            {
+                                SequenceId = -201,
+                                Kind = SelectionShowcaseKind.ShopCards,
+                                PlayerId = localId,
+                                SourceLabel = SelectionShowcaseStore.PlantShopPromptLabel,
+                                ItemIds = pool,
+                                SelectedSlots = new bool[pool.Length],
+                                UnitPrice = -1,
+                                CandidateCount = 0,
+                                IsPending = true,
+                            }
+                        };
+                    }
+                }
+            }
 
             if (activeList == null || activeList.Count == 0)
             {
@@ -626,18 +706,65 @@ namespace XingShuRuntime.Utilities
                 return;
             }
 
+            bool isSelfVendor = activeList.Count == 1
+                && !isSpec
+                && localId > 0
+                && activeList[0].PlayerId == localId
+                && SelectionShowcaseStore.IsVendorShopEntry(activeList[0]);
+
+            bool isSelfBuildShop = activeList.Count == 1
+                && !isSpec
+                && (isFallbackBuildShop || (localId > 0 && activeList[0].PlayerId == localId))
+                && SelectionShowcaseStore.IsPlantShopPromptEntry(activeList[0]);
+
+            // Never let a teammate's lingering showcase sit on top of our own LandVendorWindow or LandBuildShopWindow
+            if ((vendorWin != null && !isSelfVendor) || (buildShopWin != null && !isSelfBuildShop))
+            {
+                HideLayer();
+                return;
+            }
+
+            // Synchronize self previews strictly with their live native windows and Hide-UI eye toggles
+            if (isSelfVendor)
+            {
+                if (vendorWin == null || IsVendorWindowHiddenByUser(vendorWin))
+                {
+                    HideLayer();
+                    return;
+                }
+            }
+            else if (isSelfBuildShop)
+            {
+                if (buildShopWin == null || IsBuildShopWindowHiddenByUser(buildShopWin))
+                {
+                    HideLayer();
+                    return;
+                }
+            }
+
             EnsureLayer();
+            if (isSelfVendor && vendorWin != null)
+                _layer.sortingOrder = Math.Max(220, vendorWin.sortingOrder + 5);
+            else if (isSelfBuildShop && buildShopWin != null)
+                _layer.sortingOrder = Math.Max(220, buildShopWin.sortingOrder + 5);
+            else
+                _layer.sortingOrder = 220;
             _layer.visible = true;
 
             SelectionShowcaseKind leadKind = activeList[0].Kind;
-            int storeVer = MatchProtocolObserver.Showcase.Version;
+            int storeVer = isFallbackBuildShop ? -3 : MatchProtocolObserver.Showcase.Version;
             bool screenChanged = Mathf.Abs(_lastScreenW - GRoot.inst.width) > 1f
                 || Mathf.Abs(_lastScreenH - GRoot.inst.height) > 1f;
             bool lockedNow = IsPositionLockedForKind(leadKind);
             int scalePct = Mathf.RoundToInt(GetScaleForKind(leadKind) * 100f);
             bool autoHideNow = GetAutoHideForKind(leadKind);
             double autoHideSecNow = GetAutoHideSecondsForKind(leadKind);
-            string sig = BuildActiveSignature(activeList, storeVer) + $"|{(lockedNow ? 1 : 0)}|{scalePct}|{(autoHideNow ? 1 : 0)}|{(int)autoHideSecNow}";
+            int modalAnchorBucket = isSelfVendor
+                ? Mathf.RoundToInt(ResolveSelfVendorButtonTop(vendorWin) / 4f)
+                : (isSelfBuildShop ? Mathf.RoundToInt(ResolveSelfBuildShopButtonRight(buildShopWin) / 4f) : 0);
+            int selfModeTag = isSelfVendor ? 1 : (isSelfBuildShop ? 2 : 0);
+            string sig = BuildActiveSignature(activeList, storeVer)
+                + $"|{(lockedNow ? 1 : 0)}|{scalePct}|{(autoHideNow ? 1 : 0)}|{(int)autoHideSecNow}|{selfModeTag}|{modalAnchorBucket}";
 
             if (_renderedSig != sig || _renderedVersion != storeVer || screenChanged)
             {
@@ -646,9 +773,20 @@ namespace XingShuRuntime.Utilities
                 _lastScreenW = GRoot.inst.width;
                 _lastScreenH = GRoot.inst.height;
                 _lastCountdownSec = -1;
-                RebuildContent(activeList, realNow, isPreview: false);
+                if (isSelfVendor)
+                {
+                    RebuildSelfVendorShowcase(activeList[0], vendorWin, XingShuMobileUIHelper.IsMobile);
+                }
+                else if (isSelfBuildShop)
+                {
+                    RebuildSelfBuildShopShowcase(activeList[0], buildShopWin, isFallbackBuildShop, XingShuMobileUIHelper.IsMobile);
+                }
+                else
+                {
+                    RebuildContent(activeList, realNow, isPreview: false);
+                }
             }
-            else if (autoHideNow && _closeText != null && !_closeText.isDisposed)
+            else if (!isSelfVendor && !isSelfBuildShop && autoHideNow && _closeText != null && !_closeText.isDisposed)
             {
                 ComputeGroupStatus(activeList, out bool anyPending, out double maxFinishTs);
                 if (!anyPending)
@@ -739,7 +877,7 @@ namespace XingShuRuntime.Utilities
             }
         }
 
-        private static bool IsLocalInteractiveModalBlocking()
+        private static bool IsLocalInteractiveModalBlocking(bool allowLandVendor = false, bool allowLandBuildShop = false)
         {
             if (!SimpleSingletonProvider<UIManager>.hasInstance) return false;
             var ui = SimpleSingletonProvider<UIManager>.inst;
@@ -749,8 +887,8 @@ namespace XingShuRuntime.Utilities
             if (ShownNativeWindows.Find<RelicWindow>(ui) != null) return true;
             if (ShownNativeWindows.Find<ChooseRoundCardWindow>(ui) != null) return true;
             if (ShownNativeWindows.Find<LandShopWindow>(ui) != null) return true;
-            if (ShownNativeWindows.Find<LandVendorWindow>(ui) != null) return true;
-            if (ShownNativeWindows.Find<LandBuildShopWindow>(ui) != null) return true;
+            if (!allowLandVendor && ShownNativeWindows.Find<LandVendorWindow>(ui) != null) return true;
+            if (!allowLandBuildShop && ShownNativeWindows.Find<LandBuildShopWindow>(ui) != null) return true;
             if (ShownNativeWindows.Find<BattleSelectMonsterWindow>(ui) != null) return true;
 
             var cw = ShownNativeWindows.Find<CardWindow>(ui);
@@ -778,6 +916,497 @@ namespace XingShuRuntime.Utilities
             }
             catch { }
             return 0L;
+        }
+
+        private static bool IsVendorWindowHiddenByUser(LandVendorWindow vendorWin)
+        {
+            if (vendorWin == null) return true;
+            try
+            {
+                if (vendorWin.contentPane is UILandVendorWindow uvw && uvw.Hide != null)
+                {
+                    return uvw.Hide.selectedIndex != 0;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static float ResolveSelfVendorButtonTop(LandVendorWindow vendorWin)
+        {
+            float rootH = GRoot.inst != null ? GRoot.inst.height : 1080f;
+            float fallback = rootH * (748f / 1080f);
+            if (vendorWin == null || GRoot.inst == null) return fallback;
+            try
+            {
+                if (vendorWin.contentPane is UILandVendorWindow uvw)
+                {
+                    if (uvw.Cut_in != null && uvw.Cut_in.playing) return fallback;
+                    float top = float.MaxValue;
+                    if (uvw.btn_Sure != null && !uvw.btn_Sure.isDisposed)
+                    {
+                        Vector2 p = GRoot.inst.GlobalToLocal(uvw.btn_Sure.LocalToGlobal(Vector2.zero));
+                        if (p.y < top) top = p.y;
+                    }
+                    if (uvw.btn_Cancel != null && !uvw.btn_Cancel.isDisposed)
+                    {
+                        Vector2 p = GRoot.inst.GlobalToLocal(uvw.btn_Cancel.LocalToGlobal(Vector2.zero));
+                        if (p.y < top) top = p.y;
+                    }
+                    if (top >= rootH * 0.52f && top <= rootH * 0.88f)
+                    {
+                        return top;
+                    }
+                }
+            }
+            catch { }
+            return fallback;
+        }
+
+        /// <summary>
+        /// Renders a click-through native UICom_Card preview strictly inside the upper display area of
+        /// Ghost Alley's LandVendorWindow ("怪奇糖果机"), guaranteed never to overlap 离开 / 开奖！ / 隐藏.
+        /// </summary>
+        private void RebuildSelfVendorShowcase(SelectionShowcaseEntry entry, LandVendorWindow vendorWin, bool isMobile)
+        {
+            if (_layer == null || _layer.isDisposed || _panelGroup == null || _panelGroup.isDisposed || entry == null || entry.ItemIds == null || entry.ItemIds.Length == 0)
+                return;
+
+            _panelGroup.RemoveChildren(0, -1, true);
+            _closeText = null;
+            _previewStatusText = null;
+
+            float rootW = GRoot.inst.width;
+            float rootH = GRoot.inst.height;
+
+            float baseCardW = 240f;
+            float baseCardH = 340f;
+            int cardId = entry.ItemIds[0];
+            GObject cardView = CreateNativeCard(entry, cardId);
+            if (cardView != null)
+            {
+                if (cardView.width > 40f && cardView.height > 40f)
+                {
+                    baseCardW = cardView.width;
+                    baseCardH = cardView.height;
+                }
+            }
+            else
+            {
+                cardView = BuildFallbackCardView(entry, cardId, baseCardW, baseCardH);
+            }
+
+            float btnTop = ResolveSelfVendorButtonTop(vendorWin);
+            float topSafe = Math.Max(isMobile ? 92f : 112f, rootH * (142f / 1080f));
+            float promptReserve = Math.Max(68f, rootH * (92f / 1080f));
+            float maxBottom = Math.Min(btnTop - promptReserve, rootH * 0.615f);
+            if (maxBottom - topSafe < 240f)
+            {
+                // Short aspect ratio fallback: still stay strictly above 离开 / 开奖！ buttons
+                topSafe = Math.Max(56f, rootH * 0.08f);
+                maxBottom = Math.Min(btnTop - 16f, rootH * 0.68f);
+            }
+
+            float headerH = isMobile ? 38f : 34f;
+            float headerGap = 10f;
+            float availH = Math.Max(150f, (maxBottom - topSafe) - headerH - headerGap - 8f);
+            float availW = Math.Max(180f, rootW * (isMobile ? 0.48f : 0.40f));
+
+            float fitScaleW = availW / Math.Max(1f, baseCardW);
+            float fitScaleH = availH / Math.Max(1f, baseCardH);
+            float targetScale = Mathf.Clamp(_shopScale, 0.55f, 1.15f);
+            float cardScale = Mathf.Clamp(Mathf.Min(targetScale, Mathf.Min(fitScaleW, fitScaleH)), 0.36f, 1.15f);
+
+            float dispW = baseCardW * cardScale;
+            float dispH = baseCardH * cardScale;
+
+            string pricePart = entry.UnitPrice > 0 ? $" [color=#FDE68A]· {entry.UnitPrice}星币[/color]" : "";
+            string headerUbb = $"[color=#34D399][b]糖果商店[/b][/color]{pricePart}  |  [color=#FDE047][b]本次出售[/b][/color]";
+            int hdrFontSize = isMobile ? 16 : 15;
+            var hdrTxt = CreateLabel(headerUbb, hdrFontSize, Color.white, bold: false, ubb: true);
+            hdrTxt.autoSize = AutoSizeType.Both;
+
+            float xBtnSz = isMobile ? 30f : 26f;
+            float headerPillW = Mathf.Clamp(hdrTxt.width + xBtnSz + 38f, Math.Max(dispW, 240f), Math.Min(rootW - 32f, Math.Max(dispW + 64f, 360f)));
+            float groupW = Math.Max(dispW + 24f, headerPillW);
+            float groupH = headerH + headerGap + dispH + 12f;
+
+            float gx = (rootW - groupW) * 0.5f;
+            float gy = topSafe + Math.Max(0f, (maxBottom - topSafe - groupH) * 0.5f);
+
+            _activeGroupKind = SelectionShowcaseKind.ShopCards;
+            _activeGroupCustomizable = false;
+            _panelGroup.SetSize(groupW, groupH);
+            _panelGroup.SetXY(gx, gy);
+            _panelGroup.touchable = true;
+            _panelGroup.opaque = false; // Click-through everywhere except the compact dismiss × button
+            _panelGroup.draggable = false;
+            _panelGroup.dragBounds = null;
+
+            if (_dragShield != null && !_dragShield.isDisposed)
+            {
+                _dragShield.visible = false;
+                _dragShield.touchable = false;
+                _dragShield.opaque = false;
+            }
+
+            // 1. Header pill with inline compact dismiss '×' button
+            float pillX = (groupW - headerPillW) * 0.5f;
+            AddBorderedRoundRect(_panelGroup, pillX, 0f, headerPillW, headerH, 1.6f,
+                new Color(0.24f, 0.86f, 0.64f, 0.92f),
+                new Color(0.05f, 0.08f, 0.14f, 0.92f), headerH * 0.5f);
+
+            hdrTxt.autoSize = AutoSizeType.Shrink;
+            hdrTxt.align = AlignType.Center;
+            hdrTxt.verticalAlign = VertAlignType.Middle;
+            hdrTxt.SetSize(headerPillW - xBtnSz - 24f, headerH);
+            hdrTxt.SetXY(pillX + 12f, 0f);
+            _panelGroup.AddChild(hdrTxt);
+
+            var xBtn = new GComponent { touchable = true, opaque = true };
+            xBtn.SetSize(xBtnSz, xBtnSz);
+            xBtn.SetXY(pillX + headerPillW - xBtnSz - 6f, (headerH - xBtnSz) * 0.5f);
+            AddBorderedRoundRect(xBtn, 0f, 0f, xBtnSz, xBtnSz, 1.2f,
+                new Color(1f, 1f, 1f, 0.36f), new Color(0.14f, 0.18f, 0.26f, 0.90f), xBtnSz * 0.5f);
+            var xLbl = CreateLabel("×", isMobile ? 19 : 17, new Color(0.92f, 0.96f, 1f), bold: true);
+            xLbl.autoSize = AutoSizeType.None;
+            xLbl.align = AlignType.Center;
+            xLbl.verticalAlign = VertAlignType.Middle;
+            xLbl.SetSize(xBtnSz, xBtnSz);
+            xBtn.AddChild(xLbl);
+            long seqId = entry.SequenceId;
+            xBtn.onTouchBegin.Add((EventCallback1)(ctx => ctx?.StopPropagation()));
+            xBtn.onClick.Set((EventCallback0)delegate
+            {
+                MatchProtocolObserver.Showcase.Dismiss(seqId);
+                InvalidateView();
+                HideLayer();
+            });
+            _panelGroup.AddChild(xBtn);
+
+            // 2. Native UICom_Card with crisp luminous emerald/gold highlight rim (100% click-through)
+            float cardX = (groupW - dispW) * 0.5f;
+            float cardY = headerH + headerGap;
+            var cardHolder = new GComponent { touchable = false, opaque = false };
+            cardHolder.SetSize(dispW, dispH);
+            cardHolder.SetXY(cardX, cardY);
+
+            var outerGlow = new GGraph { touchable = false };
+            outerGlow.SetXY(-8f, -8f);
+            outerGlow.DrawRoundRect(dispW + 16f, dispH + 16f, new Color(0.18f, 0.85f, 0.62f, 0.30f), new[] { 18f, 18f, 18f, 18f });
+            cardHolder.AddChild(outerGlow);
+
+            var frame = new GGraph { touchable = false };
+            frame.SetXY(-3.5f, -3.5f);
+            frame.DrawRoundRect(dispW + 7f, dispH + 7f, new Color(0.96f, 0.82f, 0.38f, 0.94f), new[] { 14f, 14f, 14f, 14f });
+            cardHolder.AddChild(frame);
+
+            cardView.touchable = false;
+            cardView.SetPivot(0f, 0f, false);
+            cardView.SetScale(cardScale, cardScale);
+            cardView.SetXY(0f, 0f);
+            cardHolder.AddChild(cardView);
+
+            _panelGroup.AddChild(cardHolder);
+        }
+
+        private static bool IsBuildShopWindowHiddenByUser(LandBuildShopWindow buildShopWin)
+        {
+            if (buildShopWin == null) return true;
+            try
+            {
+                if (buildShopWin.contentPane is UILandBuildShopWindow ubs && ubs.Hide != null)
+                {
+                    return ubs.Hide.selectedIndex != 0;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static float ResolveSelfBuildShopButtonRight(LandBuildShopWindow buildShopWin)
+        {
+            float rootW = GRoot.inst != null ? GRoot.inst.width : 1920f;
+            float fallback = rootW * (862f / 1920f);
+            if (buildShopWin == null || GRoot.inst == null) return fallback;
+            try
+            {
+                if (buildShopWin.contentPane is UILandBuildShopWindow ubs)
+                {
+                    if (ubs.cut_in != null && ubs.cut_in.playing) return fallback;
+                    float right = 0f;
+                    if (ubs.btn_Sure != null && !ubs.btn_Sure.isDisposed)
+                    {
+                        Vector2 p0 = GRoot.inst.GlobalToLocal(ubs.btn_Sure.LocalToGlobal(Vector2.zero));
+                        Vector2 p1 = GRoot.inst.GlobalToLocal(ubs.btn_Sure.LocalToGlobal(new Vector2(ubs.btn_Sure.width, 0f)));
+                        float r = Math.Max(p0.x, p1.x);
+                        if (r > right) right = r;
+                    }
+                    if (ubs.btn_Cancel != null && !ubs.btn_Cancel.isDisposed)
+                    {
+                        Vector2 p0 = GRoot.inst.GlobalToLocal(ubs.btn_Cancel.LocalToGlobal(Vector2.zero));
+                        Vector2 p1 = GRoot.inst.GlobalToLocal(ubs.btn_Cancel.LocalToGlobal(new Vector2(ubs.btn_Cancel.width, 0f)));
+                        float r = Math.Max(p0.x, p1.x);
+                        if (r > right) right = r;
+                    }
+                    if (right >= rootW * 0.25f && right <= rootW * 0.62f)
+                    {
+                        return right;
+                    }
+                }
+            }
+            catch { }
+            return fallback;
+        }
+
+        private static string ResolveBuildingEffectText(int cardId)
+        {
+            try
+            {
+                BuildInfoConfigure bInfo = null;
+                var cardLogic = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                    ? SimpleSingletonProvider<GameLogicManager>.inst?.card
+                    : null;
+                if (cardLogic?.cardActions != null
+                    && cardLogic.cardActions.TryGetValue(cardId, out var cardAction)
+                    && cardAction is Card_Building cb)
+                {
+                    bInfo = cb.GetBuildingInfoConfigure();
+                }
+                if (bInfo == null)
+                {
+                    var cfg = cardId.GetCardConfigure();
+                    if (cfg != null && cfg.Params != null && cfg.Params.Count >= 2 && StaticConfigure.Build?.InfoDict != null)
+                    {
+                        StaticConfigure.Build.InfoDict.TryGetValue(cfg.Params[1], out bInfo);
+                    }
+                }
+                if (bInfo != null && bInfo.DescId != 0)
+                {
+                    string desc = bInfo.DescId.GetLocal(UIStringType.Build);
+                    if (!string.IsNullOrEmpty(desc))
+                    {
+                        return desc.Replace("\r", "").Replace("\n", " ").Trim();
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        /// <summary>
+        /// Renders Forest Autumn's purchasable plant building card pool (6 CardType.Build cards + building effects)
+        /// strictly in the open right half of LandBuildShopWindow, never overlapping 离开 / 购买！ / 隐藏.
+        /// Note: BuyPlantC2S (5399) does not roll/send the specific 3-choose-1 subset until after payment (5401).
+        /// </summary>
+        private void RebuildSelfBuildShopShowcase(
+            SelectionShowcaseEntry entry,
+            LandBuildShopWindow buildShopWin,
+            bool isFallback,
+            bool isMobile)
+        {
+            if (_layer == null || _layer.isDisposed || _panelGroup == null || _panelGroup.isDisposed || entry == null || entry.ItemIds == null || entry.ItemIds.Length == 0)
+                return;
+
+            _panelGroup.RemoveChildren(0, -1, true);
+            _closeText = null;
+            _previewStatusText = null;
+
+            float rootW = GRoot.inst.width;
+            float rootH = GRoot.inst.height;
+            int count = entry.ItemIds.Length;
+
+            float baseCardW = 240f;
+            float baseCardH = 340f;
+            var cardViews = new List<GObject>(count);
+            var effectTexts = new List<string>(count);
+            for (int i = 0; i < count; i++)
+            {
+                int cid = entry.ItemIds[i];
+                GObject view = CreateNativeCard(entry, cid);
+                if (view != null)
+                {
+                    if (i == 0 && view.width > 40f && view.height > 40f)
+                    {
+                        baseCardW = view.width;
+                        baseCardH = view.height;
+                    }
+                    cardViews.Add(view);
+                }
+                else
+                {
+                    cardViews.Add(BuildFallbackCardView(entry, cid, baseCardW, baseCardH));
+                }
+                effectTexts.Add(ResolveBuildingEffectText(cid));
+            }
+
+            // Dock strictly in the right open zone clear of 离开/购买！ (left-bottom) and 隐藏 (bottom-right y=890)
+            float btnRight = ResolveSelfBuildShopButtonRight(buildShopWin);
+            float safeLeft = Math.Max(btnRight + 24f, rootW * 0.465f);
+            float safeRight = rootW - (isMobile ? 16f : 26f);
+            float topSafe = Math.Max(isMobile ? 44f : 62f, rootH * 0.065f);
+            float bottomSafe = Math.Min(rootH - (isMobile ? 156f : 186f) * (rootH / 1080f), rootH * 0.835f);
+
+            float maxPanelW = Math.Max(340f, safeRight - safeLeft);
+            float maxPanelH = Math.Max(300f, bottomSafe - topSafe);
+
+            int cols = count <= 4 ? 2 : 3;
+            int rows = (count + cols - 1) / cols;
+
+            float padX = isMobile ? 14f : 18f;
+            float padY = isMobile ? 12f : 14f;
+            float headerH = isMobile ? 36f : 34f;
+            float headerGap = 10f;
+            float colGap = isMobile ? 12f : 16f;
+            float rowGap = isMobile ? 10f : 14f;
+            float effectBoxH = isMobile ? 54f : 56f;
+            float effectGap = 5f;
+
+            float availGridW = Math.Max(220f, maxPanelW - padX * 2f - Math.Max(0, cols - 1) * colGap);
+            float availGridH = Math.Max(180f, maxPanelH - padY * 2f - headerH - headerGap - Math.Max(0, rows - 1) * rowGap - rows * (effectBoxH + effectGap));
+
+            float fitScaleW = (availGridW / cols) / Math.Max(1f, baseCardW);
+            float fitScaleH = (availGridH / rows) / Math.Max(1f, baseCardH);
+            float userCap = Mathf.Clamp(_shopScale, 0.55f, 1.05f);
+            float cardScale = Mathf.Clamp(Mathf.Min(userCap, Mathf.Min(fitScaleW, fitScaleH)), 0.28f, 0.92f);
+
+            float dispW = baseCardW * cardScale;
+            float dispH = baseCardH * cardScale;
+            float cellW = Math.Max(dispW, isMobile ? 148f : 172f);
+            float cellH = dispH + effectGap + effectBoxH;
+
+            float gridW = cols * cellW + Math.Max(0, cols - 1) * colGap;
+            float gridH = rows * cellH + Math.Max(0, rows - 1) * rowGap;
+
+            float groupW = Math.Min(maxPanelW, gridW + padX * 2f);
+            float groupH = Math.Min(maxPanelH, padY * 2f + headerH + headerGap + gridH);
+
+            float gx = safeLeft + Math.Max(0f, (maxPanelW - groupW) * 0.5f);
+            float gy = topSafe + Math.Max(0f, (maxPanelH - groupH) * 0.5f);
+
+            _activeGroupKind = SelectionShowcaseKind.ShopCards;
+            _activeGroupCustomizable = false;
+            _panelGroup.SetSize(groupW, groupH);
+            _panelGroup.SetXY(gx, gy);
+            _panelGroup.touchable = true;
+            _panelGroup.opaque = false;
+            _panelGroup.draggable = false;
+            _panelGroup.dragBounds = null;
+
+            if (_dragShield != null && !_dragShield.isDisposed)
+            {
+                _dragShield.visible = false;
+                _dragShield.touchable = false;
+                _dragShield.opaque = false;
+            }
+
+            // Translucent botanical scrim card framing the right-side pool cleanly
+            AddBorderedRoundRect(_panelGroup, 0f, 0f, groupW, groupH, 1.8f,
+                new Color(0.28f, 0.86f, 0.62f, 0.86f),
+                new Color(0.04f, 0.08f, 0.12f, 0.82f), 18f);
+
+            string pricePart = entry.UnitPrice > 0 ? $" [color=#FDE68A]· {entry.UnitPrice}星币[/color]" : "";
+            string drawPart = entry.CandidateCount > 0 ? $"付费后随机 {entry.CandidateCount} 选 1" : "付费后随机抽取";
+            string headerUbb = $"[color=#4ADE80][b]植物建筑商店[/b][/color]{pricePart}  |  [color=#E2E8F0]可购卡池 {count} 张（[color=#FDE047]{drawPart}[/color]）[/color]";
+            float xBtnSz = isMobile ? 30f : 26f;
+
+            var hdrTxt = CreateLabel(headerUbb, isMobile ? 16 : 15, Color.white, bold: false, ubb: true);
+            hdrTxt.autoSize = AutoSizeType.Shrink;
+            hdrTxt.align = AlignType.Left;
+            hdrTxt.verticalAlign = VertAlignType.Middle;
+            hdrTxt.SetSize(Math.Max(120f, groupW - padX * 2f - xBtnSz - 10f), headerH);
+            hdrTxt.SetXY(padX, padY);
+            _panelGroup.AddChild(hdrTxt);
+
+            var xBtn = new GComponent { touchable = true, opaque = true };
+            xBtn.SetSize(xBtnSz, xBtnSz);
+            xBtn.SetXY(groupW - padX - xBtnSz, padY + (headerH - xBtnSz) * 0.5f);
+            AddBorderedRoundRect(xBtn, 0f, 0f, xBtnSz, xBtnSz, 1.2f,
+                new Color(1f, 1f, 1f, 0.36f), new Color(0.14f, 0.19f, 0.25f, 0.90f), xBtnSz * 0.5f);
+            var xLbl = CreateLabel("×", isMobile ? 19 : 17, new Color(0.92f, 0.96f, 1f), bold: true);
+            xLbl.autoSize = AutoSizeType.None;
+            xLbl.align = AlignType.Center;
+            xLbl.verticalAlign = VertAlignType.Middle;
+            xLbl.SetSize(xBtnSz, xBtnSz);
+            xBtn.AddChild(xLbl);
+            long seqId = entry.SequenceId;
+            LandBuildShopWindow capturedWin = buildShopWin;
+            bool capturedFallback = isFallback;
+            xBtn.onTouchBegin.Add((EventCallback1)(ctx => ctx?.StopPropagation()));
+            xBtn.onClick.Set((EventCallback0)delegate
+            {
+                if (capturedFallback)
+                {
+                    _dismissedFallbackBuildShopWin = capturedWin;
+                }
+                else
+                {
+                    MatchProtocolObserver.Showcase.Dismiss(seqId);
+                }
+                InvalidateView();
+                HideLayer();
+            });
+            _panelGroup.AddChild(xBtn);
+
+            float gridStartX = (groupW - gridW) * 0.5f;
+            float gridStartY = padY + headerH + headerGap;
+
+            for (int i = 0; i < count; i++)
+            {
+                int r = i / cols;
+                int c = i % cols;
+                float cx = gridStartX + c * (cellW + colGap);
+                float cy = gridStartY + r * (cellH + rowGap);
+
+                var cell = new GComponent { touchable = false, opaque = false };
+                cell.SetSize(cellW, cellH);
+                cell.SetXY(cx, cy);
+
+                float cardOffsetX = (cellW - dispW) * 0.5f;
+                var frame = new GGraph { touchable = false };
+                frame.SetXY(cardOffsetX - 2.5f, -2.5f);
+                frame.DrawRoundRect(dispW + 5f, dispH + 5f, new Color(0.96f, 0.78f, 0.42f, 0.80f), new[] { 12f, 12f, 12f, 12f });
+                cell.AddChild(frame);
+
+                var view = cardViews[i];
+                view.touchable = false;
+                view.SetPivot(0f, 0f, false);
+                view.SetScale(cardScale, cardScale);
+                view.SetXY(cardOffsetX, 0f);
+                cell.AddChild(view);
+
+                // Compact official BuildInfoConfigure effect footer directly beneath each card
+                string eff = effectTexts[i];
+                if (!string.IsNullOrEmpty(eff))
+                {
+                    float effY = dispH + effectGap;
+                    AddBorderedRoundRect(cell, 0f, effY, cellW, effectBoxH, 1.0f,
+                        new Color(0.32f, 0.78f, 0.58f, 0.48f),
+                        new Color(0.06f, 0.11f, 0.16f, 0.90f), 8f);
+                    var effLbl = new GRichTextField
+                    {
+                        touchable = false,
+                        UBBEnabled = true,
+                        singleLine = false,
+                        autoSize = AutoSizeType.Shrink,
+                        align = AlignType.Left,
+                        verticalAlign = VertAlignType.Middle,
+                        stroke = 1.2f,
+                        strokeColor = new Color(0.02f, 0.04f, 0.07f, 0.95f),
+                    };
+                    var tf = effLbl.textFormat;
+                    tf.size = isMobile ? 12 : 11;
+                    tf.color = new Color(0.90f, 0.96f, 0.94f, 1f);
+                    tf.lineSpacing = 1;
+                    effLbl.textFormat = tf;
+                    effLbl.SetSize(cellW - 10f, effectBoxH - 6f);
+                    effLbl.SetXY(5f, effY + 3f);
+                    effLbl.text = eff;
+                    cell.AddChild(effLbl);
+                }
+
+                _panelGroup.AddChild(cell);
+            }
         }
 
         private void EnsureLayer()

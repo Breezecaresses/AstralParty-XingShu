@@ -37,6 +37,8 @@ pub mod account_login;
 #[cfg(feature = "web-ui")]
 mod credit_proxy;
 #[cfg(feature = "web-ui")]
+pub mod deep_link;
+#[cfg(feature = "web-ui")]
 mod single_instance;
 #[cfg(feature = "web-ui")]
 pub mod launcher;
@@ -297,19 +299,22 @@ pub fn run() {
         }
     }
 
+    let cli_deep_link = deep_link::extract_deep_link_from_args(std::env::args());
+
     let allow_multi = std::env::args().any(|arg| arg == "--offline-replay" || arg == "--allow-multi-instance")
         || (cfg!(debug_assertions) && std::env::var("XINGSHU_OFFLINE_REPLAY").is_ok());
     let _instance_lock = if allow_multi {
         None
     } else {
-        match single_instance::acquire_or_focus_existing() {
+        match single_instance::acquire_or_forward_existing(cli_deep_link.as_deref()) {
             Some(lock) => Some(lock),
             None => {
-                info!("Another XingShu Hub instance is already running; focused existing window and exiting.");
+                info!("Another XingShu Hub instance is already running; forwarded activation and exiting.");
                 return;
             }
         }
     };
+    let owns_primary_instance = _instance_lock.is_some();
 
     let mut context = tauri::generate_context!();
     if app_update::close_after_probe() {
@@ -338,7 +343,7 @@ pub fn run() {
                 }
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             let app_handle = app.handle();
             let is_update_probe = app_update::close_after_probe();
             if is_update_probe {
@@ -438,6 +443,23 @@ pub fn run() {
                     });
                 }
                 credit_proxy::start_credit_proxy(app_handle.clone());
+                if let Err(err) = deep_link::register_windows_url_protocol() {
+                    warn!(%err, "Unable to auto-register xingshu:// URL protocol");
+                }
+                if owns_primary_instance {
+                    single_instance::start_instance_ipc_listener(app_handle.clone(), |handle, raw_uri| {
+                        show_main_window(&handle);
+                        if let Some(uri) = raw_uri {
+                            if let Some(payload) = deep_link::build_payload(&uri) {
+                                info!(route = %payload.route, "Forwarded xingshu:// deep link to primary Hub instance");
+                                if let Some(state) = handle.try_state::<deep_link::PendingDeepLink>() {
+                                    state.set(payload.clone());
+                                }
+                                let _ = handle.emit_to("main", "xingshu:deep-link", payload);
+                            }
+                        }
+                    });
+                }
             }
             let spectator_service = Arc::new(SpectatorService::new(bridge_server.clone()));
             spectator_service.set_app_handle(app_handle.clone());
@@ -489,10 +511,17 @@ pub fn run() {
                 info!("XingShu Hub received CLI startup locale override: {}", loc);
             }
 
-            let startup_route = parse_route_from_args(std::env::args());
+            let initial_deep_link = cli_deep_link.as_deref().and_then(deep_link::build_payload);
+            let mut startup_route = parse_route_from_args(std::env::args());
+            if startup_route.is_none() {
+                if let Some(ref payload) = initial_deep_link {
+                    startup_route = Some(payload.route.clone());
+                }
+            }
             if let Some(ref rt) = startup_route {
                 info!("XingShu Hub received CLI startup route: {}", rt);
             }
+            app.manage(deep_link::PendingDeepLink::new(initial_deep_link));
 
             let startup_eval = cfg!(debug_assertions).then(|| parse_eval_from_args(std::env::args())).flatten();
 
@@ -657,6 +686,8 @@ pub fn run() {
             verify_xspkg,
             get_startup_locale,
             get_startup_route,
+            deep_link::take_pending_deep_link,
+            deep_link::ensure_protocol_registered,
             finish_splash_and_show_main,
             get_startup_splash_active,
             replay_startup_splash,

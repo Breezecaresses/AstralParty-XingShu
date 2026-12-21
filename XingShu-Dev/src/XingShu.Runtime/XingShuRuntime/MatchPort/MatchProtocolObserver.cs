@@ -31,6 +31,8 @@ namespace XingShuRuntime.MatchPort
 
         private static PredictActionS2C _lastObservedPredict;
         private static PVEShopBuyS2C _lastObservedPveShop;
+        private static readonly Dictionary<long, int> _pendingPlantShopGold = new Dictionary<long, int>(4);
+        private static readonly int[] FallbackPlantBuildingCardPool = { 21026, 21027, 21028, 21029, 21030, 21031 };
 
         private PredictActionS2CRPC.OnPredictActionS2CServerDelegate _prevPredict;
         private PredictActionS2CRPC.OnPredictActionS2CServerDelegate _wrapPredict;
@@ -64,6 +66,12 @@ namespace XingShuRuntime.MatchPort
 
         private SelectRewardCardS2CRPC.OnSelectRewardCardS2CServerDelegate _prevSelectRewardCard;
         private SelectRewardCardS2CRPC.OnSelectRewardCardS2CServerDelegate _wrapSelectRewardCard;
+
+        private BuyPlantS2CRPC.OnBuyPlantS2CServerDelegate _prevBuyPlant;
+        private BuyPlantS2CRPC.OnBuyPlantS2CServerDelegate _wrapBuyPlant;
+
+        private SelectPlantCardS2CRPC.OnSelectPlantCardS2CServerDelegate _prevSelectPlantCard;
+        private SelectPlantCardS2CRPC.OnSelectPlantCardS2CServerDelegate _wrapSelectPlantCard;
 
         internal static void Install(GameObject host)
         {
@@ -118,6 +126,7 @@ namespace XingShuRuntime.MatchPort
                     {
                         _roomId = 0L;
                         _startTime = 0L;
+                        _pendingPlantShopGold.Clear();
                         FannyEvents.Clear();
                         EconomyLedger.Reset(0L, 0L);
                         Showcase.Clear();
@@ -134,6 +143,7 @@ namespace XingShuRuntime.MatchPort
                     _startTime = st;
                     _lastObservedPredict = null;
                     _lastObservedPveShop = null;
+                    _pendingPlantShopGold.Clear();
                     FannyEvents.Clear();
                     EconomyLedger.Reset(rid, st);
                     Showcase.Clear();
@@ -428,6 +438,44 @@ namespace XingShuRuntime.MatchPort
                         rpc.SelectRewardCardS2C.OnSelectRewardCardS2CServerCallBackAsync = _wrapSelectRewardCard;
                     }
                 }
+
+                // 12. BuyPlantS2C (Forest Autumn plant building shop buy/leave prompt result)
+                if (rpc.BuyPlantS2C != null)
+                {
+                    var cur = rpc.BuyPlantS2C.OnBuyPlantS2CServerCallBackAsync;
+                    if (_wrapBuyPlant == null)
+                    {
+                        _wrapBuyPlant = (BuyPlantS2C model, int err, bool dispatch) =>
+                        {
+                            try { if (err == 0 && model != null) HandleBuyPlant(model); } catch { }
+                            return _prevBuyPlant != null ? _prevBuyPlant(model, err, dispatch) : UniTask.CompletedTask;
+                        };
+                    }
+                    if (cur != _wrapBuyPlant && cur != null)
+                    {
+                        _prevBuyPlant = cur;
+                        rpc.BuyPlantS2C.OnBuyPlantS2CServerCallBackAsync = _wrapBuyPlant;
+                    }
+                }
+
+                // 13. SelectPlantCardS2C (Forest Autumn plant building shop card pick result)
+                if (rpc.SelectPlantCardS2C != null)
+                {
+                    var cur = rpc.SelectPlantCardS2C.OnSelectPlantCardS2CServerCallBackAsync;
+                    if (_wrapSelectPlantCard == null)
+                    {
+                        _wrapSelectPlantCard = (SelectPlantCardS2C model, int err, bool dispatch) =>
+                        {
+                            try { if (err == 0 && model != null) HandleSelectPlantCard(model); } catch { }
+                            return _prevSelectPlantCard != null ? _prevSelectPlantCard(model, err, dispatch) : UniTask.CompletedTask;
+                        };
+                    }
+                    if (cur != _wrapSelectPlantCard && cur != null)
+                    {
+                        _prevSelectPlantCard = cur;
+                        rpc.SelectPlantCardS2C.OnSelectPlantCardS2CServerCallBackAsync = _wrapSelectPlantCard;
+                    }
+                }
             }
             catch { }
         }
@@ -459,6 +507,10 @@ namespace XingShuRuntime.MatchPort
                     _rpc.SelectCardS2C.OnSelectCardS2CServerCallBackAsync = _prevSelectCard;
                 if (_rpc.SelectRewardCardS2C != null && _wrapSelectRewardCard != null && _rpc.SelectRewardCardS2C.OnSelectRewardCardS2CServerCallBackAsync == _wrapSelectRewardCard)
                     _rpc.SelectRewardCardS2C.OnSelectRewardCardS2CServerCallBackAsync = _prevSelectRewardCard;
+                if (_rpc.BuyPlantS2C != null && _wrapBuyPlant != null && _rpc.BuyPlantS2C.OnBuyPlantS2CServerCallBackAsync == _wrapBuyPlant)
+                    _rpc.BuyPlantS2C.OnBuyPlantS2CServerCallBackAsync = _prevBuyPlant;
+                if (_rpc.SelectPlantCardS2C != null && _wrapSelectPlantCard != null && _rpc.SelectPlantCardS2C.OnSelectPlantCardS2CServerCallBackAsync == _wrapSelectPlantCard)
+                    _rpc.SelectPlantCardS2C.OnSelectPlantCardS2CServerCallBackAsync = _prevSelectPlantCard;
             }
             catch { }
             _rpc = null;
@@ -481,7 +533,7 @@ namespace XingShuRuntime.MatchPort
                 {
                     continue;
                 }
-                if (action.NotBro && action.Id != 5403 && action.Id != 5377)
+                if (action.NotBro && action.Id != 5403 && action.Id != 5377 && action.Id != 5323 && action.Id != 5399 && action.Id != 5401)
                 {
                     continue;
                 }
@@ -562,8 +614,33 @@ namespace XingShuRuntime.MatchPort
                             var vendor = ByteBuf.ReadObject<VendorBuyCardC2S>(action.Data.ToByteArray());
                             if (vendor != null && vendor.CardId > 0)
                             {
-                                EconomyLedger.OnVendorOffer(round, action.PlayerId, pName, hName, vendor.CardId, now);
-                                Showcase.RecordShopOffer(round, action.PlayerId, pName, hName, seat, "贩卖机", new[] { vendor.CardId }, null, -1, 0, now);
+                                int unitPrice = vendor.Gold > 0 ? vendor.Gold : -1;
+                                EconomyLedger.OnVendorOffer(round, action.PlayerId, pName, hName, vendor.CardId, now, unitPrice);
+                                Showcase.RecordShopOffer(round, action.PlayerId, pName, hName, seat, "贩卖机", new[] { vendor.CardId }, null, unitPrice, 0, now);
+                            }
+                            break;
+                        }
+                        case 5399:
+                        {
+                            var plantBuy = ByteBuf.ReadObject<BuyPlantC2S>(action.Data.ToByteArray());
+                            if (plantBuy != null)
+                            {
+                                int unitPrice = plantBuy.Gold > 0 ? plantBuy.Gold : -1;
+                                if (unitPrice > 0) _pendingPlantShopGold[action.PlayerId] = unitPrice;
+                                int[] pool = ResolvePlantBuildingCardPool();
+                                Showcase.RecordPlantShopPrompt(round, action.PlayerId, pName, hName, seat, pool, unitPrice, plantBuy.CandidateNum, now);
+                            }
+                            break;
+                        }
+                        case 5401:
+                        {
+                            var plantSel = ByteBuf.ReadObject<SelectPlantCardC2S>(action.Data.ToByteArray());
+                            if (plantSel != null && plantSel.CardIds != null && plantSel.CardIds.Count > 0)
+                            {
+                                int unitPrice = _pendingPlantShopGold.TryGetValue(action.PlayerId, out int cachedGold) ? cachedGold : -1;
+                                _pendingPlantShopGold.Remove(action.PlayerId);
+                                EconomyLedger.OnShopOffer(round, action.PlayerId, pName, hName, "植物商店", plantSel.CardIds, null, now, unitPrice, 0);
+                                Showcase.RecordShopOffer(round, action.PlayerId, pName, hName, seat, "植物商店", plantSel.CardIds, null, unitPrice, 0, now);
                             }
                             break;
                         }
@@ -654,6 +731,51 @@ namespace XingShuRuntime.MatchPort
             GameTextResolver.ResolvePlayerLabels(model.PlayerId, out string pName, out string hName);
             EconomyLedger.OnVendorResult(round, model.PlayerId, pName, hName, model.IsBuy, now);
             Showcase.RecordVendorResult(model.PlayerId, model.IsBuy, now);
+        }
+
+        private static void HandleBuyPlant(BuyPlantS2C model)
+        {
+            if (model == null || model.PlayerId <= 0) return;
+            if (!model.IsBuy) _pendingPlantShopGold.Remove(model.PlayerId);
+            Showcase.RecordPlantShopPromptResult(model.PlayerId, model.IsBuy, ThinkingClock.RealSeconds());
+        }
+
+        private static void HandleSelectPlantCard(SelectPlantCardS2C model)
+        {
+            if (model == null || model.PlayerId <= 0) return;
+            int round = ResolveCurrentRound(0);
+            double now = ThinkingClock.RealSeconds();
+            _pendingPlantShopGold.Remove(model.PlayerId);
+            GameTextResolver.ResolvePlayerLabels(model.PlayerId, out string pName, out string hName);
+            EconomyLedger.OnPlantCardSelected(round, model.PlayerId, pName, hName, model.CardId, now);
+            Showcase.RecordPlantCardSelection(model.PlayerId, model.CardId, now);
+        }
+
+        internal static int[] ResolvePlantBuildingCardPool()
+        {
+            try
+            {
+                var infos = StaticConfigure.Card?.Infos;
+                if (infos != null && infos.Count > 0)
+                {
+                    var ids = new List<int>(8);
+                    for (int i = 0; i < infos.Count; i++)
+                    {
+                        var cfg = infos[i];
+                        if (cfg != null && cfg.Id > 0 && cfg.CardType == CardType.Build)
+                        {
+                            ids.Add(cfg.Id);
+                        }
+                    }
+                    if (ids.Count > 0)
+                    {
+                        ids.Sort();
+                        return ids.ToArray();
+                    }
+                }
+            }
+            catch { }
+            return (int[])FallbackPlantBuildingCardPool.Clone();
         }
 
         private static void HandleSelectRelic(SelectRelicS2C model)

@@ -181,6 +181,7 @@ internal static class PluginEngineIsolationTests
             Check(!LauncherModules.CanLoad("MonsterKillProbability"), "knockback-preview is NOT pulled in by monster-status");
             Check(!LauncherModules.CanLoad("MonsterTargetRuntime"), "monster-route is NOT pulled in by monster-status");
             Check(!LauncherModules.CanLoad("MonsterForkArrowRuntime"), "monster-fork-arrows is NOT pulled in by monster-status");
+            Check(!LauncherModules.CanLoad("LandingThreatRuntime"), "landing-threat-count is NOT pulled in by monster-status");
             Check(!LauncherModules.CanLoad("EventMonsterSpawnRuntime"), "event-spawn-preview is NOT pulled in by monster-status");
             Check(LauncherModules.CanLoad("PartyDetectorRuntime"), "party-detector loads independently");
             Check(!LauncherModules.CanLoad("CreditGuardRuntime"), "credit-guard is NOT pulled in by party-detector");

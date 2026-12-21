@@ -42,6 +42,7 @@ MODULE_GROUP_BY_ID = {
     "knockback-preview": "战术推演",
     "monster-route": "战术推演",
     "monster-fork-arrows": "战术推演",
+    "landing-threat-count": "战术推演",
     "monster-status": "战术推演",
     "event-spawn-preview": "战术推演",
     "select-map-name": "战术推演",

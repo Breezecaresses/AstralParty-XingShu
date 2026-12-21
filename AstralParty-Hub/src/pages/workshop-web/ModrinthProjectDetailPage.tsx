@@ -65,6 +65,11 @@ import {
   resolveLicenseInfo,
 } from '../../shared/licenseCatalog';
 import { PROJECT_SOURCE } from '../../shared/projectSource';
+import {
+  buildLauncherModDeepLink,
+  buildLauncherRouteForMod,
+  launchProtocolUriInBrowser,
+} from '../../shared/launcherDeepLink';
 import { isTauriRuntime } from '../../shared/runtime';
 import { useAtelierContext } from '../workshop-atelier/AtelierWorkshopLayout';
 import {
@@ -776,6 +781,25 @@ export const ModrinthProjectDetailPage: React.FC = () => {
   }
 
   const isOfficial = item.id.startsWith('xingshu.launcher.');
+  const isLauncherOnlyPkg = item.installKind === 'xspkg' || item.installKind === 'native_config';
+  const isPendingReview = Boolean(item.status && item.status !== 'approved');
+  const canonicalModRef = (item.slug || item.id).trim();
+  const primaryVersionTag = item.version?.trim()
+    ? (item.version.trim().startsWith('v') || item.version.trim().startsWith('V')
+      ? item.version.trim()
+      : `v${item.version.trim()}`)
+    : '';
+  const launcherDeepLinkUrl = buildLauncherModDeepLink(canonicalModRef);
+
+  const handleOpenInLauncher = (version?: string | null) => {
+    if (isTauriRuntime()) {
+      navigate(buildLauncherRouteForMod(canonicalModRef, version));
+      return;
+    }
+    const uri = buildLauncherModDeepLink(canonicalModRef, version);
+    launchProtocolUriInBrowser(uri);
+  };
+
   const visual = isOfficial ? getLauncherModuleMeta(item.id) : getCategoryVisualMeta(item.category);
   const Icon = visual.Icon;
   const previewSrc = item.previewUrl && !imgFailed ? workshopAssetUrl(item.previewUrl) : '';
@@ -971,7 +995,8 @@ export const ModrinthProjectDetailPage: React.FC = () => {
       )}
 
       <header className="mr-detail-header">
-        <div className="mr-detail-identity">
+        <div className="mr-detail-header-top">
+          <div className="mr-detail-identity">
           <div className="mr-detail-icon-wrap">
             <div
               className="mr-detail-icon"
@@ -1101,160 +1126,213 @@ export const ModrinthProjectDetailPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="mr-detail-actions">
-          {versions.length > 1 ? (
-            <button
-              type="button"
-              className="mr-btn-emerald mr-btn-lg mr-dl-picker-btn"
-              onClick={() => setDownloadPickerOpen(true)}
-            >
-              <Download size={16} />
-              <span>{zh ? '下载' : 'Download'}</span>
-              <span className="mr-dl-count-pill mr-tabular">{versions.length}</span>
-              <ChevronDown size={15} />
-            </button>
-          ) : item.downloadable && item.downloadUrl ? (
-            item.downloadUrl.startsWith('/api/') ? (
-              item.status && item.status !== 'approved' ? (
-                <button
-                  type="button"
-                  className="mr-btn-emerald mr-btn-lg"
-                  onClick={() => void handleAuthenticatedDownload(item.downloadUrl!, item.packageFile || undefined)}
-                >
-                  <Download size={16} />
-                  <span>{zh ? '审阅下载包体' : 'Download for Review'}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="mr-btn-emerald mr-btn-lg"
-                  disabled={Boolean(activeDownload)}
-                  onClick={() => {
-                    const defaultVer = versions[0];
-                    void handleVerifiedDownload({
-                      urlOrPath: item.downloadUrl!,
-                      fileName: item.packageFile || defaultVer?.fileName || `${item.slug || item.id}.zip`,
-                      versionId: defaultVer?.id || defaultVer?.version || undefined,
-                      expectedBytes: item.sizeBytes || defaultVer?.sizeBytes || 0,
-                      key: 'header',
-                    });
-                  }}
-                >
-                  <Download size={16} />
-                  <span>
-                    {activeDownload?.key === 'header'
-                      ? zh
-                        ? `下载中 ${activeDownload.percent ?? ''}%`
-                        : `Downloading ${activeDownload.percent ?? ''}%`
-                      : zh
-                        ? '下载'
-                        : 'Download'}
-                  </span>
-                </button>
-              )
-            ) : safeDirectDownloadUrl ? (
-              <a href={safeDirectDownloadUrl} target="_blank" rel="noreferrer" className="mr-btn-emerald mr-btn-lg">
-                <ExternalLink size={16} />
-                <span>{zh ? '前往下载' : 'Download'}</span>
-              </a>
-            ) : null
-          ) : item.installKind === 'native_config' ? (
-            <button
-              type="button"
-              className="mr-btn-emerald mr-btn-lg"
-              onClick={() => {
-                if (isTauriRuntime()) {
-                  navigate('/extensions/launcher');
-                } else {
-                  openLauncherModal();
-                }
-              }}
-            >
-              <Download size={16} />
-              <span>{zh ? '在双端启动器中开启' : 'Enable in Launcher'}</span>
-            </button>
-          ) : (
-            <button type="button" className="mr-btn-outline mr-btn-lg" onClick={() => setTab('versions')}>
-              <Download size={16} />
-              <span>{zh ? '查看版本' : 'View Versions'}</span>
-            </button>
-          )}
-
-          <div className="mr-menu-wrap">
-            <button
-              type="button"
-              className={`mr-icon-action-btn ${isBookmarked ? 'is-active' : ''}`}
-              aria-label={zh ? '收藏 / 加入收藏夹' : 'Bookmark or add to collection'}
-              title={zh ? '收藏与收藏夹' : 'Bookmark / Collections'}
-              onClick={() => {
-                if (!platform.user) {
-                  openPlatformAuthModal('login');
-                  return;
-                }
-                if (platform.collections.length === 0) {
-                  void handleToggleFavorite('bookmark');
-                } else {
-                  setCollectionMenuOpen((v) => !v);
-                }
-              }}
-            >
-              <Bookmark size={18} fill={isBookmarked ? 'currentColor' : 'none'} />
-            </button>
-
-            {collectionMenuOpen && platform.user && (
-              <div className="mr-dropdown">
-                <button
-                  type="button"
-                  className="mr-dropdown-item"
-                  onClick={() => {
-                    setCollectionMenuOpen(false);
+          <div className="mr-detail-utility-actions">
+            <div className="mr-menu-wrap">
+              <button
+                type="button"
+                className={`mr-icon-action-btn ${isBookmarked ? 'is-active' : ''}`}
+                aria-label={zh ? '收藏 / 加入收藏夹' : 'Bookmark or add to collection'}
+                title={zh ? '收藏与收藏夹' : 'Bookmark / Collections'}
+                onClick={() => {
+                  if (!platform.user) {
+                    openPlatformAuthModal('login');
+                    return;
+                  }
+                  if (platform.collections.length === 0) {
                     void handleToggleFavorite('bookmark');
-                  }}
-                >
-                  <Bookmark size={14} />
-                  <span>{isBookmarked ? (zh ? '取消快速收藏' : 'Remove bookmark') : zh ? '快速收藏' : 'Quick bookmark'}</span>
-                </button>
-                <div className="mr-dropdown-sep" />
-                {platform.collections.map((col) => {
-                  const inCol = col.modIds.includes(item.id);
-                  return (
-                    <button
-                      key={col.id}
-                      type="button"
-                      className="mr-dropdown-item"
-                      onClick={() => {
-                        setCollectionMenuOpen(false);
-                        void updatePlatformCollectionMod(col.id, item.id, inCol ? 'remove' : 'add');
-                      }}
-                    >
-                      {inCol && <Check size={14} color="var(--mr-accent)" />}
-                      <span>{col.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                  } else {
+                    setCollectionMenuOpen((v) => !v);
+                  }
+                }}
+              >
+                <Bookmark size={18} fill={isBookmarked ? 'currentColor' : 'none'} />
+              </button>
+
+              {collectionMenuOpen && platform.user && (
+                <div className="mr-dropdown">
+                  <button
+                    type="button"
+                    className="mr-dropdown-item"
+                    onClick={() => {
+                      setCollectionMenuOpen(false);
+                      void handleToggleFavorite('bookmark');
+                    }}
+                  >
+                    <Bookmark size={14} />
+                    <span>{isBookmarked ? (zh ? '取消快速收藏' : 'Remove bookmark') : zh ? '快速收藏' : 'Quick bookmark'}</span>
+                  </button>
+                  <div className="mr-dropdown-sep" />
+                  {platform.collections.map((col) => {
+                    const inCol = col.modIds.includes(item.id);
+                    return (
+                      <button
+                        key={col.id}
+                        type="button"
+                        className="mr-dropdown-item"
+                        onClick={() => {
+                          setCollectionMenuOpen(false);
+                          void updatePlatformCollectionMod(col.id, item.id, inCol ? 'remove' : 'add');
+                        }}
+                      >
+                        {inCol && <Check size={14} color="var(--mr-accent)" />}
+                        <span>{col.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className={`mr-icon-action-btn ${copiedKey === 'url' ? 'is-active' : ''}`}
+              aria-label={zh ? '复制模组链接' : 'Copy project URL'}
+              title={zh ? '复制链接' : 'Copy link'}
+              onClick={() => void copyValue('url', detailUrl)}
+            >
+              {copiedKey === 'url' ? <Check size={17} /> : <Link2 size={17} />}
+            </button>
+
+            {isOwner && (
+              <button
+                type="button"
+                className={`mr-btn-outline ${effectiveTab === 'settings' ? 'is-active-edit' : ''}`}
+                onClick={() => setTab('settings')}
+              >
+                <Pencil size={14} />
+                <span>{zh ? '修改项目' : 'Edit Project'}</span>
+              </button>
             )}
           </div>
+        </div>
 
-          <button
-            type="button"
-            className={`mr-icon-action-btn ${copiedKey === 'url' ? 'is-active' : ''}`}
-            aria-label={zh ? '复制模组链接' : 'Copy project URL'}
-            title={zh ? '复制链接' : 'Copy link'}
-            onClick={() => void copyValue('url', detailUrl)}
-          >
-            {copiedKey === 'url' ? <Check size={17} /> : <Link2 size={17} />}
-          </button>
+        <div className="mr-detail-install-bar">
+          <div className="mr-detail-actions">
+            {!isPendingReview && (
+              <button
+                type="button"
+                className="mr-btn-emerald mr-btn-lg mr-btn-launcher"
+                onClick={() => handleOpenInLauncher()}
+                title={zh ? `拉起星枢启动器查看并安装（${launcherDeepLinkUrl}）` : `Open in XingShu Launcher (${launcherDeepLinkUrl})`}
+              >
+                <ExternalLink size={16} />
+                <span>
+                  {item.installKind === 'native_config'
+                    ? (zh ? '用 星枢启动器 开启' : 'Enable in XingShu Launcher')
+                    : (zh
+                      ? `用 星枢启动器 安装${primaryVersionTag ? ` ${primaryVersionTag}` : ''}`
+                      : `Install with XingShu${primaryVersionTag ? ` ${primaryVersionTag}` : ''}`)}
+                </span>
+              </button>
+            )}
 
-          {isOwner && (
+            {isPendingReview && item.downloadable && item.downloadUrl?.startsWith('/api/') ? (
+              <button
+                type="button"
+                className="mr-btn-emerald mr-btn-lg"
+                onClick={() => void handleAuthenticatedDownload(item.downloadUrl!, item.packageFile || undefined)}
+              >
+                <Download size={16} />
+                <span>{zh ? '审阅下载包体' : 'Download for Review'}</span>
+              </button>
+            ) : !isLauncherOnlyPkg ? (
+              versions.length > 1 ? (
+                <button
+                  type="button"
+                  className="mr-btn-outline mr-btn-lg mr-dl-picker-btn"
+                  onClick={() => setDownloadPickerOpen(true)}
+                >
+                  <Download size={15} />
+                  <span>{zh ? `下载${primaryVersionTag ? ` ${primaryVersionTag}` : ''}` : `Download${primaryVersionTag ? ` ${primaryVersionTag}` : ''}`}</span>
+                  <span className="mr-dl-count-pill mr-tabular">{versions.length}</span>
+                  <ChevronDown size={14} />
+                </button>
+              ) : item.downloadable && item.downloadUrl ? (
+                item.downloadUrl.startsWith('/api/') ? (
+                  <button
+                    type="button"
+                    className="mr-btn-outline mr-btn-lg"
+                    disabled={Boolean(activeDownload)}
+                    onClick={() => {
+                      const defaultVer = versions[0];
+                      void handleVerifiedDownload({
+                        urlOrPath: item.downloadUrl!,
+                        fileName: item.packageFile || defaultVer?.fileName || `${item.slug || item.id}.zip`,
+                        versionId: defaultVer?.id || defaultVer?.version || undefined,
+                        expectedBytes: item.sizeBytes || defaultVer?.sizeBytes || 0,
+                        key: 'header',
+                      });
+                    }}
+                  >
+                    <Download size={15} />
+                    <span>
+                      {activeDownload?.key === 'header'
+                        ? zh
+                          ? `下载中 ${activeDownload.percent ?? ''}%`
+                          : `Downloading ${activeDownload.percent ?? ''}%`
+                        : zh
+                          ? `下载${primaryVersionTag ? ` ${primaryVersionTag}` : ''}`
+                          : `Download${primaryVersionTag ? ` ${primaryVersionTag}` : ''}`}
+                    </span>
+                  </button>
+                ) : safeDirectDownloadUrl ? (
+                  <a href={safeDirectDownloadUrl} target="_blank" rel="noreferrer" className="mr-btn-outline mr-btn-lg">
+                    <ExternalLink size={15} />
+                    <span>{zh ? '前往下载' : 'Download'}</span>
+                  </a>
+                ) : null
+              ) : (
+                <button type="button" className="mr-btn-outline mr-btn-lg" onClick={() => setTab('versions')}>
+                  <Download size={15} />
+                  <span>{zh ? '查看版本' : 'View Versions'}</span>
+                </button>
+              )
+            ) : null}
+
             <button
               type="button"
-              className={`mr-btn-outline ${effectiveTab === 'settings' ? 'is-active-edit' : ''}`}
-              onClick={() => setTab('settings')}
+              className={`mr-btn-outline mr-btn-lg ${copiedKey === 'header-id' ? 'is-active-edit' : ''}`}
+              onClick={() => void copyValue('header-id', canonicalModRef)}
+              title={zh ? `复制模组 ID：${canonicalModRef}` : `Copy Mod ID: ${canonicalModRef}`}
             >
-              <Pencil size={14} />
-              <span>{zh ? '修改项目' : 'Edit Project'}</span>
+              {copiedKey === 'header-id' ? <Check size={15} /> : <Copy size={15} />}
+              <span>{copiedKey === 'header-id' ? (zh ? '已复制 ID' : 'Copied ID') : zh ? '复制 ID' : 'Copy ID'}</span>
             </button>
+          </div>
+
+          {!isPendingReview && (
+            <p className="mr-launcher-hint">
+              {zh ? (
+                <>
+                  {isLauncherOnlyPkg
+                    ? '官方扩展模块仅支持在星枢启动器中安装生效（不提供网页直下），拉起后需在客户端确认安装。未能拉起？请 '
+                    : '在星枢启动器中打开模组后，需在客户端确认安装。未能拉起？请 '}
+                  <button
+                    type="button"
+                    className="mr-launcher-hint-link"
+                    onClick={() => openLauncherModal()}
+                  >
+                    下载星枢启动器
+                  </button>
+                  （桌面端与安卓端均自动注册 <code>xingshu://</code> 协议），或复制 ID 到启动器工坊搜索。
+                </>
+              ) : (
+                <>
+                  {isLauncherOnlyPkg
+                    ? 'Official extension modules install only through XingShu Launcher (direct browser download disabled). Could not launch? '
+                    : 'Opening in XingShu Launcher requires confirmation inside the client. Could not launch? '}
+                  <button
+                    type="button"
+                    className="mr-launcher-hint-link"
+                    onClick={() => openLauncherModal()}
+                  >
+                    Download XingShu Launcher
+                  </button>
+                  {' '}
+                  (registers <code>xingshu://</code> automatically), or copy the ID to search in-app.
+                </>
+              )}
+            </p>
           )}
         </div>
       </header>
@@ -2232,6 +2310,17 @@ export const ModrinthProjectDetailPage: React.FC = () => {
 
                                   <td className="mr-ver-td-act">
                                     <div className="mr-ver-actions">
+                                      {!isPendingReview && (!ver.reviewStatus || ver.reviewStatus === 'approved') && (
+                                        <button
+                                          type="button"
+                                          className="mr-ver-icon-btn is-launcher"
+                                          title={zh ? `用星枢启动器安装 v${ver.version}` : `Install v${ver.version} in XingShu Launcher`}
+                                          aria-label={zh ? `用星枢启动器安装 v${ver.version}` : `Install v${ver.version} in XingShu Launcher`}
+                                          onClick={() => handleOpenInLauncher(ver.version)}
+                                        >
+                                          <ExternalLink size={15} />
+                                        </button>
+                                      )}
                                       {ver.downloadUrl ? (
                                         ver.downloadUrl.startsWith('/api/') ? (
                                           (item.status && item.status !== 'approved') || (ver.reviewStatus && ver.reviewStatus !== 'approved') ? (
@@ -2244,7 +2333,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                                             >
                                               <Download size={16} />
                                             </button>
-                                          ) : (
+                                          ) : !isLauncherOnlyPkg ? (
                                             <button
                                               type="button"
                                               className="mr-ver-icon-btn is-dl"
@@ -2263,8 +2352,8 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                                             >
                                               <Download size={16} />
                                             </button>
-                                          )
-                                        ) : (
+                                          ) : null
+                                        ) : !isLauncherOnlyPkg ? (
                                           <a
                                             href={resolvedUrl}
                                             target="_blank"
@@ -2275,7 +2364,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                                           >
                                             <ExternalLink size={15} />
                                           </a>
-                                        )
+                                        ) : null
                                       ) : null}
 
                                       <div className="mr-ver-menu-wrap">
@@ -2292,11 +2381,26 @@ export const ModrinthProjectDetailPage: React.FC = () => {
 
                                         {isMenuOpen && (
                                           <div className="mr-ver-menu" role="menu">
-                                            {ver.downloadUrl && (
+                                            {!isPendingReview && (!ver.reviewStatus || ver.reviewStatus === 'approved') && (
+                                              <button
+                                                type="button"
+                                                className="mr-ver-menu-item is-primary"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  setOpenVerMenuKey(null);
+                                                  handleOpenInLauncher(ver.version);
+                                                }}
+                                              >
+                                                <ExternalLink size={14} />
+                                                <span>{zh ? '用星枢启动器安装' : 'Install in XingShu Launcher'}</span>
+                                              </button>
+                                            )}
+
+                                            {ver.downloadUrl && !isLauncherOnlyPkg && (
                                               ver.downloadUrl.startsWith('/api/') ? (
                                                 <button
                                                   type="button"
-                                                  className="mr-ver-menu-item is-primary"
+                                                  className="mr-ver-menu-item"
                                                   role="menuitem"
                                                   disabled={Boolean(activeDownload)}
                                                   onClick={() => {
@@ -2362,7 +2466,20 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                                               </button>
                                             )}
 
-                                            {fullDownloadLink && (
+                                            {isLauncherOnlyPkg ? (
+                                              <button
+                                                type="button"
+                                                className="mr-ver-menu-item"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  void copyValue(`proto-${verKey}`, buildLauncherModDeepLink(canonicalModRef, ver.version));
+                                                  setOpenVerMenuKey(null);
+                                                }}
+                                              >
+                                                <Link2 size={14} />
+                                                <span>{zh ? '复制启动器安装链接' : 'Copy launcher URI'}</span>
+                                              </button>
+                                            ) : fullDownloadLink ? (
                                               <button
                                                 type="button"
                                                 className="mr-ver-menu-item"
@@ -2375,7 +2492,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                                                 <Link2 size={14} />
                                                 <span>{zh ? '复制下载链接' : 'Copy download link'}</span>
                                               </button>
-                                            )}
+                                            ) : null}
                                           </div>
                                         )}
                                       </div>
@@ -2943,7 +3060,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
         </aside>
       </div>
 
-      {downloadPickerOpen && versions.length > 0 && (
+      {downloadPickerOpen && !isLauncherOnlyPkg && versions.length > 0 && (
         <div
           className="mr-dl-modal-backdrop"
           role="dialog"
@@ -3033,11 +3150,25 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                       {ver.notes && <p className="mr-dl-picker-note">{ver.notes}</p>}
                     </div>
                     <div className="mr-dl-picker-action">
+                      {!isPendingReview && (
+                        <button
+                          type="button"
+                          className="mr-btn-emerald"
+                          onClick={() => {
+                            setDownloadPickerOpen(false);
+                            handleOpenInLauncher(ver.version);
+                          }}
+                          title={zh ? `用星枢启动器安装 v${ver.version}` : `Install v${ver.version} in XingShu Launcher`}
+                        >
+                          <ExternalLink size={14} />
+                          <span>{zh ? '启动器安装' : 'Launcher'}</span>
+                        </button>
+                      )}
                       {ver.downloadUrl ? (
                         ver.downloadUrl.startsWith('/api/') ? (
                           <button
                             type="button"
-                            className="mr-btn-emerald"
+                            className="mr-btn-outline"
                             disabled={Boolean(activeDownload)}
                             onClick={() =>
                               void handleVerifiedDownload({

@@ -7,7 +7,7 @@ $null = New-Item -ItemType Directory -Force -Path $testOutput
 if (!(Test-Path -LiteralPath $Compiler)) { throw 'C# compiler not found; pass -Compiler with a Roslyn csc.exe path' }
 $models = Join-Path $sourceRoot 'MonsterTargetModels.cs'
 $mathRunner = Join-Path $testOutput 'TestMonsterTargetRunner.exe'
-& $Compiler /nologo "/out:$mathRunner" (Join-Path $PSScriptRoot 'TestMonsterTargetRunner.cs') $models (Join-Path $sourceRoot 'MonsterTargetMath.cs') (Join-Path $sourceRoot 'MonsterTargetPreview.cs') (Join-Path $sourceRoot 'MonsterBranchProfiles.cs') (Join-Path $sourceRoot 'MonsterAttackWindow.cs') (Join-Path $sourceRoot 'MonsterForkArrowMath.cs')
+& $Compiler /nologo "/out:$mathRunner" (Join-Path $PSScriptRoot 'TestMonsterTargetRunner.cs') $models (Join-Path $sourceRoot 'MonsterTargetMath.cs') (Join-Path $sourceRoot 'MonsterTargetPreview.cs') (Join-Path $sourceRoot 'MonsterBranchProfiles.cs') (Join-Path $sourceRoot 'MonsterAttackWindow.cs') (Join-Path $sourceRoot 'MonsterForkArrowMath.cs') (Join-Path $sourceRoot 'LandingThreatMath.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Math test compilation failed' }
 & $mathRunner
 if ($LASTEXITCODE -ne 0) { throw 'Math tests failed' }

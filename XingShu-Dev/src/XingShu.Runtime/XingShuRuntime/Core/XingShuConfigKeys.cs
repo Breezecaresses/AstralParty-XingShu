@@ -867,6 +867,10 @@ internal static class XingShuConfigKeys
 	internal const bool ShopShowcasePosCustomDefault = false;
 	internal const string ShopShowcasePosLocked = "XINGSHU_SHOP_SHOWCASE_POS_LOCKED";
 	internal const bool ShopShowcasePosLockedDefault = false;
+	internal const string ShopShowcaseSelfVendor = "XINGSHU_SHOP_SHOWCASE_SELF_VENDOR";
+	internal const bool ShopShowcaseSelfVendorDefault = true;
+	internal const string ShopShowcaseSelfBuildShop = "XINGSHU_SHOP_SHOWCASE_SELF_BUILD_SHOP";
+	internal const bool ShopShowcaseSelfBuildShopDefault = true;
 
 	// 怪物状态独立模块（monster-status，原怪物技能冷却升级：血量/攻防/反击/技能冷却，完全解耦击飞预测）
 	internal const string MonsterCooldownEnabled = "XINGSHU_MONSTER_COOLDOWN_ENABLED";
@@ -917,4 +921,28 @@ internal static class XingShuConfigKeys
 	internal const float MonsterForkArrowsToggleXDefault = 0.80f;
 	internal const string MonsterForkArrowsToggleY = "XINGSHU_FORK_ARROWS_TOGGLE_Y";
 	internal const float MonsterForkArrowsToggleYDefault = 0.165f;
+
+	// 寻路落点受击预警独立模块（landing-threat-count：在玩家最终寻路落点实时显示有多少怪能打到你）
+	internal const string LandingThreatEnabled = "XINGSHU_LANDING_THREAT_ENABLED";
+	internal const bool LandingThreatEnabledDefault = true;
+	internal const string LandingThreatOnlySelf = "XINGSHU_LANDING_THREAT_ONLY_SELF";
+	internal const bool LandingThreatOnlySelfDefault = true;
+	internal const string LandingThreatShowOnRemoteDice = "XINGSHU_LANDING_THREAT_REMOTE_DICE";
+	internal const bool LandingThreatShowOnRemoteDiceDefault = true;
+	internal const string LandingThreatIncludeSpeed = "XINGSHU_LANDING_THREAT_SPEED";
+	internal const bool LandingThreatIncludeSpeedDefault = true;
+	internal const string LandingThreatShowDistance = "XINGSHU_LANDING_THREAT_DIST";
+	internal const bool LandingThreatShowDistanceDefault = true;
+	internal const string LandingThreatShowHoverDetail = "XINGSHU_LANDING_THREAT_HOVER_DETAIL";
+	internal const bool LandingThreatShowHoverDetailDefault = true;
+	internal const string LandingThreatMaxBudget = "XINGSHU_LANDING_THREAT_MAX_BUDGET";
+	internal const int LandingThreatMaxBudgetDefault = 10;
+	internal const string LandingThreatScale = "XINGSHU_LANDING_THREAT_SCALE";
+	internal const float LandingThreatScaleDefault = 1.0f;
+	internal const float LandingThreatScaleMin = 0.60f;
+	internal const float LandingThreatScaleMax = 1.80f;
+	internal const string LandingThreatOffsetY = "XINGSHU_LANDING_THREAT_OFFSET_Y";
+	internal const float LandingThreatOffsetYDefault = 18f;
+	internal const float LandingThreatOffsetYMin = -60f;
+	internal const float LandingThreatOffsetYMax = 60f;
 }

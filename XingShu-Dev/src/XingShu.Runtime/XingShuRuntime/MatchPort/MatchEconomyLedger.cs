@@ -440,10 +440,10 @@ namespace XingShuRuntime.MatchPort
             }
         }
 
-        internal void OnVendorOffer(int round, long playerId, string playerName, string heroName, int cardId, double realNow)
+        internal void OnVendorOffer(int round, long playerId, string playerName, string heroName, int cardId, double realNow, int unitPrice = -1)
         {
             if (playerId <= 0 || cardId <= 0) return;
-            OnShopOffer(round, playerId, playerName, heroName, "流浪商人", new[] { cardId }, null, realNow);
+            OnShopOffer(round, playerId, playerName, heroName, "流浪商人", new[] { cardId }, null, realNow, unitPrice, 0);
         }
 
         internal void OnVendorResult(int round, long playerId, string playerName, string heroName, bool isBuy, double realNow)
@@ -468,6 +468,74 @@ namespace XingShuRuntime.MatchPort
                     visit.IsActive = false;
                     visit.UpdatedRealTime = realNow;
                     if (snap.ActiveShopVisit == visit) snap.ActiveShopVisit = null;
+                    _version++;
+                }
+            }
+        }
+
+        internal void OnPlantCardSelected(int round, long playerId, string playerName, string heroName, int cardId, double realNow)
+        {
+            if (playerId <= 0) return;
+            lock (_lock)
+            {
+                var snap = EnsurePlayerLocked(playerId, playerName, heroName);
+                if (_activeShops.TryGetValue(playerId, out var visit) && visit != null && visit.ShopKind == "植物商店")
+                {
+                    if (cardId > 0)
+                    {
+                        int slotIdx = -1;
+                        if (visit.OfferedCardIds != null)
+                        {
+                            for (int i = 0; i < visit.OfferedCardIds.Length; i++)
+                            {
+                                if (visit.OfferedCardIds[i] == cardId && !visit.BoughtSlotIndices.Contains(i))
+                                {
+                                    slotIdx = i;
+                                    break;
+                                }
+                            }
+                        }
+                        if (slotIdx >= 0) visit.BoughtSlotIndices.Add(slotIdx);
+                        visit.BoughtCardIds.Add(cardId);
+                        snap.BoughtCardIds.Add(cardId);
+                        snap.TotalBoughtCards++;
+                    }
+                    visit.IsActive = false;
+                    visit.UpdatedRealTime = realNow;
+                    if (snap.ActiveShopVisit == visit) snap.ActiveShopVisit = null;
+                    _version++;
+                }
+                else if (cardId > 0)
+                {
+                    // Fallback if 5401 offer was missed: still record bought building card cleanly
+                    int useRound = ResolveRoundLocked(round);
+                    var fallback = new ShopVisitRecord
+                    {
+                        Sequence = ++_sequence,
+                        Round = useRound,
+                        PlayerId = playerId,
+                        PlayerName = snap.PlayerName,
+                        HeroName = snap.HeroName,
+                        SeatIndex = snap.SeatIndex,
+                        ShopKind = "植物商店",
+                        OfferedCardIds = new[] { cardId },
+                        IsActive = false,
+                        UpdatedRealTime = realNow,
+                    };
+                    fallback.BoughtSlotIndices.Add(0);
+                    fallback.BoughtCardIds.Add(cardId);
+                    snap.BoughtCardIds.Add(cardId);
+                    snap.TotalBoughtCards++;
+                    snap.TotalShopVisits++;
+                    _shopVisits.Add(fallback);
+                    _history.Add(new EconomyHistoryEntry
+                    {
+                        Sequence = fallback.Sequence,
+                        Round = useRound,
+                        PlayerId = playerId,
+                        Kind = EconomyEventKind.ShopVisit,
+                        ShopVisit = fallback,
+                    });
                     _version++;
                 }
             }
