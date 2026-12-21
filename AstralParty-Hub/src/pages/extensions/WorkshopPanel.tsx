@@ -382,9 +382,12 @@ export function WorkshopPanel({
                   )}
                   <div className="workshop-preview-badges">
                     <span className={`workshop-badge cat-${item.category}`}>{item.categoryLabel}</span>
+                    {updateInfo.needsAdaptation && (
+                      <span className="workshop-badge downloaded" title={updateInfo.adaptationReason}>需重新适配</span>
+                    )}
                     {updateInfo.hasUpdate ? (
                       <span className="workshop-badge downloaded">有更新</span>
-                    ) : local?.canRestore ? (
+                    ) : local?.canRestore && !updateInfo.needsAdaptation ? (
                       <span className="workshop-badge installed">
                         <CheckCircle2 size={12} /> 已安装
                       </span>
@@ -407,7 +410,9 @@ export function WorkshopPanel({
                     <span>v{item.version || item.gameVersion || '3.3.0'}</span>
                   </div>
 
-                  <p className="workshop-desc">{item.description}</p>
+                  <p className="workshop-desc" title={updateInfo.adaptationReason}>
+                    {updateInfo.adaptationReason || item.description}
+                  </p>
                 </div>
 
                 <footer className="workshop-card-footer">

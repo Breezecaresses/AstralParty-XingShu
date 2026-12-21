@@ -1,4 +1,4 @@
-//! Read-only artwork from a registered Astral Party installation.
+//! Addressables catalogs for installation checks and read-only artwork.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use std::{
@@ -13,9 +13,11 @@ use tauri::{AppHandle, Manager, UriSchemeContext, UriSchemeResponder, Wry, http}
 use tokio::sync::Semaphore;
 
 use crate::{
+    domain::error::{HubError, HubResult},
     domain::installation::GameInstallation,
     extension_center::{ExtensionCenter, game_root},
     mod_inspector::{extract_addressables_json, extract_atlas_png, extract_game_emote, extract_text_asset, extract_texture_png_from_bundle},
+    security::hash::compute_sha256_bytes,
     security::path_guard::PathGuard,
     storage::repositories::GameRepository,
 };
@@ -56,6 +58,12 @@ struct CatalogDocument {
     buckets: String,
     #[serde(rename = "m_EntryDataString")]
     entries: String,
+    #[serde(rename = "m_ExtraDataString")]
+    extra: Option<String>,
+    #[serde(rename = "m_ProviderIds")]
+    providers: Option<Vec<String>>,
+    #[serde(rename = "m_InternalIdPrefixes")]
+    prefixes: Option<Vec<String>>,
 }
 
 pub(crate) struct Catalog {
@@ -64,6 +72,62 @@ pub(crate) struct Catalog {
     buckets: Vec<Vec<usize>>,
     entries: Vec<(usize, i32)>,
     internal_ids: Vec<String>,
+    requests: HashMap<usize, BundleRequest>,
+}
+
+const RUNTIME_GROUP: &str = "57a198703b66364d5420d39c0d251747";
+const CACHE_PREFIX: &str = "{App.WebServerConfig.Path}";
+const BUILTIN_PREFIX: &str = "{UnityEngine.AddressableAssets.Addressables.RuntimePath}/StandaloneWindows64";
+const REQUEST_TYPE: &str = "UnityEngine.ResourceManagement.ResourceProviders.AssetBundleRequestOptions";
+const BUNDLE_PROVIDER: &str = "UnityEngine.ResourceManagement.ResourceProviders.AssetBundleProvider";
+
+fn hex_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[derive(Deserialize)]
+struct BundleRequest {
+    #[serde(rename = "m_BundleName")]
+    group: String,
+    #[serde(rename = "m_Hash")]
+    id: String,
+    #[serde(rename = "m_BundleSize")]
+    size: Option<u64>,
+}
+
+fn common_group(group: &str) -> bool {
+    group.strip_suffix("_monoscripts")
+        .or_else(|| group.strip_suffix("_unitybuiltinshaders"))
+        .is_some_and(hex_id)
+}
+
+// Addressables SerializationUtilities.JsonObject. The two type strings are
+// byte-length-prefixed UTF-8. The JSON length counts UTF-16LE bytes.
+fn request_at(extra: &[u8], mut pos: usize) -> Option<(BundleRequest, usize)> {
+    if *extra.get(pos)? != 7 { return None; }
+    pos += 1;
+    let mut read_type = || {
+        let len = *extra.get(pos)? as usize;
+        pos += 1;
+        let bytes = extra.get(pos..pos + len)?;
+        pos += len;
+        std::str::from_utf8(bytes).ok()
+    };
+    if read_type()?.split(',').next()? != "Unity.ResourceManager" || read_type()? != REQUEST_TYPE {
+        return None;
+    }
+    let len = u32_at(extra, pos)? as usize;
+    if len == 0 || len > 16 * 1024 || len % 2 != 0 { return None; }
+    pos += 4;
+    let units: Vec<_> = extra.get(pos..pos + len)?.chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    let mut request: BundleRequest = serde_json::from_str(&String::from_utf16(&units).ok()?).ok()?;
+    request.group.make_ascii_lowercase();
+    request.id.make_ascii_lowercase();
+    if !hex_id(&request.id) || !(hex_id(&request.group) || common_group(&request.group)) {
+        return None;
+    }
+    Some((request, pos + len))
 }
 
 fn u32_at(bytes: &[u8], pos: usize) -> Option<u32> {
@@ -72,13 +136,25 @@ fn u32_at(bytes: &[u8], pos: usize) -> Option<u32> {
 
 impl Catalog {
     fn parse(raw: &[u8]) -> Option<Self> {
+        Self::decode(raw, false)
+    }
+
+    fn decode(raw: &[u8], installing: bool) -> Option<Self> {
+        if raw.len() as u64 > CATALOG_LIMIT { return None; }
         let doc: CatalogDocument = serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw)).ok()?;
         let keys = STANDARD.decode(doc.keys).ok()?;
         let buckets = STANDARD.decode(doc.buckets).ok()?;
         let entries = STANDARD.decode(doc.entries).ok()?;
+        let extra = if installing {
+            if doc.prefixes.is_some_and(|p| !p.is_empty()) || (doc.providers.is_some() && doc.extra.is_none()) { return None; }
+            doc.extra.map(|data| STANDARD.decode(data)).transpose().ok()?
+        } else {
+            None
+        };
         let count = u32_at(&entries, 0)? as usize;
         let bucket_count = u32_at(&buckets, 0)? as usize;
-        if count > MAX_ENTRIES || bucket_count > MAX_ENTRIES || entries.len() != 4 + count * 28 {
+        if count > MAX_ENTRIES || bucket_count > MAX_ENTRIES || entries.len() != 4 + count * 28
+            || doc.internal_ids.len() > MAX_ENTRIES || (installing && (count == 0 || bucket_count == 0)) {
             return None;
         }
         let mut parsed = Self {
@@ -87,21 +163,53 @@ impl Catalog {
             buckets: Vec::with_capacity(bucket_count),
             entries: Vec::with_capacity(count),
             internal_ids: doc.internal_ids,
+            requests: HashMap::new(),
         };
+        let mut next_extra = 0usize;
         for pos in (4..entries.len()).step_by(28) {
             let internal = u32_at(&entries, pos)? as usize;
             let dependency = u32_at(&entries, pos + 8)? as i32;
-            if internal >= parsed.internal_ids.len() || (dependency >= 0 && dependency as usize >= bucket_count) {
+            if internal >= parsed.internal_ids.len() || (dependency >= 0 && dependency as usize >= bucket_count)
+                || (installing && dependency < -1) {
                 return None;
+            }
+            if let Some(extra) = &extra {
+                let id = &parsed.internal_ids[internal];
+                let bundle = bundle_leaf(id);
+                if let Some(providers) = &doc.providers {
+                    let provider = providers.get(u32_at(&entries, pos + 4)? as usize)?;
+                    if (provider == BUNDLE_PROVIDER) != bundle.is_some() { return None; }
+                }
+                let offset = u32_at(&entries, pos + 16)? as i32;
+                if let Some(name) = bundle {
+                    // Offset aliases, omitted records, truncated data and duplicate
+                    // requests for one internal ID cannot establish a unique target.
+                    if offset < 0 || offset as usize != next_extra { return None; }
+                    let (request, end) = request_at(extra, next_extra)?;
+                    if !name.rsplit_once('.')?.0.eq_ignore_ascii_case(&request.id)
+                        || parsed.requests.insert(internal, request).is_some() {
+                        return None;
+                    }
+                    next_extra = end;
+                } else if offset != -1 {
+                    return None;
+                }
             }
             parsed.entries.push((internal, dependency));
         }
+        if extra.is_some_and(|bytes| bytes.len() != next_extra) { return None; }
         let mut pos = 4;
+        let mut key_end = 0;
         for bucket in 0..bucket_count {
             let key_pos = u32_at(&buckets, pos)? as usize;
+            // Some catalogs prefix the packed key records with the key count.
+            if installing && key_pos != key_end
+                && !(bucket == 0 && key_pos == 4 && u32_at(&keys, 0)? as usize == bucket_count) {
+                return None;
+            }
             let len = u32_at(&buckets, pos + 4)? as usize;
             pos += 8;
-            if len > count || pos + len * 4 > buckets.len() {
+            if len > count || pos + len * 4 > buckets.len() || (installing && len == 0) {
                 return None;
             }
             let mut list = Vec::with_capacity(len);
@@ -116,10 +224,14 @@ impl Catalog {
             if matches!(tag, 0 | 1) {
                 let length = u32_at(&keys, key_pos + 1)? as usize;
                 let max_bytes = if tag == 1 { 320 } else { 160 };
-                if length > max_bytes { continue; }
                 let text_start = key_pos.checked_add(5)?;
                 let text_end = text_start.checked_add(length)?;
                 let text = keys.get(text_start..text_end)?;
+                key_end = text_end;
+                if length > max_bytes {
+                    if installing { return None; }
+                    continue;
+                }
                 let name = if tag == 0 {
                     String::from_utf8(text.to_vec()).ok()
                 } else if length % 2 == 0 {
@@ -128,12 +240,23 @@ impl Catalog {
                 } else {
                     None
                 };
-                if let Some(name) = name.filter(|name| valid_asset_name(name)) {
+                if installing {
+                    // Catalog keys include Wwise paths. They are lookup strings only, never disk paths.
+                    let name = name?;
+                    if name.is_empty() || name.contains('\0')
+                        || parsed.keys_lower.insert(name.to_ascii_lowercase(), bucket).is_some() {
+                        return None;
+                    }
+                    parsed.keys.insert(name, bucket);
+                } else if let Some(name) = name.filter(|name| valid_asset_name(name)) {
                     parsed.keys_lower.entry(name.to_ascii_lowercase()).or_insert(bucket);
                     parsed.keys.insert(name, bucket);
                 }
+            } else if installing {
+                return None;
             }
         }
+        if installing && (pos != buckets.len() || key_end != keys.len() || parsed.keys.is_empty()) { return None; }
         Some(parsed)
     }
 
@@ -145,21 +268,28 @@ impl Catalog {
             .or_else(|| self.keys_lower.get(&asset.to_ascii_lowercase()).copied())?;
         let mut pending = VecDeque::from(self.buckets[bucket].clone());
         let mut seen = HashSet::new();
+        let mut expanded = HashSet::from([bucket]);
+        let mut emitted = HashSet::new();
         let mut output = Vec::new();
         while let Some(index) = pending.pop_front() {
             if !seen.insert(index) { continue; }
             let (internal, dependency) = self.entries[index];
-            let name = self.internal_ids[internal].rsplit(['/', '\\']).next().unwrap_or_default();
-            if name.ends_with(".bundle") && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-                && !output.contains(&name) {
+            if let Some(name) = bundle_leaf(&self.internal_ids[internal]).filter(|name| emitted.insert(*name)) {
                 output.push(name);
             }
-            if dependency >= 0 {
+            if dependency >= 0 && expanded.insert(dependency as usize) {
                 pending.extend(self.buckets[dependency as usize].iter().copied());
             }
         }
         Some(output)
     }
+}
+
+fn bundle_leaf(internal: &str) -> Option<&str> {
+    let name = internal.rsplit(['/', '\\']).next()?;
+    let (stem, ext) = name.rsplit_once('.')?;
+    (!stem.is_empty() && ext.eq_ignore_ascii_case("bundle")
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))).then_some(name)
 }
 
 fn valid_asset_name(name: &str) -> bool {
@@ -177,6 +307,512 @@ fn read_limited(root: &Path, file: &Path, limit: u64) -> Option<Vec<u8>> {
     (raw.len() as u64 <= limit).then_some(raw)
 }
 
+fn catalog_error(message: impl Into<String>) -> HubError {
+    HubError::new("GAME_CATALOG_INVALID", message, "GAME").with_recoverable(true)
+}
+
+// In addition to escaping the root, a junction into another channel inside the same
+// root would make an otherwise valid catalog point to the wrong game.
+fn check_catalog_path(root: &Path, path: &Path) -> HubResult<()> {
+    let checked = PathGuard::ensure_within_root(root, path)?;
+    if checked != path && !(cfg!(windows) && checked.as_os_str().eq_ignore_ascii_case(path.as_os_str())) {
+        return Err(HubError::security_violation("游戏资源路径指向其他位置，已停止安装。"));
+    }
+    Ok(())
+}
+
+fn install_data_dir(game: Option<&GameInstallation>, root: &Path) -> HubResult<String> {
+    let profile = game.and_then(|game| {
+        crate::extension_center::profiles().into_iter().find(|p| p["platformId"] == game.platform)
+    });
+    if let Some(game) = game {
+        if profile.is_none() || dunce::canonicalize(&game.install_path).ok().as_deref() != Some(root) {
+            return Err(catalog_error("游戏安装目录与所选渠道的登记位置不符。"));
+        }
+    }
+    let expected = profile.as_ref().and_then(|p| p["processExecutable"].as_str());
+    let exe = game.and_then(|g| g.executable_path.as_deref()).map(Path::new);
+    let stem = if let Some(exe) = exe {
+        let path = root.join(exe);
+        let file = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        if path.parent().and_then(|p| dunce::canonicalize(p).ok()).as_deref() != Some(root)
+            || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+            || expected.is_some_and(|expected| !file.eq_ignore_ascii_case(expected)) {
+            return Err(catalog_error("游戏程序与所选渠道或安装目录不符，请重新选择游戏。"));
+        }
+        check_catalog_path(root, &root.join(file))?;
+        if !path.is_file() { return Err(catalog_error("找不到所选游戏程序。")); }
+        exe.file_stem().and_then(|s| s.to_str())
+    } else {
+        expected.and_then(|name| Path::new(name).file_stem()?.to_str())
+    };
+
+    let mut selected = None;
+    let io_error = |e: std::io::Error| catalog_error(format!("无法检查游戏数据目录：{e}"));
+    for entry in fs::read_dir(root).map_err(io_error)? {
+        let entry = entry.map_err(io_error)?;
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        let Some((candidate, suffix)) = name.rsplit_once('_') else { continue };
+        if !suffix.eq_ignore_ascii_case("Data") || stem.is_some_and(|s| !s.eq_ignore_ascii_case(candidate)) {
+            continue;
+        }
+        // The stem is also used as one component of the per-user cache path.
+        if PathGuard::sanitize_relative_path(candidate)?.file_name().and_then(|s| s.to_str()) != Some(candidate) {
+            return Err(HubError::security_violation("游戏数据目录名称无效。"));
+        }
+        check_catalog_path(root, &entry.path())?;
+        if !entry.path().is_dir() { continue; }
+        if selected.replace(name).is_some() {
+            return Err(catalog_error("发现多个可能的游戏数据目录，请指定当前渠道的游戏程序。"));
+        }
+    }
+    selected.ok_or_else(|| catalog_error("找不到所选游戏程序对应的 _Data 目录。"))
+}
+
+#[derive(Deserialize)]
+struct CatalogSettings {
+    #[serde(rename = "m_CatalogLocations")]
+    locations: Vec<CatalogLocation>,
+    #[serde(rename = "m_buildTarget")]
+    target: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CatalogLocation {
+    #[serde(rename = "m_InternalId")]
+    path: String,
+}
+
+fn install_catalog_names(raw: &[u8]) -> HubResult<(Option<String>, Option<String>)> {
+    let settings: CatalogSettings = serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw))
+        .map_err(|_| catalog_error("游戏 settings.json 已损坏，无法确定当前资源版本。"))?;
+    if settings.target.as_deref().is_some_and(|s| s != "StandaloneWindows64") {
+        return Err(catalog_error("游戏资源配置与 Windows 客户端不符。"));
+    }
+    let mut hot = None;
+    let mut builtin = None;
+    for location in settings.locations {
+        let file = location.path.rsplit(['/', '\\']).next().unwrap_or_default();
+        if location.path.split(['/', '\\']).any(|s| matches!(s, "." | "..")) {
+            return Err(catalog_error("游戏资源清单路径无效。"));
+        }
+        if matches!(file, "catalog.bundle" | "catalog.json") {
+            if builtin.replace(file.to_owned()).is_some_and(|prev| prev != file) {
+                return Err(catalog_error("游戏 settings.json 指定了不同的内置清单。"));
+            }
+        } else if let Some(rest) = file.strip_prefix("catalog_") {
+            let version = rest.strip_suffix(".hash").or_else(|| rest.strip_suffix(".json"))
+                .filter(|s| s.len() <= 64 && s.split('.').all(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())))
+                .ok_or_else(|| catalog_error("游戏 settings.json 中的热更清单版本无效。"))?;
+            let name = format!("catalog_{version}.json");
+            if hot.as_ref().is_some_and(|prev| prev != &name) {
+                return Err(catalog_error("游戏 settings.json 指定了不同的热更清单版本。"));
+            }
+            hot = Some(name);
+        } else if file.is_empty() || file.starts_with("catalog") || file.ends_with(".hash") {
+            return Err(catalog_error("游戏 settings.json 中包含无法识别的资源清单。"));
+        }
+    }
+    if hot.is_none() && builtin.is_none() {
+        return Err(catalog_error("无法从游戏 settings.json 确认当前资源清单。"));
+    }
+    Ok((hot, builtin))
+}
+
+// Track missing candidates as well: a hot update may appear after we fall back to
+// the built-in catalog. Rechecking these stamps does not reparse or decompress it.
+struct CatalogSource {
+    root: PathBuf,
+    path: PathBuf,
+    stamp: Option<(SystemTime, u64, Option<SystemTime>)>,
+}
+
+impl CatalogSource {
+    fn observe(root: &Path, path: PathBuf) -> HubResult<Self> {
+        check_catalog_path(root, &path)?;
+        let stamp = match fs::metadata(&path) {
+            Ok(meta) if meta.is_file() => {
+                let time = meta.modified().map_err(|e| catalog_error(format!("无法检查资源清单时间：{e}")))?;
+                Some((time, meta.len(), meta.created().ok()))
+            }
+            Ok(_) => return Err(catalog_error("资源清单路径没有指向普通文件。")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(catalog_error(format!("无法检查资源清单：{e}"))),
+        };
+        Ok(Self { root: root.to_owned(), path, stamp })
+    }
+
+    fn read(&self, limit: u64) -> HubResult<Vec<u8>> {
+        read_limited(&self.root, &self.path, limit)
+            .ok_or_else(|| catalog_error(format!("无法读取资源清单或文件过大：{}", self.path.display())))
+    }
+}
+
+/// A single installation-scoped snapshot. Artwork may try multiple versions, but
+/// probing older catalogs for a write target can silently patch an inactive file.
+pub(crate) struct InstallCatalog {
+    pub(crate) platform: String,
+    pub(crate) data_dir: String,
+    pub(crate) catalog: Option<Arc<Catalog>>,
+    files: HashMap<String, BundleLocation>,
+    groups: HashMap<String, String>,
+    ids_by_group: HashMap<String, String>,
+    fingerprint: String,
+    active_builtin_bundle: bool,
+    undeclared_caches: Vec<(PathBuf, PathBuf)>,
+    sources: Vec<CatalogSource>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BundleLocation {
+    Builtin,
+    Cache,
+    Unspecified,
+}
+
+impl BundleLocation {
+    fn from_internal_id(id: &str, has_request: bool) -> HubResult<Self> {
+        let path = id.replace('\\', "/");
+        match path.rsplit_once('/').map(|(dir, _)| dir) {
+            Some(CACHE_PREFIX) if has_request => Ok(Self::Cache),
+            Some(BUILTIN_PREFIX) if has_request => Ok(Self::Builtin),
+            Some("StandaloneWindows64") => Ok(Self::Builtin),
+            None if !has_request => Ok(Self::Unspecified),
+            _ => Err(catalog_error("游戏资源容器路径或缓存请求不完整，已停止安装。")),
+        }
+    }
+}
+
+fn verify_runtime_owner(
+    root: &Path,
+    data: &Path,
+    catalog: &Catalog,
+    profile: &serde_json::Value,
+    profiles: &[serde_json::Value],
+    sources: &mut Vec<CatalogSource>,
+) -> HubResult<()> {
+    let mismatch = || catalog_error("无法确认资源清单属于所选渠道，请先在该渠道完成热更新。");
+    let mut groups = catalog.requests.iter().filter(|(_, req)| req.group == RUNTIME_GROUP);
+    let (&index, runtime) = groups.next().ok_or_else(mismatch)?;
+    let name = format!("{}.bundle", runtime.id);
+    let dependencies = catalog.bundles("AstralParty.Runtime.dll").ok_or_else(mismatch)?;
+    if groups.next().is_some() || dependencies.len() != 1 || !dependencies[0].eq_ignore_ascii_case(&name) {
+        return Err(mismatch());
+    }
+    let matches_runtime = |p: &serde_json::Value| {
+        p["bundleId"].as_str().is_some_and(|id| id.eq_ignore_ascii_case(&runtime.id))
+    };
+    if profiles.iter().any(|other| other["platformId"] != profile["platformId"] && matches_runtime(other)) {
+        return Err(mismatch());
+    }
+    if matches_runtime(profile) { return Ok(()); }
+
+    // Hot fixes can change the runtime before or after a profile update. For an
+    // unknown ID, require the exact runtime file in this installation, never a
+    // copy from the shared user cache or another hash in the same group.
+    let file = match BundleLocation::from_internal_id(&catalog.internal_ids[index], true)? {
+        BundleLocation::Cache => data.join("com.unity.addressables/AssetBundles")
+            .join(RUNTIME_GROUP).join(&runtime.id).join("__data"),
+        BundleLocation::Builtin => data.join("StreamingAssets/aa/StandaloneWindows64").join(name),
+        BundleLocation::Unspecified => return Err(mismatch()),
+    };
+    let source = CatalogSource::observe(root, file)?;
+    if !source.stamp.is_some_and(|(_, len, _)| len > 0 && Some(len) == runtime.size) {
+        return Err(mismatch());
+    }
+    sources.push(source);
+    Ok(())
+}
+
+impl InstallCatalog {
+    pub(crate) fn load(game: Option<&GameInstallation>, root: &Path) -> HubResult<Self> {
+        #[cfg(not(test))]
+        let app_data = dirs::data_local_dir().and_then(|local| local.parent().map(Path::to_owned));
+        // Unit fixtures must not pick up a developer's real user catalogs.
+        #[cfg(test)]
+        let app_data = Some(root.to_owned());
+        Self::load_from(game, root, app_data.as_deref())
+    }
+
+    fn load_from(game: Option<&GameInstallation>, root: &Path, app_data: Option<&Path>) -> HubResult<Self> {
+        let root = dunce::canonicalize(root).map_err(|e| catalog_error(format!("无法定位游戏目录：{e}")))?;
+        let data_dir = install_data_dir(game, &root)?;
+        let data = root.join(&data_dir);
+        let aa = data.join("StreamingAssets/aa");
+        let cache = data.join("com.unity.addressables");
+        let settings = CatalogSource::observe(&root, aa.join("settings.json"))?;
+        let (hot, builtin) = if settings.stamp.is_some() {
+            install_catalog_names(&settings.read(1024 * 1024)?)?
+        } else {
+            (None, None)
+        };
+        let mut sources = vec![settings];
+        let (stem, _) = data_dir.rsplit_once('_').ok_or_else(|| catalog_error("游戏数据目录名称无效。"))?;
+        let mut caches = vec![(root.clone(), cache)];
+        if let Some(app_data) = app_data {
+            caches.push((app_data.to_owned(), app_data.join("LocalLow/feimo").join(stem).join("com.unity.addressables")));
+        }
+        let undeclared_caches = if let Some(name) = &hot {
+            for (base, dir) in caches {
+                sources.push(CatalogSource::observe(&base, dir.join(name))?);
+            }
+            Vec::new()
+        } else {
+            caches
+        };
+
+        // A hot update can publish its marker before replacing the JSON. Track
+        // both sides so a mid-install change cannot silently select an old target.
+        let mut markers = Vec::new();
+        for candidate in &sources[1..] {
+            let marker = CatalogSource::observe(&candidate.root, candidate.path.with_extension("hash"))?;
+            if marker.stamp.is_some() {
+                let bytes = marker.read(256)?;
+                let valid = std::str::from_utf8(&bytes).is_ok_and(|value| {
+                    let value = value.trim();
+                    value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit())
+                });
+                if !valid || candidate.stamp.is_none() {
+                    return Err(catalog_error("游戏热更清单不完整，请完成游戏更新后重试。"));
+                }
+            }
+            markers.push(marker);
+        }
+
+        // Shared executables can use the same persistentDataPath. Modified times
+        // never establish ownership, even when both catalogs have the same version.
+        let mut active_builtin_bundle = false;
+        let raw = if let Some(source) = sources[1..].iter().find(|s| s.stamp.is_some()) {
+            let raw = source.read(CATALOG_LIMIT)?;
+            for other in &sources[1..] {
+                if other.path != source.path && other.stamp.is_some() && other.read(CATALOG_LIMIT)? != raw {
+                    return Err(catalog_error("用户缓存和安装目录的同版本热更清单不一致，请先在所选渠道完成游戏更新。"));
+                }
+            }
+            Some(raw)
+        } else {
+            let start = sources.len();
+            for name in ["catalog.bundle", "catalog.json"] {
+                if builtin.as_deref().is_none_or(|declared| name == declared) {
+                    sources.push(CatalogSource::observe(&root, aa.join(name))?);
+                }
+            }
+            let mut candidates = sources[start..].iter().filter(|s| s.stamp.is_some());
+            match (candidates.next(), candidates.next()) {
+                (Some(source), None) => {
+                    let bytes = source.read(CATALOG_LIMIT)?;
+                    if source.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bundle")) {
+                        active_builtin_bundle = true;
+                        Some(extract_addressables_json(&bytes).map_err(|_| catalog_error("游戏内置资源清单损坏。"))?)
+                    } else {
+                        Some(bytes)
+                    }
+                }
+                (Some(_), Some(_)) => return Err(catalog_error("发现多个内置清单，无法确定当前版本。")),
+                _ if sources[0].stamp.is_some() => return Err(catalog_error("缺少 settings.json 对应的游戏资源清单。")),
+                _ => None,
+            }
+        };
+
+        let shared = format!("{stem}.exe") == crate::extension_center::SHARED_EXE;
+        let mut result = Self::from_bytes(data_dir, raw.as_deref())?;
+        if let Some(game)=game {result.platform=game.platform.clone();}
+        if shared {
+            if app_data.is_none() || sources[0].stamp.is_none() {
+                return Err(catalog_error("缺少渠道配置或无法定位用户缓存，无法确认吉星派对的资源归属。"));
+            }
+            let profiles = crate::extension_center::profiles();
+            for file in [crate::extension_center::SHARED_EXE, "GameAssembly.dll"] {
+                sources.push(CatalogSource::observe(&root, root.join(file))?);
+            }
+            let profile = crate::extension_center::shared_channel(&root, &profiles)?;
+            if game.is_some_and(|g| profile["platformId"] != g.platform) {
+                return Err(catalog_error("所选渠道与游戏组件指纹不一致。"));
+            }
+            if let (Some(name), Some(version)) = (hot.as_ref(), profile["gameVersion"].as_str()) {
+                if name != &format!("catalog_{version}.json") {
+                    return Err(catalog_error("当前资源配置与游戏组件版本不一致，请先完成游戏更新。"));
+                }
+            }
+            let catalog = result.catalog.as_deref().ok_or_else(|| catalog_error("缺少所选渠道的资源清单。"))?;
+            verify_runtime_owner(&root, &data, catalog, profile, &profiles, &mut sources)?;
+            result.platform=profile["platformId"].as_str().unwrap_or_default().to_owned();
+        }
+        result.active_builtin_bundle = active_builtin_bundle;
+        result.undeclared_caches = undeclared_caches;
+        sources.extend(markers);
+        result.sources = sources;
+        result.ensure_current()?;
+        Ok(result)
+    }
+
+    fn from_bytes(data_dir: String, raw: Option<&[u8]>) -> HubResult<Self> {
+        let mut files = HashMap::new();
+        let mut groups = HashMap::new();
+        let mut ids_by_group = HashMap::new();
+        let catalog = if let Some(raw) = raw {
+            let catalog = Catalog::decode(raw, true)
+                .ok_or_else(|| catalog_error("当前游戏资源清单损坏或格式不受支持，请检查游戏完整性。"))?;
+            // m_InternalIds can contain unreferenced strings. Only entries reachable
+            // from a real bucket are eligible for a direct, filename-based replacement.
+            let mut referenced = vec![false; catalog.internal_ids.len()];
+            for &entry in catalog.buckets.iter().flatten() {
+                referenced[catalog.entries[entry].0] = true;
+            }
+            let mut protected: HashSet<_> = crate::extension_center::profiles().iter()
+                .filter_map(|profile| profile["bundleId"].as_str().map(|id| format!("{}.bundle", id.to_ascii_lowercase())))
+                .collect();
+            if let Some(names) = catalog.bundles("AstralParty.Runtime.dll") {
+                protected.extend(names.into_iter().map(str::to_ascii_lowercase));
+            }
+            for (index, (id, used)) in catalog.internal_ids.iter().zip(referenced).enumerate() {
+                if !used { continue; }
+                if id.is_empty() || id.contains('\0') || id.split(['/', '\\']).any(|s| matches!(s, "." | "..")) {
+                    return Err(catalog_error("资源清单包含无效的资源路径。"));
+                }
+                if id.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("bundle")) {
+                    let name = bundle_leaf(id).ok_or_else(|| catalog_error("资源清单包含无效的容器名称。"))?;
+                    if id.contains(':') || id.starts_with(['/', '\\']) {
+                        return Err(catalog_error("游戏资源容器路径不受支持，已停止安装。"));
+                    }
+                    let request = catalog.requests.get(&index);
+                    let location = BundleLocation::from_internal_id(id, request.is_some())?;
+                    let name = name.to_ascii_lowercase();
+                    if files.insert(name.clone(), location).is_some() {
+                        return Err(catalog_error("同一资源容器出现多次，无法确定应安装到哪里。"));
+                    }
+                    if let Some(request) = request {
+                        if ids_by_group.insert(request.group.clone(), request.id.clone()).is_some() {
+                            return Err(catalog_error("资源清单中同一缓存组出现多次，请完成游戏更新后重试。"));
+                        }
+                        if request.group == RUNTIME_GROUP || common_group(&request.group) {
+                            protected.insert(name);
+                        }
+                        groups.insert(request.id.clone(), request.group.clone());
+                    }
+                }
+            }
+            if files.is_empty() {
+                return Err(catalog_error("当前游戏资源清单中没有可识别的容器。"));
+            }
+            for name in protected {
+                files.remove(&name);
+                if let Some(id) = name.strip_suffix(".bundle") {
+                    if let Some(group) = groups.remove(id) { ids_by_group.remove(&group); }
+                }
+            }
+            Some(Arc::new(catalog))
+        } else {
+            None
+        };
+        Ok(Self {
+            platform: String::new(),
+            data_dir, catalog, files, groups, ids_by_group,
+            fingerprint: raw.map(compute_sha256_bytes).unwrap_or_default(),
+            active_builtin_bundle: false, undeclared_caches: Vec::new(), sources: Vec::new(),
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(data_dir: &str, raw: &[u8]) -> Self {
+        Self::from_bytes(data_dir.to_owned(), Some(raw)).unwrap()
+    }
+
+    fn location(&self, name: &str) -> Option<BundleLocation> {
+        if name.bytes().any(|b| b.is_ascii_uppercase()) {
+            self.files.get(&name.to_ascii_lowercase()).copied()
+        } else {
+            self.files.get(name).copied()
+        }
+    }
+
+    pub(crate) fn contains_file(&self, name: &str) -> bool {
+        self.location(name).is_some()
+    }
+
+    pub(crate) fn allows_file(&self, name: &str, cache: bool) -> bool {
+        match self.location(name) {
+            Some(BundleLocation::Builtin) => !cache,
+            Some(BundleLocation::Cache) => cache,
+            Some(BundleLocation::Unspecified) => true,
+            None => false,
+        }
+    }
+
+    pub(crate) fn contains_id(&self, id: &str) -> bool {
+        hex_id(id) && self.contains_file(&format!("{id}.bundle"))
+    }
+
+    pub(crate) fn exact_target(&self, id: &str) -> Option<String> {
+        if !hex_id(id) { return None; }
+        let id = id.to_ascii_lowercase();
+        let data = &self.data_dir;
+        match self.location(&format!("{id}.bundle"))? {
+            BundleLocation::Builtin => Some(format!("{data}/StreamingAssets/aa/StandaloneWindows64/{id}.bundle")),
+            BundleLocation::Cache => {
+                let group = self.groups.get(&id)?;
+                Some(format!("{data}/com.unity.addressables/AssetBundles/{group}/{id}/__data"))
+            }
+            BundleLocation::Unspecified => None,
+        }
+    }
+
+    pub(crate) fn id_for_group(&self, group: &str) -> Option<String> {
+        self.ids_by_group.get(&group.to_ascii_lowercase()).cloned()
+    }
+
+    pub(crate) fn group_for_id(&self, id: &str) -> Option<&str> {
+        self.groups.get(&id.to_ascii_lowercase()).map(String::as_str)
+    }
+
+    pub(crate) fn fingerprint(&self) -> String {
+        self.fingerprint.clone()
+    }
+
+    pub(crate) fn validate_replacement(&self, bytes: &[u8]) -> HubResult<()> {
+        self.ensure_current()?;
+        if !self.active_builtin_bundle || bytes.len() as u64 > CATALOG_LIMIT {
+            return Err(catalog_error("只能检查当前生效的内置 catalog.bundle，热更生效时不能替换。"));
+        }
+        let json = extract_addressables_json(bytes).map_err(|_| catalog_error("模组的 catalog.bundle 无法解析。"))?;
+        if compute_sha256_bytes(&json) != self.fingerprint {
+            return Err(catalog_error("模组的资源清单与当前生效清单不一致，已停止替换。"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn ids(&self, asset: &str) -> Vec<String> {
+        let Some(names) = self.catalog.as_ref().and_then(|cat| cat.bundles(asset)) else { return Vec::new() };
+        let mut seen = HashSet::new();
+        names.into_iter().filter_map(|name| {
+            let (id, _) = name.rsplit_once('.')?;
+            if id.len() != 32 || !id.bytes().all(|c| c.is_ascii_hexdigit()) { return None; }
+            let id = id.to_ascii_lowercase();
+            (self.contains_file(name) && seen.insert(id.clone())).then_some(id)
+        }).collect()
+    }
+
+    pub(crate) fn ensure_current(&self) -> HubResult<()> {
+        let Some(settings) = self.sources.first() else { return Ok(()) };
+        let data = settings.root.join(&self.data_dir);
+        check_catalog_path(&settings.root, &data)?;
+        if !data.is_dir() { return Err(catalog_error("游戏数据目录已变更，请重新检查。")); }
+        for source in &self.sources {
+            let current = CatalogSource::observe(&source.root, source.path.clone())?;
+            if current.stamp != source.stamp {
+                return Err(catalog_error("安装期间游戏资源清单已变更，请等待游戏更新完成后重试。"));
+            }
+        }
+        for (root, cache) in &self.undeclared_caches {
+            check_catalog_path(root, cache)?;
+            if has_cached_catalog(cache)? {
+                return Err(catalog_error("发现热更清单，但 settings.json 未能确认对应版本。"));
+            }
+        }
+        Ok(())
+    }
+}
+
 fn catalog_name_from_settings(data: &Path, aa: &Path) -> Option<String> {
     read_limited(data, &aa.join("settings.json"), 1024 * 1024)
         .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
@@ -190,136 +826,20 @@ fn catalog_name_from_settings(data: &Path, aa: &Path) -> Option<String> {
         })
 }
 
-fn parse_catalog_file(boundary: &Path, path: &Path) -> Option<Arc<Catalog>> {
-    let checked = PathGuard::ensure_within_root(boundary, path).ok()?;
-    let mut raw = read_limited(boundary, &checked, CATALOG_LIMIT)?;
-    if checked.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bundle")) {
-        raw = extract_addressables_json(&raw).ok()?;
-    }
-    Catalog::parse(&raw).map(Arc::new)
-}
-
-fn collect_sorted_catalog_jsons(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
+fn has_cached_catalog(cache: &Path) -> HubResult<bool> {
+    let io_error = |e: std::io::Error| catalog_error(format!("无法检查热更清单目录：{e}"));
+    let entries = match fs::read_dir(cache) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(io_error(e)),
     };
-    let mut items: Vec<(SystemTime, PathBuf)> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let p = entry.path();
-            let name = p.file_name()?.to_str()?;
-            if !(name.starts_with("catalog_") && name.ends_with(".json")) {
-                return None;
-            }
-            let meta = entry.metadata().ok()?;
-            meta.is_file().then(|| (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), p))
-        })
-        .collect();
-    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    items.into_iter().map(|(_, p)| p).collect()
-}
-
-fn discover_data_dirs_and_exes(game: &GameInstallation, root: &Path) -> Vec<(String, PathBuf)> {
-    let mut out = Vec::new();
-    let mut seen = HashSet::new();
-
-    if let Some(stem) = game
-        .executable_path
-        .as_deref()
-        .and_then(|p| Path::new(p).file_stem())
-        .and_then(|s| s.to_str())
-    {
-        let data = root.join(format!("{stem}_Data"));
-        if data.is_dir() && seen.insert(data.clone()) {
-            out.push((stem.to_string(), data));
+    for entry in entries {
+        let name = entry.map_err(io_error)?.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.starts_with("catalog_") && (name.ends_with(".json") || name.ends_with(".hash")) {
+            return Ok(true);
         }
     }
-
-    if let Ok(entries) = fs::read_dir(root) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if !p.is_dir() {
-                continue;
-            }
-            let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            let Some(stem) = name.strip_suffix("_Data") else {
-                continue;
-            };
-            if (p.join("StreamingAssets").is_dir() || p.join("com.unity.addressables").is_dir())
-                && seen.insert(p.clone())
-            {
-                out.push((stem.to_string(), p));
-            }
-        }
-    }
-
-    out
-}
-
-pub(crate) fn load_game_catalogs(game: &GameInstallation, root: &Path) -> Vec<Arc<Catalog>> {
-    let mut catalogs = Vec::new();
-    let mut seen_files: HashSet<PathBuf> = HashSet::new();
-    let local_low = dirs::data_local_dir().and_then(|p| Some(p.parent()?.join("LocalLow/feimo")));
-
-    let mut push_catalog = |boundary: &Path, path: &Path| {
-        let Ok(canon) = dunce::canonicalize(path) else {
-            return;
-        };
-        if !seen_files.insert(canon) {
-            return;
-        }
-        if let Some(cat) = parse_catalog_file(boundary, path) {
-            catalogs.push(cat);
-        }
-    };
-
-    for (exe_stem, data_dir) in discover_data_dirs_and_exes(game, root) {
-        let Ok(data) = PathGuard::ensure_within_root(root, &data_dir) else {
-            continue;
-        };
-        let aa = data.join("StreamingAssets/aa");
-        let local_cache = data.join("com.unity.addressables");
-        let user_cache = local_low
-            .as_ref()
-            .map(|ll| ll.join(&exe_stem).join("com.unity.addressables"));
-
-        if let Some(name) = catalog_name_from_settings(&data, &aa) {
-            if let Some(uc) = user_cache.as_deref() {
-                push_catalog(uc, &uc.join(&name));
-            }
-            push_catalog(&data, &local_cache.join(&name));
-        }
-
-        if let Some(uc) = user_cache.as_deref() {
-            for p in collect_sorted_catalog_jsons(uc) {
-                push_catalog(uc, &p);
-            }
-        }
-        for p in collect_sorted_catalog_jsons(&local_cache) {
-            push_catalog(&data, &p);
-        }
-        push_catalog(&data, &aa.join("catalog.json"));
-        push_catalog(&data, &aa.join("catalog.bundle"));
-    }
-
-    catalogs
-}
-
-pub(crate) fn resolve_asset_bundles(catalogs: &[Arc<Catalog>], asset: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for cat in catalogs {
-        let Some(bundles) = cat.bundles(asset) else {
-            continue;
-        };
-        for b in bundles {
-            if !out.iter().any(|existing: &String| existing.eq_ignore_ascii_case(b)) {
-                out.push(b.to_string());
-            }
-        }
-    }
-    out
+    Ok(false)
 }
 
 fn emoji_sheet_candidates(asset: &str) -> Vec<(String, bool)> {
@@ -539,7 +1059,10 @@ pub(crate) fn respond(ctx: UriSchemeContext<'_, Wry>, request: http::Request<Vec
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod install_tests;
+
+#[cfg(test)]
+pub(crate) mod tests {
     use super::*;
 
     fn push_be_u32(buf: &mut Vec<u8>, v: u32) {
@@ -566,7 +1089,7 @@ mod tests {
         }
     }
 
-    fn build_text_asset_bundle(assets: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(crate) fn build_text_asset_bundle(assets: &[(&str, &[u8])]) -> Vec<u8> {
         let mut obj_data = Vec::new();
         let mut obj_meta = Vec::new();
         for (idx, (name, script)) in assets.iter().enumerate() {
@@ -598,6 +1121,10 @@ mod tests {
             push_le_u32(&mut meta, byte_size);
             push_le_i32(&mut meta, 0);
         }
+        push_le_u32(&mut meta, 0); // script references
+        push_le_u32(&mut meta, 0); // external files
+        push_le_u32(&mut meta, 0); // referenced types
+        meta.push(0); // user information
 
         let header_size = 48usize;
         let data_offset = (header_size + meta.len()).next_multiple_of(16);
@@ -644,9 +1171,9 @@ mod tests {
         out
     }
 
-    fn build_catalog_json(pairs: &[(&str, bool, &[&str])]) -> Vec<u8> {
+    pub(crate) fn build_catalog_json(pairs: &[(&str, bool, &[&str])]) -> Vec<u8> {
         let mut internal_ids = Vec::<String>::new();
-        let mut key_bytes = Vec::<u8>::new();
+        let mut key_bytes = (pairs.len() as u32).to_le_bytes().to_vec();
         let mut bucket_entries = Vec::<(u32, Vec<usize>)>::new();
         let mut entries_bytes = Vec::<u8>::new();
         let mut entry_count = 0u32;
@@ -700,13 +1227,207 @@ mod tests {
             }
         }
 
-        serde_json::to_vec(&serde_json::json!({
+        let doc = serde_json::json!({
             "m_InternalIds": internal_ids,
             "m_KeyDataString": STANDARD.encode(&key_bytes),
             "m_BucketDataString": STANDARD.encode(&bucket_bytes),
             "m_EntryDataString": STANDARD.encode(&entries_bytes),
-        }))
-        .unwrap()
+        });
+        if internal_ids.iter().any(|id| id.starts_with('{')) {
+            // Fixtures with Unity path declarations must supply an exact request.
+            let groups: Vec<_> = internal_ids.iter().map(|id| {
+                bundle_leaf(id).unwrap().rsplit_once('.').unwrap().0
+            }).collect();
+            return super::install_tests::with_requests(doc, &groups);
+        }
+        serde_json::to_vec(&doc).unwrap()
+    }
+
+    #[test]
+    fn installation_uses_one_hot_catalog_and_tracks_candidate_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("Game_Data");
+        let aa = data.join("StreamingAssets/aa");
+        let cache = data.join("com.unity.addressables");
+        let user = temp.path().join("LocalLow/feimo/Game/com.unity.addressables");
+        for path in [&aa, &cache, &user] { fs::create_dir_all(path).unwrap(); }
+        let load = || InstallCatalog::load_from(None, temp.path(), Some(temp.path()));
+        let settings = aa.join("settings.json");
+        fs::write(&settings, r#"{"m_CatalogLocations":[
+            {"m_InternalId":"{App.WebServerConfig.Path}/catalog_3.3.0.hash"},
+            {"m_InternalId":"cache\\catalog_3.3.0.hash"},
+            {"m_InternalId":"runtime/catalog.bundle"}
+        ]}"#).unwrap();
+
+        let local = cache.join("catalog_3.3.0.json");
+        let remote = user.join("catalog_3.3.0.json");
+        let base = build_catalog_json(&[("Base", false, &["a0000000000000000000000000000001.bundle"])]);
+        let updated = build_catalog_json(&[("Hot", false, &["b0000000000000000000000000000002.bundle"])]);
+        fs::write(aa.join("catalog.bundle"), build_text_asset_bundle(&[("catalog", &base)])).unwrap();
+        fs::write(cache.join("catalog_3.1.0.json"), &updated).unwrap();
+        let builtin = load().unwrap();
+        assert_eq!(builtin.ids("Base"), vec!["a0000000000000000000000000000001"]);
+        assert!(builtin.ids("Hot").is_empty());
+
+        let write_at = |path: &Path, bytes: &[u8], seconds: u64| {
+            fs::write(path, bytes).unwrap();
+            let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + seconds);
+            File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+        };
+        write_at(&local, &base, 10);
+        write_at(&remote, &updated, 20);
+        assert!(builtin.ensure_current().is_err());
+        assert!(load().is_err(), "a newer shared cache cannot overrule the local catalog");
+        fs::remove_file(&local).unwrap();
+        let hot = load().unwrap();
+        assert!(hot.ids("Base").is_empty());
+        assert_eq!(hot.ids("Hot"), vec!["b0000000000000000000000000000002"]);
+        write_at(&local, &base, 30);
+        assert!(hot.ensure_current().is_err());
+        assert!(load().is_err(), "a newer local cache cannot overrule the user catalog");
+
+        write_at(&remote, &updated, 30);
+        assert!(load().is_err(), "different catalogs with identical times are ambiguous");
+        write_at(&remote, &base, 30);
+        let same = load().unwrap();
+        write_at(&remote, b"{", 40);
+        assert!(same.ensure_current().is_err());
+        assert!(load().is_err(), "a corrupt update cannot fall back to an older version");
+        fs::remove_file(&remote).unwrap();
+        let active = load().unwrap();
+        fs::write(settings, b"{}").unwrap();
+        assert!(active.ensure_current().is_err());
+        assert!(load().is_err());
+    }
+
+    #[test]
+    fn incomplete_update_marker_blocks_fallback_and_invalidates_the_snapshot() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("Game_Data");
+        let aa = data.join("StreamingAssets/aa");
+        let cache = data.join("com.unity.addressables");
+        fs::create_dir_all(&aa).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(aa.join("settings.json"), br#"{"m_CatalogLocations":[{"m_InternalId":"catalog_5.1.hash"}]}"#).unwrap();
+        let json = build_catalog_json(&[("Live", false, &["a0000000000000000000000000000001.bundle"])]);
+        fs::write(aa.join("catalog.json"), &json).unwrap();
+        let load = || InstallCatalog::load_from(None, temp.path(), None);
+        let old = load().unwrap();
+        let marker = cache.join("catalog_5.1.hash");
+        fs::write(&marker, b"00000000000000000000000000000000").unwrap();
+        assert!(old.ensure_current().is_err());
+        assert!(load().is_err());
+        fs::write(cache.join("catalog_5.1.json"), &json).unwrap();
+        let live = load().unwrap();
+        fs::write(&marker, b"partial").unwrap();
+        assert!(live.ensure_current().is_err());
+        assert!(load().is_err());
+    }
+
+    #[test]
+    fn installation_distinguishes_missing_unknown_and_broken_catalogs() {
+        let temp = tempfile::tempdir().unwrap();
+        let aa = temp.path().join("Game_Data/StreamingAssets/aa");
+        let cache = temp.path().join("Game_Data/com.unity.addressables");
+        fs::create_dir_all(&aa).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        let load = || InstallCatalog::load_from(None, temp.path(), None);
+        let legacy = load().unwrap();
+        assert!(legacy.catalog.is_none());
+        assert!(!legacy.contains_id("a0000000000000000000000000000001"));
+        assert!(legacy.ids("Card").is_empty());
+        fs::write(cache.join("catalog_1.0.json"), b"orphan").unwrap();
+        assert!(legacy.ensure_current().is_err());
+        assert!(load().is_err());
+        let builtin = aa.join("catalog.json");
+        fs::write(&builtin, b"{}").unwrap();
+        assert!(load().is_err());
+        fs::write(&builtin, build_catalog_json(&[("Card", true, &["card.bundle"])])).unwrap();
+        assert!(load().is_err(), "an orphan update also blocks built-in fallback");
+        fs::remove_file(cache.join("catalog_1.0.json")).unwrap();
+        let current = load().unwrap();
+        assert!(current.contains_file("card.bundle"));
+        assert!(current.ids("Card").is_empty());
+        fs::write(aa.join("catalog.bundle"), b"broken").unwrap();
+        assert!(current.ensure_current().is_err());
+        assert!(load().is_err());
+        for invalid in [
+            r#"{"m_CatalogLocations":[{"m_InternalId":"catalog_3..0.hash"}]}"#,
+            r#"{"m_CatalogLocations":[{"m_InternalId":"../../catalog_3.0.hash"}]}"#,
+            r#"{"m_CatalogLocations":[{"m_InternalId":"catalog_1.hash"},{"m_InternalId":"catalog_2.hash"}]}"#,
+        ] {
+            assert!(install_catalog_names(invalid.as_bytes()).is_err());
+        }
+    }
+
+    #[test]
+    fn installation_restricts_directory_to_the_selected_game() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let exe = root.join("吉星派对.exe");
+        fs::write(&exe, b"fixture").unwrap();
+        let mut game: GameInstallation = serde_json::from_value(serde_json::json!({
+            "id": "test", "platform": "TAPTAP", "install_path": root, "executable_path": exe,
+            "detection_method": "fixture", "is_valid": true, "is_primary": true,
+            "created_at": chrono::Utc::now(), "updated_at": chrono::Utc::now(),
+        })).unwrap();
+        fs::create_dir(root.join("AstralParty_CN_Data")).unwrap();
+        assert!(InstallCatalog::load(Some(&game), root).is_err());
+        fs::create_dir(root.join("吉星派对_Data")).unwrap();
+        assert!(InstallCatalog::load(None, root).is_err());
+        assert_eq!(install_data_dir(Some(&game), &dunce::canonicalize(root).unwrap()).unwrap(), "吉星派对_Data");
+        assert!(InstallCatalog::load(Some(&game), root).is_err(), "a shared filename alone is insufficient");
+        game.platform = "STEAM_CN".into();
+        assert!(InstallCatalog::load(Some(&game), root).is_err());
+        game.executable_path = None;
+        assert_eq!(InstallCatalog::load(Some(&game), root).unwrap().data_dir, "AstralParty_CN_Data");
+        let other = tempfile::tempdir().unwrap();
+        let exe = other.path().join("AstralParty_CN.exe");
+        fs::write(&exe, b"fixture").unwrap();
+        game.executable_path = Some(exe.display().to_string());
+        assert!(InstallCatalog::load(Some(&game), root).is_err());
+    }
+
+    #[test]
+    fn installation_indexes_referenced_bundles_and_keeps_paths_out_of_artwork_requests() {
+        let asset = "Assets/WwiseData/Banks/Hero_114.asset";
+        let raw = build_catalog_json(&[(asset, false, &[
+            "A0000000000000000000000000000001.bundle",
+            "StandaloneWindows64/b0000000000000000000000000000002.bundle",
+            "StandaloneWindows64/card.bundle",
+        ])]);
+        let mut doc: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        doc["m_InternalIds"].as_array_mut().unwrap().push("c0000000000000000000000000000003.bundle".into());
+        let snap = InstallCatalog::for_test("Game_Data", &serde_json::to_vec(&doc).unwrap());
+        assert_eq!(snap.ids(asset), vec!["a0000000000000000000000000000001", "b0000000000000000000000000000002"]);
+        assert!(snap.contains_id("a0000000000000000000000000000001"));
+        assert!(snap.contains_file("CARD.bundle"));
+        assert!(!snap.contains_file("../card.bundle"));
+        assert!(!snap.contains_id("c0000000000000000000000000000003"));
+        assert!(!valid_asset_name(asset));
+        let duplicate = build_catalog_json(&[("Card", false, &["a.bundle"]), ("card", false, &["b.bundle"])]);
+        assert!(InstallCatalog::from_bytes("Game_Data".into(), Some(&duplicate)).is_err());
+        let traversal = build_catalog_json(&[("Card", false, &["../a.bundle"])]);
+        assert!(InstallCatalog::from_bytes("Game_Data".into(), Some(&traversal)).is_err());
+    }
+
+    #[test]
+    fn installation_follows_dependency_buckets_and_rejects_bad_indices() {
+        let raw = build_catalog_json(&[
+            ("Card", false, &["Assets/Card.png"]),
+            ("Container", false, &["a0000000000000000000000000000001.bundle"]),
+        ]);
+        let mut doc: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        let mut entries = STANDARD.decode(doc["m_EntryDataString"].as_str().unwrap()).unwrap();
+        // The first record starts after the count, with its dependency at +8.
+        entries[12..16].copy_from_slice(&1i32.to_le_bytes());
+        doc["m_EntryDataString"] = STANDARD.encode(&entries).into();
+        let snap = InstallCatalog::for_test("Game_Data", &serde_json::to_vec(&doc).unwrap());
+        assert_eq!(snap.ids("Card"), vec!["a0000000000000000000000000000001"]);
+        entries[12..16].copy_from_slice(&2i32.to_le_bytes());
+        doc["m_EntryDataString"] = STANDARD.encode(&entries).into();
+        let invalid = serde_json::to_vec(&doc).unwrap();
+        assert!(InstallCatalog::from_bytes("Game_Data".into(), Some(&invalid)).is_err());
     }
 
     #[test]

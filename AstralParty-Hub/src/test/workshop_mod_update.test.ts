@@ -119,4 +119,14 @@ const officialMod = detectWorkshopModUpdate(
 );
 assert.equal(officialMod.hasUpdate, false);
 
+const changedGame = makeLocal({
+  installedSha256: SHA_OLD, needsAdaptation: true, adaptationReason: '原件已变化',
+});
+const sameVersion = detectWorkshopModUpdate(changedGame, makeMod({ sha256: SHA_OLD }));
+assert.equal(sameVersion.hasUpdate, false);
+assert.equal(sameVersion.needsAdaptation, true);
+assert.equal(sameVersion.adaptationReason, '原件已变化');
+assert.equal(detectWorkshopModUpdate(changedGame, makeMod({ sha256: SHA_NEW })).hasUpdate, true);
+assert.equal(detectWorkshopModUpdate({ ...changedGame, phase: 'restored' }, makeMod()).needsAdaptation, undefined);
+
 console.log('workshop_mod_update: all assertions passed');
