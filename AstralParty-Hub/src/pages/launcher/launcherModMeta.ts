@@ -123,6 +123,7 @@ const MODULE_SPECS: Record<string, { group: ModSubGroup; Icon: LucideIcon }> = {
   'lazy-helper': { group: 'utility', Icon: ShoppingBag },
   'hand-organizer': { group: 'media', Icon: Layers },
   'action-assist': { group: 'combat', Icon: Dices },
+  'friend-watch': { group: 'utility', Icon: Eye },
   'original-artwork': { group: 'media', Icon: ImageIcon },
 };
 

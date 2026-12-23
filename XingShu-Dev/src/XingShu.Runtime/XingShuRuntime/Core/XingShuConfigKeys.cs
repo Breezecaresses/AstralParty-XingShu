@@ -945,4 +945,44 @@ internal static class XingShuConfigKeys
 	internal const float LandingThreatOffsetYDefault = 18f;
 	internal const float LandingThreatOffsetYMin = -60f;
 	internal const float LandingThreatOffsetYMax = 60f;
+
+	// 好友一键观战助手独立模块（friend-watch：好友/房间防卡死一键观战、自动跟视角、房号/观战码直达与安全退出）
+	internal const string WatchAssistantEnabled = "XINGSHU_WATCH_ASSIST_ENABLED";
+	internal const bool WatchAssistantEnabledDefault = true;
+	internal const string WatchAssistantFriendList = "XINGSHU_WATCH_ASSIST_FRIEND_LIST";
+	internal const bool WatchAssistantFriendListDefault = true;
+	internal const string WatchAssistantRoomList = "XINGSHU_WATCH_ASSIST_ROOM_LIST";
+	internal const bool WatchAssistantRoomListDefault = true;
+	internal const string WatchAssistantAutoFollow = "XINGSHU_WATCH_ASSIST_AUTO_FOLLOW";
+	internal const bool WatchAssistantAutoFollowDefault = true;
+	internal const string WatchAssistantInBattleBar = "XINGSHU_WATCH_ASSIST_BATTLE_BAR";
+	internal const bool WatchAssistantInBattleBarDefault = true;
+
+	// 行动辅助扩展项（融合 QuickRoute：移动寻路导航条、一键直达最终点、镜头预览、手牌悬浮预览、移速Buff徽章、隐藏升星提示、自动跳店/放怪）
+	internal const string ActionAssistNavBarEnabled = "XINGSHU_ACTION_ASSIST_NAV_BAR";
+	internal const bool ActionAssistNavBarEnabledDefault = true;
+	internal const string ActionAssistAutoGo = "XINGSHU_ACTION_ASSIST_AUTO_GO";
+	internal const bool ActionAssistAutoGoDefault = true;
+	internal const string ActionAssistCameraPreview = "XINGSHU_ACTION_ASSIST_CAMERA_PREVIEW";
+	internal const bool ActionAssistCameraPreviewDefault = true;
+	internal const string ActionAssistNavOffsetY = "XINGSHU_ACTION_ASSIST_NAV_OFFSET_Y";
+	internal const float ActionAssistNavOffsetYDefault = 0f;
+	internal const float ActionAssistNavOffsetYMin = -120f;
+	internal const float ActionAssistNavOffsetYMax = 240f;
+	internal const string ActionAssistNavScale = "XINGSHU_ACTION_ASSIST_NAV_SCALE";
+	internal const float ActionAssistNavScaleDefault = 1.0f;
+	internal const float ActionAssistNavScaleMin = 0.65f;
+	internal const float ActionAssistNavScaleMax = 1.60f;
+	internal const string ActionAssistHandHoverPreview = "XINGSHU_ACTION_ASSIST_HAND_HOVER";
+	internal const bool ActionAssistHandHoverPreviewDefault = true;
+	internal const string ActionAssistMoveSpeedBadge = "XINGSHU_ACTION_ASSIST_SPEED_BADGE";
+	internal const bool ActionAssistMoveSpeedBadgeDefault = true;
+	internal const string ActionAssistHideUpgradeTip = "XINGSHU_ACTION_ASSIST_HIDE_UPGRADE_TIP";
+	internal const bool ActionAssistHideUpgradeTipDefault = true;
+	internal const string ActionAssistAutoSkipShop = "XINGSHU_ACTION_ASSIST_AUTO_SKIP_SHOP";
+	internal const bool ActionAssistAutoSkipShopDefault = false;
+	internal const string ActionAssistAutoSkipMonster = "XINGSHU_ACTION_ASSIST_AUTO_SKIP_MONSTER";
+	internal const bool ActionAssistAutoSkipMonsterDefault = false;
+	internal const string ActionAssistSkipShopHotkey = "XINGSHU_ACTION_ASSIST_SKIP_SHOP_HOTKEY";
+	internal const string ActionAssistSkipMonsterHotkey = "XINGSHU_ACTION_ASSIST_SKIP_MONSTER_HOTKEY";
 }

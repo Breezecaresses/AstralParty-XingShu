@@ -67,6 +67,8 @@ internal static class PluginEngineIsolationTests
             Check(!LauncherModules.CanLoad("MatchChipPanel"), "MatchChipPanel blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("SkillChoiceShowcaseModule"), "SkillChoiceShowcaseModule blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("PartyDetectorRuntime"), "PartyDetectorRuntime blocked when 0 mods installed");
+            Check(!LauncherModules.CanLoad("WatchAssistantRuntime"), "WatchAssistantRuntime blocked when 0 mods installed");
+            Check(!LauncherModules.CanLoad("ActionAssistRuntime"), "ActionAssistRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("CustomLobbyBackground"), "CustomLobbyBackground blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("ThinkingTime"), "ThinkingTime blocked when 0 mods installed");
         }
@@ -172,6 +174,7 @@ internal static class PluginEngineIsolationTests
             File.WriteAllText(Path.Combine(dir, LauncherModules.MigrationV2Marker), "migrated-v3\n");
             WriteMod(dir, "monster-status");
             WriteMod(dir, "party-detector");
+            WriteMod(dir, "friend-watch");
             WriteMod(dir, "game-speed");
 
             LauncherModules.ResetForTests();
@@ -184,7 +187,9 @@ internal static class PluginEngineIsolationTests
             Check(!LauncherModules.CanLoad("LandingThreatRuntime"), "landing-threat-count is NOT pulled in by monster-status");
             Check(!LauncherModules.CanLoad("EventMonsterSpawnRuntime"), "event-spawn-preview is NOT pulled in by monster-status");
             Check(LauncherModules.CanLoad("PartyDetectorRuntime"), "party-detector loads independently");
-            Check(!LauncherModules.CanLoad("CreditGuardRuntime"), "credit-guard is NOT pulled in by party-detector");
+            Check(LauncherModules.CanLoad("WatchAssistantRuntime"), "friend-watch loads independently");
+            Check(!LauncherModules.CanLoad("ActionAssistRuntime"), "action-assist is NOT pulled in by friend-watch");
+            Check(!LauncherModules.CanLoad("CreditGuardRuntime"), "credit-guard is NOT pulled in by party-detector or friend-watch");
             Check(LauncherModules.CanLoad("GameSpeedControllerGUI"), "game-speed loads independently");
             Check(LauncherModules.CanLoad("ThinkingTime"), "game-speed brings integrated ThinkingTime");
         }

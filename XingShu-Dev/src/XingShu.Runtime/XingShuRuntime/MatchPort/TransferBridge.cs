@@ -169,13 +169,22 @@ public static class TransferBridge
 
 	private static UniTask ObservePredict(Subscription s, PredictActionS2C model, int err, bool dispatch)
 	{
+		try
+		{
+			var suppress = MatchProtocolObserver.ShouldSuppressPredictAction;
+			if (suppress != null && suppress(model))
+			{
+				return UniTask.CompletedTask;
+			}
+		}
+		catch { }
 		if (err == 0 && model != null)
 		{
 			try { MatchProtocolObserver.ObservePredictExternal(model); } catch { }
 		}
 		if (!s.Active)
 		{
-			return s.PreviousPredict(model, err, dispatch);
+			return MatchProtocolObserver.ShieldRpcCallback(() => s.PreviousPredict(model, err, dispatch), "TransferBridge.Predict.Inactive");
 		}
 		bool valid = false;
 		long generation = 0L;
@@ -194,7 +203,7 @@ public static class TransferBridge
 			_incomplete++;
 			Status = "observer_context_failed";
 		}
-		return After(s.PreviousPredict(model, err, dispatch), delegate
+		return After(MatchProtocolObserver.ShieldRpcCallback(() => s.PreviousPredict(model, err, dispatch), "TransferBridge.Predict"), delegate
 		{
 			if (valid && s.Active && _subscription == s && generation == _generation && RefreshSession() && generation == _generation && candidates != null)
 			{
@@ -208,13 +217,17 @@ public static class TransferBridge
 
 	private static UniTask ObserveBuy(Subscription s, PVEShopBuyS2C model, int err, bool dispatch)
 	{
+		if (model != null && MatchProtocolObserver.IsForeignPlayerSuppressed(model.PlayerId))
+		{
+			return UniTask.CompletedTask;
+		}
 		if (err == 0 && model != null)
 		{
 			try { MatchProtocolObserver.ObservePveShopBuyExternal(model); } catch { }
 		}
 		if (!s.Active)
 		{
-			return s.PreviousBuy(model, err, dispatch);
+			return MatchProtocolObserver.ShieldRpcCallback(() => s.PreviousBuy(model, err, dispatch), "TransferBridge.Buy.Inactive");
 		}
 		bool valid = false;
 		long generation = 0L;
@@ -236,7 +249,7 @@ public static class TransferBridge
 			_incomplete++;
 			Status = "observer_context_failed";
 		}
-		return After(s.PreviousBuy(model, err, dispatch), delegate
+		return After(MatchProtocolObserver.ShieldRpcCallback(() => s.PreviousBuy(model, err, dispatch), "TransferBridge.Buy"), delegate
 		{
 			if (valid && s.Active && _subscription == s && generation == _generation && RefreshSession() && generation == _generation)
 			{

@@ -79,6 +79,20 @@ public sealed class MapCameraGUI : MonoBehaviour
 		}
 	}
 
+	internal static void ReturnCameraToCharacter(global::Core.Camera.CameraManager manager, Character character)
+	{
+		if (character == null) return;
+		if (Instance != null && Instance._camera != null && Instance._camera.Enabled)
+		{
+			Instance._camera.FocusWorldPosition(character.transform.position);
+			return;
+		}
+		if (manager != null)
+		{
+			manager.MoveCameraToPlayer(character);
+		}
+	}
+
 	internal static string StatusDescription
 	{
 		get

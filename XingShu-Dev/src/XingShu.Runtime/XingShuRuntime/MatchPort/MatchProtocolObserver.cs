@@ -61,6 +61,74 @@ namespace XingShuRuntime.MatchPort
         private RoundStartS2CRPC.OnRoundStartS2CServerDelegate _prevRoundStart;
         private RoundStartS2CRPC.OnRoundStartS2CServerDelegate _wrapRoundStart;
 
+        /// <summary>
+        /// Optional guard installed by WatchAssistantRuntime while draining pre-entry pushes during
+        /// mid-match spectate entry or post-exit cleanup (prevents RoundStartS2C from hitting
+        /// BattleLogic.WaitUntil(clientFinishReady) outside an active Battle and deadlocking RPCMsgManager).
+        /// </summary>
+        internal static Func<RoundStartS2C, bool> ShouldSuppressRoundStart;
+
+        /// <summary>
+        /// Optional guard installed by WatchAssistantRuntime to drop stale PredictActionS2C pushes
+        /// when not in an active room/battle (prevents ActionListener.WaitUntil(clientFinishReady) deadlock).
+        /// </summary>
+        internal static Func<PredictActionS2C, bool> ShouldSuppressPredictAction;
+
+        /// <summary>
+        /// Shields official RPCMsgManager serial callbacks (ProcessNextPushRPCMsg has no try/catch!)
+        /// so a NullReferenceException inside ActionListener/LandLogic can NEVER permanently freeze
+        /// the game's serial RPC queue. Fast-paths synchronously with zero allocation when healthy.
+        /// </summary>
+        internal static UniTask ShieldRpcCallback(Func<UniTask> invoke, string tag)
+        {
+            if (invoke == null) return UniTask.CompletedTask;
+            UniTask inner;
+            try
+            {
+                inner = invoke();
+            }
+            catch (Exception ex)
+            {
+                LogRpcShieldException(tag, ex);
+                return UniTask.CompletedTask;
+            }
+            if (inner.Status == UniTaskStatus.Succeeded)
+            {
+                return inner;
+            }
+            return ShieldRpcCallbackAsync(inner, tag);
+        }
+
+        private static async UniTask ShieldRpcCallbackAsync(UniTask inner, string tag)
+        {
+            try
+            {
+                await inner;
+            }
+            catch (Exception ex)
+            {
+                LogRpcShieldException(tag, ex);
+            }
+        }
+
+        private static void LogRpcShieldException(string tag, Exception ex)
+        {
+            try
+            {
+                XingShu.Runtime.XingShuRuntimeHost.LogLifecycle(
+                    $"[WatchRpcShield] Caught exception in {tag} so RPCMsgManager stays alive: {ex.GetType().Name}: {ex.Message}");
+            }
+            catch { }
+            try
+            {
+                if (SimpleSingletonProvider<global::Core.ActionListener>.hasInstance)
+                {
+                    SimpleSingletonProvider<global::Core.ActionListener>.inst.Dispose();
+                }
+            }
+            catch { }
+        }
+
         private SelectCardS2CRPC.OnSelectCardS2CServerDelegate _prevSelectCard;
         private SelectCardS2CRPC.OnSelectCardS2CServerDelegate _wrapSelectCard;
 
@@ -72,6 +140,36 @@ namespace XingShuRuntime.MatchPort
 
         private SelectPlantCardS2CRPC.OnSelectPlantCardS2CServerDelegate _prevSelectPlantCard;
         private SelectPlantCardS2CRPC.OnSelectPlantCardS2CServerDelegate _wrapSelectPlantCard;
+
+        private BattleS2CRPC.OnBattleS2CServerDelegate _prevBattle;
+        private BattleS2CRPC.OnBattleS2CServerDelegate _wrapBattle;
+
+        private BattleUseCardS2CRPC.OnBattleUseCardS2CServerDelegate _prevBattleUseCard;
+        private BattleUseCardS2CRPC.OnBattleUseCardS2CServerDelegate _wrapBattleUseCard;
+
+        private StopOrContinueS2CRPC.OnStopOrContinueS2CServerDelegate _prevStopOrContinue;
+        private StopOrContinueS2CRPC.OnStopOrContinueS2CServerDelegate _wrapStopOrContinue;
+
+        /// <summary>
+        /// Optional guard installed by WatchAssistantRuntime while spectating: drops stray packets
+        /// belonging to a player/monster outside the currently spectated room before official S2C handlers
+        /// can throw NullReferenceException and deadlock RPCMsgManager.ProcessNextPushRPCMsg().
+        /// </summary>
+        internal static Func<long, bool> ShouldSuppressForeignPlayer;
+
+        internal static bool IsForeignPlayerSuppressed(long playerId)
+        {
+            if (playerId <= 0L) return false;
+            try
+            {
+                var fn = ShouldSuppressForeignPlayer;
+                return fn != null && fn(playerId);
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         internal static void Install(GameObject host)
         {
@@ -225,8 +323,19 @@ namespace XingShuRuntime.MatchPort
                         {
                             _wrapPredict = (PredictActionS2C model, int err, bool dispatch) =>
                             {
+                                try
+                                {
+                                    var suppress = ShouldSuppressPredictAction;
+                                    if (suppress != null && suppress(model))
+                                    {
+                                        return UniTask.CompletedTask;
+                                    }
+                                }
+                                catch { }
                                 try { ObservePredictExternal(model); } catch { }
-                                return _prevPredict != null ? _prevPredict(model, err, dispatch) : UniTask.CompletedTask;
+                                return _prevPredict != null
+                                    ? ShieldRpcCallback(() => _prevPredict(model, err, dispatch), "MatchProtocolObserver.Predict")
+                                    : UniTask.CompletedTask;
                             };
                         }
                         if (cur != _wrapPredict && cur != null)
@@ -247,8 +356,11 @@ namespace XingShuRuntime.MatchPort
                         {
                             _wrapPveShopBuy = (PVEShopBuyS2C model, int err, bool dispatch) =>
                             {
+                                if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                                 try { if (err == 0) ObservePveShopBuyExternal(model); } catch { }
-                                return _prevPveShopBuy != null ? _prevPveShopBuy(model, err, dispatch) : UniTask.CompletedTask;
+                                return _prevPveShopBuy != null
+                                    ? ShieldRpcCallback(() => _prevPveShopBuy(model, err, dispatch), "MatchProtocolObserver.PveShopBuy")
+                                    : UniTask.CompletedTask;
                             };
                         }
                         if (cur != _wrapPveShopBuy && cur != null)
@@ -267,6 +379,7 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapSelectEvent = (SelectEventS2C model, int err, bool dispatch) =>
                         {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try
                             {
                                 if (err == 0 && model != null)
@@ -277,7 +390,9 @@ namespace XingShuRuntime.MatchPort
                                 }
                             }
                             catch { }
-                            return _prevSelectEvent != null ? _prevSelectEvent(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevSelectEvent != null
+                                ? ShieldRpcCallback(() => _prevSelectEvent(model, err, dispatch), "MatchProtocolObserver.SelectEvent")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapSelectEvent && cur != null)
@@ -295,8 +410,11 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapSelectRelic = (SelectRelicS2C model, int err, bool dispatch) =>
                         {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null) HandleSelectRelic(model); } catch { }
-                            return _prevSelectRelic != null ? _prevSelectRelic(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevSelectRelic != null
+                                ? ShieldRpcCallback(() => _prevSelectRelic(model, err, dispatch), "MatchProtocolObserver.SelectRelic")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapSelectRelic && cur != null)
@@ -314,8 +432,11 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapShopBuy = (ShopBuyS2C model, int err, bool dispatch) =>
                         {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null) HandleShopBuy(model); } catch { }
-                            return _prevShopBuy != null ? _prevShopBuy(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevShopBuy != null
+                                ? ShieldRpcCallback(() => _prevShopBuy(model, err, dispatch), "MatchProtocolObserver.ShopBuy")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapShopBuy && cur != null)
@@ -333,8 +454,11 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapVendorBuy = (VendorBuyCardS2C model, int err, bool dispatch) =>
                         {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null) HandleVendorBuy(model); } catch { }
-                            return _prevVendorBuy != null ? _prevVendorBuy(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevVendorBuy != null
+                                ? ShieldRpcCallback(() => _prevVendorBuy(model, err, dispatch), "MatchProtocolObserver.VendorBuy")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapVendorBuy && cur != null)
@@ -352,8 +476,11 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapBuyRelic = (BuyRelicS2C model, int err, bool dispatch) =>
                         {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null) HandleBuyRelic(model); } catch { }
-                            return _prevBuyRelic != null ? _prevBuyRelic(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevBuyRelic != null
+                                ? ShieldRpcCallback(() => _prevBuyRelic(model, err, dispatch), "MatchProtocolObserver.BuyRelic")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapBuyRelic && cur != null)
@@ -371,8 +498,11 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapSyncRelics = (SyncRelicsS2C model, int err, bool dispatch) =>
                         {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null) HandleSyncRelics(model); } catch { }
-                            return _prevSyncRelics != null ? _prevSyncRelics(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevSyncRelics != null
+                                ? ShieldRpcCallback(() => _prevSyncRelics(model, err, dispatch), "MatchProtocolObserver.SyncRelics")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapSyncRelics && cur != null)
@@ -390,8 +520,20 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapRoundStart = (RoundStartS2C model, int err, bool dispatch) =>
                         {
+                            try
+                            {
+                                var suppress = ShouldSuppressRoundStart;
+                                if (suppress != null && suppress(model))
+                                {
+                                    return UniTask.CompletedTask;
+                                }
+                            }
+                            catch { }
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null && model.Round > 0) EconomyLedger.OnRoundStart(model.Round); } catch { }
-                            return _prevRoundStart != null ? _prevRoundStart(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevRoundStart != null
+                                ? ShieldRpcCallback(() => _prevRoundStart(model, err, dispatch), "MatchProtocolObserver.RoundStart")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapRoundStart && cur != null)
@@ -409,8 +551,11 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapSelectCard = (SelectCardS2C model, int err, bool dispatch) =>
                         {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null) Showcase.RecordSkillCardSelection(model.PlayerId, model.CardId, ThinkingClock.RealSeconds()); } catch { }
-                            return _prevSelectCard != null ? _prevSelectCard(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevSelectCard != null
+                                ? ShieldRpcCallback(() => _prevSelectCard(model, err, dispatch), "MatchProtocolObserver.SelectCard")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapSelectCard && cur != null)
@@ -428,8 +573,11 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapSelectRewardCard = (SelectRewardCardS2C model, int err, bool dispatch) =>
                         {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null) Showcase.RecordRewardCardSelection(model.PlayerId, model.CardId, ThinkingClock.RealSeconds()); } catch { }
-                            return _prevSelectRewardCard != null ? _prevSelectRewardCard(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevSelectRewardCard != null
+                                ? ShieldRpcCallback(() => _prevSelectRewardCard(model, err, dispatch), "MatchProtocolObserver.SelectRewardCard")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapSelectRewardCard && cur != null)
@@ -447,8 +595,11 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapBuyPlant = (BuyPlantS2C model, int err, bool dispatch) =>
                         {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null) HandleBuyPlant(model); } catch { }
-                            return _prevBuyPlant != null ? _prevBuyPlant(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevBuyPlant != null
+                                ? ShieldRpcCallback(() => _prevBuyPlant(model, err, dispatch), "MatchProtocolObserver.BuyPlant")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapBuyPlant && cur != null)
@@ -466,14 +617,89 @@ namespace XingShuRuntime.MatchPort
                     {
                         _wrapSelectPlantCard = (SelectPlantCardS2C model, int err, bool dispatch) =>
                         {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null) HandleSelectPlantCard(model); } catch { }
-                            return _prevSelectPlantCard != null ? _prevSelectPlantCard(model, err, dispatch) : UniTask.CompletedTask;
+                            return _prevSelectPlantCard != null
+                                ? ShieldRpcCallback(() => _prevSelectPlantCard(model, err, dispatch), "MatchProtocolObserver.SelectPlantCard")
+                                : UniTask.CompletedTask;
                         };
                     }
                     if (cur != _wrapSelectPlantCard && cur != null)
                     {
                         _prevSelectPlantCard = cur;
                         rpc.SelectPlantCardS2C.OnSelectPlantCardS2CServerCallBackAsync = _wrapSelectPlantCard;
+                    }
+                }
+
+                // 14. BattleS2C (foreign combat firewall + RPC exception shield)
+                if (rpc.BattleS2C != null)
+                {
+                    var cur = rpc.BattleS2C.OnBattleS2CServerCallBackAsync;
+                    if (_wrapBattle == null)
+                    {
+                        _wrapBattle = (BattleS2C model, int err, bool dispatch) =>
+                        {
+                            if (model?.Battle != null)
+                            {
+                                long atkId = model.Battle.Attacker != null ? model.Battle.Attacker.PlayerId : 0L;
+                                long defId = model.Battle.Defender != null ? model.Battle.Defender.PlayerId : 0L;
+                                if ((atkId > 0L && IsForeignPlayerSuppressed(atkId))
+                                    || (defId > 0L && IsForeignPlayerSuppressed(defId)))
+                                {
+                                    return UniTask.CompletedTask;
+                                }
+                            }
+                            return _prevBattle != null
+                                ? ShieldRpcCallback(() => _prevBattle(model, err, dispatch), "MatchProtocolObserver.Battle")
+                                : UniTask.CompletedTask;
+                        };
+                    }
+                    if (cur != _wrapBattle && cur != null)
+                    {
+                        _prevBattle = cur;
+                        rpc.BattleS2C.OnBattleS2CServerCallBackAsync = _wrapBattle;
+                    }
+                }
+
+                // 15. BattleUseCardS2C (foreign combat card firewall + RPC exception shield)
+                if (rpc.BattleUseCardS2C != null)
+                {
+                    var cur = rpc.BattleUseCardS2C.OnBattleUseCardS2CServerCallBackAsync;
+                    if (_wrapBattleUseCard == null)
+                    {
+                        _wrapBattleUseCard = (BattleUseCardS2C model, int err, bool dispatch) =>
+                        {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
+                            return _prevBattleUseCard != null
+                                ? ShieldRpcCallback(() => _prevBattleUseCard(model, err, dispatch), "MatchProtocolObserver.BattleUseCard")
+                                : UniTask.CompletedTask;
+                        };
+                    }
+                    if (cur != _wrapBattleUseCard && cur != null)
+                    {
+                        _prevBattleUseCard = cur;
+                        rpc.BattleUseCardS2C.OnBattleUseCardS2CServerCallBackAsync = _wrapBattleUseCard;
+                    }
+                }
+
+                // 16. StopOrContinueS2C (foreign filling-station firewall + RPC exception shield)
+                if (rpc.StopOrContinueS2C != null)
+                {
+                    var cur = rpc.StopOrContinueS2C.OnStopOrContinueS2CServerCallBackAsync;
+                    if (_wrapStopOrContinue == null)
+                    {
+                        _wrapStopOrContinue = (StopOrContinueS2C model, int err, bool dispatch) =>
+                        {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
+                            return _prevStopOrContinue != null
+                                ? ShieldRpcCallback(() => _prevStopOrContinue(model, err, dispatch), "MatchProtocolObserver.StopOrContinue")
+                                : UniTask.CompletedTask;
+                        };
+                    }
+                    if (cur != _wrapStopOrContinue && cur != null)
+                    {
+                        _prevStopOrContinue = cur;
+                        rpc.StopOrContinueS2C.OnStopOrContinueS2CServerCallBackAsync = _wrapStopOrContinue;
                     }
                 }
             }
@@ -511,6 +737,12 @@ namespace XingShuRuntime.MatchPort
                     _rpc.BuyPlantS2C.OnBuyPlantS2CServerCallBackAsync = _prevBuyPlant;
                 if (_rpc.SelectPlantCardS2C != null && _wrapSelectPlantCard != null && _rpc.SelectPlantCardS2C.OnSelectPlantCardS2CServerCallBackAsync == _wrapSelectPlantCard)
                     _rpc.SelectPlantCardS2C.OnSelectPlantCardS2CServerCallBackAsync = _prevSelectPlantCard;
+                if (_rpc.BattleS2C != null && _wrapBattle != null && _rpc.BattleS2C.OnBattleS2CServerCallBackAsync == _wrapBattle)
+                    _rpc.BattleS2C.OnBattleS2CServerCallBackAsync = _prevBattle;
+                if (_rpc.BattleUseCardS2C != null && _wrapBattleUseCard != null && _rpc.BattleUseCardS2C.OnBattleUseCardS2CServerCallBackAsync == _wrapBattleUseCard)
+                    _rpc.BattleUseCardS2C.OnBattleUseCardS2CServerCallBackAsync = _prevBattleUseCard;
+                if (_rpc.StopOrContinueS2C != null && _wrapStopOrContinue != null && _rpc.StopOrContinueS2C.OnStopOrContinueS2CServerCallBackAsync == _wrapStopOrContinue)
+                    _rpc.StopOrContinueS2C.OnStopOrContinueS2CServerCallBackAsync = _prevStopOrContinue;
             }
             catch { }
             _rpc = null;

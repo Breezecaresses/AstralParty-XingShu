@@ -24,7 +24,7 @@ foreach ($taskMember in $taskHooks.MainModule.GetMemberReferences()) {
     if (![object]::ReferenceEquals($taskResolved.Module, $taskRuntime.MainModule)) { throw "Game member resolved outside the selected runtime: $taskMember" }
     $taskCount++
 }
-foreach ($taskRequirement in @(
+$taskRequirements = @(
     @('UI.ExpressionWindow', '_btn_QuickReply'),
     @('UI.ExpressionWindow', 'quickReplyCts'),
     @('UI.ExpressionWindow', '_showQuickReply'),
@@ -33,13 +33,21 @@ foreach ($taskRequirement in @(
     @('GameLogic.AccountLogic', 'playerCareer'),
     @('GameLogic.ReplayLogic', '_cdnBaseUrl'),
     @('Core.Unit.CharacterMove', '_walkDirections'),
+    @('Core.Unit.CharacterMove', 'pathQueue'),
     @('Core.Unit.Character', 'move'),
     @('Core.RoadLineManager', '_RunningCharacter'),
+    @('Core.RoadLineManager', 'roadLines'),
     @('Core.RoadLineManager', 'stopEffects'),
     @('Core.RoadLineManager', '_SearchTerminals'),
     @('Core.StopEffectData', 'WalkStopEffect'),
-    @('Core.WalkStopEffect', '_SelectedLand')
-)) {
+    @('Core.WalkStopEffect', '_SelectedLand'),
+    @('UI.FightWindow', 'challengeActionSn'),
+    @('UI.FightWindow', '_AttackerData'),
+    @('UI.FightWindow', '_DefenderData'),
+    @('Core.Net.RPCMsgManager', '_OnPushRPCMsg'),
+    @('Core.Net.RPCMsgManager', '_lockObj')
+)
+foreach ($taskRequirement in $taskRequirements) {
     $taskType = $taskRuntime.MainModule.Types | Where-Object FullName -eq $taskRequirement[0]
     if (!$taskType -or !($taskType.Fields | Where-Object Name -eq $taskRequirement[1])) {
         throw "Missing reflected field: $($taskRequirement -join '::')"
@@ -51,4 +59,6 @@ $taskSettingChanged = @($taskSettingType.Methods | Where-Object {
     $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.FullName -eq 'FairyGUI.EventContext'
 })
 if ($taskSettingChanged.Count -ne 1) { throw 'Missing or ambiguous native artwork setting callback' }
-Write-Output "PASS: $taskCount game member references resolve; 9 reflected fields and native artwork callback exist"
+Write-Output "PASS: $taskCount game member references resolve; $($taskRequirements.Count) reflected fields and native artwork callback exist"
+$taskHooks.Dispose()
+$taskRuntime.Dispose()

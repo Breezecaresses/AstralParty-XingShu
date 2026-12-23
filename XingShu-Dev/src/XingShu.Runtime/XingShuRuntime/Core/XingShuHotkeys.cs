@@ -7,7 +7,7 @@ internal enum XingShuShortcut
 {
     Center, SpeedPanel, Acceleration, ModsPanel, ReplayPanel, AssistVisibility,
     HandCardDebug, CameraLeft, CameraRight, CameraUp, CameraDown, CameraCancelDrag,
-    HandOrganizerToggle
+    HandOrganizerToggle, ActionAssistSkipShop, ActionAssistSkipMonster
 }
 
 /// <summary>Cached bindings shared by every runtime input handler. Preferences are read only on load.</summary>
@@ -53,7 +53,9 @@ internal static class XingShuHotkeys
         new Binding(XingShuShortcut.CameraUp, "自由镜头向上平移", "XINGSHU_CAMERA_UP_HOTKEY", KeyCode.UpArrow),
         new Binding(XingShuShortcut.CameraDown, "自由镜头向下平移", "XINGSHU_CAMERA_DOWN_HOTKEY", KeyCode.DownArrow),
         new Binding(XingShuShortcut.CameraCancelDrag, "暂停自由镜头拖动（按住）", "XINGSHU_CAMERA_CANCEL_HOTKEY", KeyCode.Escape),
-        new Binding(XingShuShortcut.HandOrganizerToggle, "展开 / 收起手牌整理栏", XingShuConfigKeys.HandOrganizerHotkey, KeyCode.Tab)
+        new Binding(XingShuShortcut.HandOrganizerToggle, "展开 / 收起手牌整理栏", XingShuConfigKeys.HandOrganizerHotkey, KeyCode.Tab),
+        new Binding(XingShuShortcut.ActionAssistSkipShop, "行动辅助：自动跳过商店", XingShuConfigKeys.ActionAssistSkipShopHotkey, KeyCode.O),
+        new Binding(XingShuShortcut.ActionAssistSkipMonster, "行动辅助：自动放过怪物", XingShuConfigKeys.ActionAssistSkipMonsterHotkey, KeyCode.K)
     };
     private static readonly KeyCode[] Keys = (KeyCode[])Enum.GetValues(typeof(KeyCode));
     private static bool _loaded, _waitForRelease;

@@ -342,6 +342,10 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                     BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate before = cur;
                     BattleThrowDiceS2CRPC.OnBattleThrowDiceS2CServerDelegate wrapper = delegate(BattleThrowDiceS2C model, int errId, bool isDispatch)
                     {
+                        if (model != null && XingShuRuntime.MatchPort.MatchProtocolObserver.IsForeignPlayerSuppressed(model.PlayerId))
+                        {
+                            return UniTask.CompletedTask;
+                        }
                         try
                         {
                             if (errId == 0 && model != null && model.Val >= 0)
@@ -365,7 +369,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                             }
                         }
                         catch { }
-                        return before(model, errId, isDispatch);
+                        return XingShuRuntime.MatchPort.MatchProtocolObserver.ShieldRpcCallback(() => before(model, errId, isDispatch), "BattleCardPointHint.BattleThrowDice");
                     };
                     _throwDiceRpc = throwRpc;
                     _throwDiceBefore = before;
@@ -383,6 +387,10 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                     BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate before = cur;
                     BattleChoiceS2CRPC.OnBattleChoiceS2CServerDelegate wrapper = delegate(BattleChoiceS2C model, int errId, bool isDispatch)
                     {
+                        if (model != null && XingShuRuntime.MatchPort.MatchProtocolObserver.IsForeignPlayerSuppressed(model.PlayerId))
+                        {
+                            return UniTask.CompletedTask;
+                        }
                         try
                         {
                             if (errId == 0 && model != null)
@@ -399,7 +407,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                             }
                         }
                         catch { }
-                        return before(model, errId, isDispatch);
+                        return XingShuRuntime.MatchPort.MatchProtocolObserver.ShieldRpcCallback(() => before(model, errId, isDispatch), "BattleCardPointHint.BattleChoice");
                     };
                     _choiceRpc = choiceRpc;
                     _choiceBefore = before;

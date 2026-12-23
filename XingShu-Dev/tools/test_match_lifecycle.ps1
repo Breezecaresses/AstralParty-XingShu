@@ -63,6 +63,16 @@ if (-not $PluginScopeOnly) {
     Invoke-XingShuLifecycleCompiler /nologo /langversion:latest "/out:$taskExe" @sources
     & $taskExe
     if ($LASTEXITCODE -ne 0) { throw 'Thinking-time integration tests failed' }
+
+    $taskExe = Join-Path $taskOutput 'WatchAndRouteNavTests.exe'
+    $sources = @(
+        "$PSScriptRoot/MatchLifecycleTests/WatchAndRouteNavTests.cs"
+        "$taskSource/XingShuRuntime/Social/WatchAssistantMath.cs"
+        "$taskSource/XingShuRuntime/Targeting/RouteNavigationMath.cs"
+    )
+    Invoke-XingShuLifecycleCompiler /nologo /langversion:latest "/out:$taskExe" @sources
+    & $taskExe
+    if ($LASTEXITCODE -ne 0) { throw 'WatchAssistant & RouteNavigation math tests failed' }
 }
 
 $testDir = Join-Path $PSScriptRoot 'MatchLifecycleTests'

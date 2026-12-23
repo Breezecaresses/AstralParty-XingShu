@@ -112,6 +112,18 @@ internal sealed class XingShuCentralInputManager : MonoBehaviour
 			{
 			}
 
+			try
+			{
+				var focus = FairyGUI.Stage.inst != null ? FairyGUI.Stage.inst.focus : null;
+				if (focus != null && (focus is FairyGUI.InputTextField || focus.gOwner is FairyGUI.GTextInput))
+				{
+					return true;
+				}
+			}
+			catch
+			{
+			}
+
 			return false;
 		}
 	}

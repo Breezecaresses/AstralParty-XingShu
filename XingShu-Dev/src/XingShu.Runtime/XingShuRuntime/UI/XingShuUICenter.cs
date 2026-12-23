@@ -149,6 +149,7 @@ namespace XingShuRuntime.UI
         private XingShuMonsterActionView _monsterActionView;
         private XingShuMonsterForkArrowView _monsterForkArrowView;
         private XingShuLandingThreatView _landingThreatView;
+        private XingShuWatchAssistantView _watchAssistantView;
         private XingShuMonsterCooldownView _monsterCooldownView;
         private XingShuEventSpawnView _eventSpawnView;
         private XingShuCombatPointsView _combatPointsView;
@@ -205,6 +206,7 @@ namespace XingShuRuntime.UI
             25, // 手牌整理 (hand-organizer)
             26, // 行动辅助 (action-assist)
             35, // 落点受击预警 (landing-threat-count)
+            36, // 好友一键观战 (friend-watch)
             2,  // 击飞预测 (knockback-preview)
             11, // 怪物索敌路线 (monster-route)
             34, // 分叉路口箭头 (monster-fork-arrows)
@@ -273,7 +275,8 @@ namespace XingShuRuntime.UI
             "组队开黑查询",   // 32
             "彩色动态名字",   // 33
             "分叉路口箭头",   // 34
-            "落点受击预警"    // 35
+            "落点受击预警",   // 35
+            "好友一键观战"    // 36
         };
 
         internal static void Install(GameObject host)
@@ -543,6 +546,24 @@ namespace XingShuRuntime.UI
                     Instance.SetOpenState(true);
                 }
                 Instance.SelectTab(24);
+            }
+        }
+
+        internal static void ToggleFriendWatchPage()
+        {
+            if (Instance == null || !TabAvailable(36)) return;
+            if (!Instance._isOpen)
+            {
+                Instance.SetOpenState(true);
+                Instance.SelectTab(36);
+            }
+            else if (Instance._currentTabIndex == 36)
+            {
+                Instance.SetOpenState(false);
+            }
+            else
+            {
+                Instance.SelectTab(36);
             }
         }
 
@@ -1425,6 +1446,8 @@ namespace XingShuRuntime.UI
                 () => _actionAssistView?.UpdateSync());
             RegisterTabView(35, TabAvailable(35) ? (_landingThreatView = new XingShuLandingThreatView(_contentArea.transform)).Root : null,
                 () => _landingThreatView?.UpdateSync());
+            RegisterTabView(36, TabAvailable(36) ? (_watchAssistantView = new XingShuWatchAssistantView(_contentArea.transform)).Root : null,
+                () => _watchAssistantView?.UpdateSync());
             RegisterTabView(2, TabAvailable(2) ? (_knockbackView = new XingShuKnockbackView(_contentArea.transform)).Root : null,
                 () => _knockbackView?.UpdateSync());
             RegisterTabView(11, TabAvailable(11) ? (_monsterActionView = new XingShuMonsterActionView(_contentArea.transform)).Root : null,
@@ -1582,6 +1605,7 @@ namespace XingShuRuntime.UI
                 case 33: return LauncherModules.CanLoad("XingShuColorName");
                 case 34: return LauncherModules.CanLoad("MonsterForkArrowRuntime");
                 case 35: return LauncherModules.CanLoad("LandingThreatRuntime");
+                case 36: return LauncherModules.CanLoad("WatchAssistantRuntime");
                 default: return true;
             }
         }

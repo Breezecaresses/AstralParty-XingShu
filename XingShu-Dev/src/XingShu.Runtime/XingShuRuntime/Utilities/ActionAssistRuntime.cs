@@ -35,6 +35,20 @@ namespace XingShuRuntime.Utilities
         private bool _showSummaryBar = XingShuConfigKeys.ActionAssistShowSummaryBarDefault;
         private float _iconScale = XingShuConfigKeys.ActionAssistIconScaleDefault;
 
+        private bool _navBarEnabled = XingShuConfigKeys.ActionAssistNavBarEnabledDefault;
+        private bool _autoGoEnabled = XingShuConfigKeys.ActionAssistAutoGoDefault;
+        private bool _cameraPreviewEnabled = XingShuConfigKeys.ActionAssistCameraPreviewDefault;
+        private float _navOffsetY = XingShuConfigKeys.ActionAssistNavOffsetYDefault;
+        private float _navScale = XingShuConfigKeys.ActionAssistNavScaleDefault;
+        private bool _handHoverPreviewEnabled = XingShuConfigKeys.ActionAssistHandHoverPreviewDefault;
+        private bool _moveSpeedBadgeEnabled = XingShuConfigKeys.ActionAssistMoveSpeedBadgeDefault;
+        private bool _hideUpgradeTipEnabled = XingShuConfigKeys.ActionAssistHideUpgradeTipDefault;
+        private bool _autoSkipShopEnabled = XingShuConfigKeys.ActionAssistAutoSkipShopDefault;
+        private bool _autoSkipMonsterEnabled = XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault;
+
+        private readonly ActionAssistRouteNavController _routeNav = new ActionAssistRouteNavController();
+        private readonly ActionAssistBattleHelpers _battleHelpers = new ActionAssistBattleHelpers();
+
         private CardWindow _attachedWindow;
         private UICardWindow _attachedUi;
         private GComponent _uiLayer;
@@ -80,9 +94,51 @@ namespace XingShuRuntime.Utilities
             : XingShuConfigService.GetFloat(XingShuConfigKeys.ActionAssistIconScale, XingShuConfigKeys.ActionAssistIconScaleDefault,
                 XingShuConfigKeys.ActionAssistIconScaleMin, XingShuConfigKeys.ActionAssistIconScaleMax);
 
+        internal static bool NavBarEnabled => _instance != null
+            ? _instance._navBarEnabled
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistNavBarEnabled, XingShuConfigKeys.ActionAssistNavBarEnabledDefault);
+
+        internal static bool AutoGoEnabled => _instance != null
+            ? _instance._autoGoEnabled
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoGo, XingShuConfigKeys.ActionAssistAutoGoDefault);
+
+        internal static bool CameraPreviewEnabled => _instance != null
+            ? _instance._cameraPreviewEnabled
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistCameraPreview, XingShuConfigKeys.ActionAssistCameraPreviewDefault);
+
+        internal static float NavOffsetY => _instance != null
+            ? _instance._navOffsetY
+            : XingShuConfigService.GetFloat(XingShuConfigKeys.ActionAssistNavOffsetY, XingShuConfigKeys.ActionAssistNavOffsetYDefault,
+                XingShuConfigKeys.ActionAssistNavOffsetYMin, XingShuConfigKeys.ActionAssistNavOffsetYMax);
+
+        internal static float NavScale => _instance != null
+            ? _instance._navScale
+            : XingShuConfigService.GetFloat(XingShuConfigKeys.ActionAssistNavScale, XingShuConfigKeys.ActionAssistNavScaleDefault,
+                XingShuConfigKeys.ActionAssistNavScaleMin, XingShuConfigKeys.ActionAssistNavScaleMax);
+
+        internal static bool HandHoverPreviewEnabled => _instance != null
+            ? _instance._handHoverPreviewEnabled
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistHandHoverPreview, XingShuConfigKeys.ActionAssistHandHoverPreviewDefault);
+
+        internal static bool MoveSpeedBadgeEnabled => _instance != null
+            ? _instance._moveSpeedBadgeEnabled
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistMoveSpeedBadge, XingShuConfigKeys.ActionAssistMoveSpeedBadgeDefault);
+
+        internal static bool HideUpgradeTipEnabled => _instance != null
+            ? _instance._hideUpgradeTipEnabled
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistHideUpgradeTip, XingShuConfigKeys.ActionAssistHideUpgradeTipDefault);
+
+        internal static bool AutoSkipShopEnabled => _instance != null
+            ? _instance._autoSkipShopEnabled
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoSkipShop, XingShuConfigKeys.ActionAssistAutoSkipShopDefault);
+
+        internal static bool AutoSkipMonsterEnabled => _instance != null
+            ? _instance._autoSkipMonsterEnabled
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoSkipMonster, XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault);
+
         internal static void Install(GameObject host)
         {
-            if (host == null) return;
+            if (host == null || !LauncherModules.CanLoad(nameof(ActionAssistRuntime))) return;
             if (_instance == null)
             {
                 _instance = host.GetComponent<ActionAssistRuntime>() ?? host.AddComponent<ActionAssistRuntime>();
@@ -94,7 +150,7 @@ namespace XingShuRuntime.Utilities
                     "行动辅助",
                     () => SetEnabled(!IsEnabled),
                     34,
-                    "遥控骰子与选点数多岔路落点预览、分支筛选栏与棋盘实时路线高亮",
+                    "移动寻路导航条与一键直达、遥控骰子/手牌悬停预览、原生移速徽章与自动跳店/放怪",
                     "行动",
                     () => IsEnabled);
             }
@@ -152,7 +208,86 @@ namespace XingShuRuntime.Utilities
             XingShuConfigService.SetFloat(XingShuConfigKeys.ActionAssistIconScale, clamped,
                 XingShuConfigKeys.ActionAssistIconScaleMin, XingShuConfigKeys.ActionAssistIconScaleMax);
             XingShuConfigService.Save();
-            if (_instance != null) { _instance._iconScale = clamped; _instance.ForceRebuild(); }
+            if (_instance != null)
+            {
+                _instance._iconScale = clamped;
+                _instance.SyncSubsystems();
+                _instance.ForceRebuild();
+            }
+        }
+
+        internal static void SetNavBarEnabled(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistNavBarEnabled, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._navBarEnabled = value; _instance.SyncSubsystems(); }
+        }
+
+        internal static void SetAutoGoEnabled(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistAutoGo, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._autoGoEnabled = value; _instance.SyncSubsystems(); }
+        }
+
+        internal static void SetCameraPreviewEnabled(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistCameraPreview, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._cameraPreviewEnabled = value; _instance.SyncSubsystems(); }
+        }
+
+        internal static void SetNavOffsetY(float value)
+        {
+            float clamped = Mathf.Clamp(value, XingShuConfigKeys.ActionAssistNavOffsetYMin, XingShuConfigKeys.ActionAssistNavOffsetYMax);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.ActionAssistNavOffsetY, clamped,
+                XingShuConfigKeys.ActionAssistNavOffsetYMin, XingShuConfigKeys.ActionAssistNavOffsetYMax);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._navOffsetY = clamped; _instance.SyncSubsystems(); }
+        }
+
+        internal static void SetNavScale(float value)
+        {
+            float clamped = Mathf.Clamp(value, XingShuConfigKeys.ActionAssistNavScaleMin, XingShuConfigKeys.ActionAssistNavScaleMax);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.ActionAssistNavScale, clamped,
+                XingShuConfigKeys.ActionAssistNavScaleMin, XingShuConfigKeys.ActionAssistNavScaleMax);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._navScale = clamped; _instance.SyncSubsystems(); }
+        }
+
+        internal static void SetHandHoverPreviewEnabled(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistHandHoverPreview, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._handHoverPreviewEnabled = value; _instance.SyncSubsystems(); }
+        }
+
+        internal static void SetMoveSpeedBadgeEnabled(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistMoveSpeedBadge, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._moveSpeedBadgeEnabled = value; _instance.SyncSubsystems(); }
+        }
+
+        internal static void SetHideUpgradeTipEnabled(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistHideUpgradeTip, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._hideUpgradeTipEnabled = value; _instance.SyncSubsystems(); }
+        }
+
+        internal static void SetAutoSkipShopEnabled(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistAutoSkipShop, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._autoSkipShopEnabled = value; _instance.SyncSubsystems(); }
+        }
+
+        internal static void SetAutoSkipMonsterEnabled(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistAutoSkipMonster, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._autoSkipMonsterEnabled = value; _instance.SyncSubsystems(); }
         }
 
         internal static void ResetDefaults()
@@ -163,6 +298,16 @@ namespace XingShuRuntime.Utilities
             SetShowBoardPath(XingShuConfigKeys.ActionAssistShowBoardPathDefault);
             SetShowSummaryBar(XingShuConfigKeys.ActionAssistShowSummaryBarDefault);
             SetIconScale(XingShuConfigKeys.ActionAssistIconScaleDefault);
+            SetNavBarEnabled(XingShuConfigKeys.ActionAssistNavBarEnabledDefault);
+            SetAutoGoEnabled(XingShuConfigKeys.ActionAssistAutoGoDefault);
+            SetCameraPreviewEnabled(XingShuConfigKeys.ActionAssistCameraPreviewDefault);
+            SetNavOffsetY(XingShuConfigKeys.ActionAssistNavOffsetYDefault);
+            SetNavScale(XingShuConfigKeys.ActionAssistNavScaleDefault);
+            SetHandHoverPreviewEnabled(XingShuConfigKeys.ActionAssistHandHoverPreviewDefault);
+            SetMoveSpeedBadgeEnabled(XingShuConfigKeys.ActionAssistMoveSpeedBadgeDefault);
+            SetHideUpgradeTipEnabled(XingShuConfigKeys.ActionAssistHideUpgradeTipDefault);
+            SetAutoSkipShopEnabled(XingShuConfigKeys.ActionAssistAutoSkipShopDefault);
+            SetAutoSkipMonsterEnabled(XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault);
         }
 
         private void Awake()
@@ -174,6 +319,7 @@ namespace XingShuRuntime.Utilities
             }
             _instance = this;
             LoadPrefs();
+            SyncSubsystems();
         }
 
         private void LoadPrefs()
@@ -185,6 +331,31 @@ namespace XingShuRuntime.Utilities
             _showSummaryBar = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistShowSummaryBar, XingShuConfigKeys.ActionAssistShowSummaryBarDefault);
             _iconScale = XingShuConfigService.GetFloat(XingShuConfigKeys.ActionAssistIconScale, XingShuConfigKeys.ActionAssistIconScaleDefault,
                 XingShuConfigKeys.ActionAssistIconScaleMin, XingShuConfigKeys.ActionAssistIconScaleMax);
+
+            _navBarEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistNavBarEnabled, XingShuConfigKeys.ActionAssistNavBarEnabledDefault);
+            _autoGoEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoGo, XingShuConfigKeys.ActionAssistAutoGoDefault);
+            _cameraPreviewEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistCameraPreview, XingShuConfigKeys.ActionAssistCameraPreviewDefault);
+            _navOffsetY = XingShuConfigService.GetFloat(XingShuConfigKeys.ActionAssistNavOffsetY, XingShuConfigKeys.ActionAssistNavOffsetYDefault,
+                XingShuConfigKeys.ActionAssistNavOffsetYMin, XingShuConfigKeys.ActionAssistNavOffsetYMax);
+            _navScale = XingShuConfigService.GetFloat(XingShuConfigKeys.ActionAssistNavScale, XingShuConfigKeys.ActionAssistNavScaleDefault,
+                XingShuConfigKeys.ActionAssistNavScaleMin, XingShuConfigKeys.ActionAssistNavScaleMax);
+            _handHoverPreviewEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistHandHoverPreview, XingShuConfigKeys.ActionAssistHandHoverPreviewDefault);
+            _moveSpeedBadgeEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistMoveSpeedBadge, XingShuConfigKeys.ActionAssistMoveSpeedBadgeDefault);
+            _hideUpgradeTipEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistHideUpgradeTip, XingShuConfigKeys.ActionAssistHideUpgradeTipDefault);
+            _autoSkipShopEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoSkipShop, XingShuConfigKeys.ActionAssistAutoSkipShopDefault);
+            _autoSkipMonsterEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoSkipMonster, XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault);
+        }
+
+        private void SyncSubsystems()
+        {
+            _routeNav.Configure(_navBarEnabled, _autoGoEnabled, _cameraPreviewEnabled, _navOffsetY, _navScale);
+            _battleHelpers.Configure(
+                _handHoverPreviewEnabled,
+                _moveSpeedBadgeEnabled,
+                _hideUpgradeTipEnabled,
+                _autoSkipShopEnabled,
+                _autoSkipMonsterEnabled,
+                _iconScale);
         }
 
         private void ForceRebuild()
@@ -195,9 +366,12 @@ namespace XingShuRuntime.Utilities
 
         private void LateUpdate()
         {
-            if (!_enabled)
+            bool moduleAllowed = LauncherModules.CanLoad(nameof(ActionAssistRuntime));
+            if (!moduleAllowed || !_enabled)
             {
                 if (_uiLayer != null || _boardLayer != null) ClearOverlays();
+                try { _routeNav.Tick(false); } catch { }
+                try { _battleHelpers.Tick(false, null, null, null, null, null); } catch { }
                 return;
             }
 
@@ -207,13 +381,42 @@ namespace XingShuRuntime.Utilities
             }
             catch (Exception ex)
             {
-                float now = Time.unscaledTime;
-                if (now >= _nextErrorLog)
-                {
-                    _nextErrorLog = now + 10f;
-                    XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[ActionAssist] LateUpdate error: " + ex.GetType().Name + ": " + ex.Message);
-                }
+                LogThrottledError("CardWindow", ex);
                 ClearOverlays();
+            }
+
+            try
+            {
+                _routeNav.Tick(true);
+            }
+            catch (Exception ex)
+            {
+                LogThrottledError("RouteNav", ex);
+            }
+
+            try
+            {
+                _battleHelpers.Tick(
+                    true,
+                    ComputeCurrentPlan,
+                    ResolveLandIcon,
+                    IsSelfBornTile,
+                    SetAutoSkipShopEnabled,
+                    SetAutoSkipMonsterEnabled);
+            }
+            catch (Exception ex)
+            {
+                LogThrottledError("BattleHelpers", ex);
+            }
+        }
+
+        private void LogThrottledError(string subsystem, Exception ex)
+        {
+            float now = Time.unscaledTime;
+            if (now >= _nextErrorLog)
+            {
+                _nextErrorLog = now + 10f;
+                XingShu.Runtime.XingShuRuntimeHost.LogLifecycle($"[ActionAssist.{subsystem}] LateUpdate error: {ex.GetType().Name}: {ex.Message}");
             }
         }
 
@@ -383,27 +586,38 @@ namespace XingShuRuntime.Utilities
 
             if (!adjacency.ContainsKey(standLand.Id)) return null;
 
-            // Collect legal forward exits (priority: visible ground walk arrows -> CanSelectedLandId(fromLandId) -> FrontIds -> Adjacency)
+            // Collect legal forward exits (ForceDir hero ignores fromLandId restriction; otherwise priority: visible ground arrows -> CanSelectedLandId -> FrontIds -> Adjacency)
             List<int> firstForward = null;
-            try
+            bool forceDir = self.player?.Hero != null && self.player.Hero.ForceDir;
+            if (forceDir)
             {
-                firstForward = MonsterTargetContext.ExtractForwardSteps(self, adjacency);
+                if (adjacency.TryGetValue(standLand.Id, out var allAdj) && allAdj != null && allAdj.Count > 0)
+                {
+                    firstForward = new List<int>(allAdj);
+                }
             }
-            catch { }
-
-            if ((firstForward == null || firstForward.Count == 0) && character.fromLandId >= 0)
+            else
             {
                 try
                 {
-                    var cand = standLand.CanSelectedLandId(character.fromLandId);
-                    if (cand != null && cand.Count > 0) firstForward = new List<int>(cand);
+                    firstForward = MonsterTargetContext.ExtractForwardSteps(self, adjacency);
                 }
                 catch { }
-            }
 
-            if ((firstForward == null || firstForward.Count == 0) && self.player?.FrontIds != null && self.player.FrontIds.Count > 0)
-            {
-                firstForward = new List<int>(self.player.FrontIds);
+                if ((firstForward == null || firstForward.Count == 0) && character.fromLandId >= 0)
+                {
+                    try
+                    {
+                        var cand = standLand.CanSelectedLandId(character.fromLandId);
+                        if (cand != null && cand.Count > 0) firstForward = new List<int>(cand);
+                    }
+                    catch { }
+                }
+
+                if ((firstForward == null || firstForward.Count == 0) && self.player?.FrontIds != null && self.player.FrontIds.Count > 0)
+                {
+                    firstForward = new List<int>(self.player.FrontIds);
+                }
             }
 
             // Collect live tile occupants & summon hazards
@@ -1364,6 +1578,18 @@ namespace XingShuRuntime.Utilities
             listDice.onClickItem.Call(btn);
         }
 
+        private bool IsSelfBornTile(int nodeId)
+        {
+            if (!_tileObjCache.TryGetValue(nodeId, out var land) || land == null) return false;
+            if (land.LandType != LandType.Born) return false;
+            var battle = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                ? SimpleSingletonProvider<GameLogicManager>.inst?.battle
+                : null;
+            var self = battle?.GetSelfPlayerData();
+            if (self?.player == null) return false;
+            return land.PlayerSerialNumber == self.player.Slot;
+        }
+
         private string ResolveLandIcon(int nodeId)
         {
             if (_tileIconCache.TryGetValue(nodeId, out string cached)) return cached;
@@ -1528,6 +1754,8 @@ namespace XingShuRuntime.Utilities
         private void OnDestroy()
         {
             ClearOverlays();
+            try { _routeNav.Dispose(); } catch { }
+            try { _battleHelpers.Dispose(); } catch { }
             if (_instance == this)
             {
                 _instance = null;

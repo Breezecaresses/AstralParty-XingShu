@@ -37,6 +37,7 @@ MODULE_GROUP_BY_ID = {
     "player-star-buffs": "对局信息",
     "player-combat-hud": "对局信息",
     "credit-guard": "对局信息",
+    "friend-watch": "对局信息",
     "defense-hint": "战术推演",
     "combat-card-points": "战术推演",
     "knockback-preview": "战术推演",

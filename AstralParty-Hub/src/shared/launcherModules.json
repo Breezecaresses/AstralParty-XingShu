@@ -1,8 +1,9 @@
 [
   {"id":"hand-monitor","name":"手牌监视","description":"局内实时查看合作局队友手牌，支持角色头像旁轻叠展开或独立悬浮窗自由停靠","types":["HandCardDisplayManager","HandCardDock"]},
   {"id":"hand-organizer","name":"手牌整理","description":"原生表现层手牌筛选（全部/效果/战斗/可出）、6 维防误合同牌合并与数量角标（×N）、视觉分类/费用排序及双皮肤可折叠拖动悬浮栏（灵感致谢原作者 一路走来 / Glyceryl6）","types":["HandCardOrganizerRuntime"]},
-  {"id":"action-assist","name":"行动辅助","description":"使用遥控骰子或选点数技能时，在点数上方按岔路方向分色预览固定步数真实落点地块、路线筛选胶囊栏与棋盘实时路线高亮","types":["ActionAssistRuntime"]},
+  {"id":"action-assist","name":"行动辅助","description":"全面行动寻路辅助：移动顶部目的地导航条与一键多岔口自动直达、镜头选点预览、遥控骰子/命运指引手牌悬浮与选点分色落点预览、原生移速加成 Buff 徽章、隐藏升星提示，以及自动跳过商店（O）与自动放过怪物（K）","types":["ActionAssistRuntime"]},
   {"id":"landing-threat-count","name":"落点受击预警","description":"玩家投骰寻路或使用遥控骰子预览落点时，直接在每个最终寻路落点格上实时标注有多少只怪物能打到你（反事实落点模拟 + 4.3 万场实测分叉规则，区分必追与随机可能并支持悬停展开怪物明细）","types":["LandingThreatRuntime"]},
+  {"id":"friend-watch","name":"好友一键观战","description":"好友列表与房间列表按需点击「观战」直进已开局房间（零后台串房探测），内置 5 层防卡死引擎、全量战斗/筹码/事件串房隔离与 RPC 异常护盾、自动跟随被点好友视角、房号/观战码直达与顶部安全退出条，PC 与安卓 PE 通用","types":["WatchAssistantRuntime"]},
   {"id":"battle-stats","name":"对局伤害统计","description":"局内实时统计各玩家输出、实际伤害、承伤、治疗、星币与星枢综合评分，支持简明与详尽双视图及自由缩放停靠","types":["BattleStatsOverlay"]},
   {"id":"shop-tracker","name":"商店购牌追踪","description":"独立追踪 PVE/PVP/贩卖机/植物商店完整货架、已购卡牌与队友 ATM 转账记录；幽魂暗巷糖果机己方进店透视在售卡牌、森秋幻境植物商店展示可购卡池与建筑效果，他人逛店时弹出游戏原生选卡框实时高亮","types":["MatchShopPanel"]},
   {"id":"chip-tracker","name":"筹码选择追踪","description":"独立追踪全员蓝/紫/金筹码三选一与刷新历史，队友选筹码时弹出多人同屏官方圆形 Battle Token 徽章，支持自定义品质配色","types":["MatchChipPanel"]},

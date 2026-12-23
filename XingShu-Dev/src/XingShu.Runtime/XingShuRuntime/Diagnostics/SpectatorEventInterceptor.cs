@@ -150,7 +150,7 @@ namespace XingShu.SpectatorTelemetry
                 if (netRpc.WatchJoinRoomS2C != null)
                 {
                     var cur = netRpc.WatchJoinRoomS2C.OnWatchJoinRoomS2CServerCallBackAsync;
-                    if (cur != InterceptedWatchJoin)
+                    if (cur != InterceptedWatchJoin && !XingShuRuntime.Social.WatchRpcHub.IsOwnedWatchJoin(cur))
                     {
                         _origWatchJoin = cur;
                         netRpc.WatchJoinRoomS2C.OnWatchJoinRoomS2CServerCallBackAsync = InterceptedWatchJoin;
@@ -162,7 +162,7 @@ namespace XingShu.SpectatorTelemetry
                 if (netRpc.WatchRefreshRoomStateS2C != null)
                 {
                     var cur = netRpc.WatchRefreshRoomStateS2C.OnWatchRefreshRoomStateS2CServerCallBackAsync;
-                    if (cur != InterceptedWatchRefresh)
+                    if (cur != InterceptedWatchRefresh && !XingShuRuntime.Social.WatchRpcHub.IsOwnedWatchRefresh(cur))
                     {
                         _origRefresh = cur;
                         netRpc.WatchRefreshRoomStateS2C.OnWatchRefreshRoomStateS2CServerCallBackAsync = InterceptedWatchRefresh;
@@ -174,7 +174,7 @@ namespace XingShu.SpectatorTelemetry
                 if (netRpc.WatchExitRoomS2C != null)
                 {
                     var cur = netRpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync;
-                    if (cur != InterceptedWatchExit)
+                    if (cur != InterceptedWatchExit && !XingShuRuntime.Social.WatchRpcHub.IsOwnedWatchExit(cur))
                     {
                         _origExit = cur;
                         netRpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync = InterceptedWatchExit;
