@@ -254,6 +254,17 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
                       {overview.mode === 'pvp' && <> · 净经济 {formatSignedInt(p.netEconomy)}</>}
                     </span>
                     {(overview.mode !== 'pvp' || p.taskMonsterDamage > 0) && <span>任务怪 {formatInt(p.taskMonsterDamage)}</span>}
+                    {p.chipDamage != null && Number.isSafeInteger(p.chipDamage) && p.chipDamage > 0 && (
+                      <span
+                        title={
+                          p.chipDamageDetails?.length
+                            ? p.chipDamageDetails.map(d => `${d.name} ${formatInt(d.damage)}`).join(' · ')
+                            : undefined
+                        }
+                      >
+                        筹码 {formatInt(p.chipDamage)}
+                      </span>
+                    )}
                     {!boss && (overview.mode !== 'pvp' || p.bossDamage > 0) && <span>Boss {formatBossDamage(p.bossDamage)}</span>}
                     {p === finisher && <span className="replay-badge gold">Boss 最后一击</span>}
                   </div>

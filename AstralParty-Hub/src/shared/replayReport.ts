@@ -74,15 +74,23 @@ export function mergeReplayRounds<T extends ReplayRoundTrendItem | ReplayRoundEc
   });
 }
 
+const damageBreakdownFields = ['combat', 'chip', 'skill', 'card', 'other'];
+const damageBreakdown = (v: unknown) =>
+  v == null || (record(v) && damageBreakdownFields.every(key => optionalNumber(v[key])));
+const chipDamageDetail = (d: { id: number; name: string; damage: number }) =>
+  !!d && integer(d.id) && text(d.name) && optionalNumber(d.damage);
+
 // Older summaries omit some counters and may serialize UIDs as strings. Validate provided
 // values before they reach JSX, arithmetic or the export templates, without fabricating zeros.
 function settlement(p: ReplayPlayerReport & { stars?: number; battleDiceSixCount?: number }) {
   return !!p && text(p.id) && !!p.id && text(p.label) && text(p.nick) && text(p.heroName) &&
     integer(p.heroId) && integer(p.slot) && optionalId(p.pid) && optionalFlag(p.finalKillBoss) &&
-    [p.level, p.initGold, p.rank, p.pkDamageMax, p.killCount, p.totalDamage, p.realDamage,
+    [p.level, p.initGold, p.rank, p.pkDamageMax, p.killCount, p.totalDamage, p.realDamage, p.chipDamage,
       p.taskMonsterDamage, p.bossDamage, p.totalDie, p.totalInjured, p.treatmentScore, p.movePoint,
       p.totalGold, p.transferOut, p.transferIn, p.stolenGold, p.starSpend, p.netEconomy, p.conversionRatio,
       p.pre6PayCount, p.pre6OppCount, p.pre6Willingness, p.stars, p.battleDiceSixCount].every(optionalNumber) &&
+    damageBreakdown(p.damageBreakdown) &&
+    (p.chipDamageDetails == null || list(p.chipDamageDetails, chipDamageDetail)) &&
     list(p.relics, chip);
 }
 

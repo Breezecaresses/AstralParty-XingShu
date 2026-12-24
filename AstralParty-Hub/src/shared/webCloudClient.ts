@@ -138,6 +138,19 @@ export interface ReplayPlayerReport {
   killCount: number;
   totalDamage: number;
   realDamage: number;
+  chipDamage?: number;
+  damageBreakdown?: {
+    combat: number;
+    chip: number;
+    skill: number;
+    card: number;
+    other: number;
+  };
+  chipDamageDetails?: Array<{
+    id: number;
+    name: string;
+    damage: number;
+  }>;
   taskMonsterDamage: number;
   bossDamage: number;
   totalDie: number;

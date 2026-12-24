@@ -130,9 +130,21 @@ for (const input of [legacyChips, normalizedChips]) {
 }
 
 for (const key of ['pid', 'pre6PayCount', 'pre6OppCount', 'pre6Willingness', 'killCount',
-  'rank', 'totalDamage', 'pkDamageMax', 'battleDiceSixCount', 'stars', 'finalKillBoss']) {
+  'rank', 'totalDamage', 'chipDamage', 'chipDamageDetails', 'pkDamageMax', 'battleDiceSixCount', 'stars', 'finalKillBoss']) {
   assert.throws(() => checkReplaySummary({ ...summary, players: [{ ...players[0], [key]: {} }] }), invalid, key);
 }
+assert.throws(() => checkReplaySummary({ ...summary, players: [{ ...players[0], damageBreakdown: { chip: 'bad' } as unknown as ReplayPlayerReport['damageBreakdown'] }] }), invalid);
+const withChipDamage = checkReplaySummary({
+  ...summary,
+  players: [{
+    ...players[0],
+    chipDamage: 153,
+    damageBreakdown: { combat: 30, chip: 153, skill: 0, card: 5, other: 0 },
+    chipDamageDetails: [{ id: 50079, name: '金色飞星', damage: 128 }, { id: 50078, name: '紫色飞星', damage: 25 }],
+  }],
+});
+assert.equal(withChipDamage.players[0].chipDamage, 153);
+assert.equal(withChipDamage.players[0].chipDamageDetails?.length, 2);
 
 // Exclude only the ambiguous participant. Do not shift later events or rewrite the raw data.
 const conflict = { ...steps[0], players: [...steps[0].players, { ...steps[0].players[0], stars: 2 }] };
