@@ -91,12 +91,10 @@ class MonsterBadgeContracts(unittest.TestCase):
 
     def test_spawn_projection_cannot_revive_retired_markers(self):
         spawn = read("Targeting/EventMonsterSpawnRuntime.cs")
-        render = spawn.split("void RenderMarkers(", 1)[1].split("void PlaceAllMarkers(", 1)[0]
-        self.assertLess(render.index("ClearMarkers(desired.Count)"), render.index("PlaceAllMarkers()"))
-        clear = spawn.split("void ClearMarkers(", 1)[1].split("void DisposeTogglePill(", 1)[0]
-        self.assertIn("_markers.RemoveAt(i)", clear)
-        for layer in ("Ring", "Back", "Text"):
-            self.assertIn("vis." + layer + ".Dispose()", clear)
+        update = spawn.split("void UpdateMarks(", 1)[1].split("int UpdateMark(", 1)[0]
+        self.assertLess(update.index("count = UpdateMark("), update.index("ClearMarks(count);"))
+        clear = spawn.split("void ClearMarks(", 1)[1].split("void ClearSession(", 1)[0]
+        self.assertLess(clear.index("_marks.RemoveAt(i)"), clear.index("mark.Dispose()"))
 
     def test_per_monster_round_data_takes_priority(self):
         body = STATS.split("void ObserveRound(", 1)[1].split("void ObserveAction(", 1)[0]

@@ -9,7 +9,6 @@ namespace XingShuRuntime.Targeting
         StaticExact = 0,
         RecordedExact = 1,
         RecordedCandidate = 2,
-        MonsterTileCandidate = 3,
     }
 
     internal enum EventSpawnScheduleSource
@@ -63,7 +62,7 @@ namespace XingShuRuntime.Targeting
         public int ObservationCount;
 
         public string DisplayName => string.IsNullOrEmpty(MonsterName) ? "" :
-            (VariableMonster || SourceKind == EventSpawnSourceKind.RecordedCandidate ? MonsterName + "?" : MonsterName);
+            (SourceKind == EventSpawnSourceKind.RecordedCandidate ? "可能是" + MonsterName : MonsterName);
     }
 
     internal sealed class UpcomingEventSpawnPlan
@@ -74,18 +73,18 @@ namespace XingShuRuntime.Targeting
         public int TriggerProgress;
         public int TurnsAhead;
         public bool IsDelayedSchedule;
-        public bool UsesMonsterTileFallback;
         public bool IsFixedKnown;
         public bool IsRandomTileEvent;
         public readonly List<ResolvedSpawnPoint> Points = new List<ResolvedSpawnPoint>();
         public readonly List<KeyValuePair<string, int>> RandomRoster = new List<KeyValuePair<string, int>>();
+        // Who they are, in the same order.
+        public readonly List<int> RandomRosterIds = new List<int>();
     }
 
     internal sealed class TileSpawnBadgeGroup
     {
         public int NodeId;
         public int MinTurnsAhead;
-        public EventSpawnSourceKind PrimarySourceKind;
         public readonly List<ResolvedSpawnPoint> Points = new List<ResolvedSpawnPoint>();
     }
 
@@ -94,7 +93,7 @@ namespace XingShuRuntime.Targeting
     /// Follows strict truth semantics:
     /// 1. Exact static tiles from MapEventInfoConfigure Params1/Params2 when encoded in client tables.
     /// 2. Previously observed spawn tiles recorded from real MonsterRefreshS2C callbacks for server-defined LandUnits events.
-    /// 3. Live board LandType.Monster candidate tiles only for random spawns. Unknown server-defined positions stay unmarked.
+    /// 3. Random spawns only tell who comes. Neither they nor unknown server-defined positions have a tile.
     /// Non-spawning events (pure stat buffs, boss wake-up without spawn, train damage) are excluded cleanly.
     /// </summary>
     internal static class EventMonsterSpawnMath
@@ -318,7 +317,6 @@ namespace XingShuRuntime.Targeting
             int lookaheadRounds,
             IReadOnlyList<EventSpawnSpec> events,
             ICollection<int> validBoardNodeIds,
-            IReadOnlyList<int> monsterLandNodeIds,
             Func<int, IReadOnlyList<EventSpawnObservation>> lookupRecordedObservations,
             Func<int, string> resolveMonsterName,
             Func<int, bool> isKnownMonsterId = null,
@@ -445,33 +443,13 @@ namespace XingShuRuntime.Targeting
                 }
 
                 // Tier 2: Random spawns only.
-                plan.UsesMonsterTileFallback = true;
                 var roster = TryExtractRandomSpawnRoster(spec, isKnownMonsterId);
                 for (int r = 0; r < roster.Count; r++)
                 {
                     plan.RandomRoster.Add(new KeyValuePair<string, int>(
                         SafeMonsterName(roster[r].Key, resolveMonsterName),
                         roster[r].Value));
-                }
-                if (monsterLandNodeIds != null && monsterLandNodeIds.Count > 0)
-                {
-                    for (int m = 0; m < monsterLandNodeIds.Count; m++)
-                    {
-                        int nodeId = monsterLandNodeIds[m];
-                        if (!validBoardNodeIds.Contains(nodeId)) continue;
-                        plan.Points.Add(new ResolvedSpawnPoint
-                        {
-                            NodeId = nodeId,
-                            TurnsAhead = delta,
-                            TriggerProgress = trigger,
-                            EventId = spec.EventId,
-                            EventName = plan.EventName,
-                            MonsterId = 0,
-                            MonsterName = "",
-                            SourceKind = EventSpawnSourceKind.MonsterTileCandidate,
-                            ObservationCount = 0,
-                        });
-                    }
+                    plan.RandomRosterIds.Add(roster[r].Key);
                 }
                 plans.Add(plan);
             }
@@ -506,12 +484,10 @@ namespace XingShuRuntime.Targeting
                             {
                                 NodeId = pt.NodeId,
                                 MinTurnsAhead = pt.TurnsAhead,
-                                PrimarySourceKind = pt.SourceKind,
                             };
                             map[pt.NodeId] = group;
                         }
                         if (pt.TurnsAhead != group.MinTurnsAhead) continue;
-                        if ((int)pt.SourceKind < (int)group.PrimarySourceKind) group.PrimarySourceKind = pt.SourceKind;
                         group.Points.Add(pt);
                     }
                 }
@@ -525,53 +501,6 @@ namespace XingShuRuntime.Targeting
                 return a.NodeId.CompareTo(b.NodeId);
             });
             return list;
-        }
-
-        internal static string FormatTileBadgeText(TileSpawnBadgeGroup group)
-        {
-            if (group == null || group.Points.Count == 0) return "";
-            string turnTag = group.MinTurnsAhead <= 1 ? "下回合" : (group.MinTurnsAhead + "回合后");
-
-            // Aggregate named monsters on this tile (preserving order)
-            var counts = new Dictionary<string, int>();
-            var order = new List<string>();
-
-            for (int i = 0; i < group.Points.Count; i++)
-            {
-                var pt = group.Points[i];
-                string displayName = pt.DisplayName;
-                if (!string.IsNullOrEmpty(displayName))
-                {
-                    int cur;
-                    if (!counts.TryGetValue(displayName, out cur))
-                    {
-                        order.Add(displayName);
-                        counts[displayName] = 1;
-                    }
-                    else
-                    {
-                        counts[displayName] = cur + 1;
-                    }
-                }
-            }
-
-            if (order.Count == 0)
-            {
-                return turnTag + " 刷怪候选 #" + group.NodeId;
-            }
-
-            var sb = new StringBuilder();
-            sb.Append(turnTag).Append(" · ");
-            int shown = Math.Min(order.Count, 2);
-            for (int i = 0; i < shown; i++)
-            {
-                if (i > 0) sb.Append(" / ");
-                string name = order[i];
-                sb.Append(name);
-                if (counts[name] > 1) sb.Append("×").Append(counts[name]);
-            }
-            if (order.Count > shown) sb.Append(" 等");
-            return sb.ToString();
         }
 
         internal static string PositionSummary(UpcomingEventSpawnPlan plan)
@@ -591,12 +520,12 @@ namespace XingShuRuntime.Targeting
         internal static string FormatPlanSummaryLine(UpcomingEventSpawnPlan plan)
         {
             if (plan == null) return "";
-            string turnTag = plan.TurnsAhead <= 1 ? "下回合" : (plan.TurnsAhead + "回合后");
             var sb = new StringBuilder();
-            sb.Append("• 第").Append(plan.TriggerProgress).Append("轮（").Append(turnTag).Append("）");
+            // The progress is not the round: it can go up by more than one of them, or back.
+            sb.Append("• ").Append(plan.TurnsAhead).Append("轮后（进度 ").Append(plan.TriggerProgress).Append("）");
             sb.Append("【").Append(plan.EventName).Append("】");
 
-            if (plan.UsesMonsterTileFallback)
+            if (plan.IsRandomTileEvent)
             {
                 if (plan.RandomRoster.Count > 0)
                 {
@@ -606,11 +535,9 @@ namespace XingShuRuntime.Targeting
                         if (i > 0) sb.Append("、");
                         sb.Append(plan.RandomRoster[i].Key).Append("×").Append(plan.RandomRoster[i].Value);
                     }
-                    if (plan.Points.Count > 0) sb.Append("，标出 ").Append(plan.Points.Count).Append(" 处怪物格");
                     return sb.ToString();
                 }
-                sb.Append(plan.IsRandomTileEvent ? "：随机刷怪，标出 " : "：随机/待实测，标出 ")
-                  .Append(plan.Points.Count).Append(" 处怪物格候选");
+                sb.Append("：落点随机");
                 if (!string.IsNullOrEmpty(plan.EventDesc))
                 {
                     sb.Append("（").Append(TrimShort(plan.EventDesc, 32)).Append("）");
@@ -631,26 +558,6 @@ namespace XingShuRuntime.Targeting
             }
             if (plan.Points.Count > limit) sb.Append(" 等").Append(plan.Points.Count).Append("处");
             return sb.ToString();
-        }
-
-        // Keep the tip near its ring. Try the other side of a busy tile rather
-        // than pushing a label across the board or over native status bars.
-        internal static bool TryPlaceLabel(float cx, float cy, float width, float height,
-            float screenWidth, float screenHeight, Func<float, float, float, float, bool> occupied,
-            out float x, out float y)
-        {
-            x = y = 0;
-            if (!(width > 0 && height > 0 && cx >= 0 && cy >= 0 &&
-                  cx <= screenWidth && cy <= screenHeight && width <= screenWidth && height <= screenHeight))
-                return false;
-            x = Math.Max(0, Math.Min(cx - width * .5f, screenWidth - width));
-            for (int i = 0; i < 4; i++)
-            {
-                float gap = i < 2 ? 0f : height + 4f;
-                y = i % 2 == 0 ? cy - height - 6f - gap : cy + 20f + gap;
-                if (y >= 0f && y + height <= screenHeight && !occupied(x, y, width, height)) return true;
-            }
-            return false;
         }
 
         private static string SafeMonsterName(int monsterId, Func<int, string> resolveMonsterName)

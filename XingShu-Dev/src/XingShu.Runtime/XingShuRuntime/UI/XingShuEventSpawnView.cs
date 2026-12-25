@@ -12,21 +12,16 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuEventSpawnView
     {
         private readonly GameObject _root;
-        private Toggle _eventSpawnToggle;
-        private Toggle _eventSpawnShowToggle;
-        private Toggle _eventSpawnShowBanner;
-        private Toggle _eventSpawnLockToggle;
-        private Slider _eventSpawnScaleSlider;
-        private Text _eventSpawnScaleText;
-        private Slider _eventSpawnToggleXSlider;
-        private Text _eventSpawnToggleXText;
-        private Slider _eventSpawnToggleYSlider;
-        private Text _eventSpawnToggleYText;
-        private Slider _eventSpawnBannerXSlider;
-        private Text _eventSpawnBannerXText;
-        private Slider _eventSpawnBannerYSlider;
-        private Text _eventSpawnBannerYText;
-        private Text _eventSpawnSummaryText;
+        private Toggle _enabledToggle;
+        private Toggle _barToggle;
+        private Toggle _lockToggle;
+        private Slider _figureSlider;
+        private Text _figureText;
+        private Slider _tagSlider;
+        private Text _tagText;
+        private Slider _scaleSlider;
+        private Text _scaleText;
+        private Text _summaryText;
         private bool _suppressCallbacks;
 
         internal GameObject Root => _root;
@@ -42,108 +37,90 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "EventSpawnScrollView", out GameObject content);
 
-            GameObject spawnCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_EventMonsterSpawn", 574f);
-            Text spawnTitle = XingShuUIFactory.CreateText(spawnCard, "Title", "后续事件刷怪位置预警（2回合内）", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(spawnTitle.rectTransform, new Vector2(20f, -14f), new Vector2(380f, 28f));
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "Card_EventMonsterSpawn", 500f);
+            Text title = XingShuUIFactory.CreateText(card, "Title", "刷怪预警（近 2 轮）", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -14f), new Vector2(380f, 28f));
 
-            _eventSpawnToggle = XingShuUIFactory.CreateToggle(spawnCard, "EventSpawnToggle", "显示刷怪位置", EventMonsterSpawnRuntime.IsEnabled,
+            _enabledToggle = XingShuUIFactory.CreateToggle(card, "EventSpawnToggle", "启用", EventMonsterSpawnRuntime.IsEnabled,
                 value => { if (!_suppressCallbacks) EventMonsterSpawnRuntime.SetEnabled(value); });
-            XingShuViewCardHelper.PlaceTopRight(_eventSpawnToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(168f, 32f));
+            XingShuViewCardHelper.PlaceTopRight(_enabledToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(168f, 32f));
 
-            Text spawnHint = XingShuUIFactory.CreateText(spawnCard, "Description",
-                "预告未来 2 回合的刷怪事件。同格只标最近一波，蓝色代表候选格，怪名后的问号表示种类待确认。落点未知时只预告事件。顶部开关和横幅可拖动。",
+            Text hint = XingShuUIFactory.CreateText(card, "Description",
+                "即将出现的怪物以半透明小人标在落点上，下方字块写明剩余轮数和怪物名称。落点随机的怪物不在棋盘上标出，只在顶部提示条中列出。" +
+                "同一格只标最近一波。玩家倒下、触发事件等使进度变化时，预警随之更新。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
-            XingShuViewCardHelper.PlaceStretchTop(spawnHint.rectTransform, 46f, 50f, 40f);
+            XingShuViewCardHelper.PlaceStretchTop(hint.rectTransform, 46f, 50f, 40f);
 
-            _eventSpawnSummaryText = XingShuUIFactory.CreateText(spawnCard, "Summary", "", 13, XingShuUITheme.PrimaryText, TextAnchor.UpperLeft);
-            _eventSpawnSummaryText.supportRichText = false;
-            XingShuViewCardHelper.PlaceStretchTop(_eventSpawnSummaryText.rectTransform, 100f, 92f, 40f);
+            _summaryText = XingShuUIFactory.CreateText(card, "Summary", "", 13, XingShuUITheme.PrimaryText, TextAnchor.UpperLeft);
+            _summaryText.supportRichText = false;
+            XingShuViewCardHelper.PlaceStretchTop(_summaryText.rectTransform, 100f, 92f, 40f);
 
-            _eventSpawnShowToggle = XingShuUIFactory.CreateToggle(spawnCard, "EventSpawnShowToggle", "显示顶部开关", EventMonsterSpawnRuntime.ShowToggle,
-                value => { if (!_suppressCallbacks) EventMonsterSpawnRuntime.SetShowToggle(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_eventSpawnShowToggle.GetComponent<RectTransform>(), new Vector2(20f, -198f), new Vector2(168f, 30f));
+            _barToggle = XingShuUIFactory.CreateToggle(card, "EventSpawnShowBar", "显示顶部提示条", EventMonsterSpawnRuntime.ShowBar,
+                value => { if (!_suppressCallbacks) EventMonsterSpawnRuntime.SetShowBar(value); });
+            XingShuViewCardHelper.PlaceTopLeft(_barToggle.GetComponent<RectTransform>(), new Vector2(20f, -198f), new Vector2(190f, 30f));
 
-            _eventSpawnShowBanner = XingShuUIFactory.CreateToggle(spawnCard, "EventSpawnShowBanner", "显示顶部横幅", EventMonsterSpawnRuntime.ShowBannerEnabled,
-                value => { if (!_suppressCallbacks) EventMonsterSpawnRuntime.SetShowBanner(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_eventSpawnShowBanner.GetComponent<RectTransform>(), new Vector2(200f, -198f), new Vector2(168f, 30f));
-
-            _eventSpawnLockToggle = XingShuUIFactory.CreateToggle(spawnCard, "EventSpawnLockToggle", "锁定UI位置", EventMonsterSpawnRuntime.UiLocked,
+            _lockToggle = XingShuUIFactory.CreateToggle(card, "EventSpawnLockToggle", "锁定提示条位置", EventMonsterSpawnRuntime.UiLocked,
                 value => { if (!_suppressCallbacks) EventMonsterSpawnRuntime.SetUiLocked(value); });
-            XingShuViewCardHelper.PlaceTopRight(_eventSpawnLockToggle.GetComponent<RectTransform>(), new Vector2(-20f, -198f), new Vector2(150f, 30f));
+            XingShuViewCardHelper.PlaceTopRight(_lockToggle.GetComponent<RectTransform>(), new Vector2(-20f, -198f), new Vector2(190f, 30f));
 
-            XingShuViewCardHelper.AddPercentSliderRow(spawnCard, "EventSpawnUiScale", "预警UI缩放（65%–160%）", 238f,
+            XingShuViewCardHelper.AddPercentSliderRow(card, "EventSpawnFigureSolid", "小人不透明度（0% 为不显示）", 238f,
+                0f, 1f, EventMonsterSpawnRuntime.Look.Figure,
+                v => { SpawnLook look = EventMonsterSpawnRuntime.Look; look.Figure = Step(v); EventMonsterSpawnRuntime.SetLook(look); UpdateSync(); },
+                () => _suppressCallbacks,
+                out _figureSlider, out _figureText);
+
+            XingShuViewCardHelper.AddPercentSliderRow(card, "EventSpawnTagSolid", "字块不透明度（0% 为不显示）", 292f,
+                0f, 1f, EventMonsterSpawnRuntime.Look.Tag,
+                v => { SpawnLook look = EventMonsterSpawnRuntime.Look; look.Tag = Step(v); EventMonsterSpawnRuntime.SetLook(look); UpdateSync(); },
+                () => _suppressCallbacks,
+                out _tagSlider, out _tagText);
+
+            XingShuViewCardHelper.AddPercentSliderRow(card, "EventSpawnUiScale", "整体大小（65%–160%）", 346f,
                 XingShuConfigKeys.EventSpawnUiScaleMin, XingShuConfigKeys.EventSpawnUiScaleMax,
-                EventMonsterSpawnRuntime.UiScale,
-                v => { EventMonsterSpawnRuntime.SetUiScale(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
+                EventMonsterSpawnRuntime.Look.Scale,
+                v => { SpawnLook look = EventMonsterSpawnRuntime.Look; look.Scale = Step(v); EventMonsterSpawnRuntime.SetLook(look); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _eventSpawnScaleSlider, out _eventSpawnScaleText);
+                out _scaleSlider, out _scaleText);
 
-            XingShuViewCardHelper.AddPercentSliderRow(spawnCard, "EventSpawnToggleX", "开关按钮水平位置 X（左 → 右）", 292f,
-                0f, 1f, EventMonsterSpawnRuntime.ToggleX,
-                v => { EventMonsterSpawnRuntime.SetTogglePosition(v, EventMonsterSpawnRuntime.ToggleY); UpdateSync(); },
-                () => _suppressCallbacks,
-                out _eventSpawnToggleXSlider, out _eventSpawnToggleXText);
+            Text barText = XingShuUIFactory.CreateText(card, "BarDescription",
+                "顶部提示条：点击眼睛可启用或停用预警，点击怪物可将镜头移到落点，按住可拖动，拖回原处会自动对齐。任务说明等内容在该处展开时，提示条会暂时隐藏。",
+                12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
+            XingShuViewCardHelper.PlaceStretchTop(barText.rectTransform, 404f, 34f, 40f);
 
-            XingShuViewCardHelper.AddPercentSliderRow(spawnCard, "EventSpawnToggleY", "开关按钮垂直位置 Y（上 → 下）", 346f,
-                0f, 1f, EventMonsterSpawnRuntime.ToggleY,
-                v => { EventMonsterSpawnRuntime.SetTogglePosition(EventMonsterSpawnRuntime.ToggleX, v); UpdateSync(); },
-                () => _suppressCallbacks,
-                out _eventSpawnToggleYSlider, out _eventSpawnToggleYText);
+            Button clearMem = XingShuViewCardHelper.CreateActionButton(card, "ClearSpawnMemory", "清空本机落点记录", () => EventMonsterSpawnRuntime.ClearLearnedMemory(), 168f, 32f);
+            XingShuViewCardHelper.PlaceTopLeft(clearMem.GetComponent<RectTransform>(), new Vector2(20f, -448f), new Vector2(168f, 32f));
 
-            XingShuViewCardHelper.AddPercentSliderRow(spawnCard, "EventSpawnBannerX", "预警横幅水平位置 X（左 → 右）", 400f,
-                0f, 1f, EventMonsterSpawnRuntime.BannerX,
-                v => { EventMonsterSpawnRuntime.SetBannerPosition(v, EventMonsterSpawnRuntime.BannerY); UpdateSync(); },
-                () => _suppressCallbacks,
-                out _eventSpawnBannerXSlider, out _eventSpawnBannerXText);
-
-            XingShuViewCardHelper.AddPercentSliderRow(spawnCard, "EventSpawnBannerY", "预警横幅垂直位置 Y（上 → 下）", 454f,
-                0f, 1f, EventMonsterSpawnRuntime.BannerY,
-                v => { EventMonsterSpawnRuntime.SetBannerPosition(EventMonsterSpawnRuntime.BannerX, v); UpdateSync(); },
-                () => _suppressCallbacks,
-                out _eventSpawnBannerYSlider, out _eventSpawnBannerYText);
-
-            Button clearMem = XingShuViewCardHelper.CreateActionButton(spawnCard, "ClearSpawnMemory", "清空实测点位缓存", () => EventMonsterSpawnRuntime.ClearLearnedMemory(), 168f, 32f);
-            XingShuViewCardHelper.PlaceTopLeft(clearMem.GetComponent<RectTransform>(), new Vector2(20f, -522f), new Vector2(168f, 32f));
-
-            Button resetUiBtn = XingShuViewCardHelper.CreateActionButton(spawnCard, "ResetSpawnUiLayout", "重置预警UI位置", () => { EventMonsterSpawnRuntime.ResetUiLayout(); UpdateSync(); }, 156f, 32f);
-            XingShuViewCardHelper.PlaceTopRight(resetUiBtn.GetComponent<RectTransform>(), new Vector2(-20f, -522f), new Vector2(156f, 32f));
+            Button reset = XingShuViewCardHelper.CreateActionButton(card, "ResetSpawnUiLayout", "恢复默认外观", () => { EventMonsterSpawnRuntime.ResetUiLayout(); UpdateSync(); }, 156f, 32f);
+            XingShuViewCardHelper.PlaceTopRight(reset.GetComponent<RectTransform>(), new Vector2(-20f, -448f), new Vector2(156f, 32f));
         }
+
+        private static float Step(float value) => Mathf.Round(value * 20f) / 20f;
 
         internal void UpdateSync()
         {
-            if (_eventSpawnSummaryText != null && _eventSpawnSummaryText.text != EventMonsterSpawnRuntime.Summary)
-                _eventSpawnSummaryText.text = EventMonsterSpawnRuntime.Summary;
+            if (_summaryText != null && _summaryText.text != EventMonsterSpawnRuntime.Summary)
+                _summaryText.text = EventMonsterSpawnRuntime.Summary;
 
             _suppressCallbacks = true;
-            if (_eventSpawnToggle != null && _eventSpawnToggle.isOn != EventMonsterSpawnRuntime.IsEnabled)
-                _eventSpawnToggle.isOn = EventMonsterSpawnRuntime.IsEnabled;
-            if (_eventSpawnShowToggle != null && _eventSpawnShowToggle.isOn != EventMonsterSpawnRuntime.ShowToggle)
-                _eventSpawnShowToggle.isOn = EventMonsterSpawnRuntime.ShowToggle;
-            if (_eventSpawnShowBanner != null && _eventSpawnShowBanner.isOn != EventMonsterSpawnRuntime.ShowBannerEnabled)
-                _eventSpawnShowBanner.isOn = EventMonsterSpawnRuntime.ShowBannerEnabled;
-            if (_eventSpawnLockToggle != null && _eventSpawnLockToggle.isOn != EventMonsterSpawnRuntime.UiLocked)
-                _eventSpawnLockToggle.isOn = EventMonsterSpawnRuntime.UiLocked;
-            float uiScale = EventMonsterSpawnRuntime.UiScale;
-            if (_eventSpawnScaleSlider != null && Mathf.Abs(_eventSpawnScaleSlider.value - uiScale) > 0.005f)
-                _eventSpawnScaleSlider.value = uiScale;
-            if (_eventSpawnScaleText != null) _eventSpawnScaleText.text = $"{Mathf.RoundToInt(uiScale * 100f)}%";
-            float tx = EventMonsterSpawnRuntime.ToggleX;
-            if (_eventSpawnToggleXSlider != null && Mathf.Abs(_eventSpawnToggleXSlider.value - tx) > 0.005f)
-                _eventSpawnToggleXSlider.value = tx;
-            if (_eventSpawnToggleXText != null) _eventSpawnToggleXText.text = $"{Mathf.RoundToInt(tx * 100f)}%";
-            float ty = EventMonsterSpawnRuntime.ToggleY;
-            if (_eventSpawnToggleYSlider != null && Mathf.Abs(_eventSpawnToggleYSlider.value - ty) > 0.005f)
-                _eventSpawnToggleYSlider.value = ty;
-            if (_eventSpawnToggleYText != null) _eventSpawnToggleYText.text = $"{Mathf.RoundToInt(ty * 100f)}%";
-            float bx = EventMonsterSpawnRuntime.BannerX;
-            if (_eventSpawnBannerXSlider != null && Mathf.Abs(_eventSpawnBannerXSlider.value - bx) > 0.005f)
-                _eventSpawnBannerXSlider.value = bx;
-            if (_eventSpawnBannerXText != null) _eventSpawnBannerXText.text = $"{Mathf.RoundToInt(bx * 100f)}%";
-            float by = EventMonsterSpawnRuntime.BannerY;
-            if (_eventSpawnBannerYSlider != null && Mathf.Abs(_eventSpawnBannerYSlider.value - by) > 0.005f)
-                _eventSpawnBannerYSlider.value = by;
-            if (_eventSpawnBannerYText != null) _eventSpawnBannerYText.text = $"{Mathf.RoundToInt(by * 100f)}%";
+            Sync(_enabledToggle, EventMonsterSpawnRuntime.IsEnabled);
+            Sync(_barToggle, EventMonsterSpawnRuntime.ShowBar);
+            Sync(_lockToggle, EventMonsterSpawnRuntime.UiLocked);
+            SpawnLook look = EventMonsterSpawnRuntime.Look;
+            Sync(_figureSlider, _figureText, look.Figure);
+            Sync(_tagSlider, _tagText, look.Tag);
+            Sync(_scaleSlider, _scaleText, look.Scale);
             _suppressCallbacks = false;
+        }
+
+        private static void Sync(Toggle toggle, bool value)
+        {
+            if (toggle != null && toggle.isOn != value) toggle.isOn = value;
+        }
+
+        private static void Sync(Slider slider, Text text, float value)
+        {
+            if (slider != null && Mathf.Abs(slider.value - value) > 0.005f) slider.value = value;
+            if (text != null) text.text = $"{Mathf.RoundToInt(value * 100f)}%";
         }
     }
 }
