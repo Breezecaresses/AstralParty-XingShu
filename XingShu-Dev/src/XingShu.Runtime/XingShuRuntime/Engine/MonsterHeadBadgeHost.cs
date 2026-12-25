@@ -488,6 +488,8 @@ namespace XingShuRuntime.Engine
             _placement.EndColumn();
             var button = _instance != null ? _instance._toggle.VisibleButton : null;
             if (button != null) _placement.Reserve(Bounds(button));
+            var statistics = GRoot.inst?.GetChild(StatsBoardView.CoverName);
+            if (OnScreen(statistics)) _placement.Reserve(Bounds(statistics));
         }
 
         // The hero panels (110) and spawn labels (120) can run even when all

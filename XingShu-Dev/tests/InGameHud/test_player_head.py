@@ -349,7 +349,7 @@ class PlayerHeadContracts(unittest.TestCase):
                                   r"\(rect\.width < Screen\.width \|\| rect\.height < Screen\.height\)\)\s+\{\s+"
                                   r"boxes\.Add\(new PlateBox\(rect\.x - margin, rect\.y - margin, "
                                   r"rect\.width \+ margin \* 2f, rect\.height \+ margin \* 2f\)\);")
-        for name in ("Utilities/BattleStatsOverlay.cs", "Utilities/MatchEconomyPanel.cs", "Utilities/HandCardDock.cs"):
+        for name in ("Utilities/MatchEconomyPanel.cs", "Utilities/HandCardDock.cs"):
             self.assertIn("XingShuOverlayInput.Register(this, ", read(name))
         self.assertIn("() => _isOpen, () => new Rect(0f, 0f, Screen.width, Screen.height)", read("UI/XingShuUICenter.cs"))
         # This one has no canvas of its own. It is found by the name that it gives itself, right
@@ -359,6 +359,25 @@ class PlayerHeadContracts(unittest.TestCase):
         self.assertRegex(hint, r'_panel = new GComponent\s+\{\s+name = "XINGSHU_MegathSkillDamagePanel",')
         self.assertIn("EnsurePanel(battleInfoUi);", hint)
         self.assertIn("container.AddChild(_panel);", hint)
+        # Neither have the statistics. Both the plates of the players and those of the monsters
+        # look for the part that is exactly as large as they are.
+        board = read("Utilities/StatsBoardView.cs")
+        self.assertIn("AddHeadCover(GRoot.inst?.GetChild(StatsBoardView.CoverName), margin);", covers)
+        self.assertIn("GRoot.inst?.GetChild(StatsBoardView.CoverName);", read("Engine/MonsterHeadBadgeHost.cs"))
+        self.assertIn("_cover = new GComponent { name = CoverName, ", board)
+        self.assertIn("GRoot.inst.AddChild(_cover);", board)
+
+    def test_a_catcher_over_the_whole_screen_leaves_the_map_to_the_camera(self):
+        self.assertIn("if (item.rootContainer.hitArea is StatsTouch touch && !touch.Covers(vector)) continue;", INPUT)
+        touch = read("Utilities/StatsTouch.cs")
+        self.assertIn("_catcher.rootContainer.hitArea = this;", touch)
+        self.assertIn("XingShuOverlayInput.Protect(_catcher);", touch)
+        find = read("Utilities/StatsBoardView.cs").split("protected override StatsArea Find(")[1].split("protected override")[0]
+        self.assertNotIn("_laidOut", find)
+
+    def test_nothing_lies_over_the_report(self):
+        economy = read("Utilities/MatchEconomyPanel.cs")
+        self.assertEqual(economy.count("&& !BattleStatsOverlay.IsReportOpen;"), 2)
 
     def test_what_the_game_shows_over_a_head_stays_on_top(self):
         # The layer whose children are the game's own signs and numbers over the heads,

@@ -181,7 +181,7 @@ namespace XingShuRuntime.Utilities
 
         private bool IsActuallyShowing()
         {
-            return _root != null && _root.activeInHierarchy && _userVisible && BattleStatsOverlay.HasActiveBattleContext;
+            return _root != null && _root.activeInHierarchy && _userVisible && BattleStatsOverlay.HasActiveBattleContext && !BattleStatsOverlay.IsReportOpen;
         }
 
         private void LateUpdate()
@@ -191,7 +191,8 @@ namespace XingShuRuntime.Utilities
 
         protected void SyncVisibilityAndRefresh(bool force)
         {
-            bool shouldShow = _userVisible && BattleStatsOverlay.HasActiveBattleContext;
+            // The report is a picture of its own, and is saved from the screen.
+            bool shouldShow = _userVisible && BattleStatsOverlay.HasActiveBattleContext && !BattleStatsOverlay.IsReportOpen;
             if (!shouldShow)
             {
                 if (_root != null && _root.activeSelf)

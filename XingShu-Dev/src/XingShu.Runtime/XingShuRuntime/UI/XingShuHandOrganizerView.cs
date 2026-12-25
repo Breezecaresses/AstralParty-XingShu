@@ -345,7 +345,7 @@ namespace XingShuRuntime.UI
             }
         }
 
-        private static void StylePresetButton(Button btn, bool selected)
+        internal static void StylePresetButton(Button btn, bool selected)
         {
             if (btn == null) return;
             Image img = btn.GetComponent<Image>();

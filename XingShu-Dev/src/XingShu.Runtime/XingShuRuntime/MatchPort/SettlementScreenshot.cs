@@ -47,6 +47,9 @@ namespace XingShuRuntime.MatchPort
 
         internal static string OutputFolder => ResolveOutputFolder();
 
+        // In this frame. Whatever does not belong into the picture stays away for it.
+        internal static bool Capturing => _instance != null && _instance._capturing;
+
         internal static string Status => _instance != null
             ? _instance._status
             : (IsEnabled ? "等待初始化" : "已关闭");
@@ -365,7 +368,7 @@ namespace XingShuRuntime.MatchPort
             return SettlementScreenshotPolicy.ResolveOutputFolder(pictures, persistent, cache, isAndroid);
         }
 
-        private static string EnsureOutputFolder()
+        internal static string EnsureOutputFolder()
         {
 #if XINGSHU_ANDROID_PREVIEW
             string primary = null;

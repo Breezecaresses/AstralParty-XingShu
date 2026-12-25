@@ -74,14 +74,31 @@ internal sealed class MatchLedger
 
 	internal string Key { get; private set; }
 
+	// The match was already under way, so what has been added up here is too little.
+	internal bool Late;
+
+	private int _round;
+
 	internal void Clear(string key)
 	{
 		Key = key;
+		Late = false;
+		_round = 0;
 		Rows.Clear();
 		Issues.Clear();
 		_hpSeen.Clear();
 		_hpOrder.Clear();
 		_transfers.Clear();
+	}
+
+	// Whoever goes ahead in a replay, or was away for a while, has not seen what lies between.
+	// Returns false for somebody who has gone back: what has been added up is not true any more.
+	internal bool Follow(int round, bool replay)
+	{
+		if (_round > 0 && round > _round + 1) Late = true;
+		bool back = replay && round < _round;
+		_round = round;
+		return !back;
 	}
 
 	internal void Issue(string text)

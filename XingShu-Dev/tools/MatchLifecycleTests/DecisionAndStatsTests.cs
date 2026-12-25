@@ -271,6 +271,56 @@ class DecisionAndStatsTests
         Check(!noLiveLedger.Rows[1].ActualDamageReady && noLiveFrame.Players[0].Metrics[2] == "20" && noLiveFrame.Players[0].Metrics[9] == "—",
             "settlement without prior live HP observation leaves actual damage unavailable");
 
+        // Three players, or somebody whom the settlement leaves out
+        var threeLedger = new MatchLedger(); threeLedger.Clear("match-three");
+        var threeLive = new HashSet<long> { 1, 2, 3 };
+        for (int i = 1; i <= 3; i++)
+        {
+            threeLedger.Register(i, i, "P" + i);
+            var participant = threeLedger.Rows[i];
+            participant.MetricsReady = participant.HpReady = participant.TransferReady = participant.MovementReady = participant.ActualDamageReady = true;
+            participant.Damage = i * 10; participant.Coins = i * 5;
+        }
+        var threeFrame = StatsWidgetPresenter.Build(threeLedger, threeLive, true, DateTime.Now, "live");
+        Check(threeFrame.Players[0] == null && threeFrame.Players[1].Rating.HasValue && threeFrame.Players[2].Rating.HasValue && threeFrame.Players[3].Rating.HasValue
+            && threeFrame.Players[3].Mvp && !threeFrame.Players[1].Mvp, "an empty seat does not keep three players from being rated in their own seats");
+        threeLedger.Rows[1].MetricsReady = false;
+        threeFrame = StatsWidgetPresenter.Build(threeLedger, threeLive, true, DateTime.Now, "live");
+        Check(Array.TrueForAll(threeFrame.Players, p => p == null || !p.Rating.HasValue), "live participant without data still leaves all scores unknown");
+        threeLedger.Settlement(2, 3, 0, 90, 5, 4, 60, 0, 30); threeLedger.Settlement(3, 1, 1, 30, 9, 0, 40, 0, 25);
+        threeFrame = StatsWidgetPresenter.Build(threeLedger, threeLive, true, DateTime.Now, "settled");
+        Check(threeFrame.Settled && !threeFrame.Players[1].Rating.HasValue && threeFrame.Players[2].Mvp && threeFrame.Players[3].Rating.HasValue,
+            "settlement that leaves one participant out still rates the others");
+
+        // Counting began while the match was under way
+        var lateLedger = new MatchLedger(); lateLedger.Clear("match-late"); lateLedger.Late = true;
+        lateLedger.Register(1, 0, "A"); lateLedger.Register(2, 1, "B");
+        foreach (var participant in lateLedger.Rows.Values)
+            participant.MetricsReady = participant.HpReady = participant.TransferReady = participant.MovementReady = participant.ActualDamageReady = true;
+        lateLedger.Rows[1].Turns = 6;
+        lateLedger.Hp("match-late", new object(), 2, 1, -4, 9, 5);
+        lateLedger.ServerHealing("match-late", 1, 7);
+        var lateLive = new HashSet<long> { 1, 2 };
+        var lateFrame = StatsWidgetPresenter.Build(lateLedger, lateLive, true, DateTime.Now, "live");
+        var latePlayer = lateFrame.Players[0];
+        Check(latePlayer.Metrics[2] == "≥4" && latePlayer.Least[2] && latePlayer.Least[9] && latePlayer.Least[8] && !latePlayer.Least[7] && latePlayer.Metrics[7] == "6"
+            && !latePlayer.Least[4] && latePlayer.Metrics[4] == "7", "observation that began in the middle shows lower limits, except for turns and official healing");
+        Check(latePlayer.Estimated && !latePlayer.Mvp && latePlayer.Score.StartsWith("≈") && lateFrame.Partial && lateFrame.Footer.Contains("下限"),
+            "observation that began in the middle estimates scores and names no MVP");
+        lateLedger.Settlement(1, 2, 0, 50, 10, 7, 30, 5, 20); lateLedger.Settlement(2, 0, 1, 10, 50, 0, 20, 0, 18);
+        lateFrame = StatsWidgetPresenter.Build(lateLedger, lateLive, true, DateTime.Now, "settled");
+        latePlayer = lateFrame.Players[0];
+        Check(latePlayer.Metrics[2] == "50" && !latePlayer.Least[2] && latePlayer.Metrics[9] == "≥4" && latePlayer.Least[9] && latePlayer.Mvp && !latePlayer.Estimated,
+            "settlement completes everything but the actual damage");
+        lateLedger.Clear("match-next");
+        Check(!lateLedger.Late, "the next match starts from its beginning");
+        Check(lateLedger.Follow(1, true) && lateLedger.Follow(1, true) && lateLedger.Follow(2, true) && !lateLedger.Late, "round after round is a complete observation");
+        Check(lateLedger.Follow(15, true) && lateLedger.Late, "going ahead in a replay leaves something out");
+        Check(!lateLedger.Follow(3, true), "going back in a replay starts the observation again");
+        lateLedger.Clear("match-again");
+        Check(lateLedger.Follow(6, false) && !lateLedger.Late && lateLedger.Follow(5, false) && !lateLedger.Late, "a match that is really played is not thrown away for an old round number");
+        Check(lateLedger.Follow(8, false) && lateLedger.Late, "rounds that were missed while somebody was away count as missing");
+
         Check(CharacterEmoteRegistry.StaticCharacterCount >= 38
             && CharacterEmoteRegistry.PickStaticEmote(101, 0).StartsWith("UT_Item_Emoji_101_")
             && CharacterEmoteRegistry.PickStaticEmote(307, 0).StartsWith("UT_Item_Emoji_307_")

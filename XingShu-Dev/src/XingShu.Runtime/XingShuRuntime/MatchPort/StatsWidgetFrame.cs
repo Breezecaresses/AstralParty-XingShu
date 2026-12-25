@@ -6,6 +6,9 @@ internal sealed class StatsWidgetFrame
 
 	internal bool Partial;
 
+	// The numbers are those of the server.
+	internal bool Settled;
+
 	internal string Status;
 
 	internal string Footer;
@@ -18,7 +21,12 @@ internal sealed class StatsWidgetFrame
 	{
 		internal string Name, Character, HeadUrl, Score = "—", State = "实时参考";
 		internal int HeroId;
-		internal bool Mvp;
+		internal long Id;
+		internal bool Mvp, Estimated;
+		internal double? Rating;
 		internal readonly string[] Metrics = new string[10];
+		// The same as numbers. Nothing for what nobody knows, and at least that much where Least says so.
+		internal readonly long?[] Values = new long?[10];
+		internal readonly bool[] Least = new bool[10];
 	}
 }

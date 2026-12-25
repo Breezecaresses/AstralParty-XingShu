@@ -125,7 +125,7 @@ internal sealed class PlayerPanelHands
         private float _shift, _openedAt, _dragged;
         private int _version = -1, _finger = NoFinger, _wordsUsed, _digitsUsed;
         private long _hovered;
-        private bool _opened, _over;
+        private bool _opened, _over, _wasEmpty;
 
         internal Tray(PlayerPanelHands all, PanelHolding hand) : base("XINGSHU_PanelTray", PanelParts.TrayOrder)
         {
@@ -136,7 +136,7 @@ internal sealed class PlayerPanelHands
         // It opens beside the card back, wherever somebody has put that.
         protected override Vector2 Home => new Vector2(PanelPlace.Hand.X, PanelPlace.Hand.Y);
 
-        protected override bool Empty => !_hand.There || !_hand.Open;
+        protected override bool Empty => !_hand.There || !_hand.Open || PlayerPanelRows.Ribbons.Value > 0f;
 
         private bool Blank => _hand.Cards.Count == 0 && _hand.Unseen == 0;
 
@@ -146,8 +146,10 @@ internal sealed class PlayerPanelHands
         protected override bool Read(PanelRow row)
         {
             // The room beside the card back changes as well, with the list of tasks.
-            if (_version == _hand.Version && (Empty || _limit.Same(Limit(row)))) return false;
+            if (_version == _hand.Version && _wasEmpty == Empty && (Empty || _limit.Same(Limit(row)))) return false;
             _version = _hand.Version;
+            // An unlocked place is drawn empty as well, and has to get its cards back.
+            _wasEmpty = Empty;
             return true;
         }
 

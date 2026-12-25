@@ -236,7 +236,7 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
         }
     }
 
-    private static string ResolveMapName(int mapId)
+    internal static string ResolveMapName(int mapId)
     {
         MapInfoConfigure mapCfg = null;
         if (StaticConfigure.Map?.InfoDict != null)

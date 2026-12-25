@@ -1,3 +1,4 @@
+using System;
 using XingShuRuntime.Core;
 using XingShuRuntime.Utilities;
 using UnityEngine;
@@ -6,359 +7,328 @@ using UnityEngine.UI;
 namespace XingShuRuntime.UI
 {
     /// <summary>
-    /// Standalone page view for Battle Damage &amp; Rating Stats (对局伤害统计, Tab 7, <c>battle-stats</c>).
-    /// Shop tracking and Chip tracking now live in their own independent modules (<c>shop-tracker</c> &amp; <c>chip-tracker</c>).
+    /// The page for the statistics of a match (对局统计, Tab 7, <c>battle-stats</c>): how they look, which numbers there
+    /// are, and the numbers of the last match. Shops and chips have pages and modules of their own.
     /// </summary>
     internal sealed class XingShuBattleStatsView
     {
-        private static string StatsBgKey => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidBackground : XingShuConfigKeys.StatsWidgetPcBackground;
-        private static string StatsTextKey => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidText : XingShuConfigKeys.StatsWidgetPcText;
-        private static string StatsScaleKey => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidScale : XingShuConfigKeys.StatsWidgetPcScale;
-        private static float StatsScaleDefault => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidScaleDefault : XingShuConfigKeys.StatsWidgetScaleDefault;
-        private static string StatsLockKey => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidLock : XingShuConfigKeys.StatsWidgetPcLock;
-        private static string StatsXKey => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidX : XingShuConfigKeys.StatsWidgetPcX;
-        private static string StatsYKey => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidY : XingShuConfigKeys.StatsWidgetPcY;
+        // Every row says on the left what it is about. The rest of it starts here.
+        private const float Edge = 20f, Column = 128f;
+        private const float StyleWidth = 200f, StyleHeight = 76f, StyleGap = 12f, StylesWidth = 3f * StyleWidth + 2f * StyleGap;
+        private const float RowHeight = 40f, NoteHeight = 22f, ValueWidth = 72f;
+        private const float LeastBackground = .25f, LeastText = .55f;
+
+        // In the order of StatsBoardStyle.
+        private static readonly string[] StyleNames = { "领奖台", "赛跑", "左栏拉开" };
+        private static readonly string[] StyleNotes =
+        {
+            "四人按当前项目的高低站在领奖台上。点击左右箭头切换项目，点击人物展开全部数据。",
+            "四人按当前项目的高低排在跑道上。点击右端切换项目，点击跑道后每个项目各显示一条跑道。",
+            "平时只在画面右侧多一个按钮。点击后，数据从左侧四人信息栏旁边拉出。"
+        };
+
+        private static string BackgroundKey => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidBackground : XingShuConfigKeys.StatsWidgetPcBackground;
+        private static string TextKey => XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.StatsWidgetAndroidText : XingShuConfigKeys.StatsWidgetPcText;
 
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private readonly XingShuMatchPlayerCard[] _players = new XingShuMatchPlayerCard[4];
         private readonly LayoutElement[] _playerLayouts = new LayoutElement[4];
-        private Toggle _observeToggle;
-        private Toggle _widgetLockToggle;
-        private Slider _widgetBgSlider;
-        private Text _widgetBgValueText;
-        private Slider _widgetTextSlider;
-        private Text _widgetTextValueText;
-        private Slider _widgetScaleSlider;
-        private Text _widgetScaleValueText;
-        private XingShuStatsMetricsPanel _metricsPanel;
-        private readonly Text _status;
-        private readonly Toggle _floating;
-
-        private bool _suppressCallbacks;
-        private bool? _lastObservedObserve;
-        private bool? _lastObservedLock;
-        private float _lastObservedBg = -1f;
-        private float _lastObservedTextAlpha = -1f;
-        private float _lastObservedScale = -1f;
+        private readonly Button[] _styleButtons = new Button[StyleNames.Length];
+        private XingShuStatsMetricsPanel _metrics;
+        private Text _status, _styleNote, _keyNote, _sizeText, _alphaText, _backgroundText, _lettersText;
+        private Toggle _shownToggle, _lockedToggle, _reportToggle, _observeToggle;
+        private Slider _sizeSlider, _alphaSlider, _backgroundSlider, _lettersSlider;
+        private bool _syncing;
         private float _next;
+
         internal GameObject Root => _root;
 
         internal XingShuBattleStatsView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_BattleStats", parent.gameObject);
-            XingShuDetailLayout.Fill(_root.GetComponent<RectTransform>());
-            XingShuUIFactory.CreateVerticalScrollView(_root, "MatchDetails", out GameObject content);
-            var header = Card(content, "MatchHeader", 116);
-            XingShuDetailLayout.Text(header.transform, "对局伤害统计 · 星枢评分 v2", 20, 12, 480, 30, 18);
-            _status = XingShuDetailLayout.Text(header.transform, "等待有效对局", 20, 44, 700, 24, 12, true);
-            _floating = XingShuUIFactory.CreateToggle(header, "Floating", "显示对局统计挂件", BattleStatsOverlay.AutoShowPreference,
-                value => BattleStatsOverlay.AutoShowPreference = value);
-            var toggleRt = _floating.GetComponent<RectTransform>();
-            toggleRt.anchorMin = toggleRt.anchorMax = toggleRt.pivot = new Vector2(0, 1);
-            toggleRt.anchoredPosition = new Vector2(20, -76); toggleRt.sizeDelta = new Vector2(220, 28);
+            _peek = _root.AddComponent<XingShuHandPanelPeek>();
+            _peek.InSight = () => BattleStatsOverlay.IsBoardInSight;
+            XingShuViewCardHelper.CreatePageScroll(_root, "MatchDetails", out GameObject content);
+            BuildHeader(content);
+            BuildLook(content);
+            BuildNumbers(content);
+            BuildPlayers(content);
+            BuildSource(content);
+            if (LauncherModules.CanLoad("MatchShopPanel") || LauncherModules.CanLoad("MatchChipPanel")) BuildWindows(content);
+            Sync();
+        }
 
-            BuildWidgetSettingsCard(content);
-            int mask = XingShuStatsMetricsPanel.ReadMask();
-            float cardHeight = XingShuMatchPlayerCard.PreferredHeight(false, XingShuMobileUIHelper.IsMobile, mask);
+        private void BuildHeader(GameObject content)
+        {
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "MatchHeaderCard", 92f, featureHeader: true);
+            Text title = XingShuUIFactory.CreateText(card, "Title", "对局统计", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(22f, -14f), new Vector2(360f, 28f));
+            _status = XingShuUIFactory.CreateText(card, "LiveStatus", "等待有效对局", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceStretchTop(_status.rectTransform, 46f, 24f, 36f);
+            _shownToggle = XingShuUIFactory.CreateToggle(card, "Shown", "在对局中显示", BattleStatsOverlay.AutoShowPreference,
+                Change<bool>(value => BattleStatsOverlay.AutoShowPreference = value));
+            XingShuViewCardHelper.PlaceTopRight(_shownToggle.GetComponent<RectTransform>(), new Vector2(-18f, -14f), new Vector2(166f, 32f));
+        }
+
+        private void BuildLook(GameObject content)
+        {
+            const float styles = 90f, note = styles + StyleHeight + 4f, sliders = note + NoteHeight + 8f, end = sliders + 2f * RowHeight;
+            GameObject card = AddCard(content, "StatsLookCard", "对局中的样子", end + NoteHeight + 12f);
+            Action restyled = null, sized = null, faded = null, broughtHome = null;
+
+            _lockedToggle = XingShuUIFactory.CreateToggle(card, "LockedToggle", "锁定位置", StatsBoardSettings.Locked,
+                Change<bool>(value => StatsBoardSettings.Locked = value));
+            XingShuViewCardHelper.PlaceTopLeft(_lockedToggle.GetComponent<RectTransform>(), new Vector2(Edge, -46f), new Vector2(150f, 32f));
+            _reportToggle = XingShuUIFactory.CreateToggle(card, "ReportToggle", "结算时提供本局战报", StatsBoardSettings.Report,
+                Change<bool>(value => StatsBoardSettings.Report = value));
+            XingShuViewCardHelper.PlaceTopLeft(_reportToggle.GetComponent<RectTransform>(), new Vector2(184f, -46f), new Vector2(230f, 32f));
+            Button homeBtn = XingShuViewCardHelper.CreateActionButton(card, "HomeBtn", "恢复大小和位置", () =>
+            {
+                StatsBoardSettings.BringHome();
+                Sync();
+                broughtHome?.Invoke();
+            }, 132f, 30f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(homeBtn.GetComponent<RectTransform>(), new Vector2(428f, -47f), new Vector2(132f, 30f));
+            broughtHome = _peek.After(homeBtn);
+
+            AddLabel(card, "StyleLabel", "样式", styles, StyleHeight);
+            for (int i = 0; i < _styleButtons.Length; i++)
+            {
+                var style = (StatsBoardStyle)i;
+                Button btn = XingShuViewCardHelper.CreateActionButton(card, "Style_" + i, StyleNames[i], () =>
+                {
+                    StatsBoardSettings.Style = style;
+                    Sync();
+                    restyled?.Invoke();
+                }, StyleWidth, StyleHeight, 15);
+                XingShuViewCardHelper.PlaceTopLeft(btn.GetComponent<RectTransform>(), new Vector2(Column + (StyleWidth + StyleGap) * i, -styles), new Vector2(StyleWidth, StyleHeight));
+                AddSketch(btn, style);
+                _styleButtons[i] = btn;
+            }
+            restyled = _peek.After(_styleButtons);
+            _styleNote = AddNote(card, "StyleNote", "", Column, note, NoteHeight);
+
+            XingShuViewCardHelper.AddPercentSliderRow(card, "Size", "大小", sliders, StatsBoardSettings.LeastSize, StatsBoardSettings.MostSize, StatsBoardSettings.Size,
+                value =>
+                {
+                    StatsBoardSettings.Size = value;
+                    Sync();
+                    sized?.Invoke();
+                }, () => _syncing, out _sizeSlider, out _sizeText);
+            sized = PlaceSlider(_sizeSlider, _sizeText, sliders);
+            XingShuViewCardHelper.AddPercentSliderRow(card, "Alpha", "不透明度", sliders + RowHeight, StatsBoardSettings.LeastAlpha, 1f, StatsBoardSettings.Alpha,
+                value =>
+                {
+                    StatsBoardSettings.Alpha = value;
+                    Sync();
+                    faded?.Invoke();
+                }, () => _syncing, out _alphaSlider, out _alphaText);
+            faded = PlaceSlider(_alphaSlider, _alphaText, sliders + RowHeight);
+            _keyNote = AddNote(card, "KeyNote", "", Edge, end, NoteHeight);
+        }
+
+        private void BuildNumbers(GameObject content)
+        {
+            GameObject card = AddCard(content, "StatsNumbersCard", "数据", 248f);
+            _observeToggle = XingShuUIFactory.CreateToggle(card, "ObserveToggle", "采集对局数据",
+                XingShuConfigService.GetBool(XingShuConfigKeys.MatchObserveEnabled, XingShuConfigKeys.MatchObserveEnabledDefault), Change<bool>(Observe));
+            XingShuViewCardHelper.PlaceTopLeft(_observeToggle.GetComponent<RectTransform>(), new Vector2(Edge, -42f), new Vector2(166f, 32f));
+            AddNote(card, "ObserveNote", "关闭后不再累计，本局已有的数据会清空。", 196f, 42f, 32f);
+            _metrics = new XingShuStatsMetricsPanel(card, -82f, RefreshPlayers);
+        }
+
+        private void BuildPlayers(GameObject content)
+        {
+            float height = PlayerHeight(XingShuStatsMetricsPanel.ReadMask());
             for (int i = 0; i < 4; i++)
             {
-                var slot = XingShuUIFactory.CreateUIObject("PlayerSlot" + i, content);
-                var le = slot.AddComponent<LayoutElement>();
-                le.minHeight = le.preferredHeight = cardHeight;
-                le.flexibleHeight = 0f;
-                _playerLayouts[i] = le;
+                GameObject slot = XingShuUIFactory.CreateUIObject("PlayerSlot" + i, content);
+                LayoutElement layout = slot.AddComponent<LayoutElement>();
+                layout.minHeight = layout.preferredHeight = height;
+                layout.flexibleHeight = 0f;
+                _playerLayouts[i] = layout;
                 _players[i] = new XingShuMatchPlayerCard(slot, false);
             }
-            var note = Card(content, "RatingSource", 146);
-            var text = XingShuDetailLayout.Text(note.transform,
-                "评分与 Hub 相同：取综合、输出、辅助三项最高分，再按死亡次数扣分。\n输出统计含官方溢伤（以结算为准）；「实际伤害」按目标真实扣血累计，剔除溢伤，需开启局内实时观察。\n收到服务器结算后保留已观测实际伤害，其余切换为整局数据；缺失指标显示 —，不补成 0。\n商店购牌与筹码选择追踪已拆分为独立模块（可按需单独安装开关）。",
-                20, 14, 0, 0, 12, true);
-            XingShuDetailLayout.Fill(text.rectTransform, 20, 14, 20, 14);
-            SyncWidgetSettingsFromConfig();
         }
 
-        private void BuildWidgetSettingsCard(GameObject parent)
+        private static void BuildSource(GameObject content)
         {
-            _suppressCallbacks = true;
-            try
-            {
-                var cardGo = Card(parent, "Card_StatsWidgetSettings", 528f);
-
-                Text cardTitle = XingShuUIFactory.CreateText(cardGo, "CardTitle", "对局数据挂件设置", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-                RectTransform ctRt = cardTitle.rectTransform;
-                ctRt.anchorMin = new Vector2(0f, 1f);
-                ctRt.anchorMax = new Vector2(0f, 1f);
-                ctRt.pivot = new Vector2(0f, 1f);
-                ctRt.anchoredPosition = new Vector2(24f, -14f);
-                ctRt.sizeDelta = new Vector2(240f, 22f);
-
-                Text subtitle = XingShuUIFactory.CreateText(cardGo, "Subtitle", "轻量对局统计悬浮挂件独立采集、透明度、缩放与停靠锁定", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
-                RectTransform stRt = subtitle.rectTransform;
-                stRt.anchorMin = new Vector2(0f, 1f);
-                stRt.anchorMax = new Vector2(0f, 1f);
-                stRt.pivot = new Vector2(0f, 1f);
-                stRt.anchoredPosition = new Vector2(24f, -38f);
-                stRt.sizeDelta = new Vector2(460f, 18f);
-
-                bool initObserve = XingShuConfigService.GetBool(XingShuConfigKeys.MatchObserveEnabled, XingShuConfigKeys.MatchObserveEnabledDefault);
-                _observeToggle = XingShuUIFactory.CreateToggleRow(cardGo, "ObserveToggle", "开启数据采集", initObserve, OnObserveToggleChanged);
-                RectTransform otRt = _observeToggle.GetComponent<RectTransform>();
-                otRt.anchoredPosition = new Vector2(0f, -64f);
-                otRt.sizeDelta = new Vector2(0f, 32f);
-
-                bool initLock = XingShuConfigService.GetBool(StatsLockKey, XingShuConfigKeys.StatsWidgetLockDefault);
-                _widgetLockToggle = XingShuUIFactory.CreateToggleRow(cardGo, "LockToggle", "锁定挂件位置", initLock, OnWidgetLockToggleChanged);
-                RectTransform ltRt = _widgetLockToggle.GetComponent<RectTransform>();
-                ltRt.anchoredPosition = new Vector2(0f, -100f);
-                ltRt.sizeDelta = new Vector2(0f, 32f);
-
-                Text bgLabel = XingShuUIFactory.CreateText(cardGo, "BgLabel", "背景不透明度", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
-                RectTransform bglRt = bgLabel.rectTransform;
-                bglRt.anchorMin = new Vector2(0f, 1f);
-                bglRt.anchorMax = new Vector2(0f, 1f);
-                bglRt.pivot = new Vector2(0f, 1f);
-                bglRt.anchoredPosition = new Vector2(24f, -138f);
-                bglRt.sizeDelta = new Vector2(160f, 20f);
-
-                float initBg = XingShuConfigService.GetFloat(StatsBgKey, XingShuConfigKeys.StatsWidgetBackgroundDefault);
-                _widgetBgValueText = XingShuUIFactory.CreateText(cardGo, "BgValue", $"{Mathf.RoundToInt(initBg * 100f)}%", 13, XingShuUITheme.CyanAccent, TextAnchor.MiddleRight, FontStyle.Bold);
-                RectTransform bgvRt = _widgetBgValueText.rectTransform;
-                bgvRt.anchorMin = new Vector2(1f, 1f);
-                bgvRt.anchorMax = new Vector2(1f, 1f);
-                bgvRt.pivot = new Vector2(1f, 1f);
-                bgvRt.anchoredPosition = new Vector2(-24f, -138f);
-                bgvRt.sizeDelta = new Vector2(80f, 20f);
-
-                _widgetBgSlider = XingShuUIFactory.CreateSlider(cardGo, "BgSlider", 0.15f, 1.0f, initBg, OnWidgetBgSliderChanged);
-                RectTransform bgsRt = _widgetBgSlider.GetComponent<RectTransform>();
-                bgsRt.anchorMin = new Vector2(0f, 1f);
-                bgsRt.anchorMax = new Vector2(1f, 1f);
-                bgsRt.pivot = new Vector2(0.5f, 1f);
-                bgsRt.anchoredPosition = new Vector2(0f, -160f);
-                bgsRt.sizeDelta = new Vector2(-48f, 24f);
-
-                Text textLabel = XingShuUIFactory.CreateText(cardGo, "TextLabel", "文字不透明度", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
-                RectTransform tlRt = textLabel.rectTransform;
-                tlRt.anchorMin = new Vector2(0f, 1f);
-                tlRt.anchorMax = new Vector2(0f, 1f);
-                tlRt.pivot = new Vector2(0f, 1f);
-                tlRt.anchoredPosition = new Vector2(24f, -190f);
-                tlRt.sizeDelta = new Vector2(160f, 20f);
-
-                float initText = XingShuConfigService.GetFloat(StatsTextKey, XingShuConfigKeys.StatsWidgetTextAlphaDefault);
-                _widgetTextValueText = XingShuUIFactory.CreateText(cardGo, "TextValue", $"{Mathf.RoundToInt(initText * 100f)}%", 13, XingShuUITheme.CyanAccent, TextAnchor.MiddleRight, FontStyle.Bold);
-                RectTransform tvRt = _widgetTextValueText.rectTransform;
-                tvRt.anchorMin = new Vector2(1f, 1f);
-                tvRt.anchorMax = new Vector2(1f, 1f);
-                tvRt.pivot = new Vector2(1f, 1f);
-                tvRt.anchoredPosition = new Vector2(-24f, -190f);
-                tvRt.sizeDelta = new Vector2(80f, 20f);
-
-                _widgetTextSlider = XingShuUIFactory.CreateSlider(cardGo, "TextSlider", 0.35f, 1.0f, initText, OnWidgetTextSliderChanged);
-                RectTransform tsRt = _widgetTextSlider.GetComponent<RectTransform>();
-                tsRt.anchorMin = new Vector2(0f, 1f);
-                tsRt.anchorMax = new Vector2(1f, 1f);
-                tsRt.pivot = new Vector2(0.5f, 1f);
-                tsRt.anchoredPosition = new Vector2(0f, -212f);
-                tsRt.sizeDelta = new Vector2(-48f, 24f);
-
-                Text scaleLabel = XingShuUIFactory.CreateText(cardGo, "ScaleLabel", "挂件缩放", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
-                RectTransform sclRt = scaleLabel.rectTransform;
-                sclRt.anchorMin = new Vector2(0f, 1f);
-                sclRt.anchorMax = new Vector2(0f, 1f);
-                sclRt.pivot = new Vector2(0f, 1f);
-                sclRt.anchoredPosition = new Vector2(24f, -242f);
-                sclRt.sizeDelta = new Vector2(160f, 20f);
-
-                float initScale = XingShuConfigService.GetFloat(StatsScaleKey, StatsScaleDefault);
-                _widgetScaleValueText = XingShuUIFactory.CreateText(cardGo, "ScaleValue", $"{Mathf.RoundToInt(initScale * 100f)}%", 13, XingShuUITheme.CyanAccent, TextAnchor.MiddleRight, FontStyle.Bold);
-                RectTransform scvRt = _widgetScaleValueText.rectTransform;
-                scvRt.anchorMin = new Vector2(1f, 1f);
-                scvRt.anchorMax = new Vector2(1f, 1f);
-                scvRt.pivot = new Vector2(1f, 1f);
-                scvRt.anchoredPosition = new Vector2(-24f, -242f);
-                scvRt.sizeDelta = new Vector2(80f, 20f);
-
-                _widgetScaleSlider = XingShuUIFactory.CreateSlider(cardGo, "ScaleSlider", 0.60f, 2.00f, initScale, OnWidgetScaleSliderChanged);
-                RectTransform scsRt = _widgetScaleSlider.GetComponent<RectTransform>();
-                scsRt.anchorMin = new Vector2(0f, 1f);
-                scsRt.anchorMax = new Vector2(1f, 1f);
-                scsRt.pivot = new Vector2(0.5f, 1f);
-                scsRt.anchoredPosition = new Vector2(0f, -264f);
-                scsRt.sizeDelta = new Vector2(-48f, 24f);
-
-                Sprite btnSprite = XingShuUIAssetService.GetSprite("button_secondary.png");
-                Button resetPosBtn = XingShuUIFactory.CreateButton(cardGo, "ResetPosBtn", "重置统计挂件位置",
-                    btnSprite,
-                    XingShuUIAssetService.IsFallbackSprite(btnSprite) ? XingShuUITheme.ButtonSecondaryBase : Color.white,
-                    XingShuUITheme.PrimaryText,
-                    OnResetWidgetPositionClicked, 12);
-                RectTransform rpbRt = resetPosBtn.GetComponent<RectTransform>();
-                rpbRt.anchorMin = new Vector2(1f, 1f);
-                rpbRt.anchorMax = new Vector2(1f, 1f);
-                rpbRt.pivot = new Vector2(1f, 1f);
-                rpbRt.anchoredPosition = new Vector2(-24f, -298f);
-                rpbRt.sizeDelta = new Vector2(150f, 32f);
-
-                _metricsPanel = new XingShuStatsMetricsPanel(cardGo, -340f, RefreshCardsNow);
-
-                Text noteText = XingShuUIFactory.CreateText(cardGo, "Note", "位置重置为屏幕右上默认停靠点 (X: 1.0, Y: 0.12)；缩放范围为 0.60x ~ 2.00x", 11, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
-                RectTransform ntRt = noteText.rectTransform;
-                ntRt.anchorMin = new Vector2(0f, 0f);
-                ntRt.anchorMax = new Vector2(1f, 0f);
-                ntRt.pivot = new Vector2(0f, 0f);
-                ntRt.anchoredPosition = new Vector2(24f, 8f);
-                ntRt.sizeDelta = new Vector2(-48f, 18f);
-            }
-            finally
-            {
-                _suppressCallbacks = false;
-            }
+            GameObject card = AddCard(content, "RatingSourceCard", "数据说明", 44f + 4f * NoteHeight + 12f);
+            AddNote(card, "RatingNote", "评分：取综合、输出、辅助三项中的最高分，再按死亡次数扣分，满分 10 分。", Edge, 44f, NoteHeight);
+            AddNote(card, "DamageNote", "输出包含溢出的伤害；实际伤害按目标真实减少的生命累计。", Edge, 44f + NoteHeight, NoteHeight);
+            AddNote(card, "SettledNote", "收到服务器结算后，除实际伤害外均以结算数据为准。", Edge, 44f + 2f * NoteHeight, NoteHeight);
+            AddNote(card, "UnknownNote", "没有来源的数据显示为“—”，不会记作 0。", Edge, 44f + 3f * NoteHeight, NoteHeight);
         }
 
-        private void SyncWidgetSettingsFromConfig()
+        // Both of those windows still take these two values from here.
+        private void BuildWindows(GameObject content)
         {
-            if (_suppressCallbacks) return;
-            _suppressCallbacks = true;
-            try
-            {
-                bool obs = XingShuConfigService.GetBool(XingShuConfigKeys.MatchObserveEnabled, XingShuConfigKeys.MatchObserveEnabledDefault);
-                if (!_lastObservedObserve.HasValue || _lastObservedObserve.Value != obs)
-                {
-                    _lastObservedObserve = obs;
-                    if (_observeToggle != null) XingShuUIFactory.SetToggleRowStateWithoutNotify(_observeToggle, obs);
-                }
-
-                bool lockPos = XingShuConfigService.GetBool(StatsLockKey, XingShuConfigKeys.StatsWidgetLockDefault);
-                if (!_lastObservedLock.HasValue || _lastObservedLock.Value != lockPos)
-                {
-                    _lastObservedLock = lockPos;
-                    if (_widgetLockToggle != null) XingShuUIFactory.SetToggleRowStateWithoutNotify(_widgetLockToggle, lockPos);
-                }
-
-                float bg = XingShuConfigService.GetFloat(StatsBgKey, XingShuConfigKeys.StatsWidgetBackgroundDefault);
-                if (!Mathf.Approximately(_lastObservedBg, bg))
-                {
-                    _lastObservedBg = bg;
-                    if (_widgetBgSlider != null) _widgetBgSlider.SetValueWithoutNotify(bg);
-                    if (_widgetBgValueText != null) _widgetBgValueText.text = $"{Mathf.RoundToInt(bg * 100f)}%";
-                }
-
-                float textAlpha = XingShuConfigService.GetFloat(StatsTextKey, XingShuConfigKeys.StatsWidgetTextAlphaDefault);
-                if (!Mathf.Approximately(_lastObservedTextAlpha, textAlpha))
-                {
-                    _lastObservedTextAlpha = textAlpha;
-                    if (_widgetTextSlider != null) _widgetTextSlider.SetValueWithoutNotify(textAlpha);
-                    if (_widgetTextValueText != null) _widgetTextValueText.text = $"{Mathf.RoundToInt(textAlpha * 100f)}%";
-                }
-
-                float scale = XingShuConfigService.GetFloat(StatsScaleKey, StatsScaleDefault);
-                if (!Mathf.Approximately(_lastObservedScale, scale))
-                {
-                    _lastObservedScale = scale;
-                    if (_widgetScaleSlider != null) _widgetScaleSlider.SetValueWithoutNotify(scale);
-                    if (_widgetScaleValueText != null) _widgetScaleValueText.text = $"{Mathf.RoundToInt(scale * 100f)}%";
-                }
-
-                _metricsPanel?.SyncFromConfig();
-            }
-            finally
-            {
-                _suppressCallbacks = false;
-            }
+            GameObject card = AddCard(content, "TrackerWindowsCard", "商店追踪和筹码追踪的窗口", 46f + 2f * RowHeight + 10f);
+            XingShuViewCardHelper.AddPercentSliderRow(card, "Background", "背景不透明度", 46f, LeastBackground, 1f, Background,
+                value => SetShared(BackgroundKey, value), () => _syncing, out _backgroundSlider, out _backgroundText);
+            PlaceSlider(_backgroundSlider, _backgroundText, 46f);
+            XingShuViewCardHelper.AddPercentSliderRow(card, "Letters", "文字不透明度", 46f + RowHeight, LeastText, 1f, Letters,
+                value => SetShared(TextKey, value), () => _syncing, out _lettersSlider, out _lettersText);
+            PlaceSlider(_lettersSlider, _lettersText, 46f + RowHeight);
         }
 
-        private void OnObserveToggleChanged(bool val)
+        private static float Background => XingShuConfigService.GetFloat(BackgroundKey, XingShuConfigKeys.StatsWidgetBackgroundDefault);
+        private static float Letters => XingShuConfigService.GetFloat(TextKey, XingShuConfigKeys.StatsWidgetTextAlphaDefault);
+
+        private void SetShared(string key, float value)
         {
-            if (_suppressCallbacks) return;
-            if (BattleStatsOverlay.Instance != null)
-            {
-                BattleStatsOverlay.IsObserving = val;
-            }
+            XingShuConfigService.SetFloat(key, value);
+            XingShuConfigService.Save();
+            BattleStatsOverlay.RefreshWidgetPreferences();
+            Sync();
+        }
+
+        private static void Observe(bool value)
+        {
+            if (BattleStatsOverlay.Instance != null) BattleStatsOverlay.IsObserving = value;
             else
             {
-                XingShuConfigService.SetBool(XingShuConfigKeys.MatchObserveEnabled, val);
+                XingShuConfigService.SetBool(XingShuConfigKeys.MatchObserveEnabled, value);
                 XingShuConfigService.Save();
             }
         }
 
-        private void OnWidgetLockToggleChanged(bool val)
+        private static string KeyNote()
         {
-            if (_suppressCallbacks) return;
-            XingShuConfigService.SetBool(StatsLockKey, val);
-            XingShuConfigService.Save();
-            BattleStatsOverlay.RefreshWidgetPreferences();
+            const string where = "解锁后可在对局中拖动。每种样式的大小和位置分别保存。";
+            if (XingShuMobileUIHelper.IsMobile || XingShuHotkeys.Get(XingShuShortcut.StatsBoardHold).Key == KeyCode.None) return where;
+            return where + "按住 " + XingShuHotkeys.Display(XingShuShortcut.StatsBoardHold) + " 键展开，松开收起，可在“快捷键”页修改。";
         }
 
-        private void OnWidgetBgSliderChanged(float val)
+        private static GameObject AddCard(GameObject content, string name, string title, float height)
         {
-            if (_widgetBgValueText != null) _widgetBgValueText.text = $"{Mathf.RoundToInt(val * 100f)}%";
-            if (_suppressCallbacks) return;
-            XingShuConfigService.SetFloat(StatsBgKey, val);
-            XingShuConfigService.Save();
-            BattleStatsOverlay.RefreshWidgetPreferences();
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, name, height);
+            Text heading = XingShuUIFactory.CreateText(card, "Heading", title, 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(heading.rectTransform, new Vector2(Edge, -12f), new Vector2(360f, 26f));
+            return card;
         }
 
-        private void OnWidgetTextSliderChanged(float val)
+        private static void AddLabel(GameObject card, string name, string text, float top, float height)
         {
-            if (_widgetTextValueText != null) _widgetTextValueText.text = $"{Mathf.RoundToInt(val * 100f)}%";
-            if (_suppressCallbacks) return;
-            XingShuConfigService.SetFloat(StatsTextKey, val);
-            XingShuConfigService.Save();
-            BattleStatsOverlay.RefreshWidgetPreferences();
+            Text label = XingShuUIFactory.CreateText(card, name, text, 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(label.rectTransform, new Vector2(Edge, -top), new Vector2(Column - Edge - 4f, height));
         }
 
-        private void OnWidgetScaleSliderChanged(float val)
+        // One line, up to the right end of the card. The glass skin goes by the names: a "Hint" turns green, a "Panel" gets a frame.
+        private static Text AddNote(GameObject card, string name, string text, float left, float top, float height)
         {
-            if (_widgetScaleValueText != null) _widgetScaleValueText.text = $"{Mathf.RoundToInt(val * 100f)}%";
-            if (_suppressCallbacks) return;
-            XingShuConfigService.SetFloat(StatsScaleKey, val);
-            XingShuConfigService.Save();
-            BattleStatsOverlay.RefreshWidgetPreferences();
+            Text note = XingShuUIFactory.CreateText(card, name, text, 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            RectTransform rt = note.rectTransform;
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(left, -top);
+            rt.sizeDelta = new Vector2(-left - Edge, height);
+            return note;
         }
 
-        private void OnResetWidgetPositionClicked()
+        // The name moves to the right of the drawing. On a phone the page puts it into the middle again.
+        private static void AddSketch(Button btn, StatsBoardStyle style)
         {
-            XingShuConfigService.SetFloat(StatsXKey, XingShuConfigKeys.StatsWidgetXDefault);
-            XingShuConfigService.SetFloat(StatsYKey, XingShuConfigKeys.StatsWidgetYDefault);
-            XingShuConfigService.Save();
-            BattleStatsOverlay.RefreshWidgetPreferences();
+            const float space = 14f, height = 60f, width = height * XingShuStatsBoardSketch.Width / XingShuStatsBoardSketch.Height;
+            RectTransform rt = XingShuStatsBoardSketch.Create(btn.gameObject, style).rectTransform;
+            rt.anchorMin = new Vector2(0f, 0f);
+            rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 0.5f);
+            rt.anchoredPosition = new Vector2(space, 0f);
+            // The buttons of a phone are less high.
+            rt.sizeDelta = new Vector2(width, XingShuMobileUIHelper.IsMobile ? -4f : height - StyleHeight);
+            Text name = btn.GetComponentInChildren<Text>();
+            name.alignment = TextAnchor.MiddleLeft;
+            name.rectTransform.offsetMin = new Vector2(space + width + space, 0f);
         }
 
-        private static GameObject Card(GameObject parent, string name, float height)
+        // Name, slider and value in one row. On a phone the name and the value stand above the slider: they come first here.
+        // Gives what is to be done each time it has been moved.
+        private Action PlaceSlider(Slider slider, Text value, float top)
         {
-            var go = XingShuUIFactory.CreateUIObject(name, parent);
-            go.AddComponent<LayoutElement>().preferredHeight = height;
-            XingShuDetailLayout.Panel(go.GetComponent<RectTransform>());
-            return go;
+            var pair = (RectTransform)value.transform.parent;
+            XingShuViewCardHelper.PlaceTopLeft(pair, new Vector2(Edge, -top), new Vector2(Column - Edge + StylesWidth + ValueWidth, RowHeight - 8f));
+            XingShuViewCardHelper.PlaceTopLeft(slider.GetComponent<RectTransform>(), new Vector2(Column, -top - 3f), new Vector2(StylesWidth, 26f));
+            Text name = pair.GetChild(0).GetComponent<Text>();
+            name.fontSize = 13;
+            name.fontStyle = FontStyle.Bold;
+            name.color = XingShuUITheme.SecondaryText;
+            // Where nothing is filled the end of the bar would stick out to the left of the track.
+            slider.fillRect.parent.gameObject.AddComponent<RectMask2D>().padding = new Vector4(0f, -4f, -8f, -4f);
+            return _peek.After(slider, pair);
         }
 
-        private void RefreshCardsNow()
+        private Action<T> Change<T>(Action<T> set)
+        {
+            return value =>
+            {
+                if (_syncing) return;
+                set(value);
+                Sync();
+            };
+        }
+
+        private void Sync()
+        {
+            _syncing = true;
+            try
+            {
+                Set(_shownToggle, BattleStatsOverlay.AutoShowPreference);
+                Set(_lockedToggle, StatsBoardSettings.Locked);
+                Set(_reportToggle, StatsBoardSettings.Report);
+                Set(_observeToggle, XingShuConfigService.GetBool(XingShuConfigKeys.MatchObserveEnabled, XingShuConfigKeys.MatchObserveEnabledDefault));
+                Set(_sizeSlider, _sizeText, StatsBoardSettings.Size);
+                Set(_alphaSlider, _alphaText, StatsBoardSettings.Alpha);
+                Set(_backgroundSlider, _backgroundText, Background);
+                Set(_lettersSlider, _lettersText, Letters);
+                _metrics.SyncFromConfig();
+            }
+            finally
+            {
+                _syncing = false;
+            }
+            int style = (int)StatsBoardSettings.Style;
+            for (int i = 0; i < _styleButtons.Length; i++) XingShuHandOrganizerView.StylePresetButton(_styleButtons[i], i == style);
+            _styleNote.text = StyleNotes[style];
+            _keyNote.text = KeyNote();
+        }
+
+        private static void Set(Toggle toggle, bool value)
+        {
+            if (toggle != null && toggle.isOn != value) toggle.isOn = value;
+        }
+
+        private static void Set(Slider slider, Text text, float value)
+        {
+            if (slider == null) return;
+            if (Mathf.Abs(slider.value - value) > .004f) slider.value = value;
+            text.text = Mathf.RoundToInt(value * 100f) + "%";
+        }
+
+        private static float PlayerHeight(int mask) => XingShuMatchPlayerCard.PreferredHeight(false, XingShuMobileUIHelper.IsMobile, mask);
+
+        private void RefreshPlayers()
         {
             var frame = BattleStatsOverlay.GetCurrentFrame();
+            _status.text = frame == null ? "等待有效对局" : frame.Status + " · " + frame.Footer;
             int mask = XingShuStatsMetricsPanel.ReadMask();
-            float cardHeight = XingShuMatchPlayerCard.PreferredHeight(false, XingShuMobileUIHelper.IsMobile, mask);
+            float height = PlayerHeight(mask);
             for (int i = 0; i < 4; i++)
             {
-                if (_playerLayouts[i] != null) _playerLayouts[i].preferredHeight = cardHeight;
+                if (_playerLayouts[i] == null) continue;
+                _playerLayouts[i].minHeight = _playerLayouts[i].preferredHeight = height;
                 _players[i].Refresh(frame?.Players[i], i, mask);
             }
         }
 
         internal void UpdateSync()
         {
-            if (Time.unscaledTime < _next) return; _next = Time.unscaledTime + .25f;
-            var frame = BattleStatsOverlay.GetCurrentFrame();
-            _floating.SetIsOnWithoutNotify(BattleStatsOverlay.AutoShowPreference);
-            _status.text = frame == null ? "等待有效对局" : frame.Status + " · " + frame.Footer;
-            SyncWidgetSettingsFromConfig();
-            int mask = XingShuStatsMetricsPanel.ReadMask();
-            float cardHeight = XingShuMatchPlayerCard.PreferredHeight(false, XingShuMobileUIHelper.IsMobile, mask);
-            for (int i = 0; i < 4; i++)
-            {
-                if (_playerLayouts[i] != null) _playerLayouts[i].preferredHeight = cardHeight;
-                _players[i].Refresh(frame?.Players[i], i, mask);
-            }
+            if (Time.unscaledTime < _next) return;
+            _next = Time.unscaledTime + .25f;
+            Sync();
+            RefreshPlayers();
         }
     }
 }

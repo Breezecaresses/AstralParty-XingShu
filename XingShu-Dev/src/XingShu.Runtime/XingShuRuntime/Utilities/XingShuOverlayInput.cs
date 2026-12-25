@@ -171,6 +171,8 @@ public sealed class XingShuOverlayInput : MonoBehaviour
 					Vector2 vector = item.GlobalToLocal(point);
 					if (vector.x >= 0f && vector.y >= 0f && vector.x < item.width && vector.y < item.height)
 					{
+						// This one lies over the whole screen, and says by itself where it is.
+						if (item.rootContainer.hitArea is StatsTouch touch && !touch.Covers(vector)) continue;
 						return true;
 					}
 				}
