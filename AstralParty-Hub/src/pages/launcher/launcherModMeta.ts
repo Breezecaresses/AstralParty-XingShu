@@ -124,6 +124,8 @@ const MODULE_SPECS: Record<string, { group: ModSubGroup; Icon: LucideIcon }> = {
   'hand-organizer': { group: 'media', Icon: Layers },
   'voice-subtitle': { group: 'media', Icon: Volume2 },
   'fps-unlock': { group: 'media', Icon: Gauge },
+  'room-record-helper': { group: 'utility', Icon: Layers },
+  'popup-skip-boost': { group: 'utility', Icon: Zap },
   'action-assist': { group: 'combat', Icon: Dices },
   'friend-watch': { group: 'utility', Icon: Eye },
   'original-artwork': { group: 'media', Icon: ImageIcon },

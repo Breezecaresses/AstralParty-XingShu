@@ -64,6 +64,8 @@ namespace XingShu.Runtime
         private static int _savedRoomListMode;
         private static bool _restoreRoomListMode;
 
+        internal static bool IsBusy => _phase != Phase.Idle || _active != null;
+
         internal static void Reset()
         {
             lock (Sync)

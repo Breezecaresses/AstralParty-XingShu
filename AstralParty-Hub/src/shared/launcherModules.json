@@ -33,5 +33,7 @@
   {"id":"color-nickname","name":"彩色动态名字","description":"修复局内与统计界面彩色昵称截断；提供「动态流光」与「自定义炫彩」双模式，内置 55 种纯色、49 组渐变、6 种特效、11 档字号、3 种渐变方向、6 种花字与分段字号/透明度，支持按账号 UID 独立保存自定义本地显示名并全界面零闪烁生效","types":["XingShuColorName"]},
   {"id":"lazy-helper","name":"懒人助手","description":"回到大厅空闲时按账号独立开关自动购买每日免费与星币商品，并一键领取日常周常、通行证、邮件、活动签到与非自选随机箱","types":["LazyHelperRuntime","DailyStarCoinShop"]},
   {"id":"voice-subtitle","name":"角色语音字幕","description":"对局中角色说话时在画面上显示中文台词，可选底部字幕、底部对话条、头顶气泡与右侧发言 4 种样式，支持 30%–100% 不透明度、可选日文双语对照、自动避让手牌与窗口及 F6 实时调整条（作者致谢：南瓜马车；台词按 CC BY-SA 4.0 许可提供）","types":["VoiceSubtitleRuntime"]},
-  {"id":"fps-unlock","name":"帧率解锁","description":"解除游戏帧率上限与垂直同步限制，可选 90 / 120 / 144 / 240 / 不限，选关闭即恢复游戏默认设置；支持 F10 与悬浮球快捷切换，不读取或修改任何对局数据（作者致谢：南瓜马车）","types":["FpsUnlockRuntime"]}
+  {"id":"fps-unlock","name":"帧率解锁","description":"解除游戏帧率上限与垂直同步限制，可选 90 / 120 / 144 / 240 / 不限，选关闭即恢复游戏默认设置；支持 F10 与悬浮球快捷切换，不读取或修改任何对局数据（作者致谢：南瓜马车）","types":["FpsUnlockRuntime"]},
+  {"id":"room-record-helper","name":"房间记录助手","description":"跨重启记忆并预填充建房模式、地图、难度、思考时间、剧情跳过与 1–6 位纯数字密码；提供最多 4 组「一键快捷建房」漫画预设条，并内置自定义房间房主「缺人不补人机直接开局」开关与等待房原生切换行（灵感致谢：AutoDifficulty / NoBotMod）","types":["RoomRecordRuntime"]},
+  {"id":"popup-skip-boost","name":"弹窗跳过加速","description":"冷启动一次性状态机：通过原生关闭回调自动跳过官方登录公告、等待 SDK 静默登录就绪后自动点击「开始游戏」，并在首进大厅时通用清理联动与推荐弹窗；完成后永久停机且绝不关闭信誉警告、支付与匹配确认弹窗（灵感致谢：AutoDismiss）","types":["PopupSkipRuntime"]}
 ]

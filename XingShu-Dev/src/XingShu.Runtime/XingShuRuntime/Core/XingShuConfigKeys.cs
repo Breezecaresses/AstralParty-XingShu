@@ -935,4 +935,45 @@ internal static class XingShuConfigKeys
 	// 帧率解锁独立模块（fps-unlock：解除帧率上限与垂直同步，支持 90/120/144/240/不限 与 F10 切换）
 	internal const string FpsUnlockTarget = "XINGSHU_FPS_UNLOCK_TARGET";
 	internal const int FpsUnlockTargetDefault = 0;
+
+	// 房间记录助手独立模块（room-record-helper：跨重启记忆、一键快捷建房模式/密码预设、缺人不补人机直接开局）
+	internal const string RoomRecordEnabled = "XINGSHU_ROOM_RECORD_ENABLED";
+	internal const bool RoomRecordEnabledDefault = true;
+	internal const string RoomRecordRememberMode = "XINGSHU_ROOM_RECORD_REMEMBER_MODE";
+	internal const bool RoomRecordRememberModeDefault = true;
+	internal const string RoomRecordShowQuickBar = "XINGSHU_ROOM_RECORD_QUICK_BAR";
+	internal const bool RoomRecordShowQuickBarDefault = true;
+	internal const string RoomRecordNoBot = "XINGSHU_ROOM_RECORD_NO_BOT";
+	internal const bool RoomRecordNoBotDefault = false;
+	internal const string RoomRecordDifficultyStrategy = "XINGSHU_ROOM_RECORD_DIFF_STRATEGY";
+	internal const int RoomRecordDifficultyStrategyDefault = 0; // 0=记忆上次, 1=自动最高难度, 2=关闭
+	internal const string RoomRecordThinkTimeStrategy = "XINGSHU_ROOM_RECORD_THINK_STRATEGY";
+	internal const int RoomRecordThinkTimeStrategyDefault = 0; // 0=记忆上次, 1=自动最长, 2=关闭
+	internal const string RoomRecordSkipStoryStrategy = "XINGSHU_ROOM_RECORD_STORY_STRATEGY";
+	internal const int RoomRecordSkipStoryStrategyDefault = 1; // 0=记忆上次, 1=自动跳过, 2=关闭
+	internal const string RoomRecordPasswordStrategy = "XINGSHU_ROOM_RECORD_PWD_STRATEGY";
+	internal const int RoomRecordPasswordStrategyDefault = 0; // 0=记忆上次, 1=固定密码, 2=不自动填
+	internal const string RoomRecordFixedPassword = "XINGSHU_ROOM_RECORD_FIXED_PWD";
+	internal const string RoomRecordFixedPasswordDefault = "";
+	internal const string RoomRecordLastMode = "XINGSHU_ROOM_RECORD_LAST_MODE";
+	internal const int RoomRecordLastModeDefault = 0;
+	internal const string RoomRecordActivePreset = "XINGSHU_ROOM_RECORD_ACTIVE_PRESET";
+	internal const int RoomRecordActivePresetDefault = 0;
+	internal const string RoomRecordPresets = "XINGSHU_ROOM_RECORD_PRESETS_V1";
+	internal const string RoomRecordModeMemory = "XINGSHU_ROOM_RECORD_MODE_MEM_V1";
+	internal const string RoomRecordLastCreate = "XINGSHU_ROOM_RECORD_LAST_CREATE_V1";
+	internal const string RoomRecordMatchDifficulty = "XINGSHU_ROOM_RECORD_MATCH_DIFF";
+	internal const int RoomRecordMatchDifficultyDefault = -1;
+
+	// 弹窗跳过加速独立模块（popup-skip-boost：冷启动一键跳过登录公告、自动点开始游戏与大厅联动推广弹窗）
+	internal const string PopupSkipEnabled = "XINGSHU_POPUP_SKIP_ENABLED";
+	internal const bool PopupSkipEnabledDefault = true;
+	internal const string PopupSkipNotice = "XINGSHU_POPUP_SKIP_NOTICE";
+	internal const bool PopupSkipNoticeDefault = true;
+	internal const string PopupSkipAutoStart = "XINGSHU_POPUP_SKIP_AUTO_START";
+	internal const bool PopupSkipAutoStartDefault = true;
+	internal const string PopupSkipCollabPopups = "XINGSHU_POPUP_SKIP_COLLAB";
+	internal const bool PopupSkipCollabPopupsDefault = true;
+	internal const string PopupSkipPromoAndGift = "XINGSHU_POPUP_SKIP_PROMO_GIFT";
+	internal const bool PopupSkipPromoAndGiftDefault = false;
 }

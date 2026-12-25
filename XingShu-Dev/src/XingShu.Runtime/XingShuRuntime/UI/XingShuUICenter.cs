@@ -175,6 +175,8 @@ namespace XingShuRuntime.UI
         private XingShuChipTrackerView _chipTrackerView;
         private XingShuVoiceSubtitleView _voiceSubtitleView;
         private XingShuFpsUnlockView _fpsUnlockView;
+        private XingShuRoomRecordView _roomRecordView;
+        private XingShuPopupSkipView _popupSkipView;
         private XingShuAdvancedSettingsView _advancedSettingsView;
         private XingShuHotkeySettingsView _hotkeySettingsView;
         private XingShuLobbyBgView _lobbyBgView;
@@ -233,6 +235,8 @@ namespace XingShuRuntime.UI
             33, // 彩色名字 (color-nickname)
             37, // 角色语音字幕 (voice-subtitle)
             24, // 懒人助手 (lazy-helper)
+            39, // 房间记录助手 (room-record-helper)
+            40, // 弹窗跳过加速 (popup-skip-boost)
             38, // 帧率解锁 (fps-unlock)
             5,  // 自由镜头 (free-camera)
             4,  // 录像回放 (replay-player)
@@ -282,7 +286,9 @@ namespace XingShuRuntime.UI
             "落点受击预警",   // 35
             "好友一键观战",   // 36
             "角色语音字幕",   // 37
-            "帧率解锁"        // 38
+            "帧率解锁",       // 38
+            "房间记录助手",   // 39
+            "弹窗跳过加速"    // 40
         };
 
         internal static void Install(GameObject host)
@@ -1530,6 +1536,10 @@ namespace XingShuRuntime.UI
                 () => _voiceSubtitleView?.UpdateSync());
             RegisterTabView(38, TabAvailable(38) ? (_fpsUnlockView = new XingShuFpsUnlockView(_contentArea.transform)).Root : null,
                 () => _fpsUnlockView?.UpdateSync());
+            RegisterTabView(39, TabAvailable(39) ? (_roomRecordView = new XingShuRoomRecordView(_contentArea.transform)).Root : null,
+                () => _roomRecordView?.UpdateSync());
+            RegisterTabView(40, TabAvailable(40) ? (_popupSkipView = new XingShuPopupSkipView(_contentArea.transform)).Root : null,
+                () => _popupSkipView?.UpdateSync());
 
             _advancedSettingsView = new XingShuAdvancedSettingsView(_contentArea.transform);
             RegisterTabView(8, _advancedSettingsView.Root, () => _advancedSettingsView?.UpdateSync());
@@ -1636,6 +1646,8 @@ namespace XingShuRuntime.UI
                 case 36: return LauncherModules.CanLoad("WatchAssistantRuntime");
                 case 37: return LauncherModules.CanLoad("VoiceSubtitleRuntime");
                 case 38: return LauncherModules.CanLoad("FpsUnlockRuntime");
+                case 39: return LauncherModules.CanLoad("RoomRecordRuntime");
+                case 40: return LauncherModules.CanLoad("PopupSkipRuntime");
                 default: return true;
             }
         }

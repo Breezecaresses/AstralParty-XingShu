@@ -61,6 +61,8 @@ MODULE_GROUP_BY_ID = {
     "auto-praise": "快捷与娱乐",
     "color-nickname": "快捷与娱乐",
     "lazy-helper": "快捷与娱乐",
+    "room-record-helper": "快捷与娱乐",
+    "popup-skip-boost": "快捷与娱乐",
 }
 
 

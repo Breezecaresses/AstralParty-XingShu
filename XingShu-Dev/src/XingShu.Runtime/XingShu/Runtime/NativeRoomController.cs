@@ -47,6 +47,13 @@ namespace XingShu.Runtime
         private static string _lastSnapshotFingerprint;
         private static float _lastSnapshotAt;
 
+        /// <summary>
+        /// Scoped bypass flag set while remote Hub/Android start commands dispatch
+        /// <c>RequestStartGameC2S(cmd.IsAddBot)</c>, so local No-Bot override does not
+        /// clobber an explicit remote <c>isAddBot</c> value.
+        /// </summary>
+        internal static bool SuppressNoBotOverride;
+
         internal static void Reset()
         {
             lock (QueueLock)
@@ -254,7 +261,15 @@ namespace XingShu.Runtime
                             }
                         }
                         DismissOverlaysBeforeEnter();
-                        _rpc = room.RequestStartGameC2S(cmd.IsAddBot);
+                        SuppressNoBotOverride = true;
+                        try
+                        {
+                            _rpc = room.RequestStartGameC2S(cmd.IsAddBot);
+                        }
+                        finally
+                        {
+                            SuppressNoBotOverride = false;
+                        }
                         _active = cmd;
                         cmd.StartedAt = Time.realtimeSinceStartup;
                         break;

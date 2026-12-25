@@ -48,7 +48,12 @@ $taskRequirements = @(
     @('Core.Net.RPCMsgManager', '_lockObj'),
     @('Core.Net.NetManager', '_Reconnecting'),
     @('UI.AccountInfoWindow', 'playerCareer'),
-    @('UI.UICom_PlayerInfo', '_playerData')
+    @('UI.UICom_PlayerInfo', '_playerData'),
+    @('UI.UICom_RoomSetting', 'DifficultyIndex'),
+    @('UI.UICom_RoomSetting', '_roomSetting_ComboBox_popup'),
+    @('UI.UICom_RoomSetting', 'Maps'),
+    @('GameLogic.HomeLogic', 'homeMessages'),
+    @('GameLogic.HomeLogic', 'messageIndex')
 )
 foreach ($taskRequirement in $taskRequirements) {
     $taskType = $taskRuntime.MainModule.Types | Where-Object FullName -eq $taskRequirement[0]
