@@ -24,12 +24,24 @@ namespace XingShuRuntime.Utilities
             public bool IsLocalGuildMember;
         }
 
+        /// <summary>What we know about a group, and therefore how it may be called.</summary>
+        internal enum PartyEvidence
+        {
+            /// <summary>The game itself says that they queued together.</summary>
+            Queued,
+            /// <summary>Guessed from the matches they played together.</summary>
+            Likely,
+            /// <summary>Members of one guild. That alone does not make them a party.</summary>
+            SameGuild,
+        }
+
         internal sealed class PartyGroup
         {
-            public string GroupId = string.Empty; // "A", "B", ...
+            public string GroupId = string.Empty; // "A", "B", ... decides the colour
             public int Size;
             public string Confidence = "medium"; // "confirmed", "high", "medium"
-            public string ConfidenceLabel = string.Empty;
+            public PartyEvidence Evidence;
+            // The words for the player, the same on every card and page. See NameGroups.
             public string Badge = string.Empty;
             public readonly List<long> MemberUids = new List<long>();
             public readonly List<string> Reasons = new List<string>();
@@ -44,8 +56,9 @@ namespace XingShuRuntime.Utilities
             public string GroupId = string.Empty;
             public int GroupSize = 1;
             public string Confidence = "solo"; // "confirmed", "high", "medium", "solo"
-            public string ConfidenceLabel = "疑似单排";
-            public string Badge = "单排";
+            // What links this player to the group. That can be less than what the group is called by.
+            public PartyEvidence Evidence;
+            public string Badge = SoloBadge;
             public readonly List<long> PartnerUids = new List<long>();
             public readonly List<string> Reasons = new List<string>();
             public long GuildId;
@@ -54,11 +67,17 @@ namespace XingShuRuntime.Utilities
             public bool? IsShowFight;
         }
 
+        internal const string SoloBadge = "单排";
+        private const string LocalSource = "游戏数据";
+        private const string CloudSource = "游戏数据、近期同场战绩和星社";
+        private const string QueuedReason = "一起组队匹配进来的";
+        private const string GuildReason = "在同一个星社";
+
         internal sealed class RoomSnapshot
         {
             public long RoomId;
             public bool IsMatchRoom;
-            public string SourceLabel = "本地即时分析";
+            public string SourceLabel = LocalSource;
             public readonly List<PartyGroup> Groups = new List<PartyGroup>();
             public readonly Dictionary<long, PlayerResult> PlayersByUid = new Dictionary<long, PlayerResult>();
             public readonly List<PlayerResult> OrderedPlayers = new List<PlayerResult>();
@@ -76,11 +95,10 @@ namespace XingShuRuntime.Utilities
             {
                 RoomId = roomId,
                 IsMatchRoom = isMatchRoom,
-                SourceLabel = "本地实时信号",
             };
             if (inputs == null || inputs.Count == 0)
             {
-                snap.DetailText = "当前不在房间或对局中；进入房间等待/选人/对局后将自动分析谁与谁组队。";
+                snap.DetailText = "当前不在房间或对局中。进入房间后会自动查询谁和谁是一起组队的。";
                 return snap;
             }
 
@@ -117,23 +135,21 @@ namespace XingShuRuntime.Utilities
                     PlayerInput a = inputs[i];
                     PlayerInput b = inputs[j];
                     bool sameTeam = a.MatchTeamId > 0 && a.MatchTeamId == b.MatchTeamId;
-                    bool sameGuild = (a.GuildId > 0 && a.GuildId == b.GuildId)
-                        || (a.IsLocal && b.IsLocalGuildMember)
-                        || (b.IsLocal && a.IsLocalGuildMember);
+                    bool sameGuild = SameGuild(a, b);
 
                     if (sameTeam)
                     {
                         Union(i, j);
                         long k = PairKey(i, j);
                         pairConfidence[k] = "confirmed";
-                        pairReason[k] = "官方组队匹配同队";
+                        pairReason[k] = QueuedReason;
                     }
                     else if (sameGuild)
                     {
                         Union(i, j);
                         long k = PairKey(i, j);
                         pairConfidence[k] = "medium";
-                        pairReason[k] = "同星社成员";
+                        pairReason[k] = GuildReason;
                     }
                 }
             }
@@ -181,10 +197,6 @@ namespace XingShuRuntime.Utilities
                     GroupId = letter,
                     Size = mem.Count,
                     Confidence = hasConfirmed ? "confirmed" : "medium",
-                    ConfidenceLabel = hasConfirmed ? "官方组队" : "同星社",
-                    Badge = hasConfirmed
-                        ? (mem.Count == 2 ? $"官方 {letter}组" : $"官方 {mem.Count}排{letter}")
-                        : $"同星社 {letter}组",
                     MaxScore = hasConfirmed ? 100 : 62,
                 };
                 for (int k = 0; k < mem.Count; k++)
@@ -212,26 +224,187 @@ namespace XingShuRuntime.Utilities
                     res.GroupId = grp.GroupId;
                     res.GroupSize = grp.Size;
                     res.Confidence = grp.Confidence;
-                    res.ConfidenceLabel = grp.ConfidenceLabel;
-                    res.Badge = grp.Badge;
                     for (int m = 0; m < grp.MemberUids.Count; m++)
                     {
                         if (grp.MemberUids[m] != inp.Uid) res.PartnerUids.Add(grp.MemberUids[m]);
                     }
                     res.Reasons.AddRange(grp.Reasons);
                 }
-                else
-                {
-                    res.Confidence = "solo";
-                    res.ConfidenceLabel = "本地未见同队";
-                    res.Badge = "单排";
-                }
                 snap.PlayersByUid[res.Uid] = res;
                 snap.OrderedPlayers.Add(res);
             }
 
+            NameGroups(snap, inputs);
             FormatSummaries(snap);
             return snap;
+        }
+
+        /// <summary>
+        /// One wording for the card, the banner over the room and the settings page. The server
+        /// sends labels of its own, but they use other words, so only its findings are used.
+        /// A letter follows only when two groups would otherwise be called the same.
+        /// </summary>
+        private static void NameGroups(RoomSnapshot snap, List<PlayerInput> inputs)
+        {
+            for (int g = 0; g < snap.Groups.Count; g++)
+            {
+                PartyGroup grp = snap.Groups[g];
+                for (int r = 0; r < grp.Reasons.Count; r++) grp.Reasons[r] = PlainReason(grp.Reasons[r]);
+                grp.Evidence = EvidenceOf(grp.Confidence, grp.Reasons);
+            }
+            for (int i = 0; i < snap.OrderedPlayers.Count; i++)
+            {
+                PlayerResult pr = snap.OrderedPlayers[i];
+                for (int r = 0; r < pr.Reasons.Count; r++) pr.Reasons[r] = PlainReason(pr.Reasons[r]);
+                pr.Evidence = EvidenceOf(pr.Confidence, pr.Reasons);
+                pr.Badge = string.IsNullOrEmpty(pr.GroupId) ? SoloBadge : EvidenceName(pr.Evidence);
+            }
+            // The groups that come of it are added at the end, and need nothing more.
+            for (int g = 0, count = snap.Groups.Count; g < count; g++) Settle(snap, snap.Groups[g], inputs);
+
+            var total = new int[3];
+            for (int g = 0; g < snap.Groups.Count; g++)
+                for (int kind = 0; kind < total.Length; kind++)
+                    if (Members(snap, snap.Groups[g], (PartyEvidence)kind).Count > 0) total[kind]++;
+
+            var named = new int[3];
+            for (int g = 0; g < snap.Groups.Count; g++)
+            {
+                PartyGroup grp = snap.Groups[g];
+                for (int kind = 0; kind < total.Length; kind++)
+                {
+                    List<PlayerResult> members = Members(snap, grp, (PartyEvidence)kind);
+                    if (members.Count == 0) continue;
+                    string badge = EvidenceName((PartyEvidence)kind) + (total[kind] > 1 ? ((char)('A' + named[kind]++)).ToString() : string.Empty);
+                    for (int m = 0; m < members.Count; m++) members[m].Badge = badge;
+                    if (kind == (int)grp.Evidence) grp.Badge = badge;
+                }
+                if (grp.Badge.Length == 0) grp.Badge = EvidenceName(grp.Evidence);
+            }
+        }
+
+        /// <summary>
+        /// Who queued together is settled by what the game says about it. Two parties stay two,
+        /// even if members of both are in one guild, and somebody who is only linked to a party
+        /// in another way is not said to belong to it.
+        /// </summary>
+        private static void Settle(RoomSnapshot snap, PartyGroup grp, List<PlayerInput> inputs)
+        {
+            var members = new List<PlayerResult>();
+            for (int m = 0; m < grp.MemberUids.Count; m++)
+            {
+                if (!snap.PlayersByUid.TryGetValue(grp.MemberUids[m], out PlayerResult pr)) continue;
+                pr.GroupId = grp.GroupId;
+                pr.Evidence = grp.Evidence;
+                members.Add(pr);
+            }
+
+            var parties = new List<List<PlayerResult>>();
+            var others = new List<PlayerResult>();
+            for (int m = 0; m < members.Count; m++)
+            {
+                PlayerResult pr = members[m];
+                List<PlayerResult> own = parties.Find(party => party[0].MatchTeamId == pr.MatchTeamId);
+                if (own != null) own.Add(pr);
+                else if (pr.MatchTeamId > 0 && members.FindIndex(m + 1, other => other.MatchTeamId == pr.MatchTeamId) >= 0)
+                    parties.Add(new List<PlayerResult> { pr });
+                else others.Add(pr);
+            }
+            // Nothing the game itself knows about, or nobody else in it.
+            if (parties.Count == 0 || parties.Count == 1 && others.Count == 0 && grp.Evidence == PartyEvidence.Queued) return;
+
+            var guests = new List<PlayerResult>[parties.Count];
+            for (int p = 0; p < guests.Length; p++) guests[p] = new List<PlayerResult>();
+            for (int o = 0; o < others.Count; o++)
+            {
+                PlayerResult pr = others[o];
+                int host = parties.FindIndex(party => party.Exists(member => SameGuild(inputs, member, pr)));
+                pr.Evidence = members.Exists(member => member != pr && SameGuild(inputs, member, pr)) ? PartyEvidence.SameGuild : PartyEvidence.Likely;
+                guests[Math.Max(0, host)].Add(pr);
+            }
+            for (int p = 0; p < parties.Count; p++)
+            {
+                PartyGroup own = grp;
+                if (p > 0)
+                {
+                    own = new PartyGroup { GroupId = FreeId(snap), MaxScore = grp.MaxScore };
+                    snap.Groups.Add(own);
+                }
+                own.Confidence = "confirmed";
+                own.Evidence = PartyEvidence.Queued;
+                own.Reasons.Clear();
+                own.Reasons.Add(QueuedReason);
+                own.Size = parties[p].Count + guests[p].Count;
+                own.MemberUids.Clear();
+                for (int m = 0; m < members.Count; m++)
+                {
+                    PlayerResult pr = members[m];
+                    bool queued = parties[p].Contains(pr);
+                    if (!queued && !guests[p].Contains(pr)) continue;
+                    own.MemberUids.Add(pr.Uid);
+                    pr.GroupId = own.GroupId;
+                    pr.GroupSize = own.Size;
+                    pr.Confidence = queued ? "confirmed" : "medium";
+                    if (queued) pr.Evidence = PartyEvidence.Queued;
+                    pr.PartnerUids.Clear();
+                    for (int k = 0; k < members.Count; k++)
+                    {
+                        PlayerResult other = members[k];
+                        if (other == pr) continue;
+                        if (queued ? parties[p].Contains(other) : pr.Evidence == PartyEvidence.SameGuild ? SameGuild(inputs, other, pr)
+                            : parties[p].Contains(other)) pr.PartnerUids.Add(other.Uid);
+                    }
+                }
+            }
+        }
+
+        // The members of a group that are linked to it in this way.
+        private static List<PlayerResult> Members(RoomSnapshot snap, PartyGroup grp, PartyEvidence kind)
+        {
+            var found = new List<PlayerResult>();
+            for (int m = 0; m < grp.MemberUids.Count; m++)
+                if (snap.PlayersByUid.TryGetValue(grp.MemberUids[m], out PlayerResult pr) && pr.Evidence == kind) found.Add(pr);
+            return found;
+        }
+
+        private static string FreeId(RoomSnapshot snap)
+        {
+            char id = 'A';
+            while (id < 'Z' && snap.Groups.Exists(grp => grp.GroupId == id.ToString())) id++;
+            return id.ToString();
+        }
+
+        private static bool SameGuild(List<PlayerInput> inputs, PlayerResult a, PlayerResult b)
+        {
+            if (a.GuildId > 0 && a.GuildId == b.GuildId) return true;
+            PlayerInput first = inputs.Find(input => input.Uid == a.Uid), second = inputs.Find(input => input.Uid == b.Uid);
+            return first != null && second != null && SameGuild(first, second);
+        }
+
+        private static bool SameGuild(PlayerInput a, PlayerInput b) => a.GuildId > 0 && a.GuildId == b.GuildId
+            || a.IsLocal && b.IsLocalGuildMember || b.IsLocal && a.IsLocalGuildMember;
+
+        private static string EvidenceName(PartyEvidence evidence)
+        {
+            if (evidence == PartyEvidence.Queued) return "组队";
+            return evidence == PartyEvidence.SameGuild ? "同星社" : "可能组队";
+        }
+
+        private static PartyEvidence EvidenceOf(string confidence, List<string> reasons)
+        {
+            if (confidence == "confirmed") return PartyEvidence.Queued;
+            for (int r = 0; r < reasons.Count; r++)
+            {
+                if (!string.Equals(reasons[r], GuildReason, StringComparison.Ordinal)) return PartyEvidence.Likely;
+            }
+            return reasons.Count > 0 ? PartyEvidence.SameGuild : PartyEvidence.Likely;
+        }
+
+        // The two reasons the server shares with this file have a plain wording here.
+        private static string PlainReason(string reason)
+        {
+            if (reason == "官方组队匹配同队") return QueuedReason;
+            return reason == "同星社成员" || reason == "同星社" ? GuildReason : reason;
         }
 
         /// <summary>
@@ -253,7 +426,7 @@ namespace XingShuRuntime.Utilities
             {
                 RoomId = roomId,
                 IsMatchRoom = isMatchRoom,
-                SourceLabel = "云端同场战绩 + 星社联合分析",
+                SourceLabel = CloudSource,
             };
 
             var inputByUid = new Dictionary<long, PlayerInput>();
@@ -273,8 +446,6 @@ namespace XingShuRuntime.Utilities
                         GroupId = ReadStr(gd, "groupId"),
                         Size = ReadInt(gd, "size"),
                         Confidence = ReadStr(gd, "confidence", "medium"),
-                        ConfidenceLabel = ReadStr(gd, "confidenceLabel"),
-                        Badge = ReadStr(gd, "badge"),
                         MaxScore = ReadInt(gd, "maxScore"),
                     };
                     if (gd.TryGetValue("memberUids", out object mObj) && mObj is List<object> mList)
@@ -328,8 +499,6 @@ namespace XingShuRuntime.Utilities
                     GroupId = pd != null ? ReadStr(pd, "groupId") : string.Empty,
                     GroupSize = pd != null ? Math.Max(1, ReadInt(pd, "groupSize", 1)) : 1,
                     Confidence = pd != null ? ReadStr(pd, "confidence", "solo") : "solo",
-                    ConfidenceLabel = pd != null ? ReadStr(pd, "confidenceLabel", "疑似单排") : "疑似单排",
-                    Badge = pd != null ? ReadStr(pd, "badge", "单排") : "单排",
                 };
                 if (pd != null && pd.TryGetValue("isShowFight", out object sfObj) && sfObj is bool sfBool)
                 {
@@ -356,6 +525,7 @@ namespace XingShuRuntime.Utilities
                 snap.OrderedPlayers.Add(res);
             }
 
+            NameGroups(snap, inputs);
             FormatSummaries(snap);
             return snap;
         }
@@ -369,42 +539,36 @@ namespace XingShuRuntime.Utilities
 
             if (snap.Groups.Count > 0)
             {
-                bannerSb.Append("组队识别：");
                 for (int g = 0; g < snap.Groups.Count; g++)
                 {
                     PartyGroup grp = snap.Groups[g];
                     if (g > 0) bannerSb.Append("  |  ");
-                    bannerSb.Append(grp.Badge).Append('(');
-                    for (int m = 0; m < grp.MemberUids.Count; m++)
+                    bannerSb.Append(grp.Badge).Append('：').Append(Seats(snap, grp, grp.Evidence, false));
+                    for (int kind = 0; kind < 3; kind++)
                     {
-                        if (m > 0) bannerSb.Append('+');
-                        if (snap.PlayersByUid.TryGetValue(grp.MemberUids[m], out PlayerResult pr) && pr.SeatIndex > 0)
-                        {
-                            bannerSb.Append(pr.SeatIndex).Append("楼");
-                        }
-                        else
-                        {
-                            bannerSb.Append(grp.MemberUids[m]);
-                        }
+                        if (kind == (int)grp.Evidence) continue;
+                        List<PlayerResult> linked = Members(snap, grp, (PartyEvidence)kind);
+                        if (linked.Count > 0)
+                            bannerSb.Append("（").Append(linked[0].Badge).Append('：').Append(Seats(snap, grp, (PartyEvidence)kind, false)).Append("）");
                     }
-                    if (grp.Reasons.Count > 0)
+                    // A guess names its reason. The other two names already say why.
+                    if (grp.Evidence == PartyEvidence.Likely && grp.Reasons.Count > 0)
                     {
-                        bannerSb.Append(" · ").Append(grp.Reasons[0]);
+                        bannerSb.Append("（").Append(grp.Reasons[0]).Append("）");
                     }
-                    bannerSb.Append(')');
                 }
             }
             else
             {
-                bannerSb.Append("组队识别：暂未发现同队或同星社关系（疑似全员单排）");
+                bannerSb.Append("没有发现一起组队的玩家");
             }
             snap.BannerText = bannerSb.ToString();
 
-            detailSb.Append("数据来源：").Append(snap.SourceLabel);
+            detailSb.Append("判断依据：").Append(snap.SourceLabel);
             if (snap.RoomId > 0)
             {
                 detailSb.Append("  ·  房间 #").Append(snap.RoomId);
-                if (snap.IsMatchRoom) detailSb.Append(" (匹配房)");
+                if (snap.IsMatchRoom) detailSb.Append("（匹配房）");
             }
             detailSb.Append('\n');
 
@@ -413,32 +577,24 @@ namespace XingShuRuntime.Utilities
                 for (int g = 0; g < snap.Groups.Count; g++)
                 {
                     PartyGroup grp = snap.Groups[g];
-                    detailSb.Append("★ ").Append(grp.Badge).Append("（").Append(grp.ConfidenceLabel).Append("）：");
-                    for (int m = 0; m < grp.MemberUids.Count; m++)
+                    detailSb.Append("★ ").Append(grp.Badge).Append("：").Append(Seats(snap, grp, grp.Evidence, true));
+                    detailSb.Append("\n    ").Append(Explain(grp)).Append('\n');
+                    for (int kind = 0; kind < 3; kind++)
                     {
-                        if (m > 0) detailSb.Append(" ↔ ");
-                        if (snap.PlayersByUid.TryGetValue(grp.MemberUids[m], out PlayerResult pr))
-                        {
-                            detailSb.Append(FormatSeatPlayer(pr));
-                        }
-                        else
-                        {
-                            detailSb.Append(grp.MemberUids[m]);
-                        }
+                        if (kind == (int)grp.Evidence) continue;
+                        List<PlayerResult> linked = Members(snap, grp, (PartyEvidence)kind);
+                        if (linked.Count > 0)
+                            detailSb.Append("    ").Append(linked[0].Badge).Append('：').Append(Seats(snap, grp, (PartyEvidence)kind, true))
+                                .Append("（").Append(ExplainLink(linked)).Append("）\n");
                     }
-                    if (grp.Reasons.Count > 0)
-                    {
-                        detailSb.Append("\n    依据：").Append(string.Join("；", grp.Reasons.ToArray()));
-                    }
-                    detailSb.Append('\n');
                 }
             }
             else
             {
-                detailSb.Append("• 房间内玩家暂未发现组队或同星社关联（疑似全员单排）。\n");
+                detailSb.Append("没有发现一起组队的玩家。\n");
             }
 
-            detailSb.Append("\n房间全员明细：\n");
+            detailSb.Append("\n每位玩家：\n");
             for (int i = 0; i < snap.OrderedPlayers.Count; i++)
             {
                 PlayerResult pr = snap.OrderedPlayers[i];
@@ -453,7 +609,7 @@ namespace XingShuRuntime.Utilities
                 }
                 if (pr.PartnerUids.Count > 0)
                 {
-                    detailSb.Append("  队友：");
+                    detailSb.Append("  同伴：");
                     for (int k = 0; k < pr.PartnerUids.Count; k++)
                     {
                         if (k > 0) detailSb.Append('、');
@@ -472,12 +628,70 @@ namespace XingShuRuntime.Utilities
             snap.DetailText = detailSb.ToString();
         }
 
-        internal static string FormatCompactBattleBadge(PlayerResult pr)
+        /// <summary>What is behind the tag of a player, for whoever points at it. In a match there are
+        /// names and no seats.</summary>
+        internal static string Describe(RoomSnapshot snap, PlayerResult pr)
         {
-            if (pr == null || string.IsNullOrEmpty(pr.GroupId)) return string.Empty;
-            if (pr.Confidence == "confirmed") return $"官方{pr.GroupId}";
-            if (pr.Confidence == "high") return $"开黑{pr.GroupId}";
-            return $"同队{pr.GroupId}";
+            if (snap == null || pr == null) return string.Empty;
+            var names = new StringBuilder();
+            for (int k = 0; k < pr.PartnerUids.Count; k++)
+            {
+                if (!snap.PlayersByUid.TryGetValue(pr.PartnerUids[k], out PlayerResult partner)) continue;
+                if (names.Length > 0) names.Append('、');
+                names.Append(string.IsNullOrEmpty(partner.Nick) ? "UID " + partner.Uid : partner.Nick);
+            }
+            if (names.Length == 0) return "没有发现与其他玩家组队";
+            if (pr.Evidence == PartyEvidence.Queued) return "与 " + names + " 组队\n依据：游戏数据显示，" + QueuedReason;
+            if (pr.Evidence == PartyEvidence.SameGuild) return "与 " + names + " 在同一个星社，不一定组队";
+            string why = string.Empty;
+            for (int r = 0; r < pr.Reasons.Count; r++)
+            {
+                if (pr.Reasons[r] == QueuedReason || pr.Reasons[r] == GuildReason) continue;
+                why = why.Length > 0 ? why + "；" + pr.Reasons[r] : pr.Reasons[r];
+            }
+            return "可能与 " + names + " 组队\n推测依据：" + (why.Length > 0 ? why : "近期战绩");
+        }
+
+        // The members who are linked to the group in this way, by seat or by name.
+        private static string Seats(RoomSnapshot snap, PartyGroup grp, PartyEvidence kind, bool names)
+        {
+            var sb = new StringBuilder();
+            for (int m = 0; m < grp.MemberUids.Count; m++)
+            {
+                bool known = snap.PlayersByUid.TryGetValue(grp.MemberUids[m], out PlayerResult pr);
+                if ((known ? pr.Evidence : grp.Evidence) != kind) continue;
+                if (sb.Length > 0) sb.Append(names ? '、' : '+');
+                if (known && names) sb.Append(FormatSeatPlayer(pr));
+                else if (known && pr.SeatIndex > 0) sb.Append(pr.SeatIndex).Append("楼");
+                else sb.Append(grp.MemberUids[m]);
+            }
+            return sb.ToString();
+        }
+
+        // Why somebody is listed with a party without being said to belong to it.
+        private static string ExplainLink(List<PlayerResult> linked)
+        {
+            if (linked[0].Evidence == PartyEvidence.SameGuild) return "和其中的玩家在同一个星社，不一定是一起组队的";
+            var reasons = new List<string>();
+            for (int i = 0; i < linked.Count; i++)
+                for (int r = 0; r < linked[i].Reasons.Count; r++)
+                {
+                    string reason = linked[i].Reasons[r];
+                    if (reason != QueuedReason && reason != GuildReason && !reasons.Contains(reason)) reasons.Add(reason);
+                }
+            return reasons.Count > 0 ? "推测，依据：" + string.Join("；", reasons.ToArray()) : "根据近期战绩推测";
+        }
+
+        private static string Explain(PartyGroup grp)
+        {
+            string reasons = string.Join("；", grp.Reasons.ToArray());
+            if (grp.Evidence == PartyEvidence.Queued)
+            {
+                // Whatever else is known about them, the first reason settles it.
+                return reasons.Length > 0 ? "游戏数据显示：" + reasons : "游戏数据显示他们是" + QueuedReason;
+            }
+            if (grp.Evidence == PartyEvidence.SameGuild) return "他们在同一个星社，不一定是一起组队的";
+            return reasons.Length > 0 ? "推测，依据：" + reasons : "根据近期战绩推测";
         }
 
         private static string FormatSeatPlayer(PlayerResult pr)

@@ -8,7 +8,7 @@ namespace XingShuRuntime.UI
     /// <summary>
     /// Standalone settings view for Action Assist (行动辅助, Tab 26 / module `action-assist`).
     /// Covers normal-turn destination nav bar &amp; auto-walk, remote-dice / hand-hover preview,
-    /// native move-speed Buff badge, upgrade-tip suppression, and auto-skip shop/monster helpers.
+    /// own move-speed bonus beside the move button, upgrade-tip suppression, and auto-skip shop/monster helpers.
     /// Adapts automatically to both Pure Glass and Native Game UI skins.
     /// </summary>
     internal sealed class XingShuActionAssistView
@@ -210,10 +210,10 @@ namespace XingShuRuntime.UI
             // Card 4: Battle QoL helpers + concise guide
             GameObject qolCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_ActionAssistQoL", 322f);
 
-            Text qolTitle = XingShuUIFactory.CreateText(qolCard, "QolTitle", "局内便捷辅助（移速徽章 / 升星提示 / 自动跳过）", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text qolTitle = XingShuUIFactory.CreateText(qolCard, "QolTitle", "局内便捷辅助（移动速度 / 升星提示 / 自动跳过）", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(qolTitle.rectTransform, new Vector2(20f, -12f), new Vector2(440f, 26f));
 
-            _speedBadgeToggle = XingShuUIFactory.CreateToggle(qolCard, "SpeedBadgeToggle", "角色状态栏追加原生移速加成 Buff 徽章（支持悬停看加/减速明细）", ActionAssistRuntime.MoveSpeedBadgeEnabled,
+            _speedBadgeToggle = XingShuUIFactory.CreateToggle(qolCard, "SpeedBadgeToggle", "“移动”按钮旁显示自己的移动速度加减（指向或按住可查看明细）", ActionAssistRuntime.MoveSpeedBadgeEnabled,
                 val =>
                 {
                     if (_suppressCallbacks) return;
@@ -354,8 +354,8 @@ namespace XingShuRuntime.UI
             if (_statusText != null)
             {
                 _statusText.text = enabled
-                    ? $"已启用 · 导航条{(navBar ? "开" : "关")} / 遥控与悬停预览{(icons || handHover ? "开" : "关")} / 移速徽章{(speedBadge ? "开" : "关")} / 自动跳店{(skipShop ? "开" : "关")} / 自动放怪{(skipMonster ? "开" : "关")}"
-                    : "已关闭 · 不在移动阶段、选点数或对局状态栏叠加任何行动辅助控件";
+                    ? $"已启用 · 导航条{(navBar ? "开" : "关")} / 遥控与悬停预览{(icons || handHover ? "开" : "关")} / 移动速度{(speedBadge ? "开" : "关")} / 自动跳店{(skipShop ? "开" : "关")} / 自动放怪{(skipMonster ? "开" : "关")}"
+                    : "已关闭 · 不在移动阶段、选点数或“移动”按钮旁叠加任何行动辅助控件";
             }
             _suppressCallbacks = false;
         }

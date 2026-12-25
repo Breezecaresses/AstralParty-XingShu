@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using XingShuRuntime.Utilities;
-using UnityEngine;
 
 internal static class HandRosterTests
 {
@@ -10,76 +9,92 @@ internal static class HandRosterTests
     { _checks++; if (!pass) { _failed++; Console.WriteLine("FAIL " + message); } }
     private static bool Near(float a, float b) => Math.Abs(a - b) < .01f;
 
-    private static void CheckLayout(int width, int height, bool mobile, float size, int count, float leftOffset)
+    // pixel: one pixel of the screen, in units of the panel. upper, lower: how far to the right
+    // the two lines of the hand may reach.
+    private static void CheckTray(float pixel, bool phone, float handScale, float trayScale, float upper, float lower, int count)
     {
-        float ratio = Math.Min(width / 1600f, height / 900f);
-        var safe = new Rect(mobile ? 28 * ratio : 0, 0, width - (mobile ? 56 * ratio : 0), height);
-        var plans = new HandRosterPlan[4];
-        for (int i = 0; i < 4; i++)
+        float hand = PanelHand.Size(handScale, phone), from = PanelTray.Start(hand), slack = pixel + .01f;
+        float most = from + PanelTray.Most * trayScale, rim = PanelTray.Rim * trayScale, single = Math.Min(most, Math.Min(upper, lower));
+        upper = Math.Min(most, upper);
+        lower = Math.Min(most, lower);
+        PanelTray tray = PanelTray.Build(count, trayScale, from, new PanelRoom { Single = single, Upper = upper, Lower = lower }, pixel);
+        Check(tray.X - rim >= PanelHand.End(hand), "pictures start behind the arrow of the card back");
+        Check(tray.Size <= PanelTray.Tile * trayScale + slack && tray.Size >= PanelTray.Least * trayScale - slack, "pictures stay large enough to read");
+        // On a narrow screen the bar in the middle leaves no room for a single one.
+        float first = from + (PanelTray.Least + PanelTray.Rim) * trayScale;
+        bool below = tray.Lines == 1 && tray.Y > PanelHand.MiddleY;
+        Check(!below || (count > PanelTray.InOneLine ? upper : single) < first + slack && lower > first - slack, "only then all of them go below it");
+        Check(below || tray.Lines == (count > PanelTray.InOneLine ? 2 : 1), "more than three cards take two lines");
+        Check(tray.Gutter > 0f && tray.First >= 1 && (tray.Lines == 1 ? tray.First == tray.Count : tray.First < tray.Count), "every line has a picture");
+        Check(tray.MostScroll > 0f == tray.Columns > tray.Shown, "scrolls only when there are more columns than fit");
+        // The gap between the lines is where the bar in the middle of the screen ends.
+        int only = below ? 2 : 0;
+        for (int i = 0; i < tray.Count; i++)
         {
-            var head = new Rect(safe.x + leftOffset * ratio, (90 + i * 112) * ratio, 250 * ratio, 106 * ratio);
-            var p = HandRosterLayout.Build(head, safe, 112 * ratio, count, size, true, mobile); plans[i] = p;
-            Check(p.Valid, "supported view must produce a usable grid");
-            Check(p.Bounds.xMin >= safe.xMin + p.Gap - .01f, "toggle clamps cleanly inside safe.xMin");
-            if (head.xMin - safe.xMin >= p.ToggleWidth + 2 * p.Gap)
-                Check(p.Bounds.xMin + p.ToggleWidth <= head.xMin - p.Gap + .01f, "spacious toggle stays cleanly left of native portrait");
-            Check(Near(p.Bounds.xMin + p.GridX, p.Bounds.xMin + p.ToggleWidth + p.Gap), "expanded grid immediately follows toggle to cover the player info bar");
-            Check(p.Bounds.xMin + p.GridX < head.xMax, "expanded grid overlaps the player info bar rather than sticking out past it");
-            Check(Near(p.Bounds.width, p.GridX + p.GridWidth), "bounds span left toggle and right grid");
-            Check(p.Bounds.xMax <= safe.x + safe.width * .64f + .01f, "grid leaves right-hand action controls clear");
-            Check(p.Bounds.yMin >= safe.yMin && p.Bounds.yMax <= safe.yMax, "grid stays inside safe area");
-            Check(p.Step >= p.Cell * .72f && p.Step <= p.Cell + p.Gap, "only gentle overlap; never squeeze cards into unreadable strips");
-            Check(p.Bounds.height <= 112 * ratio, "many cards cannot cover the next player row");
-            Check(p.Cell >= 24 * p.Unit - .01f && p.Cell <= 87 * p.Unit + .01f, "cell stays square and readable (subpixel rounding tolerance)");
-            var visited = new HashSet<int>();
-            for (int index = 0; index < count; index++)
-            {
-                Check(visited.Add(index), "no repeated hand entry in the strip");
-                float offset = HandRosterLayout.Clamp(index * p.Step, 0, p.MaxOffset);
-                float x = HandRosterLayout.CardX(p, index, offset);
-                Check(x >= p.Gap - .01f && x + p.Cell <= p.GridWidth - p.Gap + .01f, "every card can be fully exposed within the invisible viewport");
-                Check(p.GridY + p.Gap + p.Cell <= p.Bounds.height + .01f, "single-card row vertically contained");
-            }
-            Check(visited.Count == count, "every card is reachable without pagination");
-            if (count >= 7) Check(p.Step < p.Cell, "many cards overlap slightly instead of creating a page footer");
-            var closed = HandRosterLayout.Build(head, safe, 112 * ratio, count, size, false, mobile);
-            Check(Near(closed.Bounds.xMin, p.Bounds.xMin), "toggle stays anchored at the same left position when collapsed");
-            Check(Near(closed.Bounds.width, p.ToggleWidth), "closed row only captures its small toggle");
-            Check(Near(closed.Bounds.height, p.ToggleHeight), "closed row does not capture invisible cards");
+            bool inUpper = i < tray.First;
+            int column = inUpper ? i : i - tray.First;
+            PanelBox box = tray.At(i, Math.Min(column * tray.Step, tray.MostScroll));
+            PanelBox line = PanelTray.Line(tray.Lines == 1 ? only : inUpper ? 1 : 2, trayScale);
+            Check(box.X >= tray.X - .01f && box.Right <= tray.X + tray.Width + .01f, "every card can be scrolled into full view");
+            Check(box.Y >= tray.Y - .01f && box.Bottom <= tray.Y + tray.Height + .01f, "both lines lie inside the bounds");
+            Check(box.Y - rim >= line.Y - 1.5f * slack && box.Bottom + rim <= line.Bottom + 1.5f * slack, "a picture lies in the line whose room was measured");
+            // Without any room there is still one of them.
+            float limit = tray.Lines == 1 ? below ? lower : single : inUpper ? upper : lower;
+            Check(box.Right + rim <= limit + slack || limit < first + slack && (tray.Shown == 1 || column == 0), "pictures stay inside their room");
+            if (i > 0 && tray.MostScroll <= 0f) Check(box.X >= tray.At(i - 1, 0f).Right || box.Y >= tray.At(0, 0f).Bottom, "no picture lies on another one");
         }
-        for (int i = 0; i < 3; i++) Check(plans[i].Bounds.yMax < plans[i + 1].Bounds.yMin, "expanded player rows do not overlap");
+        Check(tray.Y - rim >= PanelBuffs.Bottom - PanelBuffs.Step - PanelBuffs.Tile, "pictures leave the end of the row above alone");
+        Check(tray.Bounds.Bottom + rim <= PanelGrid.Pitch + tray.Y - rim + slack, "two open hands do not touch");
+        Check(tray.MostScroll > 0f || upper == lower || tray.Size >= PanelTray.Build(count, trayScale, from,
+            new PanelRoom { Single = single, Upper = Math.Min(upper, lower), Lower = Math.Min(upper, lower) }, pixel).Size - .01f, "more room on one line never makes them smaller");
     }
+
+    private static void CheckHand()
+    {
+        foreach (float pixel in new[] { 1f, 1 / 1.25f, 1 / 1.5f, 1 / 2f, 1 / .75f })
+            foreach (bool phone in new[] { false, true })
+                foreach (float handScale in new[] { .7f, 1f, 1.3f })
+                    foreach (float trayScale in new[] { .7f, .85f, 1f })
+                        foreach (float upper in new[] { 336f, 460f, 576f, 731f })
+                            foreach (float lower in new[] { 336f, 520f, 731f })
+                                foreach (int count in new[] { 0, 1, 3, 4, 5, 7, 12, 14, 30 }) CheckTray(pixel, phone, handScale, trayScale, upper, lower, count);
+
+        float start = PanelTray.Start(1f);
+        Check(Tray(10, start + PanelTray.Most).Size == PanelTray.Tile, "ten different cards are shown at the full size");
+        Check(Tray(14, start + PanelTray.Most).MostScroll == 0f, "14 different cards are all visible at once");
+        Check(Tray(17, start + PanelTray.Most).MostScroll > 0f, "many more than that scroll instead of shrinking further");
+        Check(Tray(3, start + PanelTray.Most).Lines == 1 && Tray(4, start + PanelTray.Most).Lines == 2, "three cards on one line, four on two");
+        Check(Math.Abs(PanelTray.MiddleY - PanelHand.MiddleY) <= 4f, "two lines are level with the card back");
+        PanelTray narrow = Tray(9, start - 80f);
+        Check(narrow.Shown == 1 && narrow.Size == PanelTray.Least && narrow.MostScroll == 4f * narrow.Step, "a hand without any room can still be read by scrolling");
+        // The first player: the bar in the middle of the screen covers what is above the lower line.
+        PanelTray under = PanelTray.Build(6, 1f, start, new PanelRoom { Single = 576f, Upper = 576f, Lower = start + PanelTray.Most }, 1f);
+        Check(under.Size == PanelTray.Tile && under.First == 2 && under.Columns == 4, "below the bar there is room for the pictures that do not fit beside it");
+        Check(87f + PanelTray.Line(2, 1f).Y >= PanelNative.BarBottom - 1f, "the lower line starts right below that bar");
+        foreach (int count in new[] { 1, 3, 6 })
+        {
+            // As on a screen of 4:3.
+            under = PanelTray.Build(count, 1f, start, new PanelRoom { Single = 336f, Upper = 336f, Lower = start + PanelTray.Most }, 1f);
+            Check(under.Lines == 1 && under.Shown == count && 87f + under.Y - PanelTray.Rim >= PanelNative.BarBottom - 1f, "without room beside the bar all of them are below it");
+        }
+        Check(PanelTray.Build(5, 1f, start, new PanelRoom { Single = 731f, Upper = 731f, Lower = 731f }, 0f).Size > 0f, "an unknown pixel size does not corrupt the layout");
+        foreach (float scale in new[] { .7f, 1f, 1.3f })
+        {
+            PanelBox desktop = PanelHand.Reach(scale, false), phone = PanelHand.Reach(scale, true);
+            Check(phone.W >= 60f && phone.H >= 69f, "the card back is large enough for a finger at every size");
+            // On a phone it does not get smaller than this. The pictures lie above it then.
+            Check(desktop.Right <= PanelTray.Start(PanelHand.Size(scale, false))
+                && phone.Right <= PanelTray.Start(PanelHand.Size(Math.Max(1f, scale), true)), "a click on the first picture never folds the hand");
+        }
+        Check(PanelHand.Reach(1f, false).X >= PanelMedal.Reach(1f, false).Right, "the card back leaves the like button alone");
+    }
+
+    private static PanelTray Tray(int count, float room) =>
+        PanelTray.Build(count, 1f, PanelTray.Start(1f), new PanelRoom { Single = room, Upper = room, Lower = room }, 1f);
 
     public static int Main()
     {
-        foreach (var screen in new[] { new[] { 1280, 720 }, new[] { 1366, 768 }, new[] { 1600, 900 }, new[] { 1920, 1080 }, new[] { 2400, 1080 }, new[] { 2560, 1440 } })
-            foreach (bool mobile in new[] { false, true })
-                foreach (float size in new[] { .6f, .8f, 1f, 1.5f })
-                    foreach (int count in new[] { 0, 1, 4, 7, 12, 30 })
-                        foreach (float leftOffset in new[] { 4f, 60f }) CheckLayout(screen[0], screen[1], mobile, size, count, leftOffset);
-
-        var offset = new Rect(36, 48, 1460, 780);
-        var normalHead = new Rect(40, 100, 240, 100);
-        var dense = HandRosterLayout.Build(normalHead, offset, 220, 30, 1, true, false);
-        Check(dense.Count == 30 && dense.MaxOffset > 0 && dense.Bounds.height < 100, "many cards stay in one frameless strip with overflow drag");
-        Check(dense.Bounds.y >= offset.yMin && dense.Bounds.yMax <= offset.yMax, "nonzero safe-area origin is respected");
-        Check(!HandRosterLayout.Build(new Rect(1000, 100, 220, 100), offset, 110, 10, 1, true, false).Valid, "no room beside native panel must not cover it");
-        Check(!HandRosterLayout.Build(new Rect(float.NaN, 1, 240, 100), offset, 110, 10, 1, true, false).Valid, "invalid native transform is hidden");
-        Check(!HandRosterLayout.Build(new Rect(0, 0, .002f, .002f), offset, 110, 10, 1, true, false).Valid, "native transition shrinking to zero cannot flash controls at screen origin");
-        Check(!HandRosterLayout.Build(normalHead, new Rect(0, 0, 0, 0), 110, 10, 1, true, false).Valid, "unavailable screen cannot build offscreen UI");
-        Check(HandRosterLayout.Build(normalHead, offset, float.NaN, 10, float.NaN, true, false).Valid, "bad preferences fall back without corrupting the view");
-
-        // Anchor stabilization against portrait damage shake / idle bounce
-        var baseAnchor = new Rect(60, 200, 250, 106);
-        var safeRect = new Rect(0, 0, 1600, 900);
-        var stabilized = HandRosterLayout.StabilizeAnchor(baseAnchor, default(Rect), safeRect, default(Rect), 112, 1f);
-        Check(Near(stabilized.x, 60) && Near(stabilized.y, 200), "initial anchor establishes baseline");
-        var shaken = HandRosterLayout.StabilizeAnchor(new Rect(66, 195, 244, 102), stabilized, safeRect, safeRect, 112, 1f);
-        Check(Near(shaken.x, 60) && Near(shaken.y, 200) && Near(shaken.width, 250), "small portrait shake and scale pulse do not wobble cards");
-        var rankSwapped = HandRosterLayout.StabilizeAnchor(new Rect(60, 312, 250, 106), stabilized, safeRect, safeRect, 112, 1f);
-        Check(Near(rankSwapped.y, 312), "genuine ranking row swap updates anchor");
-        var resized = HandRosterLayout.StabilizeAnchor(new Rect(72, 210, 250, 106), stabilized, new Rect(0, 0, 1920, 1080), safeRect, 112, 1.2f);
-        Check(Near(resized.x, 72) && Near(resized.y, 210), "screen size change updates anchor");
+        CheckHand();
 
         var state = new HandRosterState();
         Check(state.BeginSession("room/match1"), "first match establishes state");
@@ -173,19 +188,5 @@ namespace Tools
         internal static T Value; internal static int Reads;
         internal static bool hasInstance => Value != null;
         internal static T inst { get { Reads++; return Value; } }
-    }
-}
-
-// Engine-free geometry input/output. Production layout and session state above
-// are compiled directly; no game rendering or device acceptance is simulated.
-namespace UnityEngine
-{
-    internal struct Vector2 { internal float x, y; internal Vector2(float x, float y) { this.x = x; this.y = y; } }
-    internal struct Rect
-    {
-        internal float x, y, width, height;
-        internal Rect(float x, float y, float w, float h) { this.x = x; this.y = y; width = w; height = h; }
-        internal float xMin => x; internal float yMin => y; internal float xMax => x + width; internal float yMax => y + height;
-        internal Vector2 center => new Vector2(x + width / 2, y + height / 2);
     }
 }

@@ -406,9 +406,33 @@ namespace XingShuRuntime.Utilities
         public void OnEndDrag(PointerEventData e) { Dock.SavePosition(); e.Use(); }
     }
 
+    // Says that somebody uses a picture, for as long as it is shown. The game unloads one
+    // as soon as everybody who has said so is done with it.
+    internal sealed class XingShuHeldPicture : MonoBehaviour
+    {
+        private NTexture _picture;
+
+        internal static void Hold(RawImage target, NTexture picture)
+        {
+            var mine = target.GetComponent<XingShuHeldPicture>();
+            if (mine == null) mine = target.gameObject.AddComponent<XingShuHeldPicture>();
+            picture.AddRef();
+            mine.Let();
+            mine._picture = picture;
+        }
+
+        private void Let()
+        {
+            if (_picture != null && !_picture.disposed) _picture.ReleaseRef();
+            _picture = null;
+        }
+
+        private void OnDestroy() => Let();
+    }
+
     internal static class XingShuDetailImages
     {
-        internal static void Load(RawImage target, List<string> candidates, int index, Func<bool> current = null, bool squareCardArt = false)
+        internal static void Load(RawImage target, List<string> candidates, int index, Func<bool> current = null, bool squareCardArt = false, bool again = false)
         {
             if (target == null || index >= candidates.Count || (current != null && !current())) return;
             try
@@ -416,7 +440,11 @@ namespace XingShuRuntime.Utilities
                 SimpleSingletonProvider<TextureManager>.inst.AsyncLoad(candidates[index], texture =>
                 {
                     if (target == null || (current != null && !current())) return;
-                    if (texture == null) { Load(target, candidates, index + 1, current, squareCardArt); return; }
+                    // Somebody else can have let go of it at the very moment it arrived. Asked for again it is loaded again.
+                    bool gone = texture != null && (texture.disposed || texture.nativeTexture == null);
+                    if (gone && !again) { Load(target, candidates, index, current, squareCardArt, true); return; }
+                    if (texture == null || gone) { Load(target, candidates, index + 1, current, squareCardArt); return; }
+                    XingShuHeldPicture.Hold(target, texture);
                     target.texture = texture.nativeTexture; target.uvRect = texture.uvRect;
                     target.color = Color.white;
                     if (squareCardArt)

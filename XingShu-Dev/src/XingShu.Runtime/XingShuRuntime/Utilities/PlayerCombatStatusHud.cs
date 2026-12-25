@@ -21,8 +21,7 @@ namespace XingShuRuntime.Utilities;
 /// Standalone HUD module displaying each hero's active skill CD, HP, and base ATK/DEF:
 /// 1) Locked non-draggable pill anchored over each 3D board character inside UIBattleInfoPanel.com_AttrInfos
 ///    (exact same FairyGUI layer / sortingOrder 0 as monster target deduction).
-/// 2) Adjustable compact status strip anchored directly beneath each left-side player avatar's coin/star bar,
-///    draggable and slider-adjustable without overlapping native popups.
+/// 2) A strip under each card of the left player panel (PlayerPanelStrips), without HP, which the card shows itself.
 /// </summary>
 public sealed class PlayerCombatStatusHud : MonoBehaviour
 {
@@ -60,8 +59,6 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         internal readonly List<TokenCell> Cells = new List<TokenCell>(8);
         internal float Width;
         internal float Height;
-        internal float AnchorX;
-        internal float AnchorY;
         internal string LastText = "";
         internal Color LastAccentColor;
         internal bool ActiveInFrame;
@@ -82,16 +79,20 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
 
     private static PlayerCombatStatusHud _instance;
     private static readonly Dictionary<long, HeroCdEntry> _heroCds = new Dictionary<long, HeroCdEntry>(8);
+    private static RoomInfo _cdRoom;
     private static long _cdRoomId;
     private static long _cdRoomStartTime;
-    private static int _cdRound = -1;
+    private static int _cdRound = -1, _cdFirstRound = -1;
     private static RPCAsyncResult _cdSyncRpc;
     private static double _cdSyncDeadlineReal;
     private static double _nextCdSyncReal;
     private static int _cdSyncCursor;
 
     private readonly Dictionary<long, PillSlot> _headPills = new Dictionary<long, PillSlot>(4);
-    private readonly Dictionary<long, PillSlot> _avatarPills = new Dictionary<long, PillSlot>(4);
+    private readonly PlayerPanelStrips _strips = new PlayerPanelStrips(PanelPlace.Strip);
+    private readonly PlayerPanelNames _names = new PlayerPanelNames();
+    private readonly PanelGuard _stripGuard = new PanelGuard("strip"), _nameGuard = new PanelGuard("names");
+    private Func<BattlePlayerData, StripReading> _readStrip;
     private readonly HashSet<long> _playersWithServerAddMove = new HashSet<long>();
     private readonly Dictionary<long, int> _lastRawExtraMove = new Dictionary<long, int>(4);
     private readonly Dictionary<long, int> _baselinePermanentAdd = new Dictionary<long, int>(4);
@@ -100,20 +101,16 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     private bool _enabled = XingShuConfigKeys.PlayerCombatHudEnabledDefault;
     private bool _showHead = XingShuConfigKeys.PlayerCombatHudShowHeadDefault;
     private bool _showAvatar = XingShuConfigKeys.PlayerCombatHudShowAvatarDefault;
-    private float _offsetX = XingShuConfigKeys.PlayerCombatHudOffsetXDefault;
-    private float _offsetY = XingShuConfigKeys.PlayerCombatHudOffsetYDefault;
+    private bool _restyleNames = XingShuConfigKeys.PlayerPanelNamesDefault;
     private float _headOffsetY = XingShuConfigKeys.PlayerCombatHudHeadOffsetYDefault;
     private float _scale = XingShuConfigKeys.PlayerCombatHudScaleDefault;
-    private bool _locked = XingShuConfigKeys.PlayerCombatHudLockedDefault;
     private bool _showCd = XingShuConfigKeys.PlayerCombatHudShowCdDefault;
     private bool _showHp = XingShuConfigKeys.PlayerCombatHudShowHpDefault;
     private bool _showAtkDef = XingShuConfigKeys.PlayerCombatHudShowAtkDefDefault;
     private bool _showMove = XingShuConfigKeys.PlayerCombatHudShowMoveDefault;
 
     private GComponent _attachedHeadLayer;
-    private GComponent _attachedAvatarParent;
     private float _nextTextRefresh;
-    private long _draggingAvatarPlayerId;
 
     internal static bool IsEnabled => _instance != null
         ? _instance._enabled
@@ -127,17 +124,9 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         ? _instance._showAvatar
         : XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowAvatar, XingShuConfigKeys.PlayerCombatHudShowAvatarDefault);
 
-    internal static float OffsetX => _instance != null
-        ? _instance._offsetX
-        : FloatingHintLayoutMath.FiniteClamp(
-            XingShuConfigService.GetFloat(XingShuConfigKeys.PlayerCombatHudOffsetX, XingShuConfigKeys.PlayerCombatHudOffsetXDefault),
-            XingShuConfigKeys.PlayerCombatHudOffsetXMin, XingShuConfigKeys.PlayerCombatHudOffsetXMax, XingShuConfigKeys.PlayerCombatHudOffsetXDefault);
-
-    internal static float OffsetY => _instance != null
-        ? _instance._offsetY
-        : FloatingHintLayoutMath.FiniteClamp(
-            XingShuConfigService.GetFloat(XingShuConfigKeys.PlayerCombatHudOffsetY, XingShuConfigKeys.PlayerCombatHudOffsetYDefault),
-            XingShuConfigKeys.PlayerCombatHudOffsetYMin, XingShuConfigKeys.PlayerCombatHudOffsetYMax, XingShuConfigKeys.PlayerCombatHudOffsetYDefault);
+    internal static bool RestyleNames => _instance != null
+        ? _instance._restyleNames
+        : XingShuConfigService.GetBool(XingShuConfigKeys.PlayerPanelNames, XingShuConfigKeys.PlayerPanelNamesDefault);
 
     internal static float HeadOffsetY => _instance != null
         ? _instance._headOffsetY
@@ -150,10 +139,6 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         : FloatingHintLayoutMath.FiniteClamp(
             XingShuConfigService.GetFloat(XingShuConfigKeys.PlayerCombatHudScale, XingShuConfigKeys.PlayerCombatHudScaleDefault),
             XingShuConfigKeys.PlayerCombatHudScaleMin, XingShuConfigKeys.PlayerCombatHudScaleMax, XingShuConfigKeys.PlayerCombatHudScaleDefault);
-
-    internal static bool Locked => _instance != null
-        ? _instance._locked
-        : XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudLocked, XingShuConfigKeys.PlayerCombatHudLockedDefault);
 
     internal static bool ShowCd => _instance != null
         ? _instance._showCd
@@ -179,7 +164,11 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         {
             _instance._enabled = value;
             _instance._nextTextRefresh = 0f;
-            if (!value) _instance.HideAllPills();
+            if (!value)
+            {
+                HidePool(_instance._headPills);
+                _instance._strips.Clear();
+            }
         }
     }
 
@@ -203,28 +192,15 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         {
             _instance._showAvatar = value;
             _instance._nextTextRefresh = 0f;
-            if (!value)
-            {
-                _instance._draggingAvatarPlayerId = 0L;
-                HidePool(_instance._avatarPills);
-            }
+            if (!value) _instance._strips.Clear();
         }
     }
 
-    internal static void SetOffset(float offX, float offY)
+    internal static void SetRestyleNames(bool value)
     {
-        float x = FloatingHintLayoutMath.FiniteClamp(
-            offX, XingShuConfigKeys.PlayerCombatHudOffsetXMin, XingShuConfigKeys.PlayerCombatHudOffsetXMax, XingShuConfigKeys.PlayerCombatHudOffsetXDefault);
-        float y = FloatingHintLayoutMath.FiniteClamp(
-            offY, XingShuConfigKeys.PlayerCombatHudOffsetYMin, XingShuConfigKeys.PlayerCombatHudOffsetYMax, XingShuConfigKeys.PlayerCombatHudOffsetYDefault);
-        XingShuConfigService.SetFloat(XingShuConfigKeys.PlayerCombatHudOffsetX, x);
-        XingShuConfigService.SetFloat(XingShuConfigKeys.PlayerCombatHudOffsetY, y);
+        XingShuConfigService.SetBool(XingShuConfigKeys.PlayerPanelNames, value);
         XingShuConfigService.Save();
-        if (_instance != null)
-        {
-            _instance._offsetX = x;
-            _instance._offsetY = y;
-        }
+        if (_instance != null) _instance._restyleNames = value;
     }
 
     internal static void SetHeadOffsetY(float offY)
@@ -251,18 +227,6 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         }
     }
 
-    internal static void SetLocked(bool locked)
-    {
-        XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudLocked, locked);
-        XingShuConfigService.Save();
-        if (_instance != null)
-        {
-            _instance._locked = locked;
-            _instance._draggingAvatarPlayerId = 0L;
-            _instance.RefreshAvatarInteractionStates(modalOpen: false);
-        }
-    }
-
     internal static void SetShowCd(bool value)
     {
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowCd, value);
@@ -272,7 +236,6 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             _instance._showCd = value;
             _instance._nextTextRefresh = 0f;
             InvalidateText(_instance._headPills);
-            InvalidateText(_instance._avatarPills);
         }
     }
 
@@ -285,7 +248,6 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             _instance._showHp = value;
             _instance._nextTextRefresh = 0f;
             InvalidateText(_instance._headPills);
-            InvalidateText(_instance._avatarPills);
         }
     }
 
@@ -298,7 +260,6 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             _instance._showAtkDef = value;
             _instance._nextTextRefresh = 0f;
             InvalidateText(_instance._headPills);
-            InvalidateText(_instance._avatarPills);
         }
     }
 
@@ -311,7 +272,6 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             _instance._showMove = value;
             _instance._nextTextRefresh = 0f;
             InvalidateText(_instance._headPills);
-            InvalidateText(_instance._avatarPills);
         }
     }
 
@@ -320,11 +280,10 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudEnabled, XingShuConfigKeys.PlayerCombatHudEnabledDefault);
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowHead, XingShuConfigKeys.PlayerCombatHudShowHeadDefault);
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowAvatar, XingShuConfigKeys.PlayerCombatHudShowAvatarDefault);
-        XingShuConfigService.SetFloat(XingShuConfigKeys.PlayerCombatHudOffsetX, XingShuConfigKeys.PlayerCombatHudOffsetXDefault);
-        XingShuConfigService.SetFloat(XingShuConfigKeys.PlayerCombatHudOffsetY, XingShuConfigKeys.PlayerCombatHudOffsetYDefault);
+        XingShuConfigService.SetBool(XingShuConfigKeys.PlayerPanelNames, XingShuConfigKeys.PlayerPanelNamesDefault);
+        PanelPlace.Strip.Reset();
         XingShuConfigService.SetFloat(XingShuConfigKeys.PlayerCombatHudHeadOffsetY, XingShuConfigKeys.PlayerCombatHudHeadOffsetYDefault);
         XingShuConfigService.SetFloat(XingShuConfigKeys.PlayerCombatHudScale, XingShuConfigKeys.PlayerCombatHudScaleDefault);
-        XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudLocked, XingShuConfigKeys.PlayerCombatHudLockedDefault);
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowCd, XingShuConfigKeys.PlayerCombatHudShowCdDefault);
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowHp, XingShuConfigKeys.PlayerCombatHudShowHpDefault);
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowAtkDef, XingShuConfigKeys.PlayerCombatHudShowAtkDefDefault);
@@ -335,20 +294,15 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             _instance._enabled = XingShuConfigKeys.PlayerCombatHudEnabledDefault;
             _instance._showHead = XingShuConfigKeys.PlayerCombatHudShowHeadDefault;
             _instance._showAvatar = XingShuConfigKeys.PlayerCombatHudShowAvatarDefault;
-            _instance._offsetX = XingShuConfigKeys.PlayerCombatHudOffsetXDefault;
-            _instance._offsetY = XingShuConfigKeys.PlayerCombatHudOffsetYDefault;
+            _instance._restyleNames = XingShuConfigKeys.PlayerPanelNamesDefault;
             _instance._headOffsetY = XingShuConfigKeys.PlayerCombatHudHeadOffsetYDefault;
             _instance._scale = XingShuConfigKeys.PlayerCombatHudScaleDefault;
-            _instance._locked = XingShuConfigKeys.PlayerCombatHudLockedDefault;
             _instance._showCd = XingShuConfigKeys.PlayerCombatHudShowCdDefault;
             _instance._showHp = XingShuConfigKeys.PlayerCombatHudShowHpDefault;
             _instance._showAtkDef = XingShuConfigKeys.PlayerCombatHudShowAtkDefDefault;
             _instance._showMove = XingShuConfigKeys.PlayerCombatHudShowMoveDefault;
-            _instance._draggingAvatarPlayerId = 0L;
             _instance._nextTextRefresh = 0f;
             InvalidateText(_instance._headPills);
-            InvalidateText(_instance._avatarPills);
-            _instance.RefreshAvatarInteractionStates(modalOpen: false);
         }
     }
 
@@ -364,19 +318,13 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         _enabled = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudEnabled, XingShuConfigKeys.PlayerCombatHudEnabledDefault);
         _showHead = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowHead, XingShuConfigKeys.PlayerCombatHudShowHeadDefault);
         _showAvatar = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowAvatar, XingShuConfigKeys.PlayerCombatHudShowAvatarDefault);
-        _offsetX = FloatingHintLayoutMath.FiniteClamp(
-            XingShuConfigService.GetFloat(XingShuConfigKeys.PlayerCombatHudOffsetX, XingShuConfigKeys.PlayerCombatHudOffsetXDefault),
-            XingShuConfigKeys.PlayerCombatHudOffsetXMin, XingShuConfigKeys.PlayerCombatHudOffsetXMax, XingShuConfigKeys.PlayerCombatHudOffsetXDefault);
-        _offsetY = FloatingHintLayoutMath.FiniteClamp(
-            XingShuConfigService.GetFloat(XingShuConfigKeys.PlayerCombatHudOffsetY, XingShuConfigKeys.PlayerCombatHudOffsetYDefault),
-            XingShuConfigKeys.PlayerCombatHudOffsetYMin, XingShuConfigKeys.PlayerCombatHudOffsetYMax, XingShuConfigKeys.PlayerCombatHudOffsetYDefault);
+        _restyleNames = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerPanelNames, XingShuConfigKeys.PlayerPanelNamesDefault);
         _headOffsetY = FloatingHintLayoutMath.FiniteClamp(
             XingShuConfigService.GetFloat(XingShuConfigKeys.PlayerCombatHudHeadOffsetY, XingShuConfigKeys.PlayerCombatHudHeadOffsetYDefault),
             XingShuConfigKeys.PlayerCombatHudHeadOffsetYMin, XingShuConfigKeys.PlayerCombatHudHeadOffsetYMax, XingShuConfigKeys.PlayerCombatHudHeadOffsetYDefault);
         _scale = FloatingHintLayoutMath.FiniteClamp(
             XingShuConfigService.GetFloat(XingShuConfigKeys.PlayerCombatHudScale, XingShuConfigKeys.PlayerCombatHudScaleDefault),
             XingShuConfigKeys.PlayerCombatHudScaleMin, XingShuConfigKeys.PlayerCombatHudScaleMax, XingShuConfigKeys.PlayerCombatHudScaleDefault);
-        _locked = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudLocked, XingShuConfigKeys.PlayerCombatHudLockedDefault);
         _showCd = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowCd, XingShuConfigKeys.PlayerCombatHudShowCdDefault);
         _showHp = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowHp, XingShuConfigKeys.PlayerCombatHudShowHpDefault);
         _showAtkDef = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowAtkDef, XingShuConfigKeys.PlayerCombatHudShowAtkDefDefault);
@@ -385,6 +333,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
 
     private void LateUpdate()
     {
+        TickNames();
         try
         {
             Tick();
@@ -392,6 +341,26 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         catch (Exception)
         {
             ClearAll();
+        }
+    }
+
+    // Whether there are values to show makes no difference to the names.
+    private void TickNames()
+    {
+        if (!_enabled || !_restyleNames || !PlayerPanelRows.InMatch)
+        {
+            _names.Clear();
+            return;
+        }
+        if (!_nameGuard.Ready) return;
+        try
+        {
+            _names.Tick();
+        }
+        catch (Exception ex)
+        {
+            _nameGuard.Report(ex);
+            _names.Clear();
         }
     }
 
@@ -411,19 +380,22 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         var uiMgr = SimpleSingletonProvider<UIManager>.inst;
         var logic = SimpleSingletonProvider<GameLogicManager>.inst;
         var fight = logic.fight?.battleFightData;
+        var battleInfoUi = logic.battle?.battleInfo?.UIObject;
         if ((fight != null && !fight.isEnd) || ShownNativeWindows.Find<FightWindow>(uiMgr) != null)
         {
-            HideAllPills();
+            HidePool(_headPills);
+            // The game folds the whole column away. The strips stay as they are, so
+            // that everything beside them is in place when it comes back.
+            TickAvatarLayer(battleInfoUi, false);
             return;
         }
 
-        var battleInfoUi = logic.battle?.battleInfo?.UIObject;
         var players = logic.battle?.PlayerDatas;
         if (battleInfoUi == null || battleInfoUi.isDisposed || !battleInfoUi.visible || !battleInfoUi.onStage
             || battleInfoUi.width < 320f || battleInfoUi.height < 240f
             || players == null)
         {
-            HideAllPills();
+            HidePool(_headPills);
             return;
         }
 
@@ -515,7 +487,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             }
         }
 
-        HideInactive(_headPills, isAvatarPool: false);
+        HideInactive(_headPills);
     }
 
     private static bool TryGetBoardHeadAnchor(Character owner, Camera camera, out Vector3 head)
@@ -560,125 +532,82 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         return NativeHeadAnchor.Finite(head);
     }
 
+    // refreshText: time to read the values again.
     private void TickAvatarLayer(UIBattleInfoPanel battleInfoUi, bool refreshText)
     {
-        var battlePlayer = battleInfoUi.com_BattlePlayer;
-        var container = battlePlayer?.com_Container;
-        if (!_showAvatar || battlePlayer == null || !IsVisibleTree(battlePlayer)
-            || container == null || !IsVisibleTree(container))
+        if (!_showAvatar || (!_showCd && !_showAtkDef && !_showMove))
         {
-            _draggingAvatarPlayerId = 0L;
-            HidePool(_avatarPills);
+            _strips.Clear();
             return;
         }
-
-        GComponent host = battlePlayer.parent == battleInfoUi ? (GComponent)battleInfoUi : battlePlayer;
-        GObject anchorSibling = host == battleInfoUi ? (GObject)battlePlayer : container;
-        if (_attachedAvatarParent != host)
+        if (battleInfoUi == null || !_stripGuard.Ready) return;
+        try
         {
-            DisposePool(_avatarPills);
-            _draggingAvatarPlayerId = 0L;
-            _attachedAvatarParent = host;
+            _strips.Tick(new StripSettings { Dial = _showCd, Stats = _showAtkDef, Move = _showMove }, _readStrip ??= ReadStrip, refreshText);
         }
-
-        bool modalOpen = XingShuUICenter.IsOpen || HandCardVisibility.BlockingWindow != null;
-        BeginFrame(_avatarPills);
-
-        UIBattleInfo_Button_PlayerInfo[] slots = new[]
+        catch (Exception ex)
         {
-            container.com_Player_1,
-            container.com_Player_2,
-            container.com_Player_3,
-            container.com_Player_4
-        };
-
-        for (int i = 0; i < slots.Length; i++)
-        {
-            var head = slots[i];
-            if (head == null || head.isDisposed || !IsVisibleTree(head)) continue;
-            var p = head.PlayerData;
-            if (p == null || p.player?.Hero == null || p.characterType != CharacterType.Hero) continue;
-            if (!TryComputeAvatarBottomAnchor(head, host, out Vector2 anchorLocal)) continue;
-
-            long pid = p.player.Id;
-            PillSlot slot = EnsureAvatarPill(host, anchorSibling, pid, modalOpen);
-            slot.ActiveInFrame = true;
-
-            bool interactive = !_locked && !modalOpen;
-            if (slot.Panel.touchable != interactive)
-            {
-                slot.Panel.touchable = interactive;
-                slot.Panel.opaque = interactive;
-                slot.Panel.draggable = interactive;
-            }
-            if (!interactive && _draggingAvatarPlayerId == pid)
-            {
-                _draggingAvatarPlayerId = 0L;
-            }
-
-            if (refreshText || string.IsNullOrEmpty(slot.LastText))
-            {
-                BuildAvatarTokens(p, _tokenScratch);
-                if (_tokenScratch.Count == 0)
-                {
-                    slot.ActiveInFrame = false;
-                    slot.Panel.visible = false;
-                    continue;
-                }
-                UpdatePillTokens(slot, _tokenScratch, compact: true, accentColor: ResolveSlotAccentColor(p));
-            }
-
-            slot.AnchorX = anchorLocal.x;
-            slot.AnchorY = anchorLocal.y;
-
-            if (slot.Panel != null && !slot.Panel.isDisposed)
-            {
-                slot.Panel.visible = true;
-                slot.Panel.SetScale(_scale, _scale);
-                if (_draggingAvatarPlayerId != pid)
-                {
-                    FloatingHintLayoutMath.ClampXYToBounds(
-                        host.width, host.height,
-                        slot.Width, slot.Height,
-                        _scale,
-                        slot.AnchorX + _offsetX, slot.AnchorY + _offsetY,
-                        2f,
-                        out float finalX, out float finalY);
-                    slot.Panel.SetXY(finalX, finalY);
-                }
-            }
+            _stripGuard.Report(ex);
+            _strips.Clear();
         }
-
-        HideInactive(_avatarPills, isAvatarPool: true);
     }
 
-    private static bool TryComputeAvatarBottomAnchor(UIBattleInfo_Button_PlayerInfo head, GComponent host, out Vector2 anchorLocal)
+    private StripReading ReadStrip(BattlePlayerData p)
     {
-        anchorLocal = Vector2.zero;
-        var comPlayer = head.com_player;
-        if (comPlayer == null || comPlayer.isDisposed || !comPlayer.onStage) return false;
+        var reading = new StripReading();
+        if (_showCd)
+        {
+            reading.Dial = !ReadCooldown(p, out reading.Remaining, out reading.Rounds, out bool known) ? StripDial.Passive
+                : !known ? StripDial.Unknown : reading.Remaining > 0 ? StripDial.Cooling : StripDial.Ready;
+        }
+        if (_showAtkDef)
+        {
+            var hero = p.player.Hero;
+            reading.Attack = p.Property?.ATK != null ? p.Property.ATK.Value : hero.Attack;
+            reading.Defense = p.Property?.DEF != null ? p.Property.DEF.Value : hero.Defense;
+            reading.AttackChange = reading.Attack - hero.Attack;
+            reading.DefenseChange = reading.Defense - hero.Defense;
+        }
+        // The first call also notes what the second one needs to know.
+        if (_showMove && !string.IsNullOrEmpty(FormatMoveToken(p))) reading.Move = ResolveMoveTotalDelta(p);
+        return reading;
+    }
 
-        Vector2 globalPos;
-        if (comPlayer is UICom_PlayerInfo pInfo && pInfo.list_Level != null && !pInfo.list_Level.isDisposed && pInfo.list_Level.visible)
-        {
-            Vector2 leftPt = (pInfo.txt_Gold != null && !pInfo.txt_Gold.isDisposed && pInfo.txt_Gold.visible)
-                ? pInfo.txt_Gold.LocalToGlobal(new Vector2(-20f, 0f))
-                : pInfo.list_Level.LocalToGlobal(new Vector2(-42f, 0f));
-            Vector2 bottomPt = pInfo.list_Level.LocalToGlobal(new Vector2(0f, pInfo.list_Level.height));
-            globalPos = new Vector2(leftPt.x, bottomPt.y + 1f);
-        }
-        else if (comPlayer.width > 10f && comPlayer.height > 10f)
-        {
-            globalPos = comPlayer.LocalToGlobal(new Vector2(comPlayer.width * 0.36f, comPlayer.height * 0.72f));
-        }
-        else
+    // False for somebody without an active skill. remaining: rounds until it can be used
+    // again. known: whether that can be told, because the server does not always say it
+    // about the others.
+    private static bool ReadCooldown(BattlePlayerData p, out int remaining, out int rounds, out bool known)
+    {
+        remaining = rounds = 0;
+        known = false;
+        int skillId = p.player.GetBattleActiveSkillId();
+        if (skillId <= 0 || StaticConfigure.Skill?.InfoDict == null
+            || !StaticConfigure.Skill.InfoDict.TryGetValue(skillId, out var skill) || skill == null || skill.Round <= 0)
         {
             return false;
         }
-
-        if (!PortMath.Finite(globalPos.x) || !PortMath.Finite(globalPos.y)) return false;
-        anchorLocal = host.GlobalToLocal(globalPos);
-        return PortMath.Finite(anchorLocal.x) && PortMath.Finite(anchorLocal.y);
+        long pid = p.player.Id;
+        var logic = SimpleSingletonProvider<GameLogicManager>.inst;
+        var room = logic.room?.curRoomInfo;
+        // Only of the player at this screen does the game keep the number itself. For all
+        // the others, and for everybody while watching, it writes 0 when it is told nothing.
+        bool own = logic.account != null && logic.account.IsSelf(pid) && !(logic.watch != null && logic.watch.PlayerIsWatcher());
+        int round = room != null ? Math.Max(_cdRound, room.Round) : _cdRound;
+        bool tracked = _heroCds.TryGetValue(pid, out var entry) && entry.SkillId == skillId && entry.Cd >= 0;
+        int property = p.Property?.activeSkillCD != null ? p.Property.activeSkillCD.Value : -1;
+        rounds = skill.Round;
+        // Not BattlePlayerData.SkillCD: that stays as it was when somebody was looked up.
+        // The same number has reached ObserveHeroInfo.
+        remaining = Math.Max(0, PlayerCombatStatusPolicy.ResolveHeroActiveSkillCd(own, property, tracked,
+            tracked ? PlayerCombatStatusPolicy.ProjectRoundCooldown(entry.Cd, entry.Round, round) : -1,
+            room != null && room.IsPVE(), -1));
+        // Every hero starts with the skill ready, and the server announces each use of
+        // it. So nothing is unknown to somebody who has been there from before the first
+        // round, or for as long as the skill needs.
+        known = tracked || own && property >= 0
+            || room?.info != null && _cdRoomId == room.info.Id && _cdRoomStartTime == room.info.StartTime
+            && (_cdFirstRound < 1 || round - _cdFirstRound >= skill.Round);
+        return true;
     }
 
     private static bool IsVisibleTree(GObject obj)
@@ -809,63 +738,6 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         }
     }
 
-    private void BuildAvatarTokens(BattlePlayerData p, List<HudToken> tokens)
-    {
-        tokens.Clear();
-        if (_showCd)
-        {
-            tokens.Add(new HudToken
-            {
-                Row = 0,
-                IconUrl = CdIconUrl,
-                Text = ResolveCdShortText(p, out Color cdCol),
-                Color = cdCol,
-            });
-        }
-        if (_showAtkDef)
-        {
-            var hero = p.player.Hero;
-            int baseAtk = hero.Attack;
-            int baseDef = hero.Defense;
-            int curAtk = p.Property?.ATK != null ? p.Property.ATK.Value : baseAtk;
-            int curDef = p.Property?.DEF != null ? p.Property.DEF.Value : baseDef;
-            tokens.Add(new HudToken
-            {
-                Row = 0,
-                IconUrl = AtkIconUrl,
-                Text = FormatStatNumber(baseAtk, curAtk),
-                Color = new Color(1f, 0.62f, 0.52f, 1f),
-            });
-            tokens.Add(new HudToken
-            {
-                Row = 0,
-                IconUrl = DefIconUrl,
-                Text = FormatStatNumber(baseDef, curDef),
-                Color = new Color(0.50f, 0.84f, 1f, 1f),
-            });
-        }
-        if (_showMove && TryResolveMoveShortText(p, out string moveText, out Color moveCol))
-        {
-            tokens.Add(new HudToken
-            {
-                Row = 0,
-                IconUrl = ResolveMoveIconUrl(),
-                Text = moveText,
-                Color = moveCol,
-            });
-        }
-        if (tokens.Count == 0 && _showHp)
-        {
-            tokens.Add(new HudToken
-            {
-                Row = 0,
-                IconUrl = HpIconUrl,
-                Text = ResolveHpShortText(p, out Color hpCol),
-                Color = hpCol,
-            });
-        }
-    }
-
     private static string FormatStatNumber(int baseVal, int curVal)
     {
         return curVal != baseVal ? $"{curVal}({baseVal})" : curVal.ToString();
@@ -880,47 +752,14 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         return $"{hp}/{maxHp}";
     }
 
+    // Says the same as the strip of this player.
     private static string ResolveCdShortText(BattlePlayerData p, out Color color)
     {
-        int skillId = p.player.GetBattleActiveSkillId();
-        int maxCd = 0;
-        if (skillId > 0)
-        {
-            try
-            {
-                if (StaticConfigure.Skill != null && StaticConfigure.Skill.InfoDict != null
-                    && StaticConfigure.Skill.InfoDict.TryGetValue(skillId, out var scfg) && scfg != null)
-                {
-                    maxCd = scfg.Round;
-                }
-            }
-            catch { }
-        }
-        if (skillId > 0 && maxCd > 0)
-        {
-            var logic = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst : null;
-            long pid = p.player.Id;
-            bool isSelf = logic?.account != null && logic.account.IsSelf(pid);
-            bool isWatchedSelf = logic?.watch != null && logic.watch.PlayerIsWatcher() && pid == logic.watch.SubscribePlayerId.Value;
-            var room = logic?.room?.curRoomInfo;
-            bool isPve = room != null && room.IsPVE();
-            int currentRound = room != null ? Math.Max(_cdRound, room.Round) : _cdRound;
-
-            bool hasTracked = _heroCds.TryGetValue(pid, out var entry) && entry.SkillId == skillId && entry.Cd >= 0;
-            int trackedCd = hasTracked ? PlayerCombatStatusPolicy.ProjectRoundCooldown(entry.Cd, entry.Round, currentRound) : -1;
-            int propCd = p.Property?.activeSkillCD != null ? p.Property.activeSkillCD.Value : -1;
-            int curCd = PlayerCombatStatusPolicy.ResolveHeroActiveSkillCd(
-                isSelf || isWatchedSelf,
-                propCd,
-                hasTracked,
-                trackedCd,
-                isPve,
-                p.SkillCD);
-            color = curCd <= 0 ? new Color(0.49f, 1f, 0.61f, 1f) : new Color(1f, 0.78f, 0.34f, 1f);
-            return $"{curCd}/{maxCd}";
-        }
         color = new Color(0.72f, 0.78f, 0.86f, 1f);
-        return "被动";
+        if (!ReadCooldown(p, out int remaining, out int rounds, out bool known)) return "被动";
+        if (!known) return $"?/{rounds}";
+        color = remaining <= 0 ? new Color(0.49f, 1f, 0.61f, 1f) : new Color(1f, 0.78f, 0.34f, 1f);
+        return $"{remaining}/{rounds}";
     }
 
     private bool TryResolveMoveShortText(BattlePlayerData p, out string text, out Color color)
@@ -1170,12 +1009,14 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     private static bool SyncCdSession(RoomInfo room)
     {
         if (room?.info == null || room.info.Id <= 0 || room.info.StartTime <= 0) return false;
-        if (_cdRoomId != room.info.Id || _cdRoomStartTime != room.info.StartTime)
+        bool again = _cdRoomId == room.info.Id && _cdRoomStartTime == room.info.StartTime;
+        if (!again)
         {
             _heroCds.Clear();
             _cdRoomId = room.info.Id;
             _cdRoomStartTime = room.info.StartTime;
             _cdRound = room.Round;
+            _cdFirstRound = RoundOf(room);
             _cdSyncRpc = null;
             _cdSyncDeadlineReal = 0d;
             _nextCdSyncReal = 0d;
@@ -1189,8 +1030,50 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
                 entry.NeedsPveSync = true;
             }
         }
+        if (!ReferenceEquals(_cdRoom, room))
+        {
+            _cdRoom = room;
+            ReadRoomCds(room, again);
+        }
         return true;
     }
+
+    // The room comes anew when a match starts, after a lost connection, and with every jump
+    // in a replay, and brings along what everybody's skill was doing at that moment.
+    // again: the match has been followed before.
+    private static void ReadRoomCds(RoomInfo room, bool again)
+    {
+        bool replay = SimpleSingletonProvider<GameLogicManager>.inst.replay?.Session?.IsReplay == true;
+        if (replay)
+        {
+            // It may have gone back, even to the start of a match that has just been played.
+            _heroCds.Clear();
+            _cdRound = room.Round;
+        }
+        else if (again)
+        {
+            // Whatever was ready before may have been used while the connection was lost.
+            _cdFirstRound = RoundOf(room);
+            foreach (var entry in _heroCds.Values)
+            {
+                if (PlayerCombatStatusPolicy.ProjectRoundCooldown(entry.Cd, entry.Round, room.Round) <= 0) entry.Cd = -1;
+            }
+        }
+        foreach (RoomPlayer player in room.Players)
+        {
+            if (player?.Hero == null) continue;
+            int skillId = player.GetBattleActiveSkillId(), cd = 0;
+            if (skillId <= 0) continue;
+            player.Hero.SkillCds?.TryGetValue(skillId, out cd);
+            // Only what is cooling down is listed. In a match a missing number can also
+            // mean that the server keeps it to itself.
+            if (cd > 0 || replay) RecordHeroCd(player.Id, skillId, cd, _cdRound, ThinkingClock.RealSeconds(), needsPveSync: true);
+        }
+    }
+
+    // RoomInfo.Round is 1 already before the first round. The room as the server sent it
+    // still says 0 then.
+    private static int RoundOf(RoomInfo room) => room.Round > 1 ? room.Round : room.info.Round;
 
     private static HeroCdEntry EnsureHeroCdEntry(long playerId, int skillId)
     {
@@ -1405,21 +1288,34 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
                 }
             }
             int currentRound = Math.Max(_cdRound, room.Round);
-            if (model.PlayerId > 0 && model.SkillCds != null)
-            {
-                var p = battle.GetPlayerDataById(model.PlayerId);
-                if (p != null && p.player?.Hero != null && p.characterType == CharacterType.Hero)
-                {
-                    int skillId = p.player.GetBattleActiveSkillId();
-                    if (skillId > 0 && model.SkillCds.TryGetValue(skillId, out int scopedCd) && scopedCd >= 0)
-                    {
-                        RecordHeroCd(model.PlayerId, skillId, scopedCd, currentRound, ThinkingClock.RealSeconds(), needsPveSync: false);
-                    }
-                }
-            }
+            ObserveSkillCds(battle, model.PlayerId, model.SkillCds, 0, currentRound);
             if (_instance != null) _instance._nextTextRefresh = 0f;
+            ObserveEverybody(battle, model, currentRound);
         }
         catch (Exception) { }
+    }
+
+    // On its own because an older version of the game does not have this list, and then only
+    // this fails. A zero in it can also mean that the server keeps the number to itself.
+    private static void ObserveEverybody(BattleLogic battle, RoundStartS2C model, int round)
+    {
+        foreach (var one in model.PlayerSkillCds)
+        {
+            if (one != null) ObserveSkillCds(battle, one.PlayerId, one.SkillCds, 1, round);
+        }
+    }
+
+    // least: smaller numbers than this do not count.
+    private static void ObserveSkillCds(BattleLogic battle, long playerId, IDictionary<int, int> cds, int least, int round)
+    {
+        if (playerId <= 0 || cds == null) return;
+        var p = battle.GetPlayerDataById(playerId);
+        if (p == null || p.player?.Hero == null || p.characterType != CharacterType.Hero) return;
+        int skillId = p.player.GetBattleActiveSkillId();
+        if (skillId > 0 && cds.TryGetValue(skillId, out int cd) && cd >= least)
+        {
+            RecordHeroCd(playerId, skillId, cd, round, ThinkingClock.RealSeconds(), needsPveSync: false);
+        }
     }
 
     private static Color ResolveSlotAccentColor(BattlePlayerData p)
@@ -1459,69 +1355,6 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         slot = CreatePillVisuals(panel, playerId, compact: false);
         headLayer.AddChild(panel);
         _headPills[playerId] = slot;
-        return slot;
-    }
-
-    private PillSlot EnsureAvatarPill(GComponent host, GObject anchorSibling, long playerId, bool modalOpen)
-    {
-        int targetIndex = anchorSibling != null && anchorSibling.parent == host
-            ? Math.Min(host.numChildren, host.GetChildIndex(anchorSibling) + 1)
-            : host.numChildren;
-
-        if (_avatarPills.TryGetValue(playerId, out var slot)
-            && slot.Panel != null && !slot.Panel.isDisposed && slot.Panel.parent == host)
-        {
-            if (anchorSibling != null && anchorSibling.parent == host)
-            {
-                int desired = Math.Min(host.numChildren - 1, host.GetChildIndex(anchorSibling) + 1);
-                if (host.GetChildIndex(slot.Panel) != desired)
-                {
-                    host.SetChildIndex(slot.Panel, desired);
-                }
-            }
-            return slot;
-        }
-
-        if (slot != null && slot.Panel != null && !slot.Panel.isDisposed)
-        {
-            slot.Panel.Dispose();
-        }
-
-        bool interactive = !_locked && !modalOpen;
-        var panel = new GComponent
-        {
-            name = "XINGSHU_PlayerAvatarHud_" + playerId,
-            touchable = interactive,
-            opaque = interactive,
-            draggable = interactive,
-            sortingOrder = 0,
-        };
-        XingShuOverlayInput.Protect(panel);
-        if (!interactive)
-        {
-            panel.touchable = false;
-            panel.opaque = false;
-        }
-        panel.SetPivot(0f, 0f, false);
-
-        long capturedId = playerId;
-        panel.onDragStart.Set((EventCallback0)delegate
-        {
-            _draggingAvatarPlayerId = capturedId;
-        });
-        panel.onDragMove.Set((EventCallback0)delegate
-        {
-            UpdateAvatarOffsetFromDrag(capturedId, saveConfig: false);
-        });
-        panel.onDragEnd.Set((EventCallback0)delegate
-        {
-            UpdateAvatarOffsetFromDrag(capturedId, saveConfig: true);
-            _draggingAvatarPlayerId = 0L;
-        });
-
-        slot = CreatePillVisuals(panel, playerId, compact: true);
-        host.AddChildAt(panel, targetIndex);
-        _avatarPills[playerId] = slot;
         return slot;
     }
 
@@ -1710,50 +1543,6 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         slot.AccentBar.SetXY(3.5f, 4f);
     }
 
-    private void UpdateAvatarOffsetFromDrag(long playerId, bool saveConfig)
-    {
-        if (_attachedAvatarParent == null || _attachedAvatarParent.isDisposed) return;
-        if (!_avatarPills.TryGetValue(playerId, out var slot) || slot.Panel == null || slot.Panel.isDisposed) return;
-
-        FloatingHintLayoutMath.ClampXYToBounds(
-            _attachedAvatarParent.width, _attachedAvatarParent.height,
-            slot.Width, slot.Height,
-            _scale, slot.Panel.x, slot.Panel.y,
-            2f,
-            out float cx, out float cy);
-        slot.Panel.SetXY(cx, cy);
-
-        float nextX = FloatingHintLayoutMath.FiniteClamp(
-            cx - slot.AnchorX,
-            XingShuConfigKeys.PlayerCombatHudOffsetXMin, XingShuConfigKeys.PlayerCombatHudOffsetXMax, _offsetX);
-        float nextY = FloatingHintLayoutMath.FiniteClamp(
-            cy - slot.AnchorY,
-            XingShuConfigKeys.PlayerCombatHudOffsetYMin, XingShuConfigKeys.PlayerCombatHudOffsetYMax, _offsetY);
-
-        if (saveConfig)
-        {
-            SetOffset(nextX, nextY);
-        }
-        else
-        {
-            _offsetX = nextX;
-            _offsetY = nextY;
-        }
-    }
-
-    private void RefreshAvatarInteractionStates(bool modalOpen)
-    {
-        bool interactive = !_locked && !modalOpen;
-        foreach (var kv in _avatarPills)
-        {
-            var panel = kv.Value.Panel;
-            if (panel == null || panel.isDisposed) continue;
-            panel.touchable = interactive;
-            panel.opaque = interactive;
-            panel.draggable = interactive;
-        }
-    }
-
     private static void BeginFrame(Dictionary<long, PillSlot> pool)
     {
         foreach (var kv in pool)
@@ -1762,13 +1551,12 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         }
     }
 
-    private void HideInactive(Dictionary<long, PillSlot> pool, bool isAvatarPool)
+    private static void HideInactive(Dictionary<long, PillSlot> pool)
     {
         foreach (var kv in pool)
         {
             if (!kv.Value.ActiveInFrame && kv.Value.Panel != null && !kv.Value.Panel.isDisposed)
             {
-                if (isAvatarPool && _draggingAvatarPlayerId == kv.Key) _draggingAvatarPlayerId = 0L;
                 kv.Value.Panel.visible = false;
             }
         }
@@ -1805,16 +1593,9 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         pool.Clear();
     }
 
-    private void HideAllPills()
-    {
-        _draggingAvatarPlayerId = 0L;
-        HidePool(_headPills);
-        HidePool(_avatarPills);
-    }
-
     private void ClearAll()
     {
-        _draggingAvatarPlayerId = 0L;
+        _strips.Clear();
         _playersWithServerAddMove.Clear();
         _lastRawExtraMove.Clear();
         _baselinePermanentAdd.Clear();
@@ -1824,14 +1605,13 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             _boundBuffSignal = null;
         }
         DisposePool(_headPills);
-        DisposePool(_avatarPills);
         _attachedHeadLayer = null;
-        _attachedAvatarParent = null;
     }
 
     private void OnDestroy()
     {
         _cdSyncRpc = null;
+        _names.Clear();
         ClearAll();
         if (_instance == this) _instance = null;
     }

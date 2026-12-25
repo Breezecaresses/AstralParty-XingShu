@@ -16,7 +16,7 @@ namespace XingShuRuntime.Utilities
     /// <summary>
     /// Companion QoL helpers bundled cleanly inside `action-assist` (zero Harmony, PC + Android PE):
     /// 1) Hand-card hover preview for 遥控骰子 (20005) &amp; 命运的指引 (20032) using XingShu's MoveAssistMath;
-    /// 2) Native-style UIButton_Buff move-speed badge beside UIBattleInfoPanel.list_Buff (reusing PlayerCombatStatusPolicy);
+    /// 2) Own move-speed bonus below the skill button, left of the native move button (reusing PlayerCombatStatusPolicy, see PlayerMoveMark);
     /// 3) Surgical suppression of the star-up top tip (UITipsWindow.com_RoundStart matching localized 1010007);
     /// 4) Auto-skip shop (hotkey O) &amp; auto-skip monster challenge (hotkey K) with zero-lazy ShownNativeWindows
     ///    and a clickable/tappable in-battle quick status pill (works without a keyboard on Android PE!).
@@ -44,13 +44,8 @@ namespace XingShuRuntime.Utilities
         private string _lastHoverSig = string.Empty;
         private double _nextHoverTick;
 
-        // Native MoveSpeed buff badge state
-        private UIButton_Buff _speedBadge;
-        private GComponent _speedBadgeHost;
-        private string _speedIconUrl;
-        private int _lastBadgeDelta = int.MinValue;
-        private int _lastBadgeAdd;
-        private int _lastBadgeMinus;
+        // Own move-speed bonus beside the move button
+        private readonly PlayerMoveMark _speedMark = new PlayerMoveMark();
         private double _nextSpeedTick;
         private readonly HashSet<long> _seenServerAddMove = new HashSet<long>();
         private readonly Dictionary<long, int> _lastRawExtraMove = new Dictionary<long, int>();
@@ -86,7 +81,7 @@ namespace XingShuRuntime.Utilities
             _iconScale = Mathf.Clamp(iconScale, XingShuConfigKeys.ActionAssistIconScaleMin, XingShuConfigKeys.ActionAssistIconScaleMax);
 
             if (!_handHoverEnabled) HideHoverPreview();
-            if (!_speedBadgeEnabled) DestroySpeedBadge();
+            if (!_speedBadgeEnabled) _speedMark.Drop();
             _lastSkipPillSig = string.Empty;
         }
 
@@ -149,15 +144,15 @@ namespace XingShuRuntime.Utilities
             if (_autoSkipShop) TickAutoSkipShop(gm, now);
             if (_autoSkipMonster) TickAutoSkipMonster(gm, now);
 
-            // 4. Native-style move-speed Buff badge beside UIBattleInfoPanel.list_Buff
-            if (_speedBadgeEnabled && now >= _nextSpeedTick)
+            // 4. Own move-speed bonus below the skill button, left of the move button
+            if (_speedBadgeEnabled)
             {
-                _nextSpeedTick = now + 0.22f;
-                TickMoveSpeedBadge(gm);
-            }
-            else if (!_speedBadgeEnabled && _speedBadge != null)
-            {
-                DestroySpeedBadge();
+                if (now >= _nextSpeedTick)
+                {
+                    _nextSpeedTick = now + 0.22f;
+                    ReadMoveSpeed(gm);
+                }
+                _speedMark.Tick(gm.battle.handCard?.UIObject);
             }
 
             // 5. Clickable/tappable Auto-Skip status pill
@@ -184,7 +179,7 @@ namespace XingShuRuntime.Utilities
         private void DisposeVisuals()
         {
             HideHoverPreview();
-            DestroySpeedBadge();
+            _speedMark.Drop();
             DestroySkipStatusPill();
         }
 
@@ -196,7 +191,7 @@ namespace XingShuRuntime.Utilities
             _handledChallengeSn = 0L;
             _seenServerAddMove.Clear();
             _lastRawExtraMove.Clear();
-            _lastBadgeDelta = int.MinValue;
+            _speedMark.Set(0, 0);
         }
 
         // =====================================================================
@@ -518,19 +513,17 @@ namespace XingShuRuntime.Utilities
         }
 
         // =====================================================================
-        // 2. Native-Style Move Speed Buff Badge (Reusing PlayerCombatStatusPolicy)
+        // 2. Own Move-Speed Bonus Beside the Move Button (Reusing PlayerCombatStatusPolicy)
         // =====================================================================
 
-        private void TickMoveSpeedBadge(GameLogicManager gm)
+        private void ReadMoveSpeed(GameLogicManager gm)
         {
             try
             {
-                var ui = gm.battle?.battleInfo?.UIObject;
-                var listBuff = ui?.list_Buff;
                 var self = gm.battle?.GetSelfPlayerData();
-                if (ui == null || ui.isDisposed || listBuff == null || listBuff.isDisposed || listBuff.parent == null || self?.player?.Hero == null)
+                if (self?.player?.Hero == null)
                 {
-                    DestroySpeedBadge();
+                    _speedMark.Set(0, 0);
                     return;
                 }
 
@@ -558,192 +551,9 @@ namespace XingShuRuntime.Utilities
                     self.player.Hero.AppendMovePoint1, self.player.Hero.AppendMovePoint2,
                     0, 0, 0,
                     out int permNet, out int tempAdd);
-                int delta = permNet + tempAdd;
-
-                EnsureSpeedBadge(ui, listBuff);
-                if (_speedBadge == null || _speedBadge.isDisposed) return;
-
-                _speedBadge.visible = listBuff.visible;
-                _speedBadge.alpha = listBuff.alpha;
-                _speedBadge.scale = listBuff.scale;
-
-                if (delta != _lastBadgeDelta || extraAdd != _lastBadgeAdd || extraMinus != _lastBadgeMinus)
-                {
-                    _lastBadgeDelta = delta;
-                    _lastBadgeAdd = extraAdd;
-                    _lastBadgeMinus = extraMinus;
-                    if (_speedBadge.txt_Num != null)
-                    {
-                        _speedBadge.txt_Num.text = delta > 0 ? ("+" + delta) : delta.ToString();
-                        _speedBadge.txt_Num.visible = true;
-                    }
-                    if (_speedBadge.txt_Round != null)
-                    {
-                        _speedBadge.txt_Round.visible = false;
-                    }
-                }
-
-                PositionSpeedBadge(ui, listBuff, _speedBadge);
+                _speedMark.Set(permNet + tempAdd, Math.Max(0, extraMinus));
             }
             catch { }
-        }
-
-        private void EnsureSpeedBadge(UIBattleInfoPanel ui, GList listBuff)
-        {
-            GComponent host = listBuff.parent;
-            if (_speedBadge != null && !_speedBadge.isDisposed && _speedBadgeHost == host) return;
-            DestroySpeedBadge();
-
-            UIButton_Buff badge = null;
-            try { badge = UIButton_Buff.CreateInstance(); } catch { }
-            if (badge == null && !string.IsNullOrEmpty(listBuff.defaultItem))
-            {
-                try { badge = UIPackage.CreateObjectFromURL(listBuff.defaultItem) as UIButton_Buff; } catch { }
-            }
-            if (badge == null) return;
-
-            badge.name = "__xs_move_speed_badge__";
-            string icon = ResolveMoveSpeedIconUrl();
-            if (badge.loader_Icon != null && !string.IsNullOrEmpty(icon))
-            {
-                badge.loader_Icon.url = icon;
-            }
-            if (badge.txt_Round != null) badge.txt_Round.visible = false;
-
-            badge.onRollOver.Add(() => ShowMoveSpeedTooltip(ui));
-            badge.onTouchBegin.Add(() => ShowMoveSpeedTooltip(ui));
-            badge.onRollOut.Add(() => HideMoveSpeedTooltip(ui));
-            badge.onTouchEnd.Add(() => HideMoveSpeedTooltip(ui));
-
-            host.AddChild(badge);
-            _speedBadge = badge;
-            _speedBadgeHost = host;
-            _lastBadgeDelta = int.MinValue;
-        }
-
-        private void ShowMoveSpeedTooltip(UIBattleInfoPanel ui)
-        {
-            if (ui == null || ui.isDisposed) return;
-            try
-            {
-                string icon = ResolveMoveSpeedIconUrl();
-                if (ui.loader_BuffIcon != null && !string.IsNullOrEmpty(icon)) ui.loader_BuffIcon.url = icon;
-                if (ui.txt_BuffTitle != null) ui.txt_BuffTitle.text = "疾行 · 实际移速";
-                if (ui.txt_Buff != null)
-                {
-                    string sign = _lastBadgeDelta > 0 ? "+" : string.Empty;
-                    ui.txt_Buff.text = $"当前移动步数 {sign}{_lastBadgeDelta}\n（增益 +{_lastBadgeAdd} / 减速 -{_lastBadgeMinus}）";
-                }
-                if (ui.showBuff != null) ui.showBuff.selectedIndex = 1;
-            }
-            catch { }
-        }
-
-        private static void HideMoveSpeedTooltip(UIBattleInfoPanel ui)
-        {
-            try
-            {
-                if (ui != null && !ui.isDisposed && ui.showBuff != null) ui.showBuff.selectedIndex = 0;
-            }
-            catch { }
-        }
-
-        private static void PositionSpeedBadge(UIBattleInfoPanel ui, GList listBuff, UIButton_Buff badge)
-        {
-            float bw = badge.width > 1f ? badge.width * badge.scaleX : 42f;
-            float bh = badge.height > 1f ? badge.height * badge.scaleY : 42f;
-            float gap = listBuff.columnGap > 0 ? listBuff.columnGap : 6f;
-
-            float x = listBuff.x;
-            float y = listBuff.y;
-            GObject lastVisible = null;
-            for (int i = listBuff.numChildren - 1; i >= 0; i--)
-            {
-                var ch = listBuff.GetChildAt(i);
-                if (ch != null && !ch.isDisposed && ch.visible)
-                {
-                    lastVisible = ch;
-                    break;
-                }
-            }
-            if (lastVisible != null)
-            {
-                x = listBuff.x + (lastVisible.x + lastVisible.width + gap) * listBuff.scaleX;
-                y = listBuff.y + lastVisible.y * listBuff.scaleY;
-            }
-
-            // Avoid overlapping ATK / DEF / ShowRelic stat widgets cleanly by named references only
-            Rect badgeRect = new Rect(x, y, bw, bh);
-            if (OverlapsNamedStat(ui, badgeRect))
-            {
-                x = listBuff.x;
-                y = Mathf.Max(8f, listBuff.y - bh - 6f);
-            }
-            badge.SetXY(x, y);
-        }
-
-        private static bool OverlapsNamedStat(UIBattleInfoPanel ui, Rect r)
-        {
-            if (OverlapsObj(ui.txt_ATK, r, padLeft: 42f)) return true;
-            if (OverlapsObj(ui.txt_DEF, r, padLeft: 28f)) return true;
-            if (OverlapsObj(ui.btn_ShowRelic, r, padLeft: 4f)) return true;
-            return false;
-        }
-
-        private static bool OverlapsObj(GObject obj, Rect r, float padLeft)
-        {
-            if (obj == null || obj.isDisposed || !obj.visible) return false;
-            var oRect = new Rect(obj.x - padLeft, obj.y, obj.width + padLeft, obj.height);
-            return oRect.Overlaps(r);
-        }
-
-        private string ResolveMoveSpeedIconUrl()
-        {
-            if (!string.IsNullOrEmpty(_speedIconUrl)) return _speedIconUrl;
-            try
-            {
-                if (StaticConfigure.Buff?.InfoDict != null)
-                {
-                    string fallback = string.Empty;
-                    foreach (var kv in StaticConfigure.Buff.InfoDict)
-                    {
-                        var cfg = kv.Value;
-                        if (cfg == null || cfg.NameId <= 0 || string.IsNullOrEmpty(cfg.Icon)) continue;
-                        string loc = UIHelper.GetLocal(cfg.NameId, UIStringType.Buff);
-                        if (loc == "疾行")
-                        {
-                            _speedIconUrl = cfg.Icon;
-                            return _speedIconUrl;
-                        }
-                        if (string.IsNullOrEmpty(fallback) && !string.IsNullOrEmpty(loc) && (loc.Contains("疾行") || loc.Contains("加速") || loc.Contains("移速")))
-                        {
-                            fallback = cfg.Icon;
-                        }
-                    }
-                    if (!string.IsNullOrEmpty(fallback))
-                    {
-                        _speedIconUrl = fallback;
-                        return _speedIconUrl;
-                    }
-                }
-                if (StaticConfigure.Land?.InfoDict != null && StaticConfigure.Land.InfoDict.TryGetValue(12, out var landCfg) && landCfg != null)
-                {
-                    _speedIconUrl = landCfg.LandIcon ?? string.Empty;
-                }
-            }
-            catch { }
-            return _speedIconUrl ?? string.Empty;
-        }
-
-        private void DestroySpeedBadge()
-        {
-            if (_speedBadge != null)
-            {
-                try { if (!_speedBadge.isDisposed) _speedBadge.Dispose(); } catch { }
-                _speedBadge = null;
-                _speedBadgeHost = null;
-                _lastBadgeDelta = int.MinValue;
-            }
         }
 
         // =====================================================================
@@ -1003,8 +813,7 @@ namespace XingShuRuntime.Utilities
                     Vector2 gPos = listBuff.LocalToGlobal(Vector2.zero);
                     Vector2 local = GRoot.inst.GlobalToLocal(gPos);
                     x = local.x;
-                    float extraAbove = (_speedBadge != null && !_speedBadge.isDisposed && _speedBadge.y < listBuff.y) ? 50f : 0f;
-                    y = local.y - _skipStatusPill.height - 10f - extraAbove;
+                    y = local.y - _skipStatusPill.height - 10f;
                 }
             }
             catch { }

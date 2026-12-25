@@ -1,51 +1,31 @@
 using System;
 using XingShuRuntime.Social;
+using XingShuRuntime.Utilities;
 
 internal static class PraiseIconLayoutTests
 {
     private static int _checks;
     private static void Check(bool condition, string message)
     { if (!condition) throw new Exception(message); _checks++; }
-    private static bool Near(float a, float b) { return Math.Abs(a - b) < .001f; }
-
-    private static void Bounds(float width, float height, float scale, bool mobile)
+    // The like button lies between the coins, the strip, the buffs and the card back.
+    private static void Bounds(float scale, bool phone)
     {
-        PraiseIconLayout rect = PraiseIconLayout.Calculate(width, height, mobile, scale);
-        float limit = Math.Min(width, height);
-        Check(rect.Size > 0 && !float.IsNaN(rect.Size), "finite visible icon");
-        Check(rect.X >= 0 && rect.X + rect.Size <= limit + .001f, "icon stays horizontally inside portrait at every size");
-        Check(rect.Y < 0 && rect.Y >= -rect.Size * .45f - .001f, "icon sits at upper portrait border / inter-row gap");
+        float size = PanelMedal.Size(scale, phone);
+        PanelBox icon = PanelMedal.Around(PanelMedal.Picture * size), reach = PanelMedal.Reach(scale, phone);
+        Check(reach.X <= icon.X && reach.Right >= icon.Right && reach.Y <= icon.Y && reach.Bottom >= icon.Bottom, "a click anywhere on the icon counts");
+        Check(!phone || reach.W >= 64f && reach.H >= 64f, "phone button is large enough for a finger at every size");
+        Check(reach.Bottom <= PanelGrid.Pitch && reach.Y >= 0f, "button never reaches into another row");
     }
 
     private static void Main()
     {
-        PraiseIconLayout desktop = PraiseIconLayout.Calculate(128, 128, false, 1);
-        Check(desktop.Size >= 36f && desktop.Size <= 44f, "desktop default size is compact (36..44px)");
-        Check(Near(desktop.Y, -desktop.Size * .35f) && desktop.X >= 0, "desktop default sits at upper gap above face");
-        PraiseIconLayout phone = PraiseIconLayout.Calculate(128, 128, true, 1);
-        Check(phone.Size >= desktop.Size * 1.5f, "phone default is clearly larger than desktop");
-        Check(PraiseIconLayout.Calculate(192, 192, true, 1).Size > PraiseIconLayout.Calculate(128, 128, true, 1).Size, "phone default follows native portrait size");
-        foreach (float width in new float[] { 1, 16, 32, 48, 72, 96, 128, 160, 192, 256 })
-        foreach (float height in new float[] { 16, 48, 96, 144, 256 })
-        foreach (bool mobile in new bool[] { false, true })
-        {
-            float previous = 0;
-            for (int percent = 60; percent <= 200; percent += 5)
-            {
-                float scale = percent / 100f;
-                Bounds(width, height, scale, mobile);
-                float size = PraiseIconLayout.Calculate(width, height, mobile, scale).Size;
-                Check(size + .001f >= previous, "increasing the setting never shrinks the icon");
-                previous = size;
-            }
-        }
-        foreach (float invalid in new float[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, -1, 0 })
-        {
-            Check(Near(PraiseIconLayout.Calculate(128, 128, true, invalid).Size, phone.Size), "invalid stored scale uses a usable default");
-            Check(PraiseIconLayout.Calculate(invalid, 128, true, 1).Size == 0, "invalid portrait is hidden");
-        }
-        Check(PraiseIconLayout.Calculate(128, 128, true, 2).Size > phone.Size, "large setting has a visible effect");
-        Check(Near(PraiseIconLayout.Calculate(128, 128, true, 1).Size, phone.Size), "reset returns to the enlarged phone default");
+        for (int percent = 70; percent <= 140; percent += 5)
+            foreach (bool phone in new bool[] { false, true }) Bounds(percent / 100f, phone);
+        PanelBox icon = PanelMedal.Around(PanelMedal.Picture);
+        Check(icon.Y >= PanelBuffs.Bottom, "default icon stays below the buffs");
+        Check(icon.Right <= PanelHand.Card(1f, 1f).X, "default icon stays left of the card back");
+        Check(icon.Bottom <= PanelChips.Middle(1f, 0f) - PanelChips.Radius, "default icon stays above the chips, even without a strip");
+        Check(PanelMedal.Size(1f, true) > PanelMedal.Size(1f, false), "phone icon is larger than on a desktop");
 
         // PraiseSelection default-all-selected + click-to-cancel behavior
         PraiseSelection sel = new PraiseSelection();

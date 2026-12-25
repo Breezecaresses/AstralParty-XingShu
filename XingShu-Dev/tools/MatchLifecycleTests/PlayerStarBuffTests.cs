@@ -88,14 +88,47 @@ internal static class PlayerStarBuffTests
         Check(parsed.Count == 3 && parsed.Contains(10004) && parsed.Contains(21026) && parsed.Contains(9001), "ParseIdSet filters invalid and deduplicates");
         Check(PlayerStarBuffPolicy.SerializeIdSet(parsed) == "9001,10004,21026", "SerializeIdSet sorts ascending");
 
-        // 5. Anchor calculation tests
-        float ax, ay;
-        PlayerStarBuffPolicy.ComputeAnchorPosition(0, 100f, 50f, 80f, 24f, 60f, 28f, 4f, 0f, out ax, out ay);
-        Check(Math.Abs(ax - 188f) < 0.01f && Math.Abs(ay - 48f) < 0.01f, "anchor right of stars");
-        PlayerStarBuffPolicy.ComputeAnchorPosition(1, 100f, 50f, 80f, 24f, 60f, 28f, -4f, 0f, out ax, out ay);
-        Check(Math.Abs(ax - 32f) < 0.01f && Math.Abs(ay - 48f) < 0.01f, "anchor left of stars");
-        PlayerStarBuffPolicy.ComputeAnchorPosition(2, 100f, 50f, 80f, 24f, 60f, 28f, 0f, 2f, out ax, out ay);
-        Check(Math.Abs(ax - 100f) < 0.01f && Math.Abs(ay - 78f) < 0.01f, "anchor below stars");
+        // 5. Key chips of the left player panel
+        Check(PlayerKeyChipPolicy.Parse("").SetEquals(PlayerKeyChipPolicy.Recommended) && PlayerKeyChipPolicy.Parse(null).Count == 10, "nothing saved means the recommended chips");
+        Check(PlayerKeyChipPolicy.Parse("0").Count == 0, "a saved 0 means no chip at all");
+        Check(PlayerKeyChipPolicy.Serialize(new HashSet<int>()) == "0", "no chip is saved as 0");
+        Check(PlayerKeyChipPolicy.Serialize(new HashSet<int>(PlayerKeyChipPolicy.Recommended)) == "", "the recommended chips are saved as nothing");
+        var picked = new HashSet<int> { 50010, 50001 };
+        Check(PlayerKeyChipPolicy.Parse(PlayerKeyChipPolicy.Serialize(picked)).SetEquals(picked), "picked chips survive saving");
+        Check(PlayerKeyChipPolicy.Parse("").Contains(50010) && PlayerKeyChipPolicy.Parse("").Contains(50011), "both knives count, the purple and the gold one");
+
+        var facts = new ChipFacts { Hp = 10, MostHp = 10, Gold = 20, Salary = 3, Energy = 5, Crime = 0 };
+        Check(PlayerKeyChipPolicy.Works(50010, facts) && PlayerKeyChipPolicy.Works(50011, facts), "the knives work with full health");
+        Check(!PlayerKeyChipPolicy.Works(50024, facts) && !PlayerKeyChipPolicy.Works(50082, facts), "adrenaline and whetstone do not work with full health");
+        Check(!PlayerKeyChipPolicy.Works(50043, facts), "20 coins are not more than 20");
+        Check(!PlayerKeyChipPolicy.Works(50086, facts) && !PlayerKeyChipPolicy.Works(50084, facts) && PlayerKeyChipPolicy.Works(50089, facts), "5 layers of energy are enough for the core only");
+        facts.Hp = 5; facts.Gold = 21; facts.Energy = 6;
+        Check(!PlayerKeyChipPolicy.Works(50010, facts) && PlayerKeyChipPolicy.Works(50024, facts), "half of the health turns the knives off and adrenaline on");
+        Check(PlayerKeyChipPolicy.Works(50043, facts) && PlayerKeyChipPolicy.Works(50086, facts), "21 coins and 6 layers of energy are enough");
+        facts.Hp = 6;
+        Check(!PlayerKeyChipPolicy.Works(50024, facts), "6 of 10 is more than half");
+        facts.Hp = 5; facts.MostHp = 11;
+        Check(PlayerKeyChipPolicy.Works(50082, facts), "5 of 11 is less than half");
+        facts.Hp = 0;
+        Check(!PlayerKeyChipPolicy.Works(50024, facts) && !PlayerKeyChipPolicy.Works(50010, facts), "nothing works for a knocked out player");
+        facts = new ChipFacts { Hp = 5, MostHp = 10, Refit = 1, Mind = 2 };
+        Check(!PlayerKeyChipPolicy.Works(50062, facts) && !PlayerKeyChipPolicy.Works(50072, facts), "too few layers of 改造 and 心智 leave their chips gray");
+        Check(!PlayerKeyChipPolicy.Works(50038, facts) && !PlayerKeyChipPolicy.Works(50068, facts), "without a curse or a bond so are the two that ask for one");
+        facts.Refit = 2;
+        facts.Mind = 3;
+        facts.Parted = 1;
+        Check(PlayerKeyChipPolicy.Works(50068, facts), "a broken bond has left something that stays");
+        facts.Parted = 0;
+        facts.Cursed = facts.Bound = 1;
+        Check(PlayerKeyChipPolicy.Works(50062, facts) && PlayerKeyChipPolicy.Works(50072, facts) && PlayerKeyChipPolicy.Works(50038, facts)
+            && PlayerKeyChipPolicy.Works(50068, facts), "with them all four work");
+        foreach (int id in new[] { 50010, 50013, 50024, 50038, 50043, 50062, 50068, 50072, 50082, 50084, 50086, 50089, 50091, 50092 })
+            Check(PlayerKeyChipPolicy.Works(id, ChipFacts.Unknown), "what cannot be read does not turn a chip gray: " + id);
+        Check(!PlayerKeyChipPolicy.Works(PlayerKeyChipPolicy.Broken, ChipFacts.Unknown) && PlayerKeyChipPolicy.Works(50001, facts), "the broken watch never works, a chip without a condition always does");
+
+        var chips = new List<int> { 50001, 50078, 50060, 50011, 50010 };
+        chips.Sort((a, b) => PlayerKeyChipPolicy.Compare(a, a == 50060 ? 3 : 1, b, b == 50060 ? 3 : 1));
+        Check(string.Join(",", chips) == "50010,50011,50078,50060,50001", "recommended chips come first, then by quality and number");
 
         // 6. Hero active skill CD resolution & round projection tests
         Check(PlayerCombatStatusPolicy.ResolveHeroActiveSkillCd(true, 2, true, 1, true, 0) == 2, "local player uses Property.activeSkillCD even when SkillCD is 0");
@@ -104,6 +137,9 @@ internal static class PlayerStarBuffTests
         Check(PlayerCombatStatusPolicy.ProjectRoundCooldown(3, 6, 8) == 1, "round projection decrements 3 -> 1 across 2 rounds");
         Check(PlayerCombatStatusPolicy.ProjectRoundCooldown(1, 6, 9) == 0, "round projection floors at 0");
         Check(!PlayerCombatStatusPolicy.ShouldAcceptHeroInfoCd(false, 0, true, 2), "PVP masked 0 does not overwrite tracked active CD");
+        Check(!PlayerCombatStatusPolicy.ShouldAcceptHeroInfoCd(false, 0, false, -1), "PVP masked 0 does not turn an unknown skill into a ready one");
+        Check(PlayerCombatStatusPolicy.ShouldAcceptHeroInfoCd(false, 2, false, -1), "a number above 0 counts in PVP as well");
+        Check(PlayerCombatStatusPolicy.ShouldAcceptHeroInfoCd(false, 0, true, 0), "PVP 0 agrees with a skill that is known to be ready");
         Check(PlayerCombatStatusPolicy.ShouldAcceptHeroInfoCd(true, 0, true, 2), "PVE authoritative 0 (ready) updates tracked CD");
 
         Console.WriteLine("PlayerStarBuff & MoveSpeed tests: " + (_checks - _failed) + "/" + _checks + " passed");

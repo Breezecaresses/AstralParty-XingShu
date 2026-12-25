@@ -3,6 +3,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $movePolicy = Join-Path $repoRoot "src\XingShu.Runtime\XingShuRuntime\Utilities\PlayerCombatStatusPolicy.cs"
 $buffPolicy = Join-Path $repoRoot "src\XingShu.Runtime\XingShuRuntime\Utilities\PlayerStarBuffPolicy.cs"
+$chipPolicy = Join-Path $repoRoot "src\XingShu.Runtime\XingShuRuntime\Utilities\PlayerKeyChipPolicy.cs"
 $testSource = Join-Path $PSScriptRoot "MatchLifecycleTests\PlayerStarBuffTests.cs"
 
 $cscCandidates = @(
@@ -20,7 +21,7 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $exePath = Join-Path $outDir "PlayerStarBuffTests.exe"
 
 try {
-    & $csc /nologo /target:exe /out:$exePath $movePolicy $buffPolicy $testSource
+    & $csc /nologo /target:exe /out:$exePath $movePolicy $buffPolicy $chipPolicy $testSource
     if ($LASTEXITCODE -ne 0) {
         throw "Compilation failed with exit code $LASTEXITCODE"
     }

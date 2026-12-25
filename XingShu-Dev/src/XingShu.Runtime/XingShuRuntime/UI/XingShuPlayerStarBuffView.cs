@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using XingShuRuntime.Core;
+using XingShuRuntime.MatchPort;
 using XingShuRuntime.Utilities;
 using UnityEngine;
 using UnityEngine.UI;
@@ -8,45 +9,29 @@ using UnityEngine.UI;
 namespace XingShuRuntime.UI
 {
     /// <summary>
-    /// Standalone page view for Player Star Buff HUD (星级Buff, Tab 17).
+    /// Standalone page view for the buffs and the key chips on the left player panel (Tab 17).
     /// </summary>
     internal sealed class XingShuPlayerStarBuffView
     {
-        private const int StarBuffRowsPerPage = 8;
+        private static readonly string[] CategoryIds = { "Move", "Hero", "Combat", "Debuff", "Event", "Other" };
 
         private readonly GameObject _root;
-        private Toggle _starBuffEnabledToggle;
-        private Toggle _starBuffLockToggle;
-        private Text _starBuffSummaryText;
-        private Button[] _starBuffAnchorButtons;
-        private Text[] _starBuffAnchorBtnTexts;
-        private Toggle _starBuffCatMoveToggle;
-        private Toggle _starBuffCatHeroToggle;
-        private Toggle _starBuffCatCombatToggle;
-        private Toggle _starBuffCatDebuffToggle;
-        private Toggle _starBuffCatEventToggle;
-        private Toggle _starBuffCatOtherToggle;
-        private Slider _starBuffScaleSlider;
-        private Slider _starBuffOffXSlider;
-        private Slider _starBuffOffYSlider;
-        private Slider _starBuffMaxSlider;
-        private Text _starBuffScaleText;
-        private Text _starBuffOffXText;
-        private Text _starBuffOffYText;
-        private Text _starBuffMaxText;
-        private InputField _starBuffSearchInput;
-        private Button[] _starBuffFilterButtons;
-        private Text[] _starBuffFilterBtnTexts;
-        private Text _starBuffPageText;
-        private readonly List<Toggle> _starBuffRowToggles = new List<Toggle>(8);
-        private readonly List<Text> _starBuffRowLabels = new List<Text>(8);
-        private readonly List<PlayerStarBuffHud.BuffCatalogEntry> _starBuffVisibleEntries = new List<PlayerStarBuffHud.BuffCatalogEntry>();
-        private int _starBuffFilterTab;
-        private string _starBuffSearchQuery = "";
-        private int _starBuffPage;
-        private int _lastStarBuffRevision = -1;
-        private int _lastRenderedAnchorMode = -1;
-        private bool _lastRenderedGlassActive;
+        private readonly Toggle[] _categoryToggles = new Toggle[CategoryIds.Length];
+        private Toggle _buffsToggle;
+        private Text _buffSummary;
+        private Slider _maxSlider;
+        private Text _maxText;
+        private XingShuPanelPlaceRows _buffPlace;
+        private XingShuTickList _buffList;
+        private List<PlayerStarBuffHud.BuffCatalogEntry> _buffEntries = new List<PlayerStarBuffHud.BuffCatalogEntry>();
+        private int _lastBuffRevision = -1, _lastMost = -1;
+
+        private Toggle _chipsToggle;
+        private Text _chipSummary;
+        private XingShuPanelPlaceRows _chipPlace;
+        private XingShuTickList _chipList;
+        private int _lastChipVersion = -1;
+        private float _nextLook;
         private bool _suppressCallbacks;
 
         internal GameObject Root => _root;
@@ -54,354 +39,175 @@ namespace XingShuRuntime.UI
         internal XingShuPlayerStarBuffView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_PlayerStarBuff", parent.gameObject);
-            BuildUI();
-            UpdateSync(forceCatalog: true);
+            XingShuViewCardHelper.CreatePageScroll(_root, "PlayerStarBuffScrollView", out GameObject content);
+            BuildBuffCard(content);
+            BuildChipCard(content);
+            UpdateSync();
         }
 
-        private void BuildUI()
+        private void BuildBuffCard(GameObject content)
         {
-            XingShuViewCardHelper.CreatePageScroll(_root, "PlayerStarBuffScrollView", out GameObject content);
-
-            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "PlayerStarBuffHudCard", 784f);
-            Text title = XingShuUIFactory.CreateText(card, "Title", "角色Buff显示（左侧头像⭐区域）", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "PlayerStarBuffHudCard", 478f + XingShuTickList.Height);
+            Text title = XingShuUIFactory.CreateText(card, "Title", "角色Buff显示", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -12f), new Vector2(450f, 26f));
+            _buffSummary = XingShuUIFactory.CreateText(card, "Description", "", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceStretchTop(_buffSummary.rectTransform, 38f, 20f, 40f);
 
-            _starBuffSummaryText = XingShuUIFactory.CreateText(card, "Description",
-                "在左侧角色星级左右展示疾行/角色专属/战斗增益等 Buff；支持分类与单项精确开关",
-                12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceStretchTop(_starBuffSummaryText.rectTransform, 38f, 20f, 40f);
-
-            _starBuffEnabledToggle = XingShuUIFactory.CreateToggle(card, "EnableStarBuffHud", "显示Buff", PlayerStarBuffHud.IsEnabled,
+            _buffsToggle = XingShuUIFactory.CreateToggle(card, "EnableStarBuffHud", "显示Buff", PlayerStarBuffHud.IsEnabled,
                 value => { if (!_suppressCallbacks) PlayerStarBuffHud.SetEnabled(value); });
-            XingShuViewCardHelper.PlaceTopRight(_starBuffEnabledToggle.GetComponent<RectTransform>(), new Vector2(-20f, -10f), new Vector2(160f, 34f));
-
-            _starBuffLockToggle = XingShuUIFactory.CreateToggle(card, "StarBuffLockToggle", "锁定位置", PlayerStarBuffHud.Locked,
-                value => { if (!_suppressCallbacks) PlayerStarBuffHud.SetLocked(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_starBuffLockToggle.GetComponent<RectTransform>(), new Vector2(20f, -64f), new Vector2(130f, 30f));
+            XingShuViewCardHelper.PlaceTopRight(_buffsToggle.GetComponent<RectTransform>(), new Vector2(-20f, -10f), new Vector2(160f, 34f));
 
             Button allOnBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffAllOnBtn", "全选Buff",
-                () => { PlayerStarBuffHud.SetAllCategories(true); UpdateSync(forceCatalog: true); }, 92f, 30f, 12);
-            XingShuViewCardHelper.PlaceTopLeft(allOnBtn.GetComponent<RectTransform>(), new Vector2(160f, -64f), new Vector2(92f, 30f));
-
+                () => { PlayerStarBuffHud.SetAllCategories(true); UpdateSync(); }, 92f, 30f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(allOnBtn.GetComponent<RectTransform>(), new Vector2(20f, -64f), new Vector2(92f, 30f));
             Button allOffBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffAllOffBtn", "全不选",
-                () => { PlayerStarBuffHud.SetAllCategories(false); UpdateSync(forceCatalog: true); }, 82f, 30f, 12);
-            XingShuViewCardHelper.PlaceTopLeft(allOffBtn.GetComponent<RectTransform>(), new Vector2(260f, -64f), new Vector2(82f, 30f));
-
+                () => { PlayerStarBuffHud.SetAllCategories(false); UpdateSync(); }, 82f, 30f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(allOffBtn.GetComponent<RectTransform>(), new Vector2(120f, -64f), new Vector2(82f, 30f));
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffResetBtn", "恢复默认",
-                () => { PlayerStarBuffHud.ResetLayout(); UpdateSync(forceCatalog: true); }, 96f, 30f, 12);
-            XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-20f, -64f), new Vector2(96f, 30f));
+                () => { PlayerStarBuffHud.ResetLayout(); UpdateSync(); }, 124f, 30f, 12);
+            XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-20f, -64f), new Vector2(124f, 30f));
 
-            Text anchorLabel = XingShuUIFactory.CreateText(card, "StarBuffAnchorLabel", "显示方位：", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceTopLeft(anchorLabel.rectTransform, new Vector2(20f, -102f), new Vector2(76f, 28f));
-
-            string[] anchorNames = { "星级右侧", "星级左侧", "星级下方" };
-            _starBuffAnchorButtons = new Button[anchorNames.Length];
-            _starBuffAnchorBtnTexts = new Text[anchorNames.Length];
-            for (int i = 0; i < anchorNames.Length; i++)
+            for (int i = 0; i < CategoryIds.Length; i++)
             {
-                int capturedMode = i;
-                Button btn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffAnchor_" + i, anchorNames[i],
-                    () => { PlayerStarBuffHud.SetAnchorMode(capturedMode); UpdateSync(forceCatalog: false); }, 96f, 28f, 12);
-                XingShuViewCardHelper.PlaceTopLeft(btn.GetComponent<RectTransform>(), new Vector2(96f + i * 106f, -102f), new Vector2(96f, 28f));
-                _starBuffAnchorButtons[i] = btn;
-                _starBuffAnchorBtnTexts[i] = btn.GetComponentInChildren<Text>();
-            }
-
-            _starBuffCatMoveToggle = CreateStarBuffCategoryToggle(card, "CatMove", "疾行/移速", 20f, -138f, StarBuffCategory.Move);
-            _starBuffCatHeroToggle = CreateStarBuffCategoryToggle(card, "CatHero", "角色专属", 190f, -138f, StarBuffCategory.Hero);
-            _starBuffCatCombatToggle = CreateStarBuffCategoryToggle(card, "CatCombat", "攻防战斗", 360f, -138f, StarBuffCategory.Combat);
-            _starBuffCatDebuffToggle = CreateStarBuffCategoryToggle(card, "CatDebuff", "减益/毒咒", 20f, -172f, StarBuffCategory.Debuff);
-            _starBuffCatEventToggle = CreateStarBuffCategoryToggle(card, "CatEvent", "事件/回复", 190f, -172f, StarBuffCategory.Event);
-            _starBuffCatOtherToggle = CreateStarBuffCategoryToggle(card, "CatOther", "其他Buff", 360f, -172f, StarBuffCategory.Other);
-
-            XingShuViewCardHelper.AddPercentSliderRow(card, "StarBuffScale", "Buff图标大小（50%–180%）", 210f,
-                XingShuConfigKeys.PlayerStarBuffsScaleMin, XingShuConfigKeys.PlayerStarBuffsScaleMax,
-                PlayerStarBuffHud.Scale,
-                v => { PlayerStarBuffHud.SetScale(Mathf.Round(v * 20f) / 20f); UpdateSync(false); },
-                () => _suppressCallbacks,
-                out _starBuffScaleSlider, out _starBuffScaleText);
-
-            XingShuViewCardHelper.AddSliderRow(card, "StarBuffOffX", "水平偏移 X（-220–260 px）", 264f,
-                XingShuConfigKeys.PlayerStarBuffsOffsetXMin, XingShuConfigKeys.PlayerStarBuffsOffsetXMax,
-                PlayerStarBuffHud.OffsetX, $"{Mathf.RoundToInt(PlayerStarBuffHud.OffsetX)} px",
-                v => { PlayerStarBuffHud.SetOffset(Mathf.Round(v), PlayerStarBuffHud.OffsetY); UpdateSync(false); },
-                () => _suppressCallbacks,
-                out _starBuffOffXSlider, out _starBuffOffXText);
-
-            XingShuViewCardHelper.AddSliderRow(card, "StarBuffOffY", "垂直偏移 Y（-160–160 px）", 318f,
-                XingShuConfigKeys.PlayerStarBuffsOffsetYMin, XingShuConfigKeys.PlayerStarBuffsOffsetYMax,
-                PlayerStarBuffHud.OffsetY, $"{Mathf.RoundToInt(PlayerStarBuffHud.OffsetY)} px",
-                v => { PlayerStarBuffHud.SetOffset(PlayerStarBuffHud.OffsetX, Mathf.Round(v)); UpdateSync(false); },
-                () => _suppressCallbacks,
-                out _starBuffOffYSlider, out _starBuffOffYText);
-
-            XingShuViewCardHelper.AddSliderRow(card, "StarBuffMaxIcons", "单玩家最多显示 Buff 数（3–16）", 372f,
-                XingShuConfigKeys.PlayerStarBuffsMaxIconsMin, XingShuConfigKeys.PlayerStarBuffsMaxIconsMax,
-                PlayerStarBuffHud.MaxIcons, $"{PlayerStarBuffHud.MaxIcons} 个",
-                v => { PlayerStarBuffHud.SetMaxIcons(Mathf.RoundToInt(v)); UpdateSync(false); },
-                () => _suppressCallbacks,
-                out _starBuffMaxSlider, out _starBuffMaxText);
-
-            Text listHeader = XingShuUIFactory.CreateText(card, "StarBuffListHeader", "可选 Buff 精确开关（点勾选框即可单独开启/关闭任意 Buff）", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(listHeader.rectTransform, new Vector2(20f, -430f), new Vector2(480f, 22f));
-
-            Button refreshCatalogBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffRefreshCatalog", "刷新Buff",
-                () => RefreshStarBuffCatalogRows(resetPage: false), 84f, 28f, 12);
-            XingShuViewCardHelper.PlaceTopRight(refreshCatalogBtn.GetComponent<RectTransform>(), new Vector2(-20f, -427f), new Vector2(84f, 28f));
-
-            _starBuffSearchInput = XingShuUIFactory.CreateInputField(
-                card, "StarBuffSearchInput", "搜索 Buff 名称或 ID（如 疾行 / 狂暴 / 治愈）", "",
-                "PlayerStarBuffSearch",
-                q =>
-                {
-                    if (_suppressCallbacks) return;
-                    _starBuffSearchQuery = q ?? "";
-                    _starBuffPage = 0;
-                    RefreshStarBuffCatalogRows(resetPage: true);
-                },
-                null, 12);
-            XingShuViewCardHelper.PlaceStretchTop(_starBuffSearchInput.GetComponent<RectTransform>(), 458f, 30f, 40f);
-
-            string[] filterLabels = { "全部", "局内", "疾行", "专属", "战斗", "减益", "事件/他" };
-            _starBuffFilterButtons = new Button[filterLabels.Length];
-            _starBuffFilterBtnTexts = new Text[filterLabels.Length];
-            for (int i = 0; i < filterLabels.Length; i++)
-            {
-                int capturedTab = i;
-                float bw = i == filterLabels.Length - 1 ? 74f : 60f;
-                float bx = 20f + i * 64f;
-                Button fBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffFilter_" + i, filterLabels[i],
-                    () =>
-                    {
-                        _starBuffFilterTab = capturedTab;
-                        _starBuffPage = 0;
-                        RefreshStarBuffCatalogRows(resetPage: true);
-                    }, bw, 26f, 11);
-                XingShuViewCardHelper.PlaceTopLeft(fBtn.GetComponent<RectTransform>(), new Vector2(bx, -494f), new Vector2(bw, 26f));
-                _starBuffFilterButtons[i] = fBtn;
-                _starBuffFilterBtnTexts[i] = fBtn.GetComponentInChildren<Text>();
-            }
-
-            _starBuffRowToggles.Clear();
-            _starBuffRowLabels.Clear();
-            for (int r = 0; r < StarBuffRowsPerPage; r++)
-            {
-                int rowIdx = r;
-                float rowY = -(526f + r * 28f);
-                Toggle rowToggle = XingShuUIFactory.CreateToggle(card, "StarBuffRow_" + r, "", true,
-                    val =>
+                var category = (StarBuffCategory)i;
+                _categoryToggles[i] = XingShuUIFactory.CreateToggle(card, "StarBuff_Cat" + CategoryIds[i], PlayerStarBuffPolicy.GetCategoryLabel(category),
+                    PlayerStarBuffHud.GetCategoryEnabled(category), value =>
                     {
                         if (_suppressCallbacks) return;
-                        int entryIndex = _starBuffPage * StarBuffRowsPerPage + rowIdx;
-                        if (entryIndex >= 0 && entryIndex < _starBuffVisibleEntries.Count)
-                        {
-                            var entry = _starBuffVisibleEntries[entryIndex];
-                            PlayerStarBuffHud.SetBuffOverride(entry.BuffId, entry.Category, val);
-                            UpdateSync(forceCatalog: true);
-                        }
+                        PlayerStarBuffHud.SetCategoryEnabled(category, value);
+                        UpdateSync();
                     });
-                var rRt = rowToggle.GetComponent<RectTransform>();
-                rRt.anchorMin = new Vector2(0f, 1f);
-                rRt.anchorMax = new Vector2(1f, 1f);
-                rRt.pivot = new Vector2(0.5f, 1f);
-                rRt.anchoredPosition = new Vector2(0f, rowY);
-                rRt.sizeDelta = new Vector2(-40f, 26f);
-                Text rowLbl = rowToggle.GetComponentInChildren<Text>();
-                if (rowLbl != null) rowLbl.fontSize = 12;
-                _starBuffRowToggles.Add(rowToggle);
-                _starBuffRowLabels.Add(rowLbl);
+                XingShuViewCardHelper.PlaceTopLeft(_categoryToggles[i].GetComponent<RectTransform>(),
+                    new Vector2(20f + i % 3 * 170f, -102f - i / 3 * 34f), new Vector2(160f, 30f));
             }
 
-            Button prevPageBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffPrevPage", "上一页",
-                () =>
-                {
-                    if (_starBuffPage > 0)
-                    {
-                        _starBuffPage--;
-                        RenderStarBuffPage();
-                    }
-                }, 86f, 26f, 12);
-            XingShuViewCardHelper.PlaceTopLeft(prevPageBtn.GetComponent<RectTransform>(), new Vector2(20f, -750f), new Vector2(86f, 26f));
+            _buffPlace = new XingShuPanelPlaceRows(card, "BuffPlace", "Buff 图标", PanelPlace.Buffs, 176f);
+            XingShuViewCardHelper.AddSliderRow(card, "StarBuffMaxIcons", "每位玩家最多显示的 Buff 数（3–16，放不下的并入最后一格）", 382f,
+                XingShuConfigKeys.PlayerStarBuffsMaxIconsMin, XingShuConfigKeys.PlayerStarBuffsMaxIconsMax,
+                PlayerStarBuffHud.MaxIcons, "",
+                v => { PlayerStarBuffHud.SetMaxIcons(Mathf.RoundToInt(v)); UpdateSync(); },
+                () => _suppressCallbacks,
+                out _maxSlider, out _maxText);
 
-            _starBuffPageText = XingShuUIFactory.CreateText(card, "StarBuffPageText", "第 1 / 1 页", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleCenter);
-            _starBuffPageText.rectTransform.anchorMin = _starBuffPageText.rectTransform.anchorMax = new Vector2(0.5f, 1f);
-            _starBuffPageText.rectTransform.pivot = new Vector2(0.5f, 1f);
-            _starBuffPageText.rectTransform.anchoredPosition = new Vector2(0f, -750f);
-            _starBuffPageText.rectTransform.sizeDelta = new Vector2(220f, 26f);
-
-            Button nextPageBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffNextPage", "下一页",
-                () =>
-                {
-                    int totalPages = Math.Max(1, (_starBuffVisibleEntries.Count + StarBuffRowsPerPage - 1) / StarBuffRowsPerPage);
-                    if (_starBuffPage + 1 < totalPages)
-                    {
-                        _starBuffPage++;
-                        RenderStarBuffPage();
-                    }
-                }, 86f, 26f, 12);
-            XingShuViewCardHelper.PlaceTopRight(nextPageBtn.GetComponent<RectTransform>(), new Vector2(-20f, -750f), new Vector2(86f, 26f));
-
-            RefreshStarBuffCatalogRows(resetPage: true);
+            AddListHeader(card, "StarBuffListHeader", "单独设置每个 Buff（勾选表示显示）", 446f);
+            Button refreshBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffRefreshCatalog", "刷新Buff",
+                () => _buffList.Refresh(), 84f, 28f, 12);
+            XingShuViewCardHelper.PlaceTopRight(refreshBtn.GetComponent<RectTransform>(), new Vector2(-20f, -443f), new Vector2(84f, 28f));
+            _buffList = new XingShuTickList(card, "PlayerStarBuff", "搜索 Buff 名称、效果或编号（如 疾行 / 狂暴 / 治愈）",
+                new[] { "全部", "局内", "疾行", "专属", "战斗", "减益", "事件/其他" }, 476f, ReadBuffs, SetBuff);
         }
 
-        private Toggle CreateStarBuffCategoryToggle(GameObject card, string id, string label, float x, float y, StarBuffCategory category)
+        private void BuildChipCard(GameObject content)
         {
-            Toggle toggle = XingShuUIFactory.CreateToggle(card, "StarBuff_" + id, label, PlayerStarBuffHud.GetCategoryEnabled(category),
-                val =>
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "PlayerKeyChipsCard", 348f + XingShuTickList.Height);
+            Text title = XingShuUIFactory.CreateText(card, "Title", "关键筹码", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -12f), new Vector2(450f, 26f));
+            Text desc = XingShuUIFactory.CreateText(card, "Description",
+                "在玩家下方标出已获得的关键筹码。彩色表示效果生效，灰色表示条件未满足（读不到条件时按彩色显示）；指向或按住筹码可以查看说明",
+                12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceStretchTop(desc.rectTransform, 38f, 20f, 40f);
+
+            _chipsToggle = XingShuUIFactory.CreateToggle(card, "EnableKeyChips", "显示关键筹码", PlayerKeyChips.Enabled,
+                value => { if (!_suppressCallbacks) PlayerKeyChips.SetEnabled(value); });
+            XingShuViewCardHelper.PlaceTopRight(_chipsToggle.GetComponent<RectTransform>(), new Vector2(-20f, -10f), new Vector2(180f, 34f));
+
+            Button recommendedBtn = XingShuViewCardHelper.CreateActionButton(card, "KeyChipsRecommended", "恢复推荐筹码",
+                () => { PlayerKeyChips.MarkRecommended(); UpdateSync(); }, 124f, 30f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(recommendedBtn.GetComponent<RectTransform>(), new Vector2(20f, -66f), new Vector2(124f, 30f));
+            Button noneBtn = XingShuViewCardHelper.CreateActionButton(card, "KeyChipsNone", "全部取消",
+                () => { PlayerKeyChips.MarkNone(); UpdateSync(); }, 92f, 30f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(noneBtn.GetComponent<RectTransform>(), new Vector2(152f, -66f), new Vector2(92f, 30f));
+            _chipSummary = XingShuUIFactory.CreateText(card, "KeyChipsSummary", "", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceTopLeft(_chipSummary.rectTransform, new Vector2(258f, -66f), new Vector2(420f, 30f));
+
+            _chipPlace = new XingShuPanelPlaceRows(card, "ChipPlace", "关键筹码", PanelPlace.Chips, 104f);
+            AddListHeader(card, "KeyChipsListHeader", "选择要标出的筹码（勾选表示标出）", 316f);
+            _chipList = new XingShuTickList(card, "PlayerKeyChips", "搜索筹码名称、效果或编号（如 美工刀 / 充能 / 移动速度）",
+                new[] { "全部", "已选", "推荐", "金色", "紫色", "蓝色" }, 346f, ReadChips, PlayerKeyChips.Mark);
+        }
+
+        private static void AddListHeader(GameObject card, string id, string text, float top)
+        {
+            Text header = XingShuUIFactory.CreateText(card, id, text, 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(header.rectTransform, new Vector2(20f, -top), new Vector2(480f, 22f));
+        }
+
+        private List<XingShuTickList.Line> ReadBuffs(string search, int filter)
+        {
+            _buffEntries = PlayerStarBuffHud.GetCatalogEntries(search, filter);
+            var lines = new List<XingShuTickList.Line>(_buffEntries.Count);
+            foreach (PlayerStarBuffHud.BuffCatalogEntry entry in _buffEntries)
+            {
+                lines.Add(new XingShuTickList.Line { Id = entry.BuffId, Name = entry.Name, Note = () => Describe(entry), On = entry.Enabled });
+            }
+            return lines;
+        }
+
+        private static string Describe(PlayerStarBuffHud.BuffCatalogEntry entry) =>
+            $"{(entry.IsActiveInMatch ? "局内 · " : "")}{PlayerStarBuffPolicy.GetCategoryLabel(entry.Category)} · #{entry.BuffId}   {GameTextResolver.StripRichTags(entry.Desc)}";
+
+        private void SetBuff(int id, bool shown)
+        {
+            foreach (PlayerStarBuffHud.BuffCatalogEntry entry in _buffEntries)
+            {
+                if (entry.BuffId != id) continue;
+                PlayerStarBuffHud.SetBuffOverride(id, entry.Category, shown);
+                break;
+            }
+            UpdateSync();
+        }
+
+        private static List<XingShuTickList.Line> ReadChips(string search, int filter)
+        {
+            List<PlayerKeyChips.Entry> entries = PlayerKeyChips.Catalog(search, (PlayerKeyChips.Filter)filter);
+            var lines = new List<XingShuTickList.Line>(entries.Count);
+            foreach (PlayerKeyChips.Entry entry in entries)
+            {
+                lines.Add(new XingShuTickList.Line
                 {
-                    if (_suppressCallbacks) return;
-                    PlayerStarBuffHud.SetCategoryEnabled(category, val);
-                    UpdateSync(forceCatalog: true);
+                    Id = entry.Id, Name = $"{entry.Name}（{PlayerKeyChips.QualityName(entry.Quality)}）", Note = () => entry.Effect, On = entry.Marked
                 });
-            XingShuViewCardHelper.PlaceTopLeft(toggle.GetComponent<RectTransform>(), new Vector2(x, y), new Vector2(160f, 30f));
-            return toggle;
+            }
+            return lines;
         }
 
-        private void RefreshStarBuffCatalogRows(bool resetPage)
+        internal void UpdateSync()
         {
-            _starBuffVisibleEntries.Clear();
-            var list = PlayerStarBuffHud.GetCatalogEntries(_starBuffSearchQuery, _starBuffFilterTab);
-            for (int i = 0; i < list.Count; i++)
-            {
-                _starBuffVisibleEntries.Add(list[i]);
-            }
-            int totalPages = Math.Max(1, (_starBuffVisibleEntries.Count + StarBuffRowsPerPage - 1) / StarBuffRowsPerPage);
-            if (resetPage || _starBuffPage >= totalPages)
-            {
-                _starBuffPage = resetPage ? 0 : Math.Max(0, totalPages - 1);
-            }
-            if (_starBuffFilterButtons != null)
-            {
-                for (int i = 0; i < _starBuffFilterButtons.Length; i++)
-                {
-                    if (_starBuffFilterButtons[i] != null)
-                    {
-                        XingShuGlassSkin.ApplySelectableButton(_starBuffFilterButtons[i], i == _starBuffFilterTab);
-                    }
-                }
-            }
-            if (!XingShuGlassSkin.IsActive && _starBuffFilterBtnTexts != null)
-            {
-                for (int i = 0; i < _starBuffFilterBtnTexts.Length; i++)
-                {
-                    if (_starBuffFilterBtnTexts[i] != null)
-                    {
-                        _starBuffFilterBtnTexts[i].color = i == _starBuffFilterTab ? XingShuUITheme.LimeAccent : XingShuUITheme.PrimaryText;
-                    }
-                }
-            }
-            RenderStarBuffPage();
-        }
+            _buffPlace.Sync();
+            _chipPlace.Sync();
+            _buffList.Sync();
+            _chipList.Sync();
+            // Before the game has read its tables there is nothing to choose from yet.
+            bool look = Time.unscaledTime >= _nextLook;
+            if (look) _nextLook = Time.unscaledTime + 1f;
 
-        private void RenderStarBuffPage()
-        {
-            int total = _starBuffVisibleEntries.Count;
-            int totalPages = Math.Max(1, (total + StarBuffRowsPerPage - 1) / StarBuffRowsPerPage);
-            if (_starBuffPage >= totalPages) _starBuffPage = totalPages - 1;
-            if (_starBuffPage < 0) _starBuffPage = 0;
-
-            bool prevSuppress = _suppressCallbacks;
-            _suppressCallbacks = true;
-            try
+            if (_lastBuffRevision != PlayerStarBuffHud.Revision || look && _buffList.Empty)
             {
-                int start = _starBuffPage * StarBuffRowsPerPage;
-                for (int r = 0; r < _starBuffRowToggles.Count; r++)
-                {
-                    Toggle tg = _starBuffRowToggles[r];
-                    if (tg == null) continue;
-                    int idx = start + r;
-                    if (idx < total)
-                    {
-                        var entry = _starBuffVisibleEntries[idx];
-                        tg.gameObject.SetActive(true);
-                        tg.isOn = entry.Enabled;
-                        if (r < _starBuffRowLabels.Count && _starBuffRowLabels[r] != null)
-                        {
-                            string prefix = entry.IsActiveInMatch ? "[局内] " : "";
-                            string catName = PlayerStarBuffPolicy.GetCategoryLabel(entry.Category);
-                            _starBuffRowLabels[r].text = $"{prefix}{entry.Name}  ({catName} · #{entry.BuffId})";
-                        }
-                    }
-                    else
-                    {
-                        tg.gameObject.SetActive(false);
-                    }
-                }
+                _lastBuffRevision = PlayerStarBuffHud.Revision;
+                _suppressCallbacks = true;
+                _buffsToggle.isOn = PlayerStarBuffHud.IsEnabled;
+                for (int i = 0; i < _categoryToggles.Length; i++) _categoryToggles[i].isOn = PlayerStarBuffHud.GetCategoryEnabled((StarBuffCategory)i);
+                _suppressCallbacks = false;
+                _buffSummary.text = $"显示在名字右侧，指向或按住图标可以查看效果。已开启 {PlayerStarBuffHud.EnabledCategoryCount}/6 类，单独设置 {PlayerStarBuffHud.OverrideCount} 项";
+                _buffList.Refresh();
             }
-            finally
+            int most = PlayerStarBuffHud.MaxIcons;
+            if (_lastMost != most)
             {
-                _suppressCallbacks = prevSuppress;
+                _lastMost = most;
+                _suppressCallbacks = true;
+                _maxSlider.value = most;
+                _suppressCallbacks = false;
+                _maxText.text = most + " 个";
             }
-
-            if (_starBuffPageText != null)
+            if (_lastChipVersion != PlayerKeyChips.Version || look && _chipList.Empty)
             {
-                _starBuffPageText.text = $"第 {_starBuffPage + 1} / {totalPages} 页（共 {total} 项）";
-            }
-        }
-
-        internal void UpdateSync(bool forceCatalog = false)
-        {
-            if (_starBuffEnabledToggle == null) return;
-            float scale = PlayerStarBuffHud.Scale;
-            float offX = PlayerStarBuffHud.OffsetX;
-            float offY = PlayerStarBuffHud.OffsetY;
-            int maxIcons = PlayerStarBuffHud.MaxIcons;
-            int anchorMode = PlayerStarBuffHud.AnchorMode;
-            bool locked = PlayerStarBuffHud.Locked;
-
-            _suppressCallbacks = true;
-            _starBuffEnabledToggle.isOn = PlayerStarBuffHud.IsEnabled;
-            if (_starBuffLockToggle != null) _starBuffLockToggle.isOn = locked;
-            if (_starBuffCatMoveToggle != null) _starBuffCatMoveToggle.isOn = PlayerStarBuffHud.GetCategoryEnabled(StarBuffCategory.Move);
-            if (_starBuffCatHeroToggle != null) _starBuffCatHeroToggle.isOn = PlayerStarBuffHud.GetCategoryEnabled(StarBuffCategory.Hero);
-            if (_starBuffCatCombatToggle != null) _starBuffCatCombatToggle.isOn = PlayerStarBuffHud.GetCategoryEnabled(StarBuffCategory.Combat);
-            if (_starBuffCatDebuffToggle != null) _starBuffCatDebuffToggle.isOn = PlayerStarBuffHud.GetCategoryEnabled(StarBuffCategory.Debuff);
-            if (_starBuffCatEventToggle != null) _starBuffCatEventToggle.isOn = PlayerStarBuffHud.GetCategoryEnabled(StarBuffCategory.Event);
-            if (_starBuffCatOtherToggle != null) _starBuffCatOtherToggle.isOn = PlayerStarBuffHud.GetCategoryEnabled(StarBuffCategory.Other);
-            if (_starBuffScaleSlider != null && Mathf.Abs(_starBuffScaleSlider.value - scale) > 0.005f) _starBuffScaleSlider.value = scale;
-            if (_starBuffOffXSlider != null && Mathf.Abs(_starBuffOffXSlider.value - offX) > 0.5f) _starBuffOffXSlider.value = offX;
-            if (_starBuffOffYSlider != null && Mathf.Abs(_starBuffOffYSlider.value - offY) > 0.5f) _starBuffOffYSlider.value = offY;
-            if (_starBuffMaxSlider != null && Mathf.RoundToInt(_starBuffMaxSlider.value) != maxIcons) _starBuffMaxSlider.value = maxIcons;
-            _suppressCallbacks = false;
-
-            if (_starBuffScaleText != null) _starBuffScaleText.text = $"{Mathf.RoundToInt(scale * 100f)}%";
-            if (_starBuffOffXText != null) _starBuffOffXText.text = $"{Mathf.RoundToInt(offX)} px";
-            if (_starBuffOffYText != null) _starBuffOffYText.text = $"{Mathf.RoundToInt(offY)} px";
-            if (_starBuffMaxText != null) _starBuffMaxText.text = $"{maxIcons} 个";
-            bool glassActive = XingShuGlassSkin.IsActive;
-            if (forceCatalog || anchorMode != _lastRenderedAnchorMode || glassActive != _lastRenderedGlassActive)
-            {
-                _lastRenderedAnchorMode = anchorMode;
-                _lastRenderedGlassActive = glassActive;
-                if (_starBuffAnchorButtons != null)
-                {
-                    for (int i = 0; i < _starBuffAnchorButtons.Length; i++)
-                    {
-                        if (_starBuffAnchorButtons[i] != null)
-                        {
-                            XingShuGlassSkin.ApplySelectableButton(_starBuffAnchorButtons[i], i == anchorMode);
-                        }
-                    }
-                }
-                if (!glassActive && _starBuffAnchorBtnTexts != null)
-                {
-                    for (int i = 0; i < _starBuffAnchorBtnTexts.Length; i++)
-                    {
-                        if (_starBuffAnchorBtnTexts[i] != null)
-                        {
-                            _starBuffAnchorBtnTexts[i].color = i == anchorMode ? XingShuUITheme.LimeAccent : XingShuUITheme.PrimaryText;
-                        }
-                    }
-                }
-            }
-            if (_starBuffSummaryText != null)
-            {
-                _starBuffSummaryText.text = $"已开启 {PlayerStarBuffHud.EnabledCategoryCount}/6 类 Buff · 单项自定义 {PlayerStarBuffHud.OverrideCount} 项 · 可拖动/调偏移";
-            }
-            if (forceCatalog || _lastStarBuffRevision != PlayerStarBuffHud.Revision)
-            {
-                _lastStarBuffRevision = PlayerStarBuffHud.Revision;
-                RefreshStarBuffCatalogRows(resetPage: false);
+                _lastChipVersion = PlayerKeyChips.Version;
+                _suppressCallbacks = true;
+                _chipsToggle.isOn = PlayerKeyChips.Enabled;
+                _suppressCallbacks = false;
+                _chipSummary.text = $"已选 {PlayerKeyChips.Count} 个";
+                _chipList.Refresh();
             }
         }
     }

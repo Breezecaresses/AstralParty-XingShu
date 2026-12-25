@@ -160,36 +160,6 @@ internal static class PlayerStarBuffPolicy
         return string.Join(",", parts);
     }
 
-    internal static void ComputeAnchorPosition(
-        int anchorMode,
-        float starMinX,
-        float starMinY,
-        float starWidth,
-        float starHeight,
-        float stripWidth,
-        float stripHeight,
-        float offsetX,
-        float offsetY,
-        out float x,
-        out float y)
-    {
-        switch (anchorMode)
-        {
-            case 1: // 星级左侧
-                x = starMinX - stripWidth - 4f + offsetX;
-                y = starMinY + (starHeight - stripHeight) * 0.5f + offsetY;
-                break;
-            case 2: // 星级下方
-                x = starMinX + offsetX;
-                y = starMinY + starHeight + 2f + offsetY;
-                break;
-            default: // 星级右侧 (anchorMode == 0)
-                x = starMinX + starWidth + 4f + offsetX;
-                y = starMinY + (starHeight - stripHeight) * 0.5f + offsetY;
-                break;
-        }
-    }
-
     private static bool ContainsAny(string text, string[] keywords)
     {
         if (string.IsNullOrEmpty(text))

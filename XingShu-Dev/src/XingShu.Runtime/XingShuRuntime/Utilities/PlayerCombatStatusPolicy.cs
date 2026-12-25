@@ -326,7 +326,8 @@ internal static class PlayerCombatStatusPolicy
     internal static bool ShouldAcceptHeroInfoCd(bool isPve, int incomingCd, bool hasExistingTracked, int existingProjectedCd)
     {
         if (incomingCd < 0) return false;
-        return isPve || incomingCd > 0 || !hasExistingTracked || existingProjectedCd <= 0;
+        // Outside of PVE the server answers 0 whatever the skill is doing.
+        return isPve || incomingCd > 0 || hasExistingTracked && existingProjectedCd <= 0;
     }
 
     internal static int ResolveHeroActiveSkillCd(
