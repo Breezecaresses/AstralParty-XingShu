@@ -704,6 +704,74 @@ async function testRegressionFixes(): Promise<void> {
   assert.equal(trap.controller.getSnapshot().installOnExit, false);
   assert.equal(trap.controller.canApplyOnExit(), false);
   assert.equal(trap.controller.getSnapshot().applyingOnExit, false);
+
+  // 7. The automatic prompt never opens over what the user is doing; the next check asks again.
+  const covered = setupAuto();
+  covered.fixture.safe = false;
+  const stopCovered = covered.controller.startBackgroundSync();
+  await covered.tick();
+  assert.equal(covered.controller.getSnapshot().result?.release?.sequence, 12);
+  assert.equal(covered.controller.getSnapshot().modalOpen, false);
+  covered.fixture.safe = true;
+  covered.timers.fireIntervals();
+  await flushMicrotasks();
+  assert.equal(covered.controller.getSnapshot().modalOpen, true);
+  stopCovered();
+  // Unless the user has seen that release some other way in the meantime. A newer one still asks once.
+  for (const how of ['bar dismissed', 'opened', 'install failed'] as const) {
+    const seen = setupAuto();
+    seen.fixture.safe = false;
+    seen.controller.setPreference('autoDownload', true);
+    const stopSeen = seen.controller.startBackgroundSync();
+    await seen.tick(2);
+    assert.equal(seen.controller.getSnapshot().phase, 'ready');
+    assert.equal(seen.controller.getSnapshot().modalOpen, false);
+    seen.fixture.safe = true;
+    if (how === 'bar dismissed') seen.controller.dismissBanner();
+    if (how === 'opened') {
+      seen.controller.openModal();
+      seen.controller.toggleInstallOnExit();
+      seen.controller.toggleInstallOnExit();
+    }
+    if (how === 'install failed') {
+      seen.fixture.apply = async () => { throw { message: 'game running' }; };
+      await seen.controller.applyUpdate();
+      assert.equal(seen.controller.getSnapshot().modalOpen, true);
+      seen.controller.closeModal();
+    }
+    seen.timers.fireIntervals();
+    await flushMicrotasks();
+    assert.equal(seen.controller.getSnapshot().modalOpen, false, how);
+    seen.fixture.check = makeReleaseResult(13);
+    seen.fixture.prepare = async () => makeReleaseResult(13);
+    seen.timers.fireIntervals();
+    await flushMicrotasks();
+    assert.equal(seen.controller.getSnapshot().modalOpen, true, how);
+    stopSeen();
+  }
+
+  // 8. The reason for a failed check stays until the next check has an answer: a bar that vanishes and comes back moves the page.
+  let reply: () => Promise<unknown> = () => Promise.reject(new Error('offline'));
+  const bar = new AppUpdateController({
+    storage: new MemoryStorage(),
+    timers: new FakeTimers(),
+    isDesktopRuntime: () => true,
+    invoke: async <T>() => await reply() as T,
+  });
+  await bar.checkForUpdates();
+  for (const silent of [false, true]) {
+    let fail = () => {};
+    reply = () => new Promise((_, reject) => { fail = () => reject(new Error('offline')); });
+    const check = bar.checkForUpdates({ silent });
+    assert.equal(bar.getSnapshot().phase, 'checking');
+    assert.equal(bar.getSnapshot().error, 'offline');
+    fail();
+    await check;
+    assert.equal(bar.getSnapshot().error, 'offline');
+  }
+  reply = async () => ({ ...makeReleaseResult(12), available: false, release: null });
+  await bar.checkForUpdates();
+  assert.equal(bar.getSnapshot().error, '');
 }
 
 await testPreparedUpdates();

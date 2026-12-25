@@ -1,25 +1,30 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { api } from '../../shared/api/tauri';
-import type { DiagnosticReport } from '../../shared/types';
-import { FolderUp } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import { UpdatePromptController } from '../../components/UpdatePromptModal';
-import { WindowCloseController } from '../../components/CloseBehaviorModal';
+import { UpdatePromptController } from '../../xs/launcher/UpdateDialog';
+import { WindowCloseController } from '../../xs/launcher/CloseDialog';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { isLauncherPreview, isTauriRuntime } from '../../shared/runtime';
-import { LauncherNav } from '../../pages/launcher/LauncherNav';
-import { LauncherStartupSplash } from '../../pages/launcher/LauncherStartupSplash';
-import { PCL_THEMES, REPLAY_STARTUP_EVENT, useLauncherAppearance, useLauncherTheme } from '../../pages/launcher/launcherTheme';
+import { StartupSplash } from '../../xs/launcher/splash/Splash';
+import { REPLAY_STARTUP_EVENT, useLauncherAppearance, useLauncherTheme } from '../../pages/launcher/launcherTheme';
 import { AtelierWorkshopLayout } from '../../pages/workshop-atelier/AtelierWorkshopLayout';
-import { PlatformGlobalModals } from '../../components/platform/PlatformGlobalModals';
+import { AccountDialogs } from '../../xs/launcher/account/AuthDialog';
 import '../../pages/launcher/launcher-shell.css';
 import '../../pages/launcher/launcher.css';
+import '../../xs/tokens.css';
+import '../../xs/base.css';
+import '../../xs/launcher/launcher.css';
+import '../../xs/legacy-bridge.css';
+import { useScheme } from '../../xs/scheme';
+import { TopBar } from '../../xs/launcher/TopBar';
+import { Dock } from '../../xs/launcher/Dock';
+import { LaunchProvider } from '../../xs/launcher/launchController';
+import { ModsProvider } from '../../xs/launcher/modsController';
+import { LocationDialog } from '../../xs/launcher/LocationDialog';
 import { enqueueDroppedModPaths } from '../../shared/modDropBridge';
 import { isReplayDrop, REPLAY_DROP_HINT } from '../../shared/replayDrop';
-import updateBuild from '../../../src-tauri/src/update_build.json';
 
 const SPLASH_PLAYED_KEY = 'xingshu.launcher.splashPlayed';
 type StartupStage = 'splash' | 'entering' | 'ready';
@@ -50,85 +55,12 @@ function markSplashPlayed(): void {
   }
 }
 
-const DesktopStatusBar: React.FC<{
-  locale: string;
-  activeThemePreset: (typeof PCL_THEMES)[number];
-  versionText: string;
-}> = React.memo(({ locale, activeThemePreset, versionText }) => {
-  const [report, setReport] = useState<DiagnosticReport | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const refresh = () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      api
-        .getDiagnosticReport()
-        .then((next) => {
-          if (!active) return;
-          setReport((prev) => {
-            if (
-              prev &&
-              prev.overall_status === next.overall_status &&
-              prev.snapshot?.primary_game?.install_path === next.snapshot?.primary_game?.install_path
-            ) {
-              return prev;
-            }
-            return next;
-          });
-        })
-        .catch(() => {
-          if (active) setReport(null);
-        });
-    };
-    refresh();
-    const timer = setInterval(refresh, 30000);
-    const onVis = () => {
-      if (!document.hidden) refresh();
-    };
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', onVis);
-    }
-    return () => {
-      active = false;
-      clearInterval(timer);
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVis);
-      }
-    };
-  }, []);
-
-  const statusClass =
-    report?.overall_status === 'HEALTHY'
-      ? 'healthy'
-      : report?.overall_status === 'WARNING'
-      ? 'warning'
-      : 'degraded';
-
-  return (
-    <footer className="desktop-status-bar">
-      <span>
-        <i className={`desktop-status-dot ${statusClass}`} />
-        {report?.snapshot.primary_game
-          ? locale === 'zh-CN'
-            ? '游戏目录已连接'
-            : 'Game directory connected'
-          : locale === 'zh-CN'
-          ? '等待选择游戏目录'
-          : 'Select a game directory'}
-      </span>
-      <span className="desktop-status-meta">
-        <span className="desktop-status-theme">
-          <i style={{ background: activeThemePreset.swatchPrimary }} aria-hidden="true" />
-          {locale === 'zh-CN' ? activeThemePreset.nameZh : activeThemePreset.nameEn}
-        </span>
-        <span className="desktop-status-sep" aria-hidden="true">
-          ·
-        </span>
-        <span className="desktop-status-version">{versionText}</span>
-      </span>
-    </footer>
-  );
-});
+/** 已经按第二版重写的页面。其余页面暂时还是旧样子，放在新外壳里照常能用。 */
+const REBUILT_ROUTES = new Set(['/extensions/android', '/player/accounts', '/platform-account', '/dashboard', '/extensions/launcher', '/data', '/tools', '/settings', '/customize', '/diagnostics', '/maintenance/transactions', '/maintenance/backups', '/extensions/import', '/player/matches', '/player/profile', '/player/characters', '/player/cards', '/player/chips', '/player/maps', '/player/replay', '/bridge', '/room', '/spectator']);
+/** 底部启动栏出现在哪些页面。 */
+const DOCK_ROUTES = new Set(['/dashboard', '/extensions/launcher']);
+/** 没有启动栏、但也要说游戏在不在运行、星枢连没连上的页面。 */
+const LIVE_ROUTES = new Set(['/room', '/customize', '/player/accounts']);
 
 export const DesktopLayout: React.FC = () => {
   const { locale } = useTranslation();
@@ -140,9 +72,10 @@ export const DesktopLayout: React.FC = () => {
   pathnameRef.current = pathname;
 
   const { theme, startupAnimEnabled } = useLauncherTheme();
+  const { scheme } = useScheme();
   const { imageUrl: customBgUrl, blur: customBgBlur, opacity: customBgOpacity } = useLauncherAppearance();
-  const activeThemePreset = PCL_THEMES.find((item) => item.id === theme) ?? PCL_THEMES[0];
-  const isFlushLauncherPage = pathname === '/dashboard' || pathname === '/extensions/launcher';
+  const rebuilt = REBUILT_ROUTES.has(pathname) || pathname.startsWith('/mod/') || pathname.startsWith('/author/');
+  const showDock = DOCK_ROUTES.has(pathname);
 
   const [startupStage, setStartupStage] = useState<StartupStage>('splash');
   const [splashMounted, setSplashMounted] = useState<boolean>(false);
@@ -329,8 +262,8 @@ export const DesktopLayout: React.FC = () => {
                 return;
               }
               enqueueDroppedModPaths(payload.paths);
-              if (pathnameRef.current !== '/extensions/launcher' && pathnameRef.current !== '/extensions/mods') {
-                navigate('/extensions/launcher?section=inspect');
+              if (pathnameRef.current !== '/extensions/import') {
+                navigate('/extensions/import');
               }
             }
           }
@@ -368,77 +301,73 @@ export const DesktopLayout: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [startupStage]);
 
-  const launcherBgStyle = customBgUrl
-    ? ({
-        '--xs-bg-blur': `${Math.round(customBgBlur * 0.28)}px`,
-        '--xs-bg-surface-alpha': (customBgOpacity / 100).toFixed(2),
-      } as React.CSSProperties)
+  // 自定义背景图垫在最底层，上面盖一层页面底色，保证字始终看得清。
+  const shellStyle = customBgUrl
+    ? ({ '--xs-bg-veil': `${Math.round(70 + ((customBgOpacity - 40) / 60) * 22)}%` } as React.CSSProperties)
     : undefined;
+  const legacyAttrs = { 'data-pcl-theme': theme, 'data-pcl-scheme': scheme };
 
   return (
-    <div
-      className={`desktop-app-frame launcher-frame launcher-stage-${startupStage}${isFlushLauncherPage ? ' launcher-is-home' : ''}${customBgUrl ? ' has-custom-bg' : ''}`}
-      data-pcl-theme={theme}
-      data-pcl-scheme={activeThemePreset.id === 'obsidian' ? 'dark' : 'light'}
-      style={launcherBgStyle}
-    >
-      {customBgUrl && (
-        <div
-          className="launcher-bg-layer"
-          aria-hidden="true"
-          style={{
-            backgroundImage: `url("${customBgUrl}")`,
-            filter: customBgBlur > 0 ? `blur(${Math.round(customBgBlur * 0.24)}px)` : undefined,
-          }}
-        />
-      )}
-      <div className="launcher-window-stage">
-        <LauncherNav />
-        <div className="app-container">
-          <div className="main-wrapper">
-            {!isLauncherPreview && <UpdatePromptController />}
-
-            <main className="content-area" ref={contentRef}>
-              <div className="aurora-route-stage">
-                <Outlet />
-              </div>
-            </main>
-          </div>
-        </div>
-        <DesktopStatusBar
-          locale={locale}
-          activeThemePreset={activeThemePreset}
-          versionText={isLauncherPreview ? (locale === 'zh-CN' ? '本地预览' : 'Local preview') : `v${updateBuild.version}`}
-        />
-        {dragOverWindow && (
-          <div className="global-mod-drop-overlay" aria-live="polite">
-            <div className="global-mod-drop-card">
-              <FolderUp size={34} />
-              <strong>
-                {locale === 'zh-CN' ? '松开鼠标以检测并安装模组' : 'Drop mod package or folder to inspect'}
-              </strong>
-              <span>
-                {locale === 'zh-CN'
-                  ? '支持 .zip、.rar、.xspkg、.apmm、.bundle 或解压后的模组文件夹'
-                  : 'Supports .zip, .rar, .xspkg, .apmm, .bundle, or extracted mod folders'}
-              </span>
-            </div>
-          </div>
+    <LaunchProvider active={showDock || LIVE_ROUTES.has(pathname) || pathname.startsWith('/mod/')}>
+      <ModsProvider>
+      <div
+        className={`xs-root xs-shell xs-stage-${startupStage}${customBgUrl ? ' has-bg' : ''}`}
+        data-xs-scheme={scheme}
+        style={shellStyle}
+      >
+        {customBgUrl && (
+          <div
+            className="xs-shell-bg"
+            aria-hidden="true"
+            style={{
+              backgroundImage: `url("${customBgUrl}")`,
+              filter: customBgBlur > 0 ? `blur(${Math.round(customBgBlur * 0.24)}px)` : undefined,
+            }}
+          />
         )}
+        <div className="xs-shell-stage">
+          <TopBar />
+          {!isLauncherPreview && <UpdatePromptController />}
+
+          <main className="xs-shell-content" ref={contentRef}>
+            {rebuilt ? (
+              <Outlet />
+            ) : (
+              <div className="launcher-frame xs-legacy" {...legacyAttrs}>
+                <div className="aurora-route-stage">
+                  <Outlet />
+                </div>
+              </div>
+            )}
+          </main>
+
+          {showDock && <Dock />}
+          <LocationDialog />
+
+          {dragOverWindow && (
+            <div className="xs-drop-overlay" aria-live="polite">
+              <div className="xs-drop-card">
+                <strong className="xs-h-section">
+                  {locale === 'zh-CN' ? '松手，星枢来检查这个模组' : 'Drop to inspect this mod'}
+                </strong>
+                <span className="xs-muted">
+                  {locale === 'zh-CN'
+                    ? '支持 .zip、.rar、.xspkg、.apmm、.bundle，或解压后的模组文件夹'
+                    : 'Supports .zip, .rar, .xspkg, .apmm, .bundle, or an extracted mod folder'}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {splashMounted && (
+          <StartupSplash key={splashRunId} active={splashMounted} mode="overlay" onReveal={handleSplashReveal} onComplete={handleSplashComplete} onSkip={handleSplashSkip} />
+        )}
+        <WindowCloseController />
+        <AccountDialogs />
       </div>
-      {splashMounted && (
-        <LauncherStartupSplash
-          key={splashRunId}
-          active={splashMounted}
-          mode="overlay"
-          onReveal={handleSplashReveal}
-          onComplete={handleSplashComplete}
-          onSkip={handleSplashSkip}
-        />
-      )}
-      <WindowCloseController />
-      <PlatformGlobalModals />
-    </div>
+      </ModsProvider>
+    </LaunchProvider>
   );
 };
 

@@ -1,0 +1,1187 @@
+/* 模组页：我的模组、工坊。方案页的样式在 launcher.css 的 “Mod presets” 一段。
+   xs-mm    页面骨架和清单
+   xs-mrow  一行
+   xs-mcard 右边的说明卡
+   xs-mbar  窄窗口底部的那一条
+   xs-work  带进度的按钮（其他页也用） */
+
+/* -- Page ------------------------------------------------------------------------------ */
+.xs-mm {
+  display: flex;
+  gap: 40px;
+  min-height: 100%;
+  padding: 18px var(--xs-page-r) 0 var(--xs-page-x);
+}
+
+.xs-mm-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.xs-mm-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin-bottom: 12px;
+}
+
+.xs-mm-head > h1 {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.xs-mm-head > .xs-search {
+  flex: 0 1 220px;
+}
+
+.xs-mm-standing {
+  margin-bottom: 10px;
+}
+
+.xs-mm-standing > .xs-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 10px 12px 10px 20px;
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.xs-mm-standing > .xs-note > span {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A newer version is news, not a warning: one plain line with the yellow mark. */
+.xs-mm-updates {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 0 0 4px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+}
+
+/* -- Lists ----------------------------------------------------------------------------- */
+.xs-mm-lists ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xs-mm-cols {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 0 20px;
+}
+
+.xs-mm-group > h2 {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  margin: 0;
+  border-bottom: 1.5px solid var(--xs-text);
+  background: var(--xs-bg);
+  /* The wash of a chosen row is wider than the column; this covers it on both sides when it scrolls by. */
+  box-shadow: -8px 0 0 var(--xs-bg), 8px 0 0 var(--xs-bg);
+  font-family: var(--xs-font-serif);
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.xs-mm-group > h2 > span {
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Over a picture of the player's own there is no plain colour to cover the rows with. */
+.xs-shell.has-bg .xs-mm-group > h2 {
+  position: static;
+  background: none;
+  box-shadow: none;
+}
+
+.xs-mm-group--wide {
+  margin-top: 20px;
+}
+
+.xs-mm-group--wide > ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 28px;
+}
+
+.xs-mm-found {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 24px 28px;
+}
+
+.xs-mm-lists--shop .xs-mm-found {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.xs-mm-empty,
+.xs-mm-elsewhere {
+  margin: 0;
+  color: var(--xs-text-2);
+  font-size: 15px;
+}
+
+.xs-mm-empty {
+  padding: 20px 0 4px;
+}
+
+.xs-mm-elsewhere {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 16px 0 4px;
+  font-size: 14px;
+}
+
+.xs-mm-lists mark {
+  border-radius: 3px;
+  background: var(--xs-tag-bg);
+  color: var(--xs-tag-fg);
+}
+
+.xs-mm-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+
+/* -- A row ------------------------------------------------------------------------------- */
+.xs-mrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  border-bottom: 1px solid var(--xs-line);
+}
+
+/* The wash reaches a little past the row, so the text stays on the column edge. */
+.xs-mrow::before {
+  content: '';
+  position: absolute;
+  inset: 0 -8px;
+  border-radius: 10px;
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-mrow:not(.xs-mrow--blank):hover::before {
+  background: var(--xs-hover);
+}
+
+.xs-mrow:has(.xs-mrow-pick:active)::before {
+  background: var(--xs-press);
+}
+
+.xs-mrow[data-picked]::before,
+.xs-mrow[data-picked]:hover::before {
+  background: var(--xs-tile);
+}
+
+.xs-mrow > * {
+  position: relative;
+}
+
+.xs-mrow-pick {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  text-align: left;
+}
+
+.xs-mrow[data-on] .xs-mrow-pick {
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+.xs-mrow[data-picked] .xs-mrow-pick {
+  color: var(--xs-text);
+}
+
+.xs-mrow-art {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--xs-cell-off-glyph);
+  transition: color 160ms var(--xs-ease), background-color 160ms var(--xs-ease);
+}
+
+.xs-mrow-art .xs-glyph {
+  width: 20px;
+  height: 20px;
+}
+
+.xs-mrow-art .xs-glyph-char {
+  font-size: 17px;
+}
+
+.xs-mrow[data-on] .xs-mrow-art {
+  color: var(--xs-text);
+}
+
+.xs-mrow[data-picked] .xs-mrow-art {
+  color: var(--xs-pink-text);
+}
+
+.xs-mrow-art > .xs-preset-mark {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+}
+
+.xs-mrow-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.xs-mrow-name,
+.xs-mrow-name > span:first-child,
+.xs-mrow-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-mrow-line {
+  display: none;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xs-mrow > .xs-switch {
+  margin-right: -4px;
+}
+
+.xs-mrow > .xs-btn {
+  margin-left: 12px;
+}
+
+/* Two-line rows: community mods, the workshop, search results. The drawing gets a square of its own. */
+.xs-mrow--tall,
+.xs-mrow--shop,
+.xs-mm-found .xs-mrow {
+  height: 60px;
+}
+
+.xs-mrow--tall .xs-mrow-pick,
+.xs-mrow--shop .xs-mrow-pick,
+.xs-mm-found .xs-mrow-pick {
+  gap: 12px;
+  font-size: 15px;
+}
+
+.xs-mrow--tall .xs-mrow-line,
+.xs-mrow--shop .xs-mrow-line,
+.xs-mm-found .xs-mrow-line {
+  display: block;
+}
+
+.xs-mrow--tall .xs-mrow-art,
+.xs-mrow--shop .xs-mrow-art,
+.xs-mm-found .xs-mrow-art {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--xs-tile);
+}
+
+.xs-mrow--tall[data-picked] .xs-mrow-art,
+.xs-mrow--shop[data-picked] .xs-mrow-art,
+.xs-mm-found .xs-mrow[data-picked] .xs-mrow-art {
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+}
+
+.xs-mrow--tall .xs-mrow-name,
+.xs-mrow--shop .xs-mrow-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-mrow-name > .xs-tag {
+  flex: 0 0 auto;
+}
+
+.xs-mrow-line[data-alert] {
+  color: var(--xs-text);
+}
+
+.xs-mrow-line > .xs-preset-mark {
+  display: inline-block;
+  margin: 0 8px 1px 2px;
+}
+
+/* Workshop facts line up in columns, so they can be compared down the list. */
+.xs-mrow-fact {
+  flex: 0 0 84px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.xs-mrow-fact.is-number {
+  flex-basis: 64px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.xs-mrow-fact:last-child {
+  flex-basis: 104px;
+}
+
+/* The same width before and after, so the columns stay in line once a mod is installed. */
+.xs-mrow--shop > .xs-btn,
+.xs-mrow-done {
+  flex: 0 0 auto;
+  min-width: 84px;
+  margin-left: 20px;
+}
+
+:is(.xs-mrow--shop > .xs-btn, .xs-mrow-done):lang(en) {
+  min-width: 108px;
+}
+
+.xs-mrow-done {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  text-align: center;
+}
+
+.xs-mrow--blank .xs-mrow-art {
+  background: var(--xs-cell-blank);
+}
+
+.xs-mrow--blank > i {
+  width: 38%;
+  height: 12px;
+  margin-left: 12px;
+  border-radius: 3px;
+  background: var(--xs-cell-blank);
+}
+
+/* -- A button that shows its own progress --------------------------------------------------- */
+.xs-work-bar {
+  position: absolute;
+  right: 12px;
+  bottom: 5px;
+  left: 12px;
+  height: 3px;
+  border-radius: 1.5px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  overflow: hidden;
+}
+
+.xs-work-bar > i {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transform-origin: left;
+  transition: transform 200ms ease;
+}
+
+/* -- What is happening, at the foot of the list --------------------------------------------- */
+.xs-mm-foot {
+  position: sticky;
+  z-index: 3;
+  bottom: 0;
+  min-height: 12px;
+  margin-top: auto;
+  padding-top: 10px;
+  pointer-events: none;
+}
+
+.xs-mm-foot > * {
+  pointer-events: auto;
+}
+
+.xs-mm-say {
+  margin-bottom: 12px;
+  padding: 6px 8px 6px 18px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: 16px;
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  animation: xs-fade-in var(--xs-fast) ease;
+}
+
+.xs-mm-say > p,
+.xs-mm-say .xs-conflict > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: var(--xs-text);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.xs-mm-say > p > span:first-child,
+.xs-mm-say .xs-conflict > p > span:first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Something went wrong: the same strip, with the yellow mark in front. */
+.xs-mm-say > .xs-note,
+.xs-mm-say > .xs-conflict {
+  padding: 0;
+  background: none;
+  color: var(--xs-text);
+}
+
+.xs-mm-say > p.xs-note::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--xs-r-dot);
+  background: var(--xs-yellow);
+  box-shadow: 0 0 0 1.5px var(--xs-on-yellow);
+}
+
+.xs-mm-say .xs-conflict > ul {
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.xs-mm-say .xs-link {
+  padding: 6px 10px;
+}
+
+/* -- The chosen mod, narrow windows ----------------------------------------------------------- */
+.xs-mbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 56px;
+  margin: 0 -32px;
+  padding: 0 20px 0 32px;
+  border: 1px solid var(--xs-line);
+  border-bottom: 0;
+  border-radius: var(--xs-r-card) var(--xs-r-card) 0 0;
+  background: var(--xs-surface);
+  animation: xs-fade-in var(--xs-fast) ease;
+}
+
+.xs-mbar > .xs-glyph,
+.xs-mbar > .xs-glyph-char {
+  flex: 0 0 auto;
+}
+
+.xs-mbar > h2 {
+  flex: 0 1 auto;
+  max-width: 40%;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--xs-font-serif);
+  font-size: 17px;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-mbar > p {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* -- The chosen mod, wide windows -------------------------------------------------------------- */
+.xs-mcard {
+  position: sticky;
+  top: 18px;
+  display: flex;
+  flex: 0 0 300px;
+  flex-direction: column;
+  align-self: flex-start;
+  min-height: min(440px, calc(100vh - 222px));
+  max-height: calc(100vh - 222px);
+  padding: 0;
+  overflow: hidden;
+  user-select: text;
+}
+
+.xs-mcard-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 24px 0;
+}
+
+.xs-mcard-head > div {
+  min-width: 0;
+}
+
+.xs-mcard-head h2 {
+  margin: 0;
+  font-family: var(--xs-font-serif);
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.xs-mcard-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 4px 0 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* A mod you have: the band is the same dark square the home board lights up. */
+.xs-mcard[data-mine] > .xs-mcard-head {
+  min-height: 100px;
+  padding: 16px 20px 16px 24px;
+  background: var(--xs-raised);
+  color: var(--xs-on-raised);
+}
+
+.xs-mcard[data-mine] .xs-mcard-facts {
+  color: var(--xs-on-raised-2);
+}
+
+.xs-mcard-head > .xs-glyph,
+.xs-mcard-head > .xs-glyph-char {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  color: var(--xs-yellow);
+}
+
+.xs-mcard-head > .xs-glyph-char {
+  width: auto;
+  height: auto;
+  font-size: 42px;
+}
+
+.xs-mcard[data-mine] h2 {
+  font-size: 24px;
+  line-height: 1.25;
+  word-break: keep-all;
+}
+
+.xs-mcard h2[data-long] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 18px;
+  line-height: 1.4;
+  word-break: normal;
+}
+
+.xs-mcard-now {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 72px;
+  padding: 10px 20px 10px 24px;
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-mcard-now strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.xs-mcard-now span:not([class]) {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-mcard-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 18px 24px 4px;
+  overflow-y: auto;
+  outline: 0;
+}
+
+.xs-mcard-text > p {
+  margin: 0;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.xs-mcard-text > .xs-mcard-short {
+  color: var(--xs-text);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.xs-mcard-text > .xs-mcard-hint {
+  padding-top: 12px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-mcard-text > .xs-mcard-alert {
+  padding: 10px 14px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+  line-height: 1.6;
+}
+
+.xs-mcard-foot {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: auto;
+  padding: 16px 24px 24px;
+}
+
+.xs-mcard-foot > p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.xs-mcard-acts {
+  display: flex;
+  gap: 10px;
+}
+
+.xs-mcard-acts > .xs-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 12px;
+}
+
+/* The English “click again” is longer than its half of the card: it takes two lines. */
+.xs-mcard-acts > .xs-btn:lang(en) {
+  line-height: 1.25;
+  white-space: normal;
+}
+
+/* -- A mod's own page ------------------------------------------------------------------------------ */
+.xs-mdoc {
+  gap: 48px;
+  padding-bottom: 40px;
+  user-select: text;
+}
+
+.xs-mdoc > .xs-mm-main {
+  gap: 28px;
+}
+
+.xs-mdoc-head {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.xs-mdoc-head > div {
+  min-width: 0;
+}
+
+/* The same square as on the home board: lit while the mod is on. */
+.xs-mdoc-mark {
+  display: grid;
+  flex: 0 0 76px;
+  place-items: center;
+  height: 76px;
+  border-radius: 16px;
+  background: var(--xs-tile);
+  color: var(--xs-cell-off-glyph);
+  transition: background-color 200ms var(--xs-ease), color 200ms var(--xs-ease);
+}
+
+.xs-mdoc-mark[data-on] {
+  background: var(--xs-raised);
+  color: var(--xs-yellow);
+}
+
+.xs-mdoc-mark > .xs-glyph {
+  width: 42px;
+  height: 42px;
+}
+
+.xs-mdoc-mark > .xs-glyph-char {
+  font-size: 40px;
+}
+
+.xs-mdoc-head h1 {
+  margin: 0;
+  font-family: var(--xs-font-serif);
+  font-size: 40px;
+  font-weight: 900;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.xs-mdoc-head h1[data-long] {
+  font-size: 26px;
+  line-height: 1.4;
+}
+
+.xs-mdoc-head .xs-mcard-facts {
+  align-items: center;
+  font-size: 14px;
+}
+
+.xs-mdoc-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.xs-mdoc-lead[data-beside] {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 28px;
+}
+
+.xs-mdoc-desc {
+  flex: 1 1 0;
+  max-width: 68ch;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.xs-mdoc-shots {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+/* The frame is there before the picture is, so nothing moves when it arrives. */
+.xs-mdoc-shot {
+  display: block;
+  width: min(100%, 747px);
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: var(--xs-r-card);
+  background: var(--xs-tile);
+  overflow: hidden;
+}
+
+.xs-mdoc-lead[data-beside] > .xs-mdoc-shots {
+  flex: 0 1 300px;
+}
+
+.xs-mdoc-lead[data-beside] .xs-mdoc-shot {
+  aspect-ratio: 1;
+}
+
+.xs-mdoc-shot > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.xs-mdoc-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-mdoc-thumbs > button {
+  flex: 0 0 auto;
+  width: 84px;
+  height: 50px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: var(--xs-tile);
+  overflow: hidden;
+}
+
+.xs-mdoc-thumbs > button:hover {
+  border-color: var(--xs-outline);
+}
+
+.xs-mdoc-thumbs > button[aria-pressed='true'] {
+  border-color: var(--xs-pink);
+}
+
+.xs-mdoc-thumbs img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.xs-mdoc-thumbs > figcaption {
+  flex: 1 1 200px;
+  margin-left: 8px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.xs-mdoc-miss {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 10px 12px 10px 20px;
+  border-radius: 16px;
+  font-size: 14px;
+}
+
+.xs-mdoc-miss > span {
+  flex: 1 1 260px;
+}
+
+.xs-mdoc-target {
+  margin: 12px 0 0;
+}
+
+.xs-mdoc-code {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.xs-mdoc-code > :where(p, ul) {
+  margin: 0;
+}
+
+.xs-mdoc-code li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--xs-note-line);
+  font-family: var(--xs-font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.xs-row.xs-mdoc-version {
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.xs-mdoc-version > .xs-serif {
+  flex: 0 0 88px;
+  font-size: 18px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.xs-mdoc-version > .xs-row-main {
+  gap: 4px;
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+
+.xs-mdoc-version strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xs-mdoc-version .xs-row-main > span:not([class]) {
+  max-width: 68ch;
+  color: var(--xs-text-2);
+  text-wrap: pretty;
+}
+
+.xs-mdoc-version > .xs-btn {
+  flex: 0 0 auto;
+}
+
+/* The name of a channel stays in one piece. */
+.xs-mdoc-version .xs-row-note,
+.xs-mdoc-card > .xs-facts dd {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.xs-mdoc-lead-in {
+  max-width: 68ch;
+  margin: 0 0 12px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.xs-mdoc-all {
+  margin-top: 16px;
+}
+
+.xs-mdoc-card {
+  flex-basis: 320px;
+  min-height: 0;
+  max-height: calc(100vh - 108px);
+  overflow-y: auto;
+}
+
+.xs-mdoc-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 24px 4px;
+}
+
+/* Nothing to install, update or explain: only the switch above and the facts below. */
+.xs-mdoc-acts:not(:has(> :not(:empty))) {
+  display: none;
+}
+
+.xs-mdoc-acts > p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.xs-mdoc-acts > .xs-muted {
+  font-size: 13px;
+}
+
+.xs-mdoc-acts > .xs-mcard-alert {
+  padding: 10px 14px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+}
+
+.xs-mdoc-acts > .xs-mods-status:empty {
+  display: none;
+}
+
+.xs-mdoc-card > .xs-facts {
+  margin: 4px 24px 0;
+  border-top: 0;
+}
+
+.xs-mdoc-web {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 24px 24px;
+}
+
+.xs-mdoc-web > p {
+  margin: 0;
+  line-height: 1.6;
+  text-wrap: balance;
+}
+
+/* -- The “more” menu ------------------------------------------------------------------------------ */
+.xs-mm-menu {
+  top: calc(100% + 8px);
+  right: 0;
+  width: 300px;
+  padding: 8px;
+}
+
+.xs-mm-menu > hr {
+  height: 1px;
+  margin: 8px 12px;
+  border: 0;
+  background: var(--xs-line);
+}
+
+.xs-mm-menu .xs-menu-item {
+  height: auto;
+  min-height: 44px;
+  padding-block: 8px;
+  line-height: 1.5;
+}
+
+.xs-mm-menu > p {
+  margin: 0;
+  padding: 6px 12px 8px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* -- Window sizes ------------------------------------------------------------------------------------ */
+/* The default window is the narrowest with the card beside the list. A name of eight characters needs
+   the room, or it runs into its switch. */
+@media (max-width: 1299px) {
+  .xs-mm:not(.xs-mdoc) {
+    gap: 32px;
+  }
+
+  .xs-mm-cols {
+    gap: 0 16px;
+  }
+
+  .xs-mm-cols .xs-mrow-pick {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .xs-mdoc {
+    gap: 28px;
+  }
+
+  .xs-mdoc-card {
+    flex-basis: 264px;
+  }
+
+  .xs-mdoc-head h1 {
+    font-size: 32px;
+  }
+
+  .xs-mdoc-head h1[data-long] {
+    font-size: 22px;
+  }
+
+  .xs-mdoc-mark {
+    flex-basis: 60px;
+    height: 60px;
+  }
+
+  .xs-mdoc-lead[data-beside] > .xs-mdoc-shots {
+    flex-basis: 200px;
+  }
+}
+
+@media (max-width: 960px) {
+  .xs-mm-cols .xs-mrow-pick {
+    font-size: 13px;
+  }
+
+  .xs-mm-head > h1 {
+    font-size: 28px;
+  }
+}
+
+/* Room to say what each one does right in the list. */
+@media (min-width: 1600px) and (min-height: 940px) {
+  .xs-mm-cols {
+    gap: 0 28px;
+  }
+
+  .xs-mm-cols .xs-mrow {
+    height: 58px;
+  }
+
+  .xs-mm-cols .xs-mrow-pick {
+    gap: 12px;
+    font-size: 15px;
+  }
+
+  .xs-mm-cols .xs-mrow-line {
+    display: block;
+  }
+
+  .xs-mm-cols .xs-mrow-art {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--xs-tile);
+  }
+
+  .xs-mm-cols .xs-mrow[data-picked] .xs-mrow-art {
+    background: var(--xs-pink);
+    color: var(--xs-on-pink);
+  }
+
+  .xs-mcard {
+    flex-basis: 340px;
+  }
+
+  .xs-mm-lists--shop > ul,
+  .xs-mm-lists--shop .xs-mm-found > .xs-mm-group > ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 40px;
+  }
+}
+
+@media (max-height: 740px) {
+  .xs-mcard[data-mine] > .xs-mcard-head {
+    min-height: 64px;
+    padding-block: 10px;
+  }
+
+  .xs-mcard-head > .xs-glyph {
+    width: 32px;
+    height: 32px;
+  }
+
+  .xs-mcard-now {
+    min-height: 60px;
+  }
+
+  /* So that the last line of the card is not cut in half. */
+  .xs-mdoc-card > .xs-facts > div {
+    padding-top: 6px;
+  }
+
+  .xs-mdoc-card > .xs-facts > div:not(:last-child) {
+    padding-bottom: 6px;
+  }
+}

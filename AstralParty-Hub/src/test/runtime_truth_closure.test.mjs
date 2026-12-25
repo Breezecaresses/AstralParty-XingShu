@@ -49,7 +49,7 @@ function load(file) {
   vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: file })(requireSource, module, module.exports);
   return module.exports;
 }
-const { AutoFollowStatusPanel } = load(path.join(sourceRoot, 'pages/spectator/components/AutoFollowStatusPanel.tsx'));
+const { SessionFacts } = load(path.join(sourceRoot, 'xs/launcher/tools/spectator/SessionFacts.tsx'));
 const { RuntimeSessionResolver } = load(path.join(sourceRoot, 'services/runtimeSessionResolver.ts'));
 const { AutoFollowService } = load(path.join(sourceRoot, 'services/autoFollowService.ts'));
 const { createInitialAutoFollowContext, processAutoFollowTransition, verifyWatchTargetSecurity } = load(path.join(sourceRoot, 'services/autoFollowStateMachine.ts'));
@@ -59,11 +59,10 @@ function session(platformId, playerId, role) {
     playerId, livePlayerId: playerId, expectedBoundPlayerId: playerId, boundRole: role, status: 'CONNECTED' };
 }
 function render(main, spectator, context = createInitialAutoFollowContext()) {
-  return renderToStaticMarkup(React.createElement(AutoFollowStatusPanel, {
-    autoFollowState: context.currentState, autoFollowContext: context,
+  return renderToStaticMarkup(React.createElement(SessionFacts, {
     mainSession: main ? resolver.resolveSession(main) : null,
     spectatorSession: spectator ? resolver.resolveSession(spectator) : null,
-    onLaunchSpectatorClient() {}, onRetryAutoFollow() {}, onManualJoin() {}, onResetAutoFollow() {}, isZh: false,
+    spectating: context.currentState === 'SPECTATING', isZh: false,
   }));
 }
 for (let i = 0; i < 24; i++) {
@@ -77,10 +76,10 @@ for (let i = 0; i < 24; i++) {
     rosterPlayerIds: [main.playerId, ...Array.from({ length: 3 }, () => randomInt(100, 999999))],
     sequence: 1, timestamp: Date.now() };
   const html = render(main, spectator);
-  assert.match(html, new RegExp(`Live PlayerId: </span><strong[^>]*>${main.playerId}</strong>`));
-  assert.match(html, new RegExp(`Live PlayerId: </span><strong[^>]*>${spectator.playerId}</strong>`));
-  assert.ok(html.includes(`>${code}</strong>`));
-  assert.ok(html.includes(`>#${roomId}</span>`));
+  assert.ok(html.includes(`data-fact="main-live-id">${main.playerId}</span>`));
+  assert.ok(html.includes(`data-fact="alt-live-id">${spectator.playerId}</span>`));
+  assert.ok(html.includes(`data-fact="watch-code">${code}</strong>`));
+  assert.ok(html.includes(`data-fact="room-id">#${roomId}</span>`));
   const service = new AutoFollowService({ mainPlayerId: main.playerId, expectedSpectatorPlayerId: spectator.playerId });
   await service.initListeners();
   const before = sent.length;
@@ -173,8 +172,9 @@ pendingMain.expectedBoundPlayerId = 1556514;
 const pendingSpectator = session('TAPTAP', null, 'UNBOUND');
 pendingSpectator.expectedBoundPlayerId = 3045259;
 const missingHtml = render(pendingMain, pendingSpectator);
-assert.equal((missingHtml.match(/Live PlayerId: <\/span><strong[^>]*>(None|Pending)<\/strong>/g) || []).length, 2);
-assert.ok(missingHtml.includes('>UNKNOWN</strong>'));
+assert.equal((missingHtml.match(/data-fact="(main|alt)-live-id" data-pending="true"/g) || []).length, 2);
+assert.ok(!/data-fact="(main|alt)-live-id">/.test(missingHtml), 'A bound id must never be shown as the live id');
+assert.ok(!missingHtml.includes('data-fact="watch-code"'), 'No match row without a live match');
 assert.ok(!missingHtml.includes('C05FE7B'));
 assert.ok(!missingHtml.includes('#351045'));
 assert.equal(verifyWatchTargetSecurity({ connectionId: 'tap', platformId: 'TAPTAP', playerId: null }).allowed, false);
@@ -182,8 +182,9 @@ const lateCode = createInitialAutoFollowContext();
 const waiting = processAutoFollowTransition(lateCode, { type: 'MAIN_MATCH_DETECTED', target: { roomId: randomInt(10000, 90000) } });
 assert.equal(waiting.nextState, 'MAIN_IN_MATCH');
 assert.equal(waiting.actionRequired, 'NONE');
-for (const file of ['pages/spectator/components/AutoFollowStatusPanel.tsx', 'pages/spectator/useSpectatorState.ts',
-  'pages/spectator/SpectatorPage.tsx', 'services/autoFollowService.ts', 'services/runtimeTruth.ts']) {
+for (const file of ['xs/launcher/tools/spectator/SessionFacts.tsx', 'xs/launcher/tools/spectator/FollowStatus.tsx',
+  'xs/launcher/tools/spectator/AccountChoice.tsx', 'xs/launcher/tools/spectator/Hands.tsx', 'xs/launcher/tools/spectator/words.ts',
+  'xs/launcher/tools/spectator/SpectatorPage.tsx', 'pages/spectator/useSpectatorState.ts', 'services/autoFollowService.ts', 'services/runtimeTruth.ts']) {
   assert.doesNotMatch(fs.readFileSync(path.join(sourceRoot, file), 'utf8'), /C05FE7B|351045|1556514|3045259/);
 }
 console.log('PASS: 24 randomized rendered UI + auto-follow flows; pending identity; late code; stale response; room isolation; no production acceptance fallbacks.');

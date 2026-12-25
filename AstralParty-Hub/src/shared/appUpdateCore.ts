@@ -75,13 +75,16 @@ export interface UpdateTimerApi {
 
 export type UpdateInvokeFn = <T = unknown>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
+/** What is about to happen: the countdown restarts XingShu, the prompt opens by itself, or the update installs on the way out. */
+export type UpdateMoment = 'restart' | 'prompt' | 'exit';
+
 export type AppUpdateControllerDeps = {
   invoke: UpdateInvokeFn;
   isDesktopRuntime: () => boolean;
   storage?: UpdateStorageLike | null;
   timers?: UpdateTimerApi;
   now?: () => number;
-  canInterrupt?: (onExit: boolean) => boolean;
+  canInterrupt?: (moment: UpdateMoment) => boolean;
   progressChannel?: (receive: (data: UpdateProgress) => void) => unknown;
   startupDelayMs?: number;
   intervalMs?: number;
@@ -176,7 +179,7 @@ export class AppUpdateController {
   private readonly timers: UpdateTimerApi;
   private retryCount = 0;
   private retrySequence: number | null = null;
-  private readonly canInterrupt: (onExit: boolean) => boolean;
+  private readonly canInterrupt: (moment: UpdateMoment) => boolean;
   private readonly now: () => number;
   private readonly startupDelayMs: number;
   private readonly intervalMs: number;
@@ -371,10 +374,10 @@ export class AppUpdateController {
         this.restartTimer = this.timers.setTimeout(() => void this.checkIdle(sequence, generation, false), 30000);
       };
       const started = this.now();
-      const idle = this.canInterrupt(false) && await this.invoke<boolean>('app_update_idle');
+      const idle = this.canInterrupt('restart') && await this.invoke<boolean>('app_update_idle');
       if (!current()) return;
       const elapsed = this.now() - started;
-      if (idle !== true || !this.canInterrupt(false) || (finalCheck && (elapsed < 0 || elapsed > 2500))) {
+      if (idle !== true || !this.canInterrupt('restart') || (finalCheck && (elapsed < 0 || elapsed > 2500))) {
         waitForIdle();
         return;
       }
@@ -389,7 +392,7 @@ export class AppUpdateController {
         if (!current()) return;
         const elapsed = this.now() - lastTick;
         lastTick = this.now();
-        if (elapsed < 0 || elapsed > 2500 || !this.canInterrupt(false)) {
+        if (elapsed < 0 || elapsed > 2500 || !this.canInterrupt('restart')) {
           waitForIdle();
           return;
         }
@@ -480,8 +483,13 @@ export class AppUpdateController {
     }
   }
 
+  /** A release the user has opened, closed or waved away counts as prompted: it never opens by itself again. */
+  private seenSequence(): number | null {
+    return this.state.result?.release?.sequence ?? this.state.autoPromptedSequence;
+  }
+
   openModal = (): void => {
-    this.setState({ modalOpen: true });
+    this.setState({ modalOpen: true, autoPromptedSequence: this.seenSequence() });
   };
 
   private shouldDeferOnDismiss(): boolean {
@@ -493,7 +501,7 @@ export class AppUpdateController {
   closeModal = (): void => {
     if (this.state.phase === 'applying') return;
     if (this.shouldDeferOnDismiss()) this.deferRestart();
-    this.setState({ modalOpen: false });
+    this.setState({ modalOpen: false, autoPromptedSequence: this.seenSequence() });
   };
 
   dismissError = (): void => {
@@ -504,7 +512,7 @@ export class AppUpdateController {
     if (this.state.phase === 'applying') return;
     if (this.shouldDeferOnDismiss()) this.deferRestart();
     const seq = this.state.result?.release?.sequence ?? this.state.bannerDismissedSequence;
-    this.setState({ bannerDismissedSequence: seq });
+    this.setState({ bannerDismissedSequence: seq, autoPromptedSequence: this.seenSequence() });
   };
 
   async checkForUpdates(options?: { silent?: boolean }): Promise<void> {
@@ -526,10 +534,8 @@ export class AppUpdateController {
     if (wasWaiting) this.clearRestart();
     const previewSnapshot = this.state.prefs.includePreview;
     const run = (async () => {
-      this.setState({
-        phase: 'checking',
-        error: silent ? this.state.error : '',
-      });
+      // What went wrong last time stays until this check has an answer: a bar that goes away and comes back moves the page under the mouse.
+      this.setState({ phase: 'checking' });
       try {
         let next = await this.invoke<AppUpdateCheckResult>('check_app_update', { preview: previewSnapshot });
         let previewNotice: string | null = null;
@@ -569,7 +575,9 @@ export class AppUpdateController {
           && !(allowsAutoInstall(this.state.prefs, next) && !blocked && next.canApply && !next.checkWarning)
           && next.available
           && next.release
-          && this.state.autoPromptedSequence !== next.release.sequence,
+          && this.state.autoPromptedSequence !== next.release.sequence
+          // Never cover what the user is in the middle of. The bar already tells them; the next check asks again.
+          && this.canInterrupt('prompt'),
         );
         this.setState({
           phase: alreadyPrepared ? 'ready' : 'idle',
@@ -744,7 +752,7 @@ export class AppUpdateController {
       if (this.state.installOnExit) this.setState({ installOnExit: false });
       return;
     }
-    if ((automatic || onExit) && !this.canInterrupt(onExit)) {
+    if ((automatic || onExit) && !this.canInterrupt(onExit ? 'exit' : 'restart')) {
       this.deferRestart();
       this.setState({ error: '请先保存修改并完成当前操作，再安装更新。', modalOpen: true });
       return;

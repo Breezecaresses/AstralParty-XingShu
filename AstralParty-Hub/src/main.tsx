@@ -26,10 +26,10 @@ if (isSplashWindow && typeof document !== "undefined") {
 async function mount(root: ReactDOM.Root) {
   try {
     if (isSplashWindow) {
-      const { SplashWindowApp } = await import("./pages/launcher/SplashWindowApp");
+      const { SplashWindow } = await import("./xs/launcher/splash/Splash");
       root.render(
         <React.StrictMode>
-          <SplashWindowApp />
+          <SplashWindow />
         </React.StrictMode>,
       );
       return;

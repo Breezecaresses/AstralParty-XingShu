@@ -1,0 +1,96 @@
+/* 启动画面：一个深色小方块里一颗黄色四角星，亮一下就走 */
+
+html.xingshu-splash-window,
+html.xingshu-splash-window body,
+html.xingshu-splash-window #root {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden !important;
+  background: transparent !important;
+}
+
+.xs-splash-window {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+}
+
+.xs-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.xs-splash.is-floating {
+  background: transparent;
+}
+
+.xs-splash.is-overlay {
+  background: var(--xs-bg);
+}
+
+.xs-splash-mark {
+  display: grid;
+  place-items: center;
+  width: 128px;
+  height: 128px;
+  border: 2px solid var(--xs-yellow);
+  border-radius: 34px;
+  background: var(--xs-raised);
+  color: var(--xs-yellow);
+  animation: xs-splash-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.xs-splash-mark > svg {
+  animation: xs-splash-star 620ms cubic-bezier(0.2, 0.8, 0.2, 1) 80ms both;
+}
+
+.xs-splash.is-leaving {
+  transition: opacity 300ms ease;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.xs-splash.is-leaving > .xs-splash-mark {
+  transition: transform 300ms ease;
+  transform: scale(1.06);
+}
+
+@keyframes xs-splash-in {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes xs-splash-star {
+  from {
+    opacity: 0;
+    transform: rotate(-45deg) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xs-splash-mark,
+  .xs-splash-mark > svg {
+    animation: none;
+  }
+
+  .xs-splash.is-leaving,
+  .xs-splash.is-leaving > .xs-splash-mark {
+    transition: none;
+  }
+}

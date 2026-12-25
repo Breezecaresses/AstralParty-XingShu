@@ -1,27 +1,17 @@
 import type { ReactNode } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { Layout } from './layout/Layout';
-import { ProfilePage } from '../pages/player/ProfilePage';
 import { GameAccountCenter } from '../pages/account/GameAccountCenter';
-import { CharactersPage } from '../pages/player/CharactersPage';
-import { CardsPage } from '../pages/player/CardsPage';
-import { ChipsPage, MapsPage } from '../pages/player/EncyclopediaPage';
-import { MatchesPage } from '../pages/player/MatchesPage';
 import { PersonalStatsPage } from '../pages/workshop-atelier/PersonalStatsPage';
 import { ReplayAnalyzerPage } from '../pages/player/ReplayAnalyzerPage';
 import { isTauriRuntime, routerBasename } from '../shared/runtime';
 import { ModsPage } from '../pages/extensions/ModsPage';
 import { WorkshopCreatorPage } from '../pages/extensions/WorkshopCreatorPage';
 import { PackagesPage } from '../pages/packages/PackagesPage';
-import { SpectatorPage } from '../pages/spectator/SpectatorPage';
-import { BridgePage } from '../pages/bridge/BridgePage';
-import { RoomLobbyPage } from '../pages/room/RoomLobbyPage';
-import { TransactionsPage } from '../pages/maintenance/TransactionsPage';
-import { BackupsPage } from '../pages/maintenance/BackupsPage';
-import { DiagnosticsPage } from '../pages/diagnostics/DiagnosticsPage';
-import { SettingsPage } from '../pages/settings/SettingsPage';
-import { LauncherHome } from '../pages/launcher/LauncherHome';
-import { LauncherTools, LauncherMods } from '../pages/launcher/LauncherCatalog';
+import { SettingsPage } from '../xs/launcher/SettingsPage';
+import { HomePage } from '../xs/launcher/HomePage';
+import { ModsPage as LauncherModsPage } from '../xs/launcher/ModsPage';
+import { ToolsPage as LauncherToolsPage } from '../xs/launcher/IndexPages';
 import { ModrinthAuthorPage } from '../pages/workshop-web/ModrinthAuthorPage';
 import { ModrinthAdminPage } from '../pages/workshop-web/ModrinthAdminPage';
 import { ModrinthProjectDetailPage } from '../pages/workshop-web/ModrinthProjectDetailPage';
@@ -62,10 +52,10 @@ export const router = createBrowserRouter([
       },
       {
         path: 'dashboard',
-        element: isTauriRuntime() ? <LauncherHome /> : <AtelierHomePage />,
+        element: isTauriRuntime() ? <HomePage /> : <AtelierHomePage />,
       },
-      { path: 'tools', element: desktopOnly(<LauncherTools />) },
-      { path: 'extensions/launcher', element: desktopOnly(<LauncherMods />) },
+      { path: 'tools', element: desktopOnly(<LauncherToolsPage />) },
+      { path: 'extensions/launcher', element: desktopOnly(<LauncherModsPage />) },
       {
         path: 'player/card',
         lazy: async () => {
@@ -76,7 +66,7 @@ export const router = createBrowserRouter([
       // Player & Game Data Centers (Desktop)
       {
         path: 'player/profile',
-        element: desktopOnly(<ProfilePage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'player/accounts',
@@ -144,23 +134,23 @@ export const router = createBrowserRouter([
       },
       {
         path: 'player/characters',
-        element: desktopOnly(<CharactersPage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'player/cards',
-        element: desktopOnly(<CardsPage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'player/chips',
-        element: desktopOnly(<ChipsPage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'player/maps',
-        element: desktopOnly(<MapsPage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'player/matches',
-        element: desktopOnly(<MatchesPage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'player/replay',
@@ -176,7 +166,7 @@ export const router = createBrowserRouter([
       // XingShu Core Integration (Desktop)
       {
         path: 'room',
-        element: desktopOnly(<RoomLobbyPage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'runtime',
@@ -184,11 +174,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'spectator',
-        element: desktopOnly(<SpectatorPage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'bridge',
-        element: desktopOnly(<BridgePage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       // Extensions & Packages
       {
@@ -258,15 +248,15 @@ export const router = createBrowserRouter([
       // Maintenance & System (Desktop)
       {
         path: 'maintenance/transactions',
-        element: desktopOnly(<TransactionsPage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'maintenance/backups',
-        element: desktopOnly(<BackupsPage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'diagnostics',
-        element: desktopOnly(<DiagnosticsPage />),
+        element: <Navigate to="/extensions/mods" replace />,
       },
       {
         path: 'settings',

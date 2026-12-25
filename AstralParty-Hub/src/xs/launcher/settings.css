@@ -1,0 +1,223 @@
+/* ==========================================================================
+   XingShu UI v2 — settings
+   ========================================================================== */
+
+/* Measured by its own width, not the window's: two columns as soon as both have room for a
+   setting and its control on one line. */
+.xs-setp {
+  flex: 1 1 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.xs-setp-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px 72px;
+  align-items: start;
+  margin-top: 12px;
+}
+
+@container (min-width: 1100px) {
+  .xs-setp-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.xs-setp-col {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+/* Rows close enough together to be read as one list; the game look page uses them too. */
+.xs-setlist .xs-row {
+  min-height: 62px;
+  padding: 8px 0;
+}
+
+.xs-setlist .xs-set-row > .xs-row-main {
+  flex: 1 1 150px;
+  gap: 1px;
+}
+
+.xs-setlist .xs-row-title {
+  font-size: 15px;
+}
+
+.xs-setlist .xs-row-note {
+  font-size: 13px;
+}
+
+/* The room is after the words, not before the link, so a link that wraps starts at the edge. */
+.xs-setp-lead {
+  margin-right: 8px;
+}
+
+/* The sentence keeps the first line to itself; the link after it is what moves down. */
+.xs-row-note:has(> .xs-setp-lead) {
+  text-wrap: wrap;
+}
+
+.xs-setp .xs-inline-link {
+  white-space: nowrap;
+}
+
+/* The track sits 4px inside its button: pull it out, so every control ends on the same line. */
+.xs-setlist .xs-set-side > .xs-switch {
+  margin-right: -4px;
+}
+
+/* A path or file name keeps to its line; the whole of it is in the tooltip. */
+.xs-setp-cut {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-setp-bad {
+  color: var(--xs-pink-text);
+}
+
+.xs-setp-line {
+  padding: 10px 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.xs-setp-line.xs-setp-bad {
+  color: var(--xs-pink-text);
+}
+
+.xs-setp-last {
+  display: grid;
+}
+
+.xs-setp-last > span {
+  grid-area: 1 / 1;
+}
+
+.xs-setp-last > [aria-hidden] {
+  visibility: hidden;
+}
+
+.xs-setp-thumb {
+  width: 64px;
+  height: 36px;
+  border-radius: var(--xs-r-cell);
+  background: var(--xs-tile);
+  object-fit: cover;
+}
+
+/* The two sliders belong to the picture above them. */
+.xs-setp-sub {
+  padding-bottom: 8px;
+}
+
+.xs-setp-sub > .xs-row {
+  min-height: 44px;
+  padding: 0;
+}
+
+.xs-setp-sub .xs-row-title {
+  color: var(--xs-text-2);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* -- A new version ----------------------------------------------------------- */
+.xs-upd {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 2px 0 16px;
+  padding: 16px 20px 18px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-launch);
+  background: var(--xs-surface);
+}
+
+.xs-upd-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.xs-upd-head > .xs-preset-mark {
+  align-self: center;
+}
+
+.xs-upd-notes > .xs-notes-list {
+  margin: 0;
+}
+
+.xs-upd-notes > .xs-notes-list > li {
+  padding: 3px 0 3px 20px;
+  border-bottom: 0;
+}
+
+.xs-upd-notes > .xs-notes-list > li::before {
+  top: 11px;
+}
+
+.xs-upd-notes .xs-notes-item-body {
+  font-size: 14px;
+}
+
+.xs-upd-notes > .xs-notes-plain {
+  margin: 0;
+}
+
+.xs-upd-fact {
+  color: var(--xs-text-2);
+  font-size: 14px;
+}
+
+.xs-upd-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-size: 14px;
+}
+
+.xs-upd-progress > .xs-mods-progress-bar {
+  flex: 1 1 160px;
+  max-width: 240px;
+}
+
+.xs-upd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Past updates on the left, the way out to the releases page at the line's end. */
+.xs-setp-more {
+  position: relative;
+}
+
+.xs-setp-more > .xs-fold[open] {
+  padding-bottom: 8px;
+}
+
+/* The font license comes in English only and runs long: it scrolls inside its own box. */
+.xs-setp-license {
+  max-height: 260px;
+  margin-top: 4px;
+  overflow: auto;
+  font-size: 12px;
+  user-select: text;
+}
+
+.xs-setp-more > .xs-link {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 44px;
+}

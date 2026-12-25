@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { isTauriRuntime } from '../../shared/runtime';
+import { resolveScheme, setSchemePreference, useScheme } from '../../xs/scheme';
 
 export type PclThemeId = 'azure' | 'rose' | 'amber' | 'mint' | 'violet' | 'obsidian';
 
@@ -75,37 +76,19 @@ export const PCL_THEMES: readonly PclThemePreset[] = [
 
 export const REPLAY_STARTUP_EVENT = 'xingshu:replay-startup';
 
-const THEME_STORAGE_KEY = 'xingshu.launcher.theme';
 const STARTUP_ANIM_STORAGE_KEY = 'xingshu.launcher.startupAnim';
 const THEME_CHANGE_EVENT = 'xingshu:theme-change';
-const DEFAULT_THEME: PclThemeId = 'azure';
 
-function isValidThemeId(value: string | null | undefined): value is PclThemeId {
-  return PCL_THEMES.some((preset) => preset.id === value);
-}
-
+/**
+ * 新界面只有浅色（纸）和夜间两套。还没重写的旧页面仍然认“主题编号”，
+ * 所以这里把浅色对应到 azure、夜间对应到 obsidian，颜色本身由 xs/legacy-bridge.css 换成新的。
+ */
 export function getStoredTheme(): PclThemeId {
-  try {
-    if (typeof localStorage === 'undefined') return DEFAULT_THEME;
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    return isValidThemeId(saved) ? saved : DEFAULT_THEME;
-  } catch {
-    return DEFAULT_THEME;
-  }
+  return resolveScheme() === 'dark' ? 'obsidian' : 'azure';
 }
 
 export function setStoredTheme(id: PclThemeId): void {
-  const next: PclThemeId = isValidThemeId(id) ? id : DEFAULT_THEME;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(THEME_STORAGE_KEY, next);
-    }
-  } catch {
-    // Ignore storage errors in restricted contexts.
-  }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { theme: next } }));
-  }
+  setSchemePreference(PCL_THEMES.some((preset) => preset.id === id && preset.isDark) ? 'dark' : 'light');
 }
 
 export function getStartupAnimEnabled(): boolean {
@@ -153,19 +136,14 @@ export function useLauncherTheme(): {
   setStartupAnimEnabled: (enabled: boolean) => void;
   replayStartup: () => void;
 } {
-  const [theme, setThemeState] = useState<PclThemeId>(getStoredTheme);
+  const theme: PclThemeId = useScheme().scheme === 'dark' ? 'obsidian' : 'azure';
   const [startupAnimEnabled, setStartupAnimState] = useState<boolean>(getStartupAnimEnabled);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
     const handleThemeEvent = (event: Event) => {
-      const detail = (event as CustomEvent<{ theme?: PclThemeId; startupAnimEnabled?: boolean }>).detail;
-      if (detail?.theme && isValidThemeId(detail.theme)) {
-        setThemeState(detail.theme);
-      } else {
-        setThemeState(getStoredTheme());
-      }
+      const detail = (event as CustomEvent<{ startupAnimEnabled?: boolean }>).detail;
       if (typeof detail?.startupAnimEnabled === 'boolean') {
         setStartupAnimState(detail.startupAnimEnabled);
       } else {
@@ -174,9 +152,7 @@ export function useLauncherTheme(): {
     };
 
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === THEME_STORAGE_KEY) {
-        setThemeState(getStoredTheme());
-      } else if (event.key === STARTUP_ANIM_STORAGE_KEY) {
+      if (event.key === STARTUP_ANIM_STORAGE_KEY) {
         setStartupAnimState(getStartupAnimEnabled());
       }
     };
@@ -190,9 +166,7 @@ export function useLauncherTheme(): {
   }, []);
 
   const setTheme = useCallback((id: PclThemeId) => {
-    const valid = isValidThemeId(id) ? id : DEFAULT_THEME;
-    setThemeState(valid);
-    setStoredTheme(valid);
+    setStoredTheme(id);
   }, []);
 
   const updateStartupAnimEnabled = useCallback((enabled: boolean) => {

@@ -1,0 +1,1086 @@
+/* 数据下面的页面：对战记录、玩家资料。只用 tokens.css 里的变量。
+   xs-gate       还没有账号资料可看时，标题下面的说明和按钮
+   xs-data-bar   有资料时的那一条：哪个账号、什么时候同步的、再同步一次
+   xs-data-group 一段清单：标题压一条深线，下面细线分行
+   xs-game       一局一行
+   xs-record     右边那一栏
+   xs-match      一局的详情
+   xs-data-filters、xs-data-track、xs-data-side 回放也在用 */
+
+/* -- 几页共用 ---------------------------------------------------------------------------- */
+.xs-data-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.xs-data-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.xs-data-filters > .xs-muted {
+  margin-left: auto;
+}
+
+.xs-data-track {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--xs-tile);
+}
+
+.xs-data-track > span {
+  display: block;
+  height: 100%;
+  background: var(--xs-pink);
+}
+
+.xs-data-side {
+  gap: 32px;
+}
+
+.xs-data-side > section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.xs-data-side .xs-facts {
+  margin-top: 4px;
+}
+
+/* -- 对战记录、玩家资料的主栏：按这一栏自己有多宽来排，不看窗口 --------------------------------- */
+.xs-data-main {
+  container: xs-data-main / inline-size;
+}
+
+/* 多半一眨眼就读完了，过一会儿还没好才说“正在读取”。 */
+.xs-look-head[data-wait] > * {
+  animation: xs-fade-in var(--xs-fast) ease 240ms backwards;
+}
+
+/* 一两行的说明，折行时在标点后面断开，不把词拆成两半。 */
+.xs-gate-note,
+.xs-data-bar-note,
+.xs-record-say,
+.xs-match-body > p {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* -- 还没有资料可看 ------------------------------------------------------------------------ */
+.xs-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.xs-gate-note {
+  max-width: 44em;
+  color: var(--xs-text-2);
+  line-height: 1.75;
+  text-wrap: balance;
+}
+
+.xs-gate > :is(.xs-look-actions, .xs-data-bar-error) {
+  margin-top: 0;
+}
+
+.xs-gate-result {
+  color: var(--xs-text-2);
+  font-size: 14px;
+}
+
+.xs-gate-pick {
+  align-self: stretch;
+  max-width: 760px;
+  margin-top: 4px;
+  border-top: 1.5px solid var(--xs-text);
+}
+
+.xs-gate-pick > li {
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-gate-pick button {
+  position: relative;
+  display: grid;
+  grid-template-columns: 10em minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 2px 16px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  text-align: left;
+}
+
+.xs-gate-pick strong {
+  overflow: hidden;
+  color: var(--xs-text);
+  font-size: 16px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* -- 账号那一条 ---------------------------------------------------------------------------- */
+.xs-data-bar {
+  container-type: inline-size;
+}
+
+.xs-data-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  min-height: 44px;
+}
+
+.xs-data-who {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-data-who > strong {
+  overflow: hidden;
+  color: var(--xs-text);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-data-pick {
+  flex: 0 1 auto;
+  max-width: 344px;
+  text-overflow: ellipsis;
+}
+
+.xs-data-bar-note {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* 点了同步以后的话，比平时一直写着的说明醒目一点。 */
+.xs-data-bar-note > [data-said] {
+  color: var(--xs-text);
+}
+
+.xs-data-bar-row > .xs-btn {
+  margin-left: auto;
+}
+
+/* 一个空格加宽到 12px 左右。排在一行末尾的空格不占地方。 */
+.xs-data-bar-gap {
+  word-spacing: 8px;
+}
+
+.xs-data-bar-again {
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 会换字的那种，下划线传不进里面，要再写一遍；短的那句靠左，才紧跟着前面的话。 */
+.xs-data-bar-again > .xs-swap {
+  justify-items: start;
+  text-decoration: inherit;
+}
+
+/* 跟在一句话后面，不撑高那一行；能点的范围往下多留些，够 44px，又碰不到上面那一排。 */
+.xs-link.xs-data-bar-again::after {
+  inset: -8px -8px -16px;
+}
+
+.xs-data-bar-error {
+  margin-top: 8px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+}
+
+/* 排不下一行时，两行小字挪到下面去，免得折成三行。 */
+@container (max-width: 780px) {
+  .xs-data-bar-row {
+    flex-wrap: wrap;
+  }
+
+  .xs-data-bar-note {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .xs-data-who,
+  .xs-data-pick {
+    flex: 1 1 0;
+    max-width: 420px;
+  }
+}
+
+/* -- 一段清单 ------------------------------------------------------------------------------ */
+.xs-data-group > h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 36px;
+  border-bottom: 1.5px solid var(--xs-text);
+  font-family: var(--xs-font-serif);
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.xs-data-group > h2 > span {
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* 整行能点的行共用：底色比这一行两边各宽一点，字还对着栏边。 */
+.xs-game::before,
+.xs-record-row::before,
+.xs-gate-pick button::before,
+.xs-lookup-games a::before,
+.xs-stats a::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 -8px;
+  border-radius: 10px;
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-game:hover::before,
+button.xs-record-row:hover::before,
+.xs-gate-pick button:hover::before,
+.xs-lookup-games a:hover::before,
+.xs-stats a:hover::before {
+  background: var(--xs-hover);
+}
+
+.xs-game:has(button:active)::before,
+button.xs-record-row:active::before,
+.xs-gate-pick button:active::before,
+.xs-lookup-games a:active::before,
+.xs-stats a:active::before {
+  background: var(--xs-press);
+}
+
+.xs-game,
+.xs-record-row,
+.xs-gate-pick button,
+.xs-lookup-games a,
+.xs-stats a {
+  position: relative;
+  z-index: 0;
+}
+
+/* 键盘走到时画的那一圈，四角和底色一样圆。 */
+.xs-game > :is(button, a),
+button.xs-record-row,
+.xs-gate-pick button,
+.xs-lookup-games a,
+.xs-stats a {
+  border-radius: 10px;
+}
+
+/* -- 一局一行 ------------------------------------------------------------------------------ */
+.xs-games,
+.xs-bag {
+  scroll-margin-top: 12px;
+}
+
+.xs-games > .xs-data-filters {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+
+.xs-games .xs-select {
+  flex: 0 1 auto;
+  text-overflow: ellipsis;
+}
+
+.xs-games > .xs-data-filters > .xs-seg {
+  flex: 0 0 auto;
+}
+
+.xs-games > .xs-data-filters > .xs-muted {
+  flex: 0 0 auto;
+}
+
+/* 窄的时候位置让给筛选，筛出多少局看每一天标题右边的就行。 */
+@container xs-data-main (max-width: 560px) {
+  .xs-games > .xs-data-filters > .xs-muted {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* 英文要是一行排不下，后一个下拉框到下一行去，选项名才看得全。
+     下拉框按最长的一项定宽，不跟着选中的那项变，所以换筛选时下面的清单不会动。 */
+  .xs-games > .xs-data-filters:lang(en) {
+    flex-wrap: wrap;
+  }
+}
+
+.xs-games-clear {
+  margin-left: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.xs-days {
+  display: grid;
+  gap: 20px 40px;
+}
+
+.xs-days[data-wide] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.xs-days > div:empty {
+  display: none;
+}
+
+.xs-days .xs-data-group + .xs-data-group {
+  margin-top: 20px;
+}
+
+/* 往下看时，这一天的标题留在最上面。 */
+.xs-days .xs-data-group > h2 {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: var(--xs-bg);
+  box-shadow: -8px 0 0 var(--xs-bg), 8px 0 0 var(--xs-bg);
+}
+
+/* 换了自己的背景图以后，没有一种纯色能盖住下面滚过去的行。 */
+.xs-shell.has-bg .xs-days .xs-data-group > h2 {
+  position: static;
+  background: none;
+  box-shadow: none;
+}
+
+.xs-game {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-game > button {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 32px 124px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  text-align: left;
+}
+
+.xs-game strong {
+  overflow: hidden;
+  color: var(--xs-text);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-game > button > span:not(.xs-tile) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-game > a {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 72px;
+  height: 100%;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  transition: color var(--xs-fast) ease;
+}
+
+.xs-game > a:hover {
+  color: var(--xs-pink-text);
+}
+
+/* 这一页有能看回放的，没有的那几行也把位置空出来，时间才对得齐。 */
+.xs-days:has(.xs-game > a) .xs-game:not(:has(> a)) {
+  padding-right: 72px;
+}
+
+/* 时间和“回放”之间留一点空，键盘走到“回放”时画的那一圈才不会压住时间。 */
+.xs-days:has(.xs-game > a) .xs-game > button {
+  padding-right: 8px;
+}
+
+/* 用键盘走到这一行时，别停在那一天的标题底下。 */
+.xs-game > * {
+  scroll-margin-top: 40px;
+}
+
+.xs-match-tile {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--xs-cell-off);
+  color: var(--xs-cell-off-fg);
+  font-size: 15px;
+}
+
+.xs-match-tile[data-win] {
+  background: var(--xs-cell-on);
+  color: var(--xs-cell-on-fg);
+}
+
+.xs-data-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 4px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+}
+
+/* -- 右边那一栏：第一行标题和页面大标题写在同一条线上 --------------------------------------------- */
+/* 这一栏多半比窗口高：先跟着左边一起滚，露出最下面以后停住，清单往下看多远都还能在这里筛。
+   至少和窗口一样高，内容少的时候才会停在最上面。60px 是这一页上下的留白。 */
+.xs-page--pick > .xs-page-side.xs-record {
+  top: auto;
+  bottom: 40px;
+  align-self: flex-end;
+  min-width: 0;
+  min-height: calc(100vh - var(--xs-topbar-h) - 60px);
+  gap: 32px;
+  padding-top: 14px;
+}
+
+.xs-record > section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.xs-record > section > .xs-link {
+  align-self: flex-start;
+}
+
+/* 折着的那一行自带上下留白，和下一段之间不用再空那么多。 */
+.xs-record > section > .xs-fold:not([open]) {
+  margin-bottom: -14px;
+}
+
+.xs-record .xs-h-section {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.xs-record .xs-h-section > span {
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xs-record-say {
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-record-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  margin-top: 4px;
+}
+
+.xs-record-now dt {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-record-now dd {
+  font-family: var(--xs-font-serif);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.xs-record .xs-fold > p,
+.xs-match-body .xs-fold > p,
+.xs-data-code > p {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.xs-record-recent {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.xs-record-recent button {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--xs-r-cell);
+  background: var(--xs-cell-off);
+  color: var(--xs-cell-off-fg);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color var(--xs-fast) ease;
+}
+
+/* 看起来小，点得到的地方上下多出一截。 */
+.xs-record-recent button::after {
+  content: '';
+  position: absolute;
+  inset: -11px -2.5px;
+}
+
+.xs-record-recent button:hover {
+  background: var(--xs-cell-off-hover);
+}
+
+.xs-record-recent button[data-win] {
+  background: var(--xs-cell-on);
+  color: var(--xs-cell-on-fg);
+}
+
+.xs-record-recent button[data-win]:hover {
+  background: var(--xs-cell-on-hover);
+}
+
+.xs-record-rows > li {
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-record-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px 38px 46px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--xs-text);
+  font-size: 14px;
+  text-align: left;
+}
+
+.xs-record-row[aria-pressed='true']::before,
+.xs-record-row[aria-pressed='true']:hover::before {
+  background: var(--xs-tile);
+}
+
+.xs-record-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-record-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--xs-tile);
+}
+
+.xs-record-track > span {
+  display: block;
+  height: 100%;
+  background: var(--xs-outline);
+}
+
+.xs-record-row[aria-pressed='true'] .xs-record-name {
+  font-weight: 600;
+}
+
+.xs-record-row[aria-pressed='true'] .xs-record-track {
+  background: var(--xs-bg);
+}
+
+.xs-record-row[aria-pressed='true'] .xs-record-track > span {
+  background: var(--xs-pink);
+}
+
+.xs-record-rate,
+.xs-record-count {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.xs-record-rate {
+  font-weight: 600;
+}
+
+.xs-record-rate[data-few] {
+  color: var(--xs-text-3);
+  font-weight: 400;
+}
+
+.xs-record-count {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* -- 按 UID 查别人 -------------------------------------------------------------------------- */
+.xs-lookup-form {
+  display: flex;
+  gap: 8px;
+}
+
+.xs-lookup-form > .xs-input {
+  flex: 1 1 0;
+}
+
+.xs-lookup > h3 {
+  overflow-wrap: anywhere;
+}
+
+/* 名字是这一段的标题，战绩那一句小一号，窄的时候也排得下一行。 */
+.xs-lookup > p.xs-figure-line {
+  margin-top: 4px;
+  font-size: 20px;
+}
+
+.xs-lookup > .xs-muted {
+  font-size: 14px;
+}
+
+.xs-lookup-games > li {
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-lookup-games > li > * {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1px 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-lookup-games .xs-tile {
+  grid-row: span 2;
+}
+
+.xs-lookup-games strong {
+  color: var(--xs-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xs-lookup-games strong,
+.xs-lookup-games span:not(.xs-tile) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-lookup-games em {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: var(--xs-text-2);
+  font-style: normal;
+}
+
+/* -- 玩家资料：账号、收藏 ------------------------------------------------------------------------ */
+.xs-stats {
+  display: grid;
+  gap: 24px 48px;
+}
+
+.xs-stats ul {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0 24px;
+}
+
+.xs-stats li,
+.xs-stats a {
+  display: flex;
+  flex-direction: column;
+}
+
+.xs-stats li:not(:has(a)),
+.xs-stats a {
+  gap: 2px;
+  height: 100%;
+  padding: 14px 0 12px;
+}
+
+.xs-stats li > span,
+.xs-stats a > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-stats strong {
+  font-family: var(--xs-font-serif);
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.xs-stats small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+@container xs-data-main (max-width: 640px) {
+  .xs-stats ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container xs-data-main (min-width: 1100px) {
+  .xs-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .xs-stats ul {
+    grid-template-columns: repeat(4, minmax(max-content, 1fr));
+  }
+}
+
+/* -- 背包 --------------------------------------------------------------------------------------- */
+.xs-bag {
+  padding-top: 14px;
+}
+
+/* 分类可能折成两行，不能把高度写死，否则第二行会掉出来盖住搜索框。 */
+.xs-bag .xs-data-filters > * {
+  min-height: 44px;
+}
+
+/* 折成两行时隔开一些，上下两个能点的范围才不重叠。 */
+.xs-bag .xs-seg {
+  row-gap: 9px;
+}
+
+.xs-bag .xs-search {
+  flex: 1 1 150px;
+  max-width: 300px;
+}
+
+.xs-bag-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 0 40px;
+}
+
+.xs-bag-items > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-bag-icon {
+  flex: 0 0 auto;
+  overflow: hidden;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-tile);
+}
+
+.xs-bag-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* 说明多半一两行，别把最后一个字单独甩到下一行。 */
+.xs-bag-text > span {
+  text-wrap: pretty;
+}
+
+.xs-bag-text > strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--xs-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xs-bag-count {
+  font-family: var(--xs-font-serif);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+/* -- 一局的详情：头尾不动，中间滚 --------------------------------------------------------------------- */
+/* 上边固定在一处，内容多少都往下长：连着点“上一局”时，按钮不会从指针底下跑掉。 */
+.xs-dialog-backdrop:has(> .xs-match-dialog) {
+  align-items: flex-start;
+  padding-top: max(24px, calc(50vh - 275px));
+}
+
+.xs-match-dialog {
+  position: relative;
+  width: 880px;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* 打开时焦点落在整个框上，只是为了键盘能接着用，不用画出来。 */
+.xs-match-dialog:focus {
+  outline: none;
+}
+
+.xs-match-nav {
+  position: absolute;
+  top: 26px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-match-nav > .xs-btn--quiet {
+  width: 44px;
+  padding: 0;
+  font-size: 16px;
+}
+
+.xs-match-head {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 14px;
+  padding: 28px 32px 18px;
+}
+
+.xs-match-head > .xs-tile {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--xs-r-tile);
+  font-size: 18px;
+}
+
+/* 夜间没赢的那种格子和弹窗底色一样，在弹窗里换成亮一档的。 */
+.xs-match-head > .xs-tile:not([data-win]) {
+  background: var(--xs-tile);
+}
+
+.xs-match-head > .xs-h-page {
+  overflow: hidden;
+  padding-right: 250px;
+  font-size: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-match-head > p {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2;
+  gap: 2px 20px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-match-body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 32px 16px;
+  overflow: auto;
+}
+
+.xs-match-body > p:not(.xs-note) {
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.xs-match-body > .xs-fold:not([open]) {
+  margin-bottom: -8px;
+}
+
+.xs-match-body .xs-fold > p + p {
+  margin-top: 8px;
+}
+
+.xs-match-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.xs-match-table :is(th, td) {
+  padding: 0 0 0 15px;
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.xs-match-table thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  height: 34px;
+  background: var(--xs-surface);
+  /* 合并边框的表格里，跟着滚的表头带不走自己的边，用内阴影画这条线。 */
+  box-shadow: inset 0 -1.5px 0 var(--xs-text);
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-match-table tbody tr {
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-match-table tbody :is(th, td) {
+  height: 56px;
+}
+
+.xs-match-table tr > :first-child {
+  width: 100%;
+  max-width: 0;
+  padding-left: 10px;
+  text-align: left;
+}
+
+.xs-match-table tr > :last-child {
+  padding-right: 10px;
+}
+
+.xs-match-table tr[data-own] > * {
+  background: var(--xs-tile);
+}
+
+.xs-match-table tr[data-own] .xs-tag {
+  background: var(--xs-surface);
+}
+
+.xs-match-table td[data-most] {
+  color: var(--xs-pink-text);
+  font-weight: 700;
+}
+
+.xs-match-table tbody th > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-match-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.xs-match-as {
+  display: block;
+  overflow: hidden;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.xs-match-blank {
+  padding-top: 34px;
+  animation: xs-fade-in var(--xs-fast) ease 240ms backwards;
+}
+
+.xs-match-blank > i {
+  display: flex;
+  align-items: center;
+  height: 56px;
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-match-blank > i::before {
+  content: '';
+  width: 180px;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--xs-tile);
+}
+
+.xs-match-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 32px 24px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-match-foot > p {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* -- 用回放码播放 -------------------------------------------------------------------------------- */
+.xs-data-code > .xs-chip-row {
+  margin: 8px 0;
+}
+
+.xs-data-code .xs-input {
+  flex: 0 1 260px;
+}

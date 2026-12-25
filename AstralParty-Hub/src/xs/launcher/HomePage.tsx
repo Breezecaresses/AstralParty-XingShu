@@ -1,0 +1,263 @@
+import { useEffect, useRef } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { appUpdateStore, useAppUpdateState } from '../../shared/appUpdateStore';
+import { isLauncherPreview } from '../../shared/runtime';
+import { CareerBlock, CareerEmpty, LastMatch } from './CareerBlock';
+import { Halves } from './controls';
+import { counted } from './counted';
+import { Mark } from './Glyph';
+import { useLaunch } from './launchController';
+import { useLaunchNotes, type LaunchNote } from './launchNotes';
+import { fromTodos, ModsNotices, NoteButton, useNoticeScope } from './ModActions';
+import { ModBoard } from './ModBoard';
+import { pluginNews, someNames } from './ModPresets';
+import { useMods } from './modsController';
+import { useCareer } from './useHomeStats';
+
+/**
+ * 启动器主页（第二版）。
+ * 左边：一句话说清现在的状态，下面只在真有事时列出“等你处理”的事，最下面是我的战绩。
+ * 右边：模组棋盘，看得到这次会带上哪些模组，点一下就能改，上面一排是整套切换的方案。
+ * 启动按钮、渠道和游戏版本在窗口底部的启动栏里。
+ */
+
+/**
+ * 平时整页上下居中。左边多一行、少一件事都会让它重新居中，正要点的那一格就从手底下移走了，
+ * 所以第一次按下鼠标或键的时候，把上边的距离定住；窗口大小变了再重新居中。
+ */
+function useSteadyTop(launching: boolean) {
+  const home = useRef<HTMLDivElement>(null);
+  // 启动时手在启动栏上，棋盘动一下不碍事。没启动成会多出一条要处理的事，重新居中才放得下。
+  useEffect(() => {
+    if (launching) home.current?.removeAttribute('data-held');
+  }, [launching]);
+  useEffect(() => {
+    const page = home.current;
+    if (!page) return undefined;
+    const hold = () => {
+      if (page.hasAttribute('data-held')) return;
+      const top = page.children[0].getBoundingClientRect().top - page.getBoundingClientRect().top;
+      page.style.setProperty('--home-top', `${top}px`);
+      page.setAttribute('data-held', '');
+    };
+    const free = () => page.removeAttribute('data-held');
+    window.addEventListener('pointerdown', hold, true);
+    window.addEventListener('keydown', hold, true);
+    window.addEventListener('resize', free);
+    return () => {
+      window.removeEventListener('pointerdown', hold, true);
+      window.removeEventListener('keydown', hold, true);
+      window.removeEventListener('resize', free);
+    };
+  }, []);
+  return home;
+}
+
+export function HomePage() {
+  const launch = useLaunch();
+  const mods = useMods();
+  useNoticeScope();
+  const { zh, installationId, session, account } = launch;
+  const navigate = useNavigate();
+  const update = useAppUpdateState();
+  const home = useSteadyTop(launch.busy);
+  const { career, reading, retry } = useCareer(account ? Number(account.uid) || null : null);
+  // 要等更新星枢插件才会生效的，这次启动带不上，不算待命。
+  const standing = mods.enabledCount - mods.lateCount;
+  const { error, conflict, plugin } = useLaunchNotes();
+  // 星枢插件装不上时，已启用的模组里有几个会受影响。
+  const blocked = mods.blockedCount;
+  // 这个版本多半不能从星枢启动，没有受影响的模组也要说。游戏已经开着就不用了。
+  const officialOnly = Boolean(launch.pluginIssue?.officialOnly) && !session?.running;
+  // 没有启用要靠插件的模组时，启动不会去装插件，冲突就不碍事。
+  const stuck = launch.conflict && blocked > 0;
+
+  // -- 标题：一句完整的话说现在的状态 --------------------------------------
+  const attention: [string, string] = zh ? ['有件事', '需要你看一下。'] : ['Something needs', 'your attention.'];
+  const headline: [string, string?] = !installationId
+    ? launch.target.busy
+      ? zh ? ['正在找游戏，', '稍等一下。'] : ['Looking for the game.']
+      : zh ? ['先告诉星枢，', '游戏装在哪。'] : ['First, tell XingShu', 'where the game lives.']
+    : launch.busy
+      ? zh ? ['正在启动，', '马上就好。'] : ['Launching,', 'almost there.']
+      : error || stuck
+        ? attention
+        : session?.runtimeVersion
+          ? zh ? ['游戏正在运行，', '星枢已经连上。'] : ['The game is running', 'and XingShu is connected.']
+          : session?.running
+            ? zh ? ['游戏正在运行。'] : ['The game is running.']
+            : launch.action === 'checking' || (!mods.ready && mods.loading)
+              ? zh ? ['正在检查游戏，', '稍等一下。'] : ['Checking the game.']
+              : blocked > 0 && launch.pluginIssue
+                ? zh ? [`有 ${blocked} 个模组`, `${launch.pluginIssue.effect}。`] : [`${blocked} of your mods`, `${launch.pluginIssue.effect}.`]
+                : officialOnly
+                  ? attention
+                  : standing > 0
+                    ? zh ? ['一切就绪，', `${standing} 个模组已经待命。`] : ['All set.', `${counted(standing, 'mod is', 'mods are')} standing by.`]
+                    : zh ? ['一切就绪，', '这次不带模组。'] : ['All set', 'for a vanilla launch.'];
+
+  // -- 等你处理的事：只有真有事才出现，而且能当场办的就当场办 ----------------
+  const todos: Array<Omit<LaunchNote, 'line'>> = [];
+  const updating = zh ? '更新中' : 'Updating';
+  // 游戏开着时文件不能动，等退出以后再点。
+  const running = launch.action === 'running';
+  const quitFirst = zh ? '退出游戏后即可更新。' : 'Quit the game to update.';
+  if (!installationId && !launch.target.busy) {
+    todos.push({
+      key: 'game',
+      title: zh ? '尚未找到游戏' : 'Game not found yet',
+      note: zh ? '星枢需要知道《吉星派对》的安装位置，选择一次后会自动记住。' : 'XingShu needs to know where Astral Party is installed.',
+      action: zh ? '选择游戏位置' : 'Pick the game folder',
+      run: () => launch.setLocationOpen(true),
+    });
+  }
+  if (error) todos.push(error);
+  if (conflict && stuck) todos.push(conflict);
+  if (plugin && (blocked > 0 || officialOnly)) todos.push(plugin);
+  if (launch.uidMismatch) {
+    todos.push({
+      key: 'uid',
+      title: zh ? '游戏与星枢登录的游戏账号不一致' : 'Game and XingShu use different game accounts',
+      note: zh ? '如需查看自己的战绩和云端资料，请切换为同一个游戏账号。' : 'Use the same account to see your stats.',
+      action: zh ? '查看账号' : 'View accounts',
+      run: () => navigate(`/player/accounts?platform=${launch.target.channel}`),
+    });
+  }
+  if (launch.componentUpdate) {
+    const working = mods.installingCore;
+    const now = zh ? '立即更新' : 'Upgrade now';
+    todos.push({
+      key: 'plugin-update',
+      title: zh
+        ? `星枢插件有新版本${launch.availableComponentVersion ? ` ${launch.availableComponentVersion}` : ''}`
+        : `Plugin update${launch.availableComponentVersion ? ` ${launch.availableComponentVersion}` : ''} available`,
+      note: running
+        ? quitFirst
+        : zh
+          ? `当前安装的是 ${launch.installedComponentVersion ?? '旧版'}，更新约需半分钟。${pluginNews(mods.newInPlugin, true)}`
+          : `Installed: ${launch.installedComponentVersion ?? 'older'}. ${pluginNews(mods.newInPlugin, false)}`.trim(),
+      action: working ? updating : now,
+      words: [now, updating],
+      waiting: working,
+      locked: running,
+      run: () => void mods.installCore(),
+    });
+  }
+  // 当场更新，不用先去模组页再找一遍。
+  const updates = mods.mine.filter((item) => item.hasUpdate);
+  if (updates.length > 0) {
+    const names = someNames(updates.map((item) => item.name), zh, 3);
+    const working = updates.some((item) => item.key === mods.pendingKey);
+    const now = updates.length === 1 ? (zh ? '更新' : 'Update') : zh ? '全部更新' : 'Update all';
+    todos.push({
+      key: 'mod-updates',
+      title:
+        updates.length === 1
+          ? zh ? `“${names}”有新版本 ${updates[0].version}` : `“${names}” ${updates[0].version} is out`
+          : zh ? `${updates.length} 个模组有新版本` : `${updates.length} mods have updates`,
+      note: running
+        ? quitFirst
+        : updates.length === 1
+          ? zh ? `当前安装的是 ${updates[0].installedVersion ?? '旧版'}。` : `Installed: ${updates[0].installedVersion ?? 'older'}.`
+          : zh ? `${names}。` : `${names}.`,
+      action: working ? updating : now,
+      words: [now, updating],
+      waiting: working,
+      locked: running,
+      run: () => void mods.updateAll(),
+    });
+  }
+  const unfit = mods.mine.filter((item) => item.adaptation);
+  if (unfit.length > 0) {
+    todos.push({
+      key: 'mod-adapt',
+      title:
+        unfit.length === 1
+          ? zh ? `“${unfit[0].name}”需重新适配` : `“${unfit[0].name}” needs re-adapting`
+          : zh ? `${unfit.length} 个模组需重新适配` : `${unfit.length} mods need re-adapting`,
+      note: unfit.length === 1 ? unfit[0].adaptation ?? '' : zh ? `${someNames(unfit.map((item) => item.name), true, 3)}。` : `${someNames(unfit.map((item) => item.name), false, 3)}.`,
+      action: zh ? '前往模组页' : 'Open Mods',
+      run: () => navigate('/extensions/launcher', { state: { xsPick: unfit[0].key } }),
+    });
+  }
+  if (!isLauncherPreview && update.result?.available && update.result.release) {
+    todos.push({
+      key: 'app-update',
+      title: zh ? `启动器有新版本 ${update.result.release.version}` : `Launcher ${update.result.release.version} is available`,
+      note: zh ? `当前版本 ${update.result.currentVersion}，更新约需一分钟。` : `You are on ${update.result.currentVersion}.`,
+      action: zh ? '更新启动器' : 'Update',
+      run: appUpdateStore.openModal,
+    });
+  }
+
+  // 更新插件、更新模组、检查冲突文件是在左边点的，进度和结果也显示在左边；开关和切换方案的显示在棋盘下面。
+  const here = fromTodos(mods);
+  // 事情多、窗口小的时候，左边的结果会落在看不见的地方，出来时滚过去。
+  const resultRef = useRef<HTMLDivElement>(null);
+  const working = Boolean(mods.progress);
+  useEffect(() => {
+    if (here) resultRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [here, mods.notice, working]);
+
+  const todoTitle = zh
+    ? todos.length === 1 ? '有一件事需要你处理' : todos.length === 2 ? '有两件事需要你处理' : `有 ${todos.length} 件事需要你处理`
+    : todos.length === 1 ? 'One thing needs you' : `${todos.length} things need you`;
+
+  return (
+    <div className="xs-home" ref={home}>
+      <div className="xs-home-main">
+        <h1 className="xs-h1">
+          {headline[0]}
+          {headline[1] && (
+            <>
+              {zh ? <br /> : ' '}
+              {headline[1]}
+            </>
+          )}
+        </h1>
+
+        {todos.length > 0 && (
+          <section aria-label={zh ? '待处理' : 'To do'}>
+            <h2 className="xs-h-section xs-home-section-title">{todoTitle}</h2>
+            <div className="xs-rows">
+              {todos.map((todo) => (
+                <div key={todo.key} className="xs-row xs-home-todo">
+                  <div className="xs-row-main">
+                    <span className="xs-row-title">{todo.title}</span>
+                    <span className="xs-row-note">
+                      <Halves text={todo.note} />
+                    </span>
+                  </div>
+                  <div className="xs-home-todo-acts">
+                    {todo.also && (
+                      <Link className="xs-btn xs-btn--quiet" to={todo.also.to}>
+                        {todo.also.label}
+                      </Link>
+                    )}
+                    <NoteButton note={todo} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        <div className="xs-mods-status xs-home-result" aria-live="polite" ref={resultRef}>
+          {here && <ModsNotices />}
+        </div>
+
+        <section className="xs-home-record" aria-label={zh ? '我的战绩' : 'My record'}>
+          <h2 className="xs-h-section">
+            <Link to="/data" className="xs-board-title xs-home-record-link" title={zh ? '查看完整数据' : 'See all data'}>
+              {zh ? '我的战绩' : 'My record'}
+              <Mark name="go" />
+            </Link>
+          </h2>
+          {career ? <CareerBlock career={career} zh={zh} /> : <CareerEmpty key={account?.uid} reading={reading} onRetry={retry} />}
+          {career?.last && account && <LastMatch match={career.last} uid={String(account.uid)} zh={zh} />}
+        </section>
+      </div>
+
+      <ModBoard />
+    </div>
+  );
+}

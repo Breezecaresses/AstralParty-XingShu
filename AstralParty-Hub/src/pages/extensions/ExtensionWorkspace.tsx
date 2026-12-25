@@ -23,6 +23,9 @@ const TARGETS_CACHE_TTL_MS = 60_000;
 let cachedTargets: GameInstallation[] | null = null;
 let cachedTargetsAt = 0;
 let inFlightTargetsScan: Promise<GameInstallation[]> | null = null;
+// 外壳的启动栏和各个页面各有一份这个钩子，改了渠道或目录要互相通知，免得两边显示不一致。
+const TARGET_SYNC_EVENT = 'xingshu:extension-target';
+const announceTargetChange = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(TARGET_SYNC_EVENT)); };
 
 export function useExtensionTarget() {
   const [channel, setChannelState] = useState(() => localStorage.getItem('extensions.channel') || 'STEAM_CN');
@@ -53,6 +56,7 @@ export function useExtensionTarget() {
         cachedTargetsAt = Date.now();
         setTargets(result);
         setError('');
+        announceTargetChange();
       })
       .catch((e) => setError(message(e)))
       .finally(() => {
@@ -63,21 +67,29 @@ export function useExtensionTarget() {
     return scan;
   }, []);
   useEffect(() => { if (isTauriRuntime()) void refresh(false); }, [refresh]);
+  useEffect(() => {
+    const sync = () => {
+      const nextChannel = localStorage.getItem('extensions.channel') || 'STEAM_CN';
+      setChannelState(nextChannel);
+      setId(localStorage.getItem(`extensions.target.${nextChannel}`) || '');
+      if (cachedTargets) setTargets(cachedTargets);
+    };
+    window.addEventListener(TARGET_SYNC_EVENT, sync);
+    return () => window.removeEventListener(TARGET_SYNC_EVENT, sync);
+  }, []);
   const options = targets.filter(g => g.platform === channel);
   const selected = options.find(g => g.id === id) || options[0];
-  const select = (value: string) => { setId(value); localStorage.setItem(`extensions.target.${channel}`, value); };
-  const setChannel = (value: string) => { setChannelState(value); localStorage.setItem('extensions.channel', value); setId(localStorage.getItem(`extensions.target.${value}`) || ''); setPath(''); setError(''); };
+  const select = (value: string) => { setId(value); localStorage.setItem(`extensions.target.${channel}`, value); announceTargetChange(); };
+  const setChannel = (value: string) => { setChannelState(value); localStorage.setItem('extensions.channel', value); setId(localStorage.getItem(`extensions.target.${value}`) || ''); setPath(''); setError(''); announceTargetChange(); };
   const save = async () => {
     if (!path.trim()) return;
     setBusy(true); setError('');
     try {
       const game = await invoke<GameInstallation>('register_extension_target', { platformId: channel, path: path.trim() });
-      setTargets(old => {
-        const next = [...old.filter(g => g.id !== game.id), game];
-        cachedTargets = next;
-        cachedTargetsAt = Date.now();
-        return next;
-      });
+      const next = [...(cachedTargets ?? targets).filter(g => g.id !== game.id), game];
+      cachedTargets = next;
+      cachedTargetsAt = Date.now();
+      setTargets(next);
       select(game.id); setPath('');
     } catch (e) { setError(message(e)); } finally { setBusy(false); }
   };

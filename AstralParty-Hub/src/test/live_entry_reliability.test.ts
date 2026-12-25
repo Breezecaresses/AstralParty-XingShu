@@ -360,15 +360,14 @@ async function runSuite() {
   console.log('\n--- Part 4: Static Source Code Audit ---');
 
   const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
-  const spectatorPagePath = path.join(sourceRoot, 'pages/spectator/SpectatorPage.tsx');
-  const spectatorSelectorPath = path.join(sourceRoot, 'pages/spectator/components/SpectatorAccountSelector.tsx');
+  const spectatorPagePath = path.join(sourceRoot, 'xs/launcher/tools/spectator/SpectatorPage.tsx');
   const useSpectatorStatePath = path.join(sourceRoot, 'pages/spectator/useSpectatorState.ts');
   const tauriApiPath = path.join(sourceRoot, 'shared/api/tauri.ts');
 
-  await runAsyncTest('Static 0: SpectatorPage wires isGameRunning and launchGame to selector', () => {
+  await runAsyncTest('Static 0: SpectatorPage wires isGameRunning and the bound spectator launch', () => {
     const pageCode = fs.readFileSync(spectatorPagePath, 'utf-8');
-    assert(pageCode.includes('isGameRunning={isGameRunning}'), 'SpectatorPage wires isGameRunning');
-    assert(pageCode.includes('onLaunchGame={launchGame}'), 'SpectatorPage wires launchGame');
+    assert(pageCode.includes('isGameRunning,'), 'SpectatorPage reads isGameRunning from the spectator state');
+    assert(pageCode.includes('await launchSpectatorClient()'), 'SpectatorPage starts the bound spectator platform, not the main one');
   });
 
   await runAsyncTest('Static 1: useSpectatorState imports and polls checkGameProcessStatus', () => {
@@ -386,11 +385,11 @@ async function runSuite() {
     assert(code.includes('sessionStorage.setItem'), 'Writes to sessionStorage in setAccountMode');
   });
 
-  await runAsyncTest('Static 3: SpectatorAccountSelector renders 游戏已运行 when game running', () => {
-    const code = fs.readFileSync(spectatorSelectorPath, 'utf-8');
-    assert(code.includes('游戏已运行'), 'Includes 游戏已运行 text');
-    assert(code.includes('Game Running'), 'Includes Game Running text');
-    assert(code.includes('disabled'), 'Launch button has disabled attribute when running');
+  await runAsyncTest('Static 3: SpectatorPage offers no launch once the spectator game is running', () => {
+    const code = fs.readFileSync(spectatorPagePath, 'utf-8');
+    assert(code.includes('const altAction = spectatorSession ? null'), 'Launch button is gone once the spectator game is connected');
+    assert(code.includes('disabled={launching || isGameRunning}'), 'Launch button is disabled while launching or already running');
+    assert(code.includes('alreadyRunning'), 'Tells the user when the spectator game was already running');
   });
 
   await runAsyncTest('Static 4: tauri.ts exports checkGameProcessStatus and launchGameUri', () => {

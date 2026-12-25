@@ -1,0 +1,414 @@
+import { useCallback, useEffect, useState } from 'react';
+import fontLicense from '@fontsource-variable/noto-serif-sc/LICENSE?raw';
+import { invoke } from '@tauri-apps/api/core';
+import { useTranslation } from '../../i18n';
+import { broadcastLauncherBgImage, useLauncherAppearance, useLauncherTheme } from '../../pages/launcher/launcherTheme';
+import { useCloseBehavior, type CloseBehaviorMode } from '../../shared/closeBehavior';
+import { PROJECT_SOURCE, PROJECT_SOURCE_LABEL } from '../../shared/projectSource';
+import { isLauncherPreview, isTauriRuntime, openExternalUrl } from '../../shared/runtime';
+import { useScheme, type SchemePreference } from '../scheme';
+import { Choice, Range, SettingRow, Swap, SwitchRow, formatBytes } from './controls';
+import { counted } from './counted';
+import { errorText } from './errorText';
+import { useLaunch } from './launchController';
+import { UpdateSettings } from './UpdateSettings';
+import './settings.css';
+
+/**
+ * 设置：只放“星枢启动器自己”的事——长什么样、关窗口时怎么办、怎么更新、游戏在哪、占了多少空间。
+ * 改游戏里的样子去“游戏外观”，查问题去“检查问题”。
+ *
+ * 窗口够宽时分两栏，一眼看全；每一行都是左边说是什么，右边是控件，控件右边对齐成一条线。
+ */
+export function SettingsPage() {
+  const { zh } = useLaunch();
+  return (
+    <div className="xs-page">
+      <div className="xs-setp xs-setlist">
+        <h1 className="xs-h-page">{zh ? '设置' : 'Settings'}</h1>
+        <div className="xs-setp-cols">
+          <div className="xs-setp-col">
+            <WindowSection zh={zh} />
+            <GameSection zh={zh} />
+          </div>
+          <div className="xs-setp-col">
+            {!isLauncherPreview && <UpdateSettings zh={zh} />}
+            <AboutSection zh={zh} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* -- 界面与窗口 -------------------------------------------------------------- */
+
+function WindowSection({ zh }: { zh: boolean }) {
+  const { locale, setLocale } = useTranslation();
+  const { preference, setPreference } = useScheme();
+  const { startupAnimEnabled, setStartupAnimEnabled, replayStartup } = useLauncherTheme();
+  const [mode, setMode] = useCloseBehavior();
+  const desktop = isTauriRuntime();
+  const closing: Record<CloseBehaviorMode, [string, string]> = {
+    ask: ['每次关闭时都会询问。', 'XingShu asks each time.'],
+    minimize_to_tray: ['联机和观战不会中断。', 'Rooms and spectating keep running.'],
+    quit: ['联机和观战也会停止。', 'Rooms and spectating stop too.'],
+  };
+  return (
+    <section aria-labelledby="xs-set-look">
+      <h2 className="xs-h-section xs-page-section" id="xs-set-look">
+        {zh ? '界面与窗口' : 'Look and window'}
+      </h2>
+      <div className="xs-rows">
+        <SettingRow title={zh ? '配色' : 'Colours'} note={zh ? '跟随系统时，与电脑的深浅色一致。' : 'Follow system matches Windows.'}>
+          <Choice<SchemePreference>
+            label={zh ? '配色' : 'Colours'}
+            value={preference}
+            onChange={setPreference}
+            options={[
+              ['system', zh ? '跟随系统' : 'Follow system'],
+              ['light', zh ? '浅色' : 'Light'],
+              ['dark', zh ? '夜间' : 'Night'],
+            ]}
+          />
+        </SettingRow>
+        <BackgroundRow zh={zh} />
+        <SwitchRow
+          title={zh ? '开屏动画' : 'Startup animation'}
+          note={
+            <>
+              <span className="xs-setp-lead">{zh ? '打开星枢时播放，系统设为减少动画时跳过。' : 'Skipped when the system asks for reduced motion.'}</span>
+              {desktop && (
+                <button type="button" className="xs-link xs-inline-link" onClick={replayStartup}>
+                  {zh ? '立即播放' : 'Play it now'}
+                </button>
+              )}
+            </>
+          }
+          checked={startupAnimEnabled}
+          onChange={setStartupAnimEnabled}
+        />
+        <SettingRow title={zh ? '界面语言' : 'Language'}>
+          <Choice
+            label={zh ? '界面语言' : 'Language'}
+            value={locale === 'zh-CN' ? 'zh-CN' : 'en-US'}
+            onChange={(next) => setLocale(next)}
+            options={[
+              ['zh-CN', '简体中文'],
+              ['en-US', 'English'],
+            ]}
+          />
+        </SettingRow>
+        <SettingRow
+          title={zh ? '点击右上角关闭时' : 'When you close the window'}
+          note={
+            <>
+              <span className="xs-setp-lead">{closing[mode][zh ? 0 : 1]}</span>
+              {desktop && (
+                <button
+                  type="button"
+                  className="xs-link xs-inline-link"
+                  title={zh ? '点击右下角的托盘图标可返回，右键可退出。' : 'Click the tray icon to come back, right-click it to quit.'}
+                  onClick={() => void invoke('hide_main_to_tray').catch(() => {})}
+                >
+                  {zh ? '立即收进托盘' : 'Send to tray now'}
+                </button>
+              )}
+            </>
+          }
+        >
+          <Choice<CloseBehaviorMode>
+            label={zh ? '点击右上角关闭时' : 'When you close the window'}
+            value={mode}
+            onChange={setMode}
+            options={[
+              ['ask', zh ? '每次询问' : 'Ask me'],
+              ['minimize_to_tray', zh ? '收进托盘' : 'Keep in tray'],
+              ['quit', zh ? '直接退出' : 'Quit'],
+            ]}
+          />
+        </SettingRow>
+      </div>
+    </section>
+  );
+}
+
+/** 背景图：设了以后，图片、换图、移除都在这一行，下面跟着两条滑块，拖动时整个界面当场变。 */
+function BackgroundRow({ zh }: { zh: boolean }) {
+  const appearance = useLauncherAppearance();
+  const desktop = isTauriRuntime();
+  const [working, setWorking] = useState<'pick' | 'clear' | null>(null);
+  const [failed, setFailed] = useState('');
+  const off = !desktop || Boolean(working);
+  const name = appearance.fileName || (zh ? '自己的图片' : 'Your image');
+
+  const act = async (what: 'pick' | 'clear', job: () => Promise<void>) => {
+    if (off) return;
+    setWorking(what);
+    setFailed('');
+    try {
+      await job();
+    } catch (issue) {
+      setFailed(errorText(issue, zh));
+    } finally {
+      setWorking(null);
+    }
+  };
+  const pick = () =>
+    act('pick', async () => {
+      const paths = await invoke<string[]>('customize_pick_files', {
+        title: zh ? '选择星枢的背景图' : 'Pick a background image for XingShu',
+        filter: `${zh ? '图片文件' : 'Images'} (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp`,
+        multi: false,
+      });
+      if (!paths?.length) return;
+      const info = await invoke<{ hasImage: boolean; fileName: string | null; dataUrl: string | null }>('customize_save_launcher_bg', {
+        sourcePath: paths[0],
+      });
+      broadcastLauncherBgImage(info.dataUrl, info.fileName);
+    });
+  const clear = () =>
+    act('clear', async () => {
+      await invoke('customize_clear_launcher_bg');
+      broadcastLauncherBgImage(null, null);
+    });
+
+  return (
+    <div data-update-busy={working ? 'true' : undefined}>
+      <SettingRow
+        title={zh ? '背景图' : 'Background image'}
+        note={
+          failed ? (
+            <span className="xs-setp-bad" role="alert">
+              {failed}
+            </span>
+          ) : appearance.imageUrl ? (
+            <span className="xs-setp-cut" title={name}>
+              {name}
+            </span>
+          ) : zh ? (
+            '在界面底层显示一张自己的图片，不影响游戏。'
+          ) : (
+            'Shown under the interface, not in the game.'
+          )
+        }
+      >
+        {appearance.imageUrl && (
+          <>
+            <img className="xs-setp-thumb" src={appearance.imageUrl} alt="" />
+            <button type="button" className="xs-btn xs-btn--quiet xs-btn--sm" aria-disabled={off || undefined} aria-busy={working === 'clear' || undefined} onClick={() => void clear()}>
+              {zh ? '移除' : 'Remove'}
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="xs-btn xs-btn--outline xs-btn--sm"
+          aria-disabled={off || undefined}
+          aria-busy={working === 'pick' || undefined}
+          title={desktop ? undefined : zh ? '仅在桌面版星枢中可用。' : 'Available in the desktop app only.'}
+          onClick={() => void pick()}
+        >
+          {appearance.imageUrl ? (zh ? '更换图片' : 'Change') : zh ? '选择图片' : 'Pick an image'}
+        </button>
+      </SettingRow>
+      {appearance.imageUrl && (
+        <div className="xs-setp-sub">
+          <SettingRow title={zh ? '模糊程度' : 'Blur'}>
+            <Range label={zh ? '背景图的模糊程度' : 'Background blur'} value={appearance.blur} min={0} max={100} unit="" live onCommit={appearance.setBlur} />
+          </SettingRow>
+          <SettingRow title={zh ? '淡化程度' : 'Fade'}>
+            <Range label={zh ? '背景图的淡化程度' : 'Background fade'} value={appearance.opacity} min={40} max={100} live onCommit={appearance.setOpacity} />
+          </SettingRow>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* -- 游戏与存储 -------------------------------------------------------------- */
+
+function GameSection({ zh }: { zh: boolean }) {
+  const launch = useLaunch();
+  const path = launch.target.selected?.install_path;
+  const reading = !path && launch.target.busy;
+  const where = path ? (zh ? `${launch.channelShort}，${path}` : `${launch.channelShort}, ${path}`) : '';
+  return (
+    <section aria-labelledby="xs-set-game">
+      <h2 className="xs-h-section xs-page-section" id="xs-set-game">
+        {zh ? '游戏与存储' : 'Game and storage'}
+      </h2>
+      <div className="xs-rows">
+        <SettingRow
+          title={path || reading ? (zh ? '游戏位置' : 'Game folder') : zh ? '尚未选择游戏位置' : 'XingShu does not know where the game is yet'}
+          note={
+            path ? (
+              <span className="xs-setp-cut" title={where}>
+                {where}
+              </span>
+            ) : reading ? (
+              zh ? '正在读取…' : 'Reading…'
+            ) : zh ? (
+              '选择后才能安装模组和启动游戏。'
+            ) : (
+              'Mods and launching need this first.'
+            )
+          }
+        >
+          <button
+            type="button"
+            className="xs-btn xs-btn--outline xs-btn--sm"
+            aria-label={path ? (zh ? '更改渠道或游戏位置' : 'Change edition or folder') : undefined}
+            onClick={() => launch.setLocationOpen(true)}
+          >
+            {path || reading ? (zh ? '更改' : 'Change') : zh ? '选择游戏位置' : 'Pick the game folder'}
+          </button>
+        </SettingRow>
+        <CacheRow zh={zh} />
+      </div>
+    </section>
+  );
+}
+
+type CacheCategory = { key: string; label: string; bytes: number; files: number };
+type CacheSummary = { totalBytes: number; totalFiles: number; categories: CacheCategory[] };
+type CacheCleanupResult = {
+  freedBytes: number;
+  removedFiles: number;
+  skippedLockedFiles: number;
+  remainingBytes: number;
+  remainingFiles: number;
+  categories: CacheCategory[];
+};
+
+function CacheRow({ zh }: { zh: boolean }) {
+  const desktop = isTauriRuntime();
+  const [summary, setSummary] = useState<CacheSummary | null>(null);
+  const [unread, setUnread] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState('');
+  const [failed, setFailed] = useState('');
+
+  const measure = useCallback(() => {
+    if (!desktop) return;
+    setUnread(false);
+    invoke<CacheSummary>('get_hub_cache_summary')
+      .then((value) => (value ? setSummary(value) : setUnread(true)))
+      .catch(() => setUnread(true));
+  }, [desktop]);
+  useEffect(measure, [measure]);
+
+  const empty = summary?.totalBytes === 0;
+  // 没读到大小时，旁边也还没写出会一并清除什么，先不让点。
+  const off = busy || !desktop || !summary || empty;
+  const clear = async () => {
+    if (off) return;
+    setBusy(true);
+    setDone('');
+    setFailed('');
+    try {
+      const res = await invoke<CacheCleanupResult>('clear_hub_caches');
+      setSummary({ totalBytes: res.remainingBytes, totalFiles: res.remainingFiles, categories: res.categories });
+      setUnread(false);
+      const left = res.skippedLockedFiles;
+      setDone(
+        zh
+          ? `已释放 ${formatBytes(res.freedBytes)}${left > 0 ? `，${left} 个正在使用的文件未清理` : `，清理了 ${res.removedFiles} 个文件`}。`
+          : `Freed ${formatBytes(res.freedBytes)}${left > 0 ? `; ${counted(left, 'file in use was', 'files in use were')} left alone` : ` from ${counted(res.removedFiles, 'file')}`}.`,
+      );
+    } catch (issue) {
+      setFailed(errorText(issue, zh));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const parts = summary?.categories.filter((cat) => cat.bytes > 0).map((cat) => `${cat.label} ${formatBytes(cat.bytes)}`) ?? [];
+  const words = zh ? ['清理缓存', '正在清理…'] : ['Clear cache', 'Clearing…'];
+
+  return (
+    // 更新的自动重启会等这一步做完，靠的就是这个标记。
+    <div data-update-busy={busy}>
+      <SettingRow
+        title={
+          <span title={parts.join(zh ? '，' : ', ') || undefined}>
+            {summary
+              ? zh ? `缓存占用 ${formatBytes(summary.totalBytes)}` : `Cache uses ${formatBytes(summary.totalBytes)}`
+              : zh ? '缓存' : 'Cache'}
+          </span>
+        }
+        note={
+          failed ? (
+            <span className="xs-setp-bad" role="alert">
+              {failed}
+            </span>
+          ) : done ? (
+            <span role="status">{done}</span>
+          ) : unread ? (
+            <>
+              <span className="xs-setp-lead">{zh ? '未能读取缓存大小。' : 'Could not measure the cache.'}</span>
+              <button type="button" className="xs-link xs-inline-link" onClick={measure}>
+                {zh ? '重试' : 'Try again'}
+              </button>
+            </>
+          ) : desktop && !summary ? (
+            zh ? '正在计算缓存大小…' : 'Measuring the cache…'
+          ) : zh ? (
+            // 后端现在把界面自己存的东西也当缓存一起清了，要写出来。后端改成只清缓存以后，这句再改回去。
+            '包括预览图和安装包。模组方案、回放记录和部分设置也会一并清除，登录状态和已安装的模组不受影响。'
+          ) : (
+            'Previews and packages. Mod presets, replay history and some settings are cleared as well; sign-ins and installed mods stay.'
+          )
+        }
+      >
+        <button
+          type="button"
+          className="xs-btn xs-btn--outline xs-btn--sm"
+          aria-disabled={off || undefined}
+          aria-busy={busy || undefined}
+          title={!desktop ? (zh ? '仅在桌面版星枢中可用。' : 'Available in the desktop app only.') : empty ? (zh ? '没有可清理的缓存。' : 'There is nothing to clear.') : undefined}
+          onClick={() => void clear()}
+        >
+          <Swap words={words} now={busy ? words[1] : words[0]} />
+        </button>
+      </SettingRow>
+    </div>
+  );
+}
+
+/* -- 关于 -------------------------------------------------------------------- */
+
+function AboutSection({ zh }: { zh: boolean }) {
+  return (
+    <section aria-labelledby="xs-set-about">
+      <h2 className="xs-h-section xs-page-section" id="xs-set-about">
+        {zh ? '关于星枢' : 'About XingShu'}
+      </h2>
+      <div className="xs-rows">
+        <SettingRow
+          title={zh ? '源代码公开' : 'The source is open'}
+          note={zh ? `${PROJECT_SOURCE_LABEL}，许可见仓库中的 LICENSE。` : `${PROJECT_SOURCE_LABEL}; see LICENSE there.`}
+        >
+          <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={() => void openExternalUrl(PROJECT_SOURCE)}>
+            {zh ? '在浏览器打开' : 'Open in browser'}
+          </button>
+        </SettingRow>
+        <p className="xs-setp-line">
+          {zh
+            ? '角色、卡面和游戏配置素材来自《吉星派对》，相关权利归原权利人所有。'
+            : 'Characters, card art and game data come from Astral Party and belong to their respective owners.'}
+        </p>
+        <div className="xs-setp-more">
+          <p className="xs-setp-line">
+            {zh ? '标题使用思源宋体（Noto Serif SC），按 SIL Open Font License 1.1 授权。' : 'Headings use Noto Serif SC, licensed under the SIL Open Font License 1.1.'}
+          </p>
+          {/* 字体随程序一起分发，许可要求全文也要随程序带着、让人看得到。 */}
+          <details className="xs-fold">
+            <summary>{zh ? '查看字体许可全文' : 'Read the font license'}</summary>
+            <pre className="xs-notes-code xs-setp-license">{fontLicense}</pre>
+          </details>
+        </div>
+      </div>
+    </section>
+  );
+}

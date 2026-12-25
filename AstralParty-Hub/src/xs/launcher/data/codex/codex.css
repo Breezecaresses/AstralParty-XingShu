@@ -1,0 +1,941 @@
+/* 图鉴：角色、卡牌、筹码、地图与场地。只用 tokens.css 里的变量。
+   xs-art          游戏里的一张图（背包、回放也用）
+   xs-codex        四本共用的页头和筛选条
+   xs-codex-grid   一面图片格子，xs-codex-cell 是其中一格
+   xs-codex-rows   一行一条的清单，xs-codex-row 是其中一条
+   xs-codex-side   右边的详情
+   xs-codex-one    一个角色的页面 */
+
+/* -- 游戏里的图 ---------------------------------------------------------------- */
+.xs-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.xs-art--missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--xs-tile-fg);
+  font-family: var(--xs-font-serif);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.xs-art-host {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.xs-codex-icon {
+  display: block;
+  flex: 0 0 auto;
+  overflow: hidden;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-tile);
+}
+
+/* 场地效果的图标是白色的线条，要深色的底才看得见。 */
+.xs-codex-icon--night {
+  background: var(--xs-raised);
+}
+
+.xs-codex-icon--night > .xs-art--missing {
+  color: var(--xs-on-raised);
+}
+
+/* -- 页头 ---------------------------------------------------------------------- */
+.xs-codex {
+  /* 筛选条有多高，右边的详情就从多低的地方停住。 */
+  --xs-codex-bar: 60px;
+  display: block;
+}
+
+/* 从另一本过来：页头留在原地，只有下面的内容换掉。 */
+.xs-shell-content > .xs-codex[data-sibling] {
+  animation: none;
+}
+
+.xs-codex[data-sibling] > .xs-codex-body {
+  animation: xs-page-enter var(--xs-slow) var(--xs-ease);
+}
+
+.xs-codex-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 44px;
+}
+
+/* 标题不折行，让位置的是右边那一块：标题折成两行，下面的图鉴切换就和另外三本不在同一个高度了。 */
+.xs-codex-title > h1 {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+
+.xs-codex-books {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+/* 换一本是换页面，所以和顶栏的导航一个样子（.xs-nav-item）；下面带框的，是在这一本里筛选。
+   第一本的名字和标题左边对齐，它的方点落在页边的空白里。 */
+.xs-codex-nav {
+  display: flex;
+  margin-left: -26px;
+}
+
+@media (max-width: 1000px) {
+  .xs-codex-nav {
+    margin-left: -20px;
+  }
+}
+
+/* 边打字边变的数字占固定的宽度，后面的几项不会跟着左右晃。 */
+.xs-codex .xs-seg-hint {
+  min-width: 2ch;
+}
+
+.xs-codex-mods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.xs-codex-bar {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px -8px 0;
+  padding: 8px;
+  background: var(--xs-bg);
+}
+
+/* 位置不够时变窄的是搜索框。筛选折成两行的话，打第一个字、数字一冒出来，整页就往下掉一截。 */
+.xs-codex-bar > :is(.xs-seg, .xs-select) {
+  flex: none;
+}
+
+.xs-codex-bar > .xs-search {
+  flex: 0 1 260px;
+  min-width: 160px;
+  margin-left: auto;
+}
+
+.xs-codex-count {
+  flex: 0 0 auto;
+  min-width: 44px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  text-align: right;
+}
+
+/* 背景换成玩家自己的图以后，这一条的底色看得出来，像一张纸条，就给它圆角。
+   照样停在顶上：滚下去以后还要接着搜，搜索框得一直够得着。 */
+.xs-shell.has-bg .xs-codex-bar {
+  border-radius: var(--xs-r-btn-lg);
+}
+
+.xs-codex-sync {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-right: -12px;
+}
+
+.xs-codex-sync > p {
+  display: grid;
+  justify-items: end;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  text-align: right;
+}
+
+/* 只有字、没有按钮时，字和页面右边对齐。 */
+.xs-codex-sync:not(:has(> .xs-btn)) {
+  margin-right: 0;
+}
+
+.xs-codex-sync .xs-link {
+  margin-left: 8px;
+}
+
+/* 会换字的“刷新”：下划线要再写一遍才传得进去。这几行靠右排，只留现在这几个字的宽度，才和页面右边对齐。 */
+.xs-codex-sync .xs-inline-link > .xs-swap {
+  text-decoration: inherit;
+}
+
+.xs-codex-sync .xs-inline-link > .xs-swap > span:not([data-on]) {
+  display: none;
+}
+
+/* 窄窗口里放不下整句，换成短的。折成两行的话，这一本换书的那一排就比另外三本低一截。 */
+.xs-codex-sync-short {
+  display: none;
+}
+
+@media (max-width: 1000px) {
+  .xs-codex-sync-long {
+    display: none;
+  }
+
+  .xs-codex-sync-short {
+    display: inline;
+  }
+}
+
+/* 同步会怎样，点之前要看得到，但不用一直写着：指到按钮上时，换到上次同步时间的位置上。 */
+.xs-codex-sync > p[data-brief] {
+  align-items: center;
+}
+
+.xs-codex-sync > p[data-brief] > span {
+  grid-area: 1 / 1;
+  transition: opacity var(--xs-fast) ease;
+}
+
+.xs-codex-sync > p[data-brief] > span:last-child,
+.xs-codex-sync:has(> .xs-btn:is(:hover, :focus-visible)) > p[data-brief] > span:first-child {
+  opacity: 0;
+}
+
+.xs-codex-sync:has(> .xs-btn:is(:hover, :focus-visible)) > p[data-brief] > span:last-child {
+  opacity: 1;
+}
+
+.xs-codex-sync > p[data-brief] > span:last-child {
+  pointer-events: none;
+}
+
+/* -- 左右两栏 ------------------------------------------------------------------ */
+.xs-codex-body {
+  display: flex;
+  align-items: flex-start;
+  padding-top: 6px;
+}
+
+.xs-codex-body > .xs-page-main {
+  gap: 0;
+}
+
+.xs-codex mark,
+.xs-codex-one mark {
+  border-radius: 3px;
+  background: var(--xs-tag-bg);
+  color: var(--xs-tag-fg);
+}
+
+.xs-codex-lead {
+  margin-bottom: 8px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-codex-foot {
+  padding-top: 20px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-codex-nothing {
+  padding-top: 20px;
+  color: var(--xs-text-2);
+}
+
+.xs-codex-unknown {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 640px;
+  padding-top: 24px;
+}
+
+/* 多半一眨眼就读完了，过一会儿还没好才说“正在读取”。 */
+.xs-codex-unknown[data-wait] {
+  animation: xs-fade-in var(--xs-fast) ease 240ms backwards;
+}
+
+/* 名字对上的在上面，说明里提到的另起一段。 */
+.xs-codex-group {
+  padding-top: 20px;
+}
+
+.xs-codex-group > h2,
+.xs-codex-column > h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  border-bottom: 1.5px solid var(--xs-text);
+  font-family: var(--xs-font-serif);
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.xs-codex-group > h2 > span,
+.xs-codex-column > h2 > span {
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xs-codex-group > ul {
+  padding-top: 8px;
+}
+
+/* -- 图片格子 ------------------------------------------------------------------ */
+
+/* 每一格四周有 8px 是悬停和选中时的底色，整面往外让 8px，图片才和标题左对齐。 */
+.xs-codex-grid {
+  --cell: 132px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--cell), 1fr));
+  gap: 4px 0;
+  margin: 0 -8px;
+}
+
+.xs-codex-grid--tall {
+  --cell: 156px;
+}
+
+.xs-codex-grid--map {
+  --cell: 184px;
+}
+
+.xs-codex-grid--small {
+  --cell: 88px;
+}
+
+.xs-codex-grid--emotes {
+  --cell: 112px;
+}
+
+.xs-codex-cell,
+.xs-codex-still {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 8px;
+}
+
+.xs-codex-cell {
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  text-align: left;
+  scroll-margin: calc(var(--xs-codex-bar, 0px) + 6px) 0 12px;
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-codex-cell:hover {
+  background: var(--xs-hover);
+}
+
+.xs-codex-cell:active {
+  background: var(--xs-press);
+}
+
+.xs-codex-cell:focus-visible,
+.xs-codex-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.xs-codex-thumb {
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 1 / 1;
+  margin-bottom: 7px;
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-tile);
+}
+
+.xs-codex-thumb--tall {
+  aspect-ratio: 4 / 5;
+}
+
+.xs-codex-thumb--map {
+  aspect-ratio: 5 / 4;
+}
+
+/* 立绘是全身的，格子里只留上半身，脸才看得清。 */
+.xs-codex-thumb--tall .xs-art {
+  object-fit: cover;
+  object-position: top center;
+}
+
+.xs-codex-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-codex-note {
+  overflow: hidden;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-codex-grid--small .xs-codex-name,
+.xs-codex-grid--small .xs-codex-note {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xs-codex-cell[data-off] img {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.xs-codex-cell[data-off] > .xs-codex-name {
+  color: var(--xs-text-3);
+}
+
+.xs-codex-cell[aria-pressed='true'] {
+  background: var(--xs-tile);
+}
+
+.xs-codex-cell[aria-pressed='true'] > .xs-codex-thumb {
+  outline: 3px solid var(--xs-pink);
+}
+
+.xs-codex-cell[aria-pressed='true'] > .xs-codex-name {
+  color: var(--xs-pink-text);
+  font-weight: 700;
+}
+
+/* -- 一行一条 ------------------------------------------------------------------ */
+.xs-codex-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 312px), 1fr));
+  gap: 0 28px;
+}
+
+.xs-codex-rows > li {
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-codex-row {
+  position: relative;
+  z-index: 0;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-content: start;
+  gap: 2px 14px;
+  width: 100%;
+  height: 100%;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  scroll-margin: calc(var(--xs-codex-bar, 0px) + 6px) 0 12px;
+}
+
+/* 底色比文字宽一圈，画在后面，图标和上面的标题仍然左对齐。 */
+.xs-codex-row:is(a, button)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 -10px;
+  border-radius: var(--xs-r-btn);
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-codex-row:is(a, button):hover::before {
+  background: var(--xs-hover);
+}
+
+.xs-codex-row:is(a, button):active::before {
+  background: var(--xs-press);
+}
+
+.xs-codex-row:is(a, button)[aria-pressed='true']::before {
+  background: var(--xs-tile);
+}
+
+.xs-codex-row > .xs-codex-icon {
+  grid-row: 1 / 3;
+}
+
+.xs-codex-row[aria-pressed='true'] > .xs-codex-icon {
+  outline: 3px solid var(--xs-pink);
+}
+
+.xs-codex-row-name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xs-codex-row[aria-pressed='true'] > .xs-codex-row-name > span {
+  color: var(--xs-pink-text);
+}
+
+.xs-codex-row-name > small {
+  flex: 0 0 auto;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xs-codex-row-say {
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* -- 玩法规则 ------------------------------------------------------------------ */
+.xs-codex-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  align-items: start;
+  gap: 28px 40px;
+}
+
+/* 从地图那边点某一种玩法过来，滚到它这里：和格子一样，避开上面固定的那一条。 */
+.xs-codex-modes > section {
+  scroll-margin: calc(var(--xs-codex-bar, 0px) + 6px) 0 12px;
+}
+
+.xs-codex-modes > section > h2 > span {
+  color: inherit;
+  font: inherit;
+}
+
+/* 一屏里有好几种，刚点的那一种名字是粉色，和清单里选中的那一条一样。 */
+.xs-codex-modes > section > h2:focus > span {
+  color: var(--xs-pink-text);
+}
+
+.xs-codex-modes .xs-codex-stack {
+  padding: 10px 0 8px;
+}
+
+.xs-codex-modes .xs-codex-grid {
+  --cell: 104px;
+}
+
+/* -- 文字 ---------------------------------------------------------------------- */
+.xs-codex-text {
+  max-width: 860px;
+  font-size: 15px;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.xs-codex-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.xs-codex-fact {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+.xs-codex-fact > span {
+  color: var(--xs-text-3);
+}
+
+/* -- 右边的详情 ---------------------------------------------------------------- */
+
+/* 停在筛选条下面，自己太长时单独滚。两边各宽出 12px：左边放得下选中那一格的框，
+   右边的滚动条画在页面的空白里，出不出现，里面的宽度都一样。 */
+.xs-page--pick > .xs-codex-side {
+  top: var(--xs-codex-bar);
+  flex-basis: calc(clamp(264px, 26vw, 400px) + 24px);
+  max-width: none;
+  max-height: calc(100vh - var(--xs-topbar-h) - var(--xs-codex-bar));
+  margin: 0 -12px;
+  padding: 8px 0 24px 12px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.xs-codex-side > * {
+  flex: 0 0 auto;
+}
+
+.xs-codex-side > section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.xs-codex-side .xs-codex-rows > li:first-child {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-codex-figure {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--xs-r-card);
+  background: var(--xs-tile);
+}
+
+.xs-codex-figure--card {
+  aspect-ratio: 1 / 1;
+}
+
+.xs-codex-figure > video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.xs-codex-face {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.xs-codex-named {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.xs-codex-named > .xs-chip-row {
+  flex: 1 0 100%;
+  margin-top: 8px;
+}
+
+/* 窗口矮的时候，大图缩小，名字放到它右边：查一张卡是为了看效果，效果不用滚就要看得到。 */
+@media (max-height: 740px) {
+  .xs-codex-face {
+    display: grid;
+    grid-template-columns: 128px minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .xs-codex-face .xs-figure-line {
+    font-size: 20px;
+  }
+}
+
+/* 筹码的图标小，和名字并排。 */
+.xs-codex-chip {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-content: center;
+  gap: 4px 16px;
+}
+
+.xs-codex-chip > .xs-codex-figure {
+  grid-row: 1 / 3;
+  aspect-ratio: 1 / 1;
+  border-radius: 16px;
+}
+
+.xs-codex-chip > h2 {
+  align-self: end;
+  font-size: 22px;
+}
+
+.xs-codex-chip > .xs-chip-row {
+  align-self: start;
+}
+
+/* 地图上面是场景，下面是棋盘。 */
+.xs-codex-scene {
+  aspect-ratio: 80 / 22;
+}
+
+.xs-codex-scene .xs-art {
+  object-fit: cover;
+}
+
+.xs-codex-board {
+  height: clamp(140px, 100vh - 620px, 260px);
+  padding: 8px;
+}
+
+.xs-codex-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.xs-codex-links > li > :is(a, button) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 14px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-btn);
+  background: none;
+  font-size: 13px;
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-codex-links > li > :is(a, button)::after {
+  content: '';
+  position: absolute;
+  inset: -5.5px -4px;
+}
+
+.xs-codex-links > li > :is(a, button):hover {
+  background: var(--xs-hover);
+}
+
+.xs-codex-links > li > :is(a, button):active {
+  background: var(--xs-press);
+}
+
+.xs-codex-number {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* -- 一个角色 ------------------------------------------------------------------ */
+.xs-codex-one {
+  --xs-codex-bar: 20px;
+}
+
+.xs-codex-one > .xs-page-main {
+  gap: 20px;
+}
+
+.xs-page--pick.xs-codex-one > .xs-codex-side {
+  padding-top: 0;
+}
+
+.xs-codex-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 24px;
+  margin-top: 6px;
+}
+
+.xs-codex-stats > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.xs-codex-stats dt,
+.xs-codex-stats dd {
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-codex-stats b {
+  color: var(--xs-text);
+  font-family: var(--xs-font-serif);
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.xs-codex-stats + .xs-note {
+  margin-top: 14px;
+}
+
+/* 宽窗口两栏并排，窄了上下排。只有一栏时用不着给另一栏留位置。 */
+.xs-codex-pair {
+  display: grid;
+  gap: 28px;
+}
+
+.xs-codex-pair > :only-child {
+  grid-column: 1 / -1;
+  max-width: 640px;
+}
+
+@media (min-width: 1100px) {
+  .xs-codex-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 0 32px;
+  }
+
+  /* 两边同一个技能对齐在同一行，哪里不同一眼看得出。 */
+  .xs-codex-pair--rows > section {
+    display: grid;
+    grid-row: span var(--rows);
+    grid-template-rows: subgrid;
+  }
+}
+
+.xs-codex-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 0;
+}
+
+.xs-codex-entry + .xs-codex-entry {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-codex-entry > h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.xs-codex-levels {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.xs-codex-levels tr {
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-codex-levels th,
+.xs-codex-levels td {
+  padding: 9px 12px 9px 0;
+  font-size: 15px;
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.xs-codex-levels th {
+  width: 4.6em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.xs-codex-levels td:nth-child(3) {
+  padding-right: 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.xs-codex-levels tr[data-reached] th > span::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 9px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: 3px;
+}
+
+.xs-codex-levels tr[data-reached='true'] th > span::before {
+  border-color: var(--xs-text);
+  background: var(--xs-text);
+}
+
+.xs-codex-levels tr[data-reached='false'] {
+  color: var(--xs-text-3);
+}
+
+/* 立绘连同下面的按钮、皮肤名字正好放进一屏，窗口矮的时候也不用滚。 */
+.xs-codex-figure--tall {
+  aspect-ratio: 2 / 3;
+  max-height: calc(100vh - 252px);
+}
+
+.xs-codex-beside {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.xs-codex-beside > .xs-btn {
+  padding: 0 14px;
+}
+
+.xs-codex-beside > .xs-btn:first-child {
+  justify-content: flex-start;
+}
+
+.xs-codex-beside > .xs-btn:last-child {
+  justify-content: flex-end;
+}
+
+.xs-codex-beside > .xs-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xs-codex-skin {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+}
+
+.xs-codex-skin > span {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* -- 小窗口 -------------------------------------------------------------------- */
+@media (max-width: 1100px) {
+  .xs-codex-grid {
+    --cell: 118px;
+  }
+
+  .xs-codex-grid--tall {
+    --cell: 128px;
+  }
+
+  .xs-codex-grid--map {
+    --cell: 150px;
+  }
+
+  .xs-codex-grid--small {
+    --cell: 80px;
+  }
+
+  .xs-codex-name {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 960px) {
+  .xs-codex-title > h1 {
+    font-size: 28px;
+  }
+
+  /* 收窄几像素，英文的六个页签才排得进一行。 */
+  .xs-codex-one .xs-seg > button {
+    padding: 0 8px 0 23px;
+  }
+}

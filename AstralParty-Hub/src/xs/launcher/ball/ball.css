@@ -1,0 +1,393 @@
+/* 悬浮球窗口：收起是 74×74 透明窗口里的一个小方块，展开是 396×584 的功能清单。
+   清单的行、分类标题和说明卡用的是模组页的样式（mods.css），这里只写摆放，和窄了以后不同的地方。 */
+
+html.xingshu-module-ball,
+html.xingshu-module-ball body,
+html.xingshu-module-ball #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* -- Collapsed ------------------------------------------------------------------------- */
+
+/* Kept at the right edge, halfway down: the point that stays still while the window grows and shrinks. */
+.xs-ball-stage {
+  display: grid;
+  align-items: center;
+  justify-content: end;
+  width: 100%;
+  height: 100%;
+  padding-right: 8px;
+  background: transparent;
+}
+
+.xs-ball-square {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  /* It floats over the game: a lighter edge keeps it apart from dark scenes. */
+  border: 1.5px solid color-mix(in srgb, var(--xs-on-raised-2) 50%, var(--xs-raised));
+  border-radius: var(--xs-r-launch);
+  background: var(--xs-raised);
+  color: var(--xs-yellow);
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-ball-square:hover {
+  background: var(--xs-cell-on-hover);
+}
+
+.xs-ball-square:active {
+  background: var(--xs-raised);
+  cursor: grabbing;
+}
+
+.xs-ball-count {
+  color: var(--xs-on-raised);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+}
+
+/* -- Open ------------------------------------------------------------------------------ */
+.xs-ball-panel {
+  /* The window buttons are the main window's; they size themselves by the height of the bar. */
+  --xs-topbar-h: 48px;
+
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-card);
+  background: var(--xs-bg);
+  transform-origin: right center;
+  animation: xs-ball-open 160ms var(--xs-ease);
+}
+
+@keyframes xs-ball-open {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.xs-ball-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: var(--xs-topbar-h);
+  padding-right: 5px;
+}
+
+.xs-ball-grip {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 100%;
+  padding-left: 14px;
+  cursor: grab;
+}
+
+/* Only the element that carries the drag attribute can be dragged, so the pointer must never land on its children. */
+.xs-ball-grip > * {
+  pointer-events: none;
+}
+
+.xs-ball-grip > .xs-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+
+.xs-ball-grip > strong {
+  flex: 0 0 auto;
+  font-family: var(--xs-font-serif);
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.xs-ball-edition {
+  min-width: 0;
+  padding-left: 10px;
+  overflow: hidden;
+  border-left: 1px solid color-mix(in srgb, var(--xs-outline) 45%, transparent);
+  color: var(--xs-text-3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-ball-head > .xs-btn {
+  padding: 0 10px;
+}
+
+.xs-ball-head > .xs-window-controls {
+  margin-left: 2px;
+}
+
+.xs-ball-head > .xs-window-controls > button {
+  width: 38px;
+}
+
+.xs-ball-top {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+}
+
+.xs-ball-top > h1,
+.xs-ball-blank > h1 {
+  flex: 1 1 auto;
+  margin: 0;
+  font-family: var(--xs-font-serif);
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.35;
+}
+
+.xs-ball-top > .xs-search {
+  flex: 0 1 136px;
+}
+
+.xs-ball-note {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 14px 10px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.xs-ball-note[data-held] {
+  color: var(--xs-text);
+}
+
+.xs-ball-core {
+  flex: 0 0 auto;
+  margin: 0 14px 10px;
+  padding: 8px 14px;
+  border-radius: var(--xs-r-btn);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.xs-ball-start {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 4px 14px 16px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+}
+
+.xs-ball-start > p {
+  margin: 0;
+}
+
+/* The five categories share the width of the window. */
+.xs-ball-panel > .xs-seg {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  width: auto;
+  margin: 0 14px;
+}
+
+.xs-ball-panel > .xs-seg > button {
+  flex: 1 1 auto;
+  justify-content: center;
+  padding: 0 6px 0 20px;
+}
+
+.xs-ball-panel > .xs-seg > button > .xs-dot {
+  left: 9px;
+}
+
+/* -- The list -------------------------------------------------------------------------- */
+.xs-ball-lists {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 6px;
+  /* With the 12px the scroll bar keeps, both sides come to 14px. */
+  padding: 0 2px 14px 14px;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+}
+
+/* The thumb stops short of the window's round corner. */
+.xs-ball-lists::-webkit-scrollbar-track {
+  margin-bottom: 14px;
+}
+
+.xs-ball-lists > .xs-mm-cols {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.xs-ball-lists > .xs-mm-cols[data-one] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.xs-ball-lists > .xs-mm-cols[data-one] > .xs-mm-group > ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+
+/* “Visual & Control” over a column half as wide as in the launcher. */
+.xs-ball-lists .xs-mm-group > h2:lang(en) {
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.xs-ball-lists .xs-mrow::before {
+  inset: 0 -2px 0 -6px;
+}
+
+/* The longest names have eight characters; this is what it takes to show all of them beside a switch. */
+.xs-ball-lists .xs-mrow-pick {
+  gap: 6px;
+  margin-left: -6px;
+  padding-left: 6px;
+  font-size: 13px;
+}
+
+/* The switch begins where the name ends, so the ring is drawn inside. */
+.xs-ball-lists .xs-mrow-pick:focus-visible {
+  border-radius: 8px;
+  outline-offset: -2px;
+}
+
+.xs-ball-lists .xs-mrow-art,
+.xs-ball-lists .xs-mrow-art .xs-glyph {
+  width: 18px;
+  height: 18px;
+}
+
+.xs-ball-lists .xs-mrow > .xs-switch {
+  width: 46px;
+  justify-content: flex-end;
+  margin-right: 0;
+}
+
+/* Not in the game yet: no switch to show, only the way to the launcher. */
+.xs-ball-get {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1px;
+  height: 44px;
+  margin-right: -2px;
+  padding: 0 0 0 4px;
+  border: 0;
+  background: none;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  transition: color var(--xs-fast) ease;
+}
+
+.xs-ball-get:hover {
+  color: var(--xs-pink-text);
+}
+
+.xs-ball-get:active {
+  color: var(--xs-text);
+}
+
+/* -- One feature ----------------------------------------------------------------------- */
+.xs-ball-one {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 0 14px 14px;
+}
+
+.xs-ball-one > .xs-btn {
+  align-self: flex-start;
+  margin-left: -6px;
+}
+
+.xs-ball-one > .xs-mcard {
+  position: static;
+  flex: 0 1 auto;
+  align-self: stretch;
+  min-height: 0;
+  max-height: none;
+}
+
+/* The main window tightens this band when it is short; here there is room. */
+.xs-ball-one > .xs-mcard > .xs-mcard-head {
+  min-height: 84px;
+  padding-block: 14px;
+}
+
+/* -- Nothing to list ------------------------------------------------------------------- */
+.xs-ball-blank {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 18px;
+}
+
+.xs-ball-blank > h1 {
+  flex: 0 0 auto;
+}
+
+.xs-ball-blank > p {
+  margin: 0 0 10px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* -- What went wrong ------------------------------------------------------------------- */
+.xs-ball-said {
+  flex: 0 0 auto;
+}
+
+.xs-ball-said > .xs-mm-say {
+  margin: 0 12px 12px;
+}
+
+.xs-ball-said > .xs-mm-say > p {
+  flex-wrap: nowrap;
+  max-height: 168px;
+  overflow-y: auto;
+  font-size: 13px;
+  user-select: text;
+}
+
+.xs-ball-said > .xs-mm-say > p > span:first-child {
+  flex: 1 1 0;
+}
+
+.xs-ball-said .xs-link {
+  flex: 0 0 auto;
+}

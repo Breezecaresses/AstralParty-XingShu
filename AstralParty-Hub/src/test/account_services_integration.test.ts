@@ -406,16 +406,16 @@ async function main() {
 
   // @ts-ignore
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  const spectatorPagePath = path.resolve(currentDir, '../pages/spectator/SpectatorPage.tsx');
-  const accountSelectorPath = path.resolve(currentDir, '../pages/spectator/components/SpectatorAccountSelector.tsx');
+  const spectatorPagePath = path.resolve(currentDir, '../xs/launcher/tools/spectator/SpectatorPage.tsx');
+  const accountSelectorPath = path.resolve(currentDir, '../xs/launcher/tools/spectator/AccountChoice.tsx');
   const spectatorStatePath = path.resolve(currentDir, '../pages/spectator/useSpectatorState.ts');
 
   runTest('Test 7: SpectatorPage.tsx exists and is readable', () => {
     assert(fs.existsSync(spectatorPagePath), 'SpectatorPage.tsx exists');
   });
 
-  runTest('Test 7: SpectatorAccountSelector.tsx exists and is readable', () => {
-    assert(fs.existsSync(accountSelectorPath), 'SpectatorAccountSelector.tsx exists');
+  runTest('Test 7: AccountChoice.tsx exists and is readable', () => {
+    assert(fs.existsSync(accountSelectorPath), 'AccountChoice.tsx exists');
   });
 
   runTest('Test 7: useSpectatorState.ts exports userAccountInfo, managedAccountInfo, and setManagedProvider', () => {
@@ -437,12 +437,12 @@ async function main() {
     assert(pageCode.includes('managedAccountInfo'), 'SpectatorPage.tsx consumes managedAccountInfo');
   });
 
-  runTest('Test 7: SpectatorAccountSelector.tsx dynamically handles AVAILABLE, SERVICE_NOT_CONFIGURED, and ERROR', () => {
+  runTest('Test 7: AccountChoice.tsx dynamically handles AVAILABLE, SERVICE_NOT_CONFIGURED, and ERROR', () => {
     const selectorCode = fs.readFileSync(accountSelectorPath, 'utf-8');
     assert(selectorCode.includes("managedStatus === 'AVAILABLE'"), 'Handles AVAILABLE dynamically');
     assert(selectorCode.includes("managedStatus === 'ERROR'"), 'Handles ERROR dynamically');
-    assert(selectorCode.includes('申请托管观战会话'), 'Renders allocation action for AVAILABLE');
-    assert(selectorCode.includes('可用 (随时可分配)'), 'Renders "可用 (随时可分配)" for AVAILABLE');
+    assert(selectorCode.includes('申请托管账号'), 'Renders allocation action for AVAILABLE');
+    assert(selectorCode.includes('可用（随时可分配）'), 'Renders "可用（随时可分配）" for AVAILABLE');
     assert(selectorCode.includes('managedMessage'), 'Renders dynamic provider message');
     assert(selectorCode.includes('userAccountInfo'), 'Consumes userAccountInfo');
   });
