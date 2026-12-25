@@ -47,6 +47,22 @@ impl InstallService {
         self.rollback_verified(transaction_id, Some(installation_id))
     }
 
+    #[cfg(feature = "web-ui")]
+    pub(crate) fn record_dropped_transaction(&self, tx: &InstallTransaction) -> HubResult<()> {
+        self.tx_repo.create_transaction(tx)
+    }
+
+    #[cfg(feature = "web-ui")]
+    pub(crate) fn mark_transaction_rolled_back(&self, transaction_id: &str, reason: &str) -> HubResult<()> {
+        self.tx_repo.update_state(
+            transaction_id,
+            "ROLLED_BACK",
+            Some(chrono::Utc::now()),
+            Some("USER_ROLLBACK"),
+            Some(reason),
+        )
+    }
+
     fn rollback_verified(&self, transaction_id: &str, selected: Option<&str>) -> HubResult<()> {
         let (owner, phase, replaced) = self.tx_repo.rollback_scope(transaction_id)?
             .ok_or_else(|| HubError::transaction_error("安装事务缺少有效的游戏目录关联。"))?;
@@ -66,6 +82,24 @@ impl InstallService {
             HubError::transaction_error(format!("No backup found matching transaction ID '{transaction_id}'"))
         })?;
 
+        #[cfg(feature = "web-ui")]
+        if backup.backup_type == "DROPPED_MOD_PRE_INSTALL" {
+            let mod_id = backup
+                .manifest_json
+                .get("modId")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| HubError::transaction_error("本地导入模组备份缺少模组编号。"))?;
+            crate::dropped_mods::restore_dropped_in_locked_root(&game, &root, mod_id, None)?;
+            self.tx_repo.update_state(
+                transaction_id,
+                "ROLLED_BACK",
+                Some(chrono::Utc::now()),
+                Some("USER_ROLLBACK"),
+                Some("User manually requested transaction rollback."),
+            )?;
+            return Ok(());
+        }
+
         self.check_rollback_files(&game, &root, &backup)?;
         RollbackEngine::execute_rollback(&backup, &self.extension_repo)?;
         self.tx_repo.update_state(
@@ -75,6 +109,11 @@ impl InstallService {
             Some("USER_ROLLBACK"),
             Some("User manually requested transaction rollback."),
         )?;
+        #[cfg(feature = "web-ui")]
+        if selected.is_none() {
+            let _ = crate::dropped_mods::mark_transaction_restored_in_locked_root(&root, transaction_id);
+            let _ = crate::workshop::mark_xspkg_transaction_restored_in_locked_root(&root, transaction_id);
+        }
         Ok(())
     }
 

@@ -581,8 +581,12 @@ fn local_bnsdk_token(app_id: &str) -> Option<(String, u64)> {
 
 fn parse_qq_login_link(raw_url: &str) -> HubResult<(String, String)> {
     let trimmed = raw_url.trim();
-    let prefix = format!("{ORIGIN}/login#");
-    let Some(fragment) = trimmed.strip_prefix(&prefix) else {
+    let ip_prefix = format!("{ORIGIN}/login#");
+    let domain_prefix = format!("{}/login#", crate::remote_content::ORIGIN);
+    let Some(fragment) = trimmed
+        .strip_prefix(&ip_prefix)
+        .or_else(|| trimmed.strip_prefix(&domain_prefix))
+    else {
         return Err(error("仅支持星枢官方授权链接（请复制 Bot 发出的完整登录链接）。"));
     };
     let Some((request_id, page_token)) = fragment.split_once('.') else {

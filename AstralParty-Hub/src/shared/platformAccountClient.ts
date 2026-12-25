@@ -336,7 +336,7 @@ export function closeCreateProjectModal(): void {
   emitSnapshot({ createProjectModalOpen: false });
 }
 
-function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
+export function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
   if (signals.length === 1) return signals[0];
   if (typeof AbortSignal !== 'undefined' && typeof (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any === 'function') {
     return AbortSignal.any(signals);
@@ -356,7 +356,7 @@ function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
   return controller.signal;
 }
 
-function timeoutSignal(ms: number): AbortSignal {
+export function timeoutSignal(ms: number): AbortSignal {
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
     return AbortSignal.timeout(ms);
   }

@@ -76,9 +76,10 @@ export const api = {
       processName: '',
       platformId: platformId || 'STEAM_CN',
     })),
-  launchGameUri: (uri?: string, platformId?: string) =>
+  launchGameUri: (uri?: string, platformId?: string, requireRuntime?: boolean) =>
     safeInvoke<GameLaunchResult>('launch_game_uri', { uri, platformId,
       executablePath: typeof localStorage !== 'undefined' && platformId ? localStorage.getItem(`xingshu.launcher.${platformId}.executablePath`) : null,
+      ...(requireRuntime !== undefined ? { requireRuntime } : {}),
     }).catch((err) => ({
       success: false,
       uri: uri || 'steam://run/2622000',
@@ -391,7 +392,7 @@ export const api = {
         .then(() => { syncedRuntimeBindings = key; }).finally(() => { runtimeBindingsSync = null; });
       await runtimeBindingsSync;
     }
-    return safeInvoke<import('../../types/runtimeSession').RuntimeSession[]>('get_runtime_sessions', undefined, []).catch(() => []);
+    return safeInvoke<import('../../types/runtimeSession').RuntimeSession[]>('get_runtime_sessions', undefined, []);
   },
   sendBridgeTestEvent: (message?: string) =>
     safeInvoke<void>('send_bridge_test_event', { message }),
@@ -419,8 +420,12 @@ export const api = {
     safeInvoke<ActiveModInstallProgress | null>('workshop_active_install_progress', { installationId }, null),
   workshopDownloadAndInstall: (request: WorkshopInstallRequestPayload) =>
     safeInvoke<WorkshopInstallResult>('workshop_download_and_install', { request }),
-  workshopRestoreMod: (installationId: string, modId: string) =>
-    safeInvoke<string>('workshop_restore_mod', { installationId, modId }),
+  workshopRestoreMod: (installationId: string, modId: string, forgetStale?: boolean) =>
+    safeInvoke<string>('workshop_restore_mod', {
+      installationId,
+      modId,
+      ...(forgetStale !== undefined ? { forgetStale } : {}),
+    }),
   workshopToggleMod: (installationId: string, modId: string, enabled: boolean) =>
     safeInvoke<WorkshopLocalItemState>('workshop_toggle_mod', { installationId, modId, enabled }),
 
@@ -451,8 +456,12 @@ export const api = {
       ...(password ? { password } : {}),
       ...(outputPath ? { outputPath } : {}),
     }),
-  restoreDroppedMod: (installationId: string, modId: string) =>
-    safeInvoke<string>('restore_dropped_mod', { installationId, modId }),
+  restoreDroppedMod: (installationId: string, modId: string, forgetStale?: boolean) =>
+    safeInvoke<string>('restore_dropped_mod', {
+      installationId,
+      modId,
+      ...(forgetStale !== undefined ? { forgetStale } : {}),
+    }),
   toggleDroppedMod: (installationId: string, modId: string, enabled: boolean) =>
     safeInvoke<DroppedModRecord>('toggle_dropped_mod', { installationId, modId, enabled }),
   listDroppedMods: (installationId: string) =>
@@ -546,6 +555,7 @@ export interface WorkshopInstallRequestPayload {
   modId: string;
   skipConflicts?: boolean;
   replaceExisting?: boolean;
+  versionId?: string;
 }
 
 export interface WorkshopLocalItemState {
@@ -563,6 +573,7 @@ export interface WorkshopLocalItemState {
   installedVersion?: string | null;
   installedSha256?: string | null;
   installedFileHashes?: Record<string, string>;
+  usesModimg?: boolean;
 }
 
 export interface WorkshopInstallResult {

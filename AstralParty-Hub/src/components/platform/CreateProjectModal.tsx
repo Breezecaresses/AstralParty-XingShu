@@ -178,7 +178,7 @@ export const CreateProjectModal: React.FC = () => {
                   id="xp-proj-slug"
                   type="text"
                   required
-                  pattern="[a-z0-9][a-z0-9_-]{1,48}"
+                  pattern="[a-z0-9][a-z0-9_\-]{1,48}"
                   value={slug}
                   onChange={(e) => {
                     setSlugTouched(true);

@@ -32,7 +32,10 @@ export default defineConfig(({ command, mode }) => {
     __COMMUNITY_SDK_ARCHIVE__: JSON.stringify(sdkArchive?.fileName ?? ''),
   },
   publicDir: launcher && command === 'build' ? false : 'public',
-  build: { outDir: launcher ? 'dist-launcher' : 'dist' },
+  build: {
+    outDir: launcher ? 'dist-launcher' : 'dist',
+    ...(!launcher ? { cssTarget: ['chrome87', 'safari14'] } : {}),
+  },
   plugins: [{
     name: 'launcher-artwork-catalog',
     enforce: 'pre',

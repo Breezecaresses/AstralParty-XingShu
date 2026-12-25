@@ -64,6 +64,9 @@ interface RuntimeRoomSnapshot {
   difficulty: number;
   upgradePlan: number;
   timePlan: number;
+  speedType?: number;
+  roomLabel?: number;
+  skipStory?: boolean;
   masterId: number;
   isHost: boolean;
   maxPlayers: number;
@@ -172,6 +175,9 @@ export const RoomLobbyPage: React.FC = () => {
       difficulty: Math.max(0, Math.min(3, room.difficulty ?? prev.difficulty)),
       upgradePlan: room.upgradePlan > 0 ? room.upgradePlan : prev.upgradePlan,
       timePlan: room.timePlan > 0 ? room.timePlan : prev.timePlan,
+      speedType: typeof room.speedType === 'number' && room.speedType > 0 ? room.speedType : prev.speedType,
+      roomLabel: typeof room.roomLabel === 'number' && room.roomLabel >= 0 ? room.roomLabel : prev.roomLabel,
+      skipStory: typeof room.skipStory === 'boolean' ? room.skipStory : prev.skipStory,
       roomName: room.name || prev.roomName,
       password: room.roomPwd ?? prev.password,
     }));
@@ -416,7 +422,11 @@ export const RoomLobbyPage: React.FC = () => {
     const diffSpec = DIFFICULTY_OPTIONS.find((d) => d.id === snapshot.difficulty);
     const upgSpec = UPGRADE_PLAN_OPTIONS.find((u) => u.id === snapshot.upgradePlan);
     const timeSpec = THINK_TIME_OPTIONS.find((t) => t.id === snapshot.timePlan);
-    const spdSpec = SPEED_OPTIONS.find((s) => s.id === draft.speedType);
+    const effectiveSpeed = typeof snapshot.speedType === 'number' && snapshot.speedType > 0 ? snapshot.speedType : draft.speedType;
+    const effectiveLabel = typeof snapshot.roomLabel === 'number' && snapshot.roomLabel >= 0 ? snapshot.roomLabel : draft.roomLabel;
+    const effectiveSkipStory = typeof snapshot.skipStory === 'boolean' ? snapshot.skipStory : draft.skipStory;
+    const spdSpec = SPEED_OPTIONS.find((s) => s.id === effectiveSpeed);
+    const labelSpec = modeSpec.labels.find((l) => l.id === effectiveLabel);
     return {
       roomId: String(snapshot.roomId),
       name: snapshot.name || `房间 #${snapshot.roomId}`,
@@ -428,13 +438,13 @@ export const RoomLobbyPage: React.FC = () => {
       difficultyName: modeSpec.hasDifficulty && diffSpec ? diffSpec.label : '',
       timePlan: snapshot.timePlan,
       timePlanName: timeSpec ? timeSpec.label : '',
-      speedType: draft.speedType,
+      speedType: effectiveSpeed,
       speedName: spdSpec ? spdSpec.label : '',
       upgradePlan: snapshot.upgradePlan,
       upgradeName: modeSpec.hasUpgrade && upgSpec ? upgSpec.label : '',
-      roomLabel: draft.roomLabel,
-      roomLabelName: '',
-      skipStory: draft.skipStory,
+      roomLabel: effectiveLabel,
+      roomLabelName: labelSpec && labelSpec.id > 0 ? labelSpec.label : '',
+      skipStory: effectiveSkipStory,
       hasPwd: snapshot.hasPwd,
       pwd: snapshot.roomPwd,
       masterId: String(snapshot.masterId),

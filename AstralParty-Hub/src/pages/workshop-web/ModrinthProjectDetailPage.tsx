@@ -282,7 +282,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
   const [setCategory, setSetCategory] = useState('skin');
   const [setVisibility, setSetVisibility] = useState('public');
   const [setGameVersion, setSetGameVersion] = useState('3.3.0');
-  const [setLicense, setSetLicense] = useState('MIT');
+  const [setLicense, setSetLicense] = useState('');
   const [setPlatforms, setSetPlatforms] = useState<string[]>(['STEAM_CN']);
   const [setTargetInfo, setSetTargetInfo] = useState('');
   const [setExternalUrl, setSetExternalUrl] = useState('');
@@ -354,7 +354,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
     setSetCategory(mod.category || 'skin');
     setSetVisibility(mod.visibility || 'public');
     setSetGameVersion(mod.gameVersion || '3.3.0');
-    setSetLicense(mod.license || 'MIT');
+    setSetLicense(mod.license || '');
     const cleanPlatforms = sanitizeWorkshopPlatforms(mod.platforms);
     setSetPlatforms(cleanPlatforms.length ? cleanPlatforms : ['STEAM_CN']);
     setSetTargetInfo(mod.targetInfo || '');
@@ -804,6 +804,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
   const Icon = visual.Icon;
   const previewSrc = item.previewUrl && !imgFailed ? workshopAssetUrl(item.previewUrl) : '';
   const isBookmarked = Boolean(item.viewerState?.bookmarked || platform.bookmarks.includes(item.id));
+  const isFollowing = Boolean(item.viewerState?.following || platform.follows.includes(item.id));
   const isOwner = Boolean(item.viewerState?.isOwner || (platform.user && item.ownerUserId === platform.user.id));
   const isAdmin = isPlatformAdmin(platform.user);
   const platformBadgeText = modPlatformSummaryBadge(item, zh);
@@ -962,7 +963,16 @@ export const ModrinthProjectDetailPage: React.FC = () => {
   const effectiveTab: DetailTab = !isOwner && tab === 'settings' ? 'description' : tab;
   const detailUrl =
     typeof window !== 'undefined' ? window.location.href : `https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/mod/${item.slug || item.id}`;
-  const licenseInfo = resolveLicenseInfo(item.license || 'MIT');
+  const licenseInfo = resolveLicenseInfo(item.license);
+  const hasLauncherHostedPackage =
+    item.installKind === 'native_config'
+    || Boolean(item.isOfficialSeed)
+    || Boolean(item.downloadable && item.downloadUrl?.startsWith('/api/'))
+    || versions.some(
+      (ver) =>
+        (!ver.reviewStatus || ver.reviewStatus === 'approved')
+        && Boolean(ver.downloadUrl?.startsWith('/api/')),
+    );
   const safeExternalUrl = normalizeSafeExternalUrl(item.externalUrl);
   const safeDirectDownloadUrl = item.downloadUrl && !item.downloadUrl.startsWith('/api/')
     ? normalizeSafeExternalUrl(item.downloadUrl)
@@ -1127,6 +1137,16 @@ export const ModrinthProjectDetailPage: React.FC = () => {
         </div>
 
           <div className="mr-detail-utility-actions">
+            <button
+              type="button"
+              className={`mr-icon-action-btn ${isFollowing ? 'is-active' : ''}`}
+              aria-label={isFollowing ? (zh ? '取消关注此模组' : 'Unfollow project') : (zh ? '关注此模组' : 'Follow project')}
+              title={isFollowing ? (zh ? '已关注（点击取消）' : 'Following (click to unfollow)') : (zh ? '关注模组动态' : 'Follow project')}
+              onClick={() => void handleToggleFavorite('follow')}
+            >
+              <Star size={18} fill={isFollowing ? 'currentColor' : 'none'} />
+            </button>
+
             <div className="mr-menu-wrap">
               <button
                 type="button"
@@ -1208,7 +1228,7 @@ export const ModrinthProjectDetailPage: React.FC = () => {
 
         <div className="mr-detail-install-bar">
           <div className="mr-detail-actions">
-            {!isPendingReview && (
+            {!isPendingReview && hasLauncherHostedPackage && (
               <button
                 type="button"
                 className="mr-btn-emerald mr-btn-lg mr-btn-launcher"
@@ -2310,13 +2330,13 @@ export const ModrinthProjectDetailPage: React.FC = () => {
 
                                   <td className="mr-ver-td-act">
                                     <div className="mr-ver-actions">
-                                      {!isPendingReview && (!ver.reviewStatus || ver.reviewStatus === 'approved') && (
+                                      {!isPendingReview && (!ver.reviewStatus || ver.reviewStatus === 'approved') && Boolean(ver.downloadUrl?.startsWith('/api/')) && (
                                         <button
                                           type="button"
                                           className="mr-ver-icon-btn is-launcher"
                                           title={zh ? `用星枢启动器安装 v${ver.version}` : `Install v${ver.version} in XingShu Launcher`}
                                           aria-label={zh ? `用星枢启动器安装 v${ver.version}` : `Install v${ver.version} in XingShu Launcher`}
-                                          onClick={() => handleOpenInLauncher(ver.version)}
+                                          onClick={() => handleOpenInLauncher(ver.id || ver.version)}
                                         >
                                           <ExternalLink size={15} />
                                         </button>
@@ -2381,14 +2401,14 @@ export const ModrinthProjectDetailPage: React.FC = () => {
 
                                         {isMenuOpen && (
                                           <div className="mr-ver-menu" role="menu">
-                                            {!isPendingReview && (!ver.reviewStatus || ver.reviewStatus === 'approved') && (
+                                            {!isPendingReview && (!ver.reviewStatus || ver.reviewStatus === 'approved') && Boolean(ver.downloadUrl?.startsWith('/api/')) && (
                                               <button
                                                 type="button"
                                                 className="mr-ver-menu-item is-primary"
                                                 role="menuitem"
                                                 onClick={() => {
                                                   setOpenVerMenuKey(null);
-                                                  handleOpenInLauncher(ver.version);
+                                                  handleOpenInLauncher(ver.id || ver.version);
                                                 }}
                                               >
                                                 <ExternalLink size={14} />
@@ -3150,13 +3170,13 @@ export const ModrinthProjectDetailPage: React.FC = () => {
                       {ver.notes && <p className="mr-dl-picker-note">{ver.notes}</p>}
                     </div>
                     <div className="mr-dl-picker-action">
-                      {!isPendingReview && (
+                      {!isPendingReview && Boolean(ver.downloadUrl?.startsWith('/api/')) && (
                         <button
                           type="button"
                           className="mr-btn-emerald"
                           onClick={() => {
                             setDownloadPickerOpen(false);
-                            handleOpenInLauncher(ver.version);
+                            handleOpenInLauncher(ver.id || ver.version);
                           }}
                           title={zh ? `用星枢启动器安装 v${ver.version}` : `Install v${ver.version} in XingShu Launcher`}
                         >

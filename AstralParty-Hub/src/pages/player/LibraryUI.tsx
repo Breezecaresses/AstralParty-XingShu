@@ -138,7 +138,7 @@ export function useGameLibrary() {
     }
     if (!session) { setNotice('请启动所选平台的新版星枢插件并登录游戏，再同步账号数据。'); return; }
     setBusy(true); setNotice('已请求同步，正在等待游戏返回数据…');
-    const previous = account?.observedAt;
+    const previous = localAccounts.find(a => accountKey(a) === key)?.observedAt;
     const generation = ++syncGeneration.current;
     const deadline = Date.now() + 45000;
     const waitForData = async () => {
@@ -186,7 +186,7 @@ export function LibraryHeader({ title, description, state }: { title: string; de
     <div className="library-source"><span>图鉴：官方配置 {gameCatalog.version}</span><span className={state.session || state.isCloud ? 'library-online' : ''}>{state.session ? '所选账号游戏已连接' : state.isCloud ? '同 UID 云端账号已授权 · 可直接同步' : '当前显示离线资料'}</span>
       <span>{state.account ? `账号同步于 ${new Date(state.account.observedAt).toLocaleString('zh-CN')}` : '账号尚未同步，持有情况与进度未知'}</span>
     </div>
-    {state.isCloud&&<div className="library-source">点击同步会短暂登录所选游戏账号，请先退出该账号的游戏。授权页只负责登录，不会自动同步或观战。</div>}
+    {state.isCloud&&<div className="library-source">手动触发云端资料/战绩同步会在账号离线时短暂拉取一次（游戏在线时会拒绝同步；隐身在线可能被顶下线），建议退出游戏后同步。</div>}
     {(state.error || state.notice) && <div className="library-notice" role="status">{state.error || state.notice}</div>}
   </>;
 }

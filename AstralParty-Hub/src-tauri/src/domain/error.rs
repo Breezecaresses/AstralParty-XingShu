@@ -39,18 +39,18 @@ impl HubError {
     }
 
     pub fn game_not_found(detail: &str) -> Self {
-        Self::new("GAME_NOT_FOUND", format!("Astral Party installation not found: {detail}"), "GAME")
-            .with_user_action("Please verify Steam is installed or manually specify the Astral Party directory in Settings.")
+        Self::new("GAME_NOT_FOUND", detail, "GAME")
+            .with_user_action("请确认游戏已安装，或在设置中手动指定游戏目录。")
             .with_recoverable(true)
     }
 
     pub fn game_running(process_names: &[String]) -> Self {
         Self::new(
             "INSTALL_GAME_RUNNING",
-            format!("Astral Party or associated process is currently running: {}", process_names.join(", ")),
+            format!("游戏正在运行（{}），请先退出游戏再修改模组。", process_names.join("、")),
             "SAFETY_GATE",
         )
-        .with_user_action("Please exit the game and updater before installing or modifying plugins.")
+        .with_user_action("请先退出游戏及相关更新程序后再安装或修改模组。")
         .with_recoverable(true)
     }
 

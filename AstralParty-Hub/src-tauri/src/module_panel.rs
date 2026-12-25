@@ -15,12 +15,20 @@ const PANEL_WIDTH: u32 = 396;
 const PANEL_HEIGHT: u32 = 584;
 
 #[derive(Default)]
-pub(crate) struct ModulePanelTarget(tokio::sync::Mutex<Option<String>>);
+struct ModulePanelState {
+    installation_id: Option<String>,
+    saved_ball_pos: Option<PhysicalPosition<i32>>,
+    expanded_pos: Option<PhysicalPosition<i32>>,
+}
+
+#[derive(Default)]
+pub(crate) struct ModulePanelTarget(tokio::sync::Mutex<ModulePanelState>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ModulePanelSnapshot {
     ready: bool,
+    game_running: bool,
     game_platform: Option<String>,
     game_root: Option<String>,
     #[serde(default)]
@@ -33,7 +41,8 @@ fn reposition(
     monitor: &Monitor,
     expanded: bool,
     initial: bool,
-) -> tauri::Result<()> {
+    restore_pos: Option<PhysicalPosition<i32>>,
+) -> tauri::Result<PhysicalPosition<i32>> {
     let area = monitor.work_area();
     let scale = monitor.scale_factor();
     let px = |size: u32| (f64::from(size) * scale).round() as u32;
@@ -44,17 +53,28 @@ fn reposition(
     let right = left + area.size.width as i32;
     let bottom = top + area.size.height as i32;
 
-    let (right_anchor, middle) = if initial {
-        (right - px(16) as i32, top + area.size.height as i32 / 2)
+    let (x, y) = if let Some(saved) = restore_pos {
+        (
+            saved.x.clamp(left, right - width as i32),
+            saved.y.clamp(top, bottom - height as i32),
+        )
     } else {
-        let position = window.outer_position()?;
-        let size = window.outer_size()?;
-        (position.x + size.width as i32, position.y + size.height as i32 / 2)
+        let (right_anchor, middle) = if initial {
+            (right - px(16) as i32, top + area.size.height as i32 / 2)
+        } else {
+            let position = window.outer_position()?;
+            let size = window.outer_size()?;
+            (position.x + size.width as i32, position.y + size.height as i32 / 2)
+        };
+        (
+            (right_anchor - width as i32).clamp(left, right - width as i32),
+            (middle - height as i32 / 2).clamp(top, bottom - height as i32),
+        )
     };
-    let x = (right_anchor - width as i32).clamp(left, right - width as i32);
-    let y = (middle - height as i32 / 2).clamp(top, bottom - height as i32);
+    let next = PhysicalPosition::new(x, y);
     window.set_size(PhysicalSize::new(width, height))?;
-    window.set_position(PhysicalPosition::new(x, y))
+    window.set_position(next)?;
+    Ok(next)
 }
 
 #[tauri::command]
@@ -65,15 +85,17 @@ pub(crate) async fn open_module_panel(
     selected: State<'_, ModulePanelTarget>,
 ) -> Result<(), String> {
     if let Some(id) = &installation_id {
-        crate::extension_center::get_game(&center.db, id).map_err(|error| error.to_string())?;
+        crate::extension_center::get_game(&center.db, id).map_err(|error| error.message)?;
     }
     let mut target = selected.0.lock().await;
-    *target = installation_id;
+    target.installation_id = installation_id;
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = app.emit_to(LABEL, "xingshu:panel-target-changed", ());
         window.show().map_err(|error| error.to_string())?;
         return window.set_focus().map_err(|error| error.to_string());
     }
+    target.saved_ball_pos = None;
+    target.expanded_pos = None;
     let main = app.get_webview_window("main").ok_or("启动器窗口不可用。")?;
     let origin = main.url().map_err(|error| error.to_string())?.origin();
     let monitor = main.current_monitor().ok().flatten();
@@ -96,7 +118,7 @@ pub(crate) async fn open_module_panel(
         .build().map_err(|error| error.to_string())?;
 
     if let Some(monitor) = monitor {
-        if let Err(error) = reposition(&window, &monitor, false, true) {
+        if let Err(error) = reposition(&window, &monitor, false, true, None) {
             let _ = window.close();
             return Err(error.to_string());
         }
@@ -109,14 +131,35 @@ pub(crate) async fn open_module_panel(
 }
 
 #[tauri::command]
-pub(crate) async fn module_panel_set_expanded(window: WebviewWindow, expanded: bool) -> Result<(), String> {
+pub(crate) async fn module_panel_set_expanded(
+    window: WebviewWindow,
+    expanded: bool,
+    selected: State<'_, ModulePanelTarget>,
+) -> Result<(), String> {
     if window.label() != LABEL {
         return Err("窗口不支持此操作。".into());
     }
     let monitor = window.current_monitor().map_err(|error| error.to_string())?
         .or_else(|| window.primary_monitor().ok().flatten())
         .ok_or("未找到悬浮球所在的屏幕。")?;
-    reposition(&window, &monitor, expanded, false).map_err(|error| error.to_string())
+    let mut state = selected.0.lock().await;
+    let current_pos = window.outer_position().ok();
+    if expanded {
+        state.saved_ball_pos = current_pos;
+        let next = reposition(&window, &monitor, true, false, None).map_err(|error| error.to_string())?;
+        state.expanded_pos = Some(next);
+        Ok(())
+    } else {
+        let undragged = match (current_pos, state.expanded_pos) {
+            (Some(cur), Some(exp)) => (cur.x - exp.x).abs() <= 2 && (cur.y - exp.y).abs() <= 2,
+            _ => false,
+        };
+        let restore_pos = if undragged { state.saved_ball_pos } else { None };
+        state.saved_ball_pos = None;
+        state.expanded_pos = None;
+        reposition(&window, &monitor, false, false, restore_pos).map_err(|error| error.to_string())?;
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -128,12 +171,12 @@ pub(crate) async fn module_panel_state(
     if !launcher::is_known_module(&mod_id) {
         return Err("没有这个模块。".into());
     }
-    let Some(id) = selected.0.lock().await.clone() else {
+    let Some(id) = selected.0.lock().await.installation_id.clone() else {
         return Ok("not_selected");
     };
-    let game = crate::extension_center::get_game(&center.db, &id).map_err(|error| error.to_string())?;
+    let game = crate::extension_center::get_game(&center.db, &id).map_err(|error| error.message)?;
     tauri::async_runtime::spawn_blocking(move || launcher::installed_module_state(&game, &mod_id))
-        .await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())
+        .await.map_err(|error| error.to_string())?.map_err(|error| error.message)
 }
 
 #[tauri::command]
@@ -142,24 +185,30 @@ pub(crate) async fn module_panel_snapshot(
     selected: State<'_, ModulePanelTarget>,
 ) -> Result<ModulePanelSnapshot, String> {
     let definitions = launcher::current_modules().unwrap_or_default();
-    let Some(id) = selected.0.lock().await.clone() else {
+    let Some(id) = selected.0.lock().await.installation_id.clone() else {
         return Ok(ModulePanelSnapshot {
             ready: false,
+            game_running: false,
             game_platform: None,
             game_root: None,
             modules: definitions,
             states: BTreeMap::new(),
         });
     };
-    let game = crate::extension_center::get_game(&center.db, &id).map_err(|error| error.to_string())?;
+    let game = crate::extension_center::get_game(&center.db, &id).map_err(|error| error.message)?;
     let game_platform = Some(game.platform.clone());
     let game_root = Some(game.install_path.clone());
-    let (ready, states) = tauri::async_runtime::spawn_blocking(move || launcher::snapshot_modules_for_game(&game))
+    let (ready, game_running, states) = tauri::async_runtime::spawn_blocking(move || {
+        let running = launcher::is_game_running(&game);
+        let (ready, states) = launcher::snapshot_modules_for_game(&game)?;
+        Ok::<_, crate::domain::error::HubError>((ready, running, states))
+    })
         .await
         .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.message)?;
     Ok(ModulePanelSnapshot {
         ready,
+        game_running,
         game_platform,
         game_root,
         modules: definitions,
@@ -178,13 +227,13 @@ pub(crate) async fn module_panel_toggle(
     if !launcher::is_known_module(&mod_id) {
         return Err("没有这个模块。".into());
     }
-    let Some(id) = selected.0.lock().await.clone() else {
+    let Some(id) = selected.0.lock().await.installation_id.clone() else {
         return Err("请先在主界面选择游戏目录。".into());
     };
-    let game = crate::extension_center::get_game(&center.db, &id).map_err(|error| error.to_string())?;
+    let game = crate::extension_center::get_game(&center.db, &id).map_err(|error| error.message)?;
     let next_state = launcher::toggle_module_for_game(game, mod_id, enabled)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.message)?;
     let _ = app.emit_to("main", "xingshu:modules-changed", ());
     Ok(next_state)
 }

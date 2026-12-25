@@ -186,7 +186,7 @@ assert.doesNotMatch(buildStandaloneHtmlReport({ ...coop, steps }), /合作通关
 assert.doesNotMatch(buildStandaloneHtmlReport({ ...coop, steps }), /（32\.3%）/);
 assert.doesNotMatch(buildStandaloneHtmlReport(pvp), /（32\.3%）/);
 for (const modeId of [2, 5, 8, 11]) assert.deepEqual(reportObservations(withStats(modeId)), []);
-assert.deepEqual(reportObservations(pvp), ['3 号位 个人净经济最高，5 星币', '1 号位、2 号位 总伤害并列最高，30 点']);
+assert.deepEqual(reportObservations(pvp), ['3 号位 个人净经济最高，5 星币', '1 号位、2 号位 输出伤害并列最高，30 点']);
 assert.match(buildStandaloneHtmlReport(pvp), /竞技对局.*P1 夺冠/);
 assert.match(buildStandaloneHtmlReport(pvp), /第 3 名/);
 assert.doesNotMatch(buildStandaloneHtmlReport(pvp), /队友|通关|合计转出|代付意愿|某某昵称/);
@@ -197,7 +197,7 @@ Reflect.deleteProperty(sparse.players[0], 'treatmentScore');
 assert.ok(!reportObservations(sparse).some(note => note.includes('治疗')), 'omit partial team totals');
 const incomplete = withStats(1);
 Reflect.deleteProperty(incomplete.players[3], 'totalDamage');
-assert.ok(!reportObservations(incomplete).some(note => note.includes('总伤害')), 'omit incomplete rankings');
+assert.ok(!reportObservations(incomplete).some(note => note.includes('输出伤害')), 'omit incomplete rankings');
 incomplete.players[2].rank = 1;
 assert.equal(individualRank(incomplete, incomplete.players[0]), undefined);
 for (const rank of [0, -1, 5, 1.5, undefined]) {
@@ -274,7 +274,7 @@ for (const count of [0, 1, 24, 25, 32, 81, 82, 200, 500]) {
   }
   assert.deepEqual(lines.filter(line => line.startsWith('选择：')),
     report.chipEvents.map(e => '选择：' + e.chosen.name));
-  assert.equal(lines.filter(line => line.startsWith('总伤害')).length, report.players.length);
+  assert.equal(lines.filter(line => line.startsWith('输出伤害')).length, report.players.length);
   assert.equal(lines.filter(line => line.includes('P1 夺冠')).length, pages.length);
 }
 lines.length = 0;

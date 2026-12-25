@@ -327,8 +327,8 @@ export function CloudLoginCard({isZh, panel}: {isZh: boolean; panel?: CloudPanel
         </div>
       )}
       <p style={{fontSize: 12, lineHeight: 1.7, color: 'var(--text-secondary)', margin: '14px 0 0'}}>
-        {isZh ? '登录只确认账号身份并自动开启云端手牌推送；若该账号正在游戏中，首次校验票据会顶下该游戏客户端一次，重开游戏即可。日常手牌与战绩同步不会再顶号，多开时会自动匹配与登录 UID 一致的对局。' :
-          'Login confirms identity and enables cloud hand push (an active game on the same account is signed out once during verification; reopen afterwards). Routine sync does not kick active sessions.'}
+        {isZh ? '登录只确认账号身份并自动开启云端手牌推送；若该账号正在游戏中，首次校验票据会顶下该游戏客户端一次，重开游戏即可。对局内的云端手牌推送不会顶号；手动同步云端资料/战绩时会在离线状态短暂拉取（游戏在线时自动跳过，隐身在线可能顶下线，建议离线时手动同步）。' :
+          'Login confirms identity and enables cloud hand push (an active game on the same account is signed out once during verification; reopen afterwards). In-match cloud hand push never kicks active sessions; manual cloud profile/match sync checks offline status and briefly connects when offline.'}
       </p>
       {channels.length > 0 && (
         <div style={{marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 10}}>
@@ -357,7 +357,7 @@ export function CloudLoginCard({isZh, panel}: {isZh: boolean; panel?: CloudPanel
                 {channels.map(ch => <option key={channelKey(ch)} value={channelKey(ch)}>{ch.label}</option>)}
               </select>
               <input value={qqLink} onChange={e => setQqLink(e.target.value)}
-                placeholder={isZh ? '粘贴 QQ Bot「趴登录」发出的 https://124.221.176.134/login#... 链接' : 'Paste https://124.221.176.134/login#...'}
+                placeholder={isZh ? '粘贴 QQ Bot「趴登录」发出的星枢官方 /login#... 授权链接' : 'Paste XingShu official /login#... link from QQ Bot'}
                 style={{flex: 1, minWidth: 240, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)', color: 'var(--text-primary)', fontSize: 12}}/>
               <button className="btn btn-primary" disabled={busy || !qqLink.trim()} onClick={pairQq} style={{padding: '7px 14px', fontSize: 12}}>
                 {isZh ? '授权 QQ Bot' : 'Authorize QQ'}

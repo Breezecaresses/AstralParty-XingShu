@@ -67,6 +67,12 @@ namespace XingShu.SpectatorTelemetry
         private static WatchExitRoomS2CRPC.OnWatchExitRoomS2CServerDelegate _origExit;
         private static RoomHeroCardChangeS2CRPC.OnRoomHeroCardChangeS2CServerDelegate _origCardChange;
 
+        // 缓存包装委托实例，避免重复分配并供 WatchRpcHub 确定性识别内层钩子
+        private static readonly WatchJoinRoomS2CRPC.OnWatchJoinRoomS2CServerDelegate _wrapWatchJoin = InterceptedWatchJoin;
+        private static readonly WatchRefreshRoomStateS2CRPC.OnWatchRefreshRoomStateS2CServerDelegate _wrapWatchRefresh = InterceptedWatchRefresh;
+        private static readonly WatchExitRoomS2CRPC.OnWatchExitRoomS2CServerDelegate _wrapWatchExit = InterceptedWatchExit;
+        private static readonly RoomHeroCardChangeS2CRPC.OnRoomHeroCardChangeS2CServerDelegate _wrapCardChange = InterceptedCardChange;
+
         private static bool _rpcHooksAttached = false;
         private static int _hookInstallCount = 0;
         private static float _lastCheckTime = 0f;
@@ -75,6 +81,34 @@ namespace XingShu.SpectatorTelemetry
         public static bool IsRpcHooksAttached => _rpcHooksAttached;
         public static int HookInstallCount => _hookInstallCount;
         public static long SpectatorSessionEpoch => _spectatorSessionEpoch;
+
+        internal static bool IsOwnedWatchJoin(Delegate d) => d != null && Delegate.Equals(d, _wrapWatchJoin);
+        internal static bool IsOwnedWatchRefresh(Delegate d) => d != null && Delegate.Equals(d, _wrapWatchRefresh);
+        internal static bool IsOwnedWatchExit(Delegate d) => d != null && Delegate.Equals(d, _wrapWatchExit);
+
+        internal static void NotifyExternalWatchRefresh(WatchRefreshRoomStateS2C model, int errId)
+        {
+            try
+            {
+                OnWatchRefreshRoomState(model, errId);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[XingShu.Telemetry] NotifyExternalWatchRefresh error: {ex}");
+            }
+        }
+
+        internal static void NotifyExternalWatchExit(WatchExitRoomS2C model, int errId)
+        {
+            try
+            {
+                OnWatchExitRoom(model, errId);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[XingShu.Telemetry] NotifyExternalWatchExit error: {ex}");
+            }
+        }
 
         /// <summary>
         /// 受控诊断初始化入口 (Guarded Initialization Entrypoint)
@@ -150,10 +184,10 @@ namespace XingShu.SpectatorTelemetry
                 if (netRpc.WatchJoinRoomS2C != null)
                 {
                     var cur = netRpc.WatchJoinRoomS2C.OnWatchJoinRoomS2CServerCallBackAsync;
-                    if (cur != InterceptedWatchJoin && !XingShuRuntime.Social.WatchRpcHub.IsOwnedWatchJoin(cur))
+                    if (!IsOwnedWatchJoin(cur) && !XingShuRuntime.Social.WatchRpcHub.IsOwnedWatchJoin(cur))
                     {
                         _origWatchJoin = cur;
-                        netRpc.WatchJoinRoomS2C.OnWatchJoinRoomS2CServerCallBackAsync = InterceptedWatchJoin;
+                        netRpc.WatchJoinRoomS2C.OnWatchJoinRoomS2CServerCallBackAsync = _wrapWatchJoin;
                         _hookInstallCount++;
                     }
                 }
@@ -162,10 +196,10 @@ namespace XingShu.SpectatorTelemetry
                 if (netRpc.WatchRefreshRoomStateS2C != null)
                 {
                     var cur = netRpc.WatchRefreshRoomStateS2C.OnWatchRefreshRoomStateS2CServerCallBackAsync;
-                    if (cur != InterceptedWatchRefresh && !XingShuRuntime.Social.WatchRpcHub.IsOwnedWatchRefresh(cur))
+                    if (!IsOwnedWatchRefresh(cur) && !XingShuRuntime.Social.WatchRpcHub.IsOwnedWatchRefresh(cur))
                     {
                         _origRefresh = cur;
-                        netRpc.WatchRefreshRoomStateS2C.OnWatchRefreshRoomStateS2CServerCallBackAsync = InterceptedWatchRefresh;
+                        netRpc.WatchRefreshRoomStateS2C.OnWatchRefreshRoomStateS2CServerCallBackAsync = _wrapWatchRefresh;
                         _hookInstallCount++;
                     }
                 }
@@ -174,10 +208,10 @@ namespace XingShu.SpectatorTelemetry
                 if (netRpc.WatchExitRoomS2C != null)
                 {
                     var cur = netRpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync;
-                    if (cur != InterceptedWatchExit && !XingShuRuntime.Social.WatchRpcHub.IsOwnedWatchExit(cur))
+                    if (!IsOwnedWatchExit(cur) && !XingShuRuntime.Social.WatchRpcHub.IsOwnedWatchExit(cur))
                     {
                         _origExit = cur;
-                        netRpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync = InterceptedWatchExit;
+                        netRpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync = _wrapWatchExit;
                         _hookInstallCount++;
                     }
                 }
@@ -186,10 +220,10 @@ namespace XingShu.SpectatorTelemetry
                 if (netRpc.RoomHeroCardChangeS2C != null)
                 {
                     var cur = netRpc.RoomHeroCardChangeS2C.OnRoomHeroCardChangeS2CServerCallBackAsync;
-                    if (cur != InterceptedCardChange)
+                    if (cur != _wrapCardChange)
                     {
                         _origCardChange = cur;
-                        netRpc.RoomHeroCardChangeS2C.OnRoomHeroCardChangeS2CServerCallBackAsync = InterceptedCardChange;
+                        netRpc.RoomHeroCardChangeS2C.OnRoomHeroCardChangeS2CServerCallBackAsync = _wrapCardChange;
                         _hookInstallCount++;
                     }
                 }
@@ -213,19 +247,19 @@ namespace XingShu.SpectatorTelemetry
                 var netRpc = MonoSingletonProvider<NetManager>.inst?.RPC;
                 if (netRpc != null)
                 {
-                    if (netRpc.WatchJoinRoomS2C != null && netRpc.WatchJoinRoomS2C.OnWatchJoinRoomS2CServerCallBackAsync == InterceptedWatchJoin)
+                    if (netRpc.WatchJoinRoomS2C != null && IsOwnedWatchJoin(netRpc.WatchJoinRoomS2C.OnWatchJoinRoomS2CServerCallBackAsync))
                     {
                         netRpc.WatchJoinRoomS2C.OnWatchJoinRoomS2CServerCallBackAsync = _origWatchJoin;
                     }
-                    if (netRpc.WatchRefreshRoomStateS2C != null && netRpc.WatchRefreshRoomStateS2C.OnWatchRefreshRoomStateS2CServerCallBackAsync == InterceptedWatchRefresh)
+                    if (netRpc.WatchRefreshRoomStateS2C != null && IsOwnedWatchRefresh(netRpc.WatchRefreshRoomStateS2C.OnWatchRefreshRoomStateS2CServerCallBackAsync))
                     {
                         netRpc.WatchRefreshRoomStateS2C.OnWatchRefreshRoomStateS2CServerCallBackAsync = _origRefresh;
                     }
-                    if (netRpc.WatchExitRoomS2C != null && netRpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync == InterceptedWatchExit)
+                    if (netRpc.WatchExitRoomS2C != null && IsOwnedWatchExit(netRpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync))
                     {
                         netRpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync = _origExit;
                     }
-                    if (netRpc.RoomHeroCardChangeS2C != null && netRpc.RoomHeroCardChangeS2C.OnRoomHeroCardChangeS2CServerCallBackAsync == InterceptedCardChange)
+                    if (netRpc.RoomHeroCardChangeS2C != null && netRpc.RoomHeroCardChangeS2C.OnRoomHeroCardChangeS2CServerCallBackAsync == _wrapCardChange)
                     {
                         netRpc.RoomHeroCardChangeS2C.OnRoomHeroCardChangeS2CServerCallBackAsync = _origCardChange;
                     }

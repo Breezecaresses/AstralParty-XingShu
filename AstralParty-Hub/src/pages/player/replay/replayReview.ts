@@ -54,7 +54,7 @@ export function replayReview(report: ReplayAnalysisReport): ReviewItem[] {
         '最高，' + formatInt(best) + ' ' + unit });
     };
     peak('netEconomy', '个人净经济', '星币');
-    peak('totalDamage', '总伤害', '点');
+    peak('totalDamage', '输出伤害', '点');
     return notes;
   }
 

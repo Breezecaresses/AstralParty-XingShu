@@ -131,6 +131,7 @@ export interface WorkshopModItem {
   promoVideoUrl?: string;
   gallery?: WorkshopGalleryImage[];
   submittedAt?: string | null;
+  updatedAt?: string | null;
   downloads?: number;
   follows?: number;
   bookmarks?: number;
@@ -373,6 +374,35 @@ export function writeCachedWorkshopMods(data: WorkshopListResponse): void {
   }
 }
 
+function workshopTimeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(ms);
+  }
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new DOMException('Timeout', 'TimeoutError')), ms);
+  return controller.signal;
+}
+
+function workshopCombineAbortSignals(signals: AbortSignal[]): AbortSignal {
+  if (signals.length === 1) return signals[0];
+  if (typeof AbortSignal !== 'undefined' && typeof (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any === 'function') {
+    return AbortSignal.any(signals);
+  }
+  const controller = new AbortController();
+  const onAbort = (ev: Event) => {
+    const target = ev.target as AbortSignal | null;
+    controller.abort(target?.reason);
+  };
+  for (const s of signals) {
+    if (s.aborted) {
+      controller.abort(s.reason);
+      return controller.signal;
+    }
+    s.addEventListener('abort', onAbort, { once: true });
+  }
+  return controller.signal;
+}
+
 export async function fetchWorkshopMods(
   category: WorkshopCategory = 'all',
   query = '',
@@ -388,10 +418,10 @@ export async function fetchWorkshopMods(
   let res: Response;
   let text: string;
   try {
-    const deadline = AbortSignal.timeout(12_000);
+    const deadline = workshopTimeoutSignal(12_000);
     res = await fetch(url, {
       cache: 'no-store',
-      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+      signal: signal ? workshopCombineAbortSignals([signal, deadline]) : deadline,
     });
     text = await res.text();
   } catch {

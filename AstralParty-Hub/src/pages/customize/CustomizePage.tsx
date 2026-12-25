@@ -231,7 +231,7 @@ export function CustomizePage() {
       const filter =
         mode === 'image'
           ? '图片素材 (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp'
-          : '视频或动效包 (*.mp4;*.webm;*.mov;*.m4v;*.usm;*.bundle)|*.mp4;*.webm;*.mov;*.m4v;*.usm;*.bundle';
+          : '视频或动效包 (*.mp4;*.webm;*.mov;*.m4v;*.usm;*.xsvid;*.bundle)|*.mp4;*.webm;*.mov;*.m4v;*.usm;*.xsvid;*.bundle';
       const paths = await invoke<string[]>('customize_pick_files', {
         title: mode === 'image' ? '选择主页背景图片' : '选择主页背景视频或动效包',
         filter,

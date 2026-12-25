@@ -41,6 +41,17 @@ impl TransactionRepository {
         })
     }
 
+    pub fn set_backup_id(&self, tx_id: &str, backup_id: &str) -> HubResult<()> {
+        self.db.with_conn(|conn| {
+            conn.execute(
+                "UPDATE install_transactions SET backup_id = ?1 WHERE id = ?2",
+                params![backup_id, tx_id],
+            )
+            .map_err(|e| HubError::storage_error(format!("Failed to persist transaction backup_id: {e}")))?;
+            Ok(())
+        })
+    }
+
     pub fn update_state(&self, tx_id: &str, state: &str, finished_at: Option<chrono::DateTime<Utc>>, error_code: Option<&str>, error_message: Option<&str>) -> HubResult<()> {
         self.db.with_conn(|conn| {
             conn.execute(

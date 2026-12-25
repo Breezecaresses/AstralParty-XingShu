@@ -137,7 +137,7 @@ export async function renderChipPoster(report: ReplayAnalysisReport, pageNumber:
     ctx.font = '14px system-ui, sans-serif';
     const relicsText = heldChipNames(p.relics) || '无最终筹码记录';
     const rank = individualRank(report, p);
-    const results = [`总伤害 ${formatInt(p.totalDamage)}`, `净经济 ${formatInt(p.netEconomy)}`];
+    const results = [`输出伤害 ${formatInt(p.totalDamage)}`, `净经济 ${formatInt(p.netEconomy)}`];
     if (rank != null) results.push(`第 ${rank} 名`);
     if (replayMode(report.meta.modeId) === 'pve') {
       if (p.treatmentScore > 0) results.push(`治疗量 ${formatInt(p.treatmentScore)}`);
@@ -233,7 +233,7 @@ export function buildStandaloneHtmlReport(report: ReplayAnalysisReport): string 
   <body><h1>${escapeHtml(reportHeading)}</h1>
   <p>${escapeHtml(replayReportPerspective(report))} · 对局编号 ${escapeHtml(report.replayId)} · ${escapeHtml(replayRoundLabel(report.meta.rounds))} · ${escapeHtml(formatDuration(report.meta.durationSec))} · ${escapeHtml(replayOutcome(report).label)} · 版本 ${escapeHtml(report.meta.version)}</p>
   <h2>玩家汇总</h2>
-  <div class="players" role="region" aria-label="玩家汇总" tabindex="0"><table><thead><tr><th>席位</th><th>角色 / 玩家</th><th>总伤害</th><th>有效</th><th>任务怪 / Boss 伤害</th><th>击倒/倒下/治疗</th><th>净经济</th><th>${coop ? '转出 / ' : ''}前 6 轮代付率</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
+  <div class="players" role="region" aria-label="玩家汇总" tabindex="0"><table><thead><tr><th>席位</th><th>角色 / 玩家</th><th>输出伤害</th><th>有效</th><th>任务怪 / Boss 伤害</th><th>击倒/倒下/治疗</th><th>净经济</th><th>${coop ? '转出 / ' : ''}前 6 轮代付率</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
   ${observations.length ? `<h2>本局观察</h2><ul>${observations.map(h => `<li>${escapeHtml(h)}</li>`).join('')}</ul>` : ''}
   ${holdingsHtml ? `<h2>结算持有筹码</h2><ul>${holdingsHtml}</ul>` : ''}
   <h2>筹码选择 (${report.chipEvents.length} 次)</h2><ul>${chipsHtml || '<li>无筹码记录</li>'}</ul>

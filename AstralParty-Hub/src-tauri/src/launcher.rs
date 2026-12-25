@@ -31,6 +31,7 @@ pub struct LauncherDiskState {
     game_version: Option<String>,
     resource_version: Option<String>,
     installer_available: bool,
+    manifest_source: &'static str,
 }
 
 #[derive(Clone, Deserialize)]
@@ -108,6 +109,8 @@ struct CoreManifestWire {
     inventory: Vec<KnownRuntime>,
     #[serde(default)]
     official_modules: Vec<ModuleDefinition>,
+    #[serde(default)]
+    retired_modules: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -119,6 +122,7 @@ struct CoreManifestBundle {
     payload_sizes: HashMap<String, u64>,
     inventory: Vec<KnownRuntime>,
     official_modules: Vec<ModuleDefinition>,
+    retired_modules: Vec<String>,
     source: &'static str,
 }
 
@@ -266,6 +270,7 @@ fn parse_and_validate_core_manifest(raw: &[u8], source: &'static str) -> HubResu
         payload_sizes: wire.payload_sizes,
         inventory: wire.inventory,
         official_modules: wire.official_modules,
+        retired_modules: wire.retired_modules,
         source,
     })
 }
@@ -558,7 +563,8 @@ fn can_install_component(status: &LauncherDiskState) -> bool {
 fn disk_state(game: &GameInstallation, bundle: &CoreManifestBundle) -> HubResult<LauncherDiskState> {
     let (root, _) = canonical_game(game)?;
     let mut state = LauncherDiskState { state: "packageMissing", version: None, available_version: None,
-        game_version: None, resource_version: None, installer_available: false };
+        game_version: None, resource_version: None, installer_available: false,
+        manifest_source: bundle.source };
     {
         let release = &bundle.release;
         let Some(platform) = release.platforms.iter().find(|p| p.id == game.platform) else {
@@ -663,6 +669,87 @@ fn same_executable(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().replace('\\', "/").eq_ignore_ascii_case(&b.to_string_lossy().replace('\\', "/"))
 }
 
+pub(crate) fn is_game_running(game: &GameInstallation) -> bool {
+    let Ok((_, executable)) = canonical_game(game) else { return false };
+    ProcessGate::check_target(&executable).is_err()
+}
+
+pub(crate) fn verify_runtime_installed_for_game(game: &GameInstallation) -> HubResult<()> {
+    let bundle = cached_or_embedded_core_manifest()?;
+    let state = disk_state(game, &bundle)?;
+    if matches!(state.state, "installed" | "updateAvailable") {
+        return Ok(());
+    }
+    Err(error(
+        "RUNTIME_NOT_INSTALLED",
+        match state.state {
+            "installable" => "该渠道游戏尚未安装星枢插件，请先在「模组」页安装星枢插件后再启动观战端。",
+            "incompatible" => "该渠道游戏文件版本与当前星枢插件不匹配，请先在「模组」页检查并更新星枢插件。",
+            "unsupported" => "当前渠道暂不支持星枢插件自动观战。",
+            _ => "未检测到该渠道游戏的星枢插件，请先在「模组」页检查安装状态。",
+        },
+    ))
+}
+
+pub(crate) fn match_installed_runtime(
+    platform: &str,
+    root: &Path,
+) -> HubResult<(Option<(Option<String>, PathBuf)>, bool)> {
+    let mut checked_paths: HashMap<String, String> = HashMap::new();
+    let mut saw_bundle = false;
+    let mut read_hash = |rel: &str| -> HubResult<Option<(PathBuf, String)>> {
+        let key = rel.replace('\\', "/").to_lowercase();
+        let path = root.join(rel);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        saw_bundle = true;
+        if let Some(cached) = checked_paths.get(&key) {
+            return Ok(Some((path, cached.clone())));
+        }
+        let hash = compute_file_sha256(&path)?;
+        checked_paths.insert(key, hash.clone());
+        Ok(Some((path, hash)))
+    };
+
+    if let Ok(bundle) = cached_or_embedded_core_manifest() {
+        if let Some(plat) = bundle.release.platforms.iter().find(|p| p.id == platform) {
+            if let Some((path, actual)) = read_hash(&plat.bundle_relative_path)? {
+                let (state, version) =
+                    component_fingerprint(plat, &bundle.release.runtime_version, &bundle.inventory, &actual);
+                if matches!(state, "installed" | "updateAvailable") {
+                    return Ok((Some((version, path)), true));
+                }
+            }
+        }
+        for entry in bundle.inventory.iter().filter(|e| e.platform == platform) {
+            if let Some((path, actual)) = read_hash(&entry.bundle_relative_path)? {
+                if actual.eq_ignore_ascii_case(&entry.sha256) {
+                    return Ok((Some((Some(entry.version.clone()), path)), true));
+                }
+            }
+        }
+    }
+
+    let runtime_inventory = include_str!("runtime_inventory.generated.json");
+    #[cfg(feature = "launcher-preview")]
+    let runtime_inventory = option_env!("XINGSHU_PREVIEW_RUNTIME_INVENTORY").unwrap_or(runtime_inventory);
+    let runtimes: Vec<serde_json::Value> = serde_json::from_str(runtime_inventory).unwrap_or_default();
+    for runtime in runtimes.iter().filter(|r| r["platform"] == platform) {
+        let rel = runtime["bundleRelativePath"].as_str().unwrap_or_default();
+        if let Some((path, actual)) = read_hash(rel)? {
+            if actual.eq_ignore_ascii_case(runtime["sha256"].as_str().unwrap_or_default()) {
+                return Ok((Some((runtime["version"].as_str().map(String::from), path)), true));
+            }
+        }
+    }
+    Ok((None, saw_bundle))
+}
+
+fn notify_module_panel_changed(app: &tauri::AppHandle) {
+    let _ = app.emit_to(crate::module_panel::LABEL, "xingshu:modules-changed", ());
+}
+
 async fn install_core_component_for_game(
     game: &GameInstallation,
     app: &tauri::AppHandle,
@@ -701,7 +788,10 @@ async fn install_core_component_for_game(
     let res = tauri::async_runtime::spawn_blocking(move || install_component(&game_owned, stage.path(), &bundle_install, replace_conflicts)).await
         .map_err(|_| error("INSTALL_FAILED", "组件安装未完成。"))?;
     match &res {
-        Ok(_) => emit_component_progress(app, &channel, "done", 1, 1, 100, "星枢官方插件 Mod 安装完成"),
+        Ok(_) => {
+            emit_component_progress(app, &channel, "done", 1, 1, 100, "星枢官方插件 Mod 安装完成");
+            notify_module_panel_changed(app);
+        }
         Err(err) => emit_component_progress(app, &channel, "error", 0, 0, 0, err.message.clone()),
     }
     res
@@ -834,7 +924,10 @@ pub async fn launcher_restore(
     .map_err(|_| error("RESTORE_FAILED", "卸载并还原任务未完成。"))?;
 
     match &res {
-        Ok(_) => emit_component_progress(&app, &channel, "done", 1, 1, 100, "已卸载官方插件 Mod 并还原为官方原版"),
+        Ok(_) => {
+            emit_component_progress(&app, &channel, "done", 1, 1, 100, "已卸载官方插件 Mod 并还原为官方原版");
+            notify_module_panel_changed(&app);
+        }
         Err(err) => emit_component_progress(&app, &channel, "error", 0, 0, 0, err.message.clone()),
     }
     res
@@ -854,10 +947,17 @@ pub async fn launcher_start(installation_id: String, center: State<'_, Extension
         let verified = bundle.release.platforms.iter().any(|p| p.id == game.platform && p.game_assembly_sha256.eq_ignore_ascii_case(&hash))
             || extension_center::profiles().into_iter().any(|p| p["platformId"] == game.platform
                 && p["gameRuntimeDllSha256"].as_str().is_some_and(|h| h.eq_ignore_ascii_case(&hash)));
-        if !verified { return Err(error("INCOMPATIBLE", "请从官方渠道启动新版游戏，核对安装位置后重试。")); }
+        if !verified { return Err(error("INCOMPATIBLE", "请先用官方启动器更新并启动一次游戏，再核对安装位置后重试。")); }
     }
-    crate::commands::xingshu_commands::launch_game_uri(None, Some(game.platform), Some(exe.to_string_lossy().into_owned())).await
-        .map_err(|message| error("START_FAILED", message))
+    crate::commands::xingshu_commands::launch_game_uri_inner(
+        None,
+        Some(game.platform),
+        Some(exe.to_string_lossy().into_owned()),
+        None,
+        Some(&center.db),
+    )
+    .await
+    .map_err(|message| error("START_FAILED", message))
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -865,6 +965,8 @@ pub(crate) struct ModuleDefinition {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) description: String,
+    #[serde(default, rename = "minRuntimeVersion")]
+    pub(crate) min_runtime_version: Option<String>,
 }
 
 impl ModuleDefinition {
@@ -948,22 +1050,30 @@ fn embedded_modules() -> HubResult<Vec<ModuleDefinition>> {
 
 fn modules_from_bundle(bundle: &CoreManifestBundle) -> HubResult<Vec<ModuleDefinition>> {
     let embedded = embedded_modules()?;
+    let retired: HashSet<&str> = bundle.retired_modules.iter().map(String::as_str).collect();
     if bundle.official_modules.is_empty() {
-        return Ok(embedded);
+        return Ok(embedded
+            .into_iter()
+            .filter(|m| !retired.contains(m.id.as_str()))
+            .collect());
     }
-    let mut merged = Vec::with_capacity(bundle.official_modules.len().max(embedded.len()));
+    // When a remote or cached manifest explicitly provides officialModules, treat it
+    // as authoritative so modules retired remotely do not reappear from the embedded list.
+    let mut result = Vec::with_capacity(bundle.official_modules.len());
     let mut seen = HashSet::new();
     for item in &bundle.official_modules {
-        if seen.insert(item.id.clone()) {
-            merged.push(item.clone());
+        if !retired.contains(item.id.as_str()) && seen.insert(item.id.clone()) {
+            result.push(item.clone());
         }
     }
-    for item in embedded {
-        if seen.insert(item.id.clone()) {
-            merged.push(item);
+    if bundle.source == "embedded" {
+        for item in embedded {
+            if !retired.contains(item.id.as_str()) && seen.insert(item.id.clone()) {
+                result.push(item);
+            }
         }
     }
-    Ok(merged)
+    Ok(result)
 }
 
 fn modules() -> HubResult<Vec<ModuleDefinition>> {
@@ -1046,10 +1156,24 @@ struct LauncherModRow {
     disabled: bool,
     managed: bool,
     available: bool,
+    #[serde(rename = "requiresRuntimeUpdate")]
+    requires_runtime_update: bool,
 }
 
 #[derive(Serialize)]
 pub struct LauncherMods { modules: Vec<LauncherModRow>, ready: bool }
+
+fn needs_runtime_update(installed_version: Option<&str>, min_required: Option<&str>) -> bool {
+    let Some(min_ver) = min_required.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let Some(installed) = installed_version.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let installed_key = runtime_version_key(installed);
+    let min_key = runtime_version_key(min_ver);
+    !min_key.is_empty() && (installed_key.is_empty() || installed_key < min_key)
+}
 
 #[tauri::command]
 pub async fn launcher_mods(installation_id: Option<String>, center: State<'_, ExtensionCenter>) -> HubResult<LauncherMods> {
@@ -1058,7 +1182,9 @@ pub async fn launcher_mods(installation_id: Option<String>, center: State<'_, Ex
     let bundle = resolve_core_manifest(false).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let location = game.as_ref().map(canonical_game).transpose()?;
-        let ready = game.as_ref().and_then(|g| disk_state(g, &bundle).ok()).is_some_and(|s| modular_core_ready(&s));
+        let disk = game.as_ref().and_then(|g| disk_state(g, &bundle).ok());
+        let ready = disk.as_ref().is_some_and(modular_core_ready);
+        let installed_runtime_version = disk.as_ref().and_then(|s| s.version.as_deref());
         let available = game.as_ref().is_some_and(|game| {
             bundle.release.platforms.iter().any(|platform| platform.id == game.platform)
         });
@@ -1074,12 +1200,17 @@ pub async fn launcher_mods(installation_id: Option<String>, center: State<'_, Ex
                 !repo.get_installed_files_by_package(&id)?.is_empty()
             } else { false };
             let managed = has_db_record || active || is_disabled;
+            let requires_runtime_update = needs_runtime_update(
+                installed_runtime_version,
+                definition.min_runtime_version.as_deref(),
+            );
             Ok(LauncherModRow {
                 definition,
                 installed: active || is_disabled,
                 disabled: !active && is_disabled,
                 managed,
                 available,
+                requires_runtime_update,
             })
         }).collect::<HubResult<Vec<_>>>()?;
         let native_def = crate::native_anti_censor::module_definition();
@@ -1091,6 +1222,7 @@ pub async fn launcher_mods(installation_id: Option<String>, center: State<'_, Ex
                 disabled: false,
                 managed: true,
                 available: native_status.as_ref().map_or(true, |s| s.supported),
+                requires_runtime_update: false,
             });
         }
         Ok(LauncherMods { modules: rows, ready })
@@ -1337,6 +1469,7 @@ pub async fn launcher_change_mod(installation_id: String, mod_id: String, instal
         })
         .await
         .map_err(|_| error("MOD_INSTALL", "原生反和谐切换未完成。"))??;
+        notify_module_panel_changed(&app);
         return Ok(());
     }
     let bundle = resolve_core_manifest(false).await?;
@@ -1377,6 +1510,9 @@ pub async fn launcher_change_mod(installation_id: String, mod_id: String, instal
             Ok(()) => crate::workshop::emit_mod_progress(&app_for_end, &pkg_id_for_end, "done", 1, 1, 100, "模块已安装并启用"),
             Err(err) => crate::workshop::emit_mod_progress(&app_for_end, &pkg_id_for_end, "error", 0, 0, 0, err.message.clone()),
         }
+    }
+    if res.is_ok() {
+        notify_module_panel_changed(&app_for_end);
     }
     res
 }
@@ -1440,9 +1576,11 @@ pub async fn launcher_toggle_mod(
     mod_id: String,
     enabled: bool,
     center: State<'_, ExtensionCenter>,
+    app: tauri::AppHandle,
 ) -> HubResult<()> {
     let game = extension_center::get_game(&center.db, &installation_id)?;
     let _ = toggle_module_for_game(game, mod_id, enabled).await?;
+    notify_module_panel_changed(&app);
     Ok(())
 }
 
@@ -1612,6 +1750,7 @@ pub async fn launcher_install_all_official_mods(
         100,
         format!("已完成官方插件与 {total_count} 项功能模组部署"),
     );
+    notify_module_panel_changed(&app);
 
     Ok(LauncherBatchModsResult {
         core_installed,
@@ -1651,6 +1790,7 @@ pub async fn launcher_uninstall_all_official_mods(
         .any(|m| m.id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID);
     let total_count = all_modules.len() + usize::from(include_native);
 
+    let app_for_notify = app.clone();
     let (removed_count, skipped_count) = tauri::async_runtime::spawn_blocking(move || -> HubResult<(usize, usize)> {
         let (root, exe) = canonical_game(&game)?;
         let _lock = crate::workshop::operation_lock(&root)?;
@@ -1700,6 +1840,7 @@ pub async fn launcher_uninstall_all_official_mods(
     })
     .await
     .map_err(|_| error("MOD_INSTALL", "批量卸载任务未完成。"))??;
+    notify_module_panel_changed(&app_for_notify);
 
     Ok(LauncherBatchModsResult {
         core_installed: false,
@@ -2052,6 +2193,7 @@ mod tests {
                 id: format!("future-mod-{idx}"),
                 name: format!("未来动态模块 {idx}"),
                 description: format!("远端热更新下发的动态官方模块 {idx}"),
+                min_runtime_version: None,
             });
         }
         let expected_len = dyn_mods.len();
@@ -2128,6 +2270,7 @@ mod tests {
             id: "monster-action".to_string(),
             name: "怪物行动可视".to_string(),
             description: "测试兼容检查".to_string(),
+            min_runtime_version: None,
         };
         let bytes = build_official_module_xspkg(&mod_def).unwrap();
         let tmp = tempfile::NamedTempFile::new().unwrap();
@@ -2223,6 +2366,7 @@ mod tests {
             id: "party-detector".to_string(),
             name: "组队开黑查询".to_string(),
             description: "测试".to_string(),
+            min_runtime_version: None,
         };
         let path = dir.path().join("xingshu.launcher.party-detector.module");
 
@@ -2289,6 +2433,7 @@ mod tests {
             id: "hand-monitor".to_string(),
             name: "手牌监视".to_string(),
             description: "测试".to_string(),
+            min_runtime_version: None,
         };
         let archive = build_official_module_xspkg(&tracked).unwrap();
         assert_eq!(
@@ -2314,6 +2459,7 @@ mod tests {
             id: "party-detector".to_string(),
             name: "组队开黑查询".to_string(),
             description: "测试".to_string(),
+            min_runtime_version: None,
         };
         let (active_unmanaged, _) = unmanaged.paths(dir.path()).unwrap();
         std::fs::create_dir_all(active_unmanaged.parent().unwrap()).unwrap();
@@ -2326,9 +2472,9 @@ mod tests {
     fn preflight_marker_verification_blocks_tampered_batch_before_deleting_anything() {
         let dir = tempfile::tempdir().unwrap();
         let mods = vec![
-            ModuleDefinition { id: "hand-monitor".into(), name: "手牌监视".into(), description: "".into() },
-            ModuleDefinition { id: "party-detector".into(), name: "组队开黑查询".into(), description: "".into() },
-            ModuleDefinition { id: "lazy-helper".into(), name: "懒人助手".into(), description: "".into() },
+            ModuleDefinition { id: "hand-monitor".into(), name: "手牌监视".into(), description: "".into(), min_runtime_version: None },
+            ModuleDefinition { id: "party-detector".into(), name: "组队开黑查询".into(), description: "".into(), min_runtime_version: None },
+            ModuleDefinition { id: "lazy-helper".into(), name: "懒人助手".into(), description: "".into(), min_runtime_version: None },
         ];
         let (p0, _) = mods[0].paths(dir.path()).unwrap();
         let (p1, _) = mods[1].paths(dir.path()).unwrap();

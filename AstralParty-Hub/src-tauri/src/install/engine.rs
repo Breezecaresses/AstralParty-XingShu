@@ -159,6 +159,7 @@ impl InstallEngine {
                 &resolved_targets,
             )?;
             self.backup_repo.save(&b)?;
+            self.tx_repo.set_backup_id(&tx.id, &b.id)?;
             tx.backup_id = Some(b.id.clone());
             Some(b)
         } else {

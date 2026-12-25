@@ -91,6 +91,7 @@ pub struct Finding {
     path: String,
     sha256: String,
     level: String,
+    reason_code: String,
     description: String,
 }
 #[derive(Serialize)]
@@ -433,7 +434,7 @@ fn switch_files(root: &Path, item: &ModItem, receipt: &Receipt) -> HubResult<Vec
             // A user-editable receipt alone must never authorize removal of somebody else's PNG.
             let raw = verified_payload(&raw_path, file)?;
             if compute_sha256_bytes(&overlay_png(&raw, relative)?) != receipt.installed_sha256[i] {
-                return Err(HubError::security_violation("静态立绘收据与核验后的原始载荷不符。"));
+                return Err(HubError::security_violation("立绘替换收据与核验后的原始载荷不符。"));
             }
             confined(&dir, &format!("payload/{i}.png"))?
         } else {
@@ -456,30 +457,97 @@ fn fingerprint(path: &Path) -> HubResult<String> {
         Ok(String::new())
     }
 }
-fn classify_dll(name: &str, digest: &str) -> (&'static str, &'static str) {
+fn classify_dll(name: &str, digest: &str) -> (&'static str, &'static str, &'static str) {
     if name.eq_ignore_ascii_case("version.dll") && digest == LEGACY_SPEED {
         (
             "conflict",
-            "旧版独立 DLL 加速不支持星枢互斥协调，可能叠加倍率、影响计时；请勿与托管加速同时开启。",
+            "legacy_speed",
+            "旧版独立加速文件，无法与星枢内置变速协调，可能叠加倍率或影响计时；请勿同时开启。",
         )
     } else if name.eq_ignore_ascii_case("version.dll") && digest == COORDINATED_SPEED {
         (
             "compatible",
-            "已识别支持星枢 IPC 协调的原生加速版本；文件识别不代表当前游戏已加载或握手成功。",
+            "coordinated_speed",
+            "已识别可与星枢协调的原生加速文件；文件已存在不代表当前对局已启用。",
         )
     } else if name.to_lowercase().contains("xingshu") || name.to_lowercase().contains("apx") {
         (
             "review",
-            "检测到额外星枢/旧插件 DLL，可能重复注入内置功能；需核对来源及加载状态。",
+            "duplicate_xingshu",
+            "发现非星枢工坊安装的同名插件文件，可能与内置功能重复加载；建议核对来源。",
         )
     } else {
         (
             "review",
-            "外部 DLL/加载器，尚无经过验证的兼容指纹；仅记录，不按文件名判定为冲突。",
+            "unknown_external",
+            "没有认出这个外部加载文件，不一定有问题；这里仅作记录，不直接判定为冲突。",
         )
     }
 }
+fn collect_managed_workshop_plugin_paths(root: &Path) -> (HashSet<String>, HashSet<String>) {
+    let mut managed_files = HashSet::new();
+    let mut managed_dirs = HashSet::new();
+    if let Ok(receipt_dir) = confined(root, ".xingshu-mods/workshop-receipts") {
+        if let Ok(entries) = fs::read_dir(&receipt_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|s| s.to_str()) != Some("json") {
+                    continue;
+                }
+                let Ok(raw) = fs::read(&p) else { continue };
+                let Ok(val) = serde_json::from_slice::<serde_json::Value>(&raw) else { continue };
+                if val.get("installKind").and_then(|v| v.as_str()) != Some("plugin_mod") {
+                    continue;
+                }
+                if val.get("phase").and_then(|v| v.as_str()) == Some("restored") {
+                    continue;
+                }
+                if let Some(files) = val.get("files").and_then(|v| v.as_array()) {
+                    for f in files {
+                        if let Some(target) = f.get("target").and_then(|v| v.as_str()) {
+                            managed_files.insert(target.replace('\\', "/").to_lowercase());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(plugins_dir) = confined(root, "xingshu/plugins") {
+        if let Ok(entries) = fs::read_dir(&plugins_dir) {
+            for entry in entries.flatten() {
+                let dir = entry.path();
+                if !dir.is_dir() {
+                    continue;
+                }
+                if dir.join(".xingshu-desktop-owner.json").is_file()
+                    || dir.join(".xingshu-plugin-meta.json").is_file()
+                {
+                    if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
+                        managed_dirs.insert(format!("xingshu/plugins/{}", name.to_lowercase()));
+                    }
+                }
+            }
+        }
+    }
+    (managed_files, managed_dirs)
+}
+fn is_managed_workshop_plugin_dll(
+    root: &Path,
+    path: &Path,
+    managed_files: &HashSet<String>,
+    managed_dirs: &HashSet<String>,
+) -> bool {
+    let Ok(rel) = path.strip_prefix(root) else { return false };
+    let norm = rel.to_string_lossy().replace('\\', "/").to_lowercase();
+    if managed_files.contains(&norm) {
+        return true;
+    }
+    managed_dirs
+        .iter()
+        .any(|prefix| norm.starts_with(&format!("{prefix}/")))
+}
 fn scan_dlls(root: &Path) -> HubResult<Vec<Finding>> {
+    let (managed_files, managed_dirs) = collect_managed_workshop_plugin_paths(root);
     let mut paths = Vec::new();
     for e in fs::read_dir(root).map_err(|e| HubError::storage_error(e.to_string()))? {
         let e = e.map_err(|e| HubError::storage_error(e.to_string()))?;
@@ -519,6 +587,11 @@ fn scan_dlls(root: &Path) -> HubResult<Vec<Finding>> {
                     .extension()
                     .is_some_and(|s| s.eq_ignore_ascii_case("dll"))
             {
+                if d == "xingshu/plugins"
+                    && is_managed_workshop_plugin_dll(root, e.path(), &managed_files, &managed_dirs)
+                {
+                    continue;
+                }
                 paths.push(e.into_path());
             }
         }
@@ -545,20 +618,23 @@ fn scan_dlls(root: &Path) -> HubResult<Vec<Finding>> {
         let digest = hash(&safe)?;
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         let name_lower = name.to_lowercase();
-        let (mut level, base_desc) = classify_dll(&name, &digest);
+        let (mut level, mut reason_code, base_desc) = classify_dll(&name, &digest);
         let mut description = base_desc.to_string();
         if name_counts.get(&name_lower).copied().unwrap_or(0) > 1 {
             level = "conflict";
-            description = format!("检测到多路径同名 DLL 重复放置，易引发重复注入或资源覆盖冲突；{base_desc}");
+            reason_code = "duplicate_dll";
+            description = format!("发现多个位置放了同名加载文件，容易重复加载或互相覆盖；{base_desc}");
         } else if dual_proxy && (name_lower == "winhttp.dll" || name_lower == "version.dll") && level != "compatible" {
             level = "conflict";
-            description = format!("检测到 winhttp.dll 与 version.dll 双代理共存，易引发加载器冲突；{base_desc}");
+            reason_code = "dual_proxy";
+            description = format!("两个加载文件（winhttp.dll 与 version.dll）同时存在，可能互相影响；{base_desc}");
         }
         findings.push(Finding {
             name,
             path: safe.display().to_string(),
             sha256: digest,
             level: level.into(),
+            reason_code: reason_code.into(),
             description,
         });
     }
@@ -597,7 +673,7 @@ fn report(
                     return Ok(("已停用", false));
                 }
                 return Ok((if r.targets.iter().any(|t| t.starts_with("modimg/")) {
-                    "已安装 · 请启用静态立绘并在游戏内核对显示"
+                    "已安装 · 请启用立绘替换并在游戏内核对显示"
                 } else {
                     "已启用 · 显示待实测"
                 }, false));
@@ -611,7 +687,7 @@ fn report(
             let lib = lib.ok_or_else(|| HubError::storage_error("未找到本地模组库。"))?;
             prepare_install(root, lib, catalog, item, targets, &owners, false)?;
             Ok((if overlay {
-                "可安装 · 旧纹理将转为 PNG，需启用静态立绘"
+                "可安装 · 旧纹理将转为 PNG，需启用立绘替换"
             } else {
                 "可安装 · 资源映射已核验"
             }, true))
@@ -648,7 +724,7 @@ fn report(
     Ok(ModReport{game_path:root.display().to_string(),library_path:lib.map(|p|p.display().to_string()),compatible:ok,
         findings:scan_dlls(root)?,library,notes:vec!["外部 DLL 只做文件核验，运行状态请到运行时诊断查看。".into(),
         "内置库支持 Steam 国服和 TapTap Windows。TapTap 仅转换已核验原件的单张纹理，不替换游戏容器。模型、动画和语音未适配部分会跳过。".into(),
-        "转换后的 PNG 位于 modimg。请使用默认目录并启用静态立绘。同名图片或动态卡面冲突时会停止安装。".into(),
+        "转换后的 PNG 位于 modimg。请使用默认目录并启用立绘替换。同名图片或动态卡面冲突时会停止安装。".into(),
         "启用前备份当前文件；还原只恢复本条目的安装前备份。文件被其他工具改动后会停止，防止覆盖更新。".into(),
         "DLL 检查覆盖游戏根目录及常用加载器插件目录，仅已知指纹能够确认兼容或冲突；无法据此保证发现所有第三方修改。".into()]})
 }
@@ -720,7 +796,12 @@ pub(crate) fn restore_item_by_id(root: &Path, item_id: &str) -> HubResult<()> {
     restore(root, item)
 }
 
-fn local_state(item: &ModItem, phase: String, adaptation_reason: Option<String>) -> WorkshopLocalItemState {
+fn local_state(
+    item: &ModItem,
+    phase: String,
+    uses_modimg: bool,
+    adaptation_reason: Option<String>,
+) -> WorkshopLocalItemState {
     WorkshopLocalItemState {
         mod_id: item.id.clone(),
         name: item.name.clone(),
@@ -734,6 +815,7 @@ fn local_state(item: &ModItem, phase: String, adaptation_reason: Option<String>)
         installed_version: None,
         installed_sha256: None,
         installed_file_hashes: std::collections::HashMap::new(),
+        uses_modimg,
         needs_adaptation: adaptation_reason.is_some(),
         adaptation_reason,
     }
@@ -751,12 +833,13 @@ pub(crate) fn list_managed_library(
             Ok(Some(receipt)) if receipt.phase != "restored" => receipt,
             Ok(_) => continue,
             Err(error) => {
-                let mut state = local_state(item, "prepared".into(), Some(error.message));
+                let mut state = local_state(item, "prepared".into(), false, Some(error.message));
                 state.can_restore = false;
                 states.push(state);
                 continue;
             }
         };
+        let uses_modimg = receipt.targets.iter().any(|t| t.starts_with("modimg/"));
         let catalog = active.get_or_insert_with(|| install_catalog(root, game, &c));
         let error = catalog
             .as_ref()
@@ -771,7 +854,7 @@ pub(crate) fn list_managed_library(
                 Ok(())
             })
             .err();
-        states.push(local_state(item, receipt.phase, error.map(|e| e.message)));
+        states.push(local_state(item, receipt.phase, uses_modimg, error.map(|e| e.message)));
     }
     Ok(states)
 }
@@ -797,6 +880,7 @@ fn toggle_item(
 ) -> HubResult<WorkshopLocalItemState> {
     let receipt = read_receipt(root, item)?
         .ok_or_else(|| HubError::storage_error("没有此模组的安装记录。"))?;
+    let uses_modimg = receipt.targets.iter().any(|t| t.starts_with("modimg/"));
     let phase = if enabled { "installed" } else { "disabled" };
     if !matches!(receipt.phase.as_str(), "installed" | "disabled") {
         return Err(HubError::invalid_manifest("请先还原上次未完成的模组操作。"));
@@ -806,11 +890,12 @@ fn toggle_item(
             .and_then(|catalog| revalidate(root, &catalog, item, &receipt));
         if enabled {
             check?;
-            return Ok(local_state(item, receipt.phase, None));
+            return Ok(local_state(item, receipt.phase, uses_modimg, None));
         }
         return Ok(local_state(
             item,
             receipt.phase,
+            uses_modimg,
             check.err().map(|e| e.message),
         ));
     }
@@ -848,7 +933,7 @@ fn toggle_item(
             .err()
             .map(|e| e.message)
     };
-    Ok(local_state(item, phase.into(), reason))
+    Ok(local_state(item, phase.into(), uses_modimg, reason))
 }
 
 fn revalidate(root: &Path, catalog: &InstallCatalog, item: &ModItem, receipt: &Receipt) -> HubResult<()> {
@@ -983,7 +1068,7 @@ pub async fn external_mod_action(
                 let lib =
                     library_root().ok_or_else(|| HubError::storage_error("未找到本地模组库。"))?;
                 if install(&game, &root, &lib, &c, item)? {
-                    Ok("已安装并校验，旧纹理已转为 modimg 下的 PNG。请启用静态立绘并在游戏内核对显示。".into())
+                    Ok("已安装并校验，旧纹理已转为 modimg 下的 PNG。请启用立绘替换并在游戏内核对显示。".into())
                 } else {
                     Ok("已备份安装前文件并启用，文件校验通过；请进入游戏核对显示。".into())
                 }
@@ -1354,7 +1439,7 @@ mod tests {
         let png = root.join(PNG);
         let inspection = report(&game, root, Some(&lib), &c).unwrap();
         let entry = &inspection.library[0];
-        assert!(entry.can_install && entry.status.contains("静态立绘"));
+        assert!(entry.can_install && entry.status.contains("立绘替换"));
         assert_eq!(entry.files[0].target, PNG);
         assert!(!root.join(".xingshu-mods").exists());
         assert!(install(&game, root, &lib, &c, item).unwrap());

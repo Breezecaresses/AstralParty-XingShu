@@ -105,6 +105,28 @@ pub struct WorkshopInstallRequest {
     pub skip_conflicts: bool,
     #[serde(default)]
     pub replace_existing: bool,
+    #[serde(default, alias = "version")]
+    pub version_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PublishedVersion {
+    id: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub channel: String,
+    #[serde(default)]
+    pub platforms: Vec<String>,
+    #[serde(default)]
+    pub download_url: Option<String>,
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub install_kind: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -125,6 +147,8 @@ struct PublishedMod {
     pub size_bytes: u64,
     #[serde(default)]
     pub files: Vec<WorkshopDownloadFile>,
+    #[serde(default)]
+    pub versions: Vec<PublishedVersion>,
     #[serde(default)]
     downloadable: bool,
 }
@@ -153,6 +177,186 @@ fn matches_hosted_mod_download_url(actual: Option<&str>, expected_path: &str) ->
     raw.strip_prefix(expected_path)
         .and_then(|rest| rest.strip_prefix("?h="))
         .is_some_and(|tag| (4..=64).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn is_safe_version_segment(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 96
+        && !id.contains("..")
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+fn resolve_hosted_download_path(
+    mod_id: &str,
+    version_id: Option<&str>,
+    download_url: Option<&str>,
+) -> Option<String> {
+    if let Some(vid) = version_id.filter(|v| is_safe_version_segment(v)) {
+        let ver_path = format!("/api/workshop/mods/{mod_id}/versions/{vid}/download");
+        if matches_hosted_mod_download_url(download_url, &ver_path) {
+            return Some(ver_path);
+        }
+    }
+    let default_path = format!("/api/workshop/mods/{mod_id}/download");
+    if matches_hosted_mod_download_url(download_url, &default_path) {
+        return Some(default_path);
+    }
+    None
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SelectedDownload {
+    use_top_level_files: bool,
+    version_label: String,
+    install_kind: String,
+    download_path: Option<String>,
+    sha256: String,
+    size_bytes: u64,
+}
+
+fn select_published_version(
+    published: &PublishedMod,
+    game_platform: &str,
+    requested_version_id: Option<&str>,
+) -> HubResult<SelectedDownload> {
+    let requested = requested_version_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if let Some(vid) = requested {
+        let matched = published
+            .versions
+            .iter()
+            .find(|v| v.id.eq_ignore_ascii_case(vid) || (!v.version.is_empty() && v.version.eq_ignore_ascii_case(vid)))
+            .ok_or_else(|| HubError::invalid_manifest(format!("工坊清单中未找到指定版本：{vid}。")))?;
+        let plat_ok = if matched.platforms.is_empty() {
+            published.platforms.iter().any(|p| p == game_platform)
+        } else {
+            matched.platforms.iter().any(|p| p == game_platform)
+        };
+        if !plat_ok {
+            let supported = if matched.platforms.is_empty() {
+                published.platforms.join(" / ")
+            } else {
+                matched.platforms.join(" / ")
+            };
+            return Err(HubError::invalid_manifest(format!(
+                "所选版本（{}）仅适配 {}，与当前渠道 {} 不符。",
+                if matched.version.is_empty() { &matched.id } else { &matched.version },
+                supported,
+                game_platform
+            )));
+        }
+        let clean_path = resolve_hosted_download_path(
+            &published.id,
+            Some(&matched.id),
+            matched.download_url.as_deref(),
+        )
+        .ok_or_else(|| HubError::invalid_manifest("所选版本没有星枢服务器托管包。"))?;
+        return Ok(SelectedDownload {
+            use_top_level_files: false,
+            version_label: if matched.version.is_empty() {
+                published.version.clone()
+            } else {
+                matched.version.clone()
+            },
+            install_kind: matched
+                .install_kind
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| published.install_kind.clone()),
+            download_path: Some(clean_path),
+            sha256: matched.sha256.clone(),
+            size_bytes: matched.size_bytes,
+        });
+    }
+
+    if !published.platforms.iter().any(|p| p == game_platform) {
+        if game_platform == "STEAM_GLOBAL" {
+            return Err(HubError::invalid_manifest(format!(
+                "当前社区模组暂未提供 Steam 国际服适配版本（目前支持：{}）。",
+                published.platforms.join(" / ")
+            )));
+        }
+        return Err(HubError::invalid_manifest(format!(
+            "此模组适配 {}，与当前所选渠道 {} 不符。",
+            published.platforms.join(" / "),
+            game_platform
+        )));
+    }
+
+    let best_version = published
+        .versions
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, v)| {
+            let plat_ok = if v.platforms.is_empty() {
+                published.platforms.iter().any(|p| p == game_platform)
+            } else {
+                v.platforms.iter().any(|p| p == game_platform)
+            };
+            if !plat_ok {
+                return None;
+            }
+            let clean_path = resolve_hosted_download_path(
+                &published.id,
+                Some(&v.id),
+                v.download_url.as_deref(),
+            )?;
+            let valid_hash = v.sha256.len() == 64 && v.sha256.bytes().all(|b| b.is_ascii_hexdigit());
+            if !valid_hash || v.size_bytes == 0 {
+                return None;
+            }
+            let exact_single_rank: u8 = if v.platforms.len() == 1 && v.platforms[0] == game_platform {
+                0
+            } else {
+                1
+            };
+            let release_rank: u8 = if v.channel.is_empty() || v.channel.eq_ignore_ascii_case("release") {
+                0
+            } else {
+                1
+            };
+            let platform_count = if v.platforms.is_empty() {
+                usize::MAX
+            } else {
+                v.platforms.len()
+            };
+            Some(((exact_single_rank, release_rank, platform_count, idx), v, clean_path))
+        })
+        .min_by_key(|(rank, _, _)| *rank);
+
+    if let Some(((_, _, _, idx), v, clean_path)) = best_version {
+        let use_top_level_files =
+            idx == 0 && published.install_kind == "bundle_mod" && !published.files.is_empty();
+        return Ok(SelectedDownload {
+            use_top_level_files,
+            version_label: if v.version.is_empty() {
+                published.version.clone()
+            } else {
+                v.version.clone()
+            },
+            install_kind: v
+                .install_kind
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| published.install_kind.clone()),
+            download_path: Some(clean_path),
+            sha256: v.sha256.clone(),
+            size_bytes: v.size_bytes,
+        });
+    }
+
+    let use_top_level_files = published.install_kind == "bundle_mod" && !published.files.is_empty();
+    let default_path = resolve_hosted_download_path(&published.id, None, published.download_url.as_deref());
+    Ok(SelectedDownload {
+        use_top_level_files,
+        version_label: published.version.clone(),
+        install_kind: published.install_kind.clone(),
+        download_path: default_path,
+        sha256: published.sha256.clone(),
+        size_bytes: published.size_bytes,
+    })
 }
 
 pub(crate) async fn official_module_archive_with_progress<F>(
@@ -369,6 +573,8 @@ pub struct WorkshopLocalItemState {
     pub installed_sha256: Option<String>,
     #[serde(default)]
     pub installed_file_hashes: HashMap<String, String>,
+    #[serde(default)]
+    pub uses_modimg: bool,
     #[serde(default)]
     pub needs_adaptation: bool,
     #[serde(default)]
@@ -644,7 +850,7 @@ fn validate_managed_pe_dotnet_dll(data: &[u8], leaf: &str) -> HubResult<String> 
         )));
     }
     let pe_off = read_u32_le(data, 0x3C).unwrap_or(0) as usize;
-    if pe_off < 0x40 || pe_off.saturating_add(24) > data.len() || &data[pe_off..pe_off + 4] != b"PE  " {
+    if pe_off < 0x40 || pe_off.saturating_add(24) > data.len() || &data[pe_off..pe_off + 4] != b"PE\0\0" {
         return Err(HubError::security_violation(format!(
             "插件 DLL 缺少有效 PE 头签名：{leaf}"
         )));
@@ -780,7 +986,7 @@ fn validate_plugin_target(root: &Path, target_rel: &str) -> HubResult<(String, P
     let norm = target_rel.trim().replace('\\', "/");
     let sub = norm
         .strip_prefix("xingshu/plugins/")
-        .ok_or_else(|| HubError::security_violation("插件目标路径必须位于 xingshu/plugins/ 目录下。"))?;
+        .ok_or_else(|| HubError::security_violation("插件目标路径不在星枢插件目录范围内。"))?;
     let clean_sub = sanitize_plugin_rel_under_plugins(sub)
         .ok_or_else(|| HubError::security_violation("插件文件路径不符合安全白名单规范。"))?;
     let full_rel = format!("xingshu/plugins/{clean_sub}");
@@ -1603,7 +1809,7 @@ fn prepare_images(staged: &mut [StagedBundle]) -> HubResult<()> {
 fn install_message(files: &[WorkshopReceiptFile], mut message: String) -> String {
     let count = files.iter().filter(|f| f.target.starts_with("modimg/")).count();
     if count > 0 {
-        message.push_str(&format!("其中 {count} 张贴图已适配到 modimg，需启用静态立绘并使用默认目录。"));
+        message.push_str(&format!("其中 {count} 张贴图已适配为独立立绘，需启用「立绘替换」并使用默认目录。"));
     }
     message
 }
@@ -1804,7 +2010,7 @@ fn apply_resolved(
     }
     let skipped_count = conflicts.len();
 
-    let mut targets_and_baselines: Vec<(PathBuf, String, bool)> =
+    let mut targets_and_baselines: Vec<(PathBuf, String, String, bool, bool)> =
         Vec::with_capacity(normalized_entries.len());
 
     let prior_targets: HashMap<_, _> = previous
@@ -1819,16 +2025,37 @@ fn apply_resolved(
         // uninstalling the previous version. Never replace an unrelated loose image.
         let prior = prior_targets.get(&target_key(norm_target));
         let image = norm_target.starts_with("modimg/");
-        let baseline_hash = if let Some(old) = prior {
-            old.baseline_sha256.clone()
+        let (baseline_hash, before_hash, use_disk_as_backup_source) = if let Some(old) = prior {
+            let on_disk = if target_abs.is_file() {
+                compute_file_sha256(target_abs)?
+            } else {
+                String::new()
+            };
+            if on_disk.eq_ignore_ascii_case(&old.mod_sha256) {
+                (old.baseline_sha256.clone(), old.mod_sha256.clone(), false)
+            } else if !old.baseline_sha256.is_empty() && on_disk.eq_ignore_ascii_case(&old.baseline_sha256) {
+                // Game file was already verified back to original vanilla bytes.
+                (old.baseline_sha256.clone(), on_disk, true)
+            } else if !image
+                && !entry.expected_original_sha256.is_empty()
+                && on_disk.eq_ignore_ascii_case(&entry.expected_original_sha256)
+            {
+                // Game updated to a newer vanilla asset that this updated mod targets.
+                (on_disk.clone(), on_disk, true)
+            } else if image && on_disk.is_empty() {
+                (String::new(), String::new(), false)
+            } else {
+                (old.baseline_sha256.clone(), old.mod_sha256.clone(), false)
+            }
         } else if image && target_abs.exists() {
             return Err(HubError::security_violation(
-                "静态立绘目录已有同名文件，已停止安装。",
+                "立绘替换目录已有同名文件，已停止安装。",
             ));
         } else if target_abs.is_file() {
-            compute_file_sha256(target_abs)?
+            let on_disk = compute_file_sha256(target_abs)?;
+            (on_disk.clone(), on_disk, true)
         } else if image {
-            String::new()
+            (String::new(), String::new(), false)
         } else {
             return Err(HubError::invalid_manifest(
                 "游戏目标资产不存在，请先完成游戏资源更新。",
@@ -1857,7 +2084,13 @@ fn apply_resolved(
                 ));
             }
         }
-        targets_and_baselines.push((target_abs.clone(), baseline_hash, *is_addr));
+        targets_and_baselines.push((
+            target_abs.clone(),
+            baseline_hash,
+            before_hash,
+            use_disk_as_backup_source,
+            *is_addr,
+        ));
     }
 
     active.ensure_current()?;
@@ -1865,7 +2098,7 @@ fn apply_resolved(
     let mut files = Vec::new();
     let mut retained = HashSet::new();
     let disabled = previous.is_some_and(|r| r.phase == "disabled");
-    for (idx, ((target, baseline, _), (entry, rel, _, _))) in targets_and_baselines
+    for (idx, ((target, baseline, before_hash, use_disk_source, _), (entry, rel, _, _))) in targets_and_baselines
         .iter()
         .zip(&normalized_entries)
         .enumerate()
@@ -1874,19 +2107,16 @@ fn apply_resolved(
         retained.insert(key.clone());
         let prior = prior_targets.get(&key);
         if !baseline.is_empty() {
-            let source = match prior {
-                Some(f) => backup_file_path(root, &clean_id, f.index)?,
-                None => target.clone(),
+            let source = match (prior, *use_disk_source) {
+                (Some(f), false) => backup_file_path(root, &clean_id, f.index)?,
+                _ => target.clone(),
             };
             let original = mod_resources::read_verified(&source, baseline)?;
             plan.put_cache(&backup_file_path(root, &clean_id, idx)?, &original)?;
         }
         plan.put_cache(&payload_file_path(root, &clean_id, idx)?, &entry.bytes)?;
         if !disabled {
-            let before = prior
-                .map(|f| f.mod_sha256.as_str())
-                .unwrap_or(baseline.as_str());
-            plan.put(target, before, Some(&entry.bytes))?;
+            plan.put(target, before_hash, Some(&entry.bytes))?;
         } else {
             // A disabled update must leave the original in place, even on failure.
             let bytes = if baseline.is_empty() {
@@ -2183,7 +2413,7 @@ pub(crate) fn restore_bundle_receipt(root: &Path, receipt: &WorkshopReceipt) -> 
     for f in &receipt.files {
         let (norm_target, target_abs) = validate_install_target(root, &f.target)?;
         if norm_target.starts_with("modimg/") && !f.baseline_sha256.is_empty() {
-            return Err(HubError::security_violation("静态立绘收据异常，停止还原。"));
+            return Err(HubError::security_violation("立绘替换收据异常，停止还原。"));
         }
         let current_hash = if target_abs.is_file() {
             compute_file_sha256(&target_abs)?
@@ -2333,6 +2563,65 @@ fn archive_baseline(
     }
 }
 
+pub(crate) fn clear_stale_bundle_receipt(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()> {
+    if receipt.phase == "restored" {
+        return Ok(());
+    }
+    if receipt.files.is_empty() || receipt.phase == "disabled" {
+        let mut updated = receipt.clone();
+        updated.phase = "restored".into();
+        return save_workshop_receipt(root, &updated);
+    }
+    let files = receipt
+        .files
+        .iter()
+        .map(|f| {
+            let (_, target) = validate_install_target(root, &f.target)?;
+            Ok(SwitchFile {
+                target,
+                baseline: backup_file_path(root, &receipt.mod_id, f.index)?,
+                payload: payload_file_path(root, &receipt.mod_id, f.index)?,
+                baseline_sha256: f.baseline_sha256.clone(),
+                mod_sha256: f.mod_sha256.clone(),
+            })
+        })
+        .collect::<HubResult<Vec<_>>>()?;
+    let mut updated = receipt.clone();
+    updated.phase = "restored".into();
+    mod_resources::transaction::clear_stale_receipt(
+        root,
+        &receipt_path(root, &receipt.mod_id)?,
+        &files,
+        || save_workshop_receipt(root, &updated),
+    )
+}
+
+pub(crate) fn mark_xspkg_transaction_restored_in_locked_root(root: &Path, tx_id: &str) -> HubResult<()> {
+    let dir = confined(root, ".xingshu-mods/workshop-receipts")?;
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(&dir)
+        .map_err(|e| HubError::storage_error(e.to_string()))?
+        .flatten()
+    {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+        let Ok(Some(mut receipt)) = read_workshop_receipt(root, id) else { continue };
+        if receipt.phase != "restored"
+            && receipt.install_kind == "xspkg"
+            && receipt.transaction_id.as_deref() == Some(tx_id)
+        {
+            receipt.phase = "restored".into();
+            save_workshop_receipt(root, &receipt)?;
+        }
+    }
+    Ok(())
+}
+
 fn downloaded_archive_path(root: &Path, id: &str) -> HubResult<PathBuf> {
     let id = sanitize_mod_id(id)?;
     confined(root, &format!(".xingshu-mods/downloads/{id}/{id}.zip"))
@@ -2360,6 +2649,7 @@ fn local_state(root: &Path, receipt: WorkshopReceipt) -> HubResult<WorkshopLocal
             downloaded_path = Some(path.display().to_string());
         }
     }
+    let uses_modimg = receipt.files.iter().any(|f| f.target.starts_with("modimg/"));
     let installed_file_hashes: HashMap<String, String> = receipt
         .files
         .into_iter()
@@ -2384,6 +2674,7 @@ fn local_state(root: &Path, receipt: WorkshopReceipt) -> HubResult<WorkshopLocal
         installed_version: receipt.version,
         installed_sha256: receipt.archive_sha256,
         installed_file_hashes,
+        uses_modimg,
         needs_adaptation: false,
         adaptation_reason: None,
     })
@@ -2428,16 +2719,10 @@ async fn run_workshop_download_and_install(
     emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "fetching_meta", 0, 0, 2, "正在获取模组清单…");
     let client = remote_content::client()?;
     let published = published_mod(&client, mod_id).await?;
-    if !published.platforms.iter().any(|p| p == &game.platform) {
-        return Err(HubError::invalid_manifest(format!(
-            "此模组适配 {}，与当前所选渠道 {} 不符。",
-            published.platforms.join(" / "),
-            game.platform
-        )));
-    }
+    let selected = select_published_version(&published, &game.platform, request.version_id.as_deref())?;
 
     // Path 1: Explicit verified bundle file mapping (Seed items & curated bundle manifests).
-    if published.install_kind == "bundle_mod" && !published.files.is_empty() {
+    if selected.use_top_level_files {
         let total_declared = published.files.iter().try_fold(0_u64, |sum, f| sum.checked_add(f.size));
         if published.files.len() > MAX_ZIP_ENTRIES || total_declared.is_none_or(|n| n > MAX_ZIP_UNCOMPRESSED_BYTES) {
             return Err(HubError::security_violation("工坊资源数量或总大小超过限制。"));
@@ -2751,17 +3036,16 @@ async fn run_workshop_download_and_install(
     }
 
     // Path 2: Single downloadable package archive (.xspkg or .zip).
-    let path = format!("/api/workshop/mods/{mod_id}/download");
-    if !matches_hosted_mod_download_url(published.download_url.as_deref(), &path) {
-        return Err(HubError::invalid_manifest("该条目没有星枢服务器托管包。"));
-    }
-    let total_bytes = published.size_bytes;
+    let path = selected
+        .download_path
+        .ok_or_else(|| HubError::invalid_manifest("该条目没有星枢服务器托管包。"))?;
+    let total_bytes = selected.size_bytes;
     emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "downloading", 0, total_bytes, 4, "正在连接星枢工坊下载模组包…");
     let archive_bytes = remote_content::verified_with_progress(
         &client,
         &path,
-        &published.sha256,
-        published.size_bytes,
+        &selected.sha256,
+        selected.size_bytes,
         MAX_ARCHIVE_BYTES,
         |dl, total| {
             let pct = scaled_download_percent(dl, total);
@@ -2772,14 +3056,14 @@ async fn run_workshop_download_and_install(
 
     emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "verifying", total_bytes, total_bytes, 93, "正在校验 SHA-256 与资源清单…");
 
-    if published.install_kind == "xspkg" {
+    if selected.install_kind == "xspkg" {
         if mod_id.starts_with("xingshu.launcher.") {
             return Err(HubError::invalid_manifest("官方模块请使用启动器自带的模块安装入口。"));
         }
 
         let svc = install_service;
         let mod_name = published.name;
-        let published_ver = published.version;
+        let published_ver = selected.version_label;
         let mod_id_owned = mod_id.to_string();
         let replace_existing = request.replace_existing;
         emit_tracked_mod_progress(
@@ -2853,7 +3137,7 @@ async fn run_workshop_download_and_install(
         });
     }
 
-    if published.install_kind == "bundle_mod" {
+    if selected.install_kind == "bundle_mod" {
         let replace_existing = request.replace_existing;
         emit_tracked_mod_progress(
             app,
@@ -2872,7 +3156,7 @@ async fn run_workshop_download_and_install(
         );
         let root_for_zip = root.clone();
         let name = published.name;
-        let published_ver = published.version;
+        let published_ver = selected.version_label;
         let mod_id_owned = mod_id.to_string();
         let skip_conflicts = request.skip_conflicts;
         let (receipt, skipped_count) = tokio::task::spawn_blocking(move || {
@@ -2917,13 +3201,13 @@ async fn run_workshop_download_and_install(
         });
     }
 
-    if published.install_kind != "external_archive" && published.install_kind != "plugin_mod" {
+    if selected.install_kind != "external_archive" && selected.install_kind != "plugin_mod" {
         return Err(HubError::invalid_manifest("服务器提供了无法识别的模组类型。"));
     }
 
     let replace_existing = request.replace_existing;
     let plugin_probe = extract_plugin_entries_from_zip(&archive_bytes, mod_id)?;
-    if !plugin_probe.is_empty() || published.install_kind == "plugin_mod" {
+    if !plugin_probe.is_empty() || selected.install_kind == "plugin_mod" {
         if plugin_probe.is_empty() {
             return Err(HubError::invalid_manifest("压缩包中未检测到有效的星枢外部插件 (.dll)。"));
         }
@@ -2937,14 +3221,14 @@ async fn run_workshop_download_and_install(
             total_bytes,
             96,
             if replace_existing {
-                "正在安全更新星枢外部插件至 xingshu/plugins/…"
+                "正在安全更新社区插件…"
             } else {
-                "正在校验并将星枢外部插件安装至 xingshu/plugins/…"
+                "正在校验并安装社区插件…"
             },
         );
         let root_for_plugin = root.clone();
         let name = published.name;
-        let published_ver = published.version;
+        let published_ver = selected.version_label;
         let mod_id_owned = mod_id.to_string();
         let archive_sha = sha256_hex(&archive_bytes);
         let receipt = tokio::task::spawn_blocking(move || {
@@ -2968,11 +3252,11 @@ async fn run_workshop_download_and_install(
             mod_id: receipt.mod_id,
             phase: if disabled { "disabled".into() } else { receipt.phase },
             message: if disabled {
-                format!("已更新星枢外部插件（共 {count} 个文件），已保留停用状态。")
+                format!("已更新社区插件（共 {count} 个文件），已保留停用状态。")
             } else if replace_existing {
-                format!("已安全更新星枢外部插件（共 {count} 个文件写入 xingshu/plugins/），重启游戏后生效。")
+                format!("已安全更新社区插件（共 {count} 个文件），重启游戏后生效。")
             } else {
-                format!("已通过安全校验并安装星枢外部插件至 xingshu/plugins/（共 {count} 个文件），需安装星枢核心框架后重启游戏生效。")
+                format!("已通过安全校验并安装社区插件（共 {count} 个文件），安装星枢插件并重启游戏后生效。")
             },
             downloaded_path: None,
             transaction_id: None,
@@ -3024,6 +3308,7 @@ async fn run_workshop_download_and_install(
 pub async fn workshop_restore_mod(
     installation_id: String,
     mod_id: String,
+    forget_stale: Option<bool>,
     center: State<'_, ExtensionCenter>,
     install_service: State<'_, InstallService>,
 ) -> HubResult<String> {
@@ -3031,6 +3316,7 @@ pub async fn workshop_restore_mod(
     let game = get_game(&center.db, &installation_id)?;
     let root = game_root(&game)?;
     let service = install_service.inner();
+    let forget = forget_stale.unwrap_or(false);
 
     tokio::task::block_in_place(|| {
         let _lock = operation_lock(&root)?;
@@ -3054,6 +3340,10 @@ pub async fn workshop_restore_mod(
                 return Ok("已移除插件及其离线缓存。".into());
             }
             ("bundle_mod", "disabled") => {
+                if forget {
+                    clear_stale_bundle_receipt(&root, &receipt)?;
+                    return Ok("已清理失效的模组记录，未改动当前游戏文件。".into());
+                }
                 restore_bundle_receipt(&root, &receipt)?;
                 return Ok("已移除停用的资源模组。".into());
             }
@@ -3061,9 +3351,10 @@ pub async fn workshop_restore_mod(
             ("external_archive", "downloaded") => {
                 let path = downloaded_archive_path(&root, &clean_id)?;
                 let sha = receipt.archive_sha256.as_deref().unwrap_or_default();
-                if path
-                    .try_exists()
-                    .map_err(|e| HubError::storage_error(e.to_string()))?
+                if !forget
+                    && path
+                        .try_exists()
+                        .map_err(|e| HubError::storage_error(e.to_string()))?
                     && !compute_file_sha256(&path)?.eq_ignore_ascii_case(sha)
                 {
                     return Err(HubError::security_violation(
@@ -3071,27 +3362,44 @@ pub async fn workshop_restore_mod(
                     ));
                 }
                 if let Some(drop) = crate::dropped_mods::workshop_drop(&root, &path, sha)? {
-                    crate::dropped_mods::restore_dropped_in_locked_root(
-                        &game,
-                        &root,
-                        &drop.mod_id,
-                        Some(service),
-                    )?;
+                    if forget {
+                        crate::dropped_mods::clear_stale_dropped_in_locked_root(
+                            &game,
+                            &root,
+                            &drop.mod_id,
+                            Some(service),
+                        )?;
+                    } else {
+                        crate::dropped_mods::restore_dropped_in_locked_root(
+                            &game,
+                            &root,
+                            &drop.mod_id,
+                            Some(service),
+                        )?;
+                    }
                 }
-                match fs::remove_file(path) {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(HubError::storage_error(e.to_string())),
+                if !forget {
+                    match fs::remove_file(path) {
+                        Ok(()) => {}
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => return Err(HubError::storage_error(e.to_string())),
+                    }
                 }
             }
             ("xspkg", "installed" | "prepared") => {
-                let tx = receipt
-                    .transaction_id
-                    .as_deref()
-                    .ok_or_else(|| HubError::storage_error("缺少模组安装事务标识。"))?;
-                service.rollback_mod_transaction(tx, &game.id)?;
+                if !forget {
+                    let tx = receipt
+                        .transaction_id
+                        .as_deref()
+                        .ok_or_else(|| HubError::storage_error("缺少模组安装事务标识。"))?;
+                    service.rollback_mod_transaction(tx, &game.id)?;
+                }
             }
             ("bundle_mod", "installed" | "prepared") => {
+                if forget {
+                    clear_stale_bundle_receipt(&root, &receipt)?;
+                    return Ok("已清理失效的模组记录（未改动已被游戏更新的文件）。".into());
+                }
                 restore_bundle_receipt(&root, &receipt)?;
                 return Ok("已还原安装前备份文件。".into());
             }
@@ -4270,6 +4578,109 @@ mod tests {
             Some("/api/workshop/mods/xingshu.community.lowhp-music/download?h=2f3813a6343c&extra=1"),
             expected
         ));
+    }
+
+    #[test]
+    fn select_published_version_prefers_exact_channel_pack_over_shared_portrait_ui() {
+        let sha_steam = "a".repeat(64);
+        let sha_portrait = "b".repeat(64);
+        let sha_taptap = "c".repeat(64);
+        let sha_bili = "d".repeat(64);
+        let mod_id = "local.658bfbc2cf723c8b";
+        let published = PublishedMod {
+            id: mod_id.into(),
+            name: "修女日服联动皮".into(),
+            version: "2.0.0".into(),
+            install_kind: "bundle_mod".into(),
+            platforms: vec!["STEAM_CN".into(), "TAPTAP".into(), "BILIBILI".into(), "WEGAME".into()],
+            download_url: Some(format!("/api/workshop/mods/{mod_id}/download?h=aaaaaaaaaaaa")),
+            sha256: sha_steam.clone(),
+            size_bytes: 1000,
+            files: vec![WorkshopDownloadFile {
+                target: "AstralParty_CN_Data/StreamingAssets/aa/StandaloneWindows64/0123456789abcdef0123456789abcdef.bundle".into(),
+                sha256: sha_steam.clone(),
+                original_sha256: "e".repeat(64),
+                size: 1000,
+                assets: vec![],
+                payload_url: Some("/api/workshop/mods/local.658bfbc2cf723c8b/files/0".into()),
+            }],
+            versions: vec![
+                PublishedVersion {
+                    id: "full-steam".into(),
+                    version: "2.0.0".into(),
+                    channel: "release".into(),
+                    platforms: vec!["STEAM_CN".into()],
+                    download_url: Some(format!("/api/workshop/mods/{mod_id}/versions/full-steam/download?h=aaaaaaaaaaaa")),
+                    sha256: sha_steam.clone(),
+                    size_bytes: 1000,
+                    install_kind: Some("bundle_mod".into()),
+                },
+                PublishedVersion {
+                    id: "portrait-ui".into(),
+                    version: "2.0.0-portrait".into(),
+                    channel: "release".into(),
+                    platforms: vec!["STEAM_CN".into(), "TAPTAP".into(), "BILIBILI".into(), "WEGAME".into()],
+                    download_url: Some(format!("/api/workshop/mods/{mod_id}/versions/portrait-ui/download?h=bbbbbbbbbbbb")),
+                    sha256: sha_portrait.clone(),
+                    size_bytes: 500,
+                    install_kind: Some("bundle_mod".into()),
+                },
+                PublishedVersion {
+                    id: "full-taptap".into(),
+                    version: "2.0.0-taptap".into(),
+                    channel: "release".into(),
+                    platforms: vec!["TAPTAP".into()],
+                    download_url: Some(format!("/api/workshop/mods/{mod_id}/versions/full-taptap/download?h=cccccccccccc")),
+                    sha256: sha_taptap.clone(),
+                    size_bytes: 900,
+                    install_kind: Some("bundle_mod".into()),
+                },
+                PublishedVersion {
+                    id: "full-bilibili".into(),
+                    version: "2.0.0-bilibili".into(),
+                    channel: "release".into(),
+                    platforms: vec!["BILIBILI".into()],
+                    download_url: Some(format!("/api/workshop/mods/{mod_id}/versions/full-bilibili/download?h=dddddddddddd")),
+                    sha256: sha_bili.clone(),
+                    size_bytes: 900,
+                    install_kind: Some("bundle_mod".into()),
+                },
+            ],
+            downloadable: true,
+        };
+
+        // Steam CN uses index 0 -> top-level fast files path
+        let steam = select_published_version(&published, "STEAM_CN", None).unwrap();
+        assert!(steam.use_top_level_files);
+        assert_eq!(steam.sha256, sha_steam);
+
+        // TapTap & Bilibili pick exact single-platform full packs over shared portrait-ui, with clean path (no ?h=)
+        let taptap = select_published_version(&published, "TAPTAP", None).unwrap();
+        assert!(!taptap.use_top_level_files);
+        assert_eq!(taptap.sha256, sha_taptap);
+        assert_eq!(taptap.download_path.as_deref(), Some("/api/workshop/mods/local.658bfbc2cf723c8b/versions/full-taptap/download"));
+
+        let bili = select_published_version(&published, "BILIBILI", None).unwrap();
+        assert!(!bili.use_top_level_files);
+        assert_eq!(bili.sha256, sha_bili);
+        assert_eq!(bili.download_path.as_deref(), Some("/api/workshop/mods/local.658bfbc2cf723c8b/versions/full-bilibili/download"));
+
+        // WeGame falls back to shared portrait-ui (only version matching WEGAME)
+        let wegame = select_published_version(&published, "WEGAME", None).unwrap();
+        assert!(!wegame.use_top_level_files);
+        assert_eq!(wegame.sha256, sha_portrait);
+
+        // Explicit version_id overrides channel default (e.g. Steam user explicitly choosing portrait-ui)
+        let explicit = select_published_version(&published, "STEAM_CN", Some("portrait-ui")).unwrap();
+        assert!(!explicit.use_top_level_files);
+        assert_eq!(explicit.sha256, sha_portrait);
+
+        // Explicit version_id incompatible with current channel is rejected
+        assert!(select_published_version(&published, "STEAM_CN", Some("full-taptap")).is_err());
+
+        // STEAM_GLOBAL gets a clear international-server message
+        let global_err = select_published_version(&published, "STEAM_GLOBAL", None).unwrap_err();
+        assert!(global_err.message.contains("Steam 国际服"));
     }
 }
 

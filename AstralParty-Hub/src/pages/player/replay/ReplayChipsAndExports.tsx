@@ -298,7 +298,7 @@ export const ReplayFullReportTab: React.FC<{ report: ReplayAnalysisReport }> = (
               <th>角色 / 玩家</th>
               <th className="num">
                 <button type="button" className="replay-sort-btn" onClick={() => toggleSort('totalDamage')}>
-                  总伤害 / 有效 <span>{sortArrow('totalDamage')}</span>
+                  输出伤害 / 有效 <span>{sortArrow('totalDamage')}</span>
                 </button>
               </th>
               <th className="num">

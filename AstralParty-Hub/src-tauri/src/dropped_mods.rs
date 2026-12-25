@@ -688,8 +688,19 @@ fn source_hash(source: &Path) -> String {
     sha256_hex(path.to_string_lossy().replace('\\', "/").as_bytes())
 }
 
+fn is_staged_drop_path(source: &Path) -> bool {
+    source.components().any(|c| {
+        matches!(c, std::path::Component::Normal(seg) if seg.to_string_lossy().eq_ignore_ascii_case("staged-drops"))
+    })
+}
+
 fn derive_mod_id(source: &Path, digest: &str) -> String {
-    let identity = sha256_hex(format!("{}:{}", source_hash(source), digest.to_ascii_lowercase()).as_bytes());
+    let input = if is_staged_drop_path(source) {
+        format!("staged:{}", digest.to_ascii_lowercase())
+    } else {
+        format!("{}:{}", source_hash(source), digest.to_ascii_lowercase())
+    };
+    let identity = sha256_hex(input.as_bytes());
     format!("drop.{}", &identity[..48])
 }
 
@@ -3026,7 +3037,7 @@ fn install_dropped_in_locked_root_with_password(
         source_kind: inspect.source_kind.clone(),
         phase: "installed".into(),
         installed_at: Utc::now().to_rfc3339(),
-        transaction_id: None,
+        transaction_id: install_service.map(|_| backup_id.clone()),
         backup_id: Some(backup_id.clone()),
         files: receipt_files,
         archive_sha256: Some(inspect.archive_sha256.clone()),
@@ -3056,8 +3067,8 @@ fn install_dropped_in_locked_root_with_password(
         },
     )?;
 
+    let now = Utc::now();
     if let Some(repo) = backup_repo {
-        let now = Utc::now();
         let backup_record = Backup {
             id: backup_id.clone(),
             backup_type: "DROPPED_MOD_PRE_INSTALL".into(),
@@ -3078,6 +3089,22 @@ fn install_dropped_in_locked_root_with_password(
             status: "VERIFIED".into(),
         };
         let _ = repo.save(&backup_record);
+    }
+    if let Some(svc) = install_service {
+        let tx_record = crate::domain::installation::InstallTransaction {
+            id: backup_id.clone(),
+            package_id: receipt.mod_id.clone(),
+            package_version: receipt.source_kind.clone(),
+            operation: "INSTALL".into(),
+            state: "COMPLETED".into(),
+            game_installation_id: Some(game.id.clone()),
+            backup_id: Some(backup_id.clone()),
+            started_at: now,
+            finished_at: Some(now),
+            error_code: None,
+            error_message: None,
+        };
+        let _ = svc.record_dropped_transaction(&tx_record);
     }
 
     let mut message = format!(
@@ -3106,7 +3133,7 @@ fn install_dropped_in_locked_root_with_password(
         message,
         installed_count: receipt.files.len(),
         backup_id: receipt.backup_id,
-        transaction_id: None,
+        transaction_id: receipt.transaction_id,
     })
 }
 
@@ -3163,7 +3190,74 @@ pub(crate) fn restore_dropped_in_locked_root(
     }
 
     restore_bundle_receipt(root, &receipt)?;
+    if let (Some(tx_id), Some(svc)) = (receipt.transaction_id.as_deref(), install_service) {
+        let _ = svc.mark_transaction_rolled_back(tx_id, "Dropped mod restored from mod manager.");
+    }
     Ok(format!("已还原「{}」安装前的原版文件，备份保留。", receipt.name))
+}
+
+pub(crate) fn clear_stale_dropped_in_locked_root(
+    game: &GameInstallation,
+    root: &Path,
+    mod_id: &str,
+    install_service: Option<&InstallService>,
+) -> HubResult<String> {
+    let clean_id = sanitize_mod_id(mod_id)?;
+    game_closed(game)?;
+    let receipt = read_receipt(root, &clean_id)?
+        .ok_or_else(|| HubError::storage_error("未找到该拖入模组的安装备份记录。"))?;
+    ensure_installation(game, &receipt)?;
+    if receipt.phase == "restored" {
+        return Ok("模组记录已清理。".into());
+    }
+    if receipt.source_kind == "xspkg" || receipt.phase == "disabled" {
+        let mut updated = receipt.clone();
+        updated.phase = "restored".into();
+        save_receipt(root, &updated)?;
+        if let (Some(tx_id), Some(svc)) = (receipt.transaction_id.as_deref(), install_service) {
+            let _ = svc.mark_transaction_rolled_back(tx_id, "Cleared stale dropped mod receipt.");
+        }
+        return Ok(format!("已清理「{}」的失效安装记录，未改动当前游戏文件。", receipt.name));
+    }
+    let files = switch_files(root, &receipt)?;
+    let mut updated = receipt.clone();
+    updated.phase = "restored".into();
+    mod_resources::transaction::clear_stale_receipt(
+        root,
+        &receipt_path(root, &receipt.mod_id)?,
+        &files,
+        || save_receipt(root, &updated),
+    )?;
+    if let (Some(tx_id), Some(svc)) = (receipt.transaction_id.as_deref(), install_service) {
+        let _ = svc.mark_transaction_rolled_back(tx_id, "Cleared stale dropped mod receipt.");
+    }
+    Ok(format!("已清理「{}」的失效安装记录（未改动已被游戏更新的文件）。", receipt.name))
+}
+
+pub(crate) fn mark_transaction_restored_in_locked_root(root: &Path, tx_id: &str) -> HubResult<()> {
+    let dir = confined(root, ".xingshu-mods/dropped-receipts")?;
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(&dir)
+        .map_err(|e| HubError::storage_error(e.to_string()))?
+        .flatten()
+    {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+        let Ok(Some(mut receipt)) = read_receipt(root, id) else { continue };
+        if receipt.phase != "restored"
+            && (receipt.transaction_id.as_deref() == Some(tx_id)
+                || receipt.backup_id.as_deref() == Some(tx_id))
+        {
+            receipt.phase = "restored".into();
+            save_receipt(root, &receipt)?;
+        }
+    }
+    Ok(())
 }
 
 fn android_entries<'a>(
@@ -3354,13 +3448,22 @@ pub async fn export_dropped_mod_android_pack(
 pub async fn restore_dropped_mod(
     installation_id: String,
     mod_id: String,
+    forget_stale: Option<bool>,
     center: State<'_, ExtensionCenter>,
     install_service: State<'_, InstallService>,
 ) -> HubResult<String> {
     let game = get_game(&center.db, &installation_id)?;
     let root = game_root(&game)?;
     let svc = install_service.inner();
-    tokio::task::block_in_place(|| restore_dropped_by_id(&game, &root, &mod_id, Some(svc)))
+    let forget = forget_stale.unwrap_or(false);
+    tokio::task::block_in_place(|| {
+        if forget {
+            let _lock = operation_lock(&root)?;
+            clear_stale_dropped_in_locked_root(&game, &root, &mod_id, Some(svc))
+        } else {
+            restore_dropped_by_id(&game, &root, &mod_id, Some(svc))
+        }
+    })
 }
 
 #[tauri::command]
@@ -3418,11 +3521,11 @@ fn check_drop_enable(
         let target = entry.target.replace('\\', "/");
         if target.starts_with("modimg/") {
             if target.to_ascii_lowercase().ends_with(".webp") {
-                return Err(HubError::invalid_manifest("静态立绘不支持 WebP，请转换为 PNG 或 JPEG 后重新导入。"));
+                return Err(HubError::invalid_manifest("立绘替换不支持 WebP，请转换为 PNG 或 JPEG 后重新导入。"));
             }
             mod_resources::ensure_image_available(root, &target)?;
             if !image_signature_matches(&target, &mod_resources::read_verified(&file.payload, &entry.mod_sha256)?) {
-                return Err(HubError::invalid_manifest("静态立绘文件头与扩展名不符，请重新导入。"));
+                return Err(HubError::invalid_manifest("立绘替换文件头与扩展名不符，请重新导入。"));
             }
         }
         if entry.adapted_image {
@@ -3649,9 +3752,9 @@ fn save_staged_drop_file(app: &tauri::AppHandle, file_name: &str, bytes: &[u8]) 
         .path()
         .app_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("xingshu-hub"));
-    let stage_dir = base_dir.join("staged-drops");
+    let stage_dir = base_dir.join("staged-drops").join(uuid::Uuid::new_v4().to_string());
     fs::create_dir_all(&stage_dir).map_err(|e| HubError::storage_error(e.to_string()))?;
-    let dest = stage_dir.join(format!("{}-{clean_name}", uuid::Uuid::new_v4()));
+    let dest = stage_dir.join(&clean_name);
     atomic_write(&dest, bytes)?;
     Ok(dest.display().to_string())
 }

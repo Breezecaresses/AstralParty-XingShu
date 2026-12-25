@@ -387,6 +387,9 @@ namespace XingShu.Runtime
                 long selfPid = logic?.account != null ? logic.account.GetPlayerID() : 0;
                 var playersList = new List<Dictionary<string, object>>();
                 var fp = new StringBuilder();
+                int speedType = 0;
+                int roomLabel = 0;
+                bool skipStory = false;
 
                 if (!inRoom)
                 {
@@ -394,6 +397,10 @@ namespace XingShu.Runtime
                 }
                 else
                 {
+                    speedType = info.info != null ? info.speedType : 0;
+                    roomLabel = info.info != null ? info.info.RoomLabel : 0;
+                    skipStory = info.info != null && info.info.SkipStory;
+
                     fp.Append(info.Id).Append('|')
                       .Append((int)state).Append('|')
                       .Append(info.MapType).Append('|')
@@ -401,6 +408,9 @@ namespace XingShu.Runtime
                       .Append(info.Difficulty).Append('|')
                       .Append(info.UpgradePlan).Append('|')
                       .Append(info.TimePlan).Append('|')
+                      .Append(speedType).Append('|')
+                      .Append(roomLabel).Append('|')
+                      .Append(skipStory ? '1' : '0').Append('|')
                       .Append(info.MasterId).Append('|')
                       .Append(info.Name ?? string.Empty).Append('|')
                       .Append(info.Pwd ?? string.Empty);
@@ -466,6 +476,9 @@ namespace XingShu.Runtime
                     difficulty = info.Difficulty,
                     upgradePlan = info.UpgradePlan,
                     timePlan = info.TimePlan,
+                    speedType = speedType,
+                    roomLabel = roomLabel,
+                    skipStory = skipStory,
                     masterId = info.MasterId,
                     isHost = logic.account != null && logic.account.IsSelf(info.MasterId),
                     maxPlayers = info.RoomPlayerMaxCount,

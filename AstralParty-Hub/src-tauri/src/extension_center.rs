@@ -316,29 +316,45 @@ pub fn inventory(db: &Database, game: &GameInstallation) -> HubResult<ExtensionI
             source: "Hub 安装记录".into(), status: if Path::new(&path).exists() { "已安装" } else { "文件缺失" }.into(),
             description: manifest.and_then(|m| m["package"]["description"].as_str().map(String::from)).unwrap_or_default(), managed: true });
     }
-    // This index contains only hashes of the checked local runtime, never user paths or credentials.
-    let runtime_inventory = include_str!("runtime_inventory.generated.json");
-    #[cfg(feature = "launcher-preview")]
-    let runtime_inventory = option_env!("XINGSHU_PREVIEW_RUNTIME_INVENTORY").unwrap_or(runtime_inventory);
-    let runtimes: Vec<serde_json::Value> = serde_json::from_str(runtime_inventory).unwrap_or_default();
-    if let Some(runtime) = runtimes.iter().find(|r| r["platform"] == game.platform) {
-        let path = root.join(runtime["bundleRelativePath"].as_str().unwrap_or_default());
-        if path.is_file() {
-            let hash = compute_file_sha256(&path)?;
-            let installed = hash.eq_ignore_ascii_case(runtime["sha256"].as_str().unwrap_or_default());
-            if installed {
-                let name = if cfg!(feature = "launcher-preview") { "星枢启动组件" } else { "星枢运行时与内置功能" };
-                let description = if cfg!(feature = "launcher-preview") {
-                    "提供游戏连接与悬浮球。局内工具可在模组页单独安装。"
-                } else {
-                    "包含观战手牌、角色与战绩同步、功能中心及本地计时。内置功能随运行时一起更新，请在游戏中查看启用状态。"
-                };
-                out.entries.insert(0, ExtensionEntry { id: "builtin.runtime".into(), package_id: "xingshu.runtime.core".into(),
-                    name: name.into(), category: "xingshu-plugin".into(), version: runtime["version"].as_str().map(String::from),
-                    path: path.display().to_string(), source: "游戏文件 SHA256 核验".into(), status: "文件已核验".into(),
-                    description: description.into(), managed: false });
-            } else { out.warnings.push("当前游戏资源与本版运行时指纹不同；请在「模组」页使用「检查冲突」核对或更新。".into()); }
+    // Match against the active/cached core manifest first, then all known runtime
+    // inventory entries for this platform (never only the oldest first entry).
+    let matched_runtime = {
+        #[cfg(feature = "web-ui")]
+        {
+            crate::launcher::match_installed_runtime(&game.platform, &root)?
         }
+        #[cfg(not(feature = "web-ui"))]
+        {
+            let runtime_inventory = include_str!("runtime_inventory.generated.json");
+            let runtimes: Vec<serde_json::Value> = serde_json::from_str(runtime_inventory).unwrap_or_default();
+            let mut found = None;
+            let mut saw_bundle = false;
+            for runtime in runtimes.iter().filter(|r| r["platform"] == game.platform) {
+                let path = root.join(runtime["bundleRelativePath"].as_str().unwrap_or_default());
+                if !path.is_file() { continue; }
+                saw_bundle = true;
+                let hash = compute_file_sha256(&path)?;
+                if hash.eq_ignore_ascii_case(runtime["sha256"].as_str().unwrap_or_default()) {
+                    found = Some((runtime["version"].as_str().map(String::from), path));
+                    break;
+                }
+            }
+            (found, saw_bundle)
+        }
+    };
+    if let (Some((version, path)), _) = matched_runtime {
+        let name = if cfg!(feature = "launcher-preview") { "星枢启动组件" } else { "星枢运行时与内置功能" };
+        let description = if cfg!(feature = "launcher-preview") {
+            "提供游戏连接与悬浮球。局内工具可在模组页单独安装。"
+        } else {
+            "包含观战手牌、角色与战绩同步、功能中心及本地计时。内置功能随运行时一起更新，请在游戏中查看启用状态。"
+        };
+        out.entries.insert(0, ExtensionEntry { id: "builtin.runtime".into(), package_id: "xingshu.runtime.core".into(),
+            name: name.into(), category: "xingshu-plugin".into(), version,
+            path: path.display().to_string(), source: "游戏文件 SHA256 核验".into(), status: "文件已核验".into(),
+            description: description.into(), managed: false });
+    } else if matched_runtime.1 {
+        out.warnings.push("当前游戏文件未安装星枢插件或与已知版本不一致；请在「模组」页核对安装或更新。".into());
     }
     let mut apx_markers = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&root) {
@@ -357,7 +373,7 @@ pub fn inventory(db: &Database, game: &GameInstallation) -> HubResult<ExtensionI
     if root.join("BepInEx/core").is_dir() { apx_markers.push("BepInEx"); }
     if root.join("MelonLoader").is_dir() { apx_markers.push("MelonLoader"); }
     if root.join("winhttp.dll").is_file() && root.join("version.dll").is_file() {
-        apx_markers.push("双代理加载器共存 (winhttp.dll + version.dll)");
+        apx_markers.push("两个加载文件同时存在（winhttp.dll 与 version.dll），可能互相影响");
     }
     apx_markers.sort();
     apx_markers.dedup();

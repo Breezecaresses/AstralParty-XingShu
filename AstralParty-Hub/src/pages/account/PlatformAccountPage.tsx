@@ -5,6 +5,8 @@ import {
   ChartNoAxesCombined,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   FolderKanban,
   Gamepad2,
@@ -20,6 +22,7 @@ import {
   Trash2,
   Upload,
   UserRound,
+  X,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RichGameName } from '../../components/common/RichGameName';
@@ -51,6 +54,7 @@ import {
   setRememberLogin,
   switchSavedPlatformAccount,
   unbindPlatformGameAccount,
+  updatePlatformCollectionMod,
   updatePlatformProfile,
   uploadPlatformAvatar,
   usePlatformAccount,
@@ -147,6 +151,7 @@ function AccountContent({ platform }: { platform: ReturnType<typeof usePlatformA
   const [colName, setColName] = useState('');
   const [colDesc, setColDesc] = useState('');
   const [colBusy, setColBusy] = useState(false);
+  const [expandedColId, setExpandedColId] = useState<string | null>(null);
 
   useEffect(() => {
     if (user) {
@@ -747,7 +752,74 @@ function AccountContent({ platform }: { platform: ReturnType<typeof usePlatformA
           </div>
         )}
 
-        {tab === 'projects' && (
+        {tab === 'projects' && (() => {
+          const ownProjects = (myProjects || []).filter(
+            (p) => !p.isSeed && (!user || !p.ownerUserId || p.ownerUserId === user.id),
+          );
+          const managedProjects = (myProjects || []).filter(
+            (p) => p.isSeed || (user && p.ownerUserId && p.ownerUserId !== user.id),
+          );
+          const renderProjectRow = (p: WorkshopModItem) => (
+            <div key={p.id} className="xp-binding-row">
+              <div className="xp-binding-main" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                {p.previewUrl && (
+                  <img
+                    src={workshopAssetUrl(p.previewUrl)}
+                    alt=""
+                    style={{ width: 40, height: 40, borderRadius: 9, objectFit: 'cover', border: '1px solid var(--xp-border)', flexShrink: 0 }}
+                  />
+                )}
+                <div style={{ minWidth: 0 }}>
+                  <strong>
+                    <Link to={`/mod/${encodeURIComponent(p.slug || p.id)}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                      {p.name}
+                    </Link>
+                    <span className="xp-pill">{p.categoryLabel}</span>
+                    {p.isSeed && (
+                      <span className="xp-pill is-accent">{zh ? '官方内置' : 'Official'}</span>
+                    )}
+                    <span className="xp-pill is-accent">{p.status === 'approved' ? (zh ? '已上架' : 'Published') : zh ? '草稿' : 'Draft'}</span>
+                    <span className="xp-pill">{p.visibility === 'private' ? (zh ? '私有' : 'Private') : p.visibility === 'unlisted' ? (zh ? '未列出' : 'Unlisted') : zh ? '公开' : 'Public'}</span>
+                  </strong>
+                  <small>
+                    /{p.slug || p.id} · v{p.version || '1.0.0'} · {formatModBytes(p.sizeBytes)}
+                    {(p.galleryCount ?? 0) > 0 ? ` · ${p.galleryCount} ${zh ? '张展示图' : 'images'}` : ''}
+                  </small>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <Link to={`/mod/${encodeURIComponent(p.slug || p.id)}`} className="xp-btn-secondary">
+                  {zh ? '打开详情页' : 'Open Page'}
+                </Link>
+                <Link to={`/mod/${encodeURIComponent(p.slug || p.id)}?tab=settings`} className="xp-btn-primary" style={{ minHeight: 34, padding: '0 12px', fontSize: 12.5 }}>
+                  <Pencil size={13} />
+                  <span>{zh ? '修改项目' : 'Edit Project'}</span>
+                </Link>
+                {!p.isSeed && (!user || !p.ownerUserId || p.ownerUserId === user.id) && (
+                  <button
+                    type="button"
+                    className="xp-btn-danger"
+                    onClick={() => {
+                      if (!window.confirm(zh ? `确定删除项目「${p.name}」吗？此操作不可撤销。` : `Delete "${p.name}"?`)) {
+                        return;
+                      }
+                      void deleteWorkshopProject(p.id)
+                        .then(() => {
+                          setNotice(zh ? `已删除项目「${p.name}」` : `Deleted ${p.name}`);
+                          return loadProjects();
+                        })
+                        .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+                    }}
+                  >
+                    <Trash2 size={13} />
+                    <span>{zh ? '删除' : 'Delete'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+
+          return (
           <section className="xp-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
               <div>
@@ -767,70 +839,36 @@ function AccountContent({ platform }: { platform: ReturnType<typeof usePlatformA
                 {zh ? '还没有创建项目，点击右上角「新建项目」即可发布你的第一款 Mod！' : 'No projects yet.'}
               </p>
             ) : (
-              <div className="xp-bind-list">
-                {myProjects.map((p) => (
-                  <div key={p.id} className="xp-binding-row">
-                    <div className="xp-binding-main" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      {p.previewUrl && (
-                        <img
-                          src={workshopAssetUrl(p.previewUrl)}
-                          alt=""
-                          style={{ width: 40, height: 40, borderRadius: 9, objectFit: 'cover', border: '1px solid var(--xp-border)', flexShrink: 0 }}
-                        />
-                      )}
-                      <div style={{ minWidth: 0 }}>
-                        <strong>
-                          <Link to={`/mod/${encodeURIComponent(p.slug || p.id)}`} style={{ color: 'inherit', textDecoration: 'none' }}>
-                            {p.name}
-                          </Link>
-                          <span className="xp-pill">{p.categoryLabel}</span>
-                          {p.isSeed && (
-                            <span className="xp-pill is-accent">{zh ? '官方内置' : 'Official'}</span>
-                          )}
-                          <span className="xp-pill is-accent">{p.status === 'approved' ? (zh ? '已上架' : 'Published') : zh ? '草稿' : 'Draft'}</span>
-                          <span className="xp-pill">{p.visibility === 'private' ? (zh ? '私有' : 'Private') : p.visibility === 'unlisted' ? (zh ? '未列出' : 'Unlisted') : zh ? '公开' : 'Public'}</span>
-                        </strong>
-                        <small>
-                          /{p.slug || p.id} · v{p.version || '1.0.0'} · {formatModBytes(p.sizeBytes)}
-                          {(p.galleryCount ?? 0) > 0 ? ` · ${p.galleryCount} ${zh ? '张展示图' : 'images'}` : ''}
-                        </small>
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <Link to={`/mod/${encodeURIComponent(p.slug || p.id)}`} className="xp-btn-secondary">
-                        {zh ? '打开详情页' : 'Open Page'}
-                      </Link>
-                      <Link to={`/mod/${encodeURIComponent(p.slug || p.id)}?tab=settings`} className="xp-btn-primary" style={{ minHeight: 34, padding: '0 12px', fontSize: 12.5 }}>
-                        <Pencil size={13} />
-                        <span>{zh ? '修改项目' : 'Edit Project'}</span>
-                      </Link>
-                      {!p.isSeed && (
-                        <button
-                          type="button"
-                          className="xp-btn-danger"
-                          onClick={() => {
-                            if (!window.confirm(zh ? `确定删除项目「${p.name}」吗？此操作不可撤销。` : `Delete "${p.name}"?`)) {
-                              return;
-                            }
-                            void deleteWorkshopProject(p.id)
-                              .then(() => {
-                                setNotice(zh ? `已删除项目「${p.name}」` : `Deleted ${p.name}`);
-                                return loadProjects();
-                              })
-                              .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-                          }}
-                        >
-                          <Trash2 size={13} />
-                          <span>{zh ? '删除' : 'Delete'}</span>
-                        </button>
-                      )}
-                    </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                <div>
+                  <h3 style={{ fontSize: 14, margin: '0 0 10px', color: 'var(--xp-text-primary)' }}>
+                    {zh ? `我发布的项目 (${ownProjects.length})` : `Created by Me (${ownProjects.length})`}
+                  </h3>
+                  {ownProjects.length === 0 ? (
+                    <p style={{ fontSize: 13, color: 'var(--xp-text-muted)', margin: 0 }}>
+                      {zh ? '暂无个人投稿项目，点击右上角「新建项目」即可发布。' : 'No personal projects yet.'}
+                    </p>
+                  ) : (
+                    <div className="xp-bind-list">{ownProjects.map(renderProjectRow)}</div>
+                  )}
+                </div>
+
+                {managedProjects.length > 0 && (
+                  <div style={{ paddingTop: 14, borderTop: '1px solid var(--xp-border)' }}>
+                    <h3 style={{ fontSize: 14, margin: '0 0 6px', color: 'var(--xp-text-primary)' }}>
+                      {zh ? `我能管理的官方 / 协管项目 (${managedProjects.length})` : `Managed / Built-in Projects (${managedProjects.length})`}
+                    </h3>
+                    <p style={{ fontSize: 12.5, color: 'var(--xp-text-muted)', margin: '0 0 10px' }}>
+                      {zh ? '仅管理员可见的内置或协管条目，已屏蔽快速删除按钮以防误操作。' : 'Built-in or admin-managed entries; quick delete is hidden here to prevent accidental removal.'}
+                    </p>
+                    <div className="xp-bind-list">{managedProjects.map(renderProjectRow)}</div>
                   </div>
-                ))}
+                )}
               </div>
             )}
           </section>
-        )}
+          );
+        })()}
 
         {tab === 'collections' && (
           <div className="xp-bind-layout">
@@ -860,25 +898,92 @@ function AccountContent({ platform }: { platform: ReturnType<typeof usePlatformA
                   );
                 })}
 
-                {collections.map((col) => (
-                  <div key={col.id} className="xp-binding-row">
-                    <div className="xp-binding-main">
-                      <strong>
-                        <span>{col.name}</span>
-                        <span className="xp-pill">{col.modIds.length} 项模组</span>
-                      </strong>
-                      <small>{col.description || col.id}</small>
+                {collections.map((col) => {
+                  const isOpen = expandedColId === col.id;
+                  return (
+                    <div key={col.id} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div className="xp-binding-row">
+                        <div
+                          className="xp-binding-main"
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setExpandedColId((prev) => (prev === col.id ? null : col.id))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setExpandedColId((prev) => (prev === col.id ? null : col.id));
+                            }
+                          }}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          <strong style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                            <span>{col.name}</span>
+                            <span className="xp-pill">{col.modIds.length} {zh ? '项模组' : 'mods'}</span>
+                          </strong>
+                          <small>{col.description || (zh ? '点击展开查看收藏夹内的模组' : 'Click to expand mods in this collection')}</small>
+                        </div>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <button
+                            type="button"
+                            className="xp-btn-secondary"
+                            onClick={() => setExpandedColId((prev) => (prev === col.id ? null : col.id))}
+                          >
+                            {isOpen ? (zh ? '收起' : 'Hide') : (zh ? '展开' : 'Open')}
+                          </button>
+                          <button
+                            type="button"
+                            className="xp-btn-danger"
+                            onClick={() => void deletePlatformCollection(col.id)}
+                          >
+                            <Trash2 size={13} />
+                            <span>{zh ? '删除' : 'Delete'}</span>
+                          </button>
+                        </div>
+                      </div>
+                      {isOpen && (
+                        <div style={{ marginLeft: 18, paddingLeft: 12, borderLeft: '2px solid var(--xp-border)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {col.modIds.length === 0 ? (
+                            <p style={{ margin: '4px 0', fontSize: 12.5, color: 'var(--xp-text-muted)' }}>
+                              {zh ? '收藏夹暂时是空的，可在任意模组详情页点击收藏按钮加入。' : 'No mods in this collection yet.'}
+                            </p>
+                          ) : (
+                            col.modIds.map((mid) => {
+                              const mod = byIdMap.get(mid);
+                              return (
+                                <div key={`${col.id}-${mid}`} className="xp-binding-row" style={{ padding: '8px 12px' }}>
+                                  <div className="xp-binding-main">
+                                    <strong>
+                                      <Link to={`/mod/${encodeURIComponent(mod?.slug || mid)}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                                        {mod?.name || mid}
+                                      </Link>
+                                    </strong>
+                                    {mod?.description && <small>{mod.description}</small>}
+                                  </div>
+                                  <div style={{ display: 'flex', gap: 6 }}>
+                                    <Link to={`/mod/${encodeURIComponent(mod?.slug || mid)}`} className="xp-btn-secondary" style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}>
+                                      {zh ? '查看' : 'View'}
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      className="xp-btn-danger"
+                                      style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}
+                                      onClick={() => void updatePlatformCollectionMod(col.id, mid, 'remove')}
+                                      title={zh ? '从此收藏夹移出' : 'Remove from collection'}
+                                    >
+                                      <X size={13} />
+                                      <span>{zh ? '移出' : 'Remove'}</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      className="xp-btn-danger"
-                      onClick={() => void deletePlatformCollection(col.id)}
-                    >
-                      <Trash2 size={13} />
-                      <span>{zh ? '删除' : 'Delete'}</span>
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
 

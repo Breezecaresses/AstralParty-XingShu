@@ -154,7 +154,7 @@ impl LocalWatcher {
                 *guard = None;
                 return info(
                     "EXPIRED",
-                    "托管租约已失效：对局已结束、账号已断线或运行时已更换",
+                    "本机观战连接已断开：对局已结束、小号已掉线或游戏已重启",
                     None,
                 );
             }
@@ -177,7 +177,7 @@ impl LocalWatcher {
             if lease.confirmed {
                 return info(
                     "IN_USE",
-                    "本机托管验证中：已收到当前租约对应的四人真实手牌；仍使用已绑定平台的本机官方客户端",
+                    "本机小号观战中：已收到当前对局的四人真实手牌",
                     Some(lease),
                 );
             }
@@ -197,7 +197,7 @@ impl LocalWatcher {
         if worker(&sessions).is_some() {
             info(
                 "AVAILABLE",
-                "本机验证 Worker 已连接；进入 PVE 对局后可租用此观战账号",
+                "本机观战小号已连接，进入 PVE 对局后即可自动观战",
                 None,
             )
         } else if sessions
@@ -212,7 +212,7 @@ impl LocalWatcher {
         } else {
             info(
                 "OFFLINE",
-                "本机验证 Worker 离线；请启动已绑定账号的官方客户端并进入大厅",
+                "本机观战小号未连接；请启动已绑定小号的游戏客户端并进入大厅",
                 None,
             )
         }
@@ -240,7 +240,7 @@ impl LocalWatcher {
     ) -> Result<LocalWatcherInfo, String> {
         let sessions = bridge.get_runtime_sessions();
         let (main, actual_room, actual_code) = target(&sessions)?;
-        let w = worker(&sessions).ok_or("观战 Worker 尚未完成身份验证")?;
+        let w = worker(&sessions).ok_or("观战小号尚未完成登录校验，请先进入游戏大厅")?;
         if room.is_some_and(|r| r != actual_room) || code.is_some_and(|c| c.trim() != actual_code) {
             return Err("观战目标与主账号当前真实对局不一致".into());
         }
@@ -248,11 +248,11 @@ impl LocalWatcher {
         let mut guard = self.lease.lock().unwrap();
         if let Some(l) = guard.as_ref().filter(|l| valid(l, &sessions, now)) {
             if owner != Some(&l.id) {
-                return Err("本机观战账号已被其他会话租用".into());
+                return Err("本机观战小号当前正被其他观战窗口使用".into());
             }
             return Ok(info(
                 if l.confirmed { "IN_USE" } else { "ALLOCATING" },
-                "复用当前托管租约",
+                "正在继续使用当前本机观战连接",
                 Some(l),
             ));
         }
@@ -287,7 +287,7 @@ impl LocalWatcher {
         );
         Ok(info(
             "ALLOCATING",
-            "托管租约已分配，等待官方观战回包及四人真实手牌",
+            "已通知本机小号进入观战，正在等待四人真实手牌",
             guard.as_ref(),
         ))
     }
@@ -296,7 +296,7 @@ impl LocalWatcher {
         let mut guard = self.lease.lock().unwrap();
         if let Some(lease) = guard.as_ref() {
             if lease.id != session_id {
-                return Err("托管租约不属于当前会话".into());
+                return Err("当前观战连接不属于此页面，无法释放".into());
             }
             tracing::info!(room_id = lease.room, "[LocalManagedWatcher] lease released");
         }

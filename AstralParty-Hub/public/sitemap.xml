@@ -13,20 +13,14 @@
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/characters</loc>
-    <lastmod>2026-11-23</lastmod>
+    <loc>https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/player/replay</loc>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/replay</loc>
-    <lastmod>2026-11-23</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/matches</loc>
-    <lastmod>2026-11-23</lastmod>
+    <loc>https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/stats</loc>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>

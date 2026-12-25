@@ -48,7 +48,7 @@ pub(crate) fn overlay_path(asset: &str) -> HubResult<String> {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
     {
         return Err(HubError::security_violation(
-            "无法安全地生成静态立绘文件名。",
+            "无法安全地生成立绘替换文件名。",
         ));
     }
     let path = format!("modimg/{asset}.png");
@@ -60,7 +60,7 @@ fn overlay_name(relative: &str) -> HubResult<&str> {
     let name = relative
         .strip_prefix("modimg/")
         .and_then(|s| s.strip_suffix(".png"))
-        .ok_or_else(|| HubError::security_violation("静态立绘路径无效。"))?;
+        .ok_or_else(|| HubError::security_violation("立绘替换路径无效。"))?;
     overlay_path(name)?;
     Ok(name)
 }
@@ -76,7 +76,7 @@ pub(crate) fn validate_install_target(root: &Path, relative: &str) -> HubResult<
         .join(relative);
     let path = PathGuard::ensure_within_root(root, &root.join(relative))?;
     if !super::same_canonical_path(&path, &expected) {
-        return Err(HubError::security_violation("静态立绘路径发生重定向。"));
+        return Err(HubError::security_violation("立绘替换路径发生重定向。"));
     }
     Ok((relative.to_owned(), path))
 }

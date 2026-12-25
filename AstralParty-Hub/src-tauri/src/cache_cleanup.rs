@@ -157,6 +157,38 @@ fn collect_game_payload_caches(center: &ExtensionCenter) -> Vec<CacheTargetKind>
     dirs
 }
 
+#[cfg(target_os = "windows")]
+fn collect_webview_cache_targets(app_cache: &Path) -> Vec<CacheTargetKind> {
+    let eb = app_cache.join("EBWebView");
+    if !eb.is_dir() {
+        return Vec::new();
+    }
+    let default_profile = eb.join("Default");
+    [
+        default_profile.join("Cache"),
+        default_profile.join("Code Cache"),
+        default_profile.join("GPUCache"),
+        default_profile.join("DawnGraphiteCache"),
+        default_profile.join("DawnWebGPUCache"),
+        default_profile.join("Service Worker").join("CacheStorage"),
+        default_profile.join("Service Worker").join("ScriptCache"),
+        default_profile.join("Shared Dictionary").join("cache"),
+        eb.join("GPUPersistentCache"),
+        eb.join("GrShaderCache"),
+        eb.join("GraphiteDawnCache"),
+        eb.join("ShaderCache"),
+        eb.join("Crashpad").join("reports"),
+    ]
+    .into_iter()
+    .map(CacheTargetKind::Dir)
+    .collect()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn collect_webview_cache_targets(app_cache: &Path) -> Vec<CacheTargetKind> {
+    vec![CacheTargetKind::Dir(app_cache.to_path_buf())]
+}
+
 fn collect_specs(app: &AppHandle, center: &ExtensionCenter) -> Vec<CacheSpec> {
     let mut specs = Vec::new();
 
@@ -188,7 +220,7 @@ fn collect_specs(app: &AppHandle, center: &ExtensionCenter) -> Vec<CacheSpec> {
         specs.push(CacheSpec {
             key: "webview_cache",
             label: "桌面端界面与页面缓存",
-            targets: vec![CacheTargetKind::Dir(app_cache)],
+            targets: collect_webview_cache_targets(&app_cache),
         });
     }
 
@@ -328,5 +360,47 @@ mod tests {
         assert!(data_dir.join("xingshu_hub.db").is_file());
         assert!(backups.join("vanilla.bak").is_file());
         assert!(workshop_backups.join("keep.bundle").is_file());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn webview_cache_cleanup_preserves_local_storage_and_preferences() {
+        let root = tempfile::tempdir().unwrap();
+        let app_cache = root.path();
+        let eb = app_cache.join("EBWebView");
+        let default_dir = eb.join("Default");
+        let local_storage = default_dir.join("Local Storage").join("leveldb");
+        let http_cache = default_dir.join("Cache").join("Cache_Data");
+        let code_cache = default_dir.join("Code Cache").join("js");
+        let gpu_cache = default_dir.join("GPUCache");
+        let shader_cache = eb.join("ShaderCache");
+
+        for dir in [&local_storage, &http_cache, &code_cache, &gpu_cache, &shader_cache] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(local_storage.join("000003.log"), b"user-presets-and-favorites").unwrap();
+        fs::write(default_dir.join("Preferences"), b"{\"theme\":\"sakura\"}").unwrap();
+        fs::write(http_cache.join("f_000001"), vec![1u8; 256]).unwrap();
+        fs::write(code_cache.join("chunk.bin"), vec![2u8; 128]).unwrap();
+        fs::write(gpu_cache.join("data_0"), vec![3u8; 64]).unwrap();
+        fs::write(shader_cache.join("shader.bin"), vec![4u8; 32]).unwrap();
+
+        let targets = collect_webview_cache_targets(app_cache);
+        let mut freed = 0u64;
+        let mut removed = 0u64;
+        for target in &targets {
+            let (f, r, _) = remove_target(target);
+            freed += f;
+            removed += r;
+        }
+        assert_eq!(freed, 256 + 128 + 64 + 32);
+        assert_eq!(removed, 4);
+        assert_eq!(
+            fs::read(local_storage.join("000003.log")).unwrap(),
+            b"user-presets-and-favorites"
+        );
+        assert!(default_dir.join("Preferences").is_file());
+        assert!(!http_cache.join("f_000001").exists());
+        assert!(!shader_cache.join("shader.bin").exists());
     }
 }

@@ -42,7 +42,7 @@ try {
     assert(p.gameVersion === '3.3.0', 'Scenario 1: gameVersion === 3.3.0');
     assert(p.gameBuild === '3.3.0', 'Scenario 1: gameBuild === 3.3.0');
     assert(p.processExecutable === 'AstralParty_CN.exe', 'Scenario 1: processExecutable === AstralParty_CN.exe');
-    assert(p.installRoot !== null && p.installRoot.length > 0, 'Scenario 1: installRoot is set');
+    assert(p.installRoot === null, 'Scenario 1: installRoot is null (no hardcoded dev path)');
     assert(p.gameRuntimeDllPath === 'GameAssembly.dll', 'Scenario 1: gameRuntimeDllPath === GameAssembly.dll');
     assert(
       p.gameRuntimeDllSha256 === '6279B4A1814E9B0DEF32779EBC2DFD5810373F112F0B12EE02F5C97CAA4F46FA',
@@ -91,7 +91,7 @@ try {
       assert(audited !== undefined, `Scenario 3: ${id} profile exists`);
       if (!audited) throw new Error('Unreachable');
       assert(audited.compatibilityStatus === 'PARTIALLY_AUDITED', `${id}: static compatibility is audited without claiming live verification`);
-      assert(!!audited.installRoot && !!audited.bundleRelativePath && /^[0-9A-F]{64}$/.test(audited.gameRuntimeDllSha256 || ''), `${id}: selected game directory and native fingerprint are recorded`);
+      assert(audited.installRoot === null && !!audited.bundleRelativePath && /^[0-9A-F]{64}$/.test(audited.gameRuntimeDllSha256 || ''), `${id}: no hardcoded dev path and native fingerprint is recorded`);
       assert(validatePlatformProfile(audited).valid, `${id}: audited profile validates`);
       const p: PlatformProfile = { ...audited, compatibilityStatus: 'NOT_YET_AUDITED',
         installRoot: null, gameVersion: null, gameBuild: null, gameRuntimeDllPath: null,
@@ -123,7 +123,7 @@ try {
 
     assert(p.compatibilityStatus === 'PARTIALLY_AUDITED', 'Scenario 4: status === PARTIALLY_AUDITED');
     assert(p.steamAppId === 2622000, 'Scenario 4: steamAppId === 2622000');
-    assert(p.installRoot !== null && p.installRoot.length > 0, 'Scenario 4: installRoot is set for STEAM_GLOBAL');
+    assert(p.installRoot === null, 'Scenario 4: installRoot is null for STEAM_GLOBAL');
     assert(
       p.gameRuntimeDllSha256 === '27A1215326741786D41E82A4335669727A3A6F6283EF2C025BF2C0A97002D7E2',
       'Scenario 4: gameRuntimeDllSha256 matches verified Steam Global hash'
@@ -153,7 +153,7 @@ try {
 
     assert(pt.compatibilityStatus === 'PARTIALLY_AUDITED', 'Scenario 4: TAPTAP status === PARTIALLY_AUDITED');
     assert(pt.steamAppId === null, 'Scenario 4: TAPTAP steamAppId === null');
-    assert(pt.installRoot === 'F:\\TapTap\\PC Games\\524022\\CN_TAPTAP_V3.3.0', 'Scenario 4: TAPTAP installRoot matches');
+    assert(pt.installRoot === null, 'Scenario 4: TAPTAP installRoot is null (no hardcoded dev path)');
     assert(pt.processExecutable === '吉星派对.exe', 'Scenario 4: TAPTAP processExecutable === 吉星派对.exe');
     assert(pt.gameRuntimeDllSha256 === 'BAE3828CEF31104E4B77856115E7106FB8539FCC0A0A6098B57A34E9354044E6', 'Scenario 4: TAPTAP gameRuntimeDllSha256 matches');
     assert(pt.bundleId === '21b6f31350dfdc781d667b51e0893cea', 'Scenario 4: TAPTAP bundleId matches resource 232');

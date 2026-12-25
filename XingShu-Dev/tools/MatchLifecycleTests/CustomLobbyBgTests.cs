@@ -85,6 +85,19 @@ namespace XingShu.Tests
             Assert(sorted[1].EndsWith("beta.usm"), "index 1 beta.usm");
             Assert(sorted[2].EndsWith("gamma.bundle"), "index 2 gamma.bundle");
             Assert(sorted[3].EndsWith("zeta.mp4"), "index 3 zeta.mp4");
+
+            // Confirm ASCII uppercase ordinal sort order matches Rust `to_ascii_uppercase()`:
+            // 'A'..'Z' (65..90) < '_' (95), so `_bg.mp4` sorts after `zeta.mp4`.
+            List<string> underscoreSorted = CustomLobbyBgPolicy.SortMediaFiles(new[]
+            {
+                @"C:\dir\_bg.mp4",
+                @"C:\dir\zeta.mp4",
+                @"C:\dir\Alpha.mp4",
+            });
+            Assert(underscoreSorted.Count == 3, "underscore sort count == 3");
+            Assert(underscoreSorted[0].EndsWith("Alpha.mp4"), "ASCII uppercase sort index 0 Alpha.mp4");
+            Assert(underscoreSorted[1].EndsWith("zeta.mp4"), "ASCII uppercase sort index 1 zeta.mp4");
+            Assert(underscoreSorted[2].EndsWith("_bg.mp4"), "ASCII uppercase sort index 2 _bg.mp4 (after zeta.mp4)");
         }
 
         private static void TestComputeRenderTextureSize()

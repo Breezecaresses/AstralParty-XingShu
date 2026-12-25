@@ -42,7 +42,7 @@ impl Core {
             "get_startup_locale" => value(commands::get_startup_locale(State::new(&self.locale_state)).await.map_err(|e| e.to_string())?),
             "get_startup_route" => value(commands::get_startup_route(State::new(&self.route_state)).await.map_err(|e| e.to_string())?),
             "check_game_process_status" => value(commands::check_game_process_status(arg(&args, "platformId")?).await.map_err(|e| e.to_string())?),
-            "launch_game_uri" => value(commands::launch_game_uri(arg(&args, "uri")?, arg(&args, "platformId")?, arg(&args, "executablePath")?).await.map_err(|e| e.to_string())?),
+            "launch_game_uri" => value(commands::launch_game_uri(arg(&args, "uri")?, arg(&args, "platformId")?, arg(&args, "executablePath")?, arg(&args, "requireRuntime")?, State::new(&self.center)).await.map_err(|e| e.to_string())?),
             "get_game_library" => value(game_library::get_game_library(State::new(&self.store)).map_err(|e| e.to_string())?),
             "get_profile_history_page" => value(game_library::get_profile_history_page(State::new(&self.store), arg(&args, "platform")?, arg(&args, "playerId")?, arg(&args, "before")?).map_err(|e| e.to_string())?),
             "sync_game_library" => value(game_library::sync_game_library(State::new(&self.bridge_server), arg(&args, "connectionId")?).map_err(|e| e.to_string())?),

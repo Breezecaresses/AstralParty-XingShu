@@ -402,10 +402,10 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
 
           <section className="panel" style={{ display: 'grid', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: 14 }}>关键事件轴</strong>
+              <strong style={{ fontSize: 14 }}>对局事件轴</strong>
               <select
                 className="replay-select"
-                aria-label="筛选关键事件"
+                aria-label="筛选对局事件"
                 value={kindFilter}
                 onChange={(e) => setKindFilter(e.target.value)}
                 style={{ padding: '4px 8px', fontSize: 12 }}
@@ -415,6 +415,7 @@ export const ReplayBoardView: React.FC<ReplayBoardViewProps> = ({
                 <option value="economy">商店 / 转账 / 升星</option>
                 <option value="chip">筹码选择</option>
                 <option value="mission">地图任务</option>
+                <option value="skill">技能</option>
                 <option value="card">出牌</option>
               </select>
             </div>

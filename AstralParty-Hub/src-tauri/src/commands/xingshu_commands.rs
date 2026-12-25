@@ -419,24 +419,97 @@ pub async fn launch_game_uri(
     uri: Option<String>,
     platform_id: Option<String>,
     executable_path: Option<String>,
+    require_runtime: Option<bool>,
+    center: State<'_, crate::extension_center::ExtensionCenter>,
+) -> Result<GameLaunchResult, String> {
+    launch_game_uri_inner(
+        uri,
+        platform_id,
+        executable_path,
+        require_runtime,
+        Some(&center.db),
+    )
+    .await
+}
+
+pub(crate) async fn launch_game_uri_inner(
+    uri: Option<String>,
+    platform_id: Option<String>,
+    executable_path: Option<String>,
+    require_runtime: Option<bool>,
+    db: Option<&crate::storage::database::Database>,
 ) -> Result<GameLaunchResult, String> {
     use crate::platform::windows::process::find_game_process;
+    use crate::storage::repositories::game_repository::GameRepository;
     use crate::xing_shu::platform::profile::{get_profile, PlatformId};
     use std::str::FromStr;
     let id = PlatformId::from_str(platform_id.as_deref().unwrap_or("STEAM_CN"))?;
     let profile = get_profile(id).ok_or("找不到平台配置")?;
+    let registered_games = db
+        .and_then(|database| GameRepository::new(database.clone()).list_all().ok())
+        .unwrap_or_default();
+    let id_str = id.to_string();
+    let registered_for_platform = registered_games
+        .iter()
+        .find(|g| g.is_valid && g.platform.eq_ignore_ascii_case(&id_str))
+        .or_else(|| {
+            registered_games
+                .iter()
+                .find(|g| g.platform.eq_ignore_ascii_case(&id_str))
+        });
+
     if profile.steam_app_id.is_none() {
         if uri.as_ref().is_some_and(|u| !u.trim().is_empty()) {
             return Err("非 Steam 平台请配置游戏程序路径".into());
         }
         let name = profile.process_executable.as_deref().ok_or("平台未配置游戏程序名")?;
-        let path = executable_path.filter(|p| !p.trim().is_empty()).map(std::path::PathBuf::from)
+        let path = executable_path
+            .filter(|p| !p.trim().is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                registered_for_platform.and_then(|g| {
+                    g.executable_path
+                        .as_deref()
+                        .filter(|p| !p.trim().is_empty())
+                        .map(std::path::PathBuf::from)
+                        .or_else(|| {
+                            (!g.install_path.trim().is_empty())
+                                .then(|| std::path::Path::new(&g.install_path).join(name))
+                        })
+                })
+            })
             .or_else(|| profile.install_root.as_ref().map(|root| std::path::Path::new(root).join(name)))
-            .ok_or("请在游戏账号中心配置此平台的游戏程序路径")?;
+            .ok_or("请在游戏账号中心或启动页配置此平台的游戏安装位置")?;
         if !path.is_absolute() || !path.is_file() || !path.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name)) {
             return Err(format!("请选择此平台现有的 {} 完整路径", name));
         }
-        let path = path.canonicalize().map_err(|e| e.to_string())?;
+        let path = dunce::canonicalize(&path).map_err(|e| e.to_string())?;
+        #[cfg(feature = "web-ui")]
+        if require_runtime.unwrap_or(false) {
+            if let Some(root) = path.parent() {
+                let mut probe = registered_for_platform.cloned().unwrap_or_else(|| {
+                    crate::domain::installation::GameInstallation {
+                        id: format!("probe-{id_str}"),
+                        platform: id_str.clone(),
+                        platform_app_id: None,
+                        install_path: root.to_string_lossy().into_owned(),
+                        executable_path: Some(path.to_string_lossy().into_owned()),
+                        detected_build_id: None,
+                        detected_version: None,
+                        detection_method: "LAUNCH_CHECK".into(),
+                        is_valid: true,
+                        is_primary: false,
+                        last_verified_at: None,
+                        created_at: chrono::Utc::now(),
+                        updated_at: chrono::Utc::now(),
+                    }
+                });
+                probe.install_path = root.to_string_lossy().into_owned();
+                probe.executable_path = Some(path.to_string_lossy().into_owned());
+                crate::launcher::verify_runtime_installed_for_game(&probe)
+                    .map_err(|e| e.message)?;
+            }
+        }
         let target_name = path.file_name().map(|n| n.to_string_lossy().to_string());
         let mut system = sysinfo::System::new_with_specifics(
             sysinfo::RefreshKind::nothing()
@@ -485,6 +558,14 @@ pub async fn launch_game_uri(
 
     let (target_uri, exec_name, _) =
         validate_and_resolve_launch_uri(uri.as_deref(), platform_id.as_deref())?;
+
+    #[cfg(feature = "web-ui")]
+    if require_runtime.unwrap_or(false) {
+        if let Some(game) = registered_for_platform {
+            crate::launcher::verify_runtime_installed_for_game(game)
+                .map_err(|e| e.message)?;
+        }
+    }
 
     if let Some((pid, name)) = find_game_process(&exec_name) {
         return Ok(GameLaunchResult {

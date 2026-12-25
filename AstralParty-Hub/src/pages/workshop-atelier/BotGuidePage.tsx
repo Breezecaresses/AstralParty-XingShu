@@ -8,6 +8,7 @@ import {
   Copy,
   Eye,
   ExternalLink,
+  Gamepad2,
   HelpCircle,
   KeyRound,
   LayoutGrid,
@@ -51,6 +52,7 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   rank: <Trophy size={15} />,
   watch: <Eye size={15} />,
   catalog: <Sparkles size={15} />,
+  entertainment: <Gamepad2 size={15} />,
   tools: <Compass size={15} />,
 };
 
@@ -508,7 +510,7 @@ export const BotGuidePage: React.FC = () => {
                   <h1>开始使用星枢 QQ Bot</h1>
                 </div>
                 <p className="at-bot-hero-lead">
-                  初次见面，请多指教！星枢官方 QQ 机器人专为《吉星派对》玩家打造，支持免登录查战绩/实时手牌/信誉分/全量图鉴、《焚决 v1.3》黑话速查与 1,560+ 题档案猜角色，也支持安全授权解锁云端一键清日常（扫店/邮件/任务/通行证/签到/开随机箱）、自动打小镇与离线每日托管。
+                  初次见面，请多指教！星枢官方 QQ 机器人专为《吉星派对》玩家打造，支持免登录查战绩复盘、五难度纯云端/官方全量场次、六难度角色榜与实时 38 角色统计海报、实时手牌筹码、334 词条全图鉴矩阵猜谜、416 枚藏品抽卡、抽群友老婆、网易云会员点歌与塔罗占卜，也支持安全授权解锁网页棋盘、一键清日常、极速小镇与离线每日托管。
                 </p>
               </header>
 
@@ -583,24 +585,24 @@ export const BotGuidePage: React.FC = () => {
                   <div className="at-bot-step">
                     <span className="at-bot-step-num">2</span>
                     <div className="at-bot-step-content">
-                      <strong>立刻解锁战绩、实时手牌、信誉与全图鉴</strong>
+                      <strong>立刻解锁战绩、六难度排行、实时手牌与娱乐猜谜</strong>
                       <span>
                         绑好 UID 后即可直接发 <code className="at-bot-inline-code">/战绩</code>、
+                        <code className="at-bot-inline-code">趴场次</code>、
                         <code className="at-bot-inline-code">趴手牌</code>、
-                        <code className="at-bot-inline-code">趴筹码</code>、
-                        <code className="at-bot-inline-code">趴信誉</code>、
-                        <code className="at-bot-inline-code">趴焚决 垃圾桶</code>、
-                        <code className="at-bot-inline-code">趴排行</code>，全程无需登录账号。
+                        <code className="at-bot-inline-code">趴排行</code>、
+                        <code className="at-bot-inline-code">/趴全角色排行图</code>、
+                        <code className="at-bot-inline-code">趴猜全图鉴</code> 与{' '}
+                        <code className="at-bot-inline-code">/娱乐菜单</code>，全程无需登录账号。
                       </span>
                     </div>
                   </div>
                   <div className="at-bot-step">
                     <span className="at-bot-step-num">3</span>
                     <div className="at-bot-step-content">
-                      <strong>按需发送「趴登录」解锁深度场次、一键日常与离线托管</strong>
+                      <strong>按需发送「趴登录」解锁网页棋盘、一键日常与离线托管</strong>
                       <span>
-                        想看全量 <code className="at-bot-inline-code">趴场次</code> /{' '}
-                        <code className="at-bot-inline-code">趴收集</code>，或使用一键{' '}
+                        想使用 <code className="at-bot-inline-code">趴网页</code> 免密直连网页棋盘、同步全量收藏，或使用一键{' '}
                         <code className="at-bot-inline-code">趴日常</code>（扫店/领邮件/任务/通行证/签到）、{' '}
                         <code className="at-bot-inline-code">趴小镇</code> /{' '}
                         <code className="at-bot-inline-code">趴托管</code> 时，发送{' '}

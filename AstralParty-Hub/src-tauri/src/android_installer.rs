@@ -1065,13 +1065,15 @@ async fn inspect_device_inner(
     };
 
     let active_modules = if pkg_installed {
-        let ls_out = execute_shell_best_effort(
-            adb,
-            serial,
-            &format!("ls '{files_root}/xingshu/plugins' 2>/dev/null || true"),
-            10,
-        )
-        .await;
+        let verify_cmd = format!(
+            "for f in '{files_root}/xingshu/plugins'/xingshu.launcher.*.module; do \
+             [ -f \"$f\" ] || continue; \
+             b=${{f##*/}}; id=${{b#xingshu.launcher.}}; id=${{id%.module}}; \
+             val=$(head -c 128 \"$f\" 2>/dev/null | tr -d '\\r\\n'); \
+             [ \"$val\" = \"xingshu-module-v1:$id\" ] && printf '%s\\n' \"$b\"; \
+             done 2>/dev/null || true"
+        );
+        let ls_out = execute_shell_best_effort(adb, serial, &verify_cmd, 10).await;
         parse_active_modules(&ls_out)
     } else {
         vec![]
@@ -1500,7 +1502,7 @@ async fn sync_android_module_over_adb(
         cmds.push(format!("mkdir -p '{plugins_dir}'"));
         for id in &targets {
             cmds.push(format!(
-                "printf 'enabled\\n' > '{plugins_dir}/xingshu.launcher.{id}.module'"
+                "printf 'xingshu-module-v1:{id}\\n' > '{plugins_dir}/xingshu.launcher.{id}.module' && chmod 666 '{plugins_dir}/xingshu.launcher.{id}.module' 2>/dev/null || true"
             ));
         }
     } else {

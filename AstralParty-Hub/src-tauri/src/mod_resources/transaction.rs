@@ -394,6 +394,34 @@ pub(crate) fn restore(
 ) -> HubResult<()> {
     change(root, receipt, files, false, true, finalize)
 }
+/// Clear a stale receipt after a game update replaced one or more target files.
+/// Restores only files that still carry this mod's exact bytes (with verified
+/// backups), leaves game-updated or externally modified files untouched, and
+/// commits the receipt removal atomically.
+pub(crate) fn clear_stale_receipt(
+    root: &Path,
+    receipt: &Path,
+    files: &[SwitchFile],
+    finalize: impl FnOnce() -> HubResult<()>,
+) -> HubResult<()> {
+    if files.is_empty() {
+        return Err(invalid());
+    }
+    let mut plan = Plan::new(root, receipt)?;
+    for f in files {
+        let now = digest(&f.target)?;
+        if f.mod_sha256.is_empty() || !now.eq_ignore_ascii_case(&f.mod_sha256) {
+            continue;
+        }
+        if f.baseline_sha256.is_empty() {
+            plan.put(&f.target, &f.mod_sha256, None)?;
+        } else if f.baseline.is_file() && verify_file(&f.baseline, &f.baseline_sha256).is_ok() {
+            let bytes = read_verified(&f.baseline, &f.baseline_sha256)?;
+            plan.put(&f.target, &f.mod_sha256, Some(&bytes))?;
+        }
+    }
+    plan.run(finalize)
+}
 fn change(
     root: &Path,
     receipt: &Path,
@@ -409,6 +437,13 @@ fn change(
     for f in files {
         let now = digest(&f.target)?;
         if restoring && now.eq_ignore_ascii_case(&f.baseline_sha256) {
+            continue;
+        }
+        if !enabled && !restoring && now.eq_ignore_ascii_case(&f.baseline_sha256) {
+            if !f.payload.try_exists().map_err(io_error)? {
+                return Err(invalid());
+            }
+            verify_file(&f.payload, &f.mod_sha256)?;
             continue;
         }
         if enabled && f.baseline_sha256.is_empty() && !now.is_empty() {

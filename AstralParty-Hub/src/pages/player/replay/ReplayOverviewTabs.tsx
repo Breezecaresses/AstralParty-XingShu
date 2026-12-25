@@ -198,7 +198,7 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
         >
           <strong>
             <span>
-              关键事件 <em style={{ fontStyle: 'normal', color: '#8b5cf6' }}>{report.steps.length} 步</em>
+              对局事件 <em style={{ fontStyle: 'normal', color: '#8b5cf6' }}>{report.steps.length} 步</em>
             </span>
             <Flag size={15} color="#8b5cf6" />
           </strong>
@@ -683,7 +683,7 @@ export const ReplayOverviewTabs: React.FC<ReplayOverviewTabsProps> = ({
                 <th>角色</th>
                 <th className="num">
                   <button type="button" className="replay-sort-btn" onClick={() => toggleEcoSort('totalDamage')}>
-                    总伤害 / 有效 <span>{ecoArrow('totalDamage')}</span>
+                    输出伤害 / 有效 <span>{ecoArrow('totalDamage')}</span>
                   </button>
                 </th>
                 <th className="num">

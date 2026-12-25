@@ -402,11 +402,27 @@ const LICENSE_DB: Record<string, LicenseInfo> = {
     limitationsZh: ['禁止二次分发、拆包复刻与任何商业用途'],
     limitationsEn: ['No redistribution, derivatives, or commercial use'],
   },
+  UNSPECIFIED: {
+    id: 'UNSPECIFIED',
+    displayName: '未写明许可证',
+    fullNameZh: '作者未写明许可证',
+    fullNameEn: 'No License Specified',
+    category: 'proprietary',
+    officialUrl: null,
+    summaryZh: '作者没有写明许可，转载或修改前请先问作者。',
+    summaryEn: 'The author has not specified a license. Please ask the author before redistributing or modifying this mod.',
+    permissionsZh: ['可供玩家在站内下载自用'],
+    permissionsEn: ['Personal download and local gameplay use'],
+    conditionsZh: ['转载、整合收录或二次修改前，请先联系原作者确认授权'],
+    conditionsEn: ['Contact the author before redistributing, bundling, or modifying'],
+    limitationsZh: ['未标明许可并不等同于开源，切勿擅自商用或二次分发'],
+    limitationsEn: ['Unspecified does not mean open-source; do not redistribute or commercialize without permission'],
+  },
 };
 
 export function resolveLicenseInfo(rawLicense?: string | null): LicenseInfo {
   const raw = String(rawLicense || '').trim();
-  if (!raw) return LICENSE_DB.MIT;
+  if (!raw) return LICENSE_DB.UNSPECIFIED;
 
   // Compact uppercase token for tolerant matching (e.g. "cc by-nc", "CC BY-NC-SA 4.0", "cc-by-nc-sa")
   const norm = raw

@@ -72,6 +72,7 @@ export function useSpectatorState() {
   const [bridgeStatus, setBridgeStatus] = useState<BridgeConnectionState | null>(null);
   const [gameProcess, setGameProcess] = useState<GameProcessStatus | null>(null);
   const [runtimeSessions, setRuntimeSessions] = useState<RuntimeSession[]>([]);
+  const [spectatorLaunchError, setSpectatorLaunchError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Auto-Follow Spectator State Machine context
@@ -327,15 +328,18 @@ export function useSpectatorState() {
           message: err instanceof Error ? err.message : String(err),
         })),
         api.checkGameProcessStatus('STEAM_CN').catch(() => null),
-        api.getRuntimeSessions().catch(() => []),
+        api.getRuntimeSessions().catch(() => null),
       ]);
 
-      const activeSessions = (sessions || []).filter((s: RuntimeSession) => s.status !== 'DISCONNECTED');
-      setRuntimeSessions(activeSessions);
-      runtimeSessionResolver.setBindings(gameAccountService.getBindings());
-      const spectator = runtimeSessionResolver.resolve(activeSessions, null).spectatorSession;
-      spectatorSessionRef.current = spectator;
-      autoFollowService.updateRuntimeSessions(activeSessions);
+      let spectator = spectatorSessionRef.current;
+      if (sessions !== null) {
+        const activeSessions = sessions.filter((s: RuntimeSession) => s.status !== 'DISCONNECTED');
+        setRuntimeSessions(activeSessions);
+        runtimeSessionResolver.setBindings(gameAccountService.getBindings());
+        spectator = runtimeSessionResolver.resolve(activeSessions, null).spectatorSession;
+        spectatorSessionRef.current = spectator;
+        autoFollowService.updateRuntimeSessions(activeSessions);
+      }
 
       if (procStatus) {
         setGameProcess(procStatus);
@@ -487,8 +491,8 @@ export function useSpectatorState() {
 
     const handleSessionUpdate = async () => {
       try {
-        const sessions = await api.getRuntimeSessions().catch(() => []);
-        const activeSessions = (sessions || []).filter((s: RuntimeSession) => s.status !== 'DISCONNECTED');
+        const sessions = await api.getRuntimeSessions();
+        const activeSessions = sessions.filter((s: RuntimeSession) => s.status !== 'DISCONNECTED');
         setRuntimeSessions(activeSessions);
         autoFollowService.updateRuntimeSessions(activeSessions);
         pollStatus().catch(() => {});
@@ -583,12 +587,19 @@ export function useSpectatorState() {
 
 
   const launchSpectatorClient = useCallback(async () => {
+    setSpectatorLaunchError(null);
     try {
       const binding = gameAccountService.getBindings().find(b => b.role === 'USER_SPECTATOR');
       if (!binding) throw new Error('请先在账号中心绑定观战客户端平台');
-      return await api.launchGameUri(undefined, binding.platformId);
+      const res = await api.launchGameUri(undefined, binding.platformId, true);
+      if (!res.success && !res.alreadyRunning && res.message) {
+        setSpectatorLaunchError(res.message);
+      }
+      return res;
     } catch (e) {
-      console.warn('Launch TapTap spectator client requested:', e);
+      const msg = e instanceof Error ? e.message : String(e);
+      setSpectatorLaunchError(msg);
+      console.warn('Launch spectator client failed:', e);
     }
   }, []);
 
@@ -601,7 +612,7 @@ export function useSpectatorState() {
     activeRuntimeSessions.length === 1 &&
     false; // Suppressed: dual-client architecture does not require logout
 
-  const roleMismatchWarning = resolutionResult.spectatorPrompt;
+  const roleMismatchWarning = spectatorLaunchError || resolutionResult.spectatorPrompt;
 
   const liveStreaming = !!isConnected && (lifecycleState === 'STREAMING' || lifecycleState === 'SNAPSHOT_STALE_IDLE');
   const isSnapshotStale = !isConnected && roomState.roomId !== null;
@@ -636,7 +647,7 @@ export function useSpectatorState() {
     selectedSpectatorConnectionId: resolutionResult.selectedSpectatorConnectionId,
     mainSession: effectiveMainSession,
     spectatorSession: effectiveSpectatorSession,
-    spectatorPrompt: resolutionResult.spectatorPrompt,
+    spectatorPrompt: spectatorLaunchError || resolutionResult.spectatorPrompt,
     launchSpectatorClient,
 
     // Auto-Follow Spectator State Machine (HS4-P1.6)

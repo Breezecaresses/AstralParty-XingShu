@@ -40,7 +40,7 @@ for (const id of [122, 304]) {
 }
 const old = report(spells);
 for (const p of old.players) Reflect.deleteProperty(p, 'realDamage');
-assert.match(role(old).reason, /总伤害占全队/);
+assert.match(role(old).reason, /输出伤害占全队/);
 const partial = report(spells);
 Reflect.deleteProperty(partial.players[2], 'realDamage');
 assert.equal(role(partial).side, 'support');

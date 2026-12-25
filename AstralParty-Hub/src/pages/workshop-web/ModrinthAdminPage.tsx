@@ -29,6 +29,7 @@ import {
 import { Link, useSearchParams } from 'react-router-dom';
 import { RichGameName } from '../../components/common/RichGameName';
 import { PlatformUserAvatar } from '../../components/platform/PlatformUserAvatar';
+import { matchReplayPath } from '../player/replay/replayLink';
 import { useTranslation } from '../../i18n';
 import {
   createAdminCreditAdjustment,
@@ -1457,7 +1458,7 @@ export const ModrinthAdminPage: React.FC = () => {
                           <span>{zh ? '查此 UID 档案' : 'Inspect UID'}</span>
                         </button>
                         {rep.replayId && (
-                          <Link to={`/replay?id=${encodeURIComponent(rep.replayId)}`} className="mr-btn-outline">
+                          <Link to={matchReplayPath('STEAM_CN', rep.replayId) || `/player/replay?mid=${encodeURIComponent(rep.replayId)}&server=cn`} className="mr-btn-outline">
                             <ExternalLink size={13} />
                             <span>{zh ? `核验录像 ${rep.replayId}` : `Replay ${rep.replayId}`}</span>
                           </Link>

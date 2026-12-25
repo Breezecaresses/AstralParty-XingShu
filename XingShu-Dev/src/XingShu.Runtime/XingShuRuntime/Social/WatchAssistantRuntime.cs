@@ -47,9 +47,24 @@ namespace XingShuRuntime.Social
     {
         private static WatchAssistantRuntime _instance;
 
+        private readonly struct PendingRoomSearchTicket
+        {
+            internal readonly long RoomId;
+            internal readonly long PreferredFriendId;
+            internal readonly double SentAt;
+
+            internal PendingRoomSearchTicket(long roomId, long preferredFriendId, double sentAt)
+            {
+                RoomId = roomId;
+                PreferredFriendId = preferredFriendId;
+                SentAt = sentAt;
+            }
+        }
+
         private const double HookCheckInterval = 1.0;
         private const double PanelScanInterval = 0.25;
         private const double ProbeTimeoutSeconds = 8.0;
+        private const double SearchTimeoutSeconds = 8.0;
         private const double JoinTimeoutSeconds = 12.0;
         private const double RefreshTimeoutSeconds = 15.0;
 
@@ -64,6 +79,7 @@ namespace XingShuRuntime.Social
         private bool _inBattleBarEnabled = XingShuConfigKeys.WatchAssistantInBattleBarDefault;
 
         private readonly WatchProbeTracker _tracker = new WatchProbeTracker();
+        private readonly Dictionary<long, PendingRoomSearchTicket> _pendingRoomSearches = new Dictionary<long, PendingRoomSearchTicket>();
 
         // Active spectate entry state machine
         private bool _entryBusy;
@@ -87,6 +103,7 @@ namespace XingShuRuntime.Social
         private double _rpcWatchdogStuckSince;
         private bool _rpcUnblockPulseActive;
         private double _battleExitLoadingSince;
+        private double _battleExitRequestedAt;
         private double _lastForeignDropLogAt;
         private string _statusMessage = "就绪 · 在好友列表、房间列表或下方列表中点击一键观战";
 
@@ -94,6 +111,8 @@ namespace XingShuRuntime.Social
             typeof(RPCMsgManager).GetField("_OnPushRPCMsg", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo FieldRpcLockObj =
             typeof(RPCMsgManager).GetField("_lockObj", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo FieldNetReconnecting =
+            typeof(NetManager).GetField("_Reconnecting", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private double _nextHookCheckAt;
         private double _nextPanelScanAt;
@@ -104,7 +123,6 @@ namespace XingShuRuntime.Social
         private GComponent _roomSearchWatchBtn;
         private GComponent _battleWatchBar;
         private GTextField _battleWatchLabel;
-        private string _lastBattleWatchSig = string.Empty;
 
         internal static WatchAssistantRuntime Instance => _instance;
 
@@ -226,6 +244,8 @@ namespace XingShuRuntime.Social
             SetInBattleBarEnabled(XingShuConfigKeys.WatchAssistantInBattleBarDefault);
         }
 
+        private static bool IsInReplayNow(GameLogicManager gm) => gm?.replay?.Session?.IsReplay == true;
+
         internal static bool IsCurrentlySpectating(out string watchCode, out long roomId)
         {
             watchCode = string.Empty;
@@ -233,7 +253,7 @@ namespace XingShuRuntime.Social
             try
             {
                 var gm = SimpleSingletonProvider<GameLogicManager>.inst;
-                if (gm == null || gm.watch == null || !gm.watch.PlayerIsWatcher()) return false;
+                if (gm == null || IsInReplayNow(gm) || gm.watch == null || !gm.watch.PlayerIsWatcher()) return false;
                 var info = gm.room?.curRoomInfo;
                 if (info != null)
                 {
@@ -425,6 +445,7 @@ namespace XingShuRuntime.Social
             WatchRpcHub.OnRefreshPreCheck = HandleWatchRefreshPreCheck;
             WatchRpcHub.OnExitPreCheck = HandleWatchExitPreCheck;
             WatchRpcHub.OnExitPostHandled = HandleWatchExitPostHandled;
+            WatchRpcHub.OnSearchRoomPreCheck = HandleSearchRoomPreCheck;
             MatchProtocolObserver.ShouldSuppressRoundStart = ShouldDropRoundStartNow;
             MatchProtocolObserver.ShouldSuppressPredictAction = ShouldDropPredictActionNow;
             MatchProtocolObserver.ShouldSuppressForeignPlayer = ShouldDropForeignPlayerNow;
@@ -447,6 +468,11 @@ namespace XingShuRuntime.Social
             {
                 MatchProtocolObserver.ShouldSuppressForeignPlayer = null;
             }
+            if (WatchRpcHub.OnSearchRoomPreCheck == HandleSearchRoomPreCheck)
+            {
+                WatchRpcHub.OnSearchRoomPreCheck = null;
+            }
+            _pendingRoomSearches.Clear();
             WatchRpcHub.Uninstall();
             if (_instance == this)
             {
@@ -487,6 +513,9 @@ namespace XingShuRuntime.Social
                 }
             }
 
+            // Check expired room-ID SearchRoomC2S queries
+            PruneExpiredRoomSearches(now);
+
             // Guard against stuck spectate refresh timeout
             if (_awaitingRefresh && (now - _refreshSentAt) > RefreshTimeoutSeconds)
             {
@@ -498,6 +527,7 @@ namespace XingShuRuntime.Social
             bool inBattleNow = InBattleSceneNow();
             if (_wasInBattle && !inBattleNow)
             {
+                _battleExitRequestedAt = 0.0;
                 _exitingSpectateUntil = Math.Max(_exitingSpectateUntil, now + 4.0);
                 CleanupPostExitBattleState("Battle->Home");
             }
@@ -639,7 +669,7 @@ namespace XingShuRuntime.Social
             try
             {
                 var gm = SimpleSingletonProvider<GameLogicManager>.inst;
-                if (gm == null) return false;
+                if (gm == null || IsInReplayNow(gm)) return false;
                 if (gm.watch != null && gm.watch.PlayerIsWatcher()) return true;
                 long selfId = gm.account != null ? gm.account.GetPlayerID() : 0L;
                 var curRoom = gm.room?.curRoomInfo;
@@ -652,9 +682,48 @@ namespace XingShuRuntime.Social
             return false;
         }
 
+        private static bool IsNetworkReconnectingNow()
+        {
+            try
+            {
+                if (NetManager.IsReturningToLogin) return true;
+                var net = MonoSingletonProvider<NetManager>.inst;
+                if (net == null || !net.IsConnected) return true;
+                if (FieldNetReconnecting != null && FieldNetReconnecting.GetValue(net) is bool reconnecting && reconnecting)
+                {
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool IsNativeBattleExitInProgress(UIManager uiMgr)
+        {
+            if (uiMgr == null || uiMgr.propUpWindows == null || uiMgr.propUpWindows.Count == 0) return false;
+            foreach (var win in uiMgr.propUpWindows)
+            {
+                if (win is SettingInBattleWindow sw && !sw.isDisposed && sw.isShowing
+                    && sw.contentPane is UISettingInBattleWindow content && !content.isDisposed && !content.touchable)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private void TickBattleExitStuckGuard(double now, bool inBattleNow)
         {
             if (!inBattleNow || !IsSpectatorContextNow())
+            {
+                _battleExitLoadingSince = 0.0;
+                if (!inBattleNow)
+                {
+                    _battleExitRequestedAt = 0.0;
+                }
+                return;
+            }
+            if (IsNetworkReconnectingNow())
             {
                 _battleExitLoadingSince = 0.0;
                 return;
@@ -662,6 +731,15 @@ namespace XingShuRuntime.Social
             try
             {
                 var uiMgr = SimpleSingletonProvider<UIManager>.inst;
+                if (IsNativeBattleExitInProgress(uiMgr))
+                {
+                    _battleExitRequestedAt = now;
+                }
+                if (_battleExitRequestedAt <= 0.0 || (now - _battleExitRequestedAt) > 20.0)
+                {
+                    _battleExitLoadingSince = 0.0;
+                    return;
+                }
                 bool loadingShowing = uiMgr != null && uiMgr.loadingTip != null && uiMgr.loadingTip.isShowing;
                 if (!loadingShowing)
                 {
@@ -688,6 +766,7 @@ namespace XingShuRuntime.Social
             double now = Now();
             _exitingSpectateUntil = Math.Max(_exitingSpectateUntil, now + 6.0);
             _battleExitLoadingSince = 0.0;
+            _battleExitRequestedAt = 0.0;
             SetPushDrain(false);
             ResetEntryFlags();
             XingShuRuntimeHost.LogLifecycle($"[WatchAssistant] ForceLocalExitSpectateToHome: reason={reason}");
@@ -972,6 +1051,7 @@ namespace XingShuRuntime.Social
             if (!isDispatch && InBattleSceneNow() && IsSpectatorContextNow())
             {
                 XingShuRuntimeHost.LogLifecycle($"[WatchAssistant] WatchExitRoomS2C returned err={errId} while spectating in Battle; forcing clean return to Home.");
+                XingShu.SpectatorTelemetry.SpectatorEventInterceptor.NotifyExternalWatchExit(model, errId);
                 ForceLocalExitSpectateToHome($"WatchExitRoomS2C err={errId}");
                 return true;
             }
@@ -998,6 +1078,7 @@ namespace XingShuRuntime.Social
             if (_awaitingRefresh && (respRoomId == _entryRoomId || respRoomId <= 0L))
             {
                 _awaitingRefresh = false;
+                XingShu.SpectatorTelemetry.SpectatorEventInterceptor.NotifyExternalWatchRefresh(model, errId);
                 overrideTask = CompleteSpectateEntryFromRefreshAsync(model, errId);
                 return true;
             }
@@ -1117,6 +1198,95 @@ namespace XingShuRuntime.Social
                 : "已刷新好友列表：当前暂无处于房间或对局中的在线好友";
         }
 
+        private bool HandleSearchRoomPreCheck(SearchRoomS2C model, int errId, bool isDispatch)
+        {
+            if (_pendingRoomSearches.Count == 0) return false;
+
+            long respRoomId = model != null ? model.RoomId : 0L;
+            PendingRoomSearchTicket ticket = default;
+            bool matched = false;
+
+            if (respRoomId > 0L && _pendingRoomSearches.TryGetValue(respRoomId, out ticket))
+            {
+                _pendingRoomSearches.Remove(respRoomId);
+                matched = true;
+            }
+            else if (errId != 0 && respRoomId <= 0L && _pendingRoomSearches.Count == 1)
+            {
+                foreach (var kv in _pendingRoomSearches)
+                {
+                    ticket = kv.Value;
+                    _pendingRoomSearches.Remove(kv.Key);
+                    matched = true;
+                    break;
+                }
+            }
+
+            if (!matched) return false;
+            if (!_enabled) return true;
+
+            if (errId == 0 && model != null)
+            {
+                _statusMessage = $"正在探测房间 {ticket.RoomId} 的观战码…";
+                if (!SendProbe(ticket.RoomId, model.RoomServerId, autoEnterOnReply: true, preferredFriendId: ticket.PreferredFriendId))
+                {
+                    _statusMessage = "网络未连接或暂不可探测房间";
+                    ShowToast(_statusMessage);
+                }
+                return true;
+            }
+
+            _statusMessage = errId != 0
+                ? $"未找到房间 {ticket.RoomId}（错误码 {errId}，可能已关闭）"
+                : $"未找到房间 {ticket.RoomId}";
+            ShowToast(_statusMessage);
+            return true;
+        }
+
+        private bool SendRoomSearchForServerId(long roomId, long preferredFriendId)
+        {
+            if (roomId <= 0L) return false;
+            try
+            {
+                var net = MonoSingletonProvider<NetManager>.inst;
+                if (net == null || !net.IsConnected || net.RPC?.SearchRoomC2S == null) return false;
+                WatchRpcHub.EnsureInstalled();
+                _pendingRoomSearches[roomId] = new PendingRoomSearchTicket(roomId, preferredFriendId, Now());
+                net.RPC.SearchRoomC2S.SearchRoomC2SCall(new SearchRoomC2S
+                {
+                    RoomId = roomId,
+                });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _pendingRoomSearches.Remove(roomId);
+                XingShuRuntimeHost.LogLifecycle("[WatchAssistant] SendRoomSearchForServerId failed: " + ex.Message);
+                return false;
+            }
+        }
+
+        private void PruneExpiredRoomSearches(double now)
+        {
+            if (_pendingRoomSearches.Count == 0) return;
+            List<PendingRoomSearchTicket> expired = null;
+            foreach (var kv in _pendingRoomSearches)
+            {
+                if ((now - kv.Value.SentAt) >= SearchTimeoutSeconds)
+                {
+                    if (expired == null) expired = new List<PendingRoomSearchTicket>();
+                    expired.Add(kv.Value);
+                }
+            }
+            if (expired == null) return;
+            for (int i = 0; i < expired.Count; i++)
+            {
+                _pendingRoomSearches.Remove(expired[i].RoomId);
+                _statusMessage = $"查询房间 {expired[i].RoomId} 超时，请稍后重试";
+                ShowToast(_statusMessage);
+            }
+        }
+
         private void RequestSpectateRoom(long roomId, int roomServerId, long preferredFriendId)
         {
             if (roomId <= 0L) return;
@@ -1131,6 +1301,31 @@ namespace XingShuRuntime.Social
             if (snap != null && _tracker.IsFresh(roomId, now, 4.0) && snap.CanSpectateNow)
             {
                 BeginSpectateWithWatchCode(snap.WatchCode, roomId, snap.RoomServerId != 0 ? snap.RoomServerId : roomServerId, preferredFriendId);
+                return;
+            }
+
+            if (roomServerId <= 0)
+            {
+                roomServerId = ResolveRoomServerIdFromList(roomId);
+            }
+            if (roomServerId <= 0 && snap != null && snap.RoomServerId > 0)
+            {
+                roomServerId = snap.RoomServerId;
+            }
+            if (roomServerId <= 0)
+            {
+                roomServerId = ResolveRoomServerIdFromFriends(roomId);
+            }
+
+            if (roomServerId <= 0)
+            {
+                _statusMessage = $"正在查询房间 {roomId} 的服务器信息…";
+                ShowToast(_statusMessage);
+                if (!SendRoomSearchForServerId(roomId, preferredFriendId))
+                {
+                    _statusMessage = "网络未连接或暂不可查询房间";
+                    ShowToast(_statusMessage);
+                }
                 return;
             }
 
@@ -1489,7 +1684,9 @@ namespace XingShuRuntime.Social
         {
             SetPushDrain(false);
             ResetEntryFlags();
-            _exitingSpectateUntil = Math.Max(_exitingSpectateUntil, Now() + 6.0);
+            double now = Now();
+            _battleExitRequestedAt = now;
+            _exitingSpectateUntil = Math.Max(_exitingSpectateUntil, now + 6.0);
             try
             {
                 var gm = SimpleSingletonProvider<GameLogicManager>.inst;
@@ -1904,13 +2101,9 @@ namespace XingShuRuntime.Social
                 BuildBattleWatchBar();
             }
 
-            string sig = roomId + "|" + code;
-            if (_battleWatchLabel != null && sig != _lastBattleWatchSig)
+            if (_battleWatchLabel != null && _battleWatchLabel.text != "观战中")
             {
-                _lastBattleWatchSig = sig;
-                _battleWatchLabel.text = string.IsNullOrEmpty(code)
-                    ? $"观战中 · 房号 {roomId}"
-                    : $"观战码 {code}";
+                _battleWatchLabel.text = "观战中";
             }
 
             float w = _battleWatchBar.width;
@@ -1927,7 +2120,7 @@ namespace XingShuRuntime.Social
             float h = mobile ? 42f : 34f;
             float copyW = mobile ? 86f : 72f;
             float exitW = mobile ? 86f : 72f;
-            float labelW = mobile ? 176f : 154f;
+            float labelW = mobile ? 76f : 64f;
             float totalW = labelW + copyW + exitW + 24f;
 
             var bar = new GComponent
@@ -1963,7 +2156,7 @@ namespace XingShuRuntime.Social
             tf.bold = true;
             tf.color = new Color(0.84f, 0.97f, 0.95f, 1f);
             lbl.textFormat = tf;
-            lbl.SetSize(labelW, h);
+            lbl.SetSize(labelW - 4f, h);
             lbl.SetXY(10f, 0f);
             bar.AddChild(lbl);
 
@@ -1979,7 +2172,6 @@ namespace XingShuRuntime.Social
             XingShuOverlayInput.Protect(bar);
             _battleWatchBar = bar;
             _battleWatchLabel = lbl;
-            _lastBattleWatchSig = string.Empty;
         }
 
         private static GComponent BuildMiniBarButton(string text, float w, float h, Color fill, System.Action onClick)
@@ -2026,7 +2218,6 @@ namespace XingShuRuntime.Social
                 catch { }
                 _battleWatchBar = null;
                 _battleWatchLabel = null;
-                _lastBattleWatchSig = string.Empty;
             }
         }
 
@@ -2086,6 +2277,49 @@ namespace XingShuRuntime.Social
                 return info != null ? info.RoomServerId : 0;
             }
             catch { return 0; }
+        }
+
+        private static int ResolveRoomServerIdFromFriends(long roomId)
+        {
+            if (roomId <= 0L) return 0;
+            try
+            {
+                var friend = SimpleSingletonProvider<GameLogicManager>.inst?.friend;
+                if (friend == null) return 0;
+
+                var friendIds = friend.FriendList;
+                if (friendIds != null)
+                {
+                    for (int i = 0; i < friendIds.Count; i++)
+                    {
+                        long pid = friendIds[i];
+                        if (pid <= 0L) continue;
+                        if (friend.TryGetFriendData(pid, out FriendData fd)
+                            && fd?.roomInfo != null
+                            && fd.roomInfo.roomId == roomId
+                            && fd.roomInfo.roomServerId > 0)
+                        {
+                            return fd.roomInfo.roomServerId;
+                        }
+                    }
+                }
+
+                if (friend.PlayersList != null)
+                {
+                    for (int i = 0; i < friend.PlayersList.Count; i++)
+                    {
+                        var fd = friend.PlayersList[i];
+                        if (fd?.roomInfo != null
+                            && fd.roomInfo.roomId == roomId
+                            && fd.roomInfo.roomServerId > 0)
+                        {
+                            return fd.roomInfo.roomServerId;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return 0;
         }
 
         private static string ResolveMapName(int mapId)

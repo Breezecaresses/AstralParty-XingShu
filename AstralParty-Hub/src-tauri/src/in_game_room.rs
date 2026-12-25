@@ -77,6 +77,12 @@ pub struct RuntimeRoomSnapshot {
     #[serde(default)]
     pub time_plan: i32,
     #[serde(default)]
+    pub speed_type: i32,
+    #[serde(default)]
+    pub room_label: i32,
+    #[serde(default)]
+    pub skip_story: bool,
+    #[serde(default)]
     pub master_id: i64,
     #[serde(default)]
     pub is_host: bool,
@@ -467,6 +473,9 @@ mod tests {
             difficulty: 3,
             upgrade_plan: 1,
             time_plan: 2,
+            speed_type: 2,
+            room_label: 0,
+            skip_story: false,
             master_id: 1556514,
             is_host: true,
             max_players: 4,

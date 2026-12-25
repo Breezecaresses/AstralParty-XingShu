@@ -134,7 +134,7 @@ export function ReplayMomentsPanel({ report, moments, canShare, onJump }: Moment
             label={share.roundOnly ? '复制本轮链接' : '复制链接'} />}
         </article>;
       })}
-    </div> : <p>这局缺少可定位的关键事件，可在下方查看结算数据。</p>}
+    </div> : <p>这局缺少可定位的名场面，可在下方查看结算数据。</p>}
     {settlement.length > 0 && <div className="replay-coop-settlement">
       <strong>{complete ? '整局贡献' : '已记录成员贡献'}</strong>
       {settlement.map(note => <span key={note}>{note}</span>)}

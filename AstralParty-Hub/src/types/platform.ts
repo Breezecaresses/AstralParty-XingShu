@@ -221,7 +221,6 @@ export function validatePlatformProfile(profile: PlatformProfile): { valid: bool
 
   // 8. VERIFIED status integrity requirements
   if (profile.compatibilityStatus === 'VERIFIED') {
-    if (!profile.installRoot?.trim()) return { valid: false, error: 'installRoot must be specified for VERIFIED profile' };
     if (!profile.gameVersion?.trim()) return { valid: false, error: 'gameVersion must be specified for VERIFIED profile' };
     if (!profile.gameBuild?.trim()) return { valid: false, error: 'gameBuild must be specified for VERIFIED profile' };
     if (!profile.processExecutable?.trim()) return { valid: false, error: 'processExecutable must be specified for VERIFIED profile' };

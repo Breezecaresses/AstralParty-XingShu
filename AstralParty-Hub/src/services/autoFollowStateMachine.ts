@@ -118,7 +118,7 @@ export type AutoFollowEvent =
   | { type: 'MAIN_MATCH_DETECTED'; target: WatchTargetPrimitive; mainPlayerId?: number }
   | { type: 'PROCESS_STATUS'; isRunning: boolean; pid?: number }
   | { type: 'CLIENT_LAUNCH_INITIATED' }
-  | { type: 'CLIENT_LAUNCH_TIMEOUT' }
+  | { type: 'CLIENT_LAUNCH_TIMEOUT'; reason?: string }
   | { type: 'RUNTIME_CONNECTED'; connectionId: string; platformId: string; playerId?: number | null }
   | { type: 'RUNTIME_TIMEOUT' }
   | { type: 'IDENTITY_RESOLVED'; playerId: number }
@@ -352,7 +352,7 @@ export function processAutoFollowTransition(
       } else if (event.type === 'CLIENT_LAUNCH_TIMEOUT') {
         next = 'AUTO_JOIN_FAILED';
         nextCtx.failureReason = 'CLIENT_LAUNCH_FAILED';
-        nextCtx.failureMessage = '已绑定观战客户端启动超时，未检测到进程运行';
+        nextCtx.failureMessage = event.reason || '已绑定观战客户端启动超时，未检测到进程运行';
         action = 'SHOW_ERROR';
       }
       break;
@@ -364,6 +364,11 @@ export function processAutoFollowTransition(
     case 'WAITING_SPECTATOR_RUNTIME': {
       if (event.type === 'MAIN_MATCH_ENDED') {
         next = 'MAIN_MATCH_ENDED';
+      } else if (event.type === 'CLIENT_LAUNCH_TIMEOUT') {
+        next = 'AUTO_JOIN_FAILED';
+        nextCtx.failureReason = 'RUNTIME_CONNECT_TIMEOUT';
+        nextCtx.failureMessage = event.reason || '观战端已运行，但超时未检测到星枢插件连接，请确认该渠道已安装星枢插件';
+        action = 'SHOW_ERROR';
       } else if (event.type === 'RUNTIME_CONNECTED' && event.platformId === nextCtx.targetPlatform) {
         nextCtx.spectatorConnectionId = event.connectionId;
         if (event.playerId === nextCtx.expectedSpectatorPlayerId) {
@@ -430,6 +435,14 @@ export function processAutoFollowTransition(
       } else if (event.type === 'WATCH_TARGET_DISPATCHED') {
         nextCtx.lastRequestId = event.requestId;
         next = 'AUTO_JOINING';
+      } else if (event.type === 'WATCH_RESPONSE_RECEIVED') {
+        const resp = event.response;
+        if (resp.status === 'WATCH_JOIN_REJECTED' || resp.status === 'WATCH_TARGET_INVALID' || resp.status === 'WATCH_JOIN_TIMEOUT') {
+          next = 'AUTO_JOIN_FAILED';
+          nextCtx.failureReason = resp.status;
+          nextCtx.failureMessage = resp.reason || '发送观战指令失败，请检查观战端连接状态后重试';
+          action = 'SHOW_ERROR';
+        }
       } else if (event.type === 'SPECTATOR_DISCONNECTED') {
         nextCtx.spectatorConnectionId = null;
         next = 'WAITING_SPECTATOR_RUNTIME';
@@ -444,6 +457,8 @@ export function processAutoFollowTransition(
       if (event.type === 'MAIN_MATCH_ENDED') {
         // Match ended during join
         next = 'MAIN_MATCH_ENDED';
+      } else if (event.type === 'WATCH_TARGET_DISPATCHED') {
+        nextCtx.lastRequestId = event.requestId;
       } else if (event.type === 'WATCH_RESPONSE_RECEIVED') {
         const resp = event.response;
         if (resp.status === 'WATCH_JOIN_ACCEPTED') {
@@ -507,6 +522,7 @@ export function processAutoFollowTransition(
         next = 'MAIN_MATCH_ENDED';
       } else if (event.type === 'RETRY_AUTO_JOIN') {
         nextCtx.retryCount += 1;
+        nextCtx.lastRequestId = null;
         nextCtx.failureReason = null;
         nextCtx.failureMessage = null;
 
@@ -527,20 +543,15 @@ export function processAutoFollowTransition(
           action = 'LAUNCH_CLIENT';
         }
       } else if (event.type === 'MANUAL_FALLBACK_CODE_ENTERED') {
-        nextCtx.manualFallbackCode = event.watchCode.trim().toUpperCase();
-        if (event.roomId) {
-          nextCtx.activeTarget = {
-            roomId: event.roomId,
-            watchCode: nextCtx.manualFallbackCode,
-          };
-        } else if (nextCtx.activeTarget) {
-          nextCtx.activeTarget.watchCode = nextCtx.manualFallbackCode;
-        } else {
-          nextCtx.activeTarget = {
-            roomId: 0,
-            watchCode: nextCtx.manualFallbackCode,
-          };
-        }
+        const manualCode = event.watchCode.trim().toUpperCase();
+        nextCtx.manualFallbackCode = manualCode;
+        nextCtx.lastRequestId = null;
+        nextCtx.activeTarget = {
+          roomId: event.roomId ?? 0,
+          internalRoomId: event.roomId ?? null,
+          watchCode: manualCode,
+          spectatorCode: manualCode,
+        };
 
         nextCtx.failureReason = null;
         nextCtx.failureMessage = null;
@@ -598,6 +609,7 @@ export function processAutoFollowTransition(
     } else if (hasConn) {
       next = 'AUTO_JOIN_FAILED';
       nextCtx.failureReason = 'WRONG_ACCOUNT_LOGGED_IN';
+      nextCtx.failureMessage = `观战端当前登录账号（UID ${nextCtx.spectatorPlayerId ?? '未知'}）与绑定的观战小号（UID ${nextCtx.expectedSpectatorPlayerId}）不一致，请切换账号后重试`;
       action = 'SHOW_ERROR';
     } else if (nextCtx.spectatorPid) {
       next = 'WAITING_SPECTATOR_RUNTIME';

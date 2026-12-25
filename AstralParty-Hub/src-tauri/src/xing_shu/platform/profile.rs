@@ -249,9 +249,6 @@ impl PlatformProfile {
 
         // 6. Status-aware validation:
         if self.compatibility_status == CompatibilityStatus::Verified {
-            if self.install_root.as_ref().map(|s| s.trim().is_empty()).unwrap_or(true) {
-                return Err("installRoot must be specified for VERIFIED profile".into());
-            }
             if self.game_version.as_ref().map(|s| s.trim().is_empty()).unwrap_or(true) {
                 return Err("gameVersion must be specified for VERIFIED profile".into());
             }
@@ -565,7 +562,7 @@ mod tests {
         assert_eq!(profile.game_version.as_deref(), Some("3.3.0"));
         assert_eq!(profile.game_build.as_deref(), Some("3.3.0"));
         assert_eq!(profile.process_executable.as_deref(), Some("AstralParty_CN.exe"));
-        assert!(profile.install_root.is_some());
+        assert!(profile.install_root.is_none());
         assert_eq!(profile.game_runtime_dll_path.as_deref(), Some("GameAssembly.dll"));
         assert_eq!(
             profile.game_runtime_dll_sha256.as_deref(),
@@ -621,7 +618,7 @@ mod tests {
         for id in unverified_ids {
             let mut profile = get_profile(id).unwrap_or_else(|| panic!("{id} profile must exist"));
             assert_eq!(profile.compatibility_status, CompatibilityStatus::PartiallyAudited);
-            assert!(profile.install_root.is_some() && profile.bundle_relative_path.is_some());
+            assert!(profile.install_root.is_none() && profile.bundle_relative_path.is_some());
             assert!(profile.game_runtime_dll_sha256.as_ref().is_some_and(|h| h.len() == 64));
             assert!(profile.validate_profile().is_ok());
             profile.compatibility_status = CompatibilityStatus::NotYetAudited;
@@ -664,7 +661,7 @@ mod tests {
         let profile = get_profile(PlatformId::SteamGlobal).expect("STEAM_GLOBAL profile");
         assert_eq!(profile.compatibility_status, CompatibilityStatus::PartiallyAudited);
         assert_eq!(profile.steam_app_id, Some(2622000));
-        assert!(profile.install_root.is_some());
+        assert!(profile.install_root.is_none());
         assert!(profile.game_runtime_dll_sha256.is_some());
         assert_eq!(profile.bundle_id.as_deref(), Some("8cc684d4b3b979e86b5788b7f1814132"));
         assert_eq!(

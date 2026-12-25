@@ -13,7 +13,7 @@ fn storage(e: std::io::Error) -> HubError {
 }
 
 fn conflict(detail: impl Into<String>) -> HubError {
-    HubError::new("MOD_TARGET_CONFLICT", detail, "WORKSHOP").with_recoverable(true)
+    HubError::new("PLUGIN_TARGET_CONFLICT", detail, "WORKSHOP").with_recoverable(true)
 }
 
 pub(super) fn reserved_component(name: &str) -> bool {

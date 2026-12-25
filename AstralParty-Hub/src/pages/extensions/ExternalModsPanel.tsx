@@ -1,13 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Archive, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useTranslation } from '../../i18n';
 import { isTauriRuntime } from '../../shared/runtime';
 
 interface ModFile { target: string; assets: string[]; size: number }
 interface LibraryEntry { id: string; name: string; author: string; archive: string; files: ModFile[]; unmappedCount: number; conflicts: string[]; status: string; canInstall: boolean; canRestore: boolean }
-interface Finding { name: string; path: string; sha256: string; level: string; description: string }
+interface Finding { name: string; path: string; sha256: string; level: string; reasonCode?: string; description: string }
 interface ModReport { gamePath: string; libraryPath: string | null; compatible: boolean; findings: Finding[]; library: LibraryEntry[]; notes: string[] }
 const errorText = (e: unknown) => e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e);
+
+function findingDescription(f: Finding, zh: boolean): string {
+  if (zh) return f.description;
+  switch (f.reasonCode) {
+    case 'legacy_speed':
+      return 'Legacy standalone speed DLL cannot coordinate with XingShu speed control and may stack multipliers or affect timers.';
+    case 'coordinated_speed':
+      return 'Recognized native speed file compatible with XingShu coordination (presence on disk does not guarantee it is active in-game).';
+    case 'duplicate_xingshu':
+      return 'Extra plugin DLL installed outside XingShu Workshop may duplicate built-in features; verify its source.';
+    case 'duplicate_dll':
+      return 'Same DLL filename found in multiple folders, which can cause duplicate loading or conflicts.';
+    case 'dual_proxy':
+      return 'Both winhttp.dll and version.dll are present at the same time and may interfere with each other.';
+    case 'unknown_external':
+      return 'Unrecognized external file. This is not necessarily a problem; listed for your reference only.';
+    default:
+      return f.description;
+  }
+}
 
 interface ExternalModsPanelProps {
   installationId: string;
@@ -18,6 +39,7 @@ interface ExternalModsPanelProps {
 }
 
 export function ExternalModsPanel({ installationId, onBusy, disabled = false, showInstalled = true, onChanged }: ExternalModsPanelProps) {
+  const zh = useTranslation().locale === 'zh-CN';
   const [report, setReport] = useState<ModReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -70,9 +92,9 @@ export function ExternalModsPanel({ installationId, onBusy, disabled = false, sh
     {!report && <p className="extension-path">{busy ? '正在检查文件指纹和本地模组…' : '检测尚未完成'}</p>}
     {report && <>
       <div className="mod-findings">{report.findings.length ? report.findings.map(f => <article className={`panel mod-finding ${f.level}`} key={f.path}>
-        <div><strong>{f.name}</strong><span>{({ conflict: '已知冲突', compatible: '已识别兼容文件', review: '待核验' } as Record<string, string>)[f.level]}</span></div>
-        <p>{f.description}</p><code className="extension-path">{f.path}</code><details><summary>文件指纹</summary><code className="extension-path">{f.sha256}</code></details>
-      </article>) : <p className="extension-hint"><ShieldCheck size={15} /> 未发现额外 DLL 或加载器文件；不代表所有资源都未经手动修改。</p>}</div>
+        <div><strong>{f.name}</strong><span>{({ conflict: zh ? '已知冲突' : 'Conflict', compatible: zh ? '已识别兼容文件' : 'Compatible', review: zh ? '待核验' : 'Needs Review' } as Record<string, string>)[f.level] ?? f.level}</span></div>
+        <p>{findingDescription(f, zh)}</p><code className="extension-path">{f.path}</code><details><summary>{zh ? '文件指纹' : 'SHA-256'}</summary><code className="extension-path">{f.sha256}</code></details>
+      </article>) : <p className="extension-hint"><ShieldCheck size={15} /> {zh ? '未发现额外 DLL 或加载器文件；不代表所有资源都未经手动修改。' : 'No extra DLL or loader files found.'}</p>}</div>
       <div className="extension-header"><div><h2>本地模组库</h2><p>已检查下载的 11 个原包；下方按替换部件和互斥方案分别管理</p></div><input className="form-input mod-search" aria-label="搜索模组库" placeholder="搜索模组或作者" value={query} onChange={e => setQuery(e.target.value)} /></div>
       <p className="extension-path">{report.libraryPath ? `配套文件：${report.libraryPath}` : '未找到配套 ModLibrary 目录；可查看适配信息，启用需保留完整本地模组库。'}</p>
       <div className="extension-grid">{visible.map(item => <article className="panel extension-card" key={item.id}>

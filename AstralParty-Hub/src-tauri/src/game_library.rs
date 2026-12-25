@@ -35,6 +35,7 @@ pub struct MatchDetail {
     #[serde(default)] pub participants: Vec<MatchParticipant>,
     #[serde(default)] pub observed_at: String,
     #[serde(default)] pub refresh_error: String,
+    #[serde(default)] pub refresh_error_code: String,
     #[serde(default)] pub stats_source: String,
     #[serde(default)] pub stats_error: String,
     #[serde(default)] pub arena_id: Option<i32>,
@@ -405,10 +406,12 @@ impl GameLibraryStore {
     }
 
     fn begin_detail(&self, session: &RuntimeSession, time: i64, hero_id: i32, map_id: i32, replay: Option<&str>) -> HubResult<(MatchDetail,bool)> {
-        let pid=session.live_player_id.ok_or_else(invalid)?;
-        if session.connection_state!="CONNECTED" || session.platform_id=="UNKNOWN" {return Err(invalid());}
+        if session.connection_state!="CONNECTED" || session.platform_id=="UNKNOWN" {
+            return Err(HubError::new("GAME_DATA_OFFLINE","游戏连接已断开，请确认游戏已启动并进入大厅后重试","GAME_DATA"));
+        }
+        let pid=session.live_player_id.ok_or_else(|| HubError::new("GAME_DATA_ACCOUNT_MISMATCH","当前游戏尚未完成账号登录校验，请进入大厅后重试","GAME_DATA"))?;
         let (key,record)=self.0.with_conn(|c| detail_target(c, &session.platform_id, pid, time, hero_id, map_id, replay))?
-            .ok_or_else(invalid)?;
+            .ok_or_else(|| HubError::new("GAME_MATCH_NOT_FOUND","本机记录中未找到这一局，请先同步战绩列表后再试","GAME_DATA"))?;
         let mut pending=self.1.lock().map_err(storage)?;
         pending.retain(|_,p|p.started.elapsed()<Duration::from_secs(120));
         let same_match = |p: &PendingMatch| p.session.platform_id == session.platform_id && p.detail.player_id == pid && p.key == key;
@@ -419,7 +422,7 @@ impl GameLibraryStore {
         }
         pending.retain(|_,p| !same_match(p));
         if pending.len()>=32 {return Err(HubError::new("GAME_DATA_BUSY","正在读取其他对局，请稍后重试","GAME_DATA"));}
-        let detail=MatchDetail{request_id:uuid::Uuid::new_v4().to_string(),player_id:pid,index:record.index,time,hero_id,map_id,status:"loading".into(),error:String::new(),message:String::new(),replay_id:record.replay_id,version:record.version,participants:Vec::new(),observed_at:String::new(),refresh_error:String::new(),stats_source:String::new(),stats_error:String::new(),arena_id:None,rounds:None,duration_seconds:None};
+        let detail=MatchDetail{request_id:uuid::Uuid::new_v4().to_string(),player_id:pid,index:record.index,time,hero_id,map_id,status:"loading".into(),error:String::new(),message:String::new(),replay_id:record.replay_id,version:record.version,participants:Vec::new(),observed_at:String::new(),refresh_error:String::new(),refresh_error_code:String::new(),stats_source:String::new(),stats_error:String::new(),arena_id:None,rounds:None,duration_seconds:None};
         pending.insert(detail.request_id.clone(),PendingMatch{session:session.clone(),started:Instant::now(),key,detail:detail.clone()});
         Ok((detail,true))
     }
@@ -495,7 +498,7 @@ impl GameLibraryStore {
         let current=if let Some(p)=pending.values().filter(|p|p.session.platform_id==platform && p.detail.player_id==pid
             && p.key==key && p.detail.replay_id==record.replay_id).max_by_key(|p|p.started) {
             let mut detail=p.detail.clone();
-            if detail.status=="loading" && p.started.elapsed()>Duration::from_secs(40) {detail.status="error".into();detail.error="游戏读取超时，请确认已进入大厅后重试。".into();}
+            if detail.status=="loading" && p.started.elapsed()>Duration::from_secs(40) {detail.status="error".into();detail.error="GAME_DATA_TIMEOUT".into();detail.message="游戏读取超时，请确认已进入大厅后重试。".into();}
             Some(detail)
         } else {None};
         drop(pending);
@@ -509,6 +512,7 @@ impl GameLibraryStore {
                 // Keep the saved metrics and timestamp, but correlate this failed refresh
                 // with the request the UI is waiting for. Do not persist the view overlay.
                 cached.request_id=p.request_id;
+                cached.refresh_error_code=p.error.clone();
                 cached.refresh_error=if p.message.is_empty(){p.error}else{p.message};Ok(Some(cached))
             },
             (Some(mut p),Some(cached)) => {
@@ -534,8 +538,14 @@ pub fn get_profile_history_page(
 
 #[cfg_attr(feature = "web-ui", tauri::command)]
 pub fn sync_game_library(bridge: crate::desktop_host::State<Arc<BridgeServer>>, connection_id: String) -> HubResult<()> {
-    let session=bridge.get_runtime_session(&connection_id).ok_or_else(invalid)?;
-    if session.live_player_id.is_none() || session.connection_state != "CONNECTED" { return Err(invalid()); }
+    let session=bridge.get_runtime_session(&connection_id)
+        .ok_or_else(|| HubError::new("GAME_DATA_OFFLINE","游戏连接已断开，请确认游戏已启动并进入大厅后重试","GAME_DATA"))?;
+    if session.connection_state != "CONNECTED" {
+        return Err(HubError::new("GAME_DATA_OFFLINE","游戏连接已断开，请确认游戏已启动并进入大厅后重试","GAME_DATA"));
+    }
+    if session.live_player_id.is_none() {
+        return Err(HubError::new("GAME_DATA_ACCOUNT_MISMATCH","当前游戏尚未完成账号登录校验，请进入大厅后同步","GAME_DATA"));
+    }
     let message=BridgeEnvelope::new("GAME_LIBRARY_REQUEST",serde_json::json!({}));
     if bridge.send_envelope_to(&connection_id,&message) {Ok(())}
     else {Err(HubError::new("GAME_DATA_OFFLINE","游戏连接已断开，请重新进入大厅后同步","GAME_DATA"))}
@@ -548,8 +558,14 @@ pub fn get_game_match_detail(store: crate::desktop_host::State<GameLibraryStore>
 
 #[cfg_attr(feature = "web-ui", tauri::command)]
 pub fn request_game_match_detail(store: crate::desktop_host::State<GameLibraryStore>, bridge: crate::desktop_host::State<Arc<BridgeServer>>, connection_id: String, player_id: i64, time: i64, hero_id: i32, map_id: i32, replay_id: Option<String>) -> HubResult<String> {
-    let session=bridge.get_runtime_session(&connection_id).ok_or_else(invalid)?;
-    if session.live_player_id!=Some(player_id) {return Err(invalid());}
+    let session=bridge.get_runtime_session(&connection_id)
+        .ok_or_else(|| HubError::new("GAME_DATA_OFFLINE","游戏连接已断开，请确认游戏已启动并进入大厅后重试","GAME_DATA"))?;
+    if session.connection_state != "CONNECTED" {
+        return Err(HubError::new("GAME_DATA_OFFLINE","游戏连接已断开，请确认游戏已启动并进入大厅后重试","GAME_DATA"));
+    }
+    if session.live_player_id!=Some(player_id) {
+        return Err(HubError::new("GAME_DATA_ACCOUNT_MISMATCH","当前游戏登录的账号与该战绩不符，请切换回对应账号后重试","GAME_DATA"));
+    }
     if !supports_match_detail(&session.runtime_version) {
         return Err(HubError::new("GAME_RUNTIME_UPDATE","请安装支持历史对局详情的新版星枢运行时，再启动游戏。","GAME_DATA"));
     }

@@ -182,6 +182,18 @@ pub fn parse_deep_link_url(raw: &str) -> Option<DeepLinkTarget> {
     }
 }
 
+fn percent_encode_query_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
 pub fn build_payload(raw_uri: &str) -> Option<DeepLinkPayload> {
     let target = parse_deep_link_url(raw_uri)?;
     match target {
@@ -192,9 +204,14 @@ pub fn build_payload(raw_uri: &str) -> Option<DeepLinkPayload> {
             version: None,
         }),
         DeepLinkTarget::Mod { id, version } => {
+            let enc_id = percent_encode_query_component(&id);
             let route = match version.as_deref() {
-                Some(ver) => format!("/extensions/launcher?openMod={}&openVer={}", id, ver),
-                None => format!("/extensions/launcher?openMod={}", id),
+                Some(ver) => format!(
+                    "/extensions/launcher?openMod={}&openVer={}",
+                    enc_id,
+                    percent_encode_query_component(ver)
+                ),
+                None => format!("/extensions/launcher?openMod={}", enc_id),
             };
             Some(DeepLinkPayload {
                 uri: raw_uri.trim().to_string(),

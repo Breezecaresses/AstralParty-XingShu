@@ -60,9 +60,25 @@ fn classify_lobby_bg_ext(path_or_name: &str) -> Option<&'static str> {
         "png" | "jpg" | "jpeg" | "webp" | "bmp" => Some("image"),
         "mp4" | "webm" | "mov" | "m4v" | "wmv" => Some("video"),
         "usm" => Some("usm"),
+        "xsvid" => Some("xsvid"),
         "bundle" => Some("bundle"),
         _ => None,
     }
+}
+
+fn copy_file_atomic(src: &Path, dest: &Path) -> HubResult<()> {
+    let parent = dest
+        .parent()
+        .ok_or_else(|| err("LOBBY_BG", "无法定位目标文件夹。"))?;
+    let mut reader = fs::File::open(src).map_err(|e| err("LOBBY_BG", format!("打开源文件失败: {e}")))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|e| err("LOBBY_BG", format!("创建临时文件失败: {e}")))?;
+    std::io::copy(&mut reader, tmp.as_file_mut())
+        .map_err(|e| err("LOBBY_BG", format!("复制文件失败: {e}")))?;
+    let _ = tmp.as_file().sync_all();
+    tmp.persist(dest)
+        .map_err(|e| err("LOBBY_BG", format!("提交文件失败: {}", e.error)))?;
+    Ok(())
 }
 
 fn image_mime_for_ext(ext: &str) -> &'static str {
@@ -321,7 +337,8 @@ fn scan_lobby_bg_state(root: &Path) -> HubResult<LobbyBgState> {
         }
     }
 
-    files.sort_by(|a, b| a.file_name.to_ascii_lowercase().cmp(&b.file_name.to_ascii_lowercase()));
+    // Match C# StringComparer.OrdinalIgnoreCase (folds ASCII to uppercase so '_' sorts after letters).
+    files.sort_by(|a, b| a.file_name.to_ascii_uppercase().cmp(&b.file_name.to_ascii_uppercase()));
 
     Ok(LobbyBgState {
         game_root: canon_root.to_string_lossy().replace('\\', "/"),
@@ -459,11 +476,11 @@ pub async fn customize_import_lobby_bg_media(
             if !is_single_safe_filename(file_name) || classify_lobby_bg_ext(file_name).is_none() {
                 return Err(err(
                     "UNSUPPORTED_FORMAT",
-                    format!("不支持的主页背景格式：{file_name}（仅支持 PNG/JPG/WebP/BMP、MP4/WebM/MOV/M4V、USM、.bundle）。"),
+                    format!("不支持的主页背景格式：{file_name}（仅支持 PNG/JPG/WebP/BMP、MP4/WebM/MOV/M4V、USM、XSVid、.bundle）。"),
                 ));
             }
             let dest = lobby_dir.join(file_name);
-            fs::copy(&src, &dest).map_err(|e| err("LOBBY_BG", format!("复制背景失败: {e}")))?;
+            copy_file_atomic(&src, &dest)?;
             last_imported = file_name.to_string();
         }
 
@@ -506,7 +523,17 @@ pub async fn customize_delete_lobby_bg_media(
         if sidecar.is_file() {
             let mut cfg = read_sidecar_config(&sidecar);
             if cfg.selected_file.eq_ignore_ascii_case(file_name.trim()) {
-                cfg.selected_file.clear();
+                let mut remaining: Vec<String> = fs::read_dir(&lobby_dir)
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|e| e.path().is_file())
+                    .filter_map(|e| e.file_name().to_str().map(String::from))
+                    .filter(|n| is_single_safe_filename(n) && classify_lobby_bg_ext(n).is_some())
+                    .collect();
+                remaining.sort_by(|a, b| a.to_ascii_uppercase().cmp(&b.to_ascii_uppercase()));
+                cfg.selected_file = remaining.into_iter().next().unwrap_or_default();
                 cfg.updated_at = unix_ms_now();
                 if let Ok(bytes) = serde_json::to_vec_pretty(&cfg) {
                     let _ = write_atomic_json(&sidecar, &bytes);
@@ -772,7 +799,7 @@ pub async fn customize_save_launcher_bg(
         }
     }
     let dest = dir.join(format!("background.{ext}"));
-    fs::copy(&src, &dest).map_err(|e| err("LAUNCHER_BG", e.to_string()))?;
+    copy_file_atomic(&src, &dest)?;
     Ok(read_launcher_bg_info(&dir))
 }
 

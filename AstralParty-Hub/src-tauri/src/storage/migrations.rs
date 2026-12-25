@@ -274,6 +274,16 @@ const MIGRATIONS: &[Migration] = &[
         );
         "#,
     },
+    Migration {
+        version: 2,
+        name: "002_backfill_transaction_backup_ids",
+        sql: r#"
+        UPDATE install_transactions
+        SET backup_id = id
+        WHERE backup_id IS NULL
+          AND EXISTS (SELECT 1 FROM backups WHERE backups.id = install_transactions.id);
+        "#,
+    },
 ];
 
 pub fn run_migrations(conn: &mut Connection) -> HubResult<()> {

@@ -148,6 +148,17 @@ export class AutoFollowService {
     }
   }
 
+  private launchTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
+  private manualOverrideCode: string | null = null;
+  private manualOverrideMainRoomId: number | null = null;
+
+  private clearLaunchTimeout(): void {
+    if (this.launchTimeoutHandle !== null) {
+      clearTimeout(this.launchTimeoutHandle);
+      this.launchTimeoutHandle = null;
+    }
+  }
+
   /**
    * Evaluates active runtime sessions and synchronizes state machine inputs.
    */
@@ -158,9 +169,11 @@ export class AutoFollowService {
     const resolution = runtimeSessionResolver.resolve(sessions, 'USER_SPECTATOR');
     const specSession = resolution.spectatorSession;
     const mainSession = resolution.mainSession;
+    const targetPlatform = this.machine.getContext().targetPlatform;
 
     // 1. Process and Connection Status
     if (specSession && specSession.status === 'CONNECTED') {
+      this.clearLaunchTimeout();
       const livePid = specSession.processId;
       const observedPlayerId = livePlayerId(specSession.session);
       this.machine.configureBindings(mainSession?.session.expectedBoundPlayerId, specSession.session.expectedBoundPlayerId);
@@ -187,8 +200,32 @@ export class AutoFollowService {
         if (identified.actionRequired === 'SEND_WATCH_TARGET') void this.sendWatchTargetCommand();
       }
     } else {
-      const hasTap = sessions.some((s) => s.platformId === this.machine.getContext().targetPlatform && s.status === 'CONNECTED');
-      if (!hasTap) {
+      const samePlatformConnected = sessions.find(
+        (s) => s.platformId === targetPlatform && s.status === 'CONNECTED',
+      );
+      if (samePlatformConnected) {
+        this.clearLaunchTimeout();
+        const observedPlayerId = livePlayerId(samePlatformConnected);
+        this.machine.dispatch({
+          type: 'PROCESS_STATUS',
+          isRunning: true,
+          pid: samePlatformConnected.pid,
+        });
+        const connected = this.machine.dispatch({
+          type: 'RUNTIME_CONNECTED',
+          connectionId: samePlatformConnected.connectionId,
+          platformId: samePlatformConnected.platformId,
+          playerId: observedPlayerId,
+        });
+        if (connected.actionRequired === 'SEND_WATCH_TARGET') void this.sendWatchTargetCommand();
+        if (observedPlayerId !== null) {
+          const identified = this.machine.dispatch({
+            type: 'IDENTITY_RESOLVED',
+            playerId: observedPlayerId,
+          });
+          if (identified.actionRequired === 'SEND_WATCH_TARGET') void this.sendWatchTargetCommand();
+        }
+      } else {
         this.machine.dispatch({ type: 'SPECTATOR_DISCONNECTED', connectionId: this.machine.getContext().spectatorConnectionId ?? undefined });
         this.machine.dispatch({
           type: 'PROCESS_STATUS',
@@ -206,6 +243,14 @@ export class AutoFollowService {
     if (matchCtx?.matchState === 'MAIN_IN_MATCH') {
       const internalRoomId = matchCtx.internalRoomId ?? null;
       const code = typeof matchCtx.spectatorCode === 'string' ? matchCtx.spectatorCode : null;
+      if (this.manualOverrideCode) {
+        // Keep manual spectator code pinned for the duration of the same main match.
+        if (this.manualOverrideMainRoomId === null || this.manualOverrideMainRoomId === (internalRoomId ?? 0)) {
+          return;
+        }
+        this.manualOverrideCode = null;
+        this.manualOverrideMainRoomId = null;
+      }
       const previous = this.machine.getContext().activeTarget;
       if (previous && (previous.roomId !== (internalRoomId ?? 0) || (previous.watchCode && code && previous.watchCode !== code))) {
         this.onMainMatchEnded('Main runtime moved to another match');
@@ -220,6 +265,9 @@ export class AutoFollowService {
         rosterPlayerIds: matchCtx.rosterPlayerIds,
       });
     } else if (this.machine.getContext().activeTarget) {
+      if (this.manualOverrideCode) {
+        return;
+      }
       this.onMainMatchEnded('Main runtime is no longer in an active match');
     }
   }
@@ -245,6 +293,9 @@ export class AutoFollowService {
    * Invoked when Main Player leaves or ends match.
    */
   public onMainMatchEnded(reason?: string): void {
+    this.clearLaunchTimeout();
+    this.manualOverrideCode = null;
+    this.manualOverrideMainRoomId = null;
     this.lastWatchTargetKey = null;
     this.machine.dispatch({
       type: 'MAIN_MATCH_ENDED',
@@ -253,24 +304,42 @@ export class AutoFollowService {
   }
 
   /**
-   * Launches TapTap Spectator Client via Tauri launcher.
+   * Launches Spectator Client via Tauri launcher.
    */
   public async launchSpectatorClient(): Promise<boolean> {
     if (this.executionMode === 'PAUSED') return false;
     const binding = gameAccountService.getBindings().find(b => b.role === 'USER_SPECTATOR');
     if (!binding) return false;
     this.syncBindings();
+    this.clearLaunchTimeout();
     this.machine.dispatch({ type: 'CLIENT_LAUNCH_INITIATED' });
     try {
-      const result = await api.launchGameUri(undefined, this.machine.getContext().targetPlatform);
+      const result = await api.launchGameUri(undefined, this.machine.getContext().targetPlatform, true);
       if (!result.success && !result.alreadyRunning) {
         console.warn('Failed to launch spectator client:', result.message);
-        this.machine.dispatch({ type: 'CLIENT_LAUNCH_TIMEOUT' });
+        this.machine.dispatch({
+          type: 'CLIENT_LAUNCH_TIMEOUT',
+          reason: result.message || '观战端启动失败，请检查该渠道是否已安装星枢插件并配置正确路径',
+        });
         return false;
       }
+      this.launchTimeoutHandle = setTimeout(() => {
+        this.launchTimeoutHandle = null;
+        const st = this.machine.getState();
+        if (st === 'LAUNCHING_SPECTATOR_CLIENT' || st === 'WAITING_SPECTATOR_RUNTIME') {
+          this.machine.dispatch({
+            type: 'CLIENT_LAUNCH_TIMEOUT',
+            reason: '观战端已启动，但超过 35 秒未连上星枢插件。请确认该渠道游戏已安装星枢插件并正常进入游戏。',
+          });
+        }
+      }, 35_000);
       return true;
     } catch (err) {
       console.warn('Failed to launch spectator client:', err);
+      this.machine.dispatch({
+        type: 'CLIENT_LAUNCH_TIMEOUT',
+        reason: err instanceof Error ? err.message : String(err),
+      });
       return false;
     }
   }
@@ -307,6 +376,7 @@ export class AutoFollowService {
 
     if (!securityCheck.allowed) {
       console.error('WATCH_TARGET blocked by Security Guard:', securityCheck.violationReason);
+      this.lastWatchTargetKey = null;
       this.machine.dispatch({
         type: 'WATCH_RESPONSE_RECEIVED',
         response: {
@@ -342,6 +412,7 @@ export class AutoFollowService {
     } catch (err: any) {
       console.error('Failed to send WATCH_TARGET IPC:', err);
       if (this.lastWatchTargetKey !== targetKey || this.machine.getContext().spectatorConnectionId !== connId) return null;
+      this.lastWatchTargetKey = null;
       this.machine.dispatch({
         type: 'WATCH_RESPONSE_RECEIVED',
         response: {
@@ -374,9 +445,12 @@ export class AutoFollowService {
    */
   public async manualJoin(watchCode: string, roomId?: number): Promise<void> {
     this.lastWatchTargetKey = null;
+    const trimmed = watchCode.trim().toUpperCase();
+    this.manualOverrideCode = trimmed || null;
+    this.manualOverrideMainRoomId = this.machine.getContext().activeTarget?.roomId ?? null;
     const res = this.machine.dispatch({
       type: 'MANUAL_FALLBACK_CODE_ENTERED',
-      watchCode,
+      watchCode: trimmed,
       roomId,
     });
 
@@ -389,6 +463,9 @@ export class AutoFollowService {
    * Resets auto-follow state machine back to IDLE.
    */
   public resetToIdle(): void {
+    this.clearLaunchTimeout();
+    this.manualOverrideCode = null;
+    this.manualOverrideMainRoomId = null;
     this.lastWatchTargetKey = null;
     this.machine.dispatch({ type: 'RESET_TO_IDLE' });
   }

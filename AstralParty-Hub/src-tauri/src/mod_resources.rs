@@ -75,7 +75,7 @@ pub(crate) fn ensure_image_available(root: &Path, rel: &str) -> HubResult<()> {
         .any(|ext| rel.to_ascii_lowercase().ends_with(ext))
     {
         return Err(HubError::invalid_manifest(
-            "静态立绘只支持 PNG、JPG 和 JPEG。",
+            "立绘替换只支持 PNG、JPG 和 JPEG。",
         ));
     }
     let root = dunce::canonicalize(root).map_err(io_error)?;
@@ -257,7 +257,7 @@ fn check_image_preferences(root: &Path, dir: &Path) -> HubResult<()> {
         .is_some_and(|v| v.as_slice() == [0, 0, 0, 0])
     {
         return Err(HubError::invalid_manifest(
-            "游戏内已关闭静态立绘加载，请在「立绘替换」中启用。",
+            "游戏内已关闭立绘替换加载，请在「立绘替换」中启用。",
         ));
     }
     let pref = |i: usize| {

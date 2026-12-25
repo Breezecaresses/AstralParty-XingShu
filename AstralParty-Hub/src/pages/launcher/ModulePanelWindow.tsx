@@ -33,6 +33,7 @@ type CategoryFilter = 'all' | ModSubGroup;
 
 interface ModulePanelSnapshot {
   ready: boolean;
+  gameRunning?: boolean;
   gamePlatform?: string | null;
   gameRoot?: string | null;
   modules?: Array<{ id: string; name: string; description: string }>;
@@ -115,17 +116,25 @@ export function ModulePanelWindow() {
     const onFocus = () => void loadSnapshot();
     window.addEventListener('focus', onFocus);
     let mounted = true;
-    let unlisten: (() => void) | undefined;
+    let unlistenTarget: (() => void) | undefined;
+    let unlistenMods: (() => void) | undefined;
     void listen('xingshu:panel-target-changed', () => {
       if (mounted) void loadSnapshot();
     }).then((fn) => {
       if (!mounted) fn();
-      else unlisten = fn;
+      else unlistenTarget = fn;
+    });
+    void listen('xingshu:modules-changed', () => {
+      if (mounted) void loadSnapshot();
+    }).then((fn) => {
+      if (!mounted) fn();
+      else unlistenMods = fn;
     });
     return () => {
       mounted = false;
       window.removeEventListener('focus', onFocus);
-      if (unlisten) unlisten();
+      if (unlistenTarget) unlistenTarget();
+      if (unlistenMods) unlistenMods();
     };
   }, [loadSnapshot, tauri]);
 
@@ -360,6 +369,12 @@ export function ModulePanelWindow() {
         </div>
       </header>
 
+      {snapshot?.gameRunning && (
+        <div className="xs-ball-error" role="status">
+          <span>{zh ? '游戏正在运行，请先退出游戏后再修改模块开关。' : 'Game is running. Please exit the game before toggling modules.'}</span>
+        </div>
+      )}
+
       {problem && (
         <div className="xs-ball-error" role="alert">
           <span>{problem}</span>
@@ -475,7 +490,8 @@ export function ModulePanelWindow() {
                                 : `${zh ? '开启' : 'Enable'} ${module.name}`
                             }
                             className={`xs-ball-switch ${isOn ? 'is-on' : ''}`}
-                            disabled={Boolean(busyModId)}
+                            disabled={Boolean(busyModId) || Boolean(snapshot?.gameRunning)}
+                            title={snapshot?.gameRunning ? (zh ? '游戏正在运行，请先退出游戏再改开关' : 'Exit the game before changing switches') : undefined}
                             onClick={() => void toggleModule(module, !isOn)}
                           >
                             <span className="xs-ball-switch-thumb" />
@@ -568,7 +584,8 @@ export function ModulePanelWindow() {
               <button
                 type="button"
                 className={`xs-ball-toggle-cta ${activeState === 'enabled' ? 'is-off' : 'is-on'}`}
-                disabled={Boolean(busyModId)}
+                disabled={Boolean(busyModId) || Boolean(snapshot?.gameRunning)}
+                title={snapshot?.gameRunning ? (zh ? '游戏正在运行，请先退出游戏再改开关' : 'Exit the game before changing switches') : undefined}
                 onClick={() => void toggleModule(active, activeState !== 'enabled')}
               >
                 <Power size={15} aria-hidden="true" />

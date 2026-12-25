@@ -17,19 +17,23 @@ namespace XingShuRuntime.Social
         internal delegate bool WatchRefreshInterceptor(WatchRefreshRoomStateS2C model, int errId, bool isDispatch, out UniTask overrideTask);
         internal delegate bool WatchJoinInterceptor(WatchJoinRoomS2C model, int errId, bool isDispatch);
         internal delegate bool WatchExitInterceptor(WatchExitRoomS2C model, int errId, bool isDispatch);
+        internal delegate bool SearchRoomInterceptor(SearchRoomS2C model, int errId, bool isDispatch);
 
         private static WatchJoinRoomS2CRPC.OnWatchJoinRoomS2CServerDelegate _prevJoin;
         private static WatchRefreshRoomStateS2CRPC.OnWatchRefreshRoomStateS2CServerDelegate _prevRefresh;
         private static WatchExitRoomS2CRPC.OnWatchExitRoomS2CServerDelegate _prevExit;
+        private static SearchRoomS2CRPC.OnSearchRoomS2CServerDelegate _prevSearchRoom;
 
         private static WatchJoinRoomS2CRPC.OnWatchJoinRoomS2CServerDelegate _wrapJoin;
         private static WatchRefreshRoomStateS2CRPC.OnWatchRefreshRoomStateS2CServerDelegate _wrapRefresh;
         private static WatchExitRoomS2CRPC.OnWatchExitRoomS2CServerDelegate _wrapExit;
+        private static SearchRoomS2CRPC.OnSearchRoomS2CServerDelegate _wrapSearchRoom;
 
         internal static WatchJoinInterceptor OnJoinPreCheck;
         internal static WatchRefreshInterceptor OnRefreshPreCheck;
         internal static WatchExitInterceptor OnExitPreCheck;
         internal static Action<WatchExitRoomS2C, int, bool> OnExitPostHandled;
+        internal static SearchRoomInterceptor OnSearchRoomPreCheck;
 
         internal static bool IsOwnedWatchJoin(Delegate d) => _wrapJoin != null && ReferenceEquals(d, _wrapJoin);
         internal static bool IsOwnedWatchRefresh(Delegate d) => _wrapRefresh != null && ReferenceEquals(d, _wrapRefresh);
@@ -39,6 +43,43 @@ namespace XingShuRuntime.Social
         {
             var rpc = MonoSingletonProvider<NetManager>.inst?.RPC;
             if (rpc == null) return;
+
+            // Guarantee deterministic chain order: WatchRpcHub -> SpectatorEventInterceptor -> WatchLogic.
+            // If WatchRpcHub attached before SpectatorEventInterceptor was initialized, temporarily expose
+            // the inner official delegate so SpectatorEventInterceptor can take the inner slot first.
+            var interceptor = XingShu.SpectatorTelemetry.SpectatorEventInterceptor.Instance;
+            if (interceptor != null)
+            {
+                if (rpc.WatchJoinRoomS2C != null && _wrapJoin != null
+                    && rpc.WatchJoinRoomS2C.OnWatchJoinRoomS2CServerCallBackAsync == _wrapJoin
+                    && _prevJoin != null
+                    && !XingShu.SpectatorTelemetry.SpectatorEventInterceptor.IsOwnedWatchJoin(_prevJoin))
+                {
+                    rpc.WatchJoinRoomS2C.OnWatchJoinRoomS2CServerCallBackAsync = _prevJoin;
+                }
+
+                if (rpc.WatchRefreshRoomStateS2C != null && _wrapRefresh != null
+                    && rpc.WatchRefreshRoomStateS2C.OnWatchRefreshRoomStateS2CServerCallBackAsync == _wrapRefresh
+                    && _prevRefresh != null
+                    && !XingShu.SpectatorTelemetry.SpectatorEventInterceptor.IsOwnedWatchRefresh(_prevRefresh))
+                {
+                    rpc.WatchRefreshRoomStateS2C.OnWatchRefreshRoomStateS2CServerCallBackAsync = _prevRefresh;
+                }
+
+                if (rpc.WatchExitRoomS2C != null && _wrapExit != null
+                    && rpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync == _wrapExit
+                    && _prevExit != null
+                    && !XingShu.SpectatorTelemetry.SpectatorEventInterceptor.IsOwnedWatchExit(_prevExit))
+                {
+                    rpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync = _prevExit;
+                }
+
+                try
+                {
+                    interceptor.EnsureRPCHooks();
+                }
+                catch { }
+            }
 
             if (rpc.WatchJoinRoomS2C != null)
             {
@@ -81,6 +122,20 @@ namespace XingShuRuntime.Social
                     rpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync = _wrapExit;
                 }
             }
+
+            if (rpc.SearchRoomS2C != null)
+            {
+                if (_wrapSearchRoom == null)
+                {
+                    _wrapSearchRoom = HandleSearchRoom;
+                }
+                var cur = rpc.SearchRoomS2C.OnSearchRoomS2CServerCallBackAsync;
+                if (cur != _wrapSearchRoom)
+                {
+                    _prevSearchRoom = cur;
+                    rpc.SearchRoomS2C.OnSearchRoomS2CServerCallBackAsync = _wrapSearchRoom;
+                }
+            }
         }
 
         internal static void Uninstall()
@@ -89,6 +144,7 @@ namespace XingShuRuntime.Social
             OnRefreshPreCheck = null;
             OnExitPreCheck = null;
             OnExitPostHandled = null;
+            OnSearchRoomPreCheck = null;
 
             try
             {
@@ -105,6 +161,10 @@ namespace XingShuRuntime.Social
                 if (rpc.WatchExitRoomS2C != null && rpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync == _wrapExit && _prevExit != null)
                 {
                     rpc.WatchExitRoomS2C.OnWatchExitRoomS2CServerCallBackAsync = _prevExit;
+                }
+                if (rpc.SearchRoomS2C != null && rpc.SearchRoomS2C.OnSearchRoomS2CServerCallBackAsync == _wrapSearchRoom)
+                {
+                    rpc.SearchRoomS2C.OnSearchRoomS2CServerCallBackAsync = _prevSearchRoom;
                 }
             }
             catch { }
@@ -178,6 +238,20 @@ namespace XingShuRuntime.Social
                 OnExitPostHandled?.Invoke(model, errId, isDispatch);
             }
             catch { }
+        }
+
+        private static UniTask HandleSearchRoom(SearchRoomS2C model, int errId, bool isDispatch)
+        {
+            try
+            {
+                var hook = OnSearchRoomPreCheck;
+                if (hook != null && hook(model, errId, isDispatch))
+                {
+                    return UniTask.CompletedTask;
+                }
+            }
+            catch { }
+            return _prevSearchRoom != null ? _prevSearchRoom(model, errId, isDispatch) : UniTask.CompletedTask;
         }
     }
 }

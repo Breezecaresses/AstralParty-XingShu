@@ -83,7 +83,7 @@ function inferRole(p: ReplayPlayerReport, teamDamage: number, teammates: number,
   const damageShare = teamDamage > 0 ? p[metric] / teamDamage : 0;
   const carries = p[metric] >= 40 && damageShare >= Math.max(0.3, 1 / teammates) &&
     attacks !== cards && Math.max(attacks, cards) >= 2 && Math.max(attacks, cards) > supports;
-  const build = (metric === 'realDamage' ? '有效伤害占全队 ' : '总伤害占全队 ') + Math.round(100 * damageShare) + '%';
+  const build = (metric === 'realDamage' ? '有效伤害占全队 ' : '输出伤害占全队 ') + Math.round(100 * damageShare) + '%';
   if ((help || coins) && carries) {
     return result('carry', cards > attacks ? '法 C' : '物理 C',
       (cards > attacks ? '效果牌输出筹码 ' + cards : '攻击筹码 ' + attacks) + ' 枚，' + build);

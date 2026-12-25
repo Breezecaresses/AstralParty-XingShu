@@ -401,6 +401,7 @@ export function LauncherMods() {
   const navigate = useNavigate();
   const [droppedPaths] = usePendingDroppedModPaths();
   const [pendingDeepLinkMod, setPendingDeepLinkMod] = useState<{ modRef: string; version?: string } | null>(null);
+  const [deepLinkVersionByKey, setDeepLinkVersionByKey] = useState<Record<string, string>>({});
   const deepLinkFetchingRef = useRef<string>('');
 
   const [railSection, setRailSection] = useState<RailSection>('installed');
@@ -1044,11 +1045,18 @@ export function LauncherMods() {
 
     if (matched) {
       setDetailKey(matched.key);
+      if (pendingDeepLinkMod.version) {
+        setDeepLinkVersionByKey((prev) => ({ ...prev, [matched.key]: pendingDeepLinkMod.version! }));
+      }
       setNotice({
         kind: 'info',
         text: zh
-          ? `已从星枢工坊定位模组「${matched.name}」，请核对信息后确认安装。`
-          : `Opened "${matched.name}" from XingShu Workshop. Please review before installing.`,
+          ? pendingDeepLinkMod.version
+            ? `已从星枢工坊定位模组「${matched.name}」指定版本（${pendingDeepLinkMod.version}），请核对信息后确认安装。`
+            : `已从星枢工坊定位模组「${matched.name}」，请核对信息后确认安装。`
+          : pendingDeepLinkMod.version
+            ? `Opened "${matched.name}" (${pendingDeepLinkMod.version}) from XingShu Workshop. Please review before installing.`
+            : `Opened "${matched.name}" from XingShu Workshop. Please review before installing.`,
       });
       setPendingDeepLinkMod(null);
       clearQuery();
@@ -1263,12 +1271,21 @@ export function LauncherMods() {
         });
       } else if (item.workshopItem && item.canDirectWorkshopInstall) {
         const ws = item.workshopItem;
+        const requestedVersionId = deepLinkVersionByKey[item.key];
         const result = await api.workshopDownloadAndInstall({
           installationId,
           modId: ws.id,
           skipConflicts,
           replaceExisting: isUpdating,
+          ...(requestedVersionId ? { versionId: requestedVersionId } : {}),
         });
+        if (requestedVersionId) {
+          setDeepLinkVersionByKey((prev) => {
+            const next = { ...prev };
+            delete next[item.key];
+            return next;
+          });
+        }
         if (ws.sizeBytes > 0) {
           void reportWorkshopDownloadComplete(ws.id, { bytesReceived: ws.sizeBytes }).then((rep) => {
             if (typeof rep.downloads !== 'number') return;
@@ -1322,8 +1339,12 @@ export function LauncherMods() {
         }
         return;
       }
+      const isPluginConflict =
+        code === 'PLUGIN_TARGET_CONFLICT'
+        || item.workshopItem?.installKind === 'plugin_mod';
       const isModConflict =
-        (code === 'MOD_TARGET_CONFLICT'
+        !isPluginConflict
+        && (code === 'MOD_TARGET_CONFLICT'
           || msg.includes('目标资源与已启用模组冲突')
           || msg.includes('目标资源由其他模组管理'));
       if (!skipConflicts && isModConflict && item.workshopItem && item.canDirectWorkshopInstall) {
@@ -1402,7 +1423,31 @@ export function LauncherMods() {
       }
       setRevision((v) => v + 1);
     } catch (issue) {
-      setNotice({ kind: 'error', text: errorMessage(issue) });
+      const msg = errorMessage(issue);
+      const isStaleMismatch =
+        (item.droppedRecord?.canRestore || item.localState?.canRestore)
+        && (msg.includes('游戏已更新') || msg.includes('外部修改') || msg.includes('指纹已变化') || msg.includes('已停止还原'));
+      if (isStaleMismatch) {
+        const confirmed = window.confirm(
+          zh
+            ? `「${item.name}」关联的游戏文件已被游戏更新或外部改动，无法按旧备份覆盖还原。\n\n是否只清理这条失效安装记录和缓存（不会改动当前游戏文件）？`
+            : `Files for "${item.name}" were changed by a game update or another tool.\n\nClear only this stale mod record without modifying game files?`,
+        );
+        if (confirmed) {
+          try {
+            const cleared = item.droppedRecord?.canRestore
+              ? await api.restoreDroppedMod(installationId, item.droppedRecord.modId, true)
+              : await api.workshopRestoreMod(installationId, item.localState!.modId, true);
+            setNotice({ kind: 'success', text: cleared });
+            setRevision((v) => v + 1);
+            return;
+          } catch (clearErr) {
+            setNotice({ kind: 'error', text: errorMessage(clearErr) });
+            return;
+          }
+        }
+      }
+      setNotice({ kind: 'error', text: msg });
     } finally {
       busyRef.current = false;
       setPendingKey('');
@@ -1499,7 +1544,31 @@ export function LauncherMods() {
       });
       setRevision((v) => v + 1);
     } catch (issue) {
-      setNotice({ kind: 'error', text: errorMessage(issue) });
+      const msg = errorMessage(issue);
+      const isStaleMismatch =
+        (item.droppedRecord?.canRestore || item.localState?.canRestore)
+        && (msg.includes('游戏已更新') || msg.includes('外部修改') || msg.includes('指纹已变化') || msg.includes('已停止还原'));
+      if (isStaleMismatch) {
+        const confirmed = window.confirm(
+          zh
+            ? `「${item.name}」关联的游戏文件已被游戏更新或外部改动，无法按旧备份覆盖还原。\n\n是否只清理这条失效安装记录和缓存（不会改动当前游戏文件）？`
+            : `Files for "${item.name}" were changed by a game update or another tool.\n\nClear only this stale mod record without modifying game files?`,
+        );
+        if (confirmed) {
+          try {
+            const cleared = item.droppedRecord?.canRestore
+              ? await api.restoreDroppedMod(installationId, item.droppedRecord.modId, true)
+              : await api.workshopRestoreMod(installationId, item.localState!.modId, true);
+            setNotice({ kind: 'success', text: cleared });
+            setRevision((v) => v + 1);
+            return;
+          } catch (clearErr) {
+            setNotice({ kind: 'error', text: errorMessage(clearErr) });
+            return;
+          }
+        }
+      }
+      setNotice({ kind: 'error', text: msg });
     } finally {
       busyRef.current = false;
       setPendingKey('');
