@@ -189,6 +189,7 @@ internal sealed class SpawnArrivals
             if (Has(tiles, old.EventId) || Has(_tiles, old.EventId, old.NodeId) || !began(old)) continue;
             var tile = new SpawnTile { NodeId = old.NodeId, EventId = old.EventId, Progress = old.Progress, Event = old.Event };
             tile.Faces.AddRange(old.Faces);
+            _tiles.RemoveAll(t => t.NodeId == old.NodeId);
             _tiles.Add(tile);
             _until = now + Patience;
         }

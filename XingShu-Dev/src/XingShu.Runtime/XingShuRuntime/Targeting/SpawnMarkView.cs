@@ -334,8 +334,18 @@ internal sealed class SpawnTileMark
 
     internal bool Under(out PanelBox box)
     {
-        box = HasTag && PanelTip.Points(Tag) ? Tag : Figure;
-        return Seen && (_look.Figure > 0f || _look.Tag > 0f) && (HasTag && PanelTip.Points(Tag) || !Taken && PanelTip.Points(Figure));
+        if (Seen && HasTag && _look.Tag > 0f && PanelTip.Points(Tag))
+        {
+            box = Tag;
+            return true;
+        }
+        if (Seen && !Taken && _look.Figure > 0f && PanelTip.Points(Figure))
+        {
+            box = Figure;
+            return true;
+        }
+        box = default;
+        return false;
     }
 
     internal void Rest(PanelBox box) => PanelTip.Rest(this, box, _say);
@@ -421,16 +431,19 @@ internal sealed class SpawnBarView : IHitTest
         // The forecast is made anew a few times a second, and is mostly the same.
         string key = waves == _told && state == _layout.State && (place == null) == _layout.Docked ? _key : Key(waves, state, place == null);
         _told = waves;
+        _waves = waves;
         if (key != _key || !_layout.Suits(limit) || scale != _scale || pixel != _pixel || _waits && Ready())
         {
             _key = key;
-            _waves = waves;
             _limit = limit;
             _scale = scale;
             _pixel = pixel;
             Draw(state, place == null);
         }
-        _dock = new Vector2(alone ? button.X - _layout.Foot * .5f : SpawnBar.DockX(button, _layout.Width, scale), button.Y);
+        float dockX = alone ? button.X - _layout.Foot * .5f : SpawnBar.DockX(button, _layout.Width, scale);
+        float margin = FloatingHintLayoutMath.DefaultScreenMargin;
+        dockX = Mathf.Clamp(dockX, margin, Math.Max(margin, root.width - _layout.Foot - margin));
+        _dock = new Vector2(dockX, button.Y);
         Vector2 at = _dock;
         if (place != null)
         {
@@ -484,6 +497,7 @@ internal sealed class SpawnBarView : IHitTest
         foreach (SpawnWave wave in waves)
         {
             key.Append('|').Append(wave.EventId).Append(' ').Append(wave.Turns).Append(' ').Append((int)wave.Place);
+            if (wave.Faces.Count == 0) key.Append(' ').Append(wave.Event);
             foreach (SpawnFace face in wave.Faces) key.Append(',').Append(face.MonsterId).Append(face.Caption).Append(face.Nodes.Count);
         }
         return key.ToString();

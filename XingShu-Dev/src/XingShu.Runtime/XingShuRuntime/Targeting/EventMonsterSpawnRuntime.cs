@@ -79,6 +79,9 @@ namespace XingShuRuntime.Targeting
         private object _room;
         private double _nextTick;
         private bool _covered;
+        private bool _markTouchPressed;
+        private bool _markTouchDragged;
+        private Vector2 _markTouchPressedAt;
         private string _statusSummary = "等待进入 PVE 对局";
         private ActiveEventCapture _capture;
 
@@ -790,8 +793,23 @@ namespace XingShuRuntime.Targeting
         private SpawnTileMark Pointed(out PanelBox box)
         {
             box = default;
-            if (GRoot.inst.touchTarget != null || !Stage.touchScreen && (Input.GetMouseButton(0) || Input.GetMouseButton(1) ||
-                Input.GetMouseButton(2))) return null;
+            Stage stage = Stage.inst;
+            if (stage == null || GRoot.inst == null) return null;
+            if (Stage.touchScreen)
+            {
+                Vector2 at = stage.touchPosition;
+                bool one = stage.touchCount == 1;
+                if (one && !_markTouchPressed)
+                {
+                    _markTouchPressedAt = at;
+                    _markTouchDragged = false;
+                }
+                _markTouchPressed = one;
+                _markTouchDragged |= (at - _markTouchPressedAt).magnitude * PlayerPanelRows.Pixel > 6f;
+                if (!one || _markTouchDragged) return null;
+            }
+            else if (Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2)) return null;
+            if (GRoot.inst.touchTarget != null) return null;
             foreach (SpawnTileMark mark in _marks)
                 if (mark.Under(out box)) return PanelTip.Free(mark) ? mark : null;
             return null;
@@ -800,6 +818,7 @@ namespace XingShuRuntime.Targeting
         // Somebody stands there, or walks over it right now.
         private static bool IsTaken(Vector3 at)
         {
+            if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
             var players = SimpleSingletonProvider<GameLogicManager>.inst?.battle?.PlayerDatas;
             if (players == null) return false;
             for (int i = 0; i < players.Count; i++)
@@ -828,7 +847,9 @@ namespace XingShuRuntime.Targeting
                     _bar = new SpawnBarView { OnEye = () => SetEnabled(!_enabled), OnFace = Visit, OnMoved = SetBarPlace, Say = Say };
                 }
                 SpawnBarState state = !_enabled ? SpawnBarState.Off : _waves.Count == 0 ? SpawnBarState.Calm : SpawnBarState.Waves;
-                var panel = SimpleSingletonProvider<GameLogicManager>.inst.battle?.battleInfo?.UIObject;
+                var panel = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                    ? SimpleSingletonProvider<GameLogicManager>.inst.battle?.battleInfo?.UIObject
+                    : null;
                 if (panel != null && panel.isDisposed) panel = null;
                 // The game folds all of it away as soon as a fight begins, a little before we know of that.
                 if (panel != null && Math.Abs(panel.scaleX) < .01f)
@@ -896,7 +917,7 @@ namespace XingShuRuntime.Targeting
         private void Visit(SpawnWave wave, SpawnFace face)
         {
             List<int> nodes = face.Nodes;
-            if (nodes.Count == 0 || !SimpleSingletonProvider<CameraManager>.hasInstance) return;
+            if (nodes.Count == 0 || !SimpleSingletonProvider<CameraManager>.hasInstance || !SimpleSingletonProvider<LandManager>.hasInstance) return;
             string visited = wave.EventId + " " + face.MonsterId;
             _visits = visited == _visited ? _visits + 1 : 0;
             _visited = visited;
@@ -964,7 +985,14 @@ namespace XingShuRuntime.Targeting
             _bar?.Dispose();
             _bar = null;
             _shown = false;
+            _markTouchPressed = false;
+            _markTouchDragged = false;
             SpawnFigures.Forget();
+            if (!PlayerPanelRows.InMatch)
+            {
+                BadgeRuler.Forget();
+                PlayerHeadFigure.Forget();
+            }
             _room = null;
             _progress = -1;
             _waves = new List<SpawnWave>();
