@@ -55,6 +55,8 @@ MODULE_GROUP_BY_ID = {
     "lobby-background": "操作与画面",
     "hand-organizer": "操作与画面",
     "auto-screenshot": "操作与画面",
+    "voice-subtitle": "操作与画面",
+    "fps-unlock": "操作与画面",
     "auto-thanks": "快捷与娱乐",
     "auto-praise": "快捷与娱乐",
     "color-nickname": "快捷与娱乐",

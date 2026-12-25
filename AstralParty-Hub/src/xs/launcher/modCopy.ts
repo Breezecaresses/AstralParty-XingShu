@@ -48,6 +48,8 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'static-portraits': { brief: '使用自定义的角色立绘和卡面' },
   'lobby-background': { name: '自定义|大厅背景', brief: '将大厅背景更换为自己的图片或视频' },
   'auto-screenshot': { name: '结算|自动截图', brief: '结算时自动保存战绩截图' },
+  'voice-subtitle': { name: '角色语音|字幕', brief: '对局中显示角色语音中文字幕与可选日文对照' },
+  'fps-unlock': { brief: '解除游戏帧率上限与垂直同步，支持多档位与 F10 切换' },
   // 不靠星枢插件的那一个
   'original-artwork': { brief: '显示未和谐的原版立绘和卡面' },
 };

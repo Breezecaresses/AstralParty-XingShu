@@ -935,4 +935,18 @@ internal static class XingShuConfigKeys
 	internal const bool ActionAssistAutoSkipMonsterDefault = false;
 	internal const string ActionAssistSkipShopHotkey = "XINGSHU_ACTION_ASSIST_SKIP_SHOP_HOTKEY";
 	internal const string ActionAssistSkipMonsterHotkey = "XINGSHU_ACTION_ASSIST_SKIP_MONSTER_HOTKEY";
+
+	// 角色语音字幕独立模块（voice-subtitle：对局中显示角色语音中文字幕与可选日文对照）
+	internal const string VoiceSubtitleEnabled = "XINGSHU_VOICE_SUBTITLE_ENABLED";
+	internal const bool VoiceSubtitleEnabledDefault = true;
+	internal const string VoiceSubtitleLook = "XINGSHU_VOICE_SUBTITLE_LOOK";
+	internal const int VoiceSubtitleLookDefault = 1;
+	internal const string VoiceSubtitleOpacity = "XINGSHU_VOICE_SUBTITLE_OPACITY";
+	internal const float VoiceSubtitleOpacityDefault = 1.0f;
+	internal const string VoiceSubtitleBilingual = "XINGSHU_VOICE_SUBTITLE_BILINGUAL";
+	internal const bool VoiceSubtitleBilingualDefault = false;
+
+	// 帧率解锁独立模块（fps-unlock：解除帧率上限与垂直同步，支持 90/120/144/240/不限 与 F10 切换）
+	internal const string FpsUnlockTarget = "XINGSHU_FPS_UNLOCK_TARGET";
+	internal const int FpsUnlockTargetDefault = 0;
 }

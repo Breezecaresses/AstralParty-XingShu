@@ -31,5 +31,7 @@
   {"id":"auto-praise","name":"结算自动点赞","description":"对局中点击左侧玩家栏的点赞图标，选择结算时为哪些真人玩家点赞；图标可以换成“祝”，也可以调整大小和位置","types":["XingShuAutoPraise"]},
   {"id":"auto-screenshot","name":"结算自动截图","description":"对局结算战绩界面稳定后自动保存高清 PNG 战绩截图，每局仅自动保存一次","types":["SettlementScreenshot"]},
   {"id":"color-nickname","name":"彩色动态名字","description":"修复局内与统计界面彩色昵称截断；提供「动态流光」与「自定义炫彩」双模式，内置 55 种纯色、49 组渐变、6 种特效、11 档字号、3 种渐变方向、6 种花字与分段字号/透明度，支持按账号 UID 独立保存自定义本地显示名并全界面零闪烁生效","types":["XingShuColorName"]},
-  {"id":"lazy-helper","name":"懒人助手","description":"回到大厅空闲时按账号独立开关自动购买每日免费与星币商品，并一键领取日常周常、通行证、邮件、活动签到与非自选随机箱","types":["LazyHelperRuntime","DailyStarCoinShop"]}
+  {"id":"lazy-helper","name":"懒人助手","description":"回到大厅空闲时按账号独立开关自动购买每日免费与星币商品，并一键领取日常周常、通行证、邮件、活动签到与非自选随机箱","types":["LazyHelperRuntime","DailyStarCoinShop"]},
+  {"id":"voice-subtitle","name":"角色语音字幕","description":"对局中角色说话时在画面上显示中文台词，可选底部字幕、底部对话条、头顶气泡与右侧发言 4 种样式，支持 30%–100% 不透明度、可选日文双语对照、自动避让手牌与窗口及 F6 实时调整条（作者致谢：南瓜马车；台词按 CC BY-SA 4.0 许可提供）","types":["VoiceSubtitleRuntime"]},
+  {"id":"fps-unlock","name":"帧率解锁","description":"解除游戏帧率上限与垂直同步限制，可选 90 / 120 / 144 / 240 / 不限，选关闭即恢复游戏默认设置；支持 F10 与悬浮球快捷切换，不读取或修改任何对局数据（作者致谢：南瓜马车）","types":["FpsUnlockRuntime"]}
 ]

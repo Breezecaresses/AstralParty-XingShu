@@ -173,6 +173,8 @@ namespace XingShuRuntime.UI
         private XingShuBattleStatsView _battleStatsView;
         private XingShuShopTrackerView _shopTrackerView;
         private XingShuChipTrackerView _chipTrackerView;
+        private XingShuVoiceSubtitleView _voiceSubtitleView;
+        private XingShuFpsUnlockView _fpsUnlockView;
         private XingShuAdvancedSettingsView _advancedSettingsView;
         private XingShuHotkeySettingsView _hotkeySettingsView;
         private XingShuLobbyBgView _lobbyBgView;
@@ -229,7 +231,9 @@ namespace XingShuRuntime.UI
             20, // 结算点赞 (auto-praise)
             21, // 结算截图 (auto-screenshot)
             33, // 彩色名字 (color-nickname)
+            37, // 角色语音字幕 (voice-subtitle)
             24, // 懒人助手 (lazy-helper)
+            38, // 帧率解锁 (fps-unlock)
             5,  // 自由镜头 (free-camera)
             4,  // 录像回放 (replay-player)
             10, // 大厅背景 (lobby-background)
@@ -276,7 +280,9 @@ namespace XingShuRuntime.UI
             "彩色动态名字",   // 33
             "分叉路口箭头",   // 34
             "落点受击预警",   // 35
-            "好友一键观战"    // 36
+            "好友一键观战",   // 36
+            "角色语音字幕",   // 37
+            "帧率解锁"        // 38
         };
 
         internal static void Install(GameObject host)
@@ -1512,6 +1518,10 @@ namespace XingShuRuntime.UI
                 () => _lobbyBgView?.UpdateSync());
             RegisterTabView(3, TabAvailable(3) ? (_staticPortraitView = new XingShuStaticPortraitView(_contentArea.transform)).Root : null,
                 () => _staticPortraitView?.UpdateSync());
+            RegisterTabView(37, TabAvailable(37) ? (_voiceSubtitleView = new XingShuVoiceSubtitleView(_contentArea.transform)).Root : null,
+                () => _voiceSubtitleView?.UpdateSync());
+            RegisterTabView(38, TabAvailable(38) ? (_fpsUnlockView = new XingShuFpsUnlockView(_contentArea.transform)).Root : null,
+                () => _fpsUnlockView?.UpdateSync());
 
             _advancedSettingsView = new XingShuAdvancedSettingsView(_contentArea.transform);
             RegisterTabView(8, _advancedSettingsView.Root, () => _advancedSettingsView?.UpdateSync());
@@ -1616,6 +1626,8 @@ namespace XingShuRuntime.UI
                 case 34: return LauncherModules.CanLoad("MonsterForkArrowRuntime");
                 case 35: return LauncherModules.CanLoad("LandingThreatRuntime");
                 case 36: return LauncherModules.CanLoad("WatchAssistantRuntime");
+                case 37: return LauncherModules.CanLoad("VoiceSubtitleRuntime");
+                case 38: return LauncherModules.CanLoad("FpsUnlockRuntime");
                 default: return true;
             }
         }

@@ -135,6 +135,10 @@
       <HintPath>..\..\references\thirdparty\Google.Protobuf.Runtime.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="AK.Wwise.Unity.API">
+      <HintPath>..\..\references\thirdparty\AK.Wwise.Unity.API.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="**\*.cs" Exclude="bin\**\*.cs;obj\**\*.cs;XingShuRuntime\Social\NativePraiseAssets.Png.cs" />
