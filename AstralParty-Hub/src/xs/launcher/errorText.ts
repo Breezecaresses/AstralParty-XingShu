@@ -80,7 +80,7 @@ export function errorText(error: unknown, zh: boolean): string {
       if (message === '所选渠道的版本需要检查。') {
         return zh ? '当前的游戏版本暂时无法安装星枢插件。' : 'The XingShu plugin cannot be installed into this game version right now.';
       }
-      if (message.startsWith('请从官方渠道启动')) {
+      if (message.startsWith('请从官方渠道启动') || message.startsWith('请先用官方启动器')) {
         return zh
           ? '星枢无法识别当前的游戏版本，请从官方启动器启动游戏。如果选错了渠道或游戏位置，请更改后重试。'
           : 'XingShu does not recognise this game version. Start the game from its official launcher. If the edition or folder is wrong, change it and try again.';

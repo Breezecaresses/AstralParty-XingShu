@@ -41,6 +41,7 @@ export function SpectatorPage() {
     resolvedSessions,
     mainSession,
     spectatorSession,
+    spectatorPrompt,
     launchSpectatorClient,
     autoFollowState,
     autoFollowContext,
@@ -104,7 +105,12 @@ export function SpectatorPage() {
     setLaunchFailed(!result?.success && !result?.alreadyRunning);
     const unreachable = altIssue && pluginBlocks(altIssue, { zh: '让小号连接星枢', en: 'connecting the alt' }, zh);
     if (!result) {
-      setLaunchNote(zh ? `无法启动 ${altPlatform} 上的游戏。请确认这个渠道已安装游戏后重试。` : `Could not start the game on ${altPlatform}. Check that it is installed there, then try again.`);
+      setLaunchNote(
+        spectatorPrompt ||
+          (zh
+            ? `无法启动 ${altPlatform} 上的游戏。请确认这个渠道已安装游戏并安装星枢插件后重试。`
+            : `Could not start the game on ${altPlatform}. Check that it is installed with XingShu plugin, then try again.`),
+      );
     } else if (result.alreadyRunning) {
       setLaunchNote(`${zh ? '小号的游戏已在运行。' : 'The alt’s game is already running. '}${unreachable ?? (zh ? '连接星枢后，这里会自动更新。' : 'This page updates once it connects.')}`);
     } else if (!result.success && /(程序|完整)路径$/.test(result.message || '')) {

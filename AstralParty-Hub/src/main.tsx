@@ -13,6 +13,7 @@ if (typeof window !== "undefined" && (isTauriRuntime() || import.meta.env.MODE =
 }
 
 const isSplashWindow =
+  import.meta.env.MODE === "launcher" &&
   typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).get("window") === "splash";
 
@@ -25,7 +26,7 @@ if (isSplashWindow && typeof document !== "undefined") {
 
 async function mount(root: ReactDOM.Root) {
   try {
-    if (isSplashWindow) {
+    if (import.meta.env.MODE === "launcher" && isSplashWindow) {
       const { SplashWindow } = await import("./xs/launcher/splash/Splash");
       root.render(
         <React.StrictMode>

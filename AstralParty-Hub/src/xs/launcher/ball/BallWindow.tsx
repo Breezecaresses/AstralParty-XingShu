@@ -4,6 +4,7 @@ import { useTranslation } from '../../../i18n';
 import type { ModSubGroup } from '../../../pages/launcher/launcherModMeta';
 import { formatWorkshopChannelName } from '../../../shared/workshopClient';
 import { useScheme } from '../../scheme';
+import { XsMark } from '../BrandMark';
 import { Choice } from '../controls';
 import { counted } from '../counted';
 import { Mark, ModGlyph } from '../Glyph';
@@ -31,14 +32,6 @@ const GROUPS: Array<[Group, zh: string, en: string]> = [
 const itemId = (feature: Feature) => `xingshu.launcher.${feature.id}`;
 const briefOf = (feature: Feature, zh: boolean) => shortBrief({ id: itemId(feature), brief: feature.description }, zh);
 const editionName = (platform: string, zh: boolean) => (platform === 'STEAM' ? 'Steam' : formatWorkshopChannelName(platform, zh));
-
-function Star({ size }: { size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z" fill="currentColor" />
-    </svg>
-  );
-}
 
 /**
  * 悬浮球：始终在最前面的小窗口。收起是一个小方块，点开是功能开关的清单。
@@ -152,7 +145,7 @@ function Ball({ panel, zh }: { panel: Panel; zh: boolean }) {
         else void panel.resize(true);
       }}
     >
-      <Star size={24} />
+      <XsMark size={40} className="xs-ball-logo" />
       {count > 0 && <span className="xs-ball-count">{count}</span>}
     </button>
   );
@@ -164,9 +157,7 @@ function Head({ panel, zh }: { panel: Panel; zh: boolean }) {
   return (
     <header className="xs-ball-head">
       <div className="xs-ball-grip" data-tauri-drag-region title={root ? (zh ? `游戏位置：${root}` : `Game folder: ${root}`) : undefined}>
-        <span className="xs-mark">
-          <Star size={14} />
-        </span>
+        <XsMark size={26} />
         <strong>{zh ? '星枢' : 'XingShu'}</strong>
         {root && snapshot.gamePlatform && <span className="xs-ball-edition">{editionName(snapshot.gamePlatform, zh)}</span>}
       </div>

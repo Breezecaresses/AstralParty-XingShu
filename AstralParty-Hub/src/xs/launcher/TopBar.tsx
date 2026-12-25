@@ -11,6 +11,7 @@ import {
   usePlatformAccount,
 } from '../../shared/platformAccountClient';
 import { isTauriRuntime } from '../../shared/runtime';
+import { XsMark } from './BrandMark';
 import { CodeConfirm } from './CodeConfirm';
 import { counted } from './counted';
 import { Mark } from './Glyph';
@@ -18,16 +19,7 @@ import { useMenu } from './menu';
 import { resolveRouteMeta, type TabKey } from './routeMeta';
 import { forwardWheel, useMouseBack, useOpenLayer, useTrail } from './trail';
 
-/** 标志：深色方块里一颗黄色四角星。 */
-export function XsMark({ size = 30 }: { size?: number }) {
-  return (
-    <span className="xs-mark" style={{ width: size, height: size }} aria-hidden="true">
-      <svg width={size * 0.54} height={size * 0.54} viewBox="0 0 24 24">
-        <path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z" fill="currentColor" />
-      </svg>
-    </span>
-  );
-}
+export { XsMark };
 
 /** 头像读不出来时写名字的第一个字，不留一个破图。 */
 function AccountAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string | null }) {

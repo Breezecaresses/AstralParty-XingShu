@@ -328,7 +328,7 @@ function CacheRow({ zh }: { zh: boolean }) {
 
   return (
     // 更新的自动重启会等这一步做完，靠的就是这个标记。
-    <div data-update-busy={busy}>
+    <div data-update-busy={busy ? 'true' : undefined}>
       <SettingRow
         title={
           <span title={parts.join(zh ? '，' : ', ') || undefined}>
@@ -354,10 +354,9 @@ function CacheRow({ zh }: { zh: boolean }) {
           ) : desktop && !summary ? (
             zh ? '正在计算缓存大小…' : 'Measuring the cache…'
           ) : zh ? (
-            // 后端现在把界面自己存的东西也当缓存一起清了，要写出来。后端改成只清缓存以后，这句再改回去。
-            '包括预览图和安装包。模组方案、回放记录和部分设置也会一并清除，登录状态和已安装的模组不受影响。'
+            '仅清理浏览器缓存、预览图与安装包缓存。模组方案、回放收藏、备注、设置、登录状态和已安装的模组均会保留。'
           ) : (
-            'Previews and packages. Mod presets, replay history and some settings are cleared as well; sign-ins and installed mods stay.'
+            'Clears WebView caches, previews, and downloaded packages only. Mod presets, replay history, settings, sign-ins, and installed mods stay intact.'
           )
         }
       >

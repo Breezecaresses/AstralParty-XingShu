@@ -95,6 +95,8 @@ type ModRow = {
   disabled?: boolean;
   managed: boolean;
   available: boolean;
+  minRuntimeVersion?: string | null;
+  requiresRuntimeUpdate?: boolean;
 };
 type ModCatalog = { modules: ModRow[]; ready: boolean };
 
@@ -230,7 +232,7 @@ export interface ModsController {
   confirmCodeInstall: () => void;
   cancelCodeInstall: () => void;
   toggle: (item: ModItem) => Promise<void>;
-  install: (item: ModItem) => Promise<void>;
+  install: (item: ModItem, versionId?: string) => Promise<void>;
   /** 有新版本的模组逐个更新，最后一起说结果。 */
   updateAll: () => Promise<void>;
   remove: (item: ModItem) => Promise<void>;
@@ -297,6 +299,7 @@ function useModsState(): ModsController {
   const [progress, setProgress] = useState<{ percent: number; detail: string } | null>(null);
   const [notice, setNotice] = useState<ModsNotice | null>(null);
   const [codeConfirm, setCodeConfirm] = useState<ModItem | null>(null);
+  const codeConfirmVersion = useRef<string | undefined>(undefined);
   const [launchQueued, setLaunchQueued] = useState(false);
   const noticeWhenQueued = useRef<ModsNotice | null>(null);
   const [presets, setPresets] = useState<StoredPreset[]>([]);
@@ -669,7 +672,7 @@ function useModsState(): ModsController {
         hasUpdate: false,
         needsCore: true,
         viaPlugin: true,
-        needsNewerPlugin: Boolean(pluginMods && !pluginMods.includes(mod.id)),
+        needsNewerPlugin: Boolean(mod.requiresRuntimeUpdate || (pluginMods && !pluginMods.includes(mod.id))),
         hasInGameSettings: true,
         workshopId: remote ? id : undefined,
         slug: remote?.slug,
@@ -765,6 +768,7 @@ function useModsState(): ModsController {
         // 本地贴图库的模组在 Steam 上直接改游戏文件，在其他渠道装成由插件读的图片。
         viaPlugin:
           needsCore ||
+          Boolean(local?.usesModimg) ||
           (fromLibrary && !target.channel.startsWith('STEAM_')) ||
           readByPlugin(Object.keys(local?.installedFileHashes ?? {})) ||
           readByPlugin(local?.linkedDropId ? droppedById.get(local.linkedDropId)?.targets : undefined),
@@ -931,15 +935,42 @@ function useModsState(): ModsController {
       : zh ? `已停用“${item.name}”。` : `${item.name} is off.`;
   };
 
+  const isStaleFingerprint = (raw: string) =>
+    raw.includes('游戏已更新') || raw.includes('外部修改') || raw.includes('指纹已变化') || raw.includes('已停止还原');
+
+  const forgetStaleAction = (item: ModItem) => {
+    if (!item.canRemove || (!item.droppedRecord && !item.localState)) return undefined;
+    return {
+      label: zh ? '仅清理失效记录（不动游戏文件）' : 'Clear stale record only',
+      run: async () => {
+        if (!begin(item.key)) return;
+        const about = { key: item.key, name: item.name };
+        try {
+          const message = item.droppedRecord
+            ? await api.restoreDroppedMod(installationId, item.droppedRecord.modId, true)
+            : await api.workshopRestoreMod(installationId, item.localState!.modId, true);
+          await reloaded();
+          setNotice({ kind: 'ok', text: withoutTempId(message) || (zh ? `已清理“${item.name}”的失效记录。` : `Cleared stale record for ${item.name}.`), about });
+        } catch (clearErr) {
+          setNotice({ kind: 'error', text: errorText(clearErr, zh), about });
+          reload();
+        } finally {
+          finish();
+        }
+      },
+    };
+  };
+
   /** 这一轮没切成的开关。只有一个时说是哪个、为什么；好几个时一次说全，原因都一样才写原因。 */
-  const switchTrouble = (failed: ReadonlyMap<string, { name: string; on: boolean; why: string }>): ModsNotice => {
+  const switchTrouble = (failed: ReadonlyMap<string, { item: ModItem; name: string; on: boolean; why: string; raw: string }>): ModsNotice => {
     const list = [...failed.entries()];
-    const [key, { name, on, why }] = list[list.length - 1];
+    const [key, { item, name, on, why, raw }] = list[list.length - 1];
     if (list.length === 1) {
       return {
         kind: 'error',
         text: zh ? `未能${on ? '启用' : '停用'}“${name}”。${why}` : `${name} was not turned ${on ? 'on' : 'off'}. ${why}`,
         about: { key, name },
+        action: isStaleFingerprint(raw) ? forgetStaleAction(item) : undefined,
       };
     }
     const names = list.map(([, entry]) => `“${entry.name}”`).join(zh ? '、' : ', ');
@@ -966,7 +997,7 @@ function useModsState(): ModsController {
     own.current = true;
     draining.current = true;
     setSwitching(true);
-    const failed = new Map<string, { name: string; on: boolean; why: string }>();
+    const failed = new Map<string, { item: ModItem; name: string; on: boolean; why: string; raw: string }>();
     try {
       for (let next = switchQueue.current.shift(); next; next = switchQueue.current.shift()) {
         const { key } = next.item;
@@ -991,7 +1022,7 @@ function useModsState(): ModsController {
         } catch (issue) {
           unwish(key, next.turn);
           landed.current = next.turn;
-          failed.set(key, { name: item.name, on: next.on, why: errorText(issue, zh) });
+          failed.set(key, { item, name: item.name, on: next.on, why: errorText(issue, zh), raw: errorMessage(issue) });
           setNotice(switchTrouble(failed));
         }
       }
@@ -1035,16 +1066,17 @@ function useModsState(): ModsController {
     ].join('');
   };
 
-  type InstallOutcome = { kind: 'done' | 'conflict' | 'busy' | 'failed'; text: string };
+  type InstallOutcome = { kind: 'done' | 'conflict' | 'stale' | 'busy' | 'failed'; text: string };
   /** 装一个或更新一个，只管做和说结果，忙碌状态和提示由调用的地方管。 */
-  const installOne = async (item: ModItem, skipConflicts: boolean): Promise<InstallOutcome> => {
+  const installOne = async (item: ModItem, skipConflicts: boolean, versionId?: string): Promise<InstallOutcome> => {
     const updating = item.hasUpdate;
     try {
       const result = await api.workshopDownloadAndInstall({
         installationId,
         modId: item.workshopId ?? item.id,
         skipConflicts,
-        replaceExisting: updating,
+        replaceExisting: updating || Boolean(versionId),
+        versionId,
       });
       const remote = detailed.get(item.id) ?? workshopItems.find((entry) => entry.id === item.workshopId);
       if (remote && remote.sizeBytes > 0) void reportWorkshopDownloadComplete(remote.id, { bytesReceived: remote.sizeBytes });
@@ -1056,18 +1088,23 @@ function useModsState(): ModsController {
         return { kind: 'busy', text: zh ? '另一个模组正在安装，请等待完成后重试。' : 'Another mod is still installing. Try again once it finishes.' };
       }
       // 只有后端自己说可以跳过时才给那个按钮。插件文件夹重名之类的冲突，跳过了照样装不上。
-      if (!skipConflicts && message.includes('跳过冲突文件')) return { kind: 'conflict', text: withoutTempId(message) };
+      if (!skipConflicts && code !== 'PLUGIN_TARGET_CONFLICT' && message.includes('跳过冲突文件')) {
+        return { kind: 'conflict', text: withoutTempId(message) };
+      }
+      if (isStaleFingerprint(message)) {
+        return { kind: 'stale', text: errorText(issue, zh) };
+      }
       return { kind: 'failed', text: errorText(issue, zh) };
     }
   };
 
   /** 文件和别的模组冲突时，提示上带的那个按钮。后端的说明里就是这么叫它的，两边的字要一样。 */
-  const skipAction = (item: ModItem) => ({
+  const skipAction = (item: ModItem, versionId?: string) => ({
     label: zh ? '跳过冲突文件继续安装' : 'Skip the conflicting files and install',
-    run: () => void runInstall(item, true),
+    run: () => void runInstall(item, true, versionId),
   });
 
-  const runInstall = async (item: ModItem, skipConflicts: boolean) => {
+  const runInstall = async (item: ModItem, skipConflicts: boolean, versionId?: string) => {
     if (!item.workshopId || !begin(item.key)) return;
     const about = { key: item.key, name: item.name };
     setProgress({
@@ -1077,7 +1114,7 @@ function useModsState(): ModsController {
         : zh ? `正在准备下载“${item.name}”…` : `Preparing ${item.name}…`,
     });
     setNotice(null);
-    const outcome = await installOne(item, skipConflicts);
+    const outcome = await installOne(item, skipConflicts, versionId);
     if (outcome.kind === 'busy') {
       // 后端正忙着别处发起的安装：进度接着听后端的，等它说完成。
       own.current = false;
@@ -1091,7 +1128,12 @@ function useModsState(): ModsController {
         text: outcome.text,
         about,
         update: item.hasUpdate,
-        action: outcome.kind === 'conflict' ? skipAction(item) : undefined,
+        action:
+          outcome.kind === 'conflict'
+            ? skipAction(item, versionId)
+            : outcome.kind === 'stale'
+              ? forgetStaleAction(item)
+              : undefined,
       });
       finish();
     }
@@ -1141,12 +1183,13 @@ function useModsState(): ModsController {
     finish();
   };
 
-  const install = async (item: ModItem) => {
+  const install = async (item: ModItem, versionId?: string) => {
     if (item.containsCode && !item.mine) {
+      codeConfirmVersion.current = versionId;
       setCodeConfirm(item);
       return;
     }
-    await runInstall(item, false);
+    await runInstall(item, false, versionId);
   };
 
   const remove = async (item: ModItem) => {
@@ -1161,7 +1204,13 @@ function useModsState(): ModsController {
       await reloaded();
       setNotice({ kind: 'ok', text: withoutTempId(message) || (zh ? `已卸载“${item.name}”。` : `Removed ${item.name}.`), about });
     } catch (issue) {
-      setNotice({ kind: 'error', text: errorText(issue, zh), about });
+      const raw = errorMessage(issue);
+      setNotice({
+        kind: 'error',
+        text: errorText(issue, zh),
+        about,
+        action: isStaleFingerprint(raw) ? forgetStaleAction(item) : undefined,
+      });
       reload();
     } finally {
       finish();
@@ -1625,10 +1674,15 @@ function useModsState(): ModsController {
     codeConfirm,
     confirmCodeInstall: () => {
       const item = codeConfirm;
+      const versionId = codeConfirmVersion.current;
+      codeConfirmVersion.current = undefined;
       setCodeConfirm(null);
-      if (item) void runInstall(item, false);
+      if (item) void runInstall(item, false, versionId);
     },
-    cancelCodeInstall: () => setCodeConfirm(null),
+    cancelCodeInstall: () => {
+      codeConfirmVersion.current = undefined;
+      setCodeConfirm(null);
+    },
     toggle,
     install,
     updateAll,

@@ -498,6 +498,9 @@ html.xingshu-splash-window #root {
   user-select: none;
   opacity: 1;
   transform: scale(1);
+  --pcl-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --pcl-ease-back: cubic-bezier(0.34, 1.38, 0.64, 1);
+  --pcl-ease-in-out: cubic-bezier(0.42, 0, 0.2, 1);
   transition: opacity 260ms var(--pcl-ease-out), transform 260ms var(--pcl-ease-out);
 }
 
@@ -513,8 +516,9 @@ html.xingshu-splash-window #root {
   -webkit-backdrop-filter: blur(6px);
 }
 
-.launcher-frame[data-pcl-theme='obsidian'] .pcl-splash-overlay.is-overlay {
-  background: rgba(14, 18, 26, 0.52);
+.launcher-frame[data-pcl-theme='obsidian'] .pcl-splash-overlay.is-overlay,
+.xs-shell[data-xs-scheme='dark'] .pcl-splash-overlay.is-overlay {
+  background: rgba(14, 18, 26, 0.56);
 }
 
 .pcl-splash-overlay.is-dissolving {

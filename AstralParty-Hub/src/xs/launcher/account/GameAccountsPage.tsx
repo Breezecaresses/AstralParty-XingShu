@@ -95,6 +95,10 @@ function QrDialog({ cloud, onCancel, zh }: { cloud: CloudLogin; onCancel: () => 
                 className="xs-btn xs-btn--primary"
                 onClick={() => {
                   setOpenFailed(false);
+                  if (!/^https:\/\//i.test(grant.loginUrl)) {
+                    setOpenFailed(true);
+                    return;
+                  }
                   void openUrl(grant.loginUrl).catch(() => setOpenFailed(true));
                 }}
               >
@@ -343,8 +347,8 @@ function StartActions({ cloud, preferred, doing, onAsk, onCancel, zh }: { cloud:
           {lead}
           <br />
           {zh
-            ? '如果此账号正在游戏中，首次验证会把游戏强制下线一次，重新启动游戏即可。之后同步游戏数据时，也请先退出游戏。'
-            : 'If this account is in game, the first check signs the game out once; just reopen it. When you sync game data later, quit the game first as well.'}
+            ? '局内看牌不会顶号；手动同步云端战绩前会自动检测账号是否在线，在线时将自动跳过避免顶号（隐身在线除外）。首次验证若账号正在游戏中，可能会短暂登录一次。'
+            : 'In-game hand sync never kicks your game. Cloud match sync checks online status first and skips when online (except stealth mode); initial verification may briefly sign in once if the game is open.'}
         </p>
       )}
     </>

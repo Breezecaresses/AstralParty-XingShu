@@ -20,6 +20,7 @@ export interface Feature {
 /** 后端 module_panel_snapshot 给的内容。没选游戏位置时没有 gameRoot，states 是空的。 */
 interface Snapshot {
   ready: boolean;
+  gameRunning?: boolean;
   gamePlatform?: string | null;
   gameRoot?: string | null;
   modules?: Array<{ id: string; name: string; description: string }>;
@@ -51,8 +52,8 @@ export function usePanel(zh: boolean) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(() => (tauri ? null : PREVIEW));
   const [unread, setUnread] = useState('');
   const [problem, setProblem] = useState('');
-  // 游戏在不在运行，这个窗口事先不知道，后端拒绝过一次才知道。回到窗口时重新允许点。
-  const [held, setHeld] = useState(false);
+  const [rejectedRunning, setRejectedRunning] = useState(false);
+  const held = Boolean(snapshot?.gameRunning) || rejectedRunning;
   /** 点过、还没写完的开关，先按要变成的样子显示。 */
   const [wants, setWants] = useState<Record<string, boolean>>({});
   const queue = useRef<Array<{ feature: Feature; on: boolean }>>([]);
@@ -70,6 +71,7 @@ export function usePanel(zh: boolean) {
       // 读的时候又切换过开关，这一份就是旧的，切换完会再读。
       if (mine !== serial.current) return;
       setSnapshot(next);
+      if (next.gameRunning === false) setRejectedRunning(false);
       setUnread('');
     } catch (error) {
       if (mine === serial.current) setUnread(explain(error, zh).text);
@@ -80,23 +82,31 @@ export function usePanel(zh: boolean) {
     if (!tauri) return;
     void load();
     const onFocus = () => {
-      setHeld(false);
+      setRejectedRunning(false);
       setProblem('');
       if (!working.current) void load();
     };
     window.addEventListener('focus', onFocus);
     let mounted = true;
-    let unlisten: (() => void) | undefined;
+    let unlistenTarget: (() => void) | undefined;
+    let unlistenMods: (() => void) | undefined;
     void listen('xingshu:panel-target-changed', () => {
       if (mounted) void load();
     }).then((stop) => {
-      if (mounted) unlisten = stop;
+      if (mounted) unlistenTarget = stop;
+      else stop();
+    });
+    void listen('xingshu:modules-changed', () => {
+      if (mounted && !working.current) void load();
+    }).then((stop) => {
+      if (mounted) unlistenMods = stop;
       else stop();
     });
     return () => {
       mounted = false;
       window.removeEventListener('focus', onFocus);
-      unlisten?.();
+      unlistenTarget?.();
+      unlistenMods?.();
     };
   }, [load, tauri]);
 
@@ -129,7 +139,7 @@ export function usePanel(zh: boolean) {
         queue.current = [];
         setWants({});
         const { code, text } = explain(error, zh);
-        setHeld(code === 'INSTALL_GAME_RUNNING' || code === 'GAME_RUNNING');
+        setRejectedRunning(code === 'INSTALL_GAME_RUNNING' || code === 'GAME_RUNNING');
         setProblem(zh ? `未能更改“${feature.name}”。${text}` : `${feature.name} was not changed. ${text}`);
       }
     }

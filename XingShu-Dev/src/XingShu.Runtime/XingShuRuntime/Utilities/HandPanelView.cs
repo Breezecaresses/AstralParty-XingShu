@@ -507,14 +507,17 @@ namespace XingShuRuntime.Utilities
             {
                 width = new Width { Digits = digits, Size = size };
                 BaseFont font = FontManager.GetFont(digits ? HandPanelLetters.DigitFont : HandPanelLetters.WordFont);
-                _ruler.size = size * Fine;
-                font.SetFormat(_ruler, 1f);
-                font.PrepareCharacters(text);
-                for (int i = 0; i < text.Length; i++)
+                if (font != null)
                 {
-                    if (font.GetGlyph(text[i], out float letter, out _, out _)) width.Letters += letter / Fine;
+                    _ruler.size = size * Fine;
+                    font.SetFormat(_ruler, 1f);
+                    font.PrepareCharacters(text);
+                    for (int i = 0; i < text.Length; i++)
+                    {
+                        if (font.GetGlyph(text[i], out float letter, out _, out _)) width.Letters += letter / Fine;
+                    }
+                    _widths[text] = width;
                 }
-                _widths[text] = width;
             }
             return width.Letters + spacing * text.Length;
         }

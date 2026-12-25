@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from '../../i18n';
 import { allowsAutoInstall, type UpdateProgress } from '../../shared/appUpdateCore';
 import { appUpdateStore, useAppUpdateState } from '../../shared/appUpdateStore';
+import { openExternalUrl } from '../../shared/runtime';
 import { Swap } from './controls';
 import { modalLayer, useModalKeys } from './modal';
 import { ReleaseNotes } from './ReleaseNotes';
 
+const RELEASES = 'https://github.com/Breezecaresses/AstralParty-XingShu/releases';
 const mb = (bytes: number) => (bytes / 1048576).toFixed(1);
 
 function timeLeft(seconds: number, zh: boolean): string {
@@ -241,9 +243,16 @@ export function UpdatePromptController() {
                     {primaryLabel}
                   </button>
                 ) : (
-                  <a className="xs-btn xs-btn--primary" href={result.releaseUrl} target="_blank" rel="noreferrer">
+                  <button
+                    type="button"
+                    className="xs-btn xs-btn--primary"
+                    onClick={() => {
+                      const target = result.releaseUrl && /^https:\/\//i.test(result.releaseUrl) ? result.releaseUrl : RELEASES;
+                      void openExternalUrl(target);
+                    }}
+                  >
                     {zh ? `前往发布页下载 ${release.version}` : `Download ${release.version} from the releases page`}
-                  </a>
+                  </button>
                 )}
               </div>
             </div>

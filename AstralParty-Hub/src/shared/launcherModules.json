@@ -30,6 +30,6 @@
   {"id":"auto-thanks","name":"自动快捷致谢","description":"收到队友赠送卡牌、星币转账或治疗时，自动触发游戏原生快捷感谢表情与语音回应","types":["XingShuAutoThanks"]},
   {"id":"auto-praise","name":"结算自动点赞","description":"对局中点击左侧玩家栏的点赞图标，选择结算时为哪些真人玩家点赞；图标可以换成“祝”，也可以调整大小和位置","types":["XingShuAutoPraise"]},
   {"id":"auto-screenshot","name":"结算自动截图","description":"对局结算战绩界面稳定后自动保存高清 PNG 战绩截图，每局仅自动保存一次","types":["SettlementScreenshot"]},
-  {"id":"color-nickname","name":"彩色动态名字","description":"修复局内与统计界面彩色昵称截断，并支持动态流光配色、作用范围及粗体/斜体/下划线字体样式","types":["XingShuColorName"]},
+  {"id":"color-nickname","name":"彩色动态名字","description":"修复局内与统计界面彩色昵称截断；提供「动态流光」与「自定义炫彩」双模式，内置 55 种纯色、49 组渐变、6 种特效、11 档字号、3 种渐变方向、6 种花字与分段字号/透明度，支持按账号 UID 独立保存自定义本地显示名并全界面零闪烁生效","types":["XingShuColorName"]},
   {"id":"lazy-helper","name":"懒人助手","description":"回到大厅空闲时按账号独立开关自动购买每日免费与星币商品，并一键领取日常周常、通行证、邮件、活动签到与非自选随机箱","types":["LazyHelperRuntime","DailyStarCoinShop"]}
 ]

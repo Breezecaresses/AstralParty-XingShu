@@ -1186,7 +1186,7 @@ namespace XingShu.Tests
             };
             var monsters = new List<LandingMonsterActor>
             {
-                new LandingMonsterActor { MonsterId = 9001L, HeroId = 1001, Name = "小怪A", CurrentNode = 0, ForwardSteps = new[] { 1 } },
+                new LandingMonsterActor { MonsterId = 9001L, HeroId = 1003, Name = "小怪A", CurrentNode = 0, ForwardSteps = new[] { 1 } },
                 new LandingMonsterActor { MonsterId = 9002L, HeroId = 1002, Name = "小怪B", CurrentNode = 10, ForwardSteps = new[] { 11 } },
             };
 
@@ -1241,7 +1241,7 @@ namespace XingShu.Tests
             }
             var slowMonster = new List<LandingMonsterActor>
             {
-                new LandingMonsterActor { MonsterId = 9004L, HeroId = 1004, Name = "减速怪", CurrentNode = 0, ForwardSteps = new[] { 1 }, ExtraMovePoint = -2 }
+                new LandingMonsterActor { MonsterId = 9004L, HeroId = 1006, Name = "减速怪", CurrentNode = 0, ForwardSteps = new[] { 1 }, ExtraMovePoint = -2 }
             };
             var singlePlayer = new List<CandidatePlayer> { new CandidatePlayer(100L, 12, 0f, false, 0, true, true, true) };
             var hitAt9WithSpeed = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 9, slowMonster, 10, includeMonsterSpeed: true);
@@ -1293,7 +1293,7 @@ namespace XingShu.Tests
             // Case 70: Unknown direction monster never fabricates false threat & increments UnknownDirectionMonsterCount
             var unknownDirMonsters = new List<LandingMonsterActor>
             {
-                new LandingMonsterActor { MonsterId = 9008L, HeroId = 1008, Name = "未同步怪", CurrentNode = 0, ForwardSteps = null },
+                new LandingMonsterActor { MonsterId = 9008L, HeroId = 1006, Name = "未同步怪", CurrentNode = 0, ForwardSteps = null },
                 new LandingMonsterActor { MonsterId = 9009L, HeroId = 1009, Name = "推估怪", CurrentNode = 1, ForwardSteps = new[] { 2 }, DirectionInferred = true },
             };
             var unkRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 4, unknownDirMonsters, 10, true);
@@ -1305,9 +1305,9 @@ namespace XingShu.Tests
             // Case 71: 3+ monsters -> Critical3Plus severity & hover detail lists all monster names
             var tripleMonsters = new List<LandingMonsterActor>
             {
-                new LandingMonsterActor { MonsterId = 9010L, HeroId = 1010, Name = "怪一", CurrentNode = 0, ForwardSteps = new[] { 1 } },
+                new LandingMonsterActor { MonsterId = 9010L, HeroId = 1002, Name = "怪一", CurrentNode = 0, ForwardSteps = new[] { 1 } },
                 new LandingMonsterActor { MonsterId = 9011L, HeroId = 1011, Name = "怪二", CurrentNode = 1, ForwardSteps = new[] { 2 } },
-                new LandingMonsterActor { MonsterId = 9012L, HeroId = 1012, Name = "怪三", CurrentNode = 2, ForwardSteps = new[] { 3 } },
+                new LandingMonsterActor { MonsterId = 9012L, HeroId = 1013, Name = "怪三", CurrentNode = 2, ForwardSteps = new[] { 3 } },
             };
             var critRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 5, tripleMonsters, 10, true, 5);
             string detail = LandingThreatMath.FormatHoverDetailText(critRes, "商店格");
@@ -1316,6 +1316,79 @@ namespace XingShu.Tests
                 critRes.MinDistance == 3 && critRes.Threats[0].MonsterName == "怪三" &&
                 detail.Contains("商店格") && detail.Contains("共 3 只怪可打到你") && detail.Contains("怪一") && detail.Contains("怪三"),
                 detail);
+
+            // Case 72: Treasure Barrel (1059) has 0 movement budget -> never counts as attack threat (and doesn't pollute unknown dir)
+            var barrelMonsters = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9013L, HeroId = 1059, Name = "宝藏桶", CurrentNode = 0, ForwardSteps = new[] { 1 } },
+                new LandingMonsterActor { MonsterId = 9014L, HeroId = 1059, Name = "无向宝藏桶", CurrentNode = 1, ForwardSteps = null },
+            };
+            var barrelRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 2, barrelMonsters, 10, true);
+            AssertCheck("Case 72: 宝藏桶(1059)固定0步不计受击威胁且不误报未知方向",
+                barrelRes.TotalPossibleCount == 0 && barrelRes.UnknownDirectionMonsterCount == 0 && barrelRes.Severity == LandingThreatSeverity.Safe,
+                string.Format("total={0}, unk={1}", barrelRes.TotalPossibleCount, barrelRes.UnknownDirectionMonsterCount));
+
+            // Case 73: Red Spirit (1008) fixed 3 steps (self-destruct on pass-by): hits at 3 steps, safe at 4 steps
+            var redSpirit = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9015L, HeroId = 1008, Name = "狂躁红灵", CurrentNode = 0, ForwardSteps = new[] { 1 }, ExtraMovePoint = 5 }
+            };
+            var redAt3 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 3, redSpirit, 10, true);
+            var redAt4 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 4, redSpirit, 10, true);
+            AssertCheck("Case 73: 狂躁红灵(1008)固定3步：3格内记为受击预警，4格安全不受额外移速/10步影响",
+                redAt3.ConfirmedCount == 1 && redAt3.MinDistance == 3 && redAt4.TotalPossibleCount == 0,
+                string.Format("at3={0}(d={1}), at4={2}", redAt3.ConfirmedCount, redAt3.MinDistance, redAt4.TotalPossibleCount));
+
+            // Case 74: Passive / LeavesAlone monsters (1010, unprovoked Referee 1061) and coin-stealing pass-through (1001/1070) do not count as attack threats;
+            // provoked Referee (1061) attacks within fixed 6 steps and misses at 7 steps
+            var passiveMonsters = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9016L, HeroId = 1010, Name = "温和怪", CurrentNode = 0, ForwardSteps = new[] { 1 } },
+                new LandingMonsterActor { MonsterId = 9017L, HeroId = 1061, Name = "未激怒裁判", CurrentNode = 0, ForwardSteps = new[] { 1 }, Provoked = false },
+                new LandingMonsterActor { MonsterId = 9018L, HeroId = 1001, Name = "偷币小贼", CurrentNode = 0, ForwardSteps = new[] { 1 } },
+                new LandingMonsterActor { MonsterId = 9019L, HeroId = 1070, Name = "劫匪", CurrentNode = 0, ForwardSteps = new[] { 1 } },
+            };
+            var passiveRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 2, passiveMonsters, 10, true);
+            var provokedRef = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9020L, HeroId = 1061, Name = "激怒裁判", CurrentNode = 0, ForwardSteps = new[] { 1 }, Provoked = true }
+            };
+            var refAt6 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 6, provokedRef, 10, true);
+            var refAt7 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 7, provokedRef, 10, true);
+            AssertCheck("Case 74: 温和怪/未激怒裁判/纯偷币途经怪不计受击；激怒裁判(1061)按固定6步推演",
+                passiveRes.TotalPossibleCount == 0 && refAt6.ConfirmedCount == 1 && refAt6.MinDistance == 6 && refAt7.TotalPossibleCount == 0,
+                string.Format("passive={0}, ref6={1}, ref7={2}", passiveRes.TotalPossibleCount, refAt6.ConfirmedCount, refAt7.TotalPossibleCount));
+
+            // Case 75: Unprovoked Guard (1068) & Unrevealed Warden (1067) skip innocent player even when alone;
+            // provoked Guard / revealed Warden / criminal player ARE threats
+            var lawMonsters = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9021L, HeroId = 1068, Name = "看守", CurrentNode = 0, ForwardSteps = new[] { 1 }, Provoked = false },
+                new LandingMonsterActor { MonsterId = 9022L, HeroId = 1067, Name = "典狱长", CurrentNode = 1, ForwardSteps = new[] { 2 }, WardenRevealed = false },
+            };
+            var lawInnocent = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 3, lawMonsters, 10, true);
+            var criminalSelf = new List<CandidatePlayer> { new CandidatePlayer(100L, 12, 0f, false, 0, true, true, true) { CrimeNum = 1 } };
+            var lawCriminal = LandingThreatMath.EvaluateLandingTile(line12, null, criminalSelf, 100L, 3, lawMonsters, 10, true);
+            var unboundLawMonsters = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9021L, HeroId = 1068, Name = "看守", CurrentNode = 0, ForwardSteps = new[] { 1 }, Provoked = true },
+                new LandingMonsterActor { MonsterId = 9022L, HeroId = 1067, Name = "典狱长", CurrentNode = 1, ForwardSteps = new[] { 2 }, WardenRevealed = true },
+            };
+            var lawUnbound = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 3, unboundLawMonsters, 10, true);
+            AssertCheck("Case 75: 未激怒看守/未揭示典狱长不打无罪玩家；有罪或激怒/揭示后均计受击威胁",
+                lawInnocent.TotalPossibleCount == 0 && lawCriminal.ConfirmedCount == 2 && lawUnbound.ConfirmedCount == 2,
+                string.Format("innocent={0}, criminal={1}, unbound={2}", lawInnocent.TotalPossibleCount, lawCriminal.ConfirmedCount, lawUnbound.ConfirmedCount));
+
+            // Case 76: Mandarin Duck (1047) with PairMark (10470101) turns freely without explicit ForwardSteps
+            var markedSelf = new List<CandidatePlayer> { new CandidatePlayer(100L, 10, 0f, false, 0, true, true, true) { IsPairMarked = true } };
+            var duckMonsters = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9023L, HeroId = MonsterTargetMath.MonsterHeroIdDuck, Name = "鸳鸯", CurrentNode = 5, ForwardSteps = null }
+            };
+            var duckRes = LandingThreatMath.EvaluateLandingTile(line12, null, markedSelf, 100L, 2, duckMonsters, 10, true);
+            AssertCheck("Case 76: 鸳鸯(1047)存在连理标记时无箭头亦可自由掉头追击落点",
+                duckRes.ConfirmedCount == 1 && duckRes.MinDistance == 3 && duckRes.UnknownDirectionMonsterCount == 0,
+                string.Format("conf={0}, dist={1}, unk={2}", duckRes.ConfirmedCount, duckRes.MinDistance, duckRes.UnknownDirectionMonsterCount));
         }
 
         private static Dictionary<int, List<int>> LoadFixture(string fileName)

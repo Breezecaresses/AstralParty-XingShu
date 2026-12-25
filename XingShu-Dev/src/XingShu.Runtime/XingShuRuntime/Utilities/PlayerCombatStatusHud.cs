@@ -592,9 +592,12 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         XingShuOverlayInput.AddOpenWindows(_headCovers, margin);
         // This one is part of the game's display instead of having a canvas of its own.
         AddHeadCover(ui.GetChild("XINGSHU_MegathSkillDamagePanel"), margin);
-        var tips = SimpleSingletonProvider<UIManager>.inst.tips?.contentPane as UITipsWindow;
-        AddHeadCover(tips?.com_RoundStart, margin);
-        AddHeadCover(tips?.com_Thinking, margin);
+        if (SimpleSingletonProvider<UIManager>.hasInstance)
+        {
+            var tips = SimpleSingletonProvider<UIManager>.inst.tips?.contentPane as UITipsWindow;
+            AddHeadCover(tips?.com_RoundStart, margin);
+            AddHeadCover(tips?.com_Thinking, margin);
+        }
         AddHeadCover(GRoot.inst?.GetChild("__xs_action_nav_bar__"), margin);
     }
 
@@ -946,7 +949,8 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     // again: the match has been followed before.
     private static void ReadRoomCds(RoomInfo room, bool again)
     {
-        bool replay = SimpleSingletonProvider<GameLogicManager>.inst.replay?.Session?.IsReplay == true;
+        bool replay = SimpleSingletonProvider<GameLogicManager>.hasInstance
+            && SimpleSingletonProvider<GameLogicManager>.inst.replay?.Session?.IsReplay == true;
         if (replay)
         {
             // It may have gone back, even to the start of a match that has just been played.
@@ -1207,10 +1211,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     // this fails. A zero in it can also mean that the server keeps the number to itself.
     private static void ObserveEverybody(BattleLogic battle, RoundStartS2C model, int round)
     {
-        foreach (var one in model.PlayerSkillCds)
-        {
-            if (one != null) ObserveSkillCds(battle, one.PlayerId, one.SkillCds, 1, round);
-        }
+        MonsterRoundCooldowns.Visit(model, (pid, map) => ObserveSkillCds(battle, pid, map, 1, round));
     }
 
     // least: smaller numbers than this do not count.

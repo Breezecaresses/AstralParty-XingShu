@@ -27,36 +27,53 @@ html.xingshu-module-ball #root {
 }
 
 .xs-ball-square {
+  position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   width: 58px;
   height: 58px;
   padding: 0;
-  /* It floats over the game: a lighter edge keeps it apart from dark scenes. */
-  border: 1.5px solid color-mix(in srgb, var(--xs-on-raised-2) 50%, var(--xs-raised));
-  border-radius: var(--xs-r-launch);
-  background: var(--xs-raised);
-  color: var(--xs-yellow);
-  transition: background-color var(--xs-fast) ease;
+  /* It floats over the game: theme surface & crisp outline keep it clear on any backdrop. */
+  border: 1.5px solid var(--xs-outline);
+  border-radius: 15px;
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  box-shadow: 0 4px 14px rgba(20, 17, 28, 0.24);
+  transition: transform var(--xs-fast) ease, box-shadow var(--xs-fast) ease, border-color var(--xs-fast) ease;
 }
 
 .xs-ball-square:hover {
-  background: var(--xs-cell-on-hover);
+  transform: scale(1.03);
+  border-color: var(--xs-outline-strong);
+  box-shadow: 0 6px 18px rgba(20, 17, 28, 0.34);
 }
 
 .xs-ball-square:active {
-  background: var(--xs-raised);
+  transform: scale(0.98);
   cursor: grabbing;
 }
 
+.xs-ball-logo {
+  pointer-events: none;
+}
+
 .xs-ball-count {
-  color: var(--xs-on-raised);
-  font-size: 13px;
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1.5px solid var(--xs-surface);
+  border-radius: 999px;
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+  font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 17px;
+  text-align: center;
 }
 
 /* -- Open ------------------------------------------------------------------------------ */
@@ -110,7 +127,6 @@ html.xingshu-module-ball #root {
 .xs-ball-grip > .xs-mark {
   width: 26px;
   height: 26px;
-  border-radius: 8px;
 }
 
 .xs-ball-grip > strong {

@@ -691,6 +691,23 @@ interface Finding {
   sha256: string;
   level: string;
   description: string;
+  reasonCode?: string;
+}
+
+const FINDING_REASON_EN: Record<string, string> = {
+  legacy_speed: 'Legacy speed plugin that conflicts with XingShu’s built-in Game Speed module; remove it before installing.',
+  coordinated_speed: 'Compatible external speed plugin; XingShu automatically yields speed control when detected.',
+  duplicate_xingshu: 'Duplicate XingShu runtime DLL inside the game folder; remove the extra copy to avoid conflicts.',
+  duplicate_dll: 'Another plugin/mod DLL with a conflicting name already exists here.',
+  dual_proxy: 'External loader proxy DLL (such as BepInEx/MelonLoader/version.dll); keep only one loader to avoid crashes.',
+  unknown_external: 'Unrecognized third-party DLL in the game folder; confirm you trust its source before running.',
+};
+
+function findingReason(finding: Finding, zh: boolean): string {
+  if (!zh && finding.reasonCode && FINDING_REASON_EN[finding.reasonCode]) {
+    return FINDING_REASON_EN[finding.reasonCode];
+  }
+  return finding.description;
 }
 interface ModReport {
   gamePath: string;
@@ -751,12 +768,13 @@ function libraryStatus(status: string, zh: boolean): string {
 }
 
 /** 先按程度分，再按说明分：同一句说明只写一遍，要处理的排在前面。 */
-function grouped(findings: Finding[]): Array<[string, Array<[string, Finding[]]>]> {
+function grouped(findings: Finding[], zh: boolean): Array<[string, Array<[string, Finding[]]>]> {
   const rank = (level: string) => (level === 'conflict' ? 0 : level === 'compatible' ? 2 : 1);
   const levels = new Map<string, Map<string, Finding[]>>();
   for (const finding of [...findings].sort((a, b) => rank(a.level) - rank(b.level))) {
     const reasons = levels.get(finding.level) ?? new Map<string, Finding[]>();
-    levels.set(finding.level, reasons.set(finding.description, [...(reasons.get(finding.description) ?? []), finding]));
+    const reason = findingReason(finding, zh);
+    levels.set(finding.level, reasons.set(reason, [...(reasons.get(reason) ?? []), finding]));
   }
   return [...levels].map(([level, reasons]) => [level, [...reasons]]);
 }
@@ -983,7 +1001,7 @@ function OtherFiles({ installationId, zh, blocked, onChanged }: { installationId
           </p>
         ) : (
           <>
-            {grouped(report.findings).map(([level, reasons]) => (
+            {grouped(report.findings, zh).map(([level, reasons]) => (
               <div className="xs-inbox-group" key={level}>
                 <h3 className={`xs-tag${level === 'compatible' ? ' xs-tag--plain' : ''}`}>{label(FINDING_LEVEL, level, zh)}</h3>
                 {reasons.map(([reason, files]) => (

@@ -535,6 +535,11 @@ namespace XingShuRuntime.UI
                 float lum = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
                 string name = txt.gameObject.name;
 
+                if (name.IndexOf("Swatch", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    continue;
+                }
+
                 if (txt.GetComponentInParent<Button>() != null)
                 {
                     if (lum < 0.58f && c != TextPrimary) txt.color = TextPrimary;

@@ -1,3 +1,4 @@
+param([string]$Compiler = '')
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -11,8 +12,8 @@ $cscCandidates = @(
     "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
     "C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 )
-$csc = $cscCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $csc) {
+$csc = if ($Compiler) { $Compiler } else { $cscCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1 }
+if (-not $csc -or -not (Test-Path -LiteralPath $csc)) {
     throw "csc.exe not found"
 }
 
@@ -21,7 +22,7 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $exePath = Join-Path $outDir "PlayerStarBuffTests.exe"
 
 try {
-    & $csc /nologo /target:exe /out:$exePath $movePolicy $buffPolicy $chipPolicy $testSource
+    & $csc /nologo /langversion:latest /target:exe /out:$exePath $movePolicy $buffPolicy $chipPolicy $testSource
     if ($LASTEXITCODE -ne 0) {
         throw "Compilation failed with exit code $LASTEXITCODE"
     }

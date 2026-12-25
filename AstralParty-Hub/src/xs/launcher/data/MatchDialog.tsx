@@ -18,6 +18,10 @@ import { useMatchDetail } from './useMatchDetail';
 
 /** 这一局的回放为什么没读成。 */
 const DETAIL_ERRORS: Record<string, [zh: string, en: string]> = {
+  GAME_DATA_OFFLINE: ['游戏已断开或尚未连接星枢，请确认游戏在大厅后重试。', 'The game is disconnected from XingShu. Check the game lobby and try again.'],
+  GAME_DATA_ACCOUNT_MISMATCH: ['当前游戏登录的是另一个账号，无法读取这一局。', 'A different account is logged in to the game right now.'],
+  GAME_MATCH_NOT_FOUND: ['本机尚未同步这一局记录，请先同步游戏数据。', 'This match is not in the synced local record yet. Sync game data first.'],
+  GAME_DATA_TIMEOUT: ['游戏读取超时，请确认已进入大厅后重试。', 'Reading from the game timed out. Make sure you are in the lobby and try again.'],
   REPLAY_UNAVAILABLE: ['暂时无法获取这一局的回放，以下是服务器提供的基础战绩。', 'The replay of this match is not available right now. Basic results are shown below.'],
   REPLAY_NOT_FOUND: ['服务器未保留这一局的回放，以下是基础战绩。', 'The server no longer has the replay of this match. Basic results are shown below.'],
   REPLAY_DOWNLOAD_FAILED: ['回放下载失败，可稍后重新读取。', 'The replay could not be downloaded. Try reading again later.'],
@@ -219,12 +223,18 @@ function Match({ record, matchKey, state, account, zh, pluginIssue, previousIssu
       <div className="xs-match-body" aria-busy={loading || undefined}>
         {(error || detail?.status === 'error') && (
           <p className="xs-note xs-look-note" role="alert">
-            {error || detail?.message || detail?.error || (zh ? '游戏未返回这一局的详情，请稍后重试。' : 'The game returned no details; try again later.')}
+            {error ||
+              (detail?.error && DETAIL_ERRORS[detail.error]?.[zh ? 0 : 1]) ||
+              detail?.message ||
+              detail?.error ||
+              (zh ? '游戏未返回这一局的详情，请稍后重试。' : 'The game returned no details; try again later.')}
           </p>
         )}
-        {detail?.refreshError && (
+        {(detail?.refreshError || detail?.refreshErrorCode) && (
           <p className="xs-note xs-look-note" role="status">
-            {zh ? `重新读取失败：${detail.refreshError}。以下是之前保存的结算。` : `Reading again failed: ${detail.refreshError}. Showing the saved result.`}
+            {zh
+              ? `重新读取失败：${(detail.refreshErrorCode && DETAIL_ERRORS[detail.refreshErrorCode]?.[0]) || detail.refreshError || detail.refreshErrorCode}。以下是之前保存的结算。`
+              : `Reading again failed: ${(detail.refreshErrorCode && DETAIL_ERRORS[detail.refreshErrorCode]?.[1]) || detail.refreshError || detail.refreshErrorCode}. Showing the saved result.`}
           </p>
         )}
         {issue && (

@@ -188,6 +188,7 @@ internal sealed class MapCameraProjection
 			Vector2 position = label.parent.displayObject.GlobalToLocal(new Vector2(screen.x, Screen.height - screen.y));
 			if (!label.visible)
 			{
+				if (GRoot.inst == null) continue;
 				if (!PortMath.LabelFits(position.x, position.y, scale, GRoot.inst.width, GRoot.inst.height)) continue;
 				// Whom the game hides, it does not tell on which side the leader line starts.
 				label.UpdateOffset(position);

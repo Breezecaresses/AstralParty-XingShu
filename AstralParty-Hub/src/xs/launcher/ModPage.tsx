@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { usePlatformAccount } from '../../shared/platformAccountClient';
 import { openExternalUrl } from '../../shared/runtime';
 import { fetchWorkshopModDetail, formatModBytes, readCachedWorkshopMods, workshopAssetUrl, type WorkshopModItem, type WorkshopVersionEntry } from '../../shared/workshopClient';
+import { areModVersionsEquivalent } from '../../shared/workshopUpdate';
 import { normalizeModuleSlug } from '../../pages/launcher/launcherModMeta';
 import { Halves } from './controls';
 import { ModGlyph } from './Glyph';
@@ -224,11 +225,25 @@ function ModPageBody({ modId }: { modId: string }) {
   const channels = (codes: string[]) => channelNames(codes, zh).join(zh ? '、' : ', ');
   const here = launch.target.channel;
   const fits = (entry: WorkshopVersionEntry) => entry.platforms.length === 0 || entry.platforms.includes(here);
-  // 一个模组可以有几份文件：各个渠道的、只换立绘的、旧版本。启动器装的是和模组本身同一份的，其余的列在“其他版本”里，适合当前渠道的在前。
+  // 一个模组可以有几份文件：各个渠道的、只换立绘的、旧版本。启动器按当前渠道优先选匹配的发行包，其余列在“其他版本”里。
   const files = official ? [] : (detail.versions ?? []).filter((entry) => entry.downloadUrl);
-  const standard = files.find((entry) => entry.sha256 === detail.sha256) ?? files[0];
+  const exactChannelFile = here
+    ? files.find((entry) => entry.platforms.length === 1 && entry.platforms[0] === here && (entry.channel || 'release') === 'release')
+    : undefined;
+  const fittingFiles = files
+    .filter(fits)
+    .sort((a, b) => (a.platforms.length || 99) - (b.platforms.length || 99));
+  const defaultFile = files.find((entry) => entry.sha256 === detail.sha256);
+  const standard =
+    exactChannelFile ??
+    (defaultFile && fits(defaultFile) ? defaultFile : undefined) ??
+    fittingFiles[0] ??
+    defaultFile ??
+    files[0];
   const others = files.filter((entry) => entry !== standard).sort((a, b) => Number(fits(b)) - Number(fits(a)));
   const mismatch = Boolean((item?.canInstall || item?.hasUpdate) && here && standard && !fits(standard));
+  const canInstallVersion = (entry: WorkshopVersionEntry) =>
+    Boolean(item && !noGame && mods.ready && entry.downloadUrl?.startsWith('/api/workshop/') && fits(entry));
   const external = website(detail.externalUrl);
   const credit = official ? INSPIRED_BY[normalizeModuleSlug(detail.id)] : undefined;
   const installed = item?.installedVersion && detail.version && item.installedVersion !== detail.version ? item.installedVersion : '';
@@ -254,9 +269,23 @@ function ModPageBody({ modId }: { modId: string }) {
     : (others.length ? [standard] : (detail.versions ?? [])).map((entry) => ({ version: entry.version, date: entry.publishedAt, title: entry.title, notes: entry.notes }));
 
   const fromWeb = readWebOpenState(state);
+  const pickedEntry =
+    fromWeb?.version && whole
+      ? files.find(
+          (entry) =>
+            areModVersionsEquivalent(entry.version, fromWeb.version) ||
+            (entry.id && entry.id.toLowerCase() === fromWeb.version.toLowerCase()),
+        )
+      : undefined;
+  const directPickedEntry =
+    pickedEntry && pickedEntry !== standard && canInstallVersion(pickedEntry) && (!item?.installedVersion || !areModVersionsEquivalent(pickedEntry.version, item.installedVersion))
+      ? pickedEntry
+      : undefined;
   // 还没选游戏位置，或者这个模组启动器装不了的时候，先不提版本的事，下面有更要紧的话。
   const otherVersion =
-    fromWeb && whole && item && mods.ready && (item.mine || item.canInstall) ? otherVersionPicked(fromWeb.version, detail.version, item.installedVersion) : '';
+    !directPickedEntry && fromWeb && whole && item && mods.ready && (item.mine || item.canInstall)
+      ? otherVersionPicked(fromWeb.version, standard?.version ?? detail.version, item.installedVersion)
+      : '';
   const listedHere = others.some((entry) => entry.version.replace(/^v/i, '') === otherVersion.replace(/^v/i, ''));
   // 和进度、结果用同一块地方（按钮下面），它们出来时让位，按钮不会上下跳。
   const hint = fromWeb && item && !mods.pendingKey && !mods.notice && !mods.codeConfirm ? webHint(item, zh) : '';
@@ -390,14 +419,19 @@ function ModPageBody({ modId }: { modId: string }) {
           <section>
             <h2 className="xs-h-section xs-page-section">{zh ? '其他版本' : 'Other versions'}</h2>
             <p className="xs-mdoc-lead-in">
-              {zh ? `启动器安装的是“${standard.title || standard.version}”。以下版本需在浏览器中下载，再` : `The launcher installs “${standard.title || standard.version}”. Download any of these in the browser, then `}
+              {zh
+                ? `启动器默认安装适合当前渠道的“${standard.title || standard.version}”。适合当前渠道的工坊托管版本可直接点击安装，其余可在浏览器中下载后`
+                : `By default the launcher installs “${standard.title || standard.version}”. Compatible workshop-hosted versions can be installed directly, or download in the browser and `}
               <Link className="xs-link xs-inline-link" to="/extensions/import">
                 {zh ? '从文件安装' : 'install it from the file'}
               </Link>
               {zh ? '。' : '.'}
             </p>
             <ul className="xs-rows">
-              {others.slice(0, allOthers ? undefined : RECENT).map((entry, index) => (
+              {others.slice(0, allOthers ? undefined : RECENT).map((entry, index) => {
+                const directInstall = canInstallVersion(entry);
+                const busyVersion = Boolean(mods.pendingKey) || launch.busy || launch.action === 'running';
+                return (
                 <li className="xs-row xs-mdoc-version" key={`${entry.id ?? entry.version}-${index}`}>
                   <span className="xs-serif">{entry.version}</span>
                   <div className="xs-row-main">
@@ -411,16 +445,29 @@ function ModPageBody({ modId }: { modId: string }) {
                       {[channels(entry.platforms), entry.sizeBytes > 0 ? formatModBytes(entry.sizeBytes) : ''].filter(Boolean).join(zh ? '，' : ', ')}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="xs-btn xs-btn--outline xs-btn--sm"
-                    aria-label={zh ? `在浏览器中下载 ${entry.title || entry.version}` : `Download ${entry.title || entry.version} in the browser`}
-                    onClick={() => void openExternalUrl(workshopAssetUrl(entry.downloadUrl))}
-                  >
-                    {zh ? '下载' : 'Download'}
-                  </button>
+                  {directInstall && item ? (
+                    <button
+                      type="button"
+                      className="xs-btn xs-btn--outline xs-btn--sm"
+                      aria-disabled={busyVersion || undefined}
+                      aria-label={zh ? `安装 ${entry.title || entry.version}` : `Install ${entry.title || entry.version}`}
+                      onClick={() => !busyVersion && void mods.install(item, entry.id || entry.version)}
+                    >
+                      {zh ? '安装此版本' : 'Install'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="xs-btn xs-btn--outline xs-btn--sm"
+                      aria-label={zh ? `在浏览器中下载 ${entry.title || entry.version}` : `Download ${entry.title || entry.version} in the browser`}
+                      onClick={() => void openExternalUrl(workshopAssetUrl(entry.downloadUrl))}
+                    >
+                      {zh ? '下载' : 'Download'}
+                    </button>
+                  )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
             {others.length > RECENT && (
               <button type="button" className="xs-btn xs-btn--outline xs-mdoc-all" aria-expanded={allOthers} onClick={() => setAllOthers((all) => !all)}>
@@ -463,6 +510,26 @@ function ModPageBody({ modId }: { modId: string }) {
         {item?.mine && <ModNow item={item} onFlip={(target) => void mods.toggle(target)} />}
 
         <div className="xs-mdoc-acts">
+          {directPickedEntry && item && (
+            <>
+              <p className="xs-mcard-alert">
+                {zh
+                  ? `你在网页上选择了版本 ${directPickedEntry.title || directPickedEntry.version}，可直接安装此版本。`
+                  : `You picked ${directPickedEntry.title || directPickedEntry.version} on the web. You can install it directly below.`}
+              </p>
+              <button
+                type="button"
+                className="xs-btn xs-btn--primary"
+                aria-disabled={Boolean(mods.pendingKey) || launch.busy || launch.action === 'running' || undefined}
+                onClick={() => {
+                  if (mods.pendingKey || launch.busy || launch.action === 'running') return;
+                  void mods.install(item, directPickedEntry.id || directPickedEntry.version);
+                }}
+              >
+                {zh ? `安装所选版本 ${directPickedEntry.version}` : `Install ${directPickedEntry.version}`}
+              </button>
+            </>
+          )}
           {otherVersion && (
             <p className="xs-mcard-alert">
               {zh

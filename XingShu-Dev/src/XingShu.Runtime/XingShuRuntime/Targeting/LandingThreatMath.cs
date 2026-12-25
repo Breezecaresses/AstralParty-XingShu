@@ -26,6 +26,8 @@ namespace XingShuRuntime.Targeting
         public int ExtraMovePoint;
         public bool HasAttackedThisTurn;
         public bool AttackedOnCurrentFork;
+        public bool WardenRevealed;
+        public bool Provoked;
     }
 
     public sealed class LandingMonsterThreatDetail
@@ -116,6 +118,7 @@ namespace XingShuRuntime.Targeting
             var hypotheticalPlayers = new List<CandidatePlayer>(livePlayers != null ? livePlayers.Count + 1 : 1);
             bool foundActor = false;
             bool actorUntargetable = false;
+            bool actorHasCrime = false;
 
             if (livePlayers != null)
             {
@@ -129,6 +132,7 @@ namespace XingShuRuntime.Targeting
                         cp.IsAlive = true;
                         cp.IsValid = true;
                         actorUntargetable = cp.IsUntargetable;
+                        actorHasCrime = cp.CrimeNum > 0 || cp.IsProblemStudent;
                     }
                     hypotheticalPlayers.Add(cp);
                 }
@@ -164,9 +168,26 @@ namespace XingShuRuntime.Targeting
                     continue;
                 }
 
-                if (monster.ForwardSteps == null || monster.ForwardSteps.Count == 0)
+                // Skip passive monsters that never initiate combat and non-threatening pass-through monsters
+                // (e.g. coin thieves 1001/1070, Treasure Barrel 1059, unprovoked Guard/Warden/Referee).
+                // Pass-by damage hazards (Red Spirit 1008 = 3 steps, Candy Pinata 1040 = 4 steps) remain threats
+                // within their fixed step budget.
+                if (MonsterTargetPreview.LeavesAlone(monster.HeroId, monster.Provoked))
                 {
-                    result.UnknownDirectionMonsterCount++;
+                    continue;
+                }
+
+                bool unbound = monster.WardenRevealed || monster.Provoked;
+                bool challenges = MonsterTargetPreview.Challenges(monster.HeroId, actorHasCrime, unbound);
+                bool harmfulPassBy = monster.HeroId == 1008 || monster.HeroId == 1040;
+                if (!challenges && !harmfulPassBy)
+                {
+                    continue;
+                }
+
+                int fixedBudget = MonsterTargetPreview.Budget(monster.HeroId, -1, monster.Provoked);
+                if (fixedBudget <= 0)
+                {
                     continue;
                 }
 
@@ -175,6 +196,8 @@ namespace XingShuRuntime.Targeting
                 {
                     MonsterId = monster.MonsterId,
                     MonsterHeroId = monster.HeroId,
+                    WardenRevealed = monster.WardenRevealed,
+                    Provoked = monster.Provoked,
                     BossTargetPlayerId = monster.BossTargetPlayerId,
                     CurrentNode = monster.CurrentNode,
                     MonsterNodeKnown = true,
@@ -192,8 +215,27 @@ namespace XingShuRuntime.Targeting
                     DefaultRouteKnown = false,
                 };
 
-                int budget = ComputeEffectiveMonsterBudget(baseDiceBudget, monster.ExtraMovePoint, includeMonsterSpeed);
-                var preview = MonsterTargetPreview.Calculate(input, monster.ForwardSteps, budget);
+                IReadOnlyList<int> forwardSteps = monster.ForwardSteps;
+                bool dirInferred = monster.DirectionInferred;
+                if (forwardSteps == null || forwardSteps.Count == 0)
+                {
+                    if (MonsterTargetMath.TurnsFreely(input) &&
+                        graphEdges.TryGetValue(monster.CurrentNode, out var around) && around != null && around.Count > 0)
+                    {
+                        forwardSteps = around;
+                        dirInferred = false;
+                    }
+                    else
+                    {
+                        result.UnknownDirectionMonsterCount++;
+                        continue;
+                    }
+                }
+
+                int budget = fixedBudget != MonsterTargetPreview.MaximumDiceBudget
+                    ? fixedBudget
+                    : ComputeEffectiveMonsterBudget(baseDiceBudget, monster.ExtraMovePoint, includeMonsterSpeed);
+                var preview = MonsterTargetPreview.Calculate(input, forwardSteps, budget);
                 if (!preview.IsValid || preview.AlreadyAttacked || preview.Candidates.Count == 0)
                 {
                     continue;
@@ -216,7 +258,7 @@ namespace XingShuRuntime.Targeting
                     continue;
                 }
 
-                bool confirmed = !monster.DirectionInferred && preview.HasSingleTargetGroup;
+                bool confirmed = !dirInferred && preview.HasSingleTargetGroup;
                 if (confirmed) result.ConfirmedCount++;
                 else result.PossibleCount++;
 
@@ -226,13 +268,15 @@ namespace XingShuRuntime.Targeting
                 }
 
                 string note;
-                if (monster.DirectionInferred)
+                if (dirInferred)
                 {
                     note = "方向推估";
                 }
                 else if (confirmed)
                 {
-                    note = string.IsNullOrEmpty(preview.SpecialAiTag)
+                    if (monster.HeroId == 1008) note = "途经自爆";
+                    else if (monster.HeroId == 1040) note = "途经伤害";
+                    else note = string.IsNullOrEmpty(preview.SpecialAiTag)
                         ? "必追"
                         : ("必追·" + preview.SpecialAiTag);
                 }
@@ -251,7 +295,7 @@ namespace XingShuRuntime.Targeting
                     MonsterName = string.IsNullOrEmpty(monster.Name) ? ("怪物#" + monster.MonsterId) : monster.Name,
                     Distance = hitDist,
                     IsConfirmed = confirmed,
-                    DirectionInferred = monster.DirectionInferred,
+                    DirectionInferred = dirInferred,
                     SpecialAiTag = preview.SpecialAiTag ?? "",
                     Note = note,
                 });

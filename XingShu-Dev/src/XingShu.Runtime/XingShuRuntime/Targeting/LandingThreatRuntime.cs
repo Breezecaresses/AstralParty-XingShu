@@ -71,6 +71,7 @@ namespace XingShuRuntime.Targeting
         };
         private const int BuffIdTaunt = 10011;            // 嘲讽
         private const int BuffIdProblemStudent = 2101001; // 问题学生
+        private const int BuffIdPairMark = 10470101;      // 鸳鸯连理
 
         private const double RecalcInterval = 0.14;
         private const int MaxRenderedTargets = 24;
@@ -699,7 +700,7 @@ namespace XingShuRuntime.Targeting
             bool _fb;
             var branchPriorities = MonsterBranchProfiles.ResolveForLiveBoard(graph, out _sc, out _disp, out _fb);
 
-            // Build live enriched hero roster
+            // Pass 1: Build live enriched hero roster
             var data = battle.PlayerDatas;
             var liveHeroes = new List<CandidatePlayer>(4);
             var monsters = new List<LandingMonsterActor>(8);
@@ -707,88 +708,113 @@ namespace XingShuRuntime.Targeting
             for (int i = 0; i < data.Count; i++)
             {
                 var bpd = data[i];
-                if (bpd?.player == null) continue;
+                if (bpd?.player == null || bpd.characterType != CharacterType.Hero) continue;
 
-                if (bpd.characterType == CharacterType.Hero)
+                bool isAlive = bpd.Property != null && bpd.Property.HP != null && bpd.Property.HP.Value > 0;
+                int nodeId = bpd.CharacterInst?.standLand != null ? bpd.CharacterInst.standLand.Id : bpd.player.NodeId;
+                var cp = new CandidatePlayer(bpd.player.Id, nodeId, 0f, false, bpd.player.Slot, true, isAlive, isAlive && nodeId >= 0);
+
+                var hero = bpd.player.Hero;
+                // BattleLogic updates reactive properties independently of the join snapshot.
+                // A live zero / false must clear stale data, and HP already filters hospitalized players.
+                cp.ReadBattleState(
+                    bpd.Property?.CrimeNum?.property?.Value,
+                    bpd.Property?.NotSelect?.Value,
+                    hero?.CrimeNum ?? 0,
+                    hero?.NotSelect ?? false);
+
+                var buffDict = bpd.buffContainer?._buffDict;
+                if (buffDict != null && buffDict.Count > 0)
                 {
-                    bool isAlive = bpd.Property != null && bpd.Property.HP != null && bpd.Property.HP.Value > 0;
-                    int nodeId = bpd.CharacterInst?.standLand != null ? bpd.CharacterInst.standLand.Id : bpd.player.NodeId;
-                    var cp = new CandidatePlayer(bpd.player.Id, nodeId, 0f, false, bpd.player.Slot, true, isAlive, isAlive && nodeId >= 0);
-
-                    var hero = bpd.player.Hero;
-                    if (hero != null)
+                    foreach (var kv in buffDict)
                     {
-                        cp.CrimeNum = hero.CrimeNum;
-                        if (hero.NotSelect || hero.ReviveRoundNum > 0) cp.IsUntargetable = true;
+                        var buff = kv.Value;
+                        if (buff == null) continue;
+                        int bid = buff.BuffId;
+                        if (bid == BuffIdProblemStudent) cp.IsProblemStudent = true;
+                        if (bid == BuffIdPairMark) cp.IsPairMarked = true;
+                        if (UntargetableBuffIds.Contains(bid)) cp.IsUntargetable = true;
                     }
-                    var buffDict = bpd.buffContainer?._buffDict;
-                    if (buffDict != null && buffDict.Count > 0)
-                    {
-                        foreach (var kv in buffDict)
-                        {
-                            var buff = kv.Value;
-                            if (buff == null) continue;
-                            if (buff.BuffId == BuffIdProblemStudent) cp.IsProblemStudent = true;
-                            if (UntargetableBuffIds.Contains(buff.BuffId)) cp.IsUntargetable = true;
-                        }
-                    }
-                    liveHeroes.Add(cp);
                 }
-                else if (bpd.characterType == CharacterType.Monster)
+                liveHeroes.Add(cp);
+            }
+
+            // Pass 2: Build live monster actors after hero marks are populated (needed for TurnsFreely)
+            for (int i = 0; i < data.Count; i++)
+            {
+                var bpd = data[i];
+                if (bpd?.player == null || bpd.characterType != CharacterType.Monster) continue;
+                if (bpd.player.Hero == null || bpd.Property?.HP == null || bpd.Property.HP.Value <= 0) continue;
+                if (bpd.player.Hero.MonsterType == Hero.Types.MonsterType.PveAllyMonster) continue;
+
+                int mNode = bpd.CharacterInst?.standLand != null ? bpd.CharacterInst.standLand.Id : bpd.player.NodeId;
+                if (mNode < 0 || !graph.ContainsKey(mNode)) continue;
+
+                int heroId = bpd.player.Hero.HeroId;
+                bool wardenRevealed = heroId == MonsterTargetMath.MonsterHeroIdWarden && MonsterCooldownRuntime.IsWardenRevealed(bpd);
+                bool provoked = MonsterTargetRuntime.IsProvoked(bpd);
+
+                bool dirInferred = false;
+                var fwd = MonsterTargetContext.ExtractForwardSteps(bpd, graph);
+                if (fwd == null || fwd.Count == 0)
                 {
-                    if (bpd.player.Hero == null || bpd.Property?.HP == null || bpd.Property.HP.Value <= 0) continue;
-                    if (bpd.player.Hero.MonsterType == Hero.Types.MonsterType.PveAllyMonster) continue;
-
-                    int mNode = bpd.CharacterInst?.standLand != null ? bpd.CharacterInst.standLand.Id : bpd.player.NodeId;
-                    if (mNode < 0 || !graph.ContainsKey(mNode)) continue;
-
-                    bool dirInferred = false;
-                    var fwd = MonsterTargetContext.ExtractForwardSteps(bpd, graph);
-                    if (fwd == null || fwd.Count == 0)
+                    var turnCheck = new TargetPredictionInput
+                    {
+                        MonsterHeroId = heroId,
+                        Players = liveHeroes,
+                    };
+                    if (MonsterTargetMath.TurnsFreely(turnCheck) &&
+                        graph.TryGetValue(mNode, out var around) && around != null && around.Count > 0)
+                    {
+                        fwd = new List<int>(around);
+                    }
+                    else
                     {
                         // Conservative fallback if ground arrows are still animating after spawn/reconnect
                         fwd = TryInferMonsterForwardFallback(bpd, mNode, graph);
                         if (fwd != null && fwd.Count > 0) dirInferred = true;
                     }
+                }
 
-                    List<long> taunts = null;
-                    var mBuffs = bpd.buffContainer?._buffDict;
-                    if (mBuffs != null && mBuffs.Count > 0)
+                List<long> taunts = null;
+                var mBuffs = bpd.buffContainer?._buffDict;
+                if (mBuffs != null && mBuffs.Count > 0)
+                {
+                    foreach (var kv in mBuffs)
                     {
-                        foreach (var kv in mBuffs)
+                        var buff = kv.Value;
+                        if (buff == null || buff.BuffId != BuffIdTaunt || buff.TargetIds == null) continue;
+                        for (int t = 0; t < buff.TargetIds.Count; t++)
                         {
-                            var buff = kv.Value;
-                            if (buff == null || buff.BuffId != BuffIdTaunt || buff.TargetIds == null) continue;
-                            for (int t = 0; t < buff.TargetIds.Count; t++)
+                            if (buff.TargetIds[t] > 0)
                             {
-                                if (buff.TargetIds[t] > 0)
-                                {
-                                    if (taunts == null) taunts = new List<long>();
-                                    taunts.Add(buff.TargetIds[t]);
-                                }
+                                if (taunts == null) taunts = new List<long>();
+                                taunts.Add(buff.TargetIds[t]);
                             }
                         }
                     }
-
-                    int extraMove = 0;
-                    try { extraMove = bpd.Property.ExtraMovePoint; } catch { }
-
-                    long mid = bpd.player.Id;
-                    monsters.Add(new LandingMonsterActor
-                    {
-                        MonsterId = mid,
-                        HeroId = bpd.player.Hero.HeroId,
-                        Name = bpd.player.GetNick(),
-                        CurrentNode = mNode,
-                        BossTargetPlayerId = bpd.player.Hero.BossTargetId,
-                        ForwardSteps = fwd,
-                        DirectionInferred = dirInferred,
-                        TauntTargetIds = taunts,
-                        ExtraMovePoint = extraMove,
-                        HasAttackedThisTurn = _attack.HasAttacked(mid, round),
-                        AttackedOnCurrentFork = _attack.AttackedOnNode(mid, round, mNode),
-                    });
                 }
+
+                int extraMove = 0;
+                try { extraMove = bpd.Property.ExtraMovePoint; } catch { }
+
+                long mid = bpd.player.Id;
+                monsters.Add(new LandingMonsterActor
+                {
+                    MonsterId = mid,
+                    HeroId = heroId,
+                    Name = bpd.player.GetNick(),
+                    CurrentNode = mNode,
+                    BossTargetPlayerId = bpd.player.Hero.BossTargetId,
+                    ForwardSteps = fwd,
+                    DirectionInferred = dirInferred,
+                    TauntTargetIds = taunts,
+                    ExtraMovePoint = extraMove,
+                    HasAttackedThisTurn = _attack.HasAttacked(mid, round),
+                    AttackedOnCurrentFork = _attack.AttackedOnNode(mid, round, mNode),
+                    WardenRevealed = wardenRevealed,
+                    Provoked = provoked,
+                });
             }
 
             _latestResults.Clear();

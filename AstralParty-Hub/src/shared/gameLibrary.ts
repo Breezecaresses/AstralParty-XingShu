@@ -49,6 +49,7 @@ export interface MatchDetail {
   status: 'loading' | 'ready' | 'error'; error: string; message?: string; replayId?: string; version?: string; participants: MatchParticipant[]; observedAt: string;
   statsSource: string; statsError: string; arenaId?: number | null; rounds?: number | null; durationSeconds?: number | null;
   refreshError?: string;
+  refreshErrorCode?: string;
 }
 /** A saved result from an earlier read cannot complete the current refresh. */
 export function matchDetailRefreshComplete(detail: MatchDetail | null, requestId: string) {

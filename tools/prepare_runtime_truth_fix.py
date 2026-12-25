@@ -112,7 +112,8 @@ def main():
         platform = profile['platformId']
         if platform not in (args.platform or ['STEAM_CN', 'TAPTAP', 'BILIBILI', 'WEGAME']):
             continue
-        target = Path(profile['installRoot']) / profile['bundleRelativePath']
+        install_root = profile.get('installRoot')
+        target = (Path(install_root) / profile['bundleRelativePath']) if install_root else Path(profile['bundleRelativePath'])
         folder = OUT / platform
         folder.mkdir(exist_ok=True)
         if args.official_baselines:
@@ -122,6 +123,8 @@ def main():
                 raise RuntimeError(f'{platform}: official baseline differs from selected current baseline')
             backup = baseline_path
         else:
+            if not install_root:
+                raise RuntimeError(f'{platform}: installRoot is not configured; pass --official-baselines <dir>')
             original = target.read_bytes()
             known_installed = any(
                 p['target'] == str(target) and (

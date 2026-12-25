@@ -33,6 +33,7 @@ internal sealed class MonsterStepNote
     internal bool Draw()
     {
         GRoot root = GRoot.inst;
+        if (root == null || root.isDisposed) return false;
         if (_drawn && !PanelParts.Lost(_group, root)) return false;
         _drawn = true;
         if (PanelParts.Lost(_group, root)) Build(root);
@@ -65,11 +66,12 @@ internal sealed class MonsterStepNote
     internal void Place(Camera camera)
     {
         if (!PanelParts.Alive(_group)) return;
+        GRoot root = GRoot.inst;
         Vector3 at = camera == null ? default : camera.WorldToScreenPoint(Tile);
-        bool seen = at.z > .1f;
+        bool seen = at.z > .1f && root != null && !root.isDisposed;
         if (seen)
         {
-            Vector2 local = GRoot.inst.GlobalToLocal(new Vector2(at.x, Screen.height - at.y));
+            Vector2 local = root.GlobalToLocal(new Vector2(at.x, Screen.height - at.y));
             _group.SetXY(PanelGrid.Snap(local.x, _pixel), PanelGrid.Snap(local.y, _pixel));
         }
         PanelParts.Show(_group, seen);

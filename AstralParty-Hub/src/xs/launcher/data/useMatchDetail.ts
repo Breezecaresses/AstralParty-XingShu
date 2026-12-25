@@ -9,14 +9,19 @@ const errorMessage = (e: unknown) => (typeof e === 'object' && e && 'message' in
 
 /** 本机存着的详情不是这一局的。每次读取都先查这一项，再点“重新读取”也还是它。 */
 const MISMATCH = 'DETAIL_MISMATCH';
-/** 后端没有让游戏去读：多半是本机还没有这一局的记录，也可能是游戏刚断开，界面还没更新。 */
 const NOT_FROM_GAME = 'NOT_FROM_GAME';
+const GAME_OFFLINE = 'GAME_DATA_OFFLINE';
+const GAME_ACCOUNT_MISMATCH = 'GAME_DATA_ACCOUNT_MISMATCH';
+const GAME_TIMEOUT = 'GAME_DATA_TIMEOUT';
 /**
  * 插件一次只读一局：上一局还没读完，或者离上一次还不到两秒，会先回绝。
- * 本机已有详情时，后端不给代号，只把插件的原话放进 refreshError。
  */
 const TURNED_AWAY = ['BUSY', 'RATE_LIMITED', '上一场对局详情仍在读取', '请稍后再读取对局详情'];
-const turnedAway = (found: MatchDetail | null) => !!found && (TURNED_AWAY.includes(found.error) || TURNED_AWAY.includes(found.refreshError ?? ''));
+const turnedAway = (found: MatchDetail | null) =>
+  !!found &&
+  (TURNED_AWAY.includes(found.error) ||
+    TURNED_AWAY.includes(found.refreshErrorCode ?? '') ||
+    TURNED_AWAY.includes(found.refreshError ?? ''));
 
 /**
  * 读一局的详细结算：先看本机存没存过，没有就让游戏（或云端）去取，边取边更新。
@@ -53,7 +58,12 @@ export function useMatchDetail(record: PlayedMatch, state: LibraryState, account
     };
     const failed = (e: unknown) => {
       if (cancelled) return;
-      setError(session && (e as { code?: string } | null)?.code === 'INVALID_GAME_DATA' ? NOT_FROM_GAME : errorMessage(e));
+      const code = (e as { code?: string } | null)?.code;
+      if (code === 'GAME_DATA_OFFLINE') setError(GAME_OFFLINE);
+      else if (code === 'GAME_DATA_ACCOUNT_MISMATCH') setError(GAME_ACCOUNT_MISMATCH);
+      else if (code === 'GAME_DATA_TIMEOUT') setError(GAME_TIMEOUT);
+      else if (code === 'GAME_MATCH_NOT_FOUND' || (session && code === 'INVALID_GAME_DATA')) setError(NOT_FROM_GAME);
+      else setError(errorMessage(e));
       setLoading(false);
     };
     const readLocal = async () => {
@@ -155,6 +165,9 @@ export function useMatchDetail(record: PlayedMatch, state: LibraryState, account
 
   const mismatch = error === MISMATCH;
   const refused = error === NOT_FROM_GAME;
+  const offline = error === GAME_OFFLINE;
+  const accountMismatch = error === GAME_ACCOUNT_MISMATCH;
+  const timedOut = error === GAME_TIMEOUT;
   return {
     detail,
     fromCloud,
@@ -162,13 +175,25 @@ export function useMatchDetail(record: PlayedMatch, state: LibraryState, account
       ? zh
         ? '本机保存的详情与这一局对不上。请关闭此窗口，点击“同步游戏数据”后再打开这一局。'
         : 'The details saved here belong to a different match. Close this window, choose “Sync game data”, then open this match again.'
-      : refused
+      : offline
         ? zh
-          ? `未能从游戏读取这一局。请关闭此窗口，点击“同步游戏数据”后再打开这一局${state.isCloud ? '；如果仍然无法读取，请退出游戏，届时会改从云端读取' : ''}。`
-          : `This match could not be read from the game. Close this window, choose “Sync game data”, then open this match again.${state.isCloud ? ' If it still cannot be read, quit the game and it will be read from the cloud instead.' : ''}`
-        : error,
+          ? '游戏已断开或尚未连接星枢。请确认游戏正在大厅中运行，再点“重新读取”。'
+          : 'The game disconnected from XingShu. Make sure it is open in the lobby, then try again.'
+        : accountMismatch
+          ? zh
+            ? '当前游戏里登录的是另一个账号，无法读取这一局。请切换回对应账号后再同步。'
+            : 'A different account is signed in to the game right now. Switch back to this account and sync again.'
+          : timedOut
+            ? zh
+              ? '游戏读取超时，请确认已进入大厅后重试。'
+              : 'The game took too long to answer. Make sure it is in the lobby, then try again.'
+            : refused
+              ? zh
+                ? `未能从游戏读取这一局。请关闭此窗口，点击“同步游戏数据”后再打开这一局${state.isCloud ? '；如果仍然无法读取，请退出游戏，届时会改从云端读取' : ''}。`
+                : `This match could not be read from the game. Close this window, choose “Sync game data”, then open this match again.${state.isCloud ? ' If it still cannot be read, quit the game and it will be read from the cloud instead.' : ''}`
+              : error,
     /** 上面那句已经说了该怎么做，“重新读取”帮不上忙。 */
-    settled: mismatch || refused,
+    settled: mismatch || refused || accountMismatch,
     loading,
     reread: () => setRequest((value) => value + 1),
     canReread: Boolean(session) || state.isCloud,

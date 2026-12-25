@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
-import { Layout } from './layout/Layout';
 import { GameAccountCenter } from '../pages/account/GameAccountCenter';
 import { PersonalStatsPage } from '../pages/workshop-atelier/PersonalStatsPage';
 import { ReplayAnalyzerPage } from '../pages/player/ReplayAnalyzerPage';
@@ -8,17 +7,13 @@ import { isTauriRuntime, routerBasename } from '../shared/runtime';
 import { ModsPage } from '../pages/extensions/ModsPage';
 import { WorkshopCreatorPage } from '../pages/extensions/WorkshopCreatorPage';
 import { PackagesPage } from '../pages/packages/PackagesPage';
-import { SettingsPage } from '../xs/launcher/SettingsPage';
-import { HomePage } from '../xs/launcher/HomePage';
-import { ModsPage as LauncherModsPage } from '../xs/launcher/ModsPage';
-import { ToolsPage as LauncherToolsPage } from '../xs/launcher/IndexPages';
 import { ModrinthAuthorPage } from '../pages/workshop-web/ModrinthAuthorPage';
 import { ModrinthAdminPage } from '../pages/workshop-web/ModrinthAdminPage';
 import { ModrinthProjectDetailPage } from '../pages/workshop-web/ModrinthProjectDetailPage';
 import { ModrinthPluginGuidePage } from '../pages/workshop-web/ModrinthPluginGuidePage';
 import { PlatformAccountPage } from '../pages/account/PlatformAccountPage';
 import { PluginSdkGuidePage } from '../pages/tools/PluginSdkGuidePage';
-import { AtelierBridgePage } from '../pages/workshop-atelier/AtelierWorkshopLayout';
+import { AtelierBridgePage, AtelierWorkshopLayout } from '../pages/workshop-atelier/AtelierWorkshopLayout';
 import { AtelierHomePage } from '../pages/workshop-atelier/AtelierHomePage';
 import { BotGuidePage } from '../pages/workshop-atelier/BotGuidePage';
 import { GameStatsPage } from '../pages/workshop-atelier/GameStatsPage';
@@ -29,7 +24,7 @@ const desktopOnly = (element: ReactNode) =>
 export const router = createBrowserRouter([
   {
     path: '/',
-    element: <Layout />,
+    element: <AtelierWorkshopLayout />,
     children: [
       {
         index: true,
@@ -52,10 +47,10 @@ export const router = createBrowserRouter([
       },
       {
         path: 'dashboard',
-        element: isTauriRuntime() ? <HomePage /> : <AtelierHomePage />,
+        element: <AtelierHomePage />,
       },
-      { path: 'tools', element: desktopOnly(<LauncherToolsPage />) },
-      { path: 'extensions/launcher', element: desktopOnly(<LauncherModsPage />) },
+      { path: 'tools', element: <Navigate to="/extensions/mods" replace /> },
+      { path: 'extensions/launcher', element: <Navigate to="/extensions/mods" replace /> },
       {
         path: 'player/card',
         lazy: async () => {
@@ -260,7 +255,7 @@ export const router = createBrowserRouter([
       },
       {
         path: 'settings',
-        element: isTauriRuntime() ? <SettingsPage /> : <Navigate to="/account?tab=settings" replace />,
+        element: <Navigate to="/account?tab=settings" replace />,
       },
       {
         path: 'atelier',

@@ -87,7 +87,10 @@ export function cloudStage({ isCloud, cloud }: LibraryState, zh: boolean): strin
 export function syncNote(state: LibraryState, zh: boolean, issue?: PluginIssue | null): string {
   const blocked = outOfReach(state, issue);
   if (state.session) return zh ? '游戏已连接，可直接同步。' : 'The game is connected, so you can sync now.';
-  if (state.isCloud) return zh ? '同步时会代你短暂登录此账号，游戏运行时请先退出。' : 'Signs in for you briefly; quit the game first.';
+  if (state.isCloud)
+    return zh
+      ? '同步前会自动检测账号是否在线，在线时将自动跳过避免顶号（隐身在线除外）。'
+      : 'Checks online status first and skips when online (except stealth mode).';
   if (blocked) return pluginBlocks(blocked, syncing, zh);
   return zh ? '启动此账号的游戏并进入大厅后，才能再次同步。' : 'Launch the game for this account and reach the lobby to sync again.';
 }

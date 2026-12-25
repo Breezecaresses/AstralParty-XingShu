@@ -89,7 +89,7 @@ export function GameLookPage() {
         filter:
           mode === 'image'
             ? `${zh ? '图片' : 'Images'} (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp`
-            : `${zh ? '视频或动效包' : 'Videos and animation packs'} (*.mp4;*.webm;*.mov;*.m4v;*.usm;*.bundle)|*.mp4;*.webm;*.mov;*.m4v;*.usm;*.bundle`,
+            : `${zh ? '视频或动效包' : 'Videos and animation packs'} (*.mp4;*.webm;*.mov;*.m4v;*.usm;*.bundle;*.xsvid)|*.mp4;*.webm;*.mov;*.m4v;*.usm;*.bundle;*.xsvid`,
         multi: true,
       });
       if (!paths?.length) return;
@@ -299,8 +299,8 @@ export function GameLookPage() {
           ) : state ? (
             <p className="xs-muted xs-small">
               {zh
-                ? '图片支持 PNG、JPG、WebP、BMP。视频支持 MP4、WebM、MOV，也可使用游戏的 .usm、.bundle 动效包。'
-                : 'Pictures: PNG, JPG, WebP, BMP. Videos: MP4, WebM, MOV, or the game’s own .usm and .bundle animation packs.'}
+                ? '图片支持 PNG、JPG、WebP、BMP。视频支持 MP4、WebM、MOV，也可使用游戏的 .usm、.bundle 与 .xsvid 动效包。'
+                : 'Pictures: PNG, JPG, WebP, BMP. Videos: MP4, WebM, MOV, or .usm, .bundle and .xsvid animation packs.'}
             </p>
           ) : null}
           {state && cfg && state.files.length > 0 && (

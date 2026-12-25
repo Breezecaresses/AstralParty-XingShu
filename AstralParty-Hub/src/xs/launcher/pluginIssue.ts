@@ -143,7 +143,12 @@ export function absentIssue(zh: boolean): PluginIssue {
  */
 export function fileWarnings(warnings: string[], kind: PluginIssueKind | null | undefined): string[] {
   const told = kind === 'files' || kind === 'conflict';
-  return warnings.filter((text) => !text.includes('运行时指纹不同') && !(told && text.includes('同定位冲突插件文件')));
+  return warnings.filter(
+    (text) =>
+      !text.includes('运行时指纹不同') &&
+      !text.includes('与已知版本不一致') &&
+      !(told && text.includes('同定位冲突插件文件')),
+  );
 }
 
 /** “原因，暂时无法做某事。”给开房、网桥这些要靠插件的功能用。文件不认得时说不准，只说“可能”。 */

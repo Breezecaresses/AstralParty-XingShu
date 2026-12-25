@@ -297,6 +297,11 @@ namespace XingShuRuntime.Social
             EvalColorAt(preset, p + 0.42d, out r3, out g3, out b3);
         }
 
+        internal static void EvaluatePresetColorAt(int preset, double t, out byte r, out byte g, out byte b)
+        {
+            EvalColorAt(preset, t, out r, out g, out b);
+        }
+
         private static void EvalColorAt(int preset, double t, out byte r, out byte g, out byte b)
         {
             double u = t - Math.Floor(t);
@@ -565,8 +570,13 @@ namespace XingShuRuntime.Social
                 if (HexColorTokenRegex.IsMatch(part))
                 {
                     if (!part.StartsWith("#", StringComparison.Ordinal)) part = "#" + part;
-                    if (part.Length == 7) list.Add(part.ToUpperInvariant());
-                    else if (part.Length == 9) list.Add(part.ToUpperInvariant());
+                    string upper = part.ToUpperInvariant();
+                    if (upper.Length == 7) list.Add(upper);
+                    else if (upper.Length == 9)
+                    {
+                        // FairyGUI #AARRGGBB -> Unity UGUI #RRGGBBAA
+                        list.Add("#" + upper.Substring(3, 6) + upper.Substring(1, 2));
+                    }
                 }
             }
             return list.ToArray();

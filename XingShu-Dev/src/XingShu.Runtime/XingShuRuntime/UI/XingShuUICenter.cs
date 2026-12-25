@@ -824,6 +824,16 @@ namespace XingShuRuntime.UI
             Instance.SelectTab(10);
         }
 
+        internal static void OpenColorNamePage()
+        {
+            if (Instance == null || !TabAvailable(33)) return;
+            if (!Instance._isOpen)
+            {
+                Instance.SetOpenState(true);
+            }
+            Instance.SelectTab(33);
+        }
+
         internal static void ToggleLobbyBgPage()
         {
             if (Instance == null || !TabAvailable(10)) return;

@@ -77,11 +77,23 @@ internal static class PlayerHeadIconsTests
         foreach (bool rotated in new[] { false, true })
         {
             PlayerHeadIcons.Get(2, out _).nativeTexture = null;
+            int destroyedBefore = UnityEngine.Object.Destroyed;
             var source = new NTexture(new Texture { width = 400, height = 300, Lost = !rotated }) { width = 100, height = 50, rotated = rotated };
             UIPackage.Assets[Urls[2]] = source;
             Check(PlayerHeadIcons.Get(2, out Vector2 share) == source && Near(share.y, .5), "the picture itself, rotated " + rotated);
             Check(RenderTexture.Live == 0 && RenderTexture.active == Screen, "nothing left behind, rotated " + rotated);
+            Check(UnityEngine.Object.Destroyed == destroyedBefore + (rotated ? 0 : 1), "failed copy is destroyed without leaking, rotated " + rotated);
+            Check(!source.nativeTexture.Gone, "source atlas stays intact, rotated " + rotated);
         }
+        PlayerHeadIcons.Get(3, out _).nativeTexture = null;
+        int madeBeforeAlpha = RenderTexture.Made;
+        var splitAlpha = new NTexture(new Texture { width = 400, height = 300 })
+        {
+            width = 100, height = 50, alphaTexture = new Texture { width = 400, height = 300 }
+        };
+        UIPackage.Assets[Urls[3]] = splitAlpha;
+        Check(PlayerHeadIcons.Get(3, out Vector2 alphaShare) == splitAlpha && Near(alphaShare.y, .5), "split-alpha atlas is used as-is");
+        Check(RenderTexture.Made == madeBeforeAlpha, "split-alpha atlas is never blitted");
     }
 }
 
@@ -104,6 +116,7 @@ namespace FairyGUI
     internal sealed class NTexture
     {
         internal Texture nativeTexture;
+        internal Texture alphaTexture;
         internal int width, height;
         internal bool rotated;
         internal Rect uvRect;
@@ -135,7 +148,18 @@ namespace UnityEngine
     internal enum TextureWrapMode { Clamp }
     internal enum FilterMode { Trilinear }
 
-    internal class Texture
+    internal class Object
+    {
+        internal static int Destroyed;
+        internal static void Destroy(Object obj)
+        {
+            if (obj == null) return;
+            Destroyed++;
+            if (obj is Texture t) t.Gone = true;
+        }
+    }
+
+    internal class Texture : Object
     {
         internal int width, height;
         internal bool Lost, Gone;

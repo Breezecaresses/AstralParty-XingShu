@@ -79,7 +79,7 @@ FILES = [
     'XingShu-Dev/tools/CameraZoomTests/CameraZoomTests.cs', 'XingShu-Dev/tools/test_camera_zoom.ps1',
     'docs/records/ROSTER_HAND_GRID_20261102.md',
     'docs/records/RELEASE_20261102.md', 'docs/records/RELEASE_20261112.md', 'docs/records/RELEASE_20261113.md',
-    'XingShu-Dev/tools/HandRosterTests/HandRosterTests.cs', 'XingShu-Dev/tools/test_hand_roster.ps1', 'XingShu-Dev/tools/test_hand_organizer.ps1', 'XingShu-Dev/tools/test_in_game_hud.ps1', 'XingShu-Dev/tools/test_player_panel_layout.ps1', 'XingShu-Dev/tools/test_party_detector.ps1',
+    'XingShu-Dev/tools/HandRosterTests/HandRosterTests.cs', 'XingShu-Dev/tools/test_hand_roster.ps1', 'XingShu-Dev/tools/test_hand_organizer.ps1', 'XingShu-Dev/tools/test_in_game_hud.ps1', 'XingShu-Dev/tools/test_player_panel_layout.ps1', 'XingShu-Dev/tools/test_party_detector.ps1', 'XingShu-Dev/tools/test_color_name.ps1',
     'XingShu-Dev/tools/TestMonsterCooldownRunner.cs', 'XingShu-Dev/tools/test_monster_cooldown.ps1',
     'tools/prepare_android_runtime.py', 'tools/android_runtime_device.py',
     'tools/check_android_runtime.ps1', 'ANDROID_COMPATIBILITY.md',

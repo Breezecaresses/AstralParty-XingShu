@@ -49,6 +49,7 @@ internal static partial class PlayerPanelArt
         internal int Next, Side;
         internal float AskAgain;
         internal NTexture Picture;
+        internal bool Borrowed;
     }
 
     private static readonly Dictionary<string, NTexture> Ready = new Dictionary<string, NTexture>();
@@ -113,7 +114,7 @@ internal static partial class PlayerPanelArt
         // FairyGUI hands out a single white pixel while an atlas is still loading.
         if (source == null || source.disposed || source.nativeTexture == null || source.nativeTexture.width < 32) return null;
         // None of them is stored sideways so far. If that changes, use it as it is.
-        if (source.rotated) return source;
+        if (source.rotated || source.alphaTexture != null) return source;
         float share = Side / (float)Mathf.Max(source.width, source.height);
         try
         {
@@ -168,6 +169,11 @@ internal static partial class PlayerPanelArt
     {
         Take();
         if (request.Picture != null && !request.Picture.disposed && request.Picture.nativeTexture != null) return request.Picture;
+        if (request.Picture != null && request.Borrowed)
+        {
+            if (!request.Picture.disposed) request.Picture.ReleaseRef();
+            request.Borrowed = false;
+        }
         request.Picture = null;
         if (Time.unscaledTime >= request.AskAgain) Ask(request);
         return request.Picture;
@@ -228,12 +234,22 @@ internal static partial class PlayerPanelArt
         {
             if (request.Picture == null && !source.disposed && source.nativeTexture != null)
             {
-                Rect uv = source.uvRect;
-                float w = source.width, h = source.height;
-                // Upright pictures show a person: keep the head.
-                if (h > w) uv = new Rect(uv.x, uv.yMax - uv.height * w / h, uv.width, uv.height * w / h);
-                else if (w > h) uv = new Rect(uv.x + uv.width * (1f - h / w) * .5f, uv.y, uv.width * h / w, uv.height);
-                request.Picture = new NTexture(Copy(source.nativeTexture, uv, request.Side, request.Side));
+                if (source.rotated || source.alphaTexture != null)
+                {
+                    source.AddRef();
+                    request.Picture = source;
+                    request.Borrowed = true;
+                }
+                else
+                {
+                    Rect uv = source.uvRect;
+                    float w = source.width, h = source.height;
+                    // Upright pictures show a person: keep the head.
+                    if (h > w) uv = new Rect(uv.x, uv.yMax - uv.height * w / h, uv.width, uv.height * w / h);
+                    else if (w > h) uv = new Rect(uv.x + uv.width * (1f - h / w) * .5f, uv.y, uv.width * h / w, uv.height);
+                    request.Picture = new NTexture(Copy(source.nativeTexture, uv, request.Side, request.Side));
+                    request.Borrowed = false;
+                }
             }
         }
         catch (Exception ex)
@@ -306,7 +322,11 @@ internal static partial class PlayerPanelArt
         while (Kept.Count > 0) Kept.Dequeue().Value.ReleaseRef();
         foreach (NTexture picture in Ready.Values) if (!picture.disposed) picture.Dispose();
         foreach (Request request in Requests.Values)
-            if (request.Picture != null && !request.Picture.disposed) request.Picture.Dispose();
+            if (request.Picture != null && !request.Picture.disposed)
+            {
+                if (request.Borrowed) request.Picture.ReleaseRef();
+                else request.Picture.Dispose();
+            }
         Ready.Clear();
         Requests.Clear();
         Version++;

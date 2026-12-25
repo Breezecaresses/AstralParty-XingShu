@@ -46,6 +46,9 @@ export interface RoomSnapshot {
   difficulty: number;
   upgradePlan: number;
   timePlan: number;
+  speedType?: number;
+  roomLabel?: number;
+  skipStory?: boolean;
   masterId: number;
   isHost: boolean;
   maxPlayers: number;
@@ -161,6 +164,9 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
             difficulty: Math.max(0, Math.min(3, room.difficulty ?? previous.difficulty)),
             upgradePlan: room.upgradePlan > 0 ? room.upgradePlan : previous.upgradePlan,
             timePlan: room.timePlan > 0 ? room.timePlan : previous.timePlan,
+            speedType: typeof room.speedType === 'number' && room.speedType > 0 ? room.speedType : previous.speedType,
+            roomLabel: typeof room.roomLabel === 'number' && room.roomLabel >= 0 ? room.roomLabel : previous.roomLabel,
+            skipStory: typeof room.skipStory === 'boolean' ? room.skipStory : previous.skipStory,
             roomName: room.name || previous.roomName,
             password: room.roomPwd ?? previous.password,
           }));
@@ -371,7 +377,11 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
     const difficulty = DIFFICULTY_OPTIONS.find((option) => option.id === snapshot.difficulty);
     const upgrade = UPGRADE_PLAN_OPTIONS.find((option) => option.id === snapshot.upgradePlan);
     const time = THINK_TIME_OPTIONS.find((option) => option.id === snapshot.timePlan);
-    const speed = SPEED_OPTIONS.find((option) => option.id === draft.speedType);
+    const speedType = typeof snapshot.speedType === 'number' && snapshot.speedType > 0 ? snapshot.speedType : draft.speedType;
+    const speed = SPEED_OPTIONS.find((option) => option.id === speedType);
+    const roomLabel = typeof snapshot.roomLabel === 'number' && snapshot.roomLabel >= 0 ? snapshot.roomLabel : draft.roomLabel;
+    const roomLabelName = roomMode?.labels.find((option) => option.id === roomLabel)?.label ?? '';
+    const skipStory = typeof snapshot.skipStory === 'boolean' ? snapshot.skipStory : draft.skipStory;
     return {
       roomId: String(snapshot.roomId),
       name: snapshot.name || `房间 #${snapshot.roomId}`,
@@ -383,13 +393,13 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
       difficultyName: roomMap && roomMode?.hasDifficulty && difficulty ? difficulty.label : '',
       timePlan: snapshot.timePlan,
       timePlanName: time ? time.label : '',
-      speedType: draft.speedType,
+      speedType,
       speedName: speed ? speed.label : '',
       upgradePlan: snapshot.upgradePlan,
       upgradeName: roomMap && roomMode?.hasUpgrade && upgrade ? upgrade.label : '',
-      roomLabel: draft.roomLabel,
-      roomLabelName: '',
-      skipStory: draft.skipStory,
+      roomLabel,
+      roomLabelName,
+      skipStory,
       hasPwd: snapshot.hasPwd,
       pwd: snapshot.roomPwd,
       masterId: String(snapshot.masterId),

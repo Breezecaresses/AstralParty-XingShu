@@ -75,11 +75,12 @@ assert.match(errorText(coded('INSTALL_GAME_RUNNING', 'Game is currently running'
 assert.match(errorText(coded('GAME_NOT_FOUND', 'Game installation not found'), true), /重新选择游戏位置/);
 assert.match(errorText(coded('INCOMPATIBLE', '所选渠道的版本需要检查。'), true), /无法安装星枢插件/);
 assert.match(errorText(coded('INCOMPATIBLE', '请从官方渠道启动新版游戏，核对安装位置后重试。'), true), /官方启动器/);
+assert.match(errorText(coded('INCOMPATIBLE', '请先用官方启动器更新并启动一次游戏，再核对安装位置后重试。'), true), /官方启动器/);
 assert.equal(errorText(coded('INCOMPATIBLE', '别的说明'), true), '别的说明');
 assert.equal(errorText(coded('OTHER', '原样显示'), true), '原样显示');
 assert.ok(isCoreConflict(coded('CONFLICT_CONFIRM_REQUIRED', '')) && !isCoreConflict(coded('INCOMPATIBLE', '')));
 // 换掉的是后端写死的原文，后端改了措辞，这里就认不出来了。
-for (const text of ['"所选渠道的版本需要检查。"', '"请从官方渠道启动', '"CONFLICT_CONFIRM_REQUIRED"']) assert.ok(backend.includes(text), `后端没有这句了：${text}`);
+for (const text of ['"所选渠道的版本需要检查。"', '"请先用官方启动器', '"CONFLICT_CONFIRM_REQUIRED"']) assert.ok(backend.includes(text), `后端没有这句了：${text}`);
 const codes = read('../../src-tauri/src/domain/error.rs');
 for (const text of ['"INSTALL_GAME_RUNNING"', '"GAME_NOT_FOUND"']) assert.ok(codes.includes(text), `后端没有这个代号了：${text}`);
 assert.ok(backend.includes('"GAME_MISSING"'), '后端没有这个代号了：GAME_MISSING');
@@ -94,17 +95,21 @@ for (const [code, file, words] of [
   assert.match(errorText(coded(code, 'Failed'), true), words);
 }
 
-// 选游戏位置时的报错：英文开头去掉，认不出版本的换一句，其余照后端的中文。
-assert.ok(codes.includes('Astral Party installation not found: {detail}'), '后端这句英文开头改了，locationError 就去不掉了');
+// 选游戏位置时的报错：兼容旧英文开头与纯中文原文，认不出版本的换一句，其余照后端的中文。
+assert.ok(
+  codes.includes('Self::new("GAME_NOT_FOUND", detail, "GAME")') || codes.includes('Astral Party installation not found: {detail}'),
+  '后端 GAME_NOT_FOUND 构造方式变了，请同步核对 locationError',
+);
 assert.ok(read('../../src-tauri/src/extension_center.rs').includes('唯一确认渠道'), '后端认不出版本时的说法改了');
 assert.equal(locationError('Astral Party installation not found: 请选择 AstralParty.exe 或对应的游戏目录。', true), '请选择 AstralParty.exe 或对应的游戏目录。');
-assert.match(locationError('Astral Party installation not found: 无法从 GameAssembly.dll 唯一确认渠道，请检查游戏完整性和星枢版本。', true), /^星枢无法识别这个文件夹中的游戏版本/);
+assert.equal(locationError('请选择 AstralParty.exe 或对应的游戏目录。', true), '请选择 AstralParty.exe 或对应的游戏目录。');
+assert.match(locationError('无法从 GameAssembly.dll 唯一确认渠道，请检查游戏完整性和星枢版本。', true), /^星枢无法识别这个文件夹中的游戏版本/);
 assert.equal(locationError('', true), '');
 
 // 5. 检查问题页不重复列“星枢插件”那一行已经说过的提醒。
 const inventory = read('../../src-tauri/src/extension_center.rs');
-for (const text of ['运行时指纹不同', '同定位冲突插件文件']) assert.ok(inventory.includes(text), `后端没有这句了：${text}`);
-const warnings = ['当前游戏资源与本版运行时指纹不同；……', '检测到同定位冲突插件文件（a.dll）。……', '别的提醒'];
+for (const text of ['与已知版本不一致', '同定位冲突插件文件']) assert.ok(inventory.includes(text), `后端没有这句了：${text}`);
+const warnings = ['当前游戏资源与本版运行时指纹不同；……', '当前游戏文件未安装星枢插件或与已知版本不一致；请在「模组」页核对安装或更新。', '检测到同定位冲突插件文件（a.dll）。……', '别的提醒'];
 assert.deepEqual(fileWarnings(warnings, null), ['检测到同定位冲突插件文件（a.dll）。……', '别的提醒']);
 assert.deepEqual(fileWarnings(warnings, 'version'), ['检测到同定位冲突插件文件（a.dll）。……', '别的提醒']);
 for (const kind of ['files', 'conflict'] as const) assert.deepEqual(fileWarnings(warnings, kind), ['别的提醒']);

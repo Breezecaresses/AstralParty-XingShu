@@ -29,6 +29,7 @@ import {
   setRememberLogin,
   switchSavedPlatformAccount,
   unbindPlatformGameAccount,
+  updatePlatformCollectionMod,
   updatePlatformProfile,
   uploadPlatformAvatar,
   usePlatformAccount,
@@ -792,9 +793,27 @@ function Saved({ platform, zh }: { platform: Platform; zh: boolean }) {
                         ? '里面还没有模组。在网页上打开模组，点击收藏按钮，可以将它加入这个收藏夹。'
                         : 'Nothing in it yet. Open a mod on the web and use its bookmark button to add it here.'
                       : collection.modIds.map((id) => (
-                          <Link className="xs-btn xs-btn--outline xs-btn--sm" key={id} to={`/mod/${encodeURIComponent(byId.get(id)?.slug || id)}`}>
-                            {byId.get(id)?.name || id}
-                          </Link>
+                          <span key={id} className="xs-chip-row">
+                            <Link className="xs-btn xs-btn--outline xs-btn--sm" to={`/mod/${encodeURIComponent(byId.get(id)?.slug || id)}`}>
+                              {byId.get(id)?.name || id}
+                            </Link>
+                            <button
+                              type="button"
+                              className="xs-btn xs-btn--quiet xs-btn--sm"
+                              aria-disabled={task.busy || undefined}
+                              aria-label={zh ? `从收藏夹移出 ${byId.get(id)?.name || id}` : `Remove ${byId.get(id)?.name || id} from collection`}
+                              onClick={() =>
+                                !task.busy &&
+                                void task.run(
+                                  () => updatePlatformCollectionMod(collection.id, id, 'remove'),
+                                  zh ? '已从收藏夹移出。' : 'Removed from collection.',
+                                  `${collection.id}:${id}`,
+                                )
+                              }
+                            >
+                              {zh ? '移出' : 'Remove'}
+                            </button>
+                          </span>
                         ))}
                   </div>
                 )}

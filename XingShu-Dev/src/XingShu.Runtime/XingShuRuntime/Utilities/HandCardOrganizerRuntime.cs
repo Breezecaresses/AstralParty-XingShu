@@ -1663,7 +1663,7 @@ namespace XingShuRuntime.Utilities
             private static void ShowBadge(UIHandCard_Button_Card card, CardState st)
             {
                 // The shade darkens all of the card.
-                if (st.Badge.Show(card.com_Card, st.StackCount) && st.Shade != null) card.com_Card.AddChild(st.Shade);
+                if (st.Badge.Show(card.com_Card, st.StackCount) && st.Shade != null && !st.Shade.isDisposed) card.com_Card.AddChild(st.Shade);
             }
 
             private static void DropBadge(CardState st)

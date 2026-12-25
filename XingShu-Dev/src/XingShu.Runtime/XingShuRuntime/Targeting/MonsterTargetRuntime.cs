@@ -416,11 +416,12 @@ namespace XingShuRuntime.Targeting
         // Both let everybody pass at first (STRSkill 106111 and 106812): the referee until somebody
         // has challenged it, the guard until it has taken five damage. Its buff is nameless and has
         // an effect of its own. The lost HP tells the same without it.
-        private static bool IsProvoked(BattlePlayerData monster)
+        internal static bool IsProvoked(BattlePlayerData monster)
         {
+            if (monster?.player?.Hero == null) return false;
             int hero = monster.player.Hero.HeroId;
             if (hero == 1061) return HasBuff(monster, BuffIdRefereeJoined, 1);
-            return hero == 1068 && (monster.Property.maxHP - monster.Property.HP.Value >= 5 || HasBuff(monster, BuffIdGuardUnbound));
+            return hero == 1068 && ((monster.Property?.HP != null && monster.Property.maxHP - monster.Property.HP.Value >= 5) || HasBuff(monster, BuffIdGuardUnbound));
         }
 
         private static bool HasBuff(BattlePlayerData monster, int id, int least = int.MinValue)

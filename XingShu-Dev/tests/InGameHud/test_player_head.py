@@ -159,7 +159,8 @@ class PlayerHeadContracts(unittest.TestCase):
         self.assertRegex(ICONS, r"HpIconUrl, [\w.]*AtkIconUrl,\s+[\w.]*DefIconUrl, [\w.]*FallbackMoveIconUrl")
         self.assertIn("enum HeadIcon { Health, Attack, Defense, Move }", MODEL)
         # The atlas belongs to the game, and names stand in until it has loaded.
-        self.assertNotRegex(ICONS, r"Destroy|Dispose|ReleaseRef|Unload")
+        self.assertNotRegex(ICONS, r"Dispose|ReleaseRef|Unload")
+        self.assertEqual(re.findall(r"Object\.Destroy\((\w+)\)", ICONS), ["copy"])
         for name in "血攻防速":
             self.assertIn('"' + name + '"', VIEW)
         self.assertNotIn("RequestGetHeroInfoC2S", HEAD + VIEW + MODEL)

@@ -34,7 +34,7 @@ internal static class PlayerHeadIcons
         try
         {
             // None of them is stored sideways so far. If that changes, use it as it is.
-            Pictures[icon] = source.rotated ? source : new NTexture(Copy(source));
+            Pictures[icon] = source.rotated || source.alphaTexture != null ? source : new NTexture(Copy(source));
         }
         catch (Exception)
         {
@@ -61,12 +61,17 @@ internal static class PlayerHeadIcons
             // The engine makes the smaller levels. Loops over pixels are far too slow
             // in the code of a mod.
             copy.Apply(true);
+            return copy;
+        }
+        catch (Exception)
+        {
+            UnityEngine.Object.Destroy(copy);
+            throw;
         }
         finally
         {
             RenderTexture.active = previous;
             RenderTexture.ReleaseTemporary(target);
         }
-        return copy;
     }
 }

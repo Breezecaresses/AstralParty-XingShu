@@ -46,7 +46,9 @@ $taskRequirements = @(
     @('UI.FightWindow', '_DefenderData'),
     @('Core.Net.RPCMsgManager', '_OnPushRPCMsg'),
     @('Core.Net.RPCMsgManager', '_lockObj'),
-    @('Core.Net.NetManager', '_Reconnecting')
+    @('Core.Net.NetManager', '_Reconnecting'),
+    @('UI.AccountInfoWindow', 'playerCareer'),
+    @('UI.UICom_PlayerInfo', '_playerData')
 )
 foreach ($taskRequirement in $taskRequirements) {
     $taskType = $taskRuntime.MainModule.Types | Where-Object FullName -eq $taskRequirement[0]

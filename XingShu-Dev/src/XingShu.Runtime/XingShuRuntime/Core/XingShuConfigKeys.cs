@@ -391,6 +391,11 @@ internal static class XingShuConfigKeys
 	// 彩色动态名字适配 (XingShuColorName)
 	internal const string ColorNameEnabled = "XINGSHU_COLOR_NAME_ENABLED";
 	internal const bool ColorNameEnabledDefault = true;
+	internal const string ColorNameMode = "XINGSHU_COLOR_NAME_MODE";
+	internal const int ColorNameModeDefault = 0; // 0 = 动态流光, 1 = 自定义炫彩
+	internal const string ColorNameProfileEntry = "XINGSHU_COLOR_NAME_PROFILE_ENTRY";
+	internal const bool ColorNameProfileEntryDefault = true;
+	internal const string ColorNameUidPrefix = "XINGSHU_COLOR_NAME_UID_";
 	internal const string ColorNameScope = "XINGSHU_COLOR_NAME_SCOPE";
 	internal const int ColorNameScopeDefault = 0; // 0 = 仅自己, 1 = 房间与局内全员
 	internal const string ColorNamePreset = "XINGSHU_COLOR_NAME_PRESET";
