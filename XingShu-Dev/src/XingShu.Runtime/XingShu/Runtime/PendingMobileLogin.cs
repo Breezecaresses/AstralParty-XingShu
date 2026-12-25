@@ -41,7 +41,8 @@ namespace XingShu.Runtime
         UnsupportedMode = 6,
         ServerUnavailable = 7,
         WaitingCards = 8,
-        Ready = 9
+        Ready = 9,
+        HubDisconnected = 10
     }
 
     internal static class MobileCloudPollPolicy
@@ -87,8 +88,10 @@ namespace XingShu.Runtime
         {
             switch (state)
             {
+                case CloudHandDiagnosticState.HubDisconnected:
+                    return "未连接星枢桌面启动器，请保持星枢启动器运行并在「游戏账号」页登录";
                 case CloudHandDiagnosticState.Unbound:
-                    return "未绑定星枢账号，请通过助手「启动游戏并同步当前账号」或先绑定 QQ";
+                    return "未登录游戏账号，请在星枢启动器「游戏账号」页登录（或手机端绑定账号）";
                 case CloudHandDiagnosticState.AccountMismatch:
                     return "本局账号与绑定账号不一致";
                 case CloudHandDiagnosticState.Connecting:
@@ -123,6 +126,7 @@ namespace XingShu.Runtime
             if (isLatest) return "暂无\n手牌";
             switch (state)
             {
+                case CloudHandDiagnosticState.HubDisconnected: return "未连\n星枢";
                 case CloudHandDiagnosticState.Unbound: return "未登录\n账号";
                 case CloudHandDiagnosticState.AccountMismatch: return "账号\n不一致";
                 case CloudHandDiagnosticState.Connecting: return "观战\n接入中";
@@ -139,6 +143,8 @@ namespace XingShu.Runtime
         {
             switch (state)
             {
+                case CloudHandDiagnosticState.HubDisconnected:
+                    return "未连星枢";
                 case CloudHandDiagnosticState.Busy:
                     return "满载排队";
                 case CloudHandDiagnosticState.Connecting:
@@ -166,12 +172,14 @@ namespace XingShu.Runtime
             string head = "对方当前有 " + unknownCount + " 张手牌尚未同步";
             switch (state)
             {
+                case CloudHandDiagnosticState.HubDisconnected:
+                    return head + "\n未连接到星枢桌面启动器，请打开星枢启动器并在「游戏账号」页登录游戏账号";
                 case CloudHandDiagnosticState.Busy:
                     return head + "\n云端观战席位当前满载，正在自动排队等待空位";
                 case CloudHandDiagnosticState.Connecting:
                     return head + "\n云端观战正在接入本局，请稍候";
                 case CloudHandDiagnosticState.Unbound:
-                    return head + "\n请先在星枢桌面/手机端登录账号以开启云端手牌";
+                    return head + "\n请先在星枢启动器「游戏账号」页登录游戏账号（非右上角的星枢社区账号）以自动同步队友手牌";
                 case CloudHandDiagnosticState.AccountMismatch:
                     return head + "\n当前游戏账号与星枢登录账号不一致";
                 case CloudHandDiagnosticState.ServerUnavailable:
@@ -187,7 +195,8 @@ namespace XingShu.Runtime
         {
             switch (state)
             {
-                case CloudHandDiagnosticState.Unbound: return "未登录星枢账号";
+                case CloudHandDiagnosticState.HubDisconnected: return "未连接星枢桌面启动器";
+                case CloudHandDiagnosticState.Unbound: return "未在启动器「游戏账号」页登录游戏账号";
                 case CloudHandDiagnosticState.AccountMismatch: return "游戏账号与登录账号不一致";
                 case CloudHandDiagnosticState.Connecting: return "云端观战正在接入当前房间";
                 case CloudHandDiagnosticState.Busy:

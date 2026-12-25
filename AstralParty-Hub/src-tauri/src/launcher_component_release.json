@@ -1,9 +1,9 @@
 {
   "FormatVersion": 1,
-  "Version": "0.3.0",
+  "Version": "0.3.1",
   "HubSha256": "8f4436764029679550c7c0943cb423a2c52033c171056e1a8637511e509b3a77",
-  "RuntimeVersion": "1.0.0-game-ui-r8.89",
-  "HubVersion": "0.3.0",
+  "RuntimeVersion": "1.0.0-game-ui-r8.90",
+  "HubVersion": "0.3.1",
   "ExtensionManagementChannels": [
     "STEAM_CN",
     "STEAM_GLOBAL",
@@ -23,7 +23,7 @@
       "ResourceVersion": "232",
       "BundleRelativePath": "AstralParty_CN_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\3ea3c8796212646fb0c7cfa36f9e0b46\\__data",
       "Payload": "Runtime/STEAM_CN/__data",
-      "PayloadSha256": "3054eb47ea6d27d6b1cee16be198e08b5e74c3e78c5ebd4fd17d6f93718f4c52",
+      "PayloadSha256": "e531c9241308f61858960bd78b18b2def8353aa67aa10867cc958adf57c8c683",
       "VanillaSha256": "06c83b0c5154e5bd07479cac47d2caaef6b7b9fd3f3fe2692e6744c2ea42ed5d",
       "AcceptedHashes": [
         "06c83b0c5154e5bd07479cac47d2caaef6b7b9fd3f3fe2692e6744c2ea42ed5d",
@@ -40,7 +40,8 @@
         "5e863da607e079be483b6e0d3285dc1391fb8c309b59cb1ec2cb95c9a0c0993b",
         "5ef9846e8b337296e7600806cfc9220884755b80ee912dacc8e0f81e2acfa443",
         "03e724fb4b140b0fe5131fb175c701b6f59f072ad8972dcc661c86fc195f365f",
-        "6989d884b9ea30035a3a80529b35eb7a9cd14395329dbe051f3b2156ce054eaf"
+        "6989d884b9ea30035a3a80529b35eb7a9cd14395329dbe051f3b2156ce054eaf",
+        "3054eb47ea6d27d6b1cee16be198e08b5e74c3e78c5ebd4fd17d6f93718f4c52"
       ]
     },
     {
@@ -52,7 +53,7 @@
       "ResourceVersion": "232",
       "BundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\21b6f31350dfdc781d667b51e0893cea\\__data",
       "Payload": "Runtime/TAPTAP/__data",
-      "PayloadSha256": "17adde10c1f2600aff28f062358c284a6ada432ec8f96a3b47eee9f878482a26",
+      "PayloadSha256": "1718cf307de1b6dac3a810f44e1c27fbb52fabfe130f492a863cbbd51b0f62e7",
       "VanillaSha256": "83dfcf1cec9e859e91bff1d00ab0819b741ec83199972b21bd0acb49c6ac800b",
       "AcceptedHashes": [
         "83dfcf1cec9e859e91bff1d00ab0819b741ec83199972b21bd0acb49c6ac800b",
@@ -69,7 +70,8 @@
         "ea344a0d90fd65ae455c17406693cd1fe3d3be99ca88ec4b344526047d18e403",
         "33114d32f10354e0d570b43b2b10e168302843403f4b3256e11eeb982f87cd87",
         "0e489d762796215bd510091f4c359970fd1c5309c8996adce06f890ae652e56d",
-        "cf4ad02732b8c1d328e82c1afb8f75c75be61ae4d56eb10d6ae680a7dc835163"
+        "cf4ad02732b8c1d328e82c1afb8f75c75be61ae4d56eb10d6ae680a7dc835163",
+        "17adde10c1f2600aff28f062358c284a6ada432ec8f96a3b47eee9f878482a26"
       ]
     },
     {
@@ -81,7 +83,7 @@
       "ResourceVersion": "232",
       "BundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\5baaca2a744bc1a1fd14b2d06d9a1b1d\\__data",
       "Payload": "Runtime/BILIBILI/__data",
-      "PayloadSha256": "f6e258ba7363d5d02a27d76293a8e298bb75672c5d3636421832ee4e769c97f0",
+      "PayloadSha256": "7b61b410c2449a145be0bf5936d054b9ad1bac2a60d8be64803cd776f47c437b",
       "VanillaSha256": "9fab9bb89fb2988a484c7ea1c076cbf0481a7502cda166193d77b8d26d93423f",
       "AcceptedHashes": [
         "9fab9bb89fb2988a484c7ea1c076cbf0481a7502cda166193d77b8d26d93423f",
@@ -98,7 +100,8 @@
         "933fb1360ee1536066a33b1d2e97c0c5b3f9a8f6cfdb9c904fa0f6e9ab55e9df",
         "9a99359c8414fce67ebe09190c2de67b511add2db1bb15841a0e097de4cf1d6f",
         "5f361bcd6b9693b559c7a979b2abac301ca2a50022c6cb9231c93ffadf19a9ef",
-        "a9de44d2558d253c0bd623077cf99eb19d022469083ca8b8f7bc4a97799ceed1"
+        "a9de44d2558d253c0bd623077cf99eb19d022469083ca8b8f7bc4a97799ceed1",
+        "f6e258ba7363d5d02a27d76293a8e298bb75672c5d3636421832ee4e769c97f0"
       ]
     },
     {
@@ -110,7 +113,7 @@
       "ResourceVersion": "232",
       "BundleRelativePath": "吉星派对_Data\\com.unity.addressables\\AssetBundles\\57a198703b66364d5420d39c0d251747\\e4f4ba8c9e57bab7169335335050ae86\\__data",
       "Payload": "Runtime/WEGAME/__data",
-      "PayloadSha256": "6aaec574ae854b7a113c7cfdcf461bae0e2c134cadc326fc158b6968ca2df040",
+      "PayloadSha256": "bb61e70266b3cb1cecf282f54b47c6154d49736a16adbda0b88e1d31572c9ea7",
       "VanillaSha256": "1162659ea692d541b04c75bab5e9f20a1b2f610da2e6191417b732518d4e9d2b",
       "AcceptedHashes": [
         "1162659ea692d541b04c75bab5e9f20a1b2f610da2e6191417b732518d4e9d2b",
@@ -127,11 +130,12 @@
         "df59fb0f4ddf178ba0e57d0f2c8595b0d11df4ea35bf2e1d45dbc6c356ec358a",
         "d0089c676a6e015a48ddc5c4edb438972629a7ce28da160518357689537ced78",
         "bb58cd1188852f204af515f907d910a9716f85b6eb1a4d36b2d81caea39be923",
-        "a4bf31d7b1844ee33b6f6792f6d9d4e7c7e4cfcba504af159398124bab87b6f4"
+        "a4bf31d7b1844ee33b6f6792f6d9d4e7c7e4cfcba504af159398124bab87b6f4",
+        "6aaec574ae854b7a113c7cfdcf461bae0e2c134cadc326fc158b6968ca2df040"
       ]
     }
   ],
-  "HubBuildVersion": "0.3.0",
-  "HubBuildSequence": 2026122502,
+  "HubBuildVersion": "0.3.1",
+  "HubBuildSequence": 2026122503,
   "BaseCommit": "4b3933bee5b3dd750a6fa66b1b6ff1a60b27d2a2"
 }

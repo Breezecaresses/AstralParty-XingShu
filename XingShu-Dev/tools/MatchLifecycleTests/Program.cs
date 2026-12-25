@@ -91,6 +91,10 @@ class Program {
             "unbound diagnostic renders short tile label");
         Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.NoObserverInRoom, true, 3, false) == "等待\n观战",
             "bot room without observer renders short tile label");
+        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortUnknownTailCaption(XingShu.Runtime.CloudHandDiagnosticState.HubDisconnected) == "未连星枢",
+            "hub disconnected renders short caption");
+        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.HubDisconnected, false, 3, false) == "未连\n星枢",
+            "hub disconnected renders short tile label");
     }
 }
 namespace Tools { public static class SimpleSingletonProvider<T> where T:new() { public static T inst = new T(); } }

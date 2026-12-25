@@ -1882,7 +1882,7 @@ impl BridgeServer {
             transport_desc, connection_id, generation, game_pid, platform_id, role
         );
 
-        // Send HELLO_ACK with connection_id, generation, and accepted status
+        // Send HELLO_ACK with connection_id, authoritative platform_id, generation, and accepted status
         let ack_payload = HelloAckPayload {
             status: "ACCEPTED".to_string(),
             hub_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -1891,6 +1891,7 @@ impl BridgeServer {
             session_challenge: Some(expected_challenge),
             session_id: Some(connection_id.clone()),
             connection_id: Some(connection_id.clone()),
+            platform_id: Some(platform_id.clone()),
             generation: Some(generation),
             capabilities: Some(vec![
                 "spectator_hand_snapshot".to_string(),
@@ -2339,10 +2340,16 @@ impl BridgeServer {
                         connection_id, effective_player_id, payload.display_name, payload.platform_id, payload.identity_source
                     );
                     if let Some(session) = self.session_manager.get(connection_id) {
-                        if payload.platform_id.as_deref().is_some_and(|p| p != session.platform_id)
+                        let platform_conflicts = payload.platform_id.as_deref().is_some_and(|p| {
+                            !p.is_empty() && !p.eq_ignore_ascii_case("UNKNOWN") && p != session.platform_id
+                        });
+                        if platform_conflicts
                             || payload.game_pid.is_some_and(|p| p != session.pid)
                             || payload.is_self == Some(false) {
-                            warn!("Rejected runtime identity inconsistent with connection {}", connection_id);
+                            warn!(
+                                "Rejected runtime identity inconsistent with connection {} (payload_platform={:?}, session_platform={}, payload_pid={:?}, session_pid={})",
+                                connection_id, payload.platform_id, session.platform_id, payload.game_pid, session.pid
+                            );
                             return;
                         }
                         // STRICT MULTI-SESSION ISOLATION:
@@ -2420,7 +2427,7 @@ impl BridgeServer {
                 if payload.connection_id.is_empty() {
                     payload.connection_id = connection_id.to_string();
                 }
-                if payload.platform_id.is_empty() {
+                if payload.platform_id.is_empty() || payload.platform_id.eq_ignore_ascii_case("UNKNOWN") {
                     payload.platform_id = platform_id.to_string();
                 }
                 if payload.generation.is_none() {
@@ -2706,6 +2713,7 @@ impl BridgeServer {
                     session_challenge: Some(challenge),
                     session_id: Some(session_id),
                     connection_id: Some(conn_id),
+                    platform_id: Some(platform_id),
                     generation: Some(active_gen),
                     capabilities: Some(ALLOWED_CAPABILITIES.iter().map(|&s| s.to_string()).collect()),
                 };
@@ -6049,5 +6057,122 @@ mod tests {
         assert_eq!(rebound, addr);
         assert!(server.is_tcp_started());
         server.stop();
+    }
+
+    #[tokio::test]
+    async fn test_unknown_platform_identity_and_context_normalized_on_verified_bilibili_session() {
+        let server = BridgeServer::new_test();
+        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        server.connection_manager().insert(ActiveConnection::new("conn_bili_relocated", "BILIBILI", 9001, 1, tx));
+        server.session_manager().insert(RuntimeSession::new(
+            "conn_bili_relocated",
+            "BILIBILI",
+            9001,
+            "吉星派对.exe",
+            None,
+            "1.0.0-game-ui-r8.89",
+            1,
+            "UNBOUND",
+        ));
+
+        // 1. Conflicting concrete platform must STILL be rejected.
+        let wrong_ident = BridgeEnvelope::new(message_types::RUNTIME_IDENTITY_UPDATE, serde_json::json!({
+            "platformId": "STEAM_CN",
+            "playerId": 999999,
+            "identitySource": "test"
+        }));
+        server.process_incoming_message_for_connection(
+            &serde_json::to_string(&wrong_ident).unwrap(),
+            "conn_bili_relocated",
+            "BILIBILI",
+            1,
+        ).await;
+        assert_eq!(server.get_runtime_session("conn_bili_relocated").unwrap().live_player_id, None);
+
+        // 2. Legacy/relocated client reporting "UNKNOWN" must be accepted on the OS-verified BILIBILI session.
+        let unknown_ident = BridgeEnvelope::new(message_types::RUNTIME_IDENTITY_UPDATE, serde_json::json!({
+            "platformId": "UNKNOWN",
+            "playerId": 2115497,
+            "identitySource": "live"
+        }));
+        server.process_incoming_message_for_connection(
+            &serde_json::to_string(&unknown_ident).unwrap(),
+            "conn_bili_relocated",
+            "BILIBILI",
+            1,
+        ).await;
+        assert_eq!(server.get_runtime_session("conn_bili_relocated").unwrap().live_player_id, Some(2115497));
+
+        // 3. Match context reporting "UNKNOWN" is normalized to "BILIBILI" and unlocks cloud_hand_target_for.
+        let unknown_ctx = BridgeEnvelope::new(message_types::RUNTIME_MATCH_CONTEXT, serde_json::json!({
+            "platformId": "UNKNOWN",
+            "processId": 9001,
+            "localPlayerId": 2115497,
+            "internalRoomId": 771234,
+            "roomId": 771234,
+            "matchState": "MAIN_IN_MATCH",
+            "matchKind": "PVE",
+            "playerCount": 4,
+            "rosterPlayerIds": [2115497, 100001, 100002, 100003],
+            "inMatch": true,
+            "isPve": true,
+            "sequence": 1,
+            "timestamp": 1735000000000i64
+        }));
+        server.process_incoming_message_for_connection(
+            &serde_json::to_string(&unknown_ctx).unwrap(),
+            "conn_bili_relocated",
+            "BILIBILI",
+            1,
+        ).await;
+
+        let target = server.cloud_hand_target_for(Some(2115497)).expect("verified BILIBILI session must become cloud hand target");
+        assert_eq!(target.platform_id, "BILIBILI");
+        assert_eq!(target.room_id, Some(771234));
+        assert_eq!(target.match_context.as_ref().unwrap().platform_id, "BILIBILI");
+    }
+
+    #[tokio::test]
+    async fn test_match_context_normalizes_unknown_platform_without_manufacturing_identity() {
+        let server = BridgeServer::new_test();
+        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        server.connection_manager().insert(ActiveConnection::new("conn_bili_ctx_only", "BILIBILI", 9002, 1, tx));
+        server.session_manager().insert(RuntimeSession::new(
+            "conn_bili_ctx_only",
+            "BILIBILI",
+            9002,
+            "吉星派对.exe",
+            None,
+            "1.0.0-game-ui-r8.89",
+            1,
+            "UNBOUND",
+        ));
+
+        let ctx_env = BridgeEnvelope::new(message_types::RUNTIME_MATCH_CONTEXT, serde_json::json!({
+            "platformId": "UNKNOWN",
+            "processId": 9002,
+            "localPlayerId": 2115497,
+            "internalRoomId": 775555,
+            "roomId": 775555,
+            "matchState": "MAIN_IN_MATCH",
+            "matchKind": "PVE",
+            "playerCount": 4,
+            "rosterPlayerIds": [2115497, 200001, 200002, 200003],
+            "inMatch": true,
+            "isPve": true,
+            "sequence": 2,
+            "timestamp": 1735000005000i64
+        }));
+        server.process_incoming_message_for_connection(
+            &serde_json::to_string(&ctx_env).unwrap(),
+            "conn_bili_ctx_only",
+            "BILIBILI",
+            1,
+        ).await;
+
+        let session = server.get_runtime_session("conn_bili_ctx_only").unwrap();
+        assert_eq!(session.live_player_id, None, "match context must never manufacture identity");
+        assert_eq!(session.room_id, Some(775555));
+        assert_eq!(session.match_context.as_ref().unwrap().platform_id, "BILIBILI");
     }
 }

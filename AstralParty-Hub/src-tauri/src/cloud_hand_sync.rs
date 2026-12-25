@@ -14,8 +14,10 @@ const LEGACY_OPT_OUT_FILE: &str = "cloud-hands-disabled";
 #[derive(Default)]
 pub(super) struct CloudHandSync {
     task: Option<tokio::task::JoinHandle<()>>,
+    signed_out_notifier: Option<tokio::task::JoinHandle<()>>,
     generation: u64,
     status: &'static str,
+    logged_in_uid: Option<i64>,
 }
 
 fn clear_legacy_opt_out(root: &Path) {
@@ -32,6 +34,7 @@ impl CloudHandSync {
             self.task = Some(tokio::spawn(poll(app, session, self.generation)));
         } else {
             self.status = "signed_out";
+            self.signed_out_notifier = Some(tokio::spawn(notify_signed_out(app, self.generation)));
         }
         Ok(self.status())
     }
@@ -41,6 +44,10 @@ impl CloudHandSync {
         if let Some(task) = self.task.take() {
             task.abort();
         }
+        if let Some(notifier) = self.signed_out_notifier.take() {
+            notifier.abort();
+        }
+        self.logged_in_uid = None;
         self.status = "disabled";
     }
 
@@ -52,6 +59,98 @@ impl CloudHandSync {
     fn status(&self) -> Value {
         json!({"enabled": self.task.as_ref().is_some_and(|t| !t.is_finished()),
                "status": if self.status.is_empty() { "signed_out" } else { self.status }})
+    }
+
+    fn status_with_bridge(&self, bridge: &BridgeServer) -> Value {
+        let enabled = self.task.as_ref().is_some_and(|t| !t.is_finished());
+        let status = if self.status.is_empty() { "signed_out" } else { self.status };
+        let sessions: Vec<RuntimeSession> = bridge
+            .get_runtime_sessions()
+            .into_iter()
+            .filter(|s| {
+                s.connection_state == "CONNECTED"
+                    && matches!(s.platform_id.as_str(), "STEAM_CN" | "TAPTAP" | "BILIBILI" | "WEGAME")
+            })
+            .collect();
+        let connected_games = sessions.len();
+        let identified_games = sessions
+            .iter()
+            .filter(|s| s.live_player_id.is_some_and(|uid| uid > 0))
+            .count();
+        let pve_target = bridge.cloud_hand_target_for(self.logged_in_uid);
+        let in_pve_match = pve_target.is_some();
+
+        let active_session = pve_target.or_else(|| {
+            if let Some(uid) = self.logged_in_uid.filter(|&id| id > 0) {
+                sessions
+                    .iter()
+                    .find(|s| s.live_player_id == Some(uid))
+                    .cloned()
+                    .or_else(|| sessions.first().cloned())
+            } else {
+                sessions.first().cloned()
+            }
+        });
+
+        let account_mismatch = self.logged_in_uid.filter(|&id| id > 0).is_some_and(|uid| {
+            identified_games > 0
+                && !sessions.iter().any(|s| s.live_player_id == Some(uid))
+        });
+
+        let active_game = active_session.map(|s| {
+            json!({
+                "platformId": s.platform_id,
+                "playerId": s.live_player_id.filter(|&id| id > 0),
+                "roomId": s.room_id.filter(|&id| id > 0),
+                "inMatch": s.in_match,
+                "matchState": s.match_context.as_ref().map(|c| c.match_state.as_str()),
+                "matchKind": s.match_context.as_ref().and_then(|c| c.match_kind.as_deref()),
+            })
+        });
+
+        json!({
+            "enabled": enabled,
+            "status": status,
+            "loggedInUid": self.logged_in_uid.filter(|&id| id > 0).map(|id| id.to_string()),
+            "connectedGames": connected_games,
+            "identifiedGames": identified_games,
+            "inPveMatch": in_pve_match,
+            "accountMismatch": account_mismatch,
+            "activeGame": active_game,
+        })
+    }
+}
+
+/// Lightweight local-only watcher while no Game Account is signed in:
+/// notifies any connected PC game entering a PVE match with `CLOUD_HAND_STATUS: "signed_out"`
+/// so the in-game hand monitor tells the player to sign in their Game Account instead of generic "待同步".
+async fn notify_signed_out(app: AppHandle, generation: u64) {
+    let bridge = app.state::<Arc<BridgeServer>>();
+    let account = app.state::<AccountLogin>();
+    let mut last_notified: Option<(String, u64)> = None;
+    loop {
+        {
+            let sync = account.hand_sync.lock().unwrap();
+            if sync.generation != generation || sync.status != "signed_out" {
+                return;
+            }
+        }
+        if !bridge.is_tcp_started() {
+            let _ = bridge.start();
+        }
+        if let Some(target) = bridge.cloud_hand_target_for(None) {
+            if let Some(room_id) = target.room_id.filter(|&id| id > 0) {
+                let key = (target.connection_id.clone(), room_id);
+                if last_notified.as_ref() != Some(&key) {
+                    if bridge.send_cloud_hand_status(&target, None, room_id, "signed_out", None, None) {
+                        last_notified = Some(key);
+                    }
+                }
+            }
+        } else {
+            last_notified = None;
+        }
+        tokio::time::sleep(Duration::from_millis(2500)).await;
     }
 }
 
@@ -66,8 +165,11 @@ pub(crate) async fn restore_on_startup(app: AppHandle) -> HubResult<()> {
 }
 
 #[tauri::command]
-pub fn cloud_hand_sync_status(state: State<'_, AccountLogin>) -> Value {
-    state.hand_sync.lock().unwrap().status()
+pub fn cloud_hand_sync_status(
+    state: State<'_, AccountLogin>,
+    bridge: State<'_, Arc<BridgeServer>>,
+) -> Value {
+    state.hand_sync.lock().unwrap().status_with_bridge(&bridge)
 }
 
 #[tauri::command]
@@ -119,6 +221,10 @@ async fn poll(app: AppHandle, session: Session, generation: u64) {
                         .filter(|&id| id > 0);
                     if logged_in_uid.is_some() {
                         startup_me_failures = 0;
+                        let mut sync = account.hand_sync.lock().unwrap();
+                        if sync.generation == generation {
+                            sync.logged_in_uid = logged_in_uid;
+                        }
                     } else {
                         startup_me_failures = startup_me_failures.saturating_add(1);
                     }
@@ -444,5 +550,59 @@ mod tests {
         assert!(forward_ready_hands(&server, Some(101), &response));
         let forwarded = rx.try_recv().expect("expected forwarded mirror frame");
         assert!(forwarded.contains("\"spectatorSessionEpoch\":11"));
+    }
+
+    #[test]
+    fn status_with_bridge_reports_live_game_identity_and_mismatch() {
+        let server = BridgeServer::new_test();
+        let mut sync = CloudHandSync::default();
+        sync.status = "waiting_match";
+        sync.logged_in_uid = Some(2115497);
+
+        // 1. No connected game yet
+        let empty = sync.status_with_bridge(&server);
+        assert_eq!(empty["connectedGames"], 0);
+        assert_eq!(empty["identifiedGames"], 0);
+        assert_eq!(empty["inPveMatch"], false);
+        assert_eq!(empty["accountMismatch"], false);
+        assert_eq!(empty["loggedInUid"], "2115497");
+
+        // 2. Relocated Bilibili client connected, before lobby identity arrives
+        let unid = RuntimeSession::new("bili_1", "BILIBILI", 4200, "吉星派对.exe", None, "1.0.0-game-ui-r8.89", 1, "UNBOUND");
+        server.session_manager().insert(unid);
+        let awaiting = sync.status_with_bridge(&server);
+        assert_eq!(awaiting["connectedGames"], 1);
+        assert_eq!(awaiting["identifiedGames"], 0);
+        assert_eq!(awaiting["accountMismatch"], false);
+        assert_eq!(awaiting["activeGame"]["platformId"], "BILIBILI");
+
+        // 3. Another UID is signed into the running game -> mismatch flagged
+        server.session_manager().update_player_id("bili_1", 999999);
+        let mismatch = sync.status_with_bridge(&server);
+        assert_eq!(mismatch["identifiedGames"], 1);
+        assert_eq!(mismatch["accountMismatch"], true);
+        assert_eq!(mismatch["activeGame"]["playerId"], 999999);
+
+        // 4. Matching UID enters a PVE match -> mismatch clears and inPveMatch becomes true
+        server.session_manager().update_player_id("bili_1", 2115497);
+        server.session_manager().update_match_context_struct("bili_1", RuntimeMatchContext {
+            connection_id: "bili_1".into(),
+            platform_id: "BILIBILI".into(),
+            process_id: 4200,
+            local_player_id: Some(2115497),
+            internal_room_id: Some(888123),
+            room_id: 888123,
+            in_match: true,
+            match_state: "MAIN_IN_MATCH".into(),
+            match_kind: Some("PVE".into()),
+            roster_player_ids: vec![2115497, 300001, 300002, 300003],
+            sequence: 3,
+            ..Default::default()
+        });
+        let matched = sync.status_with_bridge(&server);
+        assert_eq!(matched["accountMismatch"], false);
+        assert_eq!(matched["inPveMatch"], true);
+        assert_eq!(matched["activeGame"]["roomId"], 888123);
+        assert_eq!(matched["activeGame"]["matchKind"], "PVE");
     }
 }

@@ -357,6 +357,13 @@ public sealed class HandCardRoster : MonoBehaviour
         CloudHandDiagnosticState state = HandTruthSource.GetActiveCloudHandStatus(HandSessionLifecycle.ActiveRoomId(), out watching, out total);
 #if XINGSHU_ANDROID_PREVIEW
         if (state == CloudHandDiagnosticState.None) state = AndroidCloudHands.CurrentHandDiagnostic;
+#else
+        if (state == CloudHandDiagnosticState.None
+            && !SpectatorStateStore.IsInSpectatorSession()
+            && !XingShu.Bridge.XingShuBridgeClient.Instance.IsHandshakeComplete)
+        {
+            state = CloudHandDiagnosticState.HubDisconnected;
+        }
 #endif
         return state;
     }

@@ -10,7 +10,7 @@ import { useLaunch } from '../launchController';
 import { usePluginGate } from '../launchNotes';
 import { modalLayer, useModalKeys } from '../modal';
 import { platformText } from '../tools/spectator/words';
-import { channelText, useCloudLogin, type CloudLogin } from './useCloudLogin';
+import { channelText, useCloudLogin, type CloudHandState, type CloudLogin } from './useCloudLogin';
 import { readGamePath, saveGamePath, useLocalRoles } from './useLocalRoles';
 import { BlankRows, ConfirmButton, Field, InlineForm, ItemRow, NoteLine, TaskButton, initialOf, useReturnFocus } from './parts';
 import './account.css';
@@ -355,6 +355,58 @@ function StartActions({ cloud, preferred, doing, onAsk, onCancel, zh }: { cloud:
   );
 }
 
+function describeHandSyncNote(hands: CloudHandState, loggedUid: string, needsPlugin: boolean, zh: boolean): string {
+  const active = hands.activeGame ?? null;
+  const plat = active?.platformId ? platformText(active.platformId, zh) : '';
+  const activeUid = active?.playerId ? String(active.playerId) : '';
+  if (hands.status === 'forwarded') {
+    return zh
+      ? `正在同步队友手牌${plat ? `（${plat}` : ''}${activeUid ? `${plat ? ' · ' : '（'}UID ${activeUid}` : ''}${plat || activeUid ? '）' : ''}。`
+      : `Syncing teammate hands now${plat ? ` (${plat}` : ''}${activeUid ? `${plat ? ' · ' : ' ('}UID ${activeUid}` : ''}${plat || activeUid ? ')' : ''}.`;
+  }
+  if (hands.status === 'busy') {
+    return zh
+      ? '已检测到合作对局，云端观战席位满载排队中，空出后将自动同步队友手牌。'
+      : 'Co-op match detected. The cloud spectator pool is full and will sync automatically once a slot opens.';
+  }
+  if (hands.status === 'waiting_snapshot') {
+    return zh
+      ? '已检测到合作对局，正在连接云端观战并等待队友手牌刷新…'
+      : 'Co-op match detected. Connecting cloud spectator and waiting for teammate hands…';
+  }
+  if (hands.status === 'identity_mismatch' || hands.accountMismatch) {
+    return zh
+      ? `当前运行的游戏账号${activeUid ? `（UID ${activeUid}）` : ''}与这里登录的游戏账号（UID ${loggedUid}）不一致，请退出并切换为同一账号登录。`
+      : `The running game${activeUid ? ` (UID ${activeUid})` : ''} does not match the signed-in account (UID ${loggedUid}). Sign out and sign in with the same account.`;
+  }
+  if (hands.status === 'unavailable') {
+    return zh
+      ? '云端手牌服务暂时连接波动，正在自动重试。'
+      : 'Cloud hand sync is temporarily unreachable and will retry automatically.';
+  }
+  if (!hands.enabled) {
+    return zh ? '当前已关闭。' : 'Currently off.';
+  }
+  if (needsPlugin) {
+    return zh
+      ? '已开启，在游戏中安装星枢插件后才会生效。进入允许观战的合作对局后，队友的手牌会自动同步。'
+      : 'On once the XingShu plugin is installed in the game. Teammates’ hands sync automatically in co-op matches that allow spectating.';
+  }
+  if ((hands.connectedGames ?? 0) > 0 && (hands.identifiedGames ?? 0) === 0) {
+    return zh
+      ? `已检测到运行中的${plat ? ` ${plat} ` : ''}游戏，正在等待进入大厅识别账号（如已在局内仍未识别，请更新星枢核心或重启游戏）。`
+      : `Detected a running${plat ? ` ${plat}` : ''} game, waiting to recognise its account in the lobby (if already in a match, update the XingShu core or restart the game).`;
+  }
+  if ((hands.connectedGames ?? 0) > 0) {
+    return zh
+      ? `已连接${plat ? ` ${plat} ` : ''}游戏${activeUid ? `（UID ${activeUid}）` : ''}。进入允许观战的合作对局后，队友的手牌会自动同步。`
+      : `Connected to${plat ? ` ${plat}` : ''} game${activeUid ? ` (UID ${activeUid})` : ''}. Teammates’ hands sync automatically in spectatable co-op matches.`;
+  }
+  return zh
+    ? '已开启（当前未检测到连接星枢的游戏）。保持星枢运行，进入允许观战的合作对局后，队友的手牌会自动同步。'
+    : 'On (no connected game detected yet). Keep XingShu running and enter a spectatable co-op match to sync teammates’ hands.';
+}
+
 function SignIn({ cloud, preferred, note, qqProblem, onAsk, zh }: { cloud: CloudLogin; preferred: string | null; note: ReactNode; qqProblem: string; onAsk: (spot: Spot) => void; zh: boolean }) {
   const { account, channels } = cloud;
   const needsPlugin = useNeedsPlugin();
@@ -409,23 +461,7 @@ function SignIn({ cloud, preferred, note, qqProblem, onAsk, zh }: { cloud: Cloud
             </ItemRow>
             <SettingRow
               title={zh ? '队友手牌同步' : 'Teammate hand sync'}
-              note={
-                cloud.cloudHands.status === 'forwarded'
-                  ? zh
-                    ? '正在同步队友的手牌。'
-                    : 'Teammates’ hands are syncing right now.'
-                  : cloud.cloudHands.enabled
-                    ? needsPlugin
-                      ? zh
-                        ? '已开启，在游戏中安装星枢插件后才会生效。进入允许观战的合作对局后，队友的手牌会自动同步。'
-                        : 'On, but it needs the XingShu plugin in the game. In a co-op match that allows spectating, teammates’ hands sync automatically.'
-                      : zh
-                        ? '已开启。进入允许观战的合作对局后，队友的手牌会自动同步。'
-                        : 'On. In a co-op match that allows spectating, teammates’ hands sync automatically.'
-                    : zh
-                      ? '当前已关闭。'
-                      : 'Currently off.'
-              }
+              note={describeHandSyncNote(cloud.cloudHands, account.uid, needsPlugin, zh)}
             />
           </>
         )}

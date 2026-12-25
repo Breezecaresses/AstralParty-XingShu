@@ -249,8 +249,10 @@ impl SessionManager {
     ) -> Option<RuntimeSession> {
         let mut map = self.sessions.write().unwrap();
         if let Some(session) = map.get_mut(connection_id) {
+            let platform_unknown = ctx.platform_id.is_empty()
+                || ctx.platform_id.eq_ignore_ascii_case("UNKNOWN");
             if (!ctx.connection_id.is_empty() && ctx.connection_id != session.connection_id)
-                || (!ctx.platform_id.is_empty() && ctx.platform_id != session.platform_id)
+                || (!platform_unknown && ctx.platform_id != session.platform_id)
                 || (ctx.process_id != 0 && ctx.process_id != session.pid)
                 || matches!((ctx.local_player_id, session.live_player_id), (Some(a), Some(b)) if a != b)
                 || ctx.generation.is_some_and(|g| g != session.generation)
@@ -261,7 +263,7 @@ impl SessionManager {
             if ctx.connection_id.is_empty() {
                 ctx.connection_id = session.connection_id.clone();
             }
-            if ctx.platform_id.is_empty() {
+            if platform_unknown {
                 ctx.platform_id = session.platform_id.clone();
             }
             if ctx.process_id == 0 {

@@ -386,9 +386,17 @@ namespace XingShu.Truth
             {
                 return "等待观战端完整手牌数据";
             }
+            if (!XingShu.Bridge.XingShuBridgeClient.Instance.IsHandshakeComplete)
+            {
+                return XingShu.Runtime.MobileCloudPollPolicy.DescribePendingHandTag(
+                    XingShu.Runtime.CloudHandDiagnosticState.HubDisconnected,
+                    AllTeammatesBotInActiveRoom(),
+                    0,
+                    0);
+            }
             return AllTeammatesBotInActiveRoom()
                 ? "人机房未开观战/无QQ Bot接入"
-                : "等待观战端/QQ Bot接入房间";
+                : "等待启动器/云端观战接入房间";
 #endif
         }
 

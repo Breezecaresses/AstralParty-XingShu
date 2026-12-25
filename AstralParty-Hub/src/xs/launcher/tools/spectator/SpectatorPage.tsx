@@ -323,6 +323,33 @@ export function SpectatorPage() {
               ) : (
                 followLine
               )}
+              <p className="xs-note xs-look-note">
+                {zh ? (
+                  <>
+                    只想在合作局内自动看队友手牌、不想双开小号？无需在本页配置，直接前往
+                    <Link className="xs-look-note-link" to="/player/accounts">
+                      游戏账号
+                    </Link>
+                    登录游戏账号并启用
+                    <Link className="xs-look-note-link" to="/extensions/mods/xingshu.launcher.hand-monitor">
+                      手牌监视
+                    </Link>
+                    即可自动云端同步。
+                  </>
+                ) : (
+                  <>
+                    Just want teammates’ hands in co-op without running an alt? Sign in on{' '}
+                    <Link className="xs-look-note-link" to="/player/accounts">
+                      Game accounts
+                    </Link>{' '}
+                    and enable{' '}
+                    <Link className="xs-look-note-link" to="/extensions/mods/xingshu.launcher.hand-monitor">
+                      Hand Monitor
+                    </Link>{' '}
+                    for automatic cloud sync.
+                  </>
+                )}
+              </p>
               {issueNote}
               {step && <div className="xs-look-actions">{step}</div>}
               {altActionFirst && launchResult}

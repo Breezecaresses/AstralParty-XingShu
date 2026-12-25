@@ -159,6 +159,8 @@ pub struct HelloAckPayload {
     pub session_id: Option<String>,
     #[serde(default, alias = "connection_id", skip_serializing_if = "Option::is_none")]
     pub connection_id: Option<String>,
+    #[serde(default, alias = "platform_id", skip_serializing_if = "Option::is_none")]
+    pub platform_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generation: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

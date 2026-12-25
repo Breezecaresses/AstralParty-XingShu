@@ -128,6 +128,7 @@ namespace XingShu.Bridge
         public event Action OnHandshakeComplete;
 
         private static string _runtimePlatform = "UNKNOWN";
+        private static string _runtimeDataPath;
         private static string _runtimeGameVersion;
         private readonly Queue<BridgeEnvelope> _mainThreadMessages = new Queue<BridgeEnvelope>();
 
@@ -138,9 +139,11 @@ namespace XingShu.Bridge
             try { processName = RuntimeProcessIdentity.CurrentName; } catch { }
             string packageId = null;
             try { packageId = Application.identifier; } catch { }
+            _runtimeDataPath = null;
+            try { _runtimeDataPath = Application.dataPath; } catch { }
             _runtimePlatform = Application.platform == RuntimePlatform.Android
                 ? ClassifyAndroidPlatform(!string.IsNullOrEmpty(packageId) ? packageId : processName)
-                : ClassifyPlatform(processName, Application.dataPath);
+                : ClassifyPlatformFromInstall(processName, _runtimeDataPath);
             _runtimeGameVersion = Application.version;
         }
 
@@ -169,6 +172,115 @@ namespace XingShu.Bridge
             if (value.IndexOf("AstralParty_INT", StringComparison.OrdinalIgnoreCase) >= 0) return "STEAM_GLOBAL";
             if (value.IndexOf("AstralParty_CN", StringComparison.OrdinalIgnoreCase) >= 0) return "STEAM_CN";
             return "UNKNOWN";
+        }
+
+        /// <summary>
+        /// Identifies the PC channel even when Bilibili / TapTap / WeGame share 吉星派对.exe
+        /// in a relocated folder whose path does not contain the channel name.
+        /// Primary check: unique per-channel Addressables bundleRelativePath (< 0.1 ms, zero hashing).
+        /// Secondary check: path/process substring classification.
+        /// </summary>
+        public static string ClassifyPlatformFromInstall(string processName, string dataPath)
+        {
+            string byBundle = TryClassifyPlatformByBundlePath(dataPath);
+            if (!string.IsNullOrEmpty(byBundle))
+            {
+                return byBundle;
+            }
+            return ClassifyPlatform(processName, dataPath);
+        }
+
+        internal static string TryClassifyPlatformByBundlePath(string dataPath)
+        {
+            if (string.IsNullOrEmpty(dataPath)) return null;
+            try
+            {
+                DirectoryInfo parent = Directory.GetParent(dataPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (parent == null || !parent.Exists) return null;
+                string gameRoot = parent.FullName;
+
+                var profiles = XingShu.Platform.PlatformProfile.GetDefaultProfiles();
+                if (profiles == null || profiles.Count == 0) return null;
+
+                string matched = null;
+                for (int i = 0; i < profiles.Count; i++)
+                {
+                    var p = profiles[i];
+                    if (p == null || string.IsNullOrEmpty(p.platformId) || string.IsNullOrEmpty(p.bundleRelativePath))
+                    {
+                        continue;
+                    }
+                    string candidate = Path.Combine(gameRoot, p.bundleRelativePath);
+                    if (File.Exists(candidate))
+                    {
+                        if (matched != null && !string.Equals(matched, p.platformId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return null; // Ambiguous install layout; fall back safely
+                        }
+                        matched = p.platformId;
+                    }
+                }
+                return matched;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+#if !XINGSHU_ANDROID_PREVIEW
+        private static void TryResolveUnknownPlatformFromGameAssemblyHash()
+        {
+            if (!string.Equals(_runtimePlatform, "UNKNOWN", StringComparison.OrdinalIgnoreCase)) return;
+            if (string.IsNullOrEmpty(_runtimeDataPath)) return;
+            try
+            {
+                DirectoryInfo parent = Directory.GetParent(_runtimeDataPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (parent == null || !parent.Exists) return;
+                string assemblyPath = Path.Combine(parent.FullName, "GameAssembly.dll");
+                if (!File.Exists(assemblyPath)) return;
+
+                string hexHash;
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                using (var fs = new FileStream(assemblyPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    byte[] hash = sha.ComputeHash(fs);
+                    var sb = new StringBuilder(hash.Length * 2);
+                    for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("X2"));
+                    hexHash = sb.ToString();
+                }
+
+                var profiles = XingShu.Platform.PlatformProfile.GetDefaultProfiles();
+                if (profiles == null) return;
+                string matched = null;
+                for (int i = 0; i < profiles.Count; i++)
+                {
+                    var p = profiles[i];
+                    if (p == null || string.IsNullOrEmpty(p.platformId) || string.IsNullOrEmpty(p.gameRuntimeDllSha256)) continue;
+                    if (string.Equals(p.gameRuntimeDllSha256, hexHash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (matched != null && !string.Equals(matched, p.platformId, StringComparison.OrdinalIgnoreCase)) return;
+                        matched = p.platformId;
+                    }
+                }
+                if (!string.IsNullOrEmpty(matched))
+                {
+                    _runtimePlatform = matched;
+                    Log("[XingShuBridgeClient] 通过 GameAssembly.dll 校验识别运行渠道: " + matched);
+                }
+            }
+            catch { }
+        }
+#endif
+
+        internal static bool IsKnownDesktopPlatform(string platform)
+        {
+            if (string.IsNullOrEmpty(platform)) return false;
+            return string.Equals(platform, "STEAM_CN", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(platform, "STEAM_GLOBAL", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(platform, "TAPTAP", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(platform, "BILIBILI", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(platform, "WEGAME", StringComparison.OrdinalIgnoreCase);
         }
 
         public static string DetectPlatform()
@@ -371,6 +483,9 @@ namespace XingShu.Bridge
 
         private void RunSession()
         {
+#if !XINGSHU_ANDROID_PREVIEW
+            TryResolveUnknownPlatformFromGameAssemblyHash();
+#endif
             // 1. 发送 HELLO 握手信令并直接写入传输
             SendHello();
 
@@ -530,6 +645,14 @@ namespace XingShu.Bridge
             _isConnected = false;
             _isHandshakeComplete = false;
             lock (_mainThreadMessages) { _mainThreadMessages.Clear(); }
+#if !XINGSHU_ANDROID_PREVIEW
+            try
+            {
+                XingShu.Truth.HandTruthSource.ClearCloudHandStatus();
+                XingShuRuntime.Utilities.HandCardDisplayManager.OverlayRenderDirty = true;
+            }
+            catch { }
+#endif
 
             try
             {
@@ -669,13 +792,25 @@ namespace XingShu.Bridge
 
                     _isHandshakeComplete = true;
 
-                    // 提取可能存在的 generation
-                    if (env.payload is Dictionary<string, object> ackDict && ackDict.TryGetValue("generation", out var genObj) && genObj != null)
+                    // 提取可能存在的 generation 与 Hub 校验后的权威 platformId
+                    if (env.payload is Dictionary<string, object> ackDict)
                     {
-                        try { _currentSessionGeneration = Convert.ToInt64(genObj); } catch { }
+                        if (ackDict.TryGetValue("generation", out var genObj) && genObj != null)
+                        {
+                            try { _currentSessionGeneration = Convert.ToInt64(genObj); } catch { }
+                        }
+                        if (ackDict.TryGetValue("platformId", out var platObj) && platObj != null)
+                        {
+                            string verifiedPlat = Convert.ToString(platObj);
+                            if (IsKnownDesktopPlatform(verifiedPlat) && !string.Equals(_runtimePlatform, verifiedPlat, StringComparison.OrdinalIgnoreCase))
+                            {
+                                Log(string.Format("[XingShuBridgeClient] 采用 Hub 校验的权威渠道标识: '{0}' -> '{1}'", _runtimePlatform, verifiedPlat));
+                                _runtimePlatform = verifiedPlat.ToUpperInvariant();
+                            }
+                        }
                     }
 
-                    Log(string.Format("[XingShuBridgeClient] 收到 Hub HELLO_ACK 确认 (状态=ACCEPTED, 协议版本=0.1, generation={0})! 网桥握手成功，通讯就绪.", _currentSessionGeneration));
+                    Log(string.Format("[XingShuBridgeClient] 收到 Hub HELLO_ACK 确认 (状态=ACCEPTED, 协议版本=0.1, generation={0}, platform={1})! 网桥握手成功，通讯就绪.", _currentSessionGeneration, _runtimePlatform));
 
                     try
                     {

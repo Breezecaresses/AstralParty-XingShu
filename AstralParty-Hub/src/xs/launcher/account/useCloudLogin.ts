@@ -24,7 +24,24 @@ export type CloudNotice = { text: string; tone: 'info' | 'ok' | 'error' };
 
 type Preference = { hasToken: boolean; rememberLogin: boolean; sessionId: string; expired?: boolean };
 type LoginState = { status: string; account?: CloudAccount; message?: string } & Partial<Preference>;
-type CloudHandState = { enabled: boolean; status: string };
+export type CloudHandGameState = {
+  platformId: string;
+  playerId?: number | null;
+  roomId?: number | null;
+  inMatch?: boolean;
+  matchState?: string | null;
+  matchKind?: string | null;
+};
+export type CloudHandState = {
+  enabled: boolean;
+  status: string;
+  loggedInUid?: string | null;
+  connectedGames?: number;
+  identifiedGames?: number;
+  inPveMatch?: boolean;
+  accountMismatch?: boolean;
+  activeGame?: CloudHandGameState | null;
+};
 
 const channelKey = (channel: Pick<CloudChannel, 'platform' | 'appId'>) => `${channel.platform}:${channel.appId}`;
 
@@ -171,6 +188,15 @@ export function useCloudLogin(zh: boolean, preferredPlatform: string | null) {
     // 只在进页面时读一次；refresh 随语言变化重建，不应触发重读。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [desktop, invalidate, readPreference]);
+
+  // 实时刷新游戏连接与队友手牌同步状态，避免玩家在进大厅或开局后仍看到旧提示。
+  useEffect(() => {
+    if (!desktop || !loaded) return;
+    const timer = window.setInterval(() => {
+      void refreshCloudHands();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [desktop, loaded, refreshCloudHands]);
 
   useEffect(() => {
     if (!attemptId) return;

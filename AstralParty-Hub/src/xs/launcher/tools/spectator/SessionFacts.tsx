@@ -115,7 +115,17 @@ export function SessionFacts({
             {mainOn ? (
               <>
                 <Who side="main" session={mainSession} zh={zh} />
-                {inMatch ? (zh ? '，正在对局中。' : ', in a match.') : zh ? '，在大厅。' : ', in the lobby.'}
+                {match === null
+                  ? zh
+                    ? '，正在等待游戏回报当前场景。'
+                    : ', waiting for game state.'
+                  : inMatch
+                    ? zh
+                      ? '，正在对局中。'
+                      : ', in a match.'
+                    : zh
+                      ? '，在大厅。'
+                      : ', in the lobby.'}
               </>
             ) : (
               absent(mainRecorded)

@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
 import { formatModBytes } from '../../shared/workshopClient';
+import { normalizeModuleSlug } from '../../pages/launcher/launcherModMeta';
 import { ConfirmButton } from './account/parts';
 import { counted } from './counted';
 import { ModGlyph } from './Glyph';
+import { HandMonitorLinkNote } from './HandMonitorLinkNote';
 import { useLaunch } from './launchController';
 import { categoryNames, channelNames, modGroups, shortBrief } from './modCopy';
 import { ModName, ModSwitch, useModsHold, useModState, WorkButton } from './ModRows';
@@ -148,6 +150,7 @@ export function ModCard({ item, onFlip }: DetailProps) {
         )}
         {short !== item.brief && <p className="xs-mcard-short">{short}</p>}
         <p className="xs-mcard-full">{item.brief}</p>
+        {normalizeModuleSlug(item.id) === 'hand-monitor' && <HandMonitorLinkNote zh={zh} compact />}
         {item.hasInGameSettings && (
           <p className="xs-mcard-hint">
             {zh ? `如需调整设置：进入游戏后点击悬浮球，在功能中心找到“${item.name}”。` : `To adjust it: open the floating ball in game and find “${item.name}”.`}

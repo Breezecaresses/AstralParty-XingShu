@@ -7,6 +7,7 @@ import { areModVersionsEquivalent } from '../../shared/workshopUpdate';
 import { normalizeModuleSlug } from '../../pages/launcher/launcherModMeta';
 import { Halves } from './controls';
 import { ModGlyph } from './Glyph';
+import { HandMonitorLinkNote } from './HandMonitorLinkNote';
 import { useLaunch } from './launchController';
 import { ModsNotices, useNoticeScope } from './ModActions';
 import { categoryNames, channelNames, INSPIRED_BY, modGroups } from './modCopy';
@@ -547,6 +548,7 @@ function ModPageBody({ modId }: { modId: string }) {
           {item?.adaptation && !checking && (
             <p className="xs-mcard-alert">{zh ? `需重新适配：${item.adaptation}` : `Needs re-adapting: ${item.adaptation}`}</p>
           )}
+          {normalizeModuleSlug(detail.id) === 'hand-monitor' && !checking && <HandMonitorLinkNote zh={zh} />}
           {item?.viaPlugin && launch.waitsForPlugin && !checking && !noGame && (
             <p className="xs-mcard-alert">
               {launch.pluginIssue

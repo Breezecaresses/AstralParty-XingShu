@@ -86,6 +86,7 @@ namespace XingShuRuntime.UI
         private bool _lastObservedSpectatorMode;
         private HandTruthSourceMode _lastObservedTruthMode = HandTruthSourceMode.None;
         private string _lastObservedResponse = "";
+        private string _lastObservedBridgeSummary = "";
         private int _lastObservedPlayersCount = -1;
         private string _lastObservedHandsSignature = "";
 
@@ -628,6 +629,12 @@ namespace XingShuRuntime.UI
 
         private void OnManualSyncClicked()
         {
+            try
+            {
+                XingShu.Runtime.XingShuRuntimeHost.Instance?.CheckAndEmitIdentityUpdate(force: true);
+                XingShu.Runtime.XingShuRuntimeHost.Instance?.EvaluateAndPublishMatchContext(force: true);
+            }
+            catch { }
             if (XingShu.Spectator.SpectatorStateStore.IsInSpectatorSession())
             {
                 HandCardDisplayManager.MarkOverlayDirty("ManualSyncGUI");
@@ -795,12 +802,22 @@ namespace XingShuRuntime.UI
             }
 
             // 4. 同步状态指示与同步按钮状态
+#if !XINGSHU_ANDROID_PREVIEW
+            bool hubLinked = XingShu.Bridge.XingShuBridgeClient.Instance.IsHandshakeComplete;
+            string hubPlat = XingShu.Bridge.XingShuBridgeClient.DetectPlatform();
+            long hubUid = XingShu.Runtime.XingShuRuntimeHost.CurrentLocalPlayerId;
+            var curCloudDiag = HandTruthSource.GetActiveCloudHandStatus(HandSessionLifecycle.ActiveRoomId(), out int curPoolW, out int curPoolT);
+            string curBridgeSummary = string.Concat(hubLinked ? "1" : "0", "|", hubPlat, "|", hubUid, "|", (int)curCloudDiag, "|", curPoolW, "/", curPoolT);
+#else
+            string curBridgeSummary = "";
+#endif
             if (_lastObservedNeedFetch != curNeedFetch ||
                 _lastObservedActiveDisplay != curActiveDisplay ||
                 _lastObservedPveMode != curPveMode ||
                 _lastObservedSpectatorMode != curSpectatorMode ||
                 _lastObservedTruthMode != curTruthMode ||
                 _lastObservedResponse != curResponse ||
+                _lastObservedBridgeSummary != curBridgeSummary ||
                 _lastObservedEnabled != curEnabled)
             {
                 _lastObservedNeedFetch = curNeedFetch;
@@ -809,6 +826,7 @@ namespace XingShuRuntime.UI
                 _lastObservedSpectatorMode = curSpectatorMode;
                 _lastObservedTruthMode = curTruthMode;
                 _lastObservedResponse = curResponse;
+                _lastObservedBridgeSummary = curBridgeSummary;
 
                 if (_syncStatusText != null)
                 {
@@ -836,7 +854,14 @@ namespace XingShuRuntime.UI
                     {
                         envTag = "<color=#64748b>⏸ 未在支持局内</color>";
                     }
+#if !XINGSHU_ANDROID_PREVIEW
+                    string hubTag = hubLinked
+                        ? $"<color=#10b981>🟢 已连启动器 ({hubPlat}{(hubUid > 0 ? " · UID " + hubUid : "")})</color>"
+                        : "<color=#f59e0b>🔴 未连桌面启动器</color>";
+                    _syncStatusText.text = $"[{overlayTag}]  [{hubTag}]  [挂件: {displayTag}]  [{envTag}]";
+#else
                     _syncStatusText.text = $"[显示: {overlayTag}]  [待拉取: {fetchTag}]  [挂件: {displayTag}]  [环境: {envTag}]";
+#endif
                 }
 
                 if (_serverResponseText != null)
@@ -851,6 +876,18 @@ namespace XingShuRuntime.UI
                         var (rId, epoch, seq) = XingShu.Spectator.SpectatorStateStore.GetSessionInfo();
                         _serverResponseText.text = $"<b>观战状态仓:</b> RoomId={rId}, Epoch={epoch}, Seq={seq}, 玩家数={XingShu.Spectator.SpectatorStateStore.RoomPlayers}";
                     }
+#if !XINGSHU_ANDROID_PREVIEW
+                    else if (!hubLinked)
+                    {
+                        _serverResponseText.text = "<b>启动器联动:</b> 未连接到星枢桌面启动器。请保持星枢 Hub 运行并在「游戏账号」页登录游戏账号以同步队友手牌。";
+                    }
+                    else if (curCloudDiag != XingShu.Runtime.CloudHandDiagnosticState.None)
+                    {
+                        string diagText = XingShu.Runtime.MobileCloudPollPolicy.DescribeStatusForUi(
+                            curCloudDiag, HandTruthSource.AllTeammatesBotInActiveRoom(), curPoolW, curPoolT);
+                        _serverResponseText.text = $"<b>启动器云端手牌:</b> {diagText}";
+                    }
+#endif
                     else if (curTruthMode == HandTruthSourceMode.LOCAL_PVE_AUTHORITATIVE)
                     {
                         _serverResponseText.text = $"<b>本地PVE真相源:</b> {snap?.GetSourceDescription()}, 玩家数={snap?.TotalPlayers}";
