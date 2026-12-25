@@ -29,8 +29,7 @@ internal sealed class DefensePointHint : MonoBehaviour
     private float _scale = XingShuConfigKeys.DefenseHintScaleDefault;
     private float _nextTick;
     private GComponent _panel;
-    private GGraph _background;
-    private GGraph _accentBar;
+    private PanelCanvas _panelPlate;
     private GTextField _headline;
     private GTextField _body;
 
@@ -393,7 +392,7 @@ internal sealed class DefensePointHint : MonoBehaviour
         int bodySize = Mathf.RoundToInt((mobile ? 22 : 19) * _scale);
 
         if (_panel == null || _panel.isDisposed || _panel.parent != window ||
-            _background == null || _accentBar == null ||
+            _panelPlate == null || _panelPlate.Graph.isDisposed ||
             _headline == null || _headline.isDisposed ||
             _body == null || _body.isDisposed)
         {
@@ -401,10 +400,7 @@ internal sealed class DefensePointHint : MonoBehaviour
             // Use the full-screen native fight window, not the animated defender
             // nameplate: that parent moves this text under the native top banner.
             _panel = new GComponent { name = "XINGSHU_DefensePointHintPanel", touchable = false, opaque = false };
-            _background = new GGraph { touchable = false };
-            _panel.AddChild(_background);
-            _accentBar = new GGraph { touchable = false };
-            _panel.AddChild(_accentBar);
+            _panelPlate = new PanelCanvas(_panel);
 
             _headline = new GTextField
             {
@@ -413,8 +409,6 @@ internal sealed class DefensePointHint : MonoBehaviour
                 autoSize = AutoSizeType.Height,
                 align = AlignType.Left,
                 UBBEnabled = true,
-                stroke = 1.4f,
-                strokeColor = new Color(0f, 0f, 0f, 0.92f)
             };
             _panel.AddChild(_headline);
 
@@ -425,67 +419,63 @@ internal sealed class DefensePointHint : MonoBehaviour
                 autoSize = AutoSizeType.Height,
                 align = AlignType.Left,
                 UBBEnabled = true,
-                stroke = 1.0f,
-                strokeColor = new Color(0f, 0f, 0f, 0.90f)
             };
             _panel.AddChild(_body);
             window.AddChild(_panel);
         }
 
-        Color accentColor;
-        Color headColor;
+        int accentRgb;
+        int headRgb;
+        bool urgentDieCut = false;
         switch (plan.Tone)
         {
             case DefenseVerdictTone.Safe:
-                accentColor = new Color(0.28f, 0.88f, 0.48f, 0.95f);
-                headColor = new Color(0.45f, 0.97f, 0.62f, 1f);
+                accentRgb = ComicChrome.Mint;
+                headRgb = ComicChrome.Up;
                 break;
             case DefenseVerdictTone.DangerDodge:
-                accentColor = new Color(1.0f, 0.34f, 0.40f, 0.98f);
-                headColor = new Color(1.0f, 0.50f, 0.46f, 1f);
+                accentRgb = ComicChrome.Crimson;
+                headRgb = 0xFF7B73;
+                urgentDieCut = true;
                 break;
             default:
-                accentColor = new Color(1.0f, 0.78f, 0.28f, 0.95f);
-                headColor = new Color(1.0f, 0.86f, 0.42f, 1f);
+                accentRgb = ComicChrome.Lit;
+                headRgb = ComicChrome.Lit;
                 break;
         }
 
+        ComicChrome.ApplyLabelStyle(_headline, headSize, headRgb, bold: true, stroke: 1.6f);
         var headFmt = _headline.textFormat;
-        if (headFmt.size != headSize || !headFmt.bold || headFmt.color != headColor)
-        {
-            headFmt.size = headSize;
-            headFmt.bold = true;
-            headFmt.lineSpacing = 4;
-            headFmt.color = headColor;
-            _headline.textFormat = headFmt;
-        }
+        headFmt.lineSpacing = 4;
+        _headline.textFormat = headFmt;
 
+        ComicChrome.ApplyLabelStyle(_body, bodySize, ComicChrome.Text, bold: false, stroke: 1.2f);
         var bodyFmt = _body.textFormat;
-        if (bodyFmt.size != bodySize)
-        {
-            bodyFmt.size = bodySize;
-            bodyFmt.lineSpacing = 5;
-            bodyFmt.color = new Color(0.94f, 0.96f, 1.0f, 1f);
-            _body.textFormat = bodyFmt;
-        }
+        bodyFmt.lineSpacing = 5;
+        _body.textFormat = bodyFmt;
 
         float width = Mathf.Clamp(440f * _scale, 300f, Mathf.Min(560f, window.width * 0.31f));
-        float textWidth = width - 34f;
+        float textWidth = width - 38f;
 
         _headline.SetSize(textWidth, _headline.height);
-        _headline.SetXY(20f, 12f);
+        _headline.SetXY(22f, 13f);
         if (_headline.text != plan.Headline) _headline.text = plan.Headline;
 
         string bodyText = plan.CardActionLine + "\n" + plan.SummaryLine + "\n" + plan.DiceAndDodgeLine;
         _body.SetSize(textWidth, _body.height);
-        _body.SetXY(20f, 12f + _headline.height + 6f);
+        _body.SetXY(22f, 13f + _headline.height + 6f);
         if (_body.text != bodyText) _body.text = bodyText;
 
-        float height = 12f + _headline.height + 6f + _body.height + 14f;
+        float height = 13f + _headline.height + 6f + _body.height + 15f;
         _panel.SetSize(width, height);
-        _background.DrawRoundRect(width, height, new Color(0.05f, 0.065f, 0.095f, 0.90f), new float[] { 12f, 12f, 12f, 12f });
-        _accentBar.SetXY(0f, 8f);
-        _accentBar.DrawRoundRect(6f, Mathf.Max(20f, height - 16f), accentColor, new float[] { 4f, 4f, 4f, 4f });
+        ComicChrome.PaintPlate(_panelPlate, 0f, 0f, width, height,
+            faceRgb: ComicChrome.Plate,
+            corner: 12f,
+            rim: 2.8f,
+            dieCut: true,
+            halftone: true,
+            accentRgb: accentRgb,
+            accentLeftW: urgentDieCut ? 6f : 5f);
 
         // Left arena margin requested by the player; stay off the fighters,
         // native top banner, and the right-side action buttons on both platforms.
@@ -498,8 +488,7 @@ internal sealed class DefensePointHint : MonoBehaviour
     {
         if (_panel != null && !_panel.isDisposed) _panel.Dispose();
         _panel = null;
-        _background = null;
-        _accentBar = null;
+        _panelPlate = null;
         _headline = null;
         _body = null;
     }

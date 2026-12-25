@@ -712,6 +712,10 @@ namespace XingShuRuntime.UI
                 UpdateFileCardHeight(150f + listHeight);
             }
             UpdateFileRowHighlights(bg.CurrentIndex);
+            if (XingShuGlassSkin.IsActive)
+            {
+                XingShuGlassSkin.RestylePageForGlass(_root);
+            }
         }
 
         private void UpdateFileCardHeight(float totalHeight)

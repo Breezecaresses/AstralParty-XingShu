@@ -16,7 +16,7 @@
   {"id":"event-spawn-preview","name":"事件刷怪预警","description":"独立标注未来 2 回合内地图事件刷怪点位（下回合红橙、2回合后琥珀），支持自定义顶部胶囊与横幅位置；卸载后彻底移除","types":["EventMonsterSpawnRuntime"]},
   {"id":"megath-damage","name":"角色伤害理解","description":"对照《吉星派对焚决 v1.3》核验：整合梅加斯轰炸、米米补货星币与治愈衰减预测，以及美工刀/箭袋飞镖/标靶/星光全角色叠加伤害计算","types":["MegathSkillDamageHint"]},
   {"id":"skill-choice-showcase","name":"技能选牌透视","description":"队友发动艾玛「可能性」三选一、芬妮「潜能激发」事件二选一或奖励选牌时，居中弹出游戏原生卡框实时透视并高亮选定项","types":["SkillChoiceShowcaseModule"]},
-  {"id":"party-detector","name":"组队开黑查询","description":"在房间、选人和对局里标出谁和谁是一起组队的，同一组用同一种颜色：“组队”来自游戏数据，“可能组队”根据近期同场战绩推测，“同星社”只表示在同一个星社","types":["PartyDetectorRuntime"]},
+  {"id":"party-detector","name":"组队开黑查询","description":"在房间、选人和对局里标出谁和谁是一起组队的（组队/可能组队/同星社，同色为同组），同时识别同房玩家是否使用星枢（星枢在线/星枢用户）或检测到协议特征的其他模组/插件启动器","types":["PartyDetectorRuntime"]},
   {"id":"credit-guard","name":"信誉分与车队","description":"房间与局内实时显示星枢社区信誉分与拔线率，支持点赞、个人拉黑、高信誉密码开房、真实时钟保活与自动跟房","types":["CreditGuardRuntime"]},
   {"id":"player-combat-hud","name":"角色状态头顶显示","description":"在棋盘角色头顶和左侧玩家栏显示技能冷却、攻防与移速，头顶还显示血量；支持调整大小和位置","types":["PlayerCombatStatusHud"]},
   {"id":"player-star-buffs","name":"角色Buff显示","description":"在左侧玩家栏显示每位玩家的 Buff 图标，并标出美工刀、肾上腺素等关键筹码；可以选择显示哪些，也可以调整大小和位置","types":["PlayerStarBuffHud"]},

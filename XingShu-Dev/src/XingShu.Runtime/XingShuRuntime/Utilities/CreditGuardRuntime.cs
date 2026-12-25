@@ -221,7 +221,7 @@ namespace XingShuRuntime.Utilities
         {
             public GComponent HostCard;
             public GComponent Root;
-            public GGraph PillBg;
+            public PanelCanvas PillPlate;
             public GTextField PillText;
             public GGraph BorderTop;
             public GGraph BorderBottom;
@@ -231,8 +231,16 @@ namespace XingShuRuntime.Utilities
         }
         private readonly List<CardBadgeVisual> _cardBadges = new List<CardBadgeVisual>(8);
         private GComponent _roomWarnBanner;
-        private GGraph _roomWarnBg;
+        private PanelCanvas _roomWarnPlate;
         private GTextField _roomWarnText;
+
+        // Native FairyGUI fallback room strip (replaces legacy unscaled IMGUI box)
+        private GComponent _fallbackStripRoot;
+        private PanelCanvas _fallbackStripPlate;
+        private GTextField _fallbackStripTitle;
+        private GTextField _fallbackStripBody;
+        private GComponent _fallbackStripCloseBtn;
+        private string _lastFallbackStripSig = string.Empty;
 
         // Built-in one-click PKCE browser login (/auth/device + /auth/device/poll)
         private bool _deviceLoginPending;
@@ -262,12 +270,6 @@ namespace XingShuRuntime.Utilities
         internal static readonly string[] FleetDifficultyNames = { "普通", "困难", "噩梦", "疯狂" };
         private int _fleetMapId = 82017;
         private int _fleetDifficulty = 2;
-
-        private GUIStyle _hudTitleStyle;
-        private GUIStyle _hudRowStyle;
-        private GUIStyle _hudWarnStyle;
-        private GUIStyle _hudCloseBtnStyle;
-        private bool _guiInitFailed;
 
         internal bool IsEnabled
         {
@@ -774,7 +776,7 @@ namespace XingShuRuntime.Utilities
 
             if (!_enabled)
             {
-                if (_cardBadges.Count > 0 || _roomWarnBanner != null)
+                if (_cardBadges.Count > 0 || _roomWarnBanner != null || _fallbackStripRoot != null)
                 {
                     DisposeCardOverlays();
                 }
@@ -1727,6 +1729,7 @@ namespace XingShuRuntime.Utilities
                     {
                         RenderRoomWaitCardOverlays(waitUi);
                         _cardOverlayActive = true;
+                        SyncFallbackRoomStrip();
                         return;
                     }
                 }
@@ -1739,11 +1742,13 @@ namespace XingShuRuntime.Utilities
                     {
                         RenderHeroSelectCardOverlays(heroUi);
                         _cardOverlayActive = true;
+                        SyncFallbackRoomStrip();
                         return;
                     }
                 }
 
                 DisposeCardOverlays();
+                SyncFallbackRoomStrip();
             }
             catch { }
         }
@@ -1854,27 +1859,20 @@ namespace XingShuRuntime.Utilities
                 var borderBottom = new GGraph { touchable = false };
                 var borderLeft = new GGraph { touchable = false };
                 var borderRight = new GGraph { touchable = false };
-                var pillBg = new GGraph { touchable = false };
+                root.AddChild(borderTop);
+                root.AddChild(borderBottom);
+                root.AddChild(borderLeft);
+                root.AddChild(borderRight);
+
+                var pillPlate = new PanelCanvas(root);
                 var pillText = new GTextField
                 {
                     name = "CreditLabel",
                     touchable = false,
                     autoSize = AutoSizeType.Both,
                     align = AlignType.Left,
-                    stroke = 1f,
-                    strokeColor = new Color(0f, 0f, 0f, 0.92f)
                 };
-                TextFormat fmt = pillText.textFormat;
-                fmt.size = Application.isMobilePlatform ? 22 : (isHeroCard ? 16 : 18);
-                fmt.bold = true;
-                fmt.color = Color.white;
-                pillText.textFormat = fmt;
-
-                root.AddChild(borderTop);
-                root.AddChild(borderBottom);
-                root.AddChild(borderLeft);
-                root.AddChild(borderRight);
-                root.AddChild(pillBg);
+                ComicChrome.ApplyLabelStyle(pillText, Application.isMobilePlatform ? 22 : (isHeroCard ? 16 : 18), ComicChrome.Text, bold: true, stroke: 1.4f);
                 root.AddChild(pillText);
                 card.AddChild(root);
 
@@ -1882,7 +1880,7 @@ namespace XingShuRuntime.Utilities
                 {
                     HostCard = card,
                     Root = root,
-                    PillBg = pillBg,
+                    PillPlate = pillPlate,
                     PillText = pillText,
                     BorderTop = borderTop,
                     BorderBottom = borderBottom,
@@ -1908,41 +1906,50 @@ namespace XingShuRuntime.Utilities
             vis.IsRisky = risky;
 
             string labelText;
-            Color pillColor;
-            Color textColor;
+            int pillFaceRgb;
+            int pillRingRgb;
+            int textRgb;
+            bool pillDieCut = false;
             if (p == null)
             {
                 labelText = !string.IsNullOrEmpty(_lastProfileError) ? "★ 星枢信誉 重试中…" : "★ 星枢信誉 查询中…";
-                pillColor = new Color(0.08f, 0.11f, 0.17f, 0.84f);
-                textColor = new Color(0.82f, 0.90f, 0.98f, 1f);
+                pillFaceRgb = ComicChrome.Plate;
+                pillRingRgb = ComicChrome.Sky;
+                textRgb = ComicChrome.Soft;
             }
             else if (risky)
             {
                 string prefix = p.BlacklistedByMe ? "⚠ 黑名单警告" : (p.FleetBanned ? "⚠ 车队受限" : "⚠ 低信誉警告");
                 labelText = string.Format(CultureInfo.InvariantCulture, "{0} · {1}分 · 拔线{2:F0}%", prefix, p.Score, p.GiveUpRate);
-                pillColor = new Color(0.68f, 0.06f, 0.12f, 0.95f);
-                textColor = new Color(1.0f, 0.94f, 0.72f, 1f);
+                pillFaceRgb = ComicChrome.Crimson;
+                pillRingRgb = -1;
+                textRgb = ComicChrome.AmberSoft;
+                pillDieCut = true;
             }
             else if (p.Score >= 90)
             {
                 string tier = p.Observing ? "观察期" : p.TierLabel;
                 labelText = string.Format(CultureInfo.InvariantCulture, "★ 信誉 {0} · {1} | 拔线{2:F0}%", p.Score, tier, p.GiveUpRate);
-                pillColor = new Color(0.05f, 0.24f, 0.18f, 0.88f);
-                textColor = new Color(0.56f, 0.98f, 0.76f, 1f);
+                pillFaceRgb = ComicChrome.MintDeep;
+                pillRingRgb = ComicChrome.Mint;
+                textRgb = ComicChrome.MintSoft;
             }
             else if (p.Score >= 80)
             {
                 labelText = string.Format(CultureInfo.InvariantCulture, "★ 信誉 {0} · {1} | 拔线{2:F0}%", p.Score, p.TierLabel, p.GiveUpRate);
-                pillColor = new Color(0.06f, 0.18f, 0.28f, 0.88f);
-                textColor = new Color(0.62f, 0.90f, 1.0f, 1f);
+                pillFaceRgb = ComicChrome.SkyDeep;
+                pillRingRgb = ComicChrome.Sky;
+                textRgb = ComicChrome.SkySoft;
             }
             else
             {
                 labelText = string.Format(CultureInfo.InvariantCulture, "★ 信誉 {0} · {1} | 拔线{2:F0}%", p.Score, p.TierLabel, p.GiveUpRate);
-                pillColor = new Color(0.38f, 0.22f, 0.04f, 0.92f);
-                textColor = new Color(1.0f, 0.84f, 0.45f, 1f);
+                pillFaceRgb = ComicChrome.AmberDeep;
+                pillRingRgb = ComicChrome.Amber;
+                textRgb = ComicChrome.AmberSoft;
             }
 
+            Color textColor = PanelParts.Color(textRgb);
             TextFormat curFmt = vis.PillText.textFormat;
             if (curFmt.color != textColor)
             {
@@ -1954,19 +1961,19 @@ namespace XingShuRuntime.Utilities
                 vis.PillText.text = labelText;
             }
 
-            float padX = 12f;
-            float padY = 4f;
-            float pillW = Mathf.Clamp(vis.PillText.width + padX * 2f, 140f, Mathf.Max(140f, cw - 20f));
-            float pillH = Mathf.Max(26f, vis.PillText.height + padY * 2f);
+            float padX = 14f;
+            float padY = 5f;
+            float pillW = Mathf.Clamp(vis.PillText.width + padX * 2f, 146f, Mathf.Max(146f, cw - 20f));
+            float pillH = Mathf.Max(28f, vis.PillText.height + padY * 2f);
             float pillX = isHeroCard
                 ? Mathf.Max(8f, (cw - pillW) * 0.5f)
                 : Mathf.Clamp(cw * 0.28f, 130f, Mathf.Max(130f, cw - pillW - 142f));
             float pillY = isHeroCard ? 8f : 6f;
 
-            vis.PillBg.SetSize(pillW, pillH);
-            vis.PillBg.SetXY(pillX, pillY);
-            vis.PillBg.DrawRoundRect(pillW, pillH, pillColor, new float[] { 8f, 8f, 8f, 8f });
-            vis.PillText.SetXY(pillX + padX, pillY + padY);
+            ComicChrome.PaintPlate(vis.PillPlate, pillX, pillY, pillW, pillH,
+                faceRgb: pillFaceRgb, corner: 9f, rim: pillDieCut ? 2.6f : 2.3f,
+                dieCut: pillDieCut, halftone: true, innerRingRgb: pillRingRgb, innerRingW: 1.6f);
+            vis.PillText.SetXY(pillX + padX, pillY + (pillH - vis.PillText.height) * 0.5f);
 
             vis.BorderTop.visible = risky;
             vis.BorderBottom.visible = risky;
@@ -2023,22 +2030,15 @@ namespace XingShuRuntime.Utilities
                 if (old != null && !old.isDisposed) old.Dispose();
 
                 _roomWarnBanner = new GComponent { name = RoomWarnBannerName, touchable = false, opaque = false };
-                _roomWarnBg = new GGraph { touchable = false };
+                _roomWarnPlate = new PanelCanvas(_roomWarnBanner);
                 _roomWarnText = new GTextField
                 {
                     name = "WarnText",
                     touchable = false,
                     autoSize = AutoSizeType.Both,
                     align = AlignType.Center,
-                    stroke = 1f,
-                    strokeColor = new Color(0f, 0f, 0f, 0.92f)
                 };
-                TextFormat wf = _roomWarnText.textFormat;
-                wf.size = Application.isMobilePlatform ? 24 : 20;
-                wf.bold = true;
-                wf.color = new Color(1.0f, 0.96f, 0.78f, 1f);
-                _roomWarnText.textFormat = wf;
-                _roomWarnBanner.AddChild(_roomWarnBg);
+                ComicChrome.ApplyLabelStyle(_roomWarnText, Application.isMobilePlatform ? 24 : 20, ComicChrome.AmberSoft, bold: true, stroke: 1.5f);
                 _roomWarnBanner.AddChild(_roomWarnText);
                 panelUi.AddChild(_roomWarnBanner);
             }
@@ -2046,12 +2046,12 @@ namespace XingShuRuntime.Utilities
             panelUi.SetChildIndex(_roomWarnBanner, panelUi.numChildren - 1);
             string text = "⚠ 低信誉风险警告：" + string.Join("、", riskySummaries.ToArray()) + "  |  按 F1 →「信誉与车队」可拉黑或踢出";
             if (_roomWarnText.text != text) _roomWarnText.text = text;
-            float bw = Mathf.Clamp(_roomWarnText.width + 36f, 360f, Mathf.Max(360f, panelUi.width - 80f));
-            float bh = Mathf.Max(38f, _roomWarnText.height + 14f);
+            float bw = Mathf.Clamp(_roomWarnText.width + 40f, 360f, Mathf.Max(360f, panelUi.width - 80f));
+            float bh = Mathf.Max(42f, _roomWarnText.height + 16f);
             _roomWarnBanner.SetSize(bw, bh);
             _roomWarnBanner.SetXY((panelUi.width - bw) * 0.5f, 18f);
-            _roomWarnBg.SetSize(bw, bh);
-            _roomWarnBg.DrawRoundRect(bw, bh, new Color(0.68f, 0.06f, 0.12f, 0.93f), new float[] { 10f, 10f, 10f, 10f });
+            ComicChrome.PaintPlate(_roomWarnPlate, 0f, 0f, bw, bh,
+                faceRgb: ComicChrome.Crimson, corner: 11f, rim: 2.8f, dieCut: true, halftone: true);
             _roomWarnText.SetXY((bw - _roomWarnText.width) * 0.5f, (bh - _roomWarnText.height) * 0.5f);
             _roomWarnBanner.visible = true;
         }
@@ -2086,11 +2086,27 @@ namespace XingShuRuntime.Utilities
             }
             catch { }
             _roomWarnBanner = null;
-            _roomWarnBg = null;
+            _roomWarnPlate = null;
             _roomWarnText = null;
+            DisposeFallbackRoomStrip();
         }
 
-        // --- Lightweight room-only fallback strip (hidden in battle and whenever native room/hero card badges are shown) ---
+        private void DisposeFallbackRoomStrip()
+        {
+            try
+            {
+                if (_fallbackStripRoot != null && !_fallbackStripRoot.isDisposed) _fallbackStripRoot.Dispose();
+            }
+            catch { }
+            _fallbackStripRoot = null;
+            _fallbackStripPlate = null;
+            _fallbackStripTitle = null;
+            _fallbackStripBody = null;
+            _fallbackStripCloseBtn = null;
+            _lastFallbackStripSig = string.Empty;
+        }
+
+        // --- Lightweight room-only fallback strip (PR #13 comic FairyGUI plate, hidden whenever native room/hero card badges are shown) ---
 
         private static bool IsInHomeScene()
         {
@@ -2114,36 +2130,94 @@ namespace XingShuRuntime.Utilities
             return panel is HomePanel || panel is ProductRecommendationPanel;
         }
 
-        private void OnGUI()
+        private void SyncFallbackRoomStrip()
         {
-            if (!_enabled || !_hudStripEnabled || !_inRoom || _currentPeers.Count == 0 ||
-                _cardOverlayActive || _guiInitFailed || !IsInHomeScene() || !IsRoomPanelOpen() ||
-                XingShuRuntime.UI.XingShuUICenter.IsOpen || (_currentRoomId > 0 && _dismissedHudRoomId == _currentRoomId))
+            bool shouldShow = _enabled && _hudStripEnabled && _inRoom && _currentPeers.Count > 0 &&
+                !_cardOverlayActive && IsInHomeScene() && IsRoomPanelOpen() &&
+                !XingShuRuntime.UI.XingShuUICenter.IsOpen &&
+                !(_currentRoomId > 0 && _dismissedHudRoomId == _currentRoomId) &&
+                GRoot.inst != null && !GRoot.inst.isDisposed;
+
+            if (!shouldShow)
             {
+                if (_fallbackStripRoot != null && !_fallbackStripRoot.isDisposed)
+                {
+                    _fallbackStripRoot.visible = false;
+                }
                 return;
             }
+
             try
             {
-                EnsureGuiStyles();
-
-                float rowH = 22f;
-                float w = 296f;
-                float h = 28f + _currentPeers.Count * rowH + 8f;
-                float x = Screen.width - w - 16f;
-                float y = 74f;
-                Color prevColor = GUI.color;
-                GUI.color = new Color(0.08f, 0.10f, 0.15f, 0.82f);
-                GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture);
-                GUI.color = prevColor;
-                GUI.Label(new Rect(x + 10f, y + 5f, w - 42f, 20f), "★ 星枢社区信誉监护", _hudTitleStyle);
-                if (GUI.Button(new Rect(x + w - 26f, y + 4f, 20f, 20f), "×", _hudCloseBtnStyle))
+                bool mobile = Application.isMobilePlatform;
+                if (_fallbackStripRoot == null || _fallbackStripRoot.isDisposed || _fallbackStripRoot.parent != GRoot.inst)
                 {
-                    if (_currentRoomId > 0) _dismissedHudRoomId = _currentRoomId;
-                    else HudStripEnabled = false;
+                    DisposeFallbackRoomStrip();
+                    _fallbackStripRoot = new GComponent
+                    {
+                        name = "XINGSHU_CreditGuard_FallbackStrip",
+                        touchable = true,
+                        opaque = true,
+                        sortingOrder = 510,
+                    };
+                    XingShuOverlayInput.Protect(_fallbackStripRoot);
+                    _fallbackStripPlate = new PanelCanvas(_fallbackStripRoot);
+
+                    _fallbackStripTitle = new GTextField
+                    {
+                        touchable = false,
+                        autoSize = AutoSizeType.Both,
+                        align = AlignType.Left,
+                        text = "★ 星枢社区信誉监护",
+                    };
+                    ComicChrome.ApplyLabelStyle(_fallbackStripTitle, mobile ? 18 : 14, ComicChrome.SkySoft, bold: true, stroke: 1.4f);
+                    _fallbackStripRoot.AddChild(_fallbackStripTitle);
+
+                    float closeSz = mobile ? 28f : 22f;
+                    _fallbackStripCloseBtn = new GComponent { touchable = true, opaque = true };
+                    _fallbackStripCloseBtn.SetSize(closeSz, closeSz);
+                    ComicChrome.AddPlate(_fallbackStripCloseBtn, 0f, 0f, closeSz, closeSz,
+                        faceRgb: ComicChrome.CrimsonDeep, corner: 6f, rim: 2.0f, halftone: false);
+                    var xLbl = new GTextField
+                    {
+                        touchable = false,
+                        autoSize = AutoSizeType.None,
+                        align = AlignType.Center,
+                        verticalAlign = VertAlignType.Middle,
+                        text = "×",
+                    };
+                    ComicChrome.ApplyLabelStyle(xLbl, mobile ? 17 : 14, ComicChrome.Text, bold: true, stroke: 1.2f);
+                    xLbl.SetSize(closeSz, closeSz);
+                    _fallbackStripCloseBtn.AddChild(xLbl);
+                    _fallbackStripCloseBtn.onClick.Add(ctx =>
+                    {
+                        ctx?.StopPropagation();
+                        if (_currentRoomId > 0) _dismissedHudRoomId = _currentRoomId;
+                        else HudStripEnabled = false;
+                        if (_fallbackStripRoot != null && !_fallbackStripRoot.isDisposed) _fallbackStripRoot.visible = false;
+                    });
+                    _fallbackStripRoot.AddChild(_fallbackStripCloseBtn);
+
+                    _fallbackStripBody = new GTextField
+                    {
+                        touchable = false,
+                        autoSize = AutoSizeType.Height,
+                        align = AlignType.Left,
+                        UBBEnabled = true,
+                    };
+                    ComicChrome.ApplyLabelStyle(_fallbackStripBody, mobile ? 16 : 13, ComicChrome.Text, bold: false, stroke: 1.2f);
+                    var btf = _fallbackStripBody.textFormat;
+                    btf.lineSpacing = 4;
+                    _fallbackStripBody.textFormat = btf;
+                    _fallbackStripRoot.AddChild(_fallbackStripBody);
+
+                    GRoot.inst.AddChild(_fallbackStripRoot);
                 }
 
+                var sb = new StringBuilder(160);
                 for (int i = 0; i < _currentPeers.Count; i++)
                 {
+                    if (i > 0) sb.Append('\n');
                     RoomPeerModel peer = _currentPeers[i];
                     CreditProfileModel p = GetCachedProfile(peer.UidStr);
                     bool risky = IsPeerRisky(peer.UidStr, out string riskReason);
@@ -2153,52 +2227,35 @@ namespace XingShuRuntime.Utilities
                         ? string.Format(CultureInfo.InvariantCulture, "{0} · {1}分 拔{2:F0}%{3}",
                             name, p.Score, p.GiveUpRate, risky && !string.IsNullOrEmpty(riskReason) ? " [" + riskReason + "]" : "")
                         : name + " · 查询中…";
-                    GUI.Label(new Rect(x + 10f, y + 26f + i * rowH, w - 20f, rowH), line, risky ? _hudWarnStyle : _hudRowStyle);
+                    if (risky) sb.Append("[color=#FF7B84][b]").Append(line).Append("[/b][/color]");
+                    else sb.Append(line);
                 }
-            }
-            catch
-            {
-                _guiInitFailed = true;
-            }
-        }
 
-        private void EnsureGuiStyles()
-        {
-            if (_hudTitleStyle == null)
-            {
-                _hudTitleStyle = new GUIStyle(GUI.skin.label)
+                string body = sb.ToString();
+                if (_lastFallbackStripSig != body)
                 {
-                    fontSize = 12,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleLeft
-                };
-                _hudTitleStyle.normal.textColor = new Color(0.56f, 0.85f, 1.0f, 1f);
+                    _lastFallbackStripSig = body;
+                    float w = mobile ? 360f : 316f;
+                    float headerH = mobile ? 38f : 32f;
+                    _fallbackStripBody.SetSize(w - 26f, 0f);
+                    _fallbackStripBody.text = body;
+                    float h = headerH + 8f + _fallbackStripBody.height + 12f;
+                    _fallbackStripRoot.SetSize(w, h);
+                    ComicChrome.PaintPlate(_fallbackStripPlate, 0f, 0f, w, h,
+                        faceRgb: ComicChrome.Plate, corner: 10f, rim: 2.6f, dieCut: true, halftone: true,
+                        accentRgb: ComicChrome.Sky, accentLeftW: 4f,
+                        headerH: headerH, headerRgb: ComicChrome.Header);
+                    _fallbackStripTitle.SetXY(16f, (headerH - _fallbackStripTitle.height) * 0.5f);
+                    _fallbackStripCloseBtn.SetXY(w - _fallbackStripCloseBtn.width - 8f, (headerH - _fallbackStripCloseBtn.height) * 0.5f);
+                    _fallbackStripBody.SetXY(16f, headerH + 8f);
+                }
+
+                float sx = Mathf.Max(16f, GRoot.inst.width - _fallbackStripRoot.width - 20f);
+                float sy = mobile ? 92f : 78f;
+                _fallbackStripRoot.SetXY(sx, sy);
+                _fallbackStripRoot.visible = true;
             }
-            if (_hudRowStyle == null)
-            {
-                _hudRowStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 12,
-                    alignment = TextAnchor.MiddleLeft
-                };
-                _hudRowStyle.normal.textColor = new Color(0.92f, 0.96f, 0.99f, 1f);
-            }
-            if (_hudWarnStyle == null)
-            {
-                _hudWarnStyle = new GUIStyle(_hudRowStyle);
-                _hudWarnStyle.normal.textColor = new Color(1.0f, 0.45f, 0.48f, 1f);
-            }
-            if (_hudCloseBtnStyle == null)
-            {
-                _hudCloseBtnStyle = new GUIStyle(GUI.skin.button)
-                {
-                    fontSize = 13,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter,
-                    padding = new RectOffset(0, 0, 0, 0)
-                };
-                _hudCloseBtnStyle.normal.textColor = new Color(0.84f, 0.90f, 0.98f, 1f);
-            }
+            catch { }
         }
 
         // --- UnityWebRequest queue & JSON helpers ---

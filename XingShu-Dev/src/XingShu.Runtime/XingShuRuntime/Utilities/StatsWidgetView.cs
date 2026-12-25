@@ -44,13 +44,16 @@ namespace XingShuRuntime.Utilities
         internal readonly StatsWidgetPreferences Preferences = new StatsWidgetPreferences();
         private GameObject _root, _body;
         private RectTransform _widget, _heading, _dragHandle, _playerColLabel;
-        private Image _background;
-        private Text _title, _status, _footer;
+        private Image _background, _headerBg, _headerAccent;
+        private Text _title, _status, _footer, _playerColText;
         private Button _btnCollapse, _btnSettings, _btnClose;
         private StatsWidgetDrag _drag;
 
         private readonly RectTransform[] _metricHeaders = new RectTransform[StatsWidgetMetricCatalog.Count];
+        private readonly Image[] _metricHeaderBgs = new Image[StatsWidgetMetricCatalog.Count];
+        private readonly Text[] _metricHeaderTexts = new Text[StatsWidgetMetricCatalog.Count];
         private readonly RectTransform[] _rowRects = new RectTransform[PlayerCount];
+        private readonly Image[] _rowBgImages = new Image[PlayerCount];
         private readonly RectTransform[] _rowFillRects = new RectTransform[PlayerCount];
         private readonly Image[] _rowFillImages = new Image[PlayerCount];
         private readonly RawImage[] _avatars = new RawImage[PlayerCount];
@@ -63,6 +66,9 @@ namespace XingShuRuntime.Utilities
         private StatsWidgetFrame _frame;
         private int _metricMask = StatsWidgetMetricCatalog.DefaultMask;
         private bool _collapsed;
+        private bool _skinInitialized;
+        private bool _lastSkinGlass;
+        private int _lastSkinRevision = -1;
 
         internal bool Ready => _root != null;
         internal bool SettingsVisible => false;
@@ -186,13 +192,11 @@ namespace XingShuRuntime.Utilities
             float height = CurrentPanelHeight;
             _widget = XingShuDetailLayout.Box(_root.transform, "Widget", 0, 0, width, height);
             _background = XingShuDetailLayout.Panel(_widget, "window_frame.png", Preferences.Background);
-            _background.color = new Color(PanelTint.r, PanelTint.g, PanelTint.b, Preferences.Background);
 
             _heading = XingShuDetailLayout.Box(_widget, "Header", 0, 0, width, StatsWidgetPreferences.HeaderHeight);
-            var headImg = XingShuDetailLayout.Panel(_heading, "header_bar.png", HeaderTint.a);
-            headImg.color = HeaderTint;
+            _headerBg = XingShuDetailLayout.Panel(_heading, "header_bar.png", HeaderTint.a);
 
-            AddSolidRect(_heading, "Accent", 11, 12, 3, 20, HeaderAccentColor);
+            _headerAccent = AddSolidRect(_heading, "Accent", 11, 12, 3.5f, 20, HeaderAccentColor);
             _title = XingShuDetailLayout.Text(_heading, "对局统计", 20, 6, 80, 32, 14);
             _title.color = TextPrimaryLight;
             _title.fontStyle = FontStyle.Bold;
@@ -222,8 +226,8 @@ namespace XingShuRuntime.Utilities
             XingShuDetailLayout.Fill(_body.GetComponent<RectTransform>());
 
             _playerColLabel = XingShuDetailLayout.Box(_body.transform, "ColPlayer", PadX + 2f, ColHeaderTopY, PlayerColWidth, 22f);
-            var playerColText = XingShuDetailLayout.Text(_playerColLabel, "玩家 / 角色", 2, 0, PlayerColWidth - 4f, 22f, 10);
-            playerColText.color = TextSubtleLight;
+            _playerColText = XingShuDetailLayout.Text(_playerColLabel, "玩家 / 角色", 2, 0, PlayerColWidth - 4f, 22f, 10);
+            _playerColText.color = TextSubtleLight;
 
             Sprite pillSprite = GetRoundedPillSprite();
             for (int c = 0; c < StatsWidgetMetricCatalog.Count; c++)
@@ -234,6 +238,7 @@ namespace XingShuRuntime.Utilities
                 pillImg.type = Image.Type.Sliced;
                 pillImg.color = ColPillBg;
                 pillImg.raycastTarget = false;
+                _metricHeaderBgs[c] = pillImg;
 
                 var colLabel = XingShuDetailLayout.Text(pillRt, StatsWidgetMetricCatalog.Labels[c], 2, 0, 40f, 21f, 10);
                 colLabel.rectTransform.anchorMin = Vector2.zero;
@@ -246,16 +251,19 @@ namespace XingShuRuntime.Utilities
                 colLabel.resizeTextMinSize = 8;
                 colLabel.resizeTextMaxSize = 10;
                 _metricHeaders[c] = pillRt;
+                _metricHeaderTexts[c] = colLabel;
             }
 
             for (int row = 0; row < PlayerCount; row++)
             {
                 var rowRt = XingShuDetailLayout.Box(_body.transform, "Row_" + row, PadX, RowTopY + row * RowStep, width - 2f * PadX, RowHeight);
                 var bg = rowRt.gameObject.AddComponent<Image>();
-                bg.sprite = GetSolidSprite();
+                bg.sprite = GetRoundedPillSprite();
+                bg.type = Image.Type.Sliced;
                 bg.color = row % 2 == 0 ? RowBgEven : RowBgOdd;
                 bg.raycastTarget = false;
                 _rowRects[row] = rowRt;
+                _rowBgImages[row] = bg;
 
                 var fillImg = AddSolidRect(rowRt, "Fill", 0, 0, 0, RowHeight, RowLeaderFill);
                 _rowFillRects[row] = fillImg.rectTransform;
@@ -533,7 +541,67 @@ namespace XingShuRuntime.Utilities
             _widget.localScale = new Vector3(bounds.Scale, bounds.Scale, 1);
         }
 
-        internal void Tick() { Layout(); }
+        internal void Tick()
+        {
+            EnsureSkinSynced(force: false);
+            Layout();
+        }
+
+        private void EnsureSkinSynced(bool force)
+        {
+            if (!Ready) return;
+            XingShuGlassSkin.EnsurePaletteInitialized();
+            bool glass = XingShuGlassSkin.IsActive;
+            int rev = XingShuGlassSkin.PaletteRevision;
+            if (!force && _skinInitialized && _lastSkinGlass == glass && _lastSkinRevision == rev) return;
+            _skinInitialized = true;
+            _lastSkinGlass = glass;
+            _lastSkinRevision = rev;
+
+            XingShuGlassSkin.ApplyFloatingShell(_background, Preferences.Background);
+            XingShuGlassSkin.ApplyFloatingHeader(_headerBg);
+            if (_headerAccent != null)
+            {
+                _headerAccent.color = glass ? XingShuGlassSkin.AccentBlue : XingShuUITheme.Yellow;
+            }
+            if (_title != null) _title.color = glass ? XingShuGlassSkin.TextPrimary : Color.white;
+            if (_status != null) _status.color = glass ? XingShuGlassSkin.AccentMint : XingShuUITheme.Yellow;
+            if (_playerColText != null)
+            {
+                Color c = glass ? XingShuGlassSkin.TextMuted : TextSubtleLight;
+                _playerColText.color = new Color(c.r, c.g, c.b, Preferences.TextAlpha);
+            }
+            if (_footer != null)
+            {
+                Color c = glass ? XingShuGlassSkin.TextMuted : TextSubtleLight;
+                _footer.color = new Color(c.r, c.g, c.b, Preferences.TextAlpha);
+            }
+
+            XingShuGlassSkin.ApplyFloatingButton(_btnCollapse, XingShuGlassSkin.FloatingButtonRole.Neutral);
+            XingShuGlassSkin.ApplyFloatingButton(_btnSettings, XingShuGlassSkin.FloatingButtonRole.Primary);
+            XingShuGlassSkin.ApplyFloatingButton(_btnClose, XingShuGlassSkin.FloatingButtonRole.Close);
+
+            for (int c = 0; c < _metricHeaderBgs.Length; c++)
+            {
+                XingShuGlassSkin.ApplyFloatingRowCard(_metricHeaderBgs[c], 4);
+                if (_metricHeaderTexts[c] != null)
+                {
+                    Color tc = glass ? XingShuGlassSkin.TextPrimary : Color.white;
+                    _metricHeaderTexts[c].color = new Color(tc.r, tc.g, tc.b, Preferences.TextAlpha);
+                }
+            }
+
+            Color barColor = glass
+                ? new Color(XingShuGlassSkin.AccentMint.r, XingShuGlassSkin.AccentMint.g, XingShuGlassSkin.AccentMint.b, 0.22f)
+                : new Color(1f, 0.78f, 0.18f, 0.18f);
+            for (int row = 0; row < PlayerCount; row++)
+            {
+                XingShuGlassSkin.ApplyFloatingRowCard(_rowBgImages[row], row % 2);
+                if (_rowFillImages[row] != null) _rowFillImages[row].color = barColor;
+            }
+
+            XingShuUITheme.RefreshFonts(_root, glassMode: glass);
+        }
 
         internal void Drag(Vector2 delta)
         {
@@ -563,7 +631,7 @@ namespace XingShuRuntime.Utilities
         {
             Load();
             if (!Ready) return;
-            _background.color = new Color(PanelTint.r, PanelTint.g, PanelTint.b, Preferences.Background);
+            EnsureSkinSynced(force: true);
             foreach (var text in _body.GetComponentsInChildren<Text>(true))
             {
                 var color = text.color;
@@ -571,7 +639,6 @@ namespace XingShuRuntime.Utilities
                 text.color = color;
             }
             if (_frame != null) Refresh(_frame);
-            XingShuUITheme.RefreshFonts(_root);
             Layout();
         }
 

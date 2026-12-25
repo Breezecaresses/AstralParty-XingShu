@@ -31,6 +31,8 @@ internal static class PartyDetectorMathTests
         TestServerGroupsAreSettledByTheGame();
         TestAllSolo();
         TestTagsExplainThemselves();
+        TestClientToolRecognitionAndPriorities();
+        TestChatModSignalDetection();
 
         Console.WriteLine($"PartyDetectorMathTests: {_checks - _failed}/{_checks} passed");
         return _failed == 0 ? 0 : 1;
@@ -346,5 +348,53 @@ internal static class PartyDetectorMathTests
         var snap = PartyDetectorMath.AnalyzeLocal(9004, false, inputs);
         Check(snap.Groups.Count == 0, "Zero groups when all solo");
         Check(snap.BannerText == "没有发现一起组队的玩家", "Solo banner text clean");
+    }
+
+    private static void TestClientToolRecognitionAndPriorities()
+    {
+        var inputs = new List<PartyDetectorMath.PlayerInput>
+        {
+            new PartyDetectorMath.PlayerInput { Uid = 601, Nick = "我", SeatIndex = 1, IsLocal = true },
+            new PartyDetectorMath.PlayerInput { Uid = 602, Nick = "星友", SeatIndex = 2 },
+            new PartyDetectorMath.PlayerInput { Uid = 603, Nick = "彩名", RawNick = "[color=#FF55AA]彩名[/color]", SeatIndex = 3 },
+            new PartyDetectorMath.PlayerInput { Uid = 604, Nick = "原版路人", RawNick = "原版路人", SeatIndex = 4 },
+        };
+
+        var localSnap = PartyDetectorMath.AnalyzeLocal(9101, true, inputs);
+        Check(localSnap.PlayersByUid[601].ToolKind == PartyDetectorMath.ClientToolKind.XingShuLive, "Local self is XingShuLive immediately");
+        Check(localSnap.PlayersByUid[601].ToolBadge == "星枢在线" && localSnap.PlayersByUid[601].ToolBattleBadge == "星枢", "Local self badge text");
+        Check(localSnap.PlayersByUid[603].ToolKind == PartyDetectorMath.ClientToolKind.OtherMod, "Rich UBB server nick marks OtherMod locally");
+        Check(localSnap.PlayersByUid[603].ToolBadge == "炫彩插件" && localSnap.PlayersByUid[603].ToolBattleBadge == "炫彩", "Rich UBB badge text");
+        Check(localSnap.PlayersByUid[604].ToolKind == PartyDetectorMath.ClientToolKind.Unknown, "Plain player stays Unknown with zero false positive");
+        Check(localSnap.DetailText.Contains("【星枢在线】") && localSnap.DetailText.Contains("【炫彩插件】"), "DetailText lists detected tools");
+
+        var cloud = new Dictionary<string, object>
+        {
+            ["groups"] = new List<object>(),
+            ["players"] = new Dictionary<string, object>
+            {
+                ["601"] = new Dictionary<string, object> { ["toolKind"] = "xingshu_live", ["toolName"] = "星枢", ["toolPlatform"] = "PC", ["toolReasons"] = new List<object> { "正在同房运行星枢插件" } },
+                ["602"] = new Dictionary<string, object> { ["toolKind"] = "xingshu_user", ["toolName"] = "星枢", ["toolReasons"] = new List<object> { "已绑定星枢平台账号" } },
+                ["603"] = new Dictionary<string, object> { ["toolKind"] = "xingshu_user", ["toolName"] = "星枢", ["toolReasons"] = new List<object> { "星枢已授权账号" } },
+                ["604"] = new Dictionary<string, object> { ["toolKind"] = "unknown" },
+            }
+        };
+        var cloudSnap = PartyDetectorMath.MergeCloudResponse(9101, true, inputs, cloud);
+        Check(cloudSnap.PlayersByUid[602].ToolKind == PartyDetectorMath.ClientToolKind.XingShuUser && cloudSnap.PlayersByUid[602].ToolBattleBadge == "曾星枢", "Cloud XingShuUser merged cleanly");
+        Check(cloudSnap.PlayersByUid[603].ToolKind == PartyDetectorMath.ClientToolKind.XingShuUser, "XingShuUser with rich nick is not mislabeled as OtherMod");
+        Check(PartyDetectorMath.DescribeTool(cloudSnap.PlayersByUid[601]).Contains("星枢在线"), "DescribeTool explains XingShuLive");
+
+        // Live observed chat protocol upgrades Unknown / XingShuUser immediately without overriding XingShuLive
+        Check(PartyDetectorMath.ApplyLocalToolObservation(cloudSnap, 604, "APX/APMM", "聊天消息携带 APX/APMM 模组协议标记"), "ApplyLocalToolObservation updates 604");
+        Check(cloudSnap.PlayersByUid[604].ToolKind == PartyDetectorMath.ClientToolKind.OtherMod && cloudSnap.PlayersByUid[604].ToolBattleBadge == "APX", "APX battle badge");
+        Check(!PartyDetectorMath.ApplyLocalToolObservation(cloudSnap, 601, "APX/APMM", "ignored"), "XingShuLive is never downgraded by local heuristic");
+    }
+
+    private static void TestChatModSignalDetection()
+    {
+        Check(PartyDetectorMath.DetectChatModSignal("[APX] hello", out string b1, out _) && b1 == "APX/APMM", "Detects APX chat prefix");
+        Check(PartyDetectorMath.DetectChatModSignal("[ModLoader] ping", out string b2, out _) && b2 == "ModLoader", "Detects ModLoader chat prefix");
+        Check(PartyDetectorMath.DetectChatModSignal("hi\u200B\u200Cworld", out string b3, out _) && b3 == "他端插件", "Detects zero-width hidden protocol payload");
+        Check(!PartyDetectorMath.DetectChatModSignal("大家加油！打左边", out _, out _), "Normal Chinese chat has zero false positives");
     }
 }

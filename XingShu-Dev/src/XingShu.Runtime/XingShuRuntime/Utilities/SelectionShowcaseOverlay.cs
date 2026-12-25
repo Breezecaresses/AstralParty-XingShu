@@ -2616,40 +2616,30 @@ namespace XingShuRuntime.Utilities
 
         private static void AddBorderedRoundRect(GComponent parent, float x, float y, float w, float h, float border, Color borderColor, Color fillColor, float radius)
         {
-            float r = Mathf.Min(radius, Mathf.Min(w, h) * 0.5f);
-            var outer = new GGraph { touchable = false };
-            outer.SetXY(x, y);
-            outer.DrawRoundRect(w, h, borderColor, new[] { r, r, r, r });
-            parent.AddChild(outer);
-
-            float iw = w - border * 2f;
-            float ih = h - border * 2f;
-            if (iw > 1f && ih > 1f)
-            {
-                float ir = Mathf.Max(0f, r - border);
-                var inner = new GGraph { touchable = false };
-                inner.SetXY(x + border, y + border);
-                inner.DrawRoundRect(iw, ih, fillColor, new[] { ir, ir, ir, ir });
-                parent.AddChild(inner);
-            }
+            // Map legacy translucent dark-navy fills to PR #13 opaque purple-charcoal plates
+            // while preserving saturated semantic fills (mint confirm, violet selected, amber reset, etc.).
+            bool isLegacyDarkNavy = fillColor.r < 0.17f && fillColor.g < 0.20f && fillColor.b < 0.28f;
+            int faceRgb = isLegacyDarkNavy
+                ? (fillColor.r >= 0.10f ? ComicChrome.Card : (w >= 420f ? ComicChrome.Face : ComicChrome.Plate))
+                : ComicChrome.Rgb(fillColor);
+            bool hasSemanticRing = borderColor.a >= 0.50f && !(borderColor.r > 0.9f && borderColor.g > 0.9f && borderColor.b > 0.9f && borderColor.a < 0.55f);
+            int ringRgb = hasSemanticRing ? ComicChrome.Rgb(borderColor) : -1;
+            float outerRim = Mathf.Clamp(border + 1.0f, 2.0f, 3.0f);
+            bool halftone = w >= 48f && h >= 22f && w < 620f;
+            ComicChrome.AddPlate(parent, x, y, w, h,
+                faceRgb: faceRgb,
+                corner: radius,
+                rim: outerRim,
+                borderRgb: ComicChrome.Ink,
+                dieCut: false,
+                halftone: halftone,
+                innerRingRgb: ringRgb,
+                innerRingW: Mathf.Clamp(border, 1.3f, 2.0f));
         }
 
         private static GTextField CreateLabel(string text, int size, Color color, bool bold, bool ubb = false)
         {
-            var field = new GTextField
-            {
-                touchable = false,
-                UBBEnabled = ubb,
-                stroke = 1.4f,
-                strokeColor = new Color(0.03f, 0.05f, 0.09f, 0.96f),
-            };
-            var tf = field.textFormat;
-            tf.size = size;
-            tf.bold = bold;
-            tf.color = color;
-            field.textFormat = tf;
-            field.text = text ?? "";
-            return field;
+            return ComicChrome.CreateComicLabel(text, size, ComicChrome.Rgb(color), bold, ubb, stroke: 1.5f);
         }
 
         private static Color ParseHexColor(string hex, Color fallback)

@@ -46,9 +46,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
 
     private GComponent _attachedContainer;
     private GComponent _panel;
-    private GGraph _background;
-    private GGraph _headerBg;
-    private GGraph _accentBar;
+    private PanelCanvas _panelPlate;
     private GTextField _titleLabel;
     private GTextField _summaryLabel;
     private GTextField _formulaLabel;
@@ -772,7 +770,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         return false;
     }
 
-    private static GComponent CreateHeaderButton(string caption, float width, float height, System.Action onClick, out GTextField labelField)
+    private static GComponent CreateHeaderButton(string caption, float width, float height, int faceRgb, System.Action onClick, out GTextField labelField)
     {
         var btn = new GComponent
         {
@@ -782,9 +780,8 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         };
         btn.SetSize(width, height);
 
-        var bg = new GGraph { touchable = false };
-        bg.DrawRoundRect(width, height, new Color(0.24f, 0.30f, 0.42f, 0.92f), new[] { 4f, 4f, 4f, 4f });
-        btn.AddChild(bg);
+        ComicChrome.AddPlate(btn, 0f, 0f, width, height,
+            faceRgb: faceRgb, corner: 6f, rim: 2.0f, halftone: false);
 
         labelField = new GTextField
         {
@@ -795,11 +792,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             text = caption,
         };
         labelField.SetSize(width, height);
-        var tf = labelField.textFormat;
-        tf.size = Application.isMobilePlatform ? 15 : 12;
-        tf.bold = true;
-        tf.color = new Color(0.96f, 0.98f, 1f, 1f);
-        labelField.textFormat = tf;
+        ComicChrome.ApplyLabelStyle(labelField, Application.isMobilePlatform ? 15 : 12, ComicChrome.Text, bold: true, stroke: 1.2f);
         btn.AddChild(labelField);
 
         btn.onTouchBegin.Add((EventCallback1)(ctx =>
@@ -817,7 +810,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
     private void EnsurePanel(GComponent container)
     {
         if (_panel != null && !_panel.isDisposed && _panel.parent == container && _attachedContainer == container
-            && _background != null && _headerBg != null && _titleLabel != null && _summaryLabel != null
+            && _panelPlate != null && !_panelPlate.Graph.isDisposed && _titleLabel != null && _summaryLabel != null
             && _formulaLabel != null && _btnCollapse != null && _btnSettings != null && _btnClose != null)
         {
             return;
@@ -849,14 +842,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             CommitDraggedPosition();
         });
 
-        _background = new GGraph { touchable = false };
-        _panel.AddChild(_background);
-
-        _headerBg = new GGraph { touchable = false };
-        _panel.AddChild(_headerBg);
-
-        _accentBar = new GGraph { touchable = false };
-        _panel.AddChild(_accentBar);
+        _panelPlate = new PanelCanvas(_panel);
 
         _titleLabel = new GTextField
         {
@@ -865,15 +851,9 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             autoSize = AutoSizeType.Both,
             align = AlignType.Left,
             UBBEnabled = true,
-            stroke = 1.0f,
-            strokeColor = new Color(0f, 0f, 0f, 0.90f),
             text = "游戏理解",
         };
-        var tfTitle = _titleLabel.textFormat;
-        tfTitle.size = Application.isMobilePlatform ? 18 : 14;
-        tfTitle.bold = true;
-        tfTitle.color = new Color(0.96f, 0.98f, 1f, 1f);
-        _titleLabel.textFormat = tfTitle;
+        ComicChrome.ApplyLabelStyle(_titleLabel, Application.isMobilePlatform ? 18 : 14, ComicChrome.Text, bold: true, stroke: 1.4f);
         _panel.AddChild(_titleLabel);
 
         _summaryLabel = new GTextField
@@ -883,20 +863,15 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             autoSize = AutoSizeType.Both,
             align = AlignType.Left,
             UBBEnabled = true,
-            stroke = 1.0f,
-            strokeColor = new Color(0f, 0f, 0f, 0.88f),
         };
-        var tfSummary = _summaryLabel.textFormat;
-        tfSummary.size = Application.isMobilePlatform ? 14 : 11;
-        tfSummary.color = new Color(0.96f, 0.78f, 0.35f, 1f);
-        _summaryLabel.textFormat = tfSummary;
+        ComicChrome.ApplyLabelStyle(_summaryLabel, Application.isMobilePlatform ? 14 : 11, ComicChrome.Lit, bold: true, stroke: 1.2f);
         _panel.AddChild(_summaryLabel);
 
         bool mobile = Application.isMobilePlatform;
-        float btnH = mobile ? 26f : 21f;
-        _btnCollapse = CreateHeaderButton(_collapsed ? "+" : "−", mobile ? 32f : 26f, btnH, () => SetCollapsed(!_collapsed), out _btnCollapseText);
-        _btnSettings = CreateHeaderButton("设置", mobile ? 52f : 42f, btnH, XingShuRuntime.UI.XingShuUICenter.OpenGameInsightPage, out _);
-        _btnClose = CreateHeaderButton("×", mobile ? 32f : 26f, btnH, () => SetSessionHidden(true), out _);
+        float btnH = mobile ? 26f : 22f;
+        _btnCollapse = CreateHeaderButton(_collapsed ? "+" : "−", mobile ? 32f : 26f, btnH, ComicChrome.ButtonIdle, () => SetCollapsed(!_collapsed), out _btnCollapseText);
+        _btnSettings = CreateHeaderButton("设置", mobile ? 52f : 42f, btnH, ComicChrome.SkyDeep, XingShuRuntime.UI.XingShuUICenter.OpenGameInsightPage, out _);
+        _btnClose = CreateHeaderButton("×", mobile ? 32f : 26f, btnH, ComicChrome.CrimsonDeep, () => SetSessionHidden(true), out _);
         _panel.AddChild(_btnCollapse);
         _panel.AddChild(_btnSettings);
         _panel.AddChild(_btnClose);
@@ -908,13 +883,8 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             autoSize = AutoSizeType.Both,
             align = AlignType.Left,
             UBBEnabled = true,
-            stroke = 1f,
-            strokeColor = new Color(0f, 0f, 0f, 0.88f),
         };
-        var tfFormula = _formulaLabel.textFormat;
-        tfFormula.size = mobile ? 18 : 14;
-        tfFormula.color = new Color(1f, 0.88f, 0.48f, 1f);
-        _formulaLabel.textFormat = tfFormula;
+        ComicChrome.ApplyLabelStyle(_formulaLabel, mobile ? 18 : 14, ComicChrome.AmberSoft, bold: false, stroke: 1.3f);
         _panel.AddChild(_formulaLabel);
 
         container.AddChild(_panel);
@@ -982,11 +952,16 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             _panelWidth = width;
             _panelHeight = height;
             _panel.SetSize(width, height);
-            _background.DrawRoundRect(width, height, new Color(0.08f, 0.11f, 0.18f, 0.84f), new[] { 9f, 9f, 9f, 9f });
-            float[] headerRadii = _collapsed ? new[] { 9f, 9f, 9f, 9f } : new[] { 9f, 9f, 0f, 0f };
-            _headerBg.DrawRoundRect(width, headerH, new Color(0.16f, 0.21f, 0.30f, 0.72f), headerRadii);
-            _accentBar.DrawRoundRect(3f, 16f, new Color(0.24f, 0.85f, 0.92f, 1f), new[] { 1.5f, 1.5f, 1.5f, 1.5f });
-            _accentBar.SetXY(8f, (headerH - 16f) * 0.5f);
+            ComicChrome.PaintPlate(_panelPlate, 0f, 0f, width, height,
+                faceRgb: ComicChrome.Plate,
+                corner: 10f,
+                rim: 2.6f,
+                dieCut: true,
+                halftone: !_collapsed,
+                accentRgb: ComicChrome.Cyan,
+                accentLeftW: 4f,
+                headerH: _collapsed ? height : headerH,
+                headerRgb: ComicChrome.Header);
         }
 
         RefreshInteractionState();
@@ -1049,9 +1024,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             _panel.Dispose();
         }
         _panel = null;
-        _background = null;
-        _headerBg = null;
-        _accentBar = null;
+        _panelPlate = null;
         _titleLabel = null;
         _summaryLabel = null;
         _formulaLabel = null;

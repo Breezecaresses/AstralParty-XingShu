@@ -402,7 +402,7 @@ namespace XingShuRuntime.UI
 
             float initExtend = PingDisplayTiming.ExtensionSeconds;
             _lastObservedPingExtend = initExtend;
-            _pingExtendValueText = XingShuUIFactory.CreateText(pingCard, "PingExtendVal", FormatExtend(initExtend), 16, XingShuUITheme.NumericAccent, TextAnchor.MiddleRight, FontStyle.Bold);
+            _pingExtendValueText = XingShuUIFactory.CreateText(pingCard, "PingExtendValue", FormatExtend(initExtend), 16, XingShuUITheme.NumericAccent, TextAnchor.MiddleRight, FontStyle.Bold);
             RectTransform pevRt = _pingExtendValueText.rectTransform;
             pevRt.anchorMin = new Vector2(1f, 0.5f);
             pevRt.anchorMax = new Vector2(1f, 0.5f);
@@ -456,7 +456,7 @@ namespace XingShuRuntime.UI
 
             _thinkingTimeValueText = XingShuUIFactory.CreateText(
                 thinkCard,
-                "ThinkingTimeVal",
+                "ThinkingTimeValue",
                 FormatThinkingScale(initThink),
                 22,
                 XingShuUITheme.NumericAccent,

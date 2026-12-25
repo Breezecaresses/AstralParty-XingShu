@@ -2744,6 +2744,36 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 		if (_uguiTooltipObj != null && _ballButtonRt != null)
 		{
+			bool glass = XingShuRuntime.UI.XingShuGlassSkin.IsActive;
+			UnityEngine.UI.Image bg = _uguiTooltipObj.GetComponent<UnityEngine.UI.Image>();
+			if (bg != null)
+			{
+				if (glass)
+				{
+					bg.sprite = XingShuRuntime.UI.XingShuGlassSkin.ShellSprite;
+					bg.type = UnityEngine.UI.Image.Type.Sliced;
+					bg.color = Color.white;
+				}
+				else
+				{
+					bg.sprite = XingShuRuntime.UI.XingShuUIAssetService.GetSprite("card_base.png");
+					bg.type = UnityEngine.UI.Image.Type.Sliced;
+					bg.color = Color.white;
+				}
+			}
+			Text titleTxt = _uguiTooltipObj.transform.Find("Title")?.GetComponent<Text>();
+			if (titleTxt != null)
+			{
+				titleTxt.color = glass ? XingShuRuntime.UI.XingShuGlassSkin.TextPrimary : XingShuRuntime.UI.XingShuUITheme.PrimaryText;
+				XingShuRuntime.UI.XingShuUITheme.ApplyCrispFont(titleTxt, glass);
+			}
+			Text subTxt = _uguiTooltipObj.transform.Find("Sub")?.GetComponent<Text>();
+			if (subTxt != null)
+			{
+				subTxt.color = glass ? XingShuRuntime.UI.XingShuGlassSkin.TextSecondary : XingShuRuntime.UI.XingShuUITheme.SecondaryText;
+				XingShuRuntime.UI.XingShuUITheme.ApplyCrispFont(subTxt, glass);
+			}
+
 			RectTransform ttRt = _uguiTooltipObj.GetComponent<RectTransform>();
 			Vector2 ballPos = _ballButtonRt.anchoredPosition;
 			float x = ballPos.x - _ballSize * 0.5f - 8f;

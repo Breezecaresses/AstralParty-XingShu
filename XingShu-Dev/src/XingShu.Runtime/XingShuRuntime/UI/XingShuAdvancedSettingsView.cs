@@ -501,8 +501,8 @@ namespace XingShuRuntime.UI
             XingShuConfigService.SetInt(XingShuConfigKeys.UiGlassThemePreset, preset);
             XingShuConfigService.Save();
             _lastObservedGlassPreset = -1;
-            UpdateGlassPresetButtonVisuals(preset);
             XingShuUICenter.ApplyGlassAppearanceLive();
+            UpdateGlassPresetButtonVisuals(preset);
         }
 
         private void OnGlassHueChanged(float val)
@@ -515,8 +515,8 @@ namespace XingShuRuntime.UI
             XingShuConfigService.Save();
             _lastObservedGlassPreset = 5;
             _lastObservedGlassHue = rounded;
-            UpdateGlassPresetButtonVisuals(5);
             XingShuUICenter.ApplyGlassAppearanceLive();
+            UpdateGlassPresetButtonVisuals(5);
         }
 
         private void OnGlassShellAlphaChanged(float val)

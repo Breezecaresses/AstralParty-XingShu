@@ -161,7 +161,7 @@ namespace XingShuRuntime.UI
             _styleSummaryText = XingShuUIFactory.CreateText(cardGo, "StyleSummary", "当前样式：字号 26  |  X: 50  |  Y: -32", 13, XingShuUITheme.NumericAccent, TextAnchor.MiddleRight, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopRight(_styleSummaryText.rectTransform, new Vector2(-24f, -16f), new Vector2(340f, 24f));
 
-            GameObject previewBox = XingShuUIFactory.CreateUIObject("LivePreviewBox", cardGo);
+            GameObject previewBox = XingShuUIFactory.CreateUIObject("LivePreviewBox_Swatch", cardGo);
             XingShuViewCardHelper.PlaceStretchTop(previewBox.GetComponent<RectTransform>(), 44f, 58f, 48f);
 
             Sprite pbSprite = XingShuUIAssetService.GetSprite("button_secondary.png");
@@ -454,8 +454,8 @@ namespace XingShuRuntime.UI
                     if (_previewBtnText != null)
                     {
                         _previewBtnText.text = curPreview ? "拖动卡预览：开" : "拖动卡预览：关";
-                        _previewBtnText.color = curPreview ? XingShuUITheme.LimeAccent : XingShuUITheme.SecondaryText;
                     }
+                    XingShuGlassSkin.ApplySelectableButton(_previewBtn, curPreview);
                     _lastObservedPreview = curPreview;
                 }
 
@@ -478,14 +478,8 @@ namespace XingShuRuntime.UI
 
                 if (curAutoColor != _lastObservedAutoColor || force)
                 {
-                    if (_autoColorBtnText != null)
-                    {
-                        _autoColorBtnText.color = curAutoColor ? XingShuUITheme.LimeAccent : XingShuUITheme.SecondaryText;
-                    }
-                    if (_manualColorBtnText != null)
-                    {
-                        _manualColorBtnText.color = (!curAutoColor) ? XingShuUITheme.LimeAccent : XingShuUITheme.SecondaryText;
-                    }
+                    XingShuGlassSkin.ApplySelectableButton(_autoColorBtn, curAutoColor);
+                    XingShuGlassSkin.ApplySelectableButton(_manualColorBtn, !curAutoColor);
                     _lastObservedAutoColor = curAutoColor;
                 }
 
@@ -494,8 +488,8 @@ namespace XingShuRuntime.UI
                     if (_rainbow100BtnText != null)
                     {
                         _rainbow100BtnText.text = curRainbow100 ? "100%炫彩高亮：开" : "100%炫彩高亮：关";
-                        _rainbow100BtnText.color = curRainbow100 ? XingShuUITheme.LimeAccent : XingShuUITheme.SecondaryText;
                     }
+                    XingShuGlassSkin.ApplySelectableButton(_rainbow100Btn, curRainbow100);
                     _lastObservedRainbow100 = curRainbow100;
                 }
 

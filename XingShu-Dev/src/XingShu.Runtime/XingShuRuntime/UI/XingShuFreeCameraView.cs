@@ -56,25 +56,14 @@ namespace XingShuRuntime.UI
 
         private void BuildUI()
         {
+            XingShuViewCardHelper.CreatePageScroll(_root, "FreeCameraScrollView", out GameObject content);
             Sprite cardBaseSprite = XingShuUIAssetService.GetSprite("card_base.png");
-            Sprite cfhSprite = XingShuUIAssetService.GetSprite("card_feature_header.png");
             Sprite btnSecSprite = XingShuUIAssetService.GetSprite("button_secondary.png");
 
             // ==========================================
-            // 1. 顶部主功能与状态卡片 (Card 1: 120px, y: 0)
+            // 1. 顶部主功能与状态卡片
             // ==========================================
-            GameObject card1 = XingShuUIFactory.CreateUIObject("Card_HeaderStatus", _root);
-            RectTransform c1Rt = card1.GetComponent<RectTransform>();
-            c1Rt.anchorMin = new Vector2(0f, 1f);
-            c1Rt.anchorMax = new Vector2(1f, 1f);
-            c1Rt.pivot = new Vector2(0.5f, 1f);
-            c1Rt.anchoredPosition = new Vector2(0f, 0f);
-            c1Rt.sizeDelta = new Vector2(0f, 120f);
-
-            Image c1Bg = card1.AddComponent<Image>();
-            c1Bg.sprite = cfhSprite;
-            c1Bg.type = Image.Type.Sliced;
-            c1Bg.color = XingShuUIAssetService.IsFallbackSprite(cfhSprite) ? XingShuUITheme.CardFeatureBase : Color.white;
+            GameObject card1 = XingShuViewCardHelper.CreateCardContainer(content, "Card_HeaderStatus", 120f, featureHeader: true);
 
             // 标题 "地图自由镜头"
             Text titleText = XingShuUIFactory.CreateText(card1, "Title", "地图自由镜头", 20, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -142,20 +131,9 @@ namespace XingShuRuntime.UI
             zitRt.sizeDelta = new Vector2(220f, 18f);
 
             // ==========================================
-            // 2. 视角控制与灵敏度调节卡片 (Card 2: 175px, y: -130)
+            // 2. 视角控制与灵敏度调节卡片
             // ==========================================
-            GameObject card2 = XingShuUIFactory.CreateUIObject("Card_Controls", _root);
-            RectTransform c2Rt = card2.GetComponent<RectTransform>();
-            c2Rt.anchorMin = new Vector2(0f, 1f);
-            c2Rt.anchorMax = new Vector2(1f, 1f);
-            c2Rt.pivot = new Vector2(0.5f, 1f);
-            c2Rt.anchoredPosition = new Vector2(0f, -130f);
-            c2Rt.sizeDelta = new Vector2(0f, 175f);
-
-            Image c2Bg = card2.AddComponent<Image>();
-            c2Bg.sprite = cardBaseSprite;
-            c2Bg.type = Image.Type.Sliced;
-            c2Bg.color = XingShuUIAssetService.IsFallbackSprite(cardBaseSprite) ? XingShuUITheme.Card : Color.white;
+            GameObject card2 = XingShuViewCardHelper.CreateCardContainer(content, "Card_Controls", 175f);
 
             // 卡片标题
             Text c2Title = XingShuUIFactory.CreateText(card2, "Card2Title", "视角操作与灵敏度调节", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -219,20 +197,9 @@ namespace XingShuRuntime.UI
             psRt.sizeDelta = new Vector2(-40f, 18f);
 
             // ==========================================
-            // 3. 键鼠与触控操作指南卡片 (Card 3: 145px, y: -315)
+            // 3. 键鼠与触控操作指南卡片
             // ==========================================
-            GameObject card3 = XingShuUIFactory.CreateUIObject("Card_Guide", _root);
-            RectTransform c3Rt = card3.GetComponent<RectTransform>();
-            c3Rt.anchorMin = new Vector2(0f, 1f);
-            c3Rt.anchorMax = new Vector2(1f, 1f);
-            c3Rt.pivot = new Vector2(0.5f, 1f);
-            c3Rt.anchoredPosition = new Vector2(0f, -315f);
-            c3Rt.sizeDelta = new Vector2(0f, 145f);
-
-            Image c3Bg = card3.AddComponent<Image>();
-            c3Bg.sprite = cardBaseSprite;
-            c3Bg.type = Image.Type.Sliced;
-            c3Bg.color = XingShuUIAssetService.IsFallbackSprite(cardBaseSprite) ? XingShuUITheme.Card : Color.white;
+            GameObject card3 = XingShuViewCardHelper.CreateCardContainer(content, "Card_Guide", 156f);
 
             Text c3Title = XingShuUIFactory.CreateText(card3, "Card3Title", "操作指南 (PC & 触屏)", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             RectTransform c3tRt = c3Title.rectTransform;

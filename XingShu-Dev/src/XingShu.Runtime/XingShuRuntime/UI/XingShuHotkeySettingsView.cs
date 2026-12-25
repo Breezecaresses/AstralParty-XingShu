@@ -27,7 +27,11 @@ internal sealed class XingShuHotkeySettingsView
         Place(title.gameObject, 0f, 1f, 20f, -8f, -220f, 32f);
         Text help = XingShuUIFactory.CreateText(header, "Help", "即时保存 · 支持键盘、鼠标侧键与组合键 · Esc 取消修改\n自由镜头方向键需按住；默认轻按左 Ctrl 快速开关加速。", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
         Place(help.gameObject, 0f, 1f, 20f, -40f, -40f, 52f);
-        Button reset = XingShuUIFactory.CreateButton(header, "ResetAll", "恢复全部默认", null, XingShuUITheme.Pink, Color.white, XingShuHotkeys.ResetAll, 13);
+        Sprite primarySp = XingShuUIAssetService.GetSprite("button_primary.png");
+        Color primaryTint = XingShuUIAssetService.IsFallbackSprite(primarySp) ? XingShuUITheme.Pink : Color.white;
+        Sprite secondarySp = XingShuUIAssetService.GetSprite("button_secondary.png");
+        Color secondaryTint = XingShuUIAssetService.IsFallbackSprite(secondarySp) ? XingShuUITheme.Card : Color.white;
+        Button reset = XingShuUIFactory.CreateButton(header, "ResetAll", "恢复全部默认", primarySp, primaryTint, Color.white, XingShuHotkeys.ResetAll, 13);
         Place(reset.gameObject, 1f, 1f, -176f, -10f, 156f, 32f);
         GameObject statusCard = Card(content, "Status", 72f);
         _status = XingShuUIFactory.CreateText(statusCard, "Text", "", 14, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
@@ -40,14 +44,14 @@ internal sealed class XingShuHotkeySettingsView
             GameObject row = Card(content, "Shortcut_" + binding.Action, 94f);
             Text name = XingShuUIFactory.CreateText(row, "Name", binding.Name, 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             Place(name.gameObject, 0f, 1f, 20f, -4f, -40f, 32f);
-            Button change = XingShuUIFactory.CreateButton(row, "Bind", binding.Display, null, XingShuUITheme.Pink, Color.white,
+            Button change = XingShuUIFactory.CreateButton(row, "Bind", binding.Display, primarySp, primaryTint, Color.white,
                 () => XingShuHotkeys.BeginCapture(index), 14);
             Place(change.gameObject, 0f, 1f, 20f, -42f, -210f, 38f);
             _labels[i] = change.GetComponentInChildren<Text>();
-            Button restore = XingShuUIFactory.CreateButton(row, "Default", "默认", null, XingShuUITheme.Card, XingShuUITheme.PrimaryText,
+            Button restore = XingShuUIFactory.CreateButton(row, "Default", "默认", secondarySp, secondaryTint, XingShuUITheme.PrimaryText,
                 () => Set(index, true), 13);
             Place(restore.gameObject, 1f, 1f, -174f, -42f, 72f, 38f);
-            Button clear = XingShuUIFactory.CreateButton(row, "Clear", "清除", null, XingShuUITheme.Card, XingShuUITheme.PrimaryText,
+            Button clear = XingShuUIFactory.CreateButton(row, "Clear", "清除", secondarySp, secondaryTint, XingShuUITheme.PrimaryText,
                 () => Set(index, false), 13);
             Place(clear.gameObject, 1f, 1f, -92f, -42f, 72f, 38f);
             clear.interactable = binding.Action != XingShuShortcut.Center;

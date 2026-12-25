@@ -62,9 +62,12 @@ namespace XingShuRuntime.UI
             float cardHeight = XingShuMatchPlayerCard.PreferredHeight(false, XingShuMobileUIHelper.IsMobile, mask);
             for (int i = 0; i < 4; i++)
             {
-                var cardGo = Card(content, "Player" + i, cardHeight);
-                _playerLayouts[i] = cardGo.GetComponent<LayoutElement>();
-                _players[i] = new XingShuMatchPlayerCard(cardGo, false);
+                var slot = XingShuUIFactory.CreateUIObject("PlayerSlot" + i, content);
+                var le = slot.AddComponent<LayoutElement>();
+                le.minHeight = le.preferredHeight = cardHeight;
+                le.flexibleHeight = 0f;
+                _playerLayouts[i] = le;
+                _players[i] = new XingShuMatchPlayerCard(slot, false);
             }
             var note = Card(content, "RatingSource", 146);
             var text = XingShuDetailLayout.Text(note.transform,

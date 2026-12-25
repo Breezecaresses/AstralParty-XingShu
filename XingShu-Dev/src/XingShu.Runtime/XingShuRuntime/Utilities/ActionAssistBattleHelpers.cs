@@ -341,9 +341,9 @@ namespace XingShuRuntime.Utilities
             };
             root.SetSize(totalW, totalH);
 
-            AddBorderedRoundRect(root, totalW, totalH, 12f, 1.5f,
-                new Color(0.35f, 0.78f, 1.0f, 0.78f),
-                new Color(0.05f, 0.08f, 0.15f, 0.90f));
+            ComicChrome.AddPlate(root, 0f, 0f, totalW, totalH,
+                faceRgb: ComicChrome.Face, corner: 12f, rim: 2.8f, dieCut: true, halftone: true,
+                headerH: headerH + pad * 0.6f, headerRgb: ComicChrome.Header);
 
             var titleLbl = new GTextField
             {
@@ -353,11 +353,7 @@ namespace XingShuRuntime.Utilities
                 verticalAlign = VertAlignType.Middle,
                 text = title,
             };
-            var ttf = titleLbl.textFormat;
-            ttf.size = Mathf.RoundToInt(14f * sc);
-            ttf.bold = true;
-            ttf.color = new Color(0.82f, 0.95f, 1f, 1f);
-            titleLbl.textFormat = ttf;
+            ComicChrome.ApplyLabelStyle(titleLbl, Mathf.RoundToInt(14f * sc), ComicChrome.SkySoft, bold: true, stroke: 1.4f);
             titleLbl.SetSize(totalW - pad * 2f, headerH);
             titleLbl.SetXY(pad, pad * 0.6f);
             root.AddChild(titleLbl);
@@ -369,11 +365,8 @@ namespace XingShuRuntime.Utilities
                 float dy = pad + headerH;
 
                 // Dice number pill
-                var dBg = new GGraph { touchable = false };
-                dBg.SetSize(colW, diceBadgeH);
-                dBg.DrawRoundRect(colW, diceBadgeH, new Color(0.12f, 0.22f, 0.36f, 0.95f), new float[] { 6f, 6f, 6f, 6f });
-                dBg.SetXY(cx, dy);
-                root.AddChild(dBg);
+                ComicChrome.AddPlate(root, cx, dy, colW, diceBadgeH,
+                    faceRgb: ComicChrome.Card, corner: 7f, rim: 2.0f, halftone: false);
 
                 var dLbl = new GTextField
                 {
@@ -383,11 +376,7 @@ namespace XingShuRuntime.Utilities
                     verticalAlign = VertAlignType.Middle,
                     text = $"{slot.DicePoint} 步",
                 };
-                var dtf = dLbl.textFormat;
-                dtf.size = Mathf.RoundToInt(13f * sc);
-                dtf.bold = true;
-                dtf.color = new Color(0.98f, 0.88f, 0.44f, 1f);
-                dLbl.textFormat = dtf;
+                ComicChrome.ApplyLabelStyle(dLbl, Mathf.RoundToInt(13f * sc), ComicChrome.Lit, bold: true, stroke: 1.3f);
                 dLbl.SetSize(colW, diceBadgeH);
                 dLbl.SetXY(cx, dy);
                 root.AddChild(dLbl);
@@ -412,24 +401,14 @@ namespace XingShuRuntime.Utilities
                     float iy = startY + r * (iconSz + iconGap);
                     bool isBorn = selfBornChecker != null && selfBornChecker(o.LandingNodeId);
 
-                    Color ring = isBorn
-                        ? new Color(0.99f, 0.82f, 0.24f, 0.98f)
+                    int ringRgb = isBorn
+                        ? ComicChrome.Lit
                         : o.LandingHasMonster
-                            ? new Color(0.96f, 0.32f, 0.38f, 0.96f)
-                            : new Color(0.32f, 0.78f, 0.98f, 0.88f);
+                            ? ComicChrome.Crimson
+                            : ComicChrome.Sky;
 
-                    var outerRing = new GGraph { touchable = false };
-                    outerRing.SetSize(iconSz, iconSz);
-                    outerRing.DrawEllipse(iconSz, iconSz, ring);
-                    outerRing.SetXY(ix, iy);
-                    root.AddChild(outerRing);
-
-                    var frame = new GGraph { touchable = false };
-                    float innerSz = Mathf.Max(4f, iconSz - 4f);
-                    frame.SetSize(innerSz, innerSz);
-                    frame.DrawEllipse(innerSz, innerSz, new Color(0.08f, 0.12f, 0.20f, 0.95f));
-                    frame.SetXY(ix + 2f, iy + 2f);
-                    root.AddChild(frame);
+                    ComicChrome.AddRingCircle(root, ix + iconSz * 0.5f, iy + iconSz * 0.5f, iconSz,
+                        faceRgb: ComicChrome.Plate, ringRgb: ringRgb, ringWidth: 2.6f, outerInk: true);
 
                     string url = landIconResolver != null ? landIconResolver(o.LandingNodeId) : string.Empty;
                     if (!string.IsNullOrEmpty(url))
@@ -453,17 +432,14 @@ namespace XingShuRuntime.Utilities
                     string risk = o.LandingHasMonster ? "怪" : (o.LandingHasHazard ? "障" : (o.LandingHasPlayer ? "人" : string.Empty));
                     if (!string.IsNullOrEmpty(risk))
                     {
-                        Color rCol = o.LandingHasMonster
-                            ? new Color(0.88f, 0.18f, 0.24f, 0.96f)
+                        int rRgb = o.LandingHasMonster
+                            ? ComicChrome.Crimson
                             : o.LandingHasHazard
-                                ? new Color(0.88f, 0.48f, 0.10f, 0.96f)
-                                : new Color(0.16f, 0.52f, 0.88f, 0.96f);
-                        float bSz = 16f * sc;
-                        var bBg = new GGraph { touchable = false };
-                        bBg.SetSize(bSz, bSz);
-                        bBg.DrawRoundRect(bSz, bSz, rCol, new float[] { 4f, 4f, 4f, 4f });
-                        bBg.SetXY(ix + iconSz - bSz + 2f, iy - 2f);
-                        root.AddChild(bBg);
+                                ? ComicChrome.Amber
+                                : ComicChrome.Sky;
+                        float bSz = 17f * sc;
+                        ComicChrome.AddRingCircle(root, ix + iconSz - bSz * 0.5f + 2f, iy - 2f + bSz * 0.5f, bSz,
+                            faceRgb: rRgb, ringRgb: ComicChrome.Edge, ringWidth: 1.4f, outerInk: true);
 
                         var bTxt = new GTextField
                         {
@@ -473,11 +449,7 @@ namespace XingShuRuntime.Utilities
                             verticalAlign = VertAlignType.Middle,
                             text = risk,
                         };
-                        var btf = bTxt.textFormat;
-                        btf.size = Mathf.Max(9, Mathf.RoundToInt(10f * sc));
-                        btf.bold = true;
-                        btf.color = Color.white;
-                        bTxt.textFormat = btf;
+                        ComicChrome.ApplyLabelStyle(bTxt, Mathf.Max(9, Mathf.RoundToInt(10f * sc)), ComicChrome.Text, bold: true, stroke: 1.2f);
                         bTxt.SetSize(bSz, bSz);
                         bTxt.SetXY(ix + iconSz - bSz + 2f, iy - 2f);
                         root.AddChild(bTxt);
@@ -681,7 +653,7 @@ namespace XingShuRuntime.Utilities
             if (_autoSkipShop)
             {
                 string label = mobile ? "自动跳店 ✓" : $"自动跳店 [{shopKey}]";
-                chips.Add(BuildMiniToggleChip(label, h - 6f, new Color(0.10f, 0.44f, 0.56f, 0.96f), () =>
+                chips.Add(BuildMiniToggleChip(label, h - 6f, ComicChrome.CyanDeep, ComicChrome.Cyan, () =>
                 {
                     _autoSkipShop = false;
                     onShopToggle?.Invoke(false);
@@ -691,7 +663,7 @@ namespace XingShuRuntime.Utilities
             if (_autoSkipMonster)
             {
                 string label = mobile ? "自动放怪 ✓" : $"自动放怪 [{monKey}]";
-                chips.Add(BuildMiniToggleChip(label, h - 6f, new Color(0.56f, 0.34f, 0.12f, 0.96f), () =>
+                chips.Add(BuildMiniToggleChip(label, h - 6f, ComicChrome.AmberDeep, ComicChrome.Amber, () =>
                 {
                     _autoSkipMonster = false;
                     onMonsterToggle?.Invoke(false);
@@ -707,9 +679,8 @@ namespace XingShuRuntime.Utilities
             float totalW = Mathf.Max(90f, curX - gap + pad);
             root.SetSize(totalW, h);
 
-            AddBorderedRoundRect(root, totalW, h, 8f, 1.2f,
-                new Color(0.42f, 0.78f, 0.95f, 0.65f),
-                new Color(0.05f, 0.08f, 0.14f, 0.86f));
+            ComicChrome.AddPlate(root, 0f, 0f, totalW, h,
+                faceRgb: ComicChrome.Face, corner: 9f, rim: 2.4f, dieCut: true, halftone: true);
             for (int i = 0; i < chips.Count; i++) root.AddChild(chips[i]);
 
             GRoot.inst.AddChild(root);
@@ -717,33 +688,14 @@ namespace XingShuRuntime.Utilities
             _skipStatusPill = root;
         }
 
-        private static void AddBorderedRoundRect(GComponent parent, float w, float h, float radius, float border, Color borderColor, Color fillColor)
-        {
-            var outer = new GGraph { touchable = false };
-            outer.SetSize(w, h);
-            outer.DrawRoundRect(w, h, borderColor, new float[] { radius, radius, radius, radius });
-            parent.AddChild(outer);
-
-            float iw = Mathf.Max(2f, w - border * 2f);
-            float ih = Mathf.Max(2f, h - border * 2f);
-            float ir = Mathf.Max(1f, radius - border);
-            var inner = new GGraph { touchable = false };
-            inner.SetSize(iw, ih);
-            inner.SetXY(border, border);
-            inner.DrawRoundRect(iw, ih, fillColor, new float[] { ir, ir, ir, ir });
-            parent.AddChild(inner);
-        }
-
-        private static GComponent BuildMiniToggleChip(string text, float h, Color fill, Action onClick)
+        private static GComponent BuildMiniToggleChip(string text, float h, int faceRgb, int ringRgb, Action onClick)
         {
             int fs = Application.isMobilePlatform ? 14 : 12;
-            float w = text.Length * (fs * 0.85f) + 18f;
+            float w = text.Length * (fs * 0.85f) + 20f;
             var chip = new GComponent { opaque = true, touchable = true };
             chip.SetSize(w, h);
-            var bg = new GGraph { touchable = false };
-            bg.SetSize(w, h);
-            bg.DrawRoundRect(w, h, fill, new float[] { 6f, 6f, 6f, 6f });
-            chip.AddChild(bg);
+            ComicChrome.AddPlate(chip, 0f, 0f, w, h,
+                faceRgb: faceRgb, corner: 6f, rim: 2.0f, halftone: false, innerRingRgb: ringRgb, innerRingW: 1.4f);
 
             var lbl = new GTextField
             {
@@ -753,11 +705,7 @@ namespace XingShuRuntime.Utilities
                 verticalAlign = VertAlignType.Middle,
                 text = text,
             };
-            var tf = lbl.textFormat;
-            tf.size = fs;
-            tf.bold = true;
-            tf.color = Color.white;
-            lbl.textFormat = tf;
+            ComicChrome.ApplyLabelStyle(lbl, fs, ComicChrome.Text, bold: true, stroke: 1.3f);
             lbl.SetSize(w, h);
             chip.AddChild(lbl);
 

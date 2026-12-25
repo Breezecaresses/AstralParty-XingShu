@@ -537,11 +537,7 @@ namespace XingShuRuntime.UI
                 if (_subPanels[i] != null) _subPanels[i].SetActive(i == _subTab);
                 if (_subTabBtns[i] != null)
                 {
-                    Image img = _subTabBtns[i].GetComponent<Image>();
-                    if (img != null)
-                    {
-                        img.color = i == _subTab ? new Color(0.86f, 0.94f, 1.0f, 1f) : Color.white;
-                    }
+                    XingShuGlassSkin.ApplySelectableButton(_subTabBtns[i], i == _subTab);
                 }
             }
             if (_subTab == 1) CreditGuardRuntime.Instance?.RefreshFleetRooms();

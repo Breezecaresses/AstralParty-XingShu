@@ -87,6 +87,7 @@ namespace XingShuRuntime.UI
         private HandTruthSourceMode _lastObservedTruthMode = HandTruthSourceMode.None;
         private string _lastObservedResponse = "";
         private string _lastObservedBridgeSummary = "";
+        private bool _lastObservedGlass;
         private int _lastObservedPlayersCount = -1;
         private string _lastObservedHandsSignature = "";
 
@@ -811,6 +812,7 @@ namespace XingShuRuntime.UI
 #else
             string curBridgeSummary = "";
 #endif
+            bool curGlass = XingShuGlassSkin.IsActive;
             if (_lastObservedNeedFetch != curNeedFetch ||
                 _lastObservedActiveDisplay != curActiveDisplay ||
                 _lastObservedPveMode != curPveMode ||
@@ -818,6 +820,7 @@ namespace XingShuRuntime.UI
                 _lastObservedTruthMode != curTruthMode ||
                 _lastObservedResponse != curResponse ||
                 _lastObservedBridgeSummary != curBridgeSummary ||
+                _lastObservedGlass != curGlass ||
                 _lastObservedEnabled != curEnabled)
             {
                 _lastObservedNeedFetch = curNeedFetch;
@@ -827,37 +830,44 @@ namespace XingShuRuntime.UI
                 _lastObservedTruthMode = curTruthMode;
                 _lastObservedResponse = curResponse;
                 _lastObservedBridgeSummary = curBridgeSummary;
+                _lastObservedGlass = curGlass;
 
                 if (_syncStatusText != null)
                 {
+                    string cOk = curGlass ? "#5CE2B0" : "#087059";
+                    string cMuted = curGlass ? "#9FB2CA" : "#64748B";
+                    string cWarn = curGlass ? "#FCD34D" : "#B45309";
+                    string cCyan = curGlass ? "#67E8F9" : "#0369A1";
+                    string cPurple = curGlass ? "#C4B5FD" : "#7E22CE";
+
                     string overlayTag = curEnabled
-                        ? "<color=#087059>同步已启用</color>"
-                        : "<color=#94a3b8>同步已关闭</color>";
-                    string fetchTag = curNeedFetch ? "<color=#f59e0b>🟡 存在变动</color>" : "<color=#10b981>🟢 最新</color>";
-                    string displayTag = curActiveDisplay ? "<color=#00e5ff>详情挂件已开启</color>" : "<color=#94a3b8>详情挂件已收起</color>";
+                        ? $"<color={cOk}>同步已启用</color>"
+                        : $"<color={cMuted}>同步已关闭</color>";
+                    string fetchTag = curNeedFetch ? $"<color={cWarn}>🟡 存在变动</color>" : $"<color={cOk}>🟢 最新</color>";
+                    string displayTag = curActiveDisplay ? $"<color={cCyan}>详情挂件已开启</color>" : $"<color={cMuted}>详情挂件已收起</color>";
                     string envTag;
                     if (curTruthMode == HandTruthSourceMode.LOCAL_SPECTATOR || curSpectatorMode)
                     {
                         var (rId, epoch, seq) = XingShu.Spectator.SpectatorStateStore.GetSessionInfo();
-                        envTag = $"<color=#38bdf8>👁️ 官方观战 (房号: {rId})</color>";
+                        envTag = $"<color={cCyan}>👁️ 官方观战 (房号: {rId})</color>";
                     }
                     else if (curTruthMode == HandTruthSourceMode.HUB_MIRROR_FROM_SPECTATOR)
                     {
                         var snap = HandTruthSource.CurrentSnapshot;
-                        envTag = $"<color=#a855f7>🪞 观战镜像 (房号: {snap?.RoomId})</color>";
+                        envTag = $"<color={cPurple}>🪞 观战镜像 (房号: {snap?.RoomId})</color>";
                     }
                     else if (curTruthMode == HandTruthSourceMode.LOCAL_PVE_AUTHORITATIVE || curPveMode)
                     {
-                        envTag = "<color=#10b981>🎮 PVE 战斗中</color>";
+                        envTag = $"<color={cOk}>🎮 PVE 战斗中</color>";
                     }
                     else
                     {
-                        envTag = "<color=#64748b>⏸ 未在支持局内</color>";
+                        envTag = $"<color={cMuted}>⏸ 未在支持局内</color>";
                     }
 #if !XINGSHU_ANDROID_PREVIEW
                     string hubTag = hubLinked
-                        ? $"<color=#10b981>🟢 已连启动器 ({hubPlat}{(hubUid > 0 ? " · UID " + hubUid : "")})</color>"
-                        : "<color=#f59e0b>🔴 未连桌面启动器</color>";
+                        ? $"<color={cOk}>🟢 已连启动器 ({hubPlat}{(hubUid > 0 ? " · UID " + hubUid : "")})</color>"
+                        : $"<color={cWarn}>🔴 未连桌面启动器</color>";
                     _syncStatusText.text = $"[{overlayTag}]  [{hubTag}]  [挂件: {displayTag}]  [{envTag}]";
 #else
                     _syncStatusText.text = $"[显示: {overlayTag}]  [待拉取: {fetchTag}]  [挂件: {displayTag}]  [环境: {envTag}]";
@@ -906,13 +916,15 @@ namespace XingShuRuntime.UI
                 {
                     bool isSupported = (curPveMode || curSpectatorMode || curTruthMode != HandTruthSourceMode.None);
                     _syncButton.interactable = isSupported;
-                    if (_syncButtonImage != null)
+                    if (_syncButtonImage != null && !curGlass)
                     {
                         _syncButtonImage.color = isSupported ? Color.white : new Color(0.4f, 0.4f, 0.4f, 0.6f);
                     }
                     if (_syncButtonText != null)
                     {
-                        _syncButtonText.color = isSupported ? XingShuUITheme.PrimaryText : XingShuUITheme.SecondaryText;
+                        _syncButtonText.color = curGlass
+                            ? (isSupported ? XingShuGlassSkin.TextPrimary : XingShuGlassSkin.TextMuted)
+                            : (isSupported ? XingShuUITheme.PrimaryText : XingShuUITheme.SecondaryText);
                     }
                 }
             }

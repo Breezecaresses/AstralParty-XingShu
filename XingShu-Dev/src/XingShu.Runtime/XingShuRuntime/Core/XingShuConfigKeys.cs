@@ -845,6 +845,8 @@ internal static class XingShuConfigKeys
 	internal const bool PartyDetectorShowRoomBannerDefault = true;
 	internal const string PartyDetectorShowSoloTag = "XINGSHU_PARTY_SHOW_SOLO";
 	internal const bool PartyDetectorShowSoloTagDefault = false;
+	internal const string PartyDetectorShowToolTag = "XINGSHU_PARTY_SHOW_TOOL_TAG";
+	internal const bool PartyDetectorShowToolTagDefault = true;
 	internal const string PartyDetectorCloudEnabled = "XINGSHU_PARTY_CLOUD_ENABLED";
 	internal const bool PartyDetectorCloudEnabledDefault = true;
 

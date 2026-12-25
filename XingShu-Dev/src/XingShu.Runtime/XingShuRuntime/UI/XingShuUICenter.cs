@@ -1312,7 +1312,15 @@ namespace XingShuRuntime.UI
             upRt.offsetMax = Vector2.zero;
             uidPrefix.raycastTarget = false;
 
-            Text uidVer = XingShuUIFactory.CreateText(uidGo, "UidVersion", "v0.2.0", 18, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            string shortVer = XingShu.Runtime.XingShuRuntimeHost.RuntimeVersion;
+            int rIdx = shortVer.LastIndexOf("-r", StringComparison.OrdinalIgnoreCase);
+            if (rIdx >= 0 && rIdx + 1 < shortVer.Length) shortVer = shortVer.Substring(rIdx + 1);
+            else
+            {
+                int pIdx = shortVer.LastIndexOf("preview", StringComparison.OrdinalIgnoreCase);
+                if (pIdx >= 0) shortVer = "p" + shortVer.Substring(pIdx + 7);
+            }
+            Text uidVer = XingShuUIFactory.CreateText(uidGo, "UidVersion", shortVer, 18, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
             RectTransform uvRt = uidVer.rectTransform;
             uvRt.anchorMin = new Vector2(0.33f, 0f);
             uvRt.anchorMax = new Vector2(0.95f, 1f);

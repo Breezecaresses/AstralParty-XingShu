@@ -835,15 +835,17 @@ namespace XingShuRuntime.Utilities
                 if (plan.ExtraMovePoint != 0)
                 {
                     bool boosted = plan.ExtraMovePoint > 0;
-                    Color stepBg = boosted ? new Color(0.08f, 0.28f, 0.22f, 0.92f) : new Color(0.32f, 0.11f, 0.14f, 0.92f);
-                    Color stepBorder = boosted ? new Color(0.28f, 0.88f, 0.65f, 0.95f) : new Color(0.98f, 0.45f, 0.52f, 0.95f);
+                    int stepFace = boosted ? ComicChrome.MintDeep : ComicChrome.CrimsonDeep;
+                    int stepRing = boosted ? ComicChrome.Mint : ComicChrome.Crimson;
                     string stepText = $"实走{slot.EffectiveSteps}步";
                     float pillW = Mathf.Clamp((btnRight - btnLeft) * 0.94f, 54f, 88f);
                     float pillH = isMobile ? 22f : 19f;
 
-                    AddBorderedRoundRect(_uiLayer, centerX - pillW * 0.5f, btnBottom + 3f, pillW, pillH, 1.2f, stepBorder, stepBg, 6f);
+                    ComicChrome.AddPlate(_uiLayer, centerX - pillW * 0.5f, btnBottom + 3f, pillW, pillH,
+                        faceRgb: stepFace, corner: 7f, rim: 2.0f, borderRgb: ComicChrome.Ink,
+                        halftone: false, innerRingRgb: stepRing, innerRingW: 1.4f);
 
-                    var lbl = CreateCrispLabel(stepText, isMobile ? 13 : 11, boosted ? new Color(0.65f, 0.98f, 0.82f) : new Color(1f, 0.72f, 0.76f), bold: true);
+                    var lbl = CreateCrispLabel(stepText, isMobile ? 13 : 11, PanelParts.Color(boosted ? ComicChrome.MintSoft : ComicChrome.CrimsonSoft), bold: true);
                     lbl.autoSize = AutoSizeType.None;
                     lbl.align = AlignType.Center;
                     lbl.verticalAlign = VertAlignType.Middle;
@@ -897,10 +899,10 @@ namespace XingShuRuntime.Utilities
                 {
                     float moreY = btnTop - 8f - renderCount * (iconSize + iconGap) - 20f;
                     if (moreY < topMostIconY) topMostIconY = moreY;
-                    AddBorderedRoundRect(_uiLayer, centerX - 18f, moreY, 36f, 18f, 1.2f,
-                        new Color(0.58f, 0.68f, 0.85f, 0.85f), new Color(0.08f, 0.11f, 0.18f, 0.92f), 9f);
+                    ComicChrome.AddPill(_uiLayer, centerX - 18f, moreY, 36f, 18f,
+                        faceRgb: ComicChrome.Plate, borderRgb: ComicChrome.Ink, rim: 2.0f, halftone: false);
 
-                    var moreTxt = CreateCrispLabel("+" + overflow, 11, new Color(0.92f, 0.95f, 1f), bold: true);
+                    var moreTxt = CreateCrispLabel("+" + overflow, 11, PanelParts.Color(ComicChrome.Text), bold: true);
                     moreTxt.autoSize = AutoSizeType.None;
                     moreTxt.align = AlignType.Center;
                     moreTxt.verticalAlign = VertAlignType.Middle;
@@ -942,17 +944,16 @@ namespace XingShuRuntime.Utilities
             holder.SetSize(size, size);
             holder.onClick.Set((EventCallback0)delegate { onClick?.Invoke(); });
 
-            // Outer glowing ring when active/hovered + crisp circular dark backing
+            // Crisp comic circular backing (outer dark ink rim + branch color ring + solid purple-charcoal face)
             if (highlighted)
             {
-                var glow = new GGraph { touchable = false };
-                glow.SetXY(-3f, -3f);
-                glow.DrawEllipse(size + 6f, size + 6f, new Color(ringColor.r, ringColor.g, ringColor.b, 0.36f));
-                holder.AddChild(glow);
+                ComicChrome.AddRingCircle(holder, size * 0.5f, size * 0.5f, size + 6f,
+                    faceRgb: ComicChrome.Face, ringRgb: ComicChrome.Edge, ringWidth: 2.2f, outerInk: true);
             }
 
-            AddBorderedEllipse(holder, size * 0.5f, size * 0.5f, size, size,
-                highlighted ? 3.2f : 2.4f, ringColor, new Color(0.08f, 0.11f, 0.18f, 0.92f));
+            ComicChrome.AddRingCircle(holder, size * 0.5f, size * 0.5f, size,
+                faceRgb: ComicChrome.Plate, ringRgb: ComicChrome.Rgb(ringColor),
+                ringWidth: highlighted ? 3.2f : 2.6f, outerInk: true);
 
             // Native circular tile icon via UnitLand.GetLandIcon() using game's UI.TextureLoader (Addressables UT_Platform_*)
             string iconUrl = ResolveLandIcon(outc.LandingNodeId);
@@ -989,8 +990,9 @@ namespace XingShuRuntime.Utilities
             if (!string.IsNullOrEmpty(shortArrow))
             {
                 float dSize = Mathf.Clamp(size * 0.36f, 16f, 22f);
-                AddBorderedRoundRect(holder, -2f, size - dSize + 2f, dSize, dSize, 1.2f,
-                    Color.white, new Color(ringColor.r * 0.82f, ringColor.g * 0.82f, ringColor.b * 0.82f, 0.96f), dSize * 0.5f);
+                ComicChrome.AddRingCircle(holder, -2f + dSize * 0.5f, size - dSize * 0.5f + 2f, dSize,
+                    faceRgb: PanelInk.Shade(ComicChrome.Rgb(ringColor), 0.85f),
+                    ringRgb: ComicChrome.Edge, ringWidth: 1.4f, outerInk: true);
 
                 var dirTxt = CreateCrispLabel(shortArrow, Mathf.Clamp(Mathf.RoundToInt(dSize * 0.68f), 10, 14), Color.white, bold: true);
                 dirTxt.autoSize = AutoSizeType.None;
@@ -1003,16 +1005,16 @@ namespace XingShuRuntime.Utilities
 
             // Entity warning mini-badge at top-right (Monster > Hazard > Player)
             string warnGlyph = null;
-            Color warnBg = Color.clear;
-            if (outc.LandingHasMonster) { warnGlyph = "怪"; warnBg = new Color(0.88f, 0.18f, 0.22f, 0.96f); }
-            else if (outc.LandingHasHazard) { warnGlyph = "障"; warnBg = new Color(0.92f, 0.44f, 0.08f, 0.96f); }
-            else if (outc.LandingHasPlayer) { warnGlyph = "人"; warnBg = new Color(0.14f, 0.58f, 0.88f, 0.96f); }
+            int warnRgb = 0;
+            if (outc.LandingHasMonster) { warnGlyph = "怪"; warnRgb = ComicChrome.Crimson; }
+            else if (outc.LandingHasHazard) { warnGlyph = "障"; warnRgb = ComicChrome.Amber; }
+            else if (outc.LandingHasPlayer) { warnGlyph = "人"; warnRgb = ComicChrome.Sky; }
 
             if (warnGlyph != null)
             {
                 float wSize = Mathf.Clamp(size * 0.38f, 17f, 23f);
-                AddBorderedRoundRect(holder, size - wSize + 2f, -3f, wSize, wSize, 1.2f,
-                    Color.white, warnBg, wSize * 0.5f);
+                ComicChrome.AddRingCircle(holder, size - wSize * 0.5f + 2f, -3f + wSize * 0.5f, wSize,
+                    faceRgb: warnRgb, ringRgb: ComicChrome.Edge, ringWidth: 1.5f, outerInk: true);
 
                 var wTxt = CreateCrispLabel(warnGlyph, Mathf.Clamp(Mathf.RoundToInt(wSize * 0.62f), 10, 13), Color.white, bold: true);
                 wTxt.autoSize = AutoSizeType.None;
@@ -1029,7 +1031,8 @@ namespace XingShuRuntime.Utilities
                 float dot = Mathf.Clamp(size * 0.24f, 10f, 14f);
                 float cx = size - dot * 0.5f + 1f;
                 float cy = size - dot * 0.5f + 1f;
-                AddBorderedEllipse(holder, cx, cy, dot, dot, 1.4f, Color.white, new Color(0.98f, 0.82f, 0.22f, 0.98f));
+                ComicChrome.AddRingCircle(holder, cx, cy, dot,
+                    faceRgb: ComicChrome.Lit, ringRgb: ComicChrome.Edge, ringWidth: 1.4f, outerInk: true);
             }
 
             return holder;
@@ -1074,8 +1077,8 @@ namespace XingShuRuntime.Utilities
             float barX = Mathf.Clamp(centerX - totalW * 0.5f, 12f, Math.Max(12f, _uiLayer.width - totalW - 12f));
             float barY = Math.Max(8f, bottomY - barH);
 
-            AddBorderedRoundRect(_uiLayer, barX, barY, totalW, barH, 1.5f,
-                new Color(0.45f, 0.58f, 0.78f, 0.55f), new Color(0.05f, 0.08f, 0.14f, 0.88f), barH * 0.5f);
+            ComicChrome.AddPill(_uiLayer, barX, barY, totalW, barH,
+                faceRgb: ComicChrome.Face, borderRgb: ComicChrome.Ink, rim: 2.6f, dieCut: true, halftone: true);
 
             float cursorX = barX + 8f;
             float pillY = barY + 5f;
@@ -1083,19 +1086,16 @@ namespace XingShuRuntime.Utilities
             {
                 int targetBranch = i == 0 ? -1 : plan.Branches[i - 1].BranchIndex;
                 bool active = (_selectedBranch == targetBranch);
-                Color accent = colors[i];
+                int accentRgb = ComicChrome.Rgb(colors[i]);
 
                 var btn = new GComponent { touchable = true, opaque = true };
                 btn.SetSize(widths[i], pillH);
                 btn.SetXY(cursorX, pillY);
 
-                Color fill = active
-                    ? new Color(accent.r * 0.34f, accent.g * 0.34f, accent.b * 0.34f, 0.96f)
-                    : new Color(0.11f, 0.15f, 0.24f, 0.82f);
-                Color border = active
-                    ? accent
-                    : new Color(accent.r, accent.g, accent.b, 0.38f);
-                AddBorderedRoundRect(btn, 0f, 0f, widths[i], pillH, active ? 2f : 1.2f, border, fill, pillH * 0.5f);
+                int faceRgb = active ? ComicChrome.Mix(ComicChrome.Plate, accentRgb, 0.36f) : ComicChrome.Card;
+                ComicChrome.AddPill(btn, 0f, 0f, widths[i], pillH,
+                    faceRgb: faceRgb, borderRgb: ComicChrome.Ink, rim: 2.1f, dieCut: false, halftone: true,
+                    innerRingRgb: active ? accentRgb : -1, innerRingW: 1.8f);
 
                 var txt = txtFields[i];
                 txt.SetXY((widths[i] - txt.width) * 0.5f, (pillH - txt.height) * 0.5f);
@@ -1167,8 +1167,8 @@ namespace XingShuRuntime.Utilities
             float barX = Mathf.Clamp(centerX - barW * 0.5f, 18f, Math.Max(18f, _uiLayer.width - barW - 18f));
             float barY = Mathf.Clamp(desiredY, 8f, Math.Max(8f, _uiLayer.height - barH - 12f));
 
-            AddBorderedRoundRect(_uiLayer, barX, barY, barW, barH, 1.4f,
-                new Color(0.38f, 0.56f, 0.80f, 0.68f), new Color(0.05f, 0.08f, 0.14f, 0.90f), 10f);
+            ComicChrome.AddPlate(_uiLayer, barX, barY, barW, barH,
+                faceRgb: ComicChrome.Plate, corner: 10f, rim: 2.6f, dieCut: true, halftone: true);
 
             txt.SetXY(barX + (barW - txt.width) * 0.5f, barY + (barH - txt.height) * 0.5f);
             _uiLayer.AddChild(txt);
@@ -1414,7 +1414,10 @@ namespace XingShuRuntime.Utilities
         private void DrawStepBead(Vector2 pt, string stepNum, Color col)
         {
             float d = XingShuMobileUIHelper.IsMobile ? 24f : 20f;
-            AddBoardBorderedEllipse(pt.x, pt.y, d, d, 2f, Color.white, new Color(col.r * 0.85f, col.g * 0.85f, col.b * 0.85f, 0.96f));
+            var ring = ComicChrome.AddRingCircle(_boardLayer, pt.x, pt.y, d,
+                faceRgb: PanelInk.Shade(ComicChrome.Rgb(col), 0.88f),
+                ringRgb: ComicChrome.Edge, ringWidth: 1.8f, outerInk: true);
+            _boardObjects.Add(ring.Graph);
 
             var txt = CreateCrispLabel(stepNum, XingShuMobileUIHelper.IsMobile ? 13 : 11, Color.white, bold: true);
             txt.autoSize = AutoSizeType.None;
@@ -1451,94 +1454,23 @@ namespace XingShuRuntime.Utilities
             int fontSize = XingShuMobileUIHelper.IsMobile ? 16 : 14;
             var txt = CreateCrispLabel(label, fontSize, Color.white, bold: true);
             txt.autoSize = AutoSizeType.Both;
-            float pw = Mathf.Max(52f, txt.width + 16f);
-            float ph = Mathf.Max(24f, txt.height + 8f);
+            float pw = Mathf.Max(56f, txt.width + 20f);
+            float ph = Mathf.Max(26f, txt.height + 10f);
             float px = pt.x - pw * 0.5f;
             float py = pt.y - ph * 0.5f;
 
-            Color fill = isLanding
-                ? new Color(0.06f, 0.09f, 0.16f, 0.92f)
-                : new Color(0.07f, 0.11f, 0.18f, 0.84f);
-            AddBoardBorderedRoundRect(px, py, pw, ph, isLanding ? 2f : 1.5f, col, fill, ph * 0.5f);
+            var plate = ComicChrome.AddPill(_boardLayer, px, py, pw, ph,
+                faceRgb: isLanding ? ComicChrome.Plate : ComicChrome.Face,
+                borderRgb: ComicChrome.Ink,
+                rim: 2.3f,
+                dieCut: false,
+                halftone: true,
+                innerRingRgb: ComicChrome.Rgb(col),
+                innerRingW: isLanding ? 1.8f : 1.4f);
+            _boardObjects.Add(plate.Graph);
 
             txt.SetXY(px + (pw - txt.width) * 0.5f, py + (ph - txt.height) * 0.5f);
             AddBoardObject(txt);
-        }
-
-        private static void AddBorderedRoundRect(GComponent parent, float x, float y, float w, float h, float border, Color borderColor, Color fillColor, float radius)
-        {
-            float r = Mathf.Min(radius, Mathf.Min(w, h) * 0.5f);
-            var outer = new GGraph { touchable = false };
-            outer.SetXY(x, y);
-            outer.DrawRoundRect(w, h, borderColor, new[] { r, r, r, r });
-            parent.AddChild(outer);
-
-            float iw = w - border * 2f;
-            float ih = h - border * 2f;
-            if (iw > 1f && ih > 1f)
-            {
-                float ir = Mathf.Max(0f, r - border);
-                var inner = new GGraph { touchable = false };
-                inner.SetXY(x + border, y + border);
-                inner.DrawRoundRect(iw, ih, fillColor, new[] { ir, ir, ir, ir });
-                parent.AddChild(inner);
-            }
-        }
-
-        private static void AddBorderedEllipse(GComponent parent, float cx, float cy, float w, float h, float border, Color borderColor, Color fillColor)
-        {
-            var outer = new GGraph { touchable = false };
-            outer.SetXY(cx - w * 0.5f, cy - h * 0.5f);
-            outer.DrawEllipse(w, h, borderColor);
-            parent.AddChild(outer);
-
-            float iw = w - border * 2f;
-            float ih = h - border * 2f;
-            if (iw > 1f && ih > 1f)
-            {
-                var inner = new GGraph { touchable = false };
-                inner.SetXY(cx - iw * 0.5f, cy - ih * 0.5f);
-                inner.DrawEllipse(iw, ih, fillColor);
-                parent.AddChild(inner);
-            }
-        }
-
-        private void AddBoardBorderedRoundRect(float x, float y, float w, float h, float border, Color borderColor, Color fillColor, float radius)
-        {
-            float r = Mathf.Min(radius, Mathf.Min(w, h) * 0.5f);
-            var outer = new GGraph { touchable = false };
-            outer.SetXY(x, y);
-            outer.DrawRoundRect(w, h, borderColor, new[] { r, r, r, r });
-            AddBoardObject(outer);
-
-            float iw = w - border * 2f;
-            float ih = h - border * 2f;
-            if (iw > 1f && ih > 1f)
-            {
-                float ir = Mathf.Max(0f, r - border);
-                var inner = new GGraph { touchable = false };
-                inner.SetXY(x + border, y + border);
-                inner.DrawRoundRect(iw, ih, fillColor, new[] { ir, ir, ir, ir });
-                AddBoardObject(inner);
-            }
-        }
-
-        private void AddBoardBorderedEllipse(float cx, float cy, float w, float h, float border, Color borderColor, Color fillColor)
-        {
-            var outer = new GGraph { touchable = false };
-            outer.SetXY(cx - w * 0.5f, cy - h * 0.5f);
-            outer.DrawEllipse(w, h, borderColor);
-            AddBoardObject(outer);
-
-            float iw = w - border * 2f;
-            float ih = h - border * 2f;
-            if (iw > 1f && ih > 1f)
-            {
-                var inner = new GGraph { touchable = false };
-                inner.SetXY(cx - iw * 0.5f, cy - ih * 0.5f);
-                inner.DrawEllipse(iw, ih, fillColor);
-                AddBoardObject(inner);
-            }
         }
 
         private void AddBoardObject(GObject obj)
@@ -1684,20 +1616,7 @@ namespace XingShuRuntime.Utilities
 
         private static GTextField CreateCrispLabel(string text, int size, Color color, bool bold, bool ubb = false)
         {
-            var field = new GTextField
-            {
-                touchable = false,
-                UBBEnabled = ubb,
-                stroke = 1.4f,
-                strokeColor = new Color(0.03f, 0.05f, 0.09f, 0.96f),
-            };
-            var tf = field.textFormat;
-            tf.size = size;
-            tf.bold = bold;
-            tf.color = color;
-            field.textFormat = tf;
-            field.text = text ?? "";
-            return field;
+            return ComicChrome.CreateComicLabel(text, size, ComicChrome.Rgb(color), bold, ubb, stroke: 1.5f);
         }
 
         private static Color ParseHexColor(string hex, Color fallback)

@@ -12,16 +12,27 @@ namespace XingShuRuntime.Utilities
     /// </summary>
     internal static class PartyDetectorMath
     {
+        internal enum ClientToolKind
+        {
+            Unknown = 0,
+            XingShuLive = 1,
+            XingShuUser = 2,
+            OtherMod = 3,
+        }
+
         internal sealed class PlayerInput
         {
             public long Uid;
             public string Nick = string.Empty;
+            public string RawNick = string.Empty;
             public int SeatIndex; // 1-based floor index (1..4)
             public long MatchTeamId;
             public long GuildId;
             public bool IsLocal;
             public bool IsLocalFriend;
             public bool IsLocalGuildMember;
+            public string LocalModBrand = string.Empty;
+            public string LocalModReason = string.Empty;
         }
 
         /// <summary>What we know about a group, and therefore how it may be called.</summary>
@@ -65,6 +76,13 @@ namespace XingShuRuntime.Utilities
             public string GuildName = string.Empty;
             public long MatchTeamId;
             public bool? IsShowFight;
+            public ClientToolKind ToolKind = ClientToolKind.Unknown;
+            public string ToolName = string.Empty;
+            public string ToolBadge = string.Empty;
+            public string ToolBattleBadge = string.Empty;
+            public string ToolPlatform = string.Empty;
+            public string ToolVersion = string.Empty;
+            public readonly List<string> ToolReasons = new List<string>();
         }
 
         internal const string SoloBadge = "单排";
@@ -230,6 +248,7 @@ namespace XingShuRuntime.Utilities
                     }
                     res.Reasons.AddRange(grp.Reasons);
                 }
+                ResolveToolState(inp, res, null);
                 snap.PlayersByUid[res.Uid] = res;
                 snap.OrderedPlayers.Add(res);
             }
@@ -521,6 +540,7 @@ namespace XingShuRuntime.Utilities
                     }
                 }
 
+                ResolveToolState(inp, res, pd);
                 snap.PlayersByUid[res.Uid] = res;
                 snap.OrderedPlayers.Add(res);
             }
@@ -528,6 +548,239 @@ namespace XingShuRuntime.Utilities
             NameGroups(snap, inputs);
             FormatSummaries(snap);
             return snap;
+        }
+
+        internal static bool ContainsRichNickMarkup(string rawNick)
+        {
+            if (string.IsNullOrEmpty(rawNick)) return false;
+            string lower = rawNick.ToLowerInvariant();
+            if (lower.IndexOf("[color=", StringComparison.Ordinal) >= 0
+                || lower.IndexOf("[/color]", StringComparison.Ordinal) >= 0
+                || lower.IndexOf("[gradient=", StringComparison.Ordinal) >= 0
+                || lower.IndexOf("[/gradient]", StringComparison.Ordinal) >= 0
+                || lower.IndexOf("[size=", StringComparison.Ordinal) >= 0
+                || lower.IndexOf("[font=", StringComparison.Ordinal) >= 0
+                || lower.IndexOf("<color=", StringComparison.Ordinal) >= 0
+                || lower.IndexOf("</color>", StringComparison.Ordinal) >= 0
+                || lower.IndexOf("<size=", StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+            return (lower.IndexOf("[b]", StringComparison.Ordinal) >= 0 && lower.IndexOf("[/b]", StringComparison.Ordinal) >= 0)
+                || (lower.IndexOf("[i]", StringComparison.Ordinal) >= 0 && lower.IndexOf("[/i]", StringComparison.Ordinal) >= 0)
+                || (lower.IndexOf("[u]", StringComparison.Ordinal) >= 0 && lower.IndexOf("[/u]", StringComparison.Ordinal) >= 0)
+                || (lower.IndexOf("<b>", StringComparison.Ordinal) >= 0 && lower.IndexOf("</b>", StringComparison.Ordinal) >= 0);
+        }
+
+        internal static bool DetectChatModSignal(string msg, out string brand, out string reason)
+        {
+            brand = string.Empty;
+            reason = string.Empty;
+            if (string.IsNullOrEmpty(msg)) return false;
+
+            string trimmed = msg.Trim();
+            string upper = trimmed.ToUpperInvariant();
+            if (upper.StartsWith("[APX]", StringComparison.Ordinal)
+                || upper.StartsWith("[APMM]", StringComparison.Ordinal)
+                || upper.StartsWith("APX:", StringComparison.Ordinal)
+                || upper.IndexOf("[APX_SYNC]", StringComparison.Ordinal) >= 0)
+            {
+                brand = "APX/APMM";
+                reason = "聊天消息携带 APX/APMM 模组协议标记";
+                return true;
+            }
+            if (upper.StartsWith("[MODLOADER]", StringComparison.Ordinal)
+                || upper.StartsWith("[ASTRALML]", StringComparison.Ordinal)
+                || upper.StartsWith("[ML_SYNC]", StringComparison.Ordinal))
+            {
+                brand = "ModLoader";
+                reason = "聊天消息携带 ModLoader 插件协议标记";
+                return true;
+            }
+            if (upper.StartsWith("[ASTRALTOYS]", StringComparison.Ordinal)
+                || upper.StartsWith("[TOYS]", StringComparison.Ordinal))
+            {
+                brand = "AstralToys";
+                reason = "聊天消息携带第三方插件协议标记";
+                return true;
+            }
+
+            int zeroWidthCount = 0;
+            for (int i = 0; i < msg.Length; i++)
+            {
+                char ch = msg[i];
+                if (ch == '\u200B' || ch == '\u200C' || ch == '\u200D' || ch == '\uFEFF' || ch == '\u2060')
+                {
+                    zeroWidthCount++;
+                    if (zeroWidthCount >= 2)
+                    {
+                        brand = "他端插件";
+                        reason = "聊天消息包含隐藏零宽协议字符，疑似插件通信";
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        internal static bool ApplyLocalToolObservation(RoomSnapshot snap, long uid, string brand, string reason)
+        {
+            if (snap == null || uid <= 0 || string.IsNullOrEmpty(brand)) return false;
+            if (!snap.PlayersByUid.TryGetValue(uid, out PlayerResult pr) || pr == null) return false;
+            if (pr.ToolKind == ClientToolKind.XingShuLive) return false;
+
+            bool hadXingShuHistory = pr.ToolKind == ClientToolKind.XingShuUser;
+            SetOtherModTool(pr, brand, reason);
+            if (hadXingShuHistory)
+            {
+                AddToolReason(pr, "历史上也曾使用星枢账号");
+            }
+            FormatSummaries(snap);
+            return true;
+        }
+
+        private static void ResolveToolState(PlayerInput inp, PlayerResult res, Dictionary<string, object> pd)
+        {
+            if (inp == null || res == null) return;
+            res.ToolKind = ClientToolKind.Unknown;
+            res.ToolName = string.Empty;
+            res.ToolBadge = string.Empty;
+            res.ToolBattleBadge = string.Empty;
+            res.ToolPlatform = string.Empty;
+            res.ToolVersion = string.Empty;
+            res.ToolReasons.Clear();
+
+            string cloudKind = pd != null ? ReadStr(pd, "toolKind").ToLowerInvariant() : string.Empty;
+            string cloudName = pd != null ? ReadStr(pd, "toolName") : string.Empty;
+            string cloudPlatform = pd != null ? ReadStr(pd, "toolPlatform") : string.Empty;
+            string cloudVersion = pd != null ? ReadStr(pd, "toolVersion") : string.Empty;
+            var cloudReasons = new List<string>();
+            if (pd != null && pd.TryGetValue("toolReasons", out object trObj) && trObj is List<object> trList)
+            {
+                for (int k = 0; k < trList.Count; k++)
+                {
+                    string s = trList[k]?.ToString();
+                    if (!string.IsNullOrEmpty(s)) cloudReasons.Add(s);
+                }
+            }
+
+            if (inp.IsLocal)
+            {
+                res.ToolKind = ClientToolKind.XingShuLive;
+                res.ToolName = "星枢";
+                res.ToolBadge = "星枢在线";
+                res.ToolBattleBadge = "星枢";
+                res.ToolPlatform = cloudPlatform;
+                res.ToolVersion = cloudVersion;
+                AddToolReason(res, "本机正在运行星枢插件");
+                for (int k = 0; k < cloudReasons.Count; k++) AddToolReason(res, cloudReasons[k]);
+                return;
+            }
+
+            if (cloudKind == "xingshu_live")
+            {
+                res.ToolKind = ClientToolKind.XingShuLive;
+                res.ToolName = string.IsNullOrEmpty(cloudName) ? "星枢" : cloudName;
+                res.ToolBadge = "星枢在线";
+                res.ToolBattleBadge = "星枢";
+                res.ToolPlatform = cloudPlatform;
+                res.ToolVersion = cloudVersion;
+                for (int k = 0; k < cloudReasons.Count; k++) AddToolReason(res, cloudReasons[k]);
+                if (res.ToolReasons.Count == 0) AddToolReason(res, "云端检测到正在使用星枢插件");
+                return;
+            }
+
+            bool hasLiveObservedMod = !string.IsNullOrEmpty(inp.LocalModBrand);
+            bool hasRichNick = ContainsRichNickMarkup(inp.RawNick);
+
+            if (cloudKind == "xingshu_user")
+            {
+                if (hasLiveObservedMod)
+                {
+                    SetOtherModTool(res, inp.LocalModBrand, inp.LocalModReason);
+                    AddToolReason(res, "历史上也曾使用星枢账号");
+                    return;
+                }
+                res.ToolKind = ClientToolKind.XingShuUser;
+                res.ToolName = string.IsNullOrEmpty(cloudName) ? "星枢" : cloudName;
+                res.ToolBadge = "星枢用户";
+                res.ToolBattleBadge = "曾星枢";
+                res.ToolPlatform = cloudPlatform;
+                res.ToolVersion = cloudVersion;
+                for (int k = 0; k < cloudReasons.Count; k++) AddToolReason(res, cloudReasons[k]);
+                if (hasRichNick) AddToolReason(res, "昵称含富文本/炫彩代码");
+                if (res.ToolReasons.Count == 0) AddToolReason(res, "曾绑定或登录星枢服务");
+                return;
+            }
+
+            if (cloudKind == "other_mod")
+            {
+                string brand = string.IsNullOrEmpty(cloudName) ? "他端插件" : cloudName;
+                string reason = cloudReasons.Count > 0 ? cloudReasons[0] : "检测到第三方插件协议特征";
+                SetOtherModTool(res, brand, reason);
+                for (int k = 1; k < cloudReasons.Count; k++) AddToolReason(res, cloudReasons[k]);
+                return;
+            }
+
+            if (hasLiveObservedMod)
+            {
+                SetOtherModTool(res, inp.LocalModBrand, inp.LocalModReason);
+                return;
+            }
+
+            if (hasRichNick)
+            {
+                SetOtherModTool(res, "炫彩插件", "昵称含富文本/炫彩代码，疑似使用炫彩或改名类插件");
+            }
+        }
+
+        private static void SetOtherModTool(PlayerResult res, string brand, string reason)
+        {
+            string cleanBrand = string.IsNullOrEmpty(brand) ? "他端插件" : brand;
+            res.ToolKind = ClientToolKind.OtherMod;
+            res.ToolName = cleanBrand;
+            if (cleanBrand == "他端插件" || cleanBrand == "炫彩插件" || cleanBrand == "疑似插件")
+            {
+                res.ToolBadge = cleanBrand;
+            }
+            else
+            {
+                res.ToolBadge = "他端:" + cleanBrand;
+            }
+
+            if (cleanBrand == "炫彩插件") res.ToolBattleBadge = "炫彩";
+            else if (cleanBrand.IndexOf("APX", StringComparison.OrdinalIgnoreCase) >= 0) res.ToolBattleBadge = "APX";
+            else if (cleanBrand.IndexOf("ModLoader", StringComparison.OrdinalIgnoreCase) >= 0) res.ToolBattleBadge = "ML";
+            else res.ToolBattleBadge = "他端";
+
+            res.ToolReasons.Clear();
+            AddToolReason(res, string.IsNullOrEmpty(reason) ? "检测到第三方插件协议特征" : reason);
+        }
+
+        private static void AddToolReason(PlayerResult res, string reason)
+        {
+            if (res == null || string.IsNullOrEmpty(reason)) return;
+            if (!res.ToolReasons.Contains(reason) && res.ToolReasons.Count < 3)
+            {
+                res.ToolReasons.Add(reason);
+            }
+        }
+
+        internal static string DescribeTool(PlayerResult pr)
+        {
+            if (pr == null || pr.ToolKind == ClientToolKind.Unknown) return string.Empty;
+            string head;
+            if (pr.ToolKind == ClientToolKind.XingShuLive) head = "插件识别：星枢在线";
+            else if (pr.ToolKind == ClientToolKind.XingShuUser) head = "插件识别：星枢用户";
+            else head = "插件识别：" + pr.ToolBadge;
+
+            string detail = pr.ToolReasons.Count > 0 ? string.Join("；", pr.ToolReasons.ToArray()) : string.Empty;
+            if (!string.IsNullOrEmpty(pr.ToolPlatform) && pr.ToolKind != ClientToolKind.OtherMod)
+            {
+                string platTag = pr.ToolPlatform == "ANDROID_PE" ? "手机端" : (pr.ToolPlatform == "PC" ? "电脑端" : pr.ToolPlatform);
+                detail = string.IsNullOrEmpty(detail) ? platTag : (platTag + " · " + detail);
+            }
+            return string.IsNullOrEmpty(detail) ? head : (head + "（" + detail + "）");
         }
 
         internal static void FormatSummaries(RoomSnapshot snap)
@@ -595,10 +848,16 @@ namespace XingShuRuntime.Utilities
             }
 
             detailSb.Append("\n每位玩家：\n");
+            bool anyToolDetected = false;
             for (int i = 0; i < snap.OrderedPlayers.Count; i++)
             {
                 PlayerResult pr = snap.OrderedPlayers[i];
                 detailSb.Append("• ").Append(FormatSeatPlayer(pr)).Append("  [").Append(pr.Badge).Append("]");
+                if (pr.ToolKind != ClientToolKind.Unknown && !string.IsNullOrEmpty(pr.ToolBadge))
+                {
+                    anyToolDetected = true;
+                    detailSb.Append("  【").Append(pr.ToolBadge).Append("】");
+                }
                 if (!string.IsNullOrEmpty(pr.GuildName))
                 {
                     detailSb.Append("  星社：").Append(pr.GuildName);
@@ -624,6 +883,18 @@ namespace XingShuRuntime.Utilities
                     detailSb.Append("（战绩已隐藏）");
                 }
                 if (i + 1 < snap.OrderedPlayers.Count) detailSb.Append('\n');
+            }
+            if (anyToolDetected)
+            {
+                detailSb.Append("\n\n客户端 / 插件识别：");
+                for (int i = 0; i < snap.OrderedPlayers.Count; i++)
+                {
+                    PlayerResult pr = snap.OrderedPlayers[i];
+                    if (pr.ToolKind == ClientToolKind.Unknown) continue;
+                    string reason = pr.ToolReasons.Count > 0 ? pr.ToolReasons[0] : string.Empty;
+                    detailSb.Append("\n• ").Append(FormatSeatPlayer(pr)).Append("：").Append(pr.ToolBadge);
+                    if (!string.IsNullOrEmpty(reason)) detailSb.Append("（").Append(reason).Append("）");
+                }
             }
             snap.DetailText = detailSb.ToString();
         }

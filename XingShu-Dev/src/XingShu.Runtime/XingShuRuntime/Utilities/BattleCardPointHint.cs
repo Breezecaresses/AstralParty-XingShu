@@ -1168,30 +1168,24 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             autoSize = AutoSizeType.Height,
             align = AlignType.Left,
             UBBEnabled = true,
-            stroke = 1.2f,
-            strokeColor = new Color(0f, 0f, 0f, 0.9f),
         };
+        ComicChrome.ApplyLabelStyle(headerLabel, Application.isMobilePlatform ? 20 : 17, ComicChrome.Text, bold: false, stroke: 1.4f);
         var tf = headerLabel.textFormat;
-        tf.size = Application.isMobilePlatform ? 20 : 17;
         tf.lineSpacing = 4;
-        tf.color = new Color(0.95f, 0.97f, 1f, 1f);
         headerLabel.textFormat = tf;
-        headerLabel.SetSize(width - 24f, 0f);
-        headerLabel.SetXY(12f, 9f);
+        headerLabel.SetSize(width - 28f, 0f);
+        headerLabel.SetXY(16f, 10f);
         headerLabel.text = headerText;
 
-        float headerHeight = Mathf.Max(46f, headerLabel.textHeight + 18f);
-        var headerBg = new GGraph { touchable = false };
-        headerBg.SetSize(width, headerHeight);
-        headerBg.DrawRoundRect(width, headerHeight, new Color(0.055f, 0.07f, 0.115f, 0.88f), new[] { 10f, 10f, 10f, 10f });
-        panel.AddChild(headerBg);
-
-        var accentBar = new GGraph { touchable = false };
-        accentBar.SetXY(0f, 8f);
-        accentBar.DrawRoundRect(4f, Mathf.Max(16f, headerHeight - 16f),
-            isAttacker ? new Color(1f, 0.45f, 0.62f, 0.95f) : new Color(0.35f, 0.78f, 1f, 0.95f),
-            new[] { 2f, 2f, 2f, 2f });
-        panel.AddChild(accentBar);
+        float headerHeight = Mathf.Max(48f, headerLabel.textHeight + 20f);
+        ComicChrome.AddPlate(panel, 0f, 0f, width, headerHeight,
+            faceRgb: ComicChrome.Plate,
+            corner: 10f,
+            rim: 2.6f,
+            dieCut: true,
+            halftone: true,
+            accentRgb: isAttacker ? ComicChrome.Crimson : ComicChrome.Sky,
+            accentLeftW: 4.5f);
         panel.AddChild(headerLabel);
 
         totalHeight = headerHeight;
@@ -1259,22 +1253,14 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         }
         displayName = HandCardDock.PlainCardText(displayName);
 
-        Color borderColor = isAttacker
-            ? new Color(1f, 0.45f, 0.56f, 0.96f)
-            : new Color(0.36f, 0.80f, 1f, 0.96f);
-        var cardBg = new GGraph { touchable = false };
-        cardBg.SetSize(MiniCardW, MiniCardH);
-        cardBg.DrawRect(MiniCardW, MiniCardH, 2, borderColor, new Color(0.11f, 0.14f, 0.22f, 0.96f));
-        holder.AddChild(cardBg);
+        int borderRgb = isAttacker ? ComicChrome.Crimson : ComicChrome.Sky;
+        ComicChrome.AddPlate(holder, 0f, 0f, MiniCardW, MiniCardH,
+            faceRgb: ComicChrome.Face, corner: 8f, rim: 2.2f, borderRgb: ComicChrome.Ink,
+            dieCut: false, halftone: false, innerRingRgb: borderRgb, innerRingW: 1.8f);
 
         // Styled inner placeholder visible while texture loads or for facedown cards (never a dead black box).
-        var innerTrim = new GGraph { touchable = false };
-        innerTrim.SetXY(5f, 5f);
-        innerTrim.SetSize(MiniCardW - 10f, MiniCardH - 28f);
-        innerTrim.DrawRect(MiniCardW - 10f, MiniCardH - 28f, 1,
-            new Color(borderColor.r, borderColor.g, borderColor.b, 0.32f),
-            new Color(0.15f, 0.19f, 0.30f, 0.92f));
-        holder.AddChild(innerTrim);
+        ComicChrome.AddPlate(holder, 5f, 5f, MiniCardW - 10f, MiniCardH - 28f,
+            faceRgb: ComicChrome.Card, corner: 5f, rim: 1.2f, borderRgb: ComicChrome.Ink, halftone: true);
 
         var placeholderGlyph = new GTextField
         {
@@ -1283,14 +1269,9 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             autoSize = AutoSizeType.None,
             align = AlignType.Center,
             verticalAlign = VertAlignType.Middle,
-            stroke = 1.5f,
-            strokeColor = new Color(0.04f, 0.05f, 0.09f, 0.95f),
         };
-        var ptf = placeholderGlyph.textFormat;
-        ptf.size = cardId > 0 ? 22 : 28;
-        ptf.bold = true;
-        ptf.color = cardId > 0 ? new Color(0.75f, 0.84f, 0.96f, 0.82f) : new Color(1f, 0.86f, 0.48f, 0.95f);
-        placeholderGlyph.textFormat = ptf;
+        ComicChrome.ApplyLabelStyle(placeholderGlyph, cardId > 0 ? 22 : 28,
+            cardId > 0 ? ComicChrome.Soft : ComicChrome.Lit, bold: true, stroke: 1.6f);
         placeholderGlyph.SetSize(MiniCardW - 8f, MiniCardH - 26f);
         placeholderGlyph.SetXY(4f, 3f);
         placeholderGlyph.text = cardId > 0 ? (isAttacker ? "攻" : "防") : "?";
@@ -1352,14 +1333,8 @@ internal sealed class BattleCardPointHint : MonoBehaviour
                 autoSize = AutoSizeType.None,
                 align = AlignType.Center,
                 verticalAlign = VertAlignType.Middle,
-                stroke = 2f,
-                strokeColor = new Color(0.03f, 0.04f, 0.08f, 0.98f),
             };
-            var htf = hiddenBadge.textFormat;
-            htf.size = 26;
-            htf.bold = true;
-            htf.color = new Color(1f, 0.88f, 0.48f, 0.98f);
-            hiddenBadge.textFormat = htf;
+            ComicChrome.ApplyLabelStyle(hiddenBadge, 26, ComicChrome.Lit, bold: true, stroke: 2.0f);
             hiddenBadge.SetSize(MiniCardW - 8f, MiniCardH - 26f);
             hiddenBadge.SetXY(4f, 3f);
             hiddenBadge.text = "?";
@@ -1367,10 +1342,8 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         }
 
         float barH = 22f;
-        var nameBar = new GGraph { touchable = false };
-        nameBar.SetXY(2f, MiniCardH - barH - 2f);
-        nameBar.DrawRect(MiniCardW - 4f, barH, 0, Color.clear, new Color(0.04f, 0.05f, 0.09f, 0.88f));
-        holder.AddChild(nameBar);
+        ComicChrome.AddPlate(holder, 3f, MiniCardH - barH - 3f, MiniCardW - 6f, barH,
+            faceRgb: ComicChrome.Header, corner: 5f, rim: 1.4f, halftone: false);
 
         var nameField = new GTextField
         {
@@ -1379,16 +1352,10 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             autoSize = AutoSizeType.None,
             align = AlignType.Center,
             verticalAlign = VertAlignType.Middle,
-            stroke = 1.2f,
-            strokeColor = Color.black,
         };
-        var ntf = nameField.textFormat;
-        ntf.size = 13;
-        ntf.bold = true;
-        ntf.color = Color.white;
-        nameField.textFormat = ntf;
-        nameField.SetSize(MiniCardW - 6f, barH);
-        nameField.SetXY(3f, MiniCardH - barH - 2f);
+        ComicChrome.ApplyLabelStyle(nameField, 13, ComicChrome.Text, bold: true, stroke: 1.3f);
+        nameField.SetSize(MiniCardW - 8f, barH);
+        nameField.SetXY(4f, MiniCardH - barH - 3f);
         nameField.text = displayName;
         holder.AddChild(nameField);
 
@@ -1403,14 +1370,10 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             align = AlignType.Center,
             verticalAlign = VertAlignType.Middle,
             UBBEnabled = true,
-            stroke = 2f,
-            strokeColor = new Color(0.04f, 0.05f, 0.09f, 0.98f),
         };
-        var btf = badge.textFormat;
-        btf.bold = true;
-        btf.size = isConfirmed ? (Application.isMobilePlatform ? 25 : 23) : (Application.isMobilePlatform ? 18 : 16);
-        btf.color = Color.white;
-        badge.textFormat = btf;
+        ComicChrome.ApplyLabelStyle(badge,
+            isConfirmed ? (Application.isMobilePlatform ? 25 : 23) : (Application.isMobilePlatform ? 18 : 16),
+            ComicChrome.Text, bold: true, stroke: 2.0f);
         badge.SetSize(MiniCardW + 12f, BadgeHeadroom);
         badge.SetXY(-6f, -BadgeHeadroom + 2f);
         badge.text = "[color=" + badgeColor + "][b]" + badgeText + "[/b][/color]";

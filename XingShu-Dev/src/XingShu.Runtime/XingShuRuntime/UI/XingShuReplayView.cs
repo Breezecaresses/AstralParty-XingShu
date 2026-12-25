@@ -51,64 +51,54 @@ namespace XingShuRuntime.UI
 
         private void BuildUI()
         {
-            // 1. 特色功能卡片 (Feature Header Card: 76px, y: 0)
-            BuildHeaderCard();
+            XingShuViewCardHelper.CreatePageScroll(_root, "ReplayScrollView", out GameObject content);
 
-            // 2. 录像识别码输入卡片 (88px, y: -90px)
-            BuildInputCard();
+            // 1. 特色功能卡片
+            BuildHeaderCard(content);
 
-            // 3. 播放控制卡片 (72px, y: -192px)
-            BuildControlCard();
+            // 2. 录像识别码输入卡片
+            BuildInputCard(content);
 
-            // 4. 状态反馈卡片 (56px, y: -278px)
-            BuildStatusCard();
+            // 3. 播放控制卡片
+            BuildControlCard(content);
+
+            // 4. 状态反馈卡片
+            BuildStatusCard(content);
 
             // 初始状态同步
             UpdateSync(force: true);
         }
 
-        private void BuildHeaderCard()
+        private void BuildHeaderCard(GameObject parent)
         {
-            GameObject headerGo = XingShuUIFactory.CreateUIObject("FeatureHeaderCard", _root);
-            RectTransform headerRt = headerGo.GetComponent<RectTransform>();
-            headerRt.anchorMin = new Vector2(0f, 1f);
-            headerRt.anchorMax = new Vector2(1f, 1f);
-            headerRt.pivot = new Vector2(0.5f, 1f);
-            headerRt.anchoredPosition = new Vector2(0f, 0f);
-            headerRt.sizeDelta = new Vector2(0f, 76f);
+            GameObject headerGo = XingShuViewCardHelper.CreateCardContainer(parent, "FeatureHeaderCard", 76f, featureHeader: true);
 
-            Sprite cfhSprite = XingShuUIAssetService.GetSprite("card_feature_header.png");
-            Image headerBg = headerGo.AddComponent<Image>();
-            headerBg.sprite = cfhSprite;
-            headerBg.type = Image.Type.Sliced;
-            headerBg.color = XingShuUIAssetService.IsFallbackSprite(cfhSprite) ? XingShuUITheme.CardFeatureBase : Color.white;
-
-            // 标题: 录像回放 (20px Bold, #F4F7FA)
+            // 标题: 录像回放
             Text titleTxt = XingShuUIFactory.CreateText(headerGo, "Title", "录像回放", 20, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             RectTransform titleRt = titleTxt.rectTransform;
             titleRt.anchorMin = new Vector2(0f, 0.5f);
             titleRt.anchorMax = new Vector2(0f, 0.5f);
             titleRt.pivot = new Vector2(0f, 0.5f);
             titleRt.anchoredPosition = new Vector2(24f, 10f);
-            titleRt.sizeDelta = new Vector2(300f, 26f);
+            titleRt.sizeDelta = new Vector2(260f, 26f);
 
-            // 说明文案 (13px, #B9C2CF)
+            // 说明文案
             Text subTxt = XingShuUIFactory.CreateText(headerGo, "Subtitle", "本地 / 在线录像文件解析与复盘回放", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             RectTransform subRt = subTxt.rectTransform;
             subRt.anchorMin = new Vector2(0f, 0.5f);
             subRt.anchorMax = new Vector2(0f, 0.5f);
             subRt.pivot = new Vector2(0f, 0.5f);
             subRt.anchoredPosition = new Vector2(24f, -14f);
-            subRt.sizeDelta = new Vector2(480f, 22f);
+            subRt.sizeDelta = new Vector2(360f, 22f);
 
-            // 状态指示文本 (● 准备就绪 / ○ 处理中...)
+            // 状态指示文本 (置于快捷键徽章左侧，避免重叠)
             _statusIndicatorText = XingShuUIFactory.CreateText(headerGo, "StatusIndicator", "● 准备就绪", 15, XingShuUITheme.Positive, TextAnchor.MiddleRight, FontStyle.Bold);
             RectTransform statusRt = _statusIndicatorText.rectTransform;
             statusRt.anchorMin = new Vector2(1f, 0.5f);
             statusRt.anchorMax = new Vector2(1f, 0.5f);
             statusRt.pivot = new Vector2(1f, 0.5f);
-            statusRt.anchoredPosition = new Vector2(-88f, 0f);
-            statusRt.sizeDelta = new Vector2(110f, 26f);
+            statusRt.anchoredPosition = new Vector2(-246f, 0f);
+            statusRt.sizeDelta = new Vector2(120f, 26f);
 
             // 快捷键徽章 (绑定 XingShuHotkeys.Display(XingShuShortcut.ReplayPanel), 圆角 8px)
             _lastObservedHotkey = XingShuHotkeys.Display(XingShuShortcut.ReplayPanel);
@@ -134,21 +124,9 @@ namespace XingShuRuntime.UI
             btRt.offsetMax = Vector2.zero;
         }
 
-        private void BuildInputCard()
+        private void BuildInputCard(GameObject parent)
         {
-            GameObject cardGo = XingShuUIFactory.CreateUIObject("Card_ReplayId", _root);
-            RectTransform cardRt = cardGo.GetComponent<RectTransform>();
-            cardRt.anchorMin = new Vector2(0f, 1f);
-            cardRt.anchorMax = new Vector2(1f, 1f);
-            cardRt.pivot = new Vector2(0.5f, 1f);
-            cardRt.anchoredPosition = new Vector2(0f, -90f);
-            cardRt.sizeDelta = new Vector2(0f, 88f);
-
-            Sprite cardBaseSprite = XingShuUIAssetService.GetSprite("card_base.png");
-            Image cardBg = cardGo.AddComponent<Image>();
-            cardBg.sprite = cardBaseSprite;
-            cardBg.type = Image.Type.Sliced;
-            cardBg.color = XingShuUIAssetService.IsFallbackSprite(cardBaseSprite) ? XingShuUITheme.Card : Color.white;
+            GameObject cardGo = XingShuViewCardHelper.CreateCardContainer(parent, "Card_ReplayId", 88f);
 
             // 标签: 对战识别码 / 录像文件名 (14px Bold, #F4F7FA)
             Text labelTxt = XingShuUIFactory.CreateText(cardGo, "Label", "对战识别码 / 录像文件名", 14, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -247,21 +225,9 @@ namespace XingShuRuntime.UI
             clearRt.sizeDelta = new Vector2(56f, 34f);
         }
 
-        private void BuildControlCard()
+        private void BuildControlCard(GameObject parent)
         {
-            GameObject cardGo = XingShuUIFactory.CreateUIObject("Card_PlayActions", _root);
-            RectTransform cardRt = cardGo.GetComponent<RectTransform>();
-            cardRt.anchorMin = new Vector2(0f, 1f);
-            cardRt.anchorMax = new Vector2(1f, 1f);
-            cardRt.pivot = new Vector2(0.5f, 1f);
-            cardRt.anchoredPosition = new Vector2(0f, -192f);
-            cardRt.sizeDelta = new Vector2(0f, 72f);
-
-            Sprite cardBaseSprite = XingShuUIAssetService.GetSprite("card_base.png");
-            Image cardBg = cardGo.AddComponent<Image>();
-            cardBg.sprite = cardBaseSprite;
-            cardBg.type = Image.Type.Sliced;
-            cardBg.color = XingShuUIAssetService.IsFallbackSprite(cardBaseSprite) ? XingShuUITheme.Card : Color.white;
+            GameObject cardGo = XingShuViewCardHelper.CreateCardContainer(parent, "Card_PlayActions", 72f);
 
             Sprite btnPri = XingShuUIAssetService.GetSprite("button_primary.png");
             Sprite btnSec = XingShuUIAssetService.GetSprite("button_secondary.png");
@@ -309,21 +275,9 @@ namespace XingShuRuntime.UI
             pdRt.offsetMax = new Vector2(-24f, 20f);
         }
 
-        private void BuildStatusCard()
+        private void BuildStatusCard(GameObject parent)
         {
-            GameObject cardGo = XingShuUIFactory.CreateUIObject("Card_StatusFeedback", _root);
-            RectTransform cardRt = cardGo.GetComponent<RectTransform>();
-            cardRt.anchorMin = new Vector2(0f, 1f);
-            cardRt.anchorMax = new Vector2(1f, 1f);
-            cardRt.pivot = new Vector2(0.5f, 1f);
-            cardRt.anchoredPosition = new Vector2(0f, -278f);
-            cardRt.sizeDelta = new Vector2(0f, 56f);
-
-            Sprite cardBaseSprite = XingShuUIAssetService.GetSprite("card_base.png");
-            Image cardBg = cardGo.AddComponent<Image>();
-            cardBg.sprite = cardBaseSprite;
-            cardBg.type = Image.Type.Sliced;
-            cardBg.color = XingShuUIAssetService.IsFallbackSprite(cardBaseSprite) ? XingShuUITheme.Card : Color.white;
+            GameObject cardGo = XingShuViewCardHelper.CreateCardContainer(parent, "Card_StatusFeedback", 56f);
 
             // 状态标签
             Text labelTxt = XingShuUIFactory.CreateText(cardGo, "Label", "状态:", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -335,7 +289,7 @@ namespace XingShuRuntime.UI
             lRt.sizeDelta = new Vector2(45f, 24f);
 
             // 状态文本
-            _statusMsgText = XingShuUIFactory.CreateText(cardGo, "StatusMessage", "<color=#7F8998>等待输入录像代码并开始播放...</color>", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+            _statusMsgText = XingShuUIFactory.CreateText(cardGo, "StatusMessage", "等待输入录像代码并开始播放...", 13, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
             _statusMsgText.supportRichText = true;
             RectTransform smRt = _statusMsgText.rectTransform;
             smRt.anchorMin = new Vector2(0f, 0.5f);
@@ -417,11 +371,13 @@ namespace XingShuRuntime.UI
                 {
                     if (string.IsNullOrEmpty(curMsg))
                     {
-                        _statusMsgText.text = "<color=#7F8998>等待输入录像代码并开始播放...</color>";
+                        _statusMsgText.text = "等待输入录像代码并开始播放...";
+                        _statusMsgText.color = XingShuGlassSkin.IsActive ? XingShuGlassSkin.TextMuted : XingShuUITheme.MutedText;
                     }
                     else
                     {
                         _statusMsgText.text = curMsg;
+                        _statusMsgText.color = XingShuGlassSkin.IsActive ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText;
                     }
                 }
             }

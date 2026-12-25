@@ -170,14 +170,14 @@ namespace XingShuRuntime.UI
             subRt.anchoredPosition = new Vector2(24f, -14f);
             subRt.sizeDelta = new Vector2(480f, 22f);
 
-            // 状态指示文本 (● 已启用 / ○ 已暂停)
+            // 状态指示文本 (置于快捷键徽章左侧，避免重叠)
             _statusIndicatorText = XingShuUIFactory.CreateText(headerGo, "StatusIndicator", _lastObservedLoadMod ? "● 已启用" : "○ 已暂停", 15, _lastObservedLoadMod ? XingShuUITheme.Positive : XingShuUITheme.SecondaryText, TextAnchor.MiddleRight, FontStyle.Bold);
             RectTransform statusRt = _statusIndicatorText.rectTransform;
             statusRt.anchorMin = new Vector2(1f, 0.5f);
             statusRt.anchorMax = new Vector2(1f, 0.5f);
             statusRt.pivot = new Vector2(1f, 0.5f);
-            statusRt.anchoredPosition = new Vector2(-88f, 0f);
-            statusRt.sizeDelta = new Vector2(110f, 26f);
+            statusRt.anchoredPosition = new Vector2(-246f, 0f);
+            statusRt.sizeDelta = new Vector2(120f, 26f);
 
             // 动态热键徽章
             GameObject badgeGo = XingShuUIFactory.CreateUIObject("HotkeyBadge", headerGo);
@@ -768,7 +768,7 @@ namespace XingShuRuntime.UI
                         if (_basePathInput != null) _basePathInput.text = _stagedBasePath;
                         if (_modImgInput != null) _modImgInput.text = _stagedModImgPath;
                         if (_modOutInput != null) _modOutInput.text = _stagedModOutPath;
-                        StaticPortraitGUI.Instance.SetStatusMessage("<color=#38bdf8>状态已刷新</color>", 2f);
+                        StaticPortraitGUI.Instance.SetStatusMessage(XingShuGlassSkin.IsActive ? "<color=#67E8F9>状态已刷新</color>" : "<color=#0369A1>状态已刷新</color>", 2f);
                     }
                     RefreshDirectoryStatuses();
                 },

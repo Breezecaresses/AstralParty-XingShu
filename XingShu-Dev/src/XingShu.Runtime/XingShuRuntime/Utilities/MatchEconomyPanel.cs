@@ -29,6 +29,9 @@ namespace XingShuRuntime.Utilities
         protected RectTransform _dragHandleRt;
         protected RectTransform _scrollRt;
         protected Image _background;
+        protected Image _headerBg;
+        protected Image _accentBar;
+        protected Image _scrollBg;
         protected Text _titleText;
         protected Text _roundText;
         protected Text _footerText;
@@ -38,6 +41,10 @@ namespace XingShuRuntime.Utilities
         protected Text _btnLockLabel;
         protected Button _btnSettings;
         protected Button _btnClose;
+
+        private bool _skinInitialized;
+        private bool _lastSkinGlass;
+        private int _lastSkinRevision = -1;
 
         protected readonly Button[] _modeBtns = new Button[2];
         protected readonly Image[] _modeBgs = new Image[2];
@@ -209,7 +216,8 @@ namespace XingShuRuntime.Utilities
             if (force || Time.unscaledTime >= _nextLayoutTick)
             {
                 _nextLayoutTick = Time.unscaledTime + 0.25f;
-                RefreshContent(force);
+                bool skinChanged = EnsureSkinSynced(force: false);
+                RefreshContent(force || skinChanged);
                 ApplyLayout();
             }
         }
@@ -227,13 +235,11 @@ namespace XingShuRuntime.Utilities
             float h = CurrentHeight;
             _panelRt = XingShuDetailLayout.Box(_root.transform, "Panel", 0f, 0f, w, h);
             _background = XingShuDetailLayout.Panel(_panelRt, "window_frame.png", _bgAlpha);
-            _background.color = new Color(StatsWidgetView.PanelTint.r, StatsWidgetView.PanelTint.g, StatsWidgetView.PanelTint.b, _bgAlpha);
 
             _headerRt = XingShuDetailLayout.Box(_panelRt, "Header", 0f, 0f, w, HeaderHeight);
-            var headImg = XingShuDetailLayout.Panel(_headerRt, "header_bar.png", StatsWidgetView.HeaderTint.a);
-            headImg.color = StatsWidgetView.HeaderTint;
+            _headerBg = XingShuDetailLayout.Panel(_headerRt, "header_bar.png", StatsWidgetView.HeaderTint.a);
 
-            StatsWidgetView.AddSolidRect(_headerRt, "Accent", 12f, (HeaderHeight - 20f) * 0.5f, 3.5f, 20f, AccentColor);
+            _accentBar = StatsWidgetView.AddSolidRect(_headerRt, "Accent", 12f, (HeaderHeight - 20f) * 0.5f, 3.5f, 20f, AccentColor);
             _titleText = XingShuDetailLayout.Text(_headerRt, WindowTitle, 22f, (HeaderHeight - 30f) * 0.5f, 108f, 30f, Mobile ? 16 : 15);
             _titleText.color = StatsWidgetView.TextPrimaryLight;
             _titleText.fontStyle = FontStyle.Bold;
@@ -291,11 +297,11 @@ namespace XingShuRuntime.Utilities
             }
 
             _scrollRt = XingShuDetailLayout.Box(_body.transform, "ScrollBox", PadX, 146f, w - 2f * PadX, 250f);
-            var scrollBg = _scrollRt.gameObject.AddComponent<Image>();
-            scrollBg.sprite = StatsWidgetView.GetRoundedPillSprite();
-            scrollBg.type = Image.Type.Sliced;
-            scrollBg.color = ScrollTrayBg;
-            scrollBg.raycastTarget = false;
+            _scrollBg = _scrollRt.gameObject.AddComponent<Image>();
+            _scrollBg.sprite = StatsWidgetView.GetRoundedPillSprite();
+            _scrollBg.type = Image.Type.Sliced;
+            _scrollBg.color = ScrollTrayBg;
+            _scrollBg.raycastTarget = false;
 
             XingShuUIFactory.CreateVerticalScrollView(_scrollRt.gameObject, RootObjectName + "_Scroll", out _scrollContent);
             var vlg = _scrollContent.GetComponent<VerticalLayoutGroup>();
@@ -308,7 +314,7 @@ namespace XingShuRuntime.Utilities
             _footerText = XingShuDetailLayout.Text(_body.transform, FooterHint, PadX + 2f, ExpandedHeight - 22f, w - 2f * PadX - 4f, 18f, Mobile ? 11 : 10);
             _footerText.color = StatsWidgetView.TextSubtleLight;
 
-            XingShuUITheme.RefreshFonts(_root);
+            EnsureSkinSynced(force: true);
             ApplyAppearanceAndLayout(forceContent: true);
         }
 
@@ -332,13 +338,61 @@ namespace XingShuRuntime.Utilities
         protected void SyncLockVisuals()
         {
             if (_btnLockLabel != null) _btnLockLabel.text = _locked ? "已锁" : "锁定";
-            if (_btnLockBg != null) _btnLockBg.color = _locked ? StatsWidgetView.BtnActiveBg : StatsWidgetView.BtnNeutralBg;
+            XingShuGlassSkin.ApplyFloatingButton(_btnLock,
+                _locked ? XingShuGlassSkin.FloatingButtonRole.Selected : XingShuGlassSkin.FloatingButtonRole.Neutral);
             if (_footerText != null)
             {
                 _footerText.text = _locked
                     ? FooterHint + "（位置已锁定，点「已锁」可解锁）"
                     : FooterHint + " · 点「锁定」固定位置";
             }
+        }
+
+        protected bool EnsureSkinSynced(bool force)
+        {
+            if (_root == null) return false;
+            XingShuGlassSkin.EnsurePaletteInitialized();
+            bool glass = XingShuGlassSkin.IsActive;
+            int rev = XingShuGlassSkin.PaletteRevision;
+            if (!force && _skinInitialized && _lastSkinGlass == glass && _lastSkinRevision == rev) return false;
+            _skinInitialized = true;
+            _lastSkinGlass = glass;
+            _lastSkinRevision = rev;
+
+            XingShuGlassSkin.ApplyFloatingShell(_background, _bgAlpha);
+            XingShuGlassSkin.ApplyFloatingHeader(_headerBg);
+            XingShuGlassSkin.ApplyFloatingRowCard(_scrollBg, 3);
+            XingShuGlassSkin.ApplyFloatingScrollbars(_root);
+
+            if (_accentBar != null) _accentBar.color = AccentColor;
+            if (_titleText != null) _titleText.color = glass ? XingShuGlassSkin.TextPrimary : Color.white;
+            if (_roundText != null) _roundText.color = AccentColor;
+            if (_footerText != null)
+            {
+                Color fc = glass ? XingShuGlassSkin.TextMuted : StatsWidgetView.TextSubtleLight;
+                _footerText.color = new Color(fc.r, fc.g, fc.b, _textAlpha);
+            }
+
+            XingShuGlassSkin.ApplyFloatingButton(_btnCollapse, XingShuGlassSkin.FloatingButtonRole.Neutral);
+            XingShuGlassSkin.ApplyFloatingButton(_btnLock,
+                _locked ? XingShuGlassSkin.FloatingButtonRole.Selected : XingShuGlassSkin.FloatingButtonRole.Neutral);
+            XingShuGlassSkin.ApplyFloatingButton(_btnSettings, XingShuGlassSkin.FloatingButtonRole.Primary);
+            XingShuGlassSkin.ApplyFloatingButton(_btnClose, XingShuGlassSkin.FloatingButtonRole.Close);
+
+            for (int m = 0; m < _modeBtns.Length; m++)
+            {
+                XingShuGlassSkin.ApplyFloatingButton(_modeBtns[m],
+                    _modeIndex == m ? XingShuGlassSkin.FloatingButtonRole.Selected : XingShuGlassSkin.FloatingButtonRole.Neutral);
+            }
+            for (int i = 0; i < _playerBtns.Length; i++)
+            {
+                bool selected = (i == 0 && _filterPlayerId == 0L) || (i > 0 && _playerIds[i] == _filterPlayerId);
+                XingShuGlassSkin.ApplyFloatingButton(_playerBtns[i],
+                    selected ? XingShuGlassSkin.FloatingButtonRole.Selected : XingShuGlassSkin.FloatingButtonRole.Neutral);
+            }
+
+            XingShuUITheme.RefreshFonts(_root, glassMode: glass);
+            return true;
         }
 
         private void ToggleCollapse()
@@ -420,10 +474,7 @@ namespace XingShuRuntime.Utilities
         private void ApplyAppearanceAndLayout(bool forceContent)
         {
             if (_root == null) return;
-            if (_background != null)
-            {
-                _background.color = new Color(StatsWidgetView.PanelTint.r, StatsWidgetView.PanelTint.g, StatsWidgetView.PanelTint.b, _bgAlpha);
-            }
+            EnsureSkinSynced(force: true);
             SyncLockVisuals();
             if (forceContent) RefreshContent(force: true);
             ApplyLayout();
@@ -539,12 +590,10 @@ namespace XingShuRuntime.Utilities
             _lastRenderedMode = _modeIndex;
             _lastRenderedPlayer = _filterPlayerId;
 
-            for (int m = 0; m < _modeBgs.Length; m++)
+            for (int m = 0; m < _modeBtns.Length; m++)
             {
-                if (_modeBgs[m] != null)
-                {
-                    _modeBgs[m].color = (_modeIndex == m) ? StatsWidgetView.BtnActiveBg : StatsWidgetView.BtnNeutralBg;
-                }
+                XingShuGlassSkin.ApplyFloatingButton(_modeBtns[m],
+                    _modeIndex == m ? XingShuGlassSkin.FloatingButtonRole.Selected : XingShuGlassSkin.FloatingButtonRole.Neutral);
             }
 
             var snapshots = ledger.GetPlayerSnapshots();
@@ -570,13 +619,11 @@ namespace XingShuRuntime.Utilities
             }
             if (!filterStillValid) _filterPlayerId = 0L;
 
-            for (int i = 0; i < _playerBgs.Length; i++)
+            for (int i = 0; i < _playerBtns.Length; i++)
             {
-                if (_playerBgs[i] != null)
-                {
-                    bool selected = (i == 0 && _filterPlayerId == 0L) || (i > 0 && _playerIds[i] == _filterPlayerId);
-                    _playerBgs[i].color = selected ? StatsWidgetView.BtnActiveBg : StatsWidgetView.BtnNeutralBg;
-                }
+                bool selected = (i == 0 && _filterPlayerId == 0L) || (i > 0 && _playerIds[i] == _filterPlayerId);
+                XingShuGlassSkin.ApplyFloatingButton(_playerBtns[i],
+                    selected ? XingShuGlassSkin.FloatingButtonRole.Selected : XingShuGlassSkin.FloatingButtonRole.Neutral);
             }
 
             int usedRows = 0;
@@ -624,10 +671,13 @@ namespace XingShuRuntime.Utilities
             }
 
             _rowPool[idx].SetActive(true);
-            _rowBgs[idx].color = bgColor;
+            int rowKind = (bgColor == ActiveEventBg) ? 2 : ((bgColor == CardBgOdd) ? 1 : 0);
+            XingShuGlassSkin.ApplyFloatingRowCard(_rowBgs[idx], rowKind);
             var label = _rowTexts[idx];
             label.fontSize = fontSize;
-            label.color = new Color(StatsWidgetView.TextPrimaryLight.r, StatsWidgetView.TextPrimaryLight.g, StatsWidgetView.TextPrimaryLight.b, _textAlpha);
+            Color textBase = XingShuGlassSkin.IsActive ? XingShuGlassSkin.TextPrimary : StatsWidgetView.TextPrimaryLight;
+            label.color = new Color(textBase.r, textBase.g, textBase.b, _textAlpha);
+            XingShuUITheme.ApplyCrispFont(label, XingShuGlassSkin.IsActive);
             label.text = richContent;
             idx++;
         }

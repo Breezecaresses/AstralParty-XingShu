@@ -37,9 +37,8 @@ namespace XingShuRuntime.Targeting
 
         private sealed class BadgeVisual
         {
-            public GGraph OuterBg;
-            public GGraph InnerBg;
-            public GGraph Dot;
+            public GComponent Root;
+            public PanelCanvas Plate;
             public GTextField Label;
             public int NodeId = -1;
             public Vector3 WorldPos;
@@ -101,9 +100,11 @@ namespace XingShuRuntime.Targeting
         private readonly MonsterAttackWindow _attack = new MonsterAttackWindow();
 
         // Reusable hover detail card
-        private GGraph _detailOuter;
-        private GGraph _detailInner;
+        private GComponent _detailRoot;
+        private PanelCanvas _detailPlate;
         private GTextField _detailText;
+        private float _detailW;
+        private float _detailH;
         private string _lastDetailText = "";
 
         internal static bool IsEnabled => _instance != null
@@ -803,7 +804,7 @@ namespace XingShuRuntime.Targeting
                 {
                     MonsterId = mid,
                     HeroId = heroId,
-                    Name = bpd.player.GetNick(),
+                    Name = ResolveMonsterDisplayName(bpd, heroId),
                     CurrentNode = mNode,
                     BossTargetPlayerId = bpd.player.Hero.BossTargetId,
                     ForwardSteps = fwd,
@@ -918,34 +919,30 @@ namespace XingShuRuntime.Targeting
             if (GRoot.inst == null) return;
             while (_pool.Count < needed)
             {
-                var outer = new GGraph { name = "XINGSHU_LandingThreat_Outer", touchable = false, sortingOrder = 160 };
-                var inner = new GGraph { name = "XINGSHU_LandingThreat_Inner", touchable = false, sortingOrder = 161 };
-                var dot = new GGraph { name = "XINGSHU_LandingThreat_Dot", touchable = false, sortingOrder = 162 };
+                var root = new GComponent
+                {
+                    name = "XINGSHU_LandingThreat_Badge",
+                    touchable = false,
+                    opaque = false,
+                    sortingOrder = 160,
+                };
+                root.SetPivot(0.5f, 0.5f, true);
+                var plate = new PanelCanvas(root);
                 var label = new GTextField
                 {
                     name = "XINGSHU_LandingThreat_Label",
                     touchable = false,
                     singleLine = true,
                     autoSize = AutoSizeType.Both,
-                    sortingOrder = 163,
-                    stroke = 1.2f,
-                    strokeColor = new Color(0.03f, 0.04f, 0.08f, 0.95f),
                 };
-                outer.SetPivot(0.5f, 0.5f, true);
-                inner.SetPivot(0.5f, 0.5f, true);
-                dot.SetPivot(0.5f, 0.5f, true);
                 label.SetPivot(0.5f, 0.5f, true);
-
-                GRoot.inst.AddChild(outer);
-                GRoot.inst.AddChild(inner);
-                GRoot.inst.AddChild(dot);
-                GRoot.inst.AddChild(label);
+                root.AddChild(label);
+                GRoot.inst.AddChild(root);
 
                 _pool.Add(new BadgeVisual
                 {
-                    OuterBg = outer,
-                    InnerBg = inner,
-                    Dot = dot,
+                    Root = root,
+                    Plate = plate,
                     Label = label,
                 });
             }
@@ -953,7 +950,7 @@ namespace XingShuRuntime.Targeting
 
         private void ApplyBadgeStyle(BadgeVisual vis, LandingThreatResult res, bool compact)
         {
-            if (vis == null || vis.OuterBg == null || vis.OuterBg.isDisposed) return;
+            if (vis == null || vis.Root == null || vis.Root.isDisposed) return;
 
             string text = LandingThreatMath.FormatBadgeText(res, _showDistance && !compact, compact);
             float scale = _badgeScale * (XingShuMobileUIHelper.IsMobile ? 1.18f : 1.0f);
@@ -963,85 +960,96 @@ namespace XingShuRuntime.Targeting
             if (vis.LastStyleSig == styleSig) return;
             vis.LastStyleSig = styleSig;
 
-            Color borderCol, fillCol, dotCol, textCol;
-            GetSeverityPalette(res.Severity, res.TargetUntargetable, out borderCol, out fillCol, out dotCol, out textCol);
-
-            var tf = vis.Label.textFormat;
-            tf.size = fontSize;
-            tf.bold = true;
-            tf.color = textCol;
-            vis.Label.textFormat = tf;
+            GetSeverityPalette(res.Severity, res.TargetUntargetable, out int ringRgb, out int fillRgb, out int dotRgb, out int textRgb, out bool dieCut);
+            ComicChrome.ApplyLabelStyle(vis.Label, fontSize, textRgb, bold: true, stroke: 1.5f);
             vis.Label.text = text;
 
-            float dotSize = Mathf.Max(7f, fontSize * 0.48f);
-            float padX = Mathf.Max(9f, fontSize * 0.62f);
-            float padY = Mathf.Max(4f, fontSize * 0.30f);
-            float gap = Mathf.Max(5f, fontSize * 0.34f);
+            float dotSize = Mathf.Max(8f, fontSize * 0.50f);
+            float padX = Mathf.Max(11f, fontSize * 0.68f);
+            float padY = Mathf.Max(5f, fontSize * 0.34f);
+            float gap = Mathf.Max(5f, fontSize * 0.36f);
 
             float w = padX + dotSize + gap + vis.Label.width + padX;
-            float h = Mathf.Max(22f, vis.Label.height + padY * 2f);
-            float border = 2.0f;
-            float r = h * 0.5f;
+            float h = Mathf.Max(26f, vis.Label.height + padY * 2f);
 
             vis.Width = w;
             vis.Height = h;
+            vis.Root.SetSize(w, h);
 
-            vis.OuterBg.DrawRoundRect(w, h, borderCol, new[] { r, r, r, r });
-            float iw = Math.Max(4f, w - border * 2f);
-            float ih = Math.Max(4f, h - border * 2f);
-            float ir = Math.Max(2f, r - border);
-            vis.InnerBg.DrawRoundRect(iw, ih, fillCol, new[] { ir, ir, ir, ir });
-            vis.Dot.DrawEllipse(dotSize, dotSize, dotCol);
+            // Single-draw-call PR #13 comic sticker pill + crisp ringed status dot inside
+            ComicChrome.PaintPill(vis.Plate, 0f, 0f, w, h,
+                faceRgb: fillRgb,
+                borderRgb: ComicChrome.Ink,
+                rim: dieCut ? 2.6f : 2.3f,
+                dieCut: dieCut,
+                halftone: true,
+                innerRingRgb: dieCut ? -1 : ringRgb,
+                innerRingW: 1.8f);
+
+            float dotCx = padX + dotSize * 0.5f;
+            float dotCy = h * 0.5f;
+            vis.Plate.Mesh.Disc(dotCx, dotCy, dotSize * 0.5f + 1.4f, ComicChrome.Ink);
+            vis.Plate.Mesh.Disc(dotCx, dotCy, dotSize * 0.5f, dotRgb);
+            vis.Plate.Paint(new PanelBox(0f, 0f, w, h).Grow(PlayerPanelRows.Pixel));
+
+            vis.Label.SetXY(padX + dotSize + gap + vis.Label.width * 0.5f, h * 0.5f);
         }
 
         private static void GetSeverityPalette(
             LandingThreatSeverity severity,
             bool untargetable,
-            out Color borderCol,
-            out Color fillCol,
-            out Color dotCol,
-            out Color textCol)
+            out int ringRgb,
+            out int fillRgb,
+            out int dotRgb,
+            out int textRgb,
+            out bool dieCut)
         {
             if (untargetable && severity == LandingThreatSeverity.Safe)
             {
-                borderCol = new Color(0.45f, 0.78f, 0.98f, 0.96f); // 天蓝免战
-                fillCol = new Color(0.06f, 0.16f, 0.27f, 0.92f);
-                dotCol = new Color(0.49f, 0.83f, 0.99f, 1f);
-                textCol = new Color(0.92f, 0.97f, 1f, 1f);
+                ringRgb = ComicChrome.Sky;
+                fillRgb = ComicChrome.SkyDeep;
+                dotRgb = ComicChrome.SkySoft;
+                textRgb = ComicChrome.Text;
+                dieCut = false;
                 return;
             }
 
             switch (severity)
             {
                 case LandingThreatSeverity.Safe:
-                    borderCol = new Color(0.20f, 0.83f, 0.60f, 0.96f); // 翠绿 #34D399
-                    fillCol = new Color(0.03f, 0.24f, 0.18f, 0.91f);
-                    dotCol = new Color(0.20f, 0.88f, 0.62f, 1f);
-                    textCol = new Color(0.92f, 1f, 0.96f, 1f);
+                    ringRgb = ComicChrome.Mint;
+                    fillRgb = ComicChrome.MintDeep;
+                    dotRgb = ComicChrome.Up;
+                    textRgb = ComicChrome.MintSoft;
+                    dieCut = false;
                     break;
                 case LandingThreatSeverity.PossibleOnly:
-                    borderCol = new Color(0.98f, 0.75f, 0.15f, 0.98f); // 琥珀黄 #FBBF24
-                    fillCol = new Color(0.27f, 0.14f, 0.02f, 0.93f);
-                    dotCol = new Color(0.99f, 0.80f, 0.22f, 1f);
-                    textCol = new Color(1f, 0.96f, 0.85f, 1f);
+                    ringRgb = ComicChrome.Lit;
+                    fillRgb = ComicChrome.AmberDeep;
+                    dotRgb = ComicChrome.Lit;
+                    textRgb = ComicChrome.AmberSoft;
+                    dieCut = false;
                     break;
                 case LandingThreatSeverity.Danger1:
-                    borderCol = new Color(0.98f, 0.57f, 0.24f, 0.98f); // 警戒橙 #FB923C
-                    fillCol = new Color(0.36f, 0.13f, 0.04f, 0.94f);
-                    dotCol = new Color(1f, 0.62f, 0.24f, 1f);
-                    textCol = Color.white;
+                    ringRgb = ComicChrome.Amber;
+                    fillRgb = 0xB85212;
+                    dotRgb = ComicChrome.Lit;
+                    textRgb = ComicChrome.Text;
+                    dieCut = false;
                     break;
                 case LandingThreatSeverity.Danger2:
-                    borderCol = new Color(0.98f, 0.44f, 0.44f, 0.98f); // 危险红 #F87171
-                    fillCol = new Color(0.47f, 0.09f, 0.10f, 0.95f);
-                    dotCol = new Color(1f, 0.42f, 0.42f, 1f);
-                    textCol = Color.white;
+                    ringRgb = ComicChrome.Crimson;
+                    fillRgb = ComicChrome.Crimson;
+                    dotRgb = ComicChrome.Edge;
+                    textRgb = ComicChrome.Text;
+                    dieCut = true;
                     break;
                 default: // Critical3Plus
-                    borderCol = new Color(1f, 0.65f, 0.65f, 1f);       // 深绯高危
-                    fillCol = new Color(0.62f, 0.07f, 0.11f, 0.97f);
-                    dotCol = new Color(1f, 0.88f, 0.30f, 1f);
-                    textCol = Color.white;
+                    ringRgb = ComicChrome.Lit;
+                    fillRgb = 0xC61D2A;
+                    dotRgb = ComicChrome.Lit;
+                    textRgb = ComicChrome.Text;
+                    dieCut = true;
                     break;
             }
         }
@@ -1131,23 +1139,8 @@ namespace XingShuRuntime.Targeting
                 bool pulse = vis.Result != null && vis.Result.Severity >= LandingThreatSeverity.Danger2;
                 float s = pulse ? dangerPulse : 1f;
 
-                vis.OuterBg.SetXY(cx, cy);
-                vis.OuterBg.SetScale(s, s);
-                vis.InnerBg.SetXY(cx, cy);
-                vis.InnerBg.SetScale(s, s);
-
-                float dotSize = vis.Dot.width;
-                float padX = Mathf.Max(9f, vis.Label.textFormat.size * 0.62f);
-                float gap = Mathf.Max(5f, vis.Label.textFormat.size * 0.34f);
-                float leftEdge = -vis.Width * 0.5f;
-                float dotLocalX = leftEdge + padX + dotSize * 0.5f;
-                float lblLocalX = leftEdge + padX + dotSize + gap + vis.Label.width * 0.5f;
-
-                vis.Dot.SetXY(cx + dotLocalX * s, cy);
-                vis.Dot.SetScale(s, s);
-                vis.Label.SetXY(cx + lblLocalX * s, cy);
-                vis.Label.SetScale(s, s);
-
+                vis.Root.SetXY(cx, cy);
+                vis.Root.SetScale(s, s);
                 SetBadgeVisible(vis, true);
             }
 
@@ -1210,23 +1203,25 @@ namespace XingShuRuntime.Targeting
         private void ShowDetailCard(LandingThreatResult result, string tileName, Vector2 anchorCenter, float badgeHeight)
         {
             if (GRoot.inst == null) return;
-            if (_detailOuter == null || _detailOuter.isDisposed)
+            if (_detailRoot == null || _detailRoot.isDisposed)
             {
-                _detailOuter = new GGraph { name = "XINGSHU_LandingThreat_DetailOuter", touchable = false, sortingOrder = 175 };
-                _detailInner = new GGraph { name = "XINGSHU_LandingThreat_DetailInner", touchable = false, sortingOrder = 176 };
+                _detailRoot = new GComponent
+                {
+                    name = "XINGSHU_LandingThreat_DetailCard",
+                    touchable = false,
+                    opaque = false,
+                    sortingOrder = 175,
+                };
+                _detailPlate = new PanelCanvas(_detailRoot);
                 _detailText = new GTextField
                 {
                     name = "XINGSHU_LandingThreat_DetailText",
                     touchable = false,
                     singleLine = false,
                     autoSize = AutoSizeType.Both,
-                    sortingOrder = 177,
-                    stroke = 0.8f,
-                    strokeColor = new Color(0.03f, 0.04f, 0.08f, 0.88f),
                 };
-                GRoot.inst.AddChild(_detailOuter);
-                GRoot.inst.AddChild(_detailInner);
-                GRoot.inst.AddChild(_detailText);
+                _detailRoot.AddChild(_detailText);
+                GRoot.inst.AddChild(_detailRoot);
                 _lastDetailText = "";
             }
 
@@ -1234,27 +1229,24 @@ namespace XingShuRuntime.Targeting
             if (_lastDetailText != text)
             {
                 _lastDetailText = text;
+                ComicChrome.ApplyLabelStyle(_detailText, XingShuMobileUIHelper.IsMobile ? 16 : 13, ComicChrome.Text, bold: false, stroke: 1.0f);
                 var tf = _detailText.textFormat;
-                tf.size = XingShuMobileUIHelper.IsMobile ? 16 : 13;
-                tf.bold = false;
                 tf.lineSpacing = 4;
-                tf.color = new Color(0.95f, 0.97f, 1f, 1f);
                 _detailText.textFormat = tf;
                 _detailText.text = text;
 
-                Color borderCol, _fill, _dot, _txt;
-                GetSeverityPalette(result.Severity, result.TargetUntargetable, out borderCol, out _fill, out _dot, out _txt);
-                float w = Mathf.Max(180f, _detailText.width + 24f);
-                float h = Mathf.Max(46f, _detailText.height + 18f);
-                float r = 10f;
-                _detailOuter.DrawRoundRect(w, h, borderCol, new[] { r, r, r, r });
-                _detailInner.DrawRoundRect(w - 3f, h - 3f, new Color(0.06f, 0.09f, 0.15f, 0.94f), new[] { r - 1.5f, r - 1.5f, r - 1.5f, r - 1.5f });
+                GetSeverityPalette(result.Severity, result.TargetUntargetable, out int ringRgb, out _, out _, out _, out _);
+                _detailW = Mathf.Max(184f, _detailText.width + 26f);
+                _detailH = Mathf.Max(48f, _detailText.height + 20f);
+                _detailRoot.SetSize(_detailW, _detailH);
+                ComicChrome.PaintPlate(_detailPlate, 0f, 0f, _detailW, _detailH,
+                    faceRgb: ComicChrome.Face, corner: 10f, rim: 2.5f, dieCut: false, halftone: true,
+                    innerRingRgb: ringRgb, innerRingW: 1.6f);
+                _detailText.SetXY(13f, 10f);
             }
 
-            float cardW = _detailOuter.width;
-            float cardH = _detailOuter.height;
-            float rawX = anchorCenter.x - cardW * 0.5f;
-            float rawY = anchorCenter.y - badgeHeight * 0.5f - cardH - 10f;
+            float rawX = anchorCenter.x - _detailW * 0.5f;
+            float rawY = anchorCenter.y - badgeHeight * 0.5f - _detailH - 10f;
             if (rawY < 10f)
             {
                 rawY = anchorCenter.y + badgeHeight * 0.5f + 10f;
@@ -1262,17 +1254,114 @@ namespace XingShuRuntime.Targeting
 
             FloatingHintLayoutMath.ClampXYToBounds(
                 GRoot.inst.width, GRoot.inst.height,
-                cardW, cardH,
+                _detailW, _detailH,
                 1f, rawX, rawY, 10f,
                 out float cx, out float cy);
 
-            _detailOuter.SetXY(cx, cy);
-            _detailInner.SetXY(cx + 1.5f, cy + 1.5f);
-            _detailText.SetXY(cx + 12f, cy + 9f);
+            _detailRoot.SetXY(cx, cy);
+            _detailRoot.visible = true;
+        }
 
-            _detailOuter.visible = true;
-            _detailInner.visible = true;
-            _detailText.visible = true;
+        private static string ResolveMonsterDisplayName(BattlePlayerData bpd, int heroId)
+        {
+            string numberTag = "";
+            string baseName = "";
+
+            try
+            {
+                var info = bpd?.CharacterInst?.window?.Com_AttrInfo;
+                if (info != null && !info.isDisposed)
+                {
+                    if (info.txt_Number != null && !info.txt_Number.isDisposed && info.txt_Number.visible)
+                    {
+                        string numRaw = (info.txt_Number.text ?? "").Trim();
+                        if (!string.IsNullOrEmpty(numRaw) && numRaw != "0")
+                        {
+                            numberTag = numRaw;
+                        }
+                    }
+                    if (info.txt_Name != null && !info.txt_Name.isDisposed)
+                    {
+                        string uiName = CleanMonsterName(info.txt_Name.text);
+                        if (!string.IsNullOrEmpty(uiName))
+                        {
+                            baseName = uiName;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (string.IsNullOrEmpty(baseName))
+            {
+                try
+                {
+                    if (bpd?.player?.characterConfig != null)
+                    {
+                        baseName = CleanMonsterName(CharacterHandle.GetCharacterName(bpd.player.characterConfig.Id, bpd.player.characterConfig.CharacterType));
+                    }
+                }
+                catch { }
+            }
+
+            if (string.IsNullOrEmpty(baseName) && heroId > 0)
+            {
+                try
+                {
+                    baseName = CleanMonsterName(CharacterHandle.GetCharacterName(heroId, CharacterType.Monster));
+                }
+                catch { }
+            }
+
+            if (string.IsNullOrEmpty(baseName) && heroId > 0)
+            {
+                try
+                {
+                    string hName = CleanMonsterName(XingShuRuntime.MatchPort.GameTextResolver.GetHeroName(heroId));
+                    if (!string.IsNullOrEmpty(hName) && hName != "未知角色")
+                    {
+                        baseName = hName;
+                    }
+                }
+                catch { }
+            }
+
+            if (string.IsNullOrEmpty(baseName))
+            {
+                try
+                {
+                    baseName = CleanMonsterName(bpd?.player?.GetNick());
+                }
+                catch { }
+            }
+
+            if (string.IsNullOrEmpty(baseName))
+            {
+                baseName = "敌方怪物";
+            }
+
+            if (!string.IsNullOrEmpty(numberTag) && !baseName.EndsWith(numberTag + "号", StringComparison.Ordinal))
+            {
+                return baseName + " " + numberTag + "号";
+            }
+            return baseName;
+        }
+
+        private static string CleanMonsterName(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            string s = XingShuRuntime.Social.ColorNamePolicy.StripRichTags(raw).Trim();
+            if (string.IsNullOrEmpty(s)) return "";
+            bool allDigits = true;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] < '0' || s[i] > '9')
+                {
+                    allDigits = false;
+                    break;
+                }
+            }
+            return allDigits ? "" : s;
         }
 
         private string ResolveLandName(Dictionary<int, UnitLand> nodeDict, int nodeId)
@@ -1315,18 +1404,13 @@ namespace XingShuRuntime.Targeting
 
         private void HideDetailCard()
         {
-            if (_detailOuter != null && !_detailOuter.isDisposed) _detailOuter.visible = false;
-            if (_detailInner != null && !_detailInner.isDisposed) _detailInner.visible = false;
-            if (_detailText != null && !_detailText.isDisposed) _detailText.visible = false;
+            if (_detailRoot != null && !_detailRoot.isDisposed) _detailRoot.visible = false;
         }
 
         private static void SetBadgeVisible(BadgeVisual vis, bool visible)
         {
             if (vis == null) return;
-            if (vis.OuterBg != null && !vis.OuterBg.isDisposed) vis.OuterBg.visible = visible;
-            if (vis.InnerBg != null && !vis.InnerBg.isDisposed) vis.InnerBg.visible = visible;
-            if (vis.Dot != null && !vis.Dot.isDisposed) vis.Dot.visible = visible;
-            if (vis.Label != null && !vis.Label.isDisposed) vis.Label.visible = visible;
+            if (vis.Root != null && !vis.Root.isDisposed) vis.Root.visible = visible;
         }
 
         private void DisposeAllVisuals()
@@ -1334,18 +1418,13 @@ namespace XingShuRuntime.Targeting
             for (int i = 0; i < _pool.Count; i++)
             {
                 var v = _pool[i];
-                if (v.OuterBg != null && !v.OuterBg.isDisposed) v.OuterBg.Dispose();
-                if (v.InnerBg != null && !v.InnerBg.isDisposed) v.InnerBg.Dispose();
-                if (v.Dot != null && !v.Dot.isDisposed) v.Dot.Dispose();
-                if (v.Label != null && !v.Label.isDisposed) v.Label.Dispose();
+                if (v.Root != null && !v.Root.isDisposed) v.Root.Dispose();
             }
             _pool.Clear();
             _activeVisualCount = 0;
-            if (_detailOuter != null && !_detailOuter.isDisposed) _detailOuter.Dispose();
-            if (_detailInner != null && !_detailInner.isDisposed) _detailInner.Dispose();
-            if (_detailText != null && !_detailText.isDisposed) _detailText.Dispose();
-            _detailOuter = null;
-            _detailInner = null;
+            if (_detailRoot != null && !_detailRoot.isDisposed) _detailRoot.Dispose();
+            _detailRoot = null;
+            _detailPlate = null;
             _detailText = null;
             _lastDetailText = "";
         }

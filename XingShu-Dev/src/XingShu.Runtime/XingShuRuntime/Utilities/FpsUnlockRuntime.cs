@@ -30,10 +30,6 @@ namespace XingShuRuntime.Utilities
         private int _frames;
         private float _windowStart;
 
-        private string _toast;
-        private float _toastUntil;
-        private GUIStyle _toastStyle;
-
         internal int Target => _target;
         internal float MeasuredFps => _measuredFps;
 
@@ -151,8 +147,25 @@ namespace XingShuRuntime.Utilities
 
         internal void ShowToast(string text)
         {
-            _toast = text;
-            _toastUntil = Time.unscaledTime + 2.5f;
+            if (string.IsNullOrEmpty(text)) return;
+            try
+            {
+                if (AssistBallGUI.Instance != null)
+                {
+                    AssistBallGUI.Instance.ShowToast(text, 2.5f);
+                    return;
+                }
+            }
+            catch { }
+            try
+            {
+                var uiMgr = global::Tools.SimpleSingletonProvider<global::UI.UIManager>.inst;
+                if (uiMgr != null && uiMgr.systemTips != null)
+                {
+                    uiMgr.systemTips.ShowTips(text);
+                }
+            }
+            catch { }
         }
 
         private void Update()
@@ -179,20 +192,6 @@ namespace XingShuRuntime.Utilities
                     Apply();
                 }
             }
-        }
-
-        private void OnGUI()
-        {
-            if (string.IsNullOrEmpty(_toast) || Time.unscaledTime > _toastUntil) return;
-            if (_toastStyle == null)
-            {
-                _toastStyle = new GUIStyle(GUI.skin.box);
-                _toastStyle.fontSize = 18;
-                _toastStyle.alignment = TextAnchor.MiddleCenter;
-                _toastStyle.normal.textColor = Color.white;
-            }
-            float w = 340f;
-            GUI.Box(new Rect((Screen.width - w) * 0.5f, 60f, w, 44f), _toast, _toastStyle);
         }
 
         private void Apply()

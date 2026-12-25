@@ -50,11 +50,15 @@ namespace XingShuRuntime.UI
         internal static readonly Color TextPrimary = new Color(0.96f, 0.98f, 1.00f, 1f);
         internal static readonly Color TextSecondary = new Color(0.84f, 0.89f, 0.96f, 1f);
         internal static readonly Color TextMuted = new Color(0.68f, 0.76f, 0.86f, 1f);
+        internal static readonly Color TextDanger = new Color(1.00f, 0.48f, 0.54f, 1f);
+        internal static readonly Color TextWarning = new Color(0.99f, 0.82f, 0.38f, 1f);
+        internal static readonly Color TextPinkAccent = new Color(1.00f, 0.56f, 0.78f, 1f);
         internal static Color AccentBlue { get; private set; } = new Color(0.48f, 0.80f, 1.00f, 1f);
         internal static Color AccentMint { get; private set; } = new Color(0.36f, 0.89f, 0.69f, 1f);
         internal static readonly Color DividerLine = new Color(1f, 1f, 1f, 0.16f);
 
         private static readonly Dictionary<string, Sprite> _spriteCache = new Dictionary<string, Sprite>();
+        private static readonly HashSet<int> _accentButtonIds = new HashSet<int>();
         private static int _paletteRevision;
         private static int _controlSpritesRevision = -1;
         private static Sprite _cachedSliderTrackSprite;
@@ -76,6 +80,14 @@ namespace XingShuRuntime.UI
 
         internal static bool IsActive => XingShuUICenter.IsGlassActive;
         internal static int PaletteRevision => _paletteRevision;
+
+        internal static void EnsurePaletteInitialized()
+        {
+            if (_paletteRevision == 0)
+            {
+                RefreshPaletteFromConfig();
+            }
+        }
 
         internal static void RefreshPaletteFromConfig()
         {
@@ -251,6 +263,178 @@ namespace XingShuRuntime.UI
         internal static Sprite ButtonSprite => GetRoundedPanelSprite(9, ButtonFill, new Color(1f, 1f, 1f, 0.22f), 1.2f);
         internal static Sprite ButtonAccentSprite => GetRoundedPanelSprite(9, ButtonAccentFill, new Color(0.75f, 0.90f, 1f, 0.45f), 1.2f);
         internal static Sprite PillBadgeSprite => GetRoundedPanelSprite(10, new Color(0.32f, 0.65f, 1f, 0.22f), new Color(0.52f, 0.80f, 1f, 0.42f), 1f);
+        internal static Sprite ScrollbarHandleSprite => GetRoundedPanelSprite(4, new Color(AccentBlue.r, AccentBlue.g, AccentBlue.b, 0.56f), new Color(1f, 1f, 1f, 0.22f), 0.8f);
+        internal static Sprite ScrollbarTrackSprite => GetRoundedPanelSprite(4, new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.08f), 0.6f);
+        internal static Sprite HeaderBarSprite => GetRoundedPanelSprite(12, HeaderFill, new Color(1f, 1f, 1f, 0.14f), 1f);
+        internal static Sprite GlassCardAltSprite => GetRoundedPanelSprite(10,
+            new Color(CardFill.r * 0.82f, CardFill.g * 0.82f, CardFill.b * 0.82f, Mathf.Clamp01(CardFill.a * 0.86f)),
+            new Color(CardBorder.r, CardBorder.g, CardBorder.b, CardBorder.a * 0.68f), 1f);
+        internal static Sprite GlassTraySprite => GetRoundedPanelSprite(10,
+            new Color(InputFill.r, InputFill.g, InputFill.b, Mathf.Clamp01(InputFill.a * 0.68f)),
+            new Color(1f, 1f, 1f, 0.10f), 1f);
+        internal static Sprite GlassCloseButtonSprite => GetRoundedPanelSprite(9,
+            new Color(0.66f, 0.19f, 0.29f, 0.88f),
+            new Color(1f, 0.62f, 0.68f, 0.42f), 1.1f);
+
+        // Native / Vanilla floating HUD sprites: XingShu dark-charcoal shell + warm gold/pink accents
+        internal static Sprite VanillaFloatingShellSprite => GetRoundedPanelSprite(16, new Color(0.165f, 0.173f, 0.212f, 0.96f), new Color(1f, 0.78f, 0.18f, 0.52f), 1.5f);
+        internal static Sprite VanillaFloatingHeaderSprite => GetRoundedPanelSprite(12, new Color(0.115f, 0.122f, 0.155f, 0.96f), new Color(1f, 1f, 1f, 0.10f), 1f);
+        internal static Sprite VanillaFloatingCardSprite => GetRoundedPanelSprite(10, new Color(0.215f, 0.224f, 0.275f, 0.92f), new Color(1f, 1f, 1f, 0.12f), 1f);
+        internal static Sprite VanillaFloatingCardAltSprite => GetRoundedPanelSprite(10, new Color(0.185f, 0.194f, 0.242f, 0.88f), new Color(1f, 1f, 1f, 0.08f), 1f);
+        internal static Sprite VanillaFloatingCardAccentSprite => GetRoundedPanelSprite(10, new Color(0.25f, 0.22f, 0.15f, 0.94f), new Color(1f, 0.78f, 0.18f, 0.56f), 1.2f);
+        internal static Sprite VanillaFloatingTraySprite => GetRoundedPanelSprite(10, new Color(0.11f, 0.115f, 0.148f, 0.78f), new Color(1f, 1f, 1f, 0.08f), 1f);
+        internal static Sprite VanillaFloatingPillSprite => GetRoundedPanelSprite(8, new Color(0.12f, 0.128f, 0.168f, 0.94f), new Color(1f, 0.78f, 0.18f, 0.34f), 1f);
+        internal static Sprite VanillaFloatingBtnSprite => GetRoundedPanelSprite(8, new Color(0.24f, 0.252f, 0.312f, 0.96f), new Color(1f, 1f, 1f, 0.18f), 1f);
+        internal static Sprite VanillaFloatingBtnSelectedSprite => GetRoundedPanelSprite(8, new Color(0.95f, 0.72f, 0.06f, 0.96f), new Color(1f, 0.92f, 0.55f, 0.72f), 1.2f);
+        internal static Sprite VanillaFloatingBtnPrimarySprite => GetRoundedPanelSprite(8, new Color(0.90f, 0.16f, 0.50f, 0.96f), new Color(1f, 0.62f, 0.80f, 0.52f), 1.2f);
+        internal static Sprite VanillaFloatingBtnCloseSprite => GetRoundedPanelSprite(8, new Color(0.76f, 0.16f, 0.28f, 0.96f), new Color(1f, 0.56f, 0.64f, 0.45f), 1.1f);
+        internal static Sprite VanillaScrollbarHandleSprite => GetRoundedPanelSprite(4, new Color(1f, 0.75f, 0.15f, 0.58f), new Color(1f, 0.90f, 0.50f, 0.25f), 0.8f);
+
+        internal enum FloatingButtonRole
+        {
+            Neutral = 0,
+            Primary = 1,
+            Selected = 2,
+            Close = 3,
+        }
+
+        internal static void ApplyFloatingShell(Image bg, float userAlpha)
+        {
+            if (bg == null) return;
+            EnsurePaletteInitialized();
+            Sprite sp = IsActive ? ShellSprite : VanillaFloatingShellSprite;
+            if (bg.sprite != sp) bg.sprite = sp;
+            bg.type = Image.Type.Sliced;
+            bg.color = new Color(1f, 1f, 1f, Mathf.Clamp(userAlpha, 0.25f, 1f));
+        }
+
+        internal static void ApplyFloatingHeader(Image bg)
+        {
+            if (bg == null) return;
+            EnsurePaletteInitialized();
+            Sprite sp = IsActive ? HeaderBarSprite : VanillaFloatingHeaderSprite;
+            ApplySprite(bg, sp, Image.Type.Sliced, false);
+        }
+
+        /// <summary>
+        /// Styles a floating HUD inner card/surface for both Glass and Vanilla skins.
+        /// styleKind: 0 = even card, 1 = odd card, 2 = active/accent card, 3 = scroll tray, 4 = pill header.
+        /// </summary>
+        internal static void ApplyFloatingRowCard(Image bg, int styleKind)
+        {
+            if (bg == null) return;
+            EnsurePaletteInitialized();
+            Sprite sp;
+            if (IsActive)
+            {
+                switch (styleKind)
+                {
+                    case 1: sp = GlassCardAltSprite; break;
+                    case 2: sp = CardAccentSprite; break;
+                    case 3: sp = GlassTraySprite; break;
+                    case 4: sp = PillBadgeSprite; break;
+                    default: sp = CardSprite; break;
+                }
+            }
+            else
+            {
+                switch (styleKind)
+                {
+                    case 1: sp = VanillaFloatingCardAltSprite; break;
+                    case 2: sp = VanillaFloatingCardAccentSprite; break;
+                    case 3: sp = VanillaFloatingTraySprite; break;
+                    case 4: sp = VanillaFloatingPillSprite; break;
+                    default: sp = VanillaFloatingCardSprite; break;
+                }
+            }
+            ApplySprite(bg, sp, Image.Type.Sliced, false);
+        }
+
+        internal static void ApplyFloatingButton(Button btn, FloatingButtonRole role)
+        {
+            if (btn == null) return;
+            EnsurePaletteInitialized();
+            Image img = btn.GetComponent<Image>();
+            Text txt = btn.GetComponentInChildren<Text>();
+            bool glass = IsActive;
+            if (img != null)
+            {
+                Sprite sp;
+                if (glass)
+                {
+                    switch (role)
+                    {
+                        case FloatingButtonRole.Primary:
+                        case FloatingButtonRole.Selected:
+                            sp = ButtonAccentSprite;
+                            break;
+                        case FloatingButtonRole.Close:
+                            sp = GlassCloseButtonSprite;
+                            break;
+                        default:
+                            sp = ButtonSprite;
+                            break;
+                    }
+                }
+                else
+                {
+                    switch (role)
+                    {
+                        case FloatingButtonRole.Primary:
+                            sp = VanillaFloatingBtnPrimarySprite;
+                            break;
+                        case FloatingButtonRole.Selected:
+                            sp = VanillaFloatingBtnSelectedSprite;
+                            break;
+                        case FloatingButtonRole.Close:
+                            sp = VanillaFloatingBtnCloseSprite;
+                            break;
+                        default:
+                            sp = VanillaFloatingBtnSprite;
+                            break;
+                    }
+                }
+                ApplySprite(img, sp, Image.Type.Sliced, false);
+            }
+            if (txt != null)
+            {
+                if (glass)
+                {
+                    txt.color = role == FloatingButtonRole.Neutral ? TextSecondary : TextPrimary;
+                }
+                else
+                {
+                    txt.color = role == FloatingButtonRole.Selected ? XingShuUITheme.PrimaryText : Color.white;
+                }
+                XingShuUITheme.ApplyCrispFont(txt, glass);
+            }
+        }
+
+        internal static void ApplyFloatingScrollbars(GameObject root)
+        {
+            if (root == null) return;
+            EnsurePaletteInitialized();
+            bool glass = IsActive;
+            Scrollbar[] bars = root.GetComponentsInChildren<Scrollbar>(true);
+            for (int i = 0; i < bars.Length; i++)
+            {
+                Scrollbar sb = bars[i];
+                if (sb == null) continue;
+                Image trackImg = sb.GetComponent<Image>();
+                if (trackImg != null)
+                {
+                    ApplySprite(trackImg, ScrollbarTrackSprite, Image.Type.Sliced, false);
+                }
+                if (sb.handleRect != null)
+                {
+                    Image handleImg = sb.handleRect.GetComponent<Image>();
+                    if (handleImg != null)
+                    {
+                        ApplySprite(handleImg, glass ? ScrollbarHandleSprite : VanillaScrollbarHandleSprite, Image.Type.Sliced, false);
+                    }
+                }
+            }
+        }
         internal static Sprite ToggleBgSprite
         {
             get { EnsureControlSprites(); return _cachedToggleBgSprite; }
@@ -268,6 +452,12 @@ namespace XingShuRuntime.UI
 
         internal static void ApplySelectableButton(Image img, Text txt, bool selected)
         {
+            if (img != null)
+            {
+                int id = img.GetInstanceID();
+                if (selected) _accentButtonIds.Add(id);
+                else _accentButtonIds.Remove(id);
+            }
             if (IsActive)
             {
                 if (img != null)
@@ -448,10 +638,11 @@ namespace XingShuRuntime.UI
                     }
                 }
 
-                // 3. Buttons (distinguish selected/primary vs standard glass pill)
+                // 3. Buttons (distinguish selected/primary vs standard glass pill; preserve selected state across PaletteRevision)
                 if (img.GetComponent<Button>() != null)
                 {
-                    bool isAccentBtn = img.sprite == btnAccentSprite
+                    bool isAccentBtn = _accentButtonIds.Contains(img.GetInstanceID())
+                        || img.sprite == btnAccentSprite
                         || sp.IndexOf("button_selected", StringComparison.OrdinalIgnoreCase) >= 0
                         || sp.IndexOf("button_primary", StringComparison.OrdinalIgnoreCase) >= 0
                         || sp.IndexOf("BtnSmallOk", StringComparison.OrdinalIgnoreCase) >= 0
@@ -469,10 +660,29 @@ namespace XingShuRuntime.UI
                     continue;
                 }
 
-                // 5. Scrollbar parts
-                if (img.GetComponentInParent<Scrollbar>() != null) continue;
+                // 5. Scrollbar parts (tint handle & track with active glass palette instead of hardcoded vanilla pink)
+                Scrollbar sb = img.GetComponentInParent<Scrollbar>();
+                if (sb != null)
+                {
+                    if (sb.handleRect != null && img.rectTransform == sb.handleRect)
+                    {
+                        ApplySprite(img, ScrollbarHandleSprite, Image.Type.Sliced, false);
+                    }
+                    else if (img.GetComponent<Scrollbar>() != null)
+                    {
+                        ApplySprite(img, ScrollbarTrackSprite, Image.Type.Sliced, false);
+                    }
+                    continue;
+                }
 
-                // 6. Hotkey / Status badges
+                // 6. Small decorative / color swatch elements MUST be skipped before badge/card rules
+                bool isSmallDeco = n.IndexOf("Dot", StringComparison.OrdinalIgnoreCase) >= 0
+                    || n.IndexOf("Swatch", StringComparison.OrdinalIgnoreCase) >= 0
+                    || n.IndexOf("Divider", StringComparison.OrdinalIgnoreCase) >= 0
+                    || n.IndexOf("Icon", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (isSmallDeco) continue;
+
+                // 7. Hotkey / Status badges
                 if ((n.IndexOf("Badge", StringComparison.OrdinalIgnoreCase) >= 0
                      || sp.IndexOf("hotkey_badge", StringComparison.OrdinalIgnoreCase) >= 0
                      || sp.IndexOf("UidPill", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -482,12 +692,7 @@ namespace XingShuRuntime.UI
                     continue;
                 }
 
-                // 7. Cards & section containers (including EngineSelectorCard, EnableRowCard, Header, Status, Shortcut_*, Native_RoundedLightCard)
-                bool isSmallDeco = n.IndexOf("Dot", StringComparison.OrdinalIgnoreCase) >= 0
-                    || n.IndexOf("Swatch", StringComparison.OrdinalIgnoreCase) >= 0
-                    || n.IndexOf("Divider", StringComparison.OrdinalIgnoreCase) >= 0
-                    || n.IndexOf("Icon", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (isSmallDeco) continue;
+                // 8. Cards & section containers (including EngineSelectorCard, EnableRowCard, Header, Status, Shortcut_*, Native_RoundedLightCard)
 
                 bool looksLikeCard = n.IndexOf("Card", StringComparison.OrdinalIgnoreCase) >= 0
                     || n.Equals("Header", StringComparison.OrdinalIgnoreCase)
@@ -542,7 +747,14 @@ namespace XingShuRuntime.UI
 
                 if (txt.GetComponentInParent<Button>() != null)
                 {
-                    if (lum < 0.58f && c != TextPrimary) txt.color = TextPrimary;
+                    if (IsDangerRed(c))
+                    {
+                        if (c != TextDanger) txt.color = TextDanger;
+                    }
+                    else if (lum < 0.58f && c != TextPrimary)
+                    {
+                        txt.color = TextPrimary;
+                    }
                     continue;
                 }
 
@@ -550,21 +762,43 @@ namespace XingShuRuntime.UI
                     || (txt.transform.parent != null && txt.transform.parent.name.IndexOf("Badge", StringComparison.OrdinalIgnoreCase) >= 0);
                 if (isBadgeText)
                 {
-                    if (lum < 0.55f) txt.color = AccentMint;
+                    if (IsDangerRed(c)) txt.color = TextDanger;
+                    else if (IsWarningAmber(c)) txt.color = TextWarning;
+                    else if (lum < 0.55f) txt.color = AccentMint;
                     continue;
                 }
+
+                bool hasSemantic = TryMapSemanticTextColor(c, lum, out Color semanticMapped, out bool isPinkAccent);
 
                 if (name.IndexOf("Value", StringComparison.OrdinalIgnoreCase) >= 0
                     || name.IndexOf("Speed", StringComparison.OrdinalIgnoreCase) >= 0
                     || name.IndexOf("Zoom", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    if (c != AccentBlue) txt.color = AccentBlue;
+                    if (hasSemantic && !isPinkAccent)
+                    {
+                        if (c != semanticMapped) txt.color = semanticMapped;
+                    }
+                    else if (c != AccentBlue)
+                    {
+                        txt.color = AccentBlue;
+                    }
                 }
                 else if (name.IndexOf("Status", StringComparison.OrdinalIgnoreCase) >= 0
                     || name.IndexOf("Hint", StringComparison.OrdinalIgnoreCase) >= 0
                     || name.IndexOf("Indicator", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    if (lum < 0.62f && c != AccentMint) txt.color = AccentMint;
+                    if (hasSemantic)
+                    {
+                        if (c != semanticMapped) txt.color = semanticMapped;
+                    }
+                    else if (lum < 0.62f && c != AccentMint)
+                    {
+                        txt.color = AccentMint;
+                    }
+                }
+                else if (hasSemantic)
+                {
+                    if (c != semanticMapped) txt.color = semanticMapped;
                 }
                 else if (txt.fontStyle == FontStyle.Bold
                     || name == "Title"
@@ -581,6 +815,53 @@ namespace XingShuRuntime.UI
                     txt.color = TextSecondary;
                 }
             }
+        }
+
+        private static bool IsDangerRed(Color c)
+        {
+            return c.r >= 0.68f && c.g <= 0.42f && c.b <= 0.36f;
+        }
+
+        private static bool IsWarningAmber(Color c)
+        {
+            return c.r >= 0.55f && c.g >= 0.30f && c.g <= 0.78f && c.b <= 0.28f && c.r >= c.g + 0.08f;
+        }
+
+        private static bool TryMapSemanticTextColor(Color c, float lum, out Color mapped, out bool isPinkAccent)
+        {
+            isPinkAccent = false;
+            if (IsDangerRed(c))
+            {
+                mapped = TextDanger;
+                return true;
+            }
+            if (IsWarningAmber(c))
+            {
+                mapped = TextWarning;
+                return true;
+            }
+            // Positive green (matches XingShuUITheme.Positive (0.02, 0.44, 0.32) and brighter greens)
+            if (c.g >= 0.40f && c.g >= c.r + 0.14f && c.g >= c.b + 0.08f)
+            {
+                mapped = AccentMint;
+                return true;
+            }
+            // Vivid pink / rose accent (matches XingShuUITheme.NumericAccent (0.87, 0.04, 0.43) & Pink)
+            if (c.r >= 0.72f && c.b >= 0.36f && c.g <= 0.42f)
+            {
+                mapped = TextPinkAccent;
+                isPinkAccent = true;
+                return true;
+            }
+            // Neutral muted/secondary ink from Vanilla theme (SecondaryText lum ~0.34, MutedText lum ~0.45)
+            float chroma = Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+            if (chroma <= 0.14f && lum >= 0.28f && lum <= 0.64f)
+            {
+                mapped = lum >= 0.42f ? TextMuted : TextSecondary;
+                return true;
+            }
+            mapped = default;
+            return false;
         }
 
         private static void ApplySprite(Image img, Sprite sprite, Image.Type type, bool preserveAspect)

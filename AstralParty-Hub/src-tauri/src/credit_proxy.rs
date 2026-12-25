@@ -266,7 +266,7 @@ pub fn start_credit_proxy(app: tauri::AppHandle) {
 
         let Ok(http_client) = reqwest::Client::builder()
             .no_proxy()
-            .timeout(Duration::from_secs(12))
+            .timeout(Duration::from_secs(16))
             .connect_timeout(Duration::from_secs(6))
             .redirect(reqwest::redirect::Policy::none())
             .build()

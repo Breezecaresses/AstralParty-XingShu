@@ -1483,11 +1483,8 @@ namespace XingShuRuntime.Social
                 touchable = true,
             };
 
-            var borderBg = new GGraph { name = "border", touchable = false };
-            pill.AddChild(borderBg);
-
-            var bg = new GGraph { name = "bg", touchable = false };
-            pill.AddChild(bg);
+            var plate = new PanelCanvas(pill);
+            pill.data = plate;
 
             var lbl = new GTextField
             {
@@ -1498,13 +1495,7 @@ namespace XingShuRuntime.Social
                 verticalAlign = VertAlignType.Middle,
                 text = "炫彩名字",
             };
-            TextFormat tf = lbl.textFormat;
-            tf.size = Application.isMobilePlatform ? 18 : 14;
-            tf.bold = true;
-            tf.color = Color.white;
-            lbl.textFormat = tf;
-            lbl.stroke = 1;
-            lbl.strokeColor = new Color(0f, 0f, 0f, 0.55f);
+            ComicChrome.ApplyLabelStyle(lbl, Application.isMobilePlatform ? 18 : 14, ComicChrome.Text, bold: true, stroke: 1.4f);
             pill.AddChild(lbl);
 
             pill.onClick.Add(ctx =>
@@ -1525,27 +1516,14 @@ namespace XingShuRuntime.Social
             pill.touchable = true;
 
             float r = Mathf.Min(10f, h * 0.45f);
-            var borderBg = pill.GetChild("border") as GGraph;
-            var bg = pill.GetChild("bg") as GGraph;
+            var plate = pill.data as PanelCanvas;
             var lbl = pill.GetChild("lbl") as GTextField;
 
-            Color borderCol = new Color(0.76f, 0.60f, 1.00f, 0.95f);
-            Color fillCol = new Color(0.24f, 0.22f, 0.52f, 0.94f);
-
-            if (borderBg != null)
+            if (plate != null && !plate.Graph.isDisposed)
             {
-                borderBg.SetSize(w, h);
-                borderBg.SetXY(0f, 0f);
-                borderBg.DrawRoundRect(w, h, borderCol, new[] { r, r, r, r });
-            }
-            if (bg != null)
-            {
-                float iw = Mathf.Max(4f, w - 2f);
-                float ih = Mathf.Max(4f, h - 2f);
-                float ir = Mathf.Max(2f, r - 1f);
-                bg.SetSize(iw, ih);
-                bg.SetXY(1f, 1f);
-                bg.DrawRoundRect(iw, ih, fillCol, new[] { ir, ir, ir, ir });
+                ComicChrome.PaintPlate(plate, 0f, 0f, w, h,
+                    faceRgb: ComicChrome.VioletDeep, corner: r, rim: 2.3f,
+                    dieCut: false, halftone: true, innerRingRgb: ComicChrome.Violet, innerRingW: 1.6f);
             }
             if (lbl != null)
             {

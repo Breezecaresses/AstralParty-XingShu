@@ -111,6 +111,7 @@ namespace XingShuRuntime.Engine
     public sealed class PlayerCardBadgeSpec
     {
         public string Text;
+        public string Tooltip;
         public Color BackgroundColor = new Color(0.09f, 0.14f, 0.22f, 0.90f);
         public Color BorderColor = new Color(0.22f, 0.78f, 0.95f, 0.92f);
         public Color TextColor = Color.white;

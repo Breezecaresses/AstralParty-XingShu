@@ -29,7 +29,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'knockback-preview': { brief: '计算击飞怪物的概率和期望伤害' },
   'monster-route': { name: '怪物|索敌路线', brief: '推演怪物的追击目标和行走路线' },
   'monster-fork-arrows': { name: '分叉路口|走向箭头', brief: '在分叉路口标出各方向的优先顺序' },
-  'monster-status': { brief: '在怪物头顶显示血量、攻防和技能冷却' },
+  'monster-status': { brief: '在怪物头顶显示像素头像、技能冷却、击飞奖励与反击标识' },
   'event-spawn-preview': { name: '事件刷怪|预警', brief: '标出未来 2 回合内的刷怪位置' },
   'megath-damage': { name: '角色伤害|理解', brief: '计算角色技能效果和叠加伤害' },
   // 互动效率

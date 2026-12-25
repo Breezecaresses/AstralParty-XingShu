@@ -87,6 +87,7 @@ internal sealed class PanelTeamRibbon
 internal sealed class PanelTagLine
 {
     private readonly List<string> _texts = new List<string>();
+    private readonly List<string> _tips = new List<string>();
     private readonly List<Color32> _faces = new List<Color32>(), _inks = new List<Color32>();
     private readonly List<PanelLabel> _labels = new List<PanelLabel>();
     private readonly List<PanelSpot> _spots = new List<PanelSpot>();
@@ -99,13 +100,15 @@ internal sealed class PanelTagLine
     internal void Begin()
     {
         _texts.Clear();
+        _tips.Clear();
         _faces.Clear();
         _inks.Clear();
     }
 
-    internal void Add(string text, Color face, Color ink)
+    internal void Add(string text, Color face, Color ink, string tip = null)
     {
         _texts.Add(text);
+        _tips.Add(tip);
         _faces.Add(face);
         _inks.Add(ink);
     }
@@ -126,7 +129,7 @@ internal sealed class PanelTagLine
         }
         float start = PanelTags.Start(PlayerPanelRows.StripRight.Value), most = PlayerPanelRows.TagRoom(row), pixel = PlayerPanelRows.Pixel;
         string look = start + " " + most + " " + pixel;
-        for (int i = 0; i < _texts.Count; i++) look += "|" + _texts[i] + "|" + Rgb(_faces[i]) + "|" + Rgb(_inks[i]);
+        for (int i = 0; i < _texts.Count; i++) look += "|" + _texts[i] + "|" + Rgb(_faces[i]) + "|" + Rgb(_inks[i]) + "|" + (_tips[i] ?? string.Empty);
         if (_drawn != look)
         {
             _drawn = look;
@@ -165,10 +168,15 @@ internal sealed class PanelTagLine
             PanelBox pill = PanelTags.Pill(x, Shorten(_labels[i], _texts[i], Rgb(_inks[i]), _widths[i]));
             PanelDraw.Pill(_pills.Mesh, pill, Rgb(_faces[i]));
             _labels[i].Place(pill.X + PanelTags.Pad, pill.Y + PanelTags.Baseline);
-            _whole[i] = cut ? _texts[i] : null;
+            string baseTip = !string.IsNullOrEmpty(_tips[i]) ? _tips[i] : (cut ? _texts[i] : null);
+            _whole[i] = baseTip;
             // The last one speaks for those there was no room for.
             if (i == shown - 1)
-                for (int k = shown; k < count; k++) _whole[i] = (_whole[i] ?? _texts[i]) + "\n" + _texts[k];
+                for (int k = shown; k < count; k++)
+                {
+                    string extra = !string.IsNullOrEmpty(_tips[k]) ? _tips[k] : _texts[k];
+                    _whole[i] = (_whole[i] ?? _texts[i]) + "\n" + extra;
+                }
             _spots[i].Show(pill.Grow(PanelTags.Rim));
             right = pill.Right;
             x = pill.Right + PanelTags.Gap;

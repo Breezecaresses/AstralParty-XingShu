@@ -121,7 +121,11 @@ public sealed class MonsterKillProbability : MonoBehaviour
 
 	private string _lastError = "";
 
+	private GComponent _fightTagRoot;
+	private PanelCanvas _fightTagPlate;
 	private GTextField _fightLabel;
+	private float _fightPlateW;
+	private float _fightPlateH;
 
 	private Window _panel;
 
@@ -1231,40 +1235,61 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			RemoveFightLabel();
 			return;
 		}
-		if (_fightLabel == null || _fightLabel.isDisposed || _fightLabel.parent != uIFight_PlayerInfo)
+		if (_fightTagRoot == null || _fightTagRoot.isDisposed || _fightTagRoot.parent != uIFight_PlayerInfo || _fightLabel == null || _fightLabel.isDisposed)
 		{
 			RemoveFightLabel();
-			_fightLabel = Label(uIFight_PlayerInfo, _fightFontSize, Color.white);
-			_fightLabel.name = "XINGSHU_MonsterKill_Name";
-			_fightLabel.singleLine = true;
-			_fightLabel.align = AlignType.Center;
-			_fightLabel.UBBEnabled = true;
-			_fightLabel.stroke = 1.5f;
-			_fightLabel.strokeColor = new Color(0f, 0f, 0f, 0.9f);
+			_fightTagRoot = new GComponent
+			{
+				name = "XINGSHU_MonsterKill_Tag",
+				touchable = false,
+				opaque = false,
+			};
+			_fightTagPlate = new PanelCanvas(_fightTagRoot);
+			_fightLabel = new GTextField
+			{
+				name = "XINGSHU_MonsterKill_Name",
+				touchable = false,
+				singleLine = true,
+				autoSize = AutoSizeType.Both,
+				align = AlignType.Center,
+				UBBEnabled = true,
+			};
+			_fightTagRoot.AddChild(_fightLabel);
+			uIFight_PlayerInfo.AddChild(_fightTagRoot);
+			_fightPlateW = 0f;
+			_fightPlateH = 0f;
 		}
 		ApplyFightStyle();
 	}
 
 	private void ApplyFightStyle()
 	{
-		if (_fightLabel != null && !_fightLabel.isDisposed)
+		if (_fightLabel == null || _fightLabel.isDisposed || _fightTagRoot == null || _fightTagRoot.isDisposed)
 		{
-			TextFormat textFormat = _fightLabel.textFormat;
-			if (textFormat.size != _fightFontSize)
-			{
-				textFormat.size = _fightFontSize;
-				_fightLabel.textFormat = textFormat;
-			}
-			float num = (float)_fightFontSize / 18f;
-			_fightLabel.SetSize(520f * num, 44f * num);
-			_fightLabel.SetXY(_fightX - (520f * num - 520f) / 2f, _fightY);
-			if (_currentFightPrediction != null)
-			{
-				int fontSize = _fightFontSize;
-				string targetColorHex = _targetColorHex;
-				_fightLabel.text = $"[size={fontSize}][b]{StatusMarkup(_currentFightPrediction, false)}  [color={targetColorHex}]{_currentFightPrediction.Name}[/color][/b][/size]";
-			}
+			return;
 		}
+		ComicChrome.ApplyLabelStyle(_fightLabel, _fightFontSize, ComicChrome.Text, bold: true, stroke: 1.6f);
+		if (_currentFightPrediction != null)
+		{
+			int fontSize = _fightFontSize;
+			string targetColorHex = _targetColorHex;
+			_fightLabel.text = $"[size={fontSize}][b]{StatusMarkup(_currentFightPrediction, false)}  [color={targetColorHex}]{_currentFightPrediction.Name}[/color][/b][/size]";
+		}
+		float padX = Mathf.Max(16f, _fightFontSize * 0.85f);
+		float padY = Mathf.Max(6f, _fightFontSize * 0.30f);
+		float plateW = Mathf.Max(120f, _fightLabel.width + padX * 2f);
+		float plateH = Mathf.Max(30f, _fightLabel.height + padY * 2f);
+		if (Mathf.Abs(plateW - _fightPlateW) > 1.5f || Mathf.Abs(plateH - _fightPlateH) > 1.5f)
+		{
+			_fightPlateW = plateW;
+			_fightPlateH = plateH;
+			_fightTagRoot.SetSize(plateW, plateH);
+			ComicChrome.PaintPill(_fightTagPlate, 0f, 0f, plateW, plateH,
+				faceRgb: ComicChrome.Plate, borderRgb: ComicChrome.Ink, rim: 2.6f, dieCut: true, halftone: true);
+		}
+		_fightLabel.SetXY((plateW - _fightLabel.width) * 0.5f, (plateH - _fightLabel.height) * 0.5f);
+		float centerX = _fightX + 260f;
+		_fightTagRoot.SetXY(centerX - plateW * 0.5f, _fightY);
 	}
 
 	private void AdjustFightStyle(int fontDelta, float dx, float dy, bool reset = false)
@@ -1295,11 +1320,15 @@ public sealed class MonsterKillProbability : MonoBehaviour
 
 	private void RemoveFightLabel()
 	{
-		if (_fightLabel != null && !_fightLabel.isDisposed)
+		if (_fightTagRoot != null && !_fightTagRoot.isDisposed)
 		{
-			_fightLabel.Dispose();
+			_fightTagRoot.Dispose();
 		}
+		_fightTagRoot = null;
+		_fightTagPlate = null;
 		_fightLabel = null;
+		_fightPlateW = 0f;
+		_fightPlateH = 0f;
 		_currentFightPrediction = null;
 	}
 

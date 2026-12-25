@@ -35,6 +35,7 @@ namespace XingShuRuntime.Targeting
         private sealed class SpawnMarkerVisual
         {
             public GGraph Ring;
+            public PanelCanvas LabelPlate;
             public GGraph Back;
             public GTextField Text;
             public Vector3 WorldPos;
@@ -67,7 +68,7 @@ namespace XingShuRuntime.Targeting
         private readonly Dictionary<int, int> _triggeredEventProgress = new Dictionary<int, int>();
 
         private GComponent _toggleRoot;
-        private GGraph _toggleBg;
+        private PanelCanvas _togglePlate;
         private GTextField _toggleTxt;
         private float _toggleW = 112f;
         private float _toggleH = 26f;
@@ -77,7 +78,7 @@ namespace XingShuRuntime.Targeting
         private Vector2 _toggleOriginAtTouch;
 
         private GComponent _bannerRoot;
-        private GGraph _bannerBg;
+        private PanelCanvas _bannerPlate;
         private GTextField _bannerTxt;
         private float _bannerW = 240f;
         private float _bannerH = 30f;
@@ -884,21 +885,21 @@ namespace XingShuRuntime.Targeting
             while (_markers.Count < desired.Count)
             {
                 var ring = new GGraph { name = "XINGSHU_EventSpawnRing", touchable = false };
-                var bg = new GGraph { name = "XINGSHU_EventSpawnBg", touchable = false };
+                var labelPlate = new PanelCanvas(GRoot.inst);
+                var bg = labelPlate.Graph;
+                bg.name = "XINGSHU_EventSpawnBg";
                 var txt = new GTextField
                 {
                     name = "XINGSHU_EventSpawnTxt",
                     touchable = false,
                     singleLine = true,
                     autoSize = AutoSizeType.Both,
-                    stroke = 1.2f,
-                    strokeColor = new Color(0.05f, 0.06f, 0.09f, 0.94f),
                 };
-                int idx = Math.Max(0, GRoot.inst.numChildren);
+                int idx = Math.Max(0, GRoot.inst.numChildren - 1);
                 GRoot.inst.AddChildAt(ring, idx);
-                GRoot.inst.AddChildAt(bg, idx + 1);
+                GRoot.inst.SetChildIndex(bg, idx + 1);
                 GRoot.inst.AddChildAt(txt, idx + 2);
-                _markers.Add(new SpawnMarkerVisual { Ring = ring, Back = bg, Text = txt });
+                _markers.Add(new SpawnMarkerVisual { Ring = ring, LabelPlate = labelPlate, Back = bg, Text = txt });
             }
 
             // PlaceAllMarkers restores visibility every frame when a tile is on camera.
@@ -913,38 +914,40 @@ namespace XingShuRuntime.Targeting
                 vis.WorldPos = desired[i].Value;
 
                 string label = EventMonsterSpawnMath.FormatTileBadgeText(group);
-                var tf = vis.Text.textFormat;
-                tf.size = isMobile ? 20 : 16;
-                tf.bold = true;
-                tf.color = Color.white;
-                vis.Text.textFormat = tf;
+                ComicChrome.ApplyLabelStyle(vis.Text, isMobile ? 20 : 16, ComicChrome.Text, bold: true, stroke: 1.5f);
                 if (vis.Text.text != label) vis.Text.text = label;
 
-                Color fill;
-                Color border;
+                int fillRgb;
+                int ringRgb = -1;
+                bool dieCut = false;
+                Color ringCol;
                 if (group.PrimarySourceKind == EventSpawnSourceKind.MonsterTileCandidate ||
                     group.PrimarySourceKind == EventSpawnSourceKind.RecordedCandidate)
                 {
-                    fill = group.MinTurnsAhead <= 1
-                        ? new Color(0.14f, 0.48f, 0.62f, 0.88f)
-                        : new Color(0.16f, 0.36f, 0.48f, 0.80f);
-                    border = new Color(0.55f, 0.92f, 1f, 0.92f);
+                    fillRgb = group.MinTurnsAhead <= 1 ? ComicChrome.CyanDeep : ComicChrome.Plate;
+                    ringRgb = ComicChrome.Cyan;
+                    ringCol = PanelParts.Color(ComicChrome.Cyan);
                 }
                 else if (group.MinTurnsAhead <= 1)
                 {
-                    fill = new Color(0.84f, 0.20f, 0.22f, 0.94f);
-                    border = new Color(1f, 0.86f, 0.42f, 0.96f);
+                    fillRgb = ComicChrome.Crimson;
+                    dieCut = true;
+                    ringCol = PanelParts.Color(ComicChrome.Lit);
                 }
                 else
                 {
-                    fill = new Color(0.82f, 0.52f, 0.08f, 0.92f);
-                    border = new Color(1f, 0.94f, 0.72f, 0.92f);
+                    fillRgb = ComicChrome.Amber;
+                    ringRgb = ComicChrome.Lit;
+                    ringCol = PanelParts.Color(ComicChrome.AmberSoft);
                 }
 
-                float w = Mathf.Max(56f, vis.Text.width + 16f);
-                float h = Mathf.Max(24f, vis.Text.height + 8f);
-                vis.Back.DrawRoundRect(w, h, fill, new[] { 8f, 8f, 8f, 8f });
-                vis.Ring.DrawEllipse(22f, 12f, border);
+                float w = Mathf.Max(60f, vis.Text.width + 20f);
+                float h = Mathf.Max(26f, vis.Text.height + 10f);
+                ComicChrome.PaintPlate(vis.LabelPlate, 0f, 0f, w, h,
+                    faceRgb: fillRgb, corner: 8f, rim: dieCut ? 2.6f : 2.3f, dieCut: dieCut, halftone: true,
+                    innerRingRgb: ringRgb, innerRingW: 1.5f);
+                vis.LabelPlate.Paint(new PanelBox(0f, 0f, w, h));
+                vis.Ring.DrawEllipse(22f, 12f, ringCol);
             }
 
             PlaceAllMarkers();
@@ -1074,7 +1077,7 @@ namespace XingShuRuntime.Targeting
         private void EnsureTogglePill(bool inCombat)
         {
             if (GRoot.inst == null) return;
-            if (_toggleRoot == null || _toggleRoot.isDisposed || _toggleBg == null || _toggleBg.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed)
+            if (_toggleRoot == null || _toggleRoot.isDisposed || _togglePlate == null || _togglePlate.Graph.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed)
             {
                 DisposeTogglePill();
                 _toggleRoot = new GComponent
@@ -1087,17 +1090,14 @@ namespace XingShuRuntime.Targeting
                 _toggleRoot.SetPivot(0f, 0f, false);
                 XingShuOverlayInput.Protect(_toggleRoot);
 
-                _toggleBg = new GGraph { name = "XINGSHU_EventSpawnToggleBg", touchable = false };
+                _togglePlate = new PanelCanvas(_toggleRoot);
                 _toggleTxt = new GTextField
                 {
                     name = "XINGSHU_EventSpawnToggleTxt",
                     touchable = false,
                     singleLine = true,
                     autoSize = AutoSizeType.Both,
-                    stroke = 1f,
-                    strokeColor = new Color(0.05f, 0.06f, 0.1f, 0.9f),
                 };
-                _toggleRoot.AddChild(_toggleBg);
                 _toggleRoot.AddChild(_toggleTxt);
 
                 _toggleRoot.onTouchBegin.Set((EventCallback1)delegate(EventContext ctx)
@@ -1172,29 +1172,24 @@ namespace XingShuRuntime.Targeting
 
         private void UpdateTogglePillVisual()
         {
-            if (_toggleRoot == null || _toggleRoot.isDisposed || _toggleBg == null || _toggleBg.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed || GRoot.inst == null) return;
+            if (_toggleRoot == null || _toggleRoot.isDisposed || _togglePlate == null || _togglePlate.Graph.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed || GRoot.inst == null) return;
             bool isMobile = XingShuMobileUIHelper.IsMobile;
-            var tf = _toggleTxt.textFormat;
-            tf.size = isMobile ? 20 : 15;
-            tf.bold = true;
-            tf.color = _enabled ? new Color(1f, 0.96f, 0.85f, 1f) : new Color(0.84f, 0.88f, 0.94f, 0.92f);
-            _toggleTxt.textFormat = tf;
+            ComicChrome.ApplyLabelStyle(_toggleTxt, isMobile ? 20 : 15,
+                _enabled ? ComicChrome.Text : ComicChrome.Soft, bold: true, stroke: 1.4f);
 
             string label = _enabled
                 ? (_currentUpcomingCount > 0 ? $"刷怪预警:开({_currentUpcomingCount})" : "刷怪预警:开")
                 : (_currentUpcomingCount > 0 ? $"刷怪预警({_currentUpcomingCount})" : "刷怪预警:关");
             if (_toggleTxt.text != label) _toggleTxt.text = label;
 
-            float w = Mathf.Max(isMobile ? 128f : 104f, _toggleTxt.width + 18f);
-            float h = isMobile ? 34f : 26f;
+            float w = Mathf.Max(isMobile ? 132f : 108f, _toggleTxt.width + 24f);
+            float h = isMobile ? 38f : 30f;
             _toggleW = w;
             _toggleH = h;
-            Color bg = _enabled
-                ? new Color(0.78f, 0.24f, 0.20f, 0.90f)
-                : new Color(0.08f, 0.11f, 0.16f, 0.78f);
+            int faceRgb = _enabled ? ComicChrome.Crimson : ComicChrome.ButtonIdle;
             _toggleRoot.SetSize(w, h);
-            _toggleBg.SetSize(w, h);
-            _toggleBg.DrawRoundRect(w, h, bg, new[] { 12f, 12f, 12f, 12f });
+            ComicChrome.PaintPlate(_togglePlate, 0f, 0f, w, h,
+                faceRgb: faceRgb, corner: 9f, rim: 2.6f, dieCut: false, halftone: true);
             _toggleTxt.SetXY((w - _toggleTxt.width) * 0.5f, (h - _toggleTxt.height) * 0.5f);
 
             if (!isMobile)
@@ -1214,7 +1209,7 @@ namespace XingShuRuntime.Targeting
                 HideBanner();
                 return;
             }
-            if (_bannerRoot == null || _bannerRoot.isDisposed || _bannerBg == null || _bannerBg.isDisposed || _bannerTxt == null || _bannerTxt.isDisposed)
+            if (_bannerRoot == null || _bannerRoot.isDisposed || _bannerPlate == null || _bannerPlate.Graph.isDisposed || _bannerTxt == null || _bannerTxt.isDisposed)
             {
                 DisposeBanner();
                 _bannerRoot = new GComponent
@@ -1227,17 +1222,14 @@ namespace XingShuRuntime.Targeting
                 _bannerRoot.SetPivot(0f, 0f, false);
                 XingShuOverlayInput.Protect(_bannerRoot);
 
-                _bannerBg = new GGraph { name = "XINGSHU_EventSpawnBannerBg", touchable = false };
+                _bannerPlate = new PanelCanvas(_bannerRoot);
                 _bannerTxt = new GTextField
                 {
                     name = "XINGSHU_EventSpawnBannerTxt",
                     touchable = false,
                     singleLine = true,
                     autoSize = AutoSizeType.Both,
-                    stroke = 1f,
-                    strokeColor = new Color(0.05f, 0.06f, 0.09f, 0.92f),
                 };
-                _bannerRoot.AddChild(_bannerBg);
                 _bannerRoot.AddChild(_bannerTxt);
 
                 _bannerRoot.onTouchBegin.Set((EventCallback1)delegate(EventContext ctx)
@@ -1297,24 +1289,20 @@ namespace XingShuRuntime.Targeting
             }
 
             bool isMobile = XingShuMobileUIHelper.IsMobile;
-            var tf = _bannerTxt.textFormat;
-            tf.size = isMobile ? 19 : 15;
-            tf.bold = true;
-            tf.color = urgent ? new Color(1f, 0.95f, 0.78f, 1f) : new Color(0.86f, 0.94f, 1f, 1f);
-            _bannerTxt.textFormat = tf;
+            ComicChrome.ApplyLabelStyle(_bannerTxt, isMobile ? 19 : 15,
+                urgent ? ComicChrome.AmberSoft : ComicChrome.Text, bold: true, stroke: 1.5f);
             if (_bannerTxt.text != text) _bannerTxt.text = text;
 
-            float w = _bannerTxt.width + 24f;
-            float h = _bannerTxt.height + 10f;
+            float w = _bannerTxt.width + 32f;
+            float h = _bannerTxt.height + 14f;
             _bannerW = w;
             _bannerH = h;
-            Color fill = urgent
-                ? new Color(0.45f, 0.12f, 0.12f, 0.88f)
-                : new Color(0.08f, 0.14f, 0.22f, 0.84f);
             _bannerRoot.SetSize(w, h);
-            _bannerBg.SetSize(w, h);
-            _bannerBg.DrawRoundRect(w, h, fill, new[] { 10f, 10f, 10f, 10f });
-            _bannerTxt.SetXY(12f, 5f);
+            ComicChrome.PaintPlate(_bannerPlate, 0f, 0f, w, h,
+                faceRgb: urgent ? ComicChrome.CrimsonDeep : ComicChrome.Plate,
+                corner: 10f, rim: 2.6f, dieCut: urgent, halftone: true,
+                accentRgb: urgent ? ComicChrome.Lit : ComicChrome.Sky, accentLeftW: 4f);
+            _bannerTxt.SetXY(18f, (h - _bannerTxt.height) * 0.5f);
             RefreshUiInteraction();
             if (!isMobile && !_uiLocked)
             {
@@ -1348,7 +1336,7 @@ namespace XingShuRuntime.Targeting
             if (_toggleRoot != null && !_toggleRoot.isDisposed) _toggleRoot.Dispose();
             _toggleRoot = null;
             _toggleTxt = null;
-            _toggleBg = null;
+            _togglePlate = null;
         }
 
         private void DisposeBanner()
@@ -1358,7 +1346,7 @@ namespace XingShuRuntime.Targeting
             if (_bannerRoot != null && !_bannerRoot.isDisposed) _bannerRoot.Dispose();
             _bannerRoot = null;
             _bannerTxt = null;
-            _bannerBg = null;
+            _bannerPlate = null;
         }
 
         private void ClearSession(string reason)

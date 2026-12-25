@@ -27,8 +27,7 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
 
     private float _nextTick;
     private GComponent _panel;
-    private GGraph _background;
-    private GGraph _accentBar;
+    private PanelCanvas _panelPlate;
     private GTextField _titleLabel;
     private GTextField _mapLabel;
     private GTextField _metaLabel;
@@ -297,7 +296,7 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
     private void EnsureBadge(UIRoomHeroPanel ui)
     {
         if (_panel != null && !_panel.isDisposed && _panel.parent == ui && _attachedUi == ui
-            && _background != null && _mapLabel != null && !_mapLabel.isDisposed)
+            && _panelPlate != null && !_panelPlate.Graph.isDisposed && _mapLabel != null && !_mapLabel.isDisposed)
         {
             return;
         }
@@ -326,11 +325,7 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
             CommitDraggedPosition();
         });
 
-        _background = new GGraph { touchable = false };
-        _panel.AddChild(_background);
-
-        _accentBar = new GGraph { touchable = false };
-        _panel.AddChild(_accentBar);
+        _panelPlate = new PanelCanvas(_panel);
 
         _titleLabel = new GTextField
         {
@@ -338,14 +333,8 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
             touchable = false,
             autoSize = AutoSizeType.Height,
             align = AlignType.Left,
-            stroke = 1f,
-            strokeColor = new Color(0f, 0f, 0f, 0.88f),
         };
-        var tfCaption = _titleLabel.textFormat;
-        tfCaption.size = Application.isMobilePlatform ? 18 : 15;
-        tfCaption.bold = true;
-        tfCaption.color = new Color(0.98f, 0.44f, 0.72f, 1f);
-        _titleLabel.textFormat = tfCaption;
+        ComicChrome.ApplyLabelStyle(_titleLabel, Application.isMobilePlatform ? 18 : 15, ComicChrome.PinkSoft, bold: true, stroke: 1.3f);
         _panel.AddChild(_titleLabel);
 
         _mapLabel = new GTextField
@@ -354,14 +343,8 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
             touchable = false,
             autoSize = AutoSizeType.Height,
             align = AlignType.Left,
-            stroke = 1.5f,
-            strokeColor = new Color(0f, 0f, 0f, 0.92f),
         };
-        var tfMap = _mapLabel.textFormat;
-        tfMap.size = Application.isMobilePlatform ? 30 : 25;
-        tfMap.bold = true;
-        tfMap.color = new Color(0.96f, 0.98f, 1f, 1f);
-        _mapLabel.textFormat = tfMap;
+        ComicChrome.ApplyLabelStyle(_mapLabel, Application.isMobilePlatform ? 30 : 25, ComicChrome.Text, bold: true, stroke: 1.6f);
         _panel.AddChild(_mapLabel);
 
         _metaLabel = new GTextField
@@ -370,13 +353,8 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
             touchable = false,
             autoSize = AutoSizeType.Height,
             align = AlignType.Left,
-            stroke = 1f,
-            strokeColor = new Color(0f, 0f, 0f, 0.85f),
         };
-        var tfMeta = _metaLabel.textFormat;
-        tfMeta.size = Application.isMobilePlatform ? 18 : 15;
-        tfMeta.color = new Color(0.75f, 0.86f, 1f, 0.96f);
-        _metaLabel.textFormat = tfMeta;
+        ComicChrome.ApplyLabelStyle(_metaLabel, Application.isMobilePlatform ? 18 : 15, ComicChrome.SkySoft, bold: false, stroke: 1.2f);
         _panel.AddChild(_metaLabel);
 
         ui.AddChild(_panel);
@@ -385,22 +363,22 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
     private void ApplyLayout(UIRoomHeroPanel ui, string mapName, string subtitle)
     {
         float width = Mathf.Clamp(ui.width * 0.165f, 240f, 320f);
-        float innerWidth = width - 28f;
+        float innerWidth = width - 32f;
 
         _titleLabel.SetSize(innerWidth, _titleLabel.height);
-        _titleLabel.SetXY(16f, 10f);
+        _titleLabel.SetXY(18f, 11f);
         _titleLabel.text = _locked ? "当前地图" : "当前地图 · 可拖动";
 
         _mapLabel.SetSize(innerWidth, _mapLabel.height);
-        _mapLabel.SetXY(16f, 10f + _titleLabel.height + 3f);
+        _mapLabel.SetXY(18f, 11f + _titleLabel.height + 3f);
         _mapLabel.text = mapName;
 
-        float contentBottom = 10f + _titleLabel.height + 3f + _mapLabel.height;
+        float contentBottom = 11f + _titleLabel.height + 3f + _mapLabel.height;
         if (!string.IsNullOrEmpty(subtitle))
         {
             _metaLabel.visible = true;
             _metaLabel.SetSize(innerWidth, _metaLabel.height);
-            _metaLabel.SetXY(16f, contentBottom + 3f);
+            _metaLabel.SetXY(18f, contentBottom + 3f);
             _metaLabel.text = subtitle;
             contentBottom += 3f + _metaLabel.height;
         }
@@ -409,13 +387,18 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
             _metaLabel.visible = false;
         }
 
-        float height = contentBottom + 12f;
+        float height = contentBottom + 13f;
         _panelWidth = width;
         _panelHeight = height;
         _panel.SetSize(width, height);
-        _background.DrawRoundRect(width, height, new Color(0.055f, 0.068f, 0.11f, 0.88f), new[] { 10f, 10f, 10f, 10f });
-        _accentBar.DrawRoundRect(4f, Mathf.Max(20f, height - 20f), new Color(0.94f, 0.16f, 0.47f, 1f), new[] { 2f, 2f, 2f, 2f });
-        _accentBar.SetXY(6f, 10f);
+        ComicChrome.PaintPlate(_panelPlate, 0f, 0f, width, height,
+            faceRgb: ComicChrome.Plate,
+            corner: 11f,
+            rim: 2.8f,
+            dieCut: true,
+            halftone: true,
+            accentRgb: ComicChrome.Pink,
+            accentLeftW: 4.5f);
 
         RefreshInteractionState();
         RefreshTransformOnly();
@@ -476,8 +459,7 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
         _dragging = false;
         if (_panel != null && !_panel.isDisposed) _panel.Dispose();
         _panel = null;
-        _background = null;
-        _accentBar = null;
+        _panelPlate = null;
         _titleLabel = null;
         _mapLabel = null;
         _metaLabel = null;

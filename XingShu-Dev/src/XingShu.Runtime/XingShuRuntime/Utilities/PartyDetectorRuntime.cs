@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using Core.Net;
+using Cysharp.Threading.Tasks;
 using GameLogic;
+using party.protocol;
 using Tools;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -29,9 +32,18 @@ namespace XingShuRuntime.Utilities
     public sealed class PartyDetectorRuntime : MonoBehaviour
     {
         internal const string ProviderId = "xingshu.party-detector";
+        internal const string ToolProviderId = "xingshu.party-detector.tool";
         private const string ApiOrigin = "https://astralparty-xingshu.lanxichaxu.cn";
         private const double CloudPollCooldownSec = 30.0d;
-        private const double HttpTimeoutSec = 14.0d;
+        private const double HttpTimeoutSec = 16.0d;
+        private const double ExpressionBurstWindowSec = 0.30d;
+        private const int ExpressionBurstThreshold = 3;
+
+        private sealed class ObservedModSignal
+        {
+            public string Brand;
+            public string Reason;
+        }
 
         // One hue per group in every scene: teal, magenta, amber, indigo. They keep clear of the four
         // seat colours, in which the names are written.
@@ -66,18 +78,37 @@ namespace XingShuRuntime.Utilities
         private static readonly Color SoloBorderColor = new Color(0.45f, 0.52f, 0.62f, 0.65f);
         private static readonly Color SoloTextColor = new Color(0.78f, 0.84f, 0.90f, 0.95f);
 
+        private static readonly Color XingShuLiveBg = new Color(0.06f, 0.22f, 0.46f, 0.94f);
+        private static readonly Color XingShuLiveBorder = new Color(0.42f, 0.85f, 1.00f, 0.98f);
+        private static readonly Color XingShuLiveBattle = new Color(0.11f, 0.45f, 0.88f);
+
+        private static readonly Color XingShuUserBg = new Color(0.14f, 0.19f, 0.30f, 0.90f);
+        private static readonly Color XingShuUserBorder = new Color(0.62f, 0.74f, 0.96f, 0.92f);
+        private static readonly Color XingShuUserBattle = new Color(0.28f, 0.36f, 0.56f);
+
+        private static readonly Color OtherModBg = new Color(0.38f, 0.12f, 0.06f, 0.94f);
+        private static readonly Color OtherModBorder = new Color(1.00f, 0.60f, 0.32f, 0.98f);
+        private static readonly Color OtherModBattle = new Color(0.84f, 0.30f, 0.14f);
+
         private static PartyDetectorRuntime _instance;
+        private static RPCMsgManager _hookedRpcMgr;
+        private static PlayerChatS2CRPC.OnPlayerChatS2CServerDelegate _origPlayerChat;
+        private static SendChatS2CRPC.OnSendChatS2CServerDelegate _origSendChat;
 
         private bool _enabled = XingShuConfigKeys.PartyDetectorEnabledDefault;
         private bool _showInRoom = XingShuConfigKeys.PartyDetectorShowInRoomDefault;
         private bool _showInBattle = XingShuConfigKeys.PartyDetectorShowInBattleDefault;
         private bool _showRoomBanner = XingShuConfigKeys.PartyDetectorShowRoomBannerDefault;
         private bool _showSoloTag = XingShuConfigKeys.PartyDetectorShowSoloTagDefault;
+        private bool _showToolTag = XingShuConfigKeys.PartyDetectorShowToolTagDefault;
         private bool _cloudEnabled = XingShuConfigKeys.PartyDetectorCloudEnabledDefault;
 
         private PartyDetectorMath.RoomSnapshot _snapshot;
         private string _lastRosterKey = string.Empty;
         private string _lastDiagnosticRoomKey = string.Empty;
+        private long _observedRoomId;
+        private readonly Dictionary<long, ObservedModSignal> _observedModSignals = new Dictionary<long, ObservedModSignal>();
+        private readonly Dictionary<long, List<double>> _exprTimestamps = new Dictionary<long, List<double>>();
         private double _lastCloudQueryAt;
         private double _nextScanAt;
         private bool _cloudInFlight;
@@ -93,6 +124,8 @@ namespace XingShuRuntime.Utilities
         private long _activeReqRoomId;
         private bool _activeReqIsMatchRoom;
         private string _activeReqRosterKey;
+        private bool _activeReqUsedProxy;
+        private bool _activeReqRetriedDirect;
 
         internal static bool IsEnabled => _instance != null
             ? _instance._enabled
@@ -113,6 +146,10 @@ namespace XingShuRuntime.Utilities
         internal static bool ShowSoloTag => _instance != null
             ? _instance._showSoloTag
             : XingShuConfigService.GetBool(XingShuConfigKeys.PartyDetectorShowSoloTag, XingShuConfigKeys.PartyDetectorShowSoloTagDefault);
+
+        internal static bool ShowToolTag => _instance != null
+            ? _instance._showToolTag
+            : XingShuConfigService.GetBool(XingShuConfigKeys.PartyDetectorShowToolTag, XingShuConfigKeys.PartyDetectorShowToolTagDefault);
 
         internal static bool CloudEnabled => _instance != null
             ? _instance._cloudEnabled
@@ -191,6 +228,13 @@ namespace XingShuRuntime.Utilities
             if (_instance != null) _instance._showSoloTag = value;
         }
 
+        internal static void SetShowToolTag(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.PartyDetectorShowToolTag, value);
+            XingShuConfigService.Save();
+            if (_instance != null) _instance._showToolTag = value;
+        }
+
         internal static void SetCloudEnabled(bool value)
         {
             XingShuConfigService.SetBool(XingShuConfigKeys.PartyDetectorCloudEnabled, value);
@@ -219,13 +263,16 @@ namespace XingShuRuntime.Utilities
             _instance = this;
             LoadPrefs();
             PlayerCardBadgeHost.RegisterCardProvider(ProviderId, 20, ProvidePlayerBadge);
+            PlayerCardBadgeHost.RegisterCardProvider(ToolProviderId, 25, ProvideToolBadge);
             PlayerCardBadgeHost.RegisterBannerProvider(ProviderId, 20, ProvideRoomBanner);
         }
 
         private void OnDestroy()
         {
             PlayerCardBadgeHost.UnregisterCardProvider(ProviderId);
+            PlayerCardBadgeHost.UnregisterCardProvider(ToolProviderId);
             PlayerCardBadgeHost.UnregisterBannerProvider(ProviderId);
+            RestoreChatRpcHooks();
             AbortActiveRequest();
             if (_instance == this) _instance = null;
         }
@@ -237,6 +284,7 @@ namespace XingShuRuntime.Utilities
             _showInBattle = XingShuConfigService.GetBool(XingShuConfigKeys.PartyDetectorShowInBattle, XingShuConfigKeys.PartyDetectorShowInBattleDefault);
             _showRoomBanner = XingShuConfigService.GetBool(XingShuConfigKeys.PartyDetectorShowRoomBanner, XingShuConfigKeys.PartyDetectorShowRoomBannerDefault);
             _showSoloTag = XingShuConfigService.GetBool(XingShuConfigKeys.PartyDetectorShowSoloTag, XingShuConfigKeys.PartyDetectorShowSoloTagDefault);
+            _showToolTag = XingShuConfigService.GetBool(XingShuConfigKeys.PartyDetectorShowToolTag, XingShuConfigKeys.PartyDetectorShowToolTagDefault);
             _cloudEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.PartyDetectorCloudEnabled, XingShuConfigKeys.PartyDetectorCloudEnabledDefault);
         }
 
@@ -251,6 +299,7 @@ namespace XingShuRuntime.Utilities
         {
             TickActiveRequest();
             if (!_enabled) return;
+            EnsureChatRpcHooks();
 
             double now = ThinkingClock.RealSeconds();
             if (now < _nextScanAt) return;
@@ -263,6 +312,113 @@ namespace XingShuRuntime.Utilities
             catch
             {
             }
+        }
+
+        private static void EnsureChatRpcHooks()
+        {
+            try
+            {
+                if (!MonoSingletonProvider<NetManager>.hasInstance || MonoSingletonProvider<NetManager>.inst == null) return;
+                RPCMsgManager rpc = MonoSingletonProvider<NetManager>.inst.RPC;
+                if (rpc == null) return;
+                if (!ReferenceEquals(_hookedRpcMgr, rpc))
+                {
+                    RestoreChatRpcHooks();
+                    _hookedRpcMgr = rpc;
+                }
+                if (rpc.PlayerChatS2C != null && rpc.PlayerChatS2C.OnPlayerChatS2CServerCallBackAsync != InterceptPlayerChat)
+                {
+                    _origPlayerChat = rpc.PlayerChatS2C.OnPlayerChatS2CServerCallBackAsync;
+                    rpc.PlayerChatS2C.OnPlayerChatS2CServerCallBackAsync = InterceptPlayerChat;
+                }
+                if (rpc.SendChatS2C != null && rpc.SendChatS2C.OnSendChatS2CServerCallBackAsync != InterceptSendChat)
+                {
+                    _origSendChat = rpc.SendChatS2C.OnSendChatS2CServerCallBackAsync;
+                    rpc.SendChatS2C.OnSendChatS2CServerCallBackAsync = InterceptSendChat;
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static void RestoreChatRpcHooks()
+        {
+            RPCMsgManager rpc = _hookedRpcMgr;
+            if (rpc == null) return;
+            try
+            {
+                if (rpc.PlayerChatS2C != null && rpc.PlayerChatS2C.OnPlayerChatS2CServerCallBackAsync == InterceptPlayerChat)
+                    rpc.PlayerChatS2C.OnPlayerChatS2CServerCallBackAsync = _origPlayerChat;
+                if (rpc.SendChatS2C != null && rpc.SendChatS2C.OnSendChatS2CServerCallBackAsync == InterceptSendChat)
+                    rpc.SendChatS2C.OnSendChatS2CServerCallBackAsync = _origSendChat;
+            }
+            catch
+            {
+            }
+            _origPlayerChat = null;
+            _origSendChat = null;
+            _hookedRpcMgr = null;
+        }
+
+        private static async UniTask InterceptPlayerChat(PlayerChatS2C model, int errId, bool isDispatch)
+        {
+            try { _instance?.OnPlayerChatObserved(model, errId); } catch { }
+            if (_origPlayerChat != null) await _origPlayerChat(model, errId, isDispatch);
+        }
+
+        private static async UniTask InterceptSendChat(SendChatS2C model, int errId, bool isDispatch)
+        {
+            try { _instance?.OnSendChatObserved(model, errId); } catch { }
+            if (_origSendChat != null) await _origSendChat(model, errId, isDispatch);
+        }
+
+        private void OnPlayerChatObserved(PlayerChatS2C model, int errId)
+        {
+            if (!_enabled || errId != 0 || model == null || model.PlayerId <= 0 || string.IsNullOrEmpty(model.Msg)) return;
+            if (SimpleSingletonProvider<GameLogicManager>.hasInstance
+                && SimpleSingletonProvider<GameLogicManager>.inst?.account != null
+                && SimpleSingletonProvider<GameLogicManager>.inst.account.IsSelf(model.PlayerId))
+            {
+                return;
+            }
+            if (PartyDetectorMath.DetectChatModSignal(model.Msg, out string brand, out string reason))
+            {
+                RecordObservedModSignal(model.PlayerId, brand, reason);
+            }
+        }
+
+        private void OnSendChatObserved(SendChatS2C model, int errId)
+        {
+            if (!_enabled || errId != 0 || model == null || model.PlayerId <= 0) return;
+            if (SimpleSingletonProvider<GameLogicManager>.hasInstance
+                && SimpleSingletonProvider<GameLogicManager>.inst?.account != null
+                && SimpleSingletonProvider<GameLogicManager>.inst.account.IsSelf(model.PlayerId))
+            {
+                return;
+            }
+            double now = ThinkingClock.RealSeconds();
+            if (!_exprTimestamps.TryGetValue(model.PlayerId, out List<double> list))
+            {
+                list = new List<double>(4);
+                _exprTimestamps[model.PlayerId] = list;
+            }
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                if (now - list[i] > ExpressionBurstWindowSec) list.RemoveAt(i);
+            }
+            list.Add(now);
+            if (list.Count >= ExpressionBurstThreshold)
+            {
+                RecordObservedModSignal(model.PlayerId, "疑似插件", "检测到短时间超原版冷却连发表情，疑似使用辅助插件");
+            }
+        }
+
+        private void RecordObservedModSignal(long uid, string brand, string reason)
+        {
+            if (uid <= 0 || string.IsNullOrEmpty(brand)) return;
+            _observedModSignals[uid] = new ObservedModSignal { Brand = brand, Reason = reason };
+            PartyDetectorMath.ApplyLocalToolObservation(_snapshot, uid, brand, reason);
         }
 
         private void ScanCurrentRoster(double now)
@@ -295,26 +451,33 @@ namespace XingShuRuntime.Utilities
                     if (rp == null || rp.IsBot || rp.Id <= 0) continue;
                     string rawNick = string.Empty;
                     try { rawNick = rp.GetNick(false) ?? string.Empty; } catch { }
+                    string serverNick = string.Empty;
                     long teamId = 0;
                     long guildId = 0;
                     try
                     {
                         if (rp.serverPlayer != null)
                         {
+                            serverNick = rp.serverPlayer.Nick ?? string.Empty;
                             teamId = rp.serverPlayer.MatchTeamId;
                             if (rp.serverPlayer.GuildInfo != null) guildId = rp.serverPlayer.GuildInfo.GuildId;
                         }
                     }
                     catch { }
+                    string fullRawNick = !string.IsNullOrEmpty(serverNick) ? serverNick : rawNick;
+                    _observedModSignals.TryGetValue(rp.Id, out ObservedModSignal obsMod);
 
                     inputs.Add(new PartyDetectorMath.PlayerInput
                     {
                         Uid = rp.Id,
                         Nick = ColorNamePolicy.StripRichTags(rawNick),
+                        RawNick = fullRawNick,
                         SeatIndex = rp.Slot >= 0 ? (rp.Slot + 1) : (inputs.Count + 1),
                         MatchTeamId = teamId,
                         GuildId = guildId,
                         IsLocal = logic.account != null && logic.account.IsSelf(rp.Id),
+                        LocalModBrand = obsMod != null ? obsMod.Brand : string.Empty,
+                        LocalModReason = obsMod != null ? obsMod.Reason : string.Empty,
                     });
                 }
 
@@ -344,6 +507,15 @@ namespace XingShuRuntime.Utilities
             }
             else if (logic.battle != null && logic.battle.PlayerDatas != null && logic.battle.PlayerDatas.Count > 0)
             {
+                if (logic.room != null && logic.room.curRoomInfo != null && logic.room.curRoomInfo.info != null)
+                {
+                    roomId = logic.room.curRoomInfo.info.Id;
+                    isMatchRoom = logic.room.curRoomInfo.IsMatchRoom;
+                }
+                else if (_observedRoomId > 0)
+                {
+                    roomId = _observedRoomId;
+                }
                 for (int i = 0; i < logic.battle.PlayerDatas.Count; i++)
                 {
                     BattlePlayerData bpd = logic.battle.PlayerDatas[i];
@@ -352,28 +524,42 @@ namespace XingShuRuntime.Utilities
                     RoomPlayer rp = bpd.player;
                     string rawNick = string.Empty;
                     try { rawNick = rp.GetNick(false) ?? string.Empty; } catch { }
+                    string serverNick = string.Empty;
                     long teamId = 0;
                     long guildId = 0;
                     try
                     {
                         if (rp.serverPlayer != null)
                         {
+                            serverNick = rp.serverPlayer.Nick ?? string.Empty;
                             teamId = rp.serverPlayer.MatchTeamId;
                             if (rp.serverPlayer.GuildInfo != null) guildId = rp.serverPlayer.GuildInfo.GuildId;
                         }
                     }
                     catch { }
+                    string fullRawNick = !string.IsNullOrEmpty(serverNick) ? serverNick : rawNick;
+                    _observedModSignals.TryGetValue(rp.Id, out ObservedModSignal obsMod);
 
                     inputs.Add(new PartyDetectorMath.PlayerInput
                     {
                         Uid = rp.Id,
                         Nick = ColorNamePolicy.StripRichTags(rawNick),
+                        RawNick = fullRawNick,
                         SeatIndex = rp.Slot >= 0 ? (rp.Slot + 1) : (inputs.Count + 1),
                         MatchTeamId = teamId,
                         GuildId = guildId,
                         IsLocal = logic.account != null && logic.account.IsSelf(rp.Id),
+                        LocalModBrand = obsMod != null ? obsMod.Brand : string.Empty,
+                        LocalModReason = obsMod != null ? obsMod.Reason : string.Empty,
                     });
                 }
+            }
+
+            if (roomId > 0 && roomId != _observedRoomId)
+            {
+                _observedRoomId = roomId;
+                _observedModSignals.Clear();
+                _exprTimestamps.Clear();
             }
 
             if (inputs.Count < 2)
@@ -404,14 +590,14 @@ namespace XingShuRuntime.Utilities
                 _snapshot = PartyDetectorMath.AnalyzeLocal(roomId, isMatchRoom, inputs);
                 _queryDue = true;
                 _cloudAnswered = false;
-                _cloudStatus = _cloudEnabled ? "正在联网查询近期同场战绩和星社…" : "只根据游戏数据判断（联网查询已关闭）";
+                _cloudStatus = _cloudEnabled ? "正在联网查询近期同场战绩、星社与星枢在线状态…" : "只根据游戏数据判断（联网查询已关闭）";
             }
 
             // While a query about other players is still on its way, this one waits for it.
             if (_cloudEnabled && !_cloudInFlight && (_queryDue || (now - _lastCloudQueryAt) >= CloudPollCooldownSec))
             {
                 _queryDue = false;
-                StartCloudPartyQuery(roomId, isMatchRoom, rosterKey, inputs, now);
+                StartCloudPartyQuery(roomId, isMatchRoom, rosterKey, inputs, now, forceDirect: false);
             }
         }
 
@@ -420,11 +606,14 @@ namespace XingShuRuntime.Utilities
 
         private void ClearRoomState(string reason)
         {
-            if (_snapshot != null || !string.IsNullOrEmpty(_lastRosterKey))
+            if (_snapshot != null || !string.IsNullOrEmpty(_lastRosterKey) || _observedRoomId != 0)
             {
                 _snapshot = null;
                 _cloudAnswered = false;
                 _lastRosterKey = string.Empty;
+                _observedRoomId = 0;
+                _observedModSignals.Clear();
+                _exprTimestamps.Clear();
                 AbortActiveRequest();
             }
             _cloudStatus = reason;
@@ -442,12 +631,36 @@ namespace XingShuRuntime.Utilities
             return sb.ToString();
         }
 
+        private static string ResolveSelfUidString(List<PartyDetectorMath.PlayerInput> inputs)
+        {
+            try
+            {
+                if (SimpleSingletonProvider<GameLogicManager>.hasInstance
+                    && SimpleSingletonProvider<GameLogicManager>.inst?.account != null)
+                {
+                    long selfId = SimpleSingletonProvider<GameLogicManager>.inst.account.GetPlayerID();
+                    if (selfId > 0) return selfId.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            catch { }
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    if (inputs[i].IsLocal && inputs[i].Uid > 0)
+                        return inputs[i].Uid.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            return string.Empty;
+        }
+
         private void StartCloudPartyQuery(
             long roomId,
             bool isMatchRoom,
             string rosterKey,
             List<PartyDetectorMath.PlayerInput> inputs,
-            double now)
+            double now,
+            bool forceDirect)
         {
             AbortActiveRequest();
             _lastCloudQueryAt = now;
@@ -463,20 +676,33 @@ namespace XingShuRuntime.Utilities
                 if (inputs[i].GuildId > 0) guildMap[u] = inputs[i].GuildId;
             }
 
+            string clientPlatform =
+#if XINGSHU_ANDROID_PREVIEW
+                "ANDROID_PE";
+#else
+                "PC";
+#endif
             var payload = new Dictionary<string, object>
             {
                 ["uids"] = uidList,
                 ["matchTeamIds"] = teamMap,
                 ["guildIds"] = guildMap,
                 ["refresh"] = true,
+                ["roomId"] = roomId,
+                ["selfUid"] = ResolveSelfUidString(inputs),
+                ["clientBrand"] = "xingshu",
+                ["clientVersion"] = XingShuRuntimeHost.RuntimeVersion,
+                ["clientPlatform"] = clientPlatform,
             };
 
             string targetUrl = ApiOrigin + "/api/credit/party-check";
             string proxyNonce = null;
-            if (TryReadHubProxy(out int proxyPort, out string nonce))
+            bool usedProxy = false;
+            if (!forceDirect && TryReadHubProxy(out int proxyPort, out string nonce))
             {
                 targetUrl = string.Format(CultureInfo.InvariantCulture, "http://127.0.0.1:{0}/api/credit/party-check", proxyPort);
                 proxyNonce = nonce;
+                usedProxy = true;
             }
 
             try
@@ -499,6 +725,8 @@ namespace XingShuRuntime.Utilities
                 _activeReqRoomId = roomId;
                 _activeReqIsMatchRoom = isMatchRoom;
                 _activeReqRosterKey = rosterKey;
+                _activeReqUsedProxy = usedProxy;
+                _activeReqRetriedDirect = forceDirect;
                 _cloudInFlight = true;
             }
             catch (Exception ex)
@@ -520,10 +748,13 @@ namespace XingShuRuntime.Utilities
             long roomId = _activeReqRoomId;
             bool isMatch = _activeReqIsMatchRoom;
             string reqKey = _activeReqRosterKey;
+            bool usedProxy = _activeReqUsedProxy;
+            bool retriedDirect = _activeReqRetriedDirect;
             _activeReq = null;
             _activeReqInputs = null;
             _cloudInFlight = false;
 
+            bool triggerDirectRetry = false;
             try
             {
                 if (timedOut)
@@ -537,6 +768,11 @@ namespace XingShuRuntime.Utilities
                 }
                 if (timedOut)
                 {
+                    if (usedProxy && !retriedDirect)
+                    {
+                        triggerDirectRetry = true;
+                        return;
+                    }
                     _cloudStatus = "联网查询超时" + Meanwhile;
                     return;
                 }
@@ -546,6 +782,11 @@ namespace XingShuRuntime.Utilities
                 bool ok = req.result == UnityWebRequest.Result.Success && code >= 200 && code < 300;
                 if (!ok || string.IsNullOrEmpty(body))
                 {
+                    if (usedProxy && !retriedDirect && (code == 0 || code == 403 || code == 502 || code == 503 || code == 504))
+                    {
+                        triggerDirectRetry = true;
+                        return;
+                    }
                     _cloudStatus = "联网查询暂时不可用（HTTP " + code + "）" + Meanwhile;
                     return;
                 }
@@ -553,11 +794,21 @@ namespace XingShuRuntime.Utilities
                 var parsed = BridgeJson.Parse(body) as Dictionary<string, object>;
                 if (parsed != null)
                 {
+                    // Refresh any local mod signals observed while the HTTP request was in flight
+                    if (inputs != null)
+                    {
+                        for (int i = 0; i < inputs.Count; i++)
+                        {
+                            if (_observedModSignals.TryGetValue(inputs[i].Uid, out ObservedModSignal obs) && obs != null)
+                            {
+                                inputs[i].LocalModBrand = obs.Brand;
+                                inputs[i].LocalModReason = obs.Reason;
+                            }
+                        }
+                    }
                     _snapshot = PartyDetectorMath.MergeCloudResponse(roomId, isMatch, inputs, parsed);
                     _cloudAnswered = true;
-                    _cloudStatus = _snapshot.Groups.Count > 0
-                        ? "查询完成，发现 " + _snapshot.Groups.Count + " 组"
-                        : "查询完成，没有发现一起组队的玩家";
+                    _cloudStatus = BuildCloudSuccessStatus(_snapshot);
                 }
                 else
                 {
@@ -572,6 +823,34 @@ namespace XingShuRuntime.Utilities
             {
                 try { req.Dispose(); } catch { }
             }
+
+            if (triggerDirectRetry && inputs != null)
+            {
+                _cloudStatus = "本地代理响应异常，正在直连星枢服务重试…";
+                StartCloudPartyQuery(roomId, isMatch, reqKey, inputs, now, forceDirect: true);
+            }
+        }
+
+        private static string BuildCloudSuccessStatus(PartyDetectorMath.RoomSnapshot snap)
+        {
+            if (snap == null) return "查询完成";
+            string partyPart = snap.Groups.Count > 0
+                ? ("发现 " + snap.Groups.Count + " 组")
+                : "未发现组队";
+            int xsCount = 0;
+            int otherCount = 0;
+            for (int i = 0; i < snap.OrderedPlayers.Count; i++)
+            {
+                PartyDetectorMath.ClientToolKind tk = snap.OrderedPlayers[i].ToolKind;
+                if (tk == PartyDetectorMath.ClientToolKind.XingShuLive || tk == PartyDetectorMath.ClientToolKind.XingShuUser) xsCount++;
+                else if (tk == PartyDetectorMath.ClientToolKind.OtherMod) otherCount++;
+            }
+            if (xsCount == 0 && otherCount == 0) return "查询完成，" + partyPart;
+            var sb = new StringBuilder("查询完成，");
+            sb.Append(partyPart).Append(" · 识别到");
+            if (xsCount > 0) sb.Append(" 星枢 ").Append(xsCount).Append("人");
+            if (otherCount > 0) sb.Append(" 他端插件 ").Append(otherCount).Append("人");
+            return sb.ToString();
         }
 
         private void AbortActiveRequest()
@@ -657,12 +936,70 @@ namespace XingShuRuntime.Utilities
             };
         }
 
+        private PlayerCardBadgeSpec ProvideToolBadge(long playerId, PlayerCardScene scene)
+        {
+            if (!_enabled || !_showToolTag || _snapshot == null) return null;
+            if (scene == PlayerCardScene.Battle && !_showInBattle) return null;
+            if ((scene == PlayerCardScene.RoomWait || scene == PlayerCardScene.HeroSelect) && !_showInRoom) return null;
+
+            if (!_snapshot.PlayersByUid.TryGetValue(playerId, out PartyDetectorMath.PlayerResult pr) || pr == null)
+                return null;
+            if (pr.ToolKind == PartyDetectorMath.ClientToolKind.Unknown) return null;
+
+            bool battle = scene == PlayerCardScene.Battle;
+            string label = battle ? pr.ToolBattleBadge : pr.ToolBadge;
+            if (string.IsNullOrEmpty(label)) return null;
+
+            Color bg;
+            Color border;
+            if (pr.ToolKind == PartyDetectorMath.ClientToolKind.XingShuLive)
+            {
+                bg = battle ? XingShuLiveBattle : XingShuLiveBg;
+                border = XingShuLiveBorder;
+            }
+            else if (pr.ToolKind == PartyDetectorMath.ClientToolKind.XingShuUser)
+            {
+                bg = battle ? XingShuUserBattle : XingShuUserBg;
+                border = XingShuUserBorder;
+            }
+            else
+            {
+                bg = battle ? OtherModBattle : OtherModBg;
+                border = OtherModBorder;
+            }
+
+            string desc = PartyDetectorMath.DescribeTool(pr);
+            string tip = !string.IsNullOrEmpty(desc)
+                ? PanelTip.Compose(pr.ToolBadge, PanelInk.Text, null, PanelTip.Plain(desc))
+                : null;
+
+            return new PlayerCardBadgeSpec
+            {
+                Text = label,
+                Tooltip = tip,
+                BackgroundColor = bg,
+                BorderColor = border,
+                TextColor = Color.white,
+                Order = 25,
+                IsAlert = pr.ToolKind == PartyDetectorMath.ClientToolKind.OtherMod,
+            };
+        }
+
         // The same tag in a few more words. Null if there is nothing to add.
         internal static string Say(PanelRow row)
         {
             PartyDetectorMath.RoomSnapshot snap = _instance != null ? _instance._snapshot : null;
             if (snap == null || !snap.PlayersByUid.TryGetValue(row.Id, out PartyDetectorMath.PlayerResult pr) || pr == null) return null;
-            return PanelTip.Compose(pr.Badge, PanelInk.Text, null, PanelTip.Plain(PartyDetectorMath.Describe(snap, pr)));
+            string body = PartyDetectorMath.Describe(snap, pr);
+            if (_instance != null && _instance._showToolTag)
+            {
+                string toolDesc = PartyDetectorMath.DescribeTool(pr);
+                if (!string.IsNullOrEmpty(toolDesc))
+                {
+                    body = string.IsNullOrEmpty(body) ? toolDesc : (body + "\n" + toolDesc);
+                }
+            }
+            return PanelTip.Compose(pr.Badge, PanelInk.Text, null, PanelTip.Plain(body));
         }
 
         private RoomBannerSpec ProvideRoomBanner(PlayerCardScene scene)

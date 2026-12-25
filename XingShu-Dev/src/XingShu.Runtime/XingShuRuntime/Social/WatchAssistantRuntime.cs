@@ -1993,28 +1993,13 @@ namespace XingShuRuntime.Social
             pill.visible = true;
             pill.touchable = true;
 
-            var borderBg = pill.GetChild("border") as GGraph;
-            var bg = pill.GetChild("bg") as GGraph;
+            var plate = pill.data as PanelCanvas;
             var txt = pill.GetChild("lbl") as GTextField;
-            Color fill = isSpectateAction
-                ? new Color(0.05f, 0.58f, 0.53f, 0.96f)
-                : new Color(0.68f, 0.48f, 0.10f, 0.92f);
-            Color border = isSpectateAction
-                ? new Color(0.42f, 0.96f, 0.88f, 0.95f)
-                : new Color(0.99f, 0.85f, 0.38f, 0.90f);
-            if (borderBg != null)
+            if (plate != null && !plate.Graph.isDisposed)
             {
-                borderBg.SetSize(rect.width, rect.height);
-                borderBg.SetXY(0f, 0f);
-                borderBg.DrawRoundRect(rect.width, rect.height, border, new float[] { 8f, 8f, 8f, 8f });
-            }
-            if (bg != null)
-            {
-                float iw = Mathf.Max(4f, rect.width - 2f);
-                float ih = Mathf.Max(4f, rect.height - 2f);
-                bg.SetSize(iw, ih);
-                bg.SetXY(1f, 1f);
-                bg.DrawRoundRect(iw, ih, fill, new float[] { 7f, 7f, 7f, 7f });
+                ComicChrome.PaintPlate(plate, 0f, 0f, rect.width, rect.height,
+                    faceRgb: isSpectateAction ? ComicChrome.Mint : ComicChrome.Amber,
+                    corner: 8f, rim: 2.3f, dieCut: false, halftone: true);
             }
             if (txt != null)
             {
@@ -2039,20 +2024,10 @@ namespace XingShuRuntime.Social
                 opaque = true,
                 touchable = true,
             };
-            var borderBg = new GGraph { name = "border", touchable = false };
-            borderBg.SetSize(104f, 34f);
-            borderBg.DrawRoundRect(104f, 34f,
-                isSpectateAction ? new Color(0.42f, 0.96f, 0.88f, 0.95f) : new Color(0.99f, 0.85f, 0.38f, 0.90f),
-                new float[] { 8f, 8f, 8f, 8f });
-            comp.AddChild(borderBg);
-
-            var bg = new GGraph { name = "bg", touchable = false };
-            bg.SetSize(102f, 32f);
-            bg.SetXY(1f, 1f);
-            bg.DrawRoundRect(102f, 32f,
-                isSpectateAction ? new Color(0.05f, 0.58f, 0.53f, 0.96f) : new Color(0.68f, 0.48f, 0.10f, 0.92f),
-                new float[] { 7f, 7f, 7f, 7f });
-            comp.AddChild(bg);
+            var plate = ComicChrome.AddPlate(comp, 0f, 0f, 104f, 34f,
+                faceRgb: isSpectateAction ? ComicChrome.Mint : ComicChrome.Amber,
+                corner: 8f, rim: 2.3f, dieCut: false, halftone: true);
+            comp.data = plate;
 
             var lbl = new GTextField
             {
@@ -2063,13 +2038,7 @@ namespace XingShuRuntime.Social
                 verticalAlign = VertAlignType.Middle,
                 text = text,
             };
-            var tf = lbl.textFormat;
-            tf.size = Application.isMobilePlatform ? 18 : 15;
-            tf.bold = true;
-            tf.color = Color.white;
-            lbl.textFormat = tf;
-            lbl.stroke = 1;
-            lbl.strokeColor = new Color(0f, 0f, 0f, 0.65f);
+            ComicChrome.ApplyLabelStyle(lbl, Application.isMobilePlatform ? 18 : 15, ComicChrome.Text, bold: true, stroke: 1.4f);
             lbl.SetSize(96f, 34f);
             lbl.SetXY(4f, 0f);
             comp.AddChild(lbl);
@@ -2132,16 +2101,8 @@ namespace XingShuRuntime.Social
             };
             bar.SetSize(totalW, h);
 
-            var borderBg = new GGraph { touchable = false };
-            borderBg.SetSize(totalW, h);
-            borderBg.DrawRoundRect(totalW, h, new Color(0.28f, 0.84f, 0.78f, 0.75f), new float[] { 10f, 10f, 10f, 10f });
-            bar.AddChild(borderBg);
-
-            var bg = new GGraph { touchable = false };
-            bg.SetSize(totalW - 2f, h - 2f);
-            bg.SetXY(1f, 1f);
-            bg.DrawRoundRect(totalW - 2f, h - 2f, new Color(0.06f, 0.10f, 0.16f, 0.88f), new float[] { 9f, 9f, 9f, 9f });
-            bar.AddChild(bg);
+            ComicChrome.AddPlate(bar, 0f, 0f, totalW, h,
+                faceRgb: ComicChrome.Face, corner: 11f, rim: 2.6f, dieCut: true, halftone: true);
 
             var lbl = new GTextField
             {
@@ -2151,21 +2112,17 @@ namespace XingShuRuntime.Social
                 verticalAlign = VertAlignType.Middle,
                 text = "观战中",
             };
-            var tf = lbl.textFormat;
-            tf.size = mobile ? 16 : 13;
-            tf.bold = true;
-            tf.color = new Color(0.84f, 0.97f, 0.95f, 1f);
-            lbl.textFormat = tf;
+            ComicChrome.ApplyLabelStyle(lbl, mobile ? 16 : 13, ComicChrome.MintSoft, bold: true, stroke: 1.4f);
             lbl.SetSize(labelW - 4f, h);
-            lbl.SetXY(10f, 0f);
+            lbl.SetXY(12f, 0f);
             bar.AddChild(lbl);
 
-            var copyBtn = BuildMiniBarButton("复制码", copyW, h - 8f, new Color(0.11f, 0.44f, 0.62f, 0.95f), () => CopyCurrentWatchCode());
-            copyBtn.SetXY(labelW + 8f, 4f);
+            var copyBtn = BuildMiniBarButton("复制码", copyW, h - 10f, ComicChrome.SkyDeep, ComicChrome.Sky, () => CopyCurrentWatchCode());
+            copyBtn.SetXY(labelW + 8f, 5f);
             bar.AddChild(copyBtn);
 
-            var exitBtn = BuildMiniBarButton("安全退出", exitW, h - 8f, new Color(0.72f, 0.22f, 0.28f, 0.95f), () => RequestSafeExitSpectate());
-            exitBtn.SetXY(labelW + copyW + 14f, 4f);
+            var exitBtn = BuildMiniBarButton("安全退出", exitW, h - 10f, ComicChrome.Crimson, -1, () => RequestSafeExitSpectate());
+            exitBtn.SetXY(labelW + copyW + 14f, 5f);
             bar.AddChild(exitBtn);
 
             GRoot.inst.AddChild(bar);
@@ -2174,14 +2131,13 @@ namespace XingShuRuntime.Social
             _battleWatchLabel = lbl;
         }
 
-        private static GComponent BuildMiniBarButton(string text, float w, float h, Color fill, System.Action onClick)
+        private static GComponent BuildMiniBarButton(string text, float w, float h, int faceRgb, int ringRgb, System.Action onClick)
         {
             var btn = new GComponent { opaque = true, touchable = true };
             btn.SetSize(w, h);
-            var bg = new GGraph { touchable = false };
-            bg.SetSize(w, h);
-            bg.DrawRoundRect(w, h, fill, new float[] { 6f, 6f, 6f, 6f });
-            btn.AddChild(bg);
+            ComicChrome.AddPlate(btn, 0f, 0f, w, h,
+                faceRgb: faceRgb, corner: 6f, rim: 2.0f, halftone: false,
+                innerRingRgb: ringRgb, innerRingW: 1.4f);
 
             var lbl = new GTextField
             {
@@ -2191,11 +2147,7 @@ namespace XingShuRuntime.Social
                 verticalAlign = VertAlignType.Middle,
                 text = text,
             };
-            var tf = lbl.textFormat;
-            tf.size = Application.isMobilePlatform ? 15 : 12;
-            tf.bold = true;
-            tf.color = Color.white;
-            lbl.textFormat = tf;
+            ComicChrome.ApplyLabelStyle(lbl, Application.isMobilePlatform ? 15 : 12, ComicChrome.Text, bold: true, stroke: 1.3f);
             lbl.SetSize(w, h);
             btn.AddChild(lbl);
 

@@ -41,6 +41,7 @@ namespace XingShuRuntime.Engine
         {
             public GComponent Host;
             public GComponent Root;
+            public GGraph BorderBg;
             public GGraph Bg;
             public GTextField Txt;
             public string LastKey;
@@ -291,7 +292,7 @@ namespace XingShuRuntime.Engine
                     PlayerCardBadgeSpec spec = Ask(providers[k], row.Id, PlayerCardScene.Battle);
                     if (spec == null) continue;
                     if (providers[k].Id == PartyDetectorRuntime.ProviderId) team = spec;
-                    else line.Add(spec.Text, spec.BackgroundColor, spec.TextColor);
+                    else line.Add(spec.Text, spec.BackgroundColor, spec.TextColor, spec.Tooltip);
                 }
                 any |= line.End(row);
                 if (team == null) _battleTeams[i].Hide();
@@ -393,6 +394,7 @@ namespace XingShuRuntime.Engine
                     touchable = false,
                     opaque = false,
                 };
+                vis.BorderBg = new GGraph { touchable = false };
                 vis.Bg = new GGraph { touchable = false };
                 vis.Txt = new GTextField
                 {
@@ -400,14 +402,16 @@ namespace XingShuRuntime.Engine
                     autoSize = AutoSizeType.Both,
                     singleLine = true,
                     UBBEnabled = true,
-                    stroke = 1f,
-                    strokeColor = new Color(0f, 0f, 0f, 0.72f),
+                    stroke = 1.5f,
+                    strokeColor = new Color(0.08f, 0.08f, 0.12f, 0.96f),
                 };
                 TextFormat fmt = vis.Txt.textFormat;
+                fmt.font = PanelLabel.Words;
                 fmt.size = fontSize;
                 fmt.bold = true;
                 fmt.color = Color.white;
                 vis.Txt.textFormat = fmt;
+                vis.Root.AddChild(vis.BorderBg);
                 vis.Root.AddChild(vis.Bg);
                 vis.Root.AddChild(vis.Txt);
                 host.AddChild(vis.Root);
@@ -438,10 +442,15 @@ namespace XingShuRuntime.Engine
             vis.Txt.text = text;
 
             float w = Math.Max(48f, vis.Txt.width + horizPad);
+            float outerR = height * 0.45f;
+            float innerW = Math.Max(2f, w - 2f);
+            float innerH = Math.Max(2f, height - 2f);
+            float innerR = Math.Max(1f, outerR - 1f);
             vis.Root.SetSize(w, height);
-            vis.Bg.DrawRoundRect(w, height, bg, new[] { height * 0.45f, height * 0.45f, height * 0.45f, height * 0.45f });
-            vis.Bg.DrawRect(w, height, 1, border, bg);
-            vis.Bg.SetXY(0f, 0f);
+            vis.BorderBg.DrawRoundRect(w, height, border, new[] { outerR, outerR, outerR, outerR });
+            vis.BorderBg.SetXY(0f, 0f);
+            vis.Bg.DrawRoundRect(innerW, innerH, bg, new[] { innerR, innerR, innerR, innerR });
+            vis.Bg.SetXY(1f, 1f);
             vis.Txt.SetXY((w - vis.Txt.width) * 0.5f, Math.Max(0f, (height - vis.Txt.height) * 0.5f));
         }
 

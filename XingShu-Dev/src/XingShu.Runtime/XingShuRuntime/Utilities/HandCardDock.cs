@@ -24,6 +24,9 @@ namespace XingShuRuntime.Utilities
         private static HandCardDock _instance;
         private GameObject _canvas, _body, _content;
         private RectTransform _panel, _heading, _handle, _viewport;
+        private Image _panelBg, _headerBg, _headerAccent;
+        private bool _skinInitialized, _lastSkinGlass;
+        private int _lastSkinRevision = -1;
         private readonly List<RectTransform> _cards = new List<RectTransform>();
         private HandFanPose[] _poses = new HandFanPose[0];
         private int _hovered = -1;
@@ -98,19 +101,22 @@ namespace XingShuRuntime.Utilities
             DontDestroyOnLoad(_canvas);
             var canvas = _canvas.GetComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 30018;
             _panel = XingShuDetailLayout.Box(_canvas.transform, "Dock", 0, 0, _panelWidth, _panelHeight);
-            XingShuDetailLayout.Panel(_panel, "window_frame.png", .78f);
-            _heading = XingShuDetailLayout.Box(_panel, "Header", 0, 0, _panelWidth, 42); XingShuDetailLayout.Panel(_heading, "header_bar.png");
+            _panelBg = XingShuDetailLayout.Panel(_panel, "window_frame.png", .90f);
+            _heading = XingShuDetailLayout.Box(_panel, "Header", 0, 0, _panelWidth, 42);
+            _headerBg = XingShuDetailLayout.Panel(_heading, "header_bar.png");
+            _headerAccent = StatsWidgetView.AddSolidRect(_heading, "Accent", 10, 11, 3.5f, 20, XingShuUITheme.Yellow);
             _handle = XingShuDetailLayout.Box(_heading, "Drag", 0, 0, 253, 42); _handle.gameObject.AddComponent<Image>().color = Color.clear;
             var drag = _handle.gameObject.AddComponent<HandDockDrag>(); drag.Dock = this; drag.BindEvents();
-            _title = XingShuDetailLayout.Text(_heading, "手牌详情", 14, 6, 238, 30, 15); _title.color = Color.white;
-            _collapseButton = XingShuDetailLayout.Button(_heading, "−", 258, 8, 32, 26, () => { CloseTouchPreview(); _collapsed = !_collapsed; Layout(); });
-            _settingsButton = XingShuDetailLayout.Button(_heading, "设置", 295, 8, 58, 26, () => XingShuUICenter.OpenHandCardPage());
-            _closeButton = XingShuDetailLayout.Button(_heading, "×", 359, 8, 32, 26, () => _open = false);
+            _title = XingShuDetailLayout.Text(_heading, "手牌详情", 20, 6, 232, 30, 15); _title.color = Color.white; _title.fontStyle = FontStyle.Bold;
+            _collapseButton = StatsWidgetView.CreateTouchButton(_heading, "Btn_Collapse", "−", 32, 26, 14, StatsWidgetView.BtnNeutralBg, Color.white, () => { CloseTouchPreview(); _collapsed = !_collapsed; Layout(); });
+            _settingsButton = StatsWidgetView.CreateTouchButton(_heading, "Btn_Settings", "设置", 58, 26, 12, StatsWidgetView.BtnAccentBg, Color.white, () => XingShuUICenter.OpenHandCardPage());
+            _closeButton = StatsWidgetView.CreateTouchButton(_heading, "Btn_Close", "×", 32, 26, 14, StatsWidgetView.BtnCloseBg, Color.white, () => _open = false);
             _body = XingShuUIFactory.CreateUIObject("Body", _panel.gameObject); XingShuDetailLayout.Fill(_body.GetComponent<RectTransform>());
             for (int i = 0; i < 4; i++)
             {
                 int slot = i;
-                _tabs[i] = XingShuDetailLayout.Button(_body.transform, "P" + (i + 1), 12 + i * 89, 48, 84, 28, () => { _selected = slot; _signature = null; _next = 0; });
+                _tabs[i] = StatsWidgetView.CreateTouchButton(_body.transform, "Tab_P" + (i + 1), "P" + (i + 1), 84, 28, 13,
+                    StatsWidgetView.BtnNeutralBg, Color.white, () => { _selected = slot; _signature = null; _next = 0; });
             }
             _viewport = XingShuDetailLayout.Box(_body.transform, "Viewport", 12, CardsTop, 380, _cardHeight);
             _viewport.gameObject.AddComponent<Image>().color = Color.clear;
@@ -119,6 +125,37 @@ namespace XingShuRuntime.Utilities
             _content = XingShuUIFactory.CreateUIObject("Cards", _viewport.gameObject);
             XingShuDetailLayout.Fill(_content.GetComponent<RectTransform>());
             _footer = XingShuDetailLayout.Text(_body.transform, "选择玩家 · 悬停抬起查看详情", 14, 412, 376, 22, 11);
+            EnsureSkinSynced(force: true);
+        }
+
+        private bool EnsureSkinSynced(bool force)
+        {
+            if (_canvas == null) return false;
+            XingShuGlassSkin.EnsurePaletteInitialized();
+            bool glass = XingShuGlassSkin.IsActive;
+            int rev = XingShuGlassSkin.PaletteRevision;
+            if (!force && _skinInitialized && _lastSkinGlass == glass && _lastSkinRevision == rev) return false;
+            _skinInitialized = true;
+            _lastSkinGlass = glass;
+            _lastSkinRevision = rev;
+
+            XingShuGlassSkin.ApplyFloatingShell(_panelBg, 0.90f);
+            XingShuGlassSkin.ApplyFloatingHeader(_headerBg);
+            if (_headerAccent != null) _headerAccent.color = glass ? XingShuGlassSkin.AccentBlue : XingShuUITheme.Yellow;
+            if (_title != null) _title.color = glass ? XingShuGlassSkin.TextPrimary : Color.white;
+            if (_footer != null) _footer.color = glass ? XingShuGlassSkin.TextMuted : StatsWidgetView.TextSubtleLight;
+
+            XingShuGlassSkin.ApplyFloatingButton(_collapseButton, XingShuGlassSkin.FloatingButtonRole.Neutral);
+            XingShuGlassSkin.ApplyFloatingButton(_settingsButton, XingShuGlassSkin.FloatingButtonRole.Primary);
+            XingShuGlassSkin.ApplyFloatingButton(_closeButton, XingShuGlassSkin.FloatingButtonRole.Close);
+            for (int i = 0; i < _tabs.Length; i++)
+            {
+                XingShuGlassSkin.ApplyFloatingButton(_tabs[i],
+                    i == _selected ? XingShuGlassSkin.FloatingButtonRole.Selected : XingShuGlassSkin.FloatingButtonRole.Neutral);
+            }
+
+            XingShuUITheme.RefreshFonts(_canvas, glassMode: glass);
+            return true;
         }
         private void Update()
         {
@@ -147,17 +184,23 @@ namespace XingShuRuntime.Utilities
             try
             {
                 if (_canvas == null) Build();
-                _canvas.SetActive(true); _wasValid = true; Layout();
-                if (Time.unscaledTime < _next) return; _next = Time.unscaledTime + .3f;
+                _canvas.SetActive(true); _wasValid = true;
+                bool skinChanged = EnsureSkinSynced(force: false);
+                Layout();
+                if (!skinChanged && Time.unscaledTime < _next) return; _next = Time.unscaledTime + .3f;
                 _hands.Clear();
                 foreach (var hand in HandCardDisplayManager.PlayerHands.Values) if (hand != null && hand.Slot >= 0 && hand.Slot < 4) _hands.Add(hand);
                 _hands.Sort((a, b) => a.Slot.CompareTo(b.Slot));
                 var selected = _hands.Find(h => h.Slot == _selected);
-                for (int i = 0; i < _tabs.Length; i++) _tabs[i].image.sprite = XingShuUIAssetService.GetSprite(i == _selected ? "button_selected.png" : "button_secondary.png");
+                for (int i = 0; i < _tabs.Length; i++)
+                {
+                    XingShuGlassSkin.ApplyFloatingButton(_tabs[i],
+                        i == _selected ? XingShuGlassSkin.FloatingButtonRole.Selected : XingShuGlassSkin.FloatingButtonRole.Neutral);
+                }
                 if (selected == null) { _title.text = "手牌详情 · 等待玩家"; _footer.text = "等待当前玩家手牌同步"; _signature = null; ClearCards(); return; }
                 selected.IsPinned = true;
                 _title.text = "P" + (_selected + 1) + "  " + selected.PlayerName;
-                var signature = new StringBuilder().Append(selected.PlayerId).Append(':').Append(selected.SyncState).Append(':').Append(HandCardDisplayManager.CardScale);
+                var signature = new StringBuilder().Append(selected.PlayerId).Append(':').Append(selected.SyncState).Append(':').Append(HandCardDisplayManager.CardScale).Append(':').Append(_lastSkinGlass ? 1 : 0).Append(':').Append(_lastSkinRevision);
                 foreach (var card in selected.Cards) signature.Append('|').Append(card.CardId).Append(':').Append(card.BattleCost).Append(':').Append(card.PurifyNum);
                 if (_signature == signature.ToString()) return;
                 _signature = signature.ToString(); Render(selected);
@@ -185,10 +228,15 @@ namespace XingShuRuntime.Utilities
                 var rowRt = row.GetComponent<RectTransform>();
                 _cards.Add(rowRt);
                 var border = XingShuDetailLayout.Panel(rowRt, "card_base.png"); border.raycastTarget = false;
-                border.color = new Color(.85f, .69f, .30f, 1);
+                border.color = XingShuGlassSkin.IsActive
+                    ? new Color(XingShuGlassSkin.AccentBlue.r, XingShuGlassSkin.AccentBlue.g, XingShuGlassSkin.AccentBlue.b, 0.85f)
+                    : new Color(.92f, .73f, .24f, 1f);
                 var face = XingShuDetailLayout.Box(rowRt, "Face", 3, 3, _cardWidth - 6, _cardHeight - 6);
                 XingShuDetailLayout.Fill(face, 3, 3, 3, 3);
-                var faceImage = XingShuDetailLayout.Panel(face); faceImage.raycastTarget = false; faceImage.color = new Color(.09f, .085f, .115f, 1);
+                var faceImage = XingShuDetailLayout.Panel(face); faceImage.raycastTarget = false;
+                faceImage.color = XingShuGlassSkin.IsActive
+                    ? new Color(XingShuGlassSkin.ShellFill.r * 1.05f, XingShuGlassSkin.ShellFill.g * 1.05f, XingShuGlassSkin.ShellFill.b * 1.05f, 0.96f)
+                    : new Color(.12f, .115f, .165f, 1f);
                 var art = XingShuDetailLayout.Box(rowRt, "Art", 6 * cardScale, 6 * cardScale, 172 * cardScale, 172 * cardScale).gameObject.AddComponent<RawImage>();
                 art.raycastTarget = false; art.color = Color.clear;
                 var config = card.Config;
@@ -233,8 +281,10 @@ namespace XingShuRuntime.Utilities
             {
                 _cardCount++;
                 var empty = XingShuUIFactory.CreateUIObject("Unavailable", _content); _cards.Add(empty.GetComponent<RectTransform>());
-                XingShuDetailLayout.Panel(empty.GetComponent<RectTransform>());
+                var emptyBg = XingShuDetailLayout.Panel(empty.GetComponent<RectTransform>());
+                XingShuGlassSkin.ApplyFloatingRowCard(emptyBg, 0);
                 var label = XingShuDetailLayout.Text(empty.transform, unknown > 0 ? "另有 " + unknown + " 张\n未同步手牌" : "暂无已同步手牌", 12 * cardScale, 96 * cardScale, 160 * cardScale, 100 * cardScale, Mathf.RoundToInt(14 * cardScale), true);
+                label.color = XingShuGlassSkin.IsActive ? XingShuGlassSkin.TextSecondary : StatsWidgetView.TextSubtleLight;
                 label.alignment = TextAnchor.MiddleCenter;
             }
             foreach (var card in _cards) card.sizeDelta = new Vector2(_cardWidth, _cardHeight);

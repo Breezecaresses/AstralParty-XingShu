@@ -289,10 +289,11 @@ namespace XingShuRuntime.Targeting
                     note = "分叉候选";
                 }
 
+                string resolvedName = string.IsNullOrWhiteSpace(monster.Name) ? "敌方怪物" : monster.Name.Trim();
                 result.Threats.Add(new LandingMonsterThreatDetail
                 {
                     MonsterId = monster.MonsterId,
-                    MonsterName = string.IsNullOrEmpty(monster.Name) ? ("怪物#" + monster.MonsterId) : monster.Name,
+                    MonsterName = resolvedName,
                     Distance = hitDist,
                     IsConfirmed = confirmed,
                     DirectionInferred = dirInferred,
