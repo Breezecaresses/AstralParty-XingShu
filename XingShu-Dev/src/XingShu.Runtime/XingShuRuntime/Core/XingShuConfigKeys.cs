@@ -841,10 +841,6 @@ internal static class XingShuConfigKeys
 	internal const bool MonsterForkArrowsPveOnlyDefault = true;
 	internal const string MonsterForkArrowsShowRankNumber = "XINGSHU_FORK_ARROWS_SHOW_RANK";
 	internal const bool MonsterForkArrowsShowRankNumberDefault = true;
-	internal const string MonsterForkArrowsShowToggle = "XINGSHU_FORK_ARROWS_SHOW_TOGGLE";
-	internal const bool MonsterForkArrowsShowToggleDefault = true;
-	internal const string MonsterForkArrowsUiLocked = "XINGSHU_FORK_ARROWS_UI_LOCKED";
-	internal const bool MonsterForkArrowsUiLockedDefault = false;
 	internal const string MonsterForkArrowsScale = "XINGSHU_FORK_ARROWS_SCALE";
 	internal const float MonsterForkArrowsScaleDefault = 1.0f;
 	internal const float MonsterForkArrowsScaleMin = 0.60f;
@@ -853,10 +849,6 @@ internal static class XingShuConfigKeys
 	internal const float MonsterForkArrowsAlphaDefault = 0.92f;
 	internal const float MonsterForkArrowsAlphaMin = 0.35f;
 	internal const float MonsterForkArrowsAlphaMax = 1.00f;
-	internal const string MonsterForkArrowsToggleX = "XINGSHU_FORK_ARROWS_TOGGLE_X";
-	internal const float MonsterForkArrowsToggleXDefault = 0.80f;
-	internal const string MonsterForkArrowsToggleY = "XINGSHU_FORK_ARROWS_TOGGLE_Y";
-	internal const float MonsterForkArrowsToggleYDefault = 0.165f;
 
 	// 寻路落点受击预警独立模块（landing-threat-count：在玩家最终寻路落点实时显示有多少怪能打到你）
 	internal const string LandingThreatEnabled = "XINGSHU_LANDING_THREAT_ENABLED";

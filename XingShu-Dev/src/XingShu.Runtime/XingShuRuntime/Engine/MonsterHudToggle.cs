@@ -8,8 +8,8 @@ using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.Engine;
 
-// One shared button, also available with only hero heads or only the spawn forecast. It is
-// the first one below those of the game at the right edge of the screen.
+// One shared button, also available with only hero heads, only the spawn forecast or only the
+// arrows at the forks. It is the first one below those of the game at the right edge of the screen.
 internal sealed class MonsterHudToggle
 {
     // In a place of SideColumnPlace.Cell.
@@ -29,7 +29,8 @@ internal sealed class MonsterHudToggle
 
     private static bool HasHints => PlayerCombatStatusHud.HasBoardHints ||
         MonsterTargetRuntime.HasBoardHints || MonsterCooldownRuntime.HasBoardHints ||
-        EventMonsterSpawnRuntime.HasBoardHints || (MonsterKillProbability.Instance != null &&
+        EventMonsterSpawnRuntime.HasBoardHints || MonsterForkArrowRuntime.HasBoardHints ||
+        (MonsterKillProbability.Instance != null &&
         MonsterKillProbability.Instance.isActiveAndEnabled && MonsterKillProbability.IsEnabled);
 
     internal void LeaveBoard()
@@ -45,8 +46,10 @@ internal sealed class MonsterHudToggle
         try
         {
             var info = logic.room?.curRoomInfo?.info;
+            // The arrows can be had in every match, and have no other button.
             _onBoard = info != null && _session.Observe(info.Id, info.StartTime) &&
-                logic.replay?.Session?.IsReplay != true && HandCardDisplayManager.IsPVEMode();
+                logic.replay?.Session?.IsReplay != true &&
+                (HandCardDisplayManager.IsPVEMode() || MonsterForkArrowRuntime.HasBoardHints);
             bool wanted = _onBoard && (Collapsed || HasHints);
             if (wanted) SideColumn.TakeFirst();
             else _move.Leave();
@@ -167,5 +170,5 @@ internal sealed class MonsterHudToggle
 
     private string Say() => _session.Collapsed
         ? "棋盘上的提示已收起，点击恢复显示。"
-        : "点击收起棋盘上的角色状态、怪物提示和刷怪预警，仅对当前对局有效。";
+        : "点击收起棋盘上的角色状态、怪物提示、刷怪预警和分叉箭头，仅对当前对局有效。";
 }

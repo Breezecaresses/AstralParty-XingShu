@@ -14,6 +14,7 @@ MODEL = read("Engine/MonsterBadgeModel.cs")
 COLUMN = read("Utilities/SideColumn.cs")
 TARGET = read("Targeting/MonsterTargetRuntime.cs")
 SPAWN = read("Targeting/EventMonsterSpawnRuntime.cs")
+FORKS = read("Targeting/MonsterForkArrowRuntime.cs")
 
 
 class MonsterBoardControl(unittest.TestCase):
@@ -79,7 +80,8 @@ class MonsterBoardControl(unittest.TestCase):
             self.assertNotIn(operation, TOGGLE)
 
     def test_modules_remain_independent_and_plugins_still_render(self):
-        for module in ("MonsterTargetRuntime", "EventMonsterSpawnRuntime", "MonsterCooldownRuntime", "MonsterKillProbability"):
+        for module in ("MonsterTargetRuntime", "EventMonsterSpawnRuntime", "MonsterCooldownRuntime", "MonsterKillProbability",
+                       "MonsterForkArrowRuntime"):
             self.assertIn(module, TOGGLE)
         self.assertIn("MonsterHeadBadgeHost.Install(gameObject)", SPAWN)
         self.assertLess(HOST.index("_toggle.Refresh(logic, covered)"), HOST.index("if (snapshot.Length == 0)"))
@@ -100,6 +102,21 @@ class MonsterBoardControl(unittest.TestCase):
         self.assertIn("if (covered != _covered)", refresh)
         self.assertIn("_nextTick = 0", refresh)
         self.assertIn("_shown = !inCombat && !_covered;", SPAWN)
+
+    def test_the_arrows_at_the_forks_go_with_the_rest(self):
+        update = FORKS.split("private void LateUpdate()", 1)[1].split("private void SyncBoardTopology()", 1)[0]
+        self.assertIn("if (!_enabled || inCombat || MonsterHeadBadgeHost.HintsCollapsed)", update)
+        self.assertLess(update.index("HintsCollapsed"), update.index("HideAllArrows();\n                if (!_enabled)"))
+        # This module alone brings the button along, and in every match that has arrows.
+        self.assertIn("MonsterHeadBadgeHost.Install(host);", FORKS)
+        self.assertIn("(HandCardDisplayManager.IsPVEMode() || MonsterForkArrowRuntime.HasBoardHints)", TOGGLE)
+        # Or the button would go away with the first click.
+        hints = FORKS.split("internal static bool HasBoardHints =>", 1)[1].split(";", 1)[0]
+        self.assertNotIn("Collapsed", hints)
+        self.assertIn("!_pveOnly || HandCardDisplayManager.IsPVEMode()", hints)
+        # They have no switch of their own on the board, and take no click from it.
+        for part in ("touchable = true", "onTouch", "onClick", "XingShuOverlayInput", "PanelCanvas"):
+            self.assertNotIn(part, FORKS)
 
 
 if __name__ == "__main__":

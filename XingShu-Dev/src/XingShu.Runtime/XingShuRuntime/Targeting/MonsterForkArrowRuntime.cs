@@ -8,6 +8,7 @@ using Tools;
 using UI;
 using UnityEngine;
 using XingShuRuntime.Core;
+using XingShuRuntime.Engine;
 using XingShuRuntime.UI;
 using XingShuRuntime.Utilities;
 
@@ -24,6 +25,7 @@ namespace XingShuRuntime.Targeting
     ///   guaranteeing 100% compatibility across PC DX11/12 &amp; Android PE Vulkan/GLES and smooth
     ///   free-camera pan/zoom alignment.
     /// - Automatically hides during combat (<c>FightWindow</c>) and cleans up 100% when disabled/unloaded.
+    /// - Put away together with the other hints on the board by <c>MonsterHudToggle</c>, for one match.
     /// </summary>
     public sealed class MonsterForkArrowRuntime : MonoBehaviour
     {
@@ -56,12 +58,8 @@ namespace XingShuRuntime.Targeting
         private static bool _enabled = XingShuConfigKeys.MonsterForkArrowsEnabledDefault;
         private static bool _pveOnly = XingShuConfigKeys.MonsterForkArrowsPveOnlyDefault;
         private static bool _showRankNumber = XingShuConfigKeys.MonsterForkArrowsShowRankNumberDefault;
-        private static bool _showToggle = XingShuConfigKeys.MonsterForkArrowsShowToggleDefault;
-        private static bool _uiLocked = XingShuConfigKeys.MonsterForkArrowsUiLockedDefault;
         private static float _arrowScale = XingShuConfigKeys.MonsterForkArrowsScaleDefault;
         private static float _arrowAlpha = XingShuConfigKeys.MonsterForkArrowsAlphaDefault;
-        private static float _toggleX = XingShuConfigKeys.MonsterForkArrowsToggleXDefault;
-        private static float _toggleY = XingShuConfigKeys.MonsterForkArrowsToggleYDefault;
         private static bool _prefsLoaded;
 
         private readonly List<ArrowVisual> _visuals = new List<ArrowVisual>();
@@ -72,26 +70,13 @@ namespace XingShuRuntime.Targeting
         private double _nextScanReal;
         private string _summary = "等待进入对局";
 
-        // Draggable / lockable quick toggle pill
-        private GComponent _toggleRoot;
-        private PanelCanvas _togglePlate;
-        private GTextField _toggleTxt;
-        private float _toggleW = 138f;
-        private float _toggleH = 30f;
-        private int _toggleTouchId = int.MinValue;
-        private bool _toggleDragging;
-        private Vector2 _toggleTouchStartLocal;
-        private Vector2 _toggleOriginAtTouch;
-
         public static bool IsEnabled { get { LoadPrefs(); return _enabled; } }
         public static bool PveOnly { get { LoadPrefs(); return _pveOnly; } }
         public static bool ShowRankNumber { get { LoadPrefs(); return _showRankNumber; } }
-        public static bool ShowToggle { get { LoadPrefs(); return _showToggle; } }
-        public static bool UiLocked { get { LoadPrefs(); return _uiLocked; } }
         public static float ArrowScale { get { LoadPrefs(); return _arrowScale; } }
         public static float ArrowAlpha { get { LoadPrefs(); return _arrowAlpha; } }
-        public static float ToggleX { get { LoadPrefs(); return _toggleX; } }
-        public static float ToggleY { get { LoadPrefs(); return _toggleY; } }
+        internal static bool HasBoardHints => _instance != null && _instance.isActiveAndEnabled &&
+            IsEnabled && (!_pveOnly || HandCardDisplayManager.IsPVEMode());
         public static string Summary => _instance != null ? _instance._summary : "等待进入对局";
 
         public static void Install(GameObject host)
@@ -100,6 +85,8 @@ namespace XingShuRuntime.Targeting
             if (!LauncherModules.CanLoad(nameof(MonsterForkArrowRuntime))) return;
             LoadPrefs();
             _instance = host.GetComponent<MonsterForkArrowRuntime>() ?? host.AddComponent<MonsterForkArrowRuntime>();
+            // It has the button that puts them away.
+            MonsterHeadBadgeHost.Install(host);
         }
 
         private static void LoadPrefs()
@@ -109,16 +96,12 @@ namespace XingShuRuntime.Targeting
             _enabled = PlayerPrefs.GetInt(XingShuConfigKeys.MonsterForkArrowsEnabled, XingShuConfigKeys.MonsterForkArrowsEnabledDefault ? 1 : 0) != 0;
             _pveOnly = PlayerPrefs.GetInt(XingShuConfigKeys.MonsterForkArrowsPveOnly, XingShuConfigKeys.MonsterForkArrowsPveOnlyDefault ? 1 : 0) != 0;
             _showRankNumber = PlayerPrefs.GetInt(XingShuConfigKeys.MonsterForkArrowsShowRankNumber, XingShuConfigKeys.MonsterForkArrowsShowRankNumberDefault ? 1 : 0) != 0;
-            _showToggle = PlayerPrefs.GetInt(XingShuConfigKeys.MonsterForkArrowsShowToggle, XingShuConfigKeys.MonsterForkArrowsShowToggleDefault ? 1 : 0) != 0;
-            _uiLocked = PlayerPrefs.GetInt(XingShuConfigKeys.MonsterForkArrowsUiLocked, XingShuConfigKeys.MonsterForkArrowsUiLockedDefault ? 1 : 0) != 0;
             _arrowScale = Mathf.Clamp(
                 PlayerPrefs.GetFloat(XingShuConfigKeys.MonsterForkArrowsScale, XingShuConfigKeys.MonsterForkArrowsScaleDefault),
                 XingShuConfigKeys.MonsterForkArrowsScaleMin, XingShuConfigKeys.MonsterForkArrowsScaleMax);
             _arrowAlpha = Mathf.Clamp(
                 PlayerPrefs.GetFloat(XingShuConfigKeys.MonsterForkArrowsAlpha, XingShuConfigKeys.MonsterForkArrowsAlphaDefault),
                 XingShuConfigKeys.MonsterForkArrowsAlphaMin, XingShuConfigKeys.MonsterForkArrowsAlphaMax);
-            _toggleX = Mathf.Clamp01(PlayerPrefs.GetFloat(XingShuConfigKeys.MonsterForkArrowsToggleX, XingShuConfigKeys.MonsterForkArrowsToggleXDefault));
-            _toggleY = Mathf.Clamp01(PlayerPrefs.GetFloat(XingShuConfigKeys.MonsterForkArrowsToggleY, XingShuConfigKeys.MonsterForkArrowsToggleYDefault));
         }
 
         public static void SetEnabled(bool value)
@@ -132,7 +115,6 @@ namespace XingShuRuntime.Targeting
             {
                 _instance._nextScanReal = 0.0;
                 if (!value) _instance.HideAllArrows();
-                _instance.UpdateTogglePillVisual();
             }
         }
 
@@ -156,26 +138,6 @@ namespace XingShuRuntime.Targeting
             if (_instance != null) _instance._visualStyleDirty = true;
         }
 
-        public static void SetShowToggle(bool value)
-        {
-            LoadPrefs();
-            if (_showToggle == value) return;
-            _showToggle = value;
-            PlayerPrefs.SetInt(XingShuConfigKeys.MonsterForkArrowsShowToggle, value ? 1 : 0);
-            PlayerPrefs.Save();
-            if (_instance != null) _instance._nextScanReal = 0.0;
-        }
-
-        public static void SetUiLocked(bool value)
-        {
-            LoadPrefs();
-            if (_uiLocked == value) return;
-            _uiLocked = value;
-            PlayerPrefs.SetInt(XingShuConfigKeys.MonsterForkArrowsUiLocked, value ? 1 : 0);
-            PlayerPrefs.Save();
-            if (_instance != null) _instance.UpdateTogglePillVisual();
-        }
-
         public static void SetArrowScale(float value)
         {
             LoadPrefs();
@@ -197,23 +159,10 @@ namespace XingShuRuntime.Targeting
             if (_instance != null) _instance._visualStyleDirty = true;
         }
 
-        public static void SetTogglePosition(float nx, float ny)
-        {
-            LoadPrefs();
-            _toggleX = Mathf.Clamp01(nx);
-            _toggleY = Mathf.Clamp01(ny);
-            PlayerPrefs.SetFloat(XingShuConfigKeys.MonsterForkArrowsToggleX, _toggleX);
-            PlayerPrefs.SetFloat(XingShuConfigKeys.MonsterForkArrowsToggleY, _toggleY);
-            PlayerPrefs.Save();
-            if (_instance != null) _instance.ApplyToggleTransform();
-        }
-
         public static void ResetLayout()
         {
             SetArrowScale(XingShuConfigKeys.MonsterForkArrowsScaleDefault);
             SetArrowAlpha(XingShuConfigKeys.MonsterForkArrowsAlphaDefault);
-            SetTogglePosition(XingShuConfigKeys.MonsterForkArrowsToggleXDefault, XingShuConfigKeys.MonsterForkArrowsToggleYDefault);
-            SetUiLocked(XingShuConfigKeys.MonsterForkArrowsUiLockedDefault);
         }
 
         private void Awake()
@@ -232,7 +181,6 @@ namespace XingShuRuntime.Targeting
             if (!LauncherModules.CanLoad(nameof(MonsterForkArrowRuntime)))
             {
                 ClearAllVisuals();
-                DisposeTogglePill();
                 return;
             }
 
@@ -262,7 +210,6 @@ namespace XingShuRuntime.Targeting
             if (_pveOnly && !HandCardDisplayManager.IsPVEMode())
             {
                 HideAllArrows();
-                if (_toggleRoot != null && !_toggleRoot.isDisposed) _toggleRoot.visible = false;
                 _summary = "当前为非 PVE 对局（可在上方关闭「仅 PVE 模式显示」以全模式启用）";
                 return;
             }
@@ -271,12 +218,10 @@ namespace XingShuRuntime.Targeting
             var fight = logic.fight?.battleFightData;
             bool inCombat = (fight != null && !fight.isEnd) || ShownNativeWindows.Find<FightWindow>(ui) != null;
 
-            EnsureTogglePill(inCombat);
-
-            if (!_enabled || inCombat)
+            if (!_enabled || inCombat || MonsterHeadBadgeHost.HintsCollapsed)
             {
                 HideAllArrows();
-                if (!_enabled) _summary = "分叉路口走向箭头已关闭（点击右上角胶囊或此处开关开启）";
+                if (!_enabled) _summary = "箭头已停用，打开上方的“启用地图箭头”后显示";
                 return;
             }
 
@@ -586,165 +531,9 @@ namespace XingShuRuntime.Targeting
             _visuals.Clear();
         }
 
-        private void EnsureTogglePill(bool inCombat)
-        {
-            if (GRoot.inst == null) return;
-            if (_toggleRoot == null || _toggleRoot.isDisposed || _togglePlate == null || _togglePlate.Graph.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed)
-            {
-                DisposeTogglePill();
-                _toggleRoot = new GComponent
-                {
-                    name = "XINGSHU_ForkArrowsToggleRoot",
-                    touchable = true,
-                    opaque = true,
-                    sortingOrder = 518,
-                };
-                _toggleRoot.SetPivot(0f, 0f, false);
-                XingShuOverlayInput.Protect(_toggleRoot);
-
-                _togglePlate = new PanelCanvas(_toggleRoot);
-                _toggleTxt = new GTextField
-                {
-                    name = "XINGSHU_ForkArrowsToggleTxt",
-                    touchable = false,
-                    singleLine = true,
-                    autoSize = AutoSizeType.Both,
-                };
-                _toggleRoot.AddChild(_toggleTxt);
-
-                _toggleRoot.onTouchBegin.Set((EventCallback1)delegate(EventContext ctx)
-                {
-                    if (ctx?.inputEvent == null || GRoot.inst == null) return;
-                    _toggleTouchId = ctx.inputEvent.touchId;
-                    _toggleDragging = false;
-                    _toggleTouchStartLocal = GRoot.inst.GlobalToLocal(ctx.inputEvent.position);
-                    _toggleOriginAtTouch = _toggleRoot.xy;
-                    ctx.CaptureTouch();
-                    ctx.StopPropagation();
-                });
-                _toggleRoot.onTouchMove.Set((EventCallback1)delegate(EventContext ctx)
-                {
-                    if (_uiLocked || ctx?.inputEvent == null || GRoot.inst == null) return;
-                    if (ctx.inputEvent.touchId != _toggleTouchId) return;
-                    Vector2 cur = GRoot.inst.GlobalToLocal(ctx.inputEvent.position);
-                    Vector2 delta = cur - _toggleTouchStartLocal;
-                    if (!_toggleDragging && delta.sqrMagnitude >= 36f) _toggleDragging = true;
-                    if (_toggleDragging)
-                    {
-                        FloatingHintLayoutMath.ClampXYToBounds(
-                            GRoot.inst.width, GRoot.inst.height,
-                            _toggleW, _toggleH,
-                            1f,
-                            _toggleOriginAtTouch.x + delta.x,
-                            _toggleOriginAtTouch.y + delta.y,
-                            FloatingHintLayoutMath.DefaultScreenMargin,
-                            out float cx, out float cy);
-                        _toggleRoot.SetXY(cx, cy);
-                        ctx.StopPropagation();
-                    }
-                });
-                _toggleRoot.onTouchEnd.Set((EventCallback1)delegate(EventContext ctx)
-                {
-                    if (ctx?.inputEvent == null || ctx.inputEvent.touchId != _toggleTouchId) return;
-                    bool wasDragging = _toggleDragging;
-                    _toggleDragging = false;
-                    _toggleTouchId = int.MinValue;
-                    ctx.StopPropagation();
-                    if (wasDragging)
-                    {
-                        if (GRoot.inst != null && _toggleRoot != null && !_toggleRoot.isDisposed)
-                        {
-                            FloatingHintLayoutMath.ComputeNormalizedFromXY(
-                                GRoot.inst.width, GRoot.inst.height,
-                                _toggleW, _toggleH,
-                                1f, _toggleRoot.x, _toggleRoot.y,
-                                FloatingHintLayoutMath.DefaultScreenMargin,
-                                out float nx, out float ny);
-                            SetTogglePosition(nx, ny);
-                        }
-                    }
-                    else
-                    {
-                        SetEnabled(!_enabled);
-                    }
-                });
-
-                GRoot.inst.AddChild(_toggleRoot);
-            }
-
-            bool visible = !inCombat && _showToggle && !XingShuUICenter.IsOpen;
-            _toggleRoot.visible = visible;
-            if (!visible) return;
-            UpdateTogglePillVisual();
-        }
-
-        private void UpdateTogglePillVisual()
-        {
-            if (_toggleRoot == null || _toggleRoot.isDisposed || _togglePlate == null || _togglePlate.Graph.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed || GRoot.inst == null) return;
-            bool isMobile = XingShuMobileUIHelper.IsMobile;
-            ComicChrome.ApplyLabelStyle(_toggleTxt, isMobile ? 19 : 14,
-                _enabled ? ComicChrome.Text : ComicChrome.Soft, bold: true, stroke: 1.4f);
-
-            string label = _enabled ? "分叉箭头：红黄绿" : "分叉箭头：已隐藏";
-            if (_toggleTxt.text != label) _toggleTxt.text = label;
-
-            float dotsLead = _enabled ? 24f : 0f;
-            _toggleW = Mathf.Max(isMobile ? 164f : 134f, _toggleTxt.width + 26f + dotsLead);
-            _toggleH = Mathf.Max(isMobile ? 40f : 32f, _toggleTxt.height + 12f);
-            _toggleRoot.SetSize(_toggleW, _toggleH);
-
-            // Matches PR #13 MonsterHudToggle comic button (opaque plate + thick ink rim + halftone dots + RGB traffic dots when active)
-            ComicChrome.PaintPlate(_togglePlate, 0f, 0f, _toggleW, _toggleH,
-                faceRgb: _enabled ? ComicChrome.Plate : ComicChrome.ButtonIdle,
-                corner: 9f, rim: 2.6f, dieCut: false, halftone: true);
-            if (_enabled)
-            {
-                float cy = _toggleH * 0.5f;
-                float r = isMobile ? 4.2f : 3.4f;
-                float x0 = 13f;
-                int[] dotColors = { ComicChrome.Crimson, ComicChrome.Lit, ComicChrome.Up };
-                for (int i = 0; i < dotColors.Length; i++)
-                {
-                    float cx = x0 + i * (r * 2.3f);
-                    _togglePlate.Mesh.Disc(cx, cy, r + 1.2f, ComicChrome.Ink);
-                    _togglePlate.Mesh.Disc(cx, cy, r, dotColors[i]);
-                }
-                _togglePlate.Paint(new PanelBox(0f, 0f, _toggleW, _toggleH).Grow(PlayerPanelRows.Pixel));
-                _toggleTxt.SetXY(x0 + 3f * (r * 2.3f) + 3f, (_toggleH - _toggleTxt.height) * 0.5f);
-            }
-            else
-            {
-                _toggleTxt.SetXY((_toggleW - _toggleTxt.width) * 0.5f, (_toggleH - _toggleTxt.height) * 0.5f);
-            }
-            ApplyToggleTransform();
-        }
-
-        private void ApplyToggleTransform()
-        {
-            if (_toggleRoot == null || _toggleRoot.isDisposed || GRoot.inst == null || _toggleDragging) return;
-            FloatingHintLayoutMath.ComputeClampedXY(
-                GRoot.inst.width, GRoot.inst.height,
-                _toggleW, _toggleH,
-                1f, _toggleX, _toggleY,
-                FloatingHintLayoutMath.DefaultScreenMargin,
-                out float px, out float py);
-            _toggleRoot.SetXY(px, py);
-        }
-
-        private void DisposeTogglePill()
-        {
-            if (_toggleRoot != null && !_toggleRoot.isDisposed) _toggleRoot.Dispose();
-            _toggleRoot = null;
-            _togglePlate = null;
-            _toggleTxt = null;
-            _toggleDragging = false;
-            _toggleTouchId = int.MinValue;
-        }
-
         private void ClearSession(string status)
         {
             ClearAllVisuals();
-            DisposeTogglePill();
             _lastGraphFingerprint = 0UL;
             _lastNodeCount = -1;
             _summary = status;
