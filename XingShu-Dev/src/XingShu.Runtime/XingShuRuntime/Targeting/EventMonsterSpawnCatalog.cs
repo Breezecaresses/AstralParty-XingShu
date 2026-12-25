@@ -20,12 +20,14 @@ namespace XingShuRuntime.Targeting
             internal readonly int MonsterId;
             internal readonly int NodeId;
             internal readonly int SampleRuns;
+            internal readonly bool VariableMonster;
 
-            internal SpawnEntry(int monsterId, int nodeId, int sampleRuns)
+            internal SpawnEntry(int monsterId, int nodeId, int sampleRuns, bool variableMonster = false)
             {
                 MonsterId = monsterId;
                 NodeId = nodeId;
                 SampleRuns = sampleRuns;
+                VariableMonster = variableMonster;
             }
         }
 
@@ -79,14 +81,14 @@ namespace XingShuRuntime.Targeting
             { Key(82017, 32133), new[] {
                 new SpawnEntry(1073, 15, 45),
                 new SpawnEntry(1072, 23, 45),
-                new SpawnEntry(1075, 31, 45),
+                new SpawnEntry(1075, 31, 45, variableMonster: true),
             }},
             // Ev 32134 [游玩时光] 第10轮: 玩具恐龙#37/#19, 采集小熊#27, 急救兔兔#9 (30/30 格点固定)
             { Key(82017, 32134), new[] {
                 new SpawnEntry(1072, 37, 30),
                 new SpawnEntry(1072, 19, 30),
                 new SpawnEntry(1073, 27, 30),
-                new SpawnEntry(1075, 9, 30),
+                new SpawnEntry(1075, 9, 30, variableMonster: true),
             }},
 
             // ── 82015 园林中庭 (Map_017) — 48 场实测 100% 固定 ────────────────────────
@@ -198,8 +200,11 @@ namespace XingShuRuntime.Targeting
                 {
                     MonsterId = entries[i].MonsterId,
                     NodeId = entries[i].NodeId,
-                    ObservedHits = entries[i].SampleRuns,
+                    // The sample size is for the tile. The two Forest entries
+                    // lack an exact count for the species; do not invent one.
+                    ObservedHits = entries[i].VariableMonster ? 0 : entries[i].SampleRuns,
                     TotalRuns = entries[i].SampleRuns,
+                    VerifiedTile = true,
                 });
             }
             return result;
@@ -207,25 +212,33 @@ namespace XingShuRuntime.Targeting
 
         /// <summary>
         /// Merge live local observations with the built-in Bot-verified catalog:
-        /// - If the local client has observed >= 2 live runs on this exact map/scene/event, prefer live memory
-        ///   (so future official map tweaks override automatically without waiting for a plugin update).
-        /// - Otherwise prefer the built-in Bot-verified catalog for instant Day-1 exact coordinates.
-        /// - Finally fall back to single-run local memory for newly released maps not yet in the catalog.
+        /// A partial capture (loading, late join or a short capture window) cannot
+        /// replace a complete catalog even when repeated. A changed layout needs
+        /// consistent observations for at least as many distinct tiles.
         /// </summary>
         internal static IReadOnlyList<EventSpawnObservation> LookupWithFallback(
             int mapId,
             int eventId,
-            IReadOnlyList<EventSpawnObservation> localObservations)
+            IReadOnlyList<EventSpawnObservation> localObservations,
+            ICollection<int> validBoardNodeIds = null)
         {
-            if (localObservations != null && localObservations.Count > 0 && localObservations[0].TotalRuns >= 2)
-            {
-                return localObservations;
-            }
             var builtIn = Lookup(mapId, eventId);
-            if (builtIn.Count > 0)
-            {
+            if (builtIn.Count == 0) return localObservations;
+            if (localObservations == null || localObservations.Count < builtIn.Count)
                 return builtIn;
+
+            var nodes = new HashSet<int>();
+            foreach (var obs in localObservations)
+            {
+                if (obs == null || !obs.IsConsistentFixed || obs.MonsterId <= 0 ||
+                    (validBoardNodeIds != null && !validBoardNodeIds.Contains(obs.NodeId))) return builtIn;
+                nodes.Add(obs.NodeId);
             }
+            if (nodes.Count < builtIn.Count) return builtIn;
+
+            // Seeing the common Forest species twice cannot disprove a rare variant.
+            foreach (var known in builtIn)
+                if (!known.IsConsistentFixed && nodes.Contains(known.NodeId)) return builtIn;
             return localObservations;
         }
     }

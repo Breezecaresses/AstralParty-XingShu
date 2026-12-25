@@ -17,36 +17,50 @@ namespace XingShuRuntime.Utilities
 {
     /// <summary>
     /// Standalone Party / Premade Detector mod (<c>party-detector</c>, 组队开黑查询).
-    /// Detects which players in the current RoomWait / HeroSelect / Battle are partied together:
+    /// Shows which players in the current RoomWait / HeroSelect / Battle are partied together:
     /// 1. Instant local signals: live <c>Player.MatchTeamId</c>, <c>Player.GuildInfo.GuildId</c>, local guild list.
     /// 2. Cloud deep co-play + guild analysis via <c>POST /api/credit/party-check</c>
     ///    (reusing Desktop Hub local proxy if active, else direct HTTPS — works even without login).
-    /// 3. Renders non-overlapping color-coded group badges (<c>开黑 A组</c> / <c>官方 A组</c> / <c>同星社 B组</c>)
-    ///    via Engine <see cref="PlayerCardBadgeHost"/> on RoomWait, HeroSelect, and In-Battle player cards,
-    ///    plus a clear room-top summary banner showing exactly who is partied with whom.
+    /// 3. Puts one tag on every card through <see cref="PlayerCardBadgeHost"/>: <c>组队</c> when the game
+    ///    says so, <c>可能组队</c> when the match history suggests it, <c>同星社</c> for one guild. Members
+    ///    of a group share a colour, and it is the same colour in the room, while choosing heroes and in
+    ///    the match. A banner over the room lists who is with whom.
     /// </summary>
     public sealed class PartyDetectorRuntime : MonoBehaviour
     {
-        private const string ProviderId = "xingshu.party-detector";
+        internal const string ProviderId = "xingshu.party-detector";
         private const string ApiOrigin = "https://astralparty-xingshu.lanxichaxu.cn";
         private const double CloudPollCooldownSec = 30.0d;
         private const double HttpTimeoutSec = 14.0d;
 
+        // One hue per group in every scene: teal, magenta, amber, indigo. They keep clear of the four
+        // seat colours, in which the names are written.
         private static readonly Color[] GroupBgColors =
         {
-            new Color(0.05f, 0.24f, 0.30f, 0.92f), // Group A: Deep Cyan
-            new Color(0.32f, 0.19f, 0.04f, 0.92f), // Group B: Deep Amber
-            new Color(0.24f, 0.11f, 0.34f, 0.92f), // Group C: Deep Violet
-            new Color(0.08f, 0.27f, 0.18f, 0.92f), // Group D: Deep Emerald
+            new Color(0.03f, 0.25f, 0.27f, 0.92f),
+            new Color(0.31f, 0.09f, 0.25f, 0.92f),
+            new Color(0.32f, 0.19f, 0.04f, 0.92f),
+            new Color(0.13f, 0.15f, 0.40f, 0.92f),
         };
 
         private static readonly Color[] GroupBorderColors =
         {
-            new Color(0.20f, 0.86f, 0.96f, 0.96f), // Group A: Bright Cyan
-            new Color(0.98f, 0.72f, 0.20f, 0.96f), // Group B: Bright Amber
-            new Color(0.78f, 0.48f, 0.98f, 0.96f), // Group C: Bright Purple
-            new Color(0.26f, 0.88f, 0.58f, 0.96f), // Group D: Bright Emerald
+            new Color(0.20f, 0.88f, 0.86f, 0.96f),
+            new Color(0.98f, 0.52f, 0.84f, 0.96f),
+            new Color(0.98f, 0.72f, 0.20f, 0.96f),
+            new Color(0.60f, 0.66f, 1.00f, 0.96f),
         };
+
+        // In a match the tag is an opaque ribbon with a dark outline, so the fill carries the hue.
+        private static readonly Color[] GroupBattleColors =
+        {
+            new Color(0.055f, 0.612f, 0.588f),
+            new Color(0.761f, 0.271f, 0.608f),
+            new Color(0.788f, 0.514f, 0.090f),
+            new Color(0.345f, 0.400f, 0.839f),
+        };
+
+        private static readonly Color SoloBattleColor = new Color(0.416f, 0.392f, 0.510f);
 
         private static readonly Color SoloBgColor = new Color(0.12f, 0.14f, 0.19f, 0.78f);
         private static readonly Color SoloBorderColor = new Color(0.45f, 0.52f, 0.62f, 0.65f);
@@ -67,6 +81,10 @@ namespace XingShuRuntime.Utilities
         private double _lastCloudQueryAt;
         private double _nextScanAt;
         private bool _cloudInFlight;
+        // The players in the room have not been asked about since they changed.
+        private bool _queryDue;
+        // What is shown comes from the last query, not only from the data of the game.
+        private bool _cloudAnswered;
         private string _cloudStatus = "等待进入房间或对局";
 
         private UnityWebRequest _activeReq;
@@ -108,7 +126,8 @@ namespace XingShuRuntime.Utilities
                 if (!_instance._enabled) return "组队查询已关闭";
                 if (_instance._snapshot == null || _instance._snapshot.OrderedPlayers.Count == 0)
                     return _instance._cloudStatus;
-                string prefix = _instance._cloudInFlight ? "[正在云端深度核对同场战绩与星社…] \n" : string.Empty;
+                string prefix = _instance._cloudInFlight && !_instance._cloudAnswered
+                    ? "正在联网查询近期同场战绩和星社，结果可能会更新。\n" : string.Empty;
                 return prefix + _instance._snapshot.DetailText;
             }
         }
@@ -130,7 +149,7 @@ namespace XingShuRuntime.Utilities
                     "组队查询",
                     () => XingShuRuntime.UI.XingShuUICenter.OpenPartyDetectorPage(),
                     34,
-                    "实时识别房间与对局中哪些玩家是组队开黑 / 同星社 / 单排",
+                    "查看房间和对局里谁和谁是一起组队的",
                     "组队",
                     () => IsEnabled);
             }
@@ -179,7 +198,9 @@ namespace XingShuRuntime.Utilities
             if (_instance != null)
             {
                 _instance._cloudEnabled = value;
-                if (value) _instance.ForceRefreshInternal();
+                // Without it, only what the game itself says remains.
+                if (!value) _instance.AbortActiveRequest();
+                _instance.ForceRefreshInternal();
             }
         }
 
@@ -360,7 +381,10 @@ namespace XingShuRuntime.Utilities
                 if (inputs.Count == 1)
                 {
                     _snapshot = PartyDetectorMath.AnalyzeLocal(roomId, isMatchRoom, inputs);
-                    _cloudStatus = "房间目前仅 1 位真人玩家，等待其他玩家加入";
+                    // Whoever comes back is new again.
+                    _lastRosterKey = string.Empty;
+                    _cloudAnswered = false;
+                    _cloudStatus = "房间里只有 1 位真人玩家，等待其他玩家加入";
                 }
                 else
                 {
@@ -378,20 +402,28 @@ namespace XingShuRuntime.Utilities
                 _lastRosterKey = rosterKey;
                 // Instant 0ms local analysis first
                 _snapshot = PartyDetectorMath.AnalyzeLocal(roomId, isMatchRoom, inputs);
-                _cloudStatus = _cloudEnabled ? "正在向星枢云端查询同场战绩与星社关系…" : "仅本地信号分析（未开启云端深度查询）";
+                _queryDue = true;
+                _cloudAnswered = false;
+                _cloudStatus = _cloudEnabled ? "正在联网查询近期同场战绩和星社…" : "只根据游戏数据判断（联网查询已关闭）";
             }
 
-            if (_cloudEnabled && !_cloudInFlight && (rosterChanged || (now - _lastCloudQueryAt) >= CloudPollCooldownSec))
+            // While a query about other players is still on its way, this one waits for it.
+            if (_cloudEnabled && !_cloudInFlight && (_queryDue || (now - _lastCloudQueryAt) >= CloudPollCooldownSec))
             {
+                _queryDue = false;
                 StartCloudPartyQuery(roomId, isMatchRoom, rosterKey, inputs, now);
             }
         }
+
+        // What stays on the screen when a query has failed. The next one follows by itself.
+        private string Meanwhile => _cloudAnswered ? "，仍显示上一次查询的结果，稍后自动重试" : "，先显示根据游戏数据判断的结果，稍后自动重试";
 
         private void ClearRoomState(string reason)
         {
             if (_snapshot != null || !string.IsNullOrEmpty(_lastRosterKey))
             {
                 _snapshot = null;
+                _cloudAnswered = false;
                 _lastRosterKey = string.Empty;
                 AbortActiveRequest();
             }
@@ -472,7 +504,7 @@ namespace XingShuRuntime.Utilities
             catch (Exception ex)
             {
                 _cloudInFlight = false;
-                _cloudStatus = "发起云端查询失败：" + ex.Message;
+                _cloudStatus = "联网查询没有发出：" + ex.Message + Meanwhile;
             }
         }
 
@@ -497,7 +529,15 @@ namespace XingShuRuntime.Utilities
                 if (timedOut)
                 {
                     try { req.Abort(); } catch { }
-                    _cloudStatus = "云端组队查询超时（保留本地分析结果）";
+                }
+                // Ignore stale responses if the room roster already changed
+                if (!string.Equals(reqKey, _lastRosterKey, StringComparison.Ordinal))
+                {
+                    return;
+                }
+                if (timedOut)
+                {
+                    _cloudStatus = "联网查询超时" + Meanwhile;
                     return;
                 }
 
@@ -506,13 +546,7 @@ namespace XingShuRuntime.Utilities
                 bool ok = req.result == UnityWebRequest.Result.Success && code >= 200 && code < 300;
                 if (!ok || string.IsNullOrEmpty(body))
                 {
-                    _cloudStatus = "云端查询暂不可用 (HTTP " + code + ")，已使用本地信号";
-                    return;
-                }
-
-                // Ignore stale responses if the room roster already changed
-                if (!string.Equals(reqKey, _lastRosterKey, StringComparison.Ordinal))
-                {
+                    _cloudStatus = "联网查询暂时不可用（HTTP " + code + "）" + Meanwhile;
                     return;
                 }
 
@@ -520,12 +554,19 @@ namespace XingShuRuntime.Utilities
                 if (parsed != null)
                 {
                     _snapshot = PartyDetectorMath.MergeCloudResponse(roomId, isMatch, inputs, parsed);
-                    _cloudStatus = "云端联合分析已完成（" + _snapshot.Groups.Count + " 组关联）";
+                    _cloudAnswered = true;
+                    _cloudStatus = _snapshot.Groups.Count > 0
+                        ? "查询完成，发现 " + _snapshot.Groups.Count + " 组"
+                        : "查询完成，没有发现一起组队的玩家";
+                }
+                else
+                {
+                    _cloudStatus = "联网查询的结果无法读取" + Meanwhile;
                 }
             }
             catch (Exception ex)
             {
-                _cloudStatus = "解析云端结果异常：" + ex.Message;
+                _cloudStatus = "联网查询的结果无法读取：" + ex.Message + Meanwhile;
             }
             finally
             {
@@ -591,31 +632,37 @@ namespace XingShuRuntime.Utilities
             bool isGrouped = !string.IsNullOrEmpty(pr.GroupId);
             if (!isGrouped && !_showSoloTag) return null;
 
+            bool battle = scene == PlayerCardScene.Battle;
             if (!isGrouped)
             {
                 return new PlayerCardBadgeSpec
                 {
-                    Text = scene == PlayerCardScene.Battle ? "单" : "单排",
-                    BackgroundColor = SoloBgColor,
+                    Text = PartyDetectorMath.SoloBadge,
+                    BackgroundColor = battle ? SoloBattleColor : SoloBgColor,
+                    // In a match every tag has the same dark outline.
                     BorderColor = SoloBorderColor,
-                    TextColor = SoloTextColor,
+                    TextColor = battle ? Color.white : SoloTextColor,
                     Order = 20,
                 };
             }
 
             int colorIdx = GroupColorIndex(pr.GroupId);
-            string text = scene == PlayerCardScene.Battle
-                ? PartyDetectorMath.FormatCompactBattleBadge(pr)
-                : pr.Badge;
-
             return new PlayerCardBadgeSpec
             {
-                Text = text,
-                BackgroundColor = GroupBgColors[colorIdx],
+                Text = pr.Badge,
+                BackgroundColor = battle ? GroupBattleColors[colorIdx] : GroupBgColors[colorIdx],
                 BorderColor = GroupBorderColors[colorIdx],
                 TextColor = Color.white,
                 Order = 20,
             };
+        }
+
+        // The same tag in a few more words. Null if there is nothing to add.
+        internal static string Say(PanelRow row)
+        {
+            PartyDetectorMath.RoomSnapshot snap = _instance != null ? _instance._snapshot : null;
+            if (snap == null || !snap.PlayersByUid.TryGetValue(row.Id, out PartyDetectorMath.PlayerResult pr) || pr == null) return null;
+            return PanelTip.Compose(pr.Badge, PanelInk.Text, null, PanelTip.Plain(PartyDetectorMath.Describe(snap, pr)));
         }
 
         private RoomBannerSpec ProvideRoomBanner(PlayerCardScene scene)

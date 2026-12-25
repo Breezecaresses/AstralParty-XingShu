@@ -1,0 +1,48 @@
+param(
+    [string]$Compiler = 'D:/Program Files/Microsoft Visual Studio/2022/Community/MSBuild/Current/Bin/Roslyn/csc.exe',
+    [string]$Python = ''
+)
+$ErrorActionPreference = 'Stop'
+$taskRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$taskOutput = Join-Path $taskRoot 'XingShu-Dev/build/in-game-hud-tests'
+$taskSource = Join-Path $taskRoot 'XingShu-Dev/src/XingShu.Runtime/XingShuRuntime'
+$taskTestRoot = Join-Path $taskRoot 'XingShu-Dev/tests'
+$null = New-Item -ItemType Directory -Force -Path $taskOutput
+# Every test is a program of its own, built with the rules it looks at (0649: the rest of the runtime,
+# which fills the fields, is not part of it). None of them needs the game.
+$taskHead = 'Utilities/PlayerHeadLayout', 'Utilities/PlayerHeadShape', 'Engine/MonsterBadgeModel'
+$taskTests = [ordered]@{
+    'InGameHud/PlayerHeadLayoutTests' = $taskHead
+    'InGameHud/PlayerHeadShapeTests' = $taskHead
+    'InGameHud/PlayerHeadViewTests' = @('Utilities/PlayerHeadView') + $taskHead
+    'InGameHud/PlayerHeadFigureTests' = @('Utilities/PlayerHeadFigure') + $taskHead
+    'InGameHud/PlayerHeadIconsTests' = @('Utilities/PlayerHeadIcons') + $taskHead
+    'InGameHud/PlayerHeadTopTests' = 'Utilities/PlayerHeadTop'
+    'InGameHud/PlayerHeadSignsTests' = 'Utilities/PlayerHeadSigns', 'Engine/MonsterBadgeModel'
+    'InGameHud/PlayerHeadPlacementTests' = 'Utilities/PlayerHeadPlacement', 'Engine/MonsterBadgeModel'
+    'InGameHud/PlayerHeadColumnTests' = 'Utilities/PlayerHeadPlacement', 'Engine/MonsterBadgeModel', 'Utilities/PlayerPanelLayout'
+    'InGameHud/MonsterBadgeLayoutTests' = 'Engine/MonsterBadgeLayout', 'Engine/MonsterBadgeWords', 'Engine/MonsterBadgeModel', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
+    'InGameHud/MonsterBadgeModelTests' = 'Engine/MonsterBadgeModel', 'Utilities/MonsterCooldownLedger'
+    'InGameHud/MonsterBadgeColumnTests' = 'Engine/MonsterBadgeModel'
+    'InGameHud/MonsterHitRulesTests' = 'Utilities/MonsterHitRules', 'Utilities/KillProbabilityMath'
+    'InGameHud/MonsterRoundCooldownsTests' = 'Utilities/MonsterRoundCooldowns'
+    'InGameHud/MonsterTargetActionTests' = 'Targeting/MonsterTargetModels', 'Targeting/MonsterTargetMath', 'Targeting/MonsterTargetPreview', 'Targeting/MonsterActionPolicy'
+    'EventMonsterSpawnMathTests' = 'Targeting/EventMonsterSpawnMath', 'Targeting/EventMonsterSpawnCatalog', 'Targeting/EventMonsterSpawnMemory'
+}
+Push-Location $taskRoot
+try {
+    foreach ($taskName in $taskTests.Keys) {
+        $taskExe = Join-Path $taskOutput "$(Split-Path -Leaf $taskName).exe"
+        $taskFiles = @(Join-Path $taskTestRoot "$taskName.cs") + @($taskTests[$taskName] | ForEach-Object { Join-Path $taskSource "$_.cs" })
+        & $Compiler /nologo /langversion:latest /optimize+ /nowarn:0649 "/out:$taskExe" $taskFiles
+        if ($LASTEXITCODE -ne 0) { throw "$taskName compilation failed" }
+        & $taskExe
+        if ($LASTEXITCODE -ne 0) { throw "$taskName failed" }
+    }
+    # The wiring between those rules and the game, checked against the source text.
+    $taskPython = if ($Python) { , $Python } elseif (Get-Command py -ErrorAction SilentlyContinue) { 'py', '-3' } else { , 'python' }
+    $taskArguments = @($taskPython | Select-Object -Skip 1) + @('-B', '-X', 'utf8', '-m', 'unittest', 'discover', '-s', (Join-Path $taskTestRoot 'InGameHud'), '-p', 'test_*.py')
+    & $taskPython[0] $taskArguments
+    if ($LASTEXITCODE -ne 0) { throw 'In-game HUD source checks failed' }
+}
+finally { Pop-Location }

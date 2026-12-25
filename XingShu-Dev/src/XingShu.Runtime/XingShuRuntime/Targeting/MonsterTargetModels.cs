@@ -169,6 +169,15 @@ namespace XingShuRuntime.Targeting
         public bool IsProblemStudent;
         public bool IsUntargetable;
         public bool IsTauntingMonster;
+        // Carries the mark (Buff 10470101) that the mandarin duck goes after.
+        public bool IsPairMarked;
+
+        internal void ReadBattleState(int? liveCrime, bool? liveNotSelectable,
+            int initialCrime, bool initialNotSelectable)
+        {
+            CrimeNum = liveCrime ?? initialCrime;
+            IsUntargetable = liveNotSelectable ?? initialNotSelectable;
+        }
 
         public CandidatePlayer(long playerId, int nodeId, float routeProgress, bool routeProgressKnown, int slot, bool slotKnown, bool isAlive, bool isValid)
             : this(playerId, nodeId, routeProgress, routeProgressKnown, slot, slotKnown, isAlive, isValid, 0, false, false, false)
@@ -216,6 +225,11 @@ namespace XingShuRuntime.Targeting
     {
         public long MonsterId;
         public int MonsterHeroId;
+        public bool WardenRevealed;
+        // The guard (1068) and the referee (1061) attack anybody once they have been provoked.
+        public bool Provoked;
+        public IReadOnlyList<int> MoveSegment;
+        public int MoveCursor;
         public long BossTargetPlayerId;
         public int CurrentNode;
         public int PostMoveNode;

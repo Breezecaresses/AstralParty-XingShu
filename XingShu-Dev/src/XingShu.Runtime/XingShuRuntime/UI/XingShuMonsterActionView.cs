@@ -33,9 +33,9 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "MonsterRouteScrollView", out GameObject content);
 
-            // Card 1: 怪物索敌 · 10格推演与箭头放大
+            // Card 1: 怪物索敌 · 路线提示与箭头放大
             GameObject targetCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_MonsterTarget", 308f);
-            Text targetTitle = XingShuUIFactory.CreateText(targetCard, "Title", "怪物索敌 · 10格路径推演", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text targetTitle = XingShuUIFactory.CreateText(targetCard, "Title", "怪物索敌 · 行动路线", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(targetTitle.rectTransform, new Vector2(20f, -14f), new Vector2(340f, 28f));
 
             _targetingToggle = XingShuUIFactory.CreateToggle(targetCard, "TargetingToggle", "地图索敌", MonsterTargetRuntime.IsEnabled,
@@ -47,7 +47,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopRight(_arrowBoostToggle.GetComponent<RectTransform>(), new Vector2(-180f, -12f), new Vector2(170f, 32f));
 
             Text targetHint = XingShuUIFactory.CreateText(targetCard, "Description",
-                "全量实测优化：回合初/本格战后在分叉口固定走红＞黄＞绿默认出口；途中分叉过滤身后目标，按最近前方玩家→同距1~4号位顺位逐岔口推演（自动适配罪证追击、安全官锁定、隐匿免战与嘲讽）。",
+                "怪物名右侧的头像表示索敌目标，红底表示对你有威胁，格数是沿途距离。投骰后按剩余步数更新。\n同格头像并排，不同候选分格排列。移动键上方可收纳角色头顶和怪物提示，再点展开。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(targetHint.rectTransform, 48f, 38f, 40f);
 
@@ -74,12 +74,12 @@ namespace XingShuRuntime.UI
                 value => { if (!_suppressCallbacks) MonsterTargetRuntime.SetRollMoveEnabled(value); });
             XingShuViewCardHelper.PlaceTopRight(_rollMoveToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(150f, 32f));
 
-            _pathMarkersToggle = XingShuUIFactory.CreateToggle(moveCard, "PathMarkersToggle", "地图步数气泡", MonsterTargetRuntime.PathMarkersEnabled,
+            _pathMarkersToggle = XingShuUIFactory.CreateToggle(moveCard, "PathMarkersToggle", "地图步数标记", MonsterTargetRuntime.PathMarkersEnabled,
                 value => { if (!_suppressCallbacks) MonsterTargetRuntime.SetPathMarkersEnabled(value); });
             XingShuViewCardHelper.PlaceTopRight(_pathMarkersToggle.GetComponent<RectTransform>(), new Vector2(-180f, -12f), new Vector2(170f, 32f));
 
             Text moveHint = XingShuUIFactory.CreateText(moveCard, "Description",
-                "实时监听服务端投骰 (ThrowDiceS2C)、追击与移动路径 (MoveS2C)：怪物头顶同步展示骰点/剩步，棋盘格子标注行进步序（蓝）与追击/终点（红/橙）。",
+                "怪物投骰后，名字旁显示剩余步数和骰子点数；移动时，沿途格子依次标出步数（白）和终点（绿）。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(moveHint.rectTransform, 48f, 38f, 40f);
 

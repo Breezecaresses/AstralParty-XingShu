@@ -29,7 +29,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.CreatePageScroll(_root, "MonsterTargetScrollView", out GameObject content);
 
             GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "MonsterTargetCard", 280f);
-            Text title = XingShuUIFactory.CreateText(card, "Title", "怪物索敌 · 最大10格", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text title = XingShuUIFactory.CreateText(card, "Title", "怪物索敌 · 行动路线", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(24f, -16f), new Vector2(360f, 28f));
 
             _targetingToggle = XingShuUIFactory.CreateToggle(card, "TargetingToggle", "地图索敌", MonsterTargetRuntime.IsEnabled,
@@ -40,7 +40,7 @@ namespace XingShuRuntime.UI
                 value => { if (!_suppressCallbacks) MonsterTargetRuntime.SetArrowBoostEnabled(value); });
             XingShuViewCardHelper.PlaceTopRight(_arrowBoostToggle.GetComponent<RectTransform>(), new Vector2(-196f, -14f), new Vector2(180f, 32f));
 
-            Text hint = XingShuUIFactory.CreateText(card, "Hint", "沿怪物箭头前进，不掉头；最大10格（先行1格＋剩余9格），技能加步暂不计入。", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            Text hint = XingShuUIFactory.CreateText(card, "Hint", "头像表示索敌目标，格数是沿途距离。投骰后按剩余步数更新。", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceStretchTop(hint.rectTransform, 52f, 24f, 48f);
 
             _targetingSummary = XingShuUIFactory.CreateText(card, "Summary", "等待进入 PVE 对局", 13, XingShuUITheme.PrimaryText, TextAnchor.UpperLeft);

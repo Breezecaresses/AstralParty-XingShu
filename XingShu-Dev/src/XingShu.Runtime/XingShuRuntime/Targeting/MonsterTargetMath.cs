@@ -722,6 +722,7 @@ namespace XingShuRuntime.Targeting
             public int ForkNodeId;
             public int FromNodeId;
             public readonly List<int> ChosenExits = new List<int>();
+            internal readonly List<int> TargetTiles = new List<int>();
             public long TargetPlayerId;
             public int TargetNodeId = -1;
             public int TargetDistance = -1;
@@ -794,8 +795,24 @@ namespace XingShuRuntime.Targeting
                 }
             }
 
+            // The mandarin duck may turn around as soon as somebody carries its mark, and makes for
+            // the nearest of them (STRSkill 104711).
+            if (input.MonsterHeroId == MonsterHeroIdDuck)
+            {
+                // Whoever stands on its own tile gives it no direction.
+                int here = input.CurrentNode;
+                var marked = baseAlive.FindAll(p => p.IsPairMarked && p.NodeId != here);
+                if (marked.Count > 0)
+                {
+                    specialAiTag = "连理";
+                    allowUTurn = true;
+                    return marked;
+                }
+            }
+
             // 3. 异变图书馆 典狱长 (1067) / 看守 (1068): prioritize players with 罪证 (CrimeNum > 0) or 问题学生 (2101001)
-            if (input.MonsterHeroId == MonsterHeroIdWarden || input.MonsterHeroId == MonsterHeroIdGuard)
+            if ((input.MonsterHeroId == MonsterHeroIdWarden && !input.WardenRevealed) ||
+                input.MonsterHeroId == MonsterHeroIdGuard)
             {
                 var criminals = new List<CandidatePlayer>();
                 for (int i = 0; i < baseAlive.Count; i++)
@@ -813,6 +830,30 @@ namespace XingShuRuntime.Targeting
             }
 
             return baseAlive;
+        }
+
+        internal const int MonsterHeroIdDuck = 1047;
+
+        // Whether it is free to turn around where it stands. The game draws no arrow for it then.
+        internal static bool TurnsFreely(TargetPredictionInput input)
+        {
+            if (input.MonsterHeroId != MonsterHeroIdDuck || input.Players == null) return false;
+            foreach (var p in input.Players)
+                if (p.IsPairMarked && p.IsValid && p.IsAlive && !p.IsUntargetable && p.NodeId >= 0) return true;
+            return false;
+        }
+
+        // Most monsters stop for the same players they steer to. These two prefer some of them at a
+        // fork, but fight whoever is in their way.
+        internal static List<CandidatePlayer> FilterPlayersInTheWay(TargetPredictionInput input, List<CandidatePlayer> steersTo)
+        {
+            bool fightsAnybody = input.MonsterHeroId == MonsterHeroIdDuck ||
+                input.MonsterHeroId == MonsterHeroIdGuard && input.Provoked;
+            if (!fightsAnybody || input.Players == null || steersTo.Exists(p => p.IsTauntingMonster)) return steersTo;
+            var all = new List<CandidatePlayer>();
+            foreach (var p in input.Players)
+                if (p.IsValid && p.IsAlive && !p.IsUntargetable && p.NodeId >= 0) all.Add(p);
+            return all;
         }
 
         /// <summary>
@@ -1068,6 +1109,8 @@ namespace XingShuRuntime.Targeting
             var winExits = new List<int>();
             for (int i = 0; i < winners.Count; i++)
             {
+                int tile = winners[i].Key.NodeId;
+                if (!decision.TargetTiles.Contains(tile)) decision.TargetTiles.Add(tile);
                 var exList = winners[i].Value;
                 for (int k = 0; k < exList.Count; k++)
                 {
@@ -1077,6 +1120,7 @@ namespace XingShuRuntime.Targeting
             winExits = OrderExitsByPriority(forkNode, winExits, branchPriorities);
 
             decision.ChosenExits.AddRange(winExits);
+            if (decision.TargetTiles.Count > 1) decision.IsUnresolvedTie = true;
             decision.TargetPlayerId = winners[0].Key.PlayerId;
             decision.TargetNodeId = winners[0].Key.NodeId;
             decision.TargetDistance = bestDist;

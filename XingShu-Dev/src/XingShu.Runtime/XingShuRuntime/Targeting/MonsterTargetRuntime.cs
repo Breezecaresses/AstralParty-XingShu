@@ -13,39 +13,35 @@ using Tools;
 using UI;
 using UnityEngine;
 using XingShuRuntime.Core;
+using XingShuRuntime.Engine;
 using XingShuRuntime.Utilities;
 using party.model;
 using party.protocol;
 
 namespace XingShuRuntime.Targeting
 {
-    /// <summary>Read-only monster action visualizer: 10-step targeting, dice rolls, path selection, and map step markers.</summary>
+    /// <summary>Read-only monster action visualizer: directional targeting, dice rolls, path selection, and map step markers.</summary>
+    // The notes lie on the tiles, so the game has to have moved its camera before. That is at 100.
+    [DefaultExecutionOrder(115)]
     public sealed class MonsterTargetRuntime : MonoBehaviour
     {
-        private sealed class Row
-        {
-            public GTextField Anchor;
-            public GTextField Text;
-            public GGraph Back;
-        }
+        private const string RouteProvider = "xingshu.monster-route";
 
-        private sealed class StepMarkerVisual
-        {
-            public GGraph Back;
-            public GTextField Text;
-            public Vector3 WorldPos;
-        }
+        // How many of the notes on the tiles are drawn in one frame.
+        private const int NotesPerFrame = 3;
 
         private sealed class MonsterActionState
         {
             public int Round;
-            public long TurnPlayerId;
             public int[] DiceVals;
             public int MovePoint;
-            public int RemainingSteps;
-            public readonly List<int> ChosenPath = new List<int>();
+            public int RemainingSteps = -1;
+            public MonsterPathCursor Movement;
+            public List<int> ChosenPath => Movement?.Path;
             public int PursuitNodeId = -1;
             public bool MoveEnded;
+            // Whether the walk ends where the part of the way ends that is known.
+            public bool LastPart = true;
             public double LastUpdatedReal;
         }
 
@@ -55,13 +51,12 @@ namespace XingShuRuntime.Targeting
             "pathQueue", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private static MonsterTargetRuntime _instance;
-        private readonly Dictionary<GTextField, Row> _rows = new Dictionary<GTextField, Row>();
-        private readonly HashSet<GTextField> _seen = new HashSet<GTextField>();
-        private readonly List<GTextField> _remove = new List<GTextField>();
+        private readonly Dictionary<long, (string Action, MonsterRouteHint Hint, MonsterWalk Walk, string Outlook)> _rows =
+            new Dictionary<long, (string, MonsterRouteHint, MonsterWalk, string)>();
         private readonly List<string> _details = new List<string>();
         private readonly List<string> _actionLines = new List<string>();
         private readonly Dictionary<long, MonsterActionState> _actionStates = new Dictionary<long, MonsterActionState>();
-        private readonly List<StepMarkerVisual> _stepMarkers = new List<StepMarkerVisual>();
+        private readonly List<MonsterStepNote> _stepMarkers = new List<MonsterStepNote>();
 
         private bool _enabled;
         private bool _arrowBoostEnabled;
@@ -80,6 +75,9 @@ namespace XingShuRuntime.Targeting
         private static MoveS2CRPC.OnMoveS2CServerDelegate _origMove;
         private static MonsterPursuitS2CRPC.OnMonsterPursuitS2CServerDelegate _origPursuit;
         private static RPCMsgManager _hookedRpcMgr;
+
+        internal static bool HasBoardHints => _instance != null && _instance.isActiveAndEnabled &&
+            (_instance._enabled || _instance._rollMoveEnabled || _instance._arrowBoostEnabled);
 
         internal static bool IsEnabled => _instance != null ? _instance._enabled :
             XingShuConfigService.GetBool(XingShuConfigKeys.MonsterTargetEnabled, XingShuConfigKeys.MonsterTargetEnabledDefault);
@@ -104,7 +102,7 @@ namespace XingShuRuntime.Targeting
             if (_instance == null) return;
             _instance._enabled = value;
             _instance._nextTick = 0.0;
-            if (!value) _instance.ClearSession();
+            if (!value && !_instance._rollMoveEnabled) _instance.ClearSession();
         }
 
         internal static void SetArrowBoostEnabled(bool value)
@@ -123,7 +121,8 @@ namespace XingShuRuntime.Targeting
             if (_instance == null) return;
             _instance._rollMoveEnabled = value;
             _instance._nextTick = 0.0;
-            if (!value) _instance.ClearStepMarkers();
+            if (!value && !_instance._enabled) _instance.ClearSession();
+            else if (!value) _instance.ClearStepMarkers();
         }
 
         internal static void SetPathMarkersEnabled(bool value)
@@ -157,6 +156,8 @@ namespace XingShuRuntime.Targeting
             _arrowBoostEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterArrowBoostEnabled, XingShuConfigKeys.MonsterArrowBoostEnabledDefault);
             _rollMoveEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterActionRollMoveEnabled, XingShuConfigKeys.MonsterActionRollMoveEnabledDefault);
             _pathMarkersEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterActionPathMarkersEnabled, XingShuConfigKeys.MonsterActionPathMarkersEnabledDefault);
+            MonsterHeadBadgeHost.Install(gameObject);
+            MonsterHeadBadgeHost.RegisterBuiltIn(RouteProvider, 30, ProvideRoute);
             EventMonsterSpawnRuntime.Install(gameObject);
             Debug.Log("[XingShu Targeting] 怪物行动可视已接入：索敌推演 + 投点与移动路径可视化");
         }
@@ -171,7 +172,7 @@ namespace XingShuRuntime.Targeting
             try { Refresh(); }
             catch (Exception ex)
             {
-                ClearRows();
+                _rows.Clear();
                 ClearStepMarkers();
                 _details.Clear();
                 _actionLines.Clear();
@@ -186,14 +187,13 @@ namespace XingShuRuntime.Targeting
 
         private void LateUpdate()
         {
-            foreach (var row in _rows.Values) Place(row);
             PlaceAllStepMarkers();
             try { SyncArrowBoost(); } catch { /* A scene transition may not have initialized battle state yet. */ }
         }
 
         private void SyncArrowBoost()
         {
-            if (!_arrowBoostEnabled ||
+            if (MonsterHeadBadgeHost.HintsCollapsed || !_arrowBoostEnabled ||
                 !SimpleSingletonProvider<GameLogicManager>.hasInstance ||
                 !SimpleSingletonProvider<SceneManager>.hasInstance)
             {
@@ -210,7 +210,7 @@ namespace XingShuRuntime.Targeting
 
         private void EnsureActionRpcHooks()
         {
-            if (!_rollMoveEnabled)
+            if (!_rollMoveEnabled && !_enabled)
             {
                 RestoreActionRpcHooks();
                 return;
@@ -273,19 +273,36 @@ namespace XingShuRuntime.Targeting
 
         private static async UniTask InterceptThrowDiceCallback(ThrowDiceS2C model, int errId, bool isDispatch)
         {
-            try { _instance?.OnThrowDiceObserved(model); } catch { }
+            try { if (errId == 0 && isDispatch) _instance?.OnThrowDiceObserved(model); } catch { }
             if (_origThrowDice != null) await _origThrowDice(model, errId, isDispatch);
         }
 
         private static async UniTask InterceptMoveCallback(MoveS2C model, int errId, bool isDispatch)
         {
-            try { _instance?.OnMoveObserved(model); } catch { }
-            if (_origMove != null) await _origMove(model, errId, isDispatch);
+            var original = _origMove;
+            MonsterActionState observed = null;
+            try { if (errId == 0 && isDispatch && original != null) observed = _instance?.OnMoveObserved(model); } catch { }
+            var segment = observed?.Movement;
+            try
+            {
+                if (original != null) await original(model, errId, isDispatch);
+            }
+            finally
+            {
+                // ExecuteMove has finished (or was cancelled). Never retire a newer segment.
+                if (segment != null && ReferenceEquals(observed.Movement, segment))
+                {
+                    segment.Finish();
+                    observed.MoveEnded = model.End;
+                    if (model.End) observed.RemainingSteps = 0;
+                    if (_instance != null) _instance._nextTick = 0;
+                }
+            }
         }
 
         private static async UniTask InterceptPursuitCallback(MonsterPursuitS2C model, int errId, bool isDispatch)
         {
-            try { _instance?.OnPursuitObserved(model); } catch { }
+            try { if (errId == 0 && isDispatch && model != null && !model.Exit) _instance?.OnPursuitObserved(model); } catch { }
             if (_origPursuit != null) await _origPursuit(model, errId, isDispatch);
         }
 
@@ -293,7 +310,11 @@ namespace XingShuRuntime.Targeting
         {
             if (playerId <= 0 || !SimpleSingletonProvider<GameLogicManager>.hasInstance) return null;
             var logic = SimpleSingletonProvider<GameLogicManager>.inst;
-            var players = logic?.battle?.PlayerDatas;
+            if (!SimpleSingletonProvider<SceneManager>.hasInstance ||
+                SimpleSingletonProvider<SceneManager>.inst.currentType?.Value != SceneType.Battle ||
+                logic?.room?.roomController?.roomStateType != RoomStateType.RUNNING) return null;
+            if (!ReferenceEquals(_room, logic.room.curRoomInfo)) { ClearSession(); _room = logic.room.curRoomInfo; }
+            var players = logic.battle?.PlayerDatas;
             if (players == null) return null;
             for (int i = 0; i < players.Count; i++)
             {
@@ -309,33 +330,22 @@ namespace XingShuRuntime.Targeting
         private MonsterActionState GetOrCreateActionState(long monsterId, int round)
         {
             MonsterActionState st;
-            if (!_actionStates.TryGetValue(monsterId, out st))
+            if (!_actionStates.TryGetValue(monsterId, out st) || st.Round != round)
             {
                 st = new MonsterActionState { Round = round };
                 _actionStates[monsterId] = st;
-            }
-            else if (st.Round != round)
-            {
-                st.Round = round;
-                st.DiceVals = null;
-                st.MovePoint = 0;
-                st.RemainingSteps = 0;
-                st.ChosenPath.Clear();
-                st.PursuitNodeId = -1;
-                st.MoveEnded = false;
             }
             return st;
         }
 
         private void OnThrowDiceObserved(ThrowDiceS2C model)
         {
-            if (!_rollMoveEnabled || model == null || FindMonsterActor(model.PlayerId) == null) return;
+            if ((!_enabled && !_rollMoveEnabled) || model == null || FindMonsterActor(model.PlayerId) == null) return;
             var logic = SimpleSingletonProvider<GameLogicManager>.inst;
             var room = logic?.room?.curRoomInfo;
             if (room == null || !HandCardDisplayManager.IsPVEMode()) return;
 
             MonsterActionState st = GetOrCreateActionState(model.PlayerId, room.Round);
-            st.TurnPlayerId = PveTurnContext.CurrentPlayerId();
             if (model.Vals != null && model.Vals.Count > 0)
             {
                 int[] arr = new int[model.Vals.Count];
@@ -348,7 +358,7 @@ namespace XingShuRuntime.Targeting
             }
             st.MovePoint = Math.Max(0, model.MovePoint);
             st.RemainingSteps = Math.Max(0, model.MovePoint);
-            st.ChosenPath.Clear();
+            st.Movement = null;
             st.PursuitNodeId = -1;
             st.MoveEnded = false;
             st.LastUpdatedReal = ThinkingClock.RealSeconds();
@@ -363,32 +373,31 @@ namespace XingShuRuntime.Targeting
             if (room == null || !HandCardDisplayManager.IsPVEMode()) return;
 
             MonsterActionState st = GetOrCreateActionState(model.PlayerId, room.Round);
-            st.TurnPlayerId = PveTurnContext.CurrentPlayerId();
             st.PursuitNodeId = model.NodeId;
             st.LastUpdatedReal = ThinkingClock.RealSeconds();
             _nextTick = 0.0;
         }
 
-        private void OnMoveObserved(MoveS2C model)
+        private MonsterActionState OnMoveObserved(MoveS2C model)
         {
-            if (!_rollMoveEnabled || model == null || FindMonsterActor(model.PlayerId) == null) return;
-            var logic = SimpleSingletonProvider<GameLogicManager>.inst;
-            var room = logic?.room?.curRoomInfo;
-            if (room == null || !HandCardDisplayManager.IsPVEMode()) return;
+            if ((!_enabled && !_rollMoveEnabled) || model == null) return null;
+            var monster = FindMonsterActor(model.PlayerId);
+            if (monster?.CharacterInst == null) return null;
+            var room = SimpleSingletonProvider<GameLogicManager>.inst?.room?.curRoomInfo;
+            if (room == null || !HandCardDisplayManager.IsPVEMode()) return null;
 
-            MonsterActionState st = GetOrCreateActionState(model.PlayerId, room.Round);
-            st.TurnPlayerId = PveTurnContext.CurrentPlayerId();
-            st.ChosenPath.Clear();
-            if (model.NodeIds != null)
-            {
-                for (int i = 0; i < model.NodeIds.Count; i++)
-                {
-                    st.ChosenPath.Add(model.NodeIds[i]);
-                }
-            }
-            st.MoveEnded = model.End;
+            var st = GetOrCreateActionState(model.PlayerId, room.Round);
+            var character = monster.CharacterInst;
+            int steps = character.canStep;
+            // Native ExecuteMove seeds a missing canStep from the length of this segment.
+            st.RemainingSteps = steps > 0 ? steps : model.NodeIds.Count;
+            // At a fork only the tiles up to it are sent. Without the number of steps nobody knows.
+            st.LastPart = model.End || steps > 0 && steps <= model.NodeIds.Count;
+            st.Movement = new MonsterPathCursor(model.NodeIds, character.standLand?.Id ?? monster.player.NodeId, steps);
+            st.MoveEnded = false;
             st.LastUpdatedReal = ThinkingClock.RealSeconds();
             _nextTick = 0.0;
+            return st;
         }
 
         private static readonly HashSet<int> UntargetableBuffIds = new HashSet<int>
@@ -401,10 +410,76 @@ namespace XingShuRuntime.Targeting
         };
         private const int BuffIdTaunt = 10011;          // 嘲讽
         private const int BuffIdProblemStudent = 2101001; // 问题学生
+        private const int BuffIdPairMark = 10470101;    // 鸳鸯连理
+        private const int BuffIdRefereeJoined = 10611101, BuffIdGuardUnbound = 10681202;
+
+        // Both let everybody pass at first (STRSkill 106111 and 106812): the referee until somebody
+        // has challenged it, the guard until it has taken five damage. Its buff is nameless and has
+        // an effect of its own. The lost HP tells the same without it.
+        private static bool IsProvoked(BattlePlayerData monster)
+        {
+            int hero = monster.player.Hero.HeroId;
+            if (hero == 1061) return HasBuff(monster, BuffIdRefereeJoined, 1);
+            return hero == 1068 && (monster.Property.maxHP - monster.Property.HP.Value >= 5 || HasBuff(monster, BuffIdGuardUnbound));
+        }
+
+        private static bool HasBuff(BattlePlayerData monster, int id, int least = int.MinValue)
+        {
+            var buffs = monster.buffContainer?._buffDict;
+            if (buffs == null) return false;
+            foreach (var kv in buffs)
+                if (kv.Value != null && kv.Value.BuffId == id && kv.Value.Progress >= least) return true;
+            return false;
+        }
+
+        // It stays where it came in until something makes it move, and goes for nobody yet.
+        private static bool Rests(BattlePlayerData monster, List<BattlePlayerData> all)
+        {
+            int hero = monster.player.Hero.HeroId;
+            // Sets out when its partner has been knocked out (STRSkill 103211).
+            if (hero == 1032)
+            {
+                if (HasBuff(monster, 10311102) || HasBuff(monster, 10321102)) return false;
+                foreach (var other in all)
+                    if (other?.player?.Hero != null && other.player.Hero.HeroId == 1031 && other.Property?.HP != null && other.Property.HP.Value > 0) return true;
+                return false;
+            }
+            if (hero != 1004 && hero != 1051 && hero != 1060 || _noAlarm) return false;
+            try
+            {
+                return Sleeps(hero);
+            }
+            catch
+            {
+                _noAlarm = true; // Not in this version of the game. No more tries in this match.
+                return false;
+            }
+        }
+
+        private static bool _noAlarm;
+
+        // As in the game (MonsterShow of MapEvent_32001 and two others): one event brings the boss
+        // in asleep, and a later one wakes it up.
+        private static bool Sleeps(int hero)
+        {
+            var logic = SimpleSingletonProvider<GameLogicManager>.inst;
+            var room = logic.room.curRoomInfo;
+            var events = logic.gameModePlay.GetRoomMapEvents(room.MapId, room.MapDifficultyId, room.Difficulty);
+            if (events == null) return false;
+            foreach (var arrival in events)
+            {
+                int wake = arrival.Id == 32001 ? 32004 : arrival.Id == 32007 ? 32009 : arrival.Id == 34001 ? 34002 :
+                    arrival.Id == 34009 ? 34011 : 0;
+                if (wake == 0 || arrival.Params1.Count == 0 || arrival.Params1[0] != hero) continue;
+                return StaticConfigure.MapEvent.InfoDict.TryGetValue(wake, out var alarm) && alarm.Triggerparams.Count > 0 &&
+                    alarm.Triggerparams[0] > logic.battle.CurMaxGameProgress;
+            }
+            return false;
+        }
 
         private void ObserveAttack()
         {
-            if (!_enabled || !HandCardDisplayManager.IsPVEMode()) return;
+            if ((!_enabled && !_rollMoveEnabled) || !HandCardDisplayManager.IsPVEMode()) return;
             var logic = SimpleSingletonProvider<GameLogicManager>.inst;
             var room = logic?.room?.curRoomInfo;
             if (!ReferenceEquals(_room, room)) { ClearSession(); _room = room; }
@@ -444,14 +519,12 @@ namespace XingShuRuntime.Targeting
                 if (byId.TryGetValue(cp.PlayerId, out bpd) && bpd.player != null)
                 {
                     var hero = bpd.player.Hero;
-                    if (hero != null)
-                    {
-                        cp.CrimeNum = hero.CrimeNum;
-                        if (hero.NotSelect || hero.ReviveRoundNum > 0)
-                        {
-                            cp.IsUntargetable = true;
-                        }
-                    }
+                    // BattleLogic updates the reactive properties independently of
+                    // the join snapshot. A live zero / false must clear stale data.
+                    cp.ReadBattleState(bpd.Property?.CrimeNum?.property?.Value,
+                        bpd.Property?.NotSelect?.Value, hero?.CrimeNum ?? 0, hero?.NotSelect ?? false);
+                    // HP already filters hospitalized players. A snapshot revive counter
+                    // can stay nonzero after recovery and must not mask a living actor.
 
                     var buffDict = bpd.buffContainer?._buffDict;
                     if (buffDict != null && buffDict.Count > 0)
@@ -462,6 +535,7 @@ namespace XingShuRuntime.Targeting
                             if (buff == null) continue;
                             int bid = buff.BuffId;
                             if (bid == BuffIdProblemStudent) cp.IsProblemStudent = true;
+                            if (bid == BuffIdPairMark) cp.IsPairMarked = true;
                             if (UntargetableBuffIds.Contains(bid)) cp.IsUntargetable = true;
                         }
                     }
@@ -521,55 +595,116 @@ namespace XingShuRuntime.Targeting
 
         private void SyncLiveCharacterMoveState(BattlePlayerData monster, int round, int currentNode, long turnPlayerId, double nowReal)
         {
-            if (!_rollMoveEnabled || monster?.CharacterInst == null || monster.player == null) return;
-            var ch = monster.CharacterInst;
-            int canStep = ch.canStep;
-            List<int> liveQueue = null;
-
-            if (CharacterMovementField != null && CharacterPathQueueField != null)
+            if (monster?.CharacterInst == null || monster.player == null) return;
+            long id = monster.player.Id;
+            MonsterActionState st;
+            bool known = _actionStates.TryGetValue(id, out st) && st.Round == round;
+            if (turnPlayerId != 0 && turnPlayerId != id && (!known || st.Movement == null || !st.Movement.Active))
             {
-                try
+                if (known && !st.MoveEnded && st.RemainingSteps >= 0)
                 {
-                    object moveObj = CharacterMovementField.GetValue(ch);
-                    if (moveObj != null)
-                    {
-                        var q = CharacterPathQueueField.GetValue(moveObj) as IEnumerable<int>;
-                        if (q != null)
-                        {
-                            foreach (int nid in q)
-                            {
-                                if (liveQueue == null) liveQueue = new List<int>();
-                                liveQueue.Add(nid);
-                            }
-                        }
-                    }
-                }
-                catch
-                {
-                }
-            }
-
-            if (canStep <= 0 && (liveQueue == null || liveQueue.Count == 0))
-            {
-                MonsterActionState existing;
-                if (_actionStates.TryGetValue(monster.player.Id, out existing) && existing.Round == round && existing.RemainingSteps > 0)
-                {
-                    existing.RemainingSteps = 0;
-                    existing.MoveEnded = true;
+                    st.Movement?.Finish();
+                    st.MoveEnded = true;
+                    st.RemainingSteps = 0;
                 }
                 return;
             }
 
-            MonsterActionState st = GetOrCreateActionState(monster.player.Id, round);
-            st.TurnPlayerId = turnPlayerId;
-            if (canStep >= 0) st.RemainingSteps = canStep;
-            if (liveQueue != null && liveQueue.Count > 0 && st.ChosenPath.Count == 0)
+            var ch = monster.CharacterInst;
+            int steps = ch.canStep;
+            if (!known && steps <= 0) return; // No roll yet; zero here is not a spent budget.
+            if (!known) st = GetOrCreateActionState(id, round);
+            if (st.MoveEnded) return;
+            if (st.Movement != null && st.Movement.Active)
             {
-                if (currentNode >= 0) st.ChosenPath.Add(currentNode);
-                for (int i = 0; i < liveQueue.Count; i++) st.ChosenPath.Add(liveQueue[i]);
+                st.Movement.Advance(currentNode, steps);
+                // Between MoveS2C and SwitchCamera the queue may not have been installed yet.
+                if (steps <= 0 && st.Movement.Active) return;
             }
-            st.MoveEnded = false;
-            st.LastUpdatedReal = nowReal;
+            else if (steps > 0 && st.Movement == null && CharacterMovementField != null && CharacterPathQueueField != null)
+            {
+                // Joined mid-move without MoveS2C. Don't invent the in-flight node:
+                // the game dequeues it before updating the current tile.
+                try
+                {
+                    object move = CharacterMovementField.GetValue(ch);
+                    var queue = move == null ? null : CharacterPathQueueField.GetValue(move) as IEnumerable<int>;
+                    if (queue != null)
+                    {
+                        var nodes = new List<int>(queue);
+                        if (nodes.Count > 0 && nodes.Count == steps)
+                        {
+                            st.Movement = new MonsterPathCursor(nodes, currentNode, steps);
+                            st.LastPart = true;
+                        }
+                    }
+                }
+                catch { /* Older clients may not expose the pending queue. */ }
+            }
+            if (steps == 0 && st.Movement == null) return; // A confirmed roll may precede the character's step counter.
+            st.RemainingSteps = steps;
+            if (steps > 0) st.LastUpdatedReal = nowReal;
+        }
+
+        // The player at this screen, or 0 for somebody who only watches.
+        private static long SelfId()
+        {
+            var logic = SimpleSingletonProvider<GameLogicManager>.inst;
+            if (logic?.replay?.Session?.IsReplay == true || logic?.watch?.PlayerIsWatcher() == true) return 0L;
+            return logic?.battle?.GetSelfPlayerData()?.player?.Id ?? 0L;
+        }
+
+        private static MonsterRouteHint BuildHint(TargetPredictionInput input, MonsterTargetPreview preview,
+            List<BattlePlayerData> players, bool knownSteps)
+        {
+            if (!preview.IsValid) return default;
+            bool distant = preview.Candidates.Count == 0;
+            var targets = distant ? preview.SteeringCandidates : preview.Candidates;
+            if (targets.Count == 0)
+                return preview.HasRandomNoFrontFork
+                    ? new MonsterRouteHint(MonsterRouteKind.Random, -1)
+                    : default;
+
+            bool uncertain = distant ? preview.SteeringUncertain : preview.HasUncertainTarget;
+            bool mayChallenge = !distant && knownSteps;
+            int distance = preview.DifferentDistances ? -1 : targets[0].Distance;
+            targets.Sort((a, b) => PlayerSlot(players, a.TargetPlayerId).CompareTo(PlayerSlot(players, b.TargetPlayerId)));
+            long self = SelfId();
+            var portraits = new MonsterRoutePortrait[targets.Count];
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var target = targets[i];
+                if (distance != target.Distance) distance = -1;
+                bool crime = false;
+                if (input.MonsterHeroId == 1067 || input.MonsterHeroId == 1068)
+                {
+                    foreach (var cp in input.Players)
+                        if (cp.PlayerId == target.TargetPlayerId) { crime = cp.CrimeNum > 0 || cp.IsProblemStudent; break; }
+                }
+                bool fights = MonsterTargetPreview.Challenges(input.MonsterHeroId, crime, input.WardenRevealed || input.Provoked);
+                mayChallenge &= fights;
+                bool mine = self != 0L && target.TargetPlayerId == self;
+                string avatar = null, name = mine ? null : "";
+                foreach (var player in players)
+                {
+                    if (player?.player == null || player.player.Id != target.TargetPlayerId) continue;
+                    try { avatar = player.GetCharacterHeadUrl(); } catch { /* Retry next refresh without showing a stale portrait. */ }
+                    if (!mine) name = ShortName(player, 12);
+                    break;
+                }
+                // Red is a warning. There is nothing to warn of if it never attacks, not this
+                // player, not again in this turn, or cannot get there with this move.
+                bool threat = mine && !preview.AlreadyAttacked && !MonsterTargetPreview.LeavesAlone(input.MonsterHeroId, input.Provoked) &&
+                    !distant && (fights || input.MonsterHeroId != 1067 && input.MonsterHeroId != 1068);
+                portraits[i] = new MonsterRoutePortrait(target.TargetNodeId, avatar, threat, name);
+            }
+            var kind = uncertain ? MonsterRouteKind.Candidates
+                : preview.AlreadyAttacked ? MonsterRouteKind.AfterBattle
+                : distant ? MonsterRouteKind.Approach
+                : MonsterTargetPreview.PassesPlayers(input.MonsterHeroId) ? MonsterRouteKind.PassBy
+                : !mayChallenge ? MonsterRouteKind.Approach
+                : targets.Count > 1 ? MonsterRouteKind.Together : MonsterRouteKind.Reachable;
+            return new MonsterRouteHint(kind, distance, portraits);
         }
 
         private void Refresh()
@@ -586,7 +721,7 @@ namespace XingShuRuntime.Targeting
             if (!ReferenceEquals(_room, room)) { ClearSession(); _room = room; }
             if (!_enabled && !_rollMoveEnabled)
             {
-                ClearRows();
+                _rows.Clear();
                 ClearStepMarkers();
                 _status = "怪物行动可视已关闭";
                 _actionStatus = "投点与移动可视已关闭";
@@ -611,7 +746,7 @@ namespace XingShuRuntime.Targeting
             var snapshot = MonsterTargetContext.ExtractInput();
             var enrichedPlayers = EnrichLivePlayers(snapshot.Players, data);
             snapshot.Players = enrichedPlayers;
-            _seen.Clear();
+            _rows.Clear();
             _details.Clear();
             _actionLines.Clear();
             var desiredMarkers = new List<KeyValuePair<MonsterPathMarker, Vector3>>();
@@ -629,6 +764,8 @@ namespace XingShuRuntime.Targeting
                 var input = snapshot;
                 input.MonsterId = monster.player.Id;
                 input.MonsterHeroId = monster.player.Hero.HeroId;
+                input.WardenRevealed = input.MonsterHeroId == 1067 && MonsterCooldownRuntime.IsWardenRevealed(monster);
+                input.Provoked = IsProvoked(monster);
                 input.BossTargetPlayerId = monster.player.Hero.BossTargetId;
                 input.CurrentNode = monster.CharacterInst?.standLand != null ? monster.CharacterInst.standLand.Id : monster.player.NodeId;
                 input.MonsterNodeKnown = input.CurrentNode >= 0;
@@ -660,57 +797,61 @@ namespace XingShuRuntime.Targeting
                     _actionLines.Add(actSb.ToString());
                 }
 
+                int remaining = hasAction ? actionState.RemainingSteps : -1;
+                bool rests = remaining < 0 && Rests(monster, data);
+                int budget = rests ? 0 : MonsterTargetPreview.Budget(input.MonsterHeroId, remaining, input.Provoked);
                 string directionSource;
-                var steps = MonsterTargetContext.ExtractForwardSteps(monster, input.GraphEdges, out directionSource);
-                var preview = MonsterTargetPreview.Calculate(input, steps);
-                string aiBadge = !string.IsNullOrEmpty(preview.SpecialAiTag) ? ("[" + preview.SpecialAiTag + "]") : "";
+                List<int> steps;
+                var movement = hasAction ? actionState.Movement : null;
+                if (movement != null && movement.Active && budget > 0)
+                {
+                    input.MoveSegment = movement.Path;
+                    input.MoveCursor = movement.Next;
+                    steps = new List<int> { movement.Path[movement.Next] };
+                    directionSource = "本次移动的剩余路径";
+                }
+                else
+                {
+                    steps = MonsterTargetContext.ExtractForwardSteps(monster, input.GraphEdges, out directionSource);
+                    List<int> around;
+                    if (steps == null && MonsterTargetMath.TurnsFreely(input) && input.GraphEdges != null &&
+                        input.GraphEdges.TryGetValue(input.CurrentNode, out around) && around != null)
+                    {
+                        steps = new List<int>(around);
+                        directionSource = "可以自由选择移动方向";
+                    }
+                }
+
+                var preview = MonsterTargetPreview.Calculate(input, steps, budget);
+                var hint = BuildHint(input, preview, data, remaining >= 0);
+                string scope = remaining >= 0 ? "剩余 " + remaining + " 步" : "投骰前推演 " + budget + " 格";
                 string compact;
                 string reason;
-                if (!preview.IsValid)
+                if (budget <= 0)
+                {
+                    compact = input.MonsterHeroId == 1059 ? "宝藏桶不会移动" : rests ? "尚未开始行动" : "本轮没有剩余步数";
+                    reason = "";
+                }
+                else if (!preview.IsValid)
                 {
                     compact = steps == null ? "索敌：等待箭头同步" : "索敌：等待路径数据";
                     reason = steps == null ? directionSource + "，暂不推测目标。" : "地图连接或玩家位置尚未同步完整，暂不推测目标。";
                 }
-                else if (preview.AlreadyAttacked && preview.Candidates.Count == 0 && !preview.SteeringTargetBeyondBudget.HasValue)
+                else if (preview.Candidates.Count == 0 && preview.SteeringCandidates.Count == 0)
                 {
-                    compact = preview.ResumedOnForkAfterBattle
-                        ? "本回合已战 · 红>黄>绿默认出口"
-                        : "本回合已战 · 沿当前路线前进";
-                    reason = preview.ResumedOnForkAfterBattle
-                        ? "实测规律：在分叉格触发战斗后继续移动，固定按红＞黄＞绿默认出口起步。"
-                        : "本回合已触发过主动战斗；前方10格内无其他可达目标。";
-                }
-                else if (preview.Candidates.Count == 0)
-                {
-                    if (preview.SteeringTargetBeyondBudget.HasValue)
-                    {
-                        var steer = preview.SteeringTargetBeyondBudget.Value;
-                        string steerTag = PlayerTag(data, steer.TargetPlayerId, true);
-                        compact = (preview.AlreadyAttacked ? "已战趋向" : "分叉趋向") + aiBadge + " → " + steerTag + " · " + steer.Distance + "格(超10)";
-                        reason = "10格骰程内暂不可达，但经过前方分叉口时怪物仍会朝最近前方目标 " + steerTag + " 转向。";
-                    }
-                    else if (preview.HasRandomNoFrontFork)
-                    {
-                        compact = "10格无目标 · 岔路随机(全员在身后)";
-                        reason = "前方无可见目标（最短路全经来路），实测官服在移动中进入该分叉口会随机选路。";
-                    }
-                    else
-                    {
-                        compact = "10格推演：无目标 · 沿原路线";
-                        reason = "沿怪物当前朝向推演10格，未遇可攻击玩家（隐匿/免战/住院目标已自动过滤）。";
-                    }
+                    compact = scope + (preview.HasRandomNoFrontFork ? " · 岔路随机" : " · 未遇目标");
+                    reason = preview.ResumedOnForkAfterBattle ? "战后从当前路口按红、黄、绿顺序选择出口。"
+                        : preview.HasRandomNoFrontFork ? "前方没有可见目标，途中可能随机选择分支。"
+                        : "沿当前朝向推演，在范围内未遇符合条件的玩家。";
                 }
                 else
                 {
-                    bool uncertain = preview.HasUncertainTarget;
-                    string prefix;
-                    if (preview.AlreadyAttacked) prefix = uncertain ? "已战移向候选" : "已战移向";
-                    else if (preview.HasSameTargetMultiExitTie && preview.HasSingleTargetGroup) prefix = "同距双路";
-                    else prefix = uncertain ? "10格候选" : "10格推演";
-
-                    var text = new StringBuilder(prefix).Append(aiBadge).Append(" → ");
+                    bool distant = preview.Candidates.Count == 0;
+                    var targets = distant ? preview.SteeringCandidates : preview.Candidates;
+                    string kind = hint.CanChallenge ? "预计挑战" : hint.Label;
+                    var text = new StringBuilder(scope).Append(" · ").Append(kind).Append(" → ");
                     var groups = new Dictionary<int, List<MonsterTargetPrediction>>();
-                    foreach (var candidate in preview.Candidates)
+                    foreach (var candidate in targets)
                     {
                         List<MonsterTargetPrediction> group;
                         if (!groups.TryGetValue(candidate.TargetNodeId, out group)) groups[candidate.TargetNodeId] = group = new List<MonsterTargetPrediction>();
@@ -719,40 +860,28 @@ namespace XingShuRuntime.Targeting
                     bool first = true;
                     foreach (var group in groups.Values)
                     {
-                        group.Sort((a, b) => PlayerSlot(data, a.TargetPlayerId).CompareTo(PlayerSlot(data, b.TargetPlayerId)));
-                        if (!first) text.Append(" / "); first = false;
+                        if (!first) text.Append(" / ");
+                        first = false;
                         for (int i = 0; i < group.Count; i++)
                         {
                             if (i > 0) text.Append(" + ");
-                            text.Append(PlayerTag(data, group[i].TargetPlayerId, preview.Candidates.Count == 1));
+                            text.Append(PlayerTag(data, group[i].TargetPlayerId, targets.Count == 1));
                         }
-                        if (group.Count > 1) text.Append("（同格全体）");
+                        if (group.Count > 1) text.Append("（同格）");
                     }
-                    if (preview.TargetTileCount == 1 && !preview.AmbiguousFirstStep)
-                        text.Append(" · ").Append(preview.Candidates[0].Distance).Append("格");
+                    if (hint.Distance > 0) text.Append(" · ").Append(hint.Distance).Append("格");
                     compact = text.ToString();
-
-                    if (preview.AlreadyAttacked)
-                    {
-                        reason = preview.ResumedOnForkAfterBattle
-                            ? "本格战后起步固定走红＞黄＞绿默认出口，随后移动途中仍会朝前方最近玩家趋近。"
-                            : "实测规律：在非分叉格战后若仍有剩余步数，经过后续分叉口时怪物仍会朝前方最近玩家转向（本回合通常不再重复发起攻击）。";
-                    }
-                    else if (uncertain)
-                    {
-                        reason = preview.HasRandomNoFrontFork
-                            ? "前方无可见目标（全员在身后），分叉口随机走向不同分支，保留全部可能目标。"
-                            : "存在未决分叉或同目标双路等距随机，保留全部可能目标。";
-                    }
-                    else
-                    {
-                        reason = "全量实测规则：回合初站在分叉口按红＞黄＞绿起步；途中分叉过滤身后玩家，优先最近前方玩家，同距按 1~4 号位顺位决胜。最大骰10格，实际骰点可能不足。";
-                    }
+                    reason = distant ? "目标在本次移动范围之外，仅表示它在岔路口的走向。"
+                        : preview.AlreadyAttacked ? "本轮已主动战斗，后续移动通常不会再次发起挑战。"
+                        : input.MonsterHeroId == 1008 ? "狂躁红灵固定移动 3 格，经过角色时自爆。"
+                        : input.MonsterHeroId == 1040 ? "糖果皮纳塔固定移动 4 格，经过角色时造成伤害。"
+                        : MonsterTargetPreview.PassesPlayers(input.MonsterHeroId) ? "经过角色时夺取星币，不主动挑战。"
+                        : hint.CanChallenge ? "按剩余步数可到达目标格，实际行动以游戏为准。"
+                        : "按当前方向推演，实际行动以游戏为准。";
                     if (preview.HasSameTargetMultiExitTie && preview.HasSingleTargetGroup)
-                        reason += " 该目标存在两条等距前向支路（官服 50/50 随机选路，但最终目标一致）。";
-                    if (preview.AmbiguousFirstStep && preview.HasSingleTargetGroup)
-                        reason += " 多个箭头出口均指向同一目标格；目标组相同，具体路线及步数仍待确认。";
-                    if (preview.SomeRoutesHaveNoTarget) reason += " 部分随机支路 10 格内无可达目标。";
+                        reason += " 等距岔路指向同一目标格。";
+                    if (preview.DifferentDistances) reason += " 不同路线的距离不同。";
+                    if (preview.SomeRoutesHaveNoTarget) reason += " 部分路线可能遇不到目标。";
                 }
 
                 var detail = new StringBuilder();
@@ -800,49 +929,37 @@ namespace XingShuRuntime.Targeting
                 }
                 _details.Add(detail.ToString());
 
-                // Targeting & dice/path head pill on map (never added inside FightWindow).
-                if (!combat && (_enabled || (_rollMoveEnabled && (!string.IsNullOrEmpty(rollText) || !string.IsNullOrEmpty(pathText)))))
-                {
-                    var label = monster.CharacterInst?.window?.Com_AttrInfo?.txt_Name;
-                    if (label != null && !label.isDisposed && label.parent != null)
-                    {
-                        string pillText = _enabled ? compact : "";
-                        if (_rollMoveEnabled && (!string.IsNullOrEmpty(rollText) || !string.IsNullOrEmpty(pathText)))
-                        {
-                            string actLine = string.IsNullOrEmpty(pathText)
-                                ? rollText
-                                : (string.IsNullOrEmpty(rollText) ? pathText : (rollText + " · " + pathText));
-                            pillText = string.IsNullOrEmpty(pillText) ? actLine : (pillText + "\n" + actLine);
-                        }
-                        Show(label, pillText, preview.HasSingleTargetGroup);
-                    }
-                }
+                // Only a live move needs a second row. The complete sequence
+                // of tile IDs stays in the round log even after the move ends.
+                if (combat) continue;
+                bool liveMove = _rollMoveEnabled && hasAction && (remaining > 0 ||
+                    (movement != null && movement.Active) || nowReal - actionState.LastUpdatedReal <= 2.5);
+                string action = liveMove ? rollText : "";
+                if (liveMove && string.IsNullOrEmpty(action) && !string.IsNullOrEmpty(pathText))
+                    action = MonsterActionPolicy.FormatPathChoiceSummary(actionState.ChosenPath, actionState.PursuitNodeId, 2);
+                if (!_enabled) hint = default;
+                if (hint.Visible || !string.IsNullOrEmpty(action))
+                    _rows[input.MonsterId] = (action, hint,
+                        liveMove && remaining != 0 ? new MonsterWalk(actionState.DiceVals, actionState.MovePoint, remaining) : default, reason);
 
-                // Numbered map step markers while monster is actively rolling/moving or briefly post-move.
-                if (!combat && _rollMoveEnabled && _pathMarkersEnabled && hasAction && nodeDict != null && actionState.ChosenPath.Count > 0)
+                if (liveMove && _pathMarkersEnabled && !MonsterHeadBadgeHost.HintsCollapsed &&
+                    nodeDict != null && movement != null && movement.Active)
                 {
-                    bool activeTurn = actionState.RemainingSteps > 0
-                        || currentTurnPlayer == input.MonsterId
-                        || (nowReal - actionState.LastUpdatedReal) <= 2.5;
-                    if (activeTurn)
+                    var markers = MonsterActionPolicy.BuildRemainingMarkers(movement.Path, movement.Next, actionState.PursuitNodeId);
+                    for (int m = 0; m < markers.Count; m++)
                     {
-                        var markers = MonsterActionPolicy.BuildStepMarkers(actionState.ChosenPath, input.CurrentNode, actionState.PursuitNodeId);
-                        for (int m = 0; m < markers.Count; m++)
-                        {
-                            UnitLand land;
-                            if (nodeDict.TryGetValue(markers[m].NodeId, out land) && land != null)
-                            {
-                                desiredMarkers.Add(new KeyValuePair<MonsterPathMarker, Vector3>(markers[m], land.transform.position + Vector3.up * 0.55f));
-                            }
-                        }
+                        UnitLand land;
+                        MonsterPathMarker marker = markers[m];
+                        marker.IsDestination &= actionState.LastPart;
+                        if (nodeDict.TryGetValue(marker.NodeId, out land) && land != null)
+                            desiredMarkers.Add(new KeyValuePair<MonsterPathMarker, Vector3>(marker, land.transform.position + Vector3.up * 0.55f));
                     }
                 }
             }
 
-            PruneRows();
             SyncStepMarkers(desiredMarkers);
             _status = !_enabled ? "索敌显示已关闭"
-                : (_details.Count == 0 ? "当前没有可推演的怪物" : "沿箭头前进 · 最大10格（含先行1格）；已联动投点与选路可视化。");
+                : (_details.Count == 0 ? "当前没有可推演的怪物" : "投骰前按移动范围推演，投骰后按剩余步数和已选路线更新。");
             _actionStatus = !_rollMoveEnabled ? "投点与移动路径可视已关闭"
                 : (_actionLines.Count == 0 ? $"第 {room.Round} 轮 · 等待怪物投点与移动行动" : $"第 {room.Round} 轮怪物行动记录：\n" + string.Join("\n", _actionLines.ToArray()));
             if (_selected >= _details.Count) _selected = 0;
@@ -856,94 +973,47 @@ namespace XingShuRuntime.Targeting
                 return;
             }
 
-            while (_stepMarkers.Count < desired.Count)
-            {
-                var bg = new GGraph { name = "XINGSHU_MonsterStepMarkerBg", touchable = false };
-                var txt = new GTextField
-                {
-                    name = "XINGSHU_MonsterStepMarkerTxt",
-                    touchable = false,
-                    singleLine = true,
-                    autoSize = AutoSizeType.Both,
-                    stroke = 1f,
-                    strokeColor = new Color(0.08f, 0.08f, 0.12f, 0.9f),
-                };
-                int insertIdx = Math.Max(0, GRoot.inst.numChildren);
-                GRoot.inst.AddChildAt(bg, insertIdx);
-                GRoot.inst.AddChildAt(txt, insertIdx + 1);
-                _stepMarkers.Add(new StepMarkerVisual { Back = bg, Text = txt });
-            }
-            for (int i = desired.Count; i < _stepMarkers.Count; i++)
-            {
-                _stepMarkers[i].Back.visible = false;
-                _stepMarkers[i].Text.visible = false;
-            }
+            while (_stepMarkers.Count < desired.Count) _stepMarkers.Add(new MonsterStepNote());
+            // Placement runs every frame and may re-show hidden controls.
+            ClearStepMarkers(desired.Count);
 
             for (int i = 0; i < desired.Count; i++)
             {
-                var item = desired[i];
-                var vis = _stepMarkers[i];
-                vis.WorldPos = item.Value;
-                string labelText = item.Key.IsPursuitTarget
-                    ? $"{item.Key.StepIndex} 追"
-                    : (item.Key.IsDestination ? $"{item.Key.StepIndex} 终" : item.Key.StepIndex.ToString());
-                var tf = vis.Text.textFormat;
-                tf.size = XingShuMobileUIHelper.IsMobile ? 22 : 18;
-                tf.bold = true;
-                tf.color = Color.white;
-                vis.Text.textFormat = tf;
-                vis.Text.text = labelText;
-
-                float w = Mathf.Max(26f, vis.Text.width + 12f);
-                float h = Mathf.Max(22f, vis.Text.height + 6f);
-                Color fill = item.Key.IsPursuitTarget
-                    ? new Color(0.88f, 0.24f, 0.42f, 0.92f)
-                    : (item.Key.IsDestination ? new Color(0.95f, 0.62f, 0.14f, 0.92f) : new Color(0.16f, 0.56f, 0.92f, 0.88f));
-                vis.Back.DrawRoundRect(w, h, fill, new[] { 8f, 8f, 8f, 8f });
+                MonsterPathMarker marker = desired[i].Key;
+                _stepMarkers[i].Tile = desired[i].Value;
+                _stepMarkers[i].Tell(marker.StepIndex, marker.IsPursuitTarget ? BadgeNoteKind.Pursuit
+                    : marker.IsDestination ? BadgeNoteKind.Last : BadgeNoteKind.Step);
             }
             PlaceAllStepMarkers();
         }
 
         private void PlaceAllStepMarkers()
         {
-            if (_stepMarkers.Count == 0 || GRoot.inst == null) return;
-            Camera cam = Camera.main;
+            if (_stepMarkers.Count == 0) return;
+            if (MonsterHeadBadgeHost.HintsCollapsed)
+            {
+                ClearStepMarkers();
+                return;
+            }
+            if (GRoot.inst == null) return;
+            Camera cam = MonsterHeadBadgeHost.BadgesCovered() ? null : Camera.main;
+            // They appear one after the other, along the way.
+            int drawn = 0;
             for (int i = 0; i < _stepMarkers.Count; i++)
             {
-                var vis = _stepMarkers[i];
-                if (vis.Back == null || vis.Back.isDisposed || vis.Text == null || vis.Text.isDisposed) continue;
-                if (cam == null)
-                {
-                    vis.Back.visible = false;
-                    vis.Text.visible = false;
-                    continue;
-                }
-                Vector3 scr = cam.WorldToScreenPoint(vis.WorldPos);
-                if (scr.z <= 0.1f)
-                {
-                    vis.Back.visible = false;
-                    vis.Text.visible = false;
-                    continue;
-                }
-                Vector2 local = GRoot.inst.GlobalToLocal(new Vector2(scr.x, Screen.height - scr.y));
-                float bx = local.x - vis.Back.width * 0.5f;
-                float by = local.y - vis.Back.height * 0.5f;
-                vis.Back.SetXY(bx, by);
-                vis.Text.SetXY(bx + (vis.Back.width - vis.Text.width) * 0.5f, by + (vis.Back.height - vis.Text.height) * 0.5f);
-                vis.Back.visible = true;
-                vis.Text.visible = true;
+                if (cam != null && drawn < NotesPerFrame && _stepMarkers[i].Draw()) drawn++;
+                _stepMarkers[i].Place(cam);
             }
         }
 
-        private void ClearStepMarkers()
+        private void ClearStepMarkers(int keep = 0)
         {
-            for (int i = 0; i < _stepMarkers.Count; i++)
+            for (int i = _stepMarkers.Count - 1; i >= keep; i--)
             {
                 var vis = _stepMarkers[i];
-                if (vis.Text != null && !vis.Text.isDisposed) vis.Text.Dispose();
-                if (vis.Back != null && !vis.Back.isDisposed) vis.Back.Dispose();
+                _stepMarkers.RemoveAt(i);
+                vis.Dispose();
             }
-            _stepMarkers.Clear();
         }
 
         private static string PlayerTag(List<BattlePlayerData> players, long id, bool includeName)
@@ -953,10 +1023,16 @@ namespace XingShuRuntime.Targeting
                 {
                     string slot = "P" + (player.player.Slot + 1);
                     if (!includeName) return slot;
-                    string name = player.player.GetNick().Replace('[', '［').Replace(']', '］').Replace('\n', ' ');
-                    return slot + " " + (name.Length > 8 ? name.Substring(0, 8) + "…" : name);
+                    return slot + " " + ShortName(player, 8);
                 }
             return "未知玩家";
+        }
+
+        // Brackets would be taken for markup.
+        private static string ShortName(BattlePlayerData player, int length)
+        {
+            string name = (player.player.GetNick() ?? "").Replace('[', '［').Replace(']', '］').Replace('\n', ' ');
+            return name.Length > length ? name.Substring(0, length) + "…" : name;
         }
 
         private static int PlayerSlot(List<BattlePlayerData> players, long id)
@@ -967,45 +1043,13 @@ namespace XingShuRuntime.Targeting
             return int.MaxValue;
         }
 
-        private void Show(GTextField anchor, string text, bool single)
+        private void ProvideRoute(BattlePlayerData monster, ref MonsterBadgeModel badge)
         {
-            _seen.Add(anchor);
-            Row row;
-            if (!_rows.TryGetValue(anchor, out row) || row.Text.isDisposed || row.Text.parent != anchor.parent)
-            {
-                if (row != null) Dispose(row);
-                row = new Row { Anchor = anchor };
-                row.Back = new GGraph { name = "XINGSHU_MonsterTargetBack", touchable = false };
-                anchor.parent.AddChild(row.Back);
-                row.Text = new GTextField
-                {
-                    name = "XINGSHU_MonsterTarget", touchable = false, singleLine = false,
-                    autoSize = AutoSizeType.Both, stroke = 0f
-                };
-                anchor.parent.AddChild(row.Text);
-                _rows[anchor] = row;
-            }
-            var format = row.Text.textFormat;
-            format.font = anchor.textFormat.font;
-            format.size = Mathf.Clamp(Mathf.RoundToInt(anchor.textFormat.size * 0.88f), 20, 28);
-            format.color = single ? new Color(1f, 0.93f, 0.72f, 1f) : new Color(1f, 0.80f, 0.90f, 1f);
-            row.Text.textFormat = format;
-            if (row.Text.text != text) row.Text.text = text;
-            float width = row.Text.width + 14f, height = row.Text.height + 6f;
-            if (!Mathf.Approximately(row.Back.width, width) || !Mathf.Approximately(row.Back.height, height))
-                row.Back.DrawRoundRect(width, height, new Color(0.055f, 0.065f, 0.09f, 0.84f), new[] { 6f, 6f, 6f, 6f });
-            Place(row);
-        }
-
-        private static void Place(Row row)
-        {
-            if (row.Anchor.isDisposed || row.Text.isDisposed || row.Back.isDisposed || row.Anchor.parent == null) return;
-            var kill = row.Anchor.parent.GetChild("XINGSHU_MonsterStatusBack");
-            float bottom = kill != null && kill.visible ? kill.y : row.Anchor.y;
-            row.Back.SetXY(row.Anchor.x - 2f, bottom - row.Back.height - 4f);
-            row.Text.SetXY(row.Back.x + 7f, row.Back.y + 3f);
-            row.Text.visible = row.Back.visible = row.Anchor.visible;
-            row.Text.alpha = row.Back.alpha = row.Anchor.alpha;
+            if (!_rows.TryGetValue(monster.player.Id, out var row)) return;
+            if (_rollMoveEnabled) badge.Route = row.Action;
+            if (_rollMoveEnabled) badge.Walk = row.Walk;
+            if (_enabled) badge.Hint = row.Hint;
+            badge.Outlook = row.Outlook;
         }
 
         private string CurrentSummary()
@@ -1020,39 +1064,27 @@ namespace XingShuRuntime.Targeting
             return _actionStatus ?? "等待怪物投点与移动行动";
         }
 
-        private void PruneRows()
-        {
-            _remove.Clear();
-            foreach (var pair in _rows) if (!_seen.Contains(pair.Key) || pair.Key.isDisposed) _remove.Add(pair.Key);
-            foreach (var anchor in _remove) { Dispose(_rows[anchor]); _rows.Remove(anchor); }
-        }
-
-        private static void Dispose(Row row)
-        {
-            if (row.Text != null && !row.Text.isDisposed) row.Text.Dispose();
-            if (row.Back != null && !row.Back.isDisposed) row.Back.Dispose();
-        }
-
-        private void ClearRows()
-        {
-            foreach (var row in _rows.Values) Dispose(row);
-            _rows.Clear();
-            _seen.Clear();
-            _remove.Clear();
-        }
-
         private void ClearSession()
         {
-            ClearRows();
+            _rows.Clear();
             ClearStepMarkers();
             _details.Clear();
             _actionLines.Clear();
             _actionStates.Clear();
             _selected = 0;
             _attack.Clear();
+            _noAlarm = false;
         }
 
         private void OnDisable() { ClearSession(); RestoreActionRpcHooks(); _arrowBoost.RestoreAll(); }
-        private void OnDestroy() { ClearSession(); RestoreActionRpcHooks(); _arrowBoost.RestoreAll(); if (_instance == this) _instance = null; }
+        private void OnDestroy()
+        {
+            ClearSession();
+            RestoreActionRpcHooks();
+            _arrowBoost.RestoreAll();
+            if (_instance != this) return;
+            MonsterHeadBadgeHost.UnregisterProvider(RouteProvider);
+            _instance = null;
+        }
     }
 }

@@ -4,6 +4,7 @@ using FairyGUI;
 using Tools;
 using UI;
 using UnityEngine;
+using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.Social
 {
@@ -31,6 +32,7 @@ namespace XingShuRuntime.Social
                 _atlas = atlas;
                 _blue = new NTexture(atlas, new Rect(475, 530, 150, 150), false);
                 _color = new NTexture(atlas, new Rect(475, 371, 150, 150), false);
+                PlayerPanelArt.Arrive();
             }, null).Forget();
             return null;
         }

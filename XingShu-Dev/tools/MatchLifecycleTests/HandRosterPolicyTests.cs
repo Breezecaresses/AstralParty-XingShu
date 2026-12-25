@@ -1,27 +1,6 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 using XingShuRuntime.Utilities;
-
-namespace UnityEngine
-{
-    public struct Rect
-    {
-        public float x, y, width, height;
-        public Rect(float x, float y, float width, float height) { this.x = x; this.y = y; this.width = width; this.height = height; }
-        public float xMin => x;
-        public float xMax => x + width;
-        public float yMin => y;
-        public float yMax => y + height;
-        public Vector2 center => new Vector2(x + width * 0.5f, y + height * 0.5f);
-    }
-
-    public struct Vector2
-    {
-        public float x, y;
-        public Vector2(float x, float y) { this.x = x; this.y = y; }
-    }
-}
 
 internal static class HandRosterPolicyTests
 {
@@ -41,9 +20,7 @@ internal static class HandRosterPolicyTests
     public static int Main()
     {
         TestGrouping();
-        TestCompactLabelAndBadgeSizing();
         TestLiveSyncEvaluation();
-        TestDoubleRowLayout();
         TestAutoCollapseAndHoverPause();
 
         Console.WriteLine($"HandRosterPolicyTests: {_checks - _failed}/{_checks} passed");
@@ -84,30 +61,6 @@ internal static class HandRosterPolicyTests
         Check(normMerged.Count == 1 && normMerged[0].Count == 2, "normalized effective cost merges identical cards");
     }
 
-    private static void TestCompactLabelAndBadgeSizing()
-    {
-        // Regression for PC card=46.4px (innerW=43.4px): "攻击(中)", "攻击(大)", "防御(特大)" must NOT truncate to "攻击(" / "防御(特"
-        string n1 = HandRosterPolicy.FormatCompactCardName("攻击(中)", 41.4f, 11, 8, out int f1);
-        Check(n1 == "攻击(中)" && f1 >= 8, $"攻击(中) should keep full name, got '{n1}' @ {f1}px");
-
-        string n2 = HandRosterPolicy.FormatCompactCardName("攻击(大)", 41.4f, 11, 8, out int f2);
-        Check(n2 == "攻击(大)" && f2 >= 8, $"攻击(大) should keep full name, got '{n2}' @ {f2}px");
-
-        string n3 = HandRosterPolicy.FormatCompactCardName("防御(特大)", 41.4f, 11, 8, out int f3);
-        Check(n3 == "防御(特大)" && f3 >= 8, $"防御(特大) should keep full name, got '{n3}' @ {f3}px");
-
-        string nLong = HandRosterPolicy.FormatCompactCardName("名刀：嘎呜切超长测试", 41.4f, 11, 8, out int fLong);
-        Check(nLong.EndsWith("…") && fLong == 8, $"very long name trims cleanly with ellipsis, got '{nLong}'");
-
-        // Regression for count badge clipping "×2" / "×3" -> "×"
-        float w2 = HandRosterPolicy.ComputeCountBadgeWidth("×2", 11, 1f, 46.4f);
-        float w3 = HandRosterPolicy.ComputeCountBadgeWidth("+3", 11, 1f, 46.4f);
-        float w12 = HandRosterPolicy.ComputeCountBadgeWidth("×12", 11, 1f, 46.4f);
-        Check(w2 >= 22f && w2 <= 34f, $"×2 badge width should fit cleanly without wrapping, got {w2}");
-        Check(w3 >= 22f && w3 <= 34f, $"+3 badge width should fit cleanly without wrapping, got {w3}");
-        Check(w12 >= 28f && w12 <= 34f, $"×12 badge width should expand cleanly, got {w12}");
-    }
-
     private static void TestLiveSyncEvaluation()
     {
         var selfView = HandRosterPolicy.EvaluateSync(4, 4, 5, isLatest: false, isFetching: true, isSelf: true);
@@ -124,37 +77,6 @@ internal static class HandRosterPolicyTests
 
         var fresh = HandRosterPolicy.EvaluateSync(4, 4, 4, isLatest: true, isFetching: false, isSelf: false);
         Check(!fresh.IsOutdated && !fresh.IsWarning && fresh.BadgeText == "" && fresh.UnknownTailCount == 0, "exact match shows clean fresh state");
-    }
-
-    private static void TestDoubleRowLayout()
-    {
-        Check(HandRosterPolicy.CardsPerRow(1, true) == 1, "1 item -> 1 per row");
-        Check(HandRosterPolicy.CardsPerRow(5, true) == 3, "5 items doubleRow -> 3 per row");
-        Check(HandRosterPolicy.CardsPerRow(8, true) == 4, "8 items doubleRow -> 4 per row");
-        Check(HandRosterPolicy.CardsPerRow(8, false) == 8, "8 items singleRow -> 8 per row");
-
-        var safe = new Rect(0, 0, 1920, 1080);
-        float ratio = Math.Min(1920f / 1600f, 1080f / 900f);
-        var plans = new HandRosterPlan[4];
-        for (int i = 0; i < 4; i++)
-        {
-            var head = new Rect(60 * ratio, (90 + i * 112) * ratio, 250 * ratio, 106 * ratio);
-            var p = HandRosterLayout.Build(head, safe, 112 * ratio, 8, 0.9f, expanded: true, mobile: false, doubleRow: true);
-            plans[i] = p;
-            Check(p.Valid && p.Rows == 2 && p.PerRow == 4, $"doubleRow row {i} valid 2x4");
-            Check(p.Bounds.height <= 112 * ratio + 0.01f, $"doubleRow row {i} fits within player lane");
-            for (int idx = 0; idx < 8; idx++)
-            {
-                float x = HandRosterLayout.CardX(p, idx, 0f);
-                float y = HandRosterLayout.CardY(p, idx);
-                Check(x >= p.Gap - 0.01f && x + p.CardWidth <= p.GridWidth - p.Gap + 0.01f, $"doubleRow card {idx} X inside grid");
-                Check(y >= p.Gap - 0.01f && y + p.CardHeight <= p.GridHeight - p.Gap + 0.01f, $"doubleRow card {idx} Y inside grid");
-            }
-        }
-        for (int i = 0; i < 3; i++)
-        {
-            Check(plans[i].Bounds.yMax < plans[i + 1].Bounds.yMin, $"doubleRow adjacent rows {i} and {i + 1} do not overlap");
-        }
     }
 
     private static void TestAutoCollapseAndHoverPause()

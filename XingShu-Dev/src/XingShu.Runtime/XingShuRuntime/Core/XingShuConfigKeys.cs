@@ -130,28 +130,11 @@ internal static class XingShuConfigKeys
 
 	internal const string HandRosterEnabled = "XINGSHU_HAND_ROSTER_ENABLED";
 
-	internal const string HandRosterScale = "XINGSHU_HAND_ROSTER_SCALE";
-
-	internal const string HandRosterCompactDefaultApplied = "XINGSHU_HAND_ROSTER_COMPACT_DEFAULT_APPLIED";
-
-	internal const string HandRosterToggleOffsetX = "XINGSHU_HAND_ROSTER_TOGGLE_OFFSET_X";
-	internal const float HandRosterToggleOffsetXDefault = 20f;
-	internal const string HandRosterToggleOffsetY = "XINGSHU_HAND_ROSTER_TOGGLE_OFFSET_Y";
-	internal const float HandRosterToggleOffsetYDefault = -25f;
-	internal const string HandRosterGridOffsetX = "XINGSHU_HAND_ROSTER_GRID_OFFSET_X";
-	internal const float HandRosterGridOffsetXDefault = 15f;
-	internal const string HandRosterGridOffsetY = "XINGSHU_HAND_ROSTER_GRID_OFFSET_Y";
-	internal const float HandRosterGridOffsetYDefault = -25f;
-	internal const float HandRosterOffsetMinX = -80f;
-	internal const float HandRosterToggleOffsetMaxX = 280f;
-	internal const float HandRosterGridOffsetMinX = -120f;
-	internal const float HandRosterGridOffsetMaxX = 320f;
-	internal const float HandRosterOffsetMinY = -80f;
-	internal const float HandRosterOffsetMaxY = 80f;
 	internal const string HandRosterMergeSameCards = "XINGSHU_HAND_ROSTER_MERGE_SAME";
 	internal const bool HandRosterMergeSameCardsDefault = true;
-	internal const string HandRosterDoubleRow = "XINGSHU_HAND_ROSTER_DOUBLE_ROW";
-	internal const bool HandRosterDoubleRowDefault = false;
+	// 大小和位置见 PlayerPanelPrefix。
+	internal const string HandRosterShowNames = "XINGSHU_HAND_ROSTER_SHOW_NAMES";
+	internal const bool HandRosterShowNamesDefault = true;
 	internal const string HandRosterAutoExpandOnEnter = "XINGSHU_HAND_ROSTER_AUTO_EXPAND";
 	internal const bool HandRosterAutoExpandOnEnterDefault = false;
 	internal const string HandRosterAutoCollapseSeconds = "XINGSHU_HAND_ROSTER_AUTO_COLLAPSE";
@@ -393,24 +376,10 @@ internal static class XingShuConfigKeys
 
 	internal const bool AutoPraiseDefaultDefault = true;
 
-	internal const string AutoPraiseScale = "XINGSHU_AUTO_PRAISE_SCALE";
+	// 点赞图标：false 为原版的点赞图标，true 为“祝”。大小和位置见 PlayerPanelPrefix。
+	internal const string AutoPraiseBless = "XINGSHU_AUTO_PRAISE_BLESS";
 
-#if XINGSHU_ANDROID_PREVIEW
-	internal const float AutoPraiseScaleDefault = 1.0f;
-#else
-	internal const float AutoPraiseScaleDefault = 2.0f;
-#endif
-
-	internal const float AutoPraiseScaleMin = 0.6f;
-
-	internal const float AutoPraiseScaleMax = 2.0f;
-
-	internal const string AutoPraiseOffsetX = "XINGSHU_AUTO_PRAISE_OFFSET_X";
-	internal const float AutoPraiseOffsetXDefault = 0f;
-	internal const string AutoPraiseOffsetY = "XINGSHU_AUTO_PRAISE_OFFSET_Y";
-	internal const float AutoPraiseOffsetYDefault = 73f;
-	internal const float AutoPraiseOffsetMin = -120f;
-	internal const float AutoPraiseOffsetMax = 120f;
+	internal const bool AutoPraiseBlessDefault = false;
 
 	// 结算战绩自动截图 (SettlementScreenshot)
 	internal const string AutoSettlementScreenshotEnabled = "XINGSHU_AUTO_SETTLEMENT_SCREENSHOT_ENABLED";
@@ -618,22 +587,16 @@ internal static class XingShuConfigKeys
 	internal const int EconomyPanelFontDeltaMin = -2;
 	internal const int EconomyPanelFontDeltaMax = 4;
 
-	// 角色状态显示 (PlayerCombatStatusHud：棋盘角色头顶与怪物推演同层锁死 + 左侧头像下方可调位置)
+	// 角色状态显示 (PlayerCombatStatusHud：棋盘角色头顶与怪物推演同层锁死 + 左侧玩家栏的信息条)
 	internal const string PlayerCombatHudEnabled = "XINGSHU_PLAYER_COMBAT_HUD";
 	internal const bool PlayerCombatHudEnabledDefault = true;
 	internal const string PlayerCombatHudShowHead = "XINGSHU_PLAYER_HUD_HEAD";
 	internal const bool PlayerCombatHudShowHeadDefault = true;
 	internal const string PlayerCombatHudShowAvatar = "XINGSHU_PLAYER_HUD_AVATAR";
 	internal const bool PlayerCombatHudShowAvatarDefault = true;
-	internal const string PlayerCombatHudOffsetX = "XINGSHU_PLAYER_AVATAR_OFF_X";
-	internal const float PlayerCombatHudOffsetXMin = -160f;
-	internal const float PlayerCombatHudOffsetXMax = 160f;
-	internal const float PlayerCombatHudOffsetXDefault = 0f;
-	internal const string PlayerCombatHudOffsetY = "XINGSHU_PLAYER_AVATAR_OFF_Y";
-	internal const float PlayerCombatHudOffsetYMin = -160f;
-	internal const float PlayerCombatHudOffsetYMax = 160f;
-	internal const float PlayerCombatHudOffsetYDefault = 2f;
-	internal const string PlayerCombatHudHeadOffsetY = "XINGSHU_PLAYER_HEAD_OFF_Y";
+	// V2: the plates used to hang on the bounds of the sprite. An offset that made up
+	// for that would now move them away from the hair.
+	internal const string PlayerCombatHudHeadOffsetY = "XINGSHU_PLAYER_HEAD_OFF_Y_V2";
 	internal const float PlayerCombatHudHeadOffsetYMin = -120f;
 	internal const float PlayerCombatHudHeadOffsetYMax = 120f;
 	internal const float PlayerCombatHudHeadOffsetYDefault = 0f;
@@ -641,8 +604,6 @@ internal static class XingShuConfigKeys
 	internal const float PlayerCombatHudScaleMin = 0.60f;
 	internal const float PlayerCombatHudScaleMax = 1.80f;
 	internal const float PlayerCombatHudScaleDefault = 1.0f;
-	internal const string PlayerCombatHudLocked = "XINGSHU_PLAYER_HUD_LOCKED";
-	internal const bool PlayerCombatHudLockedDefault = false;
 	internal const string PlayerCombatHudShowCd = "XINGSHU_PLAYER_HUD_CD";
 	internal const bool PlayerCombatHudShowCdDefault = true;
 	internal const string PlayerCombatHudShowHp = "XINGSHU_PLAYER_HUD_HP";
@@ -651,30 +612,22 @@ internal static class XingShuConfigKeys
 	internal const bool PlayerCombatHudShowAtkDefDefault = true;
 	internal const string PlayerCombatHudShowMove = "XINGSHU_PLAYER_HUD_MOVE";
 	internal const bool PlayerCombatHudShowMoveDefault = true;
+	internal const string PlayerCombatHudShowFigure = "XINGSHU_PLAYER_HUD_FIGURE";
+	internal const bool PlayerCombatHudShowFigureDefault = true;
 
-	// 角色星级区域 Buff 显示 (PlayerStarBuffHud：独立模块 player-star-buffs)
+	// 局内左侧玩家栏 (PanelPlace)：信息条、状态图标、关键筹码、点赞、手牌各存一份大小和偏移，
+	// 键名是这个前缀加部件名。旧版调过的位置不适用于新的默认排版，所以不沿用旧键。
+	internal const string PlayerPanelPrefix = "XINGSHU_PLAYER_PANEL_";
+	internal const string PlayerPanelNames = "XINGSHU_PLAYER_PANEL_NAMES";
+	internal const bool PlayerPanelNamesDefault = true;
+
+	// 左侧玩家栏的 Buff 图标 (PlayerStarBuffHud：独立模块 player-star-buffs)
 	internal const string PlayerStarBuffsEnabled = "XINGSHU_STAR_BUFFS_ENABLED";
 	internal const bool PlayerStarBuffsEnabledDefault = true;
-	internal const string PlayerStarBuffsAnchorMode = "XINGSHU_STAR_BUFFS_ANCHOR";
-	internal const int PlayerStarBuffsAnchorModeDefault = 0; // 0=星级右侧, 1=星级左侧, 2=星级下方
-	internal const string PlayerStarBuffsOffsetX = "XINGSHU_STAR_BUFFS_OFF_X";
-	internal const float PlayerStarBuffsOffsetXMin = -220f;
-	internal const float PlayerStarBuffsOffsetXMax = 260f;
-	internal const float PlayerStarBuffsOffsetXDefault = 4f;
-	internal const string PlayerStarBuffsOffsetY = "XINGSHU_STAR_BUFFS_OFF_Y";
-	internal const float PlayerStarBuffsOffsetYMin = -160f;
-	internal const float PlayerStarBuffsOffsetYMax = 160f;
-	internal const float PlayerStarBuffsOffsetYDefault = 0f;
-	internal const string PlayerStarBuffsScale = "XINGSHU_STAR_BUFFS_SCALE";
-	internal const float PlayerStarBuffsScaleMin = 0.50f;
-	internal const float PlayerStarBuffsScaleMax = 1.80f;
-	internal const float PlayerStarBuffsScaleDefault = 1.0f;
 	internal const string PlayerStarBuffsMaxIcons = "XINGSHU_STAR_BUFFS_MAX";
 	internal const int PlayerStarBuffsMaxIconsMin = 3;
 	internal const int PlayerStarBuffsMaxIconsMax = 16;
 	internal const int PlayerStarBuffsMaxIconsDefault = 8;
-	internal const string PlayerStarBuffsLocked = "XINGSHU_STAR_BUFFS_LOCKED";
-	internal const bool PlayerStarBuffsLockedDefault = false;
 	internal const string PlayerStarBuffsCatMove = "XINGSHU_STAR_BUFFS_CAT_MOVE";
 	internal const bool PlayerStarBuffsCatMoveDefault = true;
 	internal const string PlayerStarBuffsCatHero = "XINGSHU_STAR_BUFFS_CAT_HERO";
@@ -691,6 +644,11 @@ internal static class XingShuConfigKeys
 	internal const string PlayerStarBuffsDisabledIdsDefault = "";
 	internal const string PlayerStarBuffsEnabledIds = "XINGSHU_STAR_BUFFS_ENABLED_IDS";
 	internal const string PlayerStarBuffsEnabledIdsDefault = "";
+
+	// 局内左侧玩家栏的关键筹码 (PlayerKeyChips)。编号留空表示使用推荐的筹码，"0" 表示一个也不选。
+	internal const string PlayerKeyChipsEnabled = "XINGSHU_KEY_CHIPS_ENABLED";
+	internal const bool PlayerKeyChipsEnabledDefault = true;
+	internal const string PlayerKeyChipsIds = "XINGSHU_KEY_CHIPS_IDS";
 
 	// 功能中心界面风格 (0=原版 UI 皮肤, 1=毛玻璃圆角通透框架)
 	internal const string UiCenterStyle = "XINGSHU_UI_CENTER_STYLE";
@@ -748,36 +706,23 @@ internal static class XingShuConfigKeys
 	internal const bool HandOrganizerDefaultMergeDefault = true;
 	internal const string HandOrganizerDefaultSort = "XINGSHU_HAND_ORG_DEFAULT_SORT";
 	internal const int HandOrganizerDefaultSortDefault = 0;
-	internal const string HandOrganizerShowToolbar = "XINGSHU_HAND_ORG_SHOW_TOOLBAR";
-	internal const bool HandOrganizerShowToolbarDefault = true;
-	internal const string HandOrganizerToolbarCollapsed = "XINGSHU_HAND_ORG_COLLAPSED";
-	internal const bool HandOrganizerToolbarCollapsedDefault = false;
-	internal const string HandOrganizerToolbarLocked = "XINGSHU_HAND_ORG_LOCKED";
-	internal const bool HandOrganizerToolbarLockedDefault = false;
-	internal const string HandOrganizerToolbarScale = "XINGSHU_HAND_ORG_SCALE";
-	internal const float HandOrganizerToolbarScaleDefault = 1.0f;
-	internal const float HandOrganizerToolbarScaleMin = 0.75f;
-	internal const float HandOrganizerToolbarScaleMax = 1.45f;
-	internal const string HandOrganizerToolbarOffsetX = "XINGSHU_HAND_ORG_OFF_X";
-	internal const float HandOrganizerToolbarOffsetXDefault = 0f;
-	internal const float HandOrganizerToolbarOffsetXMin = -480f;
-	internal const float HandOrganizerToolbarOffsetXMax = 480f;
-	internal const string HandOrganizerToolbarOffsetY = "XINGSHU_HAND_ORG_OFF_Y";
-	internal const float HandOrganizerToolbarOffsetYDefault = 0f;
-	internal const float HandOrganizerToolbarOffsetYMin = -260f;
-	internal const float HandOrganizerToolbarOffsetYMax = 220f;
-	internal const string HandOrganizerBadgePlacement = "XINGSHU_HAND_ORG_BADGE_POS";
-	internal const int HandOrganizerBadgePlacementDefault = 0;
-	internal const string HandOrganizerBadgeScale = "XINGSHU_HAND_ORG_BADGE_SCALE";
-	internal const float HandOrganizerBadgeScaleDefault = 1.0f;
-	internal const float HandOrganizerBadgeScaleMin = 0.75f;
-	internal const float HandOrganizerBadgeScaleMax = 1.50f;
-	internal const string HandOrganizerBadgeColor = "XINGSHU_HAND_ORG_BADGE_COLOR";
-	internal const int HandOrganizerBadgeColorDefault = 0;
-	internal const string HandOrganizerBadgeShowBg = "XINGSHU_HAND_ORG_BADGE_BG";
-	internal const bool HandOrganizerBadgeShowBgDefault = true;
-	internal const string HandOrganizerPlayableFallback = "XINGSHU_HAND_ORG_PLAYABLE_FALLBACK";
-	internal const bool HandOrganizerPlayableFallbackDefault = true;
+	// 手牌上方的面板 (HandPanelView)
+	internal const string HandOrganizerShowPanel = "XINGSHU_HAND_ORG_SHOW_TOOLBAR";
+	internal const bool HandOrganizerShowPanelDefault = true;
+	internal const string HandOrganizerPanelLocked = "XINGSHU_HAND_ORG_LOCKED";
+	internal const bool HandOrganizerPanelLockedDefault = false;
+	// 0 书签，1 横条，2 浮标
+	internal const string HandOrganizerPanelStyle = "XINGSHU_HAND_ORG_PANEL_STYLE";
+	internal const int HandOrganizerPanelStyleDefault = 0;
+	internal const string HandOrganizerPanelSize = "XINGSHU_HAND_ORG_PANEL_SIZE";
+	internal const float HandOrganizerPanelSizeDefault = 1.0f;
+	internal const float HandOrganizerPanelSizeMin = 0.7f;
+	internal const float HandOrganizerPanelSizeMax = 1.45f;
+	// 离原位多远：向右、向上
+	internal const string HandOrganizerPanelSide = "XINGSHU_HAND_ORG_PANEL_SIDE";
+	internal const float HandOrganizerPanelSideMax = XingShuRuntime.Utilities.HandPanelLook.MostSide;
+	internal const string HandOrganizerPanelLift = "XINGSHU_HAND_ORG_PANEL_LIFT";
+	internal const float HandOrganizerPanelLiftMax = XingShuRuntime.Utilities.HandPanelLook.MostLift;
 	internal const string HandOrganizerHotkey = "XINGSHU_HAND_ORG_HOTKEY";
 
 	// 后续事件刷怪位置预警（2回合内，EventMonsterSpawnRuntime）
@@ -872,17 +817,17 @@ internal static class XingShuConfigKeys
 	internal const string ShopShowcaseSelfBuildShop = "XINGSHU_SHOP_SHOWCASE_SELF_BUILD_SHOP";
 	internal const bool ShopShowcaseSelfBuildShopDefault = true;
 
-	// 怪物状态独立模块（monster-status，原怪物技能冷却升级：血量/攻防/反击/技能冷却，完全解耦击飞预测）
+	// 怪物状态独立模块（monster-status，技能冷却、反击图标、预计星币，独立于击飞预测）
 	internal const string MonsterCooldownEnabled = "XINGSHU_MONSTER_COOLDOWN_ENABLED";
 	internal const bool MonsterCooldownEnabledDefault = true;
-	internal const string MonsterStatusShowHp = "XINGSHU_MONSTER_STATUS_SHOW_HP";
-	internal const bool MonsterStatusShowHpDefault = true;
-	internal const string MonsterStatusShowAtkDef = "XINGSHU_MONSTER_STATUS_SHOW_ATKDEF";
-	internal const bool MonsterStatusShowAtkDefDefault = true;
+	internal const string MonsterStatusShowReward = "XINGSHU_MONSTER_STATUS_SHOW_REWARD";
+	internal const bool MonsterStatusShowRewardDefault = true;
 	internal const string MonsterStatusShowCounter = "XINGSHU_MONSTER_STATUS_SHOW_COUNTER";
 	internal const bool MonsterStatusShowCounterDefault = true;
 	internal const string MonsterStatusShowCooldown = "XINGSHU_MONSTER_STATUS_SHOW_CD";
 	internal const bool MonsterStatusShowCooldownDefault = true;
+	internal const string MonsterStatusShowHead = "XINGSHU_MONSTER_STATUS_SHOW_HEAD";
+	internal const bool MonsterStatusShowHeadDefault = true;
 
 	// 组队与开黑查询独立模块（party-detector）
 	internal const string PartyDetectorEnabled = "XINGSHU_PARTY_DETECTOR_ENABLED";
@@ -958,7 +903,7 @@ internal static class XingShuConfigKeys
 	internal const string WatchAssistantInBattleBar = "XINGSHU_WATCH_ASSIST_BATTLE_BAR";
 	internal const bool WatchAssistantInBattleBarDefault = true;
 
-	// 行动辅助扩展项（融合 QuickRoute：移动寻路导航条、一键直达最终点、镜头预览、手牌悬浮预览、移速Buff徽章、隐藏升星提示、自动跳店/放怪）
+	// 行动辅助扩展项（融合 QuickRoute：移动寻路导航条、一键直达最终点、镜头预览、手牌悬浮预览、移动按钮旁的移动速度加减、隐藏升星提示、自动跳店/放怪）
 	internal const string ActionAssistNavBarEnabled = "XINGSHU_ACTION_ASSIST_NAV_BAR";
 	internal const bool ActionAssistNavBarEnabledDefault = true;
 	internal const string ActionAssistAutoGo = "XINGSHU_ACTION_ASSIST_AUTO_GO";

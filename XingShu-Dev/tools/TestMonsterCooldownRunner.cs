@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using XingShuRuntime.Utilities;
 
@@ -9,8 +10,102 @@ class TestMonsterCooldownRunner
     {
         _checks++; if (!condition) throw new Exception(message);
     }
+
+    private static void CheckSpecialSkills()
+    {
+        const long id = 0x100000001L;
+        const int baseSkill = 106701, extra = 106702;
+        var oldPhase = new Dictionary<int, int> { { baseSkill, 2 } };
+        var newPhase = new Dictionary<int, int> { { extra, 3 } };
+        int Warden(int previous = 0, int cast = 0, IDictionary<int, int> map = null, bool revealed = false) =>
+            MonsterCooldownPolicy.Select(1067, baseSkill, previous, cast, map, revealed, false, false);
+        Check(Warden(map: oldPhase) == baseSkill, "The warden starts with interrogation");
+        Check(Warden(revealed: true, map: oldPhase) == extra, "Revealed warden ignores old snapshot");
+        Check(Warden(cast: extra) == extra, "The phase-two cast switches without waiting for a buff");
+        Check(Warden(map: newPhase) == extra, "Reconnect may contain only the second skill");
+        Check(Warden(extra, baseSkill, oldPhase) == extra, "First-phase data cannot undo the reveal");
+        Check(Warden(map: new Dictionary<int, int> { { baseSkill, 2 }, { extra, 0 } }) == baseSkill,
+            "A placeholder zero beside a cooling primary skill is not a reveal");
+        Check(MonsterCooldownPolicy.MissingDynamicCooldown(extra, oldPhase), "The old CD map cannot announce phase-two readiness");
+        Check(!MonsterCooldownPolicy.MissingDynamicCooldown(extra, newPhase), "Accept the new phase's own map");
+        Check(MonsterCooldownPolicy.MissingDynamicCooldown(106102, new Dictionary<int, int>()) &&
+            !MonsterCooldownPolicy.MissingDynamicCooldown(106102, new Dictionary<int, int> { { 106102, 0 } }) &&
+            !MonsterCooldownPolicy.MissingDynamicCooldown(107301, new Dictionary<int, int>()),
+            "The native absent-key zero applies only to ordinary configured skills");
+        Check(MonsterCooldownPolicy.Select(1073, 107301, 0, extra, newPhase, true, true, true) == 107301,
+            "Another actor cannot inherit any special skill");
+
+        var ledger = new MonsterCooldownLedger();
+        ledger.ObserveRound(8);
+        ledger.ObserveSnapshot(id, 1067, baseSkill, true, 0, 0);
+        ledger.ObserveSnapshot(id, 1067, extra, false, 0, 1);
+        Check(ledger.Read(id, extra) == -1 && ledger.Read(id, baseSkill) == -1,
+            "No fabricated cooldown when only the reveal has arrived");
+        ledger.ObserveSkillUse(id, extra, extra, true, 3, 2);
+        Check(ledger.ActiveSkill(id, 1067) == extra && ledger.Read(id, extra) == 3 &&
+            ledger.UsedThisRound(id, extra), "Phase-two cast starts its own cooldown");
+        Check(ledger.ActiveSkill(id, 1073) == 0, "A new character at the same actor ID cannot inherit a phase");
+        ledger.ObserveRound(9);
+        Check(ledger.Read(id, extra) == 2 && !ledger.UsedThisRound(id, extra), "Phase-two CD advances across rounds");
+
+        int Referee(int previous = 0, int cast = 0, IDictionary<int, int> map = null,
+            bool yellow = false, bool red = false) =>
+            MonsterCooldownPolicy.Select(1061, 0, previous, cast, map, false, yellow, red);
+        Check(Referee() == 0 && Referee(cast: 106111) == 0, "No active by default or on a referee passive");
+        Check(Referee(yellow: true) == 106101 && Referee(red: true) == 106102,
+            "Terms 60151 and 60152 grant different skills despite the missing base skill");
+        Check(Referee(yellow: true, red: true) == 0, "Do not guess between two terms");
+        Check(Referee(106101, 106102, yellow: true) == 106102, "A directly observed red card wins");
+        Check(Referee(map: new Dictionary<int, int> { { 106101, 0 } }) == 106101,
+            "An actor-specific CD map can establish the referee skill");
+        Check(MonsterCooldownPolicy.EstimateAfterCast(3, -1) == 2 &&
+            MonsterCooldownPolicy.EstimateAfterCast(1, -1) == 0 &&
+            MonsterCooldownPolicy.EstimateAfterCast(3, 0) == 3, "Overload is applied once to estimates only");
+
+        const int lakeSkill = 102601;
+        ledger.ObserveSnapshot(id, 1026, lakeSkill, true, 0, 3);
+        ledger.ObserveDamage(id, 1026, lakeSkill, -20, 20);
+        ledger.ObserveDamage(id, 1026, lakeSkill, -1, 20);
+        ledger.ObserveDamage(id, 1026, lakeSkill, 21, 20);
+        ledger.ObserveDamage(id, 1027, lakeSkill, -21, 20);
+        Check(!ledger.SkillBlocked(id, lakeSkill), "20 damage, two small hits, healing and other bosses do not disable");
+        ledger.ObserveDamage(id, 1026, lakeSkill, -21, 20);
+        ledger.ObserveServer(id, lakeSkill, 0, 4);
+        Check(ledger.SkillBlocked(id, lakeSkill) && !ledger.SkillBlocked(id + 1, lakeSkill),
+            "21 actual damage blocks this actor even with zero cooldown");
+        ledger.ObserveAction(id + 1);
+        Check(ledger.SkillBlocked(id, lakeSkill), "Action changes do not clear a turn-long disable");
+        ledger.ObserveRound(10);
+        Check(!ledger.SkillBlocked(id, lakeSkill), "The next round clears the disable");
+    }
+
+    private static void CheckReconnect()
+    {
+        var ledger = new MonsterCooldownLedger();
+        ledger.BeginSession(1, 2);
+        ledger.ObserveRound(6);
+        const int skill = 107301;
+        const long id = 125;
+        ledger.ObserveSnapshot(id, 1073, skill, true, 0, 0);
+        var before = ledger.Begin(id, skill, 1);
+        Check(ledger.ObserveSnapshot(id, 1073, skill, true, 2, 2, reconnected: true) &&
+            ledger.Read(id, skill, out bool estimated) == 2 && !estimated,
+            "A fresh authoritative reconnect repairs a missed cast");
+        Check(!ledger.Reply(before, 0, 3), "Reconnect invalidates outstanding old queries");
+        Check(!ledger.ObserveSnapshot(id, 1073, skill, false, 0, 4, reconnected: true) &&
+            !ledger.ObserveSnapshot(id, 1073, skill, true, -1, 5, reconnected: true) &&
+            ledger.Read(id, skill) == 2, "Missing or invalid reconnect values are not proof of readiness");
+        ledger.ObserveServer(id, skill, 1, 6);
+        Check(!ledger.ObserveSnapshot(id, 1073, skill, true, 2, 7) && ledger.Read(id, skill) == 1,
+            "The same room snapshot cannot overwrite a later push");
+        Check(ledger.ObserveSnapshot(id, 1073, skill, true, 0, 8, reconnected: true) &&
+            ledger.Read(id, skill) == 0, "An explicit fresh zero is authoritative");
+    }
+
     static void Main(string[] args)
     {
+        CheckSpecialSkills();
+        CheckReconnect();
         var ledger = new MonsterCooldownLedger();
         ledger.ObserveRound(6);
         const long bear = 50000000001L, thief = 50000000002L, airship = 50000000003L;

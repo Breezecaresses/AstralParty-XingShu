@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using FairyGUI;
 using UnityEngine;
+using XingShuRuntime.Engine;
 
 namespace XingShuRuntime.Utilities;
 
@@ -76,6 +77,43 @@ public sealed class XingShuOverlayInput : MonoBehaviour
 		Vector2 vector = RectTransformUtility.WorldToScreenPoint(cam, array[0]);
 		Vector2 vector2 = RectTransformUtility.WorldToScreenPoint(cam, array[2]);
 		return new Rect(vector.x, (float)Screen.height - vector2.y, vector2.x - vector.x, vector2.y - vector.y);
+	}
+
+	// Every registered window that is open now, with some space around it. Panels inside the
+	// display of the game only call Protect, so they are not among them. Nothing can get out of
+	// the way of a window that takes the whole screen, so that is left out. So is the ball: it
+	// is no bigger than a button and hides next to nothing.
+	internal static void AddOpenWindows(List<PlateBox> boxes, float margin)
+	{
+		if (_instance == null)
+		{
+			return;
+		}
+		foreach (Surface surface in _instance._surfaces)
+		{
+			if (surface.Owner == null || !surface.Owner.isActiveAndEnabled || surface.Owner is AssistBallGUI)
+			{
+				continue;
+			}
+			Rect rect;
+			try
+			{
+				if (!surface.Visible())
+				{
+					continue;
+				}
+				rect = surface.Bounds();
+			}
+			catch (Exception)
+			{
+				// Plugins register windows, too. SyncSurfaces reports the one that fails.
+				continue;
+			}
+			if (rect.width > 0f && rect.height > 0f && (rect.width < Screen.width || rect.height < Screen.height))
+			{
+				boxes.Add(new PlateBox(rect.x - margin, rect.y - margin, rect.width + margin * 2f, rect.height + margin * 2f));
+			}
+		}
 	}
 
 	public static void Protect(GComponent panel)

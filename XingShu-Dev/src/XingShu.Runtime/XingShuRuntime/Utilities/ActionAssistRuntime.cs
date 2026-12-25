@@ -150,7 +150,7 @@ namespace XingShuRuntime.Utilities
                     "行动辅助",
                     () => SetEnabled(!IsEnabled),
                     34,
-                    "移动寻路导航条与一键直达、遥控骰子/手牌悬停预览、原生移速徽章与自动跳店/放怪",
+                    "移动寻路导航条与一键直达、遥控骰子/手牌悬停预览、移动速度加成与自动跳店/放怪",
                     "行动",
                     () => IsEnabled);
             }

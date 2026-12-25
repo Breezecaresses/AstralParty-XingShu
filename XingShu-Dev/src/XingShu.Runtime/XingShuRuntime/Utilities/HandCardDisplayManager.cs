@@ -3356,13 +3356,16 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 				int cost = 0;
 				try
 				{
-					if (CardRegistryGenerated.TryGetCard(cid, out var cardDef))
+					// Only the game's own table knows what a battle card costs. The
+					// generated registry says 1 for nearly every card.
+					var config = cid.GetCardConfigure();
+					if (config != null)
+					{
+						cost = config.Cost;
+					}
+					else if (CardRegistryGenerated.TryGetCard(cid, out var cardDef))
 					{
 						cost = cardDef.Cost;
-					}
-					else
-					{
-						cost = cid.GetCardConfigure()?.Cost ?? 0;
 					}
 				}
 				catch { }

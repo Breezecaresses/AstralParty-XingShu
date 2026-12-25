@@ -7,7 +7,6 @@ using XingShu.Truth;
 using Tools;
 using UI;
 using UnityEngine;
-using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace XingShuRuntime.UI
@@ -37,9 +36,8 @@ namespace XingShuRuntime.UI
         private Button _copyCloudHandButton;
         private Text _copyCloudHandLabel;
 #endif
-        private Toggle _rosterToggle, _rosterMergeToggle, _rosterDoubleRowToggle, _rosterAutoExpandToggle;
-        private Slider _rosterScaleSlider, _rosterToggleXSlider, _rosterToggleYSlider, _rosterGridXSlider, _rosterGridYSlider;
-        private Text _rosterScaleText, _rosterToggleXText, _rosterToggleYText, _rosterGridXText, _rosterGridYText, _rosterSummaryText;
+        private Toggle _rosterToggle, _rosterMergeToggle, _rosterNamesToggle, _rosterAutoExpandToggle;
+        private XingShuPanelPlaceRows _rosterBackPlace, _rosterTrayPlace;
         private readonly List<Button> _rosterCollapseButtons = new List<Button>();
         private readonly List<Image> _rosterCollapseImages = new List<Image>();
         private readonly List<Text> _rosterCollapseTexts = new List<Text>();
@@ -239,7 +237,7 @@ namespace XingShuRuntime.UI
             titleRt.anchoredPosition = new Vector2(24f, 12f);
             titleRt.sizeDelta = new Vector2(360f, 28f);
 
-            Text descText = XingShuUIFactory.CreateText(headerGo, "Description", "角色旁直接展开卡牌，牌多轻叠；原有拖动悬浮窗也可独立使用", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            Text descText = XingShuUIFactory.CreateText(headerGo, "Description", "在左侧玩家栏旁展开牌面，也可以使用独立的手牌悬浮窗", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             RectTransform descRt = descText.rectTransform;
             descRt.anchorMin = new Vector2(0f, 0.5f);
             descRt.anchorMax = new Vector2(0f, 0.5f);
@@ -286,7 +284,7 @@ namespace XingShuRuntime.UI
             ctRt.anchoredPosition = new Vector2(24f, -16f);
             ctRt.sizeDelta = new Vector2(240f, 24f);
 
-            _enableHintText = XingShuUIFactory.CreateText(cardGo, "HintText", "手牌格子和独立悬浮窗共用同步数据；关闭同步会隐藏两种显示", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            _enableHintText = XingShuUIFactory.CreateText(cardGo, "HintText", "玩家栏手牌和独立悬浮窗共用同步数据；关闭同步会隐藏两种显示", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             RectTransform htRt = _enableHintText.rectTransform;
             htRt.anchorMin = new Vector2(0f, 1f);
             htRt.anchorMax = new Vector2(0f, 1f);
@@ -330,49 +328,29 @@ namespace XingShuRuntime.UI
 
         private void BuildRosterCard(GameObject parent)
         {
-            var card = CreateCardContainer(parent, "RosterHandCard", 548f);
-            XingShuDetailLayout.Text(card.transform, "角色框旁手牌", 24, 16, 320, 28, 16).fontStyle = FontStyle.Bold;
-            _rosterToggle = XingShuUIFactory.CreateToggle(card, "RosterHandToggle", "显示入口", HandCardRoster.Enabled,
-                value => { if (!_suppressCallbacks) HandCardRoster.Enabled = value; });
+            const float backAt = 162f;
+            const float trayAt = backAt + PlaceHeight + 8f;
+            var card = CreateCardContainer(parent, "RosterHandCard", trayAt + PlaceHeight + 6f);
+            XingShuDetailLayout.Text(card.transform, "左侧玩家栏手牌", 24, 16, 320, 28, 16).fontStyle = FontStyle.Bold;
+            XingShuDetailLayout.Text(card.transform, "在合作模式和观战中显示每位玩家的手牌。点击卡背可以展开或收起牌面，指向或按住牌面可以查看说明", 24, 50, 640, 22, 12, true);
+            _rosterToggle = AddRosterToggle(card, "RosterHandToggle", "显示手牌", 0, 16, 150, HandCardRoster.Enabled,
+                value => HandCardRoster.Enabled = value);
             var toggle = _rosterToggle.GetComponent<RectTransform>();
             toggle.anchorMin = toggle.anchorMax = toggle.pivot = new Vector2(1, 1);
-            toggle.anchoredPosition = new Vector2(-24, -16); toggle.sizeDelta = new Vector2(150, 32);
-            XingShuDetailLayout.Text(card.transform, "高清满幅卡图 + 同牌计数 + 实时张数对账；PC 悬停看完整牌面说明，自动收回时悬停自动暂停", 24, 52, 640, 22, 12, true);
-            XingShuDetailLayout.Text(card.transform, "角色旁卡牌大小（默认 80%）", 24, 80, 300, 22, 13);
-            _rosterScaleText = XingShuDetailLayout.Text(card.transform, "80%", 0, 80, 100, 22, 14);
-            var valueRect = _rosterScaleText.rectTransform;
-            valueRect.anchorMin = valueRect.anchorMax = valueRect.pivot = new Vector2(1, 1);
-            valueRect.anchoredPosition = new Vector2(-24, -80); _rosterScaleText.alignment = TextAnchor.MiddleRight;
-            _rosterScaleSlider = XingShuUIFactory.CreateSlider(card, "RosterScaleSlider", .6f, 1.5f, HandCardRoster.Scale,
-                value => { if (!_suppressCallbacks) HandCardRoster.Scale = value; });
-            var slider = _rosterScaleSlider.GetComponent<RectTransform>();
-            slider.anchorMin = new Vector2(0, 1); slider.anchorMax = new Vector2(1, 1); slider.pivot = new Vector2(.5f, 1);
-            slider.anchoredPosition = new Vector2(0, -106); slider.sizeDelta = new Vector2(-48, 26);
+            toggle.anchoredPosition = new Vector2(-24, -16);
 
-            // 增强选项：同牌合并 / 双排显示 / 进房自动展开 / 自动收回预设
-            _rosterMergeToggle = XingShuUIFactory.CreateToggle(card, "RosterMergeSameToggle", "同牌合并计数 (×N)", HandCardRoster.MergeSameCards,
-                value => { if (!_suppressCallbacks) HandCardRoster.MergeSameCards = value; });
-            var mt = _rosterMergeToggle.GetComponent<RectTransform>();
-            mt.anchorMin = mt.anchorMax = mt.pivot = new Vector2(0, 1);
-            mt.anchoredPosition = new Vector2(24, -140); mt.sizeDelta = new Vector2(210, 30);
+            _rosterMergeToggle = AddRosterToggle(card, "RosterMergeSameToggle", "合并相同的牌 (×N)", 24, 82, 200, HandCardRoster.MergeSameCards,
+                value => HandCardRoster.MergeSameCards = value);
+            _rosterNamesToggle = AddRosterToggle(card, "RosterNamesToggle", "显示牌名", 240, 82, 130, HandCardRoster.ShowNames,
+                value => HandCardRoster.ShowNames = value);
+            _rosterAutoExpandToggle = AddRosterToggle(card, "RosterAutoExpandToggle", "开局自动展开其他玩家的手牌", 386, 82, 300, HandCardRoster.AutoExpandOnEnter,
+                value => HandCardRoster.AutoExpandOnEnter = value);
 
-            _rosterDoubleRowToggle = XingShuUIFactory.CreateToggle(card, "RosterDoubleRowToggle", "双排紧凑显示", HandCardRoster.DoubleRow,
-                value => { if (!_suppressCallbacks) HandCardRoster.DoubleRow = value; });
-            var dt = _rosterDoubleRowToggle.GetComponent<RectTransform>();
-            dt.anchorMin = dt.anchorMax = dt.pivot = new Vector2(0, 1);
-            dt.anchoredPosition = new Vector2(252, -140); dt.sizeDelta = new Vector2(180, 30);
-
-            _rosterAutoExpandToggle = XingShuUIFactory.CreateToggle(card, "RosterAutoExpandToggle", "进房自动展开队友（不含自己）", HandCardRoster.AutoExpandOnEnter,
-                value => { if (!_suppressCallbacks) HandCardRoster.AutoExpandOnEnter = value; });
-            var at = _rosterAutoExpandToggle.GetComponent<RectTransform>();
-            at.anchorMin = at.anchorMax = at.pivot = new Vector2(0, 1);
-            at.anchoredPosition = new Vector2(24, -176); at.sizeDelta = new Vector2(300, 30);
-
-            XingShuDetailLayout.Text(card.transform, "展开后自动收回", 24, 214, 150, 24, 13);
+            XingShuDetailLayout.Text(card.transform, "展开后自动收回", 24, 124, 150, 24, 13);
             GameObject collapseRow = XingShuUIFactory.CreateUIObject("RosterCollapsePresets", card);
             var crRt = collapseRow.GetComponent<RectTransform>();
             crRt.anchorMin = new Vector2(0, 1); crRt.anchorMax = new Vector2(1, 1); crRt.pivot = new Vector2(.5f, 1);
-            crRt.anchoredPosition = new Vector2(72, -210); crRt.sizeDelta = new Vector2(-192, 30);
+            crRt.anchoredPosition = new Vector2(72, -120); crRt.sizeDelta = new Vector2(-192, 30);
             HorizontalLayoutGroup crHlg = collapseRow.AddComponent<HorizontalLayoutGroup>();
             crHlg.spacing = 8f;
             crHlg.childControlWidth = true;
@@ -394,60 +372,27 @@ namespace XingShuRuntime.UI
             }
             UpdateRosterCollapsePresetHighlight(HandCardRoster.AutoCollapseSeconds);
 
-            AddRosterOffsetRow(card, "RosterToggleX", "卡背开关 X 偏移", 254, -80f, 280f, HandCardRoster.ToggleOffsetX,
-                v => HandCardRoster.ToggleOffsetX = Mathf.Round(v), out _rosterToggleXSlider, out _rosterToggleXText);
-            AddRosterOffsetRow(card, "RosterToggleY", "卡背开关 Y 偏移", 310, -80f, 80f, HandCardRoster.ToggleOffsetY,
-                v => HandCardRoster.ToggleOffsetY = Mathf.Round(v), out _rosterToggleYSlider, out _rosterToggleYText);
-            AddRosterOffsetRow(card, "RosterGridX", "展开手牌 X 偏移", 366, -120f, 320f, HandCardRoster.GridOffsetX,
-                v => HandCardRoster.GridOffsetX = Mathf.Round(v), out _rosterGridXSlider, out _rosterGridXText);
-            AddRosterOffsetRow(card, "RosterGridY", "展开手牌 Y 偏移", 422, -80f, 80f, HandCardRoster.GridOffsetY,
-                v => HandCardRoster.GridOffsetY = Mathf.Round(v), out _rosterGridYSlider, out _rosterGridYText);
-
-            _rosterSummaryText = XingShuDetailLayout.Text(card.transform, "", 24, 486, 480, 24, 12, true);
-            Button resetBtn = XingShuUIFactory.CreateButton(card, "ResetRosterOffsets", "恢复位置默认",
-                XingShuUIAssetService.GetSprite("button_secondary.png"), XingShuUITheme.Card, XingShuUITheme.PrimaryText,
-                () => { HandCardRoster.ResetOffsets(); SyncRosterOffsetControls(); }, 12);
-            var rb = resetBtn.GetComponent<RectTransform>();
-            rb.anchorMin = rb.anchorMax = rb.pivot = new Vector2(1, 1);
-            rb.anchoredPosition = new Vector2(-24, -482); rb.sizeDelta = new Vector2(116, 28);
+            _rosterBackPlace = AddRosterPlace(card, "RosterBack", "卡背和手牌张数", "卡背", PanelPlace.Hand, backAt);
+            _rosterTrayPlace = AddRosterPlace(card, "RosterTray", "展开的牌面（跟随卡背移动）", "展开的牌面", PanelPlace.Tray, trayAt);
         }
 
-        private void AddRosterOffsetRow(GameObject card, string id, string label, float top, float min, float max, float initial,
-            UnityAction<float> onChanged, out Slider slider, out Text valueText)
+        private const float PlaceTitle = 28f, PlaceHeight = PlaceTitle + XingShuPanelPlaceRows.Height;
+
+        // A box of its own keeps the rows below their title on a phone.
+        private static XingShuPanelPlaceRows AddRosterPlace(GameObject card, string id, string title, string part, PanelPlace place, float top)
         {
-            XingShuDetailLayout.Text(card.transform, label, 24, top, 240, 22, 13);
-            valueText = XingShuDetailLayout.Text(card.transform, FormatSignedPx(initial), 0, top, 100, 22, 13);
-            var vt = valueText.rectTransform;
-            vt.anchorMin = vt.anchorMax = vt.pivot = new Vector2(1, 1);
-            vt.anchoredPosition = new Vector2(-24, -top); valueText.alignment = TextAnchor.MiddleRight;
-            slider = XingShuUIFactory.CreateSlider(card, id + "Slider", min, max, initial,
-                v => { if (!_suppressCallbacks) { onChanged(v); SyncRosterOffsetControls(); } });
-            var rt = slider.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0, 1); rt.anchorMax = new Vector2(1, 1); rt.pivot = new Vector2(.5f, 1);
-            rt.anchoredPosition = new Vector2(0, -(top + 24)); rt.sizeDelta = new Vector2(-48, 24);
+            GameObject box = XingShuUIFactory.CreateUIObject(id + "Place", card);
+            // The rows have a margin of 20, the cards of this page one of 24.
+            XingShuViewCardHelper.PlaceStretchTop(box.GetComponent<RectTransform>(), top, PlaceHeight, 8f);
+            XingShuDetailLayout.Text(box.transform, title, 20, 0, 480, 22, 13).fontStyle = FontStyle.Bold;
+            return new XingShuPanelPlaceRows(box, id, part, place, PlaceTitle);
         }
 
-        private void SyncRosterOffsetControls()
+        private Toggle AddRosterToggle(GameObject card, string id, string label, float x, float y, float width, bool value, Action<bool> changed)
         {
-            _suppressCallbacks = true;
-            float tx = HandCardRoster.ToggleOffsetX, ty = HandCardRoster.ToggleOffsetY, gx = HandCardRoster.GridOffsetX, gy = HandCardRoster.GridOffsetY;
-            if (_rosterToggleXSlider != null && Mathf.Abs(_rosterToggleXSlider.value - tx) > .5f) _rosterToggleXSlider.value = tx;
-            if (_rosterToggleYSlider != null && Mathf.Abs(_rosterToggleYSlider.value - ty) > .5f) _rosterToggleYSlider.value = ty;
-            if (_rosterGridXSlider != null && Mathf.Abs(_rosterGridXSlider.value - gx) > .5f) _rosterGridXSlider.value = gx;
-            if (_rosterGridYSlider != null && Mathf.Abs(_rosterGridYSlider.value - gy) > .5f) _rosterGridYSlider.value = gy;
-            if (_rosterToggleXText != null) _rosterToggleXText.text = FormatSignedPx(tx);
-            if (_rosterToggleYText != null) _rosterToggleYText.text = FormatSignedPx(ty);
-            if (_rosterGridXText != null) _rosterGridXText.text = FormatSignedPx(gx);
-            if (_rosterGridYText != null) _rosterGridYText.text = FormatSignedPx(gy);
-            if (_rosterSummaryText != null)
-                _rosterSummaryText.text = $"当前参数：入口({FormatSignedPx(tx)}, {FormatSignedPx(ty)}) · 卡牌({FormatSignedPx(gx)}, {FormatSignedPx(gy)})";
-            _suppressCallbacks = false;
-        }
-
-        private static string FormatSignedPx(float value)
-        {
-            int rounded = Mathf.RoundToInt(value);
-            return (rounded >= 0 ? "+" : "") + rounded + "px";
+            Toggle toggle = XingShuUIFactory.CreateToggle(card, id, label, value, on => { if (!_suppressCallbacks) changed(on); });
+            XingShuViewCardHelper.PlaceTopLeft(toggle.GetComponent<RectTransform>(), new Vector2(x, -y), new Vector2(width, 30f));
+            return toggle;
         }
 
         private void BuildCardScaleCard(GameObject parent)
@@ -726,13 +671,12 @@ namespace XingShuRuntime.UI
             _suppressCallbacks = true;
             if (_rosterToggle != null && _rosterToggle.isOn != HandCardRoster.Enabled) _rosterToggle.isOn = HandCardRoster.Enabled;
             if (_rosterMergeToggle != null && _rosterMergeToggle.isOn != HandCardRoster.MergeSameCards) _rosterMergeToggle.isOn = HandCardRoster.MergeSameCards;
-            if (_rosterDoubleRowToggle != null && _rosterDoubleRowToggle.isOn != HandCardRoster.DoubleRow) _rosterDoubleRowToggle.isOn = HandCardRoster.DoubleRow;
+            if (_rosterNamesToggle != null && _rosterNamesToggle.isOn != HandCardRoster.ShowNames) _rosterNamesToggle.isOn = HandCardRoster.ShowNames;
             if (_rosterAutoExpandToggle != null && _rosterAutoExpandToggle.isOn != HandCardRoster.AutoExpandOnEnter) _rosterAutoExpandToggle.isOn = HandCardRoster.AutoExpandOnEnter;
-            if (_rosterScaleSlider != null && Mathf.Abs(_rosterScaleSlider.value - HandCardRoster.Scale) > .005f) _rosterScaleSlider.value = HandCardRoster.Scale;
-            if (_rosterScaleText != null) _rosterScaleText.text = HandCardRoster.Scale.ToString("P0");
             _suppressCallbacks = false;
             UpdateRosterCollapsePresetHighlight(HandCardRoster.AutoCollapseSeconds);
-            SyncRosterOffsetControls();
+            _rosterBackPlace.Sync();
+            _rosterTrayPlace.Sync();
             bool curSpectatorAutoOpen = HandCardDisplayManager.SpectatorAutoOpen;
             float curScale = HandCardDock.Scale;
             float curBtnSize = HandCardDisplayManager.PlayBtnSize;

@@ -6,7 +6,7 @@ namespace XingShuRuntime.UI
 {
     /// <summary>
     /// Standalone page view for Party / Premade Detector (组队开黑查询, Tab 32, <c>party-detector</c>).
-    /// Shows exact room party groupings ("哪个跟哪个是组队的") with evidence and display toggles.
+    /// Explains the tags, holds their switches and lists who is partied with whom, and why.
     /// </summary>
     internal sealed class XingShuPartyDetectorView
     {
@@ -35,50 +35,51 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "PartyDetectorScrollView", out GameObject content);
 
-            // Card 1: 开关与显示位置设置
-            GameObject ctrlCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_PartyDetectorSettings", 252f);
-            Text title = XingShuUIFactory.CreateText(ctrlCard, "Title", "组队与开黑关系识别（哪个跟哪个组队）", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            // Card 1: 说明和开关
+            GameObject ctrlCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_PartyDetectorSettings", 228f);
+            Text title = XingShuUIFactory.CreateText(ctrlCard, "Title", "组队查询（谁和谁一起组队）", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -14f), new Vector2(460f, 28f));
 
-            _enabledToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyDetectorEnabled", "开启识别", PartyDetectorRuntime.IsEnabled,
+            _enabledToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyDetectorEnabled", "启用", PartyDetectorRuntime.IsEnabled,
                 v => { if (!_suppressCallbacks) PartyDetectorRuntime.SetEnabled(v); });
             XingShuViewCardHelper.PlaceTopRight(_enabledToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(150f, 32f));
 
             Text desc = XingShuUIFactory.CreateText(ctrlCard, "Description",
-                "联合实时房间官方组队字段、近期同场战绩图谱（含非对称可见战绩交叉还原）与同星社关系，通过并查集自动将开黑队友分色标为「A组」「B组」，直观展示谁与谁组队。",
-                12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
-            XingShuViewCardHelper.PlaceStretchTop(desc.rectTransform, 48f, 44f, 40f);
+                "标出谁和谁是一起组队的，同一组颜色相同。“组队”由游戏数据写明；“可能组队”根据近期同场战绩推测；“同星社”只表示在同一个星社，不一定组队",
+                12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft, FontStyle.Normal, HorizontalWrapMode.Wrap);
+            // Two lines in a narrow window.
+            XingShuViewCardHelper.PlaceStretchTop(desc.rectTransform, 42f, 32f, 40f);
 
-            _showRoomToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowRoom", "房间/选人卡显示组队标", PartyDetectorRuntime.ShowInRoom,
+            _showRoomToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowRoom", "在房间和选人界面显示", PartyDetectorRuntime.ShowInRoom,
                 v => { if (!_suppressCallbacks) PartyDetectorRuntime.SetShowInRoom(v); });
-            XingShuViewCardHelper.PlaceTopLeft(_showRoomToggle.GetComponent<RectTransform>(), new Vector2(20f, -100f), new Vector2(250f, 30f));
+            XingShuViewCardHelper.PlaceTopLeft(_showRoomToggle.GetComponent<RectTransform>(), new Vector2(20f, -76f), new Vector2(250f, 30f));
 
-            _showBattleToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowBattle", "局内角色框显示分组标", PartyDetectorRuntime.ShowInBattle,
+            _showBattleToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowBattle", "在对局的左侧玩家栏显示", PartyDetectorRuntime.ShowInBattle,
                 v => { if (!_suppressCallbacks) PartyDetectorRuntime.SetShowInBattle(v); });
-            XingShuViewCardHelper.PlaceTopLeft(_showBattleToggle.GetComponent<RectTransform>(), new Vector2(290f, -100f), new Vector2(250f, 30f));
+            XingShuViewCardHelper.PlaceTopLeft(_showBattleToggle.GetComponent<RectTransform>(), new Vector2(290f, -76f), new Vector2(250f, 30f));
 
-            _showBannerToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowBanner", "房间顶部显示组队总览横幅", PartyDetectorRuntime.ShowRoomBanner,
+            _showBannerToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowBanner", "在房间顶部列出全部组队", PartyDetectorRuntime.ShowRoomBanner,
                 v => { if (!_suppressCallbacks) PartyDetectorRuntime.SetShowRoomBanner(v); });
-            XingShuViewCardHelper.PlaceTopLeft(_showBannerToggle.GetComponent<RectTransform>(), new Vector2(20f, -138f), new Vector2(260f, 30f));
+            XingShuViewCardHelper.PlaceTopLeft(_showBannerToggle.GetComponent<RectTransform>(), new Vector2(20f, -114f), new Vector2(260f, 30f));
 
-            _showSoloToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowSolo", "单排玩家也显示 [单排] 标签", PartyDetectorRuntime.ShowSoloTag,
+            _showSoloToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowSolo", "没有组队的玩家标“单排”", PartyDetectorRuntime.ShowSoloTag,
                 v => { if (!_suppressCallbacks) PartyDetectorRuntime.SetShowSoloTag(v); });
-            XingShuViewCardHelper.PlaceTopLeft(_showSoloToggle.GetComponent<RectTransform>(), new Vector2(290f, -138f), new Vector2(260f, 30f));
+            XingShuViewCardHelper.PlaceTopLeft(_showSoloToggle.GetComponent<RectTransform>(), new Vector2(290f, -114f), new Vector2(260f, 30f));
 
-            _cloudToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyCloudToggle", "云端深度查询（近期同场战绩 + 星社）", PartyDetectorRuntime.CloudEnabled,
+            _cloudToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyCloudToggle", "联网查询近期同场战绩和星社", PartyDetectorRuntime.CloudEnabled,
                 v => { if (!_suppressCallbacks) PartyDetectorRuntime.SetCloudEnabled(v); });
-            XingShuViewCardHelper.PlaceTopLeft(_cloudToggle.GetComponent<RectTransform>(), new Vector2(20f, -176f), new Vector2(360f, 30f));
+            XingShuViewCardHelper.PlaceTopLeft(_cloudToggle.GetComponent<RectTransform>(), new Vector2(20f, -152f), new Vector2(360f, 30f));
 
-            Button refreshBtn = XingShuViewCardHelper.CreateActionButton(ctrlCard, "PartyRefreshNow", "立即刷新查询",
+            Button refreshBtn = XingShuViewCardHelper.CreateActionButton(ctrlCard, "PartyRefreshNow", "重新查询",
                 () => { PartyDetectorRuntime.RefreshNow(); _nextRefresh = 0; UpdateSync(); }, 132f, 32f, 12);
-            XingShuViewCardHelper.PlaceTopRight(refreshBtn.GetComponent<RectTransform>(), new Vector2(-20f, -176f), new Vector2(132f, 32f));
+            XingShuViewCardHelper.PlaceTopRight(refreshBtn.GetComponent<RectTransform>(), new Vector2(-20f, -152f), new Vector2(132f, 32f));
 
             _statusText = XingShuUIFactory.CreateText(ctrlCard, "CloudStatus", "", 11, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceStretchTop(_statusText.rectTransform, 218f, 24f, 40f);
+            XingShuViewCardHelper.PlaceStretchTop(_statusText.rectTransform, 194f, 24f, 40f);
 
-            // Card 2: 当前房间组队关系实时详情
+            // Card 2: 当前房间的结果
             GameObject rosterCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_PartyRosterResult", 340f);
-            Text rosterTitle = XingShuUIFactory.CreateText(rosterCard, "Title", "当前房间 / 对局组队明细", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text rosterTitle = XingShuUIFactory.CreateText(rosterCard, "Title", "当前房间的组队情况", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(rosterTitle.rectTransform, new Vector2(20f, -12f), new Vector2(320f, 24f));
 
             _rosterText = XingShuUIFactory.CreateText(rosterCard, "RosterBody", "", 13, XingShuUITheme.PrimaryText, TextAnchor.UpperLeft);

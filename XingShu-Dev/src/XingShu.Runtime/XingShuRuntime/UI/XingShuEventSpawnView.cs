@@ -51,7 +51,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopRight(_eventSpawnToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(168f, 32f));
 
             Text spawnHint = XingShuUIFactory.CreateText(spawnCard, "Description",
-                "开启后在棋盘标注未来 2 回合内即将触发的事件刷怪位置（下回合红橙、2回合后琥珀）。棋盘点位固定绑定地图格；顶部预警开关与横幅支持局内直接拖动或在下方自定义位置与缩放。卸载本模块后顶部胶囊与棋盘标记将完全移除。",
+                "预告未来 2 回合的刷怪事件。同格只标最近一波，蓝色代表候选格，怪名后的问号表示种类待确认。落点未知时只预告事件。顶部开关和横幅可拖动。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(spawnHint.rectTransform, 46f, 50f, 40f);
 

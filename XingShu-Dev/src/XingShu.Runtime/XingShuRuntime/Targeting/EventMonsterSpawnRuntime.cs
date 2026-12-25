@@ -12,6 +12,7 @@ using Tools;
 using UI;
 using UnityEngine;
 using XingShuRuntime.Core;
+using XingShuRuntime.Engine;
 using XingShuRuntime.MatchPort;
 using XingShuRuntime.UI;
 using XingShuRuntime.Utilities;
@@ -26,8 +27,9 @@ namespace XingShuRuntime.Targeting
     /// - Toggleable from F1 -> 怪物行动可视 AND from an unobtrusive in-battle PVE quick toggle pill.
     /// - Renders color-coded world-space markers on board tiles (下回合 / 2回合后) with overlap separation.
     /// - Automatically records live MonsterRefreshS2C spawns right after MapEventS2C so server-side
-    ///   LandUnits maps learn exact fixed spawn positions on first encounter.
+    ///   LandUnits maps can display observed candidates without guessing the tile type.
     /// </summary>
+    [DefaultExecutionOrder(120)] // Project after the hero panels (110) have reserved this frame's HUD.
     public sealed class EventMonsterSpawnRuntime : MonoBehaviour
     {
         private sealed class SpawnMarkerVisual
@@ -36,8 +38,8 @@ namespace XingShuRuntime.Targeting
             public GGraph Back;
             public GTextField Text;
             public Vector3 WorldPos;
-            public int MinTurnsAhead;
-            public EventSpawnSourceKind SourceKind;
+            public bool RingReserved;
+            public bool LabelPlaced;
         }
 
         private sealed class ActiveEventCapture
@@ -95,10 +97,14 @@ namespace XingShuRuntime.Targeting
         private float _bannerY = XingShuConfigKeys.EventSpawnBannerYDefault;
         private object _room;
         private double _nextTick;
+        private bool _covered;
         private string _statusSummary = "等待进入 PVE 对局";
         private int _currentUpcomingCount;
         private int _currentMarkerTileCount;
         private ActiveEventCapture _capture;
+
+        internal static bool HasBoardHints => _instance != null && _instance.isActiveAndEnabled &&
+            (_instance._enabled || _instance._showToggle);
 
         internal static bool IsEnabled => _instance != null
             ? _instance._enabled
@@ -305,6 +311,8 @@ namespace XingShuRuntime.Targeting
         {
             if (_instance != null && _instance != this) { Destroy(this); return; }
             _instance = this;
+            // The forecast may be the only installed monster module.
+            MonsterHeadBadgeHost.Install(gameObject);
             _enabled = XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnPreviewEnabled, XingShuConfigKeys.EventSpawnPreviewEnabledDefault);
             LoadUiConfig();
             try
@@ -320,25 +328,34 @@ namespace XingShuRuntime.Targeting
             }
         }
 
-        private void Update()
+        private void LateUpdate()
         {
             try
             {
                 EnsureRpcHooks();
                 FlushExpiredCapture(ThinkingClock.RealSeconds());
                 double now = ThinkingClock.RealSeconds();
+                bool covered = _room != null && (MonsterHeadBadgeHost.HintsCollapsed || MonsterHeadBadgeHost.BadgesCovered());
+                if (covered != _covered)
+                {
+                    _covered = covered;
+                    _nextTick = 0;
+                }
                 if (now >= _nextTick)
                 {
                     _nextTick = now + 0.25;
                     RefreshForecast();
                 }
-                else if (_enabled && _markers.Count > 0)
+                else if (!_covered && _enabled && _markers.Count > 0)
                 {
                     PlaceAllMarkers();
                 }
             }
             catch
             {
+                ClearMarkers();
+                HideBanner();
+                if (_toggleRoot != null && !_toggleRoot.isDisposed) _toggleRoot.visible = false;
             }
         }
 
@@ -410,9 +427,23 @@ namespace XingShuRuntime.Targeting
             if (_origDelayEvent != null) await _origDelayEvent(model, errId, isDispatch);
         }
 
+        // The first event can arrive before the first forecast tick in this room.
+        private void BindRoom(RoomInfo room)
+        {
+            if (ReferenceEquals(_room, room)) return;
+            CommitActiveCapture();
+            _extraDelayEvents.Clear();
+            _triggeredEventProgress.Clear();
+            _room = room;
+        }
+
         private void OnDelayProgressEventObserved(DelayProgressMapEventS2C model, int errId)
         {
             if (errId != 0 || model?.DelayProgressMapEvent == null) return;
+            if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
+            var room = SimpleSingletonProvider<GameLogicManager>.inst?.room?.curRoomInfo;
+            if (room == null) return;
+            BindRoom(room);
             foreach (var kv in model.DelayProgressMapEvent)
             {
                 if (kv.Key > 0 && kv.Value > 0) _extraDelayEvents[kv.Key] = kv.Value;
@@ -428,6 +459,7 @@ namespace XingShuRuntime.Targeting
             if (room == null) return;
 
             double now = ThinkingClock.RealSeconds();
+            BindRoom(room);
             CommitActiveCapture();
             _triggeredEventProgress[model.EventId] = room.GameProgress;
 
@@ -508,13 +540,8 @@ namespace XingShuRuntime.Targeting
 
             var logic = SimpleSingletonProvider<GameLogicManager>.inst;
             var room = logic?.room?.curRoomInfo;
-            if (!ReferenceEquals(_room, room))
-            {
-                CommitActiveCapture();
-                _extraDelayEvents.Clear();
-                _triggeredEventProgress.Clear();
-                _room = room;
-            }
+            bool enteringRoom = !ReferenceEquals(_room, room);
+            BindRoom(room);
 
             bool inPveBattle = room != null
                 && HandCardDisplayManager.IsPVEMode()
@@ -532,7 +559,8 @@ namespace XingShuRuntime.Targeting
             var fight = logic.fight?.battleFightData;
             bool inCombat = (fight != null && !fight.isEnd) || ShownNativeWindows.Find<FightWindow>(ui) != null;
 
-            EnsureTogglePill(inCombat);
+            if (enteringRoom) _covered = MonsterHeadBadgeHost.HintsCollapsed || MonsterHeadBadgeHost.BadgesCovered();
+            EnsureTogglePill(inCombat || _covered);
 
             var landMgr = SimpleSingletonProvider<LandManager>.hasInstance ? SimpleSingletonProvider<LandManager>.inst : null;
             var nodeDict = landMgr != null ? landMgr.NodeDict : null;
@@ -572,9 +600,10 @@ namespace XingShuRuntime.Targeting
                 specs,
                 validNodeIds,
                 monsterLandIds,
-                eventId => EventMonsterSpawnCatalog.LookupWithFallback(mapId, eventId, _memory.Lookup(mapId, sceneName, eventId)),
+                eventId => EventMonsterSpawnCatalog.LookupWithFallback(mapId, eventId, _memory.Lookup(mapId, sceneName, eventId), validNodeIds),
                 ResolveMonsterName,
-                IsKnownMonsterId);
+                IsKnownMonsterId,
+                _triggeredEventProgress);
 
             _currentUpcomingCount = plans.Count;
             List<TileSpawnBadgeGroup> groups = EventMonsterSpawnMath.GroupByTile(plans);
@@ -583,7 +612,7 @@ namespace XingShuRuntime.Targeting
             BuildStatusSummary(curProgress, plans);
             UpdateTogglePillVisual();
 
-            if (!_enabled || inCombat)
+            if (!_enabled || inCombat || _covered)
             {
                 ClearMarkers();
                 HideBanner();
@@ -597,6 +626,7 @@ namespace XingShuRuntime.Targeting
                 return;
             }
 
+            ShowBanner(BuildCompactBannerText(plans), HasAnyNextTurn(plans));
             if (groups.Count > 0)
             {
                 RenderMarkers(groups, nodeDict);
@@ -605,14 +635,12 @@ namespace XingShuRuntime.Targeting
             {
                 ClearMarkers();
             }
-            ShowBanner(BuildCompactBannerText(plans), HasAnyNextTurn(plans));
         }
 
         private List<EventSpawnSpec> CollectScheduledEvents(RoomInfo room, out int progressLimit)
         {
             progressLimit = 0;
             var specs = new List<EventSpawnSpec>();
-            var seenEventProgress = new HashSet<long>();
 
             var diffItems = room.MapDifficultyId.GetMapGameDifficultyItems();
             MapGameDifficultyConfigureItem diffCfg = null;
@@ -633,11 +661,7 @@ namespace XingShuRuntime.Targeting
                         int trig = cfg.Triggerparams[0];
                         if (trig > 0 && (progressLimit <= 0 || trig <= progressLimit))
                         {
-                            long dedup = ((long)cfg.Id << 32) | (uint)trig;
-                            if (seenEventProgress.Add(dedup))
-                            {
-                                specs.Add(BuildEventSpec(cfg, trig, false));
-                            }
+                            specs.Add(BuildEventSpec(cfg, trig, false));
                             continue;
                         }
                         // Chained delayed map event: Triggerparams = [prereqEventId (>= 30000), offsetRounds (1..20)]
@@ -651,11 +675,7 @@ namespace XingShuRuntime.Targeting
                                 int inferredTrig = baseProg + offset;
                                 if (progressLimit <= 0 || inferredTrig <= progressLimit)
                                 {
-                                    long dedup = ((long)cfg.Id << 32) | (uint)inferredTrig;
-                                    if (seenEventProgress.Add(dedup))
-                                    {
-                                        specs.Add(BuildEventSpec(cfg, inferredTrig, true));
-                                    }
+                                    specs.Add(BuildEventSpec(cfg, inferredTrig, true));
                                 }
                             }
                         }
@@ -664,16 +684,15 @@ namespace XingShuRuntime.Targeting
             }
 
             // Include dynamically scheduled delayed map events (e.g. Boss/mission triggers)
-            MergeDelayedEvents(room.info?.DelayProgressMapEvent, specs, seenEventProgress, progressLimit);
-            MergeDelayedEvents(_extraDelayEvents, specs, seenEventProgress, progressLimit);
+            MergeDelayedEvents(room.info?.DelayProgressMapEvent, specs, EventSpawnScheduleSource.RoomSnapshot);
+            MergeDelayedEvents(_extraDelayEvents, specs, EventSpawnScheduleSource.ServerUpdate);
             return specs;
         }
 
         private static void MergeDelayedEvents(
             IEnumerable<KeyValuePair<int, int>> delayed,
             List<EventSpawnSpec> specs,
-            HashSet<long> seen,
-            int progressLimit)
+            EventSpawnScheduleSource source)
         {
             if (delayed == null) return;
             foreach (var kv in delayed)
@@ -681,14 +700,13 @@ namespace XingShuRuntime.Targeting
                 int eventId = kv.Key;
                 int trig = kv.Value;
                 if (eventId <= 0 || trig <= 0) continue;
-                if (progressLimit > 0 && trig > progressLimit) continue;
-                long dedup = ((long)eventId << 32) | (uint)trig;
-                if (!seen.Add(dedup)) continue;
                 MapEventInfoConfigure cfg;
                 if (StaticConfigure.MapEvent != null && StaticConfigure.MapEvent.InfoDict != null &&
                     StaticConfigure.MapEvent.InfoDict.TryGetValue(eventId, out cfg) && cfg != null)
                 {
-                    specs.Add(BuildEventSpec(cfg, trig, true));
+                    var spec = BuildEventSpec(cfg, trig, true);
+                    spec.ScheduleSource = source;
+                    specs.Add(spec);
                 }
             }
         }
@@ -785,7 +803,7 @@ namespace XingShuRuntime.Targeting
             var sb = new StringBuilder();
             sb.Append(_enabled ? "状态：已开启" : "状态：已关闭");
             sb.Append(" · 当前进度第 ").Append(curProgress).Append(" 轮 · 内置 ")
-              .Append(EventMonsterSpawnCatalog.BuiltInEventCount).Append(" 组实测固定点 / 本地记忆 ")
+              .Append(EventMonsterSpawnCatalog.BuiltInEventCount).Append(" 组实测记录 / 本地记忆 ")
               .Append(_memory.BucketCount).Append(" 组\n");
             if (plans.Count == 0)
             {
@@ -843,7 +861,7 @@ namespace XingShuRuntime.Targeting
                 }
                 else
                 {
-                    sb.Append("(").Append(p.Points.Count).Append("处固定点)");
+                    sb.Append("(").Append(EventMonsterSpawnMath.PositionSummary(p)).Append(")");
                 }
             }
             if (plans.Count > shown) sb.Append(" 等").Append(plans.Count).Append("项");
@@ -883,12 +901,9 @@ namespace XingShuRuntime.Targeting
                 _markers.Add(new SpawnMarkerVisual { Ring = ring, Back = bg, Text = txt });
             }
 
-            for (int i = desired.Count; i < _markers.Count; i++)
-            {
-                _markers[i].Ring.visible = false;
-                _markers[i].Back.visible = false;
-                _markers[i].Text.visible = false;
-            }
+            // PlaceAllMarkers restores visibility every frame when a tile is on camera.
+            // Retire excess markers when a wave shrinks, even if the next wave is nonempty.
+            ClearMarkers(desired.Count);
 
             bool isMobile = XingShuMobileUIHelper.IsMobile;
             for (int i = 0; i < desired.Count; i++)
@@ -896,8 +911,6 @@ namespace XingShuRuntime.Targeting
                 var group = desired[i].Key;
                 var vis = _markers[i];
                 vis.WorldPos = desired[i].Value;
-                vis.MinTurnsAhead = group.MinTurnsAhead;
-                vis.SourceKind = group.PrimarySourceKind;
 
                 string label = EventMonsterSpawnMath.FormatTileBadgeText(group);
                 var tf = vis.Text.textFormat;
@@ -909,7 +922,8 @@ namespace XingShuRuntime.Targeting
 
                 Color fill;
                 Color border;
-                if (group.PrimarySourceKind == EventSpawnSourceKind.MonsterTileCandidate)
+                if (group.PrimarySourceKind == EventSpawnSourceKind.MonsterTileCandidate ||
+                    group.PrimarySourceKind == EventSpawnSourceKind.RecordedCandidate)
                 {
                     fill = group.MinTurnsAhead <= 1
                         ? new Color(0.14f, 0.48f, 0.62f, 0.88f)
@@ -936,6 +950,37 @@ namespace XingShuRuntime.Targeting
             PlaceAllMarkers();
         }
 
+        private Func<float, float, float, float, bool> _occupied;
+
+        private static bool Overlaps(float x, float y, float w, float h,
+            float left, float top, float width, float height)
+        {
+            return x < left + width + 2f && x + w + 2f > left &&
+                y < top + height + 2f && y + h + 2f > top;
+        }
+
+        private bool OverlapsHud(float x, float y, float w, float h)
+        {
+            return MonsterHeadBadgeHost.IntersectsHud(x, y, w, h) ||
+                (_toggleRoot != null && !_toggleRoot.isDisposed && _toggleRoot.visible &&
+                    Overlaps(x, y, w, h, _toggleRoot.x, _toggleRoot.y, _toggleW * _uiScale, _toggleH * _uiScale)) ||
+                (_bannerRoot != null && !_bannerRoot.isDisposed && _bannerRoot.visible &&
+                    Overlaps(x, y, w, h, _bannerRoot.x, _bannerRoot.y, _bannerW * _uiScale, _bannerH * _uiScale));
+        }
+
+        private bool LabelOccupied(float x, float y, float w, float h)
+        {
+            if (OverlapsHud(x, y, w, h)) return true;
+            foreach (var other in _markers)
+            {
+                if (other.RingReserved && Overlaps(x, y, w, h, other.Ring.x - 12f, other.Ring.y - 7f, 24f, 14f))
+                    return true;
+                var back = other.Back;
+                if (other.LabelPlaced && Overlaps(x, y, w, h, back.x, back.y, back.width, back.height)) return true;
+            }
+            return false;
+        }
+
         private void PlaceAllMarkers()
         {
             if (_markers.Count == 0 || GRoot.inst == null) return;
@@ -943,65 +988,49 @@ namespace XingShuRuntime.Targeting
                 ? BattleSceneController.inst.mainCamera
                 : Camera.main;
 
+            if (_occupied == null) _occupied = LabelOccupied;
             float pulse = 1f + 0.08f * Mathf.Sin((float)(ThinkingClock.RealSeconds() * 5.0));
-            var placed = new List<SpawnMarkerVisual>();
+            float width = GRoot.inst.width, height = GRoot.inst.height;
 
-            for (int i = 0; i < _markers.Count; i++)
+            // Reserve every on-screen ring first. Projection must not reactivate
+            // an off-screen marker or use last frame's text bounds.
+            foreach (var vis in _markers)
             {
-                var vis = _markers[i];
-                if (vis.Back == null || vis.Back.isDisposed || vis.Text == null || vis.Text.isDisposed || vis.Ring == null || vis.Ring.isDisposed)
+                if (vis.Back.isDisposed || vis.Text.isDisposed || vis.Ring.isDisposed)
                 {
-                    continue;
+                    ClearMarkers();
+                    _nextTick = 0;
+                    return;
                 }
-                if (cam == null)
-                {
-                    vis.Ring.visible = vis.Back.visible = vis.Text.visible = false;
-                    continue;
-                }
+                vis.RingReserved = vis.LabelPlaced = false;
+                if (cam == null) continue;
                 Vector3 scr = cam.WorldToScreenPoint(vis.WorldPos);
-                if (scr.z <= 0.1f)
-                {
-                    vis.Ring.visible = vis.Back.visible = vis.Text.visible = false;
-                    continue;
-                }
+                if (scr.z <= 0.1f) continue;
                 Vector2 local = GRoot.inst.GlobalToLocal(new Vector2(scr.x, Screen.height - scr.y));
+                if (local.x < 12f || local.x > width - 12f || local.y < 0f || local.y > height - 15f ||
+                    OverlapsHud(local.x - 12f, local.y + 1f, 24f, 14f)) continue;
                 vis.Ring.SetPivot(0.5f, 0.5f, true);
                 vis.Ring.SetScale(pulse, pulse);
                 vis.Ring.SetXY(local.x, local.y + 8f);
-                vis.Ring.visible = true;
-
-                float bx = local.x - vis.Back.width * 0.5f;
-                float by = local.y - vis.Back.height - 6f;
-                vis.Back.SetXY(bx, by);
-                vis.Back.visible = true;
-                placed.Add(vis);
+                vis.RingReserved = true;
             }
 
-            // Gentle screen-space de-overlap for adjacent tile labels
-            for (int i = 0; i < placed.Count; i++)
+            // Nearest waves have placement priority. Omit a label for this frame
+            // if none of its adjacent positions are free. The ring still marks the tile.
+            foreach (var vis in _markers)
             {
-                for (int j = i + 1; j < placed.Count; j++)
+                vis.Ring.visible = vis.RingReserved;
+                if (!vis.RingReserved || !EventMonsterSpawnMath.TryPlaceLabel(vis.Ring.x, vis.Ring.y - 8f,
+                    vis.Back.width, vis.Back.height, width, height, _occupied, out float bx, out float by))
                 {
-                    var a = placed[i].Back;
-                    var b = placed[j].Back;
-                    float overlapX = (a.width + b.width) * 0.5f - Math.Abs((a.x + a.width * 0.5f) - (b.x + b.width * 0.5f));
-                    float overlapY = (a.height + b.height) * 0.5f - Math.Abs((a.y + a.height * 0.5f) - (b.y + b.height * 0.5f));
-                    if (overlapX > 0f && overlapY > 0f)
-                    {
-                        float shift = (overlapY + 3f) * 0.5f;
-                        if (a.y <= b.y) { a.y -= shift; b.y += shift; }
-                        else { a.y += shift; b.y -= shift; }
-                    }
+                    vis.Back.visible = vis.Text.visible = false;
+                    continue;
                 }
-            }
-
-            for (int i = 0; i < placed.Count; i++)
-            {
-                var vis = placed[i];
-                vis.Text.SetXY(
-                    vis.Back.x + (vis.Back.width - vis.Text.width) * 0.5f,
-                    vis.Back.y + (vis.Back.height - vis.Text.height) * 0.5f);
-                vis.Text.visible = true;
+                vis.Back.SetXY(bx, by);
+                vis.Text.SetXY(bx + (vis.Back.width - vis.Text.width) * .5f,
+                    by + (vis.Back.height - vis.Text.height) * .5f);
+                vis.LabelPlaced = true;
+                vis.Back.visible = vis.Text.visible = true;
             }
         }
 
@@ -1300,16 +1329,16 @@ namespace XingShuRuntime.Targeting
             if (_bannerRoot != null && !_bannerRoot.isDisposed) _bannerRoot.visible = false;
         }
 
-        private void ClearMarkers()
+        private void ClearMarkers(int keep = 0)
         {
-            for (int i = 0; i < _markers.Count; i++)
+            for (int i = _markers.Count - 1; i >= keep; i--)
             {
                 var vis = _markers[i];
+                _markers.RemoveAt(i);
                 if (vis.Ring != null && !vis.Ring.isDisposed) vis.Ring.Dispose();
                 if (vis.Back != null && !vis.Back.isDisposed) vis.Back.Dispose();
                 if (vis.Text != null && !vis.Text.isDisposed) vis.Text.Dispose();
             }
-            _markers.Clear();
         }
 
         private void DisposeTogglePill()
@@ -1338,6 +1367,7 @@ namespace XingShuRuntime.Targeting
             ClearMarkers();
             DisposeBanner();
             DisposeTogglePill();
+            _room = null;
             _extraDelayEvents.Clear();
             _triggeredEventProgress.Clear();
             _currentUpcomingCount = 0;
