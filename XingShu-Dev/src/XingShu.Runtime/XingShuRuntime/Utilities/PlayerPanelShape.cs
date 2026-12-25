@@ -107,6 +107,40 @@ internal sealed class PanelMesh
         Fill();
     }
 
+    // A printed dot. It is so small that eight corners make it round.
+    internal void Dot(float x, float y, float radius, int color)
+    {
+        Begin(color);
+        Arc(x, y, radius, 0f, 315f, 7);
+        Fill();
+    }
+
+    // Any shape without dents. points: its corners, clockwise. They become circles of this
+    // radius, and all of the shape grows by it.
+    internal void Rounded(float[] points, float radius, int color)
+    {
+        int count = points.Length / 2;
+        Begin(color);
+        for (int i = 0; i < count; i++)
+        {
+            float x = points[2 * i], y = points[2 * i + 1];
+            if (radius <= 0f)
+            {
+                Point(x, y);
+                continue;
+            }
+            int before = (i + count - 1) % count, after = (i + 1) % count;
+            float from = Facing(points[2 * before], points[2 * before + 1], x, y);
+            float to = Facing(x, y, points[2 * after], points[2 * after + 1]);
+            if (to < from) to += 360f;
+            Arc(x, y, radius, from, to, Math.Max(1, (int)Math.Ceiling(Steps(radius) * (to - from) / 90f)));
+        }
+        Fill();
+    }
+
+    // Where an edge of a clockwise outline looks to, in degrees from the right.
+    private static float Facing(float ax, float ay, float bx, float by) => (float)(Math.Atan2(ax - bx, by - ay) * 180.0 / Math.PI);
+
     internal void Wedge(float ax, float ay, float bx, float by, float cx, float cy, int color)
     {
         Begin(color);
@@ -221,6 +255,13 @@ internal sealed class PanelMesh
             return;
         }
         Disc(x, y, radius - 2.4f * u, PanelInk.DialFace);
+        if (state == StripDial.Blocked)
+        {
+            Ring(x, y, radius - 6.2f * u, radius - 2.4f * u, 0f, 360f, PanelInk.Attack);
+            Stroke(x - 5f * u, y - 5f * u, x + 5f * u, y + 5f * u, 2.3f * u, PanelInk.Attack);
+            Stroke(x - 5f * u, y + 5f * u, x + 5f * u, y - 5f * u, 2.3f * u, PanelInk.Attack);
+            return;
+        }
         rounds = Math.Max(1, rounds);
         int lit = state == StripDial.Cooling ? Math.Max(0, rounds - remaining) : 0;
         float inner = radius - 6.2f * u, outer = radius - 2.4f * u;
@@ -413,10 +454,9 @@ internal static class PanelDraw
     }
 
     // A strip of tape with torn ends around the middle of its layer.
-    internal static void Tape(PanelMesh mesh, float width, float height, int face)
+    internal static void Tape(PanelMesh mesh, float width, float height, int face, int teeth = PanelOffline.Teeth)
     {
         const float rim = PanelOffline.Rim, tear = PanelOffline.Tear;
-        const int teeth = PanelOffline.Teeth;
         float right = width * .5f, bottom = height * .5f, tooth = height / teeth;
         for (int layer = 0; layer < 2; layer++)
         {

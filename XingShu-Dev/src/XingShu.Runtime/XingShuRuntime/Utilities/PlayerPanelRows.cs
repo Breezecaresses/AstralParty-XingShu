@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Core.Scene;
 using Core.Unit;
 using FairyGUI;
@@ -123,7 +124,45 @@ internal sealed class PanelRow
     // on one line: how far those need it, and where these begin.
     internal readonly PanelNote NameEnd = new PanelNote(), ChipsEnd = new PanelNote(), BuffsLeft = new PanelNote();
 
+    // What our parts take of the screen. Each of them has a layer, which knows whether it
+    // is still there and where it is.
+    private readonly List<GComponent> _layers = new List<GComponent>();
+    private readonly List<PanelBox> _spaces = new List<PanelBox>();
+
     internal PanelRow(int index) => Index = index;
+
+    // space: of a part that has just been drawn, from the corner of its layer.
+    internal void Cover(GComponent layer, PanelBox space)
+    {
+        int at = _layers.IndexOf(layer);
+        if (at >= 0)
+        {
+            _spaces[at] = space;
+            return;
+        }
+        for (int i = _layers.Count - 1; i >= 0; i--)
+        {
+            if (!_layers[i].isDisposed) continue;
+            _layers.RemoveAt(i);
+            _spaces.RemoveAt(i);
+        }
+        _layers.Add(layer);
+        _spaces.Add(space);
+    }
+
+    // Adds where these parts are right now, in pixels of the screen, for the plates over
+    // the heads on the board: they would be hidden behind them.
+    internal void Taken(List<Rect> into)
+    {
+        for (int i = 0; i < _layers.Count; i++)
+        {
+            GComponent layer = _layers[i];
+            if (layer.isDisposed || !layer.visible) continue;
+            Vector2 from = layer.LocalToGlobal(new Vector2(_spaces[i].X, _spaces[i].Y));
+            Vector2 to = layer.LocalToGlobal(new Vector2(_spaces[i].Right, _spaces[i].Bottom));
+            into.Add(new Rect(from.x, from.y, to.x - from.x, to.y - from.y));
+        }
+    }
 
     // The asymmetric mode writes above the name who is a defender, and nothing for the
     // attackers.

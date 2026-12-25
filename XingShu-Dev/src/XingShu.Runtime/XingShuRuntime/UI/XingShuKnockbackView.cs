@@ -367,11 +367,11 @@ namespace XingShuRuntime.UI
         {
             GameObject cardGo = XingShuViewCardHelper.CreateCardContainer(parent, "InfoCard", 110f);
 
-            Text cardTitle = XingShuUIFactory.CreateText(cardGo, "CardTitle", "计算口径与说明", 14, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text cardTitle = XingShuUIFactory.CreateText(cardGo, "CardTitle", "计算说明", 14, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(cardTitle.rectTransform, new Vector2(24f, -14f), new Vector2(200f, 20f));
 
             Text infoText = XingShuUIFactory.CreateText(cardGo, "InfoContent",
-                "• 一次攻击击飞，防御方按防御计算；双方普通 1–6 骰。\n• 概率按高低分色；本模块仅负责击飞概率与期望伤害，怪物状态（血量/攻防/反击/冷却）已拆分为独立模块（可单独开关，互不绑定）。\n• 原版名字与血量保留；关闭功能中心不会停用后台预测。",
+                "• 击飞率是攻击一次就击飞对方的概率，双方各掷一枚骰子。对方按防御计算，总是闪避的怪物按闪避计算。\n• 击飞概率按高低分色。冷却、反击图标和预计星币可在「怪物状态」中单独开关。\n• 关闭功能中心后，击飞率仍会显示。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(infoText.rectTransform, 38f, 64f, 48f);
             infoText.lineSpacing = 1.2f;

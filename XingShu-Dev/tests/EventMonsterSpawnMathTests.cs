@@ -39,7 +39,9 @@ public static class EventMonsterSpawnMathTests
             case 1026: return "真梦梓";
             case 1029: return "虾布罗";
             case 1071: return "孩子王嘎呜";
-            case 1072: return "采集小熊";
+            case 1072: return "玩具恐龙";
+            case 1073: return "采集小熊";
+            case 1075: return "急救兔兔";
             default: return "怪物" + id;
         }
     }
@@ -123,12 +125,13 @@ public static class EventMonsterSpawnMathTests
         };
         Assert(!EventMonsterSpawnMath.IsMonsterSpawningEvent(ev32070), "32070 pure buff event excluded");
 
-        // 7. Strict 2-round lookahead window + recorded memory + MonsterTile fallback
+        // 7. A single observed run is only a candidate, and unseen server groups
+        // must never borrow unrelated LandType.Monster positions.
         var mem = new EventMonsterSpawnMemory();
         mem.RecordRun(82017, "Map_024", 32132, new List<KeyValuePair<int, int>>
         {
             new KeyValuePair<int, int>(1071, 25),
-            new KeyValuePair<int, int>(1072, 15),
+            new KeyValuePair<int, int>(1073, 15),
         });
         // Persistence roundtrip check
         string serialized = mem.SerializeToText();
@@ -171,18 +174,20 @@ public static class EventMonsterSpawnMathTests
             resolveMonsterName: MonsterName);
 
         Assert(plans.Count == 2, "Only events within 1..2 turns ahead included (got " + plans.Count + ")");
-        Assert(plans[0].EventId == 32132 && plans[0].TurnsAhead == 1 && plans[0].IsFixedKnown && plans[0].Points.Count == 2,
-            "32132 uses recorded fixed positions at 1 turn ahead");
-        Assert(plans[1].EventId == 32133 && plans[1].TurnsAhead == 2 && plans[1].UsesMonsterTileFallback && plans[1].Points.Count == 4,
-            "32133 unobserved LandUnits falls back to 4 board Monster tiles at 2 turns ahead");
+        Assert(plans[0].EventId == 32132 && plans[0].TurnsAhead == 1 && !plans[0].IsFixedKnown && plans[0].Points.Count == 2
+            && EventMonsterSpawnMath.PositionSummary(plans[0]).Contains("历史候选"),
+            "One local observation cannot prove a fixed position");
+        Assert(plans[1].EventId == 32133 && plans[1].TurnsAhead == 2 && !plans[1].UsesMonsterTileFallback
+            && plans[1].Points.Count == 0 && EventMonsterSpawnMath.FormatPlanSummaryLine(plans[1]).Contains("落点待定"),
+            "Unobserved server groups keep the event in F1 without highlighting generic tiles");
 
         // 8. Tile badge grouping & formatting
         var groups = EventMonsterSpawnMath.GroupByTile(plans);
         var tile15 = groups.Find(g => g.NodeId == 15);
-        Assert(tile15 != null && tile15.MinTurnsAhead == 1 && tile15.PrimarySourceKind == EventSpawnSourceKind.RecordedExact,
-            "Tile #15 merges next-turn recorded exact spawn with 2-turn candidate and keeps exact priority");
+        Assert(tile15 != null && tile15.MinTurnsAhead == 1 && tile15.PrimarySourceKind == EventSpawnSourceKind.RecordedCandidate,
+            "Tile #15 is a recorded candidate");
         string badge15 = EventMonsterSpawnMath.FormatTileBadgeText(tile15);
-        Assert(badge15.Contains("下回合") && badge15.Contains("采集小熊"), "Tile #15 badge text: " + badge15);
+        Assert(badge15.Contains("下回合") && badge15.Contains("采集小熊?"), "Tile #15 badge text: " + badge15);
 
         // 9. Built-in Bot-verified catalog for all 4 modern LandUnits maps (82014/82015/82016/82017)
         Assert(EventMonsterSpawnCatalog.BuiltInEventCount >= 22, "Built-in catalog has 22 verified events");
@@ -201,14 +206,24 @@ public static class EventMonsterSpawnMathTests
         Assert(EventMonsterSpawnCatalog.Lookup(82015, 32088).Count == 4 && EventMonsterSpawnCatalog.Lookup(82014, 32060).Count == 5,
             "82015 & 82014 verified built-in spawns");
 
-        // Live memory override precedence: 1 local run keeps built-in catalog; >=2 local runs overrides
+        // Repeated partial runs do not override the complete catalog.
         var liveMem = new EventMonsterSpawnMemory();
         liveMem.RecordRun(82016, "Map_023", 32124, new List<KeyValuePair<int, int>> { new KeyValuePair<int, int>(1068, 1) });
         var merged1 = EventMonsterSpawnCatalog.LookupWithFallback(82016, 32124, liveMem.Lookup(82016, "Map_023", 32124));
         Assert(merged1.Count == 3 && merged1[0].NodeId == 29, "1 local run keeps verified catalog");
         liveMem.RecordRun(82016, "Map_023", 32124, new List<KeyValuePair<int, int>> { new KeyValuePair<int, int>(1068, 1) });
         var merged2 = EventMonsterSpawnCatalog.LookupWithFallback(82016, 32124, liveMem.Lookup(82016, "Map_023", 32124));
-        Assert(merged2.Count == 1 && merged2[0].NodeId == 1, ">=2 local runs overrides catalog if map updates");
+        Assert(merged2.Count == 3 && merged2[0].NodeId == 29, "Incomplete captures never replace a complete catalog");
+        var newLayout = new EventMonsterSpawnMemory();
+        for (int i = 0; i < 2; i++)
+            newLayout.RecordRun(82016, "Map_023", 32124, new List<KeyValuePair<int, int>> {
+                new KeyValuePair<int, int>(1068, 1), new KeyValuePair<int, int>(1076, 8),
+                new KeyValuePair<int, int>(1076, 11) });
+        var stable = newLayout.Lookup(82016, "Map_023", 32124);
+        Assert(EventMonsterSpawnCatalog.LookupWithFallback(82016, 32124, stable, board65)[0].NodeId == 1,
+            "Complete and repeated changed layout can override the catalog");
+        Assert(EventMonsterSpawnCatalog.LookupWithFallback(82016, 32124, stable, Board(10))[0].NodeId == 29,
+            "Stale off-map observations must not override a verified wave");
 
         // 10. Random-tile spawn guard: random events MUST NOT become false fixed points from stale memory
         var ev32002 = new EventSpawnSpec
@@ -268,9 +283,117 @@ public static class EventMonsterSpawnMathTests
             resolveMonsterName: MonsterName);
         Assert(rollbackPlans.Count == 0, "Already-triggered event at progress 4 does not falsely re-trigger after 307 rollback");
 
+        // 12. 水乡古镇: 32035 can arrive before the first progress update. The
+        // four opening markers give way to exactly two points from 32036.
+        var opening = new EventSpawnSpec
+        {
+            EventId = 32035, TriggerProgress = 1,
+            Params1 = new List<int> { 1015, 1016, 1016, 1016 },
+            Params2 = new List<int> { 51, 33, 24, 42 },
+        };
+        var next = new EventSpawnSpec
+        {
+            EventId = 32036, TriggerProgress = 3,
+            Params1 = new List<int> { 1013, 1014 }, Params2 = new List<int> { 33, 42 },
+        };
+        var schedule = new List<EventSpawnSpec> { opening, next };
+        var triggered = new Dictionary<int, int>();
+        List<TileSpawnBadgeGroup> Forecast(int progress) => EventMonsterSpawnMath.GroupByTile(
+            EventMonsterSpawnMath.BuildUpcomingPlans(progress, progress, 18, 2, schedule, board65,
+                monsterTiles, null, MonsterName, triggeredEventProgress: triggered));
+        var firstWave = Forecast(0);
+        Assert(firstWave.Count == 4 && firstWave[3].NodeId == 51 && firstWave[3].Points[0].MonsterId == 1015,
+            "First wave contains the robot on tile 51");
+        triggered[32035] = 0;
+        Assert(Forecast(0).Count == 0, "A received event is no longer upcoming even at progress zero");
+        var secondWave = Forecast(1);
+        Assert(secondWave.Count == 2 && secondWave[0].NodeId == 33 && secondWave[1].NodeId == 42 &&
+            secondWave.TrueForAll(g => g.MinTurnsAhead == 2), "Only the next two markers remain");
+        Assert(Forecast(3).Count == 0, "Both waves over");
+
+        // 13. An outdated delayed schedule cannot resurrect an observed event.
+        // A different event may still spawn the same monster on the same tile.
+        opening.IsDelayedSchedule = true;
+        schedule.Add(new EventSpawnSpec
+        {
+            EventId = 99999, TriggerProgress = 2, IsDelayedSchedule = true,
+            Params1 = new List<int> { 1015, 1, 1 }, Params2 = new List<int> { 51 },
+        });
+        var repeat = Forecast(0);
+        Assert(repeat.Count == 1 && repeat[0].NodeId == 51 && repeat[0].Points.Count == 1 &&
+            repeat[0].Points[0].EventId == 99999, "A distinct later spawn at the same spot remains visible");
+        triggered.Clear();
+        Assert(Forecast(0).Count == 4, "A new match can show the opening wave again");
+
+        // 14. Even when the input is reversed, a candidate next turn must not
+        // inherit an exact name, count or color from the following turn.
+        var near = new UpcomingEventSpawnPlan { EventId = 36001, TurnsAhead = 1 };
+        var far = new UpcomingEventSpawnPlan { EventId = 36002, TurnsAhead = 2 };
+        near.Points.Add(new ResolvedSpawnPoint { NodeId = 7, TurnsAhead = 1, SourceKind = EventSpawnSourceKind.MonsterTileCandidate });
+        far.Points.Add(new ResolvedSpawnPoint { NodeId = 7, TurnsAhead = 2, SourceKind = EventSpawnSourceKind.StaticExact, MonsterName = "后波怪物" });
+        foreach (var pair in new[] { new[] { near, far }, new[] { far, near } })
+        {
+            var nearest = EventMonsterSpawnMath.GroupByTile(pair);
+            Assert(nearest.Count == 1 && nearest[0].PrimarySourceKind == EventSpawnSourceKind.MonsterTileCandidate
+                && nearest[0].Points.Count == 1 && !EventMonsterSpawnMath.FormatTileBadgeText(nearest[0]).Contains("后波"),
+                "Only the closest wave is projected on a shared tile");
+        }
+        Assert(EventMonsterSpawnMath.FormatPlanSummaryLine(far).Contains("后波怪物"), "F1 still lists later waves");
+        near.Points.Clear();
+        near.Points.Add(new ResolvedSpawnPoint { NodeId = 7, TurnsAhead = 1, SourceKind = EventSpawnSourceKind.RecordedCandidate, MonsterName = "候选怪" });
+        near.Points.Add(new ResolvedSpawnPoint { NodeId = 7, TurnsAhead = 1, SourceKind = EventSpawnSourceKind.StaticExact, MonsterName = "确定怪" });
+        var mixed = EventMonsterSpawnMath.FormatTileBadgeText(EventMonsterSpawnMath.GroupByTile(new[] { near, far })[0]);
+        Assert(mixed.Contains("候选怪?") && mixed.Contains("确定怪") && !mixed.Contains("确定怪?") && !mixed.Contains("后波"),
+            "Same-turn exact and candidate names retain separate confidence");
+
+        // 15. Garden: inferred timing and room state yield to a server reschedule.
+        EventSpawnSpec Garden(int at, EventSpawnScheduleSource source) => new EventSpawnSpec {
+            EventId = 32089, TriggerProgress = at, TriggerLandUnits = new List<int> { 10 },
+            IsDelayedSchedule = true, ScheduleSource = source };
+        List<UpcomingEventSpawnPlan> GardenPlans(params EventSpawnSpec[] specs) =>
+            EventMonsterSpawnMath.BuildUpcomingPlans(8, 8, 18, 2, specs, board65, monsterTiles,
+                id => EventMonsterSpawnCatalog.Lookup(82015, id), MonsterName);
+        var inferred = Garden(9, EventSpawnScheduleSource.Map);
+        var room = Garden(10, EventSpawnScheduleSource.RoomSnapshot);
+        var live = Garden(9, EventSpawnScheduleSource.ServerUpdate);
+        var roomPlans = GardenPlans(room, inferred);
+        Assert(roomPlans.Count == 1 && roomPlans[0].TriggerProgress == 10 && roomPlans[0].Points.Count == 2,
+            "32089 has one authoritative time and one spawn on each of #13 and #14");
+        var changed = GardenPlans(live, inferred, room);
+        Assert(changed.Count == 1 && changed[0].TriggerProgress == 9 &&
+            EventMonsterSpawnMath.GroupByTile(changed).TrueForAll(g => g.Points.Count == 1),
+            "Live schedule wins regardless of input order and never doubles counts");
+        Assert(GardenPlans(inferred, room, Garden(11, EventSpawnScheduleSource.ServerUpdate)).Count == 0,
+            "Moving a wave beyond the horizon removes the previous tip");
+
+        // 16. Forest: the location is verified even when the species can vary.
+        foreach (int id in new[] { 32133, 32134 })
+        {
+            var wave = new EventSpawnSpec { EventId = id, TriggerProgress = 1, LandUnitGroupIds = new List<int> { 3 } };
+            var plan = EventMonsterSpawnMath.BuildUpcomingPlans(0, 0, 18, 2, new[] { wave }, board65,
+                monsterTiles, k => EventMonsterSpawnCatalog.Lookup(82017, k), MonsterName)[0];
+            var forest = EventMonsterSpawnMath.GroupByTile(new[] { plan }).Find(g => g.NodeId == (id == 32133 ? 31 : 9));
+            Assert(forest.PrimarySourceKind == EventSpawnSourceKind.RecordedExact &&
+                EventMonsterSpawnMath.FormatTileBadgeText(forest).Contains("急救兔兔?") &&
+                EventMonsterSpawnMath.PositionSummary(plan).Contains("种类待定"), "Forest variant " + id);
+        }
+
+        // 17. Native HUD takes precedence; check the other side, hide when boxed
+        // in, and recover immediately on the next projection.
+        float placedX, placedY;
+        Assert(EventMonsterSpawnMath.TryPlaceLabel(90, 90, 90, 24, 200, 200,
+            (left, top, w, h) => top < 90, out placedX, out placedY) && placedY > 90, "Avoid native name above tile");
+        Assert(!EventMonsterSpawnMath.TryPlaceLabel(90, 90, 90, 24, 200, 200,
+            (left, top, w, h) => true, out placedX, out placedY), "Never cover a fully occupied area");
+        Assert(EventMonsterSpawnMath.TryPlaceLabel(14, 90, 90, 24, 200, 200,
+            (left, top, w, h) => false, out placedX, out placedY) && placedX == 0f && placedY == 60f,
+            "Return to preferred location and clamp left");
+        Assert(!EventMonsterSpawnMath.TryPlaceLabel(90, 90, 201, 24, 200, 200,
+            (left, top, w, h) => false, out placedX, out placedY), "No off-screen label for overly wide content");
+
         if (_failed == 0)
         {
-            Console.WriteLine("ALL EventMonsterSpawnMathTests PASSED (11 groups)");
+            Console.WriteLine("ALL EventMonsterSpawnMathTests PASSED (17 groups)");
             return 0;
         }
         Console.Error.WriteLine("FAILED count: " + _failed);

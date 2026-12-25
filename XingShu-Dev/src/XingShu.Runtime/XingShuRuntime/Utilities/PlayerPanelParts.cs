@@ -46,6 +46,30 @@ internal static class PanelParts
         return group;
     }
 
+    // FairyGUI builds shapes on its way through the stage, and that is over for this frame when
+    // we draw. The old ones would be seen for one more frame, but already in their new places.
+    // What has never been seen has to wait for it all the same: it has no material before.
+    internal static void Finish(GComponent group)
+    {
+        if (group == null || group.isDisposed) return;
+        for (int i = 0; i < group.numChildren; i++)
+        {
+            GObject part = group.GetChildAt(i);
+            if (part is GComponent inner)
+            {
+                Finish(inner);
+                continue;
+            }
+            if (!part.visible || !Alive(part)) continue;
+            // A rich text has another one inside that draws it.
+            DisplayObject shown = part.displayObject is RichTextField rich ? rich.textField : part.displayObject;
+            NGraphics graphics = shown.graphics;
+            if (graphics?.mesh == null || graphics.mesh.vertexCount == 0) continue;
+            if (shown is TextField text) text.Redraw();
+            else graphics.UpdateMesh();
+        }
+    }
+
     internal static void Drop(ref GComponent layer)
     {
         if (layer != null && !layer.isDisposed) layer.Dispose();
@@ -117,6 +141,13 @@ internal sealed class PanelCanvas
         _painter.Mesh = Mesh;
     }
 
+    // A shape that several graphs share, instead of one of its own.
+    internal void Paint(PanelMesh shared, PanelBox area)
+    {
+        _painter.Mesh = shared;
+        Paint(area);
+    }
+
     // area: everything the mesh covers. FairyGUI finds out from it what overlaps.
     internal void Paint(PanelBox area)
     {
@@ -125,7 +156,7 @@ internal sealed class PanelCanvas
         Graph.SetXY(area.X, area.Y);
         Graph.SetSize(area.W, area.H);
         Graph.shape.graphics.SetMeshDirty();
-        PanelParts.Show(Graph, Mesh.Vertices.Count > 0);
+        PanelParts.Show(Graph, _painter.Mesh.Vertices.Count > 0);
     }
 
     internal void Clear()

@@ -23,6 +23,61 @@ namespace XingShuRuntime.Targeting
         public int TargetTileCount;
         public string SpecialAiTag = "";
         public MonsterTargetPrediction? SteeringTargetBeyondBudget;
+        public readonly List<MonsterTargetPrediction> SteeringCandidates = new List<MonsterTargetPrediction>();
+        public bool SteeringUncertain;
+        public bool DifferentDistances;
+        private bool _missingDirection;
+
+        // Once the dice have landed, use the actual budget (including zero).
+        // STRSkill 100811 / 104011 specify the final movement, not an ATK bonus.
+        internal static int Budget(int hero, int remaining, bool provoked = true)
+        {
+            if (hero == 1059) return 0; // 宝藏桶
+            if (remaining >= 0) return Math.Min(remaining, 64);
+            if (hero == 1008) return 3;
+            if (hero == 1040) return 4;
+            if (hero == 1061) return provoked ? 6 : 2; // STRSkill 106111, before and after it joins in.
+            return MaximumDiceBudget;
+        }
+
+        internal static bool PassesPlayers(int hero)
+        {
+            return hero == 1001 || hero == 1008 || hero == 1040 || hero == 1070;
+        }
+
+        // Only use a challenge reticle for known attackers (STRMonster, 3.3.0).
+        // Never infer that a new monster attacks merely because it can counter.
+        // unbound: the warden after the reveal, the guard and the referee after they were provoked.
+        internal static bool Challenges(int hero, bool hasCrime, bool unbound)
+        {
+            if (hero == 1067 || hero == 1068) return hasCrime || unbound;
+            if (hero == 1061) return unbound;
+            switch (hero)
+            {
+                case 1002: case 1003: case 1005: case 1006: case 1007: case 1009:
+                case 1011: case 1013: case 1015: case 1018: case 1019:
+                case 1020: case 1021: case 1022: case 1023: case 1024:
+                case 1025: case 1026: case 1027: case 1028: case 1029:
+                case 1030: case 1031: case 1034: case 1035: case 1036:
+                case 1037: case 1038: case 1039: case 1041: case 1043:
+                case 1044: case 1045: case 1046: case 1047: case 1048:
+                case 1049: case 1052: case 1053: case 1055: case 1056: case 1057: case 1062:
+                case 1063: case 1064: case 1065: case 1066: case 1069:
+                case 1071: case 1072: case 1073: case 1074: case 1075:
+                case 1076: case 1077: case 1078:
+                case 3001: case 3002: case 3003: case 3004: case 3005: case 3006: case 3051:
+                    return true;
+                default: return false;
+            }
+        }
+
+        // They never start a fight, whoever is in their way (STRMonster, 3.3.0). Those that do harm
+        // in passing are not among them. The referee joins in once somebody has challenged it.
+        internal static bool LeavesAlone(int hero, bool provoked)
+        {
+            return hero == 1010 || hero == 1014 || hero == 1016 || hero == 1017 || hero == 1032 ||
+                hero == 1033 || hero == 1042 || hero == 1054 || hero == 1058 || hero == 1061 && !provoked;
+        }
         public readonly List<MonsterTargetPrediction> Candidates = new List<MonsterTargetPrediction>();
         public readonly List<ForkDecisionSummary> ForkDecisions = new List<ForkDecisionSummary>();
 
@@ -41,12 +96,17 @@ namespace XingShuRuntime.Targeting
             public bool UsedSlotTie;
             public bool UsedRandomTie;
             public bool UsedDefaultPriority;
+            public bool SawSteering;
             public List<int> Path;
         }
 
         public static MonsterTargetPreview Calculate(TargetPredictionInput input, IReadOnlyList<int> firstSteps, int totalBudget = MaximumDiceBudget)
         {
             var preview = new MonsterTargetPreview();
+            if (totalBudget <= 0) return preview;
+            // A confirmed move remains usable while the game hides its arrows.
+            if (input.MoveSegment != null && input.MoveCursor >= 0 && input.MoveCursor < input.MoveSegment.Count)
+                firstSteps = new[] { input.MoveSegment[input.MoveCursor] };
             bool hasAttacked = input.HasAttackedKnown && input.HasAttackedThisTurn;
             if (hasAttacked && (firstSteps == null || firstSteps.Count == 0))
             {
@@ -56,7 +116,7 @@ namespace XingShuRuntime.Targeting
             }
 
             if (!input.GraphKnown || input.GraphEdges == null || !input.MonsterNodeKnown ||
-                !input.PlayersKnown || input.Players == null || firstSteps == null || totalBudget < 1)
+                !input.PlayersKnown || input.Players == null)
             {
                 return preview;
             }
@@ -64,6 +124,7 @@ namespace XingShuRuntime.Targeting
             List<int> adjacent;
             if (!input.GraphEdges.TryGetValue(input.CurrentNode, out adjacent) || adjacent == null) return preview;
 
+            if (firstSteps == null) return preview;
             var validSteps = new List<int>();
             for (int i = 0; i < firstSteps.Count; i++)
             {
@@ -136,11 +197,12 @@ namespace XingShuRuntime.Targeting
 
             preview.AmbiguousFirstStep = validSteps.Count > 1;
 
-            // Index eligible players by tile for O(1) encounter checks along the walk
+            // Index whoever stops it by tile for O(1) encounter checks along the walk
+            var inTheWay = MonsterTargetMath.FilterPlayersInTheWay(input, eligiblePlayers);
             var playersByNode = new Dictionary<int, List<CandidatePlayer>>();
-            for (int i = 0; i < eligiblePlayers.Count; i++)
+            for (int i = 0; i < inTheWay.Count; i++)
             {
-                var p = eligiblePlayers[i];
+                var p = inTheWay[i];
                 if (p.PlayerId == 0) continue;
                 List<CandidatePlayer> bucket;
                 if (!playersByNode.TryGetValue(p.NodeId, out bucket))
@@ -222,7 +284,9 @@ namespace XingShuRuntime.Targeting
                             Confidence = conf
                         };
                         MonsterTargetPrediction existing;
-                        if (!targets.TryGetValue(occ.PlayerId, out existing) || pred.Distance < existing.Distance)
+                        bool known = targets.TryGetValue(occ.PlayerId, out existing);
+                        if (known && pred.Distance != existing.Distance) preview.DifferentDistances = true;
+                        if (!known || pred.Distance < existing.Distance)
                         {
                             targets[occ.PlayerId] = pred;
                         }
@@ -234,6 +298,7 @@ namespace XingShuRuntime.Targeting
                 if (branch.Dist >= totalBudget)
                 {
                     preview.SomeRoutesHaveNoTarget = true;
+                    if (!branch.SawSteering) preview._missingDirection = true;
                     continue;
                 }
 
@@ -242,22 +307,36 @@ namespace XingShuRuntime.Targeting
                 if (!input.GraphEdges.TryGetValue(branch.CurrNode, out nextNeighbors) || nextNeighbors == null)
                 {
                     preview.SomeRoutesHaveNoTarget = true;
+                    if (!branch.SawSteering) preview._missingDirection = true;
                     continue;
                 }
 
+                int moveIndex = input.MoveCursor + branch.Dist;
+                // On a plain road it goes on as it has decided before. To look around on every tile
+                // would take a search through the whole map each time.
+                bool decided = input.MoveSegment != null ? moveIndex > input.MoveSegment.Count : branch.Dist > 1;
                 var legalNext = new List<int>();
                 for (int i = 0; i < nextNeighbors.Count; i++)
                 {
                     int nxt = nextNeighbors[i];
                     if (nxt < 0 || nxt == branch.CurrNode) continue;
-                    if (!allowUTurn && nxt == branch.PrevNode) continue;
+                    if (nxt == branch.PrevNode && (!allowUTurn || decided && nextNeighbors.Count == 2)) continue;
                     if (!input.GraphEdges.ContainsKey(nxt)) continue;
                     if (!legalNext.Contains(nxt)) legalNext.Add(nxt);
+                }
+
+                if (input.MoveSegment != null && moveIndex >= 0 && moveIndex < input.MoveSegment.Count)
+                {
+                    int chosen = input.MoveSegment[moveIndex];
+                    legalNext.Clear();
+                    if (chosen >= 0 && nextNeighbors.Contains(chosen) && input.GraphEdges.ContainsKey(chosen))
+                        legalNext.Add(chosen);
                 }
 
                 if (legalNext.Count == 0)
                 {
                     preview.SomeRoutesHaveNoTarget = true;
+                    if (!branch.SawSteering) preview._missingDirection = true;
                     continue;
                 }
 
@@ -275,6 +354,7 @@ namespace XingShuRuntime.Targeting
                         UsedSlotTie = branch.UsedSlotTie,
                         UsedRandomTie = branch.UsedRandomTie,
                         UsedDefaultPriority = branch.UsedDefaultPriority,
+                        SawSteering = branch.SawSteering,
                         Path = nextPath
                     });
                     continue;
@@ -307,12 +387,13 @@ namespace XingShuRuntime.Targeting
                     });
                 }
 
-                // Record out-of-budget steering target if monster locked onto a distant in-front player (> totalBudget)
+                // A fork can steer toward someone beyond the current movement budget.
+                // Keep all such groups; a single chosen exit does not prove a unique target.
                 if (forkDecision.TargetPlayerId > 0 && forkDecision.TargetDistance > 0 &&
                     branch.Dist + forkDecision.TargetDistance > totalBudget &&
-                    !preview.SteeringTargetBeyondBudget.HasValue)
+                    forkDecision.ChosenExits.Count > 0)
                 {
-                    preview.SteeringTargetBeyondBudget = new MonsterTargetPrediction
+                    var direction = new MonsterTargetPrediction
                     {
                         MonsterId = input.MonsterId,
                         TargetPlayerId = forkDecision.TargetPlayerId,
@@ -327,6 +408,18 @@ namespace XingShuRuntime.Targeting
                         Confidence = forkDecision.IsSameTargetRandomTie ? PredictionConfidence.Low : PredictionConfidence.Medium,
                         Details = forkDecision.Note
                     };
+                    branch.SawSteering = true;
+                    foreach (int tile in forkDecision.TargetTiles)
+                    {
+                        List<CandidatePlayer> group;
+                        if (!playersByNode.TryGetValue(tile, out group)) continue;
+                        direction.TargetNodeId = tile;
+                        foreach (var player in group)
+                        {
+                            direction.TargetPlayerId = player.PlayerId;
+                            preview.AddSteering(direction);
+                        }
+                    }
                 }
 
                 if (forkDecision.IsSameTargetRandomTie) preview.HasSameTargetMultiExitTie = true;
@@ -335,7 +428,9 @@ namespace XingShuRuntime.Targeting
                 bool multiSplit = forkDecision.ChosenExits.Count > 1;
                 if (multiSplit && branch.RandomSplits >= MaxRandomForkSplits)
                 {
-                    // Cap combinatorial growth on synthetic multi-fork loops: follow primary Red>Yellow>Green branch
+                    // Unexplored branches must never become a certain threat.
+                    preview.SomeRoutesHaveNoTarget = true;
+                    preview.SteeringUncertain = true;
                     int primary = forkDecision.ChosenExits[0];
                     var nextPath = new List<int>(branch.Path) { primary };
                     queue.Add(new WalkBranch
@@ -347,6 +442,7 @@ namespace XingShuRuntime.Targeting
                         UsedSlotTie = branch.UsedSlotTie || forkDecision.IsSlotTieBreak,
                         UsedRandomTie = true,
                         UsedDefaultPriority = branch.UsedDefaultPriority,
+                        SawSteering = branch.SawSteering,
                         Path = nextPath
                     });
                     continue;
@@ -365,12 +461,19 @@ namespace XingShuRuntime.Targeting
                         UsedSlotTie = branch.UsedSlotTie || forkDecision.IsSlotTieBreak,
                         UsedRandomTie = branch.UsedRandomTie || multiSplit || forkDecision.IsUnresolvedTie,
                         UsedDefaultPriority = branch.UsedDefaultPriority,
+                        SawSteering = branch.SawSteering,
                         Path = nextPath
                     });
                 }
             }
 
             preview.Candidates.AddRange(targets.Values);
+            if (preview.SteeringCandidates.Count > 0)
+            {
+                preview.SteeringUncertain |= preview._missingDirection || preview.HasRandomNoFrontFork;
+                if (!preview.SteeringUncertain && preview.SteeringCandidates.Count == 1)
+                    preview.SteeringTargetBeyondBudget = preview.SteeringCandidates[0];
+            }
 
             var tiles = new HashSet<int>();
             for (int i = 0; i < preview.Candidates.Count; i++)
@@ -398,6 +501,18 @@ namespace XingShuRuntime.Targeting
             // Display ordering is stable only; it does not break target-selection ties.
             preview.Candidates.Sort((a, b) => a.TargetPlayerId.CompareTo(b.TargetPlayerId));
             return preview;
+        }
+
+        private void AddSteering(MonsterTargetPrediction direction)
+        {
+            foreach (var existing in SteeringCandidates)
+            {
+                if (existing.TargetNodeId != direction.TargetNodeId) SteeringUncertain = true;
+                if (existing.TargetPlayerId != direction.TargetPlayerId) continue;
+                if (existing.Distance != direction.Distance) DifferentDistances = true;
+                return;
+            }
+            SteeringCandidates.Add(direction);
         }
     }
 }

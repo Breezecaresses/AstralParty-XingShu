@@ -16,7 +16,7 @@ namespace XingShuRuntime.Utilities
     /// <summary>
     /// Companion QoL helpers bundled cleanly inside `action-assist` (zero Harmony, PC + Android PE):
     /// 1) Hand-card hover preview for 遥控骰子 (20005) &amp; 命运的指引 (20032) using XingShu's MoveAssistMath;
-    /// 2) Own move-speed bonus below the skill button, left of the native move button (reusing PlayerCombatStatusPolicy, see PlayerMoveMark);
+    /// 2) Own move-speed bonus below the skill button, left of the native move button (see PlayerMoveMark and PlayerMoveSpeed);
     /// 3) Surgical suppression of the star-up top tip (UITipsWindow.com_RoundStart matching localized 1010007);
     /// 4) Auto-skip shop (hotkey O) &amp; auto-skip monster challenge (hotkey K) with zero-lazy ShownNativeWindows
     ///    and a clickable/tappable in-battle quick status pill (works without a keyboard on Android PE!).
@@ -47,8 +47,7 @@ namespace XingShuRuntime.Utilities
         // Own move-speed bonus beside the move button
         private readonly PlayerMoveMark _speedMark = new PlayerMoveMark();
         private double _nextSpeedTick;
-        private readonly HashSet<long> _seenServerAddMove = new HashSet<long>();
-        private readonly Dictionary<long, int> _lastRawExtraMove = new Dictionary<long, int>();
+        private readonly PlayerMoveSpeed _moveSpeed = new PlayerMoveSpeed();
 
         // Upgrade tip cache
         private string _upgradeTipText;
@@ -189,8 +188,7 @@ namespace XingShuRuntime.Utilities
             _handledShopSn = 0L;
             _seenChallengeSn = 0L;
             _handledChallengeSn = 0L;
-            _seenServerAddMove.Clear();
-            _lastRawExtraMove.Clear();
+            _moveSpeed.Clear();
             _speedMark.Set(0, 0);
         }
 
@@ -513,7 +511,7 @@ namespace XingShuRuntime.Utilities
         }
 
         // =====================================================================
-        // 2. Own Move-Speed Bonus Beside the Move Button (Reusing PlayerCombatStatusPolicy)
+        // 2. Own Move-Speed Bonus Beside the Move Button (the number of PlayerMoveSpeed)
         // =====================================================================
 
         private void ReadMoveSpeed(GameLogicManager gm)
@@ -521,37 +519,8 @@ namespace XingShuRuntime.Utilities
             try
             {
                 var self = gm.battle?.GetSelfPlayerData();
-                if (self?.player?.Hero == null)
-                {
-                    _speedMark.Set(0, 0);
-                    return;
-                }
-
-                long pid = self.player.Id;
-                int extraAdd = self.Property?.ExtraAddMovePoint != null ? self.Property.ExtraAddMovePoint.Value : 0;
-                int extraMinus = self.Property?.ExtraMinusMovePoint != null ? self.Property.ExtraMinusMovePoint.Value : 0;
-                int rawNet = extraAdd - extraMinus;
-                if (_lastRawExtraMove.TryGetValue(pid, out int prevRaw) && prevRaw != rawNet) _seenServerAddMove.Add(pid);
-                _lastRawExtraMove[pid] = rawNet;
-                if (extraAdd != 0 || extraMinus != 0) _seenServerAddMove.Add(pid);
-
-                int additionMoveSum = 0;
-                bool hasServer = _seenServerAddMove.Contains(pid);
-                if (!hasServer && extraAdd == 0 && extraMinus == 0 && self.player.Hero.AdditionAttrs != null)
-                {
-                    foreach (var kv in self.player.Hero.AdditionAttrs)
-                    {
-                        var attr = kv.Value;
-                        if (attr != null) additionMoveSum += attr.MovePoint + attr.NextMovePoint + attr.SkillAppendMovePoint2;
-                    }
-                }
-
-                PlayerCombatStatusPolicy.ResolveMoveSpeedBreakdown(
-                    extraAdd, extraMinus, hasServer, additionMoveSum,
-                    self.player.Hero.AppendMovePoint1, self.player.Hero.AppendMovePoint2,
-                    0, 0, 0,
-                    out int permNet, out int tempAdd);
-                _speedMark.Set(permNet + tempAdd, Math.Max(0, extraMinus));
+                int less = self?.Property?.ExtraMinusMovePoint != null ? self.Property.ExtraMinusMovePoint.Value : 0;
+                _speedMark.Set(_moveSpeed.Read(self), Math.Max(0, less));
             }
             catch { }
         }

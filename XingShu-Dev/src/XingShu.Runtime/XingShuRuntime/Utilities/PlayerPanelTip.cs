@@ -189,6 +189,8 @@ internal static class PanelTip
         _plate.Mesh.RoundRect(face.Grow(Rim), Corner + Rim, PanelInk.Ink);
         _plate.Mesh.RoundRect(face, Corner, PanelInk.Face);
         _plate.Paint(face.Grow(Rim + pixel));
+        // It may be said after FairyGUI has been through the stage.
+        PanelParts.Finish(_box);
     }
 
     private static void Build()

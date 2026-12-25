@@ -12,7 +12,7 @@
   {"id":"knockback-preview","name":"击飞预测","description":"战斗前与战斗中结合骰点、攻防分布与标记易伤，纯粹计算击飞怪物概率与期望伤害（已与怪物状态彻底解耦）","types":["MonsterKillProbability"]},
   {"id":"monster-route","name":"怪物索敌路线","description":"基于全量 4.3 万次官服 PVE 分叉实测重构：回合初/本格战后按红＞黄＞绿起步，途中分叉过滤身后玩家并按最近前方→同距1~4号位顺位逐岔口推演（自动适配罪证追击、安全官锁定、隐匿免战与嘲讽，致谢 一路走来 / Glyceryl6）","types":["MonsterTargetRuntime"]},
   {"id":"monster-fork-arrows","name":"分叉路口走向箭头","description":"在棋盘每个分叉路口直接绘制高对比度红（第1优先）/ 黄（第2优先）/ 绿（第3优先）方向箭头与顺位序号，覆盖全 PVE/PVP 官方地图并支持自动随自由镜头缩放与局内一键隐藏","types":["MonsterForkArrowRuntime"]},
-  {"id":"monster-status","name":"怪物状态","description":"在棋盘怪物头顶独立显示实时血量、攻防数值、是否可反击与主动技能冷却，支持 4 项分别开关，不绑定击飞预测","types":["MonsterCooldownRuntime"]},
+  {"id":"monster-status","name":"怪物状态","description":"在怪物名上方显示它自己的像素头像与编号、主动技能冷却、预计击飞奖励和反击图标，4 项可分别开关，不绑定击飞预测","types":["MonsterCooldownRuntime"]},
   {"id":"event-spawn-preview","name":"事件刷怪预警","description":"独立标注未来 2 回合内地图事件刷怪点位（下回合红橙、2回合后琥珀），支持自定义顶部胶囊与横幅位置；卸载后彻底移除","types":["EventMonsterSpawnRuntime"]},
   {"id":"megath-damage","name":"角色伤害理解","description":"对照《吉星派对焚决 v1.3》核验：整合梅加斯轰炸、米米补货星币与治愈衰减预测，以及美工刀/箭袋飞镖/标靶/星光全角色叠加伤害计算","types":["MegathSkillDamageHint"]},
   {"id":"skill-choice-showcase","name":"技能选牌透视","description":"队友发动艾玛「可能性」三选一、芬妮「潜能激发」事件二选一或奖励选牌时，居中弹出游戏原生卡框实时透视并高亮选定项","types":["SkillChoiceShowcaseModule"]},

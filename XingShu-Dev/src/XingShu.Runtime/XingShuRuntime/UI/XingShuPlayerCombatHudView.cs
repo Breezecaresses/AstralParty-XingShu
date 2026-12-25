@@ -19,6 +19,7 @@ namespace XingShuRuntime.UI
         private Toggle _playerHudHpToggle;
         private Toggle _playerHudAtkDefToggle;
         private Toggle _playerHudMoveToggle;
+        private Toggle _playerHudFigureToggle;
         private Slider _playerHudScaleSlider;
         private Slider _playerHudHeadOffYSlider;
         private Text _playerHudScaleText;
@@ -44,7 +45,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -12f), new Vector2(450f, 26f));
 
             Text desc = XingShuUIFactory.CreateText(card, "Description",
-                "显示哪几项由这里决定，对头顶和左侧信息条都有效；血量只在头顶显示。头顶的状态不能拖动，高度可以用下面的滑条调整",
+                "头顶秒表内的数字为技能冷却的剩余回合，对勾为可用，问号为未知；三角旁的数字为攻防增减，已计入前面的数值",
                 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceStretchTop(desc.rectTransform, 40f, 20f, 40f);
 
@@ -55,6 +56,9 @@ namespace XingShuRuntime.UI
             _playerHudHeadToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudHeadToggle", "棋盘头顶(锁)", PlayerCombatStatusHud.ShowHead,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowHead(value); });
             XingShuViewCardHelper.PlaceTopLeft(_playerHudHeadToggle.GetComponent<RectTransform>(), new Vector2(20f, -64f), new Vector2(140f, 30f));
+            Text headHint = XingShuUIFactory.CreateText(card, "PlayerHudHeadHint", "PVE 收纳提示时头顶不显示，左侧玩家栏不受影响",
+                12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceTopLeft(headHint.rectTransform, new Vector2(182f, -64f), new Vector2(320f, 30f));
 
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(card, "ResetPlayerHudLayout", "恢复默认",
                 () => { PlayerCombatStatusHud.ResetLayout(); UpdateSync(); }, 104f, 30f, 12);
@@ -68,13 +72,20 @@ namespace XingShuRuntime.UI
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowHp(value); });
             XingShuViewCardHelper.PlaceTopLeft(_playerHudHpToggle.GetComponent<RectTransform>(), new Vector2(158f, -102f), new Vector2(128f, 30f));
 
-            _playerHudAtkDefToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudAtkDefToggle", "基础攻防", PlayerCombatStatusHud.ShowAtkDef,
+            _playerHudAtkDefToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudAtkDefToggle", "角色攻防", PlayerCombatStatusHud.ShowAtkDef,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowAtkDef(value); });
             XingShuViewCardHelper.PlaceTopLeft(_playerHudAtkDefToggle.GetComponent<RectTransform>(), new Vector2(296f, -102f), new Vector2(126f, 30f));
 
             _playerHudMoveToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudMoveToggle", "额外移速", PlayerCombatStatusHud.ShowMove,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowMove(value); });
             XingShuViewCardHelper.PlaceTopLeft(_playerHudMoveToggle.GetComponent<RectTransform>(), new Vector2(430f, -102f), new Vector2(126f, 30f));
+
+            _playerHudFigureToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudFigureToggle", "头顶头像", PlayerCombatStatusHud.ShowFigure,
+                value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowFigure(value); });
+            XingShuViewCardHelper.PlaceTopLeft(_playerHudFigureToggle.GetComponent<RectTransform>(), new Vector2(564f, -102f), new Vector2(126f, 30f));
+            Text figureHint = XingShuUIFactory.CreateText(card, "PlayerHudFigureHint", "角色的像素头像，便于辨认；头顶只有秒表时不显示",
+                12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceTopLeft(figureHint.rectTransform, new Vector2(700f, -102f), new Vector2(300f, 30f));
 
             XingShuViewCardHelper.AddPercentSliderRow(card, "PlayerHudScale", "头顶显示大小（60%–180%）", 142f,
                 XingShuConfigKeys.PlayerCombatHudScaleMin, XingShuConfigKeys.PlayerCombatHudScaleMax,
@@ -150,6 +161,8 @@ namespace XingShuRuntime.UI
                 _playerHudAtkDefToggle.isOn = PlayerCombatStatusHud.ShowAtkDef;
             if (_playerHudMoveToggle != null && _playerHudMoveToggle.isOn != PlayerCombatStatusHud.ShowMove)
                 _playerHudMoveToggle.isOn = PlayerCombatStatusHud.ShowMove;
+            if (_playerHudFigureToggle != null && _playerHudFigureToggle.isOn != PlayerCombatStatusHud.ShowFigure)
+                _playerHudFigureToggle.isOn = PlayerCombatStatusHud.ShowFigure;
             _suppressCallbacks = false;
             if (_playerHudScaleText != null) _playerHudScaleText.text = $"{Mathf.RoundToInt(scale * 100f)}%";
             if (_playerHudHeadOffYText != null) _playerHudHeadOffYText.text = $"{Mathf.RoundToInt(headOffY)} px";

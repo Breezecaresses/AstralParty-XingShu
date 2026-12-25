@@ -23,10 +23,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		public string Applied;
 
 		public bool OriginalUbb;
-
-		public GTextField WorldStatus;
-
-		public GGraph WorldStatusBack;
 	}
 
 	private sealed class Prediction
@@ -36,10 +32,15 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		public string Name;
 
 		public string Prefix;
+		public string Percent;
 
 		public string Detail;
 
 		public float Probability;
+
+		// What changes the odds of this monster, and with which point it always dodges.
+		public string Note;
+		public int Dodge;
 	}
 
 	private const string ActionId = "xingshu.match.monster-kill";
@@ -455,7 +456,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 	{
 		Instance = this;
 		_enabled = XingShuConfigService.GetBool(XingShuConfigKeys.MatchKillEnabled, XingShuConfigKeys.MatchKillEnabledDefault);
-		MonsterHeadBadgeHost.RegisterProvider("xingshu.knockback-preview", 10, ProvideMonsterHeadBadge);
+		MonsterHeadBadgeHost.RegisterBuiltIn("xingshu.knockback-preview", 10, ProvideMonsterHeadBadge);
 		_fightFontSize = Mathf.Clamp(XingShuConfigService.GetInt(XingShuConfigKeys.MatchKillFightSize, XingShuConfigKeys.MatchKillFightSizeDefault), XingShuConfigKeys.MatchKillFightSizeMin, XingShuConfigKeys.MatchKillFightSizeMax);
 		_fightX = XingShuConfigService.GetFloat(XingShuConfigKeys.MatchKillFightX, XingShuConfigKeys.MatchKillFightXDefault, XingShuConfigKeys.MatchKillFightXMin, XingShuConfigKeys.MatchKillFightXMax);
 		_fightY = XingShuConfigService.GetFloat(XingShuConfigKeys.MatchKillFightY, XingShuConfigKeys.MatchKillFightYDefault, XingShuConfigKeys.MatchKillFightYMin, XingShuConfigKeys.MatchKillFightYMax);
@@ -499,12 +500,14 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		DisposePanel();
 	}
 
-	private string ProvideMonsterHeadBadge(BattlePlayerData monster)
+	private void ProvideMonsterHeadBadge(BattlePlayerData monster, ref MonsterBadgeModel badge)
 	{
-		if (!_enabled || monster?.player == null) return null;
-		if (!_predictions.TryGetValue(monster.player.Id, out Prediction pred) || pred == null || string.IsNullOrEmpty(pred.Prefix))
-			return null;
-		return StatusMarkup(pred, false);
+		if (!_enabled || monster?.player == null) return;
+		if (!_predictions.TryGetValue(monster.player.Id, out Prediction pred) || pred == null) return;
+		badge.Knockback = pred.Percent;
+		badge.KnockbackColor = GetEffectiveProbabilityColorHex(pred.Probability);
+		badge.OddsNote = pred.Note;
+		badge.Dodge = pred.Dodge;
 	}
 
 	private void Update()
@@ -625,7 +628,9 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		}
 		foreach (BattlePlayerData playerData in inst.battle.PlayerDatas)
 		{
-			if (playerData == null || playerData.player == null || playerData.characterType != CharacterType.Monster || playerData.Property == null || playerData.Property.HP.Value <= 0)
+			if (playerData == null || playerData.player == null || playerData.characterType != CharacterType.Monster ||
+				playerData.player.Hero?.MonsterType == Hero.Types.MonsterType.PveAllyMonster ||
+				playerData.Property == null || playerData.Property.HP.Value <= 0)
 			{
 				continue;
 			}
@@ -889,6 +894,55 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		}
 	}
 
+	private static MonsterHitRules ReadMonsterRules(BattlePlayerData attacker, BattlePlayerData defender, bool inFight)
+	{
+		var rules = new MonsterHitRules();
+		if (!IsPveAttack(attacker, defender)) return rules;
+		int monster = defender.player?.Hero?.HeroId ?? 0;
+		bool tagged = false, passive = false;
+		if (!inFight && (monster == MonsterHitRules.SwordSpirit || monster == MonsterHitRules.MandarinDuck))
+		{
+			var monsters = StaticConfigure.Monster?.InfoDict;
+			if (monsters != null && monsters.TryGetValue(monster, out var info) && info != null)
+				passive = info.GetBattlePassiveSkills()?.Contains(monster == MonsterHitRules.SwordSpirit ? 104111 : 104711) == true;
+			if (monster == MonsterHitRules.MandarinDuck)
+			{
+				var marks = attacker.buffContainer?._buffDict?.Values ?? attacker.player?.Hero?.Buffs?.Values;
+				if (marks != null)
+					foreach (var buff in marks)
+						if (buff?.BuffId == MonsterHitRules.PairDebuff) { tagged = true; break; }
+			}
+		}
+		rules.OnChallenge(monster, inFight, passive, tagged);
+		if (!inFight) rules.OnLayers(LayersAgainst(monster, attacker, defender));
+		var buffs = defender.buffContainer?._buffDict?.Values ?? defender.player?.Hero?.Buffs?.Values;
+		if (buffs != null)
+			foreach (var buff in buffs)
+				if (buff != null) rules.Observe(buff.BuffId, buff.Progress);
+		return rules;
+	}
+
+	// Every layer of these gives the attacker two more ATK in a fight against that monster.
+	private static int LayersAgainst(int monster, BattlePlayerData attacker, BattlePlayerData defender)
+	{
+		const int techGiant = 1065, trustInSilicon = 106512, peacock = 1046, plumage = 10460101;
+		if (monster == peacock) return Layers(attacker, plumage) - Layers(defender, plumage);
+		if (monster != techGiant) return 0;
+		var monsters = StaticConfigure.Monster?.InfoDict;
+		if (monsters == null || !monsters.TryGetValue(monster, out var info) || info?.GetBattlePassiveSkills()?.Contains(trustInSilicon) != true) return 0;
+		return attacker.Property?.UniqueNum?.property?.Value ?? 0;
+	}
+
+	private static int Layers(BattlePlayerData who, int buffId)
+	{
+		var buffs = who.buffContainer?._buffDict?.Values ?? who.player?.Hero?.Buffs?.Values;
+		int layers = 0;
+		if (buffs != null)
+			foreach (var buff in buffs)
+				if (buff != null && buff.BuffId == buffId) layers += Math.Max(0, buff.Progress);
+		return layers;
+	}
+
 	private Prediction Build(BattlePlayerData attacker, BattlePlayerData defender, BattleFightData fight)
 	{
 		int num = attacker.Property.ATK.Value;
@@ -1001,13 +1055,25 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			}
 		}
 		string text4 = CombatName(defender);
-		KillProbabilityMath.Result result2 = KillProbabilityMath.Evaluate(num, num2, num3, maxDef, value, distribution, distribution2, num4, estimated, damageBonus);
+		var rules = ReadMonsterRules(attacker, defender, fight != null);
+		KillProbabilityMath.Result result2 = rules.Evaluate(num, num2, num3, maxDef, value, distribution, distribution2, num4, estimated, damageBonus);
+		if (result2 == null)
+		{
+			return new Prediction
+			{
+				Id = defender.player.Id, Name = text4, Prefix = "", Percent = null,
+				Detail = rules.Note + "。特殊效果与最低伤害的结算顺序未确认，暂不显示击飞率。"
+			};
+		}
 		StringBuilder stringBuilder = new StringBuilder();
 		stringBuilder.AppendLine("攻击方：" + CombatName(attacker) + " [" + attacker.player.Id + "] → 防御方：" + text4 + " [" + defender.player.Id + "]");
 		stringBuilder.AppendLine("状态：" + ((text3 == "") ? "战斗数据" : ((text3 == "估") ? "战前估算" : "待出卡预览估算")));
 		stringBuilder.AppendLine(text);
-		stringBuilder.AppendLine("攻击 " + num + "–" + num2 + " / 防御方DEF " + num3 + "–" + maxDef + " / HP " + value);
-		stringBuilder.AppendLine("攻击骰 " + ((num4 == 0) ? "1–6 未揭示" : num4.ToString()) + " / 防御骰 1–6 / " + ((num4 == 0) ? "36种骰组合" : "6种防御骰结果") + " / 防御击飞 " + result2.Text);
+		stringBuilder.AppendLine("攻击 " + (num + rules.EntryAttack) + "–" + (num2 + rules.EntryAttack) + " / 防御方DEF " + (num3 + rules.EntryDefense) + "–" + (maxDef + rules.EntryDefense) + " / HP " + value);
+		if (!string.IsNullOrEmpty(rules.Note)) stringBuilder.AppendLine("怪物效果　" + rules.Note);
+		string thrown = "攻击骰 " + ((num4 == 0) ? "1–6 未揭示" : num4.ToString());
+		if (rules.Dodge == 0) stringBuilder.AppendLine(thrown + " / 防御骰 1–6 / " + ((num4 == 0) ? "36种骰组合" : "6种防御骰结果") + " / 防御击飞 " + result2.Text);
+		else stringBuilder.AppendLine(thrown + (rules.Dodge == MonsterHitRules.AnyPoint ? " / 总是闪避，闪避骰 1–6" : " / 总是闪避，闪避点数固定为 " + rules.Dodge) + " / 闪避击飞 " + result2.Text);
 		stringBuilder.AppendLine("概率口径：" + (result2.IsEstimated ? "期望估计（具体假设见下；未知卡牌权重按范围内整数等概率，不代表真实隐藏权重）" : "已知分布加权期望（普通独立1–6骰假设）"));
 		stringBuilder.AppendLine("攻击分布：" + note);
 		stringBuilder.AppendLine("防御分布：" + note2);
@@ -1051,6 +1117,9 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			Id = defender.player.Id,
 			Name = text4,
 			Prefix = ProbabilityPrefix(defender.characterType == CharacterType.Hero, result2),
+			Percent = result2.Text,
+			Note = rules.Note,
+			Dodge = rules.Dodge,
 			Detail = stringBuilder.ToString(),
 			Probability = (float)result2.Expected
 		};
@@ -1092,7 +1161,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		return true;
 	}
 
-	private void Decorate(GTextField label, Prediction p, bool world = false)
+	private void Decorate(GTextField label, Prediction p)
 	{
 		if (label == null || label.isDisposed)
 		{
@@ -1117,54 +1186,9 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			};
 			_names[label] = value2;
 		}
-		else if (!world && label.text != value2.Applied)
+		else if (label.text != value2.Applied)
 		{
 			value2.Original = label.text;
-		}
-		if (world)
-		{
-			// Keep the native name, number, HP and guide line untouched. The extra
-			// row inherits the existing annotation's camera scale automatically.
-			if (label.parent == null) return;
-			GTextField status = value2.WorldStatus;
-			if (status == null || status.isDisposed || status.parent != label.parent)
-			{
-				if (status != null && !status.isDisposed) status.Dispose();
-				if (value2.WorldStatusBack != null && !value2.WorldStatusBack.isDisposed) value2.WorldStatusBack.Dispose();
-				value2.WorldStatusBack = new GGraph { name = "XINGSHU_MonsterStatusBack", touchable = false };
-				label.parent.AddChild(value2.WorldStatusBack);
-				status = Label(label.parent, 20, Color.white);
-				status.name = "XINGSHU_MonsterStatus";
-				status.autoSize = AutoSizeType.Both;
-				status.singleLine = true;
-				status.UBBEnabled = true;
-				// Native name fonts can be TMP/SDF fonts: their outline is normalized,
-				// unlike a DynamicFont's pixel outline. A 1.5 outline covers the face.
-				// Use an unoutlined face on a separate dark plate for both font types.
-				status.stroke = 0f;
-				value2.WorldStatus = status;
-			}
-			TextFormat format = status.textFormat;
-			int size = Mathf.Clamp(Mathf.RoundToInt(label.textFormat.size * 0.95f), 22, 32);
-			if (format.size != size || format.font != label.textFormat.font)
-			{
-				format.size = size;
-				format.font = label.textFormat.font;
-				status.textFormat = format;
-			}
-			status.text = StatusMarkup(p);
-			GGraph back = value2.WorldStatusBack;
-			float width = status.width + 12f;
-			float height = status.height + 6f;
-			if (!Mathf.Approximately(back.width, width) || !Mathf.Approximately(back.height, height))
-				back.DrawRoundRect(width, height, new Color(0.055f, 0.065f, 0.09f, 0.84f), new float[] { 6f, 6f, 6f, 6f });
-			back.SetXY(label.x - 2f, label.y - height - 4f);
-			status.SetXY(back.x + 6f, back.y + 3f);
-			status.visible = label.visible;
-			status.alpha = label.alpha;
-			back.visible = label.visible;
-			back.alpha = label.alpha;
-			return;
 		}
 		value2.Applied = StatusMarkup(p, false) + "  " + value2.Original;
 		label.UBBEnabled = true;
@@ -1176,12 +1200,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 
 	private static void Restore(GTextField label, NameState state)
 	{
-		if (state.WorldStatus != null)
-		{
-			if (!state.WorldStatus.isDisposed) state.WorldStatus.Dispose();
-			if (state.WorldStatusBack != null && !state.WorldStatusBack.isDisposed) state.WorldStatusBack.Dispose();
-			return;
-		}
 		if (!label.isDisposed && label.text == state.Applied)
 		{
 			label.text = state.Original;
@@ -1614,7 +1632,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		_detail.SetSize(width - 36f, Mathf.Max(1f, height - 292f));
 		int count = _targetOrder.Count;
 		_page = ((count != 0) ? ((_page % count + count) % count) : 0);
-		string text = _status + "\n口径：一次攻击击飞，防御方按防御计算；双方普通1–6骰。\n";
+		string text = _status + "\n计算方式：攻击一次就击飞对方的概率，双方各掷一枚骰子。对方按防御计算，总是闪避的怪物按闪避计算。\n";
 		if (count > 0)
 		{
 			Prediction prediction = _predictions[_targetOrder[_page]];

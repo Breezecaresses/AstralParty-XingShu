@@ -180,12 +180,19 @@ internal sealed class MapCameraProjection
 				_nativeScales.Add(label, nativeScale);
 			}
 			label.SetScale(nativeScale.x * scale, nativeScale.y * scale);
-			if (scale >= 0.999f || !label.visible || label.parent?.displayObject == null) continue;
+			if (scale >= 0.999f || label.parent?.displayObject == null) continue;
 			Vector3 owner = label.GetOwnerPos();
 			if (owner == Vector3.zero) continue;
 			Vector3 screen = camera.WorldToScreenPoint(owner);
 			if (screen.z <= 0f) continue;
 			Vector2 position = label.parent.displayObject.GlobalToLocal(new Vector2(screen.x, Screen.height - screen.y));
+			if (!label.visible)
+			{
+				if (!PortMath.LabelFits(position.x, position.y, scale, GRoot.inst.width, GRoot.inst.height)) continue;
+				// Whom the game hides, it does not tell on which side the leader line starts.
+				label.UpdateOffset(position);
+				label.visible = true;
+			}
 			var character = label.PlayerData?.CharacterInst;
 			bool right = character != null && character.standLand != null && character.canStep == 0
 				&& (character.transform.localPosition - character.standLand.transform.localPosition).x > 0.1f;

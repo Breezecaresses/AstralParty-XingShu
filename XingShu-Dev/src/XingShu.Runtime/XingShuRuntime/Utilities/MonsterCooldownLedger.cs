@@ -3,12 +3,55 @@ using System.Collections.Generic;
 
 namespace XingShuRuntime.Utilities;
 
+// Pure selection rules for the two 3.3.0 monsters whose active skill can
+// differ from RoomPlayer.GetBattleActiveSkillId(). Never treat passive IDs
+// or another actor's entries in the shared round map as a new active skill.
+internal static class MonsterCooldownPolicy
+{
+    internal const int Warden = 1067, Interrogate = 106701, Guilty = 106702;
+    internal const int Referee = 1061, Yellow = 106101, Red = 106102;
+    internal const int LakeBoss = 1026, LakePassive = 102611;
+
+    internal static int Select(int character, int configured, int previous, int cast,
+        IDictionary<int, int> actorMap, bool revealed, bool yellow, bool red)
+    {
+        if (character == Warden && configured == Interrogate)
+        {
+            // The switch after the culprit is revealed is permanent. A late
+            // first-phase packet must not bring the old skill back.
+            if (revealed || previous == Guilty || cast == Guilty) return Guilty;
+            if (Has(actorMap, Guilty) && (!Has(actorMap, Interrogate) ||
+                (actorMap[Guilty] > 0 && actorMap[Interrogate] == 0))) return Guilty;
+            return configured;
+        }
+        if (character != Referee) return configured;
+        if (cast == Yellow || cast == Red) return cast;
+        bool hasYellow = Has(actorMap, Yellow), hasRed = Has(actorMap, Red);
+        if (hasYellow != hasRed) return hasYellow ? Yellow : Red;
+        if (previous == Yellow || previous == Red) return previous;
+        if (yellow != red) return yellow ? Yellow : Red;
+        return configured;
+    }
+
+    private static bool Has(IDictionary<int, int> map, int skill) =>
+        map != null && map.TryGetValue(skill, out int cd) && cd >= 0;
+
+    // The native missing-key default is for the configured skill only. An
+    // omitted term/phase skill must not reset its still-positive observed CD.
+    internal static bool MissingDynamicCooldown(int skill, IDictionary<int, int> map) =>
+        (skill == Guilty || skill == Yellow || skill == Red) && !Has(map, skill);
+
+    // The mutator reduces the CD after casting, not the skill's base value.
+    internal static int EstimateAfterCast(int rounds, int modifier) =>
+        Math.Max(0, rounds + Math.Min(0, modifier));
+}
+
 // Display-only state. Never writes the game's reactive properties or skill map.
 internal sealed class MonsterCooldownLedger
 {
     private sealed class Entry
     {
-        public int Skill, Round = -1, Cooldown = -1;
+        public int Skill, Round = -1, Cooldown = -1, CastRound = int.MinValue, BlockedRound = int.MinValue;
         public long Revision;
         public double ConfirmedAt = double.NegativeInfinity;
         public double RetryAt;
@@ -89,7 +132,22 @@ internal sealed class MonsterCooldownLedger
     internal bool Contains(long monster, int skill)
     { Entry entry; return _entries.TryGetValue(monster, out entry) && entry.Skill == skill; }
 
-    internal bool ObserveSnapshot(long monster, int character, int skill, bool hasCooldown, int cd, double now)
+    internal int ActiveSkill(long monster, int character) =>
+        _entries.TryGetValue(monster, out var entry) && (entry.Character == 0 || entry.Character == character)
+            ? entry.Skill : 0;
+
+    internal void ObserveDamage(long monster, int character, int skill, int hpChange, int threshold)
+    {
+        if (monster == 0 || character != MonsterCooldownPolicy.LakeBoss || skill <= 0 ||
+            threshold <= 0 || hpChange >= -threshold || Round < 0) return;
+        Ensure(monster, skill).BlockedRound = Round;
+    }
+
+    internal bool SkillBlocked(long monster, int skill) =>
+        _entries.TryGetValue(monster, out var entry) && entry.Skill == skill && entry.BlockedRound == Round;
+
+    internal bool ObserveSnapshot(long monster, int character, int skill, bool hasCooldown, int cd, double now,
+        bool reconnected = false)
     {
         if (monster == 0 || character <= 0 || skill <= 0) return false;
         Entry entry;
@@ -97,10 +155,15 @@ internal sealed class MonsterCooldownLedger
             (entry.Character == 0 || entry.Character == character))
         {
             entry.Character = character; entry.LastSeen = now;
-            return false; // Rebuilt client objects are not new server actors.
+            // Only a new authoritative room snapshot may recalibrate a known actor.
+            // A missing value is not proof of readiness, even after reconnect.
+            if (!reconnected || !hasCooldown || cd < 0) return false;
+            ObserveServer(monster, skill, cd, now);
+            return true;
         }
         Remove(monster);
         if (hasCooldown && cd >= 0) ObserveServer(monster, skill, cd, now);
+        else if (skill == MonsterCooldownPolicy.Guilty) Invalidate(monster, skill);
         else ObserveEstimated(monster, skill, 0, now);
         if (_entries.TryGetValue(monster, out entry)) entry.Character = character;
         return true;
@@ -145,9 +208,15 @@ internal sealed class MonsterCooldownLedger
         _entries[monster].Estimated = true;
     }
 
+    internal bool UsedThisRound(long monster, int skill) =>
+        _entries.TryGetValue(monster, out var entry) && entry.Skill == skill && entry.CastRound == Round;
+
     internal bool ObserveSkillUse(long monster, int activeSkill, int usedSkill, bool hasCooldown, int cd, double now)
     {
         if (monster == 0 || activeSkill <= 0) return false;
+        // A reduced cooldown can be below the configured maximum immediately
+        // after a cast. A map-only refresh from a passive isn't proof of a cast.
+        if (usedSkill == activeSkill) Ensure(monster, activeSkill).CastRound = Round;
         // Multi-stage skills can report another SkillId while explicitly
         // updating the configured active skill in this actor's cooldown map.
         if (hasCooldown && cd >= 0)

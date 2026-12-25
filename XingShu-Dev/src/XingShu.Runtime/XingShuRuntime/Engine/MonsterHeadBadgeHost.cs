@@ -5,68 +5,90 @@ using Core.Scene;
 using FairyGUI;
 using GameLogic;
 using Tools;
+using UI;
 using UnityEngine;
+using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.Engine
 {
     /// <summary>
-    /// Engine-level composable badge host rendered directly above each live monster's nameplate.
-    /// Any built-in module (e.g. <c>monster-status</c>, <c>knockback-preview</c>) or third-party
-    /// <see cref="IXingShuPlugin"/> may register an independent provider without coupling to one another.
-    /// Supports compact 2-row grouping: providers with <c>order &lt; 10</c> populate the top stats line
-    /// (e.g. HP/ATK/DEF/Counter) while providers with <c>order &gt;= 10</c> join on the secondary line
-    /// (e.g. Knockback · Cooldown). When only one group has content, the capsule collapses to a single line.
-    /// Uses the canonical <c>XINGSHU_MonsterStatusBack</c> node name so <c>MonsterTargetRuntime</c>
-    /// automatically anchors cleanly above it.
+    /// Built-in MODs hand over values, drawn by <see cref="MonsterBadgeView"/>. Plugin providers
+    /// retain their two ordered markup lines and never need to know about native icon layout.
     /// </summary>
+    // After FairyGUI has been through the stage and the camera has moved (both 100): the game
+    // places its plates on that way. Before the hero plates (110) and the spawn labels (120),
+    // which keep clear of them.
+    [DefaultExecutionOrder(105)]
     public sealed class MonsterHeadBadgeHost : MonoBehaviour
     {
-        internal const string BackChildName = "XINGSHU_MonsterStatusBack";
-        internal const string TextChildName = "XINGSHU_MonsterStatus";
+        // How much is drawn in one frame, in corners of shapes. One plate has five to nine thousand,
+        // and all of them appear at once when a match begins.
+        private const int MostWork = 1400;
+        // A finger that moves farther than this, in units, has not been put down to read.
+        private const float Still = 10f;
+        // How long a plate is left alone after something about it went wrong.
+        private const float PauseSeconds = 3f;
 
         private sealed class ProviderEntry
         {
             public string Id;
             public int Order;
             public MonsterHeadBadgeProvider Provider;
+            public Contribute BuiltIn;
         }
 
-        private sealed class BadgeVisual
-        {
-            public GGraph Back;
-            public GTextField Text;
-            public string LastMarkup;
-        }
+        internal delegate void Contribute(BattlePlayerData monster, ref MonsterBadgeModel model);
 
         private static readonly object Sync = new object();
         private static readonly List<ProviderEntry> Providers = new List<ProviderEntry>();
         private static MonsterHeadBadgeHost _instance;
+        private static ProviderEntry[] _snapshot;
 
-        private readonly Dictionary<GTextField, BadgeVisual> _visuals = new Dictionary<GTextField, BadgeVisual>();
-        private readonly HashSet<GTextField> _seen = new HashSet<GTextField>();
+        private static readonly MonsterBadgePlacement _placement = new MonsterBadgePlacement();
+        private static int _placementFrame = -1;
+        private static readonly List<Rect> _rowParts = new List<Rect>(32);
+        private readonly MonsterHudToggle _toggle = new MonsterHudToggle();
+        internal static bool HintsCollapsed => _instance != null && _instance.isActiveAndEnabled && _instance._toggle.Collapsed;
+
+        // The plates that are on the screen in this frame, in the order in which the game goes
+        // through them: that decides which of two at the same height it pushes up.
+        private readonly List<(BattlePlayerData Monster, PlateBox Name, MonsterBadgeView View)> _active =
+            new List<(BattlePlayerData, PlateBox, MonsterBadgeView)>(16);
+
+        // Only offset the rendered panel. The game's camera interpolation and
+        // overlap pass must keep seeing its own logical GObject.x and y.
+        private readonly List<(UICom_AttrInfo Panel, Vector2 Before, Vector2 After, Vector2 Target)> _edgeShifts =
+            new List<(UICom_AttrInfo, Vector2, Vector2, Vector2)>(16);
+
+        private readonly Dictionary<GTextField, MonsterBadgeView> _visuals = new Dictionary<GTextField, MonsterBadgeView>();
         private readonly List<GTextField> _remove = new List<GTextField>();
+        private readonly BadgeStands _stands = new BadgeStands();
+        // Each of them is heard once a minute.
+        private readonly PanelGuard _guard = new PanelGuard("monster plates"), _plateGuard = new PanelGuard("monster plate"),
+            _markGuard = new PanelGuard("monster marks"), _tipGuard = new PanelGuard("monster tips");
+        private Stage _stage;
+        // The last frame in which FairyGUI has begun its way through the stage.
+        private int _stageFrame = -1;
+        private bool _noStage, _early, _pressed, _dragged;
+        private Vector2 _pressedAt;
         private readonly StringBuilder _topRow = new StringBuilder(96);
         private readonly StringBuilder _botRow = new StringBuilder(96);
         private readonly StringBuilder _sb = new StringBuilder(160);
+        public static void RegisterProvider(string providerId, int order, MonsterHeadBadgeProvider provider) =>
+            Register(providerId, order, provider, null);
 
-        public static void RegisterProvider(string providerId, int order, MonsterHeadBadgeProvider provider)
+        internal static void RegisterBuiltIn(string providerId, int order, Contribute provider) =>
+            Register(providerId, order, null, provider);
+
+        private static void Register(string id, int order, MonsterHeadBadgeProvider provider, Contribute builtIn)
         {
-            if (string.IsNullOrEmpty(providerId) || provider == null) return;
+            if (string.IsNullOrEmpty(id) || (provider == null && builtIn == null)) return;
             lock (Sync)
             {
-                for (int i = 0; i < Providers.Count; i++)
-                {
-                    if (string.Equals(Providers[i].Id, providerId, StringComparison.Ordinal))
-                    {
-                        Providers[i].Order = order;
-                        Providers[i].Provider = provider;
-                        SortProvidersLocked();
-                        EnsureHostIfReady();
-                        return;
-                    }
-                }
-                Providers.Add(new ProviderEntry { Id = providerId, Order = order, Provider = provider });
+                Providers.RemoveAll(p => string.Equals(p.Id, id, StringComparison.Ordinal));
+                Providers.Add(new ProviderEntry { Id = id, Order = order, Provider = provider, BuiltIn = builtIn });
                 SortProvidersLocked();
+                _snapshot = null;
                 EnsureHostIfReady();
             }
         }
@@ -87,6 +109,7 @@ namespace XingShuRuntime.Engine
                         && (expected == null || ReferenceEquals(Providers[i].Provider, expected)))
                     {
                         Providers.RemoveAt(i);
+                        _snapshot = null;
                     }
                 }
             }
@@ -102,7 +125,7 @@ namespace XingShuRuntime.Engine
 
         internal static void Install(GameObject host)
         {
-            if (host == null) return;
+            if (host == null || _instance != null) return;
             if (host.GetComponent<MonsterHeadBadgeHost>() == null)
             {
                 _instance = host.AddComponent<MonsterHeadBadgeHost>();
@@ -139,190 +162,605 @@ namespace XingShuRuntime.Engine
         private void Awake()
         {
             _instance = this;
+            if (GetComponent<LateTextKeeper>() == null) gameObject.AddComponent<LateTextKeeper>();
+        }
+
+        private void OnDisable()
+        {
+            if (_stage != null) LeaveStage();
+            PutBack();
+            _toggle.LeaveBoard();
+            DisposeAllVisuals();
         }
 
         private void OnDestroy()
         {
-            DisposeAllVisuals();
+            OnDisable();
             if (_instance == this) _instance = null;
+        }
+
+        // StageEngine.LateUpdate looks for what was clicked, and then the game places its plates.
+        // Last frame's offset has to be gone in between: a plate is hit where it is seen, and the
+        // game measures from where it has put it itself.
+        private void Update()
+        {
+            if (_stage != null && _stage != Stage.inst) LeaveStage();
+            if (_stage == null && !_noStage) FollowStage();
+            if (_stage == null) PutBack();
+        }
+
+        private void FollowStage()
+        {
+            try
+            {
+                JoinStage();
+            }
+            catch (Exception)
+            {
+                // No such event in this version: then clicks are off by what a plate is moved.
+                _noStage = true;
+            }
+        }
+
+        private void JoinStage()
+        {
+            Stage stage = Stage.inst;
+            if (stage == null) return;
+            stage.beforeUpdate += BeforeStage;
+            stage.afterUpdate += AfterStage;
+            _stage = stage;
+        }
+
+        private void LeaveStage()
+        {
+            _stage.beforeUpdate -= BeforeStage;
+            _stage.afterUpdate -= AfterStage;
+            _stage = null;
+            _early = false;
+        }
+
+        private void BeforeStage()
+        {
+            _stageFrame = Time.frameCount;
+            PutBack();
+        }
+
+        // Only if the order at the top of this class has not been respected: our turn came before
+        // that of the stage, and nothing was in its place yet.
+        private void AfterStage()
+        {
+            if (!_early) return;
+            _early = false;
+            Tick();
+        }
+
+        // The whole interface waits for this, so it must not fail.
+        private void PutBack()
+        {
+            try
+            {
+                RestoreEdges();
+            }
+            catch (Exception ex)
+            {
+                _edgeShifts.Clear();
+                _guard.Report(ex);
+            }
         }
 
         private void LateUpdate()
         {
-            ProviderEntry[] snapshot;
-            lock (Sync)
-            {
-                if (Providers.Count == 0)
-                {
-                    if (_visuals.Count > 0) DisposeAllVisuals();
-                    return;
-                }
-                snapshot = Providers.ToArray();
-            }
+            _early = _stage != null && _stageFrame != Time.frameCount;
+            if (!_early) Tick();
+        }
 
+        private void Tick()
+        {
+            if (!_guard.Ready) return;
             try
             {
+                // Usually there are none left.
+                RestoreEdges();
                 if (!SimpleSingletonProvider<SceneManager>.hasInstance ||
                     SimpleSingletonProvider<SceneManager>.inst.currentType == null ||
                     SimpleSingletonProvider<SceneManager>.inst.currentType.Value != SceneType.Battle ||
                     !SimpleSingletonProvider<GameLogicManager>.hasInstance)
                 {
+                    _toggle.LeaveBoard();
                     if (_visuals.Count > 0) DisposeAllVisuals();
                     return;
                 }
 
-                var battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
+                var logic = SimpleSingletonProvider<GameLogicManager>.inst;
+                var battle = logic?.battle;
                 var players = battle?.PlayerDatas;
                 if (players == null)
                 {
+                    _toggle.LeaveBoard();
                     if (_visuals.Count > 0) DisposeAllVisuals();
                     return;
                 }
 
-                _seen.Clear();
+                bool covered = BadgesCovered();
+                _toggle.Refresh(logic, covered);
+                ProviderEntry[] snapshot;
+                lock (Sync)
+                    snapshot = _snapshot ?? (_snapshot = Providers.ToArray());
+                if (snapshot.Length == 0)
+                {
+                    if (_visuals.Count > 0) DisposeAllVisuals();
+                    return;
+                }
+                if (covered)
+                {
+                    foreach (var visual in _visuals.Values) visual.Hide();
+                }
+
+                bool collapsed = _toggle.Collapsed;
+                _active.Clear();
+                BeginPlacement(battle);
                 for (int i = 0; i < players.Count; i++)
                 {
                     BattlePlayerData pd = players[i];
-                    if (pd == null || pd.player == null || pd.characterType != CharacterType.Monster) continue;
-                    if (pd.Property == null || pd.Property.HP == null || pd.Property.HP.Value <= 0) continue;
-                    if (pd.CharacterInst == null || pd.CharacterInst.window == null || pd.CharacterInst.window.Com_AttrInfo == null) continue;
-
-                    GTextField anchor = pd.CharacterInst.window.Com_AttrInfo.txt_Name;
-                    if (anchor == null || anchor.isDisposed || anchor.parent == null) continue;
-
-                    _topRow.Length = 0;
-                    _botRow.Length = 0;
-                    for (int p = 0; p < snapshot.Length; p++)
+                    if (!ReadNativePlate(pd, out var anchor, out var name, out var scale)) continue;
+                    MonsterBadgeView view = null;
+                    try
                     {
-                        string seg = null;
-                        try
+                        view = ViewOf(pd, anchor, pd.CharacterInst.window.Com_AttrInfo, scale);
+                        if (Time.unscaledTime < view.Paused)
                         {
-                            seg = snapshot[p].Provider(pd);
+                            // Where it has been until then does not matter once it is back.
+                            view.SeenInFrame = -1;
+                            continue;
                         }
-                        catch
-                        {
-                            seg = null;
-                        }
-                        if (string.IsNullOrEmpty(seg)) continue;
-                        StringBuilder targetRow = snapshot[p].Order < 10 ? _topRow : _botRow;
-                        if (targetRow.Length > 0) targetRow.Append("  [color=#D1D5DF]·[/color]  ");
-                        targetRow.Append(seg);
+                        view.Measure();
+                        // Behind a window nothing is told, but the plates stay where they are.
+                        if (!covered) RenderBadge(view, pd, snapshot, collapsed);
+                        int at = _active.Count;
+                        while (at > 0 && _active[at - 1].View.Place > view.Place) at--;
+                        _active.Insert(at, (pd, name, view));
                     }
-
-                    _sb.Length = 0;
-                    if (_topRow.Length > 0) _sb.Append(_topRow);
-                    if (_botRow.Length > 0)
+                    catch (Exception ex)
                     {
-                        if (_sb.Length > 0) _sb.Append('\n');
-                        _sb.Append(_botRow);
+                        // One of them must not take the others with it.
+                        if (view != null)
+                        {
+                            view.Hide();
+                            view.Paused = Time.unscaledTime + PauseSeconds;
+                        }
+                        _plateGuard.Report(ex);
                     }
-
-                    if (_sb.Length == 0) continue;
-                    _seen.Add(anchor);
-                    RenderBadge(anchor, _sb.ToString());
                 }
 
                 CleanupUnseen();
+                Arrange();
+                foreach (var plate in _active) ReserveNativePlate(plate.Monster, plate.Name, plate.View);
+                for (int i = 0, work = 0; i < _active.Count && work < MostWork; i++) work += Draw(_active[i].View);
+                if (_tipGuard.Ready) Tell(covered);
             }
-            catch
+            catch (Exception ex)
             {
+                // A just-recycled native panel must never retain stale numbers.
+                PutBack();
+                _toggle.LeaveBoard();
+                foreach (var visual in _visuals.Values) visual.Hide();
+                _guard.Report(ex);
             }
         }
 
-        private void RenderBadge(GTextField anchor, string markup)
+        // What cannot be drawn is missing on its plate, and nothing else is.
+        private int Draw(MonsterBadgeView view)
         {
-            BadgeVisual vis;
-            if (!_visuals.TryGetValue(anchor, out vis) || vis.Text == null || vis.Text.isDisposed || vis.Text.parent != anchor.parent ||
-                vis.Back == null || vis.Back.isDisposed || vis.Back.parent != anchor.parent)
+            try
             {
-                if (vis != null) DisposeVisual(vis);
-                vis = new BadgeVisual();
-                vis.Back = new GGraph { name = BackChildName, touchable = false };
-                anchor.parent.AddChild(vis.Back);
-                vis.Text = new GTextField
-                {
-                    name = TextChildName,
-                    touchable = false,
-                    autoSize = AutoSizeType.Both,
-                    singleLine = true,
-                    UBBEnabled = true,
-                    stroke = 0f,
-                };
-                anchor.parent.AddChild(vis.Text);
-                _visuals[anchor] = vis;
+                return view.Draw();
             }
-
-            bool multiLine = markup.IndexOf('\n') >= 0;
-            if (vis.Text.singleLine == multiLine)
+            catch (Exception ex)
             {
-                vis.Text.singleLine = !multiLine;
+                _plateGuard.Report(ex);
+                return 0;
             }
-
-            TextFormat fmt = vis.Text.textFormat;
-            int size = Mathf.Clamp(Mathf.RoundToInt(anchor.textFormat.size * (multiLine ? 0.88f : 0.95f)), 20, 32);
-            int lineSpacing = multiLine ? 2 : 0;
-            if (fmt.size != size || fmt.font != anchor.textFormat.font || fmt.lineSpacing != lineSpacing)
-            {
-                fmt.size = size;
-                fmt.font = anchor.textFormat.font;
-                fmt.lineSpacing = lineSpacing;
-                vis.Text.textFormat = fmt;
-            }
-            if (!string.Equals(vis.LastMarkup, markup, StringComparison.Ordinal))
-            {
-                vis.Text.text = markup;
-                vis.LastMarkup = markup;
-            }
-
-            float width = vis.Text.width + 12f;
-            float height = vis.Text.height + 6f;
-            if (!Mathf.Approximately(vis.Back.width, width) || !Mathf.Approximately(vis.Back.height, height))
-            {
-                vis.Back.DrawRoundRect(width, height, new Color(0.055f, 0.065f, 0.09f, 0.84f), new[] { 6f, 6f, 6f, 6f });
-            }
-            vis.Back.SetXY(anchor.x - 2f, anchor.y - height - 4f);
-            vis.Text.SetXY(vis.Back.x + 6f, vis.Back.y + 3f);
-            vis.Text.visible = anchor.visible;
-            vis.Text.alpha = anchor.alpha;
-            vis.Back.visible = anchor.visible;
-            vis.Back.alpha = anchor.alpha;
         }
 
+        private void Tell(bool covered)
+        {
+            try
+            {
+                if (!covered) Hover();
+                PanelTip.Tick();
+            }
+            catch (Exception ex)
+            {
+                PanelTip.Reset();
+                _tipGuard.Report(ex);
+            }
+        }
+
+        // Asks everybody what there is to tell about a monster.
+        private void RenderBadge(MonsterBadgeView view, BattlePlayerData pd, ProviderEntry[] snapshot, bool collapsed)
+        {
+            var data = new MonsterBadgeModel();
+            _topRow.Length = 0;
+            _botRow.Length = 0;
+            for (int p = 0; p < snapshot.Length; p++)
+            {
+                string seg = null;
+                try
+                {
+                    if (snapshot[p].BuiltIn != null)
+                    {
+                        if (!collapsed) snapshot[p].BuiltIn(pd, ref data);
+                        continue;
+                    }
+                    seg = snapshot[p].Provider(pd);
+                }
+                catch (Exception ex)
+                {
+                    // Only what this one has to say is missing. Nobody would know why.
+                    _markGuard.Report(ex);
+                    seg = null;
+                }
+                if (string.IsNullOrEmpty(seg)) continue;
+                StringBuilder targetRow = snapshot[p].Order < 10 ? _topRow : _botRow;
+                if (targetRow.Length > 0) targetRow.Append(" [color=#B9C9DB]·[/color] ");
+                targetRow.Append(seg);
+            }
+
+            _sb.Length = 0;
+            if (_topRow.Length > 0) _sb.Append(_topRow);
+            if (_botRow.Length > 0)
+            {
+                if (_sb.Length > 0) _sb.Append('\n');
+                _sb.Append(_botRow);
+            }
+            view.Bind(data, _sb.Length == 0 ? null : _sb.ToString(), 1f / view.Stand.ScaleX);
+        }
+
+        // These checks only control the monster overlay. Never touch the native
+        // controls or the layout and preferences of any other module.
+        internal static bool BadgesCovered()
+        {
+            if (XingShuRuntime.UI.XingShuUICenter.IsOpen ||
+                (AssistBallGUI.Instance != null && AssistBallGUI.Instance.IsMenuOpen)) return true;
+            var blocking = HandCardVisibility.BlockingWindow;
+            if (blocking != null && blocking != nameof(FightWindow) && blocking != nameof(CardWindow)) return true;
+            var root = GRoot.inst;
+            if (root == null || root.isDisposed) return true;
+            for (int i = root.numChildren - 1; i >= 0; --i)
+            {
+                if (!(root.GetChildAt(i) is Window window) || window.isDisposed || !window.visible ||
+                    !window.onStage || !window.isShowing || window.alpha <= 0f || window.contentPane == null ||
+                    window.contentPane.isDisposed || !window.contentPane.visible) continue;
+                if (window is TipsWindow && window.contentPane is UITipsWindow tips &&
+                    (tips.yourRoundStart?.visible == true || tips.com_RoundStart?.visible == true)) return true;
+                if (window is FightWindow && window.contentPane is UIFightWindow fight && fight.step?.selectedIndex == 0) continue;
+                if (window is CardWindow && window.contentPane is UICardWindow card && card.showContent?.selectedIndex != 1) continue;
+                if ((window is FightWindow || window is CardWindow || window is SettingInBattleWindow ||
+                    window is SinglePlayerSettingInBattleWindow || window is NewGameLibraryWindow ||
+                    window is BattleMonsterWindow || window is BattleRelicInfoWindow || window is BattleHintWindow ||
+                    window is StoryWindow || window is TutorialWindow || window is MessageBoxWindow ||
+                    window is ChatWindow || IsOptionalVoteWindow(window)) &&
+                    !NativeHideUiHelper.IsWindowInHideUi(window)) return true;
+            }
+            return false;
+        }
+
+        // These windows are absent from older TapTap builds.
+        private static bool IsOptionalVoteWindow(Window window)
+        {
+            string name = window.GetType().Name;
+            return name == "ElectionWindow" || name == "VoteRelicWindow";
+        }
+
+        private static bool Displayed(GObject obj)
+        {
+            if (obj == null || obj.isDisposed || !obj.onStage || obj.width <= 1f || obj.height <= 1f) return false;
+            for (GObject parent = obj; parent != null; parent = parent.parent)
+                if (parent.isDisposed || !parent.visible || parent.alpha <= .01f || parent.displayObject == null ||
+                    !parent.displayObject.visible || parent.scaleX <= .01f || parent.scaleY <= .01f) return false;
+            return true;
+        }
+
+        internal static bool OnScreen(GObject obj, float slack = 0f)
+        {
+            if (!Displayed(obj)) return false;
+            var box = Bounds(obj);
+            return box.W > 1f && box.H > 1f && box.X < Screen.width + slack && box.Y < Screen.height + slack &&
+                box.Right > -slack && box.Bottom > -slack;
+        }
+
+        private static PlateBox Bounds(GObject obj)
+        {
+            // FairyGUI's local origin can be the pivot, notably for centered HP.
+            float x = obj.pivotAsAnchor ? -obj.pivotX * obj.width : 0f;
+            float y = obj.pivotAsAnchor ? -obj.pivotY * obj.height : 0f;
+            var a = obj.LocalToGlobal(new Vector2(x, y));
+            var b = obj.LocalToGlobal(new Vector2(x + obj.width, y + obj.height));
+            return new PlateBox(a.x, a.y, b.x - a.x, b.y - a.y);
+        }
+
+        private static void BeginPlacement(BattleLogic battle)
+        {
+            _placementFrame = Time.frameCount;
+            float unit = Screen.height / 1080f;
+            _placement.Begin(new PlateBox(5f * unit, 5f * unit, Screen.width - 10f * unit, Screen.height - 10f * unit));
+            ReservePlayerRows(battle, unit);
+            _placement.EndColumn();
+            var button = _instance != null ? _instance._toggle.VisibleButton : null;
+            if (button != null) _placement.Reserve(Bounds(button));
+        }
+
+        // The hero panels (110) and spawn labels (120) can run even when all
+        // monster providers are disabled. Share one screen-space pass per frame.
+        internal static MonsterBadgePlacement BoardPlacement()
+        {
+            if (_placementFrame != Time.frameCount)
+            {
+                if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return null;
+                var battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
+                var players = battle?.PlayerDatas;
+                if (players == null) return null;
+                BeginPlacement(battle);
+                for (int i = 0; i < players.Count; i++)
+                    if (ReadNativePlate(players[i], out _, out var name, out _))
+                        ReserveNativePlate(players[i], name, null);
+            }
+            return _placement;
+        }
+
+        internal static bool IntersectsHud(float x, float y, float width, float height)
+        {
+            var root = GRoot.inst;
+            if (root == null || root.isDisposed || BoardPlacement() == null) return true;
+            var a = root.LocalToGlobal(new Vector2(x, y));
+            var b = root.LocalToGlobal(new Vector2(x + width, y + height));
+            return _placement.IntersectsHud(new PlateBox(a.x, a.y, b.x - a.x, b.y - a.y));
+        }
+
+        private static bool ReadNativePlate(BattlePlayerData pd, out GTextField anchor, out PlateBox name, out Vector2 scale)
+        {
+            anchor = null;
+            name = default;
+            scale = default;
+            if (pd == null || pd.player == null || pd.characterType != CharacterType.Monster) return false;
+            if (pd.Property == null || pd.Property.HP == null || pd.Property.HP.Value <= 0) return false;
+            if (pd.CharacterInst == null || pd.CharacterInst.window == null || pd.CharacterInst.window.Com_AttrInfo == null) return false;
+
+            anchor = pd.CharacterInst.window.Com_AttrInfo.txt_Name;
+            var info = pd.CharacterInst.window.Com_AttrInfo;
+            if (!Displayed(anchor) || anchor.parent == null) return false;
+            // A plate is held on the screen until all of it would be outside: its monster is still to be
+            // seen then. Where several of them are pushed against an edge, the game lets them tremble a
+            // little, and whoever stands right on it must not come and go.
+            float slack = _instance != null && _instance._visuals.TryGetValue(anchor, out var seen) &&
+                seen.SeenInFrame >= Time.frameCount - 1 ? 8f * Screen.height / 1080f : 0f;
+            if (!OnScreen(info, slack)) return false;
+            var origin = info.LocalToGlobal(Vector2.zero);
+            scale = (info.LocalToGlobal(new Vector2(100f, 100f)) - origin) / 100f;
+            if (!BadgePlate.Real(origin.x + origin.y + scale.x + scale.y) || scale.x < .01f || scale.y < .01f) return false;
+            // Both native panels put their optional rank images before txt_Name.
+            // Reserve only the active image, with no phantom slot for normal monsters.
+            name = Bounds(anchor);
+            int beforeName = info.GetChildIndex(anchor);
+            for (int i = 0; i < beforeName; ++i)
+            {
+                var child = info.GetChildAt(i);
+                if (!Displayed(child)) continue;
+                var icon = Bounds(child);
+                if (icon.X < name.X && icon.Y < name.Bottom && icon.Bottom > name.Y)
+                    name = name.Union(icon);
+            }
+            if (Displayed(info.txt_Number)) name = name.Union(Bounds(info.txt_Number));
+            return true;
+        }
+
+        private void RestoreEdges()
+        {
+            foreach (var shift in _edgeShifts)
+            {
+                if (shift.Panel.isDisposed) continue;
+                var display = shift.Panel.displayObject;
+                // Native camera motion may already have replaced last frame's offset.
+                if (display == null || display.isDisposed || display.x != shift.After.x || display.y != shift.After.y) continue;
+                display.SetXY(shift.Before.x, shift.Before.y);
+                if (shift.Panel.graph_Sign != null && !shift.Panel.graph_Sign.isDisposed)
+                    shift.Panel.UpdateGuideLine(shift.Target);
+            }
+            _edgeShifts.Clear();
+        }
+
+        // dx, dy: in pixels of the screen. Tells whether there is such a place.
+        private bool Inset(UICom_AttrInfo panel, float dx, float dy)
+        {
+            var parent = panel.parent;
+            var display = panel.displayObject;
+            var before = display.xy;
+            var by = parent.GlobalToLocal(new Vector2(dx, dy)) - parent.GlobalToLocal(Vector2.zero);
+            if (!BadgePlate.Real(by.x) || !BadgePlate.Real(by.y)) return false;
+            var target = panel.graph_Sign.xy;
+            display.SetXY(before.x + by.x, before.y + by.y);
+            _edgeShifts.Add((panel, before, display.xy, target));
+            // The plate moves, the end of its leader stays over the monster.
+            target.x -= by.x / panel.scaleX;
+            target.y -= by.y / panel.scaleY;
+            panel.UpdateGuideLine(target);
+            // It has turned at once, but gets its new length only when FairyGUI passes by.
+            panel.graph_Guide.displayObject.graphics.UpdateMesh();
+            return true;
+        }
+
+        private void Arrange()
+        {
+            float unit = PlayerPanelRows.Pixel;
+            bool ours = false;
+            _stands.Clear();
+            foreach (var plate in _active)
+            {
+                MonsterBadgeView view = plate.View;
+                UICom_AttrInfo info = view.Info;
+                BadgeStand stand = view.Stand;
+                stand.Line = info.y;
+                stand.Away = (info.graph_Sign.y - BadgePlate.Height * .5f - BadgePush.Rise) * info.scaleY;
+                stand.Size = info.scaleY;
+                stand.Upper = view.Upper;
+                stand.Lower = view.Lower;
+                _stands.Add(stand);
+                ours |= view.HasStrip || view.HasPaper || view.HasTape;
+            }
+            int lost = _stands.Arrange(_placement, ours, unit, Screen.height * unit - 4f, Time.deltaTime, Time.unscaledDeltaTime);
+            foreach (var plate in _active)
+            {
+                BadgeStand stand = plate.View.Stand;
+                if (!stand.Moves || Inset(plate.View.Info, stand.ByX, stand.ByY)) continue;
+                stand.Forget();
+                lost++;
+            }
+            // Nobody would see why.
+            if (lost > 0) _plateGuard.Report(new InvalidOperationException("no place for " + lost + " of " + _active.Count));
+        }
+
+        // What a mark on a plate means is said while the pointer rests on it. With a button held
+        // down the map is being dragged, and a finger has to stay where it was put.
+        private void Hover()
+        {
+            Stage stage = Stage.inst;
+            if (stage == null || GRoot.inst == null) return;
+            Vector2 at = stage.touchPosition;
+            if (Stage.touchScreen)
+            {
+                bool one = stage.touchCount == 1;
+                if (one && !_pressed)
+                {
+                    _pressedAt = at;
+                    _dragged = false;
+                }
+                _pressed = one;
+                _dragged |= (at - _pressedAt).magnitude * PlayerPanelRows.Pixel > Still;
+                if (!one || _dragged) return;
+            }
+            else if (Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2)) return;
+            for (int i = _active.Count - 1; i >= 0; i--)
+            {
+                MonsterBadgeView view = _active[i].View;
+                if (!view.Under(at)) continue;
+                // Unless a card, a button or a window is in front of it.
+                GObject front = GRoot.inst.touchTarget;
+                while (front != null && front != view.Info.parent) front = front.parent;
+                if (front != null || GRoot.inst.touchTarget == null) view.Rest();
+                return;
+            }
+        }
+
+        // name: as it was before the plate was moved. What is asked here has moved with it.
+        private static void ReserveNativePlate(BattlePlayerData pd, PlateBox name, MonsterBadgeView view)
+        {
+            var info = pd.CharacterInst.window.Com_AttrInfo;
+            // SwitchInfo moves txt_HP independently of txt_Name. Always measure
+            // the field itself, including on the press and release frames.
+            var band = Displayed(info.txt_HP) ? Bounds(info.txt_HP) : default;
+            if (info.ShowInfo?.selectedIndex == 1)
+            {
+                if (Displayed(info.txt_ATK)) band = band.Union(Bounds(info.txt_ATK));
+                if (Displayed(info.txt_DEF)) band = band.Union(Bounds(info.txt_DEF));
+                if (Displayed(info.txt_Move)) band = band.Union(Bounds(info.txt_Move));
+            }
+            var locked = info.GetChild("txt_LockHp"); // Not present on all channels.
+            if (Displayed(locked)) band = band.Union(Bounds(locked));
+            if (view != null)
+            {
+                name = name.Shift(view.Stand.ByX, view.Stand.ByY);
+                if (view.HasStrip) _placement.Reserve(view.Stand.InPixels(view.Strip));
+                if (view.HasPaper) _placement.Reserve(view.Stand.InPixels(view.Paper));
+                if (view.HasTape) _placement.Reserve(view.Stand.InPixels(view.Tape));
+            }
+            _placement.Reserve(name);
+            if (band.W > 0f) _placement.Reserve(band);
+            if (Displayed(info.list_Buff) && info.list_Buff.numItems > 0) _placement.Reserve(Bounds(info.list_Buff));
+        }
+
+        private static void ReservePlayerRows(BattleLogic battle, float unit)
+        {
+            var container = battle.battleInfo?.UIObject?.com_BattlePlayer?.com_Container;
+            if (container == null || container.isDisposed || !container.onStage) return;
+            for (int i = 0; i < 4; ++i)
+            {
+                var row = i == 0 ? container.com_Player_1 : i == 1 ? container.com_Player_2 :
+                    i == 2 ? container.com_Player_3 : container.com_Player_4;
+                var player = row?.com_player;
+                if (!OnScreen(player)) continue;
+                var box = Bounds(player);
+                // Include status icons extending past the native portrait.
+                box = new PlateBox(box.X, box.Y, box.W + 80f * unit, box.H);
+                _placement.Reserve(box);
+                // And what else our own modules have added: the strip, the key chips, an open hand.
+                PlateBox whole = box;
+                _rowParts.Clear();
+                PlayerPanelRows.All[i].Taken(_rowParts);
+                foreach (Rect part in _rowParts)
+                {
+                    if (part.x >= box.X && part.y >= box.Y && part.xMax <= box.Right && part.yMax <= box.Bottom) continue;
+                    var space = new PlateBox(part.x, part.y, part.width, part.height);
+                    _placement.Reserve(space);
+                    // Unless the user has moved it away from the card.
+                    if (space.X < box.Right + 48f * unit && space.Right > box.X - 48f * unit &&
+                        space.Y < box.Bottom && space.Bottom > box.Y) whole = whole.Union(space);
+                }
+                _placement.ReserveRow(whole);
+            }
+        }
+
+        private MonsterBadgeView ViewOf(BattlePlayerData owner, GTextField anchor, UICom_AttrInfo info, Vector2 scale)
+        {
+            if (!_visuals.TryGetValue(anchor, out var view) || view.Info != info)
+            {
+                view?.Dispose();
+                _visuals[anchor] = view = new MonsterBadgeView(info);
+            }
+            // Back on the screen, or new: it is where it belongs, without a way there.
+            view.Stand.Fresh = view.SeenInFrame != Time.frameCount - 1;
+            view.SeenInFrame = Time.frameCount;
+            view.Owner = owner;
+            view.Place = info.parent.GetChildIndex(info);
+            Vector2 at = info.displayObject.LocalToGlobal(Vector2.zero);
+            view.Stand.X = at.x;
+            view.Stand.Y = at.y;
+            view.Stand.ScaleX = scale.x;
+            view.Stand.ScaleY = scale.y;
+            return view;
+        }
+
+        // Those out of sight, and all of them during a fight, keep what has been drawn. A view
+        // goes with its monster: the game leaves the plate of a dead one where it is, and makes a
+        // new one for every monster that comes.
         private void CleanupUnseen()
         {
             _remove.Clear();
             foreach (var kv in _visuals)
             {
-                if (kv.Key == null || kv.Key.isDisposed || !_seen.Contains(kv.Key))
+                if (kv.Key.isDisposed || kv.Value.Info.isDisposed) _remove.Add(kv.Key);
+                else if (kv.Value.SeenInFrame != Time.frameCount)
                 {
-                    _remove.Add(kv.Key);
+                    kv.Value.Hide();
+                    if (!Lives(kv.Value.Owner)) _remove.Add(kv.Key);
                 }
             }
-            for (int i = 0; i < _remove.Count; i++)
+            foreach (GTextField key in _remove)
             {
-                GTextField key = _remove[i];
-                if (_visuals.TryGetValue(key, out BadgeVisual vis))
-                {
-                    DisposeVisual(vis);
-                    _visuals.Remove(key);
-                }
+                _visuals[key].Dispose();
+                _visuals.Remove(key);
             }
         }
+
+        private static bool Lives(BattlePlayerData monster) => monster?.CharacterInst != null && monster.Property?.HP != null && monster.Property.HP.Value > 0;
 
         private void DisposeAllVisuals()
         {
-            foreach (var kv in _visuals)
-            {
-                DisposeVisual(kv.Value);
-            }
+            PutBack();
+            foreach (var visual in _visuals.Values) visual.Dispose();
             _visuals.Clear();
-        }
-
-        private static void DisposeVisual(BadgeVisual vis)
-        {
-            if (vis == null) return;
-            try { if (vis.Text != null && !vis.Text.isDisposed) vis.Text.Dispose(); } catch { }
-            try { if (vis.Back != null && !vis.Back.isDisposed) vis.Back.Dispose(); } catch { }
+            _active.Clear();
+            BadgeHeads.Forget();
+            BadgeRuler.Forget();
         }
     }
 }

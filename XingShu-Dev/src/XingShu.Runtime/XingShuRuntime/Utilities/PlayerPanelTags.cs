@@ -41,6 +41,7 @@ internal sealed class PanelTeamRibbon
             _screen = screen;
             _pixel = pixel;
             Draw();
+            row.Cover(_layer, PanelRibbon.Around(Math.Min(text.Replace(" ", "").Length, PanelRibbon.MostLetters), edge, screen));
         }
         _layer.SetXY(row.Nudge.x, row.Nudge.y);
         _layer.touchable = PlayerPanelRows.Clickable;
@@ -177,7 +178,9 @@ internal sealed class PanelTagLine
             _labels[i].Hide();
             _spots[i].Hide();
         }
-        _pills.Paint(new PanelBox(start, PanelTags.Y, right - start, PanelTags.Height).Grow(PanelTags.Rim + pixel));
+        PanelBox all = new PanelBox(start, PanelTags.Y, right - start, PanelTags.Height);
+        _pills.Paint(all.Grow(PanelTags.Rim + pixel));
+        row.Cover(_layer, all);
     }
 
     // Returns the width that is left of it.

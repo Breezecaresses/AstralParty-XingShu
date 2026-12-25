@@ -176,8 +176,8 @@ namespace XingShuRuntime.Targeting
                             // Keep FrontMost unresolved until a map profile establishes it.
                             bool progressKnown = false;
                             float progress = 0f;
-                            bool slotKnown = bpd.player != null;
-                            int slot = slotKnown ? bpd.player.Slot : -1;
+                            int slot = bpd.player.Slot;
+                            bool slotKnown = slot >= 0 && slot < 4;
                             bool isValid = isAlive && nodeId >= 0;
 
                             candidatePlayers.Add(new CandidatePlayer(pId, nodeId, progress, progressKnown, slot, slotKnown, isAlive, isValid));

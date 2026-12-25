@@ -69,6 +69,9 @@ internal sealed class PlayerPanelChips
             _spotted = PanelParts.Group(Layer, true);
         }
 
+        // From the first chip to the last one.
+        private float _wide;
+
         protected override PanelBox Draw(PanelRow row)
         {
             float scale = _all._scale, picture = PanelChips.Picture * scale, icon = PanelChips.Icon * scale;
@@ -97,9 +100,12 @@ internal sealed class PlayerPanelChips
                 _icons[i].Dim(!chip.Lit);
                 _spots[i].Show(Around(x, picture));
             }
+            _wide = count == 0 ? 0f : (count - 1) * step + picture;
             // An unlocked line without chips shows where they would start.
             return new PanelBox(first - picture * .5f, _all._middle - picture * .5f, (Math.Max(count, 3) - 1) * step + picture, picture);
         }
+
+        protected override PanelBox Solid(PanelBox space) => new PanelBox(space.X, space.Y, _wide, space.H);
 
         private PanelBox Around(float x, float size) => new PanelBox(x - size * .5f, _all._middle - size * .5f, size, size);
 

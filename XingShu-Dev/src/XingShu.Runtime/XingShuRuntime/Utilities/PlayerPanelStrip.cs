@@ -210,6 +210,7 @@ internal sealed class PlayerPanelStrips
         bool passive = _columns.HasDial && reading.Dial == StripDial.Passive;
         mine.Word.Write(passive ? "被动" : "", PanelGrid.Font(StripLayout.WordSize * _scale), PanelInk.Soft);
         mine.Word.Place(at.WordX, at.WordBaseline);
+        row.Cover(mine.Layer, at.Bounds);
         mine.Due = false;
         mine.Drawn = true;
     }

@@ -454,7 +454,8 @@ internal struct PanelTray
         PanelGrid.Snap(pictures.Right - rim - note.W, pixel), PanelGrid.Snap(pictures.Bottom - rim - note.H, pixel), note.W, note.H);
 }
 
-internal enum StripDial { None, Ready, Cooling, Unknown, Passive }
+// Blocked: ready or not, it cannot be used in this round.
+internal enum StripDial { None, Ready, Cooling, Unknown, Passive, Blocked }
 
 internal enum StripLabel { Attack, AttackChange, Defense, DefenseChange, Move, Cooldown }
 

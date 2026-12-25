@@ -35,6 +35,9 @@ internal abstract class PanelPiece
     // Returns the space it takes.
     protected abstract PanelBox Draw(PanelRow row);
 
+    // What of that space hides the board.
+    protected virtual PanelBox Solid(PanelBox space) => space;
+
     // Where it is when nobody has moved it. A part that belongs to another one goes with it.
     protected virtual Vector2 Home => Vector2.zero;
 
@@ -93,6 +96,7 @@ internal abstract class PanelPiece
         }
         Wait.Begin();
         _bounds = Draw(row);
+        row.Cover(Layer, Solid(_bounds));
         _due = false;
         _drawn = true;
     }

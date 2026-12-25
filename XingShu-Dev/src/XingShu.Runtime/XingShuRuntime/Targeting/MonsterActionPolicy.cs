@@ -12,6 +12,46 @@ namespace XingShuRuntime.Targeting
         public bool IsPursuitTarget;
     }
 
+    // MoveS2C.NodeIds contains future tiles, not a path prefixed with the
+    // starting tile. Keep a monotonic cursor: revisiting a tile is legal.
+    internal sealed class MonsterPathCursor
+    {
+        internal readonly List<int> Path;
+        internal int Next { get; private set; }
+        internal bool Active { get { return Next < Path.Count; } }
+        private int _lastNode, _lastSteps;
+
+        internal MonsterPathCursor(IEnumerable<int> nodes, int origin, int steps)
+        {
+            Path = nodes == null ? new List<int>() : new List<int>(nodes);
+            _lastNode = origin;
+            _lastSteps = steps;
+        }
+
+        internal void Advance(int node, int steps)
+        {
+            if (!Active || node < 0) return;
+            // CharacterMove decrements canStep and changes standLand together.
+            // A whole loop may pass between refresh ticks, leaving the same tile.
+            int consumed = _lastSteps - steps;
+            if (steps >= 0 && consumed > 0 && consumed <= Path.Count - Next &&
+                Path[Next + consumed - 1] == node)
+            {
+                Next += consumed;
+            }
+            else if (node != _lastNode)
+            {
+                int landed = Path.IndexOf(node, Next);
+                // A teleport or a replacement path invalidates all old markers.
+                Next = landed < 0 ? Path.Count : landed + 1;
+            }
+            _lastNode = node;
+            _lastSteps = steps;
+        }
+
+        internal void Finish() { Next = Path.Count; }
+    }
+
     /// <summary>
     /// Pure formatting and path-marker policy for Monster Action Visualization (dice roll + movement choice).
     /// Kept dependency-free (C# 5 compatible) for direct unit testing.
@@ -108,24 +148,24 @@ namespace XingShuRuntime.Targeting
 
         public static List<MonsterPathMarker> BuildStepMarkers(IList<int> pathNodes, int currentNodeId, int pursuitNodeId)
         {
+            // Legacy callers provide a full path. The live overlay uses a
+            // cursor instead so repeated visits are distinguished.
+            int start = pathNodes != null && currentNodeId >= 0 ? pathNodes.IndexOf(currentNodeId) + 1 : 0;
+            return BuildRemainingMarkers(pathNodes, start, pursuitNodeId);
+        }
+
+        internal static List<MonsterPathMarker> BuildRemainingMarkers(IList<int> pathNodes, int startIndex, int pursuitNodeId)
+        {
             var markers = new List<MonsterPathMarker>();
-            if (pathNodes == null || pathNodes.Count == 0)
-            {
-                return markers;
-            }
-
-            int startIndex = 0;
-            if (currentNodeId >= 0 && pathNodes[0] == currentNodeId)
-            {
-                startIndex = 1;
-            }
-
+            if (pathNodes == null || startIndex < 0 || startIndex >= pathNodes.Count) return markers;
             int step = 0;
+            var shown = new HashSet<int>();
             for (int i = startIndex; i < pathNodes.Count; i++)
             {
                 int nodeId = pathNodes[i];
                 if (nodeId < 0) continue;
                 step++;
+                if (!shown.Add(nodeId)) continue; // Only the next visit can fit on a tile.
                 markers.Add(new MonsterPathMarker
                 {
                     NodeId = nodeId,

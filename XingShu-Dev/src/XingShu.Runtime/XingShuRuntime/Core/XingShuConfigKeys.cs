@@ -594,7 +594,9 @@ internal static class XingShuConfigKeys
 	internal const bool PlayerCombatHudShowHeadDefault = true;
 	internal const string PlayerCombatHudShowAvatar = "XINGSHU_PLAYER_HUD_AVATAR";
 	internal const bool PlayerCombatHudShowAvatarDefault = true;
-	internal const string PlayerCombatHudHeadOffsetY = "XINGSHU_PLAYER_HEAD_OFF_Y";
+	// V2: the plates used to hang on the bounds of the sprite. An offset that made up
+	// for that would now move them away from the hair.
+	internal const string PlayerCombatHudHeadOffsetY = "XINGSHU_PLAYER_HEAD_OFF_Y_V2";
 	internal const float PlayerCombatHudHeadOffsetYMin = -120f;
 	internal const float PlayerCombatHudHeadOffsetYMax = 120f;
 	internal const float PlayerCombatHudHeadOffsetYDefault = 0f;
@@ -610,6 +612,8 @@ internal static class XingShuConfigKeys
 	internal const bool PlayerCombatHudShowAtkDefDefault = true;
 	internal const string PlayerCombatHudShowMove = "XINGSHU_PLAYER_HUD_MOVE";
 	internal const bool PlayerCombatHudShowMoveDefault = true;
+	internal const string PlayerCombatHudShowFigure = "XINGSHU_PLAYER_HUD_FIGURE";
+	internal const bool PlayerCombatHudShowFigureDefault = true;
 
 	// 局内左侧玩家栏 (PanelPlace)：信息条、状态图标、关键筹码、点赞、手牌各存一份大小和偏移，
 	// 键名是这个前缀加部件名。旧版调过的位置不适用于新的默认排版，所以不沿用旧键。
@@ -813,17 +817,17 @@ internal static class XingShuConfigKeys
 	internal const string ShopShowcaseSelfBuildShop = "XINGSHU_SHOP_SHOWCASE_SELF_BUILD_SHOP";
 	internal const bool ShopShowcaseSelfBuildShopDefault = true;
 
-	// 怪物状态独立模块（monster-status，原怪物技能冷却升级：血量/攻防/反击/技能冷却，完全解耦击飞预测）
+	// 怪物状态独立模块（monster-status，技能冷却、反击图标、预计星币，独立于击飞预测）
 	internal const string MonsterCooldownEnabled = "XINGSHU_MONSTER_COOLDOWN_ENABLED";
 	internal const bool MonsterCooldownEnabledDefault = true;
-	internal const string MonsterStatusShowHp = "XINGSHU_MONSTER_STATUS_SHOW_HP";
-	internal const bool MonsterStatusShowHpDefault = true;
-	internal const string MonsterStatusShowAtkDef = "XINGSHU_MONSTER_STATUS_SHOW_ATKDEF";
-	internal const bool MonsterStatusShowAtkDefDefault = true;
+	internal const string MonsterStatusShowReward = "XINGSHU_MONSTER_STATUS_SHOW_REWARD";
+	internal const bool MonsterStatusShowRewardDefault = true;
 	internal const string MonsterStatusShowCounter = "XINGSHU_MONSTER_STATUS_SHOW_COUNTER";
 	internal const bool MonsterStatusShowCounterDefault = true;
 	internal const string MonsterStatusShowCooldown = "XINGSHU_MONSTER_STATUS_SHOW_CD";
 	internal const bool MonsterStatusShowCooldownDefault = true;
+	internal const string MonsterStatusShowHead = "XINGSHU_MONSTER_STATUS_SHOW_HEAD";
+	internal const bool MonsterStatusShowHeadDefault = true;
 
 	// 组队与开黑查询独立模块（party-detector）
 	internal const string PartyDetectorEnabled = "XINGSHU_PARTY_DETECTOR_ENABLED";
