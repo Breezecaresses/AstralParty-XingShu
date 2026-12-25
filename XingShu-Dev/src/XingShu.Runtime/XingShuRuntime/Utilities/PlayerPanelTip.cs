@@ -27,6 +27,7 @@ internal static class PanelTip
     // answers for.
     private static GObject _part;
     private static object _spot;
+    private static bool _beside;
     private static PanelBox _where;
     private static int _seenInFrame;
     private static Func<string> _say;
@@ -36,9 +37,10 @@ internal static class PanelTip
     internal static bool Open => _said != null;
 
     // say: what there is to say, asked again while it is open. Nothing keeps it closed.
-    internal static void Attach(GObject part, Func<string> say)
+    // beside: to the left of it instead of below, where the next button is.
+    internal static void Attach(GObject part, Func<string> say, bool beside = false)
     {
-        part.onRollOver.Add((EventCallback0)(() => Over(part, say)));
+        part.onRollOver.Add((EventCallback0)(() => Over(part, say, beside)));
         part.onRollOut.Add((EventCallback0)(() => Out(part)));
     }
 
@@ -78,10 +80,11 @@ internal static class PanelTip
 
     private static string Small(string text, int color) => "[size=" + SmallSize + "]" + Ink(text, color) + "[/size]";
 
-    private static void Over(GObject part, Func<string> say)
+    private static void Over(GObject part, Func<string> say, bool beside)
     {
         Begin(say);
         _part = part;
+        _beside = beside;
     }
 
     private static void Out(GObject part)
@@ -102,6 +105,7 @@ internal static class PanelTip
         Hide();
         _part = null;
         _spot = null;
+        _beside = false;
         _say = null;
     }
 
@@ -227,7 +231,8 @@ internal static class PanelTip
         }
         float pixel = PlayerPanelRows.Pixel, y = box.Bottom + Away;
         if (y + _h > root.height - Margin) y = box.Y - Away - _h;
-        float x = PanelGrid.Clamp(box.X, Margin, root.width - _w - Margin);
+        float x = PanelGrid.Clamp(_beside ? box.X - Away - _w : box.X, Margin, root.width - _w - Margin);
+        if (_beside) y = PanelGrid.Clamp(box.MiddleY - _h * .5f, Margin, root.height - _h - Margin);
         _box.SetXY(PanelGrid.Snap(x, pixel), PanelGrid.Snap(Mathf.Max(Margin, y), pixel));
         PanelParts.Show(_box, true);
     }

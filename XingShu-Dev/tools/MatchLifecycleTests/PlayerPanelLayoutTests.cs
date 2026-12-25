@@ -179,7 +179,9 @@ internal static class PlayerPanelLayoutTests
             {
                 PanelBox ribbon = PanelRibbon.Around(letters, edge, edge - notch);
                 Check(ribbon.H + 2f * PanelRibbon.Rim < PanelGrid.Pitch - 4f, "ribbons of two rows do not touch");
-                Check(ribbon.Y >= 0f && ribbon.Bottom <= PanelGrid.Pitch, "a ribbon stays beside its own card");
+                Check(ribbon.Y >= 0f && ribbon.Bottom + PanelRibbon.Rim < PanelGrid.Pitch, "a ribbon stays beside its own card");
+                // Every word in use has four letters or less.
+                Check(letters > 4 || ribbon.Y - PanelRibbon.Rim > PanelRibbon.NumberBottom, "the count of evidence above it can be read");
                 Check(ribbon.X + PanelRibbon.Corner < edge - notch && ribbon.Right > edge, "a ribbon hangs at the edge of the screen");
                 Check(Math.Abs(ribbon.Right - PanelRibbon.Around(letters, edge, edge).Right) < .01f, "and ends in the same place on every screen");
                 for (int i = 0; i < letters; i++)

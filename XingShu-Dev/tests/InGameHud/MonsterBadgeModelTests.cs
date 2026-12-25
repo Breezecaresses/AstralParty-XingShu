@@ -124,29 +124,13 @@ internal static class MonsterBadgeModelTests
     {
         var state = new MonsterHudSession();
         Check(!state.Toggle(0, 0) && !state.Observe(0, 5), "not yet in a room");
-        Check(state.Observe(3, 10) && !state.Collapsed && state.Caption == "收纳提示", "start open");
-        Check(state.Toggle(3, 10) && state.Collapsed && state.Caption == "展开提示", "collapse");
+        Check(state.Observe(3, 10) && !state.Collapsed, "start open");
+        Check(state.Toggle(3, 10) && state.Collapsed, "collapse");
         Check(!state.Observe(0, 0) && state.Observe(3, 10) && state.Collapsed, "same room after reconnect");
         Check(state.Toggle(3, 10) && !state.Collapsed, "restore");
         Check(state.Toggle(3, 10) && state.Observe(3, 11) && !state.Collapsed, "new match reused id");
         Check(!state.Toggle(3, 10) && !state.Collapsed, "reject delayed click from prior board");
         Check(state.Toggle(3, 11) && state.Observe(4, 11) && !state.Collapsed, "new room at same time");
-        foreach (float scale in new[] { .75f, 1f, 1.5f, 2f })
-        {
-            var move = new PlateBox(1308 * scale, 679 * scale, 156 * scale, 156 * scale);
-            Check(MonsterHudSession.TryAbove(move, 1536 * scale, 834 * scale, 100 * scale, 38 * scale,
-                12 * scale, out var button), "fits above native move control");
-            Check(!button.Intersects(move) && button.Bottom == move.Y - 12 * scale &&
-                button.X + button.W / 2 == move.X + move.W / 2, "centered and separated");
-        }
-        Check(MonsterHudSession.TryAbove(new PlateBox(302, 140, 30, 60), 320, 200, 116, 52, 16, out var edge) &&
-            edge.Right == 304, "right edge clamp");
-        Check(!MonsterHudSession.TryAbove(new PlateBox(10, 11, 60, 60), 320, 240, 100, 38, 12, out _),
-            "no overlap when top gap is too small");
-        Check(!MonsterHudSession.TryAbove(new PlateBox(320, 120, 40, 60), 320, 240, 100, 38, 12, out _),
-            "no floating toggle without a visible anchor");
-        Check(!MonsterHudSession.TryAbove(new PlateBox(20, float.NaN, 30, 30), 320, 240, 100, 38, 12, out _),
-            "no invalid transform");
     }
 
     private static void Layout(float scale)

@@ -11,20 +11,49 @@ def read(name):
 TOGGLE = read("Engine/MonsterHudToggle.cs")
 HOST = read("Engine/MonsterHeadBadgeHost.cs")
 MODEL = read("Engine/MonsterBadgeModel.cs")
+COLUMN = read("Utilities/SideColumn.cs")
 TARGET = read("Targeting/MonsterTargetRuntime.cs")
 SPAWN = read("Targeting/EventMonsterSpawnRuntime.cs")
 
 
 class MonsterBoardControl(unittest.TestCase):
-    def test_move_anchor_is_read_only_and_works_between_turns(self):
-        for part in ("logic.battle?.handCard", "panel.IsOpen()", "hand.btn_Move",
-                     "obj.pivotAsAnchor", "obj.TransformPoint(", "MonsterHudSession.TryAbove(",
-                     "hand.com_Skill", "hand.txt_CardState", "UICom_SuggestMove", "root.AddChild(_button)"):
+    def test_first_in_the_side_column_also_between_turns(self):
+        for part in ("logic.battle?.handCard", "panel.IsOpen()", "OnScreen(hand.btn_Move)",
+                     "SideColumn.TryPlace(0, ref _move, out PanelBox place)", "root.AddChild(_button)"):
             self.assertIn(part, TOGGLE)
+        # The place is taken for the whole match, so that whoever is below never moves up.
+        refresh = TOGGLE.split("internal void Refresh(", 1)[1].split("private bool TryPlace(", 1)[0]
+        self.assertIn("if (wanted) SideColumn.TakeFirst();", refresh)
+        self.assertLess(refresh.index("TakeFirst()"), refresh.index("covered ||"))
+        # It comes out once in a match: a window over it is no reason to do so again.
+        self.assertIn("else _move.Leave();", refresh)
+        self.assertEqual(TOGGLE.count("_move.Leave()"), 2)
+        self.assertIn("PanelTip.Tick();", refresh)
         self.assertNotIn("btn_Move.", TOGGLE)
         self.assertNotIn(".grayed", TOGGLE)
         self.assertNotIn("OperatorDice", TOGGLE)
         self.assertIn("_placement.Reserve(Bounds(button))", HOST)
+
+    def test_the_column_of_the_game_is_only_looked_at(self):
+        # The lazy factory of the game would open the window in a match that has none.
+        self.assertNotIn(".expression", COLUMN)
+        self.assertIn("ShownNativeWindows.Find<ExpressionWindow>(", COLUMN)
+        # Some of its buttons are hidden for a while, and have no place on the screen then.
+        self.assertNotIn("last.TransformPoint(", COLUMN)
+        measure = COLUMN.split("private static bool Measure(", 1)[1].split("private static ExpressionWindow Window(", 1)[0]
+        self.assertEqual(measure.count("last.visible"), 1)
+        self.assertLess(measure.index("place = new SideColumnPlace("), measure.index("seen = last.visible;"))
+        # They shrink as long as they are held down.
+        self.assertNotIn("last.scale", COLUMN)
+        # It is opened after the hand, and only in some matches.
+        self.assertIn("room.MapType == 10 || !room.IsSingleGameModel()", COLUMN)
+        self.assertIn("if (_early && !move.Started) return false;", COLUMN)
+        self.assertEqual(COLUMN.count("column.TransformPoint("), 2)
+        for operation in ("AddChild(", ".SetXY(", ".SetSize(", ".visible =", ".onClick"):
+            self.assertNotIn(operation, COLUMN)
+        # Other modules use it on their own, without this button or anything it belongs to.
+        for name in ("MonsterHudToggle", "MonsterHeadBadgeHost", "MonsterBadge"):
+            self.assertNotIn(name, COLUMN)
 
     def test_no_touch_through_or_drag_release_shortcut(self):
         self.assertIn("XingShuOverlayInput.Protect(_button)", TOGGLE)
@@ -40,10 +69,11 @@ class MonsterBoardControl(unittest.TestCase):
         self.assertIn("_toggle.LeaveBoard()", HOST.split("private void OnDisable()", 1)[1].split("private void OnDestroy()", 1)[0])
 
     def test_session_scoped_and_never_touches_preferences(self):
-        for text in ("收纳提示", "展开提示", "room != _room", "started != _started"):
+        for text in ("room != _room", "started != _started"):
             self.assertIn(text, MODEL)
+        self.assertIn('_caption.Write("提示"', TOGGLE)
         for text in ("_session.Observe(info.Id, info.StartTime)", "_session.Toggle(info.Id, info.StartTime)",
-                     "IsPVEMode()", "IsReplay != true", "!fight.isEnd", "covered ||", "(!Collapsed && !HasHints)"):
+                     "IsPVEMode()", "IsReplay != true", "!fight.isEnd", "covered ||", "(Collapsed || HasHints)"):
             self.assertIn(text, TOGGLE)
         for operation in ("XingShuConfig", "SetEnabled(", "Save(", "ClearSession(", "PlayerPrefs"):
             self.assertNotIn(operation, TOGGLE)

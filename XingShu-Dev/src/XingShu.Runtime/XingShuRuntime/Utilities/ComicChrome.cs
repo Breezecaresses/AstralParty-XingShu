@@ -17,7 +17,7 @@ internal static class ComicChrome
     internal const int Face = PanelInk.Face;         // 0x2C273C deeper card / tray surface
     internal const int Card = 0x3B3552;              // interactive button / row card surface
     internal const int Header = 0x231F32;            // header strip surface
-    internal const int ButtonIdle = 0x4A4460;        // matches BadgeTape.Face / MonsterHudToggle idle
+    internal const int ButtonIdle = 0x4A4460;        // matches BadgeTape.Face
     internal const int Ink = PanelInk.Ink;           // 0x17141F thick comic ink border
     internal const int Contour = PanelInk.Contour;   // 0x2B1F24 die-cut outer contour
     internal const int Edge = PanelInk.Edge;         // 0xFFFFFF white die-cut rim
@@ -166,7 +166,7 @@ internal static class ComicChrome
             }
         }
 
-        // Subtle printed halftone dots along lower edge (identical cadence to BadgeDraw.Button)
+        // Subtle printed halftone dots along lower edge (identical cadence to BadgeDraw)
         if (halftone && inner.W >= 24f && inner.H >= 16f)
         {
             int dotRgb = PanelInk.Shade(faceRgb, faceRgb == Lit || faceRgb == Edge ? 0.85f : 0.76f);

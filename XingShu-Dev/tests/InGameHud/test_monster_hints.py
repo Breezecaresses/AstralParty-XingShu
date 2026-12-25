@@ -44,7 +44,7 @@ class RoutePaperTests(unittest.TestCase):
             self.assertIn("头像表示索敌目标", page)
             self.assertNotIn("靠近只表示方向", page)
         # The strip shows a head as well: that of the monster itself.
-        for term in ("怪物名右侧的头像表示索敌目标", "红底表示对你有威胁", "同格头像并排", "不同候选分格排列", "收纳", "展开"):
+        for term in ("怪物名右侧的头像表示索敌目标", "红底表示对你有威胁", "同格头像并排", "不同候选分格排列", "“提示”按钮", "收起", "恢复"):
             self.assertIn(term, primary)
 
     def test_portrait_loading_waits_for_all_candidates_without_seat_fallback(self):

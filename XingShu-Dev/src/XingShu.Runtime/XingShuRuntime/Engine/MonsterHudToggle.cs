@@ -8,18 +8,21 @@ using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.Engine;
 
-// One shared button, also available with only hero heads or only the spawn forecast.
-// Keep the control outside the native move button so it stays usable between turns.
+// One shared button, also available with only hero heads or only the spawn forecast. It is
+// the first one below those of the game at the right edge of the screen.
 internal sealed class MonsterHudToggle
 {
+    // In a place of SideColumnPlace.Cell.
+    private const float EyeWide = 62f, EyeY = -15f, WordSize = 27f, WordY = 28f, Blink = .2f;
+
     private readonly MonsterHudSession _session = new MonsterHudSession();
     // What can be seen of it grows a little under the pointer. The area to click does not.
     private GComponent _button, _face;
     private PanelCanvas _plate;
     private PanelLabel _caption;
-    private bool _onBoard;
-    private bool _mobile;
-    private float _pixel;
+    private SideColumnMove _move;
+    private bool _onBoard, _shut;
+    private float _size, _pixel, _open, _blinked = -1f;
 
     internal bool Collapsed => _onBoard && _session.Collapsed;
     internal GComponent VisibleButton => _button != null && !_button.isDisposed && _button.visible ? _button : null;
@@ -32,6 +35,7 @@ internal sealed class MonsterHudToggle
     internal void LeaveBoard()
     {
         _onBoard = false;
+        _move.Leave();
         if (_button != null && !_button.isDisposed) _button.Dispose();
         _button = null;
     }
@@ -43,10 +47,15 @@ internal sealed class MonsterHudToggle
             var info = logic.room?.curRoomInfo?.info;
             _onBoard = info != null && _session.Observe(info.Id, info.StartTime) &&
                 logic.replay?.Session?.IsReplay != true && HandCardDisplayManager.IsPVEMode();
-            if (!_onBoard || covered || (!Collapsed && !HasHints) || !TryPlace(logic))
+            bool wanted = _onBoard && (Collapsed || HasHints);
+            if (wanted) SideColumn.TakeFirst();
+            else _move.Leave();
+            if (!wanted || covered || !TryPlace(logic))
             {
                 if (_button != null && !_button.isDisposed) _button.visible = false;
             }
+            // With the hints away there may be nobody else to do so.
+            PanelTip.Tick();
         }
         catch
         {
@@ -60,38 +69,21 @@ internal sealed class MonsterHudToggle
         var root = GRoot.inst;
         var fight = logic.fight?.battleFightData;
         var panel = logic.battle?.handCard;
+        // The hand is there as long as the board can be played, also between turns.
         if (root == null || root.isDisposed || (fight != null && !fight.isEnd) ||
             panel == null || !panel.IsOpen()) return false;
         var hand = panel.UIObject;
         if (hand == null || hand.isDisposed || !MonsterHeadBadgeHost.OnScreen(hand.btn_Move)) return false;
-        // The tutorial creates this callout dynamically in the same gap.
-        for (int i = 0; i < hand.numChildren; i++)
-            if (hand.GetChildAt(i) is UICom_SuggestMove prompt && MonsterHeadBadgeHost.OnScreen(prompt))
-                return false;
+        if (!SideColumn.TryPlace(0, ref _move, out PanelBox place)) return false;
 
-        bool mobile = XingShuMobileUIHelper.IsMobile;
         if (_button == null || _button.isDisposed || _button.parent != root)
             Create(root);
-        if (_caption.Field.text != _session.Caption || _mobile != mobile || _pixel != PlayerPanelRows.Pixel) Paint(mobile);
-        var move = InRoot(hand.btn_Move, root);
-        if (!MonsterHudSession.TryAbove(move, root.width, root.height, _button.width, _button.height,
-                mobile ? 16f : 12f, out var box)) return false;
-        if (Overlaps(box, hand.com_Skill, root) || Overlaps(box, hand.txt_CardState, root)) return false;
-        _button.SetXY(box.X, box.Y);
+        float open = Open(out bool shut);
+        if (Mathf.Abs(_size - place.H) > .05f || _shut != shut || _open != open || _pixel != PlayerPanelRows.Pixel)
+            Paint(place.H, shut, open);
+        _button.SetXY(PanelGrid.Snap(place.X, _pixel), PanelGrid.Snap(place.Y, _pixel));
         _button.visible = true;
         return true;
-    }
-
-    private static bool Overlaps(PlateBox box, GObject obj, GRoot root) =>
-        MonsterHeadBadgeHost.OnScreen(obj) && box.Intersects(InRoot(obj, root));
-
-    private static PlateBox InRoot(GObject obj, GRoot root)
-    {
-        float x = obj.pivotAsAnchor ? -obj.pivotX * obj.width : 0f;
-        float y = obj.pivotAsAnchor ? -obj.pivotY * obj.height : 0f;
-        var a = obj.TransformPoint(new Vector2(x, y), root);
-        var b = obj.TransformPoint(new Vector2(x + obj.width, y + obj.height), root);
-        return new PlateBox(a.x, a.y, b.x - a.x, b.y - a.y);
     }
 
     private void Create(GRoot root)
@@ -105,10 +97,17 @@ internal sealed class MonsterHudToggle
         GComponent face = _face = PanelParts.Group(_button);
         _plate = new PanelCanvas(face);
         _caption = new PanelLabel(face, PanelLabel.Words);
+        _size = 0f;
         XingShuOverlayInput.Protect(_button);
+        PanelTip.Attach(_button, Say, true);
         _button.onClick.Add((EventCallback1)OnClick);
         _button.onRollOver.Add((EventCallback0)(() => face.SetScale(1.06f, 1.06f)));
         _button.onRollOut.Add((EventCallback0)(() => face.SetScale(1f, 1f)));
+        // Nobody says so when the pointer leaves something that is gone.
+        _button.onRemovedFromStage.Add((EventCallback0)(() =>
+        {
+            if (!face.isDisposed) face.SetScale(1f, 1f);
+        }));
         root.AddChild(_button);
     }
 
@@ -122,9 +121,11 @@ internal sealed class MonsterHudToggle
             var info = logic?.room?.curRoomInfo?.info;
             if (info == null || MonsterHeadBadgeHost.BadgesCovered() || logic.replay?.Session?.IsReplay == true ||
                 !TryPlace(logic)) return;
+            // On a phone one holds a finger on it to read, and lets go of it again.
+            if (Stage.touchScreen && PanelTip.Open) return;
             // A new scene can replace the root between press and release.
             if (ReferenceEquals(context.sender, _button) && _session.Toggle(info.Id, info.StartTime))
-                Paint(_mobile);
+                _blinked = Time.unscaledTime;
         }
         catch
         {
@@ -132,20 +133,39 @@ internal sealed class MonsterHudToggle
         }
     }
 
-    private void Paint(bool mobile)
+    // The eye opens when the button has come, and blinks when it is clicked: what changes does so
+    // while it is closed.
+    private float Open(out bool shut)
     {
-        _mobile = mobile;
-        _pixel = PlayerPanelRows.Pixel;
-        int size = mobile ? 21 : 18;
-        // Bright as long as something is hidden that can be brought back.
-        float wide = _caption.Write(_session.Caption, size, Collapsed ? PanelInk.Ink : PanelInk.Text);
-        float w = Mathf.Max(mobile ? 116f : 100f, wide + 28f), h = mobile ? 52f : 38f;
-        _button.SetSize(w, h);
-        // Everything lies around its middle.
-        _face.SetXY(w * .5f, h * .5f);
-        _plate.Mesh.Clear(_pixel);
-        BadgeDraw.Button(_plate.Mesh, w, h, Collapsed);
-        _plate.Paint(new PanelBox(-w * .5f, -h * .5f, w, h).Grow(1f));
-        _caption.Place(-wide * .5f, size * PanelLabel.HalfWord);
+        float now = Time.unscaledTime, part = (now - _blinked) / Blink;
+        bool closing = part >= 0f && part < .5f;
+        shut = _session.Collapsed != closing;
+        return part >= 0f && part < 1f ? Mathf.Abs(2f * part - 1f) : _move.Grown(0, now);
     }
+
+    private void Paint(float size, bool shut, float open)
+    {
+        _size = size;
+        _shut = shut;
+        _open = open;
+        _pixel = PlayerPanelRows.Pixel;
+        float scale = size / SideColumnPlace.Cell;
+        // Bright as long as something is hidden that can be brought back.
+        int ink = _shut ? SideColumnDraw.LitInk : SideColumnDraw.Ink, face = _shut ? SideColumnDraw.LitFace : SideColumnDraw.Face;
+        _button.SetSize(size, size);
+        // Everything lies around the middle of the frame.
+        _face.SetXY(PanelGrid.Snap(size * .5f + SideColumnDraw.AsideX * scale, _pixel),
+            PanelGrid.Snap(size * .5f + SideColumnDraw.AsideY * scale, _pixel));
+        _plate.Mesh.Clear(_pixel);
+        PanelBox frame = SideColumnDraw.Frame(_plate.Mesh, scale, _shut);
+        SideColumnDraw.Eye(_plate.Mesh, 0f, EyeY * scale, EyeWide * scale, ink, face, _shut, open);
+        _plate.Paint(frame.Grow(_pixel));
+        int words = Mathf.RoundToInt(WordSize * scale);
+        float wide = _caption.Write("提示", words, ink);
+        _caption.Place(-wide * .5f, WordY * scale + words * PanelLabel.HalfWord);
+    }
+
+    private string Say() => _session.Collapsed
+        ? "棋盘上的提示已收起，点击恢复显示。"
+        : "点击收起棋盘上的角色状态、怪物提示和刷怪预警，仅对当前对局有效。";
 }

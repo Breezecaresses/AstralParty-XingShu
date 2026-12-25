@@ -56,7 +56,7 @@ namespace XingShuRuntime.UI
             _playerHudHeadToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudHeadToggle", "棋盘头顶(锁)", PlayerCombatStatusHud.ShowHead,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowHead(value); });
             XingShuViewCardHelper.PlaceTopLeft(_playerHudHeadToggle.GetComponent<RectTransform>(), new Vector2(20f, -64f), new Vector2(140f, 30f));
-            Text headHint = XingShuUIFactory.CreateText(card, "PlayerHudHeadHint", "PVE 收纳提示时头顶不显示，左侧玩家栏不受影响",
+            Text headHint = XingShuUIFactory.CreateText(card, "PlayerHudHeadHint", "PVE 收起提示时头顶不显示，左侧玩家栏不受影响",
                 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceTopLeft(headHint.rectTransform, new Vector2(182f, -64f), new Vector2(320f, 30f));
 

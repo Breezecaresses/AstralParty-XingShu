@@ -538,18 +538,6 @@ internal static class BadgeDraw
             kind == BadgeNoteKind.Pursuit ? BadgePaper.RedDots : kind == BadgeNoteKind.Last ? BadgePaper.GreenDots : BadgePaper.WhiteDots);
     }
 
-    // The button that puts all of this away, around its middle. lit: it is away.
-    internal static void Button(PanelMesh mesh, float width, float height, bool lit)
-    {
-        const float rim = 3f, corner = 8f;
-        int face = lit ? PanelInk.Lit : BadgeTape.Face;
-        PanelBox box = new PanelBox(-width * .5f, -height * .5f, width, height);
-        mesh.RoundRect(box, corner + rim, PanelInk.Ink);
-        box = box.Grow(-rim);
-        mesh.RoundRect(box, corner, face);
-        Dots(mesh, box.X + corner * .6f, box.Right - corner * .6f, box.Y, box.Bottom, 0f, 3, PanelInk.Shade(face, lit ? .84f : .74f));
-    }
-
     private static void Die(PanelMesh mesh, float x, int value)
     {
         const float size = BadgePaper.Die, corner = size * .22f, away = size * .27f, radius = size * .11f;

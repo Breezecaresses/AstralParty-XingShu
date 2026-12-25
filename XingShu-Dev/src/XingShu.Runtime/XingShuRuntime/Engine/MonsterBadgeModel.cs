@@ -200,7 +200,6 @@ internal sealed class MonsterHudSession
 {
     private long _room, _started;
     internal bool Collapsed { get; private set; }
-    internal string Caption => Collapsed ? "展开提示" : "收纳提示";
 
     internal bool Observe(long room, long started)
     {
@@ -218,22 +217,6 @@ internal sealed class MonsterHudSession
     {
         if (_room == 0 || room != _room || started != _started) return false;
         Collapsed = !Collapsed;
-        return true;
-    }
-
-    // Both rectangles are in the same root coordinates. Do not float the
-    // control over the native key when the panel is sliding out of view.
-    internal static bool TryAbove(PlateBox move, float rootWidth, float rootHeight,
-        float width, float height, float gap, out PlateBox box)
-    {
-        box = default;
-        if (!(move.W > 1 && move.H > 1 && move.X < rootWidth && move.Right > 0 &&
-              move.Y < rootHeight && width > 0 && height > 0 && gap > 0 &&
-              width + 2 * gap <= rootWidth && move.Y >= height + 2 * gap)) return false;
-        float center = move.X + move.W * .5f;
-        if (!(center > 0 && center < rootWidth)) return false;
-        float left = Math.Max(gap, Math.Min(rootWidth - gap - width, center - width * .5f));
-        box = new PlateBox(left, move.Y - height - gap, width, height);
         return true;
     }
 }

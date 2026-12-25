@@ -74,13 +74,17 @@ internal static class PanelRibbon
     internal const float Width = 25f, Out = 12f, MiddleY = 74f, Corner = 8f, Rim = 2.6f, Pad = 7.5f, Step = 18f;
     internal const float DotStep = 5.4f, DotRadius = 2f;
     internal const int FontSize = 16, MostLetters = 6;
+    // The game counts evidence right above, down to NumberBottom. A ribbon starts below that,
+    // unless it is so long that it would reach the next row.
+    internal const float NumberBottom = 35f, Highest = NumberBottom + Rim + 2.4f, Lowest = PanelGrid.Pitch - Rim - 4f;
 
     // edge: the left edge of the game, seen from the card. The letters stay inside it.
     // screen: that of the screen, which is further out on a phone with a notch.
     internal static PanelBox Around(int letters, float edge, float screen)
     {
         float height = Math.Max(1, letters) * Step + 2f * Pad;
-        return new PanelBox(screen - Out, MiddleY - height * .5f, edge - screen + Out + Width, height);
+        float y = Math.Max(MiddleY - height * .5f, Math.Min(Highest, Lowest - height));
+        return new PanelBox(screen - Out, y, edge - screen + Out + Width, height);
     }
 
     // The middle of a letter.

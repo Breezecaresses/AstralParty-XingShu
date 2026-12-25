@@ -33,7 +33,7 @@ internal static class MonsterBadgeLayoutTests
     public static void Main()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        foreach (Action part in new Action[] { Values, Words, Sizes, Strips, Papers, Tapes, Heads, Notes, Buttons, Spread, Floor, Crowd, Pushes, Passing, Cuts, Wheel, Whole, Zoom, Near, Nowhere })
+        foreach (Action part in new Action[] { Values, Words, Sizes, Strips, Papers, Tapes, Heads, Notes, Nobody, Spread, Floor, Crowd, Pushes, Passing, Cuts, Wheel, Whole, Zoom, Near, Nowhere })
         {
             part();
             Console.WriteLine("  " + part.Method.Name + " " + clock.ElapsedMilliseconds + " ms");
@@ -489,18 +489,8 @@ internal static class MonsterBadgeLayoutTests
         }
     }
 
-    private static void Buttons()
+    private static void Nobody()
     {
-        var mesh = new PanelMesh();
-        foreach (float pixel in Pixels)
-        foreach (bool lit in new[] { false, true })
-        foreach (bool phone in new[] { false, true })
-        {
-            float w = phone ? 116f : 100f, h = phone ? 52f : 38f;
-            mesh.Clear(pixel);
-            BadgeDraw.Button(mesh, w, h, lit);
-            Mesh(mesh, new PanelBox(-w * .5f, -h * .5f, w, h), "button");
-        }
         int[] nobody = BadgeDraw.Nobody();
         int solid = 0;
         for (int i = 0; i < 256; i++)

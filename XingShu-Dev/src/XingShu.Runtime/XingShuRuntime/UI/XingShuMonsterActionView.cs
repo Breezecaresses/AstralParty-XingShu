@@ -47,7 +47,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopRight(_arrowBoostToggle.GetComponent<RectTransform>(), new Vector2(-180f, -12f), new Vector2(170f, 32f));
 
             Text targetHint = XingShuUIFactory.CreateText(targetCard, "Description",
-                "怪物名右侧的头像表示索敌目标，红底表示对你有威胁，格数是沿途距离。投骰后按剩余步数更新。\n同格头像并排，不同候选分格排列。移动键上方可收纳角色头顶和怪物提示，再点展开。",
+                "怪物名右侧的头像表示索敌目标，红底表示对你有威胁，格数是沿途距离。投骰后按剩余步数更新。\n同格头像并排，不同候选分格排列。屏幕右侧的“提示”按钮可收起角色头顶和怪物提示，再点恢复。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(targetHint.rectTransform, 48f, 38f, 40f);
 
