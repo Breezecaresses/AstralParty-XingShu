@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Core.Camera;
 using Core.Net;
 using Core.Scene;
 using Core.Unit;
@@ -24,25 +25,15 @@ namespace XingShuRuntime.Targeting
     /// <summary>
     /// Displays upcoming PVE map-event monster spawn positions within the next 2 rounds.
     /// Read-only board overlay:
-    /// - Toggleable from F1 -> 怪物行动可视 AND from an unobtrusive in-battle PVE quick toggle pill.
-    /// - Renders color-coded world-space markers on board tiles (下回合 / 2回合后) with overlap separation.
+    /// - The pixel figure of the monster stands faintly on its tile, a small plate tells when it comes and who it is.
+    /// - A bar under the round counter lists the next waves. Its eye turns the whole forecast off and on.
+    /// - Follows the progress of the match, however it changes: a round, a fallen player, an event or a mission.
     /// - Automatically records live MonsterRefreshS2C spawns right after MapEventS2C so server-side
     ///   LandUnits maps can display observed candidates without guessing the tile type.
     /// </summary>
     [DefaultExecutionOrder(120)] // Project after the hero panels (110) have reserved this frame's HUD.
     public sealed class EventMonsterSpawnRuntime : MonoBehaviour
     {
-        private sealed class SpawnMarkerVisual
-        {
-            public GGraph Ring;
-            public PanelCanvas LabelPlate;
-            public GGraph Back;
-            public GTextField Text;
-            public Vector3 WorldPos;
-            public bool RingReserved;
-            public bool LabelPlaced;
-        }
-
         private sealed class ActiveEventCapture
         {
             public int MapId;
@@ -63,98 +54,51 @@ namespace XingShuRuntime.Targeting
         private static RPCMsgManager _hookedRpcMgr;
 
         private readonly EventMonsterSpawnMemory _memory = new EventMonsterSpawnMemory();
-        private readonly List<SpawnMarkerVisual> _markers = new List<SpawnMarkerVisual>();
+        private readonly List<SpawnTileMark> _marks = new List<SpawnTileMark>();
+        private readonly SpawnArrivals _arrivals = new SpawnArrivals();
         private readonly Dictionary<int, int> _extraDelayEvents = new Dictionary<int, int>();
         private readonly Dictionary<int, int> _triggeredEventProgress = new Dictionary<int, int>();
 
-        private GComponent _toggleRoot;
-        private PanelCanvas _togglePlate;
-        private GTextField _toggleTxt;
-        private float _toggleW = 112f;
-        private float _toggleH = 26f;
-        private int _toggleTouchId = int.MinValue;
-        private bool _toggleDragging;
-        private Vector2 _toggleTouchStartLocal;
-        private Vector2 _toggleOriginAtTouch;
-
-        private GComponent _bannerRoot;
-        private PanelCanvas _bannerPlate;
-        private GTextField _bannerTxt;
-        private float _bannerW = 240f;
-        private float _bannerH = 30f;
-        private int _bannerTouchId = int.MinValue;
-        private bool _bannerDragging;
-        private Vector2 _bannerTouchStartLocal;
-        private Vector2 _bannerOriginAtTouch;
-
+        // The marks and the bar fail on their own: one of them must not take the other with it.
+        private readonly PanelGuard _guard = new PanelGuard("spawn"), _boardGuard = new PanelGuard("spawn marks"),
+            _barGuard = new PanelGuard("spawn bar");
+        private SpawnBarView _bar;
+        private List<SpawnWave> _waves = new List<SpawnWave>();
         private bool _enabled;
-        private bool _showToggle = XingShuConfigKeys.EventSpawnShowToggleDefault;
-        private bool _showBanner = XingShuConfigKeys.EventSpawnShowBannerDefault;
+        private bool _showBar;
         private bool _uiLocked = XingShuConfigKeys.EventSpawnUiLockedDefault;
-        private float _uiScale = XingShuConfigKeys.EventSpawnUiScaleDefault;
-        private float _toggleX = XingShuConfigKeys.EventSpawnToggleXDefault;
-        private float _toggleY = XingShuConfigKeys.EventSpawnToggleYDefault;
-        private float _bannerX = XingShuConfigKeys.EventSpawnBannerXDefault;
-        private float _bannerY = XingShuConfigKeys.EventSpawnBannerYDefault;
+        private SpawnLook _look;
+        // Where somebody has put the bar. Without it, it is at its own place under the rounds.
+        private Vector2? _barPlace;
+        // What there is to see at the moment. A fight or a window hides it.
+        private bool _shown;
+        private int _progress = -1;
+        private double _nextGlance;
+        private int _visits;
+        private string _visited = "";
         private object _room;
         private double _nextTick;
         private bool _covered;
         private string _statusSummary = "等待进入 PVE 对局";
-        private int _currentUpcomingCount;
-        private int _currentMarkerTileCount;
         private ActiveEventCapture _capture;
 
         internal static bool HasBoardHints => _instance != null && _instance.isActiveAndEnabled &&
-            (_instance._enabled || _instance._showToggle);
+            (_instance._enabled || _instance._showBar);
 
         internal static bool IsEnabled => _instance != null
             ? _instance._enabled
             : XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnPreviewEnabled, XingShuConfigKeys.EventSpawnPreviewEnabledDefault);
 
-        internal static bool ShowToggle => _instance != null
-            ? _instance._showToggle
-            : XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnShowToggle, XingShuConfigKeys.EventSpawnShowToggleDefault);
-
-        internal static bool ShowBannerEnabled => _instance != null
-            ? _instance._showBanner
-            : XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnShowBanner, XingShuConfigKeys.EventSpawnShowBannerDefault);
+        internal static bool ShowBar => _instance != null ? _instance._showBar : ReadShowBar();
 
         internal static bool UiLocked => _instance != null
             ? _instance._uiLocked
             : XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnUiLocked, XingShuConfigKeys.EventSpawnUiLockedDefault);
 
-        internal static float UiScale => _instance != null
-            ? _instance._uiScale
-            : FloatingHintLayoutMath.FiniteClamp(
-                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnUiScale, XingShuConfigKeys.EventSpawnUiScaleDefault),
-                XingShuConfigKeys.EventSpawnUiScaleMin, XingShuConfigKeys.EventSpawnUiScaleMax, XingShuConfigKeys.EventSpawnUiScaleDefault);
-
-        internal static float ToggleX => _instance != null
-            ? _instance._toggleX
-            : FloatingHintLayoutMath.FiniteClamp(
-                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnToggleX, XingShuConfigKeys.EventSpawnToggleXDefault),
-                0f, 1f, XingShuConfigKeys.EventSpawnToggleXDefault);
-
-        internal static float ToggleY => _instance != null
-            ? _instance._toggleY
-            : FloatingHintLayoutMath.FiniteClamp(
-                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnToggleY, XingShuConfigKeys.EventSpawnToggleYDefault),
-                0f, 1f, XingShuConfigKeys.EventSpawnToggleYDefault);
-
-        internal static float BannerX => _instance != null
-            ? _instance._bannerX
-            : FloatingHintLayoutMath.FiniteClamp(
-                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnBannerX, XingShuConfigKeys.EventSpawnBannerXDefault),
-                0f, 1f, XingShuConfigKeys.EventSpawnBannerXDefault);
-
-        internal static float BannerY => _instance != null
-            ? _instance._bannerY
-            : FloatingHintLayoutMath.FiniteClamp(
-                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnBannerY, XingShuConfigKeys.EventSpawnBannerYDefault),
-                0f, 1f, XingShuConfigKeys.EventSpawnBannerYDefault);
+        internal static SpawnLook Look => _instance != null ? _instance._look : ReadLook();
 
         internal static string Summary => _instance == null
-            ? "等待事件刷怪预警初始化"
+            ? "等待刷怪预警初始化"
             : _instance._statusSummary;
 
         internal static int LearnedEventCount => _instance == null ? 0 : _instance._memory.BucketCount;
@@ -173,32 +117,21 @@ namespace XingShuRuntime.Targeting
             if (_instance == null) return;
             _instance._enabled = value;
             _instance._nextTick = 0;
-            if (!value)
-            {
-                _instance.ClearMarkers();
-                _instance.HideBanner();
-            }
-            _instance.UpdateTogglePillVisual();
         }
 
-        internal static void SetShowToggle(bool value)
+        // There used to be a button and a banner, each with a switch of its own. Both keys are kept
+        // for whoever goes back to an older version.
+        private static bool ReadShowBar() =>
+            XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnShowToggle, XingShuConfigKeys.EventSpawnShowToggleDefault) ||
+            XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnShowBanner, XingShuConfigKeys.EventSpawnShowBannerDefault);
+
+        internal static void SetShowBar(bool value)
         {
             XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnShowToggle, value);
-            XingShuConfigService.Save();
-            if (_instance == null) return;
-            _instance._showToggle = value;
-            if (!value && _instance._toggleRoot != null && !_instance._toggleRoot.isDisposed)
-                _instance._toggleRoot.visible = false;
-            _instance._nextTick = 0;
-        }
-
-        internal static void SetShowBanner(bool value)
-        {
             XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnShowBanner, value);
             XingShuConfigService.Save();
             if (_instance == null) return;
-            _instance._showBanner = value;
-            if (!value) _instance.HideBanner();
+            _instance._showBar = value;
             _instance._nextTick = 0;
         }
 
@@ -206,77 +139,61 @@ namespace XingShuRuntime.Targeting
         {
             XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnUiLocked, locked);
             XingShuConfigService.Save();
-            if (_instance == null) return;
-            _instance._uiLocked = locked;
-            _instance._toggleDragging = false;
-            _instance._bannerDragging = false;
-            _instance.RefreshUiInteraction();
+            if (_instance != null) _instance._uiLocked = locked;
         }
 
-        internal static void SetUiScale(float scale)
+        private static SpawnLook ReadLook() => new SpawnLook
         {
-            float clamped = FloatingHintLayoutMath.FiniteClamp(
-                scale, XingShuConfigKeys.EventSpawnUiScaleMin, XingShuConfigKeys.EventSpawnUiScaleMax, XingShuConfigKeys.EventSpawnUiScaleDefault);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnUiScale, clamped);
+            Scale = Read(XingShuConfigKeys.EventSpawnUiScale, XingShuConfigKeys.EventSpawnUiScaleDefault,
+                XingShuConfigKeys.EventSpawnUiScaleMin, XingShuConfigKeys.EventSpawnUiScaleMax),
+            Figure = Read(XingShuConfigKeys.EventSpawnFigureSolid, XingShuConfigKeys.EventSpawnFigureSolidDefault, 0f, 1f),
+            Tag = Read(XingShuConfigKeys.EventSpawnTagSolid, XingShuConfigKeys.EventSpawnTagSolidDefault, 0f, 1f)
+        };
+
+        private static float Read(string key, float standard, float least, float most) =>
+            FloatingHintLayoutMath.FiniteClamp(XingShuConfigService.GetFloat(key, standard), least, most, standard);
+
+        internal static void SetLook(SpawnLook look)
+        {
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnUiScale, FloatingHintLayoutMath.FiniteClamp(look.Scale,
+                XingShuConfigKeys.EventSpawnUiScaleMin, XingShuConfigKeys.EventSpawnUiScaleMax, XingShuConfigKeys.EventSpawnUiScaleDefault));
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnFigureSolid,
+                FloatingHintLayoutMath.FiniteClamp(look.Figure, 0f, 1f, XingShuConfigKeys.EventSpawnFigureSolidDefault));
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnTagSolid,
+                FloatingHintLayoutMath.FiniteClamp(look.Tag, 0f, 1f, XingShuConfigKeys.EventSpawnTagSolidDefault));
             XingShuConfigService.Save();
             if (_instance == null) return;
-            _instance._uiScale = clamped;
-            _instance.ApplyToggleTransform();
-            _instance.ApplyBannerTransform();
+            _instance._look = ReadLook();
+            _instance._nextTick = 0;
         }
 
-        internal static void SetTogglePosition(float normX, float normY)
+        // Where the old banner had been put says nothing about this one, which has a place of its own.
+        private static Vector2? ReadBarPlace()
         {
-            float cx = FloatingHintLayoutMath.FiniteClamp(normX, 0f, 1f, XingShuConfigKeys.EventSpawnToggleXDefault);
-            float cy = FloatingHintLayoutMath.FiniteClamp(normY, 0f, 1f, XingShuConfigKeys.EventSpawnToggleYDefault);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnToggleX, cx);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnToggleY, cy);
-            XingShuConfigService.Save();
-            if (_instance == null) return;
-            _instance._toggleX = cx;
-            _instance._toggleY = cy;
-            _instance.ApplyToggleTransform();
+            float x = XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnBarX, XingShuConfigKeys.EventSpawnBarUnmoved);
+            float y = XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnBarY, XingShuConfigKeys.EventSpawnBarUnmoved);
+            return x >= 0f && x <= 1f && y >= 0f && y <= 1f ? new Vector2(x, y) : (Vector2?)null;
         }
 
-        internal static void SetBannerPosition(float normX, float normY)
+        private static void SetBarPlace(Vector2? place)
         {
-            float cx = FloatingHintLayoutMath.FiniteClamp(normX, 0f, 1f, XingShuConfigKeys.EventSpawnBannerXDefault);
-            float cy = FloatingHintLayoutMath.FiniteClamp(normY, 0f, 1f, XingShuConfigKeys.EventSpawnBannerYDefault);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBannerX, cx);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBannerY, cy);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBarX, place?.x ?? XingShuConfigKeys.EventSpawnBarUnmoved);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBarY, place?.y ?? XingShuConfigKeys.EventSpawnBarUnmoved);
             XingShuConfigService.Save();
-            if (_instance == null) return;
-            _instance._bannerX = cx;
-            _instance._bannerY = cy;
-            _instance.ApplyBannerTransform();
+            if (_instance != null) _instance._barPlace = place;
         }
 
         internal static void ResetUiLayout()
         {
-            XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnShowToggle, XingShuConfigKeys.EventSpawnShowToggleDefault);
-            XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnShowBanner, XingShuConfigKeys.EventSpawnShowBannerDefault);
-            XingShuConfigService.SetBool(XingShuConfigKeys.EventSpawnUiLocked, XingShuConfigKeys.EventSpawnUiLockedDefault);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnUiScale, XingShuConfigKeys.EventSpawnUiScaleDefault);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnToggleX, XingShuConfigKeys.EventSpawnToggleXDefault);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnToggleY, XingShuConfigKeys.EventSpawnToggleYDefault);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBannerX, XingShuConfigKeys.EventSpawnBannerXDefault);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBannerY, XingShuConfigKeys.EventSpawnBannerYDefault);
-            XingShuConfigService.Save();
-            if (_instance == null) return;
-            _instance._showToggle = XingShuConfigKeys.EventSpawnShowToggleDefault;
-            _instance._showBanner = XingShuConfigKeys.EventSpawnShowBannerDefault;
-            _instance._uiLocked = XingShuConfigKeys.EventSpawnUiLockedDefault;
-            _instance._uiScale = XingShuConfigKeys.EventSpawnUiScaleDefault;
-            _instance._toggleX = XingShuConfigKeys.EventSpawnToggleXDefault;
-            _instance._toggleY = XingShuConfigKeys.EventSpawnToggleYDefault;
-            _instance._bannerX = XingShuConfigKeys.EventSpawnBannerXDefault;
-            _instance._bannerY = XingShuConfigKeys.EventSpawnBannerYDefault;
-            _instance._toggleDragging = false;
-            _instance._bannerDragging = false;
-            _instance.RefreshUiInteraction();
-            _instance.ApplyToggleTransform();
-            _instance.ApplyBannerTransform();
-            _instance._nextTick = 0;
+            SetShowBar(true);
+            SetUiLocked(XingShuConfigKeys.EventSpawnUiLockedDefault);
+            SetBarPlace(null);
+            SetLook(new SpawnLook
+            {
+                Scale = XingShuConfigKeys.EventSpawnUiScaleDefault,
+                Figure = XingShuConfigKeys.EventSpawnFigureSolidDefault,
+                Tag = XingShuConfigKeys.EventSpawnTagSolidDefault
+            });
         }
 
         internal static void ClearLearnedMemory()
@@ -288,24 +205,10 @@ namespace XingShuRuntime.Targeting
 
         private void LoadUiConfig()
         {
-            _showToggle = XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnShowToggle, XingShuConfigKeys.EventSpawnShowToggleDefault);
-            _showBanner = XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnShowBanner, XingShuConfigKeys.EventSpawnShowBannerDefault);
+            _showBar = ReadShowBar();
             _uiLocked = XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnUiLocked, XingShuConfigKeys.EventSpawnUiLockedDefault);
-            _uiScale = FloatingHintLayoutMath.FiniteClamp(
-                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnUiScale, XingShuConfigKeys.EventSpawnUiScaleDefault),
-                XingShuConfigKeys.EventSpawnUiScaleMin, XingShuConfigKeys.EventSpawnUiScaleMax, XingShuConfigKeys.EventSpawnUiScaleDefault);
-            _toggleX = FloatingHintLayoutMath.FiniteClamp(
-                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnToggleX, XingShuConfigKeys.EventSpawnToggleXDefault),
-                0f, 1f, XingShuConfigKeys.EventSpawnToggleXDefault);
-            _toggleY = FloatingHintLayoutMath.FiniteClamp(
-                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnToggleY, XingShuConfigKeys.EventSpawnToggleYDefault),
-                0f, 1f, XingShuConfigKeys.EventSpawnToggleYDefault);
-            _bannerX = FloatingHintLayoutMath.FiniteClamp(
-                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnBannerX, XingShuConfigKeys.EventSpawnBannerXDefault),
-                0f, 1f, XingShuConfigKeys.EventSpawnBannerXDefault);
-            _bannerY = FloatingHintLayoutMath.FiniteClamp(
-                XingShuConfigService.GetFloat(XingShuConfigKeys.EventSpawnBannerY, XingShuConfigKeys.EventSpawnBannerYDefault),
-                0f, 1f, XingShuConfigKeys.EventSpawnBannerYDefault);
+            _look = ReadLook();
+            _barPlace = ReadBarPlace();
         }
 
         private void Awake()
@@ -334,30 +237,40 @@ namespace XingShuRuntime.Targeting
             try
             {
                 EnsureRpcHooks();
-                FlushExpiredCapture(ThinkingClock.RealSeconds());
                 double now = ThinkingClock.RealSeconds();
+                FlushExpiredCapture(now);
                 bool covered = _room != null && (MonsterHeadBadgeHost.HintsCollapsed || MonsterHeadBadgeHost.BadgesCovered());
                 if (covered != _covered)
                 {
                     _covered = covered;
                     _nextTick = 0;
                 }
+                // Not only the rounds move it. It also jumps when a player falls or an event says so,
+                // and some events and missions turn it back.
+                if (_room is RoomInfo room && room.GameProgress != _progress) _nextTick = 0;
+                if (!_guard.Ready) return;
                 if (now >= _nextTick)
                 {
                     _nextTick = now + 0.25;
-                    RefreshForecast();
+                    RefreshForecast(now);
                 }
-                else if (!_covered && _enabled && _markers.Count > 0)
-                {
-                    PlaceAllMarkers();
-                }
+                if (_room == null) return;
+                PresentBar();
+                PresentMarks(now);
+                if (_shown) PanelTip.Tick();
             }
-            catch
+            catch (Exception ex)
             {
-                ClearMarkers();
-                HideBanner();
-                if (_toggleRoot != null && !_toggleRoot.isDisposed) _toggleRoot.visible = false;
+                HideAll();
+                _guard.Report(ex);
             }
+        }
+
+        private void HideAll()
+        {
+            _shown = false;
+            _bar?.Hide();
+            foreach (SpawnTileMark mark in _marks) mark.Hide();
         }
 
         private void EnsureRpcHooks()
@@ -435,6 +348,8 @@ namespace XingShuRuntime.Targeting
             CommitActiveCapture();
             _extraDelayEvents.Clear();
             _triggeredEventProgress.Clear();
+            _arrivals.Clear();
+            _progress = -1;
             _room = room;
         }
 
@@ -493,14 +408,16 @@ namespace XingShuRuntime.Targeting
 
         private void OnMonsterRefreshObserved(MonsterRefreshS2C model, int errId)
         {
-            if (errId != 0 || model?.Monster == null || _capture == null) return;
+            if (errId != 0 || model?.Monster == null) return;
             var hero = model.Monster.Hero;
             if (hero == null || hero.HeroId <= 0) return;
-            if (hero.MonsterType == Hero.Types.MonsterType.PveAllyMonster) return;
             int spawnNodeId = hero.NodeId >= 0 ? hero.NodeId : hero.BeBornNodeId;
             if (spawnNodeId < 0) return;
 
             double now = ThinkingClock.RealSeconds();
+            // Here it is, so nobody has to be told any more.
+            if (_arrivals.Land(spawnNodeId, HasBegun, now)) _nextTick = 0;
+            if (_capture == null || hero.MonsterType == Hero.Types.MonsterType.PveAllyMonster) return;
             if (now - _capture.OpenedReal > CaptureMaxWindowSec)
             {
                 CommitActiveCapture();
@@ -531,7 +448,7 @@ namespace XingShuRuntime.Targeting
             }
         }
 
-        private void RefreshForecast()
+        private void RefreshForecast(double now)
         {
             if (!SimpleSingletonProvider<GameLogicManager>.hasInstance || !SimpleSingletonProvider<SceneManager>.hasInstance)
             {
@@ -561,30 +478,22 @@ namespace XingShuRuntime.Targeting
             bool inCombat = (fight != null && !fight.isEnd) || ShownNativeWindows.Find<FightWindow>(ui) != null;
 
             if (enteringRoom) _covered = MonsterHeadBadgeHost.HintsCollapsed || MonsterHeadBadgeHost.BadgesCovered();
-            EnsureTogglePill(inCombat || _covered);
+            _progress = room.GameProgress;
+            _shown = !inCombat && !_covered;
 
             var landMgr = SimpleSingletonProvider<LandManager>.hasInstance ? SimpleSingletonProvider<LandManager>.inst : null;
             var nodeDict = landMgr != null ? landMgr.NodeDict : null;
             if (nodeDict == null || nodeDict.Count == 0)
             {
-                ClearMarkers();
-                HideBanner();
-                _statusSummary = _enabled ? "等待地图格点加载" : "事件刷怪预警已关闭（点击右上角或此处开关启用）";
+                _shown = false;
+                ClearMarks();
+                _statusSummary = _enabled ? "等待地图格点加载" : "已停用。点击上方开关或顶部提示条上的眼睛可以启用。";
                 return;
             }
 
             var validNodeIds = new HashSet<int>();
-            var monsterLandIds = new List<int>();
             foreach (var kv in nodeDict)
-            {
-                if (kv.Value == null) continue;
-                validNodeIds.Add(kv.Key);
-                if (kv.Value.LandType == LandType.Monster)
-                {
-                    monsterLandIds.Add(kv.Key);
-                }
-            }
-            monsterLandIds.Sort();
+                if (kv.Value != null) validNodeIds.Add(kv.Key);
 
             int progressLimit;
             List<EventSpawnSpec> specs = CollectScheduledEvents(room, out progressLimit);
@@ -600,43 +509,20 @@ namespace XingShuRuntime.Targeting
                 EventMonsterSpawnMath.DefaultLookaheadRounds,
                 specs,
                 validNodeIds,
-                monsterLandIds,
                 eventId => EventMonsterSpawnCatalog.LookupWithFallback(mapId, eventId, _memory.Lookup(mapId, sceneName, eventId), validNodeIds),
                 ResolveMonsterName,
                 IsKnownMonsterId,
                 _triggeredEventProgress);
 
-            _currentUpcomingCount = plans.Count;
-            List<TileSpawnBadgeGroup> groups = EventMonsterSpawnMath.GroupByTile(plans);
-            _currentMarkerTileCount = groups.Count;
-
             BuildStatusSummary(curProgress, plans);
-            UpdateTogglePillVisual();
-
-            if (!_enabled || inCombat || _covered)
-            {
-                ClearMarkers();
-                HideBanner();
-                return;
-            }
-
-            if (plans.Count == 0)
-            {
-                ClearMarkers();
-                ShowBanner("2回合内暂无事件刷怪", false);
-                return;
-            }
-
-            ShowBanner(BuildCompactBannerText(plans), HasAnyNextTurn(plans));
-            if (groups.Count > 0)
-            {
-                RenderMarkers(groups, nodeDict);
-            }
-            else
-            {
-                ClearMarkers();
-            }
+            _waves = SpawnNotice.Waves(plans);
+            List<SpawnTile> tiles = SpawnNotice.Tiles(plans);
+            _arrivals.Follow(tiles, HasBegun, now);
+            if (_enabled) UpdateMarks(tiles, nodeDict);
+            else ClearMarks();
         }
+
+        private bool HasBegun(SpawnTile tile) => _triggeredEventProgress.ContainsKey(tile.EventId) || _progress >= tile.Progress;
 
         private List<EventSpawnSpec> CollectScheduledEvents(RoomInfo room, out int progressLimit)
         {
@@ -802,13 +688,13 @@ namespace XingShuRuntime.Targeting
         private void BuildStatusSummary(int curProgress, List<UpcomingEventSpawnPlan> plans)
         {
             var sb = new StringBuilder();
-            sb.Append(_enabled ? "状态：已开启" : "状态：已关闭");
-            sb.Append(" · 当前进度第 ").Append(curProgress).Append(" 轮 · 内置 ")
-              .Append(EventMonsterSpawnCatalog.BuiltInEventCount).Append(" 组实测记录 / 本地记忆 ")
+            sb.Append(_enabled ? "状态：已启用" : "状态：已停用");
+            sb.Append(" · 当前进度 ").Append(curProgress).Append(" · 内置 ")
+              .Append(EventMonsterSpawnCatalog.BuiltInEventCount).Append(" 组落点记录 / 本机记录 ")
               .Append(_memory.BucketCount).Append(" 组\n");
             if (plans.Count == 0)
             {
-                sb.Append("未来 2 回合内无事件刷怪计划。");
+                sb.Append("近 2 轮无刷怪。");
             }
             else
             {
@@ -821,557 +707,283 @@ namespace XingShuRuntime.Targeting
             _statusSummary = sb.ToString();
         }
 
-        private static bool HasAnyNextTurn(List<UpcomingEventSpawnPlan> plans)
+        // The nearest wave comes first, so it is also the first one to get its place.
+        private void UpdateMarks(List<SpawnTile> tiles, Dictionary<int, UnitLand> nodeDict)
         {
-            for (int i = 0; i < plans.Count; i++)
-            {
-                if (plans[i].TurnsAhead <= 1) return true;
-            }
-            return false;
+            int count = 0;
+            foreach (SpawnTile tile in _arrivals.Tiles) count = UpdateMark(count, tile, nodeDict);
+            foreach (SpawnTile tile in tiles) count = UpdateMark(count, tile, nodeDict);
+            // Retire excess marks when a wave shrinks, even if the next wave is nonempty.
+            ClearMarks(count);
         }
 
-        private static string BuildCompactBannerText(List<UpcomingEventSpawnPlan> plans)
+        private int UpdateMark(int count, SpawnTile tile, Dictionary<int, UnitLand> nodeDict)
         {
-            var sb = new StringBuilder();
-            sb.Append("刷怪预警(2回合内)：");
-            int shown = Math.Min(plans.Count, 2);
-            for (int i = 0; i < shown; i++)
-            {
-                if (i > 0) sb.Append("  |  ");
-                var p = plans[i];
-                string turn = p.TurnsAhead <= 1 ? "下回合" : (p.TurnsAhead + "回合后");
-                sb.Append(turn).Append("·").Append(p.EventName);
-                if (p.UsesMonsterTileFallback)
-                {
-                    if (p.RandomRoster.Count > 0)
-                    {
-                        sb.Append("(随机:");
-                        int rShown = Math.Min(p.RandomRoster.Count, 2);
-                        for (int r = 0; r < rShown; r++)
-                        {
-                            if (r > 0) sb.Append("/");
-                            sb.Append(p.RandomRoster[r].Key).Append("×").Append(p.RandomRoster[r].Value);
-                        }
-                        if (p.RandomRoster.Count > rShown) sb.Append("等");
-                        sb.Append(")");
-                    }
-                    else
-                    {
-                        sb.Append("(怪物格候选").Append(p.Points.Count).Append("处)");
-                    }
-                }
-                else
-                {
-                    sb.Append("(").Append(EventMonsterSpawnMath.PositionSummary(p)).Append(")");
-                }
-            }
-            if (plans.Count > shown) sb.Append(" 等").Append(plans.Count).Append("项");
-            return sb.ToString();
+            if (!nodeDict.TryGetValue(tile.NodeId, out UnitLand land) || land == null) return count;
+            // Whoever is still there keeps the mark it had, so that nothing blinks.
+            int at = _marks.FindIndex(count, mark => mark.Tile.NodeId == tile.NodeId);
+            SpawnTileMark found = at >= 0 ? _marks[at] : new SpawnTileMark(Say);
+            // A tile is a flat block: its upper side is above its origin.
+            float size = land.transform.localScale.y;
+            found.At = land.transform.position + Vector3.up * (1.85f * size);
+            found.Radius = 7.1f * size;
+            if (at < 0) found.Taken = IsTaken(found.At);
+            found.Tell(tile, _look);
+            if (at >= 0) _marks.RemoveAt(at);
+            _marks.Insert(count, found);
+            return count + 1;
         }
 
-        private void RenderMarkers(List<TileSpawnBadgeGroup> groups, Dictionary<int, UnitLand> nodeDict)
+        private Func<PanelBox, bool> _free;
+        private readonly List<PanelBox> _reserved = new List<PanelBox>();
+
+        // Neither over a part of the interface nor over what has been placed before.
+        private bool IsFree(PanelBox box)
         {
-            if (GRoot.inst == null) return;
-            var desired = new List<KeyValuePair<TileSpawnBadgeGroup, Vector3>>();
-            for (int i = 0; i < groups.Count; i++)
-            {
-                UnitLand land;
-                if (nodeDict.TryGetValue(groups[i].NodeId, out land) && land != null)
-                {
-                    desired.Add(new KeyValuePair<TileSpawnBadgeGroup, Vector3>(groups[i], land.transform.position + Vector3.up * 0.45f));
-                }
-            }
-
-            while (_markers.Count < desired.Count)
-            {
-                var ring = new GGraph { name = "XINGSHU_EventSpawnRing", touchable = false };
-                var labelPlate = new PanelCanvas(GRoot.inst);
-                var bg = labelPlate.Graph;
-                bg.name = "XINGSHU_EventSpawnBg";
-                var txt = new GTextField
-                {
-                    name = "XINGSHU_EventSpawnTxt",
-                    touchable = false,
-                    singleLine = true,
-                    autoSize = AutoSizeType.Both,
-                };
-                int idx = Math.Max(0, GRoot.inst.numChildren - 1);
-                GRoot.inst.AddChildAt(ring, idx);
-                GRoot.inst.SetChildIndex(bg, idx + 1);
-                GRoot.inst.AddChildAt(txt, idx + 2);
-                _markers.Add(new SpawnMarkerVisual { Ring = ring, LabelPlate = labelPlate, Back = bg, Text = txt });
-            }
-
-            // PlaceAllMarkers restores visibility every frame when a tile is on camera.
-            // Retire excess markers when a wave shrinks, even if the next wave is nonempty.
-            ClearMarkers(desired.Count);
-
-            bool isMobile = XingShuMobileUIHelper.IsMobile;
-            for (int i = 0; i < desired.Count; i++)
-            {
-                var group = desired[i].Key;
-                var vis = _markers[i];
-                vis.WorldPos = desired[i].Value;
-
-                string label = EventMonsterSpawnMath.FormatTileBadgeText(group);
-                ComicChrome.ApplyLabelStyle(vis.Text, isMobile ? 20 : 16, ComicChrome.Text, bold: true, stroke: 1.5f);
-                if (vis.Text.text != label) vis.Text.text = label;
-
-                int fillRgb;
-                int ringRgb = -1;
-                bool dieCut = false;
-                Color ringCol;
-                if (group.PrimarySourceKind == EventSpawnSourceKind.MonsterTileCandidate ||
-                    group.PrimarySourceKind == EventSpawnSourceKind.RecordedCandidate)
-                {
-                    fillRgb = group.MinTurnsAhead <= 1 ? ComicChrome.CyanDeep : ComicChrome.Plate;
-                    ringRgb = ComicChrome.Cyan;
-                    ringCol = PanelParts.Color(ComicChrome.Cyan);
-                }
-                else if (group.MinTurnsAhead <= 1)
-                {
-                    fillRgb = ComicChrome.Crimson;
-                    dieCut = true;
-                    ringCol = PanelParts.Color(ComicChrome.Lit);
-                }
-                else
-                {
-                    fillRgb = ComicChrome.Amber;
-                    ringRgb = ComicChrome.Lit;
-                    ringCol = PanelParts.Color(ComicChrome.AmberSoft);
-                }
-
-                float w = Mathf.Max(60f, vis.Text.width + 20f);
-                float h = Mathf.Max(26f, vis.Text.height + 10f);
-                ComicChrome.PaintPlate(vis.LabelPlate, 0f, 0f, w, h,
-                    faceRgb: fillRgb, corner: 8f, rim: dieCut ? 2.6f : 2.3f, dieCut: dieCut, halftone: true,
-                    innerRingRgb: ringRgb, innerRingW: 1.5f);
-                vis.LabelPlate.Paint(new PanelBox(0f, 0f, w, h));
-                vis.Ring.DrawEllipse(22f, 12f, ringCol);
-            }
-
-            PlaceAllMarkers();
+            if (box.X < 0f || box.Y < 0f || box.Right > GRoot.inst.width || box.Bottom > GRoot.inst.height ||
+                MonsterHeadBadgeHost.IntersectsHud(box.X, box.Y, box.W, box.H)) return false;
+            foreach (PanelBox other in _reserved)
+                if (box.Meets(other)) return false;
+            return true;
         }
 
-        private Func<float, float, float, float, bool> _occupied;
-
-        private static bool Overlaps(float x, float y, float w, float h,
-            float left, float top, float width, float height)
+        private void PresentMarks(double now)
         {
-            return x < left + width + 2f && x + w + 2f > left &&
-                y < top + height + 2f && y + h + 2f > top;
-        }
-
-        private bool OverlapsHud(float x, float y, float w, float h)
-        {
-            return MonsterHeadBadgeHost.IntersectsHud(x, y, w, h) ||
-                (_toggleRoot != null && !_toggleRoot.isDisposed && _toggleRoot.visible &&
-                    Overlaps(x, y, w, h, _toggleRoot.x, _toggleRoot.y, _toggleW * _uiScale, _toggleH * _uiScale)) ||
-                (_bannerRoot != null && !_bannerRoot.isDisposed && _bannerRoot.visible &&
-                    Overlaps(x, y, w, h, _bannerRoot.x, _bannerRoot.y, _bannerW * _uiScale, _bannerH * _uiScale));
-        }
-
-        private bool LabelOccupied(float x, float y, float w, float h)
-        {
-            if (OverlapsHud(x, y, w, h)) return true;
-            foreach (var other in _markers)
+            if (!_shown || !_boardGuard.Ready || _marks.Count == 0 || GRoot.inst == null || GRoot.inst.isDisposed)
             {
-                if (other.RingReserved && Overlaps(x, y, w, h, other.Ring.x - 12f, other.Ring.y - 7f, 24f, 14f))
-                    return true;
-                var back = other.Back;
-                if (other.LabelPlaced && Overlaps(x, y, w, h, back.x, back.y, back.width, back.height)) return true;
-            }
-            return false;
-        }
-
-        private void PlaceAllMarkers()
-        {
-            if (_markers.Count == 0 || GRoot.inst == null) return;
-            Camera cam = BattleSceneController.inst != null && BattleSceneController.inst.mainCamera != null
-                ? BattleSceneController.inst.mainCamera
-                : Camera.main;
-
-            if (_occupied == null) _occupied = LabelOccupied;
-            float pulse = 1f + 0.08f * Mathf.Sin((float)(ThinkingClock.RealSeconds() * 5.0));
-            float width = GRoot.inst.width, height = GRoot.inst.height;
-
-            // Reserve every on-screen ring first. Projection must not reactivate
-            // an off-screen marker or use last frame's text bounds.
-            foreach (var vis in _markers)
-            {
-                if (vis.Back.isDisposed || vis.Text.isDisposed || vis.Ring.isDisposed)
-                {
-                    ClearMarkers();
-                    _nextTick = 0;
-                    return;
-                }
-                vis.RingReserved = vis.LabelPlaced = false;
-                if (cam == null) continue;
-                Vector3 scr = cam.WorldToScreenPoint(vis.WorldPos);
-                if (scr.z <= 0.1f) continue;
-                Vector2 local = GRoot.inst.GlobalToLocal(new Vector2(scr.x, Screen.height - scr.y));
-                if (local.x < 12f || local.x > width - 12f || local.y < 0f || local.y > height - 15f ||
-                    OverlapsHud(local.x - 12f, local.y + 1f, 24f, 14f)) continue;
-                vis.Ring.SetPivot(0.5f, 0.5f, true);
-                vis.Ring.SetScale(pulse, pulse);
-                vis.Ring.SetXY(local.x, local.y + 8f);
-                vis.RingReserved = true;
-            }
-
-            // Nearest waves have placement priority. Omit a label for this frame
-            // if none of its adjacent positions are free. The ring still marks the tile.
-            foreach (var vis in _markers)
-            {
-                vis.Ring.visible = vis.RingReserved;
-                if (!vis.RingReserved || !EventMonsterSpawnMath.TryPlaceLabel(vis.Ring.x, vis.Ring.y - 8f,
-                    vis.Back.width, vis.Back.height, width, height, _occupied, out float bx, out float by))
-                {
-                    vis.Back.visible = vis.Text.visible = false;
-                    continue;
-                }
-                vis.Back.SetXY(bx, by);
-                vis.Text.SetXY(bx + (vis.Back.width - vis.Text.width) * .5f,
-                    by + (vis.Back.height - vis.Text.height) * .5f);
-                vis.LabelPlaced = true;
-                vis.Back.visible = vis.Text.visible = true;
-            }
-        }
-
-        private void RefreshUiInteraction()
-        {
-            if (_bannerRoot != null && !_bannerRoot.isDisposed)
-            {
-                _bannerRoot.touchable = !_uiLocked;
-                _bannerRoot.opaque = !_uiLocked;
-            }
-        }
-
-        private void ApplyToggleTransform()
-        {
-            if (_toggleRoot == null || _toggleRoot.isDisposed || GRoot.inst == null) return;
-            _toggleRoot.SetScale(_uiScale, _uiScale);
-            if (_toggleDragging) return;
-            FloatingHintLayoutMath.ComputeClampedXY(
-                GRoot.inst.width, GRoot.inst.height,
-                _toggleW, _toggleH,
-                _uiScale, _toggleX, _toggleY,
-                FloatingHintLayoutMath.DefaultScreenMargin,
-                out float px, out float py);
-            _toggleRoot.SetXY(px, py);
-        }
-
-        private void ApplyBannerTransform()
-        {
-            if (_bannerRoot == null || _bannerRoot.isDisposed || GRoot.inst == null) return;
-            _bannerRoot.SetScale(_uiScale, _uiScale);
-            if (_bannerDragging) return;
-            FloatingHintLayoutMath.ComputeClampedXY(
-                GRoot.inst.width, GRoot.inst.height,
-                _bannerW, _bannerH,
-                _uiScale, _bannerX, _bannerY,
-                FloatingHintLayoutMath.DefaultScreenMargin,
-                out float bx, out float by);
-            _bannerRoot.SetXY(bx, by);
-        }
-
-        private void EnsureTogglePill(bool inCombat)
-        {
-            if (GRoot.inst == null) return;
-            if (_toggleRoot == null || _toggleRoot.isDisposed || _togglePlate == null || _togglePlate.Graph.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed)
-            {
-                DisposeTogglePill();
-                _toggleRoot = new GComponent
-                {
-                    name = "XINGSHU_EventSpawnToggleRoot",
-                    touchable = true,
-                    opaque = true,
-                    sortingOrder = 520,
-                };
-                _toggleRoot.SetPivot(0f, 0f, false);
-                XingShuOverlayInput.Protect(_toggleRoot);
-
-                _togglePlate = new PanelCanvas(_toggleRoot);
-                _toggleTxt = new GTextField
-                {
-                    name = "XINGSHU_EventSpawnToggleTxt",
-                    touchable = false,
-                    singleLine = true,
-                    autoSize = AutoSizeType.Both,
-                };
-                _toggleRoot.AddChild(_toggleTxt);
-
-                _toggleRoot.onTouchBegin.Set((EventCallback1)delegate(EventContext ctx)
-                {
-                    if (ctx?.inputEvent == null || GRoot.inst == null) return;
-                    _toggleTouchId = ctx.inputEvent.touchId;
-                    _toggleDragging = false;
-                    _toggleTouchStartLocal = GRoot.inst.GlobalToLocal(ctx.inputEvent.position);
-                    _toggleOriginAtTouch = _toggleRoot.xy;
-                    ctx.CaptureTouch();
-                    ctx.StopPropagation();
-                });
-                _toggleRoot.onTouchMove.Set((EventCallback1)delegate(EventContext ctx)
-                {
-                    if (_uiLocked || ctx?.inputEvent == null || GRoot.inst == null) return;
-                    if (ctx.inputEvent.touchId != _toggleTouchId) return;
-                    Vector2 cur = GRoot.inst.GlobalToLocal(ctx.inputEvent.position);
-                    Vector2 delta = cur - _toggleTouchStartLocal;
-                    if (!_toggleDragging && delta.sqrMagnitude >= 36f)
-                    {
-                        _toggleDragging = true;
-                    }
-                    if (_toggleDragging)
-                    {
-                        FloatingHintLayoutMath.ClampXYToBounds(
-                            GRoot.inst.width, GRoot.inst.height,
-                            _toggleW, _toggleH,
-                            _uiScale,
-                            _toggleOriginAtTouch.x + delta.x,
-                            _toggleOriginAtTouch.y + delta.y,
-                            FloatingHintLayoutMath.DefaultScreenMargin,
-                            out float cx, out float cy);
-                        _toggleRoot.SetXY(cx, cy);
-                        ctx.StopPropagation();
-                    }
-                });
-                _toggleRoot.onTouchEnd.Set((EventCallback1)delegate(EventContext ctx)
-                {
-                    if (ctx?.inputEvent == null || ctx.inputEvent.touchId != _toggleTouchId) return;
-                    bool wasDragging = _toggleDragging;
-                    _toggleDragging = false;
-                    _toggleTouchId = int.MinValue;
-                    ctx.StopPropagation();
-                    if (wasDragging)
-                    {
-                        if (GRoot.inst != null && _toggleRoot != null && !_toggleRoot.isDisposed)
-                        {
-                            FloatingHintLayoutMath.ComputeNormalizedFromXY(
-                                GRoot.inst.width, GRoot.inst.height,
-                                _toggleW, _toggleH,
-                                _uiScale, _toggleRoot.x, _toggleRoot.y,
-                                FloatingHintLayoutMath.DefaultScreenMargin,
-                                out float nx, out float ny);
-                            SetTogglePosition(nx, ny);
-                        }
-                    }
-                    else
-                    {
-                        SetEnabled(!_enabled);
-                    }
-                });
-
-                GRoot.inst.AddChild(_toggleRoot);
-            }
-
-            bool visible = !inCombat && _showToggle && !XingShuUICenter.IsOpen;
-            _toggleRoot.visible = visible;
-            if (!visible) return;
-
-            UpdateTogglePillVisual();
-        }
-
-        private void UpdateTogglePillVisual()
-        {
-            if (_toggleRoot == null || _toggleRoot.isDisposed || _togglePlate == null || _togglePlate.Graph.isDisposed || _toggleTxt == null || _toggleTxt.isDisposed || GRoot.inst == null) return;
-            bool isMobile = XingShuMobileUIHelper.IsMobile;
-            ComicChrome.ApplyLabelStyle(_toggleTxt, isMobile ? 20 : 15,
-                _enabled ? ComicChrome.Text : ComicChrome.Soft, bold: true, stroke: 1.4f);
-
-            string label = _enabled
-                ? (_currentUpcomingCount > 0 ? $"刷怪预警:开({_currentUpcomingCount})" : "刷怪预警:开")
-                : (_currentUpcomingCount > 0 ? $"刷怪预警({_currentUpcomingCount})" : "刷怪预警:关");
-            if (_toggleTxt.text != label) _toggleTxt.text = label;
-
-            float w = Mathf.Max(isMobile ? 132f : 108f, _toggleTxt.width + 24f);
-            float h = isMobile ? 38f : 30f;
-            _toggleW = w;
-            _toggleH = h;
-            int faceRgb = _enabled ? ComicChrome.Crimson : ComicChrome.ButtonIdle;
-            _toggleRoot.SetSize(w, h);
-            ComicChrome.PaintPlate(_togglePlate, 0f, 0f, w, h,
-                faceRgb: faceRgb, corner: 9f, rim: 2.6f, dieCut: false, halftone: true);
-            _toggleTxt.SetXY((w - _toggleTxt.width) * 0.5f, (h - _toggleTxt.height) * 0.5f);
-
-            if (!isMobile)
-            {
-                _toggleRoot.tooltips = _uiLocked
-                    ? "点击开关刷怪预警（位置已锁定，可在 F1 -> 怪物行动可视 解锁或微调）"
-                    : "点击开关刷怪预警 · 按住拖动可自由调整位置";
-            }
-            ApplyToggleTransform();
-        }
-
-        private void ShowBanner(string text, bool urgent)
-        {
-            if (GRoot.inst == null) return;
-            if (!_showBanner || XingShuUICenter.IsOpen)
-            {
-                HideBanner();
+                foreach (SpawnTileMark mark in _marks) mark.Hide();
                 return;
             }
-            if (_bannerRoot == null || _bannerRoot.isDisposed || _bannerPlate == null || _bannerPlate.Graph.isDisposed || _bannerTxt == null || _bannerTxt.isDisposed)
+            try
             {
-                DisposeBanner();
-                _bannerRoot = new GComponent
+                Camera camera = BattleSceneController.inst != null && BattleSceneController.inst.mainCamera != null
+                    ? BattleSceneController.inst.mainCamera
+                    : Camera.main;
+                if (now >= _nextGlance)
                 {
-                    name = "XINGSHU_EventSpawnBannerRoot",
-                    touchable = !_uiLocked,
-                    opaque = !_uiLocked,
-                    sortingOrder = 515,
-                };
-                _bannerRoot.SetPivot(0f, 0f, false);
-                XingShuOverlayInput.Protect(_bannerRoot);
-
-                _bannerPlate = new PanelCanvas(_bannerRoot);
-                _bannerTxt = new GTextField
+                    _nextGlance = now + .1;
+                    foreach (SpawnTileMark mark in _marks) mark.Taken = IsTaken(mark.At);
+                }
+                // Drawing one takes a while, so there are never many of them in one frame.
+                int work = 2;
+                foreach (SpawnTileMark mark in _marks) mark.Project(camera, ref work);
+                _reserved.Clear();
+                if (_bar != null && _bar.Visible) _reserved.Add(_bar.Box);
+                _free ??= IsFree;
+                foreach (SpawnTileMark mark in _marks)
                 {
-                    name = "XINGSHU_EventSpawnBannerTxt",
-                    touchable = false,
-                    singleLine = true,
-                    autoSize = AutoSizeType.Both,
-                };
-                _bannerRoot.AddChild(_bannerTxt);
-
-                _bannerRoot.onTouchBegin.Set((EventCallback1)delegate(EventContext ctx)
-                {
-                    if (_uiLocked || ctx?.inputEvent == null || GRoot.inst == null) return;
-                    _bannerTouchId = ctx.inputEvent.touchId;
-                    _bannerDragging = false;
-                    _bannerTouchStartLocal = GRoot.inst.GlobalToLocal(ctx.inputEvent.position);
-                    _bannerOriginAtTouch = _bannerRoot.xy;
-                    ctx.CaptureTouch();
-                    ctx.StopPropagation();
-                });
-                _bannerRoot.onTouchMove.Set((EventCallback1)delegate(EventContext ctx)
-                {
-                    if (_uiLocked || ctx?.inputEvent == null || GRoot.inst == null) return;
-                    if (ctx.inputEvent.touchId != _bannerTouchId) return;
-                    Vector2 cur = GRoot.inst.GlobalToLocal(ctx.inputEvent.position);
-                    Vector2 delta = cur - _bannerTouchStartLocal;
-                    if (!_bannerDragging && delta.sqrMagnitude >= 16f)
-                    {
-                        _bannerDragging = true;
-                    }
-                    if (_bannerDragging)
-                    {
-                        FloatingHintLayoutMath.ClampXYToBounds(
-                            GRoot.inst.width, GRoot.inst.height,
-                            _bannerW, _bannerH,
-                            _uiScale,
-                            _bannerOriginAtTouch.x + delta.x,
-                            _bannerOriginAtTouch.y + delta.y,
-                            FloatingHintLayoutMath.DefaultScreenMargin,
-                            out float cx, out float cy);
-                        _bannerRoot.SetXY(cx, cy);
-                        ctx.StopPropagation();
-                    }
-                });
-                _bannerRoot.onTouchEnd.Set((EventCallback1)delegate(EventContext ctx)
-                {
-                    if (ctx?.inputEvent == null || ctx.inputEvent.touchId != _bannerTouchId) return;
-                    bool wasDragging = _bannerDragging;
-                    _bannerDragging = false;
-                    _bannerTouchId = int.MinValue;
-                    ctx.StopPropagation();
-                    if (wasDragging && GRoot.inst != null && _bannerRoot != null && !_bannerRoot.isDisposed)
-                    {
-                        FloatingHintLayoutMath.ComputeNormalizedFromXY(
-                            GRoot.inst.width, GRoot.inst.height,
-                            _bannerW, _bannerH,
-                            _uiScale, _bannerRoot.x, _bannerRoot.y,
-                            FloatingHintLayoutMath.DefaultScreenMargin,
-                            out float nx, out float ny);
-                        SetBannerPosition(nx, ny);
-                    }
-                });
-
-                GRoot.inst.AddChild(_bannerRoot);
+                    mark.PlaceTag(_free);
+                    if (mark.HasTag) _reserved.Add(mark.Tag);
+                }
+                SpawnTileMark pointed = Pointed(out PanelBox box);
+                foreach (SpawnTileMark mark in _marks) mark.Show(now, mark == pointed);
+                if (pointed != null) pointed.Rest(box);
             }
-
-            bool isMobile = XingShuMobileUIHelper.IsMobile;
-            ComicChrome.ApplyLabelStyle(_bannerTxt, isMobile ? 19 : 15,
-                urgent ? ComicChrome.AmberSoft : ComicChrome.Text, bold: true, stroke: 1.5f);
-            if (_bannerTxt.text != text) _bannerTxt.text = text;
-
-            float w = _bannerTxt.width + 32f;
-            float h = _bannerTxt.height + 14f;
-            _bannerW = w;
-            _bannerH = h;
-            _bannerRoot.SetSize(w, h);
-            ComicChrome.PaintPlate(_bannerPlate, 0f, 0f, w, h,
-                faceRgb: urgent ? ComicChrome.CrimsonDeep : ComicChrome.Plate,
-                corner: 10f, rim: 2.6f, dieCut: urgent, halftone: true,
-                accentRgb: urgent ? ComicChrome.Lit : ComicChrome.Sky, accentLeftW: 4f);
-            _bannerTxt.SetXY(18f, (h - _bannerTxt.height) * 0.5f);
-            RefreshUiInteraction();
-            if (!isMobile && !_uiLocked)
+            catch (Exception ex)
             {
-                _bannerRoot.tooltips = "按住拖动可调整预警横幅位置（可在 F1 -> 怪物行动可视 锁定或隐藏）";
-            }
-            ApplyBannerTransform();
-            _bannerRoot.visible = true;
-        }
-
-        private void HideBanner()
-        {
-            if (_bannerRoot != null && !_bannerRoot.isDisposed) _bannerRoot.visible = false;
-        }
-
-        private void ClearMarkers(int keep = 0)
-        {
-            for (int i = _markers.Count - 1; i >= keep; i--)
-            {
-                var vis = _markers[i];
-                _markers.RemoveAt(i);
-                if (vis.Ring != null && !vis.Ring.isDisposed) vis.Ring.Dispose();
-                if (vis.Back != null && !vis.Back.isDisposed) vis.Back.Dispose();
-                if (vis.Text != null && !vis.Text.isDisposed) vis.Text.Dispose();
+                ClearMarks();
+                _boardGuard.Report(ex);
             }
         }
 
-        private void DisposeTogglePill()
+        // The board takes every click, so the marks only look where the pointer is.
+        private SpawnTileMark Pointed(out PanelBox box)
         {
-            _toggleDragging = false;
-            _toggleTouchId = int.MinValue;
-            if (_toggleRoot != null && !_toggleRoot.isDisposed) _toggleRoot.Dispose();
-            _toggleRoot = null;
-            _toggleTxt = null;
-            _togglePlate = null;
+            box = default;
+            if (GRoot.inst.touchTarget != null || !Stage.touchScreen && (Input.GetMouseButton(0) || Input.GetMouseButton(1) ||
+                Input.GetMouseButton(2))) return null;
+            foreach (SpawnTileMark mark in _marks)
+                if (mark.Under(out box)) return PanelTip.Free(mark) ? mark : null;
+            return null;
         }
 
-        private void DisposeBanner()
+        // Somebody stands there, or walks over it right now.
+        private static bool IsTaken(Vector3 at)
         {
-            _bannerDragging = false;
-            _bannerTouchId = int.MinValue;
-            if (_bannerRoot != null && !_bannerRoot.isDisposed) _bannerRoot.Dispose();
-            _bannerRoot = null;
-            _bannerTxt = null;
-            _bannerPlate = null;
+            var players = SimpleSingletonProvider<GameLogicManager>.inst?.battle?.PlayerDatas;
+            if (players == null) return false;
+            for (int i = 0; i < players.Count; i++)
+            {
+                BattlePlayerData player = players[i];
+                if (player == null || player.CharacterInst == null || player.CharacterInst.characterAnimator == null ||
+                    player.characterType == CharacterType.Monster && player.Property?.HP != null && player.Property.HP.Value <= 0 ||
+                    player.CharacterInst.characterAnimator.IsHide()) continue;
+                Vector3 to = player.CharacterInst.transform.position - at;
+                if (to.x * to.x + to.z * to.z < 100f) return true;
+            }
+            return false;
+        }
+
+        private void PresentBar()
+        {
+            if (!_shown || !_showBar || !_barGuard.Ready || GRoot.inst == null || GRoot.inst.isDisposed)
+            {
+                _bar?.Hide();
+                return;
+            }
+            try
+            {
+                if (_bar == null)
+                {
+                    _bar = new SpawnBarView { OnEye = () => SetEnabled(!_enabled), OnFace = Visit, OnMoved = SetBarPlace, Say = Say };
+                }
+                SpawnBarState state = !_enabled ? SpawnBarState.Off : _waves.Count == 0 ? SpawnBarState.Calm : SpawnBarState.Waves;
+                var panel = SimpleSingletonProvider<GameLogicManager>.inst.battle?.battleInfo?.UIObject;
+                if (panel != null && panel.isDisposed) panel = null;
+                // The game folds all of it away as soon as a fight begins, a little before we know of that.
+                if (panel != null && Math.Abs(panel.scaleX) < .01f)
+                {
+                    _bar.Hide();
+                    return;
+                }
+                float left = Math.Max(Right(panel?.btn_VictoryCondition), Right(panel?.btn_RoundCondition));
+                _bar.Show(_waves, state, _barPlace, MapButton(panel?.com_MapInfo), left + 10f,
+                    _look.Scale * (XingShuMobileUIHelper.IsMobile ? 1.2f : 1f), _uiLocked);
+                _bar.StepAside(SomethingOpenOver(_bar.Box));
+                _bar.Point();
+            }
+            catch (Exception ex)
+            {
+                _bar?.Dispose();
+                _barGuard.Report(ex);
+            }
+        }
+
+        // What the game opens below the rounds, the list of tasks or the card of an event, would lie
+        // under the bar.
+        private static bool SomethingOpenOver(PanelBox bar)
+        {
+            PlayerPanelRows.Look();
+            GObject tasks = PlayerPanelRows.OpenTasks;
+            if (tasks != null && InRoot(tasks).Meets(bar)) return true;
+            GRoot root = GRoot.inst;
+            if (!root.hasAnyPopup) return false;
+            for (int i = root.numChildren - 1; i >= 0; i--)
+            {
+                GObject part = Opened(root.GetChildAt(i));
+                if (part != null && MonsterHeadBadgeHost.OnScreen(part) && InRoot(part).Meets(bar)) return true;
+            }
+            return false;
+        }
+
+        // The root does not tell which of its parts are open. In a match the game has these: the card
+        // of an event or a monster, what a round brings, and what a hand card or a buff does.
+        private static GObject Opened(GObject part) =>
+            part is UICom_BuffInfo buffs ? buffs.list_Buff
+            : part is UICom_Card || part is UIBattleInfo_Com_RoundAwardTip || part is UIHandCard_Com_CardTip ? part : null;
+
+        private static float Right(GObject part) => MonsterHeadBadgeHost.OnScreen(part) ? InRoot(part).Right : 0f;
+
+        // The button under the rounds that opens the small map, or the small map while it is open.
+        private static PanelBox MapButton(UIBattleInfo_Com_MapInfo info)
+        {
+            if (info == null || info.isDisposed || !MonsterHeadBadgeHost.OnScreen(info.btn_ShowMap)) return default;
+            PanelBox box = InRoot(info.btn_ShowMap);
+            if (info.showMap?.selectedIndex == 1 && MonsterHeadBadgeHost.OnScreen(info.com_Minimap))
+                box.X = Math.Min(box.X, InRoot(info.com_Minimap).X);
+            return box;
+        }
+
+        private static PanelBox InRoot(GObject part)
+        {
+            // The local origin is the pivot when that is the anchor.
+            Vector2 size = new Vector2(part.width, part.height), corner = part.pivotAsAnchor ? -Vector2.Scale(part.pivot, size) : Vector2.zero;
+            Vector2 from = part.TransformPoint(corner, GRoot.inst), to = part.TransformPoint(corner + size, GRoot.inst);
+            return new PanelBox(from.x, from.y, to.x - from.x, to.y - from.y);
+        }
+
+        // Shows where it comes down. With several places every click goes to the next one.
+        private void Visit(SpawnWave wave, SpawnFace face)
+        {
+            List<int> nodes = face.Nodes;
+            if (nodes.Count == 0 || !SimpleSingletonProvider<CameraManager>.hasInstance) return;
+            string visited = wave.EventId + " " + face.MonsterId;
+            _visits = visited == _visited ? _visits + 1 : 0;
+            _visited = visited;
+            var lands = SimpleSingletonProvider<LandManager>.inst?.NodeDict;
+            if (lands == null || !lands.TryGetValue(nodes[_visits % nodes.Count], out UnitLand land) || land == null) return;
+            MapCameraGUI.JumpToFreeCameraTarget(SimpleSingletonProvider<CameraManager>.inst, land.transform.position);
+        }
+
+        private static string Say(SpawnTile tile)
+        {
+            string text = SpawnNotice.About(tile);
+            foreach (SpawnFace face in tile.Faces)
+            {
+                string skill = SkillOf(face.MonsterId);
+                if (skill != null) text += "\n" + (tile.Faces.Count > 1 ? PanelTip.Plain(face.Name) + " " : "") + skill;
+            }
+            return PanelTip.Compose(PanelTip.Plain(tile.Caption), SpawnInk.Of(tile.Turns),
+                PanelTip.Plain(SpawnNotice.Cause(tile.Turns, tile.Progress, tile.Event)), text, tile.Turns > 0 ? SpawnNotice.Hurry : null);
+        }
+
+        private string Say(SpawnBarZone zone)
+        {
+            if (zone.Wave < 0)
+            {
+                return PanelTip.Compose(_enabled ? "停用刷怪预警" : "启用刷怪预警", PanelInk.Text,
+                    _uiLocked ? "位置已锁定" : "按住提示条可以拖动", "预告近 2 轮由地图事件出现的怪物，并在棋盘上标出固定的落点。");
+            }
+            if (zone.Wave >= _waves.Count) return null;
+            SpawnWave wave = _waves[zone.Wave];
+            string cause = PanelTip.Plain(SpawnNotice.Cause(wave.Turns, wave.Progress, wave.Event));
+            if (zone.Face < 0 || zone.Face >= wave.Faces.Count)
+                return PanelTip.Compose(PanelTip.Plain(wave.Event), SpawnInk.Of(wave.Turns), cause, SpawnNotice.About(wave, null), SpawnNotice.Hurry);
+            SpawnFace face = wave.Faces[zone.Face];
+            string skill = SkillOf(face.MonsterId);
+            return PanelTip.Compose(PanelTip.Plain(face.Caption), SpawnInk.Of(wave.Turns), cause,
+                SpawnNotice.About(wave, face) + (skill == null ? "" : "\n" + skill), SpawnNotice.Hurry);
+        }
+
+        private static string SkillOf(int monsterId)
+        {
+            try
+            {
+                return MonsterBadgeView.Skill(CharacterHandle.GetBattleActiveSkillId(monsterId, CharacterType.Monster));
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private void ClearMarks(int keep = 0)
+        {
+            for (int i = _marks.Count - 1; i >= keep; i--)
+            {
+                SpawnTileMark mark = _marks[i];
+                _marks.RemoveAt(i);
+                mark.Dispose();
+            }
         }
 
         private void ClearSession(string reason)
         {
             CommitActiveCapture();
-            ClearMarkers();
-            DisposeBanner();
-            DisposeTogglePill();
+            ClearMarks();
+            _bar?.Dispose();
+            _bar = null;
+            _shown = false;
+            SpawnFigures.Forget();
             _room = null;
+            _progress = -1;
+            _waves = new List<SpawnWave>();
+            _visited = "";
+            _arrivals.Clear();
             _extraDelayEvents.Clear();
             _triggeredEventProgress.Clear();
-            _currentUpcomingCount = 0;
-            _currentMarkerTileCount = 0;
             _statusSummary = reason;
         }
 
         private void OnDisable()
         {
-            ClearSession("事件刷怪预警已停用");
+            ClearSession("刷怪预警已停用");
             RestoreRpcHooks();
         }
 
         private void OnDestroy()
         {
-            ClearSession("事件刷怪预警已销毁");
+            ClearSession("刷怪预警已停用");
             RestoreRpcHooks();
             if (_instance == this) _instance = null;
         }

@@ -289,6 +289,11 @@ internal static class PlayerPanelRows
         }
     }
 
+    // What hangs down from the upper edge while the list of tasks in a PVE match is open, or null.
+    internal static GObject OpenTasks =>
+        _tasks == null || _tasks.showTaskInfo == null || _tasks.showTaskInfo.selectedIndex != 1 || !PanelParts.OnScreen(_tasks)
+            ? null : _tasks.GetChild("n74");
+
     // The card below this one, if somebody has it.
     internal static PanelRow Below(PanelRow row) => row.Index + 1 < All.Length && All[row.Index + 1].Shown ? All[row.Index + 1] : null;
 
@@ -305,8 +310,7 @@ internal static class PlayerPanelRows
         Vector2 card = row.Origin;
         if (card.y + top < PanelNative.BarBottom && card.y + bottom > PanelNative.BarTop)
             most = Mathf.Min(most, Mathf.Floor(GRoot.inst.width * .5f - PanelNative.BarHalfWidth - card.x - 3f));
-        if (_tasks == null || _tasks.showTaskInfo == null || _tasks.showTaskInfo.selectedIndex != 1 || !PanelParts.OnScreen(_tasks)) return most;
-        GObject list = _tasks.GetChild("n74");
+        GObject list = OpenTasks;
         if (list == null) return most;
         Vector2 from = PanelParts.Origin(list) - card;
         return from.y < bottom && from.y + list.height > top ? Mathf.Min(most, Mathf.Floor(from.x - 6f)) : most;

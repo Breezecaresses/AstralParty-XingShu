@@ -69,8 +69,7 @@ class MonsterBoardControl(unittest.TestCase):
         self.assertLess(refresh.index("FlushExpiredCapture"), refresh.index("HintsCollapsed"))
         self.assertIn("if (covered != _covered)", refresh)
         self.assertIn("_nextTick = 0", refresh)
-        self.assertIn("EnsureTogglePill(inCombat || _covered)", SPAWN)
-        self.assertIn("if (!_enabled || inCombat || _covered)", SPAWN)
+        self.assertIn("_shown = !inCombat && !_covered;", SPAWN)
 
 
 if __name__ == "__main__":

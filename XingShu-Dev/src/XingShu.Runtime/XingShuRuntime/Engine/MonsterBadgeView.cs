@@ -653,7 +653,7 @@ internal sealed class MonsterBadgeView
     }
 
     // Another version of the game may have its texts somewhere else.
-    private static string Skill(int id)
+    internal static string Skill(int id)
     {
         try
         {

@@ -115,6 +115,10 @@ internal static class PanelTip
         return at.x >= box.X && at.x <= box.Right && at.y >= box.Y && at.y <= box.Bottom;
     }
 
+    // Nobody else has taken the pointer in this frame, or it would go back and forth between them.
+    internal static bool Free(object spot) =>
+        _part == null && (_spot == null || _spot == spot || _seenInFrame != Time.frameCount);
+
     // And says so in every frame in which it is there. spot: tells one from the other.
     internal static void Rest(object spot, PanelBox box, Func<string> say)
     {

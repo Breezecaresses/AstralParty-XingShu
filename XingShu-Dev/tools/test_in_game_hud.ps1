@@ -27,6 +27,8 @@ $taskTests = [ordered]@{
     'InGameHud/MonsterHitRulesTests' = 'Utilities/MonsterHitRules', 'Utilities/KillProbabilityMath'
     'InGameHud/MonsterRoundCooldownsTests' = 'Utilities/MonsterRoundCooldowns'
     'InGameHud/MonsterTargetActionTests' = 'Targeting/MonsterTargetModels', 'Targeting/MonsterTargetMath', 'Targeting/MonsterTargetPreview', 'Targeting/MonsterActionPolicy'
+    'InGameHud/SpawnNoticeTests' = 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Targeting/EventMonsterSpawnCatalog', 'Targeting/EventMonsterSpawnMemory'
+    'InGameHud/SpawnMarkLayoutTests' = 'Targeting/SpawnMarkLayout', 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'EventMonsterSpawnMathTests' = 'Targeting/EventMonsterSpawnMath', 'Targeting/EventMonsterSpawnCatalog', 'Targeting/EventMonsterSpawnMemory'
 }
 Push-Location $taskRoot

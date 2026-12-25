@@ -13,7 +13,7 @@
   {"id":"monster-route","name":"怪物索敌路线","description":"基于 43,698 次官服 PVE 实测回测重构：精准还原回合初红>黄>绿、途中无向身后过滤与最近前方优先、异玩家 1~4 号位决胜、双路等距 50/50 随机提示及典狱长/看守罪证与隐匿过滤，全覆盖全部 23 张官方场景（灵感致谢原作者 一路走来 / Glyceryl6）","types":["MonsterTargetRuntime"]},
   {"id":"monster-fork-arrows","name":"分叉路口走向箭头","description":"在棋盘每个分叉路口直接绘制红（1）/黄（2）/绿（3）优先走向箭头与序号，自动适配全部 23 张官方地图及自由镜头缩放，含右上角快捷胶囊开关与独立设置页","types":["MonsterForkArrowRuntime"]},
   {"id":"monster-status","name":"怪物状态","description":"在怪物名上方显示它自己的像素头像与编号、主动技能冷却、预计击飞奖励和反击图标，4 项可分别开关，不绑定击飞预测","types":["MonsterCooldownRuntime"]},
-  {"id":"event-spawn-preview","name":"事件刷怪预警","description":"独立标注未来 2 回合内地图事件刷怪点位（下回合红橙、2回合后琥珀），支持自定义顶部胶囊与横幅位置；卸载后彻底移除","types":["EventMonsterSpawnRuntime"]},
+  {"id":"event-spawn-preview","name":"事件刷怪预警","description":"预告近 2 轮由地图事件出现的怪物：落点上显示半透明像素小人，并写明剩余轮数和名称，顶部另有一条汇总；玩家倒下、触发事件等使进度变化时随之更新，透明度和大小可以调整","types":["EventMonsterSpawnRuntime"]},
   {"id":"megath-damage","name":"角色伤害理解","description":"对照《吉星派对焚决 v1.3》核验：整合梅加斯轰炸、米米补货星币与治愈衰减预测，以及美工刀/箭袋飞镖/标靶/星光全角色叠加伤害计算","types":["MegathSkillDamageHint"]},
   {"id":"skill-choice-showcase","name":"技能选牌透视","description":"队友发动艾玛「可能性」三选一、芬妮「潜能激发」事件二选一或奖励选牌时，居中弹出游戏原生卡框实时透视并高亮选定项","types":["SkillChoiceShowcaseModule"]},
   {"id":"party-detector","name":"组队开黑查询","description":"在房间、选人和对局里标出谁和谁是一起组队的（组队/可能组队/同星社，同色为同组），同时识别同房玩家是否使用星枢（星枢在线/星枢用户）或检测到协议特征的其他模组/插件启动器","types":["PartyDetectorRuntime"]},

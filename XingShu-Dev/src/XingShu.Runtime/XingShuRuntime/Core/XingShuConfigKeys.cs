@@ -743,14 +743,15 @@ internal static class XingShuConfigKeys
 	internal const float EventSpawnUiScaleDefault = 1.0f;
 	internal const float EventSpawnUiScaleMin = 0.65f;
 	internal const float EventSpawnUiScaleMax = 1.60f;
-	internal const string EventSpawnToggleX = "XINGSHU_EVENT_SPAWN_TOGGLE_X";
-	internal const float EventSpawnToggleXDefault = 0.80f;
-	internal const string EventSpawnToggleY = "XINGSHU_EVENT_SPAWN_TOGGLE_Y";
-	internal const float EventSpawnToggleYDefault = 0.105f;
-	internal const string EventSpawnBannerX = "XINGSHU_EVENT_SPAWN_BANNER_X";
-	internal const float EventSpawnBannerXDefault = 0.50f;
-	internal const string EventSpawnBannerY = "XINGSHU_EVENT_SPAWN_BANNER_Y";
-	internal const float EventSpawnBannerYDefault = 0.105f;
+	// 棋盘上的怪物小人和字块各有多实：0 不显示，1 完全不透明
+	internal const string EventSpawnFigureSolid = "XINGSHU_EVENT_SPAWN_FIGURE_SOLID";
+	internal const float EventSpawnFigureSolidDefault = 0.60f;
+	internal const string EventSpawnTagSolid = "XINGSHU_EVENT_SPAWN_TAG_SOLID";
+	internal const float EventSpawnTagSolidDefault = 0.90f;
+	// 顶部提示条被用户拖到了哪里（0 到 1）；负数表示没有动过，停在原版轮数条下面。旧横幅的位置不沿用
+	internal const string EventSpawnBarX = "XINGSHU_EVENT_SPAWN_BAR_X";
+	internal const string EventSpawnBarY = "XINGSHU_EVENT_SPAWN_BAR_Y";
+	internal const float EventSpawnBarUnmoved = -1f;
 
 	// 行动辅助（独立模块 action-assist：遥控骰子/选点数多岔路落点与棋盘路线预览）
 	internal const string ActionAssistEnabled = "XINGSHU_ACTION_ASSIST_ENABLED";

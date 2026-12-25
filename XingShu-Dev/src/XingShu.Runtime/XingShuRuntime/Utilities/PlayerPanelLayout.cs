@@ -35,6 +35,9 @@ internal struct PanelBox
     internal float MiddleX => X + W * .5f;
     internal float MiddleY => Y + H * .5f;
 
+    // Side by side does not count.
+    internal bool Meets(PanelBox other) => X < other.Right && Right > other.X && Y < other.Bottom && Bottom > other.Y;
+
     internal PanelBox Grow(float by) => new PanelBox(X - by, Y - by, W + 2f * by, H + 2f * by);
 
     // All four edges between two pixels of the screen.
