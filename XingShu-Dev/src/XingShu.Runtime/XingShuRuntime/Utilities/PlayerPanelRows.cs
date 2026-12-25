@@ -201,6 +201,8 @@ internal static class PlayerPanelRows
     // right and their lower edge. How far down the tags of plugins go, if there are any.
     internal static readonly PanelNote Hand = new PanelNote(), StripRight = new PanelNote(), StripBottom = new PanelNote(),
         TagBottom = new PanelNote();
+    // The statistics have unfolded beside the cards, where the open hands are.
+    internal static readonly PanelNote Ribbons = new PanelNote();
 
     private static UIBattleInfo_Com_Player _column;
     private static UIBattleInfo_Com_PVEProgress _tasks;

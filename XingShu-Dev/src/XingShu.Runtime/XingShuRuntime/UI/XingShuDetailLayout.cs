@@ -247,7 +247,7 @@ namespace XingShuRuntime.UI
             int mask = ReadMask();
             _lastObservedMask = mask;
 
-            Text title = XingShuUIFactory.CreateText(parent, "MetricsTitle", "自定义显示统计项", 14, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text title = XingShuUIFactory.CreateText(parent, "MetricsTitle", "显示哪些项目", 14, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             RectTransform titleRt = title.rectTransform;
             titleRt.anchorMin = new Vector2(0f, 1f);
             titleRt.anchorMax = new Vector2(0f, 1f);
@@ -255,7 +255,7 @@ namespace XingShuRuntime.UI
             titleRt.anchoredPosition = new Vector2(24f, startY);
             titleRt.sizeDelta = new Vector2(220f, 22f);
 
-            Text hint = XingShuUIFactory.CreateText(parent, "MetricsHint", "至少保留 1 项，勾选即时同步 4 人同屏悬浮窗与对局数据页", 11, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
+            Text hint = XingShuUIFactory.CreateText(parent, "MetricsHint", "至少保留一项。对局中的统计和本页同时生效。", 11, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
             RectTransform hintRt = hint.rectTransform;
             hintRt.anchorMin = new Vector2(0f, 1f);
             hintRt.anchorMax = new Vector2(1f, 1f);

@@ -67,15 +67,29 @@ internal static class StatsWidgetPresenter
 			if (row != null)
 			{
 				settled |= row.Settled;
-				var player = new StatsWidgetFrame.Player { Name = row.Name, Character = row.Character, HeadUrl = row.HeadUrl, HeroId = row.HeroId, State = row.Settled ? "已结算" : "实时参考" };
+				var player = new StatsWidgetFrame.Player { Name = row.Name, Character = row.Character, HeadUrl = row.HeadUrl, HeroId = row.HeroId, Id = row.Id, State = row.Settled ? "已结算" : "实时参考" };
 				long[] values = { row.Kills, row.Deaths, row.Damage, row.Taken, row.Healing, row.Coins, row.Transferred, row.Turns, row.Movement, row.ActualDamage };
 				bool[] known = { row.KillsKnown, true, row.DamageKnown, true, row.HealingKnown, true, row.TransferKnown, true, row.MovementKnown, row.ActualDamageKnown };
 				for (int c = 0; c < values.Length; c++)
-					player.Metrics[c] = Number(values[c], c == 8 ? row.MovementReady : (c == 9 ? row.ActualDamageReady : row.MetricsReady), known[c]);
+				{
+					bool ready = c == 8 ? row.MovementReady : (c == 9 ? row.ActualDamageReady : row.MetricsReady);
+					player.Metrics[c] = Number(values[c], ready, known[c]);
+					if (ready && known[c] && values[c] >= 0) player.Values[c] = values[c];
+				}
 				if (row.MetricsReady && !row.HealingKnown && !row.Settled)
 				{
 					player.Metrics[4] = "≥" + Number(row.Healing, true, true);
+					player.Values[4] = Math.Max(0L, row.Healing);
+					player.Least[4] = true;
 					estimatedHealing = true;
+					statsWidgetFrame.Partial = true;
+				}
+				// The server has the rest of it at the end, except for the actual damage.
+				if (ledger.Late) for (int c = 0; c < values.Length; c++)
+				{
+					if (!player.Values[c].HasValue || player.Least[c] || c == 7 || c == 4 && row.HealingFromServer || c != 9 && row.Settled) continue;
+					player.Metrics[c] = "≥" + player.Metrics[c];
+					player.Least[c] = true;
 					statsWidgetFrame.Partial = true;
 				}
 				statsWidgetFrame.Players[i] = player;
@@ -102,14 +116,26 @@ internal static class StatsWidgetPresenter
 					.Append("\n");
 			}
 		}
-		var scores = MatchRating.Rate(ratingInputs);
+		// Some modes have three players. Neither an empty seat nor somebody whom the settlement
+		// leaves out keeps the others from being compared.
+		var seats = new List<int>(4);
+		for (int i = 0; i < 4; i++) if (statsWidgetFrame.Players[i] != null && (ratingInputs[i] != null || !settled)) seats.Add(i);
+		var rated = new MatchRating.Input[seats.Count];
+		for (int i = 0; i < rated.Length; i++) rated[i] = ratingInputs[seats[i]];
+		var compared = MatchRating.Rate(rated);
+		var scores = new double?[4];
+		for (int i = 0; i < compared.Length; i++) scores[seats[i]] = compared[i];
+		bool late = ledger.Late && !settled, estimated = estimatedHealing || late;
 		double best = 0;
 		foreach (var score in scores) if (score.HasValue) best = Math.Max(best, score.Value);
 		for (int i = 0; i < scores.Length; i++) if (statsWidgetFrame.Players[i] != null && scores[i].HasValue)
 		{
-			statsWidgetFrame.Players[i].Score = (estimatedHealing ? "≈" : "") + scores[i].Value.ToString("0.00", CultureInfo.InvariantCulture);
-			statsWidgetFrame.Players[i].Mvp = !estimatedHealing && best > 0 && scores[i].Value == best;
+			statsWidgetFrame.Players[i].Score = (estimated ? "≈" : "") + scores[i].Value.ToString("0.00", CultureInfo.InvariantCulture);
+			statsWidgetFrame.Players[i].Rating = scores[i].Value;
+			statsWidgetFrame.Players[i].Estimated = estimated;
+			statsWidgetFrame.Players[i].Mvp = !estimated && best > 0 && scores[i].Value == best;
 		}
+		statsWidgetFrame.Settled = settled;
 		statsWidgetFrame.Status = !enabled ? "已关闭" : ledger.Key == null ? "等待对局" : settled ? "服务器结算 · 星枢评分 v2" : "实时参考 · 星枢评分 v2";
 		statsWidgetFrame.Footer = !enabled ? "采集已关闭 · 设置中可重新开启" : ledger.Key == null ? "等待有效对局 · 缺失项显示 —" : settled ? "已按服务器结算校准" : since.ToString("HH:mm") + " 起 · 局内观察累计，结算后校准";
 		if (estimatedHealing)
@@ -117,6 +143,7 @@ internal static class StatsWidgetPresenter
 			statsWidgetFrame.Footer = "治疗 ≥ 为已确认下限 · 评分 ≈ 为估算 · 结算后校准";
 			statsWidgetFrame.Details += "\n治疗仅累计已确认来源的有效生命恢复；来源缺失时显示下限。评分使用这些已确认值估算，不作为官方结算或确定的 MVP。";
 		}
+		if (late) statsWidgetFrame.Footer = since.ToString("HH:mm") + " 起观察，未包含此前的数据 · ≥ 为下限，评分 ≈ 为估算 · 结算后校准";
 		statsWidgetFrame.Details = statsWidgetFrame.Details + "\n\n精确数值（击倒 / 输出(实伤) / 步数 / 转出）\n" + stringBuilder;
 		return statsWidgetFrame;
 	}

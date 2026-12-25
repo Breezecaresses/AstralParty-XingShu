@@ -4,7 +4,7 @@
   {"id":"action-assist","name":"行动辅助","description":"全面行动寻路辅助：移动顶部目的地导航条（点一下预览，再点一下自动走到目的地）、镜头选点预览、遥控骰子/命运的指引手牌悬浮与选点分色落点预览、移动按钮旁的移动速度加成、隐藏升星提示，以及自动跳过商店（O）与自动放过怪物（K）（默认关闭，按 O / K 开关）","types":["ActionAssistRuntime"]},
   {"id":"landing-threat-count","name":"落点受击预警","description":"玩家投骰寻路或使用遥控骰子预览落点时，直接在每个最终寻路落点格上实时标注有多少只怪物能打到你（反事实落点模拟 + 4.3 万场实测分叉规则，区分必追与随机可能并支持悬停展开怪物明细）","types":["LandingThreatRuntime"]},
   {"id":"friend-watch","name":"好友一键观战","description":"好友列表与房间列表按需点击「观战」直进已开局房间（零后台串房探测），内置 5 层防卡死引擎、全量战斗/筹码/事件串房隔离与 RPC 异常护盾、自动跟随被点好友视角、房号/观战码直达与顶部安全退出条，PC 与安卓 PE 通用","types":["WatchAssistantRuntime"]},
-  {"id":"battle-stats","name":"对局伤害统计","description":"局内实时统计各玩家输出、实际伤害、承伤、治疗、星币、转账（含商店代付与角色技能转账）与星枢综合评分，支持简明与详尽双视图及自由缩放停靠","types":["BattleStatsOverlay"]},
+  {"id":"battle-stats","name":"对局伤害统计","description":"局内实时统计各玩家输出、实际伤害、承伤、治疗、星币、转账（含商店代付与角色技能转账）与星枢综合评分；领奖台、赛跑、左栏拉开三种样式可切换，大小和位置可调，结算后可查看本局战报并保存图片","types":["BattleStatsOverlay"]},
   {"id":"shop-tracker","name":"商店购牌追踪","description":"独立追踪 PVE/PVP/贩卖机/植物商店完整货架、已购卡牌与队友 ATM 转账记录；幽魂暗巷糖果机己方进店透视在售卡牌、森秋幻境植物商店展示可购卡池与建筑效果，他人逛店时弹出游戏原生选卡框实时高亮","types":["MatchShopPanel"]},
   {"id":"chip-tracker","name":"筹码选择追踪","description":"独立追踪全员蓝/紫/金筹码三选一与刷新历史，队友选筹码时弹出多人同屏官方圆形 Battle Token 徽章，支持自定义品质配色","types":["MatchChipPanel"]},
   {"id":"defense-hint","name":"防御闪避提示助手","description":"结合双方攻防点数与等效血量（含赤红之毒/食品中毒与减伤），在选牌与掷骰阶段直白给出防御出牌或闪避存活率建议","types":["DefensePointHint"]},

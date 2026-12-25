@@ -6,12 +6,15 @@ using XingShuRuntime.Utilities;
 namespace XingShuRuntime.UI
 {
     /// <summary>
-    /// The settings window covers the panel above the hand. Each time the panel has been changed there the window steps
-    /// back for a moment, all but the controls that have been used, so that the panel can be seen.
+    /// The settings window covers the panel above the hand, and the statistics. Each time those have been changed there the
+    /// window steps back for a moment, all but the controls that have been used, so that they can be seen.
     /// </summary>
     internal sealed class XingShuHandPanelPeek : MonoBehaviour
     {
         private const float Faint = 0.15f, StepBackSeconds = 0.12f, ComeBackSeconds = 0.25f, StaySeconds = 1.2f;
+
+        /// <summary>Whether there is anything to be seen behind the window.</summary>
+        internal Func<bool> InSight = () => HandCardOrganizerRuntime.IsPanelInSight;
 
         private CanvasGroup _window;
         private CanvasGroup[] _used;
@@ -47,7 +50,7 @@ namespace XingShuRuntime.UI
 
         private void StepBack(CanvasGroup[] used)
         {
-            if (!HandCardOrganizerRuntime.IsPanelInSight) return;
+            if (!InSight()) return;
             if (_window == null)
             {
                 Canvas canvas = GetComponentInParent<Canvas>();

@@ -318,50 +318,33 @@ internal static class XingShuConfigKeys
 
 	internal const KeyCode StaticPortraitHotkeyDefault = KeyCode.F8;
 
-	// Wave 4: 统计悬浮窗 (StatsWidgetView) - PC
+	// Of the windows for shops and chips, on a computer.
 	internal const string StatsWidgetPcBackground = "XINGSHU_STATS_WIDGET_PC_BACKGROUND";
 
 	internal const string StatsWidgetPcText = "XINGSHU_STATS_WIDGET_PC_TEXT";
 
-	internal const string StatsWidgetPcScale = "XINGSHU_STATS_WIDGET_PC_SCALE";
-
-	internal const string StatsWidgetPcX = "XINGSHU_STATS_WIDGET_PC_X";
-
-	internal const string StatsWidgetPcY = "XINGSHU_STATS_WIDGET_PC_Y";
-
-	internal const string StatsWidgetPcLock = "XINGSHU_STATS_WIDGET_PC_LOCK";
-
-	// Wave 4: 统计悬浮窗 (StatsWidgetView) - Android/Mobile
+	// The same on a phone.
 	internal const string StatsWidgetAndroidBackground = "XINGSHU_STATS_WIDGET_ANDROID_BACKGROUND";
 
 	internal const string StatsWidgetAndroidText = "XINGSHU_STATS_WIDGET_ANDROID_TEXT";
 
-	internal const string StatsWidgetAndroidScale = "XINGSHU_STATS_WIDGET_ANDROID_SCALE";
-
-	internal const string StatsWidgetAndroidX = "XINGSHU_STATS_WIDGET_ANDROID_X";
-
-	internal const string StatsWidgetAndroidY = "XINGSHU_STATS_WIDGET_ANDROID_Y";
-
-	internal const string StatsWidgetAndroidLock = "XINGSHU_STATS_WIDGET_ANDROID_LOCK";
-
-	// Wave 4: 统计悬浮窗默认值
-	internal const float StatsWidgetBackgroundDefault = 0.66f;
+	internal const float StatsWidgetBackgroundDefault = 0.80f;
 
 	internal const float StatsWidgetTextAlphaDefault = 0.96f;
-
-	internal const float StatsWidgetScaleDefault = 1.0f;
-	internal const float StatsWidgetAndroidScaleDefault = .80f;
-
-	internal const float StatsWidgetXDefault = 1.0f;
-
-	internal const float StatsWidgetYDefault = 0.12f;
-
-	internal const bool StatsWidgetLockDefault = false;
 
 	// Phase 2D-7B-R2: 统计悬浮挂件进入对局自动显示偏好 (独立于底层数据采集开关)
 	internal const string StatsWidgetAutoShow = "XINGSHU_STATS_WIDGET_AUTO_SHOW";
 
 	internal const bool StatsWidgetAutoShowDefault = true;
+
+	// The statistics during a match, see StatsBoardSettings.
+	internal const string StatsBoardPrefix = "XINGSHU_STATS_BOARD_";
+	internal const string StatsBoardStyle = StatsBoardPrefix + "STYLE";
+	internal const string StatsBoardMetric = StatsBoardPrefix + "METRIC";
+	internal const string StatsBoardLocked = StatsBoardPrefix + "LOCKED";
+	internal const string StatsBoardReport = StatsBoardPrefix + "REPORT";
+	internal const string StatsBoardAlpha = StatsBoardPrefix + "ALPHA";
+	internal const string StatsBoardHoldHotkey = StatsBoardPrefix + "HOLD_HOTKEY";
 
 	// Phase 2D-5B: 原生快捷社交增强 (Track A)
 	internal const string AutoThanksEnabled = "XINGSHU_AUTO_THANKS_ENABLED";

@@ -40,10 +40,10 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 
 	private bool _lastHadBattleContext;
 
-	private bool _diagnostics;
-
 	private bool _hpAttached;
 	private bool _settled;
+	// When the match ended, in seconds as the server has it.
+	private long _finished;
 	private readonly Queue<object> _goldSeen = new Queue<object>();
 	private readonly Queue<object> _skillTransferSeen = new Queue<object>();
 	private long _skillTransferSeq;
@@ -63,19 +63,24 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 
 	private float _nextBind;
 
-	private Rect _windowRect = new Rect(100f, 80f, 640f, 450f);
-
-	private Vector2 _scroll;
-
 	private DateTime _observedSince;
 
 	private string _state = "等待有效对局";
 
-	private StatsWidgetView _widget;
+	private readonly StatsBoardView _board = new StatsBoardView();
 
-	private float _nextWidgetRefresh;
+	private readonly StatsReportView _report = new StatsReportView();
 
-	private float _retryWidgetAt;
+	private readonly PanelGuard _boardGuard = new PanelGuard("StatsBoard"), _reportGuard = new PanelGuard("StatsReport");
+
+	// What both of them show.
+	private StatsBoardData _numbers;
+
+	private bool _drawn;
+
+	private float _nextRefresh;
+
+	private int _mask;
 
 	public static BattleStatsOverlay Instance { get; private set; }
 
@@ -182,25 +187,14 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		get => Instance != null && Instance._isWidgetShowing && HasActiveBattleContext;
 	}
 
+	// Behind the settings, while they are open.
+	internal static bool IsBoardInSight => Instance != null && Instance._board.InSight;
+
+	internal static bool IsReportOpen => Instance != null && Instance._report.Open;
+
 	internal static void RefreshWidgetPreferences()
 	{
-		if (Instance != null && Instance._widget != null)
-		{
-			Instance._widget.ReloadPreferences();
-		}
 		MatchEconomyPanel.RefreshAppearance();
-	}
-
-	private bool WidgetReady
-	{
-		get
-		{
-			if (_widget != null)
-			{
-				return _widget.Ready;
-			}
-			return false;
-		}
 	}
 
 	private string WidgetDetails()
@@ -222,67 +216,54 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 
 	private void LateUpdate()
 	{
-		bool shouldShow = _isWidgetShowing && HasActiveBattleContext;
-		if (!shouldShow)
+		if (!HasActiveBattleContext)
 		{
-			if (_widget != null)
-			{
-				_widget.Show(show: false);
-			}
+			PutAway();
 			return;
 		}
-		if (!WidgetReady && Time.unscaledTime >= _retryWidgetAt)
+		_drawn = true;
+		if (_numbers == null || Time.unscaledTime >= _nextRefresh)
 		{
-			_retryWidgetAt = Time.unscaledTime + 5f;
+			_nextRefresh = Time.unscaledTime + 0.25f;
+			_numbers = StatsBoardSource.Read(StatsWidgetPresenter.Build(_ledger, _live, _enabled, _observedSince, null));
+			_mask = XingShuRuntime.UI.XingShuStatsMetricsPanel.ReadMask();
+		}
+		if (_boardGuard.Ready)
+		{
 			try
 			{
-				if (_widget != null)
-				{
-					_widget.Dispose();
-				}
-				_widget = new StatsWidgetView(delegate
-				{
-					_isWidgetShowing = false;
-				}, SetObserving);
-				_widget.Build();
-				_nextWidgetRefresh = 0f;
+				if (_isWidgetShowing && StatsBoardSource.BoardShown) _board.Tick(_numbers, _mask);
+				else _board.Hide();
 			}
 			catch (Exception ex)
 			{
-				if (_widget != null)
-				{
-					_widget.Dispose();
-				}
-				_widget = null;
-				Debug.LogWarning("[XingShu StatsWidget] uGUI initialization failed; temporary IMGUI fallback: " + ex);
+				_boardGuard.Report(ex);
+				_board.Clear();
 			}
 		}
-		if (WidgetReady)
+		if (_reportGuard.Ready)
 		{
-			_widget.Show(show: true);
-			_widget.Tick();
-			if (Time.unscaledTime >= _nextWidgetRefresh)
+			try
 			{
-				_nextWidgetRefresh = Time.unscaledTime + 0.25f;
-				_widget.Refresh(StatsWidgetPresenter.Build(_ledger, _live, _enabled, _observedSince, WidgetDetails()));
+				_report.Tick(_numbers, _finished);
+			}
+			catch (Exception ex)
+			{
+				_reportGuard.Report(ex);
+				_report.Clear();
 			}
 		}
 	}
 
-	private void OnApplicationFocus(bool focused)
+	// The match is over, or nobody counts any more.
+	private void PutAway()
 	{
-		if (!focused && _widget != null)
-		{
-			_widget.SuspendInteraction();
-		}
-	}
-
-	private void OnApplicationPause(bool paused)
-	{
-		if (paused && _widget != null)
-		{
-			_widget.SuspendInteraction();
-		}
+		if (!_drawn) return;
+		_drawn = false;
+		_numbers = null;
+		_board.Clear();
+		_report.Clear();
+		StatsRuler.Forget();
 	}
 
 	public static void Install(GameObject host)
@@ -294,7 +275,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 			{
 				host.AddComponent<BattleStatsOverlay>();
 			}
-			AssistBall.RegisterAction("battle_stats", "对局统计", ToggleWindow, 30, "轻量统计挂件 · 大小/透明度/位置设置 · 独立采集开关", "统计", () => Instance != null && Instance._enabled);
+			AssistBall.RegisterAction("battle_stats", "对局统计", ToggleWindow, 30, "三种样式可切换 · 大小和位置可调 · 结算后有本局战报", "统计", () => Instance != null && Instance._enabled);
 		}
 	}
 
@@ -323,8 +304,6 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		XingShu.Cards.CharacterEmoteRuntimeBridge.EnsureInstalled();
 		_enabled = XingShuConfigService.GetBool(XingShuConfigKeys.MatchObserveEnabled, XingShuConfigKeys.MatchObserveEnabledDefault);
 		_userWantsWidget = XingShuConfigService.GetBool(XingShuConfigKeys.StatsWidgetAutoShow, XingShuConfigKeys.StatsWidgetAutoShowDefault);
-		XingShuOverlayInput.Register(this, () => Instance != null && Instance._isWidgetShowing && HasActiveBattleContext, () => (!WidgetReady) ? XingShuOverlayInput.ScaledRect(_windowRect, XingShuMobileUIHelper.ScaleFactor) : _widget.WidgetBounds);
-		XingShuOverlayInput.Register(this, () => Instance != null && Instance._isWidgetShowing && HasActiveBattleContext && WidgetReady && _widget.SettingsVisible, () => (!WidgetReady) ? default(Rect) : _widget.SettingsBounds);
 	}
 
 	internal static bool Context(out RoomInfo room, out BattleLogic battle, out string key, bool includeSettlement = false)
@@ -398,13 +377,14 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 				_state = "等待有效对局（不读取旧缓存或离线历史）";
 				return;
 			}
-			if (_ledger.Key != key || _battle != battle)
+			if (_ledger.Key != key || _battle != battle || !_settled && !_ledger.Follow(room.Round, IsReplay))
 			{
 				_lastSettlement.Read(CurrentAccountId(), key);
 				bool num = _ledger.Key == key;
 				ResetObservation();
 				_battle = battle;
 				_ledger.Clear(key);
+				_ledger.Late = num || room.Round > 1;
 				_healingSources.Clear(key);
 				_observedSince = DateTime.Now;
 				_nextBind = 0f;
@@ -654,7 +634,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 				", recipient=" + transfer.Recipient +
 				", amount=" + transfer.Amount);
 		}
-		_nextWidgetRefresh = 0f;
+		_nextRefresh = 0f;
 	}
 
 	private void ReadRoster(RoomInfo room)
@@ -806,6 +786,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 	private void ResetObservation()
 	{
 		_settled = false;
+		_finished = 0;
 		DetachHealing();
 		_nextHealingSync = 0;
 		_healingSlot = 0;
@@ -855,8 +836,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 			XingShu.Runtime.GameLibraryExporter.ObserveSettlement(message);
 			var instance = Instance;
 			if (message == null || instance == null || !instance._enabled || instance._settled ||
-				!Context(out var room, out var battle, out var key, true) ||
-				SimpleSingletonProvider<GameLogicManager>.inst.replay?.Session?.IsReplay == true) return;
+				!Context(out var room, out var battle, out var key, true)) return;
 			if (room.Id != message.RoomId) return;
 			if (instance._ledger.Key != key || instance._battle != battle)
 			{
@@ -875,15 +855,19 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 					", transfer=" + achieve.PveTransferGold + ", movement=" + achieve.MovePoint + ", turns=" + room.Round);
 			}
 			instance._settled = true;
+			instance._finished = message.FinishTime;
 			instance._state = "服务器结算 · 星枢评分 v2";
 			instance.DetachHealing();
-			instance._lastSettlement.Capture(CurrentAccountId(), key,
+			// A replay is not the last match somebody has played.
+			if (!IsReplay) instance._lastSettlement.Capture(CurrentAccountId(), key,
 				StatsWidgetPresenter.Build(instance._ledger, instance._live, instance._enabled, instance._observedSince, instance.WidgetDetails()));
 			XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[Stats] Official settlement applied to widget");
-			instance._nextWidgetRefresh = 0;
+			instance._nextRefresh = 0f;
 		}
 		catch (Exception ex) { Debug.LogWarning("[XingShu Stats] Settlement: " + ex.GetType().Name); }
 	}
+
+	private static bool IsReplay => SimpleSingletonProvider<GameLogicManager>.inst.replay?.Session?.IsReplay == true;
 
 	private void SetObserving(bool value)
 	{
@@ -892,7 +876,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 			_enabled = value;
 			if (!value) _lastSettlement.Clear();
 			ResetObservation();
-			_nextWidgetRefresh = 0f;
+			_nextRefresh = 0f;
 			XingShuConfigService.SetBool(XingShuConfigKeys.MatchObserveEnabled, value);
 			XingShuConfigService.Save();
 			_state = (value ? "等待有效对局；重新开启从零观察" : "已关闭监听并清空本次观察");
@@ -902,118 +886,17 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 	private void OnDisable()
 	{
 		ResetObservation();
-		if (_widget != null)
-		{
-			_widget.SuspendInteraction();
-			_widget.Show(show: false);
-		}
+		PutAway();
 	}
 
 	private void OnDestroy()
 	{
 		ResetObservation();
-		if (_widget != null)
-		{
-			_widget.Dispose();
-			_widget = null;
-		}
+		PutAway();
 		if (Instance == this)
 		{
 			Instance = null;
 			AssistBall.Unregister("battle_stats");
 		}
-	}
-
-	private void OnGUI()
-	{
-		if (!(_isWidgetShowing && HasActiveBattleContext) || WidgetReady)
-		{
-			return;
-		}
-		Color color = GUI.color;
-		Color backgroundColor = GUI.backgroundColor;
-		int depth = GUI.depth;
-		try
-		{
-			GUI.depth = -1000;
-			GUI.color = Color.white;
-			GUI.backgroundColor = new Color(0.1f, 0.15f, 0.22f, 1f);
-			using (new XingShuMobileUIHelper.MatrixScope(0f))
-			{
-				_windowRect = XingShuMobileUIHelper.FitRect(_windowRect, XingShuMobileUIHelper.SafeGUIRect(XingShuMobileUIHelper.ScaleFactor));
-				_windowRect = GUI.Window(88577, _windowRect, DrawWindow, "对局统计 · 备用界面");
-			}
-		}
-		finally
-		{
-			GUI.color = color;
-			GUI.backgroundColor = backgroundColor;
-			GUI.depth = depth;
-		}
-	}
-
-	private static string Metric(long value, bool ready, bool known)
-	{
-		if (!(ready && known))
-		{
-			return "—";
-		}
-		return value.ToString(CultureInfo.InvariantCulture);
-	}
-
-	private void DrawWindow(int id)
-	{
-		Color color = GUI.color;
-		GUI.color = new Color(0.075f, 0.1f, 0.15f, 1f);
-		GUI.DrawTexture(new Rect(0f, 20f, _windowRect.width, Mathf.Max(0f, _windowRect.height - 20f)), Texture2D.whiteTexture);
-		GUI.color = color;
-		GUILayout.BeginHorizontal();
-		if (GUILayout.Button(_enabled ? "统计：开启（点击关闭并清空）" : "统计：关闭（点击开启）", GUILayout.Height(30f)))
-		{
-			SetObserving(!_enabled);
-		}
-		if (GUILayout.Button("隐藏窗口", GUILayout.Width(90f), GUILayout.Height(30f)))
-		{
-			_isWidgetShowing = false;
-		}
-		GUILayout.EndHorizontal();
-		_scroll = GUILayout.BeginScrollView(_scroll);
-		GUILayout.Label(_state);
-		if (_ledger.Key != null)
-		{
-			GUILayout.Label("观察起点：" + _observedSince.ToString("HH:mm:ss") + "（切局/重连重建/关闭后重开会清零）");
-		}
-		GUILayout.Label("击倒 / 输出(实伤) / 确认步数 / 累计转出（不含收款）");
-		GUILayout.Label("击倒指 HP 归零，不代表永久消灭；— 表示来源未知。隐藏窗口不关闭统计。");
-		for (int i = 0; i < 4; i++)
-		{
-			MatchLedger.Row row = null;
-			foreach (MatchLedger.Row value in _ledger.Rows.Values)
-			{
-				if (value.Slot == i && _live.Contains(value.Id))
-				{
-					row = value;
-					break;
-				}
-			}
-			GUILayout.BeginVertical(GUI.skin.box);
-			GUILayout.Label("P" + (i + 1) + "  " + ((row == null) ? "—" : row.Name));
-			GUILayout.Label((row == null) ? "— / —(—) / — / —" : (Metric(row.Kills, row.HpReady, row.KillsKnown) + " / " + Metric(row.Damage, row.HpReady, row.DamageKnown) + "(" + Metric(row.ActualDamage, row.ActualDamageReady, row.ActualDamageKnown) + ") / " + Metric(row.Movement, row.MovementReady, row.MovementKnown) + " / " + Metric(row.Transferred, row.TransferReady, row.TransferKnown)));
-			GUILayout.EndVertical();
-		}
-		_diagnostics = GUILayout.Toggle(_diagnostics, "来源诊断" + ((_ledger.Issues.Count > 0) ? "（部分/不完整）" : "（观察累计）"));
-		if (_diagnostics)
-		{
-			GUILayout.Label("对局键：" + (_ledger.Key ?? "—"));
-			GUILayout.Label("HP：" + (_hpAttached ? "已连接" : "未连接"));
-			GUILayout.Label("步数：" + MovementBridge.Status + "；未确认 " + MovementBridge.Unconfirmed);
-			GUILayout.Label("转账：" + TransferBridge.Status);
-			foreach (string issue in _ledger.Issues)
-			{
-				GUILayout.Label("· " + issue);
-			}
-		}
-		GUILayout.EndScrollView();
-		GUI.DragWindow(new Rect(0f, 0f, _windowRect.width, 20f));
 	}
 }
