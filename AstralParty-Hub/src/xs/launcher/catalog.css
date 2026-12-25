@@ -1,0 +1,318 @@
+/* 数据页、工具页的目录。
+   xs-cat  一格一个入口：图形、名字、一句说明
+   xs-chk  图鉴的四本，2×2 的棋盘格 */
+
+.xs-page--index > .xs-page-main {
+  container-type: inline-size;
+  max-width: none;
+}
+
+.xs-page--index > .xs-page-side {
+  flex: 0 1 380px;
+}
+
+/* -- Entries ----------------------------------------------------------------------------- */
+.xs-cat {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xs-cat > li {
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-cat-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 72px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--xs-text);
+  text-align: left;
+  text-decoration: none;
+}
+
+/* The wash reaches a little past the text, as on the mod lists. */
+.xs-cat-item::before {
+  content: '';
+  position: absolute;
+  inset: 4px -10px;
+  border-radius: 16px;
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-cat-item:hover::before {
+  background: var(--xs-hover);
+}
+
+.xs-cat-item:active::before {
+  background: var(--xs-press);
+}
+
+.xs-cat-item > * {
+  position: relative;
+}
+
+.xs-cat-art {
+  display: grid;
+  flex: 0 0 44px;
+  place-items: center;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--xs-tile);
+  color: var(--xs-text);
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xs-cat-item:hover .xs-cat-art,
+.xs-cat-item:focus-visible .xs-cat-art {
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+}
+
+.xs-cat-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.xs-cat-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.xs-cat-name > .xs-sign,
+.xs-chk-cell > .xs-sign {
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity var(--xs-fast) ease, transform 160ms var(--xs-ease);
+}
+
+.xs-cat-item:is(:hover, :focus-visible) .xs-sign,
+.xs-chk-cell:is(:hover, :focus-visible) > .xs-sign {
+  opacity: 1;
+  transform: none;
+}
+
+.xs-cat-note {
+  overflow: hidden;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Something is wrong here: say what it is, in full. */
+.xs-cat-note[data-alert] {
+  color: var(--xs-text);
+  white-space: normal;
+}
+
+.xs-cat-note > .xs-preset-mark {
+  display: inline-block;
+  margin: 0 8px 1px 2px;
+}
+
+.xs-cat-out {
+  flex: 0 0 auto;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-cat-item:hover .xs-cat-out {
+  color: var(--xs-text);
+}
+
+/* The two groups of the tools page: one above the other, side by side once both fit. */
+.xs-cat-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+@container (min-width: 1480px) {
+  .xs-cat-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 72px;
+  }
+}
+
+@container (max-width: 640px) {
+  .xs-cat {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* -- The codex, as a corner of the board ----------------------------------------------------- */
+.xs-page-section--chk {
+  margin-bottom: 12px;
+}
+
+.xs-chk {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.xs-chk-cell {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 112px;
+  padding: 0 24px;
+  border-radius: 16px;
+  background: var(--xs-tile);
+  color: var(--xs-text);
+  text-decoration: none;
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-chk-cell:hover {
+  background: color-mix(in srgb, var(--xs-tile) 84%, var(--xs-text));
+}
+
+.xs-chk-cell > .xs-glyph {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  transition: transform 160ms var(--xs-ease);
+}
+
+.xs-chk-cell:hover > .xs-glyph {
+  transform: translateY(-2px);
+}
+
+.xs-chk-cell:active > .xs-glyph {
+  transform: none;
+}
+
+.xs-chk-cell > span {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.xs-chk-cell strong {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-family: var(--xs-font-serif);
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* How many are in this book. */
+.xs-chk-cell i {
+  color: var(--xs-text-3);
+  font-size: 18px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.xs-chk-cell > span > span {
+  color: var(--xs-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.xs-chk-cell:is(:nth-child(1), :nth-child(4)) {
+  background: var(--xs-raised);
+  color: var(--xs-on-raised);
+}
+
+.xs-chk-cell:is(:nth-child(1), :nth-child(4)):hover {
+  background: color-mix(in srgb, var(--xs-raised) 88%, var(--xs-on-raised));
+}
+
+.xs-chk-cell:is(:nth-child(1), :nth-child(4)) > .xs-glyph {
+  color: var(--xs-yellow);
+}
+
+.xs-chk-cell:is(:nth-child(1), :nth-child(4)) :is(i, span > span) {
+  color: var(--xs-on-raised-2);
+}
+
+/* Room for all four side by side: dark, light, dark, light. */
+@container (min-width: 1120px) {
+  .xs-cat--four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0 32px;
+  }
+
+  .xs-chk {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .xs-chk-cell {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    height: 176px;
+    padding: 24px;
+  }
+
+  .xs-chk-cell > span {
+    flex: 0 0 auto;
+  }
+
+  .xs-chk-cell > .xs-sign {
+    display: none;
+  }
+
+  .xs-chk-cell:nth-child(3) {
+    background: var(--xs-raised);
+    color: var(--xs-on-raised);
+  }
+
+  .xs-chk-cell:nth-child(3):hover {
+    background: color-mix(in srgb, var(--xs-raised) 88%, var(--xs-on-raised));
+  }
+
+  .xs-chk-cell:nth-child(3) > .xs-glyph {
+    color: var(--xs-yellow);
+  }
+
+  .xs-chk-cell:nth-child(3) :is(i, span > span) {
+    color: var(--xs-on-raised-2);
+  }
+
+  .xs-chk-cell:nth-child(4) {
+    background: var(--xs-tile);
+    color: var(--xs-text);
+  }
+
+  .xs-chk-cell:nth-child(4):hover {
+    background: color-mix(in srgb, var(--xs-tile) 84%, var(--xs-text));
+  }
+
+  .xs-chk-cell:nth-child(4) > .xs-glyph {
+    color: inherit;
+  }
+
+  .xs-chk-cell:nth-child(4) strong > i {
+    color: var(--xs-text-3);
+  }
+
+  .xs-chk-cell:nth-child(4) > span > span {
+    color: var(--xs-text-2);
+  }
+}

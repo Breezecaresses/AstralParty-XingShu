@@ -1,0 +1,33 @@
+/* ==========================================================================
+   XingShu UI v2 — a row that is one switch (Android page)
+   ========================================================================== */
+
+/* The switch reaches over the whole row, so the name can be clicked too. */
+.xs-flip > .xs-switch {
+  position: static;
+}
+
+.xs-flip > .xs-switch::before {
+  content: '';
+  position: absolute;
+  inset: 0 -8px;
+  border-radius: 10px;
+}
+
+/* So is the keyboard ring: it goes round the row, not round its right end. */
+.xs-flip > .xs-switch:focus-visible {
+  outline: 0;
+}
+
+.xs-flip > .xs-switch:focus-visible::before {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: -2px;
+}
+
+.xs-flip:has(> .xs-switch:active:not([aria-disabled='true']))::before {
+  background: var(--xs-press);
+}
+
+.xs-mrow.xs-flip[data-held]:hover::before {
+  background: none;
+}

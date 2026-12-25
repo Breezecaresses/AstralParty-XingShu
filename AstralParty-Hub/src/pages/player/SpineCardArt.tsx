@@ -33,7 +33,13 @@ export default function SpineCardArt({ asset, onReady, onError }: { asset: Spine
     } catch {
       handlers.current.onError();
     }
-    return () => { disposed = true; playerRef.current = undefined; player?.dispose(); container.replaceChildren(); };
+    return () => {
+      disposed = true;
+      playerRef.current = undefined;
+      // 动画文件没读到时，播放器里有的部分还没建好，收场会抛错。这里不拦，整页都会跟着出错。
+      try { player?.dispose(); } catch { /* 没建好的部分不用收 */ }
+      container.replaceChildren();
+    };
   }, [asset.skeleton, asset.atlas, asset.animation]);
   const exportPoster = () => playerRef.current?.canvas?.toBlob(blob => {
     if (!blob) return;

@@ -107,8 +107,8 @@ assert.ok(invite.includes('#9123456'));
 assert.ok(invite.includes('森秋幻境'));
 assert.ok(!invite.includes('0收益'));
 
-// 6. Verify RoomLobbyPage.tsx, topBarTools.ts and LauncherNav.tsx contain no leftover mock/preview placeholders and match the new nav + tools layout.
-const roomPageSrc = fs.readFileSync(path.resolve('src/pages/room/RoomLobbyPage.tsx'), 'utf8');
+// 6. Verify the room page (xs/launcher/tools) contains no leftover mock/preview placeholders and still drives the real in-game room commands.
+const roomPageSrc = ['RoomPage.tsx', 'useRoom.ts'].map((file) => fs.readFileSync(path.resolve('src/xs/launcher/tools', file), 'utf8')).join('\n');
 assert.ok(!roomPageSrc.includes('模板预览'), 'RoomLobbyPage must not show preview mock banner');
 assert.ok(!roomPageSrc.includes('0收益'), 'RoomLobbyPage must not show self-hosted 0-yield copy');
 assert.ok(!roomPageSrc.includes('模拟占位'), 'RoomLobbyPage must not show mock join buttons');
@@ -116,9 +116,8 @@ assert.ok(roomPageSrc.includes('in_game_room_create'), 'RoomLobbyPage must invok
 assert.ok(roomPageSrc.includes('in_game_room_modify'), 'RoomLobbyPage must invoke real in_game_room_modify');
 assert.ok(roomPageSrc.includes('in_game_room_start'), 'RoomLobbyPage must invoke real in_game_room_start');
 
-const navSrc = fs.readFileSync(path.resolve('src/pages/launcher/LauncherNav.tsx'), 'utf8');
-assert.ok(navSrc.includes("key: 'customize', to: '/customize'"), 'LauncherNav must include top-level /customize tab');
-const topBarToolsSrc = fs.readFileSync(path.resolve('src/pages/launcher/topBarTools.ts'), 'utf8');
-assert.ok(topBarToolsSrc.includes("key: 'room'") && topBarToolsSrc.includes("to: '/room'"), 'topBarTools must include /room under Tools');
+const toolsSrc = fs.readFileSync(path.resolve('src/xs/launcher/IndexPages.tsx'), 'utf8');
+assert.ok(toolsSrc.includes("to: '/customize'"), 'Tools page must link to /customize');
+assert.ok(toolsSrc.includes("to: '/room'"), 'Tools page must link to /room');
 
 console.log('room_official_catalog tests passed.');

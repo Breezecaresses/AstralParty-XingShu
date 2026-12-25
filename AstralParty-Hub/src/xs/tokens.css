@@ -1,0 +1,131 @@
+/* ==========================================================================
+   XingShu UI v2 — design tokens (纸 / 夜)
+   One variable layer for the launcher and the web. Pages never hard-code
+   colours; the dark scheme swaps values here and nowhere else.
+   ========================================================================== */
+
+@import '@fontsource-variable/noto-serif-sc/index.css';
+
+/* The quote marks and the ellipsis of a Chinese serif are a full character wide, which leaves holes in English headings. */
+@font-face {
+  font-family: 'XS Serif Latin Marks';
+  src: local('Georgia Bold'), local('Georgia');
+  font-weight: 700 900;
+  unicode-range: U+2018-2019, U+201C-201D, U+2026;
+}
+
+:is(.xs-root, .xs-portal):lang(en) {
+  --xs-font-serif: 'XS Serif Latin Marks', 'Noto Serif SC Variable', 'Noto Serif SC', 'Source Han Serif SC', serif;
+}
+
+.xs-root,
+.xs-portal {
+  --xs-bg: #f7f5fa;
+  --xs-surface: #ffffff;
+  --xs-raised: #221e2e;
+  --xs-well: #221e2e;
+  --xs-text: #221e2e;
+  --xs-text-2: #37324a;
+  --xs-text-3: #5e5870;
+  --xs-on-raised: #ffffff;
+  --xs-on-raised-2: #cfc8e0;
+  --xs-line: #e4dfec;
+  --xs-outline: #8a829e;
+  --xs-outline-strong: #221e2e;
+  --xs-primary-bg: #221e2e;
+  --xs-primary-fg: #ffffff;
+  --xs-pink: #d81f68;
+  --xs-pink-text: #c4175b;
+  --xs-pink-on-raised: #ff6ba0;
+  --xs-on-pink: #ffffff;
+  --xs-yellow: #ffc83d;
+  --xs-on-yellow: #221e2e;
+  --xs-tag-bg: #ffe7a3;
+  --xs-tag-fg: #5c3f00;
+  --xs-note-bg: #ffe7a3;
+  --xs-note-fg: #3e2a00;
+  --xs-note-line: #e5c56b;
+  --xs-tile: #ece7f5;
+  --xs-tile-fg: #37324a;
+  --xs-dock: #221e2e;
+  /* The mod board: lit squares, and the ones that are off. */
+  --xs-cell-on: #221e2e;
+  --xs-cell-on-hover: #37324a;
+  --xs-cell-on-fg: #ffffff;
+  --xs-cell-off: #ece7f5;
+  --xs-cell-off-hover: #ddd5ec;
+  --xs-cell-off-fg: #5e5870;
+  --xs-cell-off-glyph: #7d7596;
+  --xs-cell-blank: #f1eef7;
+  /* On is a filled track, off is only its outline: the two differ without relying on colour. */
+  --xs-switch-on: #221e2e;
+  --xs-switch-on-knob: #ffc83d;
+  --xs-switch-off: #8a829e;
+  --xs-hover: rgba(34, 30, 46, 0.06);
+  --xs-press: rgba(34, 30, 46, 0.11);
+  --xs-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235e5870' stroke-width='2'%3E%3Cpath d='M3.4 6 8 10.6 12.6 6'/%3E%3C/svg%3E");
+
+  --xs-font-serif: 'Noto Serif SC Variable', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif;
+  --xs-font-sans: 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  /* 等宽字体里没有汉字，不写明就会落到系统的点阵宋体上。 */
+  --xs-font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei UI', monospace;
+
+  --xs-r-dot: 2px;
+  --xs-r-cell: 6px;
+  --xs-r-tile: 11px;
+  --xs-r-btn: 12px;
+  --xs-r-btn-lg: 14px;
+  --xs-r-launch: 16px;
+  --xs-r-card: 22px;
+
+  /* Motion: only ever an answer to something the person did. */
+  --xs-ease: cubic-bezier(0.2, 0, 0, 1);
+  --xs-fast: 120ms;
+  --xs-slow: 200ms;
+
+  --xs-page-x: 56px;
+  /* The scroll bar keeps its 12px whether or not a page needs it, so the right margin gives that back. */
+  --xs-page-r: 44px;
+  --xs-topbar-h: 72px;
+
+  color-scheme: light;
+}
+
+.xs-root[data-xs-scheme='dark'],
+.xs-portal[data-xs-scheme='dark'] {
+  --xs-bg: #14111c;
+  --xs-surface: #1f1b2b;
+  --xs-raised: #2a2539;
+  --xs-well: #0d0b13;
+  --xs-text: #f4f1f9;
+  --xs-text-2: #d9d4e6;
+  --xs-text-3: #b3acc6;
+  --xs-line: #2d2839;
+  --xs-outline: #6e6787;
+  --xs-outline-strong: #b3acc6;
+  --xs-primary-bg: #f4f1f9;
+  --xs-primary-fg: #14111c;
+  --xs-pink-text: #ff6ba0;
+  --xs-note-bg: #2a2412;
+  --xs-note-fg: #ffdd80;
+  --xs-note-line: #4d3f14;
+  --xs-tile: #2a2539;
+  --xs-tile-fg: #d9d4e6;
+  --xs-dock: #342e47;
+  --xs-cell-on: #3b3450;
+  --xs-cell-on-hover: #4a4263;
+  --xs-cell-on-fg: #ffffff;
+  --xs-cell-off: #1e1a2a;
+  --xs-cell-off-hover: #2a2539;
+  --xs-cell-off-fg: #a79fbd;
+  --xs-cell-off-glyph: #7d7596;
+  --xs-cell-blank: #181522;
+  --xs-switch-on: #f4f1f9;
+  --xs-switch-on-knob: #14111c;
+  --xs-switch-off: #7d7596;
+  --xs-hover: rgba(244, 241, 249, 0.08);
+  --xs-press: rgba(244, 241, 249, 0.14);
+  --xs-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23b3acc6' stroke-width='2'%3E%3Cpath d='M3.4 6 8 10.6 12.6 6'/%3E%3C/svg%3E");
+
+  color-scheme: dark;
+}

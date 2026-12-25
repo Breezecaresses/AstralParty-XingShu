@@ -47,6 +47,7 @@ FILES = [
     'AstralParty-Hub/docs/specs/extension_channels.md',
     'AstralParty-Hub/docs/specs/package_manifest_v1_schema.json',
     'tools/export_game_catalog.py', 'tools/refresh_hub_catalog.py',
+    'tools/export_item_details.py', 'tools/export_status_names.py',
     'tools/research/check_shop_defense_runtime.cs',
     'tools/research/check_window_observer_il.cs', 'tools/research/check_shown_native_windows.cs',
     'docs/records/RELEASE_20261113_0.1.3.md',

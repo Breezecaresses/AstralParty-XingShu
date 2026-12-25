@@ -1,6 +1,6 @@
 /**
  * Project XingShu — HS4-P1.3B Runtime Truth Conformance Suite
- * Verifies Semantic Truth in "星枢运行时" (RuntimePage.tsx)
+ * Verifies Semantic Truth in "检查问题" (xs/launcher/DiagnosticsPage.tsx)
  *
  * Core Architecture Invariants:
  * 1. selectedRuntimePlan: User-configured plan/version
@@ -12,7 +12,7 @@
  * - Test 2: Game running but no handshake -> status is "等待 Runtime 连接", NOT "正在运行".
  * - Test 3: Game running with valid handshake -> status is "当前会话活跃 (PID)".
  * - Test 4: Legacy runtime condition -> status shows legacy warning.
- * - Test 5: Static codebase audit of RuntimePage.tsx verifying truth invariants.
+ * - Test 5: Static codebase audit of DiagnosticsPage.tsx verifying truth invariants.
  */
 
 // @ts-ignore
@@ -363,16 +363,16 @@ runTest('Test 4: Legacy RC1.1 condition displays legacy warning', () => {
 });
 
 // -----------------------------------------------------------------------------
-// Test 5: Static Codebase Audit on RuntimePage.tsx
+// Test 5: Static Codebase Audit on DiagnosticsPage.tsx
 // -----------------------------------------------------------------------------
-console.log('\n--- Test 5: Static Codebase Audit on RuntimePage.tsx ---');
+console.log('\n--- Test 5: Static Codebase Audit on DiagnosticsPage.tsx ---');
 
-runTest('Test 5: RuntimePage.tsx conforms to truth rules and consumes required APIs', () => {
+runTest('Test 5: DiagnosticsPage.tsx conforms to truth rules and consumes required APIs', () => {
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = path.dirname(__filename);
-  const runtimePagePath = path.resolve(__dirname, '../pages/runtime/RuntimePage.tsx');
+  const runtimePagePath = path.resolve(__dirname, '../xs/launcher/DiagnosticsPage.tsx');
 
-  assert(fs.existsSync(runtimePagePath), `RuntimePage.tsx exists at ${runtimePagePath}`);
+  assert(fs.existsSync(runtimePagePath), `DiagnosticsPage.tsx exists at ${runtimePagePath}`);
   const content = fs.readFileSync(runtimePagePath, 'utf8');
 
   // The directory-scoped runtime manager replaced the old global status card.
@@ -380,14 +380,14 @@ runTest('Test 5: RuntimePage.tsx conforms to truth rules and consumes required A
   assert(content.includes("'get_extension_inventory', { installationId: game.id }"), 'File verification targets the selected installation');
   assert(content.includes("'get_extension_runtime_state', { installationId: game.id }"), 'Process detection targets the selected installation');
   assert(content.includes("'get_runtime_sessions'"), 'Consumes actual runtime sessions');
-  assert(content.includes('selectedRuntimeSessions(results[0].value, game.platform, game.executable_path)'), 'Filters live connections by both channel and executable');
-  assert(content.includes('ticket === request.current'), 'Stale directory reads cannot overwrite the selected directory');
+  assert(content.includes('selectedRuntimeSessions(sessions.value, game.platform, game.executable_path)'), 'Filters live connections by both channel and executable');
+  assert(content.includes('mine === ticket.current'), 'Stale directory reads cannot overwrite the selected directory');
   assert(content.includes('if (cancelled) return'), 'Polls from a previous selection are discarded');
-  assert(content.includes('liveId === game?.id'), 'Live evidence must belong to the current installation');
-  for (const label of ['本地运行时文件', '所选目录的游戏进程', '当前连接上报版本', '尚无已确认连接']) {
+  assert(content.includes('live.id === game.id'), 'Live evidence must belong to the current installation');
+  for (const label of ['星枢插件已安装到游戏', '游戏正在运行', '星枢已连接游戏', '游戏未运行']) {
     assert(content.includes(label), `Renders independent evidence: ${label}`);
   }
-  assert(content.includes('游戏进程存在或磁盘文件匹配，不代表运行时已连接'), 'Explains that file and process evidence cannot establish a live connection');
+  assert(content.includes('游戏正在运行，但星枢尚未连接'), 'A running game with installed files is still reported as not connected until a live session exists');
 
   // 6. Must NOT contain unconditional "{isZh ? '正在运行' : 'RUNNING ACTIVE'}" or similar false claim
   const forbiddenUnconditionalRunning = /ver\.is_active\s*&&\s*\(?<span[^>]*>[^<]*正在运行/;

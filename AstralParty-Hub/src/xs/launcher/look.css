@@ -1,0 +1,243 @@
+/* ==========================================================================
+   XingShu UI v2 — game look (the lobby background)
+   ========================================================================== */
+
+/* The picture is what this page is about: it takes a good third of the window and stays in sight.
+   In a wide window the height has its say too, so that the options below fit on the screen. */
+.xs-page--pick.xs-lobby > .xs-page-side {
+  flex-basis: clamp(300px, min(38vw, 61vh), 640px);
+  gap: 12px;
+  max-width: none;
+  padding-top: 6px;
+}
+
+/* A low window cannot hold both the picture and the options: let them scroll by, at full size. */
+@media (max-height: 760px) {
+  .xs-page--pick.xs-lobby > .xs-page-side {
+    position: static;
+    flex-basis: clamp(300px, 38vw, 640px);
+  }
+}
+
+.xs-lobby .xs-page-side > .xs-setlist {
+  margin-top: 4px;
+}
+
+.xs-lobby .xs-range > input {
+  width: clamp(110px, 12vw, 200px);
+}
+
+.xs-lobby-stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--xs-r-launch);
+  background: var(--xs-raised);
+  overflow: hidden;
+}
+
+.xs-lobby-stage[data-empty] {
+  background: var(--xs-cell-blank);
+}
+
+.xs-lobby-stage > img,
+.xs-lobby-stage > video,
+.xs-lobby-pic > img,
+.xs-lobby-pic > video {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.xs-lobby-pic > img,
+.xs-lobby-pic > video {
+  object-fit: cover;
+}
+
+.xs-lobby-none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-lobby-none > .xs-glyph {
+  color: var(--xs-cell-off-glyph);
+}
+
+.xs-lobby-stage .xs-glyph {
+  width: 40px;
+  height: 40px;
+}
+
+.xs-lobby-pic .xs-glyph {
+  width: 28px;
+  height: 28px;
+}
+
+.xs-lobby-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.xs-lobby-actions > .xs-link {
+  font-size: 14px;
+}
+
+.xs-lobby-say {
+  color: var(--xs-text-2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  scroll-margin: 12px 0;
+}
+
+.xs-lobby-say.xs-setp-bad {
+  color: var(--xs-pink-text);
+}
+
+.xs-look-aside {
+  color: var(--xs-text-2);
+  font-size: 14px;
+}
+
+.xs-lobby-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.xs-lobby-note > p {
+  flex: 1 1 240px;
+}
+
+.xs-lobby .xs-look-section-head > .xs-h-section > .xs-muted {
+  margin-left: 8px;
+  font-family: var(--xs-font-sans);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* -- The pictures already added: click one and the lobby wears it --------------------- */
+.xs-lobby-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 18px 14px;
+}
+
+.xs-lobby-item {
+  position: relative;
+  min-width: 0;
+}
+
+.xs-lobby-pick {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--xs-r-btn);
+  background: none;
+  text-align: left;
+}
+
+.xs-lobby-pic {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-tile);
+  overflow: hidden;
+  transition: transform 80ms ease;
+}
+
+/* The ring is drawn over the picture, so choosing one never moves its neighbours. */
+.xs-lobby-pic::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--xs-line);
+  transition: box-shadow var(--xs-fast) ease;
+}
+
+.xs-lobby-pick:hover > .xs-lobby-pic::after {
+  box-shadow: inset 0 0 0 2px var(--xs-outline-strong);
+}
+
+.xs-lobby-pick:active > .xs-lobby-pic {
+  transform: scale(0.98);
+}
+
+.xs-lobby-item[data-on] .xs-lobby-pic::after {
+  box-shadow:
+    inset 0 0 0 3px var(--xs-pink),
+    inset 0 0 0 5px var(--xs-bg);
+}
+
+/* Room for the delete button at the end of both lines. */
+.xs-lobby-name,
+.xs-lobby-facts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 40px;
+}
+
+.xs-lobby-name {
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.xs-lobby-name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-lobby-facts {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-lobby-del {
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--xs-r-cell);
+  background: none;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xs-lobby-del:hover {
+  background: var(--xs-hover);
+  color: var(--xs-text);
+}
+
+.xs-lobby-del:active {
+  background: var(--xs-press);
+}
+
+/* Asking once more: the words cover the file name, so they need a ground of their own. */
+.xs-lobby-del[data-armed],
+.xs-lobby-del[data-armed]:hover {
+  left: 0;
+  background: var(--xs-tile);
+  color: var(--xs-pink-text);
+  font-weight: 600;
+}

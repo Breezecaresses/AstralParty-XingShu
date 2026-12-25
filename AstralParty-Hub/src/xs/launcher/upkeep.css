@@ -1,0 +1,781 @@
+/* 安装记录、检查问题、从文件安装三页。
+   xs-log    安装记录：按天分段，左边日期，右边一行一次安装
+   xs-exam   检查问题：左边要处理的事，右边检查过的项目
+   xs-inbox  从文件安装：拖放框，和右边“非星枢安装的插件” */
+
+/* -- 三页共用 ------------------------------------------------------------------------------ */
+
+/* 感叹号，和“正在检查”的三个点。记号库里没有，用小方块画，和对勾一样是方头。 */
+.xs-bang,
+.xs-dots {
+  position: relative;
+  flex: 0 0 auto;
+  width: 3.5px;
+  height: 15px;
+}
+
+:is(.xs-bang, .xs-dots)::before,
+:is(.xs-bang, .xs-dots)::after {
+  content: '';
+  position: absolute;
+  width: 100%;
+  height: 9.5px;
+  background: currentColor;
+}
+
+.xs-bang::after {
+  bottom: 0;
+  height: 3.5px;
+}
+
+.xs-dots {
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+}
+
+.xs-dots::before,
+.xs-dots::after {
+  left: -6px;
+  height: 100%;
+}
+
+.xs-dots::after {
+  left: 6px;
+}
+
+/* 没做成的事：一个黄色小方块加一句话，就写在点的地方。 */
+.xs-said {
+  display: flex;
+  gap: 10px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.xs-said > .xs-preset-mark {
+  margin-top: 8px;
+}
+
+.xs-said > span:last-child {
+  min-width: 0;
+}
+
+/* 点的按钮做完就没有了，焦点由代码放到这几处。它们不是能点的东西，不画框。 */
+:is(.xs-log-state, .xs-exam h1, .xs-inbox h1):focus-visible {
+  outline: none;
+}
+
+/* 放在一旁对照着看的一栏：左边是要做的事，这里是查出来的情况。 */
+.xs-upkeep-card {
+  min-width: 0;
+  padding: 14px 24px;
+  border: 1px solid var(--xs-line);
+  border-radius: var(--xs-r-card);
+  background: var(--xs-surface);
+}
+
+.xs-upkeep-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding-bottom: 14px;
+}
+
+/* -- 安装记录 ------------------------------------------------------------------------------ */
+.xs-log > .xs-page-main {
+  max-width: none;
+}
+
+.xs-log-days {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.xs-log-day {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 0 32px;
+  border-top: 1.5px solid var(--xs-text);
+}
+
+/* 一天里装了很多时，日期跟着走，往下翻也知道在看哪一天。 */
+.xs-log-day > h2 {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  padding: 15px 0 12px;
+  font-family: var(--xs-font-serif);
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1.4;
+}
+
+.xs-log-day > h2 > span {
+  display: block;
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* 细线只画在行与行之间：每行往上挪一像素，第一行的线被裁掉。 */
+.xs-log-day > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  align-content: start;
+  column-gap: 40px;
+  overflow-y: clip;
+}
+
+.xs-log-row {
+  display: grid;
+  grid-template-columns: 38px 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 58px;
+  margin-top: -1px;
+  padding: 9px 0;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-log-row > time {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-log-row > .xs-tile {
+  width: 36px;
+  height: 36px;
+}
+
+.xs-log-row > .xs-tile > .xs-glyph {
+  width: 20px;
+  height: 20px;
+}
+
+.xs-log-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.xs-log-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.xs-log-name > strong {
+  font-weight: 600;
+}
+
+.xs-log-name > span:not(.xs-tag),
+.xs-log-why,
+.xs-log-state {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-log-why {
+  line-height: 1.6;
+}
+
+/* 一页可能有几十个“撤销”，平时边框画浅一些，指到哪一个才变深。 */
+.xs-log-row > .xs-btn {
+  min-width: 64px;
+  border-color: var(--xs-outline);
+}
+
+.xs-log-row > .xs-btn:hover,
+.xs-log-row > .xs-btn[data-armed] {
+  border-color: var(--xs-outline-strong);
+}
+
+.xs-log-row > .xs-said {
+  grid-column: 3 / -1;
+}
+
+/* 已经恢复到安装前的，文件不在游戏里了，跟着淡下去。 */
+.xs-log-row[data-gone] > .xs-tile {
+  background: var(--xs-cell-blank);
+  color: var(--xs-cell-off-glyph);
+}
+
+.xs-log-row[data-gone] strong {
+  color: var(--xs-text-3);
+  font-weight: 400;
+}
+
+.xs-log-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 18px;
+  border-top: 1px solid var(--xs-line);
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.xs-log-foot > p:first-child:not(:last-child) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  overflow-wrap: anywhere;
+}
+
+.xs-log-blind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+}
+
+/* -- 检查问题 ------------------------------------------------------------------------------ */
+.xs-page.xs-exam {
+  display: grid;
+  grid-template-columns: minmax(0, 860px) clamp(340px, 32vw, 480px);
+  gap: 28px 64px;
+}
+
+.xs-exam-main {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+}
+
+.xs-exam-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: 7px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* 查过没问题的和勾上的方框一个样子：实心，里面一个勾。 */
+.xs-exam-mark[data-state='ok'] {
+  border-color: var(--xs-primary-bg);
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+}
+
+.xs-exam-mark[data-state='warn'] {
+  border-color: var(--xs-yellow);
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+}
+
+.xs-exam-todo > .xs-row {
+  align-items: flex-start;
+  gap: 20px;
+  padding: 22px 0 24px;
+}
+
+.xs-exam-todo > .xs-row:first-child {
+  padding-top: 0;
+}
+
+.xs-exam-todo > .xs-row + .xs-row {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-exam-todo > .xs-row > .xs-exam-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--xs-r-tile);
+  font-size: 18px;
+}
+
+.xs-exam-todo > .xs-row > div {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 6px;
+}
+
+.xs-exam-todo h2 {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.xs-exam-todo p {
+  margin-top: 4px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.xs-exam-todo > .xs-row > div > .xs-btn {
+  margin-top: 14px;
+}
+
+.xs-exam-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.xs-exam-list {
+  padding-bottom: 6px;
+}
+
+.xs-exam-list li {
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-exam-list li > .xs-btn {
+  align-self: center;
+  margin-right: -14px;
+}
+
+.xs-exam-list li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 26px;
+}
+
+.xs-exam-list strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xs-exam-list li > div > span {
+  display: block;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.xs-exam-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.xs-exam-sources {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 4px 0 8px 20px;
+}
+
+.xs-exam-sources > dl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.xs-exam-sources > dl > div {
+  display: flex;
+  gap: 16px;
+}
+
+.xs-exam-sources dt {
+  min-width: 170px;
+  color: var(--xs-text-2);
+}
+
+.xs-exam-sources dd {
+  color: var(--xs-text-3);
+}
+
+/* 窗口窄：检查结果挪到要处理的事下面，排两栏；安装记录那句仍旧在最后。 */
+@media (max-width: 1100px) {
+  .xs-page.xs-exam {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 22px;
+  }
+
+  .xs-exam-main {
+    display: contents;
+  }
+
+  .xs-exam-foot {
+    order: 1;
+  }
+
+  .xs-exam-list > ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+}
+
+/* -- 从文件安装 ---------------------------------------------------------------------------- */
+.xs-page.xs-inbox {
+  display: grid;
+  grid-template-columns: minmax(0, 860px) minmax(clamp(300px, 28vw, 400px), 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 28px 64px;
+}
+
+.xs-inbox-main {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+/* 标题里有模组名，长短不定：折行只折在标点和空格处，不把“安装”拆成两行。 */
+.xs-inbox h1 {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.xs-inbox-lead {
+  overflow-wrap: anywhere;
+}
+
+/* 虚线只表示“可以拖到这里”。真正的按钮只有一个，它的可点范围铺满整个框。 */
+.xs-dropzone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 264px;
+  padding: 28px 40px;
+  border: 2px dashed var(--xs-outline);
+  border-radius: 22px;
+  text-align: center;
+  transition: background-color var(--xs-fast) ease, border-color var(--xs-fast) ease;
+}
+
+.xs-dropzone > .xs-tile {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 14px;
+}
+
+.xs-dropzone > .xs-tile > .xs-glyph {
+  width: 28px;
+  height: 28px;
+}
+
+.xs-dropzone > strong {
+  max-width: 100%;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.xs-dropzone > .xs-dropzone-over {
+  display: none;
+}
+
+.xs-dropzone > p {
+  max-width: 560px;
+  margin: 4px 0 20px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.xs-dropzone > .xs-btn {
+  position: static;
+}
+
+/* 变形会让铺满整框的可点范围缩回按钮大小，松手时就点空了。 */
+.xs-inbox .xs-dropzone > .xs-btn:active {
+  transform: none;
+}
+
+.xs-dropzone > .xs-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+}
+
+.xs-dropzone:not([data-busy], [data-off]):hover {
+  border-color: var(--xs-outline-strong);
+  background: var(--xs-hover);
+}
+
+.xs-dropzone:not([data-busy], [data-off]):active {
+  background: var(--xs-press);
+}
+
+/* 正在读、正在查的时候不能再点，按钮退下去，虚线也收起来。说明那行空着，框的高度不变。 */
+.xs-dropzone[data-busy] {
+  border: 2px solid var(--xs-line);
+}
+
+.xs-dropzone[data-busy] > p {
+  visibility: hidden;
+}
+
+.xs-dropzone > .xs-tile:has(> .xs-bang) {
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+}
+
+/* 有文件拖进窗口：这一页由虚线框来接，外壳那层“松手……”的提示就不盖上来了（只是看不见，读屏照样念）。 */
+.xs-shell-stage:has(.xs-dropzone) > .xs-drop-overlay {
+  opacity: 0;
+}
+
+.xs-shell-stage:has(> .xs-drop-overlay) .xs-dropzone {
+  border: 2px dashed var(--xs-pink);
+  background: color-mix(in srgb, var(--xs-pink) 9%, var(--xs-bg));
+}
+
+.xs-shell-stage:has(> .xs-drop-overlay) .xs-dropzone > .xs-tile {
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+}
+
+.xs-shell-stage:has(> .xs-drop-overlay) .xs-dropzone > strong {
+  display: none;
+}
+
+.xs-shell-stage:has(> .xs-drop-overlay) .xs-dropzone > .xs-dropzone-over {
+  display: block;
+}
+
+/* 要密码的压缩包：还是同一个位置、同一个大小，换成一个输入框。 */
+.xs-inbox-lock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.xs-inbox-lock > .xs-location-form {
+  width: 100%;
+}
+
+.xs-inbox-lock > .xs-btn--quiet {
+  margin-left: -12px;
+}
+
+.xs-inbox-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 18px;
+  list-style: square;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.xs-inbox-notes.xs-note {
+  padding: 16px 20px 16px 38px;
+}
+
+.xs-inbox-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.xs-inbox-saved > p:first-child {
+  min-width: 0;
+}
+
+/* 文件清单：上面是游戏里的位置，下面一行小字是种类、大小和来处。 */
+.xs-inbox-files > li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid var(--xs-line);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.xs-inbox-files > li > span:first-child {
+  font-family: var(--xs-font-mono);
+}
+
+.xs-inbox-files > li > span:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  color: var(--xs-text-3);
+}
+
+.xs-inbox-files strong {
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+/* 右边：非星枢安装的插件 */
+.xs-inbox-other {
+  max-width: 480px;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.xs-inbox-other > :last-child {
+  margin-bottom: 6px;
+}
+
+.xs-inbox-blind {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.xs-inbox-group {
+  padding: 14px 0;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-inbox-group p {
+  margin: 8px 0 6px;
+  color: var(--xs-text-3);
+}
+
+.xs-inbox-group > div + div {
+  margin-top: 14px;
+}
+
+.xs-inbox-group li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  padding: 5px 0;
+}
+
+.xs-inbox-group li > strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.xs-inbox-group li > span {
+  color: var(--xs-text-3);
+}
+
+.xs-inbox-save {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--xs-line);
+}
+
+/* 本地贴图模组库：只能看的收成一行，跟在左边；能启用的用整页宽，排两栏。 */
+.xs-inbox-other:not(:has(+ [data-wide])) {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+
+.xs-inbox-library {
+  min-width: 0;
+}
+
+.xs-inbox-library[data-wide] {
+  grid-column: 1 / -1;
+}
+
+.xs-inbox-library-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 4px 0 12px;
+  font-size: 14px;
+}
+
+.xs-inbox-library-head > .xs-search {
+  flex: 0 1 240px;
+}
+
+.xs-inbox-library-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  column-gap: 40px;
+  overflow-y: clip;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.xs-inbox-library-rows[data-usable] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+}
+
+.xs-inbox-library-rows > li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: -1px;
+  padding: 12px 0;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-inbox-library-rows > li > div {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.xs-inbox-library-rows strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xs-inbox-library-rows > li > div > span {
+  color: var(--xs-text-3);
+}
+
+@media (max-width: 1100px) {
+  .xs-page.xs-inbox {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 32px;
+  }
+
+  .xs-inbox-other {
+    max-width: none;
+  }
+}

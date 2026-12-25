@@ -1,0 +1,346 @@
+/* 安卓版：三步。做完的收成一行，正在做的那一步展开；手机上的星枢 App 在旁边。
+   清单的行在 mods.css 和 flip.css。 */
+
+/* Tight on purpose: with everything set up, all the switches fit the window as it opens. */
+.xs-phone {
+  gap: 32px 48px;
+  padding-bottom: 4px;
+}
+
+/* The default window is the narrowest with the app beside the list: a long name needs the room. */
+@media (max-width: 1339px) {
+  .xs-phone {
+    column-gap: 28px;
+  }
+}
+
+.xs-phone > .xs-page-main {
+  flex: 1 1 0;
+  gap: 10px;
+  max-width: none;
+}
+
+.xs-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* -- One step ---------------------------------------------------------------- */
+.xs-step {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  column-gap: 18px;
+  align-items: start;
+  padding: 14px 0;
+  border-top: 1px solid var(--xs-line);
+}
+
+/* Done, and nothing more to say: one line. */
+.xs-step[data-state='done'] {
+  padding: 8px 0;
+}
+
+.xs-step[data-state='done']:has(> .xs-step-body:not(:empty)) {
+  padding-bottom: 14px;
+}
+
+.xs-step:has(> .is-wide) {
+  padding: 10px 0 0;
+}
+
+.xs-step-no {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--xs-r-tile);
+  box-shadow: inset 0 0 0 1.5px var(--xs-outline);
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-serif);
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.xs-step[data-state='done'] > .xs-step-no {
+  background: var(--xs-raised);
+  box-shadow: none;
+  color: var(--xs-yellow);
+}
+
+.xs-step[data-state='now'] > .xs-step-no {
+  background: var(--xs-pink);
+  box-shadow: none;
+  color: var(--xs-on-pink);
+}
+
+.xs-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  min-height: 38px;
+}
+
+.xs-step-title {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.xs-step-title > .xs-h-section {
+  margin: 0;
+}
+
+.xs-step-title > .xs-h-section > .xs-muted {
+  margin-left: 10px;
+  font-family: var(--xs-font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-step[data-state='later'] .xs-h-section {
+  color: var(--xs-text-3);
+}
+
+.xs-step-note {
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-step-side {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A quiet button has no box to line up: its words end where the line ends. */
+.xs-step-side > .xs-btn--quiet:last-child {
+  margin-right: -12px;
+}
+
+.xs-step-side > .xs-btn--quiet:last-child > .xs-swap {
+  justify-items: end;
+}
+
+.xs-step-body {
+  display: flex;
+  grid-column: 2;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.xs-step-body:empty {
+  display: none;
+}
+
+.xs-step-body.is-wide {
+  grid-column: 1 / -1;
+  align-items: stretch;
+  margin-top: 8px;
+}
+
+/* -- What a step says and offers ---------------------------------------------- */
+.xs-phone-text {
+  max-width: 720px;
+  color: var(--xs-text-2);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.xs-phone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-phone-said {
+  color: var(--xs-text-2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.xs-phone-failed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 860px;
+  padding: 14px 18px;
+  border-radius: var(--xs-r-launch);
+  font-size: 14px;
+}
+
+.xs-phone-failed > p {
+  max-height: 168px;
+  overflow: auto;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.xs-phone-failed .xs-phone-actions > span {
+  overflow-wrap: anywhere;
+}
+
+.xs-phone-hold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 12px 12px 12px 20px;
+  border-radius: var(--xs-r-launch);
+  font-size: 14px;
+}
+
+/* -- Connecting --------------------------------------------------------------- */
+.xs-phone-how,
+.xs-phone-seen {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xs-phone-how > li {
+  position: relative;
+  padding: 3px 0 3px 18px;
+  color: var(--xs-text-2);
+  font-size: 15px;
+}
+
+.xs-phone-how > li::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--xs-r-dot);
+  background: var(--xs-outline);
+}
+
+.xs-phone-seen {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.xs-phone-seen > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.xs-phone-seen > li > span {
+  color: var(--xs-text-3);
+}
+
+.xs-phone-select {
+  max-width: 240px;
+}
+
+.xs-phone-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-phone-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 10px;
+  width: 100%;
+  max-width: 620px;
+}
+
+.xs-phone-form > label {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-phone-form > label.xs-phone-code {
+  flex: 0 0 120px;
+}
+
+.xs-phone-form > p {
+  flex: 1 1 100%;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* -- Features ----------------------------------------------------------------- */
+.xs-step-side > .xs-search {
+  width: 168px;
+}
+
+.xs-phone-cols ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A change that failed has to be seen wherever the list is scrolled to. */
+.xs-phone-stay {
+  position: sticky;
+  z-index: 3;
+  bottom: 16px;
+}
+
+/* -- The app for the phone ------------------------------------------------------ */
+.xs-phone > .xs-phone-app {
+  flex: 0 0 300px;
+  gap: 12px;
+  margin-top: 6px;
+  padding: 20px 24px 22px;
+  font-size: 14px;
+}
+
+.xs-phone-app > .xs-h-section {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+
+.xs-phone-app > .xs-h-section > .xs-tag {
+  font-family: var(--xs-font-sans);
+}
+
+.xs-phone-app > .xs-phone-actions {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* Below this the four columns of switches need the whole width. */
+@media (max-width: 1239px) {
+  .xs-phone > .xs-page-main,
+  .xs-phone > .xs-phone-app {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  .xs-phone-app > p {
+    max-width: 720px;
+  }
+
+  .xs-phone-app > .xs-phone-actions {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px 20px;
+  }
+}

@@ -1,0 +1,119 @@
+/* ==========================================================================
+   Bridge for pages that have not been rebuilt yet.
+   Old pages read --pcl-* / --xp-* tokens through data-pcl-theme. The new UI
+   only has paper and night, mapped to 'azure' and 'obsidian', and this file
+   recolours those two so old pages sit quietly inside the new shell.
+   Delete this file together with the old stylesheets once every page is rebuilt.
+   ========================================================================== */
+
+:root :is(.launcher-frame, .pcl-splash-standalone, .xp-scope.is-desktop, .pcl-mod-modal)[data-pcl-theme='azure'] {
+  --pcl-1: #221e2e;
+  --pcl-2: #37324a;
+  --pcl-3: #221e2e;
+  --pcl-4: #5e5870;
+  --pcl-5: #b9b1cb;
+  --pcl-6: #e4dfec;
+  --pcl-7: #ece7f5;
+  --pcl-8: #f1eef6;
+  --pcl-3-rgb: 34, 30, 46;
+
+  --pcl-hex-bevel-top: #ffd766;
+  --pcl-hex-bevel-mid: #ffc83d;
+  --pcl-hex-bevel-bot: #d99e12;
+  --pcl-hex-trench-top: #15121d;
+  --pcl-hex-trench-bot: #221e2e;
+  --pcl-hex-core-top: #3a3450;
+  --pcl-hex-core-mid: #221e2e;
+  --pcl-hex-core-bot: #15121d;
+
+  --pcl-title-start: #221e2e;
+  --pcl-title-end: #221e2e;
+  --pcl-capsule-ink: #221e2e;
+
+  --pcl-bg-canvas: #f7f5fa;
+  --pcl-sidebar-bg: #ffffff;
+  --pcl-card-bg: #ffffff;
+  --pcl-card-hover: #ffffff;
+  --pcl-ink: #221e2e;
+  --pcl-muted: #5e5870;
+  --pcl-border: #e4dfec;
+  --pcl-card-shadow: none;
+  --pcl-fg-accent: #221e2e;
+
+  --bg-primary: #f7f5fa;
+  --bg-input: #ffffff;
+  --border-focus: #221e2e;
+  --glass-border-strong: #8a829e;
+  --glass-highlight: none;
+}
+
+:root :is(.launcher-frame, .pcl-splash-standalone, .xp-scope.is-desktop, .pcl-mod-modal)[data-pcl-theme='obsidian'] {
+  --pcl-1: #f4f1f9;
+  --pcl-2: #b3acc6;
+  --pcl-3: #4a4166;
+  --pcl-4: #6e6787;
+  --pcl-5: #5a536e;
+  --pcl-6: #3a3450;
+  --pcl-7: #2a2539;
+  --pcl-8: #221d2f;
+  --pcl-3-rgb: 74, 65, 102;
+
+  --pcl-hex-bevel-top: #ffd766;
+  --pcl-hex-bevel-mid: #ffc83d;
+  --pcl-hex-bevel-bot: #d99e12;
+  --pcl-hex-trench-top: #0d0b13;
+  --pcl-hex-trench-bot: #14111c;
+  --pcl-hex-core-top: #4a4166;
+  --pcl-hex-core-mid: #2a2539;
+  --pcl-hex-core-bot: #1f1b2b;
+
+  --pcl-title-start: #0d0b13;
+  --pcl-title-end: #0d0b13;
+  --pcl-capsule-ink: #221e2e;
+
+  --pcl-bg-canvas: #14111c;
+  --pcl-sidebar-bg: #1b1826;
+  --pcl-card-bg: #1f1b2b;
+  --pcl-card-hover: #262133;
+  --pcl-ink: #f4f1f9;
+  --pcl-muted: #b3acc6;
+  --pcl-border: #2d2839;
+  --pcl-card-shadow: none;
+  --pcl-fg-accent: #d9d4e6;
+
+  --bg-primary: #14111c;
+  --bg-input: #0d0b13;
+  --primary: #4a4166;
+  --primary-hover: #5e5480;
+  --accent: #6e6787;
+  --accent-primary: #6e6787;
+  --accent-text: #d9d4e6;
+  --border-focus: #b3acc6;
+  --glass-border-strong: #6e6787;
+  --glass-divider: #2d2839;
+  --glass-highlight: none;
+  color-scheme: dark;
+}
+
+:root .xp-scope.is-desktop[data-pcl-theme='obsidian'],
+:root .launcher-frame[data-pcl-theme='obsidian'] .xp-scope {
+  --xp-bg: #14111c;
+  --xp-card: #1f1b2b;
+  --xp-subtle: #1b1826;
+  --xp-input: #0d0b13;
+  --xp-border: #2d2839;
+  --xp-border-hover: #6e6787;
+  --xp-text: #f4f1f9;
+  --xp-text-sub: #d9d4e6;
+  --xp-text-muted: #b3acc6;
+  --xp-accent: #d81f68;
+  --xp-accent-hover: #e8347b;
+  --xp-accent-soft: rgba(216, 31, 104, 0.18);
+}
+
+/* Old pages get the serif headings too, so the two halves read as one product. */
+:root :is(.launcher-frame, .pcl-splash-standalone, .xp-scope.is-desktop, .pcl-mod-modal)[data-pcl-theme] :is(h1, h2, h3) {
+  font-family: 'Noto Serif SC Variable', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}

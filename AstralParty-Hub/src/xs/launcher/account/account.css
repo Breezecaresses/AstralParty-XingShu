@@ -1,0 +1,847 @@
+/* 账号相关的页面：星枢账号、游戏账号、作者主页，登录框和新建模组框。
+   xs-acct-item  一行：图块、名字和说明、操作
+   xs-acct-cols  宽窗口里并排的几栏
+   xs-acct-field 表单里的一格
+   只放这几页特有的东西，其余用 base.css 的部件。
+   这份样式比 base.css、launcher.css 先载入，要改它们的部件时得多写一个类名才压得住。 */
+
+/* -- 版面 -------------------------------------------------------------------------------- */
+.xs-acct-page > .xs-page-main {
+  container-type: inline-size;
+  max-width: none;
+}
+
+.xs-acct-page .xs-look-head {
+  max-width: 860px;
+}
+
+.xs-acct-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 40px 64px;
+}
+
+.xs-acct-col {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  min-width: 0;
+}
+
+/* 有没有按钮都一样高，并排的两栏标题才在一条线上。 */
+.xs-acct-page .xs-look-section-head {
+  min-height: 36px;
+}
+
+@container (min-width: 1000px) {
+  .xs-acct-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 星枢账号页有三组：左边两组上下排，右边一组。 */
+  .xs-acct-cols--three {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+
+  .xs-acct-cols--three > .xs-acct-col:last-child {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+}
+
+@container (min-width: 1560px) {
+  .xs-acct-cols--three {
+    grid-template-rows: none;
+    grid-template-columns: minmax(0, 1.15fr) repeat(2, minmax(0, 1fr));
+  }
+
+  .xs-acct-cols--three > .xs-acct-col:last-child {
+    grid-row: auto;
+    grid-column: auto;
+  }
+}
+
+/* -- 页面开头：头像和一句话 ---------------------------------------------------------------- */
+.xs-acct-id {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.xs-acct-id > .xs-look-head {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 头像读到之前先占着位置，标题不会横着跳。 */
+.xs-acct-face-blank {
+  flex: 0 0 auto;
+  width: 72px;
+  height: 72px;
+  border-radius: 19px;
+  background: var(--xs-cell-blank);
+}
+
+.xs-acct-bio {
+  color: var(--xs-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* -- 一行 -------------------------------------------------------------------------------- */
+.xs-acct-item {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-height: 72px;
+  padding: 12px 0;
+  isolation: isolate;
+}
+
+.xs-acct-item::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 2px -10px;
+  border-radius: 14px;
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-acct-item:has(> .xs-acct-item-text .xs-acct-go:hover)::before {
+  background: var(--xs-hover);
+}
+
+.xs-acct-item:has(> .xs-acct-item-text .xs-acct-go:active)::before {
+  background: var(--xs-press);
+}
+
+.xs-acct-item-art {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 11px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-family: var(--xs-font-serif);
+  font-size: 18px;
+  font-weight: 900;
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+/* 粉色只给正指着的、正在改的那一行。 */
+.xs-acct-item[data-picked] > .xs-acct-item-art,
+.xs-acct-item:has(> .xs-acct-item-text .xs-acct-go:is(:hover, :focus-visible)) > .xs-acct-item-art {
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+}
+
+.xs-acct-item-text {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.xs-acct-item-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.xs-acct-item-line {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+button.xs-acct-go {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+/* 名字的可点范围铺满整行。 */
+.xs-acct-go::after {
+  content: '';
+  position: absolute;
+  inset: 0 -10px;
+  border-radius: 14px;
+}
+
+.xs-acct-go:focus-visible {
+  outline: none;
+}
+
+.xs-acct-go:focus-visible::after {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: -2px;
+}
+
+.xs-acct-item-name > .xs-sign {
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity var(--xs-fast) ease, transform 160ms var(--xs-ease);
+}
+
+.xs-acct-go:is(:hover, :focus-visible) ~ .xs-sign {
+  opacity: 1;
+  transform: none;
+}
+
+/* 能展开的一行，箭头一直在，方向说明现在是开还是关。 */
+.xs-acct-go[aria-expanded] ~ .xs-sign {
+  color: var(--xs-text-3);
+  opacity: 1;
+  transform: none;
+}
+
+.xs-acct-go[aria-expanded='true'] ~ .xs-sign {
+  transform: rotate(180deg);
+}
+
+.xs-acct-item-side {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  margin-left: auto;
+}
+
+/* 行尾的文字按钮让字的右边对齐细线：把按钮自己的内边距让出去。 */
+.xs-acct-page :is(.xs-acct-item-side, .xs-set-side, .xs-look-section-head) > .xs-btn--quiet:last-child {
+  margin-right: -15.5px;
+}
+
+.xs-acct-page .xs-look-section-head > .xs-btn--quiet > .xs-swap {
+  justify-items: end;
+}
+
+.xs-acct-page .xs-set-side > .xs-switch {
+  margin-right: -4px;
+}
+
+/* 等人再点一次时，旁边的按钮先让开，别处都不动。 */
+.xs-acct-item-side:has(> [data-armed]) > :not([data-armed]) {
+  display: none;
+}
+
+.xs-acct-page .xs-acct-item-side > .xs-btn--quiet[data-armed] {
+  margin-right: 0;
+  border-color: var(--xs-outline-strong);
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+/* 模组和收藏：和模组页一样，两行字、矮一些。 */
+.xs-acct-item--sm {
+  flex-wrap: nowrap;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 0;
+}
+
+.xs-acct-item--sm > .xs-acct-item-art {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.xs-acct-item--sm > .xs-acct-item-text {
+  flex-basis: 0;
+}
+
+.xs-acct-item--sm > .xs-acct-item-side {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+.xs-acct-item--sm .xs-acct-item-name {
+  flex-wrap: nowrap;
+  font-size: 15px;
+}
+
+.xs-acct-item--sm .xs-acct-item-name > .xs-tag {
+  flex: 0 0 auto;
+}
+
+.xs-acct-item--sm .xs-acct-item-line {
+  font-size: 13px;
+}
+
+.xs-acct-item--sm .xs-acct-item-line,
+.xs-acct-item--sm .xs-acct-item-name > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 审核意见要让作者看全，不截断。 */
+.xs-acct-full {
+  white-space: normal;
+}
+
+.xs-acct-facts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.xs-acct-facts > :first-child {
+  color: var(--xs-text-2);
+}
+
+.xs-acct-item--blank > .xs-acct-item-art,
+.xs-acct-item--blank > i {
+  background: var(--xs-cell-blank);
+}
+
+.xs-acct-item--blank > i {
+  height: 12px;
+  border-radius: 3px;
+}
+
+/* 收藏夹里的模组，点开才列出来。 */
+.xs-acct-inside {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 0 14px 48px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-acct-more {
+  align-self: flex-start;
+  margin-top: 12px;
+}
+
+/* -- 说明、结果 ---------------------------------------------------------------------------- */
+.xs-acct-foot,
+.xs-acct-lead,
+.xs-acct-tip {
+  max-width: 860px;
+  line-height: 1.75;
+}
+
+.xs-acct-lead {
+  margin-bottom: 12px;
+}
+
+.xs-acct-tip {
+  margin-top: 12px;
+}
+
+.xs-acct-notice {
+  margin-top: 12px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.xs-acct-notice[data-tone='error'] {
+  padding: 12px 16px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+}
+
+/* 说在一行一行的清单中间时，和别的行一样上下留白。 */
+.xs-rows > .xs-acct-notice {
+  margin-top: 0;
+  padding: 12px 0;
+}
+
+.xs-rows > .xs-acct-notice[data-tone='error'] {
+  margin: 12px 0;
+  padding: 12px 16px;
+  border-top: 0;
+}
+
+.xs-acct-inline {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+/* 点过行内的“重试”，后面会多出一句。放不下就整句折到下一行，“重试”留在原处，不跟着那句走。 */
+.xs-acct-notice:has(> .xs-acct-inline) {
+  text-wrap: wrap;
+}
+
+.xs-acct-inline + .xs-small {
+  display: inline-block;
+  color: inherit;
+}
+
+/* 要人处理的一件事：左边说明，右边按钮。 */
+.xs-note.xs-acct-found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  max-width: 860px;
+  padding: 16px 18px;
+  border-radius: var(--xs-r-btn-lg);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+section > .xs-acct-found {
+  margin-bottom: 16px;
+}
+
+.xs-acct-found > p {
+  flex: 1 1 260px;
+}
+
+.xs-acct-pairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 黄底上的描边按钮跟着黄底的字色走，夜间才看得清。 */
+.xs-acct-found .xs-btn--outline,
+.xs-acct-storage .xs-btn--outline {
+  border-color: currentColor;
+  color: inherit;
+}
+
+.xs-acct-storage .xs-btn--quiet {
+  color: inherit;
+}
+
+/* -- 表单 -------------------------------------------------------------------------------- */
+.xs-acct-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.xs-acct-field > label,
+.xs-acct-label {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-acct-field > small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.xs-acct-field :is(input, textarea, select)[aria-invalid] {
+  border-color: var(--xs-outline-strong);
+}
+
+.xs-acct-problem {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--xs-text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.xs-acct-problem > .xs-preset-mark {
+  position: relative;
+  top: -1px;
+  margin-left: 2px;
+}
+
+.xs-input.xs-acct-text {
+  height: auto;
+  padding: 10px 14px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.xs-acct-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px 12px;
+  padding: 4px 0 20px;
+}
+
+.xs-acct-form > .xs-acct-field {
+  flex: 1 1 140px;
+  max-width: 320px;
+}
+
+/* 展开在某一行下面的，和那一行的名字左边对齐。 */
+.xs-acct-form--inset {
+  padding-left: 54px;
+}
+
+.xs-acct-field[data-wide] {
+  grid-column: 1 / -1;
+}
+
+.xs-acct-form > .xs-acct-form-actions {
+  flex: 1 1 100%;
+}
+
+.xs-acct-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 展开的小表和上一行之间不再画线，看得出是同一件事。 */
+.xs-rows > .xs-acct-form {
+  border-top: 0;
+}
+
+/* -- 改资料 ------------------------------------------------------------------------------ */
+.xs-acct-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 40px;
+  max-width: 860px;
+  padding: 28px;
+}
+
+.xs-acct-edit-face {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.xs-acct-edit-fields {
+  display: grid;
+  flex: 999 1 420px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.xs-acct-edit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+
+.xs-acct-edit-foot > .xs-acct-notice {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.xs-acct-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 6px;
+}
+
+/* 看上去 32px，四周的空隙也算在可点范围里。 */
+.xs-acct-swatch {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid var(--xs-surface);
+  border-radius: 10px;
+  outline: 1.5px solid transparent;
+  transition: outline-color var(--xs-fast) ease;
+}
+
+.xs-acct-swatch::after {
+  content: '';
+  position: absolute;
+  inset: -8px -5px;
+}
+
+/* 键盘走到的那一个，用和别处一样的粉色焦点框，不被这两条盖掉。 */
+.xs-acct-swatch:hover:not(:focus-visible) {
+  outline-color: var(--xs-outline);
+}
+
+.xs-acct-swatch[aria-pressed='true']:not(:focus-visible) {
+  outline: 2px solid var(--xs-text);
+}
+
+/* -- 输入框占满一整行的设置行（贴链接、填位置） ------------------------------------------------ */
+.xs-set-row.is-stack > .xs-set-side:has(> .xs-acct-path) {
+  flex: 1 1 100%;
+}
+
+.xs-acct-path {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+/* 再宽一些，英文的两个按钮就放不进同一行了。 */
+.xs-acct-path > .xs-input {
+  flex: 1 1 200px;
+}
+
+.xs-acct-path > :is(.xs-acct-problem, .xs-acct-form-actions) {
+  flex: 1 1 100%;
+}
+
+/* 旧的 QQ Bot 面板只换颜色，逻辑不动 */
+.xs-acct-qqbot {
+  --xp-accent: var(--xs-pink-text);
+  --xp-accent-soft: var(--xs-tile);
+  --xp-accent-ink: var(--xs-text);
+  --xp-text: var(--xs-text);
+  --xp-text-sub: var(--xs-text-3);
+  --xp-border: var(--xs-line);
+  --xp-card: var(--xs-surface);
+  --xp-danger: var(--xs-pink-text);
+  --pp-win: var(--xs-text);
+  --pp-line: var(--xs-line);
+  margin-top: -4px;
+  padding: 0 0 12px 54px;
+}
+
+.xs-acct-qqbot .xq-panel .xq-toggle {
+  min-height: 44px;
+}
+
+/* -- 对话框 ------------------------------------------------------------------------------ */
+.xs-dialog.xs-acct-dialog {
+  gap: 20px;
+  /* 用 Tab 走到下面的格子时，滚到按钮那一条的上面，不被它盖住。 */
+  scroll-padding-bottom: 104px;
+}
+
+/* 窗口矮、表单长的时候，提交按钮一直留在底边。 */
+.xs-acct-dialog > .xs-dialog-foot {
+  position: sticky;
+  bottom: -32px;
+  z-index: 2;
+  flex-wrap: wrap;
+  margin: -8px -32px -32px;
+  padding: 16px 32px 28px;
+  border-top: 1px solid transparent;
+  background: var(--xs-surface);
+}
+
+/* 还有内容被这一条盖着时才画线，滚到底就没有了。 */
+@supports (animation-timeline: scroll()) {
+  .xs-acct-dialog > .xs-dialog-foot {
+    animation: xs-acct-covered linear both;
+    animation-timeline: scroll();
+  }
+}
+
+@keyframes xs-acct-covered {
+  0%,
+  92% {
+    border-top-color: var(--xs-outline);
+  }
+
+  100% {
+    border-top-color: transparent;
+  }
+}
+
+.xs-acct-dialog > .xs-dialog-foot > .xs-acct-notice {
+  flex: 1 1 100%;
+  margin: 0 0 4px;
+}
+
+.xs-acct-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.xs-acct-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.xs-dialog.xs-acct-dialog--wide {
+  width: 720px;
+}
+
+.xs-acct-dialog--wide > .xs-acct-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+/* 勾选以后展开的几格，和那个勾是一件事，靠近一些。 */
+.xs-acct-dialog--wide > .xs-check + .xs-acct-fields {
+  margin-top: -8px;
+}
+
+.xs-acct-dialog-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 扫码登录框 */
+.xs-acct-qr-code {
+  display: block;
+  align-self: center;
+  width: 232px;
+  height: 232px;
+  padding: 12px;
+  border: 1px solid var(--xs-line);
+  border-radius: var(--xs-r-launch);
+  background: #fff;
+}
+
+/* 登录状态没存上时，右下角的一条提示 */
+.xs-note.xs-acct-storage {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 8000;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 380px;
+  max-width: calc(100vw - 48px);
+  padding: 20px 22px;
+  border: 1px solid var(--xs-note-line);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* 有启动栏的页面，停在它上面，不挡启动按钮。 */
+.xs-root:has(.xs-dock) .xs-note.xs-acct-storage {
+  bottom: 140px;
+}
+
+/* -- 作者主页 ---------------------------------------------------------------------------- */
+.xs-acct-page .xs-look-section-head > .xs-search {
+  flex: 0 1 260px;
+}
+
+.xs-author-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 40px;
+  margin-top: 12px;
+}
+
+.xs-seg + .xs-look-empty {
+  margin-top: 12px;
+}
+
+.xs-author-list > * {
+  border-top: 1px solid var(--xs-line);
+}
+
+@container (min-width: 1000px) {
+  .xs-author-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 1560px) {
+  .xs-author-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* -- 新建模组 ---------------------------------------------------------------------------- */
+.xs-newmod-file {
+  height: 44px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+}
+
+.xs-newmod-file::file-selector-button {
+  height: 36px;
+  margin: 4px 12px 4px 0;
+  padding: 0 14px;
+  border: 1.5px solid var(--xs-outline-strong);
+  border-radius: var(--xs-r-btn);
+  background: transparent;
+  color: var(--xs-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.xs-newmod-file::file-selector-button:hover {
+  background: var(--xs-hover);
+}
+
+/* 右边那格的选项字长，多分它一些。 */
+.xs-acct-dialog--wide > .xs-newmod-main {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+/* 网址前半截是固定的，和要填的那一段放在同一个框里，看得出拼起来是什么。 */
+.xs-newmod-address {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding-left: 14px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-surface);
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 21px;
+  white-space: nowrap;
+  transition: border-color var(--xs-fast) ease;
+}
+
+.xs-newmod-address:is(:hover, :focus-within, :has([aria-invalid])) {
+  border-color: var(--xs-outline-strong);
+}
+
+.xs-newmod-address:has(> input:focus-visible) {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: 2px;
+}
+
+.xs-newmod-address > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 14px 0 0;
+  border: 0;
+  background: none;
+  color: var(--xs-text);
+  font: inherit;
+}
+
+.xs-newmod-address > input:focus-visible {
+  outline: none;
+}

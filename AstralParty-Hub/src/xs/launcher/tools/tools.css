@@ -1,0 +1,691 @@
+/* 开房、网桥两页。颜色全部用变量。
+   xs-duo    标题横跨整页，下面左右两栏
+   xs-sheet  一行一项的单子：标签排成一列，控件或者值紧跟在后
+   xs-room   开房：规则单子、底部的操作行、座位、找别人的房间
+   xs-bridge 网桥：连接信息、测试消息、消息记录 */
+
+/* -- Heading across the top, two columns under it ----------------------------------------- */
+.xs-page.xs-duo {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-items: stretch;
+  gap: 20px clamp(40px, 4.4vw, 72px);
+  min-height: 100%;
+}
+
+.xs-duo > .xs-look-head {
+  grid-column: 1 / -1;
+  gap: 8px;
+}
+
+.xs-duo > .xs-look-head > p {
+  max-width: 860px;
+}
+
+/* -- The sheet: names in one column, the control or the value right after ------------------- */
+.xs-sheet {
+  --xs-sheet-name: 72px;
+  margin: 0;
+}
+
+.xs-sheet > :not(.xs-sr) {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-sheet-row {
+  display: grid;
+  grid-template-columns: var(--xs-sheet-name) minmax(0, 1fr);
+  gap: 0 16px;
+  padding: 8px 0;
+}
+
+/* Two short ones share a line, both columns starting at the same place on every such line. */
+.xs-sheet-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+}
+
+.xs-sheet-pair > :only-child {
+  grid-column: 1 / -1;
+}
+
+.xs-sheet-name {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 44px;
+}
+
+.xs-sheet-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 4px 14px;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.xs-sheet-body > .xs-input {
+  flex: 1 1 160px;
+  width: 0;
+  max-width: 280px;
+}
+
+.xs-sheet-note {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* Only words on this line, nothing to press. */
+.xs-sheet-row[data-text] > .xs-sheet-name {
+  line-height: 28px;
+}
+
+.xs-sheet-row[data-text] > .xs-sheet-body {
+  align-content: center;
+  min-height: 28px;
+  font-weight: 600;
+}
+
+.xs-sheet .xs-btn--sm {
+  height: 28px;
+  margin: 0 -2px;
+  padding: 0 10px;
+}
+
+.xs-sheet .xs-btn--sm::after {
+  inset: -9.5px 0;
+}
+
+/* -- Rooms ---------------------------------------------------------------------------------- */
+.xs-page.xs-room {
+  grid-template-columns: minmax(0, 860px) minmax(320px, 1fr);
+  padding-bottom: 0;
+}
+
+.xs-room-form {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Modes and maps line up in the same three columns, so nine maps make a square. */
+.xs-room-grid > .xs-seg {
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(168px, auto));
+}
+
+.xs-room-grid > .xs-seg > button {
+  height: auto;
+  min-height: 35px;
+  padding-block: 4px;
+  line-height: 1.3;
+  text-align: left;
+  white-space: normal;
+}
+
+/* What tabbing reaches must not end up behind the bar below. */
+.xs-room .xs-sheet :is(button, input) {
+  scroll-margin-bottom: 110px;
+}
+
+/* The bar at the foot: which room it is going to be, and the one thing to do next. */
+.xs-room-foot {
+  position: sticky;
+  z-index: 3;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  margin-top: auto;
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--xs-line);
+  background: var(--xs-bg);
+}
+
+/* Over a picture of the player's own the bar shows up as a sheet of paper, so it gets edges of its own.
+   It stays put all the same: the main button has to be in sight. */
+.xs-shell.has-bg .xs-room-foot {
+  margin-inline: -16px;
+  padding-inline: 16px;
+  border-radius: var(--xs-r-btn-lg) var(--xs-r-btn-lg) 0 0;
+}
+
+.xs-room-say {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.xs-room-sum {
+  font-family: var(--xs-font-serif);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+/* Next to the buttons there is little room: the line breaks at a comma where it can, not inside a word. */
+.xs-tool-said {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.6;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.xs-tool-said > .xs-preset-mark {
+  margin-left: 2px;
+}
+
+.xs-tool-said .xs-inline-link {
+  margin-left: 6px;
+}
+
+.xs-room-do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.xs-room-do > .xs-btn {
+  height: 50px;
+  border-radius: var(--xs-r-btn-lg);
+}
+
+.xs-room-do > .xs-btn--primary {
+  padding: 0 26px;
+  font-size: 16px;
+}
+
+/* In a room, in the smallest window. */
+@container (max-width: 610px) {
+  .xs-room-grid > .xs-seg {
+    grid-template-columns: repeat(3, auto);
+  }
+
+  .xs-sheet-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xs-sheet-pair > * + * {
+    border-top: 1px solid var(--xs-line);
+  }
+
+  .xs-room-foot {
+    gap: 10px 16px;
+  }
+
+  .xs-room-say {
+    flex-basis: 110px;
+  }
+
+  .xs-room-sum {
+    font-size: 16px;
+  }
+
+  .xs-room-do {
+    gap: 6px;
+  }
+
+  .xs-room-do > .xs-btn {
+    height: 44px;
+    padding: 0 13px;
+    border-radius: var(--xs-r-btn);
+    font-size: 14px;
+  }
+}
+
+/* -- Rows to press anywhere: rooms in the lobby, messages on the bridge ----------------------- */
+/* The wash runs a little wider than the text, so the list leaves room for it on both sides. */
+.xs-room-list,
+.xs-tool-log {
+  margin: 0 -10px;
+  padding: 0 10px;
+}
+
+.xs-room-item,
+.xs-tool-log-row {
+  position: relative;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.xs-room-item::before,
+.xs-tool-log-row::before {
+  content: '';
+  position: absolute;
+  inset: 3px -10px;
+  border-radius: 14px;
+  transition: background-color var(--xs-fast) ease;
+}
+
+:is(.xs-room-item, .xs-tool-log-row):hover::before {
+  background: var(--xs-hover);
+}
+
+:is(.xs-room-item, .xs-tool-log-row):active::before {
+  background: var(--xs-press);
+}
+
+/* The ring goes on the wash: around the row itself the edge of the list would cut it off. */
+:is(.xs-room-item, .xs-tool-log-row):focus-visible {
+  outline: none;
+}
+
+:is(.xs-room-item, .xs-tool-log-row):focus-visible::before {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: -2px;
+}
+
+:is(.xs-room-item, .xs-tool-log-row) > :not(.xs-sr) {
+  position: relative;
+}
+
+/* -- Rooms, right column ---------------------------------------------------------------------- */
+.xs-room-side {
+  container-type: inline-size;
+  position: sticky;
+  top: 20px;
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.xs-room-others,
+.xs-room-lobby {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.xs-room-find {
+  display: flex;
+  gap: 8px;
+}
+
+.xs-room-find > :is(.xs-input, .xs-select) {
+  flex: 1 1 0;
+}
+
+/* One width for both buttons, so the two boxes end at the same place. Just enough for “Refreshing…”. */
+.xs-room-find > .xs-btn {
+  flex: 0 0 106px;
+  padding: 0;
+}
+
+.xs-room-found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  font-size: 13px;
+}
+
+.xs-room-signin {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  font-size: 14px;
+}
+
+.xs-room-lobby {
+  gap: 10px;
+  margin-top: 8px;
+}
+
+/* Two abreast as soon as there is room for it, and then what stands above the list is as wide as its first column. */
+.xs-room-list,
+.xs-seats,
+.xs-seat-fill {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  align-content: start;
+  column-gap: 40px;
+}
+
+@container (min-width: 720px) {
+  .xs-room-find {
+    width: calc(50% - 20px);
+  }
+}
+
+.xs-room-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 14px;
+  padding: 10px 0;
+}
+
+.xs-room-item-name,
+.xs-room-item-rules {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-room-item-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xs-room-item-count,
+.xs-room-item-id {
+  justify-self: end;
+}
+
+.xs-room-item-count {
+  font-size: 14px;
+}
+
+.xs-room-item-rules,
+.xs-room-item-id {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* English names run longer: they get a second line, so that speed and tag are not cut off. */
+.xs-room-item-rules:lang(en) {
+  text-wrap: balance;
+  white-space: normal;
+}
+
+.xs-room-item-id > .xs-swap {
+  justify-items: end;
+}
+
+.xs-room-item:hover .xs-room-item-id {
+  color: var(--xs-text);
+}
+
+/* Seats */
+.xs-seats {
+  margin-top: 8px;
+}
+
+.xs-seat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 66px;
+  padding: 8px 0;
+}
+
+.xs-seat[data-empty] > .xs-tile {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--xs-outline);
+  color: var(--xs-text-3);
+}
+
+.xs-seat[data-empty] > .xs-seat-text {
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-seat-text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.xs-seat-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xs-seat-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-seat-name > small {
+  flex: 0 0 auto;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xs-seat-name > small[data-you] {
+  color: var(--xs-pink-text);
+  font-weight: 600;
+}
+
+.xs-seat-line {
+  overflow: hidden;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-seat-line > .xs-sign {
+  margin-right: 5px;
+}
+
+.xs-seat > .xs-btn {
+  margin-right: -10px;
+  padding: 0 10px;
+}
+
+.xs-seats + .xs-tool-said {
+  margin-bottom: 12px;
+}
+
+.xs-seat-fill .xs-set-row {
+  flex-wrap: nowrap;
+}
+
+.xs-seat-fill .xs-set-row > .xs-row-main {
+  flex: 1 1 0;
+}
+
+@media (max-width: 1040px) {
+  .xs-page.xs-room {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+  }
+
+  .xs-room:not([data-in]) > .xs-room-side {
+    position: static;
+    padding-bottom: 40px;
+  }
+
+  /* Who is in the room stays beside the rules at any width. */
+  .xs-page.xs-room[data-in] {
+    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-rows: auto 1fr;
+    column-gap: 28px;
+  }
+}
+
+/* -- Bridge ------------------------------------------------------------------------------------- */
+.xs-page.xs-bridge {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 24px;
+}
+
+.xs-bridge-main {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-width: 0;
+}
+
+.xs-bridge-main .xs-sheet {
+  --xs-sheet-name: 116px;
+}
+
+/* Same height on both sides, so the first lines under them meet. */
+.xs-bridge-main .xs-h-section,
+.xs-bridge-log > .xs-look-section-head {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 4px;
+}
+
+.xs-bridge .xs-sheet code,
+.xs-tool-log-row > :is(code, time) {
+  font-family: var(--xs-font-mono);
+  font-size: 13px;
+}
+
+.xs-bridge-log {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.xs-bridge-log > .xs-look-section-head > .xs-h-section {
+  margin-right: auto;
+}
+
+.xs-tool-live {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.xs-tool-count {
+  margin-left: 8px;
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xs-tool-lead {
+  margin-bottom: 12px;
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.xs-tool-send {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.xs-tool-send > .xs-input {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+/* One message per line, the raw text opens under it. The columns are the list's own, so every line keeps to them. */
+.xs-tool-log {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-content: start;
+  column-gap: 12px;
+}
+
+.xs-tool-log > li,
+.xs-tool-log-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.xs-tool-log-row {
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 0;
+}
+
+.xs-tool-log-row > time {
+  color: var(--xs-text-3);
+}
+
+.xs-tool-log-row > .xs-tag {
+  justify-content: center;
+}
+
+.xs-tool-log-row > code {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-tool-code {
+  grid-column: 1 / -1;
+  max-height: 300px;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--xs-line);
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-well);
+  color: var(--xs-on-raised);
+  font-family: var(--xs-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* -- Long lists on the right ------------------------------------------------------------------- */
+/* Beside the left column the list takes what height there is and scrolls by itself, so it never makes the
+   page longer. The scrollbar sits outside the column; the rows keep lining up with what is above them. */
+@media (min-width: 1041px) {
+  .xs-room:not([data-in]) > .xs-room-side,
+  .xs-bridge-log {
+    position: static;
+    align-self: stretch;
+    height: 0;
+    min-height: 100%;
+  }
+
+  .xs-room:not([data-in]) .xs-room-list,
+  .xs-tool-log {
+    flex: 0 1 auto;
+    min-height: 0;
+    margin-right: -22px;
+    padding-right: 10px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .xs-room:not([data-in]) .xs-room-list {
+    padding-bottom: 20px;
+  }
+}
+
+@media (max-width: 1040px) {
+  .xs-page.xs-bridge {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xs-tool-log {
+    max-height: 420px;
+    overflow-y: auto;
+  }
+}

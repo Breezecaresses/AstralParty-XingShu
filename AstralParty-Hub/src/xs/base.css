@@ -1,0 +1,911 @@
+/* ==========================================================================
+   XingShu UI v2 — base and shared parts
+   Everything is scoped to .xs-root / .xs-portal, so pages that have not been
+   rebuilt yet keep their old styles untouched.
+   ========================================================================== */
+
+.xs-root,
+.xs-portal {
+  font-family: var(--xs-font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--xs-text);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-root {
+  background: var(--xs-bg);
+}
+
+.xs-root *,
+.xs-portal * {
+  box-sizing: border-box;
+}
+
+:where(.xs-root, .xs-portal) :where(h1, h2, h3, p, ul, ol, dl, dd, figure) {
+  margin: 0;
+}
+
+:where(.xs-root, .xs-portal) :where(ul, ol) {
+  padding: 0;
+  list-style: none;
+}
+
+:where(.xs-root, .xs-portal) :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+
+:where(.xs-root, .xs-portal) :where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+}
+
+:where(.xs-root, .xs-portal) :where(button) {
+  cursor: pointer;
+}
+
+:where(.xs-root, .xs-portal) :where(button:disabled) {
+  cursor: default;
+}
+
+/* Pages let you select their text, but clicking a control twice must never highlight its label. */
+:where(.xs-root, .xs-portal) :where(button, summary, select, label, [role='button'], [role='switch'], [role='tab'], .xs-btn) {
+  user-select: none;
+}
+
+/* Pink says "you are here", for the keyboard too. The `html` and the bare tags are there to outrank the black ring
+   the old style sheets still set on buttons and links; any class of ours outranks this one. */
+html :where(.xs-root, .xs-portal) :is(a, button, input, select, textarea, summary):focus-visible,
+:where(.xs-root, .xs-portal) :where([tabindex]):focus-visible {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: 2px;
+}
+
+/* Selected text gets a wash of the yellow and keeps its own colour, so it reads the same on paper and at night.
+   Written with real specificity on purpose: the old style sheets still loaded beside this one set a cream bar. */
+.xs-root ::selection,
+.xs-portal ::selection {
+  background: color-mix(in srgb, var(--xs-yellow) 38%, transparent);
+  color: currentColor;
+}
+
+/* Headings break into even lines; paragraphs avoid a lone last character. */
+:where(.xs-root, .xs-portal) :where(h1, h2, h3) {
+  text-wrap: balance;
+}
+
+:where(.xs-root, .xs-portal) :where(p) {
+  text-wrap: pretty;
+}
+
+.xs-serif {
+  font-family: var(--xs-font-serif);
+  font-weight: 900;
+}
+
+/* Keeps a label the same width whether it is bold (current) or not, so neighbours never shift. */
+.xs-hold {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.xs-hold::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  font-weight: 700;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* -- Type ------------------------------------------------------------------ */
+.xs-h1 {
+  font-family: var(--xs-font-serif);
+  font-size: 52px;
+  font-weight: 900;
+  line-height: 1.26;
+  letter-spacing: 0.01em;
+}
+
+.xs-h-page {
+  font-family: var(--xs-font-serif);
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1.3;
+}
+
+.xs-h-section {
+  font-family: var(--xs-font-serif);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.xs-figure-line {
+  font-family: var(--xs-font-serif);
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1.4;
+}
+
+.xs-muted {
+  color: var(--xs-text-3);
+}
+
+.xs-small {
+  font-size: 13px;
+}
+
+/* -- Buttons: primary, outline, launch. No fourth kind. --------------------- */
+.xs-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 20px;
+  border: 1.5px solid transparent;
+  border-radius: var(--xs-r-btn);
+  background: transparent;
+  color: var(--xs-text);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color var(--xs-fast) ease,
+    color var(--xs-fast) ease,
+    border-color var(--xs-fast) ease,
+    transform 80ms ease;
+}
+
+/* Every button gives a little under the pointer. */
+.xs-btn:active:not(:disabled, [aria-disabled='true']) {
+  transform: translateY(1px);
+}
+
+.xs-btn[aria-busy='true'] {
+  cursor: progress;
+}
+
+.xs-btn--primary {
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+}
+
+.xs-btn--primary:hover:not(:disabled, [aria-disabled='true']),
+.xs-btn--outline[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
+  background: color-mix(in srgb, var(--xs-primary-bg) 86%, var(--xs-bg));
+}
+
+.xs-btn--outline {
+  border-color: var(--xs-outline-strong);
+}
+
+.xs-btn--outline:hover:not(:disabled, [aria-disabled='true']),
+.xs-btn--quiet:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--xs-hover);
+}
+
+.xs-btn--outline:active:not(:disabled, [aria-disabled='true']),
+.xs-btn--quiet:active:not(:disabled, [aria-disabled='true']) {
+  background: var(--xs-press);
+}
+
+.xs-btn--outline[aria-pressed='true'] {
+  background: var(--xs-primary-bg);
+  border-color: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+}
+
+.xs-btn--outline[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
+  border-color: transparent;
+}
+
+.xs-btn--quiet {
+  padding: 0 12px;
+  color: var(--xs-text-3);
+  font-weight: 400;
+}
+
+.xs-btn--sm {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+/* Looks 36px, can be hit over 44px. */
+.xs-btn--sm::after {
+  content: '';
+  position: absolute;
+  inset: -5.5px 0;
+}
+
+.xs-btn--launch {
+  height: 58px;
+  padding: 0 40px;
+  border-radius: var(--xs-r-launch);
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+  font-size: 18px;
+  font-weight: 700;
+  gap: 10px;
+}
+
+.xs-btn--launch:hover:not(:disabled, [aria-disabled='true']) {
+  background: color-mix(in srgb, var(--xs-yellow) 86%, var(--xs-on-raised));
+}
+
+.xs-btn--launch:active:not(:disabled, [aria-disabled='true']) {
+  transform: translateY(2px);
+}
+
+/* The launch key inside a page, where the next step has to happen in the game: one size down from the bar's. */
+.xs-launch-here {
+  height: 50px;
+  padding: 0 26px;
+  border-radius: var(--xs-r-btn-lg);
+  font-size: 16px;
+}
+
+/* Off for now. `disabled` drops the keyboard focus, `aria-disabled` keeps it and can say why; both look the same, here,
+   so no page styles this itself. The one that is working (`aria-busy`) keeps its looks and only changes its words.
+   Most work is over in a blink. Going grey waits a moment, as the switches do, so throwing one switch
+   does not make every other button on the page flash; coming back is immediate. */
+:is(.xs-btn, .xs-link):is(:disabled, [aria-disabled='true']:not([aria-busy='true'])) {
+  opacity: 0.55;
+  cursor: default;
+  transition:
+    opacity var(--xs-fast) ease 280ms,
+    background-color var(--xs-fast) ease 280ms,
+    color var(--xs-fast) ease 280ms,
+    border-color var(--xs-fast) ease 280ms;
+}
+
+/* A switched-off main action reads as "not yet", not as a washed-out version of itself. */
+.xs-btn--primary:is(:disabled, [aria-disabled='true']:not([aria-busy='true'])) {
+  opacity: 1;
+  background: var(--xs-tile);
+  color: var(--xs-text-3);
+}
+
+.xs-btn--launch:is(:disabled, [aria-disabled='true']:not([aria-busy='true'])) {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--xs-yellow) 55%, transparent);
+  background: transparent;
+  color: var(--xs-yellow);
+}
+
+/* Yellow on nothing reads on the dark launch bar, not on paper. */
+.xs-launch-here:is(:disabled, [aria-disabled='true']:not([aria-busy='true'])) {
+  border-color: transparent;
+  background: var(--xs-tile);
+  color: var(--xs-text-3);
+}
+
+/* Why launching from here did not work: one line under the key. */
+.xs-launch-said {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 44em;
+  margin: 0;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.xs-link {
+  position: relative;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  padding: 6px 0;
+  background: none;
+  border: 0;
+  transition: color var(--xs-fast) ease;
+}
+
+.xs-link:not(.xs-inline-link)::after {
+  content: '';
+  position: absolute;
+  inset: -6px -8px;
+}
+
+.xs-link:hover:not(:where(:disabled, [aria-disabled='true'])) {
+  color: var(--xs-pink-text);
+}
+
+.xs-link:active:not(:where(:disabled, [aria-disabled='true'])) {
+  color: var(--xs-text);
+}
+
+/* A label that changes while it works keeps the width of its longest wording. */
+.xs-swap {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.xs-swap > span {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+
+.xs-swap > span[data-on] {
+  visibility: visible;
+}
+
+/* -- One of several: a single frame, the chosen one marked the way the nav marks its page ---- */
+.xs-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-btn);
+}
+
+.xs-seg > button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 35px;
+  padding: 0 13px 0 25px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  white-space: nowrap;
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xs-seg > button::after {
+  content: '';
+  position: absolute;
+  inset: -4.5px -1px;
+}
+
+.xs-seg > button > .xs-dot {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  opacity: 0;
+  transform: scale(0.2) rotate(45deg);
+  transition: opacity 160ms ease, transform 220ms var(--xs-ease);
+}
+
+.xs-seg > button:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--xs-hover);
+}
+
+.xs-seg > button:active:not(:disabled, [aria-disabled='true']) {
+  background: var(--xs-press);
+}
+
+.xs-seg > button[aria-pressed='true'],
+.xs-seg > button[aria-pressed='true']:hover {
+  background: var(--xs-tile);
+  color: var(--xs-text);
+  font-weight: 700;
+}
+
+.xs-seg > button[aria-pressed='true'] > .xs-dot {
+  opacity: 1;
+  transform: none;
+}
+
+.xs-seg > button:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.5;
+  cursor: default;
+  transition: opacity var(--xs-fast) ease 280ms;
+}
+
+.xs-seg-hint {
+  margin-left: 6px;
+  color: var(--xs-text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* -- List rows: hairline between rows, never a stack of cards ---------------- */
+.xs-rows > * {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 16px 0;
+}
+
+.xs-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.xs-row-title {
+  font-size: 16px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+/* The two halves of a short sentence, broken at its comma when it takes two lines.
+   A half too long for one line breaks at its own punctuation, never inside a word. */
+.xs-half {
+  display: inline-block;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* `pretty` still lets two characters of Chinese stand alone on the last line. */
+.xs-row-note {
+  font-size: 14px;
+  color: var(--xs-text-3);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* -- Square switch ---------------------------------------------------------- */
+.xs-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 52px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.xs-switch-track {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1.5px var(--xs-switch-off);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.xs-switch:hover:not(:disabled, [aria-disabled='true']) .xs-switch-track {
+  box-shadow: inset 0 0 0 1.5px var(--xs-text-2);
+}
+
+.xs-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--xs-switch-off);
+  transition:
+    transform 160ms var(--xs-ease),
+    width 160ms var(--xs-ease),
+    background-color 140ms ease;
+}
+
+/* While held, the knob stretches toward where it is about to go. */
+.xs-switch:active:not(:disabled, [aria-disabled='true']) .xs-switch-track::after {
+  width: 23px;
+}
+
+.xs-switch[aria-checked='true'] .xs-switch-track {
+  background: var(--xs-switch-on);
+  box-shadow: inset 0 0 0 1.5px var(--xs-switch-on);
+}
+
+.xs-switch[aria-checked='true']:hover:not(:disabled, [aria-disabled='true']) .xs-switch-track {
+  background: color-mix(in srgb, var(--xs-switch-on) 86%, var(--xs-bg));
+  box-shadow: inset 0 0 0 1.5px var(--xs-switch-on);
+}
+
+.xs-switch[aria-checked='true'] .xs-switch-track::after {
+  transform: translateX(18px);
+  background: var(--xs-switch-on-knob);
+}
+
+.xs-switch[aria-checked='true']:active:not(:disabled, [aria-disabled='true']) .xs-switch-track::after {
+  transform: translateX(13px);
+}
+
+/* Fades only when it stays unavailable, so a list never flickers while one switch is being thrown. */
+.xs-switch {
+  transition: opacity var(--xs-fast) ease;
+}
+
+.xs-switch:disabled,
+.xs-switch[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+  transition-delay: 280ms;
+}
+
+/* Not read yet: an empty track, neither on nor off. */
+.xs-switch[data-unknown] .xs-switch-track::after {
+  opacity: 0;
+}
+
+/* -- Glyphs: XingShu's own small squared drawings, one per mod and per tool ------- */
+.xs-glyph {
+  display: block;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+
+/* Small signs beside words (back, onwards, plus, tick): drawn, so they weigh the same in every font. */
+.xs-sign {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: square;
+  stroke-width: 1.9;
+  vertical-align: -0.125em;
+}
+
+/* A mod without a drawing of its own shows the first character of its name. */
+.xs-glyph-char {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--xs-font-serif);
+  font-weight: 900;
+  line-height: 1;
+}
+
+/* -- Tile, tag, dot ---------------------------------------------------------- */
+.xs-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-family: var(--xs-font-serif);
+  font-size: 18px;
+  font-weight: 900;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.xs-tile--on {
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+}
+
+.xs-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--xs-r-cell);
+  background: var(--xs-tag-bg);
+  color: var(--xs-tag-fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Facts, not warnings: the yellow one is kept for what needs a look. */
+.xs-tag--plain {
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+}
+
+.xs-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--xs-r-dot);
+  background: var(--xs-pink);
+}
+
+/* -- Inputs ------------------------------------------------------------------ */
+.xs-input,
+.xs-select {
+  height: 44px;
+  min-width: 0;
+  padding: 0 14px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  font-size: 14px;
+  transition: border-color var(--xs-fast) ease;
+}
+
+/* The arrow is drawn like the other small signs; the system one changes with every Windows version. */
+.xs-select {
+  padding-right: 36px;
+  background-image: var(--xs-caret);
+  background-position: right 13px center;
+  background-repeat: no-repeat;
+  background-size: 13px;
+  appearance: none;
+}
+
+.xs-input:hover:not(:disabled),
+.xs-select:hover:not(:disabled),
+.xs-input:focus-visible,
+.xs-select:focus-visible {
+  border-color: var(--xs-outline-strong);
+}
+
+.xs-input:disabled,
+.xs-select:disabled {
+  border-color: var(--xs-line);
+  color: var(--xs-text-3);
+}
+
+.xs-input::placeholder {
+  color: var(--xs-text-3);
+}
+
+/* -- Fold: a line that opens what is under it --------------------------------- */
+.xs-fold > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.xs-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.xs-fold > summary::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin: 0 2px 0 1px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  transition: transform 160ms var(--xs-ease);
+}
+
+.xs-fold[open] > summary::before {
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.xs-fold > summary:hover {
+  color: var(--xs-text);
+}
+
+/* -- Card and popover -------------------------------------------------------- */
+.xs-card {
+  border: 1px solid var(--xs-line);
+  border-radius: var(--xs-r-card);
+  background: var(--xs-surface);
+}
+
+.xs-pop {
+  position: absolute;
+  z-index: 60;
+  padding: 12px;
+  /* Nothing here casts a shadow, so a floating panel is told apart by a firmer edge. */
+  border: 1px solid var(--xs-outline);
+  border-radius: var(--xs-r-card);
+  background: var(--xs-surface);
+  color: var(--xs-text);
+}
+
+.xs-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--xs-r-btn);
+  background: none;
+  font-size: 14px;
+  text-align: left;
+}
+
+.xs-menu-item:hover {
+  background: var(--xs-hover);
+}
+
+.xs-menu-item:active:not(:disabled) {
+  background: var(--xs-press);
+}
+
+.xs-menu-item:disabled {
+  background: none;
+  color: var(--xs-text-3);
+  opacity: 0.6;
+}
+
+/* Popovers and dialogs arrive from where they were asked for. */
+.xs-pop {
+  transform-origin: top right;
+  animation: xs-pop-in 140ms var(--xs-ease);
+}
+
+@keyframes xs-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes xs-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes xs-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* -- Note block: things people must not miss ---------------------------------- */
+.xs-note {
+  padding: 24px 26px;
+  border-radius: var(--xs-r-card);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+}
+
+/* -- 12-cell record grid ------------------------------------------------------ */
+.xs-cells {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.xs-cells > span {
+  aspect-ratio: 1 / 1;
+  border-radius: var(--xs-r-cell);
+  border: 1.5px solid var(--xs-outline);
+}
+
+.xs-cells > span[data-on='true'] {
+  border-color: var(--xs-pink);
+  background: var(--xs-pink);
+}
+
+/* The one flourish: when a record arrives, its squares fill in one after another. */
+.xs-cells > span[data-on='true'] {
+  animation: xs-cell-on 280ms var(--xs-ease) backwards;
+}
+
+.xs-cells > span:nth-child(2) {
+  animation-delay: 32ms;
+}
+
+.xs-cells > span:nth-child(3) {
+  animation-delay: 64ms;
+}
+
+.xs-cells > span:nth-child(4) {
+  animation-delay: 96ms;
+}
+
+.xs-cells > span:nth-child(5) {
+  animation-delay: 128ms;
+}
+
+.xs-cells > span:nth-child(6) {
+  animation-delay: 160ms;
+}
+
+.xs-cells > span:nth-child(7) {
+  animation-delay: 192ms;
+}
+
+.xs-cells > span:nth-child(8) {
+  animation-delay: 224ms;
+}
+
+.xs-cells > span:nth-child(9) {
+  animation-delay: 256ms;
+}
+
+.xs-cells > span:nth-child(10) {
+  animation-delay: 288ms;
+}
+
+.xs-cells > span:nth-child(11) {
+  animation-delay: 320ms;
+}
+
+.xs-cells > span:nth-child(12) {
+  animation-delay: 352ms;
+}
+
+@keyframes xs-cell-on {
+  from {
+    border-color: var(--xs-outline);
+    background: transparent;
+    transform: scale(0.6);
+  }
+}
+
+/* -- Scrollbars: a thin squared thumb, no arrows ------------------------------- */
+:where(.xs-root, .xs-portal) *::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+:where(.xs-root, .xs-portal) *::-webkit-scrollbar-track,
+:where(.xs-root, .xs-portal) *::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+:where(.xs-root, .xs-portal) *::-webkit-scrollbar-button {
+  display: none;
+}
+
+:where(.xs-root, .xs-portal) *::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-color: var(--xs-outline);
+  background-clip: padding-box;
+}
+
+:where(.xs-root, .xs-portal) *::-webkit-scrollbar-thumb:hover {
+  background-color: var(--xs-text-3);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  :where(.xs-root, .xs-portal) * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--xs-outline) transparent;
+  }
+}
+
+.xs-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xs-root *,
+  .xs-portal *,
+  .xs-root *::before,
+  .xs-portal *::before,
+  .xs-root *::after,
+  .xs-portal *::after {
+    transition-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-duration: 0.01ms !important;
+  }
+}

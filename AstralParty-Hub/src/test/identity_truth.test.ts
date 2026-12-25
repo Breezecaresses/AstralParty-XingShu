@@ -215,7 +215,9 @@ runTest('Test 5: Zero occurrences of fallback expressions or hardcoded 1556514 i
     return files;
   }
 
-  const productionFiles = getFilesRecursively(spectatorPagesDir);
+  const spectatorViewDir = path.resolve(__dirname, '../xs/launcher/tools/spectator');
+  assert(fs.existsSync(spectatorViewDir), `Directory exists: ${spectatorViewDir}`);
+  const productionFiles = [...getFilesRecursively(spectatorPagesDir), ...getFilesRecursively(spectatorViewDir)];
   assert(productionFiles.length > 0, `Found ${productionFiles.length} production spectator files to audit`);
 
   const forbiddenFallbackPatterns = [
