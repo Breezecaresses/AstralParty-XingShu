@@ -748,36 +748,23 @@ internal static class XingShuConfigKeys
 	internal const bool HandOrganizerDefaultMergeDefault = true;
 	internal const string HandOrganizerDefaultSort = "XINGSHU_HAND_ORG_DEFAULT_SORT";
 	internal const int HandOrganizerDefaultSortDefault = 0;
-	internal const string HandOrganizerShowToolbar = "XINGSHU_HAND_ORG_SHOW_TOOLBAR";
-	internal const bool HandOrganizerShowToolbarDefault = true;
-	internal const string HandOrganizerToolbarCollapsed = "XINGSHU_HAND_ORG_COLLAPSED";
-	internal const bool HandOrganizerToolbarCollapsedDefault = false;
-	internal const string HandOrganizerToolbarLocked = "XINGSHU_HAND_ORG_LOCKED";
-	internal const bool HandOrganizerToolbarLockedDefault = false;
-	internal const string HandOrganizerToolbarScale = "XINGSHU_HAND_ORG_SCALE";
-	internal const float HandOrganizerToolbarScaleDefault = 1.0f;
-	internal const float HandOrganizerToolbarScaleMin = 0.75f;
-	internal const float HandOrganizerToolbarScaleMax = 1.45f;
-	internal const string HandOrganizerToolbarOffsetX = "XINGSHU_HAND_ORG_OFF_X";
-	internal const float HandOrganizerToolbarOffsetXDefault = 0f;
-	internal const float HandOrganizerToolbarOffsetXMin = -480f;
-	internal const float HandOrganizerToolbarOffsetXMax = 480f;
-	internal const string HandOrganizerToolbarOffsetY = "XINGSHU_HAND_ORG_OFF_Y";
-	internal const float HandOrganizerToolbarOffsetYDefault = 0f;
-	internal const float HandOrganizerToolbarOffsetYMin = -260f;
-	internal const float HandOrganizerToolbarOffsetYMax = 220f;
-	internal const string HandOrganizerBadgePlacement = "XINGSHU_HAND_ORG_BADGE_POS";
-	internal const int HandOrganizerBadgePlacementDefault = 0;
-	internal const string HandOrganizerBadgeScale = "XINGSHU_HAND_ORG_BADGE_SCALE";
-	internal const float HandOrganizerBadgeScaleDefault = 1.0f;
-	internal const float HandOrganizerBadgeScaleMin = 0.75f;
-	internal const float HandOrganizerBadgeScaleMax = 1.50f;
-	internal const string HandOrganizerBadgeColor = "XINGSHU_HAND_ORG_BADGE_COLOR";
-	internal const int HandOrganizerBadgeColorDefault = 0;
-	internal const string HandOrganizerBadgeShowBg = "XINGSHU_HAND_ORG_BADGE_BG";
-	internal const bool HandOrganizerBadgeShowBgDefault = true;
-	internal const string HandOrganizerPlayableFallback = "XINGSHU_HAND_ORG_PLAYABLE_FALLBACK";
-	internal const bool HandOrganizerPlayableFallbackDefault = true;
+	// 手牌上方的面板 (HandPanelView)
+	internal const string HandOrganizerShowPanel = "XINGSHU_HAND_ORG_SHOW_TOOLBAR";
+	internal const bool HandOrganizerShowPanelDefault = true;
+	internal const string HandOrganizerPanelLocked = "XINGSHU_HAND_ORG_LOCKED";
+	internal const bool HandOrganizerPanelLockedDefault = false;
+	// 0 书签，1 横条，2 浮标
+	internal const string HandOrganizerPanelStyle = "XINGSHU_HAND_ORG_PANEL_STYLE";
+	internal const int HandOrganizerPanelStyleDefault = 0;
+	internal const string HandOrganizerPanelSize = "XINGSHU_HAND_ORG_PANEL_SIZE";
+	internal const float HandOrganizerPanelSizeDefault = 1.0f;
+	internal const float HandOrganizerPanelSizeMin = 0.7f;
+	internal const float HandOrganizerPanelSizeMax = 1.45f;
+	// 离原位多远：向右、向上
+	internal const string HandOrganizerPanelSide = "XINGSHU_HAND_ORG_PANEL_SIDE";
+	internal const float HandOrganizerPanelSideMax = XingShuRuntime.Utilities.HandPanelLook.MostSide;
+	internal const string HandOrganizerPanelLift = "XINGSHU_HAND_ORG_PANEL_LIFT";
+	internal const float HandOrganizerPanelLiftMax = XingShuRuntime.Utilities.HandPanelLook.MostLift;
 	internal const string HandOrganizerHotkey = "XINGSHU_HAND_ORG_HOTKEY";
 
 	// 后续事件刷怪位置预警（2回合内，EventMonsterSpawnRuntime）

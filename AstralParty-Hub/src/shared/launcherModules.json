@@ -1,6 +1,6 @@
 [
   {"id":"hand-monitor","name":"手牌监视","description":"局内实时查看合作局队友手牌，支持角色头像旁轻叠展开或独立悬浮窗自由停靠","types":["HandCardDisplayManager","HandCardDock"]},
-  {"id":"hand-organizer","name":"手牌整理","description":"原生表现层手牌筛选（全部/效果/战斗/可出）、6 维防误合同牌合并与数量角标（×N）、视觉分类/费用排序及双皮肤可折叠拖动悬浮栏（灵感致谢原作者 一路走来 / Glyceryl6）","types":["HandCardOrganizerRuntime"]},
+  {"id":"hand-organizer","name":"手牌整理","description":"在手牌上方显示手牌张数，以及攻、守、效各有几张，点击其中一类可以只看这一类；支持合并相同的牌、按类型排列，面板有书签、横条、浮标三种样式可选。只改变显示，不改变手牌的实际顺序（灵感致谢原作者 一路走来 / Glyceryl6）","types":["HandCardOrganizerRuntime"]},
   {"id":"action-assist","name":"行动辅助","description":"全面行动寻路辅助：移动顶部目的地导航条与一键多岔口自动直达、镜头选点预览、遥控骰子/命运指引手牌悬浮与选点分色落点预览、原生移速加成 Buff 徽章、隐藏升星提示，以及自动跳过商店（O）与自动放过怪物（K）","types":["ActionAssistRuntime"]},
   {"id":"landing-threat-count","name":"落点受击预警","description":"玩家投骰寻路或使用遥控骰子预览落点时，直接在每个最终寻路落点格上实时标注有多少只怪物能打到你（反事实落点模拟 + 4.3 万场实测分叉规则，区分必追与随机可能并支持悬停展开怪物明细）","types":["LandingThreatRuntime"]},
   {"id":"friend-watch","name":"好友一键观战","description":"好友列表与房间列表按需点击「观战」直进已开局房间（零后台串房探测），内置 5 层防卡死引擎、全量战斗/筹码/事件串房隔离与 RPC 异常护盾、自动跟随被点好友视角、房号/观战码直达与顶部安全退出条，PC 与安卓 PE 通用","types":["WatchAssistantRuntime"]},

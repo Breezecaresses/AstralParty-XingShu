@@ -12,33 +12,33 @@ namespace XingShuRuntime.UI
     /// </summary>
     internal sealed class XingShuHandOrganizerView
     {
+        // Every row says on the left what it is about. The rest of it starts here.
+        private const float Edge = 20f, Column = 128f;
+        private const float StyleWidth = 200f, StyleHeight = 76f, StyleGap = 12f, StylesWidth = 3f * StyleWidth + 2f * StyleGap;
+        private const float RowHeight = 40f, NoteHeight = 22f, ValueWidth = 72f;
+
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
 
         private Text _statusText;
+        private Text _moreNote;
+        private Text _dragNote;
         private Toggle _enabledToggle;
-        private Toggle _defaultMergeToggle;
-        private Toggle _showToolbarToggle;
-        private Toggle _playableFallbackToggle;
-        private Toggle _collapsedToggle;
+        private Toggle _mergeToggle;
+        private Toggle _sortToggle;
+        private Toggle _showPanelToggle;
         private Toggle _lockedToggle;
-        private Toggle _badgeShowBgToggle;
 
-        private readonly Button[] _sortPresetButtons = new Button[3];
-        private readonly Button[] _liveFilterButtons = new Button[4];
-        private Button _liveMergeButton;
-        private Text _liveMergeButtonText;
+        // In the order of HandPanelStyle.
+        private static readonly string[] StyleNames = { "书签", "横条", "浮标" };
+        private readonly Button[] _styleButtons = new Button[StyleNames.Length];
 
-        private readonly Button[] _badgePlacementButtons = new Button[3];
-        private readonly Button[] _badgeColorButtons = new Button[4];
-
-        private Slider _badgeScaleSlider;
-        private Text _badgeScaleText;
-        private Slider _toolbarScaleSlider;
-        private Text _toolbarScaleText;
-        private Slider _offsetXSlider;
-        private Text _offsetXText;
-        private Slider _offsetYSlider;
-        private Text _offsetYText;
+        private Slider _sizeSlider;
+        private Text _sizeText;
+        private Slider _sideSlider;
+        private Text _sideText;
+        private Slider _liftSlider;
+        private Text _liftText;
 
         private bool _suppressCallbacks;
 
@@ -47,6 +47,7 @@ namespace XingShuRuntime.UI
         internal XingShuHandOrganizerView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_HandOrganizer", parent.gameObject);
+            _peek = _root.AddComponent<XingShuHandPanelPeek>();
             BuildUI();
             UpdateSync();
         }
@@ -56,248 +57,232 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.CreatePageScroll(_root, "HandOrganizerScrollView", out GameObject content);
 
             BuildHeaderCard(content);
-            BuildBehaviorCard(content);
-            BuildBadgeCard(content);
-            BuildToolbarLayoutCard(content);
+            BuildPanelCard(content);
+            BuildCardsCard(content);
+            BuildUsageCard(content);
         }
 
         private void BuildHeaderCard(GameObject content)
         {
-            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "HandOrgHeaderCard", 88f, featureHeader: true);
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "HandOrgHeaderCard", 104f, featureHeader: true);
 
-            Text title = XingShuUIFactory.CreateText(card, "Title", "手牌整理与合并", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text title = XingShuUIFactory.CreateText(card, "Title", "手牌整理", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(22f, -14f), new Vector2(360f, 28f));
 
             _statusText = XingShuUIFactory.CreateText(card, "LiveStatus", HandCardOrganizerRuntime.GetLiveStatusSummary(), 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceStretchTop(_statusText.rectTransform, 46f, 24f, 44f);
 
             _enabledToggle = XingShuUIFactory.CreateToggle(card, "EnableHandOrganizer", "启用整理", HandCardOrganizerRuntime.IsEnabled,
-                val =>
-                {
-                    if (_suppressCallbacks) return;
-                    HandCardOrganizerRuntime.SetEnabled(val);
-                    UpdateSync();
-                });
+                Change<bool>(HandCardOrganizerRuntime.SetEnabled));
             XingShuViewCardHelper.PlaceTopRight(_enabledToggle.GetComponent<RectTransform>(), new Vector2(-18f, -14f), new Vector2(138f, 32f));
-        }
-
-        private void BuildBehaviorCard(GameObject content)
-        {
-            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "HandOrgBehaviorCard", 292f);
-
-            Text heading = XingShuUIFactory.CreateText(card, "Heading", "筛选、合并与视觉排序（纯表现层整理，绝不改动真实出牌与弃牌顺序）", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(heading.rectTransform, new Vector2(20f, -12f), new Vector2(560f, 26f));
-
-            _defaultMergeToggle = XingShuUIFactory.CreateToggle(card, "DefaultMergeToggle", "对局默认合并同牌", HandCardOrganizerRuntime.DefaultMerge,
-                val =>
-                {
-                    if (_suppressCallbacks) return;
-                    HandCardOrganizerRuntime.SetDefaultMerge(val);
-                    UpdateSync();
-                });
-            XingShuViewCardHelper.PlaceTopLeft(_defaultMergeToggle.GetComponent<RectTransform>(), new Vector2(20f, -46f), new Vector2(198f, 32f));
-
-            _showToolbarToggle = XingShuUIFactory.CreateToggle(card, "ShowToolbarToggle", "显示局内悬浮栏", HandCardOrganizerRuntime.ShowToolbar,
-                val =>
-                {
-                    if (_suppressCallbacks) return;
-                    HandCardOrganizerRuntime.SetShowToolbar(val);
-                    UpdateSync();
-                });
-            XingShuViewCardHelper.PlaceTopLeft(_showToolbarToggle.GetComponent<RectTransform>(), new Vector2(228f, -46f), new Vector2(186f, 32f));
-
-            _playableFallbackToggle = XingShuUIFactory.CreateToggle(card, "PlayableFallbackToggle", "0张可出时自动全显", HandCardOrganizerRuntime.PlayableAutoFallback,
-                val =>
-                {
-                    if (_suppressCallbacks) return;
-                    HandCardOrganizerRuntime.SetPlayableAutoFallback(val);
-                    UpdateSync();
-                });
-            XingShuViewCardHelper.PlaceTopLeft(_playableFallbackToggle.GetComponent<RectTransform>(), new Vector2(424f, -46f), new Vector2(206f, 32f));
-
-            _collapsedToggle = XingShuUIFactory.CreateToggle(card, "CollapsedToggle", "工具栏收起为迷你胶囊", HandCardOrganizerRuntime.ToolbarCollapsed,
-                val =>
-                {
-                    if (_suppressCallbacks) return;
-                    HandCardOrganizerRuntime.SetToolbarCollapsed(val);
-                    UpdateSync();
-                });
-            XingShuViewCardHelper.PlaceTopLeft(_collapsedToggle.GetComponent<RectTransform>(), new Vector2(20f, -86f), new Vector2(236f, 32f));
-
-            _lockedToggle = XingShuUIFactory.CreateToggle(card, "LockedToggle", "锁定工具栏位置（禁止拖动）", HandCardOrganizerRuntime.ToolbarLocked,
-                val =>
-                {
-                    if (_suppressCallbacks) return;
-                    HandCardOrganizerRuntime.SetToolbarLocked(val);
-                    UpdateSync();
-                });
-            XingShuViewCardHelper.PlaceTopLeft(_lockedToggle.GetComponent<RectTransform>(), new Vector2(272f, -86f), new Vector2(260f, 32f));
-
-            Text sortLbl = XingShuUIFactory.CreateText(card, "SortPresetLabel", "默认视觉排序", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(sortLbl.rectTransform, new Vector2(20f, -132f), new Vector2(120f, 30f));
-
-            string[] sortLabels = { "原序（不重排）", "按类型归类", "按费用升序" };
-            float sx = 148f;
-            for (int i = 0; i < 3; i++)
-            {
-                HandCardSortMode captured = (HandCardSortMode)i;
-                Button btn = XingShuViewCardHelper.CreateActionButton(card, "SortPreset_" + i, sortLabels[i], () =>
-                {
-                    HandCardOrganizerRuntime.SetDefaultSort(captured);
-                    UpdateSync();
-                }, 130f, 32f, 13);
-                XingShuViewCardHelper.PlaceTopLeft(btn.GetComponent<RectTransform>(), new Vector2(sx, -132f), new Vector2(130f, 32f));
-                _sortPresetButtons[i] = btn;
-                sx += 140f;
-            }
-
-            Text liveLbl = XingShuUIFactory.CreateText(card, "LiveControlLabel", "对局实时切换", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(liveLbl.rectTransform, new Vector2(20f, -184f), new Vector2(120f, 30f));
-
-            string[] filterLabels = { "全部", "效果", "战斗", "可出" };
-            float fx = 148f;
-            for (int i = 0; i < 4; i++)
-            {
-                HandCardFilterMode captured = (HandCardFilterMode)i;
-                Button btn = XingShuViewCardHelper.CreateActionButton(card, "LiveFilter_" + i, filterLabels[i], () =>
-                {
-                    HandCardOrganizerRuntime.SetLiveFilter(captured);
-                    UpdateSync();
-                }, 76f, 32f, 13);
-                XingShuViewCardHelper.PlaceTopLeft(btn.GetComponent<RectTransform>(), new Vector2(fx, -184f), new Vector2(76f, 32f));
-                _liveFilterButtons[i] = btn;
-                fx += 84f;
-            }
-
-            _liveMergeButton = XingShuViewCardHelper.CreateActionButton(card, "LiveMergeToggleBtn", "切换合并", () =>
-            {
-                HandCardOrganizerRuntime.ToggleLiveMerge();
-                UpdateSync();
-            }, 106f, 32f, 13);
-            XingShuViewCardHelper.PlaceTopLeft(_liveMergeButton.GetComponent<RectTransform>(), new Vector2(fx + 6f, -184f), new Vector2(106f, 32f));
-            _liveMergeButtonText = _liveMergeButton.GetComponentInChildren<Text>();
-
-            Text safetyHint = XingShuUIFactory.CreateText(card, "SafetyHint",
-                "说明：游戏内战斗牌自左向右消耗、新牌从右侧进手牌；本模块绝不修改底层顺序，同类诅咒牌（如灰烬之羽）自动合并并优先展示净化进度最高的一张，临时/变费/不可出牌互不误合，战斗与弃牌窗自动安全让位。",
-                12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
-            XingShuViewCardHelper.PlaceStretchTop(safetyHint.rectTransform, 224f, 34f, 40f);
-
-            Text creditHint = XingShuUIFactory.CreateText(card, "CreditHint",
-                "灵感来源与致谢：原作者 一路走来 (Glyceryl6) · github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git",
-                11, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceStretchTop(creditHint.rectTransform, 260f, 22f, 40f);
-        }
-
-        private void BuildBadgeCard(GameObject content)
-        {
-            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "HandOrgBadgeCard", 230f);
-
-            Text heading = XingShuUIFactory.CreateText(card, "Heading", "堆叠数量角标（×N）外观", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(heading.rectTransform, new Vector2(20f, -12f), new Vector2(360f, 26f));
-
-            _badgeShowBgToggle = XingShuUIFactory.CreateToggle(card, "BadgeShowBgToggle", "显示胶囊底衬", HandCardOrganizerRuntime.BadgeShowBg,
-                val =>
-                {
-                    if (_suppressCallbacks) return;
-                    HandCardOrganizerRuntime.SetBadgeShowBg(val);
-                    UpdateSync();
-                });
-            XingShuViewCardHelper.PlaceTopRight(_badgeShowBgToggle.GetComponent<RectTransform>(), new Vector2(-18f, -12f), new Vector2(168f, 30f));
-
-            Text posLbl = XingShuUIFactory.CreateText(card, "BadgePosLabel", "角标位置", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(posLbl.rectTransform, new Vector2(20f, -52f), new Vector2(100f, 30f));
-
-            float px = 128f;
-            for (int i = 0; i < 3; i++)
-            {
-                HandBadgePlacement captured = (HandBadgePlacement)i;
-                Button btn = XingShuViewCardHelper.CreateActionButton(card, "BadgePos_" + i, HandCardOrganizerPolicy.GetBadgePlacementLabel(captured), () =>
-                {
-                    HandCardOrganizerRuntime.SetBadgePlacement(captured);
-                    UpdateSync();
-                }, 122f, 32f, 13);
-                XingShuViewCardHelper.PlaceTopLeft(btn.GetComponent<RectTransform>(), new Vector2(px, -52f), new Vector2(122f, 32f));
-                _badgePlacementButtons[i] = btn;
-                px += 132f;
-            }
-
-            Text colLbl = XingShuUIFactory.CreateText(card, "BadgeColLabel", "角标配色", 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(colLbl.rectTransform, new Vector2(20f, -100f), new Vector2(100f, 30f));
-
-            float cx = 128f;
-            for (int i = 0; i < 4; i++)
-            {
-                HandBadgeColorPreset captured = (HandBadgeColorPreset)i;
-                Button btn = XingShuViewCardHelper.CreateActionButton(card, "BadgeCol_" + i, HandCardOrganizerPolicy.GetBadgeColorLabel(captured), () =>
-                {
-                    HandCardOrganizerRuntime.SetBadgeColor(captured);
-                    UpdateSync();
-                }, 98f, 32f, 13);
-                XingShuViewCardHelper.PlaceTopLeft(btn.GetComponent<RectTransform>(), new Vector2(cx, -100f), new Vector2(98f, 32f));
-                _badgeColorButtons[i] = btn;
-                cx += 108f;
-            }
-
-            XingShuViewCardHelper.AddPercentSliderRow(card, "BadgeScale", "角标字号与胶囊缩放（75% - 150%）", 150f,
-                XingShuConfigKeys.HandOrganizerBadgeScaleMin, XingShuConfigKeys.HandOrganizerBadgeScaleMax,
-                HandCardOrganizerRuntime.BadgeScale,
-                v =>
-                {
-                    HandCardOrganizerRuntime.SetBadgeScale(v);
-                    UpdateSync();
-                },
-                () => _suppressCallbacks,
-                out _badgeScaleSlider, out _badgeScaleText);
-        }
-
-        private void BuildToolbarLayoutCard(GameObject content)
-        {
-            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "HandOrgLayoutCard", 244f);
-
-            Text heading = XingShuUIFactory.CreateText(card, "Heading",
-                "局内悬浮工具栏缩放与位置偏移（未锁定可拖动；快捷键 " + XingShuHotkeys.Display(XingShuShortcut.HandOrganizerToggle) + " 展开/收起，可在快捷键设置修改）",
-                14, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            XingShuViewCardHelper.PlaceTopLeft(heading.rectTransform, new Vector2(20f, -12f), new Vector2(560f, 26f));
 
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(card, "ResetHandOrgBtn", "恢复全部默认", () =>
             {
                 HandCardOrganizerRuntime.ResetDefaults();
                 UpdateSync();
             }, 116f, 30f, 12);
-            XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-18f, -12f), new Vector2(116f, 30f));
+            XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-18f, -66f), new Vector2(116f, 30f));
+        }
 
-            XingShuViewCardHelper.AddPercentSliderRow(card, "ToolbarScale", "工具栏整体缩放（75% - 145%）", 50f,
-                XingShuConfigKeys.HandOrganizerToolbarScaleMin, XingShuConfigKeys.HandOrganizerToolbarScaleMax,
-                HandCardOrganizerRuntime.ToolbarScale,
+        private void BuildPanelCard(GameObject content)
+        {
+            float row = 90f + StyleHeight + 14f;
+            GameObject card = AddCard(content, "HandOrgPanelCard", "手牌上方的面板", row + 3f * RowHeight + 8f);
+            Action shown = null, broughtHome = null, restyled = null, sized = null, moved = null, lifted = null;
+
+            _showPanelToggle = XingShuUIFactory.CreateToggle(card, "ShowToggle", "显示面板", HandCardOrganizerRuntime.ShowPanel,
+                Change<bool>(value =>
+                {
+                    HandCardOrganizerRuntime.SetShowPanel(value);
+                    shown?.Invoke();
+                }));
+            shown = _peek.After(_showPanelToggle);
+            XingShuViewCardHelper.PlaceTopLeft(_showPanelToggle.GetComponent<RectTransform>(), new Vector2(Edge, -46f), new Vector2(198f, 32f));
+
+            _lockedToggle = XingShuUIFactory.CreateToggle(card, "LockedToggle", "锁定面板位置", HandCardOrganizerRuntime.PanelLocked,
+                Change<bool>(HandCardOrganizerRuntime.SetPanelLocked));
+            XingShuViewCardHelper.PlaceTopLeft(_lockedToggle.GetComponent<RectTransform>(), new Vector2(228f, -46f), new Vector2(186f, 32f));
+
+            Button homeBtn = XingShuViewCardHelper.CreateActionButton(card, "PanelHomeBtn", "面板回到原位", () =>
+            {
+                HandCardOrganizerRuntime.SetPanelPlace(0f, 0f);
+                UpdateSync();
+                broughtHome?.Invoke();
+            }, 116f, 30f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(homeBtn.GetComponent<RectTransform>(), new Vector2(424f, -47f), new Vector2(116f, 30f));
+            broughtHome = _peek.After(homeBtn);
+
+            AddLabel(card, "StyleLabel", "样式", 90f, StyleHeight);
+            for (int i = 0; i < _styleButtons.Length; i++)
+            {
+                HandPanelStyle captured = (HandPanelStyle)i;
+                Button btn = XingShuViewCardHelper.CreateActionButton(card, "PanelStyle_" + i, StyleNames[i], () =>
+                {
+                    HandCardOrganizerRuntime.SetPanelStyle(captured);
+                    UpdateSync();
+                    restyled?.Invoke();
+                }, StyleWidth, StyleHeight, 15);
+                XingShuViewCardHelper.PlaceTopLeft(btn.GetComponent<RectTransform>(), new Vector2(Column + (StyleWidth + StyleGap) * i, -90f), new Vector2(StyleWidth, StyleHeight));
+                AddSketch(btn, captured);
+                _styleButtons[i] = btn;
+            }
+            restyled = _peek.After(_styleButtons);
+
+            XingShuViewCardHelper.AddPercentSliderRow(card, "Size", "大小", row,
+                XingShuConfigKeys.HandOrganizerPanelSizeMin, XingShuConfigKeys.HandOrganizerPanelSizeMax,
+                HandCardOrganizerRuntime.PanelSize,
                 v =>
                 {
-                    HandCardOrganizerRuntime.SetToolbarScale(v);
+                    HandCardOrganizerRuntime.SetPanelSize(v);
                     UpdateSync();
+                    sized?.Invoke();
                 },
                 () => _suppressCallbacks,
-                out _toolbarScaleSlider, out _toolbarScaleText);
+                out _sizeSlider, out _sizeText);
+            sized = PlaceSlider(_sizeSlider, _sizeText, row);
 
-            XingShuViewCardHelper.AddSliderRow(card, "ToolbarOffX", "水平位置偏移 X（-480 ~ +480 px）", 110f,
-                XingShuConfigKeys.HandOrganizerToolbarOffsetXMin, XingShuConfigKeys.HandOrganizerToolbarOffsetXMax,
-                HandCardOrganizerRuntime.ToolbarOffsetX, $"{Mathf.RoundToInt(HandCardOrganizerRuntime.ToolbarOffsetX)} px",
+            XingShuViewCardHelper.AddSliderRow(card, "Side", "左右移动", row + RowHeight,
+                -XingShuConfigKeys.HandOrganizerPanelSideMax, XingShuConfigKeys.HandOrganizerPanelSideMax,
+                HandCardOrganizerRuntime.PanelSide, string.Empty,
                 v =>
                 {
-                    HandCardOrganizerRuntime.SetToolbarOffset(Mathf.Round(v), HandCardOrganizerRuntime.ToolbarOffsetY);
+                    HandCardOrganizerRuntime.SetPanelPlace(v, HandCardOrganizerRuntime.PanelLift);
                     UpdateSync();
+                    moved?.Invoke();
                 },
                 () => _suppressCallbacks,
-                out _offsetXSlider, out _offsetXText);
+                out _sideSlider, out _sideText);
+            moved = PlaceSlider(_sideSlider, _sideText, row + RowHeight);
 
-            XingShuViewCardHelper.AddSliderRow(card, "ToolbarOffY", "垂直位置偏移 Y（-260 ~ +220 px）", 170f,
-                XingShuConfigKeys.HandOrganizerToolbarOffsetYMin, XingShuConfigKeys.HandOrganizerToolbarOffsetYMax,
-                HandCardOrganizerRuntime.ToolbarOffsetY, $"{Mathf.RoundToInt(HandCardOrganizerRuntime.ToolbarOffsetY)} px",
+            XingShuViewCardHelper.AddSliderRow(card, "Lift", "向上移动", row + 2f * RowHeight,
+                0f, XingShuConfigKeys.HandOrganizerPanelLiftMax,
+                HandCardOrganizerRuntime.PanelLift, string.Empty,
                 v =>
                 {
-                    HandCardOrganizerRuntime.SetToolbarOffset(HandCardOrganizerRuntime.ToolbarOffsetX, Mathf.Round(v));
+                    HandCardOrganizerRuntime.SetPanelPlace(HandCardOrganizerRuntime.PanelSide, v);
                     UpdateSync();
+                    lifted?.Invoke();
                 },
                 () => _suppressCallbacks,
-                out _offsetYSlider, out _offsetYText);
+                out _liftSlider, out _liftText);
+            lifted = PlaceSlider(_liftSlider, _liftText, row + 2f * RowHeight);
+        }
+
+        private void BuildCardsCard(GameObject content)
+        {
+            GameObject card = AddCard(content, "HandOrgBehaviorCard", "手牌的摆放", 180f);
+
+            _mergeToggle = XingShuUIFactory.CreateToggle(card, "MergeToggle", "合并相同的牌", HandCardOrganizerRuntime.Merge,
+                Change<bool>(HandCardOrganizerRuntime.SetMerge));
+            XingShuViewCardHelper.PlaceTopLeft(_mergeToggle.GetComponent<RectTransform>(), new Vector2(Edge, -46f), new Vector2(198f, 32f));
+            AddNote(card, "MergeNote", "相同的牌叠成一摞，并标出张数。费用不同的牌不会合并，临时牌不与普通牌合并。", 228f, 46f, 32f);
+
+            _sortToggle = XingShuUIFactory.CreateToggle(card, "SortToggle", "按类型排列", HandCardOrganizerRuntime.Sort == HandCardSortMode.Category,
+                Change<bool>(val => HandCardOrganizerRuntime.SetSort(val ? HandCardSortMode.Category : HandCardSortMode.Original)));
+            XingShuViewCardHelper.PlaceTopLeft(_sortToggle.GetComponent<RectTransform>(), new Vector2(Edge, -84f), new Vector2(198f, 32f));
+            AddNote(card, "SortNote", "从左到右依次为攻击、防御、效果，同类中费用低的在前。反制、建筑、诅咒等不能在战斗中使用的牌归入效果。", 228f, 84f, 32f);
+
+            AddNote(card, "SameNote", "这两项与面板上的是同一设置，只影响显示，不改变手牌的实际顺序。", Edge, 124f, NoteHeight);
+            Text credit = AddNote(card, "CreditNote",
+                "灵感来源与致谢：原作者 一路走来 (Glyceryl6) · github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git", Edge, 146f, NoteHeight);
+            credit.color = XingShuUITheme.MutedText;
+        }
+
+        private void BuildUsageCard(GameObject content)
+        {
+            GameObject card = AddCard(content, "HandOrgUsageCard", "面板的用法", 44f + 3f * NoteHeight + 12f);
+
+            AddLabel(card, "KindLabel", "点击攻、守、效", 44f, NoteHeight);
+            AddNote(card, "KindNote", "只显示这一类手牌，再次点击恢复全部。若新摸的牌或轮到自己时可出的牌被隐藏，或这一类用完，会自动恢复全部。", Column, 44f, NoteHeight);
+            AddLabel(card, "MoreLabel", "点击三个点", 44f + NoteHeight, NoteHeight);
+            _moreNote = AddNote(card, "MoreNote", GetMoreNote(), Column, 44f + NoteHeight, NoteHeight);
+            AddLabel(card, "CountLabel", "按住张数", 44f + 2f * NoteHeight, NoteHeight);
+            _dragNote = AddNote(card, "CountNote", GetDragNote(), Column, 44f + 2f * NoteHeight, NoteHeight);
+        }
+
+        private static string GetDragNote() => HandCardOrganizerRuntime.PanelLocked
+            ? "面板位置已锁定，关闭“锁定面板位置”后可以拖动。"
+            : "可以拖动面板，放到原位附近会自动对齐。";
+
+        private static string GetMoreNote()
+        {
+            const string opens = "展开第二排，可以合并、排列手牌或打开本页，";
+            if (XingShuMobileUIHelper.IsMobile) return opens + "数秒内没有操作会自动收起。";
+            bool hasKey = XingShuHotkeys.Get(XingShuShortcut.HandOrganizerToggle).Key != KeyCode.None;
+            return opens + "鼠标移开后自动收起。"
+                + (hasKey ? "快捷键：" + XingShuHotkeys.Display(XingShuShortcut.HandOrganizerToggle) + "，可在“快捷键”页修改。" : "");
+        }
+
+        private static GameObject AddCard(GameObject content, string name, string title, float height)
+        {
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, name, height);
+            Text heading = XingShuUIFactory.CreateText(card, "Heading", title, 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(heading.rectTransform, new Vector2(Edge, -12f), new Vector2(360f, 26f));
+            return card;
+        }
+
+        private static void AddLabel(GameObject card, string name, string text, float top, float height)
+        {
+            Text label = XingShuUIFactory.CreateText(card, name, text, 13, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(label.rectTransform, new Vector2(Edge, -top), new Vector2(Column - Edge - 4f, height));
+        }
+
+        // One line, up to the right end of the card. The glass skin goes by the names: a "Hint" turns green, a "Panel" gets a frame.
+        private static Text AddNote(GameObject card, string name, string text, float left, float top, float height)
+        {
+            Text note = XingShuUIFactory.CreateText(card, name, text, 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            RectTransform rt = note.rectTransform;
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(left, -top);
+            rt.sizeDelta = new Vector2(-left - Edge, height);
+            return note;
+        }
+
+        // The name moves to the right of the drawing. On a phone the page puts it into the middle again.
+        private static void AddSketch(Button btn, HandPanelStyle style)
+        {
+            const float space = 14f, height = 60f, width = height * XingShuHandPanelSketch.Width / XingShuHandPanelSketch.Height;
+            RectTransform rt = XingShuHandPanelSketch.Create(btn.gameObject, style).rectTransform;
+            rt.anchorMin = new Vector2(0f, 0f);
+            rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 0.5f);
+            rt.anchoredPosition = new Vector2(space, 0f);
+            // The buttons of a phone are less high.
+            rt.sizeDelta = new Vector2(width, XingShuMobileUIHelper.IsMobile ? -4f : height - StyleHeight);
+
+            Text name = btn.GetComponentInChildren<Text>();
+            name.alignment = TextAnchor.MiddleLeft;
+            name.rectTransform.offsetMin = new Vector2(space + width + space, 0f);
+        }
+
+        // Name, slider and value in one row. On a phone the name and the value stand above the slider: they come first here.
+        // Gives what is to be done each time it has been moved.
+        private Action PlaceSlider(Slider slider, Text value, float top)
+        {
+            var pair = (RectTransform)value.transform.parent;
+            XingShuViewCardHelper.PlaceTopLeft(pair, new Vector2(Edge, -top), new Vector2(Column - Edge + StylesWidth + ValueWidth, RowHeight - 8f));
+            XingShuViewCardHelper.PlaceTopLeft(slider.GetComponent<RectTransform>(), new Vector2(Column, -top - 3f), new Vector2(StylesWidth, 26f));
+            Text name = pair.GetChild(0).GetComponent<Text>();
+            name.fontSize = 13;
+            name.fontStyle = FontStyle.Bold;
+            name.color = XingShuUITheme.SecondaryText;
+            // The largest letters of a phone need this much for "-420 px". Otherwise it takes two lines.
+            value.GetComponent<LayoutElement>().preferredWidth = 150f;
+            // Where nothing is filled the end of the bar would stick out to the left of the track.
+            slider.fillRect.parent.gameObject.AddComponent<RectMask2D>().padding = new Vector4(0f, -4f, -8f, -4f);
+            return _peek.After(slider, pair);
+        }
+
+        private Action<T> Change<T>(Action<T> set)
+        {
+            return value =>
+            {
+                if (_suppressCallbacks) return;
+                set(value);
+                UpdateSync();
+            };
         }
 
         internal void UpdateSync()
@@ -306,62 +291,41 @@ namespace XingShuRuntime.UI
             {
                 _statusText.text = HandCardOrganizerRuntime.GetLiveStatusSummary();
             }
+            if (_moreNote != null)
+            {
+                _moreNote.text = GetMoreNote();
+            }
+            if (_dragNote != null)
+            {
+                _dragNote.text = GetDragNote();
+            }
 
             _suppressCallbacks = true;
             try
             {
                 SyncToggle(_enabledToggle, HandCardOrganizerRuntime.IsEnabled);
-                SyncToggle(_defaultMergeToggle, HandCardOrganizerRuntime.DefaultMerge);
-                SyncToggle(_showToolbarToggle, HandCardOrganizerRuntime.ShowToolbar);
-                SyncToggle(_playableFallbackToggle, HandCardOrganizerRuntime.PlayableAutoFallback);
-                SyncToggle(_collapsedToggle, HandCardOrganizerRuntime.ToolbarCollapsed);
-                SyncToggle(_lockedToggle, HandCardOrganizerRuntime.ToolbarLocked);
-                SyncToggle(_badgeShowBgToggle, HandCardOrganizerRuntime.BadgeShowBg);
+                SyncToggle(_mergeToggle, HandCardOrganizerRuntime.Merge);
+                SyncToggle(_sortToggle, HandCardOrganizerRuntime.Sort == HandCardSortMode.Category);
+                SyncToggle(_showPanelToggle, HandCardOrganizerRuntime.ShowPanel);
+                SyncToggle(_lockedToggle, HandCardOrganizerRuntime.PanelLocked);
 
-                SyncSlider(_badgeScaleSlider, HandCardOrganizerRuntime.BadgeScale, 0.005f);
-                SyncSlider(_toolbarScaleSlider, HandCardOrganizerRuntime.ToolbarScale, 0.005f);
-                SyncSlider(_offsetXSlider, HandCardOrganizerRuntime.ToolbarOffsetX, 0.5f);
-                SyncSlider(_offsetYSlider, HandCardOrganizerRuntime.ToolbarOffsetY, 0.5f);
+                SyncSlider(_sizeSlider, HandCardOrganizerRuntime.PanelSize, 0.005f);
+                SyncSlider(_sideSlider, HandCardOrganizerRuntime.PanelSide, 0.5f);
+                SyncSlider(_liftSlider, HandCardOrganizerRuntime.PanelLift, 0.5f);
             }
             finally
             {
                 _suppressCallbacks = false;
             }
 
-            if (_badgeScaleText != null) _badgeScaleText.text = $"{Mathf.RoundToInt(HandCardOrganizerRuntime.BadgeScale * 100f)}%";
-            if (_toolbarScaleText != null) _toolbarScaleText.text = $"{Mathf.RoundToInt(HandCardOrganizerRuntime.ToolbarScale * 100f)}%";
-            if (_offsetXText != null) _offsetXText.text = $"{Mathf.RoundToInt(HandCardOrganizerRuntime.ToolbarOffsetX)} px";
-            if (_offsetYText != null) _offsetYText.text = $"{Mathf.RoundToInt(HandCardOrganizerRuntime.ToolbarOffsetY)} px";
+            if (_sizeText != null) _sizeText.text = $"{Mathf.RoundToInt(HandCardOrganizerRuntime.PanelSize * 100f)}%";
+            if (_sideText != null) _sideText.text = $"{Mathf.RoundToInt(HandCardOrganizerRuntime.PanelSide)} px";
+            if (_liftText != null) _liftText.text = $"{Mathf.RoundToInt(HandCardOrganizerRuntime.PanelLift)} px";
 
-            int activeSort = (int)HandCardOrganizerRuntime.DefaultSort;
-            for (int i = 0; i < _sortPresetButtons.Length; i++)
+            int style = (int)HandCardOrganizerRuntime.PanelStyle;
+            for (int i = 0; i < _styleButtons.Length; i++)
             {
-                StylePresetButton(_sortPresetButtons[i], i == activeSort);
-            }
-
-            int activeFilter = (int)HandCardOrganizerRuntime.ActiveFilter;
-            for (int i = 0; i < _liveFilterButtons.Length; i++)
-            {
-                StylePresetButton(_liveFilterButtons[i], i == activeFilter);
-            }
-
-            bool activeMerge = HandCardOrganizerRuntime.ActiveMerge;
-            if (_liveMergeButtonText != null)
-            {
-                _liveMergeButtonText.text = activeMerge ? "合并：已开" : "合并：已关";
-            }
-            StylePresetButton(_liveMergeButton, activeMerge);
-
-            int activePos = (int)HandCardOrganizerRuntime.BadgePlacement;
-            for (int i = 0; i < _badgePlacementButtons.Length; i++)
-            {
-                StylePresetButton(_badgePlacementButtons[i], i == activePos);
-            }
-
-            int activeColor = (int)HandCardOrganizerRuntime.BadgeColor;
-            for (int i = 0; i < _badgeColorButtons.Length; i++)
-            {
-                StylePresetButton(_badgeColorButtons[i], i == activeColor);
+                StylePresetButton(_styleButtons[i], i == style);
             }
         }
 
@@ -396,7 +360,11 @@ namespace XingShuRuntime.UI
                 }
                 else
                 {
-                    Sprite sp = XingShuUIAssetService.GetSprite(selected ? "button_selected.png" : "button_secondary.png");
+                    // The selected button of the game is a small pill. Drawn this large it loses its shape.
+                    // Asked for with a border, even the usual one, GetSprite gives out our own picture instead.
+                    Sprite sp = selected
+                        ? XingShuUIAssetService.GetSprite("button_selected.png", new Vector4(16f, 16f, 16f, 16f))
+                        : XingShuUIAssetService.GetSprite("button_secondary.png");
                     img.sprite = sp;
                     img.color = XingShuUIAssetService.IsFallbackSprite(sp)
                         ? (selected ? XingShuUITheme.PresetSelectedLime : XingShuUITheme.Card)
