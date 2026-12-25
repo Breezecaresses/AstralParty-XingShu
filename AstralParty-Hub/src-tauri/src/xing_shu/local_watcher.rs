@@ -85,7 +85,7 @@ fn target(sessions: &[RuntimeSession]) -> Result<(&RuntimeSession, i64, String),
             && s.live_player_id
                 .is_some_and(|id| id > 0 && Some(id) == s.expected_bound_player_id)
     });
-    let main = mains.next().ok_or("等待已验证的 Steam 主账号 Runtime")?;
+    let main = mains.next().ok_or("等待已验证的主账号游戏 Runtime")?;
     if mains.next().is_some() {
         return Err("主账号 Runtime 不唯一".into());
     }

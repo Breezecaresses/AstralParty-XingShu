@@ -41,11 +41,18 @@ export function useLocalRoles() {
         payload && typeof payload.spectatorAccountPlayerId === 'number' && payload.spectatorAccountPlayerId > 0
           ? payload.spectatorAccountPlayerId
           : null;
+      const boundAlt = gameAccountService.getBindingByRole('USER_SPECTATOR');
       const games: RunningGame[] = [];
       let pending = 0;
       for (const session of active) {
         const own = typeof session.playerId === 'number' && session.playerId > 0 ? session.playerId : null;
-        const playerId = own ?? (session.platformId === 'TAPTAP' ? spectatorPid : null);
+        // 账号优先认连接自己报上来的；仅当观战小号所在渠道（不再锁死 TapTap，支持全部 PC 渠道）或同连接发回观战快照时兜底。
+        const matchesSpectatorStream =
+          (payload?.connectionId && payload.connectionId === session.connectionId) ||
+          (boundAlt && session.platformId === boundAlt.platformId) ||
+          session.boundRole === 'USER_SPECTATOR' ||
+          session.platformId === 'TAPTAP';
+        const playerId = own ?? (matchesSpectatorStream ? spectatorPid : null);
         if (!playerId) {
           pending++;
           continue;

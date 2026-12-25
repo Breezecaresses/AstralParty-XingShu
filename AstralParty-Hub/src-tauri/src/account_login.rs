@@ -25,6 +25,10 @@ use cloud_session::clear_local_session;
 pub(crate) mod cloud_hand_sync;
 use cloud_hand_sync::CloudHandSync;
 
+#[path = "hosted_spectator.rs"]
+pub(crate) mod hosted_spectator;
+use hosted_spectator::HostedSpectatorState;
+
 const ORIGIN: &str = "https://124.221.176.134";
 const MAX_RESPONSE: usize = 512 * 1024;
 const QQ_SESSION_TTL: Duration = Duration::from_secs(540);
@@ -41,6 +45,7 @@ pub struct AccountLogin {
     pending: Mutex<Option<Pending>>,
     qq_sessions: Mutex<HashMap<String, ClaimedQqSession>>,
     hand_sync: SyncMutex<CloudHandSync>,
+    hosted_spectator: HostedSpectatorState,
 }
 
 struct Pending { attempt_id: String, request_id: String, verifier: String, started: Instant, remember_login: bool, polling: bool }

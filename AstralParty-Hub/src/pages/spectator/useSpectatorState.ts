@@ -13,18 +13,23 @@ import {
   type ManagedAccountInfo,
 } from '../../services/managedAccountProvider';
 import {
+  cloudManagedSpectatorAccountProvider,
+  requestCloudSpectatorWatch,
+} from '../../services/cloudManagedAccountProvider';
+import {
   gameAccountService,
   type CurrentRuntimeIdentity,
 } from '../../services/gameAccountService';
 import {
   runtimeSessionResolver,
 } from '../../services/runtimeSessionResolver';
-import { livePlayerId } from '../../services/runtimeTruth';
+import { liveMatchContext, livePlayerId } from '../../services/runtimeTruth';
 import { localManagedSpectatorAccountProvider } from '../../services/localManagedAccountProvider';
 import type {
   RuntimeSession,
   RuntimeResolutionResult,
 } from '../../types/runtimeSession';
+import { isTauriRuntime } from '../../shared/runtime';
 
 export {
   type SpectatorLifecycleState,
@@ -62,7 +67,7 @@ function initialManagedProvider(): IManagedSpectatorAccountProvider {
   try {
     if (localStorage.getItem('xingshu.spectator.managedHost') === 'local-validation') return localManagedSpectatorAccountProvider;
   } catch { /* Storage can be disabled. */ }
-  return defaultManagedSpectatorAccountProvider;
+  return isTauriRuntime() ? cloudManagedSpectatorAccountProvider : defaultManagedSpectatorAccountProvider;
 }
 
 export function useSpectatorState() {
@@ -74,6 +79,30 @@ export function useSpectatorState() {
   const [runtimeSessions, setRuntimeSessions] = useState<RuntimeSession[]>([]);
   const [spectatorLaunchError, setSpectatorLaunchError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [cloudManualCode, setCloudManualCode] = useState('');
+  const [cloudWatchState, setCloudWatchState] = useState<{
+    status: string;
+    message: string;
+    observerId: number | null;
+    observerNick: string | null;
+    observerPlatform: string | null;
+    observerIsOwnHosted: boolean;
+    watchCode: string;
+  }>({
+    status: 'idle',
+    message: '',
+    observerId: null,
+    observerNick: null,
+    observerPlatform: null,
+    observerIsOwnHosted: false,
+    watchCode: '',
+  });
+  const cloudManualCodeRef = useRef('');
+  cloudManualCodeRef.current = cloudManualCode;
+  const cloudSeqRef = useRef(0);
+  const cloudEpochRef = useRef(1);
+  const cloudLastRoomRef = useRef<number | null>(null);
+  const mainSessionRef = useRef<RuntimeSession | null>(null);
 
   // Auto-Follow Spectator State Machine context
   const [autoFollowContext, setAutoFollowContext] = useState<AutoFollowContext>(() =>
@@ -196,10 +225,15 @@ export function useSpectatorState() {
     if (accountMode === 'USER_OWNED') {
       autoFollowService.setExecutionMode('USER_OWNED');
       localManagedSpectatorAccountProvider.releaseCurrent().catch(console.warn);
+      cloudManagedSpectatorAccountProvider.releaseCurrent().catch(console.warn);
+      setCloudManualCode('');
     } else if (accountMode !== 'XINGSHU_MANAGED') {
       autoFollowService.setExecutionMode('PAUSED');
       localManagedSpectatorAccountProvider.releaseCurrent().catch(console.warn);
+      cloudManagedSpectatorAccountProvider.releaseCurrent().catch(console.warn);
+      setCloudManualCode('');
     } else if (managedProvider.executionMode === 'LOCAL_VALIDATION') {
+      cloudManagedSpectatorAccountProvider.releaseCurrent().catch(console.warn);
       autoFollowService.setExecutionMode('LOCAL_MANAGED', async target => {
         const info = await managedProvider.allocateSession(target.internalRoomId ?? target.roomId,
           target.watchCode || target.spectatorCode || undefined);
@@ -210,6 +244,9 @@ export function useSpectatorState() {
         }
         return info.requestId;
       });
+    } else if (managedProvider.executionMode === 'CLOUD_POOL') {
+      localManagedSpectatorAccountProvider.releaseCurrent().catch(console.warn);
+      autoFollowService.setExecutionMode('PAUSED');
     } else {
       // Remote allocation alone cannot impersonate a verified local Runtime/data stream.
       autoFollowService.setExecutionMode('PAUSED');
@@ -223,11 +260,25 @@ export function useSpectatorState() {
     autoFollowService.resetToIdle();
   }, [setManagedProvider, setAccountMode]);
 
-  const retryManagedFollow = useCallback(async () => {
-    if (accountModeRef.current === 'XINGSHU_MANAGED') await localManagedSpectatorAccountProvider.releaseCurrent();
-    await autoFollowService.retry();
-  }, []);
+  const useCloudManagedPool = useCallback(() => {
+    try { localStorage.removeItem('xingshu.spectator.managedHost'); } catch { /* optional */ }
+    localManagedSpectatorAccountProvider.releaseCurrent().catch(console.warn);
+    setManagedProvider(cloudManagedSpectatorAccountProvider);
+    setAccountMode('XINGSHU_MANAGED');
+  }, [setManagedProvider, setAccountMode]);
 
+  const startCloudWatchByCode = useCallback(async (rawCode: string) => {
+    const clean = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!clean) return;
+    cloudManualCodeRef.current = clean;
+    setCloudManualCode(clean);
+    setCloudWatchState((prev) => ({
+      ...prev,
+      status: 'connecting',
+      watchCode: clean,
+      message: `正在调度云端托管小号加入观战码 ${clean}…`,
+    }));
+  }, []);
 
   // Mutable refs for synchronous freshness and monotonicity checks
   const roomStateRef = useRef<SpectatorRoomState>(INITIAL_ROOM_STATE);
@@ -239,6 +290,31 @@ export function useSpectatorState() {
   const updateLifecycle = useCallback((newState: SpectatorLifecycleState) => {
     lifecycleRef.current = newState;
     setLifecycleState(newState);
+  }, []);
+
+  const stopCloudWatch = useCallback(async () => {
+    cloudManualCodeRef.current = '';
+    setCloudManualCode('');
+    cloudLastRoomRef.current = null;
+    cloudManagedSpectatorAccountProvider.noteActiveWatch({ roomId: null, observerId: null });
+    await cloudManagedSpectatorAccountProvider.releaseCurrent().catch(() => {});
+    roomStateRef.current = INITIAL_ROOM_STATE;
+    setRoomState(INITIAL_ROOM_STATE);
+    updateLifecycle('NOT_CONNECTED');
+    setCloudWatchState({
+      status: 'idle',
+      message: '',
+      observerId: null,
+      observerNick: null,
+      observerPlatform: null,
+      observerIsOwnHosted: false,
+      watchCode: '',
+    });
+  }, [updateLifecycle]);
+
+  const retryManagedFollow = useCallback(async () => {
+    if (accountModeRef.current === 'XINGSHU_MANAGED') await localManagedSpectatorAccountProvider.releaseCurrent();
+    await autoFollowService.retry();
   }, []);
 
   // Changing the source starts a fresh display; old hands cannot stand in for a new lease.
@@ -332,12 +408,16 @@ export function useSpectatorState() {
       ]);
 
       let spectator = spectatorSessionRef.current;
+      let resolvedMain = mainSessionRef.current;
       if (sessions !== null) {
         const activeSessions = sessions.filter((s: RuntimeSession) => s.status !== 'DISCONNECTED');
         setRuntimeSessions(activeSessions);
         runtimeSessionResolver.setBindings(gameAccountService.getBindings());
-        spectator = runtimeSessionResolver.resolve(activeSessions, null).spectatorSession;
+        const resolved = runtimeSessionResolver.resolve(activeSessions, null);
+        spectator = resolved.spectatorSession;
+        resolvedMain = resolved.mainSession?.session ?? null;
         spectatorSessionRef.current = spectator;
+        mainSessionRef.current = resolvedMain;
         autoFollowService.updateRuntimeSessions(activeSessions);
       }
 
@@ -348,8 +428,8 @@ export function useSpectatorState() {
       if (mInfo && managedProviderRef.current === provider) {
         managedInfoRef.current = mInfo;
         setManagedAccountInfo(mInfo);
-        if (accountModeRef.current === 'XINGSHU_MANAGED' && mInfo.status !== 'IN_USE'
-            && roomStateRef.current.roomId !== null) {
+        if (accountModeRef.current === 'XINGSHU_MANAGED' && provider.executionMode !== 'CLOUD_POOL'
+            && mInfo.status !== 'IN_USE' && roomStateRef.current.roomId !== null) {
           roomStateRef.current = INITIAL_ROOM_STATE;
           setRoomState(INITIAL_ROOM_STATE);
           updateLifecycle('CONNECTED_NOT_SPECTATING');
@@ -357,6 +437,130 @@ export function useSpectatorState() {
       }
 
       setBridgeStatus(bStatus);
+
+      // Cloud-Hosted Spectator Pool polling path (real live hands from XingShu-Server observer pool)
+      if (accountModeRef.current === 'XINGSHU_MANAGED' && provider.executionMode === 'CLOUD_POOL' && isTauriRuntime()) {
+        const mainCtx = liveMatchContext(resolvedMain);
+        const mainPid = livePlayerId(resolvedMain) ?? gameAccountService.getBindingByRole('MAIN')?.playerId ?? null;
+        const mainInMatch = mainCtx?.matchState === 'MAIN_IN_MATCH';
+        const autoWatchCode = mainInMatch && typeof mainCtx?.spectatorCode === 'string' ? mainCtx.spectatorCode.trim().toUpperCase() : '';
+        const autoRoomId = mainInMatch && typeof mainCtx?.internalRoomId === 'number' && mainCtx.internalRoomId > 0 ? String(mainCtx.internalRoomId) : '';
+        const targetCode = cloudManualCodeRef.current || autoWatchCode;
+        const shouldPollCloud = Boolean(targetCode || (mainInMatch && mainPid));
+        if (shouldPollCloud) {
+          try {
+            const watchRes = await requestCloudSpectatorWatch({
+              watchCode: targetCode || undefined,
+              playerId: !targetCode && mainPid ? String(mainPid) : undefined,
+              roomId: !targetCode && autoRoomId ? autoRoomId : undefined,
+              ownerMainUid: mainPid ? String(mainPid) : undefined,
+            });
+            const obsIdNum = watchRes.observerId && /^\d+$/.test(watchRes.observerId) ? Number(watchRes.observerId) : null;
+            if (watchRes.status === 'ready' && watchRes.roomId && /^\d+$/.test(watchRes.roomId) && Array.isArray(watchRes.players) && watchRes.players.length > 0) {
+              const roomNum = Number(watchRes.roomId);
+              if (cloudLastRoomRef.current !== roomNum) {
+                cloudEpochRef.current += 1;
+                cloudSeqRef.current = 0;
+                cloudLastRoomRef.current = roomNum;
+              }
+              cloudSeqRef.current += 1;
+              const roomPlayers: SpectatorHandPayload['roomPlayers'] = {};
+              for (const p of watchRes.players) {
+                const pidNum = Number(p.playerId);
+                if (!Number.isSafeInteger(pidNum) || pidNum <= 0) continue;
+                const cardIds = Array.isArray(p.cardIds) ? p.cardIds.filter((c) => typeof c === 'number' && c > 0) : [];
+                roomPlayers[String(pidNum)] = {
+                  playerId: pidNum,
+                  handSize: cardIds.length,
+                  cardIds,
+                  cards: [],
+                };
+              }
+              const subjectPid = mainPid && roomPlayers[String(mainPid)] ? mainPid : Number(watchRes.players[0].playerId) || 0;
+              const synthPayload: SpectatorHandPayload = {
+                schemaVersion: '1.1.0',
+                roomId: roomNum,
+                spectatorSessionEpoch: cloudEpochRef.current,
+                spectatorAccountPlayerId: obsIdNum ?? 0,
+                sequenceNumber: cloudSeqRef.current,
+                snapshotTimestamp: watchRes.observedAt || new Date().toISOString(),
+                playerId: subjectPid,
+                cardIds: roomPlayers[String(subjectPid)]?.cardIds ?? [],
+                cards: [],
+                handSize: roomPlayers[String(subjectPid)]?.handSize ?? 0,
+                drawCountTotal: roomPlayers[String(subjectPid)]?.handSize ?? 0,
+                playCountTotal: 0,
+                roomPlayers,
+                platformId: 'CLOUD_OFFICIAL',
+              };
+              const transition = processSpectatorTransition(roomStateRef.current, synthPayload, Date.now());
+              if (transition.accepted) {
+                lastEventTimeRef.current = Date.now();
+                roomStateRef.current = transition.nextState;
+                setRoomState(transition.nextState);
+                updateLifecycle('STREAMING');
+              }
+              cloudManagedSpectatorAccountProvider.noteActiveWatch({
+                roomId: roomNum,
+                observerId: obsIdNum,
+                observerNick: watchRes.observerNick || null,
+                observerPlatform: watchRes.observerPlatform || null,
+                observerIsOwnHosted: Boolean(watchRes.observerIsOwnHosted),
+              });
+              setCloudWatchState({
+                status: 'ready',
+                message: watchRes.observerIsOwnHosted
+                  ? '已优先调用你的专属云端托管小号，实时同步四家手牌。'
+                  : '星枢云端托管小号观战中，实时同步四家手牌。',
+                observerId: obsIdNum,
+                observerNick: watchRes.observerNick || null,
+                observerPlatform: watchRes.observerPlatform || null,
+                observerIsOwnHosted: Boolean(watchRes.observerIsOwnHosted),
+                watchCode: watchRes.watchCode || targetCode,
+              });
+            } else {
+              if (watchRes.status === 'ended' || watchRes.status === 'idle') {
+                if (!cloudManualCodeRef.current) {
+                  cloudLastRoomRef.current = null;
+                  cloudManagedSpectatorAccountProvider.noteActiveWatch({ roomId: null, observerId: null });
+                }
+              }
+              setCloudWatchState({
+                status: watchRes.status || 'connecting',
+                message: watchRes.message || '正在连接星枢云端托管观战账号…',
+                observerId: obsIdNum,
+                observerNick: watchRes.observerNick || null,
+                observerPlatform: watchRes.observerPlatform || null,
+                observerIsOwnHosted: Boolean(watchRes.observerIsOwnHosted),
+                watchCode: targetCode,
+              });
+            }
+          } catch (cloudErr) {
+            setCloudWatchState((prev) => ({
+              ...prev,
+              status: 'error',
+              message: cloudErr instanceof Error ? cloudErr.message : '云端托管观战连接失败，请稍后重试。',
+              watchCode: targetCode,
+            }));
+          }
+        } else if (cloudLastRoomRef.current !== null) {
+          cloudLastRoomRef.current = null;
+          cloudManagedSpectatorAccountProvider.noteActiveWatch({ roomId: null, observerId: null });
+          await requestCloudSpectatorWatch({ release: true }).catch(() => {});
+          roomStateRef.current = INITIAL_ROOM_STATE;
+          setRoomState(INITIAL_ROOM_STATE);
+          updateLifecycle('NOT_CONNECTED');
+          setCloudWatchState({
+            status: 'idle',
+            message: '',
+            observerId: null,
+            observerNick: null,
+            observerPlatform: null,
+            observerIsOwnHosted: false,
+            watchCode: '',
+          });
+        }
+      }
 
       const isConnected = !!spectator && livePlayerId(spectator) !== null;
       const isGameRunning = !!spectator?.processId;
@@ -545,7 +749,12 @@ export function useSpectatorState() {
   const resolutionResult: RuntimeResolutionResult = runtimeSessionResolver.resolve(runtimeSessions, accountMode);
   const effectiveMainSession = resolutionResult.mainSession;
   const effectiveSpectatorSession = resolutionResult.spectatorSession;
-  const isConnected = !!effectiveSpectatorSession && livePlayerId(effectiveSpectatorSession) !== null;
+  const cloudPoolLive =
+    accountMode === 'XINGSHU_MANAGED' &&
+    managedProvider.executionMode === 'CLOUD_POOL' &&
+    cloudWatchState.status === 'ready' &&
+    roomState.roomId !== null;
+  const isConnected = cloudPoolLive || (!!effectiveSpectatorSession && livePlayerId(effectiveSpectatorSession) !== null);
 
   const isGameRunning = !!effectiveSpectatorSession?.processId;
   const gamePid = effectiveSpectatorSession?.processId;
@@ -633,6 +842,11 @@ export function useSpectatorState() {
     userAccountInfo,
     managedAccountInfo,
     startLocalManagedValidation,
+    useCloudManagedPool,
+    cloudWatchState,
+    cloudManualCode,
+    startCloudWatchByCode,
+    stopCloudWatch,
     setManagedProvider,
     launchGame,
 

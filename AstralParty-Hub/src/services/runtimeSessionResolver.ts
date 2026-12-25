@@ -143,6 +143,10 @@ export class RuntimeSessionResolver {
           assignedRole = 'PENDING_ROLE';
         }
         matchedBinding = platformMatch;
+      } else if (session.expectedBoundPlayerId && session.boundRole === 'USER_SPECTATOR') {
+        assignedRole = 'PENDING_SPECTATOR';
+      } else if (session.expectedBoundPlayerId && session.boundRole === 'MAIN') {
+        assignedRole = 'PENDING_MAIN';
       } else if (session.expectedBoundPlayerId && session.platformId === 'STEAM_CN') {
         assignedRole = 'PENDING_MAIN';
       } else if (session.expectedBoundPlayerId && session.platformId === 'TAPTAP') {
@@ -199,27 +203,28 @@ export class RuntimeSessionResolver {
     // 1. Resolve all sessions individually
     const resolvedList: ResolvedRuntimeSession[] = sessions.map((s) => this.resolveSession(s));
 
-    // 2. Identify authoritative MAIN session
+    // 2. Identify authoritative MAIN session (supports all 5 PC channels)
     const mainBinding = this.bindings.find((b) => b.role === GameAccountRole.MAIN);
-    const mainSession = mainBinding || sessions.some((s) => s.platformId === 'STEAM_CN' && s.expectedBoundPlayerId)
-      ? (resolvedList.find((s) => s.role === 'MAIN' && s.status === 'CONNECTED') ||
-         resolvedList.find((s) => s.role === 'PENDING_MAIN' && s.status === 'CONNECTED') ||
-         null)
-      : null;
+    const mainSession =
+      mainBinding || sessions.some((s) => (s.boundRole === 'MAIN' || s.platformId === 'STEAM_CN') && s.expectedBoundPlayerId)
+        ? (resolvedList.find((s) => s.role === 'MAIN' && (!mainBinding || s.platformId === mainBinding.platformId) && s.status === 'CONNECTED') ||
+           resolvedList.find((s) => s.role === 'PENDING_MAIN' && (!mainBinding || s.platformId === mainBinding.platformId) && s.status === 'CONNECTED') ||
+           null)
+        : null;
 
-    // 3. Identify authoritative USER_SPECTATOR session
-    // Priority: Exact match on USER_SPECTATOR (TapTap) > Pending match on PENDING_SPECTATOR (TapTap)
-    // STRICT: Never pick Steam CN as the spectator session!
+    // 3. Identify authoritative USER_SPECTATOR session (supports ALL 5 PC channels, never locks to TapTap!)
+    // STRICT: Never pick the MAIN session as the spectator session!
     const spectatorBinding = this.bindings.find((b) => b.role === GameAccountRole.USER_SPECTATOR);
-    const spectatorSession = spectatorBinding || sessions.some((s) => s.platformId === 'TAPTAP' && s.expectedBoundPlayerId)
-      ? (resolvedList.find(
-          (s) => s.role === 'USER_SPECTATOR' && (!spectatorBinding || s.platformId === spectatorBinding.platformId) && s.status === 'CONNECTED'
-        ) ||
-        resolvedList.find(
-          (s) => s.role === 'PENDING_SPECTATOR' && (!spectatorBinding || s.platformId === spectatorBinding.platformId) && s.status === 'CONNECTED'
-        ) ||
-        null)
-      : null;
+    const spectatorSession =
+      spectatorBinding || sessions.some((s) => (s.boundRole === 'USER_SPECTATOR' || s.platformId === 'TAPTAP') && s.expectedBoundPlayerId)
+        ? (resolvedList.find(
+            (s) => s.role === 'USER_SPECTATOR' && (!spectatorBinding || s.platformId === spectatorBinding.platformId) && s.status === 'CONNECTED'
+          ) ||
+          resolvedList.find(
+            (s) => s.role === 'PENDING_SPECTATOR' && (!spectatorBinding || s.platformId === spectatorBinding.platformId) && s.status === 'CONNECTED'
+          ) ||
+          null)
+        : null;
 
     // 4. Spectator Execution Runtime Selection
     let selectedSpectatorSession: ResolvedRuntimeSession | null = null;

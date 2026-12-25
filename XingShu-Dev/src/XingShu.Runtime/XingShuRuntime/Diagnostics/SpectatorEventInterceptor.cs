@@ -634,6 +634,7 @@ namespace XingShu.SpectatorTelemetry
 
                             long seq = _sequenceGenerator.NextSequence(snapEpoch);
 
+                            var detectedPlatform = XingShu.Bridge.XingShuBridgeClient.DetectPlatform();
                             var payload = new SpectatorHandPayload(
                                 roomId: snapWatchRoomId,
                                 spectatorSessionEpoch: snapEpoch,
@@ -643,7 +644,8 @@ namespace XingShu.SpectatorTelemetry
                                 cardIds: currentHand,
                                 drawCountTotal: pDraws,
                                 playCountTotal: pPlays,
-                                roomPlayers: roomPlayersMap
+                                roomPlayers: roomPlayersMap,
+                                sourcePlatform: string.IsNullOrEmpty(detectedPlatform) || detectedPlatform == "UNKNOWN" ? "TAPTAP" : detectedPlatform
                             );
                             snapshotsToSend.Add(payload);
                             // Lane 1 Unified Store: feed authoritative initial sync snapshot
@@ -916,6 +918,7 @@ namespace XingShu.SpectatorTelemetry
 
                     long seq = _sequenceGenerator.NextSequence(snapEpoch);
 
+                    var detectedPlatform = XingShu.Bridge.XingShuBridgeClient.DetectPlatform();
                     cardChangeSnapshotToSend = new SpectatorHandPayload(
                         roomId: snapWatchRoomId,
                         spectatorSessionEpoch: snapEpoch,
@@ -925,7 +928,8 @@ namespace XingShu.SpectatorTelemetry
                         cardIds: subjectHandNow,
                         drawCountTotal: sDraws,
                         playCountTotal: sPlays,
-                        roomPlayers: roomPlayersMap
+                        roomPlayers: roomPlayersMap,
+                        sourcePlatform: string.IsNullOrEmpty(detectedPlatform) || detectedPlatform == "UNKNOWN" ? "TAPTAP" : detectedPlatform
                     );
 
                     // Lane 1 Unified Store: feed CardChange snapshot into store

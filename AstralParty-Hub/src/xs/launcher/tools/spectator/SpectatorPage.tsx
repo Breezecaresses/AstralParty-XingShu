@@ -13,6 +13,7 @@ import { pluginBlocks } from '../../pluginIssue';
 import { AccountChoice } from './AccountChoice';
 import { AltPathHint, FollowDetails, FollowFailed, FollowStatus, wasDropped } from './FollowStatus';
 import { Hands } from './Hands';
+import { HostedObserverPanel } from './HostedObserverPanel';
 import { SessionFacts } from './SessionFacts';
 import { handsText, platformText } from './words';
 import './spectator.css';
@@ -36,6 +37,11 @@ export function SpectatorPage() {
     userAccountInfo,
     managedAccountInfo,
     startLocalManagedValidation,
+    useCloudManagedPool,
+    cloudWatchState,
+    cloudManualCode,
+    startCloudWatchByCode,
+    stopCloudWatch,
     isRefreshing,
     manualRefresh,
     resolvedSessions,
@@ -58,19 +64,24 @@ export function SpectatorPage() {
   const [launchNote, setLaunchNote] = useState<string | null>(null);
   const [launchFailed, setLaunchFailed] = useState(false);
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
+  const [cloudCodeInput, setCloudCodeInput] = useState('');
 
   const altBinding = gameAccountService.getBindingByRole('USER_SPECTATOR');
   const altPlatformId = spectatorSession?.platformId ?? altBinding?.platformId ?? null;
   const altPlatform = platformText(altPlatformId, zh);
 
+  const cloudPoolMode = accountMode === 'XINGSHU_MANAGED' && managedAccountInfo.executionMode === 'CLOUD_POOL';
   const hasRoom = roomState.roomId !== null && Object.keys(roomState.roomPlayers || {}).length > 0;
   /** 小号断开后又连上、还没收到新手牌时，留着的仍是断开前的那一份，不能算正在看。 */
-  const live = isConnected && (autoFollowState === 'SPECTATING' || (lifecycleState !== 'DISCONNECTED' && lifecycleState !== 'CONNECTED_NOT_SPECTATING'));
+  const live = isConnected && (cloudPoolMode || autoFollowState === 'SPECTATING' || (lifecycleState !== 'DISCONNECTED' && lifecycleState !== 'CONNECTED_NOT_SPECTATING'));
   const spectating = live && (hasRoom || autoFollowState === 'SPECTATING');
   const mainInMatch = liveMatchContext(mainSession?.session)?.matchState === 'MAIN_IN_MATCH';
-  const watchCode = liveMatchContext(mainSession?.session)?.spectatorCode || '';
-  /** 选了托管、但没开本机验证：托管服务还没上线，这时什么都不会自动发生 */
-  const managedIdle = accountMode === 'XINGSHU_MANAGED' && managedAccountInfo.executionMode !== 'LOCAL_VALIDATION';
+  const watchCode = liveMatchContext(mainSession?.session)?.spectatorCode || cloudWatchState.watchCode || '';
+  /** 选了托管、但云端池暂不可用且未开本机验证 */
+  const managedIdle =
+    accountMode === 'XINGSHU_MANAGED' &&
+    managedAccountInfo.executionMode !== 'LOCAL_VALIDATION' &&
+    (!cloudPoolMode || managedAccountInfo.status === 'SERVICE_NOT_CONFIGURED');
   // 自动跟随要两边的游戏都连上星枢。还没连上的那一边玩的就是当前选的这处游戏、星枢插件又装不上时，会一直等不到。
   // 这个渠道已经有游戏连着的，说明插件在起作用，差的只是认出是哪个账号。
   const mainBinding = gameAccountService.getBindingByRole('MAIN');
@@ -142,16 +153,33 @@ export function SpectatorPage() {
   /** 小号的游戏正在启动，或者小号正在进房：等着就行，没有要点的 */
   const underWay = ['LAUNCHING_SPECTATOR_CLIENT', 'WAITING_SPECTATOR_RUNTIME', 'AUTO_JOINING', 'SPECTATING'].includes(autoFollowState);
   /** 眼下该做的是启动小号的游戏，或者先记录哪个是小号 */
-  const altActionFirst = !hasRoom && accountMode !== null && !managedIdle && !failed && !underWay && !cannotFollow && !spectatorSession;
+  const altActionFirst = !cloudPoolMode && !hasRoom && accountMode !== null && !managedIdle && !failed && !underWay && !cannotFollow && !spectatorSession;
 
   const headline = (() => {
     if (!desktop) return zh ? '观战要在电脑上的星枢里用。' : 'Spectating works in the desktop app.';
     if (reading) return zh ? '正在读取两个账号的状态…' : 'Reading the two accounts…';
+    if (cloudPoolMode) {
+      if (hasRoom) {
+        return zh
+          ? `云端托管正在看房间 #${roomState.roomId} 的四家手牌。`
+          : `Cloud spectator is watching all four hands in room #${roomState.roomId}.`;
+      }
+      if (cloudWatchState.status === 'connecting') {
+        return zh ? '正在调度星枢云端托管小号进入对局…' : 'Dispatching a XingShu cloud spectator alt…';
+      }
+      if (cloudWatchState.status === 'busy' || managedAccountInfo.status === 'NO_ACCOUNT_AVAILABLE') {
+        return zh ? '云端托管池当前繁忙，可稍候或加入托管自己的小号。' : 'Cloud pool is busy. Wait briefly or enroll your own alt.';
+      }
+      if (managedAccountInfo.ownerPriorityAvailable) {
+        return zh ? '专属云端托管小号已就位，主账号开局即优先观战。' : 'Your priority cloud alt is ready.';
+      }
+      return zh ? '星枢云端托管观战已就绪，无需双开小号。' : 'XingShu cloud-hosted spectator is ready.';
+    }
     if (hasRoom && !isConnected) return zh ? '小号断开了，下面是它最后看到的手牌。' : 'The alt disconnected. Below are the last hands it saw.';
     if (hasRoom && !live) return zh ? '小号重新连上了，下面仍是它断开前看到的手牌。' : 'The alt is back. Below are still the hands from before it disconnected.';
     if (hasRoom) return zh ? `正在看房间 #${roomState.roomId} 的四家手牌。` : `Watching all four hands in room #${roomState.roomId}.`;
     if (accountMode === null) return zh ? '先选择用来观战的账号。' : 'First choose which account will spectate.';
-    if (managedIdle) return zh ? '星枢托管的账号还没上线，先用自己的小号。' : 'Managed accounts are not live yet. Use your own alt for now.';
+    if (managedIdle) return zh ? '星枢云端托管池暂不可用，可先用自己的小号。' : 'Cloud pool is temporarily unavailable. Use your own alt for now.';
     if (stranger) return zh ? '小号的游戏登录的不是你记录的账号。' : 'The alt’s game is logged in to a different account.';
     if (failed && wasDropped(autoFollowContext)) return zh ? '小号断开了，这一局的观战已停止。' : 'The alt disconnected, so spectating this match stopped.';
     if (failed) return zh ? '小号未能进入你的对局。' : 'The alt could not join your match.';
@@ -222,6 +250,38 @@ export function SpectatorPage() {
             {zh ? '使用星枢托管的账号' : 'Use a managed account'}
           </button>
         </>
+      );
+    }
+    if (cloudPoolMode) {
+      return (
+        <form
+          className="xs-spec-cloud-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (cloudCodeInput.trim()) {
+              void startCloudWatchByCode(cloudCodeInput);
+            }
+          }}
+        >
+          <input
+            className="xs-input xs-spec-cloud-input"
+            value={cloudCodeInput}
+            onChange={(e) => setCloudCodeInput(e.target.value.toUpperCase())}
+            placeholder={zh ? '输入观战码立即云端看牌（主账号开局时也会自动跟随）' : 'Enter watch code (or start a match on main)'}
+            maxLength={16}
+          />
+          <button type="submit" className="xs-btn xs-btn--primary" disabled={!cloudCodeInput.trim()}>
+            {zh ? '云端托管观战' : 'Watch via cloud'}
+          </button>
+          {cloudManualCode && (
+            <button type="button" className="xs-btn xs-btn--quiet" onClick={() => void stopCloudWatch()}>
+              {zh ? '停止观战' : 'Stop'}
+            </button>
+          )}
+          <button type="button" className="xs-btn xs-btn--outline" onClick={() => setAccountMode('USER_OWNED')}>
+            {zh ? '改用自己的小号' : 'Use my own alt'}
+          </button>
+        </form>
       );
     }
     if (managedIdle) {
@@ -314,11 +374,19 @@ export function SpectatorPage() {
           <h1 className="xs-h-page">{headline}</h1>
           {!hasRoom && (
             <>
-              {explaining ? (
+              {cloudPoolMode ? (
+                <p className="xs-muted" role="status">
+                  {cloudWatchState.message ||
+                    managedAccountInfo.message ||
+                    (zh
+                      ? '无需双开客户端：主账号开局自动由星枢云端托管小号观战，也可以直接输入房间观战码立即看牌。'
+                      : 'No second client needed: cloud pool automatically follows your main or joins any watch code.')}
+                </p>
+              ) : explaining ? (
                 <p className="xs-muted">
                   {zh
-                    ? '用另一个账号（小号）观战你正在进行的对局，四家手牌会显示在这里。主账号照常游戏，无需退出。'
-                    : 'A second account (your alt) spectates the match you are playing, and all four hands show up here. Your main account keeps playing as usual.'}
+                    ? '用另一个账号（小号，支持全部 PC 渠道）或星枢云端托管账号观战你正在进行的对局，四家手牌会显示在这里。主账号照常游戏，无需退出。'
+                    : 'A second PC account (any PC platform) or a XingShu cloud-hosted alt spectates your match so all four hands show up here.'}
                 </p>
               ) : (
                 followLine
@@ -356,10 +424,25 @@ export function SpectatorPage() {
             </>
           )}
           {hasRoom && !failed && (
-            <p className="xs-muted" role="status">
-              <span className="xs-dot xs-spec-dot" data-on={live} aria-hidden="true" />
-              {handsText(lifecycleState, live, zh)}
-            </p>
+            <div className="xs-spec-live-bar">
+              <p className="xs-muted" role="status">
+                <span className="xs-dot xs-spec-dot" data-on={live} aria-hidden="true" />
+                {cloudPoolMode
+                  ? cloudWatchState.observerIsOwnHosted
+                    ? zh
+                      ? `专属托管小号（UID ${cloudWatchState.observerId ?? '—'}）优先服务中 · 实时更新`
+                      : `Your priority hosted alt (UID ${cloudWatchState.observerId ?? '—'}) · live`
+                    : zh
+                      ? `星枢云端托管小号（UID ${cloudWatchState.observerId ?? '—'}）观战中 · 实时更新`
+                      : `XingShu cloud alt (UID ${cloudWatchState.observerId ?? '—'}) · live`
+                  : handsText(lifecycleState, live, zh)}
+              </p>
+              {cloudPoolMode && (
+                <button type="button" className="xs-btn xs-btn--quiet xs-btn--sm" onClick={() => void stopCloudWatch()}>
+                  {zh ? '退出云端观战' : 'Stop cloud watch'}
+                </button>
+              )}
+            </div>
           )}
           {hasRoom && !live && followLine}
           {failed && (
@@ -413,7 +496,15 @@ export function SpectatorPage() {
                 userAccountInfo={userAccountInfo}
                 managedAccountInfo={managedAccountInfo}
                 onStartLocalValidation={startLocalManagedValidation}
-                onAllocateSession={startLocalManagedValidation}
+                onUseCloudPool={useCloudManagedPool}
+                onAllocateSession={
+                  cloudPoolMode
+                    ? () => {
+                        if (watchCode) void startCloudWatchByCode(watchCode);
+                        else void manualRefresh();
+                      }
+                    : startLocalManagedValidation
+                }
                 isZh={zh}
               />
             )}
@@ -421,13 +512,21 @@ export function SpectatorPage() {
               <span className="xs-row-main">
                 <span className="xs-row-title">{zh ? '哪个是主账号，哪个是小号' : 'Which account is which'}</span>
                 <span className="xs-row-note">
-                  {zh ? '在游戏账号页记录。两个账号需登录在不同渠道的游戏中，才能同时在线。' : 'Set on the Game accounts page. The two accounts have to be on different platforms to run at the same time.'}
+                  {zh
+                    ? '在游戏账号页记录。使用自己的小号时支持全部 PC 渠道（Steam 国服 / 国际服 / TapTap / B 站 / WeGame），两个账号分处不同渠道即可同时在线。'
+                    : 'Set on Game accounts. Your own alt can use any PC platform (Steam CN / Global / TapTap / Bilibili / WeGame) as long as main and alt use different channels.'}
                 </span>
               </span>
               <Mark name="go" />
             </Link>
           </div>
         </section>
+
+        <HostedObserverPanel
+          zh={zh}
+          mainPlayerId={livePlayerId(mainSession?.session) ?? mainBinding?.playerId ?? null}
+          onPoolChanged={() => void manualRefresh()}
+        />
 
         <FollowDetails state={autoFollowState} context={autoFollowContext} epoch={roomState.epoch} sequence={roomState.sequenceNumber} zh={zh} />
       </div>

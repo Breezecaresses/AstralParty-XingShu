@@ -704,6 +704,10 @@ impl BridgeServer {
         if let Some(ref handle) = *self.app_handle.lock().unwrap() {
             use crate::desktop_host::Emitter;
             let _ = handle.emit("runtime://session-changed", session);
+            #[cfg(feature = "web-ui")]
+            if let Some(pid) = session.live_player_id.filter(|&id| id > 0) {
+                crate::account_login::hosted_spectator::notify_local_player_active(handle, pid);
+            }
         }
     }
 
@@ -3115,11 +3119,11 @@ impl BridgeServer {
             .get(connection_id)
             .ok_or_else(|| format!("Runtime connection '{}' not found", connection_id))?;
 
-        // 1. Strict Platform Invariant: MUST be TAPTAP
+        // 1. Strict Role Invariant: MUST be bound USER_SPECTATOR on any supported PC channel, NEVER MAIN
         if !self.session_manager.is_bound_taptap_spectator(connection_id) ||
             session.live_player_id != Some(expected_spectator_player_id as i64) {
             let err = format!(
-                "SECURITY_VIOLATION: Attempted to route WATCH_TARGET to platform '{}' (conn={}). Hub may send WATCH_TARGET ONLY to verified TAPTAP RuntimeSession, NEVER to Steam MAIN!",
+                "SECURITY_VIOLATION: Attempted to route WATCH_TARGET to platform '{}' (conn={}). Hub may send WATCH_TARGET ONLY to verified USER_SPECTATOR RuntimeSession, NEVER to MAIN!",
                 session.platform_id, connection_id
             );
             error!("{}", err);
@@ -3156,8 +3160,8 @@ impl BridgeServer {
 
         if self.send_envelope_to(connection_id, &envelope) {
             info!(
-                "WATCH_TARGET dispatched to TapTap spectator connection {} (reqId={})",
-                connection_id, request_id
+                "WATCH_TARGET dispatched to {} spectator connection {} (reqId={})",
+                session.platform_id, connection_id, request_id
             );
             Ok(request_id)
         } else {

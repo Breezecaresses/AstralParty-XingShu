@@ -766,7 +766,7 @@ export const AUTO_FOLLOW_STATE_CONFIG_ZH: Record<
   },
   WAITING_SPECTATOR_LOGIN: {
     label: '等待账号登录识别',
-    description: 'XingShu 运行时已连入，等待识别登录账号 3045259',
+    description: 'XingShu 运行时已连入，等待识别已绑定的观战账号',
     color: '#06b6d4',
     bg: 'rgba(6, 182, 212, 0.15)',
     border: 'rgba(6, 182, 212, 0.35)',

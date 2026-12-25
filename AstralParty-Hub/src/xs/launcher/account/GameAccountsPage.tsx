@@ -544,9 +544,30 @@ function SignIn({ cloud, preferred, note, qqProblem, onAsk, zh }: { cloud: Cloud
   );
 }
 
-function RoleForm({ role, onSave, onCancel, zh }: { role: GameAccountRole; onSave: (playerId: number, platformId: string, name: string | null) => void; onCancel: () => void; zh: boolean }) {
+function RoleForm({
+  role,
+  otherPlatformId,
+  initialPlatformId,
+  onSave,
+  onCancel,
+  zh,
+}: {
+  role: GameAccountRole;
+  otherPlatformId?: string | null;
+  initialPlatformId?: string | null;
+  onSave: (playerId: number, platformId: string, name: string | null) => void;
+  onCancel: () => void;
+  zh: boolean;
+}) {
+  const defaultAltPlatform =
+    initialPlatformId ||
+    (otherPlatformId && otherPlatformId !== 'TAPTAP'
+      ? 'TAPTAP'
+      : PC_PLATFORMS.find((id) => id !== otherPlatformId) || 'BILIBILI');
   const [uid, setUid] = useState('');
-  const [platformId, setPlatformId] = useState<string>(role === 'USER_SPECTATOR' ? 'TAPTAP' : 'STEAM_CN');
+  const [platformId, setPlatformId] = useState<string>(
+    role === 'USER_SPECTATOR' ? defaultAltPlatform : (initialPlatformId || 'STEAM_CN'),
+  );
   const [name, setName] = useState('');
   const [error, setError] = useState('');
 
@@ -671,7 +692,23 @@ function AltGamePath({ binding, zh }: { binding: GameAccountBinding; zh: boolean
   );
 }
 
-function RoleRow({ role, binding, live, onSave, onForget, zh }: { role: GameAccountRole; binding: GameAccountBinding | null; live: boolean; onSave: (playerId: number, platformId: string, name: string | null) => void; onForget: (bindingId: string) => void; zh: boolean }) {
+function RoleRow({
+  role,
+  binding,
+  otherPlatformId,
+  live,
+  onSave,
+  onForget,
+  zh,
+}: {
+  role: GameAccountRole;
+  binding: GameAccountBinding | null;
+  otherPlatformId?: string | null;
+  live: boolean;
+  onSave: (playerId: number, platformId: string, name: string | null) => void;
+  onForget: (bindingId: string) => void;
+  zh: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const opener = useReturnFocus(open);
   const main = role === 'MAIN';
@@ -679,11 +716,11 @@ function RoleRow({ role, binding, live, onSave, onForget, zh }: { role: GameAcco
     ? [`UID ${binding.playerId}`, binding.displayName, live ? '' : seenText(binding.lastSeenAt, zh)].filter(Boolean).join(zh ? '，' : ', ')
     : main
       ? zh
-        ? '尚未记录。你平时玩游戏用的账号。'
-        : 'Not set. The account you normally play on.'
+        ? '尚未记录。你平时玩游戏用的账号（全 PC 渠道通用）。'
+        : 'Not set. The account you normally play on (any PC platform).'
       : zh
-        ? '尚未记录。专门用于观战自己对局的另一个账号，通常登录在另一个渠道。'
-        : 'Not set. A second account used only to spectate your own matches, usually on another platform.';
+        ? '尚未记录。专门用于观战自己对局的小号，支持全部 PC 渠道（Steam 国服/国际服、TapTap、B 站、WeGame），与主账号分处不同渠道即可。'
+        : 'Not set. A second account used to spectate your matches on any PC platform different from your main.';
 
   return (
     <div>
@@ -715,6 +752,8 @@ function RoleRow({ role, binding, live, onSave, onForget, zh }: { role: GameAcco
       {open && (
         <RoleForm
           role={role}
+          otherPlatformId={otherPlatformId}
+          initialPlatformId={binding?.platformId}
           zh={zh}
           onCancel={() => setOpen(false)}
           onSave={(playerId, platformId, name) => {
@@ -736,6 +775,7 @@ function Roles({ zh }: { zh: boolean }) {
       key={role}
       role={role}
       binding={binding}
+      otherPlatformId={role === 'USER_SPECTATOR' ? roles.main?.platformId : roles.alt?.platformId}
       live={binding ? roles.running.some((game) => game.playerId === binding.playerId) : false}
       zh={zh}
       onSave={(playerId, platformId, name) => roles.bind(role, playerId, platformId, name)}

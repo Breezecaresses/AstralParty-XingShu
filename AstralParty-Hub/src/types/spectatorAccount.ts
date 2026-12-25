@@ -100,7 +100,7 @@ export interface UserOwnedAccountInfo {
  * Information model for XingShu-Managed / Dedicated Cloud Spectator Accounts.
  */
 export interface ManagedAccountInfo {
-  executionMode?: 'LOCAL_VALIDATION' | 'REMOTE';
+  executionMode?: 'LOCAL_VALIDATION' | 'REMOTE' | 'CLOUD_POOL';
   connectionId?: string | null;
   requestId?: string | null;
   /** Managed account pool identifier */
@@ -123,6 +123,17 @@ export interface ManagedAccountInfo {
   expiresAt?: string | null;
   /** Active room ID if spectating */
   currentRoomId?: number | null;
+  /** Cloud pool summary metrics */
+  poolTotal?: number;
+  poolIdle?: number;
+  poolWatching?: number;
+  contributedTotal?: number;
+  myHostedCount?: number;
+  myHostedReadyCount?: number;
+  ownerPriorityAvailable?: boolean;
+  observerNick?: string | null;
+  observerPlatform?: string | null;
+  observerIsOwnHosted?: boolean;
   /** Human-readable status or informational message */
   message: string;
 }
@@ -131,7 +142,7 @@ export interface ManagedAccountInfo {
  * Formal interface for Managed Spectator Account Providers.
  */
 export interface IManagedSpectatorAccountProvider {
-  readonly executionMode?: 'LOCAL_VALIDATION' | 'REMOTE';
+  readonly executionMode?: 'LOCAL_VALIDATION' | 'REMOTE' | 'CLOUD_POOL';
   getStatus(): Promise<ManagedAccountInfo>;
   allocateSession(roomId?: number, watchCode?: string): Promise<ManagedAccountInfo>;
   releaseSession(sessionId: string): Promise<void>;

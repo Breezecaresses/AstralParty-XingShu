@@ -68,9 +68,13 @@ export const GameAccountCenter: React.FC = () => {
   // Sync selectedSessionId if query parameter specifies target platform
   useEffect(() => {
     if (typeof window !== 'undefined' && (window.location.search.includes('session=taptap') || window.location.search.includes('session=spectator'))) {
-      const tapSession = runtimeSessions.find((s) => s.platformId === 'TAPTAP');
-      if (tapSession) {
-        setSelectedSessionId(tapSession.connectionId);
+      const boundAlt = gameAccountService.getBindingByRole('USER_SPECTATOR');
+      const altSession =
+        runtimeSessions.find((s) => s.role === 'USER_SPECTATOR') ||
+        (boundAlt ? runtimeSessions.find((s) => s.platformId === boundAlt.platformId) : undefined) ||
+        runtimeSessions.find((s) => s.platformId === 'TAPTAP');
+      if (altSession) {
+        setSelectedSessionId(altSession.connectionId);
       }
     }
   }, [runtimeSessions]);
@@ -150,8 +154,16 @@ export const GameAccountCenter: React.FC = () => {
   // Multi-session separation & active session resolution
   const connectedCount = runtimeSessions.length > 0 ? runtimeSessions.length : (runtimeConnected ? 1 : 0);
   const anyRuntimeConnected = connectedCount > 0;
-  const mainRuntimeSession = runtimeSessions.find((s) => s.role === 'MAIN' || s.platformId === 'STEAM_CN') || null;
-  const spectatorRuntimeSession = runtimeSessions.find((s) => s.role === 'USER_SPECTATOR' || s.platformId === 'TAPTAP') || null;
+  const mainRuntimeSession =
+    runtimeSessions.find((s) => s.role === 'MAIN') ||
+    (mainBinding ? runtimeSessions.find((s) => s.platformId === mainBinding.platformId) : null) ||
+    runtimeSessions.find((s) => s.platformId === 'STEAM_CN') ||
+    null;
+  const spectatorRuntimeSession =
+    runtimeSessions.find((s) => s.role === 'USER_SPECTATOR') ||
+    (spectatorBinding ? runtimeSessions.find((s) => s.platformId === spectatorBinding.platformId) : null) ||
+    runtimeSessions.find((s) => s.platformId === 'TAPTAP') ||
+    null;
   const selectedRuntimeSession =
     (selectedSessionId ? runtimeSessions.find((s) => s.connectionId === selectedSessionId) : null) ||
     mainRuntimeSession ||
@@ -159,20 +171,18 @@ export const GameAccountCenter: React.FC = () => {
     runtimeSessions[0] ||
     null;
 
-  const currentPlatform = selectedRuntimeSession?.platformId || (selectedRuntimeSession === spectatorRuntimeSession ? 'TAPTAP' : 'STEAM_CN');
+  const currentPlatform = selectedRuntimeSession?.platformId || 'STEAM_CN';
 
-  // STRICT IDENTITY RULE:
-  // Local Runtime identity may ONLY come from:
-  // A. explicit authenticated local player identity (session.playerId)
-  // B. spectatorAccountPlayerId (spectatorPayloadPid)
-  // NEVER from snapshot.playerId / payload.playerId (which is the watched remote player whose hand payload is being emitted).
-  // Steam CN sessions NEVER borrow spectatorPayloadPid from TapTap.
   const effectiveLivePlayerId = (() => {
     if (selectedRuntimeSession) {
       if (typeof selectedRuntimeSession.playerId === 'number' && selectedRuntimeSession.playerId > 0) {
         return selectedRuntimeSession.playerId;
       }
-      if (selectedRuntimeSession.platformId === 'TAPTAP') {
+      if (
+        selectedRuntimeSession.role === 'USER_SPECTATOR' ||
+        (spectatorBinding && selectedRuntimeSession.platformId === spectatorBinding.platformId) ||
+        selectedRuntimeSession.platformId === 'TAPTAP'
+      ) {
         return spectatorPayloadPid;
       }
       return null;
@@ -196,7 +206,7 @@ export const GameAccountCenter: React.FC = () => {
   const handleBindCurrentSession = (role: GameAccountRole) => {
     if (!effectiveLivePlayerId) return;
     const defaultName = role === 'MAIN' ? '我的主账号' : '我的专用观战账号';
-    const targetPlatform = role === 'USER_SPECTATOR' ? 'TAPTAP' : (currentPlatform || 'STEAM_CN');
+    const targetPlatform = selectedRuntimeSession?.platformId || currentPlatform || 'STEAM_CN';
     gameAccountService.bindAccount(effectiveLivePlayerId, role, targetPlatform, defaultName);
   };
 
@@ -208,7 +218,11 @@ export const GameAccountCenter: React.FC = () => {
         : ''
     );
     setManualDisplayName(role === 'MAIN' ? '主账号' : '专用观战账号');
-    setManualPlatform(role === 'USER_SPECTATOR' ? 'TAPTAP' : (currentPlatform || 'STEAM_CN'));
+    const altDefault =
+      spectatorBinding?.platformId ||
+      (selectedRuntimeSession && selectedRuntimeSession !== mainRuntimeSession ? selectedRuntimeSession.platformId : null) ||
+      (mainBinding?.platformId === 'TAPTAP' ? 'BILIBILI' : 'TAPTAP');
+    setManualPlatform(role === 'USER_SPECTATOR' ? altDefault : (mainBinding?.platformId || currentPlatform || 'STEAM_CN'));
     setFormError(null);
     setShowManualBind(true);
   };
