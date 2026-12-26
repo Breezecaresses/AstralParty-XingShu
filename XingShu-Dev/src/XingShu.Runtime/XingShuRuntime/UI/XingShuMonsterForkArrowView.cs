@@ -15,8 +15,6 @@ namespace XingShuRuntime.UI
         private Toggle _enabledToggle;
         private Toggle _pveOnlyToggle;
         private Toggle _rankNumToggle;
-        private Toggle _showQuickToggle;
-        private Toggle _lockToggle;
         private Slider _scaleSlider;
         private Text _scaleText;
         private Slider _alphaSlider;
@@ -60,13 +58,10 @@ namespace XingShuRuntime.UI
                 value => { if (!_suppressCallbacks) MonsterForkArrowRuntime.SetShowRankNumber(value); });
             XingShuViewCardHelper.PlaceTopLeft(_rankNumToggle.GetComponent<RectTransform>(), new Vector2(186f, -112f), new Vector2(170f, 30f));
 
-            _showQuickToggle = XingShuUIFactory.CreateToggle(mainCard, "ForkArrowShowQuick", "局内快捷胶囊", MonsterForkArrowRuntime.ShowToggle,
-                value => { if (!_suppressCallbacks) MonsterForkArrowRuntime.SetShowToggle(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_showQuickToggle.GetComponent<RectTransform>(), new Vector2(20f, -150f), new Vector2(150f, 30f));
-
-            _lockToggle = XingShuUIFactory.CreateToggle(mainCard, "ForkArrowLockQuick", "锁定胶囊位置", MonsterForkArrowRuntime.UiLocked,
-                value => { if (!_suppressCallbacks) MonsterForkArrowRuntime.SetUiLocked(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_lockToggle.GetComponent<RectTransform>(), new Vector2(186f, -150f), new Vector2(170f, 30f));
+            Text hudHint = XingShuUIFactory.CreateText(mainCard, "HudHint",
+                "对局中点击屏幕右侧的“提示”按钮，箭头会与角色头顶和怪物提示一起收起，再点恢复。",
+                12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            XingShuViewCardHelper.PlaceStretchTop(hudHint.rectTransform, 150f, 30f, 40f);
 
             // Sliders
             XingShuViewCardHelper.AddPercentSliderRow(mainCard, "ForkArrowScale", "箭头大小缩放（60%–180%）", 194f,
@@ -83,7 +78,7 @@ namespace XingShuRuntime.UI
                 () => _suppressCallbacks,
                 out _alphaSlider, out _alphaText);
 
-            Button resetBtn = XingShuViewCardHelper.CreateActionButton(mainCard, "ResetForkArrows", "重置默认外观与位置",
+            Button resetBtn = XingShuViewCardHelper.CreateActionButton(mainCard, "ResetForkArrows", "恢复默认外观",
                 () => { MonsterForkArrowRuntime.ResetLayout(); UpdateSync(); }, 182f, 32f);
             XingShuViewCardHelper.PlaceTopLeft(resetBtn.GetComponent<RectTransform>(), new Vector2(20f, -330f), new Vector2(182f, 32f));
 
@@ -109,10 +104,6 @@ namespace XingShuRuntime.UI
                 _pveOnlyToggle.isOn = MonsterForkArrowRuntime.PveOnly;
             if (_rankNumToggle != null && _rankNumToggle.isOn != MonsterForkArrowRuntime.ShowRankNumber)
                 _rankNumToggle.isOn = MonsterForkArrowRuntime.ShowRankNumber;
-            if (_showQuickToggle != null && _showQuickToggle.isOn != MonsterForkArrowRuntime.ShowToggle)
-                _showQuickToggle.isOn = MonsterForkArrowRuntime.ShowToggle;
-            if (_lockToggle != null && _lockToggle.isOn != MonsterForkArrowRuntime.UiLocked)
-                _lockToggle.isOn = MonsterForkArrowRuntime.UiLocked;
 
             float sc = MonsterForkArrowRuntime.ArrowScale;
             if (_scaleSlider != null && Mathf.Abs(_scaleSlider.value - sc) > 0.005f) _scaleSlider.value = sc;

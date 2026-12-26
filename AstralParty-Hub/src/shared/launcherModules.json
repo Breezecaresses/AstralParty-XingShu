@@ -11,7 +11,7 @@
   {"id":"combat-card-points","name":"战斗牌点数提示","description":"战斗中实时展示双方原生出牌卡面、卡牌准确点数明细、收窄后数值、双全力攻击提醒与实时判定骰","types":["BattleCardPointHint"]},
   {"id":"knockback-preview","name":"击飞预测","description":"战斗前与战斗中结合骰点、攻防分布与标记易伤，纯粹计算击飞怪物概率与期望伤害（已与怪物状态彻底解耦）","types":["MonsterKillProbability"]},
   {"id":"monster-route","name":"怪物索敌路线","description":"基于 43,698 次官服 PVE 实测回测重构：精准还原回合初红>黄>绿、途中无向身后过滤与最近前方优先、异玩家 1~4 号位决胜、双路等距 50/50 随机提示及典狱长/看守罪证与隐匿过滤，全覆盖全部 23 张官方场景（灵感致谢原作者 一路走来 / Glyceryl6）","types":["MonsterTargetRuntime"]},
-  {"id":"monster-fork-arrows","name":"分叉路口走向箭头","description":"在棋盘每个分叉路口直接绘制红（1）/黄（2）/绿（3）优先走向箭头与序号，自动适配全部 23 张官方地图及自由镜头缩放，含右上角快捷胶囊开关与独立设置页","types":["MonsterForkArrowRuntime"]},
+  {"id":"monster-fork-arrows","name":"分叉路口走向箭头","description":"在棋盘每个分叉路口直接绘制红（1）/黄（2）/绿（3）优先走向箭头与序号，自动适配全部 23 张官方地图及自由镜头缩放，对局中可用屏幕右侧的“提示”按钮收起，另有独立设置页","types":["MonsterForkArrowRuntime"]},
   {"id":"monster-status","name":"怪物状态","description":"在怪物名上方显示它自己的像素头像与编号、主动技能冷却、预计击飞奖励和反击图标，4 项可分别开关，不绑定击飞预测","types":["MonsterCooldownRuntime"]},
   {"id":"event-spawn-preview","name":"事件刷怪预警","description":"预告近 2 轮由地图事件出现的怪物：落点上显示半透明像素小人，并写明剩余轮数和名称，顶部另有一条汇总；玩家倒下、触发事件等使进度变化时随之更新，透明度和大小可以调整","types":["EventMonsterSpawnRuntime"]},
   {"id":"megath-damage","name":"角色伤害理解","description":"对照《吉星派对焚决 v1.3》核验：整合梅加斯轰炸、米米补货星币与治愈衰减预测，以及美工刀/箭袋飞镖/标靶/星光全角色叠加伤害计算","types":["MegathSkillDamageHint"]},
