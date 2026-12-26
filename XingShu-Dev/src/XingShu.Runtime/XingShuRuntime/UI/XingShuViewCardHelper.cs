@@ -100,9 +100,10 @@ namespace XingShuRuntime.UI
             UnityAction<float> onChanged,
             Func<bool> isSuppressed,
             out Slider slider,
-            out Text valueText)
+            out Text valueText,
+            XingShuHandPanelPeek peek = null)
         {
-            AddSliderRow(card, id, labelText, topY, min, max, initial, $"{Mathf.RoundToInt(initial * 100f)}%", onChanged, isSuppressed, out slider, out valueText);
+            AddSliderRow(card, id, labelText, topY, min, max, initial, $"{Mathf.RoundToInt(initial * 100f)}%", onChanged, isSuppressed, out slider, out valueText, peek);
         }
 
         internal static void AddSliderRow(
@@ -117,7 +118,8 @@ namespace XingShuRuntime.UI
             UnityAction<float> onChanged,
             Func<bool> isSuppressed,
             out Slider slider,
-            out Text valueText)
+            out Text valueText,
+            XingShuHandPanelPeek peek = null)
         {
             GameObject pair = XingShuUIFactory.CreateUIObject("MetricPair_" + id, card);
             var pRt = pair.GetComponent<RectTransform>();
@@ -144,14 +146,21 @@ namespace XingShuRuntime.UI
             valLe.preferredWidth = 72f;
             valLe.flexibleWidth = 0f;
 
+            Action afterPeek = null;
             slider = XingShuUIFactory.CreateSlider(card, id + "Slider", min, max, initial,
-                v => { if (!isSuppressed()) onChanged(v); });
+                v =>
+                {
+                    if (isSuppressed()) return;
+                    onChanged(v);
+                    afterPeek?.Invoke();
+                });
             var sRt = slider.GetComponent<RectTransform>();
             sRt.anchorMin = new Vector2(0f, 1f);
             sRt.anchorMax = new Vector2(1f, 1f);
             sRt.pivot = new Vector2(0.5f, 1f);
             sRt.anchoredPosition = new Vector2(0f, -(topY + 24f));
             sRt.sizeDelta = new Vector2(-40f, 26f);
+            if (peek != null) afterPeek = peek.After(slider, pair.transform);
         }
     }
 }

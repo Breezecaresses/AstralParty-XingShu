@@ -1,3 +1,4 @@
+using System;
 using XingShuRuntime.Core;
 using XingShuRuntime.Utilities;
 using UnityEngine;
@@ -12,6 +13,7 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuMegathDamageView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _megathEnabledToggle;
         private Toggle _fannyEnabledToggle;
         private Toggle _mimiEnabledToggle;
@@ -32,6 +34,7 @@ namespace XingShuRuntime.UI
         internal XingShuMegathDamageView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_MegathDamage", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -62,28 +65,30 @@ namespace XingShuRuntime.UI
             _sessionToggleBtnText = _sessionToggleBtn.GetComponentInChildren<Text>();
             XingShuViewCardHelper.PlaceTopRight(_sessionToggleBtn.GetComponent<RectTransform>(), new Vector2(-132f, -66f), new Vector2(118f, 30f));
 
+            Action afterReset = null;
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(card, "ResetMegathLayout", "恢复默认",
-                () => { MegathSkillDamageHint.ResetLayout(); UpdateSync(); }, 104f, 30f, 12);
+                () => { MegathSkillDamageHint.ResetLayout(); UpdateSync(); afterReset?.Invoke(); }, 104f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-20f, -66f), new Vector2(104f, 30f));
+            afterReset = _peek.After(resetBtn);
 
             XingShuViewCardHelper.AddPercentSliderRow(card, "MegathScale", "显示大小（60%–180%）", 106f,
                 XingShuConfigKeys.MegathDamageHintScaleMin, XingShuConfigKeys.MegathDamageHintScaleMax,
                 MegathSkillDamageHint.Scale,
                 v => { MegathSkillDamageHint.SetScale(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _megathScaleSlider, out _megathScaleText);
+                out _megathScaleSlider, out _megathScaleText, _peek);
 
             XingShuViewCardHelper.AddPercentSliderRow(card, "MegathX", "水平位置 X（左 → 右）", 160f,
                 0f, 1f, MegathSkillDamageHint.PosX,
                 v => { MegathSkillDamageHint.SetPosition(v, MegathSkillDamageHint.PosY); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _megathXSlider, out _megathXText);
+                out _megathXSlider, out _megathXText, _peek);
 
             XingShuViewCardHelper.AddPercentSliderRow(card, "MegathY", "垂直位置 Y（上 → 下）", 214f,
                 0f, 1f, MegathSkillDamageHint.PosY,
                 v => { MegathSkillDamageHint.SetPosition(MegathSkillDamageHint.PosX, v); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _megathYSlider, out _megathYText);
+                out _megathYSlider, out _megathYText, _peek);
 
             GameObject subCard = XingShuViewCardHelper.CreateCardContainer(content, "GameInsightFeaturesCard", 164f);
             Text subTitle = XingShuUIFactory.CreateText(subCard, "SubTitle", "推演子项开关", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);

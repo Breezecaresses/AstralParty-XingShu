@@ -12,6 +12,7 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuCombatPointsView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _defenseHintToggle;
         private Slider _defenseHintScaleSlider;
         private Text _defenseHintScaleText;
@@ -22,6 +23,7 @@ namespace XingShuRuntime.UI
         internal XingShuCombatPointsView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_DefenseHint", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -48,7 +50,7 @@ namespace XingShuRuntime.UI
                 DefensePointHint.Scale,
                 v => { DefensePointHint.SetScale(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _defenseHintScaleSlider, out _defenseHintScaleText);
+                out _defenseHintScaleSlider, out _defenseHintScaleText, _peek);
         }
 
         internal void UpdateSync()

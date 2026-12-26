@@ -1,3 +1,4 @@
+using System;
 using XingShuRuntime.Core;
 using XingShuRuntime.Targeting;
 using UnityEngine;
@@ -12,6 +13,7 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuEventSpawnView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _enabledToggle;
         private Toggle _barToggle;
         private Toggle _lockToggle;
@@ -29,6 +31,7 @@ namespace XingShuRuntime.UI
         internal XingShuEventSpawnView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_EventSpawnPreview", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -67,20 +70,20 @@ namespace XingShuRuntime.UI
                 0f, 1f, EventMonsterSpawnRuntime.Look.Figure,
                 v => { SpawnLook look = EventMonsterSpawnRuntime.Look; look.Figure = Step(v); EventMonsterSpawnRuntime.SetLook(look); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _figureSlider, out _figureText);
+                out _figureSlider, out _figureText, _peek);
 
             XingShuViewCardHelper.AddPercentSliderRow(card, "EventSpawnTagSolid", "字块不透明度（0% 为不显示）", 292f,
                 0f, 1f, EventMonsterSpawnRuntime.Look.Tag,
                 v => { SpawnLook look = EventMonsterSpawnRuntime.Look; look.Tag = Step(v); EventMonsterSpawnRuntime.SetLook(look); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _tagSlider, out _tagText);
+                out _tagSlider, out _tagText, _peek);
 
             XingShuViewCardHelper.AddPercentSliderRow(card, "EventSpawnUiScale", "整体大小（65%–160%）", 346f,
                 XingShuConfigKeys.EventSpawnUiScaleMin, XingShuConfigKeys.EventSpawnUiScaleMax,
                 EventMonsterSpawnRuntime.Look.Scale,
                 v => { SpawnLook look = EventMonsterSpawnRuntime.Look; look.Scale = Step(v); EventMonsterSpawnRuntime.SetLook(look); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _scaleSlider, out _scaleText);
+                out _scaleSlider, out _scaleText, _peek);
 
             Text barText = XingShuUIFactory.CreateText(card, "BarDescription",
                 "顶部提示条：点击眼睛可启用或停用预警，点击怪物可将镜头移到落点，按住可拖动，拖回原处会自动对齐。任务说明等内容在该处展开时，提示条会暂时隐藏。",
@@ -90,8 +93,10 @@ namespace XingShuRuntime.UI
             Button clearMem = XingShuViewCardHelper.CreateActionButton(card, "ClearSpawnMemory", "清空本机落点记录", () => EventMonsterSpawnRuntime.ClearLearnedMemory(), 168f, 32f);
             XingShuViewCardHelper.PlaceTopLeft(clearMem.GetComponent<RectTransform>(), new Vector2(20f, -448f), new Vector2(168f, 32f));
 
-            Button reset = XingShuViewCardHelper.CreateActionButton(card, "ResetSpawnUiLayout", "恢复默认外观", () => { EventMonsterSpawnRuntime.ResetUiLayout(); UpdateSync(); }, 156f, 32f);
+            Action afterReset = null;
+            Button reset = XingShuViewCardHelper.CreateActionButton(card, "ResetSpawnUiLayout", "恢复默认外观", () => { EventMonsterSpawnRuntime.ResetUiLayout(); UpdateSync(); afterReset?.Invoke(); }, 156f, 32f);
             XingShuViewCardHelper.PlaceTopRight(reset.GetComponent<RectTransform>(), new Vector2(-20f, -448f), new Vector2(156f, 32f));
+            afterReset = _peek.After(reset);
         }
 
         private static float Step(float value) => Mathf.Round(value * 20f) / 20f;

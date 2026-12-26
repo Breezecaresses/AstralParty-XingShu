@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 using XingShuRuntime.Core;
@@ -14,6 +15,7 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuActionAssistView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _enabledToggle;
 
         // Card 2: Normal-turn route nav bar & auto-walk
@@ -56,6 +58,7 @@ namespace XingShuRuntime.UI
         internal XingShuActionAssistView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_ActionAssist", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -88,12 +91,15 @@ namespace XingShuRuntime.UI
             Text navTitle = XingShuUIFactory.CreateText(navCard, "NavTitle", "移动阶段 · 最终落点导航条与多岔路直达", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(navTitle.rectTransform, new Vector2(20f, -12f), new Vector2(380f, 26f));
 
+            Action afterReset = null;
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(navCard, "ResetActionAssistBtn", "恢复默认", () =>
             {
                 ActionAssistRuntime.ResetDefaults();
                 UpdateSync();
+                afterReset?.Invoke();
             }, 104f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-18f, -12f), new Vector2(104f, 30f));
+            afterReset = _peek.After(resetBtn);
 
             _navBarToggle = XingShuUIFactory.CreateToggle(navCard, "NavBarToggle", "移动时顶部显示目的地分组导航条（单击预览 / 再点自动走）", ActionAssistRuntime.NavBarEnabled,
                 val =>
@@ -131,7 +137,7 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
-                out _navScaleSlider, out _navScaleText);
+                out _navScaleSlider, out _navScaleText, _peek);
 
             XingShuViewCardHelper.AddSliderRow(navCard, "ActionAssistNavOffsetY", "导航条垂直微调（-120 ~ +240 px）", 232f,
                 XingShuConfigKeys.ActionAssistNavOffsetYMin, XingShuConfigKeys.ActionAssistNavOffsetYMax,
@@ -143,7 +149,7 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
-                out _navOffsetSlider, out _navOffsetText);
+                out _navOffsetSlider, out _navOffsetText, _peek);
 
             // Card 3: Remote dice & hand-card hover preview
             GameObject displayCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_ActionAssistDisplay", 306f);
@@ -205,7 +211,7 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
-                out _iconScaleSlider, out _iconScaleText);
+                out _iconScaleSlider, out _iconScaleText, _peek);
 
             // Card 4: Battle QoL helpers + concise guide
             GameObject qolCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_ActionAssistQoL", 322f);

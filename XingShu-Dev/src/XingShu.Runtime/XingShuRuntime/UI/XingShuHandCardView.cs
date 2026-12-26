@@ -19,6 +19,9 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuHandCardView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
+        private Action _afterScalePeek;
+        private Action _afterBtnSizePeek;
 
         // Switch Card
         private Toggle _enableToggle;
@@ -96,6 +99,7 @@ namespace XingShuRuntime.UI
         internal XingShuHandCardView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_HandCard", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             RectTransform rootRt = _root.GetComponent<RectTransform>();
             rootRt.anchorMin = Vector2.zero;
             rootRt.anchorMax = Vector2.one;
@@ -424,6 +428,7 @@ namespace XingShuRuntime.UI
             ssRt.pivot = new Vector2(0.5f, 1f);
             ssRt.anchoredPosition = new Vector2(0f, -50f);
             ssRt.sizeDelta = new Vector2(-48f, 28f);
+            _afterScalePeek = _peek.After(_scaleSlider, cardTitle, _scaleValueText);
 
             // 整体缩放同步影响窗口、按钮和卡牌。
             GameObject presetsGo = XingShuUIFactory.CreateUIObject("ScalePresets", cardGo);
@@ -441,6 +446,7 @@ namespace XingShuRuntime.UI
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
+            Action afterScalePresets = null;
             Sprite btnSecSprite = XingShuUIAssetService.GetSprite("button_secondary.png");
             for (int i = 0; i < SCALE_PRESETS.Length; i++)
             {
@@ -455,12 +461,14 @@ namespace XingShuRuntime.UI
                     delegate
                     {
                         HandCardDock.Scale = targetScale;
+                        afterScalePresets?.Invoke();
                     }, 14);
 
                 _scalePresetButtons.Add(btn);
                 _scalePresetImages.Add(btn.GetComponent<Image>());
                 _scalePresetTexts.Add(btn.GetComponentInChildren<Text>());
             }
+            afterScalePresets = _peek.After(presetsGo.transform, cardTitle, _scaleValueText);
         }
 
         private void BuildPlayBtnSizeCard(GameObject parent)
@@ -490,6 +498,7 @@ namespace XingShuRuntime.UI
             bssRt.pivot = new Vector2(0.5f, 1f);
             bssRt.anchoredPosition = new Vector2(0f, -50f);
             bssRt.sizeDelta = new Vector2(-48f, 28f);
+            _afterBtnSizePeek = _peek.After(_btnSizeSlider, cardTitle, _btnSizeValueText);
 
             // 预设按钮行 (20px, 24px, 36px, 60px, 100px)
             GameObject presetsGo = XingShuUIFactory.CreateUIObject("BtnSizePresets", cardGo);
@@ -507,6 +516,7 @@ namespace XingShuRuntime.UI
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
+            Action afterBtnPresets = null;
             Sprite btnSecSprite = XingShuUIAssetService.GetSprite("button_secondary.png");
             for (int i = 0; i < BTN_SIZE_PRESETS.Length; i++)
             {
@@ -521,12 +531,14 @@ namespace XingShuRuntime.UI
                     delegate
                     {
                         HandCardDisplayManager.PlayBtnSize = targetSize;
+                        afterBtnPresets?.Invoke();
                     }, 13);
 
                 _btnSizePresetButtons.Add(btn);
                 _btnSizePresetImages.Add(btn.GetComponent<Image>());
                 _btnSizePresetTexts.Add(btn.GetComponentInChildren<Text>());
             }
+            afterBtnPresets = _peek.After(presetsGo.transform, cardTitle, _btnSizeValueText);
         }
 
         private void BuildSyncStatusCard(GameObject parent)
@@ -620,12 +632,14 @@ namespace XingShuRuntime.UI
         {
             if (_suppressCallbacks) return;
             HandCardDock.Scale = val;
+            _afterScalePeek?.Invoke();
         }
 
         private void OnBtnSizeSliderChanged(float val)
         {
             if (_suppressCallbacks) return;
             HandCardDisplayManager.PlayBtnSize = val;
+            _afterBtnSizePeek?.Invoke();
         }
 
         private void OnManualSyncClicked()

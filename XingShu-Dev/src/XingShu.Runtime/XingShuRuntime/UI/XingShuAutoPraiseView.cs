@@ -1,3 +1,4 @@
+using System;
 using XingShuRuntime.Social;
 using XingShuRuntime.Utilities;
 using FairyGUI;
@@ -20,7 +21,9 @@ namespace XingShuRuntime.UI
         }
 
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private readonly Choice[] _choices = new Choice[2];
+        private Action _afterChoicePeek;
         private Toggle _autoPraiseToggle;
         private XingShuPanelPlaceRows _place;
         private int _shown = -1;
@@ -31,6 +34,7 @@ namespace XingShuRuntime.UI
         internal XingShuAutoPraiseView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_AutoPraise", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -57,6 +61,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopLeft(iconLabel.rectTransform, new Vector2(20f, -70f), new Vector2(76f, 44f));
             _choices[0] = AddChoice(praiseCard, "PraiseIconThumb", "点赞", false, 104f);
             _choices[1] = AddChoice(praiseCard, "PraiseIconBless", "祝", true, 232f);
+            _afterChoicePeek = _peek.After(_choices[0].Button, _choices[1].Button);
 
             _place = new XingShuPanelPlaceRows(praiseCard, "LikePlace", "点赞图标", PanelPlace.Like, placeAt);
         }
@@ -65,7 +70,7 @@ namespace XingShuRuntime.UI
         {
             var choice = new Choice { Bless = bless };
             choice.Button = XingShuViewCardHelper.CreateActionButton(card, id, label,
-                () => { XingShuAutoPraise.Bless = bless; UpdateSync(); }, 120f, 44f, 14);
+                () => { XingShuAutoPraise.Bless = bless; UpdateSync(); _afterChoicePeek?.Invoke(); }, 120f, 44f, 14);
             XingShuViewCardHelper.PlaceTopLeft(choice.Button.GetComponent<RectTransform>(), new Vector2(x, -70f), new Vector2(120f, 44f));
             choice.Button.GetComponentInChildren<Text>().rectTransform.offsetMin = new Vector2(40f, 0f);
 

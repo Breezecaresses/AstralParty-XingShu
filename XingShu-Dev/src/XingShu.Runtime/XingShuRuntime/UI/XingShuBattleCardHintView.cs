@@ -1,3 +1,4 @@
+using System;
 using XingShuRuntime.Core;
 using XingShuRuntime.Utilities;
 using UnityEngine;
@@ -11,6 +12,7 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuBattleCardHintView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _battleCardHintToggle;
         private Toggle _battleCardShowOthersToggle;
         private Toggle _battleCardLockToggle;
@@ -27,6 +29,7 @@ namespace XingShuRuntime.UI
         internal XingShuBattleCardHintView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_BattleCardHint", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -52,9 +55,11 @@ namespace XingShuRuntime.UI
                 value => { if (!_suppressCallbacks) BattleCardPointHint.SetLocked(value); });
             XingShuViewCardHelper.PlaceTopLeft(_battleCardLockToggle.GetComponent<RectTransform>(), new Vector2(20f, -66f), new Vector2(240f, 32f));
 
+            Action afterReset = null;
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(card, "ResetBattleCardLayout", "恢复默认",
-                () => { BattleCardPointHint.ResetLayout(); UpdateSync(); }, 104f, 30f, 12);
+                () => { BattleCardPointHint.ResetLayout(); UpdateSync(); afterReset?.Invoke(); }, 104f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-20f, -66f), new Vector2(104f, 30f));
+            afterReset = _peek.After(resetBtn);
 
             _battleCardShowOthersToggle = XingShuUIFactory.CreateToggle(card, "BattleCardShowOthersToggle", "显示他人战斗点数", BattleCardPointHint.ShowForOthers,
                 value => { if (!_suppressCallbacks) BattleCardPointHint.SetShowForOthers(value); });
@@ -65,19 +70,19 @@ namespace XingShuRuntime.UI
                 BattleCardPointHint.Scale,
                 v => { BattleCardPointHint.SetScale(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _battleCardScaleSlider, out _battleCardScaleText);
+                out _battleCardScaleSlider, out _battleCardScaleText, _peek);
 
             XingShuViewCardHelper.AddPercentSliderRow(card, "BattleCardMarginX", "两侧水平边距（0%–45%）", 198f,
                 0f, 0.45f, Mathf.Clamp(BattleCardPointHint.AtkX, 0f, 0.45f),
                 v => { BattleCardPointHint.SetMirrorMarginX(v); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _battleCardMarginXSlider, out _battleCardMarginXText);
+                out _battleCardMarginXSlider, out _battleCardMarginXText, _peek);
 
             XingShuViewCardHelper.AddPercentSliderRow(card, "BattleCardY", "垂直位置 Y（上 → 下）", 252f,
                 0f, 1f, BattleCardPointHint.AtkY,
                 v => { BattleCardPointHint.SetUnifiedY(v); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _battleCardYSlider, out _battleCardYText);
+                out _battleCardYSlider, out _battleCardYText, _peek);
         }
 
         internal void UpdateSync()

@@ -15,6 +15,8 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuLobbyBgView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
+        private Action _afterFillPeek;
         private Text _statusIndicatorText;
         private Text _activeMediaText;
         private Text _inlineStatusText;
@@ -59,6 +61,10 @@ namespace XingShuRuntime.UI
         internal XingShuLobbyBgView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_LobbyBg", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, () =>
+                CustomLobbyBackground.Instance != null
+                && CustomLobbyBackground.Instance.Enabled
+                && !XingShuHandPanelPeek.IsInBattleScene());
             RectTransform rootRt = _root.GetComponent<RectTransform>();
             rootRt.anchorMin = Vector2.zero;
             rootRt.anchorMax = Vector2.one;
@@ -274,6 +280,7 @@ namespace XingShuRuntime.UI
             _fillCoverBtn = XingShuUIFactory.CreateButton(fillRow, "Fill_Cover", "等比铺满", btnSec, Color.white, XingShuUITheme.PrimaryText, () => SetFill(LobbyBgFillMode.Cover), 12);
             _fillContainBtn = XingShuUIFactory.CreateButton(fillRow, "Fill_Contain", "完整显示", btnSec, Color.white, XingShuUITheme.PrimaryText, () => SetFill(LobbyBgFillMode.Contain), 12);
             _fillStretchBtn = XingShuUIFactory.CreateButton(fillRow, "Fill_Stretch", "拉伸填充", btnSec, Color.white, XingShuUITheme.PrimaryText, () => SetFill(LobbyBgFillMode.Stretch), 12);
+            _afterFillPeek = _peek.After(_fillCoverBtn, _fillContainBtn, _fillStretchBtn);
 
             CustomLobbyBackground bg = CustomLobbyBackground.Instance;
             float initBright = bg != null ? bg.Brightness : XingShuConfigKeys.CustomLobbyBgBrightnessDefault;
@@ -287,7 +294,7 @@ namespace XingShuRuntime.UI
                     if (CustomLobbyBackground.Instance != null)
                         CustomLobbyBackground.Instance.Brightness = Mathf.Round(v * 20f) / 20f;
                 },
-                out _brightnessSlider, out _brightnessText);
+                out _brightnessSlider, out _brightnessText, peek: true);
 
             AddSliderRow(card, "Speed", "视频播放倍速（0.5x–2.0x）", 142f,
                 XingShuConfigKeys.CustomLobbyBgSpeedMin, XingShuConfigKeys.CustomLobbyBgSpeedMax, initSpeed,
@@ -297,7 +304,7 @@ namespace XingShuRuntime.UI
                     if (CustomLobbyBackground.Instance != null)
                         CustomLobbyBackground.Instance.Speed = Mathf.Round(v * 10f) / 10f;
                 },
-                out _speedSlider, out _speedText);
+                out _speedSlider, out _speedText, peek: true);
 
             bool initMuteVanillaBgm = bg != null && bg.MuteVanillaBgm;
             _muteVanillaBgmToggle = XingShuUIFactory.CreateToggle(card, "Toggle_MuteVanillaBgm", "关闭原版大厅背景音乐（仅大厅生效，进对局自动恢复）", initMuteVanillaBgm, v =>
@@ -434,6 +441,7 @@ namespace XingShuRuntime.UI
             if (CustomLobbyBackground.Instance == null) return;
             CustomLobbyBackground.Instance.FillMode = mode;
             SyncFromRuntime(forceListRebuild: false);
+            _afterFillPeek?.Invoke();
         }
 
         private void AddSliderRow(
@@ -447,7 +455,8 @@ namespace XingShuRuntime.UI
             Func<float, string> formatter,
             Action<float> onChanged,
             out Slider slider,
-            out Text valueText)
+            out Text valueText,
+            bool peek = false)
         {
             Text lbl = XingShuUIFactory.CreateText(card, id + "Label", label, 12, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
             PlaceRect(lbl.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -top), new Vector2(260f, 20f));
@@ -456,11 +465,13 @@ namespace XingShuRuntime.UI
             PlaceRect(valueText.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-20f, -top), new Vector2(90f, 20f));
 
             Text capText = valueText;
+            Action afterPeek = null;
             slider = XingShuUIFactory.CreateSlider(card, id + "Slider", min, max, initial, v =>
             {
                 if (_suppressCallbacks) return;
                 onChanged(v);
                 if (capText != null) capText.text = formatter(v);
+                afterPeek?.Invoke();
             });
             RectTransform sRt = slider.GetComponent<RectTransform>();
             sRt.anchorMin = new Vector2(0f, 1f);
@@ -468,6 +479,7 @@ namespace XingShuRuntime.UI
             sRt.pivot = new Vector2(0.5f, 1f);
             sRt.anchoredPosition = new Vector2(0f, -(top + 22f));
             sRt.sizeDelta = new Vector2(-40f, 26f);
+            if (peek && _peek != null) afterPeek = _peek.After(slider, lbl, valueText);
         }
 
         internal void UpdateSync()

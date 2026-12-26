@@ -1,3 +1,4 @@
+using System;
 using XingShuRuntime.Core;
 using XingShuRuntime.Utilities;
 using UnityEngine;
@@ -11,6 +12,7 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuPlayerCombatHudView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _playerHudEnabledToggle;
         private Toggle _playerHudHeadToggle;
         private Toggle _playerHudAvatarToggle;
@@ -32,6 +34,7 @@ namespace XingShuRuntime.UI
         internal XingShuPlayerCombatHudView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_PlayerCombatHud", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -60,9 +63,11 @@ namespace XingShuRuntime.UI
                 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceTopLeft(headHint.rectTransform, new Vector2(182f, -64f), new Vector2(320f, 30f));
 
+            Action afterReset = null;
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(card, "ResetPlayerHudLayout", "恢复默认",
-                () => { PlayerCombatStatusHud.ResetLayout(); UpdateSync(); }, 104f, 30f, 12);
+                () => { PlayerCombatStatusHud.ResetLayout(); UpdateSync(); afterReset?.Invoke(); }, 104f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-20f, -64f), new Vector2(104f, 30f));
+            afterReset = _peek.After(resetBtn);
 
             _playerHudCdToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudCdToggle", "冷却 CD", PlayerCombatStatusHud.ShowCd,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowCd(value); });
@@ -92,14 +97,14 @@ namespace XingShuRuntime.UI
                 PlayerCombatStatusHud.Scale,
                 v => { PlayerCombatStatusHud.SetScale(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _playerHudScaleSlider, out _playerHudScaleText);
+                out _playerHudScaleSlider, out _playerHudScaleText, _peek);
 
             XingShuViewCardHelper.AddSliderRow(card, "PlayerHudHeadOffY", "棋盘头顶高度偏移 Y（-120–120 px）", 198f,
                 XingShuConfigKeys.PlayerCombatHudHeadOffsetYMin, XingShuConfigKeys.PlayerCombatHudHeadOffsetYMax,
                 PlayerCombatStatusHud.HeadOffsetY, $"{Mathf.RoundToInt(PlayerCombatStatusHud.HeadOffsetY)} px",
                 v => { PlayerCombatStatusHud.SetHeadOffsetY(Mathf.Round(v)); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _playerHudHeadOffYSlider, out _playerHudHeadOffYText);
+                out _playerHudHeadOffYSlider, out _playerHudHeadOffYText, _peek);
 
             BuildStripCard(content);
         }
@@ -122,9 +127,11 @@ namespace XingShuRuntime.UI
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetRestyleNames(value); });
             XingShuViewCardHelper.PlaceTopLeft(_playerHudNamesToggle.GetComponent<RectTransform>(), new Vector2(20f, -66f), new Vector2(190f, 30f));
 
+            Action afterWholeReset = null;
             Button wholeBtn = XingShuViewCardHelper.CreateActionButton(card, "ResetPlayerPanel", "恢复整栏默认排版",
-                () => { PanelPlace.ResetAll(); UpdateSync(); }, 144f, 30f, 12);
+                () => { PanelPlace.ResetAll(); UpdateSync(); afterWholeReset?.Invoke(); }, 144f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(wholeBtn.GetComponent<RectTransform>(), new Vector2(-20f, -66f), new Vector2(144f, 30f));
+            afterWholeReset = _peek.After(wholeBtn);
             Text wholeHint = XingShuUIFactory.CreateText(card, "ResetPlayerPanelHint", "包括 Buff 图标、关键筹码、点赞和手牌", 12,
                 XingShuUITheme.SecondaryText, TextAnchor.MiddleRight);
             // Up to here from the left, which puts it below its button on a phone.

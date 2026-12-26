@@ -1,3 +1,4 @@
+using System;
 using XingShuRuntime.Core;
 using XingShuRuntime.Utilities;
 using UnityEngine;
@@ -11,6 +12,7 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuSelectRoleMapView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _selectRoleMapToggle;
         private Toggle _selectRoleMapLockToggle;
         private Slider _selectRoleMapScaleSlider;
@@ -26,6 +28,7 @@ namespace XingShuRuntime.UI
         internal XingShuSelectRoleMapView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_SelectRoleMap", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, () => SelectRoleMapNameHint.IsPanelInSight);
             BuildUI();
             UpdateSync();
         }
@@ -51,28 +54,30 @@ namespace XingShuRuntime.UI
                 value => { if (!_suppressCallbacks) SelectRoleMapNameHint.SetLocked(value); });
             XingShuViewCardHelper.PlaceTopLeft(_selectRoleMapLockToggle.GetComponent<RectTransform>(), new Vector2(20f, -66f), new Vector2(240f, 32f));
 
+            Action afterReset = null;
             Button resetMapBtn = XingShuViewCardHelper.CreateActionButton(mapHintCard, "ResetSelectRoleMapLayout", "恢复默认",
-                () => { SelectRoleMapNameHint.ResetLayout(); UpdateSync(); }, 104f, 30f, 12);
+                () => { SelectRoleMapNameHint.ResetLayout(); UpdateSync(); afterReset?.Invoke(); }, 104f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(resetMapBtn.GetComponent<RectTransform>(), new Vector2(-20f, -66f), new Vector2(104f, 30f));
+            afterReset = _peek.After(resetMapBtn);
 
             XingShuViewCardHelper.AddPercentSliderRow(mapHintCard, "MapScale", "显示大小（60%–180%）", 106f,
                 XingShuConfigKeys.SelectRoleMapNameScaleMin, XingShuConfigKeys.SelectRoleMapNameScaleMax,
                 SelectRoleMapNameHint.Scale,
                 v => { SelectRoleMapNameHint.SetScale(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _selectRoleMapScaleSlider, out _selectRoleMapScaleText);
+                out _selectRoleMapScaleSlider, out _selectRoleMapScaleText, _peek);
 
             XingShuViewCardHelper.AddPercentSliderRow(mapHintCard, "MapPosX", "水平位置 X（左 → 右）", 160f,
                 0f, 1f, SelectRoleMapNameHint.PosX,
                 v => { SelectRoleMapNameHint.SetPosition(v, SelectRoleMapNameHint.PosY); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _selectRoleMapXSlider, out _selectRoleMapXText);
+                out _selectRoleMapXSlider, out _selectRoleMapXText, _peek);
 
             XingShuViewCardHelper.AddPercentSliderRow(mapHintCard, "MapPosY", "垂直位置 Y（上 → 下）", 214f,
                 0f, 1f, SelectRoleMapNameHint.PosY,
                 v => { SelectRoleMapNameHint.SetPosition(SelectRoleMapNameHint.PosX, v); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _selectRoleMapYSlider, out _selectRoleMapYText);
+                out _selectRoleMapYSlider, out _selectRoleMapYText, _peek);
         }
 
         internal void UpdateSync()

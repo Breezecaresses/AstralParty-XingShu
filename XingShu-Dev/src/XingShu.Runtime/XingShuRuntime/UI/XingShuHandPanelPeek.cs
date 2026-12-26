@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using Core.Scene;
+using Tools;
 using UnityEngine;
 using UnityEngine.UI;
 using XingShuRuntime.Utilities;
@@ -6,8 +9,9 @@ using XingShuRuntime.Utilities;
 namespace XingShuRuntime.UI
 {
     /// <summary>
-    /// The settings window covers the panel above the hand, and the statistics. Each time those have been changed there the
-    /// window steps back for a moment, all but the controls that have been used, so that they can be seen.
+    /// The settings window covers in-game HUD overlays, board badges, and lobby backgrounds. Each time a position,
+    /// size, scale, or opacity control is adjusted, the window steps back to translucent (<see cref="Faint"/>) while
+    /// keeping only the active control row bright so live visual changes behind the window stay clearly visible.
     /// </summary>
     internal sealed class XingShuHandPanelPeek : MonoBehaviour
     {
@@ -23,19 +27,68 @@ namespace XingShuRuntime.UI
 
         private static bool IsDown => Input.GetMouseButton(0) || Input.touchCount > 0;
 
-        /// <summary>What to do after each change that has been made with these controls.</summary>
-        internal Action After(params Component[] controls)
+        /// <summary>Attaches or reuses a peek controller on a page root with the given visibility predicate.</summary>
+        internal static XingShuHandPanelPeek Attach(GameObject pageRoot, Func<bool> inSight)
         {
-            Transform card = controls[0].transform.parent;
+            if (pageRoot == null) return null;
+            XingShuHandPanelPeek peek = pageRoot.TryGetComponent(out XingShuHandPanelPeek existing)
+                ? existing
+                : pageRoot.AddComponent<XingShuHandPanelPeek>();
+            peek.InSight = inSight ?? (() => true);
+            return peek;
+        }
+
+        /// <summary>Finds an ancestor peek controller even while the page hierarchy is inactive during build.</summary>
+        internal static XingShuHandPanelPeek FindFor(GameObject node)
+        {
+            if (node == null) return null;
+            Transform cur = node.transform;
+            while (cur != null)
+            {
+                if (cur.TryGetComponent(out XingShuHandPanelPeek peek)) return peek;
+                cur = cur.parent;
+            }
+            return null;
+        }
+
+        /// <summary>Returns true while an active battle/spectator board scene is loaded behind the F1 window.</summary>
+        internal static bool IsInBattleScene()
+        {
+            if (BattleSceneController.inst == null) return false;
+            if (!SimpleSingletonProvider<SceneManager>.hasInstance) return false;
+            SceneManager sm = SimpleSingletonProvider<SceneManager>.inst;
+            return sm != null && sm.currentType != null && sm.currentType.Value == SceneType.Battle;
+        }
+
+        /// <summary>What to do after each change that has been made with these controls.</summary>
+        internal Action After(params Component[] controls) => AfterWhen(null, controls);
+
+        /// <summary>Same as <see cref="After"/>, with an optional per-control visibility predicate override.</summary>
+        internal Action AfterWhen(Func<bool> condition, params Component[] controls)
+        {
+            if (controls == null || controls.Length == 0) return () => { };
+            Transform card = null;
+            for (int i = 0; i < controls.Length; i++)
+            {
+                if (controls[i] != null)
+                {
+                    card = controls[i].transform.parent;
+                    break;
+                }
+            }
             CanvasGroup[] groups = null;
             return () =>
             {
                 if (groups == null)
                 {
-                    groups = new CanvasGroup[controls.Length];
-                    for (int i = 0; i < groups.Length; i++) groups[i] = StaysOf(controls[i], card);
+                    var list = new List<CanvasGroup>(controls.Length);
+                    for (int i = 0; i < controls.Length; i++)
+                    {
+                        if (controls[i] != null) list.Add(StaysOf(controls[i], card));
+                    }
+                    groups = list.ToArray();
                 }
-                StepBack(groups);
+                if (groups.Length > 0) StepBack(groups, condition);
             };
         }
 
@@ -44,13 +97,14 @@ namespace XingShuRuntime.UI
         private static CanvasGroup StaysOf(Component control, Transform card)
         {
             Transform row = control.transform.parent;
-            GameObject stays = control is Slider && row != card ? row.gameObject : control.gameObject;
+            GameObject stays = control is Slider && row != null && row != card ? row.gameObject : control.gameObject;
             return stays.TryGetComponent(out CanvasGroup group) ? group : stays.AddComponent<CanvasGroup>();
         }
 
-        private void StepBack(CanvasGroup[] used)
+        private void StepBack(CanvasGroup[] used, Func<bool> condition = null)
         {
-            if (!InSight()) return;
+            Func<bool> check = condition ?? InSight;
+            if (check != null && !check()) return;
             if (_window == null)
             {
                 Canvas canvas = GetComponentInParent<Canvas>();

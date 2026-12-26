@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 using XingShuRuntime.Utilities;
@@ -24,6 +25,9 @@ namespace XingShuRuntime.UI
         internal XingShuPanelPlaceRows(GameObject card, string id, string part, PanelPlace place, float top)
         {
             _place = place;
+            XingShuHandPanelPeek peek = XingShuHandPanelPeek.FindFor(card);
+            Action afterReset = null;
+
             _lock = XingShuUIFactory.CreateToggle(card, id + "Lock", "锁定位置", place.Locked,
                 value => { if (!_quiet) _place.SetLocked(value); });
             XingShuViewCardHelper.PlaceTopLeft(_lock.GetComponent<RectTransform>(), new Vector2(20f, -top), new Vector2(130f, 30f));
@@ -35,18 +39,19 @@ namespace XingShuRuntime.UI
             hint.rectTransform.offsetMin = new Vector2(160f, -top - 30f);
             hint.rectTransform.offsetMax = new Vector2(-154f, -top);
             Button reset = XingShuViewCardHelper.CreateActionButton(card, id + "Reset", "恢复位置和大小",
-                () => { _place.Reset(); Sync(); }, 124f, 30f, 12);
+                () => { _place.Reset(); Sync(); afterReset?.Invoke(); }, 124f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(reset.GetComponent<RectTransform>(), new Vector2(-20f, -top), new Vector2(124f, 30f));
+            if (peek != null) afterReset = peek.After(reset);
 
             float at = top + Lead;
             XingShuViewCardHelper.AddPercentSliderRow(card, id + "Scale",
                 $"大小（{Percent(PanelPlace.LeastScale)}–{Percent(place.MostScale)}）", at, PanelPlace.LeastScale, place.MostScale,
                 place.Scale, value => { _place.SetScale(Mathf.Round(value * 20f) / 20f); Sync(); }, () => _quiet,
-                out _scale, out _scaleText);
+                out _scale, out _scaleText, peek);
             XingShuViewCardHelper.AddSliderRow(card, id + "X", "水平位置（0 为默认，向右为正）", at + Row, PanelPlace.LeastX, PanelPlace.MostX,
-                place.X, Units(place.X), value => { _place.SetX(Mathf.Round(value)); Sync(); }, () => _quiet, out _x, out _xText);
+                place.X, Units(place.X), value => { _place.SetX(Mathf.Round(value)); Sync(); }, () => _quiet, out _x, out _xText, peek);
             XingShuViewCardHelper.AddSliderRow(card, id + "Y", "垂直位置（0 为默认，向下为正）", at + 2f * Row, PanelPlace.LeastY, PanelPlace.MostY,
-                place.Y, Units(place.Y), value => { _place.SetY(Mathf.Round(value)); Sync(); }, () => _quiet, out _y, out _yText);
+                place.Y, Units(place.Y), value => { _place.SetY(Mathf.Round(value)); Sync(); }, () => _quiet, out _y, out _yText, peek);
         }
 
         // Also follows what is dragged in a match or put back somewhere else.

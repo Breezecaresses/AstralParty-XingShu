@@ -16,6 +16,7 @@ namespace XingShuRuntime.UI
         private static readonly string[] CategoryIds = { "Move", "Hero", "Combat", "Debuff", "Event", "Other" };
 
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private readonly Toggle[] _categoryToggles = new Toggle[CategoryIds.Length];
         private Toggle _buffsToggle;
         private Text _buffSummary;
@@ -39,6 +40,7 @@ namespace XingShuRuntime.UI
         internal XingShuPlayerStarBuffView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_PlayerStarBuff", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             XingShuViewCardHelper.CreatePageScroll(_root, "PlayerStarBuffScrollView", out GameObject content);
             BuildBuffCard(content);
             BuildChipCard(content);
@@ -63,9 +65,11 @@ namespace XingShuRuntime.UI
             Button allOffBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffAllOffBtn", "全不选",
                 () => { PlayerStarBuffHud.SetAllCategories(false); UpdateSync(); }, 82f, 30f, 12);
             XingShuViewCardHelper.PlaceTopLeft(allOffBtn.GetComponent<RectTransform>(), new Vector2(120f, -64f), new Vector2(82f, 30f));
+            Action afterReset = null;
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffResetBtn", "恢复默认",
-                () => { PlayerStarBuffHud.ResetLayout(); UpdateSync(); }, 124f, 30f, 12);
+                () => { PlayerStarBuffHud.ResetLayout(); UpdateSync(); afterReset?.Invoke(); }, 124f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-20f, -64f), new Vector2(124f, 30f));
+            afterReset = _peek.After(resetBtn);
 
             for (int i = 0; i < CategoryIds.Length; i++)
             {
@@ -87,7 +91,7 @@ namespace XingShuRuntime.UI
                 PlayerStarBuffHud.MaxIcons, "",
                 v => { PlayerStarBuffHud.SetMaxIcons(Mathf.RoundToInt(v)); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _maxSlider, out _maxText);
+                out _maxSlider, out _maxText, _peek);
 
             AddListHeader(card, "StarBuffListHeader", "单独设置每个 Buff（勾选表示显示）", 446f);
             Button refreshBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffRefreshCatalog", "刷新Buff",

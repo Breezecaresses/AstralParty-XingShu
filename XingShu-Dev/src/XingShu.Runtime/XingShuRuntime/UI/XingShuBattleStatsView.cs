@@ -165,12 +165,21 @@ namespace XingShuRuntime.UI
         private void BuildWindows(GameObject content)
         {
             GameObject card = AddCard(content, "TrackerWindowsCard", "商店追踪和筹码追踪的窗口", 46f + 2f * RowHeight + 10f);
+            Action bgPeek = null, lettersPeek = null;
             XingShuViewCardHelper.AddPercentSliderRow(card, "Background", "背景不透明度", 46f, LeastBackground, 1f, Background,
-                value => SetShared(BackgroundKey, value), () => _syncing, out _backgroundSlider, out _backgroundText);
-            PlaceSlider(_backgroundSlider, _backgroundText, 46f);
+                value =>
+                {
+                    SetShared(BackgroundKey, value);
+                    bgPeek?.Invoke();
+                }, () => _syncing, out _backgroundSlider, out _backgroundText);
+            bgPeek = PlaceSlider(_backgroundSlider, _backgroundText, 46f, XingShuHandPanelPeek.IsInBattleScene);
             XingShuViewCardHelper.AddPercentSliderRow(card, "Letters", "文字不透明度", 46f + RowHeight, LeastText, 1f, Letters,
-                value => SetShared(TextKey, value), () => _syncing, out _lettersSlider, out _lettersText);
-            PlaceSlider(_lettersSlider, _lettersText, 46f + RowHeight);
+                value =>
+                {
+                    SetShared(TextKey, value);
+                    lettersPeek?.Invoke();
+                }, () => _syncing, out _lettersSlider, out _lettersText);
+            lettersPeek = PlaceSlider(_lettersSlider, _lettersText, 46f + RowHeight, XingShuHandPanelPeek.IsInBattleScene);
         }
 
         private static float Background => XingShuConfigService.GetFloat(BackgroundKey, XingShuConfigKeys.StatsWidgetBackgroundDefault);
@@ -246,7 +255,7 @@ namespace XingShuRuntime.UI
 
         // Name, slider and value in one row. On a phone the name and the value stand above the slider: they come first here.
         // Gives what is to be done each time it has been moved.
-        private Action PlaceSlider(Slider slider, Text value, float top)
+        private Action PlaceSlider(Slider slider, Text value, float top, Func<bool> condition = null)
         {
             var pair = (RectTransform)value.transform.parent;
             XingShuViewCardHelper.PlaceTopLeft(pair, new Vector2(Edge, -top), new Vector2(Column - Edge + StylesWidth + ValueWidth, RowHeight - 8f));
@@ -257,7 +266,7 @@ namespace XingShuRuntime.UI
             name.color = XingShuUITheme.SecondaryText;
             // Where nothing is filled the end of the bar would stick out to the left of the track.
             slider.fillRect.parent.gameObject.AddComponent<RectMask2D>().padding = new Vector4(0f, -4f, -8f, -4f);
-            return _peek.After(slider, pair);
+            return _peek.AfterWhen(condition, slider, pair);
         }
 
         private Action<T> Change<T>(Action<T> set)

@@ -14,6 +14,10 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuAdvancedSettingsView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
+        private Action _afterAssistSizePeek;
+        private Action _afterAssistAlphaPeek;
+        private Action _afterAssistScalePeek;
 
         // Card B: 悬浮交互与辅助球 (Assist Ball & Menu)
         private Toggle _autoHideToggle;
@@ -68,6 +72,7 @@ namespace XingShuRuntime.UI
         internal XingShuAdvancedSettingsView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_AdvancedSettings", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, () => true);
             RectTransform rootRt = _root.GetComponent<RectTransform>();
             rootRt.anchorMin = Vector2.zero;
             rootRt.anchorMax = Vector2.one;
@@ -232,6 +237,7 @@ namespace XingShuRuntime.UI
             ssRt.pivot = new Vector2(0.5f, 1f);
             ssRt.anchoredPosition = new Vector2(0f, -148f);
             ssRt.sizeDelta = new Vector2(-48f, 24f);
+            _afterAssistSizePeek = _peek.After(_assistSizeSlider, sizeLabel, _assistSizeValueText);
 
             // Row 4: 悬浮球透明度 Slider
             Text alphaLabel = XingShuUIFactory.CreateText(cardGo, "AlphaLabel", "悬浮球透明度", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
@@ -258,6 +264,7 @@ namespace XingShuRuntime.UI
             asRt.pivot = new Vector2(0.5f, 1f);
             asRt.anchoredPosition = new Vector2(0f, -200f);
             asRt.sizeDelta = new Vector2(-48f, 24f);
+            _afterAssistAlphaPeek = _peek.After(_assistAlphaSlider, alphaLabel, _assistAlphaValueText);
 
             // Row 5: 悬浮菜单缩放 Slider
             Text dScaleLabel = XingShuUIFactory.CreateText(cardGo, "DScaleLabel", "悬浮菜单缩放", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
@@ -284,6 +291,7 @@ namespace XingShuRuntime.UI
             dssRt.pivot = new Vector2(0.5f, 1f);
             dssRt.anchoredPosition = new Vector2(0f, -252f);
             dssRt.sizeDelta = new Vector2(-48f, 24f);
+            _afterAssistScalePeek = _peek.After(_assistScaleSlider, dScaleLabel, _assistScaleValueText);
 
             Text noteText = XingShuUIFactory.CreateText(cardGo, "Note", "热键目前维持默认配置读取与安全绑定；悬浮菜单缩放影响快捷菜单渲染尺寸", 11, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
             RectTransform ntRt = noteText.rectTransform;
@@ -743,6 +751,7 @@ namespace XingShuRuntime.UI
             XingShuConfigService.SetFloat(XingShuConfigKeys.AssistSize, val);
             XingShuConfigService.Save();
             AssistBallGUI.RefreshFromConfig();
+            _afterAssistSizePeek?.Invoke();
         }
 
         private void OnAssistAlphaSliderChanged(float val)
@@ -752,6 +761,7 @@ namespace XingShuRuntime.UI
             XingShuConfigService.SetFloat(XingShuConfigKeys.AssistAlpha, val);
             XingShuConfigService.Save();
             AssistBallGUI.RefreshFromConfig();
+            _afterAssistAlphaPeek?.Invoke();
         }
 
         private void OnAssistScaleSliderChanged(float val)
@@ -761,6 +771,7 @@ namespace XingShuRuntime.UI
             XingShuConfigService.SetFloat(XingShuConfigKeys.AssistDesktopScale, val);
             XingShuConfigService.Save();
             AssistBallGUI.RefreshFromConfig();
+            _afterAssistScalePeek?.Invoke();
         }
 
         // ==========================================

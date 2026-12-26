@@ -1,3 +1,4 @@
+using System;
 using XingShuRuntime.Core;
 using XingShuRuntime.MatchPort;
 using XingShuRuntime.Utilities;
@@ -13,6 +14,7 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuShopTrackerView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _windowVisibleToggle;
         private Toggle _panelLockToggle;
         private Slider _panelScaleSlider;
@@ -41,6 +43,7 @@ namespace XingShuRuntime.UI
         internal XingShuShopTrackerView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_ShopTracker", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -120,7 +123,7 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
-                out _showcaseScaleSlider, out _showcaseScaleValueText);
+                out _showcaseScaleSlider, out _showcaseScaleValueText, _peek);
 
             _showcasePosStatusText = XingShuUIFactory.CreateText(card1, "ShopShowcasePosStatus", "", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceStretchTop(_showcasePosStatusText.rectTransform, 288f, 22f, 40f);
@@ -129,13 +132,16 @@ namespace XingShuRuntime.UI
                 () => SelectionShowcaseOverlay.StartPositionPreview(SelectionShowcaseKind.ShopCards, reopenTab: 30), 178f, 34f, 12);
             XingShuViewCardHelper.PlaceTopLeft(previewPosBtn.GetComponent<RectTransform>(), new Vector2(20f, -322f), new Vector2(178f, 34f));
 
+            Action afterResetShowcase = null;
             Button resetShowcaseBtn = XingShuViewCardHelper.CreateActionButton(card1, "ResetShopShowcaseLayout", "重置弹窗位置与大小",
                 () =>
                 {
                     SelectionShowcaseOverlay.ResetShopLayout();
                     UpdateSync();
+                    afterResetShowcase?.Invoke();
                 }, 162f, 34f, 12);
             XingShuViewCardHelper.PlaceTopLeft(resetShowcaseBtn.GetComponent<RectTransform>(), new Vector2(210f, -322f), new Vector2(162f, 34f));
+            afterResetShowcase = _peek.After(resetShowcaseBtn);
 
             // Card 2: 商店购牌记录浮窗（显示 / 缩放 / 拖动锁定）
             GameObject cardPanel = XingShuViewCardHelper.CreateCardContainer(content, "Card_ShopWindowControl", 196f);
@@ -164,15 +170,18 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
-                out _panelScaleSlider, out _panelScaleValueText);
+                out _panelScaleSlider, out _panelScaleValueText, _peek);
 
+            Action afterResetPos = null;
             Button resetPosBtn = XingShuViewCardHelper.CreateActionButton(cardPanel, "ResetShopPos", "重置记录窗位置与大小",
                 () =>
                 {
                     MatchShopPanel.ResetLayout();
                     UpdateSync();
+                    afterResetPos?.Invoke();
                 }, 168f, 32f, 12);
             XingShuViewCardHelper.PlaceTopLeft(resetPosBtn.GetComponent<RectTransform>(), new Vector2(20f, -146f), new Vector2(168f, 32f));
+            afterResetPos = _peek.After(resetPosBtn);
 
             // Card 3: 商店记录显示样式
             GameObject card2 = XingShuViewCardHelper.CreateCardContainer(content, "Card_ShopOptions", 232f);
@@ -209,7 +218,7 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
-                out _fontSlider, out _fontValueText);
+                out _fontSlider, out _fontValueText, _peek);
         }
 
         private static string FormatFontDelta(int delta) => delta > 0 ? $"+{delta}px" : (delta < 0 ? $"{delta}px" : "标准");

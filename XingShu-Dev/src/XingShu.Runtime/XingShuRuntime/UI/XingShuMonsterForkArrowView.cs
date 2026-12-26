@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 using XingShuRuntime.Core;
@@ -12,6 +13,7 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuMonsterForkArrowView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _enabledToggle;
         private Toggle _pveOnlyToggle;
         private Toggle _rankNumToggle;
@@ -27,6 +29,7 @@ namespace XingShuRuntime.UI
         internal XingShuMonsterForkArrowView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_MonsterForkArrows", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -69,18 +72,20 @@ namespace XingShuRuntime.UI
                 MonsterForkArrowRuntime.ArrowScale,
                 v => { MonsterForkArrowRuntime.SetArrowScale(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _scaleSlider, out _scaleText);
+                out _scaleSlider, out _scaleText, _peek);
 
             XingShuViewCardHelper.AddPercentSliderRow(mainCard, "ForkArrowAlpha", "箭头不透明度（35%–100%）", 252f,
                 XingShuConfigKeys.MonsterForkArrowsAlphaMin, XingShuConfigKeys.MonsterForkArrowsAlphaMax,
                 MonsterForkArrowRuntime.ArrowAlpha,
                 v => { MonsterForkArrowRuntime.SetArrowAlpha(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _alphaSlider, out _alphaText);
+                out _alphaSlider, out _alphaText, _peek);
 
+            Action afterReset = null;
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(mainCard, "ResetForkArrows", "恢复默认外观",
-                () => { MonsterForkArrowRuntime.ResetLayout(); UpdateSync(); }, 182f, 32f);
+                () => { MonsterForkArrowRuntime.ResetLayout(); UpdateSync(); afterReset?.Invoke(); }, 182f, 32f);
             XingShuViewCardHelper.PlaceTopLeft(resetBtn.GetComponent<RectTransform>(), new Vector2(20f, -330f), new Vector2(182f, 32f));
+            afterReset = _peek.After(resetBtn);
 
             // Card 2: 当前地图分叉口优先级明细
             GameObject infoCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_MonsterForkOverview", 270f);

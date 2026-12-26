@@ -14,6 +14,8 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuFreeCameraView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
+        private Action _afterFitPeek;
 
         // Card 1: 顶部主功能与状态卡片
         private Toggle _enableToggle;
@@ -45,6 +47,7 @@ namespace XingShuRuntime.UI
         internal XingShuFreeCameraView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_FreeCamera", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, () => XingShuHandPanelPeek.IsInBattleScene() && MapCameraGUI.IsCameraEnabled);
             RectTransform rootRt = _root.GetComponent<RectTransform>();
             rootRt.anchorMin = Vector2.zero;
             rootRt.anchorMax = Vector2.one;
@@ -152,6 +155,7 @@ namespace XingShuRuntime.UI
             fitRt.pivot = new Vector2(0f, 1f);
             fitRt.anchoredPosition = new Vector2(20f, -44f);
             fitRt.sizeDelta = new Vector2(140f, 36f);
+            _afterFitPeek = _peek.After(_btnFit);
 
             _btnRestoreClose = XingShuUIFactory.CreateButton(card2, "Btn_RestoreClose", "还原并关闭", btnSecSprite, XingShuUITheme.ButtonSecondaryBase, XingShuUITheme.Danger, OnRestoreCloseClicked, 13);
             RectTransform rcRt = _btnRestoreClose.GetComponent<RectTransform>();
@@ -236,6 +240,7 @@ namespace XingShuRuntime.UI
         private void OnFitClicked()
         {
             MapCameraGUI.RequestFit();
+            _afterFitPeek?.Invoke();
         }
 
         private void OnRestoreCloseClicked()

@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 using XingShuRuntime.Core;
@@ -12,6 +13,7 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuLandingThreatView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _enabledToggle;
         private Toggle _onlySelfToggle;
         private Toggle _remoteDiceToggle;
@@ -32,6 +34,7 @@ namespace XingShuRuntime.UI
         internal XingShuLandingThreatView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_LandingThreat", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -92,7 +95,7 @@ namespace XingShuRuntime.UI
                 LandingThreatRuntime.BadgeScale,
                 v => { LandingThreatRuntime.SetBadgeScale(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _scaleSlider, out _scaleText);
+                out _scaleSlider, out _scaleText, _peek);
 
             XingShuViewCardHelper.AddSliderRow(mainCard, "LandingThreatOffsetY", "胶囊垂直位置微调（-60 ~ +60 px）", 352f,
                 XingShuConfigKeys.LandingThreatOffsetYMin, XingShuConfigKeys.LandingThreatOffsetYMax,
@@ -100,11 +103,13 @@ namespace XingShuRuntime.UI
                 Mathf.RoundToInt(LandingThreatRuntime.BadgeOffsetY) + " px",
                 v => { LandingThreatRuntime.SetBadgeOffsetY(Mathf.Round(v)); UpdateSync(); },
                 () => _suppressCallbacks,
-                out _offsetYSlider, out _offsetYText);
+                out _offsetYSlider, out _offsetYText, _peek);
 
+            Action afterReset = null;
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(mainCard, "ResetLandingThreat", "恢复默认设置",
-                () => { LandingThreatRuntime.ResetDefaults(); UpdateSync(); }, 156f, 32f);
+                () => { LandingThreatRuntime.ResetDefaults(); UpdateSync(); afterReset?.Invoke(); }, 156f, 32f);
             XingShuViewCardHelper.PlaceTopLeft(resetBtn.GetComponent<RectTransform>(), new Vector2(20f, -438f), new Vector2(156f, 32f));
+            afterReset = _peek.After(resetBtn);
 
             // Card 2: 当前落点受击明细
             GameObject infoCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_LandingThreatOverview", 280f);

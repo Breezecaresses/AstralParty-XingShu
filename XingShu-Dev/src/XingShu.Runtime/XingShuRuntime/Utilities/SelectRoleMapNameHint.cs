@@ -37,6 +37,7 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
     private string _lastTextKey = "";
 
     internal static bool IsEnabled => _instance != null && _instance._enabled;
+    internal static bool IsPanelInSight => _instance != null && _instance._panel != null && !_instance._panel.isDisposed && _instance._panel.visible && _instance._panel.onStage;
     internal static float PosX => _instance != null ? _instance._posX
         : FloatingHintLayoutMath.FiniteClamp(XingShuConfigService.GetFloat(XingShuConfigKeys.SelectRoleMapNamePosX, XingShuConfigKeys.SelectRoleMapNamePosXDefault), 0f, 1f, XingShuConfigKeys.SelectRoleMapNamePosXDefault);
     internal static float PosY => _instance != null ? _instance._posY

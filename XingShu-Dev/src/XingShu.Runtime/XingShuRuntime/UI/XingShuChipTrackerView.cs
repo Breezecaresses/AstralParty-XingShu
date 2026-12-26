@@ -1,3 +1,4 @@
+using System;
 using XingShuRuntime.Core;
 using XingShuRuntime.MatchPort;
 using XingShuRuntime.Utilities;
@@ -21,6 +22,7 @@ namespace XingShuRuntime.UI
         }
 
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _windowVisibleToggle;
         private Toggle _panelLockToggle;
         private Slider _panelScaleSlider;
@@ -59,6 +61,7 @@ namespace XingShuRuntime.UI
         internal XingShuChipTrackerView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_ChipTracker", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -120,7 +123,7 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
-                out _showcaseScaleSlider, out _showcaseScaleValueText);
+                out _showcaseScaleSlider, out _showcaseScaleValueText, _peek);
 
             _showcasePosStatusText = XingShuUIFactory.CreateText(card1, "ChipShowcasePosStatus", "", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceStretchTop(_showcasePosStatusText.rectTransform, 252f, 22f, 40f);
@@ -129,13 +132,16 @@ namespace XingShuRuntime.UI
                 () => SelectionShowcaseOverlay.StartPositionPreview(SelectionShowcaseKind.RelicChoices, reopenTab: 31), 178f, 34f, 12);
             XingShuViewCardHelper.PlaceTopLeft(previewPosBtn.GetComponent<RectTransform>(), new Vector2(20f, -286f), new Vector2(178f, 34f));
 
+            Action afterResetShowcase = null;
             Button resetShowcaseBtn = XingShuViewCardHelper.CreateActionButton(card1, "ResetChipShowcaseLayout", "重置弹窗位置与大小",
                 () =>
                 {
                     SelectionShowcaseOverlay.ResetChipLayout();
                     UpdateSync();
+                    afterResetShowcase?.Invoke();
                 }, 162f, 34f, 12);
             XingShuViewCardHelper.PlaceTopLeft(resetShowcaseBtn.GetComponent<RectTransform>(), new Vector2(210f, -286f), new Vector2(162f, 34f));
+            afterResetShowcase = _peek.After(resetShowcaseBtn);
 
             // Card 2: 筹码记录浮窗（显示 / 缩放 / 拖动锁定）
             GameObject cardPanel = XingShuViewCardHelper.CreateCardContainer(content, "Card_ChipWindowControl", 196f);
@@ -164,15 +170,18 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
-                out _panelScaleSlider, out _panelScaleValueText);
+                out _panelScaleSlider, out _panelScaleValueText, _peek);
 
+            Action afterResetPos = null;
             Button resetPosBtn = XingShuViewCardHelper.CreateActionButton(cardPanel, "ResetChipPos", "重置记录窗位置与大小",
                 () =>
                 {
                     MatchChipPanel.ResetLayout();
                     UpdateSync();
+                    afterResetPos?.Invoke();
                 }, 168f, 32f, 12);
             XingShuViewCardHelper.PlaceTopLeft(resetPosBtn.GetComponent<RectTransform>(), new Vector2(20f, -146f), new Vector2(168f, 32f));
+            afterResetPos = _peek.After(resetPosBtn);
 
             // Card 3: 筹码品质配色与显示自定义
             GameObject card2 = XingShuViewCardHelper.CreateCardContainer(content, "Card_ChipStyleCustom", 438f);
@@ -237,7 +246,7 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
-                out _fontSlider, out _fontValueText);
+                out _fontSlider, out _fontValueText, _peek);
 
             _previewText = XingShuUIFactory.CreateText(card2, "ChipPreview", "", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
             _previewText.supportRichText = true;
