@@ -146,6 +146,44 @@ const withChipDamage = checkReplaySummary({
 assert.equal(withChipDamage.players[0].chipDamage, 153);
 assert.equal(withChipDamage.players[0].chipDamageDetails?.length, 2);
 
+const enriched = checkReplayReport({
+  ...report,
+  players: [{
+    ...players[0],
+    maxHitStepIndex: 0,
+    maxHitRound: 1,
+    maxHitTarget: '典狱长',
+    useCard: 6,
+    useSkill: 3,
+    effectCardCount: 4,
+    battleCardCount: 2,
+    battleStats: {
+      attackCount: 5, defendCount: 2, fightBackCount: 1,
+      dodgeAttempts: 2, dodgeSuccesses: 1,
+      atkDiceAvg: 4.5, defDiceAvg: 3.0, diceOneCount: 1, diceSixCount: 2,
+    },
+    killMonsters: [{ id: 20010, name: '魔法茶壶', count: 3 }],
+  }, ...players.slice(1)],
+  roundTrends: [{
+    round: 1,
+    players: { [players[0].id]: { totalDamage: 12, killCount: 1, totalGold: 15, movePoint: 6, totalInjured: 2, totalDie: 0, treatmentScore: 4 } },
+  }],
+  starEvents: [{ round: 1, pid: players[0].id, stars: 1 }],
+  deathEvents: [{ round: 1, pid: players[1].id, killerName: '典狱长', isSelf: false }],
+  battles: [{
+    index: 1, stepIndex: 0, round: 1, attackerPid: players[0].id, attackerName: 'P1 角色1', attackerIsPlayer: true,
+    defenderPid: '70154', defenderName: '魔法茶壶', defenderIsPlayer: false, isFightBack: false,
+    atkRoll: 6, atkTotal: 8, atkCards: ['攻击(中)'], defRoll: 2, defTotal: 3, defCards: [],
+    dodge: false, dodgeSuccess: false, damage: 5, killed: true,
+  }],
+  matchEvents: [{ round: 1, stepIndex: 0, kind: 'map_event', eventId: 32121, title: '狱长降临', detail: '' }],
+});
+assert.equal(enriched.battles?.length, 1);
+assert.equal(enriched.deathEvents?.[0].killerName, '典狱长');
+assert.equal(enriched.roundTrends[0].players[players[0].id].treatmentScore, 4);
+assert.throws(() => checkReplaySummary({ ...summary, players: [{ ...players[0], battleStats: { attackCount: 'bad' } as unknown as ReplayPlayerReport['battleStats'] }] }), invalid);
+assert.throws(() => checkReplayReport({ ...report, battles: [{ round: 1, stepIndex: 'bad' }] as unknown as ReplayAnalysisReport['battles'] }), invalid);
+
 // Exclude only the ambiguous participant. Do not shift later events or rewrite the raw data.
 const conflict = { ...steps[0], players: [...steps[0].players, { ...steps[0].players[0], stars: 2 }] };
 const normalized = checkReplayReport({ ...report, steps: [conflict, steps[1]] });

@@ -20,7 +20,7 @@ const chip = (c: ReplayChipInfo) => !!c && integer(c.id) && text(c.name) &&
   [c.qualityName, c.desc, c.description, c.tag, c.image].every(optionalText);
 // The overview's round selector allocates from these values.
 const round = (n: number) => integer(n) && n >= 0 && n <= 10_000;
-const trendFields = ['totalDamage', 'killCount', 'totalGold', 'movePoint', 'totalInjured', 'totalDie'];
+const trendFields = ['totalDamage', 'killCount', 'totalGold', 'movePoint', 'totalInjured', 'totalDie', 'treatmentScore'];
 const economyFields = ['monster', 'transfer', 'chip', 'other', 'out', 'net'];
 const stats = (fields: string[]) => (row: { round: number; players: object; label?: string }) =>
   !!row && round(row.round) && optionalText(row.label) && record(row.players) &&
@@ -79,18 +79,32 @@ const damageBreakdown = (v: unknown) =>
   v == null || (record(v) && damageBreakdownFields.every(key => optionalNumber(v[key])));
 const chipDamageDetail = (d: { id: number; name: string; damage: number }) =>
   !!d && integer(d.id) && text(d.name) && optionalNumber(d.damage);
+const battleStatsFields = ['attackCount', 'defendCount', 'fightBackCount', 'dodgeAttempts', 'dodgeSuccesses', 'atkDiceAvg', 'defDiceAvg', 'diceOneCount', 'diceSixCount'];
+const battleStats = (v: unknown) =>
+  v == null || (record(v) && battleStatsFields.every(key => optionalNumber(v[key])));
+const killMonsterItem = (k: { id: number; name: string; count: number }) =>
+  !!k && integer(k.id) && text(k.name) && optionalNumber(k.count);
 
 // Older summaries omit some counters and may serialize UIDs as strings. Validate provided
 // values before they reach JSX, arithmetic or the export templates, without fabricating zeros.
 function settlement(p: ReplayPlayerReport & { stars?: number; battleDiceSixCount?: number }) {
   return !!p && text(p.id) && !!p.id && text(p.label) && text(p.nick) && text(p.heroName) &&
     integer(p.heroId) && integer(p.slot) && optionalId(p.pid) && optionalFlag(p.finalKillBoss) &&
-    [p.level, p.initGold, p.rank, p.pkDamageMax, p.killCount, p.totalDamage, p.realDamage, p.chipDamage,
-      p.taskMonsterDamage, p.bossDamage, p.totalDie, p.totalInjured, p.treatmentScore, p.movePoint,
-      p.totalGold, p.transferOut, p.transferIn, p.stolenGold, p.starSpend, p.netEconomy, p.conversionRatio,
+    optionalText(p.maxHitTarget) &&
+    [p.level, p.initGold, p.rank, p.pkDamageMax, p.maxHitStepIndex, p.maxHitRound,
+      p.killCount, p.totalDamage, p.realDamage, p.chipDamage,
+      p.taskMonsterDamage, p.bossDamage, p.totalDie, p.totalInjured, p.treatmentScore,
+      p.healGiven, p.healReceived, p.movePoint,
+      p.totalGold, p.transferOut, p.transferIn, p.stolenGold, p.starSpend, p.shopSpend, p.chipShopSpend,
+      p.rerollCount, p.chipCount, p.useCard, p.useSkill, p.effectCardCount, p.battleCardCount,
+      p.actionOverTime, p.goldRelicNum, p.crimeNum, p.pveLevel, p.skinId,
+      p.plantCount, p.plantShopBuyCount, p.useCandyCount,
+      p.netEconomy, p.conversionRatio,
       p.pre6PayCount, p.pre6OppCount, p.pre6Willingness, p.stars, p.battleDiceSixCount].every(optionalNumber) &&
     damageBreakdown(p.damageBreakdown) &&
+    battleStats(p.battleStats) &&
     (p.chipDamageDetails == null || list(p.chipDamageDetails, chipDamageDetail)) &&
+    (p.killMonsters == null || list(p.killMonsters, killMonsterItem)) &&
     list(p.relics, chip);
 }
 
@@ -166,6 +180,16 @@ export function checkReplayReport(r: ReplayAnalysisReport, mid?: string, server?
       !list(r.missions, m => !!m && optionalId(m.id) && text(m.title) && optionalFlag(m.isMonsterMission) &&
         (m.damageByPlayer == null || (record(m.damageByPlayer) && Object.values(m.damageByPlayer).every(optionalNumber))) &&
         [m.appearedRound, m.completedRound, m.progress, m.total].every(optionalNumber)) ||
+      (r.starEvents != null && !list(r.starEvents, s => !!s && round(s.round) && text(s.pid) && optionalNumber(s.stars))) ||
+      (r.deathEvents != null && !list(r.deathEvents, d => !!d && round(d.round) && text(d.pid) && optionalText(d.killerName) && optionalFlag(d.isSelf))) ||
+      (r.battles != null && !list(r.battles, b => !!b && round(b.round) && integer(b.stepIndex) &&
+        [b.attackerPid, b.attackerName, b.defenderPid, b.defenderName, b.battleId].every(optionalText) &&
+        [b.index, b.atkRoll, b.atkTotal, b.defRoll, b.defTotal, b.damage, b.rawDamage, b.dropGold].every(optionalNumber) &&
+        [b.attackerIsPlayer, b.defenderIsPlayer, b.isFightBack, b.isPursuit, b.dodge, b.dodgeSuccess, b.killed].every(optionalFlag) &&
+        (b.atkCards == null || list(b.atkCards, text)) && (b.defCards == null || list(b.defCards, text)))) ||
+      (r.matchEvents != null && !list(r.matchEvents, e => !!e && round(e.round) && integer(e.stepIndex) &&
+        text(e.kind) && text(e.title) && [e.actorPid, e.detail].every(optionalText) &&
+        [e.eventId, e.state].every(optionalNumber))) ||
       !list(r.highlights, text)) invalid();
   const aliases = new Map(summary.players.filter((p, i) => p.label !== r.players[i].label).map(p => [p.id, p.label]));
   const withAlias = <T extends { pid: string; playerLabel: string }>(e: T): T =>

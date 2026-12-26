@@ -104,7 +104,77 @@ export interface ReplayEconomyEvent {
   delta: number;
   gold: number;
   peerPid?: string;
+  peerName?: string;
   stars?: number;
+  label?: string;
+  cards?: string[];
+  monster?: string;
+  thief?: string;
+  via?: string;
+  chipName?: string;
+}
+
+export interface ReplayPlayerBattleStats {
+  attackCount: number;
+  defendCount: number;
+  fightBackCount: number;
+  dodgeAttempts: number;
+  dodgeSuccesses: number;
+  atkDiceAvg: number | null;
+  defDiceAvg: number | null;
+  diceOneCount: number;
+  diceSixCount: number;
+}
+
+export interface ReplayBattleEvent {
+  index: number;
+  stepIndex: number;
+  round: number;
+  battleId?: string;
+  attackerPid: string;
+  attackerName: string;
+  attackerIsPlayer: boolean;
+  defenderPid: string;
+  defenderName: string;
+  defenderIsPlayer: boolean;
+  isFightBack: boolean;
+  isPursuit?: boolean;
+  atkRoll: number;
+  atkTotal: number;
+  atkCards: string[];
+  defRoll: number;
+  defTotal: number;
+  defCards: string[];
+  dodge: boolean;
+  dodgeSuccess: boolean;
+  damage: number;
+  rawDamage?: number;
+  killed: boolean;
+  dropGold?: number;
+}
+
+export interface ReplayStarEvent {
+  round: number;
+  pid: string;
+  stars: number;
+}
+
+export interface ReplayDeathEvent {
+  round: number;
+  pid: string;
+  killerName: string;
+  isSelf: boolean;
+}
+
+export interface ReplayMatchEvent {
+  round: number;
+  stepIndex: number;
+  kind: string;
+  actorPid?: string;
+  eventId?: number;
+  state?: number;
+  title: string;
+  detail?: string;
 }
 
 export interface ReplayTransferOpportunity {
@@ -134,7 +204,11 @@ export interface ReplayPlayerReport {
   level: number;
   initGold: number;
   rank?: number;
+  battleDiceSixCount?: number;
   pkDamageMax?: number;
+  maxHitStepIndex?: number | null;
+  maxHitRound?: number | null;
+  maxHitTarget?: string;
   killCount: number;
   totalDamage: number;
   realDamage: number;
@@ -156,12 +230,36 @@ export interface ReplayPlayerReport {
   totalDie: number;
   totalInjured: number;
   treatmentScore: number;
+  healGiven?: number;
+  healReceived?: number;
   movePoint: number;
   totalGold: number;
   transferOut: number;
   transferIn: number;
   stolenGold: number;
   starSpend: number;
+  shopSpend?: number;
+  chipShopSpend?: number;
+  rerollCount?: number;
+  chipCount?: number;
+  useCard?: number;
+  useSkill?: number;
+  effectCardCount?: number;
+  battleCardCount?: number;
+  battleStats?: ReplayPlayerBattleStats;
+  killMonsters?: Array<{
+    id: number;
+    name: string;
+    count: number;
+  }>;
+  actionOverTime?: number;
+  goldRelicNum?: number;
+  crimeNum?: number;
+  pveLevel?: number;
+  skinId?: number;
+  plantCount?: number;
+  plantShopBuyCount?: number;
+  useCandyCount?: number;
   stars?: number;
   netEconomy: number;
   conversionRatio: number;
@@ -239,6 +337,7 @@ export interface ReplayRoundTrendPlayerStats {
   movePoint: number;
   totalInjured: number;
   totalDie: number;
+  treatmentScore?: number;
 }
 
 export interface ReplayRoundTrendItem {
@@ -311,6 +410,10 @@ export interface ReplayAnalysisReport {
   roundEconomy: ReplayRoundEconomyItem[];
   economyEvents?: ReplayEconomyEvent[];
   chipEvents: ReplayChipEvent[];
+  starEvents?: ReplayStarEvent[];
+  deathEvents?: ReplayDeathEvent[];
+  battles?: ReplayBattleEvent[];
+  matchEvents?: ReplayMatchEvent[];
   highlights: string[];
   board: {
     layoutMode?: string;

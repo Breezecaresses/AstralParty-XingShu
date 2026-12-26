@@ -240,6 +240,7 @@ const KIND_META: Record<string, { label: string; tone: string }> = {
   card: { label: '出牌', tone: 'accent' },
   chip: { label: '筹码', tone: 'ok' },
   mission: { label: '任务', tone: 'ok' },
+  event: { label: '事件', tone: 'info' },
   round: { label: '轮次', tone: 'neutral' },
   star: { label: '升星', tone: 'gold' },
 };

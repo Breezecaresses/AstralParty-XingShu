@@ -1,3 +1,4 @@
+import { useContext, useMemo } from 'react';
 import { replayChipIcons } from '../../pages/player/replay/replayChipIcons';
 import { individualRank } from '../../pages/player/replay/replayExports';
 import { bossContribution, bossFinisher, type replayOverview } from '../../pages/player/replay/replayOverview';
@@ -7,9 +8,10 @@ import {
   formatSignedInt,
 } from '../../pages/player/replay/replayShared';
 import { plainRichGameName } from '../../shared/richGameName';
-import { useCast } from './cast';
+import { CastContext, useCast } from './cast';
 import { Stand } from './Face';
 import { ChipIcons, usePeek, type Player, type Report } from './parts';
+import { sayer } from './say.ts';
 
 interface Column {
   label: string;
@@ -20,25 +22,77 @@ interface Column {
   signed?: boolean;
   /** 数字大不代表打得好，不标最高。 */
   neutral?: boolean;
+  /** 极值类数字不能跨人相加，全队合计行留短横。 */
+  noSum?: boolean;
 }
 
+const damageBreakdownText = (player: Player) => {
+  const b = player.damageBreakdown;
+  if (!b) return undefined;
+  const parts = [
+    b.combat > 0 && `战斗 ${formatInt(b.combat)}`,
+    b.skill > 0 && `技能 ${formatInt(b.skill)}`,
+    b.card > 0 && `卡牌 ${formatInt(b.card)}`,
+    b.chip > 0 && `筹码 ${formatInt(b.chip)}`,
+    b.other > 0 && `其他 ${formatInt(b.other)}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join('，') : undefined;
+};
+
+const killMonstersText = (player: Player) =>
+  player.killMonsters?.length
+    ? player.killMonsters.slice(0, 6).map((m) => `${m.name} ×${m.count}`).join('，')
+    : undefined;
+
+const healText = (player: Player) => {
+  const parts = [
+    known(player.healGiven) && player.healGiven > 0 && `回血/治疗 ${formatInt(player.healGiven)}`,
+    known(player.healReceived) && player.healReceived > 0 && `受疗 ${formatInt(player.healReceived)}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join('，') : undefined;
+};
+
+const maxHitText = (player: Player) => {
+  const parts = [
+    player.maxHitRound ? `第 ${player.maxHitRound} 轮` : '',
+    player.maxHitTarget ? `目标：${player.maxHitTarget}` : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join('，') : undefined;
+};
+
 /** 这一局该比哪几样：对战局看净经济，合作局看转出和收到。没人碰过的任务怪和 Boss 在对战局里不占一列；没人靠筹码打出伤害、或者回放里没有这一项时，也没有那一列。 */
-function columnsFor({ mode, cooperative }: ReturnType<typeof replayOverview>, players: readonly Player[]): Column[] {
+function columnsFor({ mode, cooperative }: ReturnType<typeof replayOverview>, report: Report, words: (text: string) => string): Column[] {
+  const { players, deathEvents } = report;
   const versus = mode === 'pvp';
+  const deathDetail = (player: Player) => {
+    const rows = (deathEvents ?? []).filter((d) => d.pid === player.id);
+    if (!rows.length) return undefined;
+    return rows.map((d) => `第 ${d.round} 轮（${d.isSelf ? '自损' : d.killerName ? words(d.killerName) : '未知'}）`).join('，');
+  };
+  const maxHitDetail = (player: Player) => {
+    const text = maxHitText(player);
+    return text ? words(text) : undefined;
+  };
   return [
-    { label: '输出伤害', value: (player) => player.totalDamage },
-    { label: '有效伤害', value: (player) => player.realDamage },
+    { label: '输出伤害', value: (player) => player.totalDamage, detail: damageBreakdownText },
+    { label: '有效伤害', value: (player) => player.realDamage, detail: damageBreakdownText },
     ...(players.some((player) => known(player.chipDamage) && player.chipDamage > 0)
       ? [{ label: '筹码伤害', value: (player: Player) => player.chipDamage, detail: chipDamageList }]
+      : []),
+    ...(players.some((player) => known(player.pkDamageMax) && player.pkDamageMax > 0)
+      ? [{ label: '单次最高', value: (player: Player) => player.pkDamageMax, detail: maxHitDetail, noSum: true }]
       : []),
     ...(versus ? [{ label: '净经济', value: (player: Player) => player.netEconomy, signed: true }] : []),
     ...(!versus || players.some((player) => player.taskMonsterDamage > 0)
       ? [{ label: '任务怪', value: (player: Player) => player.taskMonsterDamage }]
       : []),
     ...(!versus || players.some((player) => player.bossDamage > 0) ? [{ label: 'Boss', value: (player: Player) => bossDamageValue(player.bossDamage) }] : []),
-    { label: '击倒', value: (player) => player.killCount },
-    { label: '倒下', value: (player) => player.totalDie, neutral: true },
-    { label: '结算治疗', value: (player) => player.treatmentScore },
+    { label: '击倒', value: (player) => player.killCount, detail: killMonstersText },
+    ...(players.some((player) => known(player.totalInjured) && player.totalInjured > 0)
+      ? [{ label: '承受伤害', value: (player: Player) => player.totalInjured, neutral: true }]
+      : []),
+    { label: '倒下', value: (player) => player.totalDie, detail: deathDetail, neutral: true },
+    { label: '结算治疗', value: (player) => player.treatmentScore, detail: healText },
     ...(cooperative
       ? [
           { label: '转出星币', value: (player: Player) => player.transferOut },
@@ -78,8 +132,10 @@ function sum(column: Column, players: readonly Player[]) {
 export function Compare({ report, overview, complete }: { report: Report; overview: ReturnType<typeof replayOverview>; complete: boolean }) {
   const peek = usePeek();
   const cast = useCast();
+  const everyone = useContext(CastContext);
+  const say = useMemo(() => sayer(everyone), [everyone]);
   const { players } = report;
-  const columns = columnsFor(overview, players).map((column) => ({ ...column, top: complete ? highest(column, players) : undefined }));
+  const columns = columnsFor(overview, report, say.words).map((column) => ({ ...column, top: complete ? highest(column, players) : undefined }));
   const finisher = bossFinisher(report);
   const rows = players.map((player) => ({ player, one: cast(player.id), rank: individualRank(report, player) }));
   if (rows.every((row) => row.rank != null)) rows.sort((a, b) => a.rank! - b.rank!);
@@ -152,7 +208,7 @@ export function Compare({ report, overview, complete }: { report: Report; overvi
                 <tr>
                   <th scope="row">全队合计</th>
                   {columns.map((column) => (
-                    <td key={column.label} data-label={column.label}>{formatInt(sum(column, players))}</td>
+                    <td key={column.label} data-label={column.label}>{column.noSum ? '—' : formatInt(sum(column, players))}</td>
                   ))}
                 </tr>
               </tfoot>

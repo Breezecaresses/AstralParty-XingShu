@@ -109,7 +109,8 @@ export function Match({
           {back}
           <h1 className="xs-h-page">{[meta.mapName, meta.difficultyName, replayRoundLabel(meta.rounds), sayer(cast).words(replayOutcome(report).label)].filter(Boolean).join('，')}。</h1>
           <p className="xs-muted">
-            {plain(withNames(replayReportPerspective(report), report.players))}，用时 {formatDuration(meta.durationSec)}，{meta.roomMode}，版本 {meta.version}，对局编号 {report.replayId}。共 {report.steps.length} 步、{report.chipEvents.length} 次筹码选择。
+            {plain(withNames(replayReportPerspective(report), report.players))}，用时 {formatDuration(meta.durationSec)}，{meta.roomMode}，版本 {meta.version}，对局编号 {report.replayId}。共 {report.steps.length} 步
+            {report.battles && report.battles.length > 0 ? `（含 ${report.battles.length} 场战斗）` : ''}、{report.chipEvents.length} 次筹码选择。
           </p>
           <div className="xs-replay-headbar xs-replay-noprint">
             {shareUrl ? <CopyLink key={shareUrl} url={shareUrl} context="本局" label="复制本局链接" /> : <span className="xs-muted xs-small">这一局没有可分享的链接。</span>}

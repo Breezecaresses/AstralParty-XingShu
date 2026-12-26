@@ -84,6 +84,16 @@ const hit = report([step(1), step(2), step(3)], {
 assert.equal(expectMoment(hit, 'damage', 1).player?.id, a.id);
 assert.deepEqual(findReplayMoments(hit), findReplayMoments(hit), 'selection is deterministic');
 
+// When exact battle step index is provided, '最强一击' lands directly on that step.
+const exactHit = report([step(1, 'move'), step(1, 'battle'), step(2, 'battle'), step(3, 'move')], {
+  players: [player(1, { totalDamage: 52, pkDamageMax: 30, maxHitStepIndex: 2, maxHitRound: 2, maxHitTarget: '典狱长' }), ...roster.slice(1)],
+  roundTrends: [trend(1, 30), trend(2, 52), trend(3, 52)],
+});
+const exactMoment = expectMoment(exactHit, 'damage', 2, 'step');
+assert.equal(exactMoment.player?.id, a.id);
+assert.match(exactMoment.detail, /30 点.*典狱长/);
+assert.equal(unplacedHit(exactHit), undefined);
+
 // Missing, ambiguous, or inconsistent settlement evidence must not imply a precise hit.
 for (const stats of [
   { totalDamage: 52 },

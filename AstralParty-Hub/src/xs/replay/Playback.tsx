@@ -24,6 +24,7 @@ const KINDS: Array<[string, string]> = [
   ['mission', '地图任务'],
   ['card', '出牌'],
   ['skill', '使用技能'],
+  ['event', '事件与拼点'],
 ];
 
 const StepRow = memo(function StepRow({
@@ -198,6 +199,15 @@ export function Playback({
 
   const roundFirst = useMemo(() => roundStarts(steps), [steps]);
   const rounds = useMemo(() => Array.from(roundFirst.keys()), [roundFirst]);
+  const kindCounts = useMemo(() => {
+    const counts: Record<string, number> = { battle: 0, economy: 0, chip: 0, mission: 0, card: 0, skill: 0, event: 0 };
+    for (const step of steps) {
+      if (['shop', 'transfer', 'star'].includes(step.kind)) counts.economy++;
+      const resolved = stepText(step).kind;
+      if (Object.prototype.hasOwnProperty.call(counts, resolved)) counts[resolved]++;
+    }
+    return counts;
+  }, [steps]);
   const shownSteps = useMemo(
     () =>
       steps
@@ -467,7 +477,7 @@ export function Playback({
             <option value="all">整局全部步骤（{steps.length}）</option>
             {KINDS.map(([id, text]) => (
               <option key={id} value={id}>
-                {text}
+                {text}（{kindCounts[id] ?? 0}）
               </option>
             ))}
           </select>

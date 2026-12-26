@@ -2679,3 +2679,31 @@ button.xs-replay-thumb:hover {
     color: #000;
   }
 }
+
+.xs-replay-hit-btn {
+  margin-left: 8px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.xs-replay-event-list {
+  margin-top: 10px;
+}
+
+.xs-replay-ledger-scroll {
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.xs-replay-ledger-delta[data-up='true'] {
+  color: var(--xs-text);
+  font-weight: 700;
+}
+
+.xs-replay-ledger-delta[data-down='true'] {
+  color: var(--xs-pink-text);
+  font-weight: 600;
+}

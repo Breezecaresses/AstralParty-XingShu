@@ -16,6 +16,7 @@ export const TREND_METRICS: Array<[TrendMetric, string]> = [
   ['movePoint', '移动点数'],
   ['totalInjured', '承受伤害'],
   ['totalDie', '倒下次数'],
+  ['treatmentScore', '结算治疗'],
 ];
 
 interface Sheet {

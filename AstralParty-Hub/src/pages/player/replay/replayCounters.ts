@@ -12,7 +12,7 @@ export function trendCounter(row: ReplayRoundTrendItem, player: ReplayPlayerRepo
 
 // Preserve the distinction between an absent setup row and an unknown setup counter.
 export function roundValues<T>(
-  rows: { round: number; players: Record<string, T> }[], id: string, select: (stats: T) => number,
+  rows: { round: number; players: Record<string, T> }[], id: string, select: (stats: T) => number | undefined,
 ) {
   const values = new Map<number, number | undefined>();
   for (const row of rows) {

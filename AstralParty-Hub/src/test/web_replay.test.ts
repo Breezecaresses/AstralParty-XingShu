@@ -4,8 +4,9 @@ import { playerSummaryLine } from '../pages/player/replay/replayShared.ts';
 import { gameCatalog } from '../shared/gameLibrary.ts';
 import { nameOf, withNames } from '../xs/replay/names.ts';
 import { hitsOf, placesOf, type Lay } from '../xs/replay/plan.ts';
+import { sayer } from '../xs/replay/say.ts';
 import { endingOf, rosterLine, rosterOf, shelvesOf } from '../xs/replay/shelves.ts';
-import { withoutSeats } from '../xs/replay/stepText.ts';
+import { stepText, withoutSeats } from '../xs/replay/stepText.ts';
 import type { ReplayPlayerReport, ReplayStep } from '../shared/webCloudClient.ts';
 import { fileIssue, fileMarkOf, isAt, replayAt, targetOf } from '../xs/web/replay/rules.ts';
 
@@ -150,6 +151,59 @@ for (const zh of [true, false]) {
   assert.equal(new Set(said).size, 3);
   for (const words of said) assert.equal(/\p{Script=Han}/u.test(words), zh, words);
   assert.equal(fileIssue({ name: '对局.REP', size: 1024 }, zh), '');
+}
+
+// sayer: 后端标题带“P1 芬妮”时，不拼出“芬妮芬妮”，且不误伤“HP1”。
+{
+  const makeActor = (id: string, label: string, name: string, hero: string) => ({
+    id,
+    name,
+    hero,
+    nick: '',
+    sign: hero.slice(0, 2),
+    mark: '',
+    player: { id, label, heroName: hero } as unknown as ReplayPlayerReport,
+  });
+  const cast = new Map([
+    ['u1', makeActor('u1', 'P1', '芬妮', '芬妮')],
+    ['u2', makeActor('u2', 'P2', '赛克斯', '赛克斯')],
+    ['u3', makeActor('u3', 'P3', '美咲', '美咲')],
+  ]);
+  const say = sayer(cast);
+  const mkStep = (kind: string, title: string, detail = '', actorPid = 'u1', targetPid = '') =>
+    ({ index: 0, round: 1, kind, actorPid, targetPid, title, detail, players: [], monsters: [] }) as ReplayStep;
+
+  assert.equal(say.title(mkStep('move', 'P1 芬妮 移动至 33 格')), '芬妮移动至 33 格');
+  assert.equal(say.title(mkStep('roll', 'P1 芬妮 掷出 14 点')), '芬妮投出 14 点');
+  assert.equal(say.title(mkStep('roll', 'P1 掷出 5 点')), '芬妮投出 5 点');
+  assert.equal(say.title(mkStep('turn', 'P1 芬妮 行动')), '轮到芬妮');
+  assert.equal(say.title(mkStep('turn', 'P1 的回合')), '轮到芬妮');
+  assert.equal(say.title(mkStep('shop', 'P1 芬妮 远程商店')), '芬妮打开远程商店');
+  assert.equal(say.title(mkStep('transfer', 'P1 芬妮 → P3 美咲 5 星币', '', 'u1', 'u3')), '芬妮给美咲转了 5 星币');
+  assert.equal(say.title(mkStep('battle', 'P1 芬妮 攻击 魔法茶壶（−1 HP）')), '芬妮攻击魔法茶壶（−1 HP）');
+  assert.equal(say.title(mkStep('battle', '典狱长 攻击 P1 芬妮（−5 HP）', '', '', 'u1')), '典狱长攻击芬妮（−5 HP）');
+  assert.equal(say.title(mkStep('card', 'P2 赛克斯 战斗出牌「攻击(中)×2」', '', 'u2')), '赛克斯战斗出牌“攻击(中)×2”');
+  assert.equal(say.detail(mkStep('card', '', '效果牌 · 目标：P1 芬妮、P2 赛克斯')), '效果牌，目标：芬妮、赛克斯');
+  assert.equal(say.detail(mkStep('event', '', 'P1 芬妮→未解的形态 · P2 赛克斯→缓冲盾牌', '')), '芬妮→未解的形态，赛克斯→缓冲盾牌');
+  assert.equal(say.words('P1 夺冠'), '芬妮夺冠');
+  assert.equal(say.words('造成 HP1 伤害'), '造成 HP1 伤害');
+
+  // 同名双角色时，替换为带座位号的称呼，不重复角色名。
+  const twinCast = new Map([
+    ['u1', makeActor('u1', 'P1', '芬妮（1 号位）', '芬妮')],
+    ['u3', makeActor('u3', 'P3', '芬妮（3 号位）', '芬妮')],
+  ]);
+  const sayTwins = sayer(twinCast);
+  assert.equal(sayTwins.title(mkStep('move', 'P1 芬妮 移动至 33 格')), '芬妮（1 号位）移动至 33 格');
+  assert.equal(sayTwins.title(mkStep('transfer', 'P1 芬妮 → P3 芬妮 5 星币', '', 'u1', 'u3')), '芬妮（1 号位）给芬妮（3 号位）转了 5 星币');
+
+  // stepText 对已带名字的卡牌/技能也能补全说明。
+  const namedCard = gameCatalog.cards.find((c) => c.name && c.description);
+  if (namedCard) {
+    const parsed = stepText(mkStep('card', `P1 芬妮 使用「${namedCard.name}」`));
+    assert.equal(parsed.kind, 'card');
+    assert.ok(parsed.about && parsed.about.length > 0);
+  }
 }
 
 console.log('[PASS] web replay rules');

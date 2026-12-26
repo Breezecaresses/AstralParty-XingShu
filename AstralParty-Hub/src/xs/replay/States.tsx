@@ -16,6 +16,7 @@ import {
   Sword,
   Swords,
   User,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { useContext, useMemo, useState } from 'react';
@@ -40,6 +41,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   card: Layers,
   chip: Gem,
   mission: Flag,
+  event: Zap,
   round: RotateCw,
   star: Star,
 };

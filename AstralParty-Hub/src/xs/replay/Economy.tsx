@@ -21,12 +21,28 @@ import { nameOf, withNames } from './names.ts';
 import { JumpRow, SortHead, useSort, type Jump, type Report } from './parts';
 import { plain } from './stepText';
 
-type LedgerKey = 'slot' | 'totalDamage' | 'netEconomy' | 'totalGold' | 'starSpend' | 'conversionRatio' | 'movePoint' | 'pre6Willingness';
+type LedgerKey = 'slot' | 'totalDamage' | 'netEconomy' | 'totalGold' | 'starSpend' | 'shopTotal' | 'conversionRatio' | 'movePoint' | 'pre6Willingness';
+
+const ECO_KIND_LABELS: Record<string, string> = {
+  shop: '卡牌商店',
+  chip_shop: '筹码商店',
+  kill: '击杀怪物',
+  monster_drop: '怪物掉落',
+  transfer_out: '转出星币',
+  transfer_in: '收到星币',
+  star: '升星花费',
+  star_bonus: '升星返币',
+  chip: '筹码收益',
+  skill: '技能/被动',
+  reward: '回合奖励',
+  tile: '地块奖励',
+  stolen: '被偷星币',
+};
 
 /** 经济与转账：谁给谁转了钱、每轮赚亏多少、整局的经济表。 */
 export function Economy({ report, onJump }: { report: Report; onJump: Jump }) {
   const cast = useCast();
-  const [view, setView] = useState<'actual' | 'opportunities'>('actual');
+  const [view, setView] = useState<'actual' | 'opportunities' | 'ledger'>('actual');
   const [who, setWho] = useState('all');
   const [round, setRound] = useState('all');
   const sort = useSort<LedgerKey>('slot');
@@ -46,10 +62,21 @@ export function Economy({ report, onJump }: { report: Report; onJump: Jump }) {
     (row) => (who === 'all' || row.fromPid === who || row.toPid === who) && (round === 'all' || String(row.round) === round),
   );
   const shownOpportunities = opportunities.rows.filter((row) => (who === 'all' || row.pid === who) && (round === 'all' || String(row.round) === round));
+  const economyEvents = report.economyEvents ?? [];
+  const shownLedger = useMemo(
+    () => economyEvents.filter((ev) => (who === 'all' || ev.pid === who) && (round === 'all' || String(ev.round) === round)),
+    [economyEvents, who, round],
+  );
+  const hasShopSpend = report.players.some((p) => p.shopSpend != null || p.chipShopSpend != null);
+  const hasStolen = report.players.some((p) => p.stolenGold > 0);
 
   const ledger = useMemo(() => {
     const value = (player: Report['players'][number]) =>
-      sort.key === 'pre6Willingness' ? pre6Rate(player, report.meta.rounds) : player[sort.key];
+      sort.key === 'pre6Willingness'
+        ? pre6Rate(player, report.meta.rounds)
+        : sort.key === 'shopTotal'
+          ? (player.shopSpend ?? 0) + (player.chipShopSpend ?? 0)
+          : player[sort.key];
     return [...report.players].sort((a, b) => {
       const av = value(a);
       const bv = value(b);
@@ -179,6 +206,7 @@ export function Economy({ report, onJump }: { report: Report; onJump: Jump }) {
             options={[
               ['actual', '实际转账', String(transfers.rows.length)],
               ['opportunities', '转账机会', String(opportunities.rows.length)],
+              ...(economyEvents.length > 0 ? [['ledger', '收支明细', String(economyEvents.length)] as ['ledger', string, string]] : []),
             ]}
             onChange={setView}
           />
@@ -201,6 +229,7 @@ export function Economy({ report, onJump }: { report: Report; onJump: Jump }) {
         </div>
         {view === 'actual' && incompletePayments && <p className="xs-muted xs-small">部分转账记录缺失，或与回放不一致。</p>}
         {view === 'opportunities' && <p className="xs-muted xs-small">共 {opportunities.total}。</p>}
+        {view === 'ledger' && <p className="xs-muted xs-small">按时间顺序记录每一笔星币变动与变动后余额，共 {formatInt(shownLedger.length)} 条。</p>}
 
         {view === 'actual' ? (
           shownTransfers.length === 0 ? (
@@ -259,49 +288,89 @@ export function Economy({ report, onJump }: { report: Report; onJump: Jump }) {
               })}
             </ul>
           )
-        ) : shownOpportunities.length === 0 ? (
-          <p className="xs-replay-empty xs-muted">当前筛选下没有转账机会。</p>
-        ) : (
-          <ul className="xs-rows">
-            {shownOpportunities.map((opportunity, index) => {
-              const target = targets.get(opportunity);
-              const one = cast(opportunity.pid);
-              const name = nameInTable(one);
-              return (
-                <JumpRow
-                  key={`${opportunity.round}-${opportunity.pid}-${index}`}
-                  round={opportunity.round}
-                  precise={target?.precision === 'step'}
-                  title={
-                    <>
-                      <Face of={one} />
-                      {name}，{opportunityStatus(opportunity)}
-                    </>
-                  }
-                  onJump={
-                    target &&
-                    (() =>
-                      onJump(
-                        target.position,
-                        focusAround(
-                          report.steps,
+        ) : view === 'opportunities' ? (
+          shownOpportunities.length === 0 ? (
+            <p className="xs-replay-empty xs-muted">当前筛选下没有转账机会。</p>
+          ) : (
+            <ul className="xs-rows">
+              {shownOpportunities.map((opportunity, index) => {
+                const target = targets.get(opportunity);
+                const one = cast(opportunity.pid);
+                const name = nameInTable(one);
+                return (
+                  <JumpRow
+                    key={`${opportunity.round}-${opportunity.pid}-${index}`}
+                    round={opportunity.round}
+                    precise={target?.precision === 'step'}
+                    title={
+                      <>
+                        <Face of={one} />
+                        {name}，{opportunityStatus(opportunity)}
+                      </>
+                    }
+                    onJump={
+                      target &&
+                      (() =>
+                        onJump(
                           target.position,
-                          target.precision === 'step',
-                          `${name} 的转账机会`,
-                          `第 ${opportunity.round} 轮，${opportunityStatus(opportunity)}`,
-                        ),
-                      ))
-                  }
-                >
-                  <span className="xs-row-note">
-                    第 {opportunity.round} 轮，{opportunity.isRemote ? '远程商店' : `投出 ${formatInt(opportunity.roll)} 点`}，持有 {formatInt(opportunity.gold)}{' '}
-                    星币；可到达的商店格：
-                    {opportunity.reachableShops.length > 0 ? opportunity.reachableShops.join('、') : opportunity.isRemote ? '远程' : '无'}
-                  </span>
-                </JumpRow>
-              );
-            })}
-          </ul>
+                          focusAround(
+                            report.steps,
+                            target.position,
+                            target.precision === 'step',
+                            `${name} 的转账机会`,
+                            `第 ${opportunity.round} 轮，${opportunityStatus(opportunity)}`,
+                          ),
+                        ))
+                    }
+                  >
+                    <span className="xs-row-note">
+                      第 {opportunity.round} 轮，{opportunity.isRemote ? '远程商店' : `投出 ${formatInt(opportunity.roll)} 点`}，持有 {formatInt(opportunity.gold)}{' '}
+                      星币；可到达的商店格：
+                      {opportunity.reachableShops.length > 0 ? opportunity.reachableShops.join('、') : opportunity.isRemote ? '远程' : '无'}
+                    </span>
+                  </JumpRow>
+                );
+              })}
+            </ul>
+          )
+        ) : shownLedger.length === 0 ? (
+          <p className="xs-replay-empty xs-muted">当前筛选下没有收支明细。</p>
+        ) : (
+          <div className="xs-replay-table-wrap xs-replay-ledger-scroll">
+            <table className="xs-replay-table">
+              <thead>
+                <tr>
+                  <th>轮次</th>
+                  <th>玩家</th>
+                  <th>项目</th>
+                  <th className="is-num">变动</th>
+                  <th className="is-num">余额</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shownLedger.map((ev, index) => {
+                  const baseLabel = ev.label || ECO_KIND_LABELS[ev.kind] || ev.kind;
+                  const extra = ev.cards?.length ? `：${ev.cards.join('、')}` : '';
+                  return (
+                    <tr key={`${ev.round}-${ev.pid}-${ev.kind}-${index}`}>
+                      <td className="xs-muted xs-small">第 {ev.round} 轮</td>
+                      <td>
+                        <Who id={ev.pid} />
+                      </td>
+                      <td className="xs-small">
+                        {baseLabel}
+                        {extra && <b>{extra}</b>}
+                      </td>
+                      <td className="is-num xs-replay-ledger-delta" data-up={ev.delta > 0 || undefined} data-down={ev.delta < 0 || undefined}>
+                        {formatSignedInt(ev.delta)}
+                      </td>
+                      <td className="is-num xs-muted">{formatInt(ev.gold)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
@@ -343,6 +412,12 @@ export function Economy({ report, onJump }: { report: Report; onJump: Jump }) {
                 <SortHead id="starSpend" sort={sort}>
                   升星花费
                 </SortHead>
+                {hasShopSpend && (
+                  <SortHead id="shopTotal" sort={sort}>
+                    商店花费
+                  </SortHead>
+                )}
+                {hasStolen && <th className="is-num">被偷</th>}
                 <th className="is-num">转出 / 收到</th>
                 <SortHead id="conversionRatio" sort={sort}>
                   转化比
@@ -370,6 +445,15 @@ export function Economy({ report, onJump }: { report: Report; onJump: Jump }) {
                   </td>
                   <td className="is-num">{formatInt(player.totalGold)}</td>
                   <td className="is-num">{formatInt(player.starSpend)}</td>
+                  {hasShopSpend && (
+                    <td
+                      className="is-num"
+                      title={`卡牌商店 ${formatInt(player.shopSpend ?? 0)}，筹码商店 ${formatInt(player.chipShopSpend ?? 0)}`}
+                    >
+                      {formatInt((player.shopSpend ?? 0) + (player.chipShopSpend ?? 0))}
+                    </td>
+                  )}
+                  {hasStolen && <td className="is-num">{formatInt(player.stolenGold)}</td>}
                   <td className="is-num">
                     {formatInt(player.transferOut)} / {formatInt(player.transferIn)}
                   </td>

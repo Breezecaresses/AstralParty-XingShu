@@ -8,6 +8,7 @@ import { lookupCard } from '../../pages/player/replay/replayShared.ts';
  * 这里把编号换回名字，并带上技能说明。解析本身在服务器上，没改。
  */
 const skills = new Map<number, { name: string; description?: string }>();
+const skillsByName = new Map<string, string>();
 (function collect(value: unknown, key: string) {
   if (Array.isArray(value)) {
     for (const item of value) collect(item, key);
@@ -17,12 +18,22 @@ const skills = new Map<number, { name: string; description?: string }>();
   const entry = value as { id?: unknown; name?: unknown; description?: unknown };
   // 角色的普通技能、合作模式技能、突破后的技能，字段名都以 skills 结尾。
   if (/skills$/i.test(key) && typeof entry.id === 'number' && typeof entry.name === 'string' && !skills.has(entry.id)) {
-    skills.set(entry.id, { name: entry.name, description: typeof entry.description === 'string' ? entry.description : undefined });
+    const desc = typeof entry.description === 'string' ? entry.description : undefined;
+    skills.set(entry.id, { name: entry.name, description: desc });
+    if (desc && !skillsByName.has(entry.name)) skillsByName.set(entry.name, desc);
   }
   for (const [childKey, child] of Object.entries(value)) collect(child, childKey);
 })(gameCatalog.characters, 'characters');
 
+const cardsByName = new Map<string, string>();
+for (const card of gameCatalog.cards || []) {
+  if (card.name && card.description && !cardsByName.has(card.name)) {
+    cardsByName.set(card.name, card.description);
+  }
+}
+
 const UNNAMED = /卡牌\s*#?\s*(\d{3,})/g;
+const QUOTED_NAME = /「([^」]+)」/;
 
 export interface StepText {
   /** 显示用的类型：解析记成“出牌”、实际是技能的，这里是 skill。 */
@@ -53,6 +64,14 @@ export function stepText(step: ReplayStep): StepText {
     about ??= card.description ? plainGameText(card.description) : undefined;
     return card.name;
   });
+  if (!about && (kind === 'skill' || kind === 'card')) {
+    const quoted = QUOTED_NAME.exec(title)?.[1];
+    if (quoted) {
+      const first = quoted.split('、')[0]?.replace(/×\d+$/, '').trim();
+      const raw = kind === 'skill' ? skillsByName.get(first) : cardsByName.get(first);
+      if (raw) about = plainGameText(raw);
+    }
+  }
   const text = { kind, title, about };
   cache.set(step, text);
   return text;

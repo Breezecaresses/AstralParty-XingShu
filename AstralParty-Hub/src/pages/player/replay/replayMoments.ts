@@ -61,6 +61,12 @@ export function unplacedHit(report: ReplayAnalysisReport) {
   const { rounds } = report.meta;
   const rows = mergeReplayRounds(report.roundTrends).filter(row => count(row.round) && row.round <= rounds);
   const tied = report.players.filter(p => p.pkDamageMax === hit.value).sort(bySeat);
+  if (tied.some(p => count(p.maxHitStepIndex) && p.maxHitStepIndex < report.steps.length &&
+      report.steps[p.maxHitStepIndex].kind === 'battle' &&
+      count(report.steps[p.maxHitStepIndex].round) &&
+      report.steps[p.maxHitStepIndex].round > 0 && report.steps[p.maxHitStepIndex].round <= rounds)) {
+    return;
+  }
   for (const player of tied) {
     const values = roundValues(rows, player.id, s => s.totalDamage);
     const gains = increments(values, player.totalDamage);
@@ -118,6 +124,7 @@ function individualMoments(report: ReplayAnalysisReport, start: ReadonlyMap<numb
   let multi: Peak | undefined;
   let burst: Peak | undefined;
   let exactRound: Peak | undefined;
+  let exactStep: { player: ReplayPlayerReport; round: number; stepIndex: number; value: number; target?: string } | undefined;
   for (const player of players) {
     const net = roundValues(economy, player.id, s => s.net);
     for (const [round, value] of net) {
@@ -126,6 +133,23 @@ function individualMoments(report: ReplayAnalysisReport, start: ReadonlyMap<numb
     const kills = roundValues(rows, player.id, s => s.killCount);
     for (const [round, value] of increments(kills, player.killCount)) {
       if (start.has(round) && value >= 2) multi = choosePeak(multi, { player, round, value });
+    }
+
+    if (hit && player.pkDamageMax === hit.value && count(player.maxHitStepIndex) && player.maxHitStepIndex < report.steps.length) {
+      const hitStep = report.steps[player.maxHitStepIndex];
+      if (hitStep.kind === 'battle' && start.has(hitStep.round)) {
+        const candidate = {
+          player,
+          round: hitStep.round,
+          stepIndex: player.maxHitStepIndex,
+          value: hit.value,
+          target: player.maxHitTarget?.trim() || undefined,
+        };
+        if (!exactStep || candidate.stepIndex < exactStep.stepIndex ||
+            (candidate.stepIndex === exactStep.stepIndex && earlierSeat(candidate.player, exactStep.player))) {
+          exactStep = candidate;
+        }
+      }
     }
 
     const damage = roundValues(rows, player.id, s => s.totalDamage);
@@ -148,7 +172,17 @@ function individualMoments(report: ReplayAnalysisReport, start: ReadonlyMap<numb
   }
   if (coins) addRound(coins, 'economy', '单轮经济', `个人单轮净经济 +${coins.value} 星币`);
   if (multi) addRound(multi, 'multi', '同轮多次击倒', `击倒 ${multi.value} 次，含怪物`);
-  if (exactRound) addRound(exactRound, 'damage', '最强一击', `全场单次最高伤害 ${exactRound.value} 点`);
+  if (exactStep) {
+    moments.push({
+      kind: 'damage',
+      title: '最强一击',
+      detail: exactStep.target ? `全场单次最高伤害 ${exactStep.value} 点（目标：${exactStep.target}）` : `全场单次最高伤害 ${exactStep.value} 点`,
+      player: exactStep.player,
+      round: exactStep.round,
+      stepIndex: exactStep.stepIndex,
+      precision: 'step',
+    });
+  } else if (exactRound) addRound(exactRound, 'damage', '最强一击', `全场单次最高伤害 ${exactRound.value} 点`);
   else if (burst) addRound(burst, 'burst', '单轮爆发', `单轮输出 ${burst.value} 点伤害`);
 
   return moments;
