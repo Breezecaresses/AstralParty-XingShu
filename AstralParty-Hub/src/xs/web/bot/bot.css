@@ -469,10 +469,6 @@
   border-bottom: 1px solid var(--answer);
 }
 
-.xsbt-chat > header > .xsw-mark {
-  background: var(--answer);
-}
-
 .xsbt-chat > header > b {
   font-size: 19px;
 }

@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { XsMark } from '../launcher/BrandMark';
 
 const box = (x: number, y: number, w: number, h: number, r = 1) =>
   `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}z`;
@@ -70,13 +71,7 @@ export function Lens() {
   );
 }
 
-/** 标志：深色方块里一颗黄色四角星，和启动器左上角的一样。 */
+/** 透明底色的星枢原版标志（四角星 + 立体星轨 + 金色卫星球），与启动器左上角共用同一套自适应图标。 */
 export function BrandMark() {
-  return (
-    <span className="xsw-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24">
-        <path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z" />
-      </svg>
-    </span>
-  );
+  return <XsMark size={30} className="xsw-mark" />;
 }
