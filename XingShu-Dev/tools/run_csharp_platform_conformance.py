@@ -7,9 +7,12 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-workspace = r"E:\工作流\星引擎插件"
-dotnet_bin = "dotnet"
-csc_dll = r"C:\Program Files\dotnet\sdk\7.0.304\Roslyn\bincore\csc.dll"
+workspace = os.environ.get(
+    "XINGSHU_WORKSPACE_ROOT",
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")),
+)
+dotnet_bin = os.environ.get("DOTNET_BIN", "dotnet")
+csc_dll = os.environ.get("DOTNET_CSC_DLL", r"C:\Program Files\dotnet\sdk\7.0.304\Roslyn\bincore\csc.dll")
 
 ref_base = os.path.join(workspace, "XingShu-Dev", "references")
 mscorlib = os.path.join(ref_base, "framework", "mscorlib.dll")

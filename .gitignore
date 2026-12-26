@@ -67,6 +67,9 @@ lerna-debug.log*
 **/obj/
 **/[Bb]in/
 **/[Oo]bj/
+# Keep Rust Cargo binary crate sources tracked under src-tauri/src/bin/
+!AstralParty-Hub/src-tauri/src/bin/
+!AstralParty-Hub/src-tauri/src/bin/**
 **/release/
 **/debug/
 TestResults/

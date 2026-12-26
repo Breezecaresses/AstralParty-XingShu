@@ -13,6 +13,7 @@ mod native {
     pub struct State<'a, T: ?Sized> { inner: &'a T }
     impl<'a, T: ?Sized> State<'a, T> {
         pub fn new(inner: &'a T) -> Self { Self { inner } }
+        pub fn inner(&self) -> &'a T { self.inner }
     }
     impl<T: ?Sized> Deref for State<'_, T> {
         type Target = T;

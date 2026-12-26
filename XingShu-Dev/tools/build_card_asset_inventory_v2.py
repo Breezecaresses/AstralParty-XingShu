@@ -17,12 +17,16 @@ import hashlib
 from PIL import Image
 import UnityPy
 
-WORKSPACE_ROOT = r"E:\工作流\星引擎插件"
+WORKSPACE_ROOT = os.environ.get(
+    "XINGSHU_WORKSPACE_ROOT",
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")),
+)
+GAME_STEAM_DIR = os.environ.get("XINGSHU_STEAM_GAME_DIR", "")
 METADATA_JSON_PATH = os.path.join(WORKSPACE_ROOT, "card_metadata_official.json")
 LOCALIZATION_JSON_PATH = os.path.join(WORKSPACE_ROOT, "card_names_zh_cn_official.json")
 PUBLIC_CARDS_DIR = os.path.join(WORKSPACE_ROOT, "AstralParty-Hub", "public", "cards")
-CATALOG_BUNDLE_PATH = r"E:\Steam\steamapps\common\Astral Party\8vJXn6CN\AstralParty_CN_Data\StreamingAssets\aa\catalog.bundle"
-AA_STANDALONE_DIR = r"E:\Steam\steamapps\common\Astral Party\8vJXn6CN\AstralParty_CN_Data\StreamingAssets\aa\StandaloneWindows64"
+CATALOG_BUNDLE_PATH = os.path.join(GAME_STEAM_DIR, "AstralParty_CN_Data", "StreamingAssets", "aa", "catalog.bundle")
+AA_STANDALONE_DIR = os.path.join(GAME_STEAM_DIR, "AstralParty_CN_Data", "StreamingAssets", "aa", "StandaloneWindows64")
 OUTPUT_CSV_PATH = os.path.join(WORKSPACE_ROOT, "CARD_ASSET_INVENTORY_V2.csv")
 
 # Known shared asset mappings in official game design

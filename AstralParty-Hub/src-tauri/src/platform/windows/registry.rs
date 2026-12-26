@@ -1,9 +1,11 @@
 use std::path::PathBuf;
-use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-use winreg::RegKey;
-use tracing::info;
 
+#[cfg(windows)]
 pub fn find_steam_install_path() -> Option<PathBuf> {
+    use tracing::info;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
     // 1. Try HKCU\Software\Valve\Steam
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     if let Ok(steam_key) = hkcu.open_subkey("Software\\Valve\\Steam") {
@@ -39,5 +41,10 @@ pub fn find_steam_install_path() -> Option<PathBuf> {
         }
     }
 
+    None
+}
+
+#[cfg(not(windows))]
+pub fn find_steam_install_path() -> Option<PathBuf> {
     None
 }

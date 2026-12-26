@@ -5216,7 +5216,20 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "requires local real archives and Steam 8vJXn6CN read-only verification"]
     fn inspects_real_mod_packs_read_only_against_330() {
-        let game_dir = PathBuf::from(r"E:\Steam\steamapps\common\Astral Party\8vJXn6CN");
+        let Ok(game_dir_env) = std::env::var("XINGSHU_TEST_STEAM_DIR") else {
+            return;
+        };
+        let Ok(mod_root_env) = std::env::var("XINGSHU_TEST_MOD_ROOT") else {
+            return;
+        };
+        let game_dir = PathBuf::from(game_dir_env);
+        let mod_root = PathBuf::from(&mod_root_env);
+        let out_pc_root = PathBuf::from(
+            std::env::var("XINGSHU_TEST_ADAPTED_MOD_ROOT").unwrap_or(mod_root_env),
+        );
+        if !game_dir.is_dir() || !mod_root.is_dir() {
+            return;
+        }
         let game = GameInstallation {
             id: "inst-real-330".into(),
             platform: "STEAM_CN".into(),
@@ -5232,8 +5245,6 @@ pub(crate) mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
         };
-        let mod_root = PathBuf::from(r"E:\工作流\星引擎插件\星引擎MOD包制作\星引擎mod");
-        let out_pc_root = PathBuf::from(r"E:\工作流\星引擎插件\星引擎MOD包制作\星引擎mod_3.3.0适配版\PC_3.3.0");
 
         let p1 = mod_root.join("透明睡衣赛克斯（静态）.zip");
         let (r1, _) = inspect_against_game(&game, &game.id, &game_dir, &p1).unwrap();

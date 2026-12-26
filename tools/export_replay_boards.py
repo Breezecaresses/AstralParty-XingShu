@@ -1,14 +1,16 @@
 """Export official board grid layouts and UT_Platform tile icons from local Steam game data.
 
 Outputs:
-  1. E:\\工作流\\星引擎插件\\XingShu-Server\\xingshu_server\\replay_boards.json
-  2. E:\\工作流\\星枢源码\\AstralParty-Hub\\public\\platform-tiles\\UT_Platform_*.webp (128x128)
+  1. replay_boards.json (via --boards-out or XINGSHU_REPLAY_BOARDS_OUT)
+  2. AstralParty-Hub/public/platform-tiles/UT_Platform_*.webp (128x128)
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
+import os
 import pathlib
 import re
 import sys
@@ -17,20 +19,14 @@ import UnityPy
 from PIL import Image, ImageDraw
 
 TOOLS_DIR = pathlib.Path(__file__).resolve().parent
+REPO_ROOT = TOOLS_DIR.parent
 sys.path.insert(0, str(TOOLS_DIR))
 import export_game_catalog as egc
 
-CONFIG_BUNDLE = pathlib.Path(
-    r"E:\Steam\steamapps\common\Astral Party\8vJXn6CN\AstralParty_CN_Data\com.unity.addressables\AssetBundles\be8a6f7fa87357b26096b5a0ada25e0b\f148363ad19a61a9fc5b4ec4e0f55f93\__data"
-)
-BOARDS_JSON_OUT = pathlib.Path(
-    r"E:\工作流\星引擎插件\XingShu-Server\xingshu_server\replay_boards.json"
-)
-ICONS_OUT_DIR = pathlib.Path(
-    r"E:\工作流\星枢源码\AstralParty-Hub\public\platform-tiles"
-)
-PREVIEW_OUT_DIR = pathlib.Path(
-    r"C:\Users\76501\.gemini\antigravity\brain\10a504f3-78b6-4d6b-b5f0-996af2e8e4f7\scratch\board-preview-final"
+DEFAULT_ICONS_OUT_DIR = REPO_ROOT / "AstralParty-Hub" / "public" / "platform-tiles"
+DEFAULT_BOARDS_OUT = pathlib.Path(
+    os.environ.get("XINGSHU_REPLAY_BOARDS_OUT")
+    or str(REPO_ROOT / "XingShu-Dev" / "build" / "replay_boards.json")
 )
 
 # Scenes whose official top-down diagram uses (+X, -Z) rather than 90 deg CW (+Z, +X).
@@ -97,8 +93,8 @@ def world_position(tf_id: int, transforms: dict) -> list[float]:
     return pos
 
 
-def decode_configs():
-    env = UnityPy.load(str(CONFIG_BUNDLE))
+def decode_configs(config_bundle: pathlib.Path):
+    env = UnityPy.load(str(config_bundle))
     tas = {
         o.read().m_Name: o.read().m_Script.encode("utf-8", "surrogateescape")
         for o in env.objects
@@ -141,8 +137,8 @@ def decode_configs():
     return land_types, map_to_scenes, map_names
 
 
-def export_platform_icons(land_types: dict):
-    ICONS_OUT_DIR.mkdir(parents=True, exist_ok=True)
+def export_platform_icons(land_types: dict, icons_out_dir: pathlib.Path):
+    icons_out_dir.mkdir(parents=True, exist_ok=True)
     needed_icons = sorted({v["icon"] for v in land_types.values() if v.get("icon")})
     exported = {}
     for icon_key in needed_icons:
@@ -161,10 +157,10 @@ def export_platform_icons(land_types: dict):
         if img is None:
             continue
         resized = img.resize((128, 128), Image.Resampling.LANCZOS)
-        out_file = ICONS_OUT_DIR / f"{icon_key}.webp"
+        out_file = icons_out_dir / f"{icon_key}.webp"
         resized.save(out_file, format="WEBP", quality=92, method=6)
         exported[icon_key] = resized
-    print(f"Exported {len(exported)} platform WebP icons to {ICONS_OUT_DIR}")
+    print(f"Exported {len(exported)} platform WebP icons to {icons_out_dir}")
     return exported
 
 
@@ -400,14 +396,22 @@ def render_verification_png(scene_obj: dict, icons: dict, land_types: dict, out_
 
 
 def main():
-    land_types, map_to_scenes, map_names = decode_configs()
-    icons = export_platform_icons(land_types)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config-bundle", type=pathlib.Path, required=True, help="Path to local game config AssetBundle __data")
+    parser.add_argument("--boards-out", type=pathlib.Path, default=DEFAULT_BOARDS_OUT, help="Output replay_boards.json path")
+    parser.add_argument("--icons-out", type=pathlib.Path, default=DEFAULT_ICONS_OUT_DIR, help="Output platform WebP icons directory")
+    parser.add_argument("--preview-dir", type=pathlib.Path, default=None, help="Optional directory for verification board PNG renders")
+    args = parser.parse_args()
+
+    land_types, map_to_scenes, map_names = decode_configs(args.config_bundle)
+    icons = export_platform_icons(land_types, args.icons_out)
 
     _, cats = egc.addressable_catalog()
     scene_keys = sorted({k for ks, _, _ in cats for k in ks if re.fullmatch(r"Map_\d+", str(k))})
 
     scenes = {}
-    PREVIEW_OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if args.preview_dir is not None:
+        args.preview_dir.mkdir(parents=True, exist_ok=True)
     preview_targets = {
         "Map_007", "Map_008", "Map_010", "Map_012", "Map_013",
         "Map_014", "Map_015", "Map_016", "Map_017", "Map_023", "Map_024",
@@ -422,8 +426,8 @@ def main():
         print(
             f"  {sk:9s} nodes={scene_obj['nodeCount']:2d} grid={scene_obj['gridWidth']:4.1f}x{scene_obj['gridHeight']:4.1f} minSpacing={scene_obj['minSpacing']:.3f}"
         )
-        if sk in preview_targets:
-            render_verification_png(scene_obj, icons, land_types, PREVIEW_OUT_DIR / f"{sk}.png")
+        if args.preview_dir is not None and sk in preview_targets:
+            render_verification_png(scene_obj, icons, land_types, args.preview_dir / f"{sk}.png")
 
     payload = {
         "schemaVersion": 1,
@@ -432,11 +436,12 @@ def main():
         "mapToScenes": map_to_scenes,
         "scenes": scenes,
     }
-    BOARDS_JSON_OUT.write_text(
+    args.boards_out.parent.mkdir(parents=True, exist_ok=True)
+    args.boards_out.write_text(
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
     )
-    print(f"Wrote {BOARDS_JSON_OUT} ({BOARDS_JSON_OUT.stat().st_size / 1024:.1f} KB)")
+    print(f"Wrote {args.boards_out} ({args.boards_out.stat().st_size / 1024:.1f} KB)")
 
 
 if __name__ == "__main__":

@@ -5,12 +5,17 @@ use std::time::Duration;
 use astralparty_hub_lib::xing_shu::bridge::server::BridgeServer;
 
 fn get_csharp_runner_path() -> PathBuf {
+    if let Ok(env_path) = std::env::var("XINGSHU_BRIDGE_TEST_RUNNER") {
+        let p = PathBuf::from(env_path);
+        if p.exists() {
+            return p.canonicalize().unwrap_or(p);
+        }
+    }
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".into());
     let candidate1 = Path::new(&manifest_dir).join("../../XingShu-Dev/build/bin/Release/BridgeTestRunner.exe");
-    let candidate2 = PathBuf::from(r"E:\工作流\星引擎插件\XingShu-Dev\build\bin\Release\BridgeTestRunner.exe");
     let candidate3 = Path::new(&manifest_dir).join("../../XingShu-Dev/tools/BridgeTestRunner/bin/BridgeTestRunner.exe");
 
-    for p in &[&candidate1, &candidate2, &candidate3] {
+    for p in &[&candidate1, &candidate3] {
         if let Ok(c) = p.canonicalize() {
             if c.exists() {
                 return c;
@@ -20,7 +25,7 @@ fn get_csharp_runner_path() -> PathBuf {
             return (*p).clone();
         }
     }
-    panic!("BridgeTestRunner.exe not found at {}", candidate1.display());
+    panic!("BridgeTestRunner.exe not found; set XINGSHU_BRIDGE_TEST_RUNNER or build at {}", candidate1.display());
 }
 
 async fn run_csharp_runner(test_id: &str, endpoint: &str, challenge: &str) -> (i32, String) {
@@ -57,6 +62,7 @@ async fn run_csharp_runner(test_id: &str, endpoint: &str, challenge: &str) -> (i
 // =========================================================================
 // 1. HELLO / HELLO_ACK handshake
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_01_hello_handshake() {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
@@ -94,6 +100,7 @@ async fn test_case_01_hello_handshake() {
 // =========================================================================
 // 2. wrong protocol version reject (0.2 != 0.1)
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_02_wrong_protocol_version_rejected() {
     let server = BridgeServer::new_test();
@@ -115,6 +122,7 @@ async fn test_case_02_wrong_protocol_version_rejected() {
 // =========================================================================
 // 3. malformed HELLO payload reject
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_03_malformed_hello_payload_rejected() {
     let server = BridgeServer::new_test();
@@ -136,6 +144,7 @@ async fn test_case_03_malformed_hello_payload_rejected() {
 // =========================================================================
 // 4. fake PID spoofing reject (claimed PID != actual peer PID)
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_04_fake_pid_spoofing_rejected() {
     let server = BridgeServer::new_test();
@@ -158,6 +167,7 @@ async fn test_case_04_fake_pid_spoofing_rejected() {
 // =========================================================================
 // 5. wrong session challenge reject
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_05_wrong_session_challenge_rejected() {
     let server = BridgeServer::new_test();
@@ -179,6 +189,7 @@ async fn test_case_05_wrong_session_challenge_rejected() {
 // =========================================================================
 // 6. missing required capabilities reject
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_06_missing_required_capabilities_rejected() {
     let server = BridgeServer::new_test();
@@ -201,6 +212,7 @@ async fn test_case_06_missing_required_capabilities_rejected() {
 // =========================================================================
 // 7. heartbeat ping-pong
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_07_heartbeat_ping_pong() {
     let server = BridgeServer::new_test();
@@ -223,6 +235,7 @@ async fn test_case_07_heartbeat_ping_pong() {
 // =========================================================================
 // 8. client disconnect & clean server state transition
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_08_client_disconnect_clean_server_state() {
     let server = BridgeServer::new_test();
@@ -264,6 +277,7 @@ async fn test_case_08_client_disconnect_clean_server_state() {
 // =========================================================================
 // 9. client reconnect & new session establishment
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_09_client_reconnect_new_session() {
     let server = BridgeServer::new_test();
@@ -284,6 +298,7 @@ async fn test_case_09_client_reconnect_new_session() {
 // =========================================================================
 // 10. Hub restart recovery (Hub down -> client backoff retry -> Hub up -> successful reconnect)
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_10_hub_restart_recovery() {
     let server1 = BridgeServer::new_test();
@@ -346,6 +361,7 @@ async fn test_case_10_hub_restart_recovery() {
 // =========================================================================
 // 11. Runtime process restart simulation (Process 1 -> Process 2)
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_11_runtime_process_restart_simulation() {
     let server = Arc::new(BridgeServer::new_test());
@@ -411,6 +427,7 @@ async fn test_case_11_runtime_process_restart_simulation() {
 // =========================================================================
 // 12. Gen 1 epoch 3 -> disconnect -> Gen 2 epoch 1 (monotonic generation reset)
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_12_gen1_epoch3_disconnect_gen2_epoch1_monotonic_generation_reset() {
     let server = Arc::new(BridgeServer::new_test());
@@ -444,6 +461,7 @@ async fn test_case_12_gen1_epoch3_disconnect_gen2_epoch1_monotonic_generation_re
 // =========================================================================
 // 13. stale generation snapshot reject
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_13_stale_generation_snapshot_rejected() {
     let server = Arc::new(BridgeServer::new_test());
@@ -476,6 +494,7 @@ async fn test_case_13_stale_generation_snapshot_rejected() {
 // =========================================================================
 // 14. SPECTATOR_HAND_SNAPSHOT transmission & receipt
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_14_spectator_hand_snapshot_transmission_receipt() {
     let server = Arc::new(BridgeServer::new_test());
@@ -509,6 +528,7 @@ async fn test_case_14_spectator_hand_snapshot_transmission_receipt() {
 // =========================================================================
 // 15. invalid schema version reject
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_15_invalid_schema_version_rejected() {
     let server = Arc::new(BridgeServer::new_test());
@@ -532,6 +552,7 @@ async fn test_case_15_invalid_schema_version_rejected() {
 // =========================================================================
 // 16. sequence number monotonicity enforcement
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_16_sequence_number_monotonicity_enforcement() {
     let server = Arc::new(BridgeServer::new_test());
@@ -567,6 +588,7 @@ async fn test_case_16_sequence_number_monotonicity_enforcement() {
 // =========================================================================
 // 17. oversized frame (> 64 KiB) rejection & connection abort
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_17_oversized_frame_rejection_connection_abort() {
     // 17a: Client sends oversized frame (65537 bytes) -> Server aborts immediately without unbounded allocation
@@ -616,6 +638,7 @@ async fn test_case_17_oversized_frame_rejection_connection_abort() {
 // =========================================================================
 // 18. non-loopback bind address rejection (0.0.0.0 fails closed)
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_18_non_loopback_bind_address_rejection() {
     let server = BridgeServer::new_test();
@@ -641,6 +664,7 @@ async fn test_case_18_non_loopback_bind_address_rejection() {
 // =========================================================================
 // 19. Spectator Offline Replay Pipeline (Evidence JSONL replay)
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_19_spectator_offline_replay_pipeline() {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
@@ -662,9 +686,9 @@ async fn test_case_19_spectator_offline_replay_pipeline() {
 
     // Locate and load expected evidence records from JSONL to verify raw cards at each step
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".into());
-    let candidate1 = Path::new(&manifest_dir).join("../../XingShu-Dev/tools/spectator_telemetry/evidence_live_hot_spectator_session_proven_20261016.jsonl");
-    let candidate2 = PathBuf::from(r"E:\工作流\星引擎插件\XingShu-Dev\tools\spectator_telemetry\evidence_live_hot_spectator_session_proven_20261016.jsonl");
-    let evidence_path = if candidate1.exists() { candidate1 } else { candidate2 };
+    let evidence_path = std::env::var("XINGSHU_SPECTATOR_EVIDENCE_JSONL")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| Path::new(&manifest_dir).join("../../XingShu-Dev/tools/spectator_telemetry/evidence_live_hot_spectator_session_proven_20261016.jsonl"));
     let evidence_content = std::fs::read_to_string(&evidence_path).expect("Failed to read evidence JSONL");
 
     let mut expected_snapshots = Vec::new();
@@ -781,6 +805,7 @@ async fn test_case_19_spectator_offline_replay_pipeline() {
 // =========================================================================
 // 20. Test runner rejected under default production policy (allow_test_runners = false)
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_20_test_runner_production_policy_rejected() {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
@@ -813,6 +838,7 @@ async fn test_case_20_test_runner_production_policy_rejected() {
 // =========================================================================
 // 21. Test runner accepted under explicit test policy (allow_test_runners = true)
 // =========================================================================
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_case_21_test_runner_explicit_test_policy_accepted() {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();

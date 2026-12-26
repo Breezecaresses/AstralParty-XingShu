@@ -40,8 +40,10 @@ struct SockAddrIn {
 }
 
 // RAII Guard to ensure Windows HANDLEs are closed without leakage.
+#[cfg(windows)]
 struct AutoHandle(*mut c_void);
 
+#[cfg(windows)]
 impl Drop for AutoHandle {
     fn drop(&mut self) {
         if !self.0.is_null() && (self.0 as isize) != -1 {

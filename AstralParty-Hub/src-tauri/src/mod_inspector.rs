@@ -3247,9 +3247,10 @@ mod tests {
 
     #[test]
     fn real_nunnan_bc7_bundle_extracts_and_decodes_png() {
-        let bundle_path = Path::new(
-            r"E:\工作流\星引擎插件\MOD包制作\卡面替换包\NunNan系列卡牌替换汉化modv1.3全端整合版\PC端(Steam直接覆盖)\StandaloneWindows64\01c0ca41a5341ad4ad41448ad387827f.bundle",
-        );
+        let Ok(bundle_env) = std::env::var("XINGSHU_TEST_BC7_BUNDLE") else {
+            return;
+        };
+        let bundle_path = Path::new(&bundle_env);
         if !bundle_path.is_file() {
             return;
         }
@@ -3260,13 +3261,10 @@ mod tests {
         assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(png_bytes.len() > 20_000, "png too small: {}", png_bytes.len());
 
-        let scratch_out = Path::new(
-            r"C:\Users\76501\.gemini\antigravity\brain\d820cbc6-bbd1-4357-b0f6-f960e4f988e4\scratch\rust_bc7_test_21022.png",
-        );
-        if let Some(parent) = scratch_out.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let _ = fs::write(scratch_out, &png_bytes);
+        let tmp = tempfile::tempdir().unwrap();
+        let scratch_out = tmp.path().join("rust_bc7_test_21022.png");
+        fs::write(&scratch_out, &png_bytes).unwrap();
+        assert!(scratch_out.is_file());
     }
 
     #[test]

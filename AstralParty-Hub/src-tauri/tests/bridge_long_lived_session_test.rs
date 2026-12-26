@@ -10,12 +10,18 @@ use tokio::net::TcpListener;
 use astralparty_hub_lib::xing_shu::bridge::server::BridgeServer;
 
 fn get_csharp_runner_path() -> PathBuf {
+    if let Ok(env_path) = std::env::var("XINGSHU_BRIDGE_TEST_RUNNER") {
+        let p = PathBuf::from(env_path);
+        if p.exists() {
+            return p.canonicalize().unwrap_or(p);
+        }
+    }
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".into());
     let candidate = Path::new(&manifest_dir).join("../../XingShu-Dev/build/bin/Release/BridgeTestRunner.exe");
     if candidate.exists() {
         return candidate.canonicalize().unwrap_or(candidate);
     }
-    PathBuf::from(r"E:\工作流\星引擎插件\XingShu-Dev\build\bin\Release\BridgeTestRunner.exe")
+    candidate
 }
 
 async fn run_csharp_runner(test_id: &str, endpoint: &str, challenge: &str, extra_args: &[&str]) -> (i32, String) {
@@ -54,6 +60,7 @@ async fn run_csharp_runner(test_id: &str, endpoint: &str, challenge: &str, extra
 // -----------------------------------------------------------------------
 // Test 1: Blocked Reader Thread exits in <= 500ms upon Disconnect()
 // -----------------------------------------------------------------------
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_blocked_reader_shutdown_under_500ms() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind failed");
@@ -78,6 +85,7 @@ async fn test_blocked_reader_shutdown_under_500ms() {
 // -----------------------------------------------------------------------
 // Test 2: Framing Edge Cases (Partial frame idle, multi-frames, oversized)
 // -----------------------------------------------------------------------
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_framing_edge_cases_and_partial_frame_idle() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind failed");
@@ -125,6 +133,7 @@ async fn test_framing_edge_cases_and_partial_frame_idle() {
 // -----------------------------------------------------------------------
 // Test 3: Idle 10s Long-Lived Session (No disconnect, generation unchanged)
 // -----------------------------------------------------------------------
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_idle_10s_session_persists_without_disconnect() {
     let server = BridgeServer::new_test();
@@ -169,6 +178,7 @@ async fn test_idle_10s_session_persists_without_disconnect() {
 // -----------------------------------------------------------------------
 // Test 4: Idle 30s Long-Lived Session (Heartbeats every 3s, Gen=1 throughout)
 // -----------------------------------------------------------------------
+#[ignore = "requires external BridgeTestRunner.exe"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_idle_30s_generation_unchanged_and_heartbeats() {
     let server = BridgeServer::new_test();

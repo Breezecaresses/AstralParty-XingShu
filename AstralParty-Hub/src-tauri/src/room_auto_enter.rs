@@ -10,7 +10,7 @@ use crate::{
     domain::error::{HubError, HubResult},
     xing_shu::bridge::{
         connection::ConnectionManager,
-        protocol::{BridgeEnvelope, PROHIBITED_CREDENTIAL_KEYS},
+        protocol::BridgeEnvelope,
         server::BridgeServer,
         session::RuntimeSession,
     },
@@ -335,7 +335,9 @@ pub(crate) fn maybe_dispatch_for_session(
     desktop_host::spawn(async move {
         tokio::time::sleep(Duration::from_millis(800)).await;
 
+        #[cfg_attr(not(feature = "web-ui"), allow(unused_mut))]
         let mut resolved_action = req.action.as_str();
+        #[cfg_attr(not(feature = "web-ui"), allow(unused_mut))]
         let mut room_server_id = 0_i32;
 
         if req.action != "create" && !req.room_id.is_empty() {
@@ -497,6 +499,7 @@ mod tests {
 
     #[test]
     fn bridge_payload_never_contains_prohibited_credential_keys() {
+        use crate::xing_shu::bridge::protocol::PROHIBITED_CREDENTIAL_KEYS;
         let payload = build_bridge_payload("req-1", &sample_req(), "create", 0);
         let serialized = serde_json::to_string(&payload).unwrap();
         let obj = payload.as_object().unwrap();
