@@ -651,7 +651,7 @@ export function useSpectatorState() {
           const transition = processSpectatorTransition(roomStateRef.current, synthPayload, Date.now());
           if (!transition.accepted) return;
           lastObserved = frame.observed;
-          lastEventTimeRef.current = Math.min(lastObserved, Date.now());
+          lastEventTimeRef.current = frame.observedLocal;
           roomStateRef.current = transition.nextState;
           setRoomState(transition.nextState);
           updateLifecycle(frame.state === 'fresh' ? 'STREAMING' : 'SNAPSHOT_STALE_IDLE');

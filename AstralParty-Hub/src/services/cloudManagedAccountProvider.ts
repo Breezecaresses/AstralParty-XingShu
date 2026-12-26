@@ -93,6 +93,7 @@ export interface CloudSpectatorWatchResponse {
   modeId?: number;
   round?: number;
   observedAt?: string;
+  serverTime?: string;
   observerId?: string;
   observerNick?: string;
   observerPlatform?: string;

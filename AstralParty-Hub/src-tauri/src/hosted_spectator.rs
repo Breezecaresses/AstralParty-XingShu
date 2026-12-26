@@ -395,6 +395,13 @@ async fn hosted_http_request(
         .await
         .map_err(|_| error("云端托管服务连接未完成，请检查网络后重试。"))?;
     let status = response.status();
+    let response_date = response
+        .headers()
+        .get(reqwest::header::DATE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 64)
+        .map(str::to_string);
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
@@ -406,7 +413,7 @@ async fn hosted_http_request(
         }
         bytes.extend_from_slice(&chunk);
     }
-    let parsed: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    let mut parsed: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     if status == reqwest::StatusCode::UNAUTHORIZED {
         let msg = parsed["error"]
             .as_str()
@@ -427,6 +434,9 @@ async fn hosted_http_request(
     }
     if !valid_reply(&parsed) {
         return Err(error("云端托管服务返回了无效响应，请刷新后重试。"));
+    }
+    if let (Some(date), Some(obj)) = (response_date, parsed.as_object_mut()) {
+        obj.entry("serverTime").or_insert(Value::String(date));
     }
     Ok(parsed)
 }

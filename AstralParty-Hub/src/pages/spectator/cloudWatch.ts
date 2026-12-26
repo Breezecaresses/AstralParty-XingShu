@@ -69,13 +69,16 @@ export function sameStoppedMatch(
 
 // Keep the runtime and cloud idle indicator on the same clock. A late HTTP reply
 // does not refresh the time at which the server actually saw the cards.
+// When the HTTP response includes the server clock (`serverTime` / HTTP `Date`),
+// compare `observedAt` against the server clock so client PC clock skew does not
+// falsely mark live snapshots as stale.
 export const STALE_TIMEOUT_MS = 12_000;
 type CloudFrame =
-  | { state: 'fresh' | 'undated'; room: number; observed: number }
-  | { state: 'mismatch' | 'invalid' | 'stale'; room?: never; observed?: never };
+  | { state: 'fresh' | 'undated'; room: number; observed: number; observedLocal: number }
+  | { state: 'mismatch' | 'invalid' | 'stale'; room?: never; observed?: never; observedLocal?: never };
 
 export function inspectCloudFrame(
-  reply: Pick<CloudSpectatorWatchResponse, 'roomId' | 'watchCode' | 'observedAt'>,
+  reply: Pick<CloudSpectatorWatchResponse, 'roomId' | 'watchCode' | 'observedAt' | 'serverTime'>,
   code: string, expectedRoom: number | null, lastObserved: number, now: number,
 ): CloudFrame {
   const room = Number(reply.roomId);
@@ -86,13 +89,16 @@ export function inspectCloudFrame(
   }
   if (!reply.observedAt) {
     // Older servers omit observedAt. Their hands are displayable but not verifiably live.
-    return lastObserved ? { state: 'stale' } : { state: 'undated', room, observed: 0 };
+    return lastObserved ? { state: 'stale' } : { state: 'undated', room, observed: 0, observedLocal: 0 };
   }
   const observed = Date.parse(reply.observedAt);
-  if (!Number.isFinite(observed) || observed < lastObserved || Math.abs(now - observed) > STALE_TIMEOUT_MS) {
+  const parsedServerNow = reply.serverTime ? Date.parse(reply.serverTime) : NaN;
+  const referenceNow = Number.isFinite(parsedServerNow) ? parsedServerNow : now;
+  if (!Number.isFinite(observed) || observed < lastObserved || Math.abs(referenceNow - observed) > STALE_TIMEOUT_MS) {
     return { state: 'stale' };
   }
-  return { state: 'fresh', room, observed };
+  const ageMs = Math.max(0, referenceNow - observed);
+  return { state: 'fresh', room, observed, observedLocal: now - ageMs };
 }
 
 // No cardIds field means we don't know the hand. Only a real empty array means zero cards.

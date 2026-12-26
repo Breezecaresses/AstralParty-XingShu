@@ -59,6 +59,26 @@ assert.equal(frame({observedAt: new Date(now + 600000).toISOString()}).state, 's
 assert.equal(frame({}, 20, now - 500).state, 'stale', 'older snapshot in the same room');
 assert.equal(frame({observedAt: undefined}).state, 'undated', 'older server without an observation timestamp');
 assert.equal(frame({observedAt: undefined}, 20, now - 1000).state, 'stale', 'do not overwrite a dated snapshot');
+// Client PC clocks skewed well beyond STALE_TIMEOUT_MS must stay live when serverTime (HTTP Date) is present.
+const skewedAheadNow = now + 180_000;
+const skewedBehindNow = now - 180_000;
+const serverDateHeader = new Date(now).toUTCString();
+const skewedAheadFrame = inspectCloudFrame({ ...reply, serverTime: serverDateHeader }, 'A101', 20, 0, skewedAheadNow);
+assert.equal(skewedAheadFrame.state, 'fresh', 'live snapshot remains fresh when client clock is 3m ahead');
+assert.equal(skewedAheadFrame.observedLocal, skewedAheadNow - 1000, 'local idle clock preserves 1s server age');
+const skewedBehindFrame = inspectCloudFrame({ ...reply, serverTime: serverDateHeader }, 'A101', 20, 0, skewedBehindNow);
+assert.equal(skewedBehindFrame.state, 'fresh', 'live snapshot remains fresh when client clock is 3m behind');
+assert.equal(skewedBehindFrame.observedLocal, skewedBehindNow - 1000, 'local idle clock preserves 1s server age when behind');
+assert.equal(
+  inspectCloudFrame({ ...reply, observedAt: new Date(now - 20_000).toISOString(), serverTime: serverDateHeader }, 'A101', 20, 0, skewedAheadNow).state,
+  'stale',
+  'genuinely stale snapshot relative to serverTime is still rejected',
+);
+assert.equal(
+  inspectCloudFrame({ ...reply, observedAt: new Date(now + 20_000).toISOString(), serverTime: serverDateHeader }, 'A101', 20, 0, skewedAheadNow).state,
+  'stale',
+  'far-future snapshot relative to serverTime is still rejected',
+);
 assert.doesNotMatch(cloudHeadline('stale', null, false, false, null, true), /实时|就绪/);
 assert.match(cloudHeadline('mismatch', null, false, false, null, true), /不符/);
 assert.match(cloudHeadline('ended', {status:'NO_ACCOUNT_AVAILABLE'}, false, false, null, true), /结束/);
