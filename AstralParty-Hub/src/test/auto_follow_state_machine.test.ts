@@ -294,7 +294,7 @@ runTest('Wrong account (9999999 instead of 3045259) triggers AUTO_JOIN_FAILED', 
   const r = sm.dispatch({ type: 'IDENTITY_RESOLVED', playerId: 9999999 });
   assertStrictEqual(r.nextState, 'AUTO_JOIN_FAILED');
   assertStrictEqual(sm.getContext().failureReason, 'WRONG_ACCOUNT_LOGGED_IN');
-  assert(sm.getContext().failureMessage?.includes('9999999'), 'Failure message must mention incorrect account');
+  assert(Boolean(sm.getContext().failureMessage?.includes('9999999')), 'Failure message must mention incorrect account');
 });
 
 // =============================================================================
@@ -462,7 +462,7 @@ runTest('Security Guard strictly REJECTS routing WATCH_TARGET to Steam MAIN', ()
   const check = verifyWatchTargetSecurity(steamMainSession, 3045259);
   assertStrictEqual(check.allowed, false);
   assert(
-    check.violationReason?.includes("bound spectator platform 'TAPTAP'"),
+    Boolean(check.violationReason?.includes("bound spectator platform 'TAPTAP'")),
     'Security error must identify the expected bound spectator platform'
   );
 });
@@ -477,7 +477,7 @@ runTest('Security Guard strictly REJECTS routing to TapTap with wrong player ID'
   const check = verifyWatchTargetSecurity(wrongTapSession, 3045259);
   assertStrictEqual(check.allowed, false);
   assert(
-    check.violationReason?.includes('does not match bound USER_SPECTATOR'),
+    Boolean(check.violationReason?.includes('does not match bound USER_SPECTATOR')),
     'Security error must flag mismatched player ID'
   );
 });

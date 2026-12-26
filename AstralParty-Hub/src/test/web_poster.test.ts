@@ -6,8 +6,8 @@ import type { GameMap, Hero, Stats } from '../xs/web/stats/types.ts';
 
 const hero = (heroId: number, name: string, slang: string, picks: number, winRate: number, more: Partial<Hero> = {}): Hero => ({
   heroId, name, slang, aliases: [slang], matches: picks, picks, matchPresenceRate: picks / 1000, winRate, giveUpRate: 2.5,
-  avgTurns: 9.84, avgDeaths: 0.46, avgDamage: 140, avgTaken: 10, avgHealing: 10, avgKills: 3, avgTransfer: 16.1, avgMovement: 60, avgMaxHit: 20, avgDiceSix: 2, avgAttack: 2.58, avgDefense: 1, avgMaxHp: 12,
-  slotStats: [], topChips: [], career: { fightCount: picks * 2, ownedRate: 50, breakthroughRate: 0, avgPveLevel: null }, ...more,
+  avgTurns: 9.84, avgDeaths: 0.46, avgDamage: 140, avgTaken: 10, avgHealing: 10, avgKills: 3, avgTransfer: 16.1, avgMovement: 60, avgMaxHit: 20, avgDiceSix: 2, avgAttack: 2.58, avgDefense: 1, avgMaxHp: 12, avgGold: 0,
+  slotStats: [], topChips: [], career: { fightCount: picks * 2, ownedRate: 50, breakthroughRate: 0 }, ...more,
 });
 const gone = { matchPresenceRate: 0, avgTurns: null, avgDeaths: null, avgDamage: null, avgTransfer: null, avgAttack: null, giveUpRate: null } as unknown as Partial<Hero>;
 const map = (arenaId: number, name: string): GameMap => ({ arenaId, name, matchCount: 50, winRate: 95, avgTurns: 9, topHeroes: [] });

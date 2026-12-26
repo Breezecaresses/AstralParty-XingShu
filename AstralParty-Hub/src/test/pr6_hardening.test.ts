@@ -24,7 +24,7 @@ assert.equal(decodeCard(encodeCard(emptyNameCard)), null);
 const zeroResultsCard: ProfileCard = {
   start: 20000,
   end: 20010,
-  results: { total: 0, wins: 0, decided: 0, best: 0, form: '' },
+  results: { total: 0, wins: 0, decided: 0, best: 0, form: [] },
 };
 assert.equal(decodeCard(encodeCard(zeroResultsCard)), null);
 

@@ -47,13 +47,14 @@ assert.equal(go(record.slice(1), 'settings'), '?download=1&tab=settings');
 
 /* -- 哪些是自己的 -- */
 const me = { id: 'u.1', username: 'Player' };
-assert.equal(isOwn({ ownerUserId: 'u.1' }, me), true);
-assert.equal(isOwn({ ownerUserId: 'u.2', ownerUsername: 'player' }, me), false, '有编号的只认编号');
-assert.equal(isOwn({ ownerUsername: ' player ' }, me), true);
-assert.equal(isOwn({ ownerUsername: 'other' }, me), false);
-assert.equal(isOwn({}, me), true, '没有写是谁的：接口本来只给自己的');
-assert.equal(isOwn({ ownerUserId: 'u.1', isSeed: true }, me), false, '内置的都不算自己的，和启动器一样');
-assert.equal(isOwn({ ownerUserId: 'u.1', isOfficialSeed: true }, me), false);
+const ownItem = (more: Record<string, unknown> = {}) => ({ isSeed: false, ...more }) as Parameters<typeof isOwn>[0];
+assert.equal(isOwn(ownItem({ ownerUserId: 'u.1' }), me), true);
+assert.equal(isOwn(ownItem({ ownerUserId: 'u.2', ownerUsername: 'player' }), me), false, '有编号的只认编号');
+assert.equal(isOwn(ownItem({ ownerUsername: ' player ' }), me), true);
+assert.equal(isOwn(ownItem({ ownerUsername: 'other' }), me), false);
+assert.equal(isOwn(ownItem({}), me), true, '没有写是谁的：接口本来只给自己的');
+assert.equal(isOwn(ownItem({ ownerUserId: 'u.1', isSeed: true }), me), false, '内置的都不算自己的，和启动器一样');
+assert.equal(isOwn(ownItem({ ownerUserId: 'u.1', isOfficialSeed: true }), me), false);
 
 const item = (more: Record<string, unknown> = {}) => ({ status: 'approved', visibility: 'public', versions: [], ...more }) as never;
 const mark = (more: Record<string, unknown> = {}, zh = true) => markOf(item(more), zh);
@@ -71,11 +72,12 @@ assert.deepEqual(['approved', '', 'pending', 'rejected', 'unpublished', '以后�
 for (const status of ['pending', 'rejected', 'unpublished', '以后多出来的']) assert.ok(mark({ status })?.text, status);
 
 /* -- 清单分成几份 -- */
-const listed = (id: string, status: string, more: Record<string, unknown> = {}) => ({ item: { id, status, ownerUserId: 'u.1', ...more } }) as never as { item: { id: string; status: string } };
+const listed = (id: string, status: string, more: Record<string, unknown> = {}) =>
+  ({ item: { id, status, ownerUserId: 'u.1', isSeed: false, ...more } }) as Parameters<typeof partsOf>[0][number] & { item: { id: string } };
 const parts = partsOf([
   listed('别人上架的', 'approved', { ownerUserId: 'u.2' }), listed('上架的', 'approved'), listed('内置的', 'approved', { isSeed: true }), listed('待审核', 'pending'), listed('别人待审核', 'pending', { ownerUserId: 'u.2' }), listed('草稿', '以后多出来的'),
 ], me);
-assert.deepEqual(Object.fromEntries(Object.entries(parts).map(([name, some]) => [name, some.map(({ item: { id } }) => id)])), {
+assert.deepEqual(Object.fromEntries(Object.entries(parts).map(([name, some]) => [name, some.map((entry) => (entry as { item: { id: string } }).item.id)])), {
   off: ['待审核', '草稿'], rest: ['上架的'], others: ['别人待审核', '别人上架的', '内置的'],
 });
 

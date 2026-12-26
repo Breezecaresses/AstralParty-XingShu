@@ -158,8 +158,8 @@ runScenario(2, 'TapTap toggle OFF -> visibleWidgetCount = 0, Hub remains live', 
     drawCountTotal: 4,
     playCountTotal: 2,
     roomPlayers: {
-      '1001': { playerId: 1001, handSize: 2, cardIds: [10001, 10002], cards: [], drawCountTotal: 4, playCountTotal: 2 },
-      '1002': { playerId: 1002, handSize: 3, cardIds: [20001, 20002, 20003], cards: [], drawCountTotal: 3, playCountTotal: 0 },
+      '1001': { playerId: 1001, handSize: 2, cardIds: [10001, 10002], cards: [] },
+      '1002': { playerId: 1002, handSize: 3, cardIds: [20001, 20002, 20003], cards: [] },
     },
   };
 
@@ -179,8 +179,8 @@ runScenario(2, 'TapTap toggle OFF -> visibleWidgetCount = 0, Hub remains live', 
     ...payload,
     sequenceNumber: 2,
     roomPlayers: {
-      '1001': { playerId: 1001, handSize: 3, cardIds: [10001, 10002, 10003], cards: [], drawCountTotal: 5, playCountTotal: 2 },
-      '1002': { playerId: 1002, handSize: 3, cardIds: [20001, 20002, 20003], cards: [], drawCountTotal: 3, playCountTotal: 0 },
+      '1001': { playerId: 1001, handSize: 3, cardIds: [10001, 10002, 10003], cards: [] },
+      '1002': { playerId: 1002, handSize: 3, cardIds: [20001, 20002, 20003], cards: [] },
     },
   };
   const res2 = processSpectatorTransition(roomState, nextPayload);
@@ -220,13 +220,12 @@ runScenario(4, 'Steam MAIN Runtime identity = 1556514', () => {
 
   const steamSession: RuntimeSession = {
     connectionId: 'conn_steam_1',
+    processId: 42001,
     gamePid: 42001,
     platformId: 'STEAM_CN',
-    gameVersion: '1.3.8',
-    capabilities: ['status', 'events', 'RUNTIME', 'HOOKS'],
-    serverState: 'RUNTIME_AUTHENTICATED',
+    status: 'CONNECTED',
     connectedAt: Date.now(),
-    lastHeartbeat: Date.now(),
+    lastHeartbeatAt: Date.now(),
     role: 'UNBOUND',
     playerId: 1556514,
   };
@@ -252,13 +251,12 @@ runScenario(5, 'TapTap Runtime identity = 3045259', () => {
 
   const tapSession: RuntimeSession = {
     connectionId: 'conn_taptap_2',
+    processId: 42002,
     gamePid: 42002,
     platformId: 'TAPTAP',
-    gameVersion: '1.3.8',
-    capabilities: ['status', 'events', 'SPECTATOR', 'HOOKS'],
-    serverState: 'RUNTIME_AUTHENTICATED',
+    status: 'CONNECTED',
     connectedAt: Date.now(),
-    lastHeartbeat: Date.now(),
+    lastHeartbeatAt: Date.now(),
     role: 'UNBOUND',
     playerId: 3045259,
   };
@@ -283,26 +281,24 @@ runScenario(6, 'Remote snapshot.playerId = 212667 modifies neither local identit
 
   const steamSession: RuntimeSession = {
     connectionId: 'conn_steam_1',
+    processId: 42001,
     gamePid: 42001,
     platformId: 'STEAM_CN',
-    gameVersion: '1.3.8',
-    capabilities: ['status', 'events', 'RUNTIME', 'HOOKS'],
-    serverState: 'RUNTIME_AUTHENTICATED',
+    status: 'CONNECTED',
     connectedAt: Date.now(),
-    lastHeartbeat: Date.now(),
+    lastHeartbeatAt: Date.now(),
     role: 'UNBOUND',
     playerId: 1556514,
   };
 
   const tapSession: RuntimeSession = {
     connectionId: 'conn_taptap_2',
+    processId: 42002,
     gamePid: 42002,
     platformId: 'TAPTAP',
-    gameVersion: '1.3.8',
-    capabilities: ['status', 'events', 'SPECTATOR', 'HOOKS'],
-    serverState: 'RUNTIME_AUTHENTICATED',
+    status: 'CONNECTED',
     connectedAt: Date.now(),
-    lastHeartbeat: Date.now(),
+    lastHeartbeatAt: Date.now(),
     role: 'UNBOUND',
     playerId: 3045259,
   };
@@ -322,7 +318,7 @@ runScenario(6, 'Remote snapshot.playerId = 212667 modifies neither local identit
     drawCountTotal: 4,
     playCountTotal: 2,
     roomPlayers: {
-      '212667': { playerId: 212667, handSize: 2, cardIds: [10001, 10003], cards: [], drawCountTotal: 4, playCountTotal: 2 },
+      '212667': { playerId: 212667, handSize: 2, cardIds: [10001, 10003], cards: [] },
     },
   };
 
@@ -414,8 +410,8 @@ runScenario(9, 'Room A -> Room B old rows/widgets = 0', () => {
     drawCountTotal: 1,
     playCountTotal: 0,
     roomPlayers: {
-      '101': { playerId: 101, handSize: 1, cardIds: [10001], cards: [], drawCountTotal: 1, playCountTotal: 0 },
-      '102': { playerId: 102, handSize: 1, cardIds: [10002], cards: [], drawCountTotal: 1, playCountTotal: 0 },
+      '101': { playerId: 101, handSize: 1, cardIds: [10001], cards: [] },
+      '102': { playerId: 102, handSize: 1, cardIds: [10002], cards: [] },
     },
   };
   const resA = processSpectatorTransition(roomState, roomAPayload);
@@ -440,8 +436,8 @@ runScenario(9, 'Room A -> Room B old rows/widgets = 0', () => {
     drawCountTotal: 1,
     playCountTotal: 0,
     roomPlayers: {
-      '201': { playerId: 201, handSize: 1, cardIds: [20001], cards: [], drawCountTotal: 1, playCountTotal: 0 },
-      '202': { playerId: 202, handSize: 1, cardIds: [20002], cards: [], drawCountTotal: 1, playCountTotal: 0 },
+      '201': { playerId: 201, handSize: 1, cardIds: [20001], cards: [] },
+      '202': { playerId: 202, handSize: 1, cardIds: [20002], cards: [] },
     },
   };
   const resB = processSpectatorTransition(roomState, roomBPayload);
@@ -545,13 +541,12 @@ runScenario(13, 'Steam mirror cannot change MAIN identity', () => {
 
   const steamSession: RuntimeSession = {
     connectionId: 'conn_steam_1',
+    processId: 42001,
     gamePid: 42001,
     platformId: 'STEAM_CN',
-    gameVersion: '1.3.8',
-    capabilities: ['status', 'events', 'RUNTIME', 'HOOKS'],
-    serverState: 'RUNTIME_AUTHENTICATED',
+    status: 'CONNECTED',
     connectedAt: Date.now(),
-    lastHeartbeat: Date.now(),
+    lastHeartbeatAt: Date.now(),
     role: 'MAIN',
     playerId: 1556514,
   };

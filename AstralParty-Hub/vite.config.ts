@@ -10,7 +10,7 @@ const host = process.env.TAURI_DEV_HOST;
 // 脚本取回来之前页面是空的，浏览器给的是白底：选了夜间的人每次打开都先闪一下白。
 // 先把底色定好。认的键和 src/xs/scheme.ts 是同一个，两个颜色和 src/xs/web/web.css 开头的 --xsw-paper 是同一组。
 const FIRST_PAPER = `html[data-xs-scheme]{background:#f7f5fa}html[data-xs-scheme="dark"]{background:#14111c;color-scheme:dark}`;
-const FIRST_SCHEME = `(function(){var s;try{s=localStorage.getItem("xingshu.ui.scheme")}catch(e){}if(s!=="light"&&s!=="dark")s=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-xs-scheme",s);if(s==="dark")document.querySelector('meta[name="theme-color"]').setAttribute("content","#14111c")})()`;
+const FIRST_SCHEME = `(function(){var s;try{s=localStorage.getItem("xingshu.ui.scheme")}catch(e){}if(s!=="light"&&s!=="dark")s=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-xs-scheme",s);var m=document.querySelector('meta[name="theme-color"]');if(s==="dark"&&m)m.setAttribute("content","#14111c")})()`;
 
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {

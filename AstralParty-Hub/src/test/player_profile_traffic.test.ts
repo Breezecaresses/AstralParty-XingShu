@@ -56,7 +56,8 @@ globalThis.fetch = async (url, init) => {
 // again, switching tabs or opening the details must not cause another read.
 page = local((now - 15_000) / 1000);
 const first = await loadProfileHistory(binding, 'desktop', signal, false, native);
-assert.equal(first.history?.source, 'local');
+assert.ok(first.history);
+assert.equal(first.history.source, 'local');
 assert.equal(first.history.records[0].time, now - 15_000);
 expectCalls('device');
 now += fiveMinutes - 1;

@@ -121,7 +121,7 @@ assert.ok(actual.incomplete);
 assert.deepEqual(actual.rows.map(opportunityStatus), ['已代付', '可到店但未去', '到店状态待核实']);
 
 const row = (round: number, totalDamage: number) =>
-  ({ round, players: { a: { totalDamage } } } as ReplayRoundTrendItem);
+  ({ round, players: { a: { totalDamage } } } as unknown as ReplayRoundTrendItem);
 const actors = [{ id: 'a', totalDamage: 310, finalKillBoss: true }, { id: 'b' }] as ReplayPlayerReport[];
 const gains = (rows: ReplayRoundTrendItem[]) => trendGains(rows, actors, 'totalDamage').get('a')!;
 assert.equal(trendReading(310, gains([row(7, 173), row(8, 310)]).get(8)), '累计 310 · 本轮 +137');

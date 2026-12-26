@@ -146,7 +146,7 @@ runTest('Truth Flow: Disconnect -> liveStreaming=false, isSnapshotStale=true, LI
     epoch: SAMPLE_PAYLOAD.spectatorSessionEpoch,
     sequenceNumber: SAMPLE_PAYLOAD.sequenceNumber,
     lastUpdatedMs: Date.now(),
-    spectatorAccountPlayerId: SAMPLE_PAYLOAD.spectatorAccountPlayerId,
+    spectatorAccountPlayerId: SAMPLE_PAYLOAD.spectatorAccountPlayerId ?? null,
     roomPlayers: SAMPLE_PAYLOAD.roomPlayers,
   };
 

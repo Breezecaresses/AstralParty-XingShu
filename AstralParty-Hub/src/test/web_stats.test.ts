@@ -95,8 +95,8 @@ for (const tab of ['heroes', 'overview', 'maps', 'slots', 'synergy'] as const) a
 /* ---- 数字、排法和说法 ---- */
 const hero = (heroId: number, name: string, picks: number, more: Partial<Hero> = {}): Hero => ({
   heroId, name, slang: name, aliases: [name], matches: picks, picks, matchPresenceRate: picks / 100, winRate: 90, giveUpRate: 2,
-  avgTurns: 9, avgDeaths: 0.5, avgDamage: 100, avgTaken: 10, avgHealing: 10, avgKills: 3, avgTransfer: 10, avgMovement: 60, avgMaxHit: 20, avgDiceSix: 2, avgAttack: 2, avgDefense: 1, avgMaxHp: 12,
-  slotStats: [0, 1, 2, 3].map((slot) => ({ slot, picks: picks / 4, winRate: 90, share: 25 })), topChips: [], career: { fightCount: picks * 10, ownedRate: 50, breakthroughRate: 0, avgPveLevel: null }, ...more,
+  avgTurns: 9, avgDeaths: 0.5, avgDamage: 100, avgTaken: 10, avgHealing: 10, avgKills: 3, avgTransfer: 10, avgMovement: 60, avgMaxHit: 20, avgDiceSix: 2, avgAttack: 2, avgDefense: 1, avgMaxHp: 12, avgGold: 0,
+  slotStats: [0, 1, 2, 3].map((slot) => ({ slot, picks: picks / 4, winRate: 90, share: 25 })), topChips: [], career: { fightCount: picks * 10, ownedRate: 50, breakthroughRate: 0 }, ...more,
 });
 
 /* -- 数字 -- */
@@ -168,7 +168,7 @@ assert.deepEqual(f.ranked(crowd, 'picks', false, 767).map(({ rough }) => rough),
 assert.deepEqual(order('winRate', false), ['丙', '戊', '甲', '乙少'], '出场太少的放最后');
 assert.deepEqual(order('winRate', true), ['甲', '丙', '戊', '乙少'], '倒过来排，出场太少的还是最后');
 assert.deepEqual(order('avgDeaths', true), ['甲', '戊', '丙', '乙少'], '没有这一项的排在有的后面');
-assert.deepEqual(f.ranked([hero(4, '丁', 0, { career: { fightCount: 7, ownedRate: 1, breakthroughRate: 0, avgPveLevel: null } })], 'careerFights', false, 767).map(({ hero: { name } }) => name), ['丁'], '生涯局数和这些条件无关');
+assert.deepEqual(f.ranked([hero(4, '丁', 0, { career: { fightCount: 7, ownedRate: 1, breakthroughRate: 0 } })], 'careerFights', false, 767).map(({ hero: { name } }) => name), ['丁'], '生涯局数和这些条件无关');
 
 /* 伤害这些只在有完整回放的对局里算，攻击力只在看到过的房间里算：够不够看各自的次数 */
 const seenIn = [hero(1, '甲', 9000, { deepSamples: 12, liveSamples: 400, avgDamage: 900, avgAttack: 1 }), hero(2, '乙', 300, { deepSamples: 30, liveSamples: 29, avgDamage: 100, avgAttack: 9 }), hero(3, '丙', 8000, { deepSamples: 500, liveSamples: 30, avgDamage: 200, avgAttack: 2 }), hero(4, '丁', 7000, { deepSamples: 0, liveSamples: 0, avgDamage: null, avgAttack: null })];

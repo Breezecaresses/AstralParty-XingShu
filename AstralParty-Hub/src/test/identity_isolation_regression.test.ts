@@ -96,7 +96,7 @@ runTest('Suite 1.1: Spectator UID 3045259 immune to watched player 212667 (previ
     drawCountTotal: 4,
     playCountTotal: 2,
     roomPlayers: {
-      '212667': { playerId: 212667, handSize: 2, cardIds: [10001, 10003], cards: [], drawCountTotal: 4, playCountTotal: 2 },
+      '212667': { playerId: 212667, handSize: 2, cardIds: [10001, 10003], cards: [] },
     },
   };
 
@@ -157,7 +157,7 @@ runTest('Suite 1.2: Four players rotating turns (212667 -> 958038 -> 151220 -> 1
       drawCountTotal: seq * 2,
       playCountTotal: seq,
       roomPlayers: {
-        [String(remotePid)]: { playerId: remotePid, handSize: 1, cardIds: [10001 + turn], cards: [], drawCountTotal: seq * 2, playCountTotal: seq },
+        [String(remotePid)]: { playerId: remotePid, handSize: 1, cardIds: [10001 + turn], cards: [] },
       },
     };
 
@@ -230,7 +230,7 @@ runTest('Suite 2.1: Room transition and epoch advance cleans room state while pr
     drawCountTotal: 4,
     playCountTotal: 2,
     roomPlayers: {
-      '212667': { playerId: 212667, handSize: 2, cardIds: [10001, 10002], cards: [], drawCountTotal: 4, playCountTotal: 2 },
+      '212667': { playerId: 212667, handSize: 2, cardIds: [10001, 10002], cards: [] },
     },
   };
   const res1 = processSpectatorTransition(roomState, payloadRoom1);
@@ -255,7 +255,7 @@ runTest('Suite 2.1: Room transition and epoch advance cleans room state while pr
     drawCountTotal: 1,
     playCountTotal: 0,
     roomPlayers: {
-      '958038': { playerId: 958038, handSize: 1, cardIds: [21001], cards: [], drawCountTotal: 1, playCountTotal: 0 },
+      '958038': { playerId: 958038, handSize: 1, cardIds: [21001], cards: [] },
     },
   };
   const res2 = processSpectatorTransition(roomState, payloadRoom2);

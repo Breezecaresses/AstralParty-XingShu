@@ -82,10 +82,11 @@ const skewedCloud = { ...cloud, snapshot: { ...cloud.snapshot, matches: [{ ...ro
 assert.deepEqual(savedHistory(binding, [futureLocal], skewedCloud, '45678', ahead)?.records.map(m => m.time),
   [ahead - 1000], 'adjusting the remote clock must not admit future device rows');
 const combined = savedHistory(binding, [local], cloud, '45678');
-assert.equal(combined?.source, 'combined');
-assert.equal(combined?.name, '新昵称');
-assert.equal(combined?.level, 21);
-assert.deepEqual(combined?.records.map(m => m.time), [stamp(3, 2), t]);
+assert.ok(combined);
+assert.equal(combined.source, 'combined');
+assert.equal(combined.name, '新昵称');
+assert.equal(combined.level, 21);
+assert.deepEqual(combined.records.map(m => m.time), [stamp(3, 2), t]);
 assert.equal(combined.records[1].replayId, row.replayId);
 const player = { uid: binding.gameUid, nick: '玩家', level: 1, online: false, matches: [row] };
 assert.equal(publicHistory(binding, player).source, 'public');

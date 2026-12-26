@@ -101,7 +101,7 @@ const confirmed = { ...unfinished, steps: [{
   detail: '', players: [], monsters: [],
 }] };
 assert.deepEqual(reportObservations(confirmed), notes);
-const pastWindow = [{ ...confirmed.steps[0], round: 9, players: [{ pid: 'outside' }] }] as ReplayAnalysisReport['steps'];
+const pastWindow = [{ ...confirmed.steps[0], round: 9, players: [{ pid: 'outside' }] }] as unknown as ReplayAnalysisReport['steps'];
 assert.deepEqual(reportObservations({ ...coop, steps: pastWindow }), notes);
 const conflict = {
   ...coop, missions: [2, 3].map(completedRound => ({ ...coop.missions[0], id: 10, completedRound })),

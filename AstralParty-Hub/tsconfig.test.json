@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM"],
+    "noUnusedLocals": false,
+    "noUnusedParameters": false
+  },
+  "include": ["src/vite-env.d.ts", "src/test/**/*.ts", "src/test/**/*.d.ts"],
+  "exclude": []
+}

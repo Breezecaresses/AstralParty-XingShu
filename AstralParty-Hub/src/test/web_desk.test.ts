@@ -54,8 +54,8 @@ class Fake {
     this.kids.push(...kids);
     return this;
   }
-  get firstElementChild() { return this.kids[0] ?? null; }
-  get lastElementChild() { return this.kids.at(-1) ?? null; }
+  get firstElementChild(): Fake | null { return this.kids[0] ?? null; }
+  get lastElementChild(): Fake | null { return this.kids.at(-1) ?? null; }
   get isConnected() { return true; }
   contains(other: Fake | null) {
     for (let one = other; one; one = one.parent) if (one === this) return true;

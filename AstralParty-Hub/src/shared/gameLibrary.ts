@@ -34,7 +34,7 @@ export interface LibraryCard {
   type: number; cost: number; gallery: boolean; dedicated: boolean; playable: boolean;
   target: number; params: number[]; relatedCards: number[];
 }
-export interface LibraryAltArt { id: number; cardId: number; name: string; description: string; image: string; animated: boolean }
+export interface LibraryAltArt { id: number; cardId: number; name: string; description: string; image: string; animated: boolean; spine?: string }
 export interface LibraryMutator { id: number; name: string; description: string; image: string }
 export interface HeroProgress { id: number; level: number; exp: number; skin: number; breakthrough: boolean; pveLevel?: number | null; pveExp?: number | null; potential?: number[]; fightCount?: number }
 export interface PlayedMatch { time: number; rank: number; heroId: number; mapId: number; index: number; replayId: string; version: string; detailAvailable?: boolean }

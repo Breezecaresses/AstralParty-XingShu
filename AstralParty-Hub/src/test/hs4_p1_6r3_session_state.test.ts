@@ -197,8 +197,8 @@ console.log('\n--- Test Group 3: Frontend Resolver & Effective Identifier Integr
 runTest('3.1 Resolver correctly separates Steam MAIN and TapTap USER_SPECTATOR', () => {
   const resolver = new RuntimeSessionResolver();
   resolver.setBindings([
-    { role: 'MAIN', playerId: 1556514, platformId: 'STEAM_CN', boundAt: '2026-10-18T00:00:00Z', isLocked: true },
-    { role: 'USER_SPECTATOR', playerId: 3045259, platformId: 'TAPTAP', boundAt: '2026-10-18T00:00:00Z', isLocked: true },
+    { bindingId: 'bind-main', role: 'MAIN', playerId: 1556514, platformId: 'STEAM_CN', displayName: '主账号', boundAt: '2026-10-18T00:00:00Z', lastSeenAt: '2026-10-18T00:00:00Z' },
+    { bindingId: 'bind-spec', role: 'USER_SPECTATOR', playerId: 3045259, platformId: 'TAPTAP', displayName: '观战号', boundAt: '2026-10-18T00:00:00Z', lastSeenAt: '2026-10-18T00:00:00Z' },
   ]);
 
   const sessions: RuntimeSession[] = [
@@ -236,6 +236,7 @@ runTest('3.2 Resolver effectivePlayerId fallback prevents "未识别" for connec
     connectionId: 'conn_steam_alias',
     platformId: 'STEAM_CN',
     processId: 10420,
+    playerId: null,
     status: 'CONNECTED',
     livePlayerId: 1556514, // Resolved via livePlayerId
   };

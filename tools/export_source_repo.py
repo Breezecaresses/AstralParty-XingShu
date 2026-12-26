@@ -11,6 +11,7 @@ FOLDERS = [
     'tools/community_sdk',
     'AndroidInstaller',
     'XingShu-Dev/src/XingShu.Runtime', 'XingShu-Dev/assets/vanilla-ui-r3',
+    'XingShu-Dev/assets/native-praise',
     'XingShu-Dev/tools/MatchLifecycleTests', 'XingShu-Dev/tests',
     'XingShu-Dev/tools/PlatformProfileConformanceRunner',
     'XingShu-Dev/tools/RuntimeBootstrap',
@@ -32,27 +33,49 @@ FILES = [
     'HAND_TRUTH_SOURCE_ARCHITECTURE.md', 'OVERLAY_LIFECYCLE_RECONCILIATION.md', 'GAME_UI_R1.md', 'GAME_UI_R2.md', 'GAME_UI_R3.md', 'GAME_UI_R4.md', 'GAME_UI_R7.md', 'R7_VERIFICATION_20261022.md', 'R7_LIVE_VERIFICATION_20261022.md', 'MONSTER_TARGETING.md',
     'AUTO_FOLLOW_PROTOCOL.md', 'AUTO_FOLLOW_STATE_MACHINE.md',
     'XingShu-Dev/tools/build.ps1', 'XingShu-Dev/tools/generate_platform_profiles_cs.py',
+    'XingShu-Dev/tools/generate_launcher_modules.py', 'XingShu-Dev/tools/generate_character_emotes.py',
     'XingShu-Dev/tools/run_csharp_platform_conformance.py',
     'XingShu-Dev/tools/TestMonsterTargetRunner.cs', 'XingShu-Dev/tools/TestMonsterTargetContextRunner.cs',
+    'XingShu-Dev/tools/TestMonsterArrowBoostRunner.cs', 'XingShu-Dev/tools/TestSettlementScreenshotRunner.cs',
     'XingShu-Dev/tools/test_monster_targeting.ps1',
     'XingShu-Dev/tools/test_decision_stats.ps1', 'XingShu-Dev/tools/test_match_lifecycle.ps1', 'XingShu-Dev/tools/test_preference_migration.ps1', 'XingShu-Dev/tools/test_native_ipc_harness.py',
+    'XingShu-Dev/tools/test_hint_layout_and_hitbox.ps1', 'XingShu-Dev/tools/test_hotkeys.ps1',
+    'XingShu-Dev/tools/test_megath_damage.ps1', 'XingShu-Dev/tools/test_monster_action.ps1',
+    'XingShu-Dev/tools/test_monster_arrow_and_screenshot.ps1', 'XingShu-Dev/tools/test_ping_timing.ps1',
+    'XingShu-Dev/tools/test_player_star_buffs.ps1', 'XingShu-Dev/tools/test_praise_layout.ps1',
+    'XingShu-Dev/tools/test_room_record_and_popup_skip.ps1', 'XingShu-Dev/tools/test_voice_subtitle_and_fps.ps1',
     'XingShu-Dev/tools/generate_canonical_card_registries.py',
     'XingShu-Dev/tools/build_game_ui_skin.py', 'XingShu-Dev/tools/generate_ui_payloads.py',
     'AstralParty-Hub/package.json', 'AstralParty-Hub/package-lock.json',
     'AstralParty-Hub/index.html', 'AstralParty-Hub/vite.config.ts',
-    'AstralParty-Hub/tsconfig.json', 'AstralParty-Hub/tsconfig.node.json',
+    'AstralParty-Hub/tsconfig.json', 'AstralParty-Hub/tsconfig.node.json', 'AstralParty-Hub/tsconfig.test.json',
     'AstralParty-Hub/src-tauri/Cargo.toml', 'AstralParty-Hub/src-tauri/Cargo.lock',
     'AstralParty-Hub/src-tauri/build.rs', 'AstralParty-Hub/src-tauri/tauri.conf.json',
     'AstralParty-Hub/docs/local-managed-watcher.md',
     'AstralParty-Hub/docs/specs/extension_channels.md',
     'AstralParty-Hub/docs/specs/package_manifest_v1_schema.json',
+    'AstralParty-Hub/docs/specs/player-profile-v2.md',
+    'AstralParty-Hub/docs/specs/qq-bot-profile-access.md',
+    'AstralParty-Hub/docs/specs/replay-analysis-v2.md',
     'tools/export_game_catalog.py', 'tools/refresh_hub_catalog.py',
     'tools/export_item_details.py', 'tools/export_status_names.py', 'tools/export_web_figures.py',
+    'tools/export_replay_boards.py', 'tools/export_replay_role_data.py',
+    'tools/sync_releases_mirror.py', 'tools/test_desktop_installer_conflicts.py',
     'tools/research/check_shop_defense_runtime.cs',
     'tools/research/check_window_observer_il.cs', 'tools/research/check_shown_native_windows.cs',
+    'docs/guides/HOTKEYS.md',
     'docs/records/RELEASE_20261113_0.1.3.md',
+    'docs/records/RELEASE_20261115_0.1.4.md',
+    'docs/records/RELEASE_20261116_0.1.5.md',
+    'docs/records/RELEASE_20261117_0.1.6-beta.1.md',
+    'docs/records/RELEASE_0.1.6-beta.2.md',
+    'docs/records/RELEASE_0.1.6.md',
     'docs/records/RELEASE_0.1.7.md',
     'docs/records/RELEASE_0.1.8.md',
+    'docs/records/RELEASE_0.1.9.md',
+    'docs/records/RELEASE_0.1.10.md',
+    'docs/records/RELEASE_0.2.0.md',
+    'docs/records/RELEASE_0.3.3.md',
     'tools/patch_thinking_time.ps1', 'tools/verify_thinking_time.ps1', 'docs/records/RELEASE_PACKAGING_20261024.md', 'docs/records/RELEASE_20261024.md',
     'tools/patch_thinking_clock.cs', 'tools/patch_modimg_loader.cs', 'tools/patch_modimg_loader.ps1',
     'tools/prepare_runtime_truth_fix.py', 'tools/package_launcher_mods.py',
@@ -190,7 +213,13 @@ def main():
         if not source.is_file():
             raise SystemExit(f'Missing source file: {source.relative_to(ROOT)}')
         relative = source.relative_to(ROOT)
-        if any(part in SKIP_DIRS for part in relative.parts) or source.suffix.lower() in SKIP_SUFFIXES:
+        # Rust binary crate sources live under src-tauri/src/bin/ (not a build output dir).
+        is_rust_bin_source = relative.parts[:4] == ('AstralParty-Hub', 'src-tauri', 'src', 'bin')
+        skipped_dir = any(
+            part in SKIP_DIRS and not (is_rust_bin_source and part == 'bin')
+            for part in relative.parts
+        )
+        if skipped_dir or source.suffix.lower() in SKIP_SUFFIXES:
             continue
         # Hub is a desktop app; the icon CLI also emits unused mobile launchers.
         if relative.parts[:3] == ('AstralParty-Hub', 'src-tauri', 'icons') and len(relative.parts) > 4 and relative.parts[3] in {'android', 'ios'}:
@@ -221,6 +250,8 @@ def main():
 **/target/
 **/bin/
 **/obj/
+!AstralParty-Hub/src-tauri/src/bin/
+!AstralParty-Hub/src-tauri/src/bin/**
 **/build/
 **/dist/
 **/release/

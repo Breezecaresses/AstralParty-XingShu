@@ -27,7 +27,7 @@ const soon = (ms: number) => new Promise((done) => setTimeout(done, ms));
 // 1. 官方模组、有站内文件的装得了；只有外部链接的、编号认不出来的装不了
 const of = (id: string, downloadUrl: string | null, ref = 'some-mod') => canInstall({ id, ref, downloadUrl });
 assert.deepEqual([of('xingshu.launcher.hand-monitor', null), of('local.1', '/api/workshop/mods/1/download'), of('local.1', 'https://example.test/a.zip'), of('local.1', '//example.test/a.zip'), of('local.1', null), of('local.1', '/api/x', '../x')], [true, true, false, false, false, false]);
-const item = { id: 'local.1', slug: 'some-mod', version: '1.2.0', downloadUrl: '/api/x', installKind: 'xspkg' } as Parameters<typeof installableOf>[0];
+const item = { id: 'local.1', slug: 'some-mod', version: '1.2.0', downloadUrl: '/api/x', installKind: 'xspkg', status: 'approved' } as unknown as Parameters<typeof installableOf>[0];
 assert.deepEqual(installableOf(item, '名字'), { ref: 'some-mod', name: '名字', turnsOn: false }, '不带版本：装哪一份由启动器照渠道挑');
 assert.equal(installableOf({ ...item, slug: '' }, '名字')?.ref, 'local.1');
 assert.equal(installableOf({ ...item, id: 'xingshu.launcher.original-artwork', downloadUrl: '', installKind: 'native_config' }, '名字')?.turnsOn, true);

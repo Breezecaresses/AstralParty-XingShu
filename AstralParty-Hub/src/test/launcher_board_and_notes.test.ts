@@ -75,6 +75,10 @@ assert.equal(rest[0].kind, 'heading');
 assert.deepEqual(splitLead(parseNotes('只有一段话。')), { lead: [], rest: parseNotes('只有一段话。') });
 
 // 内部用的发布序号不给玩家看，拿掉以后不留空括号。
-assert.equal(words(hideSequence(parseNotes('0.2.18（`sequence=128`），适配 1.4')[0].text as Array<{ kind: 'text' | 'code'; text: string }>)), '0.2.18，适配 1.4');
+const seqBlock = parseNotes('0.2.18（`sequence=128`），适配 1.4')[0];
+assert.equal(seqBlock.kind, 'para');
+if (seqBlock.kind === 'para') {
+  assert.equal(words(hideSequence(seqBlock.text)), '0.2.18，适配 1.4');
+}
 
 console.log('mod board pages and release notes: PASS');

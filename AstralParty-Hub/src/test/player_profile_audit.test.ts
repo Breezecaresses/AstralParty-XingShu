@@ -78,7 +78,8 @@ const local = {
   },
 };
 const combined = await loadProfileHistory(binding, 'desktop', signal, false, local);
-assert.equal(combined.history?.records.length, 1001);
+assert.ok(combined.history);
+assert.equal(combined.history.records.length, 1001);
 assert.equal(combined.history.source, 'combined');
 assert.equal(nativeCalls, 1);
 profileRequests.clearPrivate('local-sync');

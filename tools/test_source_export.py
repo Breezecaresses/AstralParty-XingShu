@@ -43,6 +43,10 @@ class DocumentationExportTests(unittest.TestCase):
             'AstralParty-Hub/scripts/communitySdkArchive.mjs',
             'AstralParty-Hub/scripts/communitySdkArchive.d.mts',
             'AstralParty-Hub/scripts/build-web.mjs', 'AstralParty-Hub/src-tauri/nsis/hooks.nsh',
+            'AstralParty-Hub/src-tauri/src/bin/xingshu-core.rs',
+            'XingShu-Dev/tools/generate_launcher_modules.py',
+            'AstralParty-Hub/tsconfig.test.json',
+            'docs/records/RELEASE_0.3.3.md',
         ]
         with tempfile.TemporaryDirectory() as temp:
             root, checkout = Path(temp) / 'working', Path(temp) / 'checkout'

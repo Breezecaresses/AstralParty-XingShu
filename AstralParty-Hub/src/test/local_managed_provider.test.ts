@@ -12,7 +12,7 @@ let cases = 0;
   const calls: Array<{ command: string; args: any }> = [];
   let resolve!: (v: ManagedAccountInfo) => void;
   const pending = new Promise<ManagedAccountInfo>(done => { resolve = done; });
-  const provider = new LocalManagedSpectatorAccountProvider((async (command, args) => {
+  const provider = new LocalManagedSpectatorAccountProvider((async (command: string, args: any) => {
     calls.push({ command, args });
     return command === 'managed_local_allocate' ? pending : { ...allocated, status: 'IN_USE' };
   }) as any);
@@ -28,7 +28,7 @@ let cases = 0;
   let resolve!: (v: ManagedAccountInfo) => void;
   const pending = new Promise<ManagedAccountInfo>(done => { resolve = done; });
   const released: any[] = [];
-  const provider = new LocalManagedSpectatorAccountProvider((async (command, args) => {
+  const provider = new LocalManagedSpectatorAccountProvider((async (command: string, args: any) => {
     if (command === 'managed_local_allocate') return pending;
     released.push(args); return undefined;
   }) as any);

@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test:all": "node src/test/run-all.mjs",
+    "typecheck:test": "tsc -p tsconfig.test.json --noEmit",
     "test:game-library": "node --experimental-strip-types src/test/game_library.test.ts",
     "test:match-ratings": "node --experimental-strip-types src/test/match_rating.test.ts",
     "test:match-results": "node --experimental-strip-types src/test/match_results.test.ts",

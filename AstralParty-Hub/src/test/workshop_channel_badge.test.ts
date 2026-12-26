@@ -61,7 +61,7 @@ const multiVersionPack = {
   versions: [
     { platforms: ['STEAM_CN', 'TAPTAP'] },
     { platforms: ['PE', 'IOS_CN'] },
-  ],
+  ] as unknown as Parameters<typeof modPlatformSummaryBadge>[0]['versions'],
 };
 assert.equal(modSupportsChannelFilter(multiVersionPack, 'ANDROID_CN'), true);
 assert.equal(modPlatformSummaryBadge(multiVersionPack, true), '2 个版本 · PC 端 / 手机端 (PE)');
