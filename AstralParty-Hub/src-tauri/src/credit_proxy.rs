@@ -11,10 +11,12 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 
 const REMOTE_ORIGIN: &str = "https://124.221.176.134";
 const MAX_REQUEST_BYTES: usize = 72 * 1024;
 const MAX_RESPONSE_BYTES: usize = 512 * 1024;
+const MAX_CONCURRENT_CONNECTIONS: usize = 16;
 
 fn discovery_path() -> Option<PathBuf> {
     dirs::data_local_dir().map(|d| d.join("XingShu-Hub").join("credit-proxy.json"))
@@ -45,16 +47,26 @@ fn write_discovery_file(port: u16, nonce: &str) {
 }
 
 fn is_allowed_credit_path(path: &str) -> bool {
-    if !path.starts_with("/api/credit/") {
+    if path.len() > 256 || path.contains('#') || path.bytes().any(|b| b <= 0x20 || b == 0x7f) {
         return false;
     }
-    if path.len() > 256
-        || path.contains("..")
-        || path.contains("//")
-        || path.contains('\\')
-        || path.bytes().any(|b| b <= 0x20 || b == 0x7f)
+    let (route_path, query) = match path.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (path, None),
+    };
+    if !route_path.starts_with("/api/credit/")
+        || route_path.len() == "/api/credit/".len()
+        || route_path.contains("//")
+        || !route_path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-'))
     {
         return false;
+    }
+    if let Some(q) = query {
+        if q.contains('?') || q.contains('\\') || q.bytes().any(|b| b <= 0x20 || b == 0x7f) {
+            return false;
+        }
     }
     true
 }
@@ -274,13 +286,27 @@ pub fn start_credit_proxy(app: tauri::AppHandle) {
             return;
         };
 
+        let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_CONNECTIONS));
         loop {
             match listener.accept().await {
-                Ok((stream, peer)) => {
+                Ok((mut stream, peer)) => {
+                    let Ok(permit) = semaphore.clone().try_acquire_owned() else {
+                        tokio::spawn(async move {
+                            write_json_response(
+                                &mut stream,
+                                503,
+                                "Service Unavailable",
+                                br#"{"error":"Too many concurrent proxy requests"}"#,
+                            )
+                            .await;
+                        });
+                        continue;
+                    };
                     let n = nonce_clone.clone();
                     let tp = token_provider.clone();
                     let hc = http_client.clone();
                     tokio::spawn(async move {
+                        let _permit = permit;
                         handle_connection(stream, peer, n, tp, hc).await;
                     });
                 }
@@ -299,8 +325,14 @@ mod tests {
         assert!(is_allowed_credit_path("/api/credit/profiles"));
         assert!(is_allowed_credit_path("/api/credit/fleet/rooms/12345/join-ticket"));
         assert!(is_allowed_credit_path("/api/credit/fleet/follow/1556514?lastRoomId=99"));
+        assert!(is_allowed_credit_path("/api/credit/party-check"));
+        assert!(!is_allowed_credit_path("/api/credit/"));
         assert!(!is_allowed_credit_path("/api/admin/credit/reports"));
         assert!(!is_allowed_credit_path("/api/credit/../admin/overview"));
+        assert!(!is_allowed_credit_path("/api/credit/%2e%2e/%2e%2e/auth/me"));
+        assert!(!is_allowed_credit_path("/api/credit/profiles%2f..%2fauth"));
+        assert!(!is_allowed_credit_path("/api/credit/profiles%5cadmin"));
+        assert!(!is_allowed_credit_path("/api/credit/profiles#frag"));
         assert!(!is_allowed_credit_path("/auth/me"));
         assert!(!is_allowed_credit_path("/api/credit/foo\\bar"));
     }

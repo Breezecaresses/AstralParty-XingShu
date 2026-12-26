@@ -57,6 +57,13 @@ namespace XingShuRuntime.Engine
         public static bool StartInstallOrUpdate(XingShuWorkshopPluginItem item)
         {
             if (item == null || string.IsNullOrEmpty(item.Id) || IsBusy) return false;
+            if (!XingShuPluginHotUpdaterCore.IsAllowedWorkshopDownloadPath(item.Id, item.DownloadUrl)
+                || !XingShuPluginMetadata.IsValidSha256(item.Sha256))
+            {
+                StatusMessage = "下载地址或 SHA-256 校验信息异常，已拒绝安装。";
+                NotifyStateChanged();
+                return false;
+            }
             _installingItem = item;
             _usedFallbackOrigin = false;
             StartDownloadRequest(OfficialOrigin, item);
@@ -203,9 +210,17 @@ namespace XingShuRuntime.Engine
 
         private static void StartDownloadRequest(string origin, XingShuWorkshopPluginItem item)
         {
-            string url = item.DownloadUrl;
-            if (url.StartsWith("/", StringComparison.Ordinal))
-                url = origin + url;
+            if (item == null
+                || !XingShuPluginHotUpdaterCore.IsAllowedWorkshopDownloadPath(item.Id, item.DownloadUrl)
+                || !XingShuPluginMetadata.IsValidSha256(item.Sha256))
+            {
+                _installingItem = null;
+                _activeKind = RequestKind.None;
+                StatusMessage = "下载地址或 SHA-256 校验信息异常，已拒绝安装。";
+                NotifyStateChanged();
+                return;
+            }
+            string url = origin + item.DownloadUrl;
             _activeKind = RequestKind.DownloadZip;
             _activeRequest = UnityWebRequest.Get(url);
             _activeRequest.timeout = 120;

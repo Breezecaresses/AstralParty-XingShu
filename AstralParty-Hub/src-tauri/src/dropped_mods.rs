@@ -872,6 +872,9 @@ fn looks_like_password_error(msg_lower: &str) -> bool {
         || msg_lower.contains("password required")
 }
 
+const EXTERNAL_LIST_TIMEOUT_SECS: u64 = 30;
+const EXTERNAL_EXTRACT_TIMEOUT_SECS: u64 = 120;
+
 fn spawn_hidden_command(program: &Path) -> std::process::Command {
     let mut cmd = std::process::Command::new(program);
     #[cfg(target_os = "windows")]
@@ -880,6 +883,220 @@ fn spawn_hidden_command(program: &Path) -> std::process::Command {
         cmd.creation_flags(0x0800_0000);
     }
     cmd
+}
+
+fn run_command_with_timeout(
+    cmd: &mut std::process::Command,
+    timeout: std::time::Duration,
+) -> std::io::Result<std::process::Output> {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    let out_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stdout_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait()? {
+            Some(status) => break status,
+            None => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = out_thread.join();
+                    let _ = err_thread.join();
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        format!("外部解压命令执行超时（>{} 秒）", timeout.as_secs()),
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+    };
+
+    let stdout = out_thread.join().unwrap_or_default();
+    let stderr = err_thread.join().unwrap_or_default();
+    Ok(std::process::Output { status, stdout, stderr })
+}
+
+fn validate_7z_slt_listing(stdout: &str) -> HubResult<()> {
+    let mut entries = 0usize;
+    let mut total_uncompressed = 0u64;
+
+    let mut cur_path: Option<String> = None;
+    let mut cur_size: u64 = 0;
+    let mut cur_is_folder = false;
+    let mut cur_is_symlink = false;
+
+    let mut flush = |path: &mut Option<String>,
+                     size: &mut u64,
+                     is_folder: &mut bool,
+                     is_symlink: &mut bool|
+     -> HubResult<()> {
+        if let Some(raw_path) = path.take() {
+            let trimmed = raw_path.trim();
+            if !trimmed.is_empty() {
+                if *is_symlink {
+                    return Err(HubError::security_violation(format!(
+                        "压缩包包含符号链接条目，已拒绝解压：{trimmed}"
+                    )));
+                }
+                if !*is_folder {
+                    PathGuard::sanitize_relative_path(trimmed)?;
+                    entries += 1;
+                    if entries > MAX_DROP_ENTRIES {
+                        return Err(HubError::security_violation(format!(
+                            "压缩包内文件数量超过上限（最多 {MAX_DROP_ENTRIES} 个），已拒绝解压。"
+                        )));
+                    }
+                    total_uncompressed = total_uncompressed.saturating_add(*size);
+                    if total_uncompressed > MAX_DROP_UNCOMPRESSED_BYTES {
+                        return Err(HubError::security_violation(
+                            "压缩包解压后总大小超过 2 GB 安全上限，已拒绝解压。",
+                        ));
+                    }
+                }
+            }
+        }
+        *size = 0;
+        *is_folder = false;
+        *is_symlink = false;
+        Ok(())
+    };
+
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            flush(&mut cur_path, &mut cur_size, &mut cur_is_folder, &mut cur_is_symlink)?;
+            continue;
+        }
+        if let Some((key, val)) = trimmed.split_once('=') {
+            let k = key.trim();
+            let v = val.trim();
+            match k {
+                "Path" => cur_path = Some(v.to_string()),
+                "Size" => {
+                    if let Ok(n) = v.parse::<u64>() {
+                        cur_size = n;
+                    }
+                }
+                "Folder" => cur_is_folder = v == "+",
+                "Symbolic Link" | "Hard Link" => {
+                    if !v.is_empty() {
+                        cur_is_symlink = true;
+                    }
+                }
+                "Attributes" => {
+                    if v.starts_with('l') || v.contains('L') || v.contains(" l") {
+                        cur_is_symlink = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    flush(&mut cur_path, &mut cur_size, &mut cur_is_folder, &mut cur_is_symlink)?;
+    Ok(())
+}
+
+fn validate_tar_verbose_listing(stdout: &str) -> HubResult<()> {
+    let mut entries = 0usize;
+    let mut total_uncompressed = 0u64;
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with('l') || trimmed.starts_with('h') {
+            return Err(HubError::security_violation(
+                "RAR/TAR 压缩包包含符号链接或硬链接条目，已拒绝解压。",
+            ));
+        }
+        if trimmed.starts_with('d') {
+            continue;
+        }
+        if trimmed.contains("..") {
+            return Err(HubError::security_violation(
+                "RAR/TAR 压缩包包含越界路径条目，已拒绝解压。",
+            ));
+        }
+        // Standard `tar -tvf` / bsdtar output has mode, links/owner, group, size, date..., path
+        let parts: Vec<&str> = trimmed.split_whitespace().collect();
+        if parts.len() >= 6 {
+            if let Some(sz) = parts.iter().skip(1).take(4).find_map(|tok| tok.parse::<u64>().ok()) {
+                total_uncompressed = total_uncompressed.saturating_add(sz);
+                if total_uncompressed > MAX_DROP_UNCOMPRESSED_BYTES {
+                    return Err(HubError::security_violation(
+                        "压缩包解压后总大小超过 2 GB 安全上限，已拒绝解压。",
+                    ));
+                }
+            }
+            // Extract full trailing filename (preserving spaces) after the timestamp/year field when present
+            let raw_name = trimmed
+                .split_whitespace()
+                .nth(7)
+                .and_then(|tok| {
+                    trimmed
+                        .find(tok)
+                        .map(|idx| trimmed[idx + tok.len()..].trim_start())
+                        .filter(|rest| !rest.is_empty())
+                })
+                .or_else(|| parts.last().copied());
+            if let Some(raw_name) = raw_name {
+                if !raw_name.ends_with('/') {
+                    PathGuard::sanitize_relative_path(raw_name)?;
+                }
+            }
+        }
+        entries += 1;
+        if entries > MAX_DROP_ENTRIES {
+            return Err(HubError::security_violation(format!(
+                "压缩包内文件数量超过上限（最多 {MAX_DROP_ENTRIES} 个），已拒绝解压。"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn classify_7z_failure(detail: &str, clean_pw: Option<&str>) -> HubError {
+    let lower = detail.to_ascii_lowercase();
+    if looks_like_password_error(&lower) {
+        return if clean_pw.is_some() {
+            HubError::new(
+                "ARCHIVE_PASSWORD_INVALID",
+                "压缩包解压密码错误，请核对后重试。",
+                "SECURITY",
+            )
+            .with_recoverable(true)
+        } else {
+            HubError::new(
+                "ARCHIVE_PASSWORD_REQUIRED",
+                "检测到加密压缩包，请输入解压密码后重试。",
+                "SECURITY",
+            )
+            .with_recoverable(true)
+        };
+    }
+    let trimmed = detail.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("解压失败").trim();
+    HubError::invalid_manifest(format!("压缩包解压失败：{trimmed}"))
 }
 
 fn extract_archive_with_tools(
@@ -894,6 +1111,30 @@ fn extract_archive_with_tools(
     let clean_pw = password.map(str::trim).filter(|s| !s.is_empty());
 
     if let Some(exe) = find_7z_executable() {
+        // Pre-extraction inventory & safety guard via `7z l -slt -ba` (bounded timeout)
+        let mut list_cmd = spawn_hidden_command(&exe);
+        list_cmd.arg("l").arg("-slt").arg("-ba").arg("-bd");
+        if let Some(pw) = clean_pw {
+            list_cmd.arg(format!("-p{pw}"));
+        } else {
+            list_cmd.arg("-p");
+        }
+        list_cmd.arg("--").arg(source_path);
+        let list_out = run_command_with_timeout(
+            &mut list_cmd,
+            std::time::Duration::from_secs(EXTERNAL_LIST_TIMEOUT_SECS),
+        )
+        .map_err(|e| HubError::storage_error(format!("调用 7-Zip 预检压缩包清单失败：{e}")))?;
+        if !list_out.status.success() {
+            let detail = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&list_out.stdout),
+                String::from_utf8_lossy(&list_out.stderr)
+            );
+            return Err(classify_7z_failure(&detail, clean_pw));
+        }
+        validate_7z_slt_listing(&String::from_utf8_lossy(&list_out.stdout))?;
+
         let mut cmd = spawn_hidden_command(&exe);
         cmd.arg("x").arg("-y").arg("-bd");
         if let Some(pw) = clean_pw {
@@ -904,9 +1145,11 @@ fn extract_archive_with_tools(
         cmd.arg(format!("-o{}", temp.path().display()))
             .arg("--")
             .arg(source_path);
-        let output = cmd
-            .output()
-            .map_err(|e| HubError::storage_error(format!("调用 7-Zip 解压失败：{e}")))?;
+        let output = run_command_with_timeout(
+            &mut cmd,
+            std::time::Duration::from_secs(EXTERNAL_EXTRACT_TIMEOUT_SECS),
+        )
+        .map_err(|e| HubError::storage_error(format!("调用 7-Zip 解压失败：{e}")))?;
         if output.status.success() {
             return Ok(temp);
         }
@@ -915,35 +1158,46 @@ fn extract_archive_with_tools(
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        let lower = detail.to_ascii_lowercase();
-        if looks_like_password_error(&lower) {
-            return Err(if clean_pw.is_some() {
-                HubError::new(
-                    "ARCHIVE_PASSWORD_INVALID",
-                    "压缩包解压密码错误，请核对后重试。",
-                    "SECURITY",
-                )
-                .with_recoverable(true)
-            } else {
-                HubError::new(
-                    "ARCHIVE_PASSWORD_REQUIRED",
-                    "检测到加密压缩包，请输入解压密码后重试。",
-                    "SECURITY",
-                )
-                .with_recoverable(true)
-            });
-        }
-        let trimmed = detail.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("解压失败").trim();
-        return Err(HubError::invalid_manifest(format!("压缩包解压失败：{trimmed}")));
+        return Err(classify_7z_failure(&detail, clean_pw));
     }
 
     if is_rar && clean_pw.is_none() {
+        let mut list_cmd = spawn_hidden_command(Path::new("tar"));
+        list_cmd.arg("-tvf").arg(source_path);
+        if let Ok(list_out) = run_command_with_timeout(
+            &mut list_cmd,
+            std::time::Duration::from_secs(EXTERNAL_LIST_TIMEOUT_SECS),
+        ) {
+            if !list_out.status.success() {
+                let detail = String::from_utf8_lossy(&list_out.stderr).to_ascii_lowercase();
+                if looks_like_password_error(&detail) {
+                    return Err(HubError::new(
+                        "ARCHIVE_PASSWORD_REQUIRED",
+                        "检测到加密 RAR 压缩包（需要 7-Zip 支持），请安装 7-Zip 后输入密码或手动解压拖入文件夹。",
+                        "SECURITY",
+                    )
+                    .with_recoverable(true));
+                }
+                return Err(HubError::invalid_manifest(
+                    "当前系统无法读取该 .rar 文件清单；请安装 7-Zip，或手动解压后直接拖入模组文件夹。",
+                ));
+            }
+            validate_tar_verbose_listing(&String::from_utf8_lossy(&list_out.stdout))?;
+        } else {
+            return Err(HubError::invalid_manifest(
+                "当前系统预检该 .rar 文件失败或超时；请安装 7-Zip，或手动解压后直接拖入模组文件夹。",
+            ));
+        }
+
         let mut cmd = spawn_hidden_command(Path::new("tar"));
         cmd.arg("-xf")
             .arg(source_path)
             .arg("-C")
             .arg(temp.path());
-        if let Ok(output) = cmd.output() {
+        if let Ok(output) = run_command_with_timeout(
+            &mut cmd,
+            std::time::Duration::from_secs(EXTERNAL_EXTRACT_TIMEOUT_SECS),
+        ) {
             if output.status.success() {
                 return Ok(temp);
             }
@@ -5019,5 +5273,49 @@ pub(crate) mod tests {
         let c2 = out_pc_root.join("千星万趴_登录页替换_3.3.0.zip");
         let (rc2, _) = inspect_against_game(&game, &game.id, &game_dir, &c2).unwrap();
         assert!(rc2.compatible && rc2.matched_files.len() == 5);
+    }
+
+    #[test]
+    fn seven_zip_slt_precheck_blocks_bombs_symlinks_and_traversal() {
+        let ok_listing = "\
+Path = mod/assets/card.png
+Size = 1024
+Folder = -
+Attributes = A
+
+Path = mod/assets
+Size = 0
+Folder = +
+Attributes = D
+";
+        assert!(validate_7z_slt_listing(ok_listing).is_ok());
+
+        let symlink_listing = "\
+Path = mod/link.png
+Size = 16
+Folder = -
+Attributes = A L
+Symbolic Link = /etc/passwd
+";
+        assert!(validate_7z_slt_listing(symlink_listing).is_err());
+
+        let traversal_listing = "\
+Path = ../escape.dll
+Size = 64
+Folder = -
+Attributes = A
+";
+        assert!(validate_7z_slt_listing(traversal_listing).is_err());
+
+        let bomb_listing = format!(
+            "Path = mod/huge.bin\nSize = {}\nFolder = -\nAttributes = A\n",
+            MAX_DROP_UNCOMPRESSED_BYTES + 1
+        );
+        assert!(validate_7z_slt_listing(&bomb_listing).is_err());
+
+        let tar_symlink = "lrwxrwxrwx 0 user group 0 Dec 26 12:00 mod/link -> /etc/passwd\n";
+        assert!(validate_tar_verbose_listing(tar_symlink).is_err());
+        let tar_ok = "-rw-r--r-- 0 user group 2048 Dec 26 12:00 mod/card.png\n";
+        assert!(validate_tar_verbose_listing(tar_ok).is_ok());
     }
 }

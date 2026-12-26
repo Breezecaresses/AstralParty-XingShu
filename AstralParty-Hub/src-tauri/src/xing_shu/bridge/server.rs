@@ -1360,12 +1360,10 @@ impl BridgeServer {
         let local_addr = listener.local_addr().map_err(|e| e.to_string())?;
         info!("Starting XingShu Bridge TCP listener on {}", local_addr);
 
-        let mut stopped_by_shutdown = false;
         loop {
             tokio::select! {
                 _ = self.shutdown_notify.notified() => {
                     info!("XingShu Bridge TCP listener received shutdown signal on {}", local_addr);
-                    stopped_by_shutdown = true;
                     break;
                 }
                 accept_res = listener.accept() => {
@@ -1390,13 +1388,6 @@ impl BridgeServer {
                     });
                 }
             }
-        }
-        if !stopped_by_shutdown {
-            let mut started = self.is_server_started.lock().unwrap();
-            let mut state = self.state.lock().unwrap();
-            *started = false;
-            state.tcp_server_started = false;
-            state.tcp_addr = None;
         }
         Ok(())
     }
@@ -1739,10 +1730,22 @@ impl BridgeServer {
         };
 
         #[cfg(not(windows))]
-        let (verified_path, verified_platform_id) = (
-            format!("PID_{}", hello.game_pid.unwrap_or(0)),
-            None,
-        );
+        let (verified_path, verified_platform_id): (String, Option<String>) = if is_tcp && !self.security_policy().allow_test_runners {
+            warn!("Rejecting TCP bridge peer on non-Windows host under production policy (OS peer verification unavailable).");
+            let _ = tx.send(format!("{}\n", serde_json::to_string(&BridgeEnvelope::new(
+                message_types::ERROR,
+                serde_json::json!({
+                    "code": error_codes::SECURITY_TRUST_VIOLATION,
+                    "message": "OS peer process verification is required under production policy"
+                }),
+            )).unwrap())).await;
+            tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+            writer_handle.abort();
+            self.on_pipe_disconnected();
+            return;
+        } else {
+            (format!("PID_{}", hello.game_pid.unwrap_or(0)), None::<String>)
+        };
 
         let game_pid = hello.game_pid.unwrap_or(peer_pid.unwrap_or(0));
         let now = Utc::now().timestamp_millis();
@@ -5342,6 +5345,7 @@ mod tests {
         server.stop();
     }
 
+    #[cfg(windows)]
     #[tokio::test]
     async fn test_platform_identity_authority_and_spoofing_rejection() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};

@@ -54,12 +54,11 @@ namespace XingShuRuntime.Engine
             if (zipBytes == null || zipBytes.Length < 22)
                 throw new FormatException("下载的插件包为空或损坏。");
 
-            if (XingShuPluginMetadata.IsValidSha256(expectedZipSha256))
-            {
-                string actualZipSha = XingShuPluginMetadata.ComputeSha256Hex(zipBytes);
-                if (!string.Equals(actualZipSha, expectedZipSha256, StringComparison.OrdinalIgnoreCase))
-                    throw new FormatException("下载包 SHA-256 校验不匹配，已中止安装。");
-            }
+            if (!XingShuPluginMetadata.IsValidSha256(expectedZipSha256))
+                throw new FormatException("缺少有效的下载包 SHA-256 校验值，已中止安装。");
+            string actualZipSha = XingShuPluginMetadata.ComputeSha256Hex(zipBytes);
+            if (!string.Equals(actualZipSha, expectedZipSha256, StringComparison.OrdinalIgnoreCase))
+                throw new FormatException("下载包 SHA-256 校验不匹配，已中止安装。");
 
             string fullRoot = Path.GetFullPath(pluginsRoot);
             Directory.CreateDirectory(fullRoot);
@@ -256,6 +255,69 @@ namespace XingShuRuntime.Engine
             return ParseCommunityPluginsFromCatalogJson(json, isAndroid ? "ANDROID_CN" : "PC");
         }
 
+        private static bool IsSafeWorkshopSegment(string value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length > 96 || value.IndexOf("..", StringComparison.Ordinal) >= 0)
+                return false;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                    || c == '.' || c == '-' || c == '_';
+                if (!ok) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Mirrors desktop <c>workshop.rs</c> download path validation: strictly restricts in-game
+        /// plugin hot-update URLs to relative hosted Workshop endpoints under <c>/api/workshop/mods/&lt;id&gt;/...</c>
+        /// with optional <c>?h=&lt;hex&gt;</c> cache tag, rejecting any external host, scheme, or traversal.
+        /// </summary>
+        public static bool IsAllowedWorkshopDownloadPath(string modId, string rawUrl)
+        {
+            if (!IsSafeWorkshopSegment(modId) || string.IsNullOrEmpty(rawUrl) || rawUrl.Length > 320)
+                return false;
+            for (int i = 0; i < rawUrl.Length; i++)
+            {
+                char c = rawUrl[i];
+                if (c <= 0x20 || c == 0x7f || c == '\\' || c == '#') return false;
+            }
+            if (rawUrl.StartsWith("//", StringComparison.Ordinal) || rawUrl.IndexOf("://", StringComparison.Ordinal) >= 0)
+                return false;
+
+            string path = rawUrl;
+            int q = rawUrl.IndexOf('?');
+            if (q >= 0)
+            {
+                string query = rawUrl.Substring(q + 1);
+                path = rawUrl.Substring(0, q);
+                if (!query.StartsWith("h=", StringComparison.Ordinal)) return false;
+                string tag = query.Substring(2);
+                if (tag.Length < 4 || tag.Length > 64) return false;
+                for (int i = 0; i < tag.Length; i++)
+                {
+                    char c = tag[i];
+                    bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                    if (!hex) return false;
+                }
+            }
+
+            string modBase = "/api/workshop/mods/" + modId + "/";
+            if (!path.StartsWith(modBase, StringComparison.Ordinal)) return false;
+            string tail = path.Substring(modBase.Length);
+            if (string.Equals(tail, "download", StringComparison.Ordinal)) return true;
+            if (tail.StartsWith("versions/", StringComparison.Ordinal) && tail.EndsWith("/download", StringComparison.Ordinal))
+            {
+                int vidStart = "versions/".Length;
+                int vidLen = tail.Length - vidStart - "/download".Length;
+                if (vidLen <= 0) return false;
+                string vid = tail.Substring(vidStart, vidLen);
+                return IsSafeWorkshopSegment(vid);
+            }
+            return false;
+        }
+
         private static bool Supports(List<string> platforms, string channel)
         {
             if (platforms.Count == 0) return true;
@@ -322,7 +384,9 @@ namespace XingShuRuntime.Engine
                         if (!string.IsNullOrEmpty(track) && !string.Equals(track, "release", StringComparison.OrdinalIgnoreCase)) continue;
                         if (!IsCommunityDllPlugin(string.IsNullOrEmpty(kind) ? installKind : kind, targetInfo, targets, tags)) continue;
                         string label = GetStr(row, "version");
-                        if (string.IsNullOrEmpty(label) || string.IsNullOrEmpty(GetStr(row, "downloadUrl"))
+                        string rowUrl = GetStr(row, "downloadUrl");
+                        if (string.IsNullOrEmpty(label)
+                            || !IsAllowedWorkshopDownloadPath(id, rowUrl)
                             || !XingShuPluginMetadata.IsValidSha256(GetStr(row, "sha256"))) continue;
                         if (selected == null || XingShuPluginMetadata.CompareVersions(label, GetStr(selected, "version")) > 0)
                             selected = row;
@@ -336,12 +400,13 @@ namespace XingShuRuntime.Engine
                 else if (!Supports(platforms, channel) || !IsCommunityDllPlugin(installKind, targetInfo, targets, tags)) continue;
                 string dlUrl = GetStr(selected, "downloadUrl");
                 string sha = GetStr(selected, "sha256");
-                if (!string.IsNullOrEmpty(sha) && !XingShuPluginMetadata.IsValidSha256(sha)) continue;
+                if (!XingShuPluginMetadata.IsValidSha256(sha)) continue;
                 long sz = GetLong(selected, "sizeBytes");
                 if (sz < 0 || sz > XingShuZipReader.MaxArchiveBytes) continue;
 
                 if (string.IsNullOrEmpty(dlUrl))
-                    dlUrl = "/api/workshop/mods/" + Uri.EscapeDataString(id) + "/download";
+                    dlUrl = "/api/workshop/mods/" + id + "/download";
+                if (!IsAllowedWorkshopDownloadPath(id, dlUrl)) continue;
 
                 result.Add(new XingShuWorkshopPluginItem
                 {

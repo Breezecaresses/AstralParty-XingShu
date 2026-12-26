@@ -444,6 +444,10 @@ pub(crate) async fn launch_game_uri_inner(
     use crate::xing_shu::platform::profile::{get_profile, PlatformId};
     use std::str::FromStr;
     let id = PlatformId::from_str(platform_id.as_deref().unwrap_or("STEAM_CN"))?;
+    #[cfg(not(feature = "web-ui"))]
+    if require_runtime.unwrap_or(false) {
+        return Err("当前无界面构建不支持运行库完整性校验，已拒绝带校验启动。".into());
+    }
     let profile = get_profile(id).ok_or("找不到平台配置")?;
     let registered_games = db
         .and_then(|database| GameRepository::new(database.clone()).list_all().ok())
@@ -564,6 +568,8 @@ pub(crate) async fn launch_game_uri_inner(
         if let Some(game) = registered_for_platform {
             crate::launcher::verify_runtime_installed_for_game(game)
                 .map_err(|e| e.message)?;
+        } else {
+            return Err("尚未登记 Steam 游戏目录，无法校验官方运行库，请先在主页检测或配置游戏位置。".into());
         }
     }
 

@@ -132,7 +132,7 @@ public static class PluginHotReloadTests
                 ["org.demo/plugin.json"] = Encoding.UTF8.GetBytes("{\"workshopModId\":\"sample-id\",\"file\":\"" + file + "\",\"version\":\"" + n + "\"}"),
                 ["org.demo/assets/help.txt"] = Encoding.UTF8.GetBytes("v" + n)
             });
-            return XingShuPluginHotUpdaterCore.StagePluginZip(root, zip, "shop-42", "Demo", n.ToString(), "", deferred, out _);
+            return XingShuPluginHotUpdaterCore.StagePluginZip(root, zip, "shop-42", "Demo", n.ToString(), XingShuPluginMetadata.ComputeSha256Hex(zip), deferred, out _);
         }
         string first = Install(1, false);
         Assert(XingShuPluginMetadata.TryReadSidecar(target).WorkshopModId == "shop-42", "installer owns the workshop identity");
@@ -141,7 +141,7 @@ public static class PluginHotReloadTests
             ["new.folder/changed.dll"] = MakeMinimalMzPayload(256, 1)
         });
         bool duplicate = false;
-        try { XingShuPluginHotUpdaterCore.StagePluginZip(root, renamed, "shop-42", "Demo", "2", "", true, out _); }
+        try { XingShuPluginHotUpdaterCore.StagePluginZip(root, renamed, "shop-42", "Demo", "2", XingShuPluginMetadata.ComputeSha256Hex(renamed), true, out _); }
         catch (InvalidOperationException) { duplicate = true; }
         Assert(duplicate && !Directory.Exists(Path.Combine(root, "new.folder")), "renamed ZIP cannot leave two active installations");
         string asset = Path.Combine(target, "assets", "help.txt");
@@ -229,7 +229,8 @@ public static class PluginHotReloadTests
         void CheckInvalid(string label)
         {
             bool rejected = false;
-            try { XingShuPluginHotUpdaterCore.StagePluginZip(root, BuildSyntheticZip(multi), "multi", "Demo", "1", "", false, out _); }
+            var multiZip = BuildSyntheticZip(multi);
+            try { XingShuPluginHotUpdaterCore.StagePluginZip(root, multiZip, "multi", "Demo", "1", XingShuPluginMetadata.ComputeSha256Hex(multiZip), false, out _); }
             catch (FormatException) { rejected = true; }
             Assert(rejected && !Directory.Exists(Path.Combine(root, "multi")), label);
         }
@@ -241,10 +242,12 @@ public static class PluginHotReloadTests
         multi["multi/assets/tip.txt"] = Encoding.UTF8.GetBytes("b");
         CheckInvalid("inconsistent ancestor spelling");
         multi.Remove("multi/Assets/readme.txt");
-        XingShuPluginHotUpdaterCore.StagePluginZip(root, BuildSyntheticZip(multi), "multi", "Demo", "1", "", false, out string dir);
+        var multiValidZip = BuildSyntheticZip(multi);
+        string multiValidSha = XingShuPluginMetadata.ComputeSha256Hex(multiValidZip);
+        XingShuPluginHotUpdaterCore.StagePluginZip(root, multiValidZip, "multi", "Demo", "1", multiValidSha, false, out string dir);
         string custom = Path.Combine(dir, "hotpatches", "custom.dll");
         File.WriteAllText(custom, "mine");
-        XingShuPluginHotUpdaterCore.StagePluginZip(root, BuildSyntheticZip(multi), "multi", "Demo", "2", "", false, out _);
+        XingShuPluginHotUpdaterCore.StagePluginZip(root, multiValidZip, "multi", "Demo", "2", multiValidSha, false, out _);
         Assert(File.ReadAllText(custom) == "mine" && Directory.GetFiles(Path.Combine(dir, "hotpatches"), "*.dll").Length == 6,
             "retention does not touch new dependencies or unowned DLLs");
 
@@ -256,7 +259,7 @@ public static class PluginHotReloadTests
             {
                 ["alternate/hotpatches/" + entry + ".dll"] = MakeMinimalMzPayload(256, version)
             });
-            return XingShuPluginHotUpdaterCore.StagePluginZip(root, zip, "alternate", "Demo", version.ToString(), "", false, out _);
+            return XingShuPluginHotUpdaterCore.StagePluginZip(root, zip, "alternate", "Demo", version.ToString(), XingShuPluginMetadata.ComputeSha256Hex(zip), false, out _);
         }
         string patchA = InstallPatch("a", 1);
         string patchB = InstallPatch("b", 2);
@@ -276,18 +279,33 @@ public static class PluginHotReloadTests
     private static void CheckChannelSelection()
     {
         string row(string platform, string version, char stamp) =>
-            "{\"version\":\"" + version + "\",\"downloadUrl\":\"/" + version + "\",\"platforms\":[\"" + platform +
+            "{\"version\":\"" + version + "\",\"downloadUrl\":\"/api/workshop/mods/demo/versions/v" + version + "/download?h=deadbeef\",\"platforms\":[\"" + platform +
             "\"],\"sizeBytes\":" + version + ",\"sha256\":\"" + new string(stamp, 64) + "\"}";
-        string catalog(string rows) => "[{\"id\":\"demo\",\"installKind\":\"plugin_mod\",\"version\":\"99\",\"downloadUrl\":\"/wrong\",\"versions\":[" + rows + "]}]";
+        string catalog(string rows) => "[{\"id\":\"demo\",\"installKind\":\"plugin_mod\",\"version\":\"99\",\"downloadUrl\":\"/api/workshop/mods/demo/download\",\"versions\":[" + rows + "]}]";
         string mobile = row("ANDROID_CN", "4", 'a');
         string desktop = row("STEAM_CN", "2", 'b');
         foreach (string rows in new[] { mobile + "," + desktop, desktop + "," + mobile })
         {
             var pc = XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(rows), "STEAM_CN");
-            Assert(pc.Count == 1 && pc[0].Version == "2" && pc[0].SizeBytes == 2 && pc[0].DownloadUrl == "/2" && pc[0].Sha256 == new string('b', 64), "channel fields from same record");
+            Assert(pc.Count == 1 && pc[0].Version == "2" && pc[0].SizeBytes == 2 && pc[0].DownloadUrl == "/api/workshop/mods/demo/versions/v2/download?h=deadbeef" && pc[0].Sha256 == new string('b', 64), "channel fields from same record");
             var pe = XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(rows), true);
             Assert(pe.Count == 1 && pe[0].Version == "4", "Android selects compatible row");
         }
+        // Reject external URLs, protocol-relative URLs, traversal, wrong mod id, and empty sha256
+        Assert(XingShuPluginHotUpdaterCore.IsAllowedWorkshopDownloadPath("demo", "/api/workshop/mods/demo/download"), "allows canonical mod download path");
+        Assert(XingShuPluginHotUpdaterCore.IsAllowedWorkshopDownloadPath("demo", "/api/workshop/mods/demo/versions/v1.2.0/download?h=0123abcd"), "allows version download path with hex cache tag");
+        Assert(!XingShuPluginHotUpdaterCore.IsAllowedWorkshopDownloadPath("demo", "https://evil.example/a.zip"), "rejects external HTTPS downloadUrl");
+        Assert(!XingShuPluginHotUpdaterCore.IsAllowedWorkshopDownloadPath("demo", "http://evil.example/a.zip"), "rejects external HTTP downloadUrl");
+        Assert(!XingShuPluginHotUpdaterCore.IsAllowedWorkshopDownloadPath("demo", "//evil.example/api/workshop/mods/demo/download"), "rejects protocol-relative downloadUrl");
+        Assert(!XingShuPluginHotUpdaterCore.IsAllowedWorkshopDownloadPath("demo", "/api/workshop/mods/other/download"), "rejects mismatched mod id in downloadUrl");
+        Assert(!XingShuPluginHotUpdaterCore.IsAllowedWorkshopDownloadPath("demo", "/api/workshop/mods/demo/versions/../other/download"), "rejects traversal in version id");
+        Assert(!XingShuPluginHotUpdaterCore.IsAllowedWorkshopDownloadPath("demo", "/api/workshop/mods/demo/download?h=nothex!"), "rejects non-hex cache tag");
+        string evilRow = "{\"version\":\"9\",\"downloadUrl\":\"https://evil.example/p.zip\",\"platforms\":[\"STEAM_CN\"],\"sizeBytes\":9,\"sha256\":\"" + new string('e', 64) + "\"}";
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(evilRow), "STEAM_CN").Count == 0, "catalog rejects external downloadUrl in versions");
+        string noShaTop = "[{\"id\":\"demo\",\"installKind\":\"plugin_mod\",\"version\":\"1.0.0\",\"platforms\":[\"STEAM_CN\"]}]";
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(noShaTop, "STEAM_CN").Count == 0, "catalog rejects top-level entry with empty sha256");
+        string evilTop = "[{\"id\":\"demo\",\"installKind\":\"plugin_mod\",\"version\":\"1.0.0\",\"downloadUrl\":\"http://evil.example/x.zip\",\"sha256\":\"" + new string('c', 64) + "\",\"platforms\":[\"STEAM_CN\"]}]";
+        Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(evilTop, "STEAM_CN").Count == 0, "catalog rejects top-level external downloadUrl");
         Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(mobile), false).Count == 0, "no Android fallback on PC");
         Assert(XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(catalog(mobile.Replace("[\"ANDROID_CN\"]", "\"ANDROID_CN\"")), false).Count == 0,
             "a single platform string is not a universal release");
@@ -358,9 +376,9 @@ public static class PluginHotReloadTests
             }
         }
 
-        // 5. Real lowhp-music ZIP read in RAM (verifies DeflateStream + PE AssemblyName on real Workshop package!)
-        string realZipPath = @"E:\工作流\星引擎插件\XingShu-Server\xingshu_server\workshop_packages\xingshu-lowhp-music-v1.0.zip";
-        if (File.Exists(realZipPath))
+        // 5. Optional real Workshop package read in RAM (when XINGSHU_TEST_LOWHP_ZIP is provided)
+        string realZipPath = Environment.GetEnvironmentVariable("XINGSHU_TEST_LOWHP_ZIP") ?? string.Empty;
+        if (!string.IsNullOrEmpty(realZipPath) && File.Exists(realZipPath))
         {
             byte[] realZipBytes = File.ReadAllBytes(realZipPath);
             var zr = new XingShuZipReader(realZipBytes);
@@ -426,12 +444,21 @@ public static class PluginHotReloadTests
             Assert(readBack != null && readBack.Version == "1.0.5", "Sidecar version == 1.0.5");
 
             // 6b. Security rejections
+            byte[] validMinZip = BuildSyntheticZip(new Dictionary<string, byte[]>
+            {
+                ["Ok/Good.dll"] = MakeMinimalMzPayload(256, 1),
+            });
+            bool threwEmptySha = false;
+            try { XingShuPluginHotUpdaterCore.ExtractAndStagePluginZip(tempRoot, validMinZip, "nosha", "NoSha", "1.0.0", "", out _); }
+            catch (FormatException) { threwEmptySha = true; }
+            Assert(threwEmptySha, "Rejects empty expectedZipSha256 (fail-closed)");
+
             byte[] badReservedZip = BuildSyntheticZip(new Dictionary<string, byte[]>
             {
                 ["Bad/XingShu.Runtime.dll"] = MakeMinimalMzPayload(256, 1),
             });
             bool threwReserved = false;
-            try { XingShuPluginHotUpdaterCore.ExtractAndStagePluginZip(tempRoot, badReservedZip, "bad", "Bad", "1.0.0", "", out _); }
+            try { XingShuPluginHotUpdaterCore.ExtractAndStagePluginZip(tempRoot, badReservedZip, "bad", "Bad", "1.0.0", XingShuPluginMetadata.ComputeSha256Hex(badReservedZip), out _); }
             catch (FormatException) { threwReserved = true; }
             Assert(threwReserved, "Rejects reserved XingShu.Runtime.dll prefix");
 
@@ -441,7 +468,7 @@ public static class PluginHotReloadTests
                 ["Bad/evil.exe"] = new byte[] { 0x4D, 0x5A, 0x00, 0x00 },
             });
             bool threwExe = false;
-            try { XingShuPluginHotUpdaterCore.ExtractAndStagePluginZip(tempRoot, badExeZip, "bad2", "Bad2", "1.0.0", "", out _); }
+            try { XingShuPluginHotUpdaterCore.ExtractAndStagePluginZip(tempRoot, badExeZip, "bad2", "Bad2", "1.0.0", XingShuPluginMetadata.ComputeSha256Hex(badExeZip), out _); }
             catch (FormatException) { threwExe = true; }
             Assert(threwExe, "Rejects forbidden .exe payload");
 
@@ -450,7 +477,7 @@ public static class PluginHotReloadTests
                 ["Bad/Fake.dll"] = Encoding.UTF8.GetBytes("not a pe file at all"),
             });
             bool threwNonMz = false;
-            try { XingShuPluginHotUpdaterCore.ExtractAndStagePluginZip(tempRoot, badNonMzZip, "bad3", "Bad3", "1.0.0", "", out _); }
+            try { XingShuPluginHotUpdaterCore.ExtractAndStagePluginZip(tempRoot, badNonMzZip, "bad3", "Bad3", "1.0.0", XingShuPluginMetadata.ComputeSha256Hex(badNonMzZip), out _); }
             catch (FormatException) { threwNonMz = true; }
             Assert(threwNonMz, "Rejects non-MZ fake .dll");
 
@@ -465,10 +492,13 @@ public static class PluginHotReloadTests
             Assert(XingShuPluginMetadata.IsReservedSystemDll("MelonLoader.dll"), "Rejects MelonLoader prefix");
 
             // 7. Workshop catalog parser filtering (PC vs Android)
+            string sha1 = new string('1', 64);
+            string sha2 = new string('2', 64);
+            string sha3 = new string('3', 64);
             string sampleCatalog = "{\"items\":["
-                + "{\"id\":\"xingshu.community.lowhp-music\",\"slug\":\"lowhp-music\",\"name\":\"半血雨爱DJ\",\"author\":\"抚夏\",\"version\":\"1.0.0\",\"installKind\":\"external_archive\",\"targetInfo\":\"xingshu/plugins/XingShu.LowHpMusic/XingShu.LowHpMusic.dll\",\"platforms\":[\"STEAM_CN\",\"ANDROID_CN\"],\"tags\":[\"星枢插件\"]},"
-                + "{\"id\":\"xingshu.community.pc-only-plugin\",\"slug\":\"pc-only\",\"name\":\"PC专属插件\",\"author\":\"测试\",\"version\":\"1.0.0\",\"installKind\":\"plugin_mod\",\"platforms\":[\"STEAM_CN\"]},"
-                + "{\"id\":\"xingshu.skin.demo\",\"slug\":\"skin\",\"name\":\"皮肤包\",\"author\":\"测试\",\"version\":\"1.0.0\",\"installKind\":\"modimg\",\"platforms\":[\"STEAM_CN\",\"ANDROID_CN\"]}"
+                + "{\"id\":\"xingshu.community.lowhp-music\",\"slug\":\"lowhp-music\",\"name\":\"半血雨爱DJ\",\"author\":\"抚夏\",\"version\":\"1.0.0\",\"sha256\":\"" + sha1 + "\",\"installKind\":\"external_archive\",\"targetInfo\":\"xingshu/plugins/XingShu.LowHpMusic/XingShu.LowHpMusic.dll\",\"platforms\":[\"STEAM_CN\",\"ANDROID_CN\"],\"tags\":[\"星枢插件\"]},"
+                + "{\"id\":\"xingshu.community.pc-only-plugin\",\"slug\":\"pc-only\",\"name\":\"PC专属插件\",\"author\":\"测试\",\"version\":\"1.0.0\",\"sha256\":\"" + sha2 + "\",\"installKind\":\"plugin_mod\",\"platforms\":[\"STEAM_CN\"]},"
+                + "{\"id\":\"xingshu.skin.demo\",\"slug\":\"skin\",\"name\":\"皮肤包\",\"author\":\"测试\",\"version\":\"1.0.0\",\"sha256\":\"" + sha3 + "\",\"installKind\":\"modimg\",\"platforms\":[\"STEAM_CN\",\"ANDROID_CN\"]}"
                 + "]}";
             var pcItems = XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(sampleCatalog, isAndroid: false);
             var peItems = XingShuPluginHotUpdaterCore.ParseCommunityPluginsFromCatalogJson(sampleCatalog, isAndroid: true);
