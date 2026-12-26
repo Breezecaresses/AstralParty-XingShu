@@ -59,13 +59,13 @@ namespace XingShuRuntime.UI
             get
             {
                 int v = XingShuConfigService.GetInt(XingShuConfigKeys.UiCenterStyle, XingShuConfigKeys.UiCenterStyleDefault);
-                return v == 1 ? 1 : 0;
+                return (v >= 0 && v <= 2) ? v : 0;
             }
         }
 
         internal static void SetCenterStyle(int style)
         {
-            int next = style == 1 ? 1 : 0;
+            int next = (style >= 0 && style <= 2) ? style : 0;
             if (CenterStyle == next) return;
             XingShuConfigService.SetInt(XingShuConfigKeys.UiCenterStyle, next);
             XingShuConfigService.Save();
@@ -76,7 +76,34 @@ namespace XingShuRuntime.UI
             AssistBallGUI.RefreshQuickMenuSkin();
         }
 
+        internal static void CycleCenterStyle()
+        {
+            SetCenterStyle((CenterStyle + 1) % 3);
+        }
+
+        internal static string StyleDisplayName(int style)
+        {
+            switch (style)
+            {
+                case 1: return "毛玻璃 UI";
+                case 2: return "漫画贴纸 UI";
+                default: return "原版精致 UI";
+            }
+        }
+
+        internal static string NextStyleLabel(int style)
+        {
+            switch (style)
+            {
+                case 0: return "毛玻璃 UI";
+                case 1: return "漫画贴纸";
+                default: return "原版精致";
+            }
+        }
+
+        internal static bool IsVanillaActive => Instance != null ? Instance._activeBuiltStyle == 0 : CenterStyle == 0;
         internal static bool IsGlassActive => Instance != null ? Instance._activeBuiltStyle == 1 : CenterStyle == 1;
+        internal static bool IsComicActive => Instance != null ? Instance._activeBuiltStyle == 2 : CenterStyle == 2;
 
         internal static void ApplyGlassAppearanceLive()
         {
@@ -115,6 +142,74 @@ namespace XingShuRuntime.UI
             AssistBallGUI.RefreshQuickMenuSkin();
         }
 
+        internal static void ApplyComicAppearanceLive()
+        {
+            XingShuComicSkin.RefreshPaletteFromConfig();
+            if (Instance == null || Instance._activeBuiltStyle != 2)
+            {
+                AssistBallGUI.RefreshQuickMenuSkin();
+                return;
+            }
+            Color accentInk = ComicHeaderAccentTextColor();
+            if (Instance._comicBackdropImage != null) Instance._comicBackdropImage.color = XingShuComicSkin.BackdropDim;
+            if (Instance._comicShellImage != null) Instance._comicShellImage.sprite = XingShuComicSkin.ShellSprite;
+            if (Instance._comicShellHalftone != null) Instance._comicShellHalftone.sprite = XingShuComicSkin.ShellHalftoneSprite;
+            if (Instance._comicRailImage != null) Instance._comicRailImage.sprite = XingShuComicSkin.RailSprite;
+            if (Instance._comicRailHalftone != null) Instance._comicRailHalftone.sprite = XingShuComicSkin.RailHalftoneSprite;
+            if (Instance._comicHeaderImage != null) Instance._comicHeaderImage.sprite = XingShuComicSkin.HeaderBarSprite;
+            if (Instance._comicFooterImage != null) Instance._comicFooterImage.sprite = XingShuComicSkin.FooterBarSprite;
+            if (Instance._comicBrandSticker != null) Instance._comicBrandSticker.sprite = XingShuComicSkin.TitleStickerSprite;
+            if (Instance._comicBrandText != null) Instance._comicBrandText.color = accentInk;
+            if (Instance._comicTitleSticker != null) Instance._comicTitleSticker.sprite = XingShuComicSkin.TitleStickerSprite;
+            if (Instance._pageTitle != null) Instance._pageTitle.color = accentInk;
+            if (Instance._comicPresetBadgeBg != null) Instance._comicPresetBadgeBg.sprite = XingShuComicSkin.PillBadgeSprite;
+            if (Instance._comicPresetBadgeText != null)
+            {
+                Instance._comicPresetBadgeText.text = XingShuComicSkin.ComicPresetNames[XingShuComicSkin.ActivePreset];
+                Instance._comicPresetBadgeText.color = XingShuComicSkin.TextPrimary;
+            }
+            if (Instance._comicVerText != null) Instance._comicVerText.color = XingShuComicSkin.TextMuted;
+            if (Instance._comicFooterVerText != null) Instance._comicFooterVerText.color = XingShuComicSkin.TextSecondary;
+            if (Instance._comicFooterRepoText != null) Instance._comicFooterRepoText.color = XingShuComicSkin.TextMuted;
+            if (Instance._comicBottomSwitchImg != null) Instance._comicBottomSwitchImg.sprite = XingShuComicSkin.ButtonGoldSprite;
+            if (Instance._comicBottomSwitchText != null) Instance._comicBottomSwitchText.color = XingShuComicSkin.ButtonGoldText;
+            if (Instance._comicSwitchBtnImg != null) Instance._comicSwitchBtnImg.sprite = XingShuComicSkin.ButtonGoldSprite;
+            if (Instance._comicSwitchBtnText != null) Instance._comicSwitchBtnText.color = XingShuComicSkin.ButtonGoldText;
+            if (Instance._comicSizeBtnImg != null) Instance._comicSizeBtnImg.sprite = XingShuComicSkin.ButtonSprite;
+            if (Instance._sizeCycleLabel != null) Instance._sizeCycleLabel.color = XingShuComicSkin.TextPrimary;
+            if (Instance._comicCloseBtnImg != null) Instance._comicCloseBtnImg.sprite = XingShuComicSkin.ButtonCloseSprite;
+            if (Instance._comicFooterCloseImg != null) Instance._comicFooterCloseImg.sprite = XingShuComicSkin.ButtonAccentSprite;
+            if (Instance._comicFooterCloseText != null) Instance._comicFooterCloseText.color = XingShuComicSkin.ButtonAccentText;
+            for (int i = 0; i < Instance._comicDividerBgs.Count; i++)
+            {
+                Image bg = Instance._comicDividerBgs[i];
+                if (bg == null) continue;
+                bg.sprite = XingShuComicSkin.TapeDividerSprite;
+                Text divTxt = bg.GetComponentInChildren<Text>();
+                if (divTxt != null) divTxt.color = XingShuComicSkin.HeaderAccent;
+            }
+            XingShuComicSkin.InvalidateRestyleCache();
+            Instance.SelectTab(Instance._currentTabIndex);
+            if (Instance._contentArea != null)
+            {
+                foreach (Transform page in Instance._contentArea.transform)
+                {
+                    if (page != null && page.gameObject.activeSelf && page.gameObject != Instance._comingSoonView)
+                    {
+                        XingShuComicSkin.RestylePageForComic(page.gameObject);
+                    }
+                }
+            }
+            AssistBallGUI.RefreshQuickMenuSkin();
+        }
+
+        private static Color ComicHeaderAccentTextColor()
+        {
+            Color c = XingShuComicSkin.HeaderAccent;
+            float lum = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
+            return lum > 0.62f ? XingShuComicSkin.InkColor : Color.white;
+        }
+
         private bool _isOpen;
         private int _activeBuiltStyle;
         private Canvas _canvas;
@@ -123,8 +218,6 @@ namespace XingShuRuntime.UI
         private CanvasGroup _canvasGroup;
         private RectTransform _logicalRootRt;
         private RectTransform _mainFrameRt;
-        private RectTransform _leftRailRt;
-        private RectTransform _returnWrapRt;
         private Text _pageTitle;
         private Text _hotkeyHint;
         private Text _sizeCycleLabel;
@@ -141,6 +234,30 @@ namespace XingShuRuntime.UI
         private Image _glassCloseBtnImg;
         private Text _glassVerText;
         private Text _glassBadgeText;
+        private Image _comicBackdropImage;
+        private Image _comicShellImage;
+        private Image _comicShellHalftone;
+        private Image _comicRailImage;
+        private Image _comicRailHalftone;
+        private Image _comicHeaderImage;
+        private Image _comicFooterImage;
+        private Image _comicBrandSticker;
+        private Text _comicBrandText;
+        private Image _comicTitleSticker;
+        private Image _comicPresetBadgeBg;
+        private Text _comicPresetBadgeText;
+        private Text _comicVerText;
+        private Text _comicFooterVerText;
+        private Text _comicFooterRepoText;
+        private Image _comicBottomSwitchImg;
+        private Text _comicBottomSwitchText;
+        private Image _comicSwitchBtnImg;
+        private Text _comicSwitchBtnText;
+        private Image _comicSizeBtnImg;
+        private Image _comicCloseBtnImg;
+        private Image _comicFooterCloseImg;
+        private Text _comicFooterCloseText;
+        private readonly List<Image> _comicDividerBgs = new List<Image>();
         private XingShuGameSpeedView _gameSpeedView;
         private XingShuHandCardView _handCardView;
         private XingShuHandOrganizerView _handOrganizerView;
@@ -196,6 +313,7 @@ namespace XingShuRuntime.UI
             internal int TabId;
             internal Button Button;
             internal Image Bg;
+            internal Image Dot;
             internal Text Label;
             internal bool IsPill;
         }
@@ -355,19 +473,53 @@ namespace XingShuRuntime.UI
             _tabEntries.Clear();
             _tabViews.Clear();
             _externalPagesByTabId.Clear();
+            _comicDividerBgs.Clear();
             XingShuGlassSkin.InvalidateRestyleCache();
+            XingShuVanillaSkin.InvalidateRestyleCache();
+            XingShuComicSkin.InvalidateRestyleCache();
             _canvasScaler = null;
             _raycaster = null;
             _canvasGroup = null;
             _logicalRootRt = null;
-            _leftRailRt = null;
-            _returnWrapRt = null;
             _mainFrameRt = null;
             _dragHandle = null;
             _pageTitle = null;
             _hotkeyHint = null;
             _sizeCycleLabel = null;
             _pluginHubView = null;
+            _glassBackdropImage = null;
+            _glassShellImage = null;
+            _glassRailImage = null;
+            _glassHeaderImage = null;
+            _glassBottomBackImg = null;
+            _glassOrigBtnImg = null;
+            _glassSizeBtnImg = null;
+            _glassCloseBtnImg = null;
+            _glassVerText = null;
+            _glassBadgeText = null;
+            _comicBackdropImage = null;
+            _comicShellImage = null;
+            _comicShellHalftone = null;
+            _comicRailImage = null;
+            _comicRailHalftone = null;
+            _comicHeaderImage = null;
+            _comicFooterImage = null;
+            _comicBrandSticker = null;
+            _comicBrandText = null;
+            _comicTitleSticker = null;
+            _comicPresetBadgeBg = null;
+            _comicPresetBadgeText = null;
+            _comicVerText = null;
+            _comicFooterVerText = null;
+            _comicFooterRepoText = null;
+            _comicBottomSwitchImg = null;
+            _comicBottomSwitchText = null;
+            _comicSwitchBtnImg = null;
+            _comicSwitchBtnText = null;
+            _comicSizeBtnImg = null;
+            _comicCloseBtnImg = null;
+            _comicFooterCloseImg = null;
+            _comicFooterCloseText = null;
 
             BuildCenterCanvas();
             SetOpenState(wasOpen);
@@ -375,7 +527,7 @@ namespace XingShuRuntime.UI
 
         private void ApplyNativeBindingsOnReady()
         {
-            if (this == null || _canvas == null || _activeBuiltStyle == 1) return;
+            if (this == null || _canvas == null || _activeBuiltStyle != 0) return;
             SelectTab(_currentTabIndex);
         }
 
@@ -429,10 +581,21 @@ namespace XingShuRuntime.UI
 
         private void LateUpdate()
         {
-            if (!_isOpen || _activeBuiltStyle != 1) return;
+            if (!_isOpen) return;
             if (_tabViews.TryGetValue(_currentTabIndex, out var activeView) && activeView.Root != null)
             {
-                XingShuGlassSkin.RestylePageForGlassFast(activeView.Root);
+                if (_activeBuiltStyle == 1)
+                {
+                    XingShuGlassSkin.RestylePageForGlassFast(activeView.Root);
+                }
+                else if (_activeBuiltStyle == 2)
+                {
+                    XingShuComicSkin.RestylePageForComicFast(activeView.Root);
+                }
+                else
+                {
+                    XingShuVanillaSkin.RestylePageFast(activeView.Root);
+                }
             }
         }
 
@@ -974,7 +1137,7 @@ namespace XingShuRuntime.UI
 
             if (open)
             {
-                XingShuUITheme.RefreshFonts(_canvas != null ? _canvas.gameObject : null, _activeBuiltStyle == 1);
+                XingShuUITheme.RefreshFonts(_canvas != null ? _canvas.gameObject : null, _activeBuiltStyle != 0);
                 XingShuCentralInputManager.EnsureEventSystemAvailable("XingShu.UICenter");
                 SelectTab(_currentTabIndex);
                 FitPanelToScreen();
@@ -996,12 +1159,27 @@ namespace XingShuRuntime.UI
             }
         }
 
+        private static string GetShortRuntimeVersion()
+        {
+            string shortVer = XingShu.Runtime.XingShuRuntimeHost.RuntimeVersion;
+            int rIdx = shortVer.LastIndexOf("-r", StringComparison.OrdinalIgnoreCase);
+            if (rIdx >= 0 && rIdx + 1 < shortVer.Length) return shortVer.Substring(rIdx + 1);
+            int pIdx = shortVer.LastIndexOf("preview", StringComparison.OrdinalIgnoreCase);
+            if (pIdx >= 0) return "p" + shortVer.Substring(pIdx + 7);
+            return shortVer;
+        }
+
         private void BuildCenterCanvas()
         {
             _activeBuiltStyle = CenterStyle;
             if (_activeBuiltStyle == 1)
             {
                 BuildGlassCenterCanvas();
+                return;
+            }
+            if (_activeBuiltStyle == 2)
+            {
+                BuildComicCenterCanvas();
                 return;
             }
 
@@ -1030,7 +1208,7 @@ namespace XingShuRuntime.UI
             GameObject logicalRoot = XingShuUIFactory.CreateUIObject("LogicalRoot_1080p", canvasGo);
             _logicalRootRt = Place(logicalRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1920f, 1080f));
 
-            // 2. 轻量遮罩，点击空白处收起
+            // 2. 柔和深幕遮罩，点击空白处收起
             GameObject backdropGo = XingShuUIFactory.CreateUIObject("Backdrop", logicalRoot);
             RectTransform backdropRt = backdropGo.GetComponent<RectTransform>();
             backdropRt.anchorMin = Vector2.zero;
@@ -1040,25 +1218,21 @@ namespace XingShuRuntime.UI
 
             Image backdropImg = backdropGo.AddComponent<Image>();
             backdropImg.sprite = XingShuUIAssetService.WhiteSprite;
-            backdropImg.color = new Color(0.08f, 0.06f, 0.14f, 0.54f);
+            backdropImg.color = XingShuVanillaSkin.BackdropDim;
             backdropImg.type = Image.Type.Simple;
 
             Button backdropBtn = backdropGo.AddComponent<Button>();
             backdropBtn.transition = Selectable.Transition.None;
             backdropBtn.onClick.AddListener(Close);
 
-            // 2B. 贴左独立导航组 (返回按钮 + 白底星点导航栏，与游戏 Setting 界面比例 1:1 对齐)
-            GameObject leftRailGo = XingShuUIFactory.CreateUIObject("LeftRailGroup", logicalRoot);
-            _leftRailRt = Place(leftRailGo, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), Vector2.zero, new Vector2(328f, 0f));
-
-            // 3. 居中偏右的深色主设置框架（尺寸与位置对齐原版游戏 Setting 界面，右侧预留悬浮球通道）
-            GameObject mainFrame = XingShuUIFactory.CreateUIObject("MainFrame", logicalRoot);
+            // 3. 精致一体化居中主框架（保留星引擎深炭灰+星光金+玫粉基因，不再与大厅底部信息/侧栏碰撞）
+            GameObject mainFrame = XingShuUIFactory.CreateUIObject("MainFrame_Vanilla", logicalRoot);
             _mainFrameRt = mainFrame.GetComponent<RectTransform>();
             _mainFrameRt.anchorMin = new Vector2(0.5f, 0.5f);
             _mainFrameRt.anchorMax = new Vector2(0.5f, 0.5f);
             _mainFrameRt.pivot = new Vector2(0.5f, 0.5f);
             _mainFrameRt.anchoredPosition = Vector2.zero;
-            _mainFrameRt.sizeDelta = new Vector2(1460f, 960f);
+            _mainFrameRt.sizeDelta = new Vector2(1480f, 920f);
 
             float userScale = XingShuConfigService.GetFloat(XingShuConfigKeys.MobileUserScale, XingShuConfigKeys.MobileUserScaleDefault);
             if (!XingShuMobileUIHelper.IsMobile)
@@ -1078,59 +1252,604 @@ namespace XingShuRuntime.UI
             _preferredScale = userScale;
             FitPanelToScreen();
 
-            // 深炭灰圆角主体（底部预留 68px 给外置 UID / 版权信息 / 收起按钮，与原版 Setting 一致）
-            Sprite frameSprite = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.RoundedDarkFrame) ?? XingShuUIAssetService.GetSprite("window_frame.png");
-            GameObject body = XingShuUIFactory.CreateUIObject("GameSettingsBody", mainFrame);
-            RectTransform bodyRt = body.GetComponent<RectTransform>();
-            bodyRt.anchorMin = Vector2.zero;
-            bodyRt.anchorMax = Vector2.one;
-            bodyRt.offsetMin = new Vector2(0f, 68f);
-            bodyRt.offsetMax = Vector2.zero;
-            Image baseBg = body.AddComponent<Image>();
-            baseBg.sprite = frameSprite;
-            baseBg.type = Image.Type.Sliced;
-            baseBg.color = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.RoundedDarkFrame) != null
-                ? Color.white
-                : XingShuUITheme.PanelBase;
-            XingShuNativeGameUI.Bind(baseBg, XingShuNativeSprite.RoundedDarkFrame, Image.Type.Sliced, false, Color.white);
-            XingShuUIFactory.AddShadow(body, new Color(0f, 0f, 0f, 0.28f), new Vector2(0f, -8f));
+            Image shellImg = mainFrame.AddComponent<Image>();
+            shellImg.sprite = XingShuVanillaSkin.ShellSprite;
+            shellImg.type = Image.Type.Sliced;
+            shellImg.color = Color.white;
+            XingShuUIFactory.AddShadow(mainFrame, new Color(0f, 0f, 0f, 0.42f), new Vector2(0f, -12f));
+            mainFrame.AddComponent<RectMask2D>();
 
-            GameObject bodyClip = XingShuUIFactory.CreateUIObject("NativeBodyClip", body);
-            RectTransform clipRt = bodyClip.GetComponent<RectTransform>();
-            clipRt.anchorMin = Vector2.zero;
-            clipRt.anchorMax = Vector2.one;
-            clipRt.offsetMin = new Vector2(6f, 6f);
-            clipRt.offsetMax = new Vector2(-6f, -6f);
-            bodyClip.AddComponent<RectMask2D>();
-
-            Image darkPattern = XingShuUIFactory.CreateImage(bodyClip, "DarkPatternLayer", XingShuUIAssetService.WhiteSprite, new Color(1f, 1f, 1f, 0.01f));
-            XingShuDetailLayout.Fill(darkPattern.rectTransform);
+            // 轻量暗纹底图（16% 透明度，保留原版质感且不喧宾夺主）
+            Image darkPattern = XingShuUIFactory.CreateImage(mainFrame, "DarkPatternLayer", XingShuUIAssetService.WhiteSprite, new Color(1f, 1f, 1f, 0.01f));
+            XingShuDetailLayout.Fill(darkPattern.rectTransform, 6f, 6f, 6f, 6f);
             darkPattern.raycastTarget = false;
-            XingShuNativeGameUI.Bind(darkPattern, XingShuNativeSprite.DarkPattern, Image.Type.Tiled, false, new Color(1f, 1f, 1f, 0.85f));
+            XingShuNativeGameUI.Bind(darkPattern, XingShuNativeSprite.DarkPattern, Image.Type.Tiled, false, new Color(1f, 1f, 1f, 0.16f));
 
-            XingShuUIFactory.CreateNativeDiagonalStripes(bodyClip, 0.72f, 220f, 105f);
+            // 4. 左侧一体化导航栏
+            GameObject leftCol = XingShuUIFactory.CreateUIObject("VanillaSidebarColumn", mainFrame);
+            Place(leftCol, Vector2.zero, Vector2.up, Vector2.zero, new Vector2(12f, 12f), new Vector2(260f, -24f));
+            Image railImg = leftCol.AddComponent<Image>();
+            railImg.sprite = XingShuVanillaSkin.RailSprite;
+            railImg.type = Image.Type.Sliced;
+            railImg.color = Color.white;
 
-            // 4. 顶部标题栏与外置底栏 + 左上角独立返回键
-            BuildTitleBar(mainFrame, leftRailGo);
+            // 品牌区 + 星光金版本胶囊
+            Text brandTitle = XingShuUIFactory.CreateText(leftCol, "VanillaBrand", "星枢 · 原版精致", 17, XingShuVanillaSkin.TextOnDark, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Place(brandTitle.gameObject, Vector2.up, Vector2.one, Vector2.up, new Vector2(16f, -12f), new Vector2(-32f, 26f));
+            brandTitle.raycastTarget = false;
 
-            // 5. 左侧贴边星点白底可滚动导航栏
-            BuildSidebar(leftRailGo);
+            GameObject verPill = XingShuUIFactory.CreateUIObject("VanillaVerPill", leftCol);
+            Place(verPill, Vector2.up, Vector2.up, Vector2.up, new Vector2(16f, -42f), new Vector2(72f, 22f));
+            Image verPillImg = verPill.AddComponent<Image>();
+            verPillImg.sprite = XingShuVanillaSkin.TitleTagSprite;
+            verPillImg.type = Image.Type.Sliced;
+            verPillImg.color = Color.white;
+            verPillImg.raycastTarget = false;
+            Text verPillTxt = XingShuUIFactory.CreateText(verPill, "Text", GetShortRuntimeVersion(), 11, XingShuVanillaSkin.TextOnGold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            XingShuDetailLayout.Fill(verPillTxt.rectTransform, 4f, 0f, 4f, 0f);
+            verPillTxt.raycastTarget = false;
 
-            // 6. 纵向分割线
-            BuildVerticalDivider(mainFrame);
+            Text subBrand = XingShuUIFactory.CreateText(leftCol, "VanillaSubBrand", "Astral Core", 11, XingShuVanillaSkin.TextOnDarkSoft, TextAnchor.MiddleLeft);
+            Place(subBrand.gameObject, Vector2.up, Vector2.one, Vector2.up, new Vector2(96f, -42f), new Vector2(-112f, 22f));
+            subBrand.raycastTarget = false;
 
-            // 7. 右侧主内容展示区
-            BuildContentArea(mainFrame);
-            if (XingShuMobileUIHelper.IsMobile)
+            // 可滚动标签区
+            GameObject sideScrollWrap = XingShuUIFactory.CreateUIObject("VanillaSidebarScrollWrap", leftCol);
+            Place(sideScrollWrap, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), new Vector2(0f, -8f), new Vector2(-12f, -130f));
+            ScrollRect sideScroll = XingShuUIFactory.CreateVerticalScrollView(sideScrollWrap, "SidebarScroll", out GameObject sidebar);
+            sideScroll.scrollSensitivity = 36f;
+            Transform sbBar = sideScroll.transform.Find("VerticalScrollbar");
+            if (sbBar != null) sbBar.gameObject.SetActive(false);
+            VerticalLayoutGroup layout = sidebar.GetComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(4, 4, 4, 8);
+            layout.spacing = 6f;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+
+            _tabEntries.Clear();
+            _externalPagesByTabId.Clear();
+
+            for (int k = 0; k < DISPLAY_TAB_ORDER.Length; k++)
             {
-                foreach (Transform page in _contentArea.transform)
-                {
-                    if (page.gameObject != _comingSoonView)
-                    {
-                        XingShuMobilePageLayout.Adapt(page.gameObject);
-                    }
-                }
+                int tabId = DISPLAY_TAB_ORDER[k];
+                if (!TabAvailable(tabId)) continue;
+                if (tabId == 8) AddVanillaSidebarDivider(sidebar, "系统设置");
+                AddVanillaSidebarTab(sidebar, tabId, TAB_NAMES[tabId], tabId == _currentTabIndex);
             }
+
+            AddVanillaSidebarDivider(sidebar, "插件引擎");
+            AddVanillaSidebarTab(sidebar, 23, "插件与引擎", _currentTabIndex == 23);
+
+            IXingShuExternalPage[] extPages = XingShuCenterPluginHost.GetPagesSnapshot();
+            for (int i = 0; i < extPages.Length; i++)
+            {
+                IXingShuExternalPage ext = extPages[i];
+                if (ext == null || !ext.IsAvailable()) continue;
+                int extId = 1000 + i;
+                _externalPagesByTabId[extId] = ext;
+                AddVanillaSidebarTab(sidebar, extId, ext.Title, _currentTabIndex == extId);
+            }
+
+            // 侧栏底部快捷切换皮肤按钮
+            Button bottomSwitchBtn = XingShuUIFactory.CreateButton(leftCol, "SwitchNextStyleQuick", NextStyleLabel(0),
+                XingShuVanillaSkin.ButtonDarkSprite, Color.white, XingShuVanillaSkin.TextOnDark, CycleCenterStyle, 12);
+            Place(bottomSwitchBtn.gameObject, Vector2.zero, Vector2.right, Vector2.zero, new Vector2(12f, 12f), new Vector2(-24f, 36f));
+
+            // 5. 右侧主内容区域（顶部精致标题栏 + 中部滚动画布 + 底部紧凑状态条）
+            GameObject rightArea = XingShuUIFactory.CreateUIObject("VanillaRightArea", mainFrame);
+            RectTransform rightRt = rightArea.GetComponent<RectTransform>();
+            rightRt.anchorMin = Vector2.zero;
+            rightRt.anchorMax = Vector2.one;
+            rightRt.offsetMin = new Vector2(284f, 12f);
+            rightRt.offsetMax = new Vector2(-14f, -12f);
+
+            // 顶栏
+            GameObject titleBar = XingShuUIFactory.CreateUIObject("VanillaHeader", rightArea);
+            Place(titleBar, Vector2.up, Vector2.one, Vector2.up, Vector2.zero, new Vector2(0f, 58f));
+            Image headerBg = titleBar.AddComponent<Image>();
+            headerBg.sprite = XingShuVanillaSkin.HeaderBarSprite;
+            headerBg.type = Image.Type.Sliced;
+            headerBg.color = Color.white;
+            headerBg.raycastTarget = true;
+
+            // 右上角克制微弱斜纹点缀（被裁剪在顶栏内，14% 透明度不干扰文字可读性）
+            GameObject hdrAccentClip = XingShuUIFactory.CreateUIObject("HeaderAccentClip", titleBar);
+            XingShuDetailLayout.Fill(hdrAccentClip.GetComponent<RectTransform>(), 4f, 4f, 4f, 4f);
+            hdrAccentClip.AddComponent<RectMask2D>();
+            GameObject subtleStripes = XingShuUIFactory.CreateNativeDiagonalStripes(hdrAccentClip, 0.86f, 96f, 42f);
+            foreach (Image stImg in subtleStripes.GetComponentsInChildren<Image>(true))
+            {
+                Color c = stImg.color;
+                stImg.color = new Color(c.r, c.g, c.b, 0.14f);
+            }
+
+            _dragHandle = titleBar.AddComponent<XingShuUIDragHandle>();
+            _dragHandle.targetRect = _mainFrameRt;
+            _dragHandle.parentRect = _logicalRootRt ?? (_canvas.transform as RectTransform);
+
+            // 星光金页面标题胶囊（深炭字无糊边描边）
+            GameObject titlePill = XingShuUIFactory.CreateUIObject("VanillaTitlePill", titleBar);
+            Place(titlePill, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(12f, 0f), new Vector2(236f, -18f));
+            Image titlePillImg = titlePill.AddComponent<Image>();
+            titlePillImg.sprite = XingShuVanillaSkin.TitleTagSprite;
+            titlePillImg.type = Image.Type.Sliced;
+            titlePillImg.color = Color.white;
+            titlePillImg.raycastTarget = false;
+            _pageTitle = XingShuUIFactory.CreateText(titlePill, "PageTitle", ResolveTabTitle(_currentTabIndex), 19, XingShuVanillaSkin.TextOnGold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            XingShuDetailLayout.Fill(_pageTitle.rectTransform, 10f, 0f, 10f, 0f);
+            _pageTitle.raycastTarget = false;
+
+            GameObject skinBadge = XingShuUIFactory.CreateUIObject("VanillaSkinChip", titleBar);
+            Place(skinBadge, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(258f, 0f), new Vector2(88f, -30f));
+            Image skinBadgeImg = skinBadge.AddComponent<Image>();
+            skinBadgeImg.sprite = XingShuVanillaSkin.DarkPillBadgeSprite;
+            skinBadgeImg.type = Image.Type.Sliced;
+            skinBadgeImg.color = Color.white;
+            skinBadgeImg.raycastTarget = false;
+            Text skinBadgeTxt = XingShuUIFactory.CreateText(skinBadge, "Text", "原版精致", 11, XingShuVanillaSkin.StarGold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            XingShuDetailLayout.Fill(skinBadgeTxt.rectTransform, 4f, 0f, 4f, 0f);
+            skinBadgeTxt.raycastTarget = false;
+
+            Text hotkey = _hotkeyHint = XingShuUIFactory.CreateText(titleBar, "Hotkey",
+                XingShuMobileUIHelper.IsMobile ? "拖动顶部移动" : XingShuHotkeys.Display(XingShuShortcut.Center) + " 打开 / 收起",
+                12, XingShuVanillaSkin.TextOnDarkSoft, TextAnchor.MiddleRight);
+            Place(hotkey.gameObject, Vector2.right, Vector2.one, new Vector2(1f, 0.5f), new Vector2(-248f, 0f), new Vector2(180f, 28f));
+            hotkey.raycastTarget = false;
+
+            Button styleSwitchBtn = XingShuUIFactory.CreateButton(titleBar, "StyleSwitchBtn", NextStyleLabel(0),
+                XingShuVanillaSkin.ButtonDarkSprite, Color.white, XingShuVanillaSkin.TextOnDark, CycleCenterStyle, 12);
+            RectTransform styleBtnRt = Place(styleSwitchBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-132f, 0f), new Vector2(102f, 32f));
+
+            Button sizeCycleBtn = XingShuUIFactory.CreateButton(titleBar, "SizeCycleBtn", PanelScale >= 0.985f ? "标准" : $"{Mathf.RoundToInt(PanelScale * 100f)}%",
+                XingShuVanillaSkin.ButtonDarkSprite, Color.white, XingShuVanillaSkin.TextOnDark, CyclePanelSize, 12);
+            _sizeCycleLabel = sizeCycleBtn.GetComponentInChildren<Text>();
+            RectTransform sizeBtnRt = Place(sizeCycleBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-52f, 0f), new Vector2(70f, 32f));
+
+            Button closeBtn = XingShuUIFactory.CreateButton(titleBar, "Close", "×",
+                XingShuVanillaSkin.ButtonCloseSprite, Color.white, Color.white, Close, 20);
+            RectTransform closeRt = Place(closeBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-8f, 0f), new Vector2(36f, 32f));
+
+            _dragHandle.SetExcludedRects(closeRt, sizeBtnRt, styleBtnRt);
+            _dragHandle.BindEvents();
+
+            // 底部一体化精简状态栏（不再伸出窗口外挡住大厅金币和底部图标）
+            GameObject footerBar = XingShuUIFactory.CreateUIObject("VanillaFooter", rightArea);
+            Place(footerBar, Vector2.zero, Vector2.right, Vector2.zero, Vector2.zero, new Vector2(0f, 36f));
+            Image footerBg = footerBar.AddComponent<Image>();
+            footerBg.sprite = XingShuVanillaSkin.FooterBarSprite;
+            footerBg.type = Image.Type.Sliced;
+            footerBg.color = Color.white;
+            footerBg.raycastTarget = false;
+
+            Text footerVer = XingShuUIFactory.CreateText(footerBar, "FooterVer", $"星枢 · {XingShu.Runtime.XingShuRuntimeHost.RuntimeVersion}", 11, XingShuVanillaSkin.TextOnDarkSoft, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Place(footerVer.gameObject, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(280f, 24f));
+            footerVer.raycastTarget = false;
+
+            Text footerRepo = XingShuUIFactory.CreateText(footerBar, "ProjectSource", "github.com/Breezecaresses/AstralParty-XingShu", 11, new Color(0.58f, 0.63f, 0.75f, 1f), TextAnchor.MiddleCenter);
+            Place(footerRepo.gameObject, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-420f, 0f));
+            footerRepo.raycastTarget = false;
+
+            Button hidePanelBtn = XingShuUIFactory.CreateButton(footerBar, "CollapsePanelBtn", "收起面板",
+                XingShuVanillaSkin.ButtonAccentSprite, Color.white, Color.white, Close, 12);
+            Place(hidePanelBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-8f, 0f), new Vector2(96f, 26f));
+
+            // 6. 中部主内容容器（上下严格位于顶栏与底栏之间，零遮挡）
+            GameObject bodyHost = XingShuUIFactory.CreateUIObject("VanillaBodyHost", rightArea);
+            RectTransform bhRt = bodyHost.GetComponent<RectTransform>();
+            bhRt.anchorMin = Vector2.zero;
+            bhRt.anchorMax = Vector2.one;
+            bhRt.offsetMin = new Vector2(-22f, -40f);
+            bhRt.offsetMax = new Vector2(22f, 14f);
+
+            BuildContentArea(bodyHost);
+            foreach (Transform page in _contentArea.transform)
+            {
+                if (XingShuMobileUIHelper.IsMobile && page.gameObject != _comingSoonView)
+                {
+                    XingShuMobilePageLayout.Adapt(page.gameObject);
+                }
+                XingShuVanillaSkin.RestylePage(page.gameObject);
+            }
+            XingShuUITheme.RefreshFonts(canvasGo, glassMode: false);
+        }
+
+        private static void AddVanillaSidebarDivider(GameObject sidebar, string label)
+        {
+            GameObject sep = XingShuUIFactory.CreateUIObject("VanillaSidebarGroup_" + label, sidebar);
+            LayoutElement le = sep.AddComponent<LayoutElement>();
+            le.minHeight = 26f; le.preferredHeight = 26f; le.flexibleHeight = 0f;
+            Image line = XingShuUIFactory.CreateImage(sep, "Line", XingShuUIAssetService.WhiteSprite, new Color(0.32f, 0.36f, 0.48f, 0.55f));
+            Place(line.gameObject, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -4f), new Vector2(-16f, 1f));
+            line.raycastTarget = false;
+            Text txt = XingShuUIFactory.CreateText(sep, "Label", label, 11, XingShuVanillaSkin.TextOnDarkSoft, TextAnchor.LowerLeft, FontStyle.Bold);
+            txt.rectTransform.anchorMin = Vector2.zero; txt.rectTransform.anchorMax = Vector2.one;
+            txt.rectTransform.offsetMin = new Vector2(10f, 1f); txt.rectTransform.offsetMax = new Vector2(-8f, 0f);
+            txt.raycastTarget = false;
+        }
+
+        private void AddVanillaSidebarTab(GameObject sidebar, int tabId, string label, bool selected)
+        {
+            GameObject tab = XingShuUIFactory.CreateUIObject("Tab_" + tabId, sidebar);
+            LayoutElement le = tab.AddComponent<LayoutElement>();
+            le.minHeight = 40f; le.preferredHeight = 40f; le.flexibleHeight = 0f;
+
+            Image image = tab.AddComponent<Image>();
+            image.sprite = selected ? XingShuVanillaSkin.TabSelectedSprite : XingShuVanillaSkin.TabNormalSprite;
+            image.type = Image.Type.Sliced;
+            image.color = Color.white;
+
+            Image dot = XingShuUIFactory.CreateImage(tab, "Dot",
+                XingShuGlassSkin.GetRoundedPanelSprite(6, selected ? XingShuVanillaSkin.TextOnGold : XingShuVanillaSkin.RosePink, Color.clear, 1f),
+                Color.white, Image.Type.Sliced);
+            dot.raycastTarget = false;
+            Place(dot.gameObject, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12f, 0f), new Vector2(8f, 8f));
+
+            Text text = XingShuUIFactory.CreateText(tab, "Text", label, 15,
+                selected ? XingShuVanillaSkin.TextOnGold : XingShuVanillaSkin.TextOnDark,
+                TextAnchor.MiddleLeft, FontStyle.Bold);
+            text.rectTransform.anchorMin = Vector2.zero; text.rectTransform.anchorMax = Vector2.one;
+            text.rectTransform.offsetMin = new Vector2(28f, 0f); text.rectTransform.offsetMax = new Vector2(-10f, 0f);
+            text.raycastTarget = false;
+
+            Button button = tab.AddComponent<Button>();
+            button.targetGraphic = image;
+            button.transition = Selectable.Transition.SpriteSwap;
+            button.spriteState = new SpriteState
+            {
+                highlightedSprite = selected ? XingShuVanillaSkin.TabSelectedSprite : XingShuVanillaSkin.TabHoverSprite,
+                pressedSprite = XingShuVanillaSkin.TabSelectedSprite,
+            };
+            button.onClick.AddListener(delegate { SelectTab(tabId); });
+
+            _tabEntries.Add(new TabNavEntry
+            {
+                TabId = tabId,
+                Button = button,
+                Bg = image,
+                Dot = dot,
+                Label = text,
+                IsPill = false,
+            });
+        }
+
+        private void BuildComicCenterCanvas()
+        {
+            XingShuComicSkin.RefreshPaletteFromConfig();
+
+            GameObject canvasGo = new GameObject("XINGSHU_UICenter_Canvas", typeof(RectTransform));
+            canvasGo.transform.SetParent(transform, false);
+
+            _canvas = canvasGo.AddComponent<Canvas>();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _canvas.sortingOrder = 31000;
+            _canvas.pixelPerfect = false;
+
+            float ss = ComputeCanvasSupersample(Screen.height);
+            CanvasScaler scaler = _canvasScaler = canvasGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f / ss, 1080f / ss);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 1.0f;
+
+            _raycaster = canvasGo.AddComponent<GraphicRaycaster>();
+            _canvasGroup = canvasGo.AddComponent<CanvasGroup>();
+
+            GameObject logicalRoot = XingShuUIFactory.CreateUIObject("LogicalRoot_1080p", canvasGo);
+            _logicalRootRt = Place(logicalRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1920f, 1080f));
+
+            GameObject backdropGo = XingShuUIFactory.CreateUIObject("Backdrop", logicalRoot);
+            RectTransform backdropRt = backdropGo.GetComponent<RectTransform>();
+            backdropRt.anchorMin = Vector2.zero; backdropRt.anchorMax = Vector2.one;
+            backdropRt.offsetMin = Vector2.zero; backdropRt.offsetMax = Vector2.zero;
+            Image backdropImg = _comicBackdropImage = backdropGo.AddComponent<Image>();
+            backdropImg.sprite = XingShuUIAssetService.WhiteSprite;
+            backdropImg.color = XingShuComicSkin.BackdropDim;
+            Button backdropBtn = backdropGo.AddComponent<Button>();
+            backdropBtn.transition = Selectable.Transition.None;
+            backdropBtn.onClick.AddListener(Close);
+
+            GameObject mainFrame = XingShuUIFactory.CreateUIObject("MainFrame_Comic", logicalRoot);
+            _mainFrameRt = mainFrame.GetComponent<RectTransform>();
+            _mainFrameRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _mainFrameRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _mainFrameRt.pivot = new Vector2(0.5f, 0.5f);
+            _mainFrameRt.anchoredPosition = Vector2.zero;
+            _mainFrameRt.sizeDelta = new Vector2(1480f, 920f);
+
+            float userScale = XingShuConfigService.GetFloat(XingShuConfigKeys.MobileUserScale, XingShuConfigKeys.MobileUserScaleDefault);
+            if (!XingShuMobileUIHelper.IsMobile)
+            {
+                userScale = XingShuMobileUIHelper.FiniteClamp(userScale, XingShuConfigKeys.FunctionCenterDesktopScaleMin, XingShuConfigKeys.FunctionCenterDesktopScaleMax, XingShuConfigKeys.FunctionCenterDesktopScaleDefault);
+            }
+            else
+            {
+                userScale = Mathf.Clamp(userScale, XingShuConfigKeys.MobileUserScaleMin, XingShuConfigKeys.MobileUserScaleMax);
+            }
+            _preferredScale = userScale;
+            FitPanelToScreen();
+
+            Image shellImg = _comicShellImage = mainFrame.AddComponent<Image>();
+            shellImg.sprite = XingShuComicSkin.ShellSprite;
+            shellImg.type = Image.Type.Sliced;
+            shellImg.color = Color.white;
+            XingShuUIFactory.AddShadow(mainFrame, new Color(0f, 0f, 0f, 0.36f), new Vector2(4f, -10f));
+
+            // Clipped seamless Ben-Day comic halftone dot backdrop inside main board
+            GameObject shellClip = XingShuUIFactory.CreateUIObject("ComicShellClip", mainFrame);
+            XingShuDetailLayout.Fill(shellClip.GetComponent<RectTransform>(), 8f, 8f, 12f, 12f);
+            shellClip.AddComponent<RectMask2D>();
+            Image shellDots = _comicShellHalftone = XingShuUIFactory.CreateImage(shellClip, "ShellHalftone", XingShuComicSkin.ShellHalftoneSprite, Color.white, Image.Type.Tiled);
+            XingShuDetailLayout.Fill(shellDots.rectTransform);
+            shellDots.raycastTarget = false;
+
+            // Left Sticker Mat Sidebar
+            GameObject leftCol = XingShuUIFactory.CreateUIObject("ComicSidebarColumn", mainFrame);
+            Place(leftCol, Vector2.zero, Vector2.up, Vector2.zero, new Vector2(14f, 16f), new Vector2(262f, -30f));
+            Image railImg = _comicRailImage = leftCol.AddComponent<Image>();
+            railImg.sprite = XingShuComicSkin.RailSprite;
+            railImg.type = Image.Type.Sliced;
+            railImg.color = Color.white;
+
+            GameObject railClip = XingShuUIFactory.CreateUIObject("ComicRailClip", leftCol);
+            XingShuDetailLayout.Fill(railClip.GetComponent<RectTransform>(), 6f, 6f, 9f, 9f);
+            railClip.AddComponent<RectMask2D>();
+            Image railDots = _comicRailHalftone = XingShuUIFactory.CreateImage(railClip, "RailHalftone", XingShuComicSkin.RailHalftoneSprite, Color.white, Image.Type.Tiled);
+            XingShuDetailLayout.Fill(railDots.rectTransform);
+            railDots.raycastTarget = false;
+
+            // Tilted die-cut brand vinyl sticker
+            Color accentInk = ComicHeaderAccentTextColor();
+            GameObject brandSticker = XingShuUIFactory.CreateUIObject("ComicBrandSticker", leftCol);
+            RectTransform bsRt = Place(brandSticker, Vector2.up, Vector2.one, new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(-24f, 38f));
+            bsRt.localRotation = Quaternion.Euler(0f, 0f, 1.4f);
+            _comicBrandSticker = brandSticker.AddComponent<Image>();
+            _comicBrandSticker.sprite = XingShuComicSkin.TitleStickerSprite;
+            _comicBrandSticker.type = Image.Type.Sliced;
+            _comicBrandSticker.color = Color.white;
+            _comicBrandSticker.raycastTarget = false;
+            _comicBrandText = XingShuUIFactory.CreateText(brandSticker, "BrandText", "★ 星枢 · 漫画贴纸", 15, accentInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            XingShuDetailLayout.Fill(_comicBrandText.rectTransform, 6f, 0f, 8f, 2f);
+            _comicBrandText.raycastTarget = false;
+
+            _comicVerText = XingShuUIFactory.CreateText(leftCol, "ComicVer", $"{GetShortRuntimeVersion()}  ·  STICKERBOOK", 10, XingShuComicSkin.TextMuted, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Place(_comicVerText.gameObject, Vector2.up, Vector2.one, Vector2.up, new Vector2(12f, -51f), new Vector2(-24f, 16f));
+            _comicVerText.raycastTarget = false;
+
+            // Scrollable die-cut vinyl sticker tabs
+            GameObject sideScrollWrap = XingShuUIFactory.CreateUIObject("ComicSidebarScrollWrap", leftCol);
+            Place(sideScrollWrap, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), new Vector2(0f, -8f), new Vector2(-10f, -132f));
+            ScrollRect sideScroll = XingShuUIFactory.CreateVerticalScrollView(sideScrollWrap, "SidebarScroll", out GameObject sidebar);
+            sideScroll.scrollSensitivity = 36f;
+            Transform sbBar = sideScroll.transform.Find("VerticalScrollbar");
+            if (sbBar != null) sbBar.gameObject.SetActive(false);
+            VerticalLayoutGroup layout = sidebar.GetComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(6, 6, 4, 8);
+            layout.spacing = 6f;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+
+            _tabEntries.Clear();
+            _externalPagesByTabId.Clear();
+            _comicDividerBgs.Clear();
+
+            for (int k = 0; k < DISPLAY_TAB_ORDER.Length; k++)
+            {
+                int tabId = DISPLAY_TAB_ORDER[k];
+                if (!TabAvailable(tabId)) continue;
+                if (tabId == 8) AddComicSidebarDivider(sidebar, "✦ 系统设置");
+                AddComicSidebarTab(sidebar, tabId, TAB_NAMES[tabId], tabId == _currentTabIndex);
+            }
+
+            AddComicSidebarDivider(sidebar, "✦ 插件引擎");
+            AddComicSidebarTab(sidebar, 23, "插件与引擎", _currentTabIndex == 23);
+
+            IXingShuExternalPage[] extPages = XingShuCenterPluginHost.GetPagesSnapshot();
+            for (int i = 0; i < extPages.Length; i++)
+            {
+                IXingShuExternalPage ext = extPages[i];
+                if (ext == null || !ext.IsAvailable()) continue;
+                int extId = 1000 + i;
+                _externalPagesByTabId[extId] = ext;
+                AddComicSidebarTab(sidebar, extId, ext.Title, _currentTabIndex == extId);
+            }
+
+            Button bottomSwitchBtn = XingShuUIFactory.CreateButton(leftCol, "SwitchNextStyleQuick", NextStyleLabel(2),
+                XingShuComicSkin.ButtonGoldSprite, Color.white, XingShuComicSkin.ButtonGoldText, CycleCenterStyle, 12);
+            _comicBottomSwitchImg = bottomSwitchBtn.GetComponent<Image>();
+            _comicBottomSwitchText = bottomSwitchBtn.GetComponentInChildren<Text>();
+            if (_comicBottomSwitchText != null) _comicBottomSwitchText.fontStyle = FontStyle.Bold;
+            Place(bottomSwitchBtn.gameObject, Vector2.zero, Vector2.right, Vector2.zero, new Vector2(12f, 12f), new Vector2(-24f, 38f));
+
+            // Right Main Board Area
+            GameObject rightArea = XingShuUIFactory.CreateUIObject("ComicRightArea", mainFrame);
+            RectTransform rightRt = rightArea.GetComponent<RectTransform>();
+            rightRt.anchorMin = Vector2.zero;
+            rightRt.anchorMax = Vector2.one;
+            rightRt.offsetMin = new Vector2(288f, 16f);
+            rightRt.offsetMax = new Vector2(-18f, -14f);
+
+            // Dark Comic Masthead Header
+            GameObject titleBar = XingShuUIFactory.CreateUIObject("ComicHeader", rightArea);
+            Place(titleBar, Vector2.up, Vector2.one, Vector2.up, Vector2.zero, new Vector2(0f, 60f));
+            Image headerBg = _comicHeaderImage = titleBar.AddComponent<Image>();
+            headerBg.sprite = XingShuComicSkin.HeaderBarSprite;
+            headerBg.type = Image.Type.Sliced;
+            headerBg.color = Color.white;
+            headerBg.raycastTarget = true;
+
+            _dragHandle = titleBar.AddComponent<XingShuUIDragHandle>();
+            _dragHandle.targetRect = _mainFrameRt;
+            _dragHandle.parentRect = _logicalRootRt ?? (_canvas.transform as RectTransform);
+
+            // Tilted die-cut page title sticker
+            GameObject titleSticker = XingShuUIFactory.CreateUIObject("ComicTitleSticker", titleBar);
+            RectTransform tsRt = Place(titleSticker, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(14f, 1f), new Vector2(238f, -16f));
+            tsRt.localRotation = Quaternion.Euler(0f, 0f, 1.3f);
+            _comicTitleSticker = titleSticker.AddComponent<Image>();
+            _comicTitleSticker.sprite = XingShuComicSkin.TitleStickerSprite;
+            _comicTitleSticker.type = Image.Type.Sliced;
+            _comicTitleSticker.color = Color.white;
+            _comicTitleSticker.raycastTarget = false;
+            _pageTitle = XingShuUIFactory.CreateText(titleSticker, "ComicPageTitle", ResolveTabTitle(_currentTabIndex), 19, accentInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            XingShuDetailLayout.Fill(_pageTitle.rectTransform, 10f, 0f, 12f, 2f);
+            _pageTitle.raycastTarget = false;
+
+            // Active Comic Preset Badge
+            GameObject presetBadge = XingShuUIFactory.CreateUIObject("ComicPresetBadge", titleBar);
+            RectTransform pbRt = Place(presetBadge, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(262f, 0f), new Vector2(92f, -30f));
+            pbRt.localRotation = Quaternion.Euler(0f, 0f, -1.2f);
+            _comicPresetBadgeBg = presetBadge.AddComponent<Image>();
+            _comicPresetBadgeBg.sprite = XingShuComicSkin.PillBadgeSprite;
+            _comicPresetBadgeBg.type = Image.Type.Sliced;
+            _comicPresetBadgeBg.color = Color.white;
+            _comicPresetBadgeBg.raycastTarget = false;
+            _comicPresetBadgeText = XingShuUIFactory.CreateText(presetBadge, "Text", XingShuComicSkin.ComicPresetNames[XingShuComicSkin.ActivePreset], 11, XingShuComicSkin.TextPrimary, TextAnchor.MiddleCenter, FontStyle.Bold);
+            XingShuDetailLayout.Fill(_comicPresetBadgeText.rectTransform, 4f, 0f, 6f, 2f);
+            _comicPresetBadgeText.raycastTarget = false;
+
+            Text hotkey = _hotkeyHint = XingShuUIFactory.CreateText(titleBar, "Hotkey",
+                XingShuMobileUIHelper.IsMobile ? "拖动顶部移动" : XingShuHotkeys.Display(XingShuShortcut.Center) + " 打开 / 收起",
+                12, XingShuComicSkin.HeaderSubText, TextAnchor.MiddleRight);
+            Place(hotkey.gameObject, Vector2.right, Vector2.one, new Vector2(1f, 0.5f), new Vector2(-252f, 0f), new Vector2(180f, 28f));
+            hotkey.raycastTarget = false;
+
+            Button switchBtn = XingShuUIFactory.CreateButton(titleBar, "SwitchSkinBtn", NextStyleLabel(2),
+                XingShuComicSkin.ButtonGoldSprite, Color.white, XingShuComicSkin.ButtonGoldText, CycleCenterStyle, 12);
+            _comicSwitchBtnImg = switchBtn.GetComponent<Image>();
+            _comicSwitchBtnText = switchBtn.GetComponentInChildren<Text>();
+            if (_comicSwitchBtnText != null) _comicSwitchBtnText.fontStyle = FontStyle.Bold;
+            RectTransform switchRt = Place(switchBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-134f, 0f), new Vector2(102f, 34f));
+
+            Button sizeBtn = XingShuUIFactory.CreateButton(titleBar, "SizeCycleBtn", PanelScale >= 0.985f ? "标准" : $"{Mathf.RoundToInt(PanelScale * 100f)}%",
+                XingShuComicSkin.ButtonSprite, Color.white, XingShuComicSkin.TextPrimary, CyclePanelSize, 12);
+            _comicSizeBtnImg = sizeBtn.GetComponent<Image>();
+            _sizeCycleLabel = sizeBtn.GetComponentInChildren<Text>();
+            if (_sizeCycleLabel != null) _sizeCycleLabel.fontStyle = FontStyle.Bold;
+            RectTransform sizeRt = Place(sizeBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-54f, 0f), new Vector2(70f, 34f));
+
+            Button closeBtn = XingShuUIFactory.CreateButton(titleBar, "Close", "×",
+                XingShuComicSkin.ButtonCloseSprite, Color.white, Color.white, Close, 20);
+            _comicCloseBtnImg = closeBtn.GetComponent<Image>();
+            RectTransform closeRt = Place(closeBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-10f, 0f), new Vector2(36f, 34f));
+
+            _dragHandle.SetExcludedRects(closeRt, sizeRt, switchRt);
+            _dragHandle.BindEvents();
+
+            // Comic Footer Strip
+            GameObject footerBar = XingShuUIFactory.CreateUIObject("ComicFooter", rightArea);
+            Place(footerBar, Vector2.zero, Vector2.right, Vector2.zero, Vector2.zero, new Vector2(0f, 36f));
+            Image footerBg = _comicFooterImage = footerBar.AddComponent<Image>();
+            footerBg.sprite = XingShuComicSkin.FooterBarSprite;
+            footerBg.type = Image.Type.Sliced;
+            footerBg.color = Color.white;
+            footerBg.raycastTarget = false;
+
+            _comicFooterVerText = XingShuUIFactory.CreateText(footerBar, "FooterVer", $"★ 星枢漫画贴纸 · {XingShu.Runtime.XingShuRuntimeHost.RuntimeVersion}", 11, XingShuComicSkin.TextSecondary, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Place(_comicFooterVerText.gameObject, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(300f, 24f));
+            _comicFooterVerText.raycastTarget = false;
+
+            _comicFooterRepoText = XingShuUIFactory.CreateText(footerBar, "ProjectSource", "github.com/Breezecaresses/AstralParty-XingShu", 11, XingShuComicSkin.TextMuted, TextAnchor.MiddleCenter);
+            Place(_comicFooterRepoText.gameObject, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-430f, 0f));
+            _comicFooterRepoText.raycastTarget = false;
+
+            Button footerCloseBtn = XingShuUIFactory.CreateButton(footerBar, "CollapsePanelBtn", "收起面板",
+                XingShuComicSkin.ButtonAccentSprite, Color.white, XingShuComicSkin.ButtonAccentText, Close, 12);
+            _comicFooterCloseImg = footerCloseBtn.GetComponent<Image>();
+            _comicFooterCloseText = footerCloseBtn.GetComponentInChildren<Text>();
+            if (_comicFooterCloseText != null) _comicFooterCloseText.fontStyle = FontStyle.Bold;
+            Place(footerCloseBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-8f, 0f), new Vector2(98f, 28f));
+
+            // Content Viewport inside right comic board
+            GameObject comicBodyHost = XingShuUIFactory.CreateUIObject("ComicBodyHost", rightArea);
+            RectTransform cbhRt = comicBodyHost.GetComponent<RectTransform>();
+            cbhRt.anchorMin = Vector2.zero;
+            cbhRt.anchorMax = Vector2.one;
+            cbhRt.offsetMin = new Vector2(-22f, -40f);
+            cbhRt.offsetMax = new Vector2(22f, 12f);
+
+            BuildContentArea(comicBodyHost);
+            foreach (Transform page in _contentArea.transform)
+            {
+                if (XingShuMobileUIHelper.IsMobile && page.gameObject != _comingSoonView)
+                {
+                    XingShuMobilePageLayout.Adapt(page.gameObject);
+                }
+                XingShuComicSkin.RestylePageForComic(page.gameObject);
+            }
+            XingShuUITheme.RefreshFonts(canvasGo, glassMode: true);
+        }
+
+        private void AddComicSidebarDivider(GameObject sidebar, string label)
+        {
+            GameObject sep = XingShuUIFactory.CreateUIObject("ComicSidebarGroup_" + label, sidebar);
+            LayoutElement le = sep.AddComponent<LayoutElement>();
+            le.minHeight = 26f; le.preferredHeight = 26f; le.flexibleHeight = 0f;
+
+            GameObject tape = XingShuUIFactory.CreateUIObject("Tape", sep);
+            RectTransform tapeRt = Place(tape, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(4f, -1f), new Vector2(118f, 20f));
+            tapeRt.localRotation = Quaternion.Euler(0f, 0f, -0.8f);
+            Image tapeBg = tape.AddComponent<Image>();
+            tapeBg.sprite = XingShuComicSkin.TapeDividerSprite;
+            tapeBg.type = Image.Type.Sliced;
+            tapeBg.color = Color.white;
+            tapeBg.raycastTarget = false;
+            _comicDividerBgs.Add(tapeBg);
+
+            Text txt = XingShuUIFactory.CreateText(tape, "Label", label, 11, XingShuComicSkin.HeaderAccent, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuDetailLayout.Fill(txt.rectTransform, 8f, 0f, 6f, 0f);
+            txt.raycastTarget = false;
+        }
+
+        private void AddComicSidebarTab(GameObject sidebar, int tabId, string label, bool selected)
+        {
+            GameObject tab = XingShuUIFactory.CreateUIObject("Tab_" + tabId, sidebar);
+            LayoutElement le = tab.AddComponent<LayoutElement>();
+            le.minHeight = 42f; le.preferredHeight = 42f; le.flexibleHeight = 0f;
+
+            Image image = tab.AddComponent<Image>();
+            image.sprite = selected ? XingShuComicSkin.TabSelectedSprite : XingShuComicSkin.TabNormalSprite;
+            image.type = Image.Type.Sliced;
+            image.color = Color.white;
+            tab.transform.localRotation = selected ? Quaternion.Euler(0f, 0f, 1.1f) : Quaternion.identity;
+
+            Image dot = XingShuUIFactory.CreateImage(tab, "Dot",
+                XingShuGlassSkin.GetRoundedPanelSprite(6, selected ? XingShuComicSkin.TabSelectedText : XingShuComicSkin.ButtonAccentFill, Color.clear, 1f),
+                Color.white, Image.Type.Sliced);
+            dot.raycastTarget = false;
+            Place(dot.gameObject, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(14f, 1f), new Vector2(8f, 8f));
+
+            Text text = XingShuUIFactory.CreateText(tab, "Text", label, 15,
+                selected ? XingShuComicSkin.TabSelectedText : XingShuComicSkin.TextPrimary,
+                TextAnchor.MiddleLeft, FontStyle.Bold);
+            text.rectTransform.anchorMin = Vector2.zero; text.rectTransform.anchorMax = Vector2.one;
+            text.rectTransform.offsetMin = new Vector2(30f, 2f); text.rectTransform.offsetMax = new Vector2(-12f, 0f);
+            text.raycastTarget = false;
+
+            Button button = tab.AddComponent<Button>();
+            button.targetGraphic = image;
+            button.transition = Selectable.Transition.SpriteSwap;
+            button.spriteState = new SpriteState
+            {
+                highlightedSprite = selected ? XingShuComicSkin.TabSelectedSprite : XingShuComicSkin.TabHoverSprite,
+                pressedSprite = XingShuComicSkin.TabSelectedSprite,
+            };
+            button.onClick.AddListener(delegate { SelectTab(tabId); });
+
+            _tabEntries.Add(new TabNavEntry
+            {
+                TabId = tabId,
+                Button = button,
+                Bg = image,
+                Dot = dot,
+                Label = text,
+                IsPill = false,
+            });
         }
 
         public static float ComputeCanvasSupersample(int screenHeight)
@@ -1159,47 +1878,15 @@ namespace XingShuRuntime.UI
                 _logicalRootRt.localScale = Vector3.one / ss;
             }
 
-            if (_activeBuiltStyle == 1)
-            {
-                float safeL = Mathf.Max(0f, XingShuMobileUIHelper.SafeScreenRect.x / canvasScale);
-                float baseGW = Mathf.Min(1480f, Mathf.Max(920f, screenW - safeL - 88f));
-                float baseGH = Mathf.Min(920f, Mathf.Max(640f, screenH - 72f));
-                _mainFrameRt.sizeDelta = new Vector2(baseGW, baseGH);
-                _mainFrameRt.localScale = Vector3.one * panelScale;
-                if (panelScale >= 0.99f)
-                {
-                    _mainFrameRt.anchoredPosition = Vector2.zero;
-                }
-                else if (_dragHandle != null)
-                {
-                    _dragHandle.ClampPosition();
-                }
-                return;
-            }
-
-            float safeLeft = Mathf.Max(0f, XingShuMobileUIHelper.SafeScreenRect.x / canvasScale);
-            float railOffset = safeLeft > 90f ? safeLeft * 0.45f : 0f;
-            if (_leftRailRt != null)
-            {
-                _leftRailRt.anchoredPosition = new Vector2(railOffset, 0f);
-            }
-
-            float leftBound = railOffset + (screenW >= 2100f ? 380f : 326f);
-            float rightClear = screenW >= 2100f ? 220f : 112f;
-            float rightBound = Mathf.Max(leftBound + 880f, screenW - rightClear);
-            float availW = Mathf.Max(880f, rightBound - leftBound);
-            float availH = Mathf.Max(640f, screenH - 72f);
-
-            float maxPanelW = screenW >= 2100f ? 1540f : 1460f;
-            float baseW = Mathf.Min(maxPanelW, availW);
-            float baseH = Mathf.Min(960f, availH);
-
+            // All 3 unified skins (0 = Polished Vanilla, 1 = Glass, 2 = Comic Sticker) share centered safe-area framing.
+            float safeL = Mathf.Max(0f, XingShuMobileUIHelper.SafeScreenRect.x / canvasScale);
+            float baseW = Mathf.Min(1480f, Mathf.Max(920f, screenW - safeL - 88f));
+            float baseH = Mathf.Min(920f, Mathf.Max(640f, screenH - 72f));
             _mainFrameRt.sizeDelta = new Vector2(baseW, baseH);
             _mainFrameRt.localScale = Vector3.one * panelScale;
             if (panelScale >= 0.99f)
             {
-                float centerX = (leftBound + rightBound) * 0.5f - screenW * 0.5f;
-                _mainFrameRt.anchoredPosition = new Vector2(centerX, 0f);
+                _mainFrameRt.anchoredPosition = Vector2.zero;
             }
             else if (_dragHandle != null)
             {
@@ -1244,215 +1931,6 @@ namespace XingShuRuntime.UI
             if (Instance == null || !XingShuMobileUIHelper.IsMobile) return;
             Instance.FitPanelToScreen();
             Instance._dragHandle?.ClampPosition();
-        }
-
-        private void BuildTitleBar(GameObject parent, GameObject leftRailParent)
-        {
-            // 左上角分层立体蓝色「返回」键（贴靠 LeftRailGroup 顶部，与游戏 Common 包 1:1 对齐）
-            GameObject backWrap = XingShuUIFactory.CreateUIObject("ReturnWrap", leftRailParent);
-            _returnWrapRt = Place(backWrap, Vector2.up, Vector2.up, Vector2.up, new Vector2(56f, -24f), new Vector2(196f, 70f));
-            Image returnShadow = XingShuUIFactory.CreateImage(backWrap, "ReturnBgShadow", XingShuUIAssetService.GetRoundedFallbackSprite(14), new Color(0.14f, 0.25f, 0.62f, 0.85f));
-            Place(returnShadow.gameObject, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), new Vector2(-4f, -4f), new Vector2(-6f, -6f));
-            returnShadow.raycastTarget = false;
-            XingShuNativeGameUI.Bind(returnShadow, XingShuNativeSprite.ReturnBg, Image.Type.Sliced, false, Color.white);
-
-            Button back = XingShuUIFactory.CreateButton(backWrap, "ReturnToGame", "‹  返回", XingShuUIAssetService.GetRoundedFallbackSprite(14),
-                new Color(0.24f, 0.42f, 0.92f, 1f), Color.white, Close, 26);
-            Place(back.gameObject, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), new Vector2(4f, 4f), new Vector2(-10f, -10f));
-            XingShuNativeGameUI.Bind(back.GetComponent<Image>(), XingShuNativeSprite.ReturnBtn, Image.Type.Sliced, false, Color.white);
-            XingShuUIFactory.AddOutline(back.GetComponentInChildren<Text>().gameObject, new Color(0.10f, 0.14f, 0.34f, 1f), new Vector2(2f, -2f));
-
-            GameObject titleBar = XingShuUIFactory.CreateUIObject("TitleBar", parent);
-            Place(titleBar, Vector2.up, Vector2.one, Vector2.up, new Vector2(28f, -14f), new Vector2(-56f, 62f));
-            Image hitArea = titleBar.AddComponent<Image>();
-            hitArea.sprite = XingShuUIAssetService.WhiteSprite;
-            // A zero-alpha Graphic is culled by Unity and cannot receive the drag gesture.
-            hitArea.color = new Color(0f, 0f, 0f, 0.01f);
-            hitArea.raycastTarget = true;
-            _dragHandle = titleBar.AddComponent<XingShuUIDragHandle>();
-            _dragHandle.targetRect = _mainFrameRt;
-            _dragHandle.parentRect = _logicalRootRt ?? (_canvas.transform as RectTransform);
-
-            Image chip = XingShuUIFactory.CreateNativeTitleTag(titleBar, "PageTitleChip", TAB_NAMES[0], out _pageTitle, 25);
-            Place(chip.gameObject, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(0f, 0f), new Vector2(256f, -6f));
-
-            Text brand = XingShuUIFactory.CreateText(titleBar, "Brand", "星枢 · 原版 UI 皮肤", 18, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
-            Place(brand.gameObject, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(276f, 0f), new Vector2(240f, 0f));
-            brand.raycastTarget = false;
-            XingShuUIFactory.AddOutline(brand.gameObject, new Color(0.08f, 0.08f, 0.12f, 0.9f), new Vector2(1.4f, -1.4f));
-
-            Text hotkey = _hotkeyHint = XingShuUIFactory.CreateText(titleBar, "Hotkey", XingShuMobileUIHelper.IsMobile ? "缩小窗口后可拖动顶部" : XingShuHotkeys.Display(XingShuShortcut.Center) + " 打开 / 收起", 14, new Color(0.86f, 0.85f, 0.92f), TextAnchor.MiddleRight);
-            Place(hotkey.gameObject, Vector2.right, Vector2.one, new Vector2(1f, 0.5f), new Vector2(-264f, 0f), new Vector2(200f, 0f));
-            hotkey.raycastTarget = false;
-
-            Button styleSwitchBtn = XingShuUIFactory.CreateButton(titleBar, "StyleSwitchBtn", "毛玻璃 UI",
-                XingShuUIAssetService.GetSprite("button_secondary.png"), new Color(0.88f, 0.94f, 1f, 0.95f), XingShuUITheme.PrimaryText,
-                () => SetCenterStyle(1), 13);
-            RectTransform styleBtnRt = Place(styleSwitchBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-146f, 0f), new Vector2(106f, 34f));
-
-            Button sizeCycleBtn = XingShuUIFactory.CreateButton(titleBar, "SizeCycleBtn", PanelScale >= 0.985f ? "标准" : $"{Mathf.RoundToInt(PanelScale * 100f)}%",
-                XingShuUIAssetService.GetSprite("button_secondary.png"), new Color(0.95f, 0.96f, 0.99f, 0.92f), XingShuUITheme.PrimaryText, CyclePanelSize, 14);
-            _sizeCycleLabel = sizeCycleBtn.GetComponentInChildren<Text>();
-            RectTransform sizeBtnRt = Place(sizeCycleBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-60f, 0f), new Vector2(76f, 34f));
-
-            Button close = XingShuUIFactory.CreateButton(titleBar, "Close", "×", XingShuUIAssetService.GetSprite("close_normal.png"), Color.white, Color.white, Close, 28);
-            RectTransform closeRt = Place(close.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), Vector2.zero, new Vector2(48f, 48f));
-            _dragHandle.SetExcludedRects(closeRt, sizeBtnRt, styleBtnRt);
-            _dragHandle.BindEvents();
-
-            // 底部左侧外置原生 UID 胶囊（与深色主框下方外缘对齐：左白底粉字「星枢」，右粉底白字「v0.1.7」）
-            GameObject uidGo = XingShuUIFactory.CreateUIObject("UidPill", parent);
-            Place(uidGo, Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(24f, 8f), new Vector2(252f, 52f));
-            Image uidBg = uidGo.AddComponent<Image>();
-            uidBg.sprite = XingShuUIAssetService.GetSprite("hotkey_badge.png");
-            uidBg.type = Image.Type.Sliced;
-            uidBg.color = XingShuUIAssetService.IsFallbackSprite(uidBg.sprite) ? new Color(0.11f, 0.12f, 0.16f, 0.92f) : Color.white;
-            uidBg.raycastTarget = false;
-            XingShuNativeGameUI.Bind(uidBg, XingShuNativeSprite.UidPill, Image.Type.Sliced, false, Color.white);
-
-            Text uidPrefix = XingShuUIFactory.CreateText(uidGo, "UidPrefix", "星枢", 18, XingShuUITheme.Pink, TextAnchor.MiddleCenter, FontStyle.Bold);
-            RectTransform upRt = uidPrefix.rectTransform;
-            upRt.anchorMin = new Vector2(0f, 0f);
-            upRt.anchorMax = new Vector2(0.32f, 1f);
-            upRt.offsetMin = new Vector2(4f, 0f);
-            upRt.offsetMax = Vector2.zero;
-            uidPrefix.raycastTarget = false;
-
-            string shortVer = XingShu.Runtime.XingShuRuntimeHost.RuntimeVersion;
-            int rIdx = shortVer.LastIndexOf("-r", StringComparison.OrdinalIgnoreCase);
-            if (rIdx >= 0 && rIdx + 1 < shortVer.Length) shortVer = shortVer.Substring(rIdx + 1);
-            else
-            {
-                int pIdx = shortVer.LastIndexOf("preview", StringComparison.OrdinalIgnoreCase);
-                if (pIdx >= 0) shortVer = "p" + shortVer.Substring(pIdx + 7);
-            }
-            Text uidVer = XingShuUIFactory.CreateText(uidGo, "UidVersion", shortVer, 18, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-            RectTransform uvRt = uidVer.rectTransform;
-            uvRt.anchorMin = new Vector2(0.33f, 0f);
-            uvRt.anchorMax = new Vector2(0.95f, 1f);
-            uvRt.offsetMin = Vector2.zero;
-            uvRt.offsetMax = Vector2.zero;
-            uidVer.raycastTarget = false;
-
-            Text footer = XingShuUIFactory.CreateText(parent, "ProjectSource", $"{XingShu.Runtime.XingShuRuntimeHost.RuntimeVersion} · github.com/Breezecaresses/AstralParty-XingShu", 13, new Color(0.90f, 0.91f, 0.96f), TextAnchor.MiddleCenter);
-            Place(footer.gameObject, Vector2.zero, Vector2.right, Vector2.zero, new Vector2(290f, 18f), new Vector2(-548f, 28f));
-            footer.raycastTarget = false;
-            XingShuUIFactory.AddOutline(footer.gameObject, new Color(0.06f, 0.06f, 0.12f, 0.9f), new Vector2(1.2f, -1.2f));
-
-            // 底栏右侧外置原生「收起悬浮球」粉红大按钮
-            Button hidePanelBtn = XingShuUIFactory.CreateButton(parent, "CollapsePanelBtn", "收起悬浮球", XingShuUIAssetService.GetSprite("button_primary.png"),
-                Color.white, Color.white, Close, 18);
-            Place(hidePanelBtn.gameObject, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-24f, 8f), new Vector2(216f, 52f));
-            XingShuNativeGameUI.Bind(hidePanelBtn.GetComponent<Image>(), XingShuNativeSprite.BtnLarge, Image.Type.Sliced, false, Color.white);
-            Text hideTxt = hidePanelBtn.GetComponentInChildren<Text>();
-            if (hideTxt != null) XingShuUIFactory.AddOutline(hideTxt.gameObject, new Color(0.32f, 0.04f, 0.16f, 1f), new Vector2(1.5f, -1.5f));
-        }
-
-        private void BuildSidebar(GameObject parent)
-        {
-            Image rail = XingShuUIFactory.CreateImage(parent, "NavigationRail", XingShuUIAssetService.GetSprite("card_base.png"), new Color(0.98f, 0.98f, 0.99f, 0.96f), Image.Type.Sliced);
-            Place(rail.gameObject, Vector2.zero, Vector2.up, Vector2.zero, new Vector2(0f, 72f), new Vector2(270f, -196f));
-            rail.raycastTarget = false;
-            XingShuNativeGameUI.Bind(rail, XingShuNativeSprite.TabBg, Image.Type.Sliced, false, Color.white);
-
-            Image line = XingShuUIFactory.CreateImage(rail.gameObject, "YellowRail", null, new Color(0.96f, 0.91f, 0.24f, 0.65f));
-            RectTransform lineRt = line.rectTransform;
-            lineRt.anchorMin = new Vector2(0.72f, 0f); lineRt.anchorMax = new Vector2(0.72f, 1f);
-            lineRt.offsetMin = new Vector2(-16f, 0f); lineRt.offsetMax = new Vector2(16f, 0f);
-            line.raycastTarget = false;
-
-            GameObject sidebarWrap = XingShuUIFactory.CreateUIObject("Sidebar", parent);
-            Place(sidebarWrap, Vector2.zero, Vector2.up, Vector2.zero, new Vector2(18f, 82f), new Vector2(280f, -216f));
-            ScrollRect sideScroll = XingShuUIFactory.CreateVerticalScrollView(sidebarWrap, "SidebarScroll", out GameObject sidebar);
-            sideScroll.scrollSensitivity = 36f;
-            Transform sbBar = sideScroll.transform.Find("VerticalScrollbar");
-            if (sbBar != null) sbBar.gameObject.SetActive(false);
-            VerticalLayoutGroup layout = sidebar.GetComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(4, 6, 8, 8);
-            layout.spacing = 6f; layout.childAlignment = TextAnchor.UpperCenter;
-            layout.childControlWidth = true; layout.childControlHeight = true;
-            layout.childForceExpandWidth = true; layout.childForceExpandHeight = false;
-
-            Sprite normal = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.TabPink) ?? XingShuUIAssetService.GetSprite("sidebar_tab_normal.png");
-            Sprite selected = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.TabGold) ?? XingShuUIAssetService.GetSprite("sidebar_tab_selected.png");
-            Sprite hover = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.TabSelected) ?? XingShuUIAssetService.GetSprite("sidebar_tab_hover.png");
-            Sprite dotFb = XingShuUIAssetService.GetRoundedFallbackSprite(8);
-
-            _tabEntries.Clear();
-            _externalPagesByTabId.Clear();
-
-            for (int k = 0; k < DISPLAY_TAB_ORDER.Length; k++)
-            {
-                int tabId = DISPLAY_TAB_ORDER[k];
-                if (!TabAvailable(tabId)) continue;
-
-                if (tabId == 8)
-                {
-                    AddNativeSidebarSeparator(sidebar);
-                }
-                AddNativeSidebarTab(sidebar, tabId, TAB_NAMES[tabId], normal, selected, hover, dotFb);
-            }
-
-            // Core Engine Plugin Manager (Tab 23) + External Plugins — available in Native skin too!
-            AddNativeSidebarSeparator(sidebar);
-            AddNativeSidebarTab(sidebar, 23, "插件与引擎", normal, selected, hover, dotFb);
-            IXingShuExternalPage[] nativeExtPages = XingShuCenterPluginHost.GetPagesSnapshot();
-            for (int i = 0; i < nativeExtPages.Length; i++)
-            {
-                IXingShuExternalPage ext = nativeExtPages[i];
-                if (ext == null || !ext.IsAvailable()) continue;
-                int extId = 1000 + i;
-                _externalPagesByTabId[extId] = ext;
-                AddNativeSidebarTab(sidebar, extId, ext.Title, normal, selected, hover, dotFb);
-            }
-        }
-
-        private static void AddNativeSidebarSeparator(GameObject sidebar)
-        {
-            GameObject sep = XingShuUIFactory.CreateUIObject("SidebarGroupSpacer", sidebar);
-            LayoutElement sepLe = sep.AddComponent<LayoutElement>();
-            sepLe.minHeight = 6f; sepLe.preferredHeight = 6f; sepLe.flexibleHeight = 0f;
-            Image sepLine = sep.AddComponent<Image>();
-            sepLine.color = new Color(1f, 0.75f, 0f, 0.45f);
-            sepLine.raycastTarget = false;
-        }
-
-        private void AddNativeSidebarTab(GameObject sidebar, int tabId, string labelText, Sprite normal, Sprite selected, Sprite hover, Sprite dotFb)
-        {
-            GameObject tab = XingShuUIFactory.CreateUIObject("Tab_" + tabId, sidebar);
-            LayoutElement le = tab.AddComponent<LayoutElement>();
-            le.minHeight = 44f; le.preferredHeight = 44f; le.flexibleHeight = 0f;
-            Image image = tab.AddComponent<Image>();
-            image.sprite = tabId == _currentTabIndex ? selected : normal; image.type = Image.Type.Sliced; image.color = Color.white;
-
-            Image dotImg = XingShuUIFactory.CreateImage(tab, "Dot", XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.TabDot) ?? dotFb, Color.white, Image.Type.Simple);
-            dotImg.preserveAspect = true;
-            dotImg.raycastTarget = false;
-            XingShuNativeGameUI.Bind(dotImg, XingShuNativeSprite.TabDot, Image.Type.Simple, true, Color.white);
-            Place(dotImg.gameObject, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(18f, 0f), new Vector2(14f, 14f));
-
-            Text text = XingShuUIFactory.CreateText(tab, "Text", labelText, 18, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
-            text.rectTransform.anchorMin = Vector2.zero; text.rectTransform.anchorMax = Vector2.one;
-            text.rectTransform.offsetMin = new Vector2(44f, 0f); text.rectTransform.offsetMax = new Vector2(-8f, 0f);
-            text.raycastTarget = false;
-            XingShuUIFactory.AddOutline(text.gameObject, new Color(0.10f, 0.08f, 0.13f, 1f), new Vector2(1.8f, -1.8f));
-            Button button = tab.AddComponent<Button>(); button.targetGraphic = image;
-            button.transition = Selectable.Transition.SpriteSwap;
-            button.spriteState = new SpriteState { highlightedSprite = hover, pressedSprite = selected };
-            button.onClick.AddListener(delegate { SelectTab(tabId); });
-            _tabEntries.Add(new TabNavEntry
-            {
-                TabId = tabId,
-                Button = button,
-                Bg = image,
-                Label = text,
-                IsPill = false,
-            });
-        }
-
-        private void BuildVerticalDivider(GameObject parent)
-        {
-            // The detached navigation rail replaces the old glass divider.
         }
 
         private void BuildContentArea(GameObject parent)
@@ -1547,8 +2025,8 @@ namespace XingShuRuntime.UI
             _hotkeySettingsView = new XingShuHotkeySettingsView(_contentArea.transform);
             RegisterTabView(9, _hotkeySettingsView.Root, () => _hotkeySettingsView?.UpdateSync());
 
-            // Core Engine Plugin Manager (Tab 23) + ALL external plugin pages work in BOTH skins!
-            _pluginHubView = new XingShuPluginHubView(_contentArea.transform, () => SetCenterStyle(_activeBuiltStyle == 1 ? 0 : 1));
+            // Core Engine Plugin Manager (Tab 23) + ALL external plugin pages work in ALL 3 skins!
+            _pluginHubView = new XingShuPluginHubView(_contentArea.transform, CycleCenterStyle);
             RegisterTabView(23, _pluginHubView.Root, () => _pluginHubView?.UpdateSync());
 
             foreach (var kv in _externalPagesByTabId)
@@ -1687,10 +2165,17 @@ namespace XingShuRuntime.UI
             if (index != 9) XingShuHotkeys.CancelCapture();
             _currentTabIndex = index;
             if (_pageTitle != null) _pageTitle.text = ResolveTabTitle(index);
-            bool glass = _activeBuiltStyle == 1;
-            Sprite normalTabSprite = glass ? XingShuGlassSkin.TabNormalSprite : (XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.TabPink) ?? XingShuUIAssetService.GetSprite("sidebar_tab_normal.png"));
-            Sprite selectedTabSprite = glass ? XingShuGlassSkin.TabSelectedSprite : (XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.TabGold) ?? XingShuUIAssetService.GetSprite("sidebar_tab_selected.png"));
-            Sprite hoverTabSprite = glass ? XingShuGlassSkin.TabHoverSprite : (XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.TabSelected) ?? XingShuUIAssetService.GetSprite("sidebar_tab_hover.png"));
+
+            int style = _activeBuiltStyle;
+            Sprite normalTabSprite = style == 1
+                ? XingShuGlassSkin.TabNormalSprite
+                : (style == 2 ? XingShuComicSkin.TabNormalSprite : XingShuVanillaSkin.TabNormalSprite);
+            Sprite selectedTabSprite = style == 1
+                ? XingShuGlassSkin.TabSelectedSprite
+                : (style == 2 ? XingShuComicSkin.TabSelectedSprite : XingShuVanillaSkin.TabSelectedSprite);
+            Sprite hoverTabSprite = style == 1
+                ? XingShuGlassSkin.TabHoverSprite
+                : (style == 2 ? XingShuComicSkin.TabHoverSprite : XingShuVanillaSkin.TabHoverSprite);
             Sprite pillNormal = XingShuUIAssetService.GetSprite("button_secondary.png");
             Sprite pillSelected = XingShuUIAssetService.GetSprite("button_selected.png");
 
@@ -1718,9 +2203,20 @@ namespace XingShuRuntime.UI
                 if (entry.Bg != null)
                 {
                     entry.Bg.sprite = isSelected ? selectedTabSprite : normalTabSprite;
-                    entry.Bg.color = glass
-                        ? Color.white
-                        : (XingShuUIAssetService.IsFallbackSprite(entry.Bg.sprite) ? (isSelected ? XingShuUITheme.Yellow : XingShuUITheme.Pink) : Color.white);
+                    entry.Bg.color = Color.white;
+                    if (style == 2)
+                    {
+                        entry.Bg.transform.localRotation = isSelected ? Quaternion.Euler(0f, 0f, 1.1f) : Quaternion.identity;
+                    }
+                }
+                if (entry.Dot != null)
+                {
+                    Color dotCol = style == 1
+                        ? (isSelected ? XingShuGlassSkin.AccentMint : XingShuGlassSkin.AccentBlue)
+                        : (style == 2
+                            ? (isSelected ? XingShuComicSkin.TabSelectedText : XingShuComicSkin.ButtonAccentFill)
+                            : (isSelected ? XingShuVanillaSkin.TextOnGold : XingShuVanillaSkin.RosePink));
+                    entry.Dot.sprite = XingShuGlassSkin.GetRoundedPanelSprite(6, dotCol, Color.clear, 1f);
                 }
                 if (entry.Button != null)
                 {
@@ -1731,17 +2227,24 @@ namespace XingShuRuntime.UI
                 }
                 if (entry.Label != null)
                 {
-                    if (glass)
+                    if (style == 1)
                     {
                         entry.Label.color = isSelected ? XingShuGlassSkin.TextPrimary : XingShuGlassSkin.TextSecondary;
                         entry.Label.fontSize = XingShuMobileUIHelper.IsMobile ? 20 : 16;
                         entry.Label.font = XingShuUITheme.GetFontForText(entry.Label.text);
                         entry.Label.fontStyle = isSelected ? FontStyle.Bold : FontStyle.Normal;
                     }
+                    else if (style == 2)
+                    {
+                        entry.Label.color = isSelected ? XingShuComicSkin.TabSelectedText : XingShuComicSkin.TextPrimary;
+                        entry.Label.fontSize = XingShuMobileUIHelper.IsMobile ? 19 : 15;
+                        entry.Label.font = XingShuUITheme.GetFontForText(entry.Label.text);
+                        entry.Label.fontStyle = FontStyle.Bold;
+                    }
                     else
                     {
-                        entry.Label.color = Color.white;
-                        entry.Label.fontSize = XingShuMobileUIHelper.IsMobile ? 20 : 18;
+                        entry.Label.color = isSelected ? XingShuVanillaSkin.TextOnGold : XingShuVanillaSkin.TextOnDark;
+                        entry.Label.fontSize = XingShuMobileUIHelper.IsMobile ? 19 : 15;
                         entry.Label.fontStyle = FontStyle.Bold;
                     }
                 }
@@ -1758,7 +2261,7 @@ namespace XingShuRuntime.UI
             if (_tabViews.TryGetValue(index, out var currentView))
             {
                 if (currentView.Sync != null) currentView.Sync();
-                if (glass && currentView.Root != null) XingShuGlassSkin.RestylePageForGlass(currentView.Root);
+                if (currentView.Root != null) XingShuGlassSkin.RestyleActivePage(currentView.Root);
             }
 
             if (_comingSoonView != null)
@@ -1884,8 +2387,8 @@ namespace XingShuRuntime.UI
                 AddGlassSidebarTab(sidebar, extId, ext.Title, _currentTabIndex == extId);
             }
 
-            Button bottomBackBtn = XingShuUIFactory.CreateButton(leftCol, "ReturnOriginalQuick", "原版 UI 皮肤",
-                XingShuGlassSkin.ButtonSprite, Color.white, XingShuGlassSkin.TextSecondary, () => SetCenterStyle(0), 12);
+            Button bottomBackBtn = XingShuUIFactory.CreateButton(leftCol, "ReturnOriginalQuick", NextStyleLabel(1),
+                XingShuGlassSkin.ButtonSprite, Color.white, XingShuGlassSkin.TextSecondary, CycleCenterStyle, 12);
             _glassBottomBackImg = bottomBackBtn.GetComponent<Image>();
             Place(bottomBackBtn.gameObject, Vector2.zero, Vector2.right, Vector2.zero, new Vector2(12f, 12f), new Vector2(-24f, 36f));
 
@@ -1919,8 +2422,8 @@ namespace XingShuRuntime.UI
             Place(hotkey.gameObject, Vector2.right, Vector2.one, new Vector2(1f, 0.5f), new Vector2(-268f, 0f), new Vector2(180f, 28f));
             hotkey.raycastTarget = false;
 
-            Button origBtn = XingShuUIFactory.CreateButton(titleBar, "SwitchOrigBtn", "原版 UI 皮肤",
-                XingShuGlassSkin.ButtonSprite, Color.white, XingShuGlassSkin.TextPrimary, () => SetCenterStyle(0), 12);
+            Button origBtn = XingShuUIFactory.CreateButton(titleBar, "SwitchOrigBtn", NextStyleLabel(1),
+                XingShuGlassSkin.ButtonSprite, Color.white, XingShuGlassSkin.TextPrimary, CycleCenterStyle, 12);
             _glassOrigBtnImg = origBtn.GetComponent<Image>();
             RectTransform origRt = Place(origBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-132f, 0f), new Vector2(108f, 32f));
 
@@ -1999,6 +2502,7 @@ namespace XingShuRuntime.UI
                 TabId = tabId,
                 Button = button,
                 Bg = image,
+                Dot = dot,
                 Label = text,
                 IsPill = false,
             });

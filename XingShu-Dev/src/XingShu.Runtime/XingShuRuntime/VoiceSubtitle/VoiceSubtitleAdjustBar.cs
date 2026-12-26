@@ -203,10 +203,7 @@ namespace XingShuRuntime.VoiceSubtitle
                 SetBilingual);
             XingShuViewCardHelper.PlaceTopLeft(_bilingualToggle.GetComponent<RectTransform>(), new Vector2(22f, -162f), new Vector2(260f, 32f));
 
-            if (XingShuGlassSkin.IsActive)
-            {
-                XingShuGlassSkin.RestylePageForGlass(_canvas);
-            }
+            XingShuGlassSkin.RestyleActivePage(_canvas);
 
             _seenChanges = -1;
             SyncControls();

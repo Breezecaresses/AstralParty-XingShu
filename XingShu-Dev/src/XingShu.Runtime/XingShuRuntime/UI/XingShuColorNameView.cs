@@ -788,10 +788,9 @@ namespace XingShuRuntime.UI
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(_contentRt);
             }
-            if (XingShuGlassSkin.IsActive)
-            {
-                XingShuGlassSkin.InvalidateRestyleCache(_root);
-            }
+            XingShuGlassSkin.InvalidateRestyleCache(_root);
+            XingShuVanillaSkin.InvalidateRestyleCache(_root);
+            XingShuComicSkin.InvalidateRestyleCache(_root);
         }
 
         private void UpdateDesktopGridCellSizes()

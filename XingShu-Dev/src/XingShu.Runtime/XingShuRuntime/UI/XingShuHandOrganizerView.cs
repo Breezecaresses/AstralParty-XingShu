@@ -348,35 +348,7 @@ namespace XingShuRuntime.UI
         internal static void StylePresetButton(Button btn, bool selected)
         {
             if (btn == null) return;
-            Image img = btn.GetComponent<Image>();
-            Text lbl = btn.GetComponentInChildren<Text>();
-            bool glass = XingShuUICenter.IsGlassActive;
-            if (img != null)
-            {
-                if (glass)
-                {
-                    img.sprite = selected ? XingShuGlassSkin.ButtonAccentSprite : XingShuGlassSkin.ButtonSprite;
-                    img.color = Color.white;
-                }
-                else
-                {
-                    // The selected button of the game is a small pill. Drawn this large it loses its shape.
-                    // Asked for with a border, even the usual one, GetSprite gives out our own picture instead.
-                    Sprite sp = selected
-                        ? XingShuUIAssetService.GetSprite("button_selected.png", new Vector4(16f, 16f, 16f, 16f))
-                        : XingShuUIAssetService.GetSprite("button_secondary.png");
-                    img.sprite = sp;
-                    img.color = XingShuUIAssetService.IsFallbackSprite(sp)
-                        ? (selected ? XingShuUITheme.PresetSelectedLime : XingShuUITheme.Card)
-                        : Color.white;
-                }
-            }
-            if (lbl != null)
-            {
-                lbl.color = selected
-                    ? (glass ? Color.white : XingShuUITheme.PrimaryText)
-                    : (glass ? XingShuGlassSkin.TextSecondary : XingShuUITheme.SecondaryText);
-            }
+            XingShuGlassSkin.ApplySelectableButton(btn, selected);
         }
     }
 }

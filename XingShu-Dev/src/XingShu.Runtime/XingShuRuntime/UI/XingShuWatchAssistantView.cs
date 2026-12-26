@@ -286,7 +286,8 @@ namespace XingShuRuntime.UI
                 return;
             }
 
-            bool glass = XingShuGlassSkin.IsActive;
+            bool darkSurface = XingShuGlassSkin.IsDarkSurfaceActive;
+            int uiStyle = XingShuUICenter.CenterStyle;
             for (int i = 0; i < maxRows; i++)
             {
                 FriendWatchEntrySnapshot entry = entries[i];
@@ -295,27 +296,26 @@ namespace XingShuRuntime.UI
                 var le = row.AddComponent<LayoutElement>();
                 le.preferredHeight = 52f;
                 var bg = row.AddComponent<Image>();
-                if (glass)
+                bg.type = Image.Type.Sliced;
+                bg.color = Color.white;
+                if (uiStyle == 1)
                 {
                     bg.sprite = canWatch ? XingShuGlassSkin.CardAccentSprite : XingShuGlassSkin.CardSprite;
-                    bg.type = Image.Type.Sliced;
-                    bg.color = Color.white;
+                }
+                else if (uiStyle == 2)
+                {
+                    bg.sprite = canWatch ? XingShuComicSkin.CardAccentSprite : XingShuComicSkin.CardSprite;
                 }
                 else
                 {
-                    Sprite cardSp = XingShuUIAssetService.GetSprite("card_base.png");
-                    bg.sprite = cardSp ?? XingShuUIAssetService.WhiteSprite;
-                    bg.type = (bg.sprite != null && bg.sprite.border != Vector4.zero) ? Image.Type.Sliced : Image.Type.Simple;
-                    bg.color = canWatch
-                        ? new Color(0.89f, 0.97f, 0.95f, 1f)
-                        : (XingShuUIAssetService.IsFallbackSprite(cardSp) ? new Color(0.95f, 0.96f, 0.98f, 1f) : Color.white);
+                    bg.sprite = canWatch ? XingShuVanillaSkin.CardAccentSprite : XingShuVanillaSkin.CardSprite;
                 }
 
-                Text nameTxt = XingShuUIFactory.CreateText(row, "Name", $"{entry.DisplayName}  (房号 {entry.RoomId})", 13, glass ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+                Text nameTxt = XingShuUIFactory.CreateText(row, "Name", $"{entry.DisplayName}  (房号 {entry.RoomId})", 13, darkSurface ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
                 XingShuViewCardHelper.PlaceTopLeft(nameTxt.rectTransform, new Vector2(12f, -4f), new Vector2(320f, 22f));
 
                 string sub = WatchAssistantPolicy.FormatPhaseSummary(entry.Probe, entry.MapName, entry.WatchLimit);
-                Text subTxt = XingShuUIFactory.CreateText(row, "Sub", sub, 11, glass ? XingShuGlassSkin.TextSecondary : XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+                Text subTxt = XingShuUIFactory.CreateText(row, "Sub", sub, 11, darkSurface ? XingShuGlassSkin.TextSecondary : XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
                 XingShuViewCardHelper.PlaceTopLeft(subTxt.rectTransform, new Vector2(12f, -26f), new Vector2(340f, 20f));
 
                 long capturedPid = entry.PlayerId;
@@ -342,10 +342,7 @@ namespace XingShuRuntime.UI
                 XingShuViewCardHelper.PlaceTopRight(watchBtn.GetComponent<RectTransform>(), new Vector2(-10f, -11f), new Vector2(88f, 30f));
             }
 
-            if (glass)
-            {
-                XingShuGlassSkin.RestylePageForGlass(_root);
-            }
+            XingShuGlassSkin.RestyleActivePage(_root);
         }
     }
 }

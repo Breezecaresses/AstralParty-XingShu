@@ -132,7 +132,9 @@ namespace XingShuRuntime.Utilities
         {
             if (_canvas == null) return false;
             XingShuGlassSkin.EnsurePaletteInitialized();
+            if (XingShuUICenter.IsComicActive) XingShuComicSkin.EnsurePaletteInitialized();
             bool glass = XingShuGlassSkin.IsActive;
+            bool comic = XingShuUICenter.IsComicActive;
             int rev = XingShuGlassSkin.PaletteRevision;
             if (!force && _skinInitialized && _lastSkinGlass == glass && _lastSkinRevision == rev) return false;
             _skinInitialized = true;
@@ -141,9 +143,9 @@ namespace XingShuRuntime.Utilities
 
             XingShuGlassSkin.ApplyFloatingShell(_panelBg, 0.90f);
             XingShuGlassSkin.ApplyFloatingHeader(_headerBg);
-            if (_headerAccent != null) _headerAccent.color = glass ? XingShuGlassSkin.AccentBlue : XingShuUITheme.Yellow;
-            if (_title != null) _title.color = glass ? XingShuGlassSkin.TextPrimary : Color.white;
-            if (_footer != null) _footer.color = glass ? XingShuGlassSkin.TextMuted : StatsWidgetView.TextSubtleLight;
+            if (_headerAccent != null) _headerAccent.color = glass ? XingShuGlassSkin.AccentBlue : (comic ? XingShuComicSkin.HeaderAccent : XingShuUITheme.Yellow);
+            if (_title != null) _title.color = glass ? XingShuGlassSkin.TextPrimary : (comic ? XingShuComicSkin.HeaderAccent : Color.white);
+            if (_footer != null) _footer.color = glass ? XingShuGlassSkin.TextMuted : (comic ? XingShuComicSkin.TextMuted : StatsWidgetView.TextSubtleLight);
 
             XingShuGlassSkin.ApplyFloatingButton(_collapseButton, XingShuGlassSkin.FloatingButtonRole.Neutral);
             XingShuGlassSkin.ApplyFloatingButton(_settingsButton, XingShuGlassSkin.FloatingButtonRole.Primary);
@@ -154,7 +156,7 @@ namespace XingShuRuntime.Utilities
                     i == _selected ? XingShuGlassSkin.FloatingButtonRole.Selected : XingShuGlassSkin.FloatingButtonRole.Neutral);
             }
 
-            XingShuUITheme.RefreshFonts(_canvas, glassMode: glass);
+            XingShuUITheme.RefreshFonts(_canvas, glassMode: glass || comic);
             return true;
         }
         private void Update()
@@ -284,7 +286,9 @@ namespace XingShuRuntime.Utilities
                 var emptyBg = XingShuDetailLayout.Panel(empty.GetComponent<RectTransform>());
                 XingShuGlassSkin.ApplyFloatingRowCard(emptyBg, 0);
                 var label = XingShuDetailLayout.Text(empty.transform, unknown > 0 ? "另有 " + unknown + " 张\n未同步手牌" : "暂无已同步手牌", 12 * cardScale, 96 * cardScale, 160 * cardScale, 100 * cardScale, Mathf.RoundToInt(14 * cardScale), true);
-                label.color = XingShuGlassSkin.IsActive ? XingShuGlassSkin.TextSecondary : StatsWidgetView.TextSubtleLight;
+                label.color = XingShuGlassSkin.IsActive
+                    ? XingShuGlassSkin.TextSecondary
+                    : (XingShuUICenter.IsComicActive ? XingShuComicSkin.TextSecondary : StatsWidgetView.TextSubtleLight);
                 label.alignment = TextAnchor.MiddleCenter;
             }
             foreach (var card in _cards) card.sizeDelta = new Vector2(_cardWidth, _cardHeight);

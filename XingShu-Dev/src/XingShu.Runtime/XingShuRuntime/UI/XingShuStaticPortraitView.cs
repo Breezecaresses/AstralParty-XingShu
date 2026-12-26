@@ -768,7 +768,7 @@ namespace XingShuRuntime.UI
                         if (_basePathInput != null) _basePathInput.text = _stagedBasePath;
                         if (_modImgInput != null) _modImgInput.text = _stagedModImgPath;
                         if (_modOutInput != null) _modOutInput.text = _stagedModOutPath;
-                        StaticPortraitGUI.Instance.SetStatusMessage(XingShuGlassSkin.IsActive ? "<color=#67E8F9>状态已刷新</color>" : "<color=#0369A1>状态已刷新</color>", 2f);
+                        StaticPortraitGUI.Instance.SetStatusMessage(XingShuGlassSkin.IsDarkSurfaceActive ? "<color=#67E8F9>状态已刷新</color>" : "<color=#0369A1>状态已刷新</color>", 2f);
                     }
                     RefreshDirectoryStatuses();
                 },

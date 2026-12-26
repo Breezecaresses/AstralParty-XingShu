@@ -345,7 +345,7 @@ namespace XingShuRuntime.UI
             string gold = MatchEconomyPreferences.FormatChipRichText(1, _ => "金色飞星", _ => 3, _ => "标记");
             string purple = MatchEconomyPreferences.FormatChipRichText(2, _ => "大背包", _ => 2, _ => "");
             string blue = MatchEconomyPreferences.FormatChipRichText(3, "★", "(已选)", _ => "医疗箱", _ => 1, _ => "治愈");
-            string mutedHex = XingShuGlassSkin.IsActive ? "#9FB2CA" : "#525A69";
+            string mutedHex = XingShuGlassSkin.IsDarkSurfaceActive ? "#9FB2CA" : "#525A69";
             _previewText.text = $"<color={mutedHex}>配色预览：</color>{gold}  ·  {purple}  ·  {blue}";
         }
 

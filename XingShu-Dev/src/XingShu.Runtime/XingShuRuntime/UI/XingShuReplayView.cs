@@ -372,12 +372,12 @@ namespace XingShuRuntime.UI
                     if (string.IsNullOrEmpty(curMsg))
                     {
                         _statusMsgText.text = "等待输入录像代码并开始播放...";
-                        _statusMsgText.color = XingShuGlassSkin.IsActive ? XingShuGlassSkin.TextMuted : XingShuUITheme.MutedText;
+                        _statusMsgText.color = XingShuGlassSkin.IsDarkSurfaceActive ? XingShuGlassSkin.TextMuted : XingShuUITheme.MutedText;
                     }
                     else
                     {
                         _statusMsgText.text = curMsg;
-                        _statusMsgText.color = XingShuGlassSkin.IsActive ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText;
+                        _statusMsgText.color = XingShuGlassSkin.IsDarkSurfaceActive ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText;
                     }
                 }
             }

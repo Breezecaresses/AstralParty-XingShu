@@ -53,7 +53,7 @@ namespace XingShuRuntime.UI
             txt.fontStyle = style;
             txt.horizontalOverflow = horizontalWrap;
             txt.verticalOverflow = verticalWrap;
-            if (XingShuGlassSkin.IsActive || fontSize <= 14)
+            if (XingShuGlassSkin.IsActive || XingShuUICenter.IsComicActive || fontSize <= 14)
             {
                 XingShuUITheme.ApplyCrispFont(txt, true);
             }
@@ -80,15 +80,36 @@ namespace XingShuRuntime.UI
 
         internal static Button CreateButton(GameObject parent, string name, string label, Sprite bgSprite, Color bgColor, Color textColor, Action onClick, int fontSize = 14)
         {
-            bool glassActive = XingShuGlassSkin.IsActive;
+            int style = XingShuUICenter.CenterStyle;
+            bool glassActive = style == 1;
+            bool comicActive = style == 2;
             bool isPrimaryOrSelected = bgSprite != null && !string.IsNullOrEmpty(bgSprite.name)
                 && (bgSprite.name.Contains("button_primary") || bgSprite.name.Contains("button_selected"));
+            bool isLogicalButtonSprite = bgSprite == null
+                || XingShuUIAssetService.IsFallbackSprite(bgSprite)
+                || (!string.IsNullOrEmpty(bgSprite.name)
+                    && (bgSprite.name.Contains("button_")
+                        || bgSprite.name.Contains("BtnSmall")
+                        || bgSprite.name.Contains("BtnLarge")));
 
             GameObject go = CreateUIObject(name, parent);
             Image img = go.AddComponent<Image>();
-            if (glassActive && (bgSprite == null || bgSprite.name.Contains("button_")))
+            if (glassActive && isLogicalButtonSprite)
             {
                 img.sprite = isPrimaryOrSelected ? XingShuGlassSkin.ButtonAccentSprite : XingShuGlassSkin.ButtonSprite;
+                img.type = Image.Type.Sliced;
+                img.color = Color.white;
+            }
+            else if (comicActive && isLogicalButtonSprite)
+            {
+                XingShuComicSkin.EnsurePaletteInitialized();
+                img.sprite = isPrimaryOrSelected ? XingShuComicSkin.ButtonAccentSprite : XingShuComicSkin.ButtonSprite;
+                img.type = Image.Type.Sliced;
+                img.color = Color.white;
+            }
+            else if (style == 0 && isLogicalButtonSprite)
+            {
+                img.sprite = isPrimaryOrSelected ? XingShuVanillaSkin.ButtonAccentSprite : XingShuVanillaSkin.ButtonSprite;
                 img.type = Image.Type.Sliced;
                 img.color = Color.white;
             }
@@ -97,17 +118,6 @@ namespace XingShuRuntime.UI
                 img.sprite = bgSprite ?? XingShuUIAssetService.WhiteSprite;
                 img.color = bgColor;
                 img.type = (bgSprite != null && bgSprite.border != Vector4.zero) ? Image.Type.Sliced : Image.Type.Simple;
-                if (bgSprite != null && !string.IsNullOrEmpty(bgSprite.name))
-                {
-                    if (bgSprite.name.Contains("button_primary"))
-                    {
-                        XingShuNativeGameUI.Bind(img, XingShuNativeSprite.BtnLarge, Image.Type.Sliced, false, Color.white);
-                    }
-                    else if (bgSprite.name.Contains("button_selected"))
-                    {
-                        XingShuNativeGameUI.Bind(img, XingShuNativeSprite.BtnSmallOk, Image.Type.Sliced, false, Color.white);
-                    }
-                }
             }
 
             Button btn = go.AddComponent<Button>();
@@ -115,8 +125,12 @@ namespace XingShuRuntime.UI
             btn.navigation = new Navigation { mode = Navigation.Mode.None };
             ColorBlock cb = btn.colors;
             cb.normalColor = Color.white;
-            cb.highlightedColor = glassActive ? new Color(1.06f, 1.06f, 1.10f, 1f) : new Color(1f, 0.93f, 0.97f, 1f);
-            cb.pressedColor = glassActive ? new Color(0.86f, 0.90f, 0.96f, 1f) : new Color(0.88f, 0.78f, 0.83f, 1f);
+            cb.highlightedColor = glassActive
+                ? new Color(1.06f, 1.06f, 1.10f, 1f)
+                : (comicActive ? new Color(1.04f, 1.02f, 0.96f, 1f) : new Color(0.96f, 0.97f, 1.00f, 1f));
+            cb.pressedColor = glassActive
+                ? new Color(0.86f, 0.90f, 0.96f, 1f)
+                : (comicActive ? new Color(0.90f, 0.88f, 0.86f, 1f) : new Color(0.88f, 0.84f, 0.90f, 1f));
             cb.disabledColor = new Color(0.72f, 0.72f, 0.72f, 0.5f);
             cb.fadeDuration = 0.08f;
             btn.colors = cb;
@@ -128,9 +142,13 @@ namespace XingShuRuntime.UI
 
             if (!string.IsNullOrEmpty(label))
             {
-                Color labelColor = glassActive
-                    ? (isPrimaryOrSelected ? XingShuGlassSkin.TextPrimary : textColor)
-                    : (isPrimaryOrSelected ? Color.white : textColor);
+                Color labelColor = isLogicalButtonSprite
+                    ? (glassActive
+                        ? (isPrimaryOrSelected ? XingShuGlassSkin.TextPrimary : textColor)
+                        : (comicActive
+                            ? (isPrimaryOrSelected ? XingShuComicSkin.ButtonAccentText : XingShuComicSkin.TextPrimary)
+                            : (isPrimaryOrSelected ? Color.white : textColor)))
+                    : textColor;
                 Text txt = CreateText(go, "Text", label, fontSize, labelColor, TextAnchor.MiddleCenter, FontStyle.Bold, HorizontalWrapMode.Overflow, VerticalWrapMode.Truncate);
                 RectTransform txtRt = txt.rectTransform;
                 txtRt.anchorMin = Vector2.zero;
@@ -435,9 +453,9 @@ namespace XingShuRuntime.UI
                 {
                     if (_bgRt.localScale != Vector3.one) _bgRt.localScale = Vector3.one;
                     Vector2 sd = _bgRt.sizeDelta;
-                    if (Mathf.Abs(sd.x - sd.y) > 0.5f || sd.x < 24f)
+                    if (Mathf.Abs(sd.x - sd.y) > 0.5f || sd.x < 22f)
                     {
-                        float s = Mathf.Clamp(Mathf.Min(sd.x, sd.y), 28f, 40f);
+                        float s = Mathf.Clamp(Mathf.Min(sd.x, sd.y), 24f, 40f);
                         _bgRt.sizeDelta = new Vector2(s, s);
                     }
                 }

@@ -130,11 +130,9 @@ namespace XingShuRuntime.UI
             part.offsetMax = new Vector2(-58f, 0f);
         }
 
-        // For the background of a chosen button the game has a light green, on which only dark letters can be read.
         internal static void Choose(Button button, bool chosen)
         {
             XingShuGlassSkin.ApplySelectableButton(button, chosen);
-            if (!XingShuGlassSkin.IsActive) button.GetComponentInChildren<Text>().color = XingShuUITheme.PrimaryText;
         }
 
         // With other colours the glass look no longer knows which of its buttons was the chosen one.

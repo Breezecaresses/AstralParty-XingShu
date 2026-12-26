@@ -243,7 +243,7 @@ namespace XingShuRuntime.UI
 
         internal void UpdateSync()
         {
-            bool glass = XingShuGlassSkin.IsActive;
+            bool darkSurface = XingShuGlassSkin.IsDarkSurfaceActive;
             int rev = RoomRecordRuntime.StateRevision;
             string status = RoomRecordRuntime.StatusMessage;
 
@@ -253,10 +253,10 @@ namespace XingShuRuntime.UI
                 _statusText.text = status;
             }
 
-            if (_hasSyncedOnce && _lastRevision == rev && _lastGlass == glass) return;
+            if (_hasSyncedOnce && _lastRevision == rev && _lastGlass == darkSurface) return;
             _hasSyncedOnce = true;
             _lastRevision = rev;
-            _lastGlass = glass;
+            _lastGlass = darkSurface;
 
             _suppressCallbacks = true;
             try
@@ -346,10 +346,7 @@ namespace XingShuRuntime.UI
                     onDelete: null);
             }
 
-            if (XingShuGlassSkin.IsActive)
-            {
-                XingShuGlassSkin.RestylePageForGlass(_root);
-            }
+            XingShuGlassSkin.RestyleActivePage(_root);
         }
 
         private void AddPresetRow(
@@ -367,9 +364,9 @@ namespace XingShuRuntime.UI
             Image rowBg = row.AddComponent<Image>();
             rowBg.sprite = XingShuUIAssetService.GetRoundedFallbackSprite(8);
             rowBg.type = Image.Type.Sliced;
-            rowBg.color = XingShuGlassSkin.IsActive
-                ? new Color(1f, 1f, 1f, 0.06f)
-                : new Color(0.94f, 0.95f, 0.98f, 0.90f);
+            rowBg.color = XingShuGlassSkin.IsDarkSurfaceActive
+                ? new Color(1f, 1f, 1f, 0.08f)
+                : new Color(0.94f, 0.95f, 0.98f, 0.94f);
 
             float rightPad = 8f;
             if (showDeleteBtn)

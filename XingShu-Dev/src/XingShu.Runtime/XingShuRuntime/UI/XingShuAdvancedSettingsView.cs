@@ -41,9 +41,11 @@ namespace XingShuRuntime.UI
         private Text _resetDefaultsBtnText;
         private float _resetConfirmUntil;
 
-        // Card Style: 功能中心皮肤与毛玻璃自定义外观 (原版 UI 皮肤 / 毛玻璃 UI)
-        private Toggle _glassStyleToggle;
+        // Card Style: 功能中心三套界面皮肤（原版精致 / 毛玻璃 / 漫画贴纸）及配色自定义
+        private Button[] _skinStyleBtns;
         private int _lastObservedStyle = -1;
+        private Button[] _comicPresetBtns;
+        private int _lastObservedComicPreset = -1;
         private Button[] _glassPresetBtns;
         private Slider _glassHueSlider;
         private Text _glassHueValueText;
@@ -402,32 +404,74 @@ namespace XingShuRuntime.UI
 
         private void BuildStyleCard(GameObject parent)
         {
-            GameObject cardGo = CreateCardContainer(parent, "Card_CenterStyle", 316f);
+            GameObject cardGo = CreateCardContainer(parent, "Card_CenterStyle", 428f);
 
-            Text cardTitle = XingShuUIFactory.CreateText(cardGo, "CardTitle", "功能中心界面皮肤与毛玻璃外观", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text cardTitle = XingShuUIFactory.CreateText(cardGo, "CardTitle", "功能中心界面皮肤与主题外观", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             RectTransform ctRt = cardTitle.rectTransform;
             ctRt.anchorMin = new Vector2(0f, 1f); ctRt.anchorMax = new Vector2(0f, 1f); ctRt.pivot = new Vector2(0f, 1f);
             ctRt.anchoredPosition = new Vector2(24f, -14f); ctRt.sizeDelta = new Vector2(360f, 22f);
 
-            Text subtitle = XingShuUIFactory.CreateText(cardGo, "Subtitle", "关闭为「原版 UI 皮肤」，开启切换为「毛玻璃 UI」并可调节主题色调与透明度", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            Text subtitle = XingShuUIFactory.CreateText(cardGo, "Subtitle", "内置「原版精致」「毛玻璃」「漫画贴纸」三套主题，同时联动悬浮球快捷菜单与局内浮窗", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             RectTransform stRt = subtitle.rectTransform;
             stRt.anchorMin = new Vector2(0f, 1f); stRt.anchorMax = new Vector2(1f, 1f); stRt.pivot = new Vector2(0f, 1f);
-            stRt.anchoredPosition = new Vector2(24f, -40f); stRt.sizeDelta = new Vector2(-240f, 22f);
+            stRt.anchoredPosition = new Vector2(24f, -38f); stRt.sizeDelta = new Vector2(-48f, 20f);
 
-            _glassStyleToggle = XingShuUIFactory.CreateToggle(cardGo, "GlassStyleToggle", "毛玻璃 UI", XingShuUICenter.CenterStyle == 1, val =>
+            // Row 1: 三套界面皮肤选择
+            Text skinLabel = XingShuUIFactory.CreateText(cardGo, "SkinStyleLabel", "当前界面皮肤", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            RectTransform sklRt = skinLabel.rectTransform;
+            sklRt.anchorMin = new Vector2(0f, 1f); sklRt.anchorMax = new Vector2(0f, 1f); sklRt.pivot = new Vector2(0f, 1f);
+            sklRt.anchoredPosition = new Vector2(24f, -66f); sklRt.sizeDelta = new Vector2(200f, 20f);
+
+            string[] styleLabels = { "原版精致 UI", "毛玻璃 UI", "漫画贴纸 UI" };
+            _skinStyleBtns = new Button[styleLabels.Length];
+            for (int i = 0; i < styleLabels.Length; i++)
             {
-                if (_suppressCallbacks) return;
-                XingShuUICenter.SetCenterStyle(val ? 1 : 0);
-            });
-            RectTransform tRt = _glassStyleToggle.GetComponent<RectTransform>();
-            tRt.anchorMin = new Vector2(1f, 1f); tRt.anchorMax = new Vector2(1f, 1f); tRt.pivot = new Vector2(1f, 1f);
-            tRt.anchoredPosition = new Vector2(-24f, -16f); tRt.sizeDelta = new Vector2(180f, 32f);
+                int idx = i;
+                Button btn = XingShuViewCardHelper.CreateActionButton(
+                    cardGo,
+                    "SkinStyleBtn_" + idx,
+                    styleLabels[idx],
+                    () => OnSkinStyleClicked(idx),
+                    148f,
+                    32f,
+                    13);
+                RectTransform bRt = btn.GetComponent<RectTransform>();
+                bRt.anchorMin = new Vector2(0f, 1f); bRt.anchorMax = new Vector2(0f, 1f); bRt.pivot = new Vector2(0f, 1f);
+                bRt.anchoredPosition = new Vector2(24f + i * 160f, -90f);
+                bRt.sizeDelta = new Vector2(148f, 32f);
+                _skinStyleBtns[idx] = btn;
+            }
 
-            // 配色预设按钮行
-            Text presetLabel = XingShuUIFactory.CreateText(cardGo, "GlassPresetLabel", "毛玻璃配色预设", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+            // Row 2: 漫画贴纸配色预设
+            Text comicLabel = XingShuUIFactory.CreateText(cardGo, "ComicPresetLabel", "漫画贴纸配色预设（点击即生效并切换）", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+            RectTransform cplRt = comicLabel.rectTransform;
+            cplRt.anchorMin = new Vector2(0f, 1f); cplRt.anchorMax = new Vector2(0f, 1f); cplRt.pivot = new Vector2(0f, 1f);
+            cplRt.anchoredPosition = new Vector2(24f, -132f); cplRt.sizeDelta = new Vector2(320f, 20f);
+
+            _comicPresetBtns = new Button[XingShuComicSkin.ComicPresetNames.Length];
+            for (int i = 0; i < XingShuComicSkin.ComicPresetNames.Length; i++)
+            {
+                int idx = i;
+                Button btn = XingShuViewCardHelper.CreateActionButton(
+                    cardGo,
+                    "ComicPresetBtn_" + idx,
+                    XingShuComicSkin.ComicPresetNames[idx],
+                    () => OnComicPresetClicked(idx),
+                    122f,
+                    30f,
+                    12);
+                RectTransform bRt = btn.GetComponent<RectTransform>();
+                bRt.anchorMin = new Vector2(0f, 1f); bRt.anchorMax = new Vector2(0f, 1f); bRt.pivot = new Vector2(0f, 1f);
+                bRt.anchoredPosition = new Vector2(24f + i * 132f, -156f);
+                bRt.sizeDelta = new Vector2(122f, 30f);
+                _comicPresetBtns[idx] = btn;
+            }
+
+            // Row 3: 毛玻璃配色预设按钮行
+            Text presetLabel = XingShuUIFactory.CreateText(cardGo, "GlassPresetLabel", "毛玻璃配色预设（点击即生效并切换）", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
             RectTransform plRt = presetLabel.rectTransform;
             plRt.anchorMin = new Vector2(0f, 1f); plRt.anchorMax = new Vector2(0f, 1f); plRt.pivot = new Vector2(0f, 1f);
-            plRt.anchoredPosition = new Vector2(24f, -72f); plRt.sizeDelta = new Vector2(160f, 20f);
+            plRt.anchoredPosition = new Vector2(24f, -196f); plRt.sizeDelta = new Vector2(320f, 20f);
 
             _glassPresetBtns = new Button[XingShuGlassSkin.GlassPresetNames.Length];
             for (int i = 0; i < XingShuGlassSkin.GlassPresetNames.Length; i++)
@@ -443,64 +487,85 @@ namespace XingShuRuntime.UI
                     12);
                 RectTransform bRt = btn.GetComponent<RectTransform>();
                 bRt.anchorMin = new Vector2(0f, 1f); bRt.anchorMax = new Vector2(0f, 1f); bRt.pivot = new Vector2(0f, 1f);
-                bRt.anchoredPosition = new Vector2(24f + i * 98f, -96f);
+                bRt.anchoredPosition = new Vector2(24f + i * 98f, -220f);
                 bRt.sizeDelta = new Vector2(92f, 28f);
                 _glassPresetBtns[idx] = btn;
             }
 
-            // 自定义色相
-            Text hueLabel = XingShuUIFactory.CreateText(cardGo, "GlassHueLabel", "自定义色调色相 (0°–360°)", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+            // Row 4: 自定义色相
+            Text hueLabel = XingShuUIFactory.CreateText(cardGo, "GlassHueLabel", "毛玻璃自定义色相 (0°–360°)", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
             RectTransform hlRt = hueLabel.rectTransform;
             hlRt.anchorMin = new Vector2(0f, 1f); hlRt.anchorMax = new Vector2(0f, 1f); hlRt.pivot = new Vector2(0f, 1f);
-            hlRt.anchoredPosition = new Vector2(24f, -134f); hlRt.sizeDelta = new Vector2(220f, 20f);
+            hlRt.anchoredPosition = new Vector2(24f, -258f); hlRt.sizeDelta = new Vector2(240f, 20f);
 
             float initHue = XingShuConfigService.GetFloat(XingShuConfigKeys.UiGlassCustomHue, XingShuConfigKeys.UiGlassCustomHueDefault);
             _glassHueValueText = XingShuUIFactory.CreateText(cardGo, "GlassHueValue", $"{Mathf.RoundToInt(initHue)}°", 13, XingShuUITheme.NumericAccent, TextAnchor.MiddleRight, FontStyle.Bold);
             RectTransform hvRt = _glassHueValueText.rectTransform;
             hvRt.anchorMin = new Vector2(1f, 1f); hvRt.anchorMax = new Vector2(1f, 1f); hvRt.pivot = new Vector2(1f, 1f);
-            hvRt.anchoredPosition = new Vector2(-24f, -134f); hvRt.sizeDelta = new Vector2(80f, 20f);
+            hvRt.anchoredPosition = new Vector2(-24f, -258f); hvRt.sizeDelta = new Vector2(80f, 20f);
 
             _glassHueSlider = XingShuUIFactory.CreateSlider(cardGo, "GlassHueSlider",
                 XingShuConfigKeys.UiGlassCustomHueMin, XingShuConfigKeys.UiGlassCustomHueMax, initHue, OnGlassHueChanged);
             RectTransform hsRt = _glassHueSlider.GetComponent<RectTransform>();
             hsRt.anchorMin = new Vector2(0f, 1f); hsRt.anchorMax = new Vector2(1f, 1f); hsRt.pivot = new Vector2(0.5f, 1f);
-            hsRt.anchoredPosition = new Vector2(0f, -156f); hsRt.sizeDelta = new Vector2(-48f, 22f);
+            hsRt.anchoredPosition = new Vector2(0f, -280f); hsRt.sizeDelta = new Vector2(-48f, 22f);
 
-            // 主面板透明度
-            Text shellAlphaLabel = XingShuUIFactory.CreateText(cardGo, "GlassShellAlphaLabel", "主面板背景透明度 (45%–96%)", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+            // Row 5: 主面板透明度
+            Text shellAlphaLabel = XingShuUIFactory.CreateText(cardGo, "GlassShellAlphaLabel", "毛玻璃主面板透明度 (45%–96%)", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
             RectTransform salRt = shellAlphaLabel.rectTransform;
             salRt.anchorMin = new Vector2(0f, 1f); salRt.anchorMax = new Vector2(0f, 1f); salRt.pivot = new Vector2(0f, 1f);
-            salRt.anchoredPosition = new Vector2(24f, -188f); salRt.sizeDelta = new Vector2(240f, 20f);
+            salRt.anchoredPosition = new Vector2(24f, -312f); salRt.sizeDelta = new Vector2(260f, 20f);
 
             float initShellA = XingShuConfigService.GetFloat(XingShuConfigKeys.UiGlassShellAlpha, XingShuConfigKeys.UiGlassShellAlphaDefault);
             _glassShellAlphaValueText = XingShuUIFactory.CreateText(cardGo, "GlassShellAlphaValue", $"{Mathf.RoundToInt(initShellA * 100f)}%", 13, XingShuUITheme.NumericAccent, TextAnchor.MiddleRight, FontStyle.Bold);
             RectTransform savRt = _glassShellAlphaValueText.rectTransform;
             savRt.anchorMin = new Vector2(1f, 1f); savRt.anchorMax = new Vector2(1f, 1f); savRt.pivot = new Vector2(1f, 1f);
-            savRt.anchoredPosition = new Vector2(-24f, -188f); savRt.sizeDelta = new Vector2(80f, 20f);
+            savRt.anchoredPosition = new Vector2(-24f, -312f); savRt.sizeDelta = new Vector2(80f, 20f);
 
             _glassShellAlphaSlider = XingShuUIFactory.CreateSlider(cardGo, "GlassShellAlphaSlider",
                 XingShuConfigKeys.UiGlassShellAlphaMin, XingShuConfigKeys.UiGlassShellAlphaMax, initShellA, OnGlassShellAlphaChanged);
             RectTransform sasRt = _glassShellAlphaSlider.GetComponent<RectTransform>();
             sasRt.anchorMin = new Vector2(0f, 1f); sasRt.anchorMax = new Vector2(1f, 1f); sasRt.pivot = new Vector2(0.5f, 1f);
-            sasRt.anchoredPosition = new Vector2(0f, -210f); sasRt.sizeDelta = new Vector2(-48f, 22f);
+            sasRt.anchoredPosition = new Vector2(0f, -334f); sasRt.sizeDelta = new Vector2(-48f, 22f);
 
-            // 功能卡片透明度
-            Text cardAlphaLabel = XingShuUIFactory.CreateText(cardGo, "GlassCardAlphaLabel", "功能卡片透明度 (35%–95%)", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+            // Row 6: 功能卡片透明度
+            Text cardAlphaLabel = XingShuUIFactory.CreateText(cardGo, "GlassCardAlphaLabel", "毛玻璃功能卡片透明度 (35%–95%)", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
             RectTransform calRt = cardAlphaLabel.rectTransform;
             calRt.anchorMin = new Vector2(0f, 1f); calRt.anchorMax = new Vector2(0f, 1f); calRt.pivot = new Vector2(0f, 1f);
-            calRt.anchoredPosition = new Vector2(24f, -242f); calRt.sizeDelta = new Vector2(240f, 20f);
+            calRt.anchoredPosition = new Vector2(24f, -366f); calRt.sizeDelta = new Vector2(260f, 20f);
 
             float initCardA = XingShuConfigService.GetFloat(XingShuConfigKeys.UiGlassCardAlpha, XingShuConfigKeys.UiGlassCardAlphaDefault);
             _glassCardAlphaValueText = XingShuUIFactory.CreateText(cardGo, "GlassCardAlphaValue", $"{Mathf.RoundToInt(initCardA * 100f)}%", 13, XingShuUITheme.NumericAccent, TextAnchor.MiddleRight, FontStyle.Bold);
             RectTransform cavRt = _glassCardAlphaValueText.rectTransform;
             cavRt.anchorMin = new Vector2(1f, 1f); cavRt.anchorMax = new Vector2(1f, 1f); cavRt.pivot = new Vector2(1f, 1f);
-            cavRt.anchoredPosition = new Vector2(-24f, -242f); cavRt.sizeDelta = new Vector2(80f, 20f);
+            cavRt.anchoredPosition = new Vector2(-24f, -366f); cavRt.sizeDelta = new Vector2(80f, 20f);
 
             _glassCardAlphaSlider = XingShuUIFactory.CreateSlider(cardGo, "GlassCardAlphaSlider",
                 XingShuConfigKeys.UiGlassCardAlphaMin, XingShuConfigKeys.UiGlassCardAlphaMax, initCardA, OnGlassCardAlphaChanged);
             RectTransform casRt = _glassCardAlphaSlider.GetComponent<RectTransform>();
             casRt.anchorMin = new Vector2(0f, 1f); casRt.anchorMax = new Vector2(1f, 1f); casRt.pivot = new Vector2(0.5f, 1f);
-            casRt.anchoredPosition = new Vector2(0f, -264f); casRt.sizeDelta = new Vector2(-48f, 22f);
+            casRt.anchoredPosition = new Vector2(0f, -388f); casRt.sizeDelta = new Vector2(-48f, 22f);
+        }
+
+        private void OnSkinStyleClicked(int style)
+        {
+            if (_suppressCallbacks) return;
+            XingShuUICenter.SetCenterStyle(style);
+        }
+
+        private void OnComicPresetClicked(int preset)
+        {
+            if (_suppressCallbacks) return;
+            XingShuConfigService.SetInt(XingShuConfigKeys.UiComicThemePreset, preset);
+            XingShuConfigService.Save();
+            _lastObservedComicPreset = -1;
+            if (XingShuUICenter.CenterStyle != 2)
+            {
+                XingShuUICenter.SetCenterStyle(2);
+                return;
+            }
+            XingShuUICenter.ApplyComicAppearanceLive();
+            UpdateComicPresetButtonVisuals(preset);
         }
 
         private void OnGlassPresetClicked(int preset)
@@ -509,6 +574,11 @@ namespace XingShuRuntime.UI
             XingShuConfigService.SetInt(XingShuConfigKeys.UiGlassThemePreset, preset);
             XingShuConfigService.Save();
             _lastObservedGlassPreset = -1;
+            if (XingShuUICenter.CenterStyle != 1)
+            {
+                XingShuUICenter.SetCenterStyle(1);
+                return;
+            }
             XingShuUICenter.ApplyGlassAppearanceLive();
             UpdateGlassPresetButtonVisuals(preset);
         }
@@ -549,33 +619,30 @@ namespace XingShuRuntime.UI
             XingShuUICenter.ApplyGlassAppearanceLive();
         }
 
+        private void UpdateSkinStyleButtonVisuals(int activeStyle)
+        {
+            if (_skinStyleBtns == null) return;
+            for (int i = 0; i < _skinStyleBtns.Length; i++)
+            {
+                XingShuGlassSkin.ApplySelectableButton(_skinStyleBtns[i], i == activeStyle);
+            }
+        }
+
+        private void UpdateComicPresetButtonVisuals(int activePreset)
+        {
+            if (_comicPresetBtns == null) return;
+            for (int i = 0; i < _comicPresetBtns.Length; i++)
+            {
+                XingShuGlassSkin.ApplySelectableButton(_comicPresetBtns[i], i == activePreset);
+            }
+        }
+
         private void UpdateGlassPresetButtonVisuals(int activePreset)
         {
             if (_glassPresetBtns == null) return;
             for (int i = 0; i < _glassPresetBtns.Length; i++)
             {
-                Button b = _glassPresetBtns[i];
-                if (b == null) continue;
-                Image img = b.GetComponent<Image>();
-                Text txt = b.GetComponentInChildren<Text>();
-                bool sel = i == activePreset;
-                if (XingShuUICenter.CenterStyle == 1)
-                {
-                    Sprite targetSprite = sel ? XingShuGlassSkin.ButtonAccentSprite : XingShuGlassSkin.ButtonSprite;
-                    if (img != null && img.sprite != targetSprite) img.sprite = targetSprite;
-                    if (txt != null) txt.color = XingShuGlassSkin.TextPrimary;
-                }
-                else
-                {
-                    if (img != null)
-                    {
-                        img.color = sel ? new Color(0.24f, 0.52f, 0.92f, 1f) : new Color(0.95f, 0.96f, 0.99f, 1f);
-                    }
-                    if (txt != null)
-                    {
-                        txt.color = sel ? Color.white : XingShuUITheme.PrimaryText;
-                    }
-                }
+                XingShuGlassSkin.ApplySelectableButton(_glassPresetBtns[i], i == activePreset);
             }
         }
 
@@ -624,7 +691,15 @@ namespace XingShuRuntime.UI
                 if (_lastObservedStyle != curStyle)
                 {
                     _lastObservedStyle = curStyle;
-                    if (_glassStyleToggle != null) XingShuUIFactory.SetToggleRowStateWithoutNotify(_glassStyleToggle, curStyle == 1);
+                    UpdateSkinStyleButtonVisuals(curStyle);
+                }
+
+                int comicPreset = XingShuConfigService.GetInt(XingShuConfigKeys.UiComicThemePreset, XingShuConfigKeys.UiComicThemePresetDefault);
+                if (comicPreset < 0 || comicPreset >= XingShuComicSkin.ComicPresetNames.Length) comicPreset = XingShuConfigKeys.UiComicThemePresetDefault;
+                if (_lastObservedComicPreset != comicPreset)
+                {
+                    _lastObservedComicPreset = comicPreset;
+                    UpdateComicPresetButtonVisuals(comicPreset);
                 }
 
                 int glassPreset = XingShuConfigService.GetInt(XingShuConfigKeys.UiGlassThemePreset, XingShuConfigKeys.UiGlassThemePresetDefault);
@@ -835,7 +910,7 @@ namespace XingShuRuntime.UI
             {
                 bool isConfirming = Time.unscaledTime < _resetConfirmUntil;
                 _resetDefaultsBtnText.text = isConfirming ? "再次点击确认恢复默认" : "恢复本页默认设置";
-                if (XingShuGlassSkin.IsActive)
+                if (XingShuGlassSkin.IsDarkSurfaceActive)
                 {
                     _resetDefaultsBtnText.color = isConfirming ? XingShuGlassSkin.AccentBlue : XingShuGlassSkin.TextPrimary;
                 }
@@ -877,7 +952,8 @@ namespace XingShuRuntime.UI
             XingShuConfigService.SetFloat(XingShuConfigKeys.MobileUserScale, defUserScale);
             XingShuMobileUIHelper.UserScaleMultiplier = defUserScale;
 
-            // Glassmorphism customization defaults
+            // Glass & Comic customization defaults
+            XingShuConfigService.SetInt(XingShuConfigKeys.UiComicThemePreset, XingShuConfigKeys.UiComicThemePresetDefault);
             XingShuConfigService.SetInt(XingShuConfigKeys.UiGlassThemePreset, XingShuConfigKeys.UiGlassThemePresetDefault);
             XingShuConfigService.SetFloat(XingShuConfigKeys.UiGlassCustomHue, XingShuConfigKeys.UiGlassCustomHueDefault);
             XingShuConfigService.SetFloat(XingShuConfigKeys.UiGlassShellAlpha, XingShuConfigKeys.UiGlassShellAlphaDefault);
@@ -888,6 +964,7 @@ namespace XingShuRuntime.UI
 
             // Immediately apply to active runtimes
             XingShuUICenter.ApplyGlassAppearanceLive();
+            XingShuUICenter.ApplyComicAppearanceLive();
             AssistBallGUI.RefreshFromConfig();
             XingShuUICenter.ApplyUserScale(defUserScale);
 

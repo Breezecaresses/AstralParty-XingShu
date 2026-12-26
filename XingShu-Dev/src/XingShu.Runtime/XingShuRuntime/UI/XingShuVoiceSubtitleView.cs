@@ -304,7 +304,7 @@ namespace XingShuRuntime.UI
             SubtitleSettings settings = rt?.Settings;
             if (settings == null) return;
 
-            bool glass = XingShuGlassSkin.IsActive;
+            bool glass = XingShuGlassSkin.IsDarkSurfaceActive;
             string about = rt.Problem ?? DefaultAbout;
             if (_aboutText != null && _aboutText.text != about)
             {

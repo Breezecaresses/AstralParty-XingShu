@@ -852,25 +852,25 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		XingShuDetailLayout.Fill(_nativeSpeedBadgeText.rectTransform, 2f, 0f, 2f, 0f);
 		XingShuUIFactory.AddOutline(_nativeSpeedBadgeText.gameObject, new Color(0.25f, 0.02f, 0.12f, 1f), new Vector2(1f, -1f));
 
-		// 2. 快捷控制气泡 Canvas（按当前 UI 中心皮肤区分：毛玻璃皮肤 vs 原版游戏皮肤）
-		BuildProgrammaticQuickMenu(XingShuUICenter.IsGlassActive);
+		// 2. 快捷控制气泡 Canvas（按当前 UI 中心三套皮肤区分：原版精致 / 毛玻璃 / 漫画贴纸）
+		BuildProgrammaticQuickMenu(XingShuUICenter.CenterStyle);
 	}
 
 	private void EnsureQuickMenuSkinMatches(bool forceRebuild)
 	{
 		if (!_usingNativeBallUI) return;
-		bool wantGlass = XingShuUICenter.IsGlassActive;
-		int targetStyle = wantGlass ? 1 : 0;
-		if (wantGlass && XingShuGlassSkin.PaletteRevision == 0)
-		{
-			XingShuGlassSkin.RefreshPaletteFromConfig();
-		}
+		int targetStyle = XingShuUICenter.CenterStyle;
+		if (targetStyle == 1) XingShuGlassSkin.EnsurePaletteInitialized();
+		else if (targetStyle == 2) XingShuComicSkin.EnsurePaletteInitialized();
+		int targetPaletteRev = targetStyle == 1
+			? XingShuGlassSkin.PaletteRevision
+			: (targetStyle == 2 ? XingShuComicSkin.PaletteRevision : 0);
 		bool needsRebuild = forceRebuild
 			|| _menuRootObj == null
 			|| _pluginQuickMenu == null || _pluginQuickMenu.NeedsRefresh
 			|| _quickMenuBuiltStyle != targetStyle
 			|| _quickMenuModulesRevision != LauncherModules.Revision
-			|| (wantGlass && _quickMenuGlassRevision != XingShuGlassSkin.PaletteRevision);
+			|| _quickMenuGlassRevision != targetPaletteRev;
 		if (!needsRebuild) return;
 
 		bool hadToast = _toastBannerObj != null
@@ -897,7 +897,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		_toastCg = null;
 		_toastText = null;
 
-		BuildProgrammaticQuickMenu(wantGlass);
+		BuildProgrammaticQuickMenu(targetStyle);
 		ApplyMenuVisibility();
 		SyncNativeQuickMenuState();
 		if (_menuOpen)
@@ -915,14 +915,16 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		}
 	}
 
-	private void BuildProgrammaticQuickMenu(bool glassStyle)
+	private void BuildProgrammaticQuickMenu(int uiStyle)
 	{
-		if (glassStyle && XingShuGlassSkin.PaletteRevision == 0)
-		{
-			XingShuGlassSkin.RefreshPaletteFromConfig();
-		}
-		_quickMenuBuiltStyle = glassStyle ? 1 : 0;
-		_quickMenuGlassRevision = glassStyle ? XingShuGlassSkin.PaletteRevision : -1;
+		bool glassStyle = uiStyle == 1;
+		bool comicStyle = uiStyle == 2;
+		if (glassStyle) XingShuGlassSkin.EnsurePaletteInitialized();
+		else if (comicStyle) XingShuComicSkin.EnsurePaletteInitialized();
+		_quickMenuBuiltStyle = uiStyle;
+		_quickMenuGlassRevision = glassStyle
+			? XingShuGlassSkin.PaletteRevision
+			: (comicStyle ? XingShuComicSkin.PaletteRevision : 0);
 		_quickMenuModulesRevision = LauncherModules.Revision;
 
 		_menuRootObj = new GameObject("XINGSHU_NativeAssistMenu", typeof(RectTransform));
@@ -930,7 +932,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		Canvas menuCanvas = _menuRootObj.AddComponent<Canvas>();
 		menuCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
 		menuCanvas.sortingOrder = 31021;
-		menuCanvas.pixelPerfect = !glassStyle;
+		menuCanvas.pixelPerfect = false;
 		CanvasScaler menuScaler = _menuRootObj.AddComponent<CanvasScaler>();
 		menuScaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
 		menuScaler.scaleFactor = EffectiveScale;
@@ -996,62 +998,94 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			closeRt.anchoredPosition = new Vector2(-8f, 0f);
 			closeRt.sizeDelta = isMobile ? new Vector2(32f, 30f) : new Vector2(28f, 26f);
 		}
-		else
+		else if (comicStyle)
 		{
-			Color translucentPanelColor = new Color(1f, 1f, 1f, 0.76f);
-			Color translucentFallbackColor = new Color(0.11f, 0.13f, 0.19f, 0.76f);
 			UnityEngine.UI.Image panelBg = windowGo.AddComponent<UnityEngine.UI.Image>();
-			Sprite darkFrame = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.RoundedDarkFrame) ?? XingShuUIAssetService.GetRoundedFallbackSprite(18);
-			panelBg.sprite = darkFrame;
+			panelBg.sprite = XingShuComicSkin.ShellSprite;
 			panelBg.type = UnityEngine.UI.Image.Type.Sliced;
-			panelBg.color = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.RoundedDarkFrame) != null ? translucentPanelColor : translucentFallbackColor;
-			XingShuNativeGameUI.Bind(panelBg, XingShuNativeSprite.RoundedDarkFrame, UnityEngine.UI.Image.Type.Sliced, false, translucentPanelColor);
-			XingShuUIFactory.AddShadow(windowGo, new Color(0f, 0f, 0f, 0.30f), new Vector2(0f, -8f));
+			panelBg.color = Color.white;
+			XingShuUIFactory.AddShadow(windowGo, new Color(0f, 0f, 0f, 0.36f), new Vector2(4f, -8f));
 
-			GameObject clipGo = XingShuUIFactory.CreateUIObject("Clip", windowGo);
-			XingShuDetailLayout.Fill(clipGo.GetComponent<RectTransform>(), 4f, 4f, 4f, 4f);
+			GameObject clipGo = XingShuUIFactory.CreateUIObject("ComicClip", windowGo);
+			XingShuDetailLayout.Fill(clipGo.GetComponent<RectTransform>(), 6f, 6f, 9f, 9f);
 			clipGo.AddComponent<RectMask2D>();
-			UnityEngine.UI.Image patternBg = XingShuUIFactory.CreateImage(clipGo, "DarkPattern", XingShuUIAssetService.WhiteSprite, new Color(1f, 1f, 1f, 0.01f));
-			XingShuDetailLayout.Fill(patternBg.rectTransform);
-			patternBg.raycastTarget = false;
-			XingShuNativeGameUI.Bind(patternBg, XingShuNativeSprite.DarkPattern, UnityEngine.UI.Image.Type.Tiled, false, new Color(1f, 1f, 1f, 0.34f));
-			GameObject quickStripes = XingShuUIFactory.CreateNativeDiagonalStripes(clipGo, 0.56f, 200f, 92f);
-			foreach (UnityEngine.UI.Image stripeImg in quickStripes.GetComponentsInChildren<UnityEngine.UI.Image>(true))
-			{
-				Color sc = stripeImg.color;
-				stripeImg.color = new Color(sc.r, sc.g, sc.b, 0.36f);
-			}
+			UnityEngine.UI.Image halftone = XingShuUIFactory.CreateImage(clipGo, "Halftone", XingShuComicSkin.ShellHalftoneSprite, Color.white, UnityEngine.UI.Image.Type.Tiled);
+			XingShuDetailLayout.Fill(halftone.rectTransform);
+			halftone.raycastTarget = false;
 
-			// 顶部栏
-			GameObject headerGo = XingShuUIFactory.CreateUIObject("Header", windowGo);
+			GameObject headerGo = XingShuUIFactory.CreateUIObject("ComicHeader", windowGo);
 			RectTransform hdrRt = headerGo.GetComponent<RectTransform>();
 			hdrRt.anchorMin = new Vector2(0f, 1f);
 			hdrRt.anchorMax = new Vector2(1f, 1f);
 			hdrRt.pivot = new Vector2(0.5f, 1f);
-			hdrRt.anchoredPosition = Vector2.zero;
-			hdrRt.sizeDelta = new Vector2(0f, 50f);
+			hdrRt.anchoredPosition = new Vector2(-1f, -10f);
+			hdrRt.sizeDelta = new Vector2(-22f, 44f);
+			UnityEngine.UI.Image headerBg = headerGo.AddComponent<UnityEngine.UI.Image>();
+			headerBg.sprite = XingShuComicSkin.HeaderBarSprite;
+			headerBg.type = UnityEngine.UI.Image.Type.Sliced;
+			headerBg.color = Color.white;
 
-			Text hdrTitle = XingShuUIFactory.CreateText(headerGo, "Title", "星枢快捷控制", isMobile ? 19 : 17, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
-			XingShuDetailLayout.Fill(hdrTitle.rectTransform, 16f, 4f, 54f, 4f);
-			XingShuUIFactory.AddOutline(hdrTitle.gameObject, new Color(0.08f, 0.08f, 0.12f, 0.95f), new Vector2(1.5f, -1.5f));
+			Text hdrTitle = XingShuUIFactory.CreateText(headerGo, "Title", "★ 星枢快捷控制", isMobile ? 16 : 14, XingShuComicSkin.HeaderAccent, TextAnchor.MiddleLeft, FontStyle.Bold);
+			XingShuDetailLayout.Fill(hdrTitle.rectTransform, 14f, 2f, 46f, 4f);
 
-			_closeBtn = XingShuUIFactory.CreateButton(headerGo, "CloseButton", "×", XingShuUIAssetService.GetSprite("close_normal.png"),
-				Color.white, Color.white, () => SetMenuOpen(false), isMobile ? 22 : 18);
+			_closeBtn = XingShuUIFactory.CreateButton(headerGo, "CloseButton", "×", XingShuComicSkin.ButtonCloseSprite,
+				Color.white, Color.white, () => SetMenuOpen(false), isMobile ? 20 : 18);
 			RectTransform closeRt = _closeBtn.GetComponent<RectTransform>();
 			closeRt.anchorMin = closeRt.anchorMax = new Vector2(1f, 0.5f);
 			closeRt.pivot = new Vector2(1f, 0.5f);
-			closeRt.anchoredPosition = new Vector2(-12f, 0f);
-			closeRt.sizeDelta = Vector2.one * (isMobile ? 32f : 28f);
+			closeRt.anchoredPosition = new Vector2(-8f, 1f);
+			closeRt.sizeDelta = isMobile ? new Vector2(32f, 28f) : new Vector2(28f, 26f);
+		}
+		else
+		{
+			// Polished Vanilla quick menu: sleek charcoal frame, crisp header bar, zero loud stripe bleed
+			UnityEngine.UI.Image panelBg = windowGo.AddComponent<UnityEngine.UI.Image>();
+			panelBg.sprite = XingShuVanillaSkin.ShellSprite;
+			panelBg.type = UnityEngine.UI.Image.Type.Sliced;
+			panelBg.color = Color.white;
+			XingShuUIFactory.AddShadow(windowGo, new Color(0f, 0f, 0f, 0.36f), new Vector2(0f, -10f));
+			windowGo.AddComponent<RectMask2D>();
+
+			GameObject headerGo = XingShuUIFactory.CreateUIObject("VanillaHeader", windowGo);
+			RectTransform hdrRt = headerGo.GetComponent<RectTransform>();
+			hdrRt.anchorMin = new Vector2(0f, 1f);
+			hdrRt.anchorMax = new Vector2(1f, 1f);
+			hdrRt.pivot = new Vector2(0.5f, 1f);
+			hdrRt.anchoredPosition = new Vector2(0f, -10f);
+			hdrRt.sizeDelta = new Vector2(-20f, 44f);
+			UnityEngine.UI.Image headerBg = headerGo.AddComponent<UnityEngine.UI.Image>();
+			headerBg.sprite = XingShuVanillaSkin.HeaderBarSprite;
+			headerBg.type = UnityEngine.UI.Image.Type.Sliced;
+			headerBg.color = Color.white;
+
+			UnityEngine.UI.Image goldBar = XingShuUIFactory.CreateImage(headerGo, "GoldAccent", XingShuGlassSkin.GetRoundedPanelSprite(3, XingShuVanillaSkin.StarGold, Color.clear, 1f), Color.white, UnityEngine.UI.Image.Type.Sliced);
+			RectTransform gbRt = goldBar.rectTransform;
+			gbRt.anchorMin = gbRt.anchorMax = new Vector2(0f, 0.5f);
+			gbRt.pivot = new Vector2(0f, 0.5f);
+			gbRt.anchoredPosition = new Vector2(10f, 0f);
+			gbRt.sizeDelta = new Vector2(5f, 20f);
+			goldBar.raycastTarget = false;
+
+			Text hdrTitle = XingShuUIFactory.CreateText(headerGo, "Title", "星枢快捷控制", isMobile ? 17 : 15, XingShuVanillaSkin.TextOnDark, TextAnchor.MiddleLeft, FontStyle.Bold);
+			XingShuDetailLayout.Fill(hdrTitle.rectTransform, 22f, 2f, 48f, 2f);
+
+			_closeBtn = XingShuUIFactory.CreateButton(headerGo, "CloseButton", "×", XingShuVanillaSkin.ButtonCloseSprite,
+				Color.white, Color.white, () => SetMenuOpen(false), isMobile ? 20 : 18);
+			RectTransform closeRt = _closeBtn.GetComponent<RectTransform>();
+			closeRt.anchorMin = closeRt.anchorMax = new Vector2(1f, 0.5f);
+			closeRt.pivot = new Vector2(1f, 0.5f);
+			closeRt.anchoredPosition = new Vector2(-8f, 0f);
+			closeRt.sizeDelta = isMobile ? new Vector2(32f, 28f) : new Vector2(28f, 26f);
 		}
 
 		// 中部快捷开关容器
 		GameObject quickBody = XingShuUIFactory.CreateUIObject("QuickBody", windowGo);
 		XingShuDetailLayout.Fill(
 			quickBody.GetComponent<RectTransform>(),
-			glassStyle ? 12f : 14f,
-			glassStyle ? 62f : 54f,
-			glassStyle ? 12f : 14f,
-			glassStyle ? 66f : 70f);
+			12f,
+			62f,
+			comicStyle ? 15f : 12f,
+			comicStyle ? 68f : 66f);
 		// The header and the full-center button stay fixed on small screens.
 		VerticalLayoutGroup qVlg;
 		if (_pluginQuickMenu.Count > 0)
@@ -1069,11 +1103,11 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 		if (hasSpeed)
 		{
-			BuildQuickToggleRow(quickBody, "QuickSpeedRow", "全局变速", isMobile, glassStyle, ReadSpeedEnabled(), out _quickSpeedToggle, out _quickSpeedValueText, SetSpeedFromQuickToggle);
+			BuildQuickToggleRow(quickBody, "QuickSpeedRow", "全局变速", isMobile, uiStyle, ReadSpeedEnabled(), out _quickSpeedToggle, out _quickSpeedValueText, SetSpeedFromQuickToggle);
 		}
 		if (hasKnockback)
 		{
-			BuildQuickToggleRow(quickBody, "QuickKnockbackRow", "击飞预测", isMobile, glassStyle, MonsterKillProbability.IsEnabled, out _quickKnockbackToggle, out _, val =>
+			BuildQuickToggleRow(quickBody, "QuickKnockbackRow", "击飞预测", isMobile, uiStyle, MonsterKillProbability.IsEnabled, out _quickKnockbackToggle, out _, val =>
 			{
 				if (_suppressQuickToggle) return;
 				MonsterKillProbability.IsEnabled = val;
@@ -1081,7 +1115,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		}
 		if (hasHand)
 		{
-			BuildQuickToggleRow(quickBody, "QuickHandRow", "手牌同步", isMobile, glassStyle, HandCardDisplayManager.IsEnabled, out _quickHandCardToggle, out _, val =>
+			BuildQuickToggleRow(quickBody, "QuickHandRow", "手牌同步", isMobile, uiStyle, HandCardDisplayManager.IsEnabled, out _quickHandCardToggle, out _, val =>
 			{
 				if (_suppressQuickToggle) return;
 				HandCardDisplayManager.IsEnabled = val;
@@ -1093,7 +1127,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		}
 		if (hasHandOrg)
 		{
-			BuildQuickToggleRow(quickBody, "QuickHandOrgRow", "手牌整理", isMobile, glassStyle, HandCardOrganizerRuntime.IsEnabled, out _quickHandOrgToggle, out _, val =>
+			BuildQuickToggleRow(quickBody, "QuickHandOrgRow", "手牌整理", isMobile, uiStyle, HandCardOrganizerRuntime.IsEnabled, out _quickHandOrgToggle, out _, val =>
 			{
 				if (_suppressQuickToggle) return;
 				HandCardOrganizerRuntime.SetEnabled(val);
@@ -1101,9 +1135,13 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		}
 		if (_pluginQuickMenu.Count > 0)
 		{
-			_pluginQuickMenu.AppendButtons(quickBody, isMobile,
-				glassStyle ? XingShuGlassSkin.ButtonSprite : XingShuUIAssetService.GetRoundedFallbackSprite(12),
-				glassStyle ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText);
+			Sprite pluginBtnSprite = glassStyle
+				? XingShuGlassSkin.ButtonSprite
+				: (comicStyle ? XingShuComicSkin.ButtonSprite : XingShuVanillaSkin.ButtonSprite);
+			Color pluginBtnText = glassStyle
+				? XingShuGlassSkin.TextPrimary
+				: (comicStyle ? XingShuComicSkin.TextPrimary : XingShuVanillaSkin.TextPrimary);
+			_pluginQuickMenu.AppendButtons(quickBody, isMobile, pluginBtnSprite, pluginBtnText);
 		}
 		if (quickCount == 0)
 		{
@@ -1113,63 +1151,55 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			emptyLe.preferredHeight = isMobile ? 64f : 56f;
 			UnityEngine.UI.Image emptyBg = emptyRow.AddComponent<UnityEngine.UI.Image>();
 			emptyBg.type = UnityEngine.UI.Image.Type.Sliced;
-			if (glassStyle)
-			{
-				emptyBg.sprite = XingShuGlassSkin.CardSprite;
-				emptyBg.color = Color.white;
-			}
-			else
-			{
-				Sprite emptySp = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.RoundedLightCard) ?? XingShuUIAssetService.GetRoundedFallbackSprite(12);
-				emptyBg.sprite = emptySp;
-				Color emptyTint = new Color(1f, 1f, 1f, 0.86f);
-				emptyBg.color = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.RoundedLightCard) != null ? emptyTint : new Color(0.96f, 0.97f, 0.99f, 0.86f);
-				XingShuNativeGameUI.Bind(emptyBg, XingShuNativeSprite.RoundedLightCard, UnityEngine.UI.Image.Type.Sliced, false, emptyTint);
-			}
+			emptyBg.sprite = glassStyle
+				? XingShuGlassSkin.CardSprite
+				: (comicStyle ? XingShuComicSkin.CardSprite : XingShuVanillaSkin.CardSprite);
+			emptyBg.color = Color.white;
 			int activeModCount = LauncherModules.GetActiveModuleIds().Length;
 			string emptyNotice = activeModCount > 0
 				? ("已加载 " + activeModCount + " 项官方模块\n请点下方「打开完整功能中心」调节")
 				: "当前仅加载星枢核心插件\n可在启动器「模组」页按需安装功能模块";
+			Color emptyTxtCol = glassStyle
+				? XingShuGlassSkin.TextSecondary
+				: (comicStyle ? XingShuComicSkin.TextSecondary : XingShuVanillaSkin.TextPrimary);
 			Text emptyTxt = XingShuUIFactory.CreateText(
 				emptyRow,
 				"Text",
 				emptyNotice,
 				isMobile ? 13 : 12,
-				glassStyle ? XingShuGlassSkin.TextSecondary : XingShuUITheme.PrimaryText,
+				emptyTxtCol,
 				TextAnchor.MiddleCenter);
 			XingShuDetailLayout.Fill(emptyTxt.rectTransform, 10f, 6f, 10f, 6f);
 		}
 
 		// 底部全宽「打开完整功能中心」按钮
+		Sprite openBtnSprite = glassStyle
+			? XingShuGlassSkin.ButtonAccentSprite
+			: (comicStyle ? XingShuComicSkin.ButtonAccentSprite : XingShuVanillaSkin.ButtonAccentSprite);
+		Color openBtnTextCol = glassStyle
+			? XingShuGlassSkin.TextPrimary
+			: (comicStyle ? XingShuComicSkin.ButtonAccentText : Color.white);
 		Button openCenterBtn = XingShuUIFactory.CreateButton(
 			windowGo,
 			"OpenFullCenterBtn",
 			"打开完整功能中心",
-			glassStyle ? XingShuGlassSkin.ButtonAccentSprite : XingShuUIAssetService.GetSprite("button_primary.png"),
+			openBtnSprite,
 			Color.white,
-			glassStyle ? XingShuGlassSkin.TextPrimary : Color.white,
+			openBtnTextCol,
 			() =>
 			{
 				SetMenuOpen(false);
 				XingShuRuntime.UI.XingShuUICenter.Open();
 			},
-			isMobile ? (glassStyle ? 16 : 17) : (glassStyle ? 14 : 15));
+			isMobile ? 16 : 14);
 		RectTransform ocbRt = openCenterBtn.GetComponent<RectTransform>();
 		ocbRt.anchorMin = new Vector2(0f, 0f);
 		ocbRt.anchorMax = new Vector2(1f, 0f);
 		ocbRt.pivot = new Vector2(0.5f, 0f);
-		ocbRt.anchoredPosition = new Vector2(0f, glassStyle ? 12f : 14f);
-		ocbRt.sizeDelta = new Vector2(glassStyle ? -24f : -28f, isMobile ? (glassStyle ? 44f : 46f) : (glassStyle ? 40f : 42f));
+		ocbRt.anchoredPosition = new Vector2(comicStyle ? -1f : 0f, 12f);
+		ocbRt.sizeDelta = new Vector2(comicStyle ? -26f : -24f, isMobile ? 44f : 40f);
 		Text ocbTxt = openCenterBtn.GetComponentInChildren<Text>();
-		if (glassStyle)
-		{
-			if (ocbTxt != null) ocbTxt.fontStyle = FontStyle.Bold;
-		}
-		else
-		{
-			XingShuNativeGameUI.Bind(openCenterBtn.GetComponent<UnityEngine.UI.Image>(), XingShuNativeSprite.BtnLarge, UnityEngine.UI.Image.Type.Sliced, false, Color.white);
-			if (ocbTxt != null) XingShuUIFactory.AddOutline(ocbTxt.gameObject, new Color(0.32f, 0.04f, 0.16f, 1f), new Vector2(1.4f, -1.4f));
-		}
+		if (ocbTxt != null) ocbTxt.fontStyle = FontStyle.Bold;
 
 		// 隐藏但可用的 Toast 横幅
 		_toastBannerObj = XingShuUIFactory.CreateUIObject("ToastBanner", _menuRootObj);
@@ -1180,22 +1210,19 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		tbRt.sizeDelta = new Vector2(280f, 34f);
 		UnityEngine.UI.Image tbImg = _toastBannerObj.AddComponent<UnityEngine.UI.Image>();
 		tbImg.type = UnityEngine.UI.Image.Type.Sliced;
-		if (glassStyle)
-		{
-			tbImg.sprite = XingShuGlassSkin.CardAccentSprite;
-			tbImg.color = Color.white;
-		}
-		else
-		{
-			tbImg.sprite = XingShuUIAssetService.GetRoundedFallbackSprite(10);
-			tbImg.color = new Color(0.11f, 0.12f, 0.16f, 0.94f);
-		}
+		tbImg.sprite = glassStyle
+			? XingShuGlassSkin.CardAccentSprite
+			: (comicStyle ? XingShuComicSkin.CardAccentSprite : XingShuVanillaSkin.DarkPillBadgeSprite);
+		tbImg.color = Color.white;
 		_toastCg = _toastBannerObj.AddComponent<CanvasGroup>();
-		_toastText = XingShuUIFactory.CreateText(_toastBannerObj, "ToastText", "", 13, glassStyle ? XingShuGlassSkin.TextPrimary : Color.white, TextAnchor.MiddleCenter);
+		Color toastTxtCol = glassStyle
+			? XingShuGlassSkin.TextPrimary
+			: (comicStyle ? XingShuComicSkin.TextPrimary : Color.white);
+		_toastText = XingShuUIFactory.CreateText(_toastBannerObj, "ToastText", "", 13, toastTxtCol, TextAnchor.MiddleCenter, FontStyle.Bold);
 		XingShuDetailLayout.Fill(_toastText.rectTransform, 10f, 2f, 10f, 2f);
 		_toastBannerObj.SetActive(false);
 
-		XingShuUITheme.RefreshFonts(_menuRootObj, glassMode: glassStyle);
+		XingShuUITheme.RefreshFonts(_menuRootObj, glassMode: glassStyle || comicStyle);
 		ResizeMenu();
 	}
 
@@ -1204,12 +1231,14 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		string name,
 		string title,
 		bool isMobile,
-		bool glassStyle,
+		int uiStyle,
 		bool initialValue,
 		out Toggle toggleOut,
 		out Text valueLabelOut,
 		Action<bool> onChanged)
 	{
+		bool glassStyle = uiStyle == 1;
+		bool comicStyle = uiStyle == 2;
 		GameObject row = XingShuUIFactory.CreateUIObject(name, parent);
 		LayoutElement le = row.AddComponent<LayoutElement>();
 		float rowH = isMobile ? 54f : 48f;
@@ -1219,25 +1248,13 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 		UnityEngine.UI.Image rowBg = row.AddComponent<UnityEngine.UI.Image>();
 		rowBg.type = UnityEngine.UI.Image.Type.Sliced;
-		if (glassStyle)
-		{
-			rowBg.sprite = XingShuGlassSkin.CardSprite;
-			rowBg.color = Color.white;
-		}
-		else
-		{
-			Sprite cardSp = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.RoundedLightCard) ?? XingShuUIAssetService.GetRoundedFallbackSprite(12);
-			rowBg.sprite = cardSp;
-			Color quickRowTint = new Color(1f, 1f, 1f, 0.86f);
-			rowBg.color = XingShuNativeGameUI.GetIfReady(XingShuNativeSprite.RoundedLightCard) != null ? quickRowTint : new Color(0.96f, 0.97f, 0.99f, 0.86f);
-			XingShuNativeGameUI.Bind(rowBg, XingShuNativeSprite.RoundedLightCard, UnityEngine.UI.Image.Type.Sliced, false, quickRowTint);
-		}
+		rowBg.sprite = glassStyle
+			? XingShuGlassSkin.CardSprite
+			: (comicStyle ? XingShuComicSkin.CardSprite : XingShuVanillaSkin.CardSprite);
+		rowBg.color = Color.white;
 
 		toggleOut = XingShuUIFactory.CreateToggleRow(row, name + "_Toggle", title, initialValue, onChanged);
-		if (glassStyle)
-		{
-			XingShuNativeGameUI.ClearPendingBindingsUnder(toggleOut.gameObject);
-		}
+		XingShuNativeGameUI.ClearPendingBindingsUnder(toggleOut.gameObject);
 		RectTransform tRt = toggleOut.GetComponent<RectTransform>();
 		tRt.anchorMin = Vector2.zero;
 		tRt.anchorMax = Vector2.one;
@@ -1248,61 +1265,63 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		{
 			lbl.fontSize = isMobile ? 16 : 14;
 			lbl.fontStyle = FontStyle.Bold;
-			lbl.color = glassStyle ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText;
-			lbl.rectTransform.offsetMin = new Vector2(glassStyle ? 14f : 16f, 0f);
-			lbl.rectTransform.offsetMax = new Vector2(glassStyle ? -116f : -118f, 0f);
+			lbl.color = glassStyle
+				? XingShuGlassSkin.TextPrimary
+				: (comicStyle ? XingShuComicSkin.TextPrimary : XingShuVanillaSkin.TextPrimary);
+			lbl.rectTransform.offsetMin = new Vector2(14f, 0f);
+			lbl.rectTransform.offsetMax = new Vector2(-116f, 0f);
 		}
 		Transform bgT = toggleOut.transform.Find("Background");
 		if (bgT != null)
 		{
 			RectTransform bgRt = bgT.GetComponent<RectTransform>();
 			bgRt.anchoredPosition = new Vector2(-14f, 0f);
-			if (glassStyle)
+			Outline bgOutline = bgT.GetComponent<Outline>();
+			if (bgOutline != null) UnityEngine.Object.Destroy(bgOutline);
+			UnityEngine.UI.Image bgImg = bgT.GetComponent<UnityEngine.UI.Image>();
+			if (bgImg != null)
 			{
-				Outline bgOutline = bgT.GetComponent<Outline>();
-				if (bgOutline != null) UnityEngine.Object.Destroy(bgOutline);
-				UnityEngine.UI.Image bgImg = bgT.GetComponent<UnityEngine.UI.Image>();
-				if (bgImg != null)
-				{
-					bgImg.sprite = XingShuGlassSkin.ToggleBgSprite;
-					bgImg.type = UnityEngine.UI.Image.Type.Sliced;
-					bgImg.preserveAspect = false;
-					bgImg.color = Color.white;
-				}
-				bgRt.sizeDelta = new Vector2(28f, 28f);
-				Transform chkT = bgT.Find("Checkmark");
-				if (chkT != null)
-				{
-					UnityEngine.UI.Image chkImg = chkT.GetComponent<UnityEngine.UI.Image>();
-					if (chkImg != null)
-					{
-						chkImg.sprite = XingShuGlassSkin.ToggleCheckSprite;
-						chkImg.type = UnityEngine.UI.Image.Type.Sliced;
-						chkImg.preserveAspect = false;
-						chkImg.color = Color.white;
-					}
-					RectTransform chkRt = chkT.GetComponent<RectTransform>();
-					if (chkRt != null) chkRt.sizeDelta = new Vector2(18f, 18f);
-				}
+				bgImg.sprite = glassStyle
+					? XingShuGlassSkin.ToggleBgSprite
+					: (comicStyle ? XingShuComicSkin.ToggleBgSprite : XingShuVanillaSkin.ToggleBgSprite);
+				bgImg.type = UnityEngine.UI.Image.Type.Sliced;
+				bgImg.preserveAspect = false;
+				bgImg.color = Color.white;
 			}
-			else
+			bgRt.sizeDelta = new Vector2(28f, 28f);
+			Transform chkT = bgT.Find("Checkmark");
+			if (chkT != null)
 			{
-				bgRt.sizeDelta = new Vector2(32f, 32f);
+				UnityEngine.UI.Image chkImg = chkT.GetComponent<UnityEngine.UI.Image>();
+				if (chkImg != null)
+				{
+					chkImg.sprite = glassStyle
+						? XingShuGlassSkin.ToggleCheckSprite
+						: (comicStyle ? XingShuComicSkin.ToggleCheckSprite : XingShuVanillaSkin.ToggleCheckSprite);
+					chkImg.type = UnityEngine.UI.Image.Type.Sliced;
+					chkImg.preserveAspect = false;
+					chkImg.color = Color.white;
+				}
+				RectTransform chkRt = chkT.GetComponent<RectTransform>();
+				if (chkRt != null) chkRt.sizeDelta = new Vector2(comicStyle ? 20f : 18f, comicStyle ? 20f : 18f);
 			}
 		}
 
+		Color valCol = glassStyle
+			? XingShuGlassSkin.AccentBlue
+			: (comicStyle ? XingShuComicSkin.TextAccent : XingShuVanillaSkin.RosePink);
 		valueLabelOut = XingShuUIFactory.CreateText(
 			row,
 			"ValueText",
 			"",
 			isMobile ? 13 : 12,
-			glassStyle ? XingShuGlassSkin.AccentBlue : XingShuUITheme.NumericAccent,
+			valCol,
 			TextAnchor.MiddleRight,
 			FontStyle.Bold);
 		RectTransform vRt = valueLabelOut.rectTransform;
 		vRt.anchorMin = vRt.anchorMax = new Vector2(1f, 0.5f);
 		vRt.pivot = new Vector2(1f, 0.5f);
-		vRt.anchoredPosition = new Vector2(glassStyle ? -50f : -54f, 0f);
+		vRt.anchoredPosition = new Vector2(-50f, 0f);
 		vRt.sizeDelta = new Vector2(76f, 24f);
 	}
 
@@ -2744,34 +2763,34 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 		if (_uguiTooltipObj != null && _ballButtonRt != null)
 		{
-			bool glass = XingShuRuntime.UI.XingShuGlassSkin.IsActive;
+			int uiStyle = XingShuRuntime.UI.XingShuUICenter.CenterStyle;
+			bool glass = uiStyle == 1;
+			bool comic = uiStyle == 2;
+			if (comic) XingShuRuntime.UI.XingShuComicSkin.EnsurePaletteInitialized();
 			UnityEngine.UI.Image bg = _uguiTooltipObj.GetComponent<UnityEngine.UI.Image>();
 			if (bg != null)
 			{
-				if (glass)
-				{
-					bg.sprite = XingShuRuntime.UI.XingShuGlassSkin.ShellSprite;
-					bg.type = UnityEngine.UI.Image.Type.Sliced;
-					bg.color = Color.white;
-				}
-				else
-				{
-					bg.sprite = XingShuRuntime.UI.XingShuUIAssetService.GetSprite("card_base.png");
-					bg.type = UnityEngine.UI.Image.Type.Sliced;
-					bg.color = Color.white;
-				}
+				bg.sprite = glass
+					? XingShuRuntime.UI.XingShuGlassSkin.ShellSprite
+					: (comic ? XingShuRuntime.UI.XingShuComicSkin.CardSprite : XingShuRuntime.UI.XingShuVanillaSkin.CardSprite);
+				bg.type = UnityEngine.UI.Image.Type.Sliced;
+				bg.color = Color.white;
 			}
 			Text titleTxt = _uguiTooltipObj.transform.Find("Title")?.GetComponent<Text>();
 			if (titleTxt != null)
 			{
-				titleTxt.color = glass ? XingShuRuntime.UI.XingShuGlassSkin.TextPrimary : XingShuRuntime.UI.XingShuUITheme.PrimaryText;
-				XingShuRuntime.UI.XingShuUITheme.ApplyCrispFont(titleTxt, glass);
+				titleTxt.color = glass
+					? XingShuRuntime.UI.XingShuGlassSkin.TextPrimary
+					: (comic ? XingShuRuntime.UI.XingShuComicSkin.TextPrimary : XingShuRuntime.UI.XingShuVanillaSkin.TextPrimary);
+				XingShuRuntime.UI.XingShuUITheme.ApplyCrispFont(titleTxt, glass || comic);
 			}
 			Text subTxt = _uguiTooltipObj.transform.Find("Sub")?.GetComponent<Text>();
 			if (subTxt != null)
 			{
-				subTxt.color = glass ? XingShuRuntime.UI.XingShuGlassSkin.TextSecondary : XingShuRuntime.UI.XingShuUITheme.SecondaryText;
-				XingShuRuntime.UI.XingShuUITheme.ApplyCrispFont(subTxt, glass);
+				subTxt.color = glass
+					? XingShuRuntime.UI.XingShuGlassSkin.TextSecondary
+					: (comic ? XingShuRuntime.UI.XingShuComicSkin.TextSecondary : XingShuRuntime.UI.XingShuVanillaSkin.TextSecondary);
+				XingShuRuntime.UI.XingShuUITheme.ApplyCrispFont(subTxt, glass || comic);
 			}
 
 			RectTransform ttRt = _uguiTooltipObj.GetComponent<RectTransform>();

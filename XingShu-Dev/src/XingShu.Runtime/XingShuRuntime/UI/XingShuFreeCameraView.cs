@@ -285,7 +285,7 @@ namespace XingShuRuntime.UI
 
             // 2. 同步状态徽章与详情
             int badgeState = !requested ? 0 : (!enabled ? 1 : 2);
-            bool glassActive = XingShuGlassSkin.IsActive;
+            bool glassActive = XingShuGlassSkin.IsDarkSurfaceActive;
             if (requestedChanged || enabledChanged || statusChanged || badgeState != _lastObservedBadgeState || glassActive != _lastObservedGlassActive)
             {
                 _lastObservedEnabled = enabled;

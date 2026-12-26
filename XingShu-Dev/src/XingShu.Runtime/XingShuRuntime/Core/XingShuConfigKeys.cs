@@ -638,9 +638,13 @@ internal static class XingShuConfigKeys
 	internal const bool PlayerKeyChipsEnabledDefault = true;
 	internal const string PlayerKeyChipsIds = "XINGSHU_KEY_CHIPS_IDS";
 
-	// 功能中心界面风格 (0=原版 UI 皮肤, 1=毛玻璃圆角通透框架)
+	// 功能中心界面风格 (0=原版精致 UI 皮肤, 1=毛玻璃圆角通透框架, 2=漫画贴纸风皮肤)
 	internal const string UiCenterStyle = "XINGSHU_UI_CENTER_STYLE";
 	internal const int UiCenterStyleDefault = 0;
+
+	// 漫画贴纸风皮肤配色预设 (0=派对明彩, 1=霓虹漫夜, 2=蜜桃汽水, 3=赛博青柠)
+	internal const string UiComicThemePreset = "XINGSHU_UI_COMIC_PRESET";
+	internal const int UiComicThemePresetDefault = 0;
 
 	// 毛玻璃 UI 自定义配色与透明度
 	internal const string UiGlassThemePreset = "XINGSHU_UI_GLASS_PRESET";

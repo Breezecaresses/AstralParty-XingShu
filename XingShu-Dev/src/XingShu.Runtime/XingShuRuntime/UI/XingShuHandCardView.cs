@@ -826,7 +826,7 @@ namespace XingShuRuntime.UI
 #else
             string curBridgeSummary = "";
 #endif
-            bool curGlass = XingShuGlassSkin.IsActive;
+            bool curDark = XingShuGlassSkin.IsDarkSurfaceActive;
             if (_lastObservedNeedFetch != curNeedFetch ||
                 _lastObservedActiveDisplay != curActiveDisplay ||
                 _lastObservedPveMode != curPveMode ||
@@ -834,7 +834,7 @@ namespace XingShuRuntime.UI
                 _lastObservedTruthMode != curTruthMode ||
                 _lastObservedResponse != curResponse ||
                 _lastObservedBridgeSummary != curBridgeSummary ||
-                _lastObservedGlass != curGlass ||
+                _lastObservedGlass != curDark ||
                 _lastObservedEnabled != curEnabled)
             {
                 _lastObservedNeedFetch = curNeedFetch;
@@ -844,15 +844,15 @@ namespace XingShuRuntime.UI
                 _lastObservedTruthMode = curTruthMode;
                 _lastObservedResponse = curResponse;
                 _lastObservedBridgeSummary = curBridgeSummary;
-                _lastObservedGlass = curGlass;
+                _lastObservedGlass = curDark;
 
                 if (_syncStatusText != null)
                 {
-                    string cOk = curGlass ? "#5CE2B0" : "#087059";
-                    string cMuted = curGlass ? "#9FB2CA" : "#64748B";
-                    string cWarn = curGlass ? "#FCD34D" : "#B45309";
-                    string cCyan = curGlass ? "#67E8F9" : "#0369A1";
-                    string cPurple = curGlass ? "#C4B5FD" : "#7E22CE";
+                    string cOk = curDark ? "#5CE2B0" : "#087059";
+                    string cMuted = curDark ? "#9FB2CA" : "#64748B";
+                    string cWarn = curDark ? "#FCD34D" : "#B45309";
+                    string cCyan = curDark ? "#67E8F9" : "#0369A1";
+                    string cPurple = curDark ? "#C4B5FD" : "#7E22CE";
 
                     string overlayTag = curEnabled
                         ? $"<color={cOk}>同步已启用</color>"
@@ -930,13 +930,13 @@ namespace XingShuRuntime.UI
                 {
                     bool isSupported = (curPveMode || curSpectatorMode || curTruthMode != HandTruthSourceMode.None);
                     _syncButton.interactable = isSupported;
-                    if (_syncButtonImage != null && !curGlass)
+                    if (_syncButtonImage != null && !curDark)
                     {
                         _syncButtonImage.color = isSupported ? Color.white : new Color(0.4f, 0.4f, 0.4f, 0.6f);
                     }
                     if (_syncButtonText != null)
                     {
-                        _syncButtonText.color = curGlass
+                        _syncButtonText.color = curDark
                             ? (isSupported ? XingShuGlassSkin.TextPrimary : XingShuGlassSkin.TextMuted)
                             : (isSupported ? XingShuUITheme.PrimaryText : XingShuUITheme.SecondaryText);
                     }
@@ -1092,11 +1092,6 @@ namespace XingShuRuntime.UI
                 Image img = i < _scalePresetImages.Count ? _scalePresetImages[i] : null;
                 Text txt = i < _scalePresetTexts.Count ? _scalePresetTexts[i] : null;
                 XingShuGlassSkin.ApplySelectableButton(img, txt, isSelected);
-                if (txt != null && !XingShuGlassSkin.IsActive)
-                {
-                    txt.color = isSelected ? XingShuUITheme.PrimaryText : XingShuUITheme.SecondaryText;
-                    txt.fontStyle = isSelected ? FontStyle.Bold : FontStyle.Normal;
-                }
             }
         }
 
@@ -1109,11 +1104,6 @@ namespace XingShuRuntime.UI
                 Image img = i < _rosterCollapseImages.Count ? _rosterCollapseImages[i] : null;
                 Text txt = i < _rosterCollapseTexts.Count ? _rosterCollapseTexts[i] : null;
                 XingShuGlassSkin.ApplySelectableButton(img, txt, isSelected);
-                if (txt != null && !XingShuGlassSkin.IsActive)
-                {
-                    txt.color = isSelected ? XingShuUITheme.PrimaryText : XingShuUITheme.SecondaryText;
-                    txt.fontStyle = isSelected ? FontStyle.Bold : FontStyle.Normal;
-                }
             }
         }
 
@@ -1126,11 +1116,6 @@ namespace XingShuRuntime.UI
                 Image img = i < _btnSizePresetImages.Count ? _btnSizePresetImages[i] : null;
                 Text txt = i < _btnSizePresetTexts.Count ? _btnSizePresetTexts[i] : null;
                 XingShuGlassSkin.ApplySelectableButton(img, txt, isSelected);
-                if (txt != null && !XingShuGlassSkin.IsActive)
-                {
-                    txt.color = isSelected ? XingShuUITheme.PrimaryText : XingShuUITheme.SecondaryText;
-                    txt.fontStyle = isSelected ? FontStyle.Bold : FontStyle.Normal;
-                }
             }
         }
     }

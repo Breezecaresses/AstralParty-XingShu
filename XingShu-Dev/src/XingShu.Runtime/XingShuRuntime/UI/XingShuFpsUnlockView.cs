@@ -91,7 +91,7 @@ namespace XingShuRuntime.UI
             FpsUnlockRuntime rt = FpsUnlockRuntime.Instance;
             int target = rt != null ? rt.Target : 0;
             int fps = rt != null ? Mathf.RoundToInt(rt.MeasuredFps) : 0;
-            bool glass = XingShuGlassSkin.IsActive;
+            bool glass = XingShuGlassSkin.IsDarkSurfaceActive;
 
             if (!_hasSyncedOnce || _lastTarget != target || _lastGlass != glass)
             {

@@ -581,17 +581,7 @@ namespace XingShuRuntime.UI
         private static void SetBtnHighlight(Button btn, bool active)
         {
             if (btn == null) return;
-            Image img = btn.GetComponent<Image>();
-            Text txt = btn.GetComponentInChildren<Text>();
-            if (XingShuGlassSkin.IsActive)
-            {
-                XingShuGlassSkin.ApplySelectableButton(img, txt, active);
-                return;
-            }
-            if (img != null)
-            {
-                img.color = active ? new Color(1f, 0.86f, 0.38f, 1f) : Color.white;
-            }
+            XingShuGlassSkin.ApplySelectableButton(btn, active);
         }
 
         private void RebuildOrHighlightFileList(CustomLobbyBackground bg, bool force)
@@ -724,10 +714,7 @@ namespace XingShuRuntime.UI
                 UpdateFileCardHeight(150f + listHeight);
             }
             UpdateFileRowHighlights(bg.CurrentIndex);
-            if (XingShuGlassSkin.IsActive)
-            {
-                XingShuGlassSkin.RestylePageForGlass(_root);
-            }
+            XingShuGlassSkin.RestyleActivePage(_root);
         }
 
         private void UpdateFileCardHeight(float totalHeight)
@@ -741,20 +728,12 @@ namespace XingShuRuntime.UI
 
         private void UpdateFileRowHighlights(int activeIdx)
         {
-            bool glass = XingShuGlassSkin.IsActive;
             for (int i = 0; i < _fileRowBgs.Count; i++)
             {
                 Image img = _fileRowBgs[i];
                 if (img == null) continue;
                 bool active = (i == activeIdx);
-                if (glass)
-                {
-                    XingShuGlassSkin.ApplySelectableButton(img, null, active);
-                }
-                else
-                {
-                    img.color = active ? new Color(1f, 0.88f, 0.45f, 1f) : new Color(0.95f, 0.96f, 0.99f, 0.92f);
-                }
+                XingShuGlassSkin.ApplySelectableButton(img, null, active);
             }
         }
 

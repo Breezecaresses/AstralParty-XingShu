@@ -353,7 +353,9 @@ namespace XingShuRuntime.Utilities
         {
             if (_root == null) return false;
             XingShuGlassSkin.EnsurePaletteInitialized();
+            if (XingShuUICenter.IsComicActive) XingShuComicSkin.EnsurePaletteInitialized();
             bool glass = XingShuGlassSkin.IsActive;
+            bool comic = XingShuUICenter.IsComicActive;
             int rev = XingShuGlassSkin.PaletteRevision;
             if (!force && _skinInitialized && _lastSkinGlass == glass && _lastSkinRevision == rev) return false;
             _skinInitialized = true;
@@ -365,12 +367,12 @@ namespace XingShuRuntime.Utilities
             XingShuGlassSkin.ApplyFloatingRowCard(_scrollBg, 3);
             XingShuGlassSkin.ApplyFloatingScrollbars(_root);
 
-            if (_accentBar != null) _accentBar.color = AccentColor;
-            if (_titleText != null) _titleText.color = glass ? XingShuGlassSkin.TextPrimary : Color.white;
-            if (_roundText != null) _roundText.color = AccentColor;
+            if (_accentBar != null) _accentBar.color = comic ? XingShuComicSkin.HeaderAccent : AccentColor;
+            if (_titleText != null) _titleText.color = glass ? XingShuGlassSkin.TextPrimary : (comic ? XingShuComicSkin.HeaderAccent : Color.white);
+            if (_roundText != null) _roundText.color = comic ? XingShuComicSkin.HeaderSubText : AccentColor;
             if (_footerText != null)
             {
-                Color fc = glass ? XingShuGlassSkin.TextMuted : StatsWidgetView.TextSubtleLight;
+                Color fc = glass ? XingShuGlassSkin.TextMuted : (comic ? XingShuComicSkin.TextMuted : StatsWidgetView.TextSubtleLight);
                 _footerText.color = new Color(fc.r, fc.g, fc.b, _textAlpha);
             }
 
@@ -392,7 +394,7 @@ namespace XingShuRuntime.Utilities
                     selected ? XingShuGlassSkin.FloatingButtonRole.Selected : XingShuGlassSkin.FloatingButtonRole.Neutral);
             }
 
-            XingShuUITheme.RefreshFonts(_root, glassMode: glass);
+            XingShuUITheme.RefreshFonts(_root, glassMode: glass || comic);
             return true;
         }
 
@@ -676,9 +678,11 @@ namespace XingShuRuntime.Utilities
             XingShuGlassSkin.ApplyFloatingRowCard(_rowBgs[idx], rowKind);
             var label = _rowTexts[idx];
             label.fontSize = fontSize;
-            Color textBase = XingShuGlassSkin.IsActive ? XingShuGlassSkin.TextPrimary : StatsWidgetView.TextPrimaryLight;
+            Color textBase = XingShuGlassSkin.IsActive
+                ? XingShuGlassSkin.TextPrimary
+                : (XingShuUICenter.IsComicActive ? XingShuComicSkin.TextPrimary : StatsWidgetView.TextPrimaryLight);
             label.color = new Color(textBase.r, textBase.g, textBase.b, _textAlpha);
-            XingShuUITheme.ApplyCrispFont(label, XingShuGlassSkin.IsActive);
+            XingShuUITheme.ApplyCrispFont(label, XingShuGlassSkin.IsActive || XingShuUICenter.IsComicActive);
             label.text = richContent;
             idx++;
         }

@@ -79,7 +79,18 @@ namespace XingShuRuntime.UI
         private static readonly Dictionary<int, CachedPageNodes> _pageNodeCache = new Dictionary<int, CachedPageNodes>();
 
         internal static bool IsActive => XingShuUICenter.IsGlassActive;
-        internal static int PaletteRevision => _paletteRevision;
+        internal static bool IsDarkSurfaceActive => XingShuUICenter.IsGlassActive || (XingShuUICenter.IsComicActive && XingShuComicSkin.IsDark);
+        internal static bool IsAccentButton(int imageInstanceId) => _accentButtonIds.Contains(imageInstanceId);
+        internal static int PaletteRevision => _paletteRevision + XingShuComicSkin.PaletteRevision * 1000 + XingShuUICenter.CenterStyle * 100000;
+
+        internal static void RestyleActivePage(GameObject pageRoot)
+        {
+            if (pageRoot == null) return;
+            int style = XingShuUICenter.CenterStyle;
+            if (style == 1) RestylePageForGlass(pageRoot);
+            else if (style == 2) XingShuComicSkin.RestylePageForComic(pageRoot);
+            else XingShuVanillaSkin.RestylePage(pageRoot);
+        }
 
         internal static void EnsurePaletteInitialized()
         {
@@ -301,6 +312,11 @@ namespace XingShuRuntime.UI
         internal static void ApplyFloatingShell(Image bg, float userAlpha)
         {
             if (bg == null) return;
+            if (XingShuUICenter.IsComicActive)
+            {
+                XingShuComicSkin.ApplyFloatingShell(bg, userAlpha);
+                return;
+            }
             EnsurePaletteInitialized();
             Sprite sp = IsActive ? ShellSprite : VanillaFloatingShellSprite;
             if (bg.sprite != sp) bg.sprite = sp;
@@ -311,18 +327,28 @@ namespace XingShuRuntime.UI
         internal static void ApplyFloatingHeader(Image bg)
         {
             if (bg == null) return;
+            if (XingShuUICenter.IsComicActive)
+            {
+                XingShuComicSkin.ApplyFloatingHeader(bg);
+                return;
+            }
             EnsurePaletteInitialized();
             Sprite sp = IsActive ? HeaderBarSprite : VanillaFloatingHeaderSprite;
             ApplySprite(bg, sp, Image.Type.Sliced, false);
         }
 
         /// <summary>
-        /// Styles a floating HUD inner card/surface for both Glass and Vanilla skins.
+        /// Styles a floating HUD inner card/surface for Glass, Comic Sticker, and Vanilla skins.
         /// styleKind: 0 = even card, 1 = odd card, 2 = active/accent card, 3 = scroll tray, 4 = pill header.
         /// </summary>
         internal static void ApplyFloatingRowCard(Image bg, int styleKind)
         {
             if (bg == null) return;
+            if (XingShuUICenter.IsComicActive)
+            {
+                XingShuComicSkin.ApplyFloatingRowCard(bg, styleKind);
+                return;
+            }
             EnsurePaletteInitialized();
             Sprite sp;
             if (IsActive)
@@ -353,6 +379,11 @@ namespace XingShuRuntime.UI
         internal static void ApplyFloatingButton(Button btn, FloatingButtonRole role)
         {
             if (btn == null) return;
+            if (XingShuUICenter.IsComicActive)
+            {
+                XingShuComicSkin.ApplyFloatingButton(btn, role);
+                return;
+            }
             EnsurePaletteInitialized();
             Image img = btn.GetComponent<Image>();
             Text txt = btn.GetComponentInChildren<Text>();
@@ -413,6 +444,11 @@ namespace XingShuRuntime.UI
         internal static void ApplyFloatingScrollbars(GameObject root)
         {
             if (root == null) return;
+            if (XingShuUICenter.IsComicActive)
+            {
+                XingShuComicSkin.ApplyFloatingScrollbars(root);
+                return;
+            }
             EnsurePaletteInitialized();
             bool glass = IsActive;
             Scrollbar[] bars = root.GetComponentsInChildren<Scrollbar>(true);
@@ -471,20 +507,13 @@ namespace XingShuRuntime.UI
                 }
                 return;
             }
+            if (XingShuUICenter.IsComicActive)
+            {
+                XingShuComicSkin.ApplySelectableButton(img, txt, selected);
+                return;
+            }
 
-            Sprite sp = XingShuUIAssetService.GetSprite(selected ? "button_selected.png" : "button_secondary.png");
-            if (img != null)
-            {
-                img.sprite = sp;
-                img.type = (sp != null && sp.border != Vector4.zero) ? Image.Type.Sliced : Image.Type.Simple;
-                img.color = XingShuUIAssetService.IsFallbackSprite(sp)
-                    ? (selected ? XingShuUITheme.Pink : new Color(0.92f, 0.94f, 0.97f, 1f))
-                    : Color.white;
-            }
-            if (txt != null)
-            {
-                txt.color = selected ? Color.white : XingShuUITheme.PrimaryText;
-            }
+            XingShuVanillaSkin.ApplySelectableButton(img, txt, selected);
         }
 
         internal static void ApplyStatusBadge(Image bg, Text txt, Color vanillaBgColor, Color vanillaTextColor, Color glassTextColor)
@@ -499,9 +528,13 @@ namespace XingShuRuntime.UI
                 }
                 return;
             }
+            if (XingShuUICenter.IsComicActive)
+            {
+                XingShuComicSkin.ApplyStatusBadge(bg, txt, vanillaBgColor, vanillaTextColor, glassTextColor);
+                return;
+            }
 
-            if (bg != null) bg.color = vanillaBgColor;
-            if (txt != null) txt.color = vanillaTextColor;
+            XingShuVanillaSkin.ApplyStatusBadge(bg, txt, vanillaBgColor, vanillaTextColor);
         }
 
         internal static void InvalidateRestyleCache(GameObject pageRoot = null)
@@ -908,10 +941,10 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "PluginHubScroll", out _content);
 
-            bool glass = XingShuUICenter.IsGlassActive;
-            Color primary = glass ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText;
-            Color secondary = glass ? XingShuGlassSkin.TextSecondary : XingShuUITheme.SecondaryText;
-            Color accent = glass ? XingShuGlassSkin.AccentMint : new Color(0.10f, 0.56f, 0.36f, 1f);
+            bool darkSurface = XingShuGlassSkin.IsDarkSurfaceActive;
+            Color primary = darkSurface ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText;
+            Color secondary = darkSurface ? XingShuGlassSkin.TextSecondary : XingShuUITheme.SecondaryText;
+            Color accent = darkSurface ? XingShuGlassSkin.AccentMint : new Color(0.10f, 0.56f, 0.36f, 1f);
 
             GameObject hero = XingShuViewCardHelper.CreateCardContainer(_content, "Card_GlassFrameworkHeader", 216f, featureHeader: true);
             Text title = XingShuUIFactory.CreateText(hero, "Title", $"星枢核心框架引擎 v{XingShuPluginEngine.EngineVersion}  ·  局内热载宿主 (API v{XingShuPluginEngine.ApiVersion})", 18, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -967,7 +1000,7 @@ namespace XingShuRuntime.UI
                 RefreshActionStatusLine();
             }, 148f, 34f, 13);
 
-            string styleBtnLabel = glass ? "切换原版皮肤" : "切换毛玻璃皮肤";
+            string styleBtnLabel = "切换" + XingShuUICenter.NextStyleLabel(XingShuUICenter.CenterStyle);
             XingShuViewCardHelper.CreateActionButton(btnRow, "SwitchSkinStyle", styleBtnLabel, () => _onSwitchStyle?.Invoke(), 144f, 34f, 13);
 
             RebuildMountedPluginCards();
@@ -1002,9 +1035,9 @@ namespace XingShuRuntime.UI
             _lastUpdaterRevision = XingShuPluginHotUpdater.Revision;
             _lastActiveModCount = activeMods.Length;
 
-            bool glass = XingShuUICenter.IsGlassActive;
-            Color primary = glass ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText;
-            Color secondary = glass ? XingShuGlassSkin.TextSecondary : XingShuUITheme.SecondaryText;
+            bool darkSurface = XingShuGlassSkin.IsDarkSurfaceActive;
+            Color primary = darkSurface ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText;
+            Color secondary = darkSurface ? XingShuGlassSkin.TextSecondary : XingShuUITheme.SecondaryText;
 
             if (_pluginSummaryText != null)
             {
@@ -1243,10 +1276,7 @@ namespace XingShuRuntime.UI
                 TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(gDesc.rectTransform, 42f, 150f, 40f);
 
-            if (glass)
-            {
-                XingShuGlassSkin.RestylePageForGlass(_root);
-            }
+            XingShuGlassSkin.RestyleActivePage(_root);
         }
 
         internal void UpdateSync()

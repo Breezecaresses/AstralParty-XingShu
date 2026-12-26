@@ -188,7 +188,7 @@ namespace XingShuRuntime.UI
             }
 
             int badgeState = !enabled ? 0 : (!isBattle ? 1 : (hookRegistered ? 3 : 2));
-            bool glassActive = XingShuGlassSkin.IsActive;
+            bool glassActive = XingShuGlassSkin.IsDarkSurfaceActive;
             if (_statusBadgeText != null && (badgeState != _lastObservedBadgeState || glassActive != _lastObservedGlassActive))
             {
                 _lastObservedBadgeState = badgeState;

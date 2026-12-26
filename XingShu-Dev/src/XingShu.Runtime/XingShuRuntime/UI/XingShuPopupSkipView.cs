@@ -114,7 +114,7 @@ namespace XingShuRuntime.UI
 
         internal void UpdateSync()
         {
-            bool glass = XingShuGlassSkin.IsActive;
+            bool glass = XingShuGlassSkin.IsDarkSurfaceActive;
             int rev = PopupSkipRuntime.StateRevision;
             string status = PopupSkipRuntime.GetStatusSummary();
 
