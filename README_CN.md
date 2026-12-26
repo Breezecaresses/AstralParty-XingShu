@@ -135,10 +135,7 @@ AstralParty-XingShu/
 ├── XingShu-Dev/                          # 游戏内 C# Unity 模块化运行时
 │   ├── src/XingShu.Runtime/              # 37 项官方模块、原生功能中心、手牌真值与房间控制
 │   └── tools/                            # 编译脚本、一致性校验与生命周期测试
-├── AndroidInstaller/                     # 历史归档目录（安卓正式源码已迁至独立仓库 AstralParty-XingShu-Android）
-│   ├── app/                              # Compose UI、Shizuku 接入、HTTPS 按需缓存与单元测试
-│   └── localadb/                         # 无线/USB ADB 协议实现模块
-├── tools/                                # 发布包封装、APK 构建签名与 Python 自动化测试
+├── tools/                                # 发布包封装、核心清单生成、签名与自动化测试
 ├── docs/                                 # 使用指南、技术规范与版本发布记录
 └── LICENSE                               # AstralParty-XingShu 许可与合理使用条款
 ```

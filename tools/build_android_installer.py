@@ -36,6 +36,7 @@ def main():
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--previous-manifest',type=Path,action='append',default=[],help='Additional intact local candidate for this exact game baseline')
     p.add_argument('--build-dir',type=Path,help='Optional empty ASCII-only build directory (Windows AIDL limitation)')
+    p.add_argument('--source',type=Path,help='Path to AndroidInstaller project (standalone repo AstralParty-XingShu-Android/AndroidInstaller)')
     a=p.parse_args()
     candidate_url=validate_https_url(a.candidate_url,'--candidate-url')
     vanilla_url=validate_https_url(a.vanilla_url,'--vanilla-url')
@@ -44,7 +45,9 @@ def main():
     assert m['package']=='com.feimo.astralparty' and m['appVersion']=='3.3.0'
     validate_baseline_manifest(m)
     assert sha(patch)==m['candidateSha256'] and sha(a.vanilla)==m['originalSha256']
-    source=ROOT/'AndroidInstaller'
+    source=(a.source.resolve() if a.source else (ROOT/'AndroidInstaller'))
+    if not (source/'app/src/main/assets/update-public-cert.txt').is_file():
+        raise RuntimeError('AndroidInstaller moved to standalone repo AstralParty-XingShu-Android; pass --source <path-to-AndroidInstaller> or run build_android_installer.py from that repository.')
     assert (source/'app/src/main/assets/update-public-cert.txt').read_bytes() == (ROOT/'tools/update-public-cert.txt').read_bytes(), 'Desktop and Android update identities differ'
     if a.build_dir:
         project=a.build_dir.resolve()

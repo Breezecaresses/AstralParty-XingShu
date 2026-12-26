@@ -135,10 +135,7 @@ AstralParty-XingShu/
 ├── XingShu-Dev/                          # In-game C# Unity modular runtime
 │   ├── src/XingShu.Runtime/              # 37 official modules, Native UI Center, HandTruth & Room control
 │   └── tools/                            # MSBuild scripts, C# conformance & lifecycle test runners
-├── AndroidInstaller/                     # Legacy archived directory (active Android source lives in AstralParty-XingShu-Android)
-│   ├── app/                              # Compose UI, Shizuku integration, HTTPS SHA-256 cache & tests
-│   └── localadb/                         # Wireless/USB ADB protocol module
-├── tools/                                # Release packagers, APK builder, signer & Python unit tests
+├── tools/                                # Release packagers, core manifest tools, signer & Python unit tests
 ├── docs/                                 # User guides and validation/release records
 └── LICENSE                               # AstralParty-XingShu License & Fair Use Terms
 ```

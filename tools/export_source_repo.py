@@ -9,7 +9,6 @@ from project_paths import project_document
 ROOT = Path(__file__).resolve().parents[1]
 FOLDERS = [
     'tools/community_sdk',
-    'AndroidInstaller',
     'XingShu-Dev/src/XingShu.Runtime', 'XingShu-Dev/assets/vanilla-ui-r3',
     'XingShu-Dev/assets/native-praise',
     'XingShu-Dev/tools/MatchLifecycleTests', 'XingShu-Dev/tests',
