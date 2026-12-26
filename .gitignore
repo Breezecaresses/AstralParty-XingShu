@@ -42,9 +42,8 @@ lerna-debug.log*
 # Build outputs
 **/dist/
 **/dist-launcher/
-# Optional original artwork for the web profile. The public checkout uses the catalog.
+# Original artwork. Older deployments may still have copies here, the web no longer reads them.
 /AstralParty-Hub/public/profile-art/
-# Optional replay portraits supplied separately for web deployments.
 /AstralParty-Hub/public/catalog/UT_AccountHeadShot_Monster_*.png
 /AstralParty-Hub/public/catalog/UT_AccountHeadShot_Boss_*.png
 **/build/

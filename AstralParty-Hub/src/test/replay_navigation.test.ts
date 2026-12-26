@@ -292,23 +292,14 @@ assert.equal(tileLabel({ ...tile, isShop: true }, false), '商');
 assert.equal(tileLabel({ ...tile, isShop: true }, true), '商15');
 assert.equal(tileLabel({ ...tile, isHome: true }, false), '起');
 
-// Both web and launcher provide panel and foreground tokens for their active theme.
-const css = readFileSync(new URL('../pages/player/replay/replay.css', import.meta.url), 'utf8');
-const tooltip = /\.replay-chart-tooltip\s*\{([^}]*)\}/.exec(css)?.[1] || '';
-assert.match(tooltip, /background:\s*var\(--bg-panel\)/);
-assert.match(tooltip, /\bcolor:\s*var\(--text-primary\)/);
-// The web top bar is sticky. Scroll to the tabs, with any link warning
-// immediately below the anchor rather than out of view above it.
-const page = readFileSync(new URL('../pages/player/ReplayAnalyzerPage.tsx', import.meta.url), 'utf8');
-// Two history entries can resolve to the very same frame. Both the board and
-// the jump effect need to reset even if React reuses the loaded report.
-assert.match(page, /key: routeKey\s*\} = useLocation\(\)/);
-assert.match(page, /const playbackKey = routeKey[^;]*loaded\?\.revision/);
-assert.match(page, /<ReplayBoardView\s+key=\{playbackKey\}/);
-assert.match(page, /resolveReplayStep\(report, searchParams, moments\)[^}]*\}, \[playbackKey,[^\]]*moments/);
-assert.match(page, /request\.current = requestForReplayRoute\(request\.current, queryMid, privateLink\)/);
-assert.match(page, /params\.set\('history', 'off'\);\s*setSearchParams\(params, \{ replace: true/);
-const momentsCss = readFileSync(new URL('../pages/player/replay/replayMoments.css', import.meta.url), 'utf8');
-assert.match(page, /<nav className="replay-tabs[^>]*ref=\{tabsRef\}[\s\S]*?<\/nav>\s*\{linkNotice &&/);
-assert.match(momentsCss, /\.replay-tabs[^{]*\{\s*scroll-margin-block-start:\s*(?:9\d|[1-9]\d{2,})px/);
+// Two history entries can resolve to the very same frame. Both the board and the jump need to reset
+// even if React reuses the loaded report, on the website and in the launcher alike.
+const read = (file: string) => readFileSync(new URL('../xs/' + file, import.meta.url), 'utf8');
+assert.match(read('replay/Match.tsx'), /if \(placed !== startKey\) \{\s*setPlaced\(startKey\)/);
+assert.match(read('replay/Match.tsx'), /<Playback\s+key=\{startKey\}/);
+for (const page of [read('web/replay/useReplay.ts'), read('launcher/data/replay/ReplayPage.tsx')]) {
+  assert.match(page, /\.current = requestForReplayRoute\(\w+\.current, \w+, privateLink\)/);
+  assert.match(page, /\.set\('history', 'off'\)/);
+  assert.match(page, /resolveReplayStep\(report, \w+, moments\)/);
+}
 console.log('Replay navigation tests passed.');

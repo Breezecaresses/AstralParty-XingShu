@@ -66,7 +66,12 @@ export class ProfileRequests {
   private owner: string | null = null;
   private ownerListeners = new Set<() => void>();
 
-  constructor(now = () => Date.now()) { this.now = now; }
+  private readonly maxEntries: number;
+
+  constructor(now = () => Date.now(), maxEntries = 64) {
+    this.now = now;
+    this.maxEntries = Math.max(1, maxEntries);
+  }
 
   retryTime(lane: Lane) { return lane === 'device' ? 0 : this.blockedUntil; }
 
@@ -229,10 +234,10 @@ export class ProfileRequests {
         created.done = true;
         created.completedAt = this.now();
         created.expires = Math.min(expires, created.completedAt + PROFILE_CACHE_MS);
-        if (this.entries.size > 64) {
+        if (this.entries.size > this.maxEntries) {
           for (const [k, item] of this.entries) {
             if (item.done) this.entries.delete(k);
-            if (this.entries.size <= 64) break;
+            if (this.entries.size <= this.maxEntries) break;
           }
         }
       }, () => {

@@ -56,13 +56,8 @@ for (const icon of replayChipIcons(gameCatalog.chips)) {
   assert.ok(existsSync(new URL('../../public' + gameCatalog.assets[icon.asset], import.meta.url)), icon.label);
 }
 
-const source = (file: string) => readFileSync(new URL('../pages/player/replay/' + file, import.meta.url), 'utf8');
-const exportsPage = source('ReplayChipsAndExports.tsx');
-assert.match(exportsPage, /heldChipNames\(p\.relics\)/);
-assert.match(exportsPage, /导出完整结构化 JSON[\s\S]*?玩家 UID[^<]*?手牌[\s\S]*?导出 \.json/);
-assert.match(source('ReplayOverviewTabs.tsx'), /<ReplayHeldChips\b[^>]*relics=\{p\.relics\}/);
-assert.match(source('ReplayHeldChips.tsx'), /chips\.map\(chip =>/);
-assert.match(source('ReplayHeldChips.tsx'), /replay-relic-fallback[^>]*>\{chip\.name\}/);
-assert.match(source('replay.css'), /\.replay-relic \.library-image-missing,\s*\.replay-relic img \+ \.replay-relic-fallback\s*\{\s*display: none/);
-assert.match(source('replay.css'), /\.replay-relics-icons\s*\{[^}]*flex-wrap:\s*wrap/);
+// The export view lists the chips by name, and says what the full JSON gives away before anyone shares it.
+const exportsView = readFileSync(new URL('../xs/replay/Extras.tsx', import.meta.url), 'utf8');
+assert.match(exportsView, /heldChipNames\(player\.relics\)/);
+assert.match(exportsView, /玩家 UID[^<]*?手牌[\s\S]*?xingshu-analysis-/);
 console.log('Replay held chip icon tests passed.');

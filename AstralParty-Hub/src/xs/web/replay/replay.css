@@ -1,0 +1,36 @@
+/* 网页的回放页只管页边，里面的样子和启动器是同一份（xs/replay/replay.css）。 */
+.xsrp {
+  --xs-page-r: var(--xs-page-x);
+
+  max-width: calc(1584px + 2 * var(--xs-page-x));
+  margin: 0 auto;
+}
+
+/* 底部那排导航的高度，和 useMedia 里的 SMALL 是同一个条件 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsrp {
+    --xs-replay-under: 64px;
+  }
+
+  /* 小于 16px 的输入框，iPhone 点开时会把整页放大 */
+  .xsw main.xsrp :is(.xs-input, .xs-select) {
+    font-size: 16px;
+  }
+}
+
+/* 早几年的浏览器不认识 :has()，打印时顶栏这些另外收起来 */
+@media print {
+  @supports not selector(:has(a)) {
+    .xsw-top,
+    .xsw-foot,
+    .xsw-tabs {
+      display: none !important;
+    }
+  }
+}
+
+.xsrp-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

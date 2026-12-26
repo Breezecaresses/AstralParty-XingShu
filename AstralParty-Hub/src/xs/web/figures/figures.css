@@ -1,0 +1,56 @@
+/* 代表角色和地图的小方格画。--room 是最多能有多宽，用的地方自己改；--dot 是屏幕上的一个点，由部件写上。 */
+
+.xsw-figure {
+  --size: var(--room, 40px);
+
+  display: block;
+  flex: none;
+  width: var(--size);
+  max-width: none;
+  height: auto;
+  aspect-ratio: 1;
+  image-rendering: pixelated;
+  user-select: none;
+}
+
+/* 一格正好占整数个点。多出来的 0.02px 是怕算出 4.9999 个点。 */
+@supports (width: round(down, 1px, 1px)) {
+  .xsw-figure {
+    --size: max(16 * var(--dot), round(down, var(--room, 40px) + 0.02px, 16 * var(--dot)));
+  }
+}
+
+/* 站在方块上：脚踩在里面，头比方块高一点。 */
+.xsw-stand {
+  position: relative;
+}
+
+.xsw-stand > .xsw-figure {
+  position: absolute;
+  right: 0;
+  bottom: max(15%, 100% + 3px - var(--size));
+  left: 0;
+  margin: 0 auto;
+}
+
+/* 跳一下：一格一格地上去，再一格一格地下来。 */
+@keyframes xsw-hop {
+  50% {
+    transform: translateY(-18.75%);
+  }
+}
+
+.xsw-mosaic {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 空着的格子。 */
+.xsw-mosaic > rect {
+  fill-opacity: 0.055;
+}
+
+.xsw-mosaic > pattern {
+  fill: #fff;
+}

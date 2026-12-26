@@ -1,0 +1,412 @@
+/* ==========================================================================
+   作者管理自己的模组。类名一律 .xsm- 开头，颜色只用现有的变量。
+   输入框、保存的那一排、选文件的地方是全站共用的，在 form/form.css 里。
+   节与节之间靠留白和一条细线分开，不用卡片。
+   ========================================================================== */
+
+/* -- 最上面：回去的路，一句话说现状 -------------------------------------------------- */
+.xsm-head {
+  padding-top: 8px;
+  padding-bottom: 48px;
+}
+
+.xsm-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  margin-left: -12px;
+  padding: 0 12px;
+  border-radius: var(--xs-r-btn);
+  color: var(--xs-text-3);
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xsm-back:hover {
+  background: var(--xs-hover);
+  color: var(--xs-text);
+}
+
+.xsm-back + .xsm-back {
+  margin-left: 0;
+}
+
+.xsm-head > h1 {
+  max-width: 24em;
+  margin-top: 16px;
+  font-size: clamp(30px, 3.2vw, 46px);
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+}
+
+.xsm-head > p {
+  max-width: 44em;
+  margin-top: 12px;
+  color: var(--xs-text-2);
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.xsm-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 24px;
+  max-width: 1000px;
+  margin-top: 28px;
+}
+
+.xsm-out > p {
+  flex: 1 1 320px;
+  line-height: 1.7;
+}
+
+/* -- 左边一列节名，右边是内容 -------------------------------------------------------- */
+.xsm-body {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 720px);
+  column-gap: clamp(32px, 4.6vw, 80px);
+}
+
+.xsm-nav {
+  position: sticky;
+  top: 32px;
+  display: grid;
+  align-self: start;
+}
+
+.xsm-nav > .xs-dot {
+  position: absolute;
+  top: 18px;
+  left: 4px;
+  transition: transform 220ms var(--xs-ease);
+}
+
+.xsm-nav > a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px 0 24px;
+  border-radius: var(--xs-r-btn);
+  color: var(--xs-text-3);
+  transition: color var(--xs-fast) ease;
+}
+
+/* 竖着排的一列，字都从同一条线开始。 */
+.xsm-nav .xs-hold {
+  align-items: flex-start;
+}
+
+.xsm-nav > a:hover,
+.xsm-nav > a[aria-current] {
+  color: var(--xs-text);
+}
+
+.xsm-nav > a[aria-current] {
+  font-weight: 700;
+}
+
+/* -- 每一节 ----------------------------------------------------------------------- */
+.xsm-part {
+  padding: 52px 0 56px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsm-part:first-child {
+  padding-top: 4px;
+  border-top: 0;
+  scroll-margin-top: 40px;
+}
+
+.xsm-part:last-child {
+  padding-bottom: 0;
+}
+
+.xsm-part > h2 {
+  font-size: 26px;
+  line-height: 1.3;
+}
+
+.xsm-part h3 {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.xsm-part > h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 48px;
+}
+
+.xsm-lead {
+  max-width: 44em;
+  margin-top: 8px;
+  color: var(--xs-text-2);
+  line-height: 1.7;
+}
+
+.xsm-part > :is(.xsf-fine, .xsf-said, .xsw-error) {
+  margin-top: 12px;
+}
+
+/* -- 表单 ------------------------------------------------------------------------- */
+.xsm-url {
+  color: var(--xs-text-2);
+  overflow-wrap: anywhere;
+}
+
+.xsm-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 0 16px;
+}
+
+.xsm-checks > .xsw-check {
+  align-items: center;
+  min-height: 44px;
+  color: var(--xs-text);
+  font-size: 15px;
+}
+
+/* 正文：编辑和预览两个按钮放在名字那一行的右边 */
+.xsm-write {
+  position: relative;
+}
+
+.xsm-write .xsf-label {
+  align-items: center;
+  min-height: 52px;
+  padding-right: 200px;
+}
+
+.xsm-write > .xsw-seg {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.xsm-write > .xsw-seg > button {
+  height: 44px;
+  padding: 0 18px;
+}
+
+.xsm-preview {
+  min-height: 240px;
+  padding: 16px 18px;
+  border: 1.5px solid var(--xs-line);
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-surface);
+}
+
+.xsm-preview > p {
+  color: var(--xs-text-3);
+}
+
+.xsm-part > .xsf-save {
+  margin-top: 24px;
+}
+
+.xsm-part > .xsf-drop {
+  margin-top: 18px;
+}
+
+/* -- 更新记录里能展开的说明 ------------------------------------------------------------- */
+.xsm-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  color: var(--xs-text-3);
+  cursor: pointer;
+  list-style: none;
+}
+
+.xsm-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.xsm-more > summary:hover {
+  color: var(--xs-text);
+}
+
+.xsm-more > summary > .xs-sign {
+  font-size: 12px;
+  transition: transform var(--xs-fast) var(--xs-ease);
+}
+
+.xsm-more[open] > summary > .xs-sign {
+  transform: rotate(180deg);
+}
+
+.xsm-more > .xsd-prose {
+  padding-bottom: 10px;
+  font-size: 15px;
+}
+
+/* -- 图片 ------------------------------------------------------------------------- */
+.xsm-cover {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  margin-top: 28px;
+}
+
+.xsm-cover .xsf-fine {
+  margin-top: 6px;
+}
+
+.xsm-cover .xsf-save {
+  margin-top: 16px;
+}
+
+.xsm-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--xs-line);
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-tile);
+  color: var(--xs-text-3);
+  text-align: center;
+}
+
+.xsm-frame > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 封面和模组页、首页上看到的一样：正方形，裁掉多出来的。 */
+.xsm-cover > .xsm-frame {
+  aspect-ratio: 1;
+  border-radius: 17%;
+}
+
+.xsm-cover > .xsm-frame > img {
+  object-fit: cover;
+}
+
+.xsm-frame > .xs-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+}
+
+.xsm-shots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 36px 24px;
+  margin-top: 28px;
+}
+
+.xsm-shots > li,
+.xsm-shots > li > form {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+/* -- 要离开时的提醒 ------------------------------------------------------------------ */
+.xsm-leave {
+  margin-top: 26px;
+}
+
+/* -- 手机：节名变成最上面的一排，翻页时一直留着 ------------------------------------------ */
+@media (max-width: 900px) {
+  .xsm-head {
+    padding-top: 4px;
+    padding-bottom: 24px;
+  }
+
+  .xsm-head > h1 {
+    margin-top: 8px;
+    font-size: 28px;
+  }
+
+  /* 不用 grid：格子里的东西只能粘在自己那一格里，翻过去就不见了。 */
+  .xsm-body {
+    display: block;
+  }
+
+  .xsm-nav {
+    top: 0;
+    z-index: 5;
+    display: flex;
+    margin: 0 calc(-1 * var(--xs-page-x));
+    padding: 0 calc(var(--xs-page-x) - 12px);
+    overflow-x: auto;
+    border-bottom: 1px solid var(--xs-line);
+    background: var(--xs-bg);
+    scrollbar-width: none;
+  }
+
+  .xsm-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .xsm-nav > .xs-dot {
+    top: 20px;
+    left: 10px;
+  }
+
+  .xsm-nav > a {
+    flex: 0 0 auto;
+    gap: 6px;
+    height: 48px;
+    padding: 0 10px 0 24px;
+  }
+
+  .xsw .xs-root .xsm-nav > a:focus-visible {
+    outline-offset: -5px;
+  }
+
+  /* 放不下“未保存”三个字，画一个空心的小方块。读屏软件照样读那三个字。 */
+  .xsm-nav em.xs-tag {
+    width: 9px;
+    height: 9px;
+    padding: 0;
+    overflow: hidden;
+    border: 1.5px solid var(--xs-text-3);
+    border-radius: var(--xs-r-dot);
+    background: none;
+    text-indent: 12px;
+    white-space: nowrap;
+  }
+
+  /* 滚到一节时，标题要露在那一排下面。 */
+  .xsm-part {
+    padding: 40px 0 44px;
+    scroll-margin-top: 32px;
+  }
+
+  .xsm-part:first-child {
+    padding-top: 32px;
+    scroll-margin-top: 40px;
+  }
+
+  /* 用键盘走到的输入框，不能停在那一排的后面。 */
+  .xsm-part :is(input, textarea, select, button, a, summary) {
+    scroll-margin-top: 64px;
+  }
+
+  .xsm-part > h2 {
+    font-size: 24px;
+  }
+
+  .xsm-cover,
+  .xsm-shots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xsm-cover > .xsm-frame {
+    width: 220px;
+  }
+}

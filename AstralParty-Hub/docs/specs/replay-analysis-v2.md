@@ -18,7 +18,7 @@
 
 完整回放、摘要和文件解析共用前端请求限制，支持取消、超时及服务端限流退避。服务端仍需独立实施并发和频率限制。
 
-## 更新配置与可选头像
+## 更新配置与像素头像
 
 角色数据与怪物头像索引已随源码提供。更新游戏版本时，在仓库根目录使用与图鉴版本对应的国服配置包核对数据。需具备现有图鉴导出工具的 Python 依赖。
 
@@ -28,15 +28,14 @@ python -B tools/export_replay_role_data.py --config-bundle "<GameData_CN 配置�
 
 去掉 `--check` 会重新生成两个 JSON。版本或配置摘要变化时，先核实来源和图鉴版本。复核新增角色、筹码、怪物名称和变体的头像映射。
 
-启动器按资源键读取本地游戏美术。网页优先使用图鉴和已提供的单体头像。缺图时显示通用像素图标，保留名称、BOSS 标记和血量。可选 PNG 不随 Git 分发。已取得网页使用权限的部署方可在 `AstralParty-Hub` 目录执行以下命令。
+网页和启动器的回放页把角色和怪物画成 16×16 格的像素小头像，不读取头像图片。格子存在 `src/xs/web/figures/heroes.generated.json` 和 `src/xs/replay/monsters.generated.json` 里。图鉴或怪物索引更新后，在仓库根目录重新生成。需要 Pillow。
 
 ```powershell
-node scripts/sync-replay-art.mjs --check "<单一版本和渠道的头像目录>"
-node scripts/sync-replay-art.mjs "<单一版本和渠道的头像目录>"
-node scripts/sync-replay-art.mjs --check
+python -B tools/export_web_figures.py
+python -B tools/export_web_figures.py --monsters "<单一版本和渠道的头像目录>"
 ```
 
-脚本只导入索引需要且图鉴缺少的图片，遇到同名冲突会停止。之后重启开发服务器或重新构建网页。注意 `public/catalog` 下的 PNG 会进入网页产物，公开部署前应确认分发范围。
+第一条只读仓库里的图鉴，第二条连怪物一起生成，头像目录里要有 `UT_AccountHeadShot_*.png`。加上 `--check` 只核对，不写文件。没有收录的怪物显示“怪”字，名称、BOSS 标记和血量照常显示。不打算公开怪物头像的部署，可以把 `monsters.generated.json` 的内容换成 `{}`。
 
 ## 回归检查
 
@@ -55,5 +54,5 @@ Get-ChildItem -LiteralPath src/test -Filter '*.test.ts' -File |
 
 1. 分别载入个人 PVP、组队模式和合作 PVE，核对胜负口径、名场面与战报。缺轮、并列和重复玩家记录不应推导出确定翻盘。
 2. 核对多笔代付支援同一次升星、辅助升星和连续开店的回放。按角色检查受助者、笔数、金额与回看位置。
-3. 同一格出现多名角色和怪物时，开关格号、放大并切换步骤，核对血量与详情。检查有、无可选头像两种网页环境。
+3. 同一格出现多名角色和怪物时，开关格号、放大并切换步骤，核对血量与详情。
 4. 从个人主页、历史、上传和分享链接分别进入。在两个窗口重载同编号回放，确认旧请求不覆盖新版摘要。检查分享定位、收藏、备注及导出内容。

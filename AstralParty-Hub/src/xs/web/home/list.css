@@ -1,0 +1,64 @@
+/* ==========================================================================
+   首页的清单上，只有首页才有的几样：正在只看哪个标签、两个下拉框、没读到最新清单时的说明。
+   一行一行的模组和右边的大方块在 mods/rows.css。
+   ========================================================================== */
+
+/* 从旧链接带来的标签：说清正在只看它，点一下去掉。 */
+.xsl-only {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px 0 14px;
+  border-radius: 11px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.xsl-only:hover {
+  color: var(--xs-text);
+}
+
+.xsl-stale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 6px 0 14px;
+  padding: 10px 12px 10px 20px;
+  border-radius: var(--xs-r-btn-lg);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+}
+
+.xsl-stale > .xs-btn {
+  border-color: currentColor;
+  color: inherit;
+}
+
+/* 清单还没来：先把页脚挡在屏幕外面，来了以后它才不会从眼前跳下去。 */
+.xsl-soon {
+  height: 100vh;
+}
+
+/* 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsl-only,
+  .xsl-bar > .xsw-pick {
+    display: inline-flex;
+    vertical-align: top;
+  }
+
+  .xsl-only {
+    max-width: 60%;
+    margin-right: 8px;
+  }
+
+  .xsl-types + .xsw-pick {
+    margin-left: -14px;
+  }
+}

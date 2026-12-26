@@ -1,0 +1,1816 @@
+/* ==========================================================================
+   数据统计。最上面一行七格；左边一句话、一排条件、一行一个的清单，右边一个大方块说正指着的那一个。
+   类名一律 .xst- 开头。两栏的版面和大方块在 mods/rows.css，一行格子在 web.css 的 .xsw-way，开头那句话在 account/head.css。
+   从哪一页过来，几份样式的先后就不一样：和 rows.css 写在同一个元素上的（大方块、搜索框），前面都多写一层 .xst。
+   ========================================================================== */
+
+/* -- 颜色 -------------------------------------------------------------------------
+   五种难度各一种颜色（2026-12-25 定的“落日”），全站只写在这里。
+   --h0 到 --h4 是一格里有多少，从少到多。后面跟着 -f 的是写在上面的字。 */
+.xst {
+  --normal: #f5b325;
+  --normal-f: #221e2e;
+  --hard: #ee6a38;
+  --hard-f: #221e2e;
+  --nightmare: #d81f68;
+  --nightmare-f: #fff;
+  --crazy: #5e3a9c;
+  --crazy-f: #fff;
+  --extreme: #221e2e;
+  --extreme-f: #ffc83d;
+  --none: #c4bdd4;
+  --h0: #ece8f4;
+  --h1: #d3cae7;
+  --h2: #a99bcb;
+  --h3: #64578c;
+  --h4: #2c2540;
+  --h-low: #2b2340;
+  --h-mid: #2b2340;
+  --h-high: #fff;
+}
+
+/* 大方块一直是深色的，里面用夜间的那一套。 */
+.xst[data-xs-scheme='dark'],
+.xst .xst-hundred {
+  --normal: #ffc83d;
+  --normal-f: #221e2e;
+  --hard: #ff8650;
+  --hard-f: #221e2e;
+  --nightmare: #e63a7e;
+  --nightmare-f: #fff;
+  --crazy: #8a66d4;
+  --crazy-f: #fff;
+  --extreme: #f4f2fa;
+  --extreme-f: #14111c;
+  --none: #514a68;
+}
+
+.xst[data-xs-scheme='dark'] {
+  --h0: #221d30;
+  --h1: #3a3252;
+  --h2: #5d5182;
+  --h3: #a194c6;
+  --h4: #ece6fa;
+  --h-low: #e9e3f8;
+  --h-mid: #fff;
+  --h-high: #14111c;
+}
+
+/* 大方块是深色的，厚边也是深的。 */
+.xst.xsl-thick {
+  --side: #0d0a14;
+}
+
+.xst.xsl-thick[data-xs-scheme='dark'] {
+  --side: #191524;
+}
+
+.xst [data-level='normal'] {
+  --c: var(--normal);
+  --f: var(--normal-f);
+}
+
+.xst [data-level='hard'] {
+  --c: var(--hard);
+  --f: var(--hard-f);
+}
+
+.xst [data-level='nightmare'] {
+  --c: var(--nightmare);
+  --f: var(--nightmare-f);
+}
+
+.xst [data-level='crazy'] {
+  --c: var(--crazy);
+  --f: var(--crazy-f);
+}
+
+.xst [data-level='extreme'] {
+  --c: var(--extreme);
+  --f: var(--extreme-f);
+}
+
+.xst :is([data-level='none'], [data-level='unknown']) {
+  --c: var(--none);
+  --f: var(--xs-text);
+}
+
+.xst [data-heat='0'] {
+  --c: var(--h0);
+  --f: var(--h-low);
+}
+
+.xst [data-heat='1'] {
+  --c: var(--h1);
+  --f: var(--h-low);
+}
+
+.xst [data-heat='2'] {
+  --c: var(--h2);
+  --f: var(--h-mid);
+}
+
+.xst [data-heat='3'] {
+  --c: var(--h3);
+  --f: var(--h-high);
+}
+
+.xst [data-heat='4'] {
+  --c: var(--h4);
+  --f: var(--h-high);
+}
+
+/* -- 版面 ------------------------------------------------------------------------- */
+.xst .xsw-wrap {
+  padding-bottom: 88px;
+}
+
+/* 右边那一块撑满左边这一栏的高，里面的大方块跟着滚动停住，到这一栏的底为止，不会盖住下面占满两栏的内容。 */
+.xst-rail {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: stretch;
+}
+
+.xst .xsl-side {
+  top: 24px;
+}
+
+.xst .xsl-side > p {
+  display: block;
+}
+
+.xst .xsl-side > h4 {
+  margin: 20px 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.xst-wide {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.xst-notes {
+  grid-row: 4;
+  grid-column: 1 / -1;
+  margin-top: 72px;
+}
+
+/* 数字还是上一个条件的：淡下去。很快就读到的不闪这一下。 */
+.xst :is(.xst-top, .xst-body, .xst-rail, .xst-wide) {
+  transition: opacity 160ms ease;
+}
+
+.xst [data-old] {
+  opacity: 0.4;
+  transition-delay: 180ms;
+}
+
+/* 关了动画的人也要等这一下：共用的样式把等的时间一起去掉了，不等就会闪。 */
+@media (prefers-reduced-motion: reduce) {
+  .xst [data-old] {
+    transition-delay: 180ms !important;
+  }
+}
+
+/* -- 一排条件 ---------------------------------------------------------------------- */
+.xst-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 20px 0 12px;
+}
+
+.xst-back {
+  margin-left: -12px;
+}
+
+.xst .xst-search {
+  flex: 1 1 180px;
+}
+
+/* -- 一行一个 ---------------------------------------------------------------------- */
+.xst-row {
+  position: relative;
+  display: grid;
+  align-items: center;
+  gap: 16px;
+  height: 52px;
+  margin: 0 -14px 0 -10px;
+  padding: 0 14px 0 10px;
+  border-radius: 14px;
+  /* 用键盘往下走时，不停在停住的那一行后面。 */
+  scroll-margin: 64px 0 24px;
+}
+
+.xst-row > strong,
+.xst-one > strong {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xst-row > strong > small {
+  display: block;
+  overflow: hidden;
+  color: var(--xs-text-3);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+}
+
+.xst-n {
+  color: var(--xs-text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.xst-main {
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+.xst-row[data-on],
+a.xst-row:focus-visible {
+  background: var(--xs-surface);
+}
+
+@media (hover: hover) {
+  a.xst-row:hover {
+    background: var(--xs-surface);
+  }
+}
+
+.xst-row[data-on] > .xs-tile,
+.xst-row[data-on] > .xst-one > .xs-tile,
+a.xst-row:is(:hover, :focus-visible) > .xs-tile {
+  background: var(--xs-pink);
+  color: #fff;
+  box-shadow: 0 4px 0 var(--xsw-piece-side);
+  transform: translateY(-2px);
+}
+
+.xst :is(a.xst-row:active > .xs-tile, .xst-one:active > .xs-tile, .xst-row:has(> strong > .xst-cover:active) > .xs-tile) {
+  box-shadow: none;
+  transform: none;
+}
+
+/* 指到哪个，哪个小人跳一下。刚打开页面时不跳。 */
+@media (prefers-reduced-motion: no-preference) {
+  .xst-list[data-moved] > :is(ol, ul) > .xst-row[data-on] .xsw-figure,
+  .xst-list[data-moved] > :is(ol, ul) > li > .xst-row[data-on] .xsw-figure,
+  :is(a.xst-seat, a.xst-mate, .xst-faces a):is(:hover, :focus-visible) .xsw-figure {
+    animation: xsw-hop 260ms steps(3, end);
+  }
+}
+
+/* 列名跟着停住：往下滚也知道每一列是什么。 */
+.xst-head {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  height: 48px;
+  border-radius: 0;
+  background: var(--xs-bg);
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xst-head > .xst-n {
+  color: inherit;
+  font-size: 14px;
+}
+
+.xst-head > .xst-name {
+  grid-column: 1 / 3;
+}
+
+.xst-head > .xsw-pick {
+  grid-column: 1 / 3;
+  width: max-content;
+  max-width: none;
+  margin-left: -14px;
+}
+
+.xst-order {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 44px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.xst-order:hover,
+.xst-order[aria-pressed='true'] {
+  color: var(--xs-text);
+}
+
+.xst-order[aria-pressed='true'] {
+  font-weight: 700;
+}
+
+/* 箭头挂在字的右边，不占这一列的宽：列名和下面的数字右边对齐。 */
+.xst-order > .xs-sign {
+  flex: none;
+  margin-right: -15px;
+  font-size: 13px;
+  opacity: 0;
+}
+
+.xst-order[aria-pressed='true'] > .xs-sign {
+  opacity: 1;
+}
+
+.xst-order[data-up] > .xs-sign {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  .xst-order:not([aria-pressed='true']):hover > .xs-sign {
+    opacity: 0.5;
+  }
+}
+
+.xst-none {
+  margin-top: 14px;
+  color: var(--xs-text-3);
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.xst-none > a {
+  color: var(--xs-text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.xst-none > a:hover {
+  color: var(--xs-pink-text);
+}
+
+.xst-part {
+  margin: 22px 0 6px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xst-fold {
+  margin-top: 14px;
+}
+
+/* -- 几种小图 ---------------------------------------------------------------------- */
+
+/* 有多少：一格一格地数。最多的那一行有 --of 格。 */
+.xst-squares {
+  display: grid;
+  grid-template-columns: repeat(var(--of), minmax(0, 11px));
+  gap: 3px;
+  color: var(--xs-text);
+}
+
+.xst-squares > i {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: currentColor;
+}
+
+.xst-squares > [data-part] {
+  background: linear-gradient(90deg, currentColor var(--rest), var(--xs-line) var(--rest));
+}
+
+.xst-row[data-on] > .xst-squares,
+a.xst-row:is(:hover, :focus-visible) > .xst-squares {
+  color: var(--xs-pink);
+}
+
+/* 在一条线的什么位置。中间一条竖线是平均，每一行的连起来看。 */
+.xst-track {
+  position: relative;
+  align-self: stretch;
+}
+
+.xst-track::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 1px);
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--xs-line);
+}
+
+.xst-track > u {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--xs-line);
+}
+
+.xst-track > i {
+  position: absolute;
+  top: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 4px;
+  background: var(--xs-text);
+}
+
+.xst-row[data-on] > .xst-track > i {
+  background: var(--xs-pink);
+}
+
+.xst-track > i[data-few] {
+  background: var(--xs-bg);
+  box-shadow: inset 0 0 0 2px var(--xs-outline);
+}
+
+.xst-row[data-on] > .xst-track > i[data-few] {
+  background: var(--xs-surface);
+  box-shadow: inset 0 0 0 2px var(--xs-pink);
+}
+
+.xst-axis {
+  position: relative;
+  height: 20px;
+  line-height: 20px;
+}
+
+.xst-axis > em {
+  position: absolute;
+  font-style: normal;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.xst-axis > :is(em:first-child, [data-end='left']) {
+  transform: none;
+}
+
+.xst-axis > :is(em:last-child, [data-end='right']) {
+  transform: translateX(-100%);
+}
+
+.xst-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.xst-key > i {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--xs-text);
+}
+
+/* 五种难度：骰子的点数。 */
+.xst-dice {
+  background: var(--c);
+  color: var(--f);
+}
+
+.xst-dice > svg {
+  width: 30px;
+  height: 30px;
+  fill: currentColor;
+}
+
+/* 指着时抬起来，颜色不变：粉色是“噩梦”。 */
+.xst .xst-row:is([data-on], :hover, :focus-visible) > .xst-dice {
+  background: var(--c);
+  color: var(--f);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .xst .xst-row:is([data-on], :hover, :focus-visible) > .xst-dice {
+    box-shadow: 0 4px 0 color-mix(in srgb, var(--c) 72%, #000);
+  }
+}
+
+.xst .xst-row[data-still] > .xst-dice {
+  box-shadow: none;
+  transform: none;
+}
+
+/* 一格里写着数，越多颜色越深。 */
+.xst-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  height: 46px;
+  border-radius: 10px;
+  background: var(--c, none);
+  color: var(--f, var(--xs-text-3));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.xst-cell > b {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xst-cell > small {
+  font-size: 12px;
+}
+
+.xst-cell[data-few] {
+  box-shadow: inset 0 0 0 1.5px var(--xs-line);
+}
+
+.xst-cell[data-few] > b {
+  font-weight: 400;
+}
+
+.xst-cell[data-none] {
+  font-size: 13px;
+}
+
+a.xst-cell {
+  position: relative;
+  z-index: 1;
+}
+
+@media (hover: hover) {
+  a.xst-cell:hover {
+    box-shadow: inset 0 0 0 2px currentColor;
+  }
+}
+
+.xst-seats4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 18px;
+}
+
+.xst-seats4 > li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 62px;
+  border-radius: 11px;
+  background: var(--c);
+  color: var(--f);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.xst-seats4 b {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.xst-seats4 small {
+  font-size: 12px;
+}
+
+.xst-seats4--big {
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.xst-seats4--big > li {
+  gap: 6px;
+  height: 112px;
+  border-radius: 16px;
+}
+
+.xst-seats4--big b {
+  font-size: 34px;
+  font-weight: 900;
+}
+
+.xst-seats4--big small {
+  font-size: 14px;
+}
+
+/* 右边那一块里的几个角色 */
+.xst-faces {
+  display: flex;
+  gap: 14px;
+}
+
+.xst-faces a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 56px;
+  border-radius: 13px;
+}
+
+.xst-faces .xs-tile {
+  --room: 52px;
+
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+  font-size: 26px;
+}
+
+.xst-faces a:is(:hover, :focus-visible) > .xs-tile {
+  background: var(--xs-pink);
+  color: #fff;
+  box-shadow: 0 4px 0 var(--xsw-piece-side);
+  transform: translateY(-2px);
+}
+
+.xst-faces a:active > .xs-tile {
+  box-shadow: none;
+  transform: none;
+}
+
+.xst-faces span:not(.xs-tile) {
+  overflow: hidden;
+  max-width: 68px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* -- 角色 ------------------------------------------------------------------------- */
+.xst-hero {
+  grid-template-columns: 40px 116px minmax(0, 1fr) 64px 60px;
+}
+
+.xst-list:not([data-sort='picks'], [data-sort='winRate']) .xst-hero {
+  grid-template-columns: 40px 116px minmax(0, 1fr) 64px 60px var(--more, 92px);
+}
+
+.xst-list[data-sort='picks'] .xst-picks,
+.xst-list[data-sort='winRate'] .xst-rate,
+.xst-hero > .xst-more {
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+/* 出场太少的胜率，只能参考：正照着它排，也是灰的。 */
+.xst-list .xst-hero > .xst-rate[data-few] {
+  color: var(--xs-text-3);
+  font-weight: 400;
+}
+
+/* -- 难度 ------------------------------------------------------------------------- */
+.xst-level {
+  grid-template-columns: 40px minmax(0, 0.8fr) repeat(5, minmax(0, 1fr));
+  height: 60px;
+}
+
+.xst-level.xst-head {
+  position: static;
+  height: 40px;
+}
+
+.xst-soon {
+  justify-self: end;
+  color: var(--xs-text-3);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+/* 一百格是每 100 局。 */
+.xst .xst-hundred {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  align-content: center;
+  place-items: stretch;
+  gap: calc(var(--art) * 0.0176);
+  padding: calc(var(--art) * 0.077);
+}
+
+.xst-hundred > i {
+  aspect-ratio: 1;
+  border-radius: calc(var(--art) * 0.014);
+  background: rgb(255 255 255 / 0.13);
+}
+
+.xst-hundred > [data-level] {
+  background: var(--c);
+  opacity: 0.24;
+  transition: opacity var(--xs-fast) ease;
+}
+
+.xst-hundred > [data-on] {
+  opacity: 1;
+}
+
+/* 右边放不下大方块时，一百格放在开头那句话下面。 */
+.xst-top {
+  --art: 180px;
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 28px;
+  margin: 14px 0 24px;
+}
+
+.xst-top > .xsl-art {
+  grid-row: 1 / 3;
+}
+
+.xst-top > h3 {
+  align-self: end;
+  font-size: 26px;
+  line-height: 1.35;
+}
+
+.xst-top > p {
+  align-self: start;
+  color: var(--xs-text-2);
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.xst-top > p:only-child {
+  grid-column: 1 / -1;
+}
+
+/* -- 每天一座楼 --------------------------------------------------------------------- */
+.xst-city {
+  --gap: 7px;
+
+  margin-top: 68px;
+  container-type: inline-size;
+}
+
+.xst-city > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 22px;
+}
+
+.xst :is(.xst-city, .xst-sec, .xst-notes) h2 {
+  font-size: 26px;
+  line-height: 1.35;
+}
+
+.xst-city > header > h2 {
+  margin-right: auto;
+}
+
+.xst-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  /* 第一个按钮里的小方格，和上面的标题、下面的楼左边对齐。 */
+  margin-left: -12px;
+}
+
+.xst-legend > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--xs-text-2);
+  font-size: 15px;
+}
+
+@media (hover: hover) {
+  .xst-legend > button:hover {
+    background: var(--xs-hover);
+  }
+}
+
+.xst-legend > button[aria-pressed='true'] {
+  background: var(--xs-tile);
+  color: var(--xs-text);
+}
+
+.xst :is(.xst-legend, .xst-tell) i {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  background: var(--c);
+}
+
+.xst-legend > span {
+  margin-left: 12px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+/* 一格有多大：一排楼正好放得下，最大 --big。 */
+.xst-street {
+  --big: 14px;
+  --room: (min(100vw - 16px, 1696px) - 2 * var(--xs-page-x));
+  --fit: (((var(--room) - (var(--days) - 1) * var(--gap)) / var(--days) - (var(--wide) - 1) * 2px) / var(--wide));
+  --cell: min(var(--big), var(--fit));
+}
+
+@supports (width: 1cqw) {
+  .xst-street {
+    --room: 100cqw;
+  }
+}
+
+/* 正好占整数个点，格子才一样大。 */
+@supports (width: round(down, 1px, 1px)) {
+  .xst-street {
+    --cell: round(down, min(var(--big), var(--fit)) + 0.02px, var(--dot));
+  }
+}
+
+.xst-towers,
+.xst-dates {
+  display: grid;
+  grid-template-columns: repeat(var(--days), calc(var(--wide) * (var(--cell) + 2px) - 2px));
+  gap: var(--gap);
+}
+
+.xst-towers {
+  height: calc(var(--rows) * (var(--cell) + 2px) + 5px);
+  border-bottom: 2px solid var(--xs-line);
+  isolation: isolate;
+  /* 手指横着滑是换一天，竖着滑还是翻页。 */
+  touch-action: pan-y;
+}
+
+.xst-towers > button {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-content: flex-start;
+  justify-content: flex-start;
+  gap: 2px;
+  height: 100%;
+  padding: 0 0 3px;
+  border-radius: 6px 6px 0 0;
+}
+
+/* 正说着的那一天，后面有一条浅底。楼和楼之间的缝也算点到。 */
+.xst-towers > button::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(var(--gap) / -2);
+  border-radius: inherit;
+}
+
+.xst-towers > button:is(:hover, [aria-pressed='true'])::before {
+  background: var(--xs-tile);
+}
+
+.xst-towers i {
+  width: var(--cell);
+  height: var(--cell);
+  border-radius: 22%;
+  background: var(--c);
+}
+
+.xst-city[data-only='normal'] .xst-towers i:not([data-level='normal']),
+.xst-city[data-only='hard'] .xst-towers i:not([data-level='hard']),
+.xst-city[data-only='nightmare'] .xst-towers i:not([data-level='nightmare']),
+.xst-city[data-only='crazy'] .xst-towers i:not([data-level='crazy']),
+.xst-city[data-only='extreme'] .xst-towers i:not([data-level='extreme']),
+.xst-city[data-only='none'] .xst-towers i:not([data-level='none']) {
+  background: var(--xs-line);
+}
+
+.xst-dates {
+  margin-top: 8px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xst-dates > span {
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.xst-tell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  min-height: 28px;
+  margin-top: 14px;
+  color: var(--xs-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.xst-tell > b {
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+.xst-tell > .xst-layer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xst-tell > [data-off] {
+  color: var(--xs-text-3);
+}
+
+.xst-tell > [data-off] > i {
+  background: var(--xs-line);
+}
+
+/* -- 占满两栏的几块 ------------------------------------------------------------------ */
+.xst-sec {
+  margin-top: 64px;
+}
+
+.xst-sec > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+
+.xst-sec > header > h2 {
+  margin-right: auto;
+}
+
+.xst-sec > h2 {
+  margin-bottom: 10px;
+}
+
+.xst-month {
+  grid-template-columns: var(--name, 116px) minmax(0, 1fr) 110px 110px;
+}
+
+.xst-month[aria-current] {
+  background: var(--xs-surface);
+}
+
+.xst-month[aria-current] > .xst-squares {
+  color: var(--xs-pink);
+}
+
+/* -- 地图 ------------------------------------------------------------------------- */
+.xst-map {
+  --cell: 82px;
+
+  grid-template-columns: 40px 116px minmax(0, 1fr) repeat(var(--levels), var(--cell));
+  gap: 8px;
+  height: 58px;
+}
+
+.xst-map > strong {
+  margin-left: 8px;
+}
+
+.xst-map.xst-head {
+  height: 44px;
+}
+
+.xst-order.xst-c {
+  justify-content: center;
+}
+
+/* 名字的链接铺满整行，格子叠在它上面。 */
+.xst-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+}
+
+.xsw .xs-root .xst-cover:focus-visible {
+  outline: 0;
+}
+
+.xst-cover:focus-visible::after {
+  outline: 2px solid var(--xs-pink);
+  outline-offset: -2px;
+}
+
+.xst-other {
+  grid-template-columns: 40px minmax(0, 1fr) 100px 130px 110px;
+}
+
+.xst-sub {
+  margin: 44px 0 10px;
+  font-size: 22px;
+  line-height: 1.4;
+}
+
+.xst-scale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 14px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xst-scale > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.xst-scale i {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--c, none);
+}
+
+.xst-scale i[data-few] {
+  margin-right: 4px;
+  box-shadow: inset 0 0 0 1.5px var(--xs-outline);
+}
+
+/* -- 号位 ------------------------------------------------------------------------- */
+.xst-seat {
+  grid-template-columns: 40px 112px repeat(4, minmax(0, 1fr)) 100px 60px;
+  gap: 8px;
+  height: 56px;
+}
+
+.xst-seat > strong {
+  margin-left: 8px;
+}
+
+.xst-seat > .xst-cell {
+  height: 44px;
+}
+
+.xst-seat > .xst-cell > b {
+  font-weight: 500;
+}
+
+.xst-seat > [data-mine] > b {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.xst-seat.xst-head {
+  height: 60px;
+}
+
+.xst-pickseat {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-column: 3 / 7;
+  gap: 8px;
+}
+
+.xst-pickseat > button {
+  height: 44px;
+  border-radius: 10px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.xst-pickseat > button:hover {
+  background: var(--xs-line);
+}
+
+.xst-pickseat > button[aria-pressed='true'] {
+  background: var(--xs-pink);
+  color: #fff;
+  box-shadow: 0 4px 0 var(--xsw-piece-side);
+  transform: translateY(-4px);
+}
+
+/* 右边四格就是四个位子。 */
+.xst .xst-table {
+  grid-template-columns: 1fr 1fr;
+  place-items: stretch;
+  gap: calc(var(--art) * 0.045);
+  padding: calc(var(--art) * 0.09);
+}
+
+.xst-table > button {
+  border-radius: calc(var(--art) * 0.06);
+  background: rgb(255 255 255 / 0.09);
+  color: #cfc8e0;
+  font-size: calc(var(--art) * 0.21);
+  line-height: 1;
+}
+
+.xst-table > button:hover {
+  background: rgb(255 255 255 / 0.2);
+}
+
+.xst-table > button[data-on] {
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+}
+
+/* -- 组合和筹码 --------------------------------------------------------------------- */
+.xst-pair {
+  grid-template-columns: 148px 148px minmax(0, 1fr) 64px 60px;
+}
+
+/* 玩家对战里没有“一起的胜率”这一列。 */
+.xst-list[data-plain] .xst-pair {
+  grid-template-columns: 148px 148px minmax(0, 1fr) 64px;
+}
+
+.xst-one {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+  border-radius: 12px;
+}
+
+@media (hover: hover) {
+  .xst-one:hover > strong {
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 5px;
+  }
+}
+
+.xst-chips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 48px;
+}
+
+.xst-chip {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 0 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xst-chip > .xs-tile {
+  grid-row: 1 / 3;
+}
+
+.xst-chip > .xs-tile > img {
+  width: 34px;
+  height: 34px;
+}
+
+.xst-chip > strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.xst-chip > strong > small {
+  margin-left: 8px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xst-chip > .xst-n {
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+.xst-chip > p {
+  grid-column: 2 / 4;
+  margin-top: 2px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.xst-chip > p > small {
+  display: block;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* -- 只看一个角色 -------------------------------------------------------------------- */
+.xst-body > .xst-sec {
+  margin-top: 28px;
+}
+
+.xst-halves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 64px;
+  margin-top: 64px;
+}
+
+.xst-halves > .xst-sec,
+.xst-halves > div > .xst-sec:first-child {
+  margin-top: 0;
+}
+
+.xst-halves > div > .xst-sec + .xst-sec {
+  margin-top: 52px;
+}
+
+.xst-lv {
+  grid-template-columns: 40px var(--name, 48px) minmax(0, 1fr) 84px 96px;
+}
+
+.xst-mate {
+  grid-template-columns: 40px minmax(0, 1fr) auto 104px;
+}
+
+.xst-key--ticks {
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 4px 0 10px;
+}
+
+.xst-key--ticks > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xst-key--ticks > span:last-child {
+  margin-left: auto;
+}
+
+.xst-key--ticks [data-tick] {
+  width: 2px;
+  height: 16px;
+  border-radius: 1px;
+  background: var(--xs-outline);
+}
+
+.xst-key--ticks [data-me] {
+  width: 9px;
+  height: 18px;
+  border-radius: 3px;
+  background: var(--xs-pink);
+}
+
+.xst-strip {
+  display: grid;
+  grid-template-columns: 100px 56px minmax(0, 1fr) 62px;
+  align-items: center;
+  gap: 14px;
+  height: 42px;
+}
+
+.xst-strip > span:first-child {
+  color: var(--xs-text-2);
+  white-space: nowrap;
+}
+
+/* 英文名字长，折成两行，不压住后面的数字。 */
+.xst-strip:lang(en) > span:first-child {
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.xst-strip > b {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+
+.xst-strip > .xst-n {
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xst-ticks {
+  position: relative;
+  height: 22px;
+  margin: 0 6px;
+}
+
+.xst-ticks::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -3px;
+  left: 0;
+  height: 1.5px;
+  background: var(--xs-line);
+}
+
+.xst-ticks > i {
+  position: absolute;
+  top: 2px;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--xs-outline);
+  opacity: 0.55;
+}
+
+.xst-ticks > em {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 9px;
+  margin-left: -4.5px;
+  border-radius: 3px;
+  background: var(--xs-pink);
+  box-shadow: 0 0 0 2px var(--xs-bg);
+}
+
+/* -- 页尾 ------------------------------------------------------------------------- */
+.xst .xst-notes > h2 {
+  margin-bottom: 10px;
+  font-size: 20px;
+}
+
+.xst-notes li {
+  max-width: 64em;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.9;
+}
+
+.xst-fresh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 18px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xst-notes > .xsw-error {
+  margin-top: 12px;
+}
+
+/* -- 窗口窄一些 --------------------------------------------------------------------- */
+@media (min-width: 1180.02px) and (max-width: 1400px) {
+  .xst .xsl-two.xsl-deck {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 0 44px;
+  }
+
+  .xst .xsl-side {
+    --art: 300px;
+  }
+
+  .xst .xsa-head {
+    --room: (100vw - 16px - 2 * var(--xs-page-x) - 384px);
+  }
+
+  .xst-hero {
+    grid-template-columns: 40px 100px minmax(0, 1fr) 62px 58px;
+    gap: 12px;
+  }
+
+  .xst-list:not([data-sort='picks'], [data-sort='winRate']) .xst-hero {
+    grid-template-columns: 40px 100px minmax(0, 1fr) 62px 58px var(--more, 92px);
+  }
+
+  .xst-map {
+    --cell: 72px;
+
+    grid-template-columns: 40px 100px minmax(0, 1fr) repeat(var(--levels), var(--cell));
+  }
+
+  .xst-pair {
+    grid-template-columns: 132px 132px minmax(0, 1fr) 62px 58px;
+    gap: 12px;
+  }
+
+  .xst-list[data-plain] .xst-pair {
+    grid-template-columns: 132px 132px minmax(0, 1fr) 62px;
+  }
+
+  .xst-chips {
+    gap: 4px 36px;
+  }
+}
+
+/* 五个下拉框和搜索框要在一行里放下。 */
+@media (max-width: 1400px) {
+  .xst-scope .xsw-pick > select {
+    padding: 0 32px 0 12px;
+    font-size: 14px;
+  }
+
+  .xst-scope .xsw-pick > .xs-sign {
+    right: 11px;
+  }
+
+  .xst .xst-search {
+    flex-basis: 130px;
+    min-width: 130px;
+  }
+}
+
+@media (min-width: 1180.02px) and (max-width: 1400px) and (max-height: 690px) {
+  .xst .xsl-side {
+    --art: 220px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .xst-halves {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 52px;
+  }
+
+  .xst-chips {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 36px;
+  }
+
+  .xst-hero {
+    grid-template-columns: 40px 104px minmax(0, 1fr) 64px 60px;
+  }
+}
+
+/* 竖着拿的小平板：一行要放得下五种难度，又给前面的小方格留出地方。 */
+@media (max-width: 820px) {
+  .xst-map {
+    --cell: 68px;
+  }
+}
+
+/* 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xst .xsw-wrap {
+    padding-bottom: 56px;
+  }
+
+  .xst :is(.xst-city, .xst-sec) h2 {
+    font-size: 21px;
+  }
+
+  /* 筹码的标题独占一行，两个下拉框在下面并排。 */
+  .xst-sec > header[data-picks] > h2 {
+    flex: 1 0 100%;
+  }
+
+  /* 一排条件横着滑，不占好几行。 */
+  .xst-scope {
+    flex-wrap: nowrap;
+    margin: 14px calc(-1 * var(--xs-page-x)) 4px;
+    padding: 4px var(--xs-page-x);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .xst-scope::-webkit-scrollbar {
+    display: none;
+  }
+
+  .xst-scope > * {
+    flex: none;
+  }
+
+  /* 字小于 16px 的，iPhone 点开会把整页放大。 */
+  .xst-scope .xsw-pick > select {
+    font-size: 16px;
+  }
+
+  .xst .xst-search {
+    max-width: none;
+    margin: 10px 0 4px;
+  }
+
+  .xst-row {
+    gap: 12px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    scroll-margin: 76px 0 76px;
+  }
+
+  .xst-wide-only {
+    display: none;
+  }
+
+  .xst-squares {
+    gap: 2px;
+  }
+
+  /* 角色：按出场排时写出场和胜率；照别的排时，只写正在排的那一项。 */
+  .xst-hero {
+    grid-template-columns: 40px 78px minmax(0, 1fr) 52px 48px;
+    gap: 8px;
+  }
+
+  .xst-list:not([data-sort='picks']) .xst-hero {
+    grid-template-columns: 40px 78px minmax(0, 1fr) 62px;
+    gap: 10px;
+  }
+
+  .xst-hero > .xst-n {
+    font-size: 15px;
+  }
+
+  .xst-hero > strong {
+    font-size: 15px;
+    letter-spacing: -0.01em;
+  }
+
+  .xst-list:not([data-sort='picks']) .xst-hero > .xst-picks,
+  .xst-list:not([data-sort='picks'], [data-sort='winRate']) .xst-hero > .xst-rate {
+    display: none;
+  }
+
+  .xst-order > .xs-sign {
+    margin-right: -11px;
+    font-size: 10px;
+  }
+
+  .xst-hero.xst-head {
+    grid-template-rows: 44px 22px;
+    align-items: center;
+    height: auto;
+    row-gap: 0;
+  }
+
+  .xst-hero.xst-head > .xsw-pick {
+    grid-column: 1 / 4;
+  }
+
+  .xst-hero.xst-head > :is(.xst-key, .xst-axis) {
+    grid-row: 2;
+    grid-column: 3;
+    font-size: 12px;
+  }
+
+  /* 怎么排，左边的下拉框里写着，这里只留箭头。 */
+  .xst-order.xst-more {
+    font-size: 0;
+  }
+
+  .xst-order.xst-more > .xs-sign {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .xst-level {
+    grid-template-columns: 40px minmax(0, 1fr) 68px 58px 62px;
+  }
+
+  .xst-soon {
+    grid-column: 3 / -1;
+  }
+
+  .xst-top {
+    --art: 128px;
+
+    gap: 2px 18px;
+    margin: 12px 0 20px;
+  }
+
+  .xst-top > h3 {
+    font-size: 22px;
+  }
+
+  .xst-top > p {
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  .xst-city {
+    --gap: 2px;
+
+    margin-top: 48px;
+  }
+
+  .xst-city > header {
+    margin-bottom: 14px;
+  }
+
+  .xst-legend {
+    margin: 0 -8px;
+    gap: 0;
+  }
+
+  .xst-legend > button {
+    padding: 0 8px;
+    font-size: 14px;
+  }
+
+  .xst-legend > span {
+    margin-left: 8px;
+  }
+
+  .xst-dates {
+    font-size: 12px;
+  }
+
+  .xst-tell {
+    gap: 4px 16px;
+    min-height: 84px;
+    align-content: flex-start;
+    font-size: 15px;
+  }
+
+  .xst-sec {
+    margin-top: 48px;
+  }
+
+  .xst-month {
+    grid-template-columns: 106px minmax(0, 1fr) 76px;
+  }
+
+  /* 地图：第一行名字和一共多少局，第二行几种难度。 */
+  .xst-map {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 8px 6px;
+    height: 118px;
+  }
+
+  .xst-map > strong {
+    flex: 1 0 calc(100% - 200px);
+    margin-left: 4px;
+  }
+
+  .xst-map > .xst-squares {
+    width: 140px;
+    justify-content: end;
+  }
+
+  .xst-map > :is(.xst-cell, .xst-c) {
+    flex: 1 0 calc((100% - (var(--levels) - 1) * 6px) / var(--levels));
+    width: 0;
+    min-width: 0;
+  }
+
+  .xst-map.xst-head {
+    height: auto;
+    padding-bottom: 6px;
+    row-gap: 2px;
+  }
+
+  .xst-map.xst-head > .xst-key {
+    flex: 1 1 calc(100% - 160px);
+    justify-content: end;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.3;
+    white-space: normal;
+  }
+
+  .xst-other {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+  }
+
+  .xst-seat {
+    grid-template-columns: 40px 71px repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .xst-seat > strong {
+    margin-left: 4px;
+    font-size: 14px;
+  }
+
+  .xst-seat > .xst-cell > b {
+    font-size: 14px;
+  }
+
+  .xst-seat > [data-mine] > b {
+    font-size: 15px;
+  }
+
+  .xst-pickseat {
+    gap: 5px;
+  }
+
+  .xst-pickseat > button {
+    padding: 0;
+    font-size: 12px;
+  }
+
+  .xst-pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 50px 48px;
+    gap: 8px;
+    height: 58px;
+  }
+
+  .xst-list[data-plain] .xst-pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 50px;
+  }
+
+  .xst-pair > :is(.xst-squares, .xst-key) {
+    display: none;
+  }
+
+  .xst-one {
+    gap: 8px;
+  }
+
+  .xst-one > strong {
+    font-size: 14px;
+  }
+
+  .xst-chips {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xst-halves {
+    gap: 48px;
+    margin-top: 44px;
+  }
+
+  .xst-strip {
+    grid-template-columns: 84px 48px minmax(0, 1fr) 46px;
+    gap: 8px;
+  }
+
+  .xst-key--ticks > span:last-child {
+    margin-left: 0;
+  }
+
+  .xst-seats4--big > li {
+    height: 96px;
+  }
+
+  .xst-seats4--big b {
+    font-size: 26px;
+  }
+
+  .xst-seats4--big small {
+    font-size: 12px;
+  }
+
+  .xst-lv {
+    grid-template-columns: 40px var(--name, 40px) minmax(0, 1fr) 76px;
+    gap: 10px;
+  }
+
+  .xst-mate {
+    grid-template-columns: 40px minmax(0, 1fr) auto 90px;
+  }
+}
+
+/* 系统开了高对比度：底色都会被换掉，靠颜色说事的几样留住自己的颜色，其余改用系统的颜色。 */
+@media (forced-colors: active) {
+  .xst i[data-level] {
+    forced-color-adjust: none;
+  }
+
+  .xst :is(.xst-squares > i, .xst-track > i, .xst-ticks > i, .xst-key > i, .xst-key [data-tick]) {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .xst .xst-squares > [data-part] {
+    background: linear-gradient(90deg, CanvasText var(--rest), GrayText var(--rest));
+  }
+
+  /* 正在排的那一列靠加粗和箭头认，不用整块涂上。 */
+  .xsw .xst .xst-list .xst-order[aria-pressed='true'] {
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .xst :is(.xst-row[data-on] > .xs-tile, .xst-row[data-on] > .xst-one > .xs-tile, .xst-row[data-on] > .xst-track > i, .xst-ticks > em, .xst-key [data-me], .xst-table > button[data-on]) {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .xst :is(.xst-cell, .xst-seats4 > li, .xst-table > button, .xst-scale i) {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+
+  .xst-track::before,
+  .xst-track > u,
+  .xst-ticks::before {
+    background: GrayText;
+    forced-color-adjust: none;
+  }
+
+  .xst-towers {
+    border-color: CanvasText;
+  }
+}

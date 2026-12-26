@@ -38,19 +38,7 @@ function loadPage(path, overrides = {}, archive = '', base = '/') {
 }
 
 const desktop = loadPage('../pages/tools/PluginSdkGuidePage.tsx');
-const web = loadPage('../pages/workshop-web/ModrinthPluginGuidePage.tsx', { '../tools/PluginSdkGuidePage': desktop });
-const creator = loadPage('../pages/extensions/WorkshopCreatorPage.tsx', {
-  '../../shared/platformAccountClient': {
-    usePlatformAccount: () => ({ user: null }),
-    isPlatformAdmin: () => false,
-  },
-  '../../shared/workshopClient': {
-    WORKSHOP_UPLOAD_CHANNEL_PRESETS: [{ value: 'STEAM_CN,TAPTAP,BILIBILI,WEGAME', labelZh: 'PC 全渠道', labelEn: 'PC All Channels' }],
-    formatWorkshopChannelName: code => code,
-  },
-  './sdkSubmission': sdkSubmission,
-  './extensions.css': {},
-});
+const web = { ModrinthPluginGuidePage: () => h(desktop.PluginSdkGuidePage, { web: true }) };
 
 // Missing clipboard and rejected writes must both select just the code and offer manual copying.
 const selected = [];
@@ -180,28 +168,16 @@ for (locale of ['zh-CN', 'en-US']) {
       assert.match(html, /尚未接通 MapEventTriggered/);
     }
   }
-  const renderForm = path => renderToStaticMarkup(h(MemoryRouter, { initialEntries: [path] }, h(creator.WorkshopCreatorPage)));
-  const sdkForm = renderForm(SDK_LINKS.creatorRoute + '&pluginId=org.demo.map');
-  assert.match(sdkForm, /value="optimization" selected=""/);
-  assert.match(sdkForm, /value="星枢插件"/);
-  assert.match(sdkForm, /value="xingshu\/plugins\/org\.demo\.map\/"/);
-  assert.match(sdkForm, /accept="\.zip"/);
-  assert.match(sdkForm, /value="ANDROID_CN"/);
-  assert.ok(sdkForm.includes(sdkSubmission.sdkWorkshopNotice(locale === 'zh-CN')));
-  assert.ok(sdkForm.indexOf('role="note"') < sdkForm.indexOf('accept=".zip"'));
-  assert.match(sdkForm, locale === 'zh-CN' ? /实测游戏版本/ : /Tested game version/);
-  assert.match(sdkForm, locale === 'zh-CN' ? /请勿添加 \.xspkg 清单/ : /Omit the \.xspkg manifest/);
-  assert.doesNotMatch(sdkForm, /尚未开放|开放投稿后|When submissions open|not yet accept/);
-  assert.doesNotMatch(sdkForm, /checked=""|PE,ANDROID_CN/);
-  const ordinary = renderForm('/extensions/creator');
-  assert.match(ordinary, /value="skin" selected=""/);
-  assert.match(ordinary, /value="STEAM_CN,TAPTAP,BILIBILI,WEGAME" selected=""/);
-  assert.match(ordinary, /accept="\.zip,\.xspkg"/);
-  assert.match(ordinary, locale === 'zh-CN' ? /托管程序集头.*SHA-256.*人工审核/ : /managed assembly headers.*SHA-256.*manual review/);
-  assert.match(ordinary, locale === 'zh-CN' ? /源码仓库链接/ : /source repository link/);
-  assert.doesNotMatch(ordinary, /sdk-submission|workshop-sdk-notice/);
 }
 
+
+// The guide sends people to the Workshop form with these. The form itself is covered by web_publish.test.ts.
+const query = new URL(SDK_LINKS.creatorRoute, 'https://example.test').search;
+const fromGuide = sdkSubmission.submissionDefaults(`${query}&pluginId=org.demo.map`);
+assert.deepEqual([fromGuide.sdk, fromGuide.category, fromGuide.tags, fromGuide.pluginId, fromGuide.platforms], [true, 'optimization', '星枢插件', 'org.demo.map', '']);
+assert.equal(sdkSubmission.sdkTargets(fromGuide.pluginId), 'xingshu/plugins/org.demo.map/');
+const ordinary = sdkSubmission.submissionDefaults('');
+assert.deepEqual([ordinary.sdk, ordinary.category, ordinary.platforms], [false, 'skin', 'STEAM_CN,TAPTAP,BILIBILI,WEGAME']);
 
 // Production assets must resolve under either the website's base path or the app's local root.
 const archive = 'assets/XingShu-SDK-0123456789ab.zip';

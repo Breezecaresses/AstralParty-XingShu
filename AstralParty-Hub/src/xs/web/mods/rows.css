@@ -1,0 +1,624 @@
+/* ==========================================================================
+   一行一个模组，右边一个大方块：正指着哪一行，方块就翻到哪一个。上面一条筛选跟着停住。
+   首页的清单、作者的主页、我的模组和收藏共用。--art 是大方块的边长。
+   ========================================================================== */
+
+.xsl-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 14px 0;
+  background: var(--xs-bg);
+}
+
+.xsl-types {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  margin: -6px;
+  padding: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.xsl-types::-webkit-scrollbar {
+  display: none;
+}
+
+.xsl-types > button {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 13px 0 12px;
+  border-radius: 11px;
+  color: var(--xs-text-2);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.xsl-types > button > i {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  background: var(--c);
+}
+
+.xsl-types > button > b {
+  color: var(--xs-text-3);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.xsl-types > button:hover {
+  background: var(--xs-hover);
+  color: var(--xs-text);
+}
+
+.xsl-types > button[aria-pressed='true'] {
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+  font-weight: 600;
+}
+
+.xsl-types > button[aria-pressed='true'] > b {
+  color: inherit;
+}
+
+/* -- 在一份清单里搜索 ------------------------------------------------------------ */
+.xsl-search {
+  display: flex;
+  flex: 1 1 160px;
+  align-items: center;
+  gap: 10px;
+  min-width: 160px;
+  max-width: 280px;
+  height: 44px;
+  margin-left: auto;
+  padding: 0 6px 0 14px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-surface);
+  box-shadow: inset 0 0 0 1.5px var(--xs-outline);
+  cursor: text;
+}
+
+.xsl-search:hover {
+  box-shadow: inset 0 0 0 1.5px var(--xs-text);
+}
+
+.xsl-search:focus-within {
+  box-shadow: inset 0 0 0 2.5px var(--xs-text);
+}
+
+.xsl-search > .xsw-lens {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  color: var(--xs-text-3);
+}
+
+.xsl-search > input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--xs-text);
+  font-size: 16px;
+}
+
+/* 浏览器自己的清空按钮是一个蓝色的叉。 */
+.xsl-search > input::-webkit-search-cancel-button {
+  --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M3.5 3.5l9 9M12.5 3.5l-9 9'/%3E%3C/svg%3E");
+
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  background: var(--xs-text-3);
+  -webkit-mask: var(--cross) center / 14px no-repeat;
+  mask: var(--cross) center / 14px no-repeat;
+  cursor: pointer;
+}
+
+.xsl-search > input::placeholder {
+  color: var(--xs-text-3);
+  opacity: 1;
+}
+
+/* 焦点的框画在外面那一圈上。 */
+.xsw .xs-root .xsl-search > input:focus-visible {
+  outline: none;
+}
+
+/* 一行放不下时先让搜索框窄一些，四类都要看得见。 */
+.xsl-bar--own > .xsl-types {
+  flex: 0 1 auto;
+}
+
+.xsl-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: 64px;
+  align-items: start;
+}
+
+/* 最上面一行格子，粉块站在现在这一格；左边是这一格的内容，右边的大方块和那一行格子从同一高度开始。
+   账号页和数据统计用。 */
+.xsl-two.xsl-deck {
+  grid-template-rows: auto 1fr;
+  gap: 0 64px;
+  margin-top: 24px;
+}
+
+.xsl-deck > .xsw-way {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.xsl-main {
+  grid-row: 2;
+  grid-column: 1;
+  min-width: 0;
+}
+
+.xsl-deck .xsl-side {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
+
+/* 右边只有一个方块和一句话的（战绩）：贴着右边那条线放，和上面的顶栏、下面占满两栏的内容对得齐。 */
+.xsl-deck[data-beside] > .xsl-side {
+  justify-self: end;
+}
+
+/* 换了一格，右边的大方块翻过来：和指着清单换一个模组时是同一个动作。 */
+.xsl-deck[data-turned] .xsl-side > .xsl-art {
+  animation: xsl-turn 170ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes xsl-turn {
+  from {
+    transform: perspective(1100px) rotateY(-46deg) scale(0.97);
+  }
+}
+
+.xsl-group,
+.xsl-found > h2 {
+  margin: 36px 0 8px;
+  font-size: 22px;
+  line-height: 1.4;
+}
+
+section:first-of-type > .xsl-group,
+.xsl-found > h2 {
+  margin-top: 12px;
+}
+
+.xsl-found {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.xsl-found > h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 一组名字下面的说明，和“查看全部”。 */
+.xsl-lead {
+  max-width: 44em;
+  margin-bottom: 8px;
+  color: var(--xs-text-3);
+  line-height: 1.7;
+}
+
+.xsl-lead > a {
+  color: var(--xs-text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.xsl-more {
+  margin: 8px 0 0 -12px;
+}
+
+/* -- 右边 -------------------------------------------------------------------- */
+.xsl-side {
+  --art: 400px;
+
+  position: sticky;
+  top: 88px;
+}
+
+/* 窗口矮的时候，图小一点，两个按钮才不会掉到屏幕外面。 */
+@media (max-height: 800px) {
+  .xsl-side {
+    --art: 300px;
+  }
+}
+
+@media (max-height: 690px) {
+  .xsl-side {
+    --art: 220px;
+  }
+}
+
+/* -- 一行 --------------------------------------------------------------------- */
+
+/*
+ * 离屏幕还远的几行先不排，滚近了再排：头一次打开时，四十多行字一起排，手机上要卡半秒多。
+ * 每行的高写死，排没排都一样高，滚动条不会跳。这样写会裁掉伸到外面的部分，左右要先让出来。
+ */
+.xsl-rows > li {
+  height: 60px;
+  margin: 0 -16px;
+  padding: 0 16px;
+  content-visibility: auto;
+}
+
+.xsl-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 290px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  height: 60px;
+  margin: 0 -16px 0 -10px;
+  padding: 0 16px 0 10px;
+  border-radius: 14px;
+  /* 用键盘往下走时，不停在筛选条和底栏后面。 */
+  scroll-margin: 88px 0 24px;
+}
+
+/* 框画在里面：伸到外面的会被裁掉。 */
+.xsw .xs-root .xsl-row:focus-visible {
+  outline-offset: -2px;
+}
+
+li + li > .xsl-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 16px;
+  left: 72px;
+  height: 1px;
+  background: var(--xs-line);
+}
+
+.xsl-face {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  background: var(--c);
+  color: var(--f);
+}
+
+.xsl-face > .xs-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.xsl-face > .xs-glyph-char {
+  font-size: 21px;
+}
+
+.xsl-row > :is(strong, .xsl-brief) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 放不下时末尾的省略号跟着这一层的字走，所以这一层写成小字，名字单独加粗。 */
+.xsl-row > strong {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.xsl-row > strong > b {
+  color: var(--xs-text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.xsl-row > strong > small {
+  margin-left: 10px;
+  font-size: inherit;
+}
+
+.xsl-brief,
+.xsl-times {
+  color: var(--xs-text-3);
+}
+
+.xsl-times {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xsl-state {
+  font-size: 13px;
+}
+
+.xsl-row[data-on],
+.xsl-row:focus-visible {
+  background: var(--xs-surface);
+}
+
+.xsl-row[data-on] > .xsl-face {
+  background: var(--xs-pink);
+  color: #fff;
+  box-shadow: 0 4px 0 var(--xsw-piece-side);
+  transform: translateY(-3px);
+}
+
+.xsl-row[data-on]::before {
+  opacity: 0;
+}
+
+.xsl-row:active > .xsl-face {
+  box-shadow: none;
+  transform: none;
+}
+
+/* -- 右边的大方块 ---------------------------------------------------------------- */
+.xsl-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: var(--art);
+  height: var(--art);
+  border-radius: calc(var(--art) * 0.12);
+  background: var(--c, var(--xs-raised));
+  color: var(--f, var(--xs-yellow));
+}
+
+.xsl-art > .xs-glyph {
+  width: calc(var(--art) * 0.5);
+  height: calc(var(--art) * 0.5);
+}
+
+.xsl-art > .xs-glyph-char {
+  font-size: calc(var(--art) * 0.54);
+}
+
+/* 一个人自己的那几页：大方块和介绍页上的一样厚，底下的字让开那一条边。 */
+.xsl-thick {
+  --side: #d99c12;
+}
+
+.xsl-thick[data-xs-scheme='dark'] {
+  --side: #a87400;
+}
+
+.xsl-thick .xsl-art {
+  box-shadow: 0 calc(var(--art) * 0.05) 0 var(--side);
+}
+
+.xsl-side > h3 {
+  margin: 24px 0 6px;
+  font-size: 32px;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.xsl-side > h3 > small {
+  display: block;
+  margin-top: 2px;
+  color: var(--xs-text-2);
+  font-size: 21px;
+}
+
+/* 作者和版本 */
+.xsl-by {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 8px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.xsl-by > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsl-by > span + span {
+  flex: 0 0 auto;
+}
+
+.xsl-side > p {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--xs-text-2);
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* 很长的英文名、网址从中间断开，不伸到窗口外面。 */
+.xsl-side > :is(h3, p) {
+  overflow-wrap: anywhere;
+}
+
+/* 收藏的菜单照这一排定位。 */
+.xsl-side > .xsw-acts {
+  position: relative;
+  margin-top: 24px;
+}
+
+@media (max-height: 690px) {
+  .xsl-side > h3 {
+    margin-top: 18px;
+    font-size: 27px;
+  }
+}
+
+.xsl-thick .xsl-side > .xsl-art + * {
+  margin-top: calc(var(--art) * 0.05 + 22px);
+}
+
+@media (max-width: 1180px) {
+  .xsl-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 战绩：字和方块还是左右两栏，方块画小一些。 */
+  .xsl-two.xsl-deck[data-beside] {
+    --beside: clamp(150px, 22vw, 230px);
+
+    grid-template-columns: minmax(0, 1fr) var(--beside);
+    gap: 0 36px;
+  }
+
+  .xsl-deck[data-beside] > .xsw-way {
+    grid-column: 1 / -1;
+  }
+
+  .xsl-deck[data-beside] > .xsl-side {
+    --art: var(--beside);
+
+    grid-row: 2;
+    margin-top: 32px;
+  }
+}
+
+@media (max-width: 900px) {
+  .xsl-rows > li {
+    height: 64px;
+  }
+
+  .xsl-row {
+    grid-template-rows: 1fr 1fr;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 0 14px;
+    height: 64px;
+    margin: 0 -8px;
+    padding: 0 8px;
+  }
+
+  li + li > .xsl-row::before {
+    right: 8px;
+    left: 66px;
+  }
+
+  .xsl-face {
+    grid-row: 1 / 3;
+  }
+
+  .xsl-row > strong {
+    align-self: end;
+  }
+
+  .xsl-row > strong > b {
+    font-size: 16px;
+  }
+
+  .xsl-brief {
+    align-self: start;
+    font-size: 13px;
+  }
+
+  .xsl-times {
+    display: none;
+  }
+
+  /* 清单照它排的那一样要看得到：写在名字右边。 */
+  .xsl-row[data-last]:not([data-state]) {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+
+  .xsl-row[data-last] > .xsl-brief {
+    grid-row: 2;
+    grid-column: 2 / -1;
+  }
+
+  .xsl-row[data-last] > .xsl-times {
+    display: block;
+    grid-row: 1;
+    grid-column: 3;
+    align-self: end;
+    font-size: 12px;
+  }
+
+  /* 有话要说的那一行，第二行写它，不写说明。 */
+  .xsl-row[data-state] > .xsl-brief {
+    display: none;
+  }
+
+  .xsl-state {
+    align-self: start;
+    font-size: 12px;
+  }
+}
+
+/* 四类和两个下拉框要在一行里放下，个数先收起来：上面的棋盘里也有。 */
+@media (min-width: 701px) and (max-width: 860px) {
+  .xsl-types > button[data-type] > b {
+    display: none;
+  }
+}
+
+/* 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  /* 只有类别那一行跟着停住，后面的滚过去就让开。 */
+  .xsl-bar {
+    display: contents;
+  }
+
+  .xsl-types {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    margin: 0 calc(-1 * var(--xs-page-x));
+    padding: 8px var(--xs-page-x);
+    background: var(--xs-bg);
+  }
+
+  .xsl-two.xsl-deck {
+    margin-top: 12px;
+  }
+
+  .xsl-two.xsl-deck[data-beside] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xsl-row {
+    scroll-margin: 72px 0 76px;
+  }
+
+  .xsl-search {
+    max-width: none;
+    margin: 6px 0 4px;
+    /* 去搜索时把它带到最上面，让开停住的那一行类别。 */
+    scroll-margin-top: 72px;
+  }
+}
+
+@media (forced-colors: active) {
+  .xsw .xsl-search {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+
+  .xsw .xsl-search:focus-within {
+    outline: 3px solid Highlight;
+  }
+}

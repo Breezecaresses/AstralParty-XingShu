@@ -1,0 +1,128 @@
+/* ==========================================================================
+   插件开发指南的外框。正文和它的排版在 pages/tools/，网页和启动器共用；
+   这里把它的颜色接到 tokens.css，再把标题、卡片、步骤换成和其他页面一样的。
+   ========================================================================== */
+.xsw-guide {
+  --at-ink: var(--xs-text);
+  --at-ink-secondary: var(--xs-text-2);
+  --at-border: var(--xs-line);
+  --at-surface: var(--xs-surface);
+  --at-rose: var(--xs-pink-text);
+  --at-shadow-card: none;
+  padding-block: 40px 72px;
+}
+
+.xsw-guide > .sdk-guide {
+  max-width: none;
+}
+
+.xsw-guide .sdk-guide h1 {
+  margin: 8px 0;
+  font-family: var(--xs-font-serif);
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 0;
+}
+
+.xsw-guide .sdk-guide h2 {
+  font-family: var(--xs-font-serif);
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.xsw-guide .sdk-guide :is(p, dd, summary, a) {
+  font-size: 14px;
+}
+
+.xsw-guide .sdk-panel {
+  border-radius: var(--xs-r-card);
+}
+
+/* 三个下载和链接、复制、展开：都要点得准 */
+.xsw-guide .sdk-guide .sdk-actions a {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1.5px solid var(--xs-outline-strong);
+  border-radius: var(--xs-r-btn);
+  background: none;
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+.xsw-guide .sdk-guide .sdk-actions a:hover {
+  border-color: var(--xs-outline-strong);
+  background: var(--xs-hover);
+}
+
+.xsw-guide .sdk-guide .sdk-actions .sdk-download,
+.xsw-guide .sdk-guide .sdk-actions .sdk-download:hover {
+  border-color: transparent;
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+}
+
+.xsw-guide .sdk-guide .sdk-links a,
+.xsw-guide .sdk-guide summary {
+  min-height: 44px;
+}
+
+.xsw-guide .sdk-guide details {
+  padding-top: 0;
+}
+
+.xsw-guide .sdk-guide details[open] {
+  padding-bottom: 10px;
+}
+
+.xsw-guide .sdk-guide details > summary + p {
+  margin-top: 0;
+}
+
+.xsw-guide .sdk-code {
+  padding: 4px 4px 4px 14px;
+  border-radius: var(--xs-r-btn);
+}
+
+.xsw-guide .sdk-code.is-example {
+  padding: 14px;
+  border-color: var(--xs-line);
+  background: var(--xs-well);
+}
+
+.xsw-guide .sdk-code button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 步骤的数字放在方块里 */
+.xsw-guide .sdk-guide li::before {
+  border-radius: 8px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+}
+
+.xsw-guide .sdk-guide .sdk-notice {
+  padding: 14px 16px;
+  border-left: 0;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+}
+
+.xsw-guide .sdk-guide h4 {
+  margin-top: 16px;
+  font-size: 15px;
+}
+
+@media (max-width: 700px) {
+  .xsw-guide {
+    padding-block: 24px 48px;
+  }
+
+  .xsw-guide .sdk-guide h1 {
+    font-size: 28px;
+  }
+}

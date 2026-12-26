@@ -1,0 +1,1035 @@
+/* ==========================================================================
+   管理后台：五格一行，下面是这一格的内容，用整行的宽度。类名一律 .xsg- 开头，颜色只用现有的变量。
+   这里的东西要一眼看清、一件一件处理，所以标题比别的页小，正文排得紧一些。
+   ========================================================================== */
+
+.xsg {
+  padding-bottom: 72px;
+}
+
+.xsg-shut {
+  padding-top: 40px;
+}
+
+.xsg-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 32px;
+  margin-top: 24px;
+}
+
+.xsg-me {
+  display: grid;
+  grid-template-columns: auto auto auto auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.xsg-me > p {
+  min-width: 0;
+  margin-right: 8px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.xsg-me > p > strong {
+  display: block;
+  color: var(--xs-text);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.xsg-me > p > span + span {
+  margin-left: 8px;
+}
+
+.xsg-me > small {
+  grid-column: 1 / -1;
+  justify-self: end;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* 标题说的是现在的情况，不是门面：比别的页小一号。 */
+.xsg .xsw-wrap > .xsa-head > h1 {
+  font-size: 44px;
+}
+
+.xsg .xsg-shut.xsw-wrap > .xsa-head > h1 {
+  font-size: 56px;
+}
+
+.xsg-said {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xsg-trouble {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.xsg-trouble > .xs-btn {
+  border-color: currentColor;
+  color: inherit;
+}
+
+/* 新的还没有读到：旧的先留着，淡一些。 */
+.xsg [data-old] {
+  opacity: 0.5;
+}
+
+.xsg-part {
+  margin-top: 44px;
+}
+
+.xsg-part:focus {
+  outline: 0;
+}
+
+.xsg-part > h2 {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.4;
+}
+
+.xsg-link {
+  color: var(--xs-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.xsg-link:hover {
+  color: var(--xs-pink-text);
+}
+
+.xsg-bar {
+  margin-top: 6px;
+}
+
+.xsg-bar > :is(.xsg-said, .xsg-trouble) {
+  flex: 1;
+}
+
+/* 筛选放不下时先让搜索框窄一些：六种身份都要看得见。 */
+.xsg-bar > .xsl-types {
+  flex: 0 1 auto;
+}
+
+/* -- 小标签 ------------------------------------------------------------------- */
+.xsg-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.xsg .xsg-state {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--xs-outline);
+  border-radius: var(--xs-r-cell);
+  color: var(--xs-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.xsg .xsg-state[data-on] {
+  border-color: transparent;
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+}
+
+.xsg-face {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--xs-r-tile);
+  background: var(--c);
+  color: var(--f);
+}
+
+.xsg-face > .xs-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.xsg-face > .xs-glyph-char {
+  font-size: 21px;
+}
+
+/* -- 数据总览 ------------------------------------------------------------------- */
+.xsg-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  margin-top: 20px;
+  overflow: hidden;
+  border-top: 1px solid var(--xs-line);
+  border-bottom: 1px solid var(--xs-line);
+}
+
+/* 每一格画左边和上边的线，最外面一圈移到框外裁掉：排成几列都对。 */
+.xsg-figures > li {
+  min-width: 0;
+  margin: -1px 0 0 -1px;
+  border-top: 1px solid var(--xs-line);
+  border-left: 1px solid var(--xs-line);
+}
+
+.xsw .xs-root .xsg-figures > li > a:focus-visible {
+  outline-offset: -3px;
+}
+
+.xsg-figures > li > * {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  height: 100%;
+  padding: 20px 22px 22px;
+  color: var(--xs-text-2);
+  font-size: 15px;
+}
+
+.xsg-figures > li > a:hover {
+  background: var(--xs-hover);
+  color: var(--xs-text);
+}
+
+.xsg-figures strong {
+  margin: 4px 0 8px;
+  color: var(--xs-text);
+  font-size: 40px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.xsg-figures strong > b {
+  font-weight: inherit;
+}
+
+/* 有事等着：数字垫一块黄。 */
+.xsg-figures strong > b[data-waiting] {
+  display: inline-block;
+  min-width: 52px;
+  padding: 0 12px;
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+  text-align: center;
+}
+
+.xsg-figures small {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsg-figures small > b {
+  color: var(--xs-text-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.xsg-roles {
+  display: grid;
+  gap: 10px;
+  max-width: 760px;
+  margin: 16px 0 14px;
+}
+
+.xsg-roles > li {
+  display: grid;
+  grid-template-columns: 7em 4em 4em minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+}
+
+.xsg-roles strong,
+.xsg-roles small {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.xsg-roles small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsg-roles > li > i {
+  height: 12px;
+  border-radius: 4px;
+  background: var(--xs-tile);
+}
+
+.xsg-roles > li > i > i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--xs-primary-bg);
+}
+
+.xsg-roles > li > i > [data-some] {
+  min-width: 4px;
+}
+
+/* -- 一行一条的表 ----------------------------------------------------------------
+   --cols 是各列的宽。窄的地方不要表头，每一格自己带着名字。 */
+.xsg-table {
+  margin-top: 14px;
+}
+
+.xsg-log {
+  --cols: 150px 150px 200px minmax(0, 1fr) minmax(0, 1.4fr);
+}
+
+.xsg-mods {
+  --cols: minmax(0, 2.4fr) minmax(0, 1.2fr) minmax(0, 1.4fr) 90px 90px 70px;
+}
+
+.xsg-users {
+  --cols: minmax(0, 1.4fr) minmax(0, 1.3fr) 150px minmax(0, 1.8fr) 310px;
+}
+
+.xsg-rulings {
+  --cols: 170px 60px minmax(0, 1fr) minmax(0, 1.6fr) 130px 170px;
+}
+
+.xsg-heads,
+.xsg-table > ul > li,
+.xsg-table > ul > li > a {
+  display: grid;
+  grid-template-columns: var(--cols);
+  gap: 6px 20px;
+  align-items: center;
+}
+
+.xsg-heads {
+  padding: 8px 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsg-table > ul > li {
+  padding: 12px 0;
+  border-top: 1px solid var(--xs-line);
+  font-size: 14px;
+}
+
+.xsg-mods > ul > li {
+  display: block;
+  padding: 0;
+}
+
+.xsg-mods > ul > li > a {
+  padding: 12px 0;
+}
+
+.xsg-mods > ul > li > a:hover {
+  background: var(--xs-hover);
+  box-shadow: -12px 0 0 var(--xs-hover), 12px 0 0 var(--xs-hover);
+}
+
+.xsg-table > ul > li[data-over] {
+  color: var(--xs-text-3);
+}
+
+.xsg-cell {
+  min-width: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.xsg-cell > small {
+  display: block;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsg-cell code,
+.xsg-facts code,
+.xsg-files code,
+.xsg-new > code {
+  font-family: var(--xs-font-mono);
+  font-size: 13px;
+}
+
+/* 名字只给读屏软件听，表头已经写了。 */
+.xsg-cell > b {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.xsg-who {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 12px;
+}
+
+.xsg-who > :first-child {
+  grid-row: 1 / span 3;
+  align-self: center;
+}
+
+.xsg-who > :not(:first-child) {
+  grid-column: 2;
+}
+
+.xsg-who > strong {
+  font-size: 15px;
+}
+
+.xsg-role {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.xsg-role > span > small {
+  display: block;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsg-role > small {
+  flex: 1 0 100%;
+}
+
+.xsg-role > small:empty {
+  display: none;
+}
+
+.xsg-cell > .xsf-bad {
+  padding: 5px 10px;
+  border-radius: var(--xs-r-cell);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+}
+
+.xsg-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  scroll-margin-top: 84px;
+}
+
+.xsg-order:focus {
+  outline: 0;
+}
+
+.xsg-order > :is(.xsg-said, .xsg-trouble) {
+  flex: 1 1 240px;
+}
+
+/* -- 一件一件处理的：投稿、反馈 -------------------------------------------------- */
+.xsg-posts {
+  margin-top: 6px;
+}
+
+.xsg-posts > li {
+  padding: 26px 0 22px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsg-posts > .xsg-gone {
+  padding: 14px 0;
+  color: var(--xs-text-3);
+}
+
+.xsg-posts > .xsg-gone > h3 {
+  font-size: 15px;
+  font-weight: 400;
+}
+
+:is(.xsg-posts, .xsg-posts > li h3, .xsg-mods > ul):focus {
+  outline: 0;
+}
+
+.xsg-posts > li > article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.xsg-posts > li > article > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+}
+
+.xsg-posts > li > article > header > div:not(.xsg-look) {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.xsg-posts h3 {
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.xsg-posts header .xsg-tags {
+  margin-top: 4px;
+}
+
+.xsg-posts h3 > a:hover {
+  color: var(--xs-pink-text);
+}
+
+.xsg-look {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.xsg-look > .xs-btn {
+  max-width: 100%;
+}
+
+.xsg-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 20px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.xsg-prose {
+  max-width: 64em;
+  color: var(--xs-text-2);
+  font-size: 15px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+/* 压缩包里的文件：黄底一块，和“含代码”的提醒是同一件事。 */
+.xsg-files {
+  padding: 16px 18px;
+  border-radius: var(--xs-r-btn-lg);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xsg-files > h4 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.xsg-files > p {
+  max-width: 64em;
+  text-wrap: pretty;
+}
+
+.xsg-files > ul {
+  margin-top: 8px;
+}
+
+.xsg-files > ul > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  padding: 7px 0;
+  border-top: 1px solid var(--xs-note-line);
+}
+
+.xsg-files > ul > li > code:first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.xsg-files > ul > li > :is(code, span):not(:first-child, .xs-tag) {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.xsg-files > ul > li[data-odd] > code:first-child {
+  font-weight: 700;
+}
+
+.xsg-files .xs-tag {
+  background: var(--xs-note-fg);
+  color: var(--xs-note-bg);
+}
+
+.xsg-files > ul > li > small {
+  flex: 1 0 100%;
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.xsg-files > .xs-btn {
+  margin-top: 6px;
+  color: inherit;
+}
+
+.xsg-versions > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 24px;
+  padding: 14px 0 14px 18px;
+  border-left: 4px solid var(--xs-yellow);
+}
+
+.xsg-versions > li + li {
+  margin-top: 12px;
+}
+
+.xsg-versions > li > div:first-child {
+  display: grid;
+  flex: 1 1 380px;
+  gap: 8px;
+  min-width: 0;
+}
+
+.xsg-versions > li > div > h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* 最下面一排：说明和能做的事。 */
+.xsg-decide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 12px;
+}
+
+.xsg-decide > textarea {
+  flex: 1 1 320px;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  padding: 9px 14px;
+  font-size: 15px;
+  line-height: 22px;
+  resize: vertical;
+}
+
+.xsg-decide > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.xsg-result:empty {
+  display: none;
+}
+
+/* -- 信誉 --------------------------------------------------------------------------- */
+.xsg-lookup {
+  margin-top: 26px;
+  scroll-margin-top: 16px;
+}
+
+.xsg-lookup > form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.xsg-lookup > form > .xs-input {
+  flex: 0 1 280px;
+  min-width: 0;
+  height: 44px;
+  font-size: 16px;
+}
+
+.xsg-lookup > .xsw-error {
+  width: fit-content;
+  margin-top: 10px;
+}
+
+.xsg-player {
+  display: grid;
+  gap: 18px;
+  margin-top: 16px;
+  padding: 22px 24px;
+  border-radius: var(--xs-r-card);
+  background: var(--xs-surface);
+  box-shadow: inset 0 0 0 1px var(--xs-line);
+}
+
+.xsg-player-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 24px;
+}
+
+.xsg-player-head > div {
+  display: grid;
+  flex: 1 1 320px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.xsg-player-head h3 {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.xsg-score > strong {
+  display: block;
+  font-size: 44px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.xsg-score > span {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* 裁定和采纳用的一排：分值、标签、说明，下面是勾选和按钮。 */
+.xsg-ruling {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr) minmax(0, 2fr);
+  gap: 14px 16px;
+  align-items: start;
+}
+
+.xsg .xsg-ruling :is(.xs-input, .xs-select) {
+  height: 44px;
+}
+
+.xsg-ruling > .xsw-check {
+  align-self: center;
+  width: fit-content;
+  padding: 11px 0;
+}
+
+.xsg-ruling > .xsf-save {
+  grid-column: 2 / -1;
+  margin: 0;
+}
+
+.xsg-outcome {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+/* -- 翻页、新密码 --------------------------------------------------------------------- */
+.xsg-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 16px;
+  margin-top: 24px;
+}
+
+.xsg-pages > ol {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.xsg-pages > ol button {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: var(--xs-r-tile);
+  color: var(--xs-text-2);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xsg-pages > ol button:hover {
+  background: var(--xs-hover);
+}
+
+.xsg-pages > ol button[aria-current] {
+  background: var(--xs-pink);
+  color: #fff;
+  font-weight: 700;
+}
+
+.xsg-pages > form,
+.xsg-pages > form > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsg-pages .xs-input {
+  width: 68px;
+  height: 44px;
+  font-size: 16px;
+  text-align: center;
+}
+
+.xsg-pages-now {
+  display: none;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsg-new {
+  margin-top: 18px;
+  padding: 16px 18px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+  overflow-wrap: anywhere;
+}
+
+.xsg-new > code {
+  font-size: 20px;
+  user-select: all;
+}
+
+/* -- 窄一些：没有表头，每一格写着自己的名字 ------------------------------------------- */
+@media (max-width: 1180px) {
+  .xsg-heads {
+    display: none;
+  }
+
+  .xsg-table {
+    border-bottom: 1px solid var(--xs-line);
+  }
+
+  .xsg-table:not(.xsg-mods) > ul > li,
+  .xsg-mods > ul > li > a {
+    align-items: start;
+    gap: 10px 24px;
+  }
+
+  .xsg-log > ul > li {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .xsg-rulings > ul > li {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* 身份放在名字右边，其余三格排在下面一行。 */
+  .xsg-users > ul > li {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.5fr);
+  }
+
+  .xsg-users .xsg-role {
+    grid-area: 1 / 2 / auto / -1;
+    justify-content: flex-end;
+  }
+
+  /* 五组数字分两排：上面三格，下面两格；只有四组的一排两格。 */
+  .xsg-figures {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .xsg-figures > li {
+    grid-column: span 2;
+  }
+
+  .xsg-figures > li:nth-child(n + 4),
+  .xsg-figures > li:first-child:nth-last-child(4),
+  .xsg-figures > li:first-child:nth-last-child(4) ~ li {
+    grid-column: span 3;
+  }
+
+  .xsg-cell > b {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    color: var(--xs-text-3);
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .xsg-mods > ul > li > a {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .xsg-who {
+    grid-column: 1 / -1;
+  }
+
+  .xsg-users .xsg-who {
+    grid-column: 1;
+  }
+
+  .xsg-log .xsg-wide {
+    grid-column: 1 / -1;
+  }
+
+  .xsg-role > b {
+    display: none;
+  }
+}
+
+/* 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 */
+/* 竖着的平板：六种身份占满一行，搜索框换到下面。 */
+@media (max-width: 860px) {
+  .xsg-bar--users {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .xsg-bar--users > .xsl-types {
+    flex: 1 1 100%;
+  }
+
+  .xsg-bar--users > .xsl-search {
+    flex: 1 1 100%;
+    max-width: none;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsg-top {
+    margin-top: 16px;
+  }
+
+  .xsg-top > .xsw-way {
+    flex: 1 0 100%;
+  }
+
+  .xsg-me {
+    flex: 1 0 100%;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .xsg-me > a {
+    display: none;
+  }
+
+  .xsg .xsw-wrap > .xsa-head > h1,
+  .xsg .xsg-shut.xsw-wrap > .xsa-head > h1 {
+    font-size: 30px;
+  }
+
+  .xsg-table:not(.xsg-mods) > ul > li {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .xsg-mods > ul > li > a {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .xsg-users .xsg-who,
+  .xsg-users .xsg-role,
+  .xsg-wide {
+    grid-area: auto / 1 / auto / -1;
+  }
+
+  .xsg-users .xsg-role {
+    justify-content: flex-start;
+  }
+
+  .xsg-role > b {
+    display: block;
+    flex: 1 0 100%;
+  }
+
+  .xsg-figures {
+    display: block;
+  }
+
+  .xsg-figures > li {
+    margin-left: 0;
+    border-left: 0;
+  }
+
+  .xsg-figures > li > * {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 14px 0;
+  }
+
+  .xsg-figures strong {
+    grid-row: span 3;
+    grid-column: 2;
+    margin: 0;
+    font-size: 32px;
+  }
+
+  .xsg-figures small {
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+
+  .xsg-roles > li {
+    grid-template-columns: 6em 3em 3.6em minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .xsg-ruling {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xsg-ruling > .xsf-save {
+    grid-column: 1;
+  }
+
+  .xsg-look,
+  .xsg-decide > div {
+    flex: 1 0 100%;
+  }
+
+  .xsg-player {
+    padding: 18px 16px;
+  }
+
+  .xsg-lookup > form > .xs-input {
+    flex: 1 1 170px;
+  }
+
+  .xsg-decide > textarea {
+    font-size: 16px;
+  }
+
+  .xsg-files {
+    padding: 14px;
+  }
+
+  .xsg-pages > ol {
+    display: none;
+  }
+
+  .xsg-pages-now {
+    display: block;
+  }
+}

@@ -3,22 +3,19 @@ import react from "@vitejs/plugin-react";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
 // @ts-expect-error type error without @types/node package
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { communitySdkArchive } from './scripts/communitySdkArchive.mjs';
 const host = process.env.TAURI_DEV_HOST;
+
+// 脚本取回来之前页面是空的，浏览器给的是白底：选了夜间的人每次打开都先闪一下白。
+// 先把底色定好。认的键和 src/xs/scheme.ts 是同一个，两个颜色和 src/xs/web/web.css 开头的 --xsw-paper 是同一组。
+const FIRST_PAPER = `html[data-xs-scheme]{background:#f7f5fa}html[data-xs-scheme="dark"]{background:#14111c;color-scheme:dark}`;
+const FIRST_SCHEME = `(function(){var s;try{s=localStorage.getItem("xingshu.ui.scheme")}catch(e){}if(s!=="light"&&s!=="dark")s=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-xs-scheme",s);if(s==="dark")document.querySelector('meta[name="theme-color"]').setAttribute("content","#14111c")})()`;
 
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
   const launcher = mode === 'launcher';
   const sdkArchive = command === 'build' ? communitySdkArchive(new URL('../', import.meta.url)) : null;
-  const profileArt = new URL('./public/profile-art/', import.meta.url);
-  const profilePngs = !launcher && existsSync(profileArt)
-    ? readdirSync(profileArt).filter((file: string) => /^UT_(?:Hero_ProfilePhoto_|Item_Emoji_)\w+\.png$/.test(file))
-    : [];
-  const replayArt = new URL('./public/catalog/', import.meta.url);
-  const replayPngs = !launcher && existsSync(replayArt)
-    ? readdirSync(replayArt).filter((file: string) => /^UT_AccountHeadShot_(Boss|Monster)_\d{2}\.png$/.test(file))
-    : [];
   const devProxyTarget = process.env.VITE_DEV_PROXY_TARGET || 'http://127.0.0.1:8769';
   const proxyCfg = devProxyTarget.startsWith('https://')
     ? { target: devProxyTarget, changeOrigin: true, secure: false }
@@ -27,14 +24,14 @@ export default defineConfig(({ command, mode }) => {
   return {
   base: launcher ? '/' : process.env.VITE_BASE || '/',
   define: {
-    __PROFILE_PNGS__: JSON.stringify(profilePngs),
-    __REPLAY_PNGS__: JSON.stringify(replayPngs),
     __COMMUNITY_SDK_ARCHIVE__: JSON.stringify(sdkArchive?.fileName ?? ''),
   },
   publicDir: launcher && command === 'build' ? false : 'public',
   build: {
     outDir: launcher ? 'dist-launcher' : 'dist',
-    ...(!launcher ? { cssTarget: ['chrome87', 'safari14'] } : {}),
+    // 网页会在旧手机的内核里打开（QQ、微信里直接点开的）。不写的话断点会压成 (width<=900px)，那些内核不认，手机上就是电脑版的排版。
+    // 不写得更低：低于 88 时 :is() 会被改写成 :-webkit-any()，两种写法轻重不同，新浏览器里样式的先后也会跟着变。
+    ...(launcher ? {} : { cssTarget: ['chrome89', 'edge89', 'firefox89', 'safari15', 'ios15'] }),
   },
   plugins: [{
     name: 'launcher-artwork-catalog',
@@ -56,6 +53,12 @@ export default defineConfig(({ command, mode }) => {
       return JSON.stringify(catalog);
     },
   }, react(), {
+    name: 'web-first-paint',
+    transformIndexHtml: launcher ? undefined : () => [
+      { tag: 'style', children: FIRST_PAPER, injectTo: 'head' as const },
+      { tag: 'script', children: FIRST_SCHEME, injectTo: 'head' as const },
+    ],
+  }, {
     name: 'community-sdk-archive',
     apply: 'build',
     generateBundle() {

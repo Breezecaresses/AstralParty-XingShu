@@ -1,0 +1,872 @@
+/* ==========================================================================
+   自己的账号。最上面一行六格，粉块站在现在这一格；左边是这一格的内容，右边一个大方块，
+   和那一行格子从同一高度开始。类名一律 .xsa- 开头。
+   六格的样子在 web.css 的 .xsw-way，两栏的版面、清单和大方块在 mods/rows.css，要填写的部件在 form/form.css。
+   ========================================================================== */
+
+/* 只是给键盘和鼠标用的一层，排版上当它不在。 */
+.xsa-tab {
+  display: contents;
+}
+
+.xsa-gate .xsl-main {
+  grid-row: 1 / 3;
+}
+
+/* 战绩的代码还没有取到时，右边先放一块深色的。 */
+.xsa-soon > .xsl-art {
+  background: var(--xs-raised);
+}
+
+/* 换了一格，这两处的方块也翻过来。 */
+.xsa-two[data-turned] :is(.xsl-side > .xsa-empty, .xsa-scan > .xsl-art) {
+  animation: xsl-turn 170ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* 占满一屏：内容来了以后，页脚才不会从眼前跳下去。 */
+.xsa-wait {
+  min-height: 60vh;
+  padding-top: 40px;
+  color: var(--xs-text-3);
+}
+
+/* -- 开头那句话下面的 ----------------------------------------------------------------
+   那句话自己的样子在 head.css，名片页也用。 */
+.xsa-fine {
+  margin-top: 10px;
+  color: var(--xs-text-3);
+  line-height: 1.7;
+}
+
+/* 一句话后面的文字按钮：看着就是一行字，手指按得到的地方有 44 高。 */
+.xsa-fine > .xs-link {
+  position: relative;
+  margin-left: 10px;
+  padding: 0;
+  color: var(--xs-text);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.xsa-fine > .xs-link::after {
+  content: '';
+  position: absolute;
+  inset: -11px -8px;
+}
+
+.xsa-stale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 20px;
+  padding: 8px 10px 8px 18px;
+  border-radius: var(--xs-r-btn-lg);
+}
+
+.xsa :is(.xsa-stale, .xsa-issue) > .xs-btn {
+  border-color: currentColor;
+  color: inherit;
+}
+
+.xsa-part {
+  margin-top: 44px;
+}
+
+.xsa-part > h2 {
+  font-size: 22px;
+  line-height: 1.4;
+}
+
+/* 做完以后写的一句话。没有话时不占地方。 */
+.xsa-told > p:not(:empty) {
+  margin-top: 14px;
+}
+
+/* -- 右边：还空着的一格 ------------------------------------------------------------- */
+.xsa-empty {
+  display: grid;
+  place-items: center;
+  width: var(--art);
+  height: var(--art);
+  border: 2px dashed var(--xs-outline);
+  border-radius: calc(var(--art) * 0.12);
+  color: var(--xs-outline);
+  cursor: pointer;
+  transition: border-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xsa-empty > .xs-glyph {
+  width: 34%;
+  height: 34%;
+}
+
+.xsa-empty:hover {
+  border-color: var(--xs-text);
+  color: var(--xs-text);
+}
+
+/* -- 游戏账号：一行一个，整行去看它的战绩 --------------------------------------------- */
+.xsa-games {
+  margin-top: 12px;
+}
+
+.xsa-games > li {
+  padding: 8px 0 10px;
+}
+
+.xsa-games > li + li {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsa-game {
+  display: grid;
+  grid-template-rows: auto auto;
+  grid-template-columns: 56px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 18px;
+  margin: 0 -10px;
+  padding: 10px;
+  border-radius: 14px;
+}
+
+.xsa-face {
+  display: grid;
+  grid-row: 1 / 3;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+  font-size: 28px;
+  transition: transform 110ms var(--xs-ease);
+}
+
+.xsa-game > :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsa-game > strong {
+  align-self: end;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.xsa-game > small {
+  grid-column: 2;
+  align-self: start;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.xsa-game > small > span + span {
+  margin-left: 12px;
+}
+
+.xsa-tags {
+  display: flex;
+  grid-row: 1 / 3;
+  grid-column: 3;
+  gap: 8px;
+}
+
+.xsa-go {
+  grid-row: 1 / 3;
+  grid-column: 4;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsa-game:is(:hover, :focus-visible) {
+  background: var(--xs-surface);
+}
+
+.xsa-game:is(:hover, :focus-visible) > .xsa-face {
+  background: var(--xs-pink);
+  color: #fff;
+  box-shadow: 0 4px 0 var(--xsw-piece-side);
+  transform: translateY(-3px);
+}
+
+.xsa-game:is(:hover, :focus-visible) > .xsa-go {
+  color: var(--xs-text);
+}
+
+.xsa-game:active > .xsa-face {
+  box-shadow: none;
+  transform: none;
+}
+
+/* 按钮上的字和上面的名字对齐。 */
+.xsa-games .xsw-acts {
+  gap: 0;
+  margin-left: 62px;
+}
+
+.xsa-games > li > .xsa-told {
+  margin-left: 74px;
+}
+
+.xsa-games > li > .xsa-told > p:not(:empty) {
+  margin: 4px 0 8px;
+}
+
+/* 旧的 QQ Bot 面板，只换颜色，按钮抬到手指按得准的高度。 */
+.xsa-games .xq-panel {
+  --xp-accent: var(--xs-pink-text);
+  --xp-accent-soft: var(--xs-tile);
+  --xp-accent-ink: var(--xs-primary-fg);
+  --xp-text: var(--xs-text);
+  --xp-text-sub: var(--xs-text-3);
+  --xp-border: var(--xs-outline);
+  --xp-card: var(--xs-surface);
+  --xp-danger: var(--xs-text);
+  --pp-win: var(--xs-text);
+  --pp-line: var(--xs-line);
+
+  width: auto;
+  max-width: 640px;
+  margin-left: 74px;
+  font-size: 14px;
+}
+
+.xsa-games .xq-panel button {
+  min-height: 44px;
+}
+
+.xsa-add {
+  margin-top: 20px;
+}
+
+/* -- 登录游戏账号的那个大方块 --------------------------------------------------------- */
+.xsa-scan > .xsl-art {
+  color: var(--xs-yellow);
+  background: var(--xs-raised);
+}
+
+/* 没有登录、在手机上登录：深色的一块；正在查、查不到：浅色；二维码是白的；登录好了是黄的。 */
+.xsa-scan:is([data-face='out'], [data-face='phone']) {
+  --side: #0f0c17;
+}
+
+[data-xs-scheme='dark'] .xsa-scan:is([data-face='out'], [data-face='phone']) {
+  --side: #0a080f;
+}
+
+.xsa-scan:is([data-face='wait'], [data-face='bad']) > .xsl-art {
+  background: var(--xs-tile);
+  color: var(--xs-text-3);
+}
+
+.xsa-scan:is([data-face='wait'], [data-face='bad'], [data-face='code']) {
+  --side: #cdc4e2;
+}
+
+[data-xs-scheme='dark'] .xsa-scan:is([data-face='wait'], [data-face='bad']) {
+  --side: #191624;
+}
+
+/* 系统开了高对比度也要是白的，不然扫不出来。 */
+.xsa-scan[data-face='code'] > .xsl-art {
+  background: #fff;
+  forced-color-adjust: none;
+}
+
+/* 二维码要一格一格清清楚楚，放大时不能糊。 */
+.xsa-scan > .xsl-art > img {
+  width: 82%;
+  height: 82%;
+  image-rendering: pixelated;
+}
+
+.xsa-scan[data-face='who'] > .xsl-art {
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+}
+
+.xsa-scan > .xsl-art + * {
+  margin-top: calc(var(--art) * 0.05 + 20px);
+}
+
+.xsa-scan h3 {
+  font-size: 28px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.xsa-scan .xsl-by {
+  margin: 4px 0 0;
+}
+
+.xsa-scan [role='status'] > p {
+  margin-top: 8px;
+  color: var(--xs-text-2);
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.xsa-scan .xsw-acts {
+  margin-top: 18px;
+}
+
+.xsa-scan :is(.xsw-error, .xsa-issue, .xsf-said:not(:empty)) {
+  margin-top: 14px;
+}
+
+.xsa-left {
+  margin-top: 6px;
+  color: var(--xs-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.xsa-keep,
+.xsa-channel {
+  margin-top: 16px;
+}
+
+.xsa-keep small {
+  display: block;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.xsa-channel .xs-select {
+  width: 100%;
+  height: 48px;
+  font-size: 16px;
+}
+
+.xsa-issue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 14px 16px 14px 18px;
+  border-radius: var(--xs-r-btn-lg);
+  line-height: 1.6;
+}
+
+.xsa-issue > p {
+  flex: 1 1 220px;
+}
+
+/* -- 收藏夹 ------------------------------------------------------------------------ */
+.xsa-folders > button > span {
+  overflow: hidden;
+  max-width: 13em;
+  text-overflow: ellipsis;
+}
+
+/* 收藏夹多了就换行，不藏在一条横着滚的小缝里；占的行数不定，所以这一条不跟着停住。 */
+.xsa-folders {
+  flex-wrap: wrap;
+  gap: 8px 2px;
+  overflow: visible;
+}
+
+.xsa .xsl-bar[data-bar] {
+  position: static;
+  align-items: flex-start;
+}
+
+.xsa .xsl-bar[data-bar] > .xsl-search {
+  flex: 0 0 240px;
+}
+
+.xsa-naming {
+  display: flex;
+  flex: 1 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+  padding-left: 6px;
+}
+
+.xsa-naming > .xs-input {
+  flex: 0 1 240px;
+  height: 44px;
+  font-size: 16px;
+}
+
+.xsa-naming > .xsw-error {
+  flex: 1 1 100%;
+}
+
+.xsa-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 24px;
+  color: var(--xs-text-3);
+  line-height: 1.7;
+}
+
+.xsa-folder > p:first-child {
+  overflow-wrap: anywhere;
+}
+
+/* 按钮上的字和清单右边对齐。 */
+.xsa-folder > .xs-btn:not([data-asking]) {
+  margin-right: -12px;
+}
+
+.xsa-folder > :nth-child(n + 3) {
+  grid-column: 1 / 3;
+}
+
+/* -- 资料 -------------------------------------------------------------------------- */
+.xsa .xsa-form {
+  max-width: 760px;
+  margin-top: 22px;
+}
+
+.xsa :is(.xsa-photo, .xsa-me) {
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+}
+
+.xsa-photo {
+  cursor: pointer;
+}
+
+.xsa-photo[data-off] {
+  cursor: progress;
+}
+
+.xsa-photo-act {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: var(--xs-r-btn);
+  background: #221e2e;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xsa-photo:is(:hover, [data-over]) > .xsa-photo-act {
+  background: #3b3550;
+}
+
+.xsa-photo[data-over] {
+  outline: 3px dashed var(--xs-text);
+  outline-offset: 5px;
+}
+
+.xsa-photo:has(:focus-visible) {
+  outline: 3px solid var(--xs-text);
+  outline-offset: 3px;
+}
+
+@supports not selector(:has(a)) {
+  .xsa-photo:focus-within {
+    outline: 3px solid var(--xs-text);
+    outline-offset: 3px;
+  }
+}
+
+/* -- 设置：一行一项 ------------------------------------------------------------------- */
+.xsa-rows {
+  margin-top: 6px;
+}
+
+.xsa-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 28px;
+  padding: 18px 0;
+}
+
+.xsa-row + .xsa-row {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsa-row > div:first-child {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+
+.xsa-row h2 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.xsa-row > div:first-child > p {
+  color: var(--xs-text-3);
+  line-height: 1.6;
+}
+
+.xsa-row > .xsw-seg {
+  grid-auto-columns: minmax(92px, 1fr);
+}
+
+.xsa-row > :is(form, .xsa-issue, .xsw-error, .xsa-told) {
+  flex: 1 1 100%;
+}
+
+.xsa-row > :is(.xsa-issue, .xsw-error) {
+  margin-top: 14px;
+}
+
+.xsa-row > .xsf-form {
+  max-width: 760px;
+  margin-top: 16px;
+}
+
+/* 右边有大方块时左边窄一些，三个选项也要和标题在同一行。 */
+@media (min-width: 1180.02px) {
+  .xsa-row > div:first-child {
+    flex-basis: 240px;
+  }
+}
+
+/* -- 保存在这个浏览器里的账号 ---------------------------------------------------------- */
+.xsa-people {
+  margin-top: 10px;
+}
+
+.xsa-people > .xsa-saved,
+.xsa-person {
+  display: grid;
+  grid-template-rows: auto auto;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 16px;
+  min-height: 68px;
+}
+
+.xsa-people > li + li {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsa-people .xsw-avatar {
+  grid-row: 1 / 3;
+}
+
+.xsa-people :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsa-people strong {
+  align-self: end;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.xsa-people small {
+  grid-column: 2;
+  align-self: start;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsa-people .xsw-acts,
+.xsa-person > span:last-child {
+  grid-row: 1 / 3;
+  grid-column: 3;
+}
+
+.xsa-person {
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  padding: 0 14px 0 10px;
+  border-radius: 14px;
+  text-align: start;
+}
+
+.xsa-person > span:last-child {
+  color: var(--xs-text-3);
+}
+
+.xsa-person:hover {
+  background: var(--xs-surface);
+}
+
+.xsa-person:hover > span:last-child {
+  color: var(--xs-text);
+}
+
+/* 窗口矮的时候，方块再小一些，下面的按钮才都在屏幕里。二维码不缩：小了扫不出来。 */
+@media (min-width: 1180.02px) and (max-height: 860px) {
+  .xsa-scan[data-choose] {
+    --art: 300px;
+  }
+}
+
+@media (min-width: 1180.02px) and (max-height: 760px) {
+  .xsa-scan[data-choose] {
+    --art: 200px;
+  }
+}
+
+@media (min-width: 1180.02px) and (max-height: 690px) {
+  .xsa .xsl-side {
+    --art: 180px;
+  }
+
+  .xsa-scan[data-face='code'] {
+    --art: 220px;
+  }
+
+  .xsa-scan[data-choose] {
+    --art: 160px;
+  }
+}
+
+/* -- 右边放不下大方块 ------------------------------------------------------------------ */
+@media (max-width: 1180px) {
+  /* 登录游戏账号：方块在左，话和按钮在右。 */
+  .xsa-scan {
+    --art: 220px;
+
+    display: grid;
+    grid-template-columns: var(--art) minmax(0, 1fr);
+    gap: 0 32px;
+    margin-top: 32px;
+  }
+
+  .xsa-scan > .xsl-art + * {
+    margin-top: 0;
+  }
+
+  .xsa-games + .xsa-scan {
+    padding-top: 32px;
+    border-top: 1px solid var(--xs-line);
+  }
+
+  .xsa-add {
+    margin-top: 36px;
+  }
+
+  .xsa-beside {
+    --art: clamp(120px, 17vw, 190px);
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--art);
+    align-items: center;
+    gap: 0 32px;
+    padding-top: 20px;
+  }
+
+  .xsa-beside > .xsa-head {
+    --room: (100vw - 16px - 2 * var(--xs-page-x) - var(--art) - 32px);
+
+    padding-top: 8px;
+  }
+
+  .xsa-photo-act {
+    right: 8px;
+    bottom: 8px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 9px;
+    font-size: 13px;
+  }
+
+  .xsl-main > .xsw-acts {
+    margin-top: 28px;
+  }
+}
+
+/* 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsa-beside > .xsa-head > h1 {
+    font-size: 34px;
+  }
+
+  .xsa-game {
+    grid-template-rows: auto auto auto;
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 0 14px;
+  }
+
+  .xsa-face {
+    grid-row: 1 / 4;
+    align-self: start;
+    width: 52px;
+    height: 52px;
+    margin-top: 2px;
+  }
+
+  .xsa-tags {
+    grid-row: auto;
+    grid-column: 2;
+    margin-top: 6px;
+  }
+
+  .xsa-go {
+    display: none;
+  }
+
+  /* 三个按钮排成一行，“解绑”换成“确定解绑？”也不会掉到下一行去。 */
+  .xsa-games .xsw-acts {
+    margin-left: 58px;
+  }
+
+  .xsa-games .xsw-acts > .xs-btn {
+    padding: 0 8px;
+  }
+
+  .xsa-games :is(li > .xsa-told, .xq-panel) {
+    margin-left: 66px;
+  }
+
+  /* 方块小一些，放在话的上面；二维码要大，放在按钮下面：在手机上多半是直接打开网页登录。 */
+  .xsa-scan {
+    --art: 112px;
+
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin-top: 24px;
+  }
+
+  .xsa-scan[data-face='code'] {
+    --art: min(260px, 72vw);
+  }
+
+  .xsa-scan > .xsl-art + * {
+    margin-top: 24px;
+  }
+
+  .xsa-scan[data-face='code'] > .xsl-art {
+    order: 1;
+    margin-top: 28px;
+  }
+
+  .xsa-scan[data-face='code'] > .xsl-art + * {
+    margin-top: 0;
+  }
+
+  .xsa-scan h3 {
+    font-size: 25px;
+  }
+
+  .xsa-beside {
+    --art: 104px;
+
+    align-items: start;
+    gap: 0 18px;
+    padding-top: 22px;
+  }
+
+  .xsa-beside > .xsa-head {
+    --room: (100vw - 2 * var(--xs-page-x) - var(--art) - 18px);
+
+    display: contents;
+  }
+
+  .xsa-beside > .xsa-head > .xsa-lead {
+    grid-row: 2;
+    grid-column: 1 / 3;
+    margin-top: 18px;
+  }
+
+  .xsa-photo-act {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 28px;
+    padding: 0;
+    border-radius: 0;
+    font-size: 12px;
+  }
+
+  /* 手机上还是一条横着滚的，跟着停在最上面；正在起名字时才换行。 */
+  .xsa-folders:not([data-naming]) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .xsa-row > .xsw-seg {
+    flex: 1 1 100%;
+    margin-top: 12px;
+  }
+
+  .xsa-row > .xs-btn {
+    margin-top: 12px;
+  }
+
+  /* 名字和“记住登录”的开关始终在同一行。 */
+  .xsa-row[data-switch] > div:first-child {
+    flex-basis: 0;
+  }
+
+  .xsa-people > .xsa-saved {
+    padding: 14px 0;
+  }
+
+  .xsa-people > li > .xsw-acts {
+    grid-row: auto;
+    grid-column: 1 / 4;
+    margin-top: 10px;
+  }
+
+  .xsa-naming {
+    flex: 1 1 100%;
+    padding-left: 0;
+  }
+
+  .xsa-naming > .xs-input {
+    flex: 1 1 100%;
+  }
+
+  .xsa-folder {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .xsa-folder > .xs-btn:not([data-asking]) {
+    margin-left: -12px;
+  }
+
+  .xsa-folder > :nth-child(n + 3) {
+    grid-column: 1;
+  }
+}
+
+/* 手机横着拿：不高，但是够宽，方块和二维码放回左边。 */
+@media (min-width: 640px) and (max-width: 1000px) and (max-height: 499px) {
+  .xsa-scan,
+  .xsa-scan[data-face='code'] {
+    display: grid;
+    grid-template-columns: var(--art) minmax(0, 1fr);
+    gap: 0 28px;
+  }
+
+  .xsa-scan[data-face='code'] {
+    --art: min(230px, 62vh);
+  }
+
+  .xsa-scan > .xsl-art + * {
+    margin-top: 0;
+  }
+
+  .xsa-scan[data-face='code'] > .xsl-art {
+    order: 0;
+    margin-top: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .xsw :is(.xsa-face, .xsa-photo-act) {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+}

@@ -1,274 +1,73 @@
-import type { ReactNode } from 'react';
-import { createBrowserRouter, Navigate } from 'react-router-dom';
-import { GameAccountCenter } from '../pages/account/GameAccountCenter';
-import { PersonalStatsPage } from '../pages/workshop-atelier/PersonalStatsPage';
-import { ReplayAnalyzerPage } from '../pages/player/ReplayAnalyzerPage';
-import { isTauriRuntime, routerBasename } from '../shared/runtime';
-import { ModsPage } from '../pages/extensions/ModsPage';
-import { WorkshopCreatorPage } from '../pages/extensions/WorkshopCreatorPage';
-import { PackagesPage } from '../pages/packages/PackagesPage';
-import { ModrinthAuthorPage } from '../pages/workshop-web/ModrinthAuthorPage';
-import { ModrinthAdminPage } from '../pages/workshop-web/ModrinthAdminPage';
-import { ModrinthProjectDetailPage } from '../pages/workshop-web/ModrinthProjectDetailPage';
-import { ModrinthPluginGuidePage } from '../pages/workshop-web/ModrinthPluginGuidePage';
-import { PlatformAccountPage } from '../pages/account/PlatformAccountPage';
-import { PluginSdkGuidePage } from '../pages/tools/PluginSdkGuidePage';
-import { AtelierBridgePage, AtelierWorkshopLayout } from '../pages/workshop-atelier/AtelierWorkshopLayout';
-import { AtelierHomePage } from '../pages/workshop-atelier/AtelierHomePage';
-import { BotGuidePage } from '../pages/workshop-atelier/BotGuidePage';
-import { GameStatsPage } from '../pages/workshop-atelier/GameStatsPage';
+import type { ComponentType } from 'react';
+import { createBrowserRouter, redirect, type RouteObject } from 'react-router-dom';
+import { routerBasename } from '../shared/runtime';
+import { NotFound, PageFailure, PageLoading } from '../xs/web/states';
+import { WebShell } from '../xs/web/WebShell';
+import { Reopen } from './missed';
+import { movedTo, OLD_ADDRESSES } from './oldAddresses';
 
-const desktopOnly = (element: ReactNode) =>
-  isTauriRuntime() ? element : <Navigate to="/extensions/mods" replace />;
+/**
+ * 网页的地址。启动器有自己的一份，在 LauncherApp.tsx。
+ * 每一页的代码到要去的时候才载入；载入完再换页，中间旧页面还在，不会闪一下空白。
+ */
 
-export const router = createBrowserRouter([
+type Load<K extends string> = () => Promise<Record<K, ComponentType>>;
+
+/**
+ * 有一份代码或样式没有取到。样式只取一次，没取到的以后不会再取，也不报错，进那一页就是一堆没有排版的字。
+ * 所以从这时起，去还没有载入过的页面都要整页重新载入，全部重新取：照常换过去，由 PageFailure 重新载入，地址和历史都不会错。
+ */
+let broken = false;
+window.addEventListener('vite:preloadError', () => {
+  broken = true;
+});
+
+function whole() {
+  if (broken) throw new Reopen('有一份代码没有取到，要整页重新载入');
+}
+
+const page = <K extends string>(load: Load<K>, name: K) => async () => {
+  whole();
+  return { Component: (await load())[name] };
+};
+
+/** 直接打开旧地址的，# 后面那一段也带过去（#cmd-login 指着某一条指令）：loader 拿到的地址里没有它。 */
+const moved = ([from, to]: readonly [string, string]): RouteObject => ({
+  path: from,
+  loader: ({ request, params }) => redirect(movedTo(to, request.url, params) + (new URL(request.url).pathname === window.location.pathname ? window.location.hash : '')),
+});
+
+const routes: RouteObject[] = [
   {
-    path: '/',
-    element: <AtelierWorkshopLayout />,
+    element: <WebShell />,
+    errorElement: <PageFailure />,
     children: [
       {
-        index: true,
-        element: (
-          <Navigate
-            to={
-              isTauriRuntime() &&
-              typeof window !== 'undefined' &&
-              (window.location.search.includes('spectator') || window.location.hash.includes('spectator'))
-                ? '/spectator'
-                : isTauriRuntime() &&
-                  typeof window !== 'undefined' &&
-                  (window.location.search.includes('diagnostics') || window.location.hash.includes('diagnostics'))
-                ? '/diagnostics'
-                : `/dashboard${typeof window !== 'undefined' ? window.location.search : ''}`
-            }
-            replace
-          />
-        ),
-      },
-      {
-        path: 'dashboard',
-        element: <AtelierHomePage />,
-      },
-      { path: 'tools', element: <Navigate to="/extensions/mods" replace /> },
-      { path: 'extensions/launcher', element: <Navigate to="/extensions/mods" replace /> },
-      {
-        path: 'player/card',
-        lazy: async () => {
-          const { SharedPlayerPage } = await import('../pages/account/ProfileSharing');
-          return { element: isTauriRuntime() ? <SharedPlayerPage /> : <AtelierBridgePage><SharedPlayerPage /></AtelierBridgePage> };
-        },
-      },
-      // Player & Game Data Centers (Desktop)
-      {
-        path: 'player/profile',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'player/accounts',
-        element: desktopOnly(<GameAccountCenter />),
-      },
-      {
-        path: 'account',
-        element: isTauriRuntime() ? (
-          <GameAccountCenter />
-        ) : (
-          <AtelierBridgePage>
-            <PlatformAccountPage />
-          </AtelierBridgePage>
-        ),
-      },
-      {
-        path: 'platform-account',
-        element: isTauriRuntime() ? (
-          <PlatformAccountPage />
-        ) : (
-          <AtelierBridgePage>
-            <PlatformAccountPage />
-          </AtelierBridgePage>
-        ),
-      },
-      {
-        path: 'mod/:modId',
-        element: isTauriRuntime() ? (
-          <div className="mr-web-root" style={{ minHeight: 'auto', borderRadius: 14 }}>
-            <ModrinthProjectDetailPage />
-          </div>
-        ) : (
-          <AtelierBridgePage>
-            <ModrinthProjectDetailPage />
-          </AtelierBridgePage>
-        ),
-      },
-      {
-        path: 'author/:authorKey',
-        element: isTauriRuntime() ? (
-          <div className="mr-web-root" style={{ minHeight: 'auto', borderRadius: 14 }}>
-            <ModrinthAuthorPage />
-          </div>
-        ) : (
-          <AtelierBridgePage>
-            <ModrinthAuthorPage />
-          </AtelierBridgePage>
-        ),
-      },
-      {
-        path: 'admin',
-        element: isTauriRuntime() ? (
-          <div className="mr-web-root" style={{ minHeight: 'auto', borderRadius: 14 }}>
-            <ModrinthAdminPage />
-          </div>
-        ) : (
-          <AtelierBridgePage>
-            <ModrinthAdminPage />
-          </AtelierBridgePage>
-        ),
-      },
-      {
-        path: 'account/center',
-        element: desktopOnly(<GameAccountCenter />),
-      },
-      {
-        path: 'player/characters',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'player/cards',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'player/chips',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'player/maps',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'player/matches',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'player/replay',
-        // 回放分析页不依赖启动器（Tauri）功能，网页版包裹 AtelierBridgePage 保持统一顶部返回导航
-        element: isTauriRuntime() ? (
-          <ReplayAnalyzerPage />
-        ) : (
-          <AtelierBridgePage>
-            <ReplayAnalyzerPage />
-          </AtelierBridgePage>
-        ),
-      },
-      // XingShu Core Integration (Desktop)
-      {
-        path: 'room',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'runtime',
-        element: desktopOnly(<Navigate to="/diagnostics?section=runtime" replace />),
-      },
-      {
-        path: 'spectator',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'bridge',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      // Extensions & Packages
-      {
-        path: 'extensions/plugins',
-        element: desktopOnly(<Navigate to="/diagnostics?section=runtime" replace />),
-      },
-      {
-        path: 'extensions/mods',
-        element: isTauriRuntime() ? <ModsPage /> : <AtelierHomePage initialScrollToExplorer />,
-      },
-      {
-        path: 'extensions/plugin-guide',
-        element: isTauriRuntime() ? (
-          <PluginSdkGuidePage />
-        ) : (
-          <AtelierBridgePage>
-            <ModrinthPluginGuidePage />
-          </AtelierBridgePage>
-        ),
-      },
-      {
-        path: 'tools/plugin-guide',
-        element: isTauriRuntime() ? <PluginSdkGuidePage /> : <Navigate to="/extensions/plugin-guide" replace />,
-      },
-      {
-        path: 'bot',
-        element: <BotGuidePage />,
-      },
-      {
-        path: 'stats',
-        element: <GameStatsPage />,
-      },
-      {
-        path: 'stats/me',
-        element: isTauriRuntime() ? <Navigate to="/player/matches" replace /> : <PersonalStatsPage />,
-      },
-      {
-        path: 'data',
-        element: <Navigate to="/stats" replace />,
-      },
-      {
-        path: 'bot-guide',
-        element: <Navigate to="/bot" replace />,
-      },
-      {
-        path: 'extensions/bot-guide',
-        element: <Navigate to="/bot" replace />,
-      },
-      {
-        path: 'extensions/creator',
-        element: isTauriRuntime() ? (
-          <WorkshopCreatorPage />
-        ) : (
-          <AtelierBridgePage>
-            <WorkshopCreatorPage />
-          </AtelierBridgePage>
-        ),
-      },
-      {
-        path: 'extensions/packages',
-        element: desktopOnly(<PackagesPage />),
-      },
-      {
-        path: 'extensions/import',
-        element: desktopOnly(<Navigate to="/extensions/mods" replace />),
-      },
-      // Maintenance & System (Desktop)
-      {
-        path: 'maintenance/transactions',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'maintenance/backups',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'diagnostics',
-        element: <Navigate to="/extensions/mods" replace />,
-      },
-      {
-        path: 'settings',
-        element: <Navigate to="/account?tab=settings" replace />,
-      },
-      {
-        path: 'atelier',
-        element: <Navigate to="/dashboard" replace />,
-      },
-      {
-        path: 'atelier/*',
-        element: <Navigate to="/dashboard" replace />,
-      },
-      {
-        path: '*',
-        element: <Navigate to="/dashboard" replace />,
+        errorElement: <PageFailure />,
+        hydrateFallbackElement: <PageLoading />,
+        children: [
+          { path: 'dashboard', lazy: page(() => import('../xs/web/home/HomePage'), 'HomePage') },
+          { path: 'extensions/mods', lazy: page(() => import('../xs/web/home/HomePage'), 'HomePage') },
+          { path: 'mod/:modId', lazy: page(() => import('../xs/web/mod/ModPage'), 'ModPage') },
+          { path: 'author/:authorKey', lazy: page(() => import('../xs/web/author/AuthorPage'), 'AuthorPage') },
+          { path: 'account', lazy: page(() => import('../xs/web/account/AccountPage'), 'AccountPage') },
+          { path: 'platform-account', lazy: page(() => import('../xs/web/account/AccountPage'), 'AccountPage') },
+          { path: 'player/card', lazy: page(() => import('../xs/web/account/record/CardPage'), 'CardPage') },
+          { path: 'stats', lazy: page(() => import('../xs/web/stats/StatsPage'), 'StatsPage') },
+          { path: 'stats/me', lazy: page(() => import('../xs/web/stats/me/MePage'), 'MePage') },
+          { path: 'bot', lazy: page(() => import('../xs/web/bot/BotPage'), 'BotPage') },
+          { path: 'player/replay', lazy: page(() => import('../xs/web/replay/ReplayPage'), 'ReplayPage') },
+          { path: 'extensions/creator', lazy: page(() => import('../xs/web/publish/PublishPage'), 'PublishPage') },
+          { path: 'admin', lazy: page(() => import('../xs/web/admin/AdminPage'), 'AdminPage') },
+          { path: 'extensions/plugin-guide', lazy: page(() => import('../xs/web/guide/GuidePage'), 'GuidePage') },
+
+          { index: true, loader: ({ request }) => redirect(movedTo('/dashboard', request.url)) },
+          ...OLD_ADDRESSES.map(moved),
+          { path: '*', element: <NotFound /> },
+        ],
       },
     ],
   },
-], { basename: routerBasename() });
+];
+
+export const router = createBrowserRouter(routes, { basename: routerBasename() });

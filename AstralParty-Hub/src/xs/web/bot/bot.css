@@ -1,0 +1,1044 @@
+/* ==========================================================================
+   Bot 教程。左边一行一条能发的话，右边是群里聊天的样子。类名一律 .xsbt- 开头。
+   一行格子在 web.css，左右两栏和筛选在 mods/rows.css，大标题在 account/head.css。
+   站内换页以后谁的样式排在后面不一定：要盖住别处的，都多写一层 .xsbt。
+   ========================================================================== */
+
+/* 气泡的颜色：--say 是清单里能发的话，聊天窗口里的换成黄的；--asked 是人平常说的话，--answer 是星枢说的。 */
+.xsbt {
+  --side: #0d0a14;
+  --say: #e2daf2;
+  --say-f: #221e2e;
+  --asked: #f4f1f9;
+  --asked-f: #221e2e;
+  --answer: #3b3551;
+  --answer-f: #f4f1f9;
+}
+
+.xsbt[data-xs-scheme='dark'] {
+  --side: #191524;
+  --say: #3a3352;
+  --say-f: #f4f1f9;
+  --answer: #3d3653;
+}
+
+/* -- 十几格排一行，窄了一起变窄；再窄就排成两行 ------------------------------------------- */
+.xsbt .xsw-way {
+  grid-template-columns: repeat(var(--of), minmax(0, var(--w)));
+  width: 100%;
+  max-width: calc(var(--of) * (var(--w) + var(--gap)) - var(--gap));
+}
+
+/* 粉块要知道自己在第几列、第几行（--col、--row，由 BotPage.tsx 写）。横着拿的手机高度紧，放得下就仍然排一行。 */
+@media (max-width: 700px), (max-width: 800px) and (min-height: 500px), (min-width: 1180.02px) and (max-width: 1320px) {
+  .xsbt .xsw-way {
+    --line: 12px;
+
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    row-gap: var(--line);
+    max-width: 640px;
+  }
+
+  .xsbt .xsw-way > i {
+    width: calc((100% - 5 * var(--gap)) / 6);
+    transform: translate(calc(var(--col) * (100% + var(--gap))), calc(var(--row) * (100% + var(--line)) - 5px));
+  }
+}
+
+/* -- 大标题下面 ------------------------------------------------------------------------- */
+.xsbt-fine {
+  margin-top: 14px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xsbt .xsbt-safe {
+  max-width: 44em;
+  margin-top: 18px;
+  padding: 14px 18px;
+  border-radius: var(--xs-r-btn-lg);
+  line-height: 1.7;
+}
+
+.xsbt-group {
+  margin-left: 8px;
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* 两句话占同一个地方：复制好以后换成“已复制”，旁边的字不会动。 */
+.xsbt-swap {
+  display: grid;
+}
+
+.xsbt-swap > * {
+  grid-area: 1 / 1;
+}
+
+.xsbt-swap[data-said] > span {
+  visibility: hidden;
+}
+
+.xsbt-swap > b {
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+/* -- 能发的一句话 ------------------------------------------------------------------------- */
+.xsbt-say {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 44px;
+  text-align: start;
+}
+
+.xsbt-bubble {
+  position: relative;
+  display: block;
+  min-width: 0;
+  padding: 8px 14px;
+  border-radius: 12px 12px 4px 12px;
+  background: var(--say);
+  color: var(--say-f);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease, box-shadow var(--xs-fast) var(--xs-ease), transform var(--xs-fast) var(--xs-ease);
+}
+
+.xsbt-bubble > span {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* 要自己填的地方。 */
+.xsbt-bubble i {
+  margin-left: 4px;
+  padding: 1px 7px;
+  border: 1.5px dashed currentColor;
+  border-radius: 6px;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.xsbt-bubble > em {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+  transform: scale(0);
+  transition: transform var(--xs-fast) var(--xs-ease);
+}
+
+.xsbt-bubble > em > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.xsbt-say[data-done] > .xsbt-bubble > em {
+  transform: none;
+}
+
+/* 框画在气泡上，不画在看不见的那一圈上。 */
+.xsw .xs-root .xsbt-say:focus-visible,
+.xsw-dialog .xsbt-say.xsbt-say:focus-visible {
+  outline: none;
+}
+
+.xsbt-say:focus-visible > .xsbt-bubble {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: 2px;
+}
+
+/* -- 清单 -------------------------------------------------------------------------------- */
+.xsbt-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 24px;
+  margin: 36px 0 10px;
+  scroll-margin-top: 12px;
+}
+
+/* 手机和平板上去过搜索框的：上面那一行到了最上面，加上这里正好够一屏。 */
+.xsbt-parts[data-tall] {
+  min-height: calc(100vh - 130px);
+}
+
+.xsbt-find > div {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+
+.xsbt-find h2,
+.xsbt-part > h2 {
+  font-size: 22px;
+  line-height: 1.4;
+}
+
+.xsbt-find p {
+  margin-top: 2px;
+  color: var(--xs-text-3);
+  line-height: 1.6;
+}
+
+.xsbt-part > h2 {
+  margin: 36px 0 8px;
+}
+
+.xsbt-rows {
+  margin: 0 -16px 0 -10px;
+  transition: opacity var(--xs-fast) ease;
+}
+
+/* 换了一步或者翻了页，新的还没有读到：先变淡，读得快时看不出来。 */
+.xsbt-rows[data-old] {
+  opacity: 0.4;
+  transition-delay: 180ms;
+}
+
+/* 关了动画的人也要等这一下，不然读得快时会闪。 */
+@media (prefers-reduced-motion: reduce) {
+  .xsbt-rows[data-old] {
+    transition-delay: 180ms !important;
+  }
+}
+
+.xsbt-row {
+  position: relative;
+  padding: 0 16px 0 10px;
+  border-radius: 14px;
+  /* 用键盘往下走、从链接过来时，不停在最边上。 */
+  scroll-margin: 96px 0;
+}
+
+.xsbt-row + .xsbt-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 16px;
+  left: 10px;
+  height: 1px;
+  background: var(--xs-line);
+}
+
+.xsbt-row[data-on] {
+  background: var(--xs-surface);
+}
+
+.xsbt-row[data-on]::before,
+.xsbt-row[data-on] + .xsbt-row::before {
+  opacity: 0;
+}
+
+.xsbt-head {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 38%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 24px;
+  min-height: 64px;
+  padding: 8px 0;
+}
+
+.xsbt-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+/* 整行点哪里都是复制第一个名字：它的范围铺满这一行，别的名字和按钮在它上面。 */
+.xsbt-names > .xsbt-say:not(:first-child) {
+  position: relative;
+  z-index: 1;
+}
+
+@media (min-width: 1180.02px) {
+  .xsbt-names > .xsbt-say:first-child::after {
+    content: '';
+    position: absolute;
+    inset: 0 -16px 0 -10px;
+  }
+}
+
+.xsbt-use {
+  color: var(--xs-text-2);
+  font-size: 15px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.xsbt-need {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* 指着哪一句，哪一句变粉、抬起来；右边正说着、鼠标已经挪开的那一行，是它的头一句。 */
+.xsbt-row[data-on]:not(:hover) .xsbt-names > .xsbt-say:first-child > .xsbt-bubble {
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+  box-shadow: 0 4px 0 var(--xsw-piece-side);
+  transform: translateY(-3px);
+}
+
+/* 横着拿的大平板没有鼠标，手指点过的那一行也一直算指着：同样要变粉。 */
+@media (hover: hover), (min-width: 1180.02px) {
+  .xsbt-names > .xsbt-say:hover > .xsbt-bubble {
+    background: var(--xs-pink);
+    color: var(--xs-on-pink);
+    box-shadow: 0 4px 0 var(--xsw-piece-side);
+    transform: translateY(-3px);
+  }
+}
+
+.xsbt-row .xsbt-names > .xsbt-say:active > .xsbt-bubble {
+  box-shadow: none;
+  transform: none;
+}
+
+/* 心里想的是一句话，后面是要发的那一句。 */
+.xsbt-row--ask > .xsbt-head {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.xsbt-ask {
+  align-items: center;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.xsbt-ask small {
+  display: block;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xsbt-every {
+  margin-top: 16px;
+}
+
+.xsbt .xsbt-none {
+  align-items: center;
+  margin-top: 14px;
+}
+
+.xsbt-more {
+  margin-top: 20px;
+  color: var(--xs-text-3);
+}
+
+.xsbt-more > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-left: 8px;
+  color: var(--xs-text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* 窄的时候才有：展开这一行。范围铺满整行，气泡在它上面。 */
+.xsbt-open {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+  color: var(--xs-text-3);
+}
+
+.xsbt-open::after,
+.xsbt-question::after,
+.xsbt-title > button::after {
+  content: '';
+  position: absolute;
+  inset: 0 -16px 0 -10px;
+  border-radius: 14px;
+}
+
+.xsbt-open > svg,
+.xsbt-head > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--xs-text-3);
+  transition: transform var(--xs-fast) var(--xs-ease);
+}
+
+.xsbt-row[data-open] > .xsbt-head > svg,
+.xsbt-row[data-open] > .xsbt-head > .xsbt-open > svg {
+  transform: rotate(180deg);
+}
+
+/* 一个问题，前面一个小方块：指着的变粉。 */
+.xsbt-row--faq > .xsbt-head {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 16px;
+}
+
+.xsbt-row--faq > .xsbt-head::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+  background: var(--say);
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xsbt-row--faq[data-on] > .xsbt-head::before {
+  background: var(--xs-pink);
+}
+
+.xsbt-question,
+.xsbt-title > button {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: start;
+  text-wrap: pretty;
+}
+
+/* 写成两行的，两行差不多长，词不容易拆开。 */
+.xsbt-question,
+.xsbt-asked > .xsw-clauses {
+  text-wrap: balance;
+}
+
+.xsw .xs-root :is(.xsbt-question, .xsbt-title > button):focus-visible {
+  outline: none;
+}
+
+:is(.xsbt-question, .xsbt-title > button):focus-visible::after {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: -2px;
+}
+
+/* -- 聊天窗口 ------------------------------------------------------------------------------ */
+.xsbt .xsl-side {
+  top: 24px;
+}
+
+.xsbt-chat {
+  display: flex;
+  flex-direction: column;
+  height: min(100vh - 134px, 620px);
+  overflow: hidden;
+  border-radius: 28px;
+  background: var(--xs-raised);
+  color: var(--answer-f);
+  box-shadow: 0 14px 0 var(--side);
+}
+
+/* 里面一直是深色的底，字和框照夜间的来。 */
+.xsbt-chat,
+.xsbt-inline {
+  --xs-text: #f4f1f9;
+  --xs-text-3: #b3acc6;
+  --xs-outline: #8a829e;
+  --xs-pink-text: var(--xs-pink-on-raised);
+  --xs-press: rgba(244, 241, 249, 0.14);
+}
+
+/* 换了一格，聊天窗口也翻一下。 */
+.xsl-deck[data-turned] .xsl-side > .xsbt-chat {
+  animation: xsl-turn 170ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.xsbt-chat > header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  height: 64px;
+  padding: 0 20px 0 18px;
+  border-bottom: 1px solid var(--answer);
+}
+
+.xsbt-chat > header > .xsw-mark {
+  background: var(--answer);
+}
+
+.xsbt-chat > header > b {
+  font-size: 19px;
+}
+
+.xsbt-chat > header > em {
+  margin-left: auto;
+}
+
+.xsbt-talk {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 0;
+  padding: 18px 18px 24px;
+  overflow-y: auto;
+}
+
+.xsw .xs-root .xsbt-talk:focus-visible {
+  border-radius: 0 0 28px 28px;
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: -4px;
+}
+
+.xsbt-line {
+  display: grid;
+  align-self: flex-end;
+  justify-items: end;
+  gap: 4px;
+  max-width: 90%;
+}
+
+.xsbt-line > p {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: end;
+}
+
+.xsbt-line > .xsbt-swap {
+  justify-items: end;
+}
+
+.xsbt-line--back {
+  align-self: flex-start;
+  justify-items: start;
+}
+
+.xsbt-line--back > p {
+  text-align: start;
+}
+
+.xsbt-line :is(time, .xsbt-uid) {
+  margin-left: 10px;
+}
+
+.xsbt-talk .xsbt-bubble {
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+  font-size: 16px;
+}
+
+.xsbt-talk .xsbt-bubble > em {
+  background: var(--asked);
+}
+
+/* 平时选中的底色是半透明的黄，叠在黄气泡上看不出来。 */
+.xsbt-talk .xsbt-bubble ::selection {
+  background: rgb(34 30 46 / 0.28);
+}
+
+@media (hover: hover) {
+  .xsbt-talk .xsbt-say:hover > .xsbt-bubble {
+    box-shadow: 0 4px 0 #d99c12;
+    transform: translateY(-3px);
+  }
+}
+
+.xsbt-talk .xsbt-say:active > .xsbt-bubble {
+  box-shadow: none;
+  transform: none;
+}
+
+.xsbt-asked,
+.xsbt-answer {
+  max-width: 92%;
+  padding: 10px 15px;
+  font-size: 15px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.xsbt-asked {
+  align-self: flex-end;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--asked);
+  color: var(--asked-f);
+}
+
+.xsbt-line > .xsbt-asked,
+.xsbt-line > .xsbt-answer {
+  max-width: 100%;
+}
+
+.xsbt-asked > strong {
+  display: block;
+  font-size: 16px;
+}
+
+/* 写的人自己分了段的，照着分。 */
+.xsbt-asked > p {
+  white-space: pre-line;
+}
+
+.xsbt-answer {
+  border-radius: 14px 14px 14px 4px;
+  background: var(--answer);
+}
+
+.xsbt-answer > p + p {
+  margin-top: 6px;
+}
+
+.xsbt-answer b {
+  color: var(--xs-yellow);
+  font-weight: 600;
+}
+
+/* 里面有能发的话：写得下“已复制……”那么宽，换字的时候框不会变大。 */
+.xsbt-offer {
+  min-width: min(92%, 320px);
+}
+
+.xsbt-offer > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin-top: 4px;
+}
+
+.xsbt-offer > .xsbt-swap > b {
+  color: inherit;
+}
+
+/* 窄的时候，在那一行下面展开。 */
+.xsbt-inline {
+  max-width: 620px;
+  margin: 2px 0 16px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--xs-raised);
+  color: var(--answer-f);
+}
+
+/* -- 问题反馈 ------------------------------------------------------------------------------- */
+.xsbt-board {
+  margin-top: 22px;
+  outline: 0;
+}
+
+.xsbt-board > .xsl-bar > .xs-link {
+  flex: 0 0 auto;
+  min-width: 5em;
+  min-height: 44px;
+}
+
+.xsbt-board > .xsl-bar > .xs-link::after,
+.xsbt-write small > .xs-link::after {
+  content: none;
+}
+
+/* 电脑窗口不够宽时换到第二行：滚动条是藏着的，切掉了看不出来。 */
+@media (min-width: 700.02px) {
+  .xsbt-board .xsl-types {
+    flex-wrap: wrap;
+  }
+}
+
+.xsbt-board > .xsw-error {
+  width: fit-content;
+  margin: 8px 0 12px;
+}
+
+.xsbt-empty {
+  margin: 20px 0;
+  color: var(--xs-text-3);
+}
+
+/* 处理到哪一步：空格、半格、满格，关闭了的中间一道。 */
+.xsbt .xsbt-step {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-radius: 5px;
+  background: none;
+}
+
+.xsbt .xsbt-step[data-status='investigating'] {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+
+.xsbt .xsbt-step[data-status='resolved'] {
+  background: currentColor;
+}
+
+.xsbt .xsbt-step[data-status='closed'] {
+  background: linear-gradient(transparent 5px, currentColor 5px 7px, transparent 7px);
+}
+
+.xsbt-row--said > .xsbt-head {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 16px;
+  min-height: 72px;
+}
+
+.xsbt-row--said[data-on] > .xsbt-head > .xsbt-step {
+  color: var(--xs-pink);
+}
+
+.xsbt-row > .xsw-error {
+  width: fit-content;
+  margin: 0 0 14px 32px;
+}
+
+.xsbt-title > button {
+  overflow-wrap: anywhere;
+}
+
+.xsbt-title > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.xsbt-about {
+  overflow-wrap: anywhere;
+}
+
+.xsbt-vote,
+.xsbt-act {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-btn);
+  color: var(--xs-text);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.xsbt-vote > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.xsbt-vote > b {
+  min-width: 1ch;
+}
+
+:is(.xsbt-vote, .xsbt-act):hover {
+  border-color: var(--xs-text);
+}
+
+:is(.xsbt-vote, .xsbt-act):active {
+  background: var(--xs-press);
+  transform: translateY(1px);
+}
+
+.xsbt-vote[aria-pressed='true'] {
+  border-color: var(--xs-primary-bg);
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+}
+
+.xsbt-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* 没有成功的原因占满一行，紧挨着刚点的按钮。 */
+.xsbt-acts > .xsw-error {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.xsbt-acts > .xsbt-vote[aria-pressed='true'] {
+  border-color: var(--asked);
+  background: var(--asked);
+  color: var(--asked-f);
+}
+
+.xsbt-act[data-asking] {
+  border-color: var(--xs-yellow);
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+}
+
+.xsbt-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  font-style: normal;
+}
+
+.xsbt-pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+/* -- 弹窗：把星枢加进群的三步 ------------------------------------------------------------------ */
+.xsbt-steps {
+  display: grid;
+  gap: 24px;
+  margin-top: 26px;
+  counter-reset: step;
+}
+
+.xsbt-steps > li {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: start;
+  justify-items: start;
+  gap: 8px 16px;
+  counter-increment: step;
+}
+
+.xsbt-steps > li::before {
+  content: counter(step);
+  display: grid;
+  grid-row: 1 / 4;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--xs-raised);
+  color: var(--xs-yellow);
+  font-family: var(--xs-font-serif);
+  font-size: 19px;
+  font-weight: 900;
+}
+
+.xsbt-steps > li > * {
+  grid-column: 2;
+}
+
+.xsbt-steps > li > p:first-child {
+  min-height: 38px;
+  padding-top: 6px;
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.xsbt-steps small,
+.xsbt-steps-foot {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* 英文在窄手机上比这一栏还宽：群号换到第二行，不伸出弹窗。 */
+.xsbt-steps > li > .xs-btn {
+  flex-wrap: wrap;
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding-block: 6px;
+  white-space: normal;
+}
+
+.xsbt-steps-foot {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsbt-send {
+  margin-top: 4px;
+}
+
+/* -- 弹窗：写一条反馈 -------------------------------------------------------------------------- */
+/* 可以不填的几项排成一排；窗口不高时经过那一栏矮一些：一屏要看得到“提交反馈”。 */
+.xsbt-write .xsw-pair {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+/* 和旁边那句说明一样高；能点的范围往下伸，不盖住上面的输入框。 */
+.xsbt-write small > .xs-link {
+  margin: -4px 0 -20px;
+  padding: 4px 0 20px;
+}
+
+@media (min-width: 700.02px) and (max-height: 860px) {
+  .xsbt-write {
+    gap: 20px;
+    margin-top: 22px;
+  }
+
+  .xsbt-write .xsf-field textarea.xs-input {
+    height: 106px;
+  }
+}
+
+/* -- 一栏：右边放不下聊天窗口了 ------------------------------------------------------------------- */
+@media (max-width: 1180px) {
+  .xsbt-chat {
+    max-width: 560px;
+    height: auto;
+    /* 下面有 14px 是厚边。 */
+    margin: 28px 0 44px;
+  }
+
+  .xsbt-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    padding: 12px 0;
+  }
+
+  .xsbt-head > .xsbt-open {
+    grid-row: 1 / 5;
+    grid-column: 2;
+  }
+
+  .xsbt-names > .xsbt-say {
+    position: relative;
+    z-index: 1;
+  }
+
+  .xsbt-head > :is(.xsbt-names, .xsbt-use, .xsbt-need, .xsbt-ask) {
+    grid-column: 1;
+  }
+}
+
+/* 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsbt .xsw-way {
+    max-width: none;
+  }
+
+  .xsbt .xsw-acts > .xs-btn {
+    max-width: 100%;
+  }
+
+  /* 换到下一行时和上面的按钮对齐。 */
+  .xsbt .xsw-acts > .xs-btn--quiet {
+    padding-inline: 6px;
+  }
+
+  /* 几个字的和一个字的排在一起，按字数分宽度，才不会折成两行。 */
+  .xsbt .xsw-seg {
+    grid-auto-columns: auto;
+  }
+
+  .xsbt-find {
+    margin-top: 28px;
+  }
+
+  .xsbt-board > .xsl-bar > .xs-link {
+    text-align: start;
+  }
+
+  /* 搜索框在标题上面：开始打字以后，标题和说明的行数会变，搜索框不能跟着跳。 */
+  .xsbt-find > .xsl-search {
+    flex: 1 1 100%;
+    order: -1;
+    margin: 0;
+  }
+
+  .xsbt-rows {
+    margin: 0 -8px;
+  }
+
+  .xsbt-row {
+    padding: 0 8px;
+  }
+
+  .xsbt-row + .xsbt-row::before {
+    right: 8px;
+    left: 8px;
+  }
+
+  :is(.xsbt-open, .xsbt-question, .xsbt-title > button)::after {
+    inset: 0 -8px;
+  }
+
+  .xsbt-chat {
+    max-width: none;
+    border-radius: 22px;
+  }
+
+  .xsbt-talk {
+    padding: 16px 14px 20px;
+  }
+
+  .xsbt-inline {
+    max-width: none;
+    padding: 14px;
+  }
+
+  .xsbt-row > .xsw-error {
+    margin-left: 0;
+  }
+}
+
+/* 最窄的手机，或者把字放大了的：格子里的字收一点，英文才写得下。 */
+@media (max-width: 340px) {
+  .xsbt .xsw-way {
+    --gap: 3px;
+  }
+
+  .xsbt .xsw-way > a {
+    font-size: 11px;
+  }
+}
+
+/* 横着拿的手机：一行格子占满。 */
+@media (min-width: 700.02px) and (max-width: 1000px) and (max-height: 499px) {
+  .xsbt .xsw-way {
+    grid-template-columns: repeat(var(--of), minmax(0, 1fr));
+  }
+}
+
+/* 系统开了高对比度：底色都会被换掉，气泡、窗口和小方块画出边来。 */
+@media (forced-colors: active) {
+  .xsw :is(.xsbt-bubble, .xsbt-asked, .xsbt-answer, .xsbt-chat, .xsbt-inline),
+  .xsw .xsbt-row--faq > .xsbt-head::before,
+  .xsw .xsbt-steps > li::before {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+
+  .xsw .xsbt-row[data-on]:not(:hover) .xsbt-names > .xsbt-say:first-child > .xsbt-bubble,
+  .xsw .xsbt-names > .xsbt-say:hover > .xsbt-bubble,
+  .xsw .xsbt-row--faq[data-on] > .xsbt-head::before {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .xsw .xsbt .xsbt-step {
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .xsw .xsl-types > button[aria-pressed='true'] > .xsbt-step {
+    color: HighlightText;
+  }
+
+  .xsbt-say:focus-visible > .xsbt-bubble {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+}

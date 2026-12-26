@@ -1,0 +1,65 @@
+/* 开头的一句话：账号页的六格、分享出去的名片都用。字号跟着字数走，一行放得下。 */
+.xsa-head {
+  /* 左边这一栏有多宽：整行去掉右边的大方块和中间的空。 */
+  --room: (min(100vw - 16px, 1696px) - 2 * var(--xs-page-x) - 464px);
+
+  padding: 28px 0 8px;
+}
+
+.xsa-head > h1 {
+  font-size: clamp(40px, var(--room) / (var(--w) + 0.15), min(72px, 10vh));
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+
+.xsa-head > h1 > span {
+  display: block;
+  text-wrap: balance;
+}
+
+.xsa-lead {
+  max-width: 36em;
+  margin-top: 14px;
+  color: var(--xs-text-2);
+  font-size: 18px;
+  line-height: 1.7;
+}
+
+.xsa-head > .xsw-acts {
+  margin-top: 22px;
+}
+
+.xsa-head > .xsw-error {
+  margin-top: 14px;
+}
+
+@media (max-width: 1180px) {
+  .xsa-head {
+    --room: (100vw - 16px - 2 * var(--xs-page-x));
+  }
+}
+
+/* 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsa-head {
+    --room: (100vw - 2 * var(--xs-page-x));
+
+    padding-top: 22px;
+  }
+
+  /* 一行放得下的缩到放得下为止；放不下的分成两行，每行差不多长。 */
+  .xsa-head > h1 {
+    font-size: clamp(24px, var(--room) / (var(--w) + 0.15), 46px);
+    word-break: normal;
+  }
+
+  .xsa-head[data-long] > h1 {
+    font-size: 34px;
+  }
+
+  .xsa-lead {
+    margin-top: 10px;
+    font-size: 16px;
+  }
+}
