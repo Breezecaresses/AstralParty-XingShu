@@ -74,8 +74,8 @@ export function LibraryGate({ library, zh, issue }: { library: Library; zh: bool
     const how = session
       ? zh ? '游戏已连接。请停在大厅，然后同步。' : 'The game is connected. Stay in the lobby, then sync.'
       : zh
-        ? '此账号已在云端登录，无需启动游戏即可同步。同步前会自动检测账号是否在线，在线时将自动跳过避免顶号（隐身在线除外）。'
-        : 'This account is signed in to the cloud. Sync checks online status first and skips when online (except stealth mode).';
+        ? '此账号已在云端登录，无需启动游戏。检测到在线时会跳过同步。隐身在线可能无法识别，手动同步可能导致游戏掉线。'
+        : 'This account is signed in to the cloud. Sync skips accounts detected online. If you are invisible, syncing may disconnect your game.';
     return (
       <div className="xs-gate">
         <AccountPick state={library} zh={zh} />

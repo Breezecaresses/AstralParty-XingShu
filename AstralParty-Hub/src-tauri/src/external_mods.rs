@@ -813,6 +813,7 @@ fn local_state(
         downloaded_path: None,
         can_restore: true,
         installed_version: None,
+        installed_version_id: None,
         installed_sha256: None,
         installed_file_hashes: std::collections::HashMap::new(),
         uses_modimg,

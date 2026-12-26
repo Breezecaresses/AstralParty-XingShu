@@ -114,7 +114,11 @@ export class PlatformLoginStore {
 
   private async readNative() {
     try {
-      const raw = await invoke<string | null>('get_platform_login_state');
+      const temporary = read(TOKEN_STORAGE_KEY, true);
+      const raw = await invoke<string | null>('get_platform_login_state', {
+        restoreForObserver: !read(BLOCK_NATIVE_RESTORE),
+        temporaryToken: validPlatformToken(temporary) ? temporary : null,
+      });
       if (this.memory) return; // A login/logout superseded this read.
       // Older desktop versions only supported this window's session.
       // Never import a plaintext browser login into the desktop vault.
@@ -122,7 +126,6 @@ export class PlatformLoginStore {
       writeLocal(SAVED_ACCOUNTS_KEY, '');
       const blocked = !!read(BLOCK_NATIVE_RESTORE);
       const saved = raw && !blocked ? decodeNative(raw) : empty();
-      const temporary = read(TOKEN_STORAGE_KEY, true);
       this.memory = { ...saved, rememberLogin: !!saved.token || !validPlatformToken(temporary),
         token: saved.token || (validPlatformToken(temporary) ? temporary : '') };
       if (blocked) this.issue = 'clear';
@@ -179,7 +182,7 @@ export class PlatformLoginStore {
     const value = durable.token || durable.savedAccounts.length ? JSON.stringify(durable) : null;
     this.queued = this.queued.then(async () => {
       try {
-        await invoke('set_platform_login_state', { value });
+        await invoke('set_platform_login_state', { value, temporaryToken: temporary || null });
         if (revision !== this.revision) return;
         if (!writeLocal(BLOCK_NATIVE_RESTORE, '') && read(BLOCK_NATIVE_RESTORE)) this.issue = failure;
         if (temporary && !sessionSaved) this.issue = 'write';

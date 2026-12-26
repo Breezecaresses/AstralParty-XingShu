@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { api, type DroppedModRecord, type WorkshopInstallResult, type WorkshopLocalItemState } from '../../shared/api/tauri';
@@ -7,13 +7,15 @@ import officialModules from '../../shared/launcherModules.json';
 import { isTauriRuntime } from '../../shared/runtime';
 import { counted } from './counted';
 import { useWindowReturn } from './useWindowReturn';
-import { detectWorkshopModUpdate } from '../../shared/workshopUpdate';
+import { detectWorkshopModUpdate, isHostedVariant } from '../../shared/workshopUpdate';
 import {
+  fetchWorkshopModDetail,
   fetchWorkshopMods,
   readCachedWorkshopMods,
   reportOfficialModulesInstalled,
   reportWorkshopDownloadComplete,
   type WorkshopModItem,
+  type WorkshopVersionEntry,
 } from '../../shared/workshopClient';
 import { type ConflictInspectReport, type LauncherDiskState, errorMessage } from '../../pages/launcher/launcherModel';
 import { adaptationText, errorCode, errorText, isCoreConflict, withoutTempId } from './errorText';
@@ -136,6 +138,10 @@ export interface ModItem {
   canRemove: boolean;
   canInstall: boolean;
   hasUpdate: boolean;
+  updateVersionId?: string;
+  updateVersionSha256?: string;
+  installedVersionId?: string;
+  needsVersionChoice?: boolean;
   /** 游戏更新后资源清单变了，这个模组要重新检查、重新装才能用。为空就是不用。 */
   adaptation?: string;
   /** 要装了星枢插件，游戏里才生效。启用了这样的模组，启动游戏时会自动装上插件。 */
@@ -232,7 +238,7 @@ export interface ModsController {
   confirmCodeInstall: () => void;
   cancelCodeInstall: () => void;
   toggle: (item: ModItem) => Promise<void>;
-  install: (item: ModItem, versionId?: string) => Promise<void>;
+  install: (item: ModItem, file?: WorkshopVersionEntry) => Promise<void>;
   /** 有新版本的模组逐个更新，最后一起说结果。 */
   updateAll: () => Promise<void>;
   remove: (item: ModItem) => Promise<void>;
@@ -269,6 +275,20 @@ export interface ModsController {
 }
 
 const WORKSHOP_CACHE_TTL_MS = 60_000;
+/** A removed package might have only older or differently styled alternatives. */
+export function versionChoicePrompt(updates: ModItem[], zh: boolean) {
+  const count = updates.filter((item) => item.needsVersionChoice).length;
+  if (!count) return null;
+  const ready = updates.length - count;
+  const title = ready
+    ? zh ? `${ready} 个模组可更新，另有 ${count} 个需选择版本`
+      : `${counted(ready, 'update')} available. Choose versions for ${counted(count, 'other mod')}`
+    : count === 1
+      ? zh ? `请为“${updates[0].name}”选择版本` : `Choose a version of “${updates[0].name}”`
+      : zh ? `${count} 个模组需选择版本` : `Choose versions for ${count} mods`;
+  return { title, action: ready ? (zh ? '更新可用项' : 'Update available') : zh ? '选择版本' : 'Choose version' };
+}
+
 /** 工坊清单放多久算旧。星枢常常一直开着，旧了就在换页、回到窗口时悄悄重读，不然看不到新上架的和新版本。 */
 const WORKSHOP_STALE_MS = 10 * 60_000;
 let cachedWorkshop: WorkshopModItem[] | null = null;
@@ -299,7 +319,6 @@ function useModsState(): ModsController {
   const [progress, setProgress] = useState<{ percent: number; detail: string } | null>(null);
   const [notice, setNotice] = useState<ModsNotice | null>(null);
   const [codeConfirm, setCodeConfirm] = useState<ModItem | null>(null);
-  const codeConfirmVersion = useRef<string | undefined>(undefined);
   const [launchQueued, setLaunchQueued] = useState(false);
   const noticeWhenQueued = useRef<ModsNotice | null>(null);
   const [presets, setPresets] = useState<StoredPreset[]>([]);
@@ -490,6 +509,42 @@ function useModsState(): ModsController {
     return () => controller.abort();
   }, [remoteRevision]);
 
+  // One anonymous, serial detail read per relevant list entry. Local refreshes and React
+  // StrictMode must not turn a failed request into a polling loop.
+  const variantIds = useMemo(() => !ready || !workshopFresh ? '' : workshopItems
+    .filter((item) => detectWorkshopModUpdate(localStates[item.id], item, target.channel).needsDetail)
+    .map((item) => item.id).join('\n'), [ready, workshopFresh, workshopItems, localStates, target.channel]);
+  const compared = useRef(new WeakSet<WorkshopModItem>());
+  const knownDetails = useRef(detailed);
+  knownDetails.current = detailed;
+  useEffect(() => {
+    if (!variantIds) return;
+    const ids = new Set(variantIds.split('\n'));
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      await Promise.resolve();
+      for (const summary of workshopItems) {
+        if (signal.aborted) return;
+        if (compared.current.has(summary) || knownDetails.current.has(summary.id)) continue;
+        if (!ids.has(summary.id)) continue;
+        try {
+          const detail = await fetchWorkshopModDetail(summary.id, undefined, signal);
+          if (signal.aborted) return;
+          if (detail.id !== summary.id || !detail.downloadable || !detail.versions?.length ||
+              detail.visibility === 'private' || (detail.status && detail.status !== 'approved') ||
+              detail.sha256 !== summary.sha256 || (detail.versionCount != null && summary.versionCount != null && detail.versionCount !== summary.versionCount)) continue;
+          setDetailed((prev) => prev.has(summary.id) ? prev : new Map(prev).set(summary.id, detail));
+        } catch {
+          // No badge on incomplete information. A fresh catalog or opening the details can retry.
+        } finally {
+          if (!signal.aborted) compared.current.add(summary);
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [variantIds, installationId, target.channel, workshopItems]);
+
   // -- 别处（悬浮球、拖入安装）改了模组，这里跟着刷新 ----------------------
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -540,6 +595,7 @@ function useModsState(): ModsController {
   // 用户还可能在资源管理器或游戏里动过。所以每次换页、每次回到星枢窗口，都把本机状态重读一遍，
   // 不指望每个改动的地方都记得来通知。正在装东西的时候不读，等它装完自己会读。
   const { pathname, search } = useLocation();
+  const navigate = useNavigate();
   const firstPath = useRef(true);
   useEffect(() => {
     if (firstPath.current) {
@@ -720,7 +776,8 @@ function useModsState(): ModsController {
       const fromLibrary = local?.source === 'library';
       // 上次存在本机的清单可能过时：说不准有没有新版本，也不能照它安装。
       const current = workshopFresh || detailed.has(id);
-      const update = detectWorkshopModUpdate(local, current ? remote : undefined);
+      const update = detectWorkshopModUpdate(local, current ? remote : undefined, target.channel);
+      const targetVersion = update.targetVersionId ? remote?.versions?.find((entry) => entry.id === update.targetVersionId) : undefined;
       const platforms = remote?.platforms ?? [];
       const cannot =
         !ready || !current || !remote
@@ -753,7 +810,7 @@ function useModsState(): ModsController {
         categoryLabel: remote?.categoryLabel,
         secondaryCategories: remote?.secondaryCategories,
         containsCode: Boolean(remote?.containsCode || remote?.dllFiles?.length),
-        version: remote?.version || remote?.gameVersion || '',
+        version: targetVersion?.version || remote?.version || remote?.gameVersion || '',
         // 作者换了文件、没改版本号时，不写成“有新版本 1.0.0，当前 1.0.0”。
         installedVersion: update.hasUpdate && update.installedVersion === update.remoteVersion ? undefined : update.installedVersion,
         mine: installed || phase === 'downloaded',
@@ -763,6 +820,10 @@ function useModsState(): ModsController {
         canInstall: ready && current && !installed && Boolean(remote) && !cannot,
         cannot,
         hasUpdate: update.hasUpdate,
+        updateVersionId: update.targetVersionId,
+        updateVersionSha256: targetVersion?.sha256,
+        installedVersionId: local?.installedVersionId ?? undefined,
+        needsVersionChoice: update.needsVersionChoice,
         adaptation: update.needsAdaptation ? adaptationText(update.adaptationReason, zh) : undefined,
         needsCore,
         // 本地贴图库的模组在 Steam 上直接改游戏文件，在其他渠道装成由插件读的图片。
@@ -1068,18 +1129,33 @@ function useModsState(): ModsController {
 
   type InstallOutcome = { kind: 'done' | 'conflict' | 'stale' | 'busy' | 'failed'; text: string };
   /** 装一个或更新一个，只管做和说结果，忙碌状态和提示由调用的地方管。 */
-  const installOne = async (item: ModItem, skipConflicts: boolean, versionId?: string): Promise<InstallOutcome> => {
+  const installOne = async (item: ModItem, skipConflicts: boolean): Promise<InstallOutcome> => {
     const updating = item.hasUpdate;
+    const selected = item.updateVersionId;
+    if (item.needsVersionChoice && !selected) {
+      return {
+        kind: 'failed',
+        text: zh ? '请打开模组介绍，在“其他版本”中选择要安装的款式。'
+          : 'Choose a package under “Other versions” on the mod page.',
+      };
+    }
     try {
+      const remote = detailed.get(item.id) ?? workshopItems.find((entry) => entry.id === item.workshopId);
+      const file = selected ? remote?.versions?.find((entry) => entry.id === selected) : undefined;
+      const expectedVersionSha256 = item.updateVersionSha256;
+      if (selected && !expectedVersionSha256) {
+        return { kind: 'failed', text: zh ? '请先刷新工坊列表，再更新此模组。' : 'Refresh the workshop before updating this mod.' };
+      }
       const result = await api.workshopDownloadAndInstall({
         installationId,
         modId: item.workshopId ?? item.id,
         skipConflicts,
-        replaceExisting: updating || Boolean(versionId),
-        versionId,
+        replaceExisting: updating || Boolean(selected),
+        versionId: selected,
+        expectedVersionSha256,
       });
-      const remote = detailed.get(item.id) ?? workshopItems.find((entry) => entry.id === item.workshopId);
-      if (remote && remote.sizeBytes > 0) void reportWorkshopDownloadComplete(remote.id, { bytesReceived: remote.sizeBytes });
+      const bytesReceived = file?.sizeBytes ?? remote?.sizeBytes;
+      if (remote && bytesReceived) void reportWorkshopDownloadComplete(remote.id, { bytesReceived, versionId: selected });
       return { kind: 'done', text: installedText(item, result, updating) };
     } catch (issue) {
       const message = errorMessage(issue);
@@ -1099,12 +1175,12 @@ function useModsState(): ModsController {
   };
 
   /** 文件和别的模组冲突时，提示上带的那个按钮。后端的说明里就是这么叫它的，两边的字要一样。 */
-  const skipAction = (item: ModItem, versionId?: string) => ({
+  const skipAction = (item: ModItem) => ({
     label: zh ? '跳过冲突文件继续安装' : 'Skip the conflicting files and install',
-    run: () => void runInstall(item, true, versionId),
+    run: () => void runInstall(item, true),
   });
 
-  const runInstall = async (item: ModItem, skipConflicts: boolean, versionId?: string) => {
+  const runInstall = async (item: ModItem, skipConflicts: boolean) => {
     if (!item.workshopId || !begin(item.key)) return;
     const about = { key: item.key, name: item.name };
     setProgress({
@@ -1114,7 +1190,7 @@ function useModsState(): ModsController {
         : zh ? `正在准备下载“${item.name}”…` : `Preparing ${item.name}…`,
     });
     setNotice(null);
-    const outcome = await installOne(item, skipConflicts, versionId);
+    const outcome = await installOne(item, skipConflicts);
     if (outcome.kind === 'busy') {
       // 后端正忙着别处发起的安装：进度接着听后端的，等它说完成。
       own.current = false;
@@ -1130,7 +1206,7 @@ function useModsState(): ModsController {
         update: item.hasUpdate,
         action:
           outcome.kind === 'conflict'
-            ? skipAction(item, versionId)
+            ? skipAction(item)
             : outcome.kind === 'stale'
               ? forgetStaleAction(item)
               : undefined,
@@ -1139,10 +1215,19 @@ function useModsState(): ModsController {
     }
   };
 
+  const choosePackage = (item: ModItem) =>
+    navigate(`/mod/${encodeURIComponent(item.workshopId ?? item.id)}#versions`);
+
   const updateAll = async () => {
-    const list = live.current.mine.filter((item) => item.hasUpdate && item.workshopId);
-    if (list.length < 2) {
-      if (list[0]) await runInstall(list[0], false);
+    const updates = live.current.mine.filter((item) => item.hasUpdate && item.workshopId);
+    const manual = updates.filter((item) => item.needsVersionChoice);
+    const list = updates.filter((item) => !item.needsVersionChoice);
+    if (!list.length) {
+      if (manual.length) choosePackage(manual[0]);
+      return;
+    }
+    if (list.length === 1 && !manual.length) {
+      await runInstall(list[0], false);
       return;
     }
     if (!begin(list[0].key)) return;
@@ -1167,9 +1252,11 @@ function useModsState(): ModsController {
     const left = failed.map(({ item }) => `“${item.name}”`).join(zh ? '、' : ', ');
     const updated = done.length ? (zh ? `已更新 ${done.length} 个模组，下次启动游戏时生效。` : `Updated ${counted(done.length, 'mod')}. The changes take effect on the next launch.`) : '';
     setNotice({
-      kind: failed.length ? 'error' : 'ok',
+      kind: failed.length ? 'error' : manual.length ? 'info' : 'ok',
       text: [
         updated,
+        manual.length ? (zh ? `另有 ${manual.length} 个模组需要手动选择版本，已保留原包。`
+          : ` ${counted(manual.length, 'mod needs', 'mods need')} a version choice. No files were replaced for ${manual.length === 1 ? 'it' : 'them'}.`) : '',
         only
           ? zh ? `${left}没有更新：${only.outcome.text}` : ` ${left} was not updated: ${only.outcome.text}`
           : failed.length
@@ -1178,18 +1265,31 @@ function useModsState(): ModsController {
       ].join(''),
       about: only ? { key: only.item.key, name: only.item.name } : undefined,
       update: true,
-      action: only?.outcome.kind === 'conflict' ? skipAction(only.item) : undefined,
+      action: only?.outcome.kind === 'conflict' ? skipAction(only.item)
+        : manual.length ? { label: zh ? '选择版本' : 'Choose version', run: () => choosePackage(manual[0]) } : undefined,
     });
     finish();
   };
 
-  const install = async (item: ModItem, versionId?: string) => {
-    if (item.containsCode && !item.mine) {
-      codeConfirmVersion.current = versionId;
-      setCodeConfirm(item);
+  const install = async (item: ModItem, file?: WorkshopVersionEntry) => {
+    if (!file && item.needsVersionChoice) {
+      choosePackage(item);
       return;
     }
-    await runInstall(item, false, versionId);
+    // Keep the exact choice across the code confirmation and any conflict retry.
+    if (file && !isHostedVariant(item.workshopId ?? item.id, file)) {
+      setNotice({ kind: 'error', text: zh ? '请刷新工坊后重新选择版本。' : 'Refresh the workshop and choose a version again.' });
+      return;
+    }
+    const chosen = file ? {
+      ...item, updateVersionId: file.id, updateVersionSha256: file.sha256,
+      containsCode: item.containsCode || Boolean(file.containsCode || file.dllFiles?.length),
+    } : item;
+    if (chosen.containsCode && (!chosen.mine || (file && !item.containsCode))) {
+      setCodeConfirm(chosen);
+      return;
+    }
+    await runInstall(chosen, false);
   };
 
   const remove = async (item: ModItem) => {
@@ -1674,13 +1774,10 @@ function useModsState(): ModsController {
     codeConfirm,
     confirmCodeInstall: () => {
       const item = codeConfirm;
-      const versionId = codeConfirmVersion.current;
-      codeConfirmVersion.current = undefined;
       setCodeConfirm(null);
-      if (item) void runInstall(item, false, versionId);
+      if (item) void runInstall(item, false);
     },
     cancelCodeInstall: () => {
-      codeConfirmVersion.current = undefined;
       setCodeConfirm(null);
     },
     toggle,

@@ -309,6 +309,7 @@ export function ModBoard() {
           : zh ? '已启用，更新星枢插件后生效' : 'On, takes effect once the plugin is updated'
         : zh ? '已启用' : 'On';
     if (running) return zh ? `${now}，退出游戏后才能更改` : `${now}. Quit the game to change it`;
+    if (item.needsVersionChoice) return zh ? `${now}，需选择版本` : `${now}. Choose a version`;
     if (item.hasUpdate) return zh ? `${now}，有新版本 ${item.version}` : `${now}. ${item.version} is out`;
     if (held || !item.canSwitch || waits(item)) return now;
     return zh ? `${now}，点击${item.enabled ? '停用' : '启用'}` : `${now}. Click to turn ${item.enabled ? 'off' : 'on'}`;

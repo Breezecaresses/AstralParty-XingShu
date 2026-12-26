@@ -70,8 +70,8 @@ function QrDialog({ cloud, onCancel, zh }: { cloud: CloudLogin; onCancel: () => 
           {scanning && (
             <p className="xs-muted">
               {zh
-                ? '不方便扫码时，也可以在浏览器中使用手机号、Steam、B 站、TapTap、WeGame、小米或 4399 登录。手机号和验证码仅用于本次登录，不会写入日志。'
-                : 'Or sign in from the browser with your phone number, Steam, Bilibili, TapTap, WeGame, Xiaomi or 4399. Your phone number and code are used only for this sign-in and are not logged.'}
+                ? '首次验证可能会使该游戏账号掉线，重启游戏即可。也可以在浏览器中使用手机号、Steam、B 站、TapTap、WeGame、小米或 4399 登录。手机号和验证码只用于本次登录，不会写入日志。'
+                : 'First verification may disconnect you. Restart the game to reconnect. Browser options include phone, Steam, Bilibili, TapTap, WeGame, Xiaomi and 4399. We never log your number or code or use them beyond sign-in.'}
             </p>
           )}
           {!scanning && grant && <p className="xs-muted">{zh ? '登录成功后，这个对话框会自动关闭。' : 'This closes by itself once you are signed in.'}</p>}
@@ -341,14 +341,20 @@ function StartActions({ cloud, preferred, doing, onAsk, onCancel, zh }: { cloud:
 
   return (
     <>
+      {!cloud.leaving && (
+        <p className="xs-row-note xs-acct-foot">
+          <strong>{zh ? '首次验证时，如果此账号正在游戏中，游戏可能会掉线一次。重新启动游戏即可。'
+            : 'First verification may disconnect this account from a running game once. Restart the game to reconnect.'}</strong>
+        </p>
+      )}
       <div className="xs-look-actions">{actions}</div>
       {!cloud.leaving && (
         <p className="xs-row-note xs-acct-foot" role="status">
           {lead}
           <br />
           {zh
-            ? '局内看牌不会顶号；手动同步云端战绩前会自动检测账号是否在线，在线时将自动跳过避免顶号（隐身在线除外）。首次验证若账号正在游戏中，可能会短暂登录一次。'
-            : 'In-game hand sync never kicks your game. Cloud match sync checks online status first and skips when online (except stealth mode); initial verification may briefly sign in once if the game is open.'}
+            ? '局内手牌同步不会顶号。手动同步战绩时，检测到在线会自动跳过。隐身在线可能无法识别，手动同步可能导致游戏掉线。'
+            : 'In-game hand sync keeps you signed in. Manual match sync skips accounts detected online. If you are invisible, syncing may disconnect your game.'}
         </p>
       )}
     </>
@@ -473,7 +479,7 @@ function SignIn({ cloud, preferred, note, qqProblem, onAsk, zh }: { cloud: Cloud
             <SettingRow
               key={key}
               title={zh ? `使用这台电脑上的 ${name} 登录` : `Sign in with ${name} on this PC`}
-              note={zh ? '这台电脑也运行过此渠道的游戏。' : 'This PC has run that version of the game too.'}
+              note={zh ? '首次验证可能会使正在使用此账号的游戏掉线，重启游戏即可。' : 'First verification may disconnect a running game on this account. Restart the game to reconnect.'}
             >
               <TaskButton
                 words={zh ? [`使用 ${name} 登录`, '正在登录…'] : [`Use ${name}`, 'Signing in…']}
@@ -793,11 +799,11 @@ function Roles({ zh }: { zh: boolean }) {
       <p className="xs-row-note xs-acct-lead">
         {zh ? (
           <>
-            仅在用小号<Link className="xs-look-foot-link" to="/spectator">观战自己的对局</Link>时需要。这里只记录 UID 和渠道，星枢据此区分两个游戏中哪个是主账号、哪个是小号；记录仅保存在这台电脑上，不含密码。
+            星枢在本机记录 UID 和渠道，用于区分主账号和<Link className="xs-look-foot-link" to="/spectator">观战小号</Link>，不记录密码。使用云端观战或管理托管小号时，会向星枢发送设备标识、主账号 UID（如有）和已有的登录凭证。
           </>
         ) : (
           <>
-            Only needed when an alt <Link className="xs-look-foot-link" to="/spectator">spectates your own match</Link>. Only the UID and platform are kept, so XingShu can tell the two games apart; the record stays on this PC and holds no password.
+            XingShu saves the UID and platform on this PC to distinguish your main from your <Link className="xs-look-foot-link" to="/spectator">spectator alt</Link>. No password is stored here. Cloud spectating and hosted alt management send a device ID, your main UID (if known) and available sign-in tokens to XingShu.
           </>
         )}
       </p>

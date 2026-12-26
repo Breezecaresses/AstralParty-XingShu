@@ -107,6 +107,9 @@ pub struct WorkshopInstallRequest {
     pub replace_existing: bool,
     #[serde(default, alias = "version")]
     pub version_id: Option<String>,
+    /// Pins an explicit update across the gap between the catalog check and the download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_version_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -207,11 +210,28 @@ fn resolve_hosted_download_path(
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SelectedDownload {
     use_top_level_files: bool,
+    version_id: Option<String>,
     version_label: String,
     install_kind: String,
     download_path: Option<String>,
     sha256: String,
     size_bytes: u64,
+}
+
+fn check_version_selection(
+    selected: &SelectedDownload,
+    requested_id: Option<&str>,
+    expected_sha: Option<&str>,
+) -> HubResult<()> {
+    let Some(sha) = expected_sha else { return Ok(()) };
+    let same_id = selected.version_id.as_deref().zip(requested_id)
+        .is_some_and(|(actual, wanted)| actual.eq_ignore_ascii_case(wanted));
+    if !same_id || sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit())
+        || !selected.sha256.eq_ignore_ascii_case(sha)
+    {
+        return Err(HubError::invalid_manifest("工坊版本已变动，请刷新列表后重新选择。"));
+    }
+    Ok(())
 }
 
 fn select_published_version(
@@ -224,11 +244,17 @@ fn select_published_version(
         .filter(|s| !s.is_empty());
 
     if let Some(vid) = requested {
-        let matched = published
-            .versions
-            .iter()
-            .find(|v| v.id.eq_ignore_ascii_case(vid) || (!v.version.is_empty() && v.version.eq_ignore_ascii_case(vid)))
+        // Older callers pass labels. Only fall back to a label if there is no ID match
+        // and the label identifies exactly one package.
+        let by_id = published.versions.iter().any(|v| v.id.eq_ignore_ascii_case(vid));
+        let mut matches = published.versions.iter().filter(|v| {
+            if by_id { v.id.eq_ignore_ascii_case(vid) } else { v.version.eq_ignore_ascii_case(vid) }
+        });
+        let matched = matches.next()
             .ok_or_else(|| HubError::invalid_manifest(format!("工坊清单中未找到指定版本：{vid}。")))?;
+        if matches.next().is_some() {
+            return Err(HubError::invalid_manifest("该版本对应多个安装包，请刷新后选择具体的款式。"));
+        }
         let plat_ok = if matched.platforms.is_empty() {
             published.platforms.iter().any(|p| p == game_platform)
         } else {
@@ -255,6 +281,7 @@ fn select_published_version(
         .ok_or_else(|| HubError::invalid_manifest("所选版本没有星枢服务器托管包。"))?;
         return Ok(SelectedDownload {
             use_top_level_files: false,
+            version_id: is_safe_version_segment(&matched.id).then(|| matched.id.clone()),
             version_label: if matched.version.is_empty() {
                 published.version.clone()
             } else {
@@ -331,6 +358,10 @@ fn select_published_version(
             idx == 0 && published.install_kind == "bundle_mod" && !published.files.is_empty();
         return Ok(SelectedDownload {
             use_top_level_files,
+            // The fast path installs the top-level files. Only label them with a matching ID.
+            version_id: (is_safe_version_segment(&v.id)
+                && (!use_top_level_files || published.sha256.eq_ignore_ascii_case(&v.sha256)))
+                .then(|| v.id.clone()),
             version_label: if v.version.is_empty() {
                 published.version.clone()
             } else {
@@ -351,6 +382,7 @@ fn select_published_version(
     let default_path = resolve_hosted_download_path(&published.id, None, published.download_url.as_deref());
     Ok(SelectedDownload {
         use_top_level_files,
+        version_id: None,
         version_label: published.version.clone(),
         install_kind: published.install_kind.clone(),
         download_path: default_path,
@@ -570,6 +602,8 @@ pub struct WorkshopLocalItemState {
     #[serde(default)]
     pub installed_version: Option<String>,
     #[serde(default)]
+    pub installed_version_id: Option<String>,
+    #[serde(default)]
     pub installed_sha256: Option<String>,
     #[serde(default)]
     pub installed_file_hashes: HashMap<String, String>,
@@ -629,6 +663,8 @@ pub(crate) struct WorkshopReceipt {
     name: String,
     #[serde(default)]
     version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    version_id: Option<String>,
     install_kind: String,
     phase: String,
     transaction_id: Option<String>,
@@ -1261,6 +1297,7 @@ fn install_plugin_entries_with_meta(
     mod_id: &str,
     mod_name: &str,
     version: Option<&str>,
+    version_id: Option<&str>,
     archive_sha256: Option<&str>,
     staged: &[StagedPluginFile],
     replace_existing: bool,
@@ -1288,6 +1325,7 @@ fn install_plugin_entries_with_meta(
     let receipt = WorkshopReceipt {
         mod_id: clean_id,
         name: mod_name.to_string(),
+        version_id: version_id.map(str::to_owned),
         version: version
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -1848,6 +1886,7 @@ pub(crate) fn install_bundle_entries_with_meta(
         mod_id,
         mod_name,
         version,
+        None,
         archive_sha256,
         staged,
         skip_conflicts,
@@ -1874,6 +1913,7 @@ fn install_resolved(
     mod_id: &str,
     mod_name: &str,
     version: Option<&str>,
+    version_id: Option<&str>,
     archive_sha256: Option<&str>,
     staged: &[StagedBundle],
     skip_conflicts: bool,
@@ -1887,6 +1927,7 @@ fn install_resolved(
         mod_id,
         mod_name,
         version,
+        version_id,
         archive_sha256,
         staged,
         skip_conflicts,
@@ -1904,6 +1945,7 @@ fn apply_resolved(
     mod_id: &str,
     mod_name: &str,
     version: Option<&str>,
+    version_id: Option<&str>,
     archive_sha256: Option<&str>,
     staged: &[StagedBundle],
     skip_conflicts: bool,
@@ -2184,6 +2226,7 @@ fn apply_resolved(
     let receipt = WorkshopReceipt {
         mod_id: clean_id,
         name: mod_name.to_owned(),
+        version_id: version_id.map(str::to_owned),
         version: version
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -2672,6 +2715,7 @@ fn local_state(root: &Path, receipt: WorkshopReceipt) -> HubResult<WorkshopLocal
         transaction_id: receipt.transaction_id,
         downloaded_path,
         installed_version: receipt.version,
+        installed_version_id: receipt.version_id,
         installed_sha256: receipt.archive_sha256,
         installed_file_hashes,
         uses_modimg,
@@ -2720,6 +2764,8 @@ async fn run_workshop_download_and_install(
     let client = remote_content::client()?;
     let published = published_mod(&client, mod_id).await?;
     let selected = select_published_version(&published, &game.platform, request.version_id.as_deref())?;
+
+    check_version_selection(&selected, request.version_id.as_deref(), request.expected_version_sha256.as_deref())?;
 
     // Path 1: Explicit verified bundle file mapping (Seed items & curated bundle manifests).
     if selected.use_top_level_files {
@@ -3005,6 +3051,7 @@ async fn run_workshop_download_and_install(
                 &mod_id_owned,
                 &name,
                 (!published_ver.is_empty()).then_some(published_ver.as_str()),
+                selected.version_id.as_deref(),
                 (!published_sha.is_empty()).then_some(published_sha.as_str()),
                 &staged,
                 skip_conflicts,
@@ -3113,6 +3160,7 @@ async fn run_workshop_download_and_install(
                 mod_id: mod_id_owned.clone(),
                 name: mod_name,
                 version: (!published_ver.is_empty()).then_some(published_ver),
+                version_id: selected.version_id,
                 install_kind: "xspkg".into(),
                 phase: "installed".into(),
                 transaction_id: Some(tx.id.clone()),
@@ -3172,6 +3220,7 @@ async fn run_workshop_download_and_install(
                 &mod_id_owned,
                 &name,
                 (!published_ver.is_empty()).then_some(published_ver.as_str()),
+                selected.version_id.as_deref(),
                 Some(archive_sha.as_str()),
                 &staged,
                 skip_conflicts,
@@ -3239,6 +3288,7 @@ async fn run_workshop_download_and_install(
                 &mod_id_owned,
                 &name,
                 (!published_ver.is_empty()).then_some(published_ver.as_str()),
+                selected.version_id.as_deref(),
                 Some(archive_sha.as_str()),
                 &plugin_probe,
                 replace_existing,
@@ -3278,7 +3328,8 @@ async fn run_workshop_download_and_install(
     let receipt = WorkshopReceipt {
         mod_id: mod_id.to_string(),
         name: published.name,
-        version: (!published.version.is_empty()).then_some(published.version),
+        version: (!selected.version_label.is_empty()).then_some(selected.version_label),
+        version_id: selected.version_id,
         install_kind: "external_archive".into(),
         phase: "downloaded".into(),
         transaction_id: None,
@@ -3642,7 +3693,7 @@ mod tests {
         let image = root.join(&target);
         fs::create_dir_all(image.parent().unwrap()).unwrap();
         fs::write(&image, b"user").unwrap();
-        let install = || install_resolved(&game, root, "sub.hot001", "Hot", None, None,
+        let install = || install_resolved(&game, root, "sub.hot001", "Hot", None, None, None,
             &entries, false, false, &targets.active, &sources);
         assert!(install().is_err());
         assert_eq!(fs::read(&image).unwrap(), b"user");
@@ -4110,7 +4161,7 @@ mod tests {
     fn demo(root: &Path, game: &GameInstallation, version: &str) -> HubResult<WorkshopReceipt> {
         let files = extract_plugin_entries_from_zip(&plugin_zip(version, &[]), "workshop.demo")?;
         install_plugin_entries_with_meta(
-            game, root, "workshop.demo", "Demo", Some(version), None, &files, true,
+            game, root, "workshop.demo", "Demo", Some(version), None, None, &files, true,
         )
     }
 
@@ -4138,7 +4189,7 @@ mod tests {
         let root = tmp.path();
         let (game, _, _, _) = fixture_game(root);
         let install = |replace| install_plugin_entries_with_meta(
-            &game, root, mod_id, id, Some(version), Some(&sha256_hex(&bytes)), &staged, replace,
+            &game, root, mod_id, id, Some(version), None, Some(&sha256_hex(&bytes)), &staged, replace,
         ).unwrap();
         let first = install(false);
         assert_eq!(first.version.as_deref(), Some(version));
@@ -4160,7 +4211,7 @@ mod tests {
             assert_eq!(update["id"], meta["id"]);
             assert_ne!(update["version"], meta["version"]);
             let next = install_plugin_entries_with_meta(
-                &game, root, mod_id, id, update["version"].as_str(), Some(&sha256_hex(&bytes)), &newer, true,
+                &game, root, mod_id, id, update["version"].as_str(), None, Some(&sha256_hex(&bytes)), &newer, true,
             ).unwrap();
             assert_eq!(next.phase, "installed");
             assert_eq!(next.version.as_deref(), update["version"].as_str());
@@ -4361,7 +4412,7 @@ mod tests {
         assert!(dir.join(".xingshu-desktop-owner.json").exists());
         let other = extract_plugin_entries_from_zip(&plugin_zip("9", &[]), "other.demo").unwrap();
         assert!(install_plugin_entries_with_meta(
-            &game, root, "other.demo", "Demo", None, None, &other, false,
+            &game, root, "other.demo", "Demo", None, None, None, &other, false,
         ).is_err());
         let cache = payload_file_path(root, &old.mod_id, 3).unwrap();
         fs::write(&cache, b"corrupt").unwrap();
@@ -4448,6 +4499,7 @@ mod tests {
             "xingshu.community.lowhp-music",
             "半血雨爱DJ",
             Some("1.0.0"),
+            Some("alt-pc-v1"),
             None,
             &staged,
             false,
@@ -4455,6 +4507,13 @@ mod tests {
         .unwrap();
         assert_eq!(rec.install_kind, "plugin_mod");
         assert_eq!(rec.phase, "installed");
+        let stored = read_workshop_receipt(tmp.path(), &rec.mod_id).unwrap().unwrap();
+        let state = local_state(tmp.path(), stored).unwrap();
+        assert_eq!(state.installed_version_id.as_deref(), Some("alt-pc-v1"));
+        assert_eq!(serde_json::to_value(state).unwrap()["installedVersionId"], "alt-pc-v1");
+        let mut legacy = serde_json::to_value(&rec).unwrap();
+        legacy.as_object_mut().unwrap().remove("versionId");
+        assert!(serde_json::from_value::<WorkshopReceipt>(legacy).unwrap().version_id.is_none());
         let dll_disk = tmp.path().join("xingshu/plugins/XingShu.LowHpMusic/XingShu.LowHpMusic.dll");
         assert_eq!(fs::read(&dll_disk).unwrap(), dll_v1);
 
@@ -4465,6 +4524,7 @@ mod tests {
             "xingshu.community.other-lowhp",
             "冲突插件",
             Some("1.0.0"),
+            None,
             None,
             &staged,
             false,
@@ -4653,11 +4713,13 @@ mod tests {
         let steam = select_published_version(&published, "STEAM_CN", None).unwrap();
         assert!(steam.use_top_level_files);
         assert_eq!(steam.sha256, sha_steam);
+        assert_eq!(steam.version_id.as_deref(), Some("full-steam"));
 
         // TapTap & Bilibili pick exact single-platform full packs over shared portrait-ui, with clean path (no ?h=)
         let taptap = select_published_version(&published, "TAPTAP", None).unwrap();
         assert!(!taptap.use_top_level_files);
         assert_eq!(taptap.sha256, sha_taptap);
+        assert_eq!(taptap.version_id.as_deref(), Some("full-taptap"));
         assert_eq!(taptap.download_path.as_deref(), Some("/api/workshop/mods/local.658bfbc2cf723c8b/versions/full-taptap/download"));
 
         let bili = select_published_version(&published, "BILIBILI", None).unwrap();
@@ -4674,6 +4736,7 @@ mod tests {
         let explicit = select_published_version(&published, "STEAM_CN", Some("portrait-ui")).unwrap();
         assert!(!explicit.use_top_level_files);
         assert_eq!(explicit.sha256, sha_portrait);
+        assert_eq!(explicit.version_id.as_deref(), Some("portrait-ui"));
 
         // Explicit version_id incompatible with current channel is rejected
         assert!(select_published_version(&published, "STEAM_CN", Some("full-taptap")).is_err());
@@ -4681,6 +4744,19 @@ mod tests {
         // STEAM_GLOBAL gets a clear international-server message
         let global_err = select_published_version(&published, "STEAM_GLOBAL", None).unwrap_err();
         assert!(global_err.message.contains("Steam 国际服"));
+
+        // A different package's version label must never win over the requested ID.
+        let mut collision = published;
+        collision.versions[0].version = "portrait-ui".to_owned();
+        let choice = select_published_version(&collision, "STEAM_CN", Some("portrait-ui")).unwrap();
+        assert_eq!(choice.version_id.as_deref(), Some("portrait-ui"));
+        assert_eq!(choice.sha256, sha_portrait);
+        assert!(check_version_selection(&choice, Some("portrait-ui"), Some(&sha_portrait)).is_ok());
+        assert!(check_version_selection(&choice, Some("portrait-ui"), Some(&sha_steam)).is_err());
+        assert!(check_version_selection(&choice, Some("full-steam"), Some(&sha_portrait)).is_err());
+        assert!(check_version_selection(&choice, None, None).is_ok());
+        collision.versions[0].id = "PORTRAIT-UI".to_owned();
+        assert!(select_published_version(&collision, "STEAM_CN", Some("portrait-ui")).is_err());
     }
 }
 

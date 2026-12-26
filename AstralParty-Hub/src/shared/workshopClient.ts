@@ -451,6 +451,7 @@ export async function fetchWorkshopMods(
 export async function fetchWorkshopModDetail(
   modIdOrSlug: string,
   token?: string | null,
+  signal?: AbortSignal,
 ): Promise<WorkshopModItem> {
   const base = webApiBaseUrl();
   const clean = encodeURIComponent(modIdOrSlug.trim());
@@ -461,7 +462,12 @@ export async function fetchWorkshopModDetail(
   let res: Response;
   let text: string;
   try {
-    res = await fetch(url, { headers });
+    const deadline = workshopTimeoutSignal(12_000);
+    res = await fetch(url, {
+      headers,
+      cache: 'no-store',
+      signal: signal ? workshopCombineAbortSignals([signal, deadline]) : deadline,
+    });
     text = await res.text();
   } catch {
     throw new Error('暂时无法连接模组工坊详情接口，请检查网络后重试。');
