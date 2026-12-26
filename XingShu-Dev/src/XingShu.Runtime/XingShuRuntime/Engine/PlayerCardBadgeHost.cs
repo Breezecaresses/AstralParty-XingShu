@@ -311,10 +311,44 @@ namespace XingShuRuntime.Engine
 
         private void RenderCardStack(GComponent card, long playerId, PlayerCardScene scene, CardProviderEntry[] providers)
         {
-            const int fontSize = 15;
-            const float pillH = 26f;
-            float stackOffsetY = 8f;
             float cardW = Math.Max(80f, card.width);
+
+            // On narrow HeroSelect cards, CreditGuard renders its wide pill along the top strip (x=64..cw-10).
+            // Place party/tool pills horizontally right beneath it so neither pill ever collides or covers the native OK! stamp.
+            bool belowCreditRow = false;
+            float rowStartX = 64f;
+            float cursorX = 64f;
+            float cursorY = 8f;
+            if (scene == PlayerCardScene.HeroSelect)
+            {
+                try
+                {
+                    GObject creditRoot = card.GetChild("XINGSHU_CreditCardBadge");
+                    if (creditRoot != null && !creditRoot.isDisposed && creditRoot.visible)
+                    {
+                        if (creditRoot.data is Rect creditRect && creditRect.height > 0f)
+                        {
+                            belowCreditRow = true;
+                            rowStartX = Math.Max(8f, creditRect.x);
+                            cursorX = rowStartX;
+                            cursorY = creditRect.yMax + 5f;
+                        }
+                        else
+                        {
+                            belowCreditRow = true;
+                            rowStartX = 64f;
+                            cursorX = rowStartX;
+                            cursorY = 40f;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            int fontSize = belowCreditRow ? 14 : 15;
+            float pillH = belowCreditRow ? 24f : 26f;
+            float horizPad = belowCreditRow ? 14f : 16f;
+            float stackOffsetY = 8f;
 
             for (int i = 0; i < providers.Length; i++)
             {
@@ -325,22 +359,67 @@ namespace XingShuRuntime.Engine
                 _seenCards.Add(key);
 
                 PillVisual vis = EnsureVisual(_cardVisuals, key, card, CardBadgePrefix + providers[i].Id, fontSize);
-                ApplyPillStyle(vis, spec.Text, spec.BackgroundColor, spec.BorderColor, spec.TextColor, pillH, fontSize, 16f);
+                ApplyPillStyle(vis, spec.Text, spec.BackgroundColor, spec.BorderColor, spec.TextColor, pillH, fontSize, horizPad);
 
-                // Right-aligned so it never overlaps CreditGuard's top-left pill.
-                vis.Root.SetXY(Math.Max(8f, cardW - vis.Root.width - 10f), stackOffsetY);
+                if (belowCreditRow)
+                {
+                    if (cursorX > rowStartX && cursorX + vis.Root.width > cardW - 10f)
+                    {
+                        cursorX = rowStartX;
+                        cursorY += pillH + 4f;
+                    }
+                    vis.Root.SetXY(Math.Min(cursorX, Math.Max(8f, cardW - vis.Root.width - 10f)), cursorY);
+                    cursorX += vis.Root.width + 6f;
+                }
+                else
+                {
+                    // Right-aligned on wide RoomWait cards (and HeroSelect cards when CreditGuard is off).
+                    vis.Root.SetXY(Math.Max(8f, cardW - vis.Root.width - 10f), stackOffsetY);
+                    stackOffsetY += pillH + 4f;
+                }
+
                 if (card.numChildren > 0 && card.GetChildIndex(vis.Root) < card.numChildren - 1)
                 {
                     card.SetChildIndex(vis.Root, card.numChildren - 1);
                 }
-                stackOffsetY += pillH + 4f;
             }
         }
 
         private void RenderBannerStack(GComponent panelUi, PlayerCardScene scene, BannerProviderEntry[] providers)
         {
-            // Anchor below CreditGuard's warning banner if one is visible.
+            float bannerH = scene == PlayerCardScene.HeroSelect ? 28f : 32f;
+            int fontSize = scene == PlayerCardScene.HeroSelect ? 15 : 16;
             float y = 76f;
+
+            if (scene == PlayerCardScene.HeroSelect && panelUi is UIRoomHeroPanel heroUi && heroUi.com_player_1 != null && !heroUi.com_player_1.isDisposed)
+            {
+                try
+                {
+                    Vector2 topLeft = heroUi.com_player_1.parent == panelUi
+                        ? new Vector2(heroUi.com_player_1.x, heroUi.com_player_1.y)
+                        : heroUi.com_player_1.TransformPoint(Vector2.zero, panelUi);
+                    float cardsTop = topLeft.y;
+                    float cardsBottom = cardsTop + heroUi.com_player_1.height;
+                    if (cardsTop >= bannerH + 4f)
+                    {
+                        y = Math.Max(3f, (cardsTop - bannerH) * 0.5f);
+                    }
+                    else if (cardsBottom > 0f && cardsBottom + bannerH + 8f <= panelUi.height)
+                    {
+                        y = cardsBottom + 6f;
+                    }
+                    else
+                    {
+                        y = 6f;
+                    }
+                }
+                catch
+                {
+                    y = 6f;
+                }
+            }
+
+            // Anchor below CreditGuard's warning banner if one is visible.
             try
             {
                 GObject creditWarn = panelUi.GetChild("XINGSHU_RoomLowCreditBanner");
@@ -368,8 +447,8 @@ namespace XingShuRuntime.Engine
                 string key = providers[i].Id + "|" + (int)scene + "|" + panelUi.id;
                 _seenBanners.Add(key);
 
-                PillVisual vis = EnsureVisual(_bannerVisuals, key, panelUi, RoomBannerPrefix + providers[i].Id, 16);
-                ApplyPillStyle(vis, spec.Text, spec.BackgroundColor, spec.BorderColor, spec.TextColor, 32f, 16, 26f);
+                PillVisual vis = EnsureVisual(_bannerVisuals, key, panelUi, RoomBannerPrefix + providers[i].Id, fontSize);
+                ApplyPillStyle(vis, spec.Text, spec.BackgroundColor, spec.BorderColor, spec.TextColor, bannerH, fontSize, 24f);
 
                 float x = Math.Max(16f, (panelW - vis.Root.width) * 0.5f);
                 vis.Root.SetXY(x, y);
@@ -377,7 +456,7 @@ namespace XingShuRuntime.Engine
                 {
                     panelUi.SetChildIndex(vis.Root, panelUi.numChildren - 1);
                 }
-                y += 38f;
+                y += bannerH + 6f;
             }
         }
 

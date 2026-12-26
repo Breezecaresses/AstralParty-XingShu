@@ -33,6 +33,7 @@ internal static class PartyDetectorMathTests
         TestTagsExplainThemselves();
         TestClientToolRecognitionAndPriorities();
         TestChatModSignalDetection();
+        TestDuplicateAndUnsortedFloorSeats();
 
         Console.WriteLine($"PartyDetectorMathTests: {_checks - _failed}/{_checks} passed");
         return _failed == 0 ? 0 : 1;
@@ -396,5 +397,56 @@ internal static class PartyDetectorMathTests
         Check(PartyDetectorMath.DetectChatModSignal("[ModLoader] ping", out string b2, out _) && b2 == "ModLoader", "Detects ModLoader chat prefix");
         Check(PartyDetectorMath.DetectChatModSignal("hi\u200B\u200Cworld", out string b3, out _) && b3 == "他端插件", "Detects zero-width hidden protocol payload");
         Check(!PartyDetectorMath.DetectChatModSignal("大家加油！打左边", out _, out _), "Normal Chinese chat has zero false positives");
+    }
+
+    private static void TestDuplicateAndUnsortedFloorSeats()
+    {
+        // Regression: duplicate RoomPlayer.Slot (e.g. 0,0,0,1 -> 1,1,1,2) must normalize to 1..4
+        // and unsorted cloud memberUids (e.g. 1,3,4,2) must always sort ascending as 1楼+2楼+3楼+4楼.
+        var inputs = new List<PartyDetectorMath.PlayerInput>
+        {
+            new PartyDetectorMath.PlayerInput { Uid = 701, Nick = "轻雨", SeatIndex = 1 },
+            new PartyDetectorMath.PlayerInput { Uid = 702, Nick = "早睡", SeatIndex = 1 },
+            new PartyDetectorMath.PlayerInput { Uid = 703, Nick = "月见", SeatIndex = 1 },
+            new PartyDetectorMath.PlayerInput { Uid = 704, Nick = "白水", SeatIndex = 2 },
+        };
+        var cloud = new Dictionary<string, object>
+        {
+            ["groups"] = new List<object>
+            {
+                new Dictionary<string, object>
+                {
+                    ["groupId"] = "A",
+                    ["size"] = 4,
+                    ["confidence"] = "high",
+                    ["memberUids"] = new List<object> { "701", "703", "704", "702" },
+                    ["reasons"] = new List<object> { "刚一起打完上一局(2分钟前)" },
+                    ["maxScore"] = 95,
+                }
+            },
+            ["players"] = new Dictionary<string, object>
+            {
+                ["701"] = new Dictionary<string, object> { ["groupId"] = "A", ["groupSize"] = 4, ["confidence"] = "high" },
+                ["702"] = new Dictionary<string, object> { ["groupId"] = "A", ["groupSize"] = 4, ["confidence"] = "high" },
+                ["703"] = new Dictionary<string, object> { ["groupId"] = "A", ["groupSize"] = 4, ["confidence"] = "high" },
+                ["704"] = new Dictionary<string, object> { ["groupId"] = "A", ["groupSize"] = 4, ["confidence"] = "high" },
+            }
+        };
+
+        var snap = PartyDetectorMath.MergeCloudResponse(9201, false, inputs, cloud);
+        Check(snap.BannerText == "可能组队：1楼+2楼+3楼+4楼（刚一起打完上一局(2分钟前)）", "Duplicate/unsorted floors normalized and sorted: " + snap.BannerText);
+
+        // Live seat swap (e.g., entering HeroSelect where visual card order changes) updates immediately without re-querying cloud.
+        var heroInputs = new List<PartyDetectorMath.PlayerInput>
+        {
+            new PartyDetectorMath.PlayerInput { Uid = 701, Nick = "轻雨", SeatIndex = 1 },
+            new PartyDetectorMath.PlayerInput { Uid = 704, Nick = "白水", SeatIndex = 2 },
+            new PartyDetectorMath.PlayerInput { Uid = 702, Nick = "早睡", SeatIndex = 3 },
+            new PartyDetectorMath.PlayerInput { Uid = 703, Nick = "月见", SeatIndex = 4 },
+        };
+        Check(PartyDetectorMath.SyncSeatIndices(snap, heroInputs), "SyncSeatIndices detects visual seat reorder");
+        Check(snap.OrderedPlayers[1].Uid == 704 && snap.OrderedPlayers[1].SeatIndex == 2, "OrderedPlayers re-sorted by visual floor");
+        Check(snap.BannerText == "可能组队：1楼+2楼+3楼+4楼（刚一起打完上一局(2分钟前)）", "Banner stays sorted after seat sync");
+        Check(snap.DetailText.Contains("2楼 白水") && snap.DetailText.Contains("3楼 早睡"), "DetailText reflects live HeroSelect floors");
     }
 }

@@ -2,12 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using Core.Net;
 using Cysharp.Threading.Tasks;
+using FairyGUI;
 using GameLogic;
 using party.protocol;
 using Tools;
+using UI;
 using UnityEngine;
 using UnityEngine.Networking;
 using XingShu.Bridge;
@@ -91,6 +94,8 @@ namespace XingShuRuntime.Utilities
         private static readonly Color OtherModBattle = new Color(0.84f, 0.30f, 0.14f);
 
         private static PartyDetectorRuntime _instance;
+        private static readonly FieldInfo HeroPlayerDataField =
+            typeof(UIRoomHero_Com_Player).GetField("playerData", BindingFlags.Instance | BindingFlags.NonPublic);
         private static RPCMsgManager _hookedRpcMgr;
         private static PlayerChatS2CRPC.OnPlayerChatS2CServerDelegate _origPlayerChat;
         private static SendChatS2CRPC.OnSendChatS2CServerDelegate _origSendChat;
@@ -438,6 +443,8 @@ namespace XingShuRuntime.Utilities
             long roomId = 0;
             bool isMatchRoom = false;
             var inputs = new List<PartyDetectorMath.PlayerInput>(4);
+            var rawSlots = new List<int>(4);
+            Dictionary<long, int> visualSeats = CollectVisualSeatMap();
 
             RoomInfo room = logic.room != null ? logic.room.curRoomInfo : null;
             if (room != null && room.info != null && room.Players != null && room.Players.Count > 0)
@@ -472,13 +479,14 @@ namespace XingShuRuntime.Utilities
                         Uid = rp.Id,
                         Nick = ColorNamePolicy.StripRichTags(rawNick),
                         RawNick = fullRawNick,
-                        SeatIndex = rp.Slot >= 0 ? (rp.Slot + 1) : (inputs.Count + 1),
+                        SeatIndex = 0,
                         MatchTeamId = teamId,
                         GuildId = guildId,
                         IsLocal = logic.account != null && logic.account.IsSelf(rp.Id),
                         LocalModBrand = obsMod != null ? obsMod.Brand : string.Empty,
                         LocalModReason = obsMod != null ? obsMod.Reason : string.Empty,
                     });
+                    rawSlots.Add(rp.Slot);
                 }
 
                 // Log raw wire MatchTeamId/MatchTeamIds once per room for live diagnostics
@@ -545,15 +553,18 @@ namespace XingShuRuntime.Utilities
                         Uid = rp.Id,
                         Nick = ColorNamePolicy.StripRichTags(rawNick),
                         RawNick = fullRawNick,
-                        SeatIndex = rp.Slot >= 0 ? (rp.Slot + 1) : (inputs.Count + 1),
+                        SeatIndex = 0,
                         MatchTeamId = teamId,
                         GuildId = guildId,
                         IsLocal = logic.account != null && logic.account.IsSelf(rp.Id),
                         LocalModBrand = obsMod != null ? obsMod.Brand : string.Empty,
                         LocalModReason = obsMod != null ? obsMod.Reason : string.Empty,
                     });
+                    rawSlots.Add(rp.Slot);
                 }
             }
+
+            AssignReliableSeats(inputs, rawSlots, visualSeats);
 
             if (roomId > 0 && roomId != _observedRoomId)
             {
@@ -592,6 +603,25 @@ namespace XingShuRuntime.Utilities
                 _cloudAnswered = false;
                 _cloudStatus = _cloudEnabled ? "正在联网查询近期同场战绩、星社与星枢在线状态…" : "只根据游戏数据判断（联网查询已关闭）";
             }
+            else
+            {
+                // Visual seat order can change between RoomWait and HeroSelect even with the same players.
+                PartyDetectorMath.SyncSeatIndices(_snapshot, inputs);
+                if (_activeReqInputs != null)
+                {
+                    for (int i = 0; i < _activeReqInputs.Count; i++)
+                    {
+                        for (int k = 0; k < inputs.Count; k++)
+                        {
+                            if (_activeReqInputs[i].Uid == inputs[k].Uid)
+                            {
+                                _activeReqInputs[i].SeatIndex = inputs[k].SeatIndex;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
 
             // While a query about other players is still on its way, this one waits for it.
             if (_cloudEnabled && !_cloudInFlight && (_queryDue || (now - _lastCloudQueryAt) >= CloudPollCooldownSec))
@@ -619,14 +649,124 @@ namespace XingShuRuntime.Utilities
             _cloudStatus = reason;
         }
 
-        private static string BuildRosterKey(long roomId, List<PartyDetectorMath.PlayerInput> inputs)
+        private static Dictionary<long, int> CollectVisualSeatMap()
         {
-            var sb = new StringBuilder(64);
-            sb.Append(roomId).Append('|');
+            var map = new Dictionary<long, int>(4);
+            try
+            {
+                if (SimpleSingletonProvider<UIManager>.hasInstance && SimpleSingletonProvider<UIManager>.inst != null)
+                {
+                    object current = SimpleSingletonProvider<UIManager>.inst.currentPanel;
+                    if (current is RoomWaitPanel waitPanel && waitPanel.UIObject != null && !waitPanel.UIObject.isDisposed)
+                    {
+                        UICom_RoomPlayer comPlayer = waitPanel.UIObject.com_Player as UICom_RoomPlayer;
+                        GList list = comPlayer != null ? comPlayer.list_playerWait : null;
+                        if (list != null && !list.isDisposed)
+                        {
+                            for (int i = 0; i < list.numChildren; i++)
+                            {
+                                UIRoomPlayer_Com_PlayerLabel card = list.GetChildAt(i) as UIRoomPlayer_Com_PlayerLabel;
+                                if (card == null || card.isDisposed || !card.visible || card.playerInfo == null || card.playerInfo.Id <= 0)
+                                    continue;
+                                if (!map.ContainsKey(card.playerInfo.Id)) map[card.playerInfo.Id] = i + 1;
+                            }
+                            if (map.Count > 0) return map;
+                        }
+                    }
+                    else if (current is RoomHeroPanel heroPanel && heroPanel.UIObject != null && !heroPanel.UIObject.isDisposed)
+                    {
+                        UIRoomHeroPanel ui = heroPanel.UIObject;
+                        UIRoomHero_Com_Player[] slots = { ui.com_player_1, ui.com_player_2, ui.com_player_3, ui.com_player_4 };
+                        for (int i = 0; i < slots.Length; i++)
+                        {
+                            UIRoomHero_Com_Player card = slots[i];
+                            if (card == null || card.isDisposed || !card.visible) continue;
+                            RoomPlayer rp = HeroPlayerDataField != null ? HeroPlayerDataField.GetValue(card) as RoomPlayer : null;
+                            if (rp == null || rp.Id <= 0) continue;
+                            if (!map.ContainsKey(rp.Id)) map[rp.Id] = i + 1;
+                        }
+                        if (map.Count > 0) return map;
+                    }
+                }
+                if (PlayerPanelRows.Look())
+                {
+                    for (int i = 0; i < PlayerPanelRows.All.Length; i++)
+                    {
+                        PanelRow row = PlayerPanelRows.All[i];
+                        if (row.Shown && row.Id > 0L && !map.ContainsKey(row.Id))
+                        {
+                            map[row.Id] = i + 1;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return map;
+        }
+
+        private static void AssignReliableSeats(
+            List<PartyDetectorMath.PlayerInput> inputs,
+            List<int> rawSlots,
+            Dictionary<long, int> visualSeats)
+        {
+            if (inputs == null || inputs.Count == 0) return;
+
+            bool rawSlotsDistinct = rawSlots != null && rawSlots.Count == inputs.Count;
+            if (rawSlotsDistinct)
+            {
+                var seenRaw = new HashSet<int>();
+                for (int i = 0; i < rawSlots.Count; i++)
+                {
+                    if (rawSlots[i] < 0 || !seenRaw.Add(rawSlots[i]))
+                    {
+                        rawSlotsDistinct = false;
+                        break;
+                    }
+                }
+            }
+
+            var used = new HashSet<int>();
             for (int i = 0; i < inputs.Count; i++)
             {
+                int seat = 0;
+                if (visualSeats != null && visualSeats.TryGetValue(inputs[i].Uid, out int visSeat) && visSeat > 0 && !used.Contains(visSeat))
+                {
+                    seat = visSeat;
+                }
+                else if (rawSlotsDistinct && !used.Contains(rawSlots[i] + 1))
+                {
+                    seat = rawSlots[i] + 1;
+                }
+                if (seat > 0)
+                {
+                    inputs[i].SeatIndex = seat;
+                    used.Add(seat);
+                }
+            }
+
+            int nextSeat = 1;
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                if (inputs[i].SeatIndex > 0) continue;
+                while (used.Contains(nextSeat)) nextSeat++;
+                inputs[i].SeatIndex = nextSeat;
+                used.Add(nextSeat);
+                nextSeat++;
+            }
+        }
+
+        private static string BuildRosterKey(long roomId, List<PartyDetectorMath.PlayerInput> inputs)
+        {
+            var sorted = new List<PartyDetectorMath.PlayerInput>(inputs);
+            sorted.Sort((a, b) => a.Uid.CompareTo(b.Uid));
+            var sb = new StringBuilder(64);
+            sb.Append(roomId).Append('|');
+            for (int i = 0; i < sorted.Count; i++)
+            {
                 if (i > 0) sb.Append(',');
-                sb.Append(inputs[i].Uid).Append(':').Append(inputs[i].MatchTeamId).Append(':').Append(inputs[i].GuildId);
+                sb.Append(sorted[i].Uid).Append(':').Append(sorted[i].MatchTeamId).Append(':').Append(sorted[i].GuildId);
             }
             return sb.ToString();
         }

@@ -1872,7 +1872,7 @@ namespace XingShuRuntime.Utilities
                     autoSize = AutoSizeType.Both,
                     align = AlignType.Left,
                 };
-                ComicChrome.ApplyLabelStyle(pillText, Application.isMobilePlatform ? 22 : (isHeroCard ? 16 : 18), ComicChrome.Text, bold: true, stroke: 1.4f);
+                ComicChrome.ApplyLabelStyle(pillText, Application.isMobilePlatform ? (isHeroCard ? 18 : 22) : (isHeroCard ? 15 : 18), ComicChrome.Text, bold: true, stroke: 1.4f);
                 root.AddChild(pillText);
                 card.AddChild(root);
 
@@ -1961,19 +1961,28 @@ namespace XingShuRuntime.Utilities
                 vis.PillText.text = labelText;
             }
 
-            float padX = 14f;
-            float padY = 5f;
-            float pillW = Mathf.Clamp(vis.PillText.width + padX * 2f, 146f, Mathf.Max(146f, cw - 20f));
-            float pillH = Mathf.Max(28f, vis.PillText.height + padY * 2f);
+            float padX = isHeroCard ? 10f : 14f;
+            float padY = isHeroCard ? 4f : 5f;
+            float leftReserve = isHeroCard ? 64f : 130f;
+            float rightReserve = isHeroCard ? 10f : 116f;
+            float maxPillW = Mathf.Max(136f, cw - leftReserve - rightReserve);
+            float naturalW = vis.PillText.width + padX * 2f;
+            float pillW = Mathf.Clamp(naturalW, Mathf.Min(140f, maxPillW), maxPillW);
+            float pillH = Mathf.Max(isHeroCard ? 26f : 28f, vis.PillText.height + padY * 2f);
             float pillX = isHeroCard
-                ? Mathf.Max(8f, (cw - pillW) * 0.5f)
-                : Mathf.Clamp(cw * 0.28f, 130f, Mathf.Max(130f, cw - pillW - 142f));
+                ? leftReserve
+                : Mathf.Clamp(cw * 0.28f, leftReserve, Mathf.Max(leftReserve, cw - pillW - rightReserve));
             float pillY = isHeroCard ? 8f : 6f;
+
+            float textScale = naturalW > pillW ? Mathf.Clamp((pillW - padX * 2f) / Mathf.Max(1f, vis.PillText.width), 0.72f, 1f) : 1f;
+            vis.PillText.SetScale(textScale, textScale);
 
             ComicChrome.PaintPlate(vis.PillPlate, pillX, pillY, pillW, pillH,
                 faceRgb: pillFaceRgb, corner: 9f, rim: pillDieCut ? 2.6f : 2.3f,
                 dieCut: pillDieCut, halftone: true, innerRingRgb: pillRingRgb, innerRingW: 1.6f);
-            vis.PillText.SetXY(pillX + padX, pillY + (pillH - vis.PillText.height) * 0.5f);
+            vis.PillText.SetXY(pillX + padX, pillY + (pillH - vis.PillText.height * textScale) * 0.5f);
+            // Publish exact pill bounds so PlayerCardBadgeHost places party/tool badges cleanly underneath without overlap.
+            vis.Root.data = new Rect(pillX, pillY, pillW, pillH);
 
             vis.BorderTop.visible = risky;
             vis.BorderBottom.visible = risky;

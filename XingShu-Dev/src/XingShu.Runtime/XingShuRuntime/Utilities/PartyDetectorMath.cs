@@ -120,6 +120,7 @@ namespace XingShuRuntime.Utilities
                 return snap;
             }
 
+            NormalizeSeats(inputs);
             int n = inputs.Count;
             int[] parent = new int[n];
             for (int i = 0; i < n; i++) parent[i] = i;
@@ -254,8 +255,64 @@ namespace XingShuRuntime.Utilities
             }
 
             NameGroups(snap, inputs);
+            SortOrderedPlayers(snap);
             FormatSummaries(snap);
             return snap;
+        }
+
+        internal static void NormalizeSeats(List<PlayerInput> inputs)
+        {
+            if (inputs == null || inputs.Count == 0) return;
+            var seen = new HashSet<int>();
+            bool valid = true;
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                int s = inputs[i].SeatIndex;
+                if (s <= 0 || !seen.Add(s))
+                {
+                    valid = false;
+                    break;
+                }
+            }
+            if (valid) return;
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                inputs[i].SeatIndex = i + 1;
+            }
+        }
+
+        internal static bool SyncSeatIndices(RoomSnapshot snap, List<PlayerInput> inputs)
+        {
+            if (snap == null || inputs == null || inputs.Count == 0) return false;
+            NormalizeSeats(inputs);
+            bool changed = false;
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                if (snap.PlayersByUid.TryGetValue(inputs[i].Uid, out PlayerResult pr) && pr != null)
+                {
+                    if (pr.SeatIndex != inputs[i].SeatIndex)
+                    {
+                        pr.SeatIndex = inputs[i].SeatIndex;
+                        changed = true;
+                    }
+                }
+            }
+            if (!changed) return false;
+            SortOrderedPlayers(snap);
+            FormatSummaries(snap);
+            return true;
+        }
+
+        private static void SortOrderedPlayers(RoomSnapshot snap)
+        {
+            if (snap == null || snap.OrderedPlayers.Count <= 1) return;
+            snap.OrderedPlayers.Sort((a, b) =>
+            {
+                int sa = a.SeatIndex > 0 ? a.SeatIndex : int.MaxValue;
+                int sb = b.SeatIndex > 0 ? b.SeatIndex : int.MaxValue;
+                int c = sa.CompareTo(sb);
+                return c != 0 ? c : a.Uid.CompareTo(b.Uid);
+            });
         }
 
         /// <summary>
@@ -441,6 +498,7 @@ namespace XingShuRuntime.Utilities
                 return AnalyzeLocal(roomId, isMatchRoom, inputs);
             }
 
+            NormalizeSeats(inputs);
             var snap = new RoomSnapshot
             {
                 RoomId = roomId,
@@ -546,6 +604,7 @@ namespace XingShuRuntime.Utilities
             }
 
             NameGroups(snap, inputs);
+            SortOrderedPlayers(snap);
             FormatSummaries(snap);
             return snap;
         }
@@ -923,18 +982,35 @@ namespace XingShuRuntime.Utilities
             return "可能与 " + names + " 组队\n推测依据：" + (why.Length > 0 ? why : "近期战绩");
         }
 
-        // The members who are linked to the group in this way, by seat or by name.
+        // The members who are linked to the group in this way, by seat or by name, always in ascending floor order.
         private static string Seats(RoomSnapshot snap, PartyGroup grp, PartyEvidence kind, bool names)
         {
-            var sb = new StringBuilder();
+            var matched = new List<KeyValuePair<long, PlayerResult>>(grp.MemberUids.Count);
+            var seenUids = new HashSet<long>();
             for (int m = 0; m < grp.MemberUids.Count; m++)
             {
-                bool known = snap.PlayersByUid.TryGetValue(grp.MemberUids[m], out PlayerResult pr);
+                long uid = grp.MemberUids[m];
+                if (!seenUids.Add(uid)) continue;
+                bool known = snap.PlayersByUid.TryGetValue(uid, out PlayerResult pr);
                 if ((known ? pr.Evidence : grp.Evidence) != kind) continue;
+                matched.Add(new KeyValuePair<long, PlayerResult>(uid, known ? pr : null));
+            }
+            matched.Sort((a, b) =>
+            {
+                int sa = a.Value != null && a.Value.SeatIndex > 0 ? a.Value.SeatIndex : int.MaxValue;
+                int sb = b.Value != null && b.Value.SeatIndex > 0 ? b.Value.SeatIndex : int.MaxValue;
+                int c = sa.CompareTo(sb);
+                return c != 0 ? c : a.Key.CompareTo(b.Key);
+            });
+
+            var sb = new StringBuilder();
+            for (int i = 0; i < matched.Count; i++)
+            {
+                PlayerResult pr = matched[i].Value;
                 if (sb.Length > 0) sb.Append(names ? '、' : '+');
-                if (known && names) sb.Append(FormatSeatPlayer(pr));
-                else if (known && pr.SeatIndex > 0) sb.Append(pr.SeatIndex).Append("楼");
-                else sb.Append(grp.MemberUids[m]);
+                if (pr != null && names) sb.Append(FormatSeatPlayer(pr));
+                else if (pr != null && pr.SeatIndex > 0) sb.Append(pr.SeatIndex).Append("楼");
+                else sb.Append(matched[i].Key);
             }
             return sb.ToString();
         }
