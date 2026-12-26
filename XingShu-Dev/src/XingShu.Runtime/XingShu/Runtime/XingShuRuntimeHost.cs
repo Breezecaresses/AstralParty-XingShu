@@ -25,9 +25,9 @@ namespace XingShu.Runtime
         public const string LogFileName = "xingshu_runtime_lifecycle.log";
         public const string LegacyLogFileName = "xingshu_runtime_lifecycle.log";
 #if XINGSHU_ANDROID_PREVIEW
-        public const string RuntimeVersion = "1.0.0-android-preview8.96";
+        public const string RuntimeVersion = "1.0.0-android-preview8.97";
 #elif XINGSHU_MODULAR_LAUNCHER
-        public const string RuntimeVersion = "1.0.0-game-ui-r8.93";
+        public const string RuntimeVersion = "1.0.0-game-ui-r8.94";
 #else
         public const string RuntimeVersion = "1.0.0-game-ui-r8.62";
 #endif
