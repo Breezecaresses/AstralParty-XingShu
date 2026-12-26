@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { gameCatalog, isPreviewCharacter } from '../shared/gameLibrary.ts';
-import { boardGeometry, boardOccupancy, boardOccupants, boardPortrait, boardSeats, boardTokenLayout, monsterPortrait } from '../pages/player/replay/replayBoard.ts';
+import { boardGeometry, boardOccupancy, boardOccupants, boardPortrait, boardSeats, boardTokenLayout } from '../pages/player/replay/replayBoard.ts';
 import monsterCatalog from '../pages/player/replay/replayMonsterPortraits.generated.json' with { type: 'json' };
+import { foeImage } from '../xs/replay/foes.ts';
+import monsterRows from '../xs/replay/monsters.generated.json' with { type: 'json' };
 import type { ReplayAnalysisReport, ReplayStep } from '../shared/webCloudClient.ts';
 
 // Keep the on-board sprite independent of the emote picked for a hand panel.
@@ -20,29 +22,23 @@ assert.equal(boardPortrait(-1), undefined);
 // A replay's "id" changes with every spawn. Monster art must use heroId
 // and only fall back to a known localized name for legacy snapshots.
 const ids = new Set<number>();
-const webPngs = new Set(monsterCatalog.map(m => m.image + '.png'));
-const local = new Set(readdirSync(new URL('../../public/catalog/', import.meta.url)));
+// A deployment may ship without the monster sprites. Then the page falls back to text.
+const drawn = Object.keys(monsterRows).length > 0;
 for (const { id, name, image } of monsterCatalog) {
   assert.ok(!ids.has(id));
   ids.add(id);
   assert.match(image, /^UT_AccountHeadShot_(?:(?:Monster|Boss)_\d{2}|\d+)$/);
-  const monster = { heroId: id, name: '' };
-  const src = monsterPortrait(monster, webPngs);
-  assert.equal(src, gameCatalog.assets[image] || '/catalog/' + image + '.png', name);
-  assert.equal(monsterPortrait({ heroId: 0, name: ' ' + name + ' ' }, webPngs), src);
-  assert.equal(monsterPortrait(monster, new Set()), gameCatalog.assets[image] || undefined);
-  const actual = monsterPortrait(monster, local);
-  if (actual) assert.ok(existsSync(new URL('../../public' + actual, import.meta.url)), name);
+  assert.equal(foeImage({ heroId: id, name: '' }), image, name);
+  assert.ok(foeImage({ heroId: 0, name: ' ' + name + ' ' }), name);
+  if (drawn) assert.ok(image in monsterRows || gameCatalog.assets[image], name + ': run tools/export_web_figures.py --monsters');
 }
 const warden = { id: 1023, heroId: 1067, name: '典狱长' };
-const partial = new Set(['UT_AccountHeadShot_Boss_14.png']);
-assert.match(monsterPortrait(warden, partial)!, /Boss_14\.png$/);
-assert.equal(monsterPortrait({ ...warden, heroId: 1023 }, partial), undefined);
-assert.match(monsterPortrait({ heroId: '1067', name: '' }, webPngs)!, /Boss_14\.png$/);
-assert.match(monsterPortrait({ ...warden, heroId: 1023 }, webPngs)!, /Monster_11\.png$/);
-assert.match(monsterPortrait({ heroId: 1069, name: '罪恶茶壶' }, webPngs)!, /Monster_47\.png$/);
-assert.equal(monsterPortrait({ heroId: 9999, name: '../../unexpected' }), undefined);
-assert.equal(monsterPortrait({ heroId: 1067.5, name: 'UT_AccountHeadShot_Boss_14' }), undefined);
+assert.match(foeImage(warden)!, /Boss_14$/);
+assert.match(foeImage({ heroId: '1067', name: '' })!, /Boss_14$/);
+assert.match(foeImage({ ...warden, heroId: 1023 })!, /Monster_11$/);
+assert.match(foeImage({ heroId: 1069, name: '罪恶茶壶' })!, /Monster_47$/);
+assert.equal(foeImage({ heroId: 9999, name: '../../unexpected' }), undefined);
+assert.equal(foeImage({ heroId: 1067.5, name: 'UT_AccountHeadShot_Boss_14' }), undefined);
 
 const replay = {
   players: [305, 308, 305].map((heroId, index) => ({

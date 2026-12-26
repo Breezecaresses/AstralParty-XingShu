@@ -1,0 +1,249 @@
+/* ==========================================================================
+   介绍页最上面的一行：首页那一圈格子拉直了，正在看的这一格是粉的、在正中间。
+   两端是固定的牌子：左边回首页，右边掷骰子。格子和首页的四个角一样，从它们底下穿过去。
+   ========================================================================== */
+
+.xsd-strip {
+  --cell: 72px;
+  --rr: 12px;
+  --up: 4px;
+  --end: var(--xs-raised);
+  --end-side: #0d0a14;
+  --die: #ffc83d;
+  --die-side: #d99c12;
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  height: calc(var(--cell) + 18px);
+  margin-top: 4px;
+}
+
+.xs-root[data-xs-scheme='dark'] .xsd-strip {
+  --end: #4c4468;
+  --end-side: #2f2944;
+  --die-side: #a87400;
+}
+
+.xsd-lane {
+  position: absolute;
+  top: 0;
+  right: var(--xs-page-x);
+  left: var(--xs-page-x);
+  height: calc(var(--cell) + 18px);
+  padding-top: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  /* 用左右键走到边上时，不停在两端的牌子底下。 */
+  scroll-padding: 0 calc(var(--cell) * 1.6);
+}
+
+.xsd-lane::-webkit-scrollbar {
+  display: none;
+}
+
+.xsd-rail {
+  display: flex;
+  gap: 6px;
+  width: max-content;
+}
+
+.xsd-cell {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  width: var(--cell);
+  height: var(--cell);
+  border-radius: var(--rr);
+  background: var(--c, var(--xs-tile));
+  color: var(--f);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 格子之间的缝也算在格子里，鼠标划过去不会断。 */
+.xsd-cell::before {
+  content: '';
+  position: absolute;
+  inset: -4px -3px;
+}
+
+.xsd-cell > .xs-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.xsd-cell > .xs-glyph-char {
+  font-size: 22px;
+}
+
+/* 名字和首页格子里的一样，一行或两行；都占两行的地方，图形才对得齐。 */
+.xsd-strip .nm {
+  display: grid;
+  align-content: center;
+  min-height: 2.5em;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.xsd-strip .nm > b {
+  font-weight: inherit;
+}
+
+.xsd-cell[aria-current] {
+  background: var(--xs-pink);
+  color: #fff;
+  box-shadow: 0 var(--up) 0 var(--xsw-piece-side);
+  transform: translateY(calc(var(--up) * -1));
+}
+
+@media (hover: hover) {
+  .xsd-cell:not([aria-current]):hover {
+    box-shadow: inset 0 0 0 2px var(--xs-text);
+  }
+}
+
+.xsd-cell:not([aria-current]):active {
+  transform: translateY(1px);
+}
+
+.xsw .xs-root .xsd-cell:focus-visible {
+  z-index: 1;
+  outline: 3px solid var(--xs-text);
+  outline-offset: 2px;
+}
+
+/* -- 两端的牌子：有厚度，四周留一圈底色，格子像是从底下过去的 ------------------------------------------- */
+.xsd-end {
+  --side: var(--end-side);
+  position: relative;
+  z-index: 2;
+  display: grid;
+  flex: 0 0 auto;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  width: var(--cell);
+  height: var(--cell);
+  margin-top: 8px;
+  border-radius: var(--rr);
+  background: var(--end);
+  color: var(--xs-yellow);
+  box-shadow: 0 var(--up) 0 var(--side), 0 0 0 7px var(--xs-bg), 0 var(--up) 0 7px var(--xs-bg);
+  font-size: 20px;
+  transform: translateY(calc(var(--up) * -1));
+  transition: transform 0.09s, box-shadow 0.09s;
+}
+
+.xsd-end:active {
+  box-shadow: 0 0 0 var(--side), 0 0 0 7px var(--xs-bg), 0 0 0 7px var(--xs-bg);
+  transform: none;
+}
+
+.xsd-end > .xs-sign {
+  height: 24px;
+}
+
+.xsd-dice {
+  --side: var(--die-side);
+  background: var(--die);
+}
+
+@media (hover: hover) {
+  .xsd-dice:hover {
+    background: #ffd15c;
+  }
+}
+
+.xsd-dice > b {
+  position: absolute;
+  width: 17%;
+  height: 17%;
+  margin: -8.5% 0 0 -8.5%;
+  border-radius: 31%;
+  background: #221e2e;
+}
+
+.xsw .xs-root .xsd-end:focus-visible {
+  outline: 3px solid var(--xs-text);
+  outline-offset: 3px;
+}
+
+/* -- 掷骰子：粉块先放开，中间留一个空框等着接住一格 ------------------------------------------------- */
+.xsd-strip::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  z-index: 1;
+  width: calc(var(--cell) + 12px);
+  height: calc(var(--cell) + 12px);
+  margin-left: calc(var(--cell) / -2 - 6px);
+  border: 4px solid var(--xs-pink);
+  border-radius: calc(var(--rr) + 6px);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.xsd-strip[data-rolling]::after {
+  visibility: visible;
+}
+
+.xsd-strip[data-rolling] .xsd-cell[aria-current] {
+  background: var(--c);
+  color: var(--f);
+  box-shadow: none;
+  transform: none;
+}
+
+.xsd-strip[data-rolling] .xsd-dice {
+  animation: xsd-shake 0.3s steps(5) infinite;
+}
+
+@keyframes xsd-shake {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+
+  20% {
+    rotate: -7deg;
+  }
+
+  40% {
+    rotate: 5deg;
+  }
+
+  60% {
+    rotate: -4deg;
+  }
+
+  80% {
+    rotate: 6deg;
+  }
+}
+
+/* -- 手机：格子小一号，只有图形，一屏能看到五格。条件和 useMedia.ts 里的 SMALL 是同一个。 --------------------- */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsd-strip {
+    --cell: 52px;
+    --rr: 9px;
+    margin-top: 0;
+  }
+
+  .xsd-strip .nm {
+    display: none;
+  }
+
+  .xsd-cell > .xs-glyph {
+    width: 25px;
+    height: 25px;
+  }
+}

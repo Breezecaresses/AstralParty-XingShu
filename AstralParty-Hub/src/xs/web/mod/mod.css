@@ -1,0 +1,1108 @@
+/* 介绍页里各节自己的样子：按钮旁的提示、截图、文件、正文、更新记录、资料、表情、留言、审核、看大图。
+   页面的大样子在 page.css，最上面那一行格子在 strip.css。作者管理自己的模组时，正文预览也用这里的 .xsd-prose。 */
+.xsd {
+  /* 下载文件和更新记录左边那一列标签的宽。 */
+  --label: 112px;
+}
+
+/* 小于 16px 的输入框，iPhone 点进去时会把整页放大。 */
+.xsd :is(.xs-input, .xs-select) {
+  font-size: 16px;
+}
+
+.xsd-hint,
+.xsd-said {
+  flex: 1 1 100%;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.xsd-said {
+  color: var(--xs-text-2);
+}
+
+/* 没有下载成功的，和别处的报错一个样子。审核那一块本来就是这个底色，不用再垫。 */
+.xsd-said[data-bad] > span {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: var(--xs-r-cell);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+  font-size: 14px;
+}
+
+.xsd-review > .xsd-said[data-bad] > span {
+  padding: 0;
+  font-weight: 600;
+}
+
+.xsd-code {
+  margin-top: 40px;
+}
+
+.xsd-code > h2 {
+  font-size: 19px;
+}
+
+.xsd-code > p {
+  margin-top: 6px;
+  line-height: 1.75;
+}
+
+.xsd-code > ul {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xsd-code li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--xs-note-line);
+  font-size: 13px;
+}
+
+.xsd-code li > code,
+.xsd-part dd > code {
+  font-family: var(--xs-font-mono);
+}
+
+.xsd-part dd > code {
+  font-size: 14px;
+}
+
+.xsd-code li > code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.xsd-wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 40px;
+  color: var(--xs-text-3);
+}
+
+/* 截图 */
+.xsd-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xsd-shots[data-count='1'] {
+  max-width: 480px;
+}
+
+.xsd-shots[data-count='4'] {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.xsd-shots > li > :is(button, a) {
+  position: relative;
+  display: grid;
+  place-content: center;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--xs-tile);
+  gap: 8px;
+  font-weight: 600;
+}
+
+.xsd-shots > li:not(.xsd-play) > button {
+  cursor: zoom-in;
+}
+
+.xsd-shots img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 0;
+  transition: transform 200ms var(--xs-ease);
+}
+
+.xsd-shots button:hover > img {
+  transform: scale(1.03);
+}
+
+.xsd-play .xs-glyph {
+  width: 36px;
+  height: 36px;
+}
+
+.xsd-play small {
+  color: var(--xs-text-3);
+  font-weight: 400;
+}
+
+.xsd-video {
+  margin-bottom: 12px;
+}
+
+.xsd-video > iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 20px;
+  background: #000;
+}
+
+.xsd-video > .xs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 0;
+  font-size: 14px;
+}
+
+/* 这几处自己就有 44 高，不再往外扩：会盖住旁边能点的东西。 */
+:is(.xsd-video, .xsd-talk-send, .xsd-talk-acts) > .xs-link::after {
+  content: none;
+}
+
+/* 下载文件 */
+.xsd-device {
+  display: grid;
+  grid-template-columns: var(--label) minmax(0, 1fr);
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsd-device > h3 {
+  padding-top: 22px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.xsd-device > ul,
+.xsd-pack-more > ul,
+.xsd-talk ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xsd-pack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 16px;
+  padding: 8px 0;
+}
+
+.xsd-pack + .xsd-pack {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsd-pack-main {
+  display: grid;
+  gap: 3px;
+  margin-left: -12px !important;
+  padding: 10px 12px !important;
+  border-radius: 12px;
+  text-align: left;
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xsd-pack-main:hover {
+  background: var(--xs-hover);
+}
+
+.xsd-pack-main:active {
+  background: var(--xs-press);
+}
+
+.xsd-pack-main > strong {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.xsd-pack-main > strong > .xs-sign {
+  margin-left: 8px;
+  color: var(--xs-text-3);
+  font-size: 12px;
+  transition: transform var(--xs-slow) var(--xs-ease);
+}
+
+.xsd-pack-main[aria-expanded='true'] > strong > .xs-sign {
+  transform: rotate(180deg);
+}
+
+.xsd-pack-main > span {
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.xsd-pack-main > small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsd-pack-get {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.xsd-pack-get > .xs-btn {
+  padding: 0 14px;
+}
+
+.xsd-pack > .xsd-said {
+  grid-column: 1 / -1;
+  padding: 0 0 12px;
+}
+
+.xsd-pack-more {
+  grid-column: 1 / -1;
+  padding: 4px 0 18px;
+}
+
+.xsd-pack-more > .xsd-prose {
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+
+.xsd-pack-more > ul > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--xs-line);
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsd-pack-more code {
+  color: var(--xs-text-2);
+  font: 13px/1.6 var(--xs-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.xsd-pack-more > ul > li > code {
+  flex: 1 1 100%;
+  color: var(--xs-text);
+}
+
+.xsd-hash {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--xs-text-3);
+}
+
+.xsd-hash:hover code {
+  color: var(--xs-text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.xsd-older > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding-left: var(--label);
+  border-top: 1px solid var(--xs-line);
+  color: var(--xs-text-2);
+  cursor: pointer;
+  font-size: 15px;
+  list-style: none;
+}
+
+.xsd-older > summary:hover {
+  color: var(--xs-text);
+}
+
+/* 旧一点的 Safari 还会画自己的三角。 */
+.xsd-older > summary::-webkit-details-marker,
+.xsd-update-head::-webkit-details-marker {
+  display: none;
+}
+
+.xsd-older > summary > .xs-sign,
+.xsd-update > summary > .xs-sign {
+  color: var(--xs-text-3);
+  font-size: 12px;
+  transition: transform var(--xs-slow) var(--xs-ease);
+}
+
+.xsd-older[open] > summary > .xs-sign {
+  transform: rotate(180deg);
+}
+
+.xsd-fine {
+  padding-top: 14px;
+  border-top: 1px solid var(--xs-line);
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+/* 作者写的话 */
+.xsd-prose {
+  max-width: 46em;
+  color: var(--xs-text-2);
+  font-size: 16px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+
+.xsd-prose > * + * {
+  margin-top: 0.7em;
+}
+
+.xsd-prose > h3 {
+  margin-top: 1.5em;
+  color: var(--xs-text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.xsd-prose > h3:first-child {
+  margin-top: 0;
+}
+
+.xsd-prose strong {
+  color: var(--xs-text);
+}
+
+.xsd-prose :is(ul, ol) {
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+.xsd-prose > * + :is(ul, ol) {
+  margin-top: 0.4em;
+}
+
+.xsd-prose ul {
+  list-style: square;
+}
+
+.xsd-prose ol {
+  list-style: decimal;
+}
+
+.xsd-prose li {
+  padding-left: 0.2em;
+}
+
+.xsd-prose li::marker {
+  color: var(--xs-text-3);
+}
+
+.xsd-prose code {
+  padding: 0.1em 0.4em;
+  border-radius: 5px;
+  background: var(--xs-tile);
+  font: 0.92em/1.5 var(--xs-font-mono);
+}
+
+.xsd-prose pre {
+  overflow-x: auto;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--xs-well);
+  color: #f4f1f9;
+  font: 13px/1.7 var(--xs-font-mono);
+}
+
+.xsd-prose blockquote,
+.xsd-talk blockquote {
+  margin: 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--xs-outline);
+  color: var(--xs-text-3);
+}
+
+.xsd-prose a,
+.xsd-thanks a,
+.xsd-part dd a {
+  text-decoration: underline;
+  text-decoration-color: var(--xs-outline);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.xsd-prose a:hover,
+.xsd-thanks a:hover,
+.xsd-part dd a:hover {
+  color: var(--xs-text);
+  text-decoration-color: currentColor;
+}
+
+/* 更新记录 */
+.xsd-update {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsd-update-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 16px 0;
+  list-style: none;
+}
+
+summary.xsd-update-head {
+  cursor: pointer;
+}
+
+.xsd-update-head > strong {
+  flex: 0 0 calc(var(--label) - 12px);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.xsd-update-head > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.xsd-update-head > time {
+  flex: 0 0 auto;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+summary.xsd-update-head:hover > span {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.xsd-update[open] > summary > .xs-sign {
+  transform: rotate(180deg);
+}
+
+.xsd-update > .xsd-prose {
+  padding: 0 0 22px var(--label);
+  font-size: 15px;
+}
+
+/* 资料 */
+.xsd-part dl {
+  margin: 0;
+}
+
+.xsd-part dl > div {
+  display: grid;
+  grid-template-columns: var(--label) minmax(0, 1fr);
+  padding: 14px 0;
+  border-top: 1px solid var(--xs-line);
+  line-height: 1.7;
+}
+
+.xsd-part dt {
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsd-part dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.xsd-part dd small {
+  display: block;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsd-thanks .xs-sign,
+.xsd-part dd .xs-sign {
+  margin-left: 5px;
+  font-size: 12px;
+}
+
+.xsd-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xsd-tags a {
+  position: relative;
+  display: block;
+  padding: 0 14px;
+  border-radius: 9px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 15px;
+  line-height: 36px;
+}
+
+/* 手指点得到的高度是 44px。 */
+.xsd-tags a::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+.xsd-tags a:hover {
+  color: var(--xs-text);
+  box-shadow: inset 0 0 0 1.5px var(--xs-outline);
+}
+
+/* -- 大家怎么说 ------------------------------------------------------------------- */
+.xsd-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  margin-bottom: 28px;
+}
+
+.xsd-reactions > .xsw-error {
+  flex: 1 1 100%;
+}
+
+.xsd-emote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 56px;
+  padding: 0 14px 0 8px !important;
+  border: 2px solid transparent !important;
+  border-radius: 14px;
+  background: var(--xs-tile) !important;
+  color: var(--xs-tile-fg);
+  font-size: 14px;
+  transition: border-color var(--xs-fast) ease;
+}
+
+.xsd-emote:not(:has(> span)) {
+  padding: 0 6px !important;
+}
+
+.xsd-emote:hover {
+  border-color: var(--xs-outline) !important;
+}
+
+.xsd-emote:active > img {
+  transform: scale(0.9);
+}
+
+.xsd-emote[aria-pressed='true'] {
+  border-color: var(--xs-pink-text) !important;
+  font-weight: 700;
+}
+
+/* 刚取下、没有人贴着的：数字不写，位置留着，旁边的不会挪过来。 */
+.xsd-emote > span[data-none] {
+  visibility: hidden;
+}
+
+.xsd-emote > img,
+.xsd-emote-wait {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  transition: transform var(--xs-fast) ease;
+}
+
+.xsd-picker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.xsd-picker-find {
+  position: relative;
+  flex: 1 1 200px;
+}
+
+.xsd-picker-find > .xsw-lens {
+  position: absolute;
+  top: 12px;
+  left: 13px;
+  pointer-events: none;
+}
+
+.xsd-picker-find > input {
+  width: 100%;
+  padding-left: 42px;
+}
+
+.xsd-picker-bar > .xsw-seg {
+  padding: 2px;
+}
+
+.xsd-picker-bar > .xsw-seg > button {
+  padding: 0 14px;
+}
+
+.xsd-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  align-content: start;
+  gap: 8px;
+  height: min(420px, 50vh);
+  height: min(420px, 50dvh);
+  margin: 16px -8px 0 0;
+  padding-right: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.xsd-picker > p {
+  grid-column: 1 / -1;
+  padding: 24px 0;
+  color: var(--xs-text-3);
+}
+
+.xsd-emote[data-big] {
+  position: relative;
+  justify-content: center;
+  height: 84px;
+  padding: 0 !important;
+}
+
+.xsd-emote[data-big] > :is(img, .xsd-emote-wait) {
+  width: 68px;
+  height: 68px;
+}
+
+.xsd-emote[data-big] > span:not(.xsd-emote-wait) {
+  position: absolute;
+  right: 6px;
+  bottom: 3px;
+  font-size: 12px;
+}
+
+.xsd-picker-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.xsd-picker-foot > p {
+  flex: 1 1 220px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsd-talk,
+.xsd-talk-list {
+  scroll-margin-top: 24px;
+}
+
+.xsd-talk-list:focus {
+  outline: 0;
+}
+
+/* 下一页还在路上，画着的是原来那一页。 */
+.xsd-talk-list > ul {
+  transition: opacity var(--xs-fast) ease;
+}
+
+.xsd-talk-list[aria-busy='true'] > ul {
+  opacity: 0.5;
+}
+
+.xsd-talk textarea {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 92px;
+  padding: 12px 16px;
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.xsd-talk-to {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsd-talk-to > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsd-talk-send {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 10px;
+}
+
+.xsd-talk-send > input {
+  flex: 0 1 200px;
+}
+
+.xsd-talk-send > .xs-link {
+  padding: 13px 0;
+}
+
+.xsd-talk-send > small {
+  color: var(--xs-text-3);
+}
+
+.xsd-talk-send > [type='submit'] {
+  margin-left: auto;
+}
+
+.xsd-talk form :is(.xsd-said, .xsw-error) {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.xsd-talk ul {
+  margin-top: 28px;
+}
+
+.xsd-talk li {
+  display: flex;
+  gap: 14px;
+  padding: 18px 0 8px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsd-talk li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.xsd-talk-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.xsd-talk-who > em {
+  color: var(--xs-text-2);
+  font-size: 13px;
+  font-style: normal;
+}
+
+.xsd-talk-who > time {
+  margin-left: auto;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsd-talk blockquote {
+  overflow: hidden;
+  margin: 6px 0;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsd-talk-text {
+  margin-top: 4px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.xsd-talk-acts {
+  display: flex;
+  margin-left: -9px;
+}
+
+.xsd-talk-acts > .xs-link {
+  padding: 13px 9px;
+}
+
+.xsd-talk-acts > .xs-link[data-asking] {
+  color: var(--xs-pink-text);
+  font-weight: 700;
+}
+
+.xsd-talk-none {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 26px 0;
+  color: var(--xs-text-3);
+}
+
+.xsd-talk-pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding-top: 20px;
+}
+
+/* -- 审核 ------------------------------------------------------------------------ */
+.xsd-review {
+  display: grid;
+  gap: 8px;
+  margin: 22px 0 28px;
+  line-height: 1.75;
+}
+
+.xsd-review > h2 {
+  font-size: 21px;
+}
+
+.xsd-review > h2:focus {
+  outline: 0;
+}
+
+/* 写结果的那一行一直在页面上，没有话时不占地方。 */
+.xsd-review > [role='status']:empty {
+  position: absolute;
+}
+
+.xsd-review textarea {
+  width: 100%;
+  height: auto;
+  margin: 6px 0;
+  padding: 10px 14px;
+  line-height: 1.6;
+}
+
+.xsd-review-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--xs-note-line);
+}
+
+.xsd-review-row > div {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.xsd-review-row > div > p + p {
+  font-size: 13px;
+}
+
+/* -- 看大图 ---------------------------------------------------------------------- */
+.xsd-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  width: 100vw;
+  max-width: none;
+  height: 100%;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #0d0b13;
+  color: var(--xs-text);
+  animation: xs-fade-in 140ms ease-out;
+}
+
+.xsd-viewer[open] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.xsd-viewer > ul {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+/* 手指放大以后，拖动是在图里看别处。 */
+.xsd-viewer > ul[data-zoomed] {
+  overflow: hidden;
+  overscroll-behavior: auto;
+  scroll-snap-type: none;
+}
+
+.xsd-viewer li {
+  display: grid;
+  flex: 0 0 100%;
+  place-items: center;
+  height: 100%;
+  min-height: 0;
+  padding: 24px 24px 0;
+  cursor: zoom-out;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+
+.xsd-viewer img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  border-radius: 6px;
+  cursor: default;
+}
+
+.xsd-viewer > footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 76px;
+  padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
+}
+
+.xsd-viewer > footer > p {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--xs-text-2);
+  line-height: 1.5;
+}
+
+.xsd-viewer > footer > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.xsd-viewer .xsw-icon-btn[aria-disabled='true'] {
+  background: none;
+  color: var(--xs-outline);
+}
+
+/* -- 用手指点的：小按钮也要 44px 高 ---------------------------------------------------- */
+@media (pointer: coarse) {
+  :is(.xsd, .xsw-loading) .xs-btn--sm {
+    height: 44px;
+  }
+
+  /* 只在用手指的设备上撑大：用鼠标时，它会挡住上面那一行字，选不中也点不到。 */
+  .xsd-hash::before {
+    content: '';
+    position: absolute;
+    inset: -12px -8px;
+  }
+}
+
+/* -- 窄一点的窗口 ----------------------------------------------------------------- */
+@media (max-width: 1360px) {
+  .xsd {
+    --label: 88px;
+  }
+
+  .xsd-pack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xsd-pack-get {
+    justify-content: flex-start;
+    padding-bottom: 10px;
+  }
+}
+
+/* -- 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 -------------------------------------- */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsd-device {
+    display: block;
+  }
+
+  .xsd-device > h3 {
+    padding: 16px 0 4px;
+  }
+
+  .xsd-older > summary {
+    padding-left: 0;
+  }
+
+  .xsd-pack-get > .xs-btn {
+    flex: 1 1 auto;
+  }
+
+  .xsd-update-head {
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+
+  .xsd-update-head > strong {
+    flex: 1 1 auto;
+  }
+
+  .xsd-update-head > span {
+    flex: 1 1 100%;
+    order: 1;
+  }
+
+  .xsd-update > .xsd-prose {
+    padding-left: 0;
+  }
+
+  .xsd-shots,
+  .xsd-shots[data-count='4'] {
+    display: flex;
+    margin: 0 calc(var(--xs-page-x) * -1);
+    padding: 0 var(--xs-page-x);
+    overflow-x: auto;
+    scroll-padding: 0 var(--xs-page-x);
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .xsd-shots > li {
+    flex: 0 0 76%;
+    scroll-snap-align: start;
+  }
+
+  .xsd-shots[data-count='1'] > li {
+    flex-basis: 100%;
+  }
+
+  .xsd-talk-send > [type='submit'] {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .xsd-viewer li {
+    padding: 12px 12px 0;
+  }
+
+  .xsd-viewer > footer {
+    flex-wrap: wrap;
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .xsd-viewer > footer > p {
+    flex-basis: 100%;
+  }
+
+  .xsd-viewer > footer > .xs-btn {
+    margin-left: auto;
+  }
+}

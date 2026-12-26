@@ -1,0 +1,608 @@
+/* ==========================================================================
+   介绍页的大样子：上面一屏是名字、按钮和大图，下面左边是说明、右边是资料，页尾是同一类的其他模组。
+   --art 是右边那一列的宽，也是大图的边长；--w 是名字有几个字宽，写在 Hero.tsx 里。
+   ========================================================================== */
+
+.xsd {
+  --gap: clamp(32px, 4.2vw, 64px);
+  --art: clamp(220px, min(28.6vw, 100vh - 290px), 500px);
+  --side: #d99c12;
+}
+
+.xsd[data-xs-scheme='dark'] {
+  --side: #a87400;
+}
+
+.xsd-first {
+  min-height: 100vh;
+  padding-top: 56px;
+  color: var(--xs-text-3);
+}
+
+/* -- 最上面一屏 ------------------------------------------------------------------------ */
+.xsd-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--art);
+  gap: 0 var(--gap);
+  align-items: center;
+  margin-top: 24px;
+}
+
+.xsd-hero h1 {
+  /* 一行正好排满左边这一栏。一行里的字会小于 50px 的，不如排成两行，放大一些。 */
+  --room: (min(100vw - 16px, 1696px) - 2 * var(--xs-page-x) - var(--art) - var(--gap));
+  --one: (var(--room) / (var(--w) + 0.15));
+  font-size: clamp(44px, max(var(--one), min(62px, var(--room) / (var(--w) / 2 + 1.6), (50px - var(--one)) * 1000)), min(108px, 15vh));
+  line-height: 1.16;
+  text-wrap: balance;
+}
+
+/* 大字只在标点和空格的地方换行，实在放不下才拆开一个词。 */
+.xsd-hero h1,
+.xsd-sub {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+
+.xsd-sub {
+  margin-top: 8px;
+  color: var(--xs-text-2);
+  font-size: 28px;
+  line-height: 1.4;
+}
+
+.xsd-by {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  margin-top: 16px;
+  color: var(--xs-text-3);
+  font-size: 16px;
+}
+
+.xsd-by > a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+.xsd-by > a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+}
+
+.xsd-brief {
+  max-width: 36em;
+  margin-top: 14px;
+  color: var(--xs-text-2);
+  font-size: 20px;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.xsd-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 44px;
+  margin: 32px 0 0;
+}
+
+.xsd-facts dt {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.xsd-facts dd {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* 大图：首页中间那颗骰子翻过来的那一面，圆角和厚度都一样。 */
+.xsd-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: var(--art);
+  height: var(--art);
+  margin-bottom: calc(var(--art) * 0.05);
+  border-radius: 17%;
+  background: var(--c, var(--xs-raised));
+  color: var(--f, var(--xs-yellow));
+  box-shadow: 0 calc(var(--art) * 0.05) 0 var(--side);
+}
+
+.xsd-art > .xs-glyph {
+  width: calc(var(--art) * 0.46);
+  height: calc(var(--art) * 0.46);
+}
+
+.xsd-art > .xs-glyph-char {
+  font-size: calc(var(--art) * 0.5);
+}
+
+.xsd-art > button {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  cursor: zoom-in;
+}
+
+.xsw .xs-root .xsd-art > button:focus-visible {
+  outline-offset: -6px;
+}
+
+/* -- 按钮 ---------------------------------------------------------------------------- */
+.xsd-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 26px;
+}
+
+/* 收藏、复制链接放在一起，放不下时一起换到下一行。 */
+.xsd-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: inherit;
+}
+
+.xsd-acts .xs-btn {
+  height: 52px;
+  border-radius: var(--xs-r-btn-lg);
+  font-size: 16px;
+}
+
+.xsd-acts > .xs-btn:not(.xs-btn--quiet) {
+  padding: 0 26px;
+}
+
+.xsd-acts > .xs-btn > small {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+/* 深色按钮上的小字跟着按钮的字色走。 */
+.xsd-acts > .xs-btn--primary > small {
+  color: inherit;
+  opacity: 0.75;
+}
+
+.xsd-acts > .xs-btn > .xs-sign {
+  font-size: 13px;
+}
+
+/* -- 下面两栏 ------------------------------------------------------------------------- */
+.xsd-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--art);
+  gap: 0 var(--gap);
+  align-items: start;
+  margin-top: 72px;
+}
+
+.xsd-side {
+  position: sticky;
+  top: 32px;
+  grid-row: 1 / 3;
+  grid-column: 2;
+  min-width: 0;
+}
+
+.xsd-main,
+.xsd-said-by {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.xsd-part {
+  margin-top: 64px;
+  scroll-margin-top: 24px;
+}
+
+.xsd-main > :first-child,
+.xsd-side > :first-child {
+  margin-top: 0;
+}
+
+.xsd-part > h2,
+.xsd-kin h2 {
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1.35;
+}
+
+.xsd-part > h2 {
+  margin-bottom: 14px;
+}
+
+.xsw .xs-root .xsd-part > h2:focus {
+  outline: 0;
+}
+
+.xsd-text {
+  max-width: 42em;
+  color: var(--xs-text-2);
+  font-size: 17px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+
+.xsd-thanks {
+  margin-top: 12px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xsd-text + .xsd-text {
+  margin-top: 8px;
+}
+
+/* -- 页尾：同一类的其他模组，和首页清单一样的行，排成两列 -------------------------------------------- */
+.xsd-kin {
+  margin-top: 88px;
+}
+
+.xsd-kin > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.xsd-kin > header > .xs-btn {
+  margin-right: -12px;
+  font-size: 15px;
+}
+
+.xsd-kin > header .xs-sign {
+  font-size: 12px;
+}
+
+.xsd-kin > ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 calc(var(--gap) - 26px);
+  margin: 0 -16px 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+
+.xsd-kin a:not(.xs-btn) {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 0 16px;
+  height: 76px;
+  padding: 0 16px 0 10px;
+  border-radius: 14px;
+}
+
+/* 每一列从第二行起，行和行之间一条细线。 */
+.xsd-kin li:nth-child(n + 3) > a::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 16px;
+  left: 70px;
+  height: 1px;
+  background: var(--xs-line);
+}
+
+.xsd-kin-face {
+  display: grid;
+  grid-row: 1 / 3;
+  align-self: center;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  background: var(--c);
+  color: var(--f);
+}
+
+.xsd-kin-face > .xs-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.xsd-kin-face > .xs-glyph-char {
+  font-size: 21px;
+}
+
+.xsd-kin :is(strong, .xsd-kin-brief) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsd-kin strong {
+  align-self: end;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.xsd-kin-brief {
+  align-self: start;
+  margin-top: 2px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+@media (hover: hover) {
+  .xsd-kin a:not(.xs-btn):hover {
+    background: var(--xs-surface);
+  }
+
+  .xsd-kin a:not(.xs-btn):hover::before {
+    opacity: 0;
+  }
+
+  .xsd-kin a:hover > .xsd-kin-face {
+    background: var(--xs-pink);
+    color: #fff;
+    box-shadow: 0 4px 0 var(--xsw-piece-side);
+    transform: translateY(-3px);
+  }
+}
+
+.xsd-kin a:not(.xs-btn):focus-visible {
+  background: var(--xs-surface);
+}
+
+.xsd-kin a:active > .xsd-kin-face {
+  box-shadow: none;
+  transform: none;
+}
+
+/* -- 放不下两栏的：资料排到说明后面、留言前面 -------------------------------------------------------- */
+@media (max-width: 1000px) {
+  .xsd-quiet {
+    flex: 1 0 100%;
+    margin-left: -12px;
+  }
+
+  .xsd-body {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 56px;
+  }
+
+  .xsd-side {
+    position: static;
+    grid-row: auto;
+    grid-column: 1;
+    margin-top: 56px;
+  }
+
+  .xsd-main:empty + .xsd-side {
+    margin-top: 0;
+  }
+
+  .xsd-part {
+    margin-top: 56px;
+  }
+}
+
+/* -- 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 ------------------------------------------------ */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsd {
+    --art: 88px;
+    --gap: 16px;
+  }
+
+  .xsd-hero {
+    align-items: start;
+    margin-top: 10px;
+  }
+
+  /* 图要插到名字旁边或者最上面，左边这一栏拆开来，一样一样重新排。 */
+  .xsd-told {
+    display: contents;
+  }
+
+  .xsd-names {
+    grid-row: 2;
+    grid-column: 1;
+    min-width: 0;
+  }
+
+  .xsd-hero > .xsd-art {
+    grid-row: 2;
+    grid-column: 2;
+    margin-top: 8px;
+  }
+
+  .xsd-does,
+  .xsd-facts {
+    grid-column: 1 / 3;
+  }
+
+  /* 按钮在说明前面：第一屏就点得到。 */
+  .xsd-does {
+    display: flex;
+    flex-direction: column;
+    grid-row: 3;
+  }
+
+  .xsd-does > .xsd-acts {
+    order: -1;
+  }
+
+  .xsd-facts {
+    grid-row: 4;
+  }
+
+  .xsd-hero h1 {
+    font-size: clamp(30px, calc((100vw - 2 * var(--xs-page-x) - 104px) / (var(--w) + 0.15)), 46px);
+    line-height: 1.22;
+  }
+
+  .xsd-sub {
+    margin-top: 4px;
+    font-size: 18px;
+  }
+
+  .xsd-by {
+    margin-top: 4px;
+    font-size: 15px;
+  }
+
+  .xsd-brief {
+    margin-top: 16px;
+    font-size: 17px;
+    line-height: 1.7;
+  }
+
+  .xsd-facts {
+    gap: 14px 32px;
+    margin-top: 20px;
+  }
+
+  .xsd-facts dt {
+    font-size: 13px;
+  }
+
+  .xsd-facts dd {
+    font-size: 16px;
+  }
+
+  /* 作者放了封面的，图占满一行：来看皮肤的人，先看到它长什么样。 */
+  .xsd-hero[data-cover] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xsd-hero[data-cover] :is(.xsd-names, .xsd-does, .xsd-facts, .xsd-art) {
+    grid-column: 1;
+  }
+
+  .xsd-hero[data-cover] > .xsd-art {
+    grid-row: 1;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 10;
+    margin: 0 0 14px;
+    border-radius: 28px;
+    box-shadow: none;
+  }
+
+  .xsd-hero[data-cover] > .xsd-art > .xsw-cover {
+    object-position: 50% 18%;
+  }
+
+  .xsd-hero[data-cover] h1 {
+    font-size: clamp(30px, calc((100vw - 2 * var(--xs-page-x)) / (var(--w) + 0.15)), 46px);
+  }
+
+  .xsd-acts {
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .xsd-acts > .xs-btn:not(.xs-btn--quiet) {
+    flex: 1 1 auto;
+    padding: 0 16px;
+  }
+
+  .xsd-body {
+    margin-top: 44px;
+  }
+
+  .xsd-side,
+  .xsd-part {
+    margin-top: 44px;
+  }
+
+  .xsd-part > h2,
+  .xsd-kin h2 {
+    font-size: 24px;
+  }
+
+  .xsd-text {
+    font-size: 16px;
+    line-height: 1.85;
+  }
+
+  .xsd-kin {
+    margin-top: 56px;
+  }
+
+  .xsd-kin > ul {
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0 -8px;
+  }
+
+  .xsd-kin a:not(.xs-btn) {
+    gap: 0 14px;
+    height: 68px;
+    padding: 0 8px;
+  }
+
+  .xsd-kin li:nth-child(n + 2) > a::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 8px;
+    left: 66px;
+    height: 1px;
+    background: var(--xs-line);
+  }
+
+  .xsd-kin strong {
+    font-size: 16px;
+  }
+
+  .xsd-kin-brief {
+    margin-top: 0;
+    font-size: 13px;
+  }
+}
+
+/* 手机横过来：屏幕很矮，图放在右边，左边一眼看得到名字和按钮。 */
+@media (min-width: 520px) and (max-width: 1000px) and (max-height: 499px) {
+  .xsd {
+    --art: min(210px, 30vw);
+    --gap: 24px;
+  }
+
+  .xsd-hero,
+  .xsd-hero[data-cover] {
+    grid-template-columns: minmax(0, 1fr) var(--art);
+  }
+
+  .xsd-told {
+    display: block;
+  }
+
+  .xsd-hero > .xsd-art,
+  .xsd-hero[data-cover] > .xsd-art {
+    grid-row: 1;
+    grid-column: 2;
+    width: var(--art);
+    height: var(--art);
+    aspect-ratio: auto;
+    margin: 6px 0 0;
+    border-radius: 17%;
+    box-shadow: 0 calc(var(--art) * 0.05) 0 var(--side);
+  }
+
+  .xsd-hero h1,
+  .xsd-hero[data-cover] h1 {
+    font-size: clamp(28px, calc((100vw - 2 * var(--xs-page-x) - var(--art) - var(--gap)) / (var(--w) + 0.15)), 44px);
+  }
+}

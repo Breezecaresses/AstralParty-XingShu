@@ -5,7 +5,7 @@
    xs-game       一局一行
    xs-record     右边那一栏
    xs-match      一局的详情
-   xs-data-filters、xs-data-track、xs-data-side 回放也在用 */
+   xs-data-filters 清单上面的筛选 */
 
 /* -- 几页共用 ---------------------------------------------------------------------------- */
 .xs-data-list {
@@ -23,34 +23,6 @@
 
 .xs-data-filters > .xs-muted {
   margin-left: auto;
-}
-
-.xs-data-track {
-  display: block;
-  height: 8px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--xs-tile);
-}
-
-.xs-data-track > span {
-  display: block;
-  height: 100%;
-  background: var(--xs-pink);
-}
-
-.xs-data-side {
-  gap: 32px;
-}
-
-.xs-data-side > section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.xs-data-side .xs-facts {
-  margin-top: 4px;
 }
 
 /* -- 对战记录、玩家资料的主栏：按这一栏自己有多宽来排，不看窗口 --------------------------------- */

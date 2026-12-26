@@ -9,7 +9,6 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { isLauncherPreview, isTauriRuntime } from '../../shared/runtime';
 import { StartupSplash } from '../../xs/launcher/splash/Splash';
 import { REPLAY_STARTUP_EVENT, useLauncherAppearance, useLauncherTheme } from '../../pages/launcher/launcherTheme';
-import { AtelierWorkshopLayout } from '../../pages/workshop-atelier/AtelierWorkshopLayout';
 import { AccountDialogs } from '../../xs/launcher/account/AuthDialog';
 import '../../pages/launcher/launcher-shell.css';
 import '../../pages/launcher/launcher.css';
@@ -369,11 +368,4 @@ export const DesktopLayout: React.FC = () => {
       </ModsProvider>
     </LaunchProvider>
   );
-};
-
-export const Layout: React.FC = () => {
-  if (!isTauriRuntime()) {
-    return <AtelierWorkshopLayout />;
-  }
-  return <DesktopLayout />;
 };

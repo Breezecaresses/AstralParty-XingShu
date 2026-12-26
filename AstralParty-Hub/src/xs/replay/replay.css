@@ -1,0 +1,2681 @@
+/* 回放分析，网页和启动器共用。只用 tokens.css 里的变量；筹码的品质色是数据本身的颜色，照游戏的来。 */
+
+.xs-replay {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px var(--xs-page-r) 40px var(--xs-page-x);
+  user-select: text;
+}
+
+.xs-replay-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 980px;
+}
+
+.xs-replay-headbar,
+.xs-replay-actions,
+.xs-replay-copy,
+.xs-replay-note,
+.xs-replay-pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-replay-headbar {
+  gap: 10px 12px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.xs-replay-headbar .xs-replay-note {
+  flex: 0 1 420px;
+}
+
+.xs-replay-note > .xs-input,
+.xs-replay-copy > .xs-input {
+  flex: 1 1 200px;
+  height: 36px;
+  font-size: 14px;
+}
+
+.xs-replay-actions {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+}
+
+.xs-replay-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--xs-line);
+  border-bottom: 1px solid var(--xs-line);
+  outline: none;
+  scroll-margin-top: 12px;
+}
+
+.xs-replay-view {
+  min-width: 0;
+}
+
+.xs-replay-wide {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.xs-replay-export {
+  max-width: 1180px;
+}
+
+/* 窗口够宽时，转账在左边，每轮走势和经济表在右边 */
+@media (min-width: 1600px) {
+  .xs-replay-economy {
+    display: grid;
+    grid-template: auto 1fr / repeat(2, minmax(0, 1fr));
+    gap: 14px 56px;
+    align-items: start;
+  }
+
+  .xs-replay-economy > :first-child {
+    grid-row: 1 / span 2;
+  }
+
+  .xs-replay-economy > :nth-child(2) > .xs-replay-gap {
+    margin-top: 0;
+  }
+}
+
+/* 总览：左边一栏是成绩表、名场面、走势，右边一栏是要点和任务。两栏放不下时，右边那几段落到下面并排 */
+.xs-replay-overview {
+  gap: 32px 48px;
+}
+
+.xs-replay-overview > .xs-replay-main {
+  flex-basis: 720px;
+  max-width: 1180px;
+}
+
+@media (max-width: 1199px) {
+  .xs-replay-overview > .xs-replay-aside {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 32px 48px;
+    max-width: none;
+  }
+}
+
+.xs-replay-wide > section,
+.xs-replay-view section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.xs-replay-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.xs-replay-section-head > .xs-select {
+  height: 36px;
+}
+
+.xs-replay-h3 {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.xs-replay-who {
+  white-space: nowrap;
+}
+
+.xs-replay-sub {
+  display: block;
+}
+
+.xs-replay-inline-tag {
+  margin-left: 8px;
+  vertical-align: 2px;
+}
+
+/* 没打开任何一局时：填编号、去对战记录挑、选文件，下面是看过的 */
+.xs-replay-open > .xs-replay-main {
+  container-type: inline-size;
+  gap: 32px;
+  max-width: none;
+}
+
+.xs-replay-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 860px;
+}
+
+.xs-replay-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.xs-replay-form > .xs-input {
+  flex: 1 1 320px;
+}
+
+/* 选好了文件，等一句确认 */
+.xs-replay-pending {
+  padding: 12px 12px 12px 18px;
+  border-radius: var(--xs-r-btn-lg);
+  background: var(--xs-tile);
+}
+
+.xs-replay-pending > span {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+/* 能点着跳走的一行。按钮的点击区铺满整行，指着时整行变色，图块变粉 */
+.xs-replay-jump {
+  position: relative;
+}
+
+.xs-replay-jump.xs-row {
+  padding: 14px 0;
+}
+
+.xs-replay-jump-key {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+
+.xs-replay-jump-key > .xs-sign {
+  margin: 0 8px;
+  vertical-align: -2px;
+}
+
+.xs-replay-jump-key::after {
+  content: '';
+  position: absolute;
+  inset: 0 -10px;
+  border-radius: 10px;
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-replay-jump-key:hover:not([aria-disabled='true'])::after {
+  background: var(--xs-hover);
+}
+
+.xs-replay-jump-key:active:not([aria-disabled='true'])::after {
+  background: var(--xs-press);
+}
+
+.xs-replay .xs-replay-jump .xs-replay-jump-key:focus-visible {
+  outline: none;
+}
+
+.xs-replay-jump-key:focus-visible::after {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: -2px;
+}
+
+.xs-replay-jump > .xs-tile {
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xs-replay-jump:has(.xs-replay-jump-key:is(:hover, :focus-visible):not([aria-disabled='true'])) > .xs-tile {
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+}
+
+.xs-replay-jump-go {
+  display: inline-flex;
+  flex: 0 0 92px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  white-space: nowrap;
+  transition: color var(--xs-fast) ease;
+}
+
+.xs-replay-jump:has(.xs-replay-jump-key:is(:hover, :focus-visible)) > .xs-replay-jump-go {
+  color: var(--xs-text);
+}
+
+/* 行里自己能点的东西盖在整行的点击区上面 */
+.xs-replay-jump :is(.xs-btn, .xs-input, .xs-inline-link) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 一个人的名字和数字不拆到两行，折行只折在顿号后面 */
+.xs-replay-keep,
+.xs-replay-jump .xs-row-note b {
+  white-space: nowrap;
+}
+
+.xs-replay-amount {
+  flex: 0 0 auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 看过的对局 */
+.xs-replay-seen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.xs-replay-history {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr));
+  gap: 0 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xs-replay-history > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 14px 0 8px;
+  border-top: 1px solid var(--xs-line);
+}
+
+/* 正在解析一局时，别的点不了 */
+.xs-replay-history > li[data-off] > .xs-tile,
+.xs-replay-history > li[data-off] > .xs-row-main > :not(.xs-replay-note) {
+  opacity: 0.55;
+}
+
+.xs-replay-jump-key[aria-disabled='true']::after {
+  cursor: default;
+}
+
+.xs-replay-roster {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 备注平时就是一行字，指着或正在写时才显出输入框。框往左伸出去，字和标题对齐 */
+.xs-replay-history .xs-replay-note > .xs-input {
+  flex-basis: 100%;
+  margin-left: -11.5px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.xs-replay-history .xs-replay-note > .xs-input:not(:hover, :focus) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.xs-replay-history .xs-replay-note > .xs-input:focus-visible {
+  outline-offset: -1.5px;
+}
+
+.xs-replay-note .xs-inline-link {
+  padding: 0;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.xs-replay-history-keys {
+  display: flex;
+  flex: 0 0 auto;
+  margin-right: -15.5px;
+}
+
+.xs-replay-history-keys > .xs-btn--outline {
+  margin-right: 8px;
+}
+
+.xs-replay-star {
+  width: 44px;
+  padding: 0;
+}
+
+.xs-replay-star > .xs-sign {
+  width: 18px;
+  height: 18px;
+}
+
+.xs-replay-star[aria-pressed='true'] > .xs-sign,
+.xs-replay-headbar [aria-pressed='true'] > .xs-sign {
+  color: var(--xs-pink-text);
+  fill: currentColor;
+}
+
+/* 收藏了也只有星星变粉，和记录清单里一样。实心底是主按钮的样子，这里不用 */
+.xs-replay-headbar .xs-btn--outline[aria-pressed='true'] {
+  border-color: var(--xs-outline-strong);
+  background: transparent;
+  color: var(--xs-text);
+}
+
+.xs-replay-headbar .xs-btn--outline[aria-pressed='true']:hover:not(:disabled) {
+  border-color: var(--xs-outline-strong);
+  background: var(--xs-hover);
+}
+
+.xs-replay-headbar .xs-btn--outline[aria-pressed='true']:active:not(:disabled) {
+  background: var(--xs-press);
+}
+
+/* 四个人的成绩放在一张表里比：一行一个人，数字右对齐，每列最高的用粉色 */
+.xs-replay-compare {
+  width: 100%;
+  min-width: 700px;
+  border-collapse: collapse;
+}
+
+.xs-replay-compare :is(th, td) {
+  padding: 0 0 0 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 1000px) {
+  .xs-replay-compare :is(th, td) {
+    padding-left: 8px;
+  }
+}
+
+.xs-replay-compare th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.xs-replay-compare thead th {
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid var(--xs-outline-strong);
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xs-replay-compare tbody > tr:not(:last-child) > * {
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-replay-compare tbody th {
+  width: 28%;
+  font-weight: 400;
+}
+
+.xs-replay-compare td {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-replay-compare td[data-top] {
+  color: var(--xs-pink-text);
+  font-weight: 800;
+}
+
+.xs-replay-compare td > small {
+  display: block;
+  color: var(--xs-text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.xs-replay-compare tfoot > tr > * {
+  padding-top: 12px;
+  border-top: 1.5px solid var(--xs-outline-strong);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xs-replay-compare-who {
+  display: flex;
+  gap: 14px;
+  padding: 10px 0;
+  white-space: normal;
+}
+
+.xs-replay-compare-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.xs-replay-compare-name b {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.xs-replay-compare-name strong {
+  margin-left: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.xs-replay-compare-name strong[data-top] {
+  color: var(--xs-pink-text);
+}
+
+.xs-replay-compare-name > .xs-replay-chips {
+  margin-top: 6px;
+}
+
+/* 筹码图标：边框是品质色。表里的是 20px 小图，筹码页里的大一些，旁边写着名字 */
+.xs-replay-chips {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.xs-replay-chips[data-named] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 6px 12px;
+}
+
+.xs-replay-chip-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 0 4px 0 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: default;
+}
+
+.xs-replay-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 23px;
+  height: 23px;
+  overflow: hidden;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: 5px;
+  background: var(--xs-tile);
+}
+
+.xs-replay-chips[data-named] .xs-replay-chip {
+  width: 40px;
+  height: 40px;
+  border-width: 2px;
+  border-radius: 8px;
+}
+
+.xs-replay-chip-key:hover > .xs-replay-chip {
+  background: var(--xs-surface);
+}
+
+.xs-replay-chip[data-tone='info'] {
+  border-color: #3b82f6;
+}
+
+.xs-replay-chip[data-tone='accent'] {
+  border-color: #8b5cf6;
+}
+
+.xs-replay-chip[data-tone='gold'] {
+  border-color: #d99a1c;
+}
+
+.xs-replay-chip > .xs-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  font-size: 13px;
+}
+
+/* 粉框是选了的那一枚 */
+.xs-replay-chip-key[data-picked] {
+  font-weight: 700;
+}
+
+.xs-replay-chip-key[data-picked] > .xs-replay-chip {
+  outline: 2.5px solid var(--xs-pink);
+  outline-offset: 2px;
+}
+
+/* 指着一枚筹码时浮出来的说明 */
+.xs-replay-peek-host {
+  position: relative;
+}
+
+.xs-replay-peek {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  padding: 11px 14px 12px;
+  border: 1px solid var(--xs-outline);
+  border-radius: var(--xs-r-btn-lg);
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
+.xs-replay-peek > b {
+  font-size: 14px;
+}
+
+.xs-replay-peek > span {
+  color: var(--xs-text-2);
+}
+
+/* 侧栏里的要点和任务 */
+.xs-replay-missions,
+.xs-replay-points {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xs-replay-points {
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.xs-replay-points > li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 16px;
+  position: relative;
+}
+
+.xs-replay-points > li::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+  background: var(--xs-pink);
+}
+
+.xs-replay-missions {
+  gap: 0;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-replay-missions > li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--xs-line);
+  font-size: 14px;
+}
+
+.xs-replay-missions > li:last-child {
+  border-bottom: 0;
+}
+
+.xs-replay-mission-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.xs-replay-mission-count {
+  flex: 0 0 auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-replay-mission-damage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--xs-text-2);
+}
+
+/* 表格 */
+.xs-replay-table-wrap {
+  overflow-x: auto;
+}
+
+.xs-replay-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.xs-replay-table th,
+.xs-replay-table td {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--xs-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.xs-replay-table th {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.xs-replay-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.xs-replay-table .is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.xs-replay-table th:last-child,
+.xs-replay-table td:last-child {
+  padding-right: 0;
+}
+
+/* 右对齐的数字后面紧跟着左对齐的文字时，隔开一些 */
+.xs-replay-table .is-num + :not(.is-num) {
+  padding-left: 28px;
+}
+
+/* 代付的表：列宽按内容给，数字别离名字太远 */
+.xs-replay-paid th:nth-child(1) {
+  width: 22%;
+}
+
+.xs-replay-paid th:is(:nth-child(2), :nth-child(3)) {
+  width: 10%;
+}
+
+.xs-replay-paid th:nth-child(4) {
+  width: 18%;
+}
+
+.xs-replay-sort {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 字只有一行高，上下多给一点地方点 */
+.xs-replay-sort::after,
+.xs-replay-role > summary::after {
+  content: '';
+  position: absolute;
+  inset: -10px 0;
+}
+
+.xs-replay-sort:hover,
+.xs-replay-sort[data-on='true'] {
+  color: var(--xs-text);
+}
+
+/* 箭头朝下是从大到小；没按这一列排时只淡淡地占着位置 */
+.xs-replay-sort > .xs-sign {
+  width: 12px;
+  height: 12px;
+  opacity: 0.35;
+}
+
+.xs-replay-sort[data-on='true'] > .xs-sign {
+  opacity: 1;
+}
+
+.xs-replay-sort[data-dir='asc'] > .xs-sign {
+  transform: rotate(180deg);
+}
+
+/* 导出的总表：一个人两行，上面一行是数字，下面一行是昵称和筹码 */
+.xs-replay-sheet tbody td {
+  border-bottom: 0;
+}
+
+.xs-replay-sheet tbody + tbody > tr:first-child > td {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-replay-sheet tbody > tr:first-child > td {
+  padding-bottom: 2px;
+}
+
+.xs-replay-sheet tbody > tr:last-child > td {
+  padding-top: 0;
+}
+
+.xs-replay-role > summary {
+  position: relative;
+  min-height: 0;
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+.xs-replay-role > span {
+  display: block;
+  max-width: 320px;
+  margin-top: 4px;
+}
+
+.xs-replay-funding {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px 16px;
+  border-radius: var(--xs-r-btn-lg);
+  background: var(--xs-tile);
+  font-size: 14px;
+}
+
+.xs-replay-funding > span:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.xs-replay-filters {
+  margin-top: 8px;
+}
+
+/* 一步一步看：整块正好占满一屏（高度由 Playback 里按窗口算出来），左边棋盘加进度条，右边是这一步的信息 */
+/* 默认两栏：左边棋盘，右边是这一步和每个人的状态。窗口不够宽时不放步骤列表，
+   地方全留给状态和怪物；这一步是什么，右上角已经写着了。 */
+.xs-replay-playback {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'left now';
+  gap: 28px;
+  height: var(--xs-replay-stage-h, 640px);
+}
+
+.xs-replay-left {
+  grid-area: left;
+}
+
+.xs-replay-now {
+  grid-area: now;
+}
+
+.xs-replay-view .xs-replay-feed-box {
+  display: none;
+  grid-area: feed;
+  scroll-margin-bottom: calc(var(--xs-replay-under, 0px) + 12px);
+}
+
+/* 窗口够宽（比如全屏）时三栏：步骤列表单独占左边一整栏，从上到下都是它 */
+@media (min-width: 1500px) {
+  .xs-replay-playback {
+    grid-template-columns: 280px minmax(0, 1.3fr) minmax(420px, 1fr);
+    grid-template-areas: 'feed left now';
+    gap: 24px;
+  }
+
+  .xs-replay-view .xs-replay-feed-box {
+    display: flex;
+  }
+}
+
+.xs-replay-left {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 现在看的是哪一段 */
+.xs-replay-clip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-tile);
+  font-size: 14px;
+}
+
+.xs-replay-clip--idle {
+  justify-content: flex-start;
+  padding: 0;
+  background: none;
+}
+
+.xs-replay-clip > .xs-row-main {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.xs-replay-clip-range {
+  margin-left: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.xs-replay-clip-detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-replay-controls {
+  gap: 8px;
+}
+
+.xs-replay-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.xs-replay-transport > .xs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-right: 9px;
+  padding-left: 9px;
+}
+
+.xs-replay-transport > .xs-replay-speed {
+  margin-left: auto;
+}
+
+@media (max-width: 1199px) {
+  .xs-replay-transport > .xs-btn {
+    padding-right: 7px;
+    padding-left: 7px;
+  }
+}
+
+.xs-replay-position {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 右边一栏：这一步、每个人的状态、步骤列表。屏幕矮的时候这一栏自己滚，不带着整页滚 */
+.xs-replay-now {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding-right: 4px;
+  overflow-y: auto;
+}
+
+.xs-replay-now > section {
+  flex: none;
+}
+
+.xs-replay-now .xs-h-section {
+  margin: 0;
+}
+
+.xs-replay-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 这一步：左边一个方块图标说是什么事 */
+.xs-replay-view .xs-replay-step-now {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.xs-replay-step-now-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid var(--xs-outline);
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+}
+
+.xs-replay-step-now > .xs-row-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 全队状态：一人一张小卡片 */
+.xs-replay-view .xs-replay-team {
+  gap: 8px;
+}
+
+.xs-replay-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xs-replay-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--xs-line);
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-surface);
+  font-size: 13px;
+}
+
+.xs-replay-card[data-acting='true'] {
+  border-color: var(--xs-pink);
+  background: var(--xs-hover);
+}
+
+.xs-replay-card[data-down='true'] > :not(.xs-replay-card-head) {
+  opacity: 0.55;
+}
+
+.xs-replay-card-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 点得着的地方铺满小卡片的上半截。 */
+.xs-replay-card-head::after {
+  content: '';
+  position: absolute;
+  inset: -8px -10px -4px;
+}
+
+.xs-replay-card-head:hover .xs-replay-card-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 只有一行高。放不下时“行动中”换到第二行，正好看不见，名字先写全；是谁在行动，卡片的底色也看得出 */
+.xs-replay-card-who {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 0 8px;
+  min-width: 0;
+  height: 24px;
+  overflow: hidden;
+  line-height: 24px;
+}
+
+.xs-replay-card-name {
+  flex: 0 1 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-replay-stars {
+  display: inline-flex;
+  flex: none;
+  gap: 1px;
+  color: var(--xs-outline);
+}
+
+.xs-replay-stars > svg[data-on='true'] {
+  color: var(--xs-text);
+  fill: currentColor;
+}
+
+.xs-replay-card-hp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-replay-card-hpnum {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.xs-replay-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 22px;
+}
+
+.xs-replay-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.xs-replay-stat > svg {
+  color: var(--xs-text-3);
+}
+
+.xs-replay-delta {
+  margin-left: 3px;
+  color: var(--xs-pink-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.xs-replay-card-acting {
+  flex: none;
+  margin-left: auto;
+}
+
+/* 手牌和筹码的小图。粉色描边是这一步新拿到的，深色描边是正在看说明的 */
+.xs-replay-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.xs-replay-thumb {
+  display: inline-flex;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  overflow: hidden;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: 5px;
+  background: var(--xs-tile);
+}
+
+button.xs-replay-thumb {
+  cursor: pointer;
+}
+
+button.xs-replay-thumb:hover {
+  border-color: var(--xs-outline-strong);
+}
+
+.xs-replay-thumb > .xs-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  font-size: 13px;
+}
+
+.xs-replay-thumb--chip {
+  border-width: 2px;
+}
+
+.xs-replay-thumb--chip > .xs-art {
+  object-fit: contain;
+}
+
+.xs-replay-thumb--chip[data-tone='info'] {
+  border-color: #3b82f6;
+}
+
+.xs-replay-thumb--chip[data-tone='accent'] {
+  border-color: #8b5cf6;
+}
+
+.xs-replay-thumb--chip[data-tone='gold'] {
+  border-color: #d99a1c;
+}
+
+/* 键盘走到这一张时，外面的一圈让给焦点。 */
+.xs-replay-thumb[data-new='true']:not(:focus-visible) {
+  outline: 2px solid var(--xs-pink);
+  outline-offset: 1px;
+}
+
+.xs-replay-thumb[aria-pressed='true']:not(:focus-visible) {
+  outline: 2px solid var(--xs-text);
+  outline-offset: 1px;
+}
+
+/* 焦点也是粉色，几张新的挨着时分不出来，所以里面的边也换成粉色，看着是两圈。 */
+.xs-replay-thumb[data-new='true']:focus-visible {
+  border: 2px solid var(--xs-pink-text);
+}
+
+/* 点了一张牌或一枚筹码以后，说明显示在这一条里 */
+.xs-replay-told {
+  scroll-margin-bottom: calc(var(--xs-replay-under, 0px) + 12px);
+}
+
+.xs-replay-inspect {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-tile);
+  font-size: 13px;
+}
+
+.xs-replay-inspect > .xs-row-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.xs-replay-inspect-who {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.xs-replay-foes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xs-replay-foe {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 5px 6px;
+  border: 1px solid var(--xs-line);
+  border-radius: var(--xs-r-cell);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.xs-replay-foe:hover {
+  background: var(--xs-hover);
+}
+
+.xs-replay-foe-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 96px;
+}
+
+.xs-replay-foe-main > .xs-replay-bar {
+  height: 4px;
+}
+
+.xs-replay-foe-hp {
+  margin-left: 8px;
+  color: var(--xs-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-replay-foe .xs-replay-inline-tag {
+  margin: 0 6px 0 0;
+}
+
+.xs-replay-view .xs-replay-feed-box {
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.xs-replay-feed-box .xs-h-section {
+  margin: 0;
+}
+
+.xs-replay-feed-box .xs-replay-section-head {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.xs-replay-step-about {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.xs-replay-feed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--xs-line);
+}
+
+/* 步骤列表的一行：是什么事、谁做的、标题、第几步 */
+.xs-replay-step {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 5px 8px 5px 5px;
+  border: 0;
+  border-bottom: 1px solid var(--xs-line);
+  border-left: 3px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.xs-replay-step:hover {
+  background: var(--xs-hover);
+}
+
+.xs-replay-step[aria-current='step'] {
+  border-left-color: var(--xs-pink);
+  background: var(--xs-hover);
+  font-weight: 600;
+}
+
+.xs-replay-step-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: 5px;
+  color: var(--xs-text-2);
+}
+
+.xs-replay-step-title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-replay-step .xs-replay-inline-tag {
+  margin: 0;
+}
+
+.xs-replay-step-no {
+  flex: none;
+  color: var(--xs-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 窗口很窄，或者不宽又矮的时候，改成上下排，不再硬塞进一屏：左右排的话棋盘只剩一条 */
+@media (max-width: 900px), (max-width: 1199px) and (max-height: 679px) {
+  .xs-replay-playback {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas:
+      'left'
+      'now';
+    height: auto;
+  }
+
+  .xs-replay-now {
+    overflow: visible;
+  }
+
+  .xs-replay-feed {
+    max-height: 360px;
+  }
+}
+
+/* 筹码选择：一轮一段，同一轮的几个人并排 */
+.xs-replay-view .xs-replay-round {
+  gap: 8px;
+  padding-bottom: 20px;
+}
+
+.xs-replay-picks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xs-replay-picks > li {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 0 18px;
+  border-top: 1px solid var(--xs-line);
+}
+
+@media (max-width: 1160px) {
+  .xs-replay-picks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.xs-replay-pick-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0 8px;
+}
+
+.xs-replay-pool {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.xs-replay-sheet-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px 40px;
+}
+
+/* 总览的两栏，放不下时右边那一栏落到下面 */
+.xs-replay-cols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 32px 48px;
+}
+
+.xs-replay-main {
+  display: flex;
+  flex: 999 1 520px;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+}
+
+.xs-replay-aside {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 32px;
+  min-width: 0;
+  max-width: 400px;
+}
+
+.xs-replay-gap {
+  margin-bottom: 8px;
+}
+
+.xs-replay-row,
+.xs-replay-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-replay-filterbar {
+  gap: 12px 16px;
+}
+
+.xs-replay-filterbar > .xs-muted:last-child {
+  margin-left: auto;
+}
+
+.xs-replay-empty {
+  padding: 16px 0;
+  border-top: 1px solid var(--xs-line);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+/* 出现时会自己露出来，别贴着顶栏和手机底部的导航 */
+.xs-replay-note-box,
+.xs-replay-pending {
+  scroll-margin: 80px 0;
+}
+
+.xs-replay-note-box {
+  padding: 12px 16px;
+  border-radius: var(--xs-r-btn-lg);
+  font-size: 14px;
+}
+
+.xs-replay-heard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.xs-replay-heard > .xs-link {
+  flex: none;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.xs-replay-bar {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--xs-tile);
+}
+
+.xs-replay-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--xs-pink);
+}
+
+.xs-replay-card[data-down='true'] .xs-replay-bar > span {
+  background: var(--xs-text-3);
+}
+
+.xs-replay-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.xs-replay-art[data-missing] {
+  display: grid;
+  place-items: center;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* 打开页的两个入口：去对战记录里挑、选文件 */
+.xs-replay-open {
+  gap: 32px;
+}
+
+.xs-replay-ways {
+  margin: 8px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--xs-line);
+  list-style: none;
+}
+
+.xs-replay-ways > li {
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-replay-way {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--xs-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.xs-replay-way::before {
+  content: '';
+  position: absolute;
+  inset: 4px -10px;
+  border-radius: 16px;
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-replay-way:hover::before {
+  background: var(--xs-hover);
+}
+
+.xs-replay-way:active::before,
+.xs-replay-ways > li[data-dragging] > .xs-replay-way::before {
+  background: var(--xs-press);
+}
+
+.xs-replay-way[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+.xs-replay-way > * {
+  position: relative;
+}
+
+.xs-replay-way-art {
+  display: grid;
+  flex: 0 0 44px;
+  place-items: center;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--xs-tile);
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xs-replay-way-art > .xs-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.xs-replay-way:is(:hover, :focus-visible) > .xs-replay-way-art,
+.xs-replay-ways > li[data-dragging] .xs-replay-way-art {
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+}
+
+.xs-replay-way-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.xs-replay-way-text > b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.xs-replay-way-text > small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* 人和怪都用像素小人认，不用颜色。--room 是最多画多大 */
+.xs-replay-face {
+  --room: 32px;
+
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 24px;
+  vertical-align: middle;
+}
+
+.xs-replay-face > b {
+  padding: 2px 3px;
+  border-radius: 5px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.xs-replay-face > i,
+.xs-replay-stand > i {
+  position: absolute;
+  right: -5px;
+  bottom: -3px;
+  min-width: 13px;
+  border-radius: 4px;
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+  font-family: var(--xs-font-sans);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+
+.xs-replay-stand {
+  --room: 36px;
+
+  position: relative;
+  display: grid;
+  flex: 0 0 44px;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+
+.xs-replay-stand[data-sign] {
+  font-family: var(--xs-font-sans);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.xs-replay-card-head > .xs-replay-stand {
+  --room: 32px;
+
+  flex-basis: 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+.xs-replay-card-head > .xs-replay-stand[data-sign] {
+  font-size: 11px;
+}
+
+.xs-replay-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 小人后面直接跟着字的地方，中间空开一点 */
+.xs-row-title > .xs-replay-face,
+.xs-row-title > button > .xs-replay-face,
+.xs-replay-mission-damage .xs-replay-face {
+  margin-right: 6px;
+}
+
+.xs-replay-step-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.xs-replay-step-where > .xs-replay-inline-tag {
+  margin: 0;
+}
+
+.xs-replay-step-now .xs-h-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xs-replay-step-who > .xs-replay-face {
+  --room: 26px;
+}
+
+.xs-replay-step-who {
+  display: grid;
+  flex: 0 0 24px;
+  place-items: center;
+}
+
+/* 一行一个人、一列一轮的表：走势和每轮净经济 */
+.xs-replay-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.xs-replay-grid-wrap {
+  overflow-x: auto;
+}
+
+.xs-replay-grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 3px;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-replay-grid th {
+  padding: 0;
+  color: var(--xs-text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.xs-replay-grid thead th[data-on] {
+  color: var(--xs-text);
+  font-weight: 700;
+}
+
+.xs-replay-grid th:first-child {
+  width: 148px;
+  text-align: left;
+}
+
+.xs-replay-grid tbody th > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--xs-text);
+  font-size: 14px;
+}
+
+.xs-replay-grid tbody th b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-replay-grid .xs-replay-stand {
+  --room: 32px;
+
+  flex-basis: 38px;
+  width: 38px;
+  height: 38px;
+}
+
+.xs-replay-grid .xs-replay-grid-sum {
+  width: 64px;
+  text-align: right;
+}
+
+.xs-replay-grid td.xs-replay-grid-sum {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.xs-replay-grid td {
+  padding: 0;
+}
+
+.xs-replay-grid td > button {
+  display: block;
+  width: 100%;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--xs-cell-blank);
+  color: var(--xs-text-3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: default;
+}
+
+/* 有逐步记录的，点一格就去看那一轮 */
+.xs-replay-grid[data-go] td > button {
+  cursor: pointer;
+}
+
+.xs-replay-grid[data-go] td > button:hover {
+  outline: 2px solid var(--xs-text);
+  outline-offset: 0;
+}
+
+.xs-replay-grid [data-level='1'] { background: #d9d0ea; color: #221e2e; }
+.xs-replay-grid [data-level='2'] { background: #ab9ccd; color: #221e2e; }
+.xs-replay-grid [data-level='3'] { background: #64568c; color: #fff; }
+.xs-replay-grid [data-level='4'] { background: #2c2440; color: #fff; }
+
+.xs-root[data-xs-scheme='dark'] .xs-replay-grid [data-level='0'] { background: var(--xs-cell-off); }
+.xs-root[data-xs-scheme='dark'] .xs-replay-grid [data-level='1'] { background: #3a3352; color: #f4f1f9; }
+.xs-root[data-xs-scheme='dark'] .xs-replay-grid [data-level='2'] { background: #5f5289; color: #fff; }
+.xs-root[data-xs-scheme='dark'] .xs-replay-grid [data-level='3'] { background: #a294cb; color: #14111c; }
+.xs-root[data-xs-scheme='dark'] .xs-replay-grid [data-level='4'] { background: #ece6fa; color: #14111c; }
+
+/* 没有记录的不填色，亏的只描边 */
+.xs-replay-grid td > [data-level='none'] {
+  background: none;
+}
+
+.xs-replay-grid td > [data-minus],
+.xs-root[data-xs-scheme='dark'] .xs-replay-grid td > [data-minus] {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--xs-outline);
+  color: var(--xs-text-2);
+}
+
+.xs-replay-grid td > [data-minus]:is([data-level='3'], [data-level='4']),
+.xs-root[data-xs-scheme='dark'] .xs-replay-grid td > [data-minus]:is([data-level='3'], [data-level='4']) {
+  box-shadow: inset 0 0 0 2.5px var(--xs-text);
+  color: var(--xs-text);
+}
+
+/* 轮次太多，一格写不下数字：只留深浅，数字写在下面那一行 */
+.xs-replay-grid[data-many] {
+  border-spacing: 2px;
+}
+
+.xs-replay-grid[data-many] td > button {
+  border-radius: 6px;
+  font-size: 0;
+}
+
+.xs-replay-grid-tell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  min-height: 22px;
+  margin: 0;
+}
+
+/* 棋盘 */
+.xs-replay-view .xs-replay-board {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.xs-replay-slab {
+  --rp-road: #3a3350;
+  --rp-tile: #443b5e;
+  --rp-lip: #151120;
+
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-bottom: 8px;
+  border-radius: var(--xs-r-card);
+  background: #221e2e;
+  box-shadow: 0 8px 0 #0d0b13;
+}
+
+.xs-root[data-xs-scheme='dark'] .xs-replay-slab {
+  background: #1f1b2b;
+}
+
+.xs-replay-slab > svg {
+  position: absolute;
+  inset: 8px 10px;
+  display: block;
+  width: calc(100% - 20px);
+  height: calc(100% - 16px);
+  border-radius: 14px;
+  font-family: var(--xs-font-sans);
+  user-select: none;
+}
+
+/* 最靠边的小人和血量会伸出去一点，不裁掉 */
+.xs-replay-slab:not([data-zoomed]) > svg {
+  overflow: visible;
+}
+
+/* 底下留一行写说明 */
+.xs-replay-slab[data-rough] > svg {
+  height: calc(100% - 42px);
+}
+
+.xs-replay-slab[data-zoomed] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.xs-replay-slab[data-dragging],
+.xs-replay-slab[data-dragging] .xs-replay-t {
+  cursor: grabbing;
+}
+
+.xs-replay-road {
+  fill: none;
+  stroke: var(--rp-road);
+  stroke-linecap: round;
+  stroke-width: 30;
+}
+
+.xs-replay-t,
+.xs-replay-folk > g {
+  cursor: pointer;
+}
+
+.xs-replay-t-face {
+  fill: var(--rp-tile);
+  transition: fill var(--xs-fast) ease;
+}
+
+.xs-replay-t-lip {
+  fill: var(--rp-lip);
+}
+
+.xs-replay-t:hover .xs-replay-t-face {
+  fill: #6b5d92;
+}
+
+.xs-replay-t > text {
+  fill: #fff;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.xs-replay-t[data-is='beast'] .xs-replay-t-face { fill: #5b4f80; }
+.xs-replay-t[data-is='stood'] .xs-replay-t-face { fill: #f7f5fa; }
+.xs-replay-t[data-is='stood'] .xs-replay-t-lip { fill: #a89fbe; }
+.xs-replay-t[data-is='stood'] > text { fill: #221e2e; }
+.xs-replay-t[data-is='passed'] .xs-replay-t-face { fill: #7d1d49; }
+.xs-replay-t[data-is='passed'] .xs-replay-t-lip { fill: #450c26; }
+.xs-replay-t[data-is='now'] .xs-replay-t-face { fill: #d81f68; }
+.xs-replay-t[data-is='now'] .xs-replay-t-lip { fill: #8a0f3f; }
+
+.xs-replay-t[data-pin] .xs-replay-t-face {
+  stroke: #ffc83d;
+  stroke-width: 7;
+}
+
+.xs-replay-leap {
+  fill: none;
+  stroke: #ff6ba0;
+  stroke-dasharray: 2 16;
+  stroke-linecap: round;
+  stroke-width: 7;
+}
+
+.xs-replay-folk image {
+  image-rendering: pixelated;
+}
+
+.xs-replay-folk > [data-back],
+.xs-replay-folk > [data-out] {
+  opacity: 0.62;
+}
+
+.xs-replay-block > rect {
+  fill: #ece7f5;
+}
+
+.xs-replay-block > text {
+  fill: #221e2e;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.xs-replay-over,
+.xs-replay-plate {
+  pointer-events: none;
+}
+
+.xs-replay-plate > rect {
+  fill: #14111c;
+}
+
+.xs-replay-plate > text {
+  fill: #fff;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.xs-replay-plate:is([data-is='boss'], [data-is='hurt']) > rect { fill: #ffc83d; }
+.xs-replay-plate:is([data-is='heal'], [data-is='mark']) > rect { fill: #fff; }
+.xs-replay-plate:is([data-is='boss'], [data-is='hurt'], [data-is='heal'], [data-is='mark']) > text { fill: #221e2e; }
+
+.xs-replay-tools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 6px;
+}
+
+.xs-replay-tools > button {
+  position: relative;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: #3a3350;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  user-select: none;
+  cursor: pointer;
+}
+
+.xs-replay-tools > button::after {
+  content: '';
+  position: absolute;
+  inset: -6px -3px;
+}
+
+.xs-replay-tools > button:hover {
+  background: #5b4f80;
+}
+
+.xs-replay-tools > button[aria-pressed='true'] {
+  background: #f7f5fa;
+  color: #221e2e;
+  font-weight: 700;
+}
+
+.xs-replay .xs-replay-slab .xs-replay-tools > button:focus-visible {
+  outline-color: var(--xs-pink-on-raised);
+}
+
+.xs-replay-rough {
+  position: absolute;
+  bottom: 10px;
+  left: 16px;
+  color: #cfc8e0;
+  font-size: 12px;
+}
+
+/* 这一格是什么，站着谁。固定占一行，换格子时下面的按钮不动 */
+.xs-replay-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 24px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.xs-replay-line > span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-replay-line > span > * + * {
+  margin-left: 12px;
+}
+
+.xs-replay-line > .xs-link {
+  flex: none;
+}
+
+/* 进度：上面一轮一格，下面是这一轮的每一步 */
+.xs-replay-track {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.xs-replay-rounds,
+.xs-replay-ticks {
+  position: relative;
+  border-radius: 8px;
+  touch-action: pan-y;
+  user-select: none;
+  cursor: pointer;
+}
+
+.xs-replay-rounds {
+  display: flex;
+  gap: 3px;
+  height: 32px;
+}
+
+/* 点得着的地方往上多出一截，一共 44px 高，不容易点到下面那一行 */
+.xs-replay-rounds::before {
+  content: '';
+  position: absolute;
+  inset: -10px 0 -2px;
+}
+
+.xs-replay-rounds:focus-visible,
+.xs-replay-ticks:focus-visible {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: 2px;
+}
+
+.xs-replay-rounds > span {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  min-width: 0;
+  border-radius: 8px;
+  background: var(--xs-cell-off);
+  color: var(--xs-text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-replay-rounds > span:hover {
+  background: var(--xs-cell-off-hover);
+}
+
+.xs-replay-rounds[data-many] {
+  gap: 2px;
+}
+
+.xs-replay-rounds[data-many] > span {
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.xs-replay-rounds > span[data-on] {
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+  font-weight: 700;
+}
+
+/* 正在看的那一段占了哪几轮 */
+.xs-replay-rounds > span[data-in] {
+  background-image: linear-gradient(var(--xs-yellow), var(--xs-yellow));
+  background-position: bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 4px;
+}
+
+.xs-replay-rounds > span[data-marked]::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: #ffc83d;
+  box-shadow: 0 0 0 1px #221e2e;
+}
+
+.xs-replay-ticks {
+  height: 46px;
+}
+
+.xs-replay-turn {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+}
+
+.xs-replay-turn > .xs-replay-face {
+  --room: 28px;
+}
+
+.xs-replay-tick-row {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  gap: 2px;
+  align-items: flex-end;
+  height: 16px;
+}
+
+.xs-replay-tick-row > i {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--xs-cell-off-hover);
+}
+
+.xs-replay-tick-row > i[data-is='done'] {
+  background: var(--xs-outline);
+}
+
+.xs-replay-tick-row > i[data-in] {
+  box-shadow: 0 4px 0 -1px var(--xs-yellow);
+}
+
+.xs-replay-tick-row > i[data-key] {
+  height: 15px;
+}
+
+.xs-replay-tick-row > i[data-is='on'] {
+  height: 16px;
+  background: var(--xs-pink);
+}
+
+.xs-replay-line > .xs-replay-position {
+  flex: none;
+}
+
+.xs-replay-clip > .xs-replay-listing {
+  flex: none;
+  margin-left: auto;
+}
+
+/* 窗口不够宽时，步骤清单收在按钮后面，点开后占右边那一栏 */
+@media (max-width: 1499px) {
+  .xs-replay-view.xs-replay-playback[data-listing] .xs-replay-feed-box {
+    display: flex;
+    grid-area: now;
+  }
+
+  .xs-replay-playback[data-listing] > .xs-replay-now {
+    display: none;
+  }
+}
+
+@media (min-width: 1500px) {
+  .xs-replay-clip .xs-replay-listing,
+  .xs-replay-clip.xs-replay-listing {
+    display: none;
+  }
+}
+
+/* 上下排以后，左边这一栏自己还是正好一屏，棋盘占剩下的地方；窗口再矮也不低于 200px（手机 262px） */
+@media (max-width: 900px), (max-width: 1199px) and (max-height: 679px) {
+  .xs-replay-left {
+    min-height: var(--xs-replay-stage-h, 640px);
+  }
+
+  .xs-replay-view .xs-replay-board {
+    flex: 1 0 auto;
+  }
+
+  .xs-replay-slab {
+    flex: 1 0 200px;
+  }
+
+  /* 不用挤在一屏里了，说明写全 */
+  .xs-replay-step-about {
+    display: block;
+  }
+}
+
+/* 手机：成绩表改成一人一块，别的表横着滑 */
+@media (max-width: 700px) {
+  .xs-replay-compare,
+  .xs-replay-compare :is(tbody, tfoot, tr, th) {
+    display: block;
+    width: auto;
+    min-width: 0;
+  }
+
+  .xs-replay-compare thead {
+    display: none;
+  }
+
+  .xs-replay-compare tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 12px;
+    padding-bottom: 12px;
+  }
+
+  /* 数字之间有空，线画在单元格上会断开，改画在整行上 */
+  .xs-replay-compare tbody > tr:not(:last-child) > * {
+    border-bottom: 0;
+  }
+
+  .xs-replay-compare tbody > tr:not(:last-child) {
+    border-bottom: 1px solid var(--xs-line);
+  }
+
+  .xs-replay-compare tfoot > tr > * {
+    border-top: 0;
+  }
+
+  .xs-replay-compare tfoot > tr {
+    border-top: 1.5px solid var(--xs-outline-strong);
+  }
+
+  .xs-replay-compare tr > th {
+    grid-column: 1 / -1;
+    width: auto;
+  }
+
+  .xs-replay-compare tr > td {
+    padding: 4px 0;
+    text-align: left;
+  }
+
+  .xs-replay-compare td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--xs-text-3);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .xs-replay-aside {
+    max-width: none;
+  }
+
+  /* 五个页签排成一行 */
+  .xs-replay-tabs > .xs-seg {
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+
+  .xs-replay-tabs > .xs-seg > button {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 6px;
+  }
+
+  .xs-replay-tabs > .xs-seg > button > .xs-dot {
+    display: none;
+  }
+
+  /* 跳着看的一行：右边只留箭头，数字和复制放到文字下面 */
+  .xs-replay-jump.xs-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 14px;
+    align-items: center;
+  }
+
+  .xs-replay-jump.xs-row > .xs-tile {
+    grid-row: 1 / span 2;
+    align-self: start;
+  }
+
+  .xs-replay-jump.xs-row > .xs-replay-jump-go {
+    grid-area: 1 / 3 / span 2;
+    font-size: 0;
+  }
+
+  .xs-replay-jump.xs-row > .xs-replay-jump-go > .xs-sign {
+    width: 14px;
+    height: 14px;
+  }
+
+  .xs-replay-jump.xs-row > :not(.xs-tile, .xs-row-main, .xs-replay-jump-go) {
+    grid-area: 2 / 2;
+    justify-self: start;
+  }
+
+  .xs-replay-jump.xs-row > :has(> .xs-btn--quiet) {
+    margin-left: -15px;
+  }
+
+  /* 逐步回看：棋盘、进度和按钮在一屏里放得下。按钮只留图形，名字读屏照样念 */
+  .xs-replay-clip--idle > .xs-muted {
+    display: none;
+  }
+
+  /* 正在看一段：字占满一行，按钮另起一行 */
+  .xs-replay-clip > .xs-row-main {
+    flex: 1 1 calc(100% - 24px);
+  }
+
+  .xs-replay-clip-range {
+    display: inline-block;
+    margin-left: 0;
+  }
+
+  .xs-replay-clip-detail {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .xs-replay-clip > .xs-replay-actions {
+    margin-left: 20px;
+  }
+
+  .xs-replay-clip--idle > .xs-select {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .xs-replay-transport {
+    flex-wrap: nowrap;
+  }
+
+  .xs-replay-transport > .xs-btn {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    height: 40px;
+    padding: 0;
+  }
+
+  .xs-replay-transport > .xs-btn:not(.xs-replay-speed) {
+    font-size: 0;
+  }
+
+  .xs-replay-transport > .xs-btn > svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .xs-replay-card-acting {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  /* 说明在左边写两行，步数和“取消固定”在右边。一直留着两行高，换格子时棋盘不会跟着缩放 */
+  .xs-replay-line {
+    display: grid;
+    grid-template-rows: 20px 20px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+    align-items: start;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .xs-replay-line > .xs-replay-position {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+
+  .xs-replay-line > .xs-link {
+    grid-area: 2 / 2;
+    justify-self: end;
+    margin: -6px 0;
+    line-height: 20px;
+  }
+
+  .xs-replay-line > span:first-child {
+    display: -webkit-box;
+    grid-row: 1 / span 2;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .xs-replay-line > span:first-child > * + * {
+    margin-left: 0;
+  }
+
+  .xs-replay-line > span:first-child > :not(:last-child) {
+    margin-right: 12px;
+  }
+
+  .xs-replay-step {
+    min-height: 44px;
+  }
+
+  .xs-replay-slab {
+    flex-basis: 262px;
+  }
+
+  .xs-replay-rounds > span {
+    border-radius: 6px;
+    font-size: 12px;
+  }
+
+  /* 轮次很多时数字会挤在一起：只写每第五轮和正在看的这一轮 */
+  .xs-replay-rounds[data-many] > span:not([data-five], [data-on]) {
+    font-size: 0;
+  }
+
+  .xs-replay-table-wrap {
+    overflow-x: auto;
+  }
+}
+
+/* 手指点的屏幕上没有“指着”：格子要够大、数字一直写着，名字那一列横着滑时留在原地 */
+@media (max-width: 700px), (hover: none) {
+  .xs-replay-roster {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .xs-replay-grid {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .xs-replay-grid th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: 104px;
+    background: var(--xs-bg);
+  }
+
+  .xs-replay-grid thead th:not(:first-child) {
+    width: 44px;
+  }
+
+  .xs-replay-grid thead th.xs-replay-grid-sum {
+    width: 64px;
+  }
+
+  .xs-replay-grid[data-many] td > button {
+    font-size: 13px;
+  }
+}
+
+@media (hover: none) {
+  .xs-replay-droppable {
+    display: none;
+  }
+}
+
+/* 早几年的浏览器不认识 :focus-visible，上面带着它的那几条整条不算 */
+@supports not selector(:focus-visible) {
+  .xs-replay-thumb[data-new='true'] {
+    outline: 2px solid var(--xs-pink);
+    outline-offset: 1px;
+  }
+
+  .xs-replay-thumb[aria-pressed='true'] {
+    outline: 2px solid var(--xs-text);
+    outline-offset: 1px;
+  }
+}
+
+/* 系统的高对比度会把底色统一换掉：靠底色说话的这几处自己写颜色 */
+@media (forced-colors: active) {
+  .xs-replay-grid td > button,
+  .xs-replay-bar,
+  .xs-replay-bar > span,
+  .xs-replay-tick-row > i,
+  .xs-replay-rounds > span[data-on] {
+    forced-color-adjust: none;
+  }
+
+  .xs-replay-bar {
+    background: Canvas;
+    outline: 1px solid CanvasText;
+  }
+
+  .xs-replay-bar > span,
+  .xs-replay-tick-row > i[data-is='done'] {
+    background: CanvasText;
+  }
+
+  .xs-replay-tick-row > i {
+    background: GrayText;
+  }
+
+  .xs-replay-tick-row > i[data-is='on'],
+  .xs-replay-rounds > span[data-on] {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .xs-replay-step:not([aria-current]) {
+    border-left-color: Canvas;
+  }
+}
+
+/* 打印或另存为 PDF：只留整局总表，长了就接着印下一页。页面上没有总表时什么都不管，别的页面要打印不受影响。 */
+@media print {
+  body:has(.xs-replay-print) :not(:has(.xs-replay-print), .xs-replay-print, .xs-replay-print *) {
+    display: none !important;
+  }
+
+  .xs-replay-noprint {
+    display: none !important;
+  }
+
+  /* 纸上不印页面的底色，也不印表头上排序用的箭头。 */
+  :is(html, body):has(.xs-replay-print) {
+    background: none !important;
+  }
+
+  .xs-replay-print .xs-replay-sort > .xs-sign {
+    display: none;
+  }
+
+  /* 外壳只有一屏高、里面自己滚动，照原样只印得出一屏。 */
+  body :has(.xs-replay-print) {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: none !important;
+  }
+
+  /* 纸是白的，夜间配色也按白底黑字印。 */
+  .xs-replay-print {
+    --xs-text: #000;
+    --xs-text-2: #222;
+    --xs-text-3: #444;
+    --xs-line: #ccc;
+    color: #000;
+  }
+}

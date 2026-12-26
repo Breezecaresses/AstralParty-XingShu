@@ -1,0 +1,1737 @@
+/* ==========================================================================
+   网页的外壳和各页共用的部件。类名一律 .xsw- 开头。
+   颜色只用 tokens.css 里的变量，和这里另外加的：粉色块的厚度、四类模组的颜色。
+   ========================================================================== */
+
+.xs-root,
+.xs-portal {
+  /* 粉色块的厚度 */
+  --xsw-piece-side: #a01249;
+}
+
+.xs-root[data-xs-scheme='dark'],
+.xs-portal[data-xs-scheme='dark'] {
+  --xsw-piece-side: #8a0f3f;
+}
+
+/* -- 四类模组各一种颜色：底色 --c，图和字 --f。棋盘的格子、清单、介绍页都用它 ----------------------- */
+[data-type='tool'] {
+  --c: #e2daf2;
+  --f: #37304e;
+}
+
+[data-type='skin'] {
+  --c: #ffe7a3;
+  --f: #5c3f00;
+}
+
+[data-type='card'] {
+  --c: #f9d3e2;
+  --f: #8e1245;
+}
+
+[data-type='voice'] {
+  --c: #c9bce8;
+  --f: #2b2340;
+}
+
+[data-xs-scheme='dark'] [data-type='tool'] {
+  --c: #2b253d;
+  --f: #d9d2ec;
+}
+
+[data-xs-scheme='dark'] [data-type='skin'] {
+  --c: #66420f;
+  --f: #ffdf85;
+}
+
+[data-xs-scheme='dark'] [data-type='card'] {
+  --c: #5a1f3b;
+  --f: #ffb0cd;
+}
+
+[data-xs-scheme='dark'] [data-type='voice'] {
+  --c: #55488a;
+  --f: #f0ebff;
+}
+
+/* -- 整个网页 ----------------------------------------------------------------- */
+/* 底色写在最外面，拉过头时露出来的也是它。这两个值就是 --xs-bg：变量只在 .xs-root 里面有。 */
+html.xsw-html {
+  --xsw-paper: #f7f5fa;
+  /* 横向多出来的在这里裁掉。写在 body 上的话，弹窗一开它就成了另一个会滚动的框，粘在屏幕上的几列会跳走。 */
+  overflow-x: hidden;
+  background: var(--xsw-paper);
+  scrollbar-gutter: stable;
+  /* iPhone 横过来时会自己把字放大，排好的行就乱了 */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html.xsw-html[data-xs-scheme='dark'] {
+  --xsw-paper: #14111c;
+  color-scheme: dark;
+}
+
+html.xsw-html body {
+  min-width: 0;
+  overflow-x: visible;
+  background: none;
+  user-select: auto;
+}
+
+/* 弹窗开着时，后面的页面不跟着滚。滚动条那一条也一起变暗，不留一道亮边。 */
+html.xsw-html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+/* 旧一点的浏览器不认识 color-mix：和 var() 写在一起时，整个底色都会没掉。 */
+@supports (color: color-mix(in srgb, red, blue)) {
+  html.xsw-html:has(dialog[open]) {
+    background: color-mix(in srgb, var(--xsw-paper), #14111c);
+  }
+}
+
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :is(.xsw, .xsw-dialog, .xsw-notice) :is(.xs-btn--primary, .xs-btn--outline[aria-pressed='true']):hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--xs-primary-bg);
+  }
+
+  .xsw .xs-switch[aria-checked='true']:hover:not(:disabled, [aria-disabled='true']) .xs-switch-track {
+    background: var(--xs-switch-on);
+  }
+
+  html .xs-root ::selection,
+  html .xs-portal ::selection {
+    background: rgb(255 200 61 / 0.38);
+  }
+}
+
+/* 又旧一点的：很长的网址、编号要能从中间断开，不然会撑出去。 */
+@supports not (overflow-wrap: anywhere) {
+  :is(.xsl-found > h2, .xsd-hero h1, .xsd-sub, .xsd-text, .xsd-prose, .xsd-part dd, .xsd-pack-more code, .xsd-talk-text, .xsm-head > h1, .xsm-url, .xsf-drop > strong, .xsf-row-head > span, .xsa-head > h1, .xsa-folder > p, .xsl-side > h3, .xsl-side > p, .xsa-scan h3, .xsr-card h3, .xsd-save .xs-menu-item, .xsw-account-menu .xs-menu-item, .xsu-head h1, .xsu-bio, .xsme-packs strong, .xsbt-title > button, .xsbt-asked, .xsbt-answer, .xsp-strip strong, .xsp-strip p, .xsp-url, .xsp-name, .xsp-by, .xsp-cover strong, .xsp-what > strong, .xsp-what > small, .xsw-dialog-head > h2, .xsg-me strong, .xsg-cell, .xsg-posts h3, .xsg-facts, .xsg-prose, .xsg-files code, .xsg-player-head h3, .xsg-new) {
+    overflow-wrap: break-word;
+  }
+
+  /* 这一种断法不会让它变窄：菜单里的名字、文件名要先允许它窄，才断得开。 */
+  :is(.xsd-save, .xsw-account-menu) .xs-menu-item > span,
+  .xsd-pack-more > ul > li > code,
+  .xsg-facts > span,
+  .xsg-files code,
+  .xsbt-line > * {
+    min-width: 0;
+  }
+
+  .xsbt-title > button {
+    max-width: 100%;
+  }
+}
+
+.xsw {
+  --xs-page-x: 56px;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--xsw-paper);
+}
+
+.xsw .xs-root {
+  --xs-page-x: 56px;
+}
+
+@media (max-width: 1000px) {
+  .xsw,
+  .xsw .xs-root {
+    --xs-page-x: 24px;
+  }
+}
+
+.xsw-main {
+  flex: 1 0 auto;
+  width: 100%;
+  outline: 0;
+}
+
+.xsw .xs-root :is(a, button, input, select, textarea, summary):focus-visible,
+.xsw-dialog :is(a, button, input, select, textarea, summary):focus-visible,
+.xsw-notice :is(a, button):focus-visible {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: 2px;
+}
+
+/* -- 系统自带的下拉框 -------------------------------------------------------------- */
+.xsw-pick {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  width: -moz-fit-content;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.xsw-pick > select {
+  max-width: 100%;
+  height: 44px;
+  padding: 0 36px 0 14px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  color: var(--xs-text-2);
+  font-size: 15px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  appearance: none;
+  /* 照现在选中的字定宽；不认识这一句的浏览器按最长的一项来。 */
+  field-sizing: content;
+}
+
+.xsw-pick > select:hover {
+  background: var(--xs-hover);
+  color: var(--xs-text);
+}
+
+/* 单独放着的有底色，看得出能点。 */
+.xsw-pick[data-boxed] > select {
+  background: var(--xs-tile);
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+.xsw-pick[data-boxed] > select:hover {
+  background: var(--xs-line);
+}
+
+/* 展开的那一层由系统画，字和底要自己配好，夜间才看得清。 */
+.xsw-pick option {
+  background: var(--xs-surface);
+  color: var(--xs-text);
+}
+
+.xsw-pick > .xs-sign {
+  position: absolute;
+  top: 15px;
+  right: 14px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+/* 字小于 16px 的下拉框，iPhone 点开会把整页放大。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsw-pick > select {
+    font-size: 16px;
+  }
+}
+
+/* 按钮上还要等几秒：紧接着名字写。英文括号前面的空格要留住。 */
+.xs-btn > .xsw-count {
+  margin-left: -8px;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+
+/* -- 现在不能点的按钮 ------------------------------------------------------------- */
+/* 不用 disabled：按钮一禁用，键盘的焦点就丢了。变灰的办法在 base.css 里：正在做的那个保持原样，只换字。 */
+:is(.xsw, .xsw-dialog, .xsw-notice) button[aria-disabled='true'] {
+  cursor: default;
+}
+
+:is(.xsw, .xsw-dialog, .xsw-notice) button[aria-busy='true'] {
+  cursor: progress;
+}
+
+/* 网页里焦点常常就停在变灰的按钮上，只把颜色变淡，不用 opacity：焦点框画在同一个按钮上，会跟着一起变淡。 */
+:is(.xsw, .xsw-dialog, .xsw-notice) button:is(.xs-btn, .xs-link):where(:not(.xs-btn--primary, [aria-busy='true']))[aria-disabled='true'] {
+  background: none;
+  color: var(--xs-outline);
+  opacity: 1;
+}
+
+:is(.xsw, .xsw-dialog, .xsw-notice) button.xs-btn--outline:where(:not([aria-busy='true']))[aria-disabled='true'] {
+  border-color: var(--xs-outline);
+}
+
+/* 做了就收不回的动作，正在问第二遍。 */
+:is(.xsw, .xsw-dialog) button.xs-btn[data-asking] {
+  border-color: var(--xs-note-line);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+  font-weight: 600;
+}
+
+/* 按钮就在黄底的一块里时，再变黄就看不出来了。 */
+.xsw .xs-note button.xs-btn[data-asking] {
+  border-color: var(--xs-note-fg);
+  background: var(--xs-surface);
+}
+
+/* 标题接焦点，是给读屏软件和接着按 Tab 用的，不画框。 */
+.xsw .xs-root :is(h1, h2, h3):focus {
+  outline: 0;
+}
+
+.xsw em.xs-tag {
+  flex: 0 0 auto;
+  font-style: normal;
+}
+
+:where(.xs-root, .xs-portal) :where(button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(.xs-root, .xs-portal) :where(a) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 内容最宽 1584，两边的留白另算。 */
+.xsw-wrap {
+  width: 100%;
+  max-width: calc(1584px + 2 * var(--xs-page-x));
+  margin: 0 auto;
+  padding: 0 var(--xs-page-x);
+}
+
+/* 作者放的封面，盖在那一格的图上。没取完的时候看到的是下面的图；取完了把图藏掉，封面透明的地方才不会露出来。 */
+.xsw-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.xsw-cover[data-ready] {
+  opacity: 1;
+}
+
+.xsw-cover[data-ready] ~ :is(.xs-glyph, .xs-glyph-char) {
+  visibility: hidden;
+}
+
+.xsw-lens {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: square;
+}
+
+.xsw-mark {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--xs-raised);
+  color: var(--xs-yellow);
+}
+
+.xsw-mark > svg {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+
+/* -- 顶栏 --------------------------------------------------------------------- */
+.xsw-top {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: calc(1584px + 2 * var(--xs-page-x));
+  height: var(--xs-topbar-h);
+  margin: 0 auto;
+  padding: 0 var(--xs-page-x);
+  background: none; /* 和网页同一个底色。不画出来，棋盘最上面一排抬起来的边和焦点框才不会被它盖住 */
+}
+
+.xsw-skip {
+  position: absolute;
+  top: 14px;
+  left: var(--xs-page-x);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+}
+
+.xsw-skip:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.xsw-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 44px;
+  margin-right: 30px;
+  font-size: 21px;
+}
+
+.xsw-nav {
+  position: relative;
+  display: flex;
+}
+
+.xsw-nav > .xs-dot {
+  position: absolute;
+  top: 18px;
+  left: 4px;
+  transition: transform 220ms var(--xs-ease);
+}
+
+.xsw-nav > a {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 14px 0 24px;
+  border-radius: var(--xs-r-btn);
+  color: var(--xs-text-3);
+  transition: color var(--xs-fast) ease;
+}
+
+.xsw-nav > a:hover,
+.xsw-nav > a[aria-current] {
+  color: var(--xs-text);
+}
+
+.xsw-nav > a[aria-current] {
+  font-weight: 700;
+}
+
+.xsw-gap {
+  flex: 1 1 auto;
+}
+
+.xsw-top-btn {
+  font-size: 15px;
+}
+
+.xsw-top-btn.xs-btn--quiet {
+  padding: 0 14px;
+}
+
+.xsw-icon-btn {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--xs-r-btn);
+  color: var(--xs-text-3);
+  font-size: 18px;
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xsw-icon-btn:hover {
+  background: var(--xs-hover);
+  color: var(--xs-text);
+}
+
+.xsw-icon-btn:active {
+  background: var(--xs-press);
+}
+
+.xsw-icon-btn .xs-glyph {
+  width: 20px;
+  height: 20px;
+}
+
+.xsw-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  width: 100%;
+  height: 3px;
+  background: #d81f68;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.xsw-progress[data-on] {
+  transform: scaleX(0.9);
+  transition: transform 6s cubic-bezier(0, 0.6, 0.2, 1) 160ms;
+}
+
+/* -- 账号 --------------------------------------------------------------------- */
+.xsw-avatar {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 26%;
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+  font-family: var(--xs-font-serif);
+  font-weight: 900;
+  line-height: 1;
+}
+
+/* 取到了才盖上去，之前看得到名字的第一个字。 */
+.xsw-avatar > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.xsw-avatar > img[data-ready] {
+  opacity: 1;
+}
+
+.xsw-avatar--wait {
+  margin: 0 4px;
+  background: var(--xs-tile);
+}
+
+.xsw-account {
+  position: relative;
+}
+
+.xsw-account-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--xs-r-btn);
+}
+
+.xsw-account-btn:hover,
+.xsw-account-btn[aria-expanded='true'] {
+  background: var(--xs-hover);
+}
+
+.xsw-account-menu {
+  top: calc(100% + 8px);
+  right: 0;
+  width: 264px;
+  padding: 8px;
+}
+
+/* 名字长的占两三行，看得到全名。 */
+.xsw-account-menu .xs-menu-item {
+  height: auto;
+  min-height: 44px;
+  padding-block: 8px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+/* 六格，和账号页最上面那一行一样，排成两行。 */
+.xsw-account-cells {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 2px 0 8px;
+}
+
+.xsw-account-cells > a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 68px;
+  border-radius: 11px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.xsw-account-cells > a[aria-current] {
+  background: var(--xs-pink);
+  color: #fff;
+}
+
+@media (hover: hover) {
+  .xsw-account-cells > a:not([aria-current]):hover {
+    box-shadow: inset 0 0 0 2px var(--xs-text);
+  }
+}
+
+.xsw-account-cells > a:active > * {
+  transform: translateY(1px);
+}
+
+.xsw-account-menu hr {
+  height: 1px;
+  margin: 8px 12px;
+  border: 0;
+  background: var(--xs-line);
+}
+
+.xsw-account-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 12px;
+}
+
+.xsw-account-who > div {
+  display: grid;
+  min-width: 0;
+}
+
+.xsw-account-who :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsw-account-who small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+/* -- 页脚 --------------------------------------------------------------------- */
+.xsw-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 32px;
+  width: calc(100% - 2 * var(--xs-page-x));
+  max-width: 1584px;
+  margin: 104px auto 0;
+  padding: 18px 0 40px;
+  border-top: 1px solid var(--xs-line);
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsw-foot > p {
+  flex: 1 1 320px;
+}
+
+.xsw-foot > ul {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -12px;
+}
+
+.xsw-foot :is(a, button),
+.xsw-look {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+}
+
+.xsw-foot :is(a, button):hover,
+.xsw-look:hover {
+  color: var(--xs-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+}
+
+.xsw-look {
+  gap: 6px;
+  cursor: pointer;
+}
+
+.xsw-look > span::after {
+  content: '：';
+}
+
+.xsw:lang(en) .xsw-look > span::after {
+  content: ':';
+}
+
+.xsw-look > select {
+  field-sizing: content; /* 下拉框的宽度跟着选中的字走，不认识这句的浏览器照旧 */
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  appearance: none;
+}
+
+.xsw-look > select > option {
+  background: var(--xs-surface);
+  color: var(--xs-text);
+}
+
+.xsw-look > .xs-sign {
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* -- 手机底栏 ------------------------------------------------------------------ */
+.xsw-tabs {
+  display: none;
+}
+
+/* -- 按钮排 ------------------------------------------------------------------- */
+.xsw-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* 一句话从标点后面换行（Clauses.tsx）。 */
+.xsw-clauses > span {
+  display: inline-block;
+}
+
+/* 短的词不拆成两行。 */
+.xsw-whole {
+  white-space: nowrap;
+}
+
+/* -- 只有一句话的页面：找不到、没载入完 -------------------------------------------- */
+.xsw-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  max-width: calc(1584px + 2 * var(--xs-page-x));
+  margin: 0 auto;
+  padding: 72px var(--xs-page-x) 0;
+}
+
+.xsw-empty-cell {
+  width: 120px;
+  height: 120px;
+  border: 1.5px dashed var(--xs-outline);
+  border-radius: 20px;
+}
+
+.xsw-empty > h1 {
+  margin-top: 32px;
+  font-size: clamp(34px, 5vw, 64px);
+  line-height: 1.2;
+}
+
+.xsw-empty > p {
+  max-width: 34em;
+  margin-top: 14px;
+  color: var(--xs-text-2);
+  font-size: 18px;
+  line-height: 1.7;
+}
+
+.xsw-empty > .xsw-acts {
+  margin-top: 28px;
+}
+
+/* 占满一屏：内容来了以后，页脚才不会从眼前跳下去。 */
+.xsw-first-load {
+  min-height: 100vh;
+  padding: 72px 56px;
+  color: #5e5870;
+}
+
+html[data-xs-scheme='dark'] .xsw-first-load {
+  color: #b3acc6;
+}
+
+/* -- 弹窗 --------------------------------------------------------------------- */
+.xsw-dialog {
+  width: 480px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100% - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--xs-line);
+  border-radius: var(--xs-r-card);
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  overscroll-behavior: contain;
+  animation: xs-rise-in var(--xs-slow) var(--xs-ease);
+}
+
+.xsw-dialog--wide {
+  width: 800px;
+}
+
+.xsw-dialog--plain {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: block;
+  height: fit-content;
+  box-shadow: 0 0 0 100vmax rgb(20 17 28 / 0.5);
+}
+
+.xsw-dialog::backdrop {
+  background: rgb(20 17 28 / 0.5);
+  animation: xs-fade-in 140ms ease-out;
+}
+
+.xsw-dialog-body {
+  padding: 30px 32px 32px;
+}
+
+.xsw-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* 标题里会写用户的名字：再长也断得开，不把关闭按钮顶出去。 */
+.xsw-dialog-head > h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.xsw-dialog-head > .xsw-icon-btn {
+  margin: -6px -10px 0 0;
+}
+
+.xsw-dialog-lead {
+  max-width: 36em;
+  margin-top: 8px;
+  color: var(--xs-text-2);
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+
+/* 点了“在启动器里安装”，启动器却没有打开 */
+.xsw-get-missed {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 22px;
+  padding: 14px 16px 14px 20px;
+  border-radius: var(--xs-r-btn-lg);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+}
+
+.xsw-get-missed > .xs-btn {
+  border-color: currentColor;
+  color: inherit;
+}
+
+/* 下载：电脑和手机各一格 */
+.xsw-gets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  margin-top: 26px;
+}
+
+.xsw-get {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto auto;
+  justify-items: start;
+}
+
+.xsw-get-face {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 15px;
+  background: var(--xs-raised);
+  color: var(--xs-yellow);
+}
+
+.xsw-get-face > .xs-glyph {
+  width: 44px;
+  height: 44px;
+}
+
+.xsw-get > h3 {
+  margin-top: 16px;
+  font-size: 24px;
+  line-height: 1.35;
+}
+
+.xsw-get > p {
+  margin-top: 6px;
+  color: var(--xs-text-2);
+  line-height: 1.7;
+}
+
+.xsw-get > .xs-btn {
+  width: 100%;
+  height: 52px;
+  margin-top: 18px;
+  border-radius: var(--xs-r-btn-lg);
+  font-size: 16px;
+}
+
+.xsw-get > .xs-btn > small {
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+.xsw-get-more {
+  display: flex;
+  gap: 4px;
+  margin: 4px -12px 0;
+}
+
+.xsw-get-more > a {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 44px;
+  padding: 0 12px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsw-get-more > a:hover {
+  color: var(--xs-text);
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+.xsw-get-core {
+  margin-top: 14px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsw-get-core > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  color: var(--xs-text-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.xsw-get-core > summary::-webkit-details-marker {
+  display: none;
+}
+
+.xsw-get-core > summary > .xs-sign {
+  color: var(--xs-text-3);
+  transition: transform var(--xs-fast) var(--xs-ease);
+}
+
+.xsw-get-core[open] > summary > .xs-sign {
+  transform: rotate(90deg);
+}
+
+.xsw-get-core > p {
+  max-width: 44em;
+  color: var(--xs-text-2);
+  line-height: 1.75;
+}
+
+.xsw-get-core > .xs-btn {
+  margin-top: 14px;
+}
+
+/* QQ 群 */
+.xsw-groups {
+  margin-top: 16px;
+}
+
+.xsw-groups > li + li {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsw-groups button {
+  display: grid;
+  grid-template-columns: 88px 1fr auto;
+  align-items: center;
+  width: calc(100% + 24px);
+  height: 60px;
+  margin: 0 -12px;
+  padding: 0 12px;
+  border-radius: var(--xs-r-btn);
+  text-align: left;
+}
+
+.xsw-groups button:hover {
+  background: var(--xs-hover);
+}
+
+.xsw-groups button:active {
+  background: var(--xs-press);
+}
+
+.xsw-groups button > span {
+  color: var(--xs-text-2);
+}
+
+.xsw-groups strong {
+  font-size: 20px;
+  user-select: text;
+}
+
+.xsw-groups em {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--xs-text-3);
+  font-style: normal;
+}
+
+.xsw-groups em[data-done] {
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+/* -- 表单 --------------------------------------------------------------------- */
+.xsw-auth {
+  display: grid;
+  gap: 18px;
+  margin-top: 22px;
+}
+
+.xsw-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--xs-r-btn-lg);
+  background: var(--xs-tile);
+}
+
+/* 看着 40px，按得到的地方到 48px。 */
+:is(.xsw-seg, .xsw-password) > button::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+.xsw-seg > button {
+  position: relative;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--xs-text-2);
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xsw-seg > button:hover {
+  color: var(--xs-text);
+}
+
+.xsw-seg > button[aria-pressed='true'] {
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  font-weight: 700;
+}
+
+:is(.xs-root, .xs-portal)[data-xs-scheme='dark'] .xsw-seg > button[aria-pressed='true'] {
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+}
+
+.xsw-field {
+  display: grid;
+  gap: 6px;
+}
+
+.xsw-field > span:first-child {
+  font-weight: 600;
+}
+
+.xsw-field > small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsw-field .xs-input {
+  width: 100%;
+  height: 48px;
+  font-size: 16px;
+}
+
+.xsw-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.xsw-password {
+  position: relative;
+  display: block;
+}
+
+.xsw-password > .xs-input {
+  padding-right: 72px;
+}
+
+.xsw-password > button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsw-password > button:hover {
+  background: var(--xs-hover);
+  color: var(--xs-text);
+}
+
+.xsw-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+.xsw-check > input {
+  display: grid;
+  flex: 0 0 auto;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-cell);
+  background: var(--xs-surface);
+  appearance: none;
+  cursor: pointer;
+}
+
+.xsw-check > input::after {
+  content: '';
+  width: 11px;
+  height: 6px;
+  border-bottom: 2px solid var(--xs-primary-fg);
+  border-left: 2px solid var(--xs-primary-fg);
+  transform: translateY(-1px) rotate(-45deg) scale(0);
+  transition: transform 140ms var(--xs-ease);
+}
+
+.xsw-check:hover > input:not(:disabled) {
+  border-color: var(--xs-outline-strong);
+}
+
+.xsw-check > input:checked {
+  border-color: var(--xs-primary-bg);
+  background: var(--xs-primary-bg);
+}
+
+.xsw-check > input:checked::after {
+  transform: translateY(-1px) rotate(-45deg) scale(1);
+}
+
+.xsw-error {
+  padding: 12px 16px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+  line-height: 1.6;
+}
+
+/* 带一个按钮的：离开以后没有投稿成功的那一条。 */
+.xsw-missed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 20px;
+  padding: 8px 10px 8px 16px;
+}
+
+.xsw-missed > p {
+  flex: 1 1 16em;
+}
+
+.xsw-missed > .xs-btn {
+  border-color: currentColor;
+  color: inherit;
+}
+
+.xsw-submit {
+  width: 100%;
+  height: 52px;
+  border-radius: var(--xs-r-btn-lg);
+  font-size: 16px;
+}
+
+/* 右下角的一条提示 */
+.xsw-notice {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 50;
+  display: grid;
+  gap: 10px;
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  padding: 20px 22px;
+  border: 1px solid var(--xs-outline);
+  border-radius: var(--xs-r-card);
+  background: var(--xs-surface);
+  line-height: 1.6;
+}
+
+/* 正在下载：按钮自己就是进度。 */
+.xsd-running {
+  position: relative;
+  overflow: hidden;
+  border-color: var(--xs-outline-strong);
+  background: linear-gradient(90deg, var(--xs-press) var(--done), transparent 0) !important;
+  color: var(--xs-text) !important;
+}
+
+.xsw-notice-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 正在下载什么：名字、百分比、取消，下面一条进度 */
+.xsw-loading {
+  z-index: 45;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 14px 14px 18px 20px;
+}
+
+.xsw-loading-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsw-loading-name:hover {
+  color: var(--xs-pink-text);
+}
+
+.xsw-loading-n {
+  color: var(--xs-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.xsw-loading > :is(p, .xsw-notice-acts, .xsw-loading-bar) {
+  grid-column: 1 / -1;
+}
+
+/* 只有“关闭”一个的时候，它的字和上面的字对齐。 */
+.xsw-loading > .xsw-notice-acts > .xs-btn--quiet:first-child {
+  margin-left: -14px;
+}
+
+.xsw-loading-bar {
+  height: 6px;
+  margin-right: 6px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--xs-line);
+}
+
+.xsw-loading-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--xs-text);
+  transform-origin: 0 0;
+  transition: transform var(--xs-slow) var(--xs-ease);
+}
+
+/* -- 同一处的几页：一页一格，粉块站在现在这一格 --------------------------------------
+   --of 是一共几格，--n 是现在的第几格（都由 Way.tsx 写）。粉块比格子高一点，字和图跟着它抬起来。 */
+.xsw-way {
+  --w: 72px;
+  --gap: 6px;
+
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--of), var(--w));
+  gap: var(--gap);
+  width: max-content;
+  padding-top: 5px;
+}
+
+.xsw-way > a {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--w);
+  padding: 0 2px;
+  border-radius: 12px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 格子之间的缝也算点到。 */
+.xsw-way > a::before {
+  content: '';
+  position: absolute;
+  inset: -5px -3px 0;
+}
+
+/* 图和字在粉块上面。 */
+.xsw-way > a > * {
+  position: relative;
+  z-index: 2;
+  transition: transform 130ms var(--xs-ease), color var(--xs-fast) ease;
+}
+
+.xsw-way > a > .xs-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+/* 有事没做完：角上一个黄点。 */
+.xsw-way > a > em {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--xs-text);
+  border-radius: 4px;
+  background: var(--xs-yellow);
+}
+
+/* 写着个数的：黄点变成一小块，字数多了往左长。 */
+.xsw-way > a > em[data-count] {
+  top: 4px;
+  right: 4px;
+  width: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--xs-on-yellow);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+
+.xsw-way > i {
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  left: 0;
+  width: calc((100% - (var(--of) - 1) * var(--gap)) / var(--of));
+  height: var(--w);
+  border-radius: 12px;
+  background: var(--xs-pink);
+  box-shadow: 0 5px 0 var(--xsw-piece-side);
+  transform: translate(calc(var(--n) * (100% + var(--gap))), -5px);
+  transition: transform var(--xs-slow) var(--xs-ease);
+  pointer-events: none;
+}
+
+.xsw-way > a[aria-current] {
+  color: #fff;
+}
+
+.xsw-way > a[aria-current] > * {
+  transform: translateY(-5px);
+}
+
+@media (hover: hover) {
+  .xsw-way > a:not([aria-current]):hover {
+    box-shadow: inset 0 0 0 2px var(--xs-text);
+  }
+}
+
+.xsw-way > a:not([aria-current]):active > * {
+  transform: translateY(1px);
+}
+
+.xsw .xs-root .xsw-way > a:focus-visible {
+  outline: 3px solid var(--xs-text);
+  outline-offset: 2px;
+}
+
+/* 现在这一格上站着粉块，比格子高，会盖住框的上边：框跟着粉块画，叠在它上面。 */
+.xsw .xs-root .xsw-way > a[aria-current]:focus-visible {
+  outline: 0;
+}
+
+.xsw-way > a[aria-current]:focus-visible::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset: -5px 0 0;
+  border-radius: 12px;
+  outline: 3px solid var(--xs-text);
+  outline-offset: 2px;
+}
+
+/* -- 换页：点开的那个模组，图直接飞到介绍页上；返回时再飞回来 ------------------------------------- */
+::view-transition-group(xsw-card),
+::view-transition-group(xsw-piece) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+::view-transition-old(xsw-card),
+::view-transition-new(xsw-card) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 120ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* 顶栏窄了先收起明暗的开关，页脚里也有一个。 */
+@media (max-width: 900px) {
+  .xsw-top > .xsw-icon-btn {
+    display: none;
+  }
+}
+
+@media (max-width: 800px) {
+  .xsw-brand {
+    margin-right: 12px;
+  }
+
+  .xsw-nav > a {
+    padding: 0 8px 0 20px;
+  }
+}
+
+/* -- 手机 ---------------------------------------------------------------------
+   条件和 useMedia.ts 里的 SMALL 是同一个，改的时候一起改。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsw,
+  .xsw .xs-root {
+    --xs-page-x: 16px;
+  }
+
+  .xsw {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+
+  .xsw-top {
+    gap: 4px;
+    height: 56px;
+  }
+
+  .xsw-top > .xsw-icon-btn {
+    display: grid;
+  }
+
+  .xsw-skip {
+    top: 6px;
+  }
+
+  .xsw-nav,
+  .xsw-top-account {
+    display: none;
+  }
+
+  .xsw-brand {
+    margin-right: 0;
+  }
+
+  .xsw-top-btn {
+    position: relative;
+    height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .xsw-top-btn::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
+
+  /* 小于 16px 的下拉框，iPhone 点开时会把整页放大 */
+  .xsw-look > select {
+    font-size: 16px;
+  }
+
+  /* 用键盘走到的输入框，不能停在底栏的后面。 */
+  html.xsw-html {
+    scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+
+  .xsw-tabs {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--xs-line);
+    background: var(--xs-surface);
+  }
+
+  .xsw-tabs > :is(a, button) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 63px;
+    color: var(--xs-text-3);
+    font-size: 12px;
+  }
+
+  .xsw-tabs > :is(a, button):active {
+    background: var(--xs-hover);
+  }
+
+  .xsw-tabs > [aria-current] {
+    color: var(--xs-text);
+    font-weight: 700;
+  }
+
+  .xsw-tabs > [aria-current] > .xs-glyph {
+    fill: var(--xs-pink-text);
+  }
+
+  .xsw-foot {
+    margin-top: 64px;
+    padding-bottom: 24px;
+  }
+
+  .xsw-empty {
+    padding-top: 40px;
+  }
+
+  .xsw-empty > p {
+    font-size: 16px;
+  }
+
+  .xsw-first-load {
+    padding: 40px 16px;
+  }
+
+  /* 弹窗贴着底边升起来，拇指够得到。 */
+  .xsw-dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100% - 40px);
+    max-height: calc(100dvh - 40px);
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-radius: var(--xs-r-card) var(--xs-r-card) 0 0;
+  }
+
+  .xsw-dialog-body {
+    padding: 22px 20px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  .xsw-dialog .xs-h-page {
+    font-size: 26px;
+  }
+
+  .xsw-gets {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  .xsw-get {
+    grid-template-columns: 60px 1fr;
+    grid-template-rows: none;
+    column-gap: 14px;
+  }
+
+  .xsw-get-face {
+    width: 60px;
+    height: 60px;
+    border-radius: 12px;
+  }
+
+  .xsw-get-face > .xs-glyph {
+    width: 30px;
+    height: 30px;
+  }
+
+  .xsw-get > h3 {
+    align-self: center;
+    margin: 0;
+    font-size: 21px;
+  }
+
+  .xsw-get > :is(p, .xs-btn, .xsw-get-more) {
+    grid-column: 1 / -1;
+  }
+
+  .xsw-get > p {
+    margin-top: 10px;
+  }
+
+  .xsw-get > .xs-btn {
+    margin-top: 14px;
+  }
+
+  .xsw-pair {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .xsw-groups button {
+    grid-template-columns: 64px 1fr auto;
+  }
+
+  .xsw-notice {
+    right: 16px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+}
+
+/* 手机：几格正好排满一行。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsw-way {
+    --w: 58px;
+    --gap: 5px;
+
+    grid-template-columns: repeat(var(--of), minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .xsw-way > a {
+    gap: 4px;
+    font-size: 11px;
+  }
+
+  .xsw-way > a > .xs-glyph {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.xsw, .xsw-dialog, .xsw-notice),
+  :is(.xsw, .xsw-dialog, .xsw-notice) *,
+  :is(.xsw, .xsw-dialog, .xsw-notice) *::before,
+  :is(.xsw, .xsw-dialog, .xsw-notice) *::after {
+    animation-duration: 1ms !important;
+    /* 一直循环的也只走一遍，不然会变成高速闪烁。 */
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 系统开了高对比度：底色都会被换掉。选中的、当前的改用系统的“选中”颜色，格子和骰子画出边来，不然看不出来。 */
+@media (forced-colors: active) {
+  .xsw :is([aria-pressed='true'], .xs-dot, .xsb-piece:not(.hollow) > .in, .xsl-row[data-on] > .xsl-face, .xsd-cell[aria-current], .xsw-way > i, .xsw-account-cells > a[aria-current]),
+  .xsw-dialog :is([aria-pressed='true'], .xs-dot) {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .xsw :is(.xsb-sq > .in, .xsb-die, .xsb-pic, .xsb-kinds > button, .xsl-face, .xsl-art, .xs-tile, .xsd-cell, .xsd-end, .xsd-art, .xsd-kin-face, .xsw-way > a, .xsw-account-cells > a) {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+
+  .xsw .xsw-way > a[aria-current] > * {
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .xsw .xsw-way > a[aria-current] > em[data-count] {
+    background: HighlightText;
+    color: Highlight;
+  }
+
+  /* 这两处的底色别处写得更重。 */
+  .xsw .xsd-emote[aria-pressed='true'],
+  .xsw-seg > button[aria-pressed='true'] {
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+
+  /* 开关：轨道画出边来，开着的整条换成“选中”的颜色。 */
+  .xsw .xs-switch-track {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+    background: ButtonFace !important;
+    box-shadow: none !important;
+    forced-color-adjust: none;
+  }
+
+  .xsw .xs-switch-track::after {
+    background: ButtonText !important;
+  }
+
+  .xsw .xs-switch[aria-checked='true'] .xs-switch-track {
+    background: Highlight !important;
+  }
+
+  .xsw .xs-switch[aria-checked='true'] .xs-switch-track::after {
+    background: HighlightText !important;
+  }
+
+  .xsw .xsb-piece.hollow > .fr {
+    outline: 3px solid Highlight;
+  }
+
+  :is(.xsw, .xsw-dialog, .xsw-notice) button:is(.xs-btn, .xs-link, .xsw-icon-btn):where(:not([aria-busy='true']))[aria-disabled='true'] {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+
+  .xsw .xsb-search {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+
+  .xsw .xsb-search:focus-within {
+    outline: 3px solid Highlight;
+  }
+
+  .xsw :is(.xsb-die, .xsd-dice) > b {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}

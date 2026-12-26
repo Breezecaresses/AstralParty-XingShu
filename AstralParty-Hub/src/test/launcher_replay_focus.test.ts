@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { gameCatalog } from '../shared/gameLibrary.ts';
 import type { ReplayStep } from '../shared/webCloudClient.ts';
-import { focusAround, focusRange } from '../xs/launcher/data/replay/focus.ts';
-import { plain, stepText } from '../xs/launcher/data/replay/stepText.ts';
+import { focusAround, focusRange } from '../xs/replay/focus.ts';
+import { plain, stepText } from '../xs/replay/stepText.ts';
 
 const step = (kind: string, round: number, title = ''): ReplayStep => ({
   index: 0, round, kind, actorPid: '', targetPid: '', title, detail: '', players: [], monsters: [],
@@ -46,6 +46,7 @@ assert.deepEqual(many && [many.start, many.end, many.keys, many.title, many.deta
 const whole = focusAround(marked, 7, false, '');
 assert.deepEqual(whole && [whole.start, whole.end, whole.keys, whole.round], [6, 9, [], 2]);
 assert.equal(whole && focusRange(whole), '第 2 轮整轮，第 7 到 10 步，共 4 步');
+assert.equal(whole && focusRange({ ...whole, title: '第 2 轮' }), '整轮，第 7 到 10 步，共 4 步', '标题写了第几轮，不再说一遍');
 assert.equal(focusAround([], 0, true, ''), null);
 
 // 6. 解析把放技能记成“使用卡牌加编号”：换成技能的名字，类型也改成技能。认不出的编号原样留着。

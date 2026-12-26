@@ -1,0 +1,979 @@
+/* ==========================================================================
+   首页的棋盘。外面一圈会转，四个角不动，格子从角底下穿过去；中间说外圈停在哪一格。
+   大小都是 plan.ts 算好、写在 .xsb 上的变量。格子和粉块的位置由 ring.ts、desk.ts 直接写在元素上。
+
+   外圈一直在动，写这里的样式要守三条，不然每秒 200 多帧会掉到 20 帧：
+   1. 会动的元素里面不写 border-radius: inherit，圆角用变量 --rr；
+   2. 不写 :has(:active)、:has(.某个类) 这种要回头看里面的选择器，状态由脚本加在外面；
+   3. 颜色写在里层 .in 上，外层只管位置。
+   ========================================================================== */
+
+.xsb {
+  --rr: calc(var(--t) * 0.16);
+  --up: max(4px, calc(var(--t) * 0.065));
+  --blank: #ece8f4;
+  --blank-lit: #d3cae3;
+  --die: #ffc83d;
+  --die-hot: #ffd15c;
+  --die-side: #d99c12;
+  --pip: #221e2e;
+  --piece-side: #a01249;
+  --corner: var(--xs-raised);
+  --corner-side: #0d0a14;
+  position: relative;
+  margin: 4px 0 0;
+}
+
+.xs-root[data-xs-scheme='dark'] .xsb {
+  --blank: #1e1a2b;
+  --blank-lit: #342e47;
+  --die-side: #a87400;
+  --piece-side: #8a0f3f;
+  --corner: #4c4468;
+  --corner-side: #2f2944;
+}
+
+/* -- 外圈 --------------------------------------------------------------------- */
+.xsb-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.xsb-sq,
+.xsb-piece,
+.xsb-blanks > i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--t);
+  height: var(--t);
+  border-radius: var(--rr);
+}
+
+.xsb-sq {
+  visibility: hidden;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: pan-y pinch-zoom;
+  will-change: transform;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 格子之间的缝也算在格子里，鼠标划过去不会断。 */
+.xsb-sq::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+.xsb-sq > .in,
+.xsb-piece > .in {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--t) * 0.07);
+  border-radius: var(--rr);
+  background: var(--c);
+  color: var(--f);
+  text-align: center;
+}
+
+:is(.xsb-sq, .xsb-piece) .xs-glyph {
+  width: calc(var(--t) * 0.33);
+  height: calc(var(--t) * 0.33);
+}
+
+:is(.xsb-sq, .xsb-piece) .xs-glyph-char {
+  font-size: calc(var(--t) * 0.33);
+}
+
+/* 名字只有一行的，也占两行的高度：整圈的图形才在一条线上，转起来不会忽高忽低。 */
+:is(.xsb-sq, .xsb-piece) .nm {
+  display: grid;
+  align-content: center;
+  max-width: 100%;
+  min-height: 2.52em;
+  font-size: var(--nm);
+  font-weight: 500;
+  line-height: 1.26;
+}
+
+:is(.xsb-sq, .xsb-piece) .nm > b {
+  font-weight: inherit;
+  white-space: nowrap;
+}
+
+/* 四个角：有厚度的牌子。四周留出和格子之间一样宽的缝，格子像是从底下穿过去的。 */
+.xsb-corner {
+  z-index: 3;
+  visibility: visible;
+}
+
+.xsb-corner > .in {
+  background: var(--corner);
+  color: var(--xs-yellow);
+  box-shadow: 0 var(--up) 0 var(--corner-side), 0 0 0 8px var(--xs-bg), 0 var(--up) 0 8px var(--xs-bg);
+  transform: translateY(calc(var(--up) * -1));
+  transition: transform 0.09s, box-shadow 0.09s;
+}
+
+.xsb-corner[data-c='0'] > .in {
+  --corner: var(--die);
+  --corner-side: var(--die-side);
+  color: var(--pip);
+}
+
+.xsb-corner:active > .in {
+  box-shadow: 0 0 0 var(--corner-side), 0 0 0 8px var(--xs-bg), 0 0 0 8px var(--xs-bg);
+  transform: none;
+}
+
+.xsw .xs-root .xsb-sq:focus-visible {
+  z-index: 1;
+  outline: 3px solid var(--xs-text);
+  outline-offset: 4px;
+}
+
+.xsw .xs-root .xsb-corner:focus-visible {
+  z-index: 3;
+}
+
+/* 用键盘选：粉块盖在上面，焦点框由粉块画在自己外面。 */
+.xsw .xs-root .xsb.keys.on .xsb-sq:focus-visible {
+  outline-color: transparent;
+}
+
+/* 空着的格子：没有东西在上面跑的时候才露出来。 */
+.xsb-blanks {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.16s;
+  /* 圈上空着的地方也能抓着拖：横着划归外圈，竖着划归页面 */
+  touch-action: pan-y pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.xsb-blanks[data-on] {
+  opacity: 1;
+}
+
+.xsb-blanks > i {
+  background: var(--blank);
+}
+
+/* 清单还在读：一段亮格子沿着棋盘跑。和“这里没有结果”的空格分得开。 */
+.xsb-blanks[data-busy] > i {
+  animation: xsb-chase 2s linear infinite;
+  animation-delay: calc((var(--i) - 1) * 2s);
+}
+
+@keyframes xsb-chase {
+  0%,
+  28%,
+  100% {
+    background-color: var(--blank);
+  }
+
+  4% {
+    background-color: var(--blank-lit);
+  }
+}
+
+/* -- 粉色的一块：选中时是有厚度的实心块，盖在那一格上；掷骰子时是个空框，等着接住一格 ------------------ */
+.xsb-piece {
+  z-index: 2;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.xsb-piece.top {
+  z-index: 5;
+}
+
+.xsb-piece > .in {
+  background: var(--xs-pink);
+  color: #fff;
+  box-shadow: 0 var(--up) 0 var(--piece-side);
+  transform: translateY(calc(var(--up) * -1));
+  transition: transform 0.09s, box-shadow 0.09s;
+}
+
+.xsb-piece > .fr {
+  position: absolute;
+  inset: -7px;
+  border: 4px solid var(--xs-pink);
+  border-radius: calc(var(--rr) + 7px);
+  visibility: hidden;
+}
+
+.xsb-piece.hollow > .in,
+.xsb-piece.none > :is(.in, .fr) {
+  visibility: hidden;
+}
+
+.xsb-piece.hollow:not(.none) > .fr {
+  visibility: visible;
+}
+
+.xsb-ring.down > .xsb-piece > .in {
+  box-shadow: 0 0 0 var(--piece-side);
+  transform: none;
+}
+
+.xsb.keys.on .xsb-piece {
+  z-index: 7;
+}
+
+.xsb.keys.on .xsb-piece:not(.hollow, .none) > .fr {
+  inset: calc(-7px - var(--up)) -7px -7px;
+  border: 3px solid var(--xs-text);
+  visibility: visible;
+}
+
+/* 拖着转的时候，整个窗口盖一层看不见的：鼠标到哪都是抓着的手，底下的东西也碰不到。
+   不去改整页的样式：那样一抓一放，整页两千多个元素都要重算一遍，圈会顿一下。 */
+.xsb-grab {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: none;
+  cursor: grabbing;
+}
+
+.xsb.grabbing > .xsb-grab {
+  display: block;
+}
+
+.xsb.holding > .xsb-stage {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* -- 中间：左边说话、找东西，右边一颗骰子 ------------------------------------------------ */
+.xsb-stage {
+  position: absolute;
+  top: var(--iy);
+  left: var(--ix);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) var(--row) var(--row);
+  grid-template-columns: minmax(0, 1fr) var(--big);
+  gap: var(--gy) 4.2%;
+  width: var(--iw);
+  height: var(--ih);
+  padding: var(--py) var(--px);
+}
+
+.xsb-say {
+  grid-row: 1;
+  grid-column: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.xsb-h1 {
+  margin-top: -0.1em;
+  font-size: var(--h);
+  line-height: 1.15;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+}
+
+.xsb-h1 > span {
+  display: block;
+}
+
+.xsb-lead-in {
+  margin-bottom: 0.08em;
+  font-size: 0.62em;
+}
+
+.xsb-h1[data-en] > .xsb-lead-in {
+  margin-bottom: 0.16em;
+  font-size: 0.48em;
+}
+
+.xsb-answer {
+  min-height: 1.15em;
+}
+
+.xsb-answer[data-two] {
+  line-height: 1.12;
+  text-wrap: balance;
+  white-space: normal;
+}
+
+.xsb-answer > i {
+  font-style: normal;
+  letter-spacing: -0.5em;
+}
+
+.xsb-note {
+  margin-top: calc(12px * var(--k));
+}
+
+.xsb-name {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  font-size: calc(22px * var(--k));
+  line-height: 1.35;
+}
+
+.xsb-name > span {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 名字太长时收名字，不收作者和下载次数。作者的名字也长的，自己收。 */
+.xsb-name > small {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 14px;
+  max-width: 60%;
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-sans);
+  font-size: calc(15px * var(--k));
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.xsb-name > small > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xsb-name > small > .num {
+  flex: none;
+}
+
+.xsb-lead {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 46em;
+  color: var(--xs-text-2);
+  font-size: calc(17px * var(--k));
+  line-height: 1.6;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.xsb-lead > .cl {
+  display: inline-block;
+}
+
+.xsb-do {
+  display: flex;
+  grid-row: 2;
+  grid-column: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.xsb-do > .xs-btn {
+  height: var(--row);
+  padding: 0 28px;
+  border-radius: 14px;
+  font-size: calc(17px * var(--k));
+}
+
+.xsb-kinds {
+  display: flex;
+  gap: 8px;
+}
+
+.xsb-kinds > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: calc(var(--row) - 4px);
+  padding: 0 20px;
+  border-radius: 14px;
+  background: var(--c);
+  color: var(--f);
+  font-size: calc(16px * var(--k));
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* 按两位数留地方：个数读到以后，旁边几个按钮不会挪。 */
+.xsb-kinds > button > b {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  opacity: 0.82;
+}
+
+.xsb-kinds > button > b[data-wait] {
+  visibility: hidden;
+}
+
+.xsb-kinds > button:active {
+  transform: translateY(1px);
+}
+
+.xsb-kinds > button[aria-pressed='true'] {
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .xsb-kinds > button[aria-pressed='false']:hover {
+    box-shadow: inset 0 0 0 2px var(--f);
+  }
+}
+
+/* -- 搜索框 ------------------------------------------------------------------- */
+.xsb-search {
+  display: flex;
+  grid-row: 3;
+  grid-column: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  height: var(--row);
+  padding: 0 10px 0 20px;
+  border-radius: 16px;
+  background: var(--xs-surface);
+  box-shadow: inset 0 0 0 1.5px var(--xs-outline-strong);
+  cursor: text;
+}
+
+.xsb-search:hover {
+  box-shadow: inset 0 0 0 2px var(--xs-text);
+}
+
+.xsb-search:focus-within {
+  box-shadow: inset 0 0 0 3px var(--xs-text);
+}
+
+.xsb-search > .xsw-lens {
+  color: var(--xs-text-3);
+}
+
+.xsb-search > input {
+  flex: 1;
+  min-width: 5em;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--xs-text);
+  font-size: calc(17px * var(--k));
+}
+
+.xsw .xs-root .xsb-search > input:focus-visible {
+  outline: 0;
+}
+
+.xsb-search > input::placeholder {
+  color: var(--xs-text-3);
+  opacity: 1;
+}
+
+.xsb-token {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 4px 0 12px;
+  border-radius: 9px;
+  background: var(--c, var(--xs-tile));
+  color: var(--f, var(--xs-tile-fg));
+  font-size: 15px;
+}
+
+.xsb-token > b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 看着 28px，按得到的地方到 44px。 */
+.xsb-token > button {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+.xsb-token > button::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+.xsb-token > button:hover {
+  background: rgb(0 0 0 / 0.1);
+}
+
+.xsb-wipe {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  color: var(--xs-text-3);
+  font-size: 18px;
+}
+
+.xsb-wipe:hover {
+  background: var(--xs-hover);
+  color: var(--xs-text);
+}
+
+/* -- 骰子：按得下去的实物。选中一格时它翻过来，那一面是这个模组的图 --------------------------------- */
+.xsb-seat {
+  position: relative;
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: start;
+  width: var(--big);
+  height: var(--big);
+}
+
+.xsb-die {
+  --s: var(--big);
+  position: relative;
+  display: block;
+  width: var(--s);
+  height: var(--s);
+  border-radius: 17%;
+  background: var(--die);
+  box-shadow: 0 calc(var(--s) * 0.05) 0 var(--die-side);
+  touch-action: pan-y pinch-zoom;
+  transition: translate 0.09s, box-shadow 0.09s;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.xsb-seat > .xsb-die:hover {
+  background: var(--die-hot);
+}
+
+/* 清单没读到，掷了也没有东西可转：暗下去，让旁边的“重新载入”最显眼。 */
+.xsb-seat > .xsb-die[data-off] {
+  background: var(--die);
+  opacity: 0.32;
+}
+
+.xsb-seat > .xsb-die:is(:active, [data-held]) {
+  box-shadow: 0 0 0 var(--die-side);
+  translate: 0 calc(var(--s) * 0.05);
+}
+
+.xsb-die > b {
+  position: absolute;
+  width: 17%;
+  height: 17%;
+  margin: -8.5% 0 0 -8.5%;
+  border-radius: 31%;
+  background: var(--pip);
+}
+
+.xsb-die[data-held] {
+  animation: xsb-shake 0.3s steps(5) infinite;
+}
+
+@keyframes xsb-shake {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+
+  20% {
+    rotate: -5deg;
+  }
+
+  40% {
+    rotate: 4deg;
+  }
+
+  60% {
+    rotate: -3deg;
+  }
+
+  80% {
+    rotate: 5deg;
+  }
+}
+
+.xsb-seat[data-face='pic'] > .xsb-die {
+  visibility: hidden;
+}
+
+.xsb-pic {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 17%;
+  background: var(--c, var(--xs-raised));
+  color: var(--f, var(--xs-yellow));
+  box-shadow: 0 calc(var(--big) * 0.05) 0 var(--die-side);
+  transition: translate 0.09s, box-shadow 0.09s;
+}
+
+.xsb-pic:active {
+  box-shadow: 0 0 0 var(--die-side);
+  translate: 0 calc(var(--big) * 0.05);
+}
+
+.xsb-pic > .xs-glyph {
+  width: calc(var(--big) * 0.46);
+  height: calc(var(--big) * 0.46);
+}
+
+.xsb-pic > .xs-glyph-char {
+  font-size: calc(var(--big) * 0.5);
+}
+
+/* -- 骰子下面的一行 --------------------------------------------------------------- */
+.xsb-slot {
+  display: flex;
+  grid-row: 3;
+  grid-column: 2;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  height: var(--row);
+}
+
+.xsb-hint {
+  flex: 1;
+  align-self: center;
+  color: var(--xs-text-3);
+  font-size: calc(14px * var(--k));
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+.xsb-slot > .xs-btn {
+  height: 100%;
+  padding: 0;
+  border-radius: 16px;
+  font-size: calc(16px * var(--k));
+}
+
+.xsb-slot > .xsb-roll {
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+  background: var(--die);
+  color: var(--pip);
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+}
+
+.xsb-slot > .xsb-roll:hover {
+  background: var(--die-hot);
+}
+
+.xsb-roll > .xsb-die {
+  --s: 30px;
+  flex: 0 0 auto;
+  background: var(--pip);
+  box-shadow: none;
+}
+
+.xsb-roll > .xsb-die > b {
+  background: var(--die);
+}
+
+.xsb-slot > :is(.xsb-play, .xsb-step) {
+  flex: 0 0 auto;
+  width: var(--row);
+  min-width: 44px;
+  font-size: 18px;
+}
+
+.xsb-slot > .xsb-play {
+  border-color: var(--xs-outline);
+  color: var(--xs-text-2);
+}
+
+.xsb-slot > .xsb-play:disabled {
+  visibility: hidden;
+}
+
+.xsb-slot > .xsb-play:hover {
+  border-color: var(--xs-text);
+  color: var(--xs-text);
+}
+
+.xsb-play > .xs-glyph {
+  width: 20px;
+  height: 20px;
+}
+
+.xsb-count {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  color: var(--xs-text-2);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.xsb-slot[data-tight] {
+  gap: 6px;
+}
+
+.xsb-slot[data-tight] > :is(.xsb-play, .xsb-step) {
+  width: 44px;
+}
+
+/* -- 中间窄（平板竖着拿、电脑开半屏）：大字横跨两栏，骰子在说明右边 -------------------------------- */
+.xsb[data-narrow] > .xsb-stage {
+  grid-template-rows: auto minmax(0, 1fr) var(--row);
+}
+
+.xsb[data-narrow] .xsb-say {
+  grid-row: 1 / 3;
+  grid-column: 1 / -1;
+}
+
+.xsb[data-narrow] .xsb-seat {
+  align-self: end;
+  margin-bottom: calc(var(--big) * 0.05);
+}
+
+.xsb[data-narrow] .xsb-do {
+  align-self: end;
+}
+
+.xsb[data-narrow] .xsb-note {
+  padding-right: calc(var(--big) + 20px);
+}
+
+.xsb[data-narrow] .xsb-lead {
+  font-size: 16px;
+  -webkit-line-clamp: 3;
+}
+
+.xsb[data-narrow] .xsb-name {
+  gap: 10px;
+  font-size: 20px;
+}
+
+.xsb[data-narrow] .xsb-name > small {
+  overflow: hidden;
+  font-size: 14px;
+}
+
+.xsb[data-narrow] .xsb-name .num {
+  display: none;
+}
+
+.xsb[data-narrow] .xsb-do > .xs-btn {
+  padding: 0 12px;
+  font-size: 16px;
+}
+
+.xsb[data-narrow] .xsb-search {
+  gap: 8px;
+}
+
+.xsb[data-narrow] .xsb-kinds {
+  gap: 6px;
+}
+
+.xsb[data-narrow] .xsb-kinds > button {
+  padding: 0 14px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+/* 只留小骰子，字给读屏软件听 */
+.xsb[data-narrow] .xsb-roll,
+.xsb[data-small] [data-picked] .xsb-roll {
+  gap: 0;
+  font-size: 0;
+}
+
+.xsb[data-narrow] [data-tight] > .xsb-count {
+  font-size: 0;
+}
+
+.xsb[data-narrow] .xsb-hint {
+  font-size: 13px;
+}
+
+/* -- 手机：外圈只看得见上下两排，左右两边在屏幕外面接上 ------------------------------------------ */
+.xsb[data-small] {
+  margin: 0;
+  overflow: hidden;
+}
+
+/* 分开写：连着写两句，构建时会并成后一句，不认识 clip 的旧手机就什么都不裁了。 */
+@supports (overflow: clip) {
+  .xsb[data-small] {
+    overflow: clip;
+  }
+}
+
+.xsb[data-small] > .xsb-stage {
+  grid-template-rows: auto minmax(0, 1fr) 48px 48px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 8px;
+}
+
+.xsb[data-small] .xsb-say {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+
+/* 说明一行两行都占两行的地方：换了类别、清单刚读到，骰子不会上下挪。 */
+.xsb[data-small] .xsb-note {
+  min-height: calc(15px * 1.55 * 2);
+  margin-top: 8px;
+}
+
+.xsb[data-small] .xsb-name {
+  gap: 10px;
+  font-size: 19px;
+}
+
+.xsb[data-small] .xsb-name > small {
+  overflow: hidden;
+  font-size: 14px;
+}
+
+.xsb[data-small] .xsb-name > small > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xsb[data-small] .xsb-name .num {
+  display: none;
+}
+
+.xsb[data-small] .xsb-lead {
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.xsb[data-small] .xsb-seat {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  margin: auto;
+}
+
+.xsb[data-small] .xsb-do {
+  grid-row: 3;
+  grid-column: 1 / -1;
+}
+
+.xsb[data-small] [data-picked] > .xsb-do {
+  grid-column: 1;
+}
+
+.xsb[data-small] .xsb-stage:not([data-do='acts']) > .xsb-do {
+  display: none;
+}
+
+.xsb[data-small] .xsb-do > .xs-btn {
+  flex: 1;
+  height: 48px;
+  padding: 0 12px;
+  font-size: 16px;
+}
+
+.xsb[data-small] .xsb-slot {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  height: 48px;
+}
+
+.xsb[data-small] [data-picked] > .xsb-slot {
+  grid-column: 2;
+}
+
+.xsb[data-small] .xsb-slot > .xs-btn {
+  border-radius: 13px;
+}
+
+.xsb[data-small] [data-picked] .xsb-roll {
+  flex: 0 0 auto;
+  width: 48px;
+}
+
+.xsb[data-small] .xsb-slot > :is(.xsb-play, .xsb-step) {
+  width: 48px;
+}
+
+.xsb[data-small] .xsb-count {
+  min-width: 46px;
+}
+
+.xsb[data-small] .xsb-kinds {
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+
+.xsb[data-small] .xsb-kinds > button {
+  flex: 1;
+  justify-content: center;
+  height: 48px;
+  padding: 0 4px;
+  border-radius: 13px;
+  font-size: 15px;
+}
+
+.xsb[data-small] .xsb-search {
+  grid-row: 4;
+  grid-column: 1 / -1;
+  gap: 8px;
+  height: 48px;
+  padding: 0 6px 0 14px;
+  border-radius: 13px;
+}
+
+.xsb[data-small] .xsb-search > input {
+  font-size: 16px;
+}
+
+/* 看得见的高度不够（多数手机的浏览器都是这样）：骰子和选中后的图挪到说明右边，不单占一行。 */
+.xsb[data-low] .xsb-say {
+  grid-row: 1 / 3;
+}
+
+.xsb[data-low] .xsb-seat {
+  grid-row: 1 / 3;
+  align-self: end;
+  justify-self: end;
+  margin: 0 0 calc(var(--big) * 0.05);
+}
+
+.xsb[data-low] .xsb-note {
+  padding-right: calc(var(--big) + 16px);
+}
+
+.xsb[data-low] .xsb-lead {
+  -webkit-line-clamp: 3;
+}

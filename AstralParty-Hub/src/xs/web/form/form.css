@@ -1,0 +1,234 @@
+/* ==========================================================================
+   要填写的东西：一项一项的输入框、保存的那一排、选文件的地方、一行一行的清单。
+   作者管理模组、账号、投稿都用它。类名一律 .xsf- 开头，颜色只用现有的变量。
+   ========================================================================== */
+
+.xsf-fine {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xsf-form {
+  display: grid;
+  gap: 24px;
+  margin-top: 28px;
+}
+
+/* 两项并排时，一边有说明、一边没有，输入框也要对齐。 */
+.xsf-form .xsw-pair {
+  align-items: start;
+  gap: 24px 20px;
+}
+
+/* -- 一项 ------------------------------------------------------------------------- */
+.xsf-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.xsf-count {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xsf-count[data-over] {
+  color: var(--xs-text);
+  font-weight: 700;
+}
+
+.xsf-field > small {
+  line-height: 1.6;
+}
+
+.xsf-field > .xsf-bad {
+  justify-self: start;
+  padding: 5px 10px;
+  border-radius: var(--xs-r-cell);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+  font-size: 14px;
+}
+
+.xsf-field .xs-select {
+  width: 100%;
+  height: 48px;
+  font-size: 16px;
+}
+
+.xsf-field textarea.xs-input {
+  display: block;
+  height: auto;
+  padding: 11px 14px;
+  line-height: 1.7;
+  resize: vertical;
+}
+
+/* 正在保存，暂时不能改。 */
+.xsf-field .xs-input[readonly] {
+  color: var(--xs-text-3);
+}
+
+.xsf-field :is(.xs-input, .xs-select)[aria-invalid='true'] {
+  border-color: var(--xs-note-fg);
+}
+
+/* -- 保存，以及保存的结果 -------------------------------------------------------------- */
+.xsf-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.xsf-said {
+  color: var(--xs-text-2);
+  line-height: 1.6;
+}
+
+.xsf-failed {
+  flex: 1 1 100%;
+}
+
+/* -- 选文件 ------------------------------------------------------------------------ */
+.xsf-pick,
+.xsf-drop {
+  position: relative;
+  cursor: pointer;
+}
+
+.xsf-pick:has(:focus-visible),
+.xsf-drop:has(:focus-visible) {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: 2px;
+}
+
+@supports not selector(:has(a)) {
+  .xsf-pick:focus-within,
+  .xsf-drop:focus-within {
+    outline: 2px solid var(--xs-pink-text);
+    outline-offset: 2px;
+  }
+}
+
+.xsf-pick[data-off] {
+  border-color: var(--xs-outline);
+  color: var(--xs-outline);
+}
+
+.xsf-pick[data-off],
+.xsf-drop[data-off] {
+  cursor: progress;
+}
+
+.xsf-drop {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 26px 20px;
+  border: 1.5px dashed var(--xs-outline);
+  border-radius: var(--xs-r-btn-lg);
+  text-align: center;
+  transition: background-color var(--xs-fast) ease, border-color var(--xs-fast) ease;
+}
+
+.xsf-drop:hover:not([data-off]),
+.xsf-drop[data-over] {
+  border-color: var(--xs-outline-strong);
+  background: var(--xs-hover);
+}
+
+.xsf-drop[data-full] {
+  border-style: solid;
+  background: var(--xs-surface);
+}
+
+.xsf-drop > .xs-sign {
+  margin-bottom: 6px;
+  color: var(--xs-text-3);
+  font-size: 20px;
+}
+
+.xsf-drop > strong {
+  max-width: 100%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.xsf-drop > small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.xsf-drag {
+  color: var(--xs-text-3);
+  font-weight: 400;
+}
+
+/* 用手指点的设备上没有“拖到这里”。 */
+@media (hover: none) {
+  .xsf-drag {
+    display: none;
+  }
+}
+
+.xsf-again {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* -- 一行一行的清单 ------------------------------------------------------------------- */
+.xsf-rows {
+  margin-top: 12px;
+}
+
+.xsf-save + .xsf-rows,
+.xsf-form + .xsf-rows {
+  margin-top: 28px;
+}
+
+.xsf-rows > li {
+  display: grid;
+  gap: 6px;
+  padding: 16px 0;
+  border-top: 1px solid var(--xs-line);
+  line-height: 1.7;
+}
+
+.xsf-rows > li > small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsf-rows .xsf-form {
+  margin: 8px 0 12px;
+}
+
+.xsf-rows + .xs-btn {
+  margin-top: 8px;
+}
+
+.xsf-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+.xsf-row-head > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.xsf-row-head > time {
+  margin-left: auto;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  white-space: nowrap;
+}

@@ -1,0 +1,69 @@
+/* 收藏按钮，和点开的“放进哪个收藏夹”。介绍页和收藏页共用。 */
+.xsd-save {
+  position: relative;
+}
+
+.xsd-save > .xs-pop {
+  top: calc(100% + 4px);
+  left: 0;
+  width: 232px;
+  max-height: 300px;
+  overflow: auto;
+  padding: 8px;
+  transform-origin: top left;
+}
+
+.xsd-save > .xs-pop i {
+  flex: none;
+  width: 16px;
+  font-style: normal;
+}
+
+/* 名字长的占两三行，看得到全名。 */
+.xsd-save > .xs-pop > .xs-menu-item {
+  height: auto;
+  min-height: 44px;
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+
+/* 收藏夹多的时候，点的可能是下面的一个：没有成功的原因停在上面，不用往回翻。 */
+.xsd-save > .xs-pop > .xsw-error {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.xsd-save > .xs-pop > .xsw-error ~ .xs-menu-item {
+  scroll-margin-top: 72px;
+}
+
+.xsd-save > .xsw-error {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  /* 很窄的时候，后面的按钮会换到下一行，正好在它下面。 */
+  z-index: 1;
+  width: 232px;
+  font-size: 13px;
+}
+
+/* 清单右边那一栏：菜单和那一排按钮一样宽，往上打开，不会伸到屏幕外面。 */
+.xsl-side .xsd-save {
+  position: static;
+}
+
+.xsl-side .xsd-save > .xs-pop {
+  top: auto;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: auto;
+  transform-origin: bottom left;
+}
+
+.xsl-side .xsd-save > .xsw-error {
+  right: 0;
+  width: auto;
+}

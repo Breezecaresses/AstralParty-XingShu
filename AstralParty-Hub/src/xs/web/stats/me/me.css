@@ -1,0 +1,660 @@
+/* ==========================================================================
+   我的战绩。填一个 UID，看最近十局、每一局四个人的结算、常用的角色和模式。类名一律 .xsme- 开头。
+   一行格子和深浅的颜色在 stats/stats.css；胜率方块、最近十局、左右两栏在 account/record/record.css。
+   ========================================================================== */
+
+/* -- 填 UID ------------------------------------------------------------------------ */
+.xsme-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 24px;
+}
+
+.xsme-ask > .xsme-uid {
+  flex: 0 1 300px;
+  height: 52px;
+  margin-left: 0;
+  padding: 0 14px 0 18px;
+}
+
+.xsme-uid > b {
+  color: var(--xs-text-3);
+  font-weight: 600;
+}
+
+/* 多写一层：清单搜索框的字号写得一样重，谁在后面不一定。 */
+.xsme-ask .xsme-uid > input {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xsme-ask > .xs-btn {
+  height: 52px;
+  padding: 0 24px;
+}
+
+.xsme-ask > .xs-link {
+  margin-left: 8px;
+}
+
+.xsme-ask > .xsw-error {
+  flex: 0 1 auto;
+}
+
+/* 报错单独占一行，不把按钮挤走。 */
+.xsme-ask::after {
+  order: 1;
+  width: 100%;
+  margin-top: -10px;
+  content: '';
+}
+
+.xsme-ask > .xsw-error {
+  order: 2;
+}
+
+.xsme-tip {
+  max-width: 40em;
+  margin-top: 14px;
+  color: var(--xs-text-3);
+  line-height: 1.7;
+}
+
+/* -- 展开的那一局 -------------------------------------------------------------------- */
+.xsme-settle {
+  outline: 0;
+  margin-top: 30px;
+  padding: 26px 28px 24px;
+  border-radius: 22px;
+  background: var(--xs-surface);
+}
+
+/* 尖角指着上面展开的是哪一块。方块排成一行的宽屏幕上才有。 */
+@media (min-width: 1240.02px) {
+  .xsr-road[data-open]::after {
+    position: absolute;
+    top: calc(100% + 21px);
+    left: calc(var(--n) * (var(--w) + var(--g)) + var(--w) / 2 - 11px);
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    background: var(--xs-surface);
+    content: '';
+    transform: rotate(45deg);
+    transition: left 180ms var(--xs-ease);
+  }
+}
+
+.xsme-settle h3 {
+  font-size: 24px;
+  line-height: 1.4;
+}
+
+.xsme-settle > header > p {
+  min-height: 24px;
+  margin-top: 2px;
+  color: var(--xs-text-3);
+  line-height: 24px;
+}
+
+.xsme-settle > .xsw-error {
+  width: fit-content;
+  margin-top: 12px;
+}
+
+.xsme-miss {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 16px;
+}
+
+/* 还在读的时候先占住地方，读到了下面不会猛地往下掉。 */
+.xsme-wait {
+  display: grid;
+  gap: 10px;
+  margin-top: 40px;
+}
+
+.xsme-wait > i {
+  height: 88px;
+  border-radius: 11px;
+  background: var(--h0);
+  opacity: 0.6;
+}
+
+/* 一格一格的数字，深浅说的是占多少。 */
+.xsme-sheet {
+  width: calc(100% + 8px);
+  margin: 14px -4px 0;
+  border-spacing: 4px;
+  border-collapse: separate;
+  table-layout: fixed;
+}
+
+.xsme-sheet :is(th, td) {
+  padding: 0;
+  font-weight: 400;
+}
+
+.xsme-sheet > thead th {
+  padding-bottom: 4px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: center;
+  vertical-align: bottom;
+}
+
+.xsme-sheet:not([data-tall]) > thead th:first-child {
+  width: 232px;
+}
+
+.xsme-sheet td {
+  height: 44px;
+  border-radius: 9px;
+  background: var(--c, none);
+  color: var(--f, var(--xs-text-3));
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.xsme-sheet td[colspan] {
+  height: auto;
+  padding: 2px 0 12px 56px;
+  text-align: left;
+}
+
+/* 一个人是谁 */
+.xsme-who {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  margin-right: 8px;
+  padding: 0 10px 0 4px;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.xsme-who > span:nth-child(2) {
+  min-width: 0;
+}
+
+.xsme-who :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsme-who strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xsme-who small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsme-who > .xs-sign {
+  color: var(--xs-text-3);
+  opacity: 0;
+}
+
+a.xsme-who:focus-visible {
+  background: var(--xs-bg);
+}
+
+a.xsme-who:is(:hover, :focus-visible) > .xs-sign {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  a.xsme-who:hover {
+    background: var(--xs-bg);
+  }
+}
+
+.xsme-who[data-self] > .xs-tile,
+a.xsme-who:is(:hover, :focus-visible) > .xs-tile {
+  background: var(--xs-pink);
+  box-shadow: 0 4px 0 var(--xsw-piece-side);
+  color: #fff;
+  transform: translateY(-2px);
+}
+
+a.xsme-who:active > .xs-tile {
+  box-shadow: none;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(a.xsme-who, a.xsme-hero):is(:hover, :focus-visible) .xsw-figure {
+    animation: xsw-hop 260ms steps(3, end);
+  }
+}
+
+/* 拿的筹码 */
+.xsme-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.xsme-chips > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--xs-text-2);
+  font-size: 13px;
+  line-height: 26px;
+}
+
+.xsme-chips img {
+  width: 26px;
+  height: 26px;
+}
+
+.xsme-none {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 26px;
+}
+
+.xsme-sub {
+  margin: 26px 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.xsme-packs > li {
+  padding: 10px 0;
+}
+
+.xsme-packs > li + li {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsme-packs strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.xsme-packs small {
+  margin-left: 10px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* -- 角色、模式、名次 ----------------------------------------------------------------- */
+.xsme-cast > header,
+.xsme-modes > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 18px;
+  min-height: 44px;
+  margin-bottom: 10px;
+}
+
+.xsme-key {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsme-key > i {
+  width: 11px;
+  height: 11px;
+  margin-left: 10px;
+  border-radius: 3px;
+  background: var(--h1);
+}
+
+.xsme-key > [data-won] {
+  background: var(--xs-text);
+}
+
+.xsme-key > [data-none] {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--h2);
+}
+
+.xsme-cells {
+  display: grid;
+  grid-template-columns: repeat(var(--of), minmax(0, 11px));
+  gap: 3px;
+  color: var(--xs-text);
+}
+
+/* 只有几局时，一局一格画得大一些，数字跟在格子后面。 */
+[data-few] .xsme-hero {
+  grid-template-columns: 40px 112px 216px var(--played, 44px) minmax(0, 1fr) 12px;
+}
+
+[data-few] .xsme-cells {
+  grid-template-columns: repeat(var(--of), minmax(0, 18px));
+  gap: 4px;
+}
+
+[data-few] .xsme-cells > i {
+  border-radius: 5px;
+}
+
+/* 从左往右：赢的、没有赢的、不算输赢的、空着的零头。 */
+.xsme-cells > i {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: linear-gradient(90deg, currentColor var(--win), var(--h1) var(--win) var(--known), transparent var(--known));
+}
+
+/* 不算输赢的只有一圈边。最后一格只有零头的，边也只画到那里。 */
+.xsme-cells > [data-none] {
+  box-shadow: inset 0 0 0 1.5px var(--h2);
+  clip-path: inset(0 calc(100% - var(--all)) 0 0);
+}
+
+.xsme-hero {
+  grid-template-columns: 40px 112px minmax(0, 1fr) var(--played, 62px) 176px 12px;
+}
+
+/* 英文写成 “1,234 played”，占的地方多一些。 */
+.xsme-hero:lang(en) {
+  --played: 92px;
+}
+
+[data-few] .xsme-hero:lang(en) {
+  --played: 72px;
+}
+
+.xsme-hero:is(:hover, :focus-visible) > .xsme-cells {
+  color: var(--xs-pink);
+}
+
+.xsme-hero > .xs-sign {
+  color: var(--xs-text-3);
+  opacity: 0;
+}
+
+.xsme-hero:is(:hover, :focus-visible) > .xs-sign {
+  opacity: 1;
+}
+
+.xsme-said {
+  white-space: nowrap;
+}
+
+.xsme-said > small {
+  margin-left: 10px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsme-rest {
+  display: grid;
+  gap: 44px;
+}
+
+.xsme-modes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 10px 0;
+}
+
+.xsme-modes li + li {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsme-modes strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.xsme-modes .xsme-said {
+  grid-column: 1;
+  color: var(--xs-text-2);
+  font-size: 14px;
+}
+
+.xsme-modes .xsme-cells {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+}
+
+.xsme-ranks + p {
+  margin-top: 12px;
+  color: var(--xs-text-3);
+}
+
+/* -- 窄一些的窗口 --------------------------------------------------------------------- */
+/* 这一句常常排到下一行去，和输入框左边对齐。 */
+@media (max-width: 1180px) {
+  .xsme-ask > .xs-link {
+    margin-left: 0;
+  }
+}
+
+@media (min-width: 1240.02px) and (max-width: 1420px) {
+  .xsme .xsr-told-acts > .xs-btn {
+    padding: 0 14px;
+  }
+}
+
+@media (max-width: 1420px) {
+  .xsme-sheet:not([data-tall]) > thead th:first-child {
+    width: 190px;
+  }
+
+  .xsme-sheet > thead th {
+    font-size: 12px;
+  }
+
+  .xsme-sheet td {
+    font-size: 14px;
+  }
+
+  .xsme-who {
+    gap: 10px;
+    margin-right: 2px;
+    padding-right: 4px;
+  }
+}
+
+/* 倒过来：一项一行，四个人四列。 */
+.xsme-sheet[data-tall] > tbody th {
+  padding-right: 6px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  text-align: left;
+}
+
+.xsme-sheet[data-tall] > thead td {
+  width: 104px;
+}
+
+.xsme-sheet[data-tall] > thead th {
+  padding-bottom: 8px;
+  color: var(--xs-text);
+}
+
+.xsme-sheet[data-tall] td {
+  height: 40px;
+}
+
+.xsme-sheet[data-tall] .xsme-who {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: auto;
+  margin: 0;
+  padding: 10px 2px 6px;
+  text-align: center;
+}
+
+.xsme-sheet[data-tall] .xsme-who > span:nth-child(2) {
+  width: 100%;
+}
+
+.xsme-sheet[data-tall] .xsme-who > .xs-sign {
+  display: none;
+}
+
+/* 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsme-ask {
+    gap: 10px;
+    margin-top: 20px;
+  }
+
+  .xsme-ask > .xsme-uid {
+    flex: 1 1 180px;
+    max-width: none;
+  }
+
+  .xsme-ask > .xs-btn {
+    padding: 0 18px;
+  }
+
+  .xsme .xsr-told {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xsme .xsr-told > :is(.xsr-told-acts, span) {
+    grid-row: auto;
+    grid-column: 1;
+    margin-top: 12px;
+  }
+
+  .xsme-settle {
+    margin: 24px -8px 0;
+    padding: 20px 14px 18px;
+    border-radius: 18px;
+  }
+
+  .xsme-settle h3 {
+    font-size: 20px;
+  }
+
+  .xsme-sheet[data-tall] {
+    width: calc(100% + 6px);
+    margin: 10px -3px 0;
+    border-spacing: 3px;
+  }
+
+  .xsme-sheet[data-tall] > thead td {
+    width: 66px;
+  }
+
+  .xsme-sheet[data-tall] > tbody th {
+    padding-right: 2px;
+    font-size: 13px;
+  }
+
+  .xsme-who strong {
+    font-size: 13px;
+  }
+
+  .xsme-who small {
+    font-size: 12px;
+  }
+
+  .xsme .xsme-hero {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-content: center;
+    gap: 6px 14px;
+    height: 68px;
+  }
+
+  .xsme-hero > .xs-tile {
+    grid-row: 1 / 3;
+  }
+
+  .xsme-hero > .xsme-said {
+    grid-area: 1 / 3;
+    text-align: right;
+  }
+
+  .xsme-hero > .xsme-cells {
+    grid-area: 2 / 2;
+  }
+
+  .xsme-hero > .xst-n {
+    grid-area: 2 / 3;
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .xsme-hero > .xs-sign,
+  .xsme-hero > .xsme-said > small {
+    display: none;
+  }
+
+  .xsme-key > i {
+    margin-left: 6px;
+  }
+}
+
+@media (forced-colors: active) {
+  .xsme-settle {
+    border: 1px solid;
+  }
+
+  .xsr-road[data-open]::after {
+    display: none;
+  }
+
+  .xsme-sheet td[data-heat],
+  .xsme-ranks > li {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+
+  /* 深浅在这里看不出来，说深浅的半句也不写。 */
+  .xsme-settle .xst-scale > :first-child {
+    display: none;
+  }
+
+  .xsme-cells > i {
+    background: linear-gradient(90deg, CanvasText var(--win), Canvas var(--win));
+    outline: 1px solid GrayText;
+    outline-offset: -1px;
+    forced-color-adjust: none;
+  }
+
+  .xsme-key > i {
+    background: Canvas;
+    outline: 1px solid GrayText;
+    outline-offset: -1px;
+    forced-color-adjust: none;
+  }
+
+  .xsme-key > [data-won] {
+    background: CanvasText;
+  }
+
+  :is(.xsme-key, .xsme-cells) > [data-none] {
+    outline-style: dashed;
+  }
+
+  .xsme-who[data-self] > .xs-tile {
+    outline: 3px solid Highlight;
+  }
+}

@@ -2,7 +2,6 @@ import type { ReplayAnalysisReport, ReplayPlayerReport, ReplayStep } from '../..
 import { gameCatalog, isPreviewCharacter } from '../../../shared/gameLibrary.ts';
 import { assetUrl, installedArtworkUrl } from '../../../shared/runtime.ts';
 import { playerSeatColor, replayActor } from './replayShared.ts';
-import monsterPortraits from './replayMonsterPortraits.generated.json' with { type: 'json' };
 
 type BoardSeat = { label: string; color: string; player?: ReplayPlayerReport; portrait?: string; name?: string };
 export const TEMP_SEAT_COLOR = '#64748b';
@@ -13,22 +12,6 @@ export function boardPortrait(heroId: number) {
   const hero = gameCatalog.characters.find(c => c.id === heroId);
   if (!hero?.image || isPreviewCharacter(hero)) return;
   return installedArtworkUrl(hero.image) || assetUrl(gameCatalog.assets[hero.image] || '') || undefined;
-}
-
-// Monster.Infos / STRMonster, 3.3.0. "id" in a replay identifies a spawn,
-// not the species. Only catalog keys can enter an artwork URL. Some older
-// replays have names but no heroId, and several forms share the same art.
-const monstersByHero = new Map(monsterPortraits.map(m => [m.id, m.image]));
-const monstersByName = new Map(monsterPortraits.map(m => [m.name, m.image]));
-declare const __REPLAY_PNGS__: string[];
-const availablePngs = new Set(typeof __REPLAY_PNGS__ === 'undefined' ? [] : __REPLAY_PNGS__);
-
-export function monsterPortrait(m: { heroId?: number | string; name: string }, pngs: ReadonlySet<string> = availablePngs) {
-  const id = typeof m.heroId === 'string' && /^\d+$/.test(m.heroId) ? Number(m.heroId) : m.heroId;
-  const image = (typeof id === 'number' ? monstersByHero.get(id) : undefined) ?? monstersByName.get(m.name.trim());
-  if (!image) return;
-  const file = image + '.png';
-  return installedArtworkUrl(image) || assetUrl(gameCatalog.assets[image] || (pngs.has(file) ? 'catalog/' + file : '')) || undefined;
 }
 
 const GRID_CELL = 82;

@@ -1,0 +1,1023 @@
+/* ==========================================================================
+   开发者中心：把模组放进来、填写资料、看审核进度。
+   类名一律 .xsp- 开头，前面多写一层 .xsp：别的页面的样式排在后面时也盖不过来。
+   ========================================================================== */
+
+.xsp {
+  padding: 28px 0 88px;
+}
+
+.xsp h1 {
+  font-size: 76px;
+  line-height: 1.18;
+  letter-spacing: 0.01em;
+}
+
+.xsp h1:focus {
+  outline: 0;
+}
+
+.xsp h1 > span {
+  display: block;
+}
+
+.xsp h2 {
+  font-size: 24px;
+  line-height: 1.4;
+}
+
+.xsp .xsp-lead {
+  max-width: 34em;
+  margin-top: 18px;
+  color: var(--xs-text-2);
+  font-size: 17px;
+  line-height: 1.75;
+}
+
+.xsp .xsp-fine {
+  margin-top: 14px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xsp .xs-btn {
+  min-height: 48px;
+}
+
+.xsp :is(.xs-inline-link, .xsp-left > .xs-link, .xsp-ways > .xs-link, .xsp-all > .xs-link) {
+  color: var(--xs-text);
+  font-size: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--xs-outline);
+  text-underline-offset: 4px;
+}
+
+.xsp :is(.xs-inline-link, .xsp-left > .xs-link, .xsp-ways > .xs-link, .xsp-all > .xs-link):hover {
+  color: var(--xs-pink-text);
+  text-decoration-color: currentColor;
+}
+
+/* -- 刚打开：空着的大格子 -------------------------------------------------------------- */
+.xsp-hello {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 72px;
+  --hole: 420px;
+}
+
+.xsp-hello > :is(header, .xsp-start) {
+  grid-column: 1;
+}
+
+.xsp-start {
+  margin-top: 26px;
+}
+
+.xsp-start > .xsw-error {
+  max-width: 34em;
+  margin-top: 14px;
+}
+
+.xsp-hole {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  grid-row: 1 / 4;
+  grid-column: 2;
+  align-items: center;
+  justify-content: center;
+  width: var(--hole);
+  height: var(--hole);
+  border: 3px dashed var(--xs-outline);
+  border-radius: calc(var(--hole) * 0.12);
+  color: var(--xs-text-3);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color var(--xs-fast) ease, border-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xsp-hole > .xs-sign {
+  margin-bottom: 18px;
+  font-size: 84px;
+}
+
+.xsp-hole > strong {
+  color: var(--xs-text);
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.xsp-hole > small {
+  margin-top: 4px;
+  padding: 0 14px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xsp-hole > small > span {
+  display: block;
+}
+
+.xsp-hole:hover,
+[data-over] > .xsp-hello > .xsp-hole {
+  border-color: var(--xs-pink);
+  background: rgba(216, 31, 104, 0.07);
+  color: var(--xs-pink-text);
+}
+
+.xsp-hole:has(:focus-visible) {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: 4px;
+}
+
+@supports not selector(:has(a)) {
+  .xsp-hole:focus-within {
+    outline: 2px solid var(--xs-pink-text);
+    outline-offset: 4px;
+  }
+}
+
+.xsp-touch {
+  display: none;
+}
+
+/* 最近更新的三个：离空着的那一格越近越大。 */
+.xsp-trail {
+  position: absolute;
+  right: calc(var(--hole) + 36px);
+  bottom: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  width: 298px;
+}
+
+.xsp-trail > p {
+  width: 100%;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xsp-trail > a {
+  --size: 66px;
+
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: calc(var(--size) * 0.19);
+  background: var(--c);
+  color: var(--f);
+  text-decoration: none;
+  transition: transform var(--xs-fast) var(--xs-ease);
+}
+
+.xsp-trail > a:nth-of-type(2) {
+  --size: 88px;
+}
+
+.xsp-trail > a:nth-of-type(3) {
+  --size: 116px;
+}
+
+.xsp-trail > a:hover {
+  transform: translateY(-4px);
+}
+
+.xsp-trail .xs-glyph-char {
+  font-size: calc(var(--size) * 0.5);
+}
+
+/* -- 两栏：左边填写，右边是放到工坊里的样子 ------------------------------------------------- */
+.xsp-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 72px;
+  align-items: start;
+}
+
+.xsp-sheet {
+  transition: opacity var(--xs-slow) ease;
+}
+
+.xsp-sheet[inert] {
+  opacity: 0.6;
+}
+
+.xsp .xsp-sheet > h1 {
+  font-size: 52px;
+}
+
+.xsp-left {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  min-height: 34px;
+  margin-top: 6px;
+  color: var(--xs-text-2);
+  font-size: 16px;
+  line-height: 34px;
+}
+
+.xsp .xsp-left > .xs-link {
+  padding: 0;
+  line-height: 34px;
+}
+
+/* 放进来的文件。整个窗口都能放，拖着的时候这一条亮起来。 */
+.xsp-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 80px;
+  margin-top: 22px;
+  padding: 14px 16px;
+  border-radius: var(--xs-r-launch);
+  background: var(--xs-surface);
+}
+
+[data-over] .xsp-strip:not([data-empty]),
+[data-over] .xsp-strip > .xsf-drop {
+  outline: 2px dashed var(--xs-pink);
+  outline-offset: -2px;
+}
+
+.xsp-strip > .xs-sign {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 11px;
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-raised);
+  color: var(--xs-yellow);
+}
+
+.xsp-strip > div:not(.xsw-acts) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.xsp-strip strong {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.xsp-strip p {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.xsp .xsf-bad {
+  display: inline-block;
+  justify-self: start;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: var(--xs-r-cell);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.xsp .xsf-field > .xsf-bad {
+  margin-top: 0;
+}
+
+.xsp-strip[data-empty] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 0;
+  background: none;
+}
+
+.xsp-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+}
+
+/* -- 一项一项 ----------------------------------------------------------------------- */
+.xsp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 28px;
+  align-items: start;
+  margin-top: 26px;
+}
+
+.xsp-wide {
+  grid-column: 1 / -1;
+}
+
+.xsp-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+  align-items: start;
+}
+
+.xsp-grid fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.xsp-grid legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.xsp-types > div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.xsp-types label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.xsp-types i {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--xs-outline);
+  border-radius: 4px;
+  background: var(--c);
+}
+
+.xsp-types label:hover:not([data-on]) {
+  background: var(--xs-cell-off-hover);
+}
+
+.xsp-types label[data-on] {
+  background: var(--xs-pink);
+  box-shadow: 0 4px 0 var(--xsw-piece-side);
+  color: var(--xs-on-pink);
+  font-weight: 700;
+}
+
+.xsp-types label:has(:focus-visible) {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: 2px;
+}
+
+.xsp-types label[data-on]:has(:focus-visible) {
+  outline-offset: 5px;
+}
+
+@supports not selector(:has(a)) {
+  .xsp-types label:focus-within {
+    outline: 2px solid var(--xs-pink-text);
+    outline-offset: 5px;
+  }
+}
+
+.xsp-platforms > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+.xsp-platforms .xsw-check {
+  align-items: center;
+  height: 44px;
+  color: var(--xs-text);
+  font-size: 15px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.xsp-url {
+  overflow-wrap: anywhere;
+}
+
+.xsp-more {
+  margin-top: 30px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsp-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.xsp-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.xsp-more > summary > .xs-sign {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  transform: rotate(-90deg);
+  transition: transform var(--xs-fast) var(--xs-ease);
+}
+
+.xsp-more[open] > summary > .xs-sign {
+  transform: none;
+}
+
+.xsp-more > summary > small {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.xsp-more > summary:hover > span {
+  color: var(--xs-pink-text);
+}
+
+.xsp-more > .xsp-grid {
+  margin-top: 6px;
+}
+
+.xsp-cover {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xsp-cover > .xsf-drop {
+  display: flex;
+  flex: 1 1 0;
+  gap: 14px;
+  align-items: center;
+  min-width: 0;
+  min-height: 72px;
+  padding: 10px 16px;
+  text-align: left;
+}
+
+.xsp-cover > .xsf-drop > .xs-sign {
+  margin: 0 4px;
+}
+
+.xsp-cover > .xsf-drop > span {
+  min-width: 0;
+}
+
+.xsp-cover :is(strong, small) {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.xsp-cover small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsp-cover img {
+  flex: 0 0 auto;
+  width: 50px;
+  height: 50px;
+  border-radius: var(--xs-r-tile);
+  object-fit: cover;
+}
+
+/* -- 右边 --------------------------------------------------------------------------- */
+.xsp-side {
+  --art: 300px;
+
+  position: sticky;
+  top: 24px;
+  width: var(--art);
+}
+
+.xsp-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: var(--art);
+  height: var(--art);
+  border-radius: calc(var(--art) * 0.12);
+  background: var(--c, var(--xs-tile));
+  color: var(--f, var(--xs-cell-off-glyph));
+  transition: background-color var(--xs-slow) var(--xs-ease);
+}
+
+.xsp-art > .xs-glyph-char {
+  font-size: calc(var(--art) * 0.54);
+}
+
+.xsp-art > .xs-sign {
+  font-size: calc(var(--art) * 0.32);
+}
+
+.xsp-name {
+  margin-top: 18px;
+  font-size: 27px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.xsp-name > small {
+  display: block;
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-sans);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.xsp-by {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin-top: 4px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.xsp-send {
+  margin-top: 18px;
+}
+
+.xsp-send > .xs-btn {
+  width: 100%;
+  height: 52px;
+  border-radius: var(--xs-r-btn-lg);
+  font-size: 16px;
+}
+
+.xsp-send > p:not(.xsw-error) {
+  margin-top: 10px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.xsp-send > .xsf-said {
+  display: none;
+}
+
+.xsp-send > .xsw-error {
+  margin-top: 10px;
+}
+
+/* -- 投好了 ------------------------------------------------------------------------- */
+.xsp .xsp-sent > h1 {
+  font-size: 60px;
+}
+
+.xsp-sent > .xsp-steps {
+  margin-top: 26px;
+}
+
+.xsp-sent > .xsw-acts {
+  margin-top: 26px;
+}
+
+.xsp-steps {
+  display: flex;
+  gap: 5px;
+}
+
+.xsp-steps > span {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 76px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1.5px solid var(--xs-line);
+  border-radius: 9px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.xsp-steps > [data-done] {
+  border-color: transparent;
+  background: var(--xs-raised);
+  color: var(--xs-on-raised);
+}
+
+.xsp-steps > [data-now='wait'] {
+  border-color: transparent;
+  background: var(--xs-pink);
+  box-shadow: 0 3px 0 var(--xsw-piece-side);
+  color: var(--xs-on-pink);
+  font-weight: 700;
+}
+
+.xsp-steps > [data-now='bad'] {
+  border-color: transparent;
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+  font-weight: 700;
+}
+
+/* -- 你的投稿、想写一个插件 -------------------------------------------------------------- */
+.xsp-part {
+  margin-top: 64px;
+}
+
+.xsp-rows,
+.xsp-learn {
+  margin-top: 12px;
+}
+
+.xsp-rows > li + li {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsp-rows a,
+.xsp-learn a {
+  display: grid;
+  align-items: center;
+  margin: 0 -14px;
+  padding: 10px 14px;
+  border-radius: var(--xs-r-btn-lg);
+  color: inherit;
+  text-decoration: none;
+}
+
+.xsp-rows a {
+  grid-template-columns: 44px minmax(0, 1fr) auto 110px;
+  gap: 18px;
+  min-height: 78px;
+}
+
+.xsp-learn {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0 28px;
+}
+
+.xsp-learn a {
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 16px;
+  min-height: 84px;
+}
+
+.xsp :is(.xsp-rows, .xsp-learn) a:hover {
+  background: var(--xs-surface);
+}
+
+.xsp-tile {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  background: var(--c, var(--xs-tile));
+  color: var(--f, var(--xs-tile-fg));
+}
+
+.xsp-tile > .xs-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.xsp-tile > .xs-sign {
+  font-size: 20px;
+}
+
+.xsp-tile > .xs-glyph-char {
+  font-size: 21px;
+}
+
+.xsp :is(.xsp-rows, .xsp-learn) a:hover > .xsp-tile {
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+}
+
+.xsp-what {
+  min-width: 0;
+}
+
+.xsp-what > :is(strong, small) {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.xsp-what > strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.xsp-what > small {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.xsp-go {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  text-align: right;
+}
+
+.xsp-rows a:hover > .xsp-go {
+  color: var(--xs-pink-text);
+}
+
+.xsp-none {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  min-height: 60px;
+  margin-top: 6px;
+  color: var(--xs-text-2);
+}
+
+.xsp-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  margin-top: 12px;
+  font-size: 15px;
+}
+
+/* -- 小一些的窗口 ------------------------------------------------------------------- */
+@media (max-height: 800px) {
+  .xsp h1 {
+    font-size: 68px;
+  }
+
+  .xsp-hello {
+    --hole: 380px;
+  }
+
+  .xsp-side {
+    --art: 260px;
+  }
+}
+
+/* 太矮的窗口，右边的方块再小一些，投稿的按钮才留在屏幕里。 */
+@media (max-height: 640px) {
+  .xsp-side {
+    --art: 200px;
+  }
+}
+
+@media (max-width: 1320px) {
+  .xsp-trail {
+    display: none;
+  }
+
+  .xsp-two {
+    gap: 0 48px;
+  }
+
+  .xsp-side {
+    --art: 240px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .xsp h1,
+  .xsp .xsp-sent > h1 {
+    font-size: 54px;
+  }
+
+  .xsp .xsp-sheet > h1 {
+    font-size: 46px;
+  }
+
+  .xsp-hello {
+    --hole: 300px;
+
+    gap: 0 40px;
+  }
+
+  .xsp-hole > .xs-sign {
+    margin-bottom: 10px;
+    font-size: 60px;
+  }
+
+  .xsp-hole > strong {
+    font-size: 18px;
+  }
+}
+
+/* 右边放不下一栏了：样子和投稿的按钮排到最下面，变成一条。 */
+@media (max-width: 1000px) {
+  .xsp-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xsp-side {
+    --art: 96px;
+
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 240px;
+    gap: 20px 24px;
+    align-items: center;
+    width: auto;
+    margin-top: 32px;
+    padding-top: 24px;
+    border-top: 1px solid var(--xs-line);
+  }
+
+  .xsp-card {
+    display: grid;
+    grid-template-columns: var(--art) minmax(0, 1fr);
+    gap: 0 18px;
+  }
+
+  .xsp-art {
+    grid-row: 1 / 3;
+  }
+
+  .xsp-name {
+    align-self: end;
+    margin: 0;
+    font-size: 21px;
+  }
+
+  .xsp-by {
+    align-self: start;
+  }
+
+  .xsp-send {
+    margin: 0;
+  }
+
+  .xsp-rows a {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 8px 16px;
+  }
+
+  .xsp-rows .xsp-steps {
+    grid-row: 2;
+    grid-column: 2 / -1;
+  }
+
+  .xsp-learn {
+    grid-template-columns: 1fr;
+  }
+
+  .xsp-learn a {
+    min-height: 72px;
+  }
+}
+
+/* 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsp {
+    padding: 18px 0 44px;
+  }
+
+  .xsp h1,
+  .xsp .xsp-sent > h1 {
+    font-size: 40px;
+  }
+
+  .xsp .xsp-sheet > h1 {
+    font-size: 36px;
+  }
+
+  .xsp .xsp-lead {
+    margin-top: 12px;
+    font-size: 16px;
+  }
+
+  .xsp-hello {
+    grid-template-rows: none;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .xsp-hello > :is(header, .xsp-start, .xsp-hole) {
+    grid-row: auto;
+    grid-column: 1;
+  }
+
+  .xsp-hole {
+    width: 100%;
+    height: 220px;
+    margin-top: 22px;
+    border-width: 2.5px;
+    border-radius: 28px;
+  }
+
+  .xsp-start {
+    margin-top: 16px;
+  }
+
+  .xsp-start > .xsw-acts > .xs-btn {
+    width: 100%;
+  }
+
+  .xsp-strip {
+    flex-wrap: wrap;
+  }
+
+  .xsp-strip > div:not(.xsw-acts) {
+    flex: 1 1 60%;
+  }
+
+  .xsp-strip > .xsw-acts {
+    flex: 1 1 100%;
+  }
+
+  .xsp-strip > .xsw-acts > * {
+    flex: 1 1 auto;
+  }
+
+  .xsp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xsp-platforms > div {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 12px;
+  }
+
+  .xsp-types label {
+    gap: 6px;
+  }
+
+  .xsp-more > summary > small {
+    display: none;
+  }
+
+  .xsp-side {
+    --art: 76px;
+
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xsp-part {
+    margin-top: 44px;
+  }
+
+  .xsp-rows a {
+    grid-template-columns: 44px minmax(0, 1fr);
+    padding: 14px;
+  }
+
+  .xsp-rows .xsp-go {
+    display: none;
+  }
+
+  .xsp-steps > span {
+    min-width: 0;
+    height: 32px;
+  }
+}
+
+@media (hover: none), (max-width: 700px) {
+  .xsp-mouse,
+  .xsp-hole > small > .xsp-mouse {
+    display: none;
+  }
+
+  .xsp-touch {
+    display: inline;
+  }
+}
+
+/* 高对比度：颜色都由系统定，选中的、现在的这一格用系统的“选中”色。 */
+@media (forced-colors: active) {
+  .xsp-types label,
+  .xsp-tile,
+  .xsp-art {
+    border: 1px solid CanvasText;
+  }
+
+  .xsp-types label[data-on],
+  .xsp-steps > [data-now] {
+    forced-color-adjust: none;
+    background: Highlight;
+    box-shadow: none;
+    color: HighlightText;
+  }
+
+  .xsp-types i {
+    display: none;
+  }
+}

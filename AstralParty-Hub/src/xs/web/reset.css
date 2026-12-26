@@ -1,0 +1,12 @@
+/* 先清掉浏览器自带的间隔，方框按边算宽。排在所有样式最前面，后面各页写的都能盖过它。启动器有自己的一份。 */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* 标签（label）里的字不能选中，里面的输入框会跟着继承。苹果的 Safari 上，不能选中的输入框连字都打不进去。 */
+input,
+textarea {
+  user-select: text;
+}

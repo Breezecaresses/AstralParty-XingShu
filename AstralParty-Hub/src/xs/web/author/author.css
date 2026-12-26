@@ -1,0 +1,208 @@
+/* ==========================================================================
+   作者的主页：左边是他的名字和他做的模组，右边的大方块平时是他的头像，指到哪个模组就翻到哪一个。
+   清单、大方块和筛选条的样子在 mods/rows.css，和首页、账号页共用。
+   ========================================================================== */
+
+.xsu .xsl-two {
+  margin-top: 24px;
+}
+
+/* -- 他是谁 ------------------------------------------------------------------ */
+.xsu-head {
+  /* 左边这一栏有多宽：整行去掉右边的大方块和中间的空。 */
+  --room: (min(100vw - 16px, 1696px) - 2 * var(--xs-page-x) - 464px);
+
+  padding-bottom: 12px;
+}
+
+.xsu-head h1 {
+  font-size: clamp(40px, var(--room) / (var(--w) + 0.15), min(88px, 12.5vh));
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+
+.xsu-head h1 > span {
+  display: block;
+}
+
+.xsu-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  min-height: 44px;
+  margin-top: 6px;
+  color: var(--xs-text-3);
+  font-size: 16px;
+}
+
+.xsu-id > .xs-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.xsu-id > .xs-link::after {
+  content: none;
+}
+
+.xsu-bio {
+  max-width: 40em;
+  margin-top: 4px;
+  color: var(--xs-text-2);
+  font-size: 18px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.xsu-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+}
+
+.xsu-facts dt {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.xsu-facts dd {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.xsu-failed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 20px;
+  padding: 8px 10px 8px 18px;
+  border-radius: var(--xs-r-btn-lg);
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+}
+
+.xsu-failed > .xs-btn {
+  flex: 0 0 auto;
+  height: 44px;
+  border-color: currentColor;
+  color: inherit;
+}
+
+.xsu-head > .xsw-acts {
+  margin-top: 24px;
+}
+
+/* 只有几个模组时没有筛选条，清单离上面的字远一些。 */
+.xsu-head + .xs-sr + section {
+  margin-top: 26px;
+}
+
+/* 右边放不下大方块时，头像小一些，放在名字旁边。 */
+@media (max-width: 1180px) {
+  .xsu-head {
+    --art: clamp(120px, 17vw, 190px);
+    --room: (100vw - 16px - 2 * var(--xs-page-x) - var(--art) - 32px);
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--art);
+    gap: 0 32px;
+  }
+
+  .xsu-head > * {
+    grid-column: 1 / 3;
+  }
+
+  .xsu-head > h1 {
+    grid-column: 1;
+    align-self: center;
+  }
+
+  .xsu-head > .xsl-art {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .xsu-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 36px;
+    margin-top: 10px;
+  }
+
+  .xsu-bio {
+    margin-top: 16px;
+  }
+}
+
+/* 手机。条件和 useMedia.ts 里的 SMALL 是同一个。 */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  .xsu .xsl-two {
+    margin-top: 12px;
+  }
+
+  /* 名字占满一行，头像在它下面，旁边是用户名和几个数字。 */
+  .xsu-head {
+    --art: 88px;
+    --room: (100vw - 2 * var(--xs-page-x));
+
+    grid-template-columns: var(--art) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    gap: 0 18px;
+  }
+
+  .xsu-head > h1 {
+    grid-column: 1 / 3;
+    font-size: clamp(30px, var(--room) / (var(--w) + 0.15), 48px);
+  }
+
+  .xsu-head > .xsl-art {
+    grid-row: 2 / 4;
+    grid-column: 1;
+    margin: 18px 0 6px;
+  }
+
+  .xsu-head > :is(.xsu-id, .xsu-facts) {
+    grid-column: 2;
+  }
+
+  .xsu-id {
+    min-height: 32px;
+    margin-top: 12px;
+  }
+
+  .xsu-facts {
+    gap: 8px 24px;
+    margin-top: 4px;
+  }
+
+  h1 + .xsl-art + .xsu-facts {
+    margin-top: 18px;
+  }
+
+  .xsu-facts dt {
+    font-size: 13px;
+  }
+
+  .xsu-facts dd {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .xsu-bio {
+    margin-top: 12px;
+    font-size: 16px;
+  }
+
+  .xsu-head + .xs-sr + section {
+    margin-top: 10px;
+  }
+}
