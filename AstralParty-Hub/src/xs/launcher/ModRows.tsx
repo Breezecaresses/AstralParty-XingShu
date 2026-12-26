@@ -102,6 +102,7 @@ export function WorkButton({
 }) {
   const mods = useMods();
   const working = mods.pendingKey === item.key && !mods.switching && !mods.applying;
+  const labels = item.needsVersionChoice ? [mods.zh ? '选版本' : 'Choose', words[1]] : words;
   // 游戏开着时后端不让动模组文件，先不给点；原因写在右边的卡片里。正在启动时也一样，一会儿就好，不另外说。
   const launch = useLaunch();
   const running = launch.busy || launch.action === 'running';
@@ -119,7 +120,7 @@ export function WorkButton({
         void mods.install(item);
       }}
     >
-      <Swap words={words} now={words[working ? 1 : 0]} />
+      <Swap words={labels} now={labels[working ? 1 : 0]} />
       {working && <WorkBar percent={mods.progress?.percent ?? 0} />}
     </button>
   );
@@ -217,7 +218,9 @@ export function CommunityRow({ needle = '', line, onFlip, ...row }: RowProps & {
   const { item, picked, stop } = row;
   const alert = item.adaptation
     ? zh ? `需重新适配：${item.adaptation}` : `Needs re-adapting: ${item.adaptation}`
-    : item.hasUpdate
+    : item.needsVersionChoice
+      ? zh ? '请先选择要安装的版本' : 'Choose a version before installing'
+      : item.hasUpdate
       ? zh ? `有新版本 ${item.version}，当前 ${item.installedVersion ?? '旧版'}` : `${item.version} is out, you have ${item.installedVersion ?? 'an older one'}`
       : '';
   return (

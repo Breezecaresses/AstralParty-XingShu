@@ -12,6 +12,7 @@ export function AccountChoice({
   onSelectMode,
   userAccountInfo,
   managedAccountInfo,
+  cloudSummary,
   onStartLocalValidation,
   onUseCloudPool,
   onAllocateSession,
@@ -21,6 +22,8 @@ export function AccountChoice({
   onSelectMode: (mode: NonNullable<SpectatorAccountMode>) => void;
   userAccountInfo?: UserOwnedAccountInfo;
   managedAccountInfo?: ManagedAccountInfo;
+  /** Cloud watch state changes faster than the separate pool status snapshot. */
+  cloudSummary?: string;
   onStartLocalValidation?: () => void;
   onUseCloudPool?: () => void;
   onAllocateSession?: () => void;
@@ -33,7 +36,8 @@ export function AccountChoice({
   const cloudPool = managedAccountInfo?.executionMode === 'CLOUD_POOL';
   const notLive = !localValidation && !cloudPool && (managedStatus === 'SERVICE_NOT_CONFIGURED' || managedStatus === 'UNCONFIGURED');
   // 服务给的说明有的不带句号，补上再接着往下写。
-  const managedMessage = (managedAccountInfo?.message || (zh ? '尚未获取托管服务的状态。' : 'The managed service has not reported its status yet.')).replace(/(?<![。！？.!?])$/, zh ? '。' : '.');
+  const managedMessage = managedAccountInfo?.message ? managedAccountInfo.message.replace(/(?<![。！？.!?])$/, zh ? '。' : '.')
+    : managedStatus === 'UNCONFIGURED' ? (zh ? '尚未获取托管服务的状态。' : 'The managed service has not reported its status yet.') : '';
   // 其余几种状态（离线、等待识别、正在分配……）说明里已经写清楚了，不把状态代号摆出来。
   const managedLabel =
     managedStatus === 'AVAILABLE'
@@ -62,13 +66,14 @@ export function AccountChoice({
       <SettingRow
         title={zh ? '观战账号' : 'Which account spectates'}
         note={
-          managedActive
-            ? zh
-              ? '由星枢云端托管账号池代为观战，优先调度你托管的小号，无需本机双开。'
-              : 'XingShu cloud pool spectates for you with priority for your own hosted alt.'
-            : zh
-              ? `由你自己的电脑端小号跟随观战（全 PC 渠道通用）。${lastSeen ? `上次识别的小号是 UID ${lastSeen}。` : ''}`
-              : `Your own PC alt follows your matches (all PC channels supported).${lastSeen ? ` The alt last seen was UID ${lastSeen}.` : ''}`
+          !managedActive
+            ? zh ? `自己的小号在本机观战。${lastSeen ? `上次识别的小号是 UID ${lastSeen}。` : ''}切换为云端后会发送设备标识、主账号 UID（如有）、登录凭证以及观战所需的对局信息。`
+              : 'Your own alt spectates locally. Cloud mode sends a device ID, main UID (if known), sign-in tokens and match details.'
+            : localValidation
+            ? zh ? '正在使用本机小号验证。切换到云端后会发送设备标识、主账号 UID（如有）及登录凭证。'
+              : 'Local validation is on. Switching to cloud sends your device ID, main UID (if known) and sign-in tokens.'
+            : zh ? '云端观战会发送设备标识、主账号 UID（如有）和登录凭证，观战时还会发送对局信息或观战码。'
+              : 'Cloud spectating sends your device ID, main UID (if known) and sign-in tokens. Watching also sends match details or a watch code.'
         }
       >
         <Choice<NonNullable<SpectatorAccountMode>>
@@ -85,7 +90,7 @@ export function AccountChoice({
       {managedActive && (
         <div className="xs-spec-managed">
           <p>
-            {notLive ? (
+            {cloudSummary ?? (notLive ? (
               zh ? (
                 '托管服务尚未就绪。可以刷新状态或先开启本机托管验证。'
               ) : (
@@ -96,15 +101,8 @@ export function AccountChoice({
                 {managedLabel && (zh ? `托管服务的状态：${managedLabel}。` : `Managed service: ${managedLabel}. `)}
                 {managedMessage}
               </>
-            )}
+            ))}
           </p>
-          {cloudPool && managedAccountInfo?.currentRoomId && (
-            <p>
-              {zh
-                ? `当前由${managedAccountInfo.observerIsOwnHosted ? '你的专属托管小号' : '星枢云端托管小号'} UID ${managedAccountInfo.allocatedPlayerId ?? '—'} 观战房间 #${managedAccountInfo.currentRoomId}。`
-                : `Spectating room #${managedAccountInfo.currentRoomId} via ${managedAccountInfo.observerIsOwnHosted ? 'your priority hosted alt' : 'cloud pool alt'} UID ${managedAccountInfo.allocatedPlayerId ?? '—'}.`}
-            </p>
-          )}
           {!cloudPool && (
             <p className="xs-muted">
               {zh
@@ -130,7 +128,7 @@ export function AccountChoice({
                 {localValidation ? (zh ? '本机托管验证已开启' : 'Local validation is on') : zh ? '开启本机托管验证' : 'Turn on local validation'}
               </button>
             )}
-            {managedStatus === 'AVAILABLE' && (
+            {managedStatus === 'AVAILABLE' && onAllocateSession && (
               <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={onAllocateSession}>
                 {zh ? '申请托管账号' : 'Request a managed account'}
               </button>

@@ -1,18 +1,8 @@
-use sha2::{Digest, Sha256};
-use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufReader, Read};
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::UNIX_EPOCH;
 use crate::domain::error::{HubError, HubResult};
-
-type FileHashCacheEntry = (u64, u128, String);
-
-fn file_hash_cache() -> &'static Mutex<HashMap<PathBuf, FileHashCacheEntry>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, FileHashCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
+use sha2::{Digest, Sha256};
+use std::fs::File;
+use std::io::{ErrorKind, Read};
+use std::path::Path;
 
 pub fn compute_sha256_bytes(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
@@ -20,53 +10,34 @@ pub fn compute_sha256_bytes(bytes: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Always hash the file opened for this verification. Atomic replacements
+/// can preserve both size and mtime, even on a local filesystem. UI callers
+/// that need the same result should share one scan, never a prior verdict.
 pub fn compute_file_sha256<P: AsRef<Path>>(path: P) -> HubResult<String> {
-    let path = path.as_ref();
-    let meta = std::fs::metadata(path).ok();
-    let cache_sig = meta.and_then(|m| {
-        let len = m.len();
-        let ns = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
-        Some((len, ns))
-    });
-    if let Some((len, ns)) = cache_sig {
-        let guard = file_hash_cache()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((cached_len, cached_ns, cached_hash)) = guard.get(path) {
-            if *cached_len == len && *cached_ns == ns {
-                return Ok(cached_hash.clone());
+    let mut file = File::open(path).map_err(|e| {
+        HubError::new(
+            "FILE_READ_ERROR",
+            format!("Failed to open file for SHA256 computation: {e}"),
+            "SECURITY",
+        )
+    })?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => hasher.update(&buffer[..count]),
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => {
+                return Err(HubError::new(
+                    "FILE_READ_ERROR",
+                    format!("Failed to read stream for SHA256 computation: {e}"),
+                    "SECURITY",
+                ));
             }
         }
     }
-
-    let file = File::open(path).map_err(|e| {
-        HubError::new("FILE_READ_ERROR", format!("Failed to open file for SHA256 computation: {e}"), "SECURITY")
-    })?;
-    let mut reader = BufReader::new(file);
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-
-    loop {
-        let count = reader.read(&mut buffer).map_err(|e| {
-            HubError::new("FILE_READ_ERROR", format!("Failed to read stream for SHA256 computation: {e}"), "SECURITY")
-        })?;
-        if count == 0 {
-            break;
-        }
-        hasher.update(&buffer[..count]);
-    }
-
-    let digest = hex::encode(hasher.finalize());
-    if let Some((len, ns)) = cache_sig {
-        let mut guard = file_hash_cache()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if guard.len() >= 512 {
-            guard.clear();
-        }
-        guard.insert(path.to_path_buf(), (len, ns, digest.clone()));
-    }
-    Ok(digest)
+    Ok(hex::encode(hasher.finalize()))
 }
 
 #[cfg(test)]
@@ -74,7 +45,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn file_sha256_uses_size_mtime_cache_and_invalidates_on_change() {
+    fn file_sha256_detects_equal_length_edits_with_unchanged_timestamps() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("record.json");
+        std::fs::write(&file, b"installed").unwrap();
+        let stamp = file.metadata().unwrap().modified().unwrap();
+        assert_eq!(
+            compute_file_sha256(&file).unwrap(),
+            compute_sha256_bytes(b"installed")
+        );
+
+        std::fs::write(&file, b"unrelated").unwrap();
+        File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+        assert_eq!(file.metadata().unwrap().modified().unwrap(), stamp);
+        assert_eq!(
+            compute_file_sha256(&file).unwrap(),
+            compute_sha256_bytes(b"unrelated")
+        );
+    }
+
+    #[test]
+    fn file_sha256_is_stable_and_tracks_length_changes() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("sample.bin");
         std::fs::write(&file, b"astral-first-payload").unwrap();

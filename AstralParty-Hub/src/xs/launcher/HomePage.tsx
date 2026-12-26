@@ -11,7 +11,7 @@ import { useLaunchNotes, type LaunchNote } from './launchNotes';
 import { fromTodos, ModsNotices, NoteButton, useNoticeScope } from './ModActions';
 import { ModBoard } from './ModBoard';
 import { pluginNews, someNames } from './ModPresets';
-import { useMods } from './modsController';
+import { useMods, versionChoicePrompt } from './modsController';
 import { useCareer } from './useHomeStats';
 
 /**
@@ -148,16 +148,19 @@ export function HomePage() {
   if (updates.length > 0) {
     const names = someNames(updates.map((item) => item.name), zh, 3);
     const working = updates.some((item) => item.key === mods.pendingKey);
-    const now = updates.length === 1 ? (zh ? '更新' : 'Update') : zh ? '全部更新' : 'Update all';
+    const choice = versionChoicePrompt(updates, zh);
+    const now = choice?.action ?? (updates.length === 1 ? (zh ? '更新' : 'Update') : zh ? '全部更新' : 'Update all');
     todos.push({
       key: 'mod-updates',
-      title:
+      title: choice?.title ?? (
         updates.length === 1
           ? zh ? `“${names}”有新版本 ${updates[0].version}` : `“${names}” ${updates[0].version} is out`
-          : zh ? `${updates.length} 个模组有新版本` : `${updates.length} mods have updates`,
+          : zh ? `${updates.length} 个模组有新版本` : `${updates.length} mods have updates`),
       note: running
         ? quitFirst
-        : updates.length === 1
+        : choice
+          ? zh ? '需要选择版本的模组会保留原来的文件。' : 'Mods awaiting your choice keep their current files.'
+          : updates.length === 1
           ? zh ? `当前安装的是 ${updates[0].installedVersion ?? '旧版'}。` : `Installed: ${updates[0].installedVersion ?? 'older'}.`
           : zh ? `${names}。` : `${names}.`,
       action: working ? updating : now,

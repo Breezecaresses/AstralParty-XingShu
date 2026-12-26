@@ -162,23 +162,45 @@ fn replace(root: &Path, value: Option<&str>) -> HubResult<()> {
     remove(&marker)
 }
 
+// Match the main window's login choice. The picker is not a fallback identity.
+// The optional session-only token stays in memory and never enters persist().
+fn yield_token(value: Option<&str>, temporary: Option<String>) -> Option<String> {
+    let current = match value {
+        Some(json) => serde_json::from_str::<Login>(json).ok()?.token,
+        None => String::new(),
+    };
+    if current.is_empty() { temporary } else { Some(current) }
+}
+
 #[tauri::command]
 pub(crate) async fn get_platform_login_state(
     window: WebviewWindow, state: State<'_, AccountLogin>,
+    restore_for_observer: Option<bool>, temporary_token: Option<String>,
 ) -> HubResult<Option<String>> {
     let _guard = state.platform_gate.lock().await;
     let root = store_root(&window)?;
-    let value = load(&root)?;
+    let value = load(&root);
     if store_root(&window)? != root { return Err(denied()); }
-    Ok(value)
+    // A previous logout can still be marked pending by the WebView even if
+    // deleting the protected file failed. Never independently reopen that file.
+    let token = match (&value, restore_for_observer) {
+        (Ok(data), Some(true)) => yield_token(data.as_deref(), temporary_token),
+        _ => None,
+    };
+    super::hosted_spectator::set_yield_platform(window.app_handle(), &state, token);
+    value
 }
 
 #[tauri::command]
 pub(crate) async fn set_platform_login_state(
     window: WebviewWindow, state: State<'_, AccountLogin>, value: Option<String>,
+    temporary_token: Option<String>,
 ) -> HubResult<()> {
     let _guard = state.platform_gate.lock().await;
-    replace(&store_root(&window)?, value.as_deref())
+    let result = replace(&store_root(&window)?, value.as_deref());
+    let token = result.as_ref().ok().and_then(|_| yield_token(value.as_deref(), temporary_token));
+    super::hosted_spectator::set_yield_platform(window.app_handle(), &state, token);
+    result
 }
 
 #[cfg(test)]
@@ -189,6 +211,17 @@ mod tests {
     fn account() -> serde_json::Value {
         json!({"user":{"id":"fixture", "username":"demo", "displayName":"测试",
             "avatarColor":"#fff", "avatarUrl":null}, "token":"mock-platform-session"})
+    }
+
+    #[test]
+    fn automatic_yield_never_uses_an_inactive_saved_account() {
+        let picker = json!({"token":"", "savedAccounts":[account()]}).to_string();
+        let current = json!({"token":"active", "savedAccounts":[account()]}).to_string();
+        assert_eq!(yield_token(Some(&picker), None), None);
+        assert_eq!(yield_token(Some(&picker), Some("temporary".into())).as_deref(), Some("temporary"));
+        assert_eq!(yield_token(Some(&current), Some("other".into())).as_deref(), Some("active"));
+        assert_eq!(yield_token(None, None), None);
+        assert_eq!(yield_token(Some("broken"), Some("other".into())), None);
     }
 
     #[test]

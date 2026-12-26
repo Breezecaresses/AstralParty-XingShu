@@ -84,7 +84,7 @@ function cannotText(item: ModItem, channel: string, zh: boolean, onPage: boolean
 }
 
 /** 安装、更新、卸载。现在不能点时，按钮上方说原因。介绍页用的也是这一块，在那里传 onPage。 */
-export function ModWork({ item, onPage = false }: { item: ModItem; onPage?: boolean }) {
+export function ModWork({ item, onPage = false, onChoose }: { item: ModItem; onPage?: boolean; onChoose?: () => void }) {
   const mods = useMods();
   const { zh } = mods;
   const launch = useLaunch();
@@ -100,7 +100,11 @@ export function ModWork({ item, onPage = false }: { item: ModItem; onPage?: bool
       {!item.mine && !item.cannot && <WorkButton item={item} words={install(zh)} className="xs-btn--primary xs-mcard-go" />}
       {item.mine && (item.hasUpdate || item.canRemove) && (
         <div className="xs-mcard-acts">
-          {item.hasUpdate && <WorkButton item={item} words={update(zh)} className="xs-btn--primary" />}
+          {item.needsVersionChoice && onChoose ? (
+            <button type="button" className="xs-btn xs-work xs-btn--primary" onClick={onChoose}>
+              {zh ? '选择版本' : 'Choose version'}
+            </button>
+          ) : item.hasUpdate && <WorkButton item={item} words={update(zh)} className="xs-btn--primary" />}
           {item.canRemove && (
             <ConfirmButton
               key={item.key}
@@ -145,7 +149,9 @@ export function ModCard({ item, onFlip }: DetailProps) {
         {item.adaptation && <p className="xs-mcard-alert">{zh ? `需重新适配：${item.adaptation}` : `Needs re-adapting: ${item.adaptation}`}</p>}
         {item.hasUpdate && (
           <p className="xs-mcard-alert">
-            {zh ? `有新版本 ${item.version}，当前安装的是 ${item.installedVersion ?? '旧版'}。` : `${item.version} is out. You have ${item.installedVersion ?? 'an older version'}.`}
+            {item.needsVersionChoice
+              ? zh ? '请先选择要安装的版本。选好前会保留原来的文件。' : 'Choose a version to install. Your existing files will stay in place until then.'
+              : zh ? `有新版本 ${item.version}，当前安装的是 ${item.installedVersion ?? '旧版'}。` : `${item.version} is out. You have ${item.installedVersion ?? 'an older version'}.`}
           </p>
         )}
         {short !== item.brief && <p className="xs-mcard-short">{short}</p>}

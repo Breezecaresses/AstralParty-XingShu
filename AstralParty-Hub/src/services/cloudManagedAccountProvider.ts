@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isTauriRuntime } from '../shared/runtime.ts';
-import { getPlatformAccountSnapshot } from '../shared/platformAccountClient.ts';
+import { getPlatformAccountSnapshot, platformSessionGeneration } from '../shared/platformAccountClient.ts';
 import { gameAccountService } from './gameAccountService.ts';
 import {
   SpectatorAccountStatus,
@@ -36,6 +36,31 @@ export interface HostedObserverItem {
   ownerMainUid?: string;
   agreementVersion?: string;
   agreementAcceptedAt?: string;
+}
+
+/** The list can carry the action state as a string, a flag, or both. Buttons and labels must agree. */
+export function readHostedObservers(rows: HostedObserverItem[] | null | undefined): HostedObserverItem[] | null {
+  if (!Array.isArray(rows)) return null;
+  const seen = new Set<string>();
+  const result: HostedObserverItem[] = [];
+  for (const row of rows) {
+    const raw = row?.uid;
+    if ((typeof raw !== 'string' && !Number.isSafeInteger(raw)) || !/^\d{1,20}$/.test(String(raw))) return null;
+    const uid = String(raw).replace(/^0+/, '');
+    if (!uid || seen.has(uid)) return null;
+    if ([row.nick, row.platform, row.state, row.yieldReason].some((s) => s != null && typeof s !== 'string')
+        || [row.paused, row.yielded, row.watching, row.alive].some((b) => b != null && typeof b !== 'boolean')) return null;
+    seen.add(uid);
+    const fallback = 'status' in row && typeof row.status === 'string' ? row.status : '';
+    const state = (row.state || fallback).trim().toLowerCase();
+    result.push({
+      ...row, uid, state, nick: row.nick ?? '', platform: row.platform ?? '',
+      paused: row.paused === true || state === 'paused',
+      yielded: row.yielded === true || state === 'yielded',
+      watching: row.watching === true || state === 'watching',
+    });
+  }
+  return result;
 }
 
 export interface CloudSpectatorStatusResponse {
@@ -102,11 +127,27 @@ function currentPlatformToken(): string | undefined {
   }
 }
 
+// A mode switch unmounts the poller, but a Tauri request already sent can still be running.
+// Share only that request for the same owner. No result or login token is cached.
+const outstanding = new Map<string, Promise<unknown>>();
+function readForOwner<T>(command: 'cloud_spectator_status' | 'hosted_observers_list', owner?: string): Promise<T> {
+  const ownerMainUid = owner || currentOwnerMainUid() || null;
+  const key = [command, platformSessionGeneration(), ownerMainUid].join('/');
+  const active = outstanding.get(key);
+  if (active) return active as Promise<T>;
+  const pending = invoke<T>(command, { ownerMainUid, platformToken: currentPlatformToken() || null })
+    .finally(() => { if (outstanding.get(key) === pending) outstanding.delete(key); });
+  outstanding.set(key, pending);
+  return pending;
+}
+
+function changeHostedAccount<T>(command: string, args: Record<string, unknown>): Promise<T> {
+  // A refresh after changing the pool must never join a read launched before that change.
+  return invoke<T>(command, args).finally(() => outstanding.clear());
+}
+
 export async function fetchCloudSpectatorStatus(ownerMainUid?: string): Promise<CloudSpectatorStatusResponse> {
-  return invoke<CloudSpectatorStatusResponse>('cloud_spectator_status', {
-    ownerMainUid: ownerMainUid || currentOwnerMainUid() || null,
-    platformToken: currentPlatformToken() || null,
-  });
+  return readForOwner('cloud_spectator_status', ownerMainUid);
 }
 
 export async function requestCloudSpectatorWatch(params: {
@@ -131,10 +172,7 @@ export async function listMyHostedObservers(ownerMainUid?: string): Promise<{
   pool: { total: number; idle: number; watching: number; contributedTotal: number };
   observers: HostedObserverItem[];
 }> {
-  return invoke('hosted_observers_list', {
-    ownerMainUid: ownerMainUid || currentOwnerMainUid() || null,
-    platformToken: currentPlatformToken() || null,
-  });
+  return readForOwner('hosted_observers_list', ownerMainUid);
 }
 
 export async function startHostedObserverQrAuth(params: {
@@ -171,13 +209,27 @@ export async function startHostedObserverNativeAuth(params: {
   });
 }
 
-export async function pollHostedObserverAuth(attemptId: string): Promise<{
+export interface HostedAuthStatus {
   status: string;
-  enrolled?: boolean;
+  uid?: string | null;
+  nick?: string;
   message?: string;
-  observer?: HostedObserverItem;
-}> {
+}
+export async function pollHostedObserverAuth(attemptId: string): Promise<HostedAuthStatus> {
   return invoke('hosted_observer_poll_auth', { attemptId });
+}
+
+export async function confirmHostedObserver(
+  attemptId: string,
+  confirmedUid: string,
+  ownerMainUid: string | undefined,
+  unknownUidAcknowledged: boolean,
+): Promise<{ status: 'succeeded'; enrolled: true; observer: { uid: string | null; nick: string } }> {
+  return changeHostedAccount('hosted_observer_confirm', {
+    attemptId, confirmedUid, unknownUidAcknowledged,
+    ownerMainUid: ownerMainUid || currentOwnerMainUid() || null,
+    platformToken: currentPlatformToken() || null,
+  });
 }
 
 export async function cancelHostedObserverAuth(attemptId: string): Promise<void> {
@@ -185,11 +237,42 @@ export async function cancelHostedObserverAuth(attemptId: string): Promise<void>
   await invoke('hosted_observer_cancel_auth', { attemptId }).catch(() => {});
 }
 
+export function needsSeparateAck(owner: string | undefined, uid: string | null): boolean {
+  return !owner || !uid;
+}
+
+type HostedActionReply = {
+  ok?: boolean; uid?: string | number; removed?: boolean; yielded?: boolean;
+  observer?: { uid?: string | number; paused?: boolean; yielded?: boolean; state?: string };
+};
+
+// HTTP success only confirms delivery. Do not promise that it is safe to log in
+// unless the service actually confirmed the requested action for this UID.
+export function hostedActionConfirmed(
+  action: 'yield' | 'remove' | 'pause' | 'resume',
+  reply: HostedActionReply | null | undefined, uid: string,
+): boolean {
+  const alt = reply?.observer;
+  if (!reply || reply.ok === false ||
+      [reply.uid, alt?.uid].some(id => id != null && String(id) !== uid)) return false;
+  if (action === 'remove') return reply.removed !== false && (reply.removed === true || reply.ok === true);
+  if (action === 'yield') {
+    return reply.yielded !== false && alt?.yielded !== false
+      && (reply.yielded === true || alt?.yielded === true || alt?.state === 'yielded');
+  }
+  const paused = action === 'pause';
+  if (alt?.paused != null && alt.paused !== paused) return false;
+  if (alt?.state === 'paused') return paused;
+  if (paused && ['idle', 'watching', 'yielded'].includes(alt?.state || '')) return false;
+  if (alt?.paused != null) return true;
+  return reply.ok === true;
+}
+
 export async function setHostedObserverPaused(uid: string, paused: boolean, ownerMainUid?: string): Promise<{
   ok: boolean;
   observer: HostedObserverItem;
 }> {
-  return invoke('hosted_observer_set_paused', {
+  return changeHostedAccount('hosted_observer_set_paused', {
     uid,
     paused,
     ownerMainUid: ownerMainUid || currentOwnerMainUid() || null,
@@ -202,7 +285,7 @@ export async function yieldHostedObserver(uid: string, reason?: string, ownerMai
   yielded: boolean;
   observer?: HostedObserverItem;
 }> {
-  return invoke('hosted_observer_yield', {
+  return changeHostedAccount('hosted_observer_yield', {
     uid,
     reason: reason || null,
     ownerMainUid: ownerMainUid || currentOwnerMainUid() || null,
@@ -215,7 +298,7 @@ export async function removeHostedObserver(uid: string, ownerMainUid?: string): 
   removed: boolean;
   uid: string;
 }> {
-  return invoke('hosted_observer_remove', {
+  return changeHostedAccount('hosted_observer_remove', {
     uid,
     ownerMainUid: ownerMainUid || currentOwnerMainUid() || null,
     platformToken: currentPlatformToken() || null,
@@ -250,10 +333,11 @@ export class CloudManagedSpectatorAccountProvider implements IManagedSpectatorAc
     }
     try {
       const res = await fetchCloudSpectatorStatus();
-      const inUse = this.activeSessionId !== null && this.activeRoomId !== null;
+      if (!res?.status) throw new Error('暂时无法读取云端观战状态。');
       return {
         executionMode: 'CLOUD_POOL',
-        status: inUse ? SpectatorAccountStatus.IN_USE : res.status,
+        // Short-lived watch state is rendered from the current watch, never this 10s snapshot.
+        status: res.status,
         serverEndpoint: 'xingshu-cloud-pool',
         sessionId: this.activeSessionId,
         allocatedPlayerId: this.activeObserverId,
@@ -275,14 +359,14 @@ export class CloudManagedSpectatorAccountProvider implements IManagedSpectatorAc
     } catch (err) {
       return {
         executionMode: 'CLOUD_POOL',
-        status: SpectatorAccountStatus.ERROR,
+        status: cloudAuthRequired(err) ? SpectatorAccountStatus.LOGIN_REQUIRED : SpectatorAccountStatus.ERROR,
         serverEndpoint: 'xingshu-cloud-pool',
         sessionId: this.activeSessionId,
         allocatedPlayerId: this.activeObserverId,
         allocatedAt: null,
         expiresAt: null,
         currentRoomId: this.activeRoomId,
-        message: err instanceof Error ? err.message : '暂时无法连接星枢云端托管服务。',
+        message: cloudErrorMessage(err),
       };
     }
   }
@@ -325,13 +409,14 @@ export class CloudManagedSpectatorAccountProvider implements IManagedSpectatorAc
   }
 
   public async releaseSession(_sessionId: string): Promise<void> {
+    const wasActive = this.activeSessionId !== null;
     this.activeSessionId = null;
     this.activeRoomId = null;
     this.activeObserverId = null;
     this.activeObserverNick = null;
     this.activeObserverPlatform = null;
     this.activeObserverIsOwn = false;
-    if (isTauriRuntime()) {
+    if (wasActive && isTauriRuntime()) {
       await requestCloudSpectatorWatch({ release: true }).catch(() => {});
     }
   }
@@ -363,6 +448,15 @@ export class CloudManagedSpectatorAccountProvider implements IManagedSpectatorAc
       this.activeObserverIsOwn = false;
     }
   }
+}
+
+export function cloudAuthRequired(err: unknown): boolean {
+  return !!err && typeof err === 'object' && 'code' in err && err.code === 'HOSTED_SPECTATOR_AUTH';
+}
+
+export function cloudErrorMessage(err: unknown): string {
+  const message = err && typeof err === 'object' && 'message' in err ? err.message : err;
+  return typeof message === 'string' && message.trim() ? message : '暂时无法连接星枢云端托管服务。';
 }
 
 export const cloudManagedSpectatorAccountProvider = new CloudManagedSpectatorAccountProvider();

@@ -89,8 +89,8 @@ export function syncNote(state: LibraryState, zh: boolean, issue?: PluginIssue |
   if (state.session) return zh ? '游戏已连接，可直接同步。' : 'The game is connected, so you can sync now.';
   if (state.isCloud)
     return zh
-      ? '同步前会自动检测账号是否在线，在线时将自动跳过避免顶号（隐身在线除外）。'
-      : 'Checks online status first and skips when online (except stealth mode).';
+      ? '检测到在线时会跳过同步。隐身在线可能无法识别，手动同步可能导致游戏掉线。'
+      : 'Sync skips accounts detected online. If you are invisible, syncing may disconnect your game.';
   if (blocked) return pluginBlocks(blocked, syncing, zh);
   return zh ? '启动此账号的游戏并进入大厅后，才能再次同步。' : 'Launch the game for this account and reach the lobby to sync again.';
 }

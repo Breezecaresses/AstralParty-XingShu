@@ -12,7 +12,7 @@ import { categoriesOf, inCategory, modGroups, shortBrief } from './modCopy';
 import { ModBar, ModCard } from './ModDetail';
 import { pluginNews, PresetStrip, PresetsView, someNames } from './ModPresets';
 import { around, CommunityRow, ModRow, rowKeys, useModsHold, useWide, WorkBar, WorkshopRow } from './ModRows';
-import { useMods, type ModItem } from './modsController';
+import { useMods, versionChoicePrompt, type ModItem } from './modsController';
 import { SearchBox } from './SearchBox';
 import { useCameBack } from './trail';
 import { readWebOpen, type WebOpenState } from './webOpen';
@@ -523,13 +523,15 @@ function Standing() {
   const names = updates.map((item) => `“${item.name}”`);
   const now = updates.some((item) => item.key === mods.pendingKey);
   const off = now || Boolean(mods.pendingKey) || launch.busy;
-  const words = zh ? [updates.length === 1 ? '更新' : '全部更新', '更新中'] : [updates.length === 1 ? 'Update' : 'Update all', 'Updating'];
+  const choice = versionChoicePrompt(updates, zh);
+  const words = zh ? [choice?.action ?? (updates.length === 1 ? '更新' : '全部更新'), '更新中']
+    : [choice?.action ?? (updates.length === 1 ? 'Update' : 'Update all'), 'Updating'];
   return (
     <div className="xs-mm-standing" ref={line} style={style}>
       <p className="xs-mm-updates">
         <span className="xs-preset-mark" aria-hidden="true" />
         <span>
-          {zh
+          {choice ? choice.title + (zh ? '。' : '.') : zh
             ? updates.length === 1
               ? `${names[0]}有新版本 ${updates[0].version}。`
               : `${updates.length} 个模组有新版本：${someNames(updates.map((item) => item.name), true, 3)}。`

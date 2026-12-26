@@ -265,6 +265,7 @@ fn generic_archive_cannot_detach_an_installed_or_disabled_drop() {
         downloaded_path: None,
         files: vec![],
         version: None,
+        version_id: None,
         transaction_id: None,
     };
     save_workshop_receipt(root, &receipt).unwrap();
@@ -296,6 +297,7 @@ fn no_catalog_blocks_even_a_well_formed_payload_with_a_matching_filename() {
             root,
             "fixture.missing",
             "test",
+            None,
             None,
             None,
             &[stage(&rel, &orig, &bytes)],

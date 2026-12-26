@@ -167,12 +167,20 @@ fn unrelated_receipt_change_is_not_a_commit() {
     let r = receipt(root);
     let path = file(root, "modimg/card.png", b"old");
     atomic_write(&r, b"installed").unwrap();
+    let stamp = r.metadata().unwrap().modified().unwrap();
     let mut plan = Plan::new(root, &r).unwrap();
     plan.put(&path, &compute_sha256_bytes(b"old"), None)
         .unwrap();
     plan.publish().unwrap();
     fs::remove_file(&path).unwrap();
     atomic_write(&r, b"unrelated").unwrap();
+    // Model two same-size atomic writes within one filesystem timestamp tick.
+    File::options()
+        .write(true)
+        .open(&r)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
     drop(plan);
     assert!(recover(root).is_err());
     assert!(pending(root).unwrap());
@@ -180,6 +188,36 @@ fn unrelated_receipt_change_is_not_a_commit() {
     atomic_write(&r, b"installed").unwrap();
     recover(root).unwrap();
     assert_eq!(fs::read(path).unwrap(), b"old");
+}
+
+#[test]
+fn rollback_preserves_a_same_size_external_edit_with_the_same_timestamp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let path = file(root, "modimg/card.png", b"old");
+    let mut plan = Plan::new(root, &receipt(root)).unwrap();
+    plan.put(&path, &compute_sha256_bytes(b"old"), Some(b"new"))
+        .unwrap();
+    let result = plan.run(|| {
+        let stamp = path.metadata().unwrap().modified().unwrap();
+        atomic_write(&path, b"ext")?;
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+        Err(HubError::storage_error("interrupted".to_owned()))
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"ext");
+    assert!(pending(root).unwrap());
+    assert!(recover(root).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"ext");
+    atomic_write(&path, b"new").unwrap();
+    recover(root).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"old");
+    assert!(!pending(root).unwrap());
 }
 
 #[test]

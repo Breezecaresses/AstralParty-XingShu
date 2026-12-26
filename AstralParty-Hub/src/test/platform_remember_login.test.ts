@@ -9,6 +9,7 @@ let session = new Map<string, string>();
 let disk: string | null = null;
 let failWrite = false, failRead = false, offline = false, expired = false;
 let reads = 0, checks = 0, writes = 0;
+let lastRestore: boolean | undefined, lastTemporary: string | null | undefined;
 let delayRead: Promise<void> | undefined, delayWrite: Promise<void> | undefined;
 let index = 0;
 const fixture = (id: string) => ({
@@ -26,8 +27,10 @@ const storage = (map: Map<string, string>) => ({
 });
 let desktop = false;
 const ipc = {
-  async invoke(command: string, args: { value?: string | null }) {
+  async invoke(command: string, args: { value?: string | null; restoreForObserver?: boolean; temporaryToken?: string | null }) {
+    lastTemporary = args?.temporaryToken;
     if (command === 'get_platform_login_state') {
+      lastRestore = args?.restoreForObserver;
       reads++;
       const current = disk;
       if (delayRead) await delayRead;
@@ -96,13 +99,19 @@ for (desktop of [false, true]) {
   assert.equal(checks, 1);
   assert.equal(writes, savedWrites, '/me must not write credentials');
   assert.equal(reads, desktop ? 2 : 0);
+  if (desktop) {
+    assert.equal(lastRestore, true);
+    assert.equal(lastTemporary, null);
+  }
   await api.setRememberLogin(false);
+  if (desktop) assert.equal(lastTemporary, 'fixture-B');
   assert.equal(api.getPlatformAccountSnapshot().user?.id, 'B');
   assert.equal(api.getPlatformAccountSnapshot().rememberLogin, false);
   assert.doesNotMatch(persisted(), /fixture-B/);
   assert.match(persisted(), /fixture-A/);
   api = await open(false);
   assert.equal((await api.refreshPlatformAccount()).user?.id, 'B', 'this session still supports reload');
+  if (desktop) assert.equal(lastTemporary, 'fixture-B');
   assert.equal(api.getPlatformAccountSnapshot().rememberLogin, false);
   assert.doesNotMatch(persisted(), /fixture-B/);
   api = await open();
@@ -181,6 +190,8 @@ assert.equal(api.getPlatformAccountSnapshot().persistenceIssue, 'clear');
 assert.equal(api.getPlatformAccountSnapshot().user, null);
 api = await open();
 assert.equal((await api.refreshPlatformAccount()).user, null, 'do not reuse a locked old native file');
+assert.equal(lastRestore, false, 'a pending deletion must also block automatic yield with the old identity');
+assert.equal(lastTemporary, null);
 failWrite = false;
 await api.retryPlatformLoginPersistence();
 assert.equal(disk, null);

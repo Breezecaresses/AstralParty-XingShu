@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { platformSessionGeneration, subscribePlatformAccount } from '../../../../shared/platformAccountClient';
 import { Link } from 'react-router-dom';
 import { useSpectatorState } from '../../../../pages/spectator/useSpectatorState';
+import { cloudHeadline } from '../../../../pages/spectator/cloudWatch';
 import { gameAccountService } from '../../../../services/gameAccountService';
 import { liveMatchContext, livePlayerId } from '../../../../services/runtimeTruth';
 import { isTauriRuntime } from '../../../../shared/runtime';
@@ -23,6 +25,12 @@ import './spectator.css';
  * 状态和后端调用都在 pages/spectator/useSpectatorState.ts 里，这个文件只管怎么摆。
  */
 export function SpectatorPage() {
+  // Retire lists, approvals, manual codes and in-flight callbacks on a platform account change.
+  const session = useSyncExternalStore(subscribePlatformAccount, platformSessionGeneration, platformSessionGeneration);
+  return <SpectatorSessionPage key={session} />;
+}
+
+function SpectatorSessionPage() {
   const { zh, target } = useLaunch();
   useWatchGame();
   const blocker = usePluginGate();
@@ -38,12 +46,16 @@ export function SpectatorPage() {
     managedAccountInfo,
     startLocalManagedValidation,
     useCloudManagedPool,
+    cloudPoolMode,
+    poolRead,
+    resumeCloudWatch,
     cloudWatchState,
     cloudManualCode,
     startCloudWatchByCode,
     stopCloudWatch,
     isRefreshing,
     manualRefresh,
+    onPoolChanged,
     resolvedSessions,
     mainSession,
     spectatorSession,
@@ -70,10 +82,9 @@ export function SpectatorPage() {
   const altPlatformId = spectatorSession?.platformId ?? altBinding?.platformId ?? null;
   const altPlatform = platformText(altPlatformId, zh);
 
-  const cloudPoolMode = accountMode === 'XINGSHU_MANAGED' && managedAccountInfo.executionMode === 'CLOUD_POOL';
   const hasRoom = roomState.roomId !== null && Object.keys(roomState.roomPlayers || {}).length > 0;
   /** 小号断开后又连上、还没收到新手牌时，留着的仍是断开前的那一份，不能算正在看。 */
-  const live = isConnected && (cloudPoolMode || autoFollowState === 'SPECTATING' || (lifecycleState !== 'DISCONNECTED' && lifecycleState !== 'CONNECTED_NOT_SPECTATING'));
+  const live = cloudPoolMode ? isConnected : isConnected && (autoFollowState === 'SPECTATING' || (lifecycleState !== 'DISCONNECTED' && lifecycleState !== 'CONNECTED_NOT_SPECTATING'));
   const spectating = live && (hasRoom || autoFollowState === 'SPECTATING');
   const mainInMatch = liveMatchContext(mainSession?.session)?.matchState === 'MAIN_IN_MATCH';
   const watchCode = liveMatchContext(mainSession?.session)?.spectatorCode || cloudWatchState.watchCode || '';
@@ -147,7 +158,7 @@ export function SpectatorPage() {
   };
 
   // 手牌已经传过来了，之前那次没进成就不用再提。
-  const failed = autoFollowState === 'AUTO_JOIN_FAILED' && !(hasRoom && live) && !stranger;
+  const failed = !cloudPoolMode && autoFollowState === 'AUTO_JOIN_FAILED' && !(hasRoom && live) && !stranger;
   /** 那次没进成以后手牌还是来过，说明小号进去了，是后来才断开的。当时没进成的原因就不用再提。 */
   const failure = hasRoom && (roomState.lastUpdatedMs ?? 0) > autoFollowContext.stateTimestamp ? { ...autoFollowContext, failureReason: 'SPECTATOR_DISCONNECTED' as const } : autoFollowContext;
   /** 小号的游戏正在启动，或者小号正在进房：等着就行，没有要点的 */
@@ -155,25 +166,16 @@ export function SpectatorPage() {
   /** 眼下该做的是启动小号的游戏，或者先记录哪个是小号 */
   const altActionFirst = !cloudPoolMode && !hasRoom && accountMode !== null && !managedIdle && !failed && !underWay && !cannotFollow && !spectatorSession;
 
+  const cloudLoginRequired = cloudPoolMode && (cloudWatchState.status === 'auth' ||
+    (poolRead && ['LOGIN_REQUIRED', 'EXPIRED'].includes(managedAccountInfo.status)));
+  const poolVisible = cloudPoolMode && poolRead && !cloudLoginRequired && cloudWatchState.status !== 'error'
+    && !['OFFLINE', 'ERROR', 'SERVICE_NOT_CONFIGURED'].includes(managedAccountInfo.status)
+    && managedAccountInfo.poolIdle != null && managedAccountInfo.poolTotal != null;
   const headline = (() => {
     if (!desktop) return zh ? '观战要在电脑上的星枢里用。' : 'Spectating works in the desktop app.';
     if (reading) return zh ? '正在读取两个账号的状态…' : 'Reading the two accounts…';
     if (cloudPoolMode) {
-      if (hasRoom) {
-        return zh
-          ? `云端托管正在看房间 #${roomState.roomId} 的四家手牌。`
-          : `Cloud spectator is watching all four hands in room #${roomState.roomId}.`;
-      }
-      if (cloudWatchState.status === 'connecting') {
-        return zh ? '正在调度星枢云端托管小号进入对局…' : 'Dispatching a XingShu cloud spectator alt…';
-      }
-      if (cloudWatchState.status === 'busy' || managedAccountInfo.status === 'NO_ACCOUNT_AVAILABLE') {
-        return zh ? '云端托管池当前繁忙，可稍候或加入托管自己的小号。' : 'Cloud pool is busy. Wait briefly or enroll your own alt.';
-      }
-      if (managedAccountInfo.ownerPriorityAvailable) {
-        return zh ? '专属云端托管小号已就位，主账号开局即优先观战。' : 'Your priority cloud alt is ready.';
-      }
-      return zh ? '星枢云端托管观战已就绪，无需双开小号。' : 'XingShu cloud-hosted spectator is ready.';
+      return cloudHeadline(cloudWatchState.status, poolRead ? managedAccountInfo : null, hasRoom, live, roomState.roomId, zh);
     }
     if (hasRoom && !isConnected) return zh ? '小号断开了，下面是它最后看到的手牌。' : 'The alt disconnected. Below are the last hands it saw.';
     if (hasRoom && !live) return zh ? '小号重新连上了，下面仍是它断开前看到的手牌。' : 'The alt is back. Below are still the hands from before it disconnected.';
@@ -243,6 +245,9 @@ export function SpectatorPage() {
     if (accountMode === null) {
       return (
         <>
+          <p className="xs-muted">{zh
+            ? '选择云端观战后，星枢会接收设备标识、主账号 UID（如有）和已有的登录凭证。开始观战时还会发送对局信息或观战码。'
+            : 'Cloud spectating sends a device ID, your main UID (if known) and available sign-in tokens to XingShu. Watching also sends match details or a watch code.'}</p>
           <button type="button" className="xs-btn xs-btn--primary" onClick={() => setAccountMode('USER_OWNED')}>
             {zh ? '使用自己的小号' : 'Use my own alt'}
           </button>
@@ -267,13 +272,18 @@ export function SpectatorPage() {
             className="xs-input xs-spec-cloud-input"
             value={cloudCodeInput}
             onChange={(e) => setCloudCodeInput(e.target.value.toUpperCase())}
-            placeholder={zh ? '输入观战码立即云端看牌（主账号开局时也会自动跟随）' : 'Enter watch code (or start a match on main)'}
+            aria-label={zh ? '观战码' : 'Watch code'}
+            placeholder={zh ? '输入 4 至 16 位观战码' : 'Enter a 4–16 character watch code'}
             maxLength={16}
           />
-          <button type="submit" className="xs-btn xs-btn--primary" disabled={!cloudCodeInput.trim()}>
+          <button type="submit" className="xs-btn xs-btn--primary" disabled={!/^[A-Z0-9]{4,16}$/.test(cloudCodeInput.trim())}>
             {zh ? '云端托管观战' : 'Watch via cloud'}
           </button>
-          {cloudManualCode && (
+          {(cloudWatchState.status === 'stopped' || cloudWatchState.status === 'ended') ? (
+            <button type="button" className="xs-btn xs-btn--outline" onClick={resumeCloudWatch}>
+              {cloudWatchState.status === 'ended' ? (zh ? '重试观战' : 'Retry') : (zh ? '重新观看这一局' : 'Watch this match again')}
+            </button>
+          ) : (cloudManualCode || mainInMatch) && (
             <button type="button" className="xs-btn xs-btn--quiet" onClick={() => void stopCloudWatch()}>
               {zh ? '停止观战' : 'Stop'}
             </button>
@@ -324,6 +334,7 @@ export function SpectatorPage() {
   const joining = autoFollowContext.activeTarget;
   const sameMatch = !!joining && (joining.watchCode || joining.spectatorCode || '') === watchCode && (joining.internalRoomId ?? joining.roomId) === mainMatch?.internalRoomId;
   const followLine =
+    !cloudPoolMode &&
     !managedIdle &&
     accountMode !== null &&
     !cannotFollow &&
@@ -339,7 +350,7 @@ export function SpectatorPage() {
     ) : (
       <FollowStatus state={autoFollowState} context={autoFollowContext} recognised={isConnected || !spectatorSession} showTarget={!sameMatch} zh={zh} />
     ));
-  const issueNote = followIssue && !managedIdle && accountMode !== null && (
+  const issueNote = !cloudPoolMode && followIssue && !managedIdle && accountMode !== null && (
     <p className="xs-note xs-look-note">
       {pluginBlocks(followIssue, altIssue ? { zh: '让小号连接星枢', en: 'connecting the alt' } : { zh: '自动跟随主账号的对局', en: 'following your matches' }, zh)}
       {(hasRoom || !cannotFollow) && (
@@ -376,11 +387,14 @@ export function SpectatorPage() {
             <>
               {cloudPoolMode ? (
                 <p className="xs-muted" role="status">
-                  {cloudWatchState.message ||
-                    managedAccountInfo.message ||
-                    (zh
-                      ? '无需双开客户端：主账号开局自动由星枢云端托管小号观战，也可以直接输入房间观战码立即看牌。'
-                      : 'No second client needed: cloud pool automatically follows your main or joins any watch code.')}
+                  {cloudWatchState.status === 'stopped'
+                    ? zh ? '本局不会自动重新连接，下一局会恢复自动观战。' : 'Automatic spectating resumes with the next match.'
+                    : cloudWatchState.status === 'ended'
+                      ? zh ? '下一局会自动跟随。也可以输入新的观战码。' : 'The next match will be followed automatically. You can also enter another code.'
+                    : cloudLoginRequired
+                      ? <Link className="xs-link" to="/player/accounts">{zh ? '前往游戏账号登录' : 'Sign in to a game account'}</Link>
+                      : cloudWatchState.message || (cloudWatchState.status === 'idle' && poolRead && managedAccountInfo.message) ||
+                        (zh ? '输入观战码或等待主账号开局。' : 'Enter a watch code or wait for your main to start a match.')}
                 </p>
               ) : explaining ? (
                 <p className="xs-muted">
@@ -428,7 +442,11 @@ export function SpectatorPage() {
               <p className="xs-muted" role="status">
                 <span className="xs-dot xs-spec-dot" data-on={live} aria-hidden="true" />
                 {cloudPoolMode
-                  ? cloudWatchState.observerIsOwnHosted
+                  ? !live
+                    ? cloudWatchState.status === 'undated'
+                      ? zh ? '仅显示收到的手牌，时间未知。' : 'Showing hands without a timestamp.'
+                      : zh ? '手牌已暂停更新，仅显示最后一次记录。' : 'Updates paused. Showing only the last snapshot.'
+                    : cloudWatchState.observerIsOwnHosted
                     ? zh
                       ? `专属托管小号（UID ${cloudWatchState.observerId ?? '—'}）优先服务中 · 实时更新`
                       : `Your priority hosted alt (UID ${cloudWatchState.observerId ?? '—'}) · live`
@@ -485,7 +503,7 @@ export function SpectatorPage() {
                 </button>
               ) : null
             }
-            spectatorAction={altActionFirst || accountMode === null ? null : altAction}
+            spectatorAction={cloudPoolMode || altActionFirst || accountMode === null ? null : altAction}
           />
           {!altActionFirst && launchResult}
           <div className="xs-rows xs-spec-more">
@@ -495,11 +513,14 @@ export function SpectatorPage() {
                 onSelectMode={setAccountMode}
                 userAccountInfo={userAccountInfo}
                 managedAccountInfo={managedAccountInfo}
+                cloudSummary={!cloudPoolMode ? undefined : !live ? headline : zh
+                  ? `正在用${cloudWatchState.observerIsOwnHosted ? '你托管的小号' : '云端小号'} UID ${cloudWatchState.observerId ?? '—'} 观战房间 #${roomState.roomId}。`
+                  : `Watching room #${roomState.roomId} with ${cloudWatchState.observerIsOwnHosted ? 'your hosted alt' : 'a cloud alt'} (UID ${cloudWatchState.observerId ?? '—'}).`}
                 onStartLocalValidation={startLocalManagedValidation}
                 onUseCloudPool={useCloudManagedPool}
                 onAllocateSession={
                   cloudPoolMode
-                    ? () => {
+                    ? cloudWatchState.status !== 'idle' ? undefined : () => {
                         if (watchCode) void startCloudWatchByCode(watchCode);
                         else void manualRefresh();
                       }
@@ -523,9 +544,11 @@ export function SpectatorPage() {
         </section>
 
         <HostedObserverPanel
+          cloudSelected={cloudPoolMode}
+          currentPool={poolVisible ? { idle: managedAccountInfo.poolIdle!, total: managedAccountInfo.poolTotal! } : null}
           zh={zh}
           mainPlayerId={livePlayerId(mainSession?.session) ?? mainBinding?.playerId ?? null}
-          onPoolChanged={() => void manualRefresh()}
+          onPoolChanged={onPoolChanged}
         />
 
         <FollowDetails state={autoFollowState} context={autoFollowContext} epoch={roomState.epoch} sequence={roomState.sequenceNumber} zh={zh} />

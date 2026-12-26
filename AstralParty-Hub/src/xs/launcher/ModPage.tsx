@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { usePlatformAccount } from '../../shared/platformAccountClient';
 import { openExternalUrl } from '../../shared/runtime';
 import { fetchWorkshopModDetail, formatModBytes, readCachedWorkshopMods, workshopAssetUrl, type WorkshopModItem, type WorkshopVersionEntry } from '../../shared/workshopClient';
-import { areModVersionsEquivalent } from '../../shared/workshopUpdate';
+import { areModVersionsEquivalent, isHostedVariant, pickWorkshopVersion } from '../../shared/workshopUpdate';
 import { normalizeModuleSlug } from '../../pages/launcher/launcherModMeta';
 import { Halves } from './controls';
 import { ModGlyph } from './Glyph';
@@ -135,7 +135,9 @@ export function ModPage() {
 }
 
 function ModPageBody({ modId }: { modId: string }) {
-  const { state } = useLocation();
+  const { state, hash } = useLocation();
+  const versionList = useRef<HTMLElement>(null);
+  const request = useRef<AbortController | null>(null);
   const mods = useMods();
   const launch = useLaunch();
   const { zh } = mods;
@@ -153,30 +155,35 @@ function ModPageBody({ modId }: { modId: string }) {
   const [allOthers, setAllOthers] = useState(false);
 
   const load = useCallback(() => {
-    let alive = true;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
     setLoading(true);
     setError('');
-    fetchWorkshopModDetail(modId, platform.token || null)
-      .then((next) => {
-        if (alive) {
-          setDetail(next);
-          setWhole(true);
-          setShot(0);
-          noteDetail.current(next);
-        }
-      })
-      .catch((caught) => {
-        if (alive) setError(caught instanceof Error ? caught.message : String(caught));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
+    void (async () => {
+      // A discarded render should not issue a second detail request.
+      await Promise.resolve();
+      if (signal.aborted) return;
+      try {
+        const next = await fetchWorkshopModDetail(modId, platform.token || null, signal);
+        if (signal.aborted) return;
+        setDetail(next);
+        setWhole(true);
+        setShot(0);
+        noteDetail.current(next);
+      } catch (caught) {
+        if (!signal.aborted) setError(caught instanceof Error ? caught.message : String(caught));
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    })();
   }, [modId, platform.token]);
 
-  useEffect(() => load(), [load]);
+  useEffect(() => {
+    load();
+    return () => request.current?.abort();
+  }, [load]);
 
   const item = useMemo(
     () => (detail ? mods.items.find((entry) => entry.id === detail.id) : undefined),
@@ -185,6 +192,13 @@ function ModPageBody({ modId }: { modId: string }) {
   const noGame = !launch.installationId && !launch.target.busy;
   // 游戏文件夹里装了什么还没读完，这时候说“尚未安装”不准。
   const checking = !mods.ready && !noGame;
+  const showVersions = () => {
+    versionList.current?.focus({ preventScroll: true });
+    versionList.current?.scrollIntoView({ block: 'start' });
+  };
+  useEffect(() => {
+    if (hash === '#versions' && whole && item?.needsVersionChoice) showVersions();
+  }, [hash, whole, item?.needsVersionChoice]);
 
   if (!detail) {
     return (
@@ -225,7 +239,8 @@ function ModPageBody({ modId }: { modId: string }) {
   // 作者写的平台说明里常常是各个版本的名字（“仅立绘”“手牌卡图”），所以按渠道的编号写。
   const channels = (codes: string[]) => channelNames(codes, zh).join(zh ? '、' : ', ');
   const here = launch.target.channel;
-  const fits = (entry: WorkshopVersionEntry) => entry.platforms.length === 0 || entry.platforms.includes(here);
+  const fits = (entry: WorkshopVersionEntry) =>
+    (entry.platforms.length ? entry.platforms : detail.platforms).includes(here);
   // 一个模组可以有几份文件：各个渠道的、只换立绘的、旧版本。启动器按当前渠道优先选匹配的发行包，其余列在“其他版本”里。
   const files = official ? [] : (detail.versions ?? []).filter((entry) => entry.downloadUrl);
   const exactChannelFile = here
@@ -235,26 +250,31 @@ function ModPageBody({ modId }: { modId: string }) {
     .filter(fits)
     .sort((a, b) => (a.platforms.length || 99) - (b.platforms.length || 99));
   const defaultFile = files.find((entry) => entry.sha256 === detail.sha256);
+  const updateFile = item?.updateVersionId ? files.find((entry) => entry.id === item.updateVersionId) : undefined;
   const standard =
+    updateFile ??
     exactChannelFile ??
     (defaultFile && fits(defaultFile) ? defaultFile : undefined) ??
     fittingFiles[0] ??
     defaultFile ??
     files[0];
-  const others = files.filter((entry) => entry !== standard).sort((a, b) => Number(fits(b)) - Number(fits(a)));
+  const others = files.filter((entry) => item?.needsVersionChoice || entry !== standard).sort((a, b) => Number(fits(b)) - Number(fits(a)));
   const mismatch = Boolean((item?.canInstall || item?.hasUpdate) && here && standard && !fits(standard));
   const canInstallVersion = (entry: WorkshopVersionEntry) =>
-    Boolean(item && !noGame && mods.ready && entry.downloadUrl?.startsWith('/api/workshop/') && fits(entry));
+    Boolean(item && !noGame && mods.ready && detail.downloadable && fits(entry) &&
+      isHostedVariant(detail.id, entry) && pickWorkshopVersion(detail.versions ?? [], entry.id!) === entry);
   const external = website(detail.externalUrl);
   const credit = official ? INSPIRED_BY[normalizeModuleSlug(detail.id)] : undefined;
-  const installed = item?.installedVersion && detail.version && item.installedVersion !== detail.version ? item.installedVersion : '';
+  const version = item?.needsVersionChoice ? '' : updateFile?.version || detail.version;
+  const bytes = item?.needsVersionChoice ? 0 : updateFile?.sizeBytes ?? detail.sizeBytes;
+  const installed = item?.installedVersion && item.installedVersion !== version ? item.installedVersion : '';
   const facts = (
     [
-      [zh ? '版本' : 'Version', detail.version ?? ''],
+      [zh ? '版本' : 'Version', version ?? ''],
       [zh ? '已安装' : 'Installed', installed],
       [zh ? '适配游戏' : 'Game version', official ? '' : detail.gameVersion],
       [zh ? '渠道' : 'Editions', channels(detail.platforms)],
-      [zh ? '大小' : 'Size', !official && detail.sizeBytes > 0 ? formatModBytes(detail.sizeBytes) : ''],
+      [zh ? '大小' : 'Size', !official && bytes > 0 ? formatModBytes(bytes) : ''],
       [zh ? '下载' : 'Downloads', typeof detail.downloads === 'number' ? (zh ? `${detail.downloads.toLocaleString('zh-CN')} 次` : detail.downloads.toLocaleString('en-US')) : ''],
       [zh ? '许可' : 'License', official ? '' : detail.license ?? ''],
     ] satisfies Array<[string, string]>
@@ -270,16 +290,14 @@ function ModPageBody({ modId }: { modId: string }) {
     : (others.length ? [standard] : (detail.versions ?? [])).map((entry) => ({ version: entry.version, date: entry.publishedAt, title: entry.title, notes: entry.notes }));
 
   const fromWeb = readWebOpenState(state);
-  const pickedEntry =
-    fromWeb?.version && whole
-      ? files.find(
-          (entry) =>
-            areModVersionsEquivalent(entry.version, fromWeb.version) ||
-            (entry.id && entry.id.toLowerCase() === fromWeb.version.toLowerCase()),
-        )
-      : undefined;
+  const pickedEntry = fromWeb?.version && whole ? pickWorkshopVersion(files, fromWeb.version) : undefined;
+  const installedHash = item?.localState?.installedSha256?.toLowerCase();
+  const alreadyInstalled = pickedEntry && item?.mine &&
+    (!item.installedVersionId || item.installedVersionId.toLowerCase() === pickedEntry.id?.toLowerCase()) &&
+    (installedHash ? installedHash === pickedEntry.sha256?.toLowerCase()
+      : !!item.installedVersion && areModVersionsEquivalent(pickedEntry.version, item.installedVersion));
   const directPickedEntry =
-    pickedEntry && pickedEntry !== standard && canInstallVersion(pickedEntry) && (!item?.installedVersion || !areModVersionsEquivalent(pickedEntry.version, item.installedVersion))
+    pickedEntry && (pickedEntry !== standard || item?.mine) && canInstallVersion(pickedEntry) && !alreadyInstalled
       ? pickedEntry
       : undefined;
   // 还没选游戏位置，或者这个模组启动器装不了的时候，先不提版本的事，下面有更要紧的话。
@@ -287,7 +305,7 @@ function ModPageBody({ modId }: { modId: string }) {
     !directPickedEntry && fromWeb && whole && item && mods.ready && (item.mine || item.canInstall)
       ? otherVersionPicked(fromWeb.version, standard?.version ?? detail.version, item.installedVersion)
       : '';
-  const listedHere = others.some((entry) => entry.version.replace(/^v/i, '') === otherVersion.replace(/^v/i, ''));
+  const listedHere = others.some((entry) => areModVersionsEquivalent(entry.version, otherVersion));
   // 和进度、结果用同一块地方（按钮下面），它们出来时让位，按钮不会上下跳。
   const hint = fromWeb && item && !mods.pendingKey && !mods.notice && !mods.codeConfirm ? webHint(item, zh) : '';
   // 官方模组和原版立绘在网页上没有可下载的文件。
@@ -417,10 +435,12 @@ function ModPageBody({ modId }: { modId: string }) {
         )}
 
         {others.length > 0 && (
-          <section>
+          <section ref={versionList} id="versions" tabIndex={-1}>
             <h2 className="xs-h-section xs-page-section">{zh ? '其他版本' : 'Other versions'}</h2>
             <p className="xs-mdoc-lead-in">
-              {zh
+              {item?.needsVersionChoice
+                ? (zh ? '无法确定原来的款式，请从下方选择要安装的版本。也可以下载后' : 'Choose a package below to keep your preferred style, or download it and ')
+                : zh
                 ? `启动器默认安装适合当前渠道的“${standard.title || standard.version}”。适合当前渠道的工坊托管版本可直接点击安装，其余可在浏览器中下载后`
                 : `By default the launcher installs “${standard.title || standard.version}”. Compatible workshop-hosted versions can be installed directly, or download in the browser and `}
               <Link className="xs-link xs-inline-link" to="/extensions/import">
@@ -431,12 +451,18 @@ function ModPageBody({ modId }: { modId: string }) {
             <ul className="xs-rows">
               {others.slice(0, allOthers ? undefined : RECENT).map((entry, index) => {
                 const directInstall = canInstallVersion(entry);
+                const title = entry.title?.trim();
+                const ambiguous = files.some((other) => other !== entry && other.title?.trim() === title &&
+                  areModVersionsEquivalent(other.version, entry.version));
+                const identifier = ambiguous || (!title && item?.needsVersionChoice) ? entry.id || entry.fileName : '';
+                const variant = [title, identifier].filter(Boolean).join(' · ');
+                const label = [entry.version, variant].filter(Boolean).join(' · ');
                 const busyVersion = Boolean(mods.pendingKey) || launch.busy || launch.action === 'running';
                 return (
                 <li className="xs-row xs-mdoc-version" key={`${entry.id ?? entry.version}-${index}`}>
                   <span className="xs-serif">{entry.version}</span>
                   <div className="xs-row-main">
-                    {entry.title && <strong>{entry.title}</strong>}
+                    {variant && <strong><Halves text={variant} /></strong>}
                     {entry.notes && (
                       <span>
                         <Halves text={entry.notes} />
@@ -451,8 +477,8 @@ function ModPageBody({ modId }: { modId: string }) {
                       type="button"
                       className="xs-btn xs-btn--outline xs-btn--sm"
                       aria-disabled={busyVersion || undefined}
-                      aria-label={zh ? `安装 ${entry.title || entry.version}` : `Install ${entry.title || entry.version}`}
-                      onClick={() => !busyVersion && void mods.install(item, entry.id || entry.version)}
+                      aria-label={zh ? `安装 ${label}` : `Install ${label}`}
+                      onClick={() => !busyVersion && void mods.install(item, entry)}
                     >
                       {zh ? '安装此版本' : 'Install'}
                     </button>
@@ -460,7 +486,7 @@ function ModPageBody({ modId }: { modId: string }) {
                     <button
                       type="button"
                       className="xs-btn xs-btn--outline xs-btn--sm"
-                      aria-label={zh ? `在浏览器中下载 ${entry.title || entry.version}` : `Download ${entry.title || entry.version} in the browser`}
+                      aria-label={zh ? `在浏览器中下载 ${label}` : `Download ${label} in the browser`}
                       onClick={() => void openExternalUrl(workshopAssetUrl(entry.downloadUrl))}
                     >
                       {zh ? '下载' : 'Download'}
@@ -524,7 +550,7 @@ function ModPageBody({ modId }: { modId: string }) {
                 aria-disabled={Boolean(mods.pendingKey) || launch.busy || launch.action === 'running' || undefined}
                 onClick={() => {
                   if (mods.pendingKey || launch.busy || launch.action === 'running') return;
-                  void mods.install(item, directPickedEntry.id || directPickedEntry.version);
+                  void mods.install(item, directPickedEntry);
                 }}
               >
                 {zh ? `安装所选版本 ${directPickedEntry.version}` : `Install ${directPickedEntry.version}`}
@@ -534,8 +560,8 @@ function ModPageBody({ modId }: { modId: string }) {
           {otherVersion && (
             <p className="xs-mcard-alert">
               {zh
-                ? `你在网页上选择的版本是 ${otherVersion}，启动器只能安装当前版本 ${detail.version}。${listedHere ? `如需 ${otherVersion}，请在本页的“其他版本”中下载。` : webHasFiles ? `如需 ${otherVersion}，请在网页的版本列表中下载。` : ''}`
-                : `You picked version ${otherVersion} on the web. The launcher installs the current version, ${detail.version}.${listedHere ? ` ${otherVersion} is under “Other versions” on this page.` : webHasFiles ? ` To get ${otherVersion}, download it from the version list on the web.` : ''}`}
+                ? `未能直接选中网页上的版本 ${otherVersion}。${listedHere ? `如需 ${otherVersion}，请在本页的“其他版本”中选择。` : webHasFiles ? `如需 ${otherVersion}，请在网页的版本列表中下载。` : ''}`
+                : `The web selection ${otherVersion} could not be matched automatically.${listedHere ? ` ${otherVersion} is under “Other versions” on this page.` : webHasFiles ? ` To get ${otherVersion}, download it from the version list on the web.` : ''}`}
             </p>
           )}
           {mismatch && (
@@ -579,7 +605,7 @@ function ModPageBody({ modId }: { modId: string }) {
                 </button>
               </>
             ) : (
-              <ModWork item={item} onPage />
+              <ModWork item={item} onPage onChoose={others.length ? showVersions : load} />
             ))
           ) : (
             !item?.mine && (
