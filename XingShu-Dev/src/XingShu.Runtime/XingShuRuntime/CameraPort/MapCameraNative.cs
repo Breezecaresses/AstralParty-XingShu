@@ -38,6 +38,10 @@ internal static class MapCameraNative
 			{
 				return sawInteractiveControl;
 			}
+			if (string.Equals(cur.GetType().Name, "UITipsWindow", StringComparison.Ordinal))
+			{
+				return sawInteractiveControl;
+			}
 		}
 		return true;
 	}
@@ -153,7 +157,7 @@ internal static class MapCameraNative
 			return true;
 		}
 		DisplayObject displayObject = Stage.inst.touchTarget;
-		if (displayObject == null)
+		if (displayObject == null || displayObject == Stage.inst)
 		{
 			return false;
 		}

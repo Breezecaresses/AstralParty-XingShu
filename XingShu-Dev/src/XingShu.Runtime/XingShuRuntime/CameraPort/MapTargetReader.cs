@@ -36,6 +36,28 @@ internal static class MapTargetReader
 		return false;
 	}
 
+	internal static bool IsSpectating()
+	{
+		if (!SimpleSingletonProvider<GameLogicManager>.hasInstance)
+		{
+			return false;
+		}
+		GameLogicManager inst = SimpleSingletonProvider<GameLogicManager>.inst;
+		if (inst == null)
+		{
+			return false;
+		}
+		if (inst.watch != null && inst.watch.PlayerIsWatcher())
+		{
+			return true;
+		}
+		if (inst.replay != null && inst.replay.Session != null && inst.replay.Session.IsReplay)
+		{
+			return true;
+		}
+		return false;
+	}
+
 	internal static bool Running()
 	{
 		if (!SimpleSingletonProvider<GameLogicManager>.hasInstance || BattleSceneController.inst == null)
@@ -46,7 +68,15 @@ internal static class MapTargetReader
 		RoomInfo roomInfo = ((inst.room == null) ? null : inst.room.curRoomInfo);
 		if (roomInfo != null && roomInfo.State == Room.Types.State.Running && roomInfo.info != null && roomInfo.info.Id > 0)
 		{
-			return roomInfo.info.StartTime > 0;
+			if (roomInfo.info.StartTime > 0 || roomInfo.StartTime > 0)
+			{
+				return true;
+			}
+			// Official WatchJoinRoomS2C can populate localRoom without copying info.StartTime.
+			if (IsSpectating() && BattleSceneController.inst.mainCamera != null)
+			{
+				return true;
+			}
 		}
 		return false;
 	}
@@ -70,6 +100,7 @@ internal static class MapTargetReader
 		{
 			return CameraControlMode.System;
 		}
+		bool spectating = IsSpectating();
 		bool fight = IsFightWindowBlocking(value2 as Window);
 		Window monsterWin = value as Window;
 		bool monsterWindowHidden = IsMonsterWindowHidden(monsterWin);
@@ -81,7 +112,7 @@ internal static class MapTargetReader
 		bool choosingTarget = !selectingLand && !monsterWindowHidden && action != null && (action.playerAction == PlayerActionEnum.CHOOSETARGET_CARD
 			|| action.playerAction == PlayerActionEnum.CHOOSETARGET_SKILL);
 		bool monster = monsterWindow || choosingTarget;
-		return CameraSelectionPolicy.Read(contract: true, fight, monster, card, null, null, (controller.freeObject == null) ? null : new int?((int)controller.freeObject.status), selectingLand);
+		return CameraSelectionPolicy.Read(contract: true, fight, monster, card, null, null, (controller.freeObject == null) ? null : new int?((int)controller.freeObject.status), selectingLand, spectating);
 	}
 
 	private static bool IsFightWindowBlocking(Window fightWindow)

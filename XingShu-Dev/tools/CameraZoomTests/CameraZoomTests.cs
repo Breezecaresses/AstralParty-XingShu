@@ -147,6 +147,42 @@ internal static class CameraZoomTests
         Check(CameraSelectionPolicy.Read(true, true, true, true, null, null, 2) == CameraControlMode.Combat, "combat overrides selection and native movement");
         Check(CameraSelectionPolicy.Read(true, false, false, false, null, null, 3) == CameraControlMode.Free, "map signal keeps free control");
         Check(CameraSelectionPolicy.Read(true, false, false, false, null, null, 99) == CameraControlMode.System, "unknown status yields");
+
+        // Spectator mode: keep free control across card/monster/system states; only Combat yields.
+        Check(CameraSelectionPolicy.Read(true, false, true, true, null, null, 2, false, spectating: true) == CameraControlMode.Free,
+            "spectator ignores other players' selection/card windows and system board follow");
+        Check(CameraSelectionPolicy.Read(true, true, true, true, null, null, 2, false, spectating: true) == CameraControlMode.Combat,
+            "spectator still yields to FightWindow combat camera");
+        Check(CameraSelectionPolicy.Read(true, false, false, false, null, null, 99, false, spectating: true) == CameraControlMode.System,
+            "spectator still yields on unknown camera status");
+
+        // Spectator mode can start free camera even while CinemachineBrain is actively blending between turns.
+        {
+            CinemachineCore.CameraUpdatedEvent = new CinemachineBrain.BrainEvent();
+            MapTargetReader.IsRunning = true;
+            MapTargetReader.Spectating = true;
+            MapTargetReader.Mode = CameraControlMode.Free;
+            var cam = new Camera { orthographic = false, orthographicSize = 14, fieldOfView = 60, farClipPlane = 2000, aspect = 16f / 9 };
+            cam.transform.rotation = new Quaternion((float)Math.Sin(Math.PI / 8), 0, 0, (float)Math.Cos(Math.PI / 8));
+            cam.transform.position = -(cam.transform.rotation * Vector3.forward) * 120;
+            var brain = new CinemachineBrain { IsBlending = true };
+            BattleSceneController.inst = new BattleSceneController { mainCamera = cam, cinemachineBrain = brain, freeObject = new Core.FreeCameraObject() };
+            var specMap = new MapCamera();
+            var pts = new[] { new Vector3(-20, 0, -20), new Vector3(-20, 0, 20), new Vector3(20, 0, -20), new Vector3(20, 0, 20) };
+            specMap.Toggle(pts);
+            Check(specMap.Enabled && !brain.enabled, "spectator free camera acquires immediately even during Cinemachine blend");
+            specMap.Fit(pts);
+            Check(specMap.Enabled && specMap.Zoom > 0f, "spectator Fit succeeds cleanly without yielding");
+            // Non-spectator still refuses to start mid-blend.
+            specMap.Restore();
+            MapTargetReader.Spectating = false;
+            brain.enabled = true;
+            brain.IsBlending = true;
+            specMap.Toggle(pts);
+            Check(!specMap.Enabled, "non-spectator still waits for Cinemachine blend to complete before starting");
+            MapTargetReader.Spectating = false;
+        }
+
         Console.WriteLine("Camera zoom integration: " + (_checks - _failed) + "/" + _checks + " passed");
         return _failed == 0 ? 0 : 1;
     }
@@ -311,7 +347,7 @@ namespace XingShuRuntime.Core
 }
 namespace XingShuRuntime.CameraPort
 {
-    internal static class MapTargetReader { internal static CameraControlMode Mode; internal static bool IsRunning; internal static bool Running() { return IsRunning; } internal static CameraControlMode Read(BattleSceneController controller) { return Mode; } internal static bool IsMarking(BattleSceneController controller) { return false; } }
+    internal static class MapTargetReader { internal static CameraControlMode Mode; internal static bool IsRunning; internal static bool Spectating; internal static bool Running() { return IsRunning; } internal static bool IsSpectating() { return Spectating; } internal static CameraControlMode Read(BattleSceneController controller) { return Mode; } internal static bool IsMarking(BattleSceneController controller) { return false; } }
     internal static class MapCameraNative
     {
         internal static bool TouchInputOnly { get { return false; } }

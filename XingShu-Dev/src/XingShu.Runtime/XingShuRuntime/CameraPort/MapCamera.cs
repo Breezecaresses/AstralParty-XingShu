@@ -334,9 +334,30 @@ internal sealed class MapCamera
 		Camera mainCamera = _controller.mainCamera;
 		CinemachineBrain cinemachineBrain = _controller.cinemachineBrain;
 		FreeCameraObject freeObject = _controller.freeObject;
-		if (mainCamera == null || mainCamera.targetTexture != null || cinemachineBrain == null || freeObject == null || !cinemachineBrain.enabled || MapCameraNative.IsBlending(cinemachineBrain) != false || !MapCameraNative.CancelManualStatus(freeObject))
+		bool spectating = MapTargetReader.IsSpectating();
+		if (mainCamera == null || mainCamera.targetTexture != null || cinemachineBrain == null || freeObject == null || !cinemachineBrain.enabled || !MapCameraNative.CancelManualStatus(freeObject))
 		{
 			return false;
+		}
+		bool? blending = MapCameraNative.IsBlending(cinemachineBrain);
+		if (blending == null)
+		{
+			return false;
+		}
+		if (blending == true)
+		{
+			// Spectators frequently encounter continuous Cinemachine blends between player turns
+			// (especially with native Follow ON or high game speed). Allow starting immediately
+			// whenever the current camera pose is a valid oblique overhead board view.
+			if (!spectating)
+			{
+				return false;
+			}
+			Vector3 blendForward = mainCamera.transform.rotation * Vector3.forward;
+			if (!PortMath.Finite(blendForward.x) || !PortMath.Finite(blendForward.y) || !PortMath.Finite(blendForward.z) || Mathf.Abs(blendForward.y) <= 0.05f)
+			{
+				return false;
+			}
 		}
 		_camera = mainCamera;
 		_brain = cinemachineBrain;
@@ -410,11 +431,6 @@ internal sealed class MapCamera
 				return;
 			}
 			bool pointerBlocked = MapCameraNative.PointerBlocked();
-			if (pointerBlocked && !_drag.Active)
-			{
-				CancelDrag();
-				return;
-			}
 			float y = pointerBlocked ? 0f : Input.mouseScrollDelta.y;
 			if (!PortMath.Finite(y))
 			{
@@ -431,13 +447,20 @@ internal sealed class MapCamera
 				Restore();
 				return;
 			}
-			if (Math.Abs(y) > 0.01f)
+			if (!pointerBlocked && Math.Abs(y) > 0.01f)
 			{
 				_zoom = PortMath.ClampZoom(_zoom * Mathf.Exp((0f - Mathf.Clamp(y, -10f, 10f)) * ScrollSpeed));
 			}
 			float num = (XingShuHotkeys.IsHeld(XingShuShortcut.CameraRight) ? 1 : 0) - (XingShuHotkeys.IsHeld(XingShuShortcut.CameraLeft) ? 1 : 0);
 			float num2 = (XingShuHotkeys.IsHeld(XingShuShortcut.CameraUp) ? 1 : 0) - (XingShuHotkeys.IsHeld(XingShuShortcut.CameraDown) ? 1 : 0);
-			ReadDrag(Math.Abs(y) <= 0.01f && num == 0f && num2 == 0f && !XingShuHotkeys.IsHeld(XingShuShortcut.CameraCancelDrag) && !MapTargetReader.IsMarking(_controller), pointerBlocked);
+			if (pointerBlocked && !_drag.Active)
+			{
+				CancelDrag();
+			}
+			else
+			{
+				ReadDrag(Math.Abs(y) <= 0.01f && num == 0f && num2 == 0f && !XingShuHotkeys.IsHeld(XingShuShortcut.CameraCancelDrag) && !MapTargetReader.IsMarking(_controller), pointerBlocked);
+			}
 			if (num != 0f || num2 != 0f)
 			{
 				_glideActive = false;

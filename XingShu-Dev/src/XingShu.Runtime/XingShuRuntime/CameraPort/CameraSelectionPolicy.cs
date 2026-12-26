@@ -9,6 +9,11 @@ internal static class CameraSelectionPolicy
 
 	internal static CameraControlMode Read(bool contract, bool fight, bool monster, bool card, int? screen, int? mode, int? status, bool selectingLand)
 	{
+		return Read(contract, fight, monster, card, screen, mode, status, selectingLand, spectating: false);
+	}
+
+	internal static CameraControlMode Read(bool contract, bool fight, bool monster, bool card, int? screen, int? mode, int? status, bool selectingLand, bool spectating)
+	{
 		if (!contract)
 		{
 			return CameraControlMode.Unavailable;
@@ -16,6 +21,12 @@ internal static class CameraSelectionPolicy
 		if (fight)
 		{
 			return CameraControlMode.Combat;
+		}
+		if (spectating)
+		{
+			// Spectators never pick card/skill targets and should keep free pan/zoom
+			// across watched players' turns, card windows, and system board follow pushes.
+			return status == 0 || status == 1 || status == 2 || status == 3 ? CameraControlMode.Free : CameraControlMode.System;
 		}
 		if (monster)
 		{

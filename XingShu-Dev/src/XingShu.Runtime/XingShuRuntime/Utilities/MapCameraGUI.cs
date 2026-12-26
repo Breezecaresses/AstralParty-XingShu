@@ -27,6 +27,8 @@ public sealed class MapCameraGUI : MonoBehaviour
 
 	private float _nextScan;
 
+	private float _nextAcquireRetry;
+
 	private const string EnabledPreference = XingShuConfigKeys.MapFreeCameraEnabled;
 
 	private bool _requested;
@@ -260,7 +262,8 @@ public sealed class MapCameraGUI : MonoBehaviour
 			return null;
 		}
 		RoomInfo curRoomInfo = SimpleSingletonProvider<GameLogicManager>.inst.room.curRoomInfo;
-		return curRoomInfo.info.Id.ToString(CultureInfo.InvariantCulture) + "/" + curRoomInfo.info.StartTime.ToString(CultureInfo.InvariantCulture);
+		long startTime = curRoomInfo.info.StartTime > 0 ? curRoomInfo.info.StartTime : curRoomInfo.StartTime;
+		return curRoomInfo.info.Id.ToString(CultureInfo.InvariantCulture) + "/" + startTime.ToString(CultureInfo.InvariantCulture);
 	}
 
 	private void ScanMap()
@@ -285,6 +288,7 @@ public sealed class MapCameraGUI : MonoBehaviour
 				_session = text;
 				_points = new Vector3[0];
 				_nextScan = 0f;
+				_nextAcquireRetry = 0f;
 			}
 			if (text == null)
 			{
@@ -300,11 +304,12 @@ public sealed class MapCameraGUI : MonoBehaviour
 			{
 				_nextScan = Time.unscaledTime + 1f;
 				ScanMap();
-				if (_requested && !_camera.Enabled && !_camera.InputSuspended)
-				{
-					_camera.Toggle(_points);
-					_notice = (_camera.Enabled ? "已恢复自由镜头；移动和选目标保持缩放" : "开关已保存，等待地图与镜头就绪");
-				}
+			}
+			if (_requested && !_camera.Enabled && !_camera.InputSuspended && _points.Length >= 4 && Time.unscaledTime >= _nextAcquireRetry)
+			{
+				_nextAcquireRetry = Time.unscaledTime + 0.15f;
+				_camera.Toggle(_points);
+				_notice = (_camera.Enabled ? "已恢复自由镜头；移动和选目标保持缩放" : "开关已保存，等待地图与镜头就绪");
 			}
 			if (_camera.Enabled)
 			{
