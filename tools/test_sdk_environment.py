@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -25,7 +27,8 @@ class EnvironmentTests(unittest.TestCase):
         self.tools = self.root / "程序 & SDK"
         self.refs = self.root / "本机引用"
         self.search = [self.tools]
-        self.mock(patch.dict(os.environ, XINGSHU_SDK_NO_PROFILE="", XINGSHU_SDK_REFS="", DOTNET_ROOT=""))
+        self.mock(patch.dict(os.environ, XINGSHU_SDK_NO_PROFILE="", XINGSHU_SDK_REFS="", DOTNET_ROOT="",
+                             XINGSHU_SDK_NO_GAME_REFS="1"))
         self.mock(patch.object(env, "_profile_file", return_value=self.profile))
         self.mock(patch.object(env, "_locations", return_value=[]))
         self.mock(patch.object(env, "_path_dirs", return_value=[]))
@@ -251,6 +254,105 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(report["missingUi"], [])
         self.assertEqual(report["compile"], "untested")
 
+    def test_project_specific_guidance_distinguishes_game_colour_and_page_files(self):
+        import queue
+        from community_sdk import game_references
+        project = self.root / "场景设计"
+        meta = visual_project.metadata("org.example.scene", "预检示例", "社区", "显示提示", "1.0.0", ["windows"])
+        design = visual_project.starter(hint=True, badge=True)
+        visual_project.create(project, meta, design)
+        self.libraries(project / "references")
+
+        def scan():
+            sink = queue.SimpleQueue()
+            with patch.object(game_references, "probe", side_effect=AssertionError("must not mix installations")):
+                env._scan_environment(sink, project, None, {}, False, False)
+            report, paths, rows = sink.get_nowait()
+            self.assertEqual(report["compile"], "untested")
+            self.assertEqual(paths["refs"], project / "references")
+            self.assertNotIn("design", report)
+            return rows[0]
+
+        name, status, detail = scan()
+        self.assertEqual((name, status), ("设计引用", "待配置"))
+        self.assertIn("AstralParty.Runtime.dll", detail)
+        self.assertNotIn("UnityEngine", detail)  # Hint inks use inline markup.
+        self.file(project / "references/AstralParty.Runtime.dll")
+        self.assertEqual(scan()[1], "已检测")
+        design["controls"][1]["tone"] = "mint"
+        visual_project.load(project).save(design)
+        self.assertIn("UnityEngine.CoreModule.dll", scan()[2])
+        self.file(project / "references/UnityEngine.CoreModule.dll")
+        self.assertEqual(scan()[1], "已检测")
+        design["controls"].append({"kind": "label", "text": "已启用"})
+        visual_project.load(project).save(design)
+        self.assertIn("UnityEngine.UI.dll", scan()[2])
+        self.libraries(project / "references", ui=True)
+        self.assertEqual(scan()[1], "已检测")
+        self.blocked.assert_not_called()
+
+    def test_draft_missing_files_are_grouped_by_usage_once_without_overriding_saved_paths(self):
+        import queue
+        project = self.root / "界面与场景"
+        meta = visual_project.metadata("org.example.panels", "依赖", "社区", "窗口检查", "1.0.0", ["windows"])
+        design = visual_project.starter(hint=True, settings=True)
+        next(c for c in design["controls"] if c["kind"] == "banner")["tone"] = "mint"
+        visual_project.create(project, meta, design)
+        saved = self.libraries(self.refs, ui=True)
+        self.cli("--save", "--refs", saved)
+        before = self.profile.read_bytes()
+        proposed = self.libraries(self.root / "临时目录")
+        sink = queue.SimpleQueue()
+        env._scan_environment(sink, project, None, {"refs": str(proposed)}, True, False)
+        report, paths, rows = sink.get_nowait()
+        self.assertEqual(paths["refs"], proposed)
+        self.assertEqual(report["referenceSource"], "草稿目录")
+        self.assertFalse(report["refsOverridden"])
+        self.assertEqual(rows[0][:2], ("设计引用", "待配置"))
+        detail = rows[0][2]
+        self.assertIn("缺少 5 项", detail)
+        self.assertIn("怪物提示    AstralParty.Runtime.dll", detail)
+        self.assertIn("自定义配色、设置页    UnityEngine.CoreModule.dll", detail)
+        self.assertEqual(len(detail.splitlines()), 6)
+        for name in [*report["missingUi"], "AstralParty.Runtime.dll"]:
+            self.assertEqual(sum(row[2].count(name) for row in rows), 1)
+        self.assertEqual(self.profile.read_bytes(), before)
+        original, _ = env._diagnose(project, "", str(saved), draft=True)
+        self.assertEqual(original["referenceSource"], "本机偏好")
+        self.blocked.assert_not_called()
+
+    def test_unsynced_interrupted_and_invalid_design_never_claim_release_readiness(self):
+        project = self.root / "设计"
+        meta = visual_project.metadata("org.example.guide", "示例", "社区", "显示提示", "1.0.0", ["windows"])
+        visual_project.create(project, meta, visual_project.starter(hint=True))
+        report = self.cli(project)
+        def current():
+            return env._design_row(env._project_usage(project), report, None)
+        self.assertEqual(current()[1], "待配置")
+        (project / visual_project.LOCK).mkdir()
+        self.assertIn("备份", current()[2])
+        (project / visual_project.LOCK).rmdir()
+        (project / "Plugin.cs").write_text("// external edit", encoding="utf-8")
+        self.assertIn("尚未同步", current()[2])
+        (project / "design.json").write_text("{", encoding="utf-8")
+        self.assertIn("发布前检查", current()[2])
+        self.assertIsNone(env._design_row(env._project_usage(self.project), report, None))
+        self.assertIsNone(env._design_row(env._project_usage(None), report, None))
+        self.assertEqual((project / "Plugin.cs").read_text(encoding="utf-8"), "// external edit")
+
+    def test_auto_contracts_apply_to_matched_game_only_and_never_fill_missing_host(self):
+        report = self.cli(self.project)
+        report.update(basicFramework=True)
+        self.assertEqual(env._design_row(env._Usage(page=False), report, None)[1], "基础模式")
+        self.assertEqual(env._design_row(env._Usage(page=False, hints=True), report, None)[1], "待配置")
+        usage = env._Usage(page=True, hints=True, colours=True)
+        report.update(gameReferences=["AstralParty.Runtime.dll", "UnityEngine.CoreModule.dll"],
+                      sdkUiContracts=["UnityEngine.UI"], missingUi=["UnityEngine.UI.dll"])
+        self.assertIn("XingShu.Runtime.dll", env._design_row(usage, report, None)[2])
+        report["missingReferences"] = []
+        self.assertEqual(env._design_row(usage, report, None)[1], "按需补齐")
+        self.assertEqual(report["compile"], "untested")
+
     def test_invalid_save_preserves_previous_preferences(self):
         self.sdk()
         self.cli("--save")
@@ -334,7 +436,7 @@ class EnvironmentTests(unittest.TestCase):
         self.assertTrue(report["refsOverridden"])
         self.assertEqual(self.profile.read_bytes(), before)
 
-    def hidden_window(self, exercise, confirmations, *, errors=0):
+    def hidden_window(self, exercise, confirmations, *, errors=0, project=True):
         try:
             import tkinter as tk
             from tkinter import ttk
@@ -378,18 +480,25 @@ class EnvironmentTests(unittest.TestCase):
                 self.assertLessEqual(button.winfo_x() + button.winfo_width(), button.master.winfo_width())
             output = next(w for w in nodes(child) if isinstance(w, tk.Text))
             self.assertGreaterEqual(output.winfo_height(), 48)
-            self.assertIn("8.0.400", output.get("1.0", "end"))
+            def read_output():
+                until = time.monotonic() + 5
+                while "正在检查 SDK" in output.get("1.0", "end") and time.monotonic() < until:
+                    parent.update()
+                    time.sleep(.01)
+                return output.get("1.0", "end")
+
+            self.assertIn("8.0.400", read_output())
             fields = [w for w in nodes(child) if isinstance(w, ttk.Entry)]
             self.assertTrue(all(w.winfo_width() > 80 for w in fields))
             labels = [w for w in nodes(child) if isinstance(w, ttk.Label)]
-            exercise(buttons, fields, lambda: output.get("1.0", "end"), labels)
+            exercise(buttons, fields, read_output, labels)
             buttons["关闭"].invoke()
 
         with patch.object(tk, "Toplevel", return_value=child), \
                 patch.object(parent, "wait_window", side_effect=verify), \
                 patch("tkinter.messagebox.askyesno", side_effect=confirmations), \
                 patch("tkinter.messagebox.showerror") as error:
-            env.open_environment(parent, self.project)
+            env.open_environment(parent, self.project if project else None)
             self.assertEqual(error.call_count, errors, error.call_args_list)
         self.assertIsNone(parent.grab_current())
         self.blocked.assert_not_called()
@@ -398,6 +507,10 @@ class EnvironmentTests(unittest.TestCase):
     def test_hidden_window_detect_confirm_save_reset_and_close(self):
         def exercise(buttons, fields, output, labels):
             buttons["自动选择 SDK"].invoke()
+            self.assertTrue(buttons["保存偏好"].instate(["disabled"]))
+            self.assertIn("8.0.400", output())
+            self.assertFalse(buttons["保存偏好"].instate(["disabled"]))
+            self.assertEqual(fields[0].get(), str(self.tools))
             buttons["重新检查"].invoke()
             buttons["保存偏好"].invoke()
             self.assertFalse(self.profile.exists())
@@ -442,6 +555,59 @@ class EnvironmentTests(unittest.TestCase):
             self.assertEqual(env._load(), {"dotnet": str(self.tools), "refs": str(self.refs)})
 
         self.hidden_window(exercise, [True, True, True], errors=1)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows Tk layout")
+    def test_empty_studio_field_ignores_cwd_and_does_not_clear_newer_preferences(self):
+        self.libraries(self.project / "references")
+
+        def exercise(buttons, fields, output, labels):
+            self.assertIn("检查全局环境", output())
+            self.assertNotIn(str(self.project), output())
+            env._save(None, self.tools, None)
+            buttons["清除偏好"].invoke()
+            self.assertEqual(env._load(), {"dotnet": str(self.tools)})
+
+        with patch.object(Path, "cwd", return_value=self.project):
+            self.hidden_window(exercise, [True], errors=1, project=False)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows Tk layout")
+    def test_rescan_drops_stale_worker_and_recovers_from_failure(self):
+        from community_sdk import game_references
+        entered, release, completed = threading.Event(), threading.Event(), threading.Event()
+        self.libraries(self.refs)
+
+        def slow(*args):
+            entered.set()
+            release.wait(5)
+            completed.set()
+            return game_references.Selection(notice="过期结果")
+
+        def exercise(buttons, fields, output, labels):
+            with patch.dict(os.environ, XINGSHU_SDK_NO_GAME_REFS="0"), \
+                    patch.object(game_references, "probe", side_effect=slow):
+                try:
+                    buttons["重新检查"].invoke()
+                    until = time.monotonic() + 3
+                    while not entered.wait(.01) and time.monotonic() < until:
+                        fields[1].update()
+                    self.assertTrue(entered.is_set())
+                    fields[1].insert(0, str(self.refs))
+                    self.assertNotIn("8.0.400", output())
+                    buttons["重新检查"].invoke()
+                    self.assertIn(str(self.refs), output())
+                finally:
+                    release.set()
+                self.assertTrue(completed.wait(2))
+            fields[1].delete(0, "end")
+            with patch.object(game_references, "probe", side_effect=RuntimeError("模拟扫描中断")):
+                buttons["重新检查"].invoke()
+                self.assertIn("模拟扫描中断", output())
+            with patch.object(game_references, "probe", return_value=game_references.Selection(notice="最新结果")):
+                buttons["重新检查"].invoke()
+                self.assertIn("最新结果", output())
+                self.assertNotIn("过期结果", output())
+
+        self.hidden_window(exercise, [])
 
 
 if __name__ == "__main__":

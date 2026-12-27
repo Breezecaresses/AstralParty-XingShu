@@ -26,7 +26,11 @@ FILES = [
     'tools/xingshu_sdk.py', 'tools/test_community_sdk.py', 'docs/community-sdk.md',
     'tools/test_sdk_deploy.py', 'tools/test_sdk_console.py', 'tools/test_sdk_replay.py', 'tools/test_sdk_devtools.py',
     'tools/test_sdk_environment.py', 'tools/test_sdk_visual_code.py', 'tools/test_sdk_visual_editor.py',
-    'tools/test_sdk_visual_project.py',
+    'tools/test_sdk_visual_project.py', 'tools/test_sdk_hud.py', 'tools/test_sdk_preflight.py', 'tools/test_sdk_scenes.py',
+    'tools/test_sdk_game_art.py', 'tools/test_sdk_portable.py', 'tools/test_sdk_dotnet_runtime.py',
+    'tools/test_sdk_game_references.py', 'tools/test_sdk_ui_contracts.py', 'tools/test_sdk_unity_references.py',
+    'tools/test_sdk_unity_resolution.py', 'tools/test_sdk_unity_metadata.py',
+    'tools/test_sdk_component_terms.py',
     'CARD_ASSET_INVENTORY_V2.csv', 'card_metadata_official.json',
     'card_names_zh_cn_official.json', 'runtime_card_registry.generated.json',
     'HAND_TRUTH_SOURCE_ARCHITECTURE.md', 'OVERLAY_LIFECYCLE_RECONCILIATION.md', 'GAME_UI_R1.md', 'GAME_UI_R2.md', 'GAME_UI_R3.md', 'GAME_UI_R4.md', 'GAME_UI_R7.md', 'R7_VERIFICATION_20261022.md', 'R7_LIVE_VERIFICATION_20261022.md', 'MONSTER_TARGETING.md',
@@ -170,7 +174,7 @@ def migrate_root_documents(destination):
                 path.write_bytes(after.encode('utf-8'))
     index = '# 项目文档\n\n使用与架构说明集中在 `guides/`，历史更新和验证记录集中在 `records/`。\n\n'
     if (destination / 'docs/community-sdk.md').is_file():
-        index += '[社区插件 SDK 1.3.0 快速入门](community-sdk.md) · 可视化项目向导、界面与事件规则编辑、开发环境预检、六个 C# 模板、部署、日志、回放模拟和工坊投稿。适配星枢引擎 2.1 和插件 API 1。\n\n'
+        index += '[社区插件 SDK 1.4.0 快速入门](community-sdk.md) · 可视化项目向导、局内控件与场景预览、事件规则、环境与发布前检查、部署、日志、回放模拟和工坊投稿。适配星枢引擎 2.1 和插件 API 1。\n\n'
     for directory, heading in (('guides', '使用与架构'), ('records', '更新与验证记录')):
         index += '## ' + heading + '\n\n'
         entries = dict(DOC_PATHS)

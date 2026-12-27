@@ -1,4 +1,5 @@
 """Static local diagnostics and opt-in preferences. Never run a project to discover tools."""
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 
+from . import dotnet_runtime
 from .project import pairs, plain, require, sha
 from .release import VERSION
 
@@ -30,7 +32,10 @@ def _profile_file():
 
 
 def _profile_target():
-    path = _profile_file()
+    return _user_file(_profile_file())
+
+
+def _user_file(path):
     for folder in (path.parent.parent, path.parent):
         if folder.exists() or folder.is_symlink():
             require(stat.S_ISDIR(plain(folder).st_mode), "配置目录异常")
@@ -111,6 +116,8 @@ def _locations(*names):
 
 
 def _sdk_dirs():
+    if os.name == "nt":
+        yield dotnet_runtime.ROOT
     yield from _path_dirs()
     yield from _locations("DOTNET_ROOT")
     if os.name == "nt":
@@ -126,15 +133,18 @@ def _roots(saved):
     for path in ([Path(saved)] if saved else []) + list(_sdk_dirs()):
         # select_sdk() probes each host and can skip an unusable launcher.
         binary = _executable(path / _HOST, check_access=False)
+        bundled = path == dotnet_runtime.ROOT or (binary and binary.parent == dotnet_runtime.ROOT)
+        if bundled and not dotnet_runtime.complete(dotnet_runtime.ROOT):
+            continue
         if binary and binary not in seen:
             seen.add(binary)
             # Keep the caller's spelling (including Windows short names) for
             # process arguments. Resolution above is for validation and deduplication.
-            yield str(path)
+            yield str(dotnet_runtime.ROOT if bundled else path)
 
 
 def sdk_roots():
-    """Search order used by the SDK compiler. The CLI still verifies dotnet --list-sdks."""
+    """The CLI probes external hosts only. The bundled SDK has a pinned layout."""
     return _roots(_load().get("dotnet"))
 
 
@@ -162,6 +172,8 @@ def _sdk_version(root, project=None):
     if not binary:
         return None
     root = binary.parent
+    if root == dotnet_runtime.ROOT:
+        return dotnet_runtime.SDK if dotnet_runtime.complete(root) else None
     packs = root / "packs/Microsoft.NETCore.App.Ref"
     choices = []
     for sdk in (root / "sdk").glob("*"):
@@ -266,32 +278,96 @@ def open_editor(project, editor=""):
     subprocess.Popen([str(exe), str(path)], cwd=exe.parent, shell=False)
 
 
-def _ui_needed(project):
-    """True for confirmed UI usage, False for a design without a page, None if unknown."""
+@dataclass(frozen=True)
+class _Usage:
+    page: bool | None = None
+    hints: bool = False
+    colours: bool = False
+    problem: str = ""
+
+
+def _project_usage(project):
+    """Only make positive claims about known templates and the saved visual design."""
     if not project:
-        return None
-    from . import visual_project
+        return _Usage()
+    from . import visual_code, visual_project
     from .visual_store import read
 
     project = Path(project)
+    visual = False
     try:
-        if visual_project._recognized(project):
-            design = visual_project.load(project).design
-            return any(c["kind"] in ("label", "toggle", "slider", "button") for c in design["controls"])
+        visual = visual_project._recognized(project)
+        if visual:
+            doc = visual_project.load(project)
+            controls = doc.design["controls"]
+            problem = ""
+            if os.path.lexists(project / visual_project.LOCK):
+                problem = "设计正在保存或上次写入中断。请先核对项目备份。"
+            elif not doc.current:
+                problem = "设计与生成源码尚未同步。请先在可视化设计中核对并保存。"
+            return _Usage(any(c["kind"] in visual_code._PAGE for c in controls),
+                          any(c["kind"] == "hint" for c in controls),
+                          any(c["kind"] in ("badge", "banner") and c.get("tone", "plain") != "plain"
+                              for c in controls), problem)
         # new --template settings copies this file verbatim. Handwritten source,
         # including a comment with the template's name, is not enough evidence.
         template = Path(__file__).with_name("examples") / "settings.cs"
         code = read(project / "Plugin.cs", 256 * 1024).decode("utf-8-sig")
         if code.replace("\r\n", "\n") == template.read_text(encoding="utf-8-sig"):
-            return True
+            return _Usage(page=True)
     except (OSError, ValueError, RecursionError):
-        pass
-    return None
+        if visual:
+            return _Usage(problem="无法读取当前设计。请先执行「发布前检查」核对文件。")
+    return _Usage()
 
 
-def _diagnose(project=None, dotnet=None, refs=None, *, draft=False):
+def _ui_needed(project):
+    return _project_usage(project).page
+
+
+def _design_row(usage, report, root):
+    """Static dependency guidance only. Never combine a manual folder and a client."""
+    if usage.problem:
+        return "当前设计", "待核对", usage.problem
+    if usage.page is None:
+        return None
+    features = []
+    missing = {name: ["基础引用"] for name in report["missingReferences"]}
+    if usage.hints:
+        features.append("怪物提示")
+        runtime = "AstralParty.Runtime.dll"
+        found = (root / runtime).is_file() if root else runtime in report["gameReferences"]
+        if not found:
+            missing[runtime] = ["怪物提示"]
+    if usage.colours:
+        features.append("自定义配色")
+        if "UnityEngine.CoreModule.dll" in report["missingUi"]:
+            missing["UnityEngine.CoreModule.dll"] = ["自定义配色"]
+    contracts = usage.page and report["sdkUiContracts"]
+    if usage.page:
+        features.append("设置页")
+        if not contracts:
+            for name in report["missingUi"]:
+                missing.setdefault(name, []).append("设置页")
+    if not features:
+        if not root and not report["gameReferences"] and report["basicFramework"]:
+            return "设计引用", "基础模式", "内置控件可用基础模式。手写扩展所需引用请另行核对。"
+        features.append("基础控件")
+    text = "、".join(features)
+    if missing:
+        remedy = ("只查当前目录，不从游戏补入。" if root else "请核对游戏目录和星枢核心版本。")
+        lines = [f"缺少 {len(missing)} 项。{remedy}"]
+        lines.extend("、".join(uses) + "    " + name for name, uses in missing.items())
+        return "设计引用", "待配置", "\n".join(lines)
+    if contracts:
+        return "设计引用", "按需补齐", text + "。SDK 会补齐设置页声明。"
+    return "设计引用", "已检测", text + "所需的引用文件已找到，兼容性仍需验证发行编译。"
+
+
+def _diagnose(project=None, dotnet=None, refs=None, *, draft=False, game=None, local=None, usage=None):
     """Keep local paths separate from reports intended to be shared."""
     settings = _load()
+    draft_refs = draft and refs != settings.get("refs")
     if draft:
         # A GUI preview simulates the proposed defaults, including fields the
         # user cleared. A CLI --refs argument, by contrast, overrides a project.
@@ -308,6 +384,8 @@ def _diagnose(project=None, dotnet=None, refs=None, *, draft=False):
     root, source = _reference_choice(project, refs, settings.get("refs"))
     root = Path(root).expanduser() if root else None
     overridden = bool(not refs and settings.get("refs") and source != "本机偏好")
+    if draft_refs and source == "本机偏好":
+        source = "草稿目录"
     invalid_default = False
     if overridden:
         # A healthy project may mask a broken default used by every other project.
@@ -323,13 +401,31 @@ def _diagnose(project=None, dotnet=None, refs=None, *, draft=False):
         tk_version = None
     libraries = _missing(root, _BASE)
     ui = _missing(root, _UI)
-    needs_ui = _ui_needed(project)
+    notice = ""
+    names = []
+    contracts = []
+    extensions = []
+    if not root:
+        from . import ui_contracts
+        if local is None:
+            from .game_references import probe
+            local = probe(game)
+        source, names, notice = local.source, local.names, local.notice
+        if ui_contracts.available(local):
+            contracts = list(ui_contracts.MODULES)
+        extensions = list(ui_contracts.extensions(local))
+        libraries = [f for f in libraries if f not in names]
+        ui = [f for f in ui if f not in names]
+    needs_ui = usage.page if usage is not None else _ui_needed(project)
     basic = any((p / f"Microsoft.NET/{arch}/v4.0.30319/mscorlib.dll").is_file()
                 for p in _locations("WINDIR") for arch in ("Framework64", "Framework")) if os.name == "nt" else False
     tools = editors()
     report = {
         "sdk": VERSION, "api": 1, "python": sys.version.split()[0], "tk": tk_version,
         "dotnet": version, "referenceSource": source, "missingReferences": libraries,
+        "gameReferences": names, "referenceNotice": notice, "sdkUiContracts": contracts,
+        "sdkUnityContracts": extensions,
+        "bundledDotnet": bool(version and sdk == dotnet_runtime.ROOT),
         "uiRequired": needs_ui, "missingUi": ui, "basicFramework": basic,
         "editors": list(tools), "compile": "untested", "game": "untested",
         "profile": sorted(settings), "isolated": os.environ.get(_ISOLATED) == "1",
@@ -350,27 +446,50 @@ def _rows(report):
         yield "引用来源", "提示", report["referenceSource"] + "的优先级高于默认引用目录"
         if report["invalidOverriddenRefs"]:
             yield "默认发行引用", "待配置", "默认目录不可用或缺少基础引用，可能影响其他项目。请重新选择或清空该项后保存"
+    bundled = report.get("bundledDotnet")
+    root = dotnet_runtime.ROOT
+    if not bundled and (root.exists() or (root.parent / "DOTNET.md").is_file()):
+        issue = dotnet_runtime.layout_issue(root)
+        if issue:
+            selection = f"当前预检使用其他本机 SDK {version}。" if version else "当前未找到可用的替代 SDK。"
+            yield "随包 .NET", "待修复", f"{issue} 缺失或不可用。{selection}请将离线开发包重新完整解压到空目录。"
+    suffix = "随包提供，可离线编译与试跑" if bundled else "本机 SDK，含 Roslyn 和目标引用包"
     yield ".NET SDK", "已检测" if version else "待配置", (
-        f"{version} · 含 Roslyn 和目标引用包" if version else "请安装正式版 SDK 8+，或选择含 dotnet 的可信目录。仅运行时和预览版不可用")
+        f"{version} · {suffix}" if version else "请完整解压离线开发包，或选择可信的正式版 SDK 8+。仅运行时和预览版不可用")
     if report["referenceSource"] == "自动":
+        if report.get("referenceNotice"):
+            yield "本机游戏", "提示", report["referenceNotice"]
         yield "基础发行", "已检测" if report["basicFramework"] else "待配置", (
             "Windows .NET Framework 4 · 仅基础插件" if report["basicFramework"] else
-            "请指定含 mscorlib.dll 和 XingShu.Runtime.dll 的目录。离线模拟不需要真实引用")
+            "离线模拟无需真实引用。正式发行请先检查本机游戏和星枢核心，或指定完整同版引用。")
+    elif report.get("gameReferences"):
+        yield "发行引用", "已检测", (report["referenceSource"] + " · 已找到 " +
+              str(len(report["gameReferences"])) + " 个程序集。无需手动复制 DLL，兼容性还需编译检查")
     else:
         missing = report["missingReferences"]
-        remedy = "。请重新选择发行引用或清空该项后保存" if report["referenceSource"] == "本机偏好" else ""
+        remedy = ("。请重新选择发行引用或清空该项后保存"
+                  if report["referenceSource"] in ("本机偏好", "草稿目录") else "")
         yield "基础引用", "待配置" if missing else "已检测", report["referenceSource"] + (
             " · 缺少 " + "、".join(missing) + remedy if missing else " · 已找到两项基础引用")
     missing_ui = report["missingUi"] + report["missingReferences"]
     requirement = {True: "待配置", False: "可选", None: "未判定"}[report["uiRequired"]]
     detail = {True: "此项目需要 Unity UI。", False: "当前设计无需设置页，自定义代码请另行核对。",
               None: "无法确定项目是否需要 Unity UI。"}[report["uiRequired"]]
-    yield "设置页发行", requirement if missing_ui else "已检测", detail + (
-        "使用设置页请在同一引用目录补齐 " + "、".join(missing_ui) if missing_ui else
-        "已找到主要 UI 模块，请用 doctor 核对版本和编译兼容性")
+    fix = ("如需设置页，请另选完整匹配的引用目录。\n本机游戏缺少 " + "、".join(missing_ui)
+           if report.get("gameReferences") else "使用设置页请在同一引用目录补齐 " + "、".join(missing_ui))
+    if report.get("sdkUiContracts"):
+        yield "设置页发行", "随包提供", "标签、按钮、开关和滑条无需手配引用。支持图片和按钮点击等常用手写接口。"
+    else:
+        yield "设置页发行", requirement if missing_ui else "已检测", detail + (
+            fix if missing_ui else
+            "已找到主要 UI 模块，请用「验证引用」核对版本和编译兼容性")
+    if report.get("sdkUnityContracts"):
+        count = len(report["sdkUnityContracts"])
+        yield "手写插件", "按需补齐", (f"{count} 个扩展模块有可用声明。发行编译按诊断选择，"
+              "并从匹配的本机托管引用补充方法和属性。")
     yield "编辑器", "已检测" if report["editors"] else "可选", (
         "、".join(report["editors"]) or "可手动使用 VS Code、Visual Studio 或 Rider 打开项目")
-    yield "实际编译", "未验证", "这里仅检查文件布局，不运行程序。需要编译验证时请运行 doctor"
+    yield "实际编译", "未验证", "此处只做静态检查。请在「发行打包」点「验证发行编译」检查当前项目。"
 
 
 def add_commands(commands):
@@ -378,6 +497,7 @@ def add_commands(commands):
     env.add_argument("project", type=Path, nargs="?", help="可选项目目录，默认识别当前目录下的 plugin.json")
     env.add_argument("--dotnet", type=Path, help="可信 .NET SDK 根目录，包含 dotnet")
     env.add_argument("--refs", type=Path, help="可选发行引用目录")
+    env.add_argument("--game", type=Path, help="仅在指定游戏目录查找自动引用，不保存游戏路径")
     group = env.add_mutually_exclusive_group()
     group.add_argument("--save", action="store_true", help="保存到此 SDK 副本。未指定目录时自动选择 SDK")
     group.add_argument("--reset", action="store_true", help="清除此 SDK 副本的本机偏好")
@@ -404,7 +524,7 @@ def run(args):
             require(dotnet, "没有可保存的 .NET SDK，请用 --dotnet 选择正式版 SDK 8+")
         _save(project, dotnet, refs)
         dotnet = refs = None
-    report, paths = _diagnose(project, dotnet, refs)
+    report, paths = _diagnose(project, dotnet, refs, game=args.game)
     report["action"] = "reset" if args.reset else "saved" if args.save else "preview"
     if args.json:
         print(json.dumps(report, ensure_ascii=False))
@@ -418,19 +538,49 @@ def run(args):
         if value:
             print(key, value)
     if refs or args.save:
-        print("引用优先级为 --refs、XINGSHU_SDK_REFS、项目 references/、本机偏好。")
+        print("引用优先级为 --refs、XINGSHU_SDK_REFS、项目 references/、本机偏好、本机游戏。")
     if report["isolated"]:
         print("当前已忽略本机偏好。")
     elif settings := report["profile"]:
         print("已保存", "、".join(settings), "· env --reset 恢复自动查找")
 
 
-def open_environment(parent, project=None):
+def _scan_environment(results, project, game, fields, draft, choose_sdk):
+    """Run disk discovery without touching widgets or holding a reference to the window."""
+    try:
+        if choose_sdk:
+            sdk, _ = _discover(project, _load().get("dotnet"))
+            results.put(sdk)
+            return
+        usage = _project_usage(project)
+        report, paths = _diagnose(project, **(fields if draft else {}), draft=draft, game=game, usage=usage)
+        rows = list(_rows(report))
+        design = _design_row(usage, report, paths["refs"])
+        if design:
+            if design[1] == "待配置":
+                # The design row already names each required file and its users.
+                redundant = {"基础引用"}
+                if usage.page:
+                    redundant.add("设置页发行")
+                rows = [r for r in rows if r[1] != "待配置" or r[0] not in redundant]
+            rows.insert(0, design)
+        results.put((report, paths, rows))
+    except Exception as exc:
+        results.put(str(exc) or type(exc).__name__)
+
+
+def open_environment(parent, project=None, game=None):
     """Modal preflight. Local paths are shown here, never in the JSON report."""
     import tkinter as tk
+    import queue
+    import threading
+    import time
     from tkinter import filedialog, messagebox, ttk
+    from .studio import title_mark
 
-    project = _project_directory(project)
+    # Only the CLI implicitly uses the working directory. Studio has an explicit field.
+    project = Path(project).absolute() if project else None
+    require(not project or (project / "plugin.json").is_file(), "项目目录中没有 plugin.json。请选择项目根目录，或清空后检查全局环境。")
     win = tk.Toplevel(parent)
     win.title("开发环境 · 星枢 SDK")
     win.transient(parent)
@@ -438,10 +588,15 @@ def open_environment(parent, project=None):
     height = min(625, win.winfo_screenheight() - 96)
     win.geometry(f"{width}x{height}")
     win.minsize(min(550, width), min(height, max(445, int(win.winfo_fpixels("1i") * 3))))
-    panel = ttk.Frame(win, padding=14)
+    header = ttk.Frame(win, padding=(14, 8), style="Bar.TFrame")
+    header.pack(fill="x")
+    title_mark(header, "本机开发环境")
+    ttk.Label(header, text="当前项目" if project else "全局环境", font=("Microsoft YaHei UI", -14),
+              style="Bar.TLabel", foreground="#FFC83D").pack(side="right")
+    panel = ttk.Frame(win, padding=(14, 8, 14, 12))
     panel.pack(fill="both", expand=True)
-    ttk.Label(panel, text="本机开发环境", font=("Microsoft YaHei UI", 13, "bold")).pack(anchor="w")
-    note = ttk.Label(panel, foreground="#48637d", text="留空自动查找。仅保存到当前用户的此份 SDK，不安装软件或修改系统变量。")
+    note = ttk.Label(panel, foreground="#655D78", font=("Microsoft YaHei UI", -14),
+                     text="留空自动查找。偏好只保存在本机，不安装软件或修改系统变量。")
     note.pack(fill="x", pady=(2, 8))
     note.bind("<Configure>", lambda e: note.configure(wraplength=max(e.width, 240)))
 
@@ -450,7 +605,7 @@ def open_environment(parent, project=None):
         row.pack(fill="x", pady=2)
         ttk.Label(row, text=name, width=10).pack(side="left")
         var = tk.StringVar(win)
-        entry = ttk.Entry(row, textvariable=var, width=1)
+        entry = ttk.Entry(row, textvariable=var, width=1, font=("Microsoft YaHei UI", -14))
 
         def choose():
             path = filedialog.askdirectory(parent=win, title=f"选择{name}", mustexist=True)
@@ -467,55 +622,150 @@ def open_environment(parent, project=None):
     dotnet, refs = field("SDK 目录"), field("发行引用")
     footer = ttk.Frame(panel)
     footer.pack(side="bottom", fill="x", pady=(10, 0))
-    state = ttk.Label(panel, foreground="#165fbd")
+    state = ttk.Label(panel, foreground="#6246AE", font=("Microsoft YaHei UI", -14))
     state.pack(fill="x", pady=(7, 3))
     area = ttk.Frame(panel)
     area.pack(fill="both", expand=True)
-    output = tk.Text(area, wrap="char", height=5, width=20, padx=10, pady=7, borderwidth=0,
-                     font=("Microsoft YaHei UI", 10), foreground="#263d58", background="white")
+    output = tk.Text(area, wrap="char", height=5, width=20, padx=14, pady=10, borderwidth=0,
+                     font=("Microsoft YaHei UI", -14), spacing2=2, spacing3=7,
+                     foreground="#453C5B", background="white", selectbackground="#6246AE")
     scroll = ttk.Scrollbar(area, command=output.yview)
     output.configure(yscrollcommand=scroll.set)
     scroll.pack(side="right", fill="y")
     output.pack(side="left", fill="both", expand=True)
-    for tag, color in (("待配置", "#a6381a"), ("已检测", "#08735a"), ("标题", "#153453")):
-        output.tag_configure(tag, foreground=color, font=("Microsoft YaHei UI", 10, "bold"))
+    for tag, color in (("待配置", "#A6381A"), ("待修复", "#A6381A"), ("待核对", "#A6381A"),
+                       ("已检测", "#08735A"), ("随包提供", "#6246AE"), ("按需补齐", "#6246AE"),
+                       ("标题", "#292339"), ("分组", "#6246AE")):
+        output.tag_configure(tag, foreground=color, font=("Microsoft YaHei UI", -14, "bold"))
+    output.tag_configure("分组", spacing1=5, spacing3=8)
+    output.tag_configure("路径", foreground="#655D78")
+    output.tag_configure("缺件", lmargin1=16, lmargin2=36, spacing3=3, foreground="#655D78")
 
     baseline = {}
+    invalid_profile = False
+    saved = False
+    pending = None
+    scans = []
 
     def values():
         return {"dotnet": dotnet.get().strip(), "refs": refs.get().strip()}
 
-    def check(message=None):
+    def cancel_scan():
+        nonlocal pending
+        if pending is not None:
+            win.after_cancel(pending)
+            pending = None
+
+    def clear_report(text=""):
         output.configure(state="normal")
         output.delete("1.0", "end")
+        if not project:
+            output.insert("end", "未选择项目 · 检查全局环境\n", "标题")
+        if text:
+            output.insert("end", "\n" + text)
+        output.configure(state="disabled")
+
+    def present(message, draft, result):
+        save_button.state(["!disabled"])
+        if isinstance(result, str):
+            clear_report(result)
+            state.configure(text="检查未完成 · 可重新检查")
+            return
+        report, paths, rows = result
+        clear_report()
+        output.configure(state="normal")
         try:
-            fields = values()
-            draft = any(value != baseline.get(key, "") for key, value in fields.items())
-            report, paths = _diagnose(project, **fields, draft=True) if draft else _diagnose(project)
             if not message:
                 message = "草稿预检 · 尚未保存" if draft else "静态检查完成 · 编译仍需另行验证"
+            priority = {"设计引用", "当前设计", ".NET SDK", "随包 .NET", "发行引用", "本机游戏"}
+            heading = "开发与发行" + ("    /    " + project.name if project else "")
+            for primary, title in ((True, heading), (False, "环境详情")):
+                output.insert("end", title + "\n", "分组")
+                for name, status, detail in rows:
+                    if (name in priority) != primary:
+                        continue
+                    output.insert("end", status + "  ", status)
+                    output.insert("end", name + "   ", "标题")
+                    if name == "设计引用" and status == "待配置":
+                        summary, _, files = detail.partition("\n")
+                        output.insert("end", summary + "\n")
+                        output.insert("end", files + "\n", "缺件")
+                    else:
+                        output.insert("end", detail + "\n")
             heading = "草稿预检使用的路径" if draft else "当前生效路径"
-            output.insert("end", heading + "\n", "标题")
+            output.insert("end", heading + "\n", "分组")
+            if project:
+                output.insert("end", f"项目目录    {project}\n", "路径")
+            path_titles = {"dotnet": ".NET SDK", "refs": "发行引用"}
             for key, path in paths.items():
                 if path:
-                    output.insert("end", f"{key}    {path}\n")
-            output.insert("end", "\n")
-            for name, status, detail in _rows(report):
-                output.insert("end", status + "  ", status)
-                output.insert("end", name + "   ", "标题")
-                output.insert("end", detail + "\n\n")
+                    output.insert("end", f"{path_titles.get(key, key)}    {path}\n", "路径")
+            if not project and not any(paths.values()):
+                output.insert("end", "暂无本机路径\n", "路径")
             output.insert("end", "\n保存后，命令行 --refs、XINGSHU_SDK_REFS 和项目 references/ 依次优先于这里的发行引用。")
             if report["isolated"]:
                 message = "当前已忽略本机偏好，无法保存"
             state.configure(text=message)
-        except (OSError, ValueError, RuntimeError) as exc:
-            state.configure(text="检查未完成")
-            output.insert("end", str(exc), "待配置")
         finally:
             output.configure(state="disabled")
             output.yview_moveto(0)
 
+    def check(message=None, *, choose_sdk=False):
+        nonlocal pending
+        cancel_scan()
+        save_button.state(["disabled" if choose_sdk else "!disabled"])
+        fields = values()
+        draft = any(value != baseline.get(key, "") for key, value in fields.items())
+        state.configure(text=(message + " · 正在检查…" if message else "正在检查本机环境…"))
+        clear_report("正在检查 SDK、编辑器和引用，检查期间可以修改路径或关闭窗口。")
+        # A previous scan may still be inside a file read. Its private queue is
+        # never consumed by a later request, even if the user reverts the fields.
+        results = queue.SimpleQueue()
+
+        def begin():
+            nonlocal pending
+            pending = None
+            scans[:] = [item for item in scans if item.is_alive()]
+            if len(scans) >= 2:
+                # Coalesce rapid clicks instead of starting unbounded game readers.
+                if time.monotonic() >= deadline:
+                    present(message, draft, "上次读取耗时较长，请检查本机目录后重试。")
+                else:
+                    pending = win.after(80, begin)
+                return
+            worker = threading.Thread(target=_scan_environment, args=(results, project, game, fields, draft, choose_sdk),
+                                      daemon=True)
+            try:
+                worker.start()
+            except RuntimeError as exc:
+                present(message, draft, str(exc))
+                return
+            scans.append(worker)
+            pending = win.after(40, collect)
+
+        def collect():
+            nonlocal pending
+            pending = None
+            try:
+                result = results.get_nowait()
+            except queue.Empty:
+                if time.monotonic() >= deadline:
+                    present(message, draft, "读取超时，请检查 SDK 或游戏目录是否可访问，再重新检查。")
+                else:
+                    pending = win.after(60, collect)
+                return
+            if choose_sdk and not isinstance(result, str):
+                if result:
+                    dotnet.set(str(result))
+                check("已选择检测到的 SDK · 尚未保存" if result else "未找到完整 SDK · 可手动选择目录")
+                return
+            present(message, draft, result)
+
+        deadline = time.monotonic() + 30
+        pending = win.after(35, begin)
+
     def apply(reset=False):
+        nonlocal saved
         fields = values()
         clear = reset or not any(fields.values())
         prompt = ("清除本机偏好并恢复自动查找？" if clear else
@@ -525,43 +775,49 @@ def open_environment(parent, project=None):
         if not messagebox.askyesno("清除偏好" if clear else "保存本机偏好", prompt, parent=win):
             return
         try:
-            if reset:
-                _store({})
+            if reset and invalid_profile:
+                # Keep the repair path for an unreadable profile, but don't
+                # delete a valid replacement saved since this dialog opened.
+                try:
+                    _load()
+                except ValueError:
+                    _store({})
+                else:
+                    raise ValueError("本机偏好已在其他窗口变化。请重新打开开发环境。")
+            elif reset:
+                _save(project, "", "", expected=baseline)
             else:
                 edits = {key: value if value != baseline.get(key, "") else None for key, value in fields.items()}
                 _save(project, **edits, expected=baseline)
+            saved = True
             load(("已恢复自动查找" if clear else "偏好已保存") + " · " + _IDE_HINT)
         except (OSError, ValueError, RuntimeError) as exc:
             messagebox.showerror("未保存偏好", str(exc), parent=win)
 
     def load(message):
-        nonlocal baseline
+        nonlocal baseline, invalid_profile
         try:
             baseline = _load()
+            invalid_profile = False
             dotnet.set(baseline.get("dotnet", ""))
             refs.set(baseline.get("refs", ""))
         except ValueError:
-            pass  # check() reports the problem and keeps the reset button available.
+            invalid_profile = True  # Preserve the recovery path for malformed settings.
         check(message)
 
-    def auto():
-        try:
-            sdk, _ = _discover(project, _load().get("dotnet"))
-            if sdk:
-                dotnet.set(str(sdk))
-            check("已选择检测到的 SDK · 尚未保存" if sdk else "未找到完整 SDK · 可手动选择目录")
-        except (OSError, ValueError, RuntimeError) as exc:
-            messagebox.showerror("自动查找失败", str(exc), parent=win)
-
     def changed(*_):
+        cancel_scan()
+        save_button.state(["!disabled"])
+        clear_report("当前路径尚未检查。点击「重新检查」查看结果。")
         state.configure(text="路径已修改 · 请重新检查")
 
     for field_var in (dotnet, refs):
         field_var.trace_add("write", changed)
-    for text, command in (("自动选择 SDK", auto), ("重新检查", check), ("清除偏好", lambda: apply(True)),
-                          ("保存偏好", apply), ("关闭", win.destroy)):
-        ttk.Button(footer, text=text, command=command, width=0,
-                   style="Action.TButton" if text == "保存偏好" else "TButton")
+    ttk.Button(footer, text="自动选择 SDK", command=lambda: check(choose_sdk=True))
+    ttk.Button(footer, text="重新检查", command=check)
+    ttk.Button(footer, text="清除偏好", command=lambda: apply(True))
+    save_button = ttk.Button(footer, text="保存偏好", command=apply, style="Action.TButton")
+    ttk.Button(footer, text="关闭", command=win.destroy)
 
     def reflow(event):
         used = column = row = 0
@@ -576,12 +832,14 @@ def open_environment(parent, project=None):
 
     footer.bind("<Configure>", reflow)
     footer.configure(height=30)
+    win.bind("<Destroy>", lambda event: cancel_scan() if event.widget is win else None, add="+")
     win.bind("<Escape>", lambda _: win.destroy())
     try:
         win.update_idletasks()
         win.grab_set()
-        load("静态检查完成 · 当前设置仅影响这份 SDK")
+        load(None)
         parent.wait_window(win)
+        return saved
     finally:
         if win.winfo_exists():
             win.destroy()

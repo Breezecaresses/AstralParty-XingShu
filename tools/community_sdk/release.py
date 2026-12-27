@@ -11,7 +11,7 @@ from pathlib import Path
 from .project import MAX_DOWNLOAD, check_resource, inspect_package, plain, require, sha
 from .workspace import publish
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 SAMPLE_ID = "com.example.hello"
 TEMPLATES = {
     "reminder": "地图提醒",
@@ -92,11 +92,24 @@ def release_candidate(rebuilt, existing):
     return snapshot
 
 
+def submission_warnings(m):
+    """Fields that can be valid in a local manifest but need attention on the submission form."""
+    issues = []
+    if m["id"] == SAMPLE_ID:
+        issues.append("请将示例 ID 换为独立插件 ID，再生成工程和发行包")
+    if m["author"].casefold() == "community":
+        issues.append("请将默认署名换为作者名")
+    for key, limit in (("name", 80), ("author", 40), ("description", 600)):
+        if len(m[key].encode("utf-16-le")) // 2 > limit:
+            issues.append(f"{key} 超过投稿栏 {limit} 字符限制，请准备精简版")
+    return issues
+
+
 def preflight(project, m, sources, assets, refs, previous=None, compiled=None):
     """Only share relative resource names, manifest identity and known reference names."""
     for name, data in assets.items():
         check_resource(name, data)
-    issues, changes = [], {}
+    issues, changes = submission_warnings(m), {}
     package = release_path(project, m)
     result = {
         "sdk": VERSION, "api": m["apiVersion"], "id": m["id"], "version": m["version"],
@@ -110,13 +123,6 @@ def preflight(project, m, sources, assets, refs, previous=None, compiled=None):
                        "creator": "https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/extensions/creator?source=sdk&pluginId=" + m["id"]},
         "warnings": issues,
     }
-    if m["id"] == SAMPLE_ID:
-        issues.append("请将示例 ID 换为独立插件 ID，再生成工程和发行包")
-    if m["author"].casefold() == "community":
-        issues.append("请将默认署名换为作者名")
-    for key, limit in (("name", 80), ("author", 40), ("description", 600)):
-        if len(m[key].encode("utf-16-le")) // 2 > limit:
-            issues.append(f"{key} 超过投稿栏 {limit} 字符限制，请准备精简版")
     if previous:
         older, _ = inspect_package(previous)
         require(older["id"] == m["id"], "上一版 ZIP 的 ID 不匹配")
@@ -156,6 +162,15 @@ def display(report, as_json=False):
         return
     print(f"星枢 SDK {VERSION} · {report['id']}  {report['version']} · API {report['api']}")
     print("声明平台", ", ".join(report["platforms"]), "· 投稿时请确认实际测试的渠道与游戏版本")
+    if report.get("referenceNotice"):
+        print(report["referenceNotice"])
+    if report.get("referenceSource") and report["referenceSource"] != "自动":
+        print("引用来源", report["referenceSource"])
+    if report.get("sdkUiContracts"):
+        print("SDK 提供设置页和常用 Unity UI 编译声明。")
+    if report.get("sdkUnityContracts"):
+        print("本次补齐的手写接口" if report["checks"]["compile"] == "pass" else "预计用到的手写接口",
+              "、".join(report["sdkUnityContracts"]))
     print("编译引用", ", ".join(report["references"]) or "基础模式（需 Windows .NET Framework 4）")
     print(f"源码 {report['sources']} 个，资源 {len(report['resources'])} 个")
     for path, size in report["resources"].items():

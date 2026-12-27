@@ -27,7 +27,7 @@ internal sealed class MonsterHudToggle
     internal bool Collapsed => _onBoard && _session.Collapsed;
     internal GComponent VisibleButton => _button != null && !_button.isDisposed && _button.visible ? _button : null;
 
-    private static bool HasHints => PlayerCombatStatusHud.HasBoardHints ||
+    private static bool HasHints => MonsterHeadBadgeHost.HasPluginHints || PlayerCombatStatusHud.HasBoardHints ||
         MonsterTargetRuntime.HasBoardHints || MonsterCooldownRuntime.HasBoardHints ||
         EventMonsterSpawnRuntime.HasBoardHints || MonsterForkArrowRuntime.HasBoardHints ||
         (MonsterKillProbability.Instance != null &&

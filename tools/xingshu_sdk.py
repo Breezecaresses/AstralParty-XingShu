@@ -1,5 +1,20 @@
 #!/usr/bin/env python3
 """Local plugin tools. Only an explicit deploy --apply can change a game installation."""
+import sys
+
+# The Windows launcher uses pythonw. Even failing to import Tk or the SDK
+# modules must leave a visible way to recover when there is no console.
+if __name__ == "__main__" and sys.platform == "win32" and sys.stderr is None and sys.argv[1:2] == ["studio"]:
+    def _desktop_failure(kind, error, traceback):
+        from ctypes import windll
+        message = (f"无法打开开发者窗口（{kind.__name__}）。\n"
+                   "请在 Windows 桌面会话中，将可信的 SDK 完整解压到本机空目录后重试。\n\n"
+                   "如需查看详细原因，请在 SDK 根目录打开终端并运行\n"
+                   r".\runtime\python.exe -B -X utf8 tools\xingshu_sdk.py studio")
+        windll.user32.MessageBoxW(None, message, "星枢 · 启动失败", 0x10)
+
+    sys.excepthook = _desktop_failure
+
 import argparse
 import json
 import os
@@ -7,7 +22,6 @@ import re
 import shutil
 import string
 import subprocess
-import sys
 import tempfile
 import zipfile
 import zlib
@@ -18,20 +32,14 @@ from community_sdk.project import (
 )
 from community_sdk.workspace import bundle, editor_project, publish
 from community_sdk.release import VERSION, TEMPLATES, dev_snapshot, preflight, display, release_candidate, release_path
-from community_sdk import devtools, environment
+from community_sdk import devtools, dotnet_runtime, environment, game_references, ui_contracts
+from community_sdk import unity_metadata, unity_resolution
+from community_sdk.game_references import REFERENCE_NAMES
 
 TOOLS = Path(__file__).resolve().parent
 SDK = TOOLS / "community_sdk"
 RUNTIME = TOOLS.parent / "XingShu-Dev/src/XingShu.Runtime/XingShuRuntime"
 ENGINE = RUNTIME / "Engine"
-REFERENCE_NAMES = ("mscorlib", "XingShu.Runtime", "System", "System.Core", "UnityEngine.CoreModule",
-                   "UnityEngine.UI", "UnityEngine.UIModule", "UnityEngine.TextRenderingModule",
-                   "UnityEngine.InputLegacyModule", "AstralParty.Runtime", "netstandard",
-                   "UnityEngine.ImageConversionModule", "UnityEngine.JSONSerializeModule",
-                   "UnityEngine.IMGUIModule", "UnityEngine.AnimationModule", "UnityEngine.AssetBundleModule",
-                   "UnityEngine.AudioModule", "UnityEngine.ParticleSystemModule", "UnityEngine.VideoModule",
-                   "UnityEngine.UnityWebRequestModule", "UnityEngine.DirectorModule", "UnityEngine.PhysicsModule",
-                   "UniTask", "Google.Protobuf.Runtime", "DOTween", "Cinemachine")
 
 
 class SdkProblem(ValueError):
@@ -69,7 +77,8 @@ def new_project(path, pid, *, show_commands=True, template="reminder"):
                  "在「预期日志」填入「回合 2」（不含引号），再点「用回放运行插件」。"
                  "模板收到第 2 轮回调并输出对应日志后，窗口会显示「已匹配预期插件日志」。\n\n")
     elif template == "settings":
-        extra = ("设置页面使用 Unity UI。test 能离线验证注册，完整界面发行前请将与核心匹配的引用放入项目 references/，"
+        extra = ("设置页面使用 Unity UI。test 能离线验证注册。先用 env 检查本机游戏，支持的版本可自动使用 SDK 设置页声明。"
+                 "手写代码的常用 UI 和输入等接口也会自动匹配。使用未覆盖接口时可在 references/ 提供完整匹配的引用，"
                  "包含 UnityEngine.UI、CoreModule、UIModule、TextRenderingModule 和宿主所需引用。"
                  "先用 doctor 检查，再运行 ide、dev 和 pack。\n\n")
     (path / "README.md").write_text(
@@ -88,25 +97,42 @@ def new_project(path, pid, *, show_commands=True, template="reminder"):
 
 
 def commands(path, inside=True):
+    base = path if inside else Path.cwd()
+    python, terminal_name = "python", "命令行"
     try:
-        cmd = os.path.relpath(__file__, path if inside else Path.cwd())
+        cmd = os.path.relpath(__file__, base)
     except ValueError:  # Windows drive boundary
         cmd = str(Path(__file__).resolve())
     project = "." if inside else str(path)
-    terminal = "\n".join(f'python "{cmd}" {action} "{project}"'
-                         for action in ("check", "doctor", "ide", "test", "dev", "pack", "preflight"))
-    return f'# 开发者窗口\npython "{cmd}" studio "{project}"\n\n# 命令行操作，按需选择\n{terminal}'
+    runtime = TOOLS.parent / "runtime/python.exe"
+    if runtime.is_file() and (runtime.parent / "python314._pth").is_file():
+        # A quoted executable needs the invocation operator in PowerShell.
+        def literal(value):
+            return "'" + str(value).replace("'", "''") + "'"
+        try:
+            binary = os.path.relpath(runtime, base)
+        except ValueError:
+            binary = runtime
+        python = "& " + literal(binary)
+        cmd, project, terminal_name = literal(cmd), literal(project), "PowerShell"
+    else:
+        cmd, project = f'"{cmd}"', f'"{project}"'
+    terminal = "\n".join(f'{python} {cmd} {action} {project}'
+                         for action in ("check", "compile", "test", "doctor", "ide", "dev", "pack", "preflight"))
+    return f'# 开发者窗口 · {terminal_name}\n{python} {cmd} studio {project}\n\n# {terminal_name}操作，按需选择\n{terminal}'
 
 
 def reference_pack(sdk, major):
     packs = sdk.parents[1] / "packs/Microsoft.NETCore.App.Ref"
+    if sdk == dotnet_runtime.ROOT / "sdk" / dotnet_runtime.SDK:
+        return packs / dotnet_runtime.APP if dotnet_runtime.complete(dotnet_runtime.ROOT) else None
     stable = (p for p in packs.glob(f"{major}.0.*") if re.fullmatch(r"\d+\.\d+\.\d+", p.name)
               and (p / "ref" / f"net{major}.0" / "System.Runtime.dll").is_file())
     return max(stable, key=lambda p: int(p.name.split(".")[-1]), default=None)
 
 
 def select_sdk():
-    """Respect PATH order, skipping runtime-only hosts, broken SDKs and previews."""
+    """Prefer a saved SDK then the pinned kit, skipping runtime-only hosts and previews."""
     tried = set()
     for entry in environment.sdk_roots():
         if not entry:
@@ -115,6 +141,12 @@ def select_sdk():
         if not binary.is_absolute() or binary in tried or not binary.is_file():
             continue
         tried.add(binary)
+        if binary.parent == dotnet_runtime.ROOT:
+            # The pinned layout is known. Do not parse a localized path or consult global.json.
+            if dotnet_runtime.complete(binary.parent):
+                version = tuple(map(int, dotnet_runtime.SDK.split(".")))
+                return str(binary), version, binary.parent / "sdk" / dotnet_runtime.SDK
+            continue
         try:
             output = subprocess.check_output([str(binary), "--list-sdks"], text=True,
                                              stderr=subprocess.DEVNULL, timeout=15)
@@ -131,7 +163,8 @@ def select_sdk():
         if choices:
             version, sdk = max(choices, key=lambda x: x[0])
             return str(binary), version, sdk
-    message = "需要带有 Roslyn 和引用包的 .NET SDK 8 或更高正式版。请检查 dotnet --list-sdks，便携安装可将 DOTNET_ROOT 指向含 dotnet 的目录。"
+    message = ("需要带有 Roslyn 和引用包的 .NET SDK 8 或更高正式版。"
+               "请完整解压 Windows x64 离线开发包，或在「开发环境」选择可信的 SDK 目录。")
     raise SdkProblem("sdk_unavailable", message, message)
 
 
@@ -163,23 +196,37 @@ class Compiler:
         self.framework = f"net{self.major}.0"
         self.ref = pack / "ref" / self.framework
 
-    def run(self, folder, *args, timeout=90):
-        result = subprocess.run([self.dotnet, *map(str, args)], cwd=folder, timeout=timeout,
-                                env=dict(os.environ, DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1"),
-                                capture_output=self.quiet)
+    def run(self, folder, *args, timeout=90, defer=False):
+        argv = [self.dotnet, *map(str, args)]
+        options = dict(cwd=folder, timeout=timeout, env=dotnet_runtime.child_env(self.dotnet))
+        if defer:
+            # Delay speculative diagnostics until the final attempt. Do not retain
+            # unbounded compiler output in memory or lose the leading error.
+            with tempfile.TemporaryFile(dir=folder) as stream:
+                result = subprocess.run(argv, **options, stdout=stream, stderr=subprocess.STDOUT)
+                stream.seek(0)
+                raw = stream.read((128 << 10) + 1)
+            detail = raw[:128 << 10].decode("utf-8", "replace")
+            if len(raw) > 128 << 10:
+                detail += "\n其余编译输出已省略。"
+            if not self.quiet and not result.returncode and detail:
+                print(detail.rstrip(), flush=True)
+        else:
+            result = subprocess.run(argv, **options, capture_output=self.quiet)
+            detail = ""
         if result.returncode:
             step = ("compile" if args[0] == self.roslyn else "simulation" if Path(args[0]).name == "Smoke.dll"
-                    else "references" if args[1] == "refs" else "verification")
-            hint = {"compile": "发行编译未通过，请在本机核对编译错误及引用模块。",
+                    else "references" if args[1] in ("refs", "ui", "ui-contracts") else "verification")
+            hint = {"compile": "编译未通过，请在本机核对编译错误及引用模块。",
                     "simulation": "插件模拟失败，请检查回调与预期日志。",
                     "references": "宿主引用未通过检查，请核对 DLL 身份和 API 版本。",
                     "verification": "程序集或临时试装未通过，请核对插件入口和包结构。"}[step]
-            detail = ""
-            if self.quiet:
+            if self.quiet and not defer:
                 detail = (result.stdout + result.stderr)[-8192:].decode("utf-8", "replace")
             raise SdkProblem(step, hint, detail + "\n" + hint if detail else f"{Path(args[0]).name} 未通过，请检查上面的错误信息")
 
-    def build(self, folder, name, files, *, references=None, extra=(), exe=False, ref_only=False, simulated=False):
+    def build(self, folder, name, files, *, references=None, extra=(), exe=False, ref_only=False,
+              simulated=False, report=None):
         dll = folder / (name + ".dll")
         refs = references if references is not None else sorted(self.ref.glob("*.dll"))
         args = ["-nologo", "-nostdlib+", "-deterministic+", "-optimize+", "-utf8output",
@@ -188,6 +235,10 @@ class Compiler:
             args.append("-refonly")
         if simulated:
             args.append("-define:XINGSHU_SIMULATOR")
+        if report is not None:
+            require(report.parent == folder and re.fullmatch(r"unity-[0-9]+\.sarif", report.name),
+                    "编译诊断文件名异常")
+            args.append(f"-errorlog:{report.name},version=2.1")
         for path in [dll, *refs, *extra, *files]:
             require(not any(c in str(path) for c in '"\r\n'), f"编译路径含无效字符 {path}")
         args.extend(f'-reference:"{p}"' for p in [*refs, *extra])
@@ -195,7 +246,7 @@ class Compiler:
         # Response files keep long Windows paths inside the command line limit.
         rsp = folder / "compile.rsp"
         rsp.write_text("\n".join(args), encoding="utf-8-sig")
-        self.run(folder, self.roslyn, "-noconfig", "@" + str(rsp))
+        self.run(folder, self.roslyn, "-noconfig", "@" + str(rsp), defer=report is not None)
         if exe:
             opts = {"tfm": self.framework, "framework": {"name": "Microsoft.NETCore.App",
                                                        "version": f"{self.major}.0.0"}}
@@ -217,21 +268,47 @@ def framework_library():
     return None
 
 
-def references(project, location):
-    explicit = environment.reference_root(project, location)
-    directory = Path(explicit).expanduser().resolve() if explicit else project / "references"
-    if not explicit and not directory.exists():
-        return []
+def _configured_references(explicit, origin):
+    directory = Path(explicit).expanduser().resolve()
     refs = [directory / (name + ".dll") for name in REFERENCE_NAMES]
     missing = [p.name for p in refs[:2] if not p.is_file()]
     if missing:
-        origin = environment.reference_source(project, location)
         hint = (f"缺少 {', '.join(missing)}。当前引用来源为{origin}。"
                 "请按优先级核对 --refs、XINGSHU_SDK_REFS、项目 references/ 和本机偏好。")
         if origin == "本机偏好":
             hint += "可用 env --save --refs 新目录 更新，或用 env --reset 清除偏好。"
         raise SdkProblem("missing_references", hint, f"{directory} {hint}暂时没有引用可先运行 test")
-    return [p for p in refs if p.is_file()]
+    return game_references.Selection(origin, manual=tuple(p for p in refs if p.is_file()))
+
+
+def references(project, location):
+    """Return persistent, explicitly configured paths only. Game bytes have an operation lifetime."""
+    root, source = environment._reference_choice(project, location, environment._load().get("refs"))
+    return list(_configured_references(root, source).manual) if root else []
+
+
+def reference_set(project, location, game=None):
+    root, source = environment._reference_choice(project, location, environment._load().get("refs"))
+    return _configured_references(root, source) if root else game_references.probe(game)
+
+
+def checked_references(compiler, folder, inspector, selected, *, with_ui=False, extensions=()):
+    refs = selected.materialize(folder)
+    if not compiler.quiet:
+        if selected.notice:
+            print(selected.notice, flush=True)
+        if selected.images:
+            print(f"引用来源　{selected.source} · {len(refs)} 个程序集", flush=True)
+    if refs:
+        compiler.run(folder, inspector, "refs", refs[1], refs[0], *refs[2:])
+        modules = ui_contracts.MODULES if with_ui and ui_contracts.available(selected) else ()
+        if extensions:
+            require(set(extensions) <= set(ui_contracts.extensions(selected)), "不支持的 Unity 编译声明")
+            modules += tuple(extensions)
+        if modules:
+            refs.extend(ui_contracts.supplement(compiler, folder, inspector, refs, modules,
+                                                plan=unity_metadata.project(selected)))
+    return refs
 
 
 def plugin_sources(folder, m, sources):
@@ -267,6 +344,14 @@ def basic_references(compiler, folder):
 
 def mock_host(compiler, folder):
     return compiler.build(folder, "XingShu.Runtime", [*contract_files(folder), SDK / "ContractStubs.cs"])
+
+
+def compile_offline(compiler, folder, m, files):
+    """Same simulated contract as test, without loading the plugin or making a release."""
+    host = mock_host(compiler, folder)
+    compiler.build(folder, assembly(m), files, extra=[host], simulated=True)
+    print(f"离线编译通过 · .NET SDK {compiler.sdk.name} · 仅检查模拟宿主下的代码，未运行插件。"
+          "正式发行兼容性请用 check --compile 核对。")
 
 
 def smoke(compiler, folder, m, files, *, host=None, resources=None, replay=None, platforms=("desktop", "mobile")):
@@ -311,21 +396,83 @@ def verify(compiler, folder, inspector, archive, *, stage=False):
         print(f"已核对 {m['id']}  {m['version']}  ·  ZIP SHA-256 {digest}" + (" · 临时试装通过" if stage else ""))
 
 
-def build_zip(compiler, folder, project, m, files, resources, location, *, release=None):
-    refs = references(project, location)
+def require_ui_references(project, selected, files=()):
+    if not selected.images:
+        return False
+    needed = environment._ui_needed(project)
+    if needed and not ui_contracts.available(selected):
+        missing = [key + ".dll" for key in environment._UI if key + ".dll" not in selected.images]
+        if missing:
+            hint = (selected.source + " 缺少设置页所需的 " + "、".join(missing) +
+                    "。请通过 --refs 提供同版本完整引用。可继续离线编译与试跑。")
+            raise SdkProblem("ui_references", hint, hint)
+    if needed:
+        return True
+    # Keep basic plugins independent of UI compilation. Include handwritten
+    # page extensions even when design.json itself has no settings controls.
+    markers = re.compile(rb"\b(?:RegisterSimplePage|XingShuCenterPluginHost|UnityEngine\s*\.\s*(?:UI|EventSystems)"
+                         rb"|Canvas|CanvasGroup|TextAnchor|FontStyle|HorizontalWrapMode|VerticalWrapMode"
+                         rb"|RenderMode|Font|UIBehaviour|UI(?=\s*\.))\b")
+    for path in files:
+        if markers.search(path.read_bytes()):
+            return True
+    return False
+
+
+def compile_release(compiler, folder, inspector, selected, refs, name, files, used=None):
+    """Resolve missing, verified player modules in bounded batches. Never re-run plugin code."""
+    supplied = {p.stem for p in refs}
+    remaining = tuple(n for n in unity_resolution.candidates(selected) if n not in supplied)
+    plan = None
+    for attempt in range(unity_resolution.MAX_RETRIES + 1):
+        if not remaining or attempt == unity_resolution.MAX_RETRIES:
+            return compiler.build(folder, name, files, references=refs)
+        report = folder / f"unity-{attempt}.sarif"
+        require(not os.path.lexists(report), "编译诊断文件已存在")
+        try:
+            return compiler.build(folder, name, files, references=list(refs), report=report)
+        except SdkProblem as error:
+            if error.code != "compile":
+                raise
+            if plan is None:
+                plan = unity_metadata.project(selected)
+            batch = unity_resolution.next_modules(report, remaining, plan.symbols)
+            if not batch:
+                raise
+        added = ui_contracts.supplement(compiler, folder, inspector, refs, batch, plan=plan)
+        refs.extend(added)
+        if used is not None:
+            used.extend(batch)
+        remaining = tuple(n for n in remaining if n not in batch)
+
+
+def build_zip(compiler, folder, project, m, files, resources, location, *, release=None, game=None, selected=None,
+              used=None):
+    selected = selected or reference_set(project, location, game)
+    # Preload known generated settings pages. Resolve handwritten APIs from actual compiler errors.
+    with_ui = require_ui_references(project, selected)
     inspector = compiler.inspector(folder)
-    if refs:
-        compiler.run(folder, inspector, "refs", refs[1], refs[0])
-    else:
+    refs = checked_references(compiler, folder, inspector, selected, with_ui=with_ui)
+    if used is not None:
+        used.extend(p.stem for p in refs if p.name not in selected.names)
+    if not refs:
         refs = basic_references(compiler, folder)
     try:
-        dll = compiler.build(folder, assembly(m), files, references=refs)
+        dll = compile_release(compiler, folder, inspector, selected, refs, assembly(m), files, used)
     except SdkProblem as exc:
-        if not any(p.name == "UnityEngine.UI.dll" for p in refs) and any(
+        if exc.code != "compile":
+            raise
+        if not ui_contracts.available(selected) and not any(p.name == "UnityEngine.UI.dll" for p in refs) and any(
                 b"XingShuCenterPluginHost" in p.read_bytes() for p in files):
             hint = ("设置页需要 Unity UI 引用。请将匹配的引用放入项目 references/ 或用 --refs 指定目录，"
                     "再运行 doctor 检查 UI 编译。没有引用时仍可用 test 验证离线回调。")
-            raise SdkProblem("ui_references", hint, hint) from exc
+            raise SdkProblem("ui_references", hint, str(exc) + "\n" + hint) from exc
+        if selected.images and (
+                len(refs) > len(selected.names) or any(b"UnityEngine" in p.read_bytes() for p in files)) and (
+                re.search(r"\bCS(?:1061|0117|0012|0234|0246|0103|1068|1069|1070|1501)\b", str(exc))):
+            hint = ("请先核对编译错误。若提示缺少 Unity 类型或成员，请检查拼写和版本。"
+                    "随包声明和本机调用记录未覆盖的接口，仍需完整的同版引用。")
+            raise SdkProblem("unity_api", hint, str(exc) + "\n" + hint) from exc
         raise
     artifact = folder / "plugin.zip"
     write_package(artifact, m, dll.read_bytes(), resources)
@@ -335,14 +482,15 @@ def build_zip(compiler, folder, project, m, files, resources, location, *, relea
     return artifact
 
 
-def pack(compiler, folder, project, m, files, resources, location, *, demo=False):
+def pack(compiler, folder, project, m, files, resources, location, *, demo=False, game=None, selected=None):
     final = release_path(project, m)
     if demo:
         # Leave dist/<id>-1.0.0.zip free for the author's first real build.
         final.parent.mkdir(exist_ok=True)
         plain(final.parent)
         final = final.parent / "demo" / final.name
-    artifact = build_zip(compiler, folder, project, m, files, resources, location, release=final)
+    artifact = build_zip(compiler, folder, project, m, files, resources, location, release=final,
+                         game=game, selected=selected)
     publish(artifact, final)
     if artifact != folder / "plugin.zip":
         print("压缩结果不同，逐文件核对一致。已验证并保留原发行包。")
@@ -351,14 +499,17 @@ def pack(compiler, folder, project, m, files, resources, location, *, demo=False
     print(("示例包保存在" if demo else "发行包保存在") + f"\n{final}")
 
 
-def demo(project, location):
+def demo(project, location, game=None):
     require(not project.exists() and not project.is_symlink(),
             f"{project} 已存在，未改动或运行其中的代码。请换一个新目录，或对可信项目使用 test")
     compiler = Compiler()
-    refs = references(project, location)
-    if refs:
+    selected = reference_set(project, location, game)
+    refs = []
+    if selected.names:
         with tempfile.TemporaryDirectory() as tmp:
-            compiler.run(Path(tmp), compiler.inspector(Path(tmp)), "refs", refs[1], refs[0])
+            checked = checked_references(compiler, Path(tmp), compiler.inspector(Path(tmp)), selected,
+                                         with_ui=True, extensions=ui_contracts.extensions(selected))
+            refs = ui_contracts.editor_references(selected, checked)
     print("正在创建并执行 SDK 自带的地图提醒示例。不会启动游戏或安装插件。", flush=True)
     new_project(project, "com.example.hello", show_commands=False)
     m, _, _ = inputs(project)
@@ -372,19 +523,22 @@ def demo(project, location):
         if refs or framework_library():
             release = folder / "release"
             release.mkdir()
-            pack(compiler, release, project, m, files, {}, location, demo=True)
+            pack(compiler, release, project, m, files, {}, location, demo=True, selected=selected)
         else:
             print("本机没有 Windows .NET Framework 4，已完成离线自测。打包时请用 --refs 指定真实引用。")
     print(f"下一步，编辑 {project / 'Plugin.cs'} 里的提醒文字，再用 test 试跑。")
 
 
-def doctor(project, location, as_json):
-    refs = references(project, location)
+def doctor(project, location, as_json, game=None):
+    selected = reference_set(project, location, game)
     compiler = Compiler()
     compiler.quiet = as_json
-    source = environment.reference_source(project, location)
+    source = selected.source
     result = {"sdk": VERSION, "api": 1, "python": sys.version.split()[0], "dotnet": compiler.sdk.name,
-              "referenceSource": source, "references": [p.name for p in refs],
+              "sdkUiContracts": list(ui_contracts.MODULES) if ui_contracts.available(selected) else [],
+              "sdkUnityContracts": list(ui_contracts.extensions(selected)),
+              "referenceSource": source, "references": selected.names, "referenceNotice": selected.notice,
+              "missingUi": [k+".dll" for k in environment._UI if k+".dll" not in selected.names],
                "ignoredCount": 0, "basicCompile": "untested", "uiCompile": "untested", "moduleCompile": "untested",
                "game": "untested"}
     for f in (ENGINE / "IXingShuPlugin.cs", RUNTIME / "UI/XingShuCenterPluginHost.cs", SDK / "PluginBase.cs.in"):
@@ -395,15 +549,17 @@ def doctor(project, location, as_json):
         print("项目", project)
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
+        refs = checked_references(compiler, folder, compiler.inspector(folder) if selected.names else None,
+                                  selected, with_ui=True, extensions=result["sdkUnityContracts"])
         if refs:
             other = sorted(p.name for p in refs[0].parent.iterdir() if p.suffix.lower() == ".dll" and p not in refs)
             result["ignoredCount"] = len(other)
             if not as_json:
-                print("引用来源", source, refs[0].parent)
+                if not selected.images:
+                    print("引用来源", source, refs[0].parent)
                 print("使用", ", ".join(result["references"]))
                 if other:
                     print("忽略的引用", ", ".join(other))
-            compiler.run(folder, compiler.inspector(folder), "refs", refs[1], refs[0])
             actual = refs
         elif framework_library():
             actual = basic_references(compiler, folder)
@@ -423,6 +579,29 @@ def doctor(project, location, as_json):
                     probes.append("new System.Collections.Generic.HashSet<string>().Add(string.Empty);")
                 if {"UnityEngine.UnityWebRequestModule", "UnityEngine.CoreModule", "System"} <= names:
                     probes.append("UnityEngine.Networking.UnityWebRequest.Get(string.Empty);")
+                if "UnityEngine.CoreModule" in names:
+                    for module, call in (
+                        ("InputLegacy", "UnityEngine.Input.GetMouseButtonDown(0);"),
+                        ("ImageConversion", "UnityEngine.ImageConversion.LoadImage(null, null);"),
+                        ("Animation", 'UnityEngine.Animator.StringToHash("Probe");'),
+                        ("IMGUI", 'UnityEngine.GUI.Label(default(UnityEngine.Rect), "Probe");'),
+                        ("Physics", "UnityEngine.RaycastHit hit; UnityEngine.Physics.Raycast("
+                                    "default(UnityEngine.Ray), out hit, 1f, 1);"),
+                        ("Physics2D", "UnityEngine.Collider2D area = null; area.OverlapPoint(default(UnityEngine.Vector2));"),
+                        ("ScreenCapture", 'UnityEngine.ScreenCapture.CaptureScreenshot("Probe");'),
+                        ("UnityWebRequestTexture", 'UnityEngine.Networking.UnityWebRequestTexture.GetTexture("Probe");'),
+                        ("ParticleSystem", "UnityEngine.ParticleSystem fx = null; fx.Play();"),
+                        ("Video", "UnityEngine.Video.VideoPlayer player = null; player.Prepare();"),
+                        ("Director", "UnityEngine.Playables.PlayableDirector director = null; director.Evaluate();"),
+                        ("TextCoreFontEngine", "var width = default(UnityEngine.TextCore.GlyphMetrics).width;"),
+                        ("Audio", "UnityEngine.AudioClip clip = null;"),
+                        ("AndroidJNI", 'UnityEngine.AndroidJavaObject java = null; java.Get<int>("Probe");'),
+                    ):
+                        if "UnityEngine." + module + "Module" in result["sdkUnityContracts"]:
+                            probes.append(call)
+                if result["sdkUiContracts"]:
+                    probes.extend(["UnityEngine.UI.Button b = null; b.onClick.AddListener(() => {});",
+                                   "UnityEngine.UI.Image img = null; img.preserveAspect = true;"])
                 if probes:
                     source_file = folder / "Modules.cs"
                     source_file.write_text("class Modules { static void Probe() { " + " ".join(probes) + " } }",
@@ -434,8 +613,12 @@ def doctor(project, location, as_json):
                                 "不要混用不同来源的同名程序集。")
                         raise SdkProblem("incompatible_modules", hint, hint) from exc
                     result["moduleCompile"] = "pass"
-            if any(p.name == "UnityEngine.UI.dll" for p in refs):
+            if not result["missingUi"] or result["sdkUiContracts"]:
                 compiler.build(folder, "UiProbe", [files[0], SDK / "examples/settings.cs"], references=actual)
+                from community_sdk import visual_project
+                page = folder / "PageProbe.cs"
+                page.write_bytes(visual_project.source(visual_project.starter(settings=True)))
+                compiler.build(folder, "SettingsProbe", [files[0], page], references=actual)
                 result["uiCompile"] = "pass"
     if as_json:
         print(json.dumps(result, ensure_ascii=False))
@@ -443,7 +626,8 @@ def doctor(project, location, as_json):
         print("基础插件编译通过" if actual else "可离线自测。正式打包需要 --refs 或 Windows .NET Framework 4。")
         if result["moduleCompile"] == "pass":
             print("可用模块的引用组合通过编译检查。")
-        print("UI 示例编译通过" if result["uiCompile"] == "pass" else "UI 编译未验证，需要 Unity UI 和配套模块。")
+        print("UI 示例编译通过" if result["uiCompile"] == "pass" else
+              "UI 编译未验证，缺少 " + "、".join(result["missingUi"]))
         print("未启动游戏。")
 
 
@@ -481,7 +665,7 @@ def prepare_deployment(project, game, *, restore=False, apply=False, refs=None, 
         folder = Path(tmp)
         compiler = Compiler()
         compiler.quiet = quiet
-        package = build_zip(compiler, folder, project, m, plugin_sources(folder, m, sources), resources, refs)
+        package = build_zip(compiler, folder, project, m, plugin_sources(folder, m, sources), resources, refs, game=game)
         return install(m, package)
 
 
@@ -511,13 +695,23 @@ def main(argv=None):
     trial = cmds.add_parser("demo", help="在新目录创建、试跑并尝试打包 SDK 自带示例")
     trial.add_argument("project", type=Path, nargs="?", default=Path("HelloParty"))
     trial.add_argument("--refs", type=Path, help="可选的真实引用目录")
+    trial.add_argument("--game", type=Path, help="仅在指定游戏目录查找自动引用")
     new = cmds.add_parser("new", help="创建独立插件项目")
-    kit = cmds.add_parser("bundle", help="导出可独立使用的 SDK 源码包")
-    kit.add_argument("output", type=Path, nargs="?", default=Path("dist/XingShu-SDK.zip"))
+    runtime = cmds.add_parser("runtime", allow_abbrev=False, help="维护者核对 Windows x64 便携依赖，不安装或打包")
+    runtime.add_argument("--fetch", action="store_true", help="从官方来源下载缺少的锁定依赖到本机缓存")
+    runtime.add_argument("--full", action="store_true", help="同时核对离线开发包的微软 .NET SDK 原包")
+    kit = cmds.add_parser("bundle", allow_abbrev=False, help="离线导出 SDK，发行时请明确选择包型",
+                          description="发行时指定 --source-only、--portable 或 --full。省略时按本机缓存和环境自动选择源码包或便携版。")
+    kit.add_argument("output", type=Path, nargs="?")
+    flavor = kit.add_mutually_exclusive_group()
+    flavor.add_argument("--portable", action="store_const", const="portable", dest="flavor", help="要求 Windows x64 便携版")
+    flavor.add_argument("--full", action="store_const", const="full", dest="flavor", help="Windows x64 离线开发包，含 Python、Tk 和完整 .NET SDK")
+    flavor.add_argument("--source-only", action="store_const", const="source", dest="flavor", help="仅导出轻量源码包")
     new.add_argument("project", type=Path)
     new.add_argument("--id", default="com.example.hello", help="长期稳定的唯一 ID")
-    new.add_argument("--template", default="reminder", choices=(*TEMPLATES, "visual"))
+    new.add_argument("--template", default="reminder", choices=(*TEMPLATES, "visual", "hud"))
     for action, help_text in (("doctor", "用最小示例检查实际编译环境"),
+                              ("compile", "离线编译模拟版，不运行插件、不打包、不部署"),
                               ("check", "检查源码项目或临时试装 SDK ZIP，不执行作者代码"),
                               ("ide", "生成可供编辑器打开的 C# 工程"),
                               ("test", "运行可信源码的离线生命周期测试"),
@@ -529,7 +723,8 @@ def main(argv=None):
             cmd.add_argument("project", nargs="?", default=Path.cwd(), type=Path)
         else:
             cmd.add_argument("project", type=Path)
-        if action != "test":
+        if action not in ("test", "compile"):
+            cmd.add_argument("--game", type=Path, help="仅在指定游戏目录查找自动引用")
             cmd.add_argument("--refs", type=Path, help="优先于 XINGSHU_SDK_REFS 和项目 references/")
         if action in ("doctor", "preflight"):
             cmd.add_argument("--json", action="store_true", help="输出不含本机绝对路径的 JSON")
@@ -538,9 +733,27 @@ def main(argv=None):
         if action == "dev":
             cmd.add_argument("--restore", action="store_true", help="切回上一份本地快照，不安装到游戏")
         if action == "preflight":
+            cmd.add_argument("--review", action="store_true", help="只读检查投稿、控件与设计同步，不编译或执行插件")
             cmd.add_argument("--previous", type=Path, help="对比同 ID 的上一版 ZIP")
-            cmd.add_argument("--strict", action="store_true", help="有警告或未核对发行编译时返回非零")
+            cmd.add_argument("--strict", action="store_true", help="有警告时返回非零。未选 --review 时还要求发行编译")
     args = parser.parse_args(argv)
+    if args.action != "studio":
+        from community_sdk import component_terms
+        machine = getattr(args, "json", False)
+        try:
+            component_terms.ensure(TOOLS.parent, machine=machine)
+        except component_terms.TermsError as error:
+            error.json_output = machine  # argparse also accepts unambiguous aliases of --json.
+            raise
+    if args.action == "preflight" and args.review:
+        if args.compile or args.refs is not None or args.game is not None:
+            parser.error("--review 是静态检查，不能与 --compile、--game 或 --refs 一同使用")
+        from community_sdk.preflight import review_project, format_review
+        review = review_project(args.project, previous=args.previous)
+        print(json.dumps(review, ensure_ascii=False, indent=2) if args.json else format_review(review))
+        if not review["ok"] or (args.strict and review["counts"]["warning"]):
+            raise SystemExit(2)
+        return
     if args.action == "env":
         return environment.run(args)
     if args.action == "design":
@@ -567,26 +780,41 @@ def main(argv=None):
         return replay_project(args)
     if args.action == "examples":
         print("visual 可视化项目 · 使用 studio 编辑控件和事件规则")
+        print("hud 局内提示 · 房间横幅、角色徽章与怪物名牌，发行需要匹配的游戏和 Unity 引用")
         for key, label in TEMPLATES.items():
-            print(key, label, "· 发行需要真实 Unity UI 引用" if key == "settings" else "")
+            print(key, label, "· 匹配本机游戏和星枢宿主后自动补齐设置页引用" if key == "settings" else "")
         return
     if args.action == "demo":
-        return demo(args.project.absolute(), args.refs)
+        return demo(args.project.absolute(), args.refs, args.game)
+    if args.action == "runtime":
+        from community_sdk import portable
+        portable.check(fetch=args.fetch)
+        if args.full:
+            dotnet_runtime.check(portable.cache_dir(), fetch=args.fetch)
+        return
     if args.action == "bundle":
-        return bundle(TOOLS.parent, args.output.absolute())
+        from community_sdk import portable
+        full = args.flavor == "full"
+        target = args.output or Path("dist/XingShu-SDK-Full-win-x64.zip" if full else "dist/XingShu-SDK.zip")
+        return bundle(TOOLS.parent, target.absolute(), include_runtime=portable.select_mode(args.flavor),
+                      include_dotnet=full)
     if args.action == "new":
-        if args.template == "visual":
+        if args.template in ("visual", "hud"):
             from community_sdk import visual_project
-            meta = visual_project.metadata(args.id, "房间提醒", "Community", "通过快捷开关控制横幅和回合日志。",
+            hud = args.template == "hud"
+            meta = visual_project.metadata(args.id, "局内提示" if hud else "房间提醒", "Community",
+                                           "通过快捷开关控制横幅、徽章、怪物提示和回合日志。" if hud
+                                           else "通过快捷开关控制横幅和回合日志。",
                                            "1.0.0", ["windows"])
-            path = visual_project.create(args.project, meta, visual_project.starter())
+            design = visual_project.starter(badge=hud, hint=hud)
+            path = visual_project.create(args.project, meta, design)
             print(f"已创建 {path}。请填写 plugin.json 中的署名并使用独立 ID。用 studio 打开项目后点「可视化设计」。")
             return
         return new_project(args.project, args.id, template=args.template)
     project = args.project.absolute()
     if args.action == "doctor":
         require(project.is_dir(), "找不到项目，请指定现有目录")
-        return doctor(project, args.refs, args.json)
+        return doctor(project, args.refs, args.json, args.game)
     if args.action == "check" and project.is_file():
         plain(project)
         require(zipfile.is_zipfile(project), "检查源码请指定包含 plugin.json 的上级目录。检查发行包请指定 ZIP 文件。")
@@ -611,12 +839,22 @@ def main(argv=None):
         files = plugin_sources(folder, m, sources)
         if args.action == "preflight":
             compiled = None
+            used = []
+            selected = reference_set(project, args.refs, args.game)
             if args.compile:
                 compiler = Compiler()
                 compiler.quiet = args.json
                 compiled = build_zip(compiler, folder, project, m, files, resources, args.refs,
-                                     release=release_path(project, m))
-            report = preflight(project, m, sources, resources, references(project, args.refs), args.previous, compiled)
+                                     release=release_path(project, m), selected=selected, used=used)
+            report = preflight(project, m, sources, resources, [Path(name) for name in selected.names],
+                               args.previous, compiled)
+            if not args.compile:
+                if ui_contracts.available(selected) and require_ui_references(project, selected, files):
+                    used.extend(ui_contracts.MODULES)
+                used.extend(ui_contracts.extensions(selected, files))
+            report.update(referenceSource=selected.source, referenceNotice=selected.notice,
+                          sdkUiContracts=[n for n in used if n in ui_contracts.MODULES],
+                          sdkUnityContracts=[n for n in used if n not in ui_contracts.MODULES])
             if compiled and compiled != folder / "plugin.zip" and "archive" in report:
                 report["archive"]["rebuiltSha256"] = sha((folder / "plugin.zip").read_bytes())
             display(report, args.json)
@@ -624,19 +862,26 @@ def main(argv=None):
                 raise SystemExit(2)
             return
         compiler = Compiler()
-        if args.action == "test":
+        if args.action == "compile":
+            compile_offline(compiler, folder, m, files)
+        elif args.action == "test":
             smoke(compiler, folder, m, files, resources=resources)
         elif args.action == "ide":
-            refs = references(project, args.refs)
-            if refs:
-                compiler.run(folder, compiler.inspector(folder), "refs", refs[1], refs[0])
+            selected = reference_set(project, args.refs, args.game)
+            refs = []
+            if selected.names:
+                checked = checked_references(compiler, folder, compiler.inspector(folder), selected, with_ui=True,
+                                             extensions=ui_contracts.extensions(selected))
+                refs = ui_contracts.editor_references(selected, checked)
+            elif selected.notice:
+                print(selected.notice + "编辑器工程将使用模拟宿主。")
             editor_project(project, compiler.framework, files[0], refs or [mock_host(compiler, folder)], real=bool(refs))
         elif args.action in ("dev", "check"):
-            artifact = build_zip(compiler, folder, project, m, files, resources, args.refs)
+            artifact = build_zip(compiler, folder, project, m, files, resources, args.refs, game=args.game)
             if args.action == "dev":
                 dev_snapshot(project, m, artifact)
         else:
-            pack(compiler, folder, project, m, files, resources, args.refs)
+            pack(compiler, folder, project, m, files, resources, args.refs, game=args.game)
 
 
 if __name__ == "__main__":
@@ -649,9 +894,13 @@ if __name__ == "__main__":
         main()
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile,
             zipfile.LargeZipFile, zlib.error, EOFError, RecursionError) as error:
-        if "--json" in sys.argv:
+        if "--json" in sys.argv or getattr(error, "json_output", False):
             print(json.dumps({"sdk": VERSION, "api": 1, "python": sys.version.split()[0],
                               "error": getattr(error, "code", type(error).__name__), "status": "failed",
                               "hint": getattr(error, "hint", "请去掉 --json 在本机查看详细诊断。")}, ensure_ascii=False))
+            sys.exit(1)
+        if sys.stderr is None and sys.argv[1:2] == ["studio"]:
+            if not getattr(error, "code", "").startswith("component_terms_"):
+                raise  # Startup failure. The terms window handles its own errors and cancellations.
             sys.exit(1)
         sys.exit(f"星枢 SDK · {error}")

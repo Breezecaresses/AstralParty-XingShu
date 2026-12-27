@@ -88,13 +88,15 @@ internal sealed class MonsterBadgeView
     private string _markup, _oddsHex;
     private BadgeValues _values;
     private BadgeSteps _steps;
-    private PanelBox _tape;
+    private PanelBox _tape, _originalBox;
     private Spot _rest;
     private Face _face;
     private float _faceFrom;
     private float _start, _pixel, _nextPixel, _pixelFrom, _fadeFrom, _facesFrom, _nextTint, _right;
     private float _userScale = 1f;
-    private int _tapeLines, _oddsColor;
+    private int _tapeLines, _originalLines, _oddsColor;
+    private bool _hasHints, _skipHints, _tooWide;
+    private string _originalTape;
     // Heads that are missing on the paper as it is, and -1 while it waits for them.
     private int _missing;
     private bool _faded, _hidden = true, _rimmed;
@@ -119,17 +121,17 @@ internal sealed class MonsterBadgeView
             float top = BadgePlate.NameTop;
             if (_stripPiece.Wanted) top = Math.Min(top, Strip.Y);
             if (_paperPiece.Wanted) top = Math.Min(top, Paper.Y);
-            if (_tapePiece.Wanted) top = Math.Min(top, Tape.Y);
+            if (HasTape) top = Math.Min(top, Tape.Y);
             return new PanelBox(0f, top, _right, BadgePlate.Split - top);
         }
     }
 
     internal bool HasStrip => _stripPiece.Wanted;
     internal bool HasPaper => _paperPiece.Wanted;
-    internal bool HasTape => _tapePiece.Wanted;
+    internal bool HasTape => _tapePiece.Wanted && (!_tooWide || _originalTape != null);
     internal PanelBox Strip => ScaleBox(_strip.Bounds, 0f, BadgePlate.NameTop, _userScale);
     internal PanelBox Paper => ScaleBox(_paper.Bounds, _start, BadgePlate.Split, _userScale);
-    internal PanelBox Tape => ScaleBox(_tape.Grow(3f), 0f, BadgePlate.NameTop, _userScale);
+    internal PanelBox Tape => ScaleBox((_tooWide ? _originalBox : _tape).Grow(3f), 0f, BadgePlate.NameTop, _userScale);
 
     private static PanelBox ScaleBox(PanelBox box, float ax, float ay, float scale)
     {
@@ -181,11 +183,12 @@ internal sealed class MonsterBadgeView
     }
 
     private float Reach => Math.Max(_stripPiece.Wanted ? Strip.Right : 0f,
-        Math.Max(_paperPiece.Wanted ? Paper.Right : 0f, _tapePiece.Wanted ? Tape.Right : 0f));
+        Math.Max(_paperPiece.Wanted ? Paper.Right : 0f, HasTape ? Tape.Right : 0f));
 
     // In every frame in which it can be seen: takes in what there is to tell. pixel: one pixel
     // of the screen in the units of the plate.
-    internal void Bind(MonsterBadgeModel model, string markup, float pixel)
+    internal void Bind(MonsterBadgeModel model, string markup, float pixel,
+                       bool hasHints = false, string originalTape = null)
     {
         bool keep = !_hidden;
         if (PanelParts.Lost(_layer, Info)) Build();
@@ -226,17 +229,25 @@ internal sealed class MonsterBadgeView
         if (all || missing != _missing || _start != NameRight || !model.Walk.SameAs(last.Walk) || !model.Hint.SameAs(last.Hint))
             FitPaper(all, missing, last, keep);
 
-        if (all || markup != _markup)
+        if (all || markup != _markup || hasHints != _hasHints || originalTape != _originalTape)
         {
+            // Do not leave an old hint visible while a mixed tape waits for the draw budget.
+            bool keepTape = keep && !_hasHints && !hasHints;
+            _hasHints = hasHints;
+            _skipHints = false;
+            _originalTape = originalTape;
             _markup = markup;
             FitTape();
-            _tapePiece.Change(!string.IsNullOrEmpty(markup), keep);
+            _tapePiece.Change(!string.IsNullOrEmpty(markup), keepTape);
         }
         if (_tapePiece.Wanted)
         {
             // It goes on top of the strip and beside the head, which may have come or gone.
             if (hadStrip != _values.Any || hadHead != _values.Head) FitTape();
         }
+        // A row wider than the entire screen cannot be rescued by moving
+        // its owner. Keep its extra width out of the spread of nearby plates.
+        _tooWide = _hasHints && ScaleBox(_tape.Grow(3f), 0f, BadgePlate.NameTop, _userScale).Right * Stand.ScaleX > Screen.width;
         ApplyUserScale();
         _right = Math.Max(NameRight, Reach);
         Refresh();
@@ -258,11 +269,7 @@ internal sealed class MonsterBadgeView
         }
         if (_tapePiece.Group != null && _tapePiece.Wanted)
         {
-            float parentPixel = _pixel * s;
-            float cx = _tape.MiddleX * s;
-            float cy = BadgePlate.NameTop + (_tape.MiddleY - BadgePlate.NameTop) * s;
-            _tapePiece.Group.SetScale(s, s);
-            _tapePiece.Group.SetXY(PanelGrid.Snap(cx, parentPixel), PanelGrid.Snap(cy, parentPixel));
+            PositionTape();
         }
     }
 
@@ -408,12 +415,52 @@ internal sealed class MonsterBadgeView
         _paperPiece.Change(_paper.Any, keep);
     }
 
+    // Keep measuring the full tape. Otherwise a crowded hint alternates between
+    // fitting and not fitting on consecutive frames. Old badges retain their space.
+    internal void ResolveHints(MonsterBadgePlacement screen)
+    {
+        if (!_hasHints || _hidden) return;
+        PlateBox area = Stand.InPixels(Tape);
+        bool skip = _tooWide || !(area.X >= 0f && area.Y >= 0f && area.Right <= Screen.width &&
+                      area.Bottom <= Screen.height) || screen.IntersectsHud(area);
+        if (skip && _originalTape == null)
+        {
+            _skipHints = true;
+            _tapePiece.Due = _tapePiece.Drawn = false;
+            _tapePiece.Refresh();
+            return;
+        }
+        if (_skipHints == skip) return;
+        _skipHints = skip;
+        PositionTape();
+        _tapePiece.Change(true, false);
+        _tapePiece.Refresh();
+    }
+
+    private void PositionTape()
+    {
+        if (_tapePiece.Group == null) return;
+        PanelBox box = _skipHints && _originalTape != null ? _originalBox : _tape;
+        float s = _userScale;
+        float parentPixel = _pixel * s;
+        float cx = box.MiddleX * s;
+        float cy = BadgePlate.NameTop + (box.MiddleY - BadgePlate.NameTop) * s;
+        _tapePiece.Group.SetScale(s, s);
+        _tapePiece.Group.SetXY(PanelGrid.Snap(cx, parentPixel), PanelGrid.Snap(cy, parentPixel));
+    }
+
     private void FitTape()
     {
         if (string.IsNullOrEmpty(_markup)) return;
         Vector2 size = BadgeRuler.Markup(_markup);
         _tapeLines = Math.Max(1, Mathf.RoundToInt(size.y / BadgeTape.LineHeight));
         _tape = BadgeTape.Place(size.x, _tapeLines, _values.Any, _strip.HeadEnd);
+        if (_originalTape != null)
+        {
+            size = BadgeRuler.Markup(_originalTape);
+            _originalLines = Math.Max(1, Mathf.RoundToInt(size.y / BadgeTape.LineHeight));
+            _originalBox = BadgeTape.Place(size.x, _originalLines, _values.Any, _strip.HeadEnd);
+        }
     }
 
     // ---- how it is drawn
@@ -623,11 +670,13 @@ internal sealed class MonsterBadgeView
         }
         // Around the middle, which is the origin of the group.
         _band.Mesh.Clear(_pixel);
-        PanelDraw.Tape(_band.Mesh, _tape.W, _tape.H, BadgeTape.Face, _tapeLines * BadgeTape.TeethPerLine);
-        _band.Paint(new PanelBox(-_tape.W * .5f, -_tape.H * .5f, _tape.W, _tape.H).Grow(4f));
-        _text.text = _markup;
-        PanelLabel.Place(_text, BadgeTape.FontSize, BadgeTape.Pad - _tape.W * .5f,
-            BadgeTape.First - _tape.H * .5f + BadgeTape.FontSize * PanelLabel.HalfWord, true);
+        PanelBox box = _skipHints ? _originalBox : _tape;
+        int lines = _skipHints ? _originalLines : _tapeLines;
+        PanelDraw.Tape(_band.Mesh, box.W, box.H, BadgeTape.Face, lines * BadgeTape.TeethPerLine);
+        _band.Paint(new PanelBox(-box.W * .5f, -box.H * .5f, box.W, box.H).Grow(4f));
+        _text.text = _skipHints ? _originalTape : _markup;
+        PanelLabel.Place(_text, BadgeTape.FontSize, BadgeTape.Pad - box.W * .5f,
+            BadgeTape.First - box.H * .5f + BadgeTape.FontSize * PanelLabel.HalfWord, true);
         return _band.Mesh.Vertices.Count;
     }
 

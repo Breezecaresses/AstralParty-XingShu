@@ -8,6 +8,15 @@ import './pluginSdkGuide.css';
 
 declare const __COMMUNITY_SDK_ARCHIVE__: string;
 const sdkArchive = typeof __COMMUNITY_SDK_ARCHIVE__ === 'string' ? __COMMUNITY_SDK_ARCHIVE__ : '';
+// Use the emitted asset, including for a standalone Hub that fell back to the source link.
+const kit = /(?:^|\/)XingShu-SDK-(Portable|Full)-win-x64-[0-9a-f]{12}\.zip$/.exec(sdkArchive)?.[1];
+const downloadName = kit ? `XingShu-SDK-${kit}-win-x64.zip` : 'XingShu-SDK.zip';
+
+function downloadLabel(zh: boolean) {
+  if (kit === 'Full') return zh ? '下载 SDK 完整版' : 'Download full SDK';
+  if (kit === 'Portable') return zh ? '下载 SDK 便携版' : 'Download portable SDK';
+  return zh ? '下载 SDK 源码包' : 'Download SDK source';
+}
 
 export async function copySdkSnippet(text: string, code: HTMLElement | null): Promise<'copied' | 'manual'> {
   try {
@@ -20,7 +29,8 @@ export async function copySdkSnippet(text: string, code: HTMLElement | null): Pr
   }
 }
 
-function CopyBlock({ text, zh, example = false }: { text: string; zh: boolean; example?: boolean }) {
+function CopyBlock({ text: snippet, zh, example = false }: { text: string; zh: boolean; example?: boolean }) {
+  const text = kit && !example ? snippet.replace(/^python /, '.\\runtime\\python.exe ') : snippet;
   const [state, setState] = useState<'idle' | 'copied' | 'manual'>('idle');
   const code = useRef<HTMLElement>(null);
 
@@ -82,7 +92,7 @@ export function PluginSdkGuidePage({ web = false }: { web?: boolean }) {
     <div className="sdk-guide">
       <header className="sdk-intro">
         <div>
-          <div className="sdk-kicker"><Puzzle size={15} /> XingShu SDK 1.3.0 · C#</div>
+          <div className="sdk-kicker"><Puzzle size={15} /> XingShu SDK 1.4.0 · C#</div>
           <h1>{zh ? '开发你的第一个星枢插件' : 'Build your first XingShu plugin'}</h1>
           <p>{zh
             ? '用可视化工具给等待房间加一条提醒，或从下方的 HelloParty 示例开始写 C#。'
@@ -90,8 +100,8 @@ export function PluginSdkGuidePage({ web = false }: { web?: boolean }) {
         </div>
         <div className="sdk-actions">
           {sdkArchive && (
-            <a className="sdk-download" href={assetUrl(sdkArchive)} download="XingShu-SDK.zip">
-              <Download size={16} />{zh ? '下载 SDK 源码包' : 'Download SDK ZIP'}
+            <a className="sdk-download" href={assetUrl(sdkArchive)} download={downloadName}>
+              <Download size={16} />{downloadLabel(zh)}
             </a>
           )}
           <GuideLink href={SDK_LINKS.source}><Code2 size={16} />{zh ? '获取源码' : 'Source code'}</GuideLink>
@@ -102,9 +112,19 @@ export function PluginSdkGuidePage({ web = false }: { web?: boolean }) {
       <div className="sdk-columns">
         <section className="sdk-panel sdk-workflow">
           <h2><Terminal size={18} />{zh ? '可视化入门' : 'Visual quick start'}</h2>
-          <p>{zh
+          {kit ? <>
+            <p>{zh
+              ? '在 Windows x64 上完整解压可信的 SDK，阅读 COMPONENT-TERMS.txt，双击「启动星枢 SDK.cmd」。首次启动会请你确认组件许可。'
+              : 'Extract the entire trusted SDK on Windows x64. Read COMPONENT-TERMS.txt and double-click “启动星枢 SDK.cmd”. Review the component terms on first launch.'}</p>
+            <p>{kit === 'Full'
+              ? (zh ? '已包含 Python、Tk 和 .NET SDK，可离线编译和试跑。正式发行仍需匹配的本机游戏引用。'
+                : 'Python, Tk and the .NET SDK are included for offline builds and test runs. Release plugins may need matching local game references.')
+              : (zh ? '已包含 Python 和 Tk。编译和试跑还需本机正式版 .NET SDK 8+。'
+                : 'Python and Tk are included. Install a stable .NET SDK 8+ to build and test plugins.')}</p>
+            <p>{zh ? '也可在含 runtime 和 tools 的目录打开终端，运行下方命令。' : 'For the commands below, open a terminal in the folder containing runtime and tools.'}</p>
+          </> : <p>{zh
             ? '解压可信的 SDK 源码包，在含 tools 文件夹的根目录打开终端。设计器需要带 Tk 的 Python 3.10+，编译和试跑插件还需要正式版 .NET SDK 8+。'
-            : 'Extract a trusted SDK archive and open a terminal next to the tools folder. The designer uses Python 3.10+ with Tk. Building and running plugins also requires a stable .NET SDK 8+.'}</p>
+            : 'Extract a trusted SDK archive and open a terminal next to the tools folder. The designer uses Python 3.10+ with Tk. Building and running plugins also requires a stable .NET SDK 8+.'}</p>}
           {!sdkArchive && <p>{zh
             ? '开发预览或未附带 SDK 的版本请点「获取源码」，下载并解压含 tools/xingshu_sdk.py 的仓库源码。'
             : 'In development previews or builds without an SDK ZIP, use Source code. Download and extract the repository containing tools/xingshu_sdk.py.'}</p>}
