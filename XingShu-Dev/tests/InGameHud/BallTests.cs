@@ -1,0 +1,448 @@
+using System;
+using System.Collections.Generic;
+using XingShuRuntime.UI.Ball;
+
+internal static class BallTests
+{
+    private const int Skin = 0x00FF01, Other = 0x0100FF;
+    private static int _done;
+
+    private static int Main()
+    {
+        try
+        {
+            Looks();
+            ToldApart();
+            Numbers();
+            Turned();
+            Opens();
+            Touches();
+            Carries();
+            Changes();
+            Hides();
+            Console.WriteLine("Ball: " + _done + " checks passed");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine("FAILED: " + error);
+            return 1;
+        }
+    }
+
+    private static void Check(bool good, string what)
+    {
+        if (!good) throw new InvalidOperationException(what);
+        _done++;
+    }
+
+    // A figure of one colour that nothing else has. Round ones and ones with a bay make the cloth of the patch work.
+    private static BallFigure Figure(int id, int color, Func<int, int, bool> has)
+    {
+        var ink = new int[256];
+        for (int i = 0; i < ink.Length; i++) ink[i] = has(i % 16, i / 16) ? color : -1;
+        return new BallFigure(id, ink);
+    }
+
+    private static readonly BallFigure[] Figures =
+    {
+        Figure(1, Skin, (x, y) => true),
+        Figure(2, Skin, (x, y) => (x - 7) * (x - 7) + (y - 8) * (y - 8) < 60),
+        Figure(3, Skin, (x, y) => y > 8 || x < 4 || x > 11),
+        Figure(4, Skin, (x, y) => x == 7),
+        Figure(5, Skin, (x, y) => false),
+    };
+
+    private static IEnumerable<int> Of(params int[][] paths)
+    {
+        var seen = new HashSet<int> { 0 };
+        foreach (int[] path in paths) foreach (int step in path) seen.Add(step);
+        return seen;
+    }
+
+    // Everything it can be asked for, by looks and by what the motion can put together.
+    private static IEnumerable<BallPose> Poses(BallLook look)
+    {
+        foreach (string speed in new[] { "", "1.5x", "2.0x", "10x" })
+        foreach (int news in new[] { 0, 1 })
+        {
+            foreach (int open in Of(look.Opening, look.Closing))
+            for (int hide = 0; hide < 4; hide++)
+            {
+                yield return new BallPose { Speed = speed, News = news, Open = open, Hide = hide };
+                yield return new BallPose { Speed = speed, News = news, Open = open, Hide = hide, Press = 1, Tick = 1 };
+                for (int land = 1; land < 3; land++) yield return new BallPose { Speed = speed, News = news, Open = open, Hide = hide, Land = land };
+                for (int carry = 1; carry < 3; carry++)
+                for (int lean = -1; lean < 2; lean++) yield return new BallPose { Speed = speed, News = news, Open = open, Hide = hide, Carry = carry, Lean = lean };
+            }
+            foreach (int hop in Of(look.Hopping)) yield return new BallPose { Speed = speed, News = news, Hop = hop };
+            foreach (int idle in Of(look.Idling))
+            for (int dock = 0; dock < 2; dock++) yield return new BallPose { Speed = speed, News = news, Idle = idle, Dock = dock };
+            for (int hide = 0; hide < 4; hide++) yield return new BallPose { Speed = speed, News = news, Dock = 1, Hide = hide, Tick = hide & 1 };
+        }
+    }
+
+    private static int Count(BallCells cells, int color)
+    {
+        int count = 0;
+        foreach (int ink in cells.Ink) if (ink == color) count++;
+        return count;
+    }
+
+    private static void Looks()
+    {
+        var names = new HashSet<string>();
+        Check(BallLook.Find("no such look") == BallLook.All[0], "an unknown look has to become the first one");
+        foreach (BallLook look in BallLook.All)
+        {
+            Check(names.Add(look.Id) && names.Add(look.Name) && BallLook.Find(look.Id) == look, look.Id + ": its name is taken");
+            Check(look.Closing[look.Closing.Length - 1] == 0, look.Id + ": closing has to end as it usually is");
+            Check(look.Opening.Length * look.OpenStep <= 500 && look.Closing.Length * look.CloseStep <= 350, look.Id + ": it takes too long");
+            // Called back on the way it looks for the nearest step, so both ways have to be in order.
+            for (int i = 1; i < look.Opening.Length; i++) Check(look.Opening[i] > look.Opening[i - 1], look.Id + ": opening is not in order");
+            for (int i = 2; i < look.Closing.Length; i++) Check(look.Closing[i] < look.Closing[i - 1] || look.Closing[i] > look.Opened, look.Id + ": closing is not in order");
+
+            BallCells cells = look.Sheet();
+            foreach (BallFigure figure in Figures)
+            foreach (BallPose pose in Poses(look))
+            {
+                look.Paint(cells, figure, pose);
+                if (figure.Id == 1 && pose.Hide == 0 && pose.Open == 0) Check(Count(cells, Skin) > 0, look.Id + ": nobody sits in it");
+                if (pose.Hide == 3) Check(Count(cells, Skin) == 0, look.Id + ": the figure is still seen when it is changed, open " + pose.Open + " dock " + pose.Dock + " carried " + pose.Carry + " " + pose.Lean + " pressed " + pose.Press + pose.Land + " figure " + figure.Id);
+                if (pose.Dock == 0) continue;
+                // At the edge only the left part of it is seen; the rest must not show up somewhere.
+                int seen = (int)Math.Ceiling(BallLook.PeekParts * look.Side / (double)BallLook.Parts), from = cells.Margin + seen;
+                for (int i = 0; i < cells.Ink.Length; i++)
+                    if (cells.Ink[i] >= 0) Check(i % cells.Wide < from, look.Id + ": something is beyond the edge");
+            }
+            look.Paint(cells, Figures[1], default);
+            var usual = (int[])cells.Ink.Clone();
+            look.Paint(cells, Figures[1], new BallPose { Open = look.Opened });
+            Check(!Same(usual, cells.Ink), look.Id + ": open looks like closed");
+            look.Paint(cells, Figures[1], new BallPose { News = 1 });
+            Check(Count(cells, 0xF0307F) >= 3, look.Id + ": no dot for a new version");
+            look.Paint(cells, Figures[1], default);
+            Check(Same(usual, cells.Ink), look.Id + ": something is left of another pose");
+        }
+    }
+
+    // Whether something is open has to be seen from the ball alone, whoever sits in it and also with the number on it.
+    private static void ToldApart()
+    {
+        foreach (BallLook look in BallLook.All)
+        {
+            BallCells one = look.Sheet(), two = look.Sheet();
+            foreach (int color in new[] { Skin, 0xFFB020, 0xE06030, 0x2060FF, 0x101010 })
+            foreach (string speed in new[] { "", "1.5x" })
+            {
+                BallFigure figure = Figure(9, color, (x, y) => true);
+                look.Paint(one, figure, new BallPose { Speed = speed });
+                look.Paint(two, figure, new BallPose { Speed = speed, Open = look.Opened });
+                int differ = 0;
+                for (int i = 0; i < one.Ink.Length; i++) if (one.Ink[i] != two.Ink[i]) differ++;
+                double part = differ / (double)(look.Side * look.Side);
+                Check(part > .05, look.Id + ": open and closed are hard to tell apart, " + part.ToString("0.000") + " at " + speed + " with " + color.ToString("X6"));
+            }
+
+            // Some have their head in the uppermost rows. What is carried over it must not hide it.
+            BallFigure eyes = Figure(10, Skin, (x, y) => y > 1 && y < 4);
+            look.Paint(one, eyes, new BallPose { Open = look.Opened });
+            int cells = look.Side / BallLook.Parts;
+            Check(Count(one, Skin) >= 12 * Math.Max(1, cells * cells) / (cells > 1 ? 2 : 1), look.Id + ": the head is hidden, " + Count(one, Skin));
+        }
+    }
+
+    private static bool Same(int[] a, int[] b)
+    {
+        for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+
+    // The number is on it whatever it does, and also when it looks the other way.
+    private static void Numbers()
+    {
+        foreach (BallLook look in BallLook.All)
+        {
+            BallCells one = look.Sheet(), two = look.Sheet();
+            foreach (BallPose pose in Poses(look))
+            foreach (bool mirror in new[] { false, true })
+            {
+                // Turned over, the label of the patch is not seen.
+                if (string.IsNullOrEmpty(pose.Speed) || look.Id == "patch" && pose.Hide != 0) continue;
+                BallPose a = pose, b = pose;
+                a.Mirror = b.Mirror = mirror;
+                a.Speed = "1.5x";
+                b.Speed = "2.5x";
+                look.Paint(one, Figures[1], a);
+                look.Paint(two, Figures[1], b);
+                int differ = 0;
+                for (int i = 0; i < one.Ink.Length; i++) if (one.Ink[i] != two.Ink[i]) differ++;
+                int cells = look.Side / BallLook.Parts;
+                Check(differ >= 7 * Math.Max(1, cells * cells), look.Id + ": the number is not seen, " + differ + " cells, open " + pose.Open + " dock " + pose.Dock + " mirror " + mirror + " news " + pose.News + " hide " + pose.Hide + " carried " + pose.Carry + " " + pose.Lean);
+            }
+        }
+    }
+
+    // From the other side of the screen all of it is turned around. When it is carried it leans the same way on the screen.
+    private static void Turned()
+    {
+        foreach (BallLook look in BallLook.All)
+        {
+            BallCells one = look.Sheet(), two = look.Sheet();
+            foreach (BallPose pose in Poses(look))
+            {
+                if (!string.IsNullOrEmpty(pose.Speed)) continue;
+                BallPose other = pose;
+                other.Mirror = true;
+                other.Lean = -pose.Lean;
+                look.Paint(one, Figures[2], pose);
+                look.Paint(two, Figures[2], other);
+                bool same = true;
+                for (int i = 0; i < one.Ink.Length && same; i++) same = one.Ink[i] == two.Ink[i / one.Wide * one.Wide + one.Wide - 1 - i % one.Wide];
+                Check(same, look.Id + ": it is not turned around as a whole");
+            }
+        }
+    }
+
+    private static BallMotion.State Usual(BallLook look) => new BallMotion.State { Look = look, Figure = 101, Speed = "", Room = 30 };
+
+    private static BallMotion Started(BallMotion.State state)
+    {
+        var motion = new BallMotion();
+        motion.Reset(0, state);
+        motion.Step(0, state);
+        return motion;
+    }
+
+    private static void Opens()
+    {
+        foreach (BallLook look in BallLook.All)
+        {
+            BallMotion.State state = Usual(look);
+            BallMotion motion = Started(state);
+            Check(motion.Pose.Same(new BallPose { Speed = "" }), look.Id + ": it does something at the start");
+            state.Open = true;
+            Check(Started(state).Pose.Open == look.Opened, look.Id + ": found open, it has to be open at once");
+
+            double now = 100;
+            var steps = new List<int>();
+            for (; now < 800; now += 5)
+            {
+                motion.Step(now, state);
+                if (steps.Count == 0 || steps[steps.Count - 1] != motion.Pose.Open) steps.Add(motion.Pose.Open);
+            }
+            Check(string.Join(",", steps) == string.Join(",", look.Opening), look.Id + ": opening went " + string.Join(",", steps));
+            state.Open = false;
+            steps.Clear();
+            for (; now < 1500; now += 5)
+            {
+                motion.Step(now, state);
+                if (steps.Count == 0 || steps[steps.Count - 1] != motion.Pose.Open) steps.Add(motion.Pose.Open);
+            }
+            Check(string.Join(",", steps) == string.Join(",", look.Closing), look.Id + ": closing went " + string.Join(",", steps));
+
+            // Called back at any moment it never jumps to the other end.
+            for (int early = 5; early < 450; early += 5)
+            {
+                motion = Started(state);
+                state.Open = true;
+                double from = 100;
+                for (; from < 100 + early; from += 5) motion.Step(from, state);
+                int at = motion.Pose.Open;
+                state.Open = false;
+                motion.Step(from, state);
+                Check(motion.Pose.Open <= at, look.Id + ": called back at " + at + " it went to " + motion.Pose.Open);
+                for (; from < 1200; from += 5) motion.Step(from, state);
+                Check(motion.Pose.Open == 0, look.Id + ": it stays half open");
+            }
+            for (int early = 5; early < 300; early += 5)
+            {
+                state.Open = true;
+                motion = Started(state);
+                state.Open = false;
+                double from = 100;
+                for (; from < 100 + early; from += 5) motion.Step(from, state);
+                int at = motion.Pose.Open;
+                state.Open = true;
+                motion.Step(from, state);
+                Check(at == look.Opened || motion.Pose.Open != look.Opened, look.Id + ": opened again at " + at + " it is open at once");
+                for (; from < 1200; from += 5) motion.Step(from, state);
+                Check(motion.Pose.Open == look.Opened, look.Id + ": it stays half closed");
+                state.Open = false;
+            }
+        }
+    }
+
+    private static void Touches()
+    {
+        BallMotion.State state = Usual(BallLook.All[0]);
+        BallMotion motion = Started(state);
+        int hops = 0;
+        bool was = false;
+        // The mouse goes over it again and again.
+        for (double now = 100; now < 1100; now += 10)
+        {
+            state.Hover = (int)(now / 100) % 2 == 0;
+            motion.Step(now, state);
+            if (motion.Pose.Hop != 0 && !was) hops++;
+            was = motion.Pose.Hop != 0;
+        }
+        Check(hops == 1, "it says hello " + hops + " times in a second");
+
+        state = Usual(BallLook.All[0]);
+        motion = Started(state);
+        int idles = 0;
+        was = false;
+        for (double now = 0; now < 60000; now += 20)
+        {
+            motion.Step(now, state);
+            bool idle = motion.Pose.Idle != 0;
+            Check(now >= 7900 || !idle, "it is restless");
+            if (idle && !was) idles++;
+            was = idle;
+        }
+        Check(idles >= 4, "it never does anything by itself");
+
+        state.Press = true;
+        for (double now = 60000; now < 90000; now += 50)
+        {
+            motion.Step(now, state);
+            Check(motion.Pose.Press == 1 && motion.Pose.Idle == 0 && motion.Pose.Hop == 0, "it does something else while it is held down");
+        }
+
+        state.Press = false;
+        state.Speed = "2.0x";
+        var ticks = new List<int>();
+        for (double now = 90000; now < 90600; now += 10)
+        {
+            motion.Step(now, state);
+            Check(motion.Pose.Speed == "2.0x", "the number comes late");
+            if (ticks.Count == 0 || ticks[ticks.Count - 1] != motion.Pose.Tick) ticks.Add(motion.Pose.Tick);
+        }
+        Check(string.Join(",", ticks) == "1,0,1,0", "the number blinks " + string.Join(",", ticks));
+        state.News = true;
+        motion.Step(91000, state);
+        Check(motion.Pose.News == 1, "no dot");
+        motion.Step(93000, state);
+        Check(motion.Pose.News == 1, "the dot does not stay");
+    }
+
+    private static void Carries()
+    {
+        BallMotion.State state = Usual(BallLook.All[0]);
+        BallMotion motion = Started(state);
+        state.Press = state.Drag = true;
+        state.Across = 80;
+        int last = 0;
+        for (double now = 100; now < 1000; now += 10)
+        {
+            state.Across = now < 500 ? 80 : -80;
+            motion.Step(now, state);
+            Check(motion.Pose.Carry > 0 && motion.Pose.Press == 0, "carried, it is not held down");
+            Check(Math.Abs(motion.Pose.Lean - last) <= 1, "it falls from one side to the other");
+            last = motion.Pose.Lean;
+            if (now > 200 && now < 500) Check(last == -1, "it has to stay behind to the left");
+            if (now > 750) Check(last == 1, "it has to stay behind to the right");
+        }
+        state.Press = state.Drag = false;
+        var lands = new List<int>();
+        for (double now = 1000; now < 1400; now += 5)
+        {
+            motion.Step(now, state);
+            Check(motion.Pose.Lean == 0 && motion.Pose.Carry == 0, "put down, it still hangs");
+            if (lands.Count == 0 || lands[lands.Count - 1] != motion.Pose.Land) lands.Add(motion.Pose.Land);
+        }
+        Check(string.Join(",", lands) == "1,2,0", "it lands " + string.Join(",", lands));
+    }
+
+    private static void Changes()
+    {
+        BallMotion.State state = Usual(BallLook.All[0]);
+        BallMotion motion = Started(state);
+        state.Figure = 102;
+        for (double now = 100; now < 700; now += 5)
+        {
+            int before = motion.Figure;
+            motion.Step(now, state);
+            if (motion.Figure != before) Check(motion.Pose.Hide >= 2, "the figure changes while it is seen");
+        }
+        Check(motion.Figure == 102 && motion.Pose.Hide == 0, "the figure did not change");
+
+        // Another look, and another figure at the same time, open and closed.
+        foreach (bool open in new[] { false, true })
+        {
+            state = Usual(BallLook.All[0]);
+            state.Open = open;
+            motion = Started(state);
+            state.Look = BallLook.All[1];
+            state.Figure = 103;
+            for (double now = 100; now < 1200; now += 5)
+            {
+                BallLook before = motion.Look;
+                motion.Step(now, state);
+                if (motion.Look != before) Check(motion.Puff == 3, "the look changes at " + motion.Puff + ", not behind the cloud");
+            }
+            Check(motion.Look == BallLook.All[1] && motion.Figure == 103 && motion.Puff == 0 && motion.Pose.Hide == 0, "the look did not change");
+            Check(motion.Pose.Open == (open ? BallLook.All[1].Opened : 0), "the other look stands wrong");
+        }
+        var cells = new BallCells(BallLook.Parts, 3);
+        for (int step = 1; step <= BallPuff.Steps; step++)
+        {
+            BallPuff.Paint(cells, step);
+            Check(Count(cells, 0xFFFFFF) > 0, "no cloud");
+        }
+    }
+
+    // Where the one column of a figure is, or -1.
+    private static int Column(BallCells cells)
+    {
+        for (int x = 0; x < cells.Wide; x++)
+        for (int y = 0; y < cells.Wide; y++)
+            if (cells.Ink[y * cells.Wide + x] == Skin) return x - cells.Margin;
+        return -1;
+    }
+
+    private static void Hides()
+    {
+        // Coming out from the edge the figure stays where it is and the rest comes out around it.
+        foreach (BallLook look in BallLook.All)
+        foreach (string speed in new[] { "", "1.5x" })
+        {
+            BallCells cells = look.Sheet();
+            look.Paint(cells, Figures[3], new BallPose { Speed = speed });
+            int usual = Column(cells);
+            look.Paint(cells, Figures[3], new BallPose { Speed = speed, Dock = 1 });
+            int docked = Column(cells), part = Math.Max(1, look.Side / BallLook.Parts);
+            Check(usual - docked == look.Shift(speed.Length > 0) * part, look.Id + ": the figure jumps by " + (usual - docked) + " when it comes out, not " + look.Shift(speed.Length > 0) * part);
+        }
+
+        BallMotion.State state = Usual(BallLook.All[0]);
+        BallMotion motion = Started(state);
+        state.Dock = true;
+        double most = 0, last = 0, now = 100;
+        for (; now < 900; now += 5)
+        {
+            motion.Step(now, state);
+            if (motion.Pose.Dock == 0) Check(motion.Out >= last - .001, "it comes back before it is gone");
+            else Check(motion.Out <= BallLook.PeekParts + .001, "it looks in from further away than it is wide");
+            last = motion.Pose.Dock == 0 ? motion.Out : 0;
+            most = Math.Max(most, motion.Out);
+        }
+        Check(most >= state.Room * .9 && motion.Pose.Dock == 1 && motion.Out == 0, "it does not look in from the edge");
+
+        state.Dock = false;
+        motion.Step(now, state);
+        Check(motion.Pose.Dock == 0 && Math.Abs(motion.Out - (state.Room - BallLook.PeekParts - state.Look.Shift(false))) < .001, "coming back it has to go on from where it looked in");
+        for (; now < 1500; now += 5) motion.Step(now, state);
+        Check(motion.Out == 0 && motion.Pose.Dock == 0, "it does not come back");
+
+        // Called back before it was gone.
+        state.Dock = true;
+        for (; now < 1600; now += 5) motion.Step(now, state);
+        double reached = motion.Out;
+        state.Dock = false;
+        motion.Step(now, state);
+        Check(Math.Abs(motion.Out - reached) < 2, "called back it jumps");
+        Check(Started(new BallMotion.State { Look = BallLook.All[0], Speed = "", Dock = true, Room = 30 }).Pose.Dock == 1, "found put away, it has to be there at once");
+    }
+}

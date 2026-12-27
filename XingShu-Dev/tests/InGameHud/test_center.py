@@ -96,7 +96,7 @@ class CenterContracts(unittest.TestCase):
 
     def test_what_can_be_shown_without_the_game_does_not_know_unity(self):
         for name in ("CenterCatalog", "CenterBinding", "CenterNode", "CenterGlyphs", "CenterWorld", "CenterWindow", "CenterRows", "CenterLooks",
-                     "CenterPlacing", "CenterSketch", "CenterPictures", "CenterRaster", "CenterLines"):
+                     "CenterPicker", "CenterPlacing", "CenterSketch", "CenterPictures", "CenterRaster", "CenterLines"):
             self.assertNotIn("UnityEngine", (CENTER / (name + ".cs")).read_text(encoding="utf-8-sig"), name)
 
     def test_nothing_is_claimed_or_bought_while_it_is_only_set(self):

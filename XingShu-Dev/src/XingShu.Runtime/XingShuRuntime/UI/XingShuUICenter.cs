@@ -1184,7 +1184,10 @@ namespace XingShuRuntime.UI
         {
             EventSystem es = EventSystem.current;
             GameObject selected = es != null ? es.currentSelectedGameObject : null;
-            return selected != null && _canvas != null && selected.GetComponent<InputField>() != null && selected.transform.IsChildOf(_canvas.transform);
+            if (selected == null || _canvas == null || !selected.transform.IsChildOf(_canvas.transform)) return false;
+            // It stays selected after Enter or Esc has ended the typing.
+            InputField input = selected.GetComponent<InputField>();
+            return input != null && input.isFocused;
         }
 
         private void DropSelection()

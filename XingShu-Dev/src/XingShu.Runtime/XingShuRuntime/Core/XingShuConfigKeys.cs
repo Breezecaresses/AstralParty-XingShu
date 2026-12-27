@@ -227,6 +227,19 @@ internal static class XingShuConfigKeys
 
 	internal const float AssistDesktopScaleMax = 3.0f;
 
+	// What the figure sits in. The looks and their names: UI/Ball/BallLook.cs
+	internal const string AssistLook = "XINGSHU_ASSIST_LOOK";
+
+	internal const string AssistLookDefault = "duck";
+
+	// The number of a character or a monster. 0 is the character the player plays most.
+	internal const string AssistFigure = "XINGSHU_ASSIST_FIGURE";
+
+	internal const int AssistFigureDefault = 0;
+
+	// Which one that was when it was last known.
+	internal const string AssistFigureUsual = "XINGSHU_ASSIST_FIGURE_USUAL";
+
 	// Wave 3: 对局增强 · 击飞概率 (MonsterKillProbability)
 	internal const string MatchKillEnabled = "XINGSHU_MATCH_KILL_ENABLED_V1";
 

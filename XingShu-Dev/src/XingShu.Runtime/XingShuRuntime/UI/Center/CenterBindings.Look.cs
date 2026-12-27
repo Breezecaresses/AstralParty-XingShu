@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using XingShuRuntime.Core;
+using XingShuRuntime.UI.Ball;
 using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.UI.Center;
@@ -15,11 +16,27 @@ private static void BindLook(CenterStore s)
 
     s.Percent("look/window-size", () => XingShuUICenter.PanelScale, XingShuUICenter.SetPanelScale, XingShuUICenter.CenterScaleDefault);
 
+    s.Choice("look/ball-look",
+        () => LookIndex(XingShuConfigService.GetString(XingShuConfigKeys.AssistLook, XingShuConfigKeys.AssistLookDefault)),
+        v =>
+        {
+            XingShuConfigService.SetString(XingShuConfigKeys.AssistLook, BallLook.All[Mathf.Clamp(v, 0, BallLook.All.Length - 1)].Id);
+            XingShuConfigService.Save();
+            AssistBallGUI.RefreshLook();
+        },
+        LookIndex(XingShuConfigKeys.AssistLookDefault));
+
+    // The number of a character or a monster, 0 for the character that is played most.
+    s.Slide("look/ball-figure", () => BallFigures.Chosen, v => BallFigures.Chosen = Mathf.RoundToInt(v), XingShuConfigKeys.AssistFigureDefault);
+
     // Size() holds the limits of the ball itself: a phone never goes below 48.
     s.Slide("look/ball-size",
         () => AssistBallPolicy.Size(XingShuConfigService.GetFloat(XingShuConfigKeys.AssistSize, ballNormal), mobile, false),
         v =>
         {
+            // The step that looks like the usual size is the usual size.
+            float step = AssistBallGUI.SizeStep;
+            if (Mathf.RoundToInt(v / step) == Mathf.RoundToInt(ballNormal / step)) v = ballNormal;
             XingShuConfigService.SetFloat(XingShuConfigKeys.AssistSize, AssistBallPolicy.Size(v, mobile, false));
             XingShuConfigService.Save();
             AssistBallGUI.RefreshFromConfig();
@@ -58,6 +75,8 @@ private static void BindLook(CenterStore s)
         return () => KeepBallScale(was);
     });
 }
+
+private static int LookIndex(string id) => Array.IndexOf(BallLook.All, BallLook.Find(id));
 
 private static void KeepBallScale(float scale)
 {

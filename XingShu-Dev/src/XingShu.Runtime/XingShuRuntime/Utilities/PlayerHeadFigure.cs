@@ -29,6 +29,12 @@ internal static class PlayerHeadFigure
     // One that could not be loaded gets another chance in the next match.
     internal static void Forget() => Figures.Clear();
 
+    // One that was asked for before the game could load it. What is there already stays.
+    internal static void Forget(string url)
+    {
+        if (Figures.TryGetValue(url, out int[] figure) && figure == null) Figures.Remove(url);
+    }
+
     // The colours from the upper left, -1 where nothing is.
     internal static int[] Get(string url)
     {

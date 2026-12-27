@@ -44,7 +44,7 @@ internal sealed partial class CenterWindow
     internal bool PageOpen => _page != null;
     internal bool NewsShown => _news != null;
     // The play can be seen: beside the window, or because the window has stepped aside for a moment.
-    internal bool LetsSee => _page == null && (_world.Look == Beside || _held != null);
+    internal bool LetsSee => _page == null && !_picking && (_world.Look == Beside || _held != null);
 
     // ── What there is ──
 
@@ -130,6 +130,7 @@ internal sealed partial class CenterWindow
     internal void Choose(string id)
     {
         _page = null;
+        _picking = false;
         if (_world.IsMobile && id == KeysPage) id = LookPage;
         if (id != LookPage && id != KeysPage && Find(id) == null) return;
         if (Chosen == KeysPage && id != KeysPage) _world.CancelKey();
@@ -261,6 +262,8 @@ internal sealed partial class CenterWindow
         if (PlacingNow) CancelPlacing();
         else if (_world.KeyWaiting != null) _world.CancelKey();
         else if (_page != null) ClosePage();
+        else if (_picking && _pickWords.Length > 0) _pickWords = "";
+        else if (_picking) EndPicking();
         else if (QuickOpen) QuickOpen = false;
         else if (Query.Length > 0) Query = "";
         else _world.Close();
@@ -270,6 +273,7 @@ internal sealed partial class CenterWindow
     internal void ShowPage(string name)
     {
         _page = name;
+        _picking = false;
         Stale = true;
     }
 
@@ -283,6 +287,7 @@ internal sealed partial class CenterWindow
     internal void Leave()
     {
         ClosePage();
+        _picking = false;
         _drafts.Clear();
         if (Query.Length > 0) Search("");
     }
@@ -380,6 +385,7 @@ internal sealed partial class CenterWindow
         else if (Open)
         {
             if (_page != null) DrawPage(root);
+            else if (_picking) DrawPicker(root);
             else if (_world.Look == Beside) DrawBeside(root);
             else DrawTiles(root);
         }
@@ -395,7 +401,7 @@ internal sealed partial class CenterWindow
     {
         float words = _world.WordsWidth(_news, 20f, false), wide = words + 44f + (_undo != null ? 98f : 0f);
         // In the side look it stays over the panel, away from the play.
-        float middle = Open && _page == null && _world.Look == Beside ? BesideMiddle() : _safeL + SafeWidth * .5f;
+        float middle = Open && _page == null && !_picking && _world.Look == Beside ? BesideMiddle() : _safeL + SafeWidth * .5f;
         float minX = _safeL + 16f, maxX = Math.Max(minX, _width - _safeR - wide - 16f);
         CenterNode news = root.Group(Math.Max(minX, Math.Min(maxX, middle - wide * .5f)), _height - _safeB - (PlacingNow ? 210f : 96f), wide, 60f, _undo != null || Open ? "news" : "word");
         // Beside the button is not on what lies under it.
@@ -459,18 +465,20 @@ internal sealed partial class CenterWindow
         all.Box(on ? CenterPlate.KnobOn : CenterPlate.KnobOff, on ? 34f : 8f, 12f, 22f, 20f);
     }
 
-    private void Finder(CenterNode into, float x, float y, float w)
+    private void Finder(CenterNode into, float x, float y, float w) => Finder(into, x, y, w, Query, "搜功能或设置", "center_find", Search);
+
+    private static void Finder(CenterNode into, float x, float y, float w, string words, string hint, string context, Action<string> typed)
     {
         into.Box(CenterPlate.Well, x, y, w, 48f);
         into.Glyph("find", x + 14f, y + 13f, 22f, CenterInk.White);
-        var input = new CenterNode(CenterShape.Input, x + 46f, y + 4f, w - 56f - (Query.Length > 0 ? 34f : 0f), 40f, "find")
+        var input = new CenterNode(CenterShape.Input, x + 46f, y + 4f, w - 56f - (words.Length > 0 ? 34f : 0f), 40f, "find")
         {
-            Text = Query, Hint = "搜功能或设置", Size = 18f, Context = "center_find", Typed = Search, Says = "搜功能或设置",
+            Text = words, Hint = hint, Size = 18f, Context = context, Typed = typed, Says = hint,
         };
         into.Add(input);
-        if (Query.Length == 0) return;
+        if (words.Length == 0) return;
         CenterNode clear = into.Group(x + w - 46f, y + 2f, 44f, 44f);
-        clear.Click(() => Search(""), "清空搜索");
+        clear.Click(() => typed(""), "清空搜索");
         clear.Glyph("close", 13f, 13f, 18f, CenterInk.Soft);
     }
 

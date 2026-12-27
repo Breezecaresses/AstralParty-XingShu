@@ -25,7 +25,7 @@ namespace XingShuRuntime.UI
         private RectTransform _boardPageRt;
         private GameObject _boardPageRoot;
         private IXingShuExternalPage _boardExternal;
-        private bool _boardPageShown, _boardQuick, _boardAnew, _boardModules;
+        private bool _boardPageShown, _boardQuick, _boardAnew, _boardModules, _wasTypedInto;
         private float _boardIn;
         private Rect _boardCovers, _boardNews;
         private int _lastBoardCoreUpdaterRevision = -1;
@@ -264,8 +264,11 @@ namespace XingShuRuntime.UI
             bool pointerDown = Input.GetMouseButton(0) || Input.touchCount > 0;
             _boardCanvas.Tick(Time.unscaledDeltaTime);
             _board.Tick(Time.unscaledDeltaTime, pointerDown);
-            if (Input.GetKeyDown(KeyCode.Escape) && XingShuHotkeys.CapturingIndex < 0 && !IsTypedInto()
-                && (_board.PlacingNow || _board.PageOpen || _board.QuickOpen
+            // The Esc that ends the typing may have reached the input first. It must not close the window as well.
+            bool typed = _wasTypedInto;
+            _wasTypedInto = IsTypedInto();
+            if (Input.GetKeyDown(KeyCode.Escape) && XingShuHotkeys.CapturingIndex < 0 && !_wasTypedInto && !typed
+                && (_board.PlacingNow || _board.PageOpen || _board.QuickOpen || _board.Picking
                     || (_board.Open && (_board.Query.Length > 0 || XingShuMobileUIHelper.IsMobile))))
             {
                 _board.Back();
