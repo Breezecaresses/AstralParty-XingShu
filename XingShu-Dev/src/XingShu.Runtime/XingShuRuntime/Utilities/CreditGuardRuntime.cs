@@ -235,6 +235,7 @@ namespace XingShuRuntime.Utilities
         private GTextField _roomWarnText;
 
         // Native FairyGUI fallback room strip (replaces legacy unscaled IMGUI box)
+        private GComponent _fallbackStripLayer;
         private GComponent _fallbackStripRoot;
         private PanelCanvas _fallbackStripPlate;
         private GTextField _fallbackStripTitle;
@@ -2107,6 +2108,12 @@ namespace XingShuRuntime.Utilities
                 if (_fallbackStripRoot != null && !_fallbackStripRoot.isDisposed) _fallbackStripRoot.Dispose();
             }
             catch { }
+            try
+            {
+                if (_fallbackStripLayer != null && !_fallbackStripLayer.isDisposed) _fallbackStripLayer.Dispose();
+            }
+            catch { }
+            _fallbackStripLayer = null;
             _fallbackStripRoot = null;
             _fallbackStripPlate = null;
             _fallbackStripTitle = null;
@@ -2149,6 +2156,10 @@ namespace XingShuRuntime.Utilities
 
             if (!shouldShow)
             {
+                if (_fallbackStripLayer != null && !_fallbackStripLayer.isDisposed)
+                {
+                    _fallbackStripLayer.visible = false;
+                }
                 if (_fallbackStripRoot != null && !_fallbackStripRoot.isDisposed)
                 {
                     _fallbackStripRoot.visible = false;
@@ -2159,15 +2170,25 @@ namespace XingShuRuntime.Utilities
             try
             {
                 bool mobile = Application.isMobilePlatform;
-                if (_fallbackStripRoot == null || _fallbackStripRoot.isDisposed || _fallbackStripRoot.parent != GRoot.inst)
+                if (_fallbackStripLayer == null || _fallbackStripLayer.isDisposed || _fallbackStripLayer.parent != GRoot.inst
+                    || _fallbackStripRoot == null || _fallbackStripRoot.isDisposed || _fallbackStripRoot.parent != _fallbackStripLayer)
                 {
                     DisposeFallbackRoomStrip();
+                    _fallbackStripLayer = new GComponent
+                    {
+                        name = "XINGSHU_CreditGuard_FallbackStripLayer",
+                        touchable = true,
+                        opaque = false,
+                        sortingOrder = 510,
+                    };
+                    _fallbackStripLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+                    GRoot.inst.AddChild(_fallbackStripLayer);
+
                     _fallbackStripRoot = new GComponent
                     {
                         name = "XINGSHU_CreditGuard_FallbackStrip",
                         touchable = true,
                         opaque = true,
-                        sortingOrder = 510,
                     };
                     XingShuOverlayInput.Protect(_fallbackStripRoot);
                     _fallbackStripPlate = new PanelCanvas(_fallbackStripRoot);
@@ -2203,6 +2224,7 @@ namespace XingShuRuntime.Utilities
                         ctx?.StopPropagation();
                         if (_currentRoomId > 0) _dismissedHudRoomId = _currentRoomId;
                         else HudStripEnabled = false;
+                        if (_fallbackStripLayer != null && !_fallbackStripLayer.isDisposed) _fallbackStripLayer.visible = false;
                         if (_fallbackStripRoot != null && !_fallbackStripRoot.isDisposed) _fallbackStripRoot.visible = false;
                     });
                     _fallbackStripRoot.AddChild(_fallbackStripCloseBtn);
@@ -2220,7 +2242,7 @@ namespace XingShuRuntime.Utilities
                     _fallbackStripBody.textFormat = btf;
                     _fallbackStripRoot.AddChild(_fallbackStripBody);
 
-                    GRoot.inst.AddChild(_fallbackStripRoot);
+                    _fallbackStripLayer.AddChild(_fallbackStripRoot);
                 }
 
                 var sb = new StringBuilder(160);
@@ -2258,6 +2280,13 @@ namespace XingShuRuntime.Utilities
                     _fallbackStripCloseBtn.SetXY(w - _fallbackStripCloseBtn.width - 8f, (headerH - _fallbackStripCloseBtn.height) * 0.5f);
                     _fallbackStripBody.SetXY(16f, headerH + 8f);
                 }
+
+                _fallbackStripLayer.SetXY(0f, 0f);
+                if (_fallbackStripLayer.width != GRoot.inst.width || _fallbackStripLayer.height != GRoot.inst.height)
+                {
+                    _fallbackStripLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+                }
+                _fallbackStripLayer.visible = true;
 
                 float sx = Mathf.Max(16f, GRoot.inst.width - _fallbackStripRoot.width - 20f);
                 float sy = mobile ? 92f : 78f;

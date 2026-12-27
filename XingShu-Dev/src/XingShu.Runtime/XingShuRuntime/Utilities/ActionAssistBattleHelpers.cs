@@ -40,6 +40,7 @@ namespace XingShuRuntime.Utilities
         private float _iconScale = XingShuConfigKeys.ActionAssistIconScaleDefault;
 
         // Hand-card hover preview state
+        private GComponent _hoverLayer;
         private GComponent _hoverRoot;
         private string _lastHoverSig = string.Empty;
         private double _nextHoverTick;
@@ -61,6 +62,7 @@ namespace XingShuRuntime.Utilities
         private long _handledChallengeSn;
 
         // Clickable/tappable status pill for Auto-Skip toggles
+        private GComponent _skipStatusLayer;
         private GComponent _skipStatusPill;
         private string _lastSkipPillSig = string.Empty;
 
@@ -245,8 +247,15 @@ namespace XingShuRuntime.Utilities
                 }
             }
 
-            if (_hoverRoot != null && !_hoverRoot.isDisposed && sig == _lastHoverSig)
+            if (_hoverLayer != null && !_hoverLayer.isDisposed && _hoverLayer.parent == GRoot.inst
+                && _hoverRoot != null && !_hoverRoot.isDisposed && sig == _lastHoverSig)
             {
+                _hoverLayer.SetXY(0f, 0f);
+                if (_hoverLayer.width != GRoot.inst.width || _hoverLayer.height != GRoot.inst.height)
+                {
+                    _hoverLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+                }
+                _hoverLayer.visible = true;
                 _hoverRoot.visible = true;
                 return;
             }
@@ -332,12 +341,21 @@ namespace XingShuRuntime.Utilities
             float totalW = pad * 2f + cols * colW + Mathf.Max(0, cols - 1) * colGap;
             float totalH = pad * 2f + headerH + diceBadgeH + 8f * sc + maxRows * (iconSz + iconGap);
 
+            var layer = new GComponent
+            {
+                name = "__xs_action_hand_hover_layer__",
+                opaque = false,
+                touchable = false,
+                sortingOrder = 480,
+            };
+            layer.SetSize(GRoot.inst.width, GRoot.inst.height);
+            GRoot.inst.AddChild(layer);
+
             var root = new GComponent
             {
                 name = "__xs_action_hand_hover__",
                 opaque = false,
                 touchable = false,
-                sortingOrder = 480,
             };
             root.SetSize(totalW, totalH);
 
@@ -460,7 +478,8 @@ namespace XingShuRuntime.Utilities
             float x = Mathf.Clamp((GRoot.inst.width - totalW) * 0.5f, 12f, Mathf.Max(12f, GRoot.inst.width - totalW - 12f));
             float y = Mathf.Clamp(GRoot.inst.height * 0.24f, 76f, Mathf.Max(76f, GRoot.inst.height - totalH - 290f));
             root.SetXY(x, y);
-            GRoot.inst.AddChild(root);
+            layer.AddChild(root);
+            _hoverLayer = layer;
             _hoverRoot = root;
         }
 
@@ -478,6 +497,11 @@ namespace XingShuRuntime.Utilities
             {
                 try { if (!_hoverRoot.isDisposed) _hoverRoot.Dispose(); } catch { }
                 _hoverRoot = null;
+            }
+            if (_hoverLayer != null)
+            {
+                try { if (!_hoverLayer.isDisposed) _hoverLayer.Dispose(); } catch { }
+                _hoverLayer = null;
             }
             _lastHoverSig = string.Empty;
         }
@@ -617,14 +641,21 @@ namespace XingShuRuntime.Utilities
             string shopKey = XingShuHotkeys.Display(XingShuShortcut.ActionAssistSkipShop);
             string monKey = XingShuHotkeys.Display(XingShuShortcut.ActionAssistSkipMonster);
             string sig = $"{_autoSkipShop}|{_autoSkipMonster}|{shopKey}|{monKey}";
-            if (_skipStatusPill == null || _skipStatusPill.isDisposed || sig != _lastSkipPillSig)
+            if (_skipStatusLayer == null || _skipStatusLayer.isDisposed || _skipStatusLayer.parent != GRoot.inst
+                || _skipStatusPill == null || _skipStatusPill.isDisposed || sig != _lastSkipPillSig)
             {
                 _lastSkipPillSig = sig;
                 RebuildSkipStatusPill(shopKey, monKey, onShopToggle, onMonsterToggle);
             }
 
-            if (_skipStatusPill != null && !_skipStatusPill.isDisposed)
+            if (_skipStatusLayer != null && !_skipStatusLayer.isDisposed && _skipStatusPill != null && !_skipStatusPill.isDisposed)
             {
+                _skipStatusLayer.SetXY(0f, 0f);
+                if (_skipStatusLayer.width != GRoot.inst.width || _skipStatusLayer.height != GRoot.inst.height)
+                {
+                    _skipStatusLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+                }
+                _skipStatusLayer.visible = true;
                 PositionSkipStatusPill(gm);
                 _skipStatusPill.visible = true;
             }
@@ -640,12 +671,21 @@ namespace XingShuRuntime.Utilities
             float gap = 6f;
             float pad = 6f;
 
+            var layer = new GComponent
+            {
+                name = "__xs_action_skip_pill_layer__",
+                opaque = false,
+                touchable = true,
+                sortingOrder = 520,
+            };
+            layer.SetSize(GRoot.inst.width, GRoot.inst.height);
+            GRoot.inst.AddChild(layer);
+
             var root = new GComponent
             {
                 name = "__xs_action_skip_pill__",
                 opaque = true,
                 touchable = true,
-                sortingOrder = 520,
             };
 
             float curX = pad;
@@ -683,8 +723,9 @@ namespace XingShuRuntime.Utilities
                 faceRgb: ComicChrome.Face, corner: 9f, rim: 2.4f, dieCut: true, halftone: true);
             for (int i = 0; i < chips.Count; i++) root.AddChild(chips[i]);
 
-            GRoot.inst.AddChild(root);
+            layer.AddChild(root);
             XingShuOverlayInput.Protect(root);
+            _skipStatusLayer = layer;
             _skipStatusPill = root;
         }
 
@@ -745,6 +786,11 @@ namespace XingShuRuntime.Utilities
             {
                 try { if (!_skipStatusPill.isDisposed) _skipStatusPill.Dispose(); } catch { }
                 _skipStatusPill = null;
+            }
+            if (_skipStatusLayer != null)
+            {
+                try { if (!_skipStatusLayer.isDisposed) _skipStatusLayer.Dispose(); } catch { }
+                _skipStatusLayer = null;
             }
             _lastSkipPillSig = string.Empty;
         }

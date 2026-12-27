@@ -121,6 +121,7 @@ namespace XingShuRuntime.Social
         // Tracked injected FairyGUI overlays for clean disposal
         private readonly List<GComponent> _injectedWidgets = new List<GComponent>();
         private GComponent _roomSearchWatchBtn;
+        private GComponent _battleWatchBarLayer;
         private GComponent _battleWatchBar;
         private GTextField _battleWatchLabel;
 
@@ -2065,7 +2066,8 @@ namespace XingShuRuntime.Social
             }
 
             if (GRoot.inst == null) return;
-            if (_battleWatchBar == null || _battleWatchBar.isDisposed)
+            if (_battleWatchBarLayer == null || _battleWatchBarLayer.isDisposed || _battleWatchBarLayer.parent != GRoot.inst
+                || _battleWatchBar == null || _battleWatchBar.isDisposed)
             {
                 BuildBattleWatchBar();
             }
@@ -2074,6 +2076,13 @@ namespace XingShuRuntime.Social
             {
                 _battleWatchLabel.text = "观战中";
             }
+
+            _battleWatchBarLayer.SetXY(0f, 0f);
+            if (_battleWatchBarLayer.width != GRoot.inst.width || _battleWatchBarLayer.height != GRoot.inst.height)
+            {
+                _battleWatchBarLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+            }
+            _battleWatchBarLayer.visible = true;
 
             float w = _battleWatchBar.width;
             float x = Mathf.Clamp((GRoot.inst.width - w) * 0.5f, 12f, Mathf.Max(12f, GRoot.inst.width - w - 12f));
@@ -2092,12 +2101,21 @@ namespace XingShuRuntime.Social
             float labelW = mobile ? 76f : 64f;
             float totalW = labelW + copyW + exitW + 24f;
 
+            var layer = new GComponent
+            {
+                name = "__xs_battle_watch_bar_layer__",
+                opaque = false,
+                touchable = true,
+                sortingOrder = 1100,
+            };
+            layer.SetSize(GRoot.inst.width, GRoot.inst.height);
+            GRoot.inst.AddChild(layer);
+
             var bar = new GComponent
             {
                 name = "__xs_battle_watch_bar__",
                 opaque = true,
                 touchable = true,
-                sortingOrder = 1100,
             };
             bar.SetSize(totalW, h);
 
@@ -2125,8 +2143,9 @@ namespace XingShuRuntime.Social
             exitBtn.SetXY(labelW + copyW + 14f, 5f);
             bar.AddChild(exitBtn);
 
-            GRoot.inst.AddChild(bar);
+            layer.AddChild(bar);
             XingShuOverlayInput.Protect(bar);
+            _battleWatchBarLayer = layer;
             _battleWatchBar = bar;
             _battleWatchLabel = lbl;
         }
@@ -2170,6 +2189,15 @@ namespace XingShuRuntime.Social
                 catch { }
                 _battleWatchBar = null;
                 _battleWatchLabel = null;
+            }
+            if (_battleWatchBarLayer != null)
+            {
+                try
+                {
+                    if (!_battleWatchBarLayer.isDisposed) _battleWatchBarLayer.Dispose();
+                }
+                catch { }
+                _battleWatchBarLayer = null;
             }
         }
 

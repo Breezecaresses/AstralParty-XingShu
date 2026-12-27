@@ -93,6 +93,7 @@ namespace XingShuRuntime.Targeting
         private string _lastTargetSig = "";
         private string _summary = "等待进入 PVE 对局";
 
+        private GComponent _badgeLayer;
         private readonly List<BadgeVisual> _pool = new List<BadgeVisual>(12);
         private int _activeVisualCount;
         private readonly List<LandingThreatResult> _latestResults = new List<LandingThreatResult>(12);
@@ -100,6 +101,7 @@ namespace XingShuRuntime.Targeting
         private readonly MonsterAttackWindow _attack = new MonsterAttackWindow();
 
         // Reusable hover detail card
+        private GComponent _detailLayer;
         private GComponent _detailRoot;
         private PanelCanvas _detailPlate;
         private GTextField _detailText;
@@ -914,9 +916,41 @@ namespace XingShuRuntime.Targeting
             return null;
         }
 
+        private void EnsureBadgeLayer()
+        {
+            if (GRoot.inst == null) return;
+            if (_badgeLayer != null && !_badgeLayer.isDisposed && _badgeLayer.parent == GRoot.inst)
+            {
+                _badgeLayer.SetXY(0f, 0f);
+                if (_badgeLayer.width != GRoot.inst.width || _badgeLayer.height != GRoot.inst.height)
+                {
+                    _badgeLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+                }
+                return;
+            }
+            for (int i = 0; i < _pool.Count; i++)
+            {
+                var v = _pool[i];
+                if (v.Root != null && !v.Root.isDisposed) v.Root.Dispose();
+            }
+            _pool.Clear();
+            if (_badgeLayer != null && !_badgeLayer.isDisposed) _badgeLayer.Dispose();
+            _badgeLayer = new GComponent
+            {
+                name = "XINGSHU_LandingThreatLayer",
+                touchable = false,
+                opaque = false,
+                sortingOrder = 160,
+            };
+            _badgeLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+            GRoot.inst.AddChild(_badgeLayer);
+        }
+
         private void EnsurePoolSize(int needed)
         {
             if (GRoot.inst == null) return;
+            EnsureBadgeLayer();
+            if (_badgeLayer == null || _badgeLayer.isDisposed) return;
             while (_pool.Count < needed)
             {
                 var root = new GComponent
@@ -924,7 +958,6 @@ namespace XingShuRuntime.Targeting
                     name = "XINGSHU_LandingThreat_Badge",
                     touchable = false,
                     opaque = false,
-                    sortingOrder = 160,
                 };
                 root.SetPivot(0.5f, 0.5f, true);
                 var plate = new PanelCanvas(root);
@@ -937,7 +970,7 @@ namespace XingShuRuntime.Targeting
                 };
                 label.SetPivot(0.5f, 0.5f, true);
                 root.AddChild(label);
-                GRoot.inst.AddChild(root);
+                _badgeLayer.AddChild(root);
 
                 _pool.Add(new BadgeVisual
                 {
@@ -1060,6 +1093,16 @@ namespace XingShuRuntime.Targeting
             {
                 HideAllVisuals();
                 return;
+            }
+
+            if (_badgeLayer != null && !_badgeLayer.isDisposed)
+            {
+                _badgeLayer.SetXY(0f, 0f);
+                if (_badgeLayer.width != GRoot.inst.width || _badgeLayer.height != GRoot.inst.height)
+                {
+                    _badgeLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+                }
+                _badgeLayer.visible = true;
             }
 
             Camera cam = BattleSceneController.inst != null && BattleSceneController.inst.mainCamera != null
@@ -1203,14 +1246,26 @@ namespace XingShuRuntime.Targeting
         private void ShowDetailCard(LandingThreatResult result, string tileName, Vector2 anchorCenter, float badgeHeight)
         {
             if (GRoot.inst == null) return;
-            if (_detailRoot == null || _detailRoot.isDisposed)
+            if (_detailLayer == null || _detailLayer.isDisposed || _detailLayer.parent != GRoot.inst
+                || _detailRoot == null || _detailRoot.isDisposed || _detailRoot.parent != _detailLayer)
             {
+                if (_detailRoot != null && !_detailRoot.isDisposed) _detailRoot.Dispose();
+                if (_detailLayer != null && !_detailLayer.isDisposed) _detailLayer.Dispose();
+                _detailLayer = new GComponent
+                {
+                    name = "XINGSHU_LandingThreatDetailLayer",
+                    touchable = false,
+                    opaque = false,
+                    sortingOrder = 175,
+                };
+                _detailLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+                GRoot.inst.AddChild(_detailLayer);
+
                 _detailRoot = new GComponent
                 {
                     name = "XINGSHU_LandingThreat_DetailCard",
                     touchable = false,
                     opaque = false,
-                    sortingOrder = 175,
                 };
                 _detailPlate = new PanelCanvas(_detailRoot);
                 _detailText = new GTextField
@@ -1221,9 +1276,15 @@ namespace XingShuRuntime.Targeting
                     autoSize = AutoSizeType.Both,
                 };
                 _detailRoot.AddChild(_detailText);
-                GRoot.inst.AddChild(_detailRoot);
+                _detailLayer.AddChild(_detailRoot);
                 _lastDetailText = "";
             }
+            _detailLayer.SetXY(0f, 0f);
+            if (_detailLayer.width != GRoot.inst.width || _detailLayer.height != GRoot.inst.height)
+            {
+                _detailLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+            }
+            _detailLayer.visible = true;
 
             string text = LandingThreatMath.FormatHoverDetailText(result, tileName);
             if (_lastDetailText != text)
@@ -1404,6 +1465,7 @@ namespace XingShuRuntime.Targeting
 
         private void HideDetailCard()
         {
+            if (_detailLayer != null && !_detailLayer.isDisposed) _detailLayer.visible = false;
             if (_detailRoot != null && !_detailRoot.isDisposed) _detailRoot.visible = false;
         }
 
@@ -1422,8 +1484,12 @@ namespace XingShuRuntime.Targeting
             }
             _pool.Clear();
             _activeVisualCount = 0;
+            if (_badgeLayer != null && !_badgeLayer.isDisposed) _badgeLayer.Dispose();
+            _badgeLayer = null;
             if (_detailRoot != null && !_detailRoot.isDisposed) _detailRoot.Dispose();
             _detailRoot = null;
+            if (_detailLayer != null && !_detailLayer.isDisposed) _detailLayer.Dispose();
+            _detailLayer = null;
             _detailPlate = null;
             _detailText = null;
             _lastDetailText = "";

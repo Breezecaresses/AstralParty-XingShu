@@ -56,10 +56,13 @@ namespace XingShuRuntime.Utilities
 
         // FairyGUI HUD elements
         private GComponent _barRoot;
+        private GComponent _dropdownLayer;
         private GComponent _dropdownRoot;
         private int _openDropdownLandType = int.MinValue;
         private float _barWidth;
         private float _barHeight;
+        private float _lastRootW;
+        private float _lastRootH;
 
         internal void Configure(bool navEnabled, bool autoGo, bool cameraPreview, float offsetY, float scale)
         {
@@ -894,12 +897,21 @@ namespace XingShuRuntime.Utilities
             float dropW = maxW + pad * 2f;
             float dropH = pad * 2f + grp.Options.Count * rowH + Mathf.Max(0, grp.Options.Count - 1) * gap;
 
+            var dropLayer = new GComponent
+            {
+                name = "__xs_action_nav_dropdown_layer__",
+                opaque = false,
+                touchable = true,
+                sortingOrder = 515,
+            };
+            dropLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+            GRoot.inst.AddChild(dropLayer);
+
             var drop = new GComponent
             {
                 name = "__xs_action_nav_dropdown__",
                 opaque = true,
                 touchable = true,
-                sortingOrder = 515,
             };
 
             ComicChrome.AddPlate(drop, 0f, 0f, dropW, dropH,
@@ -926,7 +938,7 @@ namespace XingShuRuntime.Utilities
             }
 
             LockSize(drop, dropW, dropH);
-            GRoot.inst.AddChild(drop);
+            dropLayer.AddChild(drop);
             XingShuOverlayInput.Protect(drop);
 
             Vector2 globalPos = anchorBtn.LocalToGlobal(Vector2.zero);
@@ -934,6 +946,7 @@ namespace XingShuRuntime.Utilities
             float x = Mathf.Clamp(rootPos.x, 12f, Mathf.Max(12f, GRoot.inst.width - dropW - 12f));
             float y = Mathf.Clamp(rootPos.y + anchorBtn.height + S(6f), 12f, Mathf.Max(12f, GRoot.inst.height - dropH - 12f));
             drop.SetXY(x, y);
+            _dropdownLayer = dropLayer;
             _dropdownRoot = drop;
         }
 
@@ -945,11 +958,18 @@ namespace XingShuRuntime.Utilities
                 try { if (!_dropdownRoot.isDisposed) _dropdownRoot.Dispose(); } catch { }
                 _dropdownRoot = null;
             }
+            if (_dropdownLayer != null)
+            {
+                try { if (!_dropdownLayer.isDisposed) _dropdownLayer.Dispose(); } catch { }
+                _dropdownLayer = null;
+            }
         }
 
         private void PlaceBar()
         {
             if (_barRoot == null || _barRoot.isDisposed || GRoot.inst == null) return;
+            _lastRootW = GRoot.inst.width;
+            _lastRootH = GRoot.inst.height;
             float anchorY = ComputeTopAnchorY() + _offsetY;
             float x = Mathf.Clamp((GRoot.inst.width - _barWidth) * 0.5f, 12f, Mathf.Max(12f, GRoot.inst.width - _barWidth - 12f));
             float y = Mathf.Clamp(anchorY, 16f, Mathf.Max(16f, GRoot.inst.height - _barHeight - 24f));
@@ -958,8 +978,18 @@ namespace XingShuRuntime.Utilities
 
         private void GuardHudPosition()
         {
+            if (GRoot.inst != null && _dropdownLayer != null && !_dropdownLayer.isDisposed)
+            {
+                _dropdownLayer.SetXY(0f, 0f);
+                if (_dropdownLayer.width != GRoot.inst.width || _dropdownLayer.height != GRoot.inst.height)
+                {
+                    _dropdownLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+                }
+            }
             if (_barRoot == null || _barRoot.isDisposed || !_barRoot.visible) return;
-            if (Mathf.Abs(_barRoot.width - _barWidth) > 1.5f || Mathf.Abs(_barRoot.height - _barHeight) > 1.5f)
+            bool rootChanged = GRoot.inst != null
+                && (Mathf.Abs(GRoot.inst.width - _lastRootW) > 1f || Mathf.Abs(GRoot.inst.height - _lastRootH) > 1f);
+            if (rootChanged || Mathf.Abs(_barRoot.width - _barWidth) > 1.5f || Mathf.Abs(_barRoot.height - _barHeight) > 1.5f)
             {
                 LockSize(_barRoot, _barWidth, _barHeight);
                 PlaceBar();

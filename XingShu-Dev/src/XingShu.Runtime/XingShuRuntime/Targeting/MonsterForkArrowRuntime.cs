@@ -63,6 +63,7 @@ namespace XingShuRuntime.Targeting
         private static bool _prefsLoaded;
 
         private readonly List<ArrowVisual> _visuals = new List<ArrowVisual>();
+        private GComponent _layer;
         private ulong _lastGraphFingerprint;
         private int _lastNodeCount = -1;
         private bool _visualStyleDirty = true;
@@ -260,7 +261,8 @@ namespace XingShuRuntime.Targeting
             }
 
             ulong fp = MonsterBranchProfiles.Fingerprint(graph);
-            bool topologyChanged = fp != _lastGraphFingerprint || graph.Count != _lastNodeCount || _visuals.Count == 0;
+            bool layerMissing = _layer == null || _layer.isDisposed || _layer.parent != GRoot.inst;
+            bool topologyChanged = fp != _lastGraphFingerprint || graph.Count != _lastNodeCount || _visuals.Count == 0 || layerMissing;
 
             if (topologyChanged)
             {
@@ -295,6 +297,19 @@ namespace XingShuRuntime.Targeting
             ClearAllVisuals();
             if (GRoot.inst == null || specs == null || specs.Count == 0) return;
 
+            // Wrap all arrow/badge shapes inside one fullscreen transparent layer so native
+            // UI.SettingWindow.ChangeScreen()'s GRoot.inst.children MakeFullScreen() sweep
+            // only resizes this container instead of stretching 16x16 ellipses to 1920x1080.
+            _layer = new GComponent
+            {
+                name = "XINGSHU_ForkArrowsLayer",
+                touchable = false,
+                opaque = false,
+                sortingOrder = -20,
+            };
+            _layer.SetSize(GRoot.inst.width, GRoot.inst.height);
+            GRoot.inst.AddChildAt(_layer, 0);
+
             for (int i = 0; i < specs.Count; i++)
             {
                 var spec = specs[i];
@@ -302,7 +317,7 @@ namespace XingShuRuntime.Targeting
                 {
                     name = "XINGSHU_ForkArrow_" + spec.ForkNodeId + "_" + spec.ExitNodeId,
                     touchable = false,
-                    sortingOrder = -20,
+                    sortingOrder = 0,
                 };
                 arrow.SetPivot(0f, 0.5f, true);
 
@@ -310,7 +325,7 @@ namespace XingShuRuntime.Targeting
                 {
                     name = "XINGSHU_ForkArrowBadgeBg_" + spec.ForkNodeId + "_" + spec.ExitNodeId,
                     touchable = false,
-                    sortingOrder = -19,
+                    sortingOrder = 1,
                 };
                 badgeBg.SetPivot(0.5f, 0.5f, true);
 
@@ -320,15 +335,14 @@ namespace XingShuRuntime.Targeting
                     touchable = false,
                     singleLine = true,
                     autoSize = AutoSizeType.Both,
-                    sortingOrder = -18,
+                    sortingOrder = 2,
                     stroke = 1.2f,
                     strokeColor = new Color(0.04f, 0.05f, 0.08f, 0.96f),
                 };
 
-                // Add at bottom of GRoot (index 0) so board arrows NEVER sit above HUD cards/tooltips/dialogs
-                GRoot.inst.AddChildAt(arrow, 0);
-                GRoot.inst.AddChildAt(badgeBg, Math.Min(1, GRoot.inst.numChildren));
-                GRoot.inst.AddChildAt(badgeTxt, Math.Min(2, GRoot.inst.numChildren));
+                _layer.AddChild(arrow);
+                _layer.AddChild(badgeBg);
+                _layer.AddChild(badgeTxt);
 
                 var vis = new ArrowVisual
                 {
@@ -437,7 +451,13 @@ namespace XingShuRuntime.Targeting
 
         private void UpdateArrowScreenTransforms()
         {
-            if (_visuals.Count == 0 || GRoot.inst == null) return;
+            if (_visuals.Count == 0 || GRoot.inst == null || _layer == null || _layer.isDisposed) return;
+            _layer.SetXY(0f, 0f);
+            if (_layer.width != GRoot.inst.width || _layer.height != GRoot.inst.height)
+            {
+                _layer.SetSize(GRoot.inst.width, GRoot.inst.height);
+            }
+            _layer.visible = true;
 
             Camera cam = BattleSceneController.inst != null && BattleSceneController.inst.mainCamera != null
                 ? BattleSceneController.inst.mainCamera
@@ -513,6 +533,7 @@ namespace XingShuRuntime.Targeting
 
         private void HideAllArrows()
         {
+            if (_layer != null && !_layer.isDisposed) _layer.visible = false;
             for (int i = 0; i < _visuals.Count; i++)
             {
                 SetVisualVisible(_visuals[i], false);
@@ -529,6 +550,8 @@ namespace XingShuRuntime.Targeting
                 if (v.BadgeTxt != null && !v.BadgeTxt.isDisposed) v.BadgeTxt.Dispose();
             }
             _visuals.Clear();
+            if (_layer != null && !_layer.isDisposed) _layer.Dispose();
+            _layer = null;
         }
 
         private void ClearSession(string status)
