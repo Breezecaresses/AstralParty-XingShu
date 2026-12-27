@@ -23,7 +23,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'player-star-buffs': { name: '角色Buff|显示', brief: '在角色头像旁显示增益和减益状态' },
   // 战斗推演
   'action-assist': { brief: '预览落点和路线，确认后自动前往' },
-  'landing-threat-count': { name: '落点受击|预警', brief: '标出每个落点会被几只怪物打到' },
+  'landing-threat-count': { name: '落点受击|预警', brief: '写出停在每个落点会被怪物打到的可能性' },
   'defense-hint': { name: '防御闪避|提示助手', brief: '计算防御和闪避的存活率，给出建议' },
   'combat-card-points': { name: '战斗牌|点数提示', brief: '战斗中显示双方出牌的点数' },
   'combat-detail-hud': { name: '更详细的|进战数据', brief: '被挑战和进战时显示双方关键Buff、充能气垫、护盾与反击' },

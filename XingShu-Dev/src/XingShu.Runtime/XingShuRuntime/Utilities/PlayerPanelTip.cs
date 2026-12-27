@@ -23,6 +23,11 @@ internal static class PanelTip
     private static GComponent _box;
     private static PanelCanvas _plate;
     private static GRichTextField _text;
+    // For somebody who lays out more than a text.
+    private static GComponent _inside;
+    private static Func<GComponent, Vector2> _fill, _filledBy;
+    // It belongs to a window that lies over the match.
+    private static bool _window;
     // What the pointer is on: a part of the interface, or a spot of the screen that somebody
     // answers for.
     private static GObject _part;
@@ -107,6 +112,8 @@ internal static class PanelTip
         _spot = null;
         _beside = false;
         _say = null;
+        _fill = null;
+        _window = false;
     }
 
     // A picture that takes no pointer itself, because the board under it needs every click,
@@ -124,12 +131,16 @@ internal static class PanelTip
         _part == null && (_spot == null || _spot == spot || _seenInFrame != Time.frameCount);
 
     // And says so in every frame in which it is there. spot: tells one from the other.
-    internal static void Rest(object spot, PanelBox box, Func<string> say)
+    // fill: puts something else than a text into the part it gets, and returns how large that is.
+    // What it says only tells when that has to be done again.
+    internal static void Rest(object spot, PanelBox box, Func<string> say, Func<GComponent, Vector2> fill = null, bool window = false)
     {
         // Something that does take the pointer comes first.
         if (_part != null) return;
         if (_spot != spot) Begin(say);
         _spot = spot;
+        _fill = fill;
+        _window = window;
         _where = box;
         _seenInFrame = Time.frameCount;
     }
@@ -152,7 +163,7 @@ internal static class PanelTip
         if (_part == null && _spot == null) return;
         // Whoever answers for a spot may come after this one in a frame.
         bool there = _part != null ? PanelParts.OnScreen(_part) && _part.touchable : Time.frameCount - _seenInFrame <= 1;
-        if (!there || !PlayerPanelRows.Clickable)
+        if (!there || !PlayerPanelRows.Clickable && !_window)
         {
             End();
             return;
@@ -187,11 +198,24 @@ internal static class PanelTip
     private static void Write(string text)
     {
         if (_box == null || _box.isDisposed || _box.parent != GRoot.inst) Build();
-        _text.SetSize(MostWidth - 2f * PadX, 10f);
-        _text.text = text;
         float pixel = PlayerPanelRows.Pixel;
-        _w = PanelGrid.Snap(_text.textWidth + 2f * PadX, pixel);
-        _h = PanelGrid.Snap(_text.textHeight + 2f * PadY, pixel);
+        PanelParts.Show(_text, _fill == null);
+        PanelParts.Show(_inside, _fill != null);
+        if (_fill != null)
+        {
+            if (_filledBy != _fill) _inside.RemoveChildren(0, -1, true);
+            _filledBy = _fill;
+            Vector2 size = _fill(_inside);
+            _w = PanelGrid.Snap(size.x, pixel);
+            _h = PanelGrid.Snap(size.y, pixel);
+        }
+        else
+        {
+            _text.SetSize(MostWidth - 2f * PadX, 10f);
+            _text.text = text;
+            _w = PanelGrid.Snap(_text.textWidth + 2f * PadX, pixel);
+            _h = PanelGrid.Snap(_text.textHeight + 2f * PadY, pixel);
+        }
         var face = new PanelBox(0f, 0f, _w, _h);
         _plate.Mesh.Clear(pixel);
         _plate.Mesh.RoundRect(face.Grow(Rim), Corner + Rim, PanelInk.Ink);
@@ -216,6 +240,8 @@ internal static class PanelTip
         _text.textFormat = format;
         _box.AddChild(_text);
         _text.SetXY(PadX, PadY);
+        _inside = PanelParts.Group(_box);
+        _filledBy = null;
     }
 
     // Below the picture, or above it at the bottom of the screen.

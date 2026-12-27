@@ -223,11 +223,20 @@ internal static class CenterPictures
 
     private static void LandingThreat(CenterSketch s)
     {
-        float[][] at = { D1, U1, D3 };
-        string[] count = { "1", "2", "0" };
-        int[] colors = { 0xFF8A1F, Pink, 0x5BD67C };
-        for (int i = 0; i < 3; i++) s.Coin(at[i][0] + 26f, at[i][1] - 16f, 14f, colors[i]);
-        for (int i = 0; i < 3; i++) s.Words(count[i], at[i][0] + 26f, at[i][1] - 9.5f, 18f, White, Middle, true);
+        Slip(s, U1, "20%", 1001, false);
+        Slip(s, D1, "70%", 1071, true);
+        Slip(s, D3, "怪物打不到", 0, false);
+    }
+
+    // The slip of paper in front of a tile. monster: whose head is on it, 0 for nobody.
+    private static void Slip(CenterSketch s, float[] tile, string text, int monster, bool red)
+    {
+        float half = monster != 0 ? 40f : 45f, tall = monster != 0 ? 13f : 11f, x = tile[0], y = tile[1] + 30f;
+        float[] paper = { x - half + 4f, y - tall, x + half + 4f, y - tall, x + half - 4f, y + tall, x - half - 4f, y + tall };
+        s.Shape(paper, 3f, Ink);
+        s.Shape(paper, 0f, red ? 0xF0323C : White);
+        if (monster != 0) s.Head(monster, x - half - 1f, y - 20f, 32f);
+        s.Words(text, monster != 0 ? x + 15f : x, y + (monster != 0 ? 7f : 5.5f), monster != 0 ? 20f : 15f, red ? White : Ink);
     }
 
     private static void ForkArrows(CenterSketch s)

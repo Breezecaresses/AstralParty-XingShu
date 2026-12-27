@@ -8,8 +8,8 @@ using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.Engine;
 
-// One shared button, also available with only hero heads, only the spawn forecast or only the
-// arrows at the forks. It is the first one below those of the game at the right edge of the screen.
+// One shared button, also available with only hero heads, only the spawn forecast, only the
+// arrows at the forks or only the notes at the landing tiles. It is the first one below those of the game at the right edge of the screen.
 internal sealed class MonsterHudToggle
 {
     // In a place of SideColumnPlace.Cell.
@@ -29,7 +29,7 @@ internal sealed class MonsterHudToggle
 
     private static bool HasHints => MonsterHeadBadgeHost.HasPluginHints || PlayerCombatStatusHud.HasBoardHints ||
         MonsterTargetRuntime.HasBoardHints || MonsterCooldownRuntime.HasBoardHints ||
-        EventMonsterSpawnRuntime.HasBoardHints || MonsterForkArrowRuntime.HasBoardHints ||
+        EventMonsterSpawnRuntime.HasBoardHints || MonsterForkArrowRuntime.HasBoardHints || LandingThreatRuntime.HasBoardHints ||
         (MonsterKillProbability.Instance != null &&
         MonsterKillProbability.Instance.isActiveAndEnabled && MonsterKillProbability.IsEnabled);
 
@@ -170,5 +170,5 @@ internal sealed class MonsterHudToggle
 
     private string Say() => _session.Collapsed
         ? "棋盘上的提示已收起，点击恢复显示。"
-        : "点击收起棋盘上的角色状态、怪物提示、刷怪预警和分叉箭头，仅对当前对局有效。";
+        : "点击收起棋盘上的角色状态、怪物提示、刷怪预警、落点预警和分叉箭头，仅对当前对局有效。";
 }

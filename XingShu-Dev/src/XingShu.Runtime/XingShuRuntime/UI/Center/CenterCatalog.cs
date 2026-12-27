@@ -140,14 +140,12 @@ internal static class CenterCatalog
         },
         new CenterFeature
         {
-            Group = "walk", Id = "landing-threat-count", Tab = 35, Title = "落点|预警", Old = "落点受击预警 胶囊 危险",
-            What = "选落脚的格子时，写出站上去大约会被几只怪物打到。只在有怪物的对局里有。",
-            First = new[] { S("team", "队友走的时候也显示"), S("near", "写出最近的怪物离几格", "只算能打到你的怪物"), R("size", "标签大小", 60, 180, 5) },
-            More = new[]
+            Group = "walk", Id = "landing-threat-count", Tab = 35, Title = "落点|预警", Old = "落点受击预警 胶囊 纸条 危险 可能性 概率",
+            What = "你选方向时，在每个落点旁边写出停在那里被怪物打到的可能性。用怪物突击门选怪物时，写在每只怪物下面。红纸表示五成以上。只在有怪物的对局里有。",
+            First = new[]
             {
-                S("which", "指着落点时列出是哪几只"), S("dice", "用遥控骰子选点时也显示"), S("speed", "算上怪物的加速和减速"),
-                R("reach", "怪物最多按几格算", 6, 12, 1, " 格", false, "调小会漏报，调大会多报"),
-                R("height", "标签上下位置", -60, 60, 1, "", true, "数字越大越靠下"),
+                S("which", "指着落点时列出是哪几只"), S("team", "队友选方向时也显示"), S("dice", "用遥控骰子选点时也显示"),
+                R("size", "纸条大小", 60, 180, 5),
             },
         },
         new CenterFeature

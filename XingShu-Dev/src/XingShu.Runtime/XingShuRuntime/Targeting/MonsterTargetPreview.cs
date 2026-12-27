@@ -81,6 +81,19 @@ namespace XingShuRuntime.Targeting
         public readonly List<MonsterTargetPrediction> Candidates = new List<MonsterTargetPrediction>();
         public readonly List<ForkDecisionSummary> ForkDecisions = new List<ForkDecisionSummary>();
 
+        // Every way on which it meets somebody, with how likely it is to take that way. Candidates only
+        // keep the shortest one for each player.
+        internal struct Arrival
+        {
+            internal long PlayerId;
+            internal int NodeId, Distance;
+            internal double Share;
+        }
+
+        internal readonly List<Arrival> Arrivals = new List<Arrival>();
+        // It came to a fork where nothing tells which way it takes, not even that it is up to chance.
+        internal bool UnreadFork;
+
         // Route alternatives do not necessarily mean different attack targets.
         // If every legal first step reaches the same tile, all occupants are one
         // confirmed target group even though the exact route remains uncertain.
@@ -93,6 +106,7 @@ namespace XingShuRuntime.Targeting
             public int CurrNode;
             public int Dist;
             public int RandomSplits;
+            public double Share;
             public bool UsedSlotTie;
             public bool UsedRandomTie;
             public bool UsedDefaultPriority;
@@ -100,7 +114,8 @@ namespace XingShuRuntime.Targeting
             public List<int> Path;
         }
 
-        public static MonsterTargetPreview Calculate(TargetPredictionInput input, IReadOnlyList<int> firstSteps, int totalBudget = MaximumDiceBudget)
+        public static MonsterTargetPreview Calculate(TargetPredictionInput input, IReadOnlyList<int> firstSteps, int totalBudget = MaximumDiceBudget,
+            int mostRandomSplits = MaxRandomForkSplits, bool goesOn = false)
         {
             var preview = new MonsterTargetPreview();
             if (totalBudget <= 0) return preview;
@@ -225,6 +240,7 @@ namespace XingShuRuntime.Targeting
                     CurrNode = step,
                     Dist = 1,
                     RandomSplits = 0,
+                    Share = 1.0 / validSteps.Count,
                     UsedDefaultPriority = preview.ForkDecisions.Count > 0,
                     Path = new List<int> { input.CurrentNode, step }
                 });
@@ -283,6 +299,13 @@ namespace XingShuRuntime.Targeting
                             Reason = reason,
                             Confidence = conf
                         };
+                        preview.Arrivals.Add(new Arrival
+                        {
+                            PlayerId = occ.PlayerId,
+                            NodeId = occ.NodeId,
+                            Distance = branch.Dist,
+                            Share = branch.Share
+                        });
                         MonsterTargetPrediction existing;
                         bool known = targets.TryGetValue(occ.PlayerId, out existing);
                         if (known && pred.Distance != existing.Distance) preview.DifferentDistances = true;
@@ -291,7 +314,8 @@ namespace XingShuRuntime.Targeting
                             targets[occ.PlayerId] = pred;
                         }
                     }
-                    continue;
+                    // goesOn: it hurts whoever it passes, and still walks all of its steps.
+                    if (!goesOn) continue;
                 }
 
                 // 2. Dice budget exhausted without hitting a target
@@ -351,6 +375,7 @@ namespace XingShuRuntime.Targeting
                         CurrNode = nxt,
                         Dist = branch.Dist + 1,
                         RandomSplits = branch.RandomSplits,
+                        Share = branch.Share,
                         UsedSlotTie = branch.UsedSlotTie,
                         UsedRandomTie = branch.UsedRandomTie,
                         UsedDefaultPriority = branch.UsedDefaultPriority,
@@ -423,10 +448,11 @@ namespace XingShuRuntime.Targeting
                 }
 
                 if (forkDecision.IsSameTargetRandomTie) preview.HasSameTargetMultiExitTie = true;
+                if (forkDecision.IsUnresolvedTie) preview.UnreadFork = true;
                 if (forkDecision.IsAllBehindRandom) preview.HasRandomNoFrontFork = true;
 
                 bool multiSplit = forkDecision.ChosenExits.Count > 1;
-                if (multiSplit && branch.RandomSplits >= MaxRandomForkSplits)
+                if (multiSplit && branch.RandomSplits >= mostRandomSplits)
                 {
                     // Unexplored branches must never become a certain threat.
                     preview.SomeRoutesHaveNoTarget = true;
@@ -439,6 +465,7 @@ namespace XingShuRuntime.Targeting
                         CurrNode = primary,
                         Dist = branch.Dist + 1,
                         RandomSplits = branch.RandomSplits,
+                        Share = branch.Share / forkDecision.ChosenExits.Count,
                         UsedSlotTie = branch.UsedSlotTie || forkDecision.IsSlotTieBreak,
                         UsedRandomTie = true,
                         UsedDefaultPriority = branch.UsedDefaultPriority,
@@ -458,6 +485,7 @@ namespace XingShuRuntime.Targeting
                         CurrNode = nxt,
                         Dist = branch.Dist + 1,
                         RandomSplits = branch.RandomSplits + (multiSplit ? 1 : 0),
+                        Share = branch.Share / forkDecision.ChosenExits.Count,
                         UsedSlotTie = branch.UsedSlotTie || forkDecision.IsSlotTieBreak,
                         UsedRandomTie = branch.UsedRandomTie || multiSplit || forkDecision.IsUnresolvedTie,
                         UsedDefaultPriority = branch.UsedDefaultPriority,

@@ -137,20 +137,12 @@ internal static partial class CenterBindings
             XingShuConfigKeys.LandingThreatEnabledDefault);
         s.Switch("landing-threat-count/team", () => !LandingThreatRuntime.OnlySelf, v => LandingThreatRuntime.SetOnlySelf(!v),
             !XingShuConfigKeys.LandingThreatOnlySelfDefault);
-        s.Switch("landing-threat-count/near", () => LandingThreatRuntime.ShowDistance, LandingThreatRuntime.SetShowDistance,
-            XingShuConfigKeys.LandingThreatShowDistanceDefault);
         s.Percent("landing-threat-count/size", () => LandingThreatRuntime.BadgeScale, LandingThreatRuntime.SetBadgeScale,
             XingShuConfigKeys.LandingThreatScaleDefault);
         s.Switch("landing-threat-count/which", () => LandingThreatRuntime.ShowHoverDetail, LandingThreatRuntime.SetShowHoverDetail,
             XingShuConfigKeys.LandingThreatShowHoverDetailDefault);
         s.Switch("landing-threat-count/dice", () => LandingThreatRuntime.ShowOnRemoteDice, LandingThreatRuntime.SetShowOnRemoteDice,
             XingShuConfigKeys.LandingThreatShowOnRemoteDiceDefault);
-        s.Switch("landing-threat-count/speed", () => LandingThreatRuntime.IncludeMonsterSpeed, LandingThreatRuntime.SetIncludeMonsterSpeed,
-            XingShuConfigKeys.LandingThreatIncludeSpeedDefault);
-        s.Slide("landing-threat-count/reach", () => LandingThreatRuntime.MaxDiceBudget,
-            v => LandingThreatRuntime.SetMaxDiceBudget(Mathf.RoundToInt(v)), XingShuConfigKeys.LandingThreatMaxBudgetDefault);
-        s.Slide("landing-threat-count/height", () => LandingThreatRuntime.BadgeOffsetY,
-            v => LandingThreatRuntime.SetBadgeOffsetY(Mathf.Round(v)), XingShuConfigKeys.LandingThreatOffsetYDefault);
 
         // monster-fork-arrows
         s.Switch("monster-fork-arrows/on", () => MonsterForkArrowRuntime.IsEnabled, MonsterForkArrowRuntime.SetEnabled,

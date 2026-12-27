@@ -32,16 +32,14 @@ class GRootFullscreenIsolationTests(unittest.TestCase):
         self.assertNotIn("GRoot.inst.AddChildAt(badgeTxt", src)
         self.assertIn("if (_layer != null && !_layer.isDisposed) _layer.Dispose();", src)
 
-    def test_landing_threat_badges_and_detail_mount_inside_fullscreen_layers(self):
+    def test_landing_notes_mount_inside_a_fullscreen_layer(self):
         src = read("Targeting/LandingThreatRuntime.cs")
+        view = read("Targeting/LandingNoteView.cs")
         self.assertIn('name = "XINGSHU_LandingThreatLayer"', src)
-        self.assertIn('name = "XINGSHU_LandingThreatDetailLayer"', src)
-        self.assertIn("GRoot.inst.AddChild(_badgeLayer);", src)
-        self.assertIn("_badgeLayer.AddChild(root);", src)
-        self.assertIn("GRoot.inst.AddChild(_detailLayer);", src)
-        self.assertIn("_detailLayer.AddChild(_detailRoot);", src)
-        self.assertNotIn("GRoot.inst.AddChild(root);", src)
-        self.assertNotIn("GRoot.inst.AddChild(_detailRoot);", src)
+        self.assertIn("GRoot.inst.AddChild(_layer);", src)
+        self.assertIn("_layer.SetSize(GRoot.inst.width, GRoot.inst.height)", src)
+        self.assertIn("layer.AddChild(_group);", view)
+        self.assertNotIn("GRoot.inst.AddChild", view)
 
     def test_action_assist_helpers_and_dropdown_mount_inside_fullscreen_layers(self):
         helpers = read("Utilities/ActionAssistBattleHelpers.cs")

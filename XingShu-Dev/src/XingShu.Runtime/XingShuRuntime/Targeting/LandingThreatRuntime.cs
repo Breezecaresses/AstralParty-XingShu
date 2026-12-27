@@ -12,6 +12,8 @@ using Tools;
 using UI;
 using UnityEngine;
 using XingShuRuntime.Core;
+using XingShuRuntime.Engine;
+using XingShuRuntime.MatchPort;
 using XingShuRuntime.Utilities;
 using party.model;
 
@@ -19,13 +21,14 @@ namespace XingShuRuntime.Targeting
 {
     /// <summary>
     /// Standalone official module `landing-threat-count` (落点受击预警):
-    /// Reads the player's live pathfinding final destination tiles from <see cref="RoadLineManager"/>
-    /// (and optionally remote/fixed dice selection in <see cref="CardWindow"/>), runs counterfactual
-    /// monster targeting simulation (<see cref="LandingThreatMath"/>) for each candidate landing tile,
-    /// and renders crisp threat-count badges ("0怪 安全" / "2怪可打 · 3格" / "1~2怪") directly on each
-    /// final landing tile with expandable hover detail.
-    /// Pure read-only local overlay — zero network modification and zero IL patches required.
+    /// While the player chooses a way, or a point of the remote dice, it reads the tiles where that
+    /// ends from <see cref="RoadLineManager"/> or <see cref="CardWindow"/>, works out with
+    /// <see cref="LandingThreatMath"/> how likely it is that a monster gets to each of them, and puts a
+    /// slip of paper with that at the tile. The pointer finds the monsters behind the number.
+    /// When a gate sends the player to a monster, the same is said at the card of each monster.
+    /// Pure read-only local overlay: zero network modification and zero IL patches required.
     /// </summary>
+    [DefaultExecutionOrder(107)] // After the plates of the monsters (105). Those of the players (110) make room for the notes.
     public sealed class LandingThreatRuntime : MonoBehaviour
     {
         private sealed class LandingTargetEntry
@@ -33,20 +36,8 @@ namespace XingShuRuntime.Targeting
             public int NodeId;
             public int TotalStep;
             public bool NativeHovered;
-        }
-
-        private sealed class BadgeVisual
-        {
-            public GComponent Root;
-            public PanelCanvas Plate;
-            public GTextField Label;
-            public int NodeId = -1;
-            public Vector3 WorldPos;
-            public bool HasWorldPos;
-            public float Width;
-            public float Height;
-            public LandingThreatResult Result;
-            public string LastStyleSig = "";
+            // The monster there, when a gate would send the player to it.
+            public long Monster;
         }
 
         private static readonly FieldInfo RoadRunningCharField = typeof(RoadLineManager).GetField(
@@ -55,6 +46,8 @@ namespace XingShuRuntime.Targeting
             "stopEffects", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo RoadSearchTerminalsField = typeof(RoadLineManager).GetField(
             "_SearchTerminals", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo RoadPathsField = typeof(RoadLineManager).GetField(
+            "_SearchPossiblePaths", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo StopEffectWalkField = typeof(StopEffectData).GetField(
             "WalkStopEffect", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo WalkSelectedLandField = typeof(WalkStopEffect).GetField(
@@ -72,7 +65,9 @@ namespace XingShuRuntime.Targeting
         private const int BuffIdProblemStudent = 2101001; // 问题学生
         private const int BuffIdPairMark = 10470101;      // 鸳鸯连理
 
-        private const double RecalcInterval = 0.14;
+        private const double RecalcInterval = 0.25;
+        // A teammate who walks by every tile on the way does not choose anything there.
+        private const double Halt = 0.25;
         private const int MaxRenderedTargets = 24;
 
         private static LandingThreatRuntime _instance;
@@ -80,34 +75,28 @@ namespace XingShuRuntime.Targeting
         private bool _enabled = XingShuConfigKeys.LandingThreatEnabledDefault;
         private bool _onlySelf = XingShuConfigKeys.LandingThreatOnlySelfDefault;
         private bool _showOnRemoteDice = XingShuConfigKeys.LandingThreatShowOnRemoteDiceDefault;
-        private bool _includeMonsterSpeed = XingShuConfigKeys.LandingThreatIncludeSpeedDefault;
-        private bool _showDistance = XingShuConfigKeys.LandingThreatShowDistanceDefault;
         private bool _showHoverDetail = XingShuConfigKeys.LandingThreatShowHoverDetailDefault;
-        private int _maxDiceBudget = XingShuConfigKeys.LandingThreatMaxBudgetDefault;
         private float _badgeScale = XingShuConfigKeys.LandingThreatScaleDefault;
-        private float _badgeOffsetY = XingShuConfigKeys.LandingThreatOffsetYDefault;
 
         private object _room;
         private double _nextRecalcReal;
-        private double _nextErrorLogReal;
         private string _lastTargetSig = "";
         private string _summary = "等待进入 PVE 对局";
 
-        private GComponent _badgeLayer;
-        private readonly List<BadgeVisual> _pool = new List<BadgeVisual>(12);
-        private int _activeVisualCount;
+        private GComponent _layer;
+        private readonly LandingCardView _card = new LandingCardView();
+        private readonly List<LandingMark> _marks = new List<LandingMark>(8);
+        private readonly List<PanelBox> _blocked = new List<PanelBox>(24), _figures = new List<PanelBox>(12);
+        private readonly PanelGuard _guard = new PanelGuard("LandingThreat");
+        private Func<PanelBox, int> _crowd;
+        private Func<PanelBox, bool> _onScreen;
+        private double _nextGlance, _haltFrom;
+        private long _haltPlayer;
+        private int _haltNode = -1;
+        private bool _shown;
         private readonly List<LandingThreatResult> _latestResults = new List<LandingThreatResult>(12);
         private readonly Dictionary<int, string> _tileNameCache = new Dictionary<int, string>();
         private readonly MonsterAttackWindow _attack = new MonsterAttackWindow();
-
-        // Reusable hover detail card
-        private GComponent _detailLayer;
-        private GComponent _detailRoot;
-        private PanelCanvas _detailPlate;
-        private GTextField _detailText;
-        private float _detailW;
-        private float _detailH;
-        private string _lastDetailText = "";
 
         internal static bool IsEnabled => _instance != null
             ? _instance._enabled
@@ -121,31 +110,17 @@ namespace XingShuRuntime.Targeting
             ? _instance._showOnRemoteDice
             : XingShuConfigService.GetBool(XingShuConfigKeys.LandingThreatShowOnRemoteDice, XingShuConfigKeys.LandingThreatShowOnRemoteDiceDefault);
 
-        internal static bool IncludeMonsterSpeed => _instance != null
-            ? _instance._includeMonsterSpeed
-            : XingShuConfigService.GetBool(XingShuConfigKeys.LandingThreatIncludeSpeed, XingShuConfigKeys.LandingThreatIncludeSpeedDefault);
-
-        internal static bool ShowDistance => _instance != null
-            ? _instance._showDistance
-            : XingShuConfigService.GetBool(XingShuConfigKeys.LandingThreatShowDistance, XingShuConfigKeys.LandingThreatShowDistanceDefault);
-
         internal static bool ShowHoverDetail => _instance != null
             ? _instance._showHoverDetail
             : XingShuConfigService.GetBool(XingShuConfigKeys.LandingThreatShowHoverDetail, XingShuConfigKeys.LandingThreatShowHoverDetailDefault);
-
-        internal static int MaxDiceBudget => _instance != null
-            ? _instance._maxDiceBudget
-            : ClampBudget(XingShuConfigService.GetInt(XingShuConfigKeys.LandingThreatMaxBudget, XingShuConfigKeys.LandingThreatMaxBudgetDefault));
 
         internal static float BadgeScale => _instance != null
             ? _instance._badgeScale
             : XingShuConfigService.GetFloat(XingShuConfigKeys.LandingThreatScale, XingShuConfigKeys.LandingThreatScaleDefault,
                 XingShuConfigKeys.LandingThreatScaleMin, XingShuConfigKeys.LandingThreatScaleMax);
 
-        internal static float BadgeOffsetY => _instance != null
-            ? _instance._badgeOffsetY
-            : XingShuConfigService.GetFloat(XingShuConfigKeys.LandingThreatOffsetY, XingShuConfigKeys.LandingThreatOffsetYDefault,
-                XingShuConfigKeys.LandingThreatOffsetYMin, XingShuConfigKeys.LandingThreatOffsetYMax);
+        // For the button that puts all hints on the board away.
+        internal static bool HasBoardHints => _instance != null && _instance.isActiveAndEnabled && _instance._enabled;
 
         internal static string Summary => _instance == null ? "等待落点受击预警初始化" : _instance._summary;
 
@@ -156,6 +131,8 @@ namespace XingShuRuntime.Targeting
             {
                 host.AddComponent<LandingThreatRuntime>();
             }
+            // It hears the gate ask for a monster. Nobody else may have brought it.
+            MatchProtocolObserver.EnsureInstalled(host);
             try
             {
                 AssistBall.RegisterAction(
@@ -163,7 +140,7 @@ namespace XingShuRuntime.Targeting
                     "落点受击预警",
                     () => SetEnabled(!IsEnabled),
                     35,
-                    "在玩家最终寻路落点实时显示有多少只怪能打到你",
+                    "选择方向时，在每个落点旁边写出被怪物打到的可能性",
                     "落点",
                     () => IsEnabled);
             }
@@ -178,7 +155,7 @@ namespace XingShuRuntime.Targeting
             {
                 _instance._enabled = value;
                 _instance.InvalidateNow();
-                if (!value) _instance.HideAllVisuals();
+                if (!value) _instance.HideMarks();
             }
         }
 
@@ -196,20 +173,6 @@ namespace XingShuRuntime.Targeting
             if (_instance != null) { _instance._showOnRemoteDice = value; _instance.InvalidateNow(); }
         }
 
-        internal static void SetIncludeMonsterSpeed(bool value)
-        {
-            XingShuConfigService.SetBool(XingShuConfigKeys.LandingThreatIncludeSpeed, value);
-            XingShuConfigService.Save();
-            if (_instance != null) { _instance._includeMonsterSpeed = value; _instance.InvalidateNow(); }
-        }
-
-        internal static void SetShowDistance(bool value)
-        {
-            XingShuConfigService.SetBool(XingShuConfigKeys.LandingThreatShowDistance, value);
-            XingShuConfigService.Save();
-            if (_instance != null) { _instance._showDistance = value; _instance.InvalidateNow(); }
-        }
-
         internal static void SetShowHoverDetail(bool value)
         {
             XingShuConfigService.SetBool(XingShuConfigKeys.LandingThreatShowHoverDetail, value);
@@ -217,16 +180,8 @@ namespace XingShuRuntime.Targeting
             if (_instance != null)
             {
                 _instance._showHoverDetail = value;
-                if (!value) _instance.HideDetailCard();
+                if (!value) _instance.LeaveCard();
             }
-        }
-
-        internal static void SetMaxDiceBudget(int steps)
-        {
-            int clamped = ClampBudget(steps);
-            XingShuConfigService.SetInt(XingShuConfigKeys.LandingThreatMaxBudget, clamped);
-            XingShuConfigService.Save();
-            if (_instance != null) { _instance._maxDiceBudget = clamped; _instance.InvalidateNow(); }
         }
 
         internal static void SetBadgeScale(float scale)
@@ -238,33 +193,13 @@ namespace XingShuRuntime.Targeting
             if (_instance != null) { _instance._badgeScale = clamped; _instance.InvalidateNow(); }
         }
 
-        internal static void SetBadgeOffsetY(float offsetY)
-        {
-            float clamped = Mathf.Clamp(offsetY, XingShuConfigKeys.LandingThreatOffsetYMin, XingShuConfigKeys.LandingThreatOffsetYMax);
-            XingShuConfigService.SetFloat(XingShuConfigKeys.LandingThreatOffsetY, clamped,
-                XingShuConfigKeys.LandingThreatOffsetYMin, XingShuConfigKeys.LandingThreatOffsetYMax);
-            XingShuConfigService.Save();
-            if (_instance != null) { _instance._badgeOffsetY = clamped; }
-        }
-
         internal static void ResetDefaults()
         {
             SetEnabled(XingShuConfigKeys.LandingThreatEnabledDefault);
             SetOnlySelf(XingShuConfigKeys.LandingThreatOnlySelfDefault);
             SetShowOnRemoteDice(XingShuConfigKeys.LandingThreatShowOnRemoteDiceDefault);
-            SetIncludeMonsterSpeed(XingShuConfigKeys.LandingThreatIncludeSpeedDefault);
-            SetShowDistance(XingShuConfigKeys.LandingThreatShowDistanceDefault);
             SetShowHoverDetail(XingShuConfigKeys.LandingThreatShowHoverDetailDefault);
-            SetMaxDiceBudget(XingShuConfigKeys.LandingThreatMaxBudgetDefault);
             SetBadgeScale(XingShuConfigKeys.LandingThreatScaleDefault);
-            SetBadgeOffsetY(XingShuConfigKeys.LandingThreatOffsetYDefault);
-        }
-
-        private static int ClampBudget(int steps)
-        {
-            if (steps < LandingThreatMath.MinBudgetSteps) return LandingThreatMath.MinBudgetSteps;
-            if (steps > LandingThreatMath.MaxBudgetSteps) return LandingThreatMath.MaxBudgetSteps;
-            return steps;
         }
 
         private void Awake()
@@ -276,12 +211,14 @@ namespace XingShuRuntime.Targeting
             }
             _instance = this;
             LoadPrefs();
+            // Everybody asks it where something is already.
+            MonsterHeadBadgeHost.Install(gameObject);
             Debug.Log("[XingShu Targeting] 落点受击预警模块已初始化 (landing-threat-count)");
         }
 
         private void OnDestroy()
         {
-            DisposeAllVisuals();
+            DropMarks();
             if (_instance == this) _instance = null;
         }
 
@@ -290,24 +227,15 @@ namespace XingShuRuntime.Targeting
             _enabled = XingShuConfigService.GetBool(XingShuConfigKeys.LandingThreatEnabled, XingShuConfigKeys.LandingThreatEnabledDefault);
             _onlySelf = XingShuConfigService.GetBool(XingShuConfigKeys.LandingThreatOnlySelf, XingShuConfigKeys.LandingThreatOnlySelfDefault);
             _showOnRemoteDice = XingShuConfigService.GetBool(XingShuConfigKeys.LandingThreatShowOnRemoteDice, XingShuConfigKeys.LandingThreatShowOnRemoteDiceDefault);
-            _includeMonsterSpeed = XingShuConfigService.GetBool(XingShuConfigKeys.LandingThreatIncludeSpeed, XingShuConfigKeys.LandingThreatIncludeSpeedDefault);
-            _showDistance = XingShuConfigService.GetBool(XingShuConfigKeys.LandingThreatShowDistance, XingShuConfigKeys.LandingThreatShowDistanceDefault);
             _showHoverDetail = XingShuConfigService.GetBool(XingShuConfigKeys.LandingThreatShowHoverDetail, XingShuConfigKeys.LandingThreatShowHoverDetailDefault);
-            _maxDiceBudget = ClampBudget(XingShuConfigService.GetInt(XingShuConfigKeys.LandingThreatMaxBudget, XingShuConfigKeys.LandingThreatMaxBudgetDefault));
             _badgeScale = XingShuConfigService.GetFloat(XingShuConfigKeys.LandingThreatScale, XingShuConfigKeys.LandingThreatScaleDefault,
                 XingShuConfigKeys.LandingThreatScaleMin, XingShuConfigKeys.LandingThreatScaleMax);
-            _badgeOffsetY = XingShuConfigService.GetFloat(XingShuConfigKeys.LandingThreatOffsetY, XingShuConfigKeys.LandingThreatOffsetYDefault,
-                XingShuConfigKeys.LandingThreatOffsetYMin, XingShuConfigKeys.LandingThreatOffsetYMax);
         }
 
         private void InvalidateNow()
         {
             _nextRecalcReal = 0.0;
             _lastTargetSig = "";
-            for (int i = 0; i < _pool.Count; i++)
-            {
-                _pool[i].LastStyleSig = "";
-            }
         }
 
         private void Update()
@@ -320,30 +248,28 @@ namespace XingShuRuntime.Targeting
         {
             if (!LauncherModules.CanLoad(nameof(LandingThreatRuntime)))
             {
-                DisposeAllVisuals();
+                DropMarks();
                 return;
             }
 
             if (!_enabled)
             {
-                HideAllVisuals();
-                _summary = "落点受击预警已关闭（可在功能中心或悬浮球中重新开启）";
+                HideMarks();
+                _summary = "落点受击预警已停用。";
                 return;
             }
 
+            if (!_guard.Ready) return;
             try
             {
                 Tick();
+                if (_shown) PanelTip.Tick();
             }
             catch (Exception ex)
             {
-                HideAllVisuals();
-                double now = ThinkingClock.RealSeconds();
-                if (now >= _nextErrorLogReal)
-                {
-                    _nextErrorLogReal = now + 10.0;
-                    XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[LandingThreat] LateUpdate error: " + ex.GetType().Name + ": " + ex.Message);
-                }
+                DropMarks();
+                _lastTargetSig = "";
+                _guard.Report(ex);
             }
         }
 
@@ -384,7 +310,7 @@ namespace XingShuRuntime.Targeting
                 || !SimpleSingletonProvider<GameLogicManager>.hasInstance
                 || !SimpleSingletonProvider<LandManager>.hasInstance)
             {
-                ClearActiveState("等待进入 PVE 对局");
+                ClearActiveState("进入有怪物的对局后，这里会列出每个落点的情况。");
                 return;
             }
 
@@ -392,22 +318,22 @@ namespace XingShuRuntime.Targeting
             var room = logic?.room?.curRoomInfo;
             if (room == null || logic.battle?.PlayerDatas == null)
             {
-                ClearActiveState("等待进入 PVE 对局");
+                ClearActiveState("进入有怪物的对局后，这里会列出每个落点的情况。");
                 return;
             }
 
             if (!HandCardDisplayManager.IsPVEMode())
             {
-                ClearActiveState("当前非 PVE 合作模式（仅在 PVE 怪物对局中生效）");
+                ClearActiveState("这一局没有怪物，不需要落点受击预警。");
                 return;
             }
 
             var ui = SimpleSingletonProvider<UIManager>.hasInstance ? SimpleSingletonProvider<UIManager>.inst : null;
             var fight = logic.fight?.battleFightData;
             bool inCombat = (fight != null && !fight.isEnd) || ShownNativeWindows.Find<FightWindow>(ui) != null;
-            if (inCombat)
+            if (inCombat || MonsterHeadBadgeHost.HintsCollapsed || XingShuRuntime.UI.XingShuUICenter.Covers)
             {
-                HideAllVisuals();
+                HideMarks();
                 return;
             }
 
@@ -415,51 +341,41 @@ namespace XingShuRuntime.Targeting
             var nodeDict = landMgr?.NodeDict;
             if (nodeDict == null || nodeDict.Count == 0)
             {
-                ClearActiveState("等待地图格点加载");
+                ClearActiveState("正在读取地图。");
                 return;
             }
 
             var self = logic.battle.GetSelfPlayerData();
             long selfId = self?.player != null ? self.player.Id : 0L;
+            // Then the game takes the player who is being followed for the one at this screen.
+            bool watching = logic.replay?.Session?.IsReplay == true || logic.watch?.PlayerIsWatcher() == true;
 
             long actorId = 0L;
-            string sourceLabel = "";
-            bool isRemoteDiceSource = false;
+            GList dice = null;
+            BattleSelectMonsterWindow gate = null;
             var targets = new List<LandingTargetEntry>(8);
 
-            // Priority 1: Native pathfinding final landing tiles from Core.RoadLineManager
-            if (!TryCollectRoadLineTargets(selfId, targets, out actorId, out sourceLabel))
-            {
-                // Priority 2: Remote dice / skill fixed-point preview (CardWindow com_SelectPoint)
-                if (_showOnRemoteDice && ui != null)
-                {
-                    if (TryCollectRemoteDiceTargets(ui, logic.battle, nodeDict, self, targets, out sourceLabel))
-                    {
-                        actorId = selfId;
-                        isRemoteDiceSource = true;
-                    }
-                }
-            }
+            // The window for the remote dice lies over the board, and nobody chooses a way under it.
+            if (_showOnRemoteDice && ui != null && TryCollectRemoteDiceTargets(ui, nodeDict, self, targets, out dice)) actorId = selfId;
+            else if (!watching && ui != null && TryCollectGateTargets(ui, logic.battle, selfId, targets, out gate)) actorId = selfId;
+            else if (!TryCollectRoadLineTargets(selfId, watching, targets, out actorId)) targets.Clear();
 
             if (targets.Count == 0 || actorId == 0L)
             {
-                if (_activeVisualCount > 0 || _latestResults.Count > 0)
-                {
-                    HideAllVisuals();
-                    _latestResults.Clear();
-                    _lastTargetSig = "";
-                }
-                _summary = LandingThreatMath.FormatSummaryOverview(null, "", _maxDiceBudget, _includeMonsterSpeed);
+                HideMarks();
+                _latestResults.Clear();
+                _lastTargetSig = "";
+                _summary = LandingThreatMath.FormatSummaryOverview(null, null);
                 return;
             }
 
             int nativeHoveredNode = -1;
             var sigSb = new StringBuilder(64);
-            sigSb.Append(actorId).Append('|').Append(isRemoteDiceSource ? 'R' : 'P').Append('|');
+            sigSb.Append(actorId).Append('|').Append(dice != null ? 'R' : gate != null ? 'G' : 'P').Append('|');
             for (int i = 0; i < targets.Count; i++)
             {
                 if (i > 0) sigSb.Append(',');
-                sigSb.Append(targets[i].NodeId).Append(':').Append(targets[i].TotalStep);
+                sigSb.Append(targets[i].NodeId).Append(':').Append(targets[i].TotalStep).Append(':').Append(targets[i].Monster);
                 if (targets[i].NativeHovered) nativeHoveredNode = targets[i].NodeId;
             }
             string targetSig = sigSb.ToString();
@@ -467,18 +383,41 @@ namespace XingShuRuntime.Targeting
             double now = ThinkingClock.RealSeconds();
             if (targetSig != _lastTargetSig || now >= _nextRecalcReal)
             {
+                RecomputeThreats(logic.battle, room.Round, nodeDict, !watching && (actorId == selfId || selfId == 0L), actorId, targets);
                 _lastTargetSig = targetSig;
                 _nextRecalcReal = now + RecalcInterval;
-                RecomputeThreats(logic.battle, room.Round, nodeDict, actorId, targets, sourceLabel, isRemoteDiceSource);
             }
 
-            UpdateScreenPositionsAndHover(nodeDict, nativeHoveredNode, isRemoteDiceSource);
+            if (gate != null) PresentCards(gate);
+            else PresentMarks(nodeDict, nativeHoveredNode, dice, now);
         }
 
-        private bool TryCollectRoadLineTargets(long selfId, List<LandingTargetEntry> output, out long actorId, out string sourceLabel)
+        // The gate that sends one to a monster asks which one, in a window with a card for each of them.
+        // gate: that window, unless it has been put out of the way to look at the board.
+        private static bool TryCollectGateTargets(UIManager ui, BattleLogic battle, long selfId, List<LandingTargetEntry> output, out BattleSelectMonsterWindow gate)
+        {
+            gate = null;
+            if (!MatchProtocolObserver.AsksForMonster(selfId)) return false;
+            var window = ShownNativeWindows.Find<BattleSelectMonsterWindow>(ui);
+            GList cards = (window?.contentPane as UIBattleSelectMonsterWindow)?.list_Monster;
+            if (cards == null || cards.isDisposed) return false;
+            bool away = NativeHideUiHelper.IsWindowInHideUi(window);
+            for (int i = 0; i < cards.numChildren && output.Count < MaxRenderedTargets; i++)
+            {
+                if (!(cards.GetChildAt(i) is UIButton_MonsterItem card) || !(card.data is long id)) continue;
+                BattlePlayerData monster = battle.GetPlayerDataById(id);
+                UnitLand land = monster?.CharacterInst != null ? monster.CharacterInst.standLand : null;
+                // On the board, one note for each tile.
+                if (land == null || away && output.Exists(entry => entry.NodeId == land.Id)) continue;
+                output.Add(new LandingTargetEntry { NodeId = land.Id, TotalStep = -1, Monster = id });
+            }
+            if (!away) gate = window;
+            return output.Count > 0;
+        }
+
+        private bool TryCollectRoadLineTargets(long selfId, bool watching, List<LandingTargetEntry> output, out long actorId)
         {
             actorId = 0L;
-            sourceLabel = "";
             if (!SimpleSingletonProvider<RoadLineManager>.hasInstance) return false;
             var rlm = SimpleSingletonProvider<RoadLineManager>.inst;
             if (rlm == null || RoadRunningCharField == null) return false;
@@ -490,6 +429,12 @@ namespace XingShuRuntime.Targeting
             long runningId = runningChar.player.Id;
             if (runningId == 0L) return false;
             if (_onlySelf && selfId != 0L && runningId != selfId) return false;
+
+            // The lines are there all the way to the end. There is something to decide only while somebody
+            // stands in front of a fork: for us that is when the game has put up its arrows.
+            bool own = runningId == selfId && !watching;
+            bool chooses = own ? ActionAssistRouteBridge.IsForkSelecting() : Halts(runningChar) && ForksAt(rlm, runningChar.standLand.Id);
+            if (!chooses || MonsterHeadBadgeHost.BadgesCovered()) return false;
 
             var stopList = RoadStopEffectsField?.GetValue(rlm) as IList;
             if (stopList == null || stopList.Count == 0)
@@ -528,21 +473,53 @@ namespace XingShuRuntime.Targeting
                 });
             }
 
-            if (output.Count == 0) return false;
+            // With one place to go there is nothing to choose.
+            if (output.Count == 0 || !own && output.Count < 2) return false;
             actorId = runningId;
-            sourceLabel = runningId == selfId ? "官方寻路落点" : ("队友寻路 · " + runningChar.player.GetNick());
             return true;
+        }
+
+        // Whether the lines begin at this tile, and in more than one direction. In a shop or next to a
+        // monster they are still those of the fork before.
+        private static bool ForksAt(RoadLineManager roads, int node)
+        {
+            if (!(RoadPathsField?.GetValue(roads) is List<RoadLineData> paths)) return false;
+            int first = -1;
+            bool forks = false;
+            foreach (RoadLineData line in paths)
+            {
+                if (line?.Path == null || line.PreLines != null || line.Path.Count < 2) continue;
+                if (line.Path[0] != node) return false;
+                if (first < 0) first = line.Path[1];
+                else if (line.Path[1] != first) forks = true;
+            }
+            return forks;
+        }
+
+        // Has steps left, but has been standing on a tile for a moment. Several on one tile move aside.
+        private bool Halts(global::Core.Unit.Character character)
+        {
+            double now = ThinkingClock.RealSeconds();
+            UnitLand land = character.standLand;
+            Vector3 off = land != null ? character.transform.position - land.transform.position : Vector3.zero;
+            bool stands = character.canStep > 0 && land != null && off.x * off.x + off.z * off.z < 50f;
+            if (!stands || _haltPlayer != character.player.Id || _haltNode != land.Id)
+            {
+                _haltPlayer = character.player.Id;
+                _haltNode = stands ? land.Id : -1;
+                _haltFrom = now;
+            }
+            return stands && now - _haltFrom >= Halt;
         }
 
         private bool TryCollectRemoteDiceTargets(
             UIManager uiMgr,
-            BattleLogic battle,
             Dictionary<int, UnitLand> nodeDict,
             BattlePlayerData self,
             List<LandingTargetEntry> output,
-            out string sourceLabel)
+            out GList dice)
         {
-            sourceLabel = "";
+            dice = null;
             if (self == null || self.CharacterInst == null || self.CharacterInst.standLand == null) return false;
 
             CardWindow cardWindow = ShownNativeWindows.Find<CardWindow>(uiMgr);
@@ -568,6 +545,8 @@ namespace XingShuRuntime.Targeting
             int hoveredDice = DetectHoveredRemoteDice(listDice, maxPoint);
             int selectedDice = DetectSelectedRemoteDice(listDice, maxPoint);
             int activeDice = hoveredDice > 0 ? hoveredDice : selectedDice;
+            // All numbers at once would be up to twenty tiles, and none of them says which number it takes.
+            if (activeDice <= 0) return false;
 
             var adjacency = BuildActiveAdjacency(nodeDict);
             int startNode = self.CharacterInst.standLand.Id;
@@ -594,50 +573,19 @@ namespace XingShuRuntime.Targeting
             if (plan == null || plan.Slots.Count == 0) return false;
 
             var seen = new HashSet<int>();
-            if (activeDice > 0)
+            var slot = plan.GetSlot(activeDice);
+            if (slot == null) return false;
+            for (int i = 0; i < slot.Outcomes.Count && output.Count < MaxRenderedTargets; i++)
             {
-                var slot = plan.GetSlot(activeDice);
-                if (slot != null)
+                var outc = slot.Outcomes[i];
+                if (outc.LandingNodeId >= 0 && seen.Add(outc.LandingNodeId))
                 {
-                    for (int i = 0; i < slot.Outcomes.Count && output.Count < MaxRenderedTargets; i++)
-                    {
-                        var outc = slot.Outcomes[i];
-                        if (outc.LandingNodeId >= 0 && seen.Add(outc.LandingNodeId))
-                        {
-                            output.Add(new LandingTargetEntry
-                            {
-                                NodeId = outc.LandingNodeId,
-                                TotalStep = outc.EffectiveSteps,
-                                NativeHovered = false,
-                            });
-                        }
-                    }
+                    output.Add(new LandingTargetEntry { NodeId = outc.LandingNodeId, TotalStep = outc.EffectiveSteps });
                 }
-                sourceLabel = "遥控骰子 · " + activeDice + "点";
             }
-            else
-            {
-                for (int s = 0; s < plan.Slots.Count && output.Count < MaxRenderedTargets; s++)
-                {
-                    var slot = plan.Slots[s];
-                    for (int i = 0; i < slot.Outcomes.Count && output.Count < MaxRenderedTargets; i++)
-                    {
-                        var outc = slot.Outcomes[i];
-                        if (outc.LandingNodeId >= 0 && seen.Add(outc.LandingNodeId))
-                        {
-                            output.Add(new LandingTargetEntry
-                            {
-                                NodeId = outc.LandingNodeId,
-                                TotalStep = outc.EffectiveSteps,
-                                NativeHovered = false,
-                            });
-                        }
-                    }
-                }
-                sourceLabel = "遥控骰子 · 全点数落点";
-            }
-
-            return output.Count > 0;
+            if (output.Count == 0) return false;
+            dice = listDice;
+            return true;
         }
 
         private static int DetectSelectedRemoteDice(GList listDice, int maxPoint)
@@ -693,10 +641,9 @@ namespace XingShuRuntime.Targeting
             BattleLogic battle,
             int round,
             Dictionary<int, UnitLand> nodeDict,
+            bool self,
             long actorId,
-            List<LandingTargetEntry> targets,
-            string sourceLabel,
-            bool isRemoteDiceSource)
+            List<LandingTargetEntry> targets)
         {
             var graph = BuildActiveAdjacency(nodeDict);
             string _sc, _disp;
@@ -707,6 +654,8 @@ namespace XingShuRuntime.Targeting
             var data = battle.PlayerDatas;
             var liveHeroes = new List<CandidatePlayer>(4);
             var monsters = new List<LandingMonsterActor>(8);
+            // All players move before the monsters do, in the order of their slots.
+            int actorSlot = -1, lastSlot = -1;
 
             for (int i = 0; i < data.Count; i++)
             {
@@ -714,6 +663,8 @@ namespace XingShuRuntime.Targeting
                 if (bpd?.player == null || bpd.characterType != CharacterType.Hero) continue;
 
                 bool isAlive = bpd.Property != null && bpd.Property.HP != null && bpd.Property.HP.Value > 0;
+                if (bpd.player.Id == actorId) actorSlot = bpd.player.Slot;
+                else if (isAlive) lastSlot = Math.Max(lastSlot, bpd.player.Slot);
                 int nodeId = bpd.CharacterInst?.standLand != null ? bpd.CharacterInst.standLand.Id : bpd.player.NodeId;
                 var cp = new CandidatePlayer(bpd.player.Id, nodeId, 0f, false, bpd.player.Slot, true, isAlive, isAlive && nodeId >= 0);
 
@@ -817,53 +768,39 @@ namespace XingShuRuntime.Targeting
                     AttackedOnCurrentFork = _attack.AttackedOnNode(mid, round, mNode),
                     WardenRevealed = wardenRevealed,
                     Provoked = provoked,
+                    Rests = MonsterTargetRuntime.Rests(bpd, data),
+                    AwakeBoss = MonsterTargetRuntime.IsAwakeBoss(bpd, data),
                 });
             }
 
             _latestResults.Clear();
-            bool compact = isRemoteDiceSource && targets.Count > 4;
-
-            EnsurePoolSize(targets.Count);
-            _activeVisualCount = targets.Count;
-
+            int count = 0;
             for (int i = 0; i < targets.Count; i++)
             {
                 var entry = targets[i];
-                var res = LandingThreatMath.EvaluateLandingTile(
-                    graph,
-                    branchPriorities,
-                    liveHeroes,
-                    actorId,
-                    entry.NodeId,
-                    monsters,
-                    _maxDiceBudget,
-                    _includeMonsterSpeed,
-                    entry.TotalStep);
+                var res = LandingThreatMath.EvaluateLandingTile(graph, branchPriorities, liveHeroes, actorId, entry.NodeId, monsters, entry.TotalStep);
                 _latestResults.Add(res);
-
-                var vis = _pool[i];
-                vis.NodeId = entry.NodeId;
-                vis.Result = res;
-
-                if (nodeDict.TryGetValue(entry.NodeId, out var land) && land != null)
+                if (!nodeDict.TryGetValue(entry.NodeId, out UnitLand land) || land == null) continue;
+                if (entry.Monster != 0L)
                 {
-                    vis.WorldPos = land.transform.position + Vector3.up * 0.40f;
-                    vis.HasWorldPos = true;
+                    res.Goal = monsters.Find(monster => monster.MonsterId == entry.Monster)?.Name ?? "怪物";
+                    foreach (LandingMonsterThreatDetail threat in res.Threats) threat.FoughtFirst = threat.MonsterId == entry.Monster;
                 }
-                else
-                {
-                    vis.HasWorldPos = false;
-                }
+                else res.OnGate = land.LandType == LandType.MonsterPursuit;
 
-                ApplyBadgeStyle(vis, res, compact);
+                // Whoever is still there keeps the mark it had, so that nothing blinks.
+                int at = _marks.FindIndex(count, mark => mark.NodeId == entry.NodeId && mark.Monster == entry.Monster);
+                LandingMark found = at >= 0 ? _marks[at] : new LandingMark(_card);
+                found.Monster = entry.Monster;
+                found.Self = self;
+                found.Waiting = actorSlot >= 0 && lastSlot > actorSlot;
+                found.Tell(res, _badgeScale);
+                if (at >= 0) _marks.RemoveAt(at);
+                _marks.Insert(count++, found);
             }
-
-            for (int i = _activeVisualCount; i < _pool.Count; i++)
-            {
-                SetBadgeVisible(_pool[i], false);
-            }
-
-            _summary = LandingThreatMath.FormatSummaryOverview(_latestResults, sourceLabel, _maxDiceBudget, _includeMonsterSpeed);
+            ClearMarks(count);
+            _nextGlance = 0.0;
+            _summary = LandingThreatMath.FormatSummaryOverview(_latestResults, node => ResolveLandName(nodeDict, node));
         }
 
         private static List<int> TryInferMonsterForwardFallback(BattlePlayerData monster, int currentNode, Dictionary<int, List<int>> graph)
@@ -916,411 +853,247 @@ namespace XingShuRuntime.Targeting
             return null;
         }
 
-        private void EnsureBadgeLayer()
+        // window: the points of the remote dice while their window is open. It lies over the whole board.
+        private void PresentMarks(Dictionary<int, UnitLand> nodeDict, int nativeHoveredNode, GList window, double now)
         {
-            if (GRoot.inst == null) return;
-            if (_badgeLayer != null && !_badgeLayer.isDisposed && _badgeLayer.parent == GRoot.inst)
+            if (_marks.Count == 0 || GRoot.inst == null || GRoot.inst.isDisposed)
             {
-                _badgeLayer.SetXY(0f, 0f);
-                if (_badgeLayer.width != GRoot.inst.width || _badgeLayer.height != GRoot.inst.height)
-                {
-                    _badgeLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
-                }
+                HideMarks();
                 return;
             }
-            for (int i = 0; i < _pool.Count; i++)
-            {
-                var v = _pool[i];
-                if (v.Root != null && !v.Root.isDisposed) v.Root.Dispose();
-            }
-            _pool.Clear();
-            if (_badgeLayer != null && !_badgeLayer.isDisposed) _badgeLayer.Dispose();
-            _badgeLayer = new GComponent
-            {
-                name = "XINGSHU_LandingThreatLayer",
-                touchable = false,
-                opaque = false,
-                sortingOrder = 160,
-            };
-            _badgeLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
-            GRoot.inst.AddChild(_badgeLayer);
-        }
-
-        private void EnsurePoolSize(int needed)
-        {
-            if (GRoot.inst == null) return;
-            EnsureBadgeLayer();
-            if (_badgeLayer == null || _badgeLayer.isDisposed) return;
-            while (_pool.Count < needed)
-            {
-                var root = new GComponent
-                {
-                    name = "XINGSHU_LandingThreat_Badge",
-                    touchable = false,
-                    opaque = false,
-                };
-                root.SetPivot(0.5f, 0.5f, true);
-                var plate = new PanelCanvas(root);
-                var label = new GTextField
-                {
-                    name = "XINGSHU_LandingThreat_Label",
-                    touchable = false,
-                    singleLine = true,
-                    autoSize = AutoSizeType.Both,
-                };
-                label.SetPivot(0.5f, 0.5f, true);
-                root.AddChild(label);
-                _badgeLayer.AddChild(root);
-
-                _pool.Add(new BadgeVisual
-                {
-                    Root = root,
-                    Plate = plate,
-                    Label = label,
-                });
-            }
-        }
-
-        private void ApplyBadgeStyle(BadgeVisual vis, LandingThreatResult res, bool compact)
-        {
-            if (vis == null || vis.Root == null || vis.Root.isDisposed) return;
-
-            string text = LandingThreatMath.FormatBadgeText(res, _showDistance && !compact, compact);
-            float scale = _badgeScale * (XingShuMobileUIHelper.IsMobile ? 1.18f : 1.0f);
-            int fontSize = Mathf.Clamp(Mathf.RoundToInt((XingShuMobileUIHelper.IsMobile ? 18f : 15f) * scale), 11, 30);
-
-            string styleSig = text + "|" + (int)res.Severity + "|" + fontSize + "|" + (res.TargetUntargetable ? "U" : "N");
-            if (vis.LastStyleSig == styleSig) return;
-            vis.LastStyleSig = styleSig;
-
-            GetSeverityPalette(res.Severity, res.TargetUntargetable, out int ringRgb, out int fillRgb, out int dotRgb, out int textRgb, out bool dieCut);
-            ComicChrome.ApplyLabelStyle(vis.Label, fontSize, textRgb, bold: true, stroke: 1.5f);
-            vis.Label.text = text;
-
-            float dotSize = Mathf.Max(8f, fontSize * 0.50f);
-            float padX = Mathf.Max(11f, fontSize * 0.68f);
-            float padY = Mathf.Max(5f, fontSize * 0.34f);
-            float gap = Mathf.Max(5f, fontSize * 0.36f);
-
-            float w = padX + dotSize + gap + vis.Label.width + padX;
-            float h = Mathf.Max(26f, vis.Label.height + padY * 2f);
-
-            vis.Width = w;
-            vis.Height = h;
-            vis.Root.SetSize(w, h);
-
-            // Single-draw-call PR #13 comic sticker pill + crisp ringed status dot inside
-            ComicChrome.PaintPill(vis.Plate, 0f, 0f, w, h,
-                faceRgb: fillRgb,
-                borderRgb: ComicChrome.Ink,
-                rim: dieCut ? 2.6f : 2.3f,
-                dieCut: dieCut,
-                halftone: true,
-                innerRingRgb: dieCut ? -1 : ringRgb,
-                innerRingW: 1.8f);
-
-            float dotCx = padX + dotSize * 0.5f;
-            float dotCy = h * 0.5f;
-            vis.Plate.Mesh.Disc(dotCx, dotCy, dotSize * 0.5f + 1.4f, ComicChrome.Ink);
-            vis.Plate.Mesh.Disc(dotCx, dotCy, dotSize * 0.5f, dotRgb);
-            vis.Plate.Paint(new PanelBox(0f, 0f, w, h).Grow(PlayerPanelRows.Pixel));
-
-            vis.Label.SetXY(padX + dotSize + gap + vis.Label.width * 0.5f, h * 0.5f);
-        }
-
-        private static void GetSeverityPalette(
-            LandingThreatSeverity severity,
-            bool untargetable,
-            out int ringRgb,
-            out int fillRgb,
-            out int dotRgb,
-            out int textRgb,
-            out bool dieCut)
-        {
-            if (untargetable && severity == LandingThreatSeverity.Safe)
-            {
-                ringRgb = ComicChrome.Sky;
-                fillRgb = ComicChrome.SkyDeep;
-                dotRgb = ComicChrome.SkySoft;
-                textRgb = ComicChrome.Text;
-                dieCut = false;
-                return;
-            }
-
-            switch (severity)
-            {
-                case LandingThreatSeverity.Safe:
-                    ringRgb = ComicChrome.Mint;
-                    fillRgb = ComicChrome.MintDeep;
-                    dotRgb = ComicChrome.Up;
-                    textRgb = ComicChrome.MintSoft;
-                    dieCut = false;
-                    break;
-                case LandingThreatSeverity.PossibleOnly:
-                    ringRgb = ComicChrome.Lit;
-                    fillRgb = ComicChrome.AmberDeep;
-                    dotRgb = ComicChrome.Lit;
-                    textRgb = ComicChrome.AmberSoft;
-                    dieCut = false;
-                    break;
-                case LandingThreatSeverity.Danger1:
-                    ringRgb = ComicChrome.Amber;
-                    fillRgb = 0xB85212;
-                    dotRgb = ComicChrome.Lit;
-                    textRgb = ComicChrome.Text;
-                    dieCut = false;
-                    break;
-                case LandingThreatSeverity.Danger2:
-                    ringRgb = ComicChrome.Crimson;
-                    fillRgb = ComicChrome.Crimson;
-                    dotRgb = ComicChrome.Edge;
-                    textRgb = ComicChrome.Text;
-                    dieCut = true;
-                    break;
-                default: // Critical3Plus
-                    ringRgb = ComicChrome.Lit;
-                    fillRgb = 0xC61D2A;
-                    dotRgb = ComicChrome.Lit;
-                    textRgb = ComicChrome.Text;
-                    dieCut = true;
-                    break;
-            }
-        }
-
-        private void UpdateScreenPositionsAndHover(Dictionary<int, UnitLand> nodeDict, int nativeHoveredNode, bool isRemoteDiceSource)
-        {
-            if (_activeVisualCount <= 0 || GRoot.inst == null)
-            {
-                HideAllVisuals();
-                return;
-            }
-
-            if (_badgeLayer != null && !_badgeLayer.isDisposed)
-            {
-                _badgeLayer.SetXY(0f, 0f);
-                if (_badgeLayer.width != GRoot.inst.width || _badgeLayer.height != GRoot.inst.height)
-                {
-                    _badgeLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
-                }
-                _badgeLayer.visible = true;
-            }
-
-            Camera cam = BattleSceneController.inst != null && BattleSceneController.inst.mainCamera != null
+            EnsureLayer(window != null ? 160 : 0);
+            Camera camera = BattleSceneController.inst != null && BattleSceneController.inst.mainCamera != null
                 ? BattleSceneController.inst.mainCamera
                 : Camera.main;
-            if (cam == null)
+            bool glance = now >= _nextGlance;
+            if (glance) _nextGlance = now + .1;
+            // Drawing one takes a while, so there are never many of them in one frame.
+            int work = 2;
+            foreach (LandingMark mark in _marks)
             {
-                HideAllVisuals();
+                mark.Chosen = mark.NodeId == nativeHoveredNode;
+                // Some platforms move.
+                if (nodeDict.TryGetValue(mark.NodeId, out UnitLand land) && land != null)
+                {
+                    // A tile is a flat block: its upper side is above its origin.
+                    float size = land.transform.localScale.y;
+                    mark.At = land.transform.position + Vector3.up * (1.85f * size);
+                    mark.Radius = 7.1f * size;
+                    if (glance) mark.Taken = window != null || EventMonsterSpawnRuntime.IsTaken(mark.At);
+                }
+                mark.Project(camera, _layer, ref work);
+            }
+            // The tiles come first: they are what it is about, and nothing is to lie on them.
+            foreach (LandingMark mark in _marks)
+                if (mark.Seen) Reserve(mark.Tile);
+            NoteBlocked(window);
+            NoteFigures(camera);
+            _crowd ??= Crowd;
+            _onScreen ??= IsOnScreen;
+            foreach (LandingMark mark in _marks)
+            {
+                mark.PlaceNote(_crowd, _onScreen);
+                if (mark.HasNote) Reserve(mark.Note);
+                mark.Show();
+            }
+            _shown = true;
+            LookCloser(window != null);
+        }
+
+        // At the cards of the window that asks for a monster. That one lies over everything on the board.
+        private void PresentCards(BattleSelectMonsterWindow gate)
+        {
+            var parts = gate.contentPane as UIBattleSelectMonsterWindow;
+            if (parts == null || _marks.Count == 0 || GRoot.inst == null || GRoot.inst.isDisposed)
+            {
+                HideMarks();
                 return;
             }
-
-            float extraY = _badgeOffsetY * (XingShuMobileUIHelper.IsMobile ? 1.15f : 1.0f);
-            // When ActionAssist renders a pill at -30 above the tile during remote dice selection,
-            // keep our threat badge cleanly below tile center (+22) unless user customized offset.
-            if (isRemoteDiceSource && Mathf.Approximately(_badgeOffsetY, XingShuConfigKeys.LandingThreatOffsetYDefault))
+            EnsureLayer(gate.sortingOrder + 1);
+            _blocked.Clear();
+            GList cards = parts.list_Monster;
+            PanelBox shown = Box(cards);
+            float floor = Math.Max(Box(parts.btn_Sure).Bottom, Box(parts.btn_Cancel).Bottom);
+            bool buffs = false;
+            for (int i = 0; i < cards.numChildren; i++)
+                if (cards.GetChildAt(i) is UIButton_MonsterItem card && card.list_buff.visible && card.list_buff.numItems > 0) buffs = true;
+            int work = 2;
+            foreach (LandingMark mark in _marks)
             {
-                extraY = 24f * (XingShuMobileUIHelper.IsMobile ? 1.15f : 1.0f);
-            }
-
-            double realNow = ThinkingClock.RealSeconds();
-            float dangerPulse = 1f + 0.055f * Mathf.Sin((float)(realNow * 6.0));
-
-            var placed = new List<Vector4>(_activeVisualCount); // (cx, cy, w, h)
-            var screenCenters = new Vector2[_activeVisualCount];
-            var screenVisible = new bool[_activeVisualCount];
-
-            for (int i = 0; i < _activeVisualCount; i++)
-            {
-                var vis = _pool[i];
-                if (!vis.HasWorldPos)
+                UIButton_MonsterItem own = null;
+                for (int i = 0; i < cards.numChildren && own == null; i++)
+                    if (cards.GetChildAt(i) is UIButton_MonsterItem card && card.data is long id && id == mark.Monster) own = card;
+                if (own == null)
                 {
-                    SetBadgeVisible(vis, false);
+                    mark.Hide();
                     continue;
                 }
-
-                // Refresh live world coordinate in case board/platform moved
-                if (nodeDict.TryGetValue(vis.NodeId, out var land) && land != null)
-                {
-                    vis.WorldPos = land.transform.position + Vector3.up * 0.40f;
-                }
-
-                Vector3 scr = cam.WorldToScreenPoint(vis.WorldPos);
-                if (scr.z <= 0.1f)
-                {
-                    SetBadgeVisible(vis, false);
-                    continue;
-                }
-
-                Vector2 pt = GRoot.inst.GlobalToLocal(new Vector2(scr.x, Screen.height - scr.y));
-                float cx = pt.x;
-                float cy = pt.y + extraY;
-
-                // Gentle anti-overlap separation when two landing tiles project very close together
-                for (int tries = 0; tries < 3; tries++)
-                {
-                    bool collided = false;
-                    for (int p = 0; p < placed.Count; p++)
-                    {
-                        var o = placed[p];
-                        if (Mathf.Abs(cx - o.x) < (vis.Width + o.z) * 0.48f &&
-                            Mathf.Abs(cy - o.y) < (vis.Height + o.w) * 0.88f)
-                        {
-                            cy = (cy >= o.y) ? (o.y + (vis.Height + o.w) * 0.5f + 4f) : (o.y - (vis.Height + o.w) * 0.5f - 4f);
-                            collided = true;
-                        }
-                    }
-                    if (!collided) break;
-                }
-
-                cx = Mathf.Clamp(cx, vis.Width * 0.5f + 8f, Math.Max(vis.Width * 0.5f + 8f, GRoot.inst.width - vis.Width * 0.5f - 8f));
-                cy = Mathf.Clamp(cy, vis.Height * 0.5f + 8f, Math.Max(vis.Height * 0.5f + 8f, GRoot.inst.height - vis.Height * 0.5f - 8f));
-
-                placed.Add(new Vector4(cx, cy, vis.Width, vis.Height));
-                screenCenters[i] = new Vector2(cx, cy);
-                screenVisible[i] = true;
-
-                bool pulse = vis.Result != null && vis.Result.Severity >= LandingThreatSeverity.Danger2;
-                float s = pulse ? dangerPulse : 1f;
-
-                vis.Root.SetXY(cx, cy);
-                vis.Root.SetScale(s, s);
-                SetBadgeVisible(vis, true);
+                mark.Chosen = own.status.selectedIndex == 1;
+                mark.ProjectCard(Box(own), shown, buffs, floor, _layer, ref work);
+                mark.Show();
             }
+            _shown = true;
+            // Its tip lies over everything, so it must not open through what covers the cards: the menu of the
+            // match, the window with the buffs of a monster, or our own settings beside it.
+            GObject under = GRoot.inst.touchTarget;
+            if (HandCardVisibility.BlockingWindow == nameof(BattleSelectMonsterWindow) && !XingShuRuntime.UI.XingShuUICenter.UnderPointer &&
+                (under == null || gate.IsAncestorOf(under))) LookCloser(true);
+            else LeaveCard();
+        }
 
-            // Hover detail card
-            if (!_showHoverDetail)
-            {
-                HideDetailCard();
-                return;
-            }
+        // window: a window that belongs to the choice lies over the match.
+        private void LookCloser(bool window)
+        {
+            LandingMark pointed = _showHoverDetail ? Pointed(window) : null;
+            if (pointed != null && PanelTip.Free(pointed)) pointed.Rest(window);
+            else LeaveCard();
+        }
 
-            int hoveredIdx = -1;
-            if (nativeHoveredNode >= 0)
-            {
-                for (int i = 0; i < _activeVisualCount; i++)
-                {
-                    if (screenVisible[i] && _pool[i].NodeId == nativeHoveredNode)
-                    {
-                        hoveredIdx = i;
-                        break;
-                    }
-                }
-            }
+        // Every other plate on the board makes room for it, or looks for another place.
+        private static void Reserve(PanelBox box)
+        {
+            Vector2 from = GRoot.inst.LocalToGlobal(new Vector2(box.X, box.Y)), to = GRoot.inst.LocalToGlobal(new Vector2(box.Right, box.Bottom));
+            MonsterHeadBadgeHost.BoardPlacement()?.Reserve(new PlateBox(from.x, from.y, to.x - from.x, to.y - from.y));
+        }
 
-            if (hoveredIdx < 0 && !XingShuMobileUIHelper.IsMobile && Stage.inst != null)
+        // What the plates do not know of, but a note would be hidden by it: the display of the game with
+        // the hand, the bar with the destinations, the coming monsters, and the points of the dice.
+        private void NoteBlocked(GList window)
+        {
+            _blocked.Clear();
+            Block(GRoot.inst.GetChild("__xs_action_nav_bar__"));
+            Block(window);
+            Block(GRoot.inst.GetChild("XINGSHU_EventSpawnBannerRoot"));
+            // What is left of the window that asks for a monster while it is out of the way: a line of text and the eye.
+            var asks = ShownNativeWindows.Find<BattleSelectMonsterWindow>(SimpleSingletonProvider<UIManager>.inst)?.contentPane as UIBattleSelectMonsterWindow;
+            Block(asks?.txt_HideTip);
+            Block(asks?.GetChild("n37"));
+            BattleLogic battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
+            UIBattleInfoPanel info = battle?.battleInfo?.UIObject;
+            if (info != null && !info.isDisposed)
             {
-                Vector2 cursor = GRoot.inst.GlobalToLocal(Stage.inst.touchPosition);
-                float bestDistSq = float.MaxValue;
-                for (int i = 0; i < _activeVisualCount; i++)
-                {
-                    if (!screenVisible[i]) continue;
-                    var vis = _pool[i];
-                    float halfW = vis.Width * 0.5f + 12f;
-                    float halfH = vis.Height * 0.5f + 16f;
-                    float dx = cursor.x - screenCenters[i].x;
-                    float dy = cursor.y - screenCenters[i].y;
-                    if (Mathf.Abs(dx) <= halfW && Mathf.Abs(dy) <= halfH)
-                    {
-                        float d2 = dx * dx + dy * dy;
-                        if (d2 < bestDistSq)
-                        {
-                            bestDistSq = d2;
-                            hoveredIdx = i;
-                        }
-                    }
-                }
+                Block(info.btn_ESC);
+                Block(info.btn_RoundCondition);
+                Block(info.btn_VictoryCondition);
+                Block(info.com_MapInfo?.com_Minimap);
+                Block(info.btn_WatchFollowSwitch);
+                Block(info.btn_ShowRelic);
+                Block(info.txt_ATK);
+                Block(info.txt_DEF);
+                BlockParts(info.list_Buff);
+                BlockParts(info.com_MapInfo?.btn_ShowMap);
+                BlockParts(info.com_GameModeComponent);
+                BlockParts(info.com_CampaignTask);
+                // Older versions of the game do not have these two.
+                BlockParts((info.GetChild("com_btns") as GComponent)?.GetChild("list_btns") as GComponent);
+                BlockParts(info.GetChild("com_HeroTrial") as GComponent);
             }
+            UIHandCardPanel hand = battle?.handCard?.UIObject;
+            if (hand == null || hand.isDisposed) return;
+            Block(hand.btn_Move);
+            Block(hand.com_Skill);
+            // The panel around the hand, which is as large as the screen among the cards.
+            Block(hand.GetChild("XINGSHU_HandPanelTouch"));
+            GComponent cards = hand.container_Card;
+            if (cards == null || cards.isDisposed) return;
+            for (int i = 0; i < cards.numChildren; i++)
+                if (cards.GetChildAt(i) is UIHandCard_Button_Card card) Block(card);
+        }
 
-            if (hoveredIdx >= 0 && _pool[hoveredIdx].Result != null)
+        private void BlockParts(GComponent parts)
+        {
+            if (parts == null || parts.isDisposed || !MonsterHeadBadgeHost.OnScreen(parts)) return;
+            for (int i = 0; i < parts.numChildren; i++) Block(parts.GetChildAt(i));
+        }
+
+        private void Block(GObject part)
+        {
+            if (!MonsterHeadBadgeHost.OnScreen(part)) return;
+            PanelBox box = Box(part);
+            // What covers most of the screen is a ground for something else, and leaves no place to go to.
+            if (box.W < GRoot.inst.width * .6f || box.H < GRoot.inst.height * .6f) _blocked.Add(box);
+        }
+
+        private static PanelBox Box(GObject part)
+        {
+            // The local origin is the pivot when that is the anchor.
+            Vector2 size = new Vector2(part.width, part.height), corner = part.pivotAsAnchor ? -Vector2.Scale(part.pivot, size) : Vector2.zero;
+            Vector2 a = part.TransformPoint(corner, GRoot.inst), b = part.TransformPoint(corner + size, GRoot.inst);
+            return new PanelBox(Math.Min(a.x, b.x), Math.Min(a.y, b.y), Math.Abs(b.x - a.x), Math.Abs(b.y - a.y));
+        }
+
+        // Whoever is on the board, from head to feet. About so tall is a character, and that is enough here.
+        private void NoteFigures(Camera camera)
+        {
+            _figures.Clear();
+            var players = SimpleSingletonProvider<GameLogicManager>.inst?.battle?.PlayerDatas;
+            if (players == null || camera == null) return;
+            for (int i = 0; i < players.Count; i++)
             {
-                var vis = _pool[hoveredIdx];
-                string tileName = ResolveLandName(nodeDict, vis.NodeId);
-                ShowDetailCard(vis.Result, tileName, screenCenters[hoveredIdx], vis.Height);
-            }
-            else
-            {
-                HideDetailCard();
+                BattlePlayerData player = players[i];
+                var animator = player?.CharacterInst != null ? player.CharacterInst.characterAnimator : null;
+                if (animator == null || animator.IsHide() ||
+                    player.characterType == CharacterType.Monster && player.Property?.HP != null && player.Property.HP.Value <= 0) continue;
+                Transform sprite = animator.transform;
+                float grown = Math.Abs(sprite.localScale.y);
+                if (grown < .001f) continue;
+                Vector3 feet = camera.WorldToScreenPoint(sprite.position);
+                Vector3 head = camera.WorldToScreenPoint(sprite.TransformPoint(0f, PlayerHeadTop.TypicalHeight / grown, 0f));
+                if (!(feet.z > .1f) || !(head.z > .1f) || !BadgePlate.Real(feet.x + feet.y + head.x + head.y)) continue;
+                Vector2 low = GRoot.inst.GlobalToLocal(new Vector2(feet.x, Screen.height - feet.y));
+                Vector2 high = GRoot.inst.GlobalToLocal(new Vector2(head.x, Screen.height - head.y));
+                float tall = low.y - high.y, wide = tall * .6f;
+                if (tall > 1f) _figures.Add(new PanelBox((low.x + high.x - wide) * .5f, high.y, wide, tall));
             }
         }
 
-        private void ShowDetailCard(LandingThreatResult result, string tileName, Vector2 anchorCenter, float badgeHeight)
+        // 2: the note could not be read there, or would lie on another plate. 1: over somebody. 0: nothing is there.
+        private int Crowd(PanelBox box)
         {
-            if (GRoot.inst == null) return;
-            if (_detailLayer == null || _detailLayer.isDisposed || _detailLayer.parent != GRoot.inst
-                || _detailRoot == null || _detailRoot.isDisposed || _detailRoot.parent != _detailLayer)
+            if (MonsterHeadBadgeHost.IntersectsHud(box.X, box.Y, box.W, box.H)) return 2;
+            foreach (PanelBox other in _blocked)
+                if (box.Meets(other)) return 2;
+            foreach (PanelBox other in _figures)
+                if (box.Meets(other)) return 1;
+            return 0;
+        }
+
+        private static bool IsOnScreen(PanelBox box) =>
+            box.X >= 4f && box.Y >= 4f && box.Right <= GRoot.inst.width - 4f && box.Bottom <= GRoot.inst.height - 4f;
+
+        // The board takes every click, so the notes only look where the pointer is.
+        private LandingMark Pointed(bool window)
+        {
+            Stage stage = Stage.inst;
+            if (stage == null) return null;
+            if (Stage.touchScreen && stage.touchCount == 0)
             {
-                if (_detailRoot != null && !_detailRoot.isDisposed) _detailRoot.Dispose();
-                if (_detailLayer != null && !_detailLayer.isDisposed) _detailLayer.Dispose();
-                _detailLayer = new GComponent
-                {
-                    name = "XINGSHU_LandingThreatDetailLayer",
-                    touchable = false,
-                    opaque = false,
-                    sortingOrder = 175,
-                };
-                _detailLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
-                GRoot.inst.AddChild(_detailLayer);
-
-                _detailRoot = new GComponent
-                {
-                    name = "XINGSHU_LandingThreat_DetailCard",
-                    touchable = false,
-                    opaque = false,
-                };
-                _detailPlate = new PanelCanvas(_detailRoot);
-                _detailText = new GTextField
-                {
-                    name = "XINGSHU_LandingThreat_DetailText",
-                    touchable = false,
-                    singleLine = false,
-                    autoSize = AutoSizeType.Both,
-                };
-                _detailRoot.AddChild(_detailText);
-                _detailLayer.AddChild(_detailRoot);
-                _lastDetailText = "";
+                // The game keeps the tile or the card that has been tapped.
+                foreach (LandingMark mark in _marks)
+                    if (mark.HasNote && mark.Chosen) return mark;
+                return null;
             }
-            _detailLayer.SetXY(0f, 0f);
-            if (_detailLayer.width != GRoot.inst.width || _detailLayer.height != GRoot.inst.height)
+            if (Stage.touchScreen ? stage.touchCount != 1 : Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2)) return null;
+            // The window of the dice takes the pointer everywhere, also where one looks through it.
+            if (!window && GRoot.inst.touchTarget != null) return null;
+            foreach (PanelBox other in _blocked)
+                if (PanelTip.Points(other)) return null;
+            foreach (LandingMark mark in _marks)
+                if (mark.Under()) return mark;
+            return null;
+        }
+
+        private void EnsureLayer(int order)
+        {
+            if (PanelParts.Lost(_layer, GRoot.inst))
             {
-                _detailLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
+                PanelParts.Drop(ref _layer);
+                _layer = new GComponent { name = "XINGSHU_LandingThreatLayer", touchable = false, opaque = false };
+                GRoot.inst.AddChild(_layer);
             }
-            _detailLayer.visible = true;
-
-            string text = LandingThreatMath.FormatHoverDetailText(result, tileName);
-            if (_lastDetailText != text)
-            {
-                _lastDetailText = text;
-                ComicChrome.ApplyLabelStyle(_detailText, XingShuMobileUIHelper.IsMobile ? 16 : 13, ComicChrome.Text, bold: false, stroke: 1.0f);
-                var tf = _detailText.textFormat;
-                tf.lineSpacing = 4;
-                _detailText.textFormat = tf;
-                _detailText.text = text;
-
-                GetSeverityPalette(result.Severity, result.TargetUntargetable, out int ringRgb, out _, out _, out _, out _);
-                _detailW = Mathf.Max(184f, _detailText.width + 26f);
-                _detailH = Mathf.Max(48f, _detailText.height + 20f);
-                _detailRoot.SetSize(_detailW, _detailH);
-                ComicChrome.PaintPlate(_detailPlate, 0f, 0f, _detailW, _detailH,
-                    faceRgb: ComicChrome.Face, corner: 10f, rim: 2.5f, dieCut: false, halftone: true,
-                    innerRingRgb: ringRgb, innerRingW: 1.6f);
-                _detailText.SetXY(13f, 10f);
-            }
-
-            float rawX = anchorCenter.x - _detailW * 0.5f;
-            float rawY = anchorCenter.y - badgeHeight * 0.5f - _detailH - 10f;
-            if (rawY < 10f)
-            {
-                rawY = anchorCenter.y + badgeHeight * 0.5f + 10f;
-            }
-
-            FloatingHintLayoutMath.ClampXYToBounds(
-                GRoot.inst.width, GRoot.inst.height,
-                _detailW, _detailH,
-                1f, rawX, rawY, 10f,
-                out float cx, out float cy);
-
-            _detailRoot.SetXY(cx, cy);
-            _detailRoot.visible = true;
+            // All panels of the game have an order of their own. Without one it stays below them.
+            if (_layer.sortingOrder != order) _layer.sortingOrder = order;
+            if (_layer.width != GRoot.inst.width || _layer.height != GRoot.inst.height) _layer.SetSize(GRoot.inst.width, GRoot.inst.height);
         }
 
         private static string ResolveMonsterDisplayName(BattlePlayerData bpd, int heroId)
@@ -1447,52 +1220,35 @@ namespace XingShuRuntime.Targeting
 
         private void ClearActiveState(string statusText)
         {
-            HideAllVisuals();
+            HideMarks();
             _latestResults.Clear();
             _lastTargetSig = "";
             _summary = statusText;
         }
 
-        private void HideAllVisuals()
+        private void HideMarks()
         {
-            _activeVisualCount = 0;
-            for (int i = 0; i < _pool.Count; i++)
-            {
-                SetBadgeVisible(_pool[i], false);
-            }
-            HideDetailCard();
+            if (!_shown) return;
+            _shown = false;
+            foreach (LandingMark mark in _marks) mark.Hide();
         }
 
-        private void HideDetailCard()
+        private void LeaveCard()
         {
-            if (_detailLayer != null && !_detailLayer.isDisposed) _detailLayer.visible = false;
-            if (_detailRoot != null && !_detailRoot.isDisposed) _detailRoot.visible = false;
+            foreach (LandingMark mark in _marks) PanelTip.Leave(mark);
         }
 
-        private static void SetBadgeVisible(BadgeVisual vis, bool visible)
+        private void ClearMarks(int from)
         {
-            if (vis == null) return;
-            if (vis.Root != null && !vis.Root.isDisposed) vis.Root.visible = visible;
+            for (int i = from; i < _marks.Count; i++) _marks[i].Dispose();
+            _marks.RemoveRange(from, _marks.Count - from);
         }
 
-        private void DisposeAllVisuals()
+        private void DropMarks()
         {
-            for (int i = 0; i < _pool.Count; i++)
-            {
-                var v = _pool[i];
-                if (v.Root != null && !v.Root.isDisposed) v.Root.Dispose();
-            }
-            _pool.Clear();
-            _activeVisualCount = 0;
-            if (_badgeLayer != null && !_badgeLayer.isDisposed) _badgeLayer.Dispose();
-            _badgeLayer = null;
-            if (_detailRoot != null && !_detailRoot.isDisposed) _detailRoot.Dispose();
-            _detailRoot = null;
-            if (_detailLayer != null && !_detailLayer.isDisposed) _detailLayer.Dispose();
-            _detailLayer = null;
-            _detailPlate = null;
-            _detailText = null;
-            _lastDetailText = "";
+            _shown = false;
+            ClearMarks(0);
+            PanelParts.Drop(ref _layer);
         }
     }
 }

@@ -30,6 +30,9 @@ namespace XingShuRuntime.MatchPort
         private long _startTime;
 
         private static PredictActionS2C _lastObservedPredict;
+        private const int MonsterGateAction = 5213;
+        // Whom a gate to the monsters has asked where to go, and the number of that question.
+        private static long _gatePlayer, _gateSn;
         private static PVEShopBuyS2C _lastObservedPveShop;
         private static readonly Dictionary<long, int> _pendingPlantShopGold = new Dictionary<long, int>(4);
         private static readonly int[] FallbackPlantBuildingCardPool = { 21026, 21027, 21028, 21029, 21030, 21031 };
@@ -240,6 +243,7 @@ namespace XingShuRuntime.MatchPort
                     _roomId = rid;
                     _startTime = st;
                     _lastObservedPredict = null;
+                    _gatePlayer = 0L;
                     _lastObservedPveShop = null;
                     _pendingPlantShopGold.Clear();
                     FannyEvents.Clear();
@@ -748,10 +752,37 @@ namespace XingShuRuntime.MatchPort
             _rpc = null;
         }
 
+        // Whether the player still has to say which monster the gate sends them to. Cards and skills open
+        // the same window, and it does not know who has opened it.
+        internal static bool AsksForMonster(long playerId)
+        {
+            if (playerId == 0L || _gatePlayer != playerId || !SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
+            var room = SimpleSingletonProvider<GameLogicManager>.inst.room?.curRoomInfo;
+            return room?._finishSn != null && !room._finishSn.Contains(_gateSn);
+        }
+
+        private static void ObserveMonsterGate(PredictActionS2C model)
+        {
+            var actions = model.Actions;
+            for (int i = 0; actions != null && i < actions.Count; i++)
+            {
+                var action = actions[i];
+                if (action == null || action.NotBro) continue;
+                if (action.Id == MonsterGateAction)
+                {
+                    _gatePlayer = action.PlayerId;
+                    _gateSn = action.Sn;
+                }
+                // The next question to the same player: the one before is over, however that came.
+                else if (action.PlayerId == _gatePlayer) _gatePlayer = 0L;
+            }
+        }
+
         internal static void ObservePredictExternal(PredictActionS2C model)
         {
             if (model == null || ReferenceEquals(_lastObservedPredict, model)) return;
             _lastObservedPredict = model;
+            ObserveMonsterGate(model);
 
             int round = ResolveCurrentRound(model.RoomRound);
             double now = ThinkingClock.RealSeconds();

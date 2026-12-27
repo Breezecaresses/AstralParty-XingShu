@@ -1191,18 +1191,20 @@ namespace XingShu.Tests
             };
 
             // Case 63: Counterfactual relocation to landing tile 20 -> BOTH Monster A (3 steps, Slot 0 tie-break) and Monster B (3 steps) hit self!
-            var land20 = LandingThreatMath.EvaluateLandingTile(board, prios, livePlayers, 100L, 20, monsters, 10, true, 4);
-            AssertCheck("Case 63: 反事实落点模拟：落点#20被双怪集火(Confirmed=2, MinDist=3)",
-                land20.ConfirmedCount == 2 && land20.PossibleCount == 0 && land20.MinDistance == 3 && land20.Severity == LandingThreatSeverity.Danger2,
-                string.Format("conf={0}, poss={1}, minD={2}, sev={3}", land20.ConfirmedCount, land20.PossibleCount, land20.MinDistance, land20.Severity));
+            var land20 = LandingThreatMath.EvaluateLandingTile(board, prios, livePlayers, 100L, 20, monsters, 4);
+            // Three steps away is a throw of 3 or more, so 80% for each of them, and 96% that at least one comes.
+            AssertCheck("Case 63: 反事实落点模拟：两只怪各隔 3 格，各 80%，合计 96%",
+                land20.Threats.Count == 2 && land20.Threats[0].Distance == 3 && land20.Threats[1].Distance == 3 &&
+                Near(land20.Threats[0].Chance, .8) && Near(land20.Threats[1].Chance, .8) && land20.Percent == 96 && !land20.AnyUnsure,
+                Describe(land20));
 
             // Case 64: Landing tile 31 is shielded by teammate at 30 -> 0 monsters can hit self!
-            var land31 = LandingThreatMath.EvaluateLandingTile(board, prios, livePlayers, 100L, 31, monsters, 10, true, 4);
-            AssertCheck("Case 64: 队友在#30挡路时，落点#31安全(0怪)",
-                land31.ConfirmedCount == 0 && land31.PossibleCount == 0 && land31.Severity == LandingThreatSeverity.Safe,
-                string.Format("conf={0}, poss={1}", land31.ConfirmedCount, land31.PossibleCount));
+            var land31 = LandingThreatMath.EvaluateLandingTile(board, prios, livePlayers, 100L, 31, monsters, 4);
+            AssertCheck("Case 64: 队友在#30挡路时，怪物打不到落点#31",
+                land31.Threats.Count == 0 && land31.Percent == 0 && LandingThreatMath.Title(land31) == "停在这一格，怪物打不到",
+                Describe(land31));
 
-            // Case 65: Random-fork uncertainty (all players behind monster at fork) -> PossibleCount=1 (0~1怪)
+            // Case 65: Random-fork uncertainty (all players behind monster at fork) -> half of 60%
             var behindBoard = new Dictionary<int, List<int>>
             {
                 { 0, new List<int> { 1 } },
@@ -1222,15 +1224,14 @@ namespace XingShu.Tests
             {
                 new CandidatePlayer(100L, 6, 0f, false, 0, true, true, true)
             };
-            var landBehind = LandingThreatMath.EvaluateLandingTile(behindBoard, null, behindPlayers, 100L, 0, behindMonsters, 10, true, 2);
-            AssertCheck("Case 65: 环路全员在身后触发随机分叉，记为可能受击(0~1怪)且同时标记同格怪",
-                landBehind.ConfirmedCount == 0 && landBehind.PossibleCount == 1 && landBehind.StandingMonsterCount == 1 &&
-                landBehind.Severity == LandingThreatSeverity.PossibleOnly &&
-                LandingThreatMath.FormatBadgeText(landBehind, false).Contains("0~1怪") &&
-                LandingThreatMath.FormatBadgeText(landBehind, false).Contains("踩怪"),
-                string.Format("conf={0}, poss={1}, stand={2}, txt={3}", landBehind.ConfirmedCount, landBehind.PossibleCount, landBehind.StandingMonsterCount, LandingThreatMath.FormatBadgeText(landBehind, false)));
+            var landBehind = LandingThreatMath.EvaluateLandingTile(behindBoard, null, behindPlayers, 100L, 0, behindMonsters, 2);
+            AssertCheck("Case 65: 全员在身后时岔路随机：隔 5 格是 60%，两边各一半，所以是 30%",
+                landBehind.Threats.Count == 1 && landBehind.Threats[0].ByChance && !landBehind.AnyUnsure &&
+                landBehind.Threats[0].Distance == 5 && landBehind.Percent == 30 &&
+                LandingThreatMath.Say(landBehind.Threats[0], true) == "隔 5 格，它在岔路上随机选一边走",
+                Describe(landBehind));
 
-            // Case 66: Monster speed modifier (ExtraMovePoint -2 reduces 10-step reach to 8, blocking a 9-step target; +2 expands 6-step budget to 8)
+            // Case 66: Monster speed modifier: -2 reduces the reach from 10 steps to 8, +2 takes it to 12
             var line12 = new Dictionary<int, List<int>>();
             for (int n = 0; n <= 12; n++)
             {
@@ -1244,21 +1245,31 @@ namespace XingShu.Tests
                 new LandingMonsterActor { MonsterId = 9004L, HeroId = 1006, Name = "减速怪", CurrentNode = 0, ForwardSteps = new[] { 1 }, ExtraMovePoint = -2 }
             };
             var singlePlayer = new List<CandidatePlayer> { new CandidatePlayer(100L, 12, 0f, false, 0, true, true, true) };
-            var hitAt9WithSpeed = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 9, slowMonster, 10, includeMonsterSpeed: true);
-            var hitAt9NoSpeed = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 9, slowMonster, 10, includeMonsterSpeed: false);
-            AssertCheck("Case 66: 怪物减速(-2)使10格推演缩至8格，9格落点不再误报；关移速时恢复10格",
-                hitAt9WithSpeed.TotalPossibleCount == 0 && hitAt9NoSpeed.ConfirmedCount == 1 && hitAt9NoSpeed.MinDistance == 9,
-                string.Format("withSpd={0}, noSpd={1}", hitAt9WithSpeed.TotalPossibleCount, hitAt9NoSpeed.ConfirmedCount));
+            var slowAt9 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 9, slowMonster);
+            var slowAt8 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 8, slowMonster);
+            var fastMonster = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9004L, HeroId = 1006, Name = "加速怪", CurrentNode = 0, ForwardSteps = new[] { 1 }, ExtraMovePoint = 2 }
+            };
+            var fastAt12 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 12, fastMonster);
+            var fastAt3 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 3, fastMonster);
+            AssertCheck("Case 66: 减速 2 最远只到 8 格（掷出 10 点），加速 2 能到 12 格，隔 3 格掷几点都到",
+                slowAt9.Threats.Count == 0 && slowAt8.Percent == 10 && slowAt8.Threats[0].Need == 10 &&
+                fastAt12.Percent == 10 && fastAt3.Percent == 100 &&
+                LandingThreatMath.Say(slowAt8.Threats[0], true) == "隔 8 格，掷出 10 点才会打到你" &&
+                LandingThreatMath.Say(fastAt3.Threats[0], true) == "隔 3 格，掷出几点都会打到你" &&
+                LandingThreatMath.Title(fastAt3) == "停在这一格，一定会被怪物打到",
+                Describe(slowAt8) + " / " + Describe(fastAt12) + " / " + Describe(fastAt3));
 
             // Case 67: Taunt overrides onto teammate -> self landing tile is safe (0 threats)
             var tauntMonsters = new List<LandingMonsterActor>
             {
                 new LandingMonsterActor { MonsterId = 9005L, HeroId = 1005, Name = "嘲讽受控怪", CurrentNode = 0, ForwardSteps = new[] { 1 }, TauntTargetIds = new[] { 200L } }
             };
-            var tauntLand20 = LandingThreatMath.EvaluateLandingTile(board, prios, livePlayers, 100L, 20, tauntMonsters, 10, true);
+            var tauntLand20 = LandingThreatMath.EvaluateLandingTile(board, prios, livePlayers, 100L, 20, tauntMonsters);
             AssertCheck("Case 67: 怪物被队友嘲讽时，不会把落点上的自己计入受击",
-                tauntLand20.TotalPossibleCount == 0,
-                string.Format("total={0}", tauntLand20.TotalPossibleCount));
+                tauntLand20.Threats.Count == 0,
+                string.Format("total={0}", tauntLand20.Threats.Count));
 
             // Case 68: Warden (1067) chases teammate with CrimeNum > 0 over closer non-criminal self
             var crimePlayers = new List<CandidatePlayer>
@@ -1270,12 +1281,12 @@ namespace XingShu.Tests
             {
                 new LandingMonsterActor { MonsterId = 9006L, HeroId = MonsterTargetMath.MonsterHeroIdWarden, Name = "典狱长", CurrentNode = 0, ForwardSteps = new[] { 1 } }
             };
-            var wardenRes = LandingThreatMath.EvaluateLandingTile(board, prios, crimePlayers, 100L, 20, wardenList, 10, true);
+            var wardenRes = LandingThreatMath.EvaluateLandingTile(board, prios, crimePlayers, 100L, 20, wardenList);
             AssertCheck("Case 68: 典狱长优先追有罪证队友，无罪证玩家在#20不受击(0怪)",
-                wardenRes.TotalPossibleCount == 0,
-                string.Format("total={0}", wardenRes.TotalPossibleCount));
+                wardenRes.Threats.Count == 0,
+                string.Format("total={0}", wardenRes.Threats.Count));
 
-            // Case 69: Untargetable self (隐匿/免战) -> 0 threats & badge marks 免战·0怪
+            // Case 69: Untargetable self (隐匿/免战) -> nobody starts a fight, and it says so
             var stealthPlayers = new List<CandidatePlayer>
             {
                 new CandidatePlayer(100L, 12, 0f, false, 0, true, true, true) { IsUntargetable = true }
@@ -1284,38 +1295,41 @@ namespace XingShu.Tests
             {
                 new LandingMonsterActor { MonsterId = 9007L, HeroId = 1007, Name = "近身怪", CurrentNode = 0, ForwardSteps = new[] { 1 } }
             };
-            var stealthRes = LandingThreatMath.EvaluateLandingTile(line12, null, stealthPlayers, 100L, 3, stealthMonster, 10, true);
-            AssertCheck("Case 69: 玩家隐匿/免战时落点安全并标注免战·0怪",
-                stealthRes.TargetUntargetable && stealthRes.TotalPossibleCount == 0 &&
-                LandingThreatMath.FormatBadgeText(stealthRes, true) == "免战·0怪",
-                LandingThreatMath.FormatBadgeText(stealthRes, true));
+            var stealthRes = LandingThreatMath.EvaluateLandingTile(line12, null, stealthPlayers, 100L, 3, stealthMonster);
+            AssertCheck("Case 69: 不能被挑战时写“不会被怪物挑战”，并说明状态消失以后会变",
+                stealthRes.TargetUntargetable && stealthRes.Threats.Count == 0 &&
+                LandingThreatMath.Title(stealthRes) == "停在这一格，不会被怪物挑战" &&
+                LandingThreatMath.Remark(stealthRes, false) == "不能被挑战的状态消失以后，结果会变。怪物的技能不算在内。",
+                LandingThreatMath.Title(stealthRes));
 
-            // Case 70: Unknown direction monster never fabricates false threat & increments UnknownDirectionMonsterCount
+            // Case 70: Without a known direction there is no number, only that it may come. One that cannot get here either way is left out
             var unknownDirMonsters = new List<LandingMonsterActor>
             {
-                new LandingMonsterActor { MonsterId = 9008L, HeroId = 1006, Name = "未同步怪", CurrentNode = 0, ForwardSteps = null },
+                new LandingMonsterActor { MonsterId = 9008L, HeroId = 1006, Name = "未同步怪", CurrentNode = 1, ForwardSteps = null },
                 new LandingMonsterActor { MonsterId = 9009L, HeroId = 1009, Name = "推估怪", CurrentNode = 1, ForwardSteps = new[] { 2 }, DirectionInferred = true },
             };
-            var unkRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 4, unknownDirMonsters, 10, true);
-            AssertCheck("Case 70: 未知方向怪不虚报，推估方向怪降级为可能受击(PossibleCount=1)",
-                unkRes.UnknownDirectionMonsterCount == 1 && unkRes.ConfirmedCount == 0 && unkRes.PossibleCount == 1 &&
-                unkRes.Threats.Count == 1 && unkRes.Threats[0].Note == "方向推估",
-                string.Format("unk={0}, conf={1}, poss={2}", unkRes.UnknownDirectionMonsterCount, unkRes.ConfirmedCount, unkRes.PossibleCount));
+            var unkRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 4, unknownDirMonsters);
+            var unkFar = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 12, unknownDirMonsters);
+            AssertCheck("Case 70: 方向没读到的怪只写“可能”，不编数字；哪边都到不了的不算",
+                unkRes.Threats.Count == 2 && unkRes.OnlyUnsure && unkRes.Percent == 0 && unkRes.Threats[0].Chance == 0.0 &&
+                unkRes.Threats[0].DirectionInferred && LandingThreatMath.Title(unkRes) == "停在这一格，可能会被怪物打到" &&
+                LandingThreatMath.Say(unkRes.Threats[0], true).EndsWith("它朝哪边走还没读到") && unkFar.Threats.Count == 0,
+                Describe(unkRes) + " / " + Describe(unkFar));
 
-            // Case 71: 3+ monsters -> Critical3Plus severity & hover detail lists all monster names
+            // Case 71: Three monsters 5, 4 and 3 steps away, the nearest first
             var tripleMonsters = new List<LandingMonsterActor>
             {
                 new LandingMonsterActor { MonsterId = 9010L, HeroId = 1002, Name = "怪一", CurrentNode = 0, ForwardSteps = new[] { 1 } },
                 new LandingMonsterActor { MonsterId = 9011L, HeroId = 1011, Name = "怪二", CurrentNode = 1, ForwardSteps = new[] { 2 } },
                 new LandingMonsterActor { MonsterId = 9012L, HeroId = 1013, Name = "怪三", CurrentNode = 2, ForwardSteps = new[] { 3 } },
             };
-            var critRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 5, tripleMonsters, 10, true, 5);
-            string detail = LandingThreatMath.FormatHoverDetailText(critRes, "商店格");
-            AssertCheck("Case 71: 3怪集火判定为 Critical3Plus 且悬停明细按近→远列出全部怪物",
-                critRes.ConfirmedCount == 3 && critRes.Severity == LandingThreatSeverity.Critical3Plus &&
-                critRes.MinDistance == 3 && critRes.Threats[0].MonsterName == "怪三" &&
-                detail.Contains("商店格") && detail.Contains("共 3 只怪可打到你") && detail.Contains("怪一") && detail.Contains("怪三"),
-                detail);
+            var critRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 5, tripleMonsters, 5);
+            AssertCheck("Case 71: 三只怪合计 1 - 0.4 * 0.3 * 0.2 = 98%，按可能性从大到小列出",
+                critRes.Threats.Count == 3 && critRes.Percent == 98 && critRes.Threats[0].MonsterName == "怪三" && critRes.Threats[2].MonsterName == "怪一" &&
+                LandingThreatMath.Title(critRes) == "停在这一格，被打的可能性是 98%" &&
+                LandingThreatMath.Say(critRes.Threats[0], true) == "隔 3 格，掷出 3 点以上就会打到你" &&
+                LandingThreatMath.Say(critRes.Threats[0], false) == "隔 3 格，掷出 3 点以上就会打到队友",
+                Describe(critRes));
 
             // Case 72: Treasure Barrel (1059) has 0 movement budget -> never counts as attack threat (and doesn't pollute unknown dir)
             var barrelMonsters = new List<LandingMonsterActor>
@@ -1323,21 +1337,21 @@ namespace XingShu.Tests
                 new LandingMonsterActor { MonsterId = 9013L, HeroId = 1059, Name = "宝藏桶", CurrentNode = 0, ForwardSteps = new[] { 1 } },
                 new LandingMonsterActor { MonsterId = 9014L, HeroId = 1059, Name = "无向宝藏桶", CurrentNode = 1, ForwardSteps = null },
             };
-            var barrelRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 2, barrelMonsters, 10, true);
-            AssertCheck("Case 72: 宝藏桶(1059)固定0步不计受击威胁且不误报未知方向",
-                barrelRes.TotalPossibleCount == 0 && barrelRes.UnknownDirectionMonsterCount == 0 && barrelRes.Severity == LandingThreatSeverity.Safe,
-                string.Format("total={0}, unk={1}", barrelRes.TotalPossibleCount, barrelRes.UnknownDirectionMonsterCount));
+            var barrelRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 2, barrelMonsters);
+            AssertCheck("Case 72: 宝藏桶(1059)固定 0 步，不计受击威胁",
+                barrelRes.Threats.Count == 0, Describe(barrelRes));
 
             // Case 73: Red Spirit (1008) fixed 3 steps (self-destruct on pass-by): hits at 3 steps, safe at 4 steps
             var redSpirit = new List<LandingMonsterActor>
             {
                 new LandingMonsterActor { MonsterId = 9015L, HeroId = 1008, Name = "狂躁红灵", CurrentNode = 0, ForwardSteps = new[] { 1 }, ExtraMovePoint = 5 }
             };
-            var redAt3 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 3, redSpirit, 10, true);
-            var redAt4 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 4, redSpirit, 10, true);
-            AssertCheck("Case 73: 狂躁红灵(1008)固定3步：3格内记为受击预警，4格安全不受额外移速/10步影响",
-                redAt3.ConfirmedCount == 1 && redAt3.MinDistance == 3 && redAt4.TotalPossibleCount == 0,
-                string.Format("at3={0}(d={1}), at4={2}", redAt3.ConfirmedCount, redAt3.MinDistance, redAt4.TotalPossibleCount));
+            var redAt3 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 3, redSpirit);
+            var redAt4 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 4, redSpirit);
+            AssertCheck("Case 73: 狂躁红灵(1008)固定 3 步：3 格内一定碰到，4 格碰不到，不受加速影响",
+                redAt3.Percent == 100 && redAt3.Threats[0].FixedSteps == 3 && redAt4.Threats.Count == 0 &&
+                LandingThreatMath.Say(redAt3.Threats[0], true) == "隔 3 格，它每次固定走 3 格，一定会碰到你",
+                Describe(redAt3) + " / " + Describe(redAt4));
 
             // Case 74: Passive / LeavesAlone monsters (1010, unprovoked Referee 1061) and coin-stealing pass-through (1001/1070) do not count as attack threats;
             // provoked Referee (1061) attacks within fixed 6 steps and misses at 7 steps
@@ -1348,16 +1362,16 @@ namespace XingShu.Tests
                 new LandingMonsterActor { MonsterId = 9018L, HeroId = 1001, Name = "偷币小贼", CurrentNode = 0, ForwardSteps = new[] { 1 } },
                 new LandingMonsterActor { MonsterId = 9019L, HeroId = 1070, Name = "劫匪", CurrentNode = 0, ForwardSteps = new[] { 1 } },
             };
-            var passiveRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 2, passiveMonsters, 10, true);
+            var passiveRes = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 2, passiveMonsters);
             var provokedRef = new List<LandingMonsterActor>
             {
                 new LandingMonsterActor { MonsterId = 9020L, HeroId = 1061, Name = "激怒裁判", CurrentNode = 0, ForwardSteps = new[] { 1 }, Provoked = true }
             };
-            var refAt6 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 6, provokedRef, 10, true);
-            var refAt7 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 7, provokedRef, 10, true);
-            AssertCheck("Case 74: 温和怪/未激怒裁判/纯偷币途经怪不计受击；激怒裁判(1061)按固定6步推演",
-                passiveRes.TotalPossibleCount == 0 && refAt6.ConfirmedCount == 1 && refAt6.MinDistance == 6 && refAt7.TotalPossibleCount == 0,
-                string.Format("passive={0}, ref6={1}, ref7={2}", passiveRes.TotalPossibleCount, refAt6.ConfirmedCount, refAt7.TotalPossibleCount));
+            var refAt6 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 6, provokedRef);
+            var refAt7 = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 7, provokedRef);
+            AssertCheck("Case 74: 温和怪、未激怒裁判、只偷钱的怪不计受击；激怒的裁判(1061)固定 6 步",
+                passiveRes.Threats.Count == 0 && refAt6.Percent == 100 && refAt6.Threats[0].Distance == 6 && refAt7.Threats.Count == 0,
+                Describe(passiveRes) + " / " + Describe(refAt6) + " / " + Describe(refAt7));
 
             // Case 75: Unprovoked Guard (1068) & Unrevealed Warden (1067) skip innocent player even when alone;
             // provoked Guard / revealed Warden / criminal player ARE threats
@@ -1366,18 +1380,18 @@ namespace XingShu.Tests
                 new LandingMonsterActor { MonsterId = 9021L, HeroId = 1068, Name = "看守", CurrentNode = 0, ForwardSteps = new[] { 1 }, Provoked = false },
                 new LandingMonsterActor { MonsterId = 9022L, HeroId = 1067, Name = "典狱长", CurrentNode = 1, ForwardSteps = new[] { 2 }, WardenRevealed = false },
             };
-            var lawInnocent = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 3, lawMonsters, 10, true);
+            var lawInnocent = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 3, lawMonsters);
             var criminalSelf = new List<CandidatePlayer> { new CandidatePlayer(100L, 12, 0f, false, 0, true, true, true) { CrimeNum = 1 } };
-            var lawCriminal = LandingThreatMath.EvaluateLandingTile(line12, null, criminalSelf, 100L, 3, lawMonsters, 10, true);
+            var lawCriminal = LandingThreatMath.EvaluateLandingTile(line12, null, criminalSelf, 100L, 3, lawMonsters);
             var unboundLawMonsters = new List<LandingMonsterActor>
             {
                 new LandingMonsterActor { MonsterId = 9021L, HeroId = 1068, Name = "看守", CurrentNode = 0, ForwardSteps = new[] { 1 }, Provoked = true },
                 new LandingMonsterActor { MonsterId = 9022L, HeroId = 1067, Name = "典狱长", CurrentNode = 1, ForwardSteps = new[] { 2 }, WardenRevealed = true },
             };
-            var lawUnbound = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 3, unboundLawMonsters, 10, true);
+            var lawUnbound = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 3, unboundLawMonsters);
             AssertCheck("Case 75: 未激怒看守/未揭示典狱长不打无罪玩家；有罪或激怒/揭示后均计受击威胁",
-                lawInnocent.TotalPossibleCount == 0 && lawCriminal.ConfirmedCount == 2 && lawUnbound.ConfirmedCount == 2,
-                string.Format("innocent={0}, criminal={1}, unbound={2}", lawInnocent.TotalPossibleCount, lawCriminal.ConfirmedCount, lawUnbound.ConfirmedCount));
+                lawInnocent.Threats.Count == 0 && lawCriminal.Threats.Count == 2 && lawUnbound.Threats.Count == 2,
+                Describe(lawInnocent) + " / " + Describe(lawCriminal) + " / " + Describe(lawUnbound));
 
             // Case 76: Mandarin Duck (1047) with PairMark (10470101) turns freely without explicit ForwardSteps
             var markedSelf = new List<CandidatePlayer> { new CandidatePlayer(100L, 10, 0f, false, 0, true, true, true) { IsPairMarked = true } };
@@ -1385,10 +1399,109 @@ namespace XingShu.Tests
             {
                 new LandingMonsterActor { MonsterId = 9023L, HeroId = MonsterTargetMath.MonsterHeroIdDuck, Name = "鸳鸯", CurrentNode = 5, ForwardSteps = null }
             };
-            var duckRes = LandingThreatMath.EvaluateLandingTile(line12, null, markedSelf, 100L, 2, duckMonsters, 10, true);
+            var duckRes = LandingThreatMath.EvaluateLandingTile(line12, null, markedSelf, 100L, 2, duckMonsters);
             AssertCheck("Case 76: 鸳鸯(1047)存在连理标记时无箭头亦可自由掉头追击落点",
-                duckRes.ConfirmedCount == 1 && duckRes.MinDistance == 3 && duckRes.UnknownDirectionMonsterCount == 0,
-                string.Format("conf={0}, dist={1}, unk={2}", duckRes.ConfirmedCount, duckRes.MinDistance, duckRes.UnknownDirectionMonsterCount));
+                duckRes.Threats.Count == 1 && duckRes.Threats[0].Distance == 3 && duckRes.Percent == 80 && !duckRes.AnyUnsure,
+                Describe(duckRes));
+
+            // Case 77: The pirate king is not on the list of attackers, but once awake it fights everybody
+            LandingThreatResult King(bool awake, bool rests) => LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 4,
+                new List<LandingMonsterActor>
+                {
+                    new LandingMonsterActor { MonsterId = 9024L, HeroId = 1004, Name = "海盗王嘎呜", CurrentNode = 0, ForwardSteps = new[] { 1 }, AwakeBoss = awake, Rests = rests }
+                });
+            AssertCheck("Case 77: 海盗王嘎呜醒着算 70%，没醒时不算",
+                King(true, false).Percent == 70 && King(false, false).Threats.Count == 0 && King(false, true).Threats.Count == 0,
+                Describe(King(true, false)));
+
+            // Case 78: Any other one that rests stays where it is
+            var resting = new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9025L, HeroId = 1003, Name = "睡着的怪", CurrentNode = 0, ForwardSteps = new[] { 1 }, Rests = true }
+            };
+            AssertCheck("Case 78: 暂时不动的怪不算",
+                LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 2, resting).Threats.Count == 0, "resting monster counted");
+
+            // Case 79: One with a known way and one without: the number holds for the first, and is the least it can be
+            var mixed = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 4, new List<LandingMonsterActor>
+            {
+                new LandingMonsterActor { MonsterId = 9026L, HeroId = 1003, Name = "甲", CurrentNode = 0, ForwardSteps = new[] { 1 } },
+                new LandingMonsterActor { MonsterId = 9027L, HeroId = 1003, Name = "乙", CurrentNode = 8, ForwardSteps = null },
+            });
+            AssertCheck("Case 79: 有一只方向没读到时，标题写“至少”，说得出数字的排前面",
+                mixed.Percent == 70 && mixed.AnyUnsure && !mixed.OnlyUnsure && mixed.Threats[0].MonsterName == "甲" &&
+                LandingThreatMath.Title(mixed) == "停在这一格，被打的可能性至少是 70%",
+                Describe(mixed));
+
+            // Case 80: Two forks one after the other. Whoever is behind the monster only meets it on one of four ways
+            var twoForks = new Dictionary<int, List<int>>
+            {
+                { 0, new List<int> { 1 } }, { 1, new List<int> { 0, 2, 3 } }, { 2, new List<int> { 1, 4, 5 } }, { 3, new List<int> { 1 } },
+                { 4, new List<int> { 2, 6 } }, { 5, new List<int> { 2 } }, { 6, new List<int> { 4, 7 } }, { 7, new List<int> { 6, 8 } },
+                { 8, new List<int> { 7, 0 } },
+            };
+            var quarter = LandingThreatMath.EvaluateLandingTile(twoForks, null, behindPlayers, 100L, 0, behindMonsters);
+            AssertCheck("Case 80: 连过两个随机岔路只有四分之一，隔 7 格是 40%，合起来 10%",
+                quarter.Percent == 10 && quarter.Threats[0].ByChance && quarter.Threats[0].Distance == 7, Describe(quarter));
+
+            // Case 81: The die itself, and the numbers that are written down
+            AssertCheck("Case 81: 十面骰的可能性和取整",
+                Near(LandingThreatMath.Reach(1, -5), 1) && Near(LandingThreatMath.Reach(2, 0), .9) && Near(LandingThreatMath.Reach(10, 0), .1) &&
+                LandingThreatMath.Reach(11, 0) == 0.0 && Near(LandingThreatMath.Reach(11, 1), .1) &&
+                LandingThreatMath.Percent(0.0) == 0 && LandingThreatMath.Percent(.001) == 1 && LandingThreatMath.Percent(.999) == 99 && LandingThreatMath.Percent(1.0) == 100,
+                "die or rounding is off");
+
+            // Case 82: What is written on the page with the settings, and under the list
+            string page = LandingThreatMath.FormatSummaryOverview(new[] { land20, land31, unkRes, stealthRes }, node => node == 20 ? "商店" : "");
+            AssertCheck("Case 82: 设置页概况和补充说明",
+                page.StartsWith("现在有 4 个落点：") && page.Contains("商店（4 步）：被打的可能性 96%，") && page.Contains("怪物打不到") &&
+                page.Contains("可能会被打到") && page.Contains("不会被打") &&
+                LandingThreatMath.FormatSummaryOverview(null, null).StartsWith("现在没有要选的落点") &&
+                LandingThreatMath.Remark(land31, true) == "怪物的技能和新出现的怪物不算在内。后面还有人没走，结果可能会变。" &&
+                LandingThreatMath.Remark(land20, false) == "", page);
+
+            // Case 83: The pinata hurts whoever it passes and walks on. Any other one stops at the first it meets
+            var inTheWay = new List<CandidatePlayer> { new CandidatePlayer(100L, 12, 0f, false, 0, true, true, true), new CandidatePlayer(200L, 2, 0f, false, 1, true, true, true) };
+            LandingThreatResult Past(int hero, int node) => LandingThreatMath.EvaluateLandingTile(line12, null, inTheWay, 100L, node,
+                new List<LandingMonsterActor> { new LandingMonsterActor { MonsterId = 9028L, HeroId = hero, Name = "怪", CurrentNode = 0, ForwardSteps = new[] { 1 } } });
+            AssertCheck("Case 83: 队友挡在前面时，糖果皮纳塔(1040)仍会走满 4 格碰到你，别的怪打不到",
+                Past(1040, 4).Percent == 100 && Past(1040, 5).Threats.Count == 0 && Past(1003, 4).Threats.Count == 0 && Past(1008, 3).Threats.Count == 0,
+                Describe(Past(1040, 4)) + " / " + Describe(Past(1003, 4)));
+
+            // Case 84: A gate sends one to the tile of a monster. Whoever stands there with it is not in its way,
+            // because it starts by walking on. On a small ring it can come back, unless it has been beaten
+            var ring = new Dictionary<int, List<int>>();
+            for (int i = 0; i < 6; i++) ring[i] = new List<int> { (i + 1) % 6, (i + 5) % 6 };
+            LandingThreatResult Gate(Dictionary<int, List<int>> board, int node, int step) => LandingThreatMath.EvaluateLandingTile(board, null, singlePlayer, 100L, node,
+                new List<LandingMonsterActor> { new LandingMonsterActor { MonsterId = 9029L, HeroId = 1003, Name = "玩具恐龙 1号", CurrentNode = node, ForwardSteps = new[] { step } } });
+            var fought = Gate(line12, 3, 4);
+            fought.Goal = "玩具恐龙 1号";
+            var again = Gate(ring, 0, 1);
+            again.Goal = "玩具恐龙 1号";
+            foreach (var threat in again.Threats) threat.FoughtFirst = true;
+            AssertCheck("Case 84: 突击后和怪物同一格不算被打；绕一圈能回来的写明“没被打倒的话”",
+                fought.Threats.Count == 0 && LandingThreatMath.Title(fought) == "突击后停在它那一格，怪物打不到" &&
+                again.Percent == 50 && LandingThreatMath.Title(again) == "突击后停在它那一格，被打的可能性是 50%" &&
+                LandingThreatMath.Say(again.Threats[0], true) == "没被打倒的话，隔 6 格，掷出 6 点以上就会打到你" &&
+                LandingThreatMath.FormatSummaryOverview(new[] { again }, node => "商店").Contains("玩具恐龙 1号那一格：被打的可能性 50%"),
+                Describe(fought) + " / " + Describe(again));
+
+            // Case 85: Whoever stops at the gate itself will not stay there
+            var atGate = LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, 4, new List<LandingMonsterActor>());
+            atGate.OnGate = true;
+            AssertCheck("Case 85: 停在突击门上时，说明会换到怪物那一格",
+                LandingThreatMath.Title(atGate) == "停在这一格，怪物打不到" &&
+                LandingThreatMath.Remark(atGate, false) == "这一格是怪物突击门，选了怪物会换到它那一格。怪物的技能和新出现的怪物不算在内。", LandingThreatMath.Remark(atGate, false));
+        }
+
+        private static bool Near(double a, double b) => Math.Abs(a - b) < 1e-9;
+
+        private static string Describe(LandingThreatResult result)
+        {
+            var text = new System.Text.StringBuilder().Append(result.Percent).Append('%').Append(result.AnyUnsure ? " unsure" : "");
+            foreach (var t in result.Threats)
+                text.AppendFormat(" [{0} d={1} p={2:0.###}{3}{4}]", t.MonsterName, t.Distance, t.Chance, t.Unsure ? " unsure" : "", t.ByChance ? " chance" : "");
+            return text.ToString();
         }
 
         private static Dictionary<int, List<int>> LoadFixture(string fileName)

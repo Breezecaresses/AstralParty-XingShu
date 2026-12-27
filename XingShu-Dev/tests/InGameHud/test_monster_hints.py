@@ -190,7 +190,7 @@ class RoutePaperTests(unittest.TestCase):
         # The same condition as the game has, so both of them see it wake up at once.
         sleeps = TARGET.split("private static bool Sleeps(int hero)", 1)[1].split("\n        }\n", 1)[0]
         self.assertIn("alarm.Triggerparams[0] > logic.battle.CurMaxGameProgress", sleeps)
-        self.assertIn("return Sleeps(hero);", TARGET.split("private static bool Rests(", 1)[1].split("catch", 1)[0])
+        self.assertIn("return Sleeps(hero);", TARGET.split("internal static bool Rests(", 1)[1].split("catch", 1)[0])
 
     def test_plates_at_the_edges_of_the_screen_stay_calm(self):
         read_plate = HOST.split("private static bool ReadNativePlate(", 1)[1].split("return true;", 1)[0]
