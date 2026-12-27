@@ -160,45 +160,61 @@ html.xsw-html:has(dialog[open]) {
   outline-offset: 2px;
 }
 
-/* -- 系统自带的下拉框 -------------------------------------------------------------- */
+/* -- 下拉选择器（统一自绘弹层，避免不同浏览器内核原生 select 出现双箭头） ---------------- */
 .xsw-pick {
   position: relative;
-  display: block;
+  display: inline-block;
   flex: 0 0 auto;
   width: -moz-fit-content;
   width: fit-content;
   max-width: 100%;
 }
 
-.xsw-pick > select {
+.xsw-pick > select,
+.xsw-pick > .xsw-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   max-width: 100%;
   height: 44px;
-  padding: 0 36px 0 14px;
+  padding: 0 13px 0 14px;
   border: 0;
   border-radius: 11px;
   background: none;
   color: var(--xs-text-2);
   font-size: 15px;
-  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
+  -webkit-appearance: none;
   appearance: none;
-  /* 照现在选中的字定宽；不认识这一句的浏览器按最长的一项来。 */
-  field-sizing: content;
+  transition: background-color var(--xs-fast) ease, color var(--xs-fast) ease;
 }
 
-.xsw-pick > select:hover {
+.xsw-pick-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsw-pick > select:hover,
+.xsw-pick > .xsw-pick-btn:hover,
+.xsw-pick[data-open] > .xsw-pick-btn {
   background: var(--xs-hover);
   color: var(--xs-text);
 }
 
 /* 单独放着的有底色，看得出能点。 */
-.xsw-pick[data-boxed] > select {
+.xsw-pick[data-boxed] > select,
+.xsw-pick[data-boxed] > .xsw-pick-btn {
   background: var(--xs-tile);
   color: var(--xs-text);
   font-weight: 600;
 }
 
-.xsw-pick[data-boxed] > select:hover {
+.xsw-pick[data-boxed] > select:hover,
+.xsw-pick[data-boxed] > .xsw-pick-btn:hover,
+.xsw-pick[data-boxed][data-open] > .xsw-pick-btn {
   background: var(--xs-line);
 }
 
@@ -208,13 +224,115 @@ html.xsw-html:has(dialog[open]) {
   color: var(--xs-text);
 }
 
-.xsw-pick > .xs-sign {
-  position: absolute;
-  top: 15px;
-  right: 14px;
+.xsw-pick > .xs-sign,
+.xsw-pick > .xsw-pick-btn > .xs-sign {
+  flex: 0 0 auto;
   color: var(--xs-text-3);
   font-size: 14px;
   pointer-events: none;
+  transition: transform var(--xs-fast) var(--xs-ease), color var(--xs-fast) ease;
+}
+
+.xsw-pick[data-open] > .xsw-pick-btn > .xs-sign {
+  color: var(--xs-text);
+  transform: rotate(180deg);
+}
+
+/* 放在页脚等行内文字里的紧凑模式 */
+.xsw-pick[data-inline] > .xsw-pick-btn {
+  height: auto;
+  gap: 5px;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border-radius: 8px;
+  color: inherit;
+  font-size: inherit;
+}
+
+.xsw-pick[data-inline] > .xsw-pick-btn > .xs-sign {
+  font-size: 12px;
+  color: currentColor;
+}
+
+/* 弹出的选项单：沿用 flat print 体系，只用实边分隔，不加虚影。 */
+.xsw-pick-menu {
+  position: fixed;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--xs-outline);
+  border-radius: var(--xs-r-card);
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform-origin: top left;
+  animation: xs-pop-in 130ms var(--xs-ease);
+}
+
+.xsw-pick-menu[data-side='up'] {
+  transform-origin: bottom left;
+}
+
+.xsw-pick-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.xsw-pick-opt > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xsw-pick-opt:hover,
+.xsw-pick-opt:focus-visible {
+  background: var(--xs-hover);
+  color: var(--xs-text);
+}
+
+.xsw-pick-opt[aria-selected='true'] {
+  background: var(--xs-tile);
+  color: var(--xs-text);
+  font-weight: 700;
+}
+
+.xsw-pick-opt > .xs-sign {
+  flex: 0 0 auto;
+  font-size: 13px;
+  color: var(--xs-pink-text);
+}
+
+.xsw-pick-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xsw-pick-group-label {
+  padding: 2px 10px 4px;
+  color: var(--xs-text-3);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 /* 字小于 16px 的下拉框，iPhone 点开会把整页放大。 */
@@ -403,6 +521,7 @@ html.xsw-html:has(dialog[open]) {
   padding: 0 14px 0 24px;
   border-radius: var(--xs-r-btn);
   color: var(--xs-text-3);
+  white-space: nowrap;
   transition: color var(--xs-fast) ease;
 }
 
@@ -651,8 +770,9 @@ html.xsw-html:has(dialog[open]) {
 }
 
 .xsw-look {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  cursor: pointer;
 }
 
 .xsw-look > span::after {
@@ -671,6 +791,7 @@ html.xsw-html:has(dialog[open]) {
   background: none;
   color: inherit;
   cursor: pointer;
+  -webkit-appearance: none;
   appearance: none;
 }
 

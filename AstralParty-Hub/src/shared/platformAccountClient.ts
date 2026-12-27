@@ -2064,3 +2064,298 @@ export async function deleteBotFeedback(feedbackId: string): Promise<{ ok: boole
     },
   );
 }
+
+/* ==========================================================================
+   Mod 许愿台 (Workshop Mod Wishlist) & 插件问题总反馈 (Plugin Issue Feedback)
+   ========================================================================== */
+
+export type ModWishCategory = 'tool' | 'skin' | 'card' | 'voice';
+export type ModWishPlatform = 'both' | 'pc' | 'android';
+export type ModWishStatus = 'open' | 'planned' | 'building' | 'shipped' | 'declined';
+export type ModWishSort = 'hot' | 'latest' | 'shipped';
+
+export interface ModWishItem {
+  id: string;
+  category: ModWishCategory;
+  platform: ModWishPlatform;
+  title: string;
+  detail: string;
+  referenceNote: string;
+  authorName: string;
+  authorUid: number | null;
+  authorRole: string;
+  authorIsOfficial: boolean;
+  authorAvatarColor: string;
+  authorAvatarUrl: string | null;
+  status: ModWishStatus;
+  adminReply: string;
+  repliedBy: string;
+  repliedAt: number;
+  implementedModId: string;
+  upvotes: number;
+  viewerVoted: boolean;
+  createdAt: number;
+  canDelete: boolean;
+  canManage: boolean;
+}
+
+export interface ModWishListResponse {
+  items: ModWishItem[];
+  topWishes: ModWishItem[];
+  total: number;
+  counts: Record<string, number>;
+  categoryCounts: Record<string, number>;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}
+
+export async function fetchModWishes(options: {
+  status?: string;
+  category?: string;
+  sort?: ModWishSort;
+  q?: string;
+  page?: number;
+  limit?: number;
+} = {}): Promise<ModWishListResponse> {
+  const params = new URLSearchParams();
+  if (options.status && options.status !== 'all') params.set('status', options.status);
+  if (options.category && options.category !== 'all') params.set('category', options.category);
+  if (options.sort) params.set('sort', options.sort);
+  if (options.q?.trim()) params.set('q', options.q.trim());
+  params.set('page', String(options.page || 1));
+  params.set('limit', String(options.limit || 15));
+  if (!snapshot.token) {
+    params.set('guestId', getOrCreateGuestReactionId());
+  }
+  return await apiJson<ModWishListResponse>(
+    `/api/workshop/wishes?${params.toString()}`,
+    { token: snapshot.token ? undefined : '' },
+  );
+}
+
+export async function createModWish(payload: {
+  category: ModWishCategory;
+  platform: ModWishPlatform;
+  title: string;
+  detail: string;
+  referenceNote?: string;
+  guestName?: string;
+}): Promise<{ ok: boolean; item: ModWishItem }> {
+  const isGuest = !snapshot.token;
+  const body: Record<string, unknown> = {
+    category: payload.category,
+    platform: payload.platform,
+    title: payload.title,
+    detail: payload.detail,
+    referenceNote: payload.referenceNote || '',
+  };
+  if (isGuest) {
+    body.guestId = getOrCreateGuestReactionId();
+    if (payload.guestName?.trim()) body.guestName = payload.guestName.trim();
+  }
+  return await apiJson<{ ok: boolean; item: ModWishItem }>('/api/workshop/wishes', {
+    method: 'POST',
+    token: isGuest ? '' : undefined,
+    body,
+  });
+}
+
+export async function toggleModWishVote(
+  wishId: string,
+): Promise<{ ok: boolean; id: string; upvotes: number; viewerVoted: boolean }> {
+  const isGuest = !snapshot.token;
+  const body: Record<string, unknown> = {};
+  if (isGuest) body.guestId = getOrCreateGuestReactionId();
+  return await apiJson<{ ok: boolean; id: string; upvotes: number; viewerVoted: boolean }>(
+    `/api/workshop/wishes/${encodeURIComponent(wishId)}/vote`,
+    {
+      method: 'POST',
+      token: isGuest ? '' : undefined,
+      body,
+    },
+  );
+}
+
+export async function updateModWishAdmin(
+  wishId: string,
+  payload: { status?: ModWishStatus; adminReply?: string; implementedModId?: string },
+): Promise<{
+  ok: boolean;
+  id: string;
+  status: ModWishStatus;
+  adminReply: string;
+  repliedBy: string;
+  repliedAt: number;
+  implementedModId: string;
+}> {
+  return await apiJson<{
+    ok: boolean;
+    id: string;
+    status: ModWishStatus;
+    adminReply: string;
+    repliedBy: string;
+    repliedAt: number;
+    implementedModId: string;
+  }>(`/api/workshop/wishes/${encodeURIComponent(wishId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function deleteModWish(wishId: string): Promise<{ ok: boolean; id: string }> {
+  const isGuest = !snapshot.token;
+  const qs = isGuest ? `?guestId=${encodeURIComponent(getOrCreateGuestReactionId())}` : '';
+  return await apiJson<{ ok: boolean; id: string }>(
+    `/api/workshop/wishes/${encodeURIComponent(wishId)}${qs}`,
+    {
+      method: 'DELETE',
+      token: isGuest ? '' : undefined,
+    },
+  );
+}
+
+export type PluginFeedbackKind = 'bug' | 'crash' | 'compat' | 'ux' | 'other';
+export type PluginFeedbackPlatform = 'pc' | 'android' | 'web' | 'both';
+export type PluginFeedbackStatus = 'open' | 'investigating' | 'resolved' | 'closed';
+
+export interface PluginFeedbackItem {
+  id: string;
+  kind: PluginFeedbackKind;
+  platform: PluginFeedbackPlatform;
+  targetModId: string;
+  targetModName: string;
+  appVersion: string;
+  title: string;
+  detail: string;
+  contact: string;
+  hasContact: boolean;
+  authorName: string;
+  authorUid: number | null;
+  authorRole: string;
+  authorIsOfficial: boolean;
+  authorAvatarColor: string;
+  authorAvatarUrl: string | null;
+  status: PluginFeedbackStatus;
+  adminReply: string;
+  repliedBy: string;
+  repliedAt: number;
+  upvotes: number;
+  viewerVoted: boolean;
+  createdAt: number;
+  canDelete: boolean;
+  canManage: boolean;
+}
+
+export interface PluginFeedbackListResponse {
+  items: PluginFeedbackItem[];
+  total: number;
+  counts: Record<string, number>;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}
+
+export async function fetchPluginFeedback(options: {
+  status?: string;
+  kind?: string;
+  platform?: string;
+  mod?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+} = {}): Promise<PluginFeedbackListResponse> {
+  const params = new URLSearchParams();
+  if (options.status && options.status !== 'all') params.set('status', options.status);
+  if (options.kind && options.kind !== 'all') params.set('kind', options.kind);
+  if (options.platform && options.platform !== 'all') params.set('platform', options.platform);
+  if (options.mod?.trim()) params.set('mod', options.mod.trim());
+  if (options.q?.trim()) params.set('q', options.q.trim());
+  params.set('page', String(options.page || 1));
+  params.set('limit', String(options.limit || 15));
+  if (!snapshot.token) {
+    params.set('guestId', getOrCreateGuestReactionId());
+  }
+  return await apiJson<PluginFeedbackListResponse>(
+    `/api/workshop/feedback?${params.toString()}`,
+    { token: snapshot.token ? undefined : '' },
+  );
+}
+
+export async function createPluginFeedback(payload: {
+  kind: PluginFeedbackKind;
+  platform: PluginFeedbackPlatform;
+  targetModId?: string;
+  targetModName?: string;
+  appVersion?: string;
+  title: string;
+  detail: string;
+  contact?: string;
+  guestName?: string;
+}): Promise<{ ok: boolean; item: PluginFeedbackItem }> {
+  const isGuest = !snapshot.token;
+  const body: Record<string, unknown> = {
+    kind: payload.kind,
+    platform: payload.platform,
+    targetModId: payload.targetModId || '',
+    targetModName: payload.targetModName || '',
+    appVersion: payload.appVersion || '',
+    title: payload.title,
+    detail: payload.detail,
+    contact: payload.contact || '',
+  };
+  if (isGuest) {
+    body.guestId = getOrCreateGuestReactionId();
+    if (payload.guestName?.trim()) body.guestName = payload.guestName.trim();
+  }
+  return await apiJson<{ ok: boolean; item: PluginFeedbackItem }>('/api/workshop/feedback', {
+    method: 'POST',
+    token: isGuest ? '' : undefined,
+    body,
+  });
+}
+
+export async function togglePluginFeedbackVote(
+  feedbackId: string,
+): Promise<{ ok: boolean; id: string; upvotes: number; viewerVoted: boolean }> {
+  const isGuest = !snapshot.token;
+  const body: Record<string, unknown> = {};
+  if (isGuest) body.guestId = getOrCreateGuestReactionId();
+  return await apiJson<{ ok: boolean; id: string; upvotes: number; viewerVoted: boolean }>(
+    `/api/workshop/feedback/${encodeURIComponent(feedbackId)}/vote`,
+    {
+      method: 'POST',
+      token: isGuest ? '' : undefined,
+      body,
+    },
+  );
+}
+
+export async function updatePluginFeedbackAdmin(
+  feedbackId: string,
+  payload: { status?: PluginFeedbackStatus; adminReply?: string },
+): Promise<{ ok: boolean; id: string; status: PluginFeedbackStatus; adminReply: string; repliedBy: string; repliedAt: number }> {
+  return await apiJson<{
+    ok: boolean;
+    id: string;
+    status: PluginFeedbackStatus;
+    adminReply: string;
+    repliedBy: string;
+    repliedAt: number;
+  }>(`/api/workshop/feedback/${encodeURIComponent(feedbackId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function deletePluginFeedback(feedbackId: string): Promise<{ ok: boolean; id: string }> {
+  const isGuest = !snapshot.token;
+  const qs = isGuest ? `?guestId=${encodeURIComponent(getOrCreateGuestReactionId())}` : '';
+  return await apiJson<{ ok: boolean; id: string }>(
+    `/api/workshop/feedback/${encodeURIComponent(feedbackId)}${qs}`,
+    {
+      method: 'DELETE',
+      token: isGuest ? '' : undefined,
+    },
+  );
+}

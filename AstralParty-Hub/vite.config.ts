@@ -20,6 +20,13 @@ export default defineConfig(({ command, mode }) => {
   const proxyCfg = devProxyTarget.startsWith('https://')
     ? { target: devProxyTarget, changeOrigin: true, secure: false }
     : devProxyTarget;
+  const devCommunityTarget = process.env.VITE_DEV_COMMUNITY_PROXY_TARGET;
+  const communityProxy = devCommunityTarget
+    ? {
+        '/api/workshop/wishes': devCommunityTarget,
+        '/api/workshop/feedback': devCommunityTarget,
+      }
+    : {};
 
   return {
   base: launcher ? '/' : process.env.VITE_BASE || '/',
@@ -90,6 +97,7 @@ export default defineConfig(({ command, mode }) => {
     port: 1420,
     strictPort: true,
     proxy: {
+      ...communityProxy,
       '/api': proxyCfg,
       '/auth': proxyCfg,
       '/account': proxyCfg,

@@ -88,12 +88,16 @@ function Says({ text, alone, at }: { text: string; alone: boolean; at: StagePlan
 function Kinds({ asked, numbers, ready }: { asked: Asked; numbers: boolean; ready: boolean }) {
   const zh = useZh();
   const { filters, change, counts } = asked;
+  const overlap = ready && TYPES.reduce((acc, type) => acc + counts[type.id], 0) > counts.all;
+  const overlapHint = overlap
+    ? (zh ? '部分模组同时属于多个分类，按分类查看时会分别计入' : 'Some mods belong to multiple categories and are counted in each')
+    : undefined;
   return (
     <div className="xsb-kinds" role="group" aria-label={zh ? '按类别看' : 'Browse by type'}>
       {TYPES.map((type) => {
         const on = filters.category === type.category;
         return (
-          <Once key={type.id} data-type={type.id} aria-pressed={on} onPick={() => change({ q: '', category: on ? '' : type.category })}>
+          <Once key={type.id} data-type={type.id} aria-pressed={on} title={overlapHint} onPick={() => change({ q: '', category: on ? '' : type.category })}>
             {zh ? type.zh : type.en}{numbers && <b data-wait={!ready || undefined}>{ready ? counts[type.id] : '00'}</b>}
           </Once>
         );

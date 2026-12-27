@@ -184,7 +184,16 @@ export function Look({ item, mod, detail, children }: { item: WorkshopModItem; m
           {full && <History updates={updates} />}
         </div>
 
-        <aside className="xsd-side">{does && how}<Facts mod={mod} /></aside>
+        <aside className="xsd-side">
+          {does && how}
+          <Facts mod={mod} />
+          <div className="xsd-report-link">
+            <Link className="xs-link" to={`/feedback?mod=${encodeURIComponent(item.id)}&write=1`}>
+              {zh ? '这个插件遇到问题？去插件总反馈' : 'Issue with this mod? Report it'}
+              <Mark name="go" />
+            </Link>
+          </div>
+        </aside>
 
         <section ref={talk} id="mod-comments" className="xsd-part xsd-said-by" aria-labelledby="xsd-talk">
           <h2 id="xsd-talk" className="xs-serif">{zh ? '大家怎么说' : 'What people say'}</h2>

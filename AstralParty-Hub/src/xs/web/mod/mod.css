@@ -618,11 +618,32 @@ summary.xsd-update-head:hover > span {
 }
 
 .xsd-emote > img,
-.xsd-emote-wait {
+.xsd-emote-wait,
+.xsd-emote-miss {
   width: 44px;
   height: 44px;
   object-fit: contain;
   transition: transform var(--xs-fast) ease;
+}
+
+.xsd-emote-miss {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--xs-surface);
+  border: 1px solid var(--xs-line);
+  color: var(--xs-text-2);
+  font-family: var(--xs-font-serif);
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.xsd-report-link {
+  margin-top: 18px;
+}
+
+.xsd-report-link > .xs-link {
+  font-size: 13.5px;
 }
 
 .xsd-picker-bar {

@@ -47,16 +47,73 @@ export function useMiddle(box: RefObject<HTMLElement | null>, value: string) {
   }, [box, value]);
 }
 
+/** 监听紧挨着吸顶栏上方的一像素哨兵：滚过视口顶边时返回 true，给吸顶栏亮出底部分隔线。 */
+export function useStuck(watch: RefObject<HTMLElement | null>): boolean {
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const el = watch.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setStuck(!entry.isIntersecting && entry.boundingClientRect.top <= 0);
+      },
+      { threshold: 0 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [watch]);
+  return stuck;
+}
+
 /** 按类别筛选的那一排。value 是选中的那一类在工坊里的名字，空的是全部。 */
 export function Types({ value, counts, types = TYPES, first, onChange }: { value: string; counts: Counts; types?: readonly ModType[]; first?: Ref<HTMLButtonElement>; onChange: (category: string) => void }) {
   const zh = useZh();
   const all = useRef<HTMLDivElement>(null);
+  const [fade, setFade] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
   useMiddle(all, value);
+
+  useEffect(() => {
+    const row = all.current;
+    if (!row) return undefined;
+    const check = () => {
+      const overflow = row.scrollWidth - row.clientWidth;
+      if (overflow <= 2) {
+        setFade((was) => (was.left || was.right ? { left: false, right: false } : was));
+        return;
+      }
+      const left = row.scrollLeft > 4;
+      const right = row.scrollLeft < overflow - 4;
+      setFade((was) => (was.left === left && was.right === right ? was : { left, right }));
+    };
+    check();
+    row.addEventListener('scroll', check, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(check) : null;
+    ro?.observe(row);
+    return () => {
+      row.removeEventListener('scroll', check);
+      ro?.disconnect();
+    };
+  }, [counts, types.length]);
+
+  const sum = types.reduce((acc, type) => acc + counts[type.id], 0);
+  const overlapHint = sum > counts.all
+    ? (zh ? '部分模组同时属于多个分类，按分类查看时会分别计入' : 'Some mods belong to multiple categories and are counted in each')
+    : undefined;
+
   return (
-    <div ref={all} className="xsl-types" role="group" aria-label={zh ? '按类别筛选' : 'Filter by type'}>
-      <button ref={first} type="button" aria-pressed={!value} onClick={() => onChange('')}>{zh ? '全部' : 'All'}<b>{counts.all}</b></button>
+    <div
+      ref={all}
+      className="xsl-types"
+      role="group"
+      aria-label={zh ? '按类别筛选' : 'Filter by type'}
+      data-fade-left={fade.left || undefined}
+      data-fade-right={fade.right || undefined}
+    >
+      <button ref={first} type="button" aria-pressed={!value} title={overlapHint} onClick={() => onChange('')}>{zh ? '全部' : 'All'}<b>{counts.all}</b></button>
       {types.map((type) => (
-        <Once key={type.id} data-type={type.id} aria-pressed={value === type.category} onPick={() => onChange(value === type.category ? '' : type.category)}>
+        <Once key={type.id} data-type={type.id} aria-pressed={value === type.category} title={overlapHint} onPick={() => onChange(value === type.category ? '' : type.category)}>
           <i />{zh ? type.zh : type.en}<b>{counts[type.id]}</b>
         </Once>
       ))}
@@ -71,7 +128,7 @@ const Row = memo(function Row({ mod, on, slim, look, state, mild, last }: { mod:
     <li>
       <Link {...look(mod)} className="xsl-row" data-id={mod.id} data-on={on || undefined} data-state={state ? '' : undefined} data-last={last ? '' : undefined}>
         <span className="xsl-face" data-type={paintOf(mod.kind)} aria-hidden="true"><ModFace mod={mod} /></span>
-        <strong><b>{slim ? mod.title : mod.head}</b>{!slim && mod.sub && <small>{mod.sub}</small>}</strong>
+        <strong data-sub={!slim && mod.sub ? '' : undefined}><b>{slim ? mod.title : mod.head}</b>{!slim && mod.sub && <small>{mod.sub}</small>}</strong>
         <span className="xsl-brief">{mod.brief || mod.author}</span>
         {state ? <span className="xsl-state"><em className={`xs-tag ${mild ? 'xs-tag--plain' : ''}`}>{state}</em></span> : <span className="xsl-times">{last ?? times(mod.downloads, zh)}</span>}
       </Link>

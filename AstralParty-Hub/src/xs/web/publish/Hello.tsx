@@ -24,7 +24,12 @@ function Trail() {
   return (
     <div className="xsp-trail">
       <p>{zh ? '最近更新' : 'Just updated'}</p>
-      {mods.map((mod) => <Link key={mod.id} to={mod.to} data-type={paintOf(mod.kind)} title={mod.title} aria-label={mod.title}><ModFace mod={mod} /></Link>)}
+      {mods.map((mod) => (
+        <Link key={mod.id} to={mod.to} data-type={paintOf(mod.kind)} title={mod.title} aria-label={mod.title}>
+          <span className="xsp-trail-box"><ModFace mod={mod} /></span>
+          <span className="xsp-trail-name">{mod.head}</span>
+        </Link>
+      ))}
     </div>
   );
 }

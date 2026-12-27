@@ -5,7 +5,7 @@ import { useSettled } from '../useSettled';
 import { useRise } from '../useRise';
 import { useStay } from '../useStay';
 import { countTypes, ofType } from './filters';
-import { grouped, ModRows, Types, type LookAt, type StateOf } from './Rows';
+import { grouped, ModRows, Types, useStuck, type LookAt, type StateOf } from './Rows';
 import { findAll } from './search';
 import { TYPES } from './types';
 import { useFilters } from './useFilters';
@@ -101,6 +101,8 @@ export function Browse({ list, on, slim, look, state, title, search, bar, childr
   const zh = useZh();
   const first = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const barWatch = useRef<HTMLDivElement>(null);
+  const stuck = useStuck(barWatch);
   const { row, rise } = useRise<HTMLLabelElement>();
   const { many, q, category, change, types, counts, shown, groups } = list;
   const found = shown.length ? (zh ? `找到 ${shown.length} 个` : `${shown.length} found`) : zh ? '没有找到符合条件的模组' : 'No matching mods';
@@ -108,7 +110,9 @@ export function Browse({ list, on, slim, look, state, title, search, bar, childr
   return (
     <>
       {(bar || many) && (
-        <div className="xsl-bar xsl-bar--own" data-bar={bar ? '' : undefined}>
+        <>
+          <div ref={barWatch} className="xsl-bar-watch" aria-hidden="true" />
+          <div className="xsl-bar xsl-bar--own" data-bar={bar ? '' : undefined} data-stuck={stuck || undefined}>
           {bar || (types.length > 1 && <Types first={first} value={category} counts={counts} types={types} onChange={(value) => change({ category: value })} />)}
           {many && (
             <label ref={row} className="xsl-search">
@@ -126,6 +130,7 @@ export function Browse({ list, on, slim, look, state, title, search, bar, childr
             </label>
           )}
         </div>
+        </>
       )}
       {children}
       {many && (q || !shown.length) ? (

@@ -3,7 +3,6 @@ import { Link, Outlet, ScrollRestoration, useLocation, useNavigate, useNavigatio
 import { useTranslation } from '../../i18n';
 import { openPlatformAuthModal, refreshPlatformAccount, usePlatformAccount } from '../../shared/platformAccountClient';
 import { PROJECT_SOURCE } from '../../shared/projectSource';
-import { Mark } from '../launcher/Glyph';
 import { PAGE_GLYPHS } from '../launcher/glyphPaths';
 import { useScheme, type SchemePreference } from '../scheme';
 import '../tokens.css';
@@ -17,6 +16,7 @@ import { Downloading } from './Downloading';
 import { openInLauncher, type Installable } from './install';
 import { goOut } from './leaving';
 import { isHome, PLACES, placeOf } from './places';
+import { Pick } from './Pick';
 import { replayAt } from './replay/rules.ts';
 import { BrandMark, SHAPES, Shape } from './shapes';
 import { ShellContext, useShell, useZh, type ShellValue } from './shell';
@@ -181,7 +181,7 @@ function Tabs() {
   );
   return (
     <nav className="xs-root xsw-tabs" data-xs-scheme={scheme} aria-label={zh ? '主要页面' : 'Main'}>
-      {PLACES.map((item) => (
+      {PLACES.filter((item) => item.id !== 'dev').map((item) => (
         <Link key={item.id} to={item.to} aria-current={place === item.id ? 'page' : undefined}>
           <Shape paths={item.glyph} />
           {zh ? item.zh : item.en}
@@ -205,21 +205,23 @@ function Footer() {
     <footer className="xs-root xsw-foot" data-xs-scheme={scheme}>
       <p>{zh ? '星枢是玩家自己做的《吉星派对》社区工具，与游戏官方无关。' : 'XingShu is made by players of Astral Party. It is not affiliated with the game’s developers.'}</p>
       <ul>
+        <li><Link to="/wishes">{zh ? 'Mod 许愿台' : 'Mod Wishlist'}</Link></li>
+        <li><Link to="/feedback">{zh ? '插件总反馈' : 'Plugin Issues'}</Link></li>
+        <li><Link to="/extensions/creator">{zh ? '开发者投稿' : 'Creators'}</Link></li>
         <li><button type="button" onClick={openContact}>{zh ? 'QQ 群' : 'QQ groups'}</button></li>
         <li><a href={DISCORD_URL} target="_blank" rel="noreferrer">Discord</a></li>
         <li><a href={`mailto:${CONTACT_EMAIL}`} onClick={() => goOut(() => {})}>{zh ? '邮箱' : 'Email'}</a></li>
         <li><a href={PROJECT_SOURCE} target="_blank" rel="noreferrer">GitHub</a></li>
         <li><button type="button" lang={zh ? 'en' : 'zh-CN'} onClick={() => setLocale(zh ? 'en-US' : 'zh-CN')}>{zh ? 'English' : '中文'}</button></li>
         <li>
-          <label className="xsw-look">
+          <span className="xsw-look">
             <span>{zh ? '外观' : 'Look'}</span>
-            <select value={preference} onChange={(event) => setPreference(event.target.value as SchemePreference)}>
+            <Pick upward inline label={zh ? '外观' : 'Look'} value={preference} onChange={(next) => setPreference(next as SchemePreference)}>
               <option value="system">{zh ? '跟随系统' : 'System'}</option>
               <option value="light">{zh ? '浅色' : 'Light'}</option>
               <option value="dark">{zh ? '夜间' : 'Dark'}</option>
-            </select>
-            <Mark name="down" />
-          </label>
+            </Pick>
+          </span>
         </li>
       </ul>
     </footer>

@@ -6,7 +6,7 @@ import { dayOf } from '../mod/when';
 import { ModArt } from '../mods/Face';
 import { EVERYTHING, formatName, ORDERS, updatedOf, type ModSort } from '../mods/filters';
 import { channelName } from '../mods/platforms';
-import { Flip, grouped, ModRows, ModTold, Types, usePointed, type LastOf, type LookAt } from '../mods/Rows';
+import { Flip, grouped, ModRows, ModTold, Types, usePointed, useStuck, type LastOf, type LookAt } from '../mods/Rows';
 import { paintOf } from '../mods/types';
 import type { WebMod } from '../mods/webMod';
 import { Pick } from '../Pick';
@@ -38,6 +38,8 @@ interface ModListProps {
 export const ModList = memo(function ModList({ mods, asked, stale, busy, reload }: ModListProps) {
   const zh = useZh();
   const box = useRef<HTMLDivElement>(null);
+  const barWatch = useRef<HTMLDivElement>(null);
+  const stuck = useStuck(barWatch);
   const { filters, change, hits, found, wider } = asked;
   const { q, category, channel, tag, format, sort } = filters;
 
@@ -107,7 +109,8 @@ export const ModList = memo(function ModList({ mods, asked, stale, busy, reload 
 
   return (
     <div ref={box} className="xsw-wrap xsl" onBlur={() => { pressed.current = null; }}>
-      <div className="xsl-bar">
+      <div ref={barWatch} className="xsl-bar-watch" aria-hidden="true" />
+      <div className="xsl-bar" data-stuck={stuck || undefined}>
         <Types first={first} value={category} counts={found} onChange={(value) => change({ category: value })} />
         {more.map(([key, , text]) => (
           <button key={key} type="button" className="xsl-only" aria-label={zh ? `不再只看${text}` : `Stop showing only ${text}`} onClick={press(() => change({ [key]: '' }))}>{text}<Mark name="close" /></button>

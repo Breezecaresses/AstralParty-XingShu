@@ -3,6 +3,12 @@
    首页的清单、作者的主页、我的模组和收藏共用。--art 是大方块的边长。
    ========================================================================== */
 
+.xsl-bar-watch {
+  height: 1px;
+  margin-bottom: -1px;
+  pointer-events: none;
+}
+
 .xsl-bar {
   position: sticky;
   top: 0;
@@ -12,7 +18,13 @@
   gap: 8px;
   margin-top: 14px;
   padding: 14px 0;
+  border-bottom: 1px solid transparent;
   background: var(--xs-bg);
+  transition: border-color var(--xs-fast) ease;
+}
+
+.xsl-bar[data-stuck] {
+  border-bottom-color: var(--xs-line);
 }
 
 .xsl-types {
@@ -339,6 +351,34 @@ li + li > .xsl-row::before {
   font-size: inherit;
 }
 
+/* 有副标题（如角色联动皮肤）时上下两行分列，避免主标题与副标题在同一行互相挤成省略号。 */
+.xsl-row > strong[data-sub] {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  line-height: 1.24;
+  white-space: normal;
+}
+
+.xsl-row > strong[data-sub] > b,
+.xsl-row > strong[data-sub] > small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsl-row > strong[data-sub] > b {
+  font-size: 16px;
+}
+
+.xsl-row > strong[data-sub] > small {
+  margin-left: 0;
+  color: var(--xs-text-3);
+  font-size: 12.5px;
+}
+
 .xsl-brief,
 .xsl-times {
   color: var(--xs-text-3);
@@ -589,7 +629,28 @@ li + li > .xsl-row::before {
     z-index: 10;
     margin: 0 calc(-1 * var(--xs-page-x));
     padding: 8px var(--xs-page-x);
+    border-bottom: 1px solid transparent;
     background: var(--xs-bg);
+    transition: border-color var(--xs-fast) ease;
+  }
+
+  .xsl-bar[data-stuck] > .xsl-types {
+    border-bottom-color: var(--xs-line);
+  }
+
+  .xsl-types[data-fade-right] {
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 34px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 34px), transparent 100%);
+  }
+
+  .xsl-types[data-fade-left] {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 100%);
+  }
+
+  .xsl-types[data-fade-left][data-fade-right] {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 calc(100% - 34px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 calc(100% - 34px), transparent 100%);
   }
 
   .xsl-two.xsl-deck {

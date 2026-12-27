@@ -3,6 +3,7 @@ import type { GameEmoteItem } from '../../../shared/gameEmotes';
 import { setPlatformModReaction, usePlatformAccount } from '../../../shared/platformAccountClient';
 import type { WorkshopModItem } from '../../../shared/workshopClient';
 import { Dialog } from '../Dialog';
+import { Pick } from '../Pick';
 import { Lens } from '../shapes';
 import { useZh } from '../shell';
 import { useOnce } from '../useOnce';
@@ -99,17 +100,27 @@ function useReacting(item: WorkshopModItem, patch: Patch): Reacting {
 /** 表情叫什么。多数表情的名字里已经带着角色名。 */
 const nameOf = (meta?: GameEmoteItem | null) => (!meta ? '' : meta.name.includes(meta.characterName) ? meta.name : `${meta.characterName} ${meta.name}`);
 
-/** near：快看到了，才去取名字和图。先空着的也占好位置，一共几行一开始就定了。 */
+/** near：快看到了，才去取名字和图。先空着的也占好位置，一共几行一开始就定了。图读不到时退化成角色首字徽标，不露破图。 */
 function EmoteButton({ id, reacting, near = true, big = false }: { id: string; reacting: Reacting; near?: boolean; big?: boolean }) {
   const zh = useZh();
   const emotes = useEmotes(near);
-  const name = nameOf(emotes?.findEmoteMeta(id));
+  const meta = emotes?.findEmoteMeta(id);
+  const name = nameOf(meta);
+  const src = emotes ? emotes.emoteImageUrl(id) : '';
+  const [broken, setBroken] = useState('');
   const { on, count } = reacting.of(id);
   const once = useOnce(() => reacting.toggle(id));
   const people = !count ? '' : zh ? `，${count} 人贴了` : `, ${count}`;
+  const fallbackChar = Array.from((meta?.characterName || meta?.name || id).trim())[0] ?? '表';
   return (
     <button type="button" className="xsd-emote" data-big={big || undefined} aria-pressed={on} title={name || undefined} aria-label={(name || (zh ? '表情' : 'Emote')) + people} {...once}>
-      {emotes ? <img src={emotes.emoteImageUrl(id)} alt="" loading="lazy" decoding="async" /> : <span className="xsd-emote-wait" />}
+      {!emotes ? (
+        <span className="xsd-emote-wait" />
+      ) : broken === src ? (
+        <span className="xsd-emote-miss" aria-hidden="true">{fallbackChar}</span>
+      ) : (
+        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(src)} />
+      )}
       {(count > 0 || !big) && <span data-none={!count || undefined}>{count}</span>}
     </button>
   );
@@ -145,10 +156,10 @@ function Picker({ reacting, onClose }: { reacting: Reacting; onClose: () => void
         <div className="xsw-seg">
           {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={!words && tab === id} onClick={() => { setTab(id); setQuery(''); }}>{label}</button>)}
         </div>
-        <select className="xs-select" value={words ? '' : (group?.id ?? '')} aria-label={zh ? '只看一个角色' : 'One character'} onChange={(event) => { setTab(event.target.value || 'common'); setQuery(''); }}>
+        <Pick boxed label={zh ? '只看一个角色' : 'One character'} value={words ? '' : (group?.id ?? '')} onChange={(next) => { setTab(next || 'common'); setQuery(''); }}>
           <option value="">{zh ? '按角色' : 'By character'}</option>
           {emotes?.GAME_EMOTE_GROUPS.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
-        </select>
+        </Pick>
       </div>
       <div className="xsd-picker" aria-busy={!emotes}>
         {ids.map((id) => <EmoteButton key={id} id={id} reacting={reacting} big />)}

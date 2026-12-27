@@ -32,9 +32,22 @@ export interface RingOptions {
 }
 
 const GONE = 'gone';
+/** 离四角中心近到这个距离时完全藏进角底，远到 FULL 时完全显出：避免格子进出四角时切出半截字。 */
+const CORNER_HIDE = 0.36;
+const CORNER_FULL = 0.92;
 const outCubic = (u: number) => 1 - (1 - u) ** 3;
 const clock = () => Number(document.timeline.currentTime ?? performance.now());
 const chromium = () => 'userAgentData' in navigator;
+
+function cornerAlpha(G: RingShape, s: number): number {
+  if (s >= G.P) return 0;
+  const cs = cornersOf(G);
+  let near = Math.min(s, G.P - s);
+  for (let i = 1; i < cs.length; i++) near = Math.min(near, Math.abs(s - cs[i]));
+  if (near >= CORNER_FULL) return 1;
+  if (near <= CORNER_HIDE) return 0;
+  return Math.round(((near - CORNER_HIDE) / (CORNER_FULL - CORNER_HIDE)) * 100) / 100;
+}
 
 export class Ring {
   /** 排在圈上的模组编号，按顺时针的先后。 */
@@ -69,6 +82,7 @@ export class Ring {
   /** 入场时已经走出来多少格。 */
   private born = Infinity;
   private readonly was: string[];
+  private readonly wasAlpha: number[];
   private last = 0;
   private raf = 0;
 
@@ -78,6 +92,7 @@ export class Ring {
     this.onState = onState ?? (() => {});
     this.speed = speed;
     this.was = tiles.map(() => '');
+    this.wasAlpha = tiles.map(() => -1);
   }
 
   get o() {
@@ -104,6 +119,7 @@ export class Ring {
     this.G = G;
     this.L = Math.max(this.list.length, G.P);
     this.was.fill('');
+    this.wasAlpha.fill(-1);
     this.draw();
   }
 
@@ -153,7 +169,7 @@ export class Ring {
   seen(i: number) {
     if (!this.G) return false;
     const s = this.slot(i);
-    return s < this.G.P && !cornersOf(this.G).some((c) => Math.abs(s - c) < 0.55);
+    return s < this.G.P && ![...cornersOf(this.G), this.G.P].some((c) => Math.abs(s - c) < 0.55);
   }
 
   /** 停在 s 这一格的是第几个；没有就是 -1。 */
@@ -192,33 +208,52 @@ export class Ring {
         continue;
       }
       const [x, y] = onPath(G, s);
-      this.put(list[i], `translate3d(${q(x)}px,${q(y)}px,0)`);
+      this.put(list[i], `translate3d(${q(x)}px,${q(y)}px,0)`, cornerAlpha(G, s));
     }
     this.onDraw();
   }
 
-  private put(k: number, to: string) {
-    const was = this.was[k];
-    if (was === to) return;
+  private put(k: number, to: string, alpha = 1) {
     const { style } = this.tiles[k];
-    if (to === GONE) style.visibility = 'hidden';
-    else {
-      if (was === GONE || was === '') style.visibility = 'visible';
-      style.transform = to;
+    const was = this.was[k];
+    if (was !== to) {
+      if (to === GONE) style.visibility = 'hidden';
+      else {
+        if (was === GONE || was === '') style.visibility = 'visible';
+        style.transform = to;
+      }
+      this.was[k] = to;
     }
-    this.was[k] = to;
+    if (to !== GONE && this.wasAlpha[k] !== alpha) {
+      style.opacity = alpha === 1 ? '' : String(alpha);
+      this.wasAlpha[k] = alpha;
+    }
   }
 
   /* ---------- 匀速走：交给动画线程 ---------- */
-  /** 绕完整一圈的路线，每一格都用它，只是出发的地方不同。停在左上角底下等的那一段不显示。 */
+  /** 绕完整一圈的路线，每一格都用它，只是出发的地方不同。经过四角底下平滑渐隐，停在左上角底下等的那一段不显示。 */
   private route(G: RingShape): Keyframe[] {
     const { L } = this;
     const frame = (s: number, opacity: number): Keyframe & { offset: number } => {
       const [x, y] = onPath(G, s);
       return { offset: s / L, transform: `translate3d(${x}px,${y}px,0)`, opacity };
     };
-    const frames = [...cornersOf(G), G.P].map((s) => frame(s, 1));
-    if (L > G.P) frames.push(frame(G.P, 0), frame(L, 0));
+    const stops = [...cornersOf(G), G.P];
+    const frames: Array<Keyframe & { offset: number }> = [];
+    for (let e = 0; e < stops.length - 1; e++) {
+      const a = stops[e];
+      const b = stops[e + 1];
+      const span = b - a;
+      const full = Math.min(CORNER_FULL, span / 2);
+      const hide = Math.min(CORNER_HIDE, full * 0.6);
+      frames.push(frame(a, 0));
+      if (hide > 0.01) frames.push(frame(a + hide, 0));
+      if (full > hide + 0.01) frames.push(frame(a + full, 1));
+      if (b - full > a + full + 0.01) frames.push(frame(b - full, 1));
+      if (b - hide > b - full + 0.01) frames.push(frame(b - hide, 0));
+    }
+    frames.push(frame(G.P, 0));
+    if (L > G.P) frames.push(frame(L, 0));
     // 高刷新率的屏幕一秒重画 240 次，每次只挪不到 0.2 个像素，看不出区别，显卡却一直在忙：一秒只走 60 小步。
     // 每格的步数取整，所有格子才会在同一刻挪。别的浏览器遇到 steps() 可能不再交给动画线程，所以只在 Chromium 里这样做。
     if (chromium()) {
@@ -243,7 +278,9 @@ export class Ring {
     this.frames = this.route(G);
     this.run = this.list.map((k, i) => {
       this.tiles[k].style.visibility = 'visible';
+      this.tiles[k].style.opacity = '';
       this.was[k] = '';
+      this.wasAlpha[k] = -1;
       return this.launch(this.tiles[k], i);
     });
     this.mount();

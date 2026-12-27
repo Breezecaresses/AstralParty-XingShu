@@ -25,6 +25,18 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/wishes</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/feedback</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/bot</loc>
     <lastmod>2026-12-25</lastmod>
     <changefreq>weekly</changefreq>
