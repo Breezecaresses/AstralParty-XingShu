@@ -29,6 +29,8 @@ namespace XingShuRuntime.Engine
 #if XINGSHU_ANDROID_PREVIEW
         private static bool _usedFallback;
         private static bool _startupChecked;
+        private static bool _startupRetryScheduled;
+        private static float _startupRetryAt = -1f;
         private static bool _startupNotified;
         private static float _bootTime = -1f;
         private static string _stagingPath = string.Empty;
@@ -61,6 +63,13 @@ namespace XingShuRuntime.Engine
                 _startupChecked = true;
                 CheckNow(userInitiated: false);
             }
+            else if (_startupRetryScheduled && !IsBusy && _latestManifest == null && Time.unscaledTime >= _startupRetryAt)
+            {
+                _startupRetryScheduled = false;
+                CheckNow(userInitiated: false);
+            }
+
+            AndroidCoreUpdatePrompt.Tick();
 
             if (_activeRequest == null || !_activeRequest.isDone) return;
 
@@ -100,6 +109,11 @@ namespace XingShuRuntime.Engine
                         ? ("HTTP " + completed.responseCode)
                         : completed.error;
                     if (kind == RequestKind.DownloadCore) TryDeleteStaging();
+                    if (kind == RequestKind.Manifest && _latestManifest == null && _startupRetryAt < 0f)
+                    {
+                        _startupRetryScheduled = true;
+                        _startupRetryAt = Time.unscaledTime + 12f;
+                    }
                     StatusMessage = (kind == RequestKind.Manifest ? "检查安卓核心更新失败：" : "下载安卓核心失败：") + err;
                     XingShuRuntimeHost.LogLifecycle("[AndroidCoreHotUpdater] " + StatusMessage);
                     BumpRevision();
@@ -219,8 +233,10 @@ namespace XingShuRuntime.Engine
 #if XINGSHU_ANDROID_PREVIEW
         private static void StartManifestRequest(string url)
         {
+            long stamp = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+            string reqUrl = url + (url.IndexOf('?') >= 0 ? "&t=" : "?t=") + stamp;
             _activeKind = RequestKind.Manifest;
-            _activeRequest = UnityWebRequest.Get(url);
+            _activeRequest = UnityWebRequest.Get(reqUrl);
             _activeRequest.timeout = 15;
             _activeRequest.SetRequestHeader("Cache-Control", "no-cache");
             _activeRequest.SendWebRequest();
@@ -268,6 +284,7 @@ namespace XingShuRuntime.Engine
                 bool showToast = !_startupNotified;
                 _startupNotified = true;
                 AssistBallGUI.NotifyCoreUpdateAvailable(shortVer, showToast);
+                AndroidCoreUpdatePrompt.NotifyUpdateAvailable(manifest);
             }
             else if (_lastEval.State == AndroidCoreUpdateState.PendingRestart)
             {
@@ -303,6 +320,7 @@ namespace XingShuRuntime.Engine
                 _lastEval = AndroidCoreHotUpdaterCore.EvaluateLocalState(filesRoot, XingShuRuntimeHost.RuntimeVersion, _latestManifest);
                 AssistBallGUI.ClearCoreUpdateBadge();
                 AssistBallGUI.Instance?.ShowToast("星枢核心已更新！请完全退出并重启游戏生效", 6.5f);
+                AndroidCoreUpdatePrompt.NotifyCommitCompleted();
             }
             BumpRevision();
         }
@@ -321,6 +339,7 @@ namespace XingShuRuntime.Engine
         private static void BumpRevision()
         {
             _revision++;
+            AndroidCoreUpdatePrompt.NotifyStateUpdated();
         }
     }
 }

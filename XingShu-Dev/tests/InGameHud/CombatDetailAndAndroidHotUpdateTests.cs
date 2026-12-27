@@ -217,6 +217,33 @@ internal static class CombatDetailAndAndroidHotUpdateTests
             AndroidCoreEvaluation eval4 = AndroidCoreHotUpdaterCore.EvaluateLocalState(tempRoot, "1.0.0-android-preview8.98", manifest);
             Assert(eval4.State == AndroidCoreUpdateState.IncompatibleGameVersion, "catalog mismatch blocked");
 
+            // Genuine major code update pointing at a different managed runtime bundle must still be blocked
+            File.WriteAllBytes(catalogPath, Encoding.UTF8.GetBytes(
+                "{\"m_LocatorId\":\"catalog_3.3.0\",\"m_InternalIds\":[\"{App.WebServerConfig.Path}/cccccccccccccccccccccccccccccccc.bundle\"]}"));
+            AndroidCoreEvaluation evalDifferentBundle = AndroidCoreHotUpdaterCore.EvaluateLocalState(tempRoot, "1.0.0-android-preview8.98", manifest);
+            Assert(evalDifferentBundle.State == AndroidCoreUpdateState.IncompatibleGameVersion, "different runtime bundle id in catalog blocked");
+
+            // Non-code asset hotfix (catalog SHA-256 changed, but still references the exact same managed runtime bundle hash)
+            // must allow safe hot-update across minor game asset updates and multi-channel catalogs
+            File.WriteAllBytes(bundlePath, oldBytes);
+            string paddedHotfixCatalog = "{\"m_LocatorId\":\"catalog_3.3.0\",\"hotfix\":\"20261211\",\"pad\":\""
+                + new string('x', 70000)
+                + "\",\"m_InternalIds\":[\"{App.WebServerConfig.Path}/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bundle\"]}";
+            File.WriteAllBytes(catalogPath, Encoding.UTF8.GetBytes(paddedHotfixCatalog));
+            Assert(AndroidCoreHotUpdaterCore.CatalogReferencesBundle(catalogPath, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), "chunk-crossing bundle ref detected");
+            AndroidCoreEvaluation evalHotfix = AndroidCoreHotUpdaterCore.EvaluateLocalState(tempRoot, "1.0.0-android-preview8.98", manifest);
+            Assert(evalHotfix.State == AndroidCoreUpdateState.UpdateAvailable, "non-code catalog hotfix permits update: " + evalHotfix.Summary);
+
+            string hotfixStaged = Path.Combine(tempRoot, "hotfix.staging");
+            File.WriteAllBytes(hotfixStaged, newBytes);
+            bool committedHotfix = AndroidCoreHotUpdaterCore.CommitStagedBundle(tempRoot, "1.0.0-android-preview8.98", manifest, hotfixStaged, out string hotfixCommitMsg);
+            Assert(committedHotfix, "non-code catalog hotfix commits staged bundle: " + hotfixCommitMsg);
+
+            // Unknown on-disk __data must STILL be rejected even when catalog references the bundle
+            File.WriteAllBytes(bundlePath, MakeFakeUnityFs(2048, 0x77));
+            AndroidCoreEvaluation evalUnknownBundle = AndroidCoreHotUpdaterCore.EvaluateLocalState(tempRoot, "1.0.0-android-preview8.98", manifest);
+            Assert(evalUnknownBundle.State == AndroidCoreUpdateState.UnknownBundleConflict, "unknown bundle still blocked under compatible catalog");
+
             string pluginsDir = Path.Combine(tempRoot, "xingshu", "plugins");
             Assert(AndroidCoreHotUpdaterCore.SetOfficialModuleEnabled(pluginsDir, "combat-detail-hud", true, out _), "enable official module");
             string marker = Path.Combine(pluginsDir, "xingshu.launcher.combat-detail-hud.module");

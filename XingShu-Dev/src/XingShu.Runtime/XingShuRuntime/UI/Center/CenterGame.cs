@@ -80,7 +80,14 @@ internal sealed class CenterGame : CenterWorld
         }
     }
 
-    internal override void OpenUpdate() => OpenPage(23, null);
+    internal override void OpenUpdate()
+    {
+#if XINGSHU_ANDROID_PREVIEW
+        AndroidCoreUpdatePrompt.OpenManual();
+#else
+        OpenPage(23, null);
+#endif
+    }
 
     // ── Keys ──
 
@@ -200,7 +207,7 @@ internal sealed class CenterGame : CenterWorld
             {
                 Name = title,
                 On = true,
-                Press = () => XingShuUICenter.OpenFullPage(23),
+                Press = () => AndroidCoreUpdatePrompt.OpenManual(),
             });
         }
 #endif

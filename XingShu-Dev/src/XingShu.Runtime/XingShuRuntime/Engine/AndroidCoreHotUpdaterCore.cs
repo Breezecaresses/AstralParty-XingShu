@@ -105,6 +105,98 @@ namespace XingShuRuntime.Engine
             return IsHexOfLength(parts[0], 32) && IsHexOfLength(parts[1], 32);
         }
 
+        public static bool TryExtractBundleId(string bundleRelativePath, out string bundleId)
+        {
+            bundleId = string.Empty;
+            if (!IsValidBundleRelativePath(bundleRelativePath)) return false;
+            const string prefix = "com.unity.addressables/AssetBundles/";
+            string[] parts = bundleRelativePath.Substring(prefix.Length).Split('/');
+            if (parts.Length != 3) return false;
+            bundleId = parts[1].ToLowerInvariant();
+            return true;
+        }
+
+        /// <summary>
+        /// Streaming low-memory check verifying whether a local <c>catalog_*.json</c> still references
+        /// the exact managed runtime bundle hash (<c>/{bundleId}.bundle</c> or <c>\{bundleId}.bundle</c>).
+        /// Allows safe in-game hot-updates across non-code asset/banner hotfixes while still blocking
+        /// genuine game code updates that rotate the managed runtime bundle ID.
+        /// </summary>
+        public static bool CatalogReferencesBundle(string catalogPath, string bundleId)
+        {
+            const long maxCatalogBytes = 32L * 1024L * 1024L;
+            if (string.IsNullOrEmpty(catalogPath) || !IsHexOfLength(bundleId, 32) || !File.Exists(catalogPath))
+            {
+                return false;
+            }
+            try
+            {
+                long len = new FileInfo(catalogPath).Length;
+                if (len <= 0L || len > maxCatalogBytes) return false;
+
+                string lowerId = bundleId.ToLowerInvariant();
+                byte[] needleSlash = Encoding.ASCII.GetBytes("/" + lowerId + ".bundle");
+                byte[] needleBackslash = Encoding.ASCII.GetBytes("\\" + lowerId + ".bundle");
+                int needleLen = needleSlash.Length;
+                int overlap = needleLen - 1;
+                byte[] buffer = new byte[65536 + overlap];
+                int carry = 0;
+
+                using (var fs = new FileStream(catalogPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+                {
+                    while (true)
+                    {
+                        int read = fs.Read(buffer, carry, 65536);
+                        if (read <= 0) break;
+                        int total = carry + read;
+
+                        if (ContainsAsciiNeedleLower(buffer, total, needleSlash)
+                            || ContainsAsciiNeedleLower(buffer, total, needleBackslash))
+                        {
+                            return true;
+                        }
+
+                        if (total >= overlap)
+                        {
+                            Buffer.BlockCopy(buffer, total - overlap, buffer, 0, overlap);
+                            carry = overlap;
+                        }
+                        else
+                        {
+                            carry = total;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                return false;
+            }
+            return false;
+        }
+
+        private static bool ContainsAsciiNeedleLower(byte[] haystack, int length, byte[] lowerNeedle)
+        {
+            int nLen = lowerNeedle.Length;
+            if (length < nLen) return false;
+            byte first = lowerNeedle[0];
+            int limit = length - nLen;
+            for (int i = 0; i <= limit; i++)
+            {
+                byte b0 = haystack[i];
+                if (b0 != first) continue;
+                int j = 1;
+                for (; j < nLen; j++)
+                {
+                    byte hb = haystack[i + j];
+                    if (hb >= (byte)'A' && hb <= (byte)'Z') hb = (byte)(hb + 32);
+                    if (hb != lowerNeedle[j]) break;
+                }
+                if (j == nLen) return true;
+            }
+            return false;
+        }
+
         public static bool IsValidCatalogRelativePath(string relPath)
         {
             if (string.IsNullOrEmpty(relPath) || !XingShuPluginMetadata.IsSafeRelativePath(relPath)) return false;
@@ -316,7 +408,7 @@ namespace XingShuRuntime.Engine
             }
 
             string catalogPath = ResolveContainedPath(filesRoot, manifest.CatalogRelativePath);
-            string bundlePath = ResolveContainedPath(filesRoot, manifest.BundleRelativePath);
+            string bundlePath = ResolveLocalBundlePath(filesRoot, manifest);
             eval.TargetBundlePath = bundlePath;
 
             if (!File.Exists(catalogPath))
@@ -327,10 +419,14 @@ namespace XingShuRuntime.Engine
             }
 
             eval.LocalCatalogSha256 = ComputeFileSha256Hex(catalogPath);
-            if (!string.Equals(eval.LocalCatalogSha256, manifest.CatalogSha256, StringComparison.OrdinalIgnoreCase))
+            bool catalogExactMatch = string.Equals(eval.LocalCatalogSha256, manifest.CatalogSha256, StringComparison.OrdinalIgnoreCase);
+            bool catalogCompatible = catalogExactMatch
+                || (TryExtractBundleId(manifest.BundleRelativePath, out string expectedBundleId)
+                    && CatalogReferencesBundle(catalogPath, expectedBundleId));
+            if (!catalogCompatible)
             {
                 eval.State = AndroidCoreUpdateState.IncompatibleGameVersion;
-                eval.Summary = $"游戏资源清单已变化（非当前适配基线 res {manifest.ResourceVersion}），已安全暂停热更以防冲突。";
+                eval.Summary = $"游戏资源清单已变化（核心代码定位已偏离适配基线 res {manifest.ResourceVersion}），已安全暂停热更以防冲突。";
                 return eval;
             }
 
@@ -595,6 +691,40 @@ namespace XingShuRuntime.Engine
                 for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
                 return sb.ToString();
             }
+        }
+
+        private static string ResolveLocalBundlePath(string filesRoot, AndroidCoreManifest manifest)
+        {
+            string primary = ResolveContainedPath(filesRoot, manifest.BundleRelativePath);
+            if (File.Exists(primary)) return primary;
+            if (!TryExtractBundleId(manifest.BundleRelativePath, out string bundleId)) return primary;
+
+            try
+            {
+                string abRoot = ResolveContainedPath(filesRoot, "com.unity.addressables/AssetBundles");
+                if (!Directory.Exists(abRoot)) return primary;
+
+                string[] bucketDirs = Directory.GetDirectories(abRoot);
+                for (int i = 0; i < bucketDirs.Length; i++)
+                {
+                    string bucketName = Path.GetFileName(bucketDirs[i]);
+                    if (string.IsNullOrEmpty(bucketName) || bucketName.Contains("..")) continue;
+                    if (!IsHexOfLength(bucketName, 32) && !IsHexOfLength(bucketName, 2)) continue;
+
+                    string candidate = Path.GetFullPath(Path.Combine(bucketDirs[i], bundleId, "__data"));
+                    XingShuPluginMetadata.RejectEscapingOrSymlink(filesRoot, candidate);
+                    if (File.Exists(candidate)) return candidate;
+                }
+
+                string flat = Path.GetFullPath(Path.Combine(abRoot, bundleId, "__data"));
+                XingShuPluginMetadata.RejectEscapingOrSymlink(filesRoot, flat);
+                if (File.Exists(flat)) return flat;
+            }
+            catch
+            {
+            }
+
+            return primary;
         }
 
         private static string ResolveContainedPath(string rootDir, string relPath)
