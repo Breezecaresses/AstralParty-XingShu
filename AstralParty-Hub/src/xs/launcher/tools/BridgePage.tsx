@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../../shared/api/tauri';
 import { isTauriRuntime } from '../../../shared/runtime';
@@ -10,6 +10,7 @@ import { useLaunch, useWatchGame } from '../launchController';
 import { LaunchHere } from '../LaunchKey';
 import { useLaunchNotes } from '../launchNotes';
 import { pluginBlocks } from '../pluginIssue';
+import { bridgeRefresh } from './bridgeRefresh';
 import './tools.css';
 
 function clock(timestamp: number, millis = false): string {
@@ -31,23 +32,6 @@ function pretty(raw: string): string {
   } catch {
     return raw;
   }
-}
-
-function requestId(entry: BridgeLogEntry): string {
-  try {
-    return String((JSON.parse(entry.rawJson) as { requestId?: unknown }).requestId ?? '');
-  } catch {
-    return '';
-  }
-}
-
-/** 游戏用了多少毫秒回应最后一条测试消息，还没回应是 null。一发一收两条用的是同一个编号。 */
-function answerTime(messages: BridgeLogEntry[]): number | null {
-  const tests = messages.filter((entry) => entry.messageType === 'TEST_EVENT');
-  const sent = tests.filter((entry) => entry.direction === 'OUT').pop();
-  const id = sent && requestId(sent);
-  const answer = id ? tests.find((entry) => entry.direction === 'IN' && requestId(entry) === id) : undefined;
-  return sent && answer ? Math.max(0, answer.timestamp - sent.timestamp) : null;
 }
 
 const DIRECTION: Record<BridgeLogEntry['direction'], [string, string]> = {
@@ -132,11 +116,11 @@ function LinkFacts({ status, zh }: { status: BridgeConnectionState; zh: boolean 
 }
 
 /** 一条消息：平时一行，点开看原文。收发的那些，说明里只是把类型又写了一遍，只有连接方面的才列出来。 */
-function Message({ entry, open, onOpen, zh }: { entry: BridgeLogEntry; open: boolean; onOpen: () => void; zh: boolean }) {
+const Message = memo(function Message({ entry, open, onOpen, zh }: { entry: BridgeLogEntry; open: boolean; onOpen: (id: string) => void; zh: boolean }) {
   const said = entry.direction === 'SYS' ? entry.summary : '';
   return (
     <li>
-      <button type="button" className="xs-tool-log-row" aria-expanded={open} onClick={onOpen}>
+      <button type="button" className="xs-tool-log-row" aria-expanded={open} onClick={() => onOpen(entry.id)}>
         <time>{clock(entry.timestamp, true)}</time>
         <span className="xs-tag xs-tag--plain">{DIRECTION[entry.direction]?.[zh ? 0 : 1] ?? entry.direction}</span>
         <code>{entry.messageType}</code>
@@ -144,7 +128,7 @@ function Message({ entry, open, onOpen, zh }: { entry: BridgeLogEntry; open: boo
       {open && <pre className="xs-tool-code">{entry.rawJson ? pretty(entry.rawJson) : said || (zh ? '这条消息不含内容。' : 'This message had no body.')}</pre>}
     </li>
   );
-}
+});
 
 /**
  * 星枢网桥：启动器和游戏里的星枢插件之间那条本机连接。
@@ -165,21 +149,27 @@ export function BridgePage() {
   const [open, setOpen] = useState('');
   const liveSwitch = useRef<HTMLButtonElement>(null);
 
-  const load = useCallback(async () => {
-    const next = await api.getBridgeStatus();
-    // 偶尔一次没读到，先留着上一次的。
-    setStatus((previous) => next ?? previous ?? null);
-    return next;
-  }, []);
-
+  // 用当前监听实例识别这次挂载。离页或实例更换后，旧发送和回执都不能写回。
+  const monitor = useRef<ReturnType<typeof bridgeRefresh> | null>(null);
   useEffect(() => {
-    void load();
-    if (!live) return;
-    const timer = window.setInterval(() => void load(), 1500);
-    return () => window.clearInterval(timer);
-  }, [live, load]);
+    if (!desktop) return;
+    const now = bridgeRefresh(api.getBridgeStatus, (next) => {
+      // 偶尔一次没读到，先留着上一次的。心跳时间仍按每次读取刷新。
+      setStatus((previous) => next ?? previous ?? null);
+      setRetrying(false);
+    });
+    monitor.current = now;
+    return () => {
+      monitor.current = null;
+      now.stop();
+    };
+  }, [desktop]);
+  useEffect(() => monitor.current?.setLive(live), [desktop, live]);
 
-  const messages = status?.recentMessages ?? [];
+  const toggle = useCallback((id: string) => setOpen((old) => old === id ? '' : id), []);
+  const messages = useMemo(() => (status?.recentMessages ?? []).slice().reverse().map((entry) => (
+    <Message key={entry.id} entry={entry} open={open === entry.id} onOpen={toggle} zh={zh} />
+  )), [status?.recentMessages, open, toggle, zh]);
   const connected = Boolean(status?.runtimeConnected);
   // 连接的另一头是游戏里的星枢插件：插件没装上，启动游戏也连不上。
   const issue = launch.blocker;
@@ -240,41 +230,30 @@ export function BridgePage() {
     zh ? '启动游戏后会自动连接，无需手动操作。这条连接只在本机内部，不经过网络。' : 'It connects by itself once the game starts. The link stays inside this computer and never touches the network.'
   );
 
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
   const send = async (event: FormEvent) => {
     event.preventDefault();
-    if (!connected || sending || !message.trim()) return;
+    const now = monitor.current;
+    if (!now || !connected || sending || !message.trim()) return;
     setSending(true);
     setTest(null);
+    const started = Date.now();
     try {
       await api.sendBridgeTestEvent(message);
-      // 游戏平时几毫秒就回应，载入画面时会慢一些。
-      let took: number | null = null;
-      for (let i = 0; i < 20 && took === null && mountedRef.current; i += 1) {
-        await new Promise((done) => window.setTimeout(done, 250));
-        if (!mountedRef.current) return;
-        took = answerTime((await load())?.recentMessages ?? []);
-      }
-      if (!mountedRef.current) return;
+      if (monitor.current !== now) return;
+      const took = await now.waitForAnswer(started, status?.recentMessages ?? [], message);
+      if (monitor.current !== now) return;
       setTest(
         took === null
           ? { text: zh ? '已发送，但 5 秒内没有收到游戏的回应。' : 'Sent, but the game did not answer within 5 seconds.', bad: true }
           : { text: zh ? `游戏已回应，用时 ${took} 毫秒。` : `The game answered in ${took} ms.`, bad: false },
       );
     } catch (error) {
-      if (!mountedRef.current) return;
+      if (monitor.current !== now) return;
       const reason = errorText(error, zh);
       const gone = reason.includes('No XingShu Runtime client');
       setTest({ text: zh ? `未能发送：${gone ? '游戏的连接刚刚断开。' : reason}` : `Could not send: ${gone ? 'the game has just disconnected.' : reason}`, bad: true });
     } finally {
-      if (mountedRef.current) setSending(false);
+      if (monitor.current === now) setSending(false);
     }
   };
 
@@ -303,7 +282,7 @@ export function BridgePage() {
               onClick={() => {
                 if (retrying) return;
                 setRetrying(true);
-                void load().finally(() => setRetrying(false));
+                monitor.current?.refresh();
               }}
             >
               <Swap words={retryWords} now={retryWords[retrying ? 1 : 0]} />
@@ -394,7 +373,8 @@ export function BridgePage() {
                 onConfirm={() => {
                   // 清空以后这个按钮就没了，键盘焦点先交给旁边的开关。
                   liveSwitch.current?.focus({ preventScroll: true });
-                  void api.clearBridgeLogs().catch(() => undefined).then(load);
+                  const now = monitor.current;
+                  void api.clearBridgeLogs().catch(() => undefined).then(() => now?.refresh());
                 }}
               />
             )}
@@ -421,14 +401,7 @@ export function BridgePage() {
                 : zh ? '暂无消息。连接游戏后，收发的消息会显示在这里。' : 'No messages yet. They show up here once the game is connected.'}
             </p>
           ) : (
-            <ul className="xs-rows xs-tool-log">
-              {messages
-                .slice()
-                .reverse()
-                .map((entry) => (
-                  <Message key={entry.id} entry={entry} open={open === entry.id} onOpen={() => setOpen(open === entry.id ? '' : entry.id)} zh={zh} />
-                ))}
-            </ul>
+            <ul className="xs-rows xs-tool-log">{messages}</ul>
           )}
         </section>
       )}

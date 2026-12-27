@@ -80,7 +80,7 @@ function initialManagedProvider(): IManagedSpectatorAccountProvider {
   return isTauriRuntime() ? cloudManagedSpectatorAccountProvider : defaultManagedSpectatorAccountProvider;
 }
 
-export function useSpectatorState() {
+export function useSpectatorState({ diagnostics = true }: { diagnostics?: boolean } = {}) {
   const location = useLocation();
   const [lifecycleState, setLifecycleState] = useState<SpectatorLifecycleState>('NOT_CONNECTED');
   const [roomState, setRoomState] = useState<SpectatorRoomState>(INITIAL_ROOM_STATE);
@@ -277,8 +277,10 @@ export function useSpectatorState() {
         payload.spectatorAccountPlayerId !== livePlayerId(session) ||
         (targetRoomId && payload.roomId !== targetRoomId)) return;
     const current = roomStateRef.current;
+    // 实时事件与定时读取可能拿到同一帧。它不能刷新最后一次有效数据的时间。
+    if (payload.spectatorSessionEpoch === current.epoch && payload.roomId === current.roomId &&
+        payload.sequenceNumber === current.sequenceNumber) return;
     const now = Date.now();
-    lastEventTimeRef.current = now;
 
     const result = processSpectatorTransition(current, payload, now);
     if (!result.accepted) {
@@ -292,6 +294,7 @@ export function useSpectatorState() {
       );
     }
 
+    lastEventTimeRef.current = now;
     roomStateRef.current = result.nextState;
     setRoomState(result.nextState);
     updateLifecycle(result.nextLifecycle);
@@ -304,6 +307,7 @@ export function useSpectatorState() {
 
     // Synchronize user account service with live payload
     const updatedUser = userOwnedSpectatorAccountService.syncAccountInfo({
+      platformId: session.platformId,
       gameRunning: true,
       runtimeConnected: true,
       spectatorAccountPlayerId: payload.spectatorAccountPlayerId,
@@ -317,19 +321,23 @@ export function useSpectatorState() {
       payload.spectatorSessionEpoch,
       payload.sequenceNumber
     );
+    return true;
   }, [updateLifecycle]);
 
   /**
    * Local bridge polling only. Cloud calls have their own cancellation and timing.
    */
-  const pollStatus = useCallback(async () => {
+  const pollStatus = useCallback(async (isCurrent: () => boolean) => {
     try {
+      // 运行会话已包含观战客户端的进程和身份。只有需要诊断的入口才扫描进程、复制网桥日志。
+      const fromPool = cloudSelected(accountModeRef.current, managedProviderRef.current.executionMode);
       const [payload, bStatus, procStatus, sessions] = await Promise.all([
-        api.getSpectatorHandPayload().catch(() => null),
-        api.getBridgeStatus().catch(() => null),
-        api.checkGameProcessStatus('STEAM_CN').catch(() => null),
+        fromPool ? null : api.getSpectatorHandPayload().catch(() => null),
+        diagnostics ? api.getBridgeStatus().catch(() => null) : null,
+        diagnostics ? api.checkGameProcessStatus('STEAM_CN').catch(() => null) : null,
         api.getRuntimeSessions().catch(() => null),
       ]);
+      if (!isCurrent()) return;
 
       let spectator = spectatorSessionRef.current;
       if (sessions !== null) {
@@ -342,14 +350,16 @@ export function useSpectatorState() {
         autoFollowService.updateRuntimeSessions(activeSessions);
       }
 
-      if (procStatus) {
-        setGameProcess(procStatus);
+      if (diagnostics) {
+        if (procStatus) setGameProcess(procStatus);
+        setBridgeStatus(bStatus);
       }
-
-      setBridgeStatus(bStatus);
 
       const isConnected = !!spectator && livePlayerId(spectator) !== null;
       const isGameRunning = !!spectator?.processId;
+      const local = !fromPool && !cloudSelected(accountModeRef.current, managedProviderRef.current.executionMode);
+      // 通过身份核对的新帧已经同步了本轮账号。无帧、拒绝旧帧或云端模式仍须同步会话。
+      if (local && isConnected && payload && handleIncomingPayload(payload)) return;
       const curRoomId = roomStateRef.current.roomId;
       const curSpectatorPlayerId = livePlayerId(spectator);
 
@@ -359,11 +369,11 @@ export function useSpectatorState() {
         gameRunning: isGameRunning,
         runtimeConnected: !!spectator,
         spectatorAccountPlayerId: curSpectatorPlayerId,
-        roomId: cloudSelected(accountModeRef.current, managedProviderRef.current.executionMode) ? null : curRoomId,
+        roomId: local ? curRoomId : null,
       });
       setUserAccountInfo(updatedUser);
 
-      if (cloudSelected(accountModeRef.current, managedProviderRef.current.executionMode)) return;
+      if (!local) return;
       if (!isConnected) {
         if (lifecycleRef.current !== 'NOT_CONNECTED' && lifecycleRef.current !== 'DISCONNECTED') {
           updateLifecycle('DISCONNECTED');
@@ -371,19 +381,15 @@ export function useSpectatorState() {
         return;
       }
 
-      // If connected via TCP
-      if (payload) {
-        handleIncomingPayload(payload);
-      } else {
-        if (lifecycleRef.current === 'NOT_CONNECTED' || lifecycleRef.current === 'DISCONNECTED') {
-          updateLifecycle('CONNECTED_NOT_SPECTATING');
-        }
+      if (!payload && (lifecycleRef.current === 'NOT_CONNECTED' || lifecycleRef.current === 'DISCONNECTED')) {
+        updateLifecycle('CONNECTED_NOT_SPECTATING');
       }
     } catch (err) {
+      if (!isCurrent()) return;
       console.error('[SpectatorUX] Poll error', err);
       if (!cloudSelected(accountModeRef.current, managedProviderRef.current.executionMode)) updateLifecycle('DISCONNECTED');
     }
-  }, [handleIncomingPayload, updateLifecycle]);
+  }, [diagnostics, handleIncomingPayload, updateLifecycle]);
 
   const refreshLocal = useRef<() => Promise<void>>(async () => {});
   const refreshPool = useRef<() => Promise<void>>(async () => {});
@@ -401,7 +407,7 @@ export function useSpectatorState() {
     const local = serialPoll(pollStatus, 1500);
     refreshLocal.current = local.refresh;
     return () => local.stop();
-  }, [pollStatus]);
+  }, [pollStatus, cloudPoolMode]);
 
   // A slow cloud endpoint must never block local bridge updates or pile up on its own timer.
   useEffect(() => {
@@ -716,17 +722,17 @@ export function useSpectatorState() {
   }, []);
 
   const launchGame = useCallback(async () => {
+    const refresh = refreshLocal.current;
     try {
       const res = await userOwnedSpectatorAccountService.launchGame();
-      setTimeout(() => {
-        pollStatus();
-      }, 500);
+      // 和手动刷新共用本轮队列。离开后旧队列已停止，不能向新页面写入旧身份。
+      setTimeout(() => void refresh(), 500);
       return res;
     } catch (e) {
       console.warn('Launch game requested:', e);
       return { uri: userOwnedSpectatorAccountService.getLaunchUri(), launched: false };
     }
-  }, [pollStatus]);
+  }, []);
 
   // Derive authoritative runtime identity from live session
   const effectiveLivePid = isConnected ? rawSpectatorPlayerId : null;

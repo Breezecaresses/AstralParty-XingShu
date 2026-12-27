@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   DIFFICULTY_OPTIONS,
@@ -7,6 +7,7 @@ import {
   SPEED_OPTIONS,
   THINK_TIME_OPTIONS,
   UPGRADE_PLAN_OPTIONS,
+  applyModeSelection,
   buildInviteCopyText,
   getModeSpec,
   type LobbyRoomSummary,
@@ -51,53 +52,25 @@ function CopyButton({ text, label, done, className, zh }: { text: string; label:
   );
 }
 
-/** 游戏一直报着上一次的结果。去别的页面再回来时，已经说过的不再说一遍。 */
-let told = '';
-
 /** 成功的回话说一会儿，就让位给“现在怎么样了”；没成功的一直留着，直到下一次操作。 */
-function useSaid({ notice, state }: RoomController, asked: boolean) {
-  const resultId = state?.lastResult?.requestId ?? '';
-  const [before] = useState(told);
-  useEffect(() => {
-    if (resultId) told = resultId;
-  }, [resultId]);
+function useSaid({ notice }: RoomController) {
   const [past, setPast] = useState<RoomNotice | null>(null);
   useEffect(() => {
     if (!notice || notice.bad) return;
     const timer = window.setTimeout(() => setPast(notice), 8000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  return notice === past || (!asked && resultId === before) ? null : notice;
+  return notice === past ? null : notice;
 }
 
-/** 最多等游戏回话这么久（毫秒）。 */
-const PATIENCE = 12_000;
-
-/**
- * 指令发进游戏以后，成没成要等游戏回话，它最多等官方服务器 8.5 秒。这段时间按钮一直写着“正在…”，不会被再点一次。
- * 没发出去、连接断了、或者迟迟没有回话，就不再等。
- */
+/** 指令在发送或等这一次的回话时，按钮一直写着“正在…”，不会被再点一次。 */
 function useAsk(room: RoomController) {
-  const { busy, inLobby, notice, state } = room;
-  const heard = state?.lastResult?.requestId ?? '';
-  const [asked, setAsked] = useState<{ key: string; heard: string } | null>(null);
-  const waiting = asked !== null && asked.heard === heard && inLobby && !notice?.bad;
-  useEffect(() => {
-    if (!asked) return;
-    if (!waiting) {
-      setAsked(null);
-      return;
-    }
-    const timer = window.setTimeout(() => setAsked(null), PATIENCE);
-    return () => window.clearTimeout(timer);
-  }, [asked, waiting]);
   const [last, setLast] = useState('');
-  const doing = busy || (waiting ? asked.key : '');
+  const doing = room.waiting || room.busy;
   const ask = (key: string, run: () => unknown) => {
     if (doing) return;
     room.setNotice(null);
     setLast(key);
-    setAsked({ key, heard });
     void run();
   };
   /** last 是上一次点的是哪个按钮，结果就说在那个按钮旁边。 */
@@ -376,17 +349,11 @@ function Facts({ snapshot, editable, zh }: { snapshot: RoomSnapshot; editable: b
   );
 }
 
-/** 对局速度、房间标签、开场剧情，游戏不会报上来。 */
+/** 旧版游戏没有报齐的规则。 */
 type Unreported = Pick<OfficialRoomDraft, 'speedType' | 'roomLabel' | 'skipStory'>;
 
-/**
- * 记住房间是按什么开的，去别的页面再回来也还认得。sure 是从这里创建的，或者在这里应用成功过；
- * 别人的房间、在游戏里开的房间，rules 只是单子上正好选着的，不能当真。
- */
-let known: { roomId: number; rules: Unreported; sure: boolean } | null = null;
-
-/** 点创建、点应用那一刻单子上的这几项，游戏说成了才算数。id 是那条指令的编号，游戏的回话里带着同一个。 */
-let sent: { id: string; rules: Unreported } | null = null;
+/** 只记成功回话和游戏明确报过的值。回话可能先于新快照，旧快照没变时不覆盖回话。 */
+let known: { roomKey: string; confirmed: Partial<Unreported>; seen: Unreported } | null = null;
 
 /** 游戏报上来的规则。报 0 是“不知道”，不写进来；难度只有这里的四档。 */
 function reported({ mode, mapId, difficulty, upgradePlan, timePlan, roomPwd }: RoomSnapshot): Partial<OfficialRoomDraft> {
@@ -422,44 +389,61 @@ function follow(draft: OfficialRoomDraft, before: Partial<OfficialRoomDraft> | n
  * undo 把单子改回房间现在的样子，track 记下发出去的是什么，speed 是房间的对局速度，不知道是 0。
  */
 function useChanges(room: RoomController, editable: boolean) {
-  const { draft, setDraft, mode, map, snapshot, inLobby, inRoom, isHost, state } = room;
+  const { draft, setDraft, mode, map, snapshot, inLobby, inRoom, isHost, state, roomKey, answer, waiting, busy } = room;
   const { speedType, roomLabel, skipStory } = draft;
   const roomId = inRoom && snapshot ? snapshot.roomId : 0;
   /** 房间现在的规则。和单子一起换，不会闪一下“改动尚未应用”。 */
-  const [base, setBase] = useState<{ roomId: number; rules: Partial<OfficialRoomDraft>; sure: boolean } | null>(null);
+  const [base, setBase] = useState<{ roomKey: string; rules: Partial<OfficialRoomDraft>; confirmed: Partial<Unreported> } | null>(null);
   /** 点应用那一刻的单子，之后房间变了它也跟着变。单子上和它不一样的，就是点了以后又改过的。 */
   const asked = useRef<OfficialRoomDraft | null>(null);
+  const handled = useRef('');
   useEffect(() => {
-    // 先认回话，再看房间：插件先报结果，再报房间现在的样子。
-    const answer = state?.lastResult;
-    if (sent && answer?.requestId === sent.id) {
-      // 刚建好时回话里可能还没有房间号，那就是接着进的、自己当房主的那一间。
-      const made = answer.roomId || (isHost ? roomId : 0);
-      if (answer.ok && made) known = { roomId: made, rules: sent.rules, sure: true };
-      if (!answer.ok) asked.current = null;
-      if (!answer.ok || made || roomId) sent = null;
-    }
+    if (room.checkingPlayer) return;
+    if (!busy && !waiting && !answer?.ok) asked.current = null;
     if (!snapshot || !roomId) {
       // 在大厅里、没在房间里，才是离开了；对局中只是暂时看不到房间。
-      if (inLobby) {
+      if (inLobby || !state) {
+        if (inLobby) known = null;
         setBase(null);
+        asked.current = null;
         // 那间房的玩法或地图不在这张单子上，单子上选着的就和写着的对不上，换回能开的。
-        if (draft.modeId !== mode.id || draft.mapId !== map.id) room.pickMode(mode.id);
+        if (inLobby && (draft.modeId !== mode.id || draft.mapId !== map.id)) {
+          room.syncDraft(previous => applyModeSelection(previous, mode.id));
+        }
       }
       return;
     }
-    if (known?.roomId !== roomId) known = { roomId, rules: { speedType, roomLabel, skipStory }, sure: false };
-    const before = base?.roomId === roomId ? base.rules : null;
-    const next = { roomId, rules: { ...reported(snapshot), ...known.rules }, sure: known.sure };
+    // Rust 把旧版缺少的三项补成 0、0、false。它们不能证明玩家撤掉了已确认的设置。
+    const seen = { speedType: snapshot.speedType ?? 0, roomLabel: snapshot.roomLabel ?? 0, skipStory: snapshot.skipStory ?? false };
+    const prior = known?.roomKey === roomKey ? known : null;
+    const confirmed = { ...prior?.confirmed };
+    if (seen.speedType > 0 && seen.speedType !== prior?.seen.speedType) confirmed.speedType = seen.speedType;
+    if (seen.roomLabel > 0 && seen.roomLabel !== prior?.seen.roomLabel) confirmed.roomLabel = seen.roomLabel;
+    if (seen.skipStory && !prior?.seen.skipStory) confirmed.skipStory = true;
+    // 创建的回话可能先于房间快照到达。只认期限内第一次进入的、自己当房主的匹配房间。
+    if (answer?.rules && answer.requestId !== handled.current) {
+      handled.current = answer.requestId;
+      if (answer.ok && isHost && (!answer.roomId || answer.roomId === roomId) && Date.now() < answer.until) {
+        Object.assign(confirmed, answer.rules);
+      }
+    }
+    known = { roomKey, confirmed, seen };
+    const before = base?.roomKey === roomKey ? base.rules : null;
+    const next = { roomKey, confirmed, rules: {
+      speedType: before?.speedType ?? speedType,
+      roomLabel: before?.roomLabel ?? roomLabel,
+      skipStory: before?.skipStory ?? skipStory,
+      ...reported(snapshot), ...confirmed,
+    } };
     const clicked = asked.current;
-    setDraft((previous) => follow(previous, before, next.rules, clicked));
+    room.syncDraft((previous) => follow(previous, before, next.rules, clicked));
     if (clicked) asked.current = follow(clicked, before, next.rules);
     setBase((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
-    // 每读到一次游戏的状态看一遍。
+    // 指令编号和回话可能先后到达，房间快照不变时也要核对。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
+  }, [state, answer, waiting, busy, roomKey, room.checkingPlayer]);
 
-  const here = base?.roomId === roomId ? base : null;
+  const here = base?.roomKey === roomKey ? base : null;
   const [mine, now] = [plain(draft), plain({ ...draft, ...here?.rules })];
   const changed =
     editable &&
@@ -472,21 +456,18 @@ function useChanges(room: RoomController, editable: boolean) {
       mine.roomLabel !== now.roomLabel ||
       (map.hasStory && mine.skipStory !== now.skipStory));
   const track = async (run: () => Promise<string> | undefined) => {
-    const rules = { speedType, roomLabel, skipStory };
-    const id = await run();
-    if (!id) return;
-    sent = { id, rules };
     asked.current = draft;
-    // 游戏一直没回话，按钮也放开了：不再等这一次，单子照平时那样跟着房间变。
-    window.setTimeout(() => {
-      if (sent?.id === id) asked.current = null;
-    }, PATIENCE);
+    const id = await run();
+    if (!id && asked.current === draft) asked.current = null;
   };
   const undo = () => {
     asked.current = null;
     setDraft((previous) => ({ ...previous, ...here?.rules }));
   };
-  return { changed, undo, track, speed: here?.sure ? here.rules.speedType : 0 };
+  const speed = here?.confirmed.speedType ?? 0;
+  const label = here?.confirmed.roomLabel;
+  const roomLabelName = OFFICIAL_MODES.find(option => option.id === room.invite?.mode)?.labels.find(option => option.id === label)?.label ?? '';
+  return { changed, undo, track, speed, roomLabelName };
 }
 
 function Seat({ index, player, room, ask, zh }: { index: number; player: RoomPlayer | undefined; room: RoomController; ask: Ask; zh: boolean }) {
@@ -527,7 +508,7 @@ function Seat({ index, player, room, ask, zh }: { index: number; player: RoomPla
       {kickable && (
         <ConfirmButton
           // 点第一下以后这个座位换了人，要重新点两下，不能把刚坐下的人移出去。
-          key={player.playerId}
+          key={`${room.roomKey}:${player.playerId}`}
           className="xs-btn xs-btn--quiet xs-btn--sm"
           label={ask.doing === key ? (zh ? '正在移出…' : 'Removing…') : zh ? '移出' : 'Remove'}
           confirmLabel={zh ? '再次点击，移出' : 'Click again'}
@@ -619,30 +600,18 @@ function LobbyRoom({ item, zh }: { item: LobbyRoomSummary; zh: boolean }) {
   );
 }
 
-/** 大厅清单是不是现在选的这个玩法的：刚换了玩法、结果还没回来时，手上的还是上一个玩法的房间。 */
-function useLobby(room: RoomController) {
-  const { lobbyLoading, lobbyError } = room;
-  const [ready, setReady] = useState(false);
-  const loading = useRef(false);
-  useEffect(() => {
-    // 没读成就不算有清单，再读的时候回到“正在读取”，不能说成没有房间。
-    if (loading.current && !lobbyLoading) setReady(!lobbyError);
-    loading.current = lobbyLoading;
-  }, [lobbyLoading, lobbyError]);
-  const pick = (mode: number) => {
-    setReady(false);
-    room.setLobbyMode(mode);
-  };
-  return { ready, pick };
-}
-
 /** 找别人的房间。只能看和复制房间号，进房间还是在游戏里进。 */
-function Others({ room, lobby, zh }: { room: RoomController; lobby: ReturnType<typeof useLobby>; zh: boolean }) {
+function Others({ room, zh }: { room: RoomController; zh: boolean }) {
   const { account } = useLaunch();
   const [query, setQuery] = useState('');
   // 换玩法、刚进来时的读取不动按钮上的字，自己点的才写“正在刷新…”。
   const [refreshing, setRefreshing] = useState(false);
   const { search, lobbyLoading, lobbyRooms, lobbyError } = room;
+  // 输入房名、密码或查房号时，右侧的大厅列表没有变。复制结果仍由每行自己更新。
+  const lobbyRows = useMemo(() => lobbyRooms.map((item) => (
+    <LobbyRoom key={item.roomId} item={item} zh={zh} />
+  )), [lobbyRooms, zh]);
+  useEffect(() => setRefreshing(false), [account?.uid]);
 
   if (account === undefined) return <p className="xs-muted xs-small">{zh ? '正在读取登录状态…' : 'Checking your sign-in…'}</p>;
   if (!account) {
@@ -714,7 +683,7 @@ function Others({ room, lobby, zh }: { room: RoomController; lobby: ReturnType<t
             value={room.lobbyMode}
             onChange={(event) => {
               setRefreshing(false);
-              lobby.pick(Number(event.target.value));
+              room.setLobbyMode(Number(event.target.value));
             }}
           >
             {OFFICIAL_MODES.map((option) => (
@@ -741,16 +710,12 @@ function Others({ room, lobby, zh }: { room: RoomController; lobby: ReturnType<t
           <div className="xs-look-empty">
             <Said said={{ text: zh ? `未能读取大厅列表：${lobbyError}` : `Could not load the lobby: ${lobbyError}`, bad: true }} />
           </div>
-        ) : !lobby.ready ? (
+        ) : !room.lobbyReady ? (
           <p className="xs-look-empty xs-muted">{zh ? '正在读取大厅列表…' : 'Loading the lobby…'}</p>
         ) : lobbyRooms.length === 0 ? (
           <p className="xs-look-empty xs-muted">{zh ? '这个玩法暂无等待玩家的公开房。' : 'No public rooms are waiting in this mode right now.'}</p>
         ) : (
-          <ul className="xs-rows xs-room-list">
-            {lobbyRooms.map((item) => (
-              <LobbyRoom key={item.roomId} item={item} zh={zh} />
-            ))}
-          </ul>
+          <ul className="xs-rows xs-room-list">{lobbyRows}</ul>
         )}
       </div>
     </>
@@ -765,19 +730,18 @@ function Others({ room, lobby, zh }: { room: RoomController; lobby: ReturnType<t
 export function RoomPage() {
   const launch = useLaunch();
   const { zh, installationId } = launch;
-  const room = useRoom(installationId, Boolean(launch.account), zh);
-  const { state, snapshot, inLobby, inRoom, isHost, draft, setNotice } = room;
+  const room = useRoom(installationId, String(launch.account?.uid ?? ''), zh);
+  const { state, snapshot, inLobby, inRoom, isHost, draft } = room;
   // 游戏里还能开这张单子上没有的玩法，那样的房间只看不改。
   const editable = isHost && OFFICIAL_MODES.some((option) => option.id === snapshot?.mode);
-  const lobby = useLobby(room);
   const ask = useAsk(room);
-  const said = useSaid(room, ask.last !== '');
-  const { changed, undo, track, speed } = useChanges(room, editable);
+  const said = useSaid(room);
+  const { changed, undo, track, speed, roomLabelName } = useChanges(room, editable);
   const notes = useLaunchNotes();
   const connected = Boolean(state?.connected);
   const running = connected || (launch.action === 'running' && !launch.busy);
   // 游戏开着，但还没读到它在不在大厅、在不在房间里：先不下结论，免得单子闪一下又换成房间。
-  const reading = room.desktop && !state && running;
+  const reading = room.checkingPlayer || (room.desktop && !state && running);
   // 开房要靠游戏里的星枢插件。游戏已经连上星枢的，说明插件在起作用。
   const issue = connected ? null : (launch.pluginIssue ?? (launch.conflict ? launch.blocker : null));
   // 插件只差文件认不认得、或者差进一次大厅的，启动游戏还有用；其余的启动了也开不了房，或者会被拦下。
@@ -849,9 +813,6 @@ export function RoomPage() {
       ? '房间直接在游戏中创建：星枢将你选择的规则发送给正在运行的游戏，创建完成后这里会显示房间号和各个座位。'
       : 'Rooms are created inside the running game: XingShu sends your rules to it, then shows the room number and seats here.'
   );
-
-  // 改了规则，上一次为什么没成就不作数了。
-  useEffect(() => setNotice((now) => (now?.bad ? null : now)), [draft, setNotice]);
 
   // 移出成员的结果说在座位表下面，别的都说在操作行里。
   const aboutSeats = inRoom && ask.last.startsWith('kick:');
@@ -946,6 +907,7 @@ export function RoomPage() {
               {inRoom ? (
                 <>
                   <ConfirmButton
+                    key={room.roomKey}
                     steady
                     className="xs-btn xs-btn--quiet"
                     label={ask.doing === 'exit' ? (zh ? '正在退出…' : 'Leaving…') : zh ? '退出房间' : 'Leave the room'}
@@ -954,7 +916,7 @@ export function RoomPage() {
                     busy={ask.doing === 'exit'}
                     onConfirm={() => ask.ask('exit', room.exit)}
                   />
-                  {/* 邀请里写着对局速度：不知道这间房是什么速度时不写，免得发出去的和房间对不上。 */}
+                  {/* 邀请只写这间房已确认的速度和标签。 */}
                   {changed ? (
                     <button type="button" className="xs-btn xs-btn--outline" aria-disabled={Boolean(ask.doing) || undefined} onClick={() => !ask.doing && undo()}>
                       {zh ? '撤销改动' : 'Undo'}
@@ -962,7 +924,7 @@ export function RoomPage() {
                   ) : room.invite && (
                     <CopyButton
                       className="xs-btn xs-btn--outline"
-                      text={buildInviteCopyText({ ...room.invite, speedName: SPEED_OPTIONS.find((option) => option.id === speed)?.label ?? '' }, zh)}
+                      text={buildInviteCopyText({ ...room.invite, roomLabelName, speedName: SPEED_OPTIONS.find((option) => option.id === speed)?.label ?? '' }, zh)}
                       label={zh ? '复制邀请' : 'Copy invite'}
                       done={zh ? '邀请已复制' : 'Invite copied'}
                       zh={zh}
@@ -1022,7 +984,7 @@ export function RoomPage() {
               <details className="xs-fold">
                 <summary>{zh ? '查找其他房间' : 'Find other rooms'}</summary>
                 <div className="xs-room-others">
-                  <Others room={room} lobby={lobby} zh={zh} />
+                  <Others room={room} zh={zh} />
                 </div>
               </details>
             </>
@@ -1031,7 +993,7 @@ export function RoomPage() {
               <h2 className="xs-h-section" id="xs-room-others">
                 {zh ? '查找其他房间' : 'Find other rooms'}
               </h2>
-              <Others room={room} lobby={lobby} zh={zh} />
+              <Others room={room} zh={zh} />
             </section>
           )}
         </aside>

@@ -1,7 +1,8 @@
 //! In-game live room creation, modification, start, kick, and exit over the runtime Bridge.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -177,7 +178,42 @@ pub struct InGameRoomStateResponse {
 #[derive(Default)]
 struct InGameRoomInner {
     snapshots: HashMap<String, (u64, RuntimeRoomSnapshot)>,
-    last_result: Option<RoomCommandResult>,
+    results: RoomResults,
+}
+
+// 页面最多等 12 秒。不同窗口的回执可能在相邻两次轮询之间一起到达。
+// 只在本机短暂保留，查询不消费结果，也不把其他回执打包发给页面。
+const RESULT_LIFETIME: Duration = Duration::from_secs(15);
+const MAX_RESULTS: usize = 64;
+
+#[derive(Default)]
+struct RoomResults(VecDeque<(Instant, RoomCommandResult)>);
+
+impl RoomResults {
+    fn expire(&mut self, now: Instant) {
+        while self.0.front().is_some_and(|(at, _)| now.saturating_duration_since(*at) >= RESULT_LIFETIME) {
+            self.0.pop_front();
+        }
+    }
+
+    fn record(&mut self, now: Instant, result: RoomCommandResult) {
+        self.expire(now);
+        self.0.retain(|(_, old)| old.request_id != result.request_id);
+        if self.0.len() >= MAX_RESULTS {
+            self.0.pop_front();
+        }
+        self.0.push_back((now, result));
+    }
+
+    fn find(&mut self, now: Instant, request_id: Option<&str>) -> Option<RoomCommandResult> {
+        self.expire(now);
+        let (_, result) = match request_id {
+            Some("") => return None, // 没有待确认指令，只取房间快照。
+            Some(id) => self.0.iter().rev().find(|(_, result)| result.request_id == id)?,
+            None => self.0.back()?,
+        };
+        Some(result.clone())
+    }
 }
 
 #[derive(Default, Clone)]
@@ -199,9 +235,14 @@ impl InGameRoomStore {
     }
 
     pub fn record_result(&self, mut result: RoomCommandResult) {
+        // 正常的编号是本机生成的 UUID。异常过长或空编号不能挤掉有效回执。
+        if result.request_id.len() > 128 || result.request_id.trim().is_empty() {
+            return;
+        }
+        result.action = clean_text(&result.action, 48);
         result.message = clean_text(&result.message, 240);
         if let Ok(mut guard) = self.0.lock() {
-            guard.last_result = Some(result);
+            guard.results.record(Instant::now(), result);
         }
     }
 
@@ -215,32 +256,32 @@ impl InGameRoomStore {
             .map(|(_, s)| s.clone())
     }
 
+    fn result_for(&self, request_id: Option<&str>) -> Option<RoomCommandResult> {
+        self.0.lock().ok()?.results.find(Instant::now(), request_id)
+    }
+
     pub fn last_result(&self) -> Option<RoomCommandResult> {
-        self.0.lock().ok().and_then(|g| g.last_result.clone())
+        self.result_for(None)
     }
 }
 
-fn select_session(
-    bridge: &BridgeServer,
+fn room_candidates(mut sessions: Vec<RuntimeSession>) -> Vec<RuntimeSession> {
+    sessions.retain(|s| {
+        s.connection_state == "CONNECTED"
+            && matches!(
+                s.platform_id.as_str(),
+                "STEAM_CN" | "STEAM_GLOBAL" | "TAPTAP" | "BILIBILI" | "WEGAME"
+            )
+    });
+    sessions
+}
+
+fn best_room_session(
+    candidates: Vec<RuntimeSession>,
     preferred_platform: Option<&str>,
 ) -> Option<RuntimeSession> {
-    let mut candidates: Vec<RuntimeSession> = bridge
-        .get_runtime_sessions()
-        .into_iter()
-        .filter(|s| {
-            s.connection_state == "CONNECTED"
-                && matches!(
-                    s.platform_id.as_str(),
-                    "STEAM_CN" | "STEAM_GLOBAL" | "TAPTAP" | "BILIBILI" | "WEGAME"
-                )
-        })
-        .collect();
-
-    if candidates.is_empty() {
-        return None;
-    }
-
-    candidates.sort_by_key(|s| {
+    // 和原来的稳定排序一样，同分取原列表中靠前的连接。
+    candidates.into_iter().min_by_key(|s| {
         let plat_score = if preferred_platform.is_some_and(|p| p == s.platform_id) {
             100
         } else {
@@ -261,8 +302,32 @@ fn select_session(
             0
         };
         std::cmp::Reverse(plat_score + role_score + lobby_score)
-    });
-    candidates.into_iter().next()
+    })
+}
+
+fn select_session(
+    bridge: &BridgeServer,
+    preferred_platform: Option<&str>,
+) -> Option<RuntimeSession> {
+    best_room_session(
+        room_candidates(bridge.get_runtime_sessions()),
+        preferred_platform,
+    )
+}
+
+fn select_polled_session(
+    mut sessions: impl FnMut() -> Vec<RuntimeSession>,
+    preference: impl FnOnce() -> Option<String>,
+) -> Option<RuntimeSession> {
+    let candidates = room_candidates(sessions());
+    let (first, rest) = candidates.split_first()?;
+    // 单平台时偏好给所有候选的加分都一样，无需为每次轮询查询安装目录。
+    if rest.iter().all(|s| s.platform_id == first.platform_id) {
+        return best_room_session(candidates, None);
+    }
+    // 读库时连接可能已经切换，按刚读完时的会话选择。
+    let preferred = preference();
+    best_room_session(room_candidates(sessions()), preferred.as_deref())
 }
 
 fn preferred_platform(center: &ExtensionCenter, installation_id: Option<&str>) -> Option<String> {
@@ -314,12 +379,16 @@ fn dispatch_room_command(
 #[tauri::command]
 pub fn in_game_room_state(
     installation_id: Option<String>,
+    request_id: Option<String>,
     center: State<'_, ExtensionCenter>,
     bridge: State<'_, Arc<BridgeServer>>,
     store: State<'_, InGameRoomStore>,
 ) -> InGameRoomStateResponse {
-    let pref = preferred_platform(&center, installation_id.as_deref());
-    let Some(session) = select_session(&bridge, pref.as_deref()) else {
+    let session = select_polled_session(
+        || bridge.get_runtime_sessions(),
+        || preferred_platform(&center, installation_id.as_deref()),
+    );
+    let Some(session) = session else {
         return InGameRoomStateResponse {
             connected: false,
             runtime_version: String::new(),
@@ -328,7 +397,7 @@ pub fn in_game_room_state(
             player_id: None,
             in_room: false,
             snapshot: None,
-            last_result: store.last_result(),
+            last_result: store.result_for(request_id.as_deref()),
         };
     };
 
@@ -347,7 +416,7 @@ pub fn in_game_room_state(
         player_id: session.live_player_id.or(session.player_id),
         in_room,
         snapshot,
-        last_result: store.last_result(),
+        last_result: store.result_for(request_id.as_deref()),
     }
 }
 
@@ -457,6 +526,129 @@ pub fn in_game_room_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn session(id: &str, platform: &str) -> RuntimeSession {
+        RuntimeSession::new(id, platform, 1, "game.exe", None, "test", 1, "UNBOUND")
+    }
+
+    #[test]
+    fn polling_skips_irrelevant_platform_reads_and_keeps_stable_ties() {
+        let mut offline = session("offline", "TAPTAP");
+        offline.connection_state = "DISCONNECTED".into();
+        let unknown = session("other", "UNKNOWN");
+        let first = session("first", "STEAM_CN");
+        let second = session("second", "STEAM_CN");
+        let mut lobby = session("lobby", "STEAM_CN");
+        lobby.match_context = Some(crate::xing_shu::bridge::protocol::RuntimeMatchContext {
+            match_state: "LOBBY".into(),
+            ..Default::default()
+        });
+        let mut main = session("main", "STEAM_CN");
+        main.bound_role = "MAIN".into();
+        for (candidates, expected) in [
+            (vec![], None),
+            (vec![offline.clone(), unknown.clone()], None),
+            (vec![offline, first.clone(), unknown], Some("first")),
+            (vec![first.clone(), second], Some("first")),
+            (vec![first, lobby.clone()], Some("lobby")),
+            (vec![lobby, main], Some("main")),
+        ] {
+            let mut snapshots = 0;
+            let mut lookups = 0;
+            let selected = select_polled_session(
+                || {
+                    snapshots += 1;
+                    candidates.clone()
+                },
+                || {
+                    lookups += 1;
+                    Some("TAPTAP".into())
+                },
+            );
+            assert_eq!(selected.as_ref().map(|s| s.connection_id.as_str()), expected);
+            assert_eq!((snapshots, lookups), (1, 0));
+        }
+    }
+
+    #[test]
+    fn polling_reads_preference_once_and_uses_the_latest_connections() {
+        let mut main = session("main", "STEAM_GLOBAL");
+        main.role = "MAIN".into();
+        let preferred = session("preferred", "BILIBILI");
+        let gone = session("gone", "WEGAME");
+        for (preference, expected) in [
+            (Some("BILIBILI"), "preferred"),
+            (Some("WEGAME"), "main"),
+            (None, "main"),
+        ] {
+            let mut snapshots = 0;
+            let mut lookups = 0;
+            let selected = select_polled_session(
+                || {
+                    snapshots += 1;
+                    if snapshots == 1 {
+                        vec![gone.clone(), preferred.clone()]
+                    } else {
+                        vec![preferred.clone(), main.clone()]
+                    }
+                },
+                || {
+                    lookups += 1;
+                    preference.map(str::to_owned)
+                },
+            );
+            assert_eq!(selected.unwrap().connection_id, expected);
+            assert_eq!((snapshots, lookups), (2, 1));
+        }
+    }
+
+    #[test]
+    fn room_results_are_addressed_repeatable_and_compatible_with_unkeyed_reads() {
+        let store = InGameRoomStore::default();
+        let result = |id: &str, ok| RoomCommandResult {
+            request_id: id.into(),
+            action: "modify".into(),
+            ok,
+            err_id: if ok { 0 } else { 10015 },
+            room_id: 100,
+            message: "x".repeat(300),
+        };
+        store.record_result(result("first", false));
+        store.record_result(result("second", true));
+        store.record_result(result("", true));
+        store.record_result(result("   ", true));
+        store.record_result(result(&"a".repeat(129), true));
+        assert_eq!(store.result_for(None).unwrap().request_id, "second");
+        assert!(store.result_for(Some("")).is_none());
+        assert!(store.result_for(Some("unknown")).is_none());
+        for _ in 0..2 {
+            let first = store.result_for(Some("first")).unwrap();
+            assert!(!first.ok);
+            assert_eq!(first.err_id, 10015);
+            assert_eq!(first.message.len(), 240);
+        }
+        assert!(store.result_for(Some("second")).unwrap().ok);
+    }
+
+    #[test]
+    fn room_result_window_limits_age_size_and_duplicates() {
+        let now = Instant::now();
+        let mut results = RoomResults::default();
+        for n in 0..=MAX_RESULTS {
+            let id = n.to_string();
+            for ok in [false, true] {
+                results.record(now, RoomCommandResult {
+                    request_id: id.clone(), action: "start".into(), ok, err_id: 0,
+                    room_id: 100, message: String::new(),
+                });
+            }
+        }
+        assert_eq!(results.0.len(), MAX_RESULTS);
+        assert!(results.find(now, Some("0")).is_none());
+        assert!(results.find(now + Duration::from_secs(12), Some("1")).unwrap().ok);
+        assert!(results.find(now + RESULT_LIFETIME, None).is_none());
+        assert!(results.0.is_empty());
+    }
 
     #[test]
     fn snapshot_and_result_track_connection_lifecycle() {
