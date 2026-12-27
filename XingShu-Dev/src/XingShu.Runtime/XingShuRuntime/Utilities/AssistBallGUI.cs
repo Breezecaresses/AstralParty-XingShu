@@ -234,6 +234,9 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 	private Text _ballLabel;
 
+	private GameObject _coreUpdateBadgeObj;
+	private static string _coreUpdateShortVersion = string.Empty;
+
 	private bool _isHoveringUGUI;
 
 	private float _uguiHoverTimer;
@@ -885,6 +888,11 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			UnityEngine.Object.Destroy(_menuRootObj);
 			_menuRootObj = null;
 		}
+		if (_toastBannerObj != null)
+		{
+			_toastBannerObj.SetActive(false);
+			UnityEngine.Object.Destroy(_toastBannerObj);
+		}
 		_menuCg = null;
 		_windowPanelRt = null;
 		_closeBtn = null;
@@ -1078,23 +1086,17 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			closeRt.sizeDelta = isMobile ? new Vector2(32f, 28f) : new Vector2(28f, 26f);
 		}
 
-		// 中部快捷开关容器
-		GameObject quickBody = XingShuUIFactory.CreateUIObject("QuickBody", windowGo);
+		// 中部快捷开关容器（始终使用垂直滚动视图，确保高缩放/小屏/多插件下绝不溢出）
+		GameObject quickBodyHost = XingShuUIFactory.CreateUIObject("QuickBody", windowGo);
 		XingShuDetailLayout.Fill(
-			quickBody.GetComponent<RectTransform>(),
+			quickBodyHost.GetComponent<RectTransform>(),
 			12f,
 			62f,
 			comicStyle ? 15f : 12f,
 			comicStyle ? 68f : 66f);
-		// The header and the full-center button stay fixed on small screens.
-		VerticalLayoutGroup qVlg;
-		if (_pluginQuickMenu.Count > 0)
-		{
-			XingShuUIFactory.CreateVerticalScrollView(quickBody, "QuickScroll", out GameObject content);
-			quickBody = content;
-			qVlg = quickBody.GetComponent<VerticalLayoutGroup>();
-		}
-		else qVlg = quickBody.AddComponent<VerticalLayoutGroup>();
+		XingShuUIFactory.CreateVerticalScrollView(quickBodyHost, "QuickScroll", out GameObject quickBody);
+		XingShuGlassSkin.ApplyFloatingScrollbars(quickBodyHost);
+		VerticalLayoutGroup qVlg = quickBody.GetComponent<VerticalLayoutGroup>();
 		qVlg.spacing = isMobile ? 10f : 8f;
 		qVlg.childControlWidth = true;
 		qVlg.childControlHeight = true;
@@ -1201,20 +1203,23 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		Text ocbTxt = openCenterBtn.GetComponentInChildren<Text>();
 		if (ocbTxt != null) ocbTxt.fontStyle = FontStyle.Bold;
 
-		// 隐藏但可用的 Toast 横幅
-		_toastBannerObj = XingShuUIFactory.CreateUIObject("ToastBanner", _menuRootObj);
+		// 挂在常驻的 _ballRootObj 下，快捷菜单关闭时 ShowToast 也能正常弹出可见
+		GameObject toastParent = _ballRootObj != null ? _ballRootObj : _menuRootObj;
+		_toastBannerObj = XingShuUIFactory.CreateUIObject("ToastBanner", toastParent);
 		RectTransform tbRt = _toastBannerObj.GetComponent<RectTransform>();
 		tbRt.anchorMin = tbRt.anchorMax = new Vector2(0.5f, 1f);
 		tbRt.pivot = new Vector2(0.5f, 1f);
 		tbRt.anchoredPosition = new Vector2(0f, -20f);
-		tbRt.sizeDelta = new Vector2(280f, 34f);
+		tbRt.sizeDelta = new Vector2(300f, 36f);
 		UnityEngine.UI.Image tbImg = _toastBannerObj.AddComponent<UnityEngine.UI.Image>();
 		tbImg.type = UnityEngine.UI.Image.Type.Sliced;
 		tbImg.sprite = glassStyle
 			? XingShuGlassSkin.CardAccentSprite
 			: (comicStyle ? XingShuComicSkin.CardAccentSprite : XingShuVanillaSkin.DarkPillBadgeSprite);
 		tbImg.color = Color.white;
+		tbImg.raycastTarget = false;
 		_toastCg = _toastBannerObj.AddComponent<CanvasGroup>();
+		_toastCg.blocksRaycasts = false;
 		Color toastTxtCol = glassStyle
 			? XingShuGlassSkin.TextPrimary
 			: (comicStyle ? XingShuComicSkin.TextPrimary : Color.white);
@@ -1223,6 +1228,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		_toastBannerObj.SetActive(false);
 
 		XingShuUITheme.RefreshFonts(_menuRootObj, glassMode: glassStyle || comicStyle);
+		XingShuUITheme.RefreshFonts(_toastBannerObj, glassMode: glassStyle || comicStyle);
 		ResizeMenu();
 	}
 
@@ -2454,6 +2460,66 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		}
 	}
 
+	internal static void NotifyCoreUpdateAvailable(string shortVersion, bool showStartupToast = true)
+	{
+		_coreUpdateShortVersion = shortVersion ?? string.Empty;
+		if (Instance == null) return;
+		Instance.SyncCoreUpdateBadge();
+		if (showStartupToast && !string.IsNullOrEmpty(_coreUpdateShortVersion))
+		{
+			Instance.ShowToast($"星枢核心有新版本 {_coreUpdateShortVersion}，进「插件与引擎」可局内一键热更", 6.0f);
+		}
+	}
+
+	internal static void ClearCoreUpdateBadge()
+	{
+		_coreUpdateShortVersion = string.Empty;
+		if (Instance != null) Instance.SyncCoreUpdateBadge();
+	}
+
+	private void SyncCoreUpdateBadge()
+	{
+		bool show = !string.IsNullOrEmpty(_coreUpdateShortVersion);
+		if (!show)
+		{
+			if (_coreUpdateBadgeObj != null && _coreUpdateBadgeObj.activeSelf)
+				_coreUpdateBadgeObj.SetActive(false);
+			return;
+		}
+		if (!_isUGUIMode || _ballButtonRt == null) return;
+		if (_coreUpdateBadgeObj == null)
+		{
+			_coreUpdateBadgeObj = new GameObject("CoreUpdateBadge", typeof(RectTransform));
+			_coreUpdateBadgeObj.transform.SetParent(_ballButtonRt, false);
+			RectTransform brt = _coreUpdateBadgeObj.GetComponent<RectTransform>();
+			brt.anchorMin = brt.anchorMax = new Vector2(1f, 1f);
+			brt.pivot = new Vector2(1f, 1f);
+			brt.anchoredPosition = new Vector2(4f, 4f);
+			brt.sizeDelta = new Vector2(22f, 22f);
+
+			UnityEngine.UI.Image dotImg = _coreUpdateBadgeObj.AddComponent<UnityEngine.UI.Image>();
+			dotImg.sprite = XingShuRuntime.UI.XingShuGlassSkin.GetRoundedPanelSprite(
+				11,
+				new Color(0.94f, 0.22f, 0.38f, 1f),
+				Color.white,
+				1.8f);
+			dotImg.type = UnityEngine.UI.Image.Type.Sliced;
+			dotImg.color = Color.white;
+			dotImg.raycastTarget = false;
+
+			Text dotTxt = XingShuRuntime.UI.XingShuUIFactory.CreateText(
+				_coreUpdateBadgeObj, "Label", "新", 11, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+			dotTxt.raycastTarget = false;
+			RectTransform trt = dotTxt.rectTransform;
+			trt.anchorMin = Vector2.zero;
+			trt.anchorMax = Vector2.one;
+			trt.offsetMin = Vector2.zero;
+			trt.offsetMax = Vector2.zero;
+		}
+		if (!_coreUpdateBadgeObj.activeSelf) _coreUpdateBadgeObj.SetActive(true);
+		_coreUpdateBadgeObj.transform.SetAsLastSibling();
+	}
+
 	private void Update()
 	{
 		XingShuRuntime.UI.XingShuNativeGameUI.TickEnsureLoaded();
@@ -2469,6 +2535,10 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		// UGUI 路径动态入口视觉与 Tooltip 刷新
 		if (_isUGUIMode && _ballButtonRt != null)
 		{
+			if (!string.IsNullOrEmpty(_coreUpdateShortVersion) && (_coreUpdateBadgeObj == null || !_coreUpdateBadgeObj.activeSelf))
+			{
+				SyncCoreUpdateBadge();
+			}
 			if (_usingNativeBallUI)
 			{
 				if (_nativeRingImg != null)
@@ -2723,7 +2793,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			ttRt.pivot = new Vector2(1f, 0.5f);
 			ttRt.anchorMin = new Vector2(1f, 1f);
 			ttRt.anchorMax = new Vector2(1f, 1f);
-			ttRt.sizeDelta = new Vector2(120f, 44f);
+			ttRt.sizeDelta = new Vector2(156f, 48f);
 
 			UnityEngine.UI.Image bg = _uguiTooltipObj.AddComponent<UnityEngine.UI.Image>();
 			bg.sprite = XingShuRuntime.UI.XingShuUIAssetService.GetSprite("card_base.png");
@@ -2740,11 +2810,12 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			titleTxt.fontStyle = FontStyle.Bold;
 			titleTxt.color = XingShuRuntime.UI.XingShuUITheme.PrimaryText;
 			titleTxt.alignment = TextAnchor.UpperLeft;
+			titleTxt.raycastTarget = false;
 			RectTransform tRt = titleTxt.rectTransform;
 			tRt.anchorMin = Vector2.zero;
 			tRt.anchorMax = Vector2.one;
-			tRt.offsetMin = new Vector2(10f, 18f);
-			tRt.offsetMax = new Vector2(-6f, -4f);
+			tRt.offsetMin = new Vector2(10f, 20f);
+			tRt.offsetMax = new Vector2(-8f, -5f);
 
 			GameObject subGo = new GameObject("Sub", typeof(RectTransform));
 			subGo.transform.SetParent(_uguiTooltipObj.transform, false);
@@ -2754,11 +2825,12 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			subTxt.fontSize = 10;
 			subTxt.color = XingShuRuntime.UI.XingShuUITheme.SecondaryText;
 			subTxt.alignment = TextAnchor.LowerLeft;
+			subTxt.raycastTarget = false;
 			RectTransform sRt = subTxt.rectTransform;
 			sRt.anchorMin = Vector2.zero;
 			sRt.anchorMax = Vector2.one;
-			sRt.offsetMin = new Vector2(10f, 4f);
-			sRt.offsetMax = new Vector2(-6f, -18f);
+			sRt.offsetMin = new Vector2(10f, 5f);
+			sRt.offsetMax = new Vector2(-8f, -20f);
 		}
 
 		if (_uguiTooltipObj != null && _ballButtonRt != null)
@@ -2795,8 +2867,24 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 			RectTransform ttRt = _uguiTooltipObj.GetComponent<RectTransform>();
 			Vector2 ballPos = _ballButtonRt.anchoredPosition;
-			float x = ballPos.x - _ballSize * 0.5f - 8f;
-			float y = ballPos.y;
+			float effectiveScale = Mathf.Max(0.1f, EffectiveScale);
+			float canvasW = (float)Screen.width / effectiveScale;
+			float canvasH = (float)Screen.height / effectiveScale;
+			float ttW = ttRt.sizeDelta.x;
+			float ttH = ttRt.sizeDelta.y;
+			float leftX = ballPos.x - _ballSize * 0.5f - 8f;
+			float x;
+			if (leftX - ttW < -canvasW + 8f)
+			{
+				ttRt.pivot = new Vector2(0f, 0.5f);
+				x = Mathf.Min(ballPos.x + _ballSize * 0.5f + 8f, -ttW - 8f);
+			}
+			else
+			{
+				ttRt.pivot = new Vector2(1f, 0.5f);
+				x = leftX;
+			}
+			float y = Mathf.Clamp(ballPos.y, -canvasH + ttH * 0.5f + 6f, -ttH * 0.5f - 6f);
 			ttRt.anchoredPosition = new Vector2(x, y);
 			_uguiTooltipObj.SetActive(true);
 		}
@@ -3796,10 +3884,12 @@ internal sealed class AssistBallGUI : MonoBehaviour
 				float rowH = isMobile ? 54f : 48f;
 				float gap = isMobile ? 10f : 8f;
 				float nw = isMobile ? 380f : 336f;
-				float topH = _quickMenuBuiltStyle == 1 ? 62f : 54f;
-				float botH = _quickMenuBuiltStyle == 1 ? 66f : 70f;
-				float extra = _quickMenuBuiltStyle == 1 ? 10f : 14f;
-				float nh = topH + botH + rows * rowH + Mathf.Max(0, rows - 1) * gap + extra;
+				float topH = 62f;
+				float botH = _quickMenuBuiltStyle == 2 ? 68f : 66f;
+				float bodyH = rows > 0
+					? rows * rowH + Mathf.Max(0, rows - 1) * gap
+					: (isMobile ? 64f : 56f);
+				float nh = topH + botH + bodyH + 12f;
 				Rect nRect = XingShuMobileUIHelper.FitRect(new Rect(0f, 0f, nw, nh), LayoutBounds);
 				_windowPanelRt.sizeDelta = nRect.size;
 				UpdateMenuPosition();

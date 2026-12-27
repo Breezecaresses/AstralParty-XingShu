@@ -81,6 +81,26 @@ namespace XingShuRuntime.UI
         internal static bool IsActive => XingShuUICenter.IsGlassActive;
         internal static bool IsDarkSurfaceActive => XingShuUICenter.IsGlassActive || (XingShuUICenter.IsComicActive && XingShuComicSkin.IsDark);
         internal static bool IsAccentButton(int imageInstanceId) => _accentButtonIds.Contains(imageInstanceId);
+        internal static void MarkAccentButton(Image img, bool accent)
+        {
+            if (img == null) return;
+            int id = img.GetInstanceID();
+            if (accent) _accentButtonIds.Add(id);
+            else _accentButtonIds.Remove(id);
+        }
+
+        internal static bool HasSwatchAncestor(Transform tr)
+        {
+            Transform cur = tr;
+            for (int depth = 0; cur != null && depth < 4; depth++, cur = cur.parent)
+            {
+                if (cur.gameObject.name.IndexOf("Swatch", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
         internal static int PaletteRevision => _paletteRevision + XingShuComicSkin.PaletteRevision * 1000 + XingShuUICenter.CenterStyle * 100000;
 
         internal static void RestyleActivePage(GameObject pageRoot)
@@ -615,6 +635,7 @@ namespace XingShuRuntime.UI
             Sprite btnAccentSprite = ButtonAccentSprite;
             Sprite cardNormalSprite = CardSprite;
             Sprite cardAccentSprite = CardAccentSprite;
+            bool isMobile = XingShuMobileUIHelper.IsMobile;
 
             Image[] images = nodes.Images;
             for (int i = 0; i < images.Length; i++)
@@ -629,9 +650,10 @@ namespace XingShuRuntime.UI
 
                 string n = img.gameObject.name;
                 if (n.Equals("Viewport", StringComparison.OrdinalIgnoreCase)) continue;
+                if (n.Equals("MobileSliderInput", StringComparison.OrdinalIgnoreCase)) continue;
                 string sp = img.sprite != null ? (img.sprite.name ?? "") : "";
 
-                // 1. Sliders (track, fill, hide star trail, crisp handle)
+                // 1. Sliders (track, fill, hide star trail, crisp handle; unify desktop sizing with Vanilla/Comic)
                 if (img.GetComponentInParent<Slider>() != null)
                 {
                     if (n.Equals("Trail", StringComparison.OrdinalIgnoreCase) || sp.IndexOf("SliderTrail", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -642,31 +664,64 @@ namespace XingShuRuntime.UI
                     if (n.Equals("Background", StringComparison.OrdinalIgnoreCase) || sp.IndexOf("SliderBg", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         ApplySprite(img, sliderTrackSprite, Image.Type.Sliced, false);
+                        if (!isMobile)
+                        {
+                            RectTransform rt = img.rectTransform;
+                            if (Mathf.Abs(rt.sizeDelta.y - 12f) > 0.5f) rt.sizeDelta = new Vector2(rt.sizeDelta.x, 12f);
+                        }
                         continue;
                     }
                     if (n.IndexOf("Fill", StringComparison.OrdinalIgnoreCase) >= 0 && img.transform.parent != null && img.transform.parent.name.IndexOf("Fill Area", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         ApplySprite(img, sliderFillSprite, Image.Type.Sliced, false);
+                        if (!isMobile)
+                        {
+                            RectTransform pRt = img.transform.parent as RectTransform;
+                            if (pRt != null && Mathf.Abs(pRt.offsetMax.y - 6f) > 0.5f)
+                            {
+                                pRt.offsetMin = new Vector2(18f, -6f);
+                                pRt.offsetMax = new Vector2(-18f, 6f);
+                            }
+                        }
                         continue;
                     }
                     if (n.IndexOf("Handle", StringComparison.OrdinalIgnoreCase) >= 0 && img.transform.parent != null && img.transform.parent.name.IndexOf("Handle", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         ApplySprite(img, sliderHandleSprite, Image.Type.Simple, true);
+                        if (!isMobile)
+                        {
+                            RectTransform hRt = img.rectTransform;
+                            if (hRt.sizeDelta.x > 30f) hRt.sizeDelta = new Vector2(28f, 0f);
+                            RectTransform pRt = img.transform.parent as RectTransform;
+                            if (pRt != null && pRt.offsetMax.y > 16f)
+                            {
+                                pRt.offsetMin = new Vector2(18f, -14f);
+                                pRt.offsetMax = new Vector2(-18f, 14f);
+                            }
+                        }
                         continue;
                     }
                 }
 
-                // 2. Toggles (box background & checkmark)
+                // 2. Toggles (box background & checkmark; unify desktop sizing with Vanilla/Comic)
                 if (img.GetComponentInParent<Toggle>() != null)
                 {
                     if (n.Equals("Background", StringComparison.OrdinalIgnoreCase))
                     {
                         ApplySprite(img, toggleBgSprite, Image.Type.Sliced, false);
+                        if (!isMobile && img.rectTransform.sizeDelta.x > 29f)
+                        {
+                            img.rectTransform.sizeDelta = new Vector2(26f, 26f);
+                        }
                         continue;
                     }
                     if (n.Equals("Checkmark", StringComparison.OrdinalIgnoreCase))
                     {
                         ApplySprite(img, toggleCheckSprite, Image.Type.Sliced, false);
+                        if (!isMobile && img.rectTransform.sizeDelta.x > 21f)
+                        {
+                            img.rectTransform.sizeDelta = new Vector2(18f, 18f);
+                        }
                         continue;
                     }
                 }
@@ -674,6 +729,7 @@ namespace XingShuRuntime.UI
                 // 3. Buttons (distinguish selected/primary vs standard glass pill; preserve selected state across PaletteRevision)
                 if (img.GetComponent<Button>() != null)
                 {
+                    if (n.IndexOf("Swatch", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                     bool isAccentBtn = _accentButtonIds.Contains(img.GetInstanceID())
                         || img.sprite == btnAccentSprite
                         || sp.IndexOf("button_selected", StringComparison.OrdinalIgnoreCase) >= 0
@@ -682,6 +738,7 @@ namespace XingShuRuntime.UI
                         || sp.IndexOf("BtnLargeOk", StringComparison.OrdinalIgnoreCase) >= 0
                         || sp.IndexOf("TabGold", StringComparison.OrdinalIgnoreCase) >= 0
                         || (img.sprite != btnNormalSprite && img.color.r > 0.72f && img.color.b > 0.30f && img.color.g < 0.52f);
+                    if (isAccentBtn) _accentButtonIds.Add(img.GetInstanceID());
                     ApplySprite(img, isAccentBtn ? btnAccentSprite : btnNormalSprite, Image.Type.Sliced, false);
                     continue;
                 }
@@ -773,8 +830,14 @@ namespace XingShuRuntime.UI
                 float lum = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
                 string name = txt.gameObject.name;
 
-                if (name.IndexOf("Swatch", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (HasSwatchAncestor(txt.transform))
                 {
+                    continue;
+                }
+
+                if (name.Equals("Placeholder", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (c != TextMuted) txt.color = TextMuted;
                     continue;
                 }
 
@@ -852,12 +915,12 @@ namespace XingShuRuntime.UI
 
         private static bool IsDangerRed(Color c)
         {
-            return c.r >= 0.68f && c.g <= 0.42f && c.b <= 0.36f;
+            return c.r >= 0.68f && c.g <= 0.50f && c.b <= 0.56f && (c.r - c.g) >= 0.32f && (c.b - c.g) <= 0.15f;
         }
 
         private static bool IsWarningAmber(Color c)
         {
-            return c.r >= 0.55f && c.g >= 0.30f && c.g <= 0.78f && c.b <= 0.28f && c.r >= c.g + 0.08f;
+            return c.r >= 0.55f && c.g >= 0.30f && c.g <= 0.86f && c.b <= 0.42f && (c.r - c.g) >= 0.08f && (c.g - c.b) >= 0.14f;
         }
 
         private static bool TryMapSemanticTextColor(Color c, float lum, out Color mapped, out bool isPinkAccent)
@@ -922,7 +985,12 @@ namespace XingShuRuntime.UI
         private int _lastPageCount = -1;
         private int _lastEngineRevision = -1;
         private int _lastUpdaterRevision = -1;
+        private int _lastCoreUpdaterRevision = -1;
         private int _lastActiveModCount = -1;
+#if XINGSHU_ANDROID_PREVIEW
+        private bool _showOfficialModulesPanel;
+#endif
+        private Text _androidCoreStatusText;
         private string _localStatusBanner = string.Empty;
         private string _pendingUninstallPath = string.Empty;
         private float _lastProgressTick;
@@ -1033,7 +1101,9 @@ namespace XingShuRuntime.UI
             _lastPageCount = pages.Length;
             _lastEngineRevision = XingShuPluginEngine.Revision;
             _lastUpdaterRevision = XingShuPluginHotUpdater.Revision;
+            _lastCoreUpdaterRevision = AndroidCoreHotUpdater.Revision;
             _lastActiveModCount = activeMods.Length;
+            _androidCoreStatusText = null;
 
             bool darkSurface = XingShuGlassSkin.IsDarkSurfaceActive;
             Color primary = darkSurface ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText;
@@ -1060,6 +1130,10 @@ namespace XingShuRuntime.UI
             {
                 UnityEngine.Object.Destroy(_content.transform.GetChild(i).gameObject);
             }
+
+#if XINGSHU_ANDROID_PREVIEW
+            BuildAndroidCoreSelfUpdateCards(primary, secondary);
+#endif
 
             // 1. Installed External DLL Plugins discovered in xingshu/plugins/
             if (dlls.Length > 0)
@@ -1286,15 +1360,169 @@ namespace XingShuRuntime.UI
             if (pages.Length != _lastPageCount
                 || XingShuPluginEngine.Revision != _lastEngineRevision
                 || XingShuPluginHotUpdater.Revision != _lastUpdaterRevision
+                || AndroidCoreHotUpdater.Revision != _lastCoreUpdaterRevision
                 || activeMods.Length != _lastActiveModCount)
             {
                 RebuildMountedPluginCards();
             }
-            else if (XingShuPluginHotUpdater.IsBusy && Time.unscaledTime - _lastProgressTick >= 0.15f)
+            else if ((XingShuPluginHotUpdater.IsBusy || AndroidCoreHotUpdater.IsDownloading) && Time.unscaledTime - _lastProgressTick >= 0.15f)
             {
                 _lastProgressTick = Time.unscaledTime;
                 RefreshActionStatusLine();
+                RefreshAndroidCoreStatusLine();
             }
         }
+
+        private void RefreshAndroidCoreStatusLine()
+        {
+            if (_androidCoreStatusText == null) return;
+            if (AndroidCoreHotUpdater.IsDownloading)
+            {
+                int pct = Mathf.RoundToInt(AndroidCoreHotUpdater.DownloadProgress * 100f);
+                _androidCoreStatusText.text = $"{AndroidCoreHotUpdater.StatusMessage} ({pct}%)";
+            }
+            else
+            {
+                _androidCoreStatusText.text = AndroidCoreHotUpdater.StatusMessage;
+            }
+        }
+
+#if XINGSHU_ANDROID_PREVIEW
+        private void BuildAndroidCoreSelfUpdateCards(Color primary, Color secondary)
+        {
+            AndroidCoreManifest remote = AndroidCoreHotUpdater.LatestManifest;
+            string localShort = AndroidCoreHotUpdaterCore.ShortVersionLabel(XingShuRuntimeHost.RuntimeVersion);
+            string remoteShort = remote != null ? AndroidCoreHotUpdaterCore.ShortVersionLabel(remote.RuntimeVersion) : "未检测";
+            string stateBadge;
+            switch (AndroidCoreHotUpdater.State)
+            {
+                case AndroidCoreUpdateState.UpdateAvailable: stateBadge = $"发现新版 {remoteShort}"; break;
+                case AndroidCoreUpdateState.PendingRestart: stateBadge = "已更新 · 重启游戏生效"; break;
+                case AndroidCoreUpdateState.UpToDate: stateBadge = "已是最新"; break;
+                case AndroidCoreUpdateState.IncompatibleGameVersion: stateBadge = "等待适配新版游戏"; break;
+                case AndroidCoreUpdateState.UnknownBundleConflict: stateBadge = "文件指纹冲突 · 已暂停"; break;
+                default: stateBadge = AndroidCoreHotUpdater.IsBusy ? "检测中…" : "待检查"; break;
+            }
+
+            GameObject coreCard = XingShuViewCardHelper.CreateCardContainer(_content, "Card_AndroidCoreSelfUpdate", 184f);
+            Text cTitle = XingShuUIFactory.CreateText(coreCard, "Title", $"安卓核心局内热更新（免启动器 / 免权限）  [{stateBadge}]", 16, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceStretchTop(cTitle.rectTransform, 12f, 26f, 40f);
+
+            Text cInfo = XingShuUIFactory.CreateText(coreCard, "CoreMeta",
+                $"当前运行：{XingShuRuntimeHost.RuntimeVersion} ({localShort})  ·  远端最新：{(remote != null ? remote.RuntimeVersion : "尚未获取")}\n游戏进程自带读写自身数据目录权限，更新完直接重启游戏即可生效，无需重新开 Shizuku 或无线调试。",
+                12, secondary, TextAnchor.UpperLeft);
+            XingShuViewCardHelper.PlaceStretchTop(cInfo.rectTransform, 42f, 40f, 40f);
+
+            _androidCoreStatusText = XingShuUIFactory.CreateText(coreCard, "CoreStatus", "", 12,
+                AndroidCoreHotUpdater.HasUpdateAvailable || AndroidCoreHotUpdater.IsPendingRestart
+                    ? XingShuUITheme.Positive
+                    : primary,
+                TextAnchor.UpperLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceStretchTop(_androidCoreStatusText.rectTransform, 86f, 36f, 40f);
+            RefreshAndroidCoreStatusLine();
+
+            GameObject btnRow = XingShuUIFactory.CreateUIObject("CoreUpdateActions", coreCard);
+            RectTransform rowRt = btnRow.GetComponent<RectTransform>();
+            rowRt.anchorMin = new Vector2(0f, 1f);
+            rowRt.anchorMax = new Vector2(1f, 1f);
+            rowRt.pivot = new Vector2(0.5f, 1f);
+            rowRt.anchoredPosition = new Vector2(0f, -132f);
+            rowRt.sizeDelta = new Vector2(-40f, 36f);
+            HorizontalLayoutGroup hlg = btnRow.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 10f;
+            hlg.childControlWidth = false;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            XingShuViewCardHelper.CreateActionButton(btnRow, "CheckAndroidCore", AndroidCoreHotUpdater.IsBusy ? "检测/下载中…" : "检查核心更新", () =>
+            {
+                AndroidCoreHotUpdater.CheckNow(userInitiated: true);
+                RebuildMountedPluginCards();
+            }, 136f, 34f, 13);
+
+            if (AndroidCoreHotUpdater.HasUpdateAvailable && !AndroidCoreHotUpdater.IsBusy)
+            {
+                Button hotBtn = XingShuViewCardHelper.CreateActionButton(btnRow, "ApplyAndroidCore", $"局内一键热更新 ({remoteShort})", () =>
+                {
+                    AndroidCoreHotUpdater.StartHotUpdate();
+                    RebuildMountedPluginCards();
+                }, 196f, 34f, 13);
+                XingShuHandOrganizerView.StylePresetButton(hotBtn, true);
+            }
+
+            string toggleModsLabel = _showOfficialModulesPanel
+                ? "收起官方模块开关"
+                : $"局内开关官方模块 ({LauncherModules.GetActiveModuleIds().Length}/{LauncherModules.TotalCatalogModuleCount})";
+            XingShuViewCardHelper.CreateActionButton(btnRow, "ToggleAndroidOfficialMods", toggleModsLabel, () =>
+            {
+                _showOfficialModulesPanel = !_showOfficialModulesPanel;
+                RebuildMountedPluginCards();
+            }, 214f, 34f, 13);
+
+            if (_showOfficialModulesPanel)
+            {
+                BuildAndroidOfficialModulesCard(primary, secondary);
+            }
+        }
+
+        private void BuildAndroidOfficialModulesCard(Color primary, Color secondary)
+        {
+            var specs = AndroidCoreHotUpdater.GetRemoteOfficialModules();
+            var rows = new List<(string Id, string Name, string Group)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < specs.Length; i++)
+            {
+                if (specs[i] != null && !string.IsNullOrEmpty(specs[i].Id) && seen.Add(specs[i].Id))
+                {
+                    rows.Add((specs[i].Id, string.IsNullOrEmpty(specs[i].Name) ? specs[i].Id : specs[i].Name, specs[i].Group ?? ""));
+                }
+            }
+            if (rows.Count == 0)
+            {
+#if XINGSHU_MODULAR_LAUNCHER
+                for (int i = 0; i < LauncherModuleCatalog.Modules.Length; i++)
+                {
+                    string[] mod = LauncherModuleCatalog.Modules[i];
+                    if (mod != null && mod.Length > 0 && seen.Add(mod[0]))
+                    {
+                        rows.Add((mod[0], mod[0], ""));
+                    }
+                }
+#endif
+            }
+
+            float rowH = 38f;
+            float cardH = 82f + rows.Count * rowH;
+            GameObject modCard = XingShuViewCardHelper.CreateCardContainer(_content, "Card_AndroidOfficialModules", cardH);
+            Text mTitle = XingShuUIFactory.CreateText(modCard, "Title", "官方功能模块局内开关（新开启即时生效，关闭后重启停用）", 15, primary, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceStretchTop(mTitle.rectTransform, 12f, 24f, 40f);
+            Text mTip = XingShuUIFactory.CreateText(modCard, "Description",
+                "直接读写本游戏目录 xingshu/plugins/*.module；新版新增模块（如「更详细的进战数据」）无需再开手机启动器即可在此开启。",
+                12, secondary, TextAnchor.UpperLeft);
+            XingShuViewCardHelper.PlaceStretchTop(mTip.rectTransform, 38f, 32f, 40f);
+
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var item = rows[i];
+                bool active = LauncherModules.IsModuleActive(item.Id);
+                float y = 76f + i * rowH;
+                string labelText = string.IsNullOrEmpty(item.Group) ? $"{item.Name} ({item.Id})" : $"[{item.Group}] {item.Name}";
+                Text lbl = XingShuUIFactory.CreateText(modCard, "ModName_" + i, labelText, 13, primary, TextAnchor.MiddleLeft, active ? FontStyle.Bold : FontStyle.Normal);
+                XingShuViewCardHelper.PlaceTopLeft(lbl.rectTransform, new Vector2(20f, -y), new Vector2(420f, 32f));
+
+                string capturedId = item.Id;
+                bool capturedActive = active;
+                Button btn = XingShuViewCardHelper.CreateActionButton(modCard, "ModToggle_" + i, capturedActive ? "已开启 · 点击关闭" : "未开启 · 点击启用", () =>
+                {
+                    AndroidCoreHotUpdater.ToggleOfficialModuleInGame(capturedId, !capturedActive, out string msg);
+                    _localStatusBanner = msg;
+                    RebuildMountedPluginCards();
+                }, 152f, 30f, 12);
+                XingShuViewCardHelper.PlaceTopRight(btn.GetComponent<RectTransform>(), new Vector2(-20f, -y - 1f), new Vector2(152f, 30f));
+                XingShuHandOrganizerView.StylePresetButton(btn, capturedActive);
+            }
+        }
+#endif
     }
 }

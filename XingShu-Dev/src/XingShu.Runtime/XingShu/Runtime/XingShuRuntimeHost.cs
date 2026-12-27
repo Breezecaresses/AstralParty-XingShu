@@ -283,6 +283,7 @@ namespace XingShu.Runtime
             XingShuRuntime.Engine.XingShuPluginHotUpdater.Tick();
 #if XINGSHU_ANDROID_PREVIEW
             AndroidCloudHands.Tick();
+            XingShuRuntime.Engine.AndroidCoreHotUpdater.Tick();
 #endif
             if (Interlocked.Exchange(ref _handshakePending, 0) != 0)
             {

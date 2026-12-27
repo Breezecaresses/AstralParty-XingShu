@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using XingShuRuntime.Engine;
+using XingShuRuntime.Utilities;
+
+internal static class CombatDetailAndAndroidHotUpdateTests
+{
+    private static int _passed;
+
+    private static void Assert(bool cond, string label)
+    {
+        if (!cond) throw new Exception("FAIL: " + label);
+        _passed++;
+    }
+
+    private static bool TryFindBadge(List<CombatBadgeItem> items, string shortLabel, out CombatBadgeItem found)
+    {
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (items[i].ShortLabel == shortLabel)
+            {
+                found = items[i];
+                return true;
+            }
+        }
+        found = default;
+        return false;
+    }
+
+    private static void TestCombatDetailPolicy()
+    {
+        // 1. Parse/serialize excluded buff IDs (supports Chinese/English separators)
+        var parsed = CombatDetailHudPolicy.ParseIdSet("10001， 10002;10003；\t10002,abc,-5");
+        Assert(parsed.Count == 3 && parsed.Contains(10001) && parsed.Contains(10002) && parsed.Contains(10003), "parse multi-delimiter IDs");
+        Assert(CombatDetailHudPolicy.SerializeIdSet(parsed) == "10001,10002,10003", "serialize sorted unique IDs");
+
+        // 2. Moxi with precision stacks, charge >= 6 + airbag (气垫), skill ready, counter, mouse shield
+        var moxi = new CombatUnitSnapshot
+        {
+            PlayerId = 1,
+            HeroId = CombatDetailHudPolicy.HeroMoxi,
+            DisplayName = "摩西",
+            Hp = 8,
+            MaxHp = 10,
+            Atk = 4,
+            Def = 2,
+            ActiveSkillCd = 0,
+            ActiveSkillName = "精密部署",
+            EnergyNum = 7,
+            CounterCount = 2,
+        };
+        moxi.Buffs.Add(new CombatBuffSnapshot { BuffId = CombatDetailHudPolicy.BuffMoxiPrecision, Count = 3, Rounds = 2, Name = "精密技巧", IconKey = "UT_Buff_Moxi" });
+        moxi.Buffs.Add(new CombatBuffSnapshot { BuffId = CombatDetailHudPolicy.BuffMouseShieldPve, Count = 1, Rounds = 1, Name = "鼠鼠护盾", IconKey = "UT_Buff_Mouse" });
+        moxi.RelicIds.Add(CombatDetailHudPolicy.RelicAirbag);
+        moxi.RelicDetails[CombatDetailHudPolicy.RelicAirbag] = new CombatRelicSnapshot
+        {
+            RelicId = CombatDetailHudPolicy.RelicAirbag,
+            Quality = 3,
+            Name = "安全气囊",
+            IconKey = "UT_Relic_50086",
+            Desc = "充能达到6时抵挡致命伤害",
+        };
+        moxi.RelicIds.Add(CombatDetailHudPolicy.RelicHawkeye);
+        moxi.RelicIds.Add(CombatDetailHudPolicy.RelicSwordShield);
+
+        var monster = new CombatUnitSnapshot
+        {
+            PlayerId = 1001,
+            HeroId = 5001,
+            IsMonster = true,
+            DisplayName = "典狱长",
+            Hp = 12,
+            MaxHp = 12,
+            Atk = 3,
+            Def = 1,
+            CanCounter = true,
+            MarkCount = 2,
+        };
+        monster.Buffs.Add(new CombatBuffSnapshot { BuffId = CombatDetailHudPolicy.BuffMoxiFlawPve, Count = 1, Rounds = 2, Name = "破绽", IconKey = "UT_Buff_Flaw" });
+        monster.Buffs.Add(new CombatBuffSnapshot { BuffId = CombatDetailHudPolicy.BuffLanHaiqingMarkPve, Count = 1, Rounds = 3, Name = "虚弱印记", IconKey = "UT_Buff_Weak" });
+        monster.Buffs.Add(new CombatBuffSnapshot { BuffId = 999999, Count = 2, Rounds = 1, Name = "活动自定义增益", IconKey = "UT_Buff_Custom" });
+
+        var moxiBadges = CombatDetailHudPolicy.EvaluateSide(moxi, monster, includeRelics: true, includeAllBuffs: true, isChallengePhase: true);
+        Assert(TryFindBadge(moxiBadges, "鼠盾", out var bShield) && bShield.Kind == CombatBadgeKind.Buff && bShield.Tone == CombatTagTone.Green && bShield.RoundText == "1", "mouse shield buff icon");
+        Assert(TryFindBadge(moxiBadges, "气垫✓", out var bAirbag) && bAirbag.Kind == CombatBadgeKind.Relic && bAirbag.IsLit && bAirbag.RelicQuality == 3 && bAirbag.IconKey == "UT_Relic_50086" && bAirbag.CountText == "7" && bAirbag.RoundText == "✓", "airbag ready chip badge");
+        Assert(TryFindBadge(moxiBadges, "充能", out var bEnergy) && bEnergy.Kind == CombatBadgeKind.Buff && bEnergy.CountText == "7", "charge stack buff badge");
+        Assert(TryFindBadge(moxiBadges, "精密", out var bPrec) && bPrec.Kind == CombatBadgeKind.Buff && bPrec.CountText == "3/3" && bPrec.RoundText == "2" && bPrec.TacticalSummary.Contains("攻击 +6"), "moxi precision icon badge");
+        Assert(TryFindBadge(moxiBadges, "摩西技", out var bSkill) && bSkill.Kind == CombatBadgeKind.Skill && bSkill.IsLit && bSkill.CountText == "✓", "moxi skill ready badge");
+        Assert(TryFindBadge(moxiBadges, "反击", out var bCounter) && bCounter.Kind == CombatBadgeKind.Buff && bCounter.CountText == "2", "counter buff badge");
+        Assert(TryFindBadge(moxiBadges, "剑盾", out var bSword) && bSword.Kind == CombatBadgeKind.Relic, "sword shield chip badge");
+        Assert(TryFindBadge(moxiBadges, "鹰眼", out var bEye) && bEye.Kind == CombatBadgeKind.Relic && bEye.IsLit, "hawkeye synergy chip on attacker");
+
+        // 3. Airbag with insufficient charge (< 6) renders dimmed Relic chip with "4/6"
+        moxi.EnergyNum = 4;
+        var lowChargeBadges = CombatDetailHudPolicy.EvaluateSide(moxi, monster, includeRelics: true, includeAllBuffs: false, isChallengePhase: false);
+        Assert(TryFindBadge(lowChargeBadges, "气垫", out var bAirDim) && bAirDim.Kind == CombatBadgeKind.Relic && !bAirDim.IsLit && bAirDim.CountText == "4/6" && bAirDim.Tone == CombatTagTone.Purple, "airbag below 6 dimmed chip");
+
+        // 4. Monster side: mark + hawkeye synergy + Moxi flaw + Lan Haiqing mark + monster counter + fallback buff
+        var monBadges = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: true, includeAllBuffs: true, isChallengePhase: false);
+        Assert(TryFindBadge(monBadges, "标记!", out var bMark) && bMark.CountText == "2" && bMark.TacticalSummary.Contains("鹰眼瞄具"), "monster mark + hawkeye synergy");
+        Assert(TryFindBadge(monBadges, "破绽", out var bFlaw) && bFlaw.RoundText == "2" && bFlaw.Tone == CombatTagTone.Red, "monster moxi flaw");
+        Assert(TryFindBadge(monBadges, "虚弱", out var bWeak) && bWeak.RoundText == "3" && bWeak.TacticalSummary.Contains("+3 星币"), "lan haiqing PVE mark");
+        Assert(TryFindBadge(monBadges, "可反击", out var bMonCtr) && bMonCtr.Kind == CombatBadgeKind.Counter && !bMonCtr.IsAntiCounter, "monster counter badge");
+        Assert(TryFindBadge(monBadges, "活动自", out var bCustom) && bCustom.CountText == "2" && bCustom.RoundText == "1", "fallback active buff");
+
+        // 5. Excluded Buff IDs filter out both key and fallback buffs
+        var excluded = new HashSet<int> { CombatDetailHudPolicy.BuffMoxiFlawPve, 999999 };
+        var filteredMon = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: true, includeAllBuffs: true, isChallengePhase: false, excludedBuffIds: excluded);
+        Assert(!TryFindBadge(filteredMon, "破绽", out _), "excluded key buff omitted");
+        Assert(!TryFindBadge(filteredMon, "活动自", out _), "excluded fallback buff omitted");
+        Assert(TryFindBadge(filteredMon, "虚弱", out _), "non-excluded buff preserved");
+
+        // 6. Monster no-counter shown ONLY in challenge phase, hidden in active combat
+        monster.CanCounter = false;
+        var monNoCtrCombat = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: false, includeAllBuffs: false, isChallengePhase: false);
+        Assert(!TryFindBadge(monNoCtrCombat, "不反击", out _), "no-counter hidden in combat");
+        var monNoCtrChallenge = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: false, includeAllBuffs: false, isChallengePhase: true);
+        Assert(TryFindBadge(monNoCtrChallenge, "不反击", out var bNoCtr) && bNoCtr.Kind == CombatBadgeKind.Counter && bNoCtr.IsAntiCounter, "no-counter shown on challenge");
+
+        // 7. Lan Haiqing hero skill CD + anti-counter
+        var lhq = new CombatUnitSnapshot
+        {
+            PlayerId = 2,
+            HeroId = CombatDetailHudPolicy.HeroLanHaiqing,
+            DisplayName = "蓝海晴",
+            ActiveSkillCd = 2,
+            CanNotFightBack = true,
+        };
+        var lhqBadges = CombatDetailHudPolicy.EvaluateSide(lhq, monster, includeRelics: true, includeAllBuffs: true, isChallengePhase: false);
+        Assert(TryFindBadge(lhqBadges, "禁反击", out var bAnti) && bAnti.Kind == CombatBadgeKind.Counter && bAnti.IsAntiCounter, "anti-counter icon badge");
+        Assert(TryFindBadge(lhqBadges, "CD2", out var bLhqCd) && bLhqCd.Kind == CombatBadgeKind.Skill && !bLhqCd.IsLit && bLhqCd.CountText == "2" && bLhqCd.RoundText == "CD", "lan haiqing skill CD badge");
+    }
+
+    private static void TestAndroidHotUpdaterCore()
+    {
+        // Version comparison
+        Assert(AndroidCoreHotUpdaterCore.CompareRuntimeVersions("1.0.0-android-preview8.98", "1.0.0-android-preview8.99") < 0, "preview8.98 < 8.99");
+        Assert(AndroidCoreHotUpdaterCore.CompareRuntimeVersions("1.0.0-android-preview8.99", "1.0.0-android-preview8.100") < 0, "preview8.99 < 8.100 numeric");
+        Assert(AndroidCoreHotUpdaterCore.CompareRuntimeVersions("1.0.0-android-preview8.99", "1.0.0-android-preview8.99") == 0, "equal version");
+        Assert(AndroidCoreHotUpdaterCore.ShortVersionLabel("1.0.0-android-preview8.99") == "p8.99", "short label");
+
+        // URL & path safety
+        Assert(AndroidCoreHotUpdaterCore.IsAllowedOfficialRuntimeUrl("https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-preview8.99/candidate.__data"), "official URL accepted");
+        Assert(!AndroidCoreHotUpdaterCore.IsAllowedOfficialRuntimeUrl("https://evil.example/xingshu-hub/assets/launcher-runtime/android-preview8.99/candidate.__data"), "foreign host rejected");
+        Assert(!AndroidCoreHotUpdaterCore.IsAllowedOfficialRuntimeUrl("http://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-preview8.99/candidate.__data"), "plain http rejected");
+        Assert(!AndroidCoreHotUpdaterCore.IsAllowedOfficialRuntimeUrl("https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/../evil/candidate.__data"), "traversal rejected");
+
+        // End-to-end sandbox filesystem test
+        string tempRoot = Path.Combine(Path.GetTempPath(), "xingshu_android_hotupdate_test_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string bundleRel = "com.unity.addressables/AssetBundles/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/__data";
+            string catalogRel = "com.unity.addressables/catalog_3.3.0.json";
+            string catalogPath = Path.Combine(tempRoot, catalogRel.Replace('/', Path.DirectorySeparatorChar));
+            string bundlePath = Path.Combine(tempRoot, bundleRel.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(catalogPath));
+            Directory.CreateDirectory(Path.GetDirectoryName(bundlePath));
+
+            byte[] catalogBytes = Encoding.UTF8.GetBytes("{\"m_LocatorId\":\"catalog_3.3.0\"}");
+            byte[] oldBytes = MakeFakeUnityFs(2048, 0x11);
+            byte[] newBytes = MakeFakeUnityFs(2304, 0x22);
+            byte[] vanillaBytes = MakeFakeUnityFs(1536, 0x33);
+
+            File.WriteAllBytes(catalogPath, catalogBytes);
+            File.WriteAllBytes(bundlePath, oldBytes);
+
+            string catalogSha = XingShuPluginMetadata.ComputeSha256Hex(catalogBytes);
+            string oldSha = XingShuPluginMetadata.ComputeSha256Hex(oldBytes);
+            string newSha = XingShuPluginMetadata.ComputeSha256Hex(newBytes);
+            string vanSha = XingShuPluginMetadata.ComputeSha256Hex(vanillaBytes);
+
+            string json = "{"
+                + "\"formatVersion\":1,"
+                + "\"runtimeVersion\":\"1.0.0-android-preview8.99\","
+                + "\"gameVersion\":\"3.3.0\","
+                + "\"resourceVersion\":\"232\","
+                + "\"catalogRelativePath\":\"" + catalogRel + "\","
+                + "\"catalogSha256\":\"" + catalogSha + "\","
+                + "\"bundleRelativePath\":\"" + bundleRel + "\","
+                + "\"patchSha256\":\"" + newSha + "\","
+                + "\"vanillaSha256\":\"" + vanSha + "\","
+                + "\"candidateUrl\":\"https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-preview8.99/candidate.__data\","
+                + "\"candidateSize\":" + newBytes.Length + ","
+                + "\"previousHashes\":[\"" + oldSha + "\"],"
+                + "\"officialModules\":[{\"id\":\"combat-detail-hud\",\"name\":\"更详细的进战数据\",\"description\":\"desc\",\"group\":\"战术推演\"}]"
+                + "}";
+
+            AndroidCoreManifest manifest = AndroidCoreHotUpdaterCore.ParseManifestJson(json, out string parseErr);
+            Assert(manifest != null && string.IsNullOrEmpty(parseErr), "manifest parses cleanly");
+            Assert(manifest.OfficialModules.Count == 1 && manifest.OfficialModules[0].Id == "combat-detail-hud", "official modules parsed");
+
+            AndroidCoreEvaluation eval1 = AndroidCoreHotUpdaterCore.EvaluateLocalState(tempRoot, "1.0.0-android-preview8.98", manifest);
+            Assert(eval1.State == AndroidCoreUpdateState.UpdateAvailable, "update available detected");
+
+            string badStaged = Path.Combine(tempRoot, "bad.staging");
+            byte[] notUnity = new byte[newBytes.Length];
+            File.WriteAllBytes(badStaged, notUnity);
+            Assert(!AndroidCoreHotUpdaterCore.CommitStagedBundle(tempRoot, "1.0.0-android-preview8.98", manifest, badStaged, out _), "non-UnityFS rejected");
+            Assert(XingShuPluginMetadata.ComputeSha256Hex(File.ReadAllBytes(bundlePath)) == oldSha, "original untouched after rejection");
+
+            string goodStaged = Path.Combine(tempRoot, "good.staging");
+            File.WriteAllBytes(goodStaged, newBytes);
+            bool committed = AndroidCoreHotUpdaterCore.CommitStagedBundle(tempRoot, "1.0.0-android-preview8.98", manifest, goodStaged, out string commitMsg);
+            Assert(committed, "valid staged bundle commits: " + commitMsg);
+            Assert(XingShuPluginMetadata.ComputeSha256Hex(File.ReadAllBytes(bundlePath)) == newSha, "target matches new SHA-256");
+            Assert(File.Exists(Path.Combine(tempRoot, "xingshu", "core-update", "last-known.__data")), "backup saved");
+
+            AndroidCoreEvaluation eval2 = AndroidCoreHotUpdaterCore.EvaluateLocalState(tempRoot, "1.0.0-android-preview8.98", manifest);
+            Assert(eval2.State == AndroidCoreUpdateState.PendingRestart, "pending restart after commit");
+
+            AndroidCoreEvaluation eval3 = AndroidCoreHotUpdaterCore.EvaluateLocalState(tempRoot, "1.0.0-android-preview8.99", manifest);
+            Assert(eval3.State == AndroidCoreUpdateState.UpToDate, "up to date after restart");
+
+            File.WriteAllBytes(catalogPath, Encoding.UTF8.GetBytes("{\"m_LocatorId\":\"catalog_3.4.0\"}"));
+            AndroidCoreEvaluation eval4 = AndroidCoreHotUpdaterCore.EvaluateLocalState(tempRoot, "1.0.0-android-preview8.98", manifest);
+            Assert(eval4.State == AndroidCoreUpdateState.IncompatibleGameVersion, "catalog mismatch blocked");
+
+            string pluginsDir = Path.Combine(tempRoot, "xingshu", "plugins");
+            Assert(AndroidCoreHotUpdaterCore.SetOfficialModuleEnabled(pluginsDir, "combat-detail-hud", true, out _), "enable official module");
+            string marker = Path.Combine(pluginsDir, "xingshu.launcher.combat-detail-hud.module");
+            Assert(File.Exists(marker) && File.ReadAllText(marker).Trim() == "xingshu-module-v1:combat-detail-hud", "exact module marker written");
+            Assert(AndroidCoreHotUpdaterCore.SetOfficialModuleEnabled(pluginsDir, "combat-detail-hud", false, out _), "disable official module");
+            Assert(!File.Exists(marker), "module marker removed");
+            Assert(!AndroidCoreHotUpdaterCore.SetOfficialModuleEnabled(pluginsDir, "../evil", true, out _), "path traversal module id rejected");
+        }
+        finally
+        {
+            try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    private static byte[] MakeFakeUnityFs(int len, byte fill)
+    {
+        byte[] buf = new byte[len];
+        byte[] magic = Encoding.ASCII.GetBytes("UnityFS\0");
+        Buffer.BlockCopy(magic, 0, buf, 0, magic.Length);
+        for (int i = magic.Length; i < len; i++) buf[i] = fill;
+        return buf;
+    }
+
+    public static void Main()
+    {
+        TestCombatDetailPolicy();
+        TestAndroidHotUpdaterCore();
+        Console.WriteLine($"PASS: CombatDetailAndAndroidHotUpdateTests ({_passed} assertions)");
+    }
+}
