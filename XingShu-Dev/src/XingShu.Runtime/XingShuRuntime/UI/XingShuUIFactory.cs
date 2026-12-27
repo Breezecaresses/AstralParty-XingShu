@@ -120,6 +120,11 @@ namespace XingShuRuntime.UI
                 img.type = (bgSprite != null && bgSprite.border != Vector4.zero) ? Image.Type.Sliced : Image.Type.Simple;
             }
 
+            if (isLogicalButtonSprite && isPrimaryOrSelected)
+            {
+                XingShuGlassSkin.MarkAccentButton(img, true);
+            }
+
             Button btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             btn.navigation = new Navigation { mode = Navigation.Mode.None };

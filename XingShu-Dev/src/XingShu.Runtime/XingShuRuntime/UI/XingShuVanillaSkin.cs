@@ -328,6 +328,7 @@ namespace XingShuRuntime.UI
                         || sp.IndexOf("BtnLargeOk", StringComparison.OrdinalIgnoreCase) >= 0
                         || sp.IndexOf("BtnLarge", StringComparison.OrdinalIgnoreCase) >= 0
                         || sp.IndexOf("TabGold", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (isAccentBtn) XingShuGlassSkin.MarkAccentButton(img, true);
                     ApplySprite(img, isAccentBtn ? btnAccent : btnNormal, Image.Type.Sliced, false);
                     continue;
                 }
@@ -416,7 +417,7 @@ namespace XingShuRuntime.UI
                 Button parentBtn = txt.GetComponentInParent<Button>();
                 if (parentBtn != null)
                 {
-                    if (txt.gameObject.name.IndexOf("Swatch", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    if (XingShuGlassSkin.HasSwatchAncestor(txt.transform)) continue;
                     Image btnImg = parentBtn.GetComponent<Image>();
                     if (btnImg != null && btnImg.sprite == btnAccent)
                     {

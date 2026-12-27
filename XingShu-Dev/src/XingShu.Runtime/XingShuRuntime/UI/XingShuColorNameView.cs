@@ -67,6 +67,7 @@ namespace XingShuRuntime.UI
         private int _lastMode = -1;
         private int _lastSubTab = -1;
         private int _lastProfileVersion = -1;
+        private int _lastSkinRevision = -1;
         private int _lastScope = -1;
         private int _lastPreset = -1;
         private bool _lastEnabled;
@@ -145,14 +146,14 @@ namespace XingShuRuntime.UI
             }, 112f, 30f, 12);
             XingShuViewCardHelper.PlaceTopLeft(_modeCustomBtn.GetComponent<RectTransform>(), new Vector2(210f, -84f), new Vector2(112f, 30f));
 
-            _profileEntryToggle = XingShuUIFactory.CreateToggle(card, "ProfileEntryToggle", "个人资料快捷入口",
+            _profileEntryToggle = XingShuUIFactory.CreateToggle(card, "ProfileEntryToggle", "个人资料入口",
                 XingShuColorName.ProfileEntryEnabled,
                 val =>
                 {
                     if (_suppressCallbacks) return;
                     XingShuColorName.ProfileEntryEnabled = val;
                 });
-            XingShuViewCardHelper.PlaceTopLeft(_profileEntryToggle.GetComponent<RectTransform>(), new Vector2(338f, -83f), new Vector2(178f, 32f));
+            XingShuViewCardHelper.PlaceTopLeft(_profileEntryToggle.GetComponent<RectTransform>(), new Vector2(330f, -83f), new Vector2(154f, 32f));
 
             _resetBtn = XingShuViewCardHelper.CreateActionButton(card, "Btn_ResetColorName", "恢复原名", () =>
             {
@@ -1019,13 +1020,16 @@ namespace XingShuRuntime.UI
                 || profileEntry != _lastProfileEntry
                 || XingShuColorName.Mode != _lastMode
                 || ColorNameProfileStore.Version != _lastProfileVersion;
+            int skinRev = XingShuGlassSkin.PaletteRevision;
+            bool skinChanged = skinRev != _lastSkinRevision;
+            if (skinChanged) _lastSkinRevision = skinRev;
 
             _lastEnabled = enabled;
             _lastProfileEntry = profileEntry;
 
-            ApplyModeVisibility();
-            RefreshFlowVisuals();
-            RefreshCustomVisuals();
+            ApplyModeVisibility(force: skinChanged);
+            RefreshFlowVisuals(force: skinChanged);
+            RefreshCustomVisuals(force: skinChanged);
 
             if (stateChanged)
             {

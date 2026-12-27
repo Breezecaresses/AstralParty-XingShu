@@ -292,7 +292,7 @@ namespace XingShuRuntime.UI
             {
                 FriendWatchEntrySnapshot entry = entries[i];
                 bool canWatch = entry.Probe != null && entry.Probe.CanSpectateNow;
-                GameObject row = XingShuUIFactory.CreateUIObject("Row_Friend_" + i, _friendsListContainer);
+                GameObject row = XingShuUIFactory.CreateUIObject((canWatch ? "Row_Feature_Friend_" : "Row_Friend_") + i, _friendsListContainer);
                 var le = row.AddComponent<LayoutElement>();
                 le.preferredHeight = 52f;
                 var bg = row.AddComponent<Image>();

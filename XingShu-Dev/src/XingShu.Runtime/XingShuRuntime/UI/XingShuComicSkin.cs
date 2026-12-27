@@ -617,6 +617,7 @@ namespace XingShuRuntime.UI
                         || sp.IndexOf("BtnLargeOk", StringComparison.OrdinalIgnoreCase) >= 0
                         || sp.IndexOf("BtnLarge", StringComparison.OrdinalIgnoreCase) >= 0
                         || sp.IndexOf("TabGold", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (isAccentBtn) XingShuGlassSkin.MarkAccentButton(img, true);
                     ApplySprite(img, isAccentBtn ? btnAccent : btnNormal, Image.Type.Sliced, false);
                     continue;
                 }
@@ -697,10 +698,16 @@ namespace XingShuRuntime.UI
                 XingShuUITheme.ApplyCrispFont(txt, true);
 
                 string name = txt.gameObject.name;
-                if (name.IndexOf("Swatch", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (XingShuGlassSkin.HasSwatchAncestor(txt.transform)) continue;
 
                 Color c = txt.color;
                 float lum = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
+
+                if (name.Equals("Placeholder", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (c != TextMuted) txt.color = TextMuted;
+                    continue;
+                }
 
                 Button parentBtn = txt.GetComponentInParent<Button>();
                 if (parentBtn != null)
@@ -726,7 +733,7 @@ namespace XingShuRuntime.UI
                 if (isBadgeText)
                 {
                     if (IsDangerRed(c)) txt.color = TextDanger;
-                    else if (IsWarningAmber(c)) txt.color = TextWarning;
+                    else if (IsWarningAmber(c) && c != TextAccent) txt.color = TextWarning;
                     else if (dark ? lum < 0.55f : lum > 0.65f) txt.color = dark ? TextPositive : TextAccent;
                     continue;
                 }
@@ -735,7 +742,15 @@ namespace XingShuRuntime.UI
                     || name.IndexOf("Speed", StringComparison.OrdinalIgnoreCase) >= 0
                     || name.IndexOf("Zoom", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    if (!IsDangerRed(c) && !IsWarningAmber(c) && txt.color != TextAccent)
+                    if (IsDangerRed(c))
+                    {
+                        if (txt.color != TextDanger) txt.color = TextDanger;
+                    }
+                    else if (IsWarningAmber(c) && c != TextAccent)
+                    {
+                        if (txt.color != TextWarning) txt.color = TextWarning;
+                    }
+                    else if (txt.color != TextAccent)
                     {
                         txt.color = TextAccent;
                     }
@@ -745,7 +760,7 @@ namespace XingShuRuntime.UI
                 if (dark)
                 {
                     if (IsDangerRed(c)) { if (c != TextDanger) txt.color = TextDanger; }
-                    else if (IsWarningAmber(c)) { if (c != TextWarning) txt.color = TextWarning; }
+                    else if (IsWarningAmber(c) && c != TextAccent) { if (c != TextWarning) txt.color = TextWarning; }
                     else if (c.g >= 0.40f && c.g >= c.r + 0.14f && c.g >= c.b + 0.08f) { if (c != TextPositive) txt.color = TextPositive; }
                     else if (c.r >= 0.72f && c.b >= 0.36f && c.g <= 0.42f) { if (c != TextAccent) txt.color = TextAccent; }
                     else if (txt.fontStyle == FontStyle.Bold || name == "Title" || name == "Text" || name == "Name" || name == "CardTitle" || name == "Label")
@@ -759,17 +774,27 @@ namespace XingShuRuntime.UI
                 }
                 else
                 {
-                    // Light comic paper: keep deep crisp ink & semantic colors readable
+                    // Light comic paper: keep deep crisp ink & semantic colors readable (and cleanly invert Dark Comic text on live preset switch)
                     if (IsDangerRed(c)) { if (c != TextDanger) txt.color = TextDanger; }
-                    else if (IsWarningAmber(c)) { if (c != TextWarning) txt.color = TextWarning; }
+                    else if (IsWarningAmber(c) && c != TextAccent) { if (c != TextWarning) txt.color = TextWarning; }
                     else if (c.g >= 0.38f && c.g >= c.r + 0.12f && c.g >= c.b + 0.06f) { if (c != TextPositive) txt.color = TextPositive; }
-                    else if (lum > 0.78f) { txt.color = TextPrimary; }
+                    else if (lum > 0.56f)
+                    {
+                        bool isPrimaryRole = txt.fontStyle == FontStyle.Bold
+                            || name == "Title"
+                            || name == "Text"
+                            || name == "Name"
+                            || name == "CardTitle"
+                            || name == "Label";
+                        Color target = isPrimaryRole ? TextPrimary : TextSecondary;
+                        if (c != target) txt.color = target;
+                    }
                 }
             }
         }
 
-        private static bool IsDangerRed(Color c) => c.r >= 0.68f && c.g <= 0.42f && c.b <= 0.36f;
-        private static bool IsWarningAmber(Color c) => c.r >= 0.55f && c.g >= 0.30f && c.g <= 0.78f && c.b <= 0.28f && c.r >= c.g + 0.08f;
+        private static bool IsDangerRed(Color c) => c.r >= 0.68f && c.g <= 0.50f && c.b <= 0.56f && (c.r - c.g) >= 0.32f && (c.b - c.g) <= 0.15f;
+        private static bool IsWarningAmber(Color c) => c.r >= 0.55f && c.g >= 0.30f && c.g <= 0.86f && c.b <= 0.42f && (c.r - c.g) >= 0.08f && (c.g - c.b) >= 0.14f;
 
         private static void ApplySprite(Image img, Sprite sprite, Image.Type type, bool preserveAspect)
         {

@@ -169,11 +169,11 @@ namespace XingShuRuntime.Utilities
                     if (_filterPlayerId > 0 && s.PlayerId != _filterPlayerId) continue;
                     string boughtText = s.BoughtCardIds.Count > 0
                         ? FormatCards(s.BoughtCardIds, aggregate: aggregateOverview, dimmed: false)
-                        : "<color=#94A3B8>暂无购牌</color>";
+                        : $"<color={MatchEconomyPreferences.MutedHex}>暂无购牌</color>";
                     BindRow(ref usedRows, (i % 2 == 0) ? CardBgEven : CardBgOdd,
-                        $"<color=#6EE7B7><b>{FormatSeatPlayerHero(s.SeatIndex, s.PlayerName, s.HeroName)}</b></color>  " +
-                        $"<color=#94A3B8>逛店 {s.TotalShopVisits} 次 · 购牌 {s.TotalBoughtCards} 张</color>\n" +
-                        $"<color=#CBD5E1>累计已购:</color> {boughtText}");
+                        $"<color={MatchEconomyPreferences.HeaderEmeraldHex}><b>{FormatSeatPlayerHero(s.SeatIndex, s.PlayerName, s.HeroName)}</b></color>  " +
+                        $"<color={MatchEconomyPreferences.MutedHex}>逛店 {s.TotalShopVisits} 次 · 购牌 {s.TotalBoughtCards} 张</color>\n" +
+                        $"<color={MatchEconomyPreferences.LabelHex}>累计已购:</color> {boughtText}");
                 }
             }
             else
@@ -207,33 +207,37 @@ namespace XingShuRuntime.Utilities
 
         private static string FormatShopVisitCard(ShopVisitRecord v, bool showUnbought)
         {
-            string stateTag = v.IsActive ? " <color=#7DD3FC>· 浏览中</color>" : "";
+            string cEm = MatchEconomyPreferences.HeaderEmeraldHex;
+            string cMuted = MatchEconomyPreferences.MutedHex;
+            string cLabel = MatchEconomyPreferences.LabelHex;
+            string cInfo = MatchEconomyPreferences.InfoHex;
+            string stateTag = v.IsActive ? $" <color={cInfo}>· 浏览中</color>" : "";
             string priceTag = FormatPriceTag(v);
             string assistTag = FormatAssistTag(v);
 
             var sb = new System.Text.StringBuilder(256);
-            sb.Append("<color=#6EE7B7><b>").Append(FormatSeatPlayerHero(v.SeatIndex, v.PlayerName, v.HeroName)).Append("</b></color>")
-              .Append("  <color=#94A3B8>第").Append(v.Round).Append("回合 · ").Append(v.ShopKind).Append("</color>")
+            sb.Append($"<color={cEm}><b>").Append(FormatSeatPlayerHero(v.SeatIndex, v.PlayerName, v.HeroName)).Append("</b></color>")
+              .Append($"  <color={cMuted}>第").Append(v.Round).Append("回合 · ").Append(v.ShopKind).Append("</color>")
               .Append(priceTag).Append(stateTag).Append(assistTag);
 
             if (showUnbought && v.OfferedCardIds != null && v.OfferedCardIds.Length > 0)
             {
-                sb.Append("\n<color=#CBD5E1>商店货架 (").Append(v.OfferedCardIds.Length).Append("):</color>\n  ")
+                sb.Append($"\n<color={cLabel}>商店货架 (").Append(v.OfferedCardIds.Length).Append("):</color>\n  ")
                   .Append(FormatShopShelf(v));
             }
 
             if (v.BoughtCardIds.Count > 0)
             {
-                sb.Append("\n<color=#6EE7B7><b>✓ 已购卡牌 (").Append(v.BoughtCardIds.Count).Append("):</b></color> ")
+                sb.Append($"\n<color={cEm}><b>✓ 已购卡牌 (").Append(v.BoughtCardIds.Count).Append("):</b></color> ")
                   .Append(FormatCards(v.BoughtCardIds, aggregate: false, dimmed: false));
             }
             else if (v.IsActive)
             {
-                sb.Append("\n<color=#7DD3FC><b>● 正在浏览商店，尚未购买...</b></color>");
+                sb.Append($"\n<color={cInfo}><b>● 正在浏览商店，尚未购买...</b></color>");
             }
             else
             {
-                sb.Append("\n<color=#94A3B8>— 本次未购牌</color>");
+                sb.Append($"\n<color={cMuted}>— 本次未购牌</color>");
             }
 
             return sb.ToString();
@@ -254,11 +258,11 @@ namespace XingShuRuntime.Utilities
         {
             if (v == null) return "";
             if (v.CardUnitPrice > 0 && v.FreeCardCount > 0)
-                return $" <color=#FDE68A>· {v.CardUnitPrice}星币/张(免{v.FreeCardCount})</color>";
+                return $" <color={MatchEconomyPreferences.PriceHex}>· {v.CardUnitPrice}星币/张(免{v.FreeCardCount})</color>";
             if (v.CardUnitPrice > 0)
-                return $" <color=#FDE68A>· {v.CardUnitPrice}星币/张</color>";
+                return $" <color={MatchEconomyPreferences.PriceHex}>· {v.CardUnitPrice}星币/张</color>";
             if (v.FreeCardCount > 0)
-                return $" <color=#6EE7B7>· 免费{v.FreeCardCount}张</color>";
+                return $" <color={MatchEconomyPreferences.HeaderEmeraldHex}>· 免费{v.FreeCardCount}张</color>";
             return "";
         }
 
@@ -271,7 +275,7 @@ namespace XingShuRuntime.Utilities
                 GameTextResolver.ResolvePlayerLabels(v.AssistPlayerIds[a], out string an, out _);
                 names.Add(an);
             }
-            return " · <color=#93C5FD>转账给:" + string.Join("、", names.ToArray()) + "</color>";
+            return $" · <color={MatchEconomyPreferences.AssistHex}>转账给:" + string.Join("、", names.ToArray()) + "</color>";
         }
 
         private static string FormatCards(IList<int> ids, bool aggregate, bool dimmed)

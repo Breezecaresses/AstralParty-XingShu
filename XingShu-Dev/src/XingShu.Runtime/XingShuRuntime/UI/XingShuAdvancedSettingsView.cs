@@ -423,22 +423,27 @@ namespace XingShuRuntime.UI
             sklRt.anchoredPosition = new Vector2(24f, -66f); sklRt.sizeDelta = new Vector2(200f, 20f);
 
             string[] styleLabels = { "原版精致 UI", "毛玻璃 UI", "漫画贴纸 UI" };
+            GameObject styleRow = XingShuUIFactory.CreateUIObject("SkinStyleRow", cardGo);
+            XingShuViewCardHelper.PlaceStretchTop(styleRow.GetComponent<RectTransform>(), 90f, 32f, 48f);
+            HorizontalLayoutGroup styleHlg = styleRow.AddComponent<HorizontalLayoutGroup>();
+            styleHlg.spacing = 10f;
+            styleHlg.childAlignment = TextAnchor.MiddleLeft;
+            styleHlg.childControlWidth = true;
+            styleHlg.childControlHeight = true;
+            styleHlg.childForceExpandWidth = true;
+            styleHlg.childForceExpandHeight = true;
             _skinStyleBtns = new Button[styleLabels.Length];
             for (int i = 0; i < styleLabels.Length; i++)
             {
                 int idx = i;
                 Button btn = XingShuViewCardHelper.CreateActionButton(
-                    cardGo,
+                    styleRow,
                     "SkinStyleBtn_" + idx,
                     styleLabels[idx],
                     () => OnSkinStyleClicked(idx),
                     148f,
                     32f,
                     13);
-                RectTransform bRt = btn.GetComponent<RectTransform>();
-                bRt.anchorMin = new Vector2(0f, 1f); bRt.anchorMax = new Vector2(0f, 1f); bRt.pivot = new Vector2(0f, 1f);
-                bRt.anchoredPosition = new Vector2(24f + i * 160f, -90f);
-                bRt.sizeDelta = new Vector2(148f, 32f);
                 _skinStyleBtns[idx] = btn;
             }
 
@@ -448,22 +453,27 @@ namespace XingShuRuntime.UI
             cplRt.anchorMin = new Vector2(0f, 1f); cplRt.anchorMax = new Vector2(0f, 1f); cplRt.pivot = new Vector2(0f, 1f);
             cplRt.anchoredPosition = new Vector2(24f, -132f); cplRt.sizeDelta = new Vector2(320f, 20f);
 
+            GameObject comicRow = XingShuUIFactory.CreateUIObject("ComicPresetRow", cardGo);
+            XingShuViewCardHelper.PlaceStretchTop(comicRow.GetComponent<RectTransform>(), 156f, 30f, 48f);
+            HorizontalLayoutGroup comicHlg = comicRow.AddComponent<HorizontalLayoutGroup>();
+            comicHlg.spacing = 8f;
+            comicHlg.childAlignment = TextAnchor.MiddleLeft;
+            comicHlg.childControlWidth = true;
+            comicHlg.childControlHeight = true;
+            comicHlg.childForceExpandWidth = true;
+            comicHlg.childForceExpandHeight = true;
             _comicPresetBtns = new Button[XingShuComicSkin.ComicPresetNames.Length];
             for (int i = 0; i < XingShuComicSkin.ComicPresetNames.Length; i++)
             {
                 int idx = i;
                 Button btn = XingShuViewCardHelper.CreateActionButton(
-                    cardGo,
+                    comicRow,
                     "ComicPresetBtn_" + idx,
                     XingShuComicSkin.ComicPresetNames[idx],
                     () => OnComicPresetClicked(idx),
                     122f,
                     30f,
                     12);
-                RectTransform bRt = btn.GetComponent<RectTransform>();
-                bRt.anchorMin = new Vector2(0f, 1f); bRt.anchorMax = new Vector2(0f, 1f); bRt.pivot = new Vector2(0f, 1f);
-                bRt.anchoredPosition = new Vector2(24f + i * 132f, -156f);
-                bRt.sizeDelta = new Vector2(122f, 30f);
                 _comicPresetBtns[idx] = btn;
             }
 
@@ -473,22 +483,27 @@ namespace XingShuRuntime.UI
             plRt.anchorMin = new Vector2(0f, 1f); plRt.anchorMax = new Vector2(0f, 1f); plRt.pivot = new Vector2(0f, 1f);
             plRt.anchoredPosition = new Vector2(24f, -196f); plRt.sizeDelta = new Vector2(320f, 20f);
 
+            GameObject glassRow = XingShuUIFactory.CreateUIObject("GlassPresetRow", cardGo);
+            XingShuViewCardHelper.PlaceStretchTop(glassRow.GetComponent<RectTransform>(), 220f, 28f, 48f);
+            HorizontalLayoutGroup glassHlg = glassRow.AddComponent<HorizontalLayoutGroup>();
+            glassHlg.spacing = 6f;
+            glassHlg.childAlignment = TextAnchor.MiddleLeft;
+            glassHlg.childControlWidth = true;
+            glassHlg.childControlHeight = true;
+            glassHlg.childForceExpandWidth = true;
+            glassHlg.childForceExpandHeight = true;
             _glassPresetBtns = new Button[XingShuGlassSkin.GlassPresetNames.Length];
             for (int i = 0; i < XingShuGlassSkin.GlassPresetNames.Length; i++)
             {
                 int idx = i;
                 Button btn = XingShuViewCardHelper.CreateActionButton(
-                    cardGo,
+                    glassRow,
                     "GlassPresetBtn_" + idx,
                     XingShuGlassSkin.GlassPresetNames[idx],
                     () => OnGlassPresetClicked(idx),
                     92f,
                     28f,
                     12);
-                RectTransform bRt = btn.GetComponent<RectTransform>();
-                bRt.anchorMin = new Vector2(0f, 1f); bRt.anchorMax = new Vector2(0f, 1f); bRt.pivot = new Vector2(0f, 1f);
-                bRt.anchoredPosition = new Vector2(24f + i * 98f, -220f);
-                bRt.sizeDelta = new Vector2(92f, 28f);
                 _glassPresetBtns[idx] = btn;
             }
 
@@ -593,6 +608,11 @@ namespace XingShuRuntime.UI
             XingShuConfigService.Save();
             _lastObservedGlassPreset = 5;
             _lastObservedGlassHue = rounded;
+            if (XingShuUICenter.CenterStyle != 1)
+            {
+                XingShuUICenter.SetCenterStyle(1);
+                return;
+            }
             XingShuUICenter.ApplyGlassAppearanceLive();
             UpdateGlassPresetButtonVisuals(5);
         }
@@ -605,6 +625,11 @@ namespace XingShuRuntime.UI
             XingShuConfigService.SetFloat(XingShuConfigKeys.UiGlassShellAlpha, clamped);
             XingShuConfigService.Save();
             _lastObservedShellAlpha = clamped;
+            if (XingShuUICenter.CenterStyle != 1)
+            {
+                XingShuUICenter.SetCenterStyle(1);
+                return;
+            }
             XingShuUICenter.ApplyGlassAppearanceLive();
         }
 
@@ -616,6 +641,11 @@ namespace XingShuRuntime.UI
             XingShuConfigService.SetFloat(XingShuConfigKeys.UiGlassCardAlpha, clamped);
             XingShuConfigService.Save();
             _lastObservedCardAlpha = clamped;
+            if (XingShuUICenter.CenterStyle != 1)
+            {
+                XingShuUICenter.SetCenterStyle(1);
+                return;
+            }
             XingShuUICenter.ApplyGlassAppearanceLive();
         }
 
@@ -631,18 +661,20 @@ namespace XingShuRuntime.UI
         private void UpdateComicPresetButtonVisuals(int activePreset)
         {
             if (_comicPresetBtns == null) return;
+            bool comicActive = XingShuUICenter.CenterStyle == 2;
             for (int i = 0; i < _comicPresetBtns.Length; i++)
             {
-                XingShuGlassSkin.ApplySelectableButton(_comicPresetBtns[i], i == activePreset);
+                XingShuGlassSkin.ApplySelectableButton(_comicPresetBtns[i], comicActive && i == activePreset);
             }
         }
 
         private void UpdateGlassPresetButtonVisuals(int activePreset)
         {
             if (_glassPresetBtns == null) return;
+            bool glassActive = XingShuUICenter.CenterStyle == 1;
             for (int i = 0; i < _glassPresetBtns.Length; i++)
             {
-                XingShuGlassSkin.ApplySelectableButton(_glassPresetBtns[i], i == activePreset);
+                XingShuGlassSkin.ApplySelectableButton(_glassPresetBtns[i], glassActive && i == activePreset);
             }
         }
 
@@ -688,7 +720,8 @@ namespace XingShuRuntime.UI
             {
                 // Card Style
                 int curStyle = XingShuUICenter.CenterStyle;
-                if (_lastObservedStyle != curStyle)
+                bool styleChanged = _lastObservedStyle != curStyle;
+                if (styleChanged)
                 {
                     _lastObservedStyle = curStyle;
                     UpdateSkinStyleButtonVisuals(curStyle);
@@ -696,14 +729,14 @@ namespace XingShuRuntime.UI
 
                 int comicPreset = XingShuConfigService.GetInt(XingShuConfigKeys.UiComicThemePreset, XingShuConfigKeys.UiComicThemePresetDefault);
                 if (comicPreset < 0 || comicPreset >= XingShuComicSkin.ComicPresetNames.Length) comicPreset = XingShuConfigKeys.UiComicThemePresetDefault;
-                if (_lastObservedComicPreset != comicPreset)
+                if (styleChanged || _lastObservedComicPreset != comicPreset)
                 {
                     _lastObservedComicPreset = comicPreset;
                     UpdateComicPresetButtonVisuals(comicPreset);
                 }
 
                 int glassPreset = XingShuConfigService.GetInt(XingShuConfigKeys.UiGlassThemePreset, XingShuConfigKeys.UiGlassThemePresetDefault);
-                if (_lastObservedGlassPreset != glassPreset)
+                if (styleChanged || _lastObservedGlassPreset != glassPreset)
                 {
                     _lastObservedGlassPreset = glassPreset;
                     UpdateGlassPresetButtonVisuals(glassPreset);
@@ -912,11 +945,11 @@ namespace XingShuRuntime.UI
                 _resetDefaultsBtnText.text = isConfirming ? "再次点击确认恢复默认" : "恢复本页默认设置";
                 if (XingShuGlassSkin.IsDarkSurfaceActive)
                 {
-                    _resetDefaultsBtnText.color = isConfirming ? XingShuGlassSkin.AccentBlue : XingShuGlassSkin.TextPrimary;
+                    _resetDefaultsBtnText.color = isConfirming ? XingShuGlassSkin.TextDanger : XingShuGlassSkin.TextPrimary;
                 }
                 else
                 {
-                    _resetDefaultsBtnText.color = isConfirming ? XingShuUITheme.NumericAccent : XingShuUITheme.PrimaryText;
+                    _resetDefaultsBtnText.color = isConfirming ? XingShuUITheme.Danger : XingShuUITheme.PrimaryText;
                 }
             }
         }
@@ -933,11 +966,8 @@ namespace XingShuRuntime.UI
             // I. Assist Alpha
             XingShuConfigService.SetFloat(XingShuConfigKeys.AssistAlpha, XingShuConfigKeys.AssistAlphaDefault);
 
-            // J. Assist Desktop Scale
-            if (!XingShuMobileUIHelper.IsMobile)
-            {
-                XingShuConfigService.SetFloat(XingShuConfigKeys.AssistDesktopScale, XingShuConfigKeys.AssistDesktopScaleDefault);
-            }
+            // J. Assist Desktop Scale (reset unconditionally on both Desktop and Mobile)
+            XingShuConfigService.SetFloat(XingShuConfigKeys.AssistDesktopScale, XingShuConfigKeys.AssistDesktopScaleDefault);
 
             // K. Global UI Scale (Function Center desktop scale)
             float defUserScale = XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.MobileUserScaleDefault : XingShuConfigKeys.FunctionCenterDesktopScaleDefault;

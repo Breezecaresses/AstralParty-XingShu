@@ -176,11 +176,11 @@ namespace XingShuRuntime.Utilities
                     string summarySegment = !string.IsNullOrEmpty(qualitySummary) ? $"  {qualitySummary}" : "";
                     string ownedText = s.OwnedRelicIds.Count > 0
                         ? FormatChips(s.OwnedRelicIds, sortByQuality: sortOverview)
-                        : "<color=#94A3B8>暂无筹码</color>";
+                        : $"<color={MatchEconomyPreferences.MutedHex}>暂无筹码</color>";
                     BindRow(ref usedRows, (i % 2 == 0) ? CardBgEven : CardBgOdd,
-                        $"<color=#FDE047><b>{FormatSeatPlayerHero(s.SeatIndex, s.PlayerName, s.HeroName)}</b></color>{summarySegment}  " +
-                        $"<color=#94A3B8>选 {s.TotalChosenRelics} · 弃 {s.TotalSkippedRelics}</color>\n" +
-                        $"<color=#CBD5E1>持有筹码 ({s.OwnedRelicIds.Count}):</color> {ownedText}");
+                        $"<color={MatchEconomyPreferences.HeaderGoldHex}><b>{FormatSeatPlayerHero(s.SeatIndex, s.PlayerName, s.HeroName)}</b></color>{summarySegment}  " +
+                        $"<color={MatchEconomyPreferences.MutedHex}>选 {s.TotalChosenRelics} · 弃 {s.TotalSkippedRelics}</color>\n" +
+                        $"<color={MatchEconomyPreferences.LabelHex}>持有筹码 ({s.OwnedRelicIds.Count}):</color> {ownedText}");
                 }
             }
             else
@@ -215,11 +215,16 @@ namespace XingShuRuntime.Utilities
 
         private static string FormatRelicSessionCard(RelicChoiceRecord r, bool showUnchosen, bool showReroll)
         {
-            string title = $"<color=#FDE047><b>{FormatSeatPlayerHero(r.SeatIndex, r.PlayerName, r.HeroName)}</b></color>";
+            string cGold = MatchEconomyPreferences.HeaderGoldHex;
+            string cEm = MatchEconomyPreferences.HeaderEmeraldHex;
+            string cMuted = MatchEconomyPreferences.MutedHex;
+            string cLabel = MatchEconomyPreferences.LabelHex;
+            string cInfo = MatchEconomyPreferences.InfoHex;
+            string title = $"<color={cGold}><b>{FormatSeatPlayerHero(r.SeatIndex, r.PlayerName, r.HeroName)}</b></color>";
             if (r.IsShopBuy)
             {
-                return $"{title}  <color=#94A3B8>第{r.Round}回合 · 筹码商店</color>\n" +
-                       $"<color=#6EE7B7><b>✓ 商店购入:</b></color> {FormatChip(r.ChosenRelicId)}";
+                return $"{title}  <color={cMuted}>第{r.Round}回合 · 筹码商店</color>\n" +
+                       $"<color={cEm}><b>✓ 商店购入:</b></color> {FormatChip(r.ChosenRelicId)}";
             }
 
             int rerollCount = r.RerollHistory != null ? r.RerollHistory.Count : 0;
@@ -228,7 +233,7 @@ namespace XingShuRuntime.Utilities
                 : $"第{r.Round}回合";
 
             var sb = new System.Text.StringBuilder(256);
-            sb.Append(title).Append("  <color=#94A3B8>").Append(roundMeta).Append("</color>");
+            sb.Append(title).Append($"  <color={cMuted}>").Append(roundMeta).Append("</color>");
 
             bool hasHistoryRows = showReroll && rerollCount > 0;
             bool hasCurrentOffer = r.OfferedRelicIds != null && r.OfferedRelicIds.Length > 0;
@@ -236,12 +241,12 @@ namespace XingShuRuntime.Utilities
 
             if (hasHistoryRows || showCurrentOffer || r.AwaitingRerollOffer)
             {
-                sb.Append("\n<color=#CBD5E1>筹码候选历史:</color>");
+                sb.Append($"\n<color={cLabel}>筹码候选历史:</color>");
                 if (hasHistoryRows)
                 {
                     for (int k = 0; k < rerollCount; k++)
                     {
-                        sb.Append("\n  <color=#CBD5E1>第 ").Append(k + 1).Append(" 次:</color> ")
+                        sb.Append($"\n  <color={cLabel}>第 ").Append(k + 1).Append(" 次:</color> ")
                           .Append(FormatChips(r.RerollHistory[k], sortByQuality: false));
                     }
                 }
@@ -250,26 +255,26 @@ namespace XingShuRuntime.Utilities
                     string rowLabel = r.IsPending
                         ? "当前轮候选:"
                         : (r.ChosenRelicId > 0 ? "最终轮候选:" : "本轮候选:");
-                    sb.Append("\n  <color=#CBD5E1>").Append(rowLabel).Append("</color> ")
+                    sb.Append($"\n  <color={cLabel}>").Append(rowLabel).Append("</color> ")
                       .Append(FormatChipOffer(r.OfferedRelicIds, r.ChosenRelicId));
                 }
                 else if (r.AwaitingRerollOffer)
                 {
-                    sb.Append("\n  <color=#7DD3FC>正在刷新下一轮候选...</color>");
+                    sb.Append($"\n  <color={cInfo}>正在刷新下一轮候选...</color>");
                 }
             }
 
             if (r.ChosenRelicId > 0)
             {
-                sb.Append("\n<color=#FDE047><b>✓ 最终选定:</b></color> ").Append(FormatChip(r.ChosenRelicId));
+                sb.Append($"\n<color={cGold}><b>✓ 最终选定:</b></color> ").Append(FormatChip(r.ChosenRelicId));
             }
             else if (r.IsPending || r.AwaitingRerollOffer)
             {
-                sb.Append("\n<color=#7DD3FC><b>● 正在三选一...</b></color>");
+                sb.Append($"\n<color={cInfo}><b>● 正在三选一...</b></color>");
             }
             else
             {
-                sb.Append("\n<color=#94A3B8>— 未选择 / 已跳过</color>");
+                sb.Append($"\n<color={cMuted}>— 未选择 / 已跳过</color>");
             }
 
             return sb.ToString();

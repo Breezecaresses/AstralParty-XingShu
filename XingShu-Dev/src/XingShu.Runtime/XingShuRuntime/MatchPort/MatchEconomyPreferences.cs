@@ -223,13 +223,38 @@ namespace XingShuRuntime.MatchPort
             }
         }
 
+        internal static bool UseLightPaper =>
+            XingShuRuntime.UI.XingShuUICenter.IsComicActive && !XingShuRuntime.UI.XingShuComicSkin.IsDark;
+
+        internal static string HeaderEmeraldHex => UseLightPaper ? "#047857" : "#6EE7B7";
+        internal static string HeaderGoldHex => UseLightPaper ? "#B45309" : "#FDE047";
+        internal static string PriceHex => UseLightPaper ? "#9A5B00" : "#FDE68A";
+        internal static string LabelHex => UseLightPaper ? "#334155" : "#CBD5E1";
+        internal static string MutedHex => UseLightPaper ? "#475569" : "#94A3B8";
+        internal static string InfoHex => UseLightPaper ? "#0369A1" : "#7DD3FC";
+        internal static string AssistHex => UseLightPaper ? "#1D4ED8" : "#93C5FD";
+
+        internal static string AdaptHexForLightPaper(string hex)
+        {
+            if (!TryParseColor(hex, out Color c, out string norm)) return hex;
+            float lum = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
+            if (lum <= 0.48f) return norm;
+            // Scale bright neon hues down cleanly so contrast stays >= 4.5:1 on white/cream comic cards.
+            float factor = 0.44f / lum;
+            int r = Mathf.Clamp(Mathf.RoundToInt(c.r * factor * 255f), 0, 255);
+            int g = Mathf.Clamp(Mathf.RoundToInt(c.g * factor * 255f), 0, 255);
+            int b = Mathf.Clamp(Mathf.RoundToInt(c.b * factor * 255f), 0, 255);
+            return $"#{r:X2}{g:X2}{b:X2}";
+        }
+
         internal static string FormatChipRichText(
             int relicId,
             Func<int, string> nameResolver,
             Func<int, int> qualityResolver,
-            Func<int, string> keywordResolver)
+            Func<int, string> keywordResolver,
+            bool forDarkPreview = false)
         {
-            return FormatChipRichText(relicId, "", "", nameResolver, qualityResolver, keywordResolver);
+            return FormatChipRichText(relicId, "", "", nameResolver, qualityResolver, keywordResolver, forDarkPreview);
         }
 
         internal static string FormatChipRichText(
@@ -238,7 +263,8 @@ namespace XingShuRuntime.MatchPort
             string suffix,
             Func<int, string> nameResolver,
             Func<int, int> qualityResolver,
-            Func<int, string> keywordResolver)
+            Func<int, string> keywordResolver,
+            bool forDarkPreview = false)
         {
             string name = nameResolver != null ? nameResolver(relicId) : ("筹码#" + relicId);
             int quality = qualityResolver != null ? qualityResolver(relicId) : 0;
@@ -253,6 +279,7 @@ namespace XingShuRuntime.MatchPort
             string styled = ChipBoldFont ? ("<b>" + full + "</b>") : full;
             if (!ChipColorByQuality) return styled;
             string hex = GetChipColorHex(quality);
+            if (!forDarkPreview && UseLightPaper) hex = AdaptHexForLightPaper(hex);
             return $"<color={hex}>{styled}</color>";
         }
 
@@ -332,15 +359,30 @@ namespace XingShuRuntime.MatchPort
                 }
             }
             var parts = new List<string>(4);
-            if (cOrange > 0) parts.Add($"<color={GetChipColorHex(3)}>金{cOrange}</color>");
-            if (cPurple > 0) parts.Add($"<color={GetChipColorHex(2)}>紫{cPurple}</color>");
-            if (cBlue > 0) parts.Add($"<color={GetChipColorHex(1)}>蓝{cBlue}</color>");
-            if (cNone > 0) parts.Add($"<color={GetChipColorHex(0)}>普{cNone}</color>");
+            bool light = UseLightPaper;
+            string ResolveChipHex(int q) { string h = GetChipColorHex(q); return light ? AdaptHexForLightPaper(h) : h; }
+            if (cOrange > 0) parts.Add($"<color={ResolveChipHex(3)}>金{cOrange}</color>");
+            if (cPurple > 0) parts.Add($"<color={ResolveChipHex(2)}>紫{cPurple}</color>");
+            if (cBlue > 0) parts.Add($"<color={ResolveChipHex(1)}>蓝{cBlue}</color>");
+            if (cNone > 0) parts.Add($"<color={ResolveChipHex(0)}>普{cNone}</color>");
             return string.Join(" ", parts.ToArray());
         }
 
         internal static string GetCardTypeColorHex(int cardType)
         {
+            if (UseLightPaper)
+            {
+                switch (cardType)
+                {
+                    case 1: return "#BE123C"; // 攻 (Deep Rose Red)
+                    case 2: return "#1D4ED8"; // 守 (Cobalt Blue)
+                    case 3: return "#047857"; // 效 (Emerald Green)
+                    case 4: return "#B45309"; // 反 (Deep Amber)
+                    case 8: return "#7E22CE"; // 咒 (Royal Violet)
+                    case 9: return "#C2410C"; // 建 (Burnt Ochre)
+                    default: return "#1E293B";
+                }
+            }
             switch (cardType)
             {
                 case 1: return "#FB7185"; // 攻 (Coral Red)
@@ -373,7 +415,7 @@ namespace XingShuRuntime.MatchPort
             string full = name + suffix;
             if (dimmed)
             {
-                return $"<color=#94A3B8>{full}</color>";
+                return $"<color={MutedHex}>{full}</color>";
             }
             if (!ShopColorByCardType) return full;
             int cardType = typeResolver != null ? typeResolver(cardId) : 0;
@@ -480,7 +522,7 @@ namespace XingShuRuntime.MatchPort
                     }
                     else
                     {
-                        parts.Add($"<color=#6EE7B7>{styled}</color>");
+                        parts.Add($"<color={HeaderEmeraldHex}>{styled}</color>");
                     }
                 }
                 else

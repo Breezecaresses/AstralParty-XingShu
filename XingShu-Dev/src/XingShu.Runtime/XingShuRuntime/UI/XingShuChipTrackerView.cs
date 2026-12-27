@@ -248,9 +248,24 @@ namespace XingShuRuntime.UI
                 () => _suppressCallbacks,
                 out _fontSlider, out _fontValueText, _peek);
 
-            _previewText = XingShuUIFactory.CreateText(card2, "ChipPreview", "", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+            GameObject previewStage = XingShuUIFactory.CreateUIObject("ChipPreviewStage_Swatch", card2);
+            XingShuViewCardHelper.PlaceStretchTop(previewStage.GetComponent<RectTransform>(), 374f, 40f, 40f);
+            Image stageImg = previewStage.AddComponent<Image>();
+            stageImg.sprite = XingShuGlassSkin.GetRoundedPanelSprite(
+                8,
+                new Color(0.08f, 0.11f, 0.17f, 0.94f),
+                new Color(0.55f, 0.72f, 0.96f, 0.30f),
+                1.1f);
+            stageImg.type = Image.Type.Sliced;
+            stageImg.color = Color.white;
+            stageImg.raycastTarget = false;
+            LayoutElement stageLe = previewStage.AddComponent<LayoutElement>();
+            stageLe.minHeight = 40f;
+            stageLe.preferredHeight = 40f;
+
+            _previewText = XingShuUIFactory.CreateText(previewStage, "ChipPreview_Swatch", "", 13, Color.white, TextAnchor.MiddleLeft);
             _previewText.supportRichText = true;
-            XingShuViewCardHelper.PlaceStretchTop(_previewText.rectTransform, 376f, 38f, 40f);
+            XingShuDetailLayout.Fill(_previewText.rectTransform, 12f, 4f, 12f, 4f);
         }
 
         private void CreateChipColorRow(
@@ -342,11 +357,10 @@ namespace XingShuRuntime.UI
         private void RefreshPreview()
         {
             if (_previewText == null) return;
-            string gold = MatchEconomyPreferences.FormatChipRichText(1, _ => "金色飞星", _ => 3, _ => "标记");
-            string purple = MatchEconomyPreferences.FormatChipRichText(2, _ => "大背包", _ => 2, _ => "");
-            string blue = MatchEconomyPreferences.FormatChipRichText(3, "★", "(已选)", _ => "医疗箱", _ => 1, _ => "治愈");
-            string mutedHex = XingShuGlassSkin.IsDarkSurfaceActive ? "#9FB2CA" : "#525A69";
-            _previewText.text = $"<color={mutedHex}>配色预览：</color>{gold}  ·  {purple}  ·  {blue}";
+            string gold = MatchEconomyPreferences.FormatChipRichText(1, _ => "金色飞星", _ => 3, _ => "标记", forDarkPreview: true);
+            string purple = MatchEconomyPreferences.FormatChipRichText(2, _ => "大背包", _ => 2, _ => "", forDarkPreview: true);
+            string blue = MatchEconomyPreferences.FormatChipRichText(3, "★", "(已选)", _ => "医疗箱", _ => 1, _ => "治愈", forDarkPreview: true);
+            _previewText.text = $"<color=#B8C8DE>配色预览：</color>{gold}  ·  {purple}  ·  {blue}";
         }
 
         private static string FormatFontDelta(int delta) => delta > 0 ? $"+{delta}px" : (delta < 0 ? $"{delta}px" : "标准");

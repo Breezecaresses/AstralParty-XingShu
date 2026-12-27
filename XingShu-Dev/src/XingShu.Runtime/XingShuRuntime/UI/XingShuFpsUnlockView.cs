@@ -48,19 +48,27 @@ namespace XingShuRuntime.UI
                 TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(desc.rectTransform, 46f, 24f, 40f);
 
+            GameObject presetRow = XingShuUIFactory.CreateUIObject("FpsPresetRow", mainCard);
+            XingShuViewCardHelper.PlaceStretchTop(presetRow.GetComponent<RectTransform>(), 80f, 36f, 40f);
+            HorizontalLayoutGroup presetHlg = presetRow.AddComponent<HorizontalLayoutGroup>();
+            presetHlg.spacing = 8f;
+            presetHlg.childAlignment = TextAnchor.MiddleLeft;
+            presetHlg.childControlWidth = true;
+            presetHlg.childControlHeight = true;
+            presetHlg.childForceExpandWidth = true;
+            presetHlg.childForceExpandHeight = true;
             _presetButtons = new Button[TargetValues.Length];
             for (int i = 0; i < TargetValues.Length; i++)
             {
                 int target = TargetValues[i];
                 Button btn = XingShuViewCardHelper.CreateActionButton(
-                    mainCard,
+                    presetRow,
                     "FpsPreset_" + i,
                     TargetLabels[i],
                     () => OnPickTarget(target),
                     92f,
                     36f,
                     13);
-                XingShuViewCardHelper.PlaceTopLeft(btn.GetComponent<RectTransform>(), new Vector2(20f + i * 100f, -80f), new Vector2(92f, 36f));
                 _presetButtons[i] = btn;
             }
 
@@ -93,7 +101,8 @@ namespace XingShuRuntime.UI
             int fps = rt != null ? Mathf.RoundToInt(rt.MeasuredFps) : 0;
             bool glass = XingShuGlassSkin.IsDarkSurfaceActive;
 
-            if (!_hasSyncedOnce || _lastTarget != target || _lastGlass != glass)
+            bool targetChanged = !_hasSyncedOnce || _lastTarget != target;
+            if (targetChanged || _lastGlass != glass)
             {
                 _hasSyncedOnce = true;
                 _lastTarget = target;
@@ -107,7 +116,7 @@ namespace XingShuRuntime.UI
                 }
             }
 
-            if (_statusText != null && (_lastFpsInt != fps || _lastTarget == target))
+            if (_statusText != null && (_lastFpsInt != fps || targetChanged))
             {
                 _lastFpsInt = fps;
                 string shortcut = XingShuMobileUIHelper.IsMobile ? "悬浮球快捷菜单可一键切换" : "也可按 F10 依次切换";

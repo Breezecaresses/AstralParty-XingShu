@@ -95,12 +95,21 @@ namespace XingShuRuntime.UI
             bool ordered = go.GetComponent<LayoutGroup>() != null;
             if (!ordered)
             {
-                // Desktop cards use absolute positions; keep their reading order.
-                children.Sort((a, b) => {
-                    var ar = (RectTransform)a; var br = (RectTransform)b;
-                    int rowA = Mathf.RoundToInt((a.localPosition.y + ar.rect.yMax) / 8f);
-                    int rowB = Mathf.RoundToInt((b.localPosition.y + br.rect.yMax) / 8f);
-                    return rowA != rowB ? rowB.CompareTo(rowA) : a.localPosition.x.CompareTo(b.localPosition.x);
+                // Desktop cards use anchored coordinates before Unity runs layout (parent rect is still 0x0).
+                // Compute deterministic logical top-from-top & left-from-left from anchor/pivot/offset so bottom
+                // notes, right-aligned values, and footer buttons never sort above titles on Mobile!
+                LayoutElement parentLe = go.GetComponent<LayoutElement>();
+                float refW = 700f;
+                float refH = parentLe != null && parentLe.preferredHeight > 20f ? parentLe.preferredHeight : 400f;
+                children.Sort((a, b) =>
+                {
+                    GetLogicalTopLeft((RectTransform)a, refW, refH, out float topA, out float leftA);
+                    GetLogicalTopLeft((RectTransform)b, refW, refH, out float topB, out float leftB);
+                    int rowA = Mathf.RoundToInt(topA / 8f);
+                    int rowB = Mathf.RoundToInt(topB / 8f);
+                    if (rowA != rowB) return rowA.CompareTo(rowB);
+                    int colCmp = leftA.CompareTo(leftB);
+                    return colCmp != 0 ? colCmp : a.GetSiblingIndex().CompareTo(b.GetSiblingIndex());
                 });
             }
             RemoveLayout(go);
@@ -148,7 +157,7 @@ namespace XingShuRuntime.UI
                 if (item.name.StartsWith("MetricPair_", System.StringComparison.Ordinal) && child.childCount == 2)
                 {
                     buttonRow = null;
-                    Element(item, 32f);
+                    Element(item, 36f);
                     for (int t = 0; t < child.childCount; t++)
                     {
                         var pairText = child.GetChild(t).GetComponent<Text>();
@@ -156,6 +165,23 @@ namespace XingShuRuntime.UI
                         {
                             Readable(pairText);
                             pairText.alignment = t == 1 ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
+                            if (t == 1)
+                            {
+                                pairText.horizontalOverflow = HorizontalWrapMode.Overflow;
+                                var valLe = pairText.GetComponent<LayoutElement>() ?? pairText.gameObject.AddComponent<LayoutElement>();
+                                valLe.minWidth = 104f;
+                                valLe.preferredWidth = 124f;
+                                valLe.flexibleWidth = 0f;
+                            }
+                            else
+                            {
+                                var lblLe = pairText.GetComponent<LayoutElement>();
+                                if (lblLe != null)
+                                {
+                                    lblLe.minWidth = 120f;
+                                    lblLe.flexibleWidth = 1f;
+                                }
+                            }
                         }
                     }
                     continue;
@@ -202,6 +228,24 @@ namespace XingShuRuntime.UI
             _grids.Add(grid);
         }
 
+        private static void GetLogicalTopLeft(RectTransform rt, float parentW, float parentH, out float topFromTop, out float leftFromLeft)
+        {
+            if (rt == null)
+            {
+                topFromTop = 0f;
+                leftFromLeft = 0f;
+                return;
+            }
+            float yMaxFromBottom = Mathf.Abs(rt.anchorMax.y - rt.anchorMin.y) > 0.01f
+                ? rt.anchorMax.y * parentH + rt.offsetMax.y
+                : rt.anchorMax.y * parentH + rt.anchoredPosition.y + rt.sizeDelta.y * (1f - rt.pivot.y);
+            float xMinFromLeft = Mathf.Abs(rt.anchorMax.x - rt.anchorMin.x) > 0.01f
+                ? rt.anchorMin.x * parentW + rt.offsetMin.x
+                : rt.anchorMin.x * parentW + rt.anchoredPosition.x - rt.sizeDelta.x * rt.pivot.x;
+            topFromTop = parentH - yMaxFromBottom;
+            leftFromLeft = xMinFromLeft;
+        }
+
         private static void Readable(Text text)
         {
             text.fontSize = Mathf.Clamp(text.fontSize, BodyFont, 32);
@@ -223,9 +267,20 @@ namespace XingShuRuntime.UI
                 var text = go.GetComponentInChildren<Text>(true);
                 if (text != null)
                 {
-                    text.alignment = TextAnchor.MiddleCenter;
-                    text.rectTransform.offsetMin = new Vector2(14, 4);
-                    text.rectTransform.offsetMax = new Vector2(-14, -4);
+                    bool hasLeadingVisual = go.transform.Find("Sketch") != null || go.transform.Find("Picture") != null;
+                    if (hasLeadingVisual)
+                    {
+                        text.alignment = TextAnchor.MiddleLeft;
+                        float keepLeft = Mathf.Max(14f, text.rectTransform.offsetMin.x);
+                        text.rectTransform.offsetMin = new Vector2(keepLeft, 4f);
+                        text.rectTransform.offsetMax = new Vector2(-14f, -4f);
+                    }
+                    else
+                    {
+                        text.alignment = TextAnchor.MiddleCenter;
+                        text.rectTransform.offsetMin = new Vector2(14, 4);
+                        text.rectTransform.offsetMax = new Vector2(-14, -4);
+                    }
                 }
                 return;
             }

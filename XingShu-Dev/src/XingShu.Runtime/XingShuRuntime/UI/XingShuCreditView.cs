@@ -115,13 +115,21 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceStretchTop(_statusBannerText.rectTransform, 44f, 26f, 40f);
 
             string[] subLabels = { "队友信誉与反馈", "高信誉车队", "自动跟房与组队", "黑名单与授权" };
+            GameObject subTabRow = XingShuUIFactory.CreateUIObject("CreditSubTabRow", headerCard);
+            XingShuViewCardHelper.PlaceStretchTop(subTabRow.GetComponent<RectTransform>(), 86f, 32f, 40f);
+            HorizontalLayoutGroup subHlg = subTabRow.AddComponent<HorizontalLayoutGroup>();
+            subHlg.spacing = 8f;
+            subHlg.childAlignment = TextAnchor.MiddleLeft;
+            subHlg.childControlWidth = true;
+            subHlg.childControlHeight = true;
+            subHlg.childForceExpandWidth = true;
+            subHlg.childForceExpandHeight = true;
             _subTabBtns = new Button[subLabels.Length];
             for (int i = 0; i < subLabels.Length; i++)
             {
                 int idx = i;
-                Button b = XingShuViewCardHelper.CreateActionButton(headerCard, "SubTab_" + i, subLabels[i],
+                Button b = XingShuViewCardHelper.CreateActionButton(subTabRow, "SubTab_" + i, subLabels[i],
                     () => SelectSubTab(idx), 124f, 32f, 12);
-                XingShuViewCardHelper.PlaceTopLeft(b.GetComponent<RectTransform>(), new Vector2(20f + i * 132f, -86f), new Vector2(124f, 32f));
                 _subTabBtns[i] = b;
             }
 
@@ -162,7 +170,11 @@ namespace XingShuRuntime.UI
                 _peerRows[i] = row;
 
                 Text txt = XingShuUIFactory.CreateText(row, "Info", "", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
-                XingShuViewCardHelper.PlaceTopLeft(txt.rectTransform, new Vector2(4f, -4f), new Vector2(350f, 44f));
+                RectTransform infoRt = txt.rectTransform;
+                infoRt.anchorMin = new Vector2(0f, 0f);
+                infoRt.anchorMax = new Vector2(1f, 1f);
+                infoRt.offsetMin = new Vector2(4f, 4f);
+                infoRt.offsetMax = new Vector2(-280f, -4f);
                 _peerTexts[i] = txt;
 
                 Button likeBtn = XingShuViewCardHelper.CreateActionButton(row, "Like", "点赞",

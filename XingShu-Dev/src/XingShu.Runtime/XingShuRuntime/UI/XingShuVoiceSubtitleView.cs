@@ -148,7 +148,7 @@ namespace XingShuRuntime.UI
                 out _opacityText);
 
             _bilingualToggle = XingShuUIFactory.CreateToggle(lookCard, "VoiceSubtitleBilingual", "双语对照（用较小的字附上日文台词；部分台词无日文仅显示中文）", initBilingual, OnBilingualChanged);
-            XingShuViewCardHelper.PlaceTopLeft(_bilingualToggle.GetComponent<RectTransform>(), new Vector2(20f, -228f), new Vector2(560f, 32f));
+            XingShuViewCardHelper.PlaceStretchTop(_bilingualToggle.GetComponent<RectTransform>(), 228f, 32f, 40f);
 
             CanvasGroup keptCg = lookCard.AddComponent<CanvasGroup>();
             keptCg.ignoreParentGroups = true;
@@ -203,7 +203,7 @@ namespace XingShuRuntime.UI
         private void OnOpacityChanged(float value)
         {
             if (_suppressCallbacks || VoiceSubtitleRuntime.Instance == null) return;
-            _sliding = Input.GetMouseButton(0);
+            _sliding = Input.GetMouseButton(0) || Input.touchCount > 0;
             VoiceSubtitleRuntime.Instance.Settings.SetOpacity(value);
             if (!_sliding) VoiceSubtitleRuntime.Instance.Settings.Save();
             UpdateSync();
@@ -244,7 +244,7 @@ namespace XingShuRuntime.UI
 
         private void TickFade()
         {
-            if (_sliding && !Input.GetMouseButton(0))
+            if (_sliding && !Input.GetMouseButton(0) && Input.touchCount == 0)
             {
                 _sliding = false;
                 VoiceSubtitleRuntime.Instance?.Settings?.Save();
