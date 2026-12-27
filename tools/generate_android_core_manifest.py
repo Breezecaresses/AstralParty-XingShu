@@ -40,6 +40,7 @@ MODULE_GROUP_BY_ID = {
     "friend-watch": "对局信息",
     "defense-hint": "战术推演",
     "combat-card-points": "战术推演",
+    "combat-detail-hud": "战术推演",
     "knockback-preview": "战术推演",
     "monster-route": "战术推演",
     "monster-fork-arrows": "战术推演",

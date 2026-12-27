@@ -98,6 +98,7 @@ const MODULE_SPECS: Record<string, { group: ModSubGroup; Icon: LucideIcon }> = {
   'star-coin-shop': { group: 'utility', Icon: ShoppingBag },
   'defense-hint': { group: 'combat', Icon: Shield },
   'combat-card-points': { group: 'combat', Icon: Dices },
+  'combat-detail-hud': { group: 'combat', Icon: Shield },
   'knockback-preview': { group: 'combat', Icon: Zap },
   'monster-action': { group: 'combat', Icon: Crosshair },
   'monster-route': { group: 'combat', Icon: Crosshair },

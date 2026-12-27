@@ -124,21 +124,11 @@ namespace XingShuRuntime.UI
             if (Instance._glassBottomBackImg != null) Instance._glassBottomBackImg.sprite = btnSprite;
             if (Instance._glassOrigBtnImg != null) Instance._glassOrigBtnImg.sprite = btnSprite;
             if (Instance._glassSizeBtnImg != null) Instance._glassSizeBtnImg.sprite = btnSprite;
-            if (Instance._glassCloseBtnImg != null) Instance._glassCloseBtnImg.sprite = btnSprite;
+            if (Instance._glassCloseBtnImg != null) Instance._glassCloseBtnImg.sprite = XingShuGlassSkin.GlassCloseButtonSprite;
             if (Instance._glassVerText != null) Instance._glassVerText.color = XingShuGlassSkin.AccentBlue;
             if (Instance._glassBadgeText != null) Instance._glassBadgeText.color = XingShuGlassSkin.AccentMint;
             XingShuGlassSkin.InvalidateRestyleCache();
             Instance.SelectTab(Instance._currentTabIndex);
-            if (Instance._contentArea != null)
-            {
-                foreach (Transform page in Instance._contentArea.transform)
-                {
-                    if (page != null && page.gameObject.activeSelf && page.gameObject != Instance._comingSoonView)
-                    {
-                        XingShuGlassSkin.RestylePageForGlass(page.gameObject);
-                    }
-                }
-            }
             AssistBallGUI.RefreshQuickMenuSkin();
         }
 
@@ -190,16 +180,6 @@ namespace XingShuRuntime.UI
             }
             XingShuComicSkin.InvalidateRestyleCache();
             Instance.SelectTab(Instance._currentTabIndex);
-            if (Instance._contentArea != null)
-            {
-                foreach (Transform page in Instance._contentArea.transform)
-                {
-                    if (page != null && page.gameObject.activeSelf && page.gameObject != Instance._comingSoonView)
-                    {
-                        XingShuComicSkin.RestylePageForComic(page.gameObject);
-                    }
-                }
-            }
             AssistBallGUI.RefreshQuickMenuSkin();
         }
 
@@ -271,6 +251,7 @@ namespace XingShuRuntime.UI
         private XingShuEventSpawnView _eventSpawnView;
         private XingShuCombatPointsView _combatPointsView;
         private XingShuCombatCardPointsView _combatCardPointsView;
+        private XingShuCombatDetailView _combatDetailView;
         private XingShuMegathDamageView _megathDamageView;
         private XingShuSkillChoiceView _skillChoiceView;
         private XingShuPartyDetectorView _partyDetectorView;
@@ -336,6 +317,7 @@ namespace XingShuRuntime.UI
             28, // 事件刷怪预警 (event-spawn-preview)
             13, // 防御闪避提示助手 (defense-hint)
             14, // 战斗牌点数 (combat-card-points)
+            41, // 更详细的进战数据 (combat-detail-hud)
             15, // 角色伤害理解 (megath-damage)
             29, // 技能选牌透视 (skill-choice-showcase)
             32, // 组队开黑查询 (party-detector)
@@ -406,7 +388,8 @@ namespace XingShuRuntime.UI
             "角色语音字幕",   // 37
             "帧率解锁",       // 38
             "房间记录助手",   // 39
-            "弹窗跳过加速"    // 40
+            "弹窗跳过加速",   // 40
+            "进战详细数据"    // 41
         };
 
         internal static void Install(GameObject host)
@@ -1379,6 +1362,9 @@ namespace XingShuRuntime.UI
             titlePillImg.color = Color.white;
             titlePillImg.raycastTarget = false;
             _pageTitle = XingShuUIFactory.CreateText(titlePill, "PageTitle", ResolveTabTitle(_currentTabIndex), 19, XingShuVanillaSkin.TextOnGold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            _pageTitle.resizeTextForBestFit = true;
+            _pageTitle.resizeTextMinSize = 13;
+            _pageTitle.resizeTextMaxSize = 19;
             XingShuDetailLayout.Fill(_pageTitle.rectTransform, 10f, 0f, 10f, 0f);
             _pageTitle.raycastTarget = false;
 
@@ -1396,7 +1382,7 @@ namespace XingShuRuntime.UI
             Text hotkey = _hotkeyHint = XingShuUIFactory.CreateText(titleBar, "Hotkey",
                 XingShuMobileUIHelper.IsMobile ? "拖动顶部移动" : XingShuHotkeys.Display(XingShuShortcut.Center) + " 打开 / 收起",
                 12, XingShuVanillaSkin.TextOnDarkSoft, TextAnchor.MiddleRight);
-            Place(hotkey.gameObject, Vector2.right, Vector2.one, new Vector2(1f, 0.5f), new Vector2(-248f, 0f), new Vector2(180f, 28f));
+            Place(hotkey.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-248f, 0f), new Vector2(180f, 28f));
             hotkey.raycastTarget = false;
 
             Button styleSwitchBtn = XingShuUIFactory.CreateButton(titleBar, "StyleSwitchBtn", NextStyleLabel(0),
@@ -1425,12 +1411,13 @@ namespace XingShuRuntime.UI
             footerBg.raycastTarget = false;
 
             Text footerVer = XingShuUIFactory.CreateText(footerBar, "FooterVer", $"星枢 · {XingShu.Runtime.XingShuRuntimeHost.RuntimeVersion}", 11, XingShuVanillaSkin.TextOnDarkSoft, TextAnchor.MiddleLeft, FontStyle.Bold);
-            Place(footerVer.gameObject, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(280f, 24f));
+            Place(footerVer.gameObject, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(280f, 24f));
             footerVer.raycastTarget = false;
 
             Text footerRepo = XingShuUIFactory.CreateText(footerBar, "ProjectSource", "github.com/Breezecaresses/AstralParty-XingShu", 11, new Color(0.58f, 0.63f, 0.75f, 1f), TextAnchor.MiddleCenter);
             Place(footerRepo.gameObject, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-420f, 0f));
             footerRepo.raycastTarget = false;
+            _comicFooterRepoText = footerRepo;
 
             Button hidePanelBtn = XingShuUIFactory.CreateButton(footerBar, "CollapsePanelBtn", "收起面板",
                 XingShuVanillaSkin.ButtonAccentSprite, Color.white, Color.white, Close, 12);
@@ -1697,6 +1684,9 @@ namespace XingShuRuntime.UI
             _comicTitleSticker.color = Color.white;
             _comicTitleSticker.raycastTarget = false;
             _pageTitle = XingShuUIFactory.CreateText(titleSticker, "ComicPageTitle", ResolveTabTitle(_currentTabIndex), 19, accentInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            _pageTitle.resizeTextForBestFit = true;
+            _pageTitle.resizeTextMinSize = 13;
+            _pageTitle.resizeTextMaxSize = 19;
             XingShuDetailLayout.Fill(_pageTitle.rectTransform, 10f, 0f, 12f, 2f);
             _pageTitle.raycastTarget = false;
 
@@ -1716,7 +1706,7 @@ namespace XingShuRuntime.UI
             Text hotkey = _hotkeyHint = XingShuUIFactory.CreateText(titleBar, "Hotkey",
                 XingShuMobileUIHelper.IsMobile ? "拖动顶部移动" : XingShuHotkeys.Display(XingShuShortcut.Center) + " 打开 / 收起",
                 12, XingShuComicSkin.HeaderSubText, TextAnchor.MiddleRight);
-            Place(hotkey.gameObject, Vector2.right, Vector2.one, new Vector2(1f, 0.5f), new Vector2(-252f, 0f), new Vector2(180f, 28f));
+            Place(hotkey.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-252f, 0f), new Vector2(180f, 28f));
             hotkey.raycastTarget = false;
 
             Button switchBtn = XingShuUIFactory.CreateButton(titleBar, "SwitchSkinBtn", NextStyleLabel(2),
@@ -1751,7 +1741,7 @@ namespace XingShuRuntime.UI
             footerBg.raycastTarget = false;
 
             _comicFooterVerText = XingShuUIFactory.CreateText(footerBar, "FooterVer", $"★ 星枢漫画贴纸 · {XingShu.Runtime.XingShuRuntimeHost.RuntimeVersion}", 11, XingShuComicSkin.TextSecondary, TextAnchor.MiddleLeft, FontStyle.Bold);
-            Place(_comicFooterVerText.gameObject, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(300f, 24f));
+            Place(_comicFooterVerText.gameObject, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(300f, 24f));
             _comicFooterVerText.raycastTarget = false;
 
             _comicFooterRepoText = XingShuUIFactory.CreateText(footerBar, "ProjectSource", "github.com/Breezecaresses/AstralParty-XingShu", 11, XingShuComicSkin.TextMuted, TextAnchor.MiddleCenter);
@@ -1879,14 +1869,29 @@ namespace XingShuRuntime.UI
             }
 
             // All 3 unified skins (0 = Polished Vanilla, 1 = Glass, 2 = Comic Sticker) share centered safe-area framing.
-            float safeL = Mathf.Max(0f, XingShuMobileUIHelper.SafeScreenRect.x / canvasScale);
-            float baseW = Mathf.Min(1480f, Mathf.Max(920f, screenW - safeL - 88f));
-            float baseH = Mathf.Min(920f, Mathf.Max(640f, screenH - 72f));
+            Rect safe = XingShuMobileUIHelper.SafeScreenRect;
+            float safeW = Mathf.Max(320f, safe.width / canvasScale);
+            float safeH = Mathf.Max(420f, safe.height / canvasScale);
+            float minW = Mathf.Min(920f, Mathf.Max(560f, safeW - 24f));
+            float baseW = Mathf.Min(1480f, Mathf.Max(minW, safeW - 88f));
+            float baseH = Mathf.Min(920f, Mathf.Max(Mathf.Min(640f, safeH - 24f), safeH - 72f));
             _mainFrameRt.sizeDelta = new Vector2(baseW, baseH);
             _mainFrameRt.localScale = Vector3.one * panelScale;
+            if (_hotkeyHint != null)
+            {
+                bool showHotkey = baseW >= 1040f;
+                if (_hotkeyHint.gameObject.activeSelf != showHotkey) _hotkeyHint.gameObject.SetActive(showHotkey);
+            }
+            if (_comicFooterRepoText != null)
+            {
+                bool showRepo = baseW >= 1120f;
+                if (_comicFooterRepoText.gameObject.activeSelf != showRepo) _comicFooterRepoText.gameObject.SetActive(showRepo);
+            }
             if (panelScale >= 0.99f)
             {
-                _mainFrameRt.anchoredPosition = Vector2.zero;
+                float safeCenterOffsetX = (safe.center.x - Screen.width * 0.5f) / canvasScale;
+                float safeCenterOffsetY = (safe.center.y - Screen.height * 0.5f) / canvasScale;
+                _mainFrameRt.anchoredPosition = new Vector2(safeCenterOffsetX, safeCenterOffsetY);
             }
             else if (_dragHandle != null)
             {
@@ -1970,6 +1975,8 @@ namespace XingShuRuntime.UI
                 () => _combatPointsView?.UpdateSync());
             RegisterTabView(14, TabAvailable(14) ? (_combatCardPointsView = new XingShuCombatCardPointsView(_contentArea.transform)).Root : null,
                 () => _combatCardPointsView?.UpdateSync());
+            RegisterTabView(41, TabAvailable(41) ? (_combatDetailView = new XingShuCombatDetailView(_contentArea.transform)).Root : null,
+                () => _combatDetailView?.UpdateSync());
             RegisterTabView(15, TabAvailable(15) ? (_megathDamageView = new XingShuMegathDamageView(_contentArea.transform)).Root : null,
                 () => _megathDamageView?.UpdateSync());
             RegisterTabView(29, TabAvailable(29) ? (_skillChoiceView = new XingShuSkillChoiceView(_contentArea.transform)).Root : null,
@@ -2126,6 +2133,7 @@ namespace XingShuRuntime.UI
                 case 38: return LauncherModules.CanLoad("FpsUnlockRuntime");
                 case 39: return LauncherModules.CanLoad("RoomRecordRuntime");
                 case 40: return LauncherModules.CanLoad("PopupSkipRuntime");
+                case 41: return LauncherModules.CanLoad("CombatDetailHudRuntime");
                 default: return true;
             }
         }
@@ -2411,15 +2419,18 @@ namespace XingShuRuntime.UI
             _dragHandle.parentRect = _logicalRootRt ?? (_canvas.transform as RectTransform);
 
             Text title = _pageTitle = XingShuUIFactory.CreateText(titleBar, "GlassPageTitle", ResolveTabTitle(_currentTabIndex), 20, XingShuGlassSkin.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-            Place(title.gameObject, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(18f, 0f), new Vector2(360f, 36f));
+            title.resizeTextForBestFit = true;
+            title.resizeTextMinSize = 14;
+            title.resizeTextMaxSize = 20;
+            Place(title.gameObject, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(18f, 0f), new Vector2(216f, 36f));
             title.raycastTarget = false;
 
             Text badgeText = _glassBadgeText = XingShuUIFactory.CreateText(titleBar, "GlassBadge", "通透毛玻璃", 11, XingShuGlassSkin.AccentMint, TextAnchor.MiddleLeft, FontStyle.Bold);
-            Place(badgeText.gameObject, Vector2.zero, Vector2.up, new Vector2(0f, 0.5f), new Vector2(200f, 0f), new Vector2(96f, 24f));
+            Place(badgeText.gameObject, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(242f, 0f), new Vector2(92f, 24f));
             badgeText.raycastTarget = false;
 
             Text hotkey = _hotkeyHint = XingShuUIFactory.CreateText(titleBar, "Hotkey", XingShuMobileUIHelper.IsMobile ? "拖动顶部移动" : XingShuHotkeys.Display(XingShuShortcut.Center) + " 打开 / 收起", 12, XingShuGlassSkin.TextMuted, TextAnchor.MiddleRight);
-            Place(hotkey.gameObject, Vector2.right, Vector2.one, new Vector2(1f, 0.5f), new Vector2(-268f, 0f), new Vector2(180f, 28f));
+            Place(hotkey.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-268f, 0f), new Vector2(180f, 28f));
             hotkey.raycastTarget = false;
 
             Button origBtn = XingShuUIFactory.CreateButton(titleBar, "SwitchOrigBtn", NextStyleLabel(1),
@@ -2434,7 +2445,7 @@ namespace XingShuRuntime.UI
             RectTransform sizeRt = Place(sizeBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-50f, 0f), new Vector2(72f, 32f));
 
             Button closeBtn = XingShuUIFactory.CreateButton(titleBar, "Close", "×",
-                XingShuGlassSkin.ButtonSprite, Color.white, XingShuGlassSkin.TextPrimary, Close, 20);
+                XingShuGlassSkin.GlassCloseButtonSprite, Color.white, Color.white, Close, 20);
             _glassCloseBtnImg = closeBtn.GetComponent<Image>();
             RectTransform closeRt = Place(closeBtn.gameObject, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-10f, 0f), new Vector2(34f, 32f));
 

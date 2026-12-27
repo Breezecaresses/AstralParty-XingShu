@@ -145,6 +145,38 @@ internal sealed class BattleCardPointHint : MonoBehaviour
     internal static bool Locked => _instance != null ? _instance._locked
         : XingShuConfigService.GetBool(XingShuConfigKeys.BattleCardPointLocked, XingShuConfigKeys.BattleCardPointLockedDefault);
 
+    /// <summary>
+    /// Returns the exact visual bounds of the attacker or defender BattleCardPointHint panel
+    /// in <see cref="FightWindow"/> coordinates, including any played miniature card rows below the header.
+    /// </summary>
+    internal static bool TryGetSideBounds(FightWindow window, bool isAttacker, out float x, out float y, out float w, out float h)
+    {
+        x = y = w = h = 0f;
+        if (_instance == null || !_instance._enabled || window == null || window.isDisposed) return false;
+        GComponent panel = isAttacker ? _instance._atkPanel : _instance._defPanel;
+        if (panel == null || panel.isDisposed || !panel.visible || panel.parent != window) return false;
+
+        float rawW = Math.Max(isAttacker ? _instance._atkWidth : _instance._defWidth, panel.width);
+        float rawH = Math.Max(isAttacker ? _instance._atkHeight : _instance._defHeight, panel.height);
+        for (int i = 0; i < panel.numChildren; i++)
+        {
+            GObject child = panel.GetChildAt(i);
+            if (child == null || child.isDisposed || !child.visible) continue;
+            float bottom = child.y + child.height * child.scaleY;
+            if (bottom > rawH) rawH = bottom;
+            float right = child.x + child.width * child.scaleX;
+            if (right > rawW) rawW = right;
+        }
+
+        float sx = panel.scaleX > 0.01f ? panel.scaleX : _instance._scale;
+        float sy = panel.scaleY > 0.01f ? panel.scaleY : _instance._scale;
+        x = panel.x;
+        y = panel.y;
+        w = rawW * sx;
+        h = rawH * sy;
+        return w > 10f && h > 10f;
+    }
+
     internal static void SetEnabled(bool value)
     {
         if (_instance == null)

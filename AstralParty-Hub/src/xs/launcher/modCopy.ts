@@ -26,6 +26,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'landing-threat-count': { name: '落点受击|预警', brief: '标出每个落点会被几只怪物打到' },
   'defense-hint': { name: '防御闪避|提示助手', brief: '计算防御和闪避的存活率，给出建议' },
   'combat-card-points': { name: '战斗牌|点数提示', brief: '战斗中显示双方出牌的点数' },
+  'combat-detail-hud': { name: '更详细的|进战数据', brief: '被挑战和进战时显示双方关键Buff、充能气垫、护盾与反击' },
   'knockback-preview': { brief: '计算击飞怪物的概率和期望伤害' },
   'monster-route': { name: '怪物|索敌路线', brief: '推演怪物的追击目标和行走路线' },
   'monster-fork-arrows': { name: '分叉路口|走向箭头', brief: '在分叉路口标出各方向的优先顺序' },
@@ -106,6 +107,7 @@ export const channelNames = (codes: readonly string[], zh: boolean): string[] =>
 export const INSPIRED_BY: Record<string, { author: string; url: string }> = {
   'monster-route': { author: '一路走来 (Glyceryl6)', url: 'https://github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium' },
   'hand-organizer': { author: '一路走来 (Glyceryl6)', url: 'https://github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium' },
+  'combat-detail-hud': { author: '一路走来 (Glyceryl6)', url: 'https://github.com/Glyceryl6' },
 };
 
 /** 模组的分类，按模组页的顺序。棋盘、清单、方案里的小方格都照这个排，一个模组的位置不会变来变去。 */
