@@ -148,19 +148,31 @@ private static void BindRecords(CenterStore s)
     // The old pages had more of these. Whoever has changed them can still get back.
     s.Also("shop-tracker", () =>
     {
-        if (MatchEconomyPreferences.ShopAggregateCards == XingShuConfigKeys.ShopAggregateCardsDefault) return null;
-        KeepShopSums(XingShuConfigKeys.ShopAggregateCardsDefault);
-        return () => KeepShopSums(!XingShuConfigKeys.ShopAggregateCardsDefault);
+        Action textBack = ResetSharedRecordsTextAlpha();
+        bool sumsChanged = MatchEconomyPreferences.ShopAggregateCards != XingShuConfigKeys.ShopAggregateCardsDefault;
+        if (!sumsChanged && textBack == null) return null;
+        if (sumsChanged) KeepShopSums(XingShuConfigKeys.ShopAggregateCardsDefault);
+        return () =>
+        {
+            if (sumsChanged) KeepShopSums(!XingShuConfigKeys.ShopAggregateCardsDefault);
+            textBack?.Invoke();
+        };
     });
     s.Also("chip-tracker", () =>
     {
+        Action textBack = ResetSharedRecordsTextAlpha();
         string[] inks = { MatchEconomyPreferences.GetChipColorHex(0), MatchEconomyPreferences.GetChipColorHex(1), MatchEconomyPreferences.GetChipColorHex(2), MatchEconomyPreferences.GetChipColorHex(3) };
         bool bold = MatchEconomyPreferences.ChipBoldFont, badge = MatchEconomyPreferences.ChipShowQualityBadge, sorted = MatchEconomyPreferences.ChipSortByQuality;
         string[] normal = { XingShuConfigKeys.ChipColorNoneDefault, XingShuConfigKeys.ChipColorBlueDefault, XingShuConfigKeys.ChipColorPurpleDefault, XingShuConfigKeys.ChipColorOrangeDefault };
-        if (string.Join("", inks).ToUpperInvariant() == string.Join("", normal) && bold == XingShuConfigKeys.ChipBoldFontDefault
-            && badge == XingShuConfigKeys.ChipShowQualityBadgeDefault && sorted == XingShuConfigKeys.ChipSortByQualityDefault) return null;
-        KeepChipLook(normal, XingShuConfigKeys.ChipBoldFontDefault, XingShuConfigKeys.ChipShowQualityBadgeDefault, XingShuConfigKeys.ChipSortByQualityDefault);
-        return () => KeepChipLook(inks, bold, badge, sorted);
+        bool lookChanged = !(string.Join("", inks).ToUpperInvariant() == string.Join("", normal) && bold == XingShuConfigKeys.ChipBoldFontDefault
+            && badge == XingShuConfigKeys.ChipShowQualityBadgeDefault && sorted == XingShuConfigKeys.ChipSortByQualityDefault);
+        if (!lookChanged && textBack == null) return null;
+        if (lookChanged) KeepChipLook(normal, XingShuConfigKeys.ChipBoldFontDefault, XingShuConfigKeys.ChipShowQualityBadgeDefault, XingShuConfigKeys.ChipSortByQualityDefault);
+        return () =>
+        {
+            if (lookChanged) KeepChipLook(inks, bold, badge, sorted);
+            textBack?.Invoke();
+        };
     });
 
     // Parties
@@ -186,6 +198,22 @@ private static void KeepShopSums(bool on)
 {
     MatchEconomyPreferences.ShopAggregateCards = on;
     MatchShopPanel.RefreshAppearance();
+}
+
+private static Action ResetSharedRecordsTextAlpha()
+{
+    string key = XingShuConfigKeys.StatsWidgetPcText;
+    float cur = XingShuConfigService.GetFloat(key, XingShuConfigKeys.StatsWidgetTextAlphaDefault);
+    if (Mathf.Abs(cur - XingShuConfigKeys.StatsWidgetTextAlphaDefault) < .001f) return null;
+    XingShuConfigService.SetFloat(key, XingShuConfigKeys.StatsWidgetTextAlphaDefault);
+    XingShuConfigService.Save();
+    BattleStatsOverlay.RefreshWidgetPreferences();
+    return () =>
+    {
+        XingShuConfigService.SetFloat(key, cur);
+        XingShuConfigService.Save();
+        BattleStatsOverlay.RefreshWidgetPreferences();
+    };
 }
 
 private static void KeepChipLook(string[] inks, bool bold, bool badge, bool sorted)

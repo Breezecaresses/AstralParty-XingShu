@@ -380,7 +380,7 @@ namespace XingShuRuntime.Utilities
             _instance._previewRevision++;
             _instance._dragging = false;
             _instance.InvalidateView();
-            XingShuRuntime.UI.XingShuUICenter.Close();
+            if (!bare) XingShuRuntime.UI.XingShuUICenter.Close();
         }
 
         internal static void StopPositionPreview(bool reopenSettings)
@@ -388,6 +388,7 @@ namespace XingShuRuntime.Utilities
             if (_instance == null) return;
             int tab = _instance._previewReopenTab;
             _instance._previewKind = null;
+            _instance._previewBare = false;
             _instance._previewReopenTab = -1;
             _instance._dragging = false;
             _instance.HideLayer();

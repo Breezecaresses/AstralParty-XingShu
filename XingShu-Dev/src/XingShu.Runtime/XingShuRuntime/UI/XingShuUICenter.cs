@@ -444,6 +444,7 @@ namespace XingShuRuntime.UI
 
             XingShuNativeGameUI.EnsureLoaded(ApplyNativeBindingsOnReady);
             XingShuCenterPluginHost.PagesChanged += OnExternalPagesChanged;
+            XingShuRuntime.Engine.XingShuPluginEngine.PluginsChanged += OnExternalPagesChanged;
             _currentTabIndex = FirstAvailableTab();
             BuildCenterCanvas();
             SetOpenState(false);
@@ -550,6 +551,7 @@ namespace XingShuRuntime.UI
         private void OnDestroy()
         {
             XingShuCenterPluginHost.PagesChanged -= OnExternalPagesChanged;
+            XingShuRuntime.Engine.XingShuPluginEngine.PluginsChanged -= OnExternalPagesChanged;
             if (Instance == this)
             {
                 XingShuHotkeys.CancelCapture();
@@ -566,9 +568,9 @@ namespace XingShuRuntime.UI
             {
                 Toggle();
             }
-            else if (_board != null && _isOpen && IsTypedInto() && XingShuHotkeys.TryConsumeWhileTyping(XingShuShortcut.Center, "XingShu.UICenter"))
+            else if (_board != null && XingShuHotkeys.TryConsumeWhileTyping(XingShuShortcut.Center, "XingShu.UICenter"))
             {
-                SetOpenState(false);
+                Toggle();
             }
 
             if (_board != null)
@@ -1193,10 +1195,12 @@ namespace XingShuRuntime.UI
         {
             try
             {
-                EventSystem es = EventSystem.current;
+                EventSystem es = EventSystem.current ?? XingShuCentralInputManager.Instance?.CurrentAvailableEventSystem;
                 if (es != null && _canvas != null && es.currentSelectedGameObject != null
                     && es.currentSelectedGameObject.transform.IsChildOf(_canvas.transform))
                 {
+                    InputField input = es.currentSelectedGameObject.GetComponent<InputField>();
+                    if (input != null) input.DeactivateInputField();
                     es.SetSelectedGameObject(null);
                 }
             }

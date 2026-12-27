@@ -169,7 +169,11 @@ internal sealed class CenterGame : CenterWorld
                 Press = () =>
                 {
                     // The plugin may have been stopped since.
-                    if (AssistBall.IsRegistered(own)) own.Callback?.Invoke();
+                    if (AssistBall.IsRegistered(own))
+                    {
+                        own.Callback?.Invoke();
+                        _center.MarkBoardStale();
+                    }
                 },
             });
         }

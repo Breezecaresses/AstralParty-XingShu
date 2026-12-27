@@ -125,6 +125,25 @@ private static void BindViewSpeed(CenterStore s)
         on => XingShuSpeedEngineCoordinator.SetSmartPauseEnabled(on),
         XingShuConfigKeys.NativeSmartPauseEnabledDefault)
         .ShownIf(() => XingShuSpeedEngineCoordinator.IsNativeAvailable);
+    s.Also("game-speed", () =>
+    {
+        if (!NativeSpeed()) return null;
+        bool wasManagedOn = GameSpeedControllerGUI.IsSpeedEnabled;
+        bool wasNativeOn = XingShuConfigService.GetBool(XingShuConfigKeys.NativeSpeedEnabled, XingShuConfigKeys.NativeSpeedEnabledDefault);
+        float wasNativeVal = XingShuConfigService.GetFloat(
+            XingShuConfigKeys.NativeSpeedValue,
+            XingShuConfigKeys.NativeSpeedValueDefault,
+            XingShuConfigKeys.NativeSpeedValueMin,
+            XingShuConfigKeys.NativeSpeedValueMax);
+        // Reset native speed cleanly and record exact enabled flags for both engines so Undo restores without cross-corrupting Managed.
+        XingShuSpeedEngineCoordinator.SetNativeSpeed(XingShuConfigKeys.NativeSpeedValueDefault);
+        return () =>
+        {
+            GameSpeedControllerGUI.SetEnabled(wasManagedOn);
+            if (XingShuSpeedEngineCoordinator.IsNativeAvailable) XingShuSpeedEngineCoordinator.SetNativeEnabled(wasNativeOn);
+            XingShuSpeedEngineCoordinator.SetNativeSpeed(wasNativeVal);
+        };
+    });
 }
 
 // ── free-camera ──
@@ -344,6 +363,13 @@ private static void BindViewLobby(CenterStore s)
 #endif
     })
         .ShownIf(() => !XingShuMobileUIHelper.IsMobile);
+    s.Also("lobby-background", () =>
+    {
+        float wasSpeed = OfLobby(lobby => lobby.Speed, XingShuConfigKeys.CustomLobbyBgSpeedDefault);
+        if (Mathf.Abs(wasSpeed - XingShuConfigKeys.CustomLobbyBgSpeedDefault) < .005f) return null;
+        ToLobby(lobby => lobby.Speed = XingShuConfigKeys.CustomLobbyBgSpeedDefault);
+        return () => ToLobby(lobby => lobby.Speed = wasSpeed);
+    });
 }
 
 // ── static-portraits ──

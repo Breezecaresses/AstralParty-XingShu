@@ -123,6 +123,17 @@ class CenterContracts(unittest.TestCase):
         area = BOARD.split("private static Rect BoardArea(CenterNode tree)", 1)[1].split("\n        }\n", 1)[0]
         self.assertIn('if (child.Key == "shade") return new Rect(0f, 0f, Screen.width, Screen.height);', area)
 
+    def test_audit_hardening_guards(self):
+        self.assertIn("XingShuComicSkin.RefreshPaletteFromConfig();", BOARD)
+        self.assertIn("_board.Back();", BOARD)
+        self.assertIn("XingShuPluginEngine.PluginsChanged += OnExternalPagesChanged;", CENTRE)
+        self.assertIn("XingShuPluginEngine.PluginsChanged -= OnExternalPagesChanged;", CENTRE)
+        self.assertIn('if (i >= 0 && i < TeamCloseAfter.Length)', BINDINGS)
+        self.assertIn("StatsWidgetPcText", BINDINGS)
+        showcase = (ROOT / "Utilities/SelectionShowcaseOverlay.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("if (!bare) XingShuRuntime.UI.XingShuUICenter.Close();", showcase)
+        self.assertIn("_instance._previewBare = false;", showcase)
+
 
 if __name__ == "__main__":
     unittest.main()

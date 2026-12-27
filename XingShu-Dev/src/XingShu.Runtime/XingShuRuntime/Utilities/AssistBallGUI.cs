@@ -2435,8 +2435,10 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	{
 		get
 		{
+			float sw = Mathf.Max(1f, Screen.width);
+			float sh = Mathf.Max(1f, Screen.height);
 			Rect ball = _isUGUIMode ? XingShuOverlayInput.ScreenRect(_ballButtonRt) : XingShuOverlayInput.ScaledRect(_ballRect, EffectiveScale);
-			return new Rect(ball.x / Screen.width, ball.y / Screen.height, ball.width / Screen.width, ball.height / Screen.height);
+			return new Rect(ball.x / sw, ball.y / sh, ball.width / sw, ball.height / sh);
 		}
 	}
 
@@ -2562,7 +2564,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 					bool highlight = _menuOpen || XingShuRuntime.UI.XingShuUICenter.IsOpen || (_isHoveringUGUI && !_isDragging);
 					_nativeRingImg.color = highlight ? XingShuUITheme.Pink : XingShuUITheme.Yellow;
 				}
-				if (Time.unscaledTime - _lastVisualUpdate >= 0.2f)
+				if (!XingShuRuntime.UI.XingShuUICenter.BoardActive && Time.unscaledTime - _lastVisualUpdate >= 0.2f)
 				{
 					_lastVisualUpdate = Time.unscaledTime;
 					if (_pluginQuickMenu != null && _pluginQuickMenu.NeedsRefresh)

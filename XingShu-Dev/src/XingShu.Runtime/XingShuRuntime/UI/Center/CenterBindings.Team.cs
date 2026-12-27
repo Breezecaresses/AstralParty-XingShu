@@ -30,7 +30,7 @@ private static void BindTeam(CenterStore s)
     s.Press("hand-monitor/sync", () => XingShuUICenter.OpenFullPage(1));
     s.Switch("hand-monitor/backs", () => HandCardRoster.Enabled, on => HandCardRoster.Enabled = on, true);
     s.Choice("hand-monitor/close", () => Array.IndexOf(TeamCloseAfter, HandCardRoster.AutoCollapseSeconds),
-        i => HandCardRoster.AutoCollapseSeconds = TeamCloseAfter[i],
+        i => { if (i >= 0 && i < TeamCloseAfter.Length) HandCardRoster.AutoCollapseSeconds = TeamCloseAfter[i]; },
         Array.IndexOf(TeamCloseAfter, XingShuConfigKeys.HandRosterAutoCollapseSecondsDefault));
     // Opening it also closes the settings, or it would lie behind them.
     s.Press("hand-monitor/window", HandCardDock.Toggle)

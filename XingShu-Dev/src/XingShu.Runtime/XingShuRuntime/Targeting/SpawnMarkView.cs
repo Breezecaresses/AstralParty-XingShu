@@ -418,7 +418,7 @@ internal sealed class SpawnBarView : IHitTest
         get
         {
             GRoot root = GRoot.inst;
-            if (root == null || !PanelParts.Alive(_root)) return null;
+            if (root == null || !PanelParts.Alive(_root) || !_root.visible) return null;
             FloatingHintLayoutMath.ComputeNormalizedFromXY(root.width, root.height, _layout.Foot, _layout.Height, 1f, _root.x, _root.y,
                 FloatingHintLayoutMath.DefaultScreenMargin, out float x, out float y);
             return new Vector2(x, y);

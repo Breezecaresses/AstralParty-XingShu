@@ -52,6 +52,11 @@ namespace XingShuRuntime.UI
         {
             // Only the touch layout has a page behind this key.
             XingShuHotkeys.Leave(XingShuShortcut.ModsPanel);
+            // Initialize the dark board comic palette immediately so any legacy full page
+            // or economy panel querying IsDarkSurfaceActive before AssistBallGUI gets dark surfaces.
+            XingShuComicSkin.RefreshPaletteFromConfig();
+            _lastScreenWidth = Screen.width;
+            _lastScreenHeight = Screen.height;
             GameObject canvasGo = new GameObject("XINGSHU_UICenter_Canvas", typeof(RectTransform));
             canvasGo.transform.SetParent(transform, false);
             _canvas = canvasGo.AddComponent<Canvas>();
@@ -169,6 +174,11 @@ namespace XingShuRuntime.UI
             Instance.ShowBoard();
         }
 
+        internal void MarkBoardStale()
+        {
+            if (_board != null) _board.Stale = true;
+        }
+
         private bool BoardSeen => _board.Open || _board.QuickOpen || _board.PlacingNow || _board.NewsShown;
 
         private void ShowBoard()
@@ -183,7 +193,17 @@ namespace XingShuRuntime.UI
             }
             if (!seen) _boardCovers = _boardNews = default;
             // In the same frame, or the old picture would be seen first.
-            else DrawBoard();
+            else
+            {
+                if (_lastScreenWidth != Screen.width || _lastScreenHeight != Screen.height)
+                {
+                    _lastScreenWidth = Screen.width;
+                    _lastScreenHeight = Screen.height;
+                    FitBoard();
+                    _boardGame.Bind();
+                }
+                DrawBoard();
+            }
         }
 
         // ── What a frame does ──
@@ -222,6 +242,11 @@ namespace XingShuRuntime.UI
             }
             _boardCanvas.Tick(Time.unscaledDeltaTime);
             _board.Tick(Time.unscaledDeltaTime, Input.GetMouseButton(0));
+            if (Input.GetKeyDown(KeyCode.Escape) && XingShuHotkeys.CapturingIndex < 0 && !IsTypedInto()
+                && (_board.PlacingNow || _board.PageOpen || _board.QuickOpen || (_board.Open && _board.Query.Length > 0)))
+            {
+                _board.Back();
+            }
             if ((_boardIn -= Time.unscaledDeltaTime) <= 0f)
             {
                 _boardIn = LookAgainSeconds;
@@ -442,7 +467,7 @@ namespace XingShuRuntime.UI
                     if (_boardPageShown && _currentTabIndex == tab) _board.ClosePage();
                     GameObject root = _tabViews[tab].Root;
                     _tabViews.Remove(tab);
-                    if (tab == 19) _creditView = null;
+                    ClearCachedBoardView(tab);
                     Destroy(root);
                 }
                 ChooseSomething();
@@ -462,6 +487,21 @@ namespace XingShuRuntime.UI
                 }
             }
             _board.Stale = true;
+        }
+
+        private void ClearCachedBoardView(int tab)
+        {
+            switch (tab)
+            {
+                case 1: _handCardView = null; break;
+                case 7: _battleStatsView = null; break;
+                case 10: _lobbyBgView = null; break;
+                case 17: _playerStarBuffView = null; break;
+                case 19: _creditView = null; break;
+                case 33: _colorNameView = null; break;
+                case 36: _watchAssistantView = null; break;
+                case 39: _roomRecordView = null; break;
+            }
         }
 
         private void FitBoardPage()

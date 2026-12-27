@@ -16,13 +16,15 @@ namespace XingShuRuntime.MatchPort
 
         internal static bool ShopTrackerEnabled
         {
-            get => _shopTrackerEnabled ??= XingShuConfigService.GetBool(XingShuConfigKeys.ShopTrackerEnabled, XingShuConfigKeys.ShopTrackerEnabledDefault);
+            get => XingShuRuntime.Utilities.XingShuMobileUIHelper.IsMobile
+                || (_shopTrackerEnabled ??= XingShuConfigService.GetBool(XingShuConfigKeys.ShopTrackerEnabled, XingShuConfigKeys.ShopTrackerEnabledDefault));
             set { _shopTrackerEnabled = value; XingShuConfigService.SetBool(XingShuConfigKeys.ShopTrackerEnabled, value); XingShuConfigService.Save(); }
         }
 
         internal static bool ChipTrackerEnabled
         {
-            get => _chipTrackerEnabled ??= XingShuConfigService.GetBool(XingShuConfigKeys.ChipTrackerEnabled, XingShuConfigKeys.ChipTrackerEnabledDefault);
+            get => XingShuRuntime.Utilities.XingShuMobileUIHelper.IsMobile
+                || (_chipTrackerEnabled ??= XingShuConfigService.GetBool(XingShuConfigKeys.ChipTrackerEnabled, XingShuConfigKeys.ChipTrackerEnabledDefault));
             set { _chipTrackerEnabled = value; XingShuConfigService.SetBool(XingShuConfigKeys.ChipTrackerEnabled, value); XingShuConfigService.Save(); }
         }
 
