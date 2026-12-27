@@ -575,7 +575,7 @@ function ModPageBody({ modId }: { modId: string }) {
             <p className="xs-mcard-alert">{zh ? `需重新适配：${item.adaptation}` : `Needs re-adapting: ${item.adaptation}`}</p>
           )}
           {normalizeModuleSlug(detail.id) === 'hand-monitor' && !checking && <HandMonitorLinkNote zh={zh} />}
-          {item?.viaPlugin && launch.waitsForPlugin && !checking && !noGame && (
+          {launch.waitsForPlugin && !checking && !noGame && item?.viaPlugin() && (
             <p className="xs-mcard-alert">
               {launch.pluginIssue
                 ? zh

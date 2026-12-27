@@ -5,9 +5,10 @@ import { listen } from '@tauri-apps/api/event';
 import { api, type DroppedModRecord, type WorkshopInstallResult, type WorkshopLocalItemState } from '../../shared/api/tauri';
 import officialModules from '../../shared/launcherModules.json';
 import { isTauriRuntime } from '../../shared/runtime';
+import { sameSnapshot } from '../../shared/serialRefresh';
 import { counted } from './counted';
 import { useWindowReturn } from './useWindowReturn';
-import { detectWorkshopModUpdate, isHostedVariant } from '../../shared/workshopUpdate';
+import { detectWorkshopModUpdate, isHostedVariant, uniqueWorkshopTargets } from '../../shared/workshopUpdate';
 import {
   fetchWorkshopModDetail,
   fetchWorkshopMods,
@@ -87,7 +88,24 @@ const NATIVE_ART_ID = 'xingshu.launcher.original-artwork';
 
 /** 装进这两个文件夹的图片和动态立绘，只有星枢插件会读。 */
 const PLUGIN_FOLDERS = /^(modimg|xingshu_dynamic_cards)[\\/]/i;
-const readByPlugin = (paths: string[] | undefined) => Boolean(paths?.some((path) => PLUGIN_FOLDERS.test(path)));
+function readByPlugin(paths: string[] | undefined) {
+  if (!paths) return false;
+  for (const path of paths) if (PLUGIN_FOLDERS.test(path)) return true;
+  return false;
+}
+
+// 本机每次返回一份新的只读快照。计数和插件判定共用文件名枚举，不持有路径数组。
+const FILE_BUDGET = 256;
+const fileSummaries = new WeakMap<Record<string, string>, { comparable: number; viaPlugin: boolean }>();
+function installedFiles(hashes: Record<string, string>) {
+  const saved = fileSummaries.get(hashes);
+  if (saved) return saved;
+  const paths = Object.keys(hashes);
+  const comparable = paths.length <= FILE_BUDGET && uniqueWorkshopTargets(paths) ? paths.length : Infinity;
+  const info = { comparable, viaPlugin: readByPlugin(paths) };
+  fileSummaries.set(hashes, info);
+  return info;
+}
 
 type ModRow = {
   id: string;
@@ -147,7 +165,7 @@ export interface ModItem {
   /** 要装了星枢插件，游戏里才生效。启用了这样的模组，启动游戏时会自动装上插件。 */
   needsCore: boolean;
   /** 靠星枢插件生效的都算：needsCore 的，还有装进插件文件夹的图片。后一种启动时不会为它自动装插件，这里只用来说清楚生不生效。 */
-  viaPlugin: boolean;
+  viaPlugin(): boolean;
   /** 装着的星枢插件是旧的，还不认识这个新增的官方模组：更新插件以后才会生效。 */
   needsNewerPlugin?: boolean;
   /** 能不能在游戏里的悬浮球调设置。 */
@@ -303,7 +321,10 @@ function useModsState(): ModsController {
   const [catalog, setCatalog] = useState<ModCatalog>();
   const [loadedFor, setLoadedFor] = useState('');
   const [loading, setLoading] = useState(false);
-  const [localStates, setLocalStates] = useState<Record<string, WorkshopLocalItemState>>({});
+  const [{ rows: localStates }, setLocalSnapshot] = useState<{
+    rows: Record<string, WorkshopLocalItemState>;
+    skipCompare: boolean;
+  }>({ rows: {}, skipCompare: false });
   const [dropped, setDropped] = useState<DroppedModRecord[]>([]);
   const [nativeArt, setNativeArt] = useState<NativeArtState | null>(null);
   // 这次打开还没读过工坊时，先用上次存在本机的那份，免得页面空着等。
@@ -421,6 +442,7 @@ function useModsState(): ModsController {
     });
 
   // -- 读本机的模组状态 ----------------------------------------------------
+  const diskReads = useRef(new Map<string, Promise<unknown>>());
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
@@ -428,35 +450,68 @@ function useModsState(): ModsController {
     quiet.current = false;
     const settled = landed.current;
     setLoading(true);
-    void Promise.allSettled([
-      invoke<ModCatalog>('launcher_mods', { installationId: installationId || null }),
-      installationId ? api.workshopListLocalState(installationId) : Promise.resolve([] as WorkshopLocalItemState[]),
-      installationId ? api.listDroppedMods(installationId) : Promise.resolve([] as DroppedModRecord[]),
-      invoke<NativeArtState>('launcher_get_native_anti_censor', {
-        installationId: installationId || null,
-        platform: target.channel || null,
-      }),
-    ]).then(([modCat, localList, droppedList, art]) => {
+    const read = async () => {
+      // 本机要逐文件核验，已开始的读取不能撤销。同目录等上一轮结束，只有最新的请求再查一遍。
+      // 不能直接用上一轮结果，等待期间可能已经切换、更新或卸载了模组。
+      const disk = diskReads.current;
+      await disk.get(installationId);
+      if (!active) return;
+      const job = Promise.allSettled([
+        invoke<ModCatalog>('launcher_mods', { installationId: installationId || null }),
+        installationId ? api.workshopListLocalState(installationId) : Promise.resolve([] as WorkshopLocalItemState[]),
+        installationId ? api.listDroppedMods(installationId) : Promise.resolve([] as DroppedModRecord[]),
+        invoke<NativeArtState>('launcher_get_native_anti_censor', {
+          installationId: installationId || null,
+          platform: target.channel || null,
+        }),
+      ]);
+      disk.set(installationId, job);
+      const [modCat, localList, droppedList, art] = await job;
+      disk.delete(installationId);
       if (!active) return;
       // 自动重读（换页、回到窗口）时某一项没读成，就留着上一次读到的，不清空也不报错。
       const keep = wasQuiet && shownFor.current === installationId;
-      if (modCat.status === 'fulfilled') setCatalog(modCat.value);
+      // 每次仍查磁盘。只在同目录静默复查时沿用完全相同的结果，开关结算留给 foundNow。
+      let budget = FILE_BUDGET;
+      if (droppedList.status === 'fulfilled') {
+        for (const row of droppedList.value) {
+          budget -= row.targets?.length ?? 0;
+          if (budget < 0) break;
+        }
+      }
+      const reuse = keep && !switched.current.size && !wishedNow.current.size && budget >= 0;
+      function fewFiles(old: Record<string, WorkshopLocalItemState>) {
+        // 小记录只统计一次。大记录、路径重名或无需看路径的插件直接接收新结果。
+        let remaining = budget;
+        for (const row of Object.values(old)) {
+          if (!row.installedFileHashes) continue;
+          if (row.usesModimg || row.installKind === 'plugin_mod' || row.installKind === 'xspkg') return false;
+          remaining -= installedFiles(row.installedFileHashes).comparable;
+          if (remaining < 0) return false;
+        }
+        return true;
+      }
+      function current<T>(before: T, next: T) {
+        return reuse && sameSnapshot(before, next) ? before : next;
+      }
+      if (modCat.status === 'fulfilled') setCatalog((old) => current(old, modCat.value));
       else if (!keep) setCatalog(undefined);
       if (localList.status === 'fulfilled') {
-        const states = localList.value.filter((entry) => entry.canRestore);
         // 同一个模组既有工坊记录又有本地库记录时，以工坊记录为准。
-        setLocalStates(
-          Object.fromEntries(
-            [...states.filter((s) => s.source === 'library'), ...states.filter((s) => s.source !== 'library')].map((entry) => [
-              entry.modId,
-              entry,
-            ]),
-          ),
-        );
-      } else if (!keep) setLocalStates({});
-      if (droppedList.status === 'fulfilled') setDropped(droppedList.value);
+        const next: Record<string, WorkshopLocalItemState> = Object.create(null);
+        for (const entry of localList.value) if (entry.canRestore && entry.source === 'library') next[entry.modId] = entry;
+        for (const entry of localList.value) if (entry.canRestore && entry.source !== 'library') next[entry.modId] = entry;
+        // 同一批静默复查只探测一次大清单，此后整份接收，不反复扫文件名。
+        // 切目录、手动刷新、开关结算或条目顺序变化后重新评估。
+        setLocalSnapshot((previous) => {
+          if (!reuse || !sameSnapshot(Object.keys(previous.rows), Object.keys(next))) return { rows: next, skipCompare: false };
+          if (previous.skipCompare || !fewFiles(previous.rows)) return { rows: next, skipCompare: true };
+          return sameSnapshot(previous.rows, next) ? previous : { rows: next, skipCompare: false };
+        });
+      } else if (!keep) setLocalSnapshot({ rows: {}, skipCompare: false });
+      if (droppedList.status === 'fulfilled') setDropped((old) => current(old, droppedList.value));
       else if (!keep) setDropped([]);
-      if (art.status === 'fulfilled') setNativeArt(art.value);
+      if (art.status === 'fulfilled') setNativeArt((old) => current(old, art.value));
       shownFor.current = installationId;
       setLoadedFor(installationId);
       setLoading(false);
@@ -466,7 +521,8 @@ function useModsState(): ModsController {
       const waiting = readers.current;
       readers.current = waiting.filter((reader) => reader.at > revision);
       for (const reader of waiting) if (reader.at <= revision) reader.done();
-    });
+    };
+    void read();
     return () => {
       active = false;
     };
@@ -511,9 +567,21 @@ function useModsState(): ModsController {
 
   // One anonymous, serial detail read per relevant list entry. Local refreshes and React
   // StrictMode must not turn a failed request into a polling loop.
-  const variantIds = useMemo(() => !ready || !workshopFresh ? '' : workshopItems
-    .filter((item) => detectWorkshopModUpdate(localStates[item.id], item, target.channel).needsDetail)
-    .map((item) => item.id).join('\n'), [ready, workshopFresh, workshopItems, localStates, target.channel]);
+  // 预判要补读哪些版本时已检查过更新。按摘要对象复用，不能拿编号相同的旧判断套在详情上。
+  const { variantIds, summaries } = useMemo(() => {
+    const summaries = new Map<WorkshopModItem, ReturnType<typeof detectWorkshopModUpdate>>();
+    const ids: string[] = [];
+    if (ready && workshopFresh) {
+      for (const item of workshopItems) {
+        const local = localStates[item.id];
+        if (!local) continue;
+        const update = detectWorkshopModUpdate(local, item, target.channel);
+        summaries.set(item, update);
+        if (update.needsDetail) ids.push(item.id);
+      }
+    }
+    return { variantIds: ids.join('\n'), summaries };
+  }, [ready, workshopFresh, workshopItems, localStates, target.channel]);
   const compared = useRef(new WeakSet<WorkshopModItem>());
   const knownDetails = useRef(detailed);
   knownDetails.current = detailed;
@@ -678,9 +746,13 @@ function useModsState(): ModsController {
   );
 
   // -- 把三种来源合成一张清单 ----------------------------------------------
+  const ws = useMemo(() => {
+    const byId = new Map<string, WorkshopModItem>();
+    for (const item of workshopItems) byId.set(item.id, item);
+    for (const item of detailed.values()) byId.set(item.id, item);
+    return byId;
+  }, [workshopItems, detailed]);
   const found = useMemo<ModItem[]>(() => {
-    const ws = new Map(workshopItems.map((item) => [item.id, item]));
-    for (const item of detailed.values()) ws.set(item.id, item);
     const states = ready ? localStates : {};
     const linkedDrops = new Set(Object.values(states).map((state) => state.linkedDropId).filter(Boolean));
     const list: ModItem[] = [];
@@ -738,7 +810,7 @@ function useModsState(): ModsController {
         canInstall: false,
         hasUpdate: false,
         needsCore: true,
-        viaPlugin: true,
+        viaPlugin: () => true,
         needsNewerPlugin: Boolean(mod.requiresRuntimeUpdate || (pluginMods && !pluginMods.includes(mod.id))),
         hasInGameSettings: true,
         workshopId: remote ? id : undefined,
@@ -771,13 +843,14 @@ function useModsState(): ModsController {
       canInstall: false,
       hasUpdate: false,
       needsCore: false,
-      viaPlugin: false,
+      viaPlugin: () => false,
       hasInGameSettings: false,
       native: true,
     });
 
     const droppedById = new Map((ready ? dropped : []).map((record) => [record.modId, record]));
 
+    const notInstalled: ReturnType<typeof detectWorkshopModUpdate> = { hasUpdate: false };
     for (const id of new Set([...ws.keys(), ...Object.keys(states)])) {
       if (id.startsWith('xingshu.launcher.') || RETIRED.has(normalizeModuleSlug(id))) continue;
       const remote = ws.get(id);
@@ -787,7 +860,8 @@ function useModsState(): ModsController {
       const fromLibrary = local?.source === 'library';
       // 上次存在本机的清单可能过时：说不准有没有新版本，也不能照它安装。
       const current = workshopFresh || detailed.has(id);
-      const update = detectWorkshopModUpdate(local, current ? remote : undefined, target.channel);
+      const update = !local ? notInstalled
+        : (remote && summaries.get(remote)) ?? detectWorkshopModUpdate(local, current ? remote : undefined, target.channel);
       const targetVersion = update.targetVersionId ? remote?.versions?.find((entry) => entry.id === update.targetVersionId) : undefined;
       const platforms = remote?.platforms ?? [];
       const cannot =
@@ -800,7 +874,9 @@ function useModsState(): ModsController {
               : 'external';
       // 工坊那份读不到时（断网、已下架、仅凭链接访问），看本机装的是哪一类。
       const needsCore = Boolean(remote?.containsCode || remote?.installKind === 'xspkg' || local?.installKind === 'xspkg' || local?.installKind === 'plugin_mod');
-      list.push({
+      // 只在确实要显示插件提示或执行操作时查路径。缓存仅属于这一行的新快照。
+      let viaPlugin: boolean | undefined;
+      const item: ModItem = {
         key: id,
         id,
         name: remote?.name || local?.name || id,
@@ -838,12 +914,9 @@ function useModsState(): ModsController {
         adaptation: update.needsAdaptation ? adaptationText(update.adaptationReason, zh) : undefined,
         needsCore,
         // 本地贴图库的模组在 Steam 上直接改游戏文件，在其他渠道装成由插件读的图片。
-        viaPlugin:
-          needsCore ||
-          Boolean(local?.usesModimg) ||
-          (fromLibrary && !target.channel.startsWith('STEAM_')) ||
-          readByPlugin(Object.keys(local?.installedFileHashes ?? {})) ||
-          readByPlugin(local?.linkedDropId ? droppedById.get(local.linkedDropId)?.targets : undefined),
+        viaPlugin: () => viaPlugin ??= needsCore || Boolean(local?.usesModimg) || (fromLibrary && !target.channel.startsWith('STEAM_'))
+          || Boolean(local?.installedFileHashes && installedFiles(local.installedFileHashes).viaPlugin)
+          || Boolean(local?.linkedDropId && readByPlugin(droppedById.get(local.linkedDropId)?.targets)),
         hasInGameSettings: false,
         workshopId: remote ? id : undefined,
         slug: remote?.slug,
@@ -852,11 +925,13 @@ function useModsState(): ModsController {
         downloads: remote?.downloads,
         sizeBytes: remote?.sizeBytes,
         localState: local,
-      });
+      };
+      list.push(item);
     }
 
     for (const record of ready ? dropped : []) {
       if (!record.canRestore || linkedDrops.has(record.modId)) continue;
+      let viaPlugin: boolean | undefined;
       list.push({
         key: `dropped:${record.modId}`,
         id: record.modId,
@@ -878,13 +953,13 @@ function useModsState(): ModsController {
         hasUpdate: false,
         adaptation: record.needsAdaptation && record.phase !== 'restored' ? adaptationText(record.adaptationReason, zh) : undefined,
         needsCore: record.sourceKind === 'xspkg',
-        viaPlugin: record.sourceKind === 'xspkg' || readByPlugin(record.targets),
+        viaPlugin: () => viaPlugin ??= record.sourceKind === 'xspkg' || readByPlugin(record.targets),
         hasInGameSettings: false,
         droppedRecord: record,
       });
     }
     return list;
-  }, [catalog?.modules, detailed, dropped, ready, localStates, nativeArt, pluginMods, target.channel, workshopError, workshopFresh, workshopItems, zh]);
+  }, [catalog?.modules, detailed, dropped, ready, localStates, nativeArt, pluginMods, target.channel, workshopError, workshopFresh, ws, summaries, zh]);
 
   // 连着点几个时，轮到后面的那一刻清单可能已经重读过：要和最新读到的比，不和点下去那一刻的比。
   const foundNow = useRef(found);
@@ -908,7 +983,7 @@ function useModsState(): ModsController {
   const adaptCount = useMemo(() => mine.filter((item) => item.adaptation).length, [mine]);
   const usesCore = mine.some((item) => item.enabled && item.needsCore);
   const enabledNeedCore = !hasPlugin && usesCore;
-  const blockedCount = launch.waitsForPlugin ? mine.filter((item) => item.enabled && item.viaPlugin).length : 0;
+  const blockedCount = launch.waitsForPlugin ? mine.filter((item) => item.enabled && item.viaPlugin()).length : 0;
   const lateCount = mine.filter((item) => item.enabled && item.needsNewerPlugin).length;
   const newInPlugin = useMemo(
     () => (!launch.componentUpdate ? [] : pluginMods ? mine.filter((item) => item.needsNewerPlugin).map((item) => item.name) : null),
@@ -992,7 +1067,7 @@ function useModsState(): ModsController {
         : zh ? '已停用“原版立绘”，游戏设置已还原。' : 'Original artwork is off.';
     }
     // 没装星枢插件、启动时又不会自动装上的（比如游戏刚更新，插件还没适配），启用了也要等装好插件。
-    const waitsForPlugin = item.viaPlugin && launch.waitsForPlugin;
+    const waitsForPlugin = launch.waitsForPlugin && item.viaPlugin();
     // 下载好还没装过的，装进去才知道里面有没有要插件读的图片；插件又装不上时，先不说什么时候生效。
     const unsure = !waitsForPlugin && launch.waitsForPlugin && item.localState?.phase === 'downloaded';
     await flip(item, next);
@@ -1123,7 +1198,7 @@ function useModsState(): ModsController {
     if (result.phase === 'disabled') return zh ? `已更新“${name}”，仍为停用状态。` : `${name} is updated and stays off.`;
     const did = updating ? (zh ? `已更新“${name}”` : `${name} is updated`) : zh ? `已安装“${name}”` : `${name} is installed`;
     const when =
-      item.viaPlugin && launch.waitsForPlugin
+      launch.waitsForPlugin && item.viaPlugin()
         ? zh ? '安装星枢插件后生效。' : 'It takes effect once the plugin is installed.'
         : zh ? '下次启动游戏时生效。' : 'It takes effect on the next launch.';
     const skipped = Number(/已跳过 (\d+) 个冲突文件/.exec(result.message)?.[1] ?? 0);
@@ -1720,7 +1795,7 @@ function useModsState(): ModsController {
         launch.waitsForPlugin &&
         done.some((change) => {
           const item = change.enabled ? live.current.mine.find((entry) => entry.key === change.key) : undefined;
-          return item?.viaPlugin || item?.localState?.phase === 'downloaded';
+          return item?.viaPlugin() || item?.localState?.phase === 'downloaded';
         });
       const late = done.some((change) => change.enabled && live.current.mine.some((entry) => entry.key === change.key && entry.needsNewerPlugin));
       const when = waitsForPlugin

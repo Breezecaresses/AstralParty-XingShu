@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { getPlatformAccountSnapshot } from '../../shared/platformAccountClient.ts';
+import { getPlatformAccountSnapshot, platformSessionGeneration } from '../../shared/platformAccountClient.ts';
 import { downloadWorkshopModWithVerification, reportWorkshopDownloadComplete } from '../../shared/workshopClient.ts';
 import { onApple, onPhone } from './install.ts';
 import { guard } from './leaving.ts';
@@ -53,9 +53,13 @@ function set(next: Partial<Downloads>) {
 const tokenFor = ({ url }: DownloadFile) => (url.startsWith('/api/') ? getPlatformAccountSnapshot().token : null);
 
 /** 文件已经存好了，再告诉服务器多了一次下载。不等它回话：服务器慢的时候，按钮不用一直停在 100%。 */
-function count(file: DownloadFile, bytesReceived: number) {
+function count(file: DownloadFile, bytesReceived: number, session: number) {
+  // 大文件传完以前可能已经换了账号。保留保存结果，不借用新会话上报，也不回写上次登录的回执。
+  if (platformSessionGeneration() !== session) return;
   reportWorkshopDownloadComplete(file.modId, { versionId: file.versionId, bytesReceived }, tokenFor(file)).then(
-    ({ downloads, versionDownloads }) => file.onCount?.(downloads, versionDownloads),
+    ({ downloads, versionDownloads }) => {
+      if (platformSessionGeneration() === session) file.onCount?.(downloads, versionDownloads);
+    },
     () => {},
   );
 }
@@ -69,6 +73,7 @@ export async function startDownload(file: DownloadFile): Promise<void> {
   guard('download', true);
   let last: Downloads['last'] = { file, ok: true };
   try {
+    const session = platformSessionGeneration();
     const result = await downloadWorkshopModWithVerification({
       modId: file.modId,
       urlOrPath: file.url,
@@ -83,7 +88,7 @@ export async function startDownload(file: DownloadFile): Promise<void> {
       },
     });
     if (!result.completed) last = null;
-    else if (!file.review) count(file, result.bytesReceived);
+    else if (!file.review) count(file, result.bytesReceived, session);
   } catch (error) {
     last = mine.signal.aborted ? null : { file, ok: false, error };
   } finally {
