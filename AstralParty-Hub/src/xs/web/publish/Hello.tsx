@@ -5,7 +5,7 @@ import { Mark } from '../../launcher/Glyph';
 import { PickArea, PickButton } from '../form/parts';
 import { sizeOf } from '../mod/when';
 import { Clauses } from '../Clauses';
-import { useCatalog } from '../mods/catalog';
+import { useCatalogItems } from '../mods/catalog';
 import { ModFace } from '../mods/Face';
 import { paintOf } from '../mods/types';
 import { toWebMod } from '../mods/webMod';
@@ -15,7 +15,7 @@ import { acceptOf, type Sdk, type Way } from './rules';
 /** 最近更新的三个社区模组，一个比一个大，后面空着的那一格留给下一个。 */
 function Trail() {
   const zh = useZh();
-  const { items } = useCatalog();
+  const items = useCatalogItems();
   const mods = useMemo(() => {
     const at = ({ updatedAt, submittedAt }: (typeof items)[number]) => Date.parse(updatedAt ?? submittedAt ?? '') || 0;
     return items.filter((item) => !item.isOfficialSeed).sort((a, b) => at(b) - at(a)).slice(0, 3).reverse().map((item) => toWebMod(item, zh));

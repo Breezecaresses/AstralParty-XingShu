@@ -13,7 +13,7 @@ import { ModArt, warmCovers, warmLetters } from '../mods/Face';
 import { Flip, grouped, ModTold, useMiddle, usePointed, type LookAt, type StateOf } from '../mods/Rows';
 import { dropFolder, everySaved, forget, newFolder } from '../mods/saved';
 import { paintOf } from '../mods/types';
-import { tellApart, toWebMod, type WebMod } from '../mods/webMod';
+import { ringLabels, toWebMod, type WebMod } from '../mods/webMod';
 import { Once } from '../Once';
 import { SHAPES } from '../shapes';
 import { useZh } from '../shell';
@@ -43,13 +43,14 @@ function Waiting() {
 export function Saved() {
   const zh = useZh();
   const { items, status, busy } = useCatalog();
-  const mods = useMemo(() => tellApart(items.map((item) => toWebMod(item, zh))), [items, zh]);
+  const mods = useMemo(() => ringLabels(items, zh), [items, zh]);
   /** 没有读到过。再读的时候说明和按钮都留着，只换按钮上的字。 */
   const [failed, setFailed] = useState(false);
   if (!failed && status === 'failed') setFailed(true);
   const hand = useHandOver();
   const retry = useOnce(() => void reloadCatalog().then(() => hand(mainSpot)));
-  if (mods.length) return <Told mods={mods} />;
+  // 公开清单为空时也可能收藏了凭链接访问的模组。
+  if (mods.length || status === 'ready') return <Told mods={mods} />;
   return (
     <div className="xsl-main">
       {failed ? (
@@ -78,39 +79,60 @@ function Told({ mods }: { mods: readonly WebMod[] }) {
   const { items, gone, failed, waiting } = useElsewhere(useMemo(() => every.filter((id) => !open.has(id)), [every, open]));
   /** 收藏过、不在公开清单里的。 */
   const hidden = useMemo(() => items.map((item) => toWebMod(item, zh)), [items, zh]);
+  const privateRows = useMemo(() => new Set(hidden), [hidden]);
   const known = useMemo(() => byId([...hidden, ...mods]), [hidden, mods]);
   // 地址里写的收藏夹已经没有了，就当是“全部”。
   const folder = collections.find(({ id }) => id === params.get('folder'));
   const now = folder ? folder.modIds : every;
+  const allIds = useMemo(() => new Set(every), [every]);
+  const currentIds = useMemo(() => folder ? new Set(folder.modIds) : allIds, [allIds, folder]);
   // 刚取消收藏、刚移出去的那一行先留着，还能点回来；换一个收藏夹、离开这一页以后就没有了。
   const where = folder?.id ?? '';
   const [listed, setListed] = useState({ where, ids: now });
+  const added = useMemo(() => {
+    if (listed.ids === now) return false;
+    const previous = new Set(listed.ids);
+    return now.some((id) => !previous.has(id));
+  }, [listed.ids, now]);
   if (listed.where !== where) setListed({ where, ids: now });
-  else if (now.some((id) => !listed.ids.includes(id))) setListed({ where, ids: [...new Set([...listed.ids, ...now])] });
+  else if (added) setListed({ where, ids: [...new Set([...listed.ids, ...now])] });
 
   const shown = useMemo(() => [...new Set(listed.ids.flatMap((id) => known.get(id) ?? []))], [known, listed.ids]);
   const split = useCallback<Split>((some, many) => {
-    const rest = some.filter((mod) => !hidden.includes(mod));
-    const off = some.filter((mod) => hidden.includes(mod));
+    const rest = some.filter((mod) => !privateRows.has(mod));
+    const off = some.filter((mod) => privateRows.has(mod));
     return [
       ...(many ? grouped(rest, zh) : rest.length ? [{ name: '', mods: rest }] : []),
       ...(off.length ? [{ name: zh ? '不在公开清单里的' : 'Not in the public list', mods: off }] : []),
     ];
-  }, [hidden, zh]);
+  }, [privateRows, zh]);
   const list = useBrowse(shown, { split, typed: false });
   const state = useCallback<StateOf>((mod) => {
-    if (!mod.ids.some((id) => now.includes(id))) return { text: where ? (zh ? '已移出' : 'Removed') : zh ? '已取消收藏' : 'No longer saved', mild: true };
-    return hidden.includes(mod) ? markOf(mod.item, zh, Boolean(user && isOwn(mod.item, user))) : null;
-  }, [hidden, now, user, where, zh]);
+    if (!mod.ids.some((id) => currentIds.has(id))) return { text: where ? (zh ? '已移出' : 'Removed') : zh ? '已取消收藏' : 'No longer saved', mild: true };
+    return privateRows.has(mod) ? markOf(mod.item, zh, Boolean(user && isOwn(mod.item, user))) : null;
+  }, [currentIds, privateRows, user, where, zh]);
   /** 知道是什么的有几个。同一个模组存过编号又存过短名的，算一个。 */
-  const countOf = (ids: readonly string[]) => new Set(ids.flatMap((id) => known.get(id) ?? [])).size;
+  const countOf = useMemo(() => {
+    const counts = new Map<readonly string[], number>();
+    for (const ids of [every, ...collections.map((one) => one.modIds)]) {
+      const seen = new Set<WebMod>();
+      for (const id of ids) {
+        const mod = known.get(id);
+        if (mod) seen.add(mod);
+      }
+      counts.set(ids, seen.size);
+    }
+    return (ids: readonly string[]) => counts.get(ids) ?? 0;
+  }, [collections, every, known]);
   const total = countOf(every);
   /** 只放在这个收藏夹里的有几个：没读到的也算，已经找不到的不算。 */
-  const onlyIn = (one: PlatformCollection) => {
-    const elsewhere = new Set(everySaved({ follows, bookmarks, collections: collections.filter((other) => other !== one) }));
-    const alone = one.modIds.filter((id) => !gone.includes(id) && !(known.get(id)?.ids ?? [id]).some((name) => elsewhere.has(name)));
+  const only = useMemo(() => {
+    if (!folder) return 0;
+    const missing = new Set(gone);
+    const elsewhere = new Set(everySaved({ follows, bookmarks, collections: collections.filter((other) => other !== folder) }));
+    const alone = folder.modIds.filter((id) => !missing.has(id) && !(known.get(id)?.ids ?? [id]).some((name) => elsewhere.has(name)));
     return new Set(alone.map((id) => known.get(id)?.id ?? id)).size;
-  };
+  }, [bookmarks, collections, folder, follows, gone, known]);
 
   // 指过去时图和大字都已经在了，不会先空一下。
   useEffect(() => {
@@ -143,7 +165,12 @@ function Told({ mods }: { mods: readonly WebMod[] }) {
     return next;
   }, { replace: true, preventScrollReset: true });
 
-  const on = list.shown.find((mod) => mod.id === at) ?? list.groups[0]?.mods[0];
+  const visible = useMemo(() => {
+    const rows = new Map<string, WebMod>();
+    for (const mod of list.shown) if (!rows.has(mod.id)) rows.set(mod.id, mod);
+    return rows;
+  }, [list.shown]);
+  const on = visible.get(at) ?? list.groups[0]?.mods[0];
   /** 收藏、取消收藏没有成功。右边随时会换成别的模组，所以写清楚是哪一个。 */
   const [trouble, setTrouble] = useState('');
   const nothing = !total && !shown.length && !collections.length;
@@ -179,7 +206,7 @@ function Told({ mods }: { mods: readonly WebMod[] }) {
             search={zh ? '在收藏的模组里搜索' : 'Search your saved mods'}
             bar={<Folders folders={collections} on={where} total={total} countOf={countOf} onPick={pick} />}
           >
-            {folder && <Folder key={folder.id} folder={folder} only={onlyIn(folder)} bare={!shown.length && !(waiting && folder.modIds.length > 0)} />}
+            {folder && <Folder key={folder.id} folder={folder} only={only} bare={!shown.length && !(waiting && folder.modIds.length > 0)} />}
           </Browse>
         )}
       </div>
@@ -191,7 +218,7 @@ function Told({ mods }: { mods: readonly WebMod[] }) {
               <ModTold mod={on} by={on.author} look={look}>
                 <SaveButton
                   key={on.id}
-                  modId={on.ids.find((id) => every.includes(id)) ?? on.id}
+                  modId={on.ids.find((id) => allIds.has(id)) ?? on.id}
                   onTrouble={(why) => setTrouble(why && `${on.title}${zh ? '：' : ': '}${why}`)}
                 />
               </ModTold>

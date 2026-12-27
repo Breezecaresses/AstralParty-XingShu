@@ -1,7 +1,8 @@
 import type { ComponentType } from 'react';
-import { createBrowserRouter, redirect, type RouteObject } from 'react-router-dom';
+import { createBrowserRouter, redirect, type LoaderFunctionArgs, type RouteObject } from 'react-router-dom';
 import { routerBasename } from '../shared/runtime';
 import { NotFound, PageFailure, PageLoading } from '../xs/web/states';
+import { ensureCatalog } from '../xs/web/mods/catalogStore';
 import { WebShell } from '../xs/web/WebShell';
 import { Reopen } from './missed';
 import { movedTo, OLD_ADDRESSES } from './oldAddresses';
@@ -37,6 +38,19 @@ const moved = ([from, to]: readonly [string, string]): RouteObject => ({
   loader: ({ request, params }) => redirect(movedTo(to, request.url, params) + (new URL(request.url).pathname === window.location.pathname ? window.location.hash : '')),
 });
 
+// 只在确实进入页面时取数据。悬停链接只运行 lazy，页内改筛选由原组件防抖。
+function homeLoader() {
+  ensureCatalog();
+  return null;
+}
+
+function statsLoader({ request }: LoaderFunctionArgs) {
+  void import('../xs/web/stats/prefetch').then(({ preloadStats }) => {
+    if (!request.signal.aborted) preloadStats(new URL(request.url).searchParams, request.signal);
+  }).catch(() => { /* 预读失败由页面按正常路径加载。 */ });
+  return null;
+}
+
 const routes: RouteObject[] = [
   {
     element: <WebShell />,
@@ -46,14 +60,14 @@ const routes: RouteObject[] = [
         errorElement: <PageFailure />,
         hydrateFallbackElement: <PageLoading />,
         children: [
-          { path: 'dashboard', lazy: page(() => import('../xs/web/home/HomePage'), 'HomePage') },
-          { path: 'extensions/mods', lazy: page(() => import('../xs/web/home/HomePage'), 'HomePage') },
+          { path: 'dashboard', lazy: page(() => import('../xs/web/home/HomePage'), 'HomePage'), loader: homeLoader, shouldRevalidate: () => false },
+          { path: 'extensions/mods', lazy: page(() => import('../xs/web/home/HomePage'), 'HomePage'), loader: homeLoader, shouldRevalidate: () => false },
           { path: 'mod/:modId', lazy: page(() => import('../xs/web/mod/ModPage'), 'ModPage') },
           { path: 'author/:authorKey', lazy: page(() => import('../xs/web/author/AuthorPage'), 'AuthorPage') },
           { path: 'account', lazy: page(() => import('../xs/web/account/AccountPage'), 'AccountPage') },
           { path: 'platform-account', lazy: page(() => import('../xs/web/account/AccountPage'), 'AccountPage') },
           { path: 'player/card', lazy: page(() => import('../xs/web/account/record/CardPage'), 'CardPage') },
-          { path: 'stats', lazy: page(() => import('../xs/web/stats/StatsPage'), 'StatsPage') },
+          { path: 'stats', lazy: page(() => import('../xs/web/stats/StatsPage'), 'StatsPage'), loader: statsLoader, shouldRevalidate: () => false },
           { path: 'stats/me', lazy: page(() => import('../xs/web/stats/me/MePage'), 'MePage') },
           { path: 'wishes', lazy: page(() => import('../xs/web/wishes/WishesPage'), 'WishesPage') },
           { path: 'feedback', lazy: page(() => import('../xs/web/wishes/WishesPage'), 'WishesPage') },

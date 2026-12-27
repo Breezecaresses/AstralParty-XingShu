@@ -1,5 +1,6 @@
 import { getLauncherModuleMeta } from '../../../pages/launcher/launcherModMeta';
 import { workshopAssetUrl, type WorkshopModItem } from '../../../shared/workshopClient';
+import { webApiBaseUrl } from '../../../shared/runtime';
 import { modGroups, nameParts, shortBrief } from '../../launcher/modCopy';
 import { cardName, firstSentence, headAndSub, plainText, tidyName } from './names';
 import type { Searchable } from './search';
@@ -66,6 +67,22 @@ export function tellApart(mods: readonly WebMod[]): readonly WebMod[] {
   const times = new Map<string, number>();
   for (const { title } of mods) times.set(title, (times.get(title) ?? 0) + 1);
   return mods.map((mod) => (mod.official || times.get(mod.title) === 1 ? mod : { ...mod, title: mod.item.name, head: mod.item.name, sub: '' }));
+}
+
+// 只用于公开清单中按内容复用的条目。页面离开或条目替换后，旧条目可被回收。
+const labels = new WeakMap<WorkshopModItem, { zh: boolean; base: string; mod: WebMod }>();
+
+export function ringLabels(items: readonly WorkshopModItem[], zh: boolean): readonly WebMod[] {
+  const base = webApiBaseUrl();
+  const mods = items.map((item) => {
+    const last = labels.get(item);
+    if (last && last.zh === zh && last.base === base) return last.mod;
+    const mod = toWebMod(item, zh);
+    labels.set(item, { zh, base, mod });
+    return mod;
+  });
+  // 同名消歧依赖当前完整清单，缓存中只放原来的短名字。
+  return tellApart(mods);
 }
 
 export function toWebMod(item: WorkshopModItem, zh: boolean): WebMod {

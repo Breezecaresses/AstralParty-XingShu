@@ -48,37 +48,4 @@ export function ModArt({ mod, onFail }: { mod: WebMod; onFail?: () => void }) {
   );
 }
 
-/** 开了“省流量”的，不提前取东西。 */
-const thrifty = () => Boolean((navigator as { connection?: { saveData?: boolean } }).connection?.saveData);
-
-/** 大标题的字体切成了一百来份，用到哪个字才取哪份。临时去取，头一遍沿着格子指过去会一顿一顿的：先把这些名字用得着的几份取好。 */
-export function warmLetters(mods: readonly WebMod[]): void {
-  if (thrifty() || !mods.length) return;
-  const words = mods.map((mod) => mod.head + mod.sub + mod.say).join('');
-  void document.fonts?.load('900 16px "Noto Serif SC Variable"', words).catch(() => {});
-}
-
-const fetched = new Map<string, HTMLImageElement>();
-
-/** 趁空闲把封面提前取好，一次两张；取过的留着，指到时立刻就有。 */
-export function warmCovers(mods: readonly WebMod[]): () => void {
-  if (thrifty()) return () => {};
-  const wait = mods.map((mod) => mod.cover).filter((cover) => cover && !fetched.has(cover));
-  let stopped = false;
-  const next = () => {
-    const src = stopped ? undefined : wait.shift();
-    if (!src) return;
-    const image = new Image();
-    image.onload = () => {
-      fetched.set(src, image);
-      next();
-    };
-    image.onerror = next;
-    image.src = src;
-  };
-  next();
-  next();
-  return () => {
-    stopped = true;
-  };
-}
+export { warmCovers, warmLetters } from './warm';

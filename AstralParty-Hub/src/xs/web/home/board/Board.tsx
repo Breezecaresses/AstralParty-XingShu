@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react';
 import { preloadPage } from '../../../../app/preload';
-import { warmCovers, warmLetters } from '../../mods/Face';
+import { warmBoard } from '../../mods/warm';
 import { EVERYTHING } from '../../mods/filters';
 import { typeOf } from '../../mods/types';
 import type { WebMod } from '../../mods/webMod';
@@ -10,7 +10,8 @@ import { CORNERS } from './corners';
 import { Desk, deskStore, freshHand, spareSlots, type DeskStore } from './desk';
 import { cornersOf, onPath } from './path';
 import { planBoard, planStage, type BoardPlan } from './plan';
-import { Stage, type Asked, type Status } from './Stage';
+import { Stage, type Asked } from './Stage';
+import { emptyTitle, type Status } from './status';
 import { CornerSquare, Piece, Tile } from './Tile';
 import { useDesk } from './useDesk';
 import { useRoom } from './useRoom';
@@ -121,6 +122,7 @@ export const Board = memo(function Board({ mods, status, reload, asked, input }:
     if (stage.current === status) return;
     stage.current = status;
     if (status === 'loading') setTold(zh ? '正在读取模组清单' : 'Loading the mods');
+    else if (status === 'empty') setTold(emptyTitle(zh));
     else if (status === 'failed') setTold(zh ? '模组清单没有读到' : 'The list of mods did not load');
     else setTold(zh ? `已读到 ${mods.length} 个模组` : `${mods.length} mods loaded`);
   }, [status, mods.length, zh]);
@@ -138,20 +140,15 @@ export const Board = memo(function Board({ mods, status, reload, asked, input }:
     else setTold(zh ? `只看${type ? type.zh : '符合条件的'}，一共 ${n} 个` : `Showing ${n}${type ? ` in ${type.en}` : ''}`);
   }, [asking, filters.category, hits, mods, q, status, zh]);
 
-  // 每指一格，大标题的字和封面都要换，再点一下就去介绍页：等页面先显示好，再趁空闲提前取来，指到、点到时立刻就有。
+  // 等棋盘摆好，再照当时露在外面的格子分批取大字和封面。筛选后旧的队列就不用了。
   useEffect(() => {
     if (!mods.length) return;
-    let stop = () => {};
-    const timer = window.setTimeout(() => {
-      preloadPage(mods[0].to);
-      warmLetters(mods);
-      stop = warmCovers(mods);
-    }, 1200);
-    return () => {
-      window.clearTimeout(timer);
-      stop();
-    };
-  }, [mods]);
+    return warmBoard(() => {
+      if (latest.current.mods !== mods || latest.current.hits !== hits) return [];
+      const circle = desk.current?.ring;
+      return circle ? circle.list.filter((_, i) => circle.seen(i)).map((k) => mods[k]) : [];
+    }, () => preloadPage(mods[0].to));
+  }, [mods, hits]);
 
   // 整页都认的两个键：/ 去搜索，Esc 什么都不选。搜索框里的键在 Stage.tsx。
   useEffect(() => {

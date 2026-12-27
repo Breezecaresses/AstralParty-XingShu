@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
-import { useCatalog } from '../mods/catalog';
+import { useCatalogItems } from '../mods/catalog';
 import { around } from '../mods/types';
-import { tellApart, toWebMod, type WebMod } from '../mods/webMod';
+import { ringLabels, type WebMod } from '../mods/webMod';
 import { useZh } from '../shell';
 import { kept } from './kept';
 
@@ -11,8 +11,8 @@ import { kept } from './kept';
  */
 export function useRing(): readonly WebMod[] {
   const zh = useZh();
-  const { items } = useCatalog();
-  const mods = useMemo(() => around(tellApart(items.map((item) => toWebMod(item, zh))), kept.order), [items, zh]);
+  const items = useCatalogItems();
+  const mods = useMemo(() => around(ringLabels(items, zh), kept.order), [items, zh]);
   useEffect(() => {
     kept.order = mods.map((mod) => mod.id);
   }, [mods]);

@@ -13,10 +13,13 @@ export type Answer<T> = { data: T; problem: ''; status?: number } | { data: null
 export const TOO_OFTEN = '请求过于频繁，请稍后重试。';
 
 /** 从星枢的服务器读一份数据。没有读到不抛错，说清是没有，还是没读成。 */
-export async function read<T>(path: string, { token = '', wait = WAIT }: { token?: string; wait?: number } = {}): Promise<Answer<T>> {
+export async function read<T>(path: string, { token = '', wait = WAIT, signal }: { token?: string; wait?: number; signal?: AbortSignal } = {}): Promise<Answer<T>> {
+  if (signal?.aborted) return { data: null, problem: 'failed' };
   const stop = new AbortController();
+  const cancel = () => stop.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
   // 到时间就断开。挂着不管的话，对同一个地址再读一次，浏览器会让新的排在它后面等。
-  const timer = setTimeout(() => stop.abort(), wait);
+  const timer = setTimeout(cancel, wait);
   try {
     const answer = await fetch(`${webApiBaseUrl()}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: stop.signal });
     const { ok, status } = answer;
@@ -26,5 +29,6 @@ export async function read<T>(path: string, { token = '', wait = WAIT }: { token
     return { data: null, problem: 'failed' };
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
 }
