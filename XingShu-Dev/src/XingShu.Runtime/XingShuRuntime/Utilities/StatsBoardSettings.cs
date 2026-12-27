@@ -10,7 +10,7 @@ internal static class StatsBoardSettings
     internal const float LeastSize = .7f, MostSize = 2.0f, LeastAlpha = .3f;
     internal const float LeastX = -600f, MostX = 400f, LeastY = -200f, MostY = 600f;
     internal static float DefaultSize => XingShuMobileUIHelper.IsMobile ? 1.2f : 1f;
-    private const float Far = 4000f;
+    internal const float Far = 4000f;
 
     private struct Place
     {

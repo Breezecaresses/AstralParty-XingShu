@@ -412,6 +412,19 @@ internal sealed class SpawnBarView : IHitTest
         }
     }
 
+    // Where it is now, the way a place is given. Null while it is not on the screen.
+    internal Vector2? Share
+    {
+        get
+        {
+            GRoot root = GRoot.inst;
+            if (root == null || !PanelParts.Alive(_root)) return null;
+            FloatingHintLayoutMath.ComputeNormalizedFromXY(root.width, root.height, _layout.Foot, _layout.Height, 1f, _root.x, _root.y,
+                FloatingHintLayoutMath.DefaultScreenMargin, out float x, out float y);
+            return new Vector2(x, y);
+        }
+    }
+
     // place: where somebody has put it, from 0 to 1 of the room there is, or null. button: the one
     // of the map, left: where the buttons at the left end.
     internal void Show(List<SpawnWave> waves, SpawnBarState state, Vector2? place, PanelBox button, float left, float scale, bool locked)

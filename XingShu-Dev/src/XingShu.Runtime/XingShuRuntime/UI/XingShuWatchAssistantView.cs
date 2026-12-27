@@ -287,7 +287,7 @@ namespace XingShuRuntime.UI
             }
 
             bool darkSurface = XingShuGlassSkin.IsDarkSurfaceActive;
-            int uiStyle = XingShuUICenter.CenterStyle;
+            int uiStyle = XingShuUICenter.SkinStyle;
             for (int i = 0; i < maxRows; i++)
             {
                 FriendWatchEntrySnapshot entry = entries[i];

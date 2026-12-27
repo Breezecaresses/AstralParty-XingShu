@@ -11,6 +11,21 @@ namespace XingShuRuntime.MatchPort
     /// </summary>
     internal static class MatchEconomyPreferences
     {
+        // They are asked for in every frame.
+        private static bool? _shopTrackerEnabled, _chipTrackerEnabled;
+
+        internal static bool ShopTrackerEnabled
+        {
+            get => _shopTrackerEnabled ??= XingShuConfigService.GetBool(XingShuConfigKeys.ShopTrackerEnabled, XingShuConfigKeys.ShopTrackerEnabledDefault);
+            set { _shopTrackerEnabled = value; XingShuConfigService.SetBool(XingShuConfigKeys.ShopTrackerEnabled, value); XingShuConfigService.Save(); }
+        }
+
+        internal static bool ChipTrackerEnabled
+        {
+            get => _chipTrackerEnabled ??= XingShuConfigService.GetBool(XingShuConfigKeys.ChipTrackerEnabled, XingShuConfigKeys.ChipTrackerEnabledDefault);
+            set { _chipTrackerEnabled = value; XingShuConfigService.SetBool(XingShuConfigKeys.ChipTrackerEnabled, value); XingShuConfigService.Save(); }
+        }
+
         internal static bool ChipColorByQuality
         {
             get => XingShuConfigService.GetBool(XingShuConfigKeys.ChipColorByQuality, XingShuConfigKeys.ChipColorByQualityDefault);

@@ -1,0 +1,128 @@
+import re
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2] / "src/XingShu.Runtime/XingShuRuntime"
+CENTER = ROOT / "UI/Center"
+CATALOG = (CENTER / "CenterCatalog.cs").read_text(encoding="utf-8-sig")
+BINDINGS = "\n".join(path.read_text(encoding="utf-8-sig") for path in sorted(CENTER.glob("CenterBindings*.cs")))
+BOARD = (ROOT / "UI/XingShuUICenter.Board.cs").read_text(encoding="utf-8-sig")
+CENTRE = (ROOT / "UI/XingShuUICenter.cs").read_text(encoding="utf-8-sig")
+# What may stand behind a line of the catalogue, by the short name it is written with.
+KINDS = {"S": {"Switch"}, "G": {"Choice", "Bind"}, "P": {"Many"}, "R": {"Slide", "Percent"}, "B": {"Press"}, "T": {"Text"}, "N": {"Note"}, "C": {"Choice"}}
+
+
+def features():
+    """Each feature of the catalogue: its number of the old page, its lines as (kind, name, text), its places and keys."""
+    found = {}
+    body = CATALOG.split("internal static readonly CenterFeature[] Features", 1)[1]
+    for block in body.split("new CenterFeature\n")[1:]:
+        name = re.search(r'\bId = "([^"]+)"', block)[1]
+        block = block.split("\n        },", 1)[0]
+        lines = re.findall(r'\b([SGPRBTNC])\("([^"]+)"', block)
+        lines += [("C", item) for item in re.findall(r'Kind = CenterKind\.Swatch, Id = "([^"]+)"', block)]
+        places = re.search(r"Places = new\[\] \{([^}]*)\}", block)
+        found[name] = {
+            "tab": int(re.search(r"\bTab = (-?\d+)", block)[1]),
+            "lines": lines,
+            "places": re.findall(r'"([^"]+)"', places[1]) if places else [],
+            "sum": re.findall(r'"([^"]+)"', (re.search(r"SumOf = new\[\] \{([^}]*)\}", block) or [None, ""])[1]),
+            "go": "Go = true" in block,
+            "whens": re.findall(r'When\("([^"]+)", (\d+)', block),
+        }
+    return found
+
+
+def bound():
+    """Every line that something is bound to, with the way it is bound."""
+    found = {}
+    # These lines are the same for two features.
+    shared = re.search(r"static void BindRecordsWindow\(CenterStore s, string feature\)(.*?)\n\}", BINDINGS, re.S)[1]
+    text = BINDINGS + "".join(shared.replace('feature + "/', '"' + name + "/") for name in ("shop-tracker", "chip-tracker"))
+    for kind, line in re.findall(r'\bs\.(\w+)\(\s*"([^"]+/[^"]+)"', text):
+        found.setdefault(line, set()).add(kind)
+    # The credit guard keeps its settings in an object of its own.
+    for kind, line in re.findall(r'\bRoomCredit(Switch|Choice)\(s, "([^"]+)"', text):
+        found.setdefault(line, set()).add(kind)
+    # These two cost something.
+    for line in re.findall(r'\bLazySwitch\(s, "([^"]+)"', text):
+        found.setdefault(line, set()).add("Switch")
+    return found
+
+
+class CenterContracts(unittest.TestCase):
+    def test_every_line_of_the_catalogue_does_something(self):
+        binds, missing = bound(), []
+        for name, feature in features().items():
+            for kind, line in feature["lines"]:
+                ways = binds.get(name + "/" + line, set())
+                if not ways & KINDS[kind] and not (kind == "N" and re.search(r'N\("%s", "' % re.escape(line), CATALOG)):
+                    missing.append(f"{name}/{line} ({kind}) is bound as {sorted(ways) or 'nothing'}")
+            for place in feature["places"]:
+                if "Place" not in binds.get(name + "/" + place, set()):
+                    missing.append(f"{name}: no place {place}")
+            for line in feature["sum"]:
+                if "Switch" not in binds.get(name + "/" + line, set()):
+                    missing.append(f"{name}: the switch counts {line}, which is none")
+            if not feature["go"] and not feature["sum"] and "Switch" not in binds.get(name + "/on", set()):
+                missing.append(f"{name}: no switch")
+        self.assertEqual([], missing)
+
+    def test_nothing_is_bound_that_nobody_sees(self):
+        there = set()
+        for name, feature in features().items():
+            there.update(name + "/" + line for _, line in feature["lines"])
+            there.update(name + "/" + place for place in feature["places"])
+            there.update(name + "/" + line for line in feature["sum"])
+            there.add(name + "/on")
+        self.assertEqual([], sorted(line for line in bound() if line not in there and not line.startswith("look/")))
+
+    def test_every_old_page_leads_to_a_feature(self):
+        tabs = [feature["tab"] for feature in features().values()]
+        # 8 and 9 are pages of the window itself. 27 has been empty for a long time.
+        numbers = {int(number) for number in re.findall(r"case (\d+): return ", CENTRE.split("static bool TabAvailable(int index)", 1)[1].split("default:", 1)[0])}
+        self.assertEqual([], sorted(numbers - {8, 9, 27} - set(tabs)))
+
+    def test_every_full_page_can_be_made(self):
+        made = set(re.findall(r"case (\d+):", BOARD.split("private bool BuildBoardPage(int tab)", 1)[1].split("default:", 1)[0]))
+        self.assertEqual([], sorted(set(re.findall(r"OpenFullPage\((\d+)\)", BINDINGS)) - made))
+
+    def test_a_condition_names_a_choice_of_the_same_feature(self):
+        for name, feature in features().items():
+            choices = {line for kind, line in feature["lines"] if kind == "G"}
+            for choice, _ in feature["whens"]:
+                self.assertIn(choice, choices, name)
+
+    def test_what_can_be_shown_without_the_game_does_not_know_unity(self):
+        for name in ("CenterCatalog", "CenterBinding", "CenterNode", "CenterGlyphs", "CenterWorld", "CenterWindow", "CenterRows", "CenterLooks",
+                     "CenterPlacing", "CenterSketch", "CenterPictures", "CenterRaster", "CenterLines"):
+            self.assertNotIn("UnityEngine", (CENTER / (name + ".cs")).read_text(encoding="utf-8-sig"), name)
+
+    def test_nothing_is_claimed_or_bought_while_it_is_only_set(self):
+        helper = (ROOT / "Utilities/LazyHelperRuntime.cs").read_text(encoding="utf-8-sig")
+        body = helper.split("static void SetSubToggle(", 1)[1].split("\n    }\n", 1)[0]
+        self.assertIn("if (enabled && run && self._masterEnabled)", body)
+        self.assertEqual(1, body.count("_manualRunRequested"))
+        self.assertIn("self._manualRunRequested = false;", helper.split("static void SetMasterEnabled(", 1)[1].split("\n    }\n", 1)[0])
+        # Putting back the defaults only sets as well.
+        self.assertEqual(2, BINDINGS.count("SetSubToggle(part, v > .5f, run: false)"))
+
+    def test_an_older_version_finds_its_skin_again(self):
+        change = CENTRE.split("internal static void SetCenterStyle(int style)", 1)[1].split("\n        }\n", 1)[0]
+        self.assertIn("SetInt(mobile ? XingShuConfigKeys.UiCenterStyle : XingShuConfigKeys.UiCenterDesktopStyle, next)", change)
+
+    def test_a_window_that_closed_itself_goes_away(self):
+        tick = BOARD.split("private void TickBoard()", 1)[1].split("\n        }\n", 1)[0]
+        self.assertLess(tick.index("AssistBallGUI.Instance?.SetMenuOpen(false);"), tick.index("if (!BoardSeen)"))
+        self.assertLess(tick.index("if (_canvas.enabled) ShowBoard();"), tick.index("return;"))
+
+    def test_the_window_keeps_clicks_from_the_play(self):
+        self.assertIn("XingShuOverlayInput.Register(this, () => _board != null ? _boardCovers.width > 0f : _isOpen,", CENTRE)
+        self.assertIn("XingShuOverlayInput.Register(this, () => _board != null && _boardNews.width > 0f, () => _boardNews);", CENTRE)
+        area = BOARD.split("private static Rect BoardArea(CenterNode tree)", 1)[1].split("\n        }\n", 1)[0]
+        self.assertIn('if (child.Key == "shade") return new Rect(0f, 0f, Screen.width, Screen.height);', area)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -399,7 +399,8 @@ namespace XingShuRuntime.Social
             if (_instance == null) return;
             if (!WatchAssistantPolicy.TryParseTargetInput(rawInput, out long roomId, out string watchCode))
             {
-                ShowToast("请输入有效的房间号或观战码");
+                _instance._statusMessage = "请输入有效的房间号或观战码";
+                ShowToast(_instance._statusMessage);
                 return;
             }
             if (roomId > 0L)

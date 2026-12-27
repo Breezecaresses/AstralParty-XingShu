@@ -59,7 +59,7 @@ internal sealed class StatsBoardView : StatsTouch
             StatsBoardSource.Choose(mask, _all, _ranked);
             _laidOut = false;
         }
-        bool settings = XingShuUICenter.IsOpen;
+        bool settings = XingShuUICenter.Covers;
         // A window of the game counts as well while our own settings lie over both.
         bool blocked = settings ? _wasBlocked : PlayerPanelRows.Covered;
         See(settings, blocked);
@@ -106,7 +106,8 @@ internal sealed class StatsBoardView : StatsTouch
         _wasMyTurn = myTurn;
         _wasBlocked = blocked;
         _held = !settings && !blocked && Core.XingShuHotkeys.IsHeld(Core.XingShuShortcut.StatsBoardHold);
-        if (_open && !settings && PressedElsewhere) _open = false;
+        // Beside it somebody changes how it looks.
+        if (_open && !settings && PressedElsewhere && !XingShuUICenter.UnderPointer) _open = false;
         if (!Open) _chosen = -1;
     }
 

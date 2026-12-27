@@ -351,7 +351,9 @@ class PlayerHeadContracts(unittest.TestCase):
                                   r"rect\.width \+ margin \* 2f, rect\.height \+ margin \* 2f\)\);")
         for name in ("Utilities/MatchEconomyPanel.cs", "Utilities/HandCardDock.cs"):
             self.assertIn("XingShuOverlayInput.Register(this, ", read(name))
-        self.assertIn("() => _isOpen, () => new Rect(0f, 0f, Screen.width, Screen.height)", read("UI/XingShuUICenter.cs"))
+        # The panel at the side takes a part of it, and tells which.
+        self.assertRegex(read("UI/XingShuUICenter.cs"), r"\(\) => _board != null \? _boardCovers\.width > 0f : _isOpen,\s+"
+                                                        r"\(\) => _board != null \? _boardCovers : new Rect\(0f, 0f, Screen\.width, Screen\.height\)\)")
         # This one has no canvas of its own. It is found by the name that it gives itself, right
         # below the display of the game.
         hint = read("Utilities/MegathSkillDamageHint.cs")

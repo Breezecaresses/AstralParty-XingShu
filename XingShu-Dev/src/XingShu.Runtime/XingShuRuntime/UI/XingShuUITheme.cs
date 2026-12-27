@@ -160,6 +160,9 @@ namespace XingShuRuntime.UI
             }
         }
 
+        // Also for longer texts, where the font of the game is too heavy.
+        internal static Font GetPlainFont() => GetFallbackFont();
+
         private static Font GetFallbackFont()
         {
             if (_fallbackFont != null) return _fallbackFont;

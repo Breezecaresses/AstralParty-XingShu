@@ -271,23 +271,35 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         }
     }
 
-    internal static void ResetLayout()
+    /// <summary>Remembers where both plates are, which need not mirror each other. What it returns puts them back there.</summary>
+    internal static System.Action KeepLayout()
     {
-        XingShuConfigService.SetFloat(XingShuConfigKeys.BattleCardPointAtkX, XingShuConfigKeys.BattleCardPointAtkXDefault);
-        XingShuConfigService.SetFloat(XingShuConfigKeys.BattleCardPointAtkY, XingShuConfigKeys.BattleCardPointAtkYDefault);
-        XingShuConfigService.SetFloat(XingShuConfigKeys.BattleCardPointDefX, XingShuConfigKeys.BattleCardPointDefXDefault);
-        XingShuConfigService.SetFloat(XingShuConfigKeys.BattleCardPointDefY, XingShuConfigKeys.BattleCardPointDefYDefault);
-        XingShuConfigService.SetFloat(XingShuConfigKeys.BattleCardPointScale, XingShuConfigKeys.BattleCardPointScaleDefault);
-        XingShuConfigService.SetBool(XingShuConfigKeys.BattleCardPointLocked, XingShuConfigKeys.BattleCardPointLockedDefault);
+        float atkX = AtkX, atkY = AtkY, defX = DefX, defY = DefY, scale = Scale;
+        bool locked = Locked;
+        return () => PutLayout(atkX, atkY, defX, defY, scale, locked);
+    }
+
+    internal static void ResetLayout() => PutLayout(XingShuConfigKeys.BattleCardPointAtkXDefault, XingShuConfigKeys.BattleCardPointAtkYDefault,
+        XingShuConfigKeys.BattleCardPointDefXDefault, XingShuConfigKeys.BattleCardPointDefYDefault,
+        XingShuConfigKeys.BattleCardPointScaleDefault, XingShuConfigKeys.BattleCardPointLockedDefault);
+
+    private static void PutLayout(float atkX, float atkY, float defX, float defY, float scale, bool locked)
+    {
+        XingShuConfigService.SetFloat(XingShuConfigKeys.BattleCardPointAtkX, atkX);
+        XingShuConfigService.SetFloat(XingShuConfigKeys.BattleCardPointAtkY, atkY);
+        XingShuConfigService.SetFloat(XingShuConfigKeys.BattleCardPointDefX, defX);
+        XingShuConfigService.SetFloat(XingShuConfigKeys.BattleCardPointDefY, defY);
+        XingShuConfigService.SetFloat(XingShuConfigKeys.BattleCardPointScale, scale);
+        XingShuConfigService.SetBool(XingShuConfigKeys.BattleCardPointLocked, locked);
         XingShuConfigService.Save();
         if (_instance != null)
         {
-            _instance._atkX = XingShuConfigKeys.BattleCardPointAtkXDefault;
-            _instance._atkY = XingShuConfigKeys.BattleCardPointAtkYDefault;
-            _instance._defX = XingShuConfigKeys.BattleCardPointDefXDefault;
-            _instance._defY = XingShuConfigKeys.BattleCardPointDefYDefault;
-            _instance._scale = XingShuConfigKeys.BattleCardPointScaleDefault;
-            _instance._locked = XingShuConfigKeys.BattleCardPointLockedDefault;
+            _instance._atkX = atkX;
+            _instance._atkY = atkY;
+            _instance._defX = defX;
+            _instance._defY = defY;
+            _instance._scale = scale;
+            _instance._locked = locked;
             _instance._draggingAtk = false;
             _instance._draggingDef = false;
             _instance.RefreshInteractionStates();

@@ -191,6 +191,15 @@ namespace XingShuRuntime.UI
             }
         }
 
+        // Who registered the page. For XingShuPluginEngine.RecordOfOwner.
+        internal static object OwnerOf(string id)
+        {
+            lock (SyncRoot)
+            {
+                return id != null && Owners.TryGetValue(id, out object owner) ? owner : null;
+            }
+        }
+
         private static int ComparePages(IXingShuExternalPage a, IXingShuExternalPage b)
         {
             int c = a.Order.CompareTo(b.Order);

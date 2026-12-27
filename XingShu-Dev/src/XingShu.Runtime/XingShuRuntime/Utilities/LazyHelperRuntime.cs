@@ -69,6 +69,8 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
     internal static bool IsActivitiesEnabled => _instance != null && _instance._activitiesEnabled;
     internal static string Status => _instance?._status ?? "等待懒人助手初始化";
 
+    internal static bool HasLogs => _instance != null && _instance._recentLogs.Count > 0;
+
     internal static string RecentLogsSummary
     {
         get
@@ -104,6 +106,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
         }
         else
         {
+            self._manualRunRequested = false;
             self._status = "已关闭懒人助手；不再发起自动领取与购买";
         }
     }
@@ -125,7 +128,8 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
         }
     }
 
-    internal static void SetSubToggle(string subKey, bool enabled)
+    // While it is switched off, and when the defaults are put back, nothing is claimed, bought or opened: it is only kept.
+    internal static void SetSubToggle(string subKey, bool enabled, bool run = true)
     {
         var self = _instance;
         if (self == null || !CanConfigure) return;
@@ -161,7 +165,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                 return;
         }
         self.SaveBool(subKey, enabled);
-        if (enabled)
+        if (enabled && run && self._masterEnabled)
         {
             self._manualRunRequested = true;
             self._nextClaimAt = 0f;

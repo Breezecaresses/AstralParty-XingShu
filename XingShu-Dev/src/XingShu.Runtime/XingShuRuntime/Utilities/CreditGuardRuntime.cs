@@ -2054,7 +2054,7 @@ namespace XingShuRuntime.Utilities
             }
 
             panelUi.SetChildIndex(_roomWarnBanner, panelUi.numChildren - 1);
-            string text = "⚠ 低信誉风险警告：" + string.Join("、", riskySummaries.ToArray()) + "  |  按 F1 →「信誉与车队」可拉黑或踢出";
+            string text = "⚠ 低信誉风险警告：" + string.Join("、", riskySummaries.ToArray()) + "  |  按 " + XingShuHotkeys.Display(XingShuShortcut.Center) + (XingShuRuntime.UI.XingShuUICenter.BoardActive ? "，在“信誉和车队”里可以拉黑或移出" : " →「信誉与车队」可拉黑或踢出");
             if (_roomWarnText.text != text) _roomWarnText.text = text;
             float bw = Mathf.Clamp(_roomWarnText.width + 40f, 360f, Mathf.Max(360f, panelUi.width - 80f));
             float bh = Mathf.Max(42f, _roomWarnText.height + 16f);
@@ -2150,7 +2150,7 @@ namespace XingShuRuntime.Utilities
         {
             bool shouldShow = _enabled && _hudStripEnabled && _inRoom && _currentPeers.Count > 0 &&
                 !_cardOverlayActive && IsInHomeScene() && IsRoomPanelOpen() &&
-                !XingShuRuntime.UI.XingShuUICenter.IsOpen &&
+                !XingShuRuntime.UI.XingShuUICenter.Covers &&
                 !(_currentRoomId > 0 && _dismissedHudRoomId == _currentRoomId) &&
                 GRoot.inst != null && !GRoot.inst.isDisposed;
 

@@ -14,12 +14,21 @@ internal sealed class PluginQuickMenu
 	private readonly List<AssistBall.ActionItem> _actions;
 	private readonly Text[] _labels;
 
+	// What the plugins have put here, in their order.
+	internal static List<AssistBall.ActionItem> Actions() => Actions(out _);
+
+	private static List<AssistBall.ActionItem> Actions(out int revision)
+	{
+		List<AssistBall.ActionItem> actions = AssistBall.GetActions(out revision);
+		actions.RemoveAll(action => action.Owner == null);
+		actions.Sort((a, b) => a.Order != b.Order
+			? a.Order.CompareTo(b.Order) : string.CompareOrdinal(a.Id, b.Id));
+		return actions;
+	}
+
 	internal PluginQuickMenu()
 	{
-		_actions = AssistBall.GetActions(out _revision);
-		_actions.RemoveAll(action => action.Owner == null);
-		_actions.Sort((a, b) => a.Order != b.Order
-			? a.Order.CompareTo(b.Order) : string.CompareOrdinal(a.Id, b.Id));
+		_actions = Actions(out _revision);
 		_labels = new Text[_actions.Count];
 	}
 

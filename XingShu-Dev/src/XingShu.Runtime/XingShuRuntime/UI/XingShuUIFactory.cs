@@ -80,7 +80,7 @@ namespace XingShuRuntime.UI
 
         internal static Button CreateButton(GameObject parent, string name, string label, Sprite bgSprite, Color bgColor, Color textColor, Action onClick, int fontSize = 14)
         {
-            int style = XingShuUICenter.CenterStyle;
+            int style = XingShuUICenter.SkinStyle;
             bool glassActive = style == 1;
             bool comicActive = style == 2;
             bool isPrimaryOrSelected = bgSprite != null && !string.IsNullOrEmpty(bgSprite.name)

@@ -344,6 +344,21 @@ namespace XingShuRuntime.Utilities
             _hideUpgradeTipEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistHideUpgradeTip, XingShuConfigKeys.ActionAssistHideUpgradeTipDefault);
             _autoSkipShopEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoSkipShop, XingShuConfigKeys.ActionAssistAutoSkipShopDefault);
             _autoSkipMonsterEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoSkipMonster, XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault);
+            SeparateSkips();
+        }
+
+        // Whoever had switched the assistant off had switched off these two as well, and did not have to know that they were still set.
+        private void SeparateSkips()
+        {
+            if (XingShuMobileUIHelper.IsMobile || XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistSkipSeparate, false)) return;
+            if (!_enabled)
+            {
+                _autoSkipShopEnabled = _autoSkipMonsterEnabled = false;
+                XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistAutoSkipShop, false);
+                XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistAutoSkipMonster, false);
+            }
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistSkipSeparate, true);
+            XingShuConfigService.Save();
         }
 
         private void SyncSubsystems()
@@ -371,7 +386,14 @@ namespace XingShuRuntime.Utilities
             {
                 if (_uiLayer != null || _boardLayer != null) ClearOverlays();
                 try { _routeNav.Tick(false); } catch { }
-                try { _battleHelpers.Tick(false, null, null, null, null, null); } catch { }
+                try
+                {
+                    // Skipping shops and monsters has switches of its own, and goes on without the route. On the phone it is one
+                    // of the settings under the switch of the assistant.
+                    if (moduleAllowed && !XingShuMobileUIHelper.IsMobile) _battleHelpers.Tick(false, null, null, null, SetAutoSkipShopEnabled, SetAutoSkipMonsterEnabled);
+                    else _battleHelpers.Dispose();
+                }
+                catch { }
                 return;
             }
 

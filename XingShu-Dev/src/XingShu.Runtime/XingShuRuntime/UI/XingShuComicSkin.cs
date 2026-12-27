@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using XingShuRuntime.Core;
+using XingShuRuntime.UI.Center;
 using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.UI
@@ -108,6 +109,13 @@ namespace XingShuRuntime.UI
             int preset = XingShuConfigService.GetInt(XingShuConfigKeys.UiComicThemePreset, XingShuConfigKeys.UiComicThemePresetDefault);
             if (preset < 0 || preset >= ComicPresetNames.Length) preset = XingShuConfigKeys.UiComicThemePresetDefault;
             ActivePreset = preset;
+
+            if (XingShuUICenter.CenterStyle >= 3)
+            {
+                UseBoardPalette();
+                PaletteRevision++;
+                return;
+            }
 
             switch (preset)
             {
@@ -279,6 +287,43 @@ namespace XingShuRuntime.UI
             PaletteRevision++;
         }
 
+        // The colours of the board and the side panel, for the pages and windows that wear this skin beside them.
+        private static void UseBoardPalette()
+        {
+            IsDark = true;
+            BackdropDim = HexA(CenterInk.Ink, 0.62f);
+            InkColor = ShadowColor = Hex(CenterInk.Ink);
+            ShellFill = Hex(CenterInk.Plate);
+            RailFill = HeaderFill = FooterFill = Hex(CenterInk.Deep);
+            ShellHalftone = RailHalftone = HexA(CenterInk.Dots, 0.44f);
+            HeaderAccent = Hex(CenterInk.Yellow);
+            CardFill = Hex(CenterInk.Deep);
+            CardAccentFill = Hex(CenterInk.Cell);
+            TabNormalFill = Hex(CenterInk.Deep);
+            TabHoverFill = Hex(CenterInk.Lift);
+            TabSelectedFill = Hex(CenterInk.Yellow);
+            TabSelectedText = Hex(CenterInk.OnYellow);
+            ButtonFill = Hex(CenterInk.Cell);
+            ButtonAccentFill = ButtonGoldFill = Hex(CenterInk.Yellow);
+            ButtonAccentText = ButtonGoldText = Hex(CenterInk.OnYellow);
+            ButtonCloseFill = Hex(CenterInk.Cell);
+            InputFill = Hex(CenterInk.Well);
+            SliderTrackFill = Hex(CenterInk.Well);
+            SliderFill = Hex(CenterInk.Yellow);
+            SliderKnobFill = Hex(CenterInk.White);
+            SliderKnobStar = Hex(CenterInk.Pink);
+            ToggleOffFill = Hex(CenterInk.Well);
+            ToggleOnFill = Hex(CenterInk.Yellow);
+            ToggleCheckMark = Hex(CenterInk.OnYellow);
+            TextPrimary = Color.white;
+            TextSecondary = Hex(CenterInk.Soft);
+            TextMuted = Hex(CenterInk.Faint);
+            TextAccent = Hex(CenterInk.Yellow);
+            TextPositive = Hex(0x92F78C);
+            TextWarning = Hex(0xFFB84D);
+            TextDanger = Hex(0xFF6E7A);
+        }
+
         private static void EnsureControlSprites()
         {
             if (_controlsRevision == PaletteRevision && _sliderTrackSprite != null) return;
@@ -418,6 +463,8 @@ namespace XingShuRuntime.UI
                 switch (role)
                 {
                     case XingShuGlassSkin.FloatingButtonRole.Primary:
+                        txt.color = ButtonAccentText;
+                        break;
                     case XingShuGlassSkin.FloatingButtonRole.Close:
                         txt.color = Color.white;
                         break;

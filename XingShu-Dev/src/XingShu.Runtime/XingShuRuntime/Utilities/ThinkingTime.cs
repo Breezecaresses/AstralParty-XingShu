@@ -35,6 +35,40 @@ namespace XingShuRuntime.Utilities
             (LauncherModules.CanLoad(nameof(ThinkingTime)) || LauncherModules.CanLoad(nameof(GameSpeedControllerGUI))) &&
             XingShuConfigService.GetBool(Key, true);
 
+        // The multiplier as it has been set, also while it is switched off.
+        internal static float ChosenScale
+        {
+            get
+            {
+                float raw = XingShuConfigService.GetFloat(ScaleKey, DefaultScale, MinScale, MaxScale);
+                return float.IsNaN(raw) ? DefaultScale : raw;
+            }
+        }
+
+        // Leaves the switch as it is, unlike the setter of ScaleMultiplier.
+        internal static void SetChosenScale(float value)
+        {
+            float scale = float.IsNaN(value) || float.IsInfinity(value) ? DefaultScale : Math.Max(MinScale, Math.Min(MaxScale, value));
+            XingShuConfigService.SetFloat(ScaleKey, (float)Math.Round(scale, 1), MinScale, MaxScale);
+            XingShuConfigService.Save();
+            OnLiveScaleChanged();
+        }
+
+        // Before there was a switch, 1x was the way to do without it.
+        internal static bool IsOn => Enabled && ScaleMultiplier > MinScale;
+
+        internal static void SetOn(bool value)
+        {
+            if (value && ChosenScale <= MinScale)
+            {
+                ScaleMultiplier = DefaultScale;
+                return;
+            }
+            XingShuConfigService.SetBool(Key, value);
+            XingShuConfigService.Save();
+            OnLiveScaleChanged();
+        }
+
         public static bool ServerCapEnabled
         {
             get => XingShuConfigService.GetBool(ServerCapKey, XingShuConfigKeys.ThinkingTimeServerCapEnabledDefault);

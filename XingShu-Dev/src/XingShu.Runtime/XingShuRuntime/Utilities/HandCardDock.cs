@@ -368,7 +368,7 @@ namespace XingShuRuntime.Utilities
             if (_canvas == null || !_canvas.activeInHierarchy || _collapsed || _poses.Length == 0) return;
             if (XingShuMobileUIHelper.IsMobile)
             {
-                if (XingShuUICenter.IsOpen) CloseTouchPreview();
+                if (XingShuUICenter.Covers) CloseTouchPreview();
                 if (_touchPreview != null)
                 {
                     FitTouchPreview();
@@ -383,7 +383,7 @@ namespace XingShuRuntime.Utilities
                 return;
             }
             int hover = -1; Vector2 local;
-            if (!XingShuUICenter.IsOpen && RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, Input.mousePosition, null, out local) &&
+            if (!XingShuUICenter.Covers && RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, Input.mousePosition, null, out local) &&
                 local.x >= 0 && local.x <= _viewport.sizeDelta.x && -local.y >= 0 && -local.y <= _viewport.sizeDelta.y)
             {
                 hover = HandFanLayout.Hit(_poses, local.x, -local.y, _cardWidth, _cardHeight);
@@ -398,7 +398,7 @@ namespace XingShuRuntime.Utilities
         }
         private void OpenTouchCard(PointerEventData e)
         {
-            if (XingShuUICenter.IsOpen || _collapsed || e.button != PointerEventData.InputButton.Left) return;
+            if (XingShuUICenter.Covers || _collapsed || e.button != PointerEventData.InputButton.Left) return;
             Vector2 local;
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, e.position, e.pressEventCamera, out local)) return;
             int index = HandFanLayout.Hit(_poses, local.x, -local.y, _cardWidth, _cardHeight);

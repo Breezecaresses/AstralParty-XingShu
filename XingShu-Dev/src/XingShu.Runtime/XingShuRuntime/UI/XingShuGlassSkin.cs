@@ -101,12 +101,12 @@ namespace XingShuRuntime.UI
             }
             return false;
         }
-        internal static int PaletteRevision => _paletteRevision + XingShuComicSkin.PaletteRevision * 1000 + XingShuUICenter.CenterStyle * 100000;
+        internal static int PaletteRevision => _paletteRevision + XingShuComicSkin.PaletteRevision * 1000 + XingShuUICenter.SkinStyle * 100000;
 
         internal static void RestyleActivePage(GameObject pageRoot)
         {
             if (pageRoot == null) return;
-            int style = XingShuUICenter.CenterStyle;
+            int style = XingShuUICenter.SkinStyle;
             if (style == 1) RestylePageForGlass(pageRoot);
             else if (style == 2) XingShuComicSkin.RestylePageForComic(pageRoot);
             else XingShuVanillaSkin.RestylePage(pageRoot);
@@ -1068,8 +1068,9 @@ namespace XingShuRuntime.UI
                 RefreshActionStatusLine();
             }, 148f, 34f, 13);
 
+            // The new window has the styles on its own page.
             string styleBtnLabel = "切换" + XingShuUICenter.NextStyleLabel(XingShuUICenter.CenterStyle);
-            XingShuViewCardHelper.CreateActionButton(btnRow, "SwitchSkinStyle", styleBtnLabel, () => _onSwitchStyle?.Invoke(), 144f, 34f, 13);
+            if (_onSwitchStyle != null) XingShuViewCardHelper.CreateActionButton(btnRow, "SwitchSkinStyle", styleBtnLabel, () => _onSwitchStyle?.Invoke(), 144f, 34f, 13);
 
             RebuildMountedPluginCards();
         }
