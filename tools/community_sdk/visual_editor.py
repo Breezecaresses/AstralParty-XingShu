@@ -144,12 +144,42 @@ def _set_rule(rule, field, value, switches, drafts=None):
 
 
 def designer_font(parent):
+    import tkinter as tk
     from tkinter import ttk
     style = ttk.Style(parent)
     scale = max(14, min(16, round(parent.winfo_fpixels("1i") * 0.14)))
     font = ("Microsoft YaHei UI", -scale)
     for kind in ("TButton", "TLabel", "TCombobox", "TEntry", "TCheckbutton"):
         style.configure("Designer." + kind, font=font, padding=(5, 3) if kind == "TButton" else 0)
+    # Tk 9's clam theme scales checkbutton indicators in points, which outgrows pixel-sized fonts on high-DPI screens.
+    if tk.TkVersion >= 9.0:
+        top = parent.winfo_toplevel()
+        if "Designer.Check.indicator" not in style.element_names():
+            def box(border, fill, check=None):
+                img = tk.PhotoImage(master=top, width=14, height=14)
+                img.put(border, to=(0, 0, 14, 14))
+                img.put(fill, to=(1, 1, 13, 13))
+                if check:
+                    for x, y in ((3, 7), (4, 8), (5, 9), (6, 10), (7, 9), (8, 8), (9, 7), (10, 6), (11, 5),
+                                 (3, 6), (4, 7), (5, 8), (6, 9), (7, 8), (8, 7), (9, 6), (10, 5), (11, 4)):
+                        img.put(check, to=(x, y, x + 1, y + 1))
+                return img
+            off = box("#9A92AE", "#FFFFFF")
+            on = box("#6246AE", "#FFC83D", "#211D30")
+            dis_off = box("#CBC5DB", "#ECE9F1")
+            dis_on = box("#B5AEC6", "#E6DFCE", "#888198")
+            top._xingshu_check_images = (off, on, dis_off, dis_on)
+            style.element_create("Designer.Check.indicator", "image", off,
+                                 ("disabled", "selected", dis_on), ("disabled", dis_off), ("selected", on),
+                                 border=0, sticky="w", padding=(0, 0, 5, 0))
+        style.layout("Designer.TCheckbutton", [
+            ("Checkbutton.padding", {"sticky": "nswe", "children": [
+                ("Designer.Check.indicator", {"side": "left", "sticky": ""}),
+                ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
+                    ("Checkbutton.label", {"sticky": "nswe"})
+                ]})
+            ]})
+        ])
     style.configure("Add.Designer.TButton", background=_ACCENT, foreground="white")
     style.map("Add.Designer.TButton", background=[("disabled", "#BEB8CB"), ("active", "#503798")])
     return font

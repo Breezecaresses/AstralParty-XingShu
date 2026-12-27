@@ -143,6 +143,7 @@ def style_studio(style, compact, short_screen):
         style.map(name, fieldbackground=[("disabled", "#ECE9F1"), ("readonly", "white")],
                   foreground=[("readonly", ink)], bordercolor=[("focus", accent)])
     for name in ("TCheckbutton", "TRadiobutton"):
+        style.configure(name, padding=(2, 1), indicatormargin=(1, 1, 4, 1))
         style.map(name, indicatorbackground=[("selected", "#FFC83D"), ("!selected", "white")],
                   background=[("active", "#EDE9F5")])
     for direction in ("Horizontal", "Vertical"):

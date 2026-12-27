@@ -343,7 +343,7 @@ class Preview:
         self.sample.pack(side="left", padx=12)
         self.sample.bind("<<ComboboxSelected>>", self._change_sample)
         source = ttk.Menubutton(bar, text="画面素材", style="Art.TMenubutton")
-        ttk.Style(page).configure("Art.TMenubutton", font=font, padding=(7, 4))
+        ttk.Style(page).configure("Art.TMenubutton", font=font, width=0, padding=(7, 4), arrowsize=5, arrowpadding=3)
         menu = tk.Menu(source, tearoff=False, font=font)
         source.configure(menu=menu)
         menu.add_checkbutton(label="使用本机素材", variable=self.use_art, command=self.paint)
