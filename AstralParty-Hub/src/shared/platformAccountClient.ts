@@ -5,6 +5,7 @@ import { markWebCloudSessionExpired, readActiveWebCloudTokenForVerify } from './
 import { profileRequests, ProfileRateLimit, PROFILE_CACHE_MS, REFRESH_DELAY, retryAt } from './profileRequests.ts';
 import { qqBotAccess, sameQqAccess, validQqId, type QqBotAccess, type QqBinding } from './qqBotProtocol.ts';
 import { observeQqClock, qqNow } from './qqBotClock.ts';
+import { sameSnapshot } from './serialRefresh.ts';
 import {
   PlatformLoginStore, savedLogin, validPlatformToken, writeLocal, SAVED_ACCOUNTS_KEY, TEMPORARY_LOGIN_KEY, TOKEN_STORAGE_KEY,
   type LoginState, type PersistenceIssue,
@@ -157,23 +158,38 @@ function getOrCreateGuestReactionId(): string {
   }
 }
 
+// Both callers own an unshared JSON response from apiJson. Reuse its
+// dictionary and valid arrays; never mutate a row from the previous snapshot.
 function normalizeReactionsMulti(
   multi?: Record<string, string[]> | null,
   legacy?: Record<string, string> | null,
+  previous?: Record<string, string[]>,
 ): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  if (multi && typeof multi === 'object') {
-    for (const [k, arr] of Object.entries(multi)) {
-      if (Array.isArray(arr)) {
-        const clean = arr.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
-        if (clean.length) out[k] = clean;
+  const out = multi && typeof multi === 'object' && !Array.isArray(multi) ? multi : {};
+  const valid = (v: unknown): boolean => typeof v === 'string' && v.trim().length > 0;
+  for (const k of Object.keys(out)) {
+    const arr = out[k];
+    if (Array.isArray(arr) && arr.length) {
+      const saved = previous?.[k];
+      if (saved && sameSnapshot(saved, arr)) {
+        out[k] = saved;
+        continue;
+      }
+      if (arr.every(valid)) continue;
+      const clean = arr.filter(valid);
+      if (clean.length) {
+        out[k] = clean;
+        continue;
       }
     }
+    delete out[k];
   }
   if (legacy && typeof legacy === 'object') {
-    for (const [k, v] of Object.entries(legacy)) {
-      if (typeof v === 'string' && v.trim() && !out[k]?.length) {
-        out[k] = [v.trim()];
+    for (const k of Object.keys(legacy)) {
+      const v = legacy[k];
+      if (!out[k]?.length && valid(v)) {
+        const saved = previous?.[k];
+        out[k] = saved?.length === 1 && saved[0] === v.trim() ? saved : [v.trim()];
       }
     }
   }
@@ -202,20 +218,47 @@ function loadGuestReactionsMulti(): Record<string, string[]> {
   }
 }
 
-function multiToLegacyReactions(multi: Record<string, string[]>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, arr] of Object.entries(multi)) {
-    if (arr.length) out[k] = arr[0];
+// A server-supplied legacy table can differ from the first emotes. Only
+// patch a single key when we know these exact two tables were derived here.
+const derivedLegacy = new WeakMap<Record<string, string[]>, Record<string, string>>();
+function multiToLegacyReactions(
+  multi: Record<string, string[]>, previous?: PlatformAccountSnapshot, editedId?: string,
+): Record<string, string> {
+  if (previous && editedId && derivedLegacy.get(previous.reactionsMulti) === previous.reactions) {
+    const first = multi[editedId]?.[0];
+    let legacy = previous.reactions;
+    if (legacy[editedId] !== first) {
+      legacy = { ...legacy };
+      if (first === undefined) delete legacy[editedId];
+      else legacy[editedId] = first;
+    }
+    derivedLegacy.set(multi, legacy);
+    return legacy;
   }
+  const keys = Object.keys(multi);
+  // Adding a second emote can change the full table without changing
+  // any first emotes. Also check for removals and edits on other cards.
+  if (previous && keys.length === Object.keys(previous.reactions).length &&
+      keys.every(k => multi[k].length && multi[k][0] === previous.reactions[k])) {
+    derivedLegacy.set(multi, previous.reactions);
+    return previous.reactions;
+  }
+  const out: Record<string, string> = {};
+  for (const k of keys) {
+    if (multi[k].length) out[k] = multi[k][0];
+  }
+  derivedLegacy.set(multi, out);
   return out;
 }
 
+let guestSaveFailed = false;
 function saveGuestReactionsMulti(map: Record<string, string[]>): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.setItem(GUEST_REACTIONS_KEY, JSON.stringify(map));
+    guestSaveFailed = false;
   } catch {
-    // Ignore storage errors.
+    guestSaveFailed = true;
   }
 }
 
@@ -289,8 +332,16 @@ function assertCurrentSession(generation: number) {
   }
 }
 
-function emitSnapshot(next: Partial<PlatformAccountSnapshot>): void {
-  snapshot = { ...snapshot, ...next };
+function emitSnapshot(next: Partial<PlatformAccountSnapshot>, reuse = false): void {
+  // Keep the external store stable on an identical background confirmation.
+  // Direct subscribers still get the event, even when React has nothing to repaint.
+  if (reuse) {
+    next = { ...next };
+    for (const key of Object.keys(next) as (keyof PlatformAccountSnapshot)[]) {
+      if (sameSnapshot(snapshot[key], next[key])) delete next[key];
+    }
+  }
+  if (!reuse || Object.keys(next).length) snapshot = { ...snapshot, ...next };
   for (const listener of listeners) {
     listener();
   }
@@ -402,7 +453,8 @@ async function apiJson<T = Record<string, unknown>>(
     res = await fetch(`${base}${path}`, {
       method: options.method || (options.body !== undefined ? 'POST' : 'GET'),
       signal: bot ? combineAbortSignals([timeoutSignal(15_000), ...(options.signal ? [options.signal] : [])])
-        : /^\/api\/platform\/(me|login|register|logout)$/.test(path) ? timeoutSignal(15_000) : undefined,
+        : /^\/api\/platform\/(me|login|register|logout|reactions\/set|favorites\/toggle|collections(?:\/[^/]+(?:\/mods)?)?)$/.test(path)
+          ? timeoutSignal(15_000) : undefined,
       ...(clockSource ? { cache: 'no-store' as const } : {}),
       headers,
       body: reqBody,
@@ -526,6 +578,55 @@ interface AuthSessionPayload {
   collections?: PlatformCollection[];
 }
 
+type FavoriteField = 'follows' | 'bookmarks';
+
+// Most background checks repeat both reaction tables. Compare before
+// normalizing thousands of rows or constructing the legacy dictionary.
+function sameReactions(payload: Pick<AuthSessionPayload, 'reactions' | 'reactionsMulti'>) {
+  const { reactions: legacy, reactionsMulti: multi } = payload;
+  if (!multi && !legacy) return false;
+  if (multi && !sameSnapshot(snapshot.reactionsMulti, multi)) return false;
+  if (legacy && !sameSnapshot(snapshot.reactions, legacy)) return false;
+  if (multi && legacy) return true;
+  if (multi && derivedLegacy.get(snapshot.reactionsMulti) === snapshot.reactions) return true;
+  // When the server omits one table, also check the implied one. A legacy
+  // response with the same first emote still removes any additional emotes.
+  const keys = Object.keys(snapshot.reactions);
+  return keys.length === Object.keys(snapshot.reactionsMulti).length && keys.every(id => {
+    const saved = snapshot.reactionsMulti[id];
+    const first = snapshot.reactions[id];
+    return typeof first === 'string' && saved?.[0] === first &&
+      (!!multi || (saved.length === 1 && first.trim() === first));
+  });
+}
+
+// Keep the server's order for untouched entries. A successful toggle during
+// this particular /me wins for its own card, including a confirmed removal.
+function reconcileFavorites(field: FavoriteField, server: string[], edits?: Set<string>) {
+  if (!edits?.size) return server;
+  const active = snapshot[field].filter(id => edits.has(id));
+  const received = new Set(server);
+  const keep = new Set(active);
+  return active.filter(id => !received.has(id)).concat(server.filter(id => !edits.has(id) || keep.has(id)));
+}
+
+// Overlay just the folders confirmed during an older read. Missing edited
+// IDs represent deletions. Retain the server's order for every other folder.
+function withCollectionEdits(base: PlatformCollection[], confirmed: PlatformCollection[], ids?: Set<string>) {
+  if (!ids?.size) return base;
+  const edits = new Map(confirmed.filter(row => ids.has(row.id)).map(row => [row.id, row]));
+  const rows: PlatformCollection[] = [];
+  for (const row of base) {
+    if (!ids.has(row.id)) rows.push(row);
+    else {
+      const current = edits.get(row.id);
+      if (current) rows.push(current);
+      edits.delete(row.id);
+    }
+  }
+  return [...edits.values(), ...rows];
+}
+
 function applySessionPayload(payload: AuthSessionPayload, overrideToken?: string, rememberLogin = loginStore.rememberLogin) {
   if (!payload.user?.id || (payload.gameBindings != null && !Array.isArray(payload.gameBindings))) {
     throw new Error('账号信息不完整，请稍后重试。');
@@ -554,7 +655,21 @@ function applySessionPayload(payload: AuthSessionPayload, overrideToken?: string
   const saved = overrideToken ? loginStore.savedAccounts : accountList(payload.user, token, rememberLogin);
   const saving = overrideToken ? undefined :
     persist({ token, rememberLogin, savedAccounts: saved }, rememberLogin ? 'write' : 'clear');
-  const multi = normalizeReactionsMulti(payload.reactionsMulti, payload.reactions);
+  const sameUser = !!overrideToken && snapshot.user?.id === payload.user.id;
+  const favorites = sameUser ? inflightRefresh?.favorites : undefined;
+  const reuseReactions = sameUser && sameReactions(payload);
+  const multi = reuseReactions ? snapshot.reactionsMulti
+    : normalizeReactionsMulti(payload.reactionsMulti, payload.reactions, sameUser ? snapshot.reactionsMulti : undefined);
+  // This /me can predate acknowledged edits. Only protect the affected cards
+  // during this read. The next check is authoritative again.
+  const edits = overrideToken && (!snapshot.user || sameUser) ? inflightRefresh?.reacted : undefined;
+  if (!reuseReactions && edits?.size) {
+    for (const id of edits) {
+      const current = snapshot.reactionsMulti[id];
+      if (current?.length) multi[id] = current;
+      else delete multi[id];
+    }
+  }
   emitSnapshot({
     loaded: true,
     recoveryPending: false,
@@ -563,17 +678,22 @@ function applySessionPayload(payload: AuthSessionPayload, overrideToken?: string
     token,
     user: payload.user,
     gameBindings: bindings,
-    follows: payload.follows || [],
-    bookmarks: payload.bookmarks || [],
-    reactions: payload.reactions || multiToLegacyReactions(multi),
+    follows: reconcileFavorites('follows', payload.follows || [], favorites?.follows),
+    bookmarks: reconcileFavorites('bookmarks', payload.bookmarks || [], favorites?.bookmarks),
+    reactions: reuseReactions ? snapshot.reactions : (!edits?.size && payload.reactions) ||
+      multiToLegacyReactions(multi, sameUser ? snapshot : undefined),
     reactionsMulti: multi,
-    collections: payload.collections || [],
+    collections: withCollectionEdits(payload.collections || [], snapshot.collections, sameUser ? inflightRefresh?.folders : undefined),
     savedAccounts: saved,
-  });
+  }, sameUser && !bindingsInvalid);
   return saving;
 }
 
-let inflightRefresh: { generation: number; revision: number; promise: Promise<PlatformAccountSnapshot> } | undefined;
+let inflightRefresh: {
+  generation: number; revision: number; promise: Promise<PlatformAccountSnapshot>; reacted: Set<string>;
+  favorites: Partial<Record<FavoriteField, Set<string>>>;
+  folders?: Set<string>;
+} | undefined;
 let bindingsInvalid = false;
 let recoveryTimer: number | undefined;
 let recoveryAttempts = 0;
@@ -634,12 +754,19 @@ export async function refreshPlatformAccount(): Promise<PlatformAccountSnapshot>
   if (!loginStore.ready) {
     const generation = sessionGeneration;
     await loginStore.restore();
-    if (generation !== sessionGeneration) return snapshot;
+    if (generation !== sessionGeneration) {
+      // Another startup reader may already be verifying the restored account.
+      return inflightRefresh?.generation === sessionGeneration ? inflightRefresh.promise : snapshot;
+    }
     // Nothing from disk grants profile access. Wait for /me to publish
     // the authenticated user and their current bindings.
     if (!snapshot.loaded && !snapshot.token) {
       const { token, savedAccounts, rememberLogin, issue } = loginStore;
-      emitSnapshot({ token, savedAccounts, rememberLogin, persistenceIssue: issue });
+      // Pending and queued guest writes must not be sent or applied as the
+      // remembered user. Leave an explicit login intent made during startup alone.
+      if (token) sessionGeneration++;
+      emitSnapshot({ token, savedAccounts, rememberLogin, persistenceIssue: issue,
+        ...(token ? { reactions: {}, reactionsMulti: {} } : {}) });
     }
   }
   const token = loginStore.token;
@@ -677,7 +804,7 @@ export async function refreshPlatformAccount(): Promise<PlatformAccountSnapshot>
     }
     return snapshot;
   })();
-  inflightRefresh = { generation, revision, promise };
+  inflightRefresh = { generation, revision, promise, reacted: new Set(), favorites: {} };
   return promise;
 }
 
@@ -1184,6 +1311,22 @@ export async function recheckPlatformQq(binding: QqBinding, signal?: AbortSignal
   return next;
 }
 
+// Sequence each mod action or collection independently across views. A
+// rejected request or previous login never blocks a retry.
+const writes = new Map<string, { generation: number; done: Promise<void> }>();
+function orderedWrite<T>(key: string, send: (generation: number) => Promise<T>) {
+  const generation = sessionGeneration;
+  const previous = writes.get(key);
+  const post = () => send(generation);
+  const result = previous?.generation === generation ? previous.done.then(post) : post();
+  const finish = () => {
+    if (writes.get(key)?.done === done) writes.delete(key);
+  };
+  const done = result.then(finish, finish);
+  writes.set(key, { generation, done });
+  return result;
+}
+
 export async function togglePlatformModFavorite(
   modId: string,
   kind: 'follow' | 'bookmark',
@@ -1197,6 +1340,14 @@ export async function togglePlatformModFavorite(
     openPlatformAuthModal('login');
     throw new Error('请先登录星枢平台账号');
   }
+  return orderedWrite(kind + ':' + modId, generation => postFavorite(modId, kind, generation));
+}
+
+let favoriteReceipts = 0;
+async function postFavorite(modId: string, kind: 'follow' | 'bookmark', generation: number) {
+  assertCurrentSession(generation);
+  const before = favoriteReceipts;
+  const check = bindingChecks;
   const data = await apiJson<{
     active: boolean;
     follows: string[];
@@ -1206,11 +1357,47 @@ export async function togglePlatformModFavorite(
     method: 'POST',
     body: { modId, kind },
   });
-  emitSnapshot({
-    follows: data.follows || [],
-    bookmarks: data.bookmarks || [],
-  });
-  return data;
+  assertCurrentSession(generation);
+  const field = kind === 'follow' ? 'follows' : 'bookmarks';
+  const next = { follows: data.follows || [], bookmarks: data.bookmarks || [] };
+  if (check !== bindingChecks || before !== favoriteReceipts) {
+    next.follows = snapshot.follows;
+    next.bookmarks = snapshot.bookmarks;
+    const current = next[field];
+    if (data.active !== current.includes(modId)) {
+      next[field] = data.active ? [modId, ...current] : current.filter(id => id !== modId);
+    }
+  }
+  favoriteReceipts++;
+  if (inflightRefresh?.generation === generation) {
+    (inflightRefresh.favorites[field] ??= new Set()).add(modId);
+  }
+  emitSnapshot(next, true);
+  return { ...data, ...next };
+}
+
+let collectionReceipts = 0;
+// Only DELETE can confirm a removal. Some responses carry the edited
+// folder solely in the list. Never guess which folder a create assigned.
+function confirmedFolder(data: { collection?: PlatformCollection; collections?: PlatformCollection[] }, id = data.collection?.id) {
+  const row = data.collection?.id === id && Array.isArray(data.collection?.modIds) ? data.collection
+    : data.collections?.find(item => item.id === id);
+  if (!id || !row || !Array.isArray(row.modIds)) throw new Error('收藏夹信息不完整，请刷新后查看。');
+  return row;
+}
+
+function beginCollectionWrite(generation: number) {
+  assertCurrentSession(generation);
+  const before = collectionReceipts;
+  const check = bindingChecks;
+  return (id: string, server: PlatformCollection[] | undefined, row?: PlatformCollection) => {
+    assertCurrentSession(generation);
+    const base = server && before === collectionReceipts && check === bindingChecks ? server : snapshot.collections;
+    const collections = withCollectionEdits(base, row ? [row] : [], new Set([id]));
+    collectionReceipts++;
+    if (inflightRefresh?.generation === generation) (inflightRefresh.folders ??= new Set()).add(id);
+    emitSnapshot({ collections }, true);
+  };
 }
 
 export async function createPlatformCollection(input: {
@@ -1218,12 +1405,14 @@ export async function createPlatformCollection(input: {
   description?: string;
   visibility?: 'public' | 'unlisted' | 'private';
 }): Promise<PlatformCollection> {
+  const commit = beginCollectionWrite(sessionGeneration);
   const data = await apiJson<{ collection: PlatformCollection; collections: PlatformCollection[] }>(
     '/api/platform/collections',
     { method: 'POST', body: input },
   );
-  emitSnapshot({ collections: data.collections || [] });
-  return data.collection;
+  const row = confirmedFolder(data);
+  commit(row.id, data.collections, row);
+  return row;
 }
 
 export async function updatePlatformCollectionMod(
@@ -1231,20 +1420,27 @@ export async function updatePlatformCollectionMod(
   modId: string,
   action: 'add' | 'remove' = 'add',
 ): Promise<PlatformCollection> {
-  const data = await apiJson<{ collection: PlatformCollection; collections: PlatformCollection[] }>(
-    `/api/platform/collections/${encodeURIComponent(collectionId)}/mods`,
-    { method: 'POST', body: { modId, action } },
-  );
-  emitSnapshot({ collections: data.collections || [] });
-  return data.collection;
+  return orderedWrite('folder:' + collectionId, async generation => {
+    const commit = beginCollectionWrite(generation);
+    const data = await apiJson<{ collection: PlatformCollection; collections: PlatformCollection[] }>(
+      `/api/platform/collections/${encodeURIComponent(collectionId)}/mods`,
+      { method: 'POST', body: { modId, action } },
+    );
+    const row = confirmedFolder(data, collectionId);
+    commit(collectionId, data.collections, row);
+    return row;
+  });
 }
 
 export async function deletePlatformCollection(collectionId: string): Promise<void> {
-  const data = await apiJson<{ collections: PlatformCollection[] }>(
-    `/api/platform/collections/${encodeURIComponent(collectionId)}`,
-    { method: 'DELETE' },
-  );
-  emitSnapshot({ collections: data.collections || [] });
+  return orderedWrite('folder:' + collectionId, async generation => {
+    const commit = beginCollectionWrite(generation);
+    const data = await apiJson<{ collections: PlatformCollection[] }>(
+      `/api/platform/collections/${encodeURIComponent(collectionId)}`,
+      { method: 'DELETE' },
+    );
+    commit(collectionId, data.collections);
+  });
 }
 
 export async function fetchMyWorkshopProjects(): Promise<WorkshopModItem[]> {
@@ -1360,6 +1556,15 @@ export async function setPlatformModReaction(
   reactions: WorkshopReactionCount[];
   reactionTotal: number;
 }> {
+  return orderedWrite('reaction:' + modId, generation => postModReaction(modId, emoteId, action, generation));
+}
+
+// An identical receipt is still newer than an outstanding write on another card.
+let reactionReceipts = 0;
+async function postModReaction(modId: string, emoteId: string, action: string, generation: number) {
+  assertCurrentSession(generation);
+  const before = reactionReceipts;
+  const check = bindingChecks;
   const isGuest = !snapshot.token;
   const payload: Record<string, unknown> = { modId, emoteId, action };
   if (isGuest) {
@@ -1378,24 +1583,40 @@ export async function setPlatformModReaction(
     token: isGuest ? '' : undefined,
     body: payload,
   });
+  // Guest requests supply an explicit token, so apiJson cannot check the
+  // current session for them. Guard both the guest store and the live snapshot.
+  assertCurrentSession(generation);
   const viewerIds = Array.isArray(data.viewerEmoteIds)
     ? data.viewerEmoteIds
     : data.viewerEmoteId
       ? [data.viewerEmoteId]
       : [];
-  const nextMulti = data.userReactionsMulti
-    ? normalizeReactionsMulti(data.userReactionsMulti, data.userReactions)
-    : (() => {
-        const copy = { ...snapshot.reactionsMulti };
-        if (viewerIds.length) copy[data.modId] = viewerIds;
-        else delete copy[data.modId];
-        return copy;
-      })();
-  if (isGuest) saveGuestReactionsMulti(nextMulti);
-  emitSnapshot({
-    reactions: data.userReactions || multiToLegacyReactions(nextMulti),
-    reactionsMulti: nextMulti,
-  });
+  // Another card may already have a newer receipt. In that case the server's
+  // full table can be older, but this mod's own receipt still applies.
+  const current = check === bindingChecks && before === reactionReceipts;
+  const full = current ? data.userReactionsMulti : undefined;
+  const legacy = current && data.userReactions
+    ? sameSnapshot(snapshot.reactions, data.userReactions) ? snapshot.reactions : data.userReactions
+    : undefined;
+  let { reactionsMulti, reactions } = snapshot;
+  if (full) {
+    if (!sameReactions({ reactionsMulti: full, reactions: legacy })) {
+      reactionsMulti = normalizeReactionsMulti(full, legacy, reactionsMulti);
+      reactions = legacy || multiToLegacyReactions(reactionsMulti, snapshot);
+    }
+  } else {
+    if (!sameSnapshot(reactionsMulti[data.modId] ?? [], viewerIds)) {
+      reactionsMulti = { ...reactionsMulti };
+      if (viewerIds.length) reactionsMulti[data.modId] = viewerIds;
+      else delete reactionsMulti[data.modId];
+    }
+    reactions = legacy || multiToLegacyReactions(reactionsMulti, snapshot, data.modId);
+  }
+  reactionReceipts++;
+  if (isGuest) {
+    if (guestSaveFailed || reactionsMulti !== snapshot.reactionsMulti) saveGuestReactionsMulti(reactionsMulti);
+  } else if (inflightRefresh?.generation === generation) inflightRefresh.reacted.add(data.modId);
+  emitSnapshot({ reactions, reactionsMulti }, reactionsMulti === snapshot.reactionsMulti);
   return {
     modId: data.modId,
     viewerEmoteId: viewerIds[0] ?? data.viewerEmoteId ?? null,

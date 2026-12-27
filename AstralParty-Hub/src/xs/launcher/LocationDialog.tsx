@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
-import { extensionChannels } from '../../pages/extensions/ExtensionWorkspace';
+import { extensionChannels } from '../../pages/extensions/extensionTarget';
 import { isTauriRuntime } from '../../shared/runtime';
 import { Choice, Swap } from './controls';
 import { locationError } from './errorText';

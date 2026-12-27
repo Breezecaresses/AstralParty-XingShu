@@ -3,9 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { Link } from 'react-router-dom';
 import { FileText, FolderOpen, Package, Puzzle, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { api } from '../../shared/api/tauri';
-import { isTauriRuntime } from '../../shared/runtime';
 import { DesktopOnlyBanner } from '../../components/DesktopOnlyBanner';
-import type { GameInstallation } from '../../shared/types';
+import { extensionChannels, useExtensionTarget } from './extensionTarget';
 import { AndroidInstallPanel } from './AndroidInstallPanel';
 import { ExternalModsPanel } from './ExternalModsPanel';
 import { ImportPackagePage } from './ImportPackagePage';
@@ -13,88 +12,12 @@ import { ModDropInspector } from './ModDropInspector';
 import { WorkshopPanel } from './WorkshopPanel';
 import './extensions.css';
 
-export const extensionChannels = [['STEAM_CN', 'Steam 国服'], ['STEAM_GLOBAL', 'Steam 国际服'], ['TAPTAP', 'TapTap Windows'], ['BILIBILI', '哔哩哔哩'], ['WEGAME', 'WeGame']] as const;
+export { extensionChannels, useExtensionTarget } from './extensionTarget';
 export interface ExtensionEntry { id: string; packageId: string; name: string; category: string; version: string | null; path: string; source: string; status: string; description: string; managed: boolean }
 export interface Inventory { entries: ExtensionEntry[]; pluginDirectory: string; modDirectory: string; resourceDirectory: string; warnings: string[]; installerAvailable: boolean }
 const message = (e: unknown) => e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e);
 export const categoryName = (category: string) => ({ 'xingshu-plugin': 'DLL / 功能插件', mod: '游戏模组', 'resource-pack': '资源包' }[category] || category);
 
-const TARGETS_CACHE_TTL_MS = 60_000;
-let cachedTargets: GameInstallation[] | null = null;
-let cachedTargetsAt = 0;
-let inFlightTargetsScan: Promise<GameInstallation[]> | null = null;
-// 外壳的启动栏和各个页面各有一份这个钩子，改了渠道或目录要互相通知，免得两边显示不一致。
-const TARGET_SYNC_EVENT = 'xingshu:extension-target';
-const announceTargetChange = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(TARGET_SYNC_EVENT)); };
-
-export function useExtensionTarget() {
-  const [channel, setChannelState] = useState(() => localStorage.getItem('extensions.channel') || 'STEAM_CN');
-  const [targets, setTargets] = useState<GameInstallation[]>(() => cachedTargets ?? []);
-  const [id, setId] = useState(() => localStorage.getItem(`extensions.target.${channel}`) || '');
-  const [path, setPath] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const pendingScan = useRef<Promise<void> | null>(null);
-  const refresh = useCallback((force = false) => {
-    if (!isTauriRuntime()) return Promise.resolve();
-    if (!force && cachedTargets && Date.now() - cachedTargetsAt < TARGETS_CACHE_TTL_MS) {
-      setTargets(cachedTargets);
-      setError('');
-      return Promise.resolve();
-    }
-    if (!force && pendingScan.current) return pendingScan.current;
-    setBusy(true);
-    const baseScan =
-      !force && inFlightTargetsScan
-        ? inFlightTargetsScan
-        : (inFlightTargetsScan = invoke<GameInstallation[]>('list_extension_targets').finally(() => {
-            inFlightTargetsScan = null;
-          }));
-    const scan = baseScan
-      .then((result) => {
-        cachedTargets = result;
-        cachedTargetsAt = Date.now();
-        setTargets(result);
-        setError('');
-        announceTargetChange();
-      })
-      .catch((e) => setError(message(e)))
-      .finally(() => {
-        pendingScan.current = null;
-        setBusy(false);
-      });
-    pendingScan.current = scan;
-    return scan;
-  }, []);
-  useEffect(() => { if (isTauriRuntime()) void refresh(false); }, [refresh]);
-  useEffect(() => {
-    const sync = () => {
-      const nextChannel = localStorage.getItem('extensions.channel') || 'STEAM_CN';
-      setChannelState(nextChannel);
-      setId(localStorage.getItem(`extensions.target.${nextChannel}`) || '');
-      if (cachedTargets) setTargets(cachedTargets);
-    };
-    window.addEventListener(TARGET_SYNC_EVENT, sync);
-    return () => window.removeEventListener(TARGET_SYNC_EVENT, sync);
-  }, []);
-  const options = targets.filter(g => g.platform === channel);
-  const selected = options.find(g => g.id === id) || options[0];
-  const select = (value: string) => { setId(value); localStorage.setItem(`extensions.target.${channel}`, value); announceTargetChange(); };
-  const setChannel = (value: string) => { setChannelState(value); localStorage.setItem('extensions.channel', value); setId(localStorage.getItem(`extensions.target.${value}`) || ''); setPath(''); setError(''); announceTargetChange(); };
-  const save = async () => {
-    if (!path.trim()) return;
-    setBusy(true); setError('');
-    try {
-      const game = await invoke<GameInstallation>('register_extension_target', { platformId: channel, path: path.trim() });
-      const next = [...(cachedTargets ?? targets).filter(g => g.id !== game.id), game];
-      cachedTargets = next;
-      cachedTargetsAt = Date.now();
-      setTargets(next);
-      select(game.id); setPath('');
-    } catch (e) { setError(message(e)); } finally { setBusy(false); }
-  };
-  return { channel, setChannel, targets, options, selected, select, path, setPath, error, busy, save, refresh };
-}
 export function ExtensionTargetPicker({ target, disabled = false, purpose = 'install', compact = false }: { target: ReturnType<typeof useExtensionTarget>; disabled?: boolean; purpose?: 'install' | 'diagnose'; compact?: boolean }) {
   return <section className="panel extension-target" aria-label="扩展安装位置">
     <div className="extension-target-title"><FolderOpen size={19} /><strong>{purpose === 'diagnose' ? '检查渠道与游戏目录' : '渠道与安装位置'}</strong><span>{purpose === 'diagnose' ? '仅检查下方选定目录的文件、进程与连接' : '扩展只安装到下方选定目录'}</span></div>

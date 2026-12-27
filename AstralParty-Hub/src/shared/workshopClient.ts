@@ -442,7 +442,7 @@ export async function fetchWorkshopMods(
     throw new Error('工坊列表格式异常，请刷新重试。');
   }
   const result = parsed as unknown as WorkshopListResponse;
-  if ((!category || category === 'all') && !query.trim()) {
+  if (!signal?.aborted && (!category || category === 'all') && !query.trim()) {
     writeCachedWorkshopMods(result);
   }
   return result;

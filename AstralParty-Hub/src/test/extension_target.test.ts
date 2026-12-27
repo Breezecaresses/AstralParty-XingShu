@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { runInNewContext } from 'node:vm';
+
+const source = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+for (const name of ['launchController', 'LocationDialog']) {
+  const page = source('xs/launcher/' + name + '.tsx');
+  assert.match(page, /extensions\/extensionTarget'/);
+  assert.doesNotMatch(page, /extensions\/ExtensionWorkspace'/);
+}
+const hook = source('pages/extensions/extensionTarget.ts');
+assert.doesNotMatch(hook, /\.css['"]|from ['"]\.\//);
+assert.match(source('pages/extensions/ExtensionWorkspace.tsx'), /export .*useExtensionTarget.*from '\.\/extensionTarget'/);
+
+const window = new EventTarget();
+let announcements = 0;
+window.addEventListener('xingshu:extension-target', () => { announcements++; });
+const rows = new Map<string, string>();
+const localStorage = { getItem: (key: string) => rows.get(key), setItem: (key: string, value: string) => rows.set(key, value) };
+const scans: ((games: unknown[]) => void)[] = [];
+const scanErrors: ((error: Error) => void)[] = [];
+const registrations: { resolve: (value: unknown) => void; reject: (error: Error) => void }[] = [];
+const saved = { id: 'saved', platform: 'STEAM_CN', install_path: 'synthetic' };
+const invoke = async (command: string) => {
+  if (command === 'list_extension_targets') return new Promise((resolve, reject) => {
+    scans.push(resolve);
+    scanErrors.push(reject);
+  });
+  if (command === 'register_extension_target') return new Promise((resolve, reject) => registrations.push({ resolve, reject }));
+  throw Error('unexpected command');
+};
+let slot = 0;
+let state: unknown[] = [];
+let effects: (() => unknown)[] = [];
+let now = 100;
+const view = runInNewContext(stripTypeScriptTypes(hook.replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
+  '\nuseExtensionTarget;', {
+  localStorage, window, Event, invoke, Date: { now: () => now },
+  isTauriRuntime: () => true, useCallback: (fn: unknown) => fn,
+  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+  useEffect: (run: () => unknown) => effects.push(run),
+  useRef: (initial: unknown) => state[slot++] ??= { current: initial },
+  useState: (initial: unknown) => {
+    const i = slot++;
+    if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial;
+    const owner = state;
+    return [owner[i], (value: unknown) => { owner[i] = value; }];
+  },
+});
+function mount() {
+  const own: unknown[] = [];
+  const render = () => { state = own; slot = 0; effects = []; return view(); };
+  render();
+  for (const effect of effects) effect();
+  return render;
+}
+const launcher = mount();
+const panel = mount();
+const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+assert.equal(scans.length, 1, 'two consumers share the startup scan');
+const slow = launcher().refresh();
+let initialReleased = false;
+void slow.then(() => { initialReleased = true; });
+const forced = launcher().refresh(true);
+const other = panel().refresh(true);
+assert.equal(scans.length, 2, 'two forced scans share their replacement');
+scans[1]([{ ...saved, id: 'new' }]);
+await Promise.all([forced, other]);
+await settle();
+assert.equal(initialReleased, true, 'the initial caller follows the replacement, not the obsolete scan');
+scans[0]([{ ...saved, id: 'stale' }]);
+await slow;
+assert.equal(announcements, 1);
+assert.equal(launcher().selected.id, 'new');
+assert.equal(panel().selected.id, 'new');
+await launcher().refresh();
+assert.equal(scans.length, 2, 'warm cache');
+now += 60_001;
+const outdated = panel().refresh();
+let released = false;
+void outdated.then(() => { released = true; });
+launcher().setPath('synthetic');
+const saving = launcher().save();
+registrations[0].resolve(saved);
+await saving;
+await settle();
+assert.equal(released, true, 'registration releases callers even before the old scan replies');
+scans[2]([{ ...saved, install_path: 'outdated' }, { ...saved, id: 'new' }, { ...saved, id: 'another' }]);
+await outdated;
+await settle();
+assert.equal(panel().selected.install_path, saved.install_path, 'a slow scan cannot replace the registered directory');
+assert.equal(panel().targets.filter((g: { id: string }) => g.id === saved.id).length, 1);
+assert.ok(panel().options.some((g: { id: string }) => g.id === 'another'), 'other detected directories are still visible');
+assert.equal(panel().selected.id, saved.id, 'scan started before registration cannot erase the new directory');
+assert.equal(launcher().selected.id, saved.id);
+assert.equal(panel().busy, false);
+launcher().setChannel('TAPTAP');
+assert.equal(panel().channel, 'TAPTAP');
+assert.equal(panel().selected, undefined);
+panel().setChannel('STEAM_CN');
+launcher().setPath('inputA');
+const start = launcher();
+const doubled = [start.save(), start.save()];
+assert.equal(registrations.length, 2, 'two calls before render only register once');
+panel().setChannel('TAPTAP');
+assert.equal(launcher().path, '', 'the old platform path is not a valid input for the new channel');
+launcher().setPath('inputB');
+registrations[1].resolve({ ...saved, id: 'later' });
+await Promise.all(doubled);
+assert.equal(launcher().channel, 'TAPTAP');
+assert.equal(launcher().path, 'inputB', 'a late save keeps the new channel input');
+panel().setChannel('STEAM_CN');
+launcher().setPath('other');
+const changed = launcher().save();
+panel().select('new');
+registrations[2].resolve({ ...saved, id: 'later2' });
+await changed;
+assert.equal(launcher().selected.id, 'new', 'manual choice wins over registration');
+assert.ok(panel().options.some((game: { id: string }) => game.id === 'later2'));
+
+const failed = panel().refresh(true);
+scanErrors[3](new Error('scan failed'));
+await failed;
+assert.equal(launcher().error, 'scan failed');
+launcher().setPath('bad');
+const invalid = launcher().save();
+registrations[3].reject(new Error('registration failed'));
+await invalid;
+const recovered = panel().refresh(true);
+scans[4]([saved]);
+await recovered;
+assert.equal(launcher().error, 'registration failed', 'a fresh scan does not erase the local registration error');
+assert.equal(panel().error, '');
+now += 60_001;
+const old = launcher().refresh();
+const replacement = panel().refresh(true);
+scans[6]([saved]);
+await replacement;
+assert.equal(launcher().busy, false, 'an obsolete scan must not keep another view busy');
+now += 60_001;
+const latest = launcher().refresh();
+assert.equal(scans.length, 8);
+scans[7]([{ ...saved, id: 'latest' }]);
+scans[5]([saved]);
+await Promise.all([old, latest]);
+assert.equal(panel().selected.id, 'latest');
+launcher().setPath('request1');
+const edited = launcher().save();
+launcher().setPath('request2');
+registrations[4].resolve({ ...saved, id: 'request1' });
+await edited;
+assert.equal(launcher().path, 'request2', 'new text in the same channel also wins');
+assert.equal(panel().selected.id, 'latest');
+const obsolete = panel().refresh(true);
+launcher().setPath('requested');
+const registered = launcher().save();
+registrations[5].resolve({ ...saved, id: 'requested' });
+await registered;
+assert.equal(panel().busy, false, 'registration releases a superseded scan in every view');
+scanErrors[8](new Error('superseded'));
+await obsolete;
+await settle();
+assert.equal(panel().selected.id, 'requested');
+assert.equal(panel().error, '');
+launcher().setPath('last');
+const last = launcher().save();
+const beforeSave = panel().refresh(true);
+registrations[6].resolve({ ...saved, id: 'last' });
+await last;
+const fresh = panel().refresh(true);
+assert.equal(scans.length, 11, 'explicit rescan after registration always starts a new scan');
+scans[10]([{ ...saved, id: 'last' }, { ...saved, id: 'latest' }]);
+await fresh;
+scans[9]([{ ...saved, id: 'stale' }]);
+await beforeSave;
+await settle();
+assert.equal(panel().selected.id, 'last');
+assert.deepEqual(Array.from(panel().targets, (g: { id: string }) => g.id), ['last', 'latest']);
+
+async function rescan(games: unknown[]) {
+  const index = scans.length;
+  const done = panel().refresh(true);
+  scans[index](games);
+  await done;
+}
+const tap = (id: string) => ({ id, platform: 'TAPTAP', install_path: id, is_valid: true });
+panel().setChannel('TAPTAP');
+await rescan([tap('default'), tap('alternative'), saved]);
+assert.equal(launcher().selected.id, 'default');
+launcher().setPath('edited');
+const index = registrations.length;
+const editedSave = launcher().save();
+launcher().setPath('new-input');
+registrations[index].resolve(tap('edited'));
+await editedSave;
+await rescan([tap('edited'), tap('alternative'), tap('default'), saved]);
+assert.equal(panel().selected.id, 'default', 'reordering cannot select an obsolete registration');
+assert.equal(launcher().path, 'new-input');
+assert.equal(mount()().selected.id, 'default', 'a new consumer shares the implicit choice');
+panel().setChannel('STEAM_CN');
+panel().setChannel('TAPTAP');
+assert.equal(launcher().selected.id, 'default');
+await rescan([tap('alternative'), tap('edited'), saved]);
+assert.equal(panel().selected.id, 'alternative', 'removed defaults fall back immediately');
+await rescan([{ ...tap('alternative'), is_valid: false }, tap('edited'), saved]);
+assert.equal(panel().selected.id, 'edited', 'an invalid default is no longer usable');
+assert.equal(panel().options.length, 1);
+await rescan([saved]);
+assert.equal(panel().selected, undefined);
+await rescan([tap('base'), saved]);
+
+function twoSaves() {
+  const start = registrations.length;
+  launcher().setPath('older');
+  const older = launcher().save();
+  panel().setPath('newer');
+  const newer = panel().save();
+  return { older, newer, first: registrations[start], second: registrations[start + 1] };
+}
+const both = twoSaves();
+both.first.resolve(tap('older'));
+await both.older;
+assert.equal(panel().selected.id, 'base', 'earlier completion cannot steal a pending choice');
+both.second.resolve(tap('newer'));
+await both.newer;
+assert.equal(launcher().selected.id, 'newer');
+assert.equal(panel().path, '');
+assert.ok(panel().options.some((game: { id: string }) => game.id === 'older'));
+const reverse = twoSaves();
+reverse.second.resolve(tap('newest'));
+await reverse.newer;
+reverse.first.resolve(tap('stale'));
+await reverse.older;
+assert.equal(panel().selected.id, 'newest');
+const laterFailed = twoSaves();
+laterFailed.second.reject(new Error('latest failed'));
+await laterFailed.newer;
+laterFailed.first.resolve(tap('too-late'));
+await laterFailed.older;
+assert.equal(launcher().selected.id, 'newest', 'failure does not revive an earlier intent');
+assert.equal(panel().error, 'latest failed');
+const switched = twoSaves();
+panel().setChannel('STEAM_CN');
+switched.first.reject(new Error('wrong channel'));
+switched.second.resolve(tap('late-tap'));
+await Promise.all([switched.older, switched.newer]);
+assert.equal(launcher().selected.id, saved.id);
+assert.equal(launcher().error, '');
+panel().setChannel('TAPTAP');
+assert.equal(panel().selected.id, 'newest');
+assert.equal(panel().error, '');
+console.log('PASS lightweight launcher imports, target coalescing, late scans and registration');
