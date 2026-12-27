@@ -58,13 +58,16 @@ internal static class XingShuHotkeys
         new Binding(XingShuShortcut.ActionAssistSkipMonster, "行动辅助：自动放过怪物", XingShuConfigKeys.ActionAssistSkipMonsterHotkey, KeyCode.K),
         new Binding(XingShuShortcut.StatsBoardHold, "展开对局统计（按住）", XingShuConfigKeys.StatsBoardHoldHotkey, KeyCode.V)
     };
+    // A binding this window has no use for: it takes no key away from the others, and what is saved for it stays.
+    private static XingShuShortcut? _left;
     private static readonly KeyCode[] Keys = (KeyCode[])Enum.GetValues(typeof(KeyCode));
     private static bool _loaded, _waitForRelease;
     private static int _blockedFrame = -1;
     private static float _captureUntil;
     internal static int Revision { get; private set; }
     internal static int CapturingIndex { get; private set; } = -1;
-    internal static string Status { get; private set; } = "点击按键开始修改；按 Esc 取消。支持键盘、鼠标侧键及 Ctrl / Shift / Alt 组合键。";
+    internal const string Guide = "点击按键开始修改；按 Esc 取消。支持键盘、鼠标侧键及 Ctrl / Shift / Alt 组合键。";
+    internal static string Status { get; private set; } = Guide;
     internal static int Count => Bindings.Length;
 
     internal static Binding Get(XingShuShortcut action) { EnsureLoaded(); return Bindings[(int)action]; }
@@ -77,6 +80,11 @@ internal static class XingShuHotkeys
         _loaded = true;
         foreach (Binding binding in Bindings)
         {
+            if (binding.Action == _left)
+            {
+                binding.Set(KeyCode.None, XingShuHotkeyModifiers.None);
+                continue;
+            }
             KeyCode key = XingShuConfigService.GetKeyCode(binding.ConfigKey, binding.DefaultKey);
             var modifiers = (XingShuHotkeyModifiers)XingShuConfigService.GetInt(binding.ConfigKey + "_MODIFIERS", (int)binding.DefaultModifiers);
             string error;
@@ -90,6 +98,14 @@ internal static class XingShuHotkeys
                 if (Same(Bindings[i], Bindings[j].Key, Bindings[j].Modifiers))
                 { Bindings[i].Set(KeyCode.None, XingShuHotkeyModifiers.None); break; }
         Revision++;
+    }
+
+    internal static void Leave(XingShuShortcut action)
+    {
+        if (_left == action) return;
+        _left = action;
+        _loaded = false;
+        EnsureLoaded();
     }
 
     private static bool IsModifier(KeyCode key) => key == KeyCode.LeftControl || key == KeyCode.RightControl ||
@@ -134,6 +150,15 @@ internal static class XingShuHotkeys
         return true;
     }
 
+    /// <summary>Sets a key without waiting for it to be pressed, and says how that went.</summary>
+    internal static bool Change(XingShuShortcut action, KeyCode key, XingShuHotkeyModifiers modifiers)
+    {
+        CancelCapture();
+        bool changed = TrySet(action, key, modifiers, out string error);
+        Status = changed ? "已保存「" + Get(action).Name + "」：" + Display(action) : error;
+        return changed;
+    }
+
     private static void Persist(Binding binding)
     {
         XingShuConfigService.SetKeyCode(binding.ConfigKey, binding.Key);
@@ -144,7 +169,10 @@ internal static class XingShuHotkeys
     {
         EnsureLoaded(); CancelCapture();
         foreach (Binding binding in Bindings)
-        { binding.Set(binding.DefaultKey, binding.DefaultModifiers); Persist(binding); }
+        {
+            if (binding.Action == _left) continue;
+            binding.Set(binding.DefaultKey, binding.DefaultModifiers); Persist(binding);
+        }
         XingShuConfigService.Save(); Revision++;
         Status = "已恢复所有星枢快捷键的默认值。";
     }
@@ -156,6 +184,14 @@ internal static class XingShuHotkeys
         if (action == XingShuShortcut.Acceleration && binding.Key == KeyCode.LeftControl)
             return XingShuCentralInputManager.TryConsumeLeftCtrlTap(owner);
         return XingShuCentralInputManager.TryConsumeHotkeyChord(owner, binding.Key, binding.Modifiers, exactModifiers: true);
+    }
+
+    // F1 and its neighbours write nothing, so they work while something is typed as well.
+    internal static bool TryConsumeWhileTyping(XingShuShortcut action, string owner)
+    {
+        Binding binding = Get(action);
+        if (CapturingIndex >= 0 || _waitForRelease || Time.frameCount == _blockedFrame || binding.Key < KeyCode.F1 || binding.Key > KeyCode.F15) return false;
+        return XingShuCentralInputManager.TryConsumeHotkeyChord(owner, binding.Key, binding.Modifiers, exactModifiers: true, allowDuringTextEntry: true);
     }
 
     internal static bool IsHeld(XingShuShortcut action)

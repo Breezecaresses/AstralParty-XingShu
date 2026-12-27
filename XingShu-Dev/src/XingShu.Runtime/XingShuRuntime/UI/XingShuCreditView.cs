@@ -541,7 +541,7 @@ namespace XingShuRuntime.UI
             }
         }
 
-        private void SelectSubTab(int idx)
+        internal void SelectSubTab(int idx)
         {
             _subTab = Mathf.Clamp(idx, 0, _subPanels.Length - 1);
             for (int i = 0; i < _subPanels.Length; i++)

@@ -537,7 +537,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	private void Awake()
 	{
 		XingShuOverlayInput.Register(this, () => _visible, () => (!_isUGUIMode) ? XingShuOverlayInput.ScaledRect(_ballRect, EffectiveScale) : XingShuOverlayInput.ScreenRect(_ballButtonRt));
-		XingShuOverlayInput.Register(this, () => _visible && _menuOpen, () => (!_isUGUIMode) ? XingShuOverlayInput.ScaledRect(_menuRect, EffectiveScale) : XingShuOverlayInput.ScreenRect(_windowPanelRt));
+		XingShuOverlayInput.Register(this, () => _visible && _menuOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive, () => (!_isUGUIMode) ? XingShuOverlayInput.ScaledRect(_menuRect, EffectiveScale) : XingShuOverlayInput.ScreenRect(_windowPanelRt));
 		InitLogFile();
 		LogAssist("AssistBallGUI 插件唤醒 (Awake)");
 		Instance = this;
@@ -856,13 +856,13 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		XingShuUIFactory.AddOutline(_nativeSpeedBadgeText.gameObject, new Color(0.25f, 0.02f, 0.12f, 1f), new Vector2(1f, -1f));
 
 		// 2. 快捷控制气泡 Canvas（按当前 UI 中心三套皮肤区分：原版精致 / 毛玻璃 / 漫画贴纸）
-		BuildProgrammaticQuickMenu(XingShuUICenter.CenterStyle);
+		BuildProgrammaticQuickMenu(XingShuUICenter.SkinStyle);
 	}
 
 	private void EnsureQuickMenuSkinMatches(bool forceRebuild)
 	{
 		if (!_usingNativeBallUI) return;
-		int targetStyle = XingShuUICenter.CenterStyle;
+		int targetStyle = XingShuUICenter.SkinStyle;
 		if (targetStyle == 1) XingShuGlassSkin.EnsurePaletteInitialized();
 		else if (targetStyle == 2) XingShuComicSkin.EnsurePaletteInitialized();
 		int targetPaletteRev = targetStyle == 1
@@ -2419,11 +2419,25 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			{
 				UtilityRuntime.ReloadAndMountOfficialModules();
 			}
-			EnsureQuickMenuSkinMatches(forceRebuild: false);
-			SyncNativeQuickMenuState();
-			UpdateMenuPosition();
+			if (!XingShuRuntime.UI.XingShuUICenter.BoardActive)
+			{
+				EnsureQuickMenuSkinMatches(forceRebuild: false);
+				SyncNativeQuickMenuState();
+				UpdateMenuPosition();
+			}
 		}
 		ApplyMenuVisibility();
+		XingShuRuntime.UI.XingShuUICenter.SetQuickOpen(_visible && _menuOpen, BallOnScreen);
+	}
+
+	// In shares of the screen, from its upper left corner.
+	private Rect BallOnScreen
+	{
+		get
+		{
+			Rect ball = _isUGUIMode ? XingShuOverlayInput.ScreenRect(_ballButtonRt) : XingShuOverlayInput.ScaledRect(_ballRect, EffectiveScale);
+			return new Rect(ball.x / Screen.width, ball.y / Screen.height, ball.width / Screen.width, ball.height / Screen.height);
+		}
 	}
 
 	private void ApplyBallVisibility()
@@ -2438,7 +2452,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	{
 		if (_menuRootObj != null)
 		{
-			_menuRootObj.SetActive(_visible && _menuOpen);
+			_menuRootObj.SetActive(_visible && _menuOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive);
 		}
 	}
 
@@ -2467,7 +2481,9 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		Instance.SyncCoreUpdateBadge();
 		if (showStartupToast && !string.IsNullOrEmpty(_coreUpdateShortVersion))
 		{
-			Instance.ShowToast($"星枢核心有新版本 {_coreUpdateShortVersion}，进「插件与引擎」可局内一键热更", 6.0f);
+			Instance.ShowToast(XingShuRuntime.UI.XingShuUICenter.BoardActive
+				? $"星枢有新版本 {_coreUpdateShortVersion}，在功能中心的“管理插件”里可以直接更新"
+				: $"星枢核心有新版本 {_coreUpdateShortVersion}，进「插件与引擎」可局内一键热更", 6.0f);
 		}
 	}
 
@@ -2717,6 +2733,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 				ClampBall();
 				_ballPos = _ballButtonRt.anchoredPosition;
 				UpdateMenuPosition();
+				if (_menuOpen) XingShuRuntime.UI.XingShuUICenter.SetQuickOpen(true, BallOnScreen);
 			}
 		}
 	}
@@ -2835,7 +2852,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 		if (_uguiTooltipObj != null && _ballButtonRt != null)
 		{
-			int uiStyle = XingShuRuntime.UI.XingShuUICenter.CenterStyle;
+			int uiStyle = XingShuRuntime.UI.XingShuUICenter.SkinStyle;
 			bool glass = uiStyle == 1;
 			bool comic = uiStyle == 2;
 			if (comic) XingShuRuntime.UI.XingShuComicSkin.EnsurePaletteInitialized();
@@ -3003,7 +3020,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 					_visible = true;
 				}
 				DrawModernBall();
-				if (_menuOpen && !XingShuRuntime.UI.XingShuUICenter.IsOpen)
+				if (_menuOpen && !XingShuRuntime.UI.XingShuUICenter.IsOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive)
 				{
 					DrawModernWindow();
 					Event current = Event.current;

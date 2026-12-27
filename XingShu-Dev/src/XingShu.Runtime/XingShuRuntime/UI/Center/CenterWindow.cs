@@ -1,0 +1,475 @@
+using System;
+using System.Collections.Generic;
+
+namespace XingShuRuntime.UI.Center;
+
+/// <summary>
+/// The function centre: what is chosen, searched and unfolded, and what a click does. The two looks share it. Draw lays
+/// the whole thing out anew; nothing here touches the game except through CenterWorld.
+/// </summary>
+internal sealed partial class CenterWindow
+{
+    internal const int Tiles = 0, Beside = 1;
+    internal const string LookPage = "@look", KeysPage = "@keys";
+    private const string FirstChoice = "hand-organizer";
+    private const int MostQuick = 6;
+
+    private readonly CenterWorld _world;
+    private readonly HashSet<string> _unfolded = new HashSet<string>();
+
+    internal bool Open, QuickOpen;
+    internal string Chosen { get; private set; } = FirstChoice;
+    internal string Query { get; private set; } = "";
+    // Something changed that is not in the settings, so it has to be drawn again.
+    internal bool Stale = true;
+
+    // The page of the full settings in front of the window, with its name.
+    private string _page;
+    private string _news;
+    private Action _undo;
+    private float _newsLeft;
+    private string _sure;
+    private float _sureLeft;
+
+    private float _width, _height;
+
+    internal CenterWindow(CenterWorld world)
+    {
+        _world = world;
+    }
+
+    internal bool PageOpen => _page != null;
+    internal bool NewsShown => _news != null;
+    // The play can be seen: beside the window, or because the window has stepped aside for a moment.
+    internal bool LetsSee => _page == null && (_world.Look == Beside || _held != null);
+
+    // ── What there is ──
+
+    internal List<CenterFeature> Shown()
+    {
+        var shown = new List<CenterFeature>();
+        foreach (CenterFeature feature in CenterCatalog.Features)
+        {
+            if (feature.Id == "plugin-manage") shown.AddRange(_world.Plugins());
+            if (_world.Available(feature)) shown.Add(feature);
+        }
+        return shown;
+    }
+
+    internal CenterFeature Find(string id)
+    {
+        CenterFeature feature = CenterCatalog.Find(id);
+        if (feature != null) return _world.Available(feature) ? feature : null;
+        foreach (CenterFeature plugin in _world.Plugins())
+            if (plugin.Id == id) return plugin;
+        return null;
+    }
+
+    internal bool HasSwitch(CenterFeature feature) => feature.SumOf != null || !feature.Go && _world.Store.Item(feature.Id, "on") != null;
+
+    internal bool IsOn(CenterFeature feature)
+    {
+        if (feature.SumOf != null)
+        {
+            foreach (string id in feature.SumOf)
+                if (_world.Store.Item(feature.Id, id)?.On == true) return true;
+            return false;
+        }
+        CenterBinding on = _world.Store.Item(feature.Id, "on");
+        return on == null || on.On;
+    }
+
+    // Features that are several switches in one: which of them were on when it was turned off here.
+    private readonly Dictionary<string, List<string>> _parted = new Dictionary<string, List<string>>();
+
+    internal void Flip(CenterFeature feature)
+    {
+        bool on = !IsOn(feature);
+        if (feature.SumOf != null)
+        {
+            // Off and on again brings back those that were on.
+            _parted.TryGetValue(feature.Id, out List<string> before);
+            if (!on) _parted[feature.Id] = before = new List<string>();
+            foreach (string id in feature.SumOf)
+            {
+                CenterBinding part = _world.Store.Item(feature.Id, id);
+                if (part == null) continue;
+                if (!on && part.On) before.Add(id);
+                if (!on || before == null || before.Count == 0 || before.Contains(id)) part.Write(on ? 1f : 0f);
+            }
+        }
+        else
+        {
+            _world.Store.Item(feature.Id, "on")?.Write(on ? 1f : 0f);
+        }
+        Stale = true;
+    }
+
+    private bool ItemShown(CenterFeature feature, CenterItem item)
+    {
+        CenterBinding binding = _world.Store.Item(feature.Id, item.Id);
+        if (binding == null) return item.Kind == CenterKind.Note && item.Name != null;
+        if (binding.Shown != null && !binding.Shown()) return false;
+        if (item.Kind == CenterKind.Note && binding.Says != null && binding.Says() == null) return false;
+        return item.When == null || (int)Math.Round(_world.Store.Item(feature.Id, item.When)?.Read() ?? -1f) == item.WhenOption;
+    }
+
+    private List<CenterItem> ShownOf(CenterFeature feature, CenterItem[] items)
+    {
+        var shown = new List<CenterItem>();
+        foreach (CenterItem item in items)
+            if (ItemShown(feature, item)) shown.Add(item);
+        return shown;
+    }
+
+    // ── What can be done ──
+
+    internal void Choose(string id)
+    {
+        _page = null;
+        if (id != LookPage && id != KeysPage && Find(id) == null) return;
+        if (Chosen == KeysPage && id != KeysPage) _world.CancelKey();
+        // Nothing was found, and that would be all there is to see.
+        if ((id == LookPage || id == KeysPage) && Query.Length > 0 && !AnyHit()) Query = "";
+        if (Chosen != id) _drafts.Clear();
+        Chosen = id;
+        _keep++;
+        Stale = true;
+    }
+
+    // The side list closes what is open when it is clicked again.
+    private void ChooseOrClose(string id)
+    {
+        if (Chosen == id)
+        {
+            if (id == KeysPage) _world.CancelKey();
+            if (id == KeysPage || id == LookPage) _railGroup = null;
+            Chosen = "";
+            Stale = true;
+        }
+        else
+        {
+            Choose(id);
+        }
+    }
+
+    internal void Search(string words)
+    {
+        Query = words ?? "";
+        Stale = true;
+        if (Query.Trim().Length == 0) return;
+        CenterFeature best = null;
+        int most = 0;
+        foreach (CenterFeature feature in Shown())
+        {
+            int hit = Hit(feature);
+            if (hit <= most) continue;
+            most = hit;
+            best = feature;
+        }
+        if (best == null) return;
+        if (Chosen != best.Id) Choose(best.Id);
+        // What was looked for is under the fold.
+        if (most == 1)
+            foreach (CenterItem item in best.More)
+                if (Mentions(item)) _unfolded.Add(best.Id);
+    }
+
+    private static string Bare(string words) => words == null ? "" : words.ToLowerInvariant().Replace(" ", "").Replace("|", "");
+
+    private bool Mentions(CenterItem item)
+    {
+        string looked = Bare(Query);
+        if (looked.Length == 0) return false;
+        if (Bare(item.Name).Contains(looked) || Bare(item.Hint).Contains(looked)) return true;
+        if (item.Options != null)
+            foreach (string option in item.Options)
+                if (Bare(option).Contains(looked)) return true;
+        return false;
+    }
+
+    /// <summary>3: by its name, 2: by the name it had before, 1: by what it does or one of its settings.</summary>
+    internal int Hit(CenterFeature feature)
+    {
+        string looked = Bare(Query);
+        if (looked.Length == 0 || Bare(feature.Title).Contains(looked)) return 3;
+        if (Bare(feature.Old).Contains(looked)) return 2;
+        if (Bare(feature.What).Contains(looked)) return 1;
+        foreach (CenterItem item in feature.First)
+            if (Mentions(item)) return 1;
+        foreach (CenterItem item in feature.More)
+            if (Mentions(item)) return 1;
+        return 0;
+    }
+
+    private bool AnyHit()
+    {
+        foreach (CenterFeature feature in Shown())
+            if (Hit(feature) > 0) return true;
+        return false;
+    }
+
+    internal void Say(string news, Action undo = null)
+    {
+        _news = news;
+        _undo = undo;
+        _newsLeft = undo != null ? 6f : 2.5f;
+        Stale = true;
+    }
+
+    private void Undo()
+    {
+        Action undo = _undo;
+        _news = null;
+        _undo = null;
+        undo?.Invoke();
+        Stale = true;
+    }
+
+    internal void Tick(float seconds, bool pressed)
+    {
+        if (_held != null || _sizeBefore != null)
+        {
+            if (!pressed) _heldLeft -= seconds;
+            if (_heldLeft <= 0f)
+            {
+                _held = null;
+                _sizeBefore = null;
+                Stale = true;
+            }
+        }
+        if (_news != null && (_newsLeft -= seconds) <= 0f)
+        {
+            _news = null;
+            _undo = null;
+            Stale = true;
+        }
+        if (_sure != null && (_sureLeft -= seconds) <= 0f)
+        {
+            _sure = null;
+            Stale = true;
+        }
+    }
+
+    /// <summary>One step back: the page, the search, then the window itself.</summary>
+    internal void Back()
+    {
+        if (PlacingNow) CancelPlacing();
+        else if (_world.KeyWaiting != null) _world.CancelKey();
+        else if (_page != null) ClosePage();
+        else if (QuickOpen) QuickOpen = false;
+        else if (Query.Length > 0) Query = "";
+        else _world.Close();
+        Stale = true;
+    }
+
+    internal void ShowPage(string name)
+    {
+        _page = name;
+        Stale = true;
+    }
+
+    internal void ClosePage()
+    {
+        _page = null;
+        Stale = true;
+    }
+
+    // What was typed and not saved would look like it was.
+    internal void Leave()
+    {
+        ClosePage();
+        _drafts.Clear();
+        if (Query.Length > 0) Search("");
+    }
+
+    // ── Back to how it was delivered ──
+
+    private void Reset(CenterFeature feature)
+    {
+        var back = new List<Action>();
+        CenterBinding on = feature.SumOf == null ? _world.Store.Item(feature.Id, "on") : null;
+        bool was = on != null && on.On;
+        Action also = _world.Store.Also(feature.Id)?.Invoke();
+        if (also != null) back.Add(also);
+        // Twice, as one of them may decide what the default of another is, or whether it can be written.
+        for (int round = 0; round < 2; round++)
+        foreach (CenterItem[] items in new[] { feature.First, feature.More })
+        foreach (CenterItem item in items)
+        {
+            CenterBinding binding = _world.Store.Item(feature.Id, item.Id);
+            if (binding == null) continue;
+            Restore(binding, back);
+            if (binding.Each != null)
+                foreach (CenterBinding each in binding.Each) Restore(each, back);
+            if (item.Kind != CenterKind.Text || !binding.CanGoBack) continue;
+            _drafts.Remove(feature.Id + "/" + item.Id);
+            string text = binding.ReadText();
+            if (string.IsNullOrEmpty(text)) continue;
+            back.Add(() => binding.Press(text));
+            binding.Press("");
+        }
+        // Where the switch is made of the settings. What puts those back puts it back as well.
+        if (on != null && on.On != was) on.Write(was ? 1f : 0f);
+        foreach (string id in feature.Places)
+        {
+            CenterPlace place = _world.Store.Place(feature.Id, id);
+            if (place == null) continue;
+            back.Add(Remember(place));
+            place.Reset?.Invoke();
+        }
+        if (back.Count == 0)
+        {
+            Say("“" + feature.Name + "”已经是默认设置");
+            return;
+        }
+        Say("“" + feature.Name + "”已恢复默认", () =>
+        {
+            // The last change first: a choice may decide what the others mean.
+            for (int i = back.Count - 1; i >= 0; i--) back[i]();
+        });
+    }
+
+    private static void Restore(CenterBinding binding, List<Action> back)
+    {
+        if (binding.Read == null || binding.Write == null) return;
+        Action<float> put = binding.Put ?? binding.Write;
+        float was = binding.Read();
+        if (Math.Abs(was - binding.Normal) < .0005f) return;
+        // A range that none of the options stands for cannot be put back by a choice.
+        if (!binding.Picks || was >= 0f || binding.Normal < 0f) back.Add(() => put(was));
+        put(binding.Normal);
+    }
+
+    private static Action Remember(CenterPlace place)
+    {
+        if (place.Keep != null) return place.Keep();
+        float scale = place.Scale?.Invoke() ?? 0f, x = place.X?.Invoke() ?? 0f, y = place.Y?.Invoke() ?? 0f;
+        bool locked = place.Locked?.Invoke() ?? true;
+        return () =>
+        {
+            place.SetScale?.Invoke(scale);
+            place.SetX?.Invoke(x);
+            place.SetY?.Invoke(y);
+            place.SetLocked?.Invoke(locked);
+        };
+    }
+
+    // ── Drawing ──
+
+    /// <summary>The screen is as high as 1080 and as wide as its shape makes it.</summary>
+    internal CenterNode Draw(float width, float height)
+    {
+        Stale = false;
+        _width = width;
+        _height = height;
+        var root = new CenterNode(CenterShape.Group, 0f, 0f, width, height, "root");
+        if (PlacingNow)
+        {
+            DrawPlacing(root);
+        }
+        else if (Open)
+        {
+            if (_page != null) DrawPage(root);
+            else if (_world.Look == Beside) DrawBeside(root);
+            else DrawTiles(root);
+        }
+        else if (QuickOpen)
+        {
+            DrawQuick(root);
+        }
+        if (_news != null) DrawNews(root);
+        return root;
+    }
+
+    private void DrawNews(CenterNode root)
+    {
+        float words = _world.WordsWidth(_news, 20f, false), wide = words + 44f + (_undo != null ? 98f : 0f);
+        // In the side look it stays over the panel, away from the play.
+        float middle = Open && _page == null && _world.Look == Beside ? BesideMiddle() : _width * .5f;
+        CenterNode news = root.Group(Math.Max(16f, Math.Min(_width - wide - 16f, middle - wide * .5f)), _height - (PlacingNow ? 210f : 96f), wide, 60f, _undo != null || Open ? "news" : "word");
+        // Beside the button is not on what lies under it.
+        news.Solid = _undo != null || Open;
+        news.Box(CenterPlate.Toast, 0f, 0f, wide, 60f);
+        news.Words(_news, 22f, 0f, words + 4f, 60f, 20f, CenterInk.White);
+        if (_undo != null) ButtonAt(news, "撤销", wide - 92f, 8f, 76f, 44f, true, Undo, 18f);
+    }
+
+    // ── Parts used everywhere ──
+
+    private float Wide(string text, float size, bool plain = false) => _world.WordsWidth(text, size, plain);
+
+    private float High(string text, float size, float width, bool plain = false) => _world.WordsHeight(text, size, plain, width);
+
+    private static CenterNode ButtonAt(CenterNode into, string text, float x, float y, float w, float h, bool bright, Action press, float size = 19f, string icon = null)
+    {
+        CenterNode button = into.Group(x, y, w, h);
+        button.Plate = bright ? CenterPlate.Bright : CenterPlate.Button;
+        button.Click(press, text);
+        int color = bright ? CenterInk.OnYellow : CenterInk.White;
+        if (icon == null)
+        {
+            button.Words(text, 0f, 0f, w, h, size, color, CenterAlign.Middle);
+        }
+        else
+        {
+            button.Glyph(icon, 14f, (h - 22f) * .5f, 22f, color);
+            button.Words(text, 43f, 0f, w - 55f, h, size, color);
+        }
+        return button;
+    }
+
+    private float ButtonWidth(string text, float size = 19f, bool icon = false) => (float)Math.Ceiling(Wide(text, size)) + (icon ? 63f : 42f);
+
+    private static CenterNode Square(CenterNode into, string icon, float x, float y, string says, Action press)
+    {
+        CenterNode button = into.Group(x, y, 48f, 48f);
+        button.Plate = CenterPlate.Button;
+        button.Click(press, says);
+        button.Glyph(icon, 12f, 12f, 24f, CenterInk.White);
+        return button;
+    }
+
+    // Underlined words that lead somewhere.
+    private CenterNode Link(CenterNode into, string text, float x, float y, float h, float size, Action press)
+    {
+        float w = (float)Math.Ceiling(Wide(text, size)) + 2f;
+        CenterNode link = into.Group(x, y, w, h);
+        link.Click(press, text);
+        link.Words(text, 0f, 0f, w, h, size, CenterInk.Soft);
+        link.Box(CenterPlate.Underline, 0f, h * .5f + size * .62f, w - 2f, 2f);
+        return link;
+    }
+
+    private static void SwitchAt(CenterNode into, float x, float y, bool on, bool idle, string says, Action flip)
+    {
+        CenterNode all = into.Group(x, y, 64f, 44f);
+        all.Click(flip, says);
+        all.Box(!on ? CenterPlate.TrackOff : idle ? CenterPlate.TrackIdle : CenterPlate.TrackOn, 0f, 5f, 64f, 34f);
+        all.Box(on ? CenterPlate.KnobOn : CenterPlate.KnobOff, on ? 34f : 8f, 12f, 22f, 20f);
+    }
+
+    private void Finder(CenterNode into, float x, float y, float w)
+    {
+        into.Box(CenterPlate.Well, x, y, w, 48f);
+        into.Glyph("find", x + 14f, y + 13f, 22f, CenterInk.White);
+        var input = new CenterNode(CenterShape.Input, x + 46f, y + 4f, w - 56f - (Query.Length > 0 ? 34f : 0f), 40f, "find")
+        {
+            Text = Query, Hint = "搜功能或设置", Size = 18f, Context = "center_find", Typed = Search, Says = "搜功能或设置",
+        };
+        into.Add(input);
+        if (Query.Length == 0) return;
+        CenterNode clear = into.Group(x + w - 46f, y + 2f, 44f, 44f);
+        clear.Click(() => Search(""), "清空搜索");
+        clear.Glyph("close", 13f, 13f, 18f, CenterInk.Soft);
+    }
+
+    private static void HeaderDots(CenterNode into, float right, float y, float w, float h)
+    {
+        // Printed dots that fade out to the left, in steps of whole dots.
+        const float Tile = 13f, Steps = 8f;
+        float step = (float)Math.Floor(w / Steps / Tile) * Tile;
+        for (int i = 0; i < (int)Steps; i++)
+            into.Add(new CenterNode(CenterShape.Dots, right - step * (i + 1), y, step, h) { Color = CenterInk.Dots, Alpha = 1f - i / Steps });
+    }
+}

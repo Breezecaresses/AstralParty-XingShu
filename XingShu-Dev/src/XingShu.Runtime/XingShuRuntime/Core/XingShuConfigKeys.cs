@@ -248,6 +248,10 @@ internal static class XingShuConfigKeys
 
 	internal const bool MonsterArrowBoostEnabledDefault = true;
 
+	// What the arrow of a monster shows: one bit for each of the four parts.
+	internal const string MonsterRouteParts = "XINGSHU_MONSTER_ROUTE_PARTS_V1";
+	internal const int MonsterRoutePartsDefault = 15;
+
 	internal const string MatchKillFightSize = "XINGSHU_MATCH_KILL_FIGHT_SIZE";
 
 	internal const int MatchKillFightSizeDefault = 26;
@@ -524,6 +528,9 @@ internal static class XingShuConfigKeys
 	internal const float MatchShopPanelScaleMax = 1.60f;
 	internal const string MatchShopPanelLocked = "XINGSHU_SHOP_PANEL_LOCKED";
 	internal const bool MatchShopPanelLockedDefault = false;
+	// Off: neither the shelf that pops up nor the window with the record.
+	internal const string ShopTrackerEnabled = "XINGSHU_SHOP_TRACKER_ENABLED";
+	internal const bool ShopTrackerEnabledDefault = true;
 
 	internal const string MatchChipPanelVisible = "XINGSHU_CHIP_PANEL_VISIBLE";
 	internal const bool MatchChipPanelVisibleDefault = false;
@@ -537,6 +544,8 @@ internal static class XingShuConfigKeys
 	internal const float MatchChipPanelScaleMax = 1.60f;
 	internal const string MatchChipPanelLocked = "XINGSHU_CHIP_PANEL_LOCKED";
 	internal const bool MatchChipPanelLockedDefault = false;
+	internal const string ChipTrackerEnabled = "XINGSHU_CHIP_TRACKER_ENABLED";
+	internal const bool ChipTrackerEnabledDefault = true;
 
 	internal const string ChipColorByQuality = "XINGSHU_CHIP_COLOR_BY_QUALITY";
 	internal const bool ChipColorByQualityDefault = true;
@@ -645,6 +654,16 @@ internal static class XingShuConfigKeys
 	// 功能中心界面风格 (0=原版精致 UI 皮肤, 1=毛玻璃圆角通透框架, 2=漫画贴纸风皮肤)
 	internal const string UiCenterStyle = "XINGSHU_UI_CENTER_STYLE";
 	internal const int UiCenterStyleDefault = 0;
+	// On a computer: 3 = everything on one board, 4 = a panel at the side of the play. It comes with the board. Kept apart from the
+	// skins, of which an older version finds the one that was chosen for it.
+	internal const string UiCenterDesktopStyle = "XINGSHU_UI_CENTER_DESKTOP_STYLE";
+	internal const int UiCenterDesktopStyleDefault = 3;
+	// The panel stands on the left (0) or on the right (1).
+	internal const string UiCenterSide = "XINGSHU_UI_CENTER_SIDE";
+	internal const int UiCenterSideDefault = 1;
+	// The features that have a switch in the small panel of the ball, in their order.
+	internal const string UiCenterQuick = "XINGSHU_UI_CENTER_QUICK";
+	internal const string UiCenterQuickDefault = "game-speed,knockback-preview,hand-monitor,hand-organizer";
 
 	// 漫画贴纸风皮肤配色预设 (0=派对明彩, 1=霓虹漫夜, 2=蜜桃汽水, 3=赛博青柠)
 	internal const string UiComicThemePreset = "XINGSHU_UI_COMIC_PRESET";
@@ -967,6 +986,8 @@ internal static class XingShuConfigKeys
 	internal const bool ActionAssistAutoSkipShopDefault = false;
 	internal const string ActionAssistAutoSkipMonster = "XINGSHU_ACTION_ASSIST_AUTO_SKIP_MONSTER";
 	internal const bool ActionAssistAutoSkipMonsterDefault = false;
+	// Whether the two above have been separated from the switch of the assistant.
+	internal const string ActionAssistSkipSeparate = "XINGSHU_ACTION_ASSIST_SKIP_SEPARATE";
 	internal const string ActionAssistSkipShopHotkey = "XINGSHU_ACTION_ASSIST_SKIP_SHOP_HOTKEY";
 	internal const string ActionAssistSkipMonsterHotkey = "XINGSHU_ACTION_ASSIST_SKIP_MONSTER_HOTKEY";
 

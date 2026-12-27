@@ -93,6 +93,8 @@ namespace XingShuRuntime.Utilities
         protected abstract float DefaultScale { get; }
         protected abstract string LockedConfigKey { get; }
         protected abstract bool DefaultLocked { get; }
+        // The switch of the whole feature. The window has a switch of its own.
+        protected abstract bool FeatureOn { get; }
 
         protected bool Mobile => XingShuMobileUIHelper.IsMobile;
         protected virtual float PanelWidth => Mobile ? 548f : 520f;
@@ -105,6 +107,8 @@ namespace XingShuRuntime.Utilities
         internal bool InstanceVisible => _userVisible;
         internal float InstanceScale => _userScale;
         internal bool InstanceLocked => _locked;
+        internal float InstanceX => _posX;
+        internal float InstanceY => _posY;
 
         protected virtual void InitState()
         {
@@ -152,6 +156,13 @@ namespace XingShuRuntime.Utilities
             ApplyLayout();
         }
 
+        internal void SetPositionNow(float x, float y)
+        {
+            _posX = x;
+            _posY = y;
+            ApplyLayout();
+        }
+
         internal void SetLockedNow(bool locked)
         {
             _locked = locked;
@@ -181,7 +192,7 @@ namespace XingShuRuntime.Utilities
 
         private bool IsActuallyShowing()
         {
-            return _root != null && _root.activeInHierarchy && _userVisible && BattleStatsOverlay.HasActiveBattleContext && !BattleStatsOverlay.IsReportOpen;
+            return _root != null && _root.activeInHierarchy && _userVisible && FeatureOn && BattleStatsOverlay.IsInMatch && !BattleStatsOverlay.IsReportOpen;
         }
 
         private void LateUpdate()
@@ -192,7 +203,7 @@ namespace XingShuRuntime.Utilities
         protected void SyncVisibilityAndRefresh(bool force)
         {
             // The report is a picture of its own, and is saved from the screen.
-            bool shouldShow = _userVisible && BattleStatsOverlay.HasActiveBattleContext && !BattleStatsOverlay.IsReportOpen;
+            bool shouldShow = _userVisible && FeatureOn && BattleStatsOverlay.IsInMatch && !BattleStatsOverlay.IsReportOpen;
             if (!shouldShow)
             {
                 if (_root != null && _root.activeSelf)

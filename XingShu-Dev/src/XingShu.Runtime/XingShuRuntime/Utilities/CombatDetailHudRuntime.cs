@@ -381,6 +381,33 @@ internal sealed class CombatDetailHudRuntime : MonoBehaviour
         }
     }
 
+    /// <summary>Remembers where everything is. What it returns puts it back there.</summary>
+    internal static System.Action KeepLayout()
+    {
+        int placement = Placement;
+        bool locked = Locked;
+        string[] keys =
+        {
+            XingShuConfigKeys.CombatDetailHudScale, XingShuConfigKeys.CombatDetailHudOffsetY, XingShuConfigKeys.CombatDetailHudAtkX,
+            XingShuConfigKeys.CombatDetailHudAtkY, XingShuConfigKeys.CombatDetailHudDefX, XingShuConfigKeys.CombatDetailHudDefY
+        };
+        float[] normal =
+        {
+            DefaultScale, XingShuConfigKeys.CombatDetailHudOffsetYDefault, XingShuConfigKeys.CombatDetailHudAtkXDefault,
+            XingShuConfigKeys.CombatDetailHudAtkYDefault, XingShuConfigKeys.CombatDetailHudDefXDefault, XingShuConfigKeys.CombatDetailHudDefYDefault
+        };
+        var were = new float[keys.Length];
+        for (int i = 0; i < keys.Length; i++) were[i] = XingShuConfigService.GetFloat(keys[i], normal[i]);
+        return () =>
+        {
+            XingShuConfigService.SetInt(XingShuConfigKeys.CombatDetailHudPlacement, placement);
+            for (int i = 0; i < keys.Length; i++) XingShuConfigService.SetFloat(keys[i], were[i]);
+            XingShuConfigService.SetBool(XingShuConfigKeys.CombatDetailHudLocked, locked);
+            XingShuConfigService.Save();
+            if (_instance != null) _instance.ReloadLayout();
+        };
+    }
+
     internal static void ResetLayout()
     {
         XingShuConfigService.SetInt(XingShuConfigKeys.CombatDetailHudDisplayMode, XingShuConfigKeys.CombatDetailHudDisplayModeDefault);
@@ -394,17 +421,19 @@ internal sealed class CombatDetailHudRuntime : MonoBehaviour
         XingShuConfigService.SetFloat(XingShuConfigKeys.CombatDetailHudDefY, XingShuConfigKeys.CombatDetailHudDefYDefault);
         XingShuConfigService.SetBool(XingShuConfigKeys.CombatDetailHudLocked, XingShuConfigKeys.CombatDetailHudLockedDefault);
         XingShuConfigService.Save();
-        if (_instance != null)
-        {
-            _instance.LoadConfig();
-            _instance._draggingAtk = false;
-            _instance._draggingDef = false;
-            _instance._atkSig = string.Empty;
-            _instance._defSig = string.Empty;
-            _instance.RefreshInteractionStates();
-            _instance._dirty = true;
-            _instance._nextTick = 0f;
-        }
+        if (_instance != null) _instance.ReloadLayout();
+    }
+
+    private void ReloadLayout()
+    {
+        LoadConfig();
+        _draggingAtk = false;
+        _draggingDef = false;
+        _atkSig = string.Empty;
+        _defSig = string.Empty;
+        RefreshInteractionStates();
+        _dirty = true;
+        _nextTick = 0f;
     }
 
     public static void Install(GameObject host)

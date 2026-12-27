@@ -1,0 +1,615 @@
+using System.Collections.Generic;
+
+namespace XingShuRuntime.UI.Center;
+
+internal enum CenterKind { Note, Switch, Choice, Slider, Many, Button, Text, Swatch }
+
+/// <summary>One line of the settings of a feature. What it reads and writes is in CenterBindings, under Feature/Id.</summary>
+internal sealed class CenterItem
+{
+    internal CenterKind Kind;
+    internal string Id, Name, Hint, Action, Unit = "";
+    internal string[] Options;
+    internal int[] Colors;
+    internal float Least, Most, Step;
+    // It changes something that can be on the screen now, so the window steps aside while it is dragged.
+    internal bool Live;
+    // Shown only while the choice named here has this option.
+    internal string When;
+    internal int WhenOption;
+    // The key that does the same.
+    internal string Shortcut;
+    // Cannot be undone, so the button asks once more.
+    internal bool Twice;
+}
+
+/// <summary>A feature of the centre: a tile of the board, a line of the side list.</summary>
+internal sealed class CenterFeature
+{
+    internal string Group, Id, Title, Old, What;
+    // The page of the full settings, and the module that has to be loaded for it.
+    internal int Tab;
+    // A page without a switch.
+    internal bool Go;
+    // Without a switch of its own: on while any of these items is on.
+    internal string[] SumOf;
+    internal CenterItem[] First = new CenterItem[0], More = new CenterItem[0];
+    // The parts of it that can be put somewhere else on the screen, under Feature/Id.
+    internal string[] Places = new string[0];
+    // Name, shortcut.
+    internal string[][] Keys = new string[0][];
+    // Whose idea or work it is built on.
+    internal string Thanks;
+    // Pages of plugins come from the host, not from the catalogue.
+    internal object External;
+
+    internal string Name => Title.Replace("|", "");
+}
+
+/// <summary>
+/// Everything the function centre offers, in the order it is shown. Words only: no other class of the runtime is used
+/// here, so the tests can read it. The bar in a title is where the tile breaks the line.
+/// </summary>
+internal static class CenterCatalog
+{
+    internal static readonly string[][] Groups =
+    {
+        new[] { "walk", "走棋时", "走棋" }, new[] { "fight", "战斗时", "战斗" }, new[] { "team", "玩家信息", "玩家" },
+        new[] { "auto", "自动处理", "自动" }, new[] { "room", "房间和|好友", "房间" }, new[] { "view", "画面和|声音", "画面" },
+        new[] { "plug", "插件", "插件" },
+    };
+
+    private static CenterItem S(string id, string name, string hint = null, string key = null) =>
+        new CenterItem { Kind = CenterKind.Switch, Id = id, Name = name, Hint = hint, Shortcut = key };
+
+    private static CenterItem G(string id, string name, string hint, params string[] options) =>
+        new CenterItem { Kind = CenterKind.Choice, Id = id, Name = name, Hint = hint, Options = options };
+
+    private static CenterItem P(string id, string name, string hint, params string[] options) =>
+        new CenterItem { Kind = CenterKind.Many, Id = id, Name = name, Hint = hint, Options = options };
+
+    private static CenterItem R(string id, string name, float least, float most, float step, string unit = "%", bool live = true, string hint = null) =>
+        new CenterItem { Kind = CenterKind.Slider, Id = id, Name = name, Least = least, Most = most, Step = step, Unit = unit, Live = live, Hint = hint };
+
+    private static CenterItem B(string id, string name, string action, string hint = null) =>
+        new CenterItem { Kind = CenterKind.Button, Id = id, Name = name, Action = action, Hint = hint };
+
+    private static CenterItem T(string id, string name, string hint, string action) =>
+        new CenterItem { Kind = CenterKind.Text, Id = id, Name = name, Hint = hint, Action = action };
+
+    // The text of a note comes from its binding when it has one. Without a text the note is left out.
+    private static CenterItem N(string id, string text = null) =>
+        new CenterItem { Kind = CenterKind.Note, Id = id, Name = text };
+
+    private static CenterItem When(string choice, int option, CenterItem item)
+    {
+        item.When = choice;
+        item.WhenOption = option;
+        return item;
+    }
+
+    private static CenterItem Twice(CenterItem item)
+    {
+        item.Twice = true;
+        return item;
+    }
+
+    private static readonly string[] After = { "5 秒", "10 秒", "30 秒", "不收" };
+
+    internal static readonly CenterFeature[] Features =
+    {
+        // ── 走棋时 ──
+        new CenterFeature
+        {
+            Group = "walk", Id = "action-assist", Tab = 26, Title = "路线|预览", Old = "行动辅助 目的地 导航条",
+            What = "轮到你走时，先看能去哪些格子。点一下看路线，再点一下就走过去。",
+            First = new[]
+            {
+                S("list", "列出能去的格子"), S("fork", "岔路自动选对方向", "先在上面的列表里选好要去的格子"),
+                S("hover", "指着遥控骰子时先看落点", "“命运的指引”也一样"),
+            },
+            More = new[]
+            {
+                P("show", "选点数时显示", "使用遥控骰子，或者技能让你选点数时", "落点图标", "棋盘上的路线", "落点和途中有什么", "按路线筛选"),
+                S("camera", "在岔路口选格子时，镜头移过去", "也要先列出能去的格子"), S("speed", "移动按钮旁写出多走或少走几步"),
+                S("star", "隐藏“可升星”横幅"),
+            },
+            Places = new[] { "list", "icons" },
+        },
+        new CenterFeature
+        {
+            Group = "walk", Id = "thinking-time", Tab = 0, Title = "思考|时间", Old = "游戏变速 思考时间倍数 倒计时 145",
+            What = "选人、出牌、选筹码时，给你更长的倒计时。观战和看回放时不变。",
+            First = new[]
+            {
+                G("times", "延长到原来的", null, "2 倍", "3 倍", "5 倍", "10 倍", "20 倍"),
+                S("cap", "最多 145 秒", "再长服务器会直接跳过你"),
+            },
+        },
+        new CenterFeature
+        {
+            Group = "walk", Id = "hand-organizer", Tab = 25, Title = "手牌|整理", Old = "合并 排序 书签",
+            What = "一样的牌叠在一起，上方写出攻击、防御、效果各有几张。只改显示，不改真实的牌。",
+            First = new[]
+            {
+                G("look", "面板样式", null, "书签", "横条", "浮标"), S("stack", "叠起一样的牌", "费用不同的不叠，临时牌也不和普通牌叠"),
+                S("sort", "按攻击、防御、效果排列"), S("hide", "不显示面板", "叠牌和排列照常，但不能只看其中一类"),
+            },
+            Places = new[] { "panel" }, Keys = new[] { new[] { "展开第二排", "HandOrganizerToggle" } },
+            Thanks = "灵感来源与致谢：原作者 一路走来（Glyceryl6），github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git",
+        },
+        new CenterFeature
+        {
+            Group = "walk", Id = "landing-threat-count", Tab = 35, Title = "落点|预警", Old = "落点受击预警 胶囊 危险",
+            What = "选落脚的格子时，写出站上去大约会被几只怪物打到。只在有怪物的对局里有。",
+            First = new[] { S("team", "队友走的时候也显示"), S("near", "写出最近的怪物离几格", "只算能打到你的怪物"), R("size", "标签大小", 60, 180, 5) },
+            More = new[]
+            {
+                S("which", "指着落点时列出是哪几只"), S("dice", "用遥控骰子选点时也显示"), S("speed", "算上怪物的加速和减速"),
+                R("reach", "怪物最多按几格算", 6, 12, 1, " 格", false, "调小会漏报，调大会多报"),
+                R("height", "标签上下位置", -60, 60, 1, "", true, "数字越大越靠下"),
+            },
+        },
+        new CenterFeature
+        {
+            Group = "walk", Id = "monster-fork-arrows", Tab = 34, Title = "岔路|箭头", Old = "分叉路口走向箭头 PVE",
+            What = "在岔路口标出怪物先往哪边走，先后顺序是红、黄、绿、蓝。走到半路的怪物，会先追前面最近的玩家。",
+            First = new[]
+            {
+                S("rank", "在箭头上写序号"), R("size", "箭头大小", 60, 180, 5), R("solid", "箭头不透明度", 35, 100, 1),
+                S("pvp", "玩家对战时也显示"),
+            },
+        },
+        new CenterFeature
+        {
+            Group = "walk", Id = "monster-route", Tab = 11, Title = "怪物|目标", Old = "怪物索敌路线 地图索敌 追谁",
+            What = "写出每只怪物会去找谁、隔几格。红底表示它这次可能会找上你。只在有怪物的对局里有。",
+            First = new[] { P("show", "显示哪些", "要看“路上的步数”，先选上“掷出的点数”", "会去找谁", "掷出的点数", "路上的步数", "放大脚下的箭头") },
+        },
+        new CenterFeature
+        {
+            Group = "walk", Id = "monster-status", Tab = 12, Title = "怪物|名牌", Old = "怪物状态 反击 冷却",
+            What = "怪物名字上方加一条名牌，写着它的情况。只在有怪物的对局里有。",
+            First = new[]
+            {
+                P("show", "名牌上写什么", null, "头像和编号", "技能还要几轮", "会不会反击", "打飞大约能拿多少星币"),
+                R("size", "名牌大小", 70, 180, 5, "%", true, "怪物旁边的目标和击飞概率也一起变"),
+            },
+            Thanks = "灵感来源与致谢：原作者 一路走来（Glyceryl6），github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git",
+        },
+        new CenterFeature
+        {
+            Group = "walk", Id = "event-spawn-preview", Tab = 28, Title = "刷怪|预告", Old = "事件刷怪预警",
+            What = "提前两轮标出哪里会出现怪物。位置随机的只写在顶部汇总里。只在有怪物的对局里有。",
+            First = new[]
+            {
+                S("bar", "画面顶部显示汇总", "点汇总上的眼睛，可以开关整个预告。关掉后汇总仍会留着"), R("size", "小人和文字的大小", 65, 160, 5, "%", true, "顶部汇总也一起变"),
+                R("figure", "小人不透明度", 0, 100, 5, "%", true, "0% 就是不显示"),
+            },
+            More = new[]
+            {
+                R("tag", "文字牌不透明度", 0, 100, 5, "%", true, "0% 就是不显示"),
+                Twice(B("forget", "这台电脑记下的刷怪位置", "清空", "只清你自己对局里记下的，清空后不能恢复")),
+            },
+            Places = new[] { "bar" },
+        },
+
+        // ── 战斗时 ──
+        new CenterFeature
+        {
+            Group = "fight", Id = "defense-hint", Tab = 13, Title = "防御|建议", Old = "防御闪避提示助手",
+            What = "有人打你时，建议你出哪张牌、选防御还是闪避，并写出各有多大机会不被击飞。",
+            First = new[] { R("size", "提示大小", 70, 160, 5) },
+        },
+        new CenterFeature
+        {
+            Group = "fight", Id = "combat-card-points", Tab = 14, Title = "战斗|点数", Old = "战斗牌点数",
+            What = "战斗时写出双方打了什么牌、每张加几点。",
+            First = new[] { S("others", "别人之间战斗时也显示") }, Places = new[] { "points" },
+        },
+        new CenterFeature
+        {
+            Group = "fight", Id = "combat-detail-hud", Tab = 41, Title = "进战|状态", Old = "更详细的进战数据 摩西 破绽 特效 图标徽章",
+            What = "要打起来时，列出双方身上影响这一战的状态、筹码和技能。指着图标能看说明。",
+            First = new[]
+            {
+                G("look", "怎么显示", "图标右下角是层数或充能，右上角是还剩几轮", "图标", "详细卡片"), S("early", "还没应战时就显示"), S("others", "别人之间战斗时也显示"),
+                R("size", "图标和卡片大小", 70, 180, 5),
+            },
+            More = new[]
+            {
+                S("names", "图标下面写名字"), S("chips", "显示影响这一战的筹码", "比如安全气囊、剑盾挂坠、鹰眼瞄具，有些要条件满足才列出"), S("all", "其余状态也一起列出"),
+                S("glow", "角色身上播放状态特效", "补上游戏在战斗画面里不播的那些，游戏自带的不受影响"), G("side", "放在哪里", "前两种会跟着“战斗点数”的牌走。在“去画面上摆”里拖动图标，就会变成“自己拖”", "出牌区下方", "出牌区上方", "两侧中段", "自己拖"),
+                R("height", "上下位置", -240, 240, 1, "", true, "往右拉是往下移"),
+                T("skip", "不显示这些状态", "指着图标能看到 # 后面的编号，多个用逗号隔开，留空就都显示", "保存"),
+                T("still", "不播放这些状态的特效", "也填编号，留空就都播放", "保存"),
+            },
+            Places = new[] { "cards" },
+            Thanks = "战斗状态的展示和角色身上的特效，灵感来自 BattleBuffDisplay（原作者：一路走来 / Glyceryl6）。",
+        },
+        new CenterFeature
+        {
+            Group = "fight", Id = "knockback-preview", Tab = 2, Title = "击飞|概率", Old = "击飞预测",
+            What = "算出这一下有多大机会把对方打飞。",
+            First = new[]
+            {
+                S("drag", "拖着攻击牌时先算进去", "牌还没打出去，概率就会变。每次启动游戏都会重新打开"),
+                G("tint", "数字颜色", null, "按概率变色", "固定一种"),
+                When("tint", 1, new CenterItem { Kind = CenterKind.Swatch, Id = "color", Name = "用哪一种", Colors = new[] { 0xFFD85A, 0xF4F7FF, 0x38BDF8, 0x4ADE80, 0xF87171 } }),
+                When("tint", 0, S("rainbow", "必定击飞时用彩虹色")),
+            },
+            Places = new[] { "text" },
+        },
+        new CenterFeature
+        {
+            Group = "fight", Id = "megath-damage", Tab = 15, Title = "技能|伤害", Old = "角色伤害理解 梅加斯 米米 芬妮",
+            What = "按你的角色和筹码，算出技能能打多少、治多少、拿多少星币，比如梅加斯的轰炸。",
+            First = new[]
+            {
+                P("show", "还要算哪些", null, "加成叠起来的攻击力", "米米补货能拿多少", "芬妮二选一的结果"),
+                B("back", "这一局关掉了小窗", "再显示"),
+            },
+            Places = new[] { "window" },
+        },
+
+        // ── 玩家信息 ──
+        new CenterFeature
+        {
+            Group = "team", Id = "hand-monitor", Tab = 1, Title = "队友|手牌", Old = "手牌监视 手牌同步 悬浮窗",
+            What = "合作和观战时，看到队友手里有什么牌。点头像旁的卡背就会展开。",
+            First = new[]
+            {
+                N("login"), S("backs", "在头像旁显示卡背"), G("close", "展开后自动收起", null, "不收", "5 秒", "8 秒", "15 秒"),
+                B("window", "一次看一个人的大图", "打开大窗口", "进合作局或观战后才会出现"),
+            },
+            More = new[]
+            {
+                S("watch", "观战时自动打开大窗口", "这个功能停用时也会打开，并重新启用它"), S("open", "开局自动展开一次", "每局只展开一次。选了自动收起时，这一次 30 秒后收起"),
+                S("stack", "叠起一样的牌", "头像旁展开的牌"), S("names", "显示牌名", "头像旁展开的牌"),
+                R("window-size", "大窗口的大小", 40, 180, 5), B("sync", "同步状态和手动同步", "查看"),
+            },
+            Places = new[] { "backs", "tray" },
+        },
+        new CenterFeature
+        {
+            Group = "team", Id = "player-combat-hud", Tab = 16, Title = "角色|状态", Old = "头顶显示 信息条 血量 攻防 CD",
+            What = "显示每个人的血量、攻防和技能冷却。",
+            First = new[]
+            {
+                P("where", "显示在哪里", null, "角色头顶", "左侧头像下面"), P("show", "显示哪些", null, "攻击和防御", "技能冷却", "额外步数"),
+                P("head", "只在头顶显示", "头顶只剩技能冷却时，不显示像素头像", "血量", "像素头像"),
+            },
+            More = new[]
+            {
+                R("size", "头顶牌大小", 60, 180, 5), R("height", "头顶牌上下位置", -120, 120, 1, "", true, "数字越大越靠下"),
+                S("delta", "左侧用箭头标出攻防变化", "要先选上“攻击和防御”。头顶始终会标出"), S("font", "左侧名字换成新字体", "关掉后恢复游戏原来的样子"),
+            },
+            Places = new[] { "strip" },
+        },
+        new CenterFeature
+        {
+            Group = "team", Id = "player-star-buffs", Tab = 17, Title = "状态|和筹码", Old = "Buff与关键筹码 增益 减益",
+            What = "名字右边显示身上的状态，头像下面标出你关心的筹码。筹码灰着，表示条件还没满足，暂时不生效。",
+            First = new[] { S("buffs", "显示状态图标"), S("chips", "显示重点筹码"), B("pick-chips", "重点筹码", "挑选") },
+            More = new[]
+            {
+                P("kinds", "状态的种类", null, "移动", "角色专属", "攻击和防御", "减益", "事件和回复", "其他"),
+                R("most", "每人最多显示几个状态", 3, 16, 1, " 个", true, "放不下的并进最后一格"),
+                B("pick-buffs", "单独决定某一个状态", "挑选", "比上面的种类优先"),
+            },
+            Places = new[] { "buffs", "chips" },
+        },
+        new CenterFeature
+        {
+            Group = "team", Id = "battle-stats", Tab = 7, Title = "对局|统计", Old = "对局伤害统计 战报",
+            What = "比一比四个人的击杀、伤害和金币，结算时还能看本局战报。对局中关掉，会清空这一局的数据。",
+            First = new[]
+            {
+                G("look", "样式", "前两种可以换位置，大小和位置分别保存", "领奖台", "赛跑", "拉开左栏"), S("board", "对局中显示统计牌"), S("report", "结算时可以看战报"),
+                R("solid", "统计牌不透明度", 30, 100, 5),
+            },
+            More = new[]
+            {
+                P("cells", "显示哪些数字", "至少保留一项。结算战报不受影响", "击杀", "死亡", "输出", "实际伤害", "承伤", "治疗", "累计金币", "转账", "移动步数"),
+                S("fight", "有人战斗时也留着统计牌"), B("table", "最近一局的数字", "查看表格"),
+            },
+            Places = new[] { "board" }, Keys = new[] { new[] { "按住展开", "StatsBoardHold" } },
+        },
+        new CenterFeature
+        {
+            Group = "team", Id = "shop-tracker", Tab = 30, Title = "商店|记录", Old = "商店购牌追踪 货架",
+            What = "别人逛商店时弹出货架，标出他买了哪张牌。你自己进糖果商店或植物商店时，付钱前先列出卖什么。",
+            First = new[]
+            {
+                S("log", "一直显示购牌记录", "列出每个人买过的牌"),
+                P("own", "自己进店，付钱前先看卖什么", "糖果商店在幽魂暗巷，植物商店在森秋幻境。植物商店列的是可能出现的牌", "糖果商店", "植物商店"),
+                G("after", "对方逛完多久后收起", "选“不收”时，点弹窗下方的“点我关闭”才收起", After),
+            },
+            More = new[]
+            {
+                S("shelf", "别人逛店时弹出货架", "你自己正在选择或战斗时，先不弹出"), P("also", "记录里还显示", null, "牌的费用", "没买的牌", "什么都没买的那几次", "按种类上色"),
+                R("log-solid", "记录窗不透明度", 25, 100, 5, "%", true, "筹码记录也一起变"),
+                G("log-font", "记录窗字号", "筹码记录也一起变", "小", "标准", "大", "特大"),
+            },
+            Places = new[] { "shelf", "log" },
+        },
+        new CenterFeature
+        {
+            Group = "team", Id = "chip-tracker", Tab = 31, Title = "筹码|记录", Old = "筹码选择追踪 品质 刷新",
+            What = "别人选筹码时，弹出他能选的几个和最后拿的那个。你自己选完以后才弹出。",
+            First = new[] { S("log", "一直显示筹码记录", "列出每个人拿过的筹码"), G("after", "大家选完多久后收起", "选“不收”时，点弹窗下方的“点我关闭”才收起", After) },
+            More = new[]
+            {
+                S("popup", "别人选筹码时弹出选项"), P("also", "记录里还显示", null, "没选的筹码", "刷新和跳过", "按品质上色", "关键词"),
+                R("log-solid", "记录窗不透明度", 25, 100, 5, "%", true, "购牌记录也一起变"),
+                G("log-font", "记录窗字号", "购牌记录也一起变", "小", "标准", "大", "特大"),
+            },
+            Places = new[] { "popup", "log" },
+        },
+        new CenterFeature
+        {
+            Group = "team", Id = "skill-choice-showcase", Tab = 29, Title = "选牌|结果", Old = "技能选牌透视 艾玛 芬妮", SumOf = new[] { "cards", "fanny" },
+            What = "别人用技能或领奖励时选牌，弹出他有哪些选项、最后选了哪张。",
+            First = new[]
+            {
+                S("cards", "技能和奖励选牌时弹出"), S("fanny", "芬妮二选一时弹出"),
+                S("after", "对方选完 10 秒后收起", "关掉以后，点一下才收起"),
+            },
+        },
+        new CenterFeature
+        {
+            Group = "team", Id = "party-detector", Tab = 32, Title = "组队|标记", Old = "组队开黑查询 单排 谁和谁一队",
+            What = "标出谁和谁一起组队、可能一起组队，或者在同一个星社。同一组用同一种颜色。",
+            First = new[]
+            {
+                N("state"),
+                P("where", "标在哪里", "插件标签也标在这里。顶部汇总只列组队", "房间和选人", "对局左侧头像", "房间顶部汇总"),
+                S("tools", "标出谁在用星枢或其他插件", "有些是推测，可能不准"), B("again", "结果不对时", "重新查询"), N("result"),
+            },
+            More = new[]
+            {
+                S("solo", "没发现组队的标“单排”"),
+                S("cloud", "联网查最近是否常一起玩", "会把房间和玩家的编号、组队和星社编号，以及你的星枢版本发给星枢服务器"),
+            },
+        },
+
+        // ── 自动处理 ──
+        new CenterFeature
+        {
+            Group = "auto", Id = "auto-skip", Tab = 26, Title = "自动|跳过", Old = "行动辅助 自动跳过商店 放怪 逛店", SumOf = new[] { "shop", "monster" },
+            What = "经过商店，或碰到可以不打的怪物时，自动选择离开。会一直有效，直到你关掉。对局里会出现一个小标签，点它也能关。",
+            First = new[]
+            {
+                S("shop", "自动离开商店", "什么也不买。糖果商店和植物商店不会跳过", "ActionAssistSkipShop"),
+                S("monster", "自动放过怪物", "只对怪物有效。不能拒绝的战斗照常进行", "ActionAssistSkipMonster"),
+            },
+        },
+        new CenterFeature
+        {
+            Group = "auto", Id = "auto-thanks", Tab = 18, Title = "自动|感谢", Old = "自动快捷致谢",
+            What = "收到赠牌、转账或治疗，游戏弹出“快捷回复”时，替你点一下。游戏设置里的“自动短语接收”要开着才有。",
+        },
+        new CenterFeature
+        {
+            Group = "auto", Id = "auto-praise", Tab = 20, Title = "自动|点赞", Old = "结算自动点赞 祝",
+            What = "结算时自动点赞。不想赞谁，对局中点掉他头像旁的图标。",
+            First = new[] { G("look", "图标", null, "大拇指", "祝") }, Places = new[] { "like" },
+        },
+        new CenterFeature
+        {
+            Group = "auto", Id = "auto-screenshot", Tab = 21, Title = "自动|截图", Old = "结算自动截图",
+            What = "每局结算时，把战绩页存成一张图片。", First = new[] { N("state"), B("folder", "截图都存在这里", "打开文件夹") },
+        },
+        new CenterFeature
+        {
+            Group = "auto", Id = "lazy-helper", Tab = 24, Title = "自动|领奖", Old = "懒人助手 签到 通行证 邮件",
+            What = "在大厅空闲时，自动领取每天能领的奖励。",
+            First = new[]
+            {
+                N("login"), P("take", "领取哪些", "启用后，打开任何一项都会马上处理一次", "免费商品", "任务奖励", "通行证", "邮件附件", "签到和活动"),
+                S("buy", "购买每日星币商品", "会花星币，每样都买到当天上限。星币不够买满的那样会跳过"),
+                S("chests", "打开随机箱", "打开后不能反悔。要自己挑奖励的箱子不会动"),
+                B("now", "按上面的选择", "现在处理一次", "不在大厅时，会等你回到大厅再处理"), N("log"),
+            },
+        },
+        new CenterFeature
+        {
+            Group = "auto", Id = "popup-skip-boost", Tab = 40, Title = "跳过|弹窗", Old = "弹窗跳过加速 公告",
+            What = "打开游戏时自动关掉公告和推荐，更快进到大厅。下次启动游戏时生效。",
+            First = new[]
+            {
+                P("skip", "跳过哪些", null, "启动公告", "联动和推荐"), S("start", "自动点“开始游戏”", "要先登录过账号，需要你确认的窗口不会替你点"),
+                S("gifts", "签到、礼包、月卡和回归活动也跳过", "里面有能领的东西"),
+            },
+            Thanks = "灵感来自 AutoDismiss (rs)。",
+        },
+        new CenterFeature
+        {
+            Group = "auto", Id = "action-guard", Tab = 6, Title = "超时|保护", Old = "战局守护 卡住 掉线",
+            What = "因为超时要被移出对局时，拦下来并重新同步，让你接着玩。",
+            First = new[] { N("state"), N("also", "开着时，也会关掉“动作不存在”的错误提示，以及游戏自带的挂机检测和变速检测。把游戏放慢到 0.8 倍以下时要开着它，否则大约 30 秒后会被退回登录界面。") },
+        },
+
+        // ── 房间和好友 ──
+        new CenterFeature
+        {
+            Group = "room", Id = "credit-guard", Tab = 19, Title = "信誉|和车队", Old = "信誉分 拔线 拉黑 跟房 小队 举报 反馈",
+            What = "在房间里标出每个人的星枢信誉分，低的标红。",
+            First = new[]
+            {
+                G("low", "低于多少分算低", null, "70", "80", "85", "90", "95"),
+                S("kick", "我当房主时移出低信誉的人", "拉黑的、常中途退出的也会移出"),
+                B("people", "房间里的人", "查看名单", "点赞、拉黑、反馈或移出"), B("teams", "车队大厅", "打开", "找高信誉的房间、跟房、组小队"),
+            },
+            More = new[]
+            {
+                G("quit", "中途退出多少算高", null, "10%", "15%", "20%", "30%"),
+                S("stay", "延长等待房的停留时间"), G("wait", "最多延长多久", null, "15 分", "30 分", "1 小时", "3 小时", "不限"),
+                S("block", "我拉黑的人不能进我的车队房", "只对你发布到车队大厅的房间有效"), S("ready", "跟房后自动准备"),
+                B("account", "星枢账号", "登录", "点赞、拉黑和车队要先登录"),
+            },
+        },
+        new CenterFeature
+        {
+            Group = "room", Id = "friend-watch", Tab = 36, Title = "好友|观战", Old = "好友一键观战 观战码",
+            What = "好友正在打，可以直接进去看。",
+            First = new[]
+            {
+                B("friends", "在房间里的好友", "查看", "已经开局的才能进去看"), T("code", "房间号或观战码", "粘贴到这里", "开始观战"),
+                P("where", "在哪里加观战按钮", "选“满员的房间”时，在房间列表里搜房间号，旁边也会有观战按钮", "好友列表", "满员的房间"),
+            },
+            More = new[] { S("follow", "自动跟着好友的视角", "从好友那里点进去时有效"), S("bar", "观战时顶部显示快捷条") },
+        },
+        new CenterFeature
+        {
+            Group = "room", Id = "room-record-helper", Tab = 39, Title = "快速|建房", Old = "房间记录助手 一键建房 人机",
+            What = "记住上次的房间设置，常用的房间点一下就开。",
+            First = new[] { S("start", "人不满也直接开局", "只在你当房主的自定义房有效，空位不放电脑。从常用房间开房时，会改成那间存的设置"), B("rooms", "常用房间", "管理") },
+            More = new[]
+            {
+                G("level", "合作模式的难度", "最高只到你已经解锁的难度。你当队长匹配合作模式时也会照着选", "记住上次", "最高难度", "不管"), G("think", "房间的思考时间", null, "记住上次", "最长", "不管"),
+                G("story", "剧情", "只对有剧情的合作地图有效", "记住上次", "跳过", "不管"), G("lock", "房间密码", "打开建房页时填一次，你改过就不再动。常用房间用它自己存的密码", "记住上次", "固定密码", "不填"),
+                When("lock", 1, T("password", "固定用这个密码", "1 到 6 位数字，留空保存就是清掉", "保存")),
+                S("bar", "房间列表顶部显示快捷条"), S("restore", "记住上次的模式、地图和规则", "重开游戏后也在。难度、思考时间、剧情和密码看上面几项"),
+            },
+            Thanks = "灵感来自 AutoDifficulty / NoBotMod (TenkinMori)。",
+        },
+        new CenterFeature
+        {
+            Group = "room", Id = "select-map-name", Tab = 22, Title = "选人|地图", Old = "选人地图提示",
+            What = "选角色时，写出这局是什么地图。打怪的模式还会写难度。", Places = new[] { "map" },
+        },
+
+        // ── 画面和声音 ──
+        new CenterFeature
+        {
+            Group = "view", Id = "game-speed", Tab = 0, Title = "加速", Old = "游戏变速 倍速 全局变速 原生",
+            What = "加快动画和走路，也可以放慢。服务器的计时不会变。",
+            First = new[]
+            {
+                G("times", "几倍", "刚装好时是 1 倍，选好倍数才会变快", "1.5", "2", "3", "5", "自己调"), When("times", 4, R("own", "自己调", .1f, 10f, .05f, " 倍", false, "低于 0.8 倍时，要开着“超时保护”。用系统组件时，最慢是 0.25 倍")),
+                R("emotes", "标点和表情多停几秒", 0, 15, .5f, " 秒", false, "加速超过原速时有效。0 秒就是按原来的时间显示"),
+            },
+            More = new[]
+            {
+                G("engine", "加速方式", "系统组件要另外安装，装好后重开游戏才有效，只有电脑能用", "游戏内", "系统组件"),
+                When("engine", 1, S("mine", "合作局轮到我时恢复原速", "要你选牌、选目标或防御时也会恢复")),
+            },
+            Keys = new[] { new[] { "开关加速", "Acceleration" }, new[] { "打开这一页", "SpeedPanel" } },
+        },
+        new CenterFeature
+        {
+            Group = "view", Id = "free-camera", Tab = 5, Title = "自由|镜头", Old = "视角 缩放",
+            What = "拖动和缩放棋盘，看别处发生了什么。电脑用鼠标左键和滚轮，手机用手指。",
+            First = new[] { B("whole", "把镜头拉远", "看全图", "在对局里才有用。自由镜头没开时会一起打开"), R("wheel", "滚轮快慢", 1, 25, 1, "", false) },
+            Keys = new[]
+            {
+                new[] { "镜头向上", "CameraUp" }, new[] { "镜头向下", "CameraDown" }, new[] { "镜头向左", "CameraLeft" }, new[] { "镜头向右", "CameraRight" },
+                new[] { "按住时不拖动", "CameraCancelDrag" },
+            },
+        },
+        new CenterFeature
+        {
+            Group = "view", Id = "fps-unlock", Tab = 38, Title = "帧率|上限", Old = "帧率解锁 垂直同步",
+            What = "提高帧率上限，高刷新率的屏幕会更顺。开着时会关掉垂直同步。",
+            First = new[] { G("most", "最高多少帧", "电脑上按 F10 依次换档，“不限”的下一档是关闭", "90", "120", "144", "240", "不限"), N("now") },
+            Thanks = "灵感与实现致谢：南瓜马车。",
+        },
+        new CenterFeature
+        {
+            Group = "view", Id = "voice-subtitle", Tab = 37, Title = "语音|字幕", Old = "角色语音字幕 双语",
+            What = "对局里角色说话时，把中文台词显示在画面上。战斗喊声和裁判的话没有字幕。",
+            First = new[]
+            {
+                N("state"), G("look", "样式", "气泡和右侧发言放不下时，改在画面下方显示", "底部字幕", "对话条", "头顶气泡", "右侧发言"), R("solid", "字幕不透明度", 30, 100, 5),
+                S("both", "附上日文", "有些台词没有日文，只显示中文"), B("tune", "在画面上调", "打开调整条", "对着画面换样式、不透明度和日文。电脑上也可以按 F6"),
+            },
+            Thanks = "模块设计与实现致谢：南瓜马车。台词整理自英文 Astral Party Wiki（astralparty.miraheze.org），按 CC BY-SA 4.0 许可使用（creativecommons.org/licenses/by-sa/4.0）。没有官方中文的台词由作者翻译，整理和翻译后的台词按同一许可提供。",
+        },
+        new CenterFeature
+        {
+            Group = "view", Id = "color-nickname", Tab = 33, Title = "彩色|名字", Old = "彩色动态名字 炫彩 流光",
+            What = "把你的名字变成彩色，也可以给所有玩家用。只有你自己看得到。",
+            First = new[]
+            {
+                G("tint", "配色", null, "星虹", "绯紫", "青蓝", "鎏金", "冰莓", "自己挑"),
+                When("tint", 5, B("palette", "颜色、渐变和花样", "打开调色板", "只用在你自己的名字上")),
+                G("who", "给谁用", "不包括电脑玩家", "只有我", "所有玩家"),
+            },
+            More = new[]
+            {
+                T("text", "换成别的字", "只改你自己的名字，留空就显示原来的名字", "保存"), R("flow", "颜色流动快慢", .2f, 3f, .1f, " 倍", false),
+                P("font", "字体", null, "粗体", "斜体", "下划线"),
+            },
+        },
+        new CenterFeature
+        {
+            Group = "view", Id = "lobby-background", Tab = 10, Title = "大厅|背景", Old = "自定义大厅背景 视频 lobbybg",
+            What = "把大厅背景换成你自己的图片或视频。",
+            First = new[]
+            {
+                B("file", "当前用的文件", "换一个"), G("fill", "画面怎么铺", "对 .usm 和 .bundle 文件无效", "铺满", "完整显示", "拉伸"),
+                R("light", "亮度", 30, 100, 5, "%", true, "对 .usm 和 .bundle 文件无效"),
+            },
+            More = new[]
+            {
+                S("rooms", "选角色、房间、商店也换", "对 .usm 和 .bundle 文件无效"), S("random", "每次回大厅随机换", "文件夹里至少放两个文件才会换"),
+                S("music", "关掉大厅原来的音乐", "进对局后照常播放"),
+                S("sound", "播放视频的声音"), R("volume", "声音大小", 0, 100, 5, "%", false, "打开“播放视频的声音”后有效"), B("folder", "素材文件夹", "打开文件夹"),
+            },
+        },
+        new CenterFeature
+        {
+            Group = "view", Id = "static-portraits", Tab = 3, Title = "替换|立绘", Old = "模组加载 静态立绘 modimg",
+            What = "把同名的 PNG 或 JPG 图片放进文件夹，就能换掉游戏里的立绘和卡面。",
+            First = new[] { N("where"), B("folder", "放图片的文件夹", "打开文件夹"), B("again", "图片有变化时", "重新读取", "已经显示出来的图，下次打开时才会换") },
+        },
+        new CenterFeature
+        {
+            Group = "view", Id = "replay-player", Tab = 4, Title = "看|回放", Old = "录像回放", Go = true,
+            What = "输入一局的录像编号，在游戏里重看。正在匹配时，请先取消匹配。",
+            First = new[] { N("state"), T("code", "录像编号", "粘贴录像编号", "开始播放"), B("result", "先看这一局的结算", "先看结算", "看完可以接着播放") },
+            Keys = new[] { new[] { "打开这一页", "ReplayPanel" } },
+        },
+
+        // ── 插件：装了的插件由 CenterPlugins 加在这一格前面 ──
+        new CenterFeature
+        {
+            Group = "plug", Id = "plugin-manage", Tab = 23, Title = "管理|插件", Old = "插件与引擎 热加载 工坊 卸载", Go = true,
+            What = "安装、更新、停用或卸载别人做的插件。", First = new[] { B("open", "已安装的插件和星枢工坊", "查看") },
+        },
+    };
+
+    // Shortcut, name in the list of keys.
+    internal static readonly string[][] Shortcuts =
+    {
+        new[] { "Center", "打开或关闭功能中心" }, new[] { "AssistVisibility", "显示或隐藏悬浮球" }, new[] { "Acceleration", "开关加速" },
+        new[] { "SpeedPanel", "打开加速页" }, new[] { "ReplayPanel", "打开看回放" }, new[] { "HandCardDebug", "打开队友手牌的设置" },
+        new[] { "HandOrganizerToggle", "展开手牌面板第二排" }, new[] { "ActionAssistSkipShop", "开关自动离开商店" },
+        new[] { "ActionAssistSkipMonster", "开关自动放过怪物" }, new[] { "StatsBoardHold", "按住展开对局统计" },
+        new[] { "CameraUp", "镜头向上" }, new[] { "CameraDown", "镜头向下" }, new[] { "CameraLeft", "镜头向左" }, new[] { "CameraRight", "镜头向右" },
+        new[] { "CameraCancelDrag", "按住时不拖动镜头" },
+    };
+
+    private static Dictionary<string, CenterFeature> _byId;
+
+    internal static CenterFeature Find(string id)
+    {
+        if (_byId == null)
+        {
+            _byId = new Dictionary<string, CenterFeature>();
+            foreach (CenterFeature feature in Features) _byId[feature.Id] = feature;
+        }
+        return id != null && _byId.TryGetValue(id, out CenterFeature found) ? found : null;
+    }
+
+    /// <summary>The feature a page of the full settings belongs to. Two features share the pages 0 and 26.</summary>
+    internal static CenterFeature OfTab(int tab)
+    {
+        if (tab == 0) return Find("game-speed");
+        if (tab == 26) return Find("action-assist");
+        foreach (CenterFeature feature in Features)
+            if (feature.Tab == tab) return feature;
+        return null;
+    }
+}

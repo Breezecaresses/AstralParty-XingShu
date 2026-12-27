@@ -32,6 +32,7 @@ namespace XingShuRuntime.Utilities
         protected override float DefaultScale => XingShuConfigKeys.MatchChipPanelScaleDefault;
         protected override string LockedConfigKey => XingShuConfigKeys.MatchChipPanelLocked;
         protected override bool DefaultLocked => XingShuConfigKeys.MatchChipPanelLockedDefault;
+        protected override bool FeatureOn => MatchEconomyPreferences.ChipTrackerEnabled;
 
         internal static bool IsVisible => _instance != null
             ? _instance.InstanceVisible
@@ -45,6 +46,29 @@ namespace XingShuRuntime.Utilities
         internal static bool Locked => _instance != null
             ? _instance.InstanceLocked
             : XingShuConfigService.GetBool(XingShuConfigKeys.MatchChipPanelLocked, XingShuConfigKeys.MatchChipPanelLockedDefault);
+
+        // The upper left corner, in pixels of the screen.
+        internal static float X => _instance != null
+            ? _instance.InstanceX
+            : XingShuConfigService.GetFloat(XingShuConfigKeys.MatchChipPanelX, XingShuMobileUIHelper.IsMobile ? 44f : XingShuConfigKeys.MatchChipPanelXDefault);
+
+        internal static float Y => _instance != null
+            ? _instance.InstanceY
+            : XingShuConfigService.GetFloat(XingShuConfigKeys.MatchChipPanelY, XingShuMobileUIHelper.IsMobile ? 148f : XingShuConfigKeys.MatchChipPanelYDefault);
+
+        internal static void SetPosition(float x, float y)
+        {
+            if (_instance != null)
+            {
+                _instance.SetPositionNow(x, y);
+                // The window keeps itself inside of the screen.
+                x = _instance.InstanceX;
+                y = _instance.InstanceY;
+            }
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchChipPanelX, x);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchChipPanelY, y);
+            XingShuConfigService.Save();
+        }
 
         internal static void Install(GameObject host)
         {
@@ -65,12 +89,17 @@ namespace XingShuRuntime.Utilities
                     33,
                     "独立浮窗：筹码按蓝/紫/金品质着色展示、三选一与刷新跳过记录",
                     "筹码",
-                    () => IsVisible);
+                    () => MatchEconomyPreferences.ChipTrackerEnabled && IsVisible);
             }
             catch { }
         }
 
-        internal static void Toggle() => SetVisible(!IsVisible);
+        internal static void Toggle()
+        {
+            bool show = !(MatchEconomyPreferences.ChipTrackerEnabled && IsVisible);
+            if (show && !MatchEconomyPreferences.ChipTrackerEnabled) MatchEconomyPreferences.ChipTrackerEnabled = true;
+            SetVisible(show);
+        }
 
         internal static void SetVisible(bool value)
         {

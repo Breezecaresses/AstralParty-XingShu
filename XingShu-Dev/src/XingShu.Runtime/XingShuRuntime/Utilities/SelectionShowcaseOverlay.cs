@@ -55,6 +55,8 @@ namespace XingShuRuntime.Utilities
 
         // Live preview calibration state (lets user drag & scale from Settings anytime, even in Lobby)
         private SelectionShowcaseKind? _previewKind;
+        // Shown for somebody else, who has the buttons and says when it ends.
+        private bool _previewBare;
         private int _previewReopenTab = -1;
         private int _previewRevision;
         private bool _dragging;
@@ -268,6 +270,7 @@ namespace XingShuRuntime.Utilities
                 _instance._chipPosY = ry;
                 _instance._chipPosCustom = custom;
                 _instance._previewRevision++;
+                _instance.InvalidateView();
             }
         }
 
@@ -324,6 +327,7 @@ namespace XingShuRuntime.Utilities
                 _instance._shopPosY = ry;
                 _instance._shopPosCustom = custom;
                 _instance._previewRevision++;
+                _instance.InvalidateView();
             }
         }
 
@@ -361,7 +365,7 @@ namespace XingShuRuntime.Utilities
             if (_instance != null) _instance.InvalidateView();
         }
 
-        internal static void StartPositionPreview(SelectionShowcaseKind kind, int reopenTab = -1)
+        internal static void StartPositionPreview(SelectionShowcaseKind kind, int reopenTab = -1, bool bare = false)
         {
             if (_instance == null)
             {
@@ -371,6 +375,7 @@ namespace XingShuRuntime.Utilities
             }
             if (_instance == null) return;
             _instance._previewKind = kind;
+            _instance._previewBare = bare;
             _instance._previewReopenTab = reopenTab;
             _instance._previewRevision++;
             _instance._dragging = false;
@@ -567,13 +572,20 @@ namespace XingShuRuntime.Utilities
             // Live position/size calibration preview works in both Lobby and Battle
             if (_previewKind.HasValue)
             {
-                if (Input.GetKeyDown(KeyCode.Escape))
+                if (!_previewBare && Input.GetKeyDown(KeyCode.Escape))
                 {
                     StopPositionPreview(reopenSettings: true);
                     return;
                 }
                 if (XingShuRuntime.UI.XingShuUICenter.IsOpen || (inBattle && IsLocalInteractiveModalBlocking()))
                 {
+                    if (_previewBare)
+                    {
+                        // It comes back as soon as the other thing is gone.
+                        _dragging = false;
+                        if (_layer != null && !_layer.isDisposed) _layer.visible = false;
+                        return;
+                    }
                     StopPositionPreview(reopenSettings: false);
                     return;
                 }
@@ -610,8 +622,8 @@ namespace XingShuRuntime.Utilities
 
             // Respect independent split module permissions strictly so each showcase is decoupled
             bool canSkillChoice = LauncherModules.CanLoad(nameof(SkillChoiceShowcaseModule));
-            bool canShop = LauncherModules.CanLoad(nameof(MatchShopPanel));
-            bool canChip = LauncherModules.CanLoad(nameof(MatchChipPanel));
+            bool canShop = LauncherModules.CanLoad(nameof(MatchShopPanel)) && MatchEconomyPreferences.ShopTrackerEnabled;
+            bool canChip = LauncherModules.CanLoad(nameof(MatchChipPanel)) && MatchEconomyPreferences.ChipTrackerEnabled;
             bool allowEmma = canSkillChoice && _emmaEnabled;
             bool allowFanny = canSkillChoice && _fannyEnabled;
             bool allowShop = canShop && _shopEnabled;
@@ -627,7 +639,7 @@ namespace XingShuRuntime.Utilities
 
             // Defer cleanly while XingShu settings or local player's own interactive modal/fight is active.
             // Allow LandVendorWindow / LandBuildShopWindow through when self preview is enabled so we can dock cleanly without blocking buttons.
-            if (XingShuRuntime.UI.XingShuUICenter.IsOpen || IsLocalInteractiveModalBlocking(allowLandVendor: allowSelfVendor, allowLandBuildShop: allowSelfBuildShop))
+            if (XingShuRuntime.UI.XingShuUICenter.Covers || IsLocalInteractiveModalBlocking(allowLandVendor: allowSelfVendor, allowLandBuildShop: allowSelfBuildShop))
             {
                 _dragging = false;
                 if (_layer != null && !_layer.isDisposed) _layer.visible = false;
@@ -1741,7 +1753,7 @@ namespace XingShuRuntime.Utilities
             float bottomY = contentTopY + totalDispH + bottomBarGap;
             if (isPreview)
             {
-                BuildPreviewControlBar(SelectionShowcaseKind.RelicChoices, groupW, bottomY, bottomBarH, isMobile);
+                if (!_previewBare) BuildPreviewControlBar(SelectionShowcaseKind.RelicChoices, groupW, bottomY, bottomBarH, isMobile);
             }
             else
             {
@@ -1843,7 +1855,7 @@ namespace XingShuRuntime.Utilities
             var singleIds = new List<long>(1) { entry.SequenceId };
             if (isPreview)
             {
-                BuildPreviewControlBar(entry.Kind, groupW, bottomBarY, bottomBarH, isMobile);
+                if (!_previewBare) BuildPreviewControlBar(entry.Kind, groupW, bottomBarY, bottomBarH, isMobile);
             }
             else
             {

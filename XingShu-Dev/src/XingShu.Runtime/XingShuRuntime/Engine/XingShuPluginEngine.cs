@@ -153,6 +153,18 @@ namespace XingShuRuntime.Engine
             }
         }
 
+        // The plugin that a page or an action belongs to. Null for something registered without the engine.
+        internal static XingShuPluginRecord RecordOfOwner(object owner)
+        {
+            if (!(owner is PluginScope scope)) return null;
+            lock (SyncRoot)
+            {
+                foreach (XingShuPluginRecord record in scope.Slot.Records)
+                    if (string.Equals(record.Id, scope.PluginId, StringComparison.OrdinalIgnoreCase)) return CloneRecord(record);
+            }
+            return null;
+        }
+
         /// <summary>
         /// Binds cleanup to the calling instance during Initialize/Restore/Shutdown,
         /// otherwise to the active plugin with this ID.

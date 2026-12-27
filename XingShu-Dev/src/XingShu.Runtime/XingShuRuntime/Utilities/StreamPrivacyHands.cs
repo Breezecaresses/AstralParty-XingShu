@@ -64,7 +64,7 @@ namespace XingShuRuntime.Utilities
                 bool show = HandCardDisplayManager.IsEnabled && HandSessionLifecycle.ActiveRoomId() > 0 &&
                     SimpleSingletonProvider<SceneManager>.inst?.currentType?.Value == SceneType.Battle &&
                     (HandCardDisplayManager.IsPVEMode() || SpectatorStateStore.IsInSpectatorSession()) &&
-                    !XingShuUICenter.IsOpen && HandCardVisibility.BlockingWindow == null;
+                    !XingShuUICenter.Covers && HandCardVisibility.BlockingWindow == null;
                 Send(show ? BuildText() : "");
             }
             catch (Exception ex)

@@ -31,6 +31,7 @@ namespace XingShuRuntime.Utilities
         protected override float DefaultScale => XingShuConfigKeys.MatchShopPanelScaleDefault;
         protected override string LockedConfigKey => XingShuConfigKeys.MatchShopPanelLocked;
         protected override bool DefaultLocked => XingShuConfigKeys.MatchShopPanelLockedDefault;
+        protected override bool FeatureOn => MatchEconomyPreferences.ShopTrackerEnabled;
 
         internal static bool IsVisible => _instance != null
             ? _instance.InstanceVisible
@@ -44,6 +45,29 @@ namespace XingShuRuntime.Utilities
         internal static bool Locked => _instance != null
             ? _instance.InstanceLocked
             : XingShuConfigService.GetBool(XingShuConfigKeys.MatchShopPanelLocked, XingShuConfigKeys.MatchShopPanelLockedDefault);
+
+        // The upper left corner, in pixels of the screen.
+        internal static float X => _instance != null
+            ? _instance.InstanceX
+            : XingShuConfigService.GetFloat(XingShuConfigKeys.MatchShopPanelX, XingShuConfigKeys.MatchShopPanelXDefault);
+
+        internal static float Y => _instance != null
+            ? _instance.InstanceY
+            : XingShuConfigService.GetFloat(XingShuConfigKeys.MatchShopPanelY, XingShuConfigKeys.MatchShopPanelYDefault);
+
+        internal static void SetPosition(float x, float y)
+        {
+            if (_instance != null)
+            {
+                _instance.SetPositionNow(x, y);
+                // The window keeps itself inside of the screen.
+                x = _instance.InstanceX;
+                y = _instance.InstanceY;
+            }
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchShopPanelX, x);
+            XingShuConfigService.SetFloat(XingShuConfigKeys.MatchShopPanelY, y);
+            XingShuConfigService.Save();
+        }
 
         internal static void Install(GameObject host)
         {
@@ -64,12 +88,17 @@ namespace XingShuRuntime.Utilities
                     32,
                     "独立浮窗：玩家商店购牌总览、已购/未购货架与回合流水",
                     "购牌",
-                    () => IsVisible);
+                    () => MatchEconomyPreferences.ShopTrackerEnabled && IsVisible);
             }
             catch { }
         }
 
-        internal static void Toggle() => SetVisible(!IsVisible);
+        internal static void Toggle()
+        {
+            bool show = !(MatchEconomyPreferences.ShopTrackerEnabled && IsVisible);
+            if (show && !MatchEconomyPreferences.ShopTrackerEnabled) MatchEconomyPreferences.ShopTrackerEnabled = true;
+            SetVisible(show);
+        }
 
         internal static void SetVisible(bool value)
         {

@@ -65,7 +65,9 @@ class SdkMonsterHint(unittest.TestCase):
         self.assertIn("bool covered = BadgesCovered();", HOST)
         self.assertIn("foreach (var visual in _visuals.Values) visual.Hide();", HOST)
         self.assertRegex(HOST, r"if \(!covered\)\s*RenderBadge\(")
-        self.assertIn("XingShuUICenter.IsOpen", HOST)
+        # Settings that stand beside the play, or step aside for a moment, do not cover the plates.
+        self.assertIn("if ((XingShuRuntime.UI.XingShuUICenter.Covers &&", HOST)
+        self.assertIn("static bool Covers => IsOpen && !(BoardActive && Instance._board.LetsSee);", read("UI/XingShuUICenter.Board.cs"))
         self.assertIn("HandCardVisibility.BlockingWindow", HOST)
 
     def test_measured_tape_reserves_screen_space_before_later_overlays(self):

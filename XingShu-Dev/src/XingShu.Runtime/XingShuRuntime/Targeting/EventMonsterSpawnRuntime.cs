@@ -178,7 +178,13 @@ namespace XingShuRuntime.Targeting
             return x >= 0f && x <= 1f && y >= 0f && y <= 1f ? new Vector2(x, y) : (Vector2?)null;
         }
 
-        private static void SetBarPlace(Vector2? place)
+        // Where its foot is, in shares of the screen. In the middle at the top as long as it has not been moved.
+        internal static Vector2 BarPlace => (_instance != null ? _instance._barPlace ?? _instance._bar?.Share : ReadBarPlace()) ?? new Vector2(.4f, .03f);
+
+        // Null as long as it has not been moved.
+        internal static Vector2? KeptBarPlace => _instance != null ? _instance._barPlace : ReadBarPlace();
+
+        internal static void SetBarPlace(Vector2? place)
         {
             XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBarX, place?.x ?? XingShuConfigKeys.EventSpawnBarUnmoved);
             XingShuConfigService.SetFloat(XingShuConfigKeys.EventSpawnBarY, place?.y ?? XingShuConfigKeys.EventSpawnBarUnmoved);

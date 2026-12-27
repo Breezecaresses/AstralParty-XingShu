@@ -13,7 +13,7 @@ namespace XingShuRuntime.UI
     /// 参照游戏设置页的独立导航、深色主框和白色设置卡片构建。
     /// </summary>
     [DefaultExecutionOrder(-9900)]
-    internal sealed class XingShuUICenter : MonoBehaviour
+    internal sealed partial class XingShuUICenter : MonoBehaviour
     {
         internal static XingShuUICenter Instance { get; private set; }
 
@@ -39,6 +39,7 @@ namespace XingShuRuntime.UI
             {
                 Instance.FitPanelToScreen();
                 Instance.UpdateSizeCycleLabel();
+                if (Instance._board != null) Instance._board.Stale = true;
             }
         }
 
@@ -58,17 +59,33 @@ namespace XingShuRuntime.UI
         {
             get
             {
-                int v = XingShuConfigService.GetInt(XingShuConfigKeys.UiCenterStyle, XingShuConfigKeys.UiCenterStyleDefault);
-                return (v >= 0 && v <= 2) ? v : 0;
+                bool mobile = XingShuMobileUIHelper.IsMobile;
+                return FittingStyle(mobile ? XingShuConfigService.GetInt(XingShuConfigKeys.UiCenterStyle, XingShuConfigKeys.UiCenterStyleDefault)
+                    : XingShuConfigService.GetInt(XingShuConfigKeys.UiCenterDesktopStyle, XingShuConfigKeys.UiCenterDesktopStyleDefault), mobile);
             }
         }
 
+        // The three skins are for the touch layout only. A computer has the board and the panel at the side.
+        private static int FittingStyle(int style, bool mobile) =>
+            mobile ? (style >= 0 && style <= 2 ? style : XingShuConfigKeys.UiCenterStyleDefault)
+                : style == 3 || style == 4 ? style : XingShuConfigKeys.UiCenterDesktopStyleDefault;
+
+        /// <summary>Which of the three skins the older pages and windows wear. The board and the side panel lend them the comic one, in their own colours.</summary>
+        internal static int SkinStyle => Math.Min(CenterStyle, 2);
+
         internal static void SetCenterStyle(int style)
         {
-            int next = (style >= 0 && style <= 2) ? style : 0;
+            bool mobile = XingShuMobileUIHelper.IsMobile;
+            int next = FittingStyle(style, mobile);
             if (CenterStyle == next) return;
-            XingShuConfigService.SetInt(XingShuConfigKeys.UiCenterStyle, next);
+            XingShuConfigService.SetInt(mobile ? XingShuConfigKeys.UiCenterStyle : XingShuConfigKeys.UiCenterDesktopStyle, next);
             XingShuConfigService.Save();
+            if (BoardActive)
+            {
+                Instance._activeBuiltStyle = next;
+                Instance._board.Stale = true;
+                return;
+            }
             if (Instance != null)
             {
                 Instance.RebuildCenterUi();
@@ -78,7 +95,7 @@ namespace XingShuRuntime.UI
 
         internal static void CycleCenterStyle()
         {
-            SetCenterStyle((CenterStyle + 1) % 3);
+            SetCenterStyle(CenterStyle >= 3 ? 7 - CenterStyle : (CenterStyle + 1) % 3);
         }
 
         internal static string StyleDisplayName(int style)
@@ -87,6 +104,8 @@ namespace XingShuRuntime.UI
             {
                 case 1: return "毛玻璃 UI";
                 case 2: return "漫画贴纸 UI";
+                case 3: return "格子";
+                case 4: return "靠边";
                 default: return "原版精致 UI";
             }
         }
@@ -97,13 +116,15 @@ namespace XingShuRuntime.UI
             {
                 case 0: return "毛玻璃 UI";
                 case 1: return "漫画贴纸";
+                case 3: return "靠边";
+                case 4: return "格子";
                 default: return "原版精致";
             }
         }
 
         internal static bool IsVanillaActive => Instance != null ? Instance._activeBuiltStyle == 0 : CenterStyle == 0;
         internal static bool IsGlassActive => Instance != null ? Instance._activeBuiltStyle == 1 : CenterStyle == 1;
-        internal static bool IsComicActive => Instance != null ? Instance._activeBuiltStyle == 2 : CenterStyle == 2;
+        internal static bool IsComicActive => Instance != null ? Instance._activeBuiltStyle >= 2 : CenterStyle >= 2;
 
         internal static void ApplyGlassAppearanceLive()
         {
@@ -426,18 +447,30 @@ namespace XingShuRuntime.UI
             _currentTabIndex = FirstAvailableTab();
             BuildCenterCanvas();
             SetOpenState(false);
-            XingShuOverlayInput.Register(this, () => _isOpen, () => new Rect(0f, 0f, Screen.width, Screen.height));
+            XingShuOverlayInput.Register(this, () => _board != null ? _boardCovers.width > 0f : _isOpen,
+                () => _board != null ? _boardCovers : new Rect(0f, 0f, Screen.width, Screen.height));
+            XingShuOverlayInput.Register(this, () => _board != null && _boardNews.width > 0f, () => _boardNews);
         }
 
         private void OnExternalPagesChanged()
         {
             if (this == null) return;
+            if (_board != null)
+            {
+                _boardAnew = true;
+                return;
+            }
             RebuildCenterUi();
         }
 
         internal static void NotifyOfficialModulesChanged()
         {
             if (Instance == null) return;
+            if (Instance._board != null)
+            {
+                Instance._boardAnew = Instance._boardModules = true;
+                return;
+            }
             if (!Instance.IsTabAvailableCurrentStyle(Instance._currentTabIndex) || Instance._currentTabIndex == 23)
             {
                 Instance._currentTabIndex = FirstAvailableTab();
@@ -533,7 +566,16 @@ namespace XingShuRuntime.UI
             {
                 Toggle();
             }
+            else if (_board != null && _isOpen && IsTypedInto() && XingShuHotkeys.TryConsumeWhileTyping(XingShuShortcut.Center, "XingShu.UICenter"))
+            {
+                SetOpenState(false);
+            }
 
+            if (_board != null)
+            {
+                TickBoard();
+                return;
+            }
             if (_isOpen)
             {
                 if (_hotkeyHint != null && _hotkeyRevision != XingShuHotkeys.Revision)
@@ -565,6 +607,11 @@ namespace XingShuRuntime.UI
         private void LateUpdate()
         {
             if (!_isOpen) return;
+            if (_board != null)
+            {
+                if (_boardPageShown && _boardPageRoot != null) XingShuComicSkin.RestylePageForComicFast(_boardPageRoot);
+                return;
+            }
             if (_tabViews.TryGetValue(_currentTabIndex, out var activeView) && activeView.Root != null)
             {
                 if (_activeBuiltStyle == 1)
@@ -1089,6 +1136,11 @@ namespace XingShuRuntime.UI
 
         private void SetOpenState(bool open)
         {
+            if (_board != null)
+            {
+                SetBoardOpen(open);
+                return;
+            }
             if (!open) XingShuHotkeys.CancelCapture();
             _isOpen = open;
             if (_canvas != null)
@@ -1104,19 +1156,7 @@ namespace XingShuRuntime.UI
                 _canvasGroup.interactable = open;
                 _canvasGroup.blocksRaycasts = open;
             }
-            if (!open)
-            {
-                try
-                {
-                    EventSystem es = EventSystem.current;
-                    if (es != null && _canvas != null && es.currentSelectedGameObject != null
-                        && es.currentSelectedGameObject.transform.IsChildOf(_canvas.transform))
-                    {
-                        es.SetSelectedGameObject(null);
-                    }
-                }
-                catch { }
-            }
+            if (!open) DropSelection();
 
             if (open)
             {
@@ -1142,7 +1182,28 @@ namespace XingShuRuntime.UI
             }
         }
 
-        private static string GetShortRuntimeVersion()
+        private bool IsTypedInto()
+        {
+            EventSystem es = EventSystem.current;
+            GameObject selected = es != null ? es.currentSelectedGameObject : null;
+            return selected != null && _canvas != null && selected.GetComponent<InputField>() != null && selected.transform.IsChildOf(_canvas.transform);
+        }
+
+        private void DropSelection()
+        {
+            try
+            {
+                EventSystem es = EventSystem.current;
+                if (es != null && _canvas != null && es.currentSelectedGameObject != null
+                    && es.currentSelectedGameObject.transform.IsChildOf(_canvas.transform))
+                {
+                    es.SetSelectedGameObject(null);
+                }
+            }
+            catch { }
+        }
+
+        internal static string GetShortRuntimeVersion()
         {
             string shortVer = XingShu.Runtime.XingShuRuntimeHost.RuntimeVersion;
             int rIdx = shortVer.LastIndexOf("-r", StringComparison.OrdinalIgnoreCase);
@@ -1155,6 +1216,11 @@ namespace XingShuRuntime.UI
         private void BuildCenterCanvas()
         {
             _activeBuiltStyle = CenterStyle;
+            if (_activeBuiltStyle >= 3)
+            {
+                BuildBoardCanvas();
+                return;
+            }
             if (_activeBuiltStyle == 1)
             {
                 BuildGlassCenterCanvas();
@@ -2090,7 +2156,7 @@ namespace XingShuRuntime.UI
             _tabViews[tabId] = (root, sync);
         }
 
-        private static bool TabAvailable(int index)
+        internal static bool TabAvailable(int index)
         {
             switch (index)
             {
@@ -2166,6 +2232,11 @@ namespace XingShuRuntime.UI
 
         private void SelectTab(int index)
         {
+            if (_board != null)
+            {
+                SelectBoardTab(index);
+                return;
+            }
             if (!IsTabAvailableCurrentStyle(index))
             {
                 index = FirstAvailableTab();

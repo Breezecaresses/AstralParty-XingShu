@@ -96,8 +96,8 @@ namespace XingShuRuntime.Utilities
         {
             if (!masterEnabled)
             {
-                DisposeVisuals();
-                return;
+                HideHoverPreview();
+                _speedMark.Drop();
             }
 
             var gm = SimpleSingletonProvider<GameLogicManager>.inst;
@@ -136,7 +136,7 @@ namespace XingShuRuntime.Utilities
             }
 
             // 2. Suppress star-up top tip (non-lazy via ShownNativeWindows)
-            if (_hideUpgradeTipEnabled)
+            if (masterEnabled && _hideUpgradeTipEnabled)
             {
                 TickSuppressUpgradeTip();
             }
@@ -146,7 +146,7 @@ namespace XingShuRuntime.Utilities
             if (_autoSkipMonster) TickAutoSkipMonster(gm, now);
 
             // 4. Own move-speed bonus below the skill button, left of the move button
-            if (_speedBadgeEnabled)
+            if (masterEnabled && _speedBadgeEnabled)
             {
                 if (now >= _nextSpeedTick)
                 {
@@ -160,7 +160,7 @@ namespace XingShuRuntime.Utilities
             TickSkipStatusPill(gm, onShopToggleChanged, onMonsterToggleChanged);
 
             // 6. Hand-card hover preview for 遥控骰子 (20005) & 命运的指引 (20032)
-            if (_handHoverEnabled && now >= _nextHoverTick)
+            if (masterEnabled && _handHoverEnabled && now >= _nextHoverTick)
             {
                 _nextHoverTick = now + 0.12f;
                 TickHandHoverPreview(gm, planBuilder, landIconResolver, selfBornChecker);

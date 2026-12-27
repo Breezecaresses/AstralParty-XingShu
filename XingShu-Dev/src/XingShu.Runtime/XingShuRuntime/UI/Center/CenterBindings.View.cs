@@ -1,0 +1,454 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using XingShuRuntime.Core;
+using XingShuRuntime.Features;
+using XingShuRuntime.Social;
+using XingShuRuntime.Utilities;
+
+namespace XingShuRuntime.UI.Center;
+
+internal static partial class CenterBindings
+{
+// "自己调" stays chosen although one of the buttons has the same speed. Not saved.
+private static bool _speedByHand;
+
+private const int FpsUsual = 144;
+
+// The step the switch of the frame rate turns on. Not saved: only the step in use has a key.
+private static int _fpsLast = FpsUsual;
+
+private static readonly float[] SpeedSteps = { 1.5f, 2f, 3f, 5f };
+
+private static void BindView(CenterStore s)
+{
+    BindViewSpeed(s);
+    BindViewCamera(s);
+    BindViewFps(s);
+    BindViewSubtitles(s);
+    BindViewNickname(s);
+    BindViewLobby(s);
+    BindViewPortraits(s);
+    BindViewReplay(s);
+    s.Press("plugin-manage/open", () => XingShuUICenter.OpenFullPage(23));
+}
+
+// ── game-speed ──
+
+private static bool NativeSpeed() => XingShuSpeedEngineCoordinator.CurrentEngine == XingShuSpeedEngineMode.NativeHook;
+
+private static float SpeedNow() => NativeSpeed()
+    ? XingShuConfigService.GetFloat(
+        XingShuConfigKeys.NativeSpeedValue,
+        XingShuConfigKeys.NativeSpeedValueDefault,
+        XingShuConfigKeys.NativeSpeedValueMin,
+        XingShuConfigKeys.NativeSpeedValueMax)
+    : GameSpeedControllerGUI.CurrentTimeScale;
+
+private static float SpeedNormal() => NativeSpeed() ? XingShuConfigKeys.NativeSpeedValueDefault : XingShuConfigKeys.TimeScaleDefault;
+
+private static void SetSpeed(float speed)
+{
+    if (NativeSpeed()) XingShuSpeedEngineCoordinator.SetNativeSpeed(speed);
+    else GameSpeedControllerGUI.SetTimeScale(speed);
+}
+
+private static int SpeedStep(float speed)
+{
+    int step = Array.FindIndex(SpeedSteps, each => Mathf.Abs(each - speed) < .005f);
+    return step >= 0 ? step : SpeedSteps.Length;
+}
+
+private static int SpeedChoice() => _speedByHand ? SpeedSteps.Length : SpeedStep(SpeedNow());
+
+private static void BindViewSpeed(CenterStore s)
+{
+    s.Switch("game-speed/on",
+        () => NativeSpeed()
+            ? XingShuConfigService.GetBool(XingShuConfigKeys.NativeSpeedEnabled, XingShuConfigKeys.NativeSpeedEnabledDefault)
+            : GameSpeedControllerGUI.IsSpeedEnabled,
+        on =>
+        {
+            if (!NativeSpeed()) GameSpeedControllerGUI.SetEnabled(on);
+            // Without the component the switch of the full page cannot be pressed either.
+            else if (XingShuSpeedEngineCoordinator.IsNativeAvailable) XingShuSpeedEngineCoordinator.SetNativeEnabled(on);
+            else if (on) XingShuUICenter.TellBoard("没有检测到系统组件，请把加速方式换成“游戏内”");
+        },
+        XingShuConfigKeys.SpeedEnabledDefault);
+
+    // Each of the two ways has a speed and a default of its own, so the default is set again with every read.
+    CenterBinding times = null, own = null;
+    times = s.Choice("game-speed/times",
+        () =>
+        {
+            times.Normal = SpeedStep(SpeedNormal());
+            return SpeedChoice();
+        },
+        step =>
+        {
+            if (step < 0 || step > SpeedSteps.Length) return;
+            _speedByHand = step == SpeedSteps.Length;
+            if (!_speedByHand) SetSpeed(SpeedSteps[step]);
+        },
+        SpeedStep(XingShuConfigKeys.TimeScaleDefault))
+        .SaysNow(() => NativeSpeed() && !XingShuSpeedEngineCoordinator.IsNativeAvailable ? "几倍（没有检测到系统组件，现在不会加速）" : "几倍");
+    own = s.Slide("game-speed/own",
+        () =>
+        {
+            own.Normal = SpeedNormal();
+            return SpeedNow();
+        },
+        value =>
+        {
+            // Otherwise the slider would vanish while it is dragged over 1.5, 2, 3 or 5.
+            _speedByHand = SpeedChoice() == SpeedSteps.Length;
+            SetSpeed(Mathf.Round(value * 20f) / 20f);
+        },
+        XingShuConfigKeys.TimeScaleDefault);
+
+    s.Slide("game-speed/emotes",
+        () => PingDisplayTiming.ExtensionSeconds,
+        value => PingDisplayTiming.ExtensionSeconds = Mathf.Round(value * 2f) * .5f,
+        XingShuConfigKeys.PingAccelExtendSecondsDefault);
+
+    s.Choice("game-speed/engine",
+        () => (int)XingShuSpeedEngineCoordinator.CurrentEngine,
+        engine =>
+        {
+            if (engine < 0 || engine == (int)XingShuSpeedEngineCoordinator.CurrentEngine) return;
+            if (XingShuSpeedEngineCoordinator.SwitchEngine((XingShuSpeedEngineMode)engine)) _speedByHand = false;
+        },
+        XingShuConfigKeys.GameSpeedEngineModeDefault)
+        .ShownIf(() => XingShuSpeedEngineCoordinator.SupportsNativeEngine);
+    s.Switch("game-speed/mine",
+        () => XingShuSpeedEngineCoordinator.SmartPauseEnabled,
+        on => XingShuSpeedEngineCoordinator.SetSmartPauseEnabled(on),
+        XingShuConfigKeys.NativeSmartPauseEnabledDefault)
+        .ShownIf(() => XingShuSpeedEngineCoordinator.IsNativeAvailable);
+}
+
+// ── free-camera ──
+
+private static void BindViewCamera(CenterStore s)
+{
+    s.Switch("free-camera/on", () => MapCameraGUI.IsRequested, on => MapCameraGUI.IsRequested = on, XingShuConfigKeys.MapFreeCameraEnabledDefault);
+    s.Press("free-camera/whole", () => MapCameraGUI.RequestFit());
+    // 0.02 to 0.50 is shown as 1 to 25.
+    s.Slide("free-camera/wheel",
+        () => Mathf.Round(MapCameraGUI.ScrollSpeed * 50f),
+        value => MapCameraGUI.ScrollSpeed = value * .02f,
+        Mathf.Round(XingShuConfigKeys.MapScrollSpeedDefault * 50f))
+        .ShownIf(() => !XingShuMobileUIHelper.IsMobile);
+}
+
+// ── fps-unlock ──
+
+private static int FpsTarget()
+{
+    FpsUnlockRuntime runtime = FpsUnlockRuntime.Instance;
+    int target = runtime != null ? runtime.Target : 0;
+    // F10 and the assist ball change it as well.
+    if (target != 0) _fpsLast = target;
+    return target;
+}
+
+private static void SetFps(int target)
+{
+    FpsUnlockRuntime runtime = FpsUnlockRuntime.Instance;
+    if (runtime != null) runtime.SetTarget(target, persist: true, showToast: true);
+}
+
+private static void BindViewFps(CenterStore s)
+{
+    s.Switch("fps-unlock/on",
+        () => FpsTarget() != 0,
+        on =>
+        {
+            if (on != (FpsTarget() != 0)) SetFps(on ? _fpsLast : 0);
+        },
+        XingShuConfigKeys.FpsUnlockTargetDefault != 0);
+    s.Note("fps-unlock/now", () => FpsUnlockRuntime.Instance != null && FpsUnlockRuntime.Instance.MeasuredFps >= 1f
+        ? "现在每秒 " + Mathf.RoundToInt(FpsUnlockRuntime.Instance.MeasuredFps) + " 帧。" : null);
+    // The delivered value is "off", which is none of the options: -1 stands for it both ways.
+    s.Choice("fps-unlock/most",
+        () => Array.IndexOf(FpsUnlockRuntime.Presets, FpsTarget()),
+        step =>
+        {
+            bool known = step >= 0 && step < FpsUnlockRuntime.Presets.Length;
+            SetFps(known ? FpsUnlockRuntime.Presets[step] : 0);
+            if (!known) _fpsLast = FpsUsual;
+        },
+        Array.IndexOf(FpsUnlockRuntime.Presets, XingShuConfigKeys.FpsUnlockTargetDefault));
+}
+
+// ── voice-subtitle ──
+
+private static VoiceSubtitle.SubtitleSettings Subtitles()
+{
+    VoiceSubtitle.VoiceSubtitleRuntime runtime = VoiceSubtitle.VoiceSubtitleRuntime.Instance;
+    return runtime != null ? runtime.Settings : null;
+}
+
+private static void ChangeSubtitles(Action<VoiceSubtitle.SubtitleSettings> change, bool sample = true)
+{
+    VoiceSubtitle.SubtitleSettings settings = Subtitles();
+    if (settings == null) return;
+    int before = settings.Changes;
+    change(settings);
+    if (settings.Changes != before) settings.Save();
+    // A line to look at, as long as the full page shows it after a click.
+    if (sample) VoiceSubtitle.VoiceSubtitleRuntime.Instance.Preview(2.2f);
+}
+
+private static void BindViewSubtitles(CenterStore s)
+{
+    s.Switch("voice-subtitle/on",
+        () => Subtitles()?.Show ?? XingShuConfigKeys.VoiceSubtitleEnabledDefault,
+        on => ChangeSubtitles(settings => settings.SetShow(on), sample: false),
+        XingShuConfigKeys.VoiceSubtitleEnabledDefault);
+    s.Note("voice-subtitle/state", SubtitleTrouble);
+    s.Choice("voice-subtitle/look",
+        () => (int)(Subtitles()?.Look ?? (VoiceSubtitle.Look)XingShuConfigKeys.VoiceSubtitleLookDefault),
+        look =>
+        {
+            if (look >= 0) ChangeSubtitles(settings => settings.SetLook((VoiceSubtitle.Look)look));
+        },
+        XingShuConfigKeys.VoiceSubtitleLookDefault);
+    s.Percent("voice-subtitle/solid",
+        () => Subtitles()?.Opacity ?? XingShuConfigKeys.VoiceSubtitleOpacityDefault,
+        value => ChangeSubtitles(settings => settings.SetOpacity(value)),
+        XingShuConfigKeys.VoiceSubtitleOpacityDefault);
+    s.Switch("voice-subtitle/both",
+        () => Subtitles()?.Bilingual ?? XingShuConfigKeys.VoiceSubtitleBilingualDefault,
+        on => ChangeSubtitles(settings => settings.SetBilingual(on)),
+        XingShuConfigKeys.VoiceSubtitleBilingualDefault);
+    // The bar closes the centre itself and opens it again when it is done.
+    s.Press("voice-subtitle/tune", () =>
+    {
+        VoiceSubtitle.VoiceSubtitleRuntime runtime = VoiceSubtitle.VoiceSubtitleRuntime.Instance;
+        if (runtime != null) runtime.OpenAdjustBar();
+    });
+}
+
+// ── color-nickname ──
+
+private const int OwnTint = 5;
+
+// Whose names, how fast and which letters only count for the five flowing tints.
+private static bool NameFlows() => XingShuColorName.Mode == 0;
+
+private static void BindViewNickname(CenterStore s)
+{
+    s.Switch("color-nickname/on", () => XingShuColorName.IsEnabled, on => XingShuColorName.IsEnabled = on, XingShuConfigKeys.ColorNameEnabledDefault);
+    s.Choice("color-nickname/tint",
+        () => NameFlows() ? XingShuColorName.Preset : OwnTint,
+        tint =>
+        {
+            if (tint < 0) return;
+            if (tint < OwnTint) XingShuColorName.Preset = tint;
+            XingShuColorName.Mode = tint < OwnTint ? 0 : 1;
+        },
+        XingShuConfigKeys.ColorNameModeDefault == 0 ? XingShuConfigKeys.ColorNamePresetDefault : OwnTint);
+    s.Press("color-nickname/palette", () => XingShuUICenter.OpenFullPage(33));
+    s.Choice("color-nickname/who",
+        () => XingShuColorName.Scope,
+        who =>
+        {
+            if (who >= 0) XingShuColorName.Scope = who;
+        },
+        XingShuConfigKeys.ColorNameScopeDefault)
+        .ShownIf(NameFlows);
+    s.Text("color-nickname/text",
+        () => ColorNameProfileStore.Current?.CustomText ?? string.Empty,
+        text =>
+        {
+            string cleaned = (text ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ').Trim();
+            ColorNameProfileStore.MutateAndSave(profile => profile.CustomText = cleaned);
+            XingShuColorName.NotifyProfileChanged();
+        });
+    s.Slide("color-nickname/flow",
+        () => XingShuColorName.FlowSpeed,
+        value => XingShuColorName.FlowSpeed = Mathf.Round(value * 10f) / 10f,
+        XingShuConfigKeys.ColorNameSpeedDefault)
+        .ShownIf(NameFlows);
+    s.Many("color-nickname/font",
+        CenterStore.SwitchOf(() => XingShuColorName.IsBold, on => XingShuColorName.IsBold = on, XingShuConfigKeys.ColorNameBoldDefault),
+        CenterStore.SwitchOf(() => XingShuColorName.IsItalic, on => XingShuColorName.IsItalic = on, XingShuConfigKeys.ColorNameItalicDefault),
+        CenterStore.SwitchOf(() => XingShuColorName.IsUnderline, on => XingShuColorName.IsUnderline = on, XingShuConfigKeys.ColorNameUnderlineDefault))
+        .ShownIf(NameFlows);
+}
+
+// ── lobby-background ──
+
+private static T OfLobby<T>(Func<CustomLobbyBackground, T> read, T otherwise)
+{
+    CustomLobbyBackground lobby = CustomLobbyBackground.Instance;
+    return lobby != null ? read(lobby) : otherwise;
+}
+
+private static void ToLobby(Action<CustomLobbyBackground> write)
+{
+    CustomLobbyBackground lobby = CustomLobbyBackground.Instance;
+    if (lobby != null) write(lobby);
+}
+
+private static void BindViewLobby(CenterStore s)
+{
+    s.Switch("lobby-background/on",
+        () => OfLobby(lobby => lobby.Enabled, false),
+        on => ToLobby(lobby => lobby.Enabled = on),
+        XingShuConfigKeys.CustomLobbyBgEnabledDefault);
+    s.Press("lobby-background/file", () => XingShuUICenter.OpenFullPage(10))
+        .SaysNow(() =>
+        {
+            string name = OfLobby(lobby => lobby.CurrentFileName, string.Empty);
+            return string.IsNullOrEmpty(name) ? "还没有选图片或视频" : "当前用的是“" + name + "”";
+        });
+    s.Choice("lobby-background/fill",
+        () => OfLobby(lobby => (int)lobby.FillMode, XingShuConfigKeys.CustomLobbyBgFillModeDefault),
+        fill =>
+        {
+            if (fill >= 0) ToLobby(lobby => lobby.FillMode = (LobbyBgFillMode)fill);
+        },
+        XingShuConfigKeys.CustomLobbyBgFillModeDefault);
+    s.Percent("lobby-background/light",
+        () => OfLobby(lobby => lobby.Brightness, XingShuConfigKeys.CustomLobbyBgBrightnessDefault),
+        value => ToLobby(lobby => lobby.Brightness = Mathf.Round(value * 20f) / 20f),
+        XingShuConfigKeys.CustomLobbyBgBrightnessDefault);
+    s.Switch("lobby-background/rooms",
+        () => OfLobby(lobby => lobby.SyncSubPanels, XingShuConfigKeys.CustomLobbyBgSyncSubPanelsDefault),
+        on => ToLobby(lobby => lobby.SyncSubPanels = on),
+        XingShuConfigKeys.CustomLobbyBgSyncSubPanelsDefault);
+    s.Switch("lobby-background/random",
+        () => OfLobby(lobby => lobby.RandomOnLobby, XingShuConfigKeys.CustomLobbyBgRandomOnLobbyDefault),
+        on => ToLobby(lobby => lobby.RandomOnLobby = on),
+        XingShuConfigKeys.CustomLobbyBgRandomOnLobbyDefault);
+    s.Switch("lobby-background/music",
+        () => OfLobby(lobby => lobby.MuteVanillaBgm, XingShuConfigKeys.CustomLobbyBgMuteVanillaBgmDefault),
+        on => ToLobby(lobby => lobby.MuteVanillaBgm = on),
+        XingShuConfigKeys.CustomLobbyBgMuteVanillaBgmDefault);
+    // Stored the other way round, as "muted".
+    s.Switch("lobby-background/sound",
+        () => !OfLobby(lobby => lobby.Muted, XingShuConfigKeys.CustomLobbyBgMutedDefault),
+        on => ToLobby(lobby => lobby.Muted = !on),
+        !XingShuConfigKeys.CustomLobbyBgMutedDefault);
+    s.Percent("lobby-background/volume",
+        () => OfLobby(lobby => lobby.Volume, XingShuConfigKeys.CustomLobbyBgVolumeDefault),
+        value => ToLobby(lobby => lobby.Volume = Mathf.Round(value * 20f) / 20f),
+        XingShuConfigKeys.CustomLobbyBgVolumeDefault);
+    s.Press("lobby-background/folder", () =>
+    {
+        // The method is not part of the Android build.
+#if !XINGSHU_ANDROID_PREVIEW
+        ToLobby(lobby => lobby.OpenMediaDirectory());
+#endif
+    })
+        .ShownIf(() => !XingShuMobileUIHelper.IsMobile);
+}
+
+// ── static-portraits ──
+
+private static void BindViewPortraits(CenterStore s)
+{
+    s.Switch("static-portraits/on",
+        () => StaticPortraitGUI.IsEnabled,
+        on =>
+        {
+            StaticPortraitGUI portraits = StaticPortraitGUI.Instance;
+            if (portraits != null) portraits.EnableLoadMod = on;
+        },
+        XingShuConfigKeys.StaticPortraitEnableLoadDefault);
+    s.Press("static-portraits/folder", () =>
+    {
+        StaticPortraitGUI portraits = StaticPortraitGUI.Instance;
+        if (portraits == null) return;
+        portraits.OpenFolderInternal(PortraitFolder(portraits));
+        string said = Bare(portraits.StatusMsg);
+        if (said != null && said.Contains("失败")) XingShuUICenter.TellBoard(said);
+    });
+    s.Press("static-portraits/again", () =>
+    {
+        StaticPortraitGUI portraits = StaticPortraitGUI.Instance;
+        if (portraits == null) return;
+        // Also forgets the pictures that have been read.
+        portraits.LoadConfig();
+        int pictures = 0;
+        try
+        {
+            foreach (string file in System.IO.Directory.GetFiles(PortraitFolder(portraits)))
+            {
+                string kind = System.IO.Path.GetExtension(file).ToLowerInvariant();
+                if (kind == ".png" || kind == ".jpg" || kind == ".jpeg") pictures++;
+            }
+        }
+        catch (Exception)
+        {
+            // Not there yet, which is the same as empty.
+        }
+        XingShuUICenter.TellBoard(pictures == 0 ? "已重新读取，文件夹里还没有图片" : "已重新读取，文件夹里有 " + pictures + " 张图片");
+    });
+    // Another folder could be chosen on the old page.
+    s.Note("static-portraits/where", () =>
+    {
+        StaticPortraitGUI portraits = StaticPortraitGUI.Instance;
+        return portraits == null || PortraitsAtHome() ? null : "图片文件夹以前改过，现在用的是：" + PortraitFolder(portraits) + "。点“恢复默认”会换回原来的文件夹。";
+    });
+    s.Also("static-portraits", () =>
+    {
+        if (PortraitsAtHome()) return null;
+        string root = XingShuConfigService.GetString(XingShuConfigKeys.StaticPortraitBasePath, XingShuConfigKeys.StaticPortraitBasePathDefault);
+        string folder = XingShuConfigService.GetString(XingShuConfigKeys.StaticPortraitModImg, XingShuConfigKeys.StaticPortraitModImgDefault);
+        KeepPortraitFolder(XingShuConfigKeys.StaticPortraitBasePathDefault, XingShuConfigKeys.StaticPortraitModImgDefault);
+        return () => KeepPortraitFolder(root, folder);
+    });
+}
+
+private static string PortraitFolder(StaticPortraitGUI portraits) => portraits.ResolvePathInternal(portraits.ModImgPath, portraits.DefaultModImg);
+
+private static bool PortraitsAtHome()
+{
+    StaticPortraitGUI portraits = StaticPortraitGUI.Instance;
+    return portraits == null || string.IsNullOrEmpty((portraits.BasePath ?? "").Trim()) && portraits.ModImgPath == portraits.DefaultModImg;
+}
+
+private static void KeepPortraitFolder(string root, string folder)
+{
+    XingShuConfigService.SetString(XingShuConfigKeys.StaticPortraitBasePath, root);
+    XingShuConfigService.SetString(XingShuConfigKeys.StaticPortraitModImg, folder);
+    XingShuConfigService.Save();
+    if (StaticPortraitGUI.Instance != null) StaticPortraitGUI.Instance.LoadConfig();
+}
+
+private static string SubtitleTrouble()
+{
+    VoiceSubtitle.VoiceSubtitleRuntime runtime = VoiceSubtitle.VoiceSubtitleRuntime.Instance;
+    return runtime == null ? null : Bare(runtime.Problem);
+}
+
+// Without the colours it is written with. Null when there is nothing to say.
+private static string Bare(string text)
+{
+    if (string.IsNullOrEmpty(text)) return null;
+    text = System.Text.RegularExpressions.Regex.Replace(text, "</?(color|size|b|i)(=[^>]*)?>", "").Trim();
+    return text.Length == 0 ? null : text;
+}
+
+// ── replay-player ──
+
+private static void BindViewReplay(CenterStore s)
+{
+    CenterBinding code = s.Text("replay-player/code",
+        () => ReplayPlayerGUI.ReplayId,
+        id =>
+        {
+            ReplayPlayerGUI.ReplayId = id;
+            ReplayPlayerGUI.RequestPlayDirect();
+        })
+        .LabelNow(() => ReplayPlayerGUI.IsBusy ? "正在读取……" : "开始播放");
+    s.Note("replay-player/state", () => Bare(ReplayPlayerGUI.StatusMsg));
+    // The other button plays what has been typed here.
+    code.WriteText = id => ReplayPlayerGUI.ReplayId = id;
+    s.Press("replay-player/result", () => ReplayPlayerGUI.RequestPlayStandard())
+        .LabelNow(() => ReplayPlayerGUI.IsBusy ? "正在读取……" : "先看结算");
+}
+}

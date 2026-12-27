@@ -11,7 +11,7 @@ namespace UnityEngine
     {
         None = 0, Tab = 9, Escape = 27, BackQuote = 96, H = 104, K = 107, O = 111, V = 118,
         UpArrow = 273, DownArrow = 274, RightArrow = 275, LeftArrow = 276,
-        F1 = 282, F6 = 287, F7 = 288, F8 = 289, F9 = 290, F10 = 291, F11 = 292,
+        F1 = 282, F6 = 287, F7 = 288, F8 = 289, F9 = 290, F10 = 291, F11 = 292, F15 = 296,
         RightShift = 303, LeftShift = 304, RightControl = 305, LeftControl = 306,
         RightAlt = 307, LeftAlt = 308, RightCommand = 309, LeftCommand = 310,
         LeftWindows = 311, RightWindows = 312, AltGr = 313,
@@ -65,8 +65,8 @@ namespace XingShuRuntime.Core
             (Input.Held.Contains(KeyCode.LeftControl) ? XingShuHotkeyModifiers.Ctrl : 0) |
             (Input.Held.Contains(KeyCode.LeftShift) ? XingShuHotkeyModifiers.Shift : 0) |
             (Input.Held.Contains(KeyCode.LeftAlt) ? XingShuHotkeyModifiers.Alt : 0);
-        internal static bool TryConsumeHotkeyChord(string owner, KeyCode key, XingShuHotkeyModifiers modifiers, bool exactModifiers) =>
-            CanProcessHotkey(owner) && Input.GetKeyDown(key) && (exactModifiers ? GetCurrentModifiers() == modifiers : (GetCurrentModifiers() & modifiers) == modifiers);
+        internal static bool TryConsumeHotkeyChord(string owner, KeyCode key, XingShuHotkeyModifiers modifiers, bool exactModifiers, bool allowDuringTextEntry = false) =>
+            (CanProcessHotkey(owner) || allowDuringTextEntry && !Captured) && Input.GetKeyDown(key) && (exactModifiers ? GetCurrentModifiers() == modifiers : (GetCurrentModifiers() & modifiers) == modifiers);
         internal static bool TryConsumeLeftCtrlTap(string owner) { TapCalls++; return CanProcessHotkey(owner) && TapResult; }
     }
 }
@@ -121,9 +121,13 @@ internal static class HotkeySettingsTests
         Frame(); Frame(KeyCode.K, KeyCode.LeftControl);
         XingShuCentralInputManager.TextEntry = true;
         Check(!XingShuHotkeys.TryConsume(XingShuShortcut.SpeedPanel, "test"), "text entry gate preserved");
+        Check(!XingShuHotkeys.TryConsumeWhileTyping(XingShuShortcut.SpeedPanel, "test"), "a key that writes something never fires while typing");
+        Frame(); Frame(KeyCode.F1);
+        Check(!XingShuHotkeys.TryConsume(XingShuShortcut.Center, "test") && XingShuHotkeys.TryConsumeWhileTyping(XingShuShortcut.Center, "test"), "F1 can close the centre while typing");
         XingShuCentralInputManager.TextEntry = false;
         Frame();
         Check(XingShuHotkeys.BeginCapture((int)XingShuShortcut.SpeedPanel), "capture begins");
+        Check(!XingShuHotkeys.TryConsumeWhileTyping(XingShuShortcut.Center, "test"), "nothing fires while a key is being chosen");
         Check(XingShuCentralInputManager.Captured && !XingShuHotkeys.TryConsume(XingShuShortcut.Center, "test"), "capture blocks feature handlers");
         Frame(KeyCode.LeftControl, KeyCode.F10);
         Check(XingShuHotkeys.Display(XingShuShortcut.SpeedPanel) == "Ctrl + F10" && !XingShuCentralInputManager.Captured, "capture saves complete chord and releases ownership");
@@ -151,6 +155,15 @@ internal static class HotkeySettingsTests
         XingShuCentralInputManager.TextEntry = false;
         Check(Set(XingShuShortcut.CameraLeft, KeyCode.K, XingShuHotkeyModifiers.Alt), "camera rebind");
         Frame(KeyCode.LeftAlt, KeyCode.K); Check(XingShuHotkeys.IsHeld(XingShuShortcut.CameraLeft), "camera chord takes effect immediately");
+        XingShuHotkeys.ResetAll();
+        Check(Set(XingShuShortcut.ModsPanel, KeyCode.F9, XingShuHotkeyModifiers.Alt), "a key of its own is kept");
+        XingShuHotkeys.Leave(XingShuShortcut.ModsPanel);
+        Check(XingShuHotkeys.Get(XingShuShortcut.ModsPanel).Key == KeyCode.None && Set(XingShuShortcut.SpeedPanel, KeyCode.F9, XingShuHotkeyModifiers.Alt)
+            && Set(XingShuShortcut.SpeedPanel, KeyCode.F8), "a binding without a use takes no key away from the others");
+        XingShuHotkeys.ResetAll();
+        Check((KeyCode)XingShuConfigService.Values[XingShuConfigKeys.StaticPortraitHotkey] == KeyCode.F9, "what was saved for it stays");
+        Check(XingShuHotkeys.Change(XingShuShortcut.SpeedPanel, KeyCode.F11, 0) && XingShuHotkeys.Display(XingShuShortcut.SpeedPanel) == "F11"
+            && !XingShuHotkeys.Change(XingShuShortcut.SpeedPanel, KeyCode.F1, 0) && XingShuHotkeys.Status.Contains("冲突"), "a key set at once says how it went");
         Console.WriteLine("PASS: " + _checks + " hotkey behavior checks (deterministic input; no live game claim).");
     }
 }

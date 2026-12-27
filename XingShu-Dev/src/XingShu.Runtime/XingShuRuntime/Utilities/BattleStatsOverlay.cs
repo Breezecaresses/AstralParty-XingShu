@@ -120,6 +120,9 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		}
 	}
 
+	// Whether or not anything is counted in it.
+	internal static bool IsInMatch => Context(out _, out _, out _, true);
+
 	internal static bool HasActiveBattleContext
 	{
 		get

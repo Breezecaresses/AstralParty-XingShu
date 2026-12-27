@@ -235,7 +235,7 @@ internal static class PlayerPanelRows
         {
             if (_coveredInFrame == Time.frameCount) return _covered;
             _coveredInFrame = Time.frameCount;
-            return _covered = XingShuUICenter.IsOpen || HandCardVisibility.BlockingWindow != null;
+            return _covered = XingShuUICenter.Covers || HandCardVisibility.BlockingWindow != null;
         }
     }
 
