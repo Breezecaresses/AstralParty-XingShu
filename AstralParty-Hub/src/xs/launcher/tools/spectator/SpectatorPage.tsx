@@ -65,7 +65,7 @@ function SpectatorSessionPage() {
     autoFollowContext,
     retryAutoFollow,
     manualJoinAutoFollow,
-  } = useSpectatorState();
+  } = useSpectatorState({ diagnostics: false });
 
   // 第一次读完之前，userAccountInfo 还是打开时的那一份；读的时候出错，则是连接状态先变。
   // 没读完就不能说“未启动”，也不能摆出“启动游戏”。

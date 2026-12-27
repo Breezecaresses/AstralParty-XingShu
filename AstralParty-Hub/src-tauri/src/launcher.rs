@@ -3,7 +3,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     process::Command,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ const CORE_MANIFEST_TTL: Duration = Duration::from_secs(60);
 const CORE_MANIFEST_OFFLINE_BACKOFF: Duration = Duration::from_secs(15);
 const MAX_CORE_PAYLOAD_BYTES: u64 = 64 * 1024 * 1024;
 pub(crate) static INSTALLATION_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-static CORE_MANIFEST_CACHE: OnceLock<Mutex<Option<(Instant, Duration, CoreManifestBundle)>>> = OnceLock::new();
+static CORE_MANIFEST_CACHE: LazyLock<CoreManifestCache> = LazyLock::new(CoreManifestCache::default);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,8 +137,46 @@ fn error(code: &str, message: impl Into<String>) -> HubError {
     HubError::new(code, message, "LAUNCHER").with_recoverable(true)
 }
 
-fn core_manifest_cache() -> &'static Mutex<Option<(Instant, Duration, CoreManifestBundle)>> {
-    CORE_MANIFEST_CACHE.get_or_init(|| Mutex::new(None))
+#[derive(Default)]
+struct CoreManifestCache {
+    entry: Mutex<Option<(Instant, Duration, CoreManifestBundle)>>,
+    refresh: tokio::sync::Mutex<()>,
+}
+
+impl CoreManifestCache {
+    fn read(&self, allow_stale: bool) -> Option<CoreManifestBundle> {
+        let guard = self.entry.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (fetched_at, ttl, bundle) = guard.as_ref()?;
+        (allow_stale || fetched_at.elapsed() < *ttl).then(|| bundle.clone())
+    }
+
+    // Only the final Steam check before a direct launch can rely on a manifest
+    // verified earlier in this process. Do not extend its TTL for other readers.
+    fn launch_snapshot(&self, platform: &str, launch_only: bool, force_refresh: bool) -> Option<CoreManifestBundle> {
+        if launch_only && !force_refresh && platform.starts_with("STEAM_") {
+            return self.read(true);
+        }
+        None
+    }
+
+    async fn resolve(
+        &self,
+        force_refresh: bool,
+        fetch: impl Future<Output = HubResult<(CoreManifestBundle, Duration)>>,
+    ) -> HubResult<CoreManifestBundle> {
+        if !force_refresh {
+            if let Some(bundle) = self.read(false) { return Ok(bundle); }
+        }
+        // Only refreshes queue. Recheck after a concurrent fetch (including offline fallback).
+        let _refresh = self.refresh.lock().await;
+        if !force_refresh {
+            if let Some(bundle) = self.read(false) { return Ok(bundle); }
+        }
+        let (bundle, ttl) = fetch.await?;
+        let mut guard = self.entry.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Some((Instant::now(), ttl, bundle.clone()));
+        Ok(bundle)
+    }
 }
 
 fn is_sha256_hex(s: &str) -> bool {
@@ -369,13 +407,8 @@ fn prefer_newer_core_manifest(
 }
 
 fn cached_or_embedded_core_manifest() -> HubResult<CoreManifestBundle> {
-    {
-        let guard = core_manifest_cache()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((_, _, bundle)) = guard.as_ref() {
-            return Ok(bundle.clone());
-        }
+    if let Some(bundle) = CORE_MANIFEST_CACHE.read(true) {
+        return Ok(bundle);
     }
     let embedded = embedded_core_manifest()?;
     if let Some(disk_bundle) = read_disk_cached_core_manifest() {
@@ -385,17 +418,10 @@ fn cached_or_embedded_core_manifest() -> HubResult<CoreManifestBundle> {
 }
 
 async fn resolve_core_manifest(force_refresh: bool) -> HubResult<CoreManifestBundle> {
-    if !force_refresh {
-        let guard = core_manifest_cache()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((fetched_at, ttl, bundle)) = guard.as_ref() {
-            if fetched_at.elapsed() < *ttl {
-                return Ok(bundle.clone());
-            }
-        }
-    }
+    CORE_MANIFEST_CACHE.resolve(force_refresh, fetch_core_manifest()).await
+}
 
+async fn fetch_core_manifest() -> HubResult<(CoreManifestBundle, Duration)> {
     let fetched = async {
         let client = reqwest::Client::builder()
             .https_only(true)
@@ -418,19 +444,10 @@ async fn resolve_core_manifest(force_refresh: bool) -> HubResult<CoreManifestBun
             if remote_won {
                 write_disk_cached_core_manifest(&raw);
             }
-            let mut guard = core_manifest_cache()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            *guard = Some((Instant::now(), CORE_MANIFEST_TTL, effective.clone()));
-            Ok(effective)
+            Ok((effective, CORE_MANIFEST_TTL))
         }
         Err(_) => {
-            let fallback = cached_or_embedded_core_manifest()?;
-            let mut guard = core_manifest_cache()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            *guard = Some((Instant::now(), CORE_MANIFEST_OFFLINE_BACKOFF, fallback.clone()));
-            Ok(fallback)
+            Ok((cached_or_embedded_core_manifest()?, CORE_MANIFEST_OFFLINE_BACKOFF))
         }
     }
 }
@@ -560,7 +577,49 @@ fn can_install_component(status: &LauncherDiskState) -> bool {
     matches!(status.state, "installable" | "updateAvailable")
 }
 
+// Only the two read-only views join this queue. A second cold read still checks
+// file metadata and uses its own manifest. No disk result is kept by the queue.
+static VIEW_READS: LazyLock<DirectoryReads> = LazyLock::new(DirectoryReads::default);
+
+#[derive(Default)]
+struct DirectoryReads {
+    active: Mutex<HashMap<PathBuf, (Arc<Mutex<()>>, usize)>>,
+}
+
+struct DirectoryRead<'a> {
+    registry: &'a DirectoryReads,
+    root: &'a Path,
+    gate: Arc<Mutex<()>>,
+}
+
+impl DirectoryReads {
+    fn reserve<'a>(&'a self, root: &'a Path) -> DirectoryRead<'a> {
+        let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        let (gate, readers) = active.entry(root.to_owned()).or_default();
+        *readers += 1;
+        DirectoryRead { registry: self, root, gate: gate.clone() }
+    }
+}
+
+impl Drop for DirectoryRead<'_> {
+    fn drop(&mut self) {
+        let mut active = self.registry.active.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, readers)) = active.get_mut(self.root) {
+            *readers -= 1;
+            if *readers == 0 { active.remove(self.root); }
+        }
+    }
+}
+
 fn disk_state(game: &GameInstallation, bundle: &CoreManifestBundle) -> HubResult<LauncherDiskState> {
+    disk_state_with_reads(game, bundle, None)
+}
+
+fn disk_state_with_reads(
+    game: &GameInstallation,
+    bundle: &CoreManifestBundle,
+    reads: Option<&DirectoryReads>,
+) -> HubResult<LauncherDiskState> {
     let (root, _) = canonical_game(game)?;
     let mut state = LauncherDiskState { state: "packageMissing", version: None, available_version: None,
         game_version: None, resource_version: None, installer_available: false,
@@ -571,20 +630,24 @@ fn disk_state(game: &GameInstallation, bundle: &CoreManifestBundle) -> HubResult
             state.state = "unsupported";
             return Ok(state);
         };
-        let assembly = compute_file_sha256(root.join("GameAssembly.dll"))?;
-        if !assembly.eq_ignore_ascii_case(&platform.game_assembly_sha256) {
-            state.state = "incompatible";
-            return Ok(state);
-        }
+        let actual = {
+            let reservation = reads.map(|registry| registry.reserve(&root));
+            let _guard = reservation.as_ref().map(|r| r.gate.lock().unwrap_or_else(|e| e.into_inner()));
+            let assembly = compute_file_sha256(root.join("GameAssembly.dll"))?;
+            if !assembly.eq_ignore_ascii_case(&platform.game_assembly_sha256) {
+                state.state = "incompatible";
+                return Ok(state);
+            }
+            let target = root.join(&platform.bundle_relative_path);
+            target.is_file().then(|| compute_file_sha256(target)).transpose()?
+        };
         state.installer_available = true;
         state.game_version = platform.game_version.clone();
         state.available_version = Some(release.runtime_version.clone());
-        let target = root.join(&platform.bundle_relative_path);
-        if !target.is_file() {
+        let Some(actual) = actual else {
             state.state = "resourceMissing";
             return Ok(state);
-        }
-        let actual = compute_file_sha256(target)?;
+        };
         (state.state, state.version) =
             component_fingerprint(platform, &release.runtime_version, &bundle.inventory, &actual);
         if state.state != "incompatible" {
@@ -606,11 +669,16 @@ pub struct LauncherSession {
 pub async fn launcher_check(
     installation_id: String,
     force_refresh: Option<bool>,
+    launch_only: Option<bool>,
     center: State<'_, ExtensionCenter>,
 ) -> HubResult<LauncherDiskState> {
     let game = extension_center::get_game(&center.db, &installation_id)?;
-    let bundle = resolve_core_manifest(force_refresh.unwrap_or(false)).await?;
-    tauri::async_runtime::spawn_blocking(move || disk_state(&game, &bundle)).await
+    let force = force_refresh.unwrap_or(false);
+    let bundle = match CORE_MANIFEST_CACHE.launch_snapshot(&game.platform, launch_only.unwrap_or(false), force) {
+        Some(verified) => verified,
+        None => resolve_core_manifest(force).await?,
+    };
+    tauri::async_runtime::spawn_blocking(move || disk_state_with_reads(&game, &bundle, Some(&VIEW_READS))).await
         .map_err(|_| error("CHECK_FAILED", "游戏组件检查未完成。"))?
 }
 
@@ -939,9 +1007,9 @@ pub async fn launcher_start(installation_id: String, center: State<'_, Extension
     let game = extension_center::get_game(&center.db, &installation_id)?;
     let (root, exe) = canonical_game(&game)?;
     crate::workshop::recover_interrupted_plugins(&root, &game)?;
-    let bundle = resolve_core_manifest(false).await?;
     // Non-Steam launch is limited to a recognized game binary's install root.
     if !game.platform.starts_with("STEAM_") {
+        let bundle = resolve_core_manifest(false).await?;
         let hash = tauri::async_runtime::spawn_blocking(move || compute_file_sha256(root.join("GameAssembly.dll")))
             .await.map_err(|_| error("CHECK_FAILED", "无法核对渠道。"))??;
         let verified = bundle.release.platforms.iter().any(|p| p.id == game.platform && p.game_assembly_sha256.eq_ignore_ascii_case(&hash))
@@ -1182,7 +1250,7 @@ pub async fn launcher_mods(installation_id: Option<String>, center: State<'_, Ex
     let bundle = resolve_core_manifest(false).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let location = game.as_ref().map(canonical_game).transpose()?;
-        let disk = game.as_ref().and_then(|g| disk_state(g, &bundle).ok());
+        let disk = game.as_ref().and_then(|g| disk_state_with_reads(g, &bundle, Some(&VIEW_READS)).ok());
         let ready = disk.as_ref().is_some_and(modular_core_ready);
         let installed_runtime_version = disk.as_ref().and_then(|s| s.version.as_deref());
         let available = game.as_ref().is_some_and(|game| {
@@ -2008,6 +2076,77 @@ pub async fn launcher_reveal_conflict_item(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cold_view_reads_queue_only_for_the_same_game_root() {
+        let reads = DirectoryReads::default();
+        let root = Path::new("one");
+        let first = reads.reserve(root);
+        let guard = first.gate.lock().unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let same = reads.reserve(root);
+                assert!(matches!(same.gate.try_lock(), Err(std::sync::TryLockError::WouldBlock)));
+                let other = reads.reserve(Path::new("two"));
+                assert!(other.gate.try_lock().is_ok());
+            }).join().unwrap();
+        });
+        assert_eq!(reads.active.lock().unwrap().len(), 1);
+        drop(guard);
+        drop(first);
+        assert!(reads.active.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn queued_view_keeps_the_gate_alive_when_the_first_read_exits_early() {
+        let reads = DirectoryReads::default();
+        let root = Path::new("one");
+        let first = reads.reserve(root);
+        let waiting = reads.reserve(root);
+        drop(first);
+        let next = reads.reserve(root);
+        assert!(Arc::ptr_eq(&waiting.gate, &next.gate));
+        drop(waiting);
+        drop(next);
+        assert!(reads.active.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn concurrent_manifest_reads_share_one_refresh_and_force_bypasses_cache() {
+        for ttl in [CORE_MANIFEST_TTL, CORE_MANIFEST_OFFLINE_BACKOFF] {
+            let cache = CoreManifestCache::default();
+            let calls = std::cell::Cell::new(0);
+            let fetch = || async {
+                calls.set(calls.get() + 1);
+                tokio::task::yield_now().await;
+                Ok((embedded_core_manifest()?, ttl))
+            };
+            let (a, b) = tokio::join!(cache.resolve(false, fetch()), cache.resolve(false, fetch()));
+            assert_eq!(a.unwrap().release_sha256, b.unwrap().release_sha256);
+            assert_eq!(calls.get(), 1);
+            cache.resolve(true, fetch()).await.unwrap();
+            cache.resolve(false, fetch()).await.unwrap();
+            assert_eq!(calls.get(), 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn expired_manifest_stays_available_for_fallback_but_not_for_normal_reads() {
+        let cache = CoreManifestCache::default();
+        assert!(cache.launch_snapshot("STEAM_CN", true, false).is_none());
+        cache.resolve(false, async { Ok((embedded_core_manifest()?, Duration::ZERO)) }).await.unwrap();
+        assert!(cache.launch_snapshot("STEAM_CN", true, false).is_some());
+        assert!(cache.launch_snapshot("STEAM_GLOBAL", true, false).is_some());
+        assert!(cache.launch_snapshot("STEAM_CN", false, false).is_none());
+        assert!(cache.launch_snapshot("STEAM_CN", true, true).is_none());
+        assert!(cache.launch_snapshot("TAPTAP", true, false).is_none());
+        assert!(cache.read(false).is_none());
+        assert!(cache.read(true).is_some());
+        let failure = cache.resolve(false, async { Err(error("NETWORK", "offline")) }).await;
+        assert!(failure.is_err());
+        cache.resolve(false, async { Ok((embedded_core_manifest()?, CORE_MANIFEST_TTL)) }).await.unwrap();
+        assert!(cache.read(false).is_some());
+    }
 
     #[test]
     fn verified_previous_components_are_updatable_on_their_own_channels() {

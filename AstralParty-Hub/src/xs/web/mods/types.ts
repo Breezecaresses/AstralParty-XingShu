@@ -53,10 +53,10 @@ export function around<T extends Placed>(mods: readonly T[], before: readonly st
   const others = mods.filter((mod) => !mod.official).sort(byDownloads);
   const all: T[] = [];
   let put = 0;
+  let official = 0;
   while (all.length < mods.length) {
     const due = put < others.length && ((put + 0.62) * mods.length) / others.length <= all.length + 1;
-    const next = due ? undefined : own.shift();
-    if (next) all.push(next);
+    if (!due && official < own.length) all.push(own[official++]);
     else all.push(others[put++]);
   }
   return all;

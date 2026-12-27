@@ -44,7 +44,10 @@ function loosely(text: string, word: string): boolean {
 }
 
 /** 编号整个一样，或者其中一段一样：“misaki-jp-collab”打 misaki 就找得到。 */
-const isId = (id: string, word: string) => normalize(id) === word || normalize(id).split('-').includes(word);
+function isId(id: string, word: string): boolean {
+  const clean = normalize(id);
+  return clean === word || clean.split('-').includes(word);
+}
 
 function matchWord(item: Searchable, word: string): number {
   const has = (text: string) => normalize(text).includes(word);
@@ -78,9 +81,14 @@ function matchPinyin(item: Searchable, letters: string): number {
 }
 
 /** 几个词都要找得到才算，分数取平均。 */
-function matchEvery(words: readonly string[], find: (word: string) => number): number {
-  const scores = words.map(find);
-  return scores.length && scores.every(Boolean) ? scores.reduce((sum, score) => sum + score, 0) / scores.length : 0;
+function matchEvery<T>(words: readonly T[], find: (word: T) => number): number {
+  let total = 0;
+  for (const word of words) {
+    const score = find(word);
+    if (!score) return 0;
+    total += score;
+  }
+  return words.length ? total / words.length : 0;
 }
 
 /** 在汉字和字母交界的地方断开：“怪物lu'xian”是“怪物”和“lu'xian”。刚打了一个字母的，先不算。 */
@@ -92,16 +100,21 @@ const halves = (query: string) =>
     .split(/\s+/u)
     .filter(Boolean);
 
-function match(item: Searchable, query: string): number {
-  const direct = matchEvery(normalize(query).split(/\s+/u).filter(Boolean), (word) => matchWord(item, word));
+/** 一次查询只拆一次词。纯汉字按拼音再拆一遍仍是原来的词，未命中也不用重读介绍。 */
+function matcher(query: string) {
+  const words = normalize(query).split(/\s+/u).filter(Boolean);
   const letters = asPinyin(query);
-  if (letters) return Math.max(direct, matchPinyin(item, letters));
-  // 输入法里前半句选好了字、后半句还是拼音：汉字照汉字找，字母按拼音找。长介绍里碰巧有这几个字母的不算。
-  return direct || matchEvery(halves(query), (word) => {
-    const sound = asPinyin(word);
-    const found = matchWord(item, word);
-    return sound ? Math.max(found > 1 ? found : 0, matchPinyin(item, sound)) : found;
-  });
+  const mixed = letters || /^[\p{Script=Han}\s]+$/u.test(query) ? [] : halves(query);
+  return (item: Searchable): number => {
+    const direct = matchEvery(words, (word) => matchWord(item, word));
+    if (letters) return Math.max(direct, matchPinyin(item, letters));
+    // 输入法里前半句选好了字、后半句还是拼音：汉字照汉字找，字母按拼音找。长介绍里碰巧有这几个字母的不算。
+    return direct || matchEvery(mixed, (word) => {
+      const sound = asPinyin(word);
+      const found = matchWord(item, word);
+      return sound ? Math.max(found > 1 ? found : 0, matchPinyin(item, sound)) : found;
+    });
+  };
 }
 
 /** 整句话打进来的，去掉“我想看到”“换掉”这类开头和“的模组”“吗”这类结尾，留下要找的东西。 */
@@ -124,9 +137,7 @@ const pairs = (text: string) => {
 };
 
 /** 意思相近：两个字两个字地对，至少对上一半。名字和说法里就有的排前面。 */
-function resemble(item: Searchable, core: string): number {
-  const wanted = pairs(core);
-  if (wanted.length < 2) return 0;
+function resemble(item: Searchable, wanted: readonly string[]): number {
   const share = (texts: readonly string[]) => {
     const all = texts.map(normalize).join(' ');
     return wanted.filter((pair) => all.includes(pair)).length / wanted.length;
@@ -144,38 +155,41 @@ function resemble(item: Searchable, core: string): number {
  * 找的不是模组的（Bot 页的指令），mods 写 false：“趴mod”结尾的“mod”也要拿去找。
  */
 export function findAll<T extends Searchable>(items: readonly T[], query: string, mods = true): Found<T>[] {
-  const run = (find: (item: T) => number): Found<T>[] =>
-    items
-      .map((item) => ({ item, score: find(item) }))
-      .filter((found) => found.score > 0)
-      .sort((a, b) => b.score - a.score || b.item.downloads - a.item.downloads);
+  const rank = (scores: Found<T>[]) =>
+    scores.filter((found) => found.score > 0).sort((a, b) => b.score - a.score || b.item.downloads - a.item.downloads);
+  const scoreAll = (find: (item: T) => number) => items.map((item) => ({ item, score: find(item) }));
 
   const asked = normalize(query);
   if (!asked) return [];
   // 结尾的“模组”“mod”不拿去找：“皮肤mod”找的是皮肤。只打了“模组”的，每一个都是。
   const wanted = mods ? asked.replace(/(^|[^a-z])的?(?:模组|mods?|插件)$/u, '$1').trim() : asked;
-  if (!wanted) return run(() => 1);
-  const direct = run((item) => match(item, wanted));
-  if (direct.length && direct[0].score >= 5) return direct;
+  if (!wanted) return rank(scoreAll(() => 1));
+  const scores = scoreAll(matcher(wanted));
+  if (scores.some(({ score }) => score >= 5)) return rank(scores);
 
   const core = coreOf(wanted, mods);
-  if (!core || (core !== wanted && HOW.test(core))) return direct;
-  // 只剩一个字的，要在名字、说法或别的叫法里：说明里什么字都有。
-  const least = Array.from(core).length > 1 ? 0 : 4;
-  const again = (item: T) => {
-    const score = match(item, core);
-    return score > least ? score : 0;
-  };
-  const found = core === wanted ? direct : run((item) => Math.max(match(item, wanted), again(item)));
+  if (!core || (core !== wanted && HOW.test(core))) return rank(scores);
+  if (core !== wanted) {
+    // 只剩一个字的，要在名字、说法或别的叫法里：说明里什么字都有。
+    const least = Array.from(core).length > 1 ? 0 : 4;
+    const cleaned = matcher(core);
+    for (const found of scores) {
+      const score = cleaned(found.item);
+      if (score > least) found.score = Math.max(found.score, score);
+    }
+  }
+  const found = rank(scores);
   if (found.length) return found;
 
   const parts = core.split('的').filter(Boolean);
   if (parts.length > 1) {
-    const every = run((item) => matchEvery(parts, (part) => match(item, part)));
+    const checks = parts.map(matcher);
+    const every = rank(scoreAll((item) => matchEvery(checks, (check) => check(item))));
     // 指明了是哪个角色的，没有就是没有，不拿别的角色的来凑。
     if (every.length || CHARACTERS.some((one) => normalize(one) === parts[0])) return every;
   }
-  return run((item) => resemble(item, core));
+  const wantedPairs = pairs(core);
+  return wantedPairs.length < 2 ? [] : rank(scoreAll((item) => resemble(item, wantedPairs)));
 }
 
 export const searchMods = <T extends Searchable>(items: readonly T[], query: string, mods = true): T[] => findAll(items, query, mods).map((found) => found.item);

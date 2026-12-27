@@ -6,12 +6,13 @@ import { readNativeIdentity } from '../../shared/nativeCloudIdentity';
 import { nativeLoginIssue } from '../../shared/profileLibrary';
 import { profileRequests } from '../../shared/profileRequests';
 import { isTauriRuntime } from '../../shared/runtime';
+import { sameSnapshot, serialRefresh, sharedCheck } from '../../shared/serialRefresh';
 import { errorText, isCoreConflict, isGameGone, locationError, saysGameGone } from './errorText';
 import { conflictIssue, pluginIssue as explainPluginIssue } from './pluginIssue';
 import { warmHotHeroes } from './useHomeStats';
 import { useWindowReturn } from './useWindowReturn';
 import type { GameLaunchResult } from '../../shared/types';
-import { extensionChannels, useExtensionTarget } from '../../pages/extensions/ExtensionWorkspace';
+import { extensionChannels, useExtensionTarget } from '../../pages/extensions/extensionTarget';
 import {
   LAUNCH_TIPS_EN,
   LAUNCH_TIPS_ZH,
@@ -53,8 +54,9 @@ export interface PipelineNode {
 }
 
 const DISK_CACHE_TTL_MS = 30_000;
+const SESSION_INTERVAL_MS = 5_000;
+const STARTUP_FAST_POLL_MS = 60_000;
 const cachedDiskByInstallId = new Map<string, { value: LauncherDiskState; at: number }>();
-const cachedSessionByInstallId = new Map<string, LauncherSession>();
 
 const channelShortNames: Record<string, string> = {
   STEAM_CN: 'Steam CN',
@@ -82,13 +84,12 @@ function useLaunchState(active: boolean) {
     const hit = cachedDiskByInstallId.get(installationId);
     return hit ? { id: installationId, value: hit.value } : undefined;
   });
-  const [sessionRead, setSessionRead] = useState<{ id: string; value: LauncherSession } | undefined>(() => {
-    if (!installationId) return undefined;
-    const hit = cachedSessionByInstallId.get(installationId);
-    return hit ? { id: installationId, value: hit } : undefined;
-  });
+  // 运行状态决定点击是启动还是收起窗口。切回旧目录也要等这次的进程检查。
+  const [sessionRead, setSessionRead] = useState<{ id: string; value?: LauncherSession; error: string }>();
+  const sessionAt = useRef<number | null>(null);
   const disk = diskRead?.id === installationId ? diskRead.value : undefined;
-  const session = sessionRead?.id === installationId ? sessionRead.value : undefined;
+  const observation = sessionRead?.id === installationId ? sessionRead : undefined;
+  const session = observation?.value;
   const [account, setAccount] = useState<GameAccount | null>();
   const [accountError, setAccountError] = useState(false);
   const [phase, setPhase] = useState<LaunchPhase>('idle');
@@ -97,22 +98,32 @@ function useLaunchState(active: boolean) {
   const [componentProgress, setComponentProgress] = useState<ComponentProgress | null>(null);
   const [locationOpen, setLocationOpen] = useState(false);
   const [tipIndex, setTipIndex] = useState(0);
-  /** 上一次检查没有成功。任何一次检查成功，包括自动重看的那些，就不再提。 */
-  const [checkProblem, setCheckProblem] = useState('');
+  /** 文件与进程独立检查，一边恢复不能清掉另一边的问题。 */
+  const [diskProblem, setDiskProblem] = useState('');
+  const checkProblem = diskProblem || observation?.error || '';
   /** 上一次启动没有成功。再次启动、点“重新检查”之后不再提。 */
   const [launchProblem, setLaunchProblem] = useState('');
   /** 在哪个游戏位置查出过和星枢插件冲突的文件。检查插件状态时看不出冲突，所以单独记着，装上插件或者查过没有了才清掉。 */
   const [conflictAt, setConflictAt] = useState('');
   const [busy, setBusy] = useState(false);
   const [refreshes, setRefreshes] = useState(0);
-  const [rechecking, setRechecking] = useState(false);
-  const forceCoreRefresh = useRef(false);
+  const [checkingFiles, setRechecking] = useState(false);
+  // 进程检查已失败时，按钮和启动队列立即按检查失败处理，不能等慢文件检查后再启动。
+  const rechecking = checkingFiles && !observation?.error;
+  const scanOrigin = useRef<number | null>(null);
+  const pendingScan = useRef<Promise<void> | null>(null);
+  const sessionPoll = useRef<ReturnType<typeof serialRefresh> | null>(null);
   const launching = useRef(false);
+  const waitingForPlugin = useRef<'starting' | 'running' | null>(null);
+  const fastStartupUntil = useRef(0);
   const mounted = useRef(true);
   const here = useRef(installationId);
+  const targetRevision = useRef(0);
   here.current = installationId;
-  /** 装上或卸掉过几次插件。检查途中发生过，那次读到的就是旧的。 */
-  const pluginChanges = useRef(0);
+  const [disks] = useState(() => sharedCheck((id, forceRefresh) =>
+    invoke<LauncherDiskState>('launcher_check', { installationId: id, forceRefresh })));
+  const [conflicts] = useState(() => sharedCheck((id) =>
+    invoke<ConflictInspectReport>('launcher_inspect_conflicts', { installationId: id })));
 
   useEffect(() => {
     mounted.current = true;
@@ -173,69 +184,133 @@ function useLaunchState(active: boolean) {
   }, []);
 
   const clearConflict = (id: string) => setConflictAt((at) => (at === id ? '' : at));
+  const showSession = (id: string, value: LauncherSession | undefined, error = '') => {
+    sessionAt.current = value ? Date.now() : null;
+    setSessionRead((previous) => {
+      if (!value && !error) return undefined;
+      return previous?.id === id && previous.error === error && sameSnapshot(previous.value, value) ? previous : { id, value, error };
+    });
+  };
+  const noteLiveSession = (id: string, value: LauncherSession) => {
+    // 启动较慢时可能还看不到进程。只有本次亲眼看到过运行，之后才把未运行视为退出。
+    if (value.runtimeVersion || (!value.running && waitingForPlugin.current === 'running')) {
+      waitingForPlugin.current = null;
+    } else if (value.running && waitingForPlugin.current === 'starting') {
+      // 首次看到进程才开始等插件，迟启动也有完整的一分钟，后续运行快照不续期。
+      waitingForPlugin.current = 'running';
+      fastStartupUntil.current = Date.now() + STARTUP_FAST_POLL_MS;
+    }
+    showSession(id, value);
+  };
+  const showDisk = (id: string, value: LauncherDiskState) => {
+    setDiskRead((previous) => previous?.id === id && sameSnapshot(previous.value, value) ? previous : { id, value });
+  };
   const noteDisk = (id: string, value: LauncherDiskState) => {
     cachedDiskByInstallId.set(id, { value, at: Date.now() });
     if (!mounted.current || here.current !== id) return;
-    setDiskRead({ id, value });
-    setCheckProblem('');
+    showDisk(id, value);
+    setDiskProblem('');
     if (value.state === 'installed') clearConflict(id);
   };
-  const readDisk = async (id: string, forceRefresh = false) => {
-    const before = pluginChanges.current;
-    const value = await invoke<LauncherDiskState>('launcher_check', { installationId: id, forceRefresh });
-    if (before === pluginChanges.current) noteDisk(id, value);
-    return value;
+  const readDisk = (id: string, forceRefresh = false, launch?: 'directSteam' | 'full') => {
+    const local = launch === 'directSteam' && !disks.pendingFor(id);
+    const request = disks.read(id, forceRefresh, local
+      ? () => invoke<LauncherDiskState>('launcher_check', { installationId: id, launchOnly: true })
+      : undefined);
+    // 请求结束到调用方写入状态之间也可能已经换了目录、装了插件或开始强制刷新。
+    const follow = launch ? disks.follow(request) : undefined;
+    const current = () => (follow ? follow.current() : disks.current(request)) && mounted.current && here.current === id;
+    const value = (follow?.value ?? request).then(
+      (result) => {
+        if (result && !local && current() && disks.current(request)) noteDisk(id, result);
+        return result;
+      },
+      (error) => {
+        if (current()) throw error;
+        return undefined;
+      },
+    );
+    return { current, value, get local() { return local && disks.current(request); } };
+  };
+  // 目录还在扫描，或已排好下一轮强制检查时，上一轮的结束不能解锁按钮。
+  const finishRecheck = () => {
+    if (!pendingScan.current && scanOrigin.current === null) setRechecking(false);
+  };
+  // 插件文件已经换过，旧检查的成功和失败都不能再影响新状态。
+  const invalidatePlugin = (id: string) => {
+    cachedDiskByInstallId.delete(id);
+    if (!mounted.current || here.current !== id) return false;
+    disks.invalidate();
+    conflicts.invalidate();
+    finishRecheck();
+    setLaunchProblem('');
+    return true;
   };
   /** 刚装上或卸掉插件：后端会把新的状态一起带回来，直接用，页面不用等整套检查再跑一遍才改口。 */
   const notePluginChange = (value: LauncherDiskState) => {
-    pluginChanges.current++;
+    if (!invalidatePlugin(installationId)) return;
     noteDisk(installationId, value);
     clearConflict(installationId);
-    // 上一次没启动成功多半就是插件没装上，现在动过了，不再提。
-    setLaunchProblem('');
   };
   /** 查出了冲突的文件，或者查过确实没有。 */
   const noteConflict = (found: boolean) => (found ? setConflictAt(installationId) : clearConflict(installationId));
   /** 查出过冲突的，重新检查时顺便看文件还在不在：玩家可能已经自己挪走了。没查成就保持原样。 */
   const recheckConflict = async (id: string) => {
     if (!id || id !== conflictAt || launching.current) return;
-    const report = await invoke<ConflictInspectReport>('launcher_inspect_conflicts', { installationId: id }).catch(() => undefined);
-    if (report && !report.hasConflicts && mounted.current && !launching.current) clearConflict(id);
+    const request = conflicts.read(id);
+    const report = await request.catch(() => undefined);
+    if (report && !report.hasConflicts && conflicts.current(request) && mounted.current && !launching.current) clearConflict(id);
   };
 
   // 换了游戏位置，上一处的结果就不算数了。
   useEffect(() => {
-    setCheckProblem('');
+    sessionAt.current = null;
+    setSessionRead(undefined);
+    setDiskProblem('');
     setLaunchProblem('');
     setPhase('idle');
-  }, [installationId]);
+    waitingForPlugin.current = null;
+    return () => {
+      targetRevision.current++;
+      disks.invalidate();
+      conflicts.invalidate();
+    };
+  }, [installationId, disks, conflicts]);
 
   useEffect(() => {
+    // 扫描未找到目录时也要消费本轮请求，不能留给以后手动添加的目录。
+    const origin = scanOrigin.current;
+    scanOrigin.current = null;
     if (!installationId) {
-      setRechecking(false);
+      if (origin !== null || !pendingScan.current) setRechecking(false);
       return;
     }
-    const forceRefresh = forceCoreRefresh.current;
-    forceCoreRefresh.current = false;
+    const forceRefresh = origin !== null;
+    // 新目录自己的轮询会立刻查进程，只有原地刷新需要主动唤醒。
+    if (origin === targetRevision.current) sessionPoll.current?.refresh();
     const cachedDisk = cachedDiskByInstallId.get(installationId);
     if (cachedDisk) {
-      setDiskRead({ id: installationId, value: cachedDisk.value });
+      showDisk(installationId, cachedDisk.value);
     }
-    if (refreshes === 0 && !forceRefresh && cachedDisk && Date.now() - cachedDisk.at < DISK_CACHE_TTL_MS) {
+    if (!forceRefresh && cachedDisk && Date.now() - cachedDisk.at < DISK_CACHE_TTL_MS) {
+      finishRecheck();
       return;
     }
+    // 目录已发布，扫描 Promise 还没结算，随后的强制检查就够了。扫描中手动切服仍立即检查。
+    if (!forceRefresh && pendingScan.current && !target.busy) return;
     let alive = true;
+    const check = readDisk(installationId, forceRefresh);
     void Promise.all([
-      readDisk(installationId, forceRefresh).catch((error) => {
-        if (!alive) return;
+      check.value.catch((error) => {
+        if (!alive || !check.current()) return;
         // 之前读到的也不留，否则下次重新检查会先闪一下旧状态。
         cachedDiskByInstallId.delete(installationId);
         setDiskRead(undefined);
-        setCheckProblem(errorText(error, zh));
+        setDiskProblem(errorText(error, zh));
       }),
       recheckConflict(installationId),
     ]).finally(() => {
-      if (alive) setRechecking(false);
+      if (alive) finishRecheck();
     });
     return () => {
       alive = false;
@@ -248,83 +323,76 @@ function useLaunchState(active: boolean) {
   // 撤销了一次安装、或者用户离开窗口又回来之后用它，免得页面还说着旧状态。
   // changed：刚动过插件，在那之前发出去的检查读到的都是旧的，不算数。
   const recheck = async (changed = false) => {
-    const id = here.current;
-    if (changed) {
-      pluginChanges.current++;
-      setLaunchProblem('');
-    }
-    if (id && (changed || !launching.current)) await readDisk(id).catch(() => undefined);
+    // 异步安装完成时可能已经切到了另一个目录，只有原目录的缓存需要失效。
+    const id = changed ? installationId : here.current;
+    if (changed && !invalidatePlugin(id)) return;
+    if (id && (changed || !launching.current)) await readDisk(id).value.catch(() => undefined);
   };
   useWindowReturn(() => {
     void recheck();
     void recheckConflict(here.current);
   }, 10_000);
 
-  // 只在要说“游戏在不在运行”的页面（或正在启动）才轮询，别的页面不打扰后端。
+  // 只在要说“游戏在不在运行”的页面才轮询，别的页面不打扰后端。
   const [watchers, setWatchers] = useState(0);
   const watch = useCallback(() => {
     setWatchers((count) => count + 1);
     return () => setWatchers((count) => count - 1);
   }, []);
-  const polling = active || busy || watchers > 0;
+  // 启动中的连接检查由 launch 单独负责，不另开一条轮询。
+  const polling = !busy && (active || watchers > 0);
+  const confirmedLaunch = useRef<{ id: string; at: number } | null>(null);
   useEffect(() => {
+    const confirmed = confirmedLaunch.current;
+    confirmedLaunch.current = null;
     if (!installationId || !polling) return;
-    const cachedSess = cachedSessionByInstallId.get(installationId);
-    if (cachedSess) {
-      setSessionRead({ id: installationId, value: cachedSess });
-    }
-    let alive = true;
+    // 短暂切窗保留状态。久停后即使前一轮还在读，也不能让过期状态决定点击行为。
+    const page = typeof document === 'undefined' ? undefined : document;
+    const expireSession = () => {
+      if (page?.hidden || sessionAt.current === null || here.current !== installationId || launching.current) return;
+      const age = Date.now() - sessionAt.current;
+      if (age < 0 || age >= 2 * SESSION_INTERVAL_MS) showSession(installationId, undefined);
+    };
+    expireSession();
+    page?.addEventListener('visibilitychange', expireSession);
     // 在别的页面看到过游戏不见了，回到这里时已经接回来了，也要再看一遍。
     let gone = saysGameGone(checkProblem);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    async function poll() {
-      if (!alive) return;
-      if (typeof document !== 'undefined' && document.hidden) {
-        timer = setTimeout(poll, 5000);
-        return;
-      }
-      let missing = '';
+    const interval = () => {
+      // Steam 的渠道选择也可能被取消。久等不到进程就回到平时的频率，真正启动后再加快。
+      const fast = waitingForPlugin.current && Date.now() < fastStartupUntil.current;
+      return phaseRef.current === 'waiting' && fast ? 2000 : SESSION_INTERVAL_MS;
+    };
+    // 启动刚确认过同一游戏进程，就从那次接着计时。主动检查、回前台仍立即读。
+    const age = confirmed?.id === installationId ? Date.now() - confirmed.at : -1;
+    const initialDelay = age >= 0 ? Math.max(0, interval() - age) : 0;
+    const poll = serialRefresh(async (current) => {
+      let missing = false;
+      let problem = '';
       const result = await invoke<LauncherSession>('launcher_session', { installationId }).catch((error) => {
-        if (isGameGone(error)) missing = errorText(error, zh);
+        missing = isGameGone(error);
+        problem = errorText(error, zh);
         return undefined;
       });
-      if (!alive) return;
+      if (!current() || launching.current || here.current !== installationId) return;
       // 开着星枢时游戏被移走或卸载了，要说出来，不能一直写“正在检查”；又回来了（比如重新接上硬盘）就再看一遍。
-      if (missing) setCheckProblem(missing);
+      if (missing) setDiskProblem(previous => previous || problem);
       else if (gone && result) void recheck();
       // 游戏不在时点过启动，留下的也是这一句，找得到了就不作数。别的没启动成的原因照旧留着。
       if (result) setLaunchProblem((said) => (saysGameGone(said) ? '' : said));
-      gone = Boolean(missing) || (gone && !result);
-      if (result) {
-        cachedSessionByInstallId.set(installationId, result);
-      } else {
-        cachedSessionByInstallId.delete(installationId);
-      }
-      setSessionRead(result ? { id: installationId, value: result } : undefined);
+      gone = missing || (gone && !result);
+      if (result) noteLiveSession(installationId, result);
+      else showSession(installationId, undefined, problem || (zh ? '无法确认游戏是否在运行' : 'Could not tell whether the game is running'));
       // 游戏已经开起来了，刚才没启动成功就不用再提。
       if (result?.running) setLaunchProblem('');
       if (result?.runtimeVersion) setPhase((previous) => (previous === 'waiting' ? 'connected' : previous));
-      const delay = phaseRef.current === 'waiting' ? 2000 : 5000;
-      timer = setTimeout(poll, delay);
-    }
-    const onVisibilityChange = () => {
-      if (!document.hidden && alive) {
-        if (timer) clearTimeout(timer);
-        void poll();
-      }
-    };
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', onVisibilityChange);
-    }
-    void poll();
+    }, interval, undefined, initialDelay);
+    sessionPoll.current = poll;
     return () => {
-      alive = false;
-      if (timer) clearTimeout(timer);
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisibilityChange);
-      }
+      page?.removeEventListener('visibilitychange', expireSession);
+      poll.stop();
+      sessionPoll.current = null;
     };
-  }, [installationId, refreshes, polling]);
+  }, [installationId, polling, busy]);
 
   useEffect(() => {
     if (!busy) setComponentProgress(null);
@@ -360,6 +428,8 @@ function useLaunchState(active: boolean) {
   /** 启动游戏。both 是先装上星枢插件再启动，start 是直接启动。 */
   const launch = async (behavior: 'start' | 'both') => {
     if (!installationId || launching.current) return;
+    const revision = targetRevision.current;
+    const stillHere = () => mounted.current && installationId === here.current && revision === targetRevision.current;
     launching.current = true;
     setLocationOpen(false);
     setTipIndex((index) => (index + 1) % tips.length);
@@ -369,40 +439,59 @@ function useLaunchState(active: boolean) {
     setLaunchProblem('');
     setPhase('checking');
     try {
-      const current = await readDisk(installationId);
-      if (!mounted.current) return;
+      // Steam 直接启动时仍核对文件。优先共用在途检查，否则可沿用已验证的清单，
+      // 结果仅用于判断是否等待插件连接，不更新模组页的版本或缓存时间。
+      const directSteam = behavior === 'start' && target.channel.startsWith('STEAM_') && !rechecking;
+      let check = readDisk(installationId, false, directSteam ? 'directSteam' : 'full');
+      let current = await check.value;
+      // 检查时若碰上强制刷新或插件变更，跟随最新的检查，不能拿旧状态决定是否安装。
+      if ((!current || !check.current()) && stillHere()) {
+        check = readDisk(installationId, false, 'full');
+        current = await check.value;
+      }
+      if (!stillHere()) return;
+      if (!current || !check.current()) {
+        setPhase('idle');
+        return;
+      }
+      if (check.local && !sameSnapshot(disk, current)) {
+        // 直启读到了文件变化。让普通检查独立更新页面，不把旧清单当成刚从服务器取到的。
+        cachedDiskByInstallId.delete(installationId);
+        void readDisk(installationId).value.catch(() => undefined);
+      }
       let installed = current.state === 'installed';
       // 点的时候页面上的状态可能已经过时（比如游戏刚更新），以刚读到的为准：装得上才装，装不上就直接启动。
       if (behavior === 'both' && current.state === 'installable') {
         setPhase('installing');
         const value = await invoke<LauncherDiskState>('launcher_install', { installationId });
-        if (!mounted.current) return;
+        if (!stillHere()) {
+          cachedDiskByInstallId.delete(installationId);
+          return;
+        }
         notePluginChange(value);
         installed = value.state === 'installed';
       }
       setPhase('starting');
       const start = await invoke<GameLaunchResult>('launcher_start', { installationId });
-      if (!mounted.current) return;
+      if (!stillHere()) return;
       if (!start.success && !start.alreadyRunning) throw new Error(start.message);
+      waitingForPlugin.current = installed || current.state === 'updateAvailable' ? 'starting' : null;
+      fastStartupUntil.current = Date.now() + STARTUP_FAST_POLL_MS;
       setPhase('connecting');
-      for (let attempt = 0; attempt < 14 && mounted.current; attempt++) {
+      for (let attempt = 0; attempt < 14 && stillHere(); attempt++) {
         const value = await invoke<LauncherSession>('launcher_session', { installationId }).catch(() => undefined);
-        if (!mounted.current) return;
-        if (value) {
-          cachedSessionByInstallId.set(installationId, value);
-          setSessionRead({ id: installationId, value });
-        }
-        if (value?.runtimeVersion) {
-          setPhase('connected');
+        if (!stillHere()) return;
+        if (value) noteLiveSession(installationId, value);
+        if (value?.runtimeVersion || (value?.running && !installed)) {
+          confirmedLaunch.current = { id: installationId, at: Date.now() };
+          setPhase(value.runtimeVersion ? 'connected' : 'waiting');
           return;
         }
-        // An official-only launch is complete when its process is confirmed.
-        if (value?.running && !installed) break;
         await new Promise((resolve) => setTimeout(resolve, 1100));
       }
-      if (mounted.current) setPhase('waiting');
+      if (stillHere()) setPhase('waiting');
     } catch (error) {
-      if (!mounted.current) return;
+      if (!stillHere()) return;
       if (isCoreConflict(error)) noteConflict(true);
       else setLaunchProblem(errorText(error, zh));
       setPhase('idle');
@@ -412,13 +501,22 @@ function useLaunchState(active: boolean) {
     }
   };
 
-  const refresh = async () => {
+  const refresh = () => {
+    if (pendingScan.current) return pendingScan.current;
+    const origin = targetRevision.current;
     setRechecking(true);
+    setSessionRead(previous => previous?.error ? undefined : previous);
     // 在点的这一下就清掉，不等检查完：那时可能已经又启动过一次，会把新的报错也清掉。
     setLaunchProblem('');
-    forceCoreRefresh.current = true;
-    await target.refresh(true);
-    if (mounted.current) setRefreshes((count) => count + 1);
+    const scan = target.refresh(true).then(() => {
+      if (!mounted.current) return;
+      scanOrigin.current = origin;
+      setRefreshes((count) => count + 1);
+    }).finally(() => {
+      pendingScan.current = null;
+    });
+    pendingScan.current = scan;
+    return scan;
   };
 
   /** 打开悬浮球。没打开时返回原因，成功返回空串。 */

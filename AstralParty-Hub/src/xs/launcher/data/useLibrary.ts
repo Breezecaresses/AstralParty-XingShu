@@ -11,24 +11,9 @@ export const saysExpired = (notice: string) => notice.includes('登录已过期'
 /** 游戏账号的登录过期了：刷新多少次也读不到云端，要先重新登录。 */
 export const loginExpired = (notice: string) => saysExpired(notice) || nativeLoginIssue() === 'expired';
 
-/**
- * 现在就重读一遍账号资料。后台正好在读时，refresh 什么都不做、当场返回，那就等那一次读完再读，
- * 不然刚点下去就说“仍未成功”，或者点了没有反应。云端一次最长读 22 秒，最多等到那时。
- */
+/** 后台正在读时，refresh 会把手动请求合并到紧接着的一次刷新。 */
 export async function readNow(refresh: LibraryState['refresh']): Promise<void> {
-  if (!isTauriRuntime()) return;
-  const started = performance.now();
-  for (;;) {
-    let skipped = false;
-    const reading = refresh(true).then(() => {
-      skipped = true;
-    });
-    // 被跳过的当场就完成；真的去读，至少要等后端回一次话。
-    await Promise.resolve();
-    await Promise.resolve();
-    if (!skipped || performance.now() - started > 25_000) return reading;
-    await new Promise((next) => setTimeout(next, 250));
-  }
+  if (isTauriRuntime()) await refresh(true);
 }
 
 /**
@@ -43,12 +28,11 @@ export async function readNow(refresh: LibraryState['refresh']): Promise<void> {
 export type LibraryPhase = 'reading' | 'failed' | 'none' | 'sync' | 'pick' | 'ready';
 
 /** hold：这会儿不要替玩家换账号，比如正开着一局的详情。 */
-export function useLibrary(hold = false) {
-  const state = useGameLibrary();
+export function useLibrary(hold = false, view: 'inventory' | 'history' = 'history') {
+  const state = useGameLibrary(view === 'inventory');
   const { accounts, account, sessions, cloud, cloudKey, isCloud, key, busy, error, select, refresh } = state;
 
-  // useGameLibrary 不说第一次读完没有。它每读完一次就换一份新的清单，本机和云端是一起读完的，
-  // 所以清单换过，或者有了报错，就是读完了。
+  // 第一次成功时，即使没有账号也会返回一份新清单。此后没有变化就沿用原清单。
   const [untouched] = useState(accounts);
   const settled = accounts !== untouched || Boolean(error);
 

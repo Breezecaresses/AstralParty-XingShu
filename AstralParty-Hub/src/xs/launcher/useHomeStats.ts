@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { mergeCloudLibrary } from '../../shared/cloudLibrary';
+import { homeCareer, homeLibraryQuery } from '../../shared/cloudLibrary';
 import { gameCatalog, type LibraryAccount, type PlayedMatch } from '../../shared/gameLibrary';
+import { careerTotals } from '../../shared/personalStats';
 import { readNativeLibrary, type NativeLibrary } from '../../shared/profileLibrary';
 import { profileRequests } from '../../shared/profileRequests';
 import { isTauriRuntime, webApiBaseUrl } from '../../shared/runtime';
@@ -27,119 +28,191 @@ export interface Career {
 const CAREER_CACHE_KEY = 'xingshu.home.career.v1';
 
 /** 上次读到的战绩，按玩家编号存。回到首页时先显示它，避免卡片跳一下。 */
-function readCachedCareer(uid: number | null): Career | null {
+function readCachedCareer(uid: string | null): Career | null {
   if (uid == null) return null;
   try {
     const raw = localStorage.getItem(CAREER_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { uid?: string; career?: Career };
-    if (parsed.uid !== String(uid) || !parsed.career) return null;
-    const { name, matches, wins, last } = parsed.career;
-    if (typeof matches !== 'number' || typeof wins !== 'number' || matches <= 0) return null;
+    if (parsed.uid !== uid || !parsed.career) return null;
+    const { name, last } = parsed.career;
+    const totals = careerTotals(parsed.career);
+    if (!totals) return null;
     const known = [last?.time, last?.heroId, last?.mapId, last?.rank].every((value) => typeof value === 'number');
-    return { name: String(name ?? ''), matches, wins, last: known ? last : undefined };
+    return { name: String(name ?? ''), ...totals, last: known ? last : undefined };
   } catch {
     return null;
   }
 }
 
-function writeCachedCareer(uid: number | null, career: Career | null) {
+function writeCachedCareer(uid: string | null, career: Career | null) {
   try {
-    if (uid != null && career) localStorage.setItem(CAREER_CACHE_KEY, JSON.stringify({ uid: String(uid), career }));
+    if (uid != null && career) localStorage.setItem(CAREER_CACHE_KEY, JSON.stringify({ uid, career }));
     else localStorage.removeItem(CAREER_CACHE_KEY);
   } catch {
     /* 存不了就算了，下次重新读 */
   }
 }
 
-function pickCareer(accounts: LibraryAccount[] | null | undefined, uid: number | null): Career | null {
-  // 只认当前登录的游戏账号；没登录或对不上时不显示，避免把别的账号的战绩当成“我的”。
-  if (!Array.isArray(accounts)) return null;
-  if (uid == null) return null;
-  const chosen = accounts.find(
-    // 云端资料里的玩家编号可能是字符串，统一转成字符串再比（资料页也是这么比的）。
-    (a) => String(a.snapshot.playerId) === String(uid) && a.official?.career && a.official.career.matches > 0,
-  );
-  if (!chosen?.official?.career) return null;
-  return {
-    name: chosen.snapshot.name,
-    matches: chosen.official.career.matches,
-    wins: chosen.official.career.wins,
-    last: (chosen.snapshot.matches ?? []).reduce<PlayedMatch | undefined>((newest, match) => (newest && newest.time >= match.time ? newest : match), undefined),
-  };
-}
-
 /** 战绩读得怎样了：busy 正在读，done 读到了结果（可能是没有），failed 没读到。 */
 export type CareerReading = 'busy' | 'done' | 'failed';
 
-export function useCareer(uid: number | null): { career: Career | null; reading: CareerReading; retry: () => void } {
-  const [career, setCareer] = useState<Career | null>(() => readCachedCareer(uid));
+// 首页和数据页共用尚未返回的本机调用。调用结束即释放，换登录或同步后也不能沿用。
+let pendingHistory: { uid: string; session: number; started: number; read: Promise<LibraryAccount[]> } | undefined;
+function readHomeHistory(uid: string) {
+  // 本机返回的 playerId 是 JSON 数字，超出精确范围时只采用已校验的云端资料。
+  if (!Number.isSafeInteger(Number(uid))) return Promise.resolve([]);
+  const session = profileRequests.privateSession;
+  const started = Date.now();
+  if (pendingHistory?.uid === uid && pendingHistory.session === session &&
+      started >= pendingHistory.started && started - pendingHistory.started < 5000) return pendingHistory.read;
+  const read = invoke<LibraryAccount[]>('get_game_library', { query: homeLibraryQuery(uid) });
+  pendingHistory = { uid, session, read, started };
+  const release = () => { if (pendingHistory?.read === read) pendingHistory = undefined; };
+  void read.then(release, release);
+  return read;
+}
+
+function careerUid(player: number | null) {
+  if (player == null) return null;
+  if (Number.isSafeInteger(player)) return String(player);
+  // 两个长 UID 可能被旧入口转换为同一个数字。只认登录接口给出的完整字符串。
+  const verified = profileRequests.cloudOwner;
+  return verified && /^[1-9]\d{0,17}$/.test(verified) && Number(verified) === player ? verified : null;
+}
+
+export function useCareer(player: number | null): { career: Career | null; reading: CareerReading; retry: () => void } {
+  const uid = careerUid(player);
+  const [saved, setSaved] = useState(() => ({ uid, career: readCachedCareer(uid) }));
   const [reading, setReading] = useState<CareerReading>('busy');
-  // 打完一局回到星枢时重读一遍，“最近一局”才是刚打的那局。悄悄读，页面不变回“正在读取”。
   const [again, setAgain] = useState(0);
-  const quiet = useRef(false);
+  const quietFor = useRef<string | null>(null);
+  const hydrated = useRef(uid);
+  const waitingForPage = useRef(false);
+  const invalidCounts = useRef<{ uid: string; session: number; retry: boolean } | null>(null);
   useWindowReturn(() => {
-    quiet.current = true;
+    if (waitingForPage.current) return;
+    quietFor.current = uid;
     setAgain((count) => count + 1);
   }, 30_000);
 
   useEffect(() => {
-    return profileRequests.subscribePrivate((change) => {
-      if (change === 'session') {
-        setCareer(null);
-        writeCachedCareer(null, null);
-      }
-    });
-  }, []);
-
-  useEffect(() => {
     if (!isTauriRuntime()) return;
-    if (uid == null) {
-      setCareer(null);
-      return;
-    }
+    const invalid = invalidCounts.current;
+    invalidCounts.current = null;
     const controller = new AbortController();
+    const signal = controller.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    if (!quiet.current) {
-      setCareer(readCachedCareer(uid));
-      setReading('busy');
-    }
-    quiet.current = false;
-    // 累计战绩在云端同步的那份资料里，和本机的合并后再取。
-    const read = (tries: number) => void Promise.allSettled([
-      invoke<LibraryAccount[]>('get_game_library'),
-      readNativeLibrary(() => invoke<NativeLibrary>('get_cloud_game_library'), controller.signal),
-    ]).then(([local, remote]) => {
-      if (controller.signal.aborted) return;
-      const accounts = mergeCloudLibrary(
-        local.status === 'fulfilled' ? local.value : [],
-        remote.status === 'fulfilled' ? remote.value.account ?? null : null,
-      );
-      // 还没有同步过账号资料时，不显示“我的战绩”。
-      const fresh = pickCareer(accounts, uid);
-      if (fresh) {
-        setCareer(fresh);
-        writeCachedCareer(uid, fresh);
-      } else if (local.status === 'fulfilled' && remote.status === 'fulfilled') {
-        // 两边都读成功却没有战绩，才认为确实没有；读取失败时保留上次的数字。
-        setCareer(null);
-        writeCachedCareer(uid, null);
-      }
-      // 刚去点了同步、云端还没做完：隔几秒再读，同步好了数字会自己出来。
-      if (!fresh && remote.status === 'fulfilled' && remote.value.sync?.status === 'running' && tries < 30) {
-        timer = setTimeout(() => read(tries + 1), 6000);
-        return;
-      }
-      setReading(remote.status === 'fulfilled' ? 'done' : 'failed');
-    });
-    read(0);
-    return () => {
+    const stop = () => {
       controller.abort();
       clearTimeout(timer);
+      waitingForPage.current = false;
     };
-  }, [uid, again]);
+    const off = profileRequests.subscribePrivate(change => {
+      if (change === 'local-sync' || change === 'sync') {
+        // 云端和本机可能只有一边刚返回。同步后丢弃整对旧结果，保留屏幕上的战绩直到新结果就绪。
+        if (uid != null && !signal.aborted) {
+          stop();
+          quietFor.current = uid;
+          setAgain(count => count + 1);
+        }
+        return;
+      }
+      if (change !== 'session') return;
+      // 云端可能已经返回，还在等本机战绩。退出后不能再写回上一人的数字。
+      stop();
+      hydrated.current = null;
+      quietFor.current = null;
+      setSaved({ uid: null, career: null });
+      writeCachedCareer(null, null);
+    });
+    const offOwner = profileRequests.subscribeOwner(() => {
+      // 同一个 UID 重新登录时，组件可能没有经历中间的空账号渲染。
+      if ((signal.aborted && uid != null && profileRequests.cloudOwner === uid) ||
+          (player != null && !Number.isSafeInteger(player) && careerUid(player) !== uid)) {
+        setAgain(count => count + 1);
+      }
+    });
+    const read = async (tries: number) => {
+      if (signal.aborted || uid == null) return;
+      if (document.hidden) {
+        waitingForPage.current = true;
+        document.addEventListener('visibilitychange', () => {
+          waitingForPage.current = false;
+          void read(tries);
+        }, { once: true, signal });
+        return;
+      }
+      // 计数异常的回执可能仍在共享缓存里。只有本人明确重试才重新请求，返回前台照常读缓存。
+      const force = tries === 0 && invalid?.retry === true && invalid.uid === uid &&
+        profileRequests.cloudOwner === uid && invalid.session === profileRequests.privateSession;
+      const cloud = readNativeLibrary(() => invoke<NativeLibrary>('get_cloud_game_library'), signal, force);
+      // 同步期间可能仍附上整份旧战绩。首次并行读取，之后只问进度，结束再核对最新一局。
+      const history = tries === 0 ? readHomeHistory(uid) : cloud.then(data => {
+        if (signal.aborted || (data.sync?.status === 'running' && tries < 30)) return null;
+        return readHomeHistory(uid);
+      });
+      const [local, remote] = await Promise.allSettled([history, cloud]);
+      if (signal.aborted) return;
+      if (remote.status === 'rejected' || (remote.value.identity?.uid ?? null) !== profileRequests.cloudOwner ||
+          (remote.value.identity && remote.value.identity.uid !== uid)) {
+        setReading('failed');
+        return;
+      }
+      const running = remote.value.sync?.status === 'running';
+      if (running && tries < 30) {
+        timer = setTimeout(() => void read(tries + 1), 6000);
+        if (tries > 0) return;
+      }
+      const counters = remote.value.account?.official?.career;
+      const fresh = homeCareer(local.status === 'fulfilled' && Array.isArray(local.value) ? local.value : [], remote.value.account, uid);
+      if (fresh) {
+        setSaved({ uid, career: fresh });
+        writeCachedCareer(uid, fresh);
+      } else if (running && tries < 30) {
+        return;
+      } else if (counters != null && (counters.matches !== 0 || counters.wins !== 0)) {
+        // homeCareer 已校验有战绩的计数。只有明确的零局零胜才能当成空战绩。
+        invalidCounts.current = { uid, session: profileRequests.privateSession, retry: false };
+        setReading('failed');
+        return;
+      } else if (local.status === 'fulfilled' && local.value && !running) {
+        // 两边都读完且确认没有数据，才清掉旧数字。
+        setSaved({ uid, career: null });
+        writeCachedCareer(uid, null);
+      }
+      setReading('done');
+    };
+    if (uid == null) {
+      hydrated.current = null;
+      setSaved({ uid: null, career: null });
+      if (player != null) setReading('failed');
+    } else {
+      if (hydrated.current !== uid) {
+        hydrated.current = uid;
+        setSaved({ uid, career: readCachedCareer(uid) });
+      }
+      if (quietFor.current !== uid) setReading('busy');
+      void read(0);
+    }
+    quietFor.current = null;
+    return () => {
+      offOwner();
+      off();
+      stop();
+    };
+  }, [player, uid, again]);
 
-  return { career, reading, retry: () => setAgain((count) => count + 1) };
+  // 切换账号的第一次渲染在上一个 effect 清理之前。
+  return {
+    career: saved.uid === uid ? saved.career : null,
+    reading: saved.uid === uid ? reading : 'busy',
+    retry: () => {
+      const invalid = invalidCounts.current;
+      if (invalid && invalid.uid === uid) invalid.retry = true;
+      setAgain((count) => count + 1);
+    },
+  };
 }
 
 // -- 全服最近在玩谁 --------------------------------------------------------------
@@ -167,7 +240,12 @@ const HOT_CACHE_TTL_MS = 30 * 60 * 1000;
 function readHotCache(): { at: number; data: HotHeroes } | null {
   try {
     const parsed = JSON.parse(localStorage.getItem(HOT_CACHE_KEY) || 'null') as { at: number; data: HotHeroes } | null;
-    return parsed?.data?.heroes?.length && parsed.data.days === HOT_DAYS ? parsed : null;
+    if (!parsed || !Number.isFinite(parsed.at) || parsed.at > Date.now() ||
+      parsed.data?.days !== HOT_DAYS || !Number.isFinite(parsed.data.matches)) return null;
+    const heroes = parsed.data.heroes;
+    return Array.isArray(heroes) && heroes.length > 0 && heroes.length <= HOT_TOP &&
+      heroes.every(h => h && Number.isFinite(h.heroId) && typeof h.name === 'string' && Number.isFinite(h.pickRate))
+      ? parsed : null;
   } catch {
     return null;
   }
@@ -207,6 +285,7 @@ const firstCache = readHotCache();
 let hotState: HotState = { hot: firstCache?.data ?? null, loading: false };
 let hotFetchedAt = firstCache?.at ?? 0;
 let hotRequest: Promise<void> | null = null;
+let hotRetryAt = 0;
 const hotListeners = new Set<() => void>();
 
 function setHotState(next: HotState) {
@@ -216,13 +295,19 @@ function setHotState(next: HotState) {
 
 /** 需要时在后台读一次全服出场率；已经在读、或者手上的还新鲜，就什么都不做。 */
 export function warmHotHeroes(): void {
-  if (hotRequest || (hotState.hot && Date.now() - hotFetchedAt < HOT_CACHE_TTL_MS)) return;
+  if (hotRequest || Date.now() < hotRetryAt || (hotState.hot && Date.now() - hotFetchedAt < HOT_CACHE_TTL_MS)) return;
+  if (document.hidden) {
+    document.addEventListener('visibilitychange', warmHotHeroes, { once: true });
+    return;
+  }
   const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
   // 手上有旧的就先显示旧的，悄悄换新；什么都没有才算“正在读”。
   if (!hotState.hot) setHotState({ hot: null, loading: true });
   hotRequest = fetchHotHeroes(controller.signal)
     .then((data) => {
       if (data.heroes.length === 0) {
+        hotRetryAt = Date.now() + 30_000;
         setHotState({ hot: hotState.hot, loading: false });
         return;
       }
@@ -236,9 +321,11 @@ export function warmHotHeroes(): void {
     })
     .catch(() => {
       // 读不到就保持现状：有旧的用旧的，没有就不显示
+      hotRetryAt = Date.now() + 30_000;
       setHotState({ hot: hotState.hot, loading: false });
     })
     .finally(() => {
+      clearTimeout(timeout);
       hotRequest = null;
     });
 }

@@ -39,11 +39,10 @@ const outCubic = (u: number) => 1 - (1 - u) ** 3;
 const clock = () => Number(document.timeline.currentTime ?? performance.now());
 const chromium = () => 'userAgentData' in navigator;
 
-function cornerAlpha(G: RingShape, s: number): number {
+function cornerAlpha(G: RingShape, s: number, corners: readonly number[]): number {
   if (s >= G.P) return 0;
-  const cs = cornersOf(G);
   let near = Math.min(s, G.P - s);
-  for (let i = 1; i < cs.length; i++) near = Math.min(near, Math.abs(s - cs[i]));
+  for (let i = 1; i < corners.length - 1; i++) near = Math.min(near, Math.abs(s - corners[i]));
   if (near >= CORNER_FULL) return 1;
   if (near <= CORNER_HIDE) return 0;
   return Math.round(((near - CORNER_HIDE) / (CORNER_FULL - CORNER_HIDE)) * 100) / 100;
@@ -83,6 +82,9 @@ export class Ring {
   private born = Infinity;
   private readonly was: string[];
   private readonly wasAlpha: number[];
+  private corners: readonly number[] = [];
+  /** 上一帧要检查的第一格。换清单、换尺寸、从动画线程接回来时，重新核对所有格子的显隐。 */
+  private first = -1;
   private last = 0;
   private raf = 0;
 
@@ -117,6 +119,9 @@ export class Ring {
   measure(G: RingShape) {
     this.leave();
     this.G = G;
+    // 首尾都是左上角。拖动、入场、命中判断和匀速渐隐共用这组坐标。
+    this.corners = [...cornersOf(G), G.P];
+    this.first = -1;
     this.L = Math.max(this.list.length, G.P);
     this.was.fill('');
     this.wasAlpha.fill(-1);
@@ -127,6 +132,7 @@ export class Ring {
   load(list: readonly number[], o = this.o) {
     this.leave();
     this.list = list;
+    this.first = -1;
     this.laid = null;
     this.L = Math.max(list.length, this.G ? this.G.P : 1);
     this.o = o;
@@ -138,6 +144,7 @@ export class Ring {
   lay(list: readonly number[], slots: readonly number[]) {
     this.leave();
     this.list = list;
+    this.first = -1;
     this.laid = slots;
     this.halt();
     this.draw();
@@ -169,7 +176,7 @@ export class Ring {
   seen(i: number) {
     if (!this.G) return false;
     const s = this.slot(i);
-    return s < this.G.P && ![...cornersOf(this.G), this.G.P].some((c) => Math.abs(s - c) < 0.55);
+    return s < this.G.P && !this.corners.some((c) => Math.abs(s - c) < 0.55);
   }
 
   /** 停在 s 这一格的是第几个；没有就是 -1。 */
@@ -194,21 +201,41 @@ export class Ring {
   draw() {
     const { G, tiles, list, laid, L } = this;
     if (!G) return;
-    const dpr = window.devicePixelRatio || 1;
-    const q = this.still ? (n: number) => Math.round(n * dpr) / dpr : (n: number) => Math.round(n * 100) / 100;
-    const starts = this.born < 99 ? cornersOf(G) : null;
-    const on = new Set(list);
-    for (let k = 0; k < tiles.length; k++) if (!on.has(k)) this.put(k, GONE);
-    for (let i = 0; i < list.length; i++) {
-      const s = laid ? laid[i] : mod(this.o + i, L);
+    const scale = this.still ? window.devicePixelRatio || 1 : 100;
+    const o = this.o;
+    // 长清单只有连续 P 格露在外面。两端各多算一格，恰好跨过整数时仍由原来的浮点坐标判断。
+    // 偏移大到相邻整数无法区分时，不能再由第一格推算其余格。
+    const exact = Math.abs(o) <= Number.MAX_SAFE_INTEGER - list.length;
+    const count = laid || !exact ? list.length : Math.min(list.length, G.P + 2);
+    const first = count < list.length ? mod(-Math.floor(o) - 1, L) : 0;
+    if (this.first < 0) {
+      const on = new Set<number>();
+      for (let j = 0; j < count; j++) on.add(list[(first + j) % list.length]);
+      for (let k = 0; k < tiles.length; k++) if (!on.has(k)) this.put(k, GONE);
+    } else if (first !== this.first) {
+      // 只收起刚走出去的；拖得很远、跨过首尾也一样。
+      for (let j = 0; j < count; j++) {
+        const i = (this.first + j) % list.length;
+        if (mod(i - first, L) >= count) this.put(list[i], GONE);
+      }
+    }
+    this.first = exact ? first : -1;
+    for (let j = 0; j < count; j++) {
+      const i = (first + j) % list.length;
+      const s = laid ? laid[i] : mod(o + i, L);
       // 入场：每条边从它起头的那个角底下往外走，走到哪、哪里才有。
-      const out = s >= G.P || (starts !== null && s - Math.max(...starts.filter((c) => c <= s)) > this.born);
+      let out = s >= G.P;
+      if (!out && this.born < 99) {
+        const c = this.corners;
+        const start = s >= c[3] ? c[3] : s >= c[2] ? c[2] : s >= c[1] ? c[1] : c[0];
+        out = s - start > this.born;
+      }
       if (out) {
         this.put(list[i], GONE);
         continue;
       }
       const [x, y] = onPath(G, s);
-      this.put(list[i], `translate3d(${q(x)}px,${q(y)}px,0)`, cornerAlpha(G, s));
+      this.put(list[i], `translate3d(${Math.round(x * scale) / scale}px,${Math.round(y * scale) / scale}px,0)`, cornerAlpha(G, s, this.corners));
     }
     this.onDraw();
   }
@@ -238,7 +265,7 @@ export class Ring {
       const [x, y] = onPath(G, s);
       return { offset: s / L, transform: `translate3d(${x}px,${y}px,0)`, opacity };
     };
-    const stops = [...cornersOf(G), G.P];
+    const stops = this.corners;
     const frames: Array<Keyframe & { offset: number }> = [];
     for (let e = 0; e < stops.length - 1; e++) {
       const a = stops[e];
@@ -276,6 +303,7 @@ export class Ring {
   private cruise(G: RingShape) {
     this.t0 = clock();
     this.frames = this.route(G);
+    this.first = -1; // 下面会放出所有格子，下次 draw 时不能只检查刚走出去的。
     this.run = this.list.map((k, i) => {
       this.tiles[k].style.visibility = 'visible';
       this.tiles[k].style.opacity = '';

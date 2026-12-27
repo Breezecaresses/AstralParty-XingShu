@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { RichGameName } from '../../../components/common/RichGameName';
 import type { CloudAccount } from '../../../pages/account/cloudLoginStatus';
@@ -744,37 +744,67 @@ function Saved({ platform, zh }: { platform: Platform; zh: boolean }) {
   // 工坊页读过的那份先拿来用，名字不用等。它可能是昨天的，这次自己也读到了，才说得准谁已经不在工坊里。
   const [catalog, setCatalog] = useState<WorkshopModItem[]>(() => readCachedWorkshopMods()?.items ?? []);
   const [reading, setReading] = useState<'busy' | 'done' | 'failed'>('busy');
-  const latest = useRef(0);
+  const catalogRead = useRef<AbortController | null>(null);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [all, setAll] = useState(false);
   const [openId, setOpenId] = useState('');
   const opener = useReturnFocus(creating);
-  const ids = Array.from(new Set([...follows, ...bookmarks]));
-  const wantedSignature = Array.from(new Set([...ids, ...collections.flatMap((collection) => collection.modIds)])).sort().join('\u001f');
+  const followed = useMemo(() => new Set(follows), [follows]);
+  const bookmarked = useMemo(() => new Set(bookmarks), [bookmarks]);
+  const ids = useMemo(() => [...new Set([...followed, ...bookmarked])], [followed, bookmarked]);
+  const wanted = useMemo(() => {
+    const needed = new Set(ids);
+    for (const folder of collections) for (const id of folder.modIds) needed.add(id);
+    return needed;
+  }, [ids, collections]);
+  const seen = useRef<Set<string> | null>(null);
 
   const load = useCallback(async () => {
-    const turn = ++latest.current;
+    catalogRead.current?.abort();
+    const controller = new AbortController();
+    catalogRead.current = controller;
     // 读到过一次以后再读，行里的说明不变回“正在读取…”，没动过的行不会闪。
     setReading((held) => (held === 'done' ? held : 'busy'));
     try {
-      const result = await fetchWorkshopMods('all', '');
-      if (turn !== latest.current) return;
+      const result = await fetchWorkshopMods('all', '', controller.signal);
+      if (controller.signal.aborted) return;
       setCatalog(result.items || []);
       setReading('done');
     } catch {
-      if (turn === latest.current) setReading('failed');
+      if (!controller.signal.aborted) setReading('failed');
+    } finally {
+      if (catalogRead.current === controller) catalogRead.current = null;
     }
   }, []);
 
-  // 关注、收藏或收藏夹里的模组集合变化时重读目录
-  useEffect(() => {
-    if (wantedSignature) void load();
-  }, [load, wantedSignature]);
+  useEffect(() => () => {
+    catalogRead.current?.abort();
+    seen.current = null;
+  }, []);
 
-  const byId = new Map(catalog.map((mod) => [mod.id, mod]));
-  const nameless = [...ids, ...collections.flatMap((collection) => collection.modIds)].some((id) => !byId.has(id));
+  // 首次显示或出现新的模组时核对目录。移出、移动和更名无需重读，同数量替换也能发现。
+  useEffect(() => {
+    const previous = seen.current;
+    seen.current = wanted;
+    if (!wanted.size) {
+      catalogRead.current?.abort();
+      return;
+    }
+    for (const id of wanted) {
+      if (!previous?.has(id)) {
+        void load();
+        break;
+      }
+    }
+  }, [load, wanted]);
+
+  const byId = useMemo(() => new Map(catalog.map((mod) => [mod.id, mod])), [catalog]);
+  const nameless = useMemo(() => {
+    for (const id of wanted) if (!byId.has(id)) return true;
+    return false;
+  }, [wanted, byId]);
   /** 清单里没有它的那一行，说明写什么。没读到时原因写在清单下面，不逐行说。 */
   const missing =
     reading === 'busy' ? (zh ? '正在读取…' : 'Loading…') : reading === 'done' ? (zh ? '工坊列表中没有这个模组，可能已下架。' : 'Not in the workshop list; it may have been taken down.') : undefined;
@@ -789,6 +819,25 @@ function Saved({ platform, zh }: { platform: Platform; zh: boolean }) {
       setCreating(false);
     }
   };
+
+  // 输入收藏夹名称时，复用已展开的关注和收藏行。
+  const savedRows = useMemo(() => (all ? ids : ids.slice(0, PREVIEW)).map((id) => {
+    const mod = byId.get(id);
+    return (
+      <ItemRow
+        key={id}
+        small
+        to={`/mod/${encodeURIComponent(mod?.slug || id)}`}
+        art={<ModGlyph id={id} name={mod?.name || id} />}
+        name={mod?.name || id}
+        line={mod ? mod.description : missing}
+      >
+        <span className="xs-acct-facts">
+          <span>{[followed.has(id) && (zh ? '已关注' : 'Following'), bookmarked.has(id) && (zh ? '已收藏' : 'Bookmarked')].filter(Boolean).join(zh ? '，' : ', ')}</span>
+        </span>
+      </ItemRow>
+    );
+  }), [all, ids, byId, followed, bookmarked, missing, zh]);
 
   const failed = task.note?.tone === 'error' && task.note.of === 'create' ? task.note.text : '';
   const failure = creating ? failed : '';
@@ -861,25 +910,7 @@ function Saved({ platform, zh }: { platform: Platform; zh: boolean }) {
           <>
             {ids.length > 0 && (
               <>
-                <div className="xs-rows">
-                  {(all ? ids : ids.slice(0, PREVIEW)).map((id) => {
-                    const mod = byId.get(id);
-                    return (
-                      <ItemRow
-                        key={id}
-                        small
-                        to={`/mod/${encodeURIComponent(mod?.slug || id)}`}
-                        art={<ModGlyph id={id} name={mod?.name || id} />}
-                        name={mod?.name || id}
-                        line={mod ? mod.description : missing}
-                      >
-                        <span className="xs-acct-facts">
-                          <span>{[follows.includes(id) && (zh ? '已关注' : 'Following'), bookmarks.includes(id) && (zh ? '已收藏' : 'Bookmarked')].filter(Boolean).join(zh ? '，' : ', ')}</span>
-                        </span>
-                      </ItemRow>
-                    );
-                  })}
-                </div>
+                <div className="xs-rows">{savedRows}</div>
                 <MoreRows total={ids.length} shown={PREVIEW} all={all} onToggle={() => setAll((value) => !value)} zh={zh} />
               </>
             )}

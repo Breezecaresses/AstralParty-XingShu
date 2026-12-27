@@ -10,11 +10,20 @@ export const preloadPage = (pathname: string) => take(pathname);
  * 只取代码，不读数据；开着省流量模式的不提前取。
  */
 export function preloadOnIntent({ routes, basename }: { routes: RouteObject[]; basename?: string }): () => void {
-  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
-  if (connection?.saveData) return () => {};
   const asked = new Set<RouteObject>();
+  // 棋盘和清单重复指向同一批地址。只记静态路由匹配，不缓存请求、参数或加载结果。
+  const recent = new Map<string, RouteObject[]>();
   const code = (pathname: string, base?: string) => {
-    for (const { route } of matchRoutes(routes, pathname, base) ?? []) {
+    const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+    if (document.hidden || navigator.onLine === false || connection?.saveData) return;
+    const key = base ? base + '|' + pathname : '|' + pathname;
+    let matched = recent.get(key);
+    if (!matched) {
+      matched = (matchRoutes(routes, pathname, base) ?? []).map(({ route }) => route);
+      if (recent.size >= 128) recent.delete(recent.keys().next().value!);
+      recent.set(key, matched);
+    }
+    for (const route of matched) {
       if (typeof route.lazy !== 'function' || asked.has(route)) continue;
       asked.add(route);
       // 没取到也不要紧：点下去时再取。样式没取到的不会再取第二次，那时改成整页重新载入（见 router.tsx 的 whole）。
@@ -25,11 +34,12 @@ export function preloadOnIntent({ routes, basename }: { routes: RouteObject[]; b
     const link = target instanceof Element ? target.closest<HTMLAnchorElement>('a[href]') : null;
     if (link && link.origin === window.location.origin) code(link.pathname, basename);
   };
-  take = (pathname) => code(pathname);
+  const local = (pathname: string) => code(pathname);
+  take = local;
   const kinds = ['pointerover', 'touchstart', 'focusin'] as const;
   kinds.forEach((kind) => document.addEventListener(kind, want, { passive: true }));
   return () => {
     kinds.forEach((kind) => document.removeEventListener(kind, want));
-    take = () => {};
+    if (take === local) take = () => {};
   };
 }

@@ -344,7 +344,21 @@ export function workshopAssetUrl(pathOrUrl?: string | null): string {
 
 const WORKSHOP_CATALOG_CACHE_KEY = 'xingshu.workshop.catalog.cache.v1';
 
+// 旧缓存也可能含有缺少编号或名字的行。先排除这些行，不能让整批坏数据替换上次的清单。
+function checkedList(data: WorkshopListResponse): WorkshopListResponse | null {
+  if (!Array.isArray(data?.items)) return null;
+  const valid = (item: WorkshopModItem) =>
+    typeof item?.id === 'string' && item.id.trim() && typeof item.name === 'string' && item.name.trim();
+  if (data.items.every(valid)) return data;
+  const items = data.items.filter(valid);
+  return items.length ? { ...data, items } : null;
+}
+
 export function readCachedWorkshopMods(): WorkshopListResponse | null {
+  return readWorkshopSnapshot()?.data ?? null;
+}
+
+export function readWorkshopSnapshot(): { data: WorkshopListResponse; savedAt: number } | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
     const raw = window.localStorage.getItem(WORKSHOP_CATALOG_CACHE_KEY);
@@ -355,22 +369,31 @@ export function readCachedWorkshopMods(): WorkshopListResponse | null {
     if (typeof parsed.savedAt === 'number' && Date.now() - parsed.savedAt > 86_400_000) {
       return null;
     }
-    return parsed.data;
+    const data = checkedList(parsed.data);
+    return data && { data, savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0 };
   } catch {
     return null;
   }
 }
 
-export function writeCachedWorkshopMods(data: WorkshopListResponse): void {
+export function writeCachedWorkshopMods(data: WorkshopListResponse): boolean {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    if (!Array.isArray(data.items) || data.items.length === 0) return;
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    const valid = checkedList(data);
+    if (!valid) return false;
+    if (!valid.items.length) {
+      // 服务端确认已清空时，下次离线也不能再显示已下架的项目。
+      if (valid.total !== 0) return false;
+      window.localStorage.removeItem(WORKSHOP_CATALOG_CACHE_KEY);
+      return true;
+    }
     window.localStorage.setItem(
       WORKSHOP_CATALOG_CACHE_KEY,
-      JSON.stringify({ savedAt: Date.now(), data }),
+      JSON.stringify({ savedAt: Date.now(), data: valid }),
     );
+    return true;
   } catch {
-    // Ignore quota or private-mode errors.
+    return false;
   }
 }
 
@@ -408,6 +431,18 @@ export async function fetchWorkshopMods(
   query = '',
   signal?: AbortSignal,
 ): Promise<WorkshopListResponse> {
+  const result = await requestWorkshopMods(category, query, signal);
+  // 旧请求的正文可能已读完。被替换或离页后，不再用它覆盖新的清单。
+  if (!signal?.aborted && (!category || category === 'all') && !query.trim()) writeCachedWorkshopMods(result);
+  return result;
+}
+
+/** 网页先校验、整理和比对清单，再决定是否写缓存。原有调用者继续使用 fetchWorkshopMods。 */
+export async function requestWorkshopMods(
+  category: WorkshopCategory,
+  query: string,
+  signal?: AbortSignal,
+): Promise<WorkshopListResponse> {
   const base = webApiBaseUrl();
   const params = new URLSearchParams();
   if (category && category !== 'all') params.set('category', category);
@@ -438,12 +473,10 @@ export async function fetchWorkshopMods(
       (typeof parsed?.error === 'string' && parsed.error) || `加载工坊失败（HTTP ${res.status}）`,
     );
   }
-  if (!Array.isArray(parsed?.items)) {
+  const result = checkedList(parsed as unknown as WorkshopListResponse);
+  const complete = (!category || category === 'all') && !query.trim();
+  if (!result || (complete && !result.items.length && result.total !== 0)) {
     throw new Error('工坊列表格式异常，请刷新重试。');
-  }
-  const result = parsed as unknown as WorkshopListResponse;
-  if ((!category || category === 'all') && !query.trim()) {
-    writeCachedWorkshopMods(result);
   }
   return result;
 }
@@ -610,6 +643,24 @@ interface SaveFileHandleLike {
 
 type ShowSaveFilePickerFn = (opts?: { suggestedName?: string }) => Promise<SaveFileHandleLike>;
 
+// 缓存命中时 read() 可能接连同步就绪。让浏览器有机会处理取消、进度和重绘。
+function yieldDownloadTask(): Promise<void> {
+  if (typeof globalThis.scheduler?.yield === 'function') return globalThis.scheduler.yield();
+  return new Promise((resume) => {
+    if (typeof MessageChannel === 'undefined') {
+      setTimeout(resume, 0);
+      return;
+    }
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      port2.close();
+      resume();
+    };
+    port2.postMessage(null);
+  });
+}
+
 function triggerBlobDownload(blob: Blob, filename: string): void {
   const objUrl = URL.createObjectURL(blob);
   try {
@@ -719,6 +770,12 @@ export async function downloadWorkshopModWithVerification(options: {
   const fileName = (options.fileName || 'mod-package.zip').trim() || 'mod-package.zip';
   const expectedHint = Number(options.expectedBytes || 0);
 
+  let loaded = 0;
+  const cancelled = () => ({ completed: false, cancelled: true, bytesReceived: loaded });
+  const checkActive = () => {
+    if (options.signal?.aborted) throw new DOMException('Download cancelled', 'AbortError');
+  };
+  if (options.signal?.aborted) return cancelled();
   let writable: WritableSaveFileStream | null = null;
   const picker =
     typeof window !== 'undefined'
@@ -726,117 +783,145 @@ export async function downloadWorkshopModWithVerification(options: {
       : undefined;
   if (picker && expectedHint >= 64 * 1024 * 1024) {
     try {
-      const handle = await picker({ suggestedName: fileName });
+      const handle = await picker.call(window, { suggestedName: fileName });
+      if (options.signal?.aborted) return cancelled();
       writable = await handle.createWritable();
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        return { completed: false, cancelled: true, bytesReceived: 0 };
-      }
-      writable = null;
+      if ((err instanceof DOMException && err.name === 'AbortError') || options.signal?.aborted) return cancelled();
     }
   }
 
   const headers: Record<string, string> = {};
-  if (options.token?.trim()) {
-    headers.Authorization = `Bearer ${options.token.trim()}`;
-  }
+  if (options.token?.trim()) headers.Authorization = `Bearer ${options.token.trim()}`;
 
-  let res: Response;
-  try {
-    res = await fetch(fullUrl, { headers, signal: options.signal });
-  } catch (err) {
-    if (writable) {
-      await writable.abort().catch(() => {});
-    }
-    if ((err instanceof DOMException && err.name === 'AbortError') || options.signal?.aborted) {
-      return { completed: false, cancelled: true, bytesReceived: 0 };
-    }
-    throw err;
-  }
-
-  if (!res.ok) {
-    if (writable) {
-      await writable.abort().catch(() => {});
-    }
-    let msg = `下载失败 (${res.status})`;
-    try {
-      const errJson = (await res.json()) as { error?: string };
-      if (errJson?.error) msg = errJson.error;
-    } catch {
-      // ignore non-json error body
-    }
-    throw new Error(msg);
-  }
-
-  const headerLen = Number(res.headers.get('Content-Length') || 0);
-  const totalBytes = headerLen > 0 ? headerLen : expectedHint > 0 ? expectedHint : 0;
-
-  let loaded = 0;
-  let lastReportAt = 0;
-  const emitProgress = (force = false) => {
-    if (!options.onProgress) return;
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (!force && now - lastReportAt < 80) return;
-    lastReportAt = now;
-    const pct = totalBytes > 0 ? Math.min(100, Math.round((loaded / totalBytes) * 100)) : null;
-    options.onProgress({ loaded, total: totalBytes, percent: pct });
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let stopping = false;
+  const stopReading = () => {
+    if (!reader || stopping) return;
+    stopping = true;
+    // cancel 会结束未决的 read。底层连接清理可能很慢，不要让它占住保存对话框和下一次下载。
+    void reader.cancel().catch(() => {});
   };
-
-  emitProgress(true);
-
-  if (!res.body) {
-    const buf = new Uint8Array(await res.arrayBuffer());
-    loaded = buf.byteLength;
-    if ((headerLen > 0 && loaded !== headerLen) || loaded <= 0) {
-      if (writable) await writable.abort().catch(() => {});
-      throw new Error('文件下载不完整，请重试。');
-    }
-    if (writable) {
-      await writable.write(buf);
-      await writable.close();
-    } else {
-      triggerBlobDownload(new Blob([buf], { type: 'application/octet-stream' }), fileName);
-    }
-    emitProgress(true);
-  } else {
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    try {
-      while (true) {
-        if (options.signal?.aborted) {
-          throw new DOMException('Download cancelled', 'AbortError');
-        }
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value && value.byteLength > 0) {
-          loaded += value.byteLength;
-          if (writable) {
-            await writable.write(value);
-          } else {
-            chunks.push(value);
-          }
-          emitProgress(false);
-        }
-      }
-      if ((headerLen > 0 && loaded !== headerLen) || loaded <= 0) {
-        throw new Error('文件传输未完整结束，请重试。');
-      }
-      if (writable) {
-        await writable.close();
-      } else {
-        triggerBlobDownload(new Blob(chunks as BlobPart[], { type: 'application/octet-stream' }), fileName);
-      }
-      emitProgress(true);
-    } catch (err) {
-      await reader.cancel().catch(() => {});
+  try {
+    checkActive();
+    const res = await fetch(fullUrl, { headers, signal: options.signal });
+    if (!res.ok) {
       if (writable) {
         await writable.abort().catch(() => {});
+        writable = null;
       }
-      if ((err instanceof DOMException && err.name === 'AbortError') || options.signal?.aborted) {
-        return { completed: false, cancelled: true, bytesReceived: loaded };
+      let msg = `下载失败 (${res.status})`;
+      try {
+        const errJson = (await res.json()) as { error?: string };
+        if (errJson?.error) msg = errJson.error;
+      } catch {
+        // 非 JSON 响应仍保留状态码。
       }
-      throw err;
+      throw new Error(msg);
     }
+
+    const headerLen = Number(res.headers.get('Content-Length') || 0);
+    const totalBytes = headerLen > 0 ? headerLen : expectedHint > 0 ? expectedHint : 0;
+    let lastReportAt = 0;
+    const clock = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const emitProgress = (force = false) => {
+      if (!options.onProgress) return;
+      const now = clock();
+      if (!force && now - lastReportAt < 80) return;
+      lastReportAt = now;
+      const pct = totalBytes > 0 ? Math.min(100, Math.round((loaded / totalBytes) * 100)) : null;
+      options.onProgress({ loaded, total: totalBytes, percent: pct });
+    };
+
+    // 直接写入时合并小分片，大块原样等待写完。只在一次写入完成后复用缓冲区。
+    const writeSize = 256 * 1024;
+    let buffer: Uint8Array | undefined;
+    let used = 0;
+    const flush = async () => {
+      if (!writable || !buffer || !used) return;
+      await writable.write(buffer.subarray(0, used));
+      checkActive();
+      used = 0;
+    };
+
+    // 没有文件选择器时分段封成 Blob，避免最后一帧才复制整包。最终文件仍需由浏览器保存。
+    const parts: Blob[] = [];
+    const raw: Uint8Array[] = [];
+    const partSize = 2 * 1024 * 1024;
+    let sliceStart = clock();
+    let held = 0;
+    // 每次只取一段，过大的单个分片也可以分次处理。
+    const appendPart = (value: Uint8Array, at: number) => {
+      const end = Math.min(value.byteLength, at + partSize - held);
+      raw.push(!at && end === value.byteLength ? value : value.subarray(at, end));
+      held += end - at;
+      if (held === partSize || raw.length >= 128) {
+        parts.push(new Blob(raw as BlobPart[]));
+        raw.length = 0;
+        held = 0;
+      }
+      return end;
+    };
+
+    reader = res.body?.getReader?.();
+    if (reader) options.signal?.addEventListener('abort', stopReading, { once: true });
+    checkActive();
+    emitProgress(true);
+    while (true) {
+      checkActive();
+      const chunk = reader ? await reader.read() : { done: false, value: new Uint8Array(await res.arrayBuffer()) };
+      checkActive();
+      if (chunk.done) break;
+      const value = chunk.value;
+      if (!reader && (!value.byteLength || (headerLen > 0 && value.byteLength !== headerLen))) {
+        throw new Error('文件下载不完整，请重试。');
+      }
+      if (!value.byteLength) continue;
+      loaded += value.byteLength;
+      if (headerLen > 0 && loaded > headerLen) throw new Error('文件传输未完整结束，请重试。');
+      if (writable) {
+        if (used && used + value.byteLength > writeSize) await flush();
+        if (!reader || value.byteLength >= writeSize) {
+          await writable.write(value);
+          checkActive();
+        } else {
+          buffer ??= new Uint8Array(writeSize);
+          buffer.set(value, used);
+          used += value.byteLength;
+        }
+      } else {
+        let at = 0;
+        while (at < value.byteLength) {
+          at = appendPart(value, at);
+          if (!held && clock() - sliceStart >= 10) {
+            await yieldDownloadTask();
+            checkActive();
+            sliceStart = clock();
+          }
+        }
+      }
+      if (!reader) break;
+      emitProgress();
+    }
+    if ((headerLen > 0 && loaded !== headerLen) || !loaded) throw new Error('文件传输未完整结束，请重试。');
+    if (used) await flush();
+
+    checkActive();
+    if (writable) {
+      await writable.close();
+      writable = null;
+    } else {
+      triggerBlobDownload(new Blob([...parts, ...raw] as BlobPart[], { type: 'application/octet-stream' }), fileName);
+    }
+    emitProgress(true);
+  } catch (err) {
+    stopReading();
+    if (writable) await writable.abort().catch(() => {});
+    if ((err instanceof DOMException && err.name === 'AbortError') || options.signal?.aborted) return cancelled();
+    throw err;
+  } finally {
+    options.signal?.removeEventListener('abort', stopReading);
+    reader?.releaseLock();
   }
 
   if (options.countCompletion !== false) {

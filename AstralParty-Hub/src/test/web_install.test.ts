@@ -138,6 +138,48 @@ assert.equal(failedText(new Error('下载失败 (404)'), false), 'The download f
 assert.equal(failedText(new Error('这个版本正在审核'), true), '没有下载成功。这个版本正在审核');
 assert.equal(failedText(new Error('这个版本正在审核'), false), 'The download failed. Try again later.', '英文界面里不出现中文');
 
+// 大文件下载期间登录、切换后又切回。模拟平台和文件请求，账号仅存在测试进程中。
+const accounts = await import('../shared/platformAccountClient.ts');
+const normalFetch = globalThis.fetch;
+const auth: Array<string | null> = [];
+globalThis.fetch = async (input, init) => {
+  if (String(input) === '/api/platform/login') {
+    const { username } = JSON.parse(String(init?.body));
+    return Response.json({ token: 'mock-' + username, user: { id: username, username } });
+  }
+  auth.push(new Headers(init?.headers).get('Authorization'));
+  return normalFetch(input, init);
+};
+const login = (username: string) => accounts.loginPlatformAccount({ username, password: 'synthetic-only', rememberLogin: false });
+const tick = () => new Promise<void>((done) => setImmediate(done));
+const guest = startDownload(big);
+await tick();
+await login('A');
+send();
+await guest;
+assert.deepEqual(auth, [null], '不能用刚刚登录的账号上报之前开始的下载');
+const a = startDownload(big);
+await tick();
+send();
+await a;
+assert.deepEqual(auth.slice(1), ['Bearer mock-A', 'Bearer mock-A']);
+await login('B');
+await login('A');
+answer();
+await tick();
+assert.deepEqual(counted, [[8, 3]], '切回同一个账号后也不写入旧回执');
+const external = startDownload({ ...big, url: 'https://example.test/fixture.zip' });
+await tick();
+send();
+await external;
+answer();
+await tick();
+assert.deepEqual(auth.slice(3), [null, null], '站外下载和对应的回执不附登录凭据');
+assert.deepEqual(counted, [[8, 3], [8, 3]]);
+assert.equal(kept.saved, 5);
+assert.equal(page.leave(), false);
+globalThis.fetch = normalFetch;
+
 // 5. 怎么安装：看文件是给什么设备的，也看现在用的是什么设备
 const using = (userAgent: string, maxTouchPoints = 0) => {
   Object.defineProperty(globalThis, 'navigator', { value: { userAgent, maxTouchPoints }, configurable: true });

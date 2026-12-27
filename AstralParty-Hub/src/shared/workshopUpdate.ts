@@ -1,5 +1,5 @@
 import type { WorkshopLocalItemState } from './api/tauri';
-import type { WorkshopModItem, WorkshopVersionEntry } from './workshopClient';
+import type { WorkshopModFile, WorkshopModItem, WorkshopVersionEntry } from './workshopClient';
 
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 const NAME_VERSION_RE = /(?:^|[\s([（【])v(\d+(?:\.\d+){1,3}(?:-[a-z0-9.]+)?)(?:$|[\s)\]）】])/i;
@@ -50,7 +50,24 @@ function extractVersionFromName(name?: string | null): string {
 }
 
 function normalizeTargetKey(target: string): string {
-  return target.trim().replace(/\\/g, '/').toLowerCase();
+  const path = target.trim().toLowerCase();
+  return path.includes('\\') ? path.replace(/\\/g, '/') : path;
+}
+
+function comparableFile(file: WorkshopModFile) {
+  return typeof file?.target === 'string' && typeof file.sha256 === 'string' && SHA256_RE.test(file.sha256);
+}
+
+// 旧版安装记录以同一目标的最后一个有效校验值为准。重名时顺序也会影响更新判断。
+export function uniqueWorkshopTargets(paths: readonly string[]): boolean {
+  if (paths.length < 2) return true;
+  const seen = new Set<string>();
+  for (const path of paths) {
+    const key = normalizeTargetKey(path);
+    if (seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
 }
 
 // IDs identify package variants more precisely than their (often identical) version labels.
@@ -225,21 +242,44 @@ function comparePublishedVersion(
 
   // Legacy receipt fallback 1: compare installed target file hashes against remote file hashes.
   const fileHashes = localState.installedFileHashes;
-  if (fileHashes && workshopItem.files && workshopItem.files.length > 0) {
+  if (fileHashes && Array.isArray(workshopItem.files) && workshopItem.files.some(comparableFile)) {
+    const paths = Object.keys(fileHashes);
     const installedByTarget = new Map<string, string>();
-    for (const [target, hash] of Object.entries(fileHashes)) {
-      if (SHA256_RE.test(hash)) {
-        installedByTarget.set(normalizeTargetKey(target), hash.toLowerCase());
+    if (workshopItem.files.length * 4 < paths.length) {
+      // 远端只列了少数目标。倒着找最后一条有效记录，找齐后不用继续扫或复制其他校验值。
+      const wanted = new Set<string>();
+      for (const file of workshopItem.files) {
+        if (comparableFile(file)) wanted.add(normalizeTargetKey(file.target));
+      }
+      for (let i = paths.length - 1; i >= 0 && wanted.size; i--) {
+        const path = paths[i];
+        const key = normalizeTargetKey(path);
+        if (!wanted.has(key)) continue;
+        const hash = fileHashes[path];
+        if (!SHA256_RE.test(hash)) continue;
+        installedByTarget.set(key, hash);
+        wanted.delete(key);
+      }
+    } else {
+      // 完整清单避免 Object.entries 创建成千上万个临时数组。重名时仍由最后一条有效值覆盖。
+      for (const path of paths) {
+        const key = normalizeTargetKey(path);
+        const hash = fileHashes[path];
+        if (!installedByTarget.has(key) || SHA256_RE.test(hash)) installedByTarget.set(key, hash);
       }
     }
     if (installedByTarget.size > 0) {
       let matchedAny = false;
       for (const rf of workshopItem.files) {
-        if (!SHA256_RE.test(rf.sha256 || '')) continue;
+        if (!comparableFile(rf)) continue;
         const localHash = installedByTarget.get(normalizeTargetKey(rf.target));
-        if (!localHash) continue;
-        matchedAny = true;
-        if (localHash !== rf.sha256.toLowerCase()) {
+        if (typeof localHash !== 'string') continue;
+        // 已经验证过远端值。相同的本机值不必再过一次正则，只有不同时才需排除无效记录。
+        if (localHash === rf.sha256 || localHash.toLowerCase() === rf.sha256.toLowerCase()) {
+          matchedAny = true;
+          continue;
+        }
+        if (SHA256_RE.test(localHash)) {
           return {
             hasUpdate: true,
             installedVersion: installedVersion || undefined,

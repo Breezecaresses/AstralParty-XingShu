@@ -131,7 +131,7 @@ export function ModBoard() {
 
   // 别的操作（安装、应用方案、启动）正在进行时先不收；正在切的只是开关时照样能点，会排队。
   const { held } = useModsHold();
-  const waits = (item: ModItem) => item.enabled && ((item.viaPlugin && launch.waitsForPlugin) || Boolean(item.needsNewerPlugin));
+  const waits = (item: ModItem) => item.enabled && ((launch.waitsForPlugin && item.viaPlugin()) || Boolean(item.needsNewerPlugin));
   // 刚点的那一格没切成：指针还停在上面，这时要说原因，不说它是做什么的。
   const failed = mods.notice?.kind === 'error' ? mods.notice.about?.key : '';
   const shown = pointed && pointed !== failed ? cells.find((item) => item.key === pointed) : undefined;

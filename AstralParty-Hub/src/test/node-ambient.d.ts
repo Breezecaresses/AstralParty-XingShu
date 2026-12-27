@@ -92,11 +92,22 @@ declare module 'node:zlib' {
   export function gunzipSync(buf: Uint8Array): Buffer;
 }
 
+declare module 'node:module' {
+  export function stripTypeScriptTypes(source: string): string;
+}
+
+declare module 'node:vm' {
+  export function runInNewContext(code: string, contextObject?: object): any;
+}
+
 declare module 'node:test' {
   export function test(name: string, fn: () => void | Promise<void>): void;
   export function describe(name: string, fn: () => void | Promise<void>): void;
   export function it(name: string, fn: () => void | Promise<void>): void;
   export const mock: {
+    method<T extends object, K extends keyof T>(target: T, key: K): T[K] & {
+      mock: { callCount(): number; restore(): void };
+    };
     timers: {
       enable(options?: { apis?: string[]; now?: number | Date }): void;
       reset(): void;

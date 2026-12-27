@@ -19,6 +19,7 @@ import { CORNERS, type Corner } from './corners';
 import type { Desk, DeskStore } from './desk';
 import { Pips } from './Die';
 import type { BoardPlan, StagePlan } from './plan';
+import { emptyTitle, type Status } from './status';
 import { useDesk } from './useDesk';
 
 /** 正在找什么，和找到了哪些。棋盘和下面的清单用同一份。 */
@@ -34,9 +35,6 @@ export interface Asked {
   /** 按现在的条件搜不到时，在全部模组里能搜到几个。 */
   wider: number;
 }
-
-/** 清单读到了没有。 */
-export type Status = 'ready' | 'loading' | 'failed';
 
 const EASE = 'cubic-bezier(.2,0,0,1)';
 
@@ -360,7 +358,10 @@ export function Stage({ mods, status, reload, asked, plan, at, store, desk, die,
     note = corner.lead[zh ? 0 : 1];
   } else if (status === 'loading') note = zh ? '正在读取模组清单。' : 'Loading the mods.';
   else if (status === 'failed') note = zh ? '模组清单没有读到，可能是网络中断。请检查网络后重新载入。' : 'The list of mods did not load. Check your connection, then reload.';
-  else if (nothing) {
+  else if (status === 'empty') {
+    says = emptyTitle(zh);
+    note = zh ? '新模组上架后会出现在这里。' : 'New mods will appear here when published.';
+  } else if (nothing) {
     says = filters.q ? (zh ? `没有找到“${shorter(filters.q)}”。` : `Nothing for “${shorter(filters.q)}”.`) : zh ? '没有符合条件的。' : 'nothing matches.';
     if (wider) note = zh ? `${type ? `${type.zh}里` : '当前条件下'}没有相关的，全部模组里有 ${wider} 个。` : `Nothing here, but ${wider} of all mods match.`;
     else if (filters.q) note = zh ? '目前没有相关的模组。可以试试“怪物”“手牌”“截图”，或者按下面的类别看。' : 'No mod matches yet. Try “monster”, “hand” or “screenshot”, or browse by type below.';
@@ -394,7 +395,7 @@ export function Stage({ mods, status, reload, asked, plan, at, store, desk, die,
   } else if (corner) {
     const label = corner.act[zh ? 0 : 1];
     act = corner.to ? <Link className="xs-btn xs-btn--primary" to={corner.to}>{label}</Link> : <button type="button" className="xs-btn xs-btn--primary" onClick={openDownload}>{label}</button>;
-  } else if (status === 'failed' || retrying) {
+  } else if (status === 'failed' || status === 'empty' || retrying) {
     const again = () => {
       if (retrying) return;
       setTried(true);
@@ -448,7 +449,7 @@ export function Stage({ mods, status, reload, asked, plan, at, store, desk, die,
         corner={corner}
         still={rolling}
         ready={ready}
-        off={status === 'failed'}
+        off={status === 'failed' || status === 'empty'}
         onGrip={(event) => onGrip(event, 'die')}
         onRoll={onRoll}
       />

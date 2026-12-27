@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PublicAuthorProfile } from '../../../shared/platformAccountClient';
 import type { WorkshopModItem } from '../../../shared/workshopClient';
-import { useCatalog } from '../mods/catalog';
+import { useCatalogItems } from '../mods/catalog';
 import { soundItems } from '../mods/soundItems';
 import { read, type Problem } from '../read';
 import { nameFrom, worksOf } from './who';
@@ -19,7 +19,7 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '');
 /** 一位作者的资料和他发布的模组。key 是地址里写的那一段；换了作者要重新挂一次。 */
 export function useAuthor(key: string) {
   const at = key.toLowerCase();
-  const { items: all } = useCatalog();
+  const all = useCatalogItems();
   const [loaded, setLoaded] = useState(() => seen.get(at) ?? null);
   const [problem, setProblem] = useState<Problem>('');
   const [busy, setBusy] = useState(true);

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DIFFICULTY_OPTIONS,
   OFFICIAL_MAPS,
@@ -17,6 +17,7 @@ import {
   type OfficialRoomDraft,
 } from '../../../pages/room/roomTemplateData';
 import { isTauriRuntime } from '../../../shared/runtime';
+import { sameSnapshot, serialRefresh } from '../../../shared/serialRefresh';
 
 /**
  * 星枢开房的状态和后端调用，从旧的 RoomLobbyPage 原样搬来：
@@ -64,6 +65,36 @@ interface RoomCommandResult {
   message: string;
 }
 
+type SentRules = Pick<OfficialRoomDraft, 'speedType' | 'roomLabel' | 'skipStory'>;
+type RoomAnswer = RoomCommandResult & { rules?: SentRules; until: number };
+
+interface PendingCommand {
+  installationId: string;
+  platformId?: string;
+  playerId?: number | null;
+  roomId: number;
+  key: string;
+  rules?: SentRules;
+  id: string;
+  sending: Promise<string | void>;
+  sentText: string;
+  until: number;
+  early: Map<string, RoomCommandResult>;
+  leftLobby?: boolean;
+  leftBeforeRoom?: boolean;
+  resumeSending?: boolean;
+  awaitingPlayer?: boolean;
+  timer?: number;
+}
+
+/** 游戏最多等官方服务器 8.5 秒，另留一点读回结果的时间。 */
+const PATIENCE = 12_000;
+
+// 仅在离页时交接这一条操作。回到同一目录只接着等，不重发、不续期、不存房名密码。
+let away: PendingCommand | null = null;
+// 创建成功且有明确房号时，房间快照可能还没到。离页再回只能交接同一玩家的已确认规则。
+let created: { installationId: string; platformId: string; playerId: number; answer: RoomAnswer } | null = null;
+
 export interface InGameRoomState {
   connected: boolean;
   runtimeVersion: string;
@@ -73,6 +104,40 @@ export interface InGameRoomState {
   inRoom: boolean;
   snapshot?: RoomSnapshot | null;
   lastResult?: RoomCommandResult | null;
+}
+
+type PlayerIdentity = { platformId?: string; playerId?: number | null };
+
+function playerChanged(before: PlayerIdentity, next: InGameRoomState) {
+  return Boolean((before.platformId && next.platformId && before.platformId !== next.platformId)
+    || ((before.playerId ?? 0) > 0 && (next.playerId ?? 0) > 0 && before.playerId !== next.playerId));
+}
+
+function missingPlayer(before: PlayerIdentity, next: PlayerIdentity) {
+  return Boolean((before.platformId && !next.platformId)
+    || ((before.playerId ?? 0) > 0 && (next.playerId ?? 0) <= 0));
+}
+
+// 宿主可能在发出指令后才报出玩家。首次读到的身份也约束后续回话。
+function identifyCommand(pending: PendingCommand, next: InGameRoomState) {
+  if (!next.connected || !missingPlayer(next, pending)) return false;
+  pending.platformId = next.platformId;
+  pending.playerId = next.playerId;
+  return true;
+}
+
+function roomNumber(state?: InGameRoomState | null) {
+  return state?.inRoom && state.snapshot?.inRoom ? state.snapshot.roomId : 0;
+}
+
+function stillApplies(pending: PendingCommand, next: InGameRoomState) {
+  if (playerChanged(pending, next)) return false;
+  if (pending.leftBeforeRoom && (!pending.installationId || !pending.platformId || !pending.playerId ||
+      pending.playerId <= 0)) return false;
+  const id = roomNumber(next);
+  if (id) return pending.roomId ? pending.roomId === id : pending.key === 'create' && next.snapshot?.isHost;
+  // 退出和开始的回执可能与离房快照一起到达。
+  return !pending.roomId || pending.key === 'exit' || pending.key === 'start';
 }
 
 export interface RoomNotice {
@@ -105,13 +170,21 @@ function isModeClosed(error: unknown, message: string): boolean {
   return code === 'OFFICIAL_MODE_NOT_OPEN' || message.includes('10015') || message.includes('NotOpen');
 }
 
-export function useRoom(installationId: string, hasAccount: boolean, zh: boolean) {
+export function useRoom(installationId: string, uid: string, zh: boolean) {
   const desktop = isTauriRuntime();
-  const [state, setState] = useState<InGameRoomState | null>(null);
-  const [draft, setDraft] = useState<OfficialRoomDraft>(() => createDefaultOfficialDraft());
+  const [currentState, setState] = useState<InGameRoomState | null>(null);
+  const [currentDraft, setDraft] = useState<OfficialRoomDraft>(() => createDefaultOfficialDraft());
+  const [checkingPlayer, setCheckingPlayer] = useState(false);
+  // null 表示首次检测前的手填单，空字符串表示后端已自动选中运行中的游戏。
+  const draftSource = useRef<string | null>(null);
+  const switching = draftSource.current !== null && draftSource.current !== installationId;
+  // 切目录的这次渲染也不能让页面把旧快照里的密码写回新单。
+  const concealed = checkingPlayer || switching;
+  const state = concealed ? null : currentState;
+  const draft = concealed ? createDefaultOfficialDraft() : currentDraft;
   const [fillBots, setFillBots] = useState(false);
   const [lobbyMode, setLobbyMode] = useState(4);
-  const [lobbyRooms, setLobbyRooms] = useState<LobbyRoomSummary[]>([]);
+  const [lobbyRooms, setLobbyRooms] = useState<LobbyRoomSummary[] | null>(null);
   const [lobbyLoading, setLobbyLoading] = useState(false);
   const [lobbyError, setLobbyError] = useState('');
   const [search, setSearch] = useState<RoomSearchResult | null>(null);
@@ -119,37 +192,198 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
   const [modeOpen, setModeOpen] = useState<Record<number, boolean>>({});
   const [notice, setNotice] = useState<RoomNotice | null>(null);
 
-  const lastResultId = useRef('');
+  const [waiting, setWaiting] = useState('');
+  const [answer, setAnswer] = useState<RoomAnswer | null>(null);
+  const command = useRef<PendingCommand | null>(null);
+  const language = useRef(zh);
+  language.current = zh;
   const syncedRoomId = useRef(0);
+  const roomPoll = useRef<ReturnType<typeof serialRefresh> | null>(null);
+  const targetRevision = useRef(0);
+  const lastRead = useRef<InGameRoomState | null>(null);
+  const player = useRef<PlayerIdentity>({});
+  const identityDeadline = useRef(0);
   const lobbyRequest = useRef(0);
-  const sheet = useRef(draft);
-  sheet.current = draft;
+  const lobbyReads = useRef(new Map<number, Promise<{ rooms?: LobbyRoomSummary[] }>>());
+  const searchRead = useRef<Promise<Partial<RoomSearchResult>> | null>(null);
+  const sheet = useRef(currentDraft);
+  sheet.current = currentDraft;
   /** 现在在哪间房，在里面当没当过房主。own 是进房前自己写的单子：离开别人的房间后，房间名和密码换回那上面的。 */
-  const visit = useRef<{ room: RoomSnapshot; hosted: boolean; own: OfficialRoomDraft } | null>(null);
+  const visit = useRef<{ room: RoomSnapshot; filledName: string; hosted: boolean; own: OfficialRoomDraft } | null>(null);
 
   const snapshot = state?.snapshot ?? null;
   const inLobby = Boolean(state?.connected && state.matchState === 'LOBBY');
   const inRoom = Boolean(inLobby && state?.inRoom && snapshot && snapshot.roomId > 0);
   const isHost = Boolean(inRoom && snapshot?.isHost);
+  const roomKey = JSON.stringify([installationId, state?.platformId, state?.playerId, roomNumber(state)]);
 
   const mode = useMemo(() => getModeSpec(draft.modeId), [draft.modeId]);
   const maps = useMemo(() => getMapsForMode(draft.modeId), [draft.modeId]);
   const map = useMemo(() => getMapForMode(draft.modeId, draft.mapId), [draft.modeId, draft.mapId]);
 
-  const refresh = useCallback(async () => {
-    if (!desktop) return;
+  const leaveRoom = useCallback((clearPrivateFields = false) => {
+    const last = visit.current;
+    visit.current = null;
+    syncedRoomId.current = 0;
+    if (clearPrivateFields) {
+      sheet.current = { ...sheet.current, roomName: '', password: '' };
+      setDraft(sheet.current);
+      setFillBots(false);
+      return;
+    }
+    if (!last || last.hosted) return;
+    // 离开别人的房间时，撤掉自动填入的房名和密码，保留玩家后来的手动修改。
+    const restore = (previous: OfficialRoomDraft) => ({
+      ...previous,
+      roomName: previous.roomName === last.filledName ? last.own.roomName : previous.roomName,
+      password: previous.password === last.room.roomPwd ? last.own.password : previous.password,
+    });
+    // 新目录可能在下一次渲染前就读到了另一间房，不能把旧客房的资料当成自己的。
+    sheet.current = restore(sheet.current);
+    setDraft(restore);
+  }, []);
+
+  const finish = useCallback(() => {
+    const pending = command.current;
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    command.current = null;
+    setWaiting('');
+    setBusy(action => action === pending.key ? '' : action);
+  }, []);
+
+  // 旧宿主和编号还没返回的请求只能读到最近一条。无论哪种宿主，都只认本次编号。
+  const accept = useCallback((result?: RoomCommandResult | null) => {
+    const pending = command.current;
+    if (!pending) return;
+    if (Date.now() >= pending.until) return finish();
+    if (!result?.requestId) return;
+    if (!pending.id || pending.awaitingPlayer) {
+      if (!pending.id || pending.id === result.requestId) pending.early.set(result.requestId, result);
+      return;
+    }
+    if (pending.id !== result.requestId) return;
+    finish();
+    if (result.roomId && pending.roomId && result.roomId !== pending.roomId) {
+      setNotice(null);
+      return;
+    }
+    // 离页时还没见到创建的房间，回话也没有房号，就不能把回来时所在的房间当成那一间。
+    const rules = pending.leftBeforeRoom && !result.roomId ? undefined : pending.rules;
+    const reply = { ...result, roomId: result.roomId || pending.roomId, rules, until: pending.until };
+    if (pending.key === 'create' && !pending.roomId && result.ok && result.roomId > 0 && rules && pending.installationId &&
+        pending.platformId && pending.playerId && pending.playerId > 0) {
+      created = {
+        installationId: pending.installationId, platformId: pending.platformId, playerId: pending.playerId,
+        answer: { ...reply, message: '' },
+      };
+    }
+    setAnswer(reply);
+    const zh = language.current;
+    if (result.ok) {
+      setNotice({ text: result.message || (zh ? '游戏已执行此操作。' : 'Done in game.'), bad: false });
+    } else {
+      const text = result.message || (zh ? `游戏未执行此操作（错误码 ${result.errId}）。` : `The game refused (code ${result.errId}).`);
+      setNotice({ text, bad: true, modeClosed: result.errId === 10015 || text.includes('10015') });
+    }
+  }, [finish]);
+
+  const readRoom = useCallback(async (current: () => boolean) => {
+    const revision = targetRevision.current;
+    // 空串只取快照。未收到编号时沿用旧宿主的最近回执，拿到编号后定向查询。
+    const requestId = command.current ? command.current.id || null : '';
     try {
-      const next = await invoke<InGameRoomState>('in_game_room_state', {
+      const { lastResult, ...next } = await invoke<InGameRoomState>('in_game_room_state', {
         installationId: installationId || null,
+        requestId,
       });
+      if (revision !== targetRevision.current) return;
+      // 主动刷新会淘汰在途快照，但其中可能正好带着这条指令唯一一次可见的回话。
+      if (!current()) {
+        const pending = command.current;
+        if (pending && lastResult?.requestId && (!pending.id || pending.id === lastResult.requestId) && stillApplies(pending, next)) {
+          // 过期快照首次报出身份时，仍要等当前快照核实才能接收回话。
+          if (missingPlayer(pending, next) || identifyCommand(pending, next)) pending.awaitingPlayer = true;
+          accept(lastResult);
+        }
+        return;
+      }
+      const previous = lastRead.current;
+      const expected = command.current;
+      const owner = expected ?? created ?? player.current;
+      const changedPlayer = playerChanged(owner, next);
+      const moved = roomNumber(previous) && roomNumber(previous) !== roomNumber(next);
+      const missing = !changedPlayer && next.connected && missingPlayer(owner, next);
+      // 同一间房的身份有时会暂缺一帧。保留上次的单子和轮询期限，先收下回话，核实身份后再显示。
+      // 从未提供身份的旧插件仍按原来的房号判断。
+      const sameRoom = expected ? !expected.roomId || expected.roomId === roomNumber(next)
+        : roomNumber(previous) === roomNumber(next);
+      if (missing && next.matchState === 'LOBBY' && (created || sameRoom)) {
+        // 身份长期缺失时，按全新匿名宿主重新读，不能无限等待或延长原指令期限。
+        identityDeadline.current ||= expected?.until ?? created?.answer.until ?? Date.now() + PATIENCE;
+        if (Date.now() < identityDeadline.current) {
+          setCheckingPlayer(true);
+          if (expected) {
+            expected.awaitingPlayer = true;
+            accept(lastResult);
+          }
+          return;
+        }
+      }
+      identityDeadline.current = 0;
+      setCheckingPlayer(false);
+      if (expected) expected.awaitingPlayer = false;
+      if (changedPlayer || moved || missing) {
+        leaveRoom();
+        setAnswer(null);
+        setNotice(null);
+      }
+      if (changedPlayer || missing) {
+        sheet.current = createDefaultOfficialDraft();
+        setDraft(sheet.current);
+        setFillBots(false);
+        created = null;
+        finish();
+      }
+      if (next.connected) player.current = { platformId: next.platformId, playerId: next.playerId };
+      if (expected && (missingPlayer(expected, next) || !stillApplies(expected, next))) {
+        finish();
+        setNotice(null);
+      } else if (expected) {
+        identifyCommand(expected, next);
+        // 创建时尚无房号，看到自己当房主的第一间房后就只认这一间。
+        if (!expected.roomId) expected.roomId = roomNumber(next);
+        accept(expected.early.get(expected.id) ?? lastResult);
+      }
+      if (created) {
+        const same = created.installationId === installationId && created.platformId === next.platformId &&
+          created.playerId === next.playerId && next.connected && next.matchState === 'LOBBY' && Date.now() < created.answer.until;
+        const roomId = roomNumber(next);
+        if (!same || roomId) {
+          setAnswer(same && roomId === created.answer.roomId && next.snapshot?.isHost ? created.answer : null);
+          created = null;
+        }
+      }
+      // 待核实的发送在旧快照期间完成时，即使状态没变也要触发下方的接收。
+      if (!expected?.resumeSending && sameSnapshot(previous, next)) return;
+      const pending = command.current;
+      // 开始、退出时，离开大厅的快照可能比编号或回执先到。身份没变且仍连接，就沿用原期限接着等。
+      if (pending && (!next.connected || (next.matchState !== 'LOBBY' && pending.key !== 'start' && pending.key !== 'exit'))) {
+        if (pending.id) finish();
+        else pending.leftLobby = true;
+      }
+      lastRead.current = next;
       setState(next);
 
       const room = next.snapshot;
       const last = visit.current;
       if (room?.inRoom && room.roomId > 0) {
+        // 未指定目录时，后端仍可能自动选中运行中的游戏。
+        draftSource.current = installationId;
         const same = last?.room.roomId === room.roomId;
         visit.current = {
           room,
+          filledName: same && last ? last.filledName : room.name,
           hosted: room.isHost || Boolean(same && last?.hosted),
           // 从别人的房间直接到了另一间，要换回的仍是最早自己写的那张。
           own: last && (same || !last.hosted) ? last.own : sheet.current,
@@ -172,58 +406,53 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
           }));
         }
       } else {
-        syncedRoomId.current = 0;
-        visit.current = null;
-        // 自己当房主的房照旧留着。对局中也能改这张单子，那时已经另写过的不换。
-        if (last && !last.hosted) {
-          setDraft((previous) => ({
-            ...previous,
-            roomName: previous.roomName === last.room.name ? last.own.roomName : previous.roomName,
-            password: previous.password === last.room.roomPwd ? last.own.password : previous.password,
-          }));
-        }
-      }
-
-      const result = next.lastResult;
-      if (result?.requestId && result.requestId !== lastResultId.current) {
-        lastResultId.current = result.requestId;
-        if (result.ok) {
-          setNotice({
-            text: result.message || (zh ? '游戏已执行此操作。' : 'Done in game.'),
-            bad: false,
-          });
-        } else {
-          const text = result.message || (zh ? `游戏未执行此操作（错误码 ${result.errId}）。` : `The game refused (code ${result.errId}).`);
-          setNotice({
-            text,
-            bad: true,
-            modeClosed: result.errId === 10015 || text.includes('10015'),
-          });
-        }
+        leaveRoom();
       }
     } catch {
       // 读不到就保留上一次看到的样子。
     }
-  }, [desktop, installationId, zh]);
+  }, [installationId, accept, finish, leaveRoom]);
+
+  // 大厅和查房跟登录账号走，游戏里的房间和玩家正在填写的单子不受切账号影响。
+  useLayoutEffect(() => {
+    setLobbyRooms(null);
+    setLobbyError('');
+    setLobbyLoading(false);
+    setSearch(null);
+    setBusy((action) => action === 'search' ? '' : action);
+    const reads = lobbyReads.current;
+    return () => {
+      lobbyRequest.current++;
+      reads.clear();
+      searchRead.current = null;
+    };
+  }, [uid]);
 
   const loadLobby = useCallback(
     async (modeId: number) => {
-      if (!desktop || !hasAccount) return;
-      // 上一个玩法还没读完就换了，只认最后这一次读到的。
+      if (!desktop || !uid) return;
+      // 只复用本账号同玩法还没读完的请求，切回该玩法仍然只认最后一次选择。
       const mine = ++lobbyRequest.current;
       const latest = () => mine === lobbyRequest.current;
       setLobbyLoading(true);
       setLobbyError('');
+      const reads = lobbyReads.current;
+      const request = reads.get(modeId) ?? invoke<{ rooms?: LobbyRoomSummary[] }>('account_room_lobby', { mode: modeId });
+      reads.set(modeId, request);
       try {
-        const response = await invoke<{ rooms?: LobbyRoomSummary[] }>('account_room_lobby', { mode: modeId });
+        const response = await request;
         if (latest()) setLobbyRooms(Array.isArray(response?.rooms) ? response.rooms : []);
       } catch (error) {
-        if (latest()) setLobbyError(errorText(error, zh));
+        if (latest()) {
+          setLobbyRooms(null);
+          setLobbyError(errorText(error, language.current));
+        }
       } finally {
+        if (reads.get(modeId) === request) reads.delete(modeId);
         if (latest()) setLobbyLoading(false);
       }
     },
-    [desktop, hasAccount, zh],
+    [desktop, uid],
   );
 
   // 哪些玩法官方现在开着（拿不到就按都开着算，本地的玩法表照常能用）。
@@ -239,32 +468,120 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
       .catch(() => undefined);
   }, [desktop]);
 
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 1200);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+  const watch = useCallback((pending: PendingCommand) => {
+    command.current = pending;
+    pending.timer = window.setTimeout(() => {
+      if (command.current === pending) finish();
+    }, Math.max(0, pending.until - Date.now()));
+    if (pending.id) setWaiting(pending.key);
+    else setBusy(pending.key);
+  }, [finish]);
+
+  // 页内发送和导航回来共用同一个 IPC Promise。切目录、换房、超时后旧调用不能解锁新操作。
+  const observe = useCallback(async (pending: PendingCommand): Promise<string> => {
+    const revision = targetRevision.current;
+    const canApply = () => {
+      if (command.current !== pending || revision !== targetRevision.current) return false;
+      if (Date.now() >= pending.until) {
+        finish();
+        return false;
+      }
+      if (pending.awaitingPlayer) pending.resumeSending = true;
+      return !pending.awaitingPlayer;
+    };
+    try {
+      const id = await pending.sending;
+      if (!canApply()) return '';
+      setBusy('');
+      if (pending.key === 'exit') syncedRoomId.current = 0;
+      setNotice({ text: pending.sentText, bad: false });
+      if (id) {
+        pending.id = id;
+        const early = pending.early.get(id);
+        pending.early.clear();
+        if (early) accept(early);
+        else if (pending.leftLobby) finish();
+        else setWaiting(pending.key);
+      } else {
+        finish();
+      }
+      roomPoll.current?.refresh(350);
+      return id || '';
+    } catch (error) {
+      if (!canApply()) return '';
+      finish();
+      const text = errorText(error, language.current);
+      setNotice({ text, bad: true, modeClosed: isModeClosed(error, text) });
+      return '';
+    }
+  }, [accept, finish]);
+
+  useLayoutEffect(() => {
+    lastRead.current = null;
+    player.current = {};
+    identityDeadline.current = 0;
+    setCheckingPlayer(false);
+    leaveRoom(draftSource.current !== null && draftSource.current !== installationId);
+    draftSource.current = installationId || null;
+    setState(null);
+    setNotice(null);
+    setAnswer(null);
+    setWaiting('');
+    setBusy((action) => action === 'search' ? action : '');
+    const resume = away;
+    away = null;
+    if (created && (created.installationId !== installationId || created.answer.until <= Date.now())) created = null;
+    if (resume?.installationId === installationId && resume.until > Date.now()) {
+      resume.resumeSending = !resume.id;
+      watch(resume);
+    }
+    return () => {
+      targetRevision.current++;
+      away = command.current;
+      if (away && !away.roomId) away.leftBeforeRoom = true;
+      window.clearTimeout(command.current?.timer);
+      command.current = null;
+    };
+  }, [installationId, leaveRoom, watch]);
+
+  // 回来后第一帧先由 readRoom 核对房间，再接收离页时完成的发送结果（包括失败）。
+  useLayoutEffect(() => {
+    const pending = command.current;
+    if (state && pending?.resumeSending) {
+      pending.resumeSending = false;
+      void observe(pending);
+    }
+  }, [state, observe]);
 
   useEffect(() => {
+    if (!desktop) return;
+    const poll = serialRefresh(readRoom, 1200);
+    roomPoll.current = poll;
+    return () => {
+      poll.stop();
+      roomPoll.current = null;
+    };
+  }, [desktop, readRoom]);
+  const refresh = useCallback(() => roomPoll.current?.refresh(), []);
+
+  useLayoutEffect(() => {
+    setLobbyRooms(null);
     void loadLobby(lobbyMode);
   }, [loadLobby, lobbyMode]);
 
   /** 发一条指令进游戏；游戏照没照做，要等下一次读状态时才知道。返回这条指令的编号，没发出去的是空。 */
   const send = async (key: string, sentText: string, run: () => Promise<string | void>): Promise<string> => {
-    if (busy) return '';
-    setBusy(key);
-    try {
-      const id = await run();
-      setNotice({ text: sentText, bad: false });
-      window.setTimeout(() => void refresh(), 350);
-      return id || '';
-    } catch (error) {
-      const text = errorText(error, zh);
-      setNotice({ text, bad: true, modeClosed: isModeClosed(error, text) });
-      return '';
-    } finally {
-      setBusy('');
-    }
+    if (busy || command.current || searchRead.current) return '';
+    created = null;
+    setAnswer(null);
+    const { speedType, roomLabel, skipStory } = draft;
+    const pending: PendingCommand = {
+      installationId, platformId: state?.platformId, playerId: state?.playerId, roomId: roomNumber(state),
+      key, sentText, id: '', early: new Map(), until: Date.now() + PATIENCE, sending: run(),
+      rules: key === 'create' || key === 'modify' ? { speedType, roomLabel, skipStory: Boolean(map.hasStory && skipStory) } : undefined,
+    };
+    watch(pending);
+    return observe(pending);
   };
 
   const rules = () => ({
@@ -324,15 +641,15 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
 
   const exit = () => {
     if (!inRoom) return;
-    return send('exit', zh ? '已通知游戏退出房间。' : 'Asked the game to leave this room.', async () => {
-      await invoke<string>('in_game_room_exit', {
+    return send('exit', zh ? '已通知游戏退出房间。' : 'Asked the game to leave this room.', () =>
+      invoke<string>('in_game_room_exit', {
         installationId: installationId || null,
-      });
-      syncedRoomId.current = 0;
-    });
+      }),
+    );
   };
 
   const find = async (raw: string) => {
+    if (!desktop || !uid || busy || searchRead.current || command.current?.id === '') return;
     const clean = raw.replace(/\D+/g, '').trim();
     if (!clean) {
       setSearch({
@@ -342,15 +659,12 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
       });
       return;
     }
-    if (busy) return;
     setBusy('search');
+    const request = invoke<Partial<RoomSearchResult>>('account_room_search', { roomId: clean });
+    searchRead.current = request;
     try {
-      const response = await invoke<{
-        found?: boolean;
-        roomId?: string;
-        isPwd?: boolean;
-        error?: string;
-      }>('account_room_search', { roomId: clean });
+      const response = await request;
+      if (searchRead.current !== request) return;
       setSearch({
         found: Boolean(response?.found),
         roomId: response?.roomId || clean,
@@ -358,9 +672,12 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
         error: response?.error,
       });
     } catch (error) {
-      setSearch({ found: false, roomId: clean, error: errorText(error, zh) });
+      if (searchRead.current === request) setSearch({ found: false, roomId: clean, error: errorText(error, language.current) });
     } finally {
-      setBusy('');
+      if (searchRead.current === request) {
+        searchRead.current = null;
+        setBusy('');
+      }
     }
   };
 
@@ -415,24 +732,35 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
     };
   }, [draft.modeId, draft.mapId, draft.roomLabel, draft.skipStory, draft.speedType, inRoom, snapshot, zh]);
 
+  // 只有玩家在表单上主动改动才撤掉失败提示。首个快照自动填单时可能正好收到失败回话。
+  const editDraft = (next: Parameters<typeof setDraft>[0]) => {
+    setNotice(previous => previous?.bad ? null : previous);
+    setDraft(next);
+  };
   return {
     desktop,
+    installationId,
+    roomKey,
+    checkingPlayer,
     state,
     snapshot,
     inLobby,
     inRoom,
     isHost,
     draft,
-    setDraft,
-    pickMode: (modeId: number) => setDraft((previous) => applyModeSelection(previous, modeId)),
+    setDraft: editDraft,
+    syncDraft: setDraft,
+    pickMode: (modeId: number) => editDraft((previous) => applyModeSelection(previous, modeId)),
     mode,
     maps,
     map,
     modeOpen,
-    fillBots,
+    fillBots: concealed ? false : fillBots,
     setFillBots,
     busy,
-    notice,
+    waiting,
+    answer: concealed ? null : answer,
+    notice: concealed ? null : notice,
     setNotice,
     refresh,
     create,
@@ -443,7 +771,8 @@ export function useRoom(installationId: string, hasAccount: boolean, zh: boolean
     invite,
     lobbyMode,
     setLobbyMode,
-    lobbyRooms,
+    lobbyRooms: lobbyRooms ?? [],
+    lobbyReady: lobbyRooms !== null,
     lobbyLoading,
     lobbyError,
     reloadLobby: () => loadLobby(lobbyMode),

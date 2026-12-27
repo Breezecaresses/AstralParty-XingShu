@@ -1,28 +1,21 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { useLocation } from 'react-router-dom';
 import { WORKSHOP_CHANNEL_FILTER_OPTIONS } from '../../../shared/workshopClient';
 import { Mark } from '../../launcher/Glyph';
-import { dayOf } from '../mod/when';
 import { ModArt } from '../mods/Face';
 import { EVERYTHING, formatName, ORDERS, updatedOf, type ModSort } from '../mods/filters';
 import { channelName } from '../mods/platforms';
-import { Flip, grouped, ModRows, ModTold, Types, usePointed, useStuck, type LastOf, type LookAt } from '../mods/Rows';
+import { Flip, grouped, ModRows, ModTold, Types, usePointed, useStuck, type LookAt } from '../mods/Rows';
 import { paintOf } from '../mods/types';
 import type { WebMod } from '../mods/webMod';
 import { Pick } from '../Pick';
 import { useZh } from '../shell';
 import type { Asked } from './board/Stage';
 import { kept, lookAt } from './kept';
+import { listCalendar, listData, type Part } from './listData';
 import './list.css';
 
 const look: LookAt = (mod) => lookAt(mod, 'list');
-
-/** 清单里的一段。lead 是名字下面的一句说明。 */
-interface Part {
-  name: string;
-  lead?: string;
-  mods: readonly WebMod[];
-}
 
 interface ModListProps {
   mods: readonly WebMod[];
@@ -58,11 +51,6 @@ export const ModList = memo(function ModList({ mods, asked, stale, busy, reload 
       { name: zh ? '官方模组' : 'Official mods', lead: zh ? '官方模组随星枢一起更新，没有各自的日期。' : 'These are updated together with XingShu, so they have no dates of their own.', mods: shown.filter(whole) },
     ].filter((part) => part.mods.length);
   }, [dated, hits, mods, q, sort, zh]);
-  /** 照更新时间排的时候，每一行最后写哪天更新的。 */
-  const last = useCallback<LastOf>((mod) => {
-    const day = dayOf(updatedOf(mod.item), zh);
-    return day && (zh ? `${day}更新` : `Updated ${day}`);
-  }, [zh]);
   const total = hits ? hits.length : mods.length;
 
   // 退回来的才回到刚才那一行。从顶栏点“模组”新打开的，从最上面看起。
@@ -73,9 +61,6 @@ export const ModList = memo(function ModList({ mods, asked, stale, busy, reload 
     row.key = key;
     return row.id;
   });
-  const { at, wide, slim, hear, cross } = usePointed(box, back);
-  const every = groups.flatMap((group) => group.mods);
-  const on = every.find((mod) => mod.id === at) ?? every[0];
 
   /* -- 有几个按钮按下去自己就没了（“清空搜索”“重新载入”）：焦点交给“全部”，不掉回整页的开头 -- */
   const first = useRef<HTMLButtonElement>(null);
@@ -140,38 +125,62 @@ export const ModList = memo(function ModList({ mods, asked, stale, busy, reload 
         </p>
       )}
 
-      <div className="xsl-two" onKeyDown={(event) => cross(event, on?.id)}>
-        <div {...hear}>
-          {q ? (
-            <div className="xsl-found">
-              <h2 className="xs-serif">{total ? (zh ? `找到 ${total} 个和“${q}”有关的模组` : `${total} ${total === 1 ? 'mod' : 'mods'} for “${q}”`) : zh ? `没有找到“${q}”` : `Nothing for “${q}”`}</h2>
-              {wider > 0
-                ? <button type="button" className="xs-btn xs-btn--quiet" onClick={press(() => change({ ...EVERYTHING, q }))}>{zh ? '在全部模组里找' : 'Search every mod'}</button>
-                : <button type="button" className="xs-btn xs-btn--quiet" onClick={press(() => change({ q: '' }))}>{zh ? '清空搜索' : 'Clear the search'}</button>}
-            </div>
-          ) : !total ? (
-            <div className="xsl-found">
-              <h2 className="xs-serif">{zh ? '没有符合条件的模组' : 'No matching mods'}</h2>
-              <button type="button" className="xs-btn xs-btn--quiet" onClick={press(() => change(EVERYTHING))}>{zh ? '查看全部模组' : 'See every mod'}</button>
-            </div>
-          ) : (
-            sort !== 'kind' && <h2 className="xs-sr">{zh ? '全部模组' : 'All mods'}</h2>
-          )}
-          {groups.map((group) => (
-            <section key={group.name}>
-              {group.name && <h2 className="xs-serif xsl-group">{group.name}</h2>}
-              {group.lead && <p className="xsl-lead">{group.lead}</p>}
-              <ModRows mods={group.mods} on={wide ? on?.id ?? '' : back} slim={slim} look={look} last={dated ? last : undefined} />
-            </section>
-          ))}
-        </div>
-        {wide && on && (
-          <aside className="xsl-side" aria-label={zh ? '正在看的模组' : 'The mod you are pointing at'}>
-            <Flip id={on.id} to={on.to} type={on.cover ? paintOf(on.kind) : undefined}><ModArt mod={on} /></Flip>
-            <ModTold mod={on} by={on.author} look={look} />
-          </aside>
+      <PointedList box={box} back={back} parts={groups} dated={dated} zh={zh}>
+        {q ? (
+          <div className="xsl-found">
+            <h2 className="xs-serif">{total ? (zh ? `找到 ${total} 个和“${q}”有关的模组` : `${total} ${total === 1 ? 'mod' : 'mods'} for “${q}”`) : zh ? `没有找到“${q}”` : `Nothing for “${q}”`}</h2>
+            {wider > 0
+              ? <button type="button" className="xs-btn xs-btn--quiet" onClick={press(() => change({ ...EVERYTHING, q }))}>{zh ? '在全部模组里找' : 'Search every mod'}</button>
+              : <button type="button" className="xs-btn xs-btn--quiet" onClick={press(() => change({ q: '' }))}>{zh ? '清空搜索' : 'Clear the search'}</button>}
+          </div>
+        ) : !total ? (
+          <div className="xsl-found">
+            <h2 className="xs-serif">{zh ? '没有符合条件的模组' : 'No matching mods'}</h2>
+            <button type="button" className="xs-btn xs-btn--quiet" onClick={press(() => change(EVERYTHING))}>{zh ? '查看全部模组' : 'See every mod'}</button>
+          </div>
+        ) : (
+          sort !== 'kind' && <h2 className="xs-sr">{zh ? '全部模组' : 'All mods'}</h2>
         )}
-      </div>
+      </PointedList>
     </div>
   );
 });
+
+// 仅首页各段的内容取决于这几项。作者页、账号页另有审核和收藏状态。
+const HomeRows = memo(ModRows);
+
+/** 指向变化只在这里更新，上面的搜索、分类和排序按钮不跟着重画。 */
+function PointedList({ box, back, parts, dated, zh, children }: {
+  box: RefObject<HTMLDivElement | null>;
+  back: string;
+  parts: readonly Part[];
+  dated: boolean;
+  zh: boolean;
+  children: ReactNode;
+}) {
+  const { at, wide, slim, hear, cross } = usePointed(box, back);
+  const calendar = dated ? listCalendar() : null;
+  const { groups, pointed, last } = useMemo(() => listData(parts, calendar !== null, zh), [parts, calendar, zh]);
+  const on = pointed(at);
+  const selected = wide ? on?.id ?? '' : back;
+  return (
+    <div className="xsl-two" onKeyDown={(event) => cross(event, on?.id)}>
+      <div {...hear}>
+        {children}
+        {groups.map(({ part, ids }) => (
+          <section key={part.name}>
+            {part.name && <h2 className="xs-serif xsl-group">{part.name}</h2>}
+            {part.lead && <p className="xsl-lead">{part.lead}</p>}
+            <HomeRows mods={part.mods} on={ids.has(selected) ? selected : ''} slim={slim} look={look} last={last} />
+          </section>
+        ))}
+      </div>
+      {wide && on && (
+        <aside className="xsl-side" aria-label={zh ? '正在看的模组' : 'The mod you are pointing at'}>
+          <Flip id={on.id} to={on.to} type={on.cover ? paintOf(on.kind) : undefined}><ModArt mod={on} /></Flip>
+          <ModTold mod={on} by={on.author} look={look} />
+        </aside>
+      )}
+    </div>
+  );
+}

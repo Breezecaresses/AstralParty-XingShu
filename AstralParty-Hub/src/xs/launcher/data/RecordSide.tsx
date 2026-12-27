@@ -2,14 +2,13 @@ import { useMemo, useState } from 'react';
 import { characterName, gameCatalog, type PlayedMatch } from '../../../shared/gameLibrary';
 import { matchModeName } from '../../../shared/matchRating';
 import { matchResult } from '../../../shared/matchResults';
-import { personalStats, type GroupStats } from '../../../shared/personalStats';
+import type { GroupStats, PersonalStats } from '../../../shared/personalStats';
 import { counted } from '../counted';
 import { resultWords, whenWords } from './matchWords';
 
 /** 少于这么多局分出胜负时，胜率只能当参考。 */
 const SMALL_SAMPLE = 5;
 const HERO_PREVIEW = 5;
-const RECENT = 10;
 
 const percent = (value: number | null) => (value == null ? '—' : `${Math.round(value)}%`);
 
@@ -47,6 +46,7 @@ function Groups({ groups, name, picked, onPick, zh }: { groups: GroupStats[]; na
  */
 export function RecordSide({
   records,
+  stats,
   hero,
   mode,
   onHero,
@@ -55,6 +55,7 @@ export function RecordSide({
   zh,
 }: {
   records: readonly PlayedMatch[];
+  stats: PersonalStats;
   hero: string;
   mode: string;
   onHero: (id: string) => void;
@@ -63,16 +64,16 @@ export function RecordSide({
   zh: boolean;
 }) {
   const [allHeroes, setAllHeroes] = useState(false);
-  const stats = useMemo(() => personalStats(records, gameCatalog.modes, RECENT), [records]);
-  const recent = useMemo(
-    () =>
-      records
-        .map((match) => ({ match, result: matchResult(match.rank, match.mapId, gameCatalog.modes) }))
-        .filter(({ result }) => result.outcome !== 'unknown')
-        .slice(0, RECENT)
-        .reverse(),
-    [records],
-  );
+  // 标题和侧栏共用整份统计。走势需要可点开的原始记录，找够最近几场就停。
+  const recent = useMemo(() => {
+    const picked: { match: PlayedMatch; result: ReturnType<typeof matchResult> }[] = [];
+    for (const match of records) {
+      if (picked.length >= stats.recentForm.length) break;
+      const result = matchResult(match.rank, match.mapId, gameCatalog.modes);
+      if (result.outcome !== 'unknown') picked.push({ match, result });
+    }
+    return picked.reverse();
+  }, [records, stats.recentForm.length]);
 
   const rate = stats.winRate ?? 0;
   const filled = Math.round((rate / 100) * 12);

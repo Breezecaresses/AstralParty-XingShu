@@ -18,38 +18,63 @@ export function useElsewhere(ids: readonly string[]) {
   const { token } = usePlatformAccount();
   const who = platformSessionGeneration();
   const [answers, setAnswers] = useState<ReadonlyMap<string, Answer>>(() => new Map(kept.who === who ? [...kept.answers].filter(([, answer]) => answer !== 'failed') : []));
-  const latest = useRef(answers);
+  const queue = useRef({ latest: answers, active: new Map<string, AbortController>(), waiting: [] as string[] });
   useEffect(() => {
-    latest.current = answers;
     kept = { who, answers };
   }, [answers, who]);
 
-  const list = ids.join('\n');
+  // 换账号时 AccountPage 会重新挂载。离开或更换凭据时，连尚未完成的请求也一并撤回。
   useEffect(() => {
-    let over = false;
-    const line = list.split('\n').filter((id) => id && !latest.current.has(id));
-    const ask = async () => {
-      for (let id = line.shift(); id && !over; id = line.shift()) {
-        const at = id;
-        const { item, problem } = await readDetail(at, token);
-        if (over) return;
-        const answer: Answer = soundItems(item && [item])[0] ?? (problem || 'missing');
-        setAnswers((old) => new Map(old).set(at, answer));
+    const { active } = queue.current;
+    return () => {
+      active.forEach((request) => request.abort());
+      active.clear();
+    };
+  }, [token, who]);
+
+  useEffect(() => {
+    const work = queue.current;
+    const { active } = work;
+    const needed = new Set(ids);
+    for (const [id, request] of active) {
+      if (needed.has(id)) continue;
+      active.delete(id);
+      request.abort();
+    }
+    // 排序变化只影响还没问的部分。所有轮次共用三个位置，先放进去的先问。
+    work.waiting = [...needed].filter((id) => id && !work.latest.has(id) && !active.has(id)).reverse();
+    const fill = () => {
+      while (active.size < AT_ONCE && work.waiting.length) {
+        const id = work.waiting.pop()!;
+        const request = new AbortController();
+        active.set(id, request);
+        // 服务异常返回空正文等情况也要释放位置，避免后面的收藏一直等下去。
+        void readDetail(id, token, undefined, request.signal)
+          .catch(() => ({ item: null, problem: 'failed' as const }))
+          .then(({ item, problem }) => {
+            if (active.get(id) !== request || who !== platformSessionGeneration()) return;
+            active.delete(id);
+            const answer: Answer = soundItems(item && [item])[0] ?? (problem || 'missing');
+            work.latest = new Map(work.latest).set(id, answer);
+            setAnswers(work.latest);
+            fill();
+          });
       }
     };
-    for (let i = 0; i < AT_ONCE; i += 1) void ask();
-    return () => {
-      over = true;
-    };
-  }, [list, token]);
+    fill();
+  }, [ids, token, who]);
 
-  return {
-    /** 问到了是什么的，已经取消收藏的也还在里面。 */
-    items: useMemo(() => [...answers.values()].filter((answer): answer is WorkshopModItem => typeof answer === 'object'), [answers]),
-    /** 已经没有了的，只剩编号。 */
-    gone: ids.filter((id) => answers.get(id) === 'missing'),
-    /** 没有读到的有几个。 */
-    failed: ids.filter((id) => answers.get(id) === 'failed').length,
-    waiting: ids.some((id) => !answers.has(id)),
-  };
+  // 已取消收藏的行可以原地点回来，仍保留已读内容。状态只算当前还在问的编号。
+  const items = useMemo(() => [...answers.values()].filter((answer): answer is WorkshopModItem => typeof answer === 'object'), [answers]);
+  return useMemo(() => {
+    const gone: string[] = [];
+    let failed = 0, waiting = false;
+    for (const id of ids) {
+      const answer = answers.get(id);
+      if (answer === 'missing') gone.push(id);
+      else if (answer === 'failed') failed++;
+      else if (!answer) waiting = true;
+    }
+    return { items, gone, failed, waiting };
+  }, [answers, ids, items]);
 }

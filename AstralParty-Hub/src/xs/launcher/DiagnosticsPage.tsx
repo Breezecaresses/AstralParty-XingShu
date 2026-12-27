@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Link } from 'react-router-dom';
 import { api } from '../../shared/api/tauri';
 import { isTauriRuntime } from '../../shared/runtime';
+import { sameSnapshot, serialRefresh } from '../../shared/serialRefresh';
 import type { ProbeResult, ProviderMetadata } from '../../shared/types';
 import type { Inventory } from '../../pages/extensions/ExtensionWorkspace';
 import { selectedRuntimeSessions } from '../../pages/runtime/selectedRuntimeSessions';
@@ -31,6 +32,13 @@ interface Session {
 interface ProcessState {
   processIds: number[];
   bepInExFilesDetected: boolean;
+}
+
+interface LiveCheck {
+  id: string;
+  process: ProcessState | null;
+  versions: (string | undefined)[];
+  error: string;
 }
 
 type CheckState = 'ok' | 'warn' | 'idle' | 'busy';
@@ -74,10 +82,14 @@ export function DiagnosticsPage() {
   const desktop = isTauriRuntime();
 
   const [inventory, setInventory] = useState<{ id: string; value: Inventory } | null>(null);
-  const [inventoryError, setInventoryError] = useState('');
-  const [live, setLive] = useState<{ id: string; process: ProcessState | null; sessions: Session[]; error: string } | null>(null);
+  const [fileFailure, setFileFailure] = useState<{ id: string; message: string } | null>(null);
+  const inventoryError = fileFailure && fileFailure.id === game?.id ? fileFailure.message : '';
+  const fileRequest = useRef<Promise<Inventory> | null>(null);
+  const [live, setLive] = useState<LiveCheck | null>(null);
+  const refreshLive = useRef<(() => void) | null>(null);
   /** 点了“重新检查”、还没查完。切回窗口时的重读是悄悄做的，按钮不跟着变。 */
-  const [asked, setAsked] = useState(false);
+  const [asked, setAsked] = useState<Promise<void> | null>(null);
+  useEffect(() => setAsked(null), [game?.id]);
   const ticket = useRef(0);
 
   const readFiles = useCallback(async () => {
@@ -85,16 +97,19 @@ export function DiagnosticsPage() {
     const mine = ++ticket.current;
     if (!game) {
       setInventory(null);
-      setInventoryError('');
+      setFileFailure(null);
       return;
     }
     try {
-      const value = await invoke<Inventory>('get_extension_inventory', { installationId: game.id });
+      fileRequest.current ??= invoke<Inventory>('get_extension_inventory', { installationId: game.id });
+      const value = await fileRequest.current;
       if (mine !== ticket.current) return;
       setInventory({ id: game.id, value });
-      setInventoryError('');
+      setFileFailure(null);
     } catch (error) {
-      if (mine === ticket.current) setInventoryError(errorText(error, zh));
+      if (mine === ticket.current) setFileFailure({ id: game.id, message: errorText(error, zh) });
+    } finally {
+      if (mine === ticket.current) fileRequest.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [desktop, game?.id]);
@@ -104,38 +119,54 @@ export function DiagnosticsPage() {
     void readFiles();
     return () => {
       ticket.current++;
+      fileRequest.current = null;
     };
   }, [readFiles, mods.changingFiles]);
 
-  // 游戏开没开、连没连上，每 3 秒看一次；离开这一页就停。
+  // 前台每 3 秒看一次。手动检查和切回窗口时，正在读的这一轮可以共用。
   useEffect(() => {
     if (!desktop || !game) {
       setLive(null);
       return;
     }
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
+    let reading = false;
+    let lastRead = 0;
+    let previous: LiveCheck | null = null;
+    const poll = serialRefresh(async (current) => {
+      reading = true;
       const [sessions, process] = await Promise.allSettled([
         invoke<Session[]>('get_runtime_sessions'),
         invoke<ProcessState>('get_extension_runtime_state', { installationId: game.id }),
       ]);
+      reading = false;
+      const cancelled = !current();
       if (cancelled) return;
-      setLive({
+      lastRead = Date.now();
+      // 只比较这里要展示的版本和进程信息，会话里的心跳和对局数据一直在变。
+      const next: LiveCheck = {
         id: game.id,
-        sessions: sessions.status === 'fulfilled' ? selectedRuntimeSessions(sessions.value, game.platform, game.executable_path) : [],
+        versions: sessions.status === 'fulfilled'
+          ? selectedRuntimeSessions(sessions.value, game.platform, game.executable_path).map(session => session.runtimeVersion)
+          : [],
         process: process.status === 'fulfilled' ? process.value : null,
         error: [sessions, process]
           .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
           .map((result) => errorText(result.reason, zh))
           .join(zh ? '；' : '; '),
-      });
-      timer = setTimeout(poll, 3000);
-    };
-    void poll();
+      };
+      if (sameSnapshot(previous, next)) return;
+      previous = next;
+      setLive(next);
+    }, 3000);
+    const refresh = () => { if (!reading) poll.refresh(); };
+    // 可见性变化已经触发过一次检查。同一轮的焦点事件不必再查。
+    const focus = () => { if (Date.now() - lastRead >= 500) refresh(); };
+    refreshLive.current = refresh;
+    window.addEventListener('focus', focus);
     return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
+      window.removeEventListener('focus', focus);
+      refreshLive.current = null;
+      poll.stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [desktop, game?.id, game?.platform, game?.executable_path]);
@@ -144,13 +175,16 @@ export function DiagnosticsPage() {
   const said = mods.notice?.about?.key === CORE_KEY ? mods.notice : null;
   useNoticeScope();
 
-  const checking = asked || launch.rechecking;
+  const checking = asked !== null || launch.rechecking;
   const recheck = async () => {
     if (checking) return;
     if (said) mods.clearNotice();
-    setAsked(true);
-    await Promise.allSettled([launch.refresh(), readFiles()]);
-    setAsked(false);
+    refreshLive.current?.();
+    const files = readFiles();
+    setAsked(files);
+    await Promise.allSettled([launch.refresh(), files]);
+    // 离开旧目录后，旧文件检查不再控制新目录的按钮。
+    setAsked(current => current === files ? null : current);
   };
   useWindowReturn(() => {
     void launch.recheck();
@@ -160,7 +194,7 @@ export function DiagnosticsPage() {
   const current = live && game && live.id === game.id ? live : null;
   const files = inventory && game && inventory.id === game.id ? inventory.value : null;
   const running = Boolean(current?.process?.processIds.length);
-  const connected = Boolean(current?.sessions.length);
+  const connected = Boolean(current?.versions.length);
 
   const checkWords = zh ? ['重新检查', '正在检查…'] : ['Check again', 'Checking…'];
   const checkAgain = (main: boolean) => (
@@ -331,7 +365,7 @@ export function DiagnosticsPage() {
       });
       // 插件没装上就连不上，这是同一件事，前面已经算过一处，这里只说明原因。
       const blocked = launch.blocker?.title ?? (disk?.state === 'installable' ? notInstalled : '');
-      const versions = current.sessions.map((session) => session.runtimeVersion);
+      const versions = current.versions;
       checks.push(
         connected
           ? {
