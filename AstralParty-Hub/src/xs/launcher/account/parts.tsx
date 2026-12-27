@@ -331,7 +331,7 @@ export function InlineForm({ inset = false, error, onSubmit, onCancel, children 
         onSubmit();
       }}
       onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
         event.stopPropagation();
         onCancel();
       }}

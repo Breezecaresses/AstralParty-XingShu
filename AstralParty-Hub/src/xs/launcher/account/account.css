@@ -618,7 +618,7 @@ section > .xs-acct-found {
 .xs-acct-qqbot {
   --xp-accent: var(--xs-pink-text);
   --xp-accent-soft: var(--xs-tile);
-  --xp-accent-ink: var(--xs-text);
+  --xp-accent-ink: var(--xs-primary-fg);
   --xp-text: var(--xs-text);
   --xp-text-sub: var(--xs-text-3);
   --xp-border: var(--xs-line);
@@ -632,6 +632,87 @@ section > .xs-acct-found {
 
 .xs-acct-qqbot .xq-panel .xq-toggle {
   min-height: 44px;
+}
+
+/* 密码显示/隐藏切换 */
+.xs-acct-password {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.xs-acct-password > .xs-input {
+  width: 100%;
+  padding-right: 58px;
+}
+
+.xs-acct-password-toggle {
+  position: absolute;
+  right: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--xs-text-3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.xs-acct-password-toggle:hover:not(:disabled) {
+  background: var(--xs-hover);
+  color: var(--xs-text);
+}
+
+.xs-acct-password-toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 管理员可编辑模组筛选栏 */
+.xs-acct-managed-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.xs-acct-managed-search {
+  max-width: 340px;
+}
+
+.xs-acct-managed-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.xs-acct-filter-chip {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--xs-line);
+  border-radius: 999px;
+  background: var(--xs-surface);
+  color: var(--xs-text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--xs-fast) ease, background-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xs-acct-filter-chip:hover {
+  border-color: var(--xs-outline-strong);
+  color: var(--xs-text);
+}
+
+.xs-acct-filter-chip[aria-pressed='true'] {
+  border-color: var(--xs-text);
+  background: var(--xs-text);
+  color: var(--xs-surface);
 }
 
 /* -- 对话框 ------------------------------------------------------------------------------ */

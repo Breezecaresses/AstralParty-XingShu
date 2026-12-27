@@ -1,5 +1,7 @@
+import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
 import { extensionChannels } from '../../pages/extensions/ExtensionWorkspace';
+import { isTauriRuntime } from '../../shared/runtime';
 import { Choice, Swap } from './controls';
 import { locationError } from './errorText';
 import { channelLabel, useLaunch } from './launchController';
@@ -21,9 +23,27 @@ export function LocationDialog() {
   const saveWords = zh ? ['使用此位置', '正在确认…'] : ['Use this folder', 'Checking…'];
   // target.busy 分不出是在确认填的位置，还是在检测。点的是哪个，就只有哪个换字。
   const [saving, setSaving] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const desktop = isTauriRuntime();
   const scanning = target.busy && !saving;
-  const cannotSave = target.busy || busy || !target.path.trim();
+  const cannotSave = target.busy || busy || picking || !target.path.trim();
   const close = () => launch.setLocationOpen(false);
+  const pickExe = async () => {
+    if (!desktop || busy || target.busy || picking) return;
+    setPicking(true);
+    try {
+      const picked = await invoke<string[]>('customize_pick_files', {
+        title: zh ? '选择游戏主程序（.exe）' : 'Choose the game executable (.exe)',
+        filter: zh ? '游戏主程序 (*.exe)|*.exe|所有文件 (*.*)|*.*' : 'Game executable (*.exe)|*.exe|All files (*.*)|*.*',
+        multi: false,
+      });
+      if (picked?.[0]) target.setPath(picked[0]);
+    } catch {
+      // 用户取消或原生框暂不可用时保持原路径不变。
+    } finally {
+      setPicking(false);
+    }
+  };
   const save = async () => {
     if (cannotSave) return;
     setSaving(true);
@@ -117,6 +137,17 @@ export function LocationDialog() {
               aria-label={zh ? '游戏文件夹或程序的完整路径' : 'Full path to the game folder or executable'}
               placeholder={zh ? '例如 D:\\Steam\\steamapps\\common\\Astral Party' : 'e.g. D:\\Steam\\steamapps\\common\\Astral Party'}
             />
+            {desktop && (
+              <button
+                type="button"
+                className="xs-btn xs-btn--outline"
+                aria-disabled={busy || target.busy || picking || undefined}
+                aria-busy={picking || undefined}
+                onClick={() => void pickExe()}
+              >
+                {zh ? '浏览…' : 'Browse…'}
+              </button>
+            )}
             <button type="submit" className="xs-btn xs-btn--outline" aria-disabled={cannotSave || undefined} aria-busy={saving || undefined}>
               <Swap words={saveWords} now={saveWords[saving ? 1 : 0]} />
             </button>

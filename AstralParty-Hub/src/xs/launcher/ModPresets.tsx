@@ -204,7 +204,7 @@ function SaveForm({
           setError('');
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') onDone?.();
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) onDone?.();
         }}
         aria-label={zh ? '方案名称' : 'Preset name'}
         placeholder={zh ? '方案名称，例如“日常对局”' : 'Preset name, e.g. “Casual”'}
@@ -526,7 +526,7 @@ export function PresetsView() {
                         setRenameError('');
                       }}
                       onKeyDown={(event) => {
-                        if (event.key === 'Escape') setRenaming(false);
+                        if (event.key === 'Escape' && !event.nativeEvent.isComposing) setRenaming(false);
                       }}
                       aria-label={zh ? '新的方案名称' : 'New preset name'}
                     />

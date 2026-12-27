@@ -77,6 +77,13 @@
   color: var(--xp-text);
 }
 
+.xq-command-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
 .xq-challenge code {
   justify-self: start;
   max-width: 100%;
@@ -84,6 +91,24 @@
   user-select: text;
   direction: ltr;
   unicode-bidi: isolate;
+}
+
+.xq-panel .xq-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--xp-border);
+  border-radius: 8px;
+  background: var(--xp-card);
+  color: var(--xp-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.xq-panel .xq-copy-btn:hover:not(:disabled) {
+  border-color: var(--xp-accent);
 }
 
 .xq-challenge [role=timer] { font-size: 12px; font-variant-numeric: tabular-nums; }

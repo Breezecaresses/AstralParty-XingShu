@@ -51,6 +51,7 @@ const SUB_PAGES: Array<[prefix: string, tab: TabKey, titleZh: string, titleEn: s
   ['/player/accounts', 'tools', '游戏账号', 'Game accounts'],
   ['/account', 'tools', '游戏账号', 'Game accounts'],
   ['/maintenance/transactions', 'tools', '安装记录', 'Install history'],
+  ['/maintenance/backups', 'tools', '备份', 'Backups'],
   ['/diagnostics', 'tools', '检查问题', 'Diagnostics'],
   ['/extensions/android', 'tools', '安卓版', 'Android'],
   ['/tools/plugin-guide', 'tools', '开发插件', 'Write a plugin'],

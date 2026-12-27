@@ -41,8 +41,8 @@ export function accountChoices(state: LibraryState, zh: boolean): AccountChoice[
     add({ key: accountKey(account), name: plainRichGameName(name, zh ? '未命名玩家' : 'Unnamed player'), note: note(account.platform, playerId), syncedAt: account.observedAt });
   }
   if (cloud.identity) {
-    const { uid, nick } = cloud.identity;
-    add({ key: cloudKey, name: plainRichGameName(nick, zh ? '已登录的账号' : 'Signed-in account'), note: note('PHONE_CN', uid), syncedAt: '' });
+    const { uid, nick, platform } = cloud.identity;
+    add({ key: cloudKey, name: plainRichGameName(nick, zh ? '已登录的账号' : 'Signed-in account'), note: note(platform || 'PHONE_CN', uid), syncedAt: '' });
   }
   for (const session of sessions) {
     if (!session.livePlayerId || session.connectionState !== 'CONNECTED') continue;

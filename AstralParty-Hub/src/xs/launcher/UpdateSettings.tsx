@@ -266,7 +266,14 @@ function NewVersion({ state, result, release, zh }: { state: AppUpdateState; res
             <Swap words={[...new Set(Object.values(labels))]} now={labels[phase]} />
           </button>
         ) : (
-          <button type="button" className="xs-btn xs-btn--primary" onClick={() => void openExternalUrl(result.releaseUrl || RELEASES)}>
+          <button
+            type="button"
+            className="xs-btn xs-btn--primary"
+            onClick={() => {
+              const target = result.releaseUrl && /^https:\/\//i.test(result.releaseUrl) ? result.releaseUrl : RELEASES;
+              void openExternalUrl(target);
+            }}
+          >
             {zh ? '前往发布页下载' : 'Get it from the releases page'}
           </button>
         )}

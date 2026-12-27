@@ -1,8 +1,10 @@
+import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RichGameName } from '../../../components/common/RichGameName';
 import { api } from '../../../shared/api/tauri';
+import { isTauriRuntime } from '../../../shared/runtime';
 import type { GameAccountBinding } from '../../../services/gameAccountService';
 import type { GameAccountRole } from '../../../types/gameAccount';
 import { SettingRow, SwitchRow } from '../controls';
@@ -169,7 +171,7 @@ function QqPairing({ cloud, problem, onAsk, zh }: { cloud: CloudLogin; problem: 
             void submit();
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') setOpen(false);
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing) setOpen(false);
           }}
         >
           {channels.length > 1 && (
@@ -639,6 +641,8 @@ function AltGamePath({ binding, zh }: { binding: GameAccountBinding; zh: boolean
   const [path, setPath] = useState(() => readGamePath(binding.platformId));
   const [note, setNote] = useState('');
   const [starting, setStarting] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const desktop = isTauriRuntime();
   useEffect(() => {
     setPath(readGamePath(binding.platformId));
     setNote('');
@@ -648,6 +652,26 @@ function AltGamePath({ binding, zh }: { binding: GameAccountBinding; zh: boolean
   const save = () => {
     saveGamePath(binding.platformId, path);
     setPath(readGamePath(binding.platformId));
+  };
+  const pickExe = async () => {
+    if (!desktop || picking || starting) return;
+    setPicking(true);
+    try {
+      const picked = await invoke<string[]>('customize_pick_files', {
+        title: zh ? `选择小号的游戏主程序（${platform}）` : `Choose the alt game executable (${platform})`,
+        filter: zh ? '游戏主程序 (*.exe)|*.exe|所有文件 (*.*)|*.*' : 'Game executable (*.exe)|*.exe|All files (*.*)|*.*',
+        multi: false,
+      });
+      if (picked?.[0]) {
+        setPath(picked[0]);
+        saveGamePath(binding.platformId, picked[0]);
+        setNote(zh ? '已选择并保存位置。' : 'Selected and saved location.');
+      }
+    } catch {
+      // 用户取消或原生框暂不可用时保持原路径不变。
+    } finally {
+      setPicking(false);
+    }
   };
   const start = async () => {
     save();
@@ -689,6 +713,17 @@ function AltGamePath({ binding, zh }: { binding: GameAccountBinding; zh: boolean
           placeholder={zh ? '游戏程序（.exe）的完整位置' : 'Full path to the game .exe'}
           aria-label={zh ? '小号的游戏程序位置' : 'Path to the alt’s game'}
         />
+        {desktop && (
+          <button
+            type="button"
+            className="xs-btn xs-btn--outline"
+            aria-disabled={picking || starting || undefined}
+            aria-busy={picking || undefined}
+            onClick={() => void pickExe()}
+          >
+            {zh ? '浏览…' : 'Browse…'}
+          </button>
+        )}
         <button type="submit" className="xs-btn xs-btn--outline">
           {zh ? '保存位置' : 'Save location'}
         </button>
@@ -775,6 +810,16 @@ function RoleRow({
 function Roles({ zh }: { zh: boolean }) {
   const roles = useLocalRoles();
   const needsPlugin = useNeedsPlugin();
+  const [bindError, setBindError] = useState('');
+
+  const quickBind = (role: GameAccountRole, playerId: number, platformId: string) => {
+    setBindError('');
+    try {
+      roles.bind(role, playerId, platformId, null);
+    } catch (reason) {
+      setBindError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
 
   const row = (role: GameAccountRole, binding: GameAccountBinding | null) => (
     <RoleRow
@@ -816,13 +861,19 @@ function Roles({ zh }: { zh: boolean }) {
               : `The running game is signed in as UID ${game.playerId} (${platformText(game.platformId, false)}), and XingShu does not know which of your accounts it is.`}
           </p>
           <div className="xs-acct-pairs">
-            <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={() => roles.bind('MAIN', game.playerId, game.platformId, null)}>
+            <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={() => quickBind('MAIN', game.playerId, game.platformId)}>
               {zh ? '这是我的主账号' : 'This is my main account'}
             </button>
-            <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={() => roles.bind('USER_SPECTATOR', game.playerId, game.platformId, null)}>
+            <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={() => quickBind('USER_SPECTATOR', game.playerId, game.platformId)}>
               {zh ? '这是我的小号' : 'This is my alt'}
             </button>
           </div>
+          {bindError && (
+            <p className="xs-acct-problem" role="alert">
+              <span className="xs-preset-mark" aria-hidden="true" />
+              {bindError}
+            </p>
+          )}
         </div>
       ))}
 

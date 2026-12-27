@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { characterName, gameCatalog } from '../../../shared/gameLibrary';
+import { characterName, gameCatalog, isPreviewCharacter } from '../../../shared/gameLibrary';
 import { matchModeName } from '../../../shared/matchRating';
 import { matchResult, replayLookupId } from '../../../shared/matchResults';
 import { careerTotals } from '../../../shared/personalStats';
@@ -230,8 +230,9 @@ export function ProfilePage() {
   const account = library.account ?? null;
   const data = account?.snapshot;
 
-  const total = gameCatalog.characters.length;
-  const heroes = data ? data.heroes.filter((hero) => gameCatalog.characters.some((entry) => entry.id === hero.id)).length : 0;
+  const playableCharacters = gameCatalog.characters.filter((entry) => !isPreviewCharacter(entry));
+  const total = playableCharacters.length;
+  const heroes = data ? data.heroes.filter((hero) => playableCharacters.some((entry) => entry.id === hero.id)).length : 0;
   const bonded = data?.heroes.filter((hero) => hero.level >= 6).length ?? 0;
   const { career, battlePass, inventory = [] } = account?.official ?? {};
   const role = account?.role === 'MAIN' ? (zh ? '主账号' : 'Main account') : account?.role === 'USER_SPECTATOR' ? (zh ? '小号' : 'Alt') : '';

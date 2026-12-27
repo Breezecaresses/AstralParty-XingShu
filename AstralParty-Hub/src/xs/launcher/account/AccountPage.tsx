@@ -37,6 +37,7 @@ import {
   type PlatformSavedAccount,
 } from '../../../shared/platformAccountClient';
 import { profileRequests } from '../../../shared/profileRequests';
+import { qqBotAccess } from '../../../shared/qqBotAccess';
 import { eligibleForQq } from '../../../shared/qqBotProtocol';
 import { isTauriRuntime, openExternalUrl } from '../../../shared/runtime';
 import { fetchWorkshopMods, formatModBytes, readCachedWorkshopMods, type WorkshopModItem } from '../../../shared/workshopClient';
@@ -372,7 +373,20 @@ function Games({ platform, zh }: { platform: Platform; zh: boolean }) {
             )}
           </Field>
           <Field label={zh ? '游戏内 UID' : 'In-game UID'} error={failure} zh={zh}>
-            {(control) => <input {...control} className="xs-input" required inputMode="numeric" autoFocus value={uid} onChange={(event) => setUid(event.target.value)} placeholder={zh ? '例如 10086421' : 'e.g. 10086421'} />}
+            {(control) => (
+              <input
+                {...control}
+                className="xs-input"
+                required
+                inputMode="numeric"
+                pattern="[0-9]{1,20}"
+                title={zh ? '请输入纯数字游戏内 UID。' : 'Enter a numeric in-game UID.'}
+                autoFocus
+                value={uid}
+                onChange={(event) => setUid(event.target.value)}
+                placeholder={zh ? '例如 10086421' : 'e.g. 10086421'}
+              />
+            )}
           </Field>
           <Field label={zh ? '昵称（留空则自动查询）' : 'Nickname (optional)'} zh={zh}>
             {(control) => <input {...control} className="xs-input" value={nick} onChange={(event) => setNick(event.target.value)} placeholder={zh ? undefined : 'Looked up if empty'} />}
@@ -406,51 +420,57 @@ function Games({ platform, zh }: { platform: Platform; zh: boolean }) {
               <TaskButton words={zh ? ['绑定此账号', '正在绑定…'] : ['Link it', 'Linking…']} off={task.busy || !channel} working={task.doing === 'link'} onClick={bindSignedIn} />
             </ItemRow>
           )}
-          {gameBindings.map((binding) => (
-            <div key={binding.id}>
-              <ItemRow
-                art={initialOf(binding.gameNick || channelName(binding.platform, binding.platformLabel))}
-                name={<RichGameName text={binding.gameNick} fallback={`UID ${binding.gameUid}`} />}
-                marks={binding.isPrimary && <span className="xs-tag xs-tag--plain">{zh ? '主账号' : 'Primary'}</span>}
-                line={[channelName(binding.platform, binding.platformLabel), binding.gameNick ? `UID ${binding.gameUid}` : '', binding.verified ? (zh ? '已核验' : 'verified') : zh ? '未核验' : 'unverified'].filter(Boolean).join(zh ? '，' : ', ')}
-              >
-                {!binding.verified && signedInGame?.uid === binding.gameUid && (
-                  <TaskButton words={zh ? ['核验为本人', '正在核验…'] : ['Verify it is mine', 'Verifying…']} off={task.busy} working={task.doing === `verify ${binding.id}`} onClick={() => verify(binding)} />
-                )}
-                {!binding.isPrimary && (
-                  <TaskButton
-                    words={zh ? ['设为主账号', '正在设置…'] : ['Make primary', 'Saving…']}
-                    off={task.busy}
-                    working={task.doing === `primary ${binding.id}`}
-                    onClick={() => void task.run(() => setPrimaryPlatformGameBinding(binding.id), zh ? '已设为主账号。' : 'Primary account changed.', `primary ${binding.id}`)}
+          {gameBindings.map((binding) => {
+            const botAccount =
+              signedInGame?.uid === binding.gameUid &&
+              (detectedChannel ? detectedChannel.id === bindingChannel(binding.platform)?.id : !signedInGame.platform || signedInGame.platform === 'PHONE_CN')
+                ? signedInGame
+                : null;
+            const showQqPanel =
+              eligibleForQq(binding) &&
+              Boolean(qqBotAccess(binding) || binding.qqUnlinkPending || typeof botAccount?.qqAuthorized === 'boolean');
+            return (
+              <div key={binding.id}>
+                <ItemRow
+                  art={initialOf(binding.gameNick || channelName(binding.platform, binding.platformLabel))}
+                  name={<RichGameName text={binding.gameNick} fallback={`UID ${binding.gameUid}`} />}
+                  marks={binding.isPrimary && <span className="xs-tag xs-tag--plain">{zh ? '主账号' : 'Primary'}</span>}
+                  line={[channelName(binding.platform, binding.platformLabel), binding.gameNick ? `UID ${binding.gameUid}` : '', binding.verified ? (zh ? '已核验' : 'verified') : zh ? '未核验' : 'unverified'].filter(Boolean).join(zh ? '，' : ', ')}
+                >
+                  {!binding.verified && signedInGame?.uid === binding.gameUid && (
+                    <TaskButton words={zh ? ['核验为本人', '正在核验…'] : ['Verify it is mine', 'Verifying…']} off={task.busy} working={task.doing === `verify ${binding.id}`} onClick={() => verify(binding)} />
+                  )}
+                  {!binding.isPrimary && (
+                    <TaskButton
+                      words={zh ? ['设为主账号', '正在设置…'] : ['Make primary', 'Saving…']}
+                      off={task.busy}
+                      working={task.doing === `primary ${binding.id}`}
+                      onClick={() => void task.run(() => setPrimaryPlatformGameBinding(binding.id), zh ? '已设为主账号。' : 'Primary account changed.', `primary ${binding.id}`)}
+                    />
+                  )}
+                  <ConfirmButton
+                    className="xs-btn xs-btn--quiet xs-btn--sm"
+                    label={task.doing === `unlink ${binding.id}` ? (zh ? '正在解绑…' : 'Unlinking…') : zh ? '解绑' : 'Unlink'}
+                    confirmLabel={zh ? '再次点击，解绑此账号' : 'Click again to unlink'}
+                    disabled={task.busy}
+                    busy={task.doing === `unlink ${binding.id}`}
+                    onConfirm={() => void task.run(() => unbindPlatformGameAccount(binding.id), zh ? '已解绑。' : 'Unlinked.', `unlink ${binding.id}`)}
                   />
+                </ItemRow>
+                {showQqPanel && (
+                  <div className="xs-acct-qqbot">
+                    <QqBotAccessPanel
+                      binding={binding}
+                      isZh={zh}
+                      compact
+                      key={JSON.stringify([binding.id, binding.gameUid, binding.platform])}
+                      botAccount={botAccount}
+                    />
+                  </div>
                 )}
-                <ConfirmButton
-                  className="xs-btn xs-btn--quiet xs-btn--sm"
-                  label={task.doing === `unlink ${binding.id}` ? (zh ? '正在解绑…' : 'Unlinking…') : zh ? '解绑' : 'Unlink'}
-                  confirmLabel={zh ? '再次点击，解绑此账号' : 'Click again to unlink'}
-                  disabled={task.busy}
-                  busy={task.doing === `unlink ${binding.id}`}
-                  onConfirm={() => void task.run(() => unbindPlatformGameAccount(binding.id), zh ? '已解绑。' : 'Unlinked.', `unlink ${binding.id}`)}
-                />
-              </ItemRow>
-              {eligibleForQq(binding) && (
-                <div className="xs-acct-qqbot">
-                  <QqBotAccessPanel
-                    binding={binding}
-                    isZh={zh}
-                    key={JSON.stringify([binding.id, binding.gameUid, binding.platform])}
-                    botAccount={
-                      signedInGame?.uid === binding.gameUid &&
-                      (detectedChannel ? detectedChannel.id === bindingChannel(binding.platform)?.id : !signedInGame.platform || signedInGame.platform === 'PHONE_CN')
-                        ? signedInGame
-                        : null
-                    }
-                  />
-                </div>
-              )}
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       )}
       {gameBindings.length === 0 && !adding && (
@@ -498,7 +518,10 @@ function Mods({ user, calm, zh }: { user: User; calm: boolean; zh: boolean }) {
   // undefined 正在读，null 读失败
   const [mods, setMods] = useState<WorkshopModItem[] | null>();
   const [allMine, setAllMine] = useState(false);
+  const [managedOpen, setManagedOpen] = useState(false);
   const [allManaged, setAllManaged] = useState(false);
+  const [managedFilter, setManagedFilter] = useState<'all' | 'official' | 'community' | 'attention'>('all');
+  const [managedQuery, setManagedQuery] = useState('');
   const loading = useRef(false);
   const load = useCallback(async () => {
     if (loading.current) return;
@@ -526,6 +549,19 @@ function Mods({ user, calm, zh }: { user: User; calm: boolean; zh: boolean }) {
   // 没通过审核的要作者去改，排在最前，免得被收在“查看全部”里。
   const mine = (mods ?? []).filter(isMine).sort((a, b) => Number(b.status === 'rejected') - Number(a.status === 'rejected'));
   const managed = (mods ?? []).filter((mod) => !isMine(mod));
+  const managedOfficialCount = managed.filter((mod) => mod.isOfficialSeed || mod.isSeed).length;
+  const managedCommunityCount = managed.length - managedOfficialCount;
+  const managedAttentionCount = managed.filter((mod) => mod.status === 'pending' || mod.status === 'rejected' || (mod.pendingVersionCount ?? 0) > 0).length;
+  const managedQueryNorm = managedQuery.trim().toLowerCase();
+  const filteredManaged = managed.filter((mod) => {
+    const official = Boolean(mod.isOfficialSeed || mod.isSeed);
+    if (managedFilter === 'official' && !official) return false;
+    if (managedFilter === 'community' && official) return false;
+    if (managedFilter === 'attention' && mod.status !== 'pending' && mod.status !== 'rejected' && !(mod.pendingVersionCount && mod.pendingVersionCount > 0)) return false;
+    if (!managedQueryNorm) return true;
+    const hay = `${mod.name} ${mod.author || ''} ${mod.slug || ''} ${mod.id}`.toLowerCase();
+    return hay.includes(managedQueryNorm);
+  });
 
   const row = (mod: WorkshopModItem, own: boolean) => {
     const to = `/mod/${encodeURIComponent(mod.slug || mod.id)}`;
@@ -565,7 +601,7 @@ function Mods({ user, calm, zh }: { user: User; calm: boolean; zh: boolean }) {
         <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={() => void openExternalUrl(`${WEB_BASE_URL}${to}?tab=settings`)}>
           {zh ? '在网页上编辑' : 'Edit on the web'}
         </button>
-        {!mod.isSeed && (
+        {own && !mod.isSeed && !mod.isOfficialSeed && (
           <ConfirmButton
             className="xs-btn xs-btn--quiet xs-btn--sm"
             label={task.doing === mod.id ? (zh ? '正在删除…' : 'Deleting…') : zh ? '删除' : 'Delete'}
@@ -628,14 +664,73 @@ function Mods({ user, calm, zh }: { user: User; calm: boolean; zh: boolean }) {
       </Section>
 
       {managed.length > 0 && (
-        <Section id="xs-acct-managed" title={zh ? `非你发布但可编辑的模组（${managed.length} 个）` : `Not yours, but you can edit them (${managed.length})`}>
+        <Section
+          id="xs-acct-managed"
+          title={zh ? `管理员可编辑模组（${managed.length} 个）` : `Admin-editable mods (${managed.length})`}
+          action={
+            <div className="xs-acct-pairs">
+              <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={() => void openExternalUrl(`${WEB_BASE_URL}/admin`)}>
+                {zh ? '网页管理后台' : 'Web admin'}
+              </button>
+              <button type="button" className="xs-btn xs-btn--quiet xs-btn--sm" aria-expanded={managedOpen} onClick={() => setManagedOpen((value) => !value)}>
+                {managedOpen ? (zh ? '收起列表' : 'Hide list') : zh ? '展开列表' : 'Show list'}
+              </button>
+            </div>
+          }
+        >
           <p className="xs-row-note xs-acct-lead">
             {zh
-              ? '你登录的是管理员账号，因此也可以编辑和下架星枢官方内置的模组及他人发布的模组。这些模组不计入你的名下。'
-              : 'This is an administrator account, so you can also edit or take down built-in mods and mods published by others. They are not listed under your name.'}
+              ? `官方内置 ${managedOfficialCount} 个 · 社区投稿 ${managedCommunityCount} 个${managedAttentionCount > 0 ? ` · ${managedAttentionCount} 个待审或退回` : ''}。这些模组不计入你的名下，删除与审核请在网页管理后台操作。`
+              : `${managedOfficialCount} built-in · ${managedCommunityCount} community${managedAttentionCount > 0 ? ` · ${managedAttentionCount} need review` : ''}. Not listed under your name; use the web admin panel for review or removal.`}
           </p>
-          <div className="xs-rows">{(allManaged ? managed : managed.slice(0, MANAGED_PREVIEW)).map((mod) => row(mod, false))}</div>
-          <MoreRows total={managed.length} shown={MANAGED_PREVIEW} all={allManaged} onToggle={() => setAllManaged((value) => !value)} zh={zh} />
+          {managedOpen && (
+            <>
+              <div className="xs-acct-managed-tools">
+                <input
+                  className="xs-input xs-acct-managed-search"
+                  type="search"
+                  value={managedQuery}
+                  onChange={(event) => {
+                    setManagedQuery(event.target.value);
+                    setAllManaged(false);
+                  }}
+                  aria-label={zh ? '筛选可编辑模组' : 'Filter admin-editable mods'}
+                  placeholder={zh ? '按名称、作者或 ID 筛选…' : 'Filter by name, author or ID…'}
+                />
+                <div className="xs-acct-managed-filters" role="group" aria-label={zh ? '模组来源筛选' : 'Filter by source'}>
+                  {([
+                    ['all', zh ? `全部 (${managed.length})` : `All (${managed.length})`],
+                    ['official', zh ? `官方内置 (${managedOfficialCount})` : `Built-in (${managedOfficialCount})`],
+                    ['community', zh ? `社区投稿 (${managedCommunityCount})` : `Community (${managedCommunityCount})`],
+                    ...(managedAttentionCount > 0
+                      ? ([['attention', zh ? `待处理 (${managedAttentionCount})` : `Needs review (${managedAttentionCount})`]] as const)
+                      : []),
+                  ] as ReadonlyArray<readonly ['all' | 'official' | 'community' | 'attention', string]>).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="xs-acct-filter-chip"
+                      aria-pressed={managedFilter === id}
+                      onClick={() => {
+                        setManagedFilter(id);
+                        setAllManaged(false);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {filteredManaged.length === 0 ? (
+                <p className="xs-look-empty">{zh ? '没有符合条件的模组。' : 'No mods match this filter.'}</p>
+              ) : (
+                <>
+                  <div className="xs-rows">{(allManaged ? filteredManaged : filteredManaged.slice(0, MANAGED_PREVIEW)).map((mod) => row(mod, false))}</div>
+                  <MoreRows total={filteredManaged.length} shown={MANAGED_PREVIEW} all={allManaged} onToggle={() => setAllManaged((value) => !value)} zh={zh} />
+                </>
+              )}
+            </>
+          )}
           <NoteLine note={task.note} />
         </Section>
       )}
@@ -657,7 +752,7 @@ function Saved({ platform, zh }: { platform: Platform; zh: boolean }) {
   const [openId, setOpenId] = useState('');
   const opener = useReturnFocus(creating);
   const ids = Array.from(new Set([...follows, ...bookmarks]));
-  const wanted = ids.length + collections.reduce((sum, collection) => sum + collection.modIds.length, 0);
+  const wantedSignature = Array.from(new Set([...ids, ...collections.flatMap((collection) => collection.modIds)])).sort().join('\u001f');
 
   const load = useCallback(async () => {
     const turn = ++latest.current;
@@ -673,10 +768,10 @@ function Saved({ platform, zh }: { platform: Platform; zh: boolean }) {
     }
   }, []);
 
-  // 只在数量变化时重读目录
+  // 关注、收藏或收藏夹里的模组集合变化时重读目录
   useEffect(() => {
-    if (wanted) void load();
-  }, [load, wanted]);
+    if (wantedSignature) void load();
+  }, [load, wantedSignature]);
 
   const byId = new Map(catalog.map((mod) => [mod.id, mod]));
   const nameless = [...ids, ...collections.flatMap((collection) => collection.modIds)].some((id) => !byId.has(id));
@@ -685,7 +780,9 @@ function Saved({ platform, zh }: { platform: Platform; zh: boolean }) {
     reading === 'busy' ? (zh ? '正在读取…' : 'Loading…') : reading === 'done' ? (zh ? '工坊列表中没有这个模组，可能已下架。' : 'Not in the workshop list; it may have been taken down.') : undefined;
 
   const create = async () => {
-    const done = await task.run(() => createPlatformCollection({ name: name.trim(), description: description.trim() }), zh ? '收藏夹已创建。' : 'Collection created.', 'create');
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const done = await task.run(() => createPlatformCollection({ name: trimmed, description: description.trim() }), zh ? '收藏夹已创建。' : 'Collection created.', 'create');
     if (done) {
       setName('');
       setDescription('');
@@ -720,7 +817,20 @@ function Saved({ platform, zh }: { platform: Platform; zh: boolean }) {
         {creating && (
           <InlineForm error={failure} onSubmit={() => void create()} onCancel={() => setCreating(false)}>
             <Field label={zh ? '收藏夹名称' : 'Collection name'} error={failure} zh={zh}>
-              {(control) => <input {...control} className="xs-input" required autoFocus maxLength={40} value={name} onChange={(event) => setName(event.target.value)} placeholder={zh ? '例如：开黑必备' : 'e.g. Party essentials'} />}
+              {(control) => (
+                <input
+                  {...control}
+                  className="xs-input"
+                  required
+                  pattern=".*\S.*"
+                  title={zh ? '请填写收藏夹名称，不能全是空格。' : 'Enter a collection name.'}
+                  autoFocus
+                  maxLength={40}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder={zh ? '例如：开黑必备' : 'e.g. Party essentials'}
+                />
+              )}
             </Field>
             <Field label={zh ? '一句话说明（选填）' : 'One-line description (optional)'} zh={zh}>
               {(control) => <input {...control} className="xs-input" maxLength={120} value={description} onChange={(event) => setDescription(event.target.value)} />}
@@ -748,80 +858,90 @@ function Saved({ platform, zh }: { platform: Platform; zh: boolean }) {
             </p>
           )
         ) : (
-          <div className="xs-rows">
-            {(all ? ids : ids.slice(0, PREVIEW)).map((id) => {
-              const mod = byId.get(id);
-              return (
-                <ItemRow
-                  key={id}
-                  small
-                  to={`/mod/${encodeURIComponent(mod?.slug || id)}`}
-                  art={<ModGlyph id={id} name={mod?.name || id} />}
-                  name={mod?.name || id}
-                  line={mod ? mod.description : missing}
-                >
-                  <span className="xs-acct-facts">
-                    <span>{[follows.includes(id) && (zh ? '已关注' : 'Following'), bookmarks.includes(id) && (zh ? '已收藏' : 'Bookmarked')].filter(Boolean).join(zh ? '，' : ', ')}</span>
-                  </span>
-                </ItemRow>
-              );
-            })}
-            {collections.map((collection) => (
-              <div key={collection.id}>
-                <ItemRow
-                  small
-                  art={initialOf(collection.name)}
-                  name={collection.name}
-                  marks={<span className="xs-tag xs-tag--plain">{zh ? '收藏夹' : 'Collection'}</span>}
-                  line={[zh ? `${collection.modIds.length} 个模组` : counted(collection.modIds.length, 'mod'), collection.description].filter(Boolean).join(zh ? '，' : ', ')}
-                  open={openId === collection.id}
-                  onToggle={() => setOpenId((held) => (held === collection.id ? '' : collection.id))}
-                >
-                  <ConfirmButton
-                    className="xs-btn xs-btn--quiet xs-btn--sm"
-                    label={task.doing === collection.id ? (zh ? '正在删除…' : 'Deleting…') : zh ? '删除' : 'Delete'}
-                    confirmLabel={zh ? '再次点击，删除此收藏夹' : 'Click again to delete'}
-                    disabled={task.busy}
-                    busy={task.doing === collection.id}
-                    onConfirm={() => void task.run(() => deletePlatformCollection(collection.id), zh ? '收藏夹已删除。' : 'Collection deleted.', collection.id)}
-                  />
-                </ItemRow>
-                {openId === collection.id && (
-                  <div className="xs-acct-inside">
-                    {collection.modIds.length === 0
-                      ? zh
-                        ? '里面还没有模组。在网页上打开模组，点击收藏按钮，可以将它加入这个收藏夹。'
-                        : 'Nothing in it yet. Open a mod on the web and use its bookmark button to add it here.'
-                      : collection.modIds.map((id) => (
-                          <span key={id} className="xs-chip-row">
-                            <Link className="xs-btn xs-btn--outline xs-btn--sm" to={`/mod/${encodeURIComponent(byId.get(id)?.slug || id)}`}>
-                              {byId.get(id)?.name || id}
-                            </Link>
-                            <button
-                              type="button"
-                              className="xs-btn xs-btn--quiet xs-btn--sm"
-                              aria-disabled={task.busy || undefined}
-                              aria-label={zh ? `从收藏夹移出 ${byId.get(id)?.name || id}` : `Remove ${byId.get(id)?.name || id} from collection`}
-                              onClick={() =>
-                                !task.busy &&
-                                void task.run(
-                                  () => updatePlatformCollectionMod(collection.id, id, 'remove'),
-                                  zh ? '已从收藏夹移出。' : 'Removed from collection.',
-                                  `${collection.id}:${id}`,
-                                )
-                              }
-                            >
-                              {zh ? '移出' : 'Remove'}
-                            </button>
-                          </span>
-                        ))}
+          <>
+            {ids.length > 0 && (
+              <>
+                <div className="xs-rows">
+                  {(all ? ids : ids.slice(0, PREVIEW)).map((id) => {
+                    const mod = byId.get(id);
+                    return (
+                      <ItemRow
+                        key={id}
+                        small
+                        to={`/mod/${encodeURIComponent(mod?.slug || id)}`}
+                        art={<ModGlyph id={id} name={mod?.name || id} />}
+                        name={mod?.name || id}
+                        line={mod ? mod.description : missing}
+                      >
+                        <span className="xs-acct-facts">
+                          <span>{[follows.includes(id) && (zh ? '已关注' : 'Following'), bookmarks.includes(id) && (zh ? '已收藏' : 'Bookmarked')].filter(Boolean).join(zh ? '，' : ', ')}</span>
+                        </span>
+                      </ItemRow>
+                    );
+                  })}
+                </div>
+                <MoreRows total={ids.length} shown={PREVIEW} all={all} onToggle={() => setAll((value) => !value)} zh={zh} />
+              </>
+            )}
+            {collections.length > 0 && (
+              <div className="xs-rows">
+                {collections.map((collection) => (
+                  <div key={collection.id}>
+                    <ItemRow
+                      small
+                      art={initialOf(collection.name)}
+                      name={collection.name}
+                      marks={<span className="xs-tag xs-tag--plain">{zh ? '收藏夹' : 'Collection'}</span>}
+                      line={[zh ? `${collection.modIds.length} 个模组` : counted(collection.modIds.length, 'mod'), collection.description].filter(Boolean).join(zh ? '，' : ', ')}
+                      open={openId === collection.id}
+                      onToggle={() => setOpenId((held) => (held === collection.id ? '' : collection.id))}
+                    >
+                      <ConfirmButton
+                        className="xs-btn xs-btn--quiet xs-btn--sm"
+                        label={task.doing === collection.id ? (zh ? '正在删除…' : 'Deleting…') : zh ? '删除' : 'Delete'}
+                        confirmLabel={zh ? '再次点击，删除此收藏夹' : 'Click again to delete'}
+                        disabled={task.busy}
+                        busy={task.doing === collection.id}
+                        onConfirm={() => void task.run(() => deletePlatformCollection(collection.id), zh ? '收藏夹已删除。' : 'Collection deleted.', collection.id)}
+                      />
+                    </ItemRow>
+                    {openId === collection.id && (
+                      <div className="xs-acct-inside">
+                        {collection.modIds.length === 0
+                          ? zh
+                            ? '里面还没有模组。在网页上打开模组，点击收藏按钮，可以将它加入这个收藏夹。'
+                            : 'Nothing in it yet. Open a mod on the web and use its bookmark button to add it here.'
+                          : collection.modIds.map((id) => (
+                              <span key={id} className="xs-chip-row">
+                                <Link className="xs-btn xs-btn--outline xs-btn--sm" to={`/mod/${encodeURIComponent(byId.get(id)?.slug || id)}`}>
+                                  {byId.get(id)?.name || id}
+                                </Link>
+                                <button
+                                  type="button"
+                                  className="xs-btn xs-btn--quiet xs-btn--sm"
+                                  aria-disabled={task.busy || undefined}
+                                  aria-label={zh ? `从收藏夹移出 ${byId.get(id)?.name || id}` : `Remove ${byId.get(id)?.name || id} from collection`}
+                                  onClick={() =>
+                                    !task.busy &&
+                                    void task.run(
+                                      () => updatePlatformCollectionMod(collection.id, id, 'remove'),
+                                      zh ? '已从收藏夹移出。' : 'Removed from collection.',
+                                      `${collection.id}:${id}`,
+                                    )
+                                  }
+                                >
+                                  {zh ? '移出' : 'Remove'}
+                                </button>
+                              </span>
+                            ))}
+                      </div>
+                    )}
                   </div>
-                )}
+                ))}
               </div>
-            ))}
-          </div>
+            )}
+          </>
         )}
-        <MoreRows total={ids.length} shown={PREVIEW} all={all} onToggle={() => setAll((value) => !value)} zh={zh} />
         {reading === 'failed' && nameless && (
           <p className="xs-row-note xs-acct-tip">
             {zh ? '未能读取这些模组的名称。请检查网络，然后' : 'The names of these mods could not be loaded. Check the network, then '}
@@ -860,7 +980,7 @@ function ProfileForm({ user, color, onColor, onDone, onCancel, zh }: { user: Use
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (task.busy) return;
+    if (task.busy || !displayName.trim()) return;
     const done = zh ? '资料已保存。' : 'Profile saved.';
     if (await task.run(() => updatePlatformProfile({ displayName: displayName.trim(), email: email.trim(), bio: bio.trim(), avatarColor: color }), done)) onDone(done);
   };
@@ -870,7 +990,19 @@ function ProfileForm({ user, color, onColor, onDone, onCancel, zh }: { user: Use
   const form = useProblemFocus(failure);
 
   return (
-    <form ref={form} className="xs-card xs-acct-edit" data-update-form aria-label={zh ? '编辑资料' : 'Edit profile'} onSubmit={(event) => void save(event)}>
+    <form
+      ref={form}
+      className="xs-card xs-acct-edit"
+      data-update-form
+      aria-label={zh ? '编辑资料' : 'Edit profile'}
+      onSubmit={(event) => void save(event)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing && !task.busy) {
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
       <div className="xs-acct-edit-face">
         <span className="xs-acct-label">{zh ? '头像' : 'Avatar'}</span>
         <input
@@ -916,7 +1048,19 @@ function ProfileForm({ user, color, onColor, onDone, onCancel, zh }: { user: Use
       </div>
       <div className="xs-acct-edit-fields">
         <Field label={zh ? '显示名称' : 'Display name'} zh={zh}>
-          {(control) => <input {...control} className="xs-input" required autoFocus maxLength={32} value={displayName} onChange={(event) => setDisplayName(event.target.value)} />}
+          {(control) => (
+            <input
+              {...control}
+              className="xs-input"
+              required
+              pattern=".*\S.*"
+              title={zh ? '请填写显示名称，不能全是空格。' : 'Enter a display name.'}
+              autoFocus
+              maxLength={32}
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+            />
+          )}
         </Field>
         <Field label={zh ? '邮箱' : 'Email'} error={aboutEmail ? failure : ''} zh={zh}>
           {(control) => <input {...control} className="xs-input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />}
@@ -940,6 +1084,8 @@ function SignInAndPassword({ platform, switching, zh }: { platform: Platform; sw
   const task = useTask();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNext, setShowNext] = useState(false);
   const [changing, setChanging] = useState(false);
   const opener = useReturnFocus(changing);
   const others = platform.savedAccounts.some((saved) => saved.user.id !== platform.user?.id);
@@ -1000,10 +1146,53 @@ function SignInAndPassword({ platform, switching, zh }: { platform: Platform; sw
       {changing && (
         <InlineForm error={failure} onSubmit={() => void changePassword()} onCancel={() => setChanging(false)}>
           <Field label={zh ? '当前密码' : 'Current password'} error={aboutNew ? '' : failure} zh={zh}>
-            {(control) => <input {...control} className="xs-input" type="password" required autoFocus autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} />}
+            {(control) => (
+              <span className="xs-acct-password">
+                <input
+                  {...control}
+                  className="xs-input"
+                  type={showCurrent ? 'text' : 'password'}
+                  required
+                  autoFocus
+                  autoComplete="current-password"
+                  value={current}
+                  onChange={(event) => setCurrent(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="xs-acct-password-toggle"
+                  aria-label={showCurrent ? (zh ? '隐藏当前密码' : 'Hide current password') : zh ? '显示当前密码' : 'Show current password'}
+                  onClick={() => setShowCurrent((value) => !value)}
+                >
+                  {showCurrent ? (zh ? '隐藏' : 'Hide') : zh ? '显示' : 'Show'}
+                </button>
+              </span>
+            )}
           </Field>
           <Field label={zh ? '新密码' : 'New password'} hint={zh ? '至少 8 位。' : 'At least 8 characters.'} error={aboutNew ? failure : ''} zh={zh}>
-            {(control) => <input {...control} className="xs-input" type="password" required minLength={8} maxLength={128} autoComplete="new-password" value={next} onChange={(event) => setNext(event.target.value)} />}
+            {(control) => (
+              <span className="xs-acct-password">
+                <input
+                  {...control}
+                  className="xs-input"
+                  type={showNext ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={next}
+                  onChange={(event) => setNext(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="xs-acct-password-toggle"
+                  aria-label={showNext ? (zh ? '隐藏新密码' : 'Hide new password') : zh ? '显示新密码' : 'Show new password'}
+                  onClick={() => setShowNext((value) => !value)}
+                >
+                  {showNext ? (zh ? '隐藏' : 'Hide') : zh ? '显示' : 'Show'}
+                </button>
+              </span>
+            )}
           </Field>
           <div className="xs-acct-form-actions">
             <TaskButton submit look="xs-btn--primary xs-btn--sm" words={zh ? ['保存新密码', '正在保存…'] : ['Set the new password', 'Saving…']} off={task.busy} working={task.doing === 'password'} />
@@ -1028,11 +1217,17 @@ function SignedIn({ platform, user, switching, zh }: { platform: Platform; user:
   const color = picked ?? (user.avatarColor || PLATFORM_AVATAR_SWATCHES[0]);
   const opener = useReturnFocus(editing);
 
-  // 从右上角的菜单反复点同一项，也要每次都到那一节。
+  // 从右上角的菜单反复点同一项，也要每次都到那一节；点“我的星枢账号”时滚回页顶。
   useEffect(() => {
     if (tab === 'edit-profile') setEditing(true);
     const id = TAB_SECTION[tab];
-    if (id) document.getElementById(id)?.scrollIntoView({ block: 'start' });
+    if (id) {
+      document.getElementById(id)?.scrollIntoView({ block: 'start' });
+    } else if (tab === 'profile') {
+      const scroller = document.querySelector<HTMLElement>('.xs-shell-content');
+      if (scroller) scroller.scrollTo({ top: 0 });
+      else window.scrollTo({ top: 0 });
+    }
   }, [tab, key]);
 
   const authorKey = String(user.uid > 0 ? user.uid : user.username);

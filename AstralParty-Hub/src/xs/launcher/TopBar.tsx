@@ -22,12 +22,13 @@ import { forwardWheel, useMouseBack, useOpenLayer, useTrail } from './trail';
 export { XsMark };
 
 /** 头像读不出来时写名字的第一个字，不留一个破图。 */
-function AccountAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string | null }) {
+function AccountAvatar({ name, avatarUrl, avatarColor }: { name: string; avatarUrl?: string | null; avatarColor?: string | null }) {
   const url = platformAvatarUrl(avatarUrl);
   const [broken, setBroken] = useState('');
   if (url && url !== broken) return <img className="xs-avatar" src={url} alt="" onError={() => setBroken(url)} />;
+  const bg = avatarColor?.trim() || undefined;
   return (
-    <span className="xs-avatar" aria-hidden="true">
+    <span className="xs-avatar" style={bg ? { background: bg, color: '#fff' } : undefined} aria-hidden="true">
       {Array.from(name.trim())[0] ?? '星'}
     </span>
   );
@@ -261,7 +262,7 @@ export function TopBar() {
                 aria-expanded={menu.open}
                 onClick={() => menu.setOpen((open) => !open)}
               >
-                <AccountAvatar name={user.displayName || user.username} avatarUrl={user.avatarUrl} />
+                <AccountAvatar name={user.displayName || user.username} avatarUrl={user.avatarUrl} avatarColor={user.avatarColor} />
                 <span className="xs-account-name">{user.displayName}</span>
               </button>
               {menu.open && (

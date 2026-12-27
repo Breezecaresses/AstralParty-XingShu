@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Bot, ChevronDown, Clock3, ShieldCheck } from 'lucide-react';
+import { Bot, Check, ChevronDown, Clock3, Copy, ShieldCheck } from 'lucide-react';
 import { platformSessionGeneration, type PlatformGameBinding } from '../../shared/platformAccountClient';
 import { ProfileRateLimit } from '../../shared/profileRequests';
 import { eligibleForQq } from '../../shared/qqBotProtocol';
@@ -93,6 +93,7 @@ function AccessPanel({ binding, isZh: zh, compact, botAccount, qqStatus, qqSumma
   const [confirm, setConfirm] = useState(false);
   const [message, setMessage] = useState<keyof typeof feedback>();
   const [busy, setBusy] = useState<PanelAction>();
+  const [copied, setCopied] = useState(false);
   const [retryAt, setRetryAt] = useState({ query: 0, cancel: 0, unlink: 0 });
   const [checkAfter, setCheckAfter] = useState(0);
   const operation = useRef<AbortController | null>(null);
@@ -126,6 +127,7 @@ function AccessPanel({ binding, isZh: zh, compact, botAccount, qqStatus, qqSumma
     setUnconfirmed(false);
     setConfirm(false);
     setMessage(undefined);
+    setCopied(false);
     return () => {
       operation.current?.abort();
       operation.current = null;
@@ -208,6 +210,26 @@ function AccessPanel({ binding, isZh: zh, compact, botAccount, qqStatus, qqSumma
     }
   }
 
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  useEffect(() => {
+    if (!challenge?.code) setCopied(false);
+  }, [challenge?.code]);
+
+  async function copyCommand() {
+    if (!challenge?.code) return;
+    try {
+      await navigator.clipboard?.writeText(`趴关联 ${challenge.code}`);
+      setCopied(true);
+    } catch {
+      // 剪贴板不可用时，玩家可直接选中复制指令文本。
+    }
+  }
+
   function toggle() {
     if (open) {
       setConfirm(false);
@@ -278,7 +300,13 @@ function AccessPanel({ binding, isZh: zh, compact, botAccount, qqStatus, qqSumma
             {challenge.code ? <>
               <strong>{zh ? '仅私聊发送给星枢 Bot，禁止发群或转发给他人。'
                 : 'Send only in a private chat with XingShu Bot. Never post in a group or forward it.'}</strong>
-              <code translate="no">趴关联 {challenge.code}</code>
+              <div className="xq-command-row">
+                <code translate="no">趴关联 {challenge.code}</code>
+                <button type="button" className="xq-copy-btn" onClick={() => void copyCommand()}>
+                  {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+                  {copied ? (zh ? '已复制' : 'Copied') : (zh ? '复制指令' : 'Copy command')}
+                </button>
+              </div>
             </> : <strong>{zh ? '指令已隐藏，请勿再发送。' : 'Command hidden. Do not send it.'}</strong>}
             <span role="timer"><Clock3 size={14} aria-hidden />
               {zh ? '剩余 ' : 'Expires in '}{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}

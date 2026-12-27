@@ -413,7 +413,7 @@ function SpectatorSessionPage() {
                       游戏账号
                     </Link>
                     登录游戏账号并启用
-                    <Link className="xs-look-note-link" to="/extensions/mods/xingshu.launcher.hand-monitor">
+                    <Link className="xs-look-note-link" to="/mod/xingshu.launcher.hand-monitor">
                       手牌监视
                     </Link>
                     即可自动云端同步。
@@ -425,7 +425,7 @@ function SpectatorSessionPage() {
                       Game accounts
                     </Link>{' '}
                     and enable{' '}
-                    <Link className="xs-look-note-link" to="/extensions/mods/xingshu.launcher.hand-monitor">
+                    <Link className="xs-look-note-link" to="/mod/xingshu.launcher.hand-monitor">
                       Hand Monitor
                     </Link>{' '}
                     for automatic cloud sync.

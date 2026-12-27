@@ -85,7 +85,10 @@ type OnKey = (event: KeyboardEvent) => void;
 
 /** 开着的对话框各自怎么回应按键，后打开的在后面。 */
 const layers: Array<{ current: OnKey }> = [];
-const toTopLayer: OnKey = (event) => layers[layers.length - 1]?.current(event);
+const toTopLayer: OnKey = (event) => {
+  if (event.isComposing) return;
+  layers[layers.length - 1]?.current(event);
+};
 
 /** 对话框开着时按的键。几个叠在一起时只交给最上面那个，按一次 Esc 只关一层。 */
 export function useModalKeys(open: boolean, onKey: OnKey) {

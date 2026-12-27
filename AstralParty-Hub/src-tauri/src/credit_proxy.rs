@@ -228,12 +228,27 @@ async fn handle_connection<F>(
         Ok(mut resp) => {
             let status = resp.status();
             let mut out = Vec::new();
-            while let Ok(Some(chunk)) = resp.chunk().await {
-                if out.len() + chunk.len() > MAX_RESPONSE_BYTES {
-                    write_json_response(&mut stream, 502, "Bad Gateway", br#"{"error":"Upstream response too large"}"#).await;
-                    return;
+            loop {
+                match resp.chunk().await {
+                    Ok(Some(chunk)) => {
+                        if out.len() + chunk.len() > MAX_RESPONSE_BYTES {
+                            write_json_response(&mut stream, 502, "Bad Gateway", br#"{"error":"Upstream response too large"}"#).await;
+                            return;
+                        }
+                        out.extend_from_slice(&chunk);
+                    }
+                    Ok(None) => break,
+                    Err(_) => {
+                        write_json_response(
+                            &mut stream,
+                            502,
+                            "Bad Gateway",
+                            r#"{"error":"星枢社区服务响应中断，请稍后重试"}"#.as_bytes(),
+                        )
+                        .await;
+                        return;
+                    }
                 }
-                out.extend_from_slice(&chunk);
             }
             if out.is_empty() {
                 out.extend_from_slice(b"{}");

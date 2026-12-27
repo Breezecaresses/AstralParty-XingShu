@@ -365,10 +365,10 @@ pub async fn customize_pick_files(
     {
         let title_clean = title
             .unwrap_or_else(|| "选择文件".to_string())
-            .replace('\'', " ");
+            .replace(['\r', '\n', '\0'], " ");
         let filter_clean = filter
             .unwrap_or_else(|| "所有文件|*.*".to_string())
-            .replace('\'', " ");
+            .replace(['\r', '\n', '\0'], " ");
         let multi_flag = multi.unwrap_or(false);
 
         tauri::async_runtime::spawn_blocking(move || {
@@ -376,8 +376,8 @@ pub async fn customize_pick_files(
                 "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
                 Add-Type -AssemblyName System.Windows.Forms; \
                 $dlg = New-Object System.Windows.Forms.OpenFileDialog; \
-                $dlg.Title = '{title_clean}'; \
-                $dlg.Filter = '{filter_clean}'; \
+                $dlg.Title = $env:XS_PICK_TITLE; \
+                $dlg.Filter = $env:XS_PICK_FILTER; \
                 $dlg.Multiselect = ${}; \
                 $dlg.RestoreDirectory = $true; \
                 if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ \
@@ -387,6 +387,8 @@ pub async fn customize_pick_files(
             );
             let mut cmd = Command::new("powershell.exe");
             cmd.args(["-NoProfile", "-STA", "-Command", &ps_script]);
+            cmd.env("XS_PICK_TITLE", &title_clean);
+            cmd.env("XS_PICK_FILTER", &filter_clean);
             cmd.creation_flags(CREATE_NO_WINDOW);
             let output = cmd
                 .output()

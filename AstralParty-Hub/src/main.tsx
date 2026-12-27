@@ -6,6 +6,9 @@ if (typeof window !== "undefined" && (isTauriRuntime() || import.meta.env.MODE =
   window.addEventListener(
     "contextmenu",
     (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+      if (window.getSelection()?.toString().trim()) return;
       event.preventDefault();
     },
     { capture: true },

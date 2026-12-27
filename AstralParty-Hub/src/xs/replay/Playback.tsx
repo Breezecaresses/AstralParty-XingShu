@@ -260,13 +260,23 @@ export function Playback({
     [isBelow, toBoard],
   );
 
-  // 左右方向键走一步。带着别的键按下时是浏览器自己的快捷键，不拦。
+  const togglePlayRef = useRef<(() => void) | null>(null);
+
+  // 左右方向键走一步，空格播放/暂停。带着别的键按下时是浏览器自己的快捷键，不拦。
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented || event.isComposing) return;
       // 弹窗和菜单开着时，按键是给它们的。启动器的弹窗不是 dialog 标签，要另外认。
       if (document.querySelector('.xs-dialog-backdrop, dialog[open], [role="menu"]')) return;
-      if ((event.target as Element).closest?.('input, select, textarea, [role="slider"]')) return;
+      const target = event.target as Element | null;
+      if (target?.closest?.('input, select, textarea, [role="slider"]')) return;
+      if (event.key === ' ' || event.code === 'Space') {
+        if (target?.closest?.('button, a, [role="button"]')) return;
+        if (!togglePlayRef.current) return;
+        event.preventDefault();
+        togglePlayRef.current();
+        return;
+      }
       const to = { ArrowRight: safeIndex + 1, ArrowLeft: safeIndex - 1, Home: 0, End: last }[event.key];
       if (event.key === 'Escape') setPin(null);
       if (to === undefined) return;
@@ -278,6 +288,7 @@ export function Playback({
   }, [safeIndex, last, select]);
 
   if (steps.length === 0 || !current) {
+    togglePlayRef.current = null;
     return <p className="xs-replay-empty xs-muted">本局回放未解析出逐步行动记录。</p>;
   }
 
@@ -295,6 +306,7 @@ export function Playback({
   const head = clip && inClip ? clip.start : 0;
 
   const togglePlay = () => {
+    if (!canPlay) return;
     if (playing) {
       setPlaying(false);
       return;
@@ -303,6 +315,7 @@ export function Playback({
     else if (atEnd) onSelectStep(0);
     setPlaying(true);
   };
+  togglePlayRef.current = canPlay ? togglePlay : null;
   const openMoment = (moment: ReplayMoment) => {
     setPin(null);
     onFocus(momentFocus(report, moment));

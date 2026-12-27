@@ -597,17 +597,28 @@ function useModsState(): ModsController {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const firstPath = useRef(true);
+  const lastLocalRefreshAt = useRef(0);
   useEffect(() => {
     if (firstPath.current) {
       firstPath.current = false;
+      lastLocalRefreshAt.current = Date.now();
       return;
     }
-    if (!busy.current) refreshLocal();
+    if (busy.current) return;
+    // 回到和模组/安装状态直接相关的页面时立即核对磁盘；切到数据/图鉴/账号页则节流避免反复扫盘卡顿。
+    const modRelated = /^\/(dashboard|extensions|mod|maintenance|settings)\b/.test(pathname);
+    const now = Date.now();
+    if (!modRelated && now - lastLocalRefreshAt.current < 10_000) return;
+    lastLocalRefreshAt.current = now;
+    refreshLocal();
   }, [pathname]);
   // 从“我的模组”切到“工坊”只换了地址后面的部分，所以这里连它一起看。
   useEffect(refreshStaleWorkshop, [pathname, search]);
   useWindowReturn(() => {
-    if (!busy.current) refreshLocal();
+    if (!busy.current) {
+      lastLocalRefreshAt.current = Date.now();
+      refreshLocal();
+    }
     // 上次没连上工坊的，回到窗口时再读一次：多半是网络刚恢复。
     if (workshopError) retryWorkshop();
     else refreshStaleWorkshop();

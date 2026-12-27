@@ -2,7 +2,7 @@ import type { LibraryAccount } from './gameLibrary.ts';
 import { checkMatchList, profileRequests, REFRESH_DELAY } from './profileRequests.ts';
 
 export interface NativeLibrary {
-  identity?: { uid: string; nick?: string } | null;
+  identity?: { uid: string; nick?: string; platform?: string } | null;
   account?: LibraryAccount | null;
   sync?: { status: string; stage?: string };
 }

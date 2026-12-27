@@ -240,6 +240,14 @@ export function BridgePage() {
     zh ? '启动游戏后会自动连接，无需手动操作。这条连接只在本机内部，不经过网络。' : 'It connects by itself once the game starts. The link stays inside this computer and never touches the network.'
   );
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const send = async (event: FormEvent) => {
     event.preventDefault();
     if (!connected || sending || !message.trim()) return;
@@ -249,21 +257,24 @@ export function BridgePage() {
       await api.sendBridgeTestEvent(message);
       // 游戏平时几毫秒就回应，载入画面时会慢一些。
       let took: number | null = null;
-      for (let i = 0; i < 20 && took === null; i += 1) {
+      for (let i = 0; i < 20 && took === null && mountedRef.current; i += 1) {
         await new Promise((done) => window.setTimeout(done, 250));
+        if (!mountedRef.current) return;
         took = answerTime((await load())?.recentMessages ?? []);
       }
+      if (!mountedRef.current) return;
       setTest(
         took === null
           ? { text: zh ? '已发送，但 5 秒内没有收到游戏的回应。' : 'Sent, but the game did not answer within 5 seconds.', bad: true }
           : { text: zh ? `游戏已回应，用时 ${took} 毫秒。` : `The game answered in ${took} ms.`, bad: false },
       );
     } catch (error) {
+      if (!mountedRef.current) return;
       const reason = errorText(error, zh);
       const gone = reason.includes('No XingShu Runtime client');
       setTest({ text: zh ? `未能发送：${gone ? '游戏的连接刚刚断开。' : reason}` : `Could not send: ${gone ? 'the game has just disconnected.' : reason}`, bad: true });
     } finally {
-      setSending(false);
+      if (mountedRef.current) setSending(false);
     }
   };
 

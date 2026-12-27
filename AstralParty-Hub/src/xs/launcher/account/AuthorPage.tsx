@@ -76,7 +76,7 @@ function Author({ authorKey }: { authorKey: string }) {
     return mods.filter((mod) => inCategory(mod, category) && (!text || `${mod.name} ${mod.description} ${(mod.tags || []).join(' ')}`.toLowerCase().includes(text)));
   }, [category, mods, query]);
 
-  const mine = Boolean(user && author && ((author.id && author.id === user.id) || (author.isOfficial && ['official', 'admin'].includes((user.role || '').toLowerCase()))));
+  const mine = Boolean(user && author && author.id && author.id === user.id);
 
   const headline = loading
     ? zh

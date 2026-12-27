@@ -94,6 +94,7 @@ function AuthForm({ mode, zh }: { mode: Mode; zh: boolean }) {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [shown, setShown] = useState(false);
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -179,18 +180,29 @@ function AuthForm({ mode, zh }: { mode: Mode; zh: boolean }) {
           )}
           <Field label={zh ? '密码' : 'Password'} hint={register && (zh ? '至少 8 位。' : 'At least 8 characters.')} error={at('password')} zh={zh}>
             {(control) => (
-              <input
-                {...control}
-                className="xs-input"
-                type="password"
-                required
-                disabled={busy}
-                minLength={8}
-                maxLength={128}
-                autoComplete={register ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
+              <span className="xs-acct-password">
+                <input
+                  {...control}
+                  className="xs-input"
+                  type={shown ? 'text' : 'password'}
+                  required
+                  disabled={busy}
+                  minLength={register ? 8 : undefined}
+                  maxLength={128}
+                  autoComplete={register ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="xs-acct-password-toggle"
+                  aria-label={shown ? (zh ? '隐藏密码' : 'Hide password') : zh ? '显示密码' : 'Show password'}
+                  disabled={busy}
+                  onClick={() => setShown((value) => !value)}
+                >
+                  {shown ? (zh ? '隐藏' : 'Hide') : zh ? '显示' : 'Show'}
+                </button>
+              </span>
             )}
           </Field>
           <label className="xs-check">

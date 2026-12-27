@@ -23,16 +23,16 @@ type Visibility = "public" | "unlisted" | "private";
 const DEFAULT_PLATFORMS = WORKSHOP_UPLOAD_CHANNEL_PRESETS[0].value;
 const PAGE_ADDRESS = "astralparty-xingshu.lanxichaxu.cn/xingshu-hub/mod/";
 
-/** 名字里能当网址用的部分；一个字母数字都没有时，给一个随机的。 */
-function suggestSlug(name: string): string {
+/** 名字里能当网址用的部分；一个字母数字都没有时，用固定的随机后备值避免打字时闪跳。 */
+function suggestSlug(name: string, fallback: string): string {
   const ascii = name
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replace(/^[_-]+|[_-]+$/g, "")
     .slice(0, 42);
   if (ascii.length >= 2) return ascii;
-  return `mod-${Math.random().toString(36).slice(2, 8)}`;
+  return fallback;
 }
 
 type Spot = "name" | "slug" | "description" | "file" | "form";
@@ -51,6 +51,9 @@ function Form({ zh }: { zh: boolean }) {
   const { user } = usePlatformAccount();
   const [category, setCategory] = useState<Category>("optimization");
   const [name, setName] = useState("");
+  const [fallbackSlug] = useState(
+    () => `mod-${Math.random().toString(36).slice(2, 8)}`,
+  );
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
   const [visibility, setVisibility] = useState<Visibility>("public");
@@ -90,7 +93,7 @@ function Form({ zh }: { zh: boolean }) {
       const created = await createWorkshopProject({
         category,
         name: name.trim(),
-        slug: slug.trim() || suggestSlug(name),
+        slug: slug.trim() || suggestSlug(name, fallbackSlug),
         visibility,
         description: description.trim(),
         version: version.trim() || "1.0.0",
@@ -170,7 +173,8 @@ function Form({ zh }: { zh: boolean }) {
                 value={name}
                 onChange={(event) => {
                   setName(event.target.value);
-                  if (!slugTouched) setSlug(suggestSlug(event.target.value));
+                  if (!slugTouched)
+                    setSlug(suggestSlug(event.target.value, fallbackSlug));
                 }}
               />
             )}
@@ -183,7 +187,7 @@ function Form({ zh }: { zh: boolean }) {
           >
             {(control) => (
               <div className="xs-newmod-address">
-                <label htmlFor={control.id}>{PAGE_ADDRESS}</label>
+                <span aria-hidden="true">{PAGE_ADDRESS}</span>
                 <input
                   {...control}
                   required

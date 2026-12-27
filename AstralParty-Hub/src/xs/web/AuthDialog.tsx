@@ -200,7 +200,7 @@ function AuthForm({ mode }: { mode: Mode }) {
               type={shown ? 'text' : 'password'}
               required
               disabled={busy}
-              minLength={8}
+              minLength={register ? 8 : undefined}
               maxLength={128}
               autoComplete={register ? 'new-password' : 'current-password'}
               value={password}
