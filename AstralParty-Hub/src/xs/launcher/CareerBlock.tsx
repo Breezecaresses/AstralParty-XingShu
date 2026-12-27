@@ -42,6 +42,8 @@ export interface OpenMatch {
   uid: string;
   time: number;
   heroId: number;
+  mapId?: number;
+  replayId?: string;
 }
 
 /** 多久以前。一周以上的写日期。 */
@@ -57,7 +59,7 @@ function ago(time: number, zh: boolean): string {
 
 /** 最近一局：用的谁、什么结果、多久以前。点一下直接打开那一局。 */
 export function LastMatch({ match, uid, zh }: { match: PlayedMatch; uid: string; zh: boolean }) {
-  const open: OpenMatch = { uid, time: match.time, heroId: match.heroId };
+  const open: OpenMatch = { uid, time: match.time, heroId: match.heroId, mapId: match.mapId, replayId: match.replayId };
   const result = matchResult(match.rank, match.mapId, gameCatalog.modes);
   return (
     <Link className="xs-home-last" to="/player/matches" state={{ xsMatch: open }}>

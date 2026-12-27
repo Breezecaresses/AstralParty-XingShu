@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { gameCatalog, isPreviewCharacter, libraryCharacterName } from '../../../../shared/gameLibrary';
 import type { HeroProgress, LibrarySkill, LibrarySkin } from '../../../../shared/gameLibrary';
@@ -13,6 +13,7 @@ import { LibraryGate } from '../LibraryGate';
 import { sinceWords, whenWords } from '../matchWords';
 import { loginExpired, saysExpired, useLibrary, type Library } from '../useLibrary';
 import {
+  ArtInstallation,
   characters,
   CodexCell,
   CodexNothing,
@@ -40,6 +41,7 @@ type Section = 'skills' | 'growth' | 'bond' | 'skins' | 'archive' | 'emotes' | '
 type Filter = 'all' | 'owned' | 'preview';
 
 const released = characters.filter((character) => !isPreviewCharacter(character));
+const releasedIds = new Set(released.map(character => character.id));
 const maxBond = Math.max(...gameCatalog.favorLevels.map((level) => level.Id || 0), 0);
 const defaultSkin = (character: CodexCharacter) => character.skins.find((skin) => skin.default) || character.skins[0];
 const itemWords = (items: Record<string, number> | undefined, zh: boolean) =>
@@ -47,29 +49,75 @@ const itemWords = (items: Record<string, number> | undefined, zh: boolean) =>
     .map(([id, count]) => `${gameCatalog.itemNames?.[id] || (zh ? `道具 #${id}` : `Item #${id}`)} × ${count}`)
     .join('、');
 
+// 墙上按方向键只移动焦点，其他格不用重新找正在穿的皮肤和对应的模组图。
+const CharacterTile = memo(function CharacterTile({
+  character, hero, hasProgress, mods, needle, line, zh, open, ...cell
+}: ReturnType<ReturnType<typeof useCells>['cell']> & {
+  character: CodexCharacter; hero?: HeroProgress; hasProgress: boolean; mods: ArtMods;
+  needle: string; line: string; zh: boolean; open: (id: number) => void;
+}) {
+  const skin = character.skins.find(entry => entry.index === hero?.skin) || defaultSkin(character);
+  const image = skin?.image || character.image;
+  const name = libraryCharacterName(character);
+  const preview = isPreviewCharacter(character);
+  return (
+    <CodexCell
+      shape="tall"
+      name={name}
+      needle={needle}
+      note={
+        line
+          ? near(line, needle)
+          : preview
+            ? zh ? '未上线' : 'Unreleased'
+            : !hasProgress
+              ? character.title
+              : hero
+                ? zh ? `羁绊 ${hero.level} 级` : `Bond ${hero.level}`
+                : zh ? '未拥有' : 'Not owned'
+      }
+      data-off={(hasProgress && !hero && !preview) || undefined}
+      onClick={() => open(character.id)}
+      {...cell}
+    >
+      <ModArt mods={mods} override={mods.pick(null, image)} asset={image} name={name} />
+    </CodexCell>
+  );
+});
+
 /** 角色图鉴：先是所有角色的一面墙，点一个进去看技能、成长、羁绊、皮肤和档案。 */
 export function CharactersPage() {
   const codex = useCodex('characters');
   const { zh, hits } = codex;
   const blocker = usePluginGate();
-  const library = useLibrary();
+  const library = useLibrary(false, 'inventory');
   const mods = useArtMods('character');
   const cameBack = useCameBack();
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useKept<Filter>('characters.filter', 'all');
 
   const progress = library.account?.snapshot.heroes;
-  const heroOf = (id: number) => progress?.find((hero) => hero.id === id);
-  const replaced = characters.filter((character) => mods.pick(character.id));
-  const visible = ranked(mods.onlyReplaced ? replaced : characters, hits?.character).filter(
-    (character) => (filter !== 'owned' || !!heroOf(character.id)) && (filter !== 'preview' || isPreviewCharacter(character)),
-  );
+  const heroes = useMemo(() => {
+    const index = new Map<number, HeroProgress>();
+    for (const hero of progress ?? []) if (!index.has(hero.id)) index.set(hero.id, hero);
+    return index;
+  }, [progress]);
+  const { pick, onlyReplaced } = mods;
+  const replaced = useMemo(() => characters.filter(character => pick(character.id)), [pick]);
+  const visible = useMemo(() => {
+    const rows = ranked(onlyReplaced ? replaced : characters, hits?.character);
+    if (filter === 'owned') return rows.filter(character => heroes.has(character.id));
+    if (filter === 'preview') return rows.filter(isPreviewCharacter);
+    return rows;
+  }, [onlyReplaced, replaced, hits, filter, heroes]);
 
-  const detail = characters.find((character) => String(character.id) === params.get('id'));
-  const open = (id: number, replace = false) => setParams({ id: String(id) }, { replace });
+  const detailId = params.get('id');
+  const detail = detailId ? characters.find(character => String(character.id) === detailId) : undefined;
+  const open = useCallback((id: number, replace = false) => setParams({ id: String(id) }, { replace }), [setParams]);
 
   // 从一个角色返回来时，键盘接着从刚才看的那一格走。
-  const cells = useCells(visible.map((character) => String(character.id)), '');
+  const keys = useMemo(() => visible.map(character => String(character.id)), [visible]);
+  const cells = useCells(keys, '');
   const seen = useRef(0);
   const opened = detail?.id ?? 0;
   useEffect(() => {
@@ -80,10 +128,14 @@ export function CharactersPage() {
 
   if (detail) {
     const order = visible.length > 1 && visible.includes(detail) ? visible : characters;
-    return <Character detail={detail} hero={heroOf(detail.id)} library={library} mods={mods} needle={codex.needle} order={order} zh={zh} onOpen={(id) => open(id, true)} />;
+    return (
+      <ArtInstallation.Provider value={codex.installationId}>
+        <Character detail={detail} hero={heroes.get(detail.id)} library={library} mods={mods} needle={codex.needle} order={order} zh={zh} onOpen={(id) => open(id, true)} />
+      </ArtInstallation.Provider>
+    );
   }
 
-  const ownedCount = progress?.filter((hero) => released.some((character) => character.id === hero.id)).length;
+  const ownedCount = progress?.filter(hero => releasedIds.has(hero.id)).length;
   const filters: Array<[Filter, string]> = [
     ['all', zh ? '全部' : 'All'],
     ['owned', zh ? '已拥有' : 'Owned'],
@@ -123,36 +175,19 @@ export function CharactersPage() {
             mentioned={zh ? '技能中提到' : 'Mentioned in skills'}
             className="xs-codex-grid xs-codex-grid--tall"
           >
-            {(character, line) => {
-              const hero = heroOf(character.id);
-              const skin = character.skins.find((entry) => entry.index === hero?.skin) || defaultSkin(character);
-              const image = skin?.image || character.image;
-              const name = libraryCharacterName(character);
-              const preview = isPreviewCharacter(character);
-              return (
-                <CodexCell
-                  shape="tall"
-                  name={name}
-                  needle={codex.needle}
-                  note={
-                    line
-                      ? near(line, codex.needle)
-                      : preview
-                        ? zh ? '未上线' : 'Unreleased'
-                        : !progress
-                          ? character.title
-                          : hero
-                            ? zh ? `羁绊 ${hero.level} 级` : `Bond ${hero.level}`
-                            : zh ? '未拥有' : 'Not owned'
-                  }
-                  data-off={(!!progress && !hero && !preview) || undefined}
-                  onClick={() => open(character.id)}
-                  {...cells.cell(String(character.id))}
-                >
-                  <ModArt mods={mods} override={mods.pick(null, image)} asset={image} name={name} />
-                </CodexCell>
-              );
-            }}
+            {(character, line) => (
+              <CharacterTile
+                character={character}
+                hero={heroes.get(character.id)}
+                hasProgress={!!progress}
+                mods={mods}
+                needle={codex.needle}
+                line={line}
+                zh={zh}
+                open={open}
+                {...cells.cell(String(character.id))}
+              />
+            )}
           </CodexWall>
         </div>
       ) : (

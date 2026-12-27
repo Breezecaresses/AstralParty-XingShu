@@ -1,4 +1,5 @@
 import { matchResult } from './matchResults.ts';
+import { matchMillis, newestFirst } from './matchTime.ts';
 
 /**
  * 个人战绩分析：只依赖对局列表本身，启动器（本地/云端账号）和网页版（公开 UID 查询）共用。
@@ -77,21 +78,23 @@ export function careerWinRate(career: CareerSummary | null | undefined): number 
   return rate(wins, matches);
 }
 
-function groupBy(records: readonly StatsMatch[], key: (m: StatsMatch) => number, modes: readonly Mode[]): GroupStats[] {
-  const groups = new Map<number, { matches: number; decided: number; wins: number; pvp: number; rankSum: number; lastPlayed: number }>();
-  for (const m of records) {
-    const id = key(m);
-    const g = groups.get(id) ?? { matches: 0, decided: 0, wins: 0, pvp: 0, rankSum: 0, lastPlayed: -Infinity };
-    g.matches++;
-    g.lastPlayed = Math.max(g.lastPlayed, m.time);
-    const r = matchResult(m.rank, m.mapId, modes);
-    if (r.outcome !== 'unknown') {
-      g.decided++;
-      if (r.outcome === 'win') g.wins++;
-      if (r.kind === 'pvp') { g.pvp++; g.rankSum += m.rank; }
-    }
+type Groups = Map<number, { matches: number; decided: number; wins: number; pvp: number; rankSum: number; lastPlayed: number }>;
+
+function addToGroup(groups: Groups, id: number, m: StatsMatch, r: ReturnType<typeof matchResult>) {
+  let g = groups.get(id);
+  if (!g) {
+    // Records arrive newest first. Keep the original timestamp and unit.
+    g = { matches: 0, decided: 0, wins: 0, pvp: 0, rankSum: 0, lastPlayed: m.time };
     groups.set(id, g);
   }
+  g.matches++;
+  if (r.outcome === 'unknown') return;
+  g.decided++;
+  if (r.outcome === 'win') g.wins++;
+  if (r.kind === 'pvp') { g.pvp++; g.rankSum += m.rank; }
+}
+
+function groupStats(groups: Groups): GroupStats[] {
   return [...groups.entries()]
     .map(([id, g]) => ({
       id,
@@ -102,12 +105,17 @@ function groupBy(records: readonly StatsMatch[], key: (m: StatsMatch) => number,
       averagePvpRank: g.pvp ? g.rankSum / g.pvp : null,
       lastPlayed: g.lastPlayed,
     }))
-    .sort((a, b) => b.matches - a.matches || b.lastPlayed - a.lastPlayed);
+    .sort((a, b) => b.matches - a.matches || matchMillis(b.lastPlayed) - matchMillis(a.lastPlayed));
 }
 
 export function personalStats(records: readonly StatsMatch[], modes: readonly Mode[], recentCount = 10): PersonalStats {
   // 不假设接口返回的顺序，统一按时间从新到旧排
-  const sorted = [...records].sort((a, b) => b.time - a.time);
+  const sorted = newestFirst(records);
+  const heroes: Groups = new Map();
+  const byMode: Groups = new Map();
+  // These summaries have no settlement player list. Within this call only,
+  // mode and rank completely determine the result, including unknown ranks.
+  const results = new Map<number, Map<number, ReturnType<typeof matchResult>>>();
 
   let wins = 0, decided = 0, pvp = 0, rankSum = 0;
   const pvpRankCounts: Record<number, number> = {};
@@ -118,7 +126,18 @@ export function personalStats(records: readonly StatsMatch[], modes: readonly Mo
   let currentStreak: Streak | null = null;
   let currentEnded = false;
   for (const m of sorted) {
-    const r = matchResult(m.rank, m.mapId, modes);
+    let ranks = results.get(m.mapId);
+    if (!ranks) {
+      ranks = new Map();
+      results.set(m.mapId, ranks);
+    }
+    let r = ranks.get(m.rank);
+    if (!r) {
+      r = matchResult(m.rank, m.mapId, modes);
+      ranks.set(m.rank, r);
+    }
+    addToGroup(heroes, m.heroId, m, r);
+    addToGroup(byMode, m.mapId, m, r);
     // Unknown matches stay out of rates/form, but cannot bridge two streaks.
     // currentStreak still begins with the most recent *known* outcome.
     if (r.outcome === 'unknown') {
@@ -160,8 +179,8 @@ export function personalStats(records: readonly StatsMatch[], modes: readonly Mo
     recentHeroIds: recent.map(m => m.heroId),
     recentReplayIds: recent.map(m => m.replayId),
     recentWinRate: rate(recentWins, recent.length),
-    byHero: groupBy(sorted, m => m.heroId, modes),
-    byMode: groupBy(sorted, m => m.mapId, modes),
+    byHero: groupStats(heroes),
+    byMode: groupStats(byMode),
     pvpRankCounts,
     firstTime: sorted.length ? sorted[sorted.length - 1].time : null,
     lastTime: sorted.length ? sorted[0].time : null,

@@ -58,9 +58,11 @@ export function isTauriRuntime(): boolean {
   return Boolean(scope.__TAURI_INTERNALS__ || scope.isTauri);
 }
 
-export function installedArtworkUrl(asset: string): string {
-  if (import.meta.env?.MODE !== 'launcher' || !isTauriRuntime() || !/^[a-z0-9_]{1,160}$/i.test(asset)) return '';
-  let target = 'primary';
+const artworkTarget = /^[a-z0-9_-]{1,100}$/i;
+
+function artworkInstallation(installationId?: string): string {
+  // The launcher's resolved choice may differ from the last saved ID after a rescan.
+  if (typeof installationId === 'string' && artworkTarget.test(installationId)) return installationId;
   try {
     if (typeof localStorage !== 'undefined') {
       const channel = localStorage.getItem('extensions.channel') || localStorage.getItem('xingshu.target.channel') || '';
@@ -68,18 +70,22 @@ export function installedArtworkUrl(asset: string): string {
         (channel &&
           (localStorage.getItem(`extensions.target.${channel}`) ||
             localStorage.getItem(`xingshu.target.installation.${channel}`))) ||
-        channel ||
-        target;
-      if (/^[a-z0-9_-]{1,100}$/i.test(selected)) target = selected;
+        channel;
+      if (artworkTarget.test(selected)) return selected;
     }
   } catch {
     // The backend can select the primary registered installation.
   }
-  return `http://game-art.localhost/${encodeURIComponent(target)}/${asset}`;
+  return 'primary';
+}
+
+export function installedArtworkUrl(asset: string, installationId?: string): string {
+  if (import.meta.env?.MODE !== 'launcher' || !isTauriRuntime() || !/^[a-z0-9_]{1,160}$/i.test(asset)) return '';
+  return `http://game-art.localhost/${encodeURIComponent(artworkInstallation(installationId))}/${asset}`;
 }
 
 /** Resolve VITE BASE_URL for public assets (/ -> /foo, /hub/ -> /hub/foo). */
-export function assetUrl(path: string): string {
+export function assetUrl(path: string, installationId?: string): string {
   if (!path) return '';
   if (/^(https?:|data:|blob:|#)/i.test(path)) return path;
   const env = (import.meta as { env?: Record<string, string> }).env;
@@ -88,9 +94,9 @@ export function assetUrl(path: string): string {
   const clean = path.startsWith('/') ? path.slice(1) : path;
   if (env?.MODE === 'launcher' && isTauriRuntime()) {
     const artwork = /^(?:catalog|cards|platform-tiles)\/([a-z0-9_]+)\.(?:png|webp|jpe?g)(?:\?.*)?$/i.exec(clean);
-    if (artwork) return installedArtworkUrl(artwork[1]);
+    if (artwork) return installedArtworkUrl(artwork[1], installationId);
     const spine = /^catalog\/spine\/(SpineHandCard_[a-z0-9_]+)\/([a-z0-9_.]+)$/i.exec(clean);
-    if (spine) return `${installedArtworkUrl(spine[1])}/${spine[2]}`;
+    if (spine) return `${installedArtworkUrl(spine[1], installationId)}/${spine[2]}`;
   }
   if (env?.MODE === 'launcher' && isTauriRuntime() && /^catalog\/video\//.test(clean)) {
     return `${webApiBaseUrl()}/xingshu-hub/${clean}`;

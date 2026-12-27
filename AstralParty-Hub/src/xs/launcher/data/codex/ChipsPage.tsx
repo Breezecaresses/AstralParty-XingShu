@@ -1,6 +1,9 @@
+import { memo, useMemo } from 'react';
 import { Choice } from '../../controls';
 import { Found } from '../../ModRows';
 import {
+  type ArtMods,
+  type CodexChip,
   chips,
   chipText,
   CodexNothing,
@@ -25,6 +28,36 @@ const qualities = [...new Map(chips.flatMap((chip) => (chip.quality === undefine
   (a, b) => a[0] - b[0],
 );
 
+// 和卡牌格一样，方向键只更新焦点或选中状态变化的行。
+const ChipRow = memo(function ChipRow({
+  chip, mods, needle, active, select, ...cell
+}: ReturnType<ReturnType<typeof useCells>['cell']> & {
+  chip: CodexChip; mods: ArtMods; needle: string; active: boolean; select: (id: number) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="xs-codex-row"
+      aria-pressed={active}
+      onClick={() => select(chip.id)}
+      {...cell}
+    >
+      <span className="xs-codex-icon" aria-hidden="true">
+        <ModArt mods={mods} override={mods.pick(chip.id, chip.image)} asset={chip.image} name={chip.name} />
+      </span>
+      <span className="xs-codex-row-name">
+        <span>
+          <Found text={chip.name} needle={needle} />
+        </span>
+        {chip.qualityName && <small>{chip.qualityName}</small>}
+      </span>
+      <span className="xs-codex-row-say">
+        <Found text={chipText(chip)} needle={needle} />
+      </span>
+    </button>
+  );
+});
+
 /** 筹码图鉴：左边一条一个筹码，效果直接写全，局里三选一时扫一眼就够；右边是大图、分类和所属的地图。 */
 export function ChipsPage() {
   const codex = useCodex('chips');
@@ -33,12 +66,18 @@ export function ChipsPage() {
   const [quality, setQuality] = useKept('chips.quality', 'all');
   const [selected, setSelected] = useKept('chips.selected', 0);
 
-  const replaced = chips.filter((chip) => mods.pick(chip.id, chip.image));
-  const visible = ranked(mods.onlyReplaced ? replaced : chips, hits?.chip).filter((chip) => quality === 'all' || chip.quality === Number(quality));
+  const { pick, onlyReplaced } = mods;
+  const replaced = useMemo(() => chips.filter(chip => pick(chip.id, chip.image)), [pick]);
+  const matches = hits?.chip;
+  const visible = useMemo(() => {
+    const ordered = ranked(onlyReplaced ? replaced : chips, matches);
+    return quality === 'all' ? ordered : ordered.filter(chip => chip.quality === Number(quality));
+  }, [onlyReplaced, replaced, matches, quality]);
   const shown = visible.find((chip) => chip.id === selected) ?? visible[0];
   const shownMod = shown ? mods.pick(shown.id, shown.image) : null;
   const homes = shown ? maps.filter((map) => map.specialChipIds?.includes(shown.id)) : [];
-  const cells = useCells(visible.map((chip) => String(chip.id)), String(shown?.id), (key) => setSelected(Number(key)));
+  const keys = useMemo(() => visible.map(chip => String(chip.id)), [visible]);
+  const cells = useCells(keys, String(shown?.id), (key) => setSelected(Number(key)));
   const openChip = (id: number) => {
     setQuery('');
     setQuality('all');
@@ -114,26 +153,14 @@ export function ChipsPage() {
         <div {...cells.area}>
           <CodexWall rows={visible} hits={hits?.chip} label={zh ? '筹码' : 'Chips'} mentioned={zh ? '效果中提到' : 'Mentioned in effects'} className="xs-codex-rows">
             {(chip) => (
-              <button
-                type="button"
-                className="xs-codex-row"
-                aria-pressed={shown?.id === chip.id}
-                onClick={() => setSelected(chip.id)}
+              <ChipRow
+                chip={chip}
+                mods={mods}
+                needle={needle}
+                active={shown?.id === chip.id}
+                select={setSelected}
                 {...cells.cell(String(chip.id))}
-              >
-                <span className="xs-codex-icon" aria-hidden="true">
-                  <ModArt mods={mods} override={mods.pick(chip.id, chip.image)} asset={chip.image} name={chip.name} />
-                </span>
-                <span className="xs-codex-row-name">
-                  <span>
-                    <Found text={chip.name} needle={needle} />
-                  </span>
-                  {chip.qualityName && <small>{chip.qualityName}</small>}
-                </span>
-                <span className="xs-codex-row-say">
-                  <Found text={chipText(chip)} needle={needle} />
-                </span>
-              </button>
+              />
             )}
           </CodexWall>
         </div>

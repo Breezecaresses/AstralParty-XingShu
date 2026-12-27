@@ -4,6 +4,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{sync::{Arc, Mutex}, collections::HashMap, time::{Duration, Instant}};
 
+mod read;
+pub use read::{LibraryQuery, LibraryReply};
+
 #[derive(Clone)]
 pub struct GameLibraryStore(Database, Arc<Mutex<HashMap<String, PendingMatch>>>);
 
@@ -257,6 +260,7 @@ impl GameLibraryStore {
             }
             tx.commit().map_err(storage)
         })?;
+        db.with_conn(|c| c.execute_batch(read::TRACK_HISTORY).map_err(storage))?;
         Ok(Self(db, Arc::new(Mutex::new(HashMap::new()))))
     }
 
@@ -273,9 +277,18 @@ impl GameLibraryStore {
         self.0.with_conn(|c| {
             let tx = c.transaction().map_err(storage)?;
             let matches = data.matches.take();
-            let previous: Option<String> = tx.query_row("SELECT snapshot FROM game_library_accounts WHERE platform=?1 AND player_id=?2",params![session.platform_id,data.player_id],|r|r.get(0)).optional().map_err(storage)?;
-            let was_loaded = previous.as_deref().and_then(|s|serde_json::from_str::<AccountSnapshot>(s).ok()).is_some_and(|s|s.matches.is_some());
-            data.matches = if matches.is_some() || was_loaded { Some(Vec::new()) } else { None };
+            // An explicit list (including an empty one) already proves history
+            // was loaded. Only inventory-only saves need the old snapshot.
+            let loaded = if matches.is_some() {
+                true
+            } else {
+                let previous: Option<String> = tx.prepare_cached("SELECT snapshot FROM game_library_accounts
+                    WHERE platform=?1 AND player_id=?2").map_err(storage)?
+                    .query_row(params![session.platform_id, data.player_id], |r| r.get(0)).optional().map_err(storage)?;
+                previous.as_deref().and_then(|s| serde_json::from_str::<AccountSnapshot>(s).ok())
+                    .is_some_and(|s| s.matches.is_some())
+            };
+            data.matches = loaded.then(Vec::new);
             let payload = serde_json::to_string(&data).map_err(storage)?;
             let observed = chrono::Utc::now();
             tx.execute("INSERT INTO game_library_accounts VALUES (?1,?2,?3,?4,?5)
@@ -375,33 +388,6 @@ impl GameLibraryStore {
                 platform: platform.to_owned(), player_id: pid.to_string(), name: snapshot.name,
                 level: snapshot.level, observed_at, revision, heroes, matches, next,
             }))
-        })
-    }
-
-    pub fn accounts(&self) -> HubResult<Vec<CachedAccount>> {
-        self.0.with_conn(|c| {
-            let mut stmt = c.prepare("SELECT platform,role,observed_at,snapshot,player_id FROM game_library_accounts ORDER BY observed_at DESC").map_err(storage)?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?))).map_err(storage)?;
-            let mut out = Vec::new();
-            for row in rows {
-                let (platform,role,observed_at,json,pid)=row.map_err(storage)?;
-                let mut snapshot:AccountSnapshot=serde_json::from_str(&json).map_err(storage)?;
-                let mut ms=c.prepare("SELECT m.record, d.record_key IS NOT NULL FROM game_library_matches m
-                    LEFT JOIN game_library_match_details d USING(platform,player_id,record_key)
-                    WHERE m.platform=?1 AND m.player_id=?2 ORDER BY m.played_at DESC, m.record_key DESC LIMIT 1000").map_err(storage)?;
-                let records=ms.query_map(params![platform,pid], |r| Ok((r.get::<_,String>(0)?, r.get::<_,bool>(1)?))).map_err(storage)?;
-                let records=records.map(|r| {
-                    let (json, available) = r.map_err(storage)?;
-                    let mut record: PlayedMatch = serde_json::from_str(&json).map_err(storage)?;
-                    record.detail_available = available;
-                    Ok(record)
-                }).collect::<HubResult<Vec<_>>>()?;
-                // Distinguish never loaded from loaded but empty, including subsequent partial updates.
-                let loaded:Option<i32>=c.query_row("SELECT 1 FROM game_library_matches WHERE platform=?1 AND player_id=?2 LIMIT 1",params![platform,pid],|r|r.get(0)).optional().map_err(storage)?;
-                snapshot.matches=if loaded.is_some() || snapshot.matches.is_some() {Some(records)} else {None};
-                out.push(CachedAccount{platform,role,observed_at,snapshot});
-            }
-            Ok(out)
         })
     }
 
@@ -526,7 +512,12 @@ impl GameLibraryStore {
 }
 
 #[cfg_attr(feature = "web-ui", tauri::command)]
-pub fn get_game_library(store: crate::desktop_host::State<GameLibraryStore>) -> HubResult<Vec<CachedAccount>> { store.accounts() }
+pub async fn get_game_library(
+    store: crate::desktop_host::State<'_, GameLibraryStore>, query: Option<LibraryQuery>,
+) -> HubResult<LibraryReply> {
+    let store = (*store).clone();
+    tokio::task::spawn_blocking(move || store.read_library(query)).await.map_err(storage)?
+}
 
 #[cfg_attr(feature = "web-ui", tauri::command)]
 pub fn get_profile_history_page(
@@ -589,6 +580,97 @@ mod tests {
     }
     fn snapshot()->AccountSnapshot { serde_json::from_value(serde_json::json!({"playerId":42,"name":"测试","level":5,"exp":20,"heroes":[],"skins":[],"altArts":[],"matches":[{"time":1800000000,"rank":1,"heroId":101,"mapId":81003,"index":0,"replayId":"","version":"3.3.0"}]})).unwrap() }
     fn session(platform:&str)->RuntimeSession {RuntimeSession::new("c",platform,1,"game",Some(42),"1",1,"MAIN")}
+
+    #[test]
+    fn library_reads_scope_history_and_preserve_legacy_contract() {
+        let db = Database::in_memory().unwrap();
+        let store = GameLibraryStore::new(db.clone()).unwrap();
+        let mut other = snapshot();
+        other.player_id = 43;
+        store.save(&RuntimeSession::new("d","TAPTAP",1,"game",Some(43),"1",1,"MAIN"), other).unwrap();
+        store.save(&session("STEAM_CN"), snapshot()).unwrap();
+        let all = store.read_library(None).unwrap();
+        assert_eq!(serde_json::to_value(all).unwrap().as_array().unwrap().len(), 2);
+        let home = serde_json::from_value(serde_json::json!({"view":"home","uid":"42"})).unwrap();
+        let LibraryReply::Full(home) = store.read_library(Some(home)).unwrap() else { panic!() };
+        assert_eq!(home.len(), 1);
+        assert_eq!(home[0].snapshot.player_id, 42);
+        assert_eq!(home[0].snapshot.matches.as_ref().unwrap().len(), 1);
+        assert!(store.read_library(Some(LibraryQuery::Home { uid: "0".into(), first_of: None })).is_err());
+
+        let changes = |inventory, known| {
+            let query = LibraryQuery::Library { inventory, known, detail_flags: false };
+            let LibraryReply::Changes { entries } = store.read_library(Some(query)).unwrap() else { panic!() };
+            entries
+        };
+        let inventory = changes(true, HashMap::new());
+        assert!(inventory.iter().all(|e| e.account.as_ref().unwrap().snapshot.matches.as_ref().unwrap().is_empty()));
+        let first = changes(false, HashMap::new());
+        let flags = |known| {
+            let query = LibraryQuery::Library { inventory: false, known, detail_flags: true };
+            let LibraryReply::Changes { entries } = store.read_library(Some(query)).unwrap() else { panic!() };
+            entries
+        };
+        let local = flags(HashMap::new());
+        let local_versions = || local.iter().map(|e| (e.key.clone(), e.version.clone())).collect();
+        let versions = || first.iter().map(|e| (e.key.clone(), e.version.clone())).collect();
+        assert!(changes(false, versions()).iter().all(|e| e.account.is_none()));
+        let mut updated = snapshot();
+        updated.level += 1;
+        store.save(&session("STEAM_CN"), updated).unwrap();
+        let partial = changes(false, versions());
+        let entry = partial.iter().find(|e| e.key == "STEAM_CN:42").unwrap();
+        assert!(entry.account.as_ref().unwrap().snapshot.matches.as_ref().unwrap().is_empty());
+        assert_eq!(partial.iter().filter(|e| e.account.is_some()).count(), 1);
+
+        db.with_conn(|c| c.execute("INSERT INTO game_library_match_details
+            SELECT platform,player_id,record_key,'{}' FROM game_library_matches WHERE player_id=42",
+            []).map(|_| ()).map_err(storage)).unwrap();
+        let detail = changes(false, versions());
+        let entry = detail.iter().find(|e| e.key == "STEAM_CN:42").unwrap();
+        assert!(entry.account.as_ref().unwrap().snapshot.matches.as_ref().unwrap()[0].detail_available);
+        let delta = flags(local_versions());
+        let entry = delta.iter().find(|e| e.key == "STEAM_CN:42").unwrap();
+        assert_eq!(entry.detail_flags.as_deref(), Some("1"));
+        assert!(entry.account.as_ref().unwrap().snapshot.matches.as_ref().unwrap().is_empty());
+        let known = delta.iter().map(|e| (e.key.clone(), e.version.clone())).collect();
+        db.with_conn(|c| c.execute("DELETE FROM game_library_match_details", []).map(|_| ()).map_err(storage)).unwrap();
+        let removed = flags(known);
+        let entry = removed.iter().find(|e| e.key == "STEAM_CN:42").unwrap();
+        assert_eq!(entry.detail_flags.as_deref(), Some("0"));
+        assert!(entry.account.is_none());
+        let mut changed = snapshot();
+        changed.matches.as_mut().unwrap()[0].rank = 2;
+        store.save(&session("STEAM_CN"), changed).unwrap();
+        let updated = flags(local_versions());
+        let entry = updated.iter().find(|e| e.key == "STEAM_CN:42").unwrap();
+        assert!(entry.detail_flags.is_none());
+        assert_eq!(entry.account.as_ref().unwrap().snapshot.matches.as_ref().unwrap()[0].rank, 2);
+    }
+    #[test]
+    fn home_reads_first_linked_channel_before_decoding_history() {
+        let db = Database::in_memory().unwrap();
+        let store = GameLibraryStore::new(db.clone()).unwrap();
+        for platform in ["STEAM_CN", "TAPTAP", "STEAM_GLOBAL"] {
+            store.save(&session(platform), snapshot()).unwrap();
+        }
+        db.with_conn(|c| c.execute("UPDATE game_library_accounts SET observed_at =
+            CASE WHEN platform='STEAM_GLOBAL' THEN '2026-02-01' ELSE '2026-01-01' END", [])
+            .map(|_| ()).map_err(storage)).unwrap();
+        let read = |query| {
+            let LibraryReply::Full(rows) = store.read_library(Some(serde_json::from_value(query).unwrap())).unwrap()
+                else { panic!() };
+            rows.into_iter().map(|row| row.platform).collect::<Vec<_>>()
+        };
+        let linked = serde_json::json!({"view":"home","uid":"42","firstOf":["TAPTAP","STEAM_CN"]});
+        assert_eq!(read(serde_json::json!({"view":"home","uid":"42"})).len(), 3);
+        assert_eq!(read(linked.clone()), vec!["STEAM_CN"]);
+        assert!(read(serde_json::json!({"view":"home","uid":"42","firstOf":[]})).is_empty());
+        db.with_conn(|c| c.execute_batch("UPDATE game_library_accounts SET observed_at='2026-01-02' WHERE platform='TAPTAP';
+            UPDATE game_library_matches SET record='bad' WHERE platform='STEAM_CN';").map_err(storage)).unwrap();
+        assert_eq!(read(linked), vec!["TAPTAP"]);
+    }
+
     #[test]
     fn profile_pages_preserve_equal_timestamps_and_scope() {
         let store = GameLibraryStore::new(Database::in_memory().unwrap()).unwrap();
@@ -732,7 +814,10 @@ mod tests {
         let dir=tempfile::tempdir().unwrap();
         let path=dir.path().join("library.db");
         let store=GameLibraryStore::new(Database::init(&path).unwrap()).unwrap();
-        let mut data=snapshot(); data.matches=Some(Vec::new());
+        let mut data=snapshot(); data.matches=None;
+        store.save(&session("STEAM_CN"),data.clone()).unwrap();
+        assert!(store.accounts().unwrap()[0].snapshot.matches.is_none());
+        data.matches=Some(Vec::new());
         store.save(&session("STEAM_CN"),data.clone()).unwrap();
         data.matches=None;
         store.save(&session("STEAM_CN"),data).unwrap();

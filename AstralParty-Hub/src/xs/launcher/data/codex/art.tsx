@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { replayChipIcon } from '../../../../pages/player/replay/replayChipIcons';
 import {
@@ -29,12 +29,17 @@ import './codex.css';
 
 // -- 图 ------------------------------------------------------------------------
 
+// 原图和模组图要用同一份游戏。只订阅目录，启动进度和进程状态变化不用重画每一格。
+export const ArtInstallation = createContext<string | undefined>(undefined);
+const ArtInSide = createContext(false);
+
 /** 图鉴里的一张游戏图。读不到图时退回名字首字的方块。 */
 export function GameArt({ asset, name, className = '' }: { asset?: string; name: string; className?: string }) {
+  const installationId = useContext(ArtInstallation);
   const raw = asset ? gameCatalog.assets[asset] : '';
   // 启动器里的图直接读装好的游戏。开发时在浏览器里预览没有游戏可读，退回仓库里自带的那份。
   const preview = import.meta.env.DEV && !isTauriRuntime() && asset ? `/catalog/${asset}.webp` : '';
-  const src = asset ? installedArtworkUrl(asset) || steamAnimatedEmoteUrl(asset) || (raw ? assetUrl(raw) : '') || preview : '';
+  const src = asset ? installedArtworkUrl(asset, installationId) || steamAnimatedEmoteUrl(asset) || (raw ? assetUrl(raw, installationId) : '') || preview : '';
   const [failed, setFailed] = useState('');
   if (!src || failed === src) {
     return (
@@ -48,29 +53,39 @@ export function GameArt({ asset, name, className = '' }: { asset?: string; name:
 
 /** 这一类图鉴里，哪些图被装着的模组换掉了。 */
 export function useArtMods(kind: 'character' | 'card' | 'chip' | 'map') {
-  const data = useEncyclopediaModOverrides(kind);
+  const { installationId, target: { channel } } = useLaunch();
+  // 外壳已核过目录。所选渠道暂无目录时用原图，不能拿其他渠道的模组垫底。
+  const data = useEncyclopediaModOverrides(kind, installationId);
   const [showMod, setShowMod] = useKept('mod-art', true);
   const [onlyReplaced, setOnlyReplaced] = useKept(`${kind}s.replaced`, false);
   const { overridesByAsset, overridesByEntity } = data;
   /** 先按图片名找，再按条目编号找；开着的模组优先。按编号会找到它的任何一张图（头像、表情也算），要画出来的那张只按图片名找。 */
   const pick = useCallback(
     (entityId: number | string | null, ...assets: Array<string | undefined>): EncyclopediaAssetOverride | null => {
-      const pool: EncyclopediaAssetOverride[] = [];
-      for (const asset of assets) if (asset) pool.push(...(overridesByAsset.get(asset.toLowerCase()) ?? []));
-      if (entityId != null) pool.push(...(overridesByEntity.get(String(entityId)) ?? []));
-      return pool.find((entry) => entry.enabled) ?? pool[0] ?? null;
+      let first: EncyclopediaAssetOverride | undefined;
+      for (const asset of assets) {
+        if (!asset) continue;
+        const entries = overridesByAsset.get(asset.toLowerCase());
+        first ??= entries?.[0];
+        const enabled = entries?.find(entry => entry.enabled);
+        if (enabled) return enabled;
+      }
+      const byId = entityId != null ? overridesByEntity.get(String(entityId)) : undefined;
+      return byId?.find(entry => entry.enabled) ?? first ?? byId?.[0] ?? null;
     },
     [overridesByAsset, overridesByEntity],
   );
-  return {
-    installationId: data.installationId,
+  return useMemo(() => ({
+    // 原图地址也随渠道变化，即便两个渠道都还没有登记目录。
+    channel,
+    installationId,
     replacedCount: data.replacedCount,
     showMod,
     setShowMod,
     onlyReplaced: onlyReplaced && data.replacedCount > 0,
     setOnlyReplaced,
     pick,
-  };
+  }), [channel, installationId, data.replacedCount, showMod, setShowMod, onlyReplaced, setOnlyReplaced, pick]);
 }
 export type ArtMods = ReturnType<typeof useArtMods>;
 
@@ -136,41 +151,112 @@ export function ModNote({
   );
 }
 
+// 预读距离要从真正的滚动区算起。只给窗口加边距时，外壳会先把下一行裁掉。
+const artVisibility = new Map<Element | null | 'detail', {
+  observer: IntersectionObserver;
+  listeners: Map<Element, (near: boolean) => void>;
+}>();
+function observeArtIn(root: Element | null | 'detail', element: Element, notify: (near: boolean) => void) {
+  let group = artVisibility.get(root);
+  if (!group) {
+    const listeners = new Map<Element, (near: boolean) => void>();
+    // scrollMargin 同时作用于外壳和嵌套的详情栏，不再叠加 rootMargin。
+    const options = root === 'detail' ? {} : root && 'scrollMargin' in IntersectionObserver.prototype
+      ? { root, scrollMargin: '220px' } : { root, rootMargin: '220px' };
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) listeners.get(entry.target)?.(entry.isIntersecting);
+    }, options);
+    group = { observer, listeners };
+    artVisibility.set(root, group);
+  }
+  const { observer, listeners } = group;
+  listeners.set(element, notify);
+  observer.observe(element);
+  return () => {
+    listeners.delete(element);
+    observer.unobserve(element);
+    if (!listeners.size) {
+      observer.disconnect();
+      artVisibility.delete(root);
+    }
+  };
+}
+
+// 旧版 WebView 不认识 scrollMargin。详情栏的内容加载或窗口变窄后才可能需要单独滚动。
+const artSides = new Map<Element, { resize: ResizeObserver; updates: Set<() => void> }>();
+function observeArt(element: Element, notify: (near: boolean) => void, visibleDetail?: (visible: boolean) => void) {
+  // 详情大图只有在眼前才优先。皮肤格也会预览停用的模组，不能仅按 preview 标记判断。
+  const detail = visibleDetail && element.closest('.xs-codex-figure') ? visibleDetail : undefined;
+  if (typeof IntersectionObserver === 'undefined') {
+    notify(true);
+    detail?.(true);
+    return;
+  }
+  const stop = observeNear(element, notify);
+  if (!detail) return stop;
+  const stopDetail = observeArtIn('detail', element, detail);
+  return () => { stopDetail(); stop(); };
+}
+function observeNear(element: Element, notify: (near: boolean) => void) {
+  const shell = element.closest('.xs-shell-content');
+  const side = !('scrollMargin' in IntersectionObserver.prototype) && element.closest('.xs-codex-side');
+  if (!side) return observeArtIn(shell, element, notify);
+  const currentRoot = () => side.clientHeight > 0 && side.scrollHeight > side.clientHeight ? side : shell;
+  let root = currentRoot();
+  let stop = observeArtIn(root, element, notify);
+  if (typeof ResizeObserver === 'undefined') return stop;
+  const update = () => {
+    const next = currentRoot();
+    if (root === next) return;
+    stop();
+    root = next;
+    stop = observeArtIn(root, element, notify);
+  };
+  let watch = artSides.get(side);
+  if (!watch) {
+    const updates = new Set<() => void>();
+    const resize = new ResizeObserver(() => updates.forEach(check => check()));
+    watch = { resize, updates };
+    artSides.set(side, watch);
+    resize.observe(side);
+  }
+  const { resize, updates } = watch;
+  updates.add(update);
+  return () => {
+    stop();
+    updates.delete(update);
+    if (!updates.size) {
+      resize.disconnect();
+      artSides.delete(side);
+    }
+  };
+}
+
 function ReplacedArt({
   installationId,
   override,
+  preview,
   asset,
   name,
   className,
 }: {
   installationId: string;
   override: EncyclopediaAssetOverride;
+  preview: boolean;
   asset?: string;
   name: string;
   className?: string;
 }) {
   const host = useRef<HTMLSpanElement>(null);
-  const [near, setNear] = useState(false);
+  // 换选时只让详情大图先看缓存。皮肤墙也传 preview，详情栏里的相关卡牌则是缩略图。
+  const inSide = useContext(ArtInSide);
+  const [near, setNear] = useState<boolean | 'cached'>(inSide && preview ? 'cached' : false);
+  const [visibleDetail, setVisibleDetail] = useState(false);
   // 模组的图要从游戏文件里现解，滚到附近才去读。
   useEffect(() => {
-    const element = host.current;
-    if (!element || typeof IntersectionObserver === 'undefined') {
-      setNear(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setNear(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '220px' },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [override.bundlePath, override.assetName]);
-  const { src } = useModTexturePreview(installationId, override, near);
+    if (host.current) return observeArt(host.current, setNear, setVisibleDetail);
+  }, []);
+  const { src } = useModTexturePreview(installationId, override, near, visibleDetail);
   return (
     <span ref={host} className="xs-art-host">
       {src ? <img className={`xs-art ${className ?? ''}`} src={src} alt={name} loading="lazy" /> : <GameArt asset={asset} name={name} className={className} />}
@@ -198,7 +284,7 @@ export function ModArt({
   preview?: boolean;
 }) {
   if (override && (override.enabled || preview) && mods.showMod && mods.installationId) {
-    return <ReplacedArt installationId={mods.installationId} override={override} asset={asset} name={name} className={className} />;
+    return <ReplacedArt installationId={mods.installationId} override={override} preview={preview} asset={asset} name={name} className={className} />;
   }
   return <GameArt asset={asset} name={name} className={className} />;
 }
@@ -264,10 +350,13 @@ const monstersOf = (map: CodexMap) => [...new Set(map.difficulties?.flatMap((lev
 const statuses = statusTable.statuses as unknown as Record<string, [name: string, note: string] | undefined>;
 
 type Mention = { book: Book; id: number; name: string };
-const byName = (rows: Array<{ id: number; name: string }>, name: string) => {
-  const same = rows.filter((row) => row.name === name);
-  return same.length === 1 ? same[0].id : null;
-};
+function uniqueNames(rows: Array<{ id: number; name: string }>) {
+  const index = new Map<string, number | null>();
+  for (const { id, name } of rows) index.set(name, index.has(name) ? null : id);
+  return index;
+}
+const namedCards = uniqueNames(cards);
+const namedChips = uniqueNames(chips);
 
 /**
  * 把游戏原文切成一段段文字和一个个提到的卡牌、筹码。
@@ -283,7 +372,7 @@ function pieces(text: string): Array<string | Mention> {
     const [whole, kind, id, inner, before, name] = hit;
     const lead = text.slice(from, hit.index);
     if (before) {
-      const found = before === '张' ? byName(cards, name) : byName(chips, name);
+      const found = (before === '张' ? namedCards : namedChips).get(name) ?? null;
       parts.push(lead + before, found === null ? `【${name}】` : { book: before === '张' ? 'cards' : 'chips', id: found, name });
     } else {
       const card = kind === 'Card' ? cardById.get(Number(id)) : undefined;
@@ -395,9 +484,10 @@ interface Line {
   names: string[];
   texts: string[];
 }
-let lines: Line[] | null = null;
+type SearchLine = Line & { lower: string[] };
+let lines: SearchLine[] | null = null;
 
-function everything(): Line[] {
+function everything(): SearchLine[] {
   lines ??= [
     ...characters.map((one): Line => ({
       part: 'character',
@@ -411,7 +501,7 @@ function everything(): Line[] {
     ...maps.map((one): Line => ({ part: 'map', id: one.id, names: [one.name], texts: [gameText(one.description), monstersOf(one).join('、')] })),
     ...modes.map((one): Line => ({ part: 'mode', id: one.id, names: [one.name], texts: [gameText(one.description), gameText(rulesOf(one))] })),
     ...effects.map((one): Line => ({ part: 'effect', id: one.id, names: [one.name], texts: [gameText(one.description)] })),
-  ];
+  ].map(line => ({ ...line, names: line.names.map(loose), lower: line.texts.map(text => text.toLowerCase()) }));
   return lines;
 }
 
@@ -422,12 +512,12 @@ function search(needle: string): Hits {
   const hits: Hits = { character: new Map(), card: new Map(), art: new Map(), chip: new Map(), map: new Map(), mode: new Map(), effect: new Map() };
   const bare = loose(needle);
   for (const line of everything()) {
-    if (String(line.id) === needle || (bare && line.names.some((name) => loose(name).includes(bare)))) {
+    if (String(line.id) === needle || (bare && line.names.some(name => name.includes(bare)))) {
       hits[line.part].set(line.id, '');
       continue;
     }
-    const text = line.texts.find((entry) => entry.toLowerCase().includes(needle));
-    if (text) hits[line.part].set(line.id, text);
+    const index = line.lower.findIndex(entry => entry.includes(needle));
+    if (index >= 0) hits[line.part].set(line.id, line.texts[index]);
   }
   return hits;
 }
@@ -435,8 +525,12 @@ function search(needle: string): Hits {
 /** 只留搜到的，名字对上的在前，只在说明里提到的在后。没在搜索时原样返回。 */
 export function ranked<T extends { id: number }>(rows: T[], hits?: Map<number, string>): T[] {
   if (!hits) return rows;
-  const found = rows.filter((row) => hits.has(row.id));
-  return [...found.filter((row) => !hits.get(row.id)), ...found.filter((row) => hits.get(row.id))];
+  const names: T[] = [], mentioned: T[] = [];
+  for (const row of rows) {
+    const match = hits.get(row.id);
+    if (match !== undefined) (match ? mentioned : names).push(row);
+  }
+  return names.concat(mentioned);
 }
 
 /** 搜了什么、各本筛选到哪、选中了谁。换一本或者返回来时还是原样，从数据页重新进来就从头开始。只在这次打开期间记着。 */
@@ -467,7 +561,7 @@ interface Arrival {
 }
 
 export function useCodex(book: Book) {
-  const { zh } = useLaunch();
+  const { zh, installationId } = useLaunch();
   const { pathname, state } = useLocation();
   const arrival = state as Arrival | null;
   const cameBack = useCameBack();
@@ -482,7 +576,7 @@ export function useCodex(book: Book) {
   const [query, setQuery] = useKept('query', '');
   const needle = query.trim().toLowerCase();
   const hits = useMemo(() => (needle ? search(needle) : null), [needle]);
-  return { book, zh, sibling, query, setQuery, needle, hits };
+  return { book, zh, installationId, sibling, query, setQuery, needle, hits };
 }
 type Codex = ReturnType<typeof useCodex>;
 
@@ -666,10 +760,12 @@ export function CodexPage({
           {count}
         </span>
       </div>
-      <div ref={body} className="xs-codex-body xs-page--pick">
-        <div className="xs-page-main">{children}</div>
-        {side}
-      </div>
+      <ArtInstallation.Provider value={codex.installationId}>
+        <div ref={body} className="xs-codex-body xs-page--pick">
+          <div className="xs-page-main">{children}</div>
+          {side}
+        </div>
+      </ArtInstallation.Provider>
     </div>
   );
 }
@@ -680,22 +776,37 @@ export const isTyping = (target: EventTarget | null) => Boolean((target as HTMLE
 
 /** 按坐标找旁边的那一格。一行几格由窗口大小决定，所以不按序号算，直接看它们现在画在哪。左右键走到这一行的头就停住。 */
 function neighbour(from: HTMLElement, all: HTMLElement[], key: string): HTMLElement | undefined {
-  const middle = (element: HTMLElement) => {
-    const box = element.getBoundingClientRect();
-    return [box.left + box.width / 2, box.top + box.height / 2];
-  };
-  const [x, y] = middle(from);
-  let best: HTMLElement | undefined;
+  const origin = from.getBoundingClientRect();
+  const x = origin.left + origin.width / 2, y = origin.top + origin.height / 2;
+  const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+  const direction = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+  const limit = horizontal ? from.offsetHeight / 2 : Infinity;
+  // 图鉴的两种网格都按 DOM 顺序逐行排列、同一行顶边对齐。其他布局仍从头逐项量。
+  const ordered = all.every(cell => cell.matches?.('.xs-codex-grid > li > .xs-codex-cell, .xs-codex-rows > li > .xs-codex-row'));
+  const start = ordered ? all.indexOf(from) : -1;
+  let best = -1;
   let least = Infinity;
-  for (const element of all) {
-    if (element === from) continue;
-    const [ex, ey] = middle(element);
-    const [ahead, aside] = { ArrowUp: [y - ey, ex - x], ArrowDown: [ey - y, ex - x], ArrowLeft: [x - ex, ey - y], ArrowRight: [ex - x, ey - y] }[key] ?? [0, 0];
-    if (ahead < 8 || (/Left|Right/.test(key) && Math.abs(aside) > from.offsetHeight / 2)) continue;
-    const far = ahead + Math.abs(aside) * 3;
-    if (far < least) [best, least] = [element, far];
+  for (const step of [-1, 1]) {
+    let rowTop = origin.top;
+    for (let i = start + step; i >= 0 && i < all.length; i += step) {
+      if (all[i] === from) continue;
+      const box = all[i].getBoundingClientRect();
+      if (start >= 0 && box.top !== rowTop) {
+        // 换行时，向下看新行的顶边，向上看刚经过那行的顶边。
+        // 后面的格子至少隔这么远；同分时仍取文档里靠前的那个。
+        const gap = step > 0 ? box.top - y : y - rowTop;
+        if (horizontal ? gap > limit : step !== direction || gap > least) break;
+        rowTop = box.top;
+      }
+      const ex = box.left + box.width / 2, ey = box.top + box.height / 2;
+      const ahead = direction * (horizontal ? ex - x : ey - y);
+      const aside = Math.abs(horizontal ? ey - y : ex - x);
+      if (ahead < 8 || aside > limit) continue;
+      const far = ahead + aside * 3;
+      if (far < least || (far === least && i < best)) [best, least] = [i, far];
+    }
   }
-  return best;
+  return all[best];
 }
 
 /**
@@ -704,7 +815,10 @@ function neighbour(from: HTMLElement, all: HTMLElement[], key: string): HTMLElem
  */
 export function useCells(keys: string[], current: string, onMove?: (key: string) => void) {
   const box = useRef<HTMLDivElement>(null);
+  const pending = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => pending.current?.(), []);
   const [at, setAt] = useState('');
+  const onFocus = useCallback((event: FocusEvent<HTMLElement>) => setAt(event.currentTarget.dataset.cell ?? ''), []);
   const stop = keys.includes(at) ? at : keys.includes(current) ? current : keys[0];
   const all = () => [...(box.current?.querySelectorAll<HTMLElement>('[data-cell]') ?? [])];
   const find = (key: string) => box.current?.querySelector<HTMLElement>(`[data-cell="${CSS.escape(key)}"]`);
@@ -712,6 +826,33 @@ export function useCells(keys: string[], current: string, onMove?: (key: string)
     if (!cell?.dataset.cell) return;
     cell.focus();
     onMove?.(cell.dataset.cell);
+  };
+  // 和外壳的滚动恢复一样，等布局时遇到新操作就让开。打开地图等页面时，
+  // 点名的列表可能还没挂载；原本已经挂载的列表则不能把定位交给下一面。
+  const locate = (key: string, returning: boolean, apply: (cell: HTMLElement) => void) => {
+    pending.current?.();
+    const owner = box.current;
+    const before = document.activeElement;
+    const input = ['wheel', 'pointerdown', 'keydown'] as const;
+    const stop = () => {
+      if (pending.current !== stop) return;
+      pending.current = null;
+      input.forEach(type => window.removeEventListener(type, stop, true));
+      if (returning) window.clearTimeout(id);
+      else cancelAnimationFrame(id);
+    };
+    const run = () => {
+      if (pending.current !== stop) return;
+      stop();
+      if (owner && owner !== box.current) return;
+      const active = document.activeElement;
+      if (active && active !== before && active !== document.body && !active.matches('.xs-shell-content')) return;
+      const cell = find(key);
+      if (cell) apply(cell);
+    };
+    const id = returning ? window.setTimeout(run, 80) : requestAnimationFrame(run);
+    pending.current = stop;
+    input.forEach(type => window.addEventListener(type, stop, { capture: true, passive: true }));
   };
   return {
     /** 放在这面格子外面的那一层上。 */
@@ -726,27 +867,26 @@ export function useCells(keys: string[], current: string, onMove?: (key: string)
       },
     },
     /** 放在每一格上。 */
-    cell: (key: string) => ({ 'data-cell': key, tabIndex: key === stop ? 0 : -1, onFocus: () => setAt(key) }),
+    cell: (key: string) => ({ 'data-cell': key, tabIndex: key === stop ? 0 : -1, onFocus }),
     enter: () => go(all()[0]),
     /**
      * 这一格不在眼前就滚过去，放在中间。换页时外壳会先滚回最上面，所以晚一帧。
      * 点名要看它的带上 focus：焦点也放过去，接着从这一格往下走。
      */
     reveal: (key: string, { focus = false } = {}) =>
-      requestAnimationFrame(() => {
-        const cell = find(key);
-        const page = cell?.closest('.xs-shell-content')?.getBoundingClientRect();
-        if (!cell || !page) return;
+      locate(key, false, cell => {
+        const page = cell.closest('.xs-shell-content')?.getBoundingClientRect();
+        if (!page) return;
         const { top, bottom } = cell.getBoundingClientRect();
         if (bottom > page.bottom || top < page.top + parseFloat(getComputedStyle(cell).scrollMarginTop)) cell.scrollIntoView({ block: 'center' });
         if (focus) cell.focus({ preventScroll: true });
       }),
     /** 返回来时，键盘焦点回到刚才那一格；它不在原来滚到的那一屏里，就再滚到它。外壳滚回去要一两帧，等它做完。 */
     comeBack: (key: string) =>
-      window.setTimeout(() => {
-        find(key)?.focus({ preventScroll: true });
-        find(key)?.scrollIntoView({ block: 'nearest' });
-      }, 80),
+      locate(key, true, cell => {
+        cell.focus({ preventScroll: true });
+        cell.scrollIntoView({ block: 'nearest' });
+      }),
   };
 }
 
@@ -801,7 +941,7 @@ export function CodexWall<T extends { id: number }>({
   children: (row: T, line: string) => ReactNode;
 }) {
   const line = (row: T) => hits?.get(row.id) ?? '';
-  const others = rows.filter(line);
+  const others = hits ? rows.filter(line) : [];
   const list = (part: T[], name: string) => (
     <ul className={className} aria-label={name}>
       {part.map((row) => (
@@ -811,7 +951,7 @@ export function CodexWall<T extends { id: number }>({
   );
   return (
     <>
-      {rows.length > others.length && list(rows.filter((row) => !line(row)), label)}
+      {rows.length > others.length && list(others.length ? rows.filter((row) => !line(row)) : rows, label)}
       {others.length > 0 && (
         <section className="xs-codex-group">
           <h2>
@@ -886,7 +1026,7 @@ export function CodexSide({ id, label, children }: { id: string; label: string; 
   }, [id]);
   return (
     <aside ref={side} className="xs-page-side xs-codex-side" aria-label={label}>
-      {children}
+      <ArtInSide.Provider value={true}>{children}</ArtInSide.Provider>
     </aside>
   );
 }

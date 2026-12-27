@@ -43,6 +43,11 @@ export const channelName = (platform: string, zh: boolean) => CHANNELS[platform]
 /** 战绩里的时间有的是秒，有的是毫秒，账号资料里是一串日期。 */
 const moment = (time: number | string) => new Date(typeof time === 'number' && time < 1e12 ? time * 1000 : time);
 const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+const englishDate = (year?: 'numeric') => new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC', month: 'short', day: 'numeric', year,
+});
+let shortDate: Intl.DateTimeFormat | undefined;
+let fullDate: Intl.DateTimeFormat | undefined;
 
 /** 哪一天：今天、昨天、12 月 21 日。不是今年的才写年份。 */
 export function dayWords(time: number | string, zh: boolean): string {
@@ -53,7 +58,13 @@ export function dayWords(time: number | string, zh: boolean): string {
   if (days === 1) return zh ? '昨天' : 'Yesterday';
   const year = date.getFullYear() === now.getFullYear() ? undefined : date.getFullYear();
   if (zh) return `${year ? `${year} 年 ` : ''}${date.getMonth() + 1} 月 ${date.getDate()} 日`;
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: year ? 'numeric' : undefined });
+  // 按当前时区取当地年月日，只让格式器排版。这样上千局共用两种格式，切换时区后也不会沿用旧时区。
+  const localDay = new Date(0).setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  if (!Number.isFinite(localDay)) {
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: year ? 'numeric' : undefined });
+  }
+  const formatter = year ? (fullDate ??= englishDate('numeric')) : (shortDate ??= englishDate());
+  return formatter.format(localDay);
 }
 
 export function clockWords(time: number | string): string {

@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Component, lazy, memo, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { cardTypes, gameCatalog, libraryCharacterName } from '../../../../shared/gameLibrary';
 import type { LibraryCard } from '../../../../shared/gameLibrary';
@@ -44,6 +44,18 @@ const spineAssets = (gameCatalog as unknown as { spineAssets?: Record<string, Sp
 const usedTypes = [...new Set(cards.map((card) => card.type))].sort((a, b) => a - b);
 const typeName = (card: LibraryCard) => cardTypes[card.type] || '其他';
 const entryOf = (card: LibraryCard, art: AltArt | null = null): Entry => ({ id: art?.id ?? card.id, card, art });
+type CardVersion = { owner: Entry; art: AltArt | null };
+// 搜索、类型或模组筛选可能直接换掉选中格。临时切换的原画和异画都只属于原来的格子。
+function shownEntry(picked: Entry, version?: CardVersion): Entry {
+  return version?.owner === picked ? entryOf(picked.card, version.art) : picked;
+}
+
+const cardShelf = cards.map(card => entryOf(card));
+const dedicatedShelf = cardShelf.filter(entry => entry.card.dedicated);
+const artShelf = altArts.flatMap(art => {
+  const card = cardById.get(art.cardId);
+  return card ? [entryOf(card, art)] : [];
+});
 /** 异画都叫“某某（异画）”，在写明了是异画的地方，括号里的是多余的。 */
 const artName = (art: AltArt) => art.name.replace(/（异画）$/, '');
 /** 哪些角色的技能会用到这张卡。 */
@@ -51,7 +63,35 @@ const usersOf = (card: LibraryCard) =>
   characters.filter((one) => [...one.skills, ...one.pveSkills].some((skill) => skill.description.includes(`[Astral=Card:${card.id}]`)));
 
 /** 这张卡面被哪个模组换了。原卡面和异画是两张图，换了一张，另一张还是原来的。 */
-const modOf = (mods: ArtMods, { card, art }: Pick<Entry, 'card' | 'art'>) => (art ? mods.pick(null, art.image || card.image) : mods.pick(card.id, card.image));
+const modOf = (mods: Pick<ArtMods, 'pick'>, { card, art }: Pick<Entry, 'card' | 'art'>) => (art ? mods.pick(null, art.image || card.image) : mods.pick(card.id, card.image));
+
+// 方向键只会改变选中格和焦点格。保留其他格的图片、名称和高亮，不重复查素材。
+const CardTile = memo(function CardTile({
+  entry, mods, needle, line, zh, ownership, active, select, ...cell
+}: ReturnType<ReturnType<typeof useCells>['cell']> & {
+  entry: Entry; mods: ArtMods; needle: string; line: string; zh: boolean;
+  ownership: string; active: boolean; select: (id: number) => void;
+}) {
+  const { card, art, id } = entry;
+  return (
+    <CodexCell
+      name={art ? artName(art) : card.name || `#${card.id}`}
+      needle={needle}
+      note={
+        line
+          ? near(line, needle)
+          : art
+            ? ownership || (zh ? '异画' : 'Alternate art')
+            : `${typeName(card)}${card.cost > 0 ? (zh ? `，费用 ${card.cost}` : `, cost ${card.cost}`) : ''}`
+      }
+      aria-pressed={active}
+      onClick={() => select(id)}
+      {...cell}
+    >
+      <CardStill entry={entry} mods={mods} />
+    </CodexCell>
+  );
+});
 
 /** 一张卡面的静态图。异画没有现成的图时，用它动画的封面垫上。preview 见 ModArt。 */
 function CardStill({ entry, mods, preview = false }: { entry: Entry; mods: ArtMods; preview?: boolean }) {
@@ -60,13 +100,13 @@ function CardStill({ entry, mods, preview = false }: { entry: Entry; mods: ArtMo
   const name = art?.name || card.name;
   const override = modOf(mods, entry);
   const replaced = !!override && (override.enabled || preview) && mods.showMod;
-  const poster = !replaced && art?.spine && !installedArtworkUrl(asset) ? spineAssets[art.spine]?.poster : undefined;
+  const poster = !replaced && art?.spine && !installedArtworkUrl(asset, mods.installationId) ? spineAssets[art.spine]?.poster : undefined;
   if (poster) {
-    const back = art?.image && gameCatalog.assets[art.image] ? assetUrl(gameCatalog.assets[art.image]) : undefined;
+    const back = art?.image && gameCatalog.assets[art.image] ? assetUrl(gameCatalog.assets[art.image], mods.installationId) : undefined;
     return (
       <img
         className="xs-art"
-        src={assetUrl(poster)}
+        src={assetUrl(poster, mods.installationId)}
         alt={name}
         loading="lazy"
         style={back ? { backgroundImage: `url("${back}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}
@@ -104,7 +144,11 @@ function CardFigure({ entry, mods, play, onFail }: { entry: Entry; mods: ArtMods
         <MotionOnly>
           {play && (
             <Suspense fallback={null}>
-              <SpineCardArt asset={{ ...spine, skeleton: assetUrl(spine.skeleton), atlas: assetUrl(spine.atlas) }} onReady={() => setReady(true)} onError={onFail} />
+              <SpineCardArt
+                asset={{ ...spine, skeleton: assetUrl(spine.skeleton, mods.installationId), atlas: assetUrl(spine.atlas, mods.installationId) }}
+                onReady={() => setReady(true)}
+                onError={onFail}
+              />
             </Suspense>
           )}
         </MotionOnly>
@@ -129,7 +173,7 @@ function footWords(phase: Library['phase'], zh: boolean): [string, string] | nul
 export function CardsPage() {
   const codex = useCodex('cards');
   const { zh, hits, needle, setQuery } = codex;
-  const library = useLibrary();
+  const library = useLibrary(false, 'inventory');
   const mods = useArtMods('card');
   // 从玩家资料的“异画”过来，先看异画。返回来时看的是记着的那一栏，不再管它。
   const forArt = (useLocation().state as { xsTab?: string } | null)?.xsTab === 'art';
@@ -137,29 +181,27 @@ export function CardsPage() {
   const [type, setType] = useKept('cards.type', 'all');
   const [selected, setSelected] = useKept('cards.selected', 0);
   /** 右边临时换着看的卡面版本；undefined 表示就看左边点的那张。 */
-  const [version, setVersion] = useState<AltArt | null | undefined>(undefined);
+  const [version, setVersion] = useState<CardVersion>();
   const [motion, setMotion] = useKept('motion', true);
 
   const ownedArts = library.account?.snapshot.altArts;
-  const owned = (art: AltArt) => (!ownedArts ? '' : ownedArts.includes(art.id) ? (zh ? '已拥有' : 'Owned') : zh ? '未拥有' : 'Not owned');
+  const ownedIds = useMemo(() => ownedArts && new Set(ownedArts), [ownedArts]);
+  const owned = (art: AltArt) => (!ownedIds ? '' : ownedIds.has(art.id) ? (zh ? '已拥有' : 'Owned') : zh ? '未拥有' : 'Not owned');
   /** 这一栏里的全部，还没按搜索和类型筛。 */
-  const shelf: Entry[] =
-    tab === 'art'
-      ? altArts.flatMap((art) => {
-          const card = cardById.get(art.cardId);
-          return card ? [entryOf(card, art)] : [];
-        })
-      : cards.filter((card) => tab !== 'dedicated' || card.dedicated).map((card) => entryOf(card));
-  const replaced = shelf.filter((entry) => modOf(mods, entry));
-  const entries = ranked(mods.onlyReplaced ? replaced : shelf, tab === 'art' ? hits?.art : hits?.card).filter(
-    ({ card, art }) => !!art || type === 'all' || card.type === Number(type),
-  );
+  const shelf = tab === 'art' ? artShelf : tab === 'dedicated' ? dedicatedShelf : cardShelf;
+  const { pick, onlyReplaced } = mods;
+  const replaced = useMemo(() => shelf.filter(entry => modOf({ pick }, entry)), [shelf, pick]);
+  const matches = tab === 'art' ? hits?.art : hits?.card;
+  const entries = useMemo(() => {
+    const ordered = ranked(onlyReplaced ? replaced : shelf, matches);
+    return type === 'all' || tab === 'art' ? ordered : ordered.filter(({ card }) => card.type === Number(type));
+  }, [onlyReplaced, replaced, shelf, matches, type, tab]);
 
   const picked = entries.find((entry) => entry.id === selected) ?? entries[0];
-  const select = (id: number) => {
+  const select = useCallback((id: number) => {
     setSelected(id);
     setVersion(undefined);
-  };
+  }, [setSelected]);
   const cells = useCells(entries.map((entry) => String(entry.id)), String(picked?.id), (key) => select(Number(key)));
   const openCard = (id: number) => {
     setTab('cards');
@@ -171,9 +213,9 @@ export function CardsPage() {
   };
   usePicked(openCard, () => cells.reveal(String(selected)));
 
-  const shown = picked && entryOf(picked.card, version === undefined ? picked.art : version);
+  const shown = picked && shownEntry(picked, version);
   const foot = tab === 'art' && !ownedArts && footWords(library.phase, zh);
-  const dedicatedHits = hits && cards.filter((card) => card.dedicated && hits.card.has(card.id)).length;
+  const dedicatedHits = hits && dedicatedShelf.filter(entry => hits.card.has(entry.id)).length;
   const tabs: Array<[Tab, string, string?]> = [
     ['cards', zh ? '全部卡牌' : 'All', hits ? String(hits.card.size) : undefined],
     ['dedicated', zh ? '角色专属' : 'Character', hits ? String(dedicatedHits) : undefined],
@@ -222,7 +264,7 @@ export function CardsPage() {
             owned={owned}
             zh={zh}
             onMotion={() => setMotion(!motion)}
-            onVersion={setVersion}
+            onVersion={art => setVersion({ owner: picked, art })}
             onCard={openCard}
           />
         )
@@ -237,23 +279,18 @@ export function CardsPage() {
             mentioned={zh ? '效果中提到' : 'Mentioned in effects'}
             className="xs-codex-grid"
           >
-            {({ id, card, art }, line) => (
-              <CodexCell
-                name={art ? artName(art) : card.name || `#${card.id}`}
+            {(entry, line) => (
+              <CardTile
+                entry={entry}
+                mods={mods}
                 needle={needle}
-                note={
-                  line
-                    ? near(line, needle)
-                    : art
-                      ? owned(art) || (zh ? '异画' : 'Alternate art')
-                      : `${typeName(card)}${card.cost > 0 ? (zh ? `，费用 ${card.cost}` : `, cost ${card.cost}`) : ''}`
-                }
-                aria-pressed={picked?.id === id}
-                onClick={() => select(id)}
-                {...cells.cell(String(id))}
-              >
-                <CardStill entry={{ id, card, art }} mods={mods} />
-              </CodexCell>
+                line={line}
+                zh={zh}
+                ownership={entry.art ? owned(entry.art) : ''}
+                active={picked?.id === entry.id}
+                select={select}
+                {...cells.cell(String(entry.id))}
+              />
             )}
           </CodexWall>
           {foot && (
@@ -306,16 +343,17 @@ function CardSide({
   const { card, art } = entry;
   const mod = modOf(mods, entry);
   /** 哪一张的动画放不了：它就是一张静态图，不给“停止动画”。 */
-  const [stuck, setStuck] = useState(0);
-  const moves = !!(videoOf(art) || spineOf(art)) && stuck !== entry.id && !(mod && mods.showMod);
-  const versions = altArts.filter((one) => one.cardId === card.id);
-  const related = card.relatedCards.flatMap((id) => (id !== card.id && cardById.get(id)) || []);
-  const users = usersOf(card);
+  const figure = `${mods.channel}:${mods.installationId}:${entry.id}`;
+  const [stuck, setStuck] = useState('');
+  const moves = !!(videoOf(art) || spineOf(art)) && stuck !== figure && !(mod && mods.showMod);
+  const versions = useMemo(() => altArts.filter(one => one.cardId === card.id), [card]);
+  const related = useMemo(() => card.relatedCards.flatMap(id => (id !== card.id && cardById.get(id)) || []), [card]);
+  const users = useMemo(() => usersOf(card), [card]);
   const name = art?.name || card.name || `#${card.id}`;
   return (
     <CodexSide id={String(card.id)} label={name}>
       <div className="xs-codex-face">
-        <CardFigure key={entry.id} entry={entry} mods={mods} play={moves && motion} onFail={() => setStuck(entry.id)} />
+        <CardFigure key={figure} entry={entry} mods={mods} play={moves && motion} onFail={() => setStuck(figure)} />
         <div className="xs-codex-named">
           <h2 className="xs-figure-line">{name}</h2>
           {moves && (
