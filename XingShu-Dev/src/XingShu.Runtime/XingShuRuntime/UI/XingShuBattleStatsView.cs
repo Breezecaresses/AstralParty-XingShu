@@ -36,9 +36,9 @@ namespace XingShuRuntime.UI
         private readonly LayoutElement[] _playerLayouts = new LayoutElement[4];
         private readonly Button[] _styleButtons = new Button[StyleNames.Length];
         private XingShuStatsMetricsPanel _metrics;
-        private Text _status, _styleNote, _keyNote, _sizeText, _alphaText, _backgroundText, _lettersText;
-        private Toggle _shownToggle, _lockedToggle, _reportToggle, _observeToggle;
-        private Slider _sizeSlider, _alphaSlider, _backgroundSlider, _lettersSlider;
+        private Text _status, _styleNote, _keyNote, _sizeText, _alphaText, _posXText, _posYText, _backgroundText, _lettersText;
+        private Toggle _shownToggle, _lockedToggle, _reportToggle, _keepFightToggle, _observeToggle;
+        private Slider _sizeSlider, _alphaSlider, _posXSlider, _posYSlider, _backgroundSlider, _lettersSlider;
         private bool _syncing;
         private float _next;
 
@@ -73,9 +73,9 @@ namespace XingShuRuntime.UI
 
         private void BuildLook(GameObject content)
         {
-            const float styles = 90f, note = styles + StyleHeight + 4f, sliders = note + NoteHeight + 8f, end = sliders + 2f * RowHeight;
+            const float styles = 126f, note = styles + StyleHeight + 4f, sliders = note + NoteHeight + 8f, end = sliders + 4f * RowHeight;
             GameObject card = AddCard(content, "StatsLookCard", "对局中的样子", end + NoteHeight + 12f);
-            Action restyled = null, sized = null, faded = null, broughtHome = null;
+            Action restyled = null, sized = null, faded = null, movedX = null, movedY = null, broughtHome = null;
 
             _lockedToggle = XingShuUIFactory.CreateToggle(card, "LockedToggle", "锁定位置", StatsBoardSettings.Locked,
                 Change<bool>(value => StatsBoardSettings.Locked = value));
@@ -91,6 +91,10 @@ namespace XingShuRuntime.UI
             }, 132f, 30f, 12);
             XingShuViewCardHelper.PlaceTopLeft(homeBtn.GetComponent<RectTransform>(), new Vector2(428f, -47f), new Vector2(132f, 30f));
             broughtHome = _peek.After(homeBtn);
+
+            _keepFightToggle = XingShuUIFactory.CreateToggle(card, "KeepFightToggle", "队友/本人进战时保持显示", StatsBoardSettings.KeepDuringFight,
+                Change<bool>(value => StatsBoardSettings.KeepDuringFight = value));
+            XingShuViewCardHelper.PlaceTopLeft(_keepFightToggle.GetComponent<RectTransform>(), new Vector2(Edge, -82f), new Vector2(280f, 32f));
 
             AddLabel(card, "StyleLabel", "样式", styles, StyleHeight);
             for (int i = 0; i < _styleButtons.Length; i++)
@@ -112,7 +116,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.AddPercentSliderRow(card, "Size", "大小", sliders, StatsBoardSettings.LeastSize, StatsBoardSettings.MostSize, StatsBoardSettings.Size,
                 value =>
                 {
-                    StatsBoardSettings.Size = value;
+                    StatsBoardSettings.Size = Mathf.Round(value * 20f) / 20f;
                     Sync();
                     sized?.Invoke();
                 }, () => _syncing, out _sizeSlider, out _sizeText);
@@ -125,6 +129,26 @@ namespace XingShuRuntime.UI
                     faded?.Invoke();
                 }, () => _syncing, out _alphaSlider, out _alphaText);
             faded = PlaceSlider(_alphaSlider, _alphaText, sliders + RowHeight);
+            XingShuViewCardHelper.AddSliderRow(card, "PosX", "水平位置", sliders + 2f * RowHeight,
+                StatsBoardSettings.LeastX, StatsBoardSettings.MostX, Mathf.Clamp(StatsBoardSettings.X, StatsBoardSettings.LeastX, StatsBoardSettings.MostX),
+                Units(StatsBoardSettings.X),
+                value =>
+                {
+                    StatsBoardSettings.SetX(Mathf.Round(value));
+                    Sync();
+                    movedX?.Invoke();
+                }, () => _syncing, out _posXSlider, out _posXText);
+            movedX = PlaceSlider(_posXSlider, _posXText, sliders + 2f * RowHeight);
+            XingShuViewCardHelper.AddSliderRow(card, "PosY", "垂直位置", sliders + 3f * RowHeight,
+                StatsBoardSettings.LeastY, StatsBoardSettings.MostY, Mathf.Clamp(StatsBoardSettings.Y, StatsBoardSettings.LeastY, StatsBoardSettings.MostY),
+                Units(StatsBoardSettings.Y),
+                value =>
+                {
+                    StatsBoardSettings.SetY(Mathf.Round(value));
+                    Sync();
+                    movedY?.Invoke();
+                }, () => _syncing, out _posYSlider, out _posYText);
+            movedY = PlaceSlider(_posYSlider, _posYText, sliders + 3f * RowHeight);
             _keyNote = AddNote(card, "KeyNote", "", Edge, end, NoteHeight);
         }
 
@@ -287,9 +311,12 @@ namespace XingShuRuntime.UI
                 Set(_shownToggle, BattleStatsOverlay.AutoShowPreference);
                 Set(_lockedToggle, StatsBoardSettings.Locked);
                 Set(_reportToggle, StatsBoardSettings.Report);
+                Set(_keepFightToggle, StatsBoardSettings.KeepDuringFight);
                 Set(_observeToggle, XingShuConfigService.GetBool(XingShuConfigKeys.MatchObserveEnabled, XingShuConfigKeys.MatchObserveEnabledDefault));
                 Set(_sizeSlider, _sizeText, StatsBoardSettings.Size);
                 Set(_alphaSlider, _alphaText, StatsBoardSettings.Alpha);
+                SetUnits(_posXSlider, _posXText, StatsBoardSettings.X, StatsBoardSettings.LeastX, StatsBoardSettings.MostX);
+                SetUnits(_posYSlider, _posYText, StatsBoardSettings.Y, StatsBoardSettings.LeastY, StatsBoardSettings.MostY);
                 Set(_backgroundSlider, _backgroundText, Background);
                 Set(_lettersSlider, _lettersText, Letters);
                 _metrics.SyncFromConfig();
@@ -314,6 +341,20 @@ namespace XingShuRuntime.UI
             if (slider == null) return;
             if (Mathf.Abs(slider.value - value) > .004f) slider.value = value;
             text.text = Mathf.RoundToInt(value * 100f) + "%";
+        }
+
+        private static void SetUnits(Slider slider, Text text, float value, float min, float max)
+        {
+            if (slider == null) return;
+            float clamped = Mathf.Clamp(value, min, max);
+            if (Mathf.Abs(slider.value - clamped) > .5f) slider.value = clamped;
+            text.text = Units(value);
+        }
+
+        private static string Units(float value)
+        {
+            int whole = Mathf.RoundToInt(value);
+            return (whole > 0 ? "+" : "") + whole;
         }
 
         private static float PlayerHeight(int mask) => XingShuMatchPlayerCard.PreferredHeight(false, XingShuMobileUIHelper.IsMobile, mask);

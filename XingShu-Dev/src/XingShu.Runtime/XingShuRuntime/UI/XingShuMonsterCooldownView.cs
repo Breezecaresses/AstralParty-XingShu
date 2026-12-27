@@ -1,3 +1,5 @@
+using System;
+using XingShuRuntime.Core;
 using XingShuRuntime.Utilities;
 using UnityEngine;
 using UnityEngine.UI;
@@ -10,11 +12,14 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuMonsterCooldownView
     {
         private readonly GameObject _root;
+        private readonly XingShuHandPanelPeek _peek;
         private Toggle _enabledToggle;
         private Toggle _showRewardToggle;
         private Toggle _showCounterToggle;
         private Toggle _showCooldownToggle;
         private Toggle _showHeadToggle;
+        private Slider _scaleSlider;
+        private Text _scaleValue;
         private Text _summaryText;
         private bool _suppressCallbacks;
         private double _nextRefresh;
@@ -24,6 +29,7 @@ namespace XingShuRuntime.UI
         internal XingShuMonsterCooldownView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_MonsterStatus", parent.gameObject);
+            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -32,7 +38,7 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "MonsterStatusScrollView", out GameObject content);
 
-            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "Card_MonsterStatus", 232f);
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "Card_MonsterStatus", 326f);
             Text title = XingShuUIFactory.CreateText(card, "Title", "怪物名牌", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -14f), new Vector2(360f, 28f));
 
@@ -71,10 +77,43 @@ namespace XingShuRuntime.UI
             });
             XingShuViewCardHelper.PlaceTopLeft(_showHeadToggle.GetComponent<RectTransform>(), new Vector2(290f, -146f), new Vector2(260f, 30f));
 
+            Text scaleLabel = XingShuUIFactory.CreateText(card, "ScaleLabel", "名牌与状态大小（70%–180%）", 13, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopLeft(scaleLabel.rectTransform, new Vector2(20f, -188f), new Vector2(300f, 22f));
+
+            _scaleValue = XingShuUIFactory.CreateText(card, "ScaleValue", FormatScale(MonsterCooldownRuntime.Scale), 13, XingShuUITheme.NumericAccent, TextAnchor.MiddleRight, FontStyle.Bold);
+            XingShuViewCardHelper.PlaceTopRight(_scaleValue.rectTransform, new Vector2(-148f, -188f), new Vector2(90f, 22f));
+
+            Action afterReset = null;
+            Button resetScaleBtn = XingShuViewCardHelper.CreateActionButton(card, "ResetScaleBtn", "恢复默认大小", () =>
+            {
+                MonsterCooldownRuntime.ResetScale();
+                UpdateSync();
+                afterReset?.Invoke();
+            }, 120f, 26f, 12);
+            XingShuViewCardHelper.PlaceTopRight(resetScaleBtn.GetComponent<RectTransform>(), new Vector2(-20f, -186f), new Vector2(120f, 26f));
+            afterReset = _peek.After(resetScaleBtn);
+
+            Action onPeekScale = null;
+            _scaleSlider = XingShuUIFactory.CreateSlider(card, "ScaleSlider",
+                Mathf.RoundToInt(XingShuConfigKeys.MonsterStatusScaleMin * 100f),
+                Mathf.RoundToInt(XingShuConfigKeys.MonsterStatusScaleMax * 100f),
+                Mathf.RoundToInt(MonsterCooldownRuntime.Scale * 100f),
+                value =>
+                {
+                    if (_suppressCallbacks) return;
+                    float s = value / 100f;
+                    MonsterCooldownRuntime.SetScale(s);
+                    if (_scaleValue != null) _scaleValue.text = FormatScale(MonsterCooldownRuntime.Scale);
+                    onPeekScale?.Invoke();
+                });
+            _scaleSlider.wholeNumbers = true;
+            XingShuViewCardHelper.PlaceStretchTop(_scaleSlider.GetComponent<RectTransform>(), 218f, 30f, 40f);
+            onPeekScale = _peek.After(_scaleSlider, scaleLabel, _scaleValue);
+
             Text tip = XingShuUIFactory.CreateText(card, "Tip",
-                "秒表中的数字为剩余轮数（含推算），外圈随冷却逐格填满。对勾表示冷却完毕，红叉表示本轮禁用，问号表示未知。",
-                11, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceStretchTop(tip.rectTransform, 188f, 24f, 40f);
+                "拖动大小滑条时面板会自动半透明，方便实时查看怪物头顶缩放效果。\n秒表中的数字为剩余轮数（含推算），外圈随冷却逐格填满。对勾表示冷却完毕，红叉表示本轮禁用，问号表示未知。",
+                11, XingShuUITheme.MutedText, TextAnchor.UpperLeft);
+            XingShuViewCardHelper.PlaceStretchTop(tip.rectTransform, 256f, 54f, 40f);
 
             GameObject listCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_MonsterLiveList", 268f);
             Text listTitle = XingShuUIFactory.CreateText(listCard, "ListTitle", "场上存活怪物实时总览", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -84,6 +123,8 @@ namespace XingShuRuntime.UI
             _summaryText.supportRichText = false;
             XingShuViewCardHelper.PlaceStretchTop(_summaryText.rectTransform, 48f, 206f, 40f);
         }
+
+        private static string FormatScale(float scale) => Mathf.RoundToInt(scale * 100f) + "%";
 
         internal void UpdateSync()
         {
@@ -98,6 +139,11 @@ namespace XingShuRuntime.UI
                 _showCooldownToggle.isOn = MonsterCooldownRuntime.ShowCooldown;
             if (_showHeadToggle != null && _showHeadToggle.isOn != MonsterCooldownRuntime.ShowHead)
                 _showHeadToggle.isOn = MonsterCooldownRuntime.ShowHead;
+            int pct = Mathf.RoundToInt(MonsterCooldownRuntime.Scale * 100f);
+            if (_scaleSlider != null && Mathf.RoundToInt(_scaleSlider.value) != pct)
+                _scaleSlider.value = pct;
+            if (_scaleValue != null)
+                _scaleValue.text = pct + "%";
             _suppressCallbacks = false;
 
             double now = ThinkingClock.RealSeconds();

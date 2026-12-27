@@ -53,8 +53,8 @@ namespace XingShuRuntime.UI
         private readonly List<Button> _scalePresetButtons = new List<Button>();
         private readonly List<Image> _scalePresetImages = new List<Image>();
         private readonly List<Text> _scalePresetTexts = new List<Text>();
-        private static readonly float[] SCALE_PRESETS = new float[] { .4f, HandCardDock.DefaultScale, .8f, 1f, 1.2f };
-        private static readonly string[] SCALE_PRESET_LABELS = new string[] { "40%", XingShuMobileUIHelper.IsMobile ? "50% 默认" : "60% 默认", "80%", "100%", "120%" };
+        private static readonly float[] SCALE_PRESETS = new float[] { .5f, HandCardDock.DefaultScale, 1f, 1.4f, 1.8f };
+        private static readonly string[] SCALE_PRESET_LABELS = new string[] { "50%", XingShuMobileUIHelper.IsMobile ? "75% 默认" : "60% 默认", "100%", "140%", "180%" };
 
         // Play Button Size Card
         private Slider _btnSizeSlider;
@@ -93,6 +93,8 @@ namespace XingShuRuntime.UI
         private bool _lastObservedGlass;
         private int _lastObservedPlayersCount = -1;
         private string _lastObservedHandsSignature = "";
+        private int _lastRosterCollapseSec = int.MinValue;
+        private int _lastRosterCollapseRev = -1;
 
         internal GameObject Root => _root;
 
@@ -264,6 +266,7 @@ namespace XingShuRuntime.UI
             badgeImg.sprite = badgeSprite;
             badgeImg.type = Image.Type.Sliced;
             badgeImg.color = XingShuUIAssetService.IsFallbackSprite(badgeSprite) ? new Color(0.15f, 0.18f, 0.24f, 0.85f) : Color.white;
+            XingShuGlassSkin.MarkAccentButton(badgeImg, true);
 
             var openDock = badgeGo.AddComponent<Button>();
             openDock.targetGraphic = badgeImg;
@@ -405,7 +408,7 @@ namespace XingShuRuntime.UI
         {
             GameObject cardGo = CreateCardContainer(parent, "CardScaleCard", 148f);
 
-            Text cardTitle = XingShuUIFactory.CreateText(cardGo, "CardTitle", "独立手牌悬浮窗大小（40%–120%）", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text cardTitle = XingShuUIFactory.CreateText(cardGo, "CardTitle", "独立手牌悬浮窗大小（40%–180%）", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             RectTransform ctRt = cardTitle.rectTransform;
             ctRt.anchorMin = new Vector2(0f, 1f);
             ctRt.anchorMax = new Vector2(0f, 1f);
@@ -930,10 +933,6 @@ namespace XingShuRuntime.UI
                 {
                     bool isSupported = (curPveMode || curSpectatorMode || curTruthMode != HandTruthSourceMode.None);
                     _syncButton.interactable = isSupported;
-                    if (_syncButtonImage != null && !curDark)
-                    {
-                        _syncButtonImage.color = isSupported ? Color.white : new Color(0.4f, 0.4f, 0.4f, 0.6f);
-                    }
                     if (_syncButtonText != null)
                     {
                         _syncButtonText.color = curDark
@@ -982,8 +981,10 @@ namespace XingShuRuntime.UI
                 return;
             }
 
-            // 计算简要指纹以避免每帧字符串重构
+            // 计算简要指纹以避免每帧字符串重构（包含明/暗皮肤标志，换肤即重渲染富文本标签颜色）
+            bool darkSurface = XingShuGlassSkin.IsDarkSurfaceActive;
             StringBuilder sbSig = new StringBuilder();
+            sbSig.Append(darkSurface ? 'D' : 'L').Append('|');
             foreach (var kvp in playerHands)
             {
                 TrackedPlayerHand h = kvp.Value;
@@ -1007,16 +1008,21 @@ namespace XingShuRuntime.UI
                 _playersHeaderLabel.text = $"当前战局玩家手牌状态 ({curPlayersCount} 人):";
             }
 
+            string cBot = darkSurface ? "#38BDF8" : "#0369A1";
+            string cOk = darkSurface ? "#34D399" : "#047857";
+            string cPending = darkSurface ? "#FBBF24" : "#B45309";
+            string cMuted = darkSurface ? "#94A3B8" : "#475569";
+
             StringBuilder sb = new StringBuilder();
             foreach (var kvp in playerHands)
             {
                 TrackedPlayerHand h = kvp.Value;
                 if (h == null) continue;
 
-                string statusTag = h.IsBot ? "<color=#00e5ff>[🤖Bot]</color>" :
-                    ((h.SyncState == HandSyncState.Latest) ? "<color=#10b981>[🟢最新]</color>" :
-                    ((h.SyncState == HandSyncState.Pending) ? "<color=#f59e0b>[🟡待更新]</color>" :
-                    "<color=#94a3b8>[⚪仅数量]</color>"));
+                string statusTag = h.IsBot ? $"<color={cBot}>[🤖Bot]</color>" :
+                    ((h.SyncState == HandSyncState.Latest) ? $"<color={cOk}>[🟢最新]</color>" :
+                    ((h.SyncState == HandSyncState.Pending) ? $"<color={cPending}>[🟡待更新]</color>" :
+                    $"<color={cMuted}>[⚪仅数量]</color>"));
 
                 int knownCount = 0;
                 int unknownCount = 0;
@@ -1097,6 +1103,10 @@ namespace XingShuRuntime.UI
 
         private void UpdateRosterCollapsePresetHighlight(int currentSeconds)
         {
+            int skinRev = XingShuGlassSkin.PaletteRevision;
+            if (_lastRosterCollapseSec == currentSeconds && _lastRosterCollapseRev == skinRev) return;
+            _lastRosterCollapseSec = currentSeconds;
+            _lastRosterCollapseRev = skinRev;
             for (int i = 0; i < _rosterCollapseButtons.Count; i++)
             {
                 if (i >= ROSTER_COLLAPSE_PRESETS.Length) break;

@@ -404,8 +404,11 @@ internal static class PanelDraw
             // brighter than the plate. Both would sink into it.
             mesh.Sword(at.Icons[(int)StripIcon.Attack], PanelInk.IconBack);
             mesh.Shield(at.Icons[(int)StripIcon.Defense], PanelInk.IconBack);
-            mesh.Arrow(at.AttackArrow, at.ArrowMiddle, at.ArrowSize, reading.AttackChange);
-            mesh.Arrow(at.DefenseArrow, at.ArrowMiddle, at.ArrowSize, reading.DefenseChange);
+            if (!reading.HideDelta)
+            {
+                mesh.Arrow(at.AttackArrow, at.ArrowMiddle, at.ArrowSize, reading.AttackChange);
+                mesh.Arrow(at.DefenseArrow, at.ArrowMiddle, at.ArrowSize, reading.DefenseChange);
+            }
         }
         if (dial) mesh.Dial(columns.DialX, columns.Middle, columns.DialR, reading.Dial, reading.Remaining, reading.Rounds);
     }

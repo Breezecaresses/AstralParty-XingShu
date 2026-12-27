@@ -470,12 +470,12 @@ internal enum StripIcon { Attack, Defense, Move }
 
 internal struct StripReading
 {
-    internal bool HasStats;
+    internal bool HasStats, HideDelta;
     internal int Attack, AttackChange, Defense, DefenseChange, Move;
     internal StripDial Dial;
     internal int Remaining, Rounds;
 
-    internal bool Same(StripReading other) => HasStats == other.HasStats && Attack == other.Attack &&
+    internal bool Same(StripReading other) => HasStats == other.HasStats && HideDelta == other.HideDelta && Attack == other.Attack &&
         AttackChange == other.AttackChange && Defense == other.Defense && DefenseChange == other.DefenseChange &&
         Move == other.Move && Dial == other.Dial && Remaining == other.Remaining && Rounds == other.Rounds;
 
@@ -484,9 +484,9 @@ internal struct StripReading
         switch (label)
         {
             case StripLabel.Attack: return HasStats ? Number(Attack) : "";
-            case StripLabel.AttackChange: return HasStats && AttackChange != 0 ? Number(Math.Abs(AttackChange)) : "";
+            case StripLabel.AttackChange: return HasStats && !HideDelta && AttackChange != 0 ? Number(Math.Abs(AttackChange)) : "";
             case StripLabel.Defense: return HasStats ? Number(Defense) : "";
-            case StripLabel.DefenseChange: return HasStats && DefenseChange != 0 ? Number(Math.Abs(DefenseChange)) : "";
+            case StripLabel.DefenseChange: return HasStats && !HideDelta && DefenseChange != 0 ? Number(Math.Abs(DefenseChange)) : "";
             case StripLabel.Move: return Move == 0 ? "" : (Move > 0 ? "+" : "") + Number(Move);
             default: return Dial == StripDial.Cooling && Remaining > 0 ? Number(Remaining) : "";
         }
@@ -549,8 +549,10 @@ internal struct StripColumns
         for (int i = 0; i < count; i++)
         {
             int from = i * labels;
-            attack = Math.Max(attack, Group(k, rows[i].AttackChange, widths[from], widths[from + 1]));
-            defense = Math.Max(defense, Group(k, rows[i].DefenseChange, widths[from + 2], widths[from + 3]));
+            int atkChange = rows[i].HideDelta ? 0 : rows[i].AttackChange;
+            int defChange = rows[i].HideDelta ? 0 : rows[i].DefenseChange;
+            attack = Math.Max(attack, Group(k, atkChange, widths[from], widths[from + 1]));
+            defense = Math.Max(defense, Group(k, defChange, widths[from + 2], widths[from + 3]));
             if (rows[i].Move != 0) move = Math.Max(move, MoveLead * k + widths[from + 4]);
         }
         at.Defense = at.Attack + attack + gap;

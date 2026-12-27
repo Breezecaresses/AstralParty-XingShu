@@ -95,6 +95,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     private bool _showCd = XingShuConfigKeys.PlayerCombatHudShowCdDefault;
     private bool _showHp = XingShuConfigKeys.PlayerCombatHudShowHpDefault;
     private bool _showAtkDef = XingShuConfigKeys.PlayerCombatHudShowAtkDefDefault;
+    private bool _showStripDelta = XingShuConfigKeys.PlayerCombatHudShowStripDeltaDefault;
     private bool _showMove = XingShuConfigKeys.PlayerCombatHudShowMoveDefault;
     private bool _showFigure = XingShuConfigKeys.PlayerCombatHudShowFigureDefault;
 
@@ -144,6 +145,10 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     internal static bool ShowAtkDef => _instance != null
         ? _instance._showAtkDef
         : XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowAtkDef, XingShuConfigKeys.PlayerCombatHudShowAtkDefDefault);
+
+    internal static bool ShowStripDelta => _instance != null
+        ? _instance._showStripDelta
+        : XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowStripDelta, XingShuConfigKeys.PlayerCombatHudShowStripDeltaDefault);
 
     internal static bool ShowMove => _instance != null
         ? _instance._showMove
@@ -258,6 +263,17 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         }
     }
 
+    internal static void SetShowStripDelta(bool value)
+    {
+        XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowStripDelta, value);
+        XingShuConfigService.Save();
+        if (_instance != null)
+        {
+            _instance._showStripDelta = value;
+            _instance._nextTextRefresh = 0f;
+        }
+    }
+
     internal static void SetShowFigure(bool value)
     {
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowFigure, value);
@@ -292,6 +308,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowCd, XingShuConfigKeys.PlayerCombatHudShowCdDefault);
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowHp, XingShuConfigKeys.PlayerCombatHudShowHpDefault);
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowAtkDef, XingShuConfigKeys.PlayerCombatHudShowAtkDefDefault);
+        XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowStripDelta, XingShuConfigKeys.PlayerCombatHudShowStripDeltaDefault);
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowMove, XingShuConfigKeys.PlayerCombatHudShowMoveDefault);
         XingShuConfigService.SetBool(XingShuConfigKeys.PlayerCombatHudShowFigure, XingShuConfigKeys.PlayerCombatHudShowFigureDefault);
         XingShuConfigService.Save();
@@ -306,6 +323,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             _instance._showCd = XingShuConfigKeys.PlayerCombatHudShowCdDefault;
             _instance._showHp = XingShuConfigKeys.PlayerCombatHudShowHpDefault;
             _instance._showAtkDef = XingShuConfigKeys.PlayerCombatHudShowAtkDefDefault;
+            _instance._showStripDelta = XingShuConfigKeys.PlayerCombatHudShowStripDeltaDefault;
             _instance._showMove = XingShuConfigKeys.PlayerCombatHudShowMoveDefault;
             _instance._showFigure = XingShuConfigKeys.PlayerCombatHudShowFigureDefault;
             _instance._nextTextRefresh = 0f;
@@ -336,6 +354,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         _showCd = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowCd, XingShuConfigKeys.PlayerCombatHudShowCdDefault);
         _showHp = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowHp, XingShuConfigKeys.PlayerCombatHudShowHpDefault);
         _showAtkDef = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowAtkDef, XingShuConfigKeys.PlayerCombatHudShowAtkDefDefault);
+        _showStripDelta = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowStripDelta, XingShuConfigKeys.PlayerCombatHudShowStripDeltaDefault);
         _showMove = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowMove, XingShuConfigKeys.PlayerCombatHudShowMoveDefault);
         _showFigure = XingShuConfigService.GetBool(XingShuConfigKeys.PlayerCombatHudShowFigure, XingShuConfigKeys.PlayerCombatHudShowFigureDefault);
     }
@@ -737,6 +756,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             reading.Defense = p.Property?.DEF != null ? p.Property.DEF.Value : hero.Defense;
             reading.AttackChange = reading.Attack - hero.Attack;
             reading.DefenseChange = reading.Defense - hero.Defense;
+            reading.HideDelta = !_showStripDelta;
         }
         if (_showMove) reading.Move = _moveSpeed.Read(p);
         return reading;

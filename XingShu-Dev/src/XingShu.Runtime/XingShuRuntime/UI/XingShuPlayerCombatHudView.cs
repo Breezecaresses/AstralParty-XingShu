@@ -17,6 +17,7 @@ namespace XingShuRuntime.UI
         private Toggle _playerHudHeadToggle;
         private Toggle _playerHudAvatarToggle;
         private Toggle _playerHudNamesToggle;
+        private Toggle _playerHudStripDeltaToggle;
         private Toggle _playerHudCdToggle;
         private Toggle _playerHudHpToggle;
         private Toggle _playerHudAtkDefToggle;
@@ -43,7 +44,7 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "PlayerCombatHudScrollView", out GameObject content);
 
-            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "PlayerCombatStatusHudCard", 260f);
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "PlayerCombatStatusHudCard", 286f);
             Text title = XingShuUIFactory.CreateText(card, "Title", "角色状态显示（头顶与左侧玩家栏）", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -12f), new Vector2(450f, 26f));
 
@@ -61,7 +62,10 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopLeft(_playerHudHeadToggle.GetComponent<RectTransform>(), new Vector2(20f, -64f), new Vector2(140f, 30f));
             Text headHint = XingShuUIFactory.CreateText(card, "PlayerHudHeadHint", "PVE 收起提示时头顶不显示，左侧玩家栏不受影响",
                 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceTopLeft(headHint.rectTransform, new Vector2(182f, -64f), new Vector2(320f, 30f));
+            headHint.rectTransform.anchorMin = new Vector2(0f, 1f);
+            headHint.rectTransform.anchorMax = new Vector2(1f, 1f);
+            headHint.rectTransform.offsetMin = new Vector2(174f, -94f);
+            headHint.rectTransform.offsetMax = new Vector2(-136f, -64f);
 
             Action afterReset = null;
             Button resetBtn = XingShuViewCardHelper.CreateActionButton(card, "ResetPlayerHudLayout", "恢复默认",
@@ -69,37 +73,39 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-20f, -64f), new Vector2(104f, 30f));
             afterReset = _peek.After(resetBtn);
 
-            _playerHudCdToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudCdToggle", "冷却 CD", PlayerCombatStatusHud.ShowCd,
+            GameObject toggleRow = XingShuUIFactory.CreateUIObject("PlayerHudToggleRow", card);
+            XingShuViewCardHelper.PlaceStretchTop(toggleRow.GetComponent<RectTransform>(), 102f, 30f, 40f);
+            HorizontalLayoutGroup toggleHlg = toggleRow.AddComponent<HorizontalLayoutGroup>();
+            toggleHlg.spacing = 8f;
+            toggleHlg.childAlignment = TextAnchor.MiddleLeft;
+            toggleHlg.childControlWidth = true;
+            toggleHlg.childControlHeight = true;
+            toggleHlg.childForceExpandWidth = true;
+            toggleHlg.childForceExpandHeight = true;
+
+            _playerHudCdToggle = XingShuUIFactory.CreateToggle(toggleRow, "PlayerHudCdToggle", "冷却 CD", PlayerCombatStatusHud.ShowCd,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowCd(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_playerHudCdToggle.GetComponent<RectTransform>(), new Vector2(20f, -102f), new Vector2(128f, 30f));
-
-            _playerHudHpToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudHpToggle", "头顶 HP", PlayerCombatStatusHud.ShowHp,
+            _playerHudHpToggle = XingShuUIFactory.CreateToggle(toggleRow, "PlayerHudHpToggle", "头顶 HP", PlayerCombatStatusHud.ShowHp,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowHp(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_playerHudHpToggle.GetComponent<RectTransform>(), new Vector2(158f, -102f), new Vector2(128f, 30f));
-
-            _playerHudAtkDefToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudAtkDefToggle", "角色攻防", PlayerCombatStatusHud.ShowAtkDef,
+            _playerHudAtkDefToggle = XingShuUIFactory.CreateToggle(toggleRow, "PlayerHudAtkDefToggle", "角色攻防", PlayerCombatStatusHud.ShowAtkDef,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowAtkDef(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_playerHudAtkDefToggle.GetComponent<RectTransform>(), new Vector2(296f, -102f), new Vector2(126f, 30f));
-
-            _playerHudMoveToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudMoveToggle", "额外移速", PlayerCombatStatusHud.ShowMove,
+            _playerHudMoveToggle = XingShuUIFactory.CreateToggle(toggleRow, "PlayerHudMoveToggle", "额外移速", PlayerCombatStatusHud.ShowMove,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowMove(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_playerHudMoveToggle.GetComponent<RectTransform>(), new Vector2(430f, -102f), new Vector2(126f, 30f));
-
-            _playerHudFigureToggle = XingShuUIFactory.CreateToggle(card, "PlayerHudFigureToggle", "头顶头像", PlayerCombatStatusHud.ShowFigure,
+            _playerHudFigureToggle = XingShuUIFactory.CreateToggle(toggleRow, "PlayerHudFigureToggle", "头顶头像", PlayerCombatStatusHud.ShowFigure,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowFigure(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_playerHudFigureToggle.GetComponent<RectTransform>(), new Vector2(564f, -102f), new Vector2(126f, 30f));
+
             Text figureHint = XingShuUIFactory.CreateText(card, "PlayerHudFigureHint", "角色的像素头像，便于辨认；头顶只有秒表时不显示",
                 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
-            XingShuViewCardHelper.PlaceTopLeft(figureHint.rectTransform, new Vector2(700f, -102f), new Vector2(300f, 30f));
+            XingShuViewCardHelper.PlaceStretchTop(figureHint.rectTransform, 136f, 20f, 40f);
 
-            XingShuViewCardHelper.AddPercentSliderRow(card, "PlayerHudScale", "头顶显示大小（60%–180%）", 142f,
+            XingShuViewCardHelper.AddPercentSliderRow(card, "PlayerHudScale", "头顶显示大小（60%–180%）", 164f,
                 XingShuConfigKeys.PlayerCombatHudScaleMin, XingShuConfigKeys.PlayerCombatHudScaleMax,
                 PlayerCombatStatusHud.Scale,
                 v => { PlayerCombatStatusHud.SetScale(Mathf.Round(v * 20f) / 20f); UpdateSync(); },
                 () => _suppressCallbacks,
                 out _playerHudScaleSlider, out _playerHudScaleText, _peek);
 
-            XingShuViewCardHelper.AddSliderRow(card, "PlayerHudHeadOffY", "棋盘头顶高度偏移 Y（-120–120 px）", 198f,
+            XingShuViewCardHelper.AddSliderRow(card, "PlayerHudHeadOffY", "棋盘头顶高度偏移 Y（-120–120 px）", 220f,
                 XingShuConfigKeys.PlayerCombatHudHeadOffsetYMin, XingShuConfigKeys.PlayerCombatHudHeadOffsetYMax,
                 PlayerCombatStatusHud.HeadOffsetY, $"{Mathf.RoundToInt(PlayerCombatStatusHud.HeadOffsetY)} px",
                 v => { PlayerCombatStatusHud.SetHeadOffsetY(Mathf.Round(v)); UpdateSync(); },
@@ -111,11 +117,11 @@ namespace XingShuRuntime.UI
 
         private void BuildStripCard(GameObject content)
         {
-            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "PlayerPanelStripCard", 112f + XingShuPanelPlaceRows.Height);
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "PlayerPanelStripCard", 150f + XingShuPanelPlaceRows.Height);
             Text title = XingShuUIFactory.CreateText(card, "StripTitle", "左侧玩家栏信息条", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -12f), new Vector2(450f, 26f));
             Text desc = XingShuUIFactory.CreateText(card, "StripDescription",
-                "在每位玩家下方显示技能冷却、攻击、防御和额外移速",
+                "在每位玩家下方显示技能冷却、攻击、防御和额外移速；关闭攻防增减可仅显示当前数值",
                 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceStretchTop(desc.rectTransform, 40f, 20f, 40f);
 
@@ -126,6 +132,10 @@ namespace XingShuRuntime.UI
             _playerHudNamesToggle = XingShuUIFactory.CreateToggle(card, "PlayerNamesToggle", "名字使用新字体", PlayerCombatStatusHud.RestyleNames,
                 value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetRestyleNames(value); });
             XingShuViewCardHelper.PlaceTopLeft(_playerHudNamesToggle.GetComponent<RectTransform>(), new Vector2(20f, -66f), new Vector2(190f, 30f));
+
+            _playerHudStripDeltaToggle = XingShuUIFactory.CreateToggle(card, "PlayerStripDeltaToggle", "显示攻防增减（▲/▼）", PlayerCombatStatusHud.ShowStripDelta,
+                value => { if (!_suppressCallbacks) PlayerCombatStatusHud.SetShowStripDelta(value); });
+            XingShuViewCardHelper.PlaceTopLeft(_playerHudStripDeltaToggle.GetComponent<RectTransform>(), new Vector2(20f, -102f), new Vector2(260f, 30f));
 
             Action afterWholeReset = null;
             Button wholeBtn = XingShuViewCardHelper.CreateActionButton(card, "ResetPlayerPanel", "恢复整栏默认排版",
@@ -140,7 +150,7 @@ namespace XingShuRuntime.UI
             wholeHint.rectTransform.offsetMin = new Vector2(240f, -96f);
             wholeHint.rectTransform.offsetMax = new Vector2(-174f, -66f);
 
-            _stripPlace = new XingShuPanelPlaceRows(card, "StripPlace", "信息条", PanelPlace.Strip, 104f);
+            _stripPlace = new XingShuPanelPlaceRows(card, "StripPlace", "信息条", PanelPlace.Strip, 142f);
         }
 
         internal void UpdateSync()
@@ -156,6 +166,8 @@ namespace XingShuRuntime.UI
                 _playerHudAvatarToggle.isOn = PlayerCombatStatusHud.ShowAvatar;
             if (_playerHudNamesToggle != null && _playerHudNamesToggle.isOn != PlayerCombatStatusHud.RestyleNames)
                 _playerHudNamesToggle.isOn = PlayerCombatStatusHud.RestyleNames;
+            if (_playerHudStripDeltaToggle != null && _playerHudStripDeltaToggle.isOn != PlayerCombatStatusHud.ShowStripDelta)
+                _playerHudStripDeltaToggle.isOn = PlayerCombatStatusHud.ShowStripDelta;
             if (_playerHudScaleSlider != null && Mathf.Abs(_playerHudScaleSlider.value - scale) > 0.005f)
                 _playerHudScaleSlider.value = scale;
             if (_playerHudHeadOffYSlider != null && Mathf.Abs(_playerHudHeadOffYSlider.value - headOffY) > 0.5f)

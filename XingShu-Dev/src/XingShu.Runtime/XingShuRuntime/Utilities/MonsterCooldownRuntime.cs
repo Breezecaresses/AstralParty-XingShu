@@ -38,6 +38,19 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
     private bool _showCounter = XingShuConfigKeys.MonsterStatusShowCounterDefault;
     private bool _showCooldown = XingShuConfigKeys.MonsterStatusShowCooldownDefault;
     private bool _showHead = XingShuConfigKeys.MonsterStatusShowHeadDefault;
+    private float _scale = XingShuConfigKeys.MonsterStatusScaleDesktopDefault;
+
+    internal static float DefaultScale => XingShuMobileUIHelper.IsMobile
+        ? XingShuConfigKeys.MonsterStatusScaleMobileDefault
+        : XingShuConfigKeys.MonsterStatusScaleDesktopDefault;
+
+    internal static float Scale => _instance != null
+        ? _instance._scale
+        : FloatingHintLayoutMath.FiniteClamp(
+            XingShuConfigService.GetFloat(XingShuConfigKeys.MonsterStatusScale, DefaultScale),
+            XingShuConfigKeys.MonsterStatusScaleMin,
+            XingShuConfigKeys.MonsterStatusScaleMax,
+            DefaultScale);
 
     internal static bool HasBoardHints => _instance != null && _instance.isActiveAndEnabled && _instance._enabled &&
         (_instance._showReward || _instance._showCounter || _instance._showCooldown || _instance._showHead);
@@ -95,6 +108,23 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         XingShuConfigService.SetBool(XingShuConfigKeys.MonsterStatusShowHead, value);
         XingShuConfigService.Save();
         if (_instance != null) _instance._showHead = value;
+    }
+
+    internal static void SetScale(float value)
+    {
+        float clamped = FloatingHintLayoutMath.FiniteClamp(
+            value,
+            XingShuConfigKeys.MonsterStatusScaleMin,
+            XingShuConfigKeys.MonsterStatusScaleMax,
+            DefaultScale);
+        XingShuConfigService.SetFloat(XingShuConfigKeys.MonsterStatusScale, clamped);
+        XingShuConfigService.Save();
+        if (_instance != null) _instance._scale = clamped;
+    }
+
+    internal static void ResetScale()
+    {
+        SetScale(DefaultScale);
     }
 
     internal static void Install(GameObject host)
@@ -222,6 +252,11 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         _showCounter = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowCounter, XingShuConfigKeys.MonsterStatusShowCounterDefault);
         _showCooldown = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowCooldown, XingShuConfigKeys.MonsterStatusShowCooldownDefault);
         _showHead = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterStatusShowHead, XingShuConfigKeys.MonsterStatusShowHeadDefault);
+        _scale = FloatingHintLayoutMath.FiniteClamp(
+            XingShuConfigService.GetFloat(XingShuConfigKeys.MonsterStatusScale, DefaultScale),
+            XingShuConfigKeys.MonsterStatusScaleMin,
+            XingShuConfigKeys.MonsterStatusScaleMax,
+            DefaultScale);
 
         MonsterHeadBadgeHost.RegisterBuiltIn(HeadBadgeProviderId, 1, ProvideMonsterHead);
         MonsterHeadBadgeHost.RegisterBuiltIn(StatsBadgeProviderId, 5, ProvideMonsterStatsBadge);

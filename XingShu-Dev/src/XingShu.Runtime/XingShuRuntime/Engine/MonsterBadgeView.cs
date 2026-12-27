@@ -93,6 +93,7 @@ internal sealed class MonsterBadgeView
     private Face _face;
     private float _faceFrom;
     private float _start, _pixel, _nextPixel, _pixelFrom, _fadeFrom, _facesFrom, _nextTint, _right;
+    private float _userScale = 1f;
     private int _tapeLines, _oddsColor;
     // Heads that are missing on the paper as it is, and -1 while it waits for them.
     private int _missing;
@@ -116,9 +117,9 @@ internal sealed class MonsterBadgeView
         get
         {
             float top = BadgePlate.NameTop;
-            if (_stripPiece.Wanted) top = Math.Min(top, _strip.Bounds.Y);
-            if (_paperPiece.Wanted) top = Math.Min(top, _paper.Bounds.Y);
-            if (_tapePiece.Wanted) top = Math.Min(top, _tape.Y - 3f);
+            if (_stripPiece.Wanted) top = Math.Min(top, Strip.Y);
+            if (_paperPiece.Wanted) top = Math.Min(top, Paper.Y);
+            if (_tapePiece.Wanted) top = Math.Min(top, Tape.Y);
             return new PanelBox(0f, top, _right, BadgePlate.Split - top);
         }
     }
@@ -126,9 +127,23 @@ internal sealed class MonsterBadgeView
     internal bool HasStrip => _stripPiece.Wanted;
     internal bool HasPaper => _paperPiece.Wanted;
     internal bool HasTape => _tapePiece.Wanted;
-    internal PanelBox Strip => _strip.Bounds;
-    internal PanelBox Paper => _paper.Bounds;
-    internal PanelBox Tape => _tape.Grow(3f);
+    internal PanelBox Strip => ScaleBox(_strip.Bounds, 0f, BadgePlate.NameTop, _userScale);
+    internal PanelBox Paper => ScaleBox(_paper.Bounds, _start, BadgePlate.Split, _userScale);
+    internal PanelBox Tape => ScaleBox(_tape.Grow(3f), 0f, BadgePlate.NameTop, _userScale);
+
+    private static PanelBox ScaleBox(PanelBox box, float ax, float ay, float scale)
+    {
+        if (box.W <= 0f || box.H <= 0f || Mathf.Abs(scale - 1f) < 0.0001f) return box;
+        return new PanelBox(ax + (box.X - ax) * scale, ay + (box.Y - ay) * scale, box.W * scale, box.H * scale);
+    }
+
+    private PanelBox SpotBox(Spot spot)
+    {
+        bool paper = spot == _targetSpot || spot == _stepsSpot || spot == _diceSpot;
+        return paper
+            ? ScaleBox(spot.Box, _start, BadgePlate.Split, _userScale)
+            : ScaleBox(spot.Box, 0f, BadgePlate.NameTop, _userScale);
+    }
 
     private static bool Shown(GObject part) => part != null && !part.isDisposed && part.onStage && part.visible && part.alpha > .01f &&
         part.displayObject.visible;
@@ -165,8 +180,8 @@ internal sealed class MonsterBadgeView
         _right = Math.Max(NameRight, Reach);
     }
 
-    private float Reach => Math.Max(_stripPiece.Wanted ? _strip.Bounds.Right : 0f,
-        Math.Max(_paperPiece.Wanted ? _paper.Bounds.Right : 0f, _tapePiece.Wanted ? _tape.Right + 3f : 0f));
+    private float Reach => Math.Max(_stripPiece.Wanted ? Strip.Right : 0f,
+        Math.Max(_paperPiece.Wanted ? Paper.Right : 0f, _tapePiece.Wanted ? Tape.Right : 0f));
 
     // In every frame in which it can be seen: takes in what there is to tell. pixel: one pixel
     // of the screen in the units of the plate.
@@ -175,8 +190,15 @@ internal sealed class MonsterBadgeView
         bool keep = !_hidden;
         if (PanelParts.Lost(_layer, Info)) Build();
         _hidden = false;
+        float userScale = MonsterCooldownRuntime.Scale;
+        bool scaleChanged = Mathf.Abs(userScale - _userScale) > 0.001f;
+        if (scaleChanged)
+        {
+            _userScale = userScale;
+            _pixel = _nextPixel = pixel / userScale;
+        }
         // Both of them change every shape.
-        bool all = Settle(pixel) | Fade();
+        bool all = scaleChanged | Settle(pixel / _userScale) | Fade();
 
         // The game writes under the HP that it takes no damage at all.
         if (Shown(_locked)) model.Knockback = null;
@@ -214,11 +236,34 @@ internal sealed class MonsterBadgeView
         {
             // It goes on top of the strip and beside the head, which may have come or gone.
             if (hadStrip != _values.Any || hadHead != _values.Head) FitTape();
-            _tapePiece.Group.SetXY(PanelGrid.Snap(_tape.MiddleX, _pixel), PanelGrid.Snap(_tape.MiddleY, _pixel));
         }
+        ApplyUserScale();
         _right = Math.Max(NameRight, Reach);
         Refresh();
         PanelParts.Show(_layer, true);
+    }
+
+    private void ApplyUserScale()
+    {
+        float s = _userScale;
+        if (_stripPiece.Group != null)
+        {
+            _stripPiece.Group.SetScale(s, s);
+            _stripPiece.Group.SetXY(0f, BadgePlate.NameTop * (1f - s));
+        }
+        if (_paperPiece.Group != null)
+        {
+            _paperPiece.Group.SetScale(s, s);
+            _paperPiece.Group.SetXY(_start * (1f - s), BadgePlate.Split * (1f - s));
+        }
+        if (_tapePiece.Group != null && _tapePiece.Wanted)
+        {
+            float parentPixel = _pixel * s;
+            float cx = _tape.MiddleX * s;
+            float cy = BadgePlate.NameTop + (_tape.MiddleY - BadgePlate.NameTop) * s;
+            _tapePiece.Group.SetScale(s, s);
+            _tapePiece.Group.SetXY(PanelGrid.Snap(cx, parentPixel), PanelGrid.Snap(cy, parentPixel));
+        }
     }
 
     private void Refresh()
@@ -597,7 +642,7 @@ internal sealed class MonsterBadgeView
         if (local.y > BadgePlate.Split || local.y < Upper.Y || local.x < -4f || local.x > _right) return false;
         foreach (Spot spot in _spots)
         {
-            PanelBox box = spot.Box;
+            PanelBox box = SpotBox(spot);
             bool there = spot == _targetSpot || spot == _stepsSpot || spot == _diceSpot ? _paperPiece.Wanted && _paperPiece.Drawn :
                 _stripPiece.Wanted && _stripPiece.Drawn;
             if (!there || box.W <= 0f || local.x < box.X || local.x > box.Right || local.y < box.Y || local.y > box.Bottom) continue;
@@ -612,8 +657,9 @@ internal sealed class MonsterBadgeView
         if (_rest == null) return;
         GRoot root = GRoot.inst;
         DisplayObject plate = Info.displayObject;
-        Vector2 from = root.GlobalToLocal(plate.LocalToGlobal(new Vector2(_rest.Box.X, _rest.Box.Y)));
-        Vector2 to = root.GlobalToLocal(plate.LocalToGlobal(new Vector2(_rest.Box.Right, _rest.Box.Bottom)));
+        PanelBox box = SpotBox(_rest);
+        Vector2 from = root.GlobalToLocal(plate.LocalToGlobal(new Vector2(box.X, box.Y)));
+        Vector2 to = root.GlobalToLocal(plate.LocalToGlobal(new Vector2(box.Right, box.Bottom)));
         PanelTip.Rest(_rest, new PanelBox(from.x, from.y, to.x - from.x, to.y - from.y), _rest.Say);
     }
 

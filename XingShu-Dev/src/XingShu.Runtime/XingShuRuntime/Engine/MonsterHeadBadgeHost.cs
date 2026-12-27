@@ -420,7 +420,7 @@ namespace XingShuRuntime.Engine
         // controls or the layout and preferences of any other module.
         internal static bool BadgesCovered()
         {
-            if (XingShuRuntime.UI.XingShuUICenter.IsOpen ||
+            if ((XingShuRuntime.UI.XingShuUICenter.IsOpen && !XingShuRuntime.UI.XingShuHandPanelPeek.IsPeeking) ||
                 (AssistBallGUI.Instance != null && AssistBallGUI.Instance.IsMenuOpen)) return true;
             var blocking = HandCardVisibility.BlockingWindow;
             if (blocking != null && blocking != nameof(FightWindow) && blocking != nameof(CardWindow)) return true;

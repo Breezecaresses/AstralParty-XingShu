@@ -10,25 +10,28 @@ internal sealed class PanelPlace
 {
     internal const float LeastScale = .7f, LeastX = -160f, MostX = 400f, LeastY = -140f, MostY = 140f;
 
-    internal static readonly PanelPlace Strip = new PanelPlace("STRIP", 1.4f), Buffs = new PanelPlace("BUFFS", 1.4f),
-        Chips = new PanelPlace("CHIPS", 1.4f), Like = new PanelPlace("LIKE", 1.4f), Hand = new PanelPlace("HAND", 1.3f),
-        Tray = new PanelPlace("TRAY", 1f);
+    internal static readonly PanelPlace Strip = new PanelPlace("STRIP", 2.0f, 1.25f), Buffs = new PanelPlace("BUFFS", 2.0f, 1.25f),
+        Chips = new PanelPlace("CHIPS", 2.0f, 1.25f), Like = new PanelPlace("LIKE", 2.0f, 1.20f), Hand = new PanelPlace("HAND", 2.0f, 1.30f),
+        Tray = new PanelPlace("TRAY", 2.0f, 1.45f);
     private static readonly PanelPlace[] All = { Strip, Buffs, Chips, Like, Hand, Tray };
 
     // Grows with every change, for the pages that show the values.
     internal static int Version { get; private set; }
 
     internal readonly float MostScale;
+    private readonly float _mobileDefaultScale;
     private readonly string _key;
     private float _scale, _x, _y, _fromX, _fromY;
     private bool _locked, _loaded;
 
-    private PanelPlace(string part, float mostScale)
+    private PanelPlace(string part, float mostScale, float mobileDefaultScale = 1f)
     {
         _key = XingShuConfigKeys.PlayerPanelPrefix + part;
         MostScale = mostScale;
+        _mobileDefaultScale = PanelGrid.Clamp(mobileDefaultScale, LeastScale, mostScale);
     }
 
+    internal float DefaultScale => XingShuMobileUIHelper.IsMobile ? _mobileDefaultScale : 1f;
     internal float Scale => Load()._scale;
     internal float X => Load()._x;
     internal float Y => Load()._y;
@@ -36,7 +39,7 @@ internal sealed class PanelPlace
     internal bool Locked => Load()._locked;
     // It can be dragged right now.
     internal bool Loose => !Locked && PlayerPanelRows.Clickable;
-    internal bool Touched => Scale != 1f || X != 0f || Y != 0f;
+    internal bool Touched => System.Math.Abs(Scale - DefaultScale) > .001f || X != 0f || Y != 0f;
 
     internal void SetScale(float scale)
     {
@@ -91,7 +94,7 @@ internal sealed class PanelPlace
     internal void Reset()
     {
         _loaded = _locked = true;
-        _scale = 1f;
+        _scale = DefaultScale;
         _x = _y = 0f;
         Save();
     }
@@ -105,7 +108,7 @@ internal sealed class PanelPlace
     {
         if (_loaded) return this;
         _loaded = true;
-        _scale = Read("_SCALE", 1f, LeastScale, MostScale);
+        _scale = Read("_SCALE", DefaultScale, LeastScale, MostScale);
         _x = Read("_X", 0f, LeastX, MostX);
         _y = Read("_Y", 0f, LeastY, MostY);
         _locked = XingShuConfigService.GetBool(_key + "_LOCKED", true);

@@ -75,8 +75,10 @@ internal static class StatsBoardSource
             GameLogicManager logic = Logic;
             UIBattleInfoPanel panel = logic?.battle?.battleInfo?.UIObject;
             if (panel == null || panel.isDisposed || !panel.visible || !panel.onStage) return false;
+            if (Settlement != null) return false;
+            if (StatsBoardSettings.KeepDuringFight) return true;
             UIManager windows = SimpleSingletonProvider<UIManager>.hasInstance ? SimpleSingletonProvider<UIManager>.inst : null;
-            return ShownNativeWindows.Find<FightWindow>(windows) == null && Settlement == null;
+            return ShownNativeWindows.Find<FightWindow>(windows) == null;
         }
     }
 

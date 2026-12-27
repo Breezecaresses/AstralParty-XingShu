@@ -7,7 +7,9 @@ namespace XingShuRuntime.Utilities;
 // latter from where the layout has it: zero is the layout itself.
 internal static class StatsBoardSettings
 {
-    internal const float LeastSize = .7f, MostSize = 1.6f, LeastAlpha = .3f;
+    internal const float LeastSize = .7f, MostSize = 2.0f, LeastAlpha = .3f;
+    internal const float LeastX = -600f, MostX = 400f, LeastY = -200f, MostY = 600f;
+    internal static float DefaultSize => XingShuMobileUIHelper.IsMobile ? 1.2f : 1f;
     private const float Far = 4000f;
 
     private struct Place
@@ -17,7 +19,7 @@ internal static class StatsBoardSettings
 
     private static readonly string[] Names = { "PODIUM", "RACE", "DRAWER" };
     private static readonly Place[] Places = new Place[Names.Length];
-    private static bool _loaded, _locked, _report;
+    private static bool _loaded, _locked, _report, _keepDuringFight;
     private static StatsBoardStyle _style;
     private static StatsMetric _metric;
     private static float _alpha;
@@ -137,8 +139,25 @@ internal static class StatsBoardSettings
         }
     }
 
+    // Keep the board visible during fights (e.g. teammate encounters) when enabled.
+    internal static bool KeepDuringFight
+    {
+        get
+        {
+            Load();
+            return _keepDuringFight;
+        }
+        set
+        {
+            Load();
+            if (_keepDuringFight == value) return;
+            _keepDuringFight = value;
+            Save();
+        }
+    }
+
     // Nobody has touched it, so it is where the layout has it.
-    internal static bool AtHome => Size == 1f && X == 0f && Y == 0f;
+    internal static bool AtHome => Math.Abs(Size - DefaultSize) < .001f && X == 0f && Y == 0f;
 
     // While it is dragged. Save when it is let go.
     internal static void Move(float x, float y)
@@ -149,10 +168,24 @@ internal static class StatsBoardSettings
         Version++;
     }
 
+    internal static void SetX(float x)
+    {
+        Load();
+        Places[(int)_style].X = PanelGrid.Clamp(x, -Far, Far);
+        Save();
+    }
+
+    internal static void SetY(float y)
+    {
+        Load();
+        Places[(int)_style].Y = PanelGrid.Clamp(y, -Far, Far);
+        Save();
+    }
+
     internal static void BringHome()
     {
         Load();
-        Places[(int)_style] = new Place { Size = 1f };
+        Places[(int)_style] = new Place { Size = DefaultSize };
         Save();
     }
 
@@ -163,6 +196,7 @@ internal static class StatsBoardSettings
         XingShuConfigService.SetInt(XingShuConfigKeys.StatsBoardMetric, (int)_metric);
         XingShuConfigService.SetBool(XingShuConfigKeys.StatsBoardLocked, _locked);
         XingShuConfigService.SetBool(XingShuConfigKeys.StatsBoardReport, _report);
+        XingShuConfigService.SetBool(XingShuConfigKeys.StatsBoardKeepDuringFight, _keepDuringFight);
         XingShuConfigService.SetFloat(XingShuConfigKeys.StatsBoardAlpha, _alpha);
         for (int i = 0; i < Names.Length; i++)
         {
@@ -183,11 +217,13 @@ internal static class StatsBoardSettings
         _metric = (StatsMetric)Among(XingShuConfigService.GetInt(XingShuConfigKeys.StatsBoardMetric, 0), StatsBoardData.Count);
         _locked = XingShuConfigService.GetBool(XingShuConfigKeys.StatsBoardLocked, true);
         _report = XingShuConfigService.GetBool(XingShuConfigKeys.StatsBoardReport, true);
+        _keepDuringFight = XingShuConfigService.GetBool(XingShuConfigKeys.StatsBoardKeepDuringFight, XingShuConfigKeys.StatsBoardKeepDuringFightDefault);
         _alpha = Read(XingShuConfigKeys.StatsBoardAlpha, 1f, LeastAlpha, 1f);
+        float normalSize = DefaultSize;
         for (int i = 0; i < Names.Length; i++)
         {
             string key = XingShuConfigKeys.StatsBoardPrefix + Names[i];
-            Places[i] = new Place { Size = Read(key + "_SIZE", 1f, LeastSize, MostSize), X = Read(key + "_X", 0f, -Far, Far), Y = Read(key + "_Y", 0f, -Far, Far) };
+            Places[i] = new Place { Size = Read(key + "_SIZE", normalSize, LeastSize, MostSize), X = Read(key + "_X", 0f, -Far, Far), Y = Read(key + "_Y", 0f, -Far, Far) };
         }
     }
 

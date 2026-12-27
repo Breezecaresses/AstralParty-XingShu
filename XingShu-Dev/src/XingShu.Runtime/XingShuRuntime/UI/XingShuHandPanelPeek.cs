@@ -24,6 +24,11 @@ namespace XingShuRuntime.UI
         private CanvasGroup[] _used;
         private float _stay;
         private bool _down;
+        private bool _peekingActive;
+        private static int _activePeekers;
+
+        /// <summary>True while any page slider is actively stepping the F1 center back to peek at live board HUDs.</summary>
+        internal static bool IsPeeking => _activePeekers > 0;
 
         private static bool IsDown => Input.GetMouseButton(0) || Input.touchCount > 0;
 
@@ -119,6 +124,11 @@ namespace XingShuRuntime.UI
             }
             _stay = StaySeconds;
             _down = IsDown;
+            if (!_peekingActive)
+            {
+                _peekingActive = true;
+                _activePeekers++;
+            }
         }
 
         private void Update()
@@ -152,8 +162,15 @@ namespace XingShuRuntime.UI
         // Another page has been opened, or the window is built anew.
         private void OnDisable() => ComeBack();
 
+        private void OnDestroy() => ComeBack();
+
         private void ComeBack()
         {
+            if (_peekingActive)
+            {
+                _peekingActive = false;
+                if (_activePeekers > 0) _activePeekers--;
+            }
             if (_used == null) return;
             KeepBright(false);
             _used = null;

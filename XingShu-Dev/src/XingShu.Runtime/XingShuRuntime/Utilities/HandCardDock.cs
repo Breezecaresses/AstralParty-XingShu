@@ -49,8 +49,8 @@ namespace XingShuRuntime.Utilities
         private const float CardsTop = 84;
         private float _panelWidth = 404, _panelHeight = 434;
         private Vector2 _position = new Vector2(12, 150);
-        internal const float MinScale = .4f, MaxScale = 1.2f;
-        internal static float DefaultScale => XingShuMobileUIHelper.IsMobile ? .5f : .6f;
+        internal const float MinScale = .4f, MaxScale = 1.8f;
+        internal static float DefaultScale => XingShuMobileUIHelper.IsMobile ? .75f : .6f;
         internal static float Scale
         {
             get => Mathf.Clamp(XingShuConfigService.GetFloat("XS_HAND_DOCK_SCALE", DefaultScale), MinScale, MaxScale);
@@ -229,16 +229,26 @@ namespace XingShuRuntime.Utilities
                 var row = XingShuUIFactory.CreateUIObject("PortraitCard", _content);
                 var rowRt = row.GetComponent<RectTransform>();
                 _cards.Add(rowRt);
-                var border = XingShuDetailLayout.Panel(rowRt, "card_base.png"); border.raycastTarget = false;
+                bool comic = XingShuUICenter.IsComicActive;
+                var border = rowRt.gameObject.AddComponent<Image>();
+                border.sprite = comic
+                    ? XingShuComicSkin.CardSprite
+                    : XingShuGlassSkin.GetRoundedPanelSprite(8, Color.white, Color.clear, 0f);
+                border.type = Image.Type.Sliced;
+                border.raycastTarget = false;
                 border.color = XingShuGlassSkin.IsActive
                     ? new Color(XingShuGlassSkin.AccentBlue.r, XingShuGlassSkin.AccentBlue.g, XingShuGlassSkin.AccentBlue.b, 0.85f)
-                    : new Color(.92f, .73f, .24f, 1f);
+                    : (comic ? XingShuComicSkin.InkColor : new Color(.92f, .73f, .24f, 1f));
                 var face = XingShuDetailLayout.Box(rowRt, "Face", 3, 3, _cardWidth - 6, _cardHeight - 6);
                 XingShuDetailLayout.Fill(face, 3, 3, 3, 3);
-                var faceImage = XingShuDetailLayout.Panel(face); faceImage.raycastTarget = false;
+                var faceImage = face.gameObject.AddComponent<Image>();
+                faceImage.sprite = XingShuUIAssetService.WhiteSprite;
+                faceImage.raycastTarget = false;
                 faceImage.color = XingShuGlassSkin.IsActive
                     ? new Color(XingShuGlassSkin.ShellFill.r * 1.05f, XingShuGlassSkin.ShellFill.g * 1.05f, XingShuGlassSkin.ShellFill.b * 1.05f, 0.96f)
-                    : new Color(.12f, .115f, .165f, 1f);
+                    : (comic
+                        ? new Color(0.11f, 0.12f, 0.20f, 0.98f)
+                        : new Color(.12f, .115f, .165f, 1f));
                 var art = XingShuDetailLayout.Box(rowRt, "Art", 6 * cardScale, 6 * cardScale, 172 * cardScale, 172 * cardScale).gameObject.AddComponent<RawImage>();
                 art.raycastTarget = false; art.color = Color.clear;
                 var config = card.Config;

@@ -344,6 +344,8 @@ internal static class XingShuConfigKeys
 	internal const string StatsBoardLocked = StatsBoardPrefix + "LOCKED";
 	internal const string StatsBoardReport = StatsBoardPrefix + "REPORT";
 	internal const string StatsBoardAlpha = StatsBoardPrefix + "ALPHA";
+	internal const string StatsBoardKeepDuringFight = StatsBoardPrefix + "KEEP_DURING_FIGHT";
+	internal const bool StatsBoardKeepDuringFightDefault = false;
 	internal const string StatsBoardHoldHotkey = StatsBoardPrefix + "HOLD_HOTKEY";
 
 	// Phase 2D-5B: 原生快捷社交增强 (Track A)
@@ -598,6 +600,8 @@ internal static class XingShuConfigKeys
 	internal const bool PlayerCombatHudShowHpDefault = true;
 	internal const string PlayerCombatHudShowAtkDef = "XINGSHU_PLAYER_HUD_ATKDEF";
 	internal const bool PlayerCombatHudShowAtkDefDefault = true;
+	internal const string PlayerCombatHudShowStripDelta = "XINGSHU_PLAYER_HUD_STRIP_DELTA";
+	internal const bool PlayerCombatHudShowStripDeltaDefault = true;
 	internal const string PlayerCombatHudShowMove = "XINGSHU_PLAYER_HUD_MOVE";
 	internal const bool PlayerCombatHudShowMoveDefault = true;
 	internal const string PlayerCombatHudShowFigure = "XINGSHU_PLAYER_HUD_FIGURE";
@@ -821,6 +825,54 @@ internal static class XingShuConfigKeys
 	internal const bool MonsterStatusShowCooldownDefault = true;
 	internal const string MonsterStatusShowHead = "XINGSHU_MONSTER_STATUS_SHOW_HEAD";
 	internal const bool MonsterStatusShowHeadDefault = true;
+	internal const string MonsterStatusScale = "XINGSHU_MONSTER_STATUS_SCALE";
+	internal const float MonsterStatusScaleMin = 0.70f;
+	internal const float MonsterStatusScaleMax = 1.80f;
+	internal const float MonsterStatusScaleDesktopDefault = 1.00f;
+	internal const float MonsterStatusScaleMobileDefault = 1.30f;
+
+	// 更详细的进战数据独立模块（combat-detail-hud：被挑战与进战时展示原生状态图标徽章/详细卡片与额外战斗Buff特效）
+	internal const string CombatDetailHudEnabled = "XINGSHU_COMBAT_DETAIL_ENABLED";
+	internal const bool CombatDetailHudEnabledDefault = true;
+	// 0 = 图标徽章（默认，无黑框、原生Buff/筹码/技能/反击图标 + 悬停详览），1 = 详细卡片列表（BattleBuffDisplay 样式）
+	internal const string CombatDetailHudDisplayMode = "XINGSHU_COMBAT_DETAIL_DISPLAY_MODE";
+	internal const int CombatDetailHudDisplayModeDefault = 0;
+	internal const string CombatDetailHudShowVfx = "XINGSHU_COMBAT_DETAIL_SHOW_VFX";
+	internal const bool CombatDetailHudShowVfxDefault = true;
+	internal const string CombatDetailHudShowCaptions = "XINGSHU_COMBAT_DETAIL_SHOW_CAPTIONS";
+	internal const bool CombatDetailHudShowCaptionsDefault = true;
+	internal const string CombatDetailHudShowOnChallenge = "XINGSHU_COMBAT_DETAIL_CHALLENGE";
+	internal const bool CombatDetailHudShowOnChallengeDefault = true;
+	internal const string CombatDetailHudShowForOthers = "XINGSHU_COMBAT_DETAIL_OTHERS";
+	internal const bool CombatDetailHudShowForOthersDefault = true;
+	internal const string CombatDetailHudShowAllBuffs = "XINGSHU_COMBAT_DETAIL_ALL_BUFFS";
+	internal const bool CombatDetailHudShowAllBuffsDefault = true;
+	internal const string CombatDetailHudShowRelics = "XINGSHU_COMBAT_DETAIL_RELICS";
+	internal const bool CombatDetailHudShowRelicsDefault = true;
+	internal const string CombatDetailHudExcludedBuffIds = "XINGSHU_COMBAT_DETAIL_EXCLUDED_BUFFS";
+	internal const string CombatDetailHudExcludedVfxIds = "XINGSHU_COMBAT_DETAIL_EXCLUDED_VFX";
+	// 0 = 出牌区下方（默认），1 = 出牌区上方，2 = 两侧中段，3 = 自由拖动位置
+	internal const string CombatDetailHudPlacement = "XINGSHU_COMBAT_DETAIL_PLACEMENT";
+	internal const int CombatDetailHudPlacementDefault = 0;
+	internal const string CombatDetailHudScale = "XINGSHU_COMBAT_DETAIL_SCALE";
+	internal const float CombatDetailHudScaleMin = 0.70f;
+	internal const float CombatDetailHudScaleMax = 1.80f;
+	internal const float CombatDetailHudScaleDesktopDefault = 1.00f;
+	internal const float CombatDetailHudScaleMobileDefault = 1.25f;
+	internal const string CombatDetailHudOffsetY = "XINGSHU_COMBAT_DETAIL_OFFSET_Y";
+	internal const float CombatDetailHudOffsetYMin = -240f;
+	internal const float CombatDetailHudOffsetYMax = 240f;
+	internal const float CombatDetailHudOffsetYDefault = 0f;
+	internal const string CombatDetailHudAtkX = "XINGSHU_COMBAT_DETAIL_ATK_X";
+	internal const float CombatDetailHudAtkXDefault = 0.03f;
+	internal const string CombatDetailHudAtkY = "XINGSHU_COMBAT_DETAIL_ATK_Y";
+	internal const float CombatDetailHudAtkYDefault = 0.44f;
+	internal const string CombatDetailHudDefX = "XINGSHU_COMBAT_DETAIL_DEF_X";
+	internal const float CombatDetailHudDefXDefault = 0.97f;
+	internal const string CombatDetailHudDefY = "XINGSHU_COMBAT_DETAIL_DEF_Y";
+	internal const float CombatDetailHudDefYDefault = 0.44f;
+	internal const string CombatDetailHudLocked = "XINGSHU_COMBAT_DETAIL_LOCKED";
+	internal const bool CombatDetailHudLockedDefault = false;
 
 	// 组队与开黑查询独立模块（party-detector）
 	internal const string PartyDetectorEnabled = "XINGSHU_PARTY_DETECTOR_ENABLED";
