@@ -8,6 +8,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import environment, visual_project as projects
 from .project import require, segment
 from .visual_editor import Editor, bind_scrolling
+from .studio import title_mark
 
 
 def _window(parent, title, width, height):
@@ -93,9 +94,9 @@ def _action(parent, text, callback, accent=False):
 
 
 def _header(win, title):
-    row = ttk.Frame(win, padding=(18, 12, 18, 8))
-    row.pack(fill="x")
-    ttk.Label(row, text=title, font=("Microsoft YaHei UI", 13, "bold")).pack(side="left")
+    row = ttk.Frame(win, padding=(18, 12), style="Bar.TFrame")
+    row.pack(fill="x", pady=(0, 8))
+    title_mark(row, title)
     return row
 
 
@@ -105,7 +106,8 @@ class Wizard:
         self.game = game
         self.win = w = _window(parent, "新建项目", 758, 592)
         self.step = tk.StringVar(w)
-        ttk.Label(_header(w, "新建可视化项目"), textvariable=self.step, foreground="#165fbd").pack(side="right")
+        ttk.Label(_header(w, "新建可视化项目"), textvariable=self.step,
+                  style="Bar.TLabel", foreground="#FFC83D").pack(side="right")
         footer = ttk.Frame(w, padding=(18, 10))
         footer.pack(side="bottom", fill="x")
         self.next = _action(footer, "下一步", self.advance, True)
@@ -150,11 +152,12 @@ class Wizard:
         self.identity.grid(row=0, column=0, columnspan=3, sticky="w", pady=4)
         self.modules = {}
         for i, (key, label, detail) in enumerate((
-                ("quick", "快捷开关", "可控制横幅、徽章或回合日志，保存玩家偏好"),
+                ("quick", "快捷开关", "控制所选提示或回合日志，保存玩家偏好"),
                 ("banner", "房间横幅", "在等待房间顶部显示提示语"),
                 ("badge", "角色徽章", "选角时在所有角色卡上显示标识"),
-                ("settings", "设置页面", "含滑条和重置按钮，按所选功能分配开关，发行需要 Unity UI 引用"),
-                ("events", "事件规则", "在回合开始时写入日志，可配合回放模拟器验证")), 1):
+                ("settings", "设置页面", "含滑条、开关和重置按钮。匹配本机游戏后自动补齐设置页引用"),
+                ("events", "事件规则", "在回合开始时写入日志，可配合回放模拟器验证"),
+                ("hint", "怪物提示", "在怪物名牌上显示提示条，沿用棋盘避让。发行需要游戏类型引用")), 1):
             var = self.modules[key] = tk.BooleanVar(w, value=key in ("quick", "banner", "events"))
             option = ttk.Checkbutton(panel, text=label, variable=var)
             option.grid(row=i, column=0, sticky="w", padx=(0, 10), pady=6)
@@ -164,12 +167,13 @@ class Wizard:
                 row=i, column=1, columnspan=2, sticky="w")
         self.parent = tk.StringVar(w)
         self.folder = tk.StringVar(w)
-        for i, (label, var) in enumerate((("保存位置", self.parent), ("新目录名", self.folder)), 6):
+        location = len(self.modules) + 1
+        for i, (label, var) in enumerate((("保存位置", self.parent), ("新目录名", self.folder)), location):
             ttk.Label(panel, text=label).grid(row=i, column=0, sticky="w", pady=8)
             ttk.Entry(panel, textvariable=var, width=20).grid(row=i, column=1, sticky="ew", padx=(0, 8), ipady=3)
-        ttk.Button(panel, text="浏览…", command=self.browse).grid(row=6, column=2)
+        ttk.Button(panel, text="浏览…", command=self.browse).grid(row=location, column=2)
         ttk.Label(panel, text="仅在新目录中创建源码。之后可以继续添加控件和规则，无需启动游戏。",
-                  foreground="#48637d", wraplength=550).grid(row=8, column=0, columnspan=3, sticky="w", pady=8)
+                  foreground="#48637d", wraplength=550).grid(row=location + 2, column=0, columnspan=3, sticky="w", pady=8)
         self.page(False)
         w.bind("<Escape>", lambda _: self.previous())
         w.bind("<Return>", self._enter)
@@ -245,8 +249,18 @@ class Wizard:
             messagebox.showwarning("请检查项目信息", str(exc), parent=self.win)
 
 
-def wizard(parent, game):
+_SCENE_FEATURES = {"quick": True, "banner": True, "badge": True, "hint": True,
+                   "settings": False, "events": False}
+
+
+def wizard(parent, game, *, from_sample=False):
     dialog = Wizard(parent, game)
+    if from_sample:
+        dialog.fields["name"].set("场景提示")
+        dialog.fields["description"].set("用快捷开关控制房间横幅、角色徽章和怪物提示。")
+        for key, enabled in _SCENE_FEATURES.items():
+            dialog.modules[key].set(enabled)
+        dialog.note.set("已预选示例功能，下一步仍可修改。")
     _modal(dialog.win)
     return dialog.result
 
@@ -374,37 +388,107 @@ def _trial(win, design):
     _modal(dialog)
 
 
-def design_project(parent, project):
+def sample_scene(parent, game=None):
+    """Keep the live example intact when the author cancels the optional wizard."""
+    from .hud_preview import Preview
+    from .visual_editor import designer_font
+
+    win = _window(parent, "场景体验", 1110, 720)
+    header = _header(win, "场景体验")
+    result = None
+
+    def create():
+        nonlocal result
+        result = wizard(win, game, from_sample=True)
+        if result is not None:
+            win.destroy()
+
+    _action(header, "返回", win.destroy)
+    _action(header, "用示例新建", create, True)
+    ttk.Label(header, text="示例插件   ·   试用状态不保存", style="Bar.TLabel", foreground="#FFC83D",
+              font=("Microsoft YaHei UI", -14)).pack(side="left", padx=14)
+    panel, _, fit = _scroll(win, 850, 500)
+    try:
+        preview = Preview(panel, projects.starter(**_SCENE_FEATURES), designer_font(panel), game)
+        win.update_idletasks()
+        fit()
+        preview.refresh()
+        win.bind("<Escape>", lambda _: win.destroy())
+        _modal(win)
+        return result
+    finally:
+        if win.winfo_exists():
+            win.destroy()
+
+
+def design_project(parent, project, preview_game=None):
     document = projects.load(project)
     win = _window(parent, "可视化设计 · " + document.meta["name"], 1110, 725)
     header = _header(win, "可视化设计")
     status = tk.StringVar(win)
     footer = ttk.Frame(win, padding=(18, 10))
     footer.pack(fill="x", side="bottom")
-    ttk.Label(footer, textvariable=status, wraplength=560, foreground="#165fbd").pack(side="top", anchor="w", pady=(0, 5))
+    feedback = ttk.Frame(footer)
+    feedback.pack(fill="x", pady=(0, 5))
+    locate = ttk.Button(feedback, text="定位问题", style="Designer.TButton", width=0,
+                        command=lambda: editor.issue(locate=True))
+    note = ttk.Label(feedback, textvariable=status, width=1, wraplength=540, style="Designer.TLabel")
+    feedback.columnconfigure(0, weight=1)
+    note.grid(row=0, column=0, sticky="ew")
+    locate.grid(row=0, column=1, padx=(10, 0))
+    note.bind("<Configure>", lambda e: note.configure(wraplength=max(180, e.width - 4)))
     _action(footer, "保存并生成", lambda: perform(True), True)
     _action(footer, "预览源码", lambda: perform(False))
     _action(footer, "试用规则", lambda: perform(False, trial=True))
     _action(footer, "导出草稿", lambda: export())
     _action(header, "返回项目", lambda: close())
-    ttk.Label(header, text=document.meta["name"], foreground="#48637d", width=1).pack(
+    style = ttk.Style(win)
+    style.configure("History.TButton", font=("Microsoft YaHei UI", -14), padding=(10, 5),
+                    background="#423A59", foreground="white", focuscolor="#FFC83D")
+    style.map("History.TButton", background=[("disabled", "#362F49"), ("pressed", "#6246AE"),
+                                              ("active", "#574B73")],
+              foreground=[("disabled", "#BEB5D0"), ("active", "#FFE18C")])
+    undo = ttk.Button(header, text="撤销", command=lambda: editor.history(), style="History.TButton", width=0)
+    redo = ttk.Button(header, text="重做", command=lambda: editor.history(True), style="History.TButton", width=0)
+    redo.pack(side="right", padx=(2, 8))
+    undo.pack(side="right")
+    ttk.Label(header, text=document.meta["name"], style="Bar.TLabel", foreground="#CBC5DB", width=1).pack(
         side="left", fill="x", expand=True, padx=12)
     panel, _, fit = _scroll(win, 850, 500)
-    dirty = not document.current
+    synced = document.current
+    dirty = not synced
     saved = False
 
     def refresh():
-        needs_ui = any(c["kind"] in ("label", "toggle", "slider", "button") for c in editor.design["controls"])
+        undo.state(["!disabled" if editor.past else "disabled"])
+        redo.state(["!disabled" if editor.future else "disabled"])
+        message, can_locate = editor.issue()
+        if can_locate:
+            locate.grid()
+        else:
+            locate.grid_remove()
+        note.configure(foreground="#AD361F" if message else "#6246AE")
+        if message:
+            status.set(message)
+            return
+        controls = editor.design["controls"]
+        refs = []
+        if any(c["kind"] in ("label", "toggle", "slider", "button") for c in controls):
+            refs.append("Unity UI")
+        if any(c["kind"] == "hint" for c in controls):
+            refs.append("游戏类型")
+        if any(c["kind"] != "hint" and c.get("tone", "plain") != "plain" for c in controls):
+            refs.append("Unity 颜色")
         state = "尚未保存" if dirty else "已同步"
         if document.original[2] is None:
             state = "缺少 Plugin.cs，核对无改名后可保存重建"
         elif not dirty and os.path.lexists(document.folder / projects.LOCK):
             state = "正在保存或上次写入中断，请先核对备份"
-        status.set(state + ("  ·  设置页发行需要 Unity UI 引用" if needs_ui else "  ·  基础控件"))
+        status.set(state + ("  ·  发行时自动查找引用　" + "、".join(refs) if refs else "  ·  基础控件"))
 
     def change():
-        nonlocal dirty, saved
-        dirty, saved = True, False
+        nonlocal dirty
+        dirty = not synced or editor.design != document.design
         refresh()
 
     def export():
@@ -423,19 +507,23 @@ def design_project(parent, project):
             raw = (json.dumps(editor.design, ensure_ascii=False, indent=2) + "\n").encode()
             with path.open("xb") as stream:
                 stream.write(raw)
-            status.set("草稿已导出，未检查内容。请与 design.json 对照合并。")
+            status.set("草稿已导出，未修改项目。请与 design.json 对照合并。")
         except (ValueError, OSError, RuntimeError) as exc:
             messagebox.showwarning("未导出草稿", str(exc), parent=win)
 
     def perform(write, trial=False):
-        nonlocal document, dirty, saved
+        nonlocal document, dirty, saved, synced
+        editor.end_typing()
         try:
             design = editor.snapshot()
             if trial:
                 _trial(win, design)
             elif write:
+                # If a concurrent edit prevents the write, undoing to the previous
+                # in-memory version cannot establish that the disk is up to date.
+                synced = False
                 document = document.save(design)
-                dirty, saved = False, True
+                dirty, saved, synced = False, True, True
                 refresh()
             else:
                 _preview(win, design)
@@ -445,6 +533,7 @@ def design_project(parent, project):
                 change()
             hint = "\n可以「导出草稿」保留当前内容，再重新打开项目。" if write else ""
             messagebox.showwarning("设计未完成", str(exc) + hint, parent=win)
+            editor.issue(locate=True)
             return False
 
     def close():
@@ -455,17 +544,21 @@ def design_project(parent, project):
         win.destroy()
 
     try:
-        editor = Editor(panel, document.design, change)
+        editor = Editor(panel, document.design, change, preview_game)
         win.update_idletasks()
+        feedback.rowconfigure(0, minsize=locate.winfo_reqheight())
         fit()
         refresh()
         win.protocol("WM_DELETE_WINDOW", close)
         win.bind("<Control-s>", lambda _: perform(True))
+        win.bind("<Control-z>", lambda _: editor.history())
+        win.bind("<Control-y>", lambda _: editor.history(True))
+        win.bind("<Control-Shift-Z>", lambda _: editor.history(True))
         _modal(win)
     finally:
         if win.winfo_exists():
             win.destroy()
-    if not saved:
+    if not saved or dirty:
         return False
     try:
         current = projects.load(project)

@@ -34,6 +34,7 @@ namespace XingShuRuntime.Engine
             public string Id;
             public int Order;
             public MonsterHeadBadgeProvider Provider;
+            public bool FoldWithBoard;
             public Contribute BuiltIn;
         }
 
@@ -49,6 +50,10 @@ namespace XingShuRuntime.Engine
         private static readonly List<Rect> _rowParts = new List<Rect>(32);
         private readonly MonsterHudToggle _toggle = new MonsterHudToggle();
         internal static bool HintsCollapsed => _instance != null && _instance.isActiveAndEnabled && _instance._toggle.Collapsed;
+        // The toggle runs before the plates. Remember a visible opted-in segment
+        // from the last pass, not just a registration whose provider may return null.
+        private bool _pluginHints;
+        internal static bool HasPluginHints => _instance != null && _instance._pluginHints;
 
         // The plates that are on the screen in this frame, in the order in which the game goes
         // through them: that decides which of two at the same height it pushes up.
@@ -73,6 +78,7 @@ namespace XingShuRuntime.Engine
         private Vector2 _pressedAt;
         private readonly StringBuilder _topRow = new StringBuilder(96);
         private readonly StringBuilder _botRow = new StringBuilder(96);
+        private readonly StringBuilder _hints = new StringBuilder(96);
         private readonly StringBuilder _sb = new StringBuilder(160);
         public static void RegisterProvider(string providerId, int order, MonsterHeadBadgeProvider provider) =>
             Register(providerId, order, provider, null);
@@ -86,7 +92,12 @@ namespace XingShuRuntime.Engine
             lock (Sync)
             {
                 Providers.RemoveAll(p => string.Equals(p.Id, id, StringComparison.Ordinal));
-                Providers.Add(new ProviderEntry { Id = id, Order = order, Provider = provider, BuiltIn = builtIn });
+                Providers.Add(new ProviderEntry
+                {
+                    Id = id, Order = order, Provider = provider, BuiltIn = builtIn,
+                    // SDK 1.4 opt-in. Older hosts understand the same provider as a normal badge.
+                    FoldWithBoard = provider != null && id.StartsWith("xingshu:fold:1:", StringComparison.Ordinal)
+                });
                 SortProvidersLocked();
                 _snapshot = null;
                 EnsureHostIfReady();
@@ -167,6 +178,7 @@ namespace XingShuRuntime.Engine
 
         private void OnDisable()
         {
+            _pluginHints = false;
             if (_stage != null) LeaveStage();
             PutBack();
             _toggle.LeaveBoard();
@@ -266,6 +278,7 @@ namespace XingShuRuntime.Engine
                     SimpleSingletonProvider<SceneManager>.inst.currentType.Value != SceneType.Battle ||
                     !SimpleSingletonProvider<GameLogicManager>.hasInstance)
                 {
+                    _pluginHints = false;
                     _toggle.LeaveBoard();
                     if (_visuals.Count > 0) DisposeAllVisuals();
                     return;
@@ -276,6 +289,7 @@ namespace XingShuRuntime.Engine
                 var players = battle?.PlayerDatas;
                 if (players == null)
                 {
+                    _pluginHints = false;
                     _toggle.LeaveBoard();
                     if (_visuals.Count > 0) DisposeAllVisuals();
                     return;
@@ -286,6 +300,9 @@ namespace XingShuRuntime.Engine
                 ProviderEntry[] snapshot;
                 lock (Sync)
                     snapshot = _snapshot ?? (_snapshot = Providers.ToArray());
+                // Preserve the eye through menus and the first frame after reopening.
+                // Only an open, uncovered plate pass can tell us if a hint is still active.
+                if ((!covered && !_toggle.Collapsed) || snapshot.Length == 0) _pluginHints = false;
                 if (snapshot.Length == 0)
                 {
                     if (_visuals.Count > 0) DisposeAllVisuals();
@@ -334,6 +351,21 @@ namespace XingShuRuntime.Engine
 
                 CleanupUnseen();
                 Arrange();
+                // Check the final screen positions against the left column, eye and statistics.
+                // Reserve the measured footprint even when clipped so other plates do not jump.
+                if (!covered && !collapsed && _pluginHints)
+                {
+                    foreach (var plate in _active)
+                    {
+                        try { plate.View.ResolveHints(_placement); }
+                        catch (Exception ex)
+                        {
+                            plate.View.Hide();
+                            plate.View.Paused = Time.unscaledTime + PauseSeconds;
+                            _plateGuard.Report(ex);
+                        }
+                    }
+                }
                 foreach (var plate in _active) ReserveNativePlate(plate.Monster, plate.Name, plate.View);
                 for (int i = 0, work = 0; i < _active.Count && work < MostWork; i++) work += Draw(_active[i].View);
                 if (_tipGuard.Ready) Tell(covered);
@@ -342,6 +374,7 @@ namespace XingShuRuntime.Engine
             {
                 // A just-recycled native panel must never retain stale numbers.
                 PutBack();
+                _pluginHints = false;
                 _toggle.LeaveBoard();
                 foreach (var visual in _visuals.Values) visual.Hide();
                 _guard.Report(ex);
@@ -382,6 +415,7 @@ namespace XingShuRuntime.Engine
             var data = new MonsterBadgeModel();
             _topRow.Length = 0;
             _botRow.Length = 0;
+            _hints.Length = 0;
             for (int p = 0; p < snapshot.Length; p++)
             {
                 string seg = null;
@@ -392,6 +426,7 @@ namespace XingShuRuntime.Engine
                         if (!collapsed) snapshot[p].BuiltIn(pd, ref data);
                         continue;
                     }
+                    if (collapsed && snapshot[p].FoldWithBoard) continue;
                     seg = snapshot[p].Provider(pd);
                 }
                 catch (Exception ex)
@@ -401,7 +436,8 @@ namespace XingShuRuntime.Engine
                     seg = null;
                 }
                 if (string.IsNullOrEmpty(seg)) continue;
-                StringBuilder targetRow = snapshot[p].Order < 10 ? _topRow : _botRow;
+                StringBuilder targetRow = snapshot[p].FoldWithBoard ? _hints :
+                    snapshot[p].Order < 10 ? _topRow : _botRow;
                 if (targetRow.Length > 0) targetRow.Append(" [color=#B9C9DB]·[/color] ");
                 targetRow.Append(seg);
             }
@@ -413,7 +449,21 @@ namespace XingShuRuntime.Engine
                 if (_sb.Length > 0) _sb.Append('\n');
                 _sb.Append(_botRow);
             }
-            view.Bind(data, _sb.Length == 0 ? null : _sb.ToString(), 1f / view.Stand.ScaleX);
+            // Keep the original two rows intact. A collision can omit the new
+            // segments without calling any plugin twice or hiding an old badge.
+            string original = null;
+            if (_hints.Length > 0)
+            {
+                if (_sb.Length > 0)
+                {
+                    original = _sb.ToString();
+                    _sb.Append(_botRow.Length > 0 ? " [color=#B9C9DB]·[/color] " : "\n");
+                }
+                _sb.Append(_hints);
+            }
+            view.Bind(data, _sb.Length == 0 ? null : _sb.ToString(), 1f / view.Stand.ScaleX,
+                _hints.Length > 0, original);
+            _pluginHints |= _hints.Length > 0;
         }
 
         // These checks only control the monster overlay. Never touch the native

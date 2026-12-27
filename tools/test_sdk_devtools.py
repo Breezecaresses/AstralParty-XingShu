@@ -273,6 +273,136 @@ class DevToolsTests(unittest.TestCase):
         self.assertEqual(studio._deployment_outcome(dict(plan, blocked="进程运行中"), False), "已阻止写入")
 
     @unittest.skipUnless(sys.platform == "win32", "Windows Tk layout and interaction")
+    def test_try_scene_and_invalidate_previous_project_results(self):
+        try:
+            import tkinter as tk
+            from tkinter import ttk
+            from community_sdk import designer, environment
+            from test_sdk_visual_editor import walk, reveal
+            win = tk.Tk()
+        except ImportError:
+            self.skipTest("Tk not installed")
+        except tk.TclError:
+            self.skipTest("Desktop unavailable")
+        win.withdraw()
+        win.attributes("-alpha", 0)
+        errors = []
+        win.report_callback_exception = lambda kind, exc, tb: errors.append(str(exc))
+        before = set(self.root.rglob("*"))
+        examples = []
+
+        def demo(dialog):
+            reveal(dialog)
+            scenes = {w["text"]: w for w in walk(dialog) if isinstance(w, tk.Radiobutton)}
+            for name in ("等待房间", "选择角色", "合作对局"):
+                scenes[name].invoke()
+                dialog.update()
+                examples.append(name)
+            dialog.destroy()
+
+        def exercise():
+            reveal(win)
+            widgets = list(walk(win))
+            buttons = {w["text"]: w for w in widgets if isinstance(w, ttk.Button)}
+            project, game = [w for w in widgets if type(w) is ttk.Entry][:2]
+            output = next(w for w in widgets if isinstance(w, tk.Text))
+            self.assertTrue(buttons["体验场景预览"].winfo_ismapped())
+            self.assertTrue(buttons["发布前检查"].instate(["disabled"]))
+            buttons["体验场景预览"].invoke()
+            self.assertEqual(len(examples), 3)
+            self.assertEqual(project.get(), "")
+            self.assertEqual(before, set(self.root.rglob("*")))
+            with patch.object(designer, "wizard", return_value=self.project), \
+                    patch.object(designer, "design_project", return_value=True):
+                buttons["新建项目"].invoke()
+                win.update()
+                self.assertIn("已同步", output.get("1.0", "end"))
+                self.assertFalse(buttons["发布前检查"].instate(["disabled"]))
+                self.assertTrue(buttons["部署并查看日志"].instate(["disabled"]))
+                game.insert(0, str(self.game))
+                self.assertNotIn("已同步", output.get("1.0", "end"))
+                self.assertFalse(buttons["部署并查看日志"].instate(["disabled"]))
+                buttons["可视化设计"].invoke()
+                self.assertIn("已同步", output.get("1.0", "end"))
+                with patch.object(environment, "open_environment", return_value=True):
+                    buttons["开发环境"].invoke()
+                self.assertNotIn("已同步", output.get("1.0", "end"))
+                buttons["可视化设计"].invoke()
+                project.delete(0, "end")
+                win.update()
+                self.assertNotIn("已同步", output.get("1.0", "end"))
+                self.assertTrue(buttons["体验场景预览"].winfo_ismapped())
+            self.assertEqual(errors, [])
+
+        try:
+            with patch.dict("os.environ", XINGSHU_SDK_NO_GAME_ART="1", XINGSHU_SDK_NO_PROFILE="1"), \
+                    patch.object(tk, "Tk", return_value=win), patch.object(win, "mainloop", side_effect=exercise), \
+                    patch.object(designer, "_modal", side_effect=demo), patch("subprocess.Popen", side_effect=AssertionError), \
+                    patch("tkinter.messagebox.showwarning", side_effect=AssertionError):
+                studio.open_studio(Path(cli.__file__), None, None, None)
+            self.compiler.assert_not_called()
+        finally:
+            for token in win.tk.call("after", "info"):
+                win.after_cancel(token)
+            win.destroy()
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows Tk layout and interaction")
+    def test_sample_wizard_cancel_then_create_only_the_shown_features(self):
+        try:
+            import tkinter as tk
+            from tkinter import ttk
+            from community_sdk import designer, visual_project
+            from test_sdk_visual_editor import walk, reveal
+            parent = tk.Tk()
+        except ImportError:
+            self.skipTest("Tk not installed")
+        except tk.TclError:
+            self.skipTest("Desktop unavailable")
+        self.addCleanup(parent.destroy)
+        reveal(parent)
+        studio.style_studio(ttk.Style(parent), False, False)
+        target = self.root / "场景示例"
+        windows = []
+        original = designer.Wizard
+        errors = []
+        parent.report_callback_exception = lambda kind, exc, tb: errors.append(str(exc))
+
+        def wizard(*args):
+            instance = original(*args)
+            windows.append(instance)
+            return instance
+
+        def exercise(window):
+            reveal(window)
+            if "场景体验" in window.title():
+                button = next(w for w in walk(window) if isinstance(w, ttk.Button) and w["text"] == "用示例新建")
+                button.invoke()
+                self.assertFalse(target.exists())
+                self.assertTrue(window.winfo_exists())
+                button.invoke()
+            else:
+                dialog = windows[-1]
+                if len(windows) == 1:
+                    dialog.previous()
+                    return
+                dialog.fields["author"].set("示例作者")
+                dialog.advance()
+                dialog.parent.set(str(target.parent))
+                dialog.folder.set(target.name)
+                self.assertFalse(target.exists())
+                dialog.advance()
+
+        with patch.dict("os.environ", XINGSHU_SDK_NO_GAME_ART="1", XINGSHU_SDK_NO_PROFILE="1"), \
+                patch.object(designer, "_modal", side_effect=exercise), patch.object(designer, "Wizard", side_effect=wizard), \
+                patch("tkinter.messagebox.showwarning", side_effect=AssertionError), patch("subprocess.Popen", side_effect=AssertionError):
+            self.assertEqual(designer.sample_scene(parent), target)
+        self.assertEqual(errors, [])
+        self.assertEqual(visual_project.load(target).design,
+                         visual_project.starter(badge=True, hint=True, events=False))
+        self.assertEqual({f.suffix for f in target.rglob("*") if f.is_file()}, {"", ".json", ".cs", ".md"})
+        self.compiler.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows Tk layout and interaction")
     def test_hidden_studio_dpi_blocked_deploy_and_follow_scroll(self):
         try:
             import tkinter as tk
@@ -304,7 +434,7 @@ class DevToolsTests(unittest.TestCase):
             follow = next(w for w in nodes if isinstance(w, ttk.Checkbutton))
             for width in (790, 950):
                 root.geometry(f"{width}x560")
-                for index in range(3):
+                for index in range(4):
                     tabs.select(index)
                     root.update()
                     self.assertTrue(output.winfo_ismapped())

@@ -45,13 +45,15 @@ def suggest_id(author, name):
     return f"org.{token(author, 'creator')}.{token(name, 'plugin')}-{digest}"
 
 
-def starter(*, quick=True, banner=True, badge=False, settings=False, events=True):
+def starter(*, quick=True, banner=True, badge=False, settings=False, events=True, hint=False):
     controls, rules = [], []
-    display = banner or badge
+    display = banner or badge or hint
     # Assign distinct responsibilities when the user requests both surfaces.
     split = quick and settings and display and events
     switch = "reminder" if quick else ("enabled" if settings else "")
     title = ("横幅和徽章" if badge and banner else "角色徽章" if badge else "房间横幅" if banner else "")
+    if hint:
+        title = "局内提示" if title else "怪物提示"
     if events and not split:
         title = (title + "与" if title else "") + "回合日志"
     if quick:
@@ -67,6 +69,8 @@ def starter(*, quick=True, banner=True, badge=False, settings=False, events=True
         controls.append(dict(kind="banner", text="出发前记得确认地图", scene="RoomWait", when=switch))
     if badge:
         controls.append(dict(kind="badge", text="队员", scene="HeroSelect", when=switch))
+    if hint:
+        controls.append(dict(kind="hint", text="留意反击", tone="gold", when=switch))
     if events:
         rules.append(dict(event="round", op="any", value=1, when="enabled" if split else switch,
                           action="info", target="", text="回合 {round}"))
@@ -189,8 +193,9 @@ def create(path, meta, design, *, game=None):
                       "自定义代码写入 src/Extensions.cs，不要手改 Plugin.cs。"
                       "请将 .xingshu-designer 和设计文件一起提交。迁移旧配置请使用 OnBeforeSettings。"
                        "手动修改设计文件或误删 Plugin.cs 后请使用 design 项目目录 --write 同步源码。\n\n"
-                      "使用「开发环境」检查本机依赖。设置页发行需要真实 Unity UI 和宿主引用。"
-                      "使用「检查源码」进行静态检查，离线试跑会执行插件，请仅运行可信代码。"
+                      "使用「开发环境」检查本机依赖。匹配本机游戏和星枢宿主后，内置设置页控件无需手配引用。"
+                      "怪物提示需游戏类型引用，自定义配色需 Unity 引用。可用「发布前检查」查看建议。"
+                      "离线试跑会执行插件，请仅运行可信代码。"
                       "回放和战报放入 fixtures/，请勿放进 assets/ 或随插件发布。\n").encode(),
     }
     with tempfile.TemporaryDirectory(dir=parent, prefix=".xingshu-new-") as tmp:

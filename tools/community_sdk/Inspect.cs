@@ -9,10 +9,84 @@ using XingShuRuntime.Engine;
 
 internal static class Inspect
 {
+    // Inspect only public identities. No assembly loading or execution.
+    static void CheckUnity(string[] args)
+    {
+        bool output = args[0] == "ui-contracts";
+        var names = output ? args.Skip(1).Select(p => Path.GetFileNameWithoutExtension(p)).ToArray()
+                           : args.Skip(3).ToArray();
+        if (names.Length == 0 || names.Distinct().Count() != names.Length ||
+            names.Any(n => !n.StartsWith("UnityEngine.", StringComparison.Ordinal)))
+            throw new Exception("Unity 编译声明清单异常。");
+        int count = output ? names.Length : 2;
+        for (int i = 0; i < count; i++)
+        {
+            using var pe = new PEReader(File.OpenRead(args[i + 1]));
+            var md = pe.GetMetadataReader();
+            if (output)
+            {
+                var def = md.GetAssemblyDefinition();
+                if (md.GetString(def.Name) != names[i] || def.Version != Expected(names[i]) ||
+                    md.GetString(def.Culture).Length != 0 || md.GetBlobBytes(def.PublicKey).Length != 0)
+                    throw new Exception($"Unity 编译声明与预期不符 {names[i]}");
+                continue;
+            }
+            foreach (var name in names)
+            {
+                var refs = md.AssemblyReferences.Select(md.GetAssemblyReference)
+                    .Where(r => md.GetString(r.Name) == name).ToArray();
+                bool hostOnly = name is "UnityEngine.ImageConversionModule" or "UnityEngine.VideoModule"
+                    or "UnityEngine.AndroidJNIModule";
+                bool gameOnly = name is "UnityEngine.PhysicsModule" or "UnityEngine.ScreenCaptureModule"
+                    or "UnityEngine.TextCoreFontEngineModule" or "UnityEngine.UnityWebRequestTextureModule"
+                    or "UnityEngine.AudioModule";
+                if (name == "UnityEngine.Physics2DModule")
+                {
+                    // The SDK has already checked these two inputs against the selected catalog.
+                    using var owner = new PEReader(File.OpenRead(Path.Combine(Path.GetDirectoryName(args[1]),
+                        i == 0 ? "Cinemachine.dll" : "UniTask.dll")));
+                    var source = owner.GetMetadataReader();
+                    var targets = source.AssemblyReferences.Select(source.GetAssemblyReference)
+                        .Where(r => source.GetString(r.Name) == name).ToArray();
+                    if (targets.Length != 1 || targets[0].Version != Expected(name) ||
+                        source.GetString(targets[0].Culture).Length != 0 ||
+                        source.GetBlobBytes(targets[0].PublicKeyOrToken).Length != 0)
+                        throw new Exception("当前安装的 Physics2D 引用不匹配。");
+                    if (refs.Length == 0) continue;
+                }
+                if (refs.Length == 0 && ((i == 1 && hostOnly) || (i == 0 && gameOnly))) continue;
+                if (refs.Length != 1 || refs[0].Version != Expected(name) || md.GetString(refs[0].Culture).Length != 0 ||
+                    md.GetBlobBytes(refs[0].PublicKeyOrToken).Length != 0)
+                    throw new Exception($"游戏与宿主的 {name} 引用不匹配，请提供完整的同版引用。");
+            }
+        }
+
+        static Version Expected(string name) => new Version(name == "UnityEngine.UI" ? 1 : 0, 0, 0, 0);
+    }
+
+    static void CheckPlayerIdentity(MetadataReader owner, AssemblyName module)
+    {
+        foreach (var handle in owner.AssemblyReferences)
+        {
+            var reference = owner.GetAssemblyReference(handle);
+            if (owner.GetString(reference.Name) != module.Name) continue;
+            var expected = reference.GetAssemblyName();
+            if (expected.Version != module.Version ||
+                !string.Equals(expected.CultureName ?? "", module.CultureName ?? "", StringComparison.OrdinalIgnoreCase) ||
+                !(expected.GetPublicKeyToken() ?? Array.Empty<byte>()).SequenceEqual(module.GetPublicKeyToken() ?? Array.Empty<byte>()))
+                throw new Exception($"游戏或宿主与 {module.Name} 的版本或签名不符。请核对引用来源。");
+        }
+    }
+
     static int Main(string[] args)
     {
         try
         {
+            if (args[0] == "ui" || args[0] == "ui-contracts")
+            {
+                CheckUnity(args);
+                return 0;
+            }
             if (args[0] == "refs")
             {
                 using var pe = new PEReader(File.OpenRead(args[1]));
@@ -30,6 +104,24 @@ internal static class Inspect
                     .Single(f => m.GetString(f.Name) == "ApiVersion");
                 int version = m.GetBlobReader(m.GetConstant(field.GetDefaultValue()).Value).ReadInt32();
                 if (version != 1) throw new Exception($"引用提供 API {version}，请使用匹配的 SDK。");
+                var gamePath = args.Skip(3).SingleOrDefault(p => Path.GetFileName(p) == "AstralParty.Runtime.dll");
+                using var game = gamePath == null ? null : new PEReader(File.OpenRead(gamePath));
+                var gameMeta = game?.GetMetadataReader();
+                foreach (string path in args.Skip(3))
+                {
+                    using var module = new PEReader(File.OpenRead(path));
+                    var metadata = module.GetMetadataReader();
+                    if (!metadata.IsAssembly || metadata.GetString(metadata.GetAssemblyDefinition().Name)
+                        != Path.GetFileNameWithoutExtension(path))
+                        throw new Exception($"引用文件与程序集名称不符 {Path.GetFileName(path)}");
+                    string name = metadata.GetString(metadata.GetAssemblyDefinition().Name);
+                    if (name.StartsWith("UnityEngine.", StringComparison.Ordinal))
+                    {
+                        var definition = metadata.GetAssemblyDefinition().GetAssemblyName();
+                        CheckPlayerIdentity(m, definition);
+                        if (gameMeta != null) CheckPlayerIdentity(gameMeta, definition);
+                    }
+                }
                 return 0;
             }
 

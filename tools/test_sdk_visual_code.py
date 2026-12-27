@@ -53,6 +53,27 @@ class VisualSchemaTests(unittest.TestCase):
         self.reject(design(*([LABEL] * 33)))
         self.reject(design(rules=[rule()] * 33))
 
+    def test_row_issues_keep_existing_diagnostics_and_identify_the_editable_field(self):
+        for data, target, message in (
+            (design(LABEL, dict(SLIDER, default="-")), ("controls", 1, "default"), "控件 2 的滑条应使用"),
+            (design(dict(SLIDER, min=-10001)), ("controls", 0, "min"), "控件 1 的滑条应使用"),
+            (design(dict(SLIDER, min=10000)), ("controls", 0, "min"), "控件 1 的滑条应使用"),
+            (design(dict(SLIDER, max=-10000)), ("controls", 0, "max"), "控件 1 的滑条应使用"),
+            (design(dict(SLIDER, min=20)), ("controls", 0, "max"), "控件 1 的滑条应使用"),
+            (design(BANNER), ("controls", 0, "when"), "控件 1 引用的开关不存在"),
+            (design(rules=[rule(), rule(text="{skill}")]), ("rules", 1, "text"), "规则 2 的日志仅允许占位符 {round}"),
+            (design(rules=[rule(value="-")]), ("rules", 0, "value"), "规则 1 的比较值须为"),
+            (design(rules=[rule(action="on", target="absent", text="")]), ("rules", 0, "target"),
+             "规则 1 的操作目标引用的开关不存在"),
+        ):
+            expected = copy.deepcopy(data)
+            with self.subTest(target=target), self.assertRaises(ValueError) as caught:
+                validate(data)
+            exc = caught.exception
+            self.assertTrue(str(exc).startswith(message), str(exc))
+            self.assertEqual((exc.section, exc.index, exc.field), target)
+            self.assertEqual(data, expected)
+
     def test_keys_are_unique_across_types_and_ascii_only(self):
         for key in ("", "a" * 33, "空", "Ａbc", "a.b", "A", "1a", "_test", "a;}", "a\n", [], None):
             self.reject(design(dict(QUICK, key=key)))

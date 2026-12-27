@@ -11,7 +11,14 @@ _FIELDS = {
     "toggle": ("key", "default"), "quick": ("key", "default"),
     "slider": ("key", "min", "max", "default"),
     "banner": ("scene", "when"), "badge": ("scene", "when"),
+    "hint": ("when", "tone"),
 }
+# From PanelInk (PlayerPanelShape.cs). Keep the original API 1 defaults and
+# byte-identical generated files for all designs without a colour override.
+TONES = {"plain": "原色", "gold": "星金", "mint": "增益绿", "orange": "提醒橙"}
+INK = {"plain": "#FFFFFF", "gold": "#FFC83D", "mint": "#92F78C", "orange": "#FFB066"}
+PLATE = "#332E46"
+TAPE = "#4A4460"
 _PAGE = ("label", "button", "toggle", "slider")
 _EVENTS = {
     "round": ("RoundStarted", "OnRound", "int round"),
@@ -26,18 +33,34 @@ _EMOJI = re.compile(r"[\U0001f6dc\U0001fa70-\U0001fa7c\U0001fa80-\U0001fa89"
                     r"\U0001fa8f-\U0001fac6\U0001face-\U0001fadc\U0001fadf-\U0001fae9\U0001faf0-\U0001faf8]")
 
 
-def _fields(row, names, where):
-    require(type(row) is dict and row.keys() == set(names), f"{where}字段缺失或含未知字段，请检查设计文件")
+class _RowIssue(ValueError):
+    """Keep the CLI diagnostic intact and let the editor select the offending field."""
+
+    def __init__(self, message, section, index, field, guidance):
+        super().__init__(message)
+        self.section, self.index, self.field = section, index, field
+        self.guidance = guidance or message
 
 
-def _text(value, where):
-    require(type(value) is str and 1 <= len(value) <= 80 and value.strip()
-            and all(c.isprintable() or (unicodedata.category(c) == "Cn" and _EMOJI.fullmatch(c)) for c in value)
-            and "\ufffd" not in value, f"{where}文字应为 1 至 80 个可显示的单行字符")
+def _row_check(section, number):
+    def check(ok, message, field="", guidance=""):
+        if not ok:
+            raise _RowIssue(message, section, number - 1, field, guidance)
+    return check
 
 
-def _switch(key, switches, where):
-    require(type(key) is str and key in switches, f"{where}引用的开关不存在，请重新选择设置开关或快捷开关")
+def _fields(row, names, where, check=require):
+    check(type(row) is dict and row.keys() == set(names), f"{where}字段缺失或含未知字段，请检查设计文件")
+
+
+def _text(value, where, check):
+    check(type(value) is str and 1 <= len(value) <= 80 and value.strip()
+          and all(c.isprintable() or (unicodedata.category(c) == "Cn" and _EMOJI.fullmatch(c)) for c in value)
+          and "\ufffd" not in value, f"{where}文字应为 1 至 80 个可显示的单行字符", "text")
+
+
+def _switch(key, switches, where, check, field="when"):
+    check(type(key) is str and key in switches, f"{where}引用的开关不存在，请重新选择设置开关或快捷开关", field)
 
 
 def validate(design):
@@ -50,56 +73,68 @@ def validate(design):
     require(controls or rules, "请至少添加一个控件或一条规则")
     keys, switches = set(), set()
     for i, control in enumerate(controls, 1):
+        check = _row_check("controls", i)
         where = f"控件 {i} 的"
         kind = control.get("kind") if type(control) is dict else None
-        require(type(kind) is str and kind in _FIELDS, where + "类型无效")
-        _fields(control, ("kind", "text", *_FIELDS[kind]), where)
-        _text(control["text"], where)
+        check(type(kind) is str and kind in _FIELDS, where + "类型无效")
+        optional = ("tone",) if kind in ("badge", "banner") and "tone" in control else ()
+        _fields(control, ("kind", "text", *_FIELDS[kind], *optional), where, check)
+        _text(control["text"], where, check)
+        if "tone" in control:
+            check(type(control["tone"]) is str and control["tone"] in TONES, where + "配色无效", "tone")
         if "key" in control:
             key = control["key"]
-            require(type(key) is str and re.fullmatch("[a-z][a-z0-9_]{0,31}", key),
-                    where + "配置键须以小写字母开头，仅用小写字母、数字和下划线，最长 32 位")
-            require(key not in keys, f"{where}配置键 {key} 重复")
+            check(type(key) is str and re.fullmatch("[a-z][a-z0-9_]{0,31}", key),
+                  where + "配置键须以小写字母开头，仅用小写字母、数字和下划线，最长 32 位", "key")
+            check(key not in keys, f"{where}配置键 {key} 重复", "key")
             keys.add(key)
             if kind == "slider":
-                require(all(type(control[k]) is int for k in ("min", "max", "default"))
-                        and -10000 <= control["min"] < control["max"] <= 10000
-                        and control["min"] <= control["default"] <= control["max"],
-                        where + "滑条应使用 -10000 至 10000 的整数，最小值小于最大值，默认值在范围内")
+                message = where + "滑条应使用 -10000 至 10000 的整数，最小值小于最大值，默认值在范围内"
+                for field, name, first, last in (("min", "最小值", -10000, 9999),
+                                                 ("max", "最大值", -9999, 10000),
+                                                 ("default", "默认值", -10000, 10000)):
+                    n = control[field]
+                    check(type(n) is int and first <= n <= last, message, field,
+                          where + name + f"须为 {first} 至 {last} 的整数")
+                low, high = control["min"], control["max"]
+                check(low < high, message, "max", where + f"最大值须大于最小值 {low}")
+                check(low <= control["default"] <= high, message, "default",
+                      where + f"默认值须在 {low} 至 {high} 之间")
             else:
-                require(type(control["default"]) is bool, where + "开关默认值应为布尔值")
+                check(type(control["default"]) is bool, where + "开关默认值应为布尔值", "default")
                 switches.add(key)
         if "scene" in control:
-            require(control["scene"] in ("RoomWait", "HeroSelect")
-                    or (kind == "badge" and control["scene"] == "Battle"), where + "显示场景无效")
+            check(control["scene"] in ("RoomWait", "HeroSelect")
+                  or (kind == "badge" and control["scene"] == "Battle"), where + "显示场景无效", "scene")
     # Providers may depend on a switch later in the layout.
     for i, control in enumerate(controls, 1):
         if control.get("when", "") != "":
-            _switch(control["when"], switches, f"控件 {i} ")
+            _switch(control["when"], switches, f"控件 {i} ", _row_check("controls", i))
     for i, rule in enumerate(rules, 1):
+        check = _row_check("rules", i)
         where = f"规则 {i} 的"
-        _fields(rule, ("event", "op", "value", "when", "action", "target", "text"), where)
+        _fields(rule, ("event", "op", "value", "when", "action", "target", "text"), where, check)
         event, op, value = rule["event"], rule["op"], rule["value"]
-        require(type(event) is str and event in _EVENTS, where + "事件尚不支持")
-        require(type(op) is str and (op == "any" or (op in _COMPARISONS and event != "turn")
-                                    or (op == "every" and event == "round")), where + "条件与事件不匹配")
+        check(type(event) is str and event in _EVENTS, where + "事件尚不支持", "event")
+        check(type(op) is str and (op == "any" or (op in _COMPARISONS and event != "turn")
+                                  or (op == "every" and event == "round")), where + "条件与事件不匹配", "op")
         # A raw replay or a live SkillUsed notification may explicitly report skill 0.
         minimum = 0 if event == "skill" and op in _COMPARISONS else 1
-        require(type(value) is int and minimum <= value <= 2147483647,
-                where + f"比较值须为 {minimum} 至 2147483647 的整数")
+        check(type(value) is int and minimum <= value <= 2147483647,
+              where + f"比较值须为 {minimum} 至 2147483647 的整数", "value")
         if rule["when"] != "":
-            _switch(rule["when"], switches, where + "前置条件")
+            _switch(rule["when"], switches, where + "前置条件", check)
         action, text = rule["action"], rule["text"]
         if action in ("info", "warn"):
-            require(rule["target"] == "", where + "日志动作不指定目标开关")
-            _text(text, where)
+            check(rule["target"] == "", where + "日志动作不指定目标开关", "target")
+            _text(text, where, check)
             placeholder = "{" + event + "}" if event != "turn" else ""
             message = text.replace(placeholder, "") if placeholder else text
-            require("{" not in message and "}" not in message,
-                    where + ("日志仅允许占位符 " + placeholder if placeholder else "日志不支持占位符"))
+            check("{" not in message and "}" not in message,
+                  where + ("日志仅允许占位符 " + placeholder if placeholder else "日志不支持占位符"), "text")
         else:
-            require(action in ("on", "off", "toggle") and text == "", where + "开关动作无效或含多余的日志文字")
-            _switch(rule["target"], switches, where + "操作目标")
+            check(action in ("on", "off", "toggle") and text == "", where + "开关动作无效或含多余的日志文字", "action")
+            _switch(rule["target"], switches, where + "操作目标", check, "target")
 
 
 def _quote(text):
@@ -119,8 +154,11 @@ _PLAIN_RIBBON = str.maketrans("[]<>", "［］＜＞")
 
 def ribbon_text(kind, text, scene):
     """Same single-line, plain-text caption for the preview and the UBB-enabled host."""
-    limit = 64 if kind == "banner" else 8 if scene == "Battle" else 12
+    limit = 64 if kind == "banner" else 16 if kind == "hint" else 8 if scene == "Battle" else 12
     text = text.translate(_PLAIN_RIBBON)
+    if kind == "hint":
+        # A trailing escape must not quote the closing colour tag or the next mod's UBB.
+        text = text.replace("\\", "＼")
     width = 0
     cut = 0
     for i, char in enumerate(text):
@@ -165,6 +203,19 @@ def _handler(event, rules):
     return "\n".join([*lines, "    }"])
 
 
+def _colour(hex_rgb):
+    channels = [str(int(hex_rgb[i:i + 2], 16)) + "f / 255f" for i in (1, 3, 5)]
+    return "new UnityEngine.Color(" + ", ".join(channels) + ")"
+
+
+def _colours(control):
+    tone = control.get("tone", "plain")
+    if tone == "plain":
+        return ""
+    accent = _colour(INK[tone])
+    return f", BackgroundColor = {_colour(PLATE)}, BorderColor = {accent}, TextColor = {accent}"
+
+
 def _registrations(controls):
     """Yield matching initialization and shutdown snippets in stable visual order."""
     for i, control in enumerate(controls, 1):
@@ -180,6 +231,18 @@ def _registrations(controls):
             IsActive = () => option_{key},
             OnClick = () => {{ Change(ref option_{key}, "{key}", !option_{key}); SaveChanges(); }}
         }});""", None
+        elif kind == "hint":
+            # Use the host tape and its placement pass. Only our own markup is
+            # trusted. A markup literal is shared across monsters and frames.
+            caption = ribbon_text(kind, control["text"], "Battle")
+            text = _quote(f'[color={INK[control["tone"]]}]{caption}[/color]')
+            scope = f'"xingshu:fold:1:" + Id + ".hint.{i}"'
+            when = "context != null"
+            if control["when"]:
+                when += " && option_" + control["when"]
+            yield (f"        context.RegisterMonsterHeadBadge({scope}, {100 + i},\n"
+                   f"            monster => {when} ? {text} : null);",
+                   f"            context.UnregisterMonsterHeadBadge({scope});")
         else:
             text = _quote(ribbon_text(kind, control["text"], control["scene"]))
             provider, args = ("RoomBanner", "scene") if kind == "banner" else ("PlayerCardBadge", "(playerId, scene)")
@@ -189,7 +252,7 @@ def _registrations(controls):
                 condition += " && option_" + control["when"]
             # The host queries the provider periodically for every visible card.
             # Reuse the read-only spec instead of allocating one on every poll.
-            register = f"""        var spec{i} = new {provider}Spec {{ Text = {text}, Order = {100 + i} }};
+            register = f"""        var spec{i} = new {provider}Spec {{ Text = {text}, Order = {100 + i}{_colours(control)} }};
         context.Register{provider}({scope}, {100 + i}, {args} =>
             {condition} ? spec{i} : null);"""
             yield register, f"            context.Unregister{provider}({scope});"

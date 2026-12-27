@@ -18,7 +18,7 @@ from community_sdk.workspace import publish
 
 class CommunityTests(unittest.TestCase):
     def setUp(self):
-        profile = patch.dict(os.environ, XINGSHU_SDK_NO_PROFILE="1")
+        profile = patch.dict(os.environ, XINGSHU_SDK_NO_PROFILE="1", XINGSHU_SDK_NO_GAME_REFS="1")
         profile.start()
         self.addCleanup(profile.stop)
         temp = tempfile.TemporaryDirectory()
@@ -197,8 +197,14 @@ class CommunityTests(unittest.TestCase):
             self.assertIn("XingShu-SDK/tools/xingshu_sdk.py", z.namelist())
             self.assertIn("XingShu-SDK/docs/community-sdk.md", z.namelist())
             self.assertIn("XingShu-SDK/LICENSE", z.namelist())
+            notices = "XingShu-SDK/tools/community_sdk/THIRD_PARTY_NOTICES.txt"
+            python_notices = "XingShu-SDK/tools/community_sdk/PYTHON_NOTICES.txt"
+            self.assertIn(notices, z.namelist())
+            self.assertIn(python_notices, z.namelist())
+            self.assertIn("XingShu-SDK/tools/community_sdk/REFERENCES.md", z.namelist())
             self.assertTrue(all(Path(n).suffix in ("", ".cs", ".py", ".md", ".in")
-                                or n == "XingShu-SDK/tools/community_sdk/examples/replay.json" for n in z.namelist()))
+                                or n in (notices, python_notices, "XingShu-SDK/tools/community_sdk/examples/replay.json")
+                                for n in z.namelist()))
 
     def test_examples_are_complete_and_standalone(self):
         for key in cli.TEMPLATES:
@@ -313,7 +319,10 @@ class CommunityTests(unittest.TestCase):
                 cli.references(self.p, self.root / "wrong")
             with patch.object(cli, "doctor") as doctor:
                 cli.main(["doctor", str(self.p)])
-                doctor.assert_called_once_with(self.p.absolute(), None, False)
+                doctor.assert_called_once_with(self.p.absolute(), None, False, None)
+                doctor.reset_mock()
+                cli.main(["doctor", str(self.p), "--game", str(self.root)])
+                doctor.assert_called_once_with(self.p.absolute(), None, False, self.root)
 
     def test_sdk_search_skips_runtime_only_and_preview(self):
         empty, full = self.root / "runtime", self.root / "sdk"

@@ -1,11 +1,15 @@
 """Local visual designer. The preview draws a schematic and never runs a plugin."""
 import copy
+from dataclasses import dataclass
 import re
 import secrets
+import time
 
+from .visual_code import TONES, INK, PLATE, TAPE, _RowIssue, ribbon_text, validate
+from .hud_preview import Preview, fit_text, rounded, tape
 
 _KINDS = {"label": "文字", "toggle": "设置开关", "slider": "滑动条", "button": "重置按钮",
-          "quick": "快捷开关", "banner": "房间横幅", "badge": "角色徽章"}
+          "quick": "快捷开关", "banner": "房间横幅", "badge": "角色徽章", "hint": "怪物提示"}
 _SCENES = {"RoomWait": "等待房间", "HeroSelect": "选择角色", "Battle": "对局中"}
 _EVENTS = {"round": "回合开始", "turn": "行动者切换", "skill": "使用技能"}
 _OPS = {"any": "不限", "eq": "等于", "gte": "大于等于", "lte": "小于等于", "every": "每隔指定轮数"}
@@ -13,7 +17,7 @@ _ACTIONS = {"info": "记录普通日志", "warn": "记录警告日志", "on": "�
             "off": "关闭开关", "toggle": "切换开关"}
 _LOG = {"round": "回合 {round}", "skill": "技能 {skill}", "turn": "行动者切换"}
 _SWITCHES = ("toggle", "quick")
-_INK, _MUTED, _BLUE = "#182f4b", "#506987", "#185fc0"
+_INK, _MUTED, _ACCENT = "#292339", "#655D78", "#6246AE"
 
 
 def bind_scrolling(view, panel):
@@ -72,13 +76,15 @@ def _key(controls, prefix):
 def _new_control(controls, kind):
     row = dict(kind=kind, text={"label": "我的设置", "toggle": "启用提示", "slider": "提示强度",
                                "button": "恢复默认设置", "quick": "快捷提示", "banner": "出发前记得确认地图",
-                               "badge": "队员"}[kind])
+                               "badge": "队员", "hint": "留意反击"}[kind])
     if kind in _SWITCHES:
         row.update(key=_key(controls, kind), default=True)
     elif kind == "slider":
         row.update(key=_key(controls, kind), min=0, max=100, default=50)
     elif kind in ("banner", "badge"):
         row.update(scene="RoomWait", when="")
+    elif kind == "hint":
+        row.update(when="", tone="gold")
     return row
 
 
@@ -137,36 +143,140 @@ def _set_rule(rule, field, value, switches, drafts=None):
             rule.update(target=target if target in switches else next(iter(switches)), text="")
 
 
+def designer_font(parent):
+    from tkinter import ttk
+    style = ttk.Style(parent)
+    scale = max(14, min(16, round(parent.winfo_fpixels("1i") * 0.14)))
+    font = ("Microsoft YaHei UI", -scale)
+    for kind in ("TButton", "TLabel", "TCombobox", "TEntry", "TCheckbutton"):
+        style.configure("Designer." + kind, font=font, padding=(5, 3) if kind == "TButton" else 0)
+    style.configure("Add.Designer.TButton", background=_ACCENT, foreground="white")
+    style.map("Add.Designer.TButton", background=[("disabled", "#BEB8CB"), ("active", "#503798")])
+    return font
+
+
+@dataclass
+class _Checkpoint:
+    section: str
+    field: str
+    controls: list
+    rules: list
+    selection: tuple
+    drafts: dict
+
+
 class Editor:
     """A working copy shared by the layout and rule tabs; snapshot validates both."""
 
-    def __init__(self, parent, design, on_change):
+    def __init__(self, parent, design, on_change, preview_game=None):
         from tkinter import ttk
 
         self.design = copy.deepcopy(design)
         self.on_change = on_change
-        style = ttk.Style(parent)
-        scale = max(14, min(16, round(parent.winfo_fpixels("1i") * 0.14)))
-        self.font = ("Microsoft YaHei UI", -scale)
+        self.past, self.future = [], []
+        self.typing = None
+        self.restore_field = None
+        self.font = designer_font(parent)
         self.bold = (*self.font, "bold")
-        for kind in ("TButton", "TLabel", "TCombobox", "TEntry", "TCheckbutton"):
-            style.configure("Designer." + kind, font=self.font, padding=(5, 3) if kind == "TButton" else 0)
-        style.configure("Add.Designer.TButton", background=_BLUE, foreground="white")
-        style.map("Add.Designer.TButton", background=[("disabled", "#a9bdd3"), ("active", "#104f9f")])
         self.tabs = ttk.Notebook(parent)
         self.tabs.pack(expand=True, fill="both")
         self.layout = _Panel(self, "controls", "界面设计")
         self.events = _Panel(self, "rules", "事件规则")
+        self.preview = Preview(self.tabs, self.design, self.font, preview_game, edit_control=self._edit_control)
+        scenes = {c.get("scene", "Battle") for c in self.design["controls"] if c["kind"] in ("hint", "banner", "badge")}
+        self.preview.scene.set(next((s for s in ("Battle", "RoomWait", "HeroSelect") if s in scenes), "Battle"))
         if not self.design["controls"] and self.design["rules"]:
             self.tabs.select(1)
         self.tabs.bind("<<NotebookTabChanged>>", self._show)
 
+    def _edit_control(self, index):
+        self.preview.locator.selected = self.design["controls"][index]
+        self.layout.index = index
+        self.tabs.select(self.layout.page)
+        self.layout.items.focus_set()
+
     def _show(self, _event):
-        page = (self.layout, self.events)[self.tabs.index("current")]
+        self.end_typing()
+        index = self.tabs.index("current")
+        if index == 2:
+            self.preview.refresh()
+            return
+        page = (self.layout, self.events)[index]
         page.select(page.index)
+        if self.restore_field is not None:
+            target = page.entries.get(self.restore_field, page.items)
+            self.restore_field = None
+            target.focus_set()
+            if target is not page.items:
+                target.icursor("end")
+                target.xview_moveto(1)
+
+    def end_typing(self, _event=None):
+        self.typing = None
+
+    def _capture(self, section, field=""):
+        # Schema 1 rows contain only scalar values. Keep their original identities
+        # so the locator and inactive rule drafts survive reorder, rename and undo.
+        return _Checkpoint(section, field,
+                           [(row, row.copy()) for row in self.layout.rows],
+                           [(row, row.copy()) for row in self.events.rows],
+                           (self.layout.index, self.events.index), copy.deepcopy(self.events.drafts))
+
+    def remember(self, panel, field="", before=None):
+        if field:
+            token = (panel.section, id(panel.rows[panel.index]), field)
+            now = time.monotonic()
+            previous, self.typing = self.typing, (token, now)
+            if previous and previous[0] == token and now-previous[1] < 1:
+                return
+        else:
+            self.end_typing()
+        self.past.append(before or self._capture(panel.section, field))
+        del self.past[:-80]
+        self.future.clear()
+
+    def history(self, redo=False):
+        source, destination = (self.future, self.past) if redo else (self.past, self.future)
+        if not source:
+            return "break"
+        self.end_typing()
+        state = source.pop()
+        destination.append(self._capture(state.section, state.field))
+        for panel, rows, index in zip((self.layout, self.events), (state.controls, state.rules), state.selection):
+            panel.drag = None
+            panel.index = index
+            for row, values in rows:
+                row.clear()
+                row.update(values)
+            panel.rows[:] = [row for row, _ in rows]
+        self.events.drafts = state.drafts
+        self._reveal(state.section, state.field)
+        self.on_change()
+        return "break"
+
+    def _reveal(self, section, field, index=None):
+        page = self.layout if section == "controls" else self.events
+        if index is not None:
+            page.index = index
+        self.restore_field = field
+        if self.tabs.select() == str(page.page):
+            self._show(None)
+        else:
+            self.tabs.select(page.page)
+
+    def issue(self, *, locate=False):
+        """Typing may leave a temporary invalid draft. Move focus only on request."""
+        try:
+            validate(self.design)
+        except _RowIssue as exc:
+            if locate:
+                self._reveal(exc.section, exc.field, exc.index)
+            return exc.guidance, True
+        except ValueError as exc:
+            return str(exc), False
+        return "", False
 
     def snapshot(self):
-        from .visual_code import validate
         validate(self.design)
         return copy.deepcopy(self.design)
 
@@ -210,13 +320,14 @@ class _Panel:
         rail_list = ttk.Frame(rail)
         rail_list.pack(fill="both", expand=True, pady=8)
         self.items = tk.Listbox(rail_list, exportselection=False, relief="flat", height=1, width=1,
-                                highlightthickness=1, highlightbackground="#dce5ef", activestyle="none",
-                                font=editor.font, foreground=_INK, selectbackground="#dcecff",
-                                selectforeground="#0e4e9e")
+                                highlightthickness=1, highlightbackground="#DFDAEA", activestyle="none",
+                                font=editor.font, foreground=_INK, selectbackground="#E6DFFF",
+                                selectforeground="#493387")
         scroll = ttk.Scrollbar(rail_list, command=self.items.yview)
         self.items.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.items.pack(side="left", fill="both", expand=True)
+        self.items.bind("<Configure>", self._list_rows)
         self.items.bind("<<ListboxSelect>>", self._selected)
         self.items.bind("<ButtonPress-1>", self._press)
         self.items.bind("<B1-Motion>", self._drag)
@@ -233,7 +344,7 @@ class _Panel:
                                 command=self._paint).pack(side="left", padx=(0, 6))
         else:
             self._label(center, "规则按列表顺序执行", bold=True).pack(anchor="w", pady=(1, 8))
-        tip = "布局示意 · 以游戏内效果为准" if self.is_ui else "逻辑示意 · 不执行插件"
+        tip = "控件一览  ·  进入「场景预览」试用开关" if self.is_ui else "逻辑示意 · 不执行插件"
         self._label(center, tip).pack(side="bottom", pady=(6, 0))
         self.canvas = tk.Canvas(center, width=1, height=1, highlightthickness=0, background="#e0eaf5")
         bar = ttk.Scrollbar(center, command=self.canvas.yview)
@@ -282,26 +393,42 @@ class _Panel:
             combo.bind(sequence, lambda _: "break")
         return combo
 
-    def _summary(self, index):
+    def _summary(self, index, *, dialog=False):
         row = self.rows[index]
         if self.is_ui:
-            return f" {index + 1}  {_KINDS[row['kind']]} · {row['text'][:22]}"
-        return f" {index + 1}  {_EVENTS[row['event']]} · {_ACTIONS[row['action']]}"
+            text = row["text"][:80].strip() or "未填写"
+            label = f" {index + 1}  {_KINDS[row['kind']]} · {text}"
+        else:
+            label = f" {index + 1}  {_EVENTS[row['event']]} · {_ACTIONS[row['action']]}"
+        if dialog:
+            return label
+        width = self.items.winfo_width()
+        return fit_text(self.items, label, self.editor.font, width - 10) if width > 40 else label
+
+    def _list_rows(self, event=None):
+        labels = tuple(self._summary(i) for i in range(len(self.rows)))
+        if self.items.get(0, "end") == labels:
+            return
+        first = self.items.nearest(0)
+        self.items.delete(0, "end")
+        if labels:
+            self.items.insert("end", *labels)
+            self.items.yview(first)
+            if event is not None and self.index >= 0:
+                # Resizing the list must not recreate fields or lose partial edits.
+                self.drag = None
+                self.items.selection_set(self.index)
+                self.items.activate(self.index)
 
     def select(self, index, changed=False, *, reveal=True):
+        self.editor.end_typing()
         self.index = index
         self.heading.configure(text=("界面控件" if self.is_ui else "事件规则") + f"  {len(self.rows)}/32")
         self.add.configure(state="normal" if len(self.rows) < 32 else "disabled")
         self.up.configure(state="normal" if index > 0 else "disabled")
         self.down.configure(state="normal" if 0 <= index < len(self.rows) - 1 else "disabled")
         self.remove.configure(state="normal" if index >= 0 else "disabled")
-        labels = tuple(self._summary(i) for i in range(len(self.rows)))
-        if self.items.get(0, "end") != labels:
-            first = self.items.nearest(0)
-            self.items.delete(0, "end")
-            if labels:
-                self.items.insert("end", *labels)
-                self.items.yview(first)
+        self._list_rows()
         self.items.selection_clear(0, "end")
         if index >= 0:
             self.items.selection_set(index)
@@ -362,11 +489,13 @@ class _Panel:
         if len(self.rows) >= 32:
             return
         row = _new_control(self.rows, list(_KINDS)[self.kind.current()]) if self.is_ui else _new_rule()
+        self.editor.remember(self)
         self.rows.append(row)
         self.select(len(self.rows) - 1, True)
 
     def _move(self, destination):
         if 0 <= destination < len(self.rows) and destination != self.index:
+            self.editor.remember(self)
             self.rows.insert(destination, self.rows.pop(self.index))
             self.select(destination, True)
 
@@ -377,7 +506,8 @@ class _Panel:
         if used:
             item = "控件" if used[0] == "controls" else "规则"
             messagebox.showwarning("仍在使用", f"第 {used[1]} 个{item}引用了此开关，请先解除关联。", parent=self.page)
-        elif messagebox.askyesno("删除", f"确定删除{self._summary(self.index)}？", parent=self.page):
+        elif messagebox.askyesno("删除", f"确定删除{self._summary(self.index, dialog=True)}？", parent=self.page):
+            self.editor.remember(self)
             self.drafts.pop(id(row), None)
             if row.get("key"):
                 self.editor.events._update_targets(row["key"], None)
@@ -410,17 +540,25 @@ class _Panel:
             return
         try:
             old = row["key"]
+            before = self.editor._capture(self.section)
             _rename(self.editor.design, row, name)
         except ValueError as exc:
             messagebox.showwarning("无法更改配置键", str(exc), parent=self.page)
         else:
+            self.editor.remember(self, before=before)
             self.editor.events._update_targets(old, name)
             self.select(self.index, True)
 
-    def _edit(self, field, value, *, rebuild=False):
+    def _edit(self, field, value, *, rebuild=False, typing=False):
         row = self.rows[self.index]
+        if row.get(field, "plain" if field == "tone" else None) == value:
+            return
+        self.editor.remember(self, field if typing else "")
         if self.is_ui:
-            row[field] = value
+            if field == "tone" and value == "plain" and row["kind"] != "hint":
+                row.pop(field, None)
+            else:
+                row[field] = value
         else:
             _set_rule(row, field, value, self.switches, self.drafts.setdefault(id(row), {}))
         if rebuild:
@@ -431,23 +569,53 @@ class _Panel:
                 self.items.insert(self.index, self._summary(self.index))
                 self.items.selection_set(self.index)
                 self.items.activate(self.index)
+            if field in ("text", "scene"):
+                self._update_count()
             self._paint()
             self.editor.on_change()
+
+    def _update_count(self):
+        if self.count is None:
+            return
+        row = self.rows[self.index]
+        text = row["text"]
+        label = f"{len(text)}/80"
+        color = _MUTED
+        if not text.strip() or len(text) > 80:
+            color = "#AD361F"
+        elif row.get("kind") in ("banner", "badge", "hint"):
+            caption = ribbon_text(row["kind"], text, row.get("scene", "Battle"))
+            if len(caption) < len(text):
+                label, color = "游戏内省略  " + label, "#94541A"
+            elif caption != text:
+                label, color = "转为全角  " + label, _ACCENT
+        self.count.configure(text=label, foreground=color)
 
     def _entry(self, title, field, *, numeric=False):
         import tkinter as tk
         from tkinter import ttk
-        self._label(self.form, title).pack(anchor="w", pady=(4, 0))
+        if field == "text":
+            line = ttk.Frame(self.form)
+            line.pack(fill="x", pady=(4, 0))
+            self._label(line, title).pack(side="left")
+            self.count = self._label(line, "")
+            self.count.configure(font=("Microsoft YaHei UI", -13))
+            self.count.pack(side="right")
+            self._update_count()
+        else:
+            self._label(self.form, title).pack(anchor="w", pady=(4, 0))
         value = tk.StringVar(self.form, value=self.rows[self.index][field])
         entry = ttk.Entry(self.form, textvariable=value, width=1, font=self.editor.font, style="Designer.TEntry")
         entry.pack(fill="x")
+        self.entries[field] = entry
+        entry.bind("<FocusOut>", self.editor.end_typing, add="+")
 
         def update(*_args):
             # Keep partial values (e.g. "-" or "") until corrected. Saving an
             # invalid draft must fail instead of reusing the last valid value.
             raw = value.get()
             parsed = int(raw) if numeric and re.fullmatch("-?[0-9]{1,10}", raw) else raw
-            self._edit(field, parsed)
+            self._edit(field, parsed, typing=True)
 
         self.variables.append((value, value.trace_add("write", update)))
 
@@ -458,6 +626,34 @@ class _Panel:
         combo.current(keys.index(self.rows[self.index][field]))
         combo.pack(fill="x")
         combo.bind("<<ComboboxSelected>>", lambda _: self._edit(field, keys[combo.current()], rebuild=rebuild))
+
+    def _palette(self):
+        import tkinter as tk
+        from tkinter import ttk
+        self._label(self.form, "配色").pack(anchor="w", pady=(6, 3))
+        grid = ttk.Frame(self.form)
+        grid.pack(fill="x")
+        tone = tk.StringVar(grid, value=self.rows[self.index].get("tone", "plain"))
+        mark = tk.Frame(grid, background=_ACCENT, height=3)
+
+        def select():
+            mark.grid(column=list(TONES).index(tone.get()), row=1, sticky="ew", padx=(0, 3))
+
+        def choose():
+            self._edit("tone", tone.get())
+            select()
+
+        for i, (key, title) in enumerate(TONES.items()):
+            grid.columnconfigure(i, weight=1, uniform="tone")
+            choice = tk.Radiobutton(grid, variable=tone, value=key, text=title, indicatoron=False,
+                                    font=("Microsoft YaHei UI", -13, "bold"), width=1, padx=0, pady=5,
+                                    relief="flat", offrelief="flat", borderwidth=0, highlightthickness=1,
+                                    highlightbackground=PLATE, highlightcolor=_ACCENT, cursor="hand2",
+                                    background=TAPE, foreground=INK[key], selectcolor=PLATE,
+                                    activebackground="#52486B", activeforeground=INK[key],
+                                    command=choose)
+            choice.grid(row=0, column=i, padx=(0, 3), sticky="ew")
+        select()
 
     def _hint(self, message):
         hint = self._label(self.form, message)
@@ -472,6 +668,8 @@ class _Panel:
 
     def _properties(self):
         self._clear_traces()
+        self.entries = {}
+        self.count = None
         self.viewport.yview_moveto(0)
         for widget in self.form.winfo_children():
             widget.destroy()
@@ -511,24 +709,28 @@ class _Panel:
             return
         kind = row["kind"]
         self._label(self.form, _KINDS[kind] + "属性", bold=True).pack(anchor="w")
-        self._entry("显示文字 · 最多 80 字", "text")
+        self._entry("显示文字", "text")
         if "key" in row:
             self._button(self.form, "更改配置键", self._rename).pack(fill="x", pady=(10, 0))
             self._hint(row["key"])
         if kind in _SWITCHES:
             self._choice("默认状态", "default", {True: "开", False: "关"})
             where = "插件设置页" if kind == "toggle" else "悬浮球快捷菜单"
-            self._hint(f"显示在{where}，可控制横幅和徽章的显示，也可关联事件规则。")
+            self._hint(f"显示在{where}，可控制横幅、徽章和怪物提示，也可关联事件规则。")
         elif kind == "slider":
             for title, field in (("最小值", "min"), ("最大值", "max"), ("默认值", "default")):
                 self._entry(title, field, numeric=True)
             self._hint("填写 -10000 到 10000 的整数，默认值应在滑动范围内。")
-        elif kind in ("banner", "badge"):
-            scenes = {k: v for k, v in _SCENES.items() if kind == "badge" or k != "Battle"}
-            self._choice("显示场景", "scene", scenes)
+        elif kind in ("banner", "badge", "hint"):
+            if kind != "hint":
+                scenes = {k: v for k, v in _SCENES.items() if kind == "badge" or k != "Battle"}
+                self._choice("显示场景", "scene", scenes)
+            self._palette()
             self._choice("仅在开关开启时显示", "when", when)
-            self._hint(("徽章对场景内所有角色卡生效。" if kind == "badge" else "横幅显示在房间顶部。")
-                       + "游戏单行显示，超宽文字会省略，标记符号会转为全角。")
+            self._button(self.form, "在场景中查看", self._show_scene).pack(fill="x", pady=(12, 0))
+            detail = {"badge": "徽章对场景内所有角色卡生效。", "banner": "横幅显示在房间顶部。",
+                      "hint": "显示在每个怪物名牌上。最多约 8 个汉字，配套核心支持右栏收纳。"}[kind]
+            self._hint(detail + "游戏单行显示，超宽文字会省略，标记符号会转为全角。")
         elif kind == "button":
             if any("key" in control for control in self.rows):
                 self._hint("点击后会恢复本插件的全部默认设置，包括快捷开关和滑动条。")
@@ -536,6 +738,11 @@ class _Panel:
                 self._hint("还没有可重置的配置。请添加开关或滑动条。")
         else:
             self._hint("显示在插件设置页，可用作分组标题或简短说明。")
+
+    def _show_scene(self):
+        self.editor.preview.locator.selected = self.rows[self.index]
+        self.editor.preview.scene.set(self.rows[self.index].get("scene", "Battle"))
+        self.editor.tabs.select(self.editor.preview.page)
 
     def _paint(self, _event=None):
         canvas = self.canvas
@@ -546,8 +753,8 @@ class _Panel:
             return
         dark = self.glass.get()
         card, ink, muted, accent = (("#233e5d", "#eff7ff", "#bdd2ea", "#75e1e3") if dark else
-                                   ("#ffffff", _INK, _MUTED, _BLUE))
-        canvas.configure(background="#142740" if dark else "#e2ebf5")
+                                   ("#ffffff", _INK, _MUTED, _ACCENT))
+        canvas.configure(background="#142740" if dark else "#EAE6F2")
         if not self.rows:
             canvas.configure(scrollregion=(0, 0, width, height))
             canvas.yview_moveto(0)
@@ -555,6 +762,7 @@ class _Panel:
                                font=self.editor.font, fill=muted)
             return
         margin = max(10, (width - min(312, int(width * 0.75))) // 2) if self.mobile.get() else 10
+        names = {row["key"]: row["text"] for row in self.editor.design["controls"] if row["kind"] in _SWITCHES}
         left, right = margin + 12, width - margin - 12
         y = 12
         for i, row in enumerate(self.rows):
@@ -562,7 +770,8 @@ class _Panel:
             selected = i == self.index
             start = y
             if self.is_ui:
-                section = _SCENES[row["scene"]] if "scene" in row else "快捷菜单" if kind == "quick" else "设置页"
+                section = (_SCENES[row["scene"]] if "scene" in row else "怪物名牌" if kind == "hint"
+                           else "快捷菜单" if kind == "quick" else "设置页")
                 title = f"{section}  /  {_KINDS[kind]}"
                 text = row["text"]
             else:
@@ -575,7 +784,8 @@ class _Panel:
                 text = _ACTIONS[row["action"]] + "   " + (row["text"] or row["target"])
             y = self._line(left, y + 9, right, title, accent if selected else muted, small=True)
             if row.get("when"):
-                y = self._line(left, y + 4, right, "需开启  " + row["when"], muted, small=True)
+                key = row["when"]
+                y = self._line(left, y + 4, right, "需开启  " + (names.get(key) or key)[:80], muted, small=True)
             has_switch = kind in _SWITCHES
             if has_switch:
                 fill = accent if row["default"] else "#8ea0b5"
@@ -583,15 +793,17 @@ class _Panel:
                 x = right - (10 if row["default"] else 27)
                 canvas.create_oval(x - 6, y + 9, x + 6, y + 21, outline="", fill=card)
             text = text[:110] or "未填写"
-            if kind in ("button", "badge", "banner"):
-                background = {"button": _BLUE, "badge": "#193448", "banner": "#17273e"}[kind]
+            if kind in ("button", "badge", "banner", "hint"):
+                background = {"button": _ACCENT, "badge": "#172438", "banner": "#151F33", "hint": TAPE}[kind]
+                tone = row.get("tone", "plain")
+                if kind in ("badge", "banner") and tone != "plain":
+                    background = PLATE
                 if kind != "button":
-                    from .visual_code import ribbon_text
-                    rendered = ribbon_text(kind, text, row["scene"])
+                    rendered = ribbon_text(kind, text, row.get("scene", "Battle"))
                     if rendered != text:
                         y = self._line(left, y + 4, right, "单行显示 · 已缩短文字或转换标记", muted, small=True)
                     text = rendered
-                y = self._ribbon(left, y + 6, right, text, background, kind)
+                y = self._ribbon(left, y + 6, right, text, background, kind, INK[tone])
             else:
                 y = self._line(left, y + 6, right - (48 if has_switch else 0), text, ink)
             if kind == "slider":
@@ -606,8 +818,8 @@ class _Panel:
                     y = self._line(left, y + 6, right, "请检查滑动范围与默认值", "#cb5a32", small=True)
             y += 12
             self.bounds.append((start, y))
-            bg = canvas.create_rectangle(margin, start, width - margin, y, fill=card, width=2,
-                                         outline=accent if selected else card)
+            bg = rounded(canvas, (margin, start, width - margin, y), 10, card, width=2,
+                         outline=accent if selected else card)
             canvas.tag_lower(bg)
             y += 10
         canvas.configure(scrollregion=(0, 0, width, max(height, y)))
@@ -622,11 +834,11 @@ class _Panel:
         line = self.canvas.create_text(x, y, text=text, fill=color, font=font, anchor="nw", width=max(25, right - x))
         return self.canvas.bbox(line)[3]
 
-    def _ribbon(self, left, top, right, text, color, kind):
+    def _ribbon(self, left, top, right, text, color, kind, ink):
         stretch = kind == "banner"
         available = max(25, right - left - 20)
         x = (left + right) / 2 if stretch else left + 10
-        label = self.canvas.create_text(x, top + 6, text=text, fill="white", font=self.editor.font,
+        label = self.canvas.create_text(x, top + 6, text=text, fill=ink, font=self.editor.font,
                                         width=available if kind == "button" else 0, anchor="n" if stretch else "nw")
         # Narrow previews may have less space than the host's character budget.
         if kind != "button":
@@ -643,7 +855,10 @@ class _Panel:
                         low = mid
                 self.canvas.itemconfigure(label, text=text[:low] + "…")
         _, _, x2, y2 = self.canvas.bbox(label)
-        block = self.canvas.create_rectangle(left, top, right if stretch else x2 + 10, y2 + 6,
-                                             fill=color, outline="")
+        if kind == "hint":
+            block = tape(self.canvas, left+3, top, x2+7, y2+6)
+        else:
+            block = rounded(self.canvas, (left, top, right if stretch else x2 + 10, y2 + 6),
+                            14, color, outline="")
         self.canvas.tag_lower(block, label)
         return y2 + 6

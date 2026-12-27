@@ -126,7 +126,7 @@ for (locale of ['zh-CN', 'en-US']) {
     assert.match(html, /Windows.*\.NET Framework 4\.x/);
     assert.match(html, /HelloParty\/XingShu\.Plugin\.csproj/);
     assert.match(html, /dist\/demo/);
-    assert.match(html, /XingShu SDK 1\.3\.0/);
+    assert.match(html, /XingShu SDK 1\.4\.0/);
     assert.match(html, /design\.json/);
     assert.match(html, /\.xingshu-designer/);
     assert.match(html, /OnBeforeSettings/);
@@ -211,6 +211,27 @@ for (const base of ['/', '/xingshu-hub/']) {
   assert.ok(html.includes(`href="${base}${archive}"`));
   assert.ok(html.includes('download="XingShu-SDK.zip"'));
   assert.ok(html.includes(`href="${SDK_LINKS.source}"`));
+  assert.ok(html.includes('python tools/xingshu_sdk.py studio'));
+  assert.ok(!html.includes('启动星枢 SDK.cmd'));
+  for (const language of ['zh-CN', 'en-US']) {
+    locale = language;
+    for (const edition of ['Portable', 'Full']) {
+      const name = `XingShu-SDK-${edition}-win-x64`;
+      const file = `assets/${name}-0123456789ab.zip`;
+      const page = loadPage('../pages/tools/PluginSdkGuidePage.tsx', {}, file, base);
+      const view = renderToStaticMarkup(h(MemoryRouter, null, h(page.PluginSdkGuidePage, { web: base !== '/' })));
+      assert.ok(view.includes(`href="${base}${file}"`));
+      assert.ok(view.includes(`download="${name}.zip"`));
+      assert.ok(view.includes('COMPONENT-TERMS.txt') && view.includes('启动星枢 SDK.cmd'));
+      assert.ok(view.includes('.\\runtime\\python.exe tools/xingshu_sdk.py studio'));
+      assert.ok(!view.includes('python tools/xingshu_sdk.py'));
+      assert.ok(!view.includes('Python 3.10+'));
+      assert.ok(view.includes(edition === 'Portable'
+        ? (language === 'zh-CN' ? '下载 SDK 便携版' : 'Download portable SDK')
+        : (language === 'zh-CN' ? '下载 SDK 完整版' : 'Download full SDK')));
+      assert.equal(view.includes('.NET SDK 8+'), edition === 'Portable');
+    }
+  }
 }
 
 

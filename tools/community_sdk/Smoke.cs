@@ -268,7 +268,11 @@ internal static class Smoke
         private void QueryProviders()
         {
             foreach (var badge in monsters.ToArray())
-                Run("怪物徽章 " + badge.Key, () => badge.Value(new BattlePlayerData()));
+                Run("怪物徽章 " + badge.Key, () =>
+                {
+                    var text = badge.Value(new BattlePlayerData());
+                    if (!string.IsNullOrEmpty(text)) Console.WriteLine($"[Battle] 怪物徽章 {badge.Key} · {text}");
+                });
             foreach (PlayerCardScene scene in Enum.GetValues<PlayerCardScene>())
             {
                 foreach (var card in cards.ToArray())
