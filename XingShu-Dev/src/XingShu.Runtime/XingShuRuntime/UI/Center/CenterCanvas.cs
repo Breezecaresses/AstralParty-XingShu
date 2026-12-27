@@ -464,7 +464,7 @@ internal sealed class CenterCanvas
         var barRect = (RectTransform)bar.transform;
         barRect.anchorMin = new Vector2(1f, 0f);
         barRect.anchorMax = barRect.pivot = Vector2.one;
-        barRect.sizeDelta = new Vector2(16f, 0f);
+        barRect.sizeDelta = new Vector2(XingShuMobileUIHelper.IsMobile ? 20f : 16f, 0f);
         barRect.anchoredPosition = Vector2.zero;
         bar.AddComponent<Image>().color = Color.clear;
         var handleRect = (RectTransform)handle.transform;
@@ -490,7 +490,7 @@ internal sealed class CenterCanvas
         part.Scroll.horizontal = false;
         part.Scroll.movementType = ScrollRect.MovementType.Clamped;
         part.Scroll.scrollSensitivity = 46f;
-        part.Scroll.decelerationRate = .08f;
+        part.Scroll.decelerationRate = XingShuMobileUIHelper.IsMobile ? .135f : .08f;
         part.Scroll.verticalScrollbar = part.Bar;
         part.Scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
     }
@@ -635,6 +635,7 @@ internal sealed class CenterCanvas
             float step = node.Step > 0f ? Mathf.Clamp(node.Least + Mathf.Round((value - node.Least) / node.Step) * node.Step, node.Least, node.Most) : value;
             part.Slider.SetValueWithoutNotify(step);
         }));
+        if (XingShuMobileUIHelper.IsMobile) XingShuMobileSliderInput.Bind(part.Slider);
     }
 
     private static void Slide(Part part, CenterNode node)

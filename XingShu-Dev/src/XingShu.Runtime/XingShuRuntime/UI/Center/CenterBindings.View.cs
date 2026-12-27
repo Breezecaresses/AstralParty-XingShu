@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using XingShuRuntime.Core;
+using XingShuRuntime.Engine;
 using XingShuRuntime.Features;
 using XingShuRuntime.Social;
 using XingShuRuntime.Utilities;
@@ -30,7 +31,36 @@ private static void BindView(CenterStore s)
     BindViewLobby(s);
     BindViewPortraits(s);
     BindViewReplay(s);
-    s.Press("plugin-manage/open", () => XingShuUICenter.OpenFullPage(23));
+    s.Press("plugin-manage/open", () => XingShuUICenter.OpenFullPage(23))
+        .SaysNow(PluginManageSays)
+        .LabelNow(PluginManageLabel);
+}
+
+private static string PluginManageSays()
+{
+#if XINGSHU_ANDROID_PREVIEW
+    if (AndroidCoreHotUpdater.HasUpdateAvailable)
+    {
+        string shortVer = AndroidCoreHotUpdater.LatestManifest != null
+            ? AndroidCoreHotUpdaterCore.ShortVersionLabel(AndroidCoreHotUpdater.LatestManifest.RuntimeVersion)
+            : string.Empty;
+        return string.IsNullOrEmpty(shortVer) ? "发现安卓核心新版本（免启动器局内热更）" : "发现安卓核心新版 " + shortVer + "（免启动器局内热更）";
+    }
+    if (AndroidCoreHotUpdater.IsPendingRestart) return "安卓新核心已就绪，请完全退出并重启游戏生效";
+    return "外部插件、安卓核心热更新与官方模块开关";
+#else
+    return null;
+#endif
+}
+
+private static string PluginManageLabel()
+{
+#if XINGSHU_ANDROID_PREVIEW
+    if (AndroidCoreHotUpdater.HasUpdateAvailable) return "立即更新";
+    return "打开";
+#else
+    return null;
+#endif
 }
 
 // ── game-speed ──
@@ -386,12 +416,19 @@ private static void BindViewPortraits(CenterStore s)
         XingShuConfigKeys.StaticPortraitEnableLoadDefault);
     s.Press("static-portraits/folder", () =>
     {
+        if (XingShuMobileUIHelper.IsMobile)
+        {
+            XingShuUICenter.OpenFullPage(3);
+            return;
+        }
         StaticPortraitGUI portraits = StaticPortraitGUI.Instance;
         if (portraits == null) return;
         portraits.OpenFolderInternal(PortraitFolder(portraits));
         string said = Bare(portraits.StatusMsg);
         if (said != null && said.Contains("失败")) XingShuUICenter.TellBoard(said);
-    });
+    })
+        .SaysNow(() => XingShuMobileUIHelper.IsMobile ? "目录与路径设置" : null)
+        .LabelNow(() => XingShuMobileUIHelper.IsMobile ? "打开设置" : null);
     s.Press("static-portraits/again", () =>
     {
         StaticPortraitGUI portraits = StaticPortraitGUI.Instance;
@@ -413,11 +450,14 @@ private static void BindViewPortraits(CenterStore s)
         }
         XingShuUICenter.TellBoard(pictures == 0 ? "已重新读取，文件夹里还没有图片" : "已重新读取，文件夹里有 " + pictures + " 张图片");
     });
-    // Another folder could be chosen on the old page.
+    // Another folder could be chosen on the old page; on mobile always display the active directory path.
     s.Note("static-portraits/where", () =>
     {
         StaticPortraitGUI portraits = StaticPortraitGUI.Instance;
-        return portraits == null || PortraitsAtHome() ? null : "图片文件夹以前改过，现在用的是：" + PortraitFolder(portraits) + "。点“恢复默认”会换回原来的文件夹。";
+        if (portraits == null) return null;
+        if (!PortraitsAtHome())
+            return "图片文件夹以前改过，现在用的是：" + PortraitFolder(portraits) + "。点“恢复默认”会换回原来的文件夹。";
+        return XingShuMobileUIHelper.IsMobile ? "当前图片目录：" + PortraitFolder(portraits) : null;
     });
     s.Also("static-portraits", () =>
     {

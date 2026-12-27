@@ -90,7 +90,7 @@ internal sealed partial class CenterWindow
     {
         CenterPlace place = _parts[_part].Place;
         // The names of the parts wrap into lines, at most as wide as the bar may be.
-        float most = Math.Min(_width - 60f, 1500f), tools = ToolsWidth(place);
+        float most = Math.Min(SafeWidth - 48f, 1500f), tools = ToolsWidth(place);
         var spots = new List<float[]>();
         float x = 0f, y = 0f, wide = 0f;
         if (_parts.Count > 1)
@@ -112,8 +112,9 @@ internal sealed partial class CenterWindow
         string how = !_world.InMatch ? "进入对局后才看得到它，现在可以先调好" : "在画面上直接拖动它，或用右边的按钮";
         float title = Math.Max(Wide(place.Name, 25f), Wide(how, 16f, true)) + 6f;
         float w = Math.Max(wide, title + 24f + tools) + 48f, h = y + 58f + 36f;
-        CenterNode bar = Window(root, (_width - w) * .5f, _height - h - 28f, w, h, Math.Min(1f, (_width - 24f) / w));
-        bar.X = (_width - w * bar.Scale) * .5f;
+        float barScale = Math.Min(_world.IsMobile ? 1.08f : 1f, (SafeWidth - 24f) / w);
+        float marginB = _world.IsMobile ? 18f : 28f;
+        CenterNode bar = Window(root, _safeL + (SafeWidth - w * barScale) * .5f, _height - _safeB - h * barScale - marginB, w, h, barScale);
 
         for (int i = 0; i < spots.Count; i++)
         {

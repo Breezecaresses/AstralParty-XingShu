@@ -22,6 +22,13 @@ internal abstract class CenterWorld
     internal abstract List<CenterFeature> Plugins();
     // Something of the features is on the screen now.
     internal abstract bool InMatch { get; }
+    // Touch screen / phone layout adjustments (safe area, larger touch scale, no PC keyboard hotkeys).
+    internal virtual bool IsMobile => false;
+    // Insets from the four screen edges in 1080-height logical units (notches, camera cutouts, gesture bar).
+    internal virtual void SafeMargins(out float left, out float top, out float right, out float bottom) { left = top = right = bottom = 0f; }
+    // Optional badge shown in the header when an in-game core hot-update is ready (Android).
+    internal virtual string UpdateBadge => null;
+    internal virtual void OpenUpdate() { }
 
     internal abstract string KeyText(string shortcut);
     // The shortcut that waits for a key, or null.

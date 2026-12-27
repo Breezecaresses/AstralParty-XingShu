@@ -110,7 +110,8 @@ class CenterContracts(unittest.TestCase):
 
     def test_an_older_version_finds_its_skin_again(self):
         change = CENTRE.split("internal static void SetCenterStyle(int style)", 1)[1].split("\n        }\n", 1)[0]
-        self.assertIn("SetInt(mobile ? XingShuConfigKeys.UiCenterStyle : XingShuConfigKeys.UiCenterDesktopStyle, next)", change)
+        self.assertIn("SetInt(XingShuConfigKeys.UiCenterDesktopStyle, next)", change)
+        self.assertNotIn("UiCenterStyle,", change)
 
     def test_a_window_that_closed_itself_goes_away(self):
         tick = BOARD.split("private void TickBoard()", 1)[1].split("\n        }\n", 1)[0]
@@ -133,6 +134,20 @@ class CenterContracts(unittest.TestCase):
         showcase = (ROOT / "Utilities/SelectionShowcaseOverlay.cs").read_text(encoding="utf-8-sig")
         self.assertIn("if (!bare) XingShuRuntime.UI.XingShuUICenter.Close();", showcase)
         self.assertIn("_instance._previewBare = false;", showcase)
+
+    def test_mobile_adaptation_guards(self):
+        canvas = (CENTER / "CenterCanvas.cs").read_text(encoding="utf-8-sig")
+        world = (CENTER / "CenterWorld.cs").read_text(encoding="utf-8-sig")
+        game = (CENTER / "CenterGame.cs").read_text(encoding="utf-8-sig")
+        looks = (CENTER / "CenterLooks.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("XingShuMobileSliderInput.Bind(part.Slider);", canvas)
+        self.assertIn("SafeMargins(out float left, out float top, out float right, out float bottom)", world)
+        self.assertIn("XingShuMobileUIHelper.SafeScreenRect", game)
+        self.assertIn("AndroidCoreHotUpdater.HasUpdateAvailable", game)
+        self.assertIn("if (!_world.IsMobile)", looks)
+        self.assertIn("XingShuMobilePageLayout.Adapt(", BOARD)
+        self.assertIn("case 3:", BOARD)
+        self.assertIn("Input.touchCount", BOARD)
 
 
 if __name__ == "__main__":

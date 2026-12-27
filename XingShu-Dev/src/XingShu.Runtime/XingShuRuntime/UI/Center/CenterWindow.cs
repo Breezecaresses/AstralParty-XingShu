@@ -32,6 +32,9 @@ internal sealed partial class CenterWindow
     private float _sureLeft;
 
     private float _width, _height;
+    private float _safeL, _safeT, _safeR, _safeB;
+    private float SafeWidth => Math.Max(320f, _width - _safeL - _safeR);
+    private float SafeHeight => Math.Max(320f, _height - _safeT - _safeB);
 
     internal CenterWindow(CenterWorld world)
     {
@@ -127,6 +130,7 @@ internal sealed partial class CenterWindow
     internal void Choose(string id)
     {
         _page = null;
+        if (_world.IsMobile && id == KeysPage) id = LookPage;
         if (id != LookPage && id != KeysPage && Find(id) == null) return;
         if (Chosen == KeysPage && id != KeysPage) _world.CancelKey();
         // Nothing was found, and that would be all there is to see.
@@ -363,6 +367,11 @@ internal sealed partial class CenterWindow
         Stale = false;
         _width = width;
         _height = height;
+        _world.SafeMargins(out float sl, out float st, out float sr, out float sb);
+        _safeL = Math.Max(0f, Math.Min(sl, width * .3f));
+        _safeR = Math.Max(0f, Math.Min(sr, width * .3f));
+        _safeT = Math.Max(0f, Math.Min(st, height * .3f));
+        _safeB = Math.Max(0f, Math.Min(sb, height * .3f));
         var root = new CenterNode(CenterShape.Group, 0f, 0f, width, height, "root");
         if (PlacingNow)
         {
@@ -386,8 +395,9 @@ internal sealed partial class CenterWindow
     {
         float words = _world.WordsWidth(_news, 20f, false), wide = words + 44f + (_undo != null ? 98f : 0f);
         // In the side look it stays over the panel, away from the play.
-        float middle = Open && _page == null && _world.Look == Beside ? BesideMiddle() : _width * .5f;
-        CenterNode news = root.Group(Math.Max(16f, Math.Min(_width - wide - 16f, middle - wide * .5f)), _height - (PlacingNow ? 210f : 96f), wide, 60f, _undo != null || Open ? "news" : "word");
+        float middle = Open && _page == null && _world.Look == Beside ? BesideMiddle() : _safeL + SafeWidth * .5f;
+        float minX = _safeL + 16f, maxX = Math.Max(minX, _width - _safeR - wide - 16f);
+        CenterNode news = root.Group(Math.Max(minX, Math.Min(maxX, middle - wide * .5f)), _height - _safeB - (PlacingNow ? 210f : 96f), wide, 60f, _undo != null || Open ? "news" : "word");
         // Beside the button is not on what lies under it.
         news.Solid = _undo != null || Open;
         news.Box(CenterPlate.Toast, 0f, 0f, wide, 60f);

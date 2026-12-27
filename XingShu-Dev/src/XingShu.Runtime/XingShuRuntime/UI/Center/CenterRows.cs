@@ -54,7 +54,8 @@ internal sealed partial class CenterWindow
         foreach (CenterItem item in first) y = DrawItem(into, feature, item, x, y, w, idle);
         if (more.Count == 1) y = DrawItem(into, feature, more[0], x, y, w, idle);
         if (places.Count > 0) y = DrawPlaceRow(into, feature, places, x, y, w);
-        foreach (string[] key in feature.Keys) y = DrawKeyLine(into, key[0], key[1], x, y, w);
+        if (!_world.IsMobile)
+            foreach (string[] key in feature.Keys) y = DrawKeyLine(into, key[0], key[1], x, y, w);
         if (more.Count > 1) y = DrawMore(into, feature, more, x, y, w, idle);
         if (has && CanReset(feature, first, more))
         {
@@ -183,7 +184,7 @@ internal sealed partial class CenterWindow
     private float DrawLabel(CenterNode into, float x, float y, float w, string name, string hint, bool found, string shortcut = null)
     {
         float high = High(name, NameSize, w), words = string.IsNullOrEmpty(hint) ? 0f : High(hint, HintSize, w, true);
-        string key = shortcut == null ? null : KeyWords(shortcut);
+        string key = shortcut == null || _world.IsMobile ? null : KeyWords(shortcut);
         // The key stands behind the name when there is room, otherwise under it.
         float wide = key == null ? 0f : Wide(key, 17f) + 2f, behind = Wide(name, NameSize) + 14f;
         bool same = key != null && behind + wide <= w;
@@ -483,7 +484,7 @@ internal sealed partial class CenterWindow
             SwitchAt(line, w - 64f, middle - 22f, hide.On, false, "贴边自动隐藏", () => Write(hide, hide.On ? 0f : 1f));
             y += next;
         }
-        y = DrawKeyLine(into, "显示或隐藏悬浮球", "AssistVisibility", x, y, w);
+        if (!_world.IsMobile) y = DrawKeyLine(into, "显示或隐藏悬浮球", "AssistVisibility", x, y, w);
         y = DrawQuickPicks(into, x, y, w);
         Rule(into, x, y, w);
         Link(into, "外观恢复默认", x, y + 8f, 44f, 17f, ResetLook);

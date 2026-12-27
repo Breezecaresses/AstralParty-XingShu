@@ -45,6 +45,43 @@ internal sealed class CenterGame : CenterWorld
 
     internal override bool InMatch => _inMatch;
 
+    internal override bool IsMobile => XingShuMobileUIHelper.IsMobile;
+
+    internal override void SafeMargins(out float left, out float top, out float right, out float bottom)
+    {
+        if (!XingShuMobileUIHelper.IsMobile || Screen.width <= 0 || Screen.height <= 0)
+        {
+            left = top = right = bottom = 0f;
+            return;
+        }
+        float scale = 1080f / Screen.height;
+        Rect safe = XingShuMobileUIHelper.SafeScreenRect;
+        left = Mathf.Max(0f, safe.xMin * scale);
+        right = Mathf.Max(0f, (Screen.width - safe.xMax) * scale);
+        top = Mathf.Max(0f, (Screen.height - safe.yMax) * scale);
+        bottom = Mathf.Max(0f, safe.yMin * scale);
+    }
+
+    internal override string UpdateBadge
+    {
+        get
+        {
+#if XINGSHU_ANDROID_PREVIEW
+            if (AndroidCoreHotUpdater.HasUpdateAvailable)
+            {
+                string shortVer = AndroidCoreHotUpdater.LatestManifest != null
+                    ? AndroidCoreHotUpdaterCore.ShortVersionLabel(AndroidCoreHotUpdater.LatestManifest.RuntimeVersion)
+                    : string.Empty;
+                return string.IsNullOrEmpty(shortVer) ? "有新版" : "更新 " + shortVer;
+            }
+            if (AndroidCoreHotUpdater.IsPendingRestart) return "重启生效";
+#endif
+            return null;
+        }
+    }
+
+    internal override void OpenUpdate() => OpenPage(23, null);
+
     // ── Keys ──
 
     private static bool TryKey(string shortcut, out XingShuShortcut key, out int index)
@@ -150,6 +187,23 @@ internal sealed class CenterGame : CenterWorld
     internal override List<CenterDeed> QuickDeeds()
     {
         var deeds = new List<CenterDeed>();
+#if XINGSHU_ANDROID_PREVIEW
+        if (AndroidCoreHotUpdater.HasUpdateAvailable || AndroidCoreHotUpdater.IsPendingRestart)
+        {
+            string shortVer = AndroidCoreHotUpdater.LatestManifest != null
+                ? AndroidCoreHotUpdaterCore.ShortVersionLabel(AndroidCoreHotUpdater.LatestManifest.RuntimeVersion)
+                : string.Empty;
+            string title = AndroidCoreHotUpdater.IsPendingRestart
+                ? "新核心已就绪（重启生效）"
+                : (string.IsNullOrEmpty(shortVer) ? "核心热更新可用" : "核心热更新 " + shortVer);
+            deeds.Add(new CenterDeed
+            {
+                Name = title,
+                On = true,
+                Press = () => XingShuUICenter.OpenFullPage(23),
+            });
+        }
+#endif
         foreach (AssistBall.ActionItem action in PluginQuickMenu.Actions())
         {
             AssistBall.ActionItem own = action;

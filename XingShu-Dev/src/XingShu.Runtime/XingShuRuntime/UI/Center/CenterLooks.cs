@@ -20,8 +20,8 @@ internal sealed partial class CenterWindow
         shade.Click(_world.Close, "关闭");
         shade.Quiet = true;
 
-        float k = WindowScale() * Math.Min(1f, Math.Min((_width - 40f) / TilesWidth, (_height - 40f) / TilesHeight));
-        CenterNode window = Window(root, (_width - TilesWidth * k) * .5f, (_height - TilesHeight * k) * .5f, TilesWidth, TilesHeight, k);
+        float k = TilesScale();
+        CenterNode window = Window(root, _safeL + (SafeWidth - TilesWidth * k) * .5f, _safeT + (SafeHeight - TilesHeight * k) * .5f, TilesWidth, TilesHeight, k);
         float inner = TilesWidth - 2f * Border, body = TilesHeight - 2f * Border - Header;
         window.Box(CenterPlate.Header, Border, Border, inner, Header - 4f);
         HeaderDots(window, Border + inner - 6f, Border + 2f, 560f, Header - 8f);
@@ -38,6 +38,13 @@ internal sealed partial class CenterWindow
         float end = DrawChosen(scroll, 24f, 18f, w - 48f, true);
         scroll.Content = end + 14f;
         KeepMark(scroll);
+    }
+
+    private float TilesScale()
+    {
+        float margin = _world.IsMobile ? 20f : 40f;
+        float cap = _world.IsMobile ? 1.12f : 1f;
+        return WindowScale() * Math.Min(cap, Math.Min((SafeWidth - margin) / TilesWidth, (SafeHeight - margin) / TilesHeight));
     }
 
     private static readonly CenterPlate Shade = new CenterPlate(CenterInk.Ink, 0f);
@@ -77,14 +84,25 @@ internal sealed partial class CenterWindow
         float right = Border + inner - 20f;
         right -= 48f;
         Square(window, "close", right, y, "关闭", _world.Close);
-        right -= 12f + ButtonWidth("快捷键");
-        PageButton(window, "快捷键", KeysPage, right, y);
+        if (!_world.IsMobile)
+        {
+            right -= 12f + ButtonWidth("快捷键");
+            PageButton(window, "快捷键", KeysPage, right, y);
+        }
         right -= 12f + ButtonWidth("外观");
         PageButton(window, "外观", LookPage, right, y);
         right -= 12f + ButtonWidth("摆放", 19f, true);
         ButtonAt(window, "摆放", right, y, ButtonWidth("摆放", 19f, true), 48f, false, () => BeginPlacing(null), 19f, "move");
-        right -= 312f;
-        Finder(window, right, y, 300f);
+        string update = _world.UpdateBadge;
+        if (!string.IsNullOrEmpty(update))
+        {
+            float uw = ButtonWidth(update);
+            right -= 12f + uw;
+            ButtonAt(window, update, right, y, uw, 48f, true, _world.OpenUpdate);
+        }
+        float finderW = Math.Max(180f, Math.Min(300f, right - x - 20f));
+        right -= finderW + 12f;
+        Finder(window, right, y, finderW);
     }
 
     private void PageButton(CenterNode window, string name, string page, float x, float y)
@@ -180,29 +198,45 @@ internal sealed partial class CenterWindow
     private string _railGroup;
     private string _jump;
 
+    private float BesideScale()
+    {
+        float cap = _world.IsMobile ? 1.12f : 1f;
+        float fit = Math.Max(.65f, (SafeWidth - 24f) / BesideWidth);
+        return WindowScale() * Math.Min(cap, fit);
+    }
+
     private float BesideMiddle()
     {
-        float w = BesideWidth * WindowScale();
-        return _world.Side == 0 ? 16f + w * .5f : _width - 16f - w * .5f;
+        float w = BesideWidth * BesideScale();
+        return _world.Side == 0 ? _safeL + 16f + w * .5f : _width - _safeR - 16f - w * .5f;
     }
 
     private void DrawBeside(CenterNode root)
     {
-        float k = WindowScale(), h = (_height - 32f) / k, inner = BesideWidth - 2f * Border;
-        CenterNode window = Window(root, _world.Side == 0 ? 16f : _width - 16f - BesideWidth * k, 16f, BesideWidth, h, k);
+        float k = BesideScale(), h = Math.Max(360f, (SafeHeight - (_world.IsMobile ? 20f : 32f)) / k), inner = BesideWidth - 2f * Border;
+        float marginY = _world.IsMobile ? 10f : 16f;
+        CenterNode window = Window(root, _world.Side == 0 ? _safeL + 16f : _width - _safeR - 16f - BesideWidth * k, _safeT + marginY, BesideWidth, h, k);
         window.Box(CenterPlate.Header, Border, Border, inner, Header - 4f);
         HeaderDots(window, Border + inner - 6f, Border + 2f, 330f, Header - 8f);
         window.Box(CenterPlate.Ruler, Border, Border + Header - 4f, inner, 4f);
         float y = Border + 14f, right = Border + inner - 68f;
         window.Words("功能中心", Border + 26f, y, 150f, 48f, 30f, CenterInk.White);
         Square(window, "close", right, y, "关闭", _world.Close);
-        string other = _world.Side == 0 ? "换到右边" : "换到左边";
+        string update = _world.UpdateBadge;
+        string other = !string.IsNullOrEmpty(update) ? "换边" : (_world.Side == 0 ? "换到右边" : "换到左边");
         right -= 12f + ButtonWidth(other);
         ButtonAt(window, other, right, y, ButtonWidth(other), 48f, false, () =>
         {
             _world.Side = _world.Side == 0 ? 1 : 0;
             Stale = true;
         });
+        if (!string.IsNullOrEmpty(update))
+        {
+            string shortBadge = update.Length > 5 ? "有新版" : update;
+            float uw = ButtonWidth(shortBadge, 18f);
+            right -= 10f + uw;
+            ButtonAt(window, shortBadge, right, y, uw, 48f, true, _world.OpenUpdate, 18f);
+        }
 
         y = Border + Header + 14f;
         float place = ButtonWidth("摆放", 19f, true);
@@ -321,8 +355,15 @@ internal sealed partial class CenterWindow
             });
             at += 66f;
         }
-        RailButton(window, "外观", x + 8f, y + h - 140f, Chosen == LookPage, () => ChooseOrClose(LookPage));
-        RailButton(window, "快捷键", x + 8f, y + h - 74f, Chosen == KeysPage, () => ChooseOrClose(KeysPage));
+        if (_world.IsMobile)
+        {
+            RailButton(window, "外观", x + 8f, y + h - 74f, Chosen == LookPage, () => ChooseOrClose(LookPage));
+        }
+        else
+        {
+            RailButton(window, "外观", x + 8f, y + h - 140f, Chosen == LookPage, () => ChooseOrClose(LookPage));
+            RailButton(window, "快捷键", x + 8f, y + h - 74f, Chosen == KeysPage, () => ChooseOrClose(KeysPage));
+        }
     }
 
     private static void RailButton(CenterNode window, string name, float x, float y, bool now, Action press)
@@ -352,11 +393,15 @@ internal sealed partial class CenterWindow
         List<string> quick = QuickOnes();
         List<CenterDeed> deeds = _world.QuickDeeds();
         float h = 18f + 52f + quick.Count * 58f + 12f + deeds.Count * 56f + 48f + 20f;
+        float qk = Math.Min(_world.IsMobile ? 1.12f : 1f, Math.Min((SafeWidth - 24f) / QuickWidth, (SafeHeight - 24f) / h));
+        float qw = QuickWidth * qk, qh = h * qk;
         // Beside the ball, on the side where there is more room.
-        float left = _ballX * _width - QuickWidth - 14f, right = (_ballX + _ballWide) * _width + 14f;
-        float x = Within(_ballX + _ballWide * .5f > .5f ? left : right, 12f, _width - QuickWidth - 12f);
-        float y = Math.Max(12f, Math.Min(_height - h - 12f, (_ballY + _ballHigh * .5f) * _height - 42f));
-        CenterNode panel = Window(root, x, y, QuickWidth, h, 1f);
+        float left = _ballX * _width - qw - 14f, right = (_ballX + _ballWide) * _width + 14f;
+        float minX = _safeL + 12f, maxX = Math.Max(minX, _width - _safeR - qw - 12f);
+        float minY = _safeT + 12f, maxY = Math.Max(minY, _height - _safeB - qh - 12f);
+        float x = Within(_ballX + _ballWide * .5f > .5f ? left : right, minX, maxX);
+        float y = Within((_ballY + _ballHigh * .5f) * _height - 42f * qk, minY, maxY);
+        CenterNode panel = Window(root, x, y, QuickWidth, h, qk);
         panel.Words("常用开关", 22f, 18f, 200f, 48f, 24f, CenterInk.White);
         Square(panel, "close", QuickWidth - 70f, 18f, "关闭", () =>
         {
@@ -404,7 +449,15 @@ internal sealed partial class CenterWindow
     internal const float PageX = 28f, PageY = Border + Header + 14f, PageInnerWidth = PageWidth - 56f, PageInnerHeight = PageHeight - PageY - 24f;
 
     /// <summary>How large the frame is drawn, so that the page in it can follow.</summary>
-    internal float PageScale() => WindowScale() * Math.Min(1f, Math.Min((_width - 40f) / PageWidth, (_height - 40f) / PageHeight));
+    internal float PageScale()
+    {
+        float margin = _world.IsMobile ? 20f : 40f;
+        float cap = _world.IsMobile ? 1.12f : 1f;
+        return WindowScale() * Math.Min(cap, Math.Min((SafeWidth - margin) / PageWidth, (SafeHeight - margin) / PageHeight));
+    }
+
+    internal float PageFrameX() => _safeL + (SafeWidth - PageWidth * PageScale()) * .5f;
+    internal float PageFrameY() => _safeT + (SafeHeight - PageHeight * PageScale()) * .5f;
 
     private void DrawPage(CenterNode root)
     {
@@ -413,7 +466,7 @@ internal sealed partial class CenterWindow
         shade.Alpha = .62f;
         shade.Solid = true;
         float k = PageScale(), inner = PageWidth - 2f * Border;
-        CenterNode window = Window(root, (_width - PageWidth * k) * .5f, (_height - PageHeight * k) * .5f, PageWidth, PageHeight, k);
+        CenterNode window = Window(root, PageFrameX(), PageFrameY(), PageWidth, PageHeight, k);
         window.Box(CenterPlate.Header, Border, Border, inner, Header - 4f);
         HeaderDots(window, Border + inner - 6f, Border + 2f, 560f, Header - 8f);
         window.Box(CenterPlate.Ruler, Border, Border + Header - 4f, inner, 4f);

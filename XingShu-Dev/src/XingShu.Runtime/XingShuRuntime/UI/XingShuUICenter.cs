@@ -59,26 +59,22 @@ namespace XingShuRuntime.UI
         {
             get
             {
-                bool mobile = XingShuMobileUIHelper.IsMobile;
-                return FittingStyle(mobile ? XingShuConfigService.GetInt(XingShuConfigKeys.UiCenterStyle, XingShuConfigKeys.UiCenterStyleDefault)
-                    : XingShuConfigService.GetInt(XingShuConfigKeys.UiCenterDesktopStyle, XingShuConfigKeys.UiCenterDesktopStyleDefault), mobile);
+                return FittingStyle(XingShuConfigService.GetInt(XingShuConfigKeys.UiCenterDesktopStyle, XingShuConfigKeys.UiCenterDesktopStyleDefault));
             }
         }
 
-        // The three skins are for the touch layout only. A computer has the board and the panel at the side.
-        private static int FittingStyle(int style, bool mobile) =>
-            mobile ? (style >= 0 && style <= 2 ? style : XingShuConfigKeys.UiCenterStyleDefault)
-                : style == 3 || style == 4 ? style : XingShuConfigKeys.UiCenterDesktopStyleDefault;
+        // Both PC and Mobile now use the unified board (3 = tiles, 4 = beside). Legacy UiCenterStyle (0..2) is left untouched for downgrades.
+        private static int FittingStyle(int style) =>
+            style == 3 || style == 4 ? style : XingShuConfigKeys.UiCenterDesktopStyleDefault;
 
         /// <summary>Which of the three skins the older pages and windows wear. The board and the side panel lend them the comic one, in their own colours.</summary>
         internal static int SkinStyle => Math.Min(CenterStyle, 2);
 
         internal static void SetCenterStyle(int style)
         {
-            bool mobile = XingShuMobileUIHelper.IsMobile;
-            int next = FittingStyle(style, mobile);
+            int next = FittingStyle(style);
             if (CenterStyle == next) return;
-            XingShuConfigService.SetInt(mobile ? XingShuConfigKeys.UiCenterStyle : XingShuConfigKeys.UiCenterDesktopStyle, next);
+            XingShuConfigService.SetInt(XingShuConfigKeys.UiCenterDesktopStyle, next);
             XingShuConfigService.Save();
             if (BoardActive)
             {

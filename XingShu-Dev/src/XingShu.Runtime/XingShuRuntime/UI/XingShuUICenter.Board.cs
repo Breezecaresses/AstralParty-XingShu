@@ -28,6 +28,7 @@ namespace XingShuRuntime.UI
         private bool _boardPageShown, _boardQuick, _boardAnew, _boardModules;
         private float _boardIn;
         private Rect _boardCovers, _boardNews;
+        private int _lastBoardCoreUpdaterRevision = -1;
         private static int _prepareIn;
 
         /// <summary>The new looks are in use.</summary>
@@ -36,12 +37,21 @@ namespace XingShuRuntime.UI
         /// <summary>The centre lies over the play. Beside it, or while it steps aside for a moment, the play can be seen.</summary>
         internal static bool Covers => IsOpen && !(BoardActive && Instance._board.LetsSee);
 
-        /// <summary>The mouse is over the window, or over something it says.</summary>
+        /// <summary>The mouse or active touch is over the window, or over something it says.</summary>
         internal static bool UnderPointer
         {
             get
             {
                 if (!BoardActive) return false;
+                if (Input.touchCount > 0)
+                {
+                    for (int i = 0; i < Input.touchCount; i++)
+                    {
+                        Vector2 p = Input.GetTouch(i).position;
+                        var tp = new Vector2(p.x, Screen.height - p.y);
+                        if (Instance._boardCovers.Contains(tp) || Instance._boardNews.Contains(tp)) return true;
+                    }
+                }
                 Vector3 pointer = Input.mousePosition;
                 var at = new Vector2(pointer.x, Screen.height - pointer.y);
                 return Instance._boardCovers.Contains(at) || Instance._boardNews.Contains(at);
@@ -57,6 +67,8 @@ namespace XingShuRuntime.UI
             XingShuComicSkin.RefreshPaletteFromConfig();
             _lastScreenWidth = Screen.width;
             _lastScreenHeight = Screen.height;
+            _lastSafeScreenRect = XingShuMobileUIHelper.SafeScreenRect;
+            _lastBoardCoreUpdaterRevision = AndroidCoreHotUpdater.Revision;
             GameObject canvasGo = new GameObject("XINGSHU_UICenter_Canvas", typeof(RectTransform));
             canvasGo.transform.SetParent(transform, false);
             _canvas = canvasGo.AddComponent<Canvas>();
@@ -195,10 +207,12 @@ namespace XingShuRuntime.UI
             // In the same frame, or the old picture would be seen first.
             else
             {
-                if (_lastScreenWidth != Screen.width || _lastScreenHeight != Screen.height)
+                if (_lastScreenWidth != Screen.width || _lastScreenHeight != Screen.height
+                    || _lastSafeScreenRect != XingShuMobileUIHelper.SafeScreenRect)
                 {
                     _lastScreenWidth = Screen.width;
                     _lastScreenHeight = Screen.height;
+                    _lastSafeScreenRect = XingShuMobileUIHelper.SafeScreenRect;
                     FitBoard();
                     _boardGame.Bind();
                 }
@@ -227,12 +241,19 @@ namespace XingShuRuntime.UI
                 PrepareBoard();
                 return;
             }
-            if (_lastScreenWidth != Screen.width || _lastScreenHeight != Screen.height)
+            if (_lastScreenWidth != Screen.width || _lastScreenHeight != Screen.height
+                || _lastSafeScreenRect != XingShuMobileUIHelper.SafeScreenRect)
             {
                 _lastScreenWidth = Screen.width;
                 _lastScreenHeight = Screen.height;
+                _lastSafeScreenRect = XingShuMobileUIHelper.SafeScreenRect;
                 FitBoard();
                 _boardGame.Bind();
+                _board.Stale = true;
+            }
+            if (_lastBoardCoreUpdaterRevision != AndroidCoreHotUpdater.Revision)
+            {
+                _lastBoardCoreUpdaterRevision = AndroidCoreHotUpdater.Revision;
                 _board.Stale = true;
             }
             if (_hotkeyRevision != XingShuHotkeys.Revision)
@@ -240,10 +261,12 @@ namespace XingShuRuntime.UI
                 _hotkeyRevision = XingShuHotkeys.Revision;
                 _board.Stale = true;
             }
+            bool pointerDown = Input.GetMouseButton(0) || Input.touchCount > 0;
             _boardCanvas.Tick(Time.unscaledDeltaTime);
-            _board.Tick(Time.unscaledDeltaTime, Input.GetMouseButton(0));
+            _board.Tick(Time.unscaledDeltaTime, pointerDown);
             if (Input.GetKeyDown(KeyCode.Escape) && XingShuHotkeys.CapturingIndex < 0 && !IsTypedInto()
-                && (_board.PlacingNow || _board.PageOpen || _board.QuickOpen || (_board.Open && _board.Query.Length > 0)))
+                && (_board.PlacingNow || _board.PageOpen || _board.QuickOpen
+                    || (_board.Open && (_board.Query.Length > 0 || XingShuMobileUIHelper.IsMobile))))
             {
                 _board.Back();
             }
@@ -252,7 +275,7 @@ namespace XingShuRuntime.UI
                 _boardIn = LookAgainSeconds;
                 if (CenterType.Refresh()) _board.Stale = true;
                 // Not while something is dragged: the drawing it depends on is made anew by the drag itself.
-                if (!Input.GetMouseButton(0)) _board.Stale = true;
+                if (!pointerDown) _board.Stale = true;
             }
             if (_board.Stale) ShowBoard();
             if (_boardPageShown && _tabViews.TryGetValue(_currentTabIndex, out var view)) view.Sync?.Invoke();
@@ -360,10 +383,17 @@ namespace XingShuRuntime.UI
             // Whatever the page finds out about itself, it is found on its own number.
             int own = external != null ? ExternalTab : tab;
             if (external != null) DropExternal();
-            if (!_tabViews.ContainsKey(own) && !(external != null ? BuildExternal(external) : BuildBoardPage(tab)))
+            if (!_tabViews.ContainsKey(own))
             {
-                _board.Say("未能打开这一页");
-                return;
+                if (!(external != null ? BuildExternal(external) : BuildBoardPage(tab)))
+                {
+                    _board.Say("未能打开这一页");
+                    return;
+                }
+                if (external == null && XingShuMobileUIHelper.IsMobile && _tabViews.TryGetValue(own, out var builtView) && builtView.Root != null)
+                {
+                    XingShuMobilePageLayout.Adapt(builtView.Root);
+                }
             }
             foreach (var view in _tabViews) view.Value.Root.SetActive(view.Key == own);
             _boardPageRoot = _tabViews[own].Root;
@@ -386,6 +416,9 @@ namespace XingShuRuntime.UI
             {
                 case 1:
                     RegisterTabView(tab, (_handCardView = new XingShuHandCardView(into)).Root, () => _handCardView?.UpdateSync());
+                    return true;
+                case 3:
+                    RegisterTabView(tab, (_staticPortraitView = new XingShuStaticPortraitView(into)).Root, () => _staticPortraitView?.UpdateSync());
                     return true;
                 case 7:
                     RegisterTabView(tab, (_battleStatsView = new XingShuBattleStatsView(into)).Root, () => _battleStatsView?.UpdateSync());
@@ -494,6 +527,7 @@ namespace XingShuRuntime.UI
             switch (tab)
             {
                 case 1: _handCardView = null; break;
+                case 3: _staticPortraitView = null; break;
                 case 7: _battleStatsView = null; break;
                 case 10: _lobbyBgView = null; break;
                 case 17: _playerStarBuffView = null; break;
@@ -514,10 +548,9 @@ namespace XingShuRuntime.UI
                 return;
             }
             float scale = _board.PageScale();
-            Vector2 all = _logicalRootRt.sizeDelta;
             _boardPageRt.localScale = new Vector3(scale, scale, 1f);
             _boardPageRt.anchoredPosition = new Vector2(
-                (all.x - CenterWindow.PageWidth * scale) * .5f + CenterWindow.PageX * scale, -(all.y - CenterWindow.PageHeight * scale) * .5f - CenterWindow.PageY * scale);
+                _board.PageFrameX() + CenterWindow.PageX * scale, -(_board.PageFrameY() + CenterWindow.PageY * scale));
             _boardPageRt.SetAsLastSibling();
         }
     }
