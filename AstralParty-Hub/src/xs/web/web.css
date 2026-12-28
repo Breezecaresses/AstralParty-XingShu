@@ -328,6 +328,12 @@ html.xsw-html:has(dialog[open]) {
   border-top: 1px solid var(--xs-line);
 }
 
+.xsw-pick-group:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .xsw-pick-group-label {
   padding: 2px 10px 4px;
   color: var(--xs-text-3);

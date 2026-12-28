@@ -9,7 +9,17 @@ import { Lens } from '../shapes';
 import { useZh } from '../shell';
 import { useRise } from '../useRise';
 import { useSettled } from '../useSettled';
-import { SORTS, type Sort } from './address';
+import { type Sort } from './address';
+
+const SORT_GROUPS: readonly { zh: string; en: string; items: readonly Sort[] }[] = [
+  { zh: '基础', en: 'Core', items: ['picks', 'winRate', 'giveUpRate', 'careerFights'] },
+  {
+    zh: '战斗与结算',
+    en: 'Match stats',
+    items: ['avgDamage', 'avgMaxHit', 'avgKills', 'avgTaken', 'avgHealing', 'avgDeaths', 'avgTransfer', 'avgGold', 'avgMovement', 'avgDiceSix', 'avgTurns'],
+  },
+  { zh: '局内属性', en: 'In-match attributes', items: ['avgAttack', 'avgDefense', 'avgMaxHp'] },
+];
 import { counted, cutSaid, findHeroes, heroesTitle, heroSaid, isCount, isFight, matchesOf, notesOf, pct, ranked, rateWord, say, scaleOf, shortName, sortName, sortNoun, told, valueOf } from './facts';
 import { Frame, type Now } from './Frame';
 import { Axis, Key, Order, SeatShares, Squares, Track, useMost } from './parts';
@@ -116,10 +126,14 @@ export function Heroes({ now, box }: { now: Now; box: RefObject<HTMLElement | nu
       )}
     >
       {rows.length > 0 && (
-        <div className="xst-list" data-sort={sort} data-moved={pointed !== '' || undefined} style={{ '--of': of, '--more': !zh && sort === 'careerFights' ? '112px' : undefined } as CSSProperties} {...hear} onKeyDown={(event) => cross(event, on && String(on.heroId))} onClickCapture={leave}>
+        <div className="xst-list" data-sort={sort} data-moved={pointed !== '' || undefined} style={{ '--of': of, '--more': !zh && (sort === 'careerFights' || sort === 'avgTaken' || sort === 'avgGold' || sort === 'avgMaxHp') ? '116px' : undefined } as CSSProperties} {...hear} onKeyDown={(event) => cross(event, on && String(on.heroId))} onClickCapture={leave}>
           <div className="xst-row xst-hero xst-head">
             <Pick label={zh ? '排序方式' : 'Sort by'} value={sort} onChange={(next) => go({ sort: next as Sort })}>
-              {SORTS.map((one) => <option key={one} value={one}>{zh ? `按${sortName(one, fight, true)}排` : `By ${sortNoun(one, fight)}`}</option>)}
+              {SORT_GROUPS.map((group) => (
+                <optgroup key={group.en} label={zh ? group.zh : group.en}>
+                  {group.items.map((one) => <option key={one} value={one}>{zh ? `按${sortName(one, fight, true)}排` : `By ${sortNoun(one, fight)}`}</option>)}
+                </optgroup>
+              ))}
             </Pick>
             {count
               ? <Key>{sort === 'picks' ? (zh ? `一格是 ${say(drawn.unit)} 次出场` : `One square is ${counted(drawn.unit, 'pick')}`) : zh ? `一格是 ${say(drawn.unit)} 局` : `One square is ${matchesOf(drawn.unit)}`}</Key>

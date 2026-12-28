@@ -44,7 +44,7 @@ const Row = memo(function Row({ map, levels, unit, on, at }: { map: GameMap; lev
   return (
     <li className="xst-row xst-map" data-id={map.arenaId} data-on={on || undefined}>
       <PlaceTile id={map.arenaId} name={name} />
-      <strong><Link className="xst-cover" to={{ search: at({ tab: 'heroes', map: map.arenaId }) }} aria-label={zh ? `${name}，${say(map.matchCount)} 局。查看这张地图上的角色` : `${name}, ${say(map.matchCount)} matches. See characters on this map`}>{name}</Link></strong>
+      <strong><Link className="xst-cover" to={{ search: at({ tab: 'heroes', mode: 'coop', map: map.arenaId }) }} aria-label={zh ? `${name}，${say(map.matchCount)} 局。查看这张地图上的角色` : `${name}, ${say(map.matchCount)} matches. See characters on this map`}>{name}</Link></strong>
       <Squares n={map.matchCount} unit={unit} />
       {levels.map((level) => <Cell key={level} map={map} level={level} at={at} />)}
     </li>
@@ -55,10 +55,11 @@ const Row = memo(function Row({ map, levels, unit, on, at }: { map: GameMap; lev
 const Other = memo(function Other({ map, on, at }: { map: GameMap; on: boolean; at: At }) {
   const zh = useZh();
   const name = mapName(map.name);
+  const mode = isFightMap(map) ? 'pvp' : 'other';
   return (
     <li className="xst-row xst-other" data-id={map.arenaId} data-on={on || undefined}>
       <PlaceTile id={map.arenaId} name={name} />
-      <strong><Link className="xst-cover" to={{ search: at({ tab: 'heroes', map: map.arenaId }) }} aria-label={zh ? `${name}，${say(map.matchCount)} 局。查看这张地图上的角色` : `${name}, ${say(map.matchCount)} matches. See characters on this map`}>{name}</Link></strong>
+      <strong><Link className="xst-cover" to={{ search: at({ tab: 'heroes', mode, map: map.arenaId }) }} aria-label={zh ? `${name}，${say(map.matchCount)} 局。查看这张地图上的角色` : `${name}, ${say(map.matchCount)} matches. See characters on this map`}>{name}</Link></strong>
       <span className="xst-n xst-wide-only">{isFightMap(map) ? (zh ? '玩家对战' : 'Player vs player') : map.winRate !== null && (zh ? `胜率 ${pct(map.winRate)}` : `${pct(map.winRate)} won`)}</span>
       <span className="xst-n xst-wide-only">{map.avgTurns != null && (zh ? `平均 ${mean(map.avgTurns)} 轮` : `${mean(map.avgTurns)} rounds`)}</span>
       <span className="xst-n xst-main">{zh ? `${say(map.matchCount)} 局` : say(map.matchCount)}</span>
@@ -107,7 +108,7 @@ export function Maps({ now, box }: { now: Now; box: RefObject<HTMLElement | null
               <h4>{zh ? '常见的角色' : 'Seen most often'}</h4>
               <ul className="xst-faces">
                 {on.topHeroes.slice(0, 4).map(({ heroId, name }) => (
-                  <li key={heroId}><Link to={{ search: at({ tab: 'heroes', hero: heroId, map: on.arenaId }) }}><HeroTile id={heroId} name={name} /><span>{shortName(name)}</span></Link></li>
+                  <li key={heroId}><Link to={{ search: at({ tab: 'heroes', hero: heroId, mode: on.coopMatchCount ? 'coop' : isFightMap(on) ? 'pvp' : 'other', map: on.arenaId }) }}><HeroTile id={heroId} name={name} /><span>{shortName(name)}</span></Link></li>
                 ))}
               </ul>
             </>

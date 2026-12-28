@@ -4,7 +4,7 @@ import { Once } from '../Once';
 import { useZh } from '../shell';
 import { SMALL, useMedia } from '../useMedia';
 import type { Level } from './address';
-import { pct, SEAT_LINES, seatName, seatsOf, shade, spot, squaresOf } from './facts';
+import { pct, SEAT_LINES, seatName, seatPercents, seatsOf, shade, spot, squaresOf } from './facts';
 import type { Hero } from './types';
 
 /** 统计页上反复用到的几种小图。旁边都写着数字，读屏软件只念数字，图不念。 */
@@ -90,10 +90,12 @@ export const LevelTile = memo(function LevelTile({ level }: { level: Level }) {
 /** 四个位子各坐几成，坐得越多颜色越深。 */
 export function SeatShares({ hero }: { hero: Hero }) {
   const zh = useZh();
+  const seats = seatsOf(hero);
+  const percents = seatPercents(seats);
   return (
     <ul className="xst-seats4">
-      {seatsOf(hero).map(({ slot, share }) => (
-        <li key={slot} data-heat={shade(share, SEAT_LINES)}><small>{seatName(String(slot) as '0', zh)}</small><b>{pct(Math.round(share))}</b></li>
+      {seats.map(({ slot, share }, i) => (
+        <li key={slot} data-heat={shade(share, SEAT_LINES)}><small>{seatName(String(slot) as '0', zh)}</small><b>{pct(percents[i])}</b></li>
       ))}
     </ul>
   );

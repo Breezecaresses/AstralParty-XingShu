@@ -73,8 +73,8 @@ export function Levels({ now, box }: { now: Now; box: RefObject<HTMLElement | nu
   const others = matches - sum - fights - lost;
   const left = [
     fights > 0 && { key: 'fights', to: at({ tab: 'heroes', mode: 'pvp' }), text: zh ? `玩家对战 ${say(fights)} 局` : `${say(fights)} player vs player` },
-    lost > 0 && { key: 'lost', to: at({ tab: 'heroes', level: 'unknown' }), text: zh ? `没有记录难度的 ${say(lost)} 局` : `${say(lost)} with no difficulty recorded` },
-    others > 0 && { key: 'others', to: '', text: zh ? `其他玩法 ${say(others)} 局` : `${say(others)} in other modes` },
+    lost > 0 && { key: 'lost', to: at({ tab: 'heroes', mode: 'coop', level: 'unknown' }), text: zh ? `没有记录难度的 ${say(lost)} 局` : `${say(lost)} with no difficulty recorded` },
+    others > 0 && { key: 'others', to: at({ tab: 'heroes', mode: 'other' }), text: zh ? `其他模式 ${say(others)} 局` : `${say(others)} in other modes` },
   ].filter((one) => one !== false);
   // 点了去看那些对局里的角色。其他玩法没有单独的筛选，只写个数。
   const leftSaid = left.map(({ key, to, text }, i) => (

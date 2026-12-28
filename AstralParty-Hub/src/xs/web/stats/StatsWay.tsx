@@ -3,7 +3,7 @@ import { SHAPES } from '../shapes';
 import { useZh } from '../shell';
 import { SMALL, useMedia } from '../useMedia';
 import { Way } from '../Way';
-import { toView, type Tab } from './address';
+import { readView, toView, unseen, type Tab } from './address';
 
 /** 五格看全服的，后面两格是自己的战绩和回放。手机上一格窄，换成短的叫法。 */
 const STEPS: readonly { id: Tab | 'me' | 'replay'; zh: string; en: string; short?: readonly [string, string]; glyph: readonly string[] }[] = [
@@ -16,10 +16,11 @@ const STEPS: readonly { id: Tab | 'me' | 'replay'; zh: string; en: string; short
   { id: 'replay', zh: '回放', en: 'Replays', glyph: PAGE_GLYPHS.replay },
 ];
 
-/** params 是现在的条件：换一格，时间、地图这些跟着走。 */
+/** params 是现在的条件：换一格时，当前页与目标页看不见的条件都清回默认，避免隐藏筛选串到别的标签页。 */
 export function StatsWay({ on, params = new URLSearchParams() }: { on: Tab | 'me' | 'replay'; params?: URLSearchParams }) {
   const zh = useZh();
   const small = useMedia(SMALL);
+  const current = readView(params);
   return (
     <Way
       label={zh ? '数据统计' : 'Statistics'}
@@ -27,7 +28,11 @@ export function StatsWay({ on, params = new URLSearchParams() }: { on: Tab | 'me
       steps={STEPS.map(({ id, short, glyph, ...name }) => ({
         id,
         label: small && short ? short[zh ? 0 : 1] : zh ? name.zh : name.en,
-        to: id === 'me' ? '/stats/me' : id === 'replay' ? '/player/replay' : { pathname: '/stats', search: toView(params, { tab: id, hero: 0 }) },
+        to: id === 'me'
+          ? '/stats/me'
+          : id === 'replay'
+            ? '/player/replay'
+            : { pathname: '/stats', search: toView(params, { ...unseen(current), ...unseen({ tab: id, hero: 0 }), tab: id, hero: 0 }) },
         glyph,
       }))}
     />

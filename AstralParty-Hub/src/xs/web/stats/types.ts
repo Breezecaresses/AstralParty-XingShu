@@ -29,8 +29,17 @@ export interface Overview {
   avgTurns: number | null;
   avgDeaths: number | null;
   avgDamage: number | null;
+  avgTaken?: number | null;
+  avgHealing?: number | null;
+  avgKills?: number | null;
   avgTransfer: number | null;
+  avgGold?: number | null;
+  avgMovement?: number | null;
+  avgMaxHit?: number | null;
+  avgDiceSix?: number | null;
   avgAttack: number | null;
+  avgDefense?: number | null;
+  avgMaxHp?: number | null;
   /** 秒。 */
   earliestMatchAt: number | null;
   latestMatchAt: number | null;
@@ -86,6 +95,7 @@ export interface Hero {
   /** 在有完整回放的对局里出场几次，在看到过的房间里见过几次。旧接口没有。 */
   deepSamples?: number;
   liveSamples?: number;
+  goldSamples?: number;
   avgTurns: number | null;
   avgDeaths: number | null;
   avgDamage: number | null;

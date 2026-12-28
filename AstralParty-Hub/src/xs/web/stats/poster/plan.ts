@@ -1,8 +1,11 @@
 /** 全部角色的排行图上写哪些字、画哪几列。只有计算，好写测试；怎么画在 paint.ts。 */
 
 import { averageOf, cutSaid, dateAt, heroesTitle, isCount, isFight, levelName, longDate, madeAt, mapName, monthName, notesOf, pct, scaleOf, say, seatName, shortName, sortName, sortNoun, told, valueOf, type Lines, type Placed, type Scale } from '../facts.ts';
-import { SORTS, type Sort, type Wire } from '../address.ts';
+import { type Sort, type Wire } from '../address.ts';
 import type { Hero, Stats } from '../types.ts';
+
+/** 排行图固定展示的九列；若当前按其他扩展指标排序，会把该列插入到胜率后方便对照。 */
+const POSTER_SORTS: readonly Sort[] = ['picks', 'winRate', 'avgDamage', 'avgTransfer', 'avgAttack', 'avgTurns', 'avgDeaths', 'giveUpRate', 'careerFights'];
 
 export interface Row {
   id: number;
@@ -55,7 +58,9 @@ function whereOf({ mode, difficulty, arenaId, month, days, slot }: Wire, maps: S
   const map = arenaId ? maps.find((one) => one.arenaId === arenaId)?.name : '';
   return [
     difficulty !== 'all' ? (zh && difficulty !== 'unknown' ? `${levelName(difficulty, true)}难度` : levelName(difficulty, zh))
-      : mode === 'coop' ? (zh ? '合作局' : 'Co-op') : mode === 'pvp' ? (zh ? '玩家对战' : 'Player vs player') : '',
+      : mode === 'coop' ? (zh ? '合作局' : 'Co-op')
+      : mode === 'pvp' ? (zh ? '玩家对战' : 'Player vs player')
+      : mode === 'other' ? (zh ? '其他模式' : 'Other modes') : '',
     arenaId ? (map ? mapName(map) : zh ? `编号 ${arenaId} 的地图` : `Map ${arenaId}`) : '',
     month ? monthName(month, zh) : days ? (zh ? `近 ${days} 天` : `Last ${days} days`) : '',
     slot !== 'all' ? seatName(slot, zh) : '',
@@ -75,7 +80,8 @@ export function posterOf({ stats, wire, sort, up, rows, zh }: { stats: Stats; wi
     ? `按${name}从${counts ? (up ? '少到多' : '多到少') : up ? '低到高' : '高到低'}排`
     : `Sorted by ${name}, ${counts ? (up ? 'fewest' : 'most') : up ? 'lowest' : 'highest'} first`;
   const scope = where.length ? where.join(zh ? '，' : ', ') : zh ? '全部对局' : 'All matches';
-  const heads: (Poster['columns'][number] & { cell: (hero: Hero) => string; average: string })[] = SORTS.map((one) => {
+  const shownSorts: Sort[] = POSTER_SORTS.includes(sort) ? [...POSTER_SORTS] : [POSTER_SORTS[0], POSTER_SORTS[1], sort, ...POSTER_SORTS.slice(2)];
+  const heads: (Poster['columns'][number] & { cell: (hero: Hero) => string; average: string })[] = shownSorts.map((one) => {
     const mean = averageOf(overview, one);
     return {
       name: one === 'winRate' && fight ? (zh ? '第一名' : 'First') : sortName(one, fight, zh),

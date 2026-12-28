@@ -9,7 +9,8 @@ import { Pick } from '../Pick';
 import { useZh } from '../shell';
 import { isPlain } from '../twice';
 import { ChipCard } from './Chips';
-import { careerSaid, counted, HARD_FIRST, heroSaid, heroTitle, isFight, levelName, matchesOf, matesOf, mean, MOST_PAIRS, nicknames, notesOf, pct, placeOf, say, SEAT_LINES, seatName, seatsOf, shade, shortName, unitOf, type Fact } from './facts';
+import type { Level, Mode, View } from './address';
+import { careerSaid, counted, HARD_FIRST, heroSaid, heroTitle, isFight, levelName, matchesOf, matesOf, mean, MOST_PAIRS, nicknames, notesOf, pct, placeOf, say, SEAT_LINES, seatName, seatPercents, seatsOf, shade, shortName, unitOf, type Fact } from './facts';
 import { Frame, type Now } from './Frame';
 import type { FromList } from './Heroes';
 import { Key, LevelTile, Squares, useMost } from './parts';
@@ -27,6 +28,7 @@ const FACTS: readonly { key: Fact; zh: string; en: string }[] = [
   { key: 'avgGold', zh: '结算时的星币', en: 'Coins at the end' },
   { key: 'avgMovement', zh: '移动步数', en: 'Steps' },
   { key: 'avgDiceSix', zh: '投出 6 点', en: 'Sixes' },
+  { key: 'avgTurns', zh: '平均轮数', en: 'Rounds' },
   { key: 'avgAttack', zh: '攻击力', en: 'Attack' },
   { key: 'avgDefense', zh: '防御力', en: 'Defense' },
   { key: 'avgMaxHp', zh: '生命值上限', en: 'Max health' },
@@ -70,14 +72,16 @@ function Compared({ hero, heroes, floor }: { hero: Hero; heroes: readonly Hero[]
 
 function Seating({ hero, fight }: { hero: Hero; fight: boolean }) {
   const zh = useZh();
+  const seats = seatsOf(hero);
+  const percents = seatPercents(seats);
   return (
     <section className="xst-sec">
       <h2 className="xs-serif">{zh ? '常坐号位' : 'Usual seats'}</h2>
       <ul className="xst-seats4 xst-seats4--big">
-        {seatsOf(hero).map(({ slot, share, winRate }) => (
+        {seats.map(({ slot, share, winRate }, i) => (
           <li key={slot} data-heat={shade(share, SEAT_LINES)}>
             <small>{seatName(String(slot) as '0', zh)}</small>
-            <b className="xs-serif">{Math.round(share)}%</b>
+            <b className="xs-serif">{percents[i]}%</b>
             {winRate !== null && <small>{fight ? (zh ? '第一名' : 'First') : zh ? '胜率' : 'Won'} {pct(winRate)}</small>}
           </li>
         ))}
@@ -86,28 +90,61 @@ function Seating({ hero, fight }: { hero: Hero; fight: boolean }) {
   );
 }
 
-function Played({ hero }: { hero: Hero }) {
+function Played({ hero, level, mode, go, at }: { hero: Hero; level: Level | 'all'; mode: Mode; go: (change: Partial<View>) => void; at: (change: Partial<View>) => string }) {
   const zh = useZh();
   const most = useMost(26, 16, 12);
   const rows = HARD_FIRST.flatMap((key) => hero.difficultyStats?.filter((row) => row.key === key && row.picks > 0) ?? []);
-  if (rows.length < 2) return null;
+  if (!rows.length || mode === 'pvp' || mode === 'other') return null;
   const top = Math.max(...rows.map(({ picks }) => picks));
   const unit = unitOf(top, most);
+  const listed = rows.reduce((sum, row) => sum + row.picks, 0);
+  const unknown = hero.difficultyStats?.find((row) => row.key === 'unknown')?.picks ?? 0;
+  const nonCoop = level === 'all' && mode === 'all' ? Math.max(0, hero.picks - listed - unknown) : 0;
   return (
     <section className="xst-sec" style={{ '--of': Math.ceil(top / unit), '--name': zh ? undefined : '88px' } as CSSProperties}>
       <h2 className="xs-serif">{zh ? '各难度出场' : 'Picks by difficulty'}</h2>
-      <Key>{zh ? `一格是 ${say(unit)} 次出场` : `One square is ${counted(unit, 'pick')}`}</Key>
+      <Key>
+        {zh
+          ? `一格是 ${say(unit)} 次出场${level !== 'all' ? ` · 当前看${levelName(level, true)}，点击可切换或取消` : ' · 点击任意难度可筛选'}`
+          : `One square is ${counted(unit, 'pick')}${level !== 'all' ? ` · viewing ${levelName(level, false)}, click to switch` : ' · click any difficulty to filter'}`}
+      </Key>
       <ul>
-        {rows.map(({ key, picks, winRate }) => (
-          <li key={key} className="xst-row xst-lv" data-still="">
-            <LevelTile level={key} />
-            <strong>{levelName(key, zh)}</strong>
-            <Squares n={picks} unit={unit} />
-            <span className="xst-n">{zh ? `${say(picks)} 次` : say(picks)}</span>
-            <span className="xst-n xst-wide-only">{winRate !== null && (zh ? `胜率 ${pct(winRate)}` : `${pct(winRate)} won`)}</span>
-          </li>
-        ))}
+        {rows.map(({ key, picks, winRate }) => {
+          const active = key === level;
+          return (
+            <li key={key}>
+              <button
+                type="button"
+                className="xst-row xst-lv xst-lv--pick"
+                data-on={active || undefined}
+                aria-pressed={active}
+                onClick={() => go({ level: active ? 'all' : key })}
+              >
+                <LevelTile level={key} />
+                <strong>{levelName(key, zh)}</strong>
+                <Squares n={picks} unit={unit} />
+                <span className="xst-n">{zh ? `${say(picks)} 次` : say(picks)}</span>
+                <span className="xst-n xst-wide-only">{winRate !== null && (zh ? `胜率 ${pct(winRate)}` : `${pct(winRate)} won`)}</span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
+      {level === 'all' && (unknown > 0 || nonCoop > 0) && (
+        <p className="xst-none">
+          {zh ? '另有 ' : 'Also: '}
+          {unknown > 0 && <Link to={{ search: at({ mode: 'coop', level: 'unknown' }) }}>{zh ? `未记录难度的合作局 ${say(unknown)} 次` : `${counted(unknown, 'co-op pick')} without difficulty`}</Link>}
+          {unknown > 0 && nonCoop > 0 && (zh ? '、' : ', ')}
+          {nonCoop > 0 && (zh ? `非合作模式（玩家对战及其他）${say(nonCoop)} 次` : `${counted(nonCoop, 'non-co-op pick')} (PvP & other)`)}
+          {zh ? '未列在上方。' : ' not listed above.'}
+          {nonCoop > 0 && (
+            <>
+              {' '}
+              <Link to={{ search: at({ mode: 'coop', level: 'all' }) }}>{zh ? '只看合作局' : 'Co-op only'}</Link>
+            </>
+          )}
+        </p>
+      )}
     </section>
   );
 }
@@ -197,7 +234,7 @@ export function OneHero({ now }: { now: Now }) {
           <div className="xst-halves">
             <Compared hero={hero} heroes={heroes} floor={overview.recommendedMinMatches} />
             <div>
-              <Played hero={hero} />
+              <Played hero={hero} level={wire.difficulty} mode={wire.mode} go={go} at={at} />
               <Mates now={now} hero={hero} from={from} />
             </div>
           </div>

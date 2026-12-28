@@ -6,7 +6,7 @@ import { usePointed } from '../mods/Rows';
 import { Once } from '../Once';
 import { useZh } from '../shell';
 import type { Slot, View } from './address';
-import { bySeat, counted, isFight, notesOf, pct, rateWord, say, SEAT_LINES, seatName, seatSaid, seatsOf, seatsTitle, shade, shortName } from './facts';
+import { bySeat, counted, isFight, notesOf, pct, rateWord, say, SEAT_LINES, seatName, seatPercents, seatSaid, seatsOf, seatsTitle, shade, shortName } from './facts';
 import { Frame, type Now } from './Frame';
 import type { Hero } from './types';
 import { useWent } from './went';
@@ -16,6 +16,7 @@ const FOUR = ['0', '1', '2', '3'] as const;
 const Row = memo(function Row({ hero, seat, to }: { hero: Hero; seat: number; to: string }) {
   const zh = useZh();
   const seats = seatsOf(hero);
+  const percents = seatPercents(seats);
   const { picks, winRate } = seats[seat];
   return (
     <li>
@@ -24,12 +25,12 @@ const Row = memo(function Row({ hero, seat, to }: { hero: Hero; seat: number; to
         to={{ search: to }}
         data-id={hero.heroId}
         aria-label={zh
-          ? `${hero.name}，${seats.map(({ slot, share }) => `${slot + 1} 号位 ${Math.round(share)}%`).join('，')}，${seat + 1} 号位出场 ${say(picks)} 次`
-          : `${hero.name}, ${seats.map(({ slot, share }) => `seat ${slot + 1} ${Math.round(share)}%`).join(', ')}, ${counted(picks, 'pick')} in seat ${seat + 1}`}
+          ? `${hero.name}，${seats.map(({ slot }, i) => `${slot + 1} 号位 ${percents[i]}%`).join('，')}，${seat + 1} 号位出场 ${say(picks)} 次`
+          : `${hero.name}, ${seats.map(({ slot }, i) => `seat ${slot + 1} ${percents[i]}%`).join(', ')}, ${counted(picks, 'pick')} in seat ${seat + 1}`}
       >
         <HeroTile id={hero.heroId} name={hero.name} />
         <strong>{shortName(hero.name)}</strong>
-        {seats.map(({ slot, share }) => <span key={slot} className="xst-cell" data-heat={shade(share, SEAT_LINES)} data-mine={slot === seat || undefined}><b>{Math.round(share)}%</b></span>)}
+        {seats.map(({ slot, share }, i) => <span key={slot} className="xst-cell" data-heat={shade(share, SEAT_LINES)} data-mine={slot === seat || undefined}><b>{percents[i]}%</b></span>)}
         <span className="xst-n xst-wide-only">{say(picks)}</span>
         <span className="xst-n xst-wide-only">{winRate === null ? '—' : pct(winRate)}</span>
       </Link>

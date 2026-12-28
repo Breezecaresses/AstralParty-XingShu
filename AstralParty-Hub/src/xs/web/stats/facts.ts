@@ -99,23 +99,26 @@ export const valueOf = (hero: Hero, sort: Sort): number | null => (sort === 'car
 /** 数次数的几项，出场少就是少；其余是比例和平均数，样本太少的不能当真。 */
 export const isCount = (sort: Sort) => sort === 'picks' || sort === 'careerFights';
 
-/** 每一局都有的几项。 */
-const IN_ALL: ReadonlySet<Sort | Fact> = new Set<Sort | Fact>(['winRate', 'giveUpRate', 'avgGold']);
-/** 只在看到过的、正在进行的房间里才有的几项。其余的只在有完整回放的对局里算。 */
+/** 每一局都有的比例类指标（按总场次门槛判断是否稳定）。 */
+const IN_ALL: ReadonlySet<Sort | Fact> = new Set<Sort | Fact>(['winRate', 'giveUpRate']);
+/** 只在看到过的、正在进行的房间里才有的几项。其余平均数只在有完整回放或结算记录的对局里算。 */
 const IN_ROOMS: ReadonlySet<Sort | Fact> = new Set<Sort | Fact>(['avgAttack', 'avgDefense', 'avgMaxHp']);
-/** 回放和房间比对局少得多，不到这么多次的，平均数只能参考。 */
+/** 回放、房间与单局平均指标，不到这么多次的，平均数只能参考。 */
 export const FEW_SAMPLES = 30;
 
-/** 这个角色的这一项，样本是不是太少。每一局都有的看出场够不够 floor 次；旧接口没有给回放和房间里各有几次，也看出场。 */
+/** 这个角色的这一项，样本是不是太少。胜率/中途离开看出场够不够 floor 次；每局平均指标统一按 30 次门槛判断。 */
 function fewOf(hero: Hero, key: Sort | Fact, floor: number): boolean {
   if (key === 'picks' || key === 'careerFights') return false;
-  const seen = IN_ALL.has(key) ? undefined : IN_ROOMS.has(key) ? hero.liveSamples : hero.deepSamples;
+  if (IN_ALL.has(key)) return hero.picks < floor;
+  if (key === 'avgGold') return (hero.goldSamples ?? hero.picks) < FEW_SAMPLES;
+  const seen = IN_ROOMS.has(key) ? hero.liveSamples : hero.deepSamples;
   return seen === undefined ? hero.picks < floor : seen < FEW_SAMPLES;
 }
 
 /** 清单上的分界：下面这些为什么只能参考。 */
 export function cutSaid(sort: Sort, floor: number, zh: boolean): string {
   if (IN_ALL.has(sort)) return zh ? `出场不到 ${say(floor)} 次的，数字仅供参考` : `Fewer than ${say(floor)} picks: a rough guide only`;
+  if (sort === 'avgGold') return zh ? `有结算星币记录的出场不到 ${FEW_SAMPLES} 次的，数字仅供参考` : `Fewer than ${FEW_SAMPLES} picks with end-of-match coins: a rough guide only`;
   if (IN_ROOMS.has(sort)) return zh ? `在进行中的房间里见过不到 ${FEW_SAMPLES} 次的，数字仅供参考` : `Seen in play fewer than ${FEW_SAMPLES} times: a rough guide only`;
   return zh ? `有完整回放的出场不到 ${FEW_SAMPLES} 次的，数字仅供参考` : `Fewer than ${FEW_SAMPLES} picks with a full replay: a rough guide only`;
 }
@@ -124,7 +127,8 @@ export function cutSaid(sort: Sort, floor: number, zh: boolean): string {
 export function averageOf(overview: Overview, sort: Sort): number | null {
   if (sort === 'picks' || sort === 'careerFights') return null;
   if (sort === 'winRate') return overview.overallWinRate;
-  return sort === 'giveUpRate' ? overview.overallGiveUpRate : overview[sort];
+  if (sort === 'giveUpRate') return overview.overallGiveUpRate;
+  return overview[sort] ?? null;
 }
 
 export interface Placed {
@@ -229,8 +233,8 @@ export function placeOf(heroes: readonly Hero[], hero: Hero, key: Fact, floor: n
   return { place: fewOf(hero, key, floor) ? 0 : solid.filter((value) => value > mine).length + 1, all: solid };
 }
 
-/** 一个角色的页上，和其他角色比的十三项。 */
-export type Fact = 'avgDamage' | 'avgMaxHit' | 'avgKills' | 'avgTaken' | 'avgHealing' | 'avgDeaths' | 'avgTransfer' | 'avgGold' | 'avgMovement' | 'avgDiceSix' | 'avgAttack' | 'avgDefense' | 'avgMaxHp';
+/** 一个角色的页上，和其他角色比的十四项。 */
+export type Fact = 'avgDamage' | 'avgMaxHit' | 'avgKills' | 'avgTaken' | 'avgHealing' | 'avgDeaths' | 'avgTransfer' | 'avgGold' | 'avgMovement' | 'avgDiceSix' | 'avgTurns' | 'avgAttack' | 'avgDefense' | 'avgMaxHp';
 
 /* -- 每天 ------------------------------------------------------------------------- */
 
@@ -392,6 +396,13 @@ export function mapChoices(stats: Pick<Stats, 'maps' | 'mapDifficultyMatrix'>, l
 const seatOf = (hero: Hero, slot: number): Seat => hero.slotStats.find((seat) => seat.slot === slot) ?? { slot, picks: 0, winRate: null, share: 0 };
 export const seatsOf = (hero: Hero): Seat[] => [0, 1, 2, 3].map((slot) => seatOf(hero, slot));
 
+/** 四个号位的整数百分比：加起来恒为 100%，不会四舍五入出 101%。 */
+export const seatPercents = (seats: readonly Pick<Seat, 'picks' | 'share'>[]): number[] => {
+  const byPicks = seats.map(({ picks }) => picks);
+  if (byPicks.some((n) => n > 0)) return shares(byPicks, 100);
+  return shares(seats.map(({ share }) => share), 100);
+};
+
 /** 坐这个位子坐得最多的在前。没坐过的不列。 */
 export const bySeat = (heroes: readonly Hero[], slot: number) => heroes
   .filter((hero) => seatOf(hero, slot).picks > 0)
@@ -466,10 +477,19 @@ export const rateWord = (fight: boolean, zh: boolean) => (fight ? (zh ? '第一�
 const SORT_WORDS: Record<Exclude<Sort, 'picks'>, { zh: string; en: string; top: [string, string]; topEn: [string, string] }> = {
   winRate: { zh: '胜率', en: 'Win rate', top: ['胜率最高的是', '胜率最低的是'], topEn: ['Highest win rate:', 'Lowest win rate:'] },
   avgDamage: { zh: '平均伤害', en: 'Damage', top: ['平均伤害最高的是', '平均伤害最低的是'], topEn: ['Most damage:', 'Least damage:'] },
-  avgTransfer: { zh: '平均转账', en: 'Coins sent', top: ['转账最多的是', '转账最少的是'], topEn: ['Most coins sent:', 'Fewest coins sent:'] },
-  avgAttack: { zh: '平均攻击力', en: 'Attack', top: ['攻击力最高的是', '攻击力最低的是'], topEn: ['Highest attack:', 'Lowest attack:'] },
-  avgTurns: { zh: '平均轮数', en: 'Rounds', top: ['打得最久的是', '结束得最快的是'], topEn: ['Longest matches:', 'Quickest matches:'] },
+  avgMaxHit: { zh: '单次最高', en: 'Best hit', top: ['单次伤害最高的是', '单次伤害最低的是'], topEn: ['Biggest hit:', 'Smallest best hit:'] },
+  avgKills: { zh: '平均击倒', en: 'Knockouts', top: ['击倒最多的是', '击倒最少的是'], topEn: ['Most knockouts:', 'Fewest knockouts:'] },
+  avgTaken: { zh: '承受伤害', en: 'Damage taken', top: ['承受伤害最多的是', '承受伤害最少的是'], topEn: ['Most damage taken:', 'Least damage taken:'] },
+  avgHealing: { zh: '治疗评分', en: 'Healing', top: ['治疗评分最高的是', '治疗评分最低的是'], topEn: ['Most healing:', 'Least healing:'] },
   avgDeaths: { zh: '平均被击倒', en: 'Downed', top: ['被击倒最多的是', '被击倒最少的是'], topEn: ['Downed most:', 'Downed least:'] },
+  avgTransfer: { zh: '平均转账', en: 'Coins sent', top: ['转账最多的是', '转账最少的是'], topEn: ['Most coins sent:', 'Fewest coins sent:'] },
+  avgGold: { zh: '结算星币', en: 'Coins at end', top: ['结算星币最多的是', '结算星币最少的是'], topEn: ['Most coins at end:', 'Fewest coins at end:'] },
+  avgMovement: { zh: '移动步数', en: 'Steps', top: ['移动步数最多的是', '移动步数最少的是'], topEn: ['Most steps:', 'Fewest steps:'] },
+  avgDiceSix: { zh: '投出 6 点', en: 'Sixes', top: ['投出 6 点最多的是', '投出 6 点最少的是'], topEn: ['Most sixes:', 'Fewest sixes:'] },
+  avgTurns: { zh: '平均轮数', en: 'Rounds', top: ['打得最久的是', '结束得最快的是'], topEn: ['Longest matches:', 'Quickest matches:'] },
+  avgAttack: { zh: '平均攻击力', en: 'Attack', top: ['攻击力最高的是', '攻击力最低的是'], topEn: ['Highest attack:', 'Lowest attack:'] },
+  avgDefense: { zh: '平均防御力', en: 'Defense', top: ['防御力最高的是', '防御力最低的是'], topEn: ['Highest defense:', 'Lowest defense:'] },
+  avgMaxHp: { zh: '生命值上限', en: 'Max health', top: ['生命值上限最高的是', '生命值上限最低的是'], topEn: ['Highest max health:', 'Lowest max health:'] },
   giveUpRate: { zh: '中途离开', en: 'Left early', top: ['中途离开最多的是', '中途离开最少的是'], topEn: ['Left early most:', 'Left early least:'] },
   careerFights: { zh: '生涯局数', en: 'Career matches', top: ['玩家的生涯里，', '玩家的生涯里，'], topEn: ['In players’ careers,', 'In players’ careers,'] },
 };
@@ -478,10 +498,19 @@ export const sortName = (sort: Sort, fight: boolean, zh: boolean) => (sort === '
 const NOUNS: Record<Exclude<Sort, 'winRate'>, string> = {
   picks: 'picks',
   avgDamage: 'damage',
-  avgTransfer: 'coins sent',
-  avgAttack: 'attack',
-  avgTurns: 'rounds',
+  avgMaxHit: 'best hit',
+  avgKills: 'knockouts',
+  avgTaken: 'damage taken',
+  avgHealing: 'healing',
   avgDeaths: 'times downed',
+  avgTransfer: 'coins sent',
+  avgGold: 'coins at the end',
+  avgMovement: 'steps',
+  avgDiceSix: 'sixes rolled',
+  avgTurns: 'rounds',
+  avgAttack: 'attack',
+  avgDefense: 'defense',
+  avgMaxHp: 'max health',
   giveUpRate: 'leaving early',
   careerFights: 'career matches',
 };
@@ -495,10 +524,13 @@ export const told = (value: number, sort: Sort) => (sort === 'winRate' || sort =
 function withUnit(value: number, sort: Sort, zh: boolean): string {
   const n = told(value, sort);
   if (sort === 'avgTurns') return zh ? `平均 ${n} 轮` : `${n} rounds`;
-  if (sort === 'avgDeaths') return zh ? `每局 ${n} 次` : `${n} per match`;
-  if (sort === 'avgDamage') return zh ? `每局 ${n} 点` : `${n} per match`;
-  if (sort === 'avgTransfer') return zh ? `每局 ${n} 星币` : `${n} per match`;
-  if (sort === 'avgAttack') return zh ? `平均 ${n} 点` : `${n} on average`;
+  if (sort === 'avgDeaths' || sort === 'avgKills' || sort === 'avgDiceSix') return zh ? `每局 ${n} 次` : `${n} per match`;
+  if (sort === 'avgDamage' || sort === 'avgTaken') return zh ? `每局 ${n} 点` : `${n} per match`;
+  if (sort === 'avgMaxHit') return zh ? `平均 ${n} 点` : `${n} on average`;
+  if (sort === 'avgHealing') return zh ? `每局 ${n} 分` : `${n} per match`;
+  if (sort === 'avgTransfer' || sort === 'avgGold') return zh ? `每局 ${n} 星币` : `${n} per match`;
+  if (sort === 'avgMovement') return zh ? `每局 ${n} 步` : `${n} per match`;
+  if (sort === 'avgAttack' || sort === 'avgDefense' || sort === 'avgMaxHp') return zh ? `平均 ${n} 点` : `${n} on average`;
   return n;
 }
 
@@ -685,21 +717,26 @@ export function notesOf(tab: 'heroes' | 'hero' | 'overview' | 'maps' | 'slots' |
   const replays = zh ? `只在有完整回放的 ${say(deepSampleMatches)} 局里算` : `the ${matchesOf(deepSampleMatches)} with a full replay`;
   const rooms = zh ? `只在看到过的 ${say(liveRoomsCount)} 个正在进行的房间里算` : `${counted(liveRoomsCount, 'room')} seen while in play`;
   const notes = [zh ? `一共 ${say(uniqueMatches)} 局。同一局只算一次，不算电脑玩家。` : `${matchesOf(uniqueMatches)} in total. Each match counts once; bots do not count.`];
+  if ((tab === 'heroes' || tab === 'hero' || tab === 'slots' || tab === 'synergy') && wire.mode === 'all' && overview.modeBreakdown.coop > 0 && (overview.modeBreakdown.pvp > 0 || overview.modeBreakdown.other > 0)) {
+    notes.push(zh
+      ? '当前为全部模式，包含合作局、玩家对战和其他模式（各模式胜率口径不同）；查看纯合作胜率请切换到“合作局”。'
+      : 'All modes mixes co-op, player vs player, and other modes (which define winning differently). Switch to Co-op for pure co-op win rates.');
+  }
   if (wire.arenaId) notes.push(zh ? '选了地图时，没有记录地图的对局不算在内。' : 'With a map selected, matches with no map recorded are left out.');
   if (earliestMatchAt && latestMatchAt) {
     const [from, to] = [dateAt(earliestMatchAt), dateAt(latestMatchAt)].map((date) => longDate(date, zh));
     notes.push(zh ? `最早的一局是 ${from}，最近的一局是 ${to}。${wire.month ? '一个月从北京时间 1 日 0 点算到月底。' : ''}` : `The earliest is from ${from}, the latest from ${to}.${wire.month ? ' Months follow Beijing time.' : ''}`);
   }
   if (tab === 'heroes' || tab === 'hero') {
-    if (!deepSampleMatches) notes.push(zh ? '这些对局都没有完整的回放，所以没有伤害、轮数、转账和被击倒的数字。' : 'None of these matches has a full replay, so damage, rounds, coins sent and times downed are missing.');
-    else if (tab === 'heroes') notes.push(zh ? `伤害、轮数、转账和被击倒，${replays}。` : `Damage, rounds, coins sent and times downed come from ${replays}.`);
+    if (!deepSampleMatches) notes.push(zh ? '这些对局都没有完整的回放，所以没有伤害、轮数、转账、步数和被击倒等对局细节数字。' : 'None of these matches has a full replay, so damage, rounds, coins sent, steps and times downed are missing.');
+    else if (tab === 'heroes') notes.push(zh ? `伤害、单次最高、击倒、承伤、治疗、被击倒、转账、步数、投出 6 点和轮数，${replays}。` : `Damage, best hit, knockouts, damage taken, healing, times downed, coins sent, steps, sixes and rounds come from ${replays}.`);
     else {
       const n = hero?.deepSamples;
       notes.push(zh
         ? `除了结算时的星币、攻击力、防御力和生命值上限，上面的平均数${replays}${n === undefined ? '' : `，这个角色在里面出场 ${say(n)} 次`}。`
         : `Except for coins at the end, attack, defense and max health, the averages come from ${replays}${n === undefined ? '' : `, where this character was picked ${counted(n, 'time')}`}.`);
     }
-    if (liveRoomsCount && tab === 'heroes') notes.push(zh ? `攻击力${rooms}。` : `Attack comes from ${rooms}.`);
+    if (liveRoomsCount && tab === 'heroes') notes.push(zh ? `攻击力、防御力和生命值上限，${rooms}。` : `Attack, defense and max health come from ${rooms}.`);
     else if (liveRoomsCount) {
       const n = hero?.liveSamples;
       notes.push(zh
@@ -709,6 +746,8 @@ export function notesOf(tab: 'heroes' | 'hero' | 'overview' | 'maps' | 'slots' |
   }
   if (tab === 'heroes') {
     notes.push(zh ? `出场不到 ${floor} 次的角色，${rateWord(fight, true)}写成灰色，仅供参考。` : `${rateWord(fight, false)}s in gray come from fewer than ${floor} picks, so treat them as a rough guide.`);
+  }
+  if (tab === 'heroes' || tab === 'hero') {
     notes.push(zh ? '生涯局数是收录到的玩家生涯里的总数，不受上面的条件影响。' : 'Career matches are totals from players’ careers; the filters above do not change them.');
   }
   if (tab === 'overview' && levelRows(difficultySummary).length) {

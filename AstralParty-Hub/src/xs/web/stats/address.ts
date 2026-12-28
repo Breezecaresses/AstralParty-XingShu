@@ -10,13 +10,33 @@ export type Tab = (typeof TABS)[number];
 export const LEVELS = ['extreme', 'crazy', 'nightmare', 'hard', 'normal', 'unknown'] as const;
 export type Level = (typeof LEVELS)[number];
 
-export type Mode = 'all' | 'coop' | 'pvp';
+export type Mode = 'coop' | 'pvp' | 'other' | 'all';
+export const DEFAULT_MODE: Mode = 'coop';
 
 /** 0 是 1 号位。front 是 1、2 号位，back 是 3、4 号位。 */
 export const SLOTS = ['all', 'front', 'back', '0', '1', '2', '3'] as const;
 export type Slot = (typeof SLOTS)[number];
 
-export const SORTS = ['picks', 'winRate', 'avgDamage', 'avgTransfer', 'avgAttack', 'avgTurns', 'avgDeaths', 'giveUpRate', 'careerFights'] as const;
+export const SORTS = [
+  'picks',
+  'winRate',
+  'avgDamage',
+  'avgMaxHit',
+  'avgKills',
+  'avgTaken',
+  'avgHealing',
+  'avgDeaths',
+  'avgTransfer',
+  'avgGold',
+  'avgMovement',
+  'avgDiceSix',
+  'avgTurns',
+  'avgAttack',
+  'avgDefense',
+  'avgMaxHp',
+  'giveUpRate',
+  'careerFights',
+] as const;
 export type Sort = (typeof SORTS)[number];
 
 /** 越小越好的几项，头一次点从小到大排。 */
@@ -71,7 +91,14 @@ export function readView(params: Search, thisMonth: string = monthNow()): View {
   const word = (params.get('month') ?? '').trim().toLowerCase();
   const month = word === 'current' || word === 'this' ? thisMonth : /^\d{4}-(?:0[1-9]|1[0-2])$/u.test(word) ? word : '';
   const days = whole(params.get('days'));
-  const mode = oneOf<Mode>(['all', 'coop', 'pvp'], params.get('mode'), 'all');
+  const map = whole(params.get('map'));
+  const rawMode = params.get('mode');
+  // 只有合作局分难度：写了难度就是合作局；旧链接只带地图号不带模式时保留全部模式，其余默认看合作局。
+  const mode: Mode = level !== 'all'
+    ? 'coop'
+    : rawMode !== null
+      ? oneOf<Mode>(['coop', 'pvp', 'other', 'all'], rawMode, DEFAULT_MODE)
+      : map > 0 ? 'all' : DEFAULT_MODE;
   const maps = tab === 'maps';
   const sort = oneOf(SORTS, maps ? null : params.get('sort'), 'picks');
   const rank = oneOf(MAP_SORTS, maps ? params.get('sort') : null, 'picks');
@@ -79,10 +106,9 @@ export function readView(params: Search, thisMonth: string = monthNow()): View {
   return {
     tab,
     hero: tab === 'heroes' ? whole(params.get('hero')) : 0,
-    // 只有合作局分难度：两样都写着的，难度算数。
-    mode: level !== 'all' && mode === 'pvp' ? 'coop' : mode,
+    mode,
     level,
-    map: whole(params.get('map')),
+    map,
     month,
     days: !month && [7, 30, 90].includes(days) ? days : 0,
     slot: oneOf(SLOTS, params.get('slot'), 'all'),
@@ -101,17 +127,17 @@ export function filtersOf({ tab, hero }: Pick<View, 'tab' | 'hero'>): readonly F
   return ['mode', 'level', 'map', 'time'];
 }
 
-/** 这一格不放出来的条件，还原成“全部”。从一行、一格点进别处时用：看不见的条件跟着走，数字就和刚才点的对不上了。 */
-export function unseen(view: View): Partial<View> {
+/** 这一格不放出来的条件，还原成默认值。从一行、一格点进别处时用：看不见的条件跟着走，数字就和刚才点的对不上了。 */
+export function unseen(view: Pick<View, 'tab' | 'hero'>): Partial<View> {
   const use = filtersOf(view);
   const change: Partial<View> = {};
-  if (!use.includes('mode')) change.mode = 'all';
+  if (!use.includes('mode')) change.mode = DEFAULT_MODE;
   if (!use.includes('level')) change.level = 'all';
   if (!use.includes('map')) change.map = 0;
   return change;
 }
 
-const EVERY: View = { tab: 'heroes', hero: 0, mode: 'all', level: 'all', map: 0, month: '', days: 0, slot: 'all', sort: 'picks', rank: 'picks', up: false };
+const EVERY: View = { tab: 'heroes', hero: 0, mode: DEFAULT_MODE, level: 'all', map: 0, month: '', days: 0, slot: 'all', sort: 'picks', rank: 'picks', up: false };
 
 /**
  * 换一个条件、换一格以后的地址（问号后面那一段，开头带问号；什么都没有时是空的）。
@@ -121,17 +147,19 @@ export function toView(now: URLSearchParams, change: Partial<View>, thisMonth?: 
   const old = readView(now, thisMonth);
   const moved = change.tab !== undefined && change.tab !== old.tab;
   const next: View = { ...old, ...(moved && { hero: 0, slot: EVERY.slot, sort: EVERY.sort, rank: EVERY.rank, up: EVERY.up }), ...change };
-  // 选了难度就是看合作局；反过来，选了玩家对战就没有难度。
-  if (change.level !== undefined && next.level !== 'all' && next.mode === 'pvp') next.mode = 'coop';
-  else if (next.mode === 'pvp') next.level = 'all';
+  // 只有合作局分难度：选了难度就切回合作局；反过来，切到非合作局或全部模式时清掉难度。
+  if (change.level !== undefined && next.level !== 'all') next.mode = 'coop';
+  else if (change.mode !== undefined && next.mode !== 'coop') next.level = 'all';
+  else if (next.mode !== 'coop') next.level = 'all';
   if (change.month) next.days = 0;
   else if (change.days) next.month = '';
   if ((change.sort ?? change.rank) !== undefined && change.up === undefined) next.up = upOf(next);
   const params = new URLSearchParams(now);
   const put = (name: string, value: string | number, empty: string | number) => (value === empty ? params.delete(name) : params.set(name, String(value)));
+  const modeDefault: Mode = next.level === 'all' && next.map > 0 ? 'all' : DEFAULT_MODE;
   put('tab', next.tab, 'heroes');
   put('hero', next.tab === 'heroes' ? next.hero : 0, 0);
-  put('mode', next.mode, 'all');
+  put('mode', next.mode, modeDefault);
   put('difficulty', next.level, 'all');
   put('map', next.map, 0);
   put('month', next.month, '');
