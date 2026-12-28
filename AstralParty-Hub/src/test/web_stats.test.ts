@@ -8,7 +8,7 @@ import type { Day, GameMap, Hero, LevelRow, Pair } from '../xs/web/stats/types.t
 const NOW = '2026-12';
 const at = (search: string) => readView(new URLSearchParams(search), NOW);
 const go = (search: string, change: Parameters<typeof toView>[1]) => toView(new URLSearchParams(search), change, NOW);
-const plain = { tab: 'heroes', hero: 0, mode: 'all', level: 'all', map: 0, month: '', days: 0, slot: 'all', sort: 'picks', rank: 'picks', up: false };
+const plain = { tab: 'heroes', hero: 0, mode: 'coop', level: 'all', map: 0, month: '', days: 0, slot: 'all', sort: 'picks', rank: 'picks', up: false };
 
 /* -- 月份按北京时间分 -- */
 assert.equal(monthNow(new Date('2026-12-31T15:59:59Z')), '2026-12');
@@ -23,8 +23,11 @@ assert.equal(at('difficulty=5').level, 'all', '不认识的当全部');
 for (const slot of ['all', 'front', 'back', '0', '1', '2', '3']) assert.equal(at(`slot=${slot}`).slot, slot);
 assert.equal(at('slot=4').slot, 'all');
 assert.equal(at('mode=pvp').mode, 'pvp');
-assert.equal(at('mode=PVE').mode, 'all');
+assert.equal(at('mode=other').mode, 'other');
+assert.equal(at('mode=all').mode, 'all');
+assert.equal(at('mode=PVE').mode, 'coop');
 assert.equal(at('map=12').map, 12);
+assert.equal(at('map=12').mode, 'all', '旧链接只带地图号时保留全部模式，不误伤 PVP / 活动图');
 for (const map of ['-1', '1.5', 'x', '', '99999999999']) assert.equal(at(`map=${map}`).map, 0, map);
 
 /* 月份和天数 */
@@ -37,8 +40,10 @@ for (const days of ['14', '0', '-7', 'x']) assert.equal(at(`days=${days}`).days,
 assert.deepEqual([at('month=2026-10&days=7').month, at('month=2026-10&days=7').days], ['2026-10', 0], '写了月份就不看天数');
 assert.equal(at('month=2026-13&days=7').days, 7, '月份写错了，天数照样算');
 
-/* 旧页面不会纠正互相矛盾的两个条件 */
+/* 只有合作局分难度：两样都写着的，难度算数 */
 assert.deepEqual([at('mode=pvp&difficulty=hard').mode, at('mode=pvp&difficulty=hard').level], ['coop', 'hard'], '只有合作局分难度');
+assert.deepEqual([at('mode=all&difficulty=crazy').mode, at('mode=all&difficulty=crazy').level], ['coop', 'crazy'], '选了难度就自动切回合作局');
+assert.deepEqual([at('mode=other&difficulty=normal').mode, at('mode=other&difficulty=normal').level], ['coop', 'normal']);
 
 /* 排序是新加的 */
 assert.deepEqual([at('sort=winRate').sort, at('sort=winRate').up], ['winRate', false]);
@@ -54,16 +59,18 @@ assert.equal(go('tab=meta', {}), '?tab=maps', '旧叫法换成现在的');
 assert.equal(go('tab=maps&month=2026-10', { tab: 'heroes' }), '?month=2026-10', '换一格，时间留着');
 assert.equal(go('slot=front&sort=winRate&hero=129&difficulty=crazy', { tab: 'slots' }), '?difficulty=crazy&tab=slots', '号位、排序、哪个角色只在原来那一格有用');
 assert.equal(go('difficulty=crazy', { mode: 'pvp' }), '?mode=pvp', '玩家对战没有难度');
-assert.equal(go('mode=pvp', { level: 'hard' }), '?mode=coop&difficulty=hard', '选了难度就是看合作局');
-assert.equal(go('mode=coop', { level: 'hard' }), '?mode=coop&difficulty=hard');
+assert.equal(go('difficulty=crazy', { mode: 'other' }), '?mode=other', '其他模式没有难度');
+assert.equal(go('difficulty=crazy', { mode: 'all' }), '?mode=all', '切到全部模式时清掉难度');
+assert.equal(go('mode=pvp', { level: 'hard' }), '?difficulty=hard', '选了难度就是看合作局（合作局是默认模式，不用重复写）');
+assert.equal(go('mode=coop', { level: 'hard' }), '?difficulty=hard');
 assert.equal(go('days=7', { month: '2026-11' }), '?month=2026-11');
 assert.equal(go('month=2026-11', { days: 30 }), '?days=30');
 assert.equal(go('month=2026-11', { month: '', days: 0 }), '');
-assert.equal(go('month=current', { map: 3 }), '?month=2026-12&map=3', '“本月”写成是哪个月，过了月底链接还是同一份');
+assert.equal(go('month=current', { map: 3 }), '?month=2026-12&mode=coop&map=3', '“本月”写成是哪个月，过了月底链接还是同一份');
 assert.equal(go('', { sort: 'avgTurns' }), '?sort=avgTurns', '头一次点从小到大，不用写');
 assert.equal(go('sort=avgTurns', { up: false }), '?sort=avgTurns&asc=0');
 assert.equal(go('sort=avgTurns&asc=0', { sort: 'winRate' }), '?sort=winRate', '换了一项，方向重新来');
-assert.equal(go('sort=winRate&asc=1', { map: 3 }), '?sort=winRate&asc=1&map=3', '换别的条件，排法不变');
+assert.equal(go('sort=winRate&asc=1', { map: 3 }), '?sort=winRate&asc=1&mode=coop&map=3', '换别的条件，排法不变');
 assert.equal(go('from=qq&tab=slots', { tab: 'synergy' }), '?from=qq&tab=synergy', '不认识的参数留着');
 assert.equal(go('tab=maps', { tab: 'heroes', hero: 129 }), '?hero=129');
 assert.equal(go('hero=129&slot=front', { hero: 0 }), '?slot=front', '从一个角色退回来，原来的号位还在');
@@ -71,13 +78,18 @@ assert.equal(at('tab=maps&hero=307').hero, 0, '哪个角色只有角色那一格
 
 /* 从别的格点进来：那一格看不见的条件不跟着走，不然数字和刚才点的那一行对不上 */
 const into = (search: string, change: Parameters<typeof toView>[1]) => go(search, { ...unseen(at(search)), ...change });
-assert.equal(into('tab=maps&mode=pvp&month=2026-12', { tab: 'heroes', map: 82016 }), '?month=2026-12&map=82016', '地图那一格不看模式');
+assert.equal(into('tab=maps&mode=pvp&month=2026-12', { tab: 'heroes', map: 82016 }), '?mode=coop&month=2026-12&map=82016', '地图那一格不看模式');
 assert.equal(into('tab=maps&difficulty=hard&map=4', { tab: 'heroes', map: 82016, level: 'crazy' }), '?difficulty=crazy&map=82016');
 assert.equal(into('tab=overview&mode=pvp&map=4', { tab: 'heroes', level: 'normal' }), '?map=4&difficulty=normal', '难度那一格看得见地图，地图留着');
-assert.equal(into('tab=slots&mode=coop&difficulty=hard&map=4&days=7', { tab: 'heroes', hero: 129 }), '?mode=coop&difficulty=hard&map=4&days=7&hero=129', '号位那一格都看得见，都留着');
+assert.equal(into('tab=slots&mode=coop&difficulty=hard&map=4&days=7', { tab: 'heroes', hero: 129 }), '?difficulty=hard&map=4&days=7&hero=129', '号位那一格都看得见，都留着');
+/* 顶部导航换格：当前页与目标页看不见的条件都不残留，避免隐藏难度反复复活 */
+const navTo = (search: string, tab: Parameters<typeof toView>[1]['tab']) => go(search, { ...unseen(at(search)), ...unseen({ tab: tab!, hero: 0 }), tab, hero: 0 });
+assert.equal(navTo('difficulty=crazy&hero=115', 'overview'), '?tab=overview', '进难度页清掉隐藏的疯狂难度');
+assert.equal(navTo('difficulty=crazy&map=82016', 'maps'), '?tab=maps', '进地图页清掉隐藏的难度与地图');
+assert.equal(navTo('tab=overview&difficulty=crazy', 'heroes'), '', '从难度页回角色页不再偷偷复活疯狂难度');
 
 /* 写出来的再读一遍，还是同一个样子 */
-for (const search of ['', 'tab=overview&days=30', 'tab=synergy&mode=pvp', 'difficulty=nightmare&map=4&month=2025-01&slot=3&sort=avgDeaths&asc=0', 'hero=308&mode=coop']) {
+for (const search of ['', 'mode=all', 'mode=other', 'tab=overview&days=30', 'tab=synergy&mode=pvp', 'difficulty=nightmare&map=4&month=2025-01&slot=3&sort=avgDeaths&asc=0', 'hero=308&mode=coop', 'map=81004', 'sort=avgGold', 'sort=avgMaxHit']) {
   assert.deepEqual(readView(new URLSearchParams(go(search, {})), NOW), at(search), search);
   assert.equal(go(go(search, {}), {}), go(search, {}), search);
 }
@@ -85,8 +97,11 @@ for (const search of ['', 'tab=overview&days=30', 'tab=synergy&mode=pvp', 'diffi
 /* -- 问服务器要哪一份 -- */
 const wire = (search: string) => wireOf(at(search));
 const whole = { slot: 'all', mode: 'all', difficulty: 'all', days: 0, arenaId: 0, month: '' };
-for (const tab of ['heroes', 'overview', 'maps', 'slots', 'synergy']) assert.deepEqual(wire(`tab=${tab}`), whole, `${tab}：五格平常共用一份`);
-assert.deepEqual(wire('slot=front&difficulty=crazy&map=4&days=7'), { slot: 'front', mode: 'all', difficulty: 'crazy', days: 7, arenaId: 4, month: '' });
+const coopWhole = { ...whole, mode: 'coop' };
+for (const tab of ['heroes', 'slots', 'synergy']) assert.deepEqual(wire(`tab=${tab}`), coopWhole, `${tab}：默认看合作局`);
+for (const tab of ['overview', 'maps']) assert.deepEqual(wire(`tab=${tab}`), whole, `${tab}：难度与地图格看全模式`);
+assert.deepEqual(wire('slot=front&difficulty=crazy&map=4&days=7'), { slot: 'front', mode: 'coop', difficulty: 'crazy', days: 7, arenaId: 4, month: '' });
+assert.deepEqual(wire('mode=other&days=7'), { slot: 'all', mode: 'other', difficulty: 'all', days: 7, arenaId: 0, month: '' });
 assert.deepEqual(wire('tab=overview&slot=front&difficulty=crazy&map=4&days=7'), { ...whole, days: 7, arenaId: 4 }, '难度这一格要看全部难度');
 assert.deepEqual(wire('tab=maps&difficulty=crazy&map=4&mode=pvp&month=2026-10'), { ...whole, month: '2026-10' }, '地图这一格要看全部地图');
 assert.equal(wire('hero=129&slot=front').slot, 'all', '一个角色的那一页要看四个号位');
@@ -177,8 +192,12 @@ assert.deepEqual(sorted('avgDamage'), ['丙', '乙', '甲少', '丁少'], '出�
 assert.deepEqual(sorted('avgAttack'), ['丙', '甲', '乙少', '丁少'], '正好 30 次的算够');
 assert.deepEqual(sorted('winRate'), ['甲', '丙', '丁', '乙少'], '胜率看出场');
 assert.equal(f.cutSaid('avgTurns', 767, true), '有完整回放的出场不到 30 次的，数字仅供参考');
+assert.equal(f.cutSaid('avgGold', 767, true), '有结算星币记录的出场不到 30 次的，数字仅供参考');
 assert.equal(f.cutSaid('avgAttack', 767, true), '在进行中的房间里见过不到 30 次的，数字仅供参考');
 assert.equal(f.cutSaid('giveUpRate', 767, true), '出场不到 767 次的，数字仅供参考');
+/* 结算星币按 30 次门槛（与其他 13 项每局平均一致），不再出现 1,090 场被踢出变成 /37 而回放 272 场仍在 /38 的割裂 */
+const goldCrowd = [hero(1, '美咲', 16130, { avgGold: 26.1, goldSamples: 16130 }), hero(2, '吉尔', 1090, { avgGold: 16.8, goldSamples: 1090 }), hero(3, '新角色', 15, { avgGold: 99, goldSamples: 15 })];
+assert.deepEqual(f.placeOf(goldCrowd, goldCrowd[0], 'avgGold', 1176), { place: 1, all: [26.1, 16.8] });
 
 const named = f.ranked([hero(1, '樱羽艾玛', 900, { slang: '艾玛', aliases: ['樱羽艾玛', '樱羽', '艾玛'] }), hero(2, '帕露南', 800, { slang: '老板娘', aliases: ['帕露南', '商业之主', '老板娘'] }), hero(3, 'Z3000', 700, { slang: '垃圾桶', aliases: ['Z3000', '高达'] })], 'picks', false, 1);
 assert.deepEqual(f.findHeroes(named, ' 艾玛 ').map(({ hero: { name }, called }) => [name, called]), [['樱羽艾玛', undefined]], '名字里就有，不用再说叫法');
@@ -300,7 +319,7 @@ assert.equal(f.hardestMap(f.splitMaps(maps).coop)?.level, 'crazy', '比打得最
   assert.equal(toView(from, { rank: 'crazy' }, NOW), '?tab=maps&sort=crazy');
   assert.equal(toView(new URLSearchParams('tab=maps&sort=crazy'), { up: false }, NOW), '?tab=maps&sort=crazy&asc=0');
   assert.equal(toView(new URLSearchParams('tab=maps&sort=crazy&asc=0'), { rank: 'picks' }, NOW), '?tab=maps');
-  assert.equal(toView(new URLSearchParams('tab=maps&sort=crazy'), { tab: 'heroes', map: 82016 }, NOW), '?map=82016', '点进角色以后，地图的排法不跟过去');
+  assert.equal(toView(new URLSearchParams('tab=maps&sort=crazy'), { tab: 'heroes', map: 82016 }, NOW), '?mode=coop&map=82016', '点进角色以后，地图的排法不跟过去');
 }
 assert.equal(f.hardestMap([map(5, '甲', 900, { crazy: [900, 95] }), map(6, '乙', 100, { crazy: [100, 90] })])?.map.name, '乙', '正好 100 局的也比');
 assert.equal(f.hardestMap([maps[1]]), null, '只有一张，没有最难');
@@ -312,6 +331,10 @@ const seated = [hero(1, '甲', 100, { slotStats: [{ slot: 0, picks: 90, winRate:
 assert.deepEqual(f.bySeat(seated, 0).map(({ name }) => name), ['甲']);
 assert.deepEqual(f.bySeat(seated, 1).map(({ name }) => name), ['乙', '甲']);
 assert.deepEqual(f.seatsOf(seated[1]).map(({ picks }) => picks), [0, 200, 0, 0], '四个位子总是齐的');
+/* 美咲实测四号位（612/824/6375/8319）旧版 Math.round 会加出 101%，seatPercents 必须恒为 100% */
+assert.equal(f.seatPercents([
+  { picks: 612, share: 3.8 }, { picks: 824, share: 5.1 }, { picks: 6375, share: 39.5 }, { picks: 8319, share: 51.6 },
+]).reduce((a, b) => a + b), 100);
 
 /* -- 组合和筹码 -- */
 const pair = (heroA: number, nameA: string, heroB: number, nameB: string, matches: number, winRate: number): Pair => ({ heroA, nameA, heroB, nameB, matches, winRate, pickRate: 1 });
@@ -437,10 +460,12 @@ assert.ok(!told('maps', { sum: { uniqueMatches: 50 } }).some((note) => note.incl
 assert.ok(!told('heroes').join('').includes('北京时间'), '没有选月份，不用说一个月怎么算');
 assert.ok(told('heroes', { wire: { arenaId: 4 } }).includes('选了地图时，没有记录地图的对局不算在内。'));
 assert.ok(!told('heroes').join('').includes('选了地图'));
-assert.ok(told('heroes').includes('伤害、轮数、转账和被击倒，只在有完整回放的 28 局里算。'));
-assert.ok(told('heroes', { sum: { deepSampleMatches: 0 } }).includes('这些对局都没有完整的回放，所以没有伤害、轮数、转账和被击倒的数字。'));
+assert.ok(told('heroes').includes('伤害、单次最高、击倒、承伤、治疗、被击倒、转账、步数、投出 6 点和轮数，只在有完整回放的 28 局里算。'));
+assert.ok(told('heroes', { sum: { deepSampleMatches: 0 } }).includes('这些对局都没有完整的回放，所以没有伤害、轮数、转账、步数和被击倒等对局细节数字。'));
 assert.ok(told('hero', { hero: hero(1, '甲', 50, { deepSamples: 12, liveSamples: 3 }) }).includes('除了结算时的星币、攻击力、防御力和生命值上限，上面的平均数只在有完整回放的 28 局里算，这个角色在里面出场 12 次。'));
 assert.ok(told('hero', { hero: hero(1, '甲', 50, { deepSamples: 12, liveSamples: 3 }) }).includes('攻击力、防御力和生命值上限，只在看到过的 5 个正在进行的房间里算，见过这个角色 3 次。'));
+assert.ok(told('hero', { hero: hero(1, '甲', 50, { deepSamples: 12, liveSamples: 3 }) }).includes('生涯局数是收录到的玩家生涯里的总数，不受上面的条件影响。'));
+assert.ok(told('hero', { sum: { modeBreakdown: { coop: 100, pvp: 5, other: 0 } }, wire: { mode: 'all' }, hero: hero(1, '甲', 50) }).some((note) => note.includes('全部模式')));
 assert.ok(told('synergy').includes('按局数排时，列出一起打得最多的 16 对；按胜率排时，列出胜率最高的 16 对，局数太少的不算。'));
 assert.ok(told('synergy', { wire: { mode: 'pvp' } }).includes('只列出一起打得最多的 16 对。'), '玩家对战里不按胜率排');
 assert.ok(told('synergy', { pairs: pairs }).includes('一起打得太少的组合没有列出来。'));

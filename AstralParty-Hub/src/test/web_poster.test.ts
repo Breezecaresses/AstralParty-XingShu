@@ -28,11 +28,11 @@ const poster = (search = '', zh = true) => {
   return posterOf({ stats: base, wire: wireOf({ sort, up, ...view }), sort, up, rows: ranked(base.heroes, sort, up, base.overview.recommendedMinMatches), zh });
 };
 
-/* -- 平常的样子 -- */
+/* -- 平常的样子（默认看合作局） -- */
 {
   const { lines, where, columns, rows, average, cut, absent, counts, key, scale, file, notes, made } = poster();
   assert.deepEqual(lines, ['113,555 局里，', '多萝西出场最多。']);
-  assert.equal(where, '全部对局，数到 2026 年 12 月 25 日。按出场从多到少排。');
+  assert.equal(where, '合作局，数到 2026 年 12 月 25 日。按出场从多到少排。');
   assert.deepEqual(columns.map(({ name }) => name), ['出场', '出场率', '胜率', '平均伤害', '平均转账', '平均攻击力', '平均轮数', '平均被击倒', '中途离开', '生涯局数']);
   assert.deepEqual(columns.filter(({ on }) => on).map(({ name }) => name), ['出场']);
   assert.deepEqual(columns.filter(({ rough }) => rough).map(({ name }) => name), ['胜率'], '出场太少的，只有胜率写成灰色，和页面上的清单一样');
@@ -43,10 +43,21 @@ const poster = (search = '', zh = true) => {
   assert.deepEqual([cut, counts, key], [-1, true, '一格是 2,000 次出场'], '数次数的不用把出场少的分开，本来就在最后');
   assert.deepEqual([scale.unit, scale.of], [2000, 23]);
   assert.equal(absent, '这些条件下没有出场：墨影。');
-  assert.equal(file, '星枢角色排行_出场_20261225.png');
+  assert.equal(file, '星枢角色排行_合作局_出场_20261225.png');
   assert.equal(notes[0], '一共 113,555 局。同一局只算一次，不算电脑玩家。');
   assert.equal(notes[1], '出场率是 100 局里有几局见得到这个角色。');
   assert.match(made, / 的数据$/u);
+}
+
+/* -- 全部模式与其他模式 + 按新增扩展指标排序时自动带上该列 -- */
+{
+  const { where, file } = poster('mode=all');
+  assert.equal(where, '全部对局，数到 2026 年 12 月 25 日。按出场从多到少排。');
+  assert.equal(file, '星枢角色排行_出场_20261225.png');
+  assert.match(poster('mode=other').where, /^其他模式，数到/u);
+  const goldPoster = poster('sort=avgGold');
+  assert.equal(goldPoster.columns[3].name, '结算星币');
+  assert.equal(goldPoster.columns[3].on, true);
 }
 
 /* -- 收窄了的条件都写在标题下面，也写进文件名 -- */
@@ -78,8 +89,8 @@ const poster = (search = '', zh = true) => {
 /* -- 文件名里的日子照北京时间 -- */
 {
   const named = (generatedAt: string) => posterOf({ stats: { ...base, generatedAt }, wire: wireOf(readView(new URLSearchParams(''), '2026-12')), sort: 'picks', up: false, rows: ranked(base.heroes, 'picks', false, 901), zh: true });
-  assert.equal(named('2026-12-25T17:00:00Z').file, '星枢角色排行_出场_20261226.png');
-  assert.deepEqual([named('').file, named('').made], ['星枢角色排行_出场.png', ''], '不知道是哪天的，不写');
+  assert.equal(named('2026-12-25T17:00:00Z').file, '星枢角色排行_合作局_出场_20261226.png');
+  assert.deepEqual([named('').file, named('').made], ['星枢角色排行_合作局_出场.png', ''], '不知道是哪天的，不写');
 }
 
 assert.match(poster('days=7&difficulty=unknown').where, /^没有记录难度，近 7 天，数到/u, '不写成“没有记录难度难度”');
@@ -103,8 +114,8 @@ assert.ok(poster('month=2026-12').notes.some((note) => note.includes('一个月�
 /* -- 英文 -- */
 {
   const { where, file, absent, average, columns, ends } = poster('sort=winRate', false);
-  assert.equal(where, 'All matches, up to Dec 25, 2026. Sorted by win rate, highest first.');
-  assert.deepEqual([file, absent, average.name], ['XingShu-characters_win-rate_20261225.png', 'Not picked: 墨影.', 'All characters']);
+  assert.equal(where, 'Co-op, up to Dec 25, 2026. Sorted by win rate, highest first.');
+  assert.deepEqual([file, absent, average.name], ['XingShu-characters_Co-op_win-rate_20261225.png', 'Not picked: 墨影.', 'All characters']);
   assert.deepEqual(columns.map(({ name }) => name).slice(0, 3), ['Picks', 'Seen in', 'Win rate']);
   assert.ok(ends.every((words) => words.endsWith('%')));
 }
