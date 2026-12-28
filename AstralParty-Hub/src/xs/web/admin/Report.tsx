@@ -4,6 +4,7 @@ import { matchReplayPath } from '../../../pages/player/replay/replayLink';
 import { reviewAdminCreditReport, revokeAdminCreditAdjustment, type AdminCreditPlayerDetail, type AdminCreditReportItem } from '../../../shared/platformAccountClient';
 import { plainRichGameName } from '../../../shared/richGameName';
 import { Field } from '../form/parts';
+import { Shape, SHAPES } from '../shapes';
 import { useZh } from '../shell';
 import { TwoStep } from '../TwoStep';
 import { useOnce } from '../useOnce';
@@ -60,8 +61,19 @@ export function Report({ report, revoked, settledAt, onDone, onUndone, onLost, o
             </p>
           </div>
           <div className="xsg-look">
+            {replay && (
+              <Link
+                className="xs-btn xs-btn--outline xsg-replay-btn"
+                to={replay}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={zh ? `快捷打开对局回放 ${report.replayId}，在新标签页打开` : `Open replay ${report.replayId} in a new tab`}
+              >
+                <Shape paths={SHAPES.play} />
+                {zh ? '打开回放' : 'Open replay'}
+              </Link>
+            )}
             <button type="button" className="xs-btn xs-btn--outline" aria-describedby={id} onClick={onLook}>{zh ? '查这名玩家' : 'Look up player'}</button>
-            {replay && <Link className="xs-btn xs-btn--outline" to={replay} target="_blank" aria-label={zh ? `核验录像 ${report.replayId}，在新标签页打开` : `Check replay ${report.replayId} in a new tab`}>{zh ? '核验录像' : 'Check replay'}</Link>}
           </div>
         </header>
         <p className="xsg-prose">{report.detail || (zh ? '没有填写文字描述。' : 'No description was given.')}</p>
@@ -73,8 +85,12 @@ export function Report({ report, revoked, settledAt, onDone, onUndone, onLost, o
         <p className="xsg-facts">
           <span>{zh ? '反馈人 ' : 'From '}{plainRichGameName(report.reporterNick, report.reporterUid)}{zh ? `（UID ${report.reporterUid}）` : ` (UID ${report.reporterUid})`}</span>
           {report.created > 0 && <span>{zh ? '提交于 ' : 'Sent '}<Stamp at={report.created} /></span>}
-          {report.roomId && <span>{zh ? '房间号 ' : 'Room '}{report.roomId}</span>}
-          {report.replayId && <span>{zh ? '录像 ' : 'Replay '}<code>{report.replayId}</code></span>}
+          <span>
+            {zh ? '对局回放ID ' : 'Replay ID '}
+            {replay
+              ? <Link className="xsg-link xsg-replay-id" to={replay} target="_blank" rel="noopener noreferrer" title={zh ? '在新标签页打开该局回放' : 'Open this replay in a new tab'}><code>{report.replayId}</code></Link>
+              : (zh ? '暂未生成' : 'Pending')}
+          </span>
           <span>{zh ? '工单号 ' : 'Report '}<code>{report.id}</code></span>
         </p>
 

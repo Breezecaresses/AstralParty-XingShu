@@ -96,7 +96,7 @@ export function Credit({ round, overview }: { round: number; overview: Reading<A
         <h2 className="xs-serif">{zh ? '玩家提交的反馈' : 'Reports from players'}</h2>
         <div className="xsl-bar xsg-bar">
           <Filter label={zh ? '按处理情况看' : 'Show by status'} value={status} onChange={setStatus} steps={[...SHOWN.map((id) => ({ id, label: reportState(id, zh) })), { id: 'all', label: zh ? '全部' : 'All' }]} />
-          <Search value={q} label={zh ? '搜索反馈' : 'Search reports'} placeholder={zh ? 'UID、昵称、录像或描述' : 'UID, name, replay or text'} onSearch={setQ} />
+          <Search value={q} label={zh ? '搜索反馈' : 'Search reports'} placeholder={zh ? 'UID、昵称、对局回放ID或描述' : 'UID, name, replay ID or text'} onSearch={setQ} />
         </div>
         <Told read={reports} said={said} next={list} />
         {!(reports.old && reports.trouble) && (

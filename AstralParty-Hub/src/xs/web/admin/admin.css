@@ -509,6 +509,20 @@
   max-width: 100%;
 }
 
+.xsg-replay-btn {
+  gap: 6px;
+}
+
+.xsg-replay-btn > .xs-glyph {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+.xsg-replay-id > code {
+  font-variant-numeric: tabular-nums;
+}
+
 .xsg-facts {
   display: flex;
   flex-wrap: wrap;
