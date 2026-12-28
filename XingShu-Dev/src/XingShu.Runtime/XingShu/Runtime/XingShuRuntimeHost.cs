@@ -25,9 +25,9 @@ namespace XingShu.Runtime
         public const string LogFileName = "xingshu_runtime_lifecycle.log";
         public const string LegacyLogFileName = "xingshu_runtime_lifecycle.log";
 #if XINGSHU_ANDROID_PREVIEW
-        public const string RuntimeVersion = "1.0.0-android-preview9.02";
+        public const string RuntimeVersion = "1.0.0-android-preview9.03";
 #elif XINGSHU_MODULAR_LAUNCHER
-        public const string RuntimeVersion = "1.0.0-game-ui-r8.98";
+        public const string RuntimeVersion = "1.0.0-game-ui-r8.99";
 #else
         public const string RuntimeVersion = "1.0.0-game-ui-r8.62";
 #endif
@@ -117,6 +117,7 @@ namespace XingShu.Runtime
 #if XINGSHU_ANDROID_PREVIEW
             AndroidCloudHands.Reset();
 #endif
+            MatchReplayReporter.Reset();
             NativeRoomAutoEnter.Reset();
             NativeRoomController.Reset();
 
@@ -313,6 +314,7 @@ namespace XingShu.Runtime
             // 1. 场景切换即时感知与事件驱动
             CheckSceneTransition();
             GameLibraryExporter.Tick();
+            MatchReplayReporter.Tick();
 
             // Retry at a bounded rate even when the desktop bridge is unavailable.
             if (Time.unscaledTime - _lastIdentityCheckTime >= 1.0f)

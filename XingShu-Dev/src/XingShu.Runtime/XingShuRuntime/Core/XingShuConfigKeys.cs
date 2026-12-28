@@ -1045,4 +1045,8 @@ internal static class XingShuConfigKeys
 	internal const bool PopupSkipCollabPopupsDefault = true;
 	internal const string PopupSkipPromoAndGift = "XINGSHU_POPUP_SKIP_PROMO_GIFT";
 	internal const bool PopupSkipPromoAndGiftDefault = false;
+
+	// 社区对局统计贡献（局末仅匿名上报官方回放编号，云端独立拉取回放头尾验真入库，零隐私/零令牌）
+	internal const string TelemetryReplayUploadEnabled = "XINGSHU_TELEMETRY_REPLAY_UPLOAD_V1";
+	internal const bool TelemetryReplayUploadEnabledDefault = true;
 }

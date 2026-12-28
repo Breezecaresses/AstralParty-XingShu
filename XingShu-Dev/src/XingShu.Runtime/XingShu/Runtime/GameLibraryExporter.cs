@@ -261,6 +261,7 @@ namespace XingShu.Runtime
                 XingShuRuntimeHost.LogLifecycle("[GameLibrary] Settlement skipped: own participant, finish time or replay identity missing");
                 return;
             }
+            MatchReplayReporter.ObserveSettlement(finish);
             Request(2f);
             var participants = new List<Dictionary<string, object>>();
             foreach (var p in room.Players)

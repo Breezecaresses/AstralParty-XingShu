@@ -36,6 +36,10 @@ namespace XingShuRuntime.UI
         private Text _mobilePanelScaleValueText;
         private ScrollRect _scrollRect;
 
+        // Card T: 社区对局统计贡献（局末匿名回放编号上报）
+        private Toggle _telemetryReplayToggle;
+        private bool? _lastObservedTelemetryReplay = null;
+
         // Card D: 恢复默认操作 (Track D)
         private Button _resetDefaultsBtn;
         private Text _resetDefaultsBtnText;
@@ -108,6 +112,9 @@ namespace XingShuRuntime.UI
 
                 // 2. 卡片 C: 全局显示适配
                 BuildDisplayScaleCard(contentArea);
+
+                // 2B. 社区对局统计贡献（局末匿名回放编号上报）
+                BuildCommunityTelemetryCard(contentArea);
 
                 // 3. 卡片 D: 恢复默认操作 (Card D: 76px)
                 BuildResetDefaultsCard(contentArea);
@@ -678,6 +685,60 @@ namespace XingShuRuntime.UI
             }
         }
 
+        private void BuildCommunityTelemetryCard(GameObject parent)
+        {
+            GameObject cardGo = CreateCardContainer(parent, "Card_CommunityTelemetry", 136f);
+
+            Text cardTitle = XingShuUIFactory.CreateText(cardGo, "CardTitle", "社区对局统计贡献", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            RectTransform ctRt = cardTitle.rectTransform;
+            ctRt.anchorMin = new Vector2(0f, 1f);
+            ctRt.anchorMax = new Vector2(0f, 1f);
+            ctRt.pivot = new Vector2(0f, 1f);
+            ctRt.anchoredPosition = new Vector2(24f, -14f);
+            ctRt.sizeDelta = new Vector2(260f, 22f);
+
+            Text subtitle = XingShuUIFactory.CreateText(cardGo, "Subtitle", "局末仅匿名上报官方回放编号，云端自动拉取官方回放核验入库，不上传任何账号凭证", 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
+            RectTransform stRt = subtitle.rectTransform;
+            stRt.anchorMin = new Vector2(0f, 1f);
+            stRt.anchorMax = new Vector2(1f, 1f);
+            stRt.pivot = new Vector2(0f, 1f);
+            stRt.anchoredPosition = new Vector2(24f, -38f);
+            stRt.sizeDelta = new Vector2(-48f, 18f);
+
+            bool initTelemetry = XingShuConfigService.GetBool(
+                XingShuConfigKeys.TelemetryReplayUploadEnabled,
+                XingShuConfigKeys.TelemetryReplayUploadEnabledDefault);
+            _telemetryReplayToggle = XingShuUIFactory.CreateToggleRow(
+                cardGo,
+                "TelemetryReplayToggle",
+                "局末匿名上报官方回放编号（支持全难度排行与大盘统计）",
+                initTelemetry,
+                OnTelemetryReplayToggleChanged);
+            RectTransform trRt = _telemetryReplayToggle.GetComponent<RectTransform>();
+            trRt.anchoredPosition = new Vector2(0f, -64f);
+            trRt.sizeDelta = new Vector2(0f, 32f);
+
+            Text noteText = XingShuUIFactory.CreateText(cardGo, "Note", "完全自愿、随时可关；单局只要有 1 名玩家开启即可为同局 4 人补齐精准难度场次", 11, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
+            RectTransform ntRt = noteText.rectTransform;
+            ntRt.anchorMin = new Vector2(0f, 0f);
+            ntRt.anchorMax = new Vector2(1f, 0f);
+            ntRt.pivot = new Vector2(0f, 0f);
+            ntRt.anchoredPosition = new Vector2(24f, 8f);
+            ntRt.sizeDelta = new Vector2(-48f, 18f);
+        }
+
+        private void OnTelemetryReplayToggleChanged(bool val)
+        {
+            if (_suppressCallbacks) return;
+            XingShuConfigService.SetBool(XingShuConfigKeys.TelemetryReplayUploadEnabled, val);
+            XingShuConfigService.Save();
+            _lastObservedTelemetryReplay = val;
+            if (!val)
+            {
+                XingShu.Runtime.MatchReplayReporter.ClearPending();
+            }
+        }
+
         private void BuildResetDefaultsCard(GameObject parent)
         {
             GameObject cardGo = CreateCardContainer(parent, "Card_ResetDefaults", 76f);
@@ -775,6 +836,16 @@ namespace XingShuRuntime.UI
                 {
                     _lastObservedAutoHide = autoHide;
                     if (_autoHideToggle != null) XingShuUIFactory.SetToggleRowStateWithoutNotify(_autoHideToggle, autoHide);
+                }
+
+                // Card T: 社区对局统计贡献
+                bool telemetryEnabled = XingShuConfigService.GetBool(
+                    XingShuConfigKeys.TelemetryReplayUploadEnabled,
+                    XingShuConfigKeys.TelemetryReplayUploadEnabledDefault);
+                if (!_lastObservedTelemetryReplay.HasValue || _lastObservedTelemetryReplay.Value != telemetryEnabled)
+                {
+                    _lastObservedTelemetryReplay = telemetryEnabled;
+                    if (_telemetryReplayToggle != null) XingShuUIFactory.SetToggleRowStateWithoutNotify(_telemetryReplayToggle, telemetryEnabled);
                 }
 
                 string hotkey = XingShuHotkeys.Display(XingShuShortcut.AssistVisibility);
@@ -958,6 +1029,9 @@ namespace XingShuRuntime.UI
         {
             // G. Assist AutoHide
             XingShuConfigService.SetBool(XingShuConfigKeys.AssistAutoHide, XingShuConfigKeys.AssistAutoHideDefault);
+
+            // Community replayId telemetry default
+            XingShuConfigService.SetBool(XingShuConfigKeys.TelemetryReplayUploadEnabled, XingShuConfigKeys.TelemetryReplayUploadEnabledDefault);
 
             // H. Assist Size
             float defSize = XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.AssistSizeMobileDefault : XingShuConfigKeys.AssistSizeDesktopDefault;
