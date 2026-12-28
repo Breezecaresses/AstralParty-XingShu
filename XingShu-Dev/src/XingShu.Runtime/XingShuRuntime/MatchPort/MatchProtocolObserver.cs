@@ -822,6 +822,7 @@ namespace XingShuRuntime.MatchPort
                                     targetName = !string.IsNullOrEmpty(tPlayer) ? tPlayer : tHero;
                                 }
                                 Showcase.RecordSkillCardOffer(round, action.PlayerId, pName, hName, seat, sel.TargetPlayerId, targetName, sel.SkillId, sel.CardIds, now);
+                                BattleStatsOverlay.ObserveSelectCardOffer(action.PlayerId, sel.TargetPlayerId, sel.SkillId);
                             }
                             break;
                         }

@@ -487,6 +487,7 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         try
         {
             PlayerCombatStatusHud.ObserveUse(model);
+            BattleStatsOverlay.ObserveCardOrSkillUse(model);
             if (model != null && model.UseSkill)
             {
                 XingShuPluginEngine.Events.RaiseSkillUsed(model.PlayerId, model.SkillId);
@@ -516,6 +517,7 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
             PlayerCombatStatusHud.ObserveRound(model);
             if (model != null)
             {
+                BattleStatsOverlay.ObserveRoundStart(model.Round);
                 XingShuPluginEngine.Events.RaiseRoundStarted(model.Round);
             }
             var self = _instance;

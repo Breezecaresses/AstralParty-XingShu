@@ -20,7 +20,7 @@ internal sealed class LastSettlementCache
         _owner = owner;
         _key = key;
         _frame = frame;
-        _frame.Status = "上一局结算 · 星枢评分 v2";
+        _frame.Status = "上一局结算 · 星枢评分 v3";
         _frame.Footer = "本次运行内保留 · 人机局不加入官方战绩";
     }
 

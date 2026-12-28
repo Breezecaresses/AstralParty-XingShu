@@ -24,6 +24,8 @@ internal sealed class StatsWidgetFrame
 		internal long Id;
 		internal bool Mvp, Estimated;
 		internal double? Rating;
+		internal double OffenseScore, SupportScore, BalancedScore, SupportPoints, SupportEquivAtk;
+		internal string TrackLabel = "", SupportSummary = "";
 		internal readonly string[] Metrics = new string[10];
 		// The same as numbers. Nothing for what nobody knows, and at least that much where Least says so.
 		internal readonly long?[] Values = new long?[10];

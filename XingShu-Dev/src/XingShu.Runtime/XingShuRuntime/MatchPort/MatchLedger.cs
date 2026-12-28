@@ -47,6 +47,12 @@ internal sealed class MatchLedger
 		internal bool MovementKnown = true;
 
 		internal bool TransferKnown = true;
+
+		internal double SupportPoints;
+
+		internal double SupportEquivAtk;
+
+		internal string SupportSummary;
 	}
 
 	private sealed class Identity : IEqualityComparer<object>

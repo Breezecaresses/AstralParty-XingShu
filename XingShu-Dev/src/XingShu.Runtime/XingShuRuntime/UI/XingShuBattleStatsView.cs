@@ -179,9 +179,9 @@ namespace XingShuRuntime.UI
         private static void BuildSource(GameObject content)
         {
             GameObject card = AddCard(content, "RatingSourceCard", "数据说明", 44f + 4f * NoteHeight + 12f);
-            AddNote(card, "RatingNote", "评分：取综合、输出、辅助三项中的最高分，再按死亡次数扣分，满分 10 分。", Edge, 44f, NoteHeight);
-            AddNote(card, "DamageNote", "输出包含溢出的伤害；实际伤害按目标真实减少的生命累计。", Edge, 44f + NoteHeight, NoteHeight);
-            AddNote(card, "SettledNote", "收到服务器结算后，除实际伤害外均以结算数据为准。", Edge, 44f + 2f * NoteHeight, NoteHeight);
+            AddNote(card, "RatingNote", "星枢评分 v3：取输出、辅助（含队友增益：徽章×美工刀/A药喂牌/鼓舞护盾/标记等）、综合三项最高分，再按死亡扣分，满分 10。", Edge, 44f, NoteHeight);
+            AddNote(card, "DamageNote", "输出包含溢出的伤害；实际伤害按目标真实减少的生命累计并参与评分。", Edge, 44f + NoteHeight, NoteHeight);
+            AddNote(card, "SettledNote", "收到服务器结算后，除实际伤害与局内队友增益外均以结算数据为准。", Edge, 44f + 2f * NoteHeight, NoteHeight);
             AddNote(card, "UnknownNote", "没有来源的数据显示为“—”，不会记作 0。", Edge, 44f + 3f * NoteHeight, NoteHeight);
         }
 

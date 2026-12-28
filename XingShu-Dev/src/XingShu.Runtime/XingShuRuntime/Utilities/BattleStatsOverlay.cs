@@ -21,6 +21,8 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 	private readonly MatchLedger _ledger = new MatchLedger();
 	private readonly LastSettlementCache _lastSettlement = new LastSettlementCache();
 	private readonly HealingSourceMap _healingSources = new HealingSourceMap();
+	private readonly SupportSynergyLedger _synergy = new SupportSynergyLedger();
+	private readonly Queue<object> _synergyAttrSeen = new Queue<object>();
 
 	internal readonly HashSet<long> _live = new HashSet<long>();
 
@@ -389,6 +391,8 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 				_ledger.Clear(key);
 				_ledger.Late = num || room.Round > 1;
 				_healingSources.Clear(key);
+				_synergy.Clear(key, BattleConfig.IsPVE(room.MapType));
+				_synergyAttrSeen.Clear();
 				_observedSince = DateTime.Now;
 				_nextBind = 0f;
 				if (num)
@@ -571,14 +575,202 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		catch (Exception ex) { Debug.LogWarning("[XingShu Stats] Hero-info observation: " + ex.GetType().Name); }
 	}
 
+	public static void ObserveCardOrSkillUse(UseEffectCardS2C model)
+	{
+		try
+		{
+			var instance = Instance;
+			if (instance == null || model == null || instance._settled || !instance._enabled ||
+				!Context(out var room, out var battle, out var key) || instance._battle != battle || instance._ledger.Key != key) return;
+			if (!BattleConfig.IsPVE(room.MapType)) return;
+			long[] targets = null;
+			if (model.TargetIds != null && model.TargetIds.Count > 0)
+			{
+				targets = new long[model.TargetIds.Count];
+				for (int i = 0; i < targets.Length; i++) targets[i] = model.TargetIds[i];
+			}
+			instance._synergy.RecordCardOrSkillCast(model.PlayerId, model.UseSkill ? 0 : model.CardId, model.UseSkill ? model.SkillId : 0, targets);
+		}
+		catch (Exception) { }
+	}
+
+	public static void ObserveSelectCardOffer(long actor, long targetPid, int skillId)
+	{
+		try
+		{
+			var instance = Instance;
+			if (instance == null || instance._settled || !instance._enabled ||
+				!Context(out var room, out var battle, out var key) || instance._battle != battle || instance._ledger.Key != key) return;
+			if (!BattleConfig.IsPVE(room.MapType)) return;
+			instance._synergy.RecordSelectCardOffer(actor, targetPid, skillId);
+		}
+		catch (Exception) { }
+	}
+
+	public static void ObserveRoundStart(int round)
+	{
+		try
+		{
+			var instance = Instance;
+			if (instance == null || round <= 1 || instance._settled || !instance._enabled ||
+				!Context(out var room, out var battle, out var key) || instance._battle != battle || instance._ledger.Key != key) return;
+			if (!BattleConfig.IsPVE(room.MapType)) return;
+			instance._synergy.RecordRoundBankAura(round, instance._live, pid => CountRelic(battle, pid, SupportSynergyLedger.ChipBankUnlimited));
+			instance.SyncSynergyToLedger();
+		}
+		catch (Exception) { }
+	}
+
+	private static BattlePlayerData FindPlayerData(BattleLogic battle, long pid)
+	{
+		var list = battle?.PlayerDatas;
+		if (list == null) return null;
+		for (int i = 0; i < list.Count; i++)
+		{
+			var bpd = list[i];
+			if (bpd != null && bpd.player != null && bpd.player.Id == pid) return bpd;
+		}
+		return null;
+	}
+
+	private static int CountRelic(BattleLogic battle, long pid, int relicId)
+	{
+		var bpd = FindPlayerData(battle, pid);
+		if (bpd == null) return 0;
+		var relics = bpd.GetRelicIds();
+		if (relics == null) return 0;
+		int count = 0;
+		for (int i = 0; i < relics.Count; i++) if (relics[i] == relicId) count++;
+		return count;
+	}
+
+	private static int KnifeCount(BattleLogic battle, long pid)
+		=> CountRelic(battle, pid, SupportSynergyLedger.ChipKnifeBasic) + CountRelic(battle, pid, SupportSynergyLedger.ChipKnifeSharp);
+
+	private static int KnifeFlatAtk(BattleLogic battle, long pid)
+	{
+		int flat = 0;
+		if (CountRelic(battle, pid, SupportSynergyLedger.ChipKnifeBasic) > 0) flat += 2;
+		if (CountRelic(battle, pid, SupportSynergyLedger.ChipKnifeSharp) > 0) flat += 4;
+		return flat;
+	}
+
+	private void SyncSynergyToLedger()
+	{
+		foreach (var kv in _ledger.Rows)
+		{
+			var sum = _synergy.GetSummary(kv.Key);
+			if (sum != null && sum.Points > 0)
+			{
+				kv.Value.SupportPoints = sum.Points;
+				kv.Value.SupportEquivAtk = sum.EquivAtk;
+				kv.Value.SupportSummary = sum.CompactText();
+			}
+		}
+	}
+
+	private void ObserveSynergyUpdate(RoomInfo room, BattleLogic battle, string key, UpdateHeroAttrS2C message)
+	{
+		if (room == null || battle == null || message == null || message.EffectDatas == null || !BattleConfig.IsPVE(room.MapType)) return;
+		if (_synergy.Key != key) _synergy.Clear(key, true);
+		foreach (var seen in _synergyAttrSeen) if (ReferenceEquals(seen, message)) return;
+		_synergyAttrSeen.Enqueue(message);
+		if (_synergyAttrSeen.Count > 128) _synergyAttrSeen.Dequeue();
+
+		if (battle.PlayerDatas != null)
+		{
+			for (int i = 0; i < battle.PlayerDatas.Count; i++)
+			{
+				var bpd = battle.PlayerDatas[i];
+				if (bpd == null || bpd.player == null || !_live.Contains(bpd.player.Id)) continue;
+				int hc = bpd.cardContainer != null ? bpd.cardContainer.CardCount : 0;
+				int atk = bpd.Property != null ? bpd.Property.ATK.Value : 0;
+				int def = bpd.Property != null ? bpd.Property.DEF.Value : 0;
+				_synergy.SyncPlayerBaseline(bpd.player.Id, hc, atk, def);
+			}
+		}
+
+		_synergy.NextSeq();
+		long actor = message.PlayerId;
+		int causeS = message.Cause != null ? (int)message.Cause.S : 0;
+		long causeId = message.Cause != null ? message.Cause.Id : 0;
+		Func<long, bool> isLive = _live.Contains;
+
+		foreach (var effect in message.EffectDatas)
+		{
+			if (effect == null) continue;
+			long tgt = effect.PlayerId != 0 ? effect.PlayerId : actor;
+
+			if (effect.Buff != null && effect.Buff.Buff != null && effect.Buff.Buff.BuffId > 0)
+			{
+				var b = effect.Buff.Buff;
+				int bsS = b.Source != null ? (int)b.Source.S : 0;
+				int bsId = b.Source != null ? b.Source.Id : 0;
+				_synergy.RecordBuffChange(actor, tgt, (int)effect.Buff.Op, b.UniqueId, b.BuffId, causeS, causeId, bsS, bsId, isLive);
+			}
+			if (effect.Atk != null && _live.Contains(tgt))
+			{
+				_synergy.RecordAtkDefDelta(actor, tgt, causeS, causeId, true, effect.Atk.CurrAtk, isLive);
+			}
+			if (effect.Def != null && _live.Contains(tgt))
+			{
+				_synergy.RecordAtkDefDelta(actor, tgt, causeS, causeId, false, effect.Def.CurrDef, isLive);
+			}
+			if (effect.Card != null && effect.Card.Cards != null && _live.Contains(tgt))
+			{
+				int tgtHero = _ledger.Rows.TryGetValue(tgt, out var tr) ? tr.HeroId : 0;
+				_synergy.RecordCardHandSize(actor, tgt, effect.Card.Cards.Count, causeS, causeId, tgtHero, isLive);
+			}
+			if (effect.CureNum != null && effect.CureNum.ChangeNum > 0 && _live.Contains(tgt))
+			{
+				_synergy.RecordCureChange(actor, tgt, effect.CureNum.ChangeNum, causeS, causeId, KnifeCount(battle, tgt), isLive);
+			}
+			if (effect.SalaryNum != null && effect.SalaryNum.ChangeNum > 0 && _live.Contains(tgt))
+			{
+				_synergy.RecordStarlight(actor, tgt, effect.SalaryNum.ChangeNum, causeS, causeId, isLive);
+			}
+			if (effect.CounterNum != null && effect.CounterNum.ChangeNum > 0 && _live.Contains(tgt))
+			{
+				_synergy.RecordCounterGiven(actor, tgt, effect.CounterNum.ChangeNum, causeS, causeId, isLive);
+			}
+			if (effect.ModifyNum != null && effect.ModifyNum.ChangeNum < 0 && _live.Contains(tgt))
+			{
+				_synergy.RecordModifyCleanse(actor, tgt, effect.ModifyNum.ChangeNum, causeS, causeId, isLive);
+			}
+			if (effect.UniqueNum != null && effect.UniqueNum.ChangeNum > 0 && _live.Contains(tgt))
+			{
+				_synergy.RecordMindGiven(actor, tgt, effect.UniqueNum.ChangeNum, causeS, causeId, isLive);
+			}
+			if (effect.MarkNum != null && effect.MarkNum.ChangeNum != 0 && !_live.Contains(tgt))
+			{
+				_synergy.RecordMonsterMark(actor, tgt, effect.MarkNum.ChangeNum, causeS, causeId, isLive);
+			}
+			if (effect.Gold != null && effect.Gold.ChangeGold > 0 && _live.Contains(tgt))
+			{
+				_synergy.RecordExtraEcoGold(actor, tgt, effect.Gold.ChangeGold, causeS, causeId, isLive);
+			}
+			if (effect.Hp != null)
+			{
+				var hp = effect.Hp;
+				long attacker = hp.Killer != 0 ? hp.Killer : actor;
+				bool hasEagle = _live.Contains(attacker) && CountRelic(battle, attacker, SupportSynergyLedger.ChipEagleScope) > 0;
+				int flatKnife = _live.Contains(tgt) ? KnifeFlatAtk(battle, tgt) : 0;
+				_synergy.RecordHpEvent(actor, tgt, hp.OriHp, hp.CurrHp, hp.MaxHp, hp.ChangeHp, (int)hp.DamageType, hp.Killer, causeS, causeId, flatKnife, hasEagle, isLive);
+			}
+		}
+		SyncSynergyToLedger();
+	}
+
 	public static void ObserveHealingSources(UpdateHeroAttrS2C message)
 	{
 		try
 		{
 			var instance = Instance;
-			if (instance == null || message == null || message.Cause == null || instance._settled ||
+			if (instance == null || message == null || instance._settled ||
 				!Context(out var room, out var battle, out var key) || instance._battle != battle || instance._ledger.Key != key ||
-				!instance._enabled || !instance._live.Contains(message.PlayerId)) return;
+				!instance._enabled) return;
+			instance.ObserveSynergyUpdate(room, battle, key, message);
+			if (message.Cause == null || !instance._live.Contains(message.PlayerId)) return;
 			// Card/skill show actions identify PlayerId as the user. Buff, terrain
 			// and relic notifications do not establish a healing source.
 			if (message.Cause.S != CauseOrigin.Types.source.Card && message.Cause.S != CauseOrigin.Types.source.Skill) return;
@@ -800,6 +992,8 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		_goldSeen.Clear();
 		_skillTransferSeen.Clear();
 		_skillTransferSeq = 0;
+		_synergy.Clear(null, false);
+		_synergyAttrSeen.Clear();
 		_generation++;
 		DetachHp();
 		MovementBridge.Reset();
@@ -859,7 +1053,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 			}
 			instance._settled = true;
 			instance._finished = message.FinishTime;
-			instance._state = "服务器结算 · 星枢评分 v2";
+			instance._state = "服务器结算 · 星枢评分 v3";
 			instance.DetachHealing();
 			// A replay is not the last match somebody has played.
 			if (!IsReplay) instance._lastSettlement.Capture(CurrentAccountId(), key,

@@ -94,7 +94,20 @@ internal static class StatsWidgetPresenter
 				}
 				statsWidgetFrame.Players[i] = player;
 				if (row.MetricsReady && row.KillsKnown && row.DamageKnown && row.TransferKnown && (row.HealingKnown || !row.Settled))
-					ratingInputs[i] = new MatchRating.Input { Kills = row.Kills, Deaths = row.Deaths, Damage = row.Damage, Healing = row.Healing, Coins = row.Coins, Transfer = row.Transferred };
+					ratingInputs[i] = new MatchRating.Input
+					{
+						Kills = row.Kills,
+						Deaths = row.Deaths,
+						Damage = row.Damage,
+						RealDamage = (row.ActualDamageReady && row.ActualDamageKnown && !ledger.Late) ? (double?)row.ActualDamage : null,
+						Healing = row.Healing,
+						Coins = row.Coins,
+						Transfer = row.Transferred,
+						BuffPoints = row.SupportPoints > 0 ? (double?)row.SupportPoints : 0d,
+					};
+				player.SupportPoints = row.SupportPoints;
+				player.SupportEquivAtk = row.SupportEquivAtk;
+				player.SupportSummary = row.SupportSummary ?? "";
 			}
 			for (int j = 1; j < 5; j++)
 			{
@@ -122,21 +135,26 @@ internal static class StatsWidgetPresenter
 		for (int i = 0; i < 4; i++) if (statsWidgetFrame.Players[i] != null && (ratingInputs[i] != null || !settled)) seats.Add(i);
 		var rated = new MatchRating.Input[seats.Count];
 		for (int i = 0; i < rated.Length; i++) rated[i] = ratingInputs[seats[i]];
-		var compared = MatchRating.Rate(rated);
-		var scores = new double?[4];
-		for (int i = 0; i < compared.Length; i++) scores[seats[i]] = compared[i];
+		var compared = MatchRating.RateDetailed(rated);
+		var detailsBySeat = new MatchRating.Detail[4];
+		for (int i = 0; i < compared.Length; i++) detailsBySeat[seats[i]] = compared[i];
 		bool late = ledger.Late && !settled, estimated = estimatedHealing || late;
 		double best = 0;
-		foreach (var score in scores) if (score.HasValue) best = Math.Max(best, score.Value);
-		for (int i = 0; i < scores.Length; i++) if (statsWidgetFrame.Players[i] != null && scores[i].HasValue)
+		foreach (var d in detailsBySeat) if (d != null) best = Math.Max(best, d.Score);
+		for (int i = 0; i < detailsBySeat.Length; i++) if (statsWidgetFrame.Players[i] != null && detailsBySeat[i] != null)
 		{
-			statsWidgetFrame.Players[i].Score = (estimated ? "≈" : "") + scores[i].Value.ToString("0.00", CultureInfo.InvariantCulture);
-			statsWidgetFrame.Players[i].Rating = scores[i].Value;
+			var d = detailsBySeat[i];
+			statsWidgetFrame.Players[i].Score = (estimated ? "≈" : "") + d.Score.ToString("0.00", CultureInfo.InvariantCulture);
+			statsWidgetFrame.Players[i].Rating = d.Score;
+			statsWidgetFrame.Players[i].OffenseScore = d.Offense;
+			statsWidgetFrame.Players[i].SupportScore = d.Support;
+			statsWidgetFrame.Players[i].BalancedScore = d.Balanced;
+			statsWidgetFrame.Players[i].TrackLabel = d.TrackLabel ?? "";
 			statsWidgetFrame.Players[i].Estimated = estimated;
-			statsWidgetFrame.Players[i].Mvp = !estimated && best > 0 && scores[i].Value == best;
+			statsWidgetFrame.Players[i].Mvp = !estimated && best > 0 && d.Score == best;
 		}
 		statsWidgetFrame.Settled = settled;
-		statsWidgetFrame.Status = !enabled ? "已关闭" : ledger.Key == null ? "等待对局" : settled ? "服务器结算 · 星枢评分 v2" : "实时参考 · 星枢评分 v2";
+		statsWidgetFrame.Status = !enabled ? "已关闭" : ledger.Key == null ? "等待对局" : settled ? "服务器结算 · 星枢评分 v3" : "实时参考 · 星枢评分 v3";
 		statsWidgetFrame.Footer = !enabled ? "采集已关闭 · 设置中可重新开启" : ledger.Key == null ? "等待有效对局 · 缺失项显示 —" : settled ? "已按服务器结算校准" : since.ToString("HH:mm") + " 起 · 局内观察累计，结算后校准";
 		if (estimatedHealing)
 		{

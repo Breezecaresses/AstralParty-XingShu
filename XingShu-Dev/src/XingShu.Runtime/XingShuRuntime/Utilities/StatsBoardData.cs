@@ -31,6 +31,8 @@ internal sealed class StatsPlayer
     internal readonly long?[] Values = new long?[StatsBoardData.Count];
     internal readonly bool[] Least = new bool[StatsBoardData.Count];
     internal double? Score;
+    internal double OffenseScore, SupportScore, BalancedScore, SupportPoints, SupportEquivAtk;
+    internal string TrackLabel = "", SupportSummary = "";
     internal bool Estimated, Mvp;
 }
 

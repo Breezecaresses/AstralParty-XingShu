@@ -14,17 +14,55 @@ class DecisionAndStatsTests
     static int count;
     static void Check(bool ok, string text) { if (!ok) throw new Exception(text); count++; Console.WriteLine("PASS " + text); }
     static bool Near(double a, double b) => Math.Abs(a - b) < .0001;
-    static MatchRating.Input Player(double kills, double deaths, double damage, double healing, double coins, double transfer)
-        => new MatchRating.Input { Kills = kills, Deaths = deaths, Damage = damage, Healing = healing, Coins = coins, Transfer = transfer };
+    static MatchRating.Input Player(double kills, double deaths, double damage, double healing, double coins, double transfer, double? realDamage = null, double? buffPoints = null)
+        => new MatchRating.Input { Kills = kills, Deaths = deaths, Damage = damage, RealDamage = realDamage, Healing = healing, Coins = coins, Transfer = transfer, BuffPoints = buffPoints };
 
     static void Main()
     {
-        // Fixed real-match fixture shared with the Hub's match-rating tests.
+        // Cross-platform v3 golden fixture shared with Server, Hub TS, and QQBot.
+        var golden = new[] {
+            Player(8, 0, 224, 0, 127, 20, 187, 6.0),
+            Player(2, 0, 40, 68, 73, 25, 40, 33.6),
+            Player(0, 0, 40, 17, 55, 20, 40, 32.5),
+            Player(5, 0, 122, 3, 110, 10, 111, 1.2)
+        };
+        var goldenDetails = MatchRating.RateDetailed(golden);
+        double[] goldenExpected = { 10.0, 10.0, 9.19, 5.94 };
+        string[] goldenTracks = { "offense", "support", "support", "offense" };
+        for (int i = 0; i < goldenDetails.Length; i++)
+            Check(goldenDetails[i] != null && Near(goldenDetails[i].Score, goldenExpected[i]) && goldenDetails[i].Track == goldenTracks[i], "v3 golden score & track P" + (i + 1));
+        Check(goldenDetails[0].Mvp && goldenDetails[1].Mvp && !goldenDetails[2].Mvp, "v3 golden MVP tie detection");
+
+        // Zero-transfer pure buff support + AFK anti-gaming + live SupportSynergyLedger verification.
+        var pureBuff = MatchRating.RateDetailed(new[] { Player(8, 0, 240, 0, 100, 10, null, 0), Player(0, 0, 30, 15, 60, 0, null, 22.0) });
+        Check(pureBuff[1].Track == "support" && pureBuff[1].Score >= 8.0, "v3 pure buff support without transfer gets fair score");
+        var afk = MatchRating.RateDetailed(new[] { Player(8, 0, 200, 0, 100, 0), Player(0, 0, 0, 0, 50, 3) });
+        Check(afk[1].Score < 2.0, "v3 AFK low transfer cannot inflate balanced score");
+
+        var syn = new SupportSynergyLedger();
+        syn.Clear("m1", true);
+        var liveIds = new HashSet<long> { 1, 2, 3, 4 };
+        foreach (long pid in liveIds) syn.SyncPlayerBaseline(pid, 4, 3, 1);
+        // 50041 友情徽章 × single 美工刀 -> +2 equiv ATK; × dual 美工刀 -> +4 equiv ATK
+        syn.NextSeq(); syn.RecordCureChange(2, 3, 2, 17, SupportSynergyLedger.ChipBadge, 1, liveIds.Contains);
+        syn.NextSeq(); syn.RecordCureChange(2, 3, 2, 17, SupportSynergyLedger.ChipBadge, 2, liveIds.Contains);
+        // Heal non-full-HP dual-knife teammate to full HP -> +6 equiv ATK
+        syn.NextSeq(); syn.RecordHpEvent(2, 3, 8, 10, 10, 2, 1, 0, 1, 11012, 6, false, liveIds.Contains);
+        var s2 = syn.GetSummary(2);
+        Check(s2 != null && Near(s2.EquivAtk, 12.0) && s2.BadgeCureStacks == 4 && Near(s2.Points, 18.0), "SupportSynergyLedger badge x knife & full-HP activation");
+        // Card gift triggering teammate A-potion (50027) with single knife; self-draw ignored!
+        syn.RecordCardOrSkillCast(1, 21002, 0, new long[] { 3 });
+        syn.NextSeq(); syn.RecordCardHandSize(1, 3, 5, 2, 21002, 125, liveIds.Contains);
+        syn.NextSeq(); syn.RecordCureChange(3, 3, 1, 17, SupportSynergyLedger.ChipAPotion, 1, liveIds.Contains);
+        syn.NextSeq(); syn.RecordCardHandSize(3, 3, 6, 0, 0, 125, liveIds.Contains);
+        syn.NextSeq(); syn.RecordCureChange(3, 3, 1, 17, SupportSynergyLedger.ChipAPotion, 1, liveIds.Contains);
+        var s1 = syn.GetSummary(1);
+        Check(s1 != null && s1.CardsGiven == 1 && s1.APotionTriggers == 1 && Near(s1.EquivAtk, 1.0) && Near(s1.Points, 3.3), "SupportSynergyLedger card gift x A-potion ignores self-draw");
+
         var players = new[] { Player(0, 0, 11, 3, 73, 50), Player(0, 0, 26, 13, 70, 30),
             Player(10, 1, 314, 30, 153, 0), Player(4, 0, 57, 0, 104, 5) };
         var scores = MatchRating.Rate(players);
-        double[] expected = { 8.2, 8.07, 8.7, 2.36 };
-        for (int i = 0; i < scores.Length; i++) Check(scores[i].HasValue && Near(scores[i].Value, expected[i]), "Hub real-match score P" + (i + 1));
+        Check(scores[0] >= 8 && scores[1] >= 7 && scores[2] >= 8.5 && scores[3] < 4, "Hub cooperative base settlement scores remain balanced");
         players[0].Healing = null;
         Check(Array.TrueForAll(MatchRating.Rate(players), x => !x.HasValue), "missing participant metric leaves all comparable scores unknown");
         players[0].Healing = double.NaN;

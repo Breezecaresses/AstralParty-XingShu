@@ -200,19 +200,21 @@ namespace XingShuRuntime.UI
         {
             metricMask = StatsWidgetMetricCatalog.NormalizeMask(metricMask);
             if (metricMask != _metricMask) ApplyMetricLayout(metricMask);
+            string trackSuffix = player != null && !string.IsNullOrEmpty(player.TrackLabel) ? " · " + player.TrackLabel : "";
+            string synSuffix = player != null && !string.IsNullOrEmpty(player.SupportSummary) ? " · " + player.SupportSummary : "";
             if (_compact)
             {
                 _name.text = player == null ? "P" + (slot + 1) + " 等待中" : "P" + (slot + 1) + " " + StatsWidgetPresenter.Name(player.Name);
-                _character.text = player?.Character ?? "未入局";
+                _character.text = player == null ? "未入局" : (player.Character ?? "") + synSuffix;
                 _score.text = player?.Score ?? "—";
-                _state.text = player == null ? "—" : (player.Mvp ? "MVP · " : "") + player.State;
+                _state.text = player == null ? "—" : (player.Mvp ? "MVP · " : "") + player.State + trackSuffix;
             }
             else
             {
                 _name.text = player == null ? "P" + (slot + 1) + " · 等待玩家" : "P" + (slot + 1) + "  " + player.Name;
-                _character.text = player?.Character ?? "进入对局后显示";
+                _character.text = player == null ? "进入对局后显示" : (player.Character ?? "") + synSuffix;
                 _score.text = player?.Score ?? "—";
-                _state.text = player == null ? "星枢评分 / 10" : (player.Mvp ? "MVP · " : "") + player.State;
+                _state.text = player == null ? "星枢评分 v3 / 10" : (player.Mvp ? "MVP · " : "") + player.State + trackSuffix;
             }
             for (int i = 0; i < StatsWidgetMetricCatalog.Count; i++)
             {

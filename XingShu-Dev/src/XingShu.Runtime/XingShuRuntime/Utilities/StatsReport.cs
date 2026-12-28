@@ -43,7 +43,7 @@ internal sealed class StatsReport : StatsBoardLook
             if (data.Players[seat] != null) Player(seat, titles[seat], Left + Side + Column * seat);
 
         StatsPart foot = Part();
-        Word(foot, "评分满分 10：输出、辅助、综合三项取最高，再按死亡次数扣分", 0f, Top + 661f, 17f, PanelInk.Soft, false, Width - 80f, StatsAlign.Middle);
+        Word(foot, "星枢评分 v3（满分 10）：输出、辅助（含队友增益：徽章×美工刀/喂牌A药等）、综合取最高，再按死亡扣分", 0f, Top + 661f, 16f, PanelInk.Soft, false, Width - 80f, StatsAlign.Middle);
         float x = Left + Width - 638f, y = Top + High + Under;
         Button(foot, StatsHit.Save, x, y, Scene.Keep ?? "保存图片", true);
         Button(foot, StatsHit.Numbers, x + 156f, y, Scene.Figures ? "本局称号" : "全部数字", false);
@@ -110,12 +110,23 @@ internal sealed class StatsReport : StatsBoardLook
             string what = StatsBoardData.Name(title.Metric), much = Scene.Data.Show(title.Metric, seat);
             float one = Measure(what, false, 22f), room = box.W - 34f - 48f - one, two = Math.Min(room, NumberWidth(much, 36f));
             float from = middle - (34f + 7f + one + 7f + two) * .5f;
-            card.Icon(IconOf(title.Metric), from, bottom + 44f, 34f);
-            Word(card, what, from + 41f, bottom + 61f, 22f, PanelInk.Text);
-            Number(card, much, from + 48f + one, bottom + 61f, 36f, PanelInk.Text, room, align: StatsAlign.Left);
-            Word(card, "占全场 " + (int)Math.Round(title.Share * 100f) + "%", middle, bottom + 98f, 17f, PanelInk.Soft, false, 0f, StatsAlign.Middle);
+            card.Icon(IconOf(title.Metric), from, bottom + 42f, 34f);
+            Word(card, what, from + 41f, bottom + 59f, 22f, PanelInk.Text);
+            Number(card, much, from + 48f + one, bottom + 59f, 36f, PanelInk.Text, room, align: StatsAlign.Left);
+            string subLine = !string.IsNullOrEmpty(player.SupportSummary)
+                ? "占全场 " + (int)Math.Round(title.Share * 100f) + "% · " + player.SupportSummary
+                : player.Score.HasValue
+                    ? "占全场 " + (int)Math.Round(title.Share * 100f) + "% · 攻" + player.OffenseScore.ToString("0.0", CultureInfo.InvariantCulture) + " 辅" + player.SupportScore.ToString("0.0", CultureInfo.InvariantCulture) + " 综" + player.BalancedScore.ToString("0.0", CultureInfo.InvariantCulture)
+                    : "占全场 " + (int)Math.Round(title.Share * 100f) + "%";
+            Word(card, Cut(subLine, 14f, box.W - 22f), middle, bottom + 98f, 14f, PanelInk.Soft, false, box.W - 22f, StatsAlign.Middle);
         }
-        else Word(card, Scene.Data.Known(StatsMetric.Damage, seat) ? "一起走到了最后" : "暂无数据", middle, bottom + 74f, 19f, PanelInk.Soft, false, 0f, StatsAlign.Middle);
+        else
+        {
+            string subFallback = !string.IsNullOrEmpty(player.SupportSummary)
+                ? player.SupportSummary
+                : (Scene.Data.Known(StatsMetric.Damage, seat) ? "一起走到了最后" : "暂无数据");
+            Word(card, Cut(subFallback, 17f, box.W - 22f), middle, bottom + 74f, 17f, PanelInk.Soft, false, box.W - 22f, StatsAlign.Middle);
+        }
 
         // The name in white, and who it was played with.
         bool both = !Scene.Nameless && !string.IsNullOrEmpty(player.Hero) && player.Hero != name;

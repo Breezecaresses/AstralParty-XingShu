@@ -26,7 +26,10 @@ internal static class StatsBoardSource
             var player = new StatsPlayer
             {
                 Name = ColorNamePolicy.StripRichTags(from.Name ?? "").Trim(), Hero = from.Character ?? "", HeadUrl = from.HeadUrl,
-                Me = me != 0 && from.Id == me, Score = from.Rating, Estimated = from.Estimated, Mvp = from.Mvp
+                Me = me != 0 && from.Id == me, Score = from.Rating, Estimated = from.Estimated, Mvp = from.Mvp,
+                OffenseScore = from.OffenseScore, SupportScore = from.SupportScore, BalancedScore = from.BalancedScore,
+                SupportPoints = from.SupportPoints, SupportEquivAtk = from.SupportEquivAtk,
+                TrackLabel = from.TrackLabel ?? "", SupportSummary = from.SupportSummary ?? ""
             };
             if (player.Name.Length == 0) player.Name = "P" + (seat + 1);
             for (int i = 0; i < StatsBoardData.Count; i++)
