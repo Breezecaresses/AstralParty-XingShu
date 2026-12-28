@@ -262,6 +262,16 @@ namespace XingShu.Runtime
                 return;
             }
             MatchReplayReporter.ObserveSettlement(finish);
+            try
+            {
+                var settledUids = new List<long>(4);
+                foreach (var p in room.Players)
+                {
+                    if (p != null && !p.IsBot && p.Id > 0) settledUids.Add(p.Id);
+                }
+                XingShuRuntime.Utilities.CreditGuardRuntime.ObserveSettlement(finish.RoomId, finish.ReplayId, finish.FinishTime, settledUids);
+            }
+            catch { }
             Request(2f);
             var participants = new List<Dictionary<string, object>>();
             foreach (var p in room.Players)

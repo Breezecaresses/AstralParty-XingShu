@@ -174,6 +174,9 @@ namespace XingShuRuntime.Utilities
         private int _currentMapType = 4;
         private int _currentDifficulty;
         private string _lastReplayId = string.Empty;
+        private long _lastReplayRoomId;
+        private long _lastReplayMatchTime;
+        private readonly HashSet<long> _lastReplayPeerUids = new HashSet<long>();
 
         private bool _pendingCreateAndPublish;
         private string _pendingHostPwd = string.Empty;
@@ -1073,13 +1076,46 @@ namespace XingShuRuntime.Utilities
             });
         }
 
+        internal static void ObserveSettlement(long roomId, string replayId, long finishTime, IEnumerable<long> participantUids)
+        {
+            if (_instance == null) return;
+            string clean = (replayId ?? string.Empty).Trim();
+            if (clean.Length < 4 || clean.Length > 64) return;
+            _instance._lastReplayId = clean;
+            _instance._lastReplayRoomId = roomId;
+            _instance._lastReplayMatchTime = finishTime > 0 ? finishTime : 0L;
+            _instance._lastReplayPeerUids.Clear();
+            if (participantUids != null)
+            {
+                foreach (long uid in participantUids)
+                {
+                    if (uid > 0) _instance._lastReplayPeerUids.Add(uid);
+                }
+            }
+        }
+
+        private string ResolveReplayIdForPeer(long targetUid, out long matchTime)
+        {
+            matchTime = 0L;
+            if (string.IsNullOrEmpty(_lastReplayId) || targetUid <= 0) return string.Empty;
+            if (!_lastReplayPeerUids.Contains(targetUid)) return string.Empty;
+            // Never attach a previous match's replayId while reporting inside a different room
+            if (_inRoom && _currentRoomId > 0 && _lastReplayRoomId > 0 && _currentRoomId != _lastReplayRoomId)
+            {
+                return string.Empty;
+            }
+            matchTime = _lastReplayMatchTime;
+            return _lastReplayId;
+        }
+
         internal void LikePlayer(long targetUid)
         {
             if (targetUid <= 0) return;
+            string replayId = ResolveReplayIdForPeer(targetUid, out _);
             var body = new Dictionary<string, object>
             {
                 ["targetUid"] = targetUid.ToString(CultureInfo.InvariantCulture),
-                ["replayId"] = _lastReplayId ?? string.Empty,
+                ["replayId"] = replayId,
                 ["roomId"] = _currentRoomId > 0 ? _currentRoomId.ToString(CultureInfo.InvariantCulture) : string.Empty
             };
             SendJsonRequest("POST", "/api/credit/like", body, requireAuth: true, (ok, code, text) =>
@@ -1190,13 +1226,15 @@ namespace XingShuRuntime.Utilities
                     ["nick"] = peer.PlainNick,
                 });
             }
+            string replayId = ResolveReplayIdForPeer(targetUid, out long matchTime);
             var body = new Dictionary<string, object>
             {
                 ["targetUid"] = targetUid.ToString(CultureInfo.InvariantCulture),
                 ["targetNick"] = targetNick ?? string.Empty,
                 ["reason"] = string.IsNullOrEmpty(reason) ? "afk" : reason,
                 ["detail"] = (detail ?? string.Empty).Trim(),
-                ["replayId"] = _lastReplayId ?? string.Empty,
+                ["replayId"] = replayId,
+                ["matchTime"] = matchTime,
                 ["roomId"] = _currentRoomId > 0 ? _currentRoomId.ToString(CultureInfo.InvariantCulture) : string.Empty,
                 ["participants"] = parts
             };
