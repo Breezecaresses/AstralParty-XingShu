@@ -751,8 +751,7 @@ impl BridgeServer {
         let candidates: Vec<RuntimeSession> = self.get_runtime_sessions().into_iter().filter(|session| {
             matches!(session.platform_id.as_str(), "STEAM_CN" | "TAPTAP" | "BILIBILI" | "WEGAME")
                 && session.connection_state == "CONNECTED" && !session.executable_path.is_empty()
-                && session.runtime_version.strip_prefix("1.0.0-game-ui-r8.")
-                    .and_then(|patch| patch.parse::<u32>().ok()).is_some_and(|patch| patch >= 20)
+                && supports_game_ui_revision(&session.runtime_version, 8, 20)
                 && session.match_context.as_ref().is_some_and(|ctx| {
                     ctx.match_state == "MAIN_IN_MATCH" && ctx.match_kind.as_deref() == Some("PVE")
                         && ctx.sequence > 0 && session.room_id.is_some_and(|id| id > 0)
@@ -3266,8 +3265,57 @@ impl BridgeServer {
     }
 }
 
+pub(crate) fn parse_game_ui_revision(version: &str) -> Option<(u32, u32)> {
+    let (_, tail) = version.rsplit_once("game-ui-r")?;
+    let head = tail.split('-').next()?;
+    let mut parts = head.split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = match parts.next() {
+        Some(part) => part.parse::<u32>().ok()?,
+        None => 0,
+    };
+    if parts.any(|extra| extra.parse::<u32>().is_err()) {
+        return None;
+    }
+    Some((major, minor))
+}
+
+pub(crate) fn supports_game_ui_revision(version: &str, min_major: u32, min_minor: u32) -> bool {
+    parse_game_ui_revision(version).is_some_and(|rev| rev >= (min_major, min_minor))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cloud_hand_target_accepts_r8_20_and_r9_plus_versions() {
+        let server = BridgeServer::new_test();
+        for (version, expected) in [
+            ("1.0.0-game-ui-r8.19", false),
+            ("1.0.0-game-ui-r8.20", true),
+            ("1.0.0-game-ui-r8.99", true),
+            ("1.0.0-game-ui-r9.00", true),
+            ("1.0.0-game-ui-r9.01", true),
+            ("1.0.0-game-ui-r9.01-hotfix", true),
+            ("1.0.0-game-ui-r10.0", true),
+            ("1.0.0-game-ui-r7.99", false),
+            ("1.0.0-library-r10", false),
+            ("1.0.0-game-ui-r8.20abc", false),
+        ] {
+            let mut session = RuntimeSession::new("ver_test", "STEAM_CN", 1, "game.exe", Some(10), version, 1, "MAIN");
+            session.room_id = Some(20);
+            session.match_context = Some(RuntimeMatchContext {
+                local_player_id: Some(10),
+                roster_player_ids: vec![10, 11],
+                match_state: "MAIN_IN_MATCH".into(),
+                match_kind: Some("PVE".into()),
+                sequence: 1,
+                ..Default::default()
+            });
+            server.session_manager.insert(session);
+            assert_eq!(server.cloud_hand_target().is_some(), expected, "version={version}");
+            server.session_manager.remove("ver_test");
+        }
+    }
     #[test]
     fn cloud_hand_target_accepts_supported_verified_pc_sessions_only() {
         let server = BridgeServer::new_test();

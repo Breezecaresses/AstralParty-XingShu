@@ -1,7 +1,7 @@
 //! Explicit replay playback in one selected, authenticated game connection.
 use std::{collections::HashMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use serde::{Serialize, Deserialize};
-use crate::{domain::error::{HubError,HubResult}, xing_shu::bridge::{server::BridgeServer, session::RuntimeSession, protocol::BridgeEnvelope}};
+use crate::{domain::error::{HubError,HubResult}, xing_shu::bridge::{server::{BridgeServer, supports_game_ui_revision}, session::RuntimeSession, protocol::BridgeEnvelope}};
 
 #[derive(Default, Clone)]
 pub struct GameReplayStore(Arc<Mutex<HashMap<String,Pending>>>);
@@ -12,7 +12,7 @@ pub struct ReplayStatus {pub request_id: String, pub status: String, pub message
 fn error(message:&str)->HubError {HubError::new("GAME_REPLAY",message,"GAME_DATA")}
 pub fn valid_replay_id(id:&str)->bool { !id.is_empty() && id.len()<=30 && id.bytes().all(|c|c.is_ascii_digit()) }
 fn supports(version:&str)->bool {
-    version.rsplit_once("game-ui-r8.").and_then(|(_,tail)|tail.split('-').next()?.parse::<u32>().ok()).is_some_and(|r|r>=18)
+    supports_game_ui_revision(version, 8, 18)
 }
 impl GameReplayStore {
     fn begin(&self, session:&RuntimeSession)->HubResult<ReplayStatus>{
@@ -68,6 +68,8 @@ pub fn get_game_replay_status(store:crate::desktop_host::State<GameReplayStore>,
         for id in ["1","1793550351774606"]{assert!(valid_replay_id(id));}
         for id in ["","../123","https://example/123","123\n456","1;exit"]{assert!(!valid_replay_id(id));}
         assert!(supports("1.0.0-game-ui-r8.18"));assert!(!supports("1.0.0-game-ui-r8.17"));
+        assert!(supports("1.0.0-game-ui-r9.00"));assert!(supports("1.0.0-game-ui-r9.01"));assert!(supports("1.0.0-game-ui-r10.0"));
+        assert!(!supports("1.0.0-game-ui-r7.99"));assert!(!supports("1.0.0-game-ui-r8"));
     }
     #[test] fn another_connection_or_generation_cannot_finish_request(){
         let store=GameReplayStore::default();
