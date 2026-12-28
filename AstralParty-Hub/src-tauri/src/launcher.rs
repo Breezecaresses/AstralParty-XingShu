@@ -2492,10 +2492,10 @@ mod tests {
         assert!(kept.official_modules.iter().any(|m| m.id == "credit-guard"));
         assert!(kept.official_modules.iter().any(|m| m.id == "remote-extra-mod"));
 
-        let newer_remote = make_remote("1.0.0-game-ui-r8.99");
+        let newer_remote = make_remote("1.0.0-game-ui-r99.99");
         let (adopted, remote_won) = prefer_newer_core_manifest(newer_remote, embedded);
         assert!(remote_won);
-        assert_eq!(adopted.release.runtime_version, "1.0.0-game-ui-r8.99");
+        assert_eq!(adopted.release.runtime_version, "1.0.0-game-ui-r99.99");
     }
 
     #[test]
