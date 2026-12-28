@@ -738,6 +738,10 @@ internal sealed class CombatDetailHudRuntime : MonoBehaviour
     private void BeginExit(float now, float duration)
     {
         HideTooltip();
+        _draggingAtk = false;
+        _draggingDef = false;
+        if (_atkPanel != null && !_atkPanel.isDisposed) _atkPanel.StopDrag();
+        if (_defPanel != null && !_defPanel.isDisposed) _defPanel.StopDrag();
         _exitStartedAt = now;
         _exitDuration = Math.Max(0.14f, duration);
         _atkExitFromX = _atkPanel != null && !_atkPanel.isDisposed ? _atkPanel.x : 0f;
@@ -1907,6 +1911,7 @@ internal sealed class CombatDetailHudRuntime : MonoBehaviour
     private void RefreshSideInteraction(GComponent panel)
     {
         if (panel == null || panel.isDisposed) return;
+        if (_locked) panel.StopDrag();
         panel.touchable = true;
         panel.opaque = false;
         panel.draggable = !_locked;
@@ -2071,6 +2076,7 @@ internal sealed class CombatDetailHudRuntime : MonoBehaviour
             if (_atkPanel != null && !_atkPanel.isDisposed)
             {
                 if (_tipAnchor != null && IsDescendantOf(_tipAnchor, _atkPanel)) HideTooltip();
+                _atkPanel.StopDrag();
                 _atkPanel.Dispose();
             }
             _atkPanel = null;
@@ -2083,6 +2089,7 @@ internal sealed class CombatDetailHudRuntime : MonoBehaviour
             if (_defPanel != null && !_defPanel.isDisposed)
             {
                 if (_tipAnchor != null && IsDescendantOf(_tipAnchor, _defPanel)) HideTooltip();
+                _defPanel.StopDrag();
                 _defPanel.Dispose();
             }
             _defPanel = null;

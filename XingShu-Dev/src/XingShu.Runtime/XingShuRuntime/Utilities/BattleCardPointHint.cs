@@ -1429,6 +1429,7 @@ internal sealed class BattleCardPointHint : MonoBehaviour
     private void RefreshSideInteraction(GComponent panel)
     {
         if (panel == null || panel.isDisposed) return;
+        if (_locked) panel.StopDrag();
         panel.touchable = !_locked;
         panel.opaque = !_locked;
         panel.draggable = !_locked;
@@ -1518,14 +1519,22 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         if (isAttacker)
         {
             _draggingAtk = false;
-            if (_atkPanel != null && !_atkPanel.isDisposed) _atkPanel.Dispose();
+            if (_atkPanel != null && !_atkPanel.isDisposed)
+            {
+                _atkPanel.StopDrag();
+                _atkPanel.Dispose();
+            }
             _atkPanel = null;
             _atkLastSig = "";
         }
         else
         {
             _draggingDef = false;
-            if (_defPanel != null && !_defPanel.isDisposed) _defPanel.Dispose();
+            if (_defPanel != null && !_defPanel.isDisposed)
+            {
+                _defPanel.StopDrag();
+                _defPanel.Dispose();
+            }
             _defPanel = null;
             _defLastSig = "";
         }

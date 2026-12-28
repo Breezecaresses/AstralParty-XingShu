@@ -173,6 +173,7 @@ namespace XingShuRuntime.UI
         /// <summary>The window goes away while the parts are put in place, and comes back after it.</summary>
         internal void BoardPlacing(bool placing)
         {
+            if (!placing) XingShuOverlayInput.ClearStaleFairyDrag(includeIdlePointer: true);
             _isOpen = _board.Open = !placing;
             _board.Stale = true;
             ShowBoard();

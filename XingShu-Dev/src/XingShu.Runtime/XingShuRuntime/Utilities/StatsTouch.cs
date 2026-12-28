@@ -80,12 +80,23 @@ internal abstract class StatsTouch : IHitTest
             return;
         }
         if (_catcher.width != GRoot.inst.width || _catcher.height != GRoot.inst.height) _catcher.SetSize(GRoot.inst.width, GRoot.inst.height);
-        // The button came up while the game was in the background.
+        // The button or finger came up while the game was in the background or the panel vanished.
         if (_finger != NoFinger && !Stage.touchScreen && !Input.GetMouseButton(0) && !Input.GetMouseButtonUp(0)) LetGo();
+        if (_finger != NoFinger && Stage.touchScreen && !HasActiveTouch(_finger)) LetGo();
         if (Stage.touchScreen || _dragging || Stage.inst.touchTarget != _catcher.displayObject || _finger == NoFinger && Busy) return;
         StatsArea area = Find(GRoot.inst.GlobalToLocal(Stage.inst.touchPosition));
         Hover = area.Hit;
         HoverIndex = area.Index;
+    }
+
+    private static bool HasActiveTouch(int fingerId)
+    {
+        for (int i = 0; i < Input.touchCount; i++)
+        {
+            Touch t = Input.GetTouch(i);
+            if (t.fingerId == fingerId && t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled) return true;
+        }
+        return false;
     }
 
     // Somebody has pressed on something else.

@@ -1053,6 +1053,7 @@ namespace XingShuRuntime.Utilities
             _panelGroup.SetXY(gx, gy);
             _panelGroup.touchable = true;
             _panelGroup.opaque = false; // Click-through everywhere except the compact dismiss × button
+            _panelGroup.StopDrag();
             _panelGroup.draggable = false;
             _panelGroup.dragBounds = null;
 
@@ -1303,6 +1304,7 @@ namespace XingShuRuntime.Utilities
             _panelGroup.SetXY(gx, gy);
             _panelGroup.touchable = true;
             _panelGroup.opaque = false;
+            _panelGroup.StopDrag();
             _panelGroup.draggable = false;
             _panelGroup.dragBounds = null;
 
@@ -1564,6 +1566,7 @@ namespace XingShuRuntime.Utilities
             _panelGroup.SetXY(gx, gy);
             _panelGroup.touchable = true;
             _panelGroup.opaque = canDrag;
+            if (!canDrag) _panelGroup.StopDrag();
             _panelGroup.draggable = canDrag;
             _panelGroup.dragBounds = canDrag
                 ? new Rect(margin, margin, Math.Max(groupW, rootW - margin * 2f), Math.Max(groupH, rootH - margin * 2f))
@@ -2683,6 +2686,7 @@ namespace XingShuRuntime.Utilities
         private void HideLayer()
         {
             _dragging = false;
+            if (_panelGroup != null && !_panelGroup.isDisposed) _panelGroup.StopDrag();
             if (_layer != null && !_layer.isDisposed)
             {
                 _layer.visible = false;
@@ -2695,6 +2699,7 @@ namespace XingShuRuntime.Utilities
         private void DisposeLayer()
         {
             _dragging = false;
+            if (_panelGroup != null && !_panelGroup.isDisposed) _panelGroup.StopDrag();
             if (_layer != null && !_layer.isDisposed) _layer.Dispose();
             _layer = null;
             _dragShield = null;

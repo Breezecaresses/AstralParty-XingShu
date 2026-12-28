@@ -63,7 +63,7 @@ internal static class MapCameraNative
 			return true;
 		}
 		Stage inst = Stage.inst;
-		if (inst == null || StageCamera.main == null || GObject.draggingObject != null)
+		if (inst == null || StageCamera.main == null || XingShuOverlayInput.HasActiveFairyDrag())
 		{
 			return true;
 		}
@@ -152,7 +152,7 @@ internal static class MapCameraNative
 		{
 			return true;
 		}
-		if (GObject.draggingObject != null || Stage.inst == null)
+		if (XingShuOverlayInput.HasActiveFairyDrag() || Stage.inst == null)
 		{
 			return true;
 		}

@@ -198,6 +198,58 @@ public sealed class XingShuOverlayInput : MonoBehaviour
 		return true;
 	}
 
+	private static bool IsGObjectChainVisibleAndTouchable(GObject obj)
+	{
+		int depth = 0;
+		for (GObject cur = obj; cur != null && depth < 64; cur = cur.parent, depth++)
+		{
+			if (cur.isDisposed || !cur.visible || !cur.touchable)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/// <summary>
+	/// Clears stale static <see cref="GObject.draggingObject"/> references left behind when a
+	/// draggable FairyGUI overlay (such as combat HUD, showcase popup, or card points) is disposed,
+	/// removed from stage, hidden, or locked mid-drag. FairyGUI's GObject.Dispose() and
+	/// set_draggable(false) strip __touchEnd listeners without calling StopDrag().
+	/// </summary>
+	internal static void ClearStaleFairyDrag(bool includeIdlePointer = false)
+	{
+		GObject dragging = GObject.draggingObject;
+		if (dragging == null)
+		{
+			return;
+		}
+		bool dead = dragging.isDisposed || !dragging.onStage || !IsGObjectChainVisibleAndTouchable(dragging);
+		bool idlePointer = includeIdlePointer
+			&& !Input.GetMouseButton(0)
+			&& !Input.GetMouseButtonUp(0)
+			&& !Input.GetMouseButton(1)
+			&& !Input.GetMouseButtonUp(1)
+			&& Input.touchCount == 0
+			&& (Stage.inst == null || Stage.inst.touchCount == 0);
+		if (dead || idlePointer)
+		{
+			try
+			{
+				dragging.StopDrag();
+			}
+			catch
+			{
+			}
+		}
+	}
+
+	internal static bool HasActiveFairyDrag()
+	{
+		ClearStaleFairyDrag(includeIdlePointer: false);
+		return GObject.draggingObject != null;
+	}
+
 	private void BindStage()
 	{
 		Stage inst = Stage.inst;
@@ -268,6 +320,7 @@ public sealed class XingShuOverlayInput : MonoBehaviour
 	private void Update()
 	{
 		BindStage();
+		ClearStaleFairyDrag(includeIdlePointer: false);
 		SyncSurfaces();
 		NativeHideUiHelper.MaintainHiddenWindowPassthrough();
 		int frameCount = Time.frameCount;
@@ -305,6 +358,7 @@ public sealed class XingShuOverlayInput : MonoBehaviour
 
 	private void LateUpdate()
 	{
+		ClearStaleFairyDrag(includeIdlePointer: true);
 		SyncSurfaces();
 	}
 
@@ -371,6 +425,7 @@ public sealed class XingShuOverlayInput : MonoBehaviour
 		{
 			_capture.Clear();
 			_rawCapture.Clear();
+			ClearStaleFairyDrag(includeIdlePointer: true);
 		}
 	}
 
@@ -380,6 +435,7 @@ public sealed class XingShuOverlayInput : MonoBehaviour
 		{
 			_capture.Clear();
 			_rawCapture.Clear();
+			ClearStaleFairyDrag(includeIdlePointer: true);
 		}
 	}
 

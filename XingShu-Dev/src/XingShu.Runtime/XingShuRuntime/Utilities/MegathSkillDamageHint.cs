@@ -971,6 +971,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
     private void RefreshInteractionState()
     {
         if (_panel == null || _panel.isDisposed) return;
+        if (_locked) _panel.StopDrag();
         _panel.touchable = true;
         _panel.opaque = true;
         _panel.draggable = !_locked;
@@ -1021,6 +1022,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         _dragging = false;
         if (_panel != null && !_panel.isDisposed)
         {
+            _panel.StopDrag();
             _panel.Dispose();
         }
         _panel = null;

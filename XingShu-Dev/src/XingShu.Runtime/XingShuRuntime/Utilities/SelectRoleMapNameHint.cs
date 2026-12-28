@@ -408,6 +408,7 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
     private void RefreshInteractionState()
     {
         if (_panel == null || _panel.isDisposed) return;
+        if (_locked) _panel.StopDrag();
         _panel.touchable = !_locked;
         _panel.opaque = !_locked;
         _panel.draggable = !_locked;
@@ -458,7 +459,11 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
     private void RemoveBadge()
     {
         _dragging = false;
-        if (_panel != null && !_panel.isDisposed) _panel.Dispose();
+        if (_panel != null && !_panel.isDisposed)
+        {
+            _panel.StopDrag();
+            _panel.Dispose();
+        }
         _panel = null;
         _panelPlate = null;
         _titleLabel = null;
