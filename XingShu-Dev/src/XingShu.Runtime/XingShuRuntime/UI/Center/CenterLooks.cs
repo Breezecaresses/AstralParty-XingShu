@@ -408,6 +408,11 @@ internal sealed partial class CenterWindow
             QuickOpen = false;
             Stale = true;
         });
+        if (_world.Store.Item("look", LookKey) != null)
+        {
+            float change = ButtonWidth("换小人", 17f) - 8f;
+            ButtonAt(panel, "换小人", QuickWidth - 80f - change, 18f, change, 48f, false, () => BeginPicking(true), 17f);
+        }
         float at = 74f;
         foreach (string id in quick)
         {

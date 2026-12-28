@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
+using XingShuRuntime.UI.Ball;
 using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.UI.Center;
@@ -44,6 +45,7 @@ internal sealed class CenterCanvas
         internal RawImage Picture;
         internal CenterMeshView Mesh;
         internal CenterHeadView Head;
+        internal CenterBallView Ball;
         internal ScrollRect Scroll;
         internal Scrollbar Bar;
         internal string Context;
@@ -95,7 +97,8 @@ internal sealed class CenterCanvas
     internal void Tick(float seconds)
     {
         bool heads = (_headsIn -= seconds) <= 0f;
-        if (heads) _headsIn = .5f;
+        // Not all of them are read at once, so ask often.
+        if (heads) _headsIn = .05f;
         for (int i = _live.Count - 1; i >= 0; i--)
         {
             Part part = _live[i];
@@ -120,6 +123,10 @@ internal sealed class CenterCanvas
             else if (heads && part.Head != null)
             {
                 part.Head.Retry();
+            }
+            else if (part.Ball != null)
+            {
+                part.Ball.Tick();
             }
         }
     }
@@ -214,6 +221,10 @@ internal sealed class CenterCanvas
                 part.Head.raycastTarget = false;
                 _live.Add(part);
                 break;
+            case (int)CenterShape.Ball:
+                part.Ball = part.Object.AddComponent<CenterBallView>();
+                _live.Add(part);
+                break;
             case (int)CenterShape.Scroll:
                 MakeScroll(part);
                 _live.Add(part);
@@ -273,6 +284,9 @@ internal sealed class CenterCanvas
             case (int)CenterShape.Head:
                 part.Head.Show((int)node.Value);
                 Tint(part.Head, 0xFFFFFF, node.Alpha);
+                return;
+            case (int)CenterShape.Ball:
+                part.Ball.Show(node);
                 return;
             case (int)CenterShape.Input:
                 Type(part, node);
@@ -767,6 +781,7 @@ internal sealed class CenterHeadView : MaskableGraphic
     private static int[] Find(int id)
     {
         if (Figures.TryGetValue(id, out int[] ink)) return ink;
+        if (BallFigures.Find(id) != null) return BallFigures.Get(id)?.Ink;
         try
         {
             string url = CharacterHandle.GetCharacterMap(id, id < FirstMonster ? CharacterType.Hero : CharacterType.Monster);

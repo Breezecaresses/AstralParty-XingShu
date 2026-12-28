@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using XingShuRuntime.UI.Ball;
 
 namespace XingShuRuntime.UI.Center;
 
@@ -53,6 +54,16 @@ internal abstract class CenterWorld
     internal abstract int Side { get; set; }
     internal abstract string Quick { get; set; }
     internal abstract List<CenterDeed> QuickDeeds();
+
+    // Who can sit in the ball, the characters first. Empty as long as the game has not read its tables.
+    internal abstract List<BallSitter> Sitters { get; }
+    // The character that is played most, or one that everybody has while that is not known.
+    internal abstract int UsualSitter { get; }
+    internal abstract bool UsualKnown { get; }
+    // The player has logged in. If it is not known then, there was no match yet.
+    internal abstract bool UsualAsked { get; }
+    // How much larger the ball has to be set for it to grow. It is made of cells of whole pixels.
+    internal abstract float BallStep { get; }
 
     // The version, and where the source is. Whoever reports a fault needs it.
     internal abstract string About { get; }

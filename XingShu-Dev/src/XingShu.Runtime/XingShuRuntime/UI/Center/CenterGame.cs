@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using XingShuRuntime.Core;
 using XingShuRuntime.Engine;
+using XingShuRuntime.UI.Ball;
 using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.UI.Center;
@@ -240,6 +241,16 @@ internal sealed class CenterGame : CenterWorld
         }
         return deeds;
     }
+
+    internal override List<BallSitter> Sitters => BallFigures.All;
+
+    internal override int UsualSitter => BallFigures.Usual;
+
+    internal override bool UsualKnown => BallFigures.UsualKnown;
+
+    internal override bool UsualAsked => BallFigures.UsualAsked;
+
+    internal override float BallStep => AssistBallGUI.SizeStep;
 
     internal override float WordsWidth(string text, float size, bool plain) => CenterType.Width(text, size, plain);
 

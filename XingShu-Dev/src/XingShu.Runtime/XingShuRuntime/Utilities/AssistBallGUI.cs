@@ -17,7 +17,7 @@ using XingShuRuntime.UI;
 
 namespace XingShuRuntime.Utilities;
 
-internal sealed class AssistBallGUI : MonoBehaviour
+internal sealed partial class AssistBallGUI : MonoBehaviour
 {
 	[CompilerGenerated]
 	private sealed class _003CLoadStreamingUI_003Ed__114 : IEnumerator<object>, IDisposable, IEnumerator
@@ -234,7 +234,6 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 	private Text _ballLabel;
 
-	private GameObject _coreUpdateBadgeObj;
 	private static string _coreUpdateShortVersion = string.Empty;
 
 	private bool _isHoveringUGUI;
@@ -330,10 +329,6 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 	private Texture2D _texBall;
 
-	private Texture2D _customOrbTex;
-
-	private Sprite _customOrbSprite;
-
 	private Vector2 _scrollPosActions = Vector2.zero;
 
 	private Vector2 _scrollPosSettings = Vector2.zero;
@@ -377,10 +372,6 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	private bool _hasLoggedFallback;
 
 	private bool _usingNativeBallUI;
-
-	private Text _nativeSpeedBadgeText;
-
-	private UnityEngine.UI.Image _nativeRingImg;
 
 	private Toggle _quickSpeedToggle;
 
@@ -431,11 +422,9 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	{
 		if (Instance != null)
 		{
+			float solid = Instance._ballAlpha;
 			Instance.LoadConfig();
-			if (Instance._ballCg != null)
-			{
-				Instance._ballCg.alpha = Instance._ballAlpha;
-			}
+			if (Instance._ballCg != null && solid != Instance._ballAlpha) Instance.ShowSolid();
 			Instance.SyncLayout(force: true);
 			Instance.UpdateSettingsUI();
 		}
@@ -536,7 +525,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 	private void Awake()
 	{
-		XingShuOverlayInput.Register(this, () => _visible, () => (!_isUGUIMode) ? XingShuOverlayInput.ScaledRect(_ballRect, EffectiveScale) : XingShuOverlayInput.ScreenRect(_ballButtonRt));
+		XingShuOverlayInput.Register(this, () => _visible, () => (!_isUGUIMode) ? XingShuOverlayInput.ScaledRect(_ballRect, EffectiveScale) : XingShuOverlayInput.ScreenRect(_ballTouchRt));
 		XingShuOverlayInput.Register(this, () => _visible && _menuOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive, () => (!_isUGUIMode) ? XingShuOverlayInput.ScaledRect(_menuRect, EffectiveScale) : XingShuOverlayInput.ScreenRect(_windowPanelRt));
 		InitLogFile();
 		LogAssist("AssistBallGUI 插件唤醒 (Awake)");
@@ -601,12 +590,8 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		}
 		DestroyTexture(ref _texWhite);
 		DestroyTexture(ref _texBall);
-		if (_customOrbSprite != null)
-		{
-			UnityEngine.Object.Destroy(_customOrbSprite);
-			_customOrbSprite = null;
-		}
-		DestroyTexture(ref _customOrbTex);
+		_ballView?.Destroy();
+		_ballView = null;
 	}
 
 	private static void DestroyTexture(ref Texture2D tex)
@@ -648,14 +633,8 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			_ballPos = new Vector2(num, num2);
 			if (_autoHide)
 			{
-				float effectiveScale = EffectiveScale;
-				float canvasW = (float)Screen.width / effectiveScale;
-				float leftEdgeX = -canvasW + _ballSize * 0.5f;
-				float rightEdgeX = -_ballSize * 0.5f;
-				float distLeft = Mathf.Abs(_ballPos.x - leftEdgeX);
-				float distRight = Mathf.Abs(_ballPos.x - rightEdgeX);
-				_dockSide = (distLeft <= distRight) ? AssistDockSide.Left : AssistDockSide.Right;
-				_ballPos.x = (_dockSide == AssistDockSide.Left) ? leftEdgeX : rightEdgeX;
+				_dockSide = NearestEdge(_ballPos.x);
+				_ballPos.x = EdgeX(_dockSide);
 			}
 			else
 			{
@@ -673,32 +652,14 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	{
 		_autoHide = enable;
 		_lastBallInteraction = Time.unscaledTime;
-		float effectiveScale = EffectiveScale;
-		float canvasW = (float)Screen.width / effectiveScale;
-		float leftEdgeX = -canvasW + _ballSize * 0.5f;
-		float rightEdgeX = -_ballSize * 0.5f;
 		if (_autoHide)
 		{
-			float distLeft = Mathf.Abs(_ballPos.x - leftEdgeX);
-			float distRight = Mathf.Abs(_ballPos.x - rightEdgeX);
-			_dockSide = (distLeft <= distRight) ? AssistDockSide.Left : AssistDockSide.Right;
-			_ballPos.x = (_dockSide == AssistDockSide.Left) ? leftEdgeX : rightEdgeX;
+			_dockSide = NearestEdge(_ballPos.x);
+			_ballPos.x = EdgeX(_dockSide);
 		}
 		else
 		{
-			if (_dockSide == AssistDockSide.Left)
-			{
-				_ballPos.x = leftEdgeX;
-			}
-			else if (_dockSide == AssistDockSide.Right)
-			{
-				_ballPos.x = rightEdgeX;
-			}
 			_dockSide = AssistDockSide.None;
-		}
-		if (_ballButtonRt != null)
-		{
-			_ballButtonRt.anchoredPosition = _ballPos;
 		}
 		SaveConfig();
 		UpdateSettingsUI();
@@ -710,7 +671,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		{
 			if (_ballButtonRt != null)
 			{
-				_ballPos = _ballButtonRt.anchoredPosition;
+				// Where it belongs. It may still be on its way there.
 				XingShuConfigService.SetFloat(XingShuConfigKeys.AssistX, _ballPos.x);
 				XingShuConfigService.SetFloat(XingShuConfigKeys.AssistY, _ballPos.y);
 			}
@@ -760,6 +721,8 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			_isUGUIMode = false;
 			_usingNativeBallUI = false;
 			LogAssist("[初始化异常] 初始化原生程序化 UI 时发生未捕获异常: " + ex3.Message + "\n" + ex3.StackTrace);
+			_ballView?.Destroy();
+			_ballView = null;
 			if (_ballRootObj != null)
 			{
 				UnityEngine.Object.Destroy(_ballRootObj);
@@ -776,9 +739,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 
 	private void BuildProgrammaticNativeBallUI()
 	{
-		Sprite circleFb = XingShuUIAssetService.GetRoundedFallbackSprite(32);
-
-		// 1. 悬浮球 Canvas (Top-Right anchored ball with StarBuff icon & speed pill)
+		// 1. 悬浮球 Canvas
 		_ballRootObj = new GameObject("XINGSHU_NativeAssistBall", typeof(RectTransform));
 		UnityEngine.Object.DontDestroyOnLoad(_ballRootObj);
 		Canvas ballCanvas = _ballRootObj.AddComponent<Canvas>();
@@ -792,68 +753,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		_ballCg = _ballRootObj.AddComponent<CanvasGroup>();
 		_ballCg.alpha = _ballAlpha;
 
-		GameObject ballBtnGo = XingShuUIFactory.CreateUIObject("BallButton", _ballRootObj);
-		_ballButtonRt = ballBtnGo.GetComponent<RectTransform>();
-		_ballButtonRt.anchorMin = _ballButtonRt.anchorMax = Vector2.one;
-		_ballButtonRt.pivot = new Vector2(0.5f, 0.5f);
-		_ballButtonRt.anchoredPosition = _ballPos;
-		_ballButtonRt.sizeDelta = new Vector2(_ballSize, _ballSize);
-
-		_nativeRingImg = ballBtnGo.AddComponent<UnityEngine.UI.Image>();
-		_nativeRingImg.sprite = circleFb;
-		_nativeRingImg.type = UnityEngine.UI.Image.Type.Simple;
-		_nativeRingImg.preserveAspect = true;
-		_nativeRingImg.color = new Color(1f, 0.749f, 0f, 1f);
-		XingShuUIFactory.AddShadow(ballBtnGo, new Color(0f, 0f, 0f, 0.45f), new Vector2(0f, -3f));
-
-		_ballBtn = ballBtnGo.AddComponent<Button>();
-		_ballBtn.targetGraphic = _nativeRingImg;
-		_ballBtn.navigation = new Navigation { mode = Navigation.Mode.None };
-
-		AssistBallPointer pointer = ballBtnGo.AddComponent<AssistBallPointer>();
-		pointer.Owner = this;
-		pointer.BindEvents();
-
-		GameObject innerDisc = XingShuUIFactory.CreateUIObject("InnerDisc", ballBtnGo);
-		RectTransform innerRt = innerDisc.GetComponent<RectTransform>();
-		innerRt.anchorMin = Vector2.zero;
-		innerRt.anchorMax = Vector2.one;
-		innerRt.offsetMin = new Vector2(3.5f, 3.5f);
-		innerRt.offsetMax = new Vector2(-3.5f, -3.5f);
-		UnityEngine.UI.Image innerImg = innerDisc.AddComponent<UnityEngine.UI.Image>();
-		innerImg.sprite = circleFb;
-		innerImg.color = new Color(0.118f, 0.125f, 0.169f, 0.96f);
-		innerImg.raycastTarget = false;
-		XingShuUIFactory.AddOutline(innerDisc, new Color(1f, 0.145f, 0.510f, 0.85f), new Vector2(1.2f, -1.2f));
-
-		GameObject starGo = XingShuUIFactory.CreateUIObject("StarIcon", ballBtnGo);
-		RectTransform starRt = starGo.GetComponent<RectTransform>();
-		starRt.anchorMin = new Vector2(0.06f, 0.06f);
-		starRt.anchorMax = new Vector2(0.94f, 0.94f);
-		starRt.offsetMin = Vector2.zero;
-		starRt.offsetMax = Vector2.zero;
-		UnityEngine.UI.Image starImg = starGo.AddComponent<UnityEngine.UI.Image>();
-		starImg.sprite = GetOrCreateCustomOrbSprite();
-		starImg.preserveAspect = true;
-		starImg.raycastTarget = false;
-		starImg.color = Color.white;
-
-		// 右下角实时倍率胶囊角标
-		GameObject badgeGo = XingShuUIFactory.CreateUIObject("SpeedBadge", ballBtnGo);
-		RectTransform badgeRt = badgeGo.GetComponent<RectTransform>();
-		badgeRt.anchorMin = badgeRt.anchorMax = new Vector2(1f, 0f);
-		badgeRt.pivot = new Vector2(1f, 0f);
-		badgeRt.anchoredPosition = new Vector2(5f, -4f);
-		badgeRt.sizeDelta = new Vector2(44f, 19f);
-		UnityEngine.UI.Image badgeImg = badgeGo.AddComponent<UnityEngine.UI.Image>();
-		badgeImg.sprite = XingShuUIAssetService.GetRoundedFallbackSprite(10);
-		badgeImg.type = UnityEngine.UI.Image.Type.Sliced;
-		badgeImg.color = XingShuUITheme.Pink;
-		badgeImg.raycastTarget = false;
-		XingShuUIFactory.AddOutline(badgeGo, new Color(0.08f, 0.06f, 0.10f, 1f), new Vector2(1f, -1f));
-		_nativeSpeedBadgeText = XingShuUIFactory.CreateText(badgeGo, "BadgeText", "星枢", 11, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-		XingShuDetailLayout.Fill(_nativeSpeedBadgeText.rectTransform, 2f, 0f, 2f, 0f);
-		XingShuUIFactory.AddOutline(_nativeSpeedBadgeText.gameObject, new Color(0.25f, 0.02f, 0.12f, 1f), new Vector2(1f, -1f));
+		BuildBall();
 
 		// 2. 快捷控制气泡 Canvas（按当前 UI 中心三套皮肤区分：原版精致 / 毛玻璃 / 漫画贴纸）
 		BuildProgrammaticQuickMenu(XingShuUICenter.SkinStyle);
@@ -1331,70 +1231,6 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		vRt.sizeDelta = new Vector2(76f, 24f);
 	}
 
-	private Sprite GetOrCreateCustomOrbSprite()
-	{
-		if (_customOrbSprite != null) return _customOrbSprite;
-		const int sz = 192;
-		float half = (sz - 1) * 0.5f;
-		float outerR = sz * 0.46f;
-		Color32[] px = new Color32[sz * sz];
-		for (int y = 0; y < sz; y++)
-		{
-			float ny = (y - half) / outerR;
-			for (int x = 0; x < sz; x++)
-			{
-				float nx = (x - half) / outerR;
-				float d = Mathf.Sqrt(nx * nx + ny * ny);
-				float edge = (1f - d) * outerR;
-				if (edge <= -0.8f)
-				{
-					px[y * sz + x] = new Color32(0, 0, 0, 0);
-					continue;
-				}
-				float alpha = Mathf.Clamp01(edge + 0.8f);
-				// Deep indigo -> twilight violet gradient background
-				float grad = Mathf.Clamp01(0.5f + 0.45f * (nx - ny));
-				Color bg = Color.Lerp(new Color(0.11f, 0.16f, 0.34f, 1f), new Color(0.24f, 0.14f, 0.38f, 1f), grad);
-				// Subtle diagonal nebula highlight
-				float glow = Mathf.Exp(-d * d * 2.2f) * 0.24f;
-				bg = Color.Lerp(bg, new Color(0.32f, 0.58f, 0.96f, 1f), glow);
-				// Thin cyan-to-rose specular rim
-				if (d > 0.86f)
-				{
-					Color rim = Color.Lerp(new Color(0.38f, 0.86f, 1f, 1f), new Color(1f, 0.36f, 0.68f, 1f), Mathf.Clamp01(0.5f + 0.5f * nx));
-					float rimMix = Mathf.Clamp01((d - 0.86f) / 0.10f) * 0.85f;
-					bg = Color.Lerp(bg, rim, rimMix);
-				}
-				// Sharp 4-point Astral Star emblem in pure white
-				float ax = Mathf.Abs(nx);
-				float ay = Mathf.Abs(ny);
-				float starDist = Mathf.Pow(ax + 0.0001f, 0.62f) + Mathf.Pow(ay + 0.0001f, 0.62f);
-				float starMask = Mathf.Clamp01((Mathf.Pow(0.62f, 0.62f) - starDist) * 26f + 0.5f);
-				// Soft inner core highlight
-				float core = Mathf.Clamp01(1f - d * 4.5f) * 0.35f;
-				// Four tiny diagonal gold sparkle dots at 45 degrees
-				float d45 = Mathf.Sqrt((ax - 0.33f) * (ax - 0.33f) + (ay - 0.33f) * (ay - 0.33f));
-				float spark = Mathf.Clamp01((0.055f - d45) * 42f + 0.5f);
-				Color col = bg + new Color(core * 0.5f, core * 0.8f, core, 0f);
-				col = Color.Lerp(col, new Color(1f, 0.86f, 0.42f, 1f), spark);
-				col = Color.Lerp(col, Color.white, starMask);
-				col.a = alpha;
-				px[y * sz + x] = col;
-			}
-		}
-		_customOrbTex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
-		_customOrbTex.name = "XINGSHU_CustomOrbTex";
-		_customOrbTex.filterMode = FilterMode.Bilinear;
-		_customOrbTex.wrapMode = TextureWrapMode.Clamp;
-		_customOrbTex.hideFlags = HideFlags.HideAndDontSave;
-		_customOrbTex.SetPixels32(px);
-		_customOrbTex.Apply(false, true);
-		_customOrbSprite = Sprite.Create(_customOrbTex, new Rect(0f, 0f, sz, sz), new Vector2(0.5f, 0.5f), 100f);
-		_customOrbSprite.name = "XINGSHU_CustomOrbSprite";
-		_customOrbSprite.hideFlags = HideFlags.HideAndDontSave;
-		return _customOrbSprite;
-	}
-
 	private static bool ReadSpeedEnabled()
 	{
 		return XingShuSpeedEngineCoordinator.CurrentEngine == XingShuSpeedEngineMode.NativeHook
@@ -1427,11 +1263,6 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	{
 		bool speedEnabled = ReadSpeedEnabled();
 		float speedVal = ReadConfiguredSpeed();
-		if (_nativeSpeedBadgeText != null)
-		{
-			string nextBadge = speedEnabled ? $"{speedVal:F1}x" : "星枢";
-			if (_nativeSpeedBadgeText.text != nextBadge) _nativeSpeedBadgeText.text = nextBadge;
-		}
 		if (_menuOpen && _usingNativeBallUI)
 		{
 			_pluginQuickMenu?.Sync();
@@ -2437,7 +2268,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		{
 			float sw = Mathf.Max(1f, Screen.width);
 			float sh = Mathf.Max(1f, Screen.height);
-			Rect ball = _isUGUIMode ? XingShuOverlayInput.ScreenRect(_ballButtonRt) : XingShuOverlayInput.ScaledRect(_ballRect, EffectiveScale);
+			Rect ball = _ballView != null ? _ballView.Stands : XingShuOverlayInput.ScaledRect(_ballRect, EffectiveScale);
 			return new Rect(ball.x / sw, ball.y / sh, ball.width / sw, ball.height / sh);
 		}
 	}
@@ -2480,7 +2311,6 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	{
 		_coreUpdateShortVersion = shortVersion ?? string.Empty;
 		if (Instance == null) return;
-		Instance.SyncCoreUpdateBadge();
 		if (showStartupToast && !string.IsNullOrEmpty(_coreUpdateShortVersion))
 		{
 			Instance.ShowToast(XingShuRuntime.UI.XingShuUICenter.BoardActive
@@ -2492,50 +2322,6 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	internal static void ClearCoreUpdateBadge()
 	{
 		_coreUpdateShortVersion = string.Empty;
-		if (Instance != null) Instance.SyncCoreUpdateBadge();
-	}
-
-	private void SyncCoreUpdateBadge()
-	{
-		bool show = !string.IsNullOrEmpty(_coreUpdateShortVersion);
-		if (!show)
-		{
-			if (_coreUpdateBadgeObj != null && _coreUpdateBadgeObj.activeSelf)
-				_coreUpdateBadgeObj.SetActive(false);
-			return;
-		}
-		if (!_isUGUIMode || _ballButtonRt == null) return;
-		if (_coreUpdateBadgeObj == null)
-		{
-			_coreUpdateBadgeObj = new GameObject("CoreUpdateBadge", typeof(RectTransform));
-			_coreUpdateBadgeObj.transform.SetParent(_ballButtonRt, false);
-			RectTransform brt = _coreUpdateBadgeObj.GetComponent<RectTransform>();
-			brt.anchorMin = brt.anchorMax = new Vector2(1f, 1f);
-			brt.pivot = new Vector2(1f, 1f);
-			brt.anchoredPosition = new Vector2(4f, 4f);
-			brt.sizeDelta = new Vector2(22f, 22f);
-
-			UnityEngine.UI.Image dotImg = _coreUpdateBadgeObj.AddComponent<UnityEngine.UI.Image>();
-			dotImg.sprite = XingShuRuntime.UI.XingShuGlassSkin.GetRoundedPanelSprite(
-				11,
-				new Color(0.94f, 0.22f, 0.38f, 1f),
-				Color.white,
-				1.8f);
-			dotImg.type = UnityEngine.UI.Image.Type.Sliced;
-			dotImg.color = Color.white;
-			dotImg.raycastTarget = false;
-
-			Text dotTxt = XingShuRuntime.UI.XingShuUIFactory.CreateText(
-				_coreUpdateBadgeObj, "Label", "新", 11, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-			dotTxt.raycastTarget = false;
-			RectTransform trt = dotTxt.rectTransform;
-			trt.anchorMin = Vector2.zero;
-			trt.anchorMax = Vector2.one;
-			trt.offsetMin = Vector2.zero;
-			trt.offsetMax = Vector2.zero;
-		}
-		if (!_coreUpdateBadgeObj.activeSelf) _coreUpdateBadgeObj.SetActive(true);
-		_coreUpdateBadgeObj.transform.SetAsLastSibling();
 	}
 
 	private void Update()
@@ -2553,17 +2339,8 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		// UGUI 路径动态入口视觉与 Tooltip 刷新
 		if (_isUGUIMode && _ballButtonRt != null)
 		{
-			if (!string.IsNullOrEmpty(_coreUpdateShortVersion) && (_coreUpdateBadgeObj == null || !_coreUpdateBadgeObj.activeSelf))
-			{
-				SyncCoreUpdateBadge();
-			}
 			if (_usingNativeBallUI)
 			{
-				if (_nativeRingImg != null)
-				{
-					bool highlight = _menuOpen || XingShuRuntime.UI.XingShuUICenter.IsOpen || (_isHoveringUGUI && !_isDragging);
-					_nativeRingImg.color = highlight ? XingShuUITheme.Pink : XingShuUITheme.Yellow;
-				}
 				if (!XingShuRuntime.UI.XingShuUICenter.BoardActive && Time.unscaledTime - _lastVisualUpdate >= 0.2f)
 				{
 					_lastVisualUpdate = Time.unscaledTime;
@@ -2592,56 +2369,9 @@ internal sealed class AssistBallGUI : MonoBehaviour
 				}
 			}
 
-			if (_isHoveringUGUI && !_isDragging && !XingShuRuntime.UI.XingShuUICenter.IsOpen)
-			{
-				_uguiHoverTimer += Time.unscaledDeltaTime;
-				if (_uguiHoverTimer >= 0.35f)
-				{
-					ShowUGUITooltip();
-				}
-			}
-			else
-			{
-				_uguiHoverTimer = 0f;
-				if (_uguiTooltipObj != null && _uguiTooltipObj.activeSelf)
-				{
-					_uguiTooltipObj.SetActive(false);
-				}
-			}
 		}
 
-		// UGUI 贴边自动隐藏与微露条 (Reveal Strip) 物理计算
-		if (_isUGUIMode && _ballButtonRt != null && !_isDragging)
-		{
-			float effectiveScale = EffectiveScale;
-			float canvasW = (float)Screen.width / effectiveScale;
-			float canvasH = (float)Screen.height / effectiveScale;
-			// 严格保证在各分辨率和缩放倍率下，微露条物理像素为 20px (安全范围 16px ~ 24px)
-			float revealStrip = AssistBallPolicy.Reveal(_ballSize, effectiveScale, XingShuMobileUIHelper.IsMobile);
-
-			float leftEdgeX = -canvasW + _ballSize * 0.5f;
-			float rightEdgeX = -_ballSize * 0.5f;
-
-			if (_autoHide && _dockSide == AssistDockSide.None)
-			{
-				float distLeft = Mathf.Abs(_ballPos.x - leftEdgeX);
-				float distRight = Mathf.Abs(_ballPos.x - rightEdgeX);
-				_dockSide = (distLeft <= distRight) ? AssistDockSide.Left : AssistDockSide.Right;
-				_ballPos.x = (_dockSide == AssistDockSide.Left) ? leftEdgeX : rightEdgeX;
-			}
-
-			float normalX = (_dockSide == AssistDockSide.Left) ? leftEdgeX : ((_dockSide == AssistDockSide.Right) ? rightEdgeX : Mathf.Clamp(_ballPos.x, leftEdgeX, rightEdgeX));
-			float hiddenX = (_dockSide == AssistDockSide.Left) ? (-canvasW + revealStrip - _ballSize * 0.5f) : ((_dockSide == AssistDockSide.Right) ? (_ballSize * 0.5f - revealStrip) : _ballPos.x);
-			float targetY = Mathf.Clamp(_ballPos.y, -canvasH + _ballSize * 0.5f, -_ballSize * 0.5f);
-
-			// 鼠标悬停、菜单展开或功能中心打开时自动唤出全显
-			bool shouldHide = AssistBallPolicy.ShouldHide(_autoHide, _dockSide != AssistDockSide.None,
-				XingShuMobileUIHelper.IsMobile, _isDragging, _isHoveringUGUI,
-				_menuOpen || XingShuRuntime.UI.XingShuUICenter.IsOpen, Time.unscaledTime, _lastBallInteraction);
-			Vector2 targetPos = new Vector2(shouldHide ? hiddenX : normalX, targetY);
-
-			_ballButtonRt.anchoredPosition = Vector2.Lerp(_ballButtonRt.anchoredPosition, targetPos, Time.unscaledDeltaTime * 15f);
-		}
+		TickBall();
 
 		if (XingShuMobileUIHelper.IsMobile)
 		{
@@ -2701,7 +2431,12 @@ internal sealed class AssistBallGUI : MonoBehaviour
 				_dragStartMousePos = e.position;
 				_dragStartBallPos = _ballButtonRt.anchoredPosition;
 			}
-			// Track B (Phase 2D-7D): 移除旧版右键菜单入口，右键不触发 ToggleMenu (no-op)
+			else if (e.button == PointerEventData.InputButton.Right && _usingNativeBallUI)
+			{
+				_lastBallInteraction = Time.unscaledTime;
+				if (_menuOpen) SetMenuOpen(open: false);
+				XingShuRuntime.UI.XingShuUICenter.Toggle();
+			}
 		}
 	}
 
@@ -2744,7 +2479,7 @@ internal sealed class AssistBallGUI : MonoBehaviour
 	{
 		if (_isDragging && e.pointerId == _pointerId)
 		{
-			bool wasClick = !_hasMoved && (e.position - _dragStartMousePos).sqrMagnitude <= TouchSlopPixels * TouchSlopPixels && RectTransformUtility.RectangleContainsScreenPoint(_ballButtonRt, e.position, e.pressEventCamera);
+			bool wasClick = !_hasMoved && (e.position - _dragStartMousePos).sqrMagnitude <= TouchSlopPixels * TouchSlopPixels && RectTransformUtility.RectangleContainsScreenPoint(_ballTouchRt, e.position, e.pressEventCamera);
 			CancelPointer();
 			if (wasClick)
 			{
@@ -2764,23 +2499,10 @@ internal sealed class AssistBallGUI : MonoBehaviour
 			}
 			else
 			{
-				if (_autoHide)
-				{
-					float effectiveScale = EffectiveScale;
-					float canvasW = (float)Screen.width / effectiveScale;
-					float leftEdgeX = -canvasW + _ballSize * 0.5f;
-					float rightEdgeX = -_ballSize * 0.5f;
-					float distLeft = Mathf.Abs(_ballButtonRt.anchoredPosition.x - leftEdgeX);
-					float distRight = Mathf.Abs(_ballButtonRt.anchoredPosition.x - rightEdgeX);
-					_dockSide = (distLeft <= distRight) ? AssistDockSide.Left : AssistDockSide.Right;
-					_ballPos = new Vector2((_dockSide == AssistDockSide.Left) ? leftEdgeX : rightEdgeX, _ballButtonRt.anchoredPosition.y);
-					_ballButtonRt.anchoredPosition = _ballPos;
-				}
-				else
-				{
-					_dockSide = AssistDockSide.None;
-					_ballPos = _ballButtonRt.anchoredPosition;
-				}
+				_ballPos = _ballButtonRt.anchoredPosition;
+				_dockSide = _autoHide ? NearestEdge(_ballPos.x) : AssistDockSide.None;
+				// It slides there by itself.
+				if (_autoHide) _ballPos.x = EdgeX(_dockSide);
 				SaveConfig();
 			}
 		}
@@ -2798,114 +2520,6 @@ internal sealed class AssistBallGUI : MonoBehaviour
 		if (_uguiTooltipObj != null)
 		{
 			_uguiTooltipObj.SetActive(false);
-		}
-	}
-
-	private void ShowUGUITooltip()
-	{
-		if (_uguiTooltipObj == null && _ballButtonRt != null)
-		{
-			_uguiTooltipObj = new GameObject("XINGSHU_FloatingTooltip", typeof(RectTransform));
-			_uguiTooltipObj.transform.SetParent(_ballButtonRt.parent, false);
-
-			RectTransform ttRt = _uguiTooltipObj.GetComponent<RectTransform>();
-			ttRt.pivot = new Vector2(1f, 0.5f);
-			ttRt.anchorMin = new Vector2(1f, 1f);
-			ttRt.anchorMax = new Vector2(1f, 1f);
-			ttRt.sizeDelta = new Vector2(156f, 48f);
-
-			UnityEngine.UI.Image bg = _uguiTooltipObj.AddComponent<UnityEngine.UI.Image>();
-			bg.sprite = XingShuRuntime.UI.XingShuUIAssetService.GetSprite("card_base.png");
-			bg.type = UnityEngine.UI.Image.Type.Sliced;
-			bg.color = Color.white;
-			bg.raycastTarget = false;
-
-			GameObject titleGo = new GameObject("Title", typeof(RectTransform));
-			titleGo.transform.SetParent(_uguiTooltipObj.transform, false);
-			Text titleTxt = titleGo.AddComponent<Text>();
-			titleTxt.text = "星枢功能中心";
-			titleTxt.font = XingShuRuntime.UI.XingShuUITheme.GetMainFont();
-			titleTxt.fontSize = 13;
-			titleTxt.fontStyle = FontStyle.Bold;
-			titleTxt.color = XingShuRuntime.UI.XingShuUITheme.PrimaryText;
-			titleTxt.alignment = TextAnchor.UpperLeft;
-			titleTxt.raycastTarget = false;
-			RectTransform tRt = titleTxt.rectTransform;
-			tRt.anchorMin = Vector2.zero;
-			tRt.anchorMax = Vector2.one;
-			tRt.offsetMin = new Vector2(10f, 20f);
-			tRt.offsetMax = new Vector2(-8f, -5f);
-
-			GameObject subGo = new GameObject("Sub", typeof(RectTransform));
-			subGo.transform.SetParent(_uguiTooltipObj.transform, false);
-			Text subTxt = subGo.AddComponent<Text>();
-			subTxt.text = "左键打开 / 拖动移动";
-			subTxt.font = XingShuRuntime.UI.XingShuUITheme.GetMainFont();
-			subTxt.fontSize = 10;
-			subTxt.color = XingShuRuntime.UI.XingShuUITheme.SecondaryText;
-			subTxt.alignment = TextAnchor.LowerLeft;
-			subTxt.raycastTarget = false;
-			RectTransform sRt = subTxt.rectTransform;
-			sRt.anchorMin = Vector2.zero;
-			sRt.anchorMax = Vector2.one;
-			sRt.offsetMin = new Vector2(10f, 5f);
-			sRt.offsetMax = new Vector2(-8f, -20f);
-		}
-
-		if (_uguiTooltipObj != null && _ballButtonRt != null)
-		{
-			int uiStyle = XingShuRuntime.UI.XingShuUICenter.SkinStyle;
-			bool glass = uiStyle == 1;
-			bool comic = uiStyle == 2;
-			if (comic) XingShuRuntime.UI.XingShuComicSkin.EnsurePaletteInitialized();
-			UnityEngine.UI.Image bg = _uguiTooltipObj.GetComponent<UnityEngine.UI.Image>();
-			if (bg != null)
-			{
-				bg.sprite = glass
-					? XingShuRuntime.UI.XingShuGlassSkin.ShellSprite
-					: (comic ? XingShuRuntime.UI.XingShuComicSkin.CardSprite : XingShuRuntime.UI.XingShuVanillaSkin.CardSprite);
-				bg.type = UnityEngine.UI.Image.Type.Sliced;
-				bg.color = Color.white;
-			}
-			Text titleTxt = _uguiTooltipObj.transform.Find("Title")?.GetComponent<Text>();
-			if (titleTxt != null)
-			{
-				titleTxt.color = glass
-					? XingShuRuntime.UI.XingShuGlassSkin.TextPrimary
-					: (comic ? XingShuRuntime.UI.XingShuComicSkin.TextPrimary : XingShuRuntime.UI.XingShuVanillaSkin.TextPrimary);
-				XingShuRuntime.UI.XingShuUITheme.ApplyCrispFont(titleTxt, glass || comic);
-			}
-			Text subTxt = _uguiTooltipObj.transform.Find("Sub")?.GetComponent<Text>();
-			if (subTxt != null)
-			{
-				subTxt.color = glass
-					? XingShuRuntime.UI.XingShuGlassSkin.TextSecondary
-					: (comic ? XingShuRuntime.UI.XingShuComicSkin.TextSecondary : XingShuRuntime.UI.XingShuVanillaSkin.TextSecondary);
-				XingShuRuntime.UI.XingShuUITheme.ApplyCrispFont(subTxt, glass || comic);
-			}
-
-			RectTransform ttRt = _uguiTooltipObj.GetComponent<RectTransform>();
-			Vector2 ballPos = _ballButtonRt.anchoredPosition;
-			float effectiveScale = Mathf.Max(0.1f, EffectiveScale);
-			float canvasW = (float)Screen.width / effectiveScale;
-			float canvasH = (float)Screen.height / effectiveScale;
-			float ttW = ttRt.sizeDelta.x;
-			float ttH = ttRt.sizeDelta.y;
-			float leftX = ballPos.x - _ballSize * 0.5f - 8f;
-			float x;
-			if (leftX - ttW < -canvasW + 8f)
-			{
-				ttRt.pivot = new Vector2(0f, 0.5f);
-				x = Mathf.Min(ballPos.x + _ballSize * 0.5f + 8f, -ttW - 8f);
-			}
-			else
-			{
-				ttRt.pivot = new Vector2(1f, 0.5f);
-				x = leftX;
-			}
-			float y = Mathf.Clamp(ballPos.y, -canvasH + ttH * 0.5f + 6f, -ttH * 0.5f - 6f);
-			ttRt.anchoredPosition = new Vector2(x, y);
-			_uguiTooltipObj.SetActive(true);
 		}
 	}
 

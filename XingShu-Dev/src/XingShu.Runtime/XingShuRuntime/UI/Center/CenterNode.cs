@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XingShuRuntime.UI.Center;
 
-internal enum CenterShape { Group, Plate, Glyph, Text, Dots, Scroll, Input, Slider, Mesh, Head }
+internal enum CenterShape { Group, Plate, Glyph, Text, Dots, Scroll, Input, Slider, Mesh, Head, Ball }
 
 internal enum CenterAlign { Left, Middle, Right }
 
@@ -144,6 +144,11 @@ internal sealed class CenterNode
     internal float Value;
     internal bool Idle;
     internal Action<float> Slide;
+
+    // Ball: its look is in Text and the figure in Value. It stands as usual, 1 is open, 2 at a higher speed, 3 with a new
+    // version. A live one moves like that in the game.
+    internal int Stands;
+    internal bool Live;
 
     // Input.
     internal string Hint, Context;

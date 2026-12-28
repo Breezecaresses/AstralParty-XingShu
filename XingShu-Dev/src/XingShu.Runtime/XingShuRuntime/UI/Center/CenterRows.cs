@@ -448,7 +448,7 @@ internal sealed partial class CenterWindow
     // ── The pages of the window itself ──
 
     private static readonly CenterItem WindowSize = new CenterItem { Id = "window-size", Name = "窗口大小", Least = 65f, Most = 100f, Step = 5f, Unit = "%" };
-    private static readonly CenterItem BallSize = new CenterItem { Id = "ball-size", Name = "悬浮球大小", Least = 36f, Most = 200f, Step = 4f };
+    private const float LeastBall = 36f, LeastTouchedBall = 48f, MostBall = 200f;
     private static readonly CenterItem BallSolid = new CenterItem { Id = "ball-solid", Name = "悬浮球不透明度", Least = 20f, Most = 100f, Step = 5f, Unit = "%" };
 
     private float DrawLook(CenterNode into, float x, float y, float w)
@@ -474,13 +474,20 @@ internal sealed partial class CenterWindow
             y += at + 66f;
         }
         y = LookSlider(into, WindowSize, x, y, w);
-        y = LookSlider(into, BallSize, x, y, w);
-        y = LookSlider(into, BallSolid, x, y, w, "悬浮球旁的说明和画面顶部的提示也一起变");
+        y = DrawBallLine(into, x, y, w);
+        // Every step of it is one that is seen.
+        float step = _world.BallStep;
+        y = LookSlider(into, new CenterItem
+        {
+            Id = "ball-size", Name = "悬浮球大小", Step = step,
+            Least = (float)Math.Ceiling((_world.IsMobile ? LeastTouchedBall : LeastBall) / step - .01f) * step, Most = (float)Math.Floor(MostBall / step + .01f) * step,
+        }, x, y, w);
+        y = LookSlider(into, BallSolid, x, y, w, "鼠标碰到时会完全显示。画面顶部的提示也一起变");
         CenterBinding hide = _world.Store.Item("look", "ball-hide");
         if (hide != null)
         {
             CenterNode line = into.Group(x, y, w, 0f, "ball");
-            float next = Begin(line, 0f, 0f, w, "贴边自动隐藏", "悬浮球会吸到屏幕左边或右边，不用时只露出一小条", w - 78f, 44f, false, out float middle);
+            float next = Begin(line, 0f, 0f, w, "贴边自动隐藏", "悬浮球会吸到屏幕左边或右边，不用时只探出半个", w - 78f, 44f, false, out float middle);
             SwitchAt(line, w - 64f, middle - 22f, hide.On, false, "贴边自动隐藏", () => Write(hide, hide.On ? 0f : 1f));
             y += next;
         }
@@ -576,7 +583,7 @@ internal sealed partial class CenterWindow
         var back = new List<Action>();
         Action also = _world.Store.Also("look")?.Invoke();
         if (also != null) back.Add(also);
-        foreach (string id in new[] { "window-size", "ball-size", "ball-solid", "ball-hide" })
+        foreach (string id in new[] { "window-size", LookKey, FigureKey, "ball-size", "ball-solid", "ball-hide" })
         {
             CenterBinding binding = _world.Store.Item("look", id);
             if (binding != null) Restore(binding, back);
