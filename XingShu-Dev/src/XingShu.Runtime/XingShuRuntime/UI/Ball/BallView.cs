@@ -128,6 +128,12 @@ internal sealed class BallView
             if (right) to = width;
             else from = 0f;
         }
+        if (pose.Dock != 0 && XingShuMobileUIHelper.IsMobile)
+        {
+            float minTouch = Mathf.Max(32f * place.Scale, to - from);
+            if (right) from = Mathf.Min(from, width - minTouch);
+            else to = Mathf.Max(to, minTouch);
+        }
         from = Mathf.Clamp(from, 0f, width);
         to = Mathf.Clamp(to, from, width);
         Set(_touchAt, from, bottom, to - from, size, place.Scale);

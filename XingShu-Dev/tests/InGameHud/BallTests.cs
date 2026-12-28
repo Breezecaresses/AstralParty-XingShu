@@ -51,6 +51,7 @@ internal static class BallTests
         Figure(3, Skin, (x, y) => y > 8 || x < 4 || x > 11),
         Figure(4, Skin, (x, y) => x == 7),
         Figure(5, Skin, (x, y) => false),
+        Figure(6, Skin, (x, y) => x < 3 && y < 3),
     };
 
     private static IEnumerable<int> Of(params int[][] paths)
@@ -444,5 +445,17 @@ internal static class BallTests
         motion.Step(now, state);
         Check(Math.Abs(motion.Out - reached) < 2, "called back it jumps");
         Check(Started(new BallMotion.State { Look = BallLook.All[0], Speed = "", Dock = true, Room = 30 }).Pose.Dock == 1, "found put away, it has to be there at once");
+
+        // Clock step-back during figure swap or drag must never produce negative pose indices.
+        BallMotion.State back = Usual(BallLook.All[0]);
+        BallMotion mBack = Started(back);
+        back.Figure = 109;
+        mBack.Step(200, back);
+        mBack.Step(100, back);
+        Check(mBack.Pose.Hide >= 0 && mBack.Pose.Hide <= 3, "clock step-back produced negative hide index");
+        back.Drag = true;
+        mBack.Step(250, back);
+        mBack.Step(50, back);
+        Check(mBack.Pose.Carry >= 1 && mBack.Pose.Carry <= 2, "clock step-back produced invalid carry frame");
     }
 }

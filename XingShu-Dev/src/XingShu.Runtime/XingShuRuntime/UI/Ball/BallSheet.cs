@@ -71,6 +71,7 @@ internal sealed class BallSheet
         if (Mathf.Abs(whole - cell) <= cell * .05f)
         {
             if (image.texture != _picture) image.texture = _picture;
+            Drop();
             return whole;
         }
         // Cells that are finer than those of the others do not always come out even.
@@ -100,12 +101,18 @@ internal sealed class BallSheet
         if (image.texture != _large) image.texture = _large;
     }
 
-    private void Drop()
+    internal void MarkDirty()
+    {
+        _changed = true;
+    }
+
+    internal void Drop()
     {
         if (_large == null) return;
         _large.Release();
         UnityEngine.Object.Destroy(_large);
         _large = null;
+        _changed = true;
     }
 
     internal void Destroy()

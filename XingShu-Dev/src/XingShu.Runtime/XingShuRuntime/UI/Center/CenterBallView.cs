@@ -98,6 +98,18 @@ internal sealed class CenterBallView : MonoBehaviour
         if (image.rectTransform.sizeDelta != size) image.rectTransform.sizeDelta = size;
     }
 
+    private void OnEnable()
+    {
+        _sheet.MarkDirty();
+        _smoke.MarkDirty();
+    }
+
+    private void OnDisable()
+    {
+        _sheet.Drop();
+        _smoke.Drop();
+    }
+
     private void OnDestroy()
     {
         _sheet.Destroy();

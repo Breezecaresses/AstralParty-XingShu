@@ -291,20 +291,26 @@ internal sealed class BallPatch : BallLook
 
         // Folded along x + y = fold. First the shadow, then the back of the cloth, then the fold itself.
         int fold = cloth.Far - (Math.Max(10, cloth.Far - 80 >> 1) * lift >> 4), shadow = lift < 11 ? 1 : lift < 17 ? 2 : 3;
-        for (int y = fold - N + 1; y < N; y++)
-        for (int x = fold - y + 1; x < N; x++)
+        for (int y = Math.Max(0, fold - N + 1); y < N; y++)
+        for (int x = Math.Max(0, fold - y + 1); x < N; x++)
         {
-            int k = (fold - x - 1) * N + fold - y - shadow;
-            if (kind[y * N + x] != 0 && ink[k] >= 0) ink[k] = BallColor.Mix(ink[k], Ink, .3);
+            if (kind[y * N + x] == 0) continue;
+            int ty = fold - x - 1, tx = fold - y - shadow;
+            if (ty < 0 || ty >= N || tx < 0 || tx >= N) continue;
+            int k = ty * N + tx;
+            if (ink[k] >= 0) ink[k] = BallColor.Mix(ink[k], Ink, .3);
         }
-        for (int y = fold - N + 1; y < N; y++)
-        for (int x = fold - y + 1; x < N; x++)
+        for (int y = Math.Max(0, fold - N + 1); y < N; y++)
+        for (int x = Math.Max(0, fold - y + 1); x < N; x++)
         {
             int part = kind[y * N + x];
-            if (part != 0) ink[(fold - x) * N + fold - y] = part == Outline ? Ink : part == StitchDark ? BackDark : BackLight;
+            if (part == 0) continue;
+            int ty = fold - x, tx = fold - y;
+            if (ty < 0 || ty >= N || tx < 0 || tx >= N) continue;
+            ink[ty * N + tx] = part == Outline ? Ink : part == StitchDark ? BackDark : BackLight;
         }
-        for (int y = fold - N; y < N; y++)
-        for (int x = fold - y - 1; x < N; x++)
+        for (int y = Math.Max(0, fold - N); y < N; y++)
+        for (int x = Math.Max(0, fold - y - 1); x < N; x++)
         {
             int k = y * N + x;
             if (x + y > fold + 1) ink[k] = -1;

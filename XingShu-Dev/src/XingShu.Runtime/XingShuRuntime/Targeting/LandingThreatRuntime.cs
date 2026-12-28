@@ -216,6 +216,11 @@ namespace XingShuRuntime.Targeting
             Debug.Log("[XingShu Targeting] 落点受击预警模块已初始化 (landing-threat-count)");
         }
 
+        private void OnDisable()
+        {
+            DropMarks();
+        }
+
         private void OnDestroy()
         {
             DropMarks();
@@ -310,7 +315,7 @@ namespace XingShuRuntime.Targeting
                 || !SimpleSingletonProvider<GameLogicManager>.hasInstance
                 || !SimpleSingletonProvider<LandManager>.hasInstance)
             {
-                ClearActiveState("进入有怪物的对局后，这里会列出每个落点的情况。");
+                ClearBattleSession("进入有怪物的对局后，这里会列出每个落点的情况。");
                 return;
             }
 
@@ -318,13 +323,13 @@ namespace XingShuRuntime.Targeting
             var room = logic?.room?.curRoomInfo;
             if (room == null || logic.battle?.PlayerDatas == null)
             {
-                ClearActiveState("进入有怪物的对局后，这里会列出每个落点的情况。");
+                ClearBattleSession("进入有怪物的对局后，这里会列出每个落点的情况。");
                 return;
             }
 
             if (!HandCardDisplayManager.IsPVEMode())
             {
-                ClearActiveState("这一局没有怪物，不需要落点受击预警。");
+                ClearBattleSession("这一局没有怪物，不需要落点受击预警。");
                 return;
             }
 
@@ -348,7 +353,9 @@ namespace XingShuRuntime.Targeting
             var self = logic.battle.GetSelfPlayerData();
             long selfId = self?.player != null ? self.player.Id : 0L;
             // Then the game takes the player who is being followed for the one at this screen.
-            bool watching = logic.replay?.Session?.IsReplay == true || logic.watch?.PlayerIsWatcher() == true;
+            bool watching = logic.replay?.Session?.IsReplay == true
+                || logic.watch?.PlayerIsWatcher() == true
+                || XingShu.Spectator.SpectatorStateStore.IsInSpectatorSession();
 
             long actorId = 0L;
             GList dice = null;
@@ -356,7 +363,7 @@ namespace XingShuRuntime.Targeting
             var targets = new List<LandingTargetEntry>(8);
 
             // The window for the remote dice lies over the board, and nobody chooses a way under it.
-            if (_showOnRemoteDice && ui != null && TryCollectRemoteDiceTargets(ui, nodeDict, self, targets, out dice)) actorId = selfId;
+            if (!watching && _showOnRemoteDice && ui != null && TryCollectRemoteDiceTargets(ui, nodeDict, self, targets, out dice)) actorId = selfId;
             else if (!watching && ui != null && TryCollectGateTargets(ui, logic.battle, selfId, targets, out gate)) actorId = selfId;
             else if (!TryCollectRoadLineTargets(selfId, watching, targets, out actorId)) targets.Clear();
 
@@ -404,7 +411,7 @@ namespace XingShuRuntime.Targeting
             bool away = NativeHideUiHelper.IsWindowInHideUi(window);
             for (int i = 0; i < cards.numChildren && output.Count < MaxRenderedTargets; i++)
             {
-                if (!(cards.GetChildAt(i) is UIButton_MonsterItem card) || !(card.data is long id)) continue;
+                if (!(cards.GetChildAt(i) is UIButton_MonsterItem card) || !TryReadMonsterId(card.data, out long id)) continue;
                 BattlePlayerData monster = battle.GetPlayerDataById(id);
                 UnitLand land = monster?.CharacterInst != null ? monster.CharacterInst.standLand : null;
                 // On the board, one note for each tile.
@@ -413,6 +420,15 @@ namespace XingShuRuntime.Targeting
             }
             if (!away) gate = window;
             return output.Count > 0;
+        }
+
+        private static bool TryReadMonsterId(object data, out long id)
+        {
+            if (data is long l) { id = l; return true; }
+            if (data is int i) { id = i; return true; }
+            if (data != null && long.TryParse(data.ToString(), out id)) return true;
+            id = 0L;
+            return false;
         }
 
         private bool TryCollectRoadLineTargets(long selfId, bool watching, List<LandingTargetEntry> output, out long actorId)
@@ -861,6 +877,11 @@ namespace XingShuRuntime.Targeting
                 HideMarks();
                 return;
             }
+            if (window != null && HandCardVisibility.BlockingWindow != nameof(CardWindow))
+            {
+                HideMarks();
+                return;
+            }
             EnsureLayer(window != null ? 160 : 0);
             Camera camera = BattleSceneController.inst != null && BattleSceneController.inst.mainCamera != null
                 ? BattleSceneController.inst.mainCamera
@@ -912,23 +933,30 @@ namespace XingShuRuntime.Targeting
             EnsureLayer(gate.sortingOrder + 1);
             _blocked.Clear();
             GList cards = parts.list_Monster;
+            if (cards == null || cards.isDisposed)
+            {
+                HideMarks();
+                return;
+            }
             PanelBox shown = Box(cards);
-            float floor = Math.Max(Box(parts.btn_Sure).Bottom, Box(parts.btn_Cancel).Bottom);
+            float sureBottom = parts.btn_Sure != null && !parts.btn_Sure.isDisposed ? Box(parts.btn_Sure).Bottom : shown.Bottom;
+            float cancelBottom = parts.btn_Cancel != null && !parts.btn_Cancel.isDisposed ? Box(parts.btn_Cancel).Bottom : shown.Bottom;
+            float floor = Math.Max(sureBottom, cancelBottom);
             bool buffs = false;
             for (int i = 0; i < cards.numChildren; i++)
-                if (cards.GetChildAt(i) is UIButton_MonsterItem card && card.list_buff.visible && card.list_buff.numItems > 0) buffs = true;
+                if (cards.GetChildAt(i) is UIButton_MonsterItem card && card.list_buff != null && !card.list_buff.isDisposed && card.list_buff.visible && card.list_buff.numItems > 0) buffs = true;
             int work = 2;
             foreach (LandingMark mark in _marks)
             {
                 UIButton_MonsterItem own = null;
                 for (int i = 0; i < cards.numChildren && own == null; i++)
-                    if (cards.GetChildAt(i) is UIButton_MonsterItem card && card.data is long id && id == mark.Monster) own = card;
+                    if (cards.GetChildAt(i) is UIButton_MonsterItem card && TryReadMonsterId(card.data, out long id) && id == mark.Monster) own = card;
                 if (own == null)
                 {
                     mark.Hide();
                     continue;
                 }
-                mark.Chosen = own.status.selectedIndex == 1;
+                mark.Chosen = own.status != null && own.status.selectedIndex == 1;
                 mark.ProjectCard(Box(own), shown, buffs, floor, _layer, ref work);
                 mark.Show();
             }
@@ -1065,7 +1093,7 @@ namespace XingShuRuntime.Targeting
         private LandingMark Pointed(bool window)
         {
             Stage stage = Stage.inst;
-            if (stage == null) return null;
+            if (stage == null || XingShuRuntime.UI.XingShuUICenter.UnderPointer) return null;
             if (Stage.touchScreen && stage.touchCount == 0)
             {
                 // The game keeps the tile or the card that has been tapped.
@@ -1218,6 +1246,20 @@ namespace XingShuRuntime.Targeting
             return name;
         }
 
+        private void ClearBattleSession(string statusText)
+        {
+            DropMarks();
+            _latestResults.Clear();
+            _lastTargetSig = "";
+            _room = null;
+            _attack.Clear();
+            _tileNameCache.Clear();
+            _haltPlayer = 0L;
+            _haltNode = -1;
+            _haltFrom = 0.0;
+            _summary = statusText;
+        }
+
         private void ClearActiveState(string statusText)
         {
             HideMarks();
@@ -1248,6 +1290,7 @@ namespace XingShuRuntime.Targeting
         {
             _shown = false;
             ClearMarks(0);
+            PanelTip.ReleaseOwner(_card.Fill);
             PanelParts.Drop(ref _layer);
         }
     }

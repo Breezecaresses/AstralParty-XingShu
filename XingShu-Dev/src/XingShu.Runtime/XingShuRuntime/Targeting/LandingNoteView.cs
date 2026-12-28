@@ -70,7 +70,7 @@ internal sealed class LandingMark
     private PanelLabel _lead, _number, _sign, _word, _more;
     private LandingNote _layout;
     private float _size, _pixel, _scale;
-    private int _spot;
+    private int _spot, _readyMask;
     private bool _drawn, _waits, _onCard;
     // Where the buttons of the window end that it hangs in.
     private float _floor;
@@ -115,7 +115,7 @@ internal sealed class LandingMark
         // A note at the edge of the screen would not tell which tile it belongs to.
         if (at.x < 0f || at.x > Screen.width || at.y < 0f || at.y > Screen.height) return;
         float pixel = PlayerPanelRows.Pixel;
-        float scale = _size * (XingShuMobileUIHelper.IsMobile ? 1.2f : 1f) * PanelGrid.Clamp(wide / 92f, .84f, 1f);
+        float scale = _size * (XingShuMobileUIHelper.IsMobile ? 1.2f : 1f) * PanelGrid.Clamp(wide * pixel / 92f, .84f, 1f);
         // In steps, because the texts have to be drawn again for every other size.
         if (!Drawn(layer, pixel, (float)Math.Round(scale * 12f) / 12f, false, ref work)) return;
         Vector2 middle = GRoot.inst.GlobalToLocal(new Vector2(at.x, Screen.height - at.y));
@@ -144,18 +144,20 @@ internal sealed class LandingMark
     private bool Drawn(GComponent layer, float pixel, float scale, bool onCard, ref int work)
     {
         if (onCard != _onCard) _drawn = false;
-        if (_drawn && !(_waits && Ready()) && pixel == _pixel && scale == _scale && !PanelParts.Lost(_group, layer)) return true;
+        if (_drawn && !(_waits && HeadReadyMask(onCard) != _readyMask) && pixel == _pixel && scale == _scale && !PanelParts.Lost(_group, layer)) return true;
         if (work-- > 0) Draw(layer, pixel, scale, onCard);
         // It can look like before for a moment, but it must not say what is over.
         return _drawn && !PanelParts.Lost(_group, layer);
     }
 
-    // The pictures have come since then.
-    private bool Ready()
+    // Tracks which drawn heads have finished async loading, so one missing portrait never stalls the rest.
+    private int HeadReadyMask(bool onCard)
     {
-        for (int i = 0; i < Result.Threats.Count && i < LandingNote.MostHeads; i++)
-            if (!SpawnFigures.Ready(Result.Threats[i].HeroId)) return false;
-        return true;
+        int heads = LandingNote.HeadsOf(Result.Threats.Count, onCard);
+        int mask = 0;
+        for (int i = 0; i < heads && i < Result.Threats.Count; i++)
+            if (SpawnFigures.Ready(Result.Threats[i].HeroId)) mask |= 1 << i;
+        return mask;
     }
 
     private void Draw(GComponent layer, float pixel, float scale, bool onCard)
@@ -166,6 +168,7 @@ internal sealed class LandingMark
         _scale = scale;
         _onCard = onCard;
         _waits = false;
+        _readyMask = 0;
         LandingWord word = LandingNote.Say(Result);
         bool counts = word == LandingWord.Number, alarm = counts && LandingNote.Alarms(Result);
         int ink = alarm ? PanelInk.Text : PanelInk.Ink, heads = LandingNote.HeadsOf(Result.Threats.Count, onCard);
@@ -189,7 +192,8 @@ internal sealed class LandingMark
             LandingHead head = _heads[i];
             int who = heads - 1 - i;
             if (i >= heads) head.Hide();
-            else if (!head.Draw(Result.Threats[who].HeroId, _layout.HeadX(who), _layout.HeadY, _layout.Cell, pixel)) _waits = true;
+            else if (head.Draw(Result.Threats[who].HeroId, _layout.HeadX(who), _layout.HeadY, _layout.Cell, pixel)) _readyMask |= 1 << who;
+            else _waits = true;
         }
         _paper.Mesh.Clear(pixel);
         _layout.Draw(_paper.Mesh, alarm);

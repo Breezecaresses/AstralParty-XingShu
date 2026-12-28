@@ -32,6 +32,7 @@ internal static class PlayerHeadFigure
     // One that was asked for before the game could load it. What is there already stays.
     internal static void Forget(string url)
     {
+        if (string.IsNullOrEmpty(url)) return;
         if (Figures.TryGetValue(url, out int[] figure) && figure == null) Figures.Remove(url);
     }
 

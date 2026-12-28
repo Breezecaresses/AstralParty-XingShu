@@ -22,6 +22,8 @@ internal static class BallFigures
     private static readonly Dictionary<int, BallFigure> Figures = new Dictionary<int, BallFigure>();
     private static readonly Dictionary<int, double> Asked = new Dictionary<int, double>();
     private static double _lookedAt = -LookAgain;
+    private static bool _chosenLoaded, _usualLoaded, _starterLoaded;
+    private static int _chosenCached, _usualCached, _starterCached;
     // A page full of them would make the game wait if they were all read in the same moment.
     private const int MostAtOnce = 3;
     private static int _askedIn = -1, _askedNow;
@@ -60,12 +62,14 @@ internal static class BallFigures
                 entry.Name = NameOf(entry);
                 ById[entry.Id] = entry;
             }
+            _starterLoaded = false;
         }
         catch (Exception)
         {
             // The tables are not there yet.
             Entries.Clear();
             ById.Clear();
+            _starterLoaded = false;
         }
     }
 
@@ -125,10 +129,20 @@ internal static class BallFigures
     /// <summary>What the player has chosen, or 0 for the character they play most.</summary>
     internal static int Chosen
     {
-        get => XingShuConfigService.GetInt(XingShuConfigKeys.AssistFigure, XingShuConfigKeys.AssistFigureDefault);
+        get
+        {
+            if (!_chosenLoaded)
+            {
+                _chosenCached = XingShuConfigService.GetInt(XingShuConfigKeys.AssistFigure, XingShuConfigKeys.AssistFigureDefault);
+                _chosenLoaded = true;
+            }
+            return _chosenCached;
+        }
         set
         {
             if (Chosen == value) return;
+            _chosenCached = value;
+            _chosenLoaded = true;
             XingShuConfigService.SetInt(XingShuConfigKeys.AssistFigure, value);
             XingShuConfigService.Save();
         }
@@ -148,20 +162,24 @@ internal static class BallFigures
     {
         get
         {
-            int usual = XingShuConfigService.GetInt(XingShuConfigKeys.AssistFigureUsual, 0);
+            if (!_usualLoaded)
+            {
+                _usualCached = XingShuConfigService.GetInt(XingShuConfigKeys.AssistFigureUsual, 0);
+                _usualLoaded = true;
+            }
             double now = ThinkingClock.RealSeconds();
             if (now - _lookedAt >= (UsualAsked ? LookAgain : LogInAgain))
             {
                 _lookedAt = now;
-                int most = MostPlayed(usual);
-                if (most > 0 && most != usual)
+                int most = MostPlayed(_usualCached);
+                if (most > 0 && most != _usualCached)
                 {
-                    usual = most;
-                    XingShuConfigService.SetInt(XingShuConfigKeys.AssistFigureUsual, usual);
+                    _usualCached = most;
+                    XingShuConfigService.SetInt(XingShuConfigKeys.AssistFigureUsual, _usualCached);
                     XingShuConfigService.Save();
                 }
             }
-            return Find(usual) != null ? usual : Starter;
+            return Find(_usualCached) != null ? _usualCached : Starter;
         }
     }
 
@@ -169,20 +187,38 @@ internal static class BallFigures
     internal static bool UsualAsked { get; private set; }
 
     /// <summary>The player has played matches, so that there is a character played most.</summary>
-    internal static bool UsualKnown => XingShuConfigService.GetInt(XingShuConfigKeys.AssistFigureUsual, 0) > 0;
+    internal static bool UsualKnown
+    {
+        get
+        {
+            if (!_usualLoaded)
+            {
+                _usualCached = XingShuConfigService.GetInt(XingShuConfigKeys.AssistFigureUsual, 0);
+                _usualLoaded = true;
+            }
+            return _usualCached > 0;
+        }
+    }
 
     // The first of those everybody has from the beginning.
     private static int Starter
     {
         get
         {
+            List<BallSitter> entries = All;
+            if (entries.Count == 0) return 0;
+            if (_starterLoaded) return _starterCached;
             int first = 0, place = int.MaxValue;
-            foreach (BallSitter entry in All)
+            var infoDict = StaticConfigure.Character?.InfoDict;
+            if (infoDict == null) return 0;
+            foreach (BallSitter entry in entries)
             {
-                if (entry.Monster || !StaticConfigure.Character.InfoDict.TryGetValue(entry.Id, out CharacterInfoConfigure hero) || !hero.IsDefault || hero.OrderWeight >= place) continue;
+                if (entry.Monster || !infoDict.TryGetValue(entry.Id, out CharacterInfoConfigure hero) || hero == null || !hero.IsDefault || hero.OrderWeight >= place) continue;
                 first = entry.Id;
                 place = hero.OrderWeight;
             }
+            _starterCached = first;
+            _starterLoaded = true;
             return first;
         }
     }
@@ -195,10 +231,13 @@ internal static class BallFigures
             var account = SimpleSingletonProvider<GameLogicManager>.inst.account;
             if (account == null || !account.online) return 0;
             party.model.Player player = account.GetPlayerInfo();
-            if (player == null || player.Id != account.GetPlayerID()) return 0;
-            UsualAsked = true;
+            if (player == null || player.Id != account.GetPlayerID() || player.RoleCard == null) return 0;
             var times = new Dictionary<int, long>();
-            foreach (var card in player.RoleCard) times[card.Key] = card.Value.FightCount;
+            foreach (var card in player.RoleCard)
+            {
+                if (card.Value != null) times[card.Key] = card.Value.FightCount;
+            }
+            UsualAsked = true;
             // Those played without owning them are only counted here.
             if (player.Task?.Condition1 != null && player.Task.Condition1.TryGetValue(17, out var counted) && counted?.Params != null)
                 foreach (var one in counted.Params)

@@ -210,6 +210,8 @@ namespace XingShuRuntime.MatchPort
 
         private void OnDestroy()
         {
+            _gatePlayer = 0L;
+            _gateSn = 0L;
             RestoreHooks();
             if (_instance == this) _instance = null;
         }
@@ -223,10 +225,12 @@ namespace XingShuRuntime.MatchPort
                     && SimpleSingletonProvider<SceneManager>.inst.currentType.Value == SceneType.Battle;
                 if (!inBattle || !SimpleSingletonProvider<GameLogicManager>.hasInstance)
                 {
-                    if (_roomId != 0L || _startTime != 0L)
+                    if (_roomId != 0L || _startTime != 0L || _gatePlayer != 0L || _gateSn != 0L)
                     {
                         _roomId = 0L;
                         _startTime = 0L;
+                        _gatePlayer = 0L;
+                        _gateSn = 0L;
                         _pendingPlantShopGold.Clear();
                         FannyEvents.Clear();
                         EconomyLedger.Reset(0L, 0L);

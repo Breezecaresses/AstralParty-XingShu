@@ -135,7 +135,7 @@ internal sealed class BallMotion
         Puff = 0;
         if (_puffFrom >= 0)
         {
-            int at = (int)Math.Floor((now - _puffFrom) / PuffStep);
+            int at = Math.Max(0, (int)Math.Floor((now - _puffFrom) / PuffStep));
             Puff = at < BallPuff.Steps ? at + 1 : 0;
             if (at >= 2 && _look != state.Look)
             {
@@ -203,7 +203,7 @@ internal sealed class BallMotion
         int hide = 0;
         if (_swap >= 0)
         {
-            int at = (int)Math.Floor((now - _swap) / HideStep);
+            int at = Math.Max(0, (int)Math.Floor((now - _swap) / HideStep));
             hide = at < 3 ? at + 1 : Math.Max(0, 5 - at);
             if (at >= 3) _figure = state.Figure;
             if (at >= 5) _swap = -1;
@@ -231,7 +231,7 @@ internal sealed class BallMotion
         }
         if (_place == Place.Leave)
         {
-            double t = Math.Min(1, (now - _placeFrom) / LeaveTime);
+            double t = Math.Max(0, Math.Min(1, (now - _placeFrom) / LeaveTime));
             Out = _outFrom + (state.Room - _outFrom) * t * t;
             if (t >= 1)
             {
@@ -242,7 +242,7 @@ internal sealed class BallMotion
         bool dock = false;
         if (_place == Place.Peek)
         {
-            double t = Math.Min(1, (now - _placeFrom) / PeekTime);
+            double t = Math.Max(0, Math.Min(1, (now - _placeFrom) / PeekTime));
             dock = true;
             Out = BallLook.PeekParts * (1 - t) * (1 - t);
             if (t >= 1) _place = Place.In;
@@ -254,7 +254,7 @@ internal sealed class BallMotion
         }
         else if (_place == Place.Back)
         {
-            double t = Math.Min(1, (now - _placeFrom) / BackTime);
+            double t = Math.Max(0, Math.Min(1, (now - _placeFrom) / BackTime));
             Out = _outFrom * (1 - t) * (1 - t);
             if (t >= 1)
             {
@@ -293,7 +293,7 @@ internal sealed class BallMotion
             Hop = _hop.Or0(now),
             Idle = _idle.Or0(now),
             Lean = state.Drag ? _lean : 0,
-            Carry = state.Drag ? 1 + (int)Math.Floor((now - _dragFrom) / CarryStep) % 2 : 0,
+            Carry = state.Drag ? 1 + Math.Max(0, (int)Math.Floor((now - _dragFrom) / CarryStep)) % 2 : 0,
             Land = state.Drag ? 0 : _land.Or0(now),
             Hide = hide,
             Tick = _tick.Or0(now),

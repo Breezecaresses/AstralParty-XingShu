@@ -482,7 +482,7 @@ internal sealed partial class CenterWindow
             Id = "ball-size", Name = "悬浮球大小", Step = step,
             Least = (float)Math.Ceiling((_world.IsMobile ? LeastTouchedBall : LeastBall) / step - .01f) * step, Most = (float)Math.Floor(MostBall / step + .01f) * step,
         }, x, y, w);
-        y = LookSlider(into, BallSolid, x, y, w, "鼠标碰到时会完全显示。画面顶部的提示也一起变");
+        y = LookSlider(into, BallSolid, x, y, w, _world.IsMobile ? "长按或点击展开时会完全显示。画面顶部的提示也一起变" : "鼠标碰到时会完全显示。画面顶部的提示也一起变");
         CenterBinding hide = _world.Store.Item("look", "ball-hide");
         if (hide != null)
         {

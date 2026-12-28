@@ -263,9 +263,19 @@ internal static class PanelTip
         PanelParts.Show(_box, true);
     }
 
+    internal static void ReleaseOwner(Func<GComponent, Vector2> fill)
+    {
+        if (fill == null || _filledBy != fill) return;
+        End();
+        if (_inside != null && !_inside.isDisposed) _inside.RemoveChildren(0, -1, true);
+        _filledBy = null;
+    }
+
     internal static void Reset()
     {
         End();
+        _filledBy = null;
+        _inside = null;
         PanelParts.Drop(ref _box);
     }
 }

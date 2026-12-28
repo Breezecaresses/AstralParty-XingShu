@@ -436,23 +436,27 @@ namespace XingShuRuntime.Targeting
         // It stays where it came in until something makes it move, and goes for nobody yet.
         internal static bool Rests(BattlePlayerData monster, List<BattlePlayerData> all)
         {
+            if (monster?.player?.Hero == null) return false;
             int hero = monster.player.Hero.HeroId;
             // Sets out when its partner has been knocked out (STRSkill 103211).
             if (hero == 1032)
             {
                 if (HasBuff(monster, 10311102) || HasBuff(monster, 10321102)) return false;
+                if (all == null) return false;
                 foreach (var other in all)
                     if (other?.player?.Hero != null && other.player.Hero.HeroId == 1031 && other.Property?.HP != null && other.Property.HP.Value > 0) return true;
                 return false;
             }
-            if (hero != 1004 && hero != 1051 && hero != 1060 || _noAlarm) return false;
+            if (hero != 1004 && hero != 1051 && hero != 1060) return false;
+            object curRoom = CurrentRoomKey();
+            if (curRoom != null && ReferenceEquals(_noAlarmRoom, curRoom)) return false;
             try
             {
                 return Sleeps(hero);
             }
             catch
             {
-                _noAlarm = true; // Not in this version of the game. No more tries in this match.
+                _noAlarmRoom = curRoom ?? FailedAlarmFallback; // Not in this version of the game. Retry next match.
                 return false;
             }
         }
@@ -462,10 +466,21 @@ namespace XingShuRuntime.Targeting
         internal static bool IsAwakeBoss(BattlePlayerData monster, List<BattlePlayerData> all)
         {
             int hero = monster?.player?.Hero?.HeroId ?? 0;
-            return (hero == 1004 || hero == 1051 || hero == 1060) && !Rests(monster, all) && !_noAlarm;
+            if (hero != 1004 && hero != 1051 && hero != 1060) return false;
+            bool rests = Rests(monster, all);
+            object curRoom = CurrentRoomKey();
+            bool alarmFailed = curRoom != null ? ReferenceEquals(_noAlarmRoom, curRoom) : ReferenceEquals(_noAlarmRoom, FailedAlarmFallback);
+            return !rests && !alarmFailed;
         }
 
-        private static bool _noAlarm;
+        private static readonly object FailedAlarmFallback = new object();
+        private static object _noAlarmRoom;
+
+        private static object CurrentRoomKey()
+        {
+            if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return null;
+            return SimpleSingletonProvider<GameLogicManager>.inst?.room?.curRoomInfo;
+        }
 
         // As in the game (MonsterShow of MapEvent_32001 and two others): one event brings the boss
         // in asleep, and a later one wakes it up.
@@ -1082,7 +1097,7 @@ namespace XingShuRuntime.Targeting
             _actionStates.Clear();
             _selected = 0;
             _attack.Clear();
-            _noAlarm = false;
+            _noAlarmRoom = null;
         }
 
         private void OnDisable() { ClearSession(); RestoreActionRpcHooks(); _arrowBoost.RestoreAll(); }

@@ -35,7 +35,7 @@ internal sealed partial class AssistBallGUI
 
 	private readonly List<Text> _tipLines = new List<Text>();
 
-	private string _tipSays;
+	private string _tipSays, _tipKeyNews, _tipKeySpeed;
 
 	private void BuildBall()
 	{
@@ -66,7 +66,15 @@ internal sealed partial class AssistBallGUI
 
 	private float EdgeX(AssistDockSide side)
 	{
-		return side == AssistDockSide.Left ? -Screen.width / EffectiveScale + _ballSize * 0.5f + EdgeGap : -_ballSize * 0.5f - EdgeGap;
+		float screenW = Screen.width / EffectiveScale;
+		if (XingShuMobileUIHelper.IsMobile)
+		{
+			Rect safe = LayoutBounds;
+			return side == AssistDockSide.Left
+				? safe.xMin - screenW + _ballSize * 0.5f + EdgeGap
+				: safe.xMax - screenW - _ballSize * 0.5f - EdgeGap;
+		}
+		return side == AssistDockSide.Left ? -screenW + _ballSize * 0.5f + EdgeGap : -_ballSize * 0.5f - EdgeGap;
 	}
 
 	private AssistDockSide NearestEdge(float x)
@@ -91,9 +99,22 @@ internal sealed partial class AssistBallGUI
 		{
 			if (_autoHide && _dockSide == AssistDockSide.None) _dockSide = NearestEdge(_ballPos.x);
 			float half = _ballSize * 0.5f, scale = EffectiveScale;
-			float x = _dockSide != AssistDockSide.None ? EdgeX(_dockSide) : Mathf.Clamp(_ballPos.x, -Screen.width / scale + half, -half);
+			float minX = -Screen.width / scale + half, maxX = -half;
+			float minY = -Screen.height / scale + half, maxY = -half - _ballSize * OpenOver;
+			if (XingShuMobileUIHelper.IsMobile)
+			{
+				Rect safe = LayoutBounds;
+				float screenW = Screen.width / scale;
+				minX = safe.xMin - screenW + half;
+				maxX = safe.xMax - screenW - half;
+				minY = -safe.yMax + half;
+				maxY = -safe.yMin - half - _ballSize * OpenOver;
+				if (minX > maxX) minX = maxX = (safe.center.x - screenW);
+				if (minY > maxY) minY = maxY = -safe.center.y;
+			}
+			float x = _dockSide != AssistDockSide.None ? EdgeX(_dockSide) : Mathf.Clamp(_ballPos.x, minX, maxX);
 			// Some looks stand a little higher while something is open.
-			float y = Mathf.Clamp(_ballPos.y, -Screen.height / scale + half, -half - _ballSize * OpenOver);
+			float y = Mathf.Clamp(_ballPos.y, minY, maxY);
 			_ballButtonRt.anchoredPosition = Vector2.Lerp(_ballButtonRt.anchoredPosition, new Vector2(x, y), Time.unscaledDeltaTime * 15f);
 		}
 		DrawBall();
@@ -170,18 +191,21 @@ internal sealed partial class AssistBallGUI
 			rt.anchorMin = rt.anchorMax = rt.pivot = Vector2.zero;
 			_tipTitle = TipText(16);
 			_tipSays = null;
+			_tipKeyNews = null;
+			_tipKeySpeed = null;
 			_tipLines.Clear();
 		}
-		var lines = new List<string>();
-		if (_coreUpdateShortVersion.Length > 0) lines.Add("有新版本，在功能中心更新");
-		if (_ballSpeed.Length > 0) lines.Add("加速 " + _ballSpeed.Replace("x", "") + " 倍");
-		lines.Add("左键：常用开关");
-		lines.Add("右键：功能中心");
-		string says = string.Join("\n", lines.ToArray());
 		RectTransform tip = _tipImage.rectTransform;
-		if (says != _tipSays)
+		if (_tipSays == null || _tipKeyNews != _coreUpdateShortVersion || _tipKeySpeed != _ballSpeed)
 		{
-			_tipSays = says;
+			_tipKeyNews = _coreUpdateShortVersion;
+			_tipKeySpeed = _ballSpeed;
+			var lines = new List<string>(4);
+			if (_coreUpdateShortVersion.Length > 0) lines.Add("有新版本，在功能中心更新");
+			if (_ballSpeed.Length > 0) lines.Add("加速 " + _ballSpeed.Replace("x", "") + " 倍");
+			lines.Add("左键：常用开关");
+			lines.Add("右键：功能中心");
+			_tipSays = string.Join("\n", lines.ToArray());
 			TipLine(_tipTitle, "星枢", 0f, TipTitleHigh, CenterInk.White);
 			float wide = _tipTitle.preferredWidth;
 			for (int i = 0; i < Mathf.Max(lines.Count, _tipLines.Count); i++)

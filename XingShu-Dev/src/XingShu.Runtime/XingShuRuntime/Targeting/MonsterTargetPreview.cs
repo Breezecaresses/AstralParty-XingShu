@@ -299,13 +299,29 @@ namespace XingShuRuntime.Targeting
                             Reason = reason,
                             Confidence = conf
                         };
-                        preview.Arrivals.Add(new Arrival
+                        // When a goesOn monster revisits the same tile within one walk, count this branch once.
+                        bool revisited = false;
+                        if (goesOn && branch.Path.Count > 1)
                         {
-                            PlayerId = occ.PlayerId,
-                            NodeId = occ.NodeId,
-                            Distance = branch.Dist,
-                            Share = branch.Share
-                        });
+                            for (int pi = 1; pi < branch.Path.Count - 1; pi++)
+                            {
+                                if (branch.Path[pi] == occ.NodeId)
+                                {
+                                    revisited = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!revisited)
+                        {
+                            preview.Arrivals.Add(new Arrival
+                            {
+                                PlayerId = occ.PlayerId,
+                                NodeId = occ.NodeId,
+                                Distance = branch.Dist,
+                                Share = branch.Share
+                            });
+                        }
                         MonsterTargetPrediction existing;
                         bool known = targets.TryGetValue(occ.PlayerId, out existing);
                         if (known && pred.Distance != existing.Distance) preview.DifferentDistances = true;
@@ -454,9 +470,10 @@ namespace XingShuRuntime.Targeting
                 bool multiSplit = forkDecision.ChosenExits.Count > 1;
                 if (multiSplit && branch.RandomSplits >= mostRandomSplits)
                 {
-                    // Unexplored branches must never become a certain threat.
+                    // Unexplored branches must never become a certain threat or exact under-reported chance.
                     preview.SomeRoutesHaveNoTarget = true;
                     preview.SteeringUncertain = true;
+                    preview.UnreadFork = true;
                     int primary = forkDecision.ChosenExits[0];
                     var nextPath = new List<int>(branch.Path) { primary };
                     queue.Add(new WalkBranch
