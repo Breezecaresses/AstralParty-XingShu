@@ -149,6 +149,39 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("case 3:", BOARD)
         self.assertIn("Input.touchCount", BOARD)
 
+    def test_records_auto_hide_supports_custom_1_to_10_seconds(self):
+        feats = features()
+        binds = bound()
+        for feat_id in ("shop-tracker", "chip-tracker"):
+            lines = feats[feat_id]["lines"]
+            self.assertIn(("R", "after-sec"), lines, feat_id)
+            self.assertIn(("after", "0"), feats[feat_id]["whens"], feat_id)
+            self.assertIn("Slide", binds.get(feat_id + "/after-sec", set()), feat_id)
+        self.assertIn('R("after-sec", "自动收起秒数", 1, 10, 1, " 秒", false)', CATALOG)
+
+    def test_zombie_fairygui_drag_never_locks_free_camera(self):
+        overlay_input = (ROOT / "Utilities/XingShuOverlayInput.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("internal static void ClearStaleFairyDrag(", overlay_input)
+        self.assertIn("internal static bool HasActiveFairyDrag()", overlay_input)
+        self.assertIn("private void LateUpdate()", overlay_input)
+        self.assertIn("ClearStaleFairyDrag(includeIdlePointer: true)", overlay_input)
+
+        camera_native = (ROOT / "CameraPort/MapCameraNative.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("XingShuOverlayInput.HasActiveFairyDrag()", camera_native)
+        self.assertNotIn("GObject.draggingObject != null", camera_native)
+
+        self.assertIn("XingShuOverlayInput.ClearStaleFairyDrag(includeIdlePointer: true);", BOARD)
+
+        for rel in (
+            "Utilities/CombatDetailHudRuntime.cs",
+            "Utilities/BattleCardPointHint.cs",
+            "Utilities/SelectionShowcaseOverlay.cs",
+            "Utilities/MegathSkillDamageHint.cs",
+            "Utilities/SelectRoleMapNameHint.cs",
+        ):
+            src = (ROOT / rel).read_text(encoding="utf-8-sig")
+            self.assertIn("StopDrag()", src, rel)
+
 
 if __name__ == "__main__":
     unittest.main()

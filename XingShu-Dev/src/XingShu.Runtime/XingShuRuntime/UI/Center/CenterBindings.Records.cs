@@ -9,8 +9,10 @@ namespace XingShuRuntime.UI.Center;
 
 internal static partial class CenterBindings
 {
-// The seconds of the first three options of "after". The last option is never.
-private static readonly int[] RecordsAfterSeconds = { 5, 10, 30 };
+// Options of "after": 0 = custom 1-10s slider, 1 = 30s, 2 = never.
+private const int RecordsCustomMinSec = 1;
+private const int RecordsCustomMaxSec = 10;
+private const int RecordsLongSec = 30;
 private static readonly int[] RecordsFontSteps = { -2, 0, 2, 4 };
 
 private static string RecordsBackgroundKey => XingShuMobileUIHelper.IsMobile
@@ -30,8 +32,14 @@ private static void BindRecords(CenterStore s)
             XingShuConfigKeys.ShopShowcaseSelfBuildShopDefault));
     s.Choice("shop-tracker/after",
         () => RecordsAfterOption(SelectionShowcaseOverlay.ShopAutoHide, SelectionShowcaseOverlay.ShopAutoHideSeconds),
-        option => SetRecordsAfter(option, SelectionShowcaseOverlay.SetShopAutoHideSeconds, SelectionShowcaseOverlay.SetShopAutoHide),
+        option => SetRecordsAfter(option, () => SelectionShowcaseOverlay.ShopAutoHideSeconds,
+            SelectionShowcaseOverlay.SetShopAutoHideSeconds, SelectionShowcaseOverlay.SetShopAutoHide,
+            XingShuConfigKeys.ShopShowcaseAutoHideSecDefault),
         RecordsAfterOption(XingShuConfigKeys.ShopShowcaseAutoHideDefault, XingShuConfigKeys.ShopShowcaseAutoHideSecDefault));
+    s.Slide("shop-tracker/after-sec",
+        () => Mathf.Clamp(SelectionShowcaseOverlay.ShopAutoHideSeconds, RecordsCustomMinSec, RecordsCustomMaxSec),
+        v => SetRecordsAfterSeconds(v, SelectionShowcaseOverlay.SetShopAutoHideSeconds, SelectionShowcaseOverlay.SetShopAutoHide),
+        Mathf.Clamp(XingShuConfigKeys.ShopShowcaseAutoHideSecDefault, RecordsCustomMinSec, RecordsCustomMaxSec));
     s.Switch("shop-tracker/shelf", () => SelectionShowcaseOverlay.ShopEnabled, SelectionShowcaseOverlay.SetShopEnabled,
         XingShuConfigKeys.EconomyShopCardShowcaseEnabledDefault);
     s.Many("shop-tracker/also",
@@ -92,8 +100,14 @@ private static void BindRecords(CenterStore s)
     s.Switch("chip-tracker/log", () => MatchChipPanel.IsVisible, MatchChipPanel.SetVisible, XingShuConfigKeys.MatchChipPanelVisibleDefault);
     s.Choice("chip-tracker/after",
         () => RecordsAfterOption(SelectionShowcaseOverlay.ChipAutoHide, SelectionShowcaseOverlay.ChipAutoHideSeconds),
-        option => SetRecordsAfter(option, SelectionShowcaseOverlay.SetChipAutoHideSeconds, SelectionShowcaseOverlay.SetChipAutoHide),
+        option => SetRecordsAfter(option, () => SelectionShowcaseOverlay.ChipAutoHideSeconds,
+            SelectionShowcaseOverlay.SetChipAutoHideSeconds, SelectionShowcaseOverlay.SetChipAutoHide,
+            XingShuConfigKeys.ChipShowcaseAutoHideSecDefault),
         RecordsAfterOption(XingShuConfigKeys.ChipShowcaseAutoHideDefault, XingShuConfigKeys.ChipShowcaseAutoHideSecDefault));
+    s.Slide("chip-tracker/after-sec",
+        () => Mathf.Clamp(SelectionShowcaseOverlay.ChipAutoHideSeconds, RecordsCustomMinSec, RecordsCustomMaxSec),
+        v => SetRecordsAfterSeconds(v, SelectionShowcaseOverlay.SetChipAutoHideSeconds, SelectionShowcaseOverlay.SetChipAutoHide),
+        Mathf.Clamp(XingShuConfigKeys.ChipShowcaseAutoHideSecDefault, RecordsCustomMinSec, RecordsCustomMaxSec));
     s.Switch("chip-tracker/popup", () => SelectionShowcaseOverlay.ChipEnabled, SelectionShowcaseOverlay.SetChipEnabled,
         XingShuConfigKeys.EconomyChipCardShowcaseEnabledDefault);
     s.Many("chip-tracker/also",
@@ -286,16 +300,39 @@ private static CenterBinding RecordsDetail(Func<bool> read, Action<bool> write, 
         refresh();
     }, normal);
 
-// -1 for a number of seconds that is not among the options.
-private static int RecordsAfterOption(bool closes, int seconds) =>
-    closes ? Array.IndexOf(RecordsAfterSeconds, seconds) : RecordsAfterSeconds.Length;
-
-private static void SetRecordsAfter(int option, Action<int> setSeconds, Action<bool> setCloses)
+// -1 for a number of seconds outside 1-10 and 30.
+private static int RecordsAfterOption(bool closes, int seconds)
 {
-    if (option < 0 || option > RecordsAfterSeconds.Length) return;
-    bool closes = option < RecordsAfterSeconds.Length;
-    if (closes) setSeconds(RecordsAfterSeconds[option]);
-    setCloses(closes);
+    if (!closes) return 2;
+    if (seconds >= RecordsCustomMinSec && seconds <= RecordsCustomMaxSec) return 0;
+    if (seconds == RecordsLongSec) return 1;
+    return -1;
+}
+
+private static void SetRecordsAfter(int option, Func<int> readSeconds, Action<int> setSeconds, Action<bool> setCloses, int defaultSeconds)
+{
+    if (option == 0)
+    {
+        int cur = readSeconds();
+        if (cur < RecordsCustomMinSec || cur > RecordsCustomMaxSec)
+            setSeconds(Mathf.Clamp(defaultSeconds, RecordsCustomMinSec, RecordsCustomMaxSec));
+        setCloses(true);
+    }
+    else if (option == 1)
+    {
+        setSeconds(RecordsLongSec);
+        setCloses(true);
+    }
+    else if (option == 2)
+    {
+        setCloses(false);
+    }
+}
+
+private static void SetRecordsAfterSeconds(float value, Action<int> setSeconds, Action<bool> setCloses)
+{
+    setSeconds(Mathf.Clamp(Mathf.RoundToInt(value), RecordsCustomMinSec, RecordsCustomMaxSec));
+    setCloses(true);
 }
 
 // In steps of 5%, as these sizes have always been stored.

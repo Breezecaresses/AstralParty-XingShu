@@ -94,7 +94,7 @@ internal static class CenterCatalog
         return item;
     }
 
-    private static readonly string[] After = { "5 秒", "10 秒", "30 秒", "不收" };
+    private static readonly string[] After = { "1–10 秒", "30 秒", "不收" };
 
     internal static readonly CenterFeature[] Features =
     {
@@ -321,7 +321,8 @@ internal static class CenterCatalog
             {
                 S("log", "一直显示购牌记录", "列出每个人买过的牌"),
                 P("own", "自己进店，付钱前先看卖什么", "糖果商店在幽魂暗巷，植物商店在森秋幻境。植物商店列的是可能出现的牌", "糖果商店", "植物商店"),
-                G("after", "对方逛完多久后收起", "选“不收”时，点弹窗下方的“点我关闭”才收起", After),
+                G("after", "对方逛完多久后收起", "选“1–10 秒”可自由调节秒数；选“不收”时，点弹窗下方的“点我关闭”才收起", After),
+                When("after", 0, R("after-sec", "自动收起秒数", 1, 10, 1, " 秒", false)),
             },
             More = new[]
             {
@@ -335,7 +336,12 @@ internal static class CenterCatalog
         {
             Group = "team", Id = "chip-tracker", Tab = 31, Title = "筹码|记录", Old = "筹码选择追踪 品质 刷新",
             What = "别人选筹码时，弹出他能选的几个和最后拿的那个。你自己选完以后才弹出。",
-            First = new[] { S("log", "一直显示筹码记录", "列出每个人拿过的筹码"), G("after", "大家选完多久后收起", "选“不收”时，点弹窗下方的“点我关闭”才收起", After) },
+            First = new[]
+            {
+                S("log", "一直显示筹码记录", "列出每个人拿过的筹码"),
+                G("after", "大家选完多久后收起", "选“1–10 秒”可自由调节秒数；选“不收”时，点弹窗下方的“点我关闭”才收起", After),
+                When("after", 0, R("after-sec", "自动收起秒数", 1, 10, 1, " 秒", false)),
+            },
             More = new[]
             {
                 S("popup", "别人选筹码时弹出选项"), P("also", "记录里还显示", null, "没选的筹码", "刷新和跳过", "按品质上色", "关键词"),
