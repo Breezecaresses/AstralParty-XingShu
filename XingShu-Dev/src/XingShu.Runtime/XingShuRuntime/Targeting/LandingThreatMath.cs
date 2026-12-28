@@ -4,15 +4,6 @@ using System.Text;
 
 namespace XingShuRuntime.Targeting
 {
-    public enum LandingThreatSeverity
-    {
-        Safe = 0,
-        PossibleOnly = 1,
-        Danger1 = 2,
-        Danger2 = 3,
-        Critical3Plus = 4
-    }
-
     public sealed class LandingMonsterActor
     {
         public long MonsterId;
@@ -28,36 +19,57 @@ namespace XingShuRuntime.Targeting
         public bool AttackedOnCurrentFork;
         public bool WardenRevealed;
         public bool Provoked;
+        // It does not move for now, however near somebody is.
+        public bool Rests;
+        // A boss that starts a fight once it is awake. The list of attackers does not know it.
+        public bool AwakeBoss;
     }
 
     public sealed class LandingMonsterThreatDetail
     {
         public long MonsterId;
+        public int HeroId;
         public string MonsterName = "";
+        // Along its shortest way.
         public int Distance;
-        public bool IsConfirmed;
+        // How likely it is to get to this tile, from 0 to 1. Nothing while Unsure.
+        public double Chance;
+        // Which way it goes cannot be told, so there is no number for it.
+        public bool Unsure;
         public bool DirectionInferred;
-        public string SpecialAiTag = "";
-        public string Note = "";
+        // A fork on its way is up to chance.
+        public bool ByChance;
+        // The least it has to throw for its shortest way.
+        public int Need;
+        // It always walks this far, or 0 when it throws the die.
+        public int FixedSteps;
+        // The one that is fought there first. Whether it still comes depends on how that ends.
+        public bool FoughtFirst;
     }
 
     public sealed class LandingThreatResult
     {
         public int LandingNodeId = -1;
         public int TotalStep = -1;
-        public int ConfirmedCount;
-        public int PossibleCount;
-        public int TotalPossibleCount => ConfirmedCount + PossibleCount;
-        public int StandingMonsterCount;
-        public int UnknownDirectionMonsterCount;
-        public int MinDistance = -1;
+        // That at least one of those comes whose way is known.
+        public double Chance;
+        // There is somebody among them whose way is not known.
+        public bool AnyUnsure;
         public bool TargetUntargetable;
-        public LandingThreatSeverity Severity;
+        // The monster on this tile, when a gate would send one to it.
+        public string Goal;
+        // It is such a gate. Whoever stops there may go on to a monster.
+        public bool OnGate;
+        // The likeliest first.
         public readonly List<LandingMonsterThreatDetail> Threats = new List<LandingMonsterThreatDetail>();
+
+        // Only a possibility, nothing that could be put into a number.
+        public bool OnlyUnsure => AnyUnsure && Chance <= 0.0;
+        public int Percent => LandingThreatMath.Percent(Chance);
     }
 
     /// <summary>
-    /// Pure deterministic counterfactual evaluator for "how many monsters can hit you
+    /// Pure deterministic counterfactual evaluator for "how likely is it that monsters hit you
     /// if you land on tile L". Zero Unity/GameLogic dependencies so it can be verified
     /// directly in headless unit test runners.
     ///
@@ -67,28 +79,26 @@ namespace XingShuRuntime.Targeting
     /// </summary>
     public static class LandingThreatMath
     {
-        public const int MinBudgetSteps = 6;
-        public const int MaxBudgetSteps = 12;
-        public const int DefaultBudgetSteps = MonsterTargetPreview.MaximumDiceBudget;
-        private const int MaxEffectiveBudgetSteps = 16;
+        // Monsters throw a die with ten sides, whatever the players have.
+        public const int DieSides = MonsterTargetPreview.MaximumDiceBudget;
+        // A way of ten and a few steps does not come past more forks than that.
+        private const int MostForks = 5, MostSteps = 24;
+        public const int CardRows = 5;
 
-        public static int ComputeEffectiveMonsterBudget(int baseBudget, int extraMovePoint, bool includeMonsterSpeed)
+        // It fights whoever is in its way, so it only has to get there.
+        public static double Reach(int distance, int extraMovePoint)
         {
-            int clampedBase = baseBudget < 1 ? 1 : (baseBudget > MaxEffectiveBudgetSteps ? MaxEffectiveBudgetSteps : baseBudget);
-            if (!includeMonsterSpeed) return clampedBase;
-            int total = clampedBase + extraMovePoint;
-            if (total < 1) return 1;
-            if (total > MaxEffectiveBudgetSteps) return MaxEffectiveBudgetSteps;
-            return total;
+            if (distance <= 1) return 1.0;
+            int enough = DieSides + 1 + extraMovePoint - distance;
+            return Math.Max(0, Math.Min(DieSides, enough)) / (double)DieSides;
         }
 
-        public static LandingThreatSeverity ClassifySeverity(int confirmedCount, int possibleCount)
+        // Never "100" or "0" for something that is not certain.
+        public static int Percent(double chance)
         {
-            if (confirmedCount >= 3) return LandingThreatSeverity.Critical3Plus;
-            if (confirmedCount == 2) return LandingThreatSeverity.Danger2;
-            if (confirmedCount == 1) return LandingThreatSeverity.Danger1;
-            if (possibleCount > 0) return LandingThreatSeverity.PossibleOnly;
-            return LandingThreatSeverity.Safe;
+            if (chance <= 0.0) return 0;
+            if (chance >= 1.0 - 1e-9) return 100;
+            return Math.Max(1, Math.Min(99, (int)Math.Round(chance * 100.0, MidpointRounding.AwayFromZero)));
         }
 
         public static LandingThreatResult EvaluateLandingTile(
@@ -98,15 +108,12 @@ namespace XingShuRuntime.Targeting
             long actorPlayerId,
             int landingNodeId,
             IReadOnlyList<LandingMonsterActor> monsters,
-            int baseDiceBudget = DefaultBudgetSteps,
-            bool includeMonsterSpeed = true,
             int totalStep = -1)
         {
             var result = new LandingThreatResult
             {
                 LandingNodeId = landingNodeId,
                 TotalStep = totalStep,
-                Severity = LandingThreatSeverity.Safe,
             };
 
             if (graphEdges == null || graphEdges.Count == 0 || landingNodeId < 0 || !graphEdges.ContainsKey(landingNodeId) || actorPlayerId == 0)
@@ -150,169 +157,118 @@ namespace XingShuRuntime.Targeting
                 return result;
             }
 
+            double spared = 1.0;
             for (int m = 0; m < monsters.Count; m++)
             {
-                var monster = monsters[m];
-                if (monster == null || monster.CurrentNode < 0 || !graphEdges.ContainsKey(monster.CurrentNode))
-                {
-                    continue;
-                }
-
-                if (monster.CurrentNode == landingNodeId)
-                {
-                    result.StandingMonsterCount++;
-                }
-
-                if (monster.HasAttackedThisTurn)
-                {
-                    continue;
-                }
-
-                // Skip passive monsters that never initiate combat and non-threatening pass-through monsters
-                // (e.g. coin thieves 1001/1070, Treasure Barrel 1059, unprovoked Guard/Warden/Referee).
-                // Pass-by damage hazards (Red Spirit 1008 = 3 steps, Candy Pinata 1040 = 4 steps) remain threats
-                // within their fixed step budget.
-                if (MonsterTargetPreview.LeavesAlone(monster.HeroId, monster.Provoked))
-                {
-                    continue;
-                }
-
-                bool unbound = monster.WardenRevealed || monster.Provoked;
-                bool challenges = MonsterTargetPreview.Challenges(monster.HeroId, actorHasCrime, unbound);
-                bool harmfulPassBy = monster.HeroId == 1008 || monster.HeroId == 1040;
-                if (!challenges && !harmfulPassBy)
-                {
-                    continue;
-                }
-
-                int fixedBudget = MonsterTargetPreview.Budget(monster.HeroId, -1, monster.Provoked);
-                if (fixedBudget <= 0)
-                {
-                    continue;
-                }
-
-                var playersForMonster = ApplyTaunt(hypotheticalPlayers, monster.TauntTargetIds);
-                var input = new TargetPredictionInput
-                {
-                    MonsterId = monster.MonsterId,
-                    MonsterHeroId = monster.HeroId,
-                    WardenRevealed = monster.WardenRevealed,
-                    Provoked = monster.Provoked,
-                    BossTargetPlayerId = monster.BossTargetPlayerId,
-                    CurrentNode = monster.CurrentNode,
-                    MonsterNodeKnown = true,
-                    PostMoveNode = monster.CurrentNode,
-                    PostMoveNodeKnown = false,
-                    HasAttackedKnown = monster.HasAttackedThisTurn,
-                    HasAttackedThisTurn = monster.HasAttackedThisTurn,
-                    AttackedOnCurrentFork = monster.AttackedOnCurrentFork,
-                    GraphKnown = true,
-                    GraphEdges = graphEdges,
-                    BranchPriorities = branchPriorities,
-                    PlayersKnown = true,
-                    Players = playersForMonster,
-                    SearchRangeKnown = false,
-                    DefaultRouteKnown = false,
-                };
-
-                IReadOnlyList<int> forwardSteps = monster.ForwardSteps;
-                bool dirInferred = monster.DirectionInferred;
-                if (forwardSteps == null || forwardSteps.Count == 0)
-                {
-                    if (MonsterTargetMath.TurnsFreely(input) &&
-                        graphEdges.TryGetValue(monster.CurrentNode, out var around) && around != null && around.Count > 0)
-                    {
-                        forwardSteps = around;
-                        dirInferred = false;
-                    }
-                    else
-                    {
-                        result.UnknownDirectionMonsterCount++;
-                        continue;
-                    }
-                }
-
-                int budget = fixedBudget != MonsterTargetPreview.MaximumDiceBudget
-                    ? fixedBudget
-                    : ComputeEffectiveMonsterBudget(baseDiceBudget, monster.ExtraMovePoint, includeMonsterSpeed);
-                var preview = MonsterTargetPreview.Calculate(input, forwardSteps, budget);
-                if (!preview.IsValid || preview.AlreadyAttacked || preview.Candidates.Count == 0)
-                {
-                    continue;
-                }
-
-                int hitDist = int.MaxValue;
-                bool hitsActor = false;
-                for (int c = 0; c < preview.Candidates.Count; c++)
-                {
-                    var cand = preview.Candidates[c];
-                    if (cand.TargetPlayerId == actorPlayerId && cand.TargetNodeId == landingNodeId)
-                    {
-                        hitsActor = true;
-                        if (cand.Distance < hitDist) hitDist = cand.Distance;
-                    }
-                }
-
-                if (!hitsActor)
-                {
-                    continue;
-                }
-
-                bool confirmed = !dirInferred && preview.HasSingleTargetGroup;
-                if (confirmed) result.ConfirmedCount++;
-                else result.PossibleCount++;
-
-                if (result.MinDistance < 0 || hitDist < result.MinDistance)
-                {
-                    result.MinDistance = hitDist;
-                }
-
-                string note;
-                if (dirInferred)
-                {
-                    note = "方向推估";
-                }
-                else if (confirmed)
-                {
-                    if (monster.HeroId == 1008) note = "途经自爆";
-                    else if (monster.HeroId == 1040) note = "途经伤害";
-                    else note = string.IsNullOrEmpty(preview.SpecialAiTag)
-                        ? "必追"
-                        : ("必追·" + preview.SpecialAiTag);
-                }
-                else if (preview.HasRandomNoFrontFork || preview.HasSameTargetMultiExitTie)
-                {
-                    note = "分叉随机";
-                }
-                else
-                {
-                    note = "分叉候选";
-                }
-
-                string resolvedName = string.IsNullOrWhiteSpace(monster.Name) ? "敌方怪物" : monster.Name.Trim();
-                result.Threats.Add(new LandingMonsterThreatDetail
-                {
-                    MonsterId = monster.MonsterId,
-                    MonsterName = resolvedName,
-                    Distance = hitDist,
-                    IsConfirmed = confirmed,
-                    DirectionInferred = dirInferred,
-                    SpecialAiTag = preview.SpecialAiTag ?? "",
-                    Note = note,
-                });
+                var threat = Judge(monsters[m], graphEdges, branchPriorities, hypotheticalPlayers, actorPlayerId, landingNodeId, actorHasCrime);
+                if (threat == null) continue;
+                result.Threats.Add(threat);
+                if (threat.Unsure) result.AnyUnsure = true;
+                else spared *= 1.0 - threat.Chance;
             }
+            result.Chance = 1.0 - spared;
 
             result.Threats.Sort((a, b) =>
             {
-                int cCmp = b.IsConfirmed.CompareTo(a.IsConfirmed);
-                if (cCmp != 0) return cCmp;
-                int dCmp = a.Distance.CompareTo(b.Distance);
-                if (dCmp != 0) return dCmp;
-                return a.MonsterId.CompareTo(b.MonsterId);
+                int order = b.Chance.CompareTo(a.Chance);
+                if (order == 0) order = a.Distance.CompareTo(b.Distance);
+                return order != 0 ? order : a.MonsterId.CompareTo(b.MonsterId);
             });
-
-            result.Severity = ClassifySeverity(result.ConfirmedCount, result.PossibleCount);
             return result;
+        }
+
+        // Null when it cannot get there, or does nothing to whoever is there.
+        private static LandingMonsterThreatDetail Judge(
+            LandingMonsterActor monster,
+            IReadOnlyDictionary<int, List<int>> graphEdges,
+            IReadOnlyDictionary<int, BranchPriorityEntry> branchPriorities,
+            List<CandidatePlayer> players,
+            long actorPlayerId,
+            int landingNodeId,
+            bool actorHasCrime)
+        {
+            if (monster == null || monster.CurrentNode < 0 || !graphEdges.ContainsKey(monster.CurrentNode) ||
+                monster.HasAttackedThisTurn || monster.Rests) return null;
+
+            // Skip passive monsters that never initiate combat and non-threatening pass-through monsters
+            // (e.g. coin thieves 1001/1070, Treasure Barrel 1059, unprovoked Guard/Warden/Referee).
+            // Pass-by damage hazards (Red Spirit 1008 = 3 steps, Candy Pinata 1040 = 4 steps) remain threats
+            // within their fixed step budget.
+            if (MonsterTargetPreview.LeavesAlone(monster.HeroId, monster.Provoked)) return null;
+            bool unbound = monster.WardenRevealed || monster.Provoked;
+            bool harmfulPassBy = monster.HeroId == 1008 || monster.HeroId == 1040;
+            if (!monster.AwakeBoss && !harmfulPassBy &&
+                !MonsterTargetPreview.Challenges(monster.HeroId, actorHasCrime, unbound)) return null;
+
+            int fixedSteps = MonsterTargetPreview.Budget(monster.HeroId, -1, monster.Provoked);
+            if (fixedSteps <= 0) return null;
+            if (fixedSteps == MonsterTargetPreview.MaximumDiceBudget) fixedSteps = 0;
+
+            var input = new TargetPredictionInput
+            {
+                MonsterId = monster.MonsterId,
+                MonsterHeroId = monster.HeroId,
+                WardenRevealed = monster.WardenRevealed,
+                Provoked = monster.Provoked,
+                BossTargetPlayerId = monster.BossTargetPlayerId,
+                CurrentNode = monster.CurrentNode,
+                MonsterNodeKnown = true,
+                PostMoveNode = monster.CurrentNode,
+                PostMoveNodeKnown = false,
+                HasAttackedKnown = monster.HasAttackedThisTurn,
+                HasAttackedThisTurn = monster.HasAttackedThisTurn,
+                AttackedOnCurrentFork = monster.AttackedOnCurrentFork,
+                GraphKnown = true,
+                GraphEdges = graphEdges,
+                BranchPriorities = branchPriorities,
+                PlayersKnown = true,
+                Players = ApplyTaunt(players, monster.TauntTargetIds),
+                SearchRangeKnown = false,
+                DefaultRouteKnown = false,
+            };
+
+            IReadOnlyList<int> forwardSteps = monster.ForwardSteps;
+            bool inferred = monster.DirectionInferred;
+            if (forwardSteps == null || forwardSteps.Count == 0)
+            {
+                // Without a direction it may go any way. That it can get here is still worth knowing.
+                if (!graphEdges.TryGetValue(monster.CurrentNode, out var around) || around == null || around.Count == 0) return null;
+                forwardSteps = around;
+                inferred = !MonsterTargetMath.TurnsFreely(input);
+            }
+
+            int budget = fixedSteps > 0 ? fixedSteps : Math.Max(1, Math.Min(MostSteps, DieSides + monster.ExtraMovePoint));
+            var preview = MonsterTargetPreview.Calculate(input, forwardSteps, budget, MostForks, monster.HeroId == 1040);
+            if (!preview.IsValid || preview.AlreadyAttacked) return null;
+
+            int nearest = int.MaxValue, farthest = 0;
+            double share = 0.0, chance = 0.0;
+            foreach (var arrival in preview.Arrivals)
+            {
+                if (arrival.PlayerId != actorPlayerId || arrival.NodeId != landingNodeId) continue;
+                nearest = Math.Min(nearest, arrival.Distance);
+                farthest = Math.Max(farthest, arrival.Distance);
+                share += arrival.Share;
+                chance += arrival.Share * (fixedSteps > 0 ? 1.0 : Reach(arrival.Distance, monster.ExtraMovePoint));
+            }
+            if (nearest == int.MaxValue) return null;
+
+            // Whichever way it takes, it comes here after as many steps. A guessed direction leaves some out.
+            bool sameEverywhere = share > .999 && nearest == farthest && !monster.DirectionInferred;
+            bool unsure = !sameEverywhere && (inferred || preview.AmbiguousFirstStep || preview.UnreadFork);
+            return new LandingMonsterThreatDetail
+            {
+                MonsterId = monster.MonsterId,
+                HeroId = monster.HeroId,
+                MonsterName = string.IsNullOrWhiteSpace(monster.Name) ? "怪物" : monster.Name.Trim(),
+                Distance = nearest,
+                Chance = unsure ? 0.0 : Math.Min(1.0, chance),
+                Unsure = unsure,
+                DirectionInferred = inferred,
+                ByChance = !unsure && !sameEverywhere,
+                Need = nearest - monster.ExtraMovePoint,
+                FixedSteps = fixedSteps,
+            };
         }
 
         private static List<CandidatePlayer> ApplyTaunt(List<CandidatePlayer> basePlayers, IReadOnlyList<long> tauntTargetIds)
@@ -339,137 +295,60 @@ namespace XingShuRuntime.Targeting
             return copy;
         }
 
-        public static string FormatBadgeText(LandingThreatResult result, bool showDistance, bool compact = false)
+        public static string Title(LandingThreatResult result)
         {
-            if (result == null) return "0怪";
-
-            if (result.TargetUntargetable && result.TotalPossibleCount == 0)
-            {
-                return result.StandingMonsterCount > 0 ? "免战·踩怪" : "免战·0怪";
-            }
-
-            string countPart;
-            if (result.TotalPossibleCount == 0)
-            {
-                countPart = compact ? "0怪" : "0怪 安全";
-            }
-            else if (result.PossibleCount == 0)
-            {
-                countPart = result.ConfirmedCount + "怪可打";
-                if (compact) countPart = result.ConfirmedCount + "怪";
-            }
-            else
-            {
-                countPart = result.ConfirmedCount + "~" + result.TotalPossibleCount + "怪";
-            }
-
-            var sb = new StringBuilder(32);
-            sb.Append(countPart);
-
-            if (showDistance && result.TotalPossibleCount > 0 && result.MinDistance > 0)
-            {
-                sb.Append(" · ").Append(result.MinDistance).Append("格");
-            }
-
-            if (result.StandingMonsterCount > 0)
-            {
-                sb.Append(" · 踩怪");
-            }
-
-            return sb.ToString();
+            string there = result.Goal != null ? "突击后停在它那一格，" : "停在这一格，";
+            if (result.Threats.Count == 0) return there + (result.TargetUntargetable ? "不会被怪物挑战" : "怪物打不到");
+            if (result.OnlyUnsure) return there + "可能会被怪物打到";
+            if (result.Percent >= 100) return there + "一定会被怪物打到";
+            return there + "被打的可能性" + (result.AnyUnsure ? "至少是 " : "是 ") + result.Percent + "%";
         }
 
-        public static string FormatHoverDetailText(LandingThreatResult result, string tileName = null)
+        // self: the reader is the one who is going to stand there, and not a teammate.
+        public static string Say(LandingMonsterThreatDetail threat, bool self)
         {
-            if (result == null) return "";
-            var sb = new StringBuilder(160);
-            sb.Append("落点 #").Append(result.LandingNodeId);
-            if (!string.IsNullOrEmpty(tileName)) sb.Append(' ').Append(tileName);
-            if (result.TotalStep > 0) sb.Append("（").Append(result.TotalStep).Append("步）");
-
-            if (result.TargetUntargetable)
-            {
-                sb.Append("\n当前处于隐匿/免战状态，怪物无法主动锁定");
-            }
-            else if (result.TotalPossibleCount == 0)
-            {
-                sb.Append("\n安全：推演步程内无怪物能打到你");
-            }
-            else
-            {
-                sb.Append('\n');
-                if (result.PossibleCount == 0)
-                {
-                    sb.Append("共 ").Append(result.ConfirmedCount).Append(" 只怪可打到你：");
-                }
-                else
-                {
-                    sb.Append("预计 ").Append(result.ConfirmedCount).Append("~").Append(result.TotalPossibleCount).Append(" 只怪可打到你：");
-                }
-
-                int shown = Math.Min(result.Threats.Count, 5);
-                for (int i = 0; i < shown; i++)
-                {
-                    var t = result.Threats[i];
-                    sb.Append("\n• ").Append(t.MonsterName)
-                      .Append("  ").Append(t.Distance).Append("格（").Append(t.Note).Append("）");
-                }
-                if (result.Threats.Count > shown)
-                {
-                    sb.Append("\n… 另有 ").Append(result.Threats.Count - shown).Append(" 只怪");
-                }
-            }
-
-            if (result.StandingMonsterCount > 0)
-            {
-                sb.Append("\n提示：该落点格上当前已有 ").Append(result.StandingMonsterCount).Append(" 只怪停留");
-            }
-            if (result.UnknownDirectionMonsterCount > 0)
-            {
-                sb.Append("\n注：有 ").Append(result.UnknownDirectionMonsterCount).Append(" 只怪方向暂未同步");
-            }
-            return sb.ToString();
+            string whom = self ? "你" : "队友", far = (threat.FoughtFirst ? "没被打倒的话，" : "") + "隔 " + threat.Distance + " 格，";
+            if (threat.Unsure) return threat.DirectionInferred ? far + "它朝哪边走还没读到" : far + "它走哪条岔路还不确定";
+            if (threat.ByChance) return far + "它在岔路上随机选一边走";
+            if (threat.FixedSteps > 0) return far + "它每次固定走 " + threat.FixedSteps + " 格，一定会碰到" + whom;
+            if (threat.Distance <= 1) return "就在旁边，一定会经过" + whom;
+            if (threat.Need <= 1) return far + "掷出几点都会打到" + whom;
+            return far + (threat.Need >= DieSides ? "掷出 " + DieSides + " 点才会打到" : "掷出 " + threat.Need + " 点以上就会打到") + whom;
         }
 
-        public static string FormatSummaryOverview(IReadOnlyList<LandingThreatResult> results, string sourceLabel, int baseBudget, bool includeSpeed)
+        // What may still change it. waiting: somebody else moves before the monsters do.
+        public static string Remark(LandingThreatResult result, bool waiting)
         {
-            var sb = new StringBuilder(256);
-            sb.Append("推演步程：最大 ").Append(baseBudget).Append(" 格");
-            if (includeSpeed) sb.Append("（已含怪物移速增减益）");
-            if (!string.IsNullOrEmpty(sourceLabel)) sb.Append("  ·  来源：").Append(sourceLabel);
+            int more = result.Threats.Count - CardRows;
+            string text = more > 0 ? "另外还有 " + more + " 只。" : "";
+            if (result.Threats.Count == 0) text = result.TargetUntargetable ? "不能被挑战的状态消失以后，结果会变。怪物的技能不算在内。" : "怪物的技能和新出现的怪物不算在内。";
+            if (result.OnGate) text = "这一格是怪物突击门，选了怪物会换到它那一格。" + text;
+            return waiting ? text + "后面还有人没走，结果可能会变。" : text;
+        }
 
-            if (results == null || results.Count == 0)
-            {
-                sb.Append("\n当前未处于玩家寻路阶段（投骰选择路线或遥控骰子选点时自动标注各最终落点）。");
-                return sb.ToString();
-            }
-
-            sb.Append("\n当前共有 ").Append(results.Count).Append(" 个最终寻路落点：");
+        // For the page with the settings. name: what the tile is called, if it has a name.
+        public static string FormatSummaryOverview(IReadOnlyList<LandingThreatResult> results, Func<int, string> name)
+        {
+            if (results == null || results.Count == 0) return "现在没有要选的落点。轮到你选方向时，这里会列出每个落点的情况。";
+            var text = new StringBuilder(256);
+            text.Append("现在有 ").Append(results.Count).Append(" 个落点：");
             int shown = Math.Min(results.Count, 8);
             for (int i = 0; i < shown; i++)
             {
-                var r = results[i];
-                sb.Append("\n• 格 #").Append(r.LandingNodeId);
-                if (r.TotalStep > 0) sb.Append("（").Append(r.TotalStep).Append("步）");
-                sb.Append("：").Append(FormatBadgeText(r, showDistance: true, compact: false));
-                if (r.Threats.Count > 0)
-                {
-                    sb.Append(" [");
-                    int ms = Math.Min(r.Threats.Count, 3);
-                    for (int k = 0; k < ms; k++)
-                    {
-                        if (k > 0) sb.Append("、");
-                        sb.Append(r.Threats[k].MonsterName).Append('(').Append(r.Threats[k].Distance).Append("格)");
-                    }
-                    if (r.Threats.Count > ms) sb.Append("等");
-                    sb.Append(']');
-                }
+                var result = results[i];
+                string called = result.Goal != null ? result.Goal + "那一格" : name?.Invoke(result.LandingNodeId);
+                text.Append('\n').Append(string.IsNullOrEmpty(called) ? "落点" : called);
+                if (result.TotalStep > 0) text.Append("（").Append(result.TotalStep).Append(" 步）");
+                text.Append("：");
+                if (result.Threats.Count == 0) text.Append(result.TargetUntargetable ? "不会被打" : "怪物打不到");
+                else if (result.OnlyUnsure) text.Append("可能会被打到");
+                else text.Append("被打的可能性").Append(result.AnyUnsure ? "至少 " : " ").Append(result.Percent).Append('%');
+                for (int k = 0; k < result.Threats.Count && k < 3; k++)
+                    text.Append(k == 0 ? "，" : "、").Append(result.Threats[k].MonsterName);
+                if (result.Threats.Count > 3) text.Append("等 ").Append(result.Threats.Count).Append(" 只");
             }
-            if (results.Count > shown)
-            {
-                sb.Append("\n… 其余 ").Append(results.Count - shown).Append(" 个落点已在棋盘标注");
-            }
-            return sb.ToString();
+            if (results.Count > shown) text.Append("\n其余 ").Append(results.Count - shown).Append(" 个落点请直接看棋盘。");
+            return text.ToString();
         }
     }
 }

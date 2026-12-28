@@ -925,29 +925,19 @@ internal static class XingShuConfigKeys
 	internal const float MonsterForkArrowsAlphaMin = 0.35f;
 	internal const float MonsterForkArrowsAlphaMax = 1.00f;
 
-	// 寻路落点受击预警独立模块（landing-threat-count：在玩家最终寻路落点实时显示有多少怪能打到你）
+	// 寻路落点受击预警独立模块（landing-threat-count：选择方向时，在每个落点旁边写出被怪物打到的可能性；用怪物突击门选怪物时，写在每只怪物下面）
 	internal const string LandingThreatEnabled = "XINGSHU_LANDING_THREAT_ENABLED";
 	internal const bool LandingThreatEnabledDefault = true;
 	internal const string LandingThreatOnlySelf = "XINGSHU_LANDING_THREAT_ONLY_SELF";
 	internal const bool LandingThreatOnlySelfDefault = true;
 	internal const string LandingThreatShowOnRemoteDice = "XINGSHU_LANDING_THREAT_REMOTE_DICE";
 	internal const bool LandingThreatShowOnRemoteDiceDefault = true;
-	internal const string LandingThreatIncludeSpeed = "XINGSHU_LANDING_THREAT_SPEED";
-	internal const bool LandingThreatIncludeSpeedDefault = true;
-	internal const string LandingThreatShowDistance = "XINGSHU_LANDING_THREAT_DIST";
-	internal const bool LandingThreatShowDistanceDefault = true;
 	internal const string LandingThreatShowHoverDetail = "XINGSHU_LANDING_THREAT_HOVER_DETAIL";
 	internal const bool LandingThreatShowHoverDetailDefault = true;
-	internal const string LandingThreatMaxBudget = "XINGSHU_LANDING_THREAT_MAX_BUDGET";
-	internal const int LandingThreatMaxBudgetDefault = 10;
 	internal const string LandingThreatScale = "XINGSHU_LANDING_THREAT_SCALE";
 	internal const float LandingThreatScaleDefault = 1.0f;
 	internal const float LandingThreatScaleMin = 0.60f;
 	internal const float LandingThreatScaleMax = 1.80f;
-	internal const string LandingThreatOffsetY = "XINGSHU_LANDING_THREAT_OFFSET_Y";
-	internal const float LandingThreatOffsetYDefault = 18f;
-	internal const float LandingThreatOffsetYMin = -60f;
-	internal const float LandingThreatOffsetYMax = 60f;
 
 	// 好友一键观战助手独立模块（friend-watch：好友/房间防卡死一键观战、自动跟视角、房号/观战码直达与安全退出）
 	internal const string WatchAssistantEnabled = "XINGSHU_WATCH_ASSIST_ENABLED";

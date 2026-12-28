@@ -822,7 +822,7 @@ namespace XingShuRuntime.Targeting
         }
 
         // Somebody stands there, or walks over it right now.
-        private static bool IsTaken(Vector3 at)
+        internal static bool IsTaken(Vector3 at)
         {
             if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
             var players = SimpleSingletonProvider<GameLogicManager>.inst?.battle?.PlayerDatas;

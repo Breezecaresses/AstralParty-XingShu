@@ -21,7 +21,7 @@ internal sealed class PlayerHeadTop
 {
     // Median over all skins, times CharacterAnimator.defaultAnimationScale. Only
     // for pictures that cannot be read.
-    private const float TypicalHeight = 22.7f;
+    internal const float TypicalHeight = 22.7f;
     private const float Follow = 12f;
     // The animator shows a new frame every thirtieth of a second. One that stays
     // this long is a pose, such as lying in hospital.

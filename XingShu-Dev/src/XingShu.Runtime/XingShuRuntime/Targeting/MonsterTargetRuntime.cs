@@ -434,7 +434,7 @@ namespace XingShuRuntime.Targeting
         }
 
         // It stays where it came in until something makes it move, and goes for nobody yet.
-        private static bool Rests(BattlePlayerData monster, List<BattlePlayerData> all)
+        internal static bool Rests(BattlePlayerData monster, List<BattlePlayerData> all)
         {
             int hero = monster.player.Hero.HeroId;
             // Sets out when its partner has been knocked out (STRSkill 103211).
@@ -455,6 +455,14 @@ namespace XingShuRuntime.Targeting
                 _noAlarm = true; // Not in this version of the game. No more tries in this match.
                 return false;
             }
+        }
+
+        // These bosses begin to walk and to fight once they are awake. The list of attackers leaves them
+        // out, because nothing on the board tells one from the other. False when that cannot be known.
+        internal static bool IsAwakeBoss(BattlePlayerData monster, List<BattlePlayerData> all)
+        {
+            int hero = monster?.player?.Hero?.HeroId ?? 0;
+            return (hero == 1004 || hero == 1051 || hero == 1060) && !Rests(monster, all) && !_noAlarm;
         }
 
         private static bool _noAlarm;

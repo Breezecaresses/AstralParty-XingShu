@@ -30,6 +30,7 @@ $taskTests = [ordered]@{
     'InGameHud/MonsterTargetActionTests' = 'Targeting/MonsterTargetModels', 'Targeting/MonsterTargetMath', 'Targeting/MonsterTargetPreview', 'Targeting/MonsterActionPolicy'
     'InGameHud/SpawnNoticeTests' = 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Targeting/EventMonsterSpawnCatalog', 'Targeting/EventMonsterSpawnMemory'
     'InGameHud/SpawnMarkLayoutTests' = 'Targeting/SpawnMarkLayout', 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
+    'InGameHud/LandingNoteLayoutTests' = 'Targeting/LandingNoteLayout', 'Targeting/LandingThreatMath', 'Targeting/MonsterTargetModels', 'Targeting/MonsterTargetMath', 'Targeting/MonsterTargetPreview', 'Targeting/MonsterBranchProfiles', 'Targeting/SpawnMarkLayout', 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Engine/MonsterBadgeLayout', 'Engine/MonsterBadgeWords', 'Engine/MonsterBadgeModel', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/SideColumnTests' = 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/CombatDetailAndAndroidHotUpdateTests' = 'Utilities/CombatDetailHudPolicy', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'
     'EventMonsterSpawnMathTests' = 'Targeting/EventMonsterSpawnMath', 'Targeting/EventMonsterSpawnCatalog', 'Targeting/EventMonsterSpawnMemory'

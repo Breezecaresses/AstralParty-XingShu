@@ -160,7 +160,7 @@ const OFFICIAL_EN: Record<string, Two> = {
   'player-combat-hud': ['Character Status', 'Health, attack, defense and cooldowns above every character'],
   'player-star-buffs': ['Buff Display', 'Buffs and debuffs next to every portrait'],
   'action-assist': ['Move Preview', 'Previews where you will land and the way there, then walks you there once you confirm'],
-  'landing-threat-count': ['Landing Warning', 'How many monsters can hit you on each square you may land on'],
+  'landing-threat-count': ['Landing Warning', 'How likely monsters are to hit you on each square you may land on'],
   'defense-hint': ['Defense Helper', 'Your odds of surviving a block or a dodge, with a suggestion'],
   'combat-card-points': ['Battle Card Points', 'The points of the cards both sides play'],
   'combat-detail-hud': ['Combat Details', 'Shows key buffs, shields, counters and marks when challenged or in a fight'],
