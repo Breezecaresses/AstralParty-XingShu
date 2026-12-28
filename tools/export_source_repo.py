@@ -82,6 +82,7 @@ FILES = [
     'docs/records/RELEASE_0.3.4.md',
     'docs/records/RELEASE_0.3.5.md',
     'docs/records/RELEASE_0.3.6.md',
+    'docs/records/RELEASE_0.3.7.md',
     'tools/patch_thinking_time.ps1', 'tools/verify_thinking_time.ps1', 'docs/records/RELEASE_PACKAGING_20261024.md', 'docs/records/RELEASE_20261024.md',
     'tools/patch_thinking_clock.cs', 'tools/patch_modimg_loader.cs', 'tools/patch_modimg_loader.ps1',
     'tools/prepare_runtime_truth_fix.py', 'tools/package_launcher_mods.py',

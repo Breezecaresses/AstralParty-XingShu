@@ -25,9 +25,9 @@
 </p>
 
 <p align="center">
-  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.6/XingShu_Hub_0.3.6_x64-setup.exe">⚡ EdgeOne CDN Direct Setup (v0.3.6)</a> ·
-  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.6/XingShu_Desktop_0.3.6.zip">Portable ZIP</a> ·
-  <a href="https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.6">GitHub Releases</a> ·
+  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.7/XingShu_Hub_0.3.7_x64-setup.exe">⚡ EdgeOne CDN Direct Setup (v0.3.7)</a> ·
+  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.7/XingShu_Desktop_0.3.7.zip">Portable ZIP</a> ·
+  <a href="https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.7">GitHub Releases</a> ·
   <a href="https://github.com/Breezecaresses/AstralParty-XingShu-Android">📱 Android Standalone Repo</a> ·
   <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/">Web Edition</a> ·
   <a href="docs/README.md">Docs &amp; Validation Records</a> ·
@@ -35,22 +35,22 @@
 </p>
 
 > [!IMPORTANT]
-> **Android Edition has moved to its own standalone repository**: **[Breezecaresses/AstralParty-XingShu-Android](https://github.com/Breezecaresses/AstralParty-XingShu-Android)** ([⚡ EdgeOne CDN Direct APK v0.3.1](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.3.1/XingShu_Android_0.3.1.apk) · [GitHub Releases](https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases)). This main repository focuses on **Windows Desktop Hub, in-game C# runtime, and Web Workshop**.
+> **Android Edition has moved to its own standalone repository**: **[Breezecaresses/AstralParty-XingShu-Android](https://github.com/Breezecaresses/AstralParty-XingShu-Android)** ([⚡ EdgeOne CDN Direct APK v0.3.2](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.3.2/XingShu_Android_0.3.2.apk) · [GitHub Releases](https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases)). This main repository focuses on **Windows Desktop Hub, in-game C# runtime, and Web Workshop**.
 
 ---
 
 ## Stable Release
 
-[⚡ Official EdgeOne CDN Direct Download v0.3.6 (Recommended)](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.6/XingShu_Hub_0.3.6_x64-setup.exe) · [GitHub Release v0.3.6](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.6) ([release notes](docs/records/RELEASE_0.3.6.md)), targeting *Astral Party* `3.3.0` (`resource 232`).
+[⚡ Official EdgeOne CDN Direct Download v0.3.7 (Recommended)](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.7/XingShu_Hub_0.3.7_x64-setup.exe) · [GitHub Release v0.3.7](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.7) ([release notes](docs/records/RELEASE_0.3.7.md)), targeting *Astral Party* `3.3.0` (`resource 232`).
 
 | Target | Package / Access | Highlights |
 | --- | --- | --- |
-| **Windows Desktop** | [⚡ CDN setup.exe](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.6/XingShu_Hub_0.3.6_x64-setup.exe) / [⚡ CDN Portable ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.6/XingShu_Desktop_0.3.6.zip) ([GitHub](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.6)) | Pure-launcher Hub with major startup/SQLite/bridge/workshop performance optimizations, **Cloud Hosted Spectator Pool**, all-PC multi-channel alt spectating, `xingshu://` workshop deep links, Community SDK `1.4.0`, remote `core-manifest.json` hot-updates, redesigned **Tiles & Beside** in-game settings center, and **38 modular official plugins** (`r8.98`). |
+| **Windows Desktop** | [⚡ CDN setup.exe](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.7/XingShu_Hub_0.3.7_x64-setup.exe) / [⚡ CDN Portable ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.7/XingShu_Desktop_0.3.7.zip) ([GitHub](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.7)) | Pure-launcher Hub with full `r9.00+` cloud hand sync & in-game replay compatibility, **Cloud Hosted Spectator Pool**, all-PC multi-channel alt spectating, `xingshu://` workshop deep links, Community SDK `1.4.0`, remote `core-manifest.json` hot-updates, **Tiles & Beside** settings center, **8-style pixel floating ball**, **landing hit-probability paper notes**, and **38 modular official plugins** (`r9.01`). |
 | **Web Edition** | [astralparty-xingshu.lanxichaxu.cn/xingshu-hub](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/) | Redesigned browser portal with first-screen prefetch & board caching: community **Mod / Card / Skin / C# Plugin Workshop** with one-click launcher install, multi-difficulty & monthly global analytics with poster export, `.rep` / match-ID replay workstation, UID player profile, XingShu Platform accounts, and QQ Bot guide. |
-| **Android Launcher (Standalone Repo)** | [⚡ CDN Direct v0.3.1 APK](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.3.1/XingShu_Android_0.3.1.apk) / [⚡ CDN ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.3.1/XingShu_Android_0.3.1.zip) / **[GitHub Releases](https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases)** | Dedicated repository **[AstralParty-XingShu-Android](https://github.com/Breezecaresses/AstralParty-XingShu-Android)** (launcher `v0.3.1` / hot-updatable runtime `android-preview9.01`): **touch-adapted Tiles & Beside settings center** (safe-area, slider scroll disambiguation, Android Back, header hot-update badge), **in-game zero-permission direct core hot-updater**, TapTap / Bilibili / Xiaomi / vivo / OPPO / 4399 / Huawei support, Root / Wireless ADB / Shizuku channels, and 38 official modules. See [ANDROID_PHONE_INSTALL.md](docs/guides/ANDROID_PHONE_INSTALL.md). |
+| **Android Launcher (Standalone Repo)** | [⚡ CDN Direct v0.3.2 APK](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.3.2/XingShu_Android_0.3.2.apk) / [⚡ CDN ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.3.2/XingShu_Android_0.3.2.zip) / **[GitHub Releases](https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases)** | Dedicated repository **[AstralParty-XingShu-Android](https://github.com/Breezecaresses/AstralParty-XingShu-Android)** (launcher `v0.3.2` Paper/Night UI v2 / hot-updatable runtime `android-preview9.05`): **touch-adapted Tiles & Beside settings center**, **in-game zero-permission direct core hot-updater with interactive lobby prompt**, TapTap / Bilibili / Xiaomi / vivo / OPPO / 4399 / Huawei support, Root / Wireless ADB / Shizuku channels, and 38 official modules. See [ANDROID_PHONE_INSTALL.md](docs/guides/ANDROID_PHONE_INSTALL.md). |
 
 > [!NOTE]
-> The Core Framework (`XingShu Official Plugin Mod`) is completely independent from both Desktop Hub and Android APKs—future core runtime or game-baseline updates install directly via remote manifests without upgrading the launcher (and starting with `android-preview8.99`, Android updates directly inside the game without reopening the launcher). See the [v0.3.6 release record](docs/records/RELEASE_0.3.6.md) and [packaging guide](docs/guides/RELEASE_PACKAGING.md).
+> The Core Framework (`XingShu Official Plugin Mod`) is completely independent from both Desktop Hub and Android APKs—future core runtime or game-baseline updates install directly via remote manifests without upgrading the launcher (and starting with `android-preview8.99`, Android updates directly inside the game without reopening the launcher). See the [v0.3.7 release record](docs/records/RELEASE_0.3.7.md) and [packaging guide](docs/guides/RELEASE_PACKAGING.md).
 
 ---
 
@@ -59,16 +59,16 @@
 **AstralParty-XingShu (星枢)** is a multi-platform pure launcher, mod workshop, replay workstation, and modular in-game runtime suite built for *Astral Party* (吉星派对):
 
 1. **AstralParty-Hub (Desktop & Web)**: Built with Tauri 2 + Rust + React 19 + TypeScript. Launches vanilla clients out of the box and embeds a universal local mod compatibility engine (`CAB-*` fingerprint matching, native RML `mod.json` patching, lossless `Texture2D -> modimg`, pre-validated archive extraction, and managed .NET assembly verification), cloud hosted spectator pool, all-PC multi-channel alt spectating, `.rep` replay analysis, and Workshop integration.
-2. **XingShu Official Plugin Mod (`r8.98` PC / `android-preview9.01` Android, C# / Unity)**: Independent hot-updatable in-game runtime featuring **38 independently toggleable official modules** and the unified **Tiles & Beside** settings center across both PC and Android.
-3. **Android Pure Launcher (Standalone Repo `AstralParty-XingShu-Android`, Kotlin / Jetpack Compose)**: Material 3 companion app (`v0.3.1`) supporting Root / Local Wireless ADB / Shizuku, remote `android-core-manifest.json` hot-updates (paired with `preview9.01` zero-permission in-game self-hot-updating), tablet landscape layout, 38 official modules, and PE Mod Workshop.
+2. **XingShu Official Plugin Mod (`r9.01` PC / `android-preview9.05` Android, C# / Unity)**: Independent hot-updatable in-game runtime featuring **38 independently toggleable official modules** and the unified **Tiles & Beside** settings center across both PC and Android.
+3. **Android Pure Launcher (Standalone Repo `AstralParty-XingShu-Android`, Kotlin / Jetpack Compose)**: Material 3 companion app (`v0.3.2`) supporting Root / Local Wireless ADB / Shizuku, remote `android-core-manifest.json` hot-updates (paired with `preview9.05` zero-permission in-game self-hot-updating), tablet landscape layout, 38 official modules, and PE Mod Workshop.
 
 ---
 
-## Key Capabilities in v0.3.6
+## Key Capabilities in v0.3.7
 
-- **Redesigned Dual-Layout Settings Center ("Tiles" & "Beside") on PC + Mobile (`r8.98` / `android-preview9.01`)**: Full-board module overview with live sketches, search, unified on-board placing bar, 6-slot customizable AssistBall quick switches, and mobile safe-area/touch-slider/Android-Back/hot-update badge integration.
-- **Hub & Web Performance Overhaul + Community SDK 1.4.0**: Coalesced startup/workshop scans, paged SQLite library loading, streamed large-file downloads, reduced bridge polling, Web prefetch/caching, and Community SDK 1.4.0 with visual HUD scene preview.
-- **GRoot Fullscreen Isolation Fix**: Eliminates the full-screen red/yellow/green arc distortion triggered when clicking resolution options in game settings.
+- **Full `r9.00+` Compatibility for Cloud Hand Sync & In-Game Replay**: Replaces legacy `r8.` string-prefix checks in Desktop Hub with numeric `(major, minor)` revision matching so cloud teammate hand sync and Hub-triggered in-game replay playback work seamlessly on `r9.00` / `r9.01` and all future cores.
+- **8-Style Pixel Floating Ball, Landing Hit-Probability Notes & Core `r9.01` Fixes**: Ships with the `r9.01` / `preview9.05` runtime baseline featuring 8 pixel-art floating ball styles, paper-note landing hit probability badges, stale FairyGUI drag recovery for Free Camera, and 1–10s self-adjustable auto-hide for Shop & Chip records.
+- **Redesigned Dual-Layout Settings Center ("Tiles" & "Beside") & Community SDK 1.4.0**: Full-board module overview with live sketches, search, unified on-board placing bar, 6-slot customizable quick switches, and Community SDK 1.4.0.
 
 ---
 
