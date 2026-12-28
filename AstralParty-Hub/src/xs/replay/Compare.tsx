@@ -7,6 +7,7 @@ import {
   formatInt,
   formatSignedInt,
 } from '../../pages/player/replay/replayShared';
+import { formatRatingBreakdown, rateReplayPlayers, ratingTrackName, type MatchRatingDetail } from '../../shared/matchRating';
 import { plainRichGameName } from '../../shared/richGameName';
 import { CastContext, useCast } from './cast';
 import { Stand } from './Face';
@@ -16,6 +17,10 @@ import { sayer } from './say.ts';
 interface Column {
   label: string;
   value: (player: Player) => number | null | undefined;
+  /** 自定义数值显示（例如评分保留两位小数）。 */
+  format?: (value: number) => string;
+  /** 单元格下方一行精简小字。 */
+  sub?: (player: Player) => string | undefined;
   /** 指着这一格时写出来的明细。 */
   detail?: (player: Player) => string | undefined;
   /** 带正负号显示。 */
@@ -61,7 +66,12 @@ const maxHitText = (player: Player) => {
 };
 
 /** 这一局该比哪几样：对战局看净经济，合作局看转出和收到。没人碰过的任务怪和 Boss 在对战局里不占一列；没人靠筹码打出伤害、或者回放里没有这一项时，也没有那一列。 */
-function columnsFor({ mode, cooperative }: ReturnType<typeof replayOverview>, report: Report, words: (text: string) => string): Column[] {
+function columnsFor(
+  { mode, cooperative }: ReturnType<typeof replayOverview>,
+  report: Report,
+  words: (text: string) => string,
+  ratingMap: Map<string, MatchRatingDetail>,
+): Column[] {
   const { players, deathEvents } = report;
   const versus = mode === 'pvp';
   const deathDetail = (player: Player) => {
@@ -73,7 +83,43 @@ function columnsFor({ mode, cooperative }: ReturnType<typeof replayOverview>, re
     const text = maxHitText(player);
     return text ? words(text) : undefined;
   };
+  const synergyDetail = (player: Player) => {
+    const ss = player.supportSynergy;
+    if (!ss || !ss.items.length) return undefined;
+    return ss.items
+      .map((it) => `${it.label} ×${it.count}${it.equivAtk > 0 ? ` (+${it.equivAtk}攻)` : ''}${it.detail ? `：${it.detail}` : ''}`)
+      .join('；');
+  };
+  const synergySub = (player: Player) => {
+    const ss = player.supportSynergy;
+    if (!ss || ss.points <= 0) return undefined;
+    if (ss.equivAtk > 0) return `等效攻 +${Number.isInteger(ss.equivAtk) ? ss.equivAtk : ss.equivAtk.toFixed(1)}`;
+    if (ss.cardsGiven > 0) return `喂牌 ${ss.cardsGiven} 张`;
+    if (ss.cureStacks > 0) return `治愈 +${ss.cureStacks} 层`;
+    return undefined;
+  };
+  const hasRatings = ratingMap.size > 0;
+  const hasSynergy = cooperative && players.some((p) => (p.supportSynergy?.points ?? 0) > 0);
   return [
+    ...(hasRatings
+      ? [
+          {
+            label: '星枢评分',
+            value: (player: Player) => ratingMap.get(player.id)?.score ?? null,
+            format: (v: number) => v.toFixed(2),
+            sub: (player: Player) => {
+              const r = ratingMap.get(player.id);
+              if (!r) return undefined;
+              return r.mvp ? `MVP · ${ratingTrackName(r.track, true, true)}` : ratingTrackName(r.track, true, true);
+            },
+            detail: (player: Player) => {
+              const r = ratingMap.get(player.id);
+              return r ? formatRatingBreakdown(r, true) : undefined;
+            },
+            noSum: true,
+          },
+        ]
+      : []),
     { label: '输出伤害', value: (player) => player.totalDamage, detail: damageBreakdownText },
     { label: '有效伤害', value: (player) => player.realDamage, detail: damageBreakdownText },
     ...(players.some((player) => known(player.chipDamage) && player.chipDamage > 0)
@@ -93,6 +139,17 @@ function columnsFor({ mode, cooperative }: ReturnType<typeof replayOverview>, re
       : []),
     { label: '倒下', value: (player) => player.totalDie, detail: deathDetail, neutral: true },
     { label: '结算治疗', value: (player) => player.treatmentScore, detail: healText },
+    ...(hasSynergy
+      ? [
+          {
+            label: '团队增益',
+            value: (player: Player) => player.supportSynergy?.points ?? 0,
+            format: (v: number) => (v > 0 ? v.toFixed(1) : '0'),
+            sub: synergySub,
+            detail: synergyDetail,
+          },
+        ]
+      : []),
     ...(cooperative
       ? [
           { label: '转出星币', value: (player: Player) => player.transferOut },
@@ -102,7 +159,7 @@ function columnsFor({ mode, cooperative }: ReturnType<typeof replayOverview>, re
   ];
 }
 
-const known = (value: number | null | undefined): value is number => value != null && Number.isSafeInteger(value);
+const known = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /** “金色飞星 128，紫色飞星 25”。 */
 const chipDamageList = (player: Player) => player.chipDamageDetails?.map((entry) => `${entry.name} ${formatInt(entry.damage)}`).join('，');
@@ -135,7 +192,17 @@ export function Compare({ report, overview, complete }: { report: Report; overvi
   const everyone = useContext(CastContext);
   const say = useMemo(() => sayer(everyone), [everyone]);
   const { players } = report;
-  const columns = columnsFor(overview, report, say.words).map((column) => ({ ...column, top: complete ? highest(column, players) : undefined }));
+  const ratingMap = useMemo(() => {
+    const map = new Map<string, MatchRatingDetail>();
+    if (players.length > 1) {
+      const rated = rateReplayPlayers(players);
+      players.forEach((p, idx) => {
+        if (rated[idx]) map.set(p.id, rated[idx]!);
+      });
+    }
+    return map;
+  }, [players]);
+  const columns = columnsFor(overview, report, say.words, ratingMap).map((column) => ({ ...column, top: complete ? highest(column, players) : undefined }));
   const finisher = bossFinisher(report);
   const rows = players.map((player) => ({ player, one: cast(player.id), rank: individualRank(report, player) }));
   if (rows.every((row) => row.rank != null)) rows.sort((a, b) => a.rank! - b.rank!);
@@ -190,10 +257,19 @@ export function Compare({ report, overview, complete }: { report: Report; overvi
                     {columns.map((column) => {
                       const value = column.value(player);
                       const top = known(value) && value === column.top;
+                      const formatted = known(value)
+                        ? column.format
+                          ? column.format(value)
+                          : column.signed
+                            ? formatSignedInt(value)
+                            : formatInt(value)
+                        : '—';
+                      const sub = column.sub?.(player);
                       return (
                         <td key={column.label} data-label={column.label} data-top={top || undefined} title={column.detail?.(player) || undefined}>
-                          {column.signed ? formatSignedInt(value) : formatInt(value)}
+                          {formatted}
                           {top && <span className="xs-sr">，最高</span>}
+                          {sub && <small>{sub}</small>}
                           {column.label === 'Boss' && share && <small>占全队 {share.label}</small>}
                           {column.label === 'Boss' && player === finisher && <small>打出最后一击</small>}
                         </td>
@@ -207,9 +283,14 @@ export function Compare({ report, overview, complete }: { report: Report; overvi
               <tfoot>
                 <tr>
                   <th scope="row">全队合计</th>
-                  {columns.map((column) => (
-                    <td key={column.label} data-label={column.label}>{column.noSum ? '—' : formatInt(sum(column, players))}</td>
-                  ))}
+                  {columns.map((column) => {
+                    const total = column.noSum ? undefined : sum(column, players);
+                    return (
+                      <td key={column.label} data-label={column.label}>
+                        {column.noSum || total == null ? '—' : column.format ? column.format(total) : formatInt(total)}
+                      </td>
+                    );
+                  })}
                 </tr>
               </tfoot>
             )}

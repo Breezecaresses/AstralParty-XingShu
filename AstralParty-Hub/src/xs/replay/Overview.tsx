@@ -5,6 +5,7 @@ import { momentBreakdown, momentParticipants, unplacedHit, type ReplayMoment } f
 import { missionProgress, replayOverview } from '../../pages/player/replay/replayOverview';
 import { replayReview, reviewText } from '../../pages/player/replay/replayReview';
 import { formatInt, isCooperativeReplay, replayMode } from '../../pages/player/replay/replayShared';
+import { rateReplayPlayers, ratingMethod, ratingTrackName } from '../../shared/matchRating';
 import { Choice } from '../launcher/controls';
 import { TREND_METRICS, TrendChart, type TrendMetric } from './Charts';
 import { Compare } from './Compare';
@@ -92,6 +93,11 @@ export function Overview({
     () => report.players.some((p) => p.battleStats != null || p.damageBreakdown != null || p.useCard != null),
     [report.players],
   );
+  const playerRatings = useMemo(
+    () => (report.players.length > 1 ? rateReplayPlayers(report.players) : report.players.map(() => null)),
+    [report.players],
+  );
+  const hasRatings = playerRatings.some((r) => r != null);
   const deaths = report.deathEvents ?? [];
   const matchEvents = useMemo(
     () => (report.matchEvents ?? []).filter((e) => e.kind !== 'clue'),
@@ -156,6 +162,100 @@ export function Overview({
         <section aria-labelledby="xs-replay-players">
           <Compare report={report} overview={overview} complete={complete} />
         </section>
+
+        {hasRatings && (
+          <section aria-labelledby="xs-replay-rating">
+            <div className="xs-replay-section-head xs-replay-gap">
+              <h2 className="xs-h-section" id="xs-replay-rating">
+                星枢评分 v3 与团队增益明细
+              </h2>
+              <span className="xs-muted xs-small">含输出 / 辅助 / 综合三赛道与队友增益拆解</span>
+            </div>
+            <div className="xs-replay-rating-grid">
+              {report.players.map((player, idx) => {
+                const r = playerRatings[idx];
+                if (!r) return null;
+                const ss = player.supportSynergy;
+                return (
+                  <article className="xs-replay-rating-card" key={player.id} data-mvp={r.mvp || undefined}>
+                    <header className="xs-replay-rating-head">
+                      <Who id={player.id} />
+                      <div className="xs-replay-rating-score">
+                        {r.mvp && <span className="xs-replay-mvp">MVP</span>}
+                        <strong>{r.score.toFixed(2)}</strong>
+                        <small>{ratingTrackName(r.track, true)}</small>
+                      </div>
+                    </header>
+                    <div className="xs-replay-rating-bars">
+                      {(
+                        [
+                          ['offense', '输出', r.offense],
+                          ['support', '辅助', r.support],
+                          ['balanced', '综合', r.balanced],
+                        ] as const
+                      ).map(([k, lbl, val]) => (
+                        <div className="xs-replay-rating-bar" key={k} data-active={r.track === k || undefined}>
+                          <span>{lbl}</span>
+                          <i>
+                            <b style={{ width: `${Math.min(100, Math.max(0, val * 10))}%` }} />
+                          </i>
+                          <em>{val.toFixed(2)}</em>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="xs-replay-rating-meta xs-small xs-muted">
+                      <span>辅助工作量 {r.supportWork.toFixed(1)}</span>
+                      {r.deathPenalty < 0.995 && <span>死亡系数 ×{r.deathPenalty.toFixed(2)}</span>}
+                    </div>
+                    {ss && ss.points > 0 ? (
+                      <div className="xs-replay-synergy">
+                        <div className="xs-replay-synergy-summary">
+                          <span>团队增益 <b>{ss.points.toFixed(1)}</b> 分</span>
+                          {ss.equivAtk > 0 && (
+                            <strong>等效攻击 +{Number.isInteger(ss.equivAtk) ? ss.equivAtk : ss.equivAtk.toFixed(1)}</strong>
+                          )}
+                          {ss.cardsGiven > 0 && <span>喂牌 {ss.cardsGiven} 张</span>}
+                          {ss.cureStacks > 0 && <span>赠治愈 {ss.cureStacks} 层</span>}
+                          {ss.shieldControl > 0 && <span>防护控场 {ss.shieldControl} 次</span>}
+                          {ss.hasteCount > 0 && <span>加急 {ss.hasteCount} 次</span>}
+                          {ss.movePoints > 0 && <span>移速 +{ss.movePoints}</span>}
+                          {ss.starlightGiven > 0 && <span>星光 +{ss.starlightGiven}</span>}
+                        </div>
+                        {ss.items.length > 0 && (
+                          <ul className="xs-replay-synergy-items">
+                            {ss.items.slice(0, 8).map((it) => (
+                              <li key={it.kind} title={it.detail || undefined}>
+                                <b>{it.label}</b>
+                                <span>
+                                  {it.equivAtk > 0
+                                    ? `+${Number.isInteger(it.equivAtk) ? it.equivAtk : it.equivAtk.toFixed(1)}攻`
+                                    : `×${it.count}`}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {ss.byTarget.length > 0 && (
+                          <p className="xs-replay-synergy-targets xs-small xs-muted">
+                            受惠队友：{ss.byTarget.map((bt) => `${bt.heroName || bt.name}（${bt.summary}）`).join(' · ')}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="xs-replay-synergy-none xs-small xs-muted">
+                        {cooperative ? '本局未记录到对队友的直接增益联动。' : '非合作模式不计队友增益辅助分。'}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+            <details className="xs-fold">
+              <summary>星枢评分 v3 算法说明</summary>
+              <p className="xs-small xs-muted">{ratingMethod}</p>
+            </details>
+          </section>
+        )}
 
         {hasCombatDetails && (
           <section aria-labelledby="xs-replay-combat">

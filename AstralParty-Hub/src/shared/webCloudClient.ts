@@ -193,6 +193,61 @@ export interface ReplayTransferOpportunity {
   isRemote?: boolean;
 }
 
+export interface ReplaySupportSynergyItem {
+  kind: string;
+  label: string;
+  count: number;
+  equivAtk: number;
+  points: number;
+  detail?: string;
+}
+
+export interface ReplaySupportSynergyTarget {
+  pid: string;
+  name: string;
+  heroName?: string;
+  equivAtk: number;
+  cureStacks: number;
+  cardsGiven: number;
+  shieldControl?: number;
+  movePoints?: number;
+  hasteCount?: number;
+  starlightGiven?: number;
+  points: number;
+  summary: string;
+}
+
+export interface ReplaySupportSynergy {
+  points: number;
+  equivAtk: number;
+  cureStacks: number;
+  badgeCureStacks?: number;
+  aPotionTriggers?: number;
+  cardsGiven: number;
+  shieldControl: number;
+  movePoints: number;
+  hasteCount: number;
+  teamDebuffHits?: number;
+  starlightGiven: number;
+  economyBonus?: number;
+  items: ReplaySupportSynergyItem[];
+  byTarget: ReplaySupportSynergyTarget[];
+}
+
+export interface ReplayPlayerRating {
+  version: number;
+  score: number;
+  balanced: number;
+  offense: number;
+  support: number;
+  track: 'offense' | 'support' | 'balanced';
+  trackLabel?: string;
+  supportWork?: number;
+  buffPoints?: number;
+  deathPenalty?: number;
+  mvp?: boolean;
+}
+
 export interface ReplayPlayerReport {
   id: string;
   pid: number;
@@ -269,6 +324,8 @@ export interface ReplayPlayerReport {
   missedShopRounds: number[];
   finalKillBoss: boolean;
   relics: ReplayChipInfo[];
+  supportSynergy?: ReplaySupportSynergy | null;
+  rating?: ReplayPlayerRating | null;
 }
 
 export interface ReplayMissionItem {

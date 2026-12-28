@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { characterName } from '../../../../shared/gameLibrary';
+import { formatRatingBreakdown, rateReplayPlayers, ratingTrackName } from '../../../../shared/matchRating';
 import { matchOwner } from '../../../../shared/matchResults';
 import { assetUrl } from '../../../../shared/runtime';
 import type { ReplaySummaryReport } from '../../../../shared/webCloudClient';
@@ -84,11 +85,41 @@ function Sheet({ report, uid, onLeave }: { report: ReplaySummaryReport; uid: str
   const players = seated(report);
   const own = matchOwner(players, uid);
   const stats = columnsOf(report);
+  const ratings = players.length > 1 ? rateReplayPlayers(players) : players.map(() => null);
+  const hasRatings = ratings.some((r) => r != null);
+  const hasSynergy = players.some((p) => (p.supportSynergy?.points ?? 0) > 0);
   /** 有的模式没有筹码：谁都没有的，整行不画。 */
   const chips = players.some(({ relics }) => relics.length > 0);
   const cell = ({ value, share }: { value: number | null; share: number }, key: string) => (
     <td key={key} data-heat={value === null ? undefined : shade(share, SEAT_LINES)}>{value === null ? '—' : say(value)}</td>
   );
+  const ratingCell = (i: number) => {
+    const r = ratings[i];
+    if (!r) return <td key="rating">—</td>;
+    return (
+      <td key="rating" data-heat={r.mvp ? '4' : undefined} title={formatRatingBreakdown(r, zh)}>
+        {r.score.toFixed(2)}
+        <small style={{ display: 'block', fontSize: '11px', opacity: 0.72 }}>
+          {r.mvp ? `MVP · ${ratingTrackName(r.track, zh, true)}` : ratingTrackName(r.track, zh, true)}
+        </small>
+      </td>
+    );
+  };
+  const synergyCell = (player: Settled) => {
+    const ss = player.supportSynergy;
+    if (!ss || ss.points <= 0) return <td key="synergy">0</td>;
+    const tip = ss.items.map((it) => `${it.label} ×${it.count}${it.equivAtk > 0 ? ` (+${it.equivAtk}攻)` : ''}`).join(' · ');
+    return (
+      <td key="synergy" title={tip || undefined}>
+        {ss.points.toFixed(1)}
+        {ss.equivAtk > 0 && (
+          <small style={{ display: 'block', fontSize: '11px', opacity: 0.72 }}>
+            +{Number.isInteger(ss.equivAtk) ? ss.equivAtk : ss.equivAtk.toFixed(1)}{zh ? '攻' : ' ATK'}
+          </small>
+        )}
+      </td>
+    );
+  };
   const who = (player: Settled) => <Who player={player} report={report} self={player === own} tall={tall} onLeave={onLeave} />;
   const caption = <caption className="xs-sr">{zh ? '这一局每个人的结算' : 'Everyone’s results for this match'}</caption>;
   if (tall) {
@@ -103,6 +134,18 @@ function Sheet({ report, uid, onLeave }: { report: ReplaySummaryReport; uid: str
             </tr>
           </thead>
           <tbody>
+            {hasRatings && (
+              <tr>
+                <th scope="row">{zh ? '星枢评分' : 'Rating'}</th>
+                {players.map((_, i) => ratingCell(i))}
+              </tr>
+            )}
+            {hasSynergy && (
+              <tr>
+                <th scope="row">{zh ? '团队增益' : 'Buff Sup'}</th>
+                {players.map((player) => synergyCell(player))}
+              </tr>
+            )}
             {stats.map(({ key, zh: name, en, cells }) => (
               <tr key={key}>
                 <th scope="row">{zh ? name : en}</th>
@@ -127,12 +170,15 @@ function Sheet({ report, uid, onLeave }: { report: ReplaySummaryReport; uid: str
       </>
     );
   }
+  const extraCols = (hasRatings ? 1 : 0) + (hasSynergy ? 1 : 0);
   return (
     <table className="xsme-sheet">
       {caption}
       <thead>
         <tr>
           <th scope="col"><span className="xs-sr">{zh ? '玩家' : 'Player'}</span></th>
+          {hasRatings && <th scope="col">{zh ? '星枢评分' : 'Rating'}</th>}
+          {hasSynergy && <th scope="col">{zh ? '团队增益' : 'Buff Sup'}</th>}
           {stats.map(({ key, zh: name, en }) => <th key={key} scope="col">{zh ? name : en}</th>)}
         </tr>
       </thead>
@@ -140,11 +186,13 @@ function Sheet({ report, uid, onLeave }: { report: ReplaySummaryReport; uid: str
         <tbody key={player.id}>
           <tr>
             <th scope="row">{who(player)}</th>
+            {hasRatings && ratingCell(i)}
+            {hasSynergy && synergyCell(player)}
             {stats.map(({ key, cells }) => cell(cells[i], key))}
           </tr>
           {chips && (
             <tr>
-              <td colSpan={stats.length + 1}><Chips player={player} /></td>
+              <td colSpan={stats.length + extraCols + 1}><Chips player={player} /></td>
             </tr>
           )}
         </tbody>

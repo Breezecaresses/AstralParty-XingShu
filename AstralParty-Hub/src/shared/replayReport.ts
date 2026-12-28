@@ -84,6 +84,21 @@ const battleStats = (v: unknown) =>
   v == null || (record(v) && battleStatsFields.every(key => optionalNumber(v[key])));
 const killMonsterItem = (k: { id: number; name: string; count: number }) =>
   !!k && integer(k.id) && text(k.name) && optionalNumber(k.count);
+const supportSynergyItem = (s: { kind: string; label: string; count: number; equivAtk: number; points: number; detail?: string }) =>
+  !!s && text(s.kind) && text(s.label) && optionalNumber(s.count) && optionalNumber(s.equivAtk) && optionalNumber(s.points) && optionalText(s.detail);
+const supportSynergyTarget = (t: { pid: string; name: string; heroName?: string; equivAtk: number; cureStacks: number; cardsGiven: number; points: number; summary: string }) =>
+  !!t && text(t.pid) && text(t.name) && optionalText(t.heroName) && optionalText(t.summary) &&
+  [t.equivAtk, t.cureStacks, t.cardsGiven, t.points].every(optionalNumber);
+const supportSynergy = (v: unknown) =>
+  v == null || (record(v) &&
+    [v.points, v.equivAtk, v.cureStacks, v.badgeCureStacks, v.aPotionTriggers, v.cardsGiven,
+      v.shieldControl, v.movePoints, v.hasteCount, v.teamDebuffHits, v.starlightGiven, v.economyBonus].every(optionalNumber) &&
+    (v.items == null || list(v.items as never[], supportSynergyItem)) &&
+    (v.byTarget == null || list(v.byTarget as never[], supportSynergyTarget)));
+const playerRating = (v: unknown) =>
+  v == null || (record(v) &&
+    [v.version, v.score, v.balanced, v.offense, v.support, v.supportWork, v.buffPoints, v.deathPenalty].every(optionalNumber) &&
+    optionalText(v.track) && optionalText(v.trackLabel) && optionalFlag(v.mvp));
 
 // Older summaries omit some counters and may serialize UIDs as strings. Validate provided
 // values before they reach JSX, arithmetic or the export templates, without fabricating zeros.
@@ -105,6 +120,8 @@ function settlement(p: ReplayPlayerReport & { stars?: number; battleDiceSixCount
     battleStats(p.battleStats) &&
     (p.chipDamageDetails == null || list(p.chipDamageDetails, chipDamageDetail)) &&
     (p.killMonsters == null || list(p.killMonsters, killMonsterItem)) &&
+    supportSynergy(p.supportSynergy) &&
+    playerRating(p.rating) &&
     list(p.relics, chip);
 }
 

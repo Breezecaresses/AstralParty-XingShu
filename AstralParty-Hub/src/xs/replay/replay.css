@@ -2707,3 +2707,172 @@ button.xs-replay-thumb:hover {
   color: var(--xs-pink-text);
   font-weight: 600;
 }
+
+/* 星枢评分 v3 与团队增益辅助明细卡片 */
+.xs-replay-rating-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.xs-replay-rating-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--xs-line);
+  border-radius: 12px;
+  background: var(--xs-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-replay-rating-card[data-mvp] {
+  border-color: color-mix(in srgb, var(--xs-pink-text) 42%, var(--xs-line));
+}
+
+.xs-replay-rating-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.xs-replay-rating-score {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.xs-replay-rating-score strong {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.xs-replay-rating-card[data-mvp] .xs-replay-rating-score strong {
+  color: var(--xs-pink-text);
+}
+
+.xs-replay-rating-score small {
+  color: var(--xs-text-3);
+  font-size: 12px;
+}
+
+.xs-replay-mvp {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--xs-pink-text) 14%, transparent);
+  color: var(--xs-pink-text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.xs-replay-rating-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.xs-replay-rating-bar {
+  display: grid;
+  grid-template-columns: 34px 1fr 40px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--xs-text-3);
+}
+
+.xs-replay-rating-bar[data-active] {
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+.xs-replay-rating-bar > i {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--xs-tile);
+  overflow: hidden;
+}
+
+.xs-replay-rating-bar > i > b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--xs-text-3);
+}
+
+.xs-replay-rating-bar[data-active] > i > b {
+  background: var(--xs-pink-text);
+}
+
+.xs-replay-rating-bar > em {
+  font-style: normal;
+  text-align: right;
+}
+
+.xs-replay-rating-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.xs-replay-synergy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--xs-line);
+}
+
+.xs-replay-synergy-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 12.5px;
+  color: var(--xs-text-2);
+}
+
+.xs-replay-synergy-summary strong {
+  color: var(--xs-pink-text);
+  font-weight: 700;
+}
+
+.xs-replay-synergy-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xs-replay-synergy-items li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--xs-line);
+  border-radius: 7px;
+  background: var(--xs-tile);
+  font-size: 12px;
+  color: var(--xs-text-2);
+}
+
+.xs-replay-synergy-items li b {
+  font-weight: 600;
+}
+
+.xs-replay-synergy-items li span {
+  color: var(--xs-pink-text);
+  font-weight: 600;
+}
+
+.xs-replay-synergy-targets,
+.xs-replay-synergy-none {
+  margin: 0;
+  line-height: 1.5;
+}

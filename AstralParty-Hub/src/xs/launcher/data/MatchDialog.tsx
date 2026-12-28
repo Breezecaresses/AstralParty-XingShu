@@ -3,8 +3,17 @@ import { Link } from 'react-router-dom';
 import { RichGameName } from '../../../components/common/RichGameName';
 import { characterName, gameCatalog } from '../../../shared/gameLibrary';
 import type { LibraryAccount, MatchParticipant, PlayedMatch } from '../../../shared/gameLibrary';
-import { matchModeName, rateMatch, ratingMethod, ratingMethodEn } from '../../../shared/matchRating';
+import {
+  formatRatingBreakdown,
+  matchModeName,
+  rateMatchDetailed,
+  ratingMethod,
+  ratingMethodEn,
+  ratingTrackName,
+  type MatchRatingDetail,
+} from '../../../shared/matchRating';
 import { matchMode, matchOwner, matchResult, matchResultIssue } from '../../../shared/matchResults';
+import { analyzeReplaySummaryById, type ReplayPlayerReport, type ReplaySummaryReport } from '../../../shared/webCloudClient';
 import type { LibraryState } from '../../../pages/player/LibraryUI';
 import { matchReplayPath } from '../../../pages/player/replay/replayLink';
 import { Swap } from '../controls';
@@ -59,8 +68,80 @@ function highest(values: Array<number | null | undefined>): number | null {
   return most > 0 && known.some((value) => value < most) ? most : null;
 }
 
-function Cell({ value, most, text = value?.toLocaleString('zh-CN') }: { value: number | null | undefined; most: number | null; text?: string }) {
-  return <td data-most={(value != null && value === most) || undefined}>{text ?? '—'}</td>;
+const summaryCache = new Map<string, ReplaySummaryReport | null>();
+const summaryInFlight = new Map<string, Promise<ReplaySummaryReport | null>>();
+
+function usableReplayId(id: string | undefined): string {
+  const s = (id || '').trim();
+  return /^\d{10,30}$/.test(s) && s !== '0000000000000000' ? s : '';
+}
+
+function replayServerFor(platform: string): 'cn' | 'global' {
+  return platform.toUpperCase().includes('GLOBAL') ? 'global' : 'cn';
+}
+
+function useReplayRatingSummary(replayId: string | undefined, platform: string, enabled: boolean): ReplaySummaryReport | null {
+  const rid = enabled ? usableReplayId(replayId) : '';
+  const server = replayServerFor(platform);
+  const key = rid ? `${server}:${rid}` : '';
+  const [summary, setSummary] = useState<ReplaySummaryReport | null>(() => (key && summaryCache.has(key) ? (summaryCache.get(key) ?? null) : null));
+
+  useEffect(() => {
+    if (!key) {
+      setSummary(null);
+      return;
+    }
+    if (summaryCache.has(key)) {
+      setSummary(summaryCache.get(key) ?? null);
+      return;
+    }
+    let cancelled = false;
+    let task = summaryInFlight.get(key);
+    if (!task) {
+      task = analyzeReplaySummaryById(rid, server)
+        .then((res) => {
+          summaryCache.set(key, res);
+          return res;
+        })
+        .catch(() => {
+          summaryCache.set(key, null);
+          return null;
+        })
+        .finally(() => {
+          summaryInFlight.delete(key);
+        });
+      summaryInFlight.set(key, task);
+    }
+    task.then((res) => {
+      if (!cancelled) setSummary(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [key, rid, server]);
+
+  return summary;
+}
+
+function Cell({
+  value,
+  most,
+  text = value?.toLocaleString('zh-CN'),
+  title,
+  sub,
+}: {
+  value: number | null | undefined;
+  most: number | null;
+  text?: string;
+  title?: string;
+  sub?: string;
+}) {
+  return (
+    <td data-most={(value != null && value === most) || undefined} title={title}>
+      <span>{text ?? '—'}</span>
+      {sub && <small className="xs-match-cell-sub">{sub}</small>}
+    </td>
+  );
 }
 
 /** 四个人的数据排成一张表：一行一个人，每一列最高的用粉色字。 */
@@ -69,6 +150,7 @@ function Players({
   own,
   hasStats,
   modeId,
+  summary,
   zh,
 }: {
   players: MatchParticipant[];
@@ -76,14 +158,47 @@ function Players({
   /** 有没有击杀、输出这些详细数据；没有时只列出是谁。 */
   hasStats: boolean;
   modeId: number;
+  summary: ReplaySummaryReport | null;
   zh: boolean;
 }) {
   const individual = matchMode(modeId, gameCatalog.modes) === 'individual';
-  const ratings = players.length > 1 && hasStats ? rateMatch(players) : players.map(() => null);
+  const summaryByPid = new Map<string, ReplayPlayerReport>();
+  for (const sp of summary?.players || []) {
+    summaryByPid.set(String(sp.pid ?? sp.id), sp);
+  }
+  const extraFor = (p: MatchParticipant) => summaryByPid.get(String(p.playerId));
+  const ratingDetails: Array<MatchRatingDetail | null> =
+    players.length > 1 && hasStats
+      ? rateMatchDetailed(
+          players.map((p) => {
+            const ex = extraFor(p);
+            return {
+              kills: p.kills,
+              deaths: p.deaths,
+              damage: p.damage,
+              realDamage: ex?.realDamage ?? null,
+              healing: p.healing,
+              coins: p.coins,
+              transfer: p.transfer,
+              buffPoints: ex?.supportSynergy?.points ?? 0,
+            };
+          }),
+        )
+      : players.map(() => null);
+  const ratings = ratingDetails.map((d) => (d ? d.score : null));
   const rated = ratings.some((value) => value != null);
   const best = highest(ratings);
+  const hasSynergy = hasStats && players.some((p) => (extraFor(p)?.supportSynergy?.points ?? 0) > 0);
+  const synergyPoints = players.map((p) => extraFor(p)?.supportSynergy?.points ?? 0);
+  const bestSynergy = hasSynergy ? highest(synergyPoints) : null;
+
   // 名次有意义的模式按名次排，合作的照游戏里的座位。
-  const rows = players.map((player, index) => ({ player, rating: ratings[index] }));
+  const rows = players.map((player, index) => ({
+    player,
+    rating: ratings[index],
+    detail: ratingDetails[index],
+    extra: extraFor(player),
+  }));
   if (individual) rows.sort((a, b) => (a.player.rank || 99) - (b.player.rank || 99));
   const columns = (hasStats ? METRICS : []).map(([key, zhName, enName]) => ({
     key,
@@ -92,43 +207,159 @@ function Players({
   }));
 
   return (
-    <table className="xs-match-table">
-      <caption className="xs-sr">{zh ? '这一局每个人的数据' : 'Everyone’s numbers in this match'}</caption>
-      <thead>
-        <tr>
-          <th scope="col">{zh ? '玩家' : 'Player'}</th>
-          {individual && <th scope="col">{zh ? '名次' : 'Rank'}</th>}
-          {rated && <th scope="col">{zh ? '星枢评分' : 'Rating'}</th>}
-          {columns.map((column) => (
-            <th scope="col" key={column.key}>
-              {column.name}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map(({ player, rating }) => (
-          <tr key={`${player.playerId}:${player.slot}`} data-own={player === own || undefined}>
-            <th scope="row">
-              <span>
-                <RichGameName className="xs-match-name" text={player.name} fallback={zh ? `玩家 ${player.playerId}` : `Player ${player.playerId}`} />
-                {player === own && <span className="xs-tag xs-tag--plain">{zh ? '我' : 'Me'}</span>}
-              </span>
-              <span className="xs-match-as">
-                {characterName(player.heroId)}
-                {zh ? `，对局星级 ${player.level}` : `, star level ${player.level}`}
-                {player.giveUp ? (zh ? '，中途退出' : ', left early') : ''}
-              </span>
-            </th>
-            {individual && <td>{matchResult(player.rank, modeId, gameCatalog.modes, players).label.replace('#', '')}</td>}
-            {rated && <Cell value={rating} most={best} text={rating?.toFixed(2)} />}
+    <>
+      <table className="xs-match-table">
+        <caption className="xs-sr">{zh ? '这一局每个人的数据' : 'Everyone’s numbers in this match'}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{zh ? '玩家' : 'Player'}</th>
+            {individual && <th scope="col">{zh ? '名次' : 'Rank'}</th>}
+            {rated && <th scope="col">{zh ? '星枢评分' : 'Rating'}</th>}
+            {hasSynergy && <th scope="col">{zh ? '团队增益' : 'Buff Sup'}</th>}
             {columns.map((column) => (
-              <Cell key={column.key} value={player[column.key]} most={column.most} />
+              <th scope="col" key={column.key}>
+                {column.name}
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map(({ player, rating, detail, extra }) => {
+            const ss = extra?.supportSynergy;
+            const syPts = ss?.points ?? 0;
+            const sySub =
+              ss && ss.equivAtk > 0
+                ? zh
+                  ? `+${Number.isInteger(ss.equivAtk) ? ss.equivAtk : ss.equivAtk.toFixed(1)}攻`
+                  : `+${ss.equivAtk} ATK`
+                : ss && ss.cardsGiven > 0
+                  ? zh
+                    ? `喂${ss.cardsGiven}牌`
+                    : `${ss.cardsGiven}c`
+                  : undefined;
+            const syTitle = ss?.items?.length
+              ? ss.items.map((it) => `${it.label} ×${it.count}${it.equivAtk > 0 ? ` (+${it.equivAtk}攻)` : ''}${it.detail ? `：${it.detail}` : ''}`).join('\n')
+              : undefined;
+            return (
+              <tr key={`${player.playerId}:${player.slot}`} data-own={player === own || undefined}>
+                <th scope="row">
+                  <span>
+                    <RichGameName className="xs-match-name" text={player.name} fallback={zh ? `玩家 ${player.playerId}` : `Player ${player.playerId}`} />
+                    {player === own && <span className="xs-tag xs-tag--plain">{zh ? '我' : 'Me'}</span>}
+                    {detail?.mvp && <span className="xs-tag xs-tag--mvp">MVP</span>}
+                  </span>
+                  <span className="xs-match-as">
+                    {characterName(player.heroId)}
+                    {zh ? `，对局星级 ${player.level}` : `, star level ${player.level}`}
+                    {player.giveUp ? (zh ? '，中途退出' : ', left early') : ''}
+                  </span>
+                </th>
+                {individual && <td>{matchResult(player.rank, modeId, gameCatalog.modes, players).label.replace('#', '')}</td>}
+                {rated && (
+                  <Cell
+                    value={rating}
+                    most={best}
+                    text={rating?.toFixed(2)}
+                    sub={detail ? ratingTrackName(detail.track, zh, true) : undefined}
+                    title={detail ? formatRatingBreakdown(detail, zh) : undefined}
+                  />
+                )}
+                {hasSynergy && (
+                  <Cell
+                    value={syPts > 0 ? syPts : 0}
+                    most={bestSynergy}
+                    text={syPts > 0 ? syPts.toFixed(1) : '0'}
+                    sub={sySub}
+                    title={syTitle}
+                  />
+                )}
+                {columns.map((column) => (
+                  <Cell key={column.key} value={player[column.key]} most={column.most} />
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {rated && (
+        <details className="xs-fold xs-match-rating-fold" open={hasSynergy || undefined}>
+          <summary>{zh ? '详细评分构成与团队增益明细' : 'Detailed rating & teammate buff breakdown'}</summary>
+          <div className="xs-match-rating-grid">
+            {rows.map(({ player, detail, extra }) => {
+              if (!detail) return null;
+              const ss = extra?.supportSynergy;
+              return (
+                <div className="xs-match-rating-card" key={`${player.playerId}:${player.slot}`} data-own={player === own || undefined}>
+                  <div className="xs-match-rating-top">
+                    <span className="xs-match-rating-who">
+                      <RichGameName text={player.name} fallback={characterName(player.heroId)} />
+                      <small>{characterName(player.heroId)}</small>
+                    </span>
+                    <span className="xs-match-rating-score" data-mvp={detail.mvp || undefined}>
+                      <strong>{detail.score.toFixed(2)}</strong>
+                      <small>{ratingTrackName(detail.track, zh)}</small>
+                    </span>
+                  </div>
+                  <div className="xs-match-rating-bars">
+                    {(
+                      [
+                        ['offense', zh ? '输出' : 'DMG', detail.offense],
+                        ['support', zh ? '辅助' : 'SUP', detail.support],
+                        ['balanced', zh ? '综合' : 'ALL', detail.balanced],
+                      ] as const
+                    ).map(([k, lbl, val]) => (
+                      <div className="xs-match-rating-bar" key={k} data-active={detail.track === k || undefined}>
+                        <span>{lbl}</span>
+                        <i>
+                          <b style={{ width: `${Math.min(100, Math.max(0, val * 10))}%` }} />
+                        </i>
+                        <em>{val.toFixed(2)}</em>
+                      </div>
+                    ))}
+                  </div>
+                  {ss && ss.points > 0 ? (
+                    <div className="xs-match-synergy-body">
+                      <div className="xs-match-synergy-head">
+                        <span>{zh ? `团队增益辅助分 ${ss.points.toFixed(1)}` : `Buff support ${ss.points.toFixed(1)}`}</span>
+                        {ss.equivAtk > 0 && <strong>{zh ? `等效攻击 +${Number.isInteger(ss.equivAtk) ? ss.equivAtk : ss.equivAtk.toFixed(1)}` : `+${ss.equivAtk} equiv. ATK`}</strong>}
+                        {ss.cardsGiven > 0 && <span>{zh ? `喂牌 ${ss.cardsGiven}` : `${ss.cardsGiven} cards`}</span>}
+                        {ss.cureStacks > 0 && <span>{zh ? `治愈 +${ss.cureStacks}层` : `+${ss.cureStacks} cure`}</span>}
+                      </div>
+                      {ss.items.length > 0 && (
+                        <ul className="xs-match-synergy-tags">
+                          {ss.items.slice(0, 6).map((it) => (
+                            <li key={it.kind} title={it.detail || undefined}>
+                              {it.label}
+                              {it.equivAtk > 0 ? ` +${Number.isInteger(it.equivAtk) ? it.equivAtk : it.equivAtk.toFixed(1)}攻` : ` ×${it.count}`}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {ss.byTarget.length > 0 && (
+                        <p className="xs-match-synergy-targets">
+                          {ss.byTarget.map((bt) => `${bt.heroName || bt.name}（${bt.summary}）`).join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="xs-match-synergy-empty">
+                      {summary
+                        ? zh
+                          ? '本局未记录到对队友的直接增益联动。'
+                          : 'No direct teammate buff synergies recorded.'
+                        : zh
+                          ? `辅助工作量 ${detail.supportWork.toFixed(1)}（转账 + 0.6×治疗）；完整队友增益明细可在联网解析回放后显示。`
+                          : `Support workload ${detail.supportWork.toFixed(1)}; full teammate buff details load from replay analysis.`}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </details>
+      )}
+    </>
   );
 }
 
@@ -155,6 +386,7 @@ function Match({ record, matchKey, state, account, zh, pluginIssue, previousIssu
 
   const players = detail?.participants || [];
   const hasStats = ['replay_settlement', 'game_settlement'].includes(detail?.statsSource || '');
+  const replaySummary = useReplayRatingSummary(detail?.replayId || record.replayId, account.platform, hasStats && players.length > 1);
   const settlementMode = detail && matchMode(detail.mapId, gameCatalog.modes) !== 'unknown' ? detail.mapId : record.mapId;
   const map = gameCatalog.maps.find((entry) => entry.id === detail?.arenaId);
   const checkedIssue =
@@ -249,7 +481,7 @@ function Match({ record, matchKey, state, account, zh, pluginIssue, previousIssu
 
         {players.length > 0 ? (
           <>
-            <Players players={players} own={matchOwner(players, pid)} hasStats={hasStats} modeId={settlementMode} zh={zh} />
+            <Players players={players} own={matchOwner(players, pid)} hasStats={hasStats} modeId={settlementMode} summary={replaySummary} zh={zh} />
             <details className="xs-fold">
               <summary>{zh ? '评分算法与数据来源' : 'How the rating works'}</summary>
               <p>{zh ? ratingMethod : ratingMethodEn}</p>
