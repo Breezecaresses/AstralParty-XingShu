@@ -269,6 +269,7 @@ namespace XingShuRuntime.UI
         private XingShuCombatPointsView _combatPointsView;
         private XingShuCombatCardPointsView _combatCardPointsView;
         private XingShuCombatDetailView _combatDetailView;
+        private XingShuBattleProfileView _battleProfileView;
         private XingShuMegathDamageView _megathDamageView;
         private XingShuSkillChoiceView _skillChoiceView;
         private XingShuPartyDetectorView _partyDetectorView;
@@ -338,6 +339,7 @@ namespace XingShuRuntime.UI
             15, // 角色伤害理解 (megath-damage)
             29, // 技能选牌透视 (skill-choice-showcase)
             32, // 组队开黑查询 (party-detector)
+            42, // 局内查看主页 (battle-profile)
             19, // 信誉与车队 (credit-guard)
             16, // 角色状态 (player-combat-hud)
             17, // 角色Buff (player-star-buffs)
@@ -406,7 +408,8 @@ namespace XingShuRuntime.UI
             "帧率解锁",       // 38
             "房间记录助手",   // 39
             "弹窗跳过加速",   // 40
-            "进战详细数据"    // 41
+            "进战详细数据",   // 41
+            "局内查看主页"    // 42
         };
 
         internal static void Install(GameObject host)
@@ -2052,6 +2055,8 @@ namespace XingShuRuntime.UI
                 () => _skillChoiceView?.UpdateSync());
             RegisterTabView(32, TabAvailable(32) ? (_partyDetectorView = new XingShuPartyDetectorView(_contentArea.transform)).Root : null,
                 () => _partyDetectorView?.UpdateSync());
+            RegisterTabView(42, TabAvailable(42) ? (_battleProfileView = new XingShuBattleProfileView(_contentArea.transform)).Root : null,
+                () => _battleProfileView?.UpdateSync());
             RegisterTabView(16, TabAvailable(16) ? (_playerCombatHudView = new XingShuPlayerCombatHudView(_contentArea.transform)).Root : null,
                 () => _playerCombatHudView?.UpdateSync());
             RegisterTabView(17, TabAvailable(17) ? (_playerStarBuffView = new XingShuPlayerStarBuffView(_contentArea.transform)).Root : null,
@@ -2203,6 +2208,7 @@ namespace XingShuRuntime.UI
                 case 39: return LauncherModules.CanLoad("RoomRecordRuntime");
                 case 40: return LauncherModules.CanLoad("PopupSkipRuntime");
                 case 41: return LauncherModules.CanLoad("CombatDetailHudRuntime");
+                case 42: return LauncherModules.CanLoad("BattleProfileRuntime");
                 default: return true;
             }
         }

@@ -34,6 +34,7 @@ $taskTests = [ordered]@{
     'InGameHud/LandingNoteLayoutTests' = 'Targeting/LandingNoteLayout', 'Targeting/LandingThreatMath', 'Targeting/MonsterTargetModels', 'Targeting/MonsterTargetMath', 'Targeting/MonsterTargetPreview', 'Targeting/MonsterBranchProfiles', 'Targeting/SpawnMarkLayout', 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Engine/MonsterBadgeLayout', 'Engine/MonsterBadgeWords', 'Engine/MonsterBadgeModel', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/SideColumnTests' = 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/CombatDetailAndAndroidHotUpdateTests' = 'Utilities/CombatDetailHudPolicy', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'
+    'InGameHud/BattleProfileTests' = 'Social/BattleProfilePolicy', 'Utilities/PlayerPanelLayout'
     'EventMonsterSpawnMathTests' = 'Targeting/EventMonsterSpawnMath', 'Targeting/EventMonsterSpawnCatalog', 'Targeting/EventMonsterSpawnMemory'
 }
 Push-Location $taskRoot

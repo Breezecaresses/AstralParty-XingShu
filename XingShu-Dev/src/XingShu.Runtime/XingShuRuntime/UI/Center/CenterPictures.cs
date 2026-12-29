@@ -46,6 +46,7 @@ internal static class CenterPictures
         ["player-star-buffs"] = Match(0, 50, 260, StarBuffs),
         ["auto-praise"] = Match(0, 50, 260, AutoPraise),
         ["party-detector"] = Match(0, 50, 260, PartyDetector),
+        ["battle-profile"] = Moment(240, 110, 480, BattleProfile, true),
         ["battle-stats"] = Match(660, 20, 300, BattleStats),
         ["shop-tracker"] = Moment(640, 180, 310, ShopTracker),
         ["chip-tracker"] = Moment(640, 180, 310, ChipTracker),
@@ -374,6 +375,24 @@ internal static class CenterPictures
     {
         s.Box(2f, Row(0) - 8f, 9f, 118f, Pink, 3f, 2f);
         s.Box(2f, Row(2) - 8f, 9f, 118f, Yellow, 3f, 2f);
+    }
+
+    private static void BattleProfile(CenterSketch s)
+    {
+        // Miniature official profile card floating over the darkened match
+        s.Box(280f, 142f, 300f, 200f, Plate, 14f, 4f);
+        s.Box(296f, 158f, 108f, 168f, CenterInk.Cell, 10f, 3f);
+        s.Head(116, 308f, 178f, 84f);
+        s.Box(418f, 160f, 146f, 30f, White, 8f, 3f);
+        s.Words("UID 1681134", 491f, 182f, 16f, Ink);
+        s.Box(418f, 202f, 146f, 124f, White, 10f, 3f);
+        s.Words("胜场 2376", 491f, 240f, 17f, Ink);
+        s.Words("对局战绩", 491f, 282f, 16f, CenterSketch.Gone);
+        // Right-edge action buttons: 加好友 / 拉黑
+        s.Box(588f, 168f, 94f, 38f, Yellow, 10f, 3.5f);
+        s.Words("加好友", 635f, 195f, 18f, OnYellow);
+        s.Box(588f, 218f, 94f, 38f, Pink, 10f, 3.5f);
+        s.Words("拉黑", 635f, 245f, 18f, White);
     }
 
     private static void BattleStats(CenterSketch s)

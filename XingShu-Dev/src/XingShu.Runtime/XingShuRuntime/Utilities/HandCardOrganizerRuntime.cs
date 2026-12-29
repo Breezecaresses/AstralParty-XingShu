@@ -954,7 +954,9 @@ namespace XingShuRuntime.Utilities
                     || win is LandBatteryWindow
                     || win is LandPursuitWindow
                     || win is StoryWindow
-                    || win is BattlePlayerInfoWindow)
+                    || win is BattlePlayerInfoWindow
+                    || win is AccountInfoWindow
+                    || win is PlayerRenameWindow)
                 {
                     // The shops, the bank and the like have a button to look past them.
                     if (!NativeHideUiHelper.IsWindowInHideUi(win)) return true;

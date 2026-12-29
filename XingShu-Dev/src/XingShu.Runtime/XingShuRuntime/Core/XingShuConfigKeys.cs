@@ -1052,4 +1052,14 @@ internal static class XingShuConfigKeys
 	// 社区对局统计贡献（局末仅匿名上报官方回放编号，云端独立拉取回放头尾验真入库，零隐私/零令牌）
 	internal const string TelemetryReplayUploadEnabled = "XINGSHU_TELEMETRY_REPLAY_UPLOAD_V1";
 	internal const bool TelemetryReplayUploadEnabledDefault = true;
+
+	// 局内查看个人主页独立模块（battle-profile：局内/选人一键打开官方个人主页，支持加好友/备注/拉黑/查战绩并拦截危险操作）
+	internal const string BattleProfileEnabled = "XINGSHU_BATTLE_PROFILE_ENABLED";
+	internal const bool BattleProfileEnabledDefault = true;
+	internal const string BattleProfileDetailButton = "XINGSHU_BATTLE_PROFILE_DETAIL_BTN";
+	internal const bool BattleProfileDetailButtonDefault = true;
+	internal const string BattleProfileLeftCardButton = "XINGSHU_BATTLE_PROFILE_LEFT_BTN";
+	internal const bool BattleProfileLeftCardButtonDefault = true;
+	internal const string BattleProfileHeroSelectButton = "XINGSHU_BATTLE_PROFILE_HERO_BTN";
+	internal const bool BattleProfileHeroSelectButtonDefault = true;
 }

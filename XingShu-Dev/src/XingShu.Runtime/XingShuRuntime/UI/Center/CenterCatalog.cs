@@ -376,6 +376,18 @@ internal static class CenterCatalog
                 S("cloud", "联网查最近是否常一起玩", "会把房间和玩家的编号、组队和星社编号，以及你的星枢版本发给星枢服务器"),
             },
         },
+        new CenterFeature
+        {
+            Group = "team", Id = "battle-profile", Tab = 42, Title = "局内|主页", Old = "局内查看主页 个人主页 加好友 拉黑 战绩 UID 备注",
+            What = "对局、观战或选人时，直接打开任意真人玩家的官方个人主页，随时加好友、改备注、拉黑或查战绩。局内会自动隐藏播放回放等会打断对局的按钮。",
+            First = new[]
+            {
+                S("detail", "玩家属性窗内显示“个人主页”", "点角色打开属性和技能窗口时，在顶部放一个入口"),
+                S("left", "左侧头像旁显示快捷主页角标", "人机玩家不会显示"),
+                S("hero", "选人界面也显示“主页”按钮"),
+            },
+            Places = new[] { "badge" },
+        },
 
         // ── 自动处理 ──
         new CenterFeature

@@ -68,6 +68,7 @@ internal static class PluginEngineIsolationTests
             Check(!LauncherModules.CanLoad("SkillChoiceShowcaseModule"), "SkillChoiceShowcaseModule blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("PartyDetectorRuntime"), "PartyDetectorRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("WatchAssistantRuntime"), "WatchAssistantRuntime blocked when 0 mods installed");
+            Check(!LauncherModules.CanLoad("BattleProfileRuntime"), "BattleProfileRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("ActionAssistRuntime"), "ActionAssistRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("CustomLobbyBackground"), "CustomLobbyBackground blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("ThinkingTime"), "ThinkingTime blocked when 0 mods installed");

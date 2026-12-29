@@ -7,6 +7,7 @@ using XingShu.Spectator;
 using XingShu.Truth;
 using XingShuRuntime.Core;
 using XingShuRuntime.MatchPort;
+using XingShuRuntime.Social;
 using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.UI.Center;
@@ -128,6 +129,17 @@ private static void BindTeam(CenterStore s)
         // The ribbons of the player panel have neither a size nor a place.
         There = () => StatsBoardSettings.Style != StatsBoardStyle.Drawer
     });
+
+    // ── battle-profile ──
+    s.Switch("battle-profile/on", () => BattleProfileRuntime.IsEnabled, v => BattleProfileRuntime.IsEnabled = v,
+        XingShuConfigKeys.BattleProfileEnabledDefault);
+    s.Switch("battle-profile/detail", () => BattleProfileRuntime.ShowInDetailWindow, v => BattleProfileRuntime.ShowInDetailWindow = v,
+        XingShuConfigKeys.BattleProfileDetailButtonDefault);
+    s.Switch("battle-profile/left", () => BattleProfileRuntime.ShowOnLeftCards, v => BattleProfileRuntime.ShowOnLeftCards = v,
+        XingShuConfigKeys.BattleProfileLeftCardButtonDefault);
+    s.Switch("battle-profile/hero", () => BattleProfileRuntime.ShowInHeroSelect, v => BattleProfileRuntime.ShowInHeroSelect = v,
+        XingShuConfigKeys.BattleProfileHeroSelectButtonDefault);
+    s.Place("battle-profile/badge", TeamPanelPlace("左侧主页角标", PanelPlace.Profile));
 }
 
 // A part of the player panel on the left. Already stored with X to the right and Y downwards.
