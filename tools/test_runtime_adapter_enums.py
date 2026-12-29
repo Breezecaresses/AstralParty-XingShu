@@ -465,7 +465,7 @@ class RealPrograms(unittest.TestCase):
         _, after = self.shifted(*{enum for _, enum, _ in listed_places()})
         # An entry with this very number is corrected in each of these methods. These are places in an array and a count.
         for method, number, following in (('XingShuAutoThanks::SyncContext(', 3, 'ldstr /'), ('XingShuAutoThanks::SyncContext(', 4, 'ldloc '),
-                                          ('::<SyncHealing>b__0(', 4, 'ldstr , authoritative='), ('DefensePointHint::CollectHandDefenseCards(', 2, 'blt ')):
+                                          ('::<SyncHealing>b__0(', 4, 'ldstr , authoritative='), ('DefensePointHint::CollectHandFightCards(', 2, 'blt ')):
             with self.subTest(method=method, number=number):
                 name = next(name for name in self.before if method in name)
                 self.assertNotEqual(self.before[name], after[name])

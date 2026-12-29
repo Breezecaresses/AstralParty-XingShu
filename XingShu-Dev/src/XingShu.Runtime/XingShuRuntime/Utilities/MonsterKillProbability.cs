@@ -565,7 +565,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		_lastError = ex.GetType().Name + ": " + ex.Message;
 		if (Time.unscaledTime < _nextError) return;
 		_nextError = Time.unscaledTime + 10f;
-		Debug.LogWarning("[XingShu KillProbability] " + _lastError);
+		XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[XingShu KillProbability] " + _lastError);
 	}
 
 	private static FightWindow ActiveFightWindow()

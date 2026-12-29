@@ -207,6 +207,9 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("piece.X += off.x;", along)
         self.assertIn("piece.Y += off.y;", along)
         self.assertLess(show.index("if (piece.Along)"), show.index("part.Show(piece, room, pixel);"))
+        # The slider for the states goes as far as they can be dragged, or touching it would pull them back.
+        far = re.search(r"\bFarY = (\d+)f", (ROOT / "Utilities/FightHudSettings.cs").read_text(encoding="utf-8-sig"))[1]
+        self.assertIn(f'R("height", "上下位置", -{far}, {far}, ', CATALOG)
 
     def test_a_window_that_closed_itself_goes_away(self):
         tick = BOARD.split("private void TickBoard()", 1)[1].split("\n        }\n", 1)[0]
