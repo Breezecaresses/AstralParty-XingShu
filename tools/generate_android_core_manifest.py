@@ -32,6 +32,7 @@ MODULE_GROUP_BY_ID = {
     "chip-tracker": "对局信息",
     "skill-choice-showcase": "对局信息",
     "party-detector": "对局信息",
+    "battle-profile": "对局信息",
     "action-guard": "对局信息",
     "replay-player": "对局信息",
     "player-star-buffs": "对局信息",
