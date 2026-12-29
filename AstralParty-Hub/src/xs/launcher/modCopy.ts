@@ -47,6 +47,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'hand-organizer': { brief: '筛选、合并和排序自己的手牌' },
   'free-camera': { brief: '拖动和缩放棋盘视角' },
   'game-speed': { brief: '调节对局速度和思考时间' },
+  'skip-animation': { brief: '跳过战斗演出、大招视频、技能特效与提示横幅，加快掷骰和走棋' },
   'action-guard': { brief: '动作或连接卡住时，协助恢复操作' },
   'replay-player': { brief: '在游戏内回放对局录像' },
   'static-portraits': { brief: '使用自定义的角色立绘和卡面' },

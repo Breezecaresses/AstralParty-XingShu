@@ -53,6 +53,7 @@ MODULE_GROUP_BY_ID = {
     "action-assist": "战术推演",
     "free-camera": "操作与画面",
     "game-speed": "操作与画面",
+    "skip-animation": "操作与画面",
     "static-portraits": "操作与画面",
     "lobby-background": "操作与画面",
     "hand-organizer": "操作与画面",
