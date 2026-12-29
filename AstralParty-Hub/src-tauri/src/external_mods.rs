@@ -246,7 +246,9 @@ fn install_catalog(root: &Path, game: &GameInstallation, c: &Catalog) -> HubResu
             // InstallCatalog verifies the executable, GameAssembly fingerprint,
             // settings and runtime ownership before exposing a shared-exe catalog.
             let active = InstallCatalog::load(Some(game), root)?;
+            // After a game update the profile still names the previous version.
             if active.data_dir != "吉星派对_Data" || active.catalog.is_none()
+                || active.game_version.as_ref().is_some_and(|version| *version != c.game_version)
                 || !crate::extension_center::profiles().iter().any(|p| {
                     p["platformId"] == "TAPTAP" && p["gameVersion"] == c.game_version
                 })
@@ -1231,6 +1233,23 @@ mod tests {
         fs::write(lib.join("payload/test.bundle"), b"mod").unwrap();
         fs::write(target(t.path(), &c.items[0].files[0]).unwrap(), b"new game").unwrap();
         assert!(install(&g, t.path(), &lib, &c, &c.items[0]).is_err());
+    }
+    #[test]
+    fn library_items_do_not_follow_a_shared_channel_to_another_game_version() {
+        use crate::game_art::install_tests::{confirm_channel, updated_game};
+        let t = tempfile::tempdir().unwrap();
+        let _file = crate::runtime_record::use_test_file(t.path().join("records/local-runtime.json"));
+        let id = "1".repeat(32);
+        let game = updated_game(t.path(), "TAPTAP", &id);
+        let runtime = t.path().join("吉星派对_Data/com.unity.addressables/AssetBundles")
+            .join("abcdefabcdefabcdefabcdefabcdefab").join(&id);
+        fs::create_dir_all(&runtime).unwrap();
+        fs::write(runtime.join("__data"), b"core").unwrap();
+        confirm_channel("TAPTAP");
+        let (_t, _, mut c, _) = fixture();
+        c.game_version = "3.3.0".into();
+        assert!(InstallCatalog::load(Some(&game), t.path()).is_ok());
+        assert!(install_catalog(t.path(), &game, &c).is_err());
     }
     #[test]
     fn prepared_transaction_can_be_recovered() {

@@ -6,7 +6,7 @@ use std::{
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant, SystemTime},
 };
 use tauri::{AppHandle, Manager, UriSchemeContext, UriSchemeResponder, Wry, http};
@@ -16,13 +16,14 @@ use crate::{
     domain::error::{HubError, HubResult},
     domain::installation::GameInstallation,
     extension_center::{ExtensionCenter, game_root},
+    runtime_prefetch, runtime_record,
     mod_inspector::{extract_addressables_json, extract_atlas_png, extract_game_emote, extract_text_asset, extract_texture_png_from_bundle},
-    security::hash::compute_sha256_bytes,
+    security::hash::{compute_file_sha256, compute_sha256_bytes},
     security::path_guard::PathGuard,
     storage::repositories::GameRepository,
 };
 
-const CATALOG_LIMIT: u64 = 32 * 1024 * 1024;
+pub(crate) const CATALOG_LIMIT: u64 = 32 * 1024 * 1024;
 const BUNDLE_LIMIT: u64 = 80 * 1024 * 1024;
 const MAX_ENTRIES: usize = 200_000;
 const MAX_CACHE_GROUPS: usize = 65_536;
@@ -311,6 +312,12 @@ fn catalog_error(message: impl Into<String>) -> HubError {
     HubError::new("GAME_CATALOG_INVALID", message, "GAME").with_recoverable(true)
 }
 
+// The 32 digits the game stores next to a downloaded catalog.
+fn marker_hash(marker: &CatalogSource) -> HubResult<Option<String>> {
+    let bytes = marker.read(256)?;
+    Ok(std::str::from_utf8(&bytes).ok().map(str::trim).filter(|value| hex_id(value)).map(str::to_ascii_lowercase))
+}
+
 // In addition to escaping the root, a junction into another channel inside the same
 // root would make an otherwise valid catalog point to the wrong game.
 fn check_catalog_path(root: &Path, path: &Path) -> HubResult<()> {
@@ -501,6 +508,11 @@ pub(crate) struct InstallCatalog {
     active_builtin_bundle: bool,
     undeclared_caches: Vec<(PathBuf, PathBuf)>,
     sources: Vec<CatalogSource>,
+    /// Version in the name of the hot catalog that settings.json declares.
+    pub(crate) game_version: Option<String>,
+    /// Content of the marker next to the active hot catalog.
+    pub(crate) catalog_hash: Option<String>,
+    user_cache: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -523,22 +535,92 @@ impl BundleLocation {
     }
 }
 
+// The bundle that holds the game's managed assemblies, as the catalog declares it.
+#[derive(Clone)]
+struct RuntimeSlot {
+    group: String,
+    id: String,
+    size: Option<u64>,
+    location: BundleLocation,
+}
+
+fn runtime_slot(catalog: &Catalog) -> Option<RuntimeSlot> {
+    let dependencies = catalog.bundles("AstralParty.Runtime.dll")?;
+    let [name] = dependencies.as_slice() else { return None };
+    let (id, _) = name.rsplit_once('.')?;
+    let mut requests = catalog.requests.iter().filter(|(_, req)| req.id.eq_ignore_ascii_case(id));
+    let (&index, runtime) = requests.next()?;
+    let revisions = catalog.requests.values().filter(|req| req.group == runtime.group).count();
+    if requests.next().is_some() || revisions != 1 || !hex_id(&runtime.group) { return None; }
+    let location = BundleLocation::from_internal_id(&catalog.internal_ids[index], true).ok()?;
+    (location != BundleLocation::Unspecified).then(|| RuntimeSlot {
+        group: runtime.group.clone(), id: runtime.id.clone(), size: runtime.size, location,
+    })
+}
+
+/// Cache group, ID and size of the runtime bundle an official catalog names.
+/// None when the game would not download that bundle into its cache.
+pub(crate) fn catalog_runtime(raw: &[u8]) -> Option<(String, String, u64)> {
+    let slot = runtime_slot(&Catalog::decode(raw, true)?)?;
+    (slot.location == BundleLocation::Cache).then_some((slot.group, slot.id, slot.size?))
+}
+
+// The next bundle once the launcher has stored it. It counts only while the game
+// still has the catalog that was compared with the official one: when the game
+// changes its own catalog, that one is right again.
+fn prefetched_target(game: &GameInstallation, root: &Path, app_data: Option<&Path>) -> Option<RuntimeTarget> {
+    let next = runtime_prefetch::find(&game.platform, root)?;
+    let stored = InstallCatalog::stored_from(game, root, app_data).ok()??;
+    if !next.follows(&stored) { return None; }
+    // Without a stored catalog only the game program tells the channels apart.
+    if stored.catalog_hash.is_none() && !runtime_prefetch::channel_known(game, root) { return None; }
+    stored.runtime_target(root, &RuntimeSlot::next(&next.group, &next.bundle_id, next.size)).ok()
+        .filter(|target| target.path.is_file())
+}
+
+impl RuntimeSlot {
+    fn next(group: &str, id: &str, size: u64) -> Self {
+        Self { group: group.into(), id: id.into(), size: Some(size), location: BundleLocation::Cache }
+    }
+
+    fn file_in(&self, data: &Path) -> PathBuf {
+        match self.location {
+            BundleLocation::Builtin => data.join("StreamingAssets/aa/StandaloneWindows64").join(format!("{}.bundle", self.id)),
+            _ => self.cached_in(&data.join("com.unity.addressables")),
+        }
+    }
+
+    fn cached_in(&self, cache: &Path) -> PathBuf {
+        cache.join("AssetBundles").join(&self.group).join(&self.id).join("__data")
+    }
+
+    // The official file has the size in the catalog. A bundle adapted on this
+    // computer has another size and is accepted only by its recorded hash.
+    fn holds(&self, source: &CatalogSource, records: &[runtime_record::LocalRuntime]) -> HubResult<bool> {
+        let Some((_, len, _)) = source.stamp else { return Ok(false) };
+        if len > 0 && Some(len) == self.size { return Ok(true); }
+        if !records.iter().any(|r| r.adapted_size == len) { return Ok(false); }
+        let hash = compute_file_sha256(&source.path)?;
+        Ok(records.iter().any(|r| r.is_adapted(&hash, len)))
+    }
+}
+
+struct RuntimeCache<'a> {
+    dir: &'a Path,
+    catalog_hash: Option<&'a str>,
+}
+
 fn verify_runtime_owner(
     root: &Path,
     data: &Path,
+    user_cache: Option<RuntimeCache<'_>>,
     catalog: &Catalog,
     profile: &serde_json::Value,
     profiles: &[serde_json::Value],
     sources: &mut Vec<CatalogSource>,
 ) -> HubResult<()> {
     let mismatch = || catalog_error("无法确认资源清单属于所选渠道，请先在该渠道完成热更新。");
-    let mut groups = catalog.requests.iter().filter(|(_, req)| req.group == RUNTIME_GROUP);
-    let (&index, runtime) = groups.next().ok_or_else(mismatch)?;
-    let name = format!("{}.bundle", runtime.id);
-    let dependencies = catalog.bundles("AstralParty.Runtime.dll").ok_or_else(mismatch)?;
-    if groups.next().is_some() || dependencies.len() != 1 || !dependencies[0].eq_ignore_ascii_case(&name) {
-        return Err(mismatch());
-    }
+    let runtime = runtime_slot(catalog).ok_or_else(mismatch)?;
     let matches_runtime = |p: &serde_json::Value| {
         p["bundleId"].as_str().is_some_and(|id| id.eq_ignore_ascii_case(&runtime.id))
     };
@@ -547,34 +629,222 @@ fn verify_runtime_owner(
     }
     if matches_runtime(profile) { return Ok(()); }
 
+    let platform = profile["platformId"].as_str().unwrap_or_default();
+    let (records, foreign): (Vec<_>, Vec<_>) = runtime_record::list().into_iter()
+        .filter(|r| r.bundle_id.eq_ignore_ascii_case(&runtime.id))
+        .partition(|r| r.platform == platform);
+    if !foreign.is_empty() { return Err(mismatch()); }
+
     // Hot fixes can change the runtime before or after a profile update. For an
-    // unknown ID, require the exact runtime file in this installation, never a
-    // copy from the shared user cache or another hash in the same group.
-    let file = match BundleLocation::from_internal_id(&catalog.internal_ids[index], true)? {
-        BundleLocation::Cache => data.join("com.unity.addressables/AssetBundles")
-            .join(RUNTIME_GROUP).join(&runtime.id).join("__data"),
-        BundleLocation::Builtin => data.join("StreamingAssets/aa/StandaloneWindows64").join(name),
-        BundleLocation::Unspecified => return Err(mismatch()),
-    };
-    let source = CatalogSource::observe(root, file)?;
-    if !source.stamp.is_some_and(|(_, len, _)| len > 0 && Some(len) == runtime.size) {
+    // unknown ID, require the exact runtime file in this installation, or that
+    // file with the plugin in it, never another hash in the same group.
+    let source = CatalogSource::observe(root, runtime.file_in(data))?;
+    let installed = source.stamp.is_some();
+    if installed && !runtime.holds(&source, &records)?
+        && crate::runtime_adapt::plugin_version(&source.path, &compute_file_sha256(&source.path)?).is_none() {
         return Err(mismatch());
     }
+    sources.push(source);
+    if installed { return Ok(()); }
+
+    // The three channels share one user cache, so a copy there says nothing
+    // about this installation unless its channel was established separately.
+    let Some(cache) = user_cache.filter(|_| runtime.location == BundleLocation::Cache) else { return Err(mismatch()) };
+    if records.is_empty() && !cache.catalog_hash.is_some_and(|hash| runtime_record::catalog_confirmed(platform, hash)) {
+        return Err(mismatch());
+    }
+    // The channel is established. When the bundle is nowhere yet, the game has
+    // only stored the new catalog so far.
+    let source = CatalogSource::observe(cache.dir, runtime.cached_in(cache.dir))?;
+    if source.stamp.is_some() && !runtime.holds(&source, &records)? { return Err(mismatch()); }
     sources.push(source);
     Ok(())
 }
 
+/// Where the game's current runtime bundle is, or will be once it is downloaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RuntimeTarget {
+    pub(crate) bundle_id: String,
+    /// May not exist yet when the game has not downloaded the update.
+    pub(crate) path: PathBuf,
+    /// Below the game directory, written like the published profiles.
+    pub(crate) relative: Option<String>,
+    pub(crate) user_cache: bool,
+    pub(crate) size: Option<u64>,
+    pub(crate) game_version: Option<String>,
+}
+
+// Parsing the 10 MB catalog dominates this lookup. The snapshot keeps only the
+// file stamps, so an unchanged installation is answered without parsing again.
+static RUNTIME_SLOTS: LazyLock<Mutex<HashMap<(PathBuf, String), (InstallCatalog, RuntimeSlot)>>> = LazyLock::new(Default::default);
+
+/// Reads the active catalog of this installation. Fails when it cannot be read
+/// or, for a shared executable, cannot be attributed to the selected channel.
+pub(crate) fn runtime_target(game: &GameInstallation, root: &Path) -> HubResult<RuntimeTarget> {
+    runtime_target_from(game, root, user_app_data(root).as_deref())
+}
+
+fn runtime_target_from(game: &GameInstallation, root: &Path, app_data: Option<&Path>) -> HubResult<RuntimeTarget> {
+    let root = dunce::canonicalize(root).map_err(|e| catalog_error(format!("无法定位游戏目录：{e}")))?;
+    if let Some(target) = prefetched_target(game, &root, app_data) { return Ok(target); }
+    let key = (root.clone(), format!("{}|{}", game.platform, game.executable_path.as_deref().unwrap_or_default()));
+    {
+        let mut slots = RUNTIME_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((active, slot)) = slots.get(&key) {
+            if active.ensure_current().is_ok() { return active.runtime_target(&root, slot); }
+            slots.remove(&key);
+        }
+    }
+    let mut active = InstallCatalog::load_from(Some(game), &root, app_data)?;
+    let slot = active.catalog.take().as_deref().and_then(runtime_slot)
+        .ok_or_else(|| catalog_error("无法从当前资源清单确定游戏程序所在的资源包。"))?;
+    active.files = HashMap::new();
+    active.groups = HashMap::new();
+    active.ids_by_group = HashMap::new();
+    let target = active.runtime_target(&root, &slot)?;
+    let mut slots = RUNTIME_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    if slots.len() >= 8 { slots.clear(); }
+    slots.insert(key, (active, slot));
+    Ok(target)
+}
+
+/// Establishes the channel of an installation whose GameAssembly.dll is not in
+/// the profiles, by comparing its catalog marker with the official service.
+/// Known installations return without using the network.
+pub(crate) async fn confirm_shared_channel(game: &GameInstallation, root: &Path) -> HubResult<()> {
+    let unfinished = |_| catalog_error("渠道核对未完成，请重试。");
+    let (selected, dir) = (game.clone(), root.to_owned());
+    let pending = tokio::task::spawn_blocking(move || {
+        unconfirmed_channel(&selected, &dir, user_app_data(&dir).as_deref())
+    }).await.map_err(unfinished)??;
+    let Some(channel) = pending else { return Ok(()) };
+    let official = runtime_record::official_catalog_hashes(&channel.game_version).await?;
+    let matched = runtime_record::match_channel(&channel.catalog_hash, &official);
+    tokio::task::spawn_blocking(move || accept_channel(channel, matched)).await.map_err(unfinished)?
+}
+
+// What has to be compared, or None when this installation is already recognized.
+fn unconfirmed_channel(
+    game: &GameInstallation, root: &Path, app_data: Option<&Path>,
+) -> HubResult<Option<runtime_record::KnownChannel>> {
+    let root = dunce::canonicalize(root).map_err(|e| catalog_error(format!("无法定位游戏目录：{e}")))?;
+    if !root.join(crate::extension_center::SHARED_EXE).is_file() || runtime_target_from(game, &root, app_data).is_ok() {
+        return Ok(None);
+    }
+    let profiles = crate::extension_center::profiles();
+    let known = crate::extension_center::shared_channel(&root, &profiles).ok();
+    if known.is_some_and(|p| p["platformId"] != game.platform) {
+        return Err(catalog_error("所选渠道与游戏组件指纹不一致。"));
+    }
+    let active = InstallCatalog::read_active(Some(game), &root, app_data)?;
+    let (Some(catalog_hash), Some(game_version)) = (active.catalog_hash, active.game_version) else {
+        return Err(catalog_error("游戏尚未下载新版本的资源清单，请先进入游戏一次。"));
+    };
+    // The catalog may have been left in the shared user directory by another
+    // channel. Without its runtime bundle it says nothing about this folder, and
+    // recording it would tie this component to the wrong channel for good. A
+    // component whose channel is known already cannot be tied to another one.
+    let downloaded = |slot: RuntimeSlot| slot.file_in(&root.join(&active.data_dir)).is_file()
+        || slot.location == BundleLocation::Cache
+            && active.user_cache.as_deref().is_some_and(|dir| slot.cached_in(dir).is_file());
+    if known.is_none() && !active.catalog.as_deref().and_then(runtime_slot).is_none_or(downloaded) {
+        return Err(catalog_error("所选游戏目录中没有当前资源清单对应的游戏程序，请先从该渠道进入游戏一次。"));
+    }
+    Ok(Some(runtime_record::KnownChannel {
+        platform: game.platform.clone(),
+        game_assembly_sha256: compute_file_sha256(root.join("GameAssembly.dll"))?,
+        game_version, catalog_hash, confirmed_at: chrono::Utc::now(),
+    }))
+}
+
+fn accept_channel(channel: runtime_record::KnownChannel, matched: Option<&str>) -> HubResult<()> {
+    if matched != Some(channel.platform.as_str()) {
+        return Err(catalog_error("当前资源清单与所选渠道的官方版本不一致，请先从该渠道进入游戏完成更新。"));
+    }
+    runtime_record::save_channel(channel)
+}
+
+fn user_app_data(_root: &Path) -> Option<PathBuf> {
+    #[cfg(not(test))]
+    return dirs::data_local_dir().and_then(|local| local.parent().map(Path::to_owned));
+    // Unit fixtures must not pick up a developer's real user catalogs.
+    #[cfg(test)]
+    return Some(_root.to_owned());
+}
+
 impl InstallCatalog {
     pub(crate) fn load(game: Option<&GameInstallation>, root: &Path) -> HubResult<Self> {
-        #[cfg(not(test))]
-        let app_data = dirs::data_local_dir().and_then(|local| local.parent().map(Path::to_owned));
-        // Unit fixtures must not pick up a developer's real user catalogs.
-        #[cfg(test)]
-        let app_data = Some(root.to_owned());
-        Self::load_from(game, root, app_data.as_deref())
+        Self::load_from(game, root, user_app_data(root).as_deref())
     }
 
     fn load_from(game: Option<&GameInstallation>, root: &Path, app_data: Option<&Path>) -> HubResult<Self> {
+        let mut active = Self::read_active(game, root, app_data)?;
+        active.verify_shared_channel(game)?;
+        active.ensure_current()?;
+        Ok(active)
+    }
+
+    /// The catalog the game has stored for its version, without parsing it, so
+    /// `catalog_hash` is None when the game has not downloaded one yet. Returns
+    /// None when this is uncertain, for example in the middle of an update.
+    pub(crate) fn stored(game: &GameInstallation, root: &Path) -> HubResult<Option<Self>> {
+        Self::stored_from(game, root, user_app_data(root).as_deref())
+    }
+
+    fn stored_from(game: &GameInstallation, root: &Path, app_data: Option<&Path>) -> HubResult<Option<Self>> {
+        let data_dir = install_data_dir(Some(game), root)?;
+        let data = root.join(&data_dir);
+        let settings = CatalogSource::observe(root, data.join("StreamingAssets/aa/settings.json"))?;
+        if settings.stamp.is_none() { return Ok(None); }
+        let (Some(name), _) = install_catalog_names(&settings.read(1024 * 1024)?)? else { return Ok(None) };
+        let (stem, _) = data_dir.rsplit_once('_').ok_or_else(|| catalog_error("游戏数据目录名称无效。"))?;
+        let user_cache = app_data.map(|app_data| resolve_user_cache_root(app_data, stem)).transpose()?;
+        let (mut hashes, mut sources) = (Vec::new(), Vec::new());
+        let caches = std::iter::once((root.to_owned(), data.join("com.unity.addressables")))
+            .chain(user_cache.iter().map(|dir| (dir.clone(), dir.clone())));
+        for (base, dir) in caches {
+            let catalog = CatalogSource::observe(&base, dir.join(&name))?;
+            let marker = CatalogSource::observe(&base, catalog.path.with_extension("hash"))?;
+            match (catalog.stamp, marker.stamp) {
+                (None, None) => {}
+                (Some(_), Some(_)) => match marker_hash(&marker)? {
+                    Some(hash) => { hashes.push(hash); sources.push(catalog); }
+                    None => return Ok(None),
+                },
+                _ => return Ok(None),
+            }
+        }
+        hashes.dedup();
+        if hashes.len() > 1 { return Ok(None); }
+        let mut stored = Self::from_bytes(data_dir, None)?;
+        stored.platform = game.platform.clone();
+        stored.game_version = name.strip_prefix("catalog_").and_then(|v| v.strip_suffix(".json")).map(str::to_owned);
+        stored.catalog_hash = hashes.pop();
+        stored.user_cache = user_cache;
+        stored.sources = sources;
+        Ok(Some(stored))
+    }
+
+    /// The text of the catalog that `stored` found. None when there is none yet.
+    pub(crate) fn stored_text(&self) -> HubResult<Option<Vec<u8>>> {
+        self.sources.first().map(|source| source.read(CATALOG_LIMIT)).transpose()
+    }
+
+    /// The cache directory a downloaded bundle belongs in, and its file there.
+    pub(crate) fn cache_file(&self, root: &Path, group: &str, id: &str, user_cache: bool) -> HubResult<(PathBuf, PathBuf)> {
+        let (base, cache) = if user_cache {
+            let dir = self.user_cache.clone().ok_or_else(|| catalog_error("无法定位用户资源缓存目录。"))?;
+            (dir.clone(), dir)
+        } else {
+            (root.to_owned(), root.join(&self.data_dir).join("com.unity.addressables"))
+        };
+        let file = RuntimeSlot::next(group, id, 0).cached_in(&cache);
+        check_catalog_path(&base, &file)?;
+        Ok((cache, file))
+    }
+
+    // The catalog the game uses now, before a shared executable is attributed.
+    fn read_active(game: Option<&GameInstallation>, root: &Path, app_data: Option<&Path>) -> HubResult<Self> {
         let root = dunce::canonicalize(root).map_err(|e| catalog_error(format!("无法定位游戏目录：{e}")))?;
         let data_dir = install_data_dir(game, &root)?;
         let data = root.join(&data_dir);
@@ -589,9 +859,9 @@ impl InstallCatalog {
         let mut sources = vec![settings];
         let (stem, _) = data_dir.rsplit_once('_').ok_or_else(|| catalog_error("游戏数据目录名称无效。"))?;
         let mut caches = vec![(root.clone(), cache)];
-        if let Some(app_data) = app_data {
-            let user_cache = resolve_user_cache_root(app_data, stem)?;
-            caches.push((user_cache.clone(), user_cache));
+        let user_cache = app_data.map(|app_data| resolve_user_cache_root(app_data, stem)).transpose()?;
+        if let Some(user_cache) = &user_cache {
+            caches.push((user_cache.clone(), user_cache.clone()));
         }
         let undeclared_caches = if let Some(name) = &hot {
             for (base, dir) in caches {
@@ -605,17 +875,13 @@ impl InstallCatalog {
         // A hot update can publish its marker before replacing the JSON. Track
         // both sides so a mid-install change cannot silently select an old target.
         let mut markers = Vec::new();
+        let mut hashes = Vec::new();
         for candidate in &sources[1..] {
             let marker = CatalogSource::observe(&candidate.root, candidate.path.with_extension("hash"))?;
             if marker.stamp.is_some() {
-                let bytes = marker.read(256)?;
-                let valid = std::str::from_utf8(&bytes).is_ok_and(|value| {
-                    let value = value.trim();
-                    value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit())
-                });
-                if !valid || candidate.stamp.is_none() {
-                    return Err(catalog_error("游戏热更清单不完整，请完成游戏更新后重试。"));
-                }
+                let hash = marker_hash(&marker)?.filter(|_| candidate.stamp.is_some())
+                    .ok_or_else(|| catalog_error("游戏热更清单不完整，请完成游戏更新后重试。"))?;
+                hashes.push(hash);
             }
             markers.push(marker);
         }
@@ -655,36 +921,69 @@ impl InstallCatalog {
             }
         };
 
-        let shared = format!("{stem}.exe") == crate::extension_center::SHARED_EXE;
         let mut result = Self::from_bytes(data_dir, raw.as_deref())?;
         if let Some(game)=game {result.platform=game.platform.clone();}
-        if shared {
-            if app_data.is_none() || sources[0].stamp.is_none() {
-                return Err(catalog_error("缺少渠道配置或无法定位用户缓存，无法确认吉星派对的资源归属。"));
-            }
-            let profiles = crate::extension_center::profiles();
-            for file in [crate::extension_center::SHARED_EXE, "GameAssembly.dll"] {
-                sources.push(CatalogSource::observe(&root, root.join(file))?);
-            }
-            let profile = crate::extension_center::shared_channel(&root, &profiles)?;
-            if game.is_some_and(|g| profile["platformId"] != g.platform) {
-                return Err(catalog_error("所选渠道与游戏组件指纹不一致。"));
-            }
-            if let (Some(name), Some(version)) = (hot.as_ref(), profile["gameVersion"].as_str()) {
-                if name != &format!("catalog_{version}.json") {
-                    return Err(catalog_error("当前资源配置与游戏组件版本不一致，请先完成游戏更新。"));
-                }
-            }
-            let catalog = result.catalog.as_deref().ok_or_else(|| catalog_error("缺少所选渠道的资源清单。"))?;
-            verify_runtime_owner(&root, &data, catalog, profile, &profiles, &mut sources)?;
-            result.platform=profile["platformId"].as_str().unwrap_or_default().to_owned();
-        }
         result.active_builtin_bundle = active_builtin_bundle;
         result.undeclared_caches = undeclared_caches;
         sources.extend(markers);
         result.sources = sources;
-        result.ensure_current()?;
+        result.game_version = hot.as_deref()
+            .and_then(|name| name.strip_prefix("catalog_")?.strip_suffix(".json")).map(str::to_owned);
+        hashes.dedup();
+        result.catalog_hash = (hashes.len() == 1).then(|| hashes.remove(0));
+        result.user_cache = user_cache;
         Ok(result)
+    }
+
+    fn verify_shared_channel(&mut self, game: Option<&GameInstallation>) -> HubResult<()> {
+        let stem = self.data_dir.rsplit_once('_').map_or("", |(stem, _)| stem);
+        if format!("{stem}.exe") != crate::extension_center::SHARED_EXE { return Ok(()); }
+        if self.user_cache.is_none() || self.sources[0].stamp.is_none() {
+            return Err(catalog_error("缺少渠道配置或无法定位用户缓存，无法确认吉星派对的资源归属。"));
+        }
+        let root = self.sources[0].root.clone();
+        let profiles = crate::extension_center::profiles();
+        for file in [crate::extension_center::SHARED_EXE, "GameAssembly.dll"] {
+            self.sources.push(CatalogSource::observe(&root, root.join(file))?);
+        }
+        let (profile, version) = crate::extension_center::shared_channel_version(&root, &profiles)?;
+        if game.is_some_and(|g| profile["platformId"] != g.platform) {
+            return Err(catalog_error("所选渠道与游戏组件指纹不一致。"));
+        }
+        if let (Some(active), Some(version)) = (self.game_version.as_ref(), version) {
+            if active != &version {
+                return Err(catalog_error("当前资源配置与游戏组件版本不一致，请先完成游戏更新。"));
+            }
+        }
+        let catalog = self.catalog.as_deref().ok_or_else(|| catalog_error("缺少所选渠道的资源清单。"))?;
+        let cache = self.user_cache.as_deref().map(|dir| RuntimeCache { dir, catalog_hash: self.catalog_hash.as_deref() });
+        verify_runtime_owner(&root, &root.join(&self.data_dir), cache, catalog, profile, &profiles, &mut self.sources)?;
+        self.platform=profile["platformId"].as_str().unwrap_or_default().to_owned();
+        Ok(())
+    }
+
+    fn runtime_target(&self, root: &Path, slot: &RuntimeSlot) -> HubResult<RuntimeTarget> {
+        let mut path = slot.file_in(&root.join(&self.data_dir));
+        check_catalog_path(root, &path)?;
+        let mut user_cache = false;
+        // The game directory wins. Other tools also leave runtime copies in the
+        // user cache, so one there needs the declared size or a recorded hash.
+        if slot.location == BundleLocation::Cache && !path.is_file() && let Some(dir) = &self.user_cache {
+            let source = CatalogSource::observe(dir, slot.cached_in(dir))?;
+            let records: Vec<_> = runtime_record::list().into_iter()
+                .filter(|r| r.platform == self.platform && r.bundle_id.eq_ignore_ascii_case(&slot.id)).collect();
+            if slot.holds(&source, &records)? {
+                path = source.path;
+                user_cache = true;
+            }
+        }
+        let relative = if user_cache { None } else {
+            path.strip_prefix(root).ok().map(|p| p.to_string_lossy().replace('/', "\\"))
+        };
+        Ok(RuntimeTarget {
+            bundle_id: slot.id.clone(), path, relative, user_cache,
+            size: slot.size, game_version: self.game_version.clone(),
+        })
     }
 
     fn from_bytes(data_dir: String, raw: Option<&[u8]>) -> HubResult<Self> {
@@ -751,6 +1050,7 @@ impl InstallCatalog {
             data_dir, catalog, files, groups, ids_by_group,
             fingerprint: raw.map(compute_sha256_bytes).unwrap_or_default(),
             active_builtin_bundle: false, undeclared_caches: Vec::new(), sources: Vec::new(),
+            game_version: None, catalog_hash: None, user_cache: None,
         })
     }
 
@@ -1282,6 +1582,26 @@ pub(crate) mod tests {
             return super::install_tests::with_requests(doc, &groups);
         }
         serde_json::to_vec(&doc).unwrap()
+    }
+
+    #[test]
+    fn channel_confirmation_ignores_a_catalog_left_by_another_channel() {
+        const ID: &str = "11111111111111111111111111111111";
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let _file = runtime_record::use_test_file(root.join("records/local-runtime.json"));
+        let game = install_tests::updated_game(&root, "TAPTAP", ID);
+        let pending = || unconfirmed_channel(&game, &root, Some(&root));
+        assert!(pending().err().unwrap().message.contains("进入游戏一次"), "the bundle is nowhere");
+        let active = InstallCatalog::read_active(Some(&game), &root, Some(&root)).unwrap();
+        let slot = runtime_slot(active.catalog.as_deref().unwrap()).unwrap();
+        let cache = active.user_cache.as_deref().unwrap();
+        for file in [slot.file_in(&root.join(&active.data_dir)), slot.cached_in(cache)] {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, b"core").unwrap();
+            assert_eq!(pending().unwrap().unwrap().platform, "TAPTAP");
+            fs::remove_file(file).unwrap();
+        }
     }
 
     #[test]

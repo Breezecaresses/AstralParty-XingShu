@@ -220,8 +220,10 @@ def main():
     if dist_index is None or hub.stat().st_mtime < dist_index.stat().st_mtime:
         raise SystemExit('The current Hub production build has not finished')
     if any((ROOT / p).stat().st_mtime > hub.stat().st_mtime for p in (
-        'AstralParty-Hub/src-tauri/build.rs', 'tools/HubUpdater.cs', 'tools/update-public-cert.txt')):
-        raise SystemExit('Bundled updater changed after the Hub production build; rebuild first')
+        'AstralParty-Hub/src-tauri/build.rs', 'tools/HubUpdater.cs', 'tools/update-public-cert.txt',
+        'tools/RuntimeAdapter.cs', 'tools/RuntimeAdapterCompat.cs', 'tools/RuntimeAdapterEnums.cs',
+        'tools/RuntimeAdapterHooks.cs')):
+        raise SystemExit('Bundled updater or runtime adapter changed after the Hub production build; rebuild first')
     for folder in ('AstralParty-Hub/src', 'AstralParty-Hub/src-tauri/src'):
         if any(p.is_file() and p.suffix in {'.rs', '.ts', '.tsx', '.json', '.css'} and
                p.stat().st_mtime > hub.stat().st_mtime for p in (ROOT / folder).rglob('*')):
@@ -310,6 +312,7 @@ def main():
             'GameVersion': profile.get('gameVersion'), 'ResourceVersion': profile.get('resourceVersion'),
             'BundleRelativePath': profile['bundleRelativePath'], 'Payload': relative,
             'PayloadSha256': prepared['candidateSha256'],
+            'VanillaSha256': profile['containerSha256'].lower(),
             'AcceptedHashes': sorted({profile['containerSha256'].lower(), prepared['beforeSha256'].lower()}),
         }
         platform_release['AcceptedHashes'] = sorted(set(platform_release['AcceptedHashes']) |

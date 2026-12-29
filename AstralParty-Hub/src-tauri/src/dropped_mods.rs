@@ -413,6 +413,15 @@ fn runtime_bundle_id_for_platform(platform: &str) -> Option<String> {
         })
 }
 
+// A game update moves the runtime to another bundle before the profiles know it.
+// The published one stays protected, because its file may still be on disk.
+pub(crate) fn protected_runtime_ids(platform: &str) -> Vec<String> {
+    runtime_bundle_id_for_platform(platform).into_iter()
+        .chain(crate::runtime_record::list().into_iter()
+            .filter(|r| r.platform == platform).map(|r| r.bundle_id.to_ascii_lowercase()))
+        .collect()
+}
+
 fn discover_game_targets(game: &GameInstallation, root: &Path) -> HubResult<DiscoveredTargets> {
     let install = InstallCatalog::load(Some(game), root)?;
     if install.catalog.is_none() {
@@ -1898,7 +1907,7 @@ fn patched_text(input: &[u8], name: &str, bytes: &[u8]) -> Result<Vec<u8>, Strin
 #[allow(clippy::too_many_arguments)]
 fn push_resolved_target_entry(
     root: &Path,
-    protected_runtime_bundle_id: Option<&str>,
+    protected_runtime_ids: &[String],
     active_owners: &HashMap<String, String>,
     own_files: &[DroppedModReceiptFile],
     seen_targets: &mut HashSet<String>,
@@ -1945,8 +1954,7 @@ fn push_resolved_target_entry(
         !current_sha256.is_empty() && current_sha256.eq_ignore_ascii_case(&payload_sha256);
 
     let mut conflict_with = None;
-    if protected_runtime_bundle_id
-        .is_some_and(|rt_id| rt_id.eq_ignore_ascii_case(&bundle_id))
+    if protected_runtime_ids.iter().any(|rt_id| rt_id.eq_ignore_ascii_case(&bundle_id))
     {
         let msg = "星枢运行时核心容器（受保护，禁止第三方模组覆盖）".to_string();
         conflicts.push(format!("{norm_target}：{msg}"));
@@ -2099,7 +2107,7 @@ fn prepare_drop(
     let mod_id = derive_mod_id(source_path, &archive_sha256);
     let active_drop = read_receipt(root, &mod_id)?;
     let already_installed = active_drop.as_ref().is_some_and(|receipt| receipt.phase != "restored");
-    let protected_id = runtime_bundle_id_for_platform(&game.platform);
+    let protected_ids = protected_runtime_ids(&game.platform);
     let discovery = std::cell::OnceCell::new();
     let discover = || discovery.get_or_init(|| discover_game_targets(game, root))
         .as_ref().map_err(Clone::clone);
@@ -2262,7 +2270,7 @@ fn prepare_drop(
                         let bid = format!("rml.img.{}", &sha256_hex(asset_name.as_bytes())[..12]);
                         rml_patched_count += 1;
                         push_resolved_target_entry(
-                            root, protected_id.as_deref(), &active_owners, own_files, &mut seen_targets,
+                            root, &protected_ids, &active_owners, own_files, &mut seen_targets,
                             &mut warnings, &mut conflicts, &mut matched_files, &mut staged_candidates,
                             &p_entry.source_entry,
                             &p_entry.bytes,
@@ -2398,7 +2406,7 @@ fn prepare_drop(
         }
         let count = staged_candidates.len();
         push_resolved_target_entry(
-            root, protected_id.as_deref(), &active_owners, own_files, &mut seen_targets,
+            root, &protected_ids, &active_owners, own_files, &mut seen_targets,
             &mut warnings, &mut conflicts, &mut matched_files, &mut staged_candidates,
             &plan.sources.join(" + "), &[], plan.id, target, "rml_patched_bundle".into(),
             false, Some(plan.bytes),
@@ -2437,7 +2445,7 @@ fn prepare_drop(
                     } else {
                         path_obj.file_stem().and_then(|s| s.to_str()).map(str::to_ascii_lowercase)
                     };
-                    if source_id.as_deref().is_some_and(|s| Some(s) == protected_id.as_deref()) {
+                    if source_id.as_ref().is_some_and(|s| protected_ids.contains(s)) {
                         conflicts.push(format!("{file_name} 属于星枢运行时核心容器，第三方模组无法覆盖。"));
                     } else {
                         unmatched_files.push(DroppedModUnmatchedFile {
@@ -2495,7 +2503,7 @@ fn prepare_drop(
         };
         if let Some((id, target, kind)) = addon {
             push_resolved_target_entry(
-                root, protected_id.as_deref(), &active_owners, own_files, &mut seen_targets,
+                root, &protected_ids, &active_owners, own_files, &mut seen_targets,
                 &mut warnings, &mut conflicts, &mut matched_files, &mut staged_candidates,
                 &raw.source_entry, &raw.bytes, id, target, kind.into(), false, None,
             )?;
@@ -2532,8 +2540,7 @@ fn prepare_drop(
                 discovered.install.id_for_group(&embedded).is_none().then_some(embedded)
             })
         };
-        if source_id.as_deref().zip(protected_id.as_deref())
-            .is_some_and(|(source, protected)| source.eq_ignore_ascii_case(protected))
+        if source_id.as_ref().is_some_and(|source| protected_ids.contains(source))
         {
             conflicts.push(format!("{file_name} 属于星枢运行时核心容器，第三方模组无法覆盖。"));
             continue;
@@ -2719,7 +2726,7 @@ fn prepare_drop(
                     let cab_index = lazy_cab_index.get_or_insert_with(|| {
                         let mut idx: HashMap<String, Vec<(String, String)>> = HashMap::new();
                         for (id, paths) in &discovered.by_hex {
-                            if paths.len() != 1 || protected_id.as_deref() == Some(id.as_str()) {
+                            if paths.len() != 1 || protected_ids.contains(id) {
                                 continue;
                             }
                             for (target, _) in paths {
@@ -2802,7 +2809,7 @@ fn prepare_drop(
                 }
             }
             push_resolved_target_entry(
-                root, protected_id.as_deref(), &active_owners, own_files, &mut seen_targets,
+                root, &protected_ids, &active_owners, own_files, &mut seen_targets,
                 &mut warnings, &mut conflicts, &mut matched_files, &mut staged_candidates,
                 &raw.source_entry,
                 &raw.bytes,
@@ -3768,7 +3775,7 @@ fn check_drop_enable(
     snapshot: &ActiveCatalog,
 ) -> HubResult<()> {
     ensure_installation(game, receipt)?;
-    let protected_id = runtime_bundle_id_for_platform(&game.platform);
+    let protected_ids = protected_runtime_ids(&game.platform);
     let get_active = || snapshot.get_or_init(|| InstallCatalog::load(Some(game), root))
         .as_ref().map_err(Clone::clone);
     for (entry, file) in receipt.files.iter().zip(files) {
@@ -3798,7 +3805,7 @@ fn check_drop_enable(
         }
         let Some(id) = target_bundle_id(&target).filter(|id| {
             Path::new(&target).starts_with(&install.data_dir)
-                && protected_id.as_deref() != Some(id.as_str()) && active_target(install, id, &target)
+                && !protected_ids.contains(id) && active_target(install, id, &target)
         }) else {
             return Err(HubError::invalid_manifest(format!(
                 "当前渠道或资源清单与已记录的目标 {target} 不符，请还原后重新导入原包。"
@@ -4296,6 +4303,28 @@ pub(crate) mod tests {
         assert!(!inspect.can_install);
         assert!(!inspect.conflicts.is_empty());
         assert!(install_dropped_from_path(&game, &game_dir, &bad_zip, false, None, None).is_err());
+    }
+
+    #[test]
+    fn protects_runtime_bundles_adapted_on_this_computer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _file = crate::runtime_record::use_test_file(tmp.path().join("local-runtime.json"));
+        let published = runtime_bundle_id_for_platform("STEAM_CN").unwrap();
+        assert_eq!(protected_runtime_ids("STEAM_CN"), [published.clone()]);
+        let record = |platform: &str, id: &str| crate::runtime_record::save(
+            crate::runtime_record::tests::sample(platform, tmp.path(), id)).unwrap();
+        record("STEAM_CN", TEST_HEX_B);
+        record("TAPTAP", TEST_HEX_A);
+        assert_eq!(protected_runtime_ids("STEAM_CN"), [published, TEST_HEX_B.to_ascii_lowercase()]);
+
+        let game_dir = tmp.path().join("game");
+        fs::create_dir_all(&game_dir).unwrap();
+        let game = fixture_game(&game_dir);
+        let zip = tmp.path().join("adapted.zip");
+        write_zip(&zip, &[(&format!("{TEST_HEX_B}.bundle"), b"tampered")]);
+        let (inspect, _) = inspect_against_game(&game, &game.id, &game_dir, &zip).unwrap();
+        assert!(!inspect.can_install);
+        assert!(inspect.conflicts.iter().any(|c| c.contains("星枢运行时核心容器")), "{:?}", inspect.conflicts);
     }
 
     #[test]

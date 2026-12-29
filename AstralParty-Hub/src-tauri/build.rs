@@ -30,7 +30,7 @@ fn main() {
         fs::write(&identity, format!(
             "internal static class PackageIdentity {{ internal const string ManifestSha256 = \"{digest:x}\"; }}"
         )).expect("Write desktop component manifest identity");
-        let status = Command::new(compiler)
+        let status = Command::new(&compiler)
             .args(["/nologo", "/codepage:65001", "/target:winexe", "/optimize+", "/platform:anycpu", "/nowarn:0649",
                 "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", "/reference:System.Web.Extensions.dll"])
             .arg(format!("/out:{}", output_dir.join("XingShuComponentInstaller.exe").display()))
@@ -38,6 +38,37 @@ fn main() {
             .arg(identity)
             .status().expect("Cannot compile bundled desktop component installer");
         assert!(status.success(), "Bundled desktop component installer did not compile");
+
+        // Rewrites the published plugin for a newer game. Cecil travels inside it and is loaded from memory.
+        let mut adapter = Command::new(compiler);
+        adapter.args(["/nologo", "/codepage:65001", "/target:exe", "/optimize+", "/platform:anycpu", "/nowarn:0649",
+            "/reference:System.Web.Extensions.dll", "/reference:netstandard.dll"]);
+        // Identifies the adapter. The built file cannot: the compiler gives every build another content.
+        let mut stamp = Sha256::new();
+        for (name, expected) in [
+            ("Mono.Cecil.dll", "2ef35493fd1b75b3704f7068fc7dd26623fc9ddd93c6cd578d9f8a11de4f12a5"),
+            ("Mono.Cecil.Rocks.dll", "0487baf527521af48333e485a38940e8c36c3a37573fe5d36cba7140fe2c75dc"),
+        ] {
+            let library = root.join("vendor/mono-cecil").join(name);
+            println!("cargo:rerun-if-changed={}", library.display());
+            let digest = Sha256::digest(fs::read(&library).expect("Read bundled Mono.Cecil"));
+            assert_eq!(format!("{digest:x}"), expected, "{name} is not the reviewed build");
+            stamp.update(digest);
+            adapter.arg(format!("/reference:{}", library.display())).arg(format!("/resource:{},{name}", library.display()));
+        }
+        adapter.arg(format!("/out:{}", output_dir.join("XingShuRuntimeAdapter.exe").display()));
+        for name in ["RuntimeAdapter.cs", "RuntimeAdapterCompat.cs", "RuntimeAdapterEnums.cs", "RuntimeAdapterHooks.cs"] {
+            let source = root.join(name);
+            println!("cargo:rerun-if-changed={}", source.display());
+            // Line endings depend on the checkout.
+            let text: Vec<u8> = fs::read(&source).expect("Read runtime adapter source").into_iter().filter(|b| *b != b'\r').collect();
+            stamp.update(name);
+            stamp.update(Sha256::digest(text));
+            adapter.arg(source);
+        }
+        println!("cargo:rustc-env=XINGSHU_ADAPTER_SOURCE={}", &format!("{:x}", stamp.finalize())[..16]);
+        let status = adapter.status().expect("Cannot compile bundled runtime adapter");
+        assert!(status.success(), "Bundled runtime adapter did not compile");
     }
     // Tauri tracks its config and capabilities, but Windows resources also
     // need rebuilding when the brand icon changes at the same file path.

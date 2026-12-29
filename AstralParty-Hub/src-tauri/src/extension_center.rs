@@ -39,6 +39,28 @@ pub(crate) fn shared_channel<'a>(
     root: &Path,
     platforms: &'a [serde_json::Value],
 ) -> HubResult<&'a serde_json::Value> {
+    shared_channel_version(root, platforms).map(|(profile, _)| profile)
+}
+
+/// Also returns the game version this GameAssembly.dll belongs to. After a game
+/// update it comes from this computer's records and differs from the profile.
+pub(crate) fn shared_channel_version<'a>(
+    root: &Path,
+    platforms: &'a [serde_json::Value],
+) -> HubResult<(&'a serde_json::Value, Option<String>)> {
+    known_channel(root, platforms)?.ok_or_else(unknown_channel)
+}
+
+fn unknown_channel() -> HubError {
+    HubError::game_not_found("无法从 GameAssembly.dll 唯一确认渠道，请检查游戏完整性和星枢版本。")
+}
+
+// None means an intact installation whose component neither the profiles nor
+// this computer's records list, which is what a game update looks like.
+fn known_channel<'a>(
+    root: &Path,
+    platforms: &'a [serde_json::Value],
+) -> HubResult<Option<(&'a serde_json::Value, Option<String>)>> {
     let dll = root.join("GameAssembly.dll");
     for path in [root.join(SHARED_EXE), dll.clone()] {
         let actual = dunce::canonicalize(&path)
@@ -48,27 +70,49 @@ pub(crate) fn shared_channel<'a>(
         }
     }
     let digest = compute_file_sha256(dll)?;
-    let mut found = platforms.iter().filter(|p| {
-        p["processExecutable"] == SHARED_EXE
-            && matches!(p["compatibilityStatus"].as_str(), Some("VERIFIED" | "PARTIALLY_AUDITED"))
-            && p["gameRuntimeDllSha256"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(&digest))
+    let audited = |p: &&serde_json::Value| p["processExecutable"] == SHARED_EXE
+        && matches!(p["compatibilityStatus"].as_str(), Some("VERIFIED" | "PARTIALLY_AUDITED"));
+    let mut found = platforms.iter().filter(audited).filter(|p| {
+        p["gameRuntimeDllSha256"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(&digest))
     });
     match (found.next(), found.next()) {
-        (Some(profile), None) => Ok(profile),
-        _ => Err(HubError::game_not_found("无法从 GameAssembly.dll 唯一确认渠道，请检查游戏完整性和星枢版本。")),
+        (Some(profile), None) => Ok(Some((profile, profile["gameVersion"].as_str().map(str::to_owned)))),
+        (None, _) => {
+            let Some((platform, version)) = crate::runtime_record::channel_for_assembly(&digest) else { return Ok(None) };
+            platforms.iter().filter(audited).find(|p| p["platformId"] == platform)
+                .map(|profile| Some((profile, Some(version)))).ok_or_else(unknown_channel)
+        }
+        _ => Err(unknown_channel()),
     }
 }
 
 fn is_tap_version(name: &str) -> bool {
-    name.to_ascii_uppercase().strip_prefix("CN_TAPTAP_V").is_some_and(|s| {
-        s.len() <= 64 && s.split('.').all(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
-    })
+    tap_version_key(name).is_some()
+}
+
+// Digits without leading zeros compare as numbers when the length comes first.
+fn tap_version_key(name: &str) -> Option<Vec<(usize, String)>> {
+    let name = name.to_ascii_uppercase();
+    let version = name.strip_prefix("CN_TAPTAP_V").filter(|s| s.len() <= 64)?;
+    version.split('.').map(|n| {
+        let digits = n.trim_start_matches('0');
+        (!n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())).then(|| (digits.len(), digits.to_owned()))
+    }).collect()
+}
+
+// TapTap may keep the version folder in one for the package, whose name ends in a number.
+fn is_tap_package(dir: &Path) -> bool {
+    dir.file_name().and_then(|s| s.to_str()).is_some_and(|name| name.starts_with("starengine_BuildPC_CN_TAPTAP_"))
 }
 
 // Only inspect known library levels. Never walk arbitrary user-selected trees.
 fn tap_versions(base: &Path) -> BTreeSet<PathBuf> {
     let mut roots = BTreeSet::new();
-    for dir in [base.to_owned(), base.join("524022"), base.join("PC Games/524022")] {
+    let mut dirs = vec![base.to_owned(), base.join("524022"), base.join("PC Games/524022")];
+    let packages: Vec<_> = dirs.iter().filter_map(|dir| std::fs::read_dir(dir).ok()).flatten().flatten()
+        .map(|entry| entry.path()).filter(|path| is_tap_package(path)).collect();
+    dirs.extend(packages);
+    for dir in dirs {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         let Ok(parent) = dunce::canonicalize(&dir) else { continue };
         for entry in entries.flatten() {
@@ -98,18 +142,83 @@ fn tap_libraries(drives: impl IntoIterator<Item = PathBuf>, saved: &[GameInstall
     for game in saved.iter().filter(|g| g.platform == "TAPTAP") {
         let root = Path::new(&game.install_path);
         if root.file_name().and_then(|s| s.to_str()).is_some_and(is_tap_version) {
-            if let Some(parent) = root.parent() { bases.insert(parent.to_owned()); }
+            if let Some(parent) = root.parent() {
+                let library = if is_tap_package(parent) { parent.parent() } else { Some(parent) };
+                bases.extend(library.map(Path::to_owned));
+            }
         }
     }
     for base in bases { candidates.extend(tap_versions(&base)); }
     candidates
 }
 
-fn register(db: &Database, platform: &str, selection: &str) -> HubResult<GameInstallation> {
-    register_with(db, platform, selection, &profiles(), false)
+/// The version that TapTap has added next to the registered ones, when it is
+/// newer than all of them and nobody knows its component yet. Nothing is saved.
+#[cfg(feature = "web-ui")]
+pub(crate) fn unrecognized_tap_version(db: &Database) -> HubResult<Option<(String, GameInstallation)>> {
+    let mut saved = GameRepository::new(db.clone()).list_all()?;
+    saved.retain(|g| g.platform == "TAPTAP" && game_root(g).is_ok());
+    let version = |dir: &Path| dir.file_name().and_then(|s| s.to_str()).and_then(tap_version_key);
+    let latest = saved.iter().filter_map(|g| version(Path::new(&g.install_path))).max();
+    let newest = tap_libraries([], &saved).into_iter().filter(|dir| version(dir) > latest).max_by_key(|dir| version(dir));
+    let Some(newest) = newest else { return Ok(None) };
+    Ok(match try_register(db, "TAPTAP", &newest.to_string_lossy(), &profiles(), true)? {
+        Registration::Unrecognized { game, .. } => {
+            let name = newest.file_name().unwrap_or_default().to_string_lossy();
+            Some((name["CN_TAPTAP_V".len()..].to_owned(), game))
+        }
+        Registration::Saved(_) => None,
+    })
+}
+
+/// Registers a folder that was found, not selected, once its component is known.
+#[cfg(feature = "web-ui")]
+pub(crate) fn register_found(db: &Database, platform: &str, root: &str) -> HubResult<GameInstallation> {
+    register_with(db, platform, root, &profiles(), true)
+}
+
+enum Registration {
+    Saved(GameInstallation),
+    /// Not saved: everything fits except that nobody knows this component yet.
+    Unrecognized { game: GameInstallation, from_library: bool },
+}
+
+/// Registers what the player selected. `confirm` asks which channel an updated
+/// component belongs to and records the answer. It is only called when that is
+/// the one thing missing, and never while the database is in use.
+fn register_selected(
+    db: &Database, platform: &str, selection: &str, platforms: &[serde_json::Value],
+    confirm: impl FnOnce(&GameInstallation, &Path) -> HubResult<()>,
+) -> HubResult<GameInstallation> {
+    let (game, from_library) = match try_register(db, platform, selection, platforms, false)? {
+        Registration::Saved(game) => return Ok(game),
+        Registration::Unrecognized { game, from_library } => (game, from_library),
+    };
+    confirm(&game, Path::new(&game.install_path)).map_err(|e| unconfirmed_error(e, from_library))?;
+    register_with(db, platform, &game.install_path, platforms, false)
+}
+
+fn unconfirmed_error(mut error: HubError, from_library: bool) -> HubError {
+    // Which part of the catalog did not fit means nothing to the player, and
+    // the way out is the same. Network and storage errors explain themselves.
+    if error.code == "GAME_CATALOG_INVALID" {
+        tracing::warn!("Channel not confirmed: {}", error.message);
+        error.message = "暂时无法确认这个文件夹中的游戏版本。如果游戏更新后尚未进入过，请先从渠道启动器进入一次游戏，再重新选择；如果已经进入过，请检查渠道是否选对。".into();
+    }
+    if from_library {
+        error.message.push_str("如果当前使用的不是最新版本，请直接选择当前使用的版本文件夹。");
+    }
+    error
 }
 
 fn register_with(db: &Database, platform: &str, selection: &str, platforms: &[serde_json::Value], auto: bool) -> HubResult<GameInstallation> {
+    match try_register(db, platform, selection, platforms, auto)? {
+        Registration::Saved(game) => Ok(game),
+        Registration::Unrecognized { .. } => Err(unknown_channel()),
+    }
+}
+
+fn try_register(db: &Database, platform: &str, selection: &str, platforms: &[serde_json::Value], auto: bool) -> HubResult<Registration> {
     let p = platforms.iter().find(|p| p["platformId"] == platform)
         .ok_or_else(|| HubError::game_not_found("未知游戏渠道。"))?;
     let selection = PathBuf::from(selection.trim().trim_matches('"'));
@@ -121,14 +230,28 @@ fn register_with(db: &Database, platform: &str, selection: &str, platforms: &[se
     let mut root = if selection.is_file() { selection.parent().unwrap().to_path_buf() } else { selection.clone() };
     let repo = GameRepository::new(db.clone());
     let all = repo.list_all()?;
+    let mut from_library = false;
     if !root.join(exe).is_file() {
         let sub = if platform == "STEAM_GLOBAL" { "8vJXnINT" } else { "8vJXn6CN" };
         if platform.starts_with("STEAM_") && root.join(sub).join(exe).is_file() { root = root.join(sub); }
         if platform == "TAPTAP" && !auto {
-            let versions: Vec<_> = tap_versions(&root).into_iter()
-                .filter(|dir| shared_channel(dir, platforms).is_ok_and(|p| p["platformId"] == platform))
-                .collect();
-            if let [only] = versions.as_slice() {
+            let several = || HubError::game_not_found("此库中有多个可用的 TapTap 版本，请直接选择当前使用的版本目录或吉星派对.exe。");
+            let version = |dir: &Path| dir.file_name().and_then(|s| s.to_str()).and_then(tap_version_key);
+            let mut versions: Vec<_> = tap_versions(&root).into_iter().collect();
+            // An update adds a folder and leaves the old one in place. Taking the
+            // old one because only it is recognized would hide the update.
+            let latest = versions.iter().map(|dir| version(dir)).max();
+            let newest: Vec<_> = versions.iter().filter(|dir| Some(version(dir)) == latest).cloned().collect();
+            let mut updated = None;
+            for dir in &newest {
+                if known_channel(dir, platforms)?.is_none() { updated = Some(dir.clone()); }
+            }
+            if updated.is_some() && newest.len() > 1 { return Err(several()); }
+            versions.retain(|dir| shared_channel(dir, platforms).is_ok_and(|p| p["platformId"] == platform));
+            if let Some(dir) = updated {
+                root = dir;
+                from_library = true;
+            } else if let [only] = versions.as_slice() {
                 root = only.clone();
             } else if !versions.is_empty() {
                 let remembered: Vec<_> = versions.iter().filter(|dir| all.iter().any(|g|
@@ -138,7 +261,7 @@ fn register_with(db: &Database, platform: &str, selection: &str, platforms: &[se
                 if let [only] = remembered.as_slice() {
                     root = (*only).clone();
                 } else {
-                    return Err(HubError::game_not_found("此库中有多个可用的 TapTap 版本，请直接选择当前使用的版本目录或吉星派对.exe。"));
+                    return Err(several());
                 }
             }
         }
@@ -147,16 +270,22 @@ fn register_with(db: &Database, platform: &str, selection: &str, platforms: &[se
         return Err(HubError::game_not_found(&format!("请选择 {} 及其所在的游戏目录，不能选择渠道启动器。", exe)));
     }
     let root = dunce::canonicalize(root).map_err(|e| HubError::game_not_found(&e.to_string()))?;
-    if exe == SHARED_EXE && shared_channel(&root, platforms)?["platformId"] != platform {
-        return Err(HubError::game_not_found("此安装的 GameAssembly.dll 与所选渠道不符。"));
+    let mut recognized = true;
+    if exe == SHARED_EXE {
+        match known_channel(&root, platforms)? {
+            Some((profile, _)) if profile["platformId"] != platform => {
+                return Err(HubError::game_not_found("此安装的 GameAssembly.dll 与所选渠道不符。"));
+            }
+            channel => recognized = channel.is_some(),
+        }
     }
     // Do not allow one directory to be relabelled as a different channel.
     if all.iter().any(|g| g.platform != platform && g.platform != "steam" && normal(&g.install_path) == normal(&root.display().to_string())) {
         return Err(HubError::game_not_found("该目录已登记在另一渠道下，请检查选择。"));
     }
     let existing = all.iter().find(|g| g.platform == platform && normal(&g.install_path) == normal(&root.display().to_string()));
-    if auto && let Some(game) = existing.filter(|g| g.is_valid && game_root(g).is_ok()) {
-        return Ok(game.clone());
+    if auto && recognized && let Some(game) = existing.filter(|g| g.is_valid && game_root(g).is_ok()) {
+        return Ok(Registration::Saved(game.clone()));
     }
     let game = GameInstallation {
         id: existing.map(|g| g.id.clone()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
@@ -168,8 +297,9 @@ fn register_with(db: &Database, platform: &str, selection: &str, platforms: &[se
         is_valid: true, is_primary: existing.is_some_and(|g| g.is_primary), last_verified_at: Some(Utc::now()),
         created_at: existing.map(|g| g.created_at).unwrap_or_else(Utc::now), updated_at: Utc::now(),
     };
+    if !recognized { return Ok(Registration::Unrecognized { game, from_library }); }
     repo.save(&game)?;
-    Ok(game)
+    Ok(Registration::Saved(game))
 }
 
 #[cfg_attr(feature = "web-ui", tauri::command)]
@@ -206,8 +336,20 @@ pub fn list_targets(db: &Database) -> HubResult<Vec<GameInstallation>> {
 }
 #[cfg_attr(feature = "web-ui", tauri::command)]
 pub async fn register_extension_target(platform_id: String, path: String, center: State<'_, ExtensionCenter>) -> HubResult<GameInstallation> {
-    register(&center.db, &platform_id, &path)
+    register_online(center.db.clone(), platform_id, path).await
 }
+async fn register_online(db: Database, platform_id: String, path: String) -> HubResult<GameInstallation> {
+    tokio::task::spawn_blocking(move || register_selected(&db, &platform_id, &path, &profiles(), confirm_online))
+        .await
+        .map_err(|_| HubError::storage_error("登记游戏位置未完成，请重试。"))?
+}
+#[cfg(feature = "web-ui")]
+fn confirm_online(game: &GameInstallation, root: &Path) -> HubResult<()> {
+    tokio::runtime::Handle::current().block_on(crate::game_art::confirm_shared_channel(game, root))
+}
+// The native backend is built without the catalog reader.
+#[cfg(not(feature = "web-ui"))]
+fn confirm_online(_: &GameInstallation, _: &Path) -> HubResult<()> { Err(unknown_channel()) }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -596,11 +738,174 @@ mod tests {
         let path = root.to_str().unwrap();
         assert!(register_with(&db, "TAPTAP", path, &profiles, false).is_err());
         assert!(register_with(&db, "WEGAME", path, &profiles, true).is_err());
-        assert!(register(&db, "BILIBILI", path).is_err(), "unknown native component");
+        assert!(register_with(&db, "BILIBILI", path, &super::profiles(), false).is_err(), "unknown native component");
         let hash = hex::encode(Sha256::digest(b"BILIBILI"));
         profiles.iter_mut().find(|p| p["platformId"] == "TAPTAP").unwrap()["gameRuntimeDllSha256"] = hash.into();
         assert!(register_with(&db, "BILIBILI", path, &profiles, false).is_err());
         assert!(GameRepository::new(db).list_all().unwrap().is_empty());
+    }
+
+    #[test]
+    fn updated_shared_executable_is_recognized_only_from_this_computers_records() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("game");
+        let _file = crate::runtime_record::use_test_file(temp.path().join("local-runtime.json"));
+        let db = Database::in_memory().unwrap();
+        let game = fixture(&db, &root, "WEGAME");
+        std::fs::write(root.join("GameAssembly.dll"), b"updated").unwrap();
+        let path = root.to_str().unwrap();
+        let profiles = fixture_profiles();
+        assert!(register_with(&db, "WEGAME", path, &profiles, false).is_err());
+        crate::runtime_record::save_channel(crate::runtime_record::KnownChannel {
+            platform: "WEGAME".into(), game_assembly_sha256: hex::encode(Sha256::digest(b"updated")),
+            game_version: "3.4.0".into(), catalog_hash: "a".repeat(32), confirmed_at: Utc::now(),
+        }).unwrap();
+        assert_eq!(register_with(&db, "WEGAME", path, &profiles, false).unwrap().id, game.id);
+        assert!(register_with(&db, "TAPTAP", path, &profiles, false).is_err());
+        let (profile, version) = shared_channel_version(&root, &profiles).unwrap();
+        assert_eq!((profile["platformId"].as_str(), version.as_deref()), (Some("WEGAME"), Some("3.4.0")));
+        std::fs::write(root.join("GameAssembly.dll"), b"WEGAME").unwrap();
+        assert_eq!(shared_channel_version(&root, &profiles).unwrap().1.as_deref(), profile["gameVersion"].as_str());
+    }
+
+    fn record_update(platform: &str, component: &[u8]) -> HubResult<()> {
+        crate::runtime_record::save_channel(crate::runtime_record::KnownChannel {
+            platform: platform.into(), game_assembly_sha256: hex::encode(Sha256::digest(component)),
+            game_version: "3.4.0".into(), catalog_hash: "a".repeat(32), confirmed_at: Utc::now(),
+        })
+    }
+    fn offline(_: &GameInstallation, _: &Path) -> HubResult<()> { panic!("the channel service must not be asked") }
+    fn catalog_mismatch() -> HubError { HubError::new("GAME_CATALOG_INVALID", "内部原因", "GAME") }
+
+    #[test]
+    fn a_selected_update_is_registered_after_its_channel_is_confirmed_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let _file = crate::runtime_record::use_test_file(temp.path().join("local-runtime.json"));
+        let root = dunce::canonicalize(temp.path()).unwrap().join("game");
+        let db = Database::in_memory().unwrap();
+        let profiles = fixture_profiles();
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(SHARED_EXE), b"game").unwrap();
+        std::fs::write(root.join("GameAssembly.dll"), b"updated").unwrap();
+        let path = root.to_str().unwrap();
+        let saved = || GameRepository::new(db.clone()).list_all().unwrap();
+
+        let error = register_selected(&db, "BILIBILI", path, &profiles, |_, _| Err(catalog_mismatch())).unwrap_err();
+        assert!(error.message.contains("请先从渠道启动器进入一次游戏") && !error.message.contains("内部原因"), "{error}");
+        assert!(!error.message.contains("版本文件夹") && !error.message.contains("唯一确认渠道"), "{error}");
+        let network = || HubError::new("CHANNEL_CHECK", "请检查网络后重试。", "GAME");
+        let error = register_selected(&db, "BILIBILI", path, &profiles, |_, _| Err(network())).unwrap_err();
+        assert_eq!(error.message, network().message);
+        assert!(register_selected(&db, "BILIBILI", path, &profiles, |_, _| Ok(())).is_err(), "nothing was recorded");
+        assert!(saved().is_empty());
+
+        let game = register_selected(&db, "BILIBILI", path, &profiles, |game, dir| {
+            assert_eq!((game.platform.as_str(), dir), ("BILIBILI", root.as_path()));
+            assert_eq!(game.executable_path.as_deref().map(Path::new), Some(root.join(SHARED_EXE).as_path()));
+            assert!(saved().is_empty(), "the database is free and unchanged while the channel is confirmed");
+            record_update("BILIBILI", b"updated")
+        }).unwrap();
+        assert_eq!(game.detection_method, "CHANNEL_DIRECTORY");
+        assert_eq!(register_selected(&db, "BILIBILI", path, &profiles, offline).unwrap().id, game.id);
+        assert_eq!(register_with(&db, "BILIBILI", path, &profiles, true).unwrap().id, game.id);
+
+        // Updated again in place: the saved entry already names another channel.
+        std::fs::write(root.join("GameAssembly.dll"), b"updated again").unwrap();
+        let error = register_selected(&db, "TAPTAP", path, &profiles, offline).unwrap_err();
+        assert!(error.message.contains("另一渠道"), "{error}");
+        assert!(register_with(&db, "BILIBILI", path, &profiles, true).is_err());
+    }
+
+    #[cfg(feature = "web-ui")]
+    #[tokio::test]
+    async fn the_channel_check_runs_from_the_registration_command() {
+        // Without game data the check stops before it needs the network.
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join(SHARED_EXE), b"game").unwrap();
+        std::fs::write(temp.path().join("GameAssembly.dll"), b"updated").unwrap();
+        let path = temp.path().display().to_string();
+        let error = register_online(Database::in_memory().unwrap(), "TAPTAP".into(), path).await.unwrap_err();
+        assert!(error.message.contains("请先从渠道启动器进入一次游戏"), "{error}");
+    }
+
+    #[test]
+    fn selections_that_never_needed_confirmation_keep_their_errors_and_stay_offline() {
+        let temp = tempfile::tempdir().unwrap();
+        let _file = crate::runtime_record::use_test_file(temp.path().join("local-runtime.json"));
+        let db = Database::in_memory().unwrap();
+        let profiles = fixture_profiles();
+        let dir = |name: &str, files: &[(&str, &[u8])]| {
+            let root = temp.path().join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            for (file, content) in files { std::fs::write(root.join(file), content).unwrap(); }
+            root
+        };
+        let known = dir("known", &[(SHARED_EXE, b"game"), ("GameAssembly.dll", b"WEGAME")]);
+        let steam = dir("steam", &[("AstralParty_CN.exe", b"game"), ("GameAssembly.dll", b"updated")]);
+        let partial = dir("partial", &[(SHARED_EXE, b"game")]);
+        let empty = dir("empty", &[]);
+        let select = |platform: &str, path: &Path| register_selected(&db, platform, path.to_str().unwrap(), &profiles, offline);
+        for (platform, path, reason) in [
+            ("TAPTAP", &known, "与所选渠道不符"),
+            ("WEGAME", &partial, "不能选择渠道启动器"),
+            ("TAPTAP", &empty, "不能选择渠道启动器"),
+            ("BILIBILI", &steam, "不能选择渠道启动器"),
+            ("ANDROID", &known, "未知游戏渠道"),
+        ] {
+            let error = select(platform, path).unwrap_err();
+            assert!(error.message.contains(reason), "{error}");
+            assert_eq!(error.message, register_with(&db, platform, path.to_str().unwrap(), &profiles, false).unwrap_err().message);
+        }
+        assert!(select("WEGAME", &known).is_ok());
+        assert!(select("STEAM_CN", &steam).is_ok(), "Steam has its own executable");
+    }
+
+    #[test]
+    fn a_tap_library_never_falls_back_to_an_older_version_silently() {
+        let temp = tempfile::tempdir().unwrap();
+        let _file = crate::runtime_record::use_test_file(temp.path().join("local-runtime.json"));
+        let db = Database::in_memory().unwrap();
+        let profiles = fixture_profiles();
+        let library = dunce::canonicalize(temp.path()).unwrap().join("TapTap");
+        let version = |name: &str, component: &[u8]| {
+            let root = library.join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(root.join(SHARED_EXE), b"game").unwrap();
+            std::fs::write(root.join("GameAssembly.dll"), component).unwrap();
+            root
+        };
+        let old = version("CN_TAPTAP_V3.9.0", b"TAPTAP");
+        let path = library.to_str().unwrap();
+        let select = |confirm: &dyn Fn(&GameInstallation, &Path) -> HubResult<()>| {
+            register_selected(&db, "TAPTAP", path, &profiles, confirm)
+        };
+        let first = select(&offline).unwrap();
+        assert_eq!(Path::new(&first.install_path), old);
+
+        // The name sorts before the old one, and the old one is already saved.
+        let new = version("CN_TAPTAP_V3.10.0", b"updated");
+        let error = select(&|_, dir| { assert_eq!(dir, new); Err(catalog_mismatch()) }).unwrap_err();
+        assert!(error.message.contains("进入一次游戏") && error.message.contains("请直接选择当前使用的版本文件夹"), "{error}");
+        let network = |_: &GameInstallation, _: &Path| Err(HubError::new("CHANNEL_CHECK", "请检查网络后重试。", "GAME"));
+        let error = select(&network).unwrap_err();
+        assert!(error.message.contains("网络") && error.message.contains("版本文件夹"), "{error}");
+        let direct = register_selected(&db, "TAPTAP", old.to_str().unwrap(), &profiles, offline).unwrap();
+        assert_eq!(direct.id, first.id);
+        assert!(register_with(&db, "TAPTAP", new.to_str().unwrap(), &profiles, true).is_err());
+
+        let current = select(&|_, _| record_update("TAPTAP", b"updated")).unwrap();
+        assert_eq!(Path::new(&current.install_path), new);
+        let found = tap_libraries([], &[first]);
+        assert!(found.contains(&new));
+        let automatic = register_with(&db, "TAPTAP", new.to_str().unwrap(), &profiles, true).unwrap();
+        assert_eq!(automatic.id, current.id, "detection knows the recorded component");
+
+        version("CN_TAPTAP_V3.2.0", b"too old");
+        std::fs::remove_dir_all(&old).unwrap();
+        assert_eq!(select(&offline).unwrap().id, current.id, "an unknown older version does not matter");
+        version("524022/CN_TAPTAP_V3.11.0", b"next");
+        version("CN_TAPTAP_V3.11.0", b"next");
+        assert!(select(&offline).unwrap_err().message.contains("请直接选择"), "two equally new versions");
     }
 
     #[test]

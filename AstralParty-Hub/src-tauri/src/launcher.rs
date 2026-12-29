@@ -2,15 +2,19 @@
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output, Stdio},
     sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, State};
 use crate::{domain::{error::{HubError, HubResult}, installation::GameInstallation},
-    extension_center::{self, ExtensionCenter}, install::gates::ProcessGate,
-    security::hash::compute_file_sha256, xing_shu::bridge::server::BridgeServer};
+    extension_center::{self, ExtensionCenter}, game_art::{InstallCatalog, runtime_target}, install::gates::ProcessGate,
+    runtime_adapt::{self, Adaptation, AdaptationStatus, Effective, LocalStatus},
+    runtime_prefetch::{self, NextRuntime},
+    runtime_record::{self, LocalRuntime, LocalRuntimeState},
+    security::hash::compute_file_sha256, storage::database::Database, xing_shu::bridge::server::BridgeServer};
 
 const COMPONENT_RELEASE: &[u8] = include_bytes!("launcher_component_release.json");
 const COMPONENT_INSTALLER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/XingShuComponentInstaller.exe"));
@@ -18,7 +22,14 @@ const CORE_MANIFEST_PATH: &str = "/xingshu-hub/assets/launcher-runtime/core-mani
 const CORE_MANIFEST_MAX_BYTES: usize = 2 * 1024 * 1024;
 const CORE_MANIFEST_TTL: Duration = Duration::from_secs(60);
 const CORE_MANIFEST_OFFLINE_BACKOFF: Duration = Duration::from_secs(15);
-const MAX_CORE_PAYLOAD_BYTES: u64 = 64 * 1024 * 1024;
+// Without a limit a helper held by security software keeps INSTALLATION_CHANGE
+// for good. The normal run takes a few seconds, also on a slow disk.
+const HELPER_LIMIT: Duration = Duration::from_secs(300);
+const HELPER_SCAN_LIMIT: Duration = Duration::from_secs(120);
+// How long starting the game waits to learn about a new game release. Asking takes
+// a second or two; only a changed release also needs its new catalog.
+const LOOK_AHEAD_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 20 });
+pub(crate) const MAX_CORE_PAYLOAD_BYTES: u64 = 64 * 1024 * 1024;
 pub(crate) static INSTALLATION_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static CORE_MANIFEST_CACHE: LazyLock<CoreManifestCache> = LazyLock::new(CoreManifestCache::default);
 
@@ -32,28 +43,45 @@ pub struct LauncherDiskState {
     resource_version: Option<String>,
     installer_available: bool,
     manifest_source: &'static str,
+    adaptation: Option<Adaptation>,
+    /// Nothing to put back is at hand. Removing the plugin then moves the bundle
+    /// away, and the official one is downloaded again.
+    original_missing: bool,
+    /// Why the game starts without the plugin this time, although it fits.
+    skipped: Option<Skipped>,
+    /// TapTap has added this version in a folder that is not recognized yet.
+    newer_version: Option<String>,
 }
+
+#[derive(Serialize)]
+struct Skipped { code: String, message: String }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Release {
-    runtime_version: String,
+pub(crate) struct Release {
+    pub(crate) runtime_version: String,
     platforms: Vec<ReleasePlatform>,
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct ReleasePlatform {
-    id: String,
-    game_version: Option<String>,
+pub(crate) struct ReleasePlatform {
+    pub(crate) id: String,
+    pub(crate) game_version: Option<String>,
     resource_version: Option<String>,
-    bundle_relative_path: String,
-    payload: String,
-    payload_sha256: String,
+    pub(crate) bundle_relative_path: String,
+    pub(crate) payload: String,
+    pub(crate) payload_sha256: String,
     #[serde(default)]
     vanilla_sha256: Option<String>,
-    game_assembly_sha256: String,
-    accepted_hashes: Vec<String>,
+    pub(crate) game_assembly_sha256: String,
+    pub(crate) accepted_hashes: Vec<String>,
+}
+
+impl ReleasePlatform {
+    pub(crate) fn vanilla(&self) -> Option<&str> {
+        self.vanilla_sha256.as_deref().or_else(|| self.accepted_hashes.first().map(String::as_str))
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -86,15 +114,19 @@ pub struct ConflictInspectReport {
     backup_is_vanilla: bool,
     summary: String,
     conflict_prompt: String,
+    /// Installing with `replace_conflicts` moves the changed file away and
+    /// downloads the original. The helper does not know about this.
+    #[serde(default)]
+    can_replace: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct KnownRuntime {
-    platform: String,
-    version: String,
-    sha256: String,
-    bundle_relative_path: String,
+pub(crate) struct KnownRuntime {
+    pub(crate) platform: String,
+    pub(crate) version: String,
+    pub(crate) sha256: String,
+    pub(crate) bundle_relative_path: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -114,16 +146,40 @@ struct CoreManifestWire {
 }
 
 #[derive(Clone)]
-struct CoreManifestBundle {
-    release: Release,
-    release_raw_json: Vec<u8>,
+pub(crate) struct CoreManifestBundle {
+    pub(crate) release: Release,
+    pub(crate) release_raw_json: Vec<u8>,
     release_sha256: String,
     path_prefix: String,
-    payload_sizes: HashMap<String, u64>,
-    inventory: Vec<KnownRuntime>,
+    pub(crate) payload_sizes: HashMap<String, u64>,
+    pub(crate) inventory: Vec<KnownRuntime>,
     official_modules: Vec<ModuleDefinition>,
     retired_modules: Vec<String>,
     source: &'static str,
+}
+
+impl CoreManifestBundle {
+    pub(crate) fn platform(&self, id: &str) -> Option<&ReleasePlatform> {
+        self.release.platforms.iter().find(|p| p.id == id)
+    }
+
+    /// A copy with other values for one channel. `change` gets the package
+    /// version and the channel entry of the release the helper reads.
+    pub(crate) fn with_release(
+        &self, id: &str, change: impl FnOnce(&mut serde_json::Value, &mut serde_json::Value),
+    ) -> HubResult<Self> {
+        let invalid = || error("PACKAGE_INVALID", "核心组件发布清单字段缺失。");
+        let mut release: serde_json::Value = serde_json::from_slice(&self.release_raw_json).map_err(|_| invalid())?;
+        let mut version = release["Version"].take();
+        let entry = release["Platforms"].as_array_mut().and_then(|all| all.iter_mut().find(|p| p["Id"] == id)).ok_or_else(invalid)?;
+        change(&mut version, entry);
+        release["Version"] = version;
+        let mut copy = self.clone();
+        copy.release_raw_json = serde_json::to_vec(&release).map_err(|_| invalid())?;
+        copy.release_sha256 = crate::security::hash::compute_sha256_bytes(&copy.release_raw_json);
+        copy.release = serde_json::from_value(release).map_err(|_| invalid())?;
+        Ok(copy)
+    }
 }
 
 #[derive(Deserialize)]
@@ -133,7 +189,7 @@ struct Media {
     payload_sizes: HashMap<String, u64>,
 }
 
-fn error(code: &str, message: impl Into<String>) -> HubError {
+pub(crate) fn error(code: &str, message: impl Into<String>) -> HubError {
     HubError::new(code, message, "LAUNCHER").with_recoverable(true)
 }
 
@@ -187,7 +243,7 @@ fn is_32_hex(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn validate_bundle_relative_path(platform_id: &str, rel: &str) -> HubResult<()> {
+pub(crate) fn validate_bundle_relative_path(platform_id: &str, rel: &str) -> HubResult<()> {
     let expected_data_dir = match platform_id {
         "STEAM_CN" => "AstralParty_CN_Data/",
         "TAPTAP" | "BILIBILI" | "WEGAME" => "吉星派对_Data/",
@@ -362,7 +418,7 @@ fn write_disk_cached_core_manifest(raw: &[u8]) {
     }
 }
 
-fn runtime_version_key(version: &str) -> Vec<u64> {
+pub(crate) fn runtime_version_key(version: &str) -> Vec<u64> {
     let mut parts = Vec::new();
     let mut current: Option<u64> = None;
     for b in version.bytes() {
@@ -507,6 +563,10 @@ where
     let payload = crate::remote_content::verified_with_progress(
         &client, &payload_url, &platform.payload_sha256, size, MAX_CORE_PAYLOAD_BYTES as usize, on_progress,
     ).await?;
+    stage_payload(bundle, platform, payload)
+}
+
+fn stage_payload(bundle: &CoreManifestBundle, platform: &ReleasePlatform, payload: Vec<u8>) -> HubResult<tempfile::TempDir> {
     let stage = tempfile::Builder::new().prefix("xingshu-component-").tempdir()
         .map_err(|e| error("INSTALL_FAILED", e.to_string()))?;
     let target = stage.path().join(&platform.payload);
@@ -555,11 +615,7 @@ fn component_fingerprint(
     if !platform.accepted_hashes.iter().any(|known| known.eq_ignore_ascii_case(hash)) {
         return ("incompatible", None);
     }
-    let vanilla = platform
-        .vanilla_sha256
-        .as_deref()
-        .or_else(|| platform.accepted_hashes.first().map(|s| s.as_str()));
-    if vanilla.is_some_and(|v| hash.eq_ignore_ascii_case(v)) {
+    if platform.vanilla().is_some_and(|v| hash.eq_ignore_ascii_case(v)) {
         return ("installable", None);
     }
     let prior = inventory.iter().find(|entry| {
@@ -620,41 +676,188 @@ fn disk_state_with_reads(
     bundle: &CoreManifestBundle,
     reads: Option<&DirectoryReads>,
 ) -> HubResult<LauncherDiskState> {
+    inspect_disk(game, bundle, reads).map(|(state, _)| state)
+}
+
+// The second value is None when the plugin does not support this channel.
+fn inspect_disk(
+    game: &GameInstallation,
+    bundle: &CoreManifestBundle,
+    reads: Option<&DirectoryReads>,
+) -> HubResult<(LauncherDiskState, Option<Effective>)> {
     let (root, _) = canonical_game(game)?;
     let mut state = LauncherDiskState { state: "packageMissing", version: None, available_version: None,
         game_version: None, resource_version: None, installer_available: false,
-        manifest_source: bundle.source };
-    {
-        let release = &bundle.release;
-        let Some(platform) = release.platforms.iter().find(|p| p.id == game.platform) else {
-            state.state = "unsupported";
-            return Ok(state);
+        manifest_source: bundle.source, adaptation: None, original_missing: false, skipped: None, newer_version: None };
+    if bundle.platform(&game.platform).is_none() {
+        state.state = "unsupported";
+        return Ok((state, None));
+    }
+    let found = {
+        let reservation = reads.map(|registry| registry.reserve(&root));
+        let _guard = reservation.as_ref().map(|r| r.gate.lock().unwrap_or_else(|e| e.into_inner()));
+        runtime_adapt::effective(game, &root, bundle)?
+    };
+    describe_disk(&mut state, &found, &game.platform);
+    Ok((state, Some(found)))
+}
+
+fn describe_disk(state: &mut LauncherDiskState, found: &Effective, channel: &str) {
+    let release = &found.manifest.release;
+    let made = found.installed.as_ref();
+    let adaptation = |status, game_version: &Option<String>| Some(Adaptation {
+        status, game_version: game_version.clone(),
+        paused_modules: made.map(|r| r.paused_modules.clone()).unwrap_or_default(),
+    });
+    if let Some(plan) = &found.local {
+        let status = match plan.status {
+            LocalStatus::Missing | LocalStatus::Modified | LocalStatus::Kept => None,
+            LocalStatus::Ready | LocalStatus::Outdated => Some(AdaptationStatus::Ready),
+            LocalStatus::Active => Some(AdaptationStatus::Active),
+            LocalStatus::Failed => Some(AdaptationStatus::Failed),
         };
-        let actual = {
-            let reservation = reads.map(|registry| registry.reserve(&root));
-            let _guard = reservation.as_ref().map(|r| r.gate.lock().unwrap_or_else(|e| e.into_inner()));
-            let assembly = compute_file_sha256(root.join("GameAssembly.dll"))?;
-            if !assembly.eq_ignore_ascii_case(&platform.game_assembly_sha256) {
-                state.state = "incompatible";
-                return Ok(state);
-            }
-            let target = root.join(&platform.bundle_relative_path);
-            target.is_file().then(|| compute_file_sha256(target)).transpose()?
+        state.state = match plan.status {
+            LocalStatus::Missing => "resourceMissing",
+            LocalStatus::Modified | LocalStatus::Failed => "incompatible",
+            LocalStatus::Ready => "installable",
+            LocalStatus::Outdated => "updateAvailable",
+            LocalStatus::Active | LocalStatus::Kept => "installed",
         };
-        state.installer_available = true;
-        state.game_version = platform.game_version.clone();
-        state.available_version = Some(release.runtime_version.clone());
-        let Some(actual) = actual else {
-            state.state = "resourceMissing";
-            return Ok(state);
+        // The published version is not offered: it is not for this game, or
+        // cannot replace the plugin without the original.
+        let offered = !matches!(plan.status, LocalStatus::Failed | LocalStatus::Kept);
+        state.installer_available = offered;
+        state.available_version = (plan.status != LocalStatus::Kept).then(|| release.runtime_version.clone());
+        state.original_missing = matches!(state.state, "installed" | "updateAvailable") && !found.restorable;
+        state.game_version = plan.game_version.clone();
+        state.version = match (plan.status, made) {
+            (LocalStatus::Active | LocalStatus::Outdated, Some(record)) => Some(record.runtime_version.clone()),
+            (LocalStatus::Kept | LocalStatus::Outdated, None) => plan.version.clone(),
+            _ => None,
         };
-        (state.state, state.version) =
-            component_fingerprint(platform, &release.runtime_version, &bundle.inventory, &actual);
-        if state.state != "incompatible" {
-            state.resource_version = platform.resource_version.clone();
+        state.adaptation = status.and_then(|status| adaptation(status, &plan.game_version));
+        return;
+    }
+    let Some(platform) = found.manifest.platform(channel) else { return };
+    if !found.same_game {
+        state.state = "incompatible";
+        return;
+    }
+    state.installer_available = true;
+    state.game_version = platform.game_version.clone();
+    state.available_version = Some(release.runtime_version.clone());
+    let Some(actual) = &found.actual else {
+        state.state = "resourceMissing";
+        return;
+    };
+    (state.state, state.version) =
+        component_fingerprint(platform, &release.runtime_version, &found.manifest.inventory, actual);
+    if state.state != "incompatible" {
+        state.resource_version = platform.resource_version.clone();
+    }
+    state.original_missing = matches!(state.state, "installed" | "updateAvailable") && !found.restorable;
+    // Still running the bundle made here until the published one replaces it.
+    state.adaptation = made.and_then(|_| adaptation(AdaptationStatus::Active, &platform.game_version));
+}
+
+/// The runtime bundle the game downloads at its next start, as far as an
+/// earlier look-ahead told and until it is on this computer. Uses no network.
+fn next_runtime(game: &GameInstallation) -> Option<NextRuntime> {
+    let (root, _) = canonical_game(game).ok()?;
+    let next = runtime_prefetch::find(&game.platform, &root)?;
+    let stored = InstallCatalog::stored(game, &root).ok()??;
+    if !next.follows(&stored) || !runtime_prefetch::channel_known(game, &root) { return None; }
+    let present = runtime_target(game, &root)
+        .is_ok_and(|t| t.bundle_id.eq_ignore_ascii_case(&next.bundle_id) && t.path.is_file());
+    (!present).then_some(next)
+}
+
+// The plugin in the current bundle is lost once the game switches, so what counts
+// is that it can be installed again, whatever is installed now.
+fn describe_next(state: &mut LauncherDiskState, found: &Effective, bundle: &CoreManifestBundle, channel: &str, next: &NextRuntime) {
+    let game_version = Some(next.game_version.clone());
+    state.state = "installable";
+    state.version = None;
+    state.available_version = Some(bundle.release.runtime_version.clone());
+    state.game_version = game_version.clone();
+    state.resource_version = None;
+    state.installer_available = true;
+    state.original_missing = false;
+    state.adaptation = (!found.published_with(bundle, channel, next))
+        .then(|| Adaptation { status: AdaptationStatus::Ready, game_version, paused_modules: Vec::new() });
+}
+
+// Work on files, away from the threads that serve the window.
+async fn blocking<T: Send + 'static>(code: &str, unfinished: &str, work: impl FnOnce() -> T + Send + 'static) -> HubResult<T> {
+    // The record file and the adapter of a test belong to its thread.
+    #[cfg(test)]
+    return { let _ = (code, unfinished); Ok(work()) };
+    #[cfg(not(test))]
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|_| error(code, unfinished))
+}
+
+async fn inspect_disk_blocking(
+    game: &GameInstallation, bundle: &CoreManifestBundle, view: bool,
+) -> HubResult<(LauncherDiskState, Option<Effective>)> {
+    let (game, bundle) = (game.clone(), bundle.clone());
+    blocking("CHECK_FAILED", "游戏组件检查未完成。", move || inspect_disk(&game, &bundle, view.then(|| &*VIEW_READS))).await?
+}
+
+// Also settles the channel of a game that was just updated. Only that case uses
+// the network. The page does not wait for it as long as the published plugin
+// belongs to this game program: `look` asks and has it check again.
+async fn inspect_updated_game(
+    game: &GameInstallation, bundle: &CoreManifestBundle, view: bool, force: bool,
+) -> HubResult<(LauncherDiskState, Option<Effective>)> {
+    let found = inspect_disk_blocking(game, bundle, view).await?;
+    if found.1.as_ref().is_some_and(|f| f.channel_unknown && !(view && f.same_game)) {
+        let (root, _) = canonical_game(game)?;
+        if runtime_adapt::confirm_channel(game, &root, force).await {
+            return inspect_disk_blocking(game, bundle, view).await;
         }
     }
-    Ok(state)
+    Ok(found)
+}
+
+// Whether there is something to settle for a bundle made on this computer.
+fn unsettled(game: &GameInstallation, root: &Path, record: &LocalRuntime) -> bool {
+    match record.state {
+        LocalRuntimeState::Ok => false,
+        LocalRuntimeState::Failed => true,
+        LocalRuntimeState::Pending => runtime_adapt::boot_result(game, root, record).is_some()
+            || runtime_adapt::silent_start(game, root, record).is_some() && !is_game_running(game),
+    }
+}
+
+/// Decides from the game's last start whether a bundle made on this computer
+/// works, and puts the original back when it does not. Returns whether the
+/// record or the game changed. INSTALLATION_CHANGE must be held.
+fn settle_adapted(game: &GameInstallation, bundle: &CoreManifestBundle) -> HubResult<bool> {
+    let (root, executable) = canonical_game(game)?;
+    let Some(record) = inspect_disk(game, bundle, None)?.1.and_then(|f| f.installed) else { return Ok(false) };
+    if record.state == LocalRuntimeState::Ok { return Ok(false); }
+    if record.state == LocalRuntimeState::Pending {
+        match runtime_adapt::boot_result(game, &root, &record) {
+            None if ProcessGate::check_target(&executable).is_err()
+                || !runtime_adapt::count_silent_start(game, &root, &record) => return Ok(false),
+            Some(true) => return runtime_record::set_state(&record, LocalRuntimeState::Ok),
+            _ => {}
+        }
+    }
+    // While the game is open it may still be starting.
+    if ProcessGate::check_target(&executable).is_err() { return Ok(false); }
+    runtime_record::set_state(&record, LocalRuntimeState::Failed)?;
+    restore_component(game, bundle)?;
+    Ok(true)
+}
+
+/// Like `settle_adapted`, also when there is no backup to put back.
+async fn settle(game: &GameInstallation, bundle: &CoreManifestBundle) -> HubResult<bool> {
+    let (selected, manifest) = (game.clone(), bundle.clone());
+    match blocking("CHECK_FAILED", "游戏组件检查未完成。", move || settle_adapted(&selected, &manifest)).await? {
+        Err(e) if e.code == NO_BACKUP => renew_original(game, bundle, LOOK_AHEAD_LIMIT, &|_, _| {}).await.map(|_| true),
+        settled => settled,
+    }
 }
 
 #[derive(Serialize)]
@@ -665,21 +868,158 @@ pub struct LauncherSession {
     player_id: Option<String>,
 }
 
+/// Asks the official service in the background whether the game gets a new
+/// runtime bundle. The page checks again when the answer changes what it shows.
+fn look_ahead(app: &tauri::AppHandle, game: &GameInstallation, force: bool, before_launch: bool) -> tauri::async_runtime::JoinHandle<bool> {
+    let (app, game) = (app.clone(), game.clone());
+    tauri::async_runtime::spawn(async move {
+        let changed = look(&game, force, before_launch).await;
+        if changed { let _ = app.emit("xingshu:game-release-changed", &game.id); }
+        changed
+    })
+}
+
+// Returns whether the answer changes what the page shows. A launch asks for the
+// channel again even if that was tried a moment ago.
+async fn look(game: &GameInstallation, force: bool, before_launch: bool) -> bool {
+    let Ok((root, _)) = canonical_game(game) else { return false };
+    let known = async || {
+        let (game, root) = (game.clone(), root.clone());
+        blocking("CHECK_FAILED", "游戏组件检查未完成。", move || (next_runtime(&game), runtime_target(&game, &root).ok())).await.ok()
+    };
+    let before = known().await;
+    if before.as_ref().is_some_and(|(_, target)| target.is_none()) {
+        runtime_adapt::confirm_channel(game, &root, force || before_launch).await;
+    }
+    runtime_prefetch::probe(game, &root, force).await;
+    known().await != before
+}
+
+/// The state of the current files, after a plugin made on this computer that did
+/// not start was taken back.
+async fn settled_state(game: &GameInstallation, bundle: &CoreManifestBundle, force: bool) -> HubResult<(LauncherDiskState, Option<Effective>)> {
+    settled(game, bundle, inspect_updated_game(game, bundle, true, force).await?).await
+}
+
+async fn settled(
+    game: &GameInstallation, bundle: &CoreManifestBundle, (state, found): (LauncherDiskState, Option<Effective>),
+) -> HubResult<(LauncherDiskState, Option<Effective>)> {
+    let (root, _) = canonical_game(game)?;
+    if found.as_ref().and_then(|f| f.installed.as_ref()).is_some_and(|record| unsettled(game, &root, record)) {
+        // While something is being installed or restored, this is left to the next check.
+        if let Ok(_guard) = INSTALLATION_CHANGE.try_lock() {
+            match settle(game, bundle).await {
+                Ok(false) => {}
+                Ok(true) => return inspect_disk_blocking(game, bundle, true).await,
+                Err(e) => {
+                    tracing::warn!(code = %e.code, "Could not put the original game file back: {}", e.message);
+                    return inspect_disk_blocking(game, bundle, true).await;
+                }
+            }
+        }
+    }
+    Ok((state, found))
+}
+
+/// Adds what is known about the next start of the game. While the game runs it
+/// keeps the files it was started with, and nothing can be installed.
+async fn with_next(
+    game: &GameInstallation, bundle: &CoreManifestBundle, (mut state, found): (LauncherDiskState, Option<Effective>),
+) -> HubResult<LauncherDiskState> {
+    let Some(found) = found else { return Ok(state) };
+    let (game, bundle) = (game.clone(), bundle.clone());
+    blocking("CHECK_FAILED", "游戏组件检查未完成。", move || {
+        if let Some(next) = next_runtime(&game).filter(|_| !is_game_running(&game)) {
+            describe_next(&mut state, &found, &bundle, &game.platform, &next);
+            if found.given_up(&bundle, &game.platform, &next) { state = without_plugin(state); }
+        }
+        state
+    }).await
+}
+
+/// `before_launch` waits for the official service, so that a game that was updated
+/// while the page stayed open is noticed in time. Otherwise the page never waits.
 #[tauri::command]
 pub async fn launcher_check(
     installation_id: String,
     force_refresh: Option<bool>,
     launch_only: Option<bool>,
+    before_launch: Option<bool>,
     center: State<'_, ExtensionCenter>,
+    app: tauri::AppHandle,
 ) -> HubResult<LauncherDiskState> {
     let game = extension_center::get_game(&center.db, &installation_id)?;
     let force = force_refresh.unwrap_or(false);
-    let bundle = match CORE_MANIFEST_CACHE.launch_snapshot(&game.platform, launch_only.unwrap_or(false), force) {
+    let launch_only = launch_only.unwrap_or(false);
+    let before_launch = before_launch.unwrap_or(false);
+    let looking = (!launch_only).then(|| look_ahead(&app, &game, force, before_launch));
+    if game.platform == "TAPTAP" && !launch_only && !before_launch { search_versions(&app, &center.db, &game, force); }
+    let bundle = match CORE_MANIFEST_CACHE.launch_snapshot(&game.platform, launch_only, force) {
         Some(verified) => verified,
         None => resolve_core_manifest(force).await?,
     };
-    tauri::async_runtime::spawn_blocking(move || disk_state_with_reads(&game, &bundle, Some(&VIEW_READS))).await
-        .map_err(|_| error("CHECK_FAILED", "游戏组件检查未完成。"))?
+    let wait_for = looking.filter(|_| before_launch).map(|looking| async { looking.await.unwrap_or(false) });
+    let mut state = checked_state(&game, &bundle, force, wait_for).await?;
+    if game.platform == "TAPTAP" { state.newer_version = NEWER_VERSION.lock().unwrap_or_else(|e| e.into_inner()).clone(); }
+    Ok(state)
+}
+
+// `looking` is what a launch waits for. It also asks for the channel, so that one
+// limit covers all of it.
+async fn checked_state(
+    game: &GameInstallation, bundle: &CoreManifestBundle, force: bool, looking: Option<impl Future<Output = bool>>,
+) -> HubResult<LauncherDiskState> {
+    let Some(looking) = looking else {
+        return with_next(game, bundle, settled_state(game, bundle, force).await?).await;
+    };
+    let mut current = settled(game, bundle, inspect_disk_blocking(game, bundle, true).await?).await?;
+    let changed = tokio::time::timeout(LOOK_AHEAD_LIMIT, looking).await.unwrap_or(false);
+    if changed || current.1.as_ref().is_some_and(|f| f.channel_unknown) {
+        current = settled(game, bundle, inspect_disk_blocking(game, bundle, true).await?).await?;
+    }
+    with_next(game, bundle, current).await
+}
+
+#[derive(Debug, PartialEq)]
+enum NewerVersion {
+    None,
+    /// The game has to be started from TapTap before it can be recognized.
+    Unknown(String),
+    /// The id of the new installation.
+    Registered(String),
+}
+
+// The last answer of `newer_version`, for the page.
+static NEWER_VERSION: Mutex<Option<String>> = Mutex::new(None);
+
+/// TapTap leaves the old version in place and adds a folder for the new one. Its
+/// component is in no list yet, so it is registered as soon as the official
+/// service confirms the channel.
+async fn newer_version(db: &Database, force: bool) -> HubResult<NewerVersion> {
+    let unfinished = "游戏组件检查未完成。";
+    let saved = db.clone();
+    let found = blocking("CHECK_FAILED", unfinished, move || extension_center::unrecognized_tap_version(&saved)).await??;
+    let Some((version, game)) = found else { return Ok(NewerVersion::None) };
+    if !runtime_adapt::confirm_channel(&game, Path::new(&game.install_path), force).await { return Ok(NewerVersion::Unknown(version)); }
+    let saved = db.clone();
+    let game = blocking("CHECK_FAILED", unfinished, move || extension_center::register_found(&saved, &game.platform, &game.install_path)).await??;
+    Ok(NewerVersion::Registered(game.id))
+}
+
+/// Looks for a new version in the background and tells the page about it.
+fn search_versions(app: &tauri::AppHandle, db: &Database, game: &GameInstallation, force: bool) {
+    let (app, db, id) = (app.clone(), db.clone(), game.id.clone());
+    tauri::async_runtime::spawn(async move {
+        let (unknown, registered) = match newer_version(&db, force).await {
+            Ok(NewerVersion::None) => (None, None),
+            Ok(NewerVersion::Unknown(version)) => (Some(version), None),
+            Ok(NewerVersion::Registered(id)) => (None, Some(id)),
+            Err(e) => return tracing::warn!(code = %e.code, "Could not look for a new game version: {}", e.message),
+        };
+        let before = std::mem::replace(&mut *NEWER_VERSION.lock().unwrap_or_else(|e| e.into_inner()), unknown.clone());
+        if let Some(new) = registered { let _ = app.emit("xingshu:game-version-found", new); }
+        else if before != unknown { let _ = app.emit("xingshu:game-release-changed", id); }
+    });
 }
 
 #[tauri::command]
@@ -759,14 +1099,57 @@ pub(crate) fn verify_runtime_installed_for_game(game: &GameInstallation) -> HubR
     ))
 }
 
+// The bundle the game loads now, when the catalog can be read and it exists.
+fn current_runtime_target(platform: &str, root: &Path) -> Option<crate::game_art::RuntimeTarget> {
+    let profile = extension_center::profiles().into_iter().find(|p| p["platformId"] == platform)?;
+    let executable = root.join(profile["processExecutable"].as_str()?);
+    let now = chrono::Utc::now();
+    let game = GameInstallation {
+        id: "probe".into(), platform: platform.into(), platform_app_id: None,
+        install_path: root.to_string_lossy().into_owned(), executable_path: Some(executable.to_string_lossy().into_owned()),
+        detected_build_id: None, detected_version: None, detection_method: "PROBE".into(),
+        is_valid: true, is_primary: false, last_verified_at: None, created_at: now, updated_at: now,
+    };
+    crate::game_art::runtime_target(&game, root).ok().filter(|t| t.path.is_file())
+}
+
 pub(crate) fn match_installed_runtime(
     platform: &str,
     root: &Path,
 ) -> HubResult<(Option<(Option<String>, PathBuf)>, bool)> {
+    match_runtime_in(platform, root, cached_or_embedded_core_manifest())
+}
+
+fn match_runtime_in(
+    platform: &str,
+    root: &Path,
+    manifest: HubResult<CoreManifestBundle>,
+) -> HubResult<(Option<(Option<String>, PathBuf)>, bool)> {
+    let normal = |rel: &str| rel.replace('\\', "/").to_lowercase();
+    // Bundles of earlier game versions stay on disk. When the game has moved on
+    // from the published path, only the one it loads now counts.
+    let mut active = None;
+    let mut current = None;
+    if let Some(target) = current_runtime_target(platform, root) {
+        let size = target.path.metadata().map_or(0, |m| m.len());
+        let made: Vec<_> = runtime_record::list().into_iter().filter(|r| r.platform == platform && r.adapted_size == size).collect();
+        if !made.is_empty() {
+            let hash = compute_file_sha256(&target.path)?;
+            if let Some(record) = made.into_iter().find(|r| r.is_adapted(&hash, size)) {
+                return Ok((Some((Some(record.runtime_version), target.path)), true));
+            }
+        }
+        let relative = normal(target.relative.as_deref().unwrap_or_default());
+        current = Some(target.path);
+        active = manifest.as_ref().ok().and_then(|bundle| bundle.platform(platform))
+            .is_some_and(|p| normal(&p.bundle_relative_path) != relative).then_some(relative);
+    }
+    let moved = active.is_some();
     let mut checked_paths: HashMap<String, String> = HashMap::new();
-    let mut saw_bundle = false;
+    let mut saw_bundle = moved;
     let mut read_hash = |rel: &str| -> HubResult<Option<(PathBuf, String)>> {
-        let key = rel.replace('\\', "/").to_lowercase();
+        let key = normal(rel);
+        if active.as_ref().is_some_and(|path| *path != key) { return Ok(None); }
         let path = root.join(rel);
         if !path.is_file() {
             return Ok(None);
@@ -780,7 +1163,7 @@ pub(crate) fn match_installed_runtime(
         Ok(Some((path, hash)))
     };
 
-    if let Ok(bundle) = cached_or_embedded_core_manifest() {
+    if let Ok(bundle) = manifest {
         if let Some(plat) = bundle.release.platforms.iter().find(|p| p.id == platform) {
             if let Some((path, actual)) = read_hash(&plat.bundle_relative_path)? {
                 let (state, version) =
@@ -811,6 +1194,12 @@ pub(crate) fn match_installed_runtime(
             }
         }
     }
+    // No list has to name a plugin that was published for another game version.
+    if let Some(path) = current.filter(|_| moved) {
+        if let Some(version) = runtime_adapt::plugin_version(&path, &compute_file_sha256(&path)?) {
+            return Ok((Some((Some(version), path)), true));
+        }
+    }
     Ok((None, saw_bundle))
 }
 
@@ -818,51 +1207,180 @@ fn notify_module_panel_changed(app: &tauri::AppHandle) {
     let _ = app.emit_to(crate::module_panel::LABEL, "xingshu:modules-changed", ());
 }
 
+type Progress<'a> = &'a (dyn Fn(&str, u64, u64, u8, &str) + Send + Sync);
+
+/// What an installation gets from the network. Tests bring their own.
+#[async_trait]
+trait Supply: Send + Sync {
+    async fn look_ahead(&self, game: &GameInstallation);
+    async fn next_original(&self, game: &GameInstallation, root: &Path, limit: Duration, progress: &(dyn Fn(u64, u64) + Send + Sync)) -> HubResult<bool>;
+    async fn plugin(&self, manifest: &CoreManifestBundle, channel: &str, progress: &(dyn Fn(u64, u64) + Send + Sync)) -> HubResult<tempfile::TempDir>;
+}
+
+struct Online<'a>(&'a tauri::AppHandle);
+
+#[async_trait]
+impl Supply for Online<'_> {
+    async fn look_ahead(&self, game: &GameInstallation) {
+        let _ = tokio::time::timeout(LOOK_AHEAD_LIMIT, look_ahead(self.0, game, false, false)).await;
+    }
+    async fn next_original(&self, game: &GameInstallation, root: &Path, limit: Duration, progress: &(dyn Fn(u64, u64) + Send + Sync)) -> HubResult<bool> {
+        runtime_prefetch::download(game, root, limit, progress).await
+    }
+    async fn plugin(&self, manifest: &CoreManifestBundle, channel: &str, progress: &(dyn Fn(u64, u64) + Send + Sync)) -> HubResult<tempfile::TempDir> {
+        stage_component_with_progress(manifest, channel, progress).await
+    }
+}
+
 async fn install_core_component_for_game(
-    game: &GameInstallation,
-    app: &tauri::AppHandle,
-    replace_conflicts: bool,
+    game: &GameInstallation, app: &tauri::AppHandle, launching: bool, replace_conflicts: bool,
 ) -> HubResult<LauncherDiskState> {
     let bundle = resolve_core_manifest(true).await?;
-    let probe = game.clone();
-    let bundle_probe = bundle.clone();
-    let status = tauri::async_runtime::spawn_blocking(move || {
-        let (_, exe) = canonical_game(&probe)?;
-        let status = disk_state(&probe, &bundle_probe)?;
-        if can_install_component(&status) || (replace_conflicts && status.state == "incompatible") {
-            ProcessGate::check_target(&exe)?;
+    let result = install_core(game, &bundle, launching, replace_conflicts, &Online(app), &|stage, done, total, percent, detail| {
+        emit_component_progress(app, &game.platform, stage, done, total, percent, detail);
+    }).await;
+    if result.is_ok() { notify_module_panel_changed(app); }
+    result
+}
+
+// `launching` is set when the game starts right afterwards. It starts without the
+// plugin when that cannot be installed, and the returned state says why.
+async fn install_core(
+    game: &GameInstallation, bundle: &CoreManifestBundle, launching: bool, replace_conflicts: bool,
+    supply: &dyn Supply, progress: Progress<'_>,
+) -> HubResult<LauncherDiskState> {
+    let shown = |stage: &str, done: u64, total: u64, percent: u8, detail: &str| {
+        if !launching || stage != "error" { progress(stage, done, total, percent, detail); }
+    };
+    let e = match install_steps(game, bundle, launching, replace_conflicts, supply, &shown).await {
+        Err(e) if launching && e.code != "INSTALL_GAME_RUNNING" => e,
+        other => return other,
+    };
+    tracing::warn!(code = %e.code, "The game starts without the plugin this time: {}", e.message);
+    let mut state = with_next(game, bundle, inspect_disk_blocking(game, bundle, false).await?).await?;
+    if runtime_adapt::can_wait(&e) { state = without_plugin(state); }
+    if state.state != "installed" { state.skipped = Some(Skipped { code: e.code, message: e.message }); }
+    Ok(state)
+}
+
+// Fetches the original of a new game release first when there is one. A game that
+// is about to start does not wait long for it, since it can fetch its own files.
+async fn install_steps(
+    game: &GameInstallation, bundle: &CoreManifestBundle, launching: bool, replace_conflicts: bool,
+    supply: &dyn Supply, progress: Progress<'_>,
+) -> HubResult<LauncherDiskState> {
+    let (root, _) = canonical_game(game)?;
+    let unchecked = "游戏组件检查未完成。";
+    supply.look_ahead(game).await;
+    let next = { let game = game.clone(); blocking("CHECK_FAILED", unchecked, move || next_runtime(&game)).await? };
+    let fetched = next.is_some();
+    if let Some(next) = next {
+        let detail = "正在下载新版本的游戏资源…";
+        progress("fetching", 0, next.size, 2, detail);
+        let limit = if launching { runtime_prefetch::LAUNCH_TIME } else { runtime_prefetch::INSTALL_TIME };
+        let result = supply.next_original(game, &root, limit, &|done, total| {
+            progress("fetching", done, total, crate::workshop::scaled_download_percent(done, total) / 2, detail);
+        }).await;
+        let left = { let game = game.clone(); blocking("CHECK_FAILED", unchecked, move || next_runtime(&game)).await? };
+        // It also reports nothing to do when the service was unreachable a moment ago.
+        let failure = result.err().or_else(|| left.is_some()
+            .then(|| error("RUNTIME_PREFETCH", "暂时无法下载新版本的游戏资源，请检查网络后重试，或先启动一次游戏完成更新。")));
+        if let Some(e) = failure {
+            tracing::warn!(code = %e.code, launching, "The new game files were not downloaded: {}", e.message);
+            progress("error", 0, 0, 0, &e.message);
+            return Err(e);
         }
-        Ok::<_, HubError>(status)
-    }).await.map_err(|_| error("INSTALL_FAILED", "组件检查未完成。"))??;
-    if status.state == "installed" && !replace_conflicts { return Ok(status); }
-    if !can_install_component(&status) && !(replace_conflicts && status.state == "incompatible") {
-        return Err(error("INCOMPATIBLE", "所选渠道的版本需要检查。"));
     }
-    let channel = game.platform.clone();
-    emit_component_progress(app, &channel, "downloading", 0, 0, 5, "正在下载星枢官方插件 Mod…");
-    let stage = match stage_component_with_progress(&bundle, &channel, |dl, total| {
-        let pct = crate::workshop::scaled_download_percent(dl, total);
-        emit_component_progress(app, &channel, "downloading", dl, total, pct, "正在下载并校验官方插件 Mod…");
+
+    let (status, found) = inspect_updated_game(game, bundle, false, false).await?;
+    let failed = status.adaptation.as_ref().is_some_and(|a| a.status == AdaptationStatus::Failed);
+    let replace_modified = replace_conflicts && status.state == "incompatible" && !failed;
+    if can_install_component(&status) || replace_modified {
+        let probe = game.clone();
+        blocking("INSTALL_FAILED", "组件检查未完成。", move || ProcessGate::check_target(&canonical_game(&probe)?.1)).await??;
+    }
+    if status.state == "installed" && !replace_conflicts { return Ok(status); }
+    let Some(mut found) = found.filter(|_| can_install_component(&status) || replace_modified) else {
+        return Err(error("INCOMPATIBLE", "所选渠道的版本需要检查。"));
+    };
+    let mut renewed = false;
+    if found.local.is_none() && replace_modified && can_replace(&status, &found) {
+        let file = found.manifest.platform(&game.platform).map(|platform| root.join(&platform.bundle_relative_path));
+        if blocking("CHECK_FAILED", unchecked, move || file.is_some_and(|file| damaged(&file))).await? {
+            found = replace_foreign(game, bundle, progress).await?;
+            renewed = true;
+        }
+    } else if let Some(plan) = found.local.clone() {
+        let (root, channel) = (root.clone(), game.platform.clone());
+        match blocking("CHECK_FAILED", unchecked, move || plan.check_original(&root, &channel)).await? {
+            // The player agreed to give up what another plugin put there.
+            Err(_) if replace_modified => {
+                found = replace_foreign(game, bundle, progress).await?;
+                renewed = true;
+            }
+            checked => checked?,
+        }
+    }
+    let fetched = fetched || renewed;
+    // An adapted bundle starts from the published one, so both download the same file.
+    let source = if found.local.is_some() { bundle } else { &found.manifest };
+    // The game's own files took the first half of the bar.
+    let overall = |percent: u8| if fetched { 45 + percent / 2 } else { percent };
+    progress("downloading", 0, 0, overall(5), "正在下载星枢官方插件 Mod…");
+    let stage = match supply.plugin(source, &game.platform, &|dl, total| {
+        progress("downloading", dl, total, overall(crate::workshop::scaled_download_percent(dl, total)), "正在下载并校验官方插件 Mod…");
     }).await {
-        Ok(s) => s,
-        Err(err) => {
-            emit_component_progress(app, &channel, "error", 0, 0, 0, err.message.clone());
-            return Err(err);
+        Ok(stage) => stage,
+        Err(e) => {
+            progress("error", 0, 0, 0, &e.message);
+            return Err(e);
         }
     };
-    emit_component_progress(app, &channel, "installing", 1, 1, 94, "正在备份原版文件并安装官方插件 Mod…");
-    let game_owned = game.clone();
-    let bundle_install = bundle.clone();
-    let res = tauri::async_runtime::spawn_blocking(move || install_component(&game_owned, stage.path(), &bundle_install, replace_conflicts)).await
-        .map_err(|_| error("INSTALL_FAILED", "组件安装未完成。"))?;
-    match &res {
-        Ok(_) => {
-            emit_component_progress(app, &channel, "done", 1, 1, 100, "星枢官方插件 Mod 安装完成");
-            notify_module_panel_changed(app);
-        }
-        Err(err) => emit_component_progress(app, &channel, "error", 0, 0, 0, err.message.clone()),
+    let (steps, mut shown) = tokio::sync::mpsc::unbounded_channel::<(String, u8, String)>();
+    let (game_owned, bundle_owned) = (game.clone(), bundle.clone());
+    let work = blocking("INSTALL_FAILED", "组件安装未完成。", move || {
+        install_staged(&game_owned, &bundle_owned, found, stage.path(), replace_conflicts, |step, percent, detail| {
+            let _ = steps.send((step.to_owned(), percent, detail.to_owned()));
+        })
+    });
+    let report = async { while let Some((step, percent, detail)) = shown.recv().await { progress(&step, 1, 1, percent, &detail); } };
+    let result = tokio::join!(work, report).0?;
+    match &result {
+        Ok(_) => progress("done", 1, 1, 100, "星枢官方插件 Mod 安装完成"),
+        Err(e) => progress("error", 0, 0, 0, &e.message),
     }
-    res
+    result
+}
+
+/// Whether installing with `replace_conflicts` gets rid of a file that nobody recognizes.
+fn can_replace(state: &LauncherDiskState, found: &Effective) -> bool {
+    state.state == "incompatible" && match &found.local {
+        Some(plan) => plan.status == LocalStatus::Modified,
+        None => found.same_game && found.actual.is_some(),
+    }
+}
+
+// The helper backs up and replaces any bundle, but refuses a file that is none.
+fn damaged(file: &Path) -> bool {
+    let mut head = [0; 8];
+    !(std::fs::metadata(file).is_ok_and(|m| (128..=64 * 1024 * 1024).contains(&m.len()))
+        && std::fs::File::open(file).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut head)).is_ok() && &head == b"UnityFS\0")
+}
+
+async fn replace_foreign(game: &GameInstallation, bundle: &CoreManifestBundle, progress: Progress<'_>) -> HubResult<Effective> {
+    let detail = "正在重新下载游戏原版资源…";
+    progress("fetching", 0, 0, 2, detail);
+    let (state, found) = renew_original(game, bundle, runtime_prefetch::INSTALL_TIME, &|done, total| {
+        progress("fetching", done, total, crate::workshop::scaled_download_percent(done, total) / 2, detail);
+    }).await.map_err(|e| {
+        progress("error", 0, 0, 0, &e.message);
+        e
+    })?;
+    found.filter(|_| state.state == "installable").ok_or_else(|| {
+        let e = error("ORIGINAL_PENDING", "被改动的游戏文件已移到游戏文件夹的“.xingshu-backup”中，但原版文件暂时没有下载成功。请检查网络后重试，或先启动一次游戏进入大厅，退出后再安装。");
+        progress("error", 0, 0, 0, &e.message);
+        e
+    })
 }
 
 #[tauri::command]
@@ -874,10 +1392,78 @@ pub async fn launcher_install(
 ) -> HubResult<LauncherDiskState> {
     let _guard = INSTALLATION_CHANGE.lock().await;
     let game = extension_center::get_game(&center.db, &installation_id)?;
-    install_core_component_for_game(&game, &app, replace_conflicts.unwrap_or(false)).await
+    // Only starting the game leaves this out: the Mods page always answers it.
+    let launching = replace_conflicts.is_none();
+    install_core_component_for_game(&game, &app, launching, replace_conflicts.unwrap_or(false)).await
 }
 
-fn install_component(game: &GameInstallation, stage: &Path, bundle: &CoreManifestBundle, replace_conflicts: bool) -> HubResult<LauncherDiskState> {
+// The page already starts the original game for this state. It is not recorded,
+// so the next check offers the installation again.
+fn without_plugin(mut state: LauncherDiskState) -> LauncherDiskState {
+    if state.state == "installable" && let Some(adaptation) = &mut state.adaptation {
+        adaptation.status = AdaptationStatus::Failed;
+        state.state = "incompatible";
+        state.installer_available = false;
+    }
+    state
+}
+
+fn helper_command(stage: &Path, manifest: &CoreManifestBundle, _root: &Path) -> Command {
+    let mut command = Command::new(stage.join("星枢安装助手.exe"));
+    command.current_dir(stage).arg("--manifest-sha256").arg(&manifest.release_sha256);
+    // The helper asks Windows for the user folders. Fixtures bring their own.
+    #[cfg(test)]
+    command.env("USERPROFILE", _root.parent().expect("fixture home"));
+    #[cfg(windows)] {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    command
+}
+
+// The helper only gives a complete file its final name, so the game file and its
+// backup stay intact wherever it is stopped.
+fn run_helper(mut command: Command, limit: Duration, code: &str) -> HubResult<Output> {
+    fn collect(pipe: Option<impl std::io::Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe { let _ = pipe.read_to_end(&mut bytes); }
+            bytes
+        })
+    }
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+        .map_err(|_| error(code, "无法启动安装助手，请检查是否被安全软件拦截，然后重试。"))?;
+    let (stdout, stderr) = (collect(child.stdout.take()), collect(child.stderr.take()));
+    match runtime_adapt::wait_for(&mut child, limit) {
+        Ok(Some(status)) => Ok(Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() }),
+        Ok(None) => Err(error(code, "安装助手长时间没有响应，已停止运行，游戏文件没有损坏。请检查是否被安全软件拦截，然后重试。")),
+        Err(e) => {
+            tracing::warn!("The installation helper could not be stopped: {e}");
+            Err(error(code, "安装助手长时间没有响应，且无法停止。请检查是否被安全软件拦截，重启电脑后重试。"))
+        }
+    }
+}
+
+// `stage` holds the published plugin. Nothing in the game changes before the helper runs.
+fn install_staged(
+    game: &GameInstallation, bundle: &CoreManifestBundle, found: Effective, stage: &Path, replace_conflicts: bool,
+    step: impl Fn(&str, u8, &str),
+) -> HubResult<LauncherDiskState> {
+    let manifest = match &found.local {
+        Some(plan) => {
+            step("adapting", 91, "正在为当前的游戏版本适配星枢插件…");
+            runtime_adapt::prepare(game, &canonical_game(game)?.0, bundle, plan, stage)?
+        }
+        None => found.manifest,
+    };
+    step("installing", 94, "正在备份原版文件并安装官方插件 Mod…");
+    install_component(game, stage, bundle, &manifest, replace_conflicts)
+}
+
+// `bundle` is the published manifest, `manifest` the one the stage was made for.
+fn install_component(
+    game: &GameInstallation, stage: &Path, bundle: &CoreManifestBundle, manifest: &CoreManifestBundle, replace_conflicts: bool,
+) -> HubResult<LauncherDiskState> {
     let (root, executable) = canonical_game(game)?;
     let status = disk_state(game, bundle)?;
     if status.state == "installed" && !replace_conflicts { return Ok(status); }
@@ -885,18 +1471,16 @@ fn install_component(game: &GameInstallation, stage: &Path, bundle: &CoreManifes
         return Err(error("INCOMPATIBLE", "所选渠道的版本需要检查。"));
     }
     ProcessGate::check_target(&executable)?;
-    let mut command = Command::new(stage.join("星枢安装助手.exe"));
-    command.current_dir(stage);
-    command.arg("--manifest-sha256").arg(&bundle.release_sha256);
+    let mut command = helper_command(stage, manifest, &root);
     if replace_conflicts {
         command.arg("--replace-conflicts");
     }
     command.arg("--install").arg(&game.platform).arg(&root);
-    #[cfg(windows)] {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    let result = command.output().map_err(|_| error("INSTALL_FAILED", "无法执行内置安装校验。"))?;
+    let result = match run_helper(command, HELPER_LIMIT, "INSTALL_FAILED") {
+        Ok(result) => result,
+        // It may have been held after the work was done.
+        Err(e) => return disk_state(game, bundle).ok().filter(|state| state.state == "installed").ok_or(e),
+    };
     if !result.status.success() {
         let message = String::from_utf8_lossy(&result.stderr);
         let code = if message.contains("CONFLICT_CONFIRM_REQUIRED") { "CONFLICT_CONFIRM_REQUIRED" } else { "INSTALL_FAILED" };
@@ -916,21 +1500,13 @@ pub async fn launcher_inspect_conflicts(
     let bundle = resolve_core_manifest(true).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let (root, _) = canonical_game(&game)?;
-        let stage = stage_helper_only(&bundle)?;
-        let mut command = Command::new(stage.path().join("星枢安装助手.exe"));
-        command
-            .current_dir(stage.path())
-            .arg("--manifest-sha256")
-            .arg(&bundle.release_sha256)
-            .arg("--inspect-json")
-            .arg(&game.platform)
-            .arg(&root);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let result = command.output().map_err(|_| error("CHECK_FAILED", "无法启动内置冲突扫描模块。"))?;
+        let (state, found) = inspect_disk(&game, &bundle, None)?;
+        let can_replace = found.as_ref().is_some_and(|found| can_replace(&state, found));
+        let manifest = found.map_or(bundle, |found| found.manifest);
+        let stage = stage_helper_only(&manifest)?;
+        let mut command = helper_command(stage.path(), &manifest, &root);
+        command.arg("--inspect-json").arg(&game.platform).arg(&root);
+        let result = run_helper(command, HELPER_SCAN_LIMIT, "CHECK_FAILED")?;
         if !result.status.success() {
             let message = String::from_utf8_lossy(&result.stderr);
             let trimmed = message.lines().take(4).collect::<Vec<_>>().join("\n");
@@ -943,10 +1519,70 @@ pub async fn launcher_inspect_conflicts(
         let mut report: ConflictInspectReport = serde_json::from_str(stdout.trim())
             .map_err(|_| error("CHECK_FAILED", "无法解析冲突扫描结果。"))?;
         enrich_conflict_report(&root, &mut report);
+        report.can_replace = can_replace;
         Ok(report)
     })
     .await
     .map_err(|_| error("CHECK_FAILED", "冲突扫描未完成。"))?
+}
+
+const NO_BACKUP: &str = "NO_BACKUP";
+
+// Puts back the backup of the original, and nothing else.
+fn restore_component(game: &GameInstallation, bundle: &CoreManifestBundle) -> HubResult<LauncherDiskState> {
+    let (root, executable) = canonical_game(game)?;
+    ProcessGate::check_target(&executable)?;
+    let (state, found) = inspect_disk(game, bundle, None)?;
+    if found.as_ref().is_some_and(|f| f.is_original(&game.platform)) { return Ok(state); }
+    let no_backup = || error(NO_BACKUP, "没有找到游戏原文件的备份，无法还原。");
+    if state.original_missing || state.state == "resourceMissing" { return Err(no_backup()); }
+    // What another plugin installed is not for this to take away.
+    let ours = state.state != "incompatible" || found.as_ref().is_some_and(|f| f.installed.is_some());
+    let manifest = found.map_or_else(|| bundle.clone(), |found| found.manifest);
+    let stage = stage_helper_only(&manifest)?;
+    let mut command = helper_command(stage.path(), &manifest, &root);
+    command.arg("--original").arg("--restore").arg(&game.platform).arg(&root);
+    let result = run_helper(command, HELPER_LIMIT, "RESTORE_FAILED")?;
+    if !result.status.success() {
+        let message = String::from_utf8_lossy(&result.stderr);
+        if ours && message.contains("NO_ORIGINAL_BACKUP") { return Err(no_backup()); }
+        let trimmed = message.lines().take(4).collect::<Vec<_>>().join("\n").replace("NO_ORIGINAL_BACKUP: ", "");
+        return Err(error(
+            "RESTORE_FAILED",
+            if trimmed.is_empty() { "还原官方原版未成功，请通过「检查冲突」核对备份。".to_string() } else { trimmed },
+        ));
+    }
+    disk_state(game, bundle)
+}
+
+/// Moves the current bundle away and has the official one downloaded. Without a
+/// connection the bundle is missing afterwards until the game starts.
+async fn renew_original(
+    game: &GameInstallation, bundle: &CoreManifestBundle, limit: Duration, progress: &(dyn Fn(u64, u64) + Send + Sync),
+) -> HubResult<(LauncherDiskState, Option<Effective>)> {
+    let (root, _) = canonical_game(game)?;
+    runtime_prefetch::renew(game, &root, limit, progress).await?;
+    inspect_disk_blocking(game, bundle, false).await
+}
+
+/// Takes the plugin out, with the backup or without one.
+async fn restore_original(
+    game: &GameInstallation, bundle: &CoreManifestBundle, limit: Duration, progress: &(dyn Fn(u64, u64) + Send + Sync),
+) -> HubResult<LauncherDiskState> {
+    let (selected, manifest) = (game.clone(), bundle.clone());
+    match blocking("RESTORE_FAILED", "卸载并还原任务未完成。", move || restore_component(&selected, &manifest)).await? {
+        Err(e) if e.code == NO_BACKUP => renew_original(game, bundle, limit, progress).await.map(|(state, _)| state)
+            .map_err(|e| if e.code == "INSTALL_GAME_RUNNING" { e } else { error("RESTORE_FAILED", e.message) }),
+        restored => restored,
+    }
+}
+
+fn restored_text(state: &LauncherDiskState) -> &'static str {
+    match state.state {
+        "resourceMissing" => "已卸载官方插件 Mod，游戏下次启动时会自动下载原版文件",
+        "installed" | "updateAvailable" => "已还原到安装前的版本，其中仍有旧版插件，不是官方原版",
+        _ => "已卸载官方插件 Mod 并还原为官方原版",
+    }
 }
 
 #[tauri::command]
@@ -960,45 +1596,37 @@ pub async fn launcher_restore(
     let bundle = resolve_core_manifest(false).await?;
     let channel = game.platform.clone();
     emit_component_progress(&app, &channel, "installing", 1, 1, 35, "正在校验原版备份并卸载官方插件 Mod…");
-    let res = tauri::async_runtime::spawn_blocking(move || {
-        let (root, executable) = canonical_game(&game)?;
-        ProcessGate::check_target(&executable)?;
-        let stage = stage_helper_only(&bundle)?;
-        let mut command = Command::new(stage.path().join("星枢安装助手.exe"));
-        command
-            .current_dir(stage.path())
-            .arg("--manifest-sha256")
-            .arg(&bundle.release_sha256)
-            .arg("--restore")
-            .arg(&game.platform)
-            .arg(&root);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let result = command.output().map_err(|_| error("RESTORE_FAILED", "无法启动安装助手执行还原。"))?;
-        if !result.status.success() {
-            let message = String::from_utf8_lossy(&result.stderr);
-            let trimmed = message.lines().take(4).collect::<Vec<_>>().join("\n");
-            return Err(error(
-                "RESTORE_FAILED",
-                if trimmed.is_empty() { "还原官方原版未成功，请通过「检查冲突」核对备份。".to_string() } else { trimmed },
-            ));
-        }
-        disk_state(&game, &bundle)
-    })
-    .await
-    .map_err(|_| error("RESTORE_FAILED", "卸载并还原任务未完成。"))?;
+    let res = restore_original(&game, &bundle, runtime_prefetch::INSTALL_TIME, &|done, total| {
+        emit_component_progress(&app, &channel, "fetching", done, total,
+            crate::workshop::scaled_download_percent(done, total), "没有可用的原版备份，正在重新下载游戏原版资源…");
+    }).await;
 
     match &res {
-        Ok(_) => {
-            emit_component_progress(&app, &channel, "done", 1, 1, 100, "已卸载官方插件 Mod 并还原为官方原版");
+        Ok(state) => {
+            emit_component_progress(&app, &channel, "done", 1, 1, 100, restored_text(state));
             notify_module_panel_changed(&app);
         }
         Err(err) => emit_component_progress(&app, &channel, "error", 0, 0, 0, err.message.clone()),
     }
     res
+}
+
+// Compares sizes instead of hashes, so that starting the game normally stays fast.
+fn has_unsettled_runtime(game: &GameInstallation, root: &Path) -> bool {
+    runtime_record::list().iter().any(|r| r.platform == game.platform && same_executable(Path::new(&r.root), root)
+        && !r.adapted_sha256.is_empty() && unsettled(game, root, r)
+        && r.relative.as_ref().is_none_or(|path| root.join(path).metadata().is_ok_and(|m| m.len() == r.adapted_size)))
+}
+
+// Starting the game matters more than any of this, so problems are only logged.
+async fn settle_before_start(game: &GameInstallation, bundle: HubResult<CoreManifestBundle>) {
+    let settled = match bundle {
+        Ok(bundle) => settle(game, &bundle).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = settled {
+        tracing::warn!(code = %e.code, "The game starts with a plugin that did not start before: {}", e.message);
+    }
 }
 
 #[tauri::command]
@@ -1007,14 +1635,19 @@ pub async fn launcher_start(installation_id: String, center: State<'_, Extension
     let game = extension_center::get_game(&center.db, &installation_id)?;
     let (root, exe) = canonical_game(&game)?;
     crate::workshop::recover_interrupted_plugins(&root, &game)?;
+    if has_unsettled_runtime(&game, &root) { settle_before_start(&game, cached_or_embedded_core_manifest()).await; }
     // Non-Steam launch is limited to a recognized game binary's install root.
     if !game.platform.starts_with("STEAM_") {
         let bundle = resolve_core_manifest(false).await?;
-        let hash = tauri::async_runtime::spawn_blocking(move || compute_file_sha256(root.join("GameAssembly.dll")))
+        let assembly = root.join("GameAssembly.dll");
+        let hash = tauri::async_runtime::spawn_blocking(move || compute_file_sha256(assembly))
             .await.map_err(|_| error("CHECK_FAILED", "无法核对渠道。"))??;
         let verified = bundle.release.platforms.iter().any(|p| p.id == game.platform && p.game_assembly_sha256.eq_ignore_ascii_case(&hash))
             || extension_center::profiles().into_iter().any(|p| p["platformId"] == game.platform
                 && p["gameRuntimeDllSha256"].as_str().is_some_and(|h| h.eq_ignore_ascii_case(&hash)));
+        let recorded = || runtime_record::channel_for_assembly(&hash).is_some_and(|(platform, _)| platform == game.platform);
+        let verified = verified || recorded()
+            || (runtime_adapt::confirm_channel(&game, &root, true).await && recorded());
         if !verified { return Err(error("INCOMPATIBLE", "请先用官方启动器更新并启动一次游戏，再核对安装位置后重试。")); }
     }
     crate::commands::xingshu_commands::launch_game_uri_inner(
@@ -1696,7 +2329,7 @@ pub async fn launcher_install_all_official_mods(
     let core_already_installed = initial_disk.state == "installed";
     let mut core_installed = false;
     if include_core && !core_already_installed {
-        let _ = install_core_component_for_game(&game, &app, false).await?;
+        let _ = install_core_component_for_game(&game, &app, false, false).await?;
         core_installed = true;
     }
 
@@ -2074,6 +2707,11 @@ pub async fn launcher_reveal_conflict_item(
 }
 
 #[cfg(test)]
+mod adapt_tests;
+#[cfg(test)]
+mod start_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2396,6 +3034,7 @@ mod tests {
             backup_is_vanilla: false,
             summary: String::new(),
             conflict_prompt: String::new(),
+            can_replace: false,
         };
         enrich_conflict_report(dir.path(), &mut report);
         assert!(report.items[0].full_path.ends_with("AstralParty_CN_Data/dependence/apx_modern_assist_ui.bundle"));

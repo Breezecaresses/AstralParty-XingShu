@@ -1373,10 +1373,23 @@ fn confined(root: &Path, relative: &str) -> HubResult<PathBuf> {
     PathGuard::ensure_within_root(root, &root.join(clean))
 }
 
-fn is_protected_runtime_bundle(bundle_id: &str) -> bool {
-    crate::extension_center::profiles()
-        .into_iter()
-        .any(|p| p["bundleId"].as_str().is_some_and(|id| id.eq_ignore_ascii_case(bundle_id)))
+// Every bundle in the group of the game's programs is a build of them, also the
+// one an update brings before the profiles or this computer's records know it.
+fn is_protected_runtime_bundle(group: Option<&str>, bundle_id: &str) -> bool {
+    let profiles = crate::extension_center::profiles();
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    if profiles.iter().filter_map(|p| p["platformId"].as_str())
+        .any(|platform| crate::dropped_mods::protected_runtime_ids(platform).iter().any(|id| same(id, bundle_id)))
+    {
+        return true;
+    }
+    let Some(group) = group else { return false };
+    let holds_group = |path: &str| {
+        let path = path.replace('\\', "/");
+        path.split_once("/AssetBundles/").and_then(|(_, rest)| rest.split('/').next()).is_some_and(|found| same(found, group))
+    };
+    profiles.iter().filter_map(|p| p["bundleRelativePath"].as_str()).any(holds_group)
+        || crate::runtime_record::list().iter().filter_map(|r| r.relative.as_deref()).any(holds_group)
 }
 
 pub(crate) fn validate_bundle_target(root: &Path, target_rel: &str) -> HubResult<(String, PathBuf)> {
@@ -1387,12 +1400,12 @@ pub(crate) fn validate_bundle_target(root: &Path, target_rel: &str) -> HubResult
     if !VALID_DATA_DIRS.contains(&data_dir) {
         return Err(HubError::security_violation("模组目标不在已核验的游戏资源目录中。"));
     }
-    let bundle_id = if let Some(file_name) = sub_rel.strip_prefix(BUNDLE_REL_SUFFIX) {
+    let (group, bundle_id) = if let Some(file_name) = sub_rel.strip_prefix(BUNDLE_REL_SUFFIX) {
         let stem = file_name.strip_suffix(".bundle").unwrap_or("");
         if stem.len() != 32 || !stem.bytes().all(|c| c.is_ascii_hexdigit()) {
             return Err(HubError::security_violation("模组目标 Bundle 文件名格式无效。"));
         }
-        stem
+        (None, stem)
     } else if let Some(rest) = sub_rel.strip_prefix(ADDRESSABLES_REL_PREFIX) {
         let mut parts = rest.split('/');
         let group = parts.next().unwrap_or("");
@@ -1408,11 +1421,11 @@ pub(crate) fn validate_bundle_target(root: &Path, target_rel: &str) -> HubResult
         if !valid_group || !valid_hash || leaf != "__data" || parts.next().is_some() {
             return Err(HubError::security_violation("模组目标 Addressables 资产路径格式无效。"));
         }
-        hash
+        (Some(group), hash)
     } else {
         return Err(HubError::security_violation("模组目标不在已核验的游戏资源目录中。"));
     };
-    if is_protected_runtime_bundle(bundle_id) {
+    if is_protected_runtime_bundle(group, bundle_id) {
         return Err(HubError::security_violation("该资源属于星枢运行时核心容器，第三方模组禁止覆盖。"));
     }
     let resolved = confined(root, &clean)?;
@@ -3816,6 +3829,20 @@ mod tests {
             tmp.path(),
             "AstralParty_CN_Data/com.unity.addressables/AssetBundles/core/5baaca2a744bc1a1fd14b2d06d9a1b1d/__data",
         ).is_err());
+
+        // Nor can the bundles of a later game version, in the known group or in one recorded here.
+        let _records = crate::runtime_record::use_test_file(tmp.path().join("records/local-runtime.json"));
+        let (id, new_group) = ("0123456789abcdef0123456789abcdef", "abcdefabcdefabcdefabcdefabcdefab");
+        let allowed = |path: String| validate_bundle_target(tmp.path(), &path).is_ok();
+        let cached = |group: &str, id: &str| format!("AstralParty_CN_Data/com.unity.addressables/AssetBundles/{group}/{id}/__data");
+        assert!(!allowed(cached("57A198703B66364D5420D39C0D251747", id)));
+        assert!(allowed(cached(new_group, id)));
+        let mut record = crate::runtime_record::tests::sample("TAPTAP", tmp.path(), "ffffffffffffffffffffffffffffffff");
+        record.relative = Some(cached(new_group, "ffffffffffffffffffffffffffffffff").replace('/', "\\"));
+        crate::runtime_record::save(record).unwrap();
+        assert!(!allowed(cached(new_group, id)) && !allowed(cached("cards_all", "ffffffffffffffffffffffffffffffff")));
+        assert!(!allowed("AstralParty_CN_Data/StreamingAssets/aa/StandaloneWindows64/ffffffffffffffffffffffffffffffff.bundle".into()));
+        assert!(allowed(addr_rel.into()));
 
         let mut buf = std::io::Cursor::new(Vec::new());
         {
