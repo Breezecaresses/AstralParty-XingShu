@@ -417,7 +417,7 @@ internal sealed class DefensePointHint : MonoBehaviour
 
     private static List<string> ResolvePictures(int cardId)
     {
-        try { return HandCardDisplayManager.GetCardImageCandidates(cardId.GetCardConfigure(), null, true, out _, out _); }
+        try { return CardPictures.Of(cardId.GetCardConfigure(), 0L, true, out _, out _); }
         catch { return null; }
     }
 

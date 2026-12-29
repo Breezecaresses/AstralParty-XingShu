@@ -822,10 +822,8 @@ internal sealed class BattleCardPointHint : MonoBehaviour
         catch { }
         try
         {
-            // Of the hand only its owner matters here, and not everybody's hand is known.
-            var hand = new TrackedPlayerHand { PlayerId = playerId };
             bool isSelf = SimpleSingletonProvider<GameLogicManager>.inst.account?.IsSelf(playerId) == true;
-            face.Pictures = HandCardDisplayManager.GetCardImageCandidates(cfg, hand, isSelf, out _, out _);
+            face.Pictures = CardPictures.Of(cfg, playerId, isSelf, out _, out _);
             if (XingShu.Cards.CardRegistryGenerated.TryGetCard(cardId, out var reg)
                 && !string.IsNullOrEmpty(reg.ImageKey) && !face.Pictures.Contains(reg.ImageKey))
             {
