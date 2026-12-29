@@ -3,7 +3,8 @@ using System.Collections.Generic;
 
 namespace XingShuRuntime.UI.Center;
 
-internal enum CenterShape { Group, Plate, Glyph, Text, Dots, Scroll, Input, Slider, Mesh, Head, Ball }
+// Art: a picture of the game itself, by its address in Text. What is in it is seen instead until the picture is there.
+internal enum CenterShape { Group, Plate, Glyph, Text, Dots, Scroll, Input, Slider, Mesh, Head, Ball, Art }
 
 internal enum CenterAlign { Left, Middle, Right }
 

@@ -107,7 +107,8 @@ def pairs(tables):
         for row in group.get("SkinStandingPaintingConfigureItems", []):
             for original, sfw in (("Character", "SfwCharacter"), ("InGameCharacter", "InGameCharacterSFW"),
                                   ("Bust", "SfwBust"), ("CharacterReady", "SfwCharacterReady"),
-                                  ("CharacterThin", "SfwCharacterThin"), ("RolePhoto", "SfwRolePhoto")):
+                                  ("CharacterThin", "SfwCharacterThin"), ("RolePhoto", "SfwRolePhoto"),
+                                  ("SkillVideo", "SfwSkillVideo")):
                 add("skin", row.get(original), row.get(sfw))
     return sorted(found)
 
@@ -146,7 +147,10 @@ def main():
     sys.stdout.reconfigure(encoding="utf8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--root", action="append", default=[], metavar="CHANNEL=FOLDER",
+                        help="the folder that has the _Data folder of the game in it; with this only the channels given are checked")
     args = parser.parse_args()
+    roots = dict(root.split("=", 1) for root in args.root)
     profiles = json.loads((ROOT / "AstralParty-Hub/src-tauri/src/xing_shu/platform/platform_profiles.json").read_text("utf8"))
     result = {"formatVersion": 1, "readOnly": True, "channels": [],
               "limitations": ["Local assets and selectors do not prove every panel refreshes correctly.",
@@ -154,9 +158,12 @@ def main():
                               "Reference-table fallback is labeled and does not prove the active channel configuration matches.",
                               "No skin is unlocked and no resource or official saved setting is replaced."]}
     for profile in profiles:
-        if profile["platformId"] not in ("TAPTAP", "BILIBILI", "WEGAME"):
+        if profile["platformId"] not in ("STEAM_CN", "TAPTAP", "BILIBILI", "WEGAME") or roots and profile["platformId"] not in roots:
             continue
+        profile["installRoot"] = roots.get(profile["platformId"], profile["installRoot"])
         try:
+            if not profile["installRoot"]:
+                raise ValueError("Nobody said where this channel is installed. Use --root")
             channel = inspect(profile)
         except Exception as error:
             channel = {"platform": profile["platformId"], "error": type(error).__name__ + ": " + str(error)}
@@ -164,7 +171,10 @@ def main():
         print(json.dumps({key: value for key, value in channel.items() if key not in ("pairs", "decodedSamples")}, ensure_ascii=False), flush=True)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", "utf8")
+    # A channel that could not be looked at must not pass for one that is fine. Missing entries are in the report: some
+    # channels do not have a few of them.
+    return int(not result["channels"] or any("error" in channel for channel in result["channels"]))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

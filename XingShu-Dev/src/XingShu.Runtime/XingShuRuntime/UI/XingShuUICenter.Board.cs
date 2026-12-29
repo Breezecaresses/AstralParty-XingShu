@@ -239,6 +239,7 @@ namespace XingShuRuntime.UI
             if (!BoardSeen)
             {
                 if (_canvas.enabled) ShowBoard();
+                CenterArt.Tidy();
                 PrepareBoard();
                 return;
             }
@@ -264,6 +265,8 @@ namespace XingShuRuntime.UI
             }
             bool pointerDown = Input.GetMouseButton(0) || Input.touchCount > 0;
             _boardCanvas.Tick(Time.unscaledDeltaTime);
+            // After what is on the screen was looked at: back from another app, a phone can be much later all at once.
+            CenterArt.Tidy();
             _board.Tick(Time.unscaledDeltaTime, pointerDown);
             // The Esc that ends the typing may have reached the input first. It must not close the window as well.
             bool typed = _wasTypedInto;

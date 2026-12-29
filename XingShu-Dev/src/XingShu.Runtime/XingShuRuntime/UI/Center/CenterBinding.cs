@@ -18,7 +18,7 @@ internal sealed class CenterBinding
     internal Action<float> Put;
     // The text is not a setting but is sent somewhere.
     internal bool Sent;
-    // One switch for every option of a Many.
+    // One switch for every option of a Many. In a Cast one for every character, and in each of these one for every skin.
     internal CenterBinding[] Each;
     internal Func<string> ReadText;
     internal Action<string> WriteText;
@@ -28,6 +28,8 @@ internal sealed class CenterBinding
     internal Func<string> Says, Label;
     // Not shown while this is false.
     internal Func<bool> Shown;
+    // Where one press can change more than the value says: remembers all of it, and returns what puts it back.
+    internal Func<Action> Keep;
 
     internal bool On => Read != null && Read() > .5f;
 

@@ -53,6 +53,7 @@ MODULE_GROUP_BY_ID = {
     "free-camera": "操作与画面",
     "game-speed": "操作与画面",
     "static-portraits": "操作与画面",
+    "portrait-choice": "操作与画面",
     "lobby-background": "操作与画面",
     "hand-organizer": "操作与画面",
     "auto-screenshot": "操作与画面",
