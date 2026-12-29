@@ -7,6 +7,7 @@ import { ModGlyph } from './Glyph';
 import { useLaunch } from './launchController';
 import { categoryName, nameParts, shortBrief } from './modCopy';
 import { useMods, type ModItem } from './modsController';
+import { needsPlugin, pausedState } from './pluginIssue';
 
 /**
  * 模组页的几种行，以及它们共用的东西：开关、会画进度的安装按钮、一句话状态、方向键走格子。
@@ -37,7 +38,8 @@ export function useModState(item: ModItem): [string, string] {
   const now = on ? (zh ? '已启用' : 'On') : zh ? '已停用' : 'Off';
   if (launch.action === 'running') return [now, zh ? '退出游戏后才能更改' : 'Quit the game to change it'];
   if (!on) return [now, zh ? '启动游戏时不会载入' : 'It will not load'];
-  if (launch.waitsForPlugin && item.viaPlugin()) return [now, zh ? '安装星枢插件后生效' : 'Takes effect once the plugin is installed'];
+  if (launch.waitsForPlugin && item.viaPlugin()) return [now, needsPlugin(launch.blocker, zh).replace(/^[a-z]/, (letter) => letter.toUpperCase())];
+  if (item.paused) return [now, pausedState(zh, launch.pausedUntil)];
   if (item.needsNewerPlugin) return [now, zh ? '更新星枢插件后生效' : 'Takes effect once the plugin is updated'];
   if (item.adaptation) return [now, zh ? '需重新适配，目前可能不会生效' : 'Needs re-adapting, so it may not work now'];
   if (item.needsCore && launch.disk?.state === 'installable') return [now, zh ? '启动游戏时会自动安装星枢插件' : 'Launching the game installs the plugin'];
@@ -196,7 +198,7 @@ export function ModRow({ needle = '', line, onFlip, ...row }: RowProps & { needl
       <PickButton {...row} title={brief}>
         <span className="xs-mrow-art" aria-hidden="true">
           <ModGlyph id={item.id} name={item.name} />
-          {(item.hasUpdate || item.adaptation) && <span className="xs-preset-mark" />}
+          {(item.hasUpdate || item.adaptation || item.paused) && <span className="xs-preset-mark" />}
         </span>
         <span className="xs-mrow-text">
           <span className="xs-mrow-name">

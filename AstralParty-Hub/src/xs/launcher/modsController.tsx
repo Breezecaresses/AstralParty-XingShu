@@ -20,11 +20,13 @@ import {
 } from '../../shared/workshopClient';
 import { type ConflictInspectReport, type LauncherDiskState, errorMessage } from '../../pages/launcher/launcherModel';
 import { adaptationText, errorCode, errorText, isCoreConflict, withoutTempId } from './errorText';
+import { canInstall, installDetail, type InstallBytes, needsPlugin, pausedAfter, pausedModules, pausedNote, pausedRest, pausedUntil, pluginIssueKind, removedText } from './pluginIssue';
 import { getLauncherModuleMeta, normalizeModuleSlug, type ModSubGroup } from '../../pages/launcher/launcherModMeta';
 import {
   MAX_PRESETS,
   MAX_PRESET_NAME,
   capturePreset,
+  carryPresets,
   presetChanges,
   presetCurrentKey,
   presetStorageKey,
@@ -168,6 +170,8 @@ export interface ModItem {
   viaPlugin(): boolean;
   /** 装着的星枢插件是旧的，还不认识这个新增的官方模组：更新插件以后才会生效。 */
   needsNewerPlugin?: boolean;
+  /** 当前的游戏版本用不了这个官方模组，自动适配插件时把它停下了。启用着也不生效，要等插件更新。 */
+  paused?: boolean;
   /** 能不能在游戏里的悬浮球调设置。 */
   hasInGameSettings: boolean;
   workshopId?: string;
@@ -233,6 +237,8 @@ export interface ModsController {
   blockedCount: number;
   /** 已启用、但要等更新星枢插件才会生效的有几个。 */
   lateCount: number;
+  /** 已启用、但在当前的游戏版本上暂停使用的有几个。 */
+  pausedCount: number;
   /** 更新星枢插件以后多出来的模组。插件不用更新时是空的；不知道多了哪几个时是 null。 */
   newInPlugin: string[] | null;
   pendingKey: string;
@@ -337,7 +343,7 @@ function useModsState(): ModsController {
   const [remoteRevision, setRemoteRevision] = useState(0);
   const [pendingKey, setPendingKey] = useState('');
   const [installingCore, setInstallingCore] = useState(false);
-  const [progress, setProgress] = useState<{ percent: number; detail: string } | null>(null);
+  const [progress, setProgress] = useState<{ percent: number; detail: string; opening?: string } | null>(null);
   const [notice, setNotice] = useState<ModsNotice | null>(null);
   const [codeConfirm, setCodeConfirm] = useState<ModItem | null>(null);
   const [launchQueued, setLaunchQueued] = useState(false);
@@ -645,13 +651,14 @@ function useModsState(): ModsController {
       setProgress((prev) => ({ percent: Math.max(prev?.percent ?? 0, percent), detail: detail || prev?.detail || payload.detail }));
     }).then(keep);
     // 装星枢插件报进度用的是另一条消息，不接的话进度条一直停在开头。启动游戏时顺带装的不归这里管。
-    void listen<{ stage: string; percent: number }>('xingshu:component-install-progress', ({ payload }) => {
+    void listen<InstallBytes & { stage: string; percent: number }>('xingshu:component-install-progress', ({ payload }) => {
       if (!active || !payload || !own.current || payload.stage === 'done' || payload.stage === 'error') return;
       // 启用全部官方模组时会先装上它，算作前三成，后面的模组接着往上算。
       const many = batch.current;
       if (many) many.from = 30;
       const percent = many ? payload.percent * 0.3 : payload.percent;
-      setProgress((prev) => (prev ? { ...prev, percent: Math.max(prev.percent, percent) } : prev));
+      const speaksZh = live.current.zh;
+      setProgress((prev) => prev && { ...(many ? prev : installDetail(prev, payload, speaksZh)), percent: Math.max(prev.percent, percent) });
     }).then(keep);
     return () => {
       active = false;
@@ -724,7 +731,7 @@ function useModsState(): ModsController {
     lastPlace.current = installationId;
   }, [installationId]);
 
-  // 插件装不上的原因没有了（比如校验完游戏文件回来），还说着它的旧提示就收掉。
+  // 插件装不上的原因没有了（比如游戏自己换回了原版文件），还说着它的旧提示就收掉。
   const coreBlocked = Boolean(launch.diskIssue);
   useEffect(() => {
     if (!coreBlocked) setNotice((prev) => (prev?.kind === 'error' && prev.about?.key === CORE_KEY ? null : prev));
@@ -736,6 +743,40 @@ function useModsState(): ModsController {
     if (launch.busy) setNotice((prev) => (prev?.about?.key === CORE_KEY ? null : prev));
   }, [launch.busy]);
 
+  // 游戏更新到了新的文件夹（TapTap 是这样），后端找到以后会说是哪一处，换过去。正在启动、正在动文件时先记着，做完再换。
+  const [foundPlace, setFoundPlace] = useState('');
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    let stop: (() => void) | undefined;
+    void listen<string>('xingshu:game-version-found', ({ payload }) => {
+      if (active && payload) setFoundPlace(payload);
+    }).then((fn) => {
+      if (active) stop = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, []);
+  const holdPlace = launch.busy || launchQueued || Boolean(pendingKey) || switching || Boolean(applying);
+  useEffect(() => {
+    if (!foundPlace || holdPlace) return;
+    setFoundPlace('');
+    if (target.channel !== 'TAPTAP') return;
+    void target.refresh(true).then(() => {
+      // 刷新列表的这一会儿又开始忙了，接着等。
+      if (busy.current || live.current.starting) setFoundPlace(foundPlace);
+      else {
+        carryPresets(installationId, foundPlace);
+        target.select(foundPlace);
+      }
+    });
+    // 换语言、换页面都不用重做，只看有没有找到、忙不忙。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [foundPlace, holdPlace]);
+
   const pluginVersion = launch.installedComponentVersion;
   useEffect(() => {
     if (ready && catalog?.ready && diskState === 'installed' && pluginVersion) rememberPluginMods(pluginVersion, catalog.modules.map((mod) => mod.id));
@@ -744,6 +785,7 @@ function useModsState(): ModsController {
     () => (launch.componentUpdate && pluginVersion ? pluginModsAt(pluginVersion) : null),
     [launch.componentUpdate, pluginVersion],
   );
+  const pausedMods = useMemo(() => pausedModules(launch.disk), [launch.disk]);
 
   // -- 把三种来源合成一张清单 ----------------------------------------------
   const ws = useMemo(() => {
@@ -812,7 +854,9 @@ function useModsState(): ModsController {
         needsCore: true,
         viaPlugin: () => true,
         needsNewerPlugin: Boolean(mod.requiresRuntimeUpdate || (pluginMods && !pluginMods.includes(mod.id))),
-        hasInGameSettings: true,
+        paused: pausedMods.includes(mod.id),
+        // 暂停的模组不会出现在游戏内的功能中心里。
+        hasInGameSettings: !pausedMods.includes(mod.id),
         workshopId: remote ? id : undefined,
         slug: remote?.slug,
         downloads: remote?.downloads,
@@ -959,7 +1003,7 @@ function useModsState(): ModsController {
       });
     }
     return list;
-  }, [catalog?.modules, detailed, dropped, ready, localStates, nativeArt, pluginMods, target.channel, workshopError, workshopFresh, ws, summaries, zh]);
+  }, [catalog?.modules, detailed, dropped, ready, localStates, nativeArt, pausedMods, pluginMods, target.channel, workshopError, workshopFresh, ws, summaries, zh]);
 
   // 连着点几个时，轮到后面的那一刻清单可能已经重读过：要和最新读到的比，不和点下去那一刻的比。
   const foundNow = useRef(found);
@@ -984,7 +1028,8 @@ function useModsState(): ModsController {
   const usesCore = mine.some((item) => item.enabled && item.needsCore);
   const enabledNeedCore = !hasPlugin && usesCore;
   const blockedCount = launch.waitsForPlugin ? mine.filter((item) => item.enabled && item.viaPlugin()).length : 0;
-  const lateCount = mine.filter((item) => item.enabled && item.needsNewerPlugin).length;
+  const lateCount = mine.filter((item) => item.enabled && item.needsNewerPlugin && !item.paused).length;
+  const pausedCount = mine.filter((item) => item.enabled && item.paused).length;
   const newInPlugin = useMemo(
     () => (!launch.componentUpdate ? [] : pluginMods ? mine.filter((item) => item.needsNewerPlugin).map((item) => item.name) : null),
     [launch.componentUpdate, mine, pluginMods],
@@ -1073,7 +1118,9 @@ function useModsState(): ModsController {
     await flip(item, next);
     return next
       ? waitsForPlugin
-        ? zh ? `已启用“${item.name}”，安装星枢插件后生效。` : `${item.name} is on. It takes effect once the plugin is installed.`
+        ? zh ? `已启用“${item.name}”，${needsPlugin(launch.blocker, zh)}。` : `${item.name} is on. It ${needsPlugin(launch.blocker, zh)}.`
+        : item.paused
+        ? zh ? `已启用“${item.name}”。${pausedNote(zh, launch.pausedUntil)}` : `${item.name} is on. ${pausedNote(zh, launch.pausedUntil)}`
         : item.needsNewerPlugin
         ? zh ? `已启用“${item.name}”，更新星枢插件后生效。` : `${item.name} is on. It takes effect once the plugin is updated.`
         : unsure
@@ -1199,7 +1246,7 @@ function useModsState(): ModsController {
     const did = updating ? (zh ? `已更新“${name}”` : `${name} is updated`) : zh ? `已安装“${name}”` : `${name} is installed`;
     const when =
       launch.waitsForPlugin && item.viaPlugin()
-        ? zh ? '安装星枢插件后生效。' : 'It takes effect once the plugin is installed.'
+        ? zh ? `${needsPlugin(launch.blocker, zh)}。` : `It ${needsPlugin(launch.blocker, zh)}.`
         : zh ? '下次启动游戏时生效。' : 'It takes effect on the next launch.';
     const skipped = Number(/已跳过 (\d+) 个冲突文件/.exec(result.message)?.[1] ?? 0);
     const images = Number(/其中 (\d+) 张贴图/.exec(result.message)?.[1] ?? 0);
@@ -1440,9 +1487,11 @@ function useModsState(): ModsController {
       // 这一步顺带装上了星枢插件，先让各处改口、把清单读成新的，再出提示。
       await launch.recheck(true);
       await reloaded();
+      const stopped = live.current.mine.filter((item) => item.paused).map((item) => item.name);
+      const all = zh ? `已启用全部 ${res.totalCount} 个官方模组，下次启动游戏时生效。` : `All ${res.totalCount} official mods are on.`;
       setNotice({
         kind: 'ok',
-        text: zh ? `已启用全部 ${res.totalCount} 个官方模组，下次启动游戏时生效。` : `All ${res.totalCount} official mods are on.`,
+        text: stopped.length ? pausedAfter(all, stopped, live.current.pausedUntil, zh) : all,
         action: { label: undo.label, run: () => void undo.run() },
       });
     } catch (issue) {
@@ -1498,19 +1547,23 @@ function useModsState(): ModsController {
   /**
    * 有文件和星枢插件冲突：列出是哪些，说清备份安装会把它们移走，由用户决定。
    * batch：是“启用全部官方模组”时查出来的，插件没装上，模组也就一个都没启用，装好以后要再点一次。
+   * broken：插件要替换的那个文件本身不是原版，写在前面的说明。它不在列出的文件里，备份以后会重新下载原版。
    */
-  const showCoreConflict = async (known?: ConflictInspectReport, batch = false) => {
+  const showCoreConflict = async (known?: ConflictInspectReport, batch = false, broken = '') => {
     // 插件要用的文件不认得时，原因本来就写着，不用再记一笔：文件恢复以后那条会自己消失，记下的这一笔不会。
     if (launch.disk?.state === 'installable') launch.noteConflict(true);
     const report = known ?? (await inspectConflicts().catch(() => undefined));
     const n = report?.items.length ?? 0;
-    const what = n
+    const redo = broken && (zh ? `${broken}安装时会将它备份，并重新下载原版文件，需要联网。` : `${broken} Installing backs it up and downloads the original again, which needs an internet connection. `);
+    const what = redo && !n
+      ? redo
+      : redo + (n
       ? zh
         ? `以下 ${n} 项与星枢插件冲突。点击“备份后安装”，会先将它们备份到游戏文件夹的“.xingshu-backup”中，再移除它们并安装星枢插件。之后卸载插件时，这些文件不会自动还原。`
         : `${n === 1 ? 'This item conflicts' : `These ${n} items conflict`} with the XingShu plugin. “Back them up, then install” copies them to “.xingshu-backup” in the game folder, removes them and installs the plugin. Removing the plugin later does not put them back.`
       : zh
         ? '游戏文件夹中有与星枢插件冲突的文件。点击“备份后安装”，会先备份并移除它们，再安装星枢插件。之后卸载插件时，这些文件不会自动还原。'
-        : 'Some files conflict with the XingShu plugin. “Back them up, then install” backs them up, removes them and installs the plugin. Removing the plugin later does not put them back.';
+        : 'Some files conflict with the XingShu plugin. “Back them up, then install” backs them up, removes them and installs the plugin. Removing the plugin later does not put them back.');
     setNotice({
       kind: 'error',
       text: !batch
@@ -1540,12 +1593,14 @@ function useModsState(): ModsController {
     try {
       const report = await inspectConflicts();
       if (report.targetState === 'incompatible') {
-        // 不是别的插件改的，是文件本身不完整，备份安装也装不上，只能先修复游戏。
-        setNotice({
+        // 认不出是哪个插件改的，也可能是文件不完整。后端能重新下载原版的，和冲突一样备份后安装；不能的，只能先让游戏自己更新。
+        const broken = zh ? '星枢插件要用的游戏文件不是游戏原版，可能已损坏或被改过。' : 'A game file the XingShu plugin needs is not the original. It may be damaged or changed.';
+        if (report.canReplace) await showCoreConflict(report, false, broken);
+        else setNotice({
           kind: 'error',
           text: zh
-            ? '星枢插件要用的游戏文件可能已损坏。请先在 Steam 或官方启动器中校验游戏文件，再启动游戏进入一次大厅，退出游戏后重新检查。'
-            : 'A game file the XingShu plugin needs may be damaged. Verify the game files in Steam or the official launcher, launch the game once to the lobby, quit it, then check again.',
+            ? `${broken}如果安装过其他插件，请先卸载它。然后启动游戏进入一次大厅，退出游戏后重新检查。`
+            : `${broken} If you use another plugin, remove it first. Then launch the game to the lobby once, quit it, and check again.`,
           action: {
             label: zh ? '重新检查' : 'Check again',
             run: () => {
@@ -1580,12 +1635,18 @@ function useModsState(): ModsController {
     });
     setNotice(null);
     try {
-      launch.notePluginChange(await invoke<LauncherDiskState>('launcher_install', { installationId, replaceConflicts }));
+      const value = await invoke<LauncherDiskState>('launcher_install', { installationId, replaceConflicts });
+      launch.notePluginChange(value);
+      const stopped = pausedModules(value);
+      const names = live.current.mine.filter((item) => item.enabled && item.officialMod && stopped.includes(item.officialMod.id)).map((item) => item.name);
+      const done = updating
+        ? zh ? '星枢插件已更新，下次启动游戏时生效。' : 'The XingShu plugin is updated.'
+        : names.length
+          ? zh ? '星枢插件已安装，下次启动游戏时生效。' : 'The XingShu plugin is installed.'
+          : zh ? '星枢插件已安装，已启用的模组下次启动游戏时生效。' : 'The XingShu plugin is installed.';
       setNotice({
         kind: 'ok',
-        text: updating
-          ? zh ? '星枢插件已更新，下次启动游戏时生效。' : 'The XingShu plugin is updated.'
-          : zh ? '星枢插件已安装，已启用的模组下次启动游戏时生效。' : 'The XingShu plugin is installed.',
+        text: names.length ? pausedAfter(done, names, pausedUntil(value), zh) : done,
         about: core,
       });
     } catch (issue) {
@@ -1614,28 +1675,18 @@ function useModsState(): ModsController {
     try {
       const value = await invoke<LauncherDiskState>('launcher_restore', { installationId });
       launch.notePluginChange(value);
-      // 没有原版的备份时，还原回去的是上一版插件，它还在游戏里。
-      // 装插件之前就被其他插件改过的，还原回去的是那时的样子，不是官方原版。
       const stillThere = value.state === 'updateAvailable' || value.state === 'installed';
       // 还有开着的、靠插件运行的模组时，下次从星枢启动会把插件再装上。刚说完“已还原”，这件事要当场讲清楚。
-      const users = stillThere ? [] : live.current.mine.filter((item) => item.enabled && item.needsCore);
+      // 当前的游戏版本装不上的，启动时也不会再装。
+      const users = stillThere || pluginIssueKind(value) === 'version' ? [] : live.current.mine.filter((item) => item.enabled && item.needsCore);
       const back = !users.length
         ? ''
         : zh
           ? `仍有 ${users.length} 个已启用的模组需要星枢插件，从星枢启动游戏时会重新安装插件。如需保持现在的样子，请先停用${users.length === 1 ? '这个' : '这些'}模组。`
           : ` ${users.length === 1 ? 'One mod that is still on needs' : `${users.length} mods that are still on need`} the plugin, so launching from XingShu installs it again. To keep the game as it is, turn ${users.length === 1 ? 'it' : 'them'} off first.`;
-      const said = stillThere
-        ? zh
-          ? '没有可用的官方原版备份，只能还原为更新前的旧版星枢插件，插件仍在游戏中。如需官方原版，请在 Steam 或官方启动器中校验游戏文件。'
-          : 'There is no backup of the official file, so the game went back to the previous version of the XingShu plugin, which is still there. To get the official version, verify the game files in Steam or the official launcher.'
-        : value.state === 'installable'
-          ? zh ? '已卸载星枢插件，游戏已还原为原版。' : 'Plugin removed. The game is back to vanilla.'
-          : zh
-            ? '已卸载星枢插件，游戏文件已还原为安装前的样子（不是官方原版）。如需原版，请在 Steam 或官方启动器中校验游戏文件。安装时移走的文件在游戏文件夹的“.xingshu-backup”中。'
-            : 'Plugin removed. The game files are back to how they were before the install, which was not the official version. To get that, verify the game files in Steam or the official launcher. Files moved during the install are in “.xingshu-backup” in the game folder.';
       setNotice({
         kind: stillThere ? 'error' : 'ok',
-        text: said + back,
+        text: removedText(value, zh) + back,
         about: core,
         // 只有官方模组要靠它时，一下就能全部停用；还有别的模组时，要玩家自己去选。
         action:
@@ -1682,8 +1733,8 @@ function useModsState(): ModsController {
   const activePreset = currentPreset && presetDrift.length === 0 ? currentPreset.name : '';
 
   // 提示条上的“撤销”是过一会儿才点的，那时要用最新的清单，不能用点之前那一份。
-  const live = useRef({ mine, presetItems, starting: launch.busy });
-  live.current = { mine, presetItems, starting: launch.busy };
+  const live = useRef({ mine, presetItems, starting: launch.busy, pausedUntil: launch.pausedUntil, zh });
+  live.current = { mine, presetItems, starting: launch.busy, pausedUntil: launch.pausedUntil, zh };
 
   const writePresets = (next: StoredPreset[]) => {
     setPresets(next);
@@ -1798,8 +1849,13 @@ function useModsState(): ModsController {
           return item?.viaPlugin() || item?.localState?.phase === 'downloaded';
         });
       const late = done.some((change) => change.enabled && live.current.mine.some((entry) => entry.key === change.key && entry.needsNewerPlugin));
+      const paused = done.some((change) => change.enabled && live.current.mine.some((entry) => entry.key === change.key && entry.paused));
       const when = waitsForPlugin
-        ? zh ? '需要星枢插件的模组，安装插件后才会生效。' : 'Mods that need the plugin take effect once it is installed.'
+        ? canInstall(launch.blocker)
+          ? zh ? '需要星枢插件的模组，安装插件后才会生效。' : 'Mods that need the plugin take effect once it is installed.'
+          : zh ? `需要星枢插件的模组${needsPlugin(launch.blocker, zh)}。` : `Mods that need the plugin ${needsPlugin(launch.blocker, zh)}.`
+        : paused
+        ? pausedRest(zh, launch.pausedUntil)
         : late
         ? zh ? '新增的官方模组更新星枢插件后生效，其余下次启动游戏时生效。' : 'Newly added official mods take effect once the plugin is updated, the rest on the next launch.'
         : zh ? '下次启动游戏时生效。' : 'Takes effect on the next launch.';
@@ -1846,6 +1902,7 @@ function useModsState(): ModsController {
     usesCore,
     blockedCount,
     lateCount,
+    pausedCount,
     newInPlugin,
     pendingKey,
     installingCore,

@@ -9,6 +9,7 @@ import { modGroups, nameParts, shortBrief } from './modCopy';
 import { DriftLine, PRESETS_PATH, PresetChips } from './ModPresets';
 import { useModsHold } from './ModRows';
 import { applyingText, useMods, type ModItem } from './modsController';
+import { needsPlugin, pausedState } from './pluginIssue';
 
 /**
  * 主页的模组棋盘：一格一个模组，亮着的是启用的，点一下启用或停用。
@@ -131,7 +132,7 @@ export function ModBoard() {
 
   // 别的操作（安装、应用方案、启动）正在进行时先不收；正在切的只是开关时照样能点，会排队。
   const { held } = useModsHold();
-  const waits = (item: ModItem) => item.enabled && ((launch.waitsForPlugin && item.viaPlugin()) || Boolean(item.needsNewerPlugin));
+  const waits = (item: ModItem) => item.enabled && ((launch.waitsForPlugin && item.viaPlugin()) || Boolean(item.paused || item.needsNewerPlugin));
   // 刚点的那一格没切成：指针还停在上面，这时要说原因，不说它是做什么的。
   const failed = mods.notice?.kind === 'error' ? mods.notice.about?.key : '';
   const shown = pointed && pointed !== failed ? cells.find((item) => item.key === pointed) : undefined;
@@ -236,7 +237,7 @@ export function ModBoard() {
               if (!held && item.canSwitch) void mods.toggle(item);
             }}
           >
-            {(item.hasUpdate || item.adaptation) && <span className="xs-preset-mark" aria-hidden="true" />}
+            {(item.hasUpdate || item.adaptation || item.paused) && <span className="xs-preset-mark" aria-hidden="true" />}
             <ModGlyph id={item.id} name={item.name} />
             <CellName item={item} />
           </button>
@@ -305,7 +306,9 @@ export function ModBoard() {
       ? zh ? '已停用' : 'Off'
       : waits(item)
         ? launch.waitsForPlugin
-          ? zh ? '已启用，安装星枢插件后生效' : 'On, takes effect once the plugin is installed'
+          ? zh ? `已启用，${needsPlugin(launch.blocker, zh)}` : `On, ${needsPlugin(launch.blocker, zh)}`
+          : item.paused
+          ? zh ? `已启用，${pausedState(zh, launch.pausedUntil)}` : `On. ${pausedState(zh, launch.pausedUntil)}`
           : zh ? '已启用，更新星枢插件后生效' : 'On, takes effect once the plugin is updated'
         : zh ? '已启用' : 'On';
     if (running) return zh ? `${now}，退出游戏后才能更改` : `${now}. Quit the game to change it`;

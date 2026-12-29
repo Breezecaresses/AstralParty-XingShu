@@ -13,6 +13,7 @@ import { ModBar, ModCard } from './ModDetail';
 import { pluginNews, PresetStrip, PresetsView, someNames } from './ModPresets';
 import { around, CommunityRow, ModRow, rowKeys, useModsHold, useWide, WorkBar, WorkshopRow } from './ModRows';
 import { useMods, versionChoicePrompt, type ModItem } from './modsController';
+import { adaptText, noOriginal, readaptWords } from './pluginIssue';
 import { SearchBox } from './SearchBox';
 import { useCameBack } from './trail';
 import { readWebOpen, type WebOpenState } from './webOpen';
@@ -452,11 +453,11 @@ function Standing() {
   const mods = useMods();
   const launch = useLaunch();
   const { zh } = mods;
-  const { conflict, plugin } = useLaunchNotes();
+  const { conflict, skipped, plugin, newer } = useLaunchNotes();
   const running = launch.action === 'running';
   const needCore = Boolean(launch.installationId) && launch.disk && !launch.hasPlugin && launch.disk.state === 'installable';
   const updates = mods.mine.filter((item) => item.hasUpdate);
-  const about = conflict || plugin ? 'trouble' : launch.componentUpdate ? 'newer' : needCore ? 'install' : updates.length ? 'mods' : '';
+  const about = conflict || skipped || plugin || newer ? 'trouble' : launch.componentUpdate ? 'newer' : needCore ? 'install' : updates.length ? 'mods' : '';
   const { line, before, style } = useSteadyLine(about, launch.installationId);
 
   if (!launch.installationId && !launch.target.busy) {
@@ -464,13 +465,19 @@ function Standing() {
   }
 
   const working = mods.installingCore;
+  const readapt = readaptWords(zh, working);
+  // 从启动栏启动时也会先装插件，那时一样不用再叫人去点。
+  const installing = working || launch.phase === 'installing';
   const [upgrade, install] = zh ? [['立即更新', '更新中'], ['立即安装', '安装中']] : [['Upgrade now', 'Updating'], ['Install now', 'Installing']];
   const note =
-    conflict ??
-    plugin ??
+    conflict ?? skipped ?? plugin ?? newer ??
     (launch.componentUpdate
       ? {
-          line: zh
+          line: launch.needsAdapting
+            ? zh
+              ? `${readapt.title}。${running ? '退出游戏后即可更新。' : readapt.note}`
+              : `${readapt.title}. ${running ? 'Quit the game to update.' : readapt.note}`
+            : zh
             ? `星枢插件有新版本${launch.availableComponentVersion ? ` ${launch.availableComponentVersion}` : ''}。${pluginNews(mods.newInPlugin, true)}${running ? '退出游戏后即可更新。' : ''}`
             : `A newer XingShu plugin is available. ${pluginNews(mods.newInPlugin, false)}${running ? ' Quit the game to update.' : ''}`.trim(),
           action: upgrade[working ? 1 : 0],
@@ -482,7 +489,9 @@ function Standing() {
       : needCore
         ? {
             // 启用了要靠它的模组，启动时才会自动装。清单还没读完时不知道有没有，先照有的说，免得一会儿又变。
-            line: running
+            line: launch.needsAdapting
+              ? adaptText(installing ? 'wait' : running ? 'quit' : mods.enabledNeedCore || !mods.ready ? 'launch' : 'now', zh)
+              : running
               ? zh
                 ? '官方模组需要安装星枢插件后才会在游戏中生效，退出游戏后即可安装。'
                 : 'Official mods need the XingShu plugin. Quit the game to install it.'
@@ -593,7 +602,8 @@ function MoreMenu() {
                 : zh ? '卸载星枢插件' : 'Remove the XingShu plugin'}
             </button>
           )}
-          {why && <p>{why}</p>}
+          {/* 最小的窗口里只放得下一条。游戏开着时全都不能点，先说这个。 */}
+          {why ? <p>{why}</p> : launch.hasPlugin && launch.disk?.originalMissing && <p>{noOriginal(zh)}</p>}
         </div>
       )}
     </div>

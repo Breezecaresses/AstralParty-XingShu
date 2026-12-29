@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 
 /**
  * 设置类页面共用的几种行：带开关的一行、几选一、滑块。
@@ -35,6 +35,26 @@ export function Halves({ text }: { text: string }) {
       <span className="xs-half">{text.slice(cut)}</span>
     </>
   );
+}
+
+/**
+ * 几句连着的说明：先从两句之间换行，一句太长再从标点处断开，句子里的模组名不会拆成两半。
+ * 标点之间还是放不下时，从“……后”的后面、“暂不支持”的前面断开，免得标点单独占一行。
+ */
+export function Sentences({ texts, zh }: { texts: string[]; zh: boolean }) {
+  return texts.map((text, index) => (
+    <Fragment key={text}>
+      {index > 0 && !zh && ' '}
+      <span className="xs-half">
+        {text.split(/(?<=(?:更新|适配|插件)后)|(?=暂不支持)/).map((part, at) => (
+          <Fragment key={at}>
+            {at > 0 && <wbr />}
+            {part}
+          </Fragment>
+        ))}
+      </span>
+    </Fragment>
+  ));
 }
 
 export function SettingRow({

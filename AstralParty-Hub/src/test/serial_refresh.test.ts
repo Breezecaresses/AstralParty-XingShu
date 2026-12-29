@@ -6,7 +6,8 @@ import { runInNewContext } from 'node:vm';
 import { launcherAction, type LauncherSession } from '../pages/launcher/launcherModel.ts';
 import { selectedRuntimeSessions } from '../pages/runtime/selectedRuntimeSessions.ts';
 import { sameSnapshot, serialRefresh, sharedCheck } from '../shared/serialRefresh.ts';
-import { errorText, isGameGone, saysGameGone } from '../xs/launcher/errorText.ts';
+import { errorText, isCoreConflict, isGameGone, saysGameGone } from '../xs/launcher/errorText.ts';
+import { adaptReady, bytesDone, installStep, missedUpdate, pausedUntil, skippedDisk, skippedStays, skippedTitle } from '../xs/launcher/pluginIssue.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -215,7 +216,7 @@ try {
 // Exercise the real controller without mounting the Tauri shell. The timer loop itself is tested above.
 const controller = readFileSync(new URL('../xs/launcher/launchController.tsx', import.meta.url), 'utf8');
 const body = controller.slice(controller.indexOf('const DISK_CACHE_TTL_MS'), controller.indexOf('export type LaunchController'));
-const files: { installationId: string; forceRefresh?: boolean; launchOnly?: boolean }[] = [];
+const files: { installationId: string; forceRefresh?: boolean; launchOnly?: boolean; beforeLaunch?: boolean }[] = [];
 let target = 'a';
 let targetBusy = false;
 let now = 0;
@@ -229,6 +230,8 @@ const delayedScans: ReturnType<typeof deferred<void>>[] = [];
 const conflictChecks: ReturnType<typeof deferred<{ hasConflicts: boolean }>>[] = [];
 let starts = 0;
 let installs = 0;
+let installFailure: Error | undefined;
+let installResult: { state: string } | undefined;
 let poll!: () => Promise<void>;
 let delay!: () => number;
 const slots: unknown[] = [];
@@ -276,7 +279,7 @@ const useLaunchState = runInNewContext(stripTypeScriptTypes(body.replace(/^expor
   invoke: async (name: string, args: typeof files[number]) => {
     if (name === 'launcher_check') { files.push(args); return delayedChecks.shift()?.promise ?? { state: diskState }; }
     if (name === 'launcher_start') { starts++; return { success: true }; }
-    if (name === 'launcher_install') { installs++; return { state: 'installed' }; }
+    if (name === 'launcher_install') { installs++; if (installFailure) throw installFailure; return installResult ?? { state: 'installed' }; }
     if (name === 'launcher_inspect_conflicts') {
       const request = deferred<{ hasConflicts: boolean }>();
       conflictChecks.push(request);
@@ -292,8 +295,8 @@ const useLaunchState = runInNewContext(stripTypeScriptTypes(body.replace(/^expor
   },
   LAUNCH_TIPS_EN: [''], readNativeIdentity: async () => null,
   profileRequests: { subscribeOwner: () => () => {}, subscribePrivate: () => () => {} },
-  saysGameGone, isGameGone, isCoreConflict: () => false, errorText,
-  explainPluginIssue: () => null, locationError: () => '', conflictIssue: () => ({}), launcherAction, shortFolderName: () => '', launchPhaseProgress: () => 0,
+  saysGameGone, isGameGone, isCoreConflict, errorText,
+  adaptReady, bytesDone, installStep, skippedDisk, skippedStays, skippedTitle, missedUpdate, pausedUntil, explainPluginIssue: () => null, locationError: () => '', conflictIssue: () => ({}), launcherAction, shortFolderName: () => '', launchPhaseProgress: () => 0,
 });
 function render(active = true) {
   slot = 0;
@@ -492,7 +495,10 @@ for (const replacement of ['force', 'failure', 'plugin', 'pluginFailure', 'direc
   assert.equal(starts, before.starts + Number(!failed && replacement !== 'directory'));
   slow.resolve({ state: 'installable' });
   await Promise.all([old, start]);
-  assert.equal(files.length, before.checks + 2, 'the completed replacement is not repeated');
+  // The page's own checks do not wait for the official service, so a launch that joined one asks once more.
+  const asked = replacement === 'force';
+  assert.equal(files.length, before.checks + 2 + Number(asked), 'the completed replacement is not repeated');
+  if (asked) assert.equal(files.at(-1)?.beforeLaunch, true, replacement);
   assert.equal(installs, before.installs, 'late results cannot trigger an installation');
 }
 const failedProbe = deferred<{ state: string }>();
@@ -502,6 +508,123 @@ failedProbe.reject(new Error('probe failed'));
 await failure;
 await settle();
 assert.match(render().activeError, /probe failed/, 'a failed direct probe still reports the error');
+
+// An installation that fails while the game starts comes back as `skipped`: the game starts without the
+// plugin and the page keeps the reason. Only what must stop the launch is still thrown.
+const adaptedDisk = (state: string, status: string): { state: string } => Object.assign({ state }, { adaptation: { status, gameVersion: null, pausedModules: [] } });
+const before = adaptedDisk('installable', 'ready');
+const launchWith = async (id: string, look: { state: string }) => {
+  target = id;
+  render();
+  await settle();
+  const first = deferred<{ state: string }>();
+  delayedChecks.push(first);
+  first.resolve(look);
+  const count = { starts, installs, checks: files.length };
+  session = { running: true };
+  await render().launch('both');
+  delayedChecks.length = 0;
+  return [installs - count.installs, starts - count.starts, files.length - count.checks];
+};
+diskState = 'installable';
+for (const [code, look, after, shown] of [
+  ['ADAPT_FAILED', before, adaptedDisk('incompatible', 'failed'), 'incompatible failed'],
+  // Reported as failed this once, although the next check offers it again.
+  ['ADAPT_INCOMPLETE', before, adaptedDisk('incompatible', 'failed'), 'installable ready'],
+  ['REMOTE_CONTENT', { state: 'installable' }, { state: 'installable' }, 'installable undefined'],
+  ['CONFLICT_CONFIRM_REQUIRED', before, before, 'installable ready'],
+  ['ADAPT_MODIFIED', before, before, 'installable ready'],
+] as [string, { state: string }, { state: string }, string][]) {
+  installResult = Object.assign({}, after, { skipped: { code, message: 'why ' + code } });
+  assert.deepEqual(await launchWith('skip-' + code, look), [1, 1, 1], code);
+  const view = render();
+  assert.equal(view.activeError, '', 'a launch that went ahead reports no failure');
+  assert.equal(view.skipped?.code + ' ' + view.skipped?.message, `${code} why ${code}`);
+  assert.equal(`${view.disk.state} ${view.disk.adaptation?.status}`, shown, code);
+  assert.equal(view.missed, '', 'one reason is enough');
+  assert.equal(view.conflict, code === 'CONFLICT_CONFIRM_REQUIRED');
+  assert.equal(view.waitsForPlugin, view.conflict || code === 'ADAPT_MODIFIED', code);
+  // The reason outlives the running game and the check after it. Trying again drops it.
+  await poll();
+  session = { running: false };
+  await poll();
+  await settle();
+  assert.equal(render().skipped?.code, code);
+  installResult = undefined;
+  await launchWith(target, look);
+  assert.equal(render().skipped, null, code);
+}
+// Installing by hand and moving to another folder drop it as well.
+installResult = Object.assign({}, before, { skipped: { code: 'RUNTIME_PREFETCH', message: '' } });
+await launchWith('skip-by-hand', before);
+assert.equal(render().skipped?.code, 'RUNTIME_PREFETCH');
+render().notePluginChange({ state: 'installed' });
+assert.equal(render().skipped, null);
+await launchWith('skip-moved', before);
+assert.equal(render().skipped?.code, 'RUNTIME_PREFETCH');
+target = 'elsewhere';
+render();
+await settle();
+assert.equal(render().skipped, null);
+target = 'skip-moved';
+render();
+await settle();
+assert.equal(render().skipped, null, 'coming back does not bring it back');
+installResult = undefined;
+installFailure = new Error('install stopped');
+assert.deepEqual(await launchWith('skip-thrown', before), [1, 0, 1]);
+installFailure = undefined;
+assert.match(render().activeError, /install stopped/);
+assert.equal(render().skipped, null);
+
+// The page stayed open while the game was updated. The launch notices and installs the plugin again;
+// a launch without the plugin does not ask.
+target = 'stayed-open';
+diskState = 'installed';
+session = { running: true };
+render();
+await settle();
+assert.equal(render().disk.state, 'installed');
+const quiet = { starts, installs, checks: files.length };
+const lookedAhead = deferred<{ state: string }>();
+delayedChecks.push(lookedAhead);
+lookedAhead.resolve(before);
+await render().launch('both');
+assert.deepEqual([files.length, installs, starts], [quiet.checks + 1, quiet.installs + 1, quiet.starts + 1]);
+assert.equal(files.at(-1)?.beforeLaunch, true, 'one check, which waits for the official service');
+await render().launch('start');
+assert.equal(files.at(-1)?.beforeLaunch, undefined);
+
+// The game replaced its own files after a launch that was meant to bring the plugin. Say so while it
+// runs, and read the disk again once it has quit.
+target = 'updated-while-running';
+diskState = 'resourceMissing';
+render();
+await settle();
+session = { running: true };
+await render().launch('start');
+assert.equal(render().missed, '', 'the plugin was not wanted');
+await render().launch('both');
+assert.match(render().missed, /Reach the lobby/);
+assert.equal(render().progressText, render().missed);
+diskState = 'installable';
+await render().recheck();
+assert.match(render().missed, /Quit, then launch/);
+const beforeQuit = files.length;
+await poll();
+assert.equal(files.length, beforeQuit, 'nothing is read while the game runs');
+session = { running: false };
+await poll();
+await settle();
+assert.equal(files.length, beforeQuit + 1, 'the disk is read once after the game quits');
+assert.equal(render().missed, '');
+await poll();
+await settle();
+assert.equal(files.length, beforeQuit + 1, 'and not again');
+session = { running: true };
+await poll();
+assert.equal(render().missed, '', 'a later start from elsewhere is not the same session');
+session = { running: true, runtimeVersion: '1' };
 
 // Replacing the plugin invalidates both legs of a manual check, including a slow conflict scan.
 target = 'changing-files';

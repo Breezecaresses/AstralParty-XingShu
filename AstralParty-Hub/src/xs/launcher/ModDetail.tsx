@@ -9,6 +9,7 @@ import { useLaunch } from './launchController';
 import { categoryNames, channelNames, modGroups, shortBrief } from './modCopy';
 import { ModName, ModSwitch, useModsHold, useModState, WorkButton } from './ModRows';
 import { useMods, type ModItem } from './modsController';
+import { pausedNote } from './pluginIssue';
 
 /**
  * 选中的那个模组：是什么、现在怎样、能对它做什么。
@@ -124,6 +125,7 @@ export function ModWork({ item, onPage = false, onChoose }: { item: ModItem; onP
 export function ModCard({ item, onFlip }: DetailProps) {
   const mods = useMods();
   const { zh } = mods;
+  const launch = useLaunch();
   const short = shortBrief(item, zh);
 
   return (
@@ -147,6 +149,7 @@ export function ModCard({ item, onFlip }: DetailProps) {
           </p>
         )}
         {item.adaptation && <p className="xs-mcard-alert">{zh ? `需重新适配：${item.adaptation}` : `Needs re-adapting: ${item.adaptation}`}</p>}
+        {item.paused && <p className="xs-mcard-alert">{pausedNote(zh, launch.pausedUntil)}</p>}
         {item.hasUpdate && (
           <p className="xs-mcard-alert">
             {item.needsVersionChoice
@@ -156,7 +159,8 @@ export function ModCard({ item, onFlip }: DetailProps) {
         )}
         {short !== item.brief && <p className="xs-mcard-short">{short}</p>}
         <p className="xs-mcard-full">{item.brief}</p>
-        {normalizeModuleSlug(item.id) === 'hand-monitor' && <HandMonitorLinkNote zh={zh} compact />}
+        {/* 模组现在用不了时，不说账号联动的事。 */}
+        {normalizeModuleSlug(item.id) === 'hand-monitor' && !item.paused && !launch.waitsForPlugin && <HandMonitorLinkNote zh={zh} compact />}
         {item.hasInGameSettings && (
           <p className="xs-mcard-hint">
             {zh ? `如需调整设置：进入游戏后点击悬浮球，在功能中心找到“${item.name}”。` : `To adjust it: open the floating ball in game and find “${item.name}”.`}
