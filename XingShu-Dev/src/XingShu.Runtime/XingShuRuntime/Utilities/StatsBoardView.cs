@@ -18,6 +18,8 @@ internal sealed class StatsBoardView : StatsTouch
     // From the left end of the buttons at the right edge, and from the upper edge.
     private const float BesideColumn = 92f, FromTop = 84f, Margin = 6f;
     private const float OpenSeconds = .13f, OpenFrom = -26f;
+    // The torn edge of the paper that the clues are on, with nothing to read.
+    private const float ClueEdge = 24f;
 
     private readonly List<StatsMetric> _all = new List<StatsMetric>(), _ranked = new List<StatsMetric>();
     private readonly float[] _cards = new float[StatsBoardData.Seats], _grown = new float[StatsBoardData.Seats];
@@ -35,7 +37,8 @@ internal sealed class StatsBoardView : StatsTouch
     private Vector2 _origin, _shift, _away, _grabbed;
     private float _unit = 1f, _pixel, _opening, _frameWidth, _frameHeight;
     private int _mask = -1, _chosen = -1;
-    private bool _open, _shownOpen, _held, _wasMyTurn, _wasBlocked, _laidOut;
+    private bool _open, _shownOpen, _held, _wasMyTurn, _wasBlocked, _laidOut, _aside;
+    private StatsFade _fade;
 
     internal bool Open => _open || _held;
 
@@ -59,14 +62,15 @@ internal sealed class StatsBoardView : StatsTouch
             StatsBoardSource.Choose(mask, _all, _ranked);
             _laidOut = false;
         }
-        bool settings = XingShuUICenter.Covers;
+        bool settings = XingShuUICenter.Covers, back = !InSight;
         // A window of the game counts as well while our own settings lie over both.
         bool blocked = settings ? _wasBlocked : PlayerPanelRows.Covered;
         See(settings, blocked);
-        Point(!blocked && !PlayerPanelRows.Choosing);
+        Point(!blocked && !PlayerPanelRows.Choosing && !_aside);
         Lay();
         Paint();
         Arrange();
+        Fade(back);
         PanelParts.Show(_layer, true);
         PanelParts.Show(_cover, _cover.width > 0f);
     }
@@ -93,7 +97,7 @@ internal sealed class StatsBoardView : StatsTouch
         _look = null;
         _data = null;
         _move.Leave();
-        _open = _held = _wasMyTurn = _wasBlocked = false;
+        _open = _held = _wasMyTurn = _wasBlocked = _aside = false;
         _opening = 0f;
         _laid = default;
     }
@@ -285,14 +289,23 @@ internal sealed class StatsBoardView : StatsTouch
         float unfold = _shownOpen && _opening < 1f ? OpenFrom * (1f - _opening) * (1f - _opening) : 0f;
         _painters[0].Root.SetXY(0f, 0f);
         _painters[1].Root.SetXY(PanelGrid.Snap(_shift.x + unfold, _pixel), PanelGrid.Snap(_shift.y, _pixel));
-        if (_layer.alpha != StatsBoardSettings.Alpha) _layer.alpha = StatsBoardSettings.Alpha;
-
         Mark(Movable && !Open);
         // The plates over the heads stay clear of it. The ribbons are only there for a moment.
         bool large = _laid.Open && !_look.OnScreen;
         PanelBox cover = large ? _bounds : _resting;
         _cover.SetXY(_origin.x + (large ? _shift.x : 0f) + cover.X * _unit, _origin.y + (large ? _shift.y : 0f) + cover.Y * _unit);
         _cover.SetSize(cover.W * _unit, cover.H * _unit);
+    }
+
+    // The clues of the game have unfolded where the board is: they can be read, and a click is
+    // for them. Not for somebody who has just asked for the board, is moving it, or sets it up.
+    private void Fade(bool back)
+    {
+        _aside = !Open && !Dragging && !XingShuUICenter.SettingUp && StatsBoardSource.CluesOpen(out PanelBox clues)
+            && clues.Grow(-ClueEdge).Meets(new PanelBox(_cover.x, _cover.y, _cover.width, _cover.height));
+        _fade.Step(_aside, Time.unscaledDeltaTime, back);
+        float alpha = StatsBoardSettings.Alpha * _fade.Share;
+        if (_layer.alpha != alpha) _layer.alpha = alpha;
     }
 
     // Moves an origin so that what reaches from left to right around it stays on the screen.

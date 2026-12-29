@@ -24,6 +24,7 @@ internal static class StatsBoardTests
         Chosen();
         Looks();
         Clicks();
+        Fades();
         Column();
         Report();
         Console.WriteLine("PASS: " + _checks + " statistics board checks");
@@ -204,6 +205,39 @@ internal static class StatsBoardTests
         for (int i = 0; i < boxes.Count; i++)
             for (int k = 0; k < i; k++)
                 Check(!boxes[i].Value.Meets(boxes[k].Value), "Two texts are on top of each other: " + where + ": " + boxes[i].Key + " " + boxes[k].Key);
+    }
+
+    // Below the board something of the game unfolds and folds again.
+    private static void Fades()
+    {
+        const float Frame = 1f / 60f;
+        var fade = new StatsFade();
+        Check(fade.Share == 1f, "The board is solid to begin with");
+        fade.Step(false, Frame, false);
+        Check(fade.Share == 1f, "Nothing is below it, nothing changes");
+        float last = fade.Share;
+        int frames = 0;
+        for (; fade.Share > 0f && frames < 60; frames++)
+        {
+            fade.Step(true, Frame, false);
+            Check(fade.Share < last, "It fades with every frame");
+            last = fade.Share;
+        }
+        Check(fade.Share == 0f && frames > 3 && frames <= 11, "It is gone soon, but not at once: " + frames);
+        fade.Step(true, Frame, false);
+        Check(fade.Share == 0f, "It stays away");
+        fade.Step(false, Frame, false);
+        Check(fade.Share > 0f && fade.Share < 1f, "It fades back as well");
+        fade.Step(true, Frame, false);
+        Check(fade.Share == 0f, "Halfway it can turn round");
+        fade.Step(false, 5f, false);
+        Check(fade.Share == 1f, "One long frame does not make it more than solid");
+        fade.Step(true, -1f, false);
+        Check(fade.Share == 1f, "Time does not run backwards");
+        fade.Step(true, 0f, true);
+        Check(fade.Share == 0f, "What comes into sight with something below it does not flash");
+        fade.Step(false, 0f, true);
+        Check(fade.Share == 1f, "What comes into sight with nothing below it is solid at once");
     }
 
     private static void Clicks()
