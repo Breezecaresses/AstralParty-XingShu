@@ -48,6 +48,8 @@ internal sealed partial class CenterWindow
     internal void CancelPlacing()
     {
         if (_parts == null) return;
+        // Whatever is still being dragged is let go first, or it would be moved again once it is back.
+        _parts[_part].Place.Show?.Invoke(false);
         foreach (Part part in _parts) part.Back();
         EndPlacing();
     }

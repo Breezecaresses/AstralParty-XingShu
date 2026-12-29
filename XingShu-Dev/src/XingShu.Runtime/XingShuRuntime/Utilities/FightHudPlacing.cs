@@ -19,6 +19,9 @@ internal sealed class FightHudPlacing
     {
         private const int NoFinger = int.MinValue;
 
+        // The one that is being dragged. There is only ever one, as both of them move the same part.
+        private static Handle _held;
+
         private readonly GComponent _area = new GComponent { name = "XINGSHU_FightHudHandle", visible = false };
         private readonly GGraph _frame = new GGraph { touchable = false };
         private FightPlace _place;
@@ -36,6 +39,8 @@ internal sealed class FightHudPlacing
             {
                 InputEvent input = context.inputEvent;
                 if (input == null || input.button != 0) return;
+                LetGoOfAny();
+                _held = this;
                 _finger = input.touchId;
                 _from = GRoot.inst.GlobalToLocal(input.position);
                 _x = FightHudSettings.X(_place);
@@ -61,9 +66,12 @@ internal sealed class FightHudPlacing
         {
             if (_finger == NoFinger) return;
             _finger = NoFinger;
+            if (_held == this) _held = null;
             if (_part != null) FightHudSettings.Move(_place, FightHudSettings.X(_place) + _part.Kept.x * _outwards, FightHudSettings.Y(_place) + _part.Kept.y);
             FightHudSettings.Save(_place);
         }
+
+        internal static void LetGoOfAny() => _held?.LetGo();
 
         internal void Show(FightPlace place, FightHudView.Part part, PanelBox box, float outwards)
         {
@@ -102,9 +110,11 @@ internal sealed class FightHudPlacing
     private FightPlace _shown = FightPlace.Count;
     private float _wide, _high, _pixel;
 
-    // Between "go and put it in place" and the end of that.
+    // Between "go and put it in place" and the end of that. Whatever is being dragged stays where it is by then: right now, and
+    // not only when the frame around it is taken away, as whoever has cancelled it all puts it back in between.
     internal static void Show(FightPlace place, bool on)
     {
+        Handle.LetGoOfAny();
         if (on)
         {
             _now = place;

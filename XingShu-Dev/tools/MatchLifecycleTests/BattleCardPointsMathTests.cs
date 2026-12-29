@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using XingShuRuntime.Utilities;
 
 // Standalone with Utilities/BattleCardPointsMath.cs, KillProbabilityMath.cs, FightHudFacts.cs, CombatDetailHudPolicy.cs,
@@ -34,6 +35,7 @@ internal static class BattleCardPointsMathTests
         TestSame();
         TestRaisesBy();
         TestGrowsWithLayers();
+        TestPoints();
 
         Console.WriteLine($"BattleCardPointsMathTests: {_checks - _failed}/{_checks} passed");
         return _failed == 0 ? 0 : 1;
@@ -382,5 +384,54 @@ internal static class BattleCardPointsMathTests
             Check(!BattleCardPointsMath.GrowsWithLayers(other, numbers, out buff, out most) && buff == 0 && most == 0, "no other card does: " + other);
         Check(!BattleCardPointsMath.GrowsWithLayers(10012, null, out buff, out most) && buff == 0 && most == 0, "a bite without numbers");
         Check(!BattleCardPointsMath.GrowsWithLayers(10012, new[] { 0, 0, 1, 1261201, 1, 1261202 }, out buff, out most) && buff == 0 && most == 0, "a bite with too few numbers");
+    }
+
+    private static BattleCardRange Range(int id, int min, int max) => new BattleCardRange { CardId = id, Min = min, Max = max, IsValid = true };
+
+    private static BattleCardBonusEntry Bonus(int id, int bonus) => new BattleCardBonusEntry { CardId = id, Bonus = bonus };
+
+    // From where to where, and how likely each point is. "-" if the cards do not explain the range.
+    private static string Points(int usual, int min, int max, BattleCardRange[] played, params BattleCardBonusEntry[] revealed)
+    {
+        KillProbabilityMath.Distribution points = BattleCardPointsMath.Points(usual, min, max, new List<BattleCardRange>(played), new List<BattleCardBonusEntry>(revealed), out string note);
+        if (string.IsNullOrEmpty(note)) return "no note";
+        return points == null ? "-" : points.Min + ":" + string.Join(" ", points.Weights.Select(w => Math.Round(w * 1000).ToString()));
+    }
+
+    private static void TestPoints()
+    {
+        BattleCardRange small = Range(10002, 1, 3), large = Range(10004, 2, 6), counter;
+        Check(Points(4, 6, 10, new[] { large }) == "6:200 200 200 200 200", "one card, all of it as likely");
+        Check(Points(4, 5, 7, new[] { small }, Bonus(10002, 3)) == "7:1000", "a card that has been revealed");
+        Check(Points(4, 7, 13, new[] { small, large }) == "7:67 133 200 200 200 133 67", "two cards make the middle more likely");
+        Check(Points(4, 7, 13, new[] { small, large }, Bonus(10004, 6), Bonus(10002, 1)) == "11:1000", "both revealed, in any order");
+        Check(Points(4, 7, 13, new[] { small, large }, Bonus(10004, 6)) == "11:333 333 333", "one of the two revealed");
+        Check(Points(4, 14, 20, new[] { small, large }, Bonus(10004, 6), Bonus(10002, 1)) == "18:1000", "with seven more from somewhere else");
+        Check(Points(4, 7, 13, new[] { small, large }, Bonus(10004, 7)) == "7:67 133 200 200 200 133 67", "what has been revealed does not fit");
+        Check(Points(4, 7, 13, new[] { small, large }, Bonus(10004, 7), Bonus(10002, 1)) == "7:67 133 200 200 200 133 67", "only one of the two fits");
+        Check(Points(4, 8, 16, new[] { large, large }, Bonus(10004, 2), Bonus(10004, 6)) == "12:1000", "the same card twice");
+        Check(Points(4, 7, 14, new[] { small, large }) == "-" && Points(4, 5, 7, new BattleCardRange[0]) == "-", "the cards do not explain it");
+        Check(Points(4, 5, 7, new[] { small, default }) == "-" && Points(4, 5, 7, new[] { Range(10002, 3, 1) }) == "-", "a card that nobody knows");
+        Check(Points(4, 4, 260, new[] { Range(1, 0, 256), Range(2, 0, 256) }) == "-", "too much to work out");
+
+        // What the cards of the game are taken for: 1 attacks, 2 defends, 9 dodges.
+        int[] two = { 2, 6 }, dodges = { 0, 0, 2, 1 };
+        BattleCardRange played = BattleCardPointsMath.PlayedRange(10014, dodges, false, 9);
+        Check(played.IsValid && played.IsDodgeBonus && played.CardId == 10014, "a dodge counter of the defender is known");
+        Check(!BattleCardPointsMath.PlayedRange(10014, dodges, true, 9).IsValid, "the attacker has no use for one");
+        played = BattleCardPointsMath.PlayedRange(10004, two, false, 2);
+        Check(played.IsValid && !played.IsDodgeBonus && played.Min == 2 && played.Max == 6, "a defense card");
+        played = BattleCardPointsMath.PlayedRange(10003, two, true, 1);
+        Check(played.IsValid && played.Min == 2 && played.Max == 6, "an attack card");
+        Check(!BattleCardPointsMath.PlayedRange(10003, two, false, 1).IsValid && !BattleCardPointsMath.PlayedRange(10004, two, true, 2).IsValid, "one for the other side");
+        Check(!BattleCardPointsMath.PlayedRange(10004, two, false, 3).IsValid && !BattleCardPointsMath.PlayedRange(10004, new int[0], false, 2).IsValid, "something else, or nothing said about it");
+        counter = BattleCardPointsMath.PlayedRange(10014, dodges, false, 9);
+
+        // A dodge counter adds to the die of a dodge and nothing to the defense.
+        Check(Points(2, 4, 8, new[] { counter, large }) == "4:200 200 200 200 200", "it does not get in the way of the other card");
+        Check(Points(2, 4, 8, new[] { counter, large }, Bonus(10004, 6)) == "8:1000", "nor of what has been revealed about that");
+        Check(Points(2, 4, 8, new[] { large, counter }, Bonus(10014, 2), Bonus(10004, 6)) == "8:1000", "nor does its own two count");
+        Check(Points(2, 4, 8, new[] { large, counter }, Bonus(10014, 0), Bonus(10004, 6)) == "8:1000", "whatever the server says it adds");
+        Check(Points(2, 4, 8, new[] { large, counter }, Bonus(10014, 2)) == "4:200 200 200 200 200", "with only that one revealed the other is still open");
     }
 }

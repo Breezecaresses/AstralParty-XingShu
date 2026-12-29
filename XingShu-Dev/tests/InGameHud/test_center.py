@@ -113,6 +113,16 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("SetInt(XingShuConfigKeys.UiCenterDesktopStyle, next)", change)
         self.assertNotIn("UiCenterStyle,", change)
 
+    def test_cancelling_lets_go_before_it_puts_anything_back(self):
+        """A part that is still being dragged is saved once more when it is let go."""
+        placing = (CENTER / "CenterPlacing.cs").read_text(encoding="utf-8-sig")
+        cancel = placing.split("internal void CancelPlacing()", 1)[1].split("\n    }\n", 1)[0]
+        self.assertIn("Show?.Invoke(false)", cancel)
+        self.assertLess(cancel.index("Show?.Invoke(false)"), cancel.index("part.Back()"))
+        fight = (ROOT / "Utilities/FightHudPlacing.cs").read_text(encoding="utf-8-sig")
+        show = fight.split("internal static void Show(FightPlace place, bool on)", 1)[1].split("\n    }\n", 1)[0]
+        self.assertLess(show.index("Handle.LetGoOfAny();"), show.index("_now = place;"))
+
     def test_a_window_that_closed_itself_goes_away(self):
         tick = BOARD.split("private void TickBoard()", 1)[1].split("\n        }\n", 1)[0]
         self.assertLess(tick.index("AssistBallGUI.Instance?.SetMenuOpen(false);"), tick.index("if (!BoardSeen)"))

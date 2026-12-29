@@ -315,6 +315,84 @@ namespace XingShuRuntime.Utilities
             return true;
         }
 
+        /// <summary>
+        /// A card that has been played, for Points: one for this side, or a dodge card of the defender. Not valid if it is
+        /// anything else, as nobody can say what that adds.
+        /// </summary>
+        internal static BattleCardRange PlayedRange(int cardId, IReadOnlyList<int> configParams, bool isAttack, int effectType)
+        {
+            bool dodge = !isAttack && effectType == 9;
+            bool own = effectType == (isAttack ? 1 : 2) && configParams != null && configParams.Count >= 1;
+            return dodge || own ? ResolveCardRange(cardId, configParams, isAttack, effectType) : default;
+        }
+
+        /// <summary>
+        /// What one side can have before the die, each card with its own chances. Null if its cards do not explain the range that
+        /// the server gives: every value in it counts the same then.
+        /// </summary>
+        internal static KillProbabilityMath.Distribution Points(
+            int usual, int min, int max, List<BattleCardRange> played, List<BattleCardBonusEntry> revealed, out string note)
+        {
+            if (played.Count == 0)
+            {
+                note = "非卡牌随机效果的权重未知，按服务器范围整数等概率估计";
+                return null;
+            }
+            if (played.Count > 64)
+            {
+                note = "卡牌数量异常，按服务器范围整数等概率估计";
+                return null;
+            }
+            try
+            {
+                // Once as if nothing had been revealed, and once with what has been.
+                KillProbabilityMath.Distribution all = KillProbabilityMath.Fixed(usual), narrowed = all;
+                bool[] used = new bool[revealed.Count];
+                int matched = 0, counts = 0;
+                foreach (BattleCardBonusEntry bonus in revealed) if (bonus.CardId != DodgeCounter) counts++;
+                foreach (BattleCardRange card in played)
+                {
+                    // It adds to the die of a dodge, and nothing here.
+                    if (card.IsDodgeBonus) continue;
+                    if (!card.IsValid || card.Min > card.Max)
+                    {
+                        note = "存在未知卡牌或特殊效果，按服务器范围整数等概率估计";
+                        return null;
+                    }
+                    KillProbabilityMath.Distribution adds = KillProbabilityMath.Uniform(card.Min, card.Max);
+                    all = KillProbabilityMath.Add(all, adds);
+                    for (int i = 0; i < used.Length; i++)
+                    {
+                        if (used[i] || revealed[i].CardId != card.CardId || revealed[i].Bonus < card.Min || revealed[i].Bonus > card.Max) continue;
+                        used[i] = true;
+                        matched++;
+                        adds = KillProbabilityMath.Fixed(revealed[i].Bonus);
+                        break;
+                    }
+                    narrowed = KillProbabilityMath.Add(narrowed, adds);
+                }
+                if (all.Max - all.Min != max - min)
+                {
+                    note = "逐卡范围与服务器不同（特殊增幅），按服务器范围整数等概率估计";
+                    return null;
+                }
+                // A hero or a state can add something of its own, always the same.
+                KillProbabilityMath.Distribution shift = KillProbabilityMath.Fixed(min - all.Min);
+                if (counts > 0 && matched == counts)
+                {
+                    note = "逐卡离散卷积（已用服务器揭示卡牌点数收窄）";
+                    return KillProbabilityMath.Add(narrowed, shift);
+                }
+                note = "逐卡离散卷积（普通随机卡独立等概率假设，非整段均匀）";
+                return KillProbabilityMath.Add(all, shift);
+            }
+            catch (ArgumentException)
+            {
+                note = "随机范围过大，按服务器范围整数等概率估计";
+                return null;
+            }
+        }
+
         // Puts to each card what it has added. The server names the cards it speaks of, but not which of those that have been
         // played it means.
         internal static void Reveal(List<FightCard> cards, List<BattleCardBonusEntry> revealed, bool isAttack)
