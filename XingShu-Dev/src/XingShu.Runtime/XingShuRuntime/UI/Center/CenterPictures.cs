@@ -77,6 +77,7 @@ internal static class CenterPictures
         ["color-nickname"] = Lobby(150, 60, 660, ColorNickname),
         ["select-map-name"] = Lobby(150, 60, 660, SelectMap),
         ["portrait-choice"] = Lobby(150, 60, 660, PortraitChoice),
+        ["card-art-choice"] = Lobby(150, 60, 660, CardArtChoicePicture),
         ["static-portraits"] = Lobby(150, 60, 660, StaticPortraits),
     };
 
@@ -932,5 +933,26 @@ internal static class CenterPictures
         s.Shape(new[] { 500f, 226f, 522f, 245f, 500f, 264f }, 2f, Yellow);
         s.Box(540f, 114f, 160f, 262f, Pink, 14f, 4f);
         s.Head(115, 556f, 180f, 128f);
+    }
+
+    private static void CardArtChoicePicture(CenterSketch s)
+    {
+        string[] tags = { "原版", "自定义", "默认" };
+        for (int i = 0; i < 3; i++)
+        {
+            bool own = i == 1;
+            float x = 246f + i * 162f, y = own ? 112f : 128f, h = own ? 268f : 236f;
+            s.Box(x, y, 144f, h, own ? CenterSketch.Violet : CenterInk.Cell, 14f, own ? 6f : 4f, own ? Yellow : Ink);
+            s.Box(x + 16f, y + 22f, 112f, 112f, own ? Pink : 0x4E4668, 10f, 3f, own ? Yellow : Ink);
+            if (own)
+            {
+                s.Shape(new[] { x + 72f, y + 40f, x + 82f, y + 66f, x + 108f, y + 78f, x + 82f, y + 90f, x + 72f, y + 116f, x + 62f, y + 90f, x + 36f, y + 78f, x + 62f, y + 66f }, 2f, Yellow);
+            }
+            else
+            {
+                s.Circle(x + 72f, y + 78f, 24f, 0x7A719C);
+            }
+            s.Chip(x + 14f, y + h - 54f, 116f, tags[i], own ? Yellow : Plate, own ? OnYellow : CenterInk.Soft, 24f);
+        }
     }
 }

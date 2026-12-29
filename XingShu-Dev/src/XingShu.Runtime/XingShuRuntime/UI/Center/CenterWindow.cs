@@ -130,7 +130,7 @@ internal sealed partial class CenterWindow
     internal void Choose(string id)
     {
         _page = null;
-        _picking = _casting = false;
+        _picking = _casting = _cardCasting = false;
         if (_world.IsMobile && id == KeysPage) id = LookPage;
         if (id != LookPage && id != KeysPage && Find(id) == null) return;
         if (Chosen == KeysPage && id != KeysPage) _world.CancelKey();
@@ -188,6 +188,7 @@ internal sealed partial class CenterWindow
         if (looked.Length == 0) return false;
         if (Bare(item.Name).Contains(looked) || Bare(item.Hint).Contains(looked)) return true;
         if (item.Kind == CenterKind.Cast) return Sought(out _, out bool any) != null || any;
+        if (item.Kind == CenterKind.CardCast) return SoughtCard(out bool anyCard) != null || anyCard;
         if (item.Options != null)
             foreach (string option in item.Options)
                 if (Bare(option).Contains(looked)) return true;
@@ -266,6 +267,8 @@ internal sealed partial class CenterWindow
         else if (_picking && _pickWords.Length > 0) _pickWords = "";
         else if (_picking) EndPicking();
         else if (_casting) EndCasting();
+        else if (_cardCasting && _cardWords.Length > 0) _cardWords = "";
+        else if (_cardCasting) EndCardCasting();
         else if (QuickOpen) QuickOpen = false;
         else if (Query.Length > 0) Query = "";
         else _world.Close();
@@ -275,7 +278,7 @@ internal sealed partial class CenterWindow
     internal void ShowPage(string name)
     {
         _page = name;
-        _picking = _casting = false;
+        _picking = _casting = _cardCasting = false;
         Stale = true;
     }
 
@@ -289,7 +292,7 @@ internal sealed partial class CenterWindow
     internal void Leave()
     {
         ClosePage();
-        _picking = _casting = false;
+        _picking = _casting = _cardCasting = false;
         _drafts.Clear();
         if (Query.Length > 0) Search("");
     }
@@ -389,6 +392,7 @@ internal sealed partial class CenterWindow
             if (_page != null) DrawPage(root);
             else if (_picking) DrawPicker(root);
             else if (_casting) DrawCasting(root);
+            else if (_cardCasting) DrawCardCasting(root);
             else if (_world.Look == Beside) DrawBeside(root);
             else DrawTiles(root);
         }
@@ -409,6 +413,7 @@ internal sealed partial class CenterWindow
         float left = middle - wide * .5f;
         // Beside the pictures, under which there is more to press. The last line of the list there is seldom full.
         if (_casting) left = PageFrameX() + (PageWidth - Border - CastSide - 24f) * PageScale() - wide;
+        else if (_cardCasting) left = PageFrameX() + (PageWidth - Border - CardSide - 24f) * PageScale() - wide;
         CenterNode news = root.Group(Math.Max(minX, Math.Min(maxX, left)), _height - _safeB - (PlacingNow ? 210f : 96f), wide, 60f, _undo != null || Open ? "news" : "word");
         // Beside the button is not on what lies under it.
         news.Solid = _undo != null || Open;

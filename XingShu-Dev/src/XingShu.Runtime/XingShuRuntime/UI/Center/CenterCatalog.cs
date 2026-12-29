@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XingShuRuntime.UI.Center;
 
-internal enum CenterKind { Note, Switch, Choice, Slider, Many, Button, Text, Swatch, Cast }
+internal enum CenterKind { Note, Switch, Choice, Slider, Many, Button, Text, Swatch, Cast, CardCast }
 
 /// <summary>One line of the settings of a feature. What it reads and writes is in CenterBindings, under Feature/Id.</summary>
 internal sealed class CenterItem
@@ -84,6 +84,10 @@ internal static class CenterCatalog
     // One choice for each character, or for each of its skins. Who there is comes from the running game.
     private static CenterItem H(string id, string name, string hint = null) =>
         new CenterItem { Kind = CenterKind.Cast, Id = id, Name = name, Hint = hint };
+
+    // One choice for each hand card or event card (custom image / force vanilla / follow default).
+    private static CenterItem K(string id, string name, string hint = null) =>
+        new CenterItem { Kind = CenterKind.CardCast, Id = id, Name = name, Hint = hint };
 
     // The text of a note comes from its binding when it has one. Without a text the note is left out.
     private static CenterItem N(string id, string text = null) =>
@@ -616,6 +620,22 @@ internal static class CenterCatalog
             Group = "view", Id = "portrait-choice", Tab = 44, Title = "立绘|版本", Old = "纯真天使 正常版 原版立绘 直播模式 总开关 角色 分皮肤 全部皮肤",
             What = "给单个角色或单套皮肤指定用纯真天使还是正常版立绘，其他的仍按游戏的设置显示。其他玩家看到的不变。",
             First = new[] { H("who", "每个角色用哪一版") },
+        },
+        new CenterFeature
+        {
+            Group = "view", Id = "card-art-choice", Tab = 45, Title = "自定|手牌", Old = "自定义手牌 手牌替换 卡面替换 事件牌 卡图 modimg custom_cards",
+            What = "给单张手牌或事件牌指定自定义图片，或者强制恢复游戏原版卡面；不用改文件名，在看图窗口里点选即可，对局里马上刷新。其他玩家看到的不变。",
+            First = new[]
+            {
+                K("cards", "每张卡牌用什么图"),
+                G("crop", "非方形图片怎么放", "原版卡面是正方形，选图不是正方形时按这个方式适配", "居中铺满", "完整留边"),
+            },
+            More = new[]
+            {
+                N("where"),
+                B("folder", "素材文件夹", "打开文件夹", "把任意 PNG 或 JPG 图片放进去即可在看图窗口里点选"),
+                B("refresh", "图片有变化时", "重新扫描"),
+            },
         },
         new CenterFeature
         {

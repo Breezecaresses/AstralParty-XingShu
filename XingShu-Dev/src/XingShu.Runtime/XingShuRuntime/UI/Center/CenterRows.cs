@@ -247,6 +247,7 @@ internal sealed partial class CenterWindow
                 return next;
             }
             case CenterKind.Cast: return DrawCast(line, binding, w, idle, found);
+            case CenterKind.CardCast: return DrawCardCast(line, binding, w, idle, found);
             case CenterKind.Swatch:
             {
                 float wide = item.Colors.Length * 52f - 8f;

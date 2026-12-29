@@ -19,7 +19,7 @@ internal sealed partial class CenterWindow
     private string _pickWords = "";
     private int _pickStands;
 
-    internal bool Picking => _picking || _casting;
+    internal bool Picking => _picking || _casting || _cardCasting;
 
     /// <summary>alone: from the small panel of the ball. The window goes away again together with it.</summary>
     internal void BeginPicking(bool alone)

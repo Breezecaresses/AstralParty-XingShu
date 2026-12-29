@@ -23,7 +23,7 @@ internal static class CenterArt
     {
         internal NTexture Texture;
         internal float Seen, Asked;
-        internal bool Coming, Lost;
+        internal bool Coming, Lost, Owned;
     }
 
     private static readonly Dictionary<string, Picture> Pictures = new Dictionary<string, Picture>();
@@ -65,11 +65,56 @@ internal static class CenterArt
             if (!one.Value.Coming && Time.unscaledTime - one.Value.Seen > Keep) Old.Add(one.Key);
         foreach (string address in Old)
         {
-            NTexture texture = Pictures[address].Texture;
+            Picture pic = Pictures[address];
             Pictures.Remove(address);
-            if (texture != null && !Gone(texture)) texture.ReleaseRef();
+            Release(pic);
         }
         Old.Clear();
+    }
+
+    internal static void ForgetCustomCardCache()
+    {
+        if (Pictures.Count == 0) return;
+        foreach (KeyValuePair<string, Picture> one in Pictures)
+        {
+            string k = one.Key;
+            if (k.StartsWith("cardfile:", StringComparison.Ordinal)
+                || k.StartsWith("cardthumb:", StringComparison.Ordinal)
+                || k.StartsWith("UT_HandCard_", StringComparison.OrdinalIgnoreCase)
+                || k.StartsWith("UT_Event_", StringComparison.OrdinalIgnoreCase))
+            {
+                Old.Add(k);
+            }
+        }
+        foreach (string address in Old)
+        {
+            Picture pic = Pictures[address];
+            Pictures.Remove(address);
+            Release(pic);
+        }
+        Old.Clear();
+    }
+
+    private static void Release(Picture picture)
+    {
+        NTexture texture = picture?.Texture;
+        if (texture == null || Gone(texture)) return;
+        if (picture.Owned)
+        {
+            try
+            {
+                Texture native = texture.nativeTexture;
+                texture.Dispose();
+                if (native != null) UnityEngine.Object.Destroy(native);
+            }
+            catch
+            {
+            }
+        }
+        else
+        {
+            texture.ReleaseRef();
+        }
     }
 
     private static bool Gone(NTexture texture) => texture.disposed || texture.nativeTexture == null;
@@ -80,6 +125,41 @@ internal static class CenterArt
         picture.Asked = Time.unscaledTime;
         try
         {
+            if (address.StartsWith("vanilla:", StringComparison.Ordinal))
+            {
+                string real = address.Substring("vanilla:".Length);
+                SimpleSingletonProvider<TextureManager>.inst.AsyncLoad(real, texture => Take(picture, texture), () =>
+                {
+                    picture.Coming = false;
+                    picture.Lost = true;
+                }).Forget();
+                return;
+            }
+            bool isFile = address.StartsWith("cardfile:", StringComparison.Ordinal);
+            bool isThumb = !isFile && address.StartsWith("cardthumb:", StringComparison.Ordinal);
+            if (isFile || isThumb)
+            {
+                string rest = address.Substring(isFile ? "cardfile:".Length : "cardthumb:".Length);
+                int colon = rest.IndexOf(':');
+                int crop = 0;
+                string rel = rest;
+                if (colon > 0 && int.TryParse(rest.Substring(0, colon), out int parsed))
+                {
+                    crop = parsed;
+                    rel = rest.Substring(colon + 1);
+                }
+                NTexture local = CardArtChoiceRuntime.LoadPreviewTexture(rel, crop, isThumb);
+                picture.Coming = false;
+                if (local == null || Gone(local))
+                {
+                    picture.Lost = true;
+                    return;
+                }
+                picture.Owned = true;
+                picture.Lost = false;
+                picture.Texture = local;
+                return;
+            }
             // The game shows a picture that the player has put in its place.
             NTexture own = ModImgTextureLoader.TryResolve(address);
             if (own != null && !Gone(own))

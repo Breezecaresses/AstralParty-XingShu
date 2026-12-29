@@ -31,6 +31,7 @@ private static void BindView(CenterStore s)
     BindViewNickname(s);
     BindViewLobby(s);
     BindViewPortraitChoice(s);
+    BindViewCardArtChoice(s);
     BindViewPortraits(s);
     BindViewReplay(s);
     s.Press("plugin-manage/open", () => XingShuUICenter.OpenFullPage(23))
@@ -391,7 +392,10 @@ private static void BindViewLobby(CenterStore s)
     {
         // The method is not part of the Android build.
 #if !XINGSHU_ANDROID_PREVIEW
-        ToLobby(lobby => lobby.OpenMediaDirectory());
+        ToLobby(lobby =>
+        {
+            XingShuUICenter.TellBoard(lobby.OpenMediaDirectory() ? "已打开素材文件夹" : (Bare(lobby.StatusMsg) ?? "未能打开素材文件夹"));
+        });
 #endif
     })
         .ShownIf(() => !XingShuMobileUIHelper.IsMobile);
@@ -436,6 +440,39 @@ private static CenterBinding PortraitChoiceOf(CenterPortrait who)
     };
 }
 
+// ── card-art-choice ──
+
+internal static void BindViewCardArtChoice(CenterStore s)
+{
+    s.Switch("card-art-choice/on", () => CardArtChoice.Enabled, on => CardArtChoice.SetEnabled(on), XingShuConfigKeys.CardArtChoiceEnabledDefault);
+    s.Many("card-art-choice/cards", new CenterBinding[0]);
+    s.Choice("card-art-choice/crop", () => CardArtChoice.CropMode, mode => CardArtChoice.SetCropMode(mode), XingShuConfigKeys.CardArtCropModeDefault);
+    s.Note("card-art-choice/where", () =>
+    {
+        string dir = CardArtChoiceRuntime.ResolveCustomCardsDirectory();
+        return string.IsNullOrEmpty(dir) ? null : "自定义图片文件夹：" + dir;
+    });
+    s.Press("card-art-choice/folder", () =>
+    {
+        string msg = CardArtChoiceRuntime.OpenCustomCardsFolder();
+        if (!string.IsNullOrEmpty(msg)) XingShuUICenter.TellBoard(msg);
+    }).ShownIf(() => !XingShuMobileUIHelper.IsMobile);
+    s.Press("card-art-choice/refresh", () =>
+    {
+        CenterCardCast.Look(forceFiles: true);
+        CardArtChoiceRuntime.InvalidateTextureCache();
+        int count = CenterCardCast.CustomFiles.Count;
+        XingShuUICenter.TellBoard(count == 0 ? "已重新扫描，素材文件夹里还没有图片" : "已重新扫描，发现 " + count + " 张图片");
+    });
+    s.Also("card-art-choice", () =>
+    {
+        string was = CardArtChoice.Text;
+        if (was.Length == 0) return null;
+        CardArtChoice.Text = "";
+        return () => CardArtChoice.Text = was;
+    });
+}
+
 // ── static-portraits ──
 
 private static void BindViewPortraits(CenterStore s)
@@ -459,7 +496,7 @@ private static void BindViewPortraits(CenterStore s)
         if (portraits == null) return;
         portraits.OpenFolderInternal(PortraitFolder(portraits));
         string said = Bare(portraits.StatusMsg);
-        if (said != null && said.Contains("失败")) XingShuUICenter.TellBoard(said);
+        XingShuUICenter.TellBoard(said != null && said.Contains("失败") ? said : "已打开图片文件夹");
     })
         .SaysNow(() => XingShuMobileUIHelper.IsMobile ? "目录与路径设置" : null)
         .LabelNow(() => XingShuMobileUIHelper.IsMobile ? "打开设置" : null);

@@ -10,7 +10,7 @@ BINDINGS = "\n".join(path.read_text(encoding="utf-8-sig") for path in sorted(CEN
 BOARD = (ROOT / "UI/XingShuUICenter.Board.cs").read_text(encoding="utf-8-sig")
 CENTRE = (ROOT / "UI/XingShuUICenter.cs").read_text(encoding="utf-8-sig")
 # What may stand behind a line of the catalogue, by the short name it is written with.
-KINDS = {"S": {"Switch"}, "G": {"Choice", "Bind"}, "P": {"Many"}, "R": {"Slide", "Percent"}, "B": {"Press"}, "T": {"Text"}, "N": {"Note"}, "C": {"Choice"}, "H": {"Many"}}
+KINDS = {"S": {"Switch"}, "G": {"Choice", "Bind"}, "P": {"Many"}, "R": {"Slide", "Percent"}, "B": {"Press"}, "T": {"Text"}, "N": {"Note"}, "C": {"Choice"}, "H": {"Many"}, "K": {"Many"}}
 
 
 def features():
@@ -20,7 +20,7 @@ def features():
     for block in body.split("new CenterFeature\n")[1:]:
         name = re.search(r'\bId = "([^"]+)"', block)[1]
         block = block.split("\n        },", 1)[0]
-        lines = re.findall(r'\b([SGPRBTNCH])\("([^"]+)"', block)
+        lines = re.findall(r'\b([SGPRBTNCHK])\("([^"]+)"', block)
         lines += [("C", item) for item in re.findall(r'Kind = CenterKind\.Swatch, Id = "([^"]+)"', block)]
         places = re.search(r"Places = new\[\] \{([^}]*)\}", block)
         found[name] = {
@@ -96,7 +96,7 @@ class CenterContracts(unittest.TestCase):
 
     def test_what_can_be_shown_without_the_game_does_not_know_unity(self):
         for name in ("CenterCatalog", "CenterBinding", "CenterNode", "CenterGlyphs", "CenterWorld", "CenterWindow", "CenterRows", "CenterLooks",
-                     "CenterPicker", "CenterPlacing", "CenterSketch", "CenterPictures", "CenterRaster", "CenterLines", "CenterPortraits"):
+                     "CenterPicker", "CenterPlacing", "CenterSketch", "CenterPictures", "CenterRaster", "CenterLines", "CenterPortraits", "CenterCardArt"):
             self.assertNotIn("UnityEngine", (CENTER / (name + ".cs")).read_text(encoding="utf-8-sig"), name)
 
     def test_nothing_is_claimed_or_bought_while_it_is_only_set(self):

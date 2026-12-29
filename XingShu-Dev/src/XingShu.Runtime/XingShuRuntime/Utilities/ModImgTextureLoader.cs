@@ -55,6 +55,24 @@ namespace XingShuRuntime.Utilities
                 return null;
             }
 
+            NTexture cardArtTex = CardArtChoiceRuntime.TryResolve(url, out bool forceVanillaCard);
+            if (cardArtTex != null)
+            {
+                DynamicCardVideoManager.ClearLoader(loader);
+                lock (Sync)
+                {
+                    _hitCount++;
+                    _lastAttemptedUrl = url;
+                    _lastMatchedKey = "cardart:" + url;
+                }
+                return cardArtTex;
+            }
+            if (forceVanillaCard)
+            {
+                DynamicCardVideoManager.ClearLoader(loader);
+                return null;
+            }
+
             if (loader != null)
             {
                 NTexture dynamicTex = DynamicCardVideoManager.TryResolve(loader, url);
@@ -92,6 +110,22 @@ namespace XingShuRuntime.Utilities
 
             try
             {
+                NTexture cardArtTex = CardArtChoiceRuntime.TryResolve(url, out bool forceVanillaCard);
+                if (cardArtTex != null)
+                {
+                    lock (Sync)
+                    {
+                        _hitCount++;
+                        _lastAttemptedUrl = url;
+                        _lastMatchedKey = "cardart:" + url;
+                    }
+                    return cardArtTex;
+                }
+                if (forceVanillaCard)
+                {
+                    return null;
+                }
+
                 if (!LauncherModules.CanLoad("StaticPortraitGUI") || !StaticPortraitGUI.IsEnabled)
                 {
                     return null;
@@ -329,6 +363,27 @@ namespace XingShuRuntime.Utilities
                 }
             }
             return null;
+        }
+
+        internal static bool HasLooseFile(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return false;
+            try
+            {
+                if (!LauncherModules.CanLoad("StaticPortraitGUI") || !StaticPortraitGUI.IsEnabled) return false;
+                string modImgDir = ResolveModImgDirectory();
+                if (string.IsNullOrEmpty(modImgDir)) return false;
+                lock (Sync)
+                {
+                    EnsureIndexLocked(modImgDir);
+                    string path = LookupFilePathLocked(url);
+                    return !string.IsNullOrEmpty(path) && File.Exists(path);
+                }
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static void MaybeWriteStatusLocked(string modImgDir, bool force)

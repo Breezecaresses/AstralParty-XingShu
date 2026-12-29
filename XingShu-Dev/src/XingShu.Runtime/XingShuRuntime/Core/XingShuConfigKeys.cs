@@ -1097,4 +1097,12 @@ internal static class XingShuConfigKeys
 	internal const string SkipAnimationPreserveOwnBattle = "XINGSHU_SKIP_ANIM_PRESERVE_OWN";
 	internal const bool SkipAnimationPreserveOwnBattleDefault = false;
 	internal const string SkipAnimationHotkey = "XINGSHU_SKIP_ANIM_HOTKEY";
+
+	// 自定义手牌卡面独立模块（card-art-choice：按单张手牌/事件牌单独指定自定义图片、强制原版或跟随默认，支持裁剪适配与局内实时刷新）
+	internal const string CardArtChoiceEnabled = "XINGSHU_CARD_ART_CHOICE_ENABLED";
+	internal const bool CardArtChoiceEnabledDefault = true;
+	internal const string CardArtChoices = "XINGSHU_CARD_ART_CHOICES_V1";
+	internal const string CardArtChoicesDefault = "";
+	internal const string CardArtCropMode = "XINGSHU_CARD_ART_CROP_MODE";
+	internal const int CardArtCropModeDefault = 0; // 0=居中铺满裁剪, 1=完整显示留边
 }

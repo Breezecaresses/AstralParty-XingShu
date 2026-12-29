@@ -2841,6 +2841,13 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 		}
 		try
 		{
+			NTexture customCardTex = CardArtChoiceRuntime.TryResolve(text, out _);
+			if (customCardTex != null && !customCardTex.disposed && customCardTex.nativeTexture != null && customCardTex.width > 4 && customCardTex.height > 4)
+			{
+				targetImg.texture = customCardTex;
+				targetImg.visible = true;
+				return;
+			}
 			TextureManager inst = SimpleSingletonProvider<TextureManager>.inst;
 			if (inst != null)
 			{
