@@ -687,11 +687,21 @@ internal static class CenterPictures
 
     private static void SelectMap(CenterSketch s)
     {
-        int[] heroes = { 101, 102, 115, 121, 123, 126 };
-        s.Box(294f, 112f, 370f, 54f, Yellow, 12f, 4f);
-        for (int i = 0; i < 6; i++) s.Box(294f + i % 3 * 126f, 178f + i / 3 * 102f, 118f, 94f, CenterInk.Cell, 12f, 4f);
-        for (int i = 0; i < 6; i++) s.Head(heroes[i], 316f + i % 3 * 126f, 189f + i / 3 * 102f, 72f);
-        s.Words("落日森林，噩梦", 479f, 149f, 29f, OnYellow);
+        int[] heroes = { 101, 121, 115, 126 };
+        for (int i = 0; i < 4; i++)
+        {
+            float x = 172f + i * 126f;
+            s.Box(x, 116f, 114f, 262f, CenterInk.Cell, 12f, 4f);
+            s.Rect(x + 12f, 340f, 90f, 24f, 8f, 0x6D648C);
+        }
+        for (int i = 0; i < 4; i++) s.Head(heroes[i], 182f + i * 126f, 204f, 94f);
+        // It stands at the edge of the screen and goes on behind it.
+        s.Box(704f, 140f, 140f, 222f, Plate, 16f, 4f);
+        s.Box(700f, 118f, 92f, 42f, Yellow, 9f, 4f);
+        s.Words("地图", 746f, 148.5f, 27f, OnYellow);
+        const string Name = "落日森林", Level = "噩梦";
+        for (int i = 0; i < Name.Length; i++) s.Words(Name.Substring(i, 1), 774f, 202f + i * 45f, 40f, White);
+        for (int i = 0; i < Level.Length; i++) s.Words(Level.Substring(i, 1), 728f, 198f + i * 30f, 26f, Yellow);
     }
 
     private static void StaticPortraits(CenterSketch s)

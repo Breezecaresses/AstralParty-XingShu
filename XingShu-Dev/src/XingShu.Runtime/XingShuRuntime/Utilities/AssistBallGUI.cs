@@ -2261,6 +2261,9 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 		XingShuRuntime.UI.XingShuUICenter.SetQuickOpen(_visible && _menuOpen, BallOnScreen);
 	}
 
+	// The same for whoever has to stay out of its way. Empty while it is not there.
+	internal static Rect BallShare => Instance == null || !Instance._visible ? default(Rect) : Instance.BallOnScreen;
+
 	// In shares of the screen, from its upper left corner.
 	private Rect BallOnScreen
 	{

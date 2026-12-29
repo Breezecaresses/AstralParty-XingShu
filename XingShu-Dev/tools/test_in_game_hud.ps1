@@ -13,6 +13,7 @@ $null = New-Item -ItemType Directory -Force -Path $taskOutput
 $taskHead = 'Utilities/PlayerHeadLayout', 'Utilities/PlayerHeadShape', 'Engine/MonsterBadgeModel'
 $taskTests = [ordered]@{
     'InGameHud/StatsBoardTests' = 'Utilities/StatsBoardData', 'Utilities/StatsBoardSheet', 'Utilities/StatsBoardLook', 'Utilities/StatsReport', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
+    'InGameHud/HeroPickTests' = 'Utilities/HeroPickLayout', 'Utilities/HeroPickDraw', 'Utilities/StatsBoardSheet', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/BallTests' = 'UI/Ball/BallCells', 'UI/Ball/BallLook', 'UI/Ball/BallMotion', 'UI/Ball/BallDuck', 'UI/Ball/BallUfo', 'UI/Ball/BallCarton', 'UI/Ball/BallMug', 'UI/Ball/BallSign', 'UI/Ball/BallPatch', 'UI/Ball/BallTile', 'UI/Ball/BallHandheld'
     'InGameHud/PlayerHeadLayoutTests' = $taskHead
     'InGameHud/PlayerHeadShapeTests' = $taskHead
