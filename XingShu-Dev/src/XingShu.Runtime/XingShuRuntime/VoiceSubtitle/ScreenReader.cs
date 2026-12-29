@@ -9,6 +9,7 @@ using GameLogic;
 using Tools;
 using UI;
 using UnityEngine;
+using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.VoiceSubtitle;
 
@@ -286,6 +287,13 @@ internal sealed class ScreenReader
 		{
 			_board = null;
 			s.Board = null;
+			// It lies where a line would go. The raised cards have to stay the first ones, as they are looked up by number.
+			// Once it has been moved up from there, it is in nobody's way.
+			if (FightHudRuntime.TryGetShelf(out PanelBox shelf) && shelf.Bottom > s.H * .5f + 60f)
+			{
+				s.Settled.Add(new Box(shelf.X, shelf.Y, shelf.Right, shelf.Bottom));
+				num2 = num2 * 31 + (long)shelf.Y;
+			}
 		}
 		UIBattleInfoPanel uIBattleInfoPanel = Board();
 		s.BigWords = uIBattleInfoPanel != null && (Shown(uIBattleInfoPanel.com_LandTip) || Shown(uIBattleInfoPanel.txt_DicePoint));

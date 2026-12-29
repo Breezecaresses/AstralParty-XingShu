@@ -4,13 +4,20 @@ using System.Globalization;
 
 namespace XingShuRuntime.Utilities;
 
-internal struct HandDefenseCard
+/// <summary>A card of the hand that can be played in a fight: for defense, or to attack.</summary>
+internal struct HandFightCard
 {
+    /// <summary>Which card of the hand it is. Two of the same kind share a CardId.</summary>
+    internal int Guid;
     internal int CardId;
     internal string Name;
     internal int MinBonus;
     internal int MaxBonus;
     internal int Cost;
+    /// <summary>What it adds to the whole attack in percent, after the die.</summary>
+    internal int More;
+    /// <summary>He gets another card for it, so that he holds as many as before.</summary>
+    internal bool Back;
 }
 
 internal enum DefenseVerdictTone
@@ -38,6 +45,18 @@ internal sealed class DefenseAdvicePlan
     internal double DodgeSuccessProbability;
     internal int RecommendedCardCount;
     internal bool RecommendDodge;
+    /// <summary>The cards to play now. Empty when the advice is to keep them.</summary>
+    internal readonly List<HandFightCard> RecommendedCards = new List<HandFightCard>(3);
+    /// <summary>Whether he has defense cards that he can pay for, and any that he cannot.</summary>
+    internal bool HasPlayableCards, HasUnaffordableCards;
+    /// <summary>What defending costs as things are, without another card: with the best rolls and with the worst.</summary>
+    internal long DefendLossMin, DefendLossMax;
+    /// <summary>What a dodge costs that fails. Nothing takes anything off the attack then.</summary>
+    internal long DodgeFailLossMin, DodgeFailLossMax;
+    /// <summary>He is as good as knocked out by a loss of this much, because the poison takes the rest.</summary>
+    internal long HealthAfterPoison;
+    /// <summary>He could stand the hit itself, but not with the poison after it, whatever is rolled.</summary>
+    internal bool PoisonDecides;
 }
 
 internal struct DefenseHazardContext
@@ -78,15 +97,35 @@ internal static class DefensePointMath
     /// <summary>
     /// Native dodge formula verified from FightWindow::RefreshDodgeInfo:
     /// dodge succeeds when defense die > attackPoint (or == 6 when attackPoint == 6).
+    /// Without dice of their own both throw a fair one. dodgeMore: what a card like 闪避反击 adds to the one that dodges.
     /// </summary>
-    internal static double ComputeDodgeSuccessProbability(int revealedAttackPoint, bool dodgeAvailable)
+    internal static double ComputeDodgeSuccessProbability(int revealedAttackPoint, bool dodgeAvailable, KillProbabilityMath.Distribution attackDie = null,
+        KillProbabilityMath.Distribution dodgeDie = null, int dodgeMore = 0)
     {
         if (!dodgeAvailable) return 0.0;
         if (revealedAttackPoint >= 1 && revealedAttackPoint <= 6)
         {
-            return revealedAttackPoint == 6 ? (1.0 / 6.0) : ((6.0 - revealedAttackPoint) / 6.0);
+            return Escapes(revealedAttackPoint, dodgeDie, dodgeMore);
         }
-        return 16.0 / 36.0;
+        if (attackDie == null) attackDie = KillProbabilityMath.Uniform(1, 6);
+        double escapes = 0.0;
+        for (int i = 0; i < attackDie.Weights.Length; i++)
+        {
+            escapes += attackDie.Weights[i] * Escapes(attackDie.Min + i, dodgeDie, dodgeMore);
+        }
+        return KillProbabilityMath.Certain(escapes);
+    }
+
+    private static double Escapes(int point, KillProbabilityMath.Distribution die, int more)
+    {
+        if (die == null) die = KillProbabilityMath.Uniform(1, 6);
+        double sum = 0.0;
+        for (int i = 0; i < die.Weights.Length; i++)
+        {
+            int thrown = die.Min + i + more;
+            if (thrown > point || thrown >= 6) sum += die.Weights[i];
+        }
+        return KillProbabilityMath.Certain(sum);
     }
 
     internal static string FormatPercent(double p)
@@ -110,11 +149,16 @@ internal static class DefensePointMath
         int revealedAttackPoint,
         long hp,
         long bonusDamage,
-        IReadOnlyList<HandDefenseCard> unplayedHandCards,
+        IReadOnlyList<HandFightCard> unplayedHandCards,
         int residueCost,
         bool dodgeAvailable,
         DefenseHazardContext hazard = default,
-        DefenseAdvicePhase phase = DefenseAdvicePhase.CardSelect)
+        DefenseAdvicePhase phase = DefenseAdvicePhase.CardSelect,
+        KillProbabilityMath.Distribution attackDie = null,
+        int attackMore = 0,
+        KillProbabilityMath.Distribution defenseDie = null,
+        KillProbabilityMath.Distribution dodgeDie = null,
+        int dodgeMore = 0)
     {
         // Equivalent HP per Fenjue v1.3 Basics #22 & Map #6:
         // Start-of-turn order is 以毒攻毒回血 > 赤红之毒扣血 > 治愈回血.
@@ -123,15 +167,16 @@ internal static class DefensePointMath
         long effectiveHp = Math.Max(1L, hp + Math.Max(0, hazard.FlatDamageReduction) - effectivePoison);
         bool poisonLethalAtOneHp = effectivePoison > 0 && hp <= 1L + effectivePoison;
 
-        var d6 = KillProbabilityMath.Uniform(1, 6);
+        var d6 = defenseDie ?? KillProbabilityMath.Uniform(1, 6);
         var atkDieDist = (revealedAttackPoint >= 1 && revealedAttackPoint <= 6)
             ? KillProbabilityMath.Fixed(revealedAttackPoint)
-            : d6;
-        var atkTotal = KillProbabilityMath.Add(attackBeforeDice, atkDieDist);
+            : attackDie;
+        // The attacker throws a die of his own if he is a monster, and one of his cards raises all of it.
+        var atkTotal = KillProbabilityMath.Thrown(attackBeforeDice, atkDieDist, attackMore);
         var baseDefTotal = KillProbabilityMath.Add(defenseBeforeDice, d6);
 
         EvaluateDamageOutcomes(atkTotal, baseDefTotal, effectiveHp, bonusDamage, out double baseKo, out double baseMinDmgProb);
-        double dodgeProb = ComputeDodgeSuccessProbability(revealedAttackPoint, dodgeAvailable);
+        double dodgeProb = ComputeDodgeSuccessProbability(revealedAttackPoint, dodgeAvailable, attackDie, dodgeDie, dodgeMore);
         double defSurvive = Math.Max(0.0, Math.Min(1.0, 1.0 - baseKo));
 
         var plan = new DefenseAdvicePlan
@@ -145,6 +190,15 @@ internal static class DefensePointMath
         long minAtk = atkTotal.Min;
         long floorDef = MinimumDamageDefense(maxAtk);
         long surviveDef = SurviveDefense(maxAtk, effectiveHp, bonusDamage);
+
+        long flat = bonusDamage - Math.Max(0, hazard.FlatDamageReduction);
+        plan.DefendLossMin = Math.Max(0L, Math.Max(1L, minAtk - baseDefTotal.Max) + flat);
+        plan.DefendLossMax = Math.Max(0L, Math.Max(1L, maxAtk - baseDefTotal.Min) + flat);
+        plan.DodgeFailLossMin = Math.Max(0L, minAtk + flat);
+        plan.DodgeFailLossMax = Math.Max(0L, maxAtk + flat);
+        plan.HealthAfterPoison = hp - effectivePoison;
+        plan.PoisonDecides = effectivePoison > 0 && baseKo >= 0.9999 && plan.DefendLossMin < hp;
+
         string dodgeText = dodgeAvailable
             ? ("闪避成功率 [color=#73DAFF]" + FormatPercent(dodgeProb) + "[/color]")
             : "本次不可闪避";
@@ -166,6 +220,17 @@ internal static class DefensePointMath
         // =====================================================================
         if (phase == DefenseAdvicePhase.DiceChoice)
         {
+            // Some dice cannot fail to dodge, and then it costs nothing at all.
+            if (dodgeAvailable && dodgeProb >= 1.0 && plan.DefendLossMax > 0)
+            {
+                plan.Tone = DefenseVerdictTone.Safe;
+                plan.RecommendDodge = true;
+                plan.Headline = "直接点闪避（必定成功）";
+                plan.CardActionLine = "闪避 [color=#67E480]100% 成功[/color]，不会受到伤害";
+                plan.DiceAndDodgeLine = dodgeText;
+                return plan;
+            }
+
             if (surviveDef < 0)
             {
                 plan.Tone = DefenseVerdictTone.DangerDodge;
@@ -218,7 +283,7 @@ internal static class DefensePointMath
         // Phase A: Card Selection Phase
         // =====================================================================
         // Filter playable defense cards strictly by remaining cost & valid bounds.
-        var candidates = new List<HandDefenseCard>();
+        var candidates = new List<HandFightCard>();
         bool hasUnaffordableCards = false;
         int safeResidueCost = Math.Max(0, residueCost);
         if (unplayedHandCards != null)
@@ -254,6 +319,8 @@ internal static class DefensePointMath
             cmp = a.Cost.CompareTo(b.Cost);
             return cmp != 0 ? cmp : a.MinBonus.CompareTo(b.MinBonus);
         });
+        plan.HasPlayableCards = candidates.Count > 0;
+        plan.HasUnaffordableCards = hasUnaffordableCards;
 
         // If player has NO affordable/playable defense cards in hand during CardSelect,
         // NEVER suggest playing or saving defense cards — only show clean survival / dodge outlook.
@@ -334,7 +401,7 @@ internal static class DefensePointMath
         {
             plan.Tone = DefenseVerdictTone.Safe;
             plan.Headline = "当前稳扛，可留牌不交";
-            HandDefenseCard? singleHelpCard = null;
+            HandFightCard? singleHelpCard = null;
             if (baseMinDmgProb < 0.999)
             {
                 for (int i = 0; i < candidates.Count; i++)
@@ -357,13 +424,13 @@ internal static class DefensePointMath
         }
 
         // Search subsets of size 1..3 (with total cost <= residueCost)
-        var bestSafeSubset = new List<HandDefenseCard>();
+        var bestSafeSubset = new List<HandFightCard>();
         bool foundSafe = false;
         int bestSafeCount = int.MaxValue;
         int bestSafeCost = int.MaxValue;
         int bestSafeBonusSum = int.MaxValue;
 
-        var bestMinKoSubset = new List<HandDefenseCard>();
+        var bestMinKoSubset = new List<HandFightCard>();
         double minKo = baseKo;
         int minKoCount = 0;
         int minKoCost = 0;
@@ -420,11 +487,15 @@ internal static class DefensePointMath
             }
         }
 
-        if (foundSafe)
+        // The more likely a dodge is, the less it is worth to spend cards. Only special dice get this far.
+        const double SureDodge = 0.6;
+        bool sure = dodgeAvailable && dodgeProb >= 1.0;
+        if (foundSafe && !sure)
         {
             plan.Tone = DefenseVerdictTone.PlayCards;
             plan.BestCardKoProbability = 0.0;
             plan.RecommendedCardCount = bestSafeSubset.Count;
+            plan.RecommendedCards.AddRange(bestSafeSubset);
             string names = JoinCardNames(bestSafeSubset);
             plan.Headline = $"出 {bestSafeSubset.Count} 张「{names}」稳扛！";
             plan.CardActionLine = $"不交牌击飞 [color=#FF6B81]{FormatPercent(baseKo)}[/color] → 出 {bestSafeSubset.Count} 张「{names}」降至 [color=#67E480]0%[/color]";
@@ -437,7 +508,7 @@ internal static class DefensePointMath
         bool hasHelpfulCards = bestMinKoSubset.Count > 0 && minKo < baseKo - 0.005;
 
         // Check whether hard defense even with hand cards + max roll 6 is still worse than dodging
-        if (bestSurvive <= 0.0001 || (dodgeAvailable && dodgeProb > bestSurvive + 0.03 && minKo >= 0.40))
+        if (bestSurvive <= 0.0001 || (dodgeAvailable && (sure || dodgeProb > bestSurvive + 0.03 && (minKo >= 0.40 || dodgeProb > SureDodge))))
         {
             plan.Tone = DefenseVerdictTone.DangerDodge;
             plan.RecommendDodge = dodgeAvailable;
@@ -463,6 +534,7 @@ internal static class DefensePointMath
         {
             plan.Tone = DefenseVerdictTone.PlayCards;
             plan.RecommendedCardCount = bestMinKoSubset.Count;
+            plan.RecommendedCards.AddRange(bestMinKoSubset);
             string names = JoinCardNames(bestMinKoSubset);
             plan.Headline = $"建议出 {bestMinKoSubset.Count} 张「{names}」降险";
             plan.CardActionLine = $"不交牌击飞 [color=#FF6B81]{FormatPercent(baseKo)}[/color] → 出后降至 [color=#FFD85A]{FormatPercent(minKo)}[/color]";
@@ -503,7 +575,7 @@ internal static class DefensePointMath
         return needStr + " · " + dodgeText;
     }
 
-    private static KillProbabilityMath.Distribution TryAddCard(KillProbabilityMath.Distribution current, HandDefenseCard card)
+    private static KillProbabilityMath.Distribution TryAddCard(KillProbabilityMath.Distribution current, HandFightCard card)
     {
         try
         {
@@ -518,7 +590,7 @@ internal static class DefensePointMath
         }
     }
 
-    private static void CollectMask(List<HandDefenseCard> cards, int mask, List<HandDefenseCard> dest)
+    private static void CollectMask(List<HandFightCard> cards, int mask, List<HandFightCard> dest)
     {
         dest.Clear();
         for (int i = 0; i < cards.Count; i++)
@@ -527,7 +599,7 @@ internal static class DefensePointMath
         }
     }
 
-    private static string JoinCardNames(List<HandDefenseCard> cards)
+    private static string JoinCardNames(List<HandFightCard> cards)
     {
         if (cards.Count == 1) return cards[0].Name;
         var arr = new string[cards.Count];

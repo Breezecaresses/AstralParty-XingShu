@@ -160,20 +160,20 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceStretchTop(_offsetYSlider.GetComponent<RectTransform>(), 486f, 30f, 40f);
             onPeekOffset = _peek.After(_offsetYSlider, offLabel, _offsetYText);
 
-            // Card 2: Excluded Buff IDs filter (matching BattleBuffDisplay)
+            // Card 2: States to leave out, by name. Numbers from earlier still count.
             GameObject filterCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_CombatDetailExclude", 184f);
-            Text fTitle = XingShuUIFactory.CreateText(filterCard, "FilterTitle", "按 Buff 编号排除（可选）", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text fTitle = XingShuUIFactory.CreateText(filterCard, "FilterTitle", "排除一些状态（可选）", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(fTitle.rectTransform, new Vector2(20f, -12f), new Vector2(360f, 24f));
 
             Text fHint = XingShuUIFactory.CreateText(filterCard, "FilterHint",
-                "鼠标悬停图标可查看每个 Buff 对应的 #编号；多个编号用英文逗号分隔，留空表示不过滤。",
+                "填状态的名字，用逗号隔开，例如：意外之财。留空表示不排除，以前填的编号仍然有效。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(fHint.rectTransform, 40f, 26f, 40f);
 
-            Text exBuffLabel = XingShuUIFactory.CreateText(filterCard, "ExBuffLabel", "不显示图标的 Buff 编号", 12, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+            Text exBuffLabel = XingShuUIFactory.CreateText(filterCard, "ExBuffLabel", "不显示这些状态", 12, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceTopLeft(exBuffLabel.rectTransform, new Vector2(20f, -74f), new Vector2(170f, 32f));
 
-            _excludeBuffInput = XingShuUIFactory.CreateInputField(filterCard, "ExBuffInput", "例如 10001,10002", CombatDetailHudRuntime.ExcludedBuffIdsRaw,
+            _excludeBuffInput = XingShuUIFactory.CreateInputField(filterCard, "ExBuffInput", "例如：意外之财，好运", CombatDetailHudRuntime.ExcludedBuffIdsRaw,
                 "combat_detail_ex_buff",
                 onEndEdit: text => { if (!_suppressCallbacks) { CombatDetailHudRuntime.SetExcludedBuffIds(text); UpdateSync(); } },
                 fontSize: 13);
@@ -183,10 +183,10 @@ namespace XingShuRuntime.UI
                 () => { CombatDetailHudRuntime.SetExcludedBuffIds(_excludeBuffInput != null ? _excludeBuffInput.text : ""); UpdateSync(); }, 68f, 32f, 12);
             XingShuViewCardHelper.PlaceTopRight(applyBuffBtn.GetComponent<RectTransform>(), new Vector2(-20f, -74f), new Vector2(68f, 32f));
 
-            Text exVfxLabel = XingShuUIFactory.CreateText(filterCard, "ExVfxLabel", "不播放特效的 Buff 编号", 12, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
+            Text exVfxLabel = XingShuUIFactory.CreateText(filterCard, "ExVfxLabel", "不播放这些状态的特效", 12, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceTopLeft(exVfxLabel.rectTransform, new Vector2(20f, -120f), new Vector2(170f, 32f));
 
-            _excludeVfxInput = XingShuUIFactory.CreateInputField(filterCard, "ExVfxInput", "例如 10001,10002", CombatDetailHudRuntime.ExcludedVfxIdsRaw,
+            _excludeVfxInput = XingShuUIFactory.CreateInputField(filterCard, "ExVfxInput", "例如：意外之财，好运", CombatDetailHudRuntime.ExcludedVfxIdsRaw,
                 "combat_detail_ex_vfx",
                 onEndEdit: text => { if (!_suppressCallbacks) { CombatDetailHudRuntime.SetExcludedVfxIds(text); UpdateSync(); } },
                 fontSize: 13);

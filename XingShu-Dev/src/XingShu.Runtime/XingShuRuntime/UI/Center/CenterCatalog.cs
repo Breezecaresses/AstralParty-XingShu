@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace XingShuRuntime.UI.Center;
@@ -13,7 +14,10 @@ internal sealed class CenterItem
     internal int[] Colors;
     internal float Least, Most, Step;
     // It changes something that can be on the screen now, so the window steps aside while it is dragged.
-    internal bool Live;
+    internal bool Live { get => _live && (Seen == null || Seen()); set => _live = value; }
+    private bool _live;
+    // What it changes is only there now and then: whether it is there now. Whoever knows the game puts it here.
+    internal Func<bool> Seen;
     // Shown only while the choice named here has this option.
     internal string When;
     internal int WhenOption;
@@ -98,7 +102,14 @@ internal static class CenterCatalog
         return item;
     }
 
+    private static CenterItem Live(CenterItem item)
+    {
+        item.Live = true;
+        return item;
+    }
+
     private static readonly string[] After = { "1–10 秒", "30 秒", "不收" };
+    private static readonly string[] FightStyles = { "贴着原版", "顶上记分牌", "手边一条" };
 
     internal static readonly CenterFeature[] Features =
     {
@@ -199,48 +210,53 @@ internal static class CenterCatalog
         // ── 战斗时 ──
         new CenterFeature
         {
-            Group = "fight", Id = "defense-hint", Tab = 13, Title = "防御|建议", Old = "防御闪避提示助手",
-            What = "有人打你时，建议你出哪张牌、选防御还是闪避，并写出各有多大机会不被击飞。",
-            First = new[] { R("size", "提示大小", 70, 160, 5) },
+            Group = "fight", Id = "defense-hint", Tab = 13, Title = "攻防|建议", Old = "防御闪避提示助手 防御建议 进攻 攻击牌",
+            What = "你攻击时，建议出哪张攻击牌。有人攻击你时，建议出哪张防御牌、选防御还是闪避。各有多大机会都会写出来，建议出的牌会描绿边。",
+            First = new[] { Live(G("style", "战斗界面样式", "四个战斗功能共用，更改或恢复默认时一起变", FightStyles)), S("attack", "我攻击时也给建议", "打玩家时，按对方不再出牌、选防御来算"), R("size", "提示大小", 70, 160, 5, hint: "用“手边一条”时大约到 120% 为止，想更大可以在“去画面上摆”里放大整条") },
+            Places = new[] { "board", "shelf" },
         },
         new CenterFeature
         {
             Group = "fight", Id = "combat-card-points", Tab = 14, Title = "战斗|点数", Old = "战斗牌点数",
-            What = "战斗时写出双方打了什么牌、每张加几点。",
-            First = new[] { S("others", "别人之间战斗时也显示") }, Places = new[] { "points" },
+            What = "战斗时写出双方的点数是怎么来的：原本有几点、出了什么牌、每张加几点、骰子掷出几点。",
+            First = new[] { Live(G("style", "战斗界面样式", "四个战斗功能共用，更改或恢复默认时一起变", FightStyles)), S("others", "别人之间战斗时也显示") },
+            Places = new[] { "points", "board", "shelf" },
         },
         new CenterFeature
         {
             Group = "fight", Id = "combat-detail-hud", Tab = 41, Title = "进战|状态", Old = "更详细的进战数据 摩西 破绽 特效 图标徽章",
-            What = "要打起来时，列出双方身上影响这一战的状态、筹码和技能。指着图标能看说明。",
+            What = "战斗时列出双方身上影响这一战的状态、筹码和技能。鼠标移到图标上，或在手机上按住，可以看说明。",
             First = new[]
             {
-                G("look", "怎么显示", "图标右下角是层数或充能，右上角是还剩几轮", "图标", "详细卡片"), S("early", "还没应战时就显示"), S("others", "别人之间战斗时也显示"),
-                R("size", "图标和卡片大小", 70, 180, 5),
+                Live(G("style", "战斗界面样式", "四个战斗功能共用，更改或恢复默认时一起变", FightStyles)),
+                G("look", "怎么显示", "图标右下角是层数或充能，右上角是还剩几轮或几回合", "图标", "详细卡片"), S("early", "还没应战时就显示"), S("others", "别人之间战斗时也显示"),
+                R("size", "图标和卡片大小", 70, 180, 5, hint: "“手边一条”里的图标最多比默认大两成"),
             },
             More = new[]
             {
-                S("names", "图标下面写名字"), S("chips", "显示影响这一战的筹码", "比如安全气囊、剑盾挂坠、鹰眼瞄具，有些要条件满足才列出"), S("all", "其余状态也一起列出"),
-                S("glow", "角色身上播放状态特效", "补上游戏在战斗画面里不播的那些，游戏自带的不受影响"), G("side", "放在哪里", "前两种会跟着“战斗点数”的牌走。在“去画面上摆”里拖动图标，就会变成“自己拖”", "出牌区下方", "出牌区上方", "两侧中段", "自己拖"),
-                R("height", "上下位置", -240, 240, 1, "", true, "往右拉是往下移"),
-                T("skip", "不显示这些状态", "指着图标能看到 # 后面的编号，多个用逗号隔开，留空就都显示", "保存"),
-                T("still", "不播放这些状态的特效", "也填编号，留空就都播放", "保存"),
+                S("names", "图标下面写名字"), S("chips", "显示影响这一战的筹码", "比如安全气囊、剑盾挂坠、电磁炮，有些要条件满足才列出"), S("all", "其余状态也一起列出"),
+                S("glow", "角色身上播放状态特效", "补上游戏在战斗画面里不播的那些，游戏自带的不受影响"), When("style", 0, G("side", "放在哪里", "需要微调时，可以点“去画面上摆”，直接拖动", "血条旁边", "点数上方", "两侧中段")),
+                // As far as they can be dragged, or touching this one would pull them back.
+                When("style", 0, R("height", "上下位置", -900, 900, 5, "", true, "往右拉是往下移")),
+                T("skip", "不显示这些状态", "填名字，逗号隔开，如：意外之财", "保存"),
+                T("still", "不播放这些状态的特效", "也填名字，留空就都播放", "保存"),
             },
-            Places = new[] { "cards" },
+            Places = new[] { "cards", "board", "shelf" },
             Thanks = "战斗状态的展示和角色身上的特效，灵感来自 BattleBuffDisplay（原作者：一路走来 / Glyceryl6）。",
         },
         new CenterFeature
         {
             Group = "fight", Id = "knockback-preview", Tab = 2, Title = "击飞|概率", Old = "击飞预测",
-            What = "算出这一下有多大机会把对方打飞。",
+            What = "算出这一下有多大机会把对方击飞。走棋时写在怪物旁边，战斗时写在战斗画面里。多数怪物掷出 5 和 6 的机会较小，概率已按统计比例计算。",
             First = new[]
             {
+                Live(G("style", "战斗界面样式", "四个战斗功能共用，更改或恢复默认时一起变", FightStyles)),
                 S("drag", "拖着攻击牌时先算进去", "牌还没打出去，概率就会变。每次启动游戏都会重新打开"),
-                G("tint", "数字颜色", null, "按概率变色", "固定一种"),
+                G("tint", "概率的颜色", null, "按概率变色", "固定一种"),
                 When("tint", 1, new CenterItem { Kind = CenterKind.Swatch, Id = "color", Name = "用哪一种", Colors = new[] { 0xFFD85A, 0xF4F7FF, 0x38BDF8, 0x4ADE80, 0xF87171 } }),
                 When("tint", 0, S("rainbow", "必定击飞时用彩虹色")),
             },
-            Places = new[] { "text" },
+            Places = new[] { "text", "board", "shelf" },
         },
         new CenterFeature
         {

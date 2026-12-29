@@ -115,6 +115,19 @@ internal static class PlayerStarBuffPolicy
         }
     }
 
+    // For every text, which one was the first to say the same.
+    internal static int[] FirstAlike(IList<string> texts)
+    {
+        var seen = new Dictionary<string, int>();
+        var first = new int[texts.Count];
+        for (int i = 0; i < first.Length; i++)
+        {
+            string text = texts[i] ?? "";
+            if (!seen.TryGetValue(text, out first[i])) seen[text] = first[i] = i;
+        }
+        return first;
+    }
+
     internal static HashSet<int> ParseIdSet(string raw)
     {
         var result = new HashSet<int>();

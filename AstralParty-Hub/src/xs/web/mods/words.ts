@@ -41,7 +41,7 @@ const WORDS: Record<string, Words> = {
 
   'action-assist': w('算准落在哪一格', 'know where you will land', '遥控骰子 点数 走几步 路线 寻路 自动走 目的地 自动过商店 放过怪物'),
   'landing-threat-count': w('避开挨打的格子', 'avoid the squares that hurt', '危险 安全 被怪物打 受击'),
-  'defense-hint': w('算准该防还是躲', 'know whether to block or dodge', '挡 存活率 防御 闪避 保命'),
+  'defense-hint': w('算准该出哪张牌', 'know which card to play', '挡 存活率 防御 闪避 保命 进攻 攻击牌 出牌'),
   'combat-card-points': w('看清双方的点数', 'see the points on both sides', '骰子 出牌 战斗牌 对拼'),
   'combat-detail-hud': w('看清进战的状态', 'see key combat buffs', '进战 关键buff 摩西 破绽 充能 气垫 鼠鼠护盾 反击 标记 蓝海晴'),
   'knockback-preview': w('算准能不能击飞', 'know if it will be a knockout', '打死 击杀 概率 打得过'),
@@ -165,7 +165,7 @@ const OFFICIAL_EN: Record<string, Two> = {
   'player-star-buffs': ['Buff Display', 'Buffs and debuffs next to every portrait'],
   'action-assist': ['Move Preview', 'Previews where you will land and the way there, then walks you there once you confirm'],
   'landing-threat-count': ['Landing Warning', 'How likely monsters are to hit you on each square you may land on'],
-  'defense-hint': ['Defense Helper', 'Your odds of surviving a block or a dodge, with a suggestion'],
+  'defense-hint': ['Defense Helper', 'Which cards to play when you attack or defend, and the odds of a block or a dodge'],
   'combat-card-points': ['Battle Card Points', 'The points of the cards both sides play'],
   'combat-detail-hud': ['Combat Details', 'Shows key buffs, shields, counters and marks when challenged or in a fight'],
   'knockback-preview': ['Knockout Forecast', 'The odds of knocking a monster out and the damage to expect'],

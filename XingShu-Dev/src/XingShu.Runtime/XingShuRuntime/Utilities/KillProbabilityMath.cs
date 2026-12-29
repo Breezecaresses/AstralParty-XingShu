@@ -117,6 +117,56 @@ public static class KillProbabilityMath
 		return new Distribution(checked(a.Min + b.Min), array);
 	}
 
+	// The points with the die in them. What is added to an attack in percent comes on top of both, and the game rounds it up.
+	internal static Distribution Thrown(Distribution points, Distribution die, int more = 0)
+	{
+		Distribution sum = Add(points, die ?? Uniform(1, 6));
+		if (more <= 0)
+		{
+			return sum;
+		}
+		int from = Raised(sum.Min, more);
+		double[] array = new double[checked(Raised(sum.Max, more) - from + 1)];
+		for (int i = 0; i < sum.Weights.Length; i++)
+		{
+			array[Raised(sum.Min + i, more) - from] += sum.Weights[i];
+		}
+		return new Distribution(from, array);
+	}
+
+	// What is certain adds up to a little less than that, and would be 99.9%.
+	internal static double Certain(double p)
+	{
+		return (p < 1e-12) ? 0.0 : ((p > 1.0 - 1e-12) ? 1.0 : p);
+	}
+
+	internal static int Raised(int points, int more)
+	{
+		return (points <= 0 || more <= 0) ? points : checked((int)(((long)points * (100L + more) + 99L) / 100L));
+	}
+
+	// How often a hit takes that much at least. Both sides have their dice in them.
+	internal static double Reaches(Distribution attack, Distribution defense, long hp, long damageBonus)
+	{
+		if (hp <= 1L + damageBonus)
+		{
+			return 1.0;
+		}
+		double num = 0.0;
+		double below = 0.0;
+		int next = 0;
+		for (int i = 0; i < attack.Weights.Length; i++)
+		{
+			long most = (long)attack.Min + i + damageBonus - hp;
+			while (next < defense.Weights.Length && (long)defense.Min + next <= most)
+			{
+				below += defense.Weights[next++];
+			}
+			num += attack.Weights[i] * below;
+		}
+		return Certain(num);
+	}
+
 	public static double Defend(Distribution attack, Distribution defense, int hp, int attackPoint = 0, int damageBonus = 0)
 	{
 		if (hp <= 0)
@@ -151,7 +201,12 @@ public static class KillProbabilityMath
 				num += attack.Weights[i] * defense.Weights[j] * num4 / ((double)(num3 - num2 + 1) * 6.0);
 			}
 		}
-		return Math.Max(0.0, Math.Min(1.0, num));
+		return Certain(num);
+	}
+
+	private static bool Fits(int min, int max, int more)
+	{
+		return ((long)max - min + 6L) * (100L + Math.Max(0, more)) / 100L < MaxSpan;
 	}
 
 	private static double UniformWin(int minAtk, int maxAtk, int minDef, int maxDef, long threshold)
@@ -174,7 +229,8 @@ public static class KillProbabilityMath
 		return num3 / (((double)maxAtk - (double)minAtk + 1.0) * (double)num7);
 	}
 
-	public static Result Evaluate(int minAtk, int maxAtk, int minDef, int maxDef, int hp, Distribution attack, Distribution defense, int point = 0, bool estimated = false, int damageBonus = 0)
+	// Without dice of their own both throw a fair one.
+	public static Result Evaluate(int minAtk, int maxAtk, int minDef, int maxDef, int hp, Distribution attack, Distribution defense, int point = 0, bool estimated = false, int damageBonus = 0, Distribution attackDie = null, Distribution defenseDie = null, int more = 0)
 	{
 		if (minAtk > maxAtk || minDef > maxDef)
 		{
@@ -201,6 +257,11 @@ public static class KillProbabilityMath
 			throw new ArgumentOutOfRangeException("damageBonus");
 		}
 		estimated = estimated || (attack == null && minAtk != maxAtk) || (defense == null && minDef != maxDef);
+		if ((attackDie != null || defenseDie != null || more > 0) && Fits(minAtk, maxAtk, more) && Fits(minDef, maxDef, 0))
+		{
+			Distribution first = Thrown(attack ?? Uniform(minAtk, maxAtk), (point == 0) ? attackDie : Fixed(point), more);
+			return new Result(Reaches(first, Thrown(defense ?? Uniform(minDef, maxDef), defenseDie), hp, damageBonus), estimated);
+		}
 		if (attack != null && defense != null)
 		{
 			return new Result(Defend(attack, defense, hp, point, damageBonus), estimated);
@@ -230,6 +291,6 @@ public static class KillProbabilityMath
 				}
 			}
 		}
-		return new Result(Math.Max(0.0, Math.Min(1.0, num)), estimated);
+		return new Result(Certain(num), estimated);
 	}
 }
