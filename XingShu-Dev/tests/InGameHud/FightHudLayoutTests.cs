@@ -28,6 +28,8 @@ internal static class FightHudLayoutTests
         Attacking();
         Screens();
         Larger();
+        HeldBack();
+        TakenAlong();
         Moved();
         Console.WriteLine("PASS: " + _checks + " fight display checks");
     }
@@ -838,6 +840,61 @@ internal static class FightHudLayoutTests
     }
 
     private static string Say(PanelBox box) => box.X.ToString("0") + "," + box.Y.ToString("0") + " " + box.W.ToString("0") + "x" + box.H.ToString("0");
+
+    // There is no room for the board above the screen. It says how far it has been held back, or whoever has moved it too far
+    // would have to go all of that back before anything can be seen.
+    private static void HeldBack()
+    {
+        foreach (Screen screen in All)
+            foreach (FightStage stage in new[] { FightStage.Cards, FightStage.AttackDie, FightStage.Answer })
+                foreach (float size in new[] { .6f, 1f, 1.6f })
+                    foreach (float by in new[] { -900f, -40f, -3f, 0f, 40f, 300f })
+                    {
+                        FightRoom room = Room(screen, stage, FightSeat.Watcher);
+                        FightFacts facts = Facts(2, false);
+                        FightPiece At(float y)
+                        {
+                            foreach (FightPiece piece in Placed(FightHudStyle.Board, facts, room, new FightMoves { BoardSize = size, ShelfSize = 1f, BoardY = y }))
+                                if (piece.Part == FightPart.Board) return piece;
+                            throw new Exception("There is no board.");
+                        }
+                        string where = screen.Name + ", " + stage + ", size " + size + ", moved by " + by;
+                        FightPiece now = At(by), there = At(by + now.Held), back = At(by + now.Held + 4f);
+                        Check(now.Held >= 0f && (by < 0f || now.Held < .01f), where + ": held back by " + now.Held);
+                        Check(Math.Abs(there.Y - now.Y) < .02f && Math.Abs(there.Scale - now.Scale) < .001f && Math.Abs(there.Held) < .02f, where + ": it is not where it says it is");
+                        Check(back.Y - there.Y > 1f, where + ": it does not come back at once");
+                    }
+    }
+
+    // The board and the shelf come before whatever belongs to them, and only that is taken along where the screen ends.
+    private static void TakenAlong()
+    {
+        var seen = new HashSet<string>();
+        foreach (Screen screen in All)
+            foreach (FightHudStyle style in Styles)
+                foreach (FightStage stage in new[] { FightStage.Cards, FightStage.AttackDie, FightStage.Answer })
+                    foreach (bool detailed in new[] { false, true })
+                        foreach (bool advised in new[] { false, true })
+                        {
+                            FightRoom room = Room(screen, stage, FightSeat.Defender);
+                            FightFacts facts = Facts(2, false);
+                            facts.Detailed = detailed;
+                            if (advised) facts.Advice = Choice(true, false, 39, 83, stage == FightStage.Answer);
+                            List<FightPiece> Moved(float x, float y) => Placed(style, facts, room, new FightMoves { BoardSize = 1f, ShelfSize = 1f, BoardX = x, BoardY = y, ShelfX = x, ShelfY = y });
+                            List<FightPiece> home = Moved(0f, 0f), away = Moved(30f, 20f);
+                            string where = screen.Name + ", " + style + ", " + stage + (detailed ? ", in full" : "") + (advised ? ", with advice" : "");
+                            Check(home.Count == away.Count, where + ": not the same parts");
+                            bool board = false;
+                            for (int i = 0; i < home.Count; i++)
+                            {
+                                bool goes = Math.Abs(away[i].X - home[i].X - 30f) < .01f;
+                                if (home[i].Part == FightPart.Board) board = true;
+                                else Check(home[i].Along == goes && (!goes || board), where + ": " + home[i].Part + (goes ? " goes with the board" : " stays where it is"));
+                                if (home[i].Along) seen.Add(style + " " + home[i].Part);
+                            }
+                        }
+        foreach (string part in new[] { "Board AttackerStates", "Board DefenderStates", "Board Advice", "Shelf Advice", "Shelf Odds" }) Check(seen.Contains(part), part + " has not been looked at");
+    }
 
     // Wherever the player has put it, and however large he has made it, none of it is lost.
     private static void Moved()

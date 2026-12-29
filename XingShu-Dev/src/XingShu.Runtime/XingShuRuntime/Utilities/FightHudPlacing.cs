@@ -25,7 +25,8 @@ internal sealed class FightHudPlacing
         private readonly GComponent _area = new GComponent { name = "XINGSHU_FightHudHandle", visible = false };
         private readonly GGraph _frame = new GGraph { touchable = false };
         private FightPlace _place;
-        private FightHudView.Part _part;
+        // How far it is from where its numbers have it, as it does not leave the screen, and the numbers of where it is.
+        private Vector2 _kept, _edge;
         private Vector2 _from;
         private float _x, _y, _outwards = 1f, _w, _h;
         private int _finger = NoFinger;
@@ -43,6 +44,7 @@ internal sealed class FightHudPlacing
                 _held = this;
                 _finger = input.touchId;
                 _from = GRoot.inst.GlobalToLocal(input.position);
+                Settle();
                 _x = FightHudSettings.X(_place);
                 _y = FightHudSettings.Y(_place);
                 context.CaptureTouch();
@@ -61,23 +63,37 @@ internal sealed class FightHudPlacing
             _area.onRemovedFromStage.Add((EventCallback0)LetGo);
         }
 
-        // It has stopped at the edge of the screen while the pointer went on. The next time it starts from where it is.
+        // It has stopped at the edge of the screen while the pointer went on. Its numbers go back to where it is, or on the way back
+        // nothing would be seen for as long.
+        private void Settle()
+        {
+            FightHudSettings.Move(_place, Inside(FightHudSettings.X(_place), _edge.x, _kept.x), Inside(FightHudSettings.Y(_place), _edge.y, _kept.y));
+        }
+
+        // They may have changed since it was shown, but the edge is still where it was. Next to nothing is only rounding.
+        internal static float Inside(float at, float edge, float kept) => kept > .01f ? Math.Max(at, edge) : kept < -.01f ? Math.Min(at, edge) : at;
+
         private void LetGo()
         {
             if (_finger == NoFinger) return;
             _finger = NoFinger;
             if (_held == this) _held = null;
-            if (_part != null) FightHudSettings.Move(_place, FightHudSettings.X(_place) + _part.Kept.x * _outwards, FightHudSettings.Y(_place) + _part.Kept.y);
+            Settle();
             FightHudSettings.Save(_place);
         }
 
         internal static void LetGoOfAny() => _held?.LetGo();
 
+        internal bool IsAbout(FightPlace place) => _place == place && _area.visible;
+        internal float Kept(bool across) => across ? _kept.x : _kept.y;
+        internal float Edge(bool across) => across ? _edge.x : _edge.y;
+
         internal void Show(FightPlace place, FightHudView.Part part, PanelBox box, float outwards)
         {
             _place = place;
-            _part = part;
             _outwards = outwards;
+            _kept = new Vector2(part.Kept.x * outwards, part.Kept.y);
+            _edge = new Vector2(FightHudSettings.X(place), FightHudSettings.Y(place)) + _kept;
             box = box.Grow(6f);
             _area.SetXY(box.X, box.Y);
             PanelParts.Show(_area, true);
@@ -96,6 +112,8 @@ internal sealed class FightHudPlacing
     }
 
     private static FightPlace _now = FightPlace.Count;
+    // Those of the layer that is there right now.
+    private static Handle[] _frames;
 
     internal static bool Open => _now != FightPlace.Count;
     internal static bool Holds(FightPlace place) => _now == place;
@@ -121,6 +139,32 @@ internal sealed class FightHudPlacing
             FightHudRuntime.Want();
         }
         else if (_now == place) _now = FightPlace.Count;
+    }
+
+    // One press of an arrow in the settings.
+    internal static void Step(FightPlace place, float x, float y)
+    {
+        FightHudSettings.Move(place, Stepped(place, FightHudSettings.X(place), x, true), Stepped(place, FightHudSettings.Y(place), y, false));
+        FightHudSettings.Save(place);
+    }
+
+    // Once it has stopped at the edge of the screen, its numbers stay within one press of that. Of two, both have to have
+    // stopped: at the edge of the first one the other would jump.
+    private static float Stepped(FightPlace place, float at, float by, bool across)
+    {
+        if (by == 0f || _frames == null) return at + by;
+        float edge = 0f, kept = 0f;
+        bool any = false;
+        foreach (Handle frame in _frames)
+        {
+            if (!frame.IsAbout(place)) continue;
+            float own = frame.Kept(across);
+            if (any && Math.Abs(own) >= Math.Abs(kept)) continue;
+            any = true;
+            kept = own;
+            edge = frame.Edge(across);
+        }
+        return Handle.Inside(Handle.Inside(at, edge, kept) + by, edge, kept);
     }
 
     // In every frame. real: the display in the fight that is on right now. open: its window is there, even if there is nothing
@@ -164,6 +208,7 @@ internal sealed class FightHudPlacing
             _grips = new GComponent { touchable = true, opaque = false };
             _layer.AddChild(_grips);
             for (int i = 0; i < _handles.Length; i++) _handles[i] = new Handle(_grips);
+            _frames = _handles;
         }
         float pixel = PlayerPanelRows.Pixel;
         if (_wide == root.width && _high == root.height && _pixel == pixel) return;
@@ -240,6 +285,7 @@ internal sealed class FightHudPlacing
         if (_layer == null) return;
         // Whatever is just being dragged stays where it is by then.
         PanelParts.Drop(ref _layer);
+        _frames = null;
         _example = _grips = null;
         _shade = null;
         _outlines = null;

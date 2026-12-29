@@ -123,6 +123,33 @@ class CenterContracts(unittest.TestCase):
         show = fight.split("internal static void Show(FightPlace place, bool on)", 1)[1].split("\n    }\n", 1)[0]
         self.assertLess(show.index("Handle.LetGoOfAny();"), show.index("_now = place;"))
 
+    def test_a_part_of_a_fight_is_moved_from_where_it_is_seen(self):
+        """It stops at the edge of the screen while its numbers go on, and nothing would be seen on the way back."""
+        fight = (ROOT / "Utilities/FightHudPlacing.cs").read_text(encoding="utf-8-sig")
+        begin = fight.split("_area.onTouchBegin.Add(", 1)[1].split("}));", 1)[0]
+        self.assertLess(begin.index("Settle();"), begin.index("_x = FightHudSettings.X(_place);"))
+        self.assertIn("Settle();", fight.split("private void LetGo()", 1)[1].split("\n        }\n", 1)[0])
+        # The other way round for the one on the right, and kept right away.
+        self.assertIn("Step = (x, y) => FightHudPlacing.Step(place, x * right * FightStep, y * FightStep),", BINDINGS)
+        press = fight.split("internal static void Step(FightPlace place, float x, float y)", 1)[1].split("\n    }\n", 1)[0]
+        self.assertLess(press.index("FightHudSettings.Move(place,"), press.index("FightHudSettings.Save(place);"))
+        # Only along the arrow, and only once neither of the two can go on.
+        step = fight.split("private static float Stepped(", 1)[1].split("\n    }\n", 1)[0]
+        self.assertIn("if (by == 0f || _frames == null) return at + by;", step)
+        self.assertIn("if (any && Math.Abs(own) >= Math.Abs(kept)) continue;", step)
+        self.assertIn("return Handle.Inside(Handle.Inside(at, edge, kept) + by, edge, kept);", step)
+        # The layout holds the board back before the view does.
+        view = (ROOT / "Utilities/FightHudView.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("Kept = new Vector2(x - piece.X, y - piece.Y + piece.Held);", view)
+        # Whatever belongs to the board stops together with it.
+        show = view.split("internal void Show(List<FightPiece> pieces, in FightRoom room, float pixel)", 1)[1].split("\n    }\n", 1)[0]
+        self.assertIn("Vector2 off = default;", show)
+        self.assertIn("if (piece.Part == FightPart.Board && part.Visible) off = new Vector2(part.Kept.x, part.Kept.y - piece.Held);", show)
+        along = show.split("if (piece.Along)", 1)[1].split("}", 1)[0]
+        self.assertIn("piece.X += off.x;", along)
+        self.assertIn("piece.Y += off.y;", along)
+        self.assertLess(show.index("if (piece.Along)"), show.index("part.Show(piece, room, pixel);"))
+
     def test_a_window_that_closed_itself_goes_away(self):
         tick = BOARD.split("private void TickBoard()", 1)[1].split("\n        }\n", 1)[0]
         self.assertLess(tick.index("AssistBallGUI.Instance?.SetMenuOpen(false);"), tick.index("if (!BoardSeen)"))

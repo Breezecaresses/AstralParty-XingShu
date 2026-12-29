@@ -98,6 +98,10 @@ internal struct FightPiece
 {
     internal FightPart Part;
     internal float X, Y, Scale;
+    // How much further down that is than it has been moved to, as there was no room for it there.
+    internal float Held;
+    // Whether it belongs to the board, or to the shelf, and stays beside that where the screen ends.
+    internal bool Along;
     // What it is drawn from.
     internal object One, Two, Three, Four, Five, Six;
     // How: what the numbers are depends on the part.
@@ -399,7 +403,7 @@ internal static class FightHudLayout
         float whole = room.Grow * moves.BoardSize, top = Math.Max(Edge, room.Top), foot = LineTop - 1f + moves.BoardY;
         // The cards stand out above it, and there has to be room for them too. Wherever it has been moved further down it can be larger.
         float size = Math.Min(whole, (Math.Max(foot, LineTop - 1f) - top) / (BoardHalf + 3f + BoardTop));
-        float half = (BoardHalf + 3f) * size, middle = room.Wide * .5f + moves.BoardX, y = Math.Max(top + BoardTop * size, foot - half), below = y + half;
+        float half = (BoardHalf + 3f) * size, middle = room.Wide * .5f + moves.BoardX, asked = foot - half, y = Math.Max(top + BoardTop * size, asked), below = y + half;
         // What is below it has to end above the round signs on the plates of the game, and above the die between them.
         float under = FightRoom.PlateY(room.High) - LineTop + 1f;
         whole = Math.Min(whole, (under + 6f) / 80f);
@@ -409,7 +413,7 @@ internal static class FightHudLayout
         if (facts.Attack != null || facts.Defense != null || Middle(facts))
             pieces.Add(new FightPiece
             {
-                Part = FightPart.Board, X = middle, Y = y, Scale = size, One = facts.Attack, Two = facts.Defense, Three = facts.OddsShown, Four = plan, Look = FightLook.Board, Count = cards ? 1 : 0,
+                Part = FightPart.Board, X = middle, Y = y, Held = y - asked, Scale = size, One = facts.Attack, Two = facts.Defense, Three = facts.OddsShown, Four = plan, Look = FightLook.Board, Count = cards ? 1 : 0,
                 Room = Round(room.Wide * .5f - Math.Max(room.Corner, room.Left)), Paper = PanelGrid.Clamp(facts.AdviceSize, .8f, 1.2f)
             });
         else below = y - half;
@@ -422,7 +426,8 @@ internal static class FightHudLayout
             var piece = new FightPiece
             {
                 Part = attacker ? FightPart.AttackerStates : FightPart.DefenderStates, X = middle + outwards * LineEnd, Y = below + 9f * Math.Max(1f, scale) + FightHudDraw.IconSize * .5f * scale, Scale = scale, One = states,
-                Look = facts.Detailed ? FightLook.Details : facts.Named ? FightLook.NamedIcons : FightLook.Icons, Count = (int)PanelGrid.Clamp((free / scale + FightHudDraw.IconGap) / Step, 1f, 8f), Rows = 1
+                Look = facts.Detailed ? FightLook.Details : facts.Named ? FightLook.NamedIcons : FightLook.Icons, Count = (int)PanelGrid.Clamp((free / scale + FightHudDraw.IconGap) / Step, 1f, 8f), Rows = 1,
+                Along = !facts.Detailed
             };
             // The panels hang at the sides of the screen, below the plates of the game.
             if (facts.Detailed) AtTheSide(room, attacker, scale, ref piece);
@@ -435,7 +440,7 @@ internal static class FightHudLayout
         pieces.Add(new FightPiece
         {
             Part = FightPart.Advice, X = middle, Y = below + 10f * Math.Max(1f, advice) + FightHudDraw.AdviceHigh * .5f * advice, Scale = advice, One = facts.Advice, Look = FightLook.Sentence,
-            Room = between ? 2f * LineEnd - 40f : 0f
+            Room = between ? 2f * LineEnd - 40f : 0f, Along = true
         });
     }
 
@@ -476,6 +481,7 @@ internal static class FightHudLayout
             FightPiece piece = Aside(plan, facts.OddsShown, room, plan == null && facts.Advice != null ? Math.Min(1.3f, size * 1.15f * facts.OddsSize) : slip);
             piece.X += moves.ShelfX;
             piece.Y += moves.ShelfY;
+            piece.Along = true;
             pieces.Add(piece);
         }
         if (!detailed) return;

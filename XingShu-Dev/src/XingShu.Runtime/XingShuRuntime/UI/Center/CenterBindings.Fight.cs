@@ -172,6 +172,9 @@ internal static partial class CenterBindings
 
     private static void SetFightStyle(int style) => FightHudSettings.Style = (FightHudStyle)style;
 
+    // How far one press of an arrow goes.
+    private const float FightStep = 4f;
+
     private static CenterPlace Shared(string name, FightPlace place, FightHudStyle style) => InFight(name, place, style, () => FightHudSettings.Size(place),
         v => FightHudSettings.SetSize(place, FightScale(v)), FightHudSettings.LeastSize, FightHudSettings.MostSize, 1f);
 
@@ -188,6 +191,7 @@ internal static partial class CenterBindings
             LeastX = -FightHudSettings.FarX, MostX = FightHudSettings.FarX,
             Y = () => FightHudSettings.Y(place), SetY = v => FightHudSettings.SetY(place, v),
             LeastY = -FightHudSettings.FarY, MostY = FightHudSettings.FarY,
+            Step = (x, y) => FightHudPlacing.Step(place, x * right * FightStep, y * FightStep),
             Reset = () =>
             {
                 setScale(normal);

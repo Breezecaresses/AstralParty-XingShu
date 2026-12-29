@@ -198,7 +198,7 @@ internal sealed class FightHudView
         internal bool Visible => _canvas.Home.visible;
         // On the screen, in units.
         internal PanelBox Box => new PanelBox(_canvas.Home.x + _bounds.X * _stretch, _canvas.Home.y + _bounds.Y * _stretch, _bounds.W * _stretch, _bounds.H * _stretch);
-        // How far it is from where it should be, because it would have left the screen there.
+        // How far it is from where it has been moved to, because there is no room for it there.
         internal Vector2 Kept { get; private set; }
 
         internal void Begin() => _asked = false;
@@ -242,7 +242,7 @@ internal sealed class FightHudView
             _stretch = _drawn.Scale > 0f ? piece.Scale / _drawn.Scale : 1f;
             float x = piece.X, y = piece.Y;
             FightHudLayout.Keep(room, new PanelBox(_bounds.X * _stretch, _bounds.Y * _stretch, _bounds.W * _stretch, _bounds.H * _stretch), ref x, ref y);
-            Kept = new Vector2(x - piece.X, y - piece.Y);
+            Kept = new Vector2(x - piece.X, y - piece.Y + piece.Held);
             home.SetXY(PanelGrid.Snap(x, pixel), PanelGrid.Snap(y, pixel));
             if (home.scaleX != _stretch) home.SetScale(_stretch, _stretch);
             PanelParts.Show(home, _bounds.W > 0f);
@@ -308,7 +308,20 @@ internal sealed class FightHudView
             Root.SetSize(room.Wide, room.High);
         }
         for (int i = 0; i < Parts.Length; i++) Parts[i].Begin();
-        for (int i = 0; i < pieces.Count; i++) Parts[(int)pieces[i].Part].Show(pieces[i], room, pixel);
+        // The board comes before whatever belongs to it.
+        Vector2 off = default;
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            FightPiece piece = pieces[i];
+            Part part = Parts[(int)piece.Part];
+            if (piece.Along)
+            {
+                piece.X += off.x;
+                piece.Y += off.y;
+            }
+            part.Show(piece, room, pixel);
+            if (piece.Part == FightPart.Board && part.Visible) off = new Vector2(part.Kept.x, part.Kept.y - piece.Held);
+        }
         for (int i = 0; i < Parts.Length; i++) Parts[i].End();
     }
 

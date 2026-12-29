@@ -47,7 +47,7 @@ internal sealed class CenterPlace
     internal float LeastScale, MostScale, LeastX, MostX, LeastY, MostY;
     // How far one press of an arrow goes.
     internal float StepX = 4f, StepY = 4f;
-    // Instead of that, for a part that keeps clear of others and does not always follow its numbers.
+    // Instead of that, for a part that does not always follow its numbers: it keeps clear of others, or stops at the edge.
     internal Action<float, float> Step;
     internal Func<bool> Locked;
     internal Action<bool> SetLocked;
