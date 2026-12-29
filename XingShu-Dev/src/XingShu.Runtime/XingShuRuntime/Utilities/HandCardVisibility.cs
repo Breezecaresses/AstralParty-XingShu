@@ -13,6 +13,7 @@ namespace XingShuRuntime.Utilities
             "ChooseRoundCardWindow", "UpgradeWindow", "BattleSelectMonsterWindow", "BattlePreMonsterWindow",
             "LandShopWindow", "LandBuildShopWindow", "LandVendorWindow", "CardWindow", "SkillWindow", "LoseCardWindow", "FightWindow",
             "SettingWindow", "SettingInBattleWindow", "SinglePlayerSettingInBattleWindow", "BattlePlayerInfoWindow",
+            "AccountInfoWindow", "PlayerRenameWindow",
             "ExplainWindow", "LandEventWindow", "LandLotteryWindow", "LandGambleWindow", "LandBatteryWindow",
             "LandHospitalWindow", "LandDivinationWindow", "LandFillingStationWindow", "LandRollGoldWindow",
             "LandPursuitWindow", "LandPrayWindow", "LandRelicWindow", "RelicWindow", "DisplayCardWindow", "ATMWindow"

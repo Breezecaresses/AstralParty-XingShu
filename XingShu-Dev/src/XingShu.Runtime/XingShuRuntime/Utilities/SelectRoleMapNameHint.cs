@@ -5,13 +5,15 @@ using Tools;
 using UI;
 using UnityEngine;
 using XingShuRuntime.Core;
+using XingShuRuntime.UI;
 
 namespace XingShuRuntime.Utilities;
 
 /// <summary>
 /// Configurable floating display of the active map name (and mode/difficulty) on the
-/// native character-selection screen (<see cref="RoomHeroPanel"/>). Supports dragging
-/// when unlocked as well as size and normalized position sliders.
+/// native character-selection screen (<see cref="RoomHeroPanel"/>). At the edge of the screen
+/// it stands there like a tab, everywhere else it lies. Supports dragging when unlocked as
+/// well as size and normalized position sliders.
 /// </summary>
 internal sealed class SelectRoleMapNameHint : MonoBehaviour
 {
@@ -25,19 +27,32 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
     private bool _locked = XingShuConfigKeys.SelectRoleMapNameLockedDefault;
     private bool _dragging;
 
+    // Beside the first column begins what HeroPickView shows about its player.
+    private const float TabsReach = 58f, DockZone = 110f, Enter = .4f, EnterAfter = .35f, EnterFrom = 110f;
+    private const int NoFinger = int.MinValue;
+
+    private readonly PickPiece _piece = new PickPiece();
+    private readonly PickBudget _budget = new PickBudget();
+    private readonly PanelGuard _guard = new PanelGuard("map plate");
+    private Func<PickSay> _says;
     private float _nextTick;
-    private GComponent _panel;
-    private PanelCanvas _panelPlate;
-    private GTextField _titleLabel;
-    private GTextField _mapLabel;
-    private GTextField _metaLabel;
+    // The panel may turn what lies directly in it off and on again, so the plate lies in this one.
+    private GComponent _home;
+    private PickSprite _plate;
     private UIRoomHeroPanel _attachedUi;
-    private float _panelWidth = 260f;
-    private float _panelHeight = 96f;
-    private string _lastTextKey = "";
+    private string _name = "", _mode = "", _level = "", _lastKey = "";
+    private int _side, _finger = NoFinger;
+    // Where on the plate it is held, as a share of its size, and where that is now.
+    private Vector2 _grip, _held;
+    private float _left, _top;
+    private bool _placed, _due, _resting;
+
+    // All of it, in units of the panel. Empty if it is not there, or on its way in a hand.
+    internal static PanelBox Rests => !IsPanelInSight || _instance._dragging && _instance._side == 0 ? default
+        : _instance._side == 0 ? _instance.Reached(_instance.Where) : _instance.Where;
 
     internal static bool IsEnabled => _instance != null && _instance._enabled;
-    internal static bool IsPanelInSight => _instance != null && _instance._panel != null && !_instance._panel.isDisposed && _instance._panel.visible && _instance._panel.onStage;
+    internal static bool IsPanelInSight => _instance != null && _instance._plate != null && !_instance._plate.Area.isDisposed && _instance._plate.Area.visible && _instance._plate.Area.onStage;
     internal static float PosX => _instance != null ? _instance._posX
         : FloatingHintLayoutMath.FiniteClamp(XingShuConfigService.GetFloat(XingShuConfigKeys.SelectRoleMapNamePosX, XingShuConfigKeys.SelectRoleMapNamePosXDefault), 0f, 1f, XingShuConfigKeys.SelectRoleMapNamePosXDefault);
     internal static float PosY => _instance != null ? _instance._posY
@@ -79,8 +94,43 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
         {
             _instance._posX = nx;
             _instance._posY = ny;
-            _instance.RefreshTransformOnly();
+            _instance._nextTick = 0f;
         }
+    }
+
+    // One press of an arrow in the settings.
+    internal static void Step(float x, float y)
+    {
+        const float step = .005f;
+        float atX = PosX, atY = PosY;
+        if (!IsPanelInSight || _instance._dragging) SetPosition(atX + x * step, atY + y * step);
+        else if (_instance.Further(x, y, step, ref atX, ref atY)) SetPosition(atX, atY);
+    }
+
+    // It keeps clear of the tabs and holds on to an edge, so it is not always where the numbers
+    // say. They go on until something can be seen of it. False if there is no way.
+    private bool Further(float x, float y, float step, ref float atX, ref float atY)
+    {
+        if (_side != 0 && x != 0f)
+        {
+            atX = PickMap.Inside(atX);
+            return x * _side < 0f;
+        }
+        PanelBox now = Goal(atX, atY);
+        for (int i = 0; i < 200; i++)
+        {
+            atX = Mathf.Clamp01(atX + x * step);
+            atY = Mathf.Clamp01(atY + y * step);
+            int side = _side == 0 && x != 0f ? PickMap.Side(_name, atX, Beside) : 0;
+            if (side != 0)
+            {
+                atX = side > 0 ? XingShuConfigKeys.SelectRoleMapNamePosXDefault : 1f - XingShuConfigKeys.SelectRoleMapNamePosXDefault;
+                return true;
+            }
+            PanelBox there = Goal(atX, atY);
+            if ((there.X - now.X) * x + (there.Y - now.Y) * y >= 1f) return true;
+        }
+        return false;
     }
 
     internal static void SetScale(float scale)
@@ -95,7 +145,7 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
         if (_instance != null)
         {
             _instance._scale = clamped;
-            _instance.RefreshTransformOnly();
+            _instance._nextTick = 0f;
         }
     }
 
@@ -106,9 +156,7 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
         if (_instance != null)
         {
             _instance._locked = locked;
-            _instance._dragging = false;
-            _instance._lastTextKey = "";
-            _instance.RefreshInteractionState();
+            _instance.StopDrag();
             _instance._nextTick = 0f;
         }
     }
@@ -126,10 +174,7 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
             _instance._posY = XingShuConfigKeys.SelectRoleMapNamePosYDefault;
             _instance._scale = XingShuConfigKeys.SelectRoleMapNameScaleDefault;
             _instance._locked = XingShuConfigKeys.SelectRoleMapNameLockedDefault;
-            _instance._dragging = false;
-            _instance._lastTextKey = "";
-            _instance.RefreshInteractionState();
-            _instance.RefreshTransformOnly();
+            _instance.StopDrag();
             _instance._nextTick = 0f;
         }
     }
@@ -160,16 +205,22 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
             XingShuConfigKeys.SelectRoleMapNameLockedDefault);
     }
 
-    private void Update()
+    // After the game has moved everything, and in every frame: it may be on its way.
+    private void LateUpdate()
     {
-        if (Time.unscaledTime < _nextTick) return;
-        _nextTick = Time.unscaledTime + RefreshIntervalSeconds;
+        if (_plate == null && (Time.unscaledTime < _nextTick || !_guard.Ready)) return;
         try
         {
-            Tick();
+            if (Time.unscaledTime >= _nextTick)
+            {
+                _nextTick = Time.unscaledTime + RefreshIntervalSeconds;
+                Tick();
+            }
+            if (_plate != null) Follow();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            _guard.Report(ex);
             RemoveBadge();
         }
     }
@@ -221,20 +272,12 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
         try { isPve = roomInfo.IsPVE(); } catch { }
         try { diff = (int)roomInfo.Difficulty; } catch { }
 
-        string subtitle = ResolveModeAndDifficulty(mapType, isPve, diff);
+        ResolveModeAndDifficulty(mapType, isPve, diff, out _mode, out _level);
+        _name = mapName;
         EnsureBadge(ui);
-
-        string textKey = mapName + "\n" + subtitle + "|" + Mathf.RoundToInt(ui.width) + "x" + Mathf.RoundToInt(ui.height)
-            + "|" + Mathf.RoundToInt(_scale * 100f) + "|" + (_locked ? "L" : "U");
-        if (_lastTextKey != textKey)
-        {
-            _lastTextKey = textKey;
-            ApplyLayout(ui, mapName, subtitle);
-        }
-        else
-        {
-            RefreshTransformOnly();
-        }
+        if (!_home.touchable) _home.touchable = true;
+        _plate.Area.touchable = !_locked;
+        Draw();
     }
 
     internal static string ResolveMapName(int mapId)
@@ -256,9 +299,10 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
         return "地图 #" + mapId;
     }
 
-    private static string ResolveModeAndDifficulty(int mapType, bool isPve, int diff)
+    private static void ResolveModeAndDifficulty(int mapType, bool isPve, int diff, out string modeName, out string diffText)
     {
-        string modeName = "";
+        modeName = "";
+        diffText = "";
         try
         {
             GameModeInfoConfigure modeCfg = mapType.GetGameModeInfoConfigure();
@@ -269,7 +313,6 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
         }
         catch { }
 
-        string diffText = "";
         try
         {
             if (isPve)
@@ -286,191 +329,206 @@ internal sealed class SelectRoleMapNameHint : MonoBehaviour
             }
         }
         catch { }
-
-        if (!string.IsNullOrEmpty(modeName) && !string.IsNullOrEmpty(diffText))
-        {
-            return modeName + " · " + diffText;
-        }
-        return !string.IsNullOrEmpty(modeName) ? modeName : diffText;
     }
 
     private void EnsureBadge(UIRoomHeroPanel ui)
     {
-        if (_panel != null && !_panel.isDisposed && _panel.parent == ui && _attachedUi == ui
-            && _panelPlate != null && !_panelPlate.Graph.isDisposed && _mapLabel != null && !_mapLabel.isDisposed)
-        {
-            return;
-        }
-
+        if (_plate != null && _attachedUi == ui && !PanelParts.Lost(_home, ui) && !_plate.Area.isDisposed) return;
         RemoveBadge();
         _attachedUi = ui;
-
-        _panel = new GComponent
+        _home = new GComponent { name = "XINGSHU_SelectRoleMapNamePanel", opaque = false };
+        ui.AddChild(_home);
+        _plate = new PickSprite(_home, "Map");
+        GComponent area = _plate.Area;
+        area.onTouchBegin.Add((EventCallback1)(context =>
         {
-            name = "XINGSHU_SelectRoleMapNamePanel",
-            touchable = !_locked,
-            opaque = !_locked,
-            draggable = !_locked,
-        };
-        _panel.SetPivot(0f, 0f, false);
-        _panel.onDragStart.Set((EventCallback0)delegate
+            InputEvent input = context.inputEvent;
+            if (_locked || input == null || input.button != 0 || _finger != NoFinger) return;
+            _finger = input.touchId;
+            _held = At(input);
+            PanelBox where = Where;
+            _grip = new Vector2(Mathf.Clamp01((_held.x - where.X) / Mathf.Max(1f, where.W)), Mathf.Clamp01((_held.y - where.Y) / Mathf.Max(1f, where.H)));
+            context.CaptureTouch();
+        }));
+        area.onTouchMove.Add((EventCallback1)(context =>
         {
+            InputEvent input = context.inputEvent;
+            if (input == null || input.touchId != _finger) return;
+            Vector2 at = At(input);
+            // A click is no reason to move it.
+            if (!_dragging && (at - _held).magnitude < 8f) return;
             _dragging = true;
-        });
-        _panel.onDragMove.Set((EventCallback0)delegate
+            _held = at;
+        }));
+        area.onTouchEnd.Add((EventCallback1)(context =>
         {
-            ClampCurrentPanelBounds();
-        });
-        _panel.onDragEnd.Set((EventCallback0)delegate
-        {
-            CommitDraggedPosition();
-        });
-
-        _panelPlate = new PanelCanvas(_panel);
-
-        _titleLabel = new GTextField
-        {
-            name = "XINGSHU_MapBadgeCaption",
-            touchable = false,
-            autoSize = AutoSizeType.Height,
-            align = AlignType.Left,
-        };
-        ComicChrome.ApplyLabelStyle(_titleLabel, Application.isMobilePlatform ? 18 : 15, ComicChrome.PinkSoft, bold: true, stroke: 1.3f);
-        _panel.AddChild(_titleLabel);
-
-        _mapLabel = new GTextField
-        {
-            name = "XINGSHU_MapBadgeTitle",
-            touchable = false,
-            autoSize = AutoSizeType.Height,
-            align = AlignType.Left,
-        };
-        ComicChrome.ApplyLabelStyle(_mapLabel, Application.isMobilePlatform ? 30 : 25, ComicChrome.Text, bold: true, stroke: 1.6f);
-        _panel.AddChild(_mapLabel);
-
-        _metaLabel = new GTextField
-        {
-            name = "XINGSHU_MapBadgeMeta",
-            touchable = false,
-            autoSize = AutoSizeType.Height,
-            align = AlignType.Left,
-        };
-        ComicChrome.ApplyLabelStyle(_metaLabel, Application.isMobilePlatform ? 18 : 15, ComicChrome.SkySoft, bold: false, stroke: 1.2f);
-        _panel.AddChild(_metaLabel);
-
-        ui.AddChild(_panel);
+            if (context.inputEvent != null && context.inputEvent.touchId == _finger) CommitDraggedPosition();
+        }));
+        area.onRemovedFromStage.Add((EventCallback0)StopDrag);
     }
 
-    private void ApplyLayout(UIRoomHeroPanel ui, string mapName, string subtitle)
+    // The pointer, in units of the panel.
+    private Vector2 At(InputEvent input) => _attachedUi.GlobalToLocal(input.position);
+
+    // The plate, in units of the panel.
+    private PanelBox Where => _plate.Where;
+
+    // How much space there is beside the first column, in units of the plate.
+    private float Beside => _attachedUi.com_player_1 != null ? (_attachedUi.com_player_1.x + _attachedUi.x - TabsReach) / _scale : 0f;
+
+    // Which edge it stands at, 0 for none. In a hand it is the one that is near.
+    private int SideNow()
     {
-        float width = Mathf.Clamp(ui.width * 0.165f, 240f, 320f);
-        float innerWidth = width - 32f;
+        if (!_dragging) return PickMap.Side(_name, _posX, Beside);
+        float width = _attachedUi.width;
+        return PickMap.Side(_name, _held.x > width - DockZone ? 1f : _held.x < DockZone ? 0f : .5f, Beside);
+    }
 
-        _titleLabel.SetSize(innerWidth, _titleLabel.height);
-        _titleLabel.SetXY(18f, 11f);
-        _titleLabel.text = _locked ? "当前地图" : "当前地图 · 可拖动";
+    private void Draw()
+    {
+        int side = SideNow();
+        float pixel = PlayerPanelRows.Pixel / _scale;
+        // Behind a notch there is still something to be seen of it, but nothing to read.
+        float beyond = side > 0 ? Mathf.Max(0f, GRoot.inst.width - _attachedUi.x - _attachedUi.width) / _scale : Mathf.Max(0f, _attachedUi.x) / _scale;
+        string key = _name + "|" + _mode + "|" + _level + "|" + side + "|" + pixel + "|" + (side == 0 ? 0f : beyond);
+        if (_lastKey == key) return;
+        _lastKey = key;
+        if (_side != side) _placed = false;
+        _side = side;
+        HeroPickDraw.Measure = StatsRuler.Measure;
+        if (side == 0) HeroPickDraw.MapLies(_piece, _name, _mode, _level);
+        else HeroPickDraw.MapStands(_piece, _name, _mode, _level, side < 0, beyond);
+        _due |= _plate.Take(_piece, pixel, Time.unscaledTime + EnterAfter);
+        _plate.Area.SetScale(_scale, _scale);
+    }
 
-        _mapLabel.SetSize(innerWidth, _mapLabel.height);
-        _mapLabel.SetXY(18f, 11f + _titleLabel.height + 3f);
-        _mapLabel.text = mapName;
-
-        float contentBottom = 11f + _titleLabel.height + 3f + _mapLabel.height;
-        if (!string.IsNullOrEmpty(subtitle))
+    // Puts it where it belongs. In every frame.
+    private void Follow()
+    {
+        if (PanelParts.Lost(_home, _attachedUi))
         {
-            _metaLabel.visible = true;
-            _metaLabel.SetSize(innerWidth, _metaLabel.height);
-            _metaLabel.SetXY(18f, contentBottom + 3f);
-            _metaLabel.text = subtitle;
-            contentBottom += 3f + _metaLabel.height;
+            RemoveBadge();
+            return;
         }
+        // Over the floating ball the game does not hear that it has been let go of.
+        if (_finger != NoFinger && !Input.GetMouseButton(0) && Input.touchCount == 0) CommitDraggedPosition();
+        if (_dragging && SideNow() != _side) Draw();
+        if (_due)
+        {
+            _budget.Start();
+            _due = !_plate.Work(_budget);
+        }
+        float step = Mathf.Min(Time.unscaledDeltaTime, .1f), pixel = PlayerPanelRows.Pixel, now = Time.unscaledTime;
+        PanelBox goal = _dragging ? Carried() : Goal(_posX, _posY);
+        // Once it can be seen it goes there step by step: the tabs move, and so does the ball.
+        bool glides = _placed && !_dragging && (_side != 0 || now > _plate.From);
+        _left = glides && _side == 0 ? PickMove.Near(_left, goal.X, step) : goal.X;
+        _top = glides ? PickMove.Near(_top, goal.Y, step) : goal.Y;
+        _placed = true;
+        Vector2 origin = PanelParts.Origin(_home);
+        _plate.Place(PanelGrid.Snap(origin.x + _left, pixel) - origin.x, PanelGrid.Snap(origin.y + _top, pixel) - origin.y);
+        float since = now - _plate.From;
+        _plate.Pose(_side * EnterFrom * PickMove.Left(since, Enter), 0f, 1f, _side == 0 ? Mathf.Clamp01(since / .2f) : 1f);
+        Say();
+    }
+
+    // Where it belongs with these numbers.
+    private PanelBox Goal(float posX, float posY)
+    {
+        float w = _plate.Box.W * _scale, h = _plate.Box.H * _scale, x, y;
+        if (_side == 0)
+        {
+            FloatingHintLayoutMath.ComputeClampedXY(_attachedUi.width, _attachedUi.height, _plate.Box.W, _plate.Box.H, _scale, posX, posY,
+                FloatingHintLayoutMath.DefaultScreenMargin, out x, out y);
+            PanelBox all = Reached(new PanelBox(x, y, w, h)), free = PickMap.Clear(all, HeroPickView.Tabs, _attachedUi.width);
+            return new PanelBox(x + free.X - all.X, y + free.Y - all.Y, w, h);
+        }
+        float lower = PickMap.Lower(_attachedUi.height);
+        x = _side > 0 ? _attachedUi.width - w : 0f;
+        y = PickMap.Top(posY, h, lower);
+        PanelBox ball = HeroPickView.Ball(_attachedUi);
+        if (ball.Right > x - PickMap.Margin && ball.X < x + w + PickMap.Margin) y = PickMap.Past(y, h, ball, lower);
+        return new PanelBox(x, y, w, h);
+    }
+
+    // Where the hand has it.
+    private PanelBox Carried()
+    {
+        float w = _plate.Box.W * _scale, h = _plate.Box.H * _scale, x = _held.x - _grip.x * w, y = _held.y - _grip.y * h;
+        if (_side == 0)
+            FloatingHintLayoutMath.ClampXYToBounds(_attachedUi.width, _attachedUi.height, _plate.Box.W, _plate.Box.H, _scale, x, y,
+                FloatingHintLayoutMath.DefaultScreenMargin, out x, out y);
         else
         {
-            _metaLabel.visible = false;
+            float lower = PickMap.Lower(_attachedUi.height);
+            x = _side > 0 ? _attachedUi.width - w : 0f;
+            y = PickMap.Top(PickMap.FromTop(y, lower), h, lower);
         }
-
-        float height = contentBottom + 13f;
-        _panelWidth = width;
-        _panelHeight = height;
-        _panel.SetSize(width, height);
-        ComicChrome.PaintPlate(_panelPlate, 0f, 0f, width, height,
-            faceRgb: ComicChrome.Plate,
-            corner: 11f,
-            rim: 2.8f,
-            dieCut: true,
-            halftone: true,
-            accentRgb: ComicChrome.Pink,
-            accentLeftW: 4.5f);
-
-        RefreshInteractionState();
-        RefreshTransformOnly();
+        return new PanelBox(x, y, w, h);
     }
 
-    private void RefreshInteractionState()
+    // With the label that sticks out of it.
+    private PanelBox Reached(PanelBox at)
     {
-        if (_panel == null || _panel.isDisposed) return;
-        if (_locked) _panel.StopDrag();
-        _panel.touchable = !_locked;
-        _panel.opaque = !_locked;
-        _panel.draggable = !_locked;
+        PanelBox reach = _piece.Reach;
+        return new PanelBox(at.X + reach.X * _scale, at.Y + reach.Y * _scale, reach.W * _scale, reach.H * _scale);
     }
 
-    private void RefreshTransformOnly()
+    private void Say()
     {
-        if (_panel == null || _panel.isDisposed || _attachedUi == null || _attachedUi.isDisposed) return;
-        _panel.SetScale(_scale, _scale);
-        if (_dragging) return;
-        FloatingHintLayoutMath.ComputeClampedXY(
-            _attachedUi.width, _attachedUi.height,
-            _panelWidth, _panelHeight,
-            _scale, _posX, _posY,
-            FloatingHintLayoutMath.DefaultScreenMargin,
-            out float posX, out float posY);
-        _panel.SetXY(posX, posY);
-    }
-
-    private void ClampCurrentPanelBounds()
-    {
-        if (_panel == null || _panel.isDisposed || _attachedUi == null || _attachedUi.isDisposed) return;
-        FloatingHintLayoutMath.ClampXYToBounds(
-            _attachedUi.width, _attachedUi.height,
-            _panelWidth, _panelHeight,
-            _scale, _panel.x, _panel.y,
-            FloatingHintLayoutMath.DefaultScreenMargin,
-            out float cx, out float cy);
-        _panel.SetXY(cx, cy);
+        bool rests = _plate.Pointed && !_dragging && !_locked && !XingShuUICenter.Covers;
+        if (rests)
+        {
+            PanelBox box = _plate.OnScreen;
+            PickTip.Rest(_plate, _side > 0 ? PickTip.Before(box) : _side < 0 ? PickTip.Beside(box) : box, _says ??= () => PickWords.Map(_name, _mode, _level));
+        }
+        else if (_resting) PanelTip.Leave(_plate);
+        _resting = rests;
+        PanelTip.Tick();
     }
 
     private void CommitDraggedPosition()
     {
-        _dragging = false;
-        if (_panel == null || _panel.isDisposed || _attachedUi == null || _attachedUi.isDisposed) return;
-        ClampCurrentPanelBounds();
-        FloatingHintLayoutMath.ComputeNormalizedFromXY(
-            _attachedUi.width, _attachedUi.height,
-            _panelWidth, _panelHeight,
-            _scale, _panel.x, _panel.y,
-            FloatingHintLayoutMath.DefaultScreenMargin,
-            out _posX, out _posY);
+        bool moved = _dragging;
+        StopDrag();
+        if (!moved || _plate == null || _attachedUi == null || _attachedUi.isDisposed) return;
+        if (_side != 0)
+        {
+            _posX = _side > 0 ? XingShuConfigKeys.SelectRoleMapNamePosXDefault : 1f - XingShuConfigKeys.SelectRoleMapNamePosXDefault;
+            _posY = PickMap.FromTop(_top, PickMap.Lower(_attachedUi.height));
+        }
+        else
+        {
+            FloatingHintLayoutMath.ComputeNormalizedFromXY(_attachedUi.width, _attachedUi.height, _plate.Box.W, _plate.Box.H, _scale,
+                Where.X, Where.Y, FloatingHintLayoutMath.DefaultScreenMargin, out _posX, out _posY);
+            // It has been let go of before the edge.
+            if (PickMap.Side(_name, _posX, Beside) != 0) _posX = PickMap.Inside(_posX);
+        }
         XingShuConfigService.SetFloat(XingShuConfigKeys.SelectRoleMapNamePosX, _posX);
         XingShuConfigService.SetFloat(XingShuConfigKeys.SelectRoleMapNamePosY, _posY);
         XingShuConfigService.Save();
     }
 
-    private void RemoveBadge()
+    private void StopDrag()
     {
         _dragging = false;
-        if (_panel != null && !_panel.isDisposed)
+        _finger = NoFinger;
+    }
+
+    private void RemoveBadge()
+    {
+        StopDrag();
+        if (_plate != null)
         {
-            _panel.StopDrag();
-            _panel.Dispose();
+            _plate.Dispose();
+            PickTip.Drop();
         }
-        _panel = null;
-        _panelPlate = null;
-        _titleLabel = null;
-        _mapLabel = null;
-        _metaLabel = null;
+        _plate = null;
+        PanelParts.Drop(ref _home);
         _attachedUi = null;
-        _lastTextKey = "";
+        _lastKey = "";
+        _side = 0;
+        _placed = _due = _resting = false;
     }
 
     private void OnDestroy()

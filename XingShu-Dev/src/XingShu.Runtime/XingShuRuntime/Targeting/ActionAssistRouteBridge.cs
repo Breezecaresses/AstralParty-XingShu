@@ -155,7 +155,8 @@ namespace XingShuRuntime.Targeting
                     || ShownNativeWindows.Find<LandBuildShopWindow>(uiMgr) != null
                     || ShownNativeWindows.Find<CardWindow>(uiMgr) != null
                     || ShownNativeWindows.Find<ChooseRoundCardWindow>(uiMgr) != null
-                    || ShownNativeWindows.Find<LoseCardWindow>(uiMgr) != null;
+                    || ShownNativeWindows.Find<LoseCardWindow>(uiMgr) != null
+                    || ShownNativeWindows.Find<AccountInfoWindow>(uiMgr) != null;
             }
             catch { return false; }
         }

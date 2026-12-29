@@ -169,6 +169,7 @@ internal static partial class CenterBindings
             LeastX = 0f, MostX = 1f, StepX = FightShareStep,
             Y = () => SelectRoleMapNameHint.PosY, SetY = v => SelectRoleMapNameHint.SetPosition(SelectRoleMapNameHint.PosX, v),
             LeastY = 0f, MostY = 1f, StepY = FightShareStep,
+            Step = SelectRoleMapNameHint.Step,
             Locked = () => SelectRoleMapNameHint.Locked, SetLocked = SelectRoleMapNameHint.SetLocked,
             Reset = SelectRoleMapNameHint.ResetLayout,
         });

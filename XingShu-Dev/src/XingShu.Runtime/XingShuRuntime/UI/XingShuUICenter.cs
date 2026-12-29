@@ -269,6 +269,7 @@ namespace XingShuRuntime.UI
         private XingShuCombatPointsView _combatPointsView;
         private XingShuCombatCardPointsView _combatCardPointsView;
         private XingShuCombatDetailView _combatDetailView;
+        private XingShuBattleProfileView _battleProfileView;
         private XingShuMegathDamageView _megathDamageView;
         private XingShuSkillChoiceView _skillChoiceView;
         private XingShuPartyDetectorView _partyDetectorView;
@@ -292,6 +293,7 @@ namespace XingShuRuntime.UI
         private XingShuFpsUnlockView _fpsUnlockView;
         private XingShuRoomRecordView _roomRecordView;
         private XingShuPopupSkipView _popupSkipView;
+        private XingShuSkipAnimationView _skipAnimationView;
         private XingShuAdvancedSettingsView _advancedSettingsView;
         private XingShuHotkeySettingsView _hotkeySettingsView;
         private XingShuLobbyBgView _lobbyBgView;
@@ -322,6 +324,7 @@ namespace XingShuRuntime.UI
         private static readonly int[] DISPLAY_TAB_ORDER = new int[]
         {
             0,  // 游戏变速 (game-speed，含思考时间倍数)
+            43, // 跳过动画 (skip-animation)
             1,  // 手牌监视 (hand-monitor)
             25, // 手牌整理 (hand-organizer)
             26, // 行动辅助 (action-assist)
@@ -338,6 +341,7 @@ namespace XingShuRuntime.UI
             15, // 角色伤害理解 (megath-damage)
             29, // 技能选牌透视 (skill-choice-showcase)
             32, // 组队开黑查询 (party-detector)
+            42, // 局内查看主页 (battle-profile)
             19, // 信誉与车队 (credit-guard)
             16, // 角色状态 (player-combat-hud)
             17, // 角色Buff (player-star-buffs)
@@ -358,7 +362,7 @@ namespace XingShuRuntime.UI
             5,  // 自由镜头 (free-camera)
             4,  // 录像回放 (replay-player)
             10, // 大厅背景 (lobby-background)
-            42, // 立绘版本 (portrait-choice)
+            44, // 立绘版本 (portrait-choice)
             3,  // 立绘替换 (static-portraits)
             8,  // 高级设置
             9   // 快捷键
@@ -408,7 +412,9 @@ namespace XingShuRuntime.UI
             "房间记录助手",   // 39
             "弹窗跳过加速",   // 40
             "进战详细数据",   // 41
-            "立绘版本"        // 42
+            "局内查看主页",   // 42
+            "跳过动画",       // 43
+            "立绘版本"        // 44
         };
 
         internal static void Install(GameObject host)
@@ -2054,6 +2060,8 @@ namespace XingShuRuntime.UI
                 () => _skillChoiceView?.UpdateSync());
             RegisterTabView(32, TabAvailable(32) ? (_partyDetectorView = new XingShuPartyDetectorView(_contentArea.transform)).Root : null,
                 () => _partyDetectorView?.UpdateSync());
+            RegisterTabView(42, TabAvailable(42) ? (_battleProfileView = new XingShuBattleProfileView(_contentArea.transform)).Root : null,
+                () => _battleProfileView?.UpdateSync());
             RegisterTabView(16, TabAvailable(16) ? (_playerCombatHudView = new XingShuPlayerCombatHudView(_contentArea.transform)).Root : null,
                 () => _playerCombatHudView?.UpdateSync());
             RegisterTabView(17, TabAvailable(17) ? (_playerStarBuffView = new XingShuPlayerStarBuffView(_contentArea.transform)).Root : null,
@@ -2096,6 +2104,8 @@ namespace XingShuRuntime.UI
                 () => _roomRecordView?.UpdateSync());
             RegisterTabView(40, TabAvailable(40) ? (_popupSkipView = new XingShuPopupSkipView(_contentArea.transform)).Root : null,
                 () => _popupSkipView?.UpdateSync());
+            RegisterTabView(43, TabAvailable(43) ? (_skipAnimationView = new XingShuSkipAnimationView(_contentArea.transform)).Root : null,
+                () => _skipAnimationView?.UpdateSync());
 
             _advancedSettingsView = new XingShuAdvancedSettingsView(_contentArea.transform);
             RegisterTabView(8, _advancedSettingsView.Root, () => _advancedSettingsView?.UpdateSync());
@@ -2205,7 +2215,9 @@ namespace XingShuRuntime.UI
                 case 39: return LauncherModules.CanLoad("RoomRecordRuntime");
                 case 40: return LauncherModules.CanLoad("PopupSkipRuntime");
                 case 41: return LauncherModules.CanLoad("CombatDetailHudRuntime");
-                case 42: return LauncherModules.CanLoad("PortraitChoiceRuntime");
+                case 42: return LauncherModules.CanLoad("BattleProfileRuntime");
+                case 43: return LauncherModules.CanLoad("SkipAnimationRuntime");
+                case 44: return LauncherModules.CanLoad("PortraitChoiceRuntime");
                 default: return true;
             }
         }

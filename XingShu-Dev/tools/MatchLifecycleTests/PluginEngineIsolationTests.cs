@@ -68,6 +68,8 @@ internal static class PluginEngineIsolationTests
             Check(!LauncherModules.CanLoad("SkillChoiceShowcaseModule"), "SkillChoiceShowcaseModule blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("PartyDetectorRuntime"), "PartyDetectorRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("WatchAssistantRuntime"), "WatchAssistantRuntime blocked when 0 mods installed");
+            Check(!LauncherModules.CanLoad("BattleProfileRuntime"), "BattleProfileRuntime blocked when 0 mods installed");
+            Check(!LauncherModules.CanLoad("SkipAnimationRuntime"), "SkipAnimationRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("ActionAssistRuntime"), "ActionAssistRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("PortraitChoiceRuntime"), "PortraitChoiceRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("CustomLobbyBackground"), "CustomLobbyBackground blocked when 0 mods installed");
@@ -190,6 +192,7 @@ internal static class PluginEngineIsolationTests
             Check(LauncherModules.CanLoad("PartyDetectorRuntime"), "party-detector loads independently");
             Check(LauncherModules.CanLoad("WatchAssistantRuntime"), "friend-watch loads independently");
             Check(!LauncherModules.CanLoad("ActionAssistRuntime"), "action-assist is NOT pulled in by friend-watch");
+            Check(!LauncherModules.CanLoad("SkipAnimationRuntime"), "skip-animation is NOT pulled in by game-speed");
             Check(!LauncherModules.CanLoad("CreditGuardRuntime"), "credit-guard is NOT pulled in by party-detector or friend-watch");
             Check(LauncherModules.CanLoad("GameSpeedControllerGUI"), "game-speed loads independently");
             Check(LauncherModules.CanLoad("ThinkingTime"), "game-speed brings integrated ThinkingTime");

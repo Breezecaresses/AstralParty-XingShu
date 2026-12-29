@@ -193,11 +193,11 @@ class PortraitChoiceContracts(unittest.TestCase):
         order = [int(number) for number in re.findall(r"\d+", listed(centre, "DISPLAY_TAB_ORDER"))]
         names = re.findall(r'"([^"]*)"', listed(centre, "TAB_NAMES"))
         self.assertEqual(sorted(set(order)), sorted(order))
-        self.assertIn(42, order)
+        self.assertIn(44, order)
         # The name of a page is looked up by its number, and one too few would leave the window empty.
         self.assertGreater(len(names), max(order))
-        self.assertEqual("立绘版本", names[42])
-        page = re.search(r"\bcase 42:(.*?)(?:\bcase\b|\bdefault\b)", methods(centre)["TabAvailable"])
+        self.assertEqual("立绘版本", names[44])
+        page = re.search(r"\bcase 44:(.*?)(?:\bcase\b|\bdefault\b)", methods(centre)["TabAvailable"])
         self.assertIsNotNone(page, "it is always there")
         self.assertRegex(page[1], "return " + ALLOWED)
 

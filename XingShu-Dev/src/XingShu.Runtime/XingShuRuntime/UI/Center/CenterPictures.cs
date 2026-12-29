@@ -46,6 +46,7 @@ internal static class CenterPictures
         ["player-star-buffs"] = Match(0, 50, 260, StarBuffs),
         ["auto-praise"] = Match(0, 50, 260, AutoPraise),
         ["party-detector"] = Match(0, 50, 260, PartyDetector),
+        ["battle-profile"] = Moment(240, 110, 480, BattleProfile, true),
         ["battle-stats"] = Match(660, 20, 300, BattleStats),
         ["shop-tracker"] = Moment(640, 180, 310, ShopTracker),
         ["chip-tracker"] = Moment(640, 180, 310, ChipTracker),
@@ -57,6 +58,7 @@ internal static class CenterPictures
         ["voice-subtitle"] = Match(280, 330, 400, VoiceSubtitle),
         ["auto-thanks"] = Match(0, 60, 300, AutoThanks),
         ["game-speed"] = Match(720, 330, 240, GameSpeed),
+        ["skip-animation"] = Moment(240, 120, 480, SkipAnimation, true),
         ["thinking-time"] = Match(700, 380, 260, ThinkingTime),
         ["auto-skip"] = Moment(560, 60, 340, AutoSkip),
         ["fps-unlock"] = Match(0, 0, 240, FpsUnlock),
@@ -377,6 +379,38 @@ internal static class CenterPictures
         s.Box(2f, Row(2) - 8f, 9f, 118f, Yellow, 3f, 2f);
     }
 
+    private static void BattleProfile(CenterSketch s)
+    {
+        // Miniature official profile card floating over the darkened match
+        s.Box(280f, 142f, 300f, 200f, Plate, 14f, 4f);
+        s.Box(296f, 158f, 108f, 168f, CenterInk.Cell, 10f, 3f);
+        s.Head(116, 308f, 178f, 84f);
+        s.Box(418f, 160f, 146f, 30f, White, 8f, 3f);
+        s.Words("UID 1681134", 491f, 182f, 16f, Ink);
+        s.Box(418f, 202f, 146f, 124f, White, 10f, 3f);
+        s.Words("胜场 2376", 491f, 240f, 17f, Ink);
+        s.Words("对局战绩", 491f, 282f, 16f, CenterSketch.Gone);
+        // Right-edge action buttons: 加好友 / 拉黑
+        s.Box(588f, 168f, 94f, 38f, Yellow, 10f, 3.5f);
+        s.Words("加好友", 635f, 195f, 18f, OnYellow);
+        s.Box(588f, 218f, 94f, 38f, Pink, 10f, 3.5f);
+        s.Words("拉黑", 635f, 245f, 18f, White);
+    }
+
+    private static void SkipAnimation(CenterSketch s)
+    {
+        // Miniature battle cutscene frame with bold yellow skip badge
+        s.Box(290f, 160f, 380f, 170f, Plate, 14f, 4f);
+        s.Box(314f, 184f, 112f, 122f, CenterInk.Cell, 10f, 3f);
+        s.Head(101, 326f, 198f, 88f);
+        s.Box(534f, 184f, 112f, 122f, CenterInk.Cell, 10f, 3f);
+        s.Head(123, 546f, 198f, 88f);
+        s.Words("VS", 480f, 256f, 26f, Pink);
+        s.Box(386f, 300f, 188f, 40f, Yellow, 12f, 3.5f);
+        s.Glyph("skip-animation", 406f, 310f, 20f, OnYellow);
+        s.Words("跳过演出", 494f, 327f, 18f, OnYellow);
+    }
+
     private static void BattleStats(CenterSketch s)
     {
         float[] high = { 41f, 32f, 60f, 14f };
@@ -669,11 +703,21 @@ internal static class CenterPictures
 
     private static void SelectMap(CenterSketch s)
     {
-        int[] heroes = { 101, 102, 115, 121, 123, 126 };
-        s.Box(294f, 112f, 370f, 54f, Yellow, 12f, 4f);
-        for (int i = 0; i < 6; i++) s.Box(294f + i % 3 * 126f, 178f + i / 3 * 102f, 118f, 94f, CenterInk.Cell, 12f, 4f);
-        for (int i = 0; i < 6; i++) s.Head(heroes[i], 316f + i % 3 * 126f, 189f + i / 3 * 102f, 72f);
-        s.Words("落日森林，噩梦", 479f, 149f, 29f, OnYellow);
+        int[] heroes = { 101, 121, 115, 126 };
+        for (int i = 0; i < 4; i++)
+        {
+            float x = 172f + i * 126f;
+            s.Box(x, 116f, 114f, 262f, CenterInk.Cell, 12f, 4f);
+            s.Rect(x + 12f, 340f, 90f, 24f, 8f, 0x6D648C);
+        }
+        for (int i = 0; i < 4; i++) s.Head(heroes[i], 182f + i * 126f, 204f, 94f);
+        // It stands at the edge of the screen and goes on behind it.
+        s.Box(704f, 140f, 140f, 222f, Plate, 16f, 4f);
+        s.Box(700f, 118f, 92f, 42f, Yellow, 9f, 4f);
+        s.Words("地图", 746f, 148.5f, 27f, OnYellow);
+        const string Name = "落日森林", Level = "噩梦";
+        for (int i = 0; i < Name.Length; i++) s.Words(Name.Substring(i, 1), 774f, 202f + i * 45f, 40f, White);
+        for (int i = 0; i < Level.Length; i++) s.Words(Level.Substring(i, 1), 728f, 198f + i * 30f, 26f, Yellow);
     }
 
     // Three in a room. One of them has a version of its own, the others keep that of the game.

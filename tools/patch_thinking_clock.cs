@@ -105,6 +105,7 @@ class ThinkingClockPatcher
             PatchPingTimers(module, hooks.MainModule);
             PatchMarkEffects(module, hooks.MainModule);
             PatchCameraJumps(module, hooks.MainModule);
+            PatchSkipAnimation(module, hooks.MainModule);
             game.Write(args[2]);
             Console.WriteLine("Real-clock decision timers: " + count);
         }
@@ -252,6 +253,129 @@ class ThinkingClockPatcher
             calls[0].OpCode = OpCodes.Call;
             calls[0].Operand = jump;
         }
+    }
+
+    static void PatchSkipAnimation(ModuleDefinition module, ModuleDefinition hooksModule)
+    {
+        var skip = hooksModule.Types.Single(t => t.FullName == "XingShuRuntime.Utilities.SkipAnimationRuntime");
+
+        // 1. Native BattleConfig speed getters (Role / Dice / Effect / Other)
+        var battleConfig = module.Types.Single(t => t.FullName == "GameLogic.BattleConfig");
+        foreach (var pair in new[] {
+            new[] { "get_RoleAnimatorSpeed", "ResolveRoleSpeed" },
+            new[] { "get_DiceAnimatorSpeed", "ResolveDiceSpeed" },
+            new[] { "get_EffectSpeed", "ResolveEffectSpeed" },
+            new[] { "get_OtherSpeed", "ResolvePerformSpeed" }
+        })
+        {
+            var m = battleConfig.Methods.Single(x => x.Name == pair[0] && x.HasBody);
+            if (Calls(m, "SkipAnimationRuntime::" + pair[1])) continue;
+            var hook = module.ImportReference(skip.Methods.Single(x => x.Name == pair[1] && x.Parameters.Count == 1));
+            m.Body.SimplifyMacros();
+            var il = m.Body.GetILProcessor();
+            foreach (var ins in m.Body.Instructions.ToArray())
+            {
+                if (ins.OpCode.Code != Code.Ret) continue;
+                var call = il.Create(OpCodes.Call, hook);
+                il.InsertBefore(ins, call);
+                foreach (var br in m.Body.Instructions)
+                {
+                    if (ReferenceEquals(br.Operand, ins)) br.Operand = call;
+                    else if (br.Operand is Instruction[] targets)
+                    {
+                        for (int ti = 0; ti < targets.Length; ti++)
+                            if (ReferenceEquals(targets[ti], ins)) targets[ti] = call;
+                    }
+                }
+            }
+            m.Body.OptimizeMacros();
+        }
+
+        // 2. Core.DelaySignalManager::Delay(int, Action) & Delay(TimeSpan, Action)
+        var delayMgr = module.Types.Single(t => t.FullName == "Core.DelaySignalManager");
+        var delayInt = delayMgr.Methods.Single(x => x.Name == "Delay" && x.HasBody && x.Parameters.Count == 2 && x.Parameters[0].ParameterType.FullName == "System.Int32");
+        if (!Calls(delayInt, "SkipAnimationRuntime::ResolveDelayMs"))
+        {
+            var hook = module.ImportReference(skip.Methods.Single(x => x.Name == "ResolveDelayMs"));
+            delayInt.Body.SimplifyMacros();
+            var il = delayInt.Body.GetILProcessor();
+            var first = delayInt.Body.Instructions[0];
+            il.InsertBefore(first, il.Create(OpCodes.Ldarg, delayInt.Parameters[0]));
+            il.InsertBefore(first, il.Create(OpCodes.Call, hook));
+            il.InsertBefore(first, il.Create(OpCodes.Starg, delayInt.Parameters[0]));
+            delayInt.Body.OptimizeMacros();
+        }
+        var delayTs = delayMgr.Methods.Single(x => x.Name == "Delay" && x.HasBody && x.Parameters.Count == 2 && x.Parameters[0].ParameterType.FullName == "System.TimeSpan");
+        if (!Calls(delayTs, "SkipAnimationRuntime::ResolveDelayTimeSpan"))
+        {
+            var hook = module.ImportReference(skip.Methods.Single(x => x.Name == "ResolveDelayTimeSpan"));
+            delayTs.Body.SimplifyMacros();
+            var il = delayTs.Body.GetILProcessor();
+            var first = delayTs.Body.Instructions[0];
+            il.InsertBefore(first, il.Create(OpCodes.Ldarg, delayTs.Parameters[0]));
+            il.InsertBefore(first, il.Create(OpCodes.Call, hook));
+            il.InsertBefore(first, il.Create(OpCodes.Starg, delayTs.Parameters[0]));
+            delayTs.Body.OptimizeMacros();
+        }
+
+        // 3. Full-screen BattleVideoWindow::PlayVideo (Boss Combine & Orbital Cannon 21023)
+        var videoWin = module.Types.Single(t => t.FullName == "UI.BattleVideoWindow");
+        var playVideo = videoWin.Methods.Single(x => x.Name == "PlayVideo" && x.HasBody && x.Parameters.Count == 6);
+        if (!Calls(playVideo, "SkipAnimationRuntime::ShouldSkipFullScreenVideo"))
+        {
+            var checkHook = module.ImportReference(skip.Methods.Single(x => x.Name == "ShouldSkipFullScreenVideo"));
+            var finishParamType = (GenericInstanceType)playVideo.Parameters[2].ParameterType;
+            var actionDef = finishParamType.ElementType.Resolve();
+            var invokeDef = actionDef.Methods.Single(m => m.Name == "Invoke");
+            var invokeRef = new MethodReference("Invoke", module.TypeSystem.Void, module.ImportReference(finishParamType)) { HasThis = true };
+            foreach (var p in invokeDef.Parameters)
+                invokeRef.Parameters.Add(new ParameterDefinition(p.ParameterType));
+
+            var retGeneric = (GenericInstanceType)playVideo.ReturnType;
+            var playerType = retGeneric.GenericArguments[0];
+            var uniTaskType = retGeneric.ElementType.Resolve().Module.Types.Single(t => t.FullName == "Cysharp.Threading.Tasks.UniTask");
+            var fromResultDef = uniTaskType.Methods.Single(m => m.Name == "FromResult" && m.HasGenericParameters && m.Parameters.Count == 1);
+            var fromResultInst = new GenericInstanceMethod(module.ImportReference(fromResultDef));
+            fromResultInst.GenericArguments.Add(module.ImportReference(playerType));
+
+            playVideo.Body.SimplifyMacros();
+            var il = playVideo.Body.GetILProcessor();
+            var first = playVideo.Body.Instructions[0];
+            var skipInvoke = il.Create(OpCodes.Ldnull);
+
+            il.InsertBefore(first, il.Create(OpCodes.Call, checkHook));
+            il.InsertBefore(first, il.Create(OpCodes.Brfalse, first));
+            il.InsertBefore(first, il.Create(OpCodes.Ldarg, playVideo.Parameters[2]));
+            il.InsertBefore(first, il.Create(OpCodes.Brfalse, skipInvoke));
+            il.InsertBefore(first, il.Create(OpCodes.Ldarg, playVideo.Parameters[2]));
+            il.InsertBefore(first, il.Create(OpCodes.Ldnull));
+            il.InsertBefore(first, il.Create(OpCodes.Ldc_I4_0));
+            il.InsertBefore(first, il.Create(OpCodes.Callvirt, invokeRef));
+            il.InsertBefore(first, skipInvoke);
+            il.InsertBefore(first, il.Create(OpCodes.Call, fromResultInst));
+            il.InsertBefore(first, il.Create(OpCodes.Ret));
+            playVideo.Body.OptimizeMacros();
+        }
+
+        // 4. Battle ultimate video & hit-stop guards (void early-return hooks)
+        PatchVoidGuard(module, skip, "UI.FightWindow", "ShowFightVideo", "ShouldSkipBattleVideo");
+        PatchVoidGuard(module, skip, "Core.Unit.PlayBGVideoBehaviour", "OnBehaviourPlay", "ShouldSkipBattleVideo");
+        PatchVoidGuard(module, skip, "Core.Unit.BattleActor", "PlayStopped", "ShouldSkipBattleHitStop");
+    }
+
+    static void PatchVoidGuard(ModuleDefinition module, TypeDefinition skipType, string ownerType, string methodName, string guardMethodName)
+    {
+        var type = module.Types.Single(t => t.FullName == ownerType);
+        var method = type.Methods.Single(m => m.Name == methodName && m.HasBody && m.ReturnType.FullName == "System.Void");
+        if (Calls(method, "SkipAnimationRuntime::" + guardMethodName)) return;
+        var guard = module.ImportReference(skipType.Methods.Single(m => m.Name == guardMethodName && m.Parameters.Count == 0));
+        method.Body.SimplifyMacros();
+        var il = method.Body.GetILProcessor();
+        var first = method.Body.Instructions[0];
+        il.InsertBefore(first, il.Create(OpCodes.Call, guard));
+        il.InsertBefore(first, il.Create(OpCodes.Brfalse, first));
+        il.InsertBefore(first, il.Create(OpCodes.Ret));
+        method.Body.OptimizeMacros();
     }
 
     static bool IsTimerRegistration(Instruction instruction, string wrapperName)
