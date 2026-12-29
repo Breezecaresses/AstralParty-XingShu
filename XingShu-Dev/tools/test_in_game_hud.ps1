@@ -37,6 +37,9 @@ $taskTests = [ordered]@{
     'InGameHud/CombatDetailAndAndroidHotUpdateTests' = 'Utilities/CombatDetailHudPolicy', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'
     'InGameHud/BattleProfileTests' = 'Social/BattleProfilePolicy', 'Utilities/PlayerPanelLayout'
     'InGameHud/SkipAnimationTests' = 'Utilities/SkipAnimationPolicy'
+    'InGameHud/PortraitChoiceTests' = 'Utilities/PortraitChoicePolicy'
+    'InGameHud/PortraitChoiceRecordsTests' = 'Utilities/PortraitChoiceRecords', 'Utilities/PortraitChoicePolicy'
+    'InGameHud/CenterPortraitsTests' = 'UI/Center/CenterPortraits', 'UI/Center/CenterWindow', 'UI/Center/CenterNode', 'UI/Center/CenterWorld', 'UI/Center/CenterBinding', 'UI/Center/CenterCatalog', 'UI/Center/CenterRows', 'UI/Center/CenterLooks', 'UI/Center/CenterPlacing', 'UI/Center/CenterPicker', 'UI/Center/CenterSketch', 'UI/Center/CenterPictures', 'UI/Center/CenterGlyphs', 'UI/Center/CenterRaster', 'UI/Center/CenterLines', 'UI/Ball/BallCells', 'UI/Ball/BallLook', 'UI/Ball/BallMotion', 'UI/Ball/BallDuck', 'UI/Ball/BallUfo', 'UI/Ball/BallCarton', 'UI/Ball/BallMug', 'UI/Ball/BallSign', 'UI/Ball/BallPatch', 'UI/Ball/BallTile', 'UI/Ball/BallHandheld', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'Utilities/PortraitChoicePolicy'
     'EventMonsterSpawnMathTests' = 'Targeting/EventMonsterSpawnMath', 'Targeting/EventMonsterSpawnCatalog', 'Targeting/EventMonsterSpawnMemory'
 }
 Push-Location $taskRoot

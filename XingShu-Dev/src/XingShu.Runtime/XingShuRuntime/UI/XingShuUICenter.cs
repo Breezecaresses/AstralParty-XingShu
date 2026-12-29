@@ -362,6 +362,7 @@ namespace XingShuRuntime.UI
             5,  // 自由镜头 (free-camera)
             4,  // 录像回放 (replay-player)
             10, // 大厅背景 (lobby-background)
+            44, // 立绘版本 (portrait-choice)
             3,  // 立绘替换 (static-portraits)
             8,  // 高级设置
             9   // 快捷键
@@ -412,7 +413,8 @@ namespace XingShuRuntime.UI
             "弹窗跳过加速",   // 40
             "进战详细数据",   // 41
             "局内查看主页",   // 42
-            "跳过动画"        // 43
+            "跳过动画",       // 43
+            "立绘版本"        // 44
         };
 
         internal static void Install(GameObject host)
@@ -2215,6 +2217,7 @@ namespace XingShuRuntime.UI
                 case 41: return LauncherModules.CanLoad("CombatDetailHudRuntime");
                 case 42: return LauncherModules.CanLoad("BattleProfileRuntime");
                 case 43: return LauncherModules.CanLoad("SkipAnimationRuntime");
+                case 44: return LauncherModules.CanLoad("PortraitChoiceRuntime");
                 default: return true;
             }
         }

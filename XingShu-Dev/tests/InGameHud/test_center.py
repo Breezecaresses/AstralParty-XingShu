@@ -10,7 +10,7 @@ BINDINGS = "\n".join(path.read_text(encoding="utf-8-sig") for path in sorted(CEN
 BOARD = (ROOT / "UI/XingShuUICenter.Board.cs").read_text(encoding="utf-8-sig")
 CENTRE = (ROOT / "UI/XingShuUICenter.cs").read_text(encoding="utf-8-sig")
 # What may stand behind a line of the catalogue, by the short name it is written with.
-KINDS = {"S": {"Switch"}, "G": {"Choice", "Bind"}, "P": {"Many"}, "R": {"Slide", "Percent"}, "B": {"Press"}, "T": {"Text"}, "N": {"Note"}, "C": {"Choice"}}
+KINDS = {"S": {"Switch"}, "G": {"Choice", "Bind"}, "P": {"Many"}, "R": {"Slide", "Percent"}, "B": {"Press"}, "T": {"Text"}, "N": {"Note"}, "C": {"Choice"}, "H": {"Many"}}
 
 
 def features():
@@ -20,7 +20,7 @@ def features():
     for block in body.split("new CenterFeature\n")[1:]:
         name = re.search(r'\bId = "([^"]+)"', block)[1]
         block = block.split("\n        },", 1)[0]
-        lines = re.findall(r'\b([SGPRBTNC])\("([^"]+)"', block)
+        lines = re.findall(r'\b([SGPRBTNCH])\("([^"]+)"', block)
         lines += [("C", item) for item in re.findall(r'Kind = CenterKind\.Swatch, Id = "([^"]+)"', block)]
         places = re.search(r"Places = new\[\] \{([^}]*)\}", block)
         found[name] = {
@@ -96,7 +96,7 @@ class CenterContracts(unittest.TestCase):
 
     def test_what_can_be_shown_without_the_game_does_not_know_unity(self):
         for name in ("CenterCatalog", "CenterBinding", "CenterNode", "CenterGlyphs", "CenterWorld", "CenterWindow", "CenterRows", "CenterLooks",
-                     "CenterPicker", "CenterPlacing", "CenterSketch", "CenterPictures", "CenterRaster", "CenterLines"):
+                     "CenterPicker", "CenterPlacing", "CenterSketch", "CenterPictures", "CenterRaster", "CenterLines", "CenterPortraits"):
             self.assertNotIn("UnityEngine", (CENTER / (name + ".cs")).read_text(encoding="utf-8-sig"), name)
 
     def test_nothing_is_claimed_or_bought_while_it_is_only_set(self):
@@ -107,6 +107,64 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("self._manualRunRequested = false;", helper.split("static void SetMasterEnabled(", 1)[1].split("\n    }\n", 1)[0])
         # Putting back the defaults only sets as well.
         self.assertEqual(2, BINDINGS.count("SetSubToggle(part, v > .5f, run: false)"))
+
+    def test_the_versions_of_all_characters_go_back_at_once(self):
+        # One by one each of them would be saved on its own, and whoever is not on the page would keep theirs.
+        self.assertRegex(BINDINGS, re.compile(r's\.Also\(\s*"portrait-choice"\s*,.{0,400}?\bPortraitChoice\.Text\s*=\s*"".{0,200}?'
+                                              r'\breturn\s*\(\)\s*=>[^;]*\bPortraitChoice\.Text\s*=', re.S))
+
+    def test_the_characters_come_to_the_page_once_the_game_has_them(self):
+        # Everything is bound long before the game has read its tables. If that was all, the page would stay empty.
+        game = (CENTER / "CenterGame.cs").read_text(encoding="utf-8-sig")
+        again = re.search(r"\bif\s*\(\s*CenterCast\.Look\(\)\s*\)\s*\{?\s*CenterBindings\.(\w+)\(", game)
+        self.assertIsNotNone(again)
+        self.assertIn('"portrait-choice/who"', BINDINGS.split("void " + again[1] + "(", 1)[1].split("static void ", 1)[0])
+
+    def test_nobody_is_on_the_page_before_the_game_shows_them(self):
+        # Its tables have characters and skins that are not out yet.
+        cast = (CENTER / "CenterCast.cs").read_text(encoding="utf-8-sig")
+        for asked in ("IsVailItem()", "IsClientShow"):
+            self.assertIn(asked, cast)
+
+    def test_a_version_is_kept_for_the_skin_it_was_chosen_for(self):
+        # CenterPortraitsTests.cs presses the window with bindings of its own that are like these.
+        one = re.sub(r"\s+", "", BINDINGS.split("static CenterBinding PortraitChoiceOf(CenterPortrait who)", 1)[1].split("\n}\n", 1)[0])
+        self.assertIn("int[]skins=who.Both.ConvertAll(one=>one.Id).ToArray();", one)
+        self.assertIn("Read=()=>PortraitChoice.Choices.Of(who.Id,skin),Write=choice=>PortraitChoice.Set(who.Id,skin,(int)Math.Round(choice),skins)", one)
+        # Without a version of its own while the skins differ. To give it one takes theirs away, so that has to be remembered.
+        self.assertIn("Read=()=>Array.TrueForAll(each,one=>one.Read()==each[0].Read())?each[0].Read():-1f,Write=choice=>PortraitChoice.Set(who.Id,(int)Math.Round(choice))", one)
+        self.assertIn("Each=each,Keep=()=>PortraitChoice.Keep(who.Id),", one)
+
+    def test_a_change_of_anything_about_a_skin_is_seen(self):
+        # What is not compared stays as it was until the game is started again.
+        world = (CENTER / "CenterWorld.cs").read_text(encoding="utf-8-sig")
+        cast = (CENTER / "CenterCast.cs").read_text(encoding="utf-8-sig")
+        for kind in ("CenterPortrait", "CenterSkin"):
+            fields = [name.strip() for names in re.findall(r"internal (?:int|string|bool|List<CenterSkin>) ([^;=(]+)", world.split("class " + kind + "\n", 1)[1].split("\n}\n", 1)[0]) for name in names.split(",")]
+            self.assertIn("Id", fields)
+            same = cast.split("static bool Same(%s a, %s b)" % (kind, kind) if kind == "CenterSkin" else "static bool Same(List<%s> a, List<%s> b)" % (kind, kind), 1)[1]
+            for field in fields:
+                self.assertRegex(same, r"\b(?:a|one)\.%s\b(?:\.Count)? [!=]= (?:b|other)\.%s\b" % (field, field), kind)
+
+    def test_the_versions_are_called_what_their_numbers_mean(self):
+        # The page does not know the rules and only counts. Two words the wrong way round, and everybody gets the other version.
+        rules = (ROOT / "Utilities/PortraitChoicePolicy.cs").read_text(encoding="utf-8-sig")
+        page = (CENTER / "CenterPortraits.cs").read_text(encoding="utf-8-sig")
+        number = {name: int(value) for name, value in re.findall(r"\b(Follow|Angel|Usual)\s*=\s*(\d+)", rules)}
+        words = [re.findall(r'"([^"]*)"', row) for row in re.findall(r"\{([^{}]*)\}", page) if '"纯真天使"' in row]
+        self.assertEqual(1, len(words))
+        self.assertEqual({"Follow": "跟随游戏", "Angel": "纯真天使", "Usual": "正常版"}, {name: words[0][value] for name, value in number.items()})
+
+    def test_the_window_knows_which_version_the_game_shows(self):
+        # What it does with that is looked at in CenterPortraitsTests.cs: the usual pictures wait for a click while others may be watching.
+        game = (CENTER / "CenterGame.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("internal override bool AngelNow => global::Core.GameSettings.angelMode;", game)
+
+    def test_the_bar_goes_away_when_everything_fits(self):
+        # Told that it always stays, the list of Unity switches it on again in every frame.
+        canvas = (CENTER / "CenterCanvas.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;", canvas)
+        self.assertNotIn("Bar.gameObject.SetActive", canvas)
 
     def test_an_older_version_finds_its_skin_again(self):
         change = CENTRE.split("internal static void SetCenterStyle(int style)", 1)[1].split("\n        }\n", 1)[0]

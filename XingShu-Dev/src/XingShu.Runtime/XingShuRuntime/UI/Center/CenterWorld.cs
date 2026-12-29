@@ -12,6 +12,27 @@ internal sealed class CenterDeed
     internal Action Press;
 }
 
+/// <summary>A character that comes in two versions.</summary>
+internal sealed class CenterPortrait
+{
+    internal int Id;
+    internal string Name;
+    // How many skins there are, and those of them that come in two versions. There is always one.
+    internal int Skins;
+    internal List<CenterSkin> Both = new List<CenterSkin>();
+}
+
+/// <summary>A skin that comes in two versions.</summary>
+internal sealed class CenterSkin
+{
+    internal int Id;
+    internal string Name;
+    // The addresses of its little picture, which does not tell the versions apart, and of two pictures to tell these apart by.
+    internal string Icon, Angel, Usual;
+    // It only looks different when it is attacked. The two pictures are those of that moment, and much wider.
+    internal bool Fight;
+}
+
 /// <summary>What the window needs from outside: the settings, the keys, the pages of the full settings, and how wide words are.</summary>
 internal abstract class CenterWorld
 {
@@ -64,6 +85,17 @@ internal abstract class CenterWorld
     internal abstract bool UsualAsked { get; }
     // How much larger the ball has to be set for it to grow. It is made of cells of whole pixels.
     internal abstract float BallStep { get; }
+
+    // The characters that come in two versions. What was chosen for them is in Store "portrait-choice/who", one of Each for
+    // every one of these, which has one of its own Each for every skin in Both: 0 follows the switch of the game, 1 is the
+    // angel version, 2 the usual one. It is below 0 for a character whose skins do not have the same.
+    internal virtual List<CenterPortrait> Portraits { get; } = new List<CenterPortrait>();
+    // Why there are none.
+    internal virtual string PortraitsNote => "游戏还没有准备好，进入大厅后再来看看。";
+    // The switch of the game itself. It decides for everybody who has no version of their own.
+    internal virtual bool AngelNow => false;
+    // The game has not found the picture at this address.
+    internal virtual bool ArtLost(string address) => false;
 
     // The version, and where the source is. Whoever reports a fault needs it.
     internal abstract string About { get; }
