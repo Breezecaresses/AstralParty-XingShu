@@ -145,9 +145,11 @@ internal static class PanelTip
         _seenInFrame = Time.frameCount;
     }
 
-    internal static void Leave(object spot)
+    // owner: the spot, or the part of the interface. A part that is taken away has to say so itself if nobody may
+    // call Tick() afterwards: FairyGUI does not tell that the pointer has left something that is gone.
+    internal static void Leave(object owner)
     {
-        if (_spot == spot && spot != null) End();
+        if (owner != null && (_spot == owner || (object)_part == owner)) End();
     }
 
     private static void Hide()
