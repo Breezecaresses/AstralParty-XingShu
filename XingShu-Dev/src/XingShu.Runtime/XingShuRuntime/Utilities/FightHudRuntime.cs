@@ -167,7 +167,7 @@ public sealed class FightHudRuntime : MonoBehaviour
         _placing.Tick(shown ? _view : null, view != null, view != null && view.step.selectedIndex != 1);
         if (shown) Point();
         PlayerPanelArt.Pump();
-        PanelTip.Tick();
+        PanelTip.TickWindow();
     }
 
     // ── What is going on ──
