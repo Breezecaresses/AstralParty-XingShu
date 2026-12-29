@@ -76,6 +76,8 @@ assert.match(errorText(coded('GAME_NOT_FOUND', 'Game installation not found'), t
 assert.match(errorText(coded('INCOMPATIBLE', '所选渠道的版本需要检查。'), true), /无法安装星枢插件/);
 assert.match(errorText(coded('INCOMPATIBLE', '请从官方渠道启动新版游戏，核对安装位置后重试。'), true), /官方启动器/);
 assert.match(errorText(coded('INCOMPATIBLE', '请先用官方启动器更新并启动一次游戏，再核对安装位置后重试。'), true), /官方启动器/);
+assert.match(errorText(coded('ANTI_CENSOR_ES3', '游戏原生存档 SaveFile.es3 结构无效。'), true), /没有做任何更改。请启动一次游戏/);
+assert.doesNotMatch(errorText(coded('ANTI_CENSOR_ES3', '游戏原生存档 SaveFile.es3 结构无效。'), false), /[一-鿿]/);
 assert.equal(errorText(coded('INCOMPATIBLE', '别的说明'), true), '别的说明');
 assert.equal(errorText(coded('OTHER', '原样显示'), true), '原样显示');
 assert.ok(isCoreConflict(coded('CONFLICT_CONFIRM_REQUIRED', '')) && !isCoreConflict(coded('INCOMPATIBLE', '')));

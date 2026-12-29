@@ -74,6 +74,11 @@ export function errorText(error: unknown, zh: boolean): string {
       return zh
         ? '无法读取文件，它可能正在更新，或者被其他程序占用，请稍后重试。'
         : 'A file could not be read. It may be updating or in use by another program. Try again in a moment.';
+    // 只有 Steam（国服和国际服）切换“原版立绘”时会有：游戏的设置都在这一个文件里，读不懂就不写。
+    case 'ANTI_CENSOR_ES3':
+      return zh
+        ? '无法读取游戏的设置文件，没有做任何更改。请启动一次游戏再退出，然后重试；也可以直接在游戏设置里更改“直播模式”。'
+        : 'The game settings file could not be read, so nothing was changed. Start the game once, quit it, then try again. You can also change Live Mode in the game settings.';
     case 'INSUFFICIENT_DISK_SPACE':
       return zh ? '磁盘空间不足，请先清理出一些空间，然后重试。' : 'Not enough disk space. Free up some space, then try again.';
     case 'INCOMPATIBLE':
