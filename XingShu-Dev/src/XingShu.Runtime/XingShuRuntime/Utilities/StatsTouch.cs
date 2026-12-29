@@ -22,6 +22,7 @@ internal abstract class StatsTouch : IHitTest
 
     protected StatsHit Hover { get; private set; }
     protected int HoverIndex { get; private set; }
+    protected bool Dragging => _dragging;
 
     // at: in units of GRoot.
     protected abstract StatsArea Find(Vector2 at);

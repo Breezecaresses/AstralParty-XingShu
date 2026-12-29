@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using FairyGUI;
 using GameLogic;
 using Tools;
 using UI;
+using UnityEngine;
 using XingShuRuntime.MatchPort;
 using XingShuRuntime.Social;
 using XingShuRuntime.UI;
@@ -83,6 +85,47 @@ internal static class StatsBoardSource
             UIManager windows = SimpleSingletonProvider<UIManager>.hasInstance ? SimpleSingletonProvider<UIManager>.inst : null;
             return ShownNativeWindows.Find<FightWindow>(windows) == null;
         }
+    }
+
+    // The list of clues hangs down from its button in some cooperative matches. It is a part of
+    // the board of the game and no window. Found by its names: not every version of the game has it.
+    // box: in units of GRoot.
+    internal static bool CluesOpen(out PanelBox box)
+    {
+        box = default;
+        GComponent clues = Clues();
+        if (clues?.GetController("showTaskInfo")?.selectedIndex != 1 || !PanelParts.OnScreen(clues)) return false;
+        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+        for (int i = 0; i < clues.numChildren; i++)
+        {
+            GObject part = clues.GetChildAt(i);
+            // The button stays where it is, and has always been clear of the board.
+            if (part is GGroup || part.name == "btn_Task" || !PanelParts.OnScreen(part)) continue;
+            var from = new Vector2(part.pivotAsAnchor ? -part.pivotX * part.width : 0f, part.pivotAsAnchor ? -part.pivotY * part.height : 0f);
+            Vector2 a = part.TransformPoint(from, GRoot.inst), b = part.TransformPoint(from + new Vector2(part.width, part.height), GRoot.inst);
+            left = Math.Min(left, Math.Min(a.x, b.x));
+            top = Math.Min(top, Math.Min(a.y, b.y));
+            right = Math.Max(right, Math.Max(a.x, b.x));
+            bottom = Math.Max(bottom, Math.Max(a.y, b.y));
+        }
+        if (!(right > left) || !(bottom > top)) return false;
+        box = new PanelBox(left, top, right - left, bottom - top);
+        return true;
+    }
+
+    private static GComponent _entries;
+
+    private static GComponent Clues()
+    {
+        UIBattleInfoPanel panel = Logic?.battle?.battleInfo?.UIObject;
+        if (panel == null || panel.isDisposed) return _entries = null;
+        // The buttons at the upper edge, and the list they are in. It is empty in most matches.
+        if (_entries == null || _entries.isDisposed || _entries.parent?.parent != panel)
+            _entries = (panel.GetChild("com_btns") as GComponent)?.GetChild("list_btns") as GComponent;
+        if (_entries == null) return null;
+        for (int i = 0; i < _entries.numChildren; i++)
+            if (_entries.GetChildAt(i) is GComponent entry && entry.packageItem?.name == "BattleInfo_Com_Clue") return entry;
+        return null;
     }
 
     // The pages that follow the end of a match, or null.
