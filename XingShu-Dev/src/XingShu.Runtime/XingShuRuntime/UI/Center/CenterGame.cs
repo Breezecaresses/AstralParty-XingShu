@@ -33,6 +33,8 @@ internal sealed class CenterGame : CenterWorld
         _loaded.Clear();
         _plugins = null;
         _inMatch = XingShuHandPanelPeek.IsInBattleScene();
+        // Who there is comes with the tables of the game, long after everything else was bound.
+        if (CenterCast.Look()) CenterBindings.BindViewPortraitChoice(Store);
     }
 
     internal override bool Available(CenterFeature feature)
@@ -251,6 +253,14 @@ internal sealed class CenterGame : CenterWorld
     internal override bool UsualAsked => BallFigures.UsualAsked;
 
     internal override float BallStep => AssistBallGUI.SizeStep;
+
+    internal override List<CenterPortrait> Portraits => CenterCast.All;
+
+    internal override string PortraitsNote => CenterCast.Note;
+
+    internal override bool AngelNow => global::Core.GameSettings.angelMode;
+
+    internal override bool ArtLost(string address) => CenterArt.Lost(address);
 
     internal override float WordsWidth(string text, float size, bool plain) => CenterType.Width(text, size, plain);
 

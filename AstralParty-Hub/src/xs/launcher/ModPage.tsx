@@ -5,7 +5,7 @@ import { openExternalUrl } from '../../shared/runtime';
 import { fetchWorkshopModDetail, formatModBytes, readCachedWorkshopMods, workshopAssetUrl, type WorkshopModItem, type WorkshopVersionEntry } from '../../shared/workshopClient';
 import { areModVersionsEquivalent, isHostedVariant, pickWorkshopVersion } from '../../shared/workshopUpdate';
 import { normalizeModuleSlug } from '../../pages/launcher/launcherModMeta';
-import { Halves } from './controls';
+import { Halves, Sentences } from './controls';
 import { ModGlyph } from './Glyph';
 import { HandMonitorLinkNote } from './HandMonitorLinkNote';
 import { useLaunch } from './launchController';
@@ -13,6 +13,7 @@ import { ModsNotices, useNoticeScope } from './ModActions';
 import { categoryNames, channelNames, INSPIRED_BY, modGroups } from './modCopy';
 import { ModNow, ModWork } from './ModDetail';
 import { useMods, type ModItem } from './modsController';
+import { pausedNote } from './pluginIssue';
 import { WEB_BASE_URL } from './useHomeStats';
 import { otherVersionPicked, readWebOpenState } from './webOpen';
 import './mods.css';
@@ -574,13 +575,18 @@ function ModPageBody({ modId }: { modId: string }) {
           {item?.adaptation && !checking && (
             <p className="xs-mcard-alert">{zh ? `需重新适配：${item.adaptation}` : `Needs re-adapting: ${item.adaptation}`}</p>
           )}
-          {normalizeModuleSlug(detail.id) === 'hand-monitor' && !checking && <HandMonitorLinkNote zh={zh} />}
+          {item?.paused && !checking && <p className="xs-mcard-alert"><Sentences texts={[pausedNote(zh, launch.pausedUntil)]} zh={zh} /></p>}
+          {normalizeModuleSlug(detail.id) === 'hand-monitor' && !checking && !item?.paused && !launch.waitsForPlugin && <HandMonitorLinkNote zh={zh} />}
           {launch.waitsForPlugin && !checking && !noGame && item?.viaPlugin() && (
             <p className="xs-mcard-alert">
               {launch.pluginIssue
                 ? zh
                   ? `${launch.pluginIssue.title}，此模组${launch.pluginIssue.effect}。`
                   : `${launch.pluginIssue.title}. This mod ${launch.pluginIssue.effect}.`
+                : !launch.conflict
+                ? zh
+                  ? '此模组需要星枢插件，但插件未能安装，请前往模组页查看原因。'
+                  : 'This mod needs the XingShu plugin, which could not be installed. See the Mods page for the reason.'
                 : zh
                   ? '此模组需要星枢插件。游戏文件夹中存在与星枢冲突的文件，请前往模组页处理后再安装插件。'
                   : 'This mod needs the XingShu plugin. Files in the game folder conflict with it. Sort them out on the Mods page first.'}

@@ -17,6 +17,8 @@ mod migration;
 #[cfg(test)]
 pub(crate) use migration::migrate_channel_bundle;
 pub(crate) use migration::{migrate_single_monobehaviour_bundle, migrate_verified_pair};
+pub(crate) mod runtime_bundle;
+pub(crate) use runtime_bundle::{build_runtime_bundle, runtime_text_assets};
 #[cfg(test)]
 pub(crate) mod migration_tests;
 

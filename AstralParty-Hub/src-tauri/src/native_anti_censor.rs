@@ -11,7 +11,7 @@
 //!   `%USERPROFILE%\AppData\LocalLow\feimo\<AstralParty_CN|AstralParty_INT>\Temp\SaveFile.es3`
 //!   (`AdultModel` bool entry; defaults to `false` = uncensored original artwork).
 
-use std::path::{Path, PathBuf};
+use std::{ops::Range, path::{Path, PathBuf}};
 use serde::Serialize;
 use tauri::{Emitter, State};
 use crate::{
@@ -104,33 +104,108 @@ pub fn build_bootstrap_apc(existing: Option<&[u8]>, enabled: bool) -> Vec<u8> {
     buf
 }
 
+// Easy Save 3 writes numeric dictionary keys without quotes (`"ShortcutBindingsV2" : { "value" : {1:97,2:98} }`, saved as
+// soon as the player changes a key binding), so SaveFile.es3 is not always JSON. Walk to the one value instead of parsing
+// the file, and leave every other byte as the game wrote it.
+
+/// Index after the closing quote of the string that starts at `at`.
+fn es3_string_end(text: &[u8], mut at: usize) -> Option<usize> {
+    loop {
+        at += 1;
+        match text.get(at)? {
+            b'\\' => at += 1,
+            b'"' => return Some(at + 1),
+            _ => {}
+        }
+    }
+}
+
+/// Index after the value that starts at `at`: a string, a bracketed block, or a bare number or word.
+fn es3_value_end(text: &[u8], mut at: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    loop {
+        match text.get(at)? {
+            b'"' => at = es3_string_end(text, at)?,
+            b'{' | b'[' => (depth, at) = (depth + 1, at + 1),
+            b'}' | b']' if depth > 0 => (depth, at) = (depth - 1, at + 1),
+            _ if depth > 0 => at += 1,
+            _ => {
+                let bare = |b: &&u8| !b.is_ascii_whitespace() && !b"{}[],:\"".contains(b);
+                let len = text[at..].iter().take_while(bare).count();
+                return (len > 0).then_some(at + len);
+            }
+        }
+        if depth == 0 {
+            return Some(at);
+        }
+    }
+}
+
+/// Index of the opening brace when the whole file is one complete object.
+fn es3_root(text: &str) -> Option<usize> {
+    let body = text.trim_start_matches(|c: char| c == '\u{feff}' || c.is_whitespace());
+    let start = text.len() - body.len();
+    let end = es3_value_end(text.as_bytes(), start)?;
+    (body.starts_with('{') && text[end..].trim().is_empty()).then_some(start)
+}
+
+/// Value of `key` in the object that starts at `at`. The outer `None` means that this is not a readable object.
+fn es3_member(text: &str, at: usize, key: &str) -> Option<Option<Range<usize>>> {
+    let bytes = text.as_bytes();
+    let skip = |at: usize| at + bytes[at..].iter().take_while(|b| b.is_ascii_whitespace()).count();
+    if bytes.get(at) != Some(&b'{') {
+        return None;
+    }
+    let mut at = skip(at + 1);
+    if bytes.get(at) == Some(&b'}') {
+        return Some(None);
+    }
+    loop {
+        let name_end = es3_value_end(bytes, at)?;
+        let name = &text[at..name_end];
+        at = skip(name_end);
+        if bytes.get(at) != Some(&b':') {
+            return None;
+        }
+        at = skip(at + 1);
+        let end = es3_value_end(bytes, at)?;
+        if name.strip_prefix('"').and_then(|n| n.strip_suffix('"')) == Some(key) {
+            return Some(Some(at..end));
+        }
+        at = skip(end);
+        match bytes.get(at)? {
+            b',' => at = skip(at + 1),
+            b'}' => return Some(None),
+            _ => return None,
+        }
+    }
+}
+
 fn read_es3_adult_mode(raw: &str) -> Option<bool> {
-    let root: serde_json::Value = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
-    root.get("AdultModel")?
-        .get("value")?
-        .as_bool()
+    let entry = es3_member(raw, es3_root(raw)?, "AdultModel")??;
+    let value = es3_member(raw, entry.start, "value")??;
+    raw[value].parse().ok()
 }
 
 fn write_es3_adult_mode(existing: Option<&str>, angel_mode: bool) -> HubResult<String> {
-    let mut root = match existing {
-        Some(text) if !text.trim().is_empty() => serde_json::from_str::<serde_json::Value>(
-            text.trim_start_matches('\u{feff}'),
-        )
-        .map_err(|e| err("ANTI_CENSOR_ES3", format!("读取游戏原生存档 SaveFile.es3 失败：{e}")))?,
-        _ => serde_json::json!({}),
+    let entry = format!(r#"{{"__type":"bool","value":{angel_mode}}}"#);
+    let Some(text) = existing.filter(|text| !text.trim_start_matches('\u{feff}').trim().is_empty()) else {
+        return Ok(format!(r#"{{"AdultModel":{entry}}}"#));
     };
-    let obj = root
-        .as_object_mut()
-        .ok_or_else(|| err("ANTI_CENSOR_ES3", "游戏原生存档 SaveFile.es3 结构无效。"))?;
-    obj.insert(
-        "AdultModel".to_string(),
-        serde_json::json!({
-            "__type": "bool",
-            "value": angel_mode
-        }),
-    );
-    serde_json::to_string_pretty(&root)
-        .map_err(|e| err("ANTI_CENSOR_ES3", format!("序列化 SaveFile.es3 失败：{e}")))
+    let broken = || err("ANTI_CENSOR_ES3", "游戏原生存档 SaveFile.es3 结构无效。");
+    let root = es3_root(text).ok_or_else(broken)?;
+    let mut updated = text.to_string();
+    if let Some(found) = es3_member(text, root, "AdultModel").ok_or_else(broken)? {
+        match es3_member(text, found.start, "value").flatten() {
+            Some(value) => updated.replace_range(value, &angel_mode.to_string()),
+            None => updated.replace_range(found, &entry),
+        }
+    } else {
+        let empty = text[root + 1..].trim_start().starts_with('}');
+        let comma = if empty { "" } else { "," };
+        updated.insert_str(root + 1, &format!(r#""AdultModel":{entry}{comma}"#));
+    }
+    Ok(updated)
 }
 
 fn windows_local_low_root() -> HubResult<PathBuf> {
@@ -288,31 +363,14 @@ fn target_for_platform(local_low: &Path, platform: &str) -> Option<(&'static str
     }
 }
 
-fn write_file_atomic(target: &Path, bytes: &[u8]) -> HubResult<()> {
-    let parent = target
-        .parent()
-        .ok_or_else(|| err("ANTI_CENSOR_PATH", "无效的原生配置文件路径。"))?;
-    std::fs::create_dir_all(parent)
-        .map_err(|e| err("ANTI_CENSOR_IO", format!("无法创建游戏配置目录：{e}")))?;
-    let file_name = target
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("bootstrap.apc");
-    let tmp = parent.join(format!("{file_name}.xingshu.tmp.{}", std::process::id()));
-    std::fs::write(&tmp, bytes)
-        .map_err(|e| err("ANTI_CENSOR_IO", format!("写入临时配置文件失败：{e}")))?;
-    if let Err(rename_err) = std::fs::rename(&tmp, target) {
-        // On Windows, rename fails when destination already exists; fall back to atomic-ish copy+cleanup.
-        let copy_res = std::fs::copy(&tmp, target);
-        let _ = std::fs::remove_file(&tmp);
-        copy_res.map_err(|copy_err| {
-            err(
-                "ANTI_CENSOR_IO",
-                format!("更新游戏原生配置文件失败（{rename_err}; {copy_err}）。请确认游戏已退出。"),
-            )
-        })?;
-    }
-    Ok(())
+/// The Steam save holds all settings of the player: it is either replaced as a whole or left as it was.
+fn write_file(target: &Path, bytes: &[u8]) -> HubResult<()> {
+    crate::mod_resources::atomic_write(target, bytes).map_err(|e| {
+        err(
+            "ANTI_CENSOR_IO",
+            format!("更新游戏的设置文件失败，请确认游戏已退出，然后重试。（{}）", e.message),
+        )
+    })
 }
 
 pub fn inspect_in_root(local_low: &Path, platform_raw: &str) -> NativeAntiCensorStatus {
@@ -371,12 +429,22 @@ pub fn apply_in_root(
             let existing = std::fs::read(&path).ok();
             let payload = build_bootstrap_apc(existing.as_deref(), enabled);
             debug_assert_eq!(parse_bootstrap_apc(&payload), Some(enabled));
-            write_file_atomic(&path, &payload)?;
+            write_file(&path, &payload)?;
         }
         "steam_native" => {
-            let existing = std::fs::read_to_string(&path).ok();
+            // Only a missing save may be created: one that cannot be read right now still holds the player's settings.
+            let existing = match std::fs::read_to_string(&path) {
+                Ok(text) => Some(text),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => {
+                    return Err(err(
+                        "ANTI_CENSOR_ES3",
+                        format!("读取游戏原生存档 SaveFile.es3 失败：{e}"),
+                    ));
+                }
+            };
             let updated = write_es3_adult_mode(existing.as_deref(), !enabled)?;
-            write_file_atomic(&path, updated.as_bytes())?;
+            write_file(&path, updated.as_bytes())?;
         }
         _ => unreachable!(),
     }
@@ -541,5 +609,72 @@ mod tests {
         let written = std::fs::read_to_string(&es3_path).unwrap();
         assert!(written.contains("\"CoverModel\""));
         assert_eq!(read_es3_adult_mode(&written), Some(false));
+    }
+
+    // As the game writes it: tabs, CRLF, a space before the colon, and bare numbers as dictionary keys.
+    const STEAM_SAVE: &str = concat!(
+        "{\r\n\t\"Note\" : {\r\n\t\t\"__type\" : \"string\",\r\n\t\t\"value\" : \"\\\"}{ 吉星,AdultModel\\\\\"\r\n\t},",
+        "\r\n\t\"Nested\" : {\r\n\t\t\"value\" : {\"AdultModel\" : {\"value\" : false}}\r\n\t},",
+        "\r\n\t\"ShortcutBindingsV2\" : {\r\n\t\t\"__type\" : \"System.Collections.Generic.Dictionary`2\",",
+        "\r\n\t\t\"value\" : {1:97,2:-1,13:282\r\n\t\t}\r\n\t},",
+        "\r\n\t\"AdultModel\" : {\r\n\t\t\"__type\" : \"bool\",\r\n\t\t\"value\" : true\r\n\t},",
+        "\r\n\t\"Volume\" : {\r\n\t\t\"__type\" : \"float\",\r\n\t\t\"value\" : 0.30000001\r\n\t}\r\n}",
+    );
+
+    #[test]
+    fn steam_save_with_bare_numeric_keys_changes_only_the_one_value() {
+        assert!(serde_json::from_str::<serde_json::Value>(STEAM_SAVE).is_err());
+        assert_eq!(read_es3_adult_mode(STEAM_SAVE), Some(true));
+
+        let off = write_es3_adult_mode(Some(STEAM_SAVE), false).unwrap();
+        assert_eq!(read_es3_adult_mode(&off), Some(false));
+        assert_eq!(off, STEAM_SAVE.replace("\"value\" : true", "\"value\" : false"));
+        assert_eq!(write_es3_adult_mode(Some(&off), true).unwrap(), STEAM_SAVE);
+
+        let with_bom = format!("\u{feff}{STEAM_SAVE}\r\n");
+        assert_eq!(read_es3_adult_mode(&with_bom), Some(true));
+        assert_eq!(write_es3_adult_mode(Some(&with_bom), true).unwrap(), with_bom);
+    }
+
+    #[test]
+    fn steam_save_without_the_entry_gets_it_and_keeps_the_rest() {
+        let without = STEAM_SAVE.replace("\t\"AdultModel\"", "\t\"Other\"");
+        assert_eq!(read_es3_adult_mode(&without), None);
+        let added = write_es3_adult_mode(Some(&without), true).unwrap();
+        assert_eq!(read_es3_adult_mode(&added), Some(true));
+        assert!(added.ends_with(&without[1..]));
+
+        for fresh in [None, Some(""), Some("\u{feff} \r\n"), Some("{}"), Some("{ }")] {
+            let made = write_es3_adult_mode(fresh, true).unwrap();
+            assert_eq!(read_es3_adult_mode(&made), Some(true));
+            assert!(serde_json::from_str::<serde_json::Value>(&made).is_ok(), "{made}");
+        }
+        for odd in [r#"{"AdultModel":true}"#, r#"{"AdultModel":{}}"#, r#"{"AdultModel":{"value":null}}"#] {
+            assert_eq!(read_es3_adult_mode(odd), None);
+            assert_eq!(read_es3_adult_mode(&write_es3_adult_mode(Some(odd), true).unwrap()), Some(true));
+        }
+    }
+
+    #[test]
+    fn unreadable_steam_save_is_refused_and_left_alone() {
+        for end in 1..STEAM_SAVE.len() {
+            if let Some(cut) = STEAM_SAVE.get(..end) {
+                assert_eq!(read_es3_adult_mode(cut), None);
+                assert!(write_es3_adult_mode(Some(cut), true).is_err(), "cut at {end}");
+            }
+        }
+        for broken in ["[]", "true", "{} {}", r#"{"a" 1}"#, r#"{"a":1 "b":2}"#, r#"{,}"#, r#"{"a":}"#, "}"] {
+            assert!(write_es3_adult_mode(Some(broken), true).is_err(), "{broken}");
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("feimo/AstralParty_CN/Temp/SaveFile.es3");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for bytes in [&b"\xff\xfe\x00encrypted"[..], &STEAM_SAVE.as_bytes()[..90]] {
+            std::fs::write(&path, bytes).unwrap();
+            let refused = apply_in_root(temp.path(), "STEAM_CN", false).unwrap_err();
+            assert_eq!(refused.code, "ANTI_CENSOR_ES3");
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
     }
 }

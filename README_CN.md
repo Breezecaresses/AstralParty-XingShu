@@ -25,9 +25,9 @@
 </p>
 
 <p align="center">
-  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.8/XingShu_Hub_0.3.8_x64-setup.exe">⚡ 国内高速直链（桌面端安装版 v0.3.8）</a> ·
-  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.8/XingShu_Desktop_0.3.8.zip">桌面端便携包 ZIP</a> ·
-  <a href="https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.8">GitHub Releases</a> ·
+  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.9/XingShu_Hub_0.3.9_x64-setup.exe">⚡ 国内高速直链（桌面端安装版 v0.3.9）</a> ·
+  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.9/XingShu_Desktop_0.3.9.zip">桌面端便携包 ZIP</a> ·
+  <a href="https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.9">GitHub Releases</a> ·
   <a href="https://github.com/Breezecaresses/AstralParty-XingShu-Android">📱 安卓手机版独立仓库</a> ·
   <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/">在线网页版</a> ·
   <a href="docs/README.md">文档与验证记录</a> ·
@@ -41,16 +41,16 @@
 
 ## 正式版本
 
-[⚡ 自有服务器 CDN 直链下载 v0.3.8（推荐）](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.8/XingShu_Hub_0.3.8_x64-setup.exe) · [GitHub Release v0.3.8](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.8)（详见[发布记录](docs/records/RELEASE_0.3.8.md)），同步适配《吉星派对》`3.3.0`（资源版本 `232`）。
+[⚡ 自有服务器 CDN 直链下载 v0.3.9（推荐）](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.9/XingShu_Hub_0.3.9_x64-setup.exe) · [GitHub Release v0.3.9](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.9)（详见[发布记录](docs/records/RELEASE_0.3.9.md)），同步适配《吉星派对》`3.3.0`（资源版本 `232`）。
 
 | 平台 | 获取方式 | 说明 |
 | --- | --- | --- |
-| **Windows 桌面端** | [⚡ 国内直链 setup.exe](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.8/XingShu_Hub_0.3.8_x64-setup.exe) / [⚡ 国内直链便携 ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.8/XingShu_Desktop_0.3.8.zip)（[GitHub 备选](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.8)） | **纯启动器 + 全栈星枢评分 v3、局内查看主页 & 跳过动画**：提供自有服务器 EdgeOne CDN 满速直链与一键安装包/便携包。内置三赛道评分构成与团队增益明细（友情徽章/炖肉×美工刀等效攻、A 药发牌等）、社区 SDK `1.4.0`、星枢云端托管观战池、全 PC 渠道双开观战、**「格子 / 靠边」局内设置中心**、**8 种像素小人悬浮球**、**落点受击概率纸签**与 **40 项独立官方模块**（线上热更核心 `r9.04`）。 |
+| **Windows 桌面端** | [⚡ 国内直链 setup.exe](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.9/XingShu_Hub_0.3.9_x64-setup.exe) / [⚡ 国内直链便携 ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.9/XingShu_Desktop_0.3.9.zip)（[GitHub 备选](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.9)） | **纯启动器 + 游戏更新本地自动适配 + 立绘版本按角色指定**：内置本地插件适配器（官方热更或大版本更新后自动将星枢插件迁移到新版游戏程序并暂停失效模块、启动看门狗异常自动回退、无备份重下官方原版卸载）、修复 Steam 改键后原版立绘开关失效，内置 **41 项独立官方模块**（线上热更核心 `r9.05`）、全栈星枢评分 v3、社区 SDK `1.4.0`、星枢云端托管观战池、**「格子 / 靠边」局内设置中心**与 **8 种像素小人悬浮球**。 |
 | **在线网页版** | [astralparty-xingshu.lanxichaxu.cn/xingshu-hub](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/) | 首屏预取加速与缓存复用：社区**模组 / 卡牌 / 皮肤 / C# 插件工坊**与启动器一键拉起安装、合作局默认口径全 18 项外层排行统计与海报导出、`.rep` / 对局编号回放深度复盘（含星枢评分 v3 与团队增益拆解）、UID 个人档案、星枢平台账号与 QQ 机器人接入指南。 |
-| **安卓手机端（独立仓库）** | [⚡ 国内直链 v0.3.2 APK](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.3.2/XingShu_Android_0.3.2.apk) / [⚡ 国内直链 ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.3.2/XingShu_Android_0.3.2.zip) / **[GitHub Releases](https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases)** | 手机端源码与更新已独立拆分至 **[AstralParty-XingShu-Android](https://github.com/Breezecaresses/AstralParty-XingShu-Android)**（启动器 `v0.3.2` 全新「纸 / 夜」UI v2 / 线上热更核心 `android-preview9.08`）：**局内跳过冗长动画演出**、**局内查看主页（加好友/备注/拉黑/查战绩）**、**星枢评分 v3 与实时队友增益追踪**、**「格子 / 靠边」设置中心手机端深度触控与安全区适配**、游戏内大厅交互式更新弹窗与免权限直连热更新、多渠道与 Root/无线 ADB/Shizuku 三通道、40 项官方模块。详见[手机安装说明](docs/guides/ANDROID_PHONE_INSTALL.md)。 |
+| **安卓手机端（独立仓库）** | [⚡ 国内直链 v0.3.2 APK](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.3.2/XingShu_Android_0.3.2.apk) / [⚡ 国内直链 ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.3.2/XingShu_Android_0.3.2.zip) / **[GitHub Releases](https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases)** | 手机端源码与更新已独立拆分至 **[AstralParty-XingShu-Android](https://github.com/Breezecaresses/AstralParty-XingShu-Android)**（启动器 `v0.3.2` 全新「纸 / 夜」UI v2 / 线上热更核心 `android-preview9.09`）：**立绘版本按角色/单皮指定**、**局内跳过冗长动画演出**、**局内查看主页（加好友/备注/拉黑/查战绩）**、**星枢评分 v3 与实时队友增益追踪**、**「格子 / 靠边」设置中心手机端深度触控与安全区适配**、游戏内大厅交互式更新弹窗与免权限直连热更新、多渠道与 Root/无线 ADB/Shizuku 三通道、41 项官方模块。详见[手机安装说明](docs/guides/ANDROID_PHONE_INSTALL.md)。 |
 
 > [!NOTE]
-> 核心框架（**星枢官方插件 Mod**）已彻底解耦并独立托管：发布新版核心插件或适配游戏新版本时，电脑 Hub 与手机 APK 均可在「模组」页直接在线热更核心插件，手机端自 `preview8.99` 起更支持游戏内免权限直连热更，无需重装启动器。详见[v0.3.8 发布记录](docs/records/RELEASE_0.3.8.md)与[发布打包说明](docs/guides/RELEASE_PACKAGING.md)。
+> 核心框架（**星枢官方插件 Mod**）已彻底解耦并独立托管：发布新版核心插件或适配游戏新版本时，电脑 Hub 与手机 APK 均可在「模组」页直接在线热更核心插件，手机端自 `preview8.99` 起更支持游戏内免权限直连热更，无需重装启动器。详见[v0.3.9 发布记录](docs/records/RELEASE_0.3.9.md)与[发布打包说明](docs/guides/RELEASE_PACKAGING.md)。
 
 ---
 
@@ -58,17 +58,18 @@
 
 **AstralParty-XingShu（星枢）** 是面向《Astral Party》（吉星派对）的多端纯启动器、模组工坊、回放分析平台与模块化游戏增强套件：
 
-1. **AstralParty-Hub（桌面端 & 网页版）**：基于 Tauri 2 + Rust + React 19 + TypeScript 构建。桌面端默认以纯净启动器运行，内置万能本地 Mod 自动适配引擎（跨版本 Catalog 反查、中文改名 `CAB-*` 指纹匹配、RML `mod.json` 原生补丁解析、贴图无损转 `modimg`、`.rar`/加密包安全预检解压与托管程序集校验）、远端核心清单独立热更新、星枢云端托管观战池、全 PC 端口双开观战、`.rep` 逐帧回放复盘与社区工坊联动。
-2. **星枢官方插件 Mod（`r9.04` 电脑端 / `android-preview9.08` 手机端，C# / Unity）**：独立可热更新游戏内插件核心，提供 **40 项**可单独开关或一键安装的官方功能模块与双端统一的**「格子 / 靠边」局内功能中心**。
-3. **安卓纯启动器（独立仓库 `AstralParty-XingShu-Android`，Kotlin / Jetpack Compose）**：`v0.3.2` 全新「纸 / 夜」UI v2，支持 Root / 本机无线 ADB / Shizuku 三特权通道、远端 `android-core-manifest.json` 核心热更（搭配 `preview9.08` 游戏内免权限直连热更新）、平板横屏适配、40 项官方模块与 PE 模组工坊。
+1. **AstralParty-Hub（桌面端 & 网页版）**：基于 Tauri 2 + Rust + React 19 + TypeScript 构建。桌面端默认以纯净启动器运行，内置游戏更新本地自动适配引擎（官方热更/版本更新后无需等待发版即可在本地迁移核心与挂钩）、万能本地 Mod 自动适配引擎（跨版本 Catalog 反查、中文改名 `CAB-*` 指纹匹配、RML `mod.json` 原生补丁解析、贴图无损转 `modimg`、`.rar`/加密包安全预检解压与托管程序集校验）、远端核心清单独立热更新、星枢云端托管观战池、全 PC 端口双开观战、`.rep` 逐帧回放复盘与社区工坊联动。
+2. **星枢官方插件 Mod（`r9.05` 电脑端 / `android-preview9.09` 手机端，C# / Unity）**：独立可热更新游戏内插件核心，提供 **41 项**可单独开关或一键安装的官方功能模块与双端统一的**「格子 / 靠边」局内功能中心**。
+3. **安卓纯启动器（独立仓库 `AstralParty-XingShu-Android`，Kotlin / Jetpack Compose）**：`v0.3.2` 全新「纸 / 夜」UI v2，支持 Root / 本机无线 ADB / Shizuku 三特权通道、远端 `android-core-manifest.json` 核心热更（搭配 `preview9.09` 游戏内免权限直连热更新）、平板横屏适配、41 项官方模块与 PE 模组工坊。
 
 ---
 
-## v0.3.8 核心功能亮点
+## v0.3.9 核心功能亮点
 
-- **全栈星枢评分 v3 与队友增益辅助分**：云端、桌面端、网页版、游戏内（`r9.02` / `preview9.06`）与 QQ 机器人全部统一升级至三赛道评分 v3，将友情徽章/炖肉×美工刀等效攻击、A 药喂牌、狂暴/鼓舞/艾玛/加急/护盾/嘲讽/标记×鹰眼等队友增益正式量化并计入辅助分与详细拆解。
-- **内置 `r9.04` / `preview9.08` 最新核心基线**：新增第 40 项官方模块 **「跳过动画」（`skip-animation`）**，支持疾速跳过 / 极致秒过 / 仅跳过长演出三档模式，跳过战斗对拼、受击顿帧、大招/Boss 合体/轨道炮全屏视频、技能事件等待、横幅停留并加快掷骰走棋与镜头瞬切（不改全局倍速与思考倒计时）；同步合并选人界面信誉标签、组队丝带、插件提示与竖排贴边地图铭牌重构（PR #26），并保留 **「局内查看主页」（`battle-profile`）**、实时队友增益追踪、8 种像素小人悬浮球与落点受击概率纸签。
-- **双端统一「格子 / 靠边」局内功能中心 + 社区 SDK 1.4.0**：支持一屏总览与搜索全部模块、统一底部摆放工具条、6 项悬浮球常用开关与社区插件 HUD 场景预览编辑器。
+- **游戏更新后本地自动适配防断更（PR #29）**：桌面端启动器内置 `XingShuRuntimeAdapter` 与官方更新预拉取机制，游戏版本/热更后自动在玩家本机将已发布插件与全部挂钩迁移到新版游戏程序，接口变动自动暂停受影响模块并保持其余模块可用；配合启动看门狗自动回退、无备份重下官方原版卸载、TapTap 新版本目录自动迁移与「绝不阻断启动游戏」兜底策略，平稳应对游戏大版本更新。
+- **第 41 项官方独立模块「立绘版本」（`portrait-choice` / PR #28）**：支持按单个角色或单套皮肤独立指定「纯真天使 / 正常版 / 跟随游戏」立绘版本，双图并排预览、直播模式下默认遮罩正常版防露图、技能视频可用性预检且不修改游戏原生开关与存档，PC 四渠道与安卓 `preview9.09` 全端同步支持。
+- **Steam 改键后原版立绘开关修复（PR #27）**：Steam `SaveFile.es3` 改键写入裸数字键后改为精准原地替换 `AdultModel.value`，杜绝解析报错并拒绝覆盖损坏或无法读取的存档，全面切入共享 `atomic_write` 原子落盘。
+- **内置 `r9.05` / `preview9.09` 最新核心基线**：完整整合「跳过动画」（`skip-animation`）、「局内查看主页」（`battle-profile`）、选人界面信誉/组队/地图铭牌重构（PR #26）、全栈星枢评分 v3 与团队增益明细。
 
 ---
 

@@ -30,6 +30,7 @@ private static void BindView(CenterStore s)
     BindViewSubtitles(s);
     BindViewNickname(s);
     BindViewLobby(s);
+    BindViewPortraitChoice(s);
     BindViewPortraits(s);
     BindViewReplay(s);
     s.Press("plugin-manage/open", () => XingShuUICenter.OpenFullPage(23))
@@ -401,6 +402,38 @@ private static void BindViewLobby(CenterStore s)
         ToLobby(lobby => lobby.Speed = XingShuConfigKeys.CustomLobbyBgSpeedDefault);
         return () => ToLobby(lobby => lobby.Speed = wasSpeed);
     });
+}
+
+// ── portrait-choice ──
+
+// Again whenever there are others to choose for.
+internal static void BindViewPortraitChoice(CenterStore s)
+{
+    s.Switch("portrait-choice/on", () => PortraitChoice.Enabled, on => PortraitChoice.SetEnabled(on), XingShuConfigKeys.PortraitChoiceEnabledDefault);
+    s.Many("portrait-choice/who", CenterCast.All.ConvertAll(PortraitChoiceOf).ToArray());
+    // All at once, and also for those that are not to be seen here.
+    s.Also("portrait-choice", () =>
+    {
+        string was = PortraitChoice.Text;
+        if (was.Length == 0) return null;
+        PortraitChoice.Text = "";
+        return () => PortraitChoice.Text = was;
+    });
+}
+
+// One for the whole character, with one for each of the skins in it. When these are not the same, the character has none.
+private static CenterBinding PortraitChoiceOf(CenterPortrait who)
+{
+    int[] skins = who.Both.ConvertAll(one => one.Id).ToArray();
+    CenterBinding[] each = Array.ConvertAll(skins, skin => new CenterBinding
+    {
+        Read = () => PortraitChoice.Choices.Of(who.Id, skin), Write = choice => PortraitChoice.Set(who.Id, skin, (int)Math.Round(choice), skins), Normal = PortraitChoicePolicy.Follow, Picks = true,
+    });
+    return new CenterBinding
+    {
+        Read = () => Array.TrueForAll(each, one => one.Read() == each[0].Read()) ? each[0].Read() : -1f, Write = choice => PortraitChoice.Set(who.Id, (int)Math.Round(choice)), Normal = PortraitChoicePolicy.Follow, Picks = true,
+        Each = each, Keep = () => PortraitChoice.Keep(who.Id),
+    };
 }
 
 // ── static-portraits ──

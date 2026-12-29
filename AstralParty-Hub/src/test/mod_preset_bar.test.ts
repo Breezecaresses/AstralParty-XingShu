@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { capturePreset, presetChanges, presetModState, presetStatus, resolveCurrentPreset, type PresetItem } from '../pages/launcher/modPresets.ts';
+import { capturePreset, carryPresets, presetChanges, presetCurrentKey, presetModState, presetStatus, presetStorageKey, readCurrentPresetName, readPresets, resolveCurrentPreset, type PresetItem } from '../pages/launcher/modPresets.ts';
 
 const items: PresetItem[] = [
   { key: 'official:hand-monitor', name: '手牌监视', enabled: true },
@@ -74,5 +74,28 @@ assert.equal(presetModState(captured, 'official:hand-monitor'), 'on');
 assert.equal(presetModState(captured, 'official:battle-stats'), 'off');
 assert.equal(presetModState({ name: 'x', enabledKeys: [], knownKeys: ['a'] }, 'b'), 'untouched');
 assert.equal(presetModState({ name: 'x', enabledKeys: [] }, 'b'), 'off');
+
+// 6. A game update that moves to a new folder brings the presets along, but never over ones that are already there.
+const stored = new Map<string, string>();
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+    removeItem: (key: string) => void stored.delete(key),
+  },
+});
+carryPresets('old', 'new');
+assert.equal(stored.size, 0, 'nothing saved, nothing to bring');
+stored.set(presetStorageKey('old'), JSON.stringify([captured]));
+stored.set(presetCurrentKey('old'), '日常');
+carryPresets('old', 'old');
+carryPresets('old', 'new');
+assert.deepEqual([readPresets('new'), readCurrentPresetName('new')], [[captured], '日常']);
+assert.deepEqual([readPresets('old'), readCurrentPresetName('old')], [[captured], '日常'], 'the old folder keeps its own');
+stored.set(presetStorageKey('new'), '[]');
+stored.delete(presetCurrentKey('new'));
+carryPresets('old', 'new');
+assert.deepEqual([readPresets('new'), readCurrentPresetName('new')], [[], ''], 'presets deleted there stay deleted');
 
 console.log('PASS ModPresetBar presetChanges diffing and missing-mod tolerance');

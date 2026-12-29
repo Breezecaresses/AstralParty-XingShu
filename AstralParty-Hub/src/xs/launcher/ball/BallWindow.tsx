@@ -5,11 +5,12 @@ import type { ModSubGroup } from '../../../pages/launcher/launcherModMeta';
 import { formatWorkshopChannelName } from '../../../shared/workshopClient';
 import { useScheme } from '../../scheme';
 import { XsMark } from '../BrandMark';
-import { Choice } from '../controls';
+import { Choice, Sentences } from '../controls';
 import { counted } from '../counted';
 import { Mark, ModGlyph } from '../Glyph';
 import { modGroups, shortBrief } from '../modCopy';
 import { Found, rowKeys } from '../ModRows';
+import { notForNow, pausedNote, pausedState } from '../pluginIssue';
 import { SearchBox } from '../SearchBox';
 import { ARTWORK, usePanel, type Feature, type Panel } from './usePanel';
 import '../../tokens.css';
@@ -114,13 +115,18 @@ export function BallWindow() {
 function Ball({ panel, zh }: { panel: Panel; zh: boolean }) {
   const from = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
-  const count = panel.features.filter((feature) => panel.stateOf(feature.id) === 'enabled').length;
+  const on = panel.features.filter((feature) => panel.stateOf(feature.id) === 'enabled');
+  const count = on.length;
+  const paused = on.filter((feature) => panel.isPaused(feature.id)).length;
+  const now = zh
+    ? `已启用 ${count} 个功能${paused ? `，其中 ${paused} 个${notForNow(true)}` : ''}`
+    : `${counted(count, 'feature')} on${paused ? `, ${paused} ${notForNow(false)}` : ''}`;
   return (
     <button
       type="button"
       className="xs-ball-square"
-      aria-label={zh ? `展开悬浮球，已启用 ${count} 个功能` : `Open the ball, ${counted(count, 'feature')} on`}
-      title={panel.problem || (zh ? `已启用 ${count} 个功能。点击展开，按住可拖动。` : `${counted(count, 'feature')} on. Click to open, hold to drag.`)}
+      aria-label={zh ? `展开悬浮球，${now}` : `Open the ball, ${now}`}
+      title={panel.problem || (zh ? `${now}。点击展开，按住可拖动。` : `${now}. Click to open, hold to drag.`)}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         dragged.current = false;
@@ -282,6 +288,9 @@ function List({
   const shown = sections.flatMap(([, items]) => items);
   const at = shown.some((feature) => feature.id === stop) ? stop : shown[0]?.id;
   const count = features.filter(isOn).length;
+  const paused = features.filter((feature) => isOn(feature) && panel.isPaused(feature.id)).map((feature) => feature.name);
+  // 多了就只说几个：清单里每一个都有标记。
+  const which = paused.length > 3 ? (zh ? ` ${paused.length} 个功能` : `${paused.length} features`) : paused.join(zh ? '、' : ', ');
   /**
    * 游戏里一个都没有：从来没启用过，或者在模组页停用了全部（文件会一起删掉）。
    * 官方模组第一次启用时才下载，没有单独的“安装”，所以界面上只说“启用”。“原版立绘”不用下载，不算在内。
@@ -324,7 +333,8 @@ function List({
         </p>
       )}
 
-      {snapshot && !snapshot.ready && !first && (
+      {paused.length > 0 && <p className="xs-note xs-ball-core"><Sentences texts={[pausedNote(zh, panel.pausedUntil, which)]} zh={zh} /></p>}
+      {snapshot && !snapshot.ready && !first && !paused.length && (
         <p className="xs-note xs-ball-core">
           {zh ? '星枢插件未安装或不是最新版本，部分功能可能不会生效。' : 'The XingShu plugin is missing or out of date, so some features may not work.'}
         </p>
@@ -365,7 +375,7 @@ function List({
                       className="xs-mrow-pick"
                       data-mod={feature.id}
                       tabIndex={feature.id === at ? 0 : -1}
-                      title={briefOf(feature, zh)}
+                      title={panel.isPaused(feature.id) ? `${briefOf(feature, zh)}\n${pausedNote(zh, panel.pausedUntil, feature.name)}` : briefOf(feature, zh)}
                       onFocus={() => setStop(feature.id)}
                       onClick={() => {
                         left.current = { id: feature.id, top: box.current?.scrollTop ?? 0 };
@@ -374,6 +384,7 @@ function List({
                     >
                       <span className="xs-mrow-art" aria-hidden="true">
                         <ModGlyph id={itemId(feature)} name={feature.name} />
+                        {panel.isPaused(feature.id) && <span className="xs-preset-mark" />}
                       </span>
                       <span className="xs-mrow-text">
                         <span className="xs-mrow-name">
@@ -416,6 +427,7 @@ function One({ panel, feature, zh, onBack }: { panel: Panel; feature: Feature; z
   const brief = briefOf(feature, zh);
   const label = modGroups(zh).find((entry) => entry.id === feature.group)?.label;
   const plugin = !panel.snapshot?.ready && feature.id !== ARTWORK;
+  const paused = panel.isPaused(feature.id);
   const [now, then] =
     state === 'not_installed'
       ? zh ? ['尚未启用', '在启动器中启用一次后，可以在这里启用或停用'] : ['Not enabled yet', 'Enable it in the launcher once, then switch it here']
@@ -425,6 +437,8 @@ function One({ panel, feature, zh, onBack }: { panel: Panel; feature: Feature; z
             ? zh ? '退出游戏后才能更改' : 'Quit the game to change it'
             : state === 'disabled'
               ? zh ? '启动游戏时不会载入' : 'It will not load'
+              : paused
+              ? pausedState(zh, panel.pausedUntil)
               : plugin
                 ? zh ? '星枢插件未安装或不是最新版本，可能不会生效' : 'The plugin is missing or out of date, so it may not work'
                 : zh ? '下次启动游戏时生效' : 'From the next launch',
@@ -451,6 +465,8 @@ function One({ panel, feature, zh, onBack }: { panel: Panel; feature: Feature; z
           {state !== 'not_installed' && <Switch panel={panel} feature={feature} zh={zh} />}
         </div>
         <div className="xs-mcard-text">
+          {/* 上面的标题就是模组名，这里不再写一遍。 */}
+          {paused && <p className="xs-mcard-alert"><Sentences texts={[pausedNote(zh, panel.pausedUntil)]} zh={zh} /></p>}
           {!feature.description.startsWith(brief) && <p className="xs-mcard-short">{brief}</p>}
           <p className="xs-mcard-full">{feature.description}</p>
         </div>

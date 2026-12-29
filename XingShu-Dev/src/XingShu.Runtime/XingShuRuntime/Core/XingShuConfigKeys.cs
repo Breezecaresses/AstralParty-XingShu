@@ -669,6 +669,12 @@ internal static class XingShuConfigKeys
 	internal const bool PlayerKeyChipsEnabledDefault = true;
 	internal const string PlayerKeyChipsIds = "XINGSHU_KEY_CHIPS_IDS";
 
+	// 按角色和皮肤选立绘版本 (PortraitChoice)。写成“角色编号:版本”和“角色编号/皮肤编号:版本”，0 为跟随游戏的直播模式，1 为纯真天使，2 为正常版。没有写的皮肤和角色一样，没有写的角色跟随游戏。
+	internal const string PortraitChoiceEnabled = "XINGSHU_PORTRAIT_CHOICE_ENABLED";
+	internal const bool PortraitChoiceEnabledDefault = true;
+	internal const string PortraitChoices = "XINGSHU_PORTRAIT_CHOICES";
+	internal const string PortraitChoicesDefault = "";
+
 	// 功能中心界面风格 (0=原版精致 UI 皮肤, 1=毛玻璃圆角通透框架, 2=漫画贴纸风皮肤)
 	internal const string UiCenterStyle = "XINGSHU_UI_CENTER_STYLE";
 	internal const int UiCenterStyleDefault = 0;

@@ -7,7 +7,11 @@ const B: &str = "22222222222222222222222222222222";
 const C: &str = "33333333333333333333333333333333";
 const GROUP: &str = "abcdefabcdefabcdefabcdefabcdefab";
 
-pub(crate) fn with_requests(mut doc: Value, groups: &[&str]) -> Vec<u8> {
+pub(crate) fn with_requests(doc: Value, groups: &[&str]) -> Vec<u8> {
+    with_sized_requests(doc, groups, 4)
+}
+
+fn with_sized_requests(mut doc: Value, groups: &[&str], size: usize) -> Vec<u8> {
     let mut entries = STANDARD.decode(doc["m_EntryDataString"].as_str().unwrap()).unwrap();
     let mut extra = Vec::new();
     for row in entries[4..].chunks_exact_mut(28) {
@@ -24,7 +28,7 @@ pub(crate) fn with_requests(mut doc: Value, groups: &[&str]) -> Vec<u8> {
             extra.push(field.len() as u8);
             extra.extend_from_slice(field.as_bytes());
         }
-        let request = json!({"m_BundleName":groups[index], "m_Hash":id, "m_BundleSize":4});
+        let request = json!({"m_BundleName":groups[index], "m_Hash":id, "m_BundleSize":size});
         let json: Vec<_> = request.to_string().encode_utf16().flat_map(u16::to_le_bytes).collect();
         extra.extend_from_slice(&(json.len() as u32).to_le_bytes());
         extra.extend_from_slice(&json);
@@ -118,7 +122,7 @@ fn known_foreign_runtime_is_rejected_and_unknown_runtime_needs_local_evidence() 
     let tap = json!({"platformId":"TAPTAP", "bundleId":B});
     let bili = json!({"platformId":"BILIBILI", "bundleId":A});
     let verify = |profile: &Value, profiles: &[Value]| {
-        verify_runtime_owner(&root, &data, &cat, profile, profiles, &mut Vec::new())
+        verify_runtime_owner(&root, &data, None, &cat, profile, profiles, &mut Vec::new())
     };
     assert!(verify(&bili, &[bili.clone(), tap.clone()]).is_ok());
     fs::create_dir_all(path.join(C)).unwrap();
@@ -245,4 +249,283 @@ fn relocated_user_cache_junction_loads_catalog_and_preserves_leaf_confinement() 
     // Dangling junction pointing to a deleted target returns a clean recoverable error.
     fs::remove_dir_all(&relocated_feimo).unwrap();
     assert!(load().is_err(), "dangling LocalLow/feimo junction must fail cleanly");
+}
+
+// An installation after a game update: version 3.4.0, a runtime bundle in
+// another cache group, and a GameAssembly.dll the profiles do not list.
+pub(crate) fn updated_game(root: &Path, platform: &str, runtime_id: &str) -> GameInstallation {
+    let name = if platform == "STEAM_CN" { "AstralParty_CN" } else { "吉星派对" };
+    let aa = root.join(format!("{name}_Data/StreamingAssets/aa"));
+    let user = root.join(format!("LocalLow/feimo/{name}/com.unity.addressables"));
+    fs::create_dir_all(&aa).unwrap();
+    fs::create_dir_all(&user).unwrap();
+    let exe = root.join(format!("{name}.exe"));
+    fs::write(&exe, b"game").unwrap();
+    fs::write(root.join("GameAssembly.dll"), b"updated").unwrap();
+    fs::write(aa.join("settings.json"), br#"{"m_CatalogLocations":[{"m_InternalId":"{App.WebServerConfig.Path}/catalog_3.4.0.hash"}]}"#).unwrap();
+    fs::write(user.join("catalog_3.4.0.hash"), HASH).unwrap();
+    fs::write(user.join("catalog_3.4.0.json"), runtime_catalog(runtime_id)).unwrap();
+    serde_json::from_value(json!({
+        "id": "test", "platform": platform, "install_path": root, "executable_path": exe,
+        "detection_method": "fixture", "is_valid": true, "is_primary": true,
+        "created_at": chrono::Utc::now(), "updated_at": chrono::Utc::now(),
+    })).unwrap()
+}
+
+const HASH: &str = "0123456789abcdef0123456789abcdef";
+
+fn runtime_catalog(id: &str) -> Vec<u8> {
+    sized_runtime_catalog(id, 4)
+}
+
+pub(crate) fn sized_runtime_catalog(id: &str, size: usize) -> Vec<u8> {
+    let raw = build_catalog_json(&[
+        ("AstralParty.Runtime.dll", false, &[&format!(r"{CACHE_PREFIX}\{id}.bundle")]),
+        ("Voice", true, &[&format!(r"{CACHE_PREFIX}\{B}.bundle")]),
+    ]);
+    with_sized_requests(serde_json::from_slice(&raw).unwrap(), &[GROUP, C], size)
+}
+
+fn cached(data: &Path, id: &str, bytes: &[u8]) -> PathBuf {
+    let file = data.join("com.unity.addressables/AssetBundles").join(GROUP).join(id).join("__data");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, bytes).unwrap();
+    file
+}
+
+pub(crate) fn confirm_channel(platform: &str) {
+    runtime_record::save_channel(runtime_record::KnownChannel {
+        platform: platform.into(), game_assembly_sha256: compute_sha256_bytes(b"updated"),
+        game_version: "3.4.0".into(), catalog_hash: HASH.into(), confirmed_at: chrono::Utc::now(),
+    }).unwrap();
+}
+
+fn adapted(platform: &str, root: &Path, id: &str, bytes: &[u8]) -> runtime_record::LocalRuntime {
+    let mut record = runtime_record::tests::sample(platform, root, id);
+    record.adapted_sha256 = compute_sha256_bytes(bytes);
+    record.adapted_size = bytes.len() as u64;
+    record
+}
+
+#[test]
+fn runtime_target_follows_the_active_catalog_and_prefers_the_game_directory() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let _file = runtime_record::use_test_file(root.join("records/local-runtime.json"));
+    let game = updated_game(&root, "STEAM_CN", A);
+    let target = || runtime_target(&game, &root).unwrap();
+    let data = root.join("AstralParty_CN_Data");
+    let user = root.join("LocalLow/feimo/AstralParty_CN");
+
+    let missing = target();
+    assert!(!missing.path.exists() && !missing.user_cache);
+    let relative = format!(r"AstralParty_CN_Data\com.unity.addressables\AssetBundles\{GROUP}\{A}\__data");
+    assert_eq!(missing, RuntimeTarget {
+        bundle_id: A.into(), path: root.join(&relative), relative: Some(relative.clone()), user_cache: false,
+        size: Some(4), game_version: Some("3.4.0".into()),
+    });
+    cached(&user, A, b"left by another tool");
+    assert_eq!(target(), missing, "a copy of another size is not the game's file");
+    let shared = cached(&user, A, b"core");
+    let in_cache = target();
+    assert_eq!((in_cache.path, in_cache.relative, in_cache.user_cache), (shared, None, true));
+    cached(&user, A, b"adapted bundle");
+    assert_eq!(target(), missing);
+    runtime_record::save(adapted("STEAM_CN", &root, A, b"adapted bundle")).unwrap();
+    assert!(target().user_cache);
+    // An unknown file in the game directory is reported as it is. The caller
+    // compares it with the declared size.
+    let local = cached(&data, A, b"unknown content");
+    assert_eq!(target().path, local);
+    assert!(!target().user_cache);
+
+    fs::write(root.join("LocalLow/feimo/AstralParty_CN/com.unity.addressables/catalog_3.4.0.json"), runtime_catalog(C)).unwrap();
+    assert_eq!(target().bundle_id, C, "a hot update replaces the remembered result");
+    fs::remove_file(root.join("AstralParty_CN_Data/StreamingAssets/aa/settings.json")).unwrap();
+    assert!(runtime_target(&game, &root).is_err());
+}
+
+#[test]
+fn unchanged_catalogs_are_not_parsed_again() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let game = updated_game(&root, "STEAM_CN", A);
+    let first = runtime_target(&game, &root).unwrap();
+    let catalog = root.join("LocalLow/feimo/AstralParty_CN/com.unity.addressables/catalog_3.4.0.json");
+    let (meta, len) = (fs::metadata(&catalog).unwrap(), fs::read(&catalog).unwrap().len());
+    // Same stamps with unusable content: only a remembered result can answer.
+    fs::write(&catalog, vec![b' '; len]).unwrap();
+    File::options().write(true).open(&catalog).unwrap().set_modified(meta.modified().unwrap()).unwrap();
+    assert_eq!(runtime_target(&game, &root).unwrap(), first);
+    assert!(InstallCatalog::load(Some(&game), &root).is_err());
+    File::options().write(true).open(&catalog).unwrap()
+        .set_modified(meta.modified().unwrap() + Duration::from_secs(2)).unwrap();
+    assert!(runtime_target(&game, &root).is_err());
+}
+
+#[test]
+fn updated_shared_channel_needs_a_record_and_keeps_adapted_bundles_usable() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let _file = runtime_record::use_test_file(root.join("records/local-runtime.json"));
+    let game = updated_game(&root, "TAPTAP", A);
+    let data = root.join("吉星派对_Data");
+    let file = cached(&data, A, b"core");
+    let load = || InstallCatalog::load(Some(&game), &root);
+    assert!(load().is_err() && runtime_target(&game, &root).is_err(), "unknown component");
+    confirm_channel("TAPTAP");
+    let active = load().unwrap();
+    assert_eq!((active.platform.as_str(), active.game_version.as_deref()), ("TAPTAP", Some("3.4.0")));
+    assert!(!active.contains_id(A) && active.contains_id(B));
+    assert_eq!(runtime_target(&game, &root).unwrap().path, file);
+
+    fs::write(&file, b"adapted bundle").unwrap();
+    assert!(load().is_err() && runtime_target(&game, &root).is_err(), "size differs from the catalog");
+    let mut record = adapted("TAPTAP", &root, A, b"adapted bundle");
+    record.adapted_sha256 = compute_sha256_bytes(b"adapted_bundle");
+    runtime_record::save(record).unwrap();
+    assert!(load().is_err(), "the size alone is not enough");
+    runtime_record::save(adapted("TAPTAP", &root, A, b"adapted bundle")).unwrap();
+    assert!(active.ensure_current().is_err());
+    assert!(load().is_ok());
+    assert_eq!(runtime_target(&game, &root).unwrap().path, file);
+
+    let mut other = game.clone();
+    other.platform = "BILIBILI".into();
+    assert!(InstallCatalog::load(Some(&other), &root).is_err() && runtime_target(&other, &root).is_err());
+    runtime_record::save(adapted("BILIBILI", &root.join("other"), A, b"elsewhere")).unwrap();
+    assert!(load().is_err(), "the bundle was seen in another channel");
+}
+
+#[test]
+fn recorded_game_version_must_match_the_declared_catalog() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let _file = runtime_record::use_test_file(root.join("records/local-runtime.json"));
+    let game = updated_game(&root, "WEGAME", A);
+    cached(&root.join("吉星派对_Data"), A, b"core");
+    confirm_channel("WEGAME");
+    assert!(InstallCatalog::load(Some(&game), &root).is_ok());
+    let user = root.join("LocalLow/feimo/吉星派对/com.unity.addressables");
+    fs::write(user.join("catalog_3.3.0.json"), runtime_catalog(A)).unwrap();
+    fs::write(root.join("吉星派对_Data/StreamingAssets/aa/settings.json"),
+        br#"{"m_CatalogLocations":[{"m_InternalId":"catalog_3.3.0.hash"}]}"#).unwrap();
+    let error = InstallCatalog::load(Some(&game), &root).err().unwrap();
+    assert!(error.message.contains("版本不一致"), "{error}");
+}
+
+#[test]
+fn shared_user_cache_needs_a_confirmed_catalog_or_a_record() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let _file = runtime_record::use_test_file(root.join("records/local-runtime.json"));
+    let game = updated_game(&root, "BILIBILI", A);
+    assert!(runtime_target(&game, &root).is_err(), "nothing shows that this channel owns the catalog");
+    confirm_channel("BILIBILI");
+    let missing = runtime_target(&game, &root).unwrap();
+    assert!(!missing.path.exists() && !missing.user_cache, "the game has only stored the catalog so far");
+    let user = root.join("LocalLow/feimo/吉星派对");
+    let file = cached(&user, A, b"core");
+    let found = runtime_target(&game, &root).unwrap();
+    assert_eq!((found.path, found.user_cache), (file.clone(), true));
+
+    // The next hot update has another marker that nobody confirmed.
+    fs::write(user.join("com.unity.addressables/catalog_3.4.0.hash"), "f".repeat(32)).unwrap();
+    assert!(runtime_target(&game, &root).is_err());
+    runtime_record::save(adapted("BILIBILI", &root, A, b"adapted bundle")).unwrap();
+    assert!(runtime_target(&game, &root).unwrap().user_cache);
+    fs::write(&file, b"adapted bundle").unwrap();
+    assert!(runtime_target(&game, &root).unwrap().user_cache);
+}
+
+#[test]
+fn channel_confirmation_compares_the_active_marker_and_only_runs_when_needed() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let _file = runtime_record::use_test_file(root.join("records/local-runtime.json"));
+    let pending = |game: &GameInstallation| unconfirmed_channel(game, &root, Some(&root));
+    let game = updated_game(&root, "TAPTAP", A);
+    cached(&root.join("吉星派对_Data"), A, b"core");
+    let channel = pending(&game).unwrap().unwrap();
+    assert_eq!((channel.catalog_hash.as_str(), channel.game_version.as_str()), (HASH, "3.4.0"));
+    assert_eq!(channel.game_assembly_sha256, compute_sha256_bytes(b"updated"));
+    for matched in [None, Some("BILIBILI")] {
+        assert!(accept_channel(channel.clone(), matched).is_err());
+        assert!(runtime_target(&game, &root).is_err());
+    }
+    accept_channel(channel, Some("TAPTAP")).unwrap();
+    assert!(runtime_target(&game, &root).is_ok());
+    assert!(pending(&game).unwrap().is_none());
+    let mut other = game.clone();
+    other.platform = "WEGAME".into();
+    assert!(pending(&other).is_err());
+
+    let marker = root.join("LocalLow/feimo/吉星派对/com.unity.addressables/catalog_3.4.0.hash");
+    fs::remove_file(marker).unwrap();
+    fs::write(root.join("GameAssembly.dll"), b"updated again").unwrap();
+    assert!(pending(&game).err().unwrap().message.contains("请先进入游戏一次"));
+
+    let steam = tempfile::tempdir().unwrap();
+    let game = updated_game(steam.path(), "STEAM_CN", A);
+    assert!(unconfirmed_channel(&game, steam.path(), Some(steam.path())).unwrap().is_none());
+}
+
+#[test]
+fn stored_catalog_is_only_reported_when_it_is_certain() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let game = updated_game(&root, "STEAM_CN", A);
+    let stored = || InstallCatalog::stored(&game, &root).unwrap()
+        .map(|found| (found.game_version.unwrap(), found.catalog_hash));
+    let text = || InstallCatalog::stored(&game, &root).unwrap().unwrap().stored_text().unwrap();
+    let version = || "3.4.0".to_string();
+    assert_eq!(stored(), Some((version(), Some(HASH.into()))));
+    assert_eq!(text(), Some(runtime_catalog(A)));
+
+    let data = root.join("AstralParty_CN_Data/com.unity.addressables");
+    fs::create_dir_all(&data).unwrap();
+    fs::write(data.join("catalog_3.4.0.hash"), HASH.to_uppercase()).unwrap();
+    assert_eq!(stored(), None, "a marker arrives before its catalog");
+    fs::write(data.join("catalog_3.4.0.json"), runtime_catalog(A)).unwrap();
+    assert_eq!(stored(), Some((version(), Some(HASH.into()))));
+    for marker in ["f".repeat(32), "not a hash".into()] {
+        fs::write(data.join("catalog_3.4.0.hash"), marker).unwrap();
+        assert_eq!(stored(), None);
+    }
+
+    fs::remove_dir_all(&data).unwrap();
+    let user = root.join("LocalLow/feimo/AstralParty_CN/com.unity.addressables");
+    fs::rename(user.join("catalog_3.4.0.json"), user.join("catalog_3.3.0.json")).unwrap();
+    fs::rename(user.join("catalog_3.4.0.hash"), user.join("catalog_3.3.0.hash")).unwrap();
+    assert_eq!(stored(), Some((version(), None)), "only the previous version was downloaded");
+    assert_eq!(text(), None);
+    fs::remove_file(root.join("AstralParty_CN_Data/StreamingAssets/aa/settings.json")).unwrap();
+    assert_eq!(stored(), None);
+}
+
+// Set XINGSHU_REAL_CATALOG_DIR to a folder with settings.json and the
+// catalog_<version>.json/.hash pair of a Steam CN installation.
+#[test]
+fn real_catalog_names_the_published_runtime_bundle() {
+    let Some(source) = std::env::var_os("XINGSHU_REAL_CATALOG_DIR").map(PathBuf::from) else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap();
+    let game = updated_game(&root, "STEAM_CN", A);
+    fs::copy(source.join("settings.json"), root.join("AstralParty_CN_Data/StreamingAssets/aa/settings.json")).unwrap();
+    for entry in fs::read_dir(&source).unwrap().flatten().filter(|e| e.file_name() != "settings.json") {
+        fs::copy(entry.path(), root.join("LocalLow/feimo/AstralParty_CN/com.unity.addressables").join(entry.file_name())).unwrap();
+    }
+    let mut times = Vec::new();
+    let mut found = None;
+    for _ in 0..3 {
+        let started = Instant::now();
+        found = Some(runtime_target(&game, &root).unwrap());
+        times.push(started.elapsed());
+    }
+    println!("{found:?}\n{times:?}");
+    let profiles = crate::extension_center::profiles();
+    let profile = profiles.iter().find(|p| p["platformId"] == "STEAM_CN").unwrap();
+    let found = found.unwrap();
+    assert_eq!(profile["bundleId"], found.bundle_id.as_str());
+    assert_eq!(profile["bundleRelativePath"].as_str(), found.relative.as_deref());
 }

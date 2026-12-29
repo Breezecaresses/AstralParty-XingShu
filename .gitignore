@@ -80,6 +80,8 @@ TestResults/
 # ------------------------------------------
 **/references/
 *.dll
+# The one library the launcher build needs, checked against a fixed SHA-256 in build.rs
+!/tools/vendor/mono-cecil/*.dll
 *.exe
 *.bundle
 *.so

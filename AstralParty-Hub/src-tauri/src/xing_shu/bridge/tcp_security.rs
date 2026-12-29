@@ -286,8 +286,9 @@ pub fn resolve_taptap_executable_path() -> Option<PathBuf> {
     ])
 }
 
-/// The three Chinese launchers share an executable name. Only their audited
-/// native runtime hash identifies the channel, including relocated installs.
+/// The three Chinese launchers share an executable name. Only their native
+/// runtime hash identifies the channel, including relocated installs: from the
+/// audited profiles, or from this computer's records after a game update.
 fn shared_executable_platform(
     path: &Path,
     profiles: &[crate::xing_shu::platform::profile::PlatformProfile],
@@ -305,7 +306,7 @@ fn shared_executable_platform(
         digest.update(&buffer[..n]);
     }
     let hash = format!("{:x}", digest.finalize());
-    let mut matches = profiles.iter().filter(|p| {
+    let audited = |p: &&crate::xing_shu::platform::profile::PlatformProfile| {
         matches!(p.platform_id,
             crate::xing_shu::platform::profile::PlatformId::TapTap |
             crate::xing_shu::platform::profile::PlatformId::Bilibili |
@@ -314,9 +315,13 @@ fn shared_executable_platform(
             crate::xing_shu::platform::profile::CompatibilityStatus::PartiallyAudited |
             crate::xing_shu::platform::profile::CompatibilityStatus::Verified)
         && p.process_executable.as_deref().map(|exe| exe.eq_ignore_ascii_case(name)).unwrap_or(false)
-        && p.game_runtime_dll_sha256.as_deref().map(|h| h.eq_ignore_ascii_case(&hash)).unwrap_or(false)
-    });
-    let matched = matches.next()?;
+    };
+    let mut matches = profiles.iter().filter(audited)
+        .filter(|p| p.game_runtime_dll_sha256.as_deref().map(|h| h.eq_ignore_ascii_case(&hash)).unwrap_or(false));
+    let Some(matched) = matches.next() else {
+        let (platform, _) = crate::runtime_record::channel_for_assembly(&hash)?;
+        return profiles.iter().filter(audited).map(|p| p.platform_id.to_string()).find(|id| *id == platform);
+    };
     if matches.next().is_some() { return None; }
     Some(matched.platform_id.to_string())
 }
@@ -1176,6 +1181,21 @@ mod tests {
         }
         std::fs::write(root.join("GameAssembly.dll"), b"unknown or updated game").unwrap();
         assert_eq!(shared_executable_platform(&exe, &profiles), None);
+        let _file = crate::runtime_record::use_test_file(dir.path().join("local-runtime.json"));
+        let confirm = |platform: &str, bytes: &[u8]| crate::runtime_record::save_channel(crate::runtime_record::KnownChannel {
+            platform: platform.into(), game_assembly_sha256: format!("{:x}", Sha256::digest(bytes)),
+            game_version: "3.4.0".into(), catalog_hash: "a".repeat(32), confirmed_at: chrono::Utc::now(),
+        }).unwrap();
+        confirm("WEGAME", b"another build");
+        confirm("STEAM_CN", b"unknown or updated game");
+        assert_eq!(shared_executable_platform(&exe, &profiles), None);
+        confirm("BILIBILI", b"unknown or updated game");
+        assert_eq!(shared_executable_platform(&exe, &profiles), Some("BILIBILI".into()));
+        confirm("TAPTAP", b"unknown or updated game");
+        assert_eq!(shared_executable_platform(&exe, &profiles), None, "contradicting records");
+        confirm("BILIBILI", b"tap");
+        std::fs::write(root.join("GameAssembly.dll"), b"tap").unwrap();
+        assert_eq!(shared_executable_platform(&exe, &profiles), Some("TAPTAP".into()), "audited profiles come first");
         std::fs::remove_file(root.join("GameAssembly.dll")).unwrap();
         assert_eq!(shared_executable_platform(&exe, &profiles), None);
     }

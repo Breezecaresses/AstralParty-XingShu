@@ -405,11 +405,11 @@ export function PresetsView() {
   };
 
   // 启用了要靠星枢插件的模组，而插件装不上：上面说的“下次启动游戏时生效”不成立，要说明原因。
-  const { conflict, plugin } = useLaunchNotes();
+  const { conflict, skipped, plugin } = useLaunchNotes();
   const running = launch.action === 'running' && !launch.busy;
   const hold = busy || !mods.ready || running;
   const cannotSave = busy || !mods.canSavePreset;
-  const pluginNote = mods.blockedCount > 0 && !noGame ? conflict ?? plugin : null;
+  const pluginNote = mods.blockedCount > 0 && !noGame ? conflict ?? skipped ?? plugin : null;
 
   const detail = selected ? presetStatus(mods.presetItems, selected) : null;
   const isCurrent = Boolean(selected && selected.name === currentPreset?.name);

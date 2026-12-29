@@ -76,6 +76,7 @@ internal static class CenterPictures
         ["room-record-helper"] = Lobby(150, 60, 660, RoomRecord),
         ["color-nickname"] = Lobby(150, 60, 660, ColorNickname),
         ["select-map-name"] = Lobby(150, 60, 660, SelectMap),
+        ["portrait-choice"] = Lobby(150, 60, 660, PortraitChoice),
         ["static-portraits"] = Lobby(150, 60, 660, StaticPortraits),
     };
 
@@ -905,6 +906,20 @@ internal static class CenterPictures
         const string Name = "落日森林", Level = "噩梦";
         for (int i = 0; i < Name.Length; i++) s.Words(Name.Substring(i, 1), 774f, 202f + i * 45f, 40f, White);
         for (int i = 0; i < Level.Length; i++) s.Words(Level.Substring(i, 1), 728f, 198f + i * 30f, 26f, Yellow);
+    }
+
+    // Three in a room. One of them has a version of its own, the others keep that of the game.
+    private static void PortraitChoice(CenterSketch s)
+    {
+        int[] who = { 101, 103, 128 };
+        for (int i = 0; i < 3; i++)
+        {
+            bool own = i == 1;
+            float x = 246f + i * 162f, y = own ? 112f : 128f, h = own ? 268f : 236f;
+            s.Box(x, y, 144f, h, own ? CenterSketch.Violet : CenterInk.Cell, 14f, own ? 6f : 4f, own ? Yellow : Ink);
+            s.Head(who[i], x + 16f, y + (own ? 46f : 36f), 112f, own ? 1f : .5f);
+            s.Chip(x + 14f, y + h - 54f, 116f, own ? "正常版" : "纯真天使", own ? Yellow : Plate, own ? OnYellow : CenterInk.Soft, 24f);
+        }
     }
 
     private static void StaticPortraits(CenterSketch s)

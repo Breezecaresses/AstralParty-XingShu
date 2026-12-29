@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { appUpdateStore, useAppUpdateState } from '../../shared/appUpdateStore';
 import { isLauncherPreview } from '../../shared/runtime';
 import { CareerBlock, CareerEmpty, LastMatch } from './CareerBlock';
-import { Halves } from './controls';
+import { Halves, Sentences } from './controls';
 import { counted } from './counted';
 import { Mark } from './Glyph';
 import { useLaunch } from './launchController';
@@ -12,6 +12,7 @@ import { fromTodos, ModsNotices, NoteButton, useNoticeScope } from './ModActions
 import { ModBoard } from './ModBoard';
 import { pluginNews, someNames } from './ModPresets';
 import { useMods, versionChoicePrompt } from './modsController';
+import { pausedAfter, pausedNote, pausedTitle, readaptWords } from './pluginIssue';
 import { useCareer } from './useHomeStats';
 
 /**
@@ -62,9 +63,9 @@ export function HomePage() {
   const update = useAppUpdateState();
   const home = useSteadyTop(launch.busy);
   const { career, reading, retry } = useCareer(account ? Number(account.uid) || null : null);
-  // 要等更新星枢插件才会生效的，这次启动带不上，不算待命。
-  const standing = mods.enabledCount - mods.lateCount;
-  const { error, conflict, plugin } = useLaunchNotes();
+  // 要等更新星枢插件才会生效的，这次启动带不上，不算待命。暂停使用的也一样。
+  const standing = mods.enabledCount - mods.lateCount - mods.pausedCount;
+  const { error, conflict, skipped, plugin, newer } = useLaunchNotes();
   // 星枢插件装不上时，已启用的模组里有几个会受影响。
   const blocked = mods.blockedCount;
   // 这个版本多半不能从星枢启动，没有受影响的模组也要说。游戏已经开着就不用了。
@@ -80,7 +81,7 @@ export function HomePage() {
       : zh ? ['先告诉星枢，', '游戏装在哪。'] : ['First, tell XingShu', 'where the game lives.']
     : launch.busy
       ? zh ? ['正在启动，', '马上就好。'] : ['Launching,', 'almost there.']
-      : error || stuck
+      : error || stuck || skipped
         ? attention
         : session?.runtimeVersion
           ? zh ? ['游戏正在运行，', '星枢已经连上。'] : ['The game is running', 'and XingShu is connected.']
@@ -97,7 +98,10 @@ export function HomePage() {
                     : zh ? ['一切就绪，', '这次不带模组。'] : ['All set', 'for a vanilla launch.'];
 
   // -- 等你处理的事：只有真有事才出现，而且能当场办的就当场办 ----------------
-  const todos: Array<Omit<LaunchNote, 'line'>> = [];
+  const todos: Array<Omit<LaunchNote, 'line' | 'note'> & { note: ReactNode }> = [];
+  // 停用着的不提：本来就没在用，也没有什么要玩家处理。
+  const paused = mods.mine.filter((item) => item.enabled && item.paused);
+  const stopped = paused.map((item) => item.name);
   const updating = zh ? '更新中' : 'Updating';
   // 游戏开着时文件不能动，等退出以后再点。
   const running = launch.action === 'running';
@@ -113,7 +117,9 @@ export function HomePage() {
   }
   if (error) todos.push(error);
   if (conflict && stuck) todos.push(conflict);
+  if (skipped) todos.push(skipped);
   if (plugin && (blocked > 0 || officialOnly)) todos.push(plugin);
+  if (newer) todos.push(newer);
   if (launch.uidMismatch) {
     todos.push({
       key: 'uid',
@@ -126,16 +132,21 @@ export function HomePage() {
   if (launch.componentUpdate) {
     const working = mods.installingCore;
     const now = zh ? '立即更新' : 'Upgrade now';
-    todos.push({
-      key: 'plugin-update',
-      title: zh
-        ? `星枢插件有新版本${launch.availableComponentVersion ? ` ${launch.availableComponentVersion}` : ''}`
-        : `Plugin update${launch.availableComponentVersion ? ` ${launch.availableComponentVersion}` : ''} available`,
-      note: running
-        ? quitFirst
+    const readapt = launch.needsAdapting ? readaptWords(zh, working) : null;
+    const note = running
+      ? quitFirst
+      : readapt
+        ? readapt.note
         : zh
           ? `当前安装的是 ${launch.installedComponentVersion ?? '旧版'}，更新约需半分钟。${pluginNews(mods.newInPlugin, true)}`
-          : `Installed: ${launch.installedComponentVersion ?? 'older'}. ${pluginNews(mods.newInPlugin, false)}`.trim(),
+          : `Installed: ${launch.installedComponentVersion ?? 'older'}. ${pluginNews(mods.newInPlugin, false)}`.trim();
+    todos.push({
+      key: 'plugin-update',
+      title: readapt?.title ?? (zh
+        ? `星枢插件有新版本${launch.availableComponentVersion ? ` ${launch.availableComponentVersion}` : ''}`
+        : `Plugin update${launch.availableComponentVersion ? ` ${launch.availableComponentVersion}` : ''} available`),
+      // 暂停的模组更新后就有结果，是同一件事，不另列一条。
+      note: stopped.length ? <Sentences texts={[note, pausedAfter('', stopped, launch.pausedUntil, zh)]} zh={zh} /> : note,
       action: working ? updating : now,
       words: [now, updating],
       waiting: working,
@@ -183,6 +194,16 @@ export function HomePage() {
       run: () => navigate('/extensions/launcher', { state: { xsPick: unfit[0].key } }),
     });
   }
+  if (paused.length > 0 && launch.pausedUntil === 'release') {
+    todos.push({
+      key: 'mod-paused',
+      title: pausedTitle(stopped, zh),
+      // 列着名字，只在标点处换行，不把名字拆开。
+      note: <Sentences texts={[pausedNote(zh, 'release', stopped.length === 1 ? '' : someNames(stopped, zh, 3))]} zh={zh} />,
+      action: zh ? '前往模组页' : 'Open Mods',
+      run: () => navigate('/extensions/launcher', { state: { xsPick: paused[0].key } }),
+    });
+  }
   if (!isLauncherPreview && update.result?.available && update.result.release) {
     todos.push({
       key: 'app-update',
@@ -228,7 +249,7 @@ export function HomePage() {
                   <div className="xs-row-main">
                     <span className="xs-row-title">{todo.title}</span>
                     <span className="xs-row-note">
-                      <Halves text={todo.note} />
+                      {typeof todo.note === 'string' ? <Halves text={todo.note} /> : todo.note}
                     </span>
                   </div>
                   <div className="xs-home-todo-acts">

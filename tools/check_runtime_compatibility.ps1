@@ -57,7 +57,19 @@ $taskRequirements = @(
     @('UI.UICom_RoomSetting', '_roomSetting_ComboBox_popup'),
     @('UI.UICom_RoomSetting', 'Maps'),
     @('GameLogic.HomeLogic', 'homeMessages'),
-    @('GameLogic.HomeLogic', 'messageIndex')
+    @('GameLogic.HomeLogic', 'messageIndex'),
+    @('SkinStandingPaintingConfigureItem', 'character_'),
+    @('SkinStandingPaintingConfigureItem', 'sfwCharacter_'),
+    @('SkinStandingPaintingConfigureItem', 'inGameCharacter_'),
+    @('SkinStandingPaintingConfigureItem', 'inGameCharacterSFW_'),
+    @('SkinStandingPaintingConfigureItem', 'characterReady_'),
+    @('SkinStandingPaintingConfigureItem', 'sfwCharacterReady_'),
+    @('SkinStandingPaintingConfigureItem', 'characterThin_'),
+    @('SkinStandingPaintingConfigureItem', 'sfwCharacterThin_'),
+    @('SkinStandingPaintingConfigureItem', 'rolePhoto_'),
+    @('SkinStandingPaintingConfigureItem', 'sfwRolePhoto_'),
+    @('SkinStandingPaintingConfigureItem', 'skillVideo_'),
+    @('SkinStandingPaintingConfigureItem', 'sfwSkillVideo_')
 )
 foreach ($taskRequirement in $taskRequirements) {
     $taskType = $taskRuntime.MainModule.Types | Where-Object FullName -eq $taskRequirement[0]
@@ -65,12 +77,33 @@ foreach ($taskRequirement in $taskRequirements) {
         throw "Missing reflected field: $($taskRequirement -join '::')"
     }
 }
+# PortraitChoiceRecords writes every SFW picture of a skin: the fields above and the busts, which it reaches without
+# reflection. A new one would keep following the native artwork setting without any error, so it has to be found here.
+# Static codecs and field numbers are not pictures.
+$taskSfwKnown = @($taskRequirements | Where-Object { $_[0] -eq 'SkinStandingPaintingConfigureItem' -and $_[1] -match 'sfw' } |
+    ForEach-Object { "$($_[1]) System.String" }) + 'sfwBust_ Google.Protobuf.Collections.RepeatedField`1<System.String>'
+$taskSkinType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'SkinStandingPaintingConfigureItem'
+$taskSfwFound = @($taskSkinType.Fields | Where-Object { !$_.IsStatic -and $_.Name -match 'sfw' } |
+    ForEach-Object { "$($_.Name) $($_.FieldType.FullName)" })
+$taskSfwChanges = @($taskSfwFound | Where-Object { $_ -cnotin $taskSfwKnown } | ForEach-Object { "new $_" }) +
+    @($taskSfwKnown | Where-Object { $_ -cnotin $taskSfwFound } | ForEach-Object { "gone $_" })
+if ($taskSfwChanges) {
+    throw "SFW pictures of skins changed, expected $($taskSfwKnown.Count) but found $($taskSfwFound.Count): $($taskSfwChanges -join ', ')"
+}
 $taskSettingType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'UI.SettingWindow'
 $taskSettingChanged = @($taskSettingType.Methods | Where-Object {
     $_.Name -eq 'OnAdultSwitch' -and !$_.IsStatic -and $_.ReturnType.FullName -eq 'System.Void' -and
     $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.FullName -eq 'FairyGUI.EventContext'
 })
 if ($taskSettingChanged.Count -ne 1) { throw 'Missing or ambiguous native artwork setting callback' }
-Write-Output "PASS: $taskCount game member references resolve; $($taskRequirements.Count) reflected fields and native artwork callback exist"
+# PortraitChoiceRuntime calls this by its name to draw the character of the player again during a match. The one of the
+# base class does nothing.
+$taskPanelType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'UI.BattleInfoPanel'
+$taskPanelRedraw = @($taskPanelType.Methods | Where-Object {
+    $_.Name -eq 'AdultMode' -and $_.IsPublic -and !$_.IsStatic -and
+    $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.FullName -eq 'System.Boolean'
+})
+if ($taskPanelRedraw.Count -ne 1) { throw 'Missing reflected method: UI.BattleInfoPanel::AdultMode(System.Boolean)' }
+Write-Output "PASS: $taskCount game member references resolve; $($taskRequirements.Count) reflected fields, native artwork callback and match redraw exist; all $($taskSfwFound.Count) SFW pictures of skins are known"
 $taskHooks.Dispose()
 $taskRuntime.Dispose()

@@ -6,7 +6,10 @@ use tauri::{
     WebviewWindow, WebviewWindowBuilder,
 };
 
-use crate::{extension_center::ExtensionCenter, launcher};
+use crate::{
+    domain::installation::GameInstallation, extension_center::ExtensionCenter, launcher,
+    runtime_record::{self, LocalRuntimeState},
+};
 
 pub(crate) const LABEL: &str = "module-ball";
 const PANEL_PAGE: &str = "index.html?window=module-ball";
@@ -34,6 +37,25 @@ pub(crate) struct ModulePanelSnapshot {
     #[serde(default)]
     modules: Vec<launcher::ModuleDefinition>,
     states: BTreeMap<String, &'static str>,
+    /// Modules that do not work on this game version. None unless a plugin
+    /// adapted on this computer is installed.
+    paused_modules: Option<Vec<String>>,
+}
+
+// Compares sizes instead of hashes: the panel reads this every time the pointer
+// enters it. Bundles of earlier game versions stay on disk, so only the one the
+// game loads now counts.
+fn paused_modules(game: &GameInstallation) -> Option<Vec<String>> {
+    let mut records = runtime_record::list();
+    records.retain(|r| r.platform == game.platform && !r.adapted_sha256.is_empty());
+    if records.is_empty() { return None; }
+    let root = crate::extension_center::game_root(game).ok()?;
+    let target = crate::game_art::runtime_target(game, &root).ok()?;
+    let size = target.path.metadata().ok()?.len();
+    records.into_iter()
+        .find(|r| r.bundle_id.eq_ignore_ascii_case(&target.bundle_id) && r.adapted_size == size)
+        .filter(|r| r.state != LocalRuntimeState::Failed)
+        .map(|r| r.paused_modules)
 }
 
 fn reposition(
@@ -193,15 +215,16 @@ pub(crate) async fn module_panel_snapshot(
             game_root: None,
             modules: definitions,
             states: BTreeMap::new(),
+            paused_modules: None,
         });
     };
     let game = crate::extension_center::get_game(&center.db, &id).map_err(|error| error.message)?;
     let game_platform = Some(game.platform.clone());
     let game_root = Some(game.install_path.clone());
-    let (ready, game_running, states) = tauri::async_runtime::spawn_blocking(move || {
+    let (ready, game_running, states, paused_modules) = tauri::async_runtime::spawn_blocking(move || {
         let running = launcher::is_game_running(&game);
         let (ready, states) = launcher::snapshot_modules_for_game(&game)?;
-        Ok::<_, crate::domain::error::HubError>((ready, running, states))
+        Ok::<_, crate::domain::error::HubError>((ready, running, states, paused_modules(&game)))
     })
         .await
         .map_err(|error| error.to_string())?
@@ -213,6 +236,7 @@ pub(crate) async fn module_panel_snapshot(
         game_root,
         modules: definitions,
         states,
+        paused_modules,
     })
 }
 
@@ -259,4 +283,47 @@ pub(crate) fn module_panel_manage(app: AppHandle, mod_id: String) -> Result<(), 
     }
     let _ = show_main_window(&app)?;
     app.emit_to("main", "xingshu:manage-module", mod_id).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::game_art::install_tests::updated_game;
+
+    #[test]
+    fn paused_modules_belong_to_the_plugin_in_use() {
+        const CURRENT: &str = "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a";
+        const EARLIER: &str = "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b";
+        let temp = tempfile::tempdir().unwrap();
+        let _records = runtime_record::use_test_file(temp.path().join("records/local-runtime.json"));
+        let root = dunce::canonicalize(temp.path()).unwrap().join("game");
+        let game = updated_game(&root, "STEAM_CN", CURRENT);
+        let record = |id: &str, size: u64, paused: &str| {
+            let mut record = runtime_record::tests::sample("STEAM_CN", &root, id);
+            record.adapted_size = size;
+            record.adapted_sha256 = format!("{size:064x}");
+            record.paused_modules = vec![paused.into()];
+            record.state = LocalRuntimeState::Pending;
+            record
+        };
+        assert_eq!(paused_modules(&game), None);
+
+        let current = record(CURRENT, 9, "hand-monitor");
+        runtime_record::save(current.clone()).unwrap();
+        runtime_record::save(record(EARLIER, 9, "earlier-game")).unwrap();
+        runtime_record::save(record(CURRENT, 8, "earlier-plugin")).unwrap();
+        assert_eq!(paused_modules(&game), None, "the game has not downloaded the bundle");
+
+        let file = crate::game_art::runtime_target(&game, &root).unwrap().path;
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, b"original file").unwrap();
+        assert_eq!(paused_modules(&game), None, "the original file is in place");
+        fs::write(&file, b"installed").unwrap();
+        assert_eq!(paused_modules(&game), Some(vec!["hand-monitor".into()]));
+
+        runtime_record::set_state(&current, LocalRuntimeState::Failed).unwrap();
+        assert_eq!(paused_modules(&game), None);
+    }
 }

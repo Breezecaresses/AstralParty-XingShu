@@ -46,6 +46,7 @@ internal sealed class CenterCanvas
         internal CenterMeshView Mesh;
         internal CenterHeadView Head;
         internal CenterBallView Ball;
+        internal CenterArtView Art;
         internal ScrollRect Scroll;
         internal Scrollbar Bar;
         internal string Context;
@@ -123,6 +124,10 @@ internal sealed class CenterCanvas
             else if (heads && part.Head != null)
             {
                 part.Head.Retry();
+            }
+            else if (part.Art != null)
+            {
+                part.Art.Tick();
             }
             else if (part.Ball != null)
             {
@@ -225,6 +230,11 @@ internal sealed class CenterCanvas
                 part.Ball = part.Object.AddComponent<CenterBallView>();
                 _live.Add(part);
                 break;
+            case (int)CenterShape.Art:
+                part.Art = part.Object.AddComponent<CenterArtView>();
+                part.Room = Corner(part.Art.Begin().gameObject);
+                _live.Add(part);
+                break;
             case (int)CenterShape.Scroll:
                 MakeScroll(part);
                 _live.Add(part);
@@ -287,6 +297,10 @@ internal sealed class CenterCanvas
                 return;
             case (int)CenterShape.Ball:
                 part.Ball.Show(node);
+                return;
+            case (int)CenterShape.Art:
+                part.Art.Show(node);
+                Children(part, node);
                 return;
             case (int)CenterShape.Input:
                 Type(part, node);
@@ -506,7 +520,8 @@ internal sealed class CenterCanvas
         part.Scroll.scrollSensitivity = 46f;
         part.Scroll.decelerationRate = XingShuMobileUIHelper.IsMobile ? .135f : .08f;
         part.Scroll.verticalScrollbar = part.Bar;
-        part.Scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
+        // It hides the bar itself when everything fits. Told to keep it, it would switch it on again in every frame.
+        part.Scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
     }
 
     private static void Scroll(Part part, CenterNode node)
@@ -534,8 +549,6 @@ internal sealed class CenterCanvas
         float to = Mathf.Clamp(top, 0f, last);
         if (Mathf.Abs(to - part.Room.anchoredPosition.y) > .01f) part.Room.anchoredPosition = new Vector2(0f, to);
         if (jump) part.Scroll.velocity = Vector2.zero;
-        bool bar = last > 1f;
-        if (part.Bar.gameObject.activeSelf != bar) part.Bar.gameObject.SetActive(bar);
     }
 
     // ── A line to type in ──

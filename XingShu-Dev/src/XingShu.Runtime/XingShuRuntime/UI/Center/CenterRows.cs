@@ -246,6 +246,7 @@ internal sealed partial class CenterWindow
                 SwitchAt(line, w - 64f, middle - 22f, binding.On, idle, name, () => Write(binding, binding.On ? 0f : 1f));
                 return next;
             }
+            case CenterKind.Cast: return DrawCast(line, binding, w, idle, found);
             case CenterKind.Swatch:
             {
                 float wide = item.Colors.Length * 52f - 8f;

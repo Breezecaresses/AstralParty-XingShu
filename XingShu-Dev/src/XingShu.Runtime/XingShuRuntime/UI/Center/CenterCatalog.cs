@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XingShuRuntime.UI.Center;
 
-internal enum CenterKind { Note, Switch, Choice, Slider, Many, Button, Text, Swatch }
+internal enum CenterKind { Note, Switch, Choice, Slider, Many, Button, Text, Swatch, Cast }
 
 /// <summary>One line of the settings of a feature. What it reads and writes is in CenterBindings, under Feature/Id.</summary>
 internal sealed class CenterItem
@@ -80,6 +80,10 @@ internal static class CenterCatalog
 
     private static CenterItem T(string id, string name, string hint, string action) =>
         new CenterItem { Kind = CenterKind.Text, Id = id, Name = name, Hint = hint, Action = action };
+
+    // One choice for each character, or for each of its skins. Who there is comes from the running game.
+    private static CenterItem H(string id, string name, string hint = null) =>
+        new CenterItem { Kind = CenterKind.Cast, Id = id, Name = name, Hint = hint };
 
     // The text of a note comes from its binding when it has one. Without a text the note is left out.
     private static CenterItem N(string id, string text = null) =>
@@ -605,6 +609,12 @@ internal static class CenterCatalog
                 S("music", "关掉大厅原来的音乐", "进对局后照常播放"),
                 S("sound", "播放视频的声音"), R("volume", "声音大小", 0, 100, 5, "%", false, "打开“播放视频的声音”后有效"), B("folder", "素材文件夹", "打开文件夹"),
             },
+        },
+        new CenterFeature
+        {
+            Group = "view", Id = "portrait-choice", Tab = 44, Title = "立绘|版本", Old = "纯真天使 正常版 原版立绘 直播模式 总开关 角色 分皮肤 全部皮肤",
+            What = "给单个角色或单套皮肤指定用纯真天使还是正常版立绘，其他的仍按游戏的设置显示。其他玩家看到的不变。",
+            First = new[] { H("who", "每个角色用哪一版") },
         },
         new CenterFeature
         {

@@ -18,6 +18,8 @@ internal static class CenterType
     private static readonly Dictionary<long, float> Wide = new Dictionary<long, float>();
     private static Font _game;
     private static Text _ruler;
+    // How large the canvas was when the characters were measured.
+    private static float _scale;
 
     internal static Font Plain => XingShuUITheme.GetPlainFont();
 
@@ -37,19 +39,25 @@ internal static class CenterType
         Refresh();
     }
 
-    // Goes up with every change of the font. What was written before has to be written again.
+    // Goes up with every change of the font or of its size on the screen. What was written before has to be written again.
     internal static int Revision { get; private set; }
 
-    // The font of the game may come later than the first drawing.
+    // The font of the game may come later than the first drawing. In another size the characters are rounded to other widths.
     internal static bool Refresh()
     {
         Font game = XingShuUITheme.GetMainFont();
-        if (_game == game) return false;
-        _game = game;
-        Fonts.Clear();
+        Canvas canvas = _ruler != null ? _ruler.canvas : null;
+        float scale = canvas != null ? canvas.scaleFactor : _scale;
+        if (_game == game && _scale == scale) return false;
+        if (_game != game)
+        {
+            _game = game;
+            Fonts.Clear();
+            CenterPictures.Forget();
+        }
+        _scale = scale;
         Wide.Clear();
         Revision++;
-        CenterPictures.Forget();
         return true;
     }
 

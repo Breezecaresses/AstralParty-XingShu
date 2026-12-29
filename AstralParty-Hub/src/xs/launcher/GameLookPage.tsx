@@ -8,6 +8,7 @@ import { EntryGlyph, Mark } from './Glyph';
 import { useLaunch } from './launchController';
 import { useModsHold } from './ModRows';
 import { useMods, type ModItem } from './modsController';
+import { notForNow, pausedNote } from './pluginIssue';
 import { useLobby, type LobbyConfig, type LobbyMedia } from './useLobby';
 import { useWindowReturn } from './useWindowReturn';
 import './settings.css';
@@ -68,7 +69,9 @@ export function GameLookPage() {
   // 插件里管这件事的是一个官方模组，它没启用，背景也不会出来。清单还没读完时先不说。
   const lobbyMod = mods.items.find((item) => item.officialMod?.id === 'lobby-background');
   const modOff = mods.ready && lobbyMod !== undefined && !lobbyMod.enabled;
-  const shows = !noPlugin && !modOff;
+  // 当前的游戏版本用不了这个模组，启用着也不会出来。
+  const paused = !noPlugin && Boolean(lobbyMod?.paused);
+  const shows = !noPlugin && !modOff && !paused;
   const when = !shows ? '' : launch.action === 'running' ? (zh ? '回到大厅后生效。' : 'It applies when you return to the lobby.') : zh ? '下次进入大厅即可看到。' : 'It shows the next time you are in the lobby.';
 
   const change = (patch: Partial<LobbyConfig>, done = '', wait = 0) => {
@@ -119,6 +122,8 @@ export function GameLookPage() {
         ? lobby.unread ? (zh ? '未能读取大厅背景。' : 'Could not read the lobby background.') : reading
         : current && issue
           ? zh ? `你的大厅背景${issue.effect}。` : `Your lobby background ${issue.effect}.`
+          : current && paused
+            ? zh ? `你的大厅背景${notForNow(zh)}。` : 'Your lobby background will not show for now.'
           : current && modOff
             ? zh ? '你的大厅背景暂时不会生效。' : 'Your lobby background will not show for now.'
             : current && noPlugin
@@ -173,6 +178,10 @@ export function GameLookPage() {
                 {zh ? '前往模组页查看' : 'See the Mods page'}
               </Link>
             </div>
+          ) : current && paused && lobbyMod ? (
+            <p className="xs-look-aside">
+              {zh ? `大厅背景由官方模组“${lobbyMod.name}”显示。${pausedNote(zh, launch.pausedUntil)}` : `The lobby background is drawn by the official mod “${lobbyMod.name}”. ${pausedNote(zh, launch.pausedUntil)}`}
+            </p>
           ) : current && modOff ? (
             <ModOffNote mod={lobbyMod} zh={zh} onTry={() => setTurnedOn(true)} />
           ) : current && noPlugin ? (
