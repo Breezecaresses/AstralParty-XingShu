@@ -96,6 +96,14 @@ $taskSettingChanged = @($taskSettingType.Methods | Where-Object {
     $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.FullName -eq 'FairyGUI.EventContext'
 })
 if ($taskSettingChanged.Count -ne 1) { throw 'Missing or ambiguous native artwork setting callback' }
-Write-Output "PASS: $taskCount game member references resolve; $($taskRequirements.Count) reflected fields and native artwork callback exist; all $($taskSfwFound.Count) SFW pictures of skins are known"
+# PortraitChoiceRuntime calls this by its name to draw the character of the player again during a match. The one of the
+# base class does nothing.
+$taskPanelType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'UI.BattleInfoPanel'
+$taskPanelRedraw = @($taskPanelType.Methods | Where-Object {
+    $_.Name -eq 'AdultMode' -and $_.IsPublic -and !$_.IsStatic -and
+    $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.FullName -eq 'System.Boolean'
+})
+if ($taskPanelRedraw.Count -ne 1) { throw 'Missing reflected method: UI.BattleInfoPanel::AdultMode(System.Boolean)' }
+Write-Output "PASS: $taskCount game member references resolve; $($taskRequirements.Count) reflected fields, native artwork callback and match redraw exist; all $($taskSfwFound.Count) SFW pictures of skins are known"
 $taskHooks.Dispose()
 $taskRuntime.Dispose()
