@@ -1142,11 +1142,44 @@ namespace XingShuRuntime.Utilities
             return PanelTip.Compose(pr.Badge, PanelInk.Text, null, PanelTip.Plain(body));
         }
 
+        // What HeroPickView shows about a player. seatOf: from 1 on, 0 for somebody who is not there.
+        internal static void Tell(PickPlayer player, long playerId, Func<long, int> seatOf)
+        {
+            PartyDetectorRuntime self = _instance;
+            if (self == null || !self._enabled || !self._showInRoom || self._snapshot == null) return;
+            if (!self._snapshot.PlayersByUid.TryGetValue(playerId, out PartyDetectorMath.PlayerResult pr) || pr == null) return;
+            bool isGrouped = !string.IsNullOrEmpty(pr.GroupId);
+            if (isGrouped || self._showSoloTag)
+            {
+                player.Party = isGrouped ? pr.Badge : PartyDetectorMath.SoloBadge;
+                player.PartySay = PartyDetectorMath.Describe(self._snapshot, pr);
+                player.Sure = isGrouped && pr.Evidence == PartyDetectorMath.PartyEvidence.Queued;
+                player.Group = isGrouped ? GroupColorIndex(pr.GroupId) : -1;
+                for (int i = 0; i < pr.PartnerUids.Count; i++)
+                {
+                    int seat = seatOf(pr.PartnerUids[i]);
+                    if (seat > 0) player.With.Add(seat);
+                }
+                player.With.Sort();
+            }
+            if (!self._showToolTag || pr.ToolKind == PartyDetectorMath.ClientToolKind.Unknown) return;
+            bool other = pr.ToolKind == PartyDetectorMath.ClientToolKind.OtherMod;
+            player.Tool = other ? PickTool.Other : pr.ToolKind == PartyDetectorMath.ClientToolKind.XingShuLive ? PickTool.Live : PickTool.Used;
+            player.ToolName = string.IsNullOrEmpty(pr.ToolName) ? pr.ToolBadge : pr.ToolName;
+            // There is no name for it. Here it stands on its own, without the others beside it.
+            player.ToolShort = pr.ToolBattleBadge == "他端" ? "插件" : pr.ToolBattleBadge;
+            player.ToolSay = other ? string.Join("；", pr.ToolReasons.ToArray())
+                : pr.ToolPlatform == "ANDROID_PE" ? "手机端" : pr.ToolPlatform == "PC" ? "电脑端" : null;
+        }
+
         private RoomBannerSpec ProvideRoomBanner(PlayerCardScene scene)
         {
             if (!_enabled || !_showRoomBanner || _snapshot == null || _snapshot.OrderedPlayers.Count < 2)
                 return null;
             if (scene != PlayerCardScene.RoomWait && scene != PlayerCardScene.HeroSelect)
+                return null;
+            // There it stands next to every player already.
+            if (scene == PlayerCardScene.HeroSelect && _showInRoom)
                 return null;
             if (_snapshot.Groups.Count == 0 && !_showSoloTag)
                 return null;

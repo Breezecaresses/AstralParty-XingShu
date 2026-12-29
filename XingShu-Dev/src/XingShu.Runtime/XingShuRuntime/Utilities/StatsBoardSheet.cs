@@ -47,7 +47,9 @@ internal enum StatsIcon
     // Pictures of the game.
     Attack, Defense, Move,
     // Drawn here.
-    Heart, Skull, Cross, Give, Coin, Grave, Crown, Gear, Close, Left, Right
+    Heart, Skull, Cross, Give, Coin, Grave, Crown, Gear, Close, Left, Right,
+    // For the screen on which characters are picked.
+    Star, Warning, Talk
 }
 
 // One shape, in the units of the design. Two sheets with the same marks look the same, so
@@ -410,6 +412,20 @@ internal static class StatsIcons
                     Stroke(mesh, box, to, .5f, from, .76f, half, color);
                 }
                 break;
+            case StatsIcon.Star:
+                Sparkle(mesh, box, .5f, .5f, .5f, .19f, PanelInk.Edge);
+                break;
+            case StatsIcon.Warning:
+                for (int layer = 0; layer < 2; layer++)
+                    Shape(mesh, box, box.W * (layer == 0 ? .135f : .06f), layer == 0 ? PanelInk.Ink : PanelInk.Lit, .5f, .17f, .86f, .79f, .14f, .79f);
+                Rect(mesh, box, .455f, .36f, .09f, .22f, 0f, .04f, PanelInk.Ink);
+                Disc(mesh, box, .5f, .7f, .056f, PanelInk.Ink);
+                break;
+            case StatsIcon.Talk:
+                Bubble(mesh, box, Line, PanelInk.Ink);
+                Bubble(mesh, box, 0f, PanelInk.Edge);
+                for (int i = -1; i <= 1; i++) Disc(mesh, box, .5f + i * .19f, .42f, .06f, PanelInk.Ink);
+                break;
         }
     }
 
@@ -461,10 +477,20 @@ internal static class StatsIcons
     {
         Disc(mesh, box, x, y, radius + Line, PanelInk.Ink);
         Disc(mesh, box, x, y, radius, StatsInk.Coin);
-        // A star with four points.
-        float far = radius * .72f, near = radius * .2f;
-        Poly(mesh, box, StatsInk.CoinMark, x, y - far, x + near, y, x, y + far, x - near, y);
-        Poly(mesh, box, StatsInk.CoinMark, x - far, y, x, y - near, x + far, y, x, y + near);
+        Sparkle(mesh, box, x, y, radius * .72f, radius * .2f, StatsInk.CoinMark);
+    }
+
+    // A star with four points.
+    private static void Sparkle(PanelMesh mesh, PanelBox box, float x, float y, float far, float near, int color)
+    {
+        Poly(mesh, box, color, x, y - far, x + near, y, x, y + far, x - near, y);
+        Poly(mesh, box, color, x - far, y, x, y - near, x + far, y, x, y + near);
+    }
+
+    private static void Bubble(PanelMesh mesh, PanelBox box, float grow, int color)
+    {
+        Rect(mesh, box, .12f, .16f, .76f, .52f, grow, .16f, color);
+        Shape(mesh, box, grow * box.W, color, .26f, .6f, .5f, .6f, .28f, .88f);
     }
 
     private static void ArrowOut(PanelMesh mesh, PanelBox box, float grow, int color)

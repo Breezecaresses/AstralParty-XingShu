@@ -238,6 +238,21 @@ internal static class PanelMedal
         Around(Math.Max(Touch * Size(scale, phone), phone ? PhoneTouch : 0f));
 }
 
+// The in-battle personal profile button on each human player's card: tucked at the lower-left
+// edge of the native portrait, clear of the HP digits, name, coins, strip, like medal and hand card.
+internal static class PanelProfile
+{
+    internal const float X = 88f, Y = 104f, Picture = 30f, Radius = 14.5f, Rim = 2.4f;
+    internal const float PhoneScale = 1.2f, Touch = 36f, PhoneTouch = 52f;
+
+    internal static float Size(float scale, bool phone) => phone ? scale * PhoneScale : scale;
+
+    internal static PanelBox Around(float size) => new PanelBox(X - size * .5f, Y - size * .5f, size, size);
+
+    internal static PanelBox Reach(float scale, bool phone) =>
+        Around(Math.Max(Touch * Size(scale, phone), phone ? PhoneTouch : 0f));
+}
+
 // The square buffs, right of the longest name in every row and level with it. If there
 // are more of them, their line grows to the left, up to the end of the name. The rest
 // goes on the line above, where the chips of the player above are: from the right end,

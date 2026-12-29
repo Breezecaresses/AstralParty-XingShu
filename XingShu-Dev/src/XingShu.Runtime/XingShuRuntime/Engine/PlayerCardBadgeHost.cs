@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using FairyGUI;
 using GameLogic;
 using Tools;
@@ -14,7 +13,8 @@ namespace XingShuRuntime.Engine
     /// <summary>
     /// Engine-level composable badge host for RoomWait (<see cref="UIRoomPlayer_Com_PlayerLabel"/>),
     /// HeroSelect (<see cref="UIRoomHero_Com_Player"/>), and Battle (<see cref="UIBattleInfo_Button_PlayerInfo"/>)
-    /// player cards plus room-top summary banners.
+    /// player cards plus room-top summary banners. HeroSelect is drawn by <see cref="HeroPickView"/>, together with
+    /// what XingShu itself shows there.
     /// Allows <c>party-detector</c>, <c>credit-guard</c>, and third-party plugins to mount badges
     /// independently without colliding with each other.
     /// </summary>
@@ -46,9 +46,6 @@ namespace XingShuRuntime.Engine
             public GTextField Txt;
             public string LastKey;
         }
-
-        private static readonly FieldInfo HeroPlayerDataField =
-            typeof(UIRoomHero_Com_Player).GetField("playerData", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private static readonly object SyncRoot = new object();
         private static readonly List<CardProviderEntry> CardProviders = new List<CardProviderEntry>();
@@ -146,6 +143,9 @@ namespace XingShuRuntime.Engine
             }
         }
 
+        // For a module that shows something on the screen with the characters without being a provider.
+        internal static void Mount() => EnsureMounted();
+
         private static void EnsureMounted()
         {
             if (_instance != null) return;
@@ -177,8 +177,11 @@ namespace XingShuRuntime.Engine
             DisposeAll(_cardVisuals);
             DisposeAll(_bannerVisuals);
             ClearBattleTags();
+            HeroPickView.Close();
             if (_instance == this) _instance = null;
         }
+
+        private void LateUpdate() => HeroPickView.Tick();
 
         private void Update()
         {
@@ -228,21 +231,6 @@ namespace XingShuRuntime.Engine
                             }
                         }
                     }
-                    else if (current is RoomHeroPanel heroPanel && heroPanel.UIObject != null && !heroPanel.UIObject.isDisposed)
-                    {
-                        bannerHost = heroPanel.UIObject;
-                        bannerScene = PlayerCardScene.HeroSelect;
-                        UIRoomHeroPanel ui = heroPanel.UIObject;
-                        UIRoomHero_Com_Player[] slots = { ui.com_player_1, ui.com_player_2, ui.com_player_3, ui.com_player_4 };
-                        for (int i = 0; i < slots.Length; i++)
-                        {
-                            UIRoomHero_Com_Player card = slots[i];
-                            if (card == null || card.isDisposed || !card.visible) continue;
-                            RoomPlayer rp = HeroPlayerDataField != null ? HeroPlayerDataField.GetValue(card) as RoomPlayer : null;
-                            if (rp == null || rp.Id <= 0) continue;
-                            RenderCardStack(card, rp.Id, PlayerCardScene.HeroSelect, cardSnap);
-                        }
-                    }
                 }
 
                 RenderBattleTags(cardSnap);
@@ -272,6 +260,54 @@ namespace XingShuRuntime.Engine
             {
                 return null;
             }
+        }
+
+        // What plugins say about a player on the screen with the characters. What our own two
+        // modules know is told by them.
+        internal static void Tell(long playerId, List<PickTag> tags)
+        {
+            CardProviderEntry[] providers;
+            lock (SyncRoot) providers = CardProviders.ToArray();
+            foreach (CardProviderEntry entry in providers)
+            {
+                if (entry.Id == PartyDetectorRuntime.ProviderId || entry.Id == PartyDetectorRuntime.ToolProviderId) continue;
+                PlayerCardBadgeSpec spec = Ask(entry, playerId, PlayerCardScene.HeroSelect);
+                if (spec != null) tags.Add(Tag(spec.Text, spec.Tooltip, spec.BackgroundColor, spec.TextColor));
+            }
+        }
+
+        // The same about the whole room, by the id of whoever says it.
+        internal static void TellRoom(List<KeyValuePair<string, PickTag>> rows)
+        {
+            BannerProviderEntry[] providers;
+            lock (SyncRoot) providers = BannerProviders.ToArray();
+            foreach (BannerProviderEntry entry in providers)
+            {
+                RoomBannerSpec spec;
+                try
+                {
+                    spec = entry.Provider(PlayerCardScene.HeroSelect);
+                }
+                catch
+                {
+                    continue;
+                }
+                if (spec == null || string.IsNullOrEmpty(spec.Text)) continue;
+                rows.Add(new KeyValuePair<string, PickTag>(entry.Id, Tag(spec.Text, null, spec.BackgroundColor, spec.TextColor)));
+            }
+        }
+
+        // Plates are never clear there: what lies under them is a picture.
+        private static PickTag Tag(string words, string say, Color back, Color text) => new PickTag
+        {
+            Words = words.Replace("\r", "").Replace('\n', ' '), Say = say, Ink = Rgb(text),
+            Face = StatsInk.Mix(PanelInk.Plate, Rgb(back), Mathf.Clamp01(back.a))
+        };
+
+        private static int Rgb(Color color)
+        {
+            Color32 c = color;
+            return c.r << 16 | c.g << 8 | c.b;
         }
 
         // The player cards of a match: who came together at the left edge of the screen, and
@@ -311,44 +347,9 @@ namespace XingShuRuntime.Engine
 
         private void RenderCardStack(GComponent card, long playerId, PlayerCardScene scene, CardProviderEntry[] providers)
         {
-            float cardW = Math.Max(80f, card.width);
-
-            // On narrow HeroSelect cards, CreditGuard renders its wide pill along the top strip (x=64..cw-10).
-            // Place party/tool pills horizontally right beneath it so neither pill ever collides or covers the native OK! stamp.
-            bool belowCreditRow = false;
-            float rowStartX = 64f;
-            float cursorX = 64f;
-            float cursorY = 8f;
-            if (scene == PlayerCardScene.HeroSelect)
-            {
-                try
-                {
-                    GObject creditRoot = card.GetChild("XINGSHU_CreditCardBadge");
-                    if (creditRoot != null && !creditRoot.isDisposed && creditRoot.visible)
-                    {
-                        if (creditRoot.data is Rect creditRect && creditRect.height > 0f)
-                        {
-                            belowCreditRow = true;
-                            rowStartX = Math.Max(8f, creditRect.x);
-                            cursorX = rowStartX;
-                            cursorY = creditRect.yMax + 5f;
-                        }
-                        else
-                        {
-                            belowCreditRow = true;
-                            rowStartX = 64f;
-                            cursorX = rowStartX;
-                            cursorY = 40f;
-                        }
-                    }
-                }
-                catch { }
-            }
-
-            int fontSize = belowCreditRow ? 14 : 15;
-            float pillH = belowCreditRow ? 24f : 26f;
-            float horizPad = belowCreditRow ? 14f : 16f;
-            float stackOffsetY = 8f;
+            const int fontSize = 15;
+            const float pillH = 26f, horizPad = 16f;
+            float cardW = Math.Max(80f, card.width), stackOffsetY = 8f;
 
             for (int i = 0; i < providers.Length; i++)
             {
@@ -361,22 +362,8 @@ namespace XingShuRuntime.Engine
                 PillVisual vis = EnsureVisual(_cardVisuals, key, card, CardBadgePrefix + providers[i].Id, fontSize);
                 ApplyPillStyle(vis, spec.Text, spec.BackgroundColor, spec.BorderColor, spec.TextColor, pillH, fontSize, horizPad);
 
-                if (belowCreditRow)
-                {
-                    if (cursorX > rowStartX && cursorX + vis.Root.width > cardW - 10f)
-                    {
-                        cursorX = rowStartX;
-                        cursorY += pillH + 4f;
-                    }
-                    vis.Root.SetXY(Math.Min(cursorX, Math.Max(8f, cardW - vis.Root.width - 10f)), cursorY);
-                    cursorX += vis.Root.width + 6f;
-                }
-                else
-                {
-                    // Right-aligned on wide RoomWait cards (and HeroSelect cards when CreditGuard is off).
-                    vis.Root.SetXY(Math.Max(8f, cardW - vis.Root.width - 10f), stackOffsetY);
-                    stackOffsetY += pillH + 4f;
-                }
+                vis.Root.SetXY(Math.Max(8f, cardW - vis.Root.width - 10f), stackOffsetY);
+                stackOffsetY += pillH + 4f;
 
                 if (card.numChildren > 0 && card.GetChildIndex(vis.Root) < card.numChildren - 1)
                 {
@@ -387,37 +374,9 @@ namespace XingShuRuntime.Engine
 
         private void RenderBannerStack(GComponent panelUi, PlayerCardScene scene, BannerProviderEntry[] providers)
         {
-            float bannerH = scene == PlayerCardScene.HeroSelect ? 28f : 32f;
-            int fontSize = scene == PlayerCardScene.HeroSelect ? 15 : 16;
+            const float bannerH = 32f;
+            const int fontSize = 16;
             float y = 76f;
-
-            if (scene == PlayerCardScene.HeroSelect && panelUi is UIRoomHeroPanel heroUi && heroUi.com_player_1 != null && !heroUi.com_player_1.isDisposed)
-            {
-                try
-                {
-                    Vector2 topLeft = heroUi.com_player_1.parent == panelUi
-                        ? new Vector2(heroUi.com_player_1.x, heroUi.com_player_1.y)
-                        : heroUi.com_player_1.TransformPoint(Vector2.zero, panelUi);
-                    float cardsTop = topLeft.y;
-                    float cardsBottom = cardsTop + heroUi.com_player_1.height;
-                    if (cardsTop >= bannerH + 4f)
-                    {
-                        y = Math.Max(3f, (cardsTop - bannerH) * 0.5f);
-                    }
-                    else if (cardsBottom > 0f && cardsBottom + bannerH + 8f <= panelUi.height)
-                    {
-                        y = cardsBottom + 6f;
-                    }
-                    else
-                    {
-                        y = 6f;
-                    }
-                }
-                catch
-                {
-                    y = 6f;
-                }
-            }
 
             // Anchor below CreditGuard's warning banner if one is visible.
             try

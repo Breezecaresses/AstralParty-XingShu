@@ -24,6 +24,7 @@ private static readonly float[] SpeedSteps = { 1.5f, 2f, 3f, 5f };
 private static void BindView(CenterStore s)
 {
     BindViewSpeed(s);
+    BindViewSkipAnimation(s);
     BindViewCamera(s);
     BindViewFps(s);
     BindViewSubtitles(s);
@@ -516,5 +517,31 @@ private static void BindViewReplay(CenterStore s)
     code.WriteText = id => ReplayPlayerGUI.ReplayId = id;
     s.Press("replay-player/result", () => ReplayPlayerGUI.RequestPlayStandard())
         .LabelNow(() => ReplayPlayerGUI.IsBusy ? "正在读取……" : "先看结算");
+}
+
+// ── skip-animation ──
+
+private static void BindViewSkipAnimation(CenterStore s)
+{
+    s.Switch("skip-animation/on", () => SkipAnimationRuntime.IsEnabled, SkipAnimationRuntime.SetEnabled,
+        XingShuConfigKeys.SkipAnimationEnabledDefault);
+    s.Note("skip-animation/state", () => SkipAnimationRuntime.IsEnabled ? SkipAnimationRuntime.StatusSummary : null);
+    s.Choice("skip-animation/mode", () => (int)SkipAnimationRuntime.Mode, v => SkipAnimationRuntime.SetMode((SkipAnimationMode)v),
+        XingShuConfigKeys.SkipAnimationModeDefault);
+    s.Many("skip-animation/parts",
+        CenterStore.SwitchOf(() => SkipAnimationRuntime.SkipBattleCutscene, v => SkipAnimationRuntime.SkipBattleCutscene = v,
+            XingShuConfigKeys.SkipAnimationBattleCutsceneDefault),
+        CenterStore.SwitchOf(() => SkipAnimationRuntime.SkipSkillPerform, v => SkipAnimationRuntime.SkipSkillPerform = v,
+            XingShuConfigKeys.SkipAnimationSkillPerformDefault),
+        CenterStore.SwitchOf(() => SkipAnimationRuntime.SkipDiceAndMove, v => SkipAnimationRuntime.SkipDiceAndMove = v,
+            XingShuConfigKeys.SkipAnimationDiceAndMoveDefault),
+        CenterStore.SwitchOf(() => SkipAnimationRuntime.SkipCameraBlend, v => SkipAnimationRuntime.SkipCameraBlend = v,
+            XingShuConfigKeys.SkipAnimationCameraBlendDefault),
+        CenterStore.SwitchOf(() => SkipAnimationRuntime.SkipBanners, v => SkipAnimationRuntime.SkipBanners = v,
+            XingShuConfigKeys.SkipAnimationBannersDefault));
+    s.Switch("skip-animation/watch", () => SkipAnimationRuntime.SkipInSpectateOrReplay, v => SkipAnimationRuntime.SkipInSpectateOrReplay = v,
+        XingShuConfigKeys.SkipAnimationSpectateReplayDefault);
+    s.Switch("skip-animation/own", () => SkipAnimationRuntime.PreserveOwnBattle, v => SkipAnimationRuntime.PreserveOwnBattle = v,
+        XingShuConfigKeys.SkipAnimationPreserveOwnBattleDefault);
 }
 }

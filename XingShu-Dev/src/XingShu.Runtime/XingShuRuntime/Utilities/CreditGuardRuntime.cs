@@ -17,6 +17,7 @@ using UnityEngine.Networking;
 using XingShu.Bridge;
 using XingShu.Runtime;
 using XingShuRuntime.Core;
+using XingShuRuntime.Engine;
 
 namespace XingShuRuntime.Utilities
 {
@@ -1779,8 +1780,8 @@ namespace XingShuRuntime.Utilities
                     UIRoomHeroPanel heroUi = heroPanel.UIObject;
                     if (heroUi != null && !heroUi.isDisposed && heroUi.visible && heroUi.onStage)
                     {
-                        RenderHeroSelectCardOverlays(heroUi);
-                        _cardOverlayActive = true;
+                        PrepareHeroSelect(heroUi);
+                        _cardOverlayActive = !HeroPickView.InTrouble;
                         SyncFallbackRoomStrip();
                         return;
                     }
@@ -1823,7 +1824,7 @@ namespace XingShuRuntime.Utilities
                     {
                         riskySummaries.Add(displayNick + "(" + riskReason + ")");
                     }
-                    UpdateSingleCardBadge(card, uidStr, isSelf, isHeroCard: false);
+                    UpdateSingleCardBadge(card, uidStr, isSelf);
                 }
             }
 
@@ -1837,10 +1838,10 @@ namespace XingShuRuntime.Utilities
             UpdateRoomRiskBanner(waitUi, riskySummaries);
         }
 
-        private void RenderHeroSelectCardOverlays(UIRoomHeroPanel heroUi)
+        // HeroPickView shows it there. This only asks the server for whoever is missing, and
+        // clears away what is left of the waiting room.
+        private void PrepareHeroSelect(UIRoomHeroPanel heroUi)
         {
-            var activeCards = new HashSet<GComponent>();
-            var riskySummaries = new List<string>(4);
             var missingUids = new List<string>(4);
 
             UIRoomHero_Com_Player[] slots = { heroUi.com_player_1, heroUi.com_player_2, heroUi.com_player_3, heroUi.com_player_4 };
@@ -1850,21 +1851,8 @@ namespace XingShuRuntime.Utilities
                 if (card == null || card.isDisposed || !card.visible) continue;
                 RoomPlayer rp = HeroPlayerDataField != null ? HeroPlayerDataField.GetValue(card) as RoomPlayer : null;
                 if (rp == null || rp.IsBot || rp.Id <= 0) continue;
-
-                activeCards.Add(card);
                 string uidStr = rp.Id.ToString(CultureInfo.InvariantCulture);
                 if (!_profiles.ContainsKey(uidStr)) missingUids.Add(uidStr);
-                bool isSelf = rp.Id == _localUid;
-                string riskReason = string.Empty;
-                bool risky = !isSelf && IsPeerRisky(uidStr, out riskReason);
-                string displayNick = string.Empty;
-                try { displayNick = StripRichTags(rp.GetNick(false) ?? string.Empty); } catch { }
-                if (string.IsNullOrEmpty(displayNick)) displayNick = uidStr;
-                if (risky)
-                {
-                    riskySummaries.Add(displayNick + "(" + riskReason + ")");
-                }
-                UpdateSingleCardBadge(card, uidStr, isSelf, isHeroCard: true);
             }
 
             double now = ThinkingClock.RealSeconds();
@@ -1873,11 +1861,37 @@ namespace XingShuRuntime.Utilities
                 FetchProfiles(missingUids, manual: false);
             }
 
-            CleanupUnusedCardBadges(activeCards);
-            UpdateRoomRiskBanner(heroUi, riskySummaries);
+            CleanupUnusedCardBadges(new HashSet<GComponent>());
+            UpdateRoomRiskBanner(heroUi, null);
+            PlayerCardBadgeHost.Mount();
         }
 
-        private void UpdateSingleCardBadge(GComponent card, string uidStr, bool isSelf, bool isHeroCard)
+        // What HeroPickView shows about a player. Nothing if this is switched off.
+        internal static void Tell(PickPlayer player, long playerId)
+        {
+            CreditGuardRuntime self = _instance;
+            if (self == null || !self._enabled) return;
+            player.Rated = true;
+            player.Me |= playerId == self._localUid;
+            player.LeastScore = self._minCredit;
+            player.MostQuits = self._maxGiveUpRate;
+            CreditProfileModel p = self.GetCachedProfile(playerId.ToString(CultureInfo.InvariantCulture));
+            if (p == null)
+            {
+                player.Asking = true;
+                player.Failed = !string.IsNullOrEmpty(self._lastProfileError);
+                return;
+            }
+            player.Score = p.Score;
+            player.QuitRate = p.GiveUpRate;
+            player.Matches = p.RecordedMatches;
+            player.Observed = p.Observing;
+            player.Level = p.Observing && p.Score >= 90 ? "观察期" : p.TierLabel;
+            player.Blacklisted = p.BlacklistedByMe;
+            player.Barred = p.FleetBanned;
+        }
+
+        private void UpdateSingleCardBadge(GComponent card, string uidStr, bool isSelf)
         {
             CardBadgeVisual vis = null;
             for (int i = 0; i < _cardBadges.Count; i++)
@@ -1911,7 +1925,7 @@ namespace XingShuRuntime.Utilities
                     autoSize = AutoSizeType.Both,
                     align = AlignType.Left,
                 };
-                ComicChrome.ApplyLabelStyle(pillText, Application.isMobilePlatform ? (isHeroCard ? 18 : 22) : (isHeroCard ? 15 : 18), ComicChrome.Text, bold: true, stroke: 1.4f);
+                ComicChrome.ApplyLabelStyle(pillText, Application.isMobilePlatform ? 22 : 18, ComicChrome.Text, bold: true, stroke: 1.4f);
                 root.AddChild(pillText);
                 card.AddChild(root);
 
@@ -2000,18 +2014,13 @@ namespace XingShuRuntime.Utilities
                 vis.PillText.text = labelText;
             }
 
-            float padX = isHeroCard ? 10f : 14f;
-            float padY = isHeroCard ? 4f : 5f;
-            float leftReserve = isHeroCard ? 64f : 130f;
-            float rightReserve = isHeroCard ? 10f : 116f;
+            const float padX = 14f, padY = 5f, leftReserve = 130f, rightReserve = 116f;
             float maxPillW = Mathf.Max(136f, cw - leftReserve - rightReserve);
             float naturalW = vis.PillText.width + padX * 2f;
             float pillW = Mathf.Clamp(naturalW, Mathf.Min(140f, maxPillW), maxPillW);
-            float pillH = Mathf.Max(isHeroCard ? 26f : 28f, vis.PillText.height + padY * 2f);
-            float pillX = isHeroCard
-                ? leftReserve
-                : Mathf.Clamp(cw * 0.28f, leftReserve, Mathf.Max(leftReserve, cw - pillW - rightReserve));
-            float pillY = isHeroCard ? 8f : 6f;
+            float pillH = Mathf.Max(28f, vis.PillText.height + padY * 2f);
+            float pillX = Mathf.Clamp(cw * 0.28f, leftReserve, Mathf.Max(leftReserve, cw - pillW - rightReserve));
+            const float pillY = 6f;
 
             float textScale = naturalW > pillW ? Mathf.Clamp((pillW - padX * 2f) / Mathf.Max(1f, vis.PillText.width), 0.72f, 1f) : 1f;
             vis.PillText.SetScale(textScale, textScale);
@@ -2020,8 +2029,6 @@ namespace XingShuRuntime.Utilities
                 faceRgb: pillFaceRgb, corner: 9f, rim: pillDieCut ? 2.6f : 2.3f,
                 dieCut: pillDieCut, halftone: true, innerRingRgb: pillRingRgb, innerRingW: 1.6f);
             vis.PillText.SetXY(pillX + padX, pillY + (pillH - vis.PillText.height * textScale) * 0.5f);
-            // Publish exact pill bounds so PlayerCardBadgeHost places party/tool badges cleanly underneath without overlap.
-            vis.Root.data = new Rect(pillX, pillY, pillW, pillH);
 
             vis.BorderTop.visible = risky;
             vis.BorderBottom.visible = risky;

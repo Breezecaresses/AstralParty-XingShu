@@ -32,6 +32,7 @@ const WORDS: Record<string, Words> = {
   'shop-tracker': w('看清商店的货架', 'see what the shops sell', '贩卖机 糖果机 植物商店 买了什么牌 转账记录'),
   'chip-tracker': w('看清队友的筹码', 'see your teammates’ chips', '选了什么筹码 三选一 刷新'),
   'party-detector': w('知道谁和谁组队', 'know who teamed up', '开黑 双排 一伙 车队'),
+  'battle-profile': w('局内看个人主页', 'open player profiles mid-match', '个人主页 主页 加好友 好友 拉黑 黑名单 备注 查战绩 UID'),
   'skill-choice-showcase': w('看清队友选哪张', 'see what a teammate picks', '三选一 可能性 潜能激发 选牌'),
   'select-map-name': w('知道是哪张地图', 'know which map it is', '什么地图 模式 选人'),
   'player-combat-hud': w('看清角色的血量', 'see everyone’s health', '血条 生命 冷却 攻防 移速 头顶'),
@@ -69,6 +70,7 @@ const WORDS: Record<string, Words> = {
   'hand-organizer': w('理好自己的手牌', 'sort your own hand', '整理 排序 合并 手牌太多 翻找手牌'),
   'free-camera': w('看清整张棋盘', 'see the whole board', '镜头 视角 放大 缩小 拖动'),
   'game-speed': w('缩短等待的时间', 'cut the waiting', '加速 倍速 快进 太慢 变快 速度'),
+  'skip-animation': w('跳过冗长的演出', 'skip long cutscenes', '跳过动画 跳过演出 极速战斗 大招视频 合体视频 轨道炮 镜头瞬切'),
   'action-guard': w('接上卡住的对局', 'get a stuck match going again', '卡死 断线 重连 掉线 没反应 卡住后重开'),
   'replay-player': w('重看刚才那一局', 'watch your last match again', '录像 回放 复盘 重看 上一局 打过的对局'),
   'static-portraits': w('换上自己的立绘', 'use your own character art', '自定义 皮肤 图片 角色的立绘'),
@@ -81,8 +83,8 @@ const WORDS: Record<string, Words> = {
   'xingshu.community.nunnan-cards': w('换上 NunNan 的画风', 'play with NunNan’s cards', '卡图 手牌图 表情 汉化 卡面', {
     tile: 'NunNan|卡面',
     brief: [
-      '把手牌和事件卡换成画师 NunNan 的汉化卡面，另有两张手牌暂用原版',
-      'Card faces drawn by NunNan, in Chinese, for hand and event cards; two hand cards still use the original art',
+      '把手牌和事件卡换成画师 NunNan 的汉化卡面',
+      'Card faces drawn by NunNan, in Chinese, for all hand and event cards',
     ],
   }),
   'local.25b0d52e66740e10': w('换上游戏王的卡图', 'play with Yu-Gi-Oh! cards', '卡面 事件卡 手牌的图案', {
@@ -155,6 +157,7 @@ const OFFICIAL_EN: Record<string, Two> = {
   'shop-tracker': ['Shop Tracker', 'What the shops sell, cards already bought and teammates’ transfers'],
   'chip-tracker': ['Chip Tracker', 'The chips everyone is offered and what they rerolled'],
   'party-detector': ['Party Detector', 'Tells you which of the other players teamed up'],
+  'battle-profile': ['In-Match Profile', 'Open any human player’s profile mid-match to add friend, edit remarks, block or check records'],
   'skill-choice-showcase': ['Skill Pick Viewer', 'The options and the choice when a teammate picks cards with a skill'],
   'select-map-name': ['Map Name', 'Shows the map and mode while you pick a character'],
   'player-combat-hud': ['Character Status', 'Health, attack, defense and cooldowns above every character'],
@@ -180,6 +183,7 @@ const OFFICIAL_EN: Record<string, Two> = {
   'hand-organizer': ['Hand Organizer', 'Filter, stack and sort your own hand'],
   'free-camera': ['Free Camera', 'Drag and zoom the board'],
   'game-speed': ['Game Speed', 'Adjust match speed and thinking time'],
+  'skip-animation': ['Skip Animations', 'Skips battle cutscenes, full-screen videos, skill waits and banners without changing timers'],
   'action-guard': ['Match Guard', 'Helps you recover when an action or the connection gets stuck'],
   'replay-player': ['Match Replay', 'Plays match recordings inside the game'],
   'static-portraits': ['Custom Art', 'Use your own character art and card faces'],

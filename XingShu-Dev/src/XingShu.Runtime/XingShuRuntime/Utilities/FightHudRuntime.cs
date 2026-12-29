@@ -32,15 +32,15 @@ public sealed class FightHudRuntime : MonoBehaviour
     // Where the game has put the two fighters, and what it shows beside them.
     private struct Plates
     {
-        // Landed: the die of the attacker has stopped, and everybody can see it.
-        internal bool There, Gone, Landed, AttackerReady, DefenderReady;
+        // Landed: the die of the attacker has stopped, and everybody can see it. Rolls: it has been thrown, and has not.
+        internal bool There, Gone, Landed, Rolls, AttackerReady, DefenderReady;
         internal float AttackerX, AttackerY, DefenderX, DefenderY, Scale;
     }
 
     // Whatever has not been left again for a moment is not true any more.
     private static readonly PanelNote Wanted = new PanelNote(), PointsLeft = new PanelNote(), StatesLeft = new PanelNote(), OddsLeft = new PanelNote(), AdviceLeft = new PanelNote();
-    // What has been left last, and what of that is shown.
-    private static readonly FightFacts Left = new FightFacts(), Facts = new FightFacts();
+    // What has been left last, what it was before the choice, and what is shown.
+    private static readonly FightFacts Left = new FightFacts(), Known = new FightFacts(), Facts = new FightFacts();
     private static FightStatesPlace _statesPlace;
     private static FightHudRuntime _instance;
 
@@ -211,9 +211,9 @@ public sealed class FightHudRuntime : MonoBehaviour
         _announced = _over = _film = _told = false;
         _coming = true;
         _since = now;
-        Left.Attack = Left.Defense = Facts.Attack = Facts.Defense = null;
-        Left.AttackerStates = Left.DefenderStates = Facts.AttackerStates = Facts.DefenderStates = null;
-        Left.Odds = Facts.Odds = null;
+        Left.Attack = Left.Defense = Known.Attack = Known.Defense = Facts.Attack = Facts.Defense = null;
+        Left.AttackerStates = Left.DefenderStates = Known.AttackerStates = Known.DefenderStates = Facts.AttackerStates = Facts.DefenderStates = null;
+        Left.Odds = Known.Odds = Facts.Odds = null;
         Left.Advice = Facts.Advice = null;
         _view?.Forget();
     }
@@ -304,6 +304,8 @@ public sealed class FightHudRuntime : MonoBehaviour
         GComponent attack = first.com_Attack, defend = second.com_Defend;
         _plates.Gone = first.com_Attack.ShowUp.selectedIndex == 1;
         _plates.Landed = first.com_Attack.showPoint.selectedIndex > 0 && first.com_Attack.com_Point.group_Point.visible;
+        // One that was put away before it had stopped goes on playing, unseen, until the next throw.
+        _plates.Rolls = first.com_Attack.showPoint.selectedIndex > 0 && first.com_Attack.com_Point.aMovie_Dice.playing;
         _plates.AttackerReady = first.com_Attack.showReady.selectedIndex == 1;
         _plates.DefenderReady = second.com_Defend.showReady.selectedIndex == 1;
         Camera camera = director.PKCamera.PKMainCamera;
@@ -395,20 +397,26 @@ public sealed class FightHudRuntime : MonoBehaviour
         // the die still rolls on the screen, and not after the choice.
         if (!_chosen)
         {
-            bool rolls = _stage == FightStage.AttackDie && _plates.There && !_plates.Landed;
-            if (!rolls || Left.Attack == null || Left.Attack.Rolled < 0) Facts.Attack = Left.Attack;
-            if (!rolls || Left.Odds == null || !Left.Odds.Rolled) Facts.Odds = Left.Odds;
-            Facts.Defense = Left.Defense;
-            Facts.AttackerStates = Left.AttackerStates;
-            Facts.DefenderStates = Left.DefenderStates;
+            Known.Attack = Left.Attack;
+            Known.Odds = Left.Odds;
+            Known.Defense = Left.Defense;
+            Known.AttackerStates = Left.AttackerStates;
+            Known.DefenderStates = Left.DefenderStates;
         }
+        // It is thrown in a step of its own. With the animations skipped the choice comes, and may be made, before it has stopped.
+        bool rolls = _plates.There && (_stage == FightStage.AttackDie ? !_plates.Landed : _stage == FightStage.Answer && _plates.Rolls);
+        if (!rolls || Known.Attack == null || Known.Attack.Rolled < 0) Facts.Attack = Known.Attack;
+        if (!rolls || Known.Odds == null || !Known.Odds.Rolled) Facts.Odds = Known.Odds;
+        Facts.Defense = Known.Defense;
+        Facts.AttackerStates = Known.AttackerStates;
+        Facts.DefenderStates = Known.DefenderStates;
         if (PointsLeft.Value <= 0f) Facts.Attack = Facts.Defense = null;
         if (StatesLeft.Value <= 0f) Facts.AttackerStates = Facts.DefenderStates = null;
         if (OddsLeft.Value <= 0f) Facts.Odds = null;
         Facts.Advised = AdviceLeft.Value > 0f && _seat == FightSeat.Defender;
         // It is about the seat he sits in now, and not about the fight before this one.
         bool his = AdviceLeft.Value > 0f && Left.Advice != null && _seat == (Left.Advice.Attacking ? FightSeat.Attacker : FightSeat.Defender);
-        Facts.Advice = his && Left.Advice.Choosing == (_stage == FightStage.Answer) && Asked(view) ? Left.Advice : null;
+        Facts.Advice = his && !rolls && Left.Advice.Choosing == (_stage == FightStage.Answer) && Asked(view) ? Left.Advice : null;
         Facts.Detailed = Left.Detailed;
         Facts.Named = Left.Named;
         Facts.PointsSize = Left.PointsSize;
