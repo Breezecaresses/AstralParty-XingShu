@@ -266,10 +266,9 @@ namespace XingShuRuntime.Utilities
                     var costText = XingShuDetailLayout.Text(costPlate, cost, 4 * cardScale, 0, 80 * cardScale, 22 * cardScale, Mathf.RoundToInt(12 * cardScale));
                     costText.color = accent;
                 }
-                string name = config != null ? config.NameID.GetLocal(UIStringType.Card) : CardRegistryGenerated.GetCardName(card.CardId);
                 var nameplate = XingShuDetailLayout.Box(rowRt, "Nameplate", 14 * cardScale, 166 * cardScale, 156 * cardScale, 28 * cardScale);
                 var nameImage = XingShuDetailLayout.Panel(nameplate, "button_secondary.png"); nameImage.raycastTarget = false; nameImage.color = accent;
-                var title = XingShuDetailLayout.Text(nameplate, PlainCardText(name), 5 * cardScale, 0, 146 * cardScale, 28 * cardScale, Mathf.RoundToInt(14 * cardScale));
+                var title = XingShuDetailLayout.Text(nameplate, NameOf(card), 5 * cardScale, 0, 146 * cardScale, 28 * cardScale, Mathf.RoundToInt(14 * cardScale));
                 title.alignment = TextAnchor.MiddleCenter; title.fontStyle = FontStyle.Bold;
                 title.resizeTextForBestFit = true; title.resizeTextMinSize = Mathf.RoundToInt(10 * cardScale); title.resizeTextMaxSize = Mathf.RoundToInt(14 * cardScale);
                 string desc = config == null ? "卡牌说明暂未加载" : config.DescId.GetLocal(UIStringType.Card);
@@ -278,9 +277,6 @@ namespace XingShuRuntime.Utilities
                 float descriptionHeight = Mathf.Max(82 * cardScale, description.preferredHeight + 4);
                 description.rectTransform.sizeDelta = new Vector2(160 * cardScale, descriptionHeight);
                 _cardHeight = Mathf.Max(_cardHeight, 232 * cardScale + descriptionHeight);
-                var number = XingShuDetailLayout.Text(rowRt, "#" + card.CardId, 12 * cardScale, 0, 140 * cardScale, 16 * cardScale, Mathf.RoundToInt(9 * cardScale), true);
-                number.color = new Color(.75f, .72f, .79f, 1); number.rectTransform.anchorMin = number.rectTransform.anchorMax = new Vector2(0, 0);
-                number.rectTransform.pivot = Vector2.zero; number.rectTransform.anchoredPosition = new Vector2(12 * cardScale, 7 * cardScale);
                 var star = XingShuDetailLayout.Text(rowRt, "✦", 0, 0, 22 * cardScale, 22 * cardScale, Mathf.RoundToInt(17 * cardScale));
                 star.color = Color.white; star.rectTransform.anchorMin = star.rectTransform.anchorMax = new Vector2(1, 0);
                 star.rectTransform.pivot = new Vector2(1, 0); star.rectTransform.anchoredPosition = new Vector2(-9 * cardScale, 6 * cardScale);
@@ -305,6 +301,13 @@ namespace XingShuRuntime.Utilities
             _footer.text = "P" + (hand.Slot + 1) + " · " + hand.Cards.Count + " 张 · " + (hand.IsAuthoritative ? "已同步" : "当前可用数据") +
                 (XingShuMobileUIHelper.IsMobile ? " · 点卡牌放大查看" : " · 悬停抬起查看详情");
             Layout();
+        }
+        // The game knows more cards than the list that comes with the plugin.
+        internal static string NameOf(TrackedCard card)
+        {
+            CardInfoConfigure config = card.Config;
+            string name = config != null ? PlainCardText(config.NameID.GetLocal(UIStringType.Card)).Trim() : "";
+            return name.Length > 0 ? name : CardRegistryGenerated.GetCardName(card.CardId);
         }
         internal static string PlainCardText(string value)
         {

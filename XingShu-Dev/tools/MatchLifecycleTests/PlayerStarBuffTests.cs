@@ -88,6 +88,10 @@ internal static class PlayerStarBuffTests
         Check(parsed.Count == 3 && parsed.Contains(10004) && parsed.Contains(21026) && parsed.Contains(9001), "ParseIdSet filters invalid and deduplicates");
         Check(PlayerStarBuffPolicy.SerializeIdSet(parsed) == "9001,10004,21026", "SerializeIdSet sorts ascending");
 
+        // 4b. States that read the same share a line
+        Check(string.Join(",", PlayerStarBuffPolicy.FirstAlike(new[] { "a", "b", "a", null, "", "b", "a" })) == "0,1,0,3,3,1,0", "each finds the first one that says the same");
+        Check(PlayerStarBuffPolicy.FirstAlike(new string[0]).Length == 0, "nothing to compare");
+
         // 5. Key chips of the left player panel
         Check(PlayerKeyChipPolicy.Parse("").SetEquals(PlayerKeyChipPolicy.Recommended) && PlayerKeyChipPolicy.Parse(null).Count == 10, "nothing saved means the recommended chips");
         Check(PlayerKeyChipPolicy.Parse("0").Count == 0, "a saved 0 means no chip at all");

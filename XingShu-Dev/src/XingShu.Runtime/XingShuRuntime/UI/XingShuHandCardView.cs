@@ -1034,7 +1034,7 @@ namespace XingShuRuntime.UI
                     if (tc != null && tc.CardId > 0)
                     {
                         knownCount++;
-                        string cardDisplay = CardRegistryGenerated.FormatCardDisplay(tc.CardId);
+                        string cardDisplay = HandCardDock.NameOf(tc);
                         if (tc.BattleCost > 0)
                         {
                             cardsDesc.Append($"[{cardDisplay} 费:{tc.BattleCost}] ");
