@@ -17,6 +17,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'shop-tracker': { name: '商店购牌|追踪', brief: '显示商店货架、已购卡牌和队友转账' },
   'chip-tracker': { name: '筹码选择|追踪', brief: '显示全员的筹码三选一和刷新历史' },
   'party-detector': { name: '组队开黑|查询', brief: '识别其他玩家中谁与谁组队' },
+  'battle-profile': { name: '局内查看|主页', brief: '对局与选人时直接查看真人玩家个人主页，加好友、拉黑与查战绩' },
   'skill-choice-showcase': { name: '技能选牌|透视', brief: '队友用技能选牌时，显示选项和结果' },
   'select-map-name': { name: '选人地图|提示', brief: '选人时显示本局的地图和模式' },
   'player-combat-hud': { name: '角色状态|头顶显示', brief: '在角色头顶显示血量、攻防和技能冷却' },

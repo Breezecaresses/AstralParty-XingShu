@@ -85,6 +85,7 @@ const MODULE_SPECS: Record<string, { group: ModSubGroup; Icon: LucideIcon }> = {
   'shop-tracker': { group: 'info', Icon: Store },
   'chip-tracker': { group: 'info', Icon: Coins },
   'party-detector': { group: 'info', Icon: Users },
+  'battle-profile': { group: 'info', Icon: Users },
   'skill-choice-showcase': { group: 'info', Icon: Sparkles },
   'thinking-time': { group: 'info', Icon: Clock },
   'select-map-name': { group: 'info', Icon: MapPin },
