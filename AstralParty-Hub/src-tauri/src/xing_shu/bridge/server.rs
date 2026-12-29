@@ -1753,12 +1753,15 @@ impl BridgeServer {
         // Authoritative platform must come from verified TCP peer PID -> executable path -> PlatformProfile -> verified_platform_id.
         // HELLO.platformId is only a claim.
         // Rules:
-        // claimed platform absent: use verified platform
+        // claimed platform absent, empty or "UNKNOWN": use verified platform
         // claimed platform == verified platform: PASS
         // claimed platform != verified platform: REJECT authentication
+        // "UNKNOWN" is the runtime saying it could not tell, which is normal right after a game update.
+        let claimed_platform_id = hello.platform_id.as_deref()
+            .filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case("UNKNOWN"));
         let authoritative_platform_id = match verified_platform_id {
             Some(ref verified) => {
-                if let Some(ref claimed) = hello.platform_id {
+                if let Some(claimed) = claimed_platform_id {
                     if !claimed.eq_ignore_ascii_case(verified) {
                         warn!(
                             "Platform spoofing detected on {}: claimed '{}', but OS process verified as '{}'. Rejecting authentication.",
@@ -1781,7 +1784,7 @@ impl BridgeServer {
             }
             None => {
                 if let Some(resolved) = super::tcp_security::resolve_platform_id_from_path(std::path::Path::new(&verified_path)) {
-                    if let Some(ref claimed) = hello.platform_id {
+                    if let Some(claimed) = claimed_platform_id {
                         if !claimed.eq_ignore_ascii_case(&resolved) {
                             warn!(
                                 "Platform spoofing detected on {}: claimed '{}', but path resolved as '{}'. Rejecting authentication.",
@@ -5511,6 +5514,62 @@ mod tests {
         assert_eq!(session.role, "UNBOUND", "HELLO.role must NOT be authoritative; initial server role is UNBOUND");
 
         server_tap.stop();
+    }
+
+    async fn hello_claiming(server: &BridgeServer, addr: std::net::SocketAddr, platform: Option<&str>) -> String {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let (r, mut w) = tokio::net::TcpStream::connect(addr).await.expect("connect").into_split();
+        let hello = BridgeEnvelope::new(message_types::HELLO, serde_json::to_value(HelloPayload {
+            component: Some("XingShu_Runtime".into()),
+            runtime_version: Some("1.0.0".into()),
+            game_pid: Some(std::process::id()),
+            capabilities: Some(vec!["status".into()]),
+            session_challenge: Some(server.session_challenge()),
+            platform_id: platform.map(Into::into),
+            ..Default::default()
+        }).unwrap());
+        w.write_all(format!("{}\n", serde_json::to_string(&hello).unwrap()).as_bytes()).await.unwrap();
+        let mut reply = String::new();
+        BufReader::new(r).read_line(&mut reply).await.unwrap();
+        reply
+    }
+
+    // After a game update the runtime's compiled-in channel data is stale, so it
+    // says "UNKNOWN" while the Hub still recognizes the channel.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn test_hello_without_a_known_platform_gets_the_verified_one() {
+        let cur_exe = std::env::current_exe().unwrap();
+        let mut policy = crate::xing_shu::bridge::SecurityVerificationPolicy::test_policy();
+        policy.allowed_executables = vec![cur_exe.file_name().unwrap().to_string_lossy().into_owned()];
+        policy.expected_steam_cn_path = Some(r"E:\NonExistent\Steam\AstralParty_CN.exe".into());
+        policy.expected_taptap_path = Some(cur_exe);
+        let server = BridgeServer::with_security_policy_internal(policy);
+        let addr = server.start_tcp("127.0.0.1:0").await.expect("start_tcp succeeds");
+
+        for undeclared in [Some("UNKNOWN"), Some("unknown"), Some(""), None] {
+            let reply = hello_claiming(&server, addr, undeclared).await;
+            assert!(reply.contains("ACCEPTED"), "{undeclared:?} is no claim and must connect: {reply}");
+            let ack: BridgeEnvelope<HelloAckPayload> = serde_json::from_str(&reply).unwrap();
+            assert_eq!(ack.payload.platform_id.as_deref(), Some("TAPTAP"), "{undeclared:?}");
+        }
+        // Any other value is a claim, including ones that merely look like it.
+        for claimed in ["BILIBILI", "WEGAME", "STEAM_CN", "STEAM_GLOBAL", "UNKNOWN_PLATFORM", " "] {
+            let reply = hello_claiming(&server, addr, Some(claimed)).await;
+            assert!(reply.contains(error_codes::SECURITY_TRUST_VIOLATION) && !reply.contains("ACCEPTED"),
+                "{claimed:?} contradicts the verified channel: {reply}");
+        }
+        server.stop();
+    }
+
+    #[tokio::test]
+    async fn test_unknown_platform_stays_unknown_when_nothing_verified_it() {
+        let server = BridgeServer::new_test();
+        let addr = server.start_tcp("127.0.0.1:0").await.expect("start_tcp succeeds");
+        let reply = hello_claiming(&server, addr, Some("UNKNOWN")).await;
+        let ack: BridgeEnvelope<HelloAckPayload> = serde_json::from_str(&reply).unwrap();
+        assert_eq!(ack.payload.platform_id.as_deref(), Some("UNKNOWN"), "must not be guessed as STEAM_CN");
+        server.stop();
     }
 
     #[tokio::test]
