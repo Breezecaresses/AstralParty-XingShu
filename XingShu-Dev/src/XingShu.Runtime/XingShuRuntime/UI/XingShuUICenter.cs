@@ -293,6 +293,7 @@ namespace XingShuRuntime.UI
         private XingShuFpsUnlockView _fpsUnlockView;
         private XingShuRoomRecordView _roomRecordView;
         private XingShuPopupSkipView _popupSkipView;
+        private XingShuSkipAnimationView _skipAnimationView;
         private XingShuAdvancedSettingsView _advancedSettingsView;
         private XingShuHotkeySettingsView _hotkeySettingsView;
         private XingShuLobbyBgView _lobbyBgView;
@@ -323,6 +324,7 @@ namespace XingShuRuntime.UI
         private static readonly int[] DISPLAY_TAB_ORDER = new int[]
         {
             0,  // 游戏变速 (game-speed，含思考时间倍数)
+            43, // 跳过动画 (skip-animation)
             1,  // 手牌监视 (hand-monitor)
             25, // 手牌整理 (hand-organizer)
             26, // 行动辅助 (action-assist)
@@ -409,7 +411,8 @@ namespace XingShuRuntime.UI
             "房间记录助手",   // 39
             "弹窗跳过加速",   // 40
             "进战详细数据",   // 41
-            "局内查看主页"    // 42
+            "局内查看主页",   // 42
+            "跳过动画"        // 43
         };
 
         internal static void Install(GameObject host)
@@ -2099,6 +2102,8 @@ namespace XingShuRuntime.UI
                 () => _roomRecordView?.UpdateSync());
             RegisterTabView(40, TabAvailable(40) ? (_popupSkipView = new XingShuPopupSkipView(_contentArea.transform)).Root : null,
                 () => _popupSkipView?.UpdateSync());
+            RegisterTabView(43, TabAvailable(43) ? (_skipAnimationView = new XingShuSkipAnimationView(_contentArea.transform)).Root : null,
+                () => _skipAnimationView?.UpdateSync());
 
             _advancedSettingsView = new XingShuAdvancedSettingsView(_contentArea.transform);
             RegisterTabView(8, _advancedSettingsView.Root, () => _advancedSettingsView?.UpdateSync());
@@ -2209,6 +2214,7 @@ namespace XingShuRuntime.UI
                 case 40: return LauncherModules.CanLoad("PopupSkipRuntime");
                 case 41: return LauncherModules.CanLoad("CombatDetailHudRuntime");
                 case 42: return LauncherModules.CanLoad("BattleProfileRuntime");
+                case 43: return LauncherModules.CanLoad("SkipAnimationRuntime");
                 default: return true;
             }
         }

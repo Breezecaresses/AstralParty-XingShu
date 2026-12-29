@@ -58,6 +58,7 @@ internal static class CenterPictures
         ["voice-subtitle"] = Match(280, 330, 400, VoiceSubtitle),
         ["auto-thanks"] = Match(0, 60, 300, AutoThanks),
         ["game-speed"] = Match(720, 330, 240, GameSpeed),
+        ["skip-animation"] = Moment(240, 120, 480, SkipAnimation, true),
         ["thinking-time"] = Match(700, 380, 260, ThinkingTime),
         ["auto-skip"] = Moment(560, 60, 340, AutoSkip),
         ["fps-unlock"] = Match(0, 0, 240, FpsUnlock),
@@ -393,6 +394,20 @@ internal static class CenterPictures
         s.Words("加好友", 635f, 195f, 18f, OnYellow);
         s.Box(588f, 218f, 94f, 38f, Pink, 10f, 3.5f);
         s.Words("拉黑", 635f, 245f, 18f, White);
+    }
+
+    private static void SkipAnimation(CenterSketch s)
+    {
+        // Miniature battle cutscene frame with bold yellow skip badge
+        s.Box(290f, 160f, 380f, 170f, Plate, 14f, 4f);
+        s.Box(314f, 184f, 112f, 122f, CenterInk.Cell, 10f, 3f);
+        s.Head(101, 326f, 198f, 88f);
+        s.Box(534f, 184f, 112f, 122f, CenterInk.Cell, 10f, 3f);
+        s.Head(123, 546f, 198f, 88f);
+        s.Words("VS", 480f, 256f, 26f, Pink);
+        s.Box(386f, 300f, 188f, 40f, Yellow, 12f, 3.5f);
+        s.Glyph("skip-animation", 406f, 310f, 20f, OnYellow);
+        s.Words("跳过演出", 494f, 327f, 18f, OnYellow);
     }
 
     private static void BattleStats(CenterSketch s)

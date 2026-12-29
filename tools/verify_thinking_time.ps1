@@ -52,7 +52,13 @@ foreach($taskName in $taskOldMethods.Keys) {
             $taskName -notmatch 'GameLogic\.(BattleLandMessage|BattlePlayerMarkMessage)::ShowAddressInfo\(' -and
             $taskName -notmatch 'UI\.BattleInfoPanel::OnClickMiniMap\(' -and
             $taskName -notmatch 'Core\.Camera\.CameraManager::MoveCameraToPlayer\(' -and
-            $taskName -notmatch 'UI\.UIBattleInfo_Com_Player::OnClickPlayer\(') { throw "Unexpected method change: $taskName" }
+            $taskName -notmatch 'UI\.UIBattleInfo_Com_Player::OnClickPlayer\(' -and
+            $taskName -notmatch 'GameLogic\.BattleConfig::get_(RoleAnimatorSpeed|DiceAnimatorSpeed|EffectSpeed|OtherSpeed)\(' -and
+            $taskName -notmatch 'Core\.DelaySignalManager::Delay\((System\.Int32|System\.TimeSpan),' -and
+            $taskName -notmatch 'UI\.BattleVideoWindow::PlayVideo\(' -and
+            $taskName -notmatch 'UI\.FightWindow::ShowFightVideo\(' -and
+            $taskName -notmatch 'Core\.Unit\.PlayBGVideoBehaviour::OnBehaviourPlay\(' -and
+            $taskName -notmatch 'Core\.Unit\.BattleActor::PlayStopped\(') { throw "Unexpected method change: $taskName" }
     }
 }
 $taskHeroTimers = @($taskNewMethods.Values | Where-Object {
@@ -91,7 +97,17 @@ foreach ($taskTarget in @(
     @('GameLogic.BattlePlayerMarkMessage::ShowAddressInfo(', 'MapCameraGUI::JumpToFreeCameraTarget'),
     @('UI.BattleInfoPanel::OnClickMiniMap(', 'MapCameraGUI::JumpToFreeCameraTarget'),
     @('Core.Camera.CameraManager::MoveCameraToPlayer(', 'MapCameraGUI::JumpToFreeCameraTarget'),
-    @('UI.UIBattleInfo_Com_Player::OnClickPlayer(', 'MapCameraGUI::JumpToFreeCameraTarget')
+    @('UI.UIBattleInfo_Com_Player::OnClickPlayer(', 'MapCameraGUI::JumpToFreeCameraTarget'),
+    @('GameLogic.BattleConfig::get_RoleAnimatorSpeed(', 'SkipAnimationRuntime::ResolveRoleSpeed', 3),
+    @('GameLogic.BattleConfig::get_DiceAnimatorSpeed(', 'SkipAnimationRuntime::ResolveDiceSpeed', 3),
+    @('GameLogic.BattleConfig::get_EffectSpeed(', 'SkipAnimationRuntime::ResolveEffectSpeed', 3),
+    @('GameLogic.BattleConfig::get_OtherSpeed(', 'SkipAnimationRuntime::ResolvePerformSpeed', 3),
+    @('Core.DelaySignalManager::Delay(System.Int32,', 'SkipAnimationRuntime::ResolveDelayMs'),
+    @('Core.DelaySignalManager::Delay(System.TimeSpan,', 'SkipAnimationRuntime::ResolveDelayTimeSpan'),
+    @('UI.BattleVideoWindow::PlayVideo(', 'SkipAnimationRuntime::ShouldSkipFullScreenVideo'),
+    @('UI.FightWindow::ShowFightVideo(', 'SkipAnimationRuntime::ShouldSkipBattleVideo'),
+    @('Core.Unit.PlayBGVideoBehaviour::OnBehaviourPlay(', 'SkipAnimationRuntime::ShouldSkipBattleVideo'),
+    @('Core.Unit.BattleActor::PlayStopped(', 'SkipAnimationRuntime::ShouldSkipBattleHitStop')
 )) {
     $taskMethod = @($taskNewMethods.Values | Where-Object { $_.FullName.Contains($taskTarget[0]) })
     if ($taskMethod.Count -ne 1) { throw "Ambiguous method: $($taskTarget[0])" }

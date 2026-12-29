@@ -36,6 +36,7 @@ $taskTests = [ordered]@{
     'InGameHud/SideColumnTests' = 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/CombatDetailAndAndroidHotUpdateTests' = 'Utilities/CombatDetailHudPolicy', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'
     'InGameHud/BattleProfileTests' = 'Social/BattleProfilePolicy', 'Utilities/PlayerPanelLayout'
+    'InGameHud/SkipAnimationTests' = 'Utilities/SkipAnimationPolicy'
     'EventMonsterSpawnMathTests' = 'Targeting/EventMonsterSpawnMath', 'Targeting/EventMonsterSpawnCatalog', 'Targeting/EventMonsterSpawnMemory'
 }
 Push-Location $taskRoot

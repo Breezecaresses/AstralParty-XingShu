@@ -1062,4 +1062,25 @@ internal static class XingShuConfigKeys
 	internal const bool BattleProfileLeftCardButtonDefault = true;
 	internal const string BattleProfileHeroSelectButton = "XINGSHU_BATTLE_PROFILE_HERO_BTN";
 	internal const bool BattleProfileHeroSelectButtonDefault = true;
+
+	// 局内跳过动画独立模块（skip-animation：跳过战斗演出、大招/合体全屏视频、技能与横幅等待、极速掷骰走棋与镜头瞬切）
+	internal const string SkipAnimationEnabled = "XINGSHU_SKIP_ANIM_ENABLED";
+	internal const bool SkipAnimationEnabledDefault = true;
+	internal const string SkipAnimationMode = "XINGSHU_SKIP_ANIM_MODE";
+	internal const int SkipAnimationModeDefault = 0; // Fast
+	internal const string SkipAnimationBattleCutscene = "XINGSHU_SKIP_ANIM_BATTLE";
+	internal const bool SkipAnimationBattleCutsceneDefault = true;
+	internal const string SkipAnimationSkillPerform = "XINGSHU_SKIP_ANIM_SKILL";
+	internal const bool SkipAnimationSkillPerformDefault = true;
+	internal const string SkipAnimationDiceAndMove = "XINGSHU_SKIP_ANIM_DICE_MOVE";
+	internal const bool SkipAnimationDiceAndMoveDefault = true;
+	internal const string SkipAnimationCameraBlend = "XINGSHU_SKIP_ANIM_CAMERA";
+	internal const bool SkipAnimationCameraBlendDefault = true;
+	internal const string SkipAnimationBanners = "XINGSHU_SKIP_ANIM_BANNERS";
+	internal const bool SkipAnimationBannersDefault = true;
+	internal const string SkipAnimationSpectateReplay = "XINGSHU_SKIP_ANIM_SPECTATE_REPLAY";
+	internal const bool SkipAnimationSpectateReplayDefault = true;
+	internal const string SkipAnimationPreserveOwnBattle = "XINGSHU_SKIP_ANIM_PRESERVE_OWN";
+	internal const bool SkipAnimationPreserveOwnBattleDefault = false;
+	internal const string SkipAnimationHotkey = "XINGSHU_SKIP_ANIM_HOTKEY";
 }

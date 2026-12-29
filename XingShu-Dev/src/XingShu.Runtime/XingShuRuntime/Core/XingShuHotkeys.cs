@@ -7,7 +7,8 @@ internal enum XingShuShortcut
 {
     Center, SpeedPanel, Acceleration, ModsPanel, ReplayPanel, AssistVisibility,
     HandCardDebug, CameraLeft, CameraRight, CameraUp, CameraDown, CameraCancelDrag,
-    HandOrganizerToggle, ActionAssistSkipShop, ActionAssistSkipMonster, StatsBoardHold
+    HandOrganizerToggle, ActionAssistSkipShop, ActionAssistSkipMonster, StatsBoardHold,
+    SkipAnimationToggle
 }
 
 /// <summary>Cached bindings shared by every runtime input handler. Preferences are read only on load.</summary>
@@ -56,7 +57,8 @@ internal static class XingShuHotkeys
         new Binding(XingShuShortcut.HandOrganizerToggle, "展开 / 收起手牌面板第二排", XingShuConfigKeys.HandOrganizerHotkey, KeyCode.Tab),
         new Binding(XingShuShortcut.ActionAssistSkipShop, "行动辅助：自动跳过商店", XingShuConfigKeys.ActionAssistSkipShopHotkey, KeyCode.O),
         new Binding(XingShuShortcut.ActionAssistSkipMonster, "行动辅助：自动放过怪物", XingShuConfigKeys.ActionAssistSkipMonsterHotkey, KeyCode.K),
-        new Binding(XingShuShortcut.StatsBoardHold, "展开对局统计（按住）", XingShuConfigKeys.StatsBoardHoldHotkey, KeyCode.V)
+        new Binding(XingShuShortcut.StatsBoardHold, "展开对局统计（按住）", XingShuConfigKeys.StatsBoardHoldHotkey, KeyCode.V),
+        new Binding(XingShuShortcut.SkipAnimationToggle, "开关跳过动画", XingShuConfigKeys.SkipAnimationHotkey, KeyCode.None)
     };
     // A binding this window has no use for: it takes no key away from the others, and what is saved for it stays.
     private static XingShuShortcut? _left;

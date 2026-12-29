@@ -515,6 +515,23 @@ internal static class CenterCatalog
         },
         new CenterFeature
         {
+            Group = "view", Id = "skip-animation", Tab = 43, Title = "跳过|动画", Old = "跳过演出 极速战斗 大招视频 合体视频 镜头瞬切",
+            What = "跳过战斗对拼、大招和 Boss 合体视频、技能特效和横幅停留，加快掷骰和走棋。不会改思考时间，也不跳过出牌和选择。",
+            First = new[]
+            {
+                N("state"),
+                G("mode", "跳过程度", "“仅跳过长演出”保留正常走棋和掷骰速度", "疾速跳过", "极致秒过", "仅跳过长演出"),
+                P("parts", "要跳过哪些", null, "战斗过场和视频", "技能和事件演出", "掷骰和走棋", "镜头瞬切", "提示横幅停留"),
+            },
+            More = new[]
+            {
+                S("watch", "观战和看回放时也生效"),
+                S("own", "不跳过自己的战斗", "只跳过队友和怪物回合的战斗演出"),
+            },
+            Keys = new[] { new[] { "开关跳过动画", "SkipAnimationToggle" } },
+        },
+        new CenterFeature
+        {
             Group = "view", Id = "free-camera", Tab = 5, Title = "自由|镜头", Old = "视角 缩放",
             What = "拖动和缩放棋盘，看别处发生了什么。电脑用鼠标左键和滚轮，手机用手指。",
             First = new[] { B("whole", "把镜头拉远", "看全图", "在对局里才有用。自由镜头没开时会一起打开"), R("wheel", "滚轮快慢", 1, 25, 1, "", false) },
@@ -600,7 +617,7 @@ internal static class CenterCatalog
     internal static readonly string[][] Shortcuts =
     {
         new[] { "Center", "打开或关闭功能中心" }, new[] { "AssistVisibility", "显示或隐藏悬浮球" }, new[] { "Acceleration", "开关加速" },
-        new[] { "SpeedPanel", "打开加速页" }, new[] { "ReplayPanel", "打开看回放" }, new[] { "HandCardDebug", "打开队友手牌的设置" },
+        new[] { "SpeedPanel", "打开加速页" }, new[] { "SkipAnimationToggle", "开关跳过动画" }, new[] { "ReplayPanel", "打开看回放" }, new[] { "HandCardDebug", "打开队友手牌的设置" },
         new[] { "HandOrganizerToggle", "展开手牌面板第二排" }, new[] { "ActionAssistSkipShop", "开关自动离开商店" },
         new[] { "ActionAssistSkipMonster", "开关自动放过怪物" }, new[] { "StatsBoardHold", "按住展开对局统计" },
         new[] { "CameraUp", "镜头向上" }, new[] { "CameraDown", "镜头向下" }, new[] { "CameraLeft", "镜头向左" }, new[] { "CameraRight", "镜头向右" },
