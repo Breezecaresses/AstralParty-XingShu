@@ -412,7 +412,7 @@ internal sealed class TeamPickView : StatsTouch
             slip.At = new Vector2(PanelGrid.Snap(slip.At.x + by.x, pixel), PanelGrid.Snap(slip.At.y + by.y, pixel)) - corner;
     }
 
-    // What the players say and the statistics come up in the same place. Whoever drags them or is about to
+    // What the players say, the statistics and the clues come up in the same place. Whoever drags them or is about to
     // close one has them hold still.
     private void MakeRoom(PanelBox home, bool rows)
     {
@@ -431,6 +431,7 @@ internal sealed class TeamPickView : StatsTouch
             {
                 RightEdge.Messages(_others);
                 RightEdge.Lists(_others);
+                RightEdge.Clues(_others);
             }
             _aside.Choose(home, _others, TeamPickLook.RowsRight + TeamPickLook.FromHand, GRoot.inst.width, rows, Time.unscaledTime);
         }

@@ -12,6 +12,7 @@ TOGGLE = read("Engine/MonsterHudToggle.cs")
 HOST = read("Engine/MonsterHeadBadgeHost.cs")
 MODEL = read("Engine/MonsterBadgeModel.cs")
 COLUMN = read("Utilities/SideColumn.cs")
+TIP = read("Utilities/PlayerPanelTip.cs")
 TARGET = read("Targeting/MonsterTargetRuntime.cs")
 SPAWN = read("Targeting/EventMonsterSpawnRuntime.cs")
 FORKS = read("Targeting/MonsterForkArrowRuntime.cs")
@@ -68,6 +69,17 @@ class MonsterBoardControl(unittest.TestCase):
         self.assertIn("_button.Dispose()", TOGGLE)
         self.assertIn("if (host == null || _instance != null) return;", HOST)
         self.assertIn("_toggle.LeaveBoard()", HOST.split("private void OnDisable()", 1)[1].split("private void OnDestroy()", 1)[0])
+
+    def test_its_tip_goes_with_it(self):
+        # When the match is left there may be nobody else to call PanelTip.Tick(), and FairyGUI does not say that the
+        # pointer has left a button that is gone.
+        leave = TOGGLE.split("internal void LeaveBoard()", 1)[1].split("internal void Refresh(", 1)[0]
+        self.assertIn("PanelTip.Leave(_button);", leave)
+        self.assertLess(leave.index("PanelTip.Leave(_button);"), leave.index("_button = null;"))
+        close = TIP.split("internal static void Leave(object ", 1)[1].split("private static void Hide()", 1)[0]
+        for owner in ("_spot", "_part"):
+            self.assertIn(owner + " == ", close)
+        self.assertIn("End();", close)
 
     def test_session_scoped_and_never_touches_preferences(self):
         for text in ("room != _room", "started != _started"):

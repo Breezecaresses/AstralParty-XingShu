@@ -143,11 +143,18 @@ internal static class PlayerKeyChips
     internal static string Say(PanelChip chip)
     {
         bool waits = !chip.Lit && chip.Id != PlayerKeyChipPolicy.Broken;
-        return PanelTip.Compose(GameTextResolver.GetRelicName(chip.Id), PanelInk.Quality(chip.Quality), QualityName(chip.Quality) + "筹码",
+        return PanelTip.Compose(NameOf(chip.Id), PanelInk.Quality(chip.Quality), QualityName(chip.Quality) + "筹码",
             PanelTip.Body(Effect(chip.Id)), waits ? "条件未满足，相关效果暂不生效" : null);
     }
 
     internal static string QualityName(int quality) => quality >= 3 ? "金色" : quality == 2 ? "紫色" : "蓝色";
+
+    private static string NameOf(int id)
+    {
+        RelicInfoConfigure chip = id.GetRelicInfoConfigure();
+        string name = chip == null ? "" : GameTextResolver.StripRichTags(GameTextResolver.SafeGetLocal(chip.NameID, UIStringType.Relic));
+        return name.Length > 0 ? name : "未知筹码";
+    }
 
     private static string Effect(int id)
     {
@@ -167,9 +174,9 @@ internal static class PlayerKeyChips
             if (chip == null || chip.Id <= 0 || string.IsNullOrEmpty(chip.Icon)) continue;
             var entry = new Entry { Id = chip.Id, Quality = (int)chip.RelicQualityType, Marked = _marked.Contains(chip.Id) };
             if (!Fits(entry, filter)) continue;
-            entry.Name = GameTextResolver.GetRelicName(chip.Id);
+            entry.Name = NameOf(chip.Id);
             entry.Effect = Plain(GameTextResolver.SafeGetLocal(chip.DescID, UIStringType.Relic));
-            if (search.Length == 0 || Has(entry.Name, search) || Has(entry.Effect, search) || Has(entry.Id.ToString(), search)) found.Add(entry);
+            if (search.Length == 0 || Has(entry.Name, search) || Has(entry.Effect, search) || entry.Id.ToString() == search) found.Add(entry);
         }
         found.Sort((a, b) => PlayerKeyChipPolicy.Compare(a.Id, a.Quality, b.Id, b.Quality));
         return found;

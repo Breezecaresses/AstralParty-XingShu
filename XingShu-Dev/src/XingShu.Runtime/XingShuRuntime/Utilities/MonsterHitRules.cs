@@ -82,7 +82,8 @@ internal struct MonsterHitRules
 
     internal KillProbabilityMath.Result Evaluate(int minAtk, int maxAtk, int minDef, int maxDef, int hp,
         KillProbabilityMath.Distribution attack, KillProbabilityMath.Distribution defense,
-        int point, bool estimated, int mark)
+        int point, bool estimated, int mark, KillProbabilityMath.Distribution attackDie = null,
+        KillProbabilityMath.Distribution defenseDie = null, int more = 0)
     {
         if (_immune || _capOne && hp > 1) return new KillProbabilityMath.Result(0);
         if (_unresolved || (_reduction != 0 && _amplification != 0)) return null;
@@ -100,7 +101,7 @@ internal struct MonsterHitRules
         if ((_reduction > 0 && hp <= 1L + mark) ||
             (_amplification > 0 && hp > 1L + mark && threshold <= 1L + mark))
             return null;
-        if (Dodge != 0) return Dodged(minAtk, maxAtk, threshold - mark, attack, point, estimated);
+        if (Dodge != 0) return Dodged(minAtk, maxAtk, threshold - mark, attack, point, estimated, attackDie, more);
         if (threshold <= 0) return new KillProbabilityMath.Result(1);
         if (threshold > int.MaxValue) return null;
         if (EntryDefense > 0)
@@ -111,23 +112,52 @@ internal struct MonsterHitRules
             if (defense != null) defense = new KillProbabilityMath.Distribution(minDef, defense.Weights);
         }
         return KillProbabilityMath.Evaluate(minAtk, maxAtk, minDef, maxDef, (int)threshold,
-            attack, defense, point, estimated, mark);
+            attack, defense, point, estimated, mark, attackDie, defenseDie, more);
+    }
+
+    // The least and the most a hit can take. False if that is not certain.
+    internal bool TryDamage(int minAtk, int maxAtk, int minDef, int maxDef, int mark, KillProbabilityMath.Distribution attackDie,
+        KillProbabilityMath.Distribution defenseDie, int more, out long least, out long most)
+    {
+        least = most = 0;
+        if (_immune) return true;
+        if (_unresolved || _reduction != 0 || _amplification != 0) return false;
+        long weakest = KillProbabilityMath.Raised(minAtk + EntryAttack + MonsterDice.Least(attackDie), more);
+        long strongest = KillProbabilityMath.Raised(maxAtk + EntryAttack + MonsterDice.Most(attackDie), more);
+        if (Dodge == 0)
+        {
+            least = System.Math.Max(1, weakest - maxDef - EntryDefense - MonsterDice.Most(defenseDie)) + mark;
+            most = System.Math.Max(1, strongest - minDef - EntryDefense - MonsterDice.Least(defenseDie)) + mark;
+        }
+        else
+        {
+            // Nothing, or all of it. With some dice it is only one of the two.
+            if (Dodge == AnyPoint ? MonsterDice.Most(attackDie) > 0 : Dodge < 6 && MonsterDice.Most(attackDie) >= Dodge) most = strongest + mark;
+            if (Dodge < 6 && MonsterDice.Least(attackDie) >= Dodge) least = weakest + mark;
+        }
+        if (!_capOne) return true;
+        least = System.Math.Min(least, 1);
+        most = System.Math.Min(most, 1);
+        return true;
     }
 
     // It takes all of the attack or nothing (STRMessage 10010103): no defense counts, and there
     // is no least damage either. A dodge has to be higher than the die of the attacker, and a
-    // six always is enough.
+    // six always is enough. Nobody has counted yet whether the die it dodges with is a fair one.
     private KillProbabilityMath.Result Dodged(int minAtk, int maxAtk, long needed,
-        KillProbabilityMath.Distribution attack, int point, bool estimated)
+        KillProbabilityMath.Distribution attack, int point, bool estimated, KillProbabilityMath.Distribution attackDie, int more)
     {
-        int first = point == 0 ? 1 : point, last = point == 0 ? 6 : point;
+        // What the points and the die have to be together for that.
+        if (more > 0 && needed > 0) needed = (needed - 1) * 100 / (100 + more) + 1;
+        KillProbabilityMath.Distribution thrown = point != 0 ? KillProbabilityMath.Fixed(point) : attackDie ?? KillProbabilityMath.Uniform(1, 6);
         double sum = 0;
-        for (int die = first; die <= last; die++)
+        for (int i = 0; i < thrown.Weights.Length; i++)
         {
+            int die = thrown.Min + i;
             double hit = Dodge == AnyPoint ? System.Math.Min(die, 5) / 6d : Dodge < 6 && die >= Dodge ? 1 : 0;
-            if (hit > 0) sum += hit * AtLeast(needed - die, minAtk, maxAtk, attack);
+            if (hit > 0) sum += thrown.Weights[i] * hit * AtLeast(needed - die, minAtk, maxAtk, attack);
         }
-        return new KillProbabilityMath.Result(System.Math.Min(1, sum / (last - first + 1)), estimated || attack == null && minAtk != maxAtk);
+        return new KillProbabilityMath.Result(KillProbabilityMath.Certain(sum), estimated || attack == null && minAtk != maxAtk);
     }
 
     // How often the attack is that high. Without a distribution every value counts the same.

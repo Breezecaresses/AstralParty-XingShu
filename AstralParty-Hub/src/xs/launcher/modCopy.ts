@@ -25,7 +25,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   // 战斗推演
   'action-assist': { brief: '预览落点和路线，确认后自动前往' },
   'landing-threat-count': { name: '落点受击|预警', brief: '写出停在每个落点会被怪物打到的可能性' },
-  'defense-hint': { name: '防御闪避|提示助手', brief: '计算防御和闪避的存活率，给出建议' },
+  'defense-hint': { name: '防御闪避|提示助手', brief: '计算进攻、防御和闪避的胜算，建议出哪张牌' },
   'combat-card-points': { name: '战斗牌|点数提示', brief: '战斗中显示双方出牌的点数' },
   'combat-detail-hud': { name: '更详细的|进战数据', brief: '被挑战和进战时显示双方关键Buff、充能气垫、护盾与反击' },
   'knockback-preview': { brief: '计算击飞怪物的概率和期望伤害' },
@@ -52,6 +52,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'replay-player': { brief: '在游戏内回放对局录像' },
   'static-portraits': { brief: '使用自定义的角色立绘和卡面' },
   'portrait-choice': { brief: '给单个角色或单套皮肤指定立绘版本' },
+  'card-art-choice': { brief: '给单张手牌或事件牌看图指定自定义卡面或强制原版' },
   'lobby-background': { name: '自定义|大厅背景', brief: '将大厅背景更换为自己的图片或视频' },
   'auto-screenshot': { name: '结算|自动截图', brief: '结算时自动保存战绩截图' },
   'voice-subtitle': { name: '角色语音|字幕', brief: '对局中显示角色语音中文字幕与可选日文对照' },

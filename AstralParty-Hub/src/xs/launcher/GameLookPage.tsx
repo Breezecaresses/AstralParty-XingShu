@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { isTauriRuntime } from '../../shared/runtime';
+import { CardArtLookSection } from './CardArtLookSection';
+import { countCardArtChoices } from './cardArtPolicy';
 import { Choice, Range, SettingRow, Swap, SwitchRow, formatBytes } from './controls';
 import { errorText } from './errorText';
 import { EntryGlyph, Mark } from './Glyph';
@@ -9,18 +11,20 @@ import { useLaunch } from './launchController';
 import { useModsHold } from './ModRows';
 import { useMods, type ModItem } from './modsController';
 import { notForNow, pausedNote } from './pluginIssue';
+import { useCardArt } from './useCardArt';
 import { useLobby, type LobbyConfig, type LobbyMedia } from './useLobby';
 import { useWindowReturn } from './useWindowReturn';
 import './settings.css';
 import './look.css';
 
 /**
- * 游戏外观：把游戏大厅的背景换成自己的图片或视频。
- * 卡面、语音、皮肤这类替换包是模组，在模组页管；启动器自己的背景在设置里。
+ * 游戏外观：集中管理「大厅背景」与「自定义手牌」。
+ * 整套角色皮肤、语音和卡包属于模组，在模组页管；启动器自己的背景在设置里。
  *
- * 左边挑哪一张，右边一直是它现在的样子；换一张、恢复原样和怎么显示都在图的下面，改了当场看得到。
+ * 左边挑素材或手牌，右边实时预览当前效果与游戏内显示方式，改了当场看得到。
  */
 
+type LookTab = 'lobby' | 'cards';
 type FillMode = 'cover' | 'contain' | 'stretch';
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -41,8 +45,16 @@ export function GameLookPage() {
   const desktop = isTauriRuntime();
   const ready = desktop && Boolean(installationId);
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: LookTab = searchParams.get('tab') === 'cards' ? 'cards' : 'lobby';
+  const setActiveTab = (next: LookTab) => {
+    setSearchParams(next === 'cards' ? { tab: 'cards' } : {}, { replace: true });
+  };
+
   const lobby = useLobby(installationId, ready);
+  const cardArt = useCardArt(installationId, ready);
   const { state, busy } = lobby;
+  const cardEditedCount = countCardArtChoices(cardArt.state?.config.choices ?? '');
   /** 正在选文件或添加，是从哪个按钮开始的。 */
   const [adding, setAdding] = useState<'image' | 'video' | null>(null);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -56,7 +68,42 @@ export function GameLookPage() {
   }, [notice]);
 
   // “打开素材文件夹”之后，用户会在资源管理器里放图片、删图片，回来时清单要跟上。
-  useWindowReturn(() => void lobby.read());
+  useWindowReturn(() => {
+    void lobby.read();
+    void cardArt.read();
+  });
+
+  const tabs = (
+    <div className="xs-look-tabs">
+      <Choice<LookTab>
+        label={zh ? '游戏外观分类' : 'Game look section'}
+        value={activeTab}
+        onChange={setActiveTab}
+        options={[
+          ['lobby', zh ? '大厅背景' : 'Lobby background'],
+          ['cards', zh ? '自定义手牌' : 'Custom card art', cardEditedCount > 0 ? String(cardEditedCount) : undefined],
+        ]}
+      />
+    </div>
+  );
+
+  const footnote = (
+    <p className="xs-muted xs-small">
+      {zh ? '整套卡包、语音和角色皮肤属于模组，' : 'Full card packs, voices and skins are mods: '}
+      <Link className="xs-look-foot-link" to="/extensions/launcher">
+        {zh ? '可在模组页安装和启用' : 'install and toggle them on the Mods page'}
+      </Link>
+      {zh ? '。如需更换星枢自身的背景，' : '. For XingShu’s own background, '}
+      <Link className="xs-look-foot-link" to="/settings">
+        {zh ? '请前往设置' : 'go to Settings'}
+      </Link>
+      {zh ? '。' : '.'}
+    </p>
+  );
+
+  if (activeTab === 'cards') {
+    return <CardArtLookSection cardArt={cardArt} desktop={desktop} ready={ready} tabs={tabs} footnote={footnote} />;
+  }
 
   const cfg = state?.config;
   const picked = cfg?.selectedFile;
@@ -138,6 +185,7 @@ export function GameLookPage() {
   return (
     <div className="xs-page xs-page--pick xs-lobby" data-update-busy={adding || busy ? 'true' : undefined}>
       <div className="xs-page-main">
+        {tabs}
         <header className="xs-look-head">
           <h1 className="xs-h-page">{headline}</h1>
           {current ? (
@@ -237,17 +285,7 @@ export function GameLookPage() {
           </section>
         )}
 
-        <p className="xs-muted xs-small">
-          {zh ? '卡面、语音和角色皮肤属于模组，' : 'Card art, voices and skins are mods: '}
-          <Link className="xs-look-foot-link" to="/extensions/launcher">
-            {zh ? '可在模组页安装和启用' : 'install and toggle them on the Mods page'}
-          </Link>
-          {zh ? '。如需更换星枢自身的背景，' : '. For XingShu’s own background, '}
-          <Link className="xs-look-foot-link" to="/settings">
-            {zh ? '请前往设置' : 'go to Settings'}
-          </Link>
-          {zh ? '。' : '.'}
-        </p>
+        {footnote}
       </div>
 
       {ready && (

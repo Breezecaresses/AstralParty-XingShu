@@ -29,6 +29,8 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
         internal StarBuffCategory Category;
         internal bool IsActiveInMatch;
         internal bool Enabled;
+        // The game has some states twice, and they read the same word for word. They share a line, and it counts for all of them.
+        internal List<int> Others;
     }
 
     private static readonly int[] PropertyBuffIds = { 10004, 10005, 10006, 10008, 10009, 10012, 10013, 10014 };
@@ -41,6 +43,8 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
     private readonly HashSet<int> _cachedBaseIdSet = new HashSet<int>();
     private readonly Dictionary<int, StarBuffCategory> _categoryCache = new Dictionary<int, StarBuffCategory>();
     private bool _catalogBuilt;
+    private List<BuffCatalogEntry> _sharedLines;
+    private static readonly List<BuffCatalogEntry> NoEntries = new List<BuffCatalogEntry>();
 
     private bool _enabled = XingShuConfigKeys.PlayerStarBuffsEnabledDefault;
     private int _maxIcons = XingShuConfigKeys.PlayerStarBuffsMaxIconsDefault;
@@ -116,7 +120,16 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
         {
             if (_instance != null)
             {
-                return _instance._disabledIds.Count + _instance._enabledIds.Count;
+                int count = _instance._disabledIds.Count + _instance._enabledIds.Count;
+                if (count < 2) return count;
+                // Those that share a line are one to whoever has ticked it.
+                foreach (BuffCatalogEntry entry in _instance.SharedLines())
+                {
+                    int own = _instance.HasOverride(entry.BuffId) ? 1 : 0;
+                    foreach (int other in entry.Others) if (_instance.HasOverride(other)) own++;
+                    if (own > 1) count -= own - 1;
+                }
+                return count;
             }
             var dis = PlayerStarBuffPolicy.ParseIdSet(XingShuConfigService.GetString(XingShuConfigKeys.PlayerStarBuffsDisabledIds, XingShuConfigKeys.PlayerStarBuffsDisabledIdsDefault));
             var en = PlayerStarBuffPolicy.ParseIdSet(XingShuConfigService.GetString(XingShuConfigKeys.PlayerStarBuffsEnabledIds, XingShuConfigKeys.PlayerStarBuffsEnabledIdsDefault));
@@ -278,6 +291,46 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
         _revision++;
     }
 
+    // The settings ask for the count again and again, and the names do not change.
+    private List<BuffCatalogEntry> SharedLines()
+    {
+        if (_sharedLines != null) return _sharedLines;
+        var shared = new List<BuffCatalogEntry>();
+        foreach (BuffCatalogEntry line in Merge(EnsureBaseCatalog())) if (line.Others != null) shared.Add(line);
+        if (_catalogBuilt) _sharedLines = shared;
+        return shared;
+    }
+
+    private bool HasOverride(int buffId) => _disabledIds.Contains(buffId) || _enabledIds.Contains(buffId);
+
+    private static List<BuffCatalogEntry> Merge(List<BuffCatalogEntry> all)
+    {
+        var texts = new List<string>(all.Count);
+        // Nobody knows whether two without a name are the same.
+        foreach (BuffCatalogEntry entry in all) texts.Add(entry.Name == UnknownName ? entry.BuffId.ToString() : (int)entry.Category + "\n" + entry.Name + "\n" + entry.Desc);
+        int[] first = PlayerStarBuffPolicy.FirstAlike(texts);
+        var lines = new List<BuffCatalogEntry>(all.Count);
+        var at = new int[all.Count];
+        for (int i = 0; i < all.Count; i++)
+        {
+            BuffCatalogEntry entry = all[i];
+            if (first[i] == i)
+            {
+                at[i] = lines.Count;
+                entry.Others = null;
+                lines.Add(entry);
+                continue;
+            }
+            BuffCatalogEntry line = lines[at[first[i]]];
+            (line.Others ??= new List<int>()).Add(entry.BuffId);
+            line.IsActiveInMatch |= entry.IsActiveInMatch;
+            // What a click undoes is the exception from the rest of its kind.
+            line.Enabled = GetCategoryEnabled(entry.Category) ? line.Enabled && entry.Enabled : line.Enabled || entry.Enabled;
+            lines[at[first[i]]] = line;
+        }
+        return lines;
+    }
+
     internal static List<BuffCatalogEntry> GetCatalogEntries(string searchQuery, int filterTab)
     {
         var results = new List<BuffCatalogEntry>();
@@ -308,6 +361,7 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
             all.Add(e);
         }
 
+        all = Merge(all);
         for (int i = 0; i < all.Count; i++)
         {
             var item = all[i];
@@ -343,7 +397,8 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
 
     private static bool MatchesSearch(BuffCatalogEntry entry, string query)
     {
-        if (entry.BuffId.ToString().IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        // The list does not show the numbers, so a part of one would only find what nobody can explain.
+        if (int.TryParse(query, out int id) && (entry.BuffId == id || entry.Others != null && entry.Others.Contains(id))) return true;
         if (!string.IsNullOrEmpty(entry.Name) && entry.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
         if (!string.IsNullOrEmpty(entry.Desc) && entry.Desc.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
         return false;
@@ -550,6 +605,8 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
     private List<BuffCatalogEntry> EnsureBaseCatalog()
     {
         if (_catalogBuilt) return _cachedBaseCatalog;
+        // Before the game has read its tables there are no names, and the list would keep them like that.
+        if (StaticConfigure.Buff?.Infos == null || StaticConfigure.STRBuff == null) return NoEntries;
         BuildCatalogInto(_cachedBaseCatalog, _cachedBaseIdSet, null);
         _catalogBuilt = _cachedBaseCatalog.Count > 0;
         return _cachedBaseCatalog;
@@ -595,6 +652,8 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
         }
     }
 
+    private const string UnknownName = "未知 Buff";
+
     private static BuffCatalogEntry BuildEntryFromId(int buffId, bool isPropertyBuff)
     {
         BuffInfoConfigure cfg = null;
@@ -604,7 +663,7 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
             : new BuffCatalogEntry
             {
                 BuffId = buffId,
-                Name = "Buff #" + buffId,
+                Name = UnknownName,
                 Desc = "",
                 Category = StarBuffCategory.Other,
                 Enabled = ShouldShowBuffId(buffId, StarBuffCategory.Other),
@@ -614,7 +673,7 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
     private static BuffCatalogEntry BuildEntryFromConfig(BuffInfoConfigure cfg, bool isPropertyBuff)
     {
         string name = SafeGetLocal(cfg.NameId);
-        if (string.IsNullOrEmpty(name)) name = "Buff #" + cfg.Id;
+        if (string.IsNullOrEmpty(name)) name = UnknownName;
         string desc = SafeGetLocal(cfg.DescId);
         StarBuffCategory cat = _instance != null
             ? _instance.GetCategoryForBuff(cfg.Id, cfg, isPropertyBuff)

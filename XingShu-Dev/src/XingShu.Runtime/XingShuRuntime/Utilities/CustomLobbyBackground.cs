@@ -481,19 +481,17 @@ namespace XingShuRuntime.Utilities
         }
 
 #if !XINGSHU_ANDROID_PREVIEW
-        internal void OpenMediaDirectory()
+        internal bool OpenMediaDirectory()
         {
             string dir = ResolveMediaDirectory();
-            if (!EnsureDirectoryExists(dir)) return;
-            try
+            if (!EnsureDirectoryExists(dir)) return false;
+            if (DesktopFolderOpener.TryOpenFolder(dir, out string err))
             {
-                Application.OpenURL(CustomLobbyBgPolicy.BuildFileUri(dir));
                 StatusMsg = $"已打开目录: {dir}";
+                return true;
             }
-            catch (Exception ex)
-            {
-                StatusMsg = $"无法打开目录: {ex.Message}";
-            }
+            StatusMsg = $"无法打开目录: {err ?? "未知错误"}";
+            return false;
         }
 #endif
 

@@ -19,6 +19,10 @@ use crate::{
 
 const LOBBY_BG_DIR_NAME: &str = "lobbybg";
 const LOBBY_BG_SIDECAR_NAME: &str = "xingshu_lobby_bg.json";
+const CARD_ART_PARENT_DIR: &str = "xingshu";
+const CARD_ART_DIR_NAME: &str = "custom_cards";
+const CARD_ART_SIDECAR_NAME: &str = "xingshu_card_art.json";
+const MAX_CARD_ART_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 const CUSTOMIZE_DEBUG_FILENAME: &str = "xingshu_customize_debug.json";
 const MAX_MEDIA_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PREVIEW_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
@@ -188,6 +192,67 @@ pub struct LobbyBgState {
     pub game_running: bool,
     pub files: Vec<LobbyBgMediaEntry>,
     pub config: LobbyBgSidecarConfig,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardArtSidecarConfig {
+    pub enabled: bool,
+    pub crop_mode: u8, // 0 = cover, 1 = fit
+    pub choices: String,
+    pub updated_at: u64,
+}
+
+impl Default for CardArtSidecarConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            crop_mode: 0,
+            choices: String::new(),
+            updated_at: 0,
+        }
+    }
+}
+
+impl CardArtSidecarConfig {
+    fn sanitized(mut self) -> Self {
+        self.crop_mode = if self.crop_mode == 1 { 1 } else { 0 };
+        if self.choices.len() > 256 * 1024 {
+            self.choices.truncate(256 * 1024);
+        }
+        if self.updated_at == 0 {
+            self.updated_at = unix_ms_now();
+        }
+        self
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardArtMediaEntry {
+    pub relative_path: String,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub modified_at: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardArtState {
+    pub game_root: String,
+    pub cards_dir: String,
+    pub sidecar_path: String,
+    pub game_running: bool,
+    pub files: Vec<CardArtMediaEntry>,
+    pub config: CardArtSidecarConfig,
+    pub modimg_keys: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardArtImportResult {
+    pub state: CardArtState,
+    pub imported: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -567,6 +632,327 @@ pub async fn customize_open_lobby_bg_dir(
     Ok(())
 }
 
+fn is_card_art_image_ext(path_or_name: &str) -> bool {
+    matches!(
+        Path::new(path_or_name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("png" | "jpg" | "jpeg")
+    )
+}
+
+fn sanitize_card_art_rel_path(input: &str) -> Option<String> {
+    let replaced = input.replace('\\', "/");
+    let trimmed = replaced.trim().trim_start_matches('/');
+    if trimmed.is_empty() || trimmed.len() > 260 || trimmed.contains(':') {
+        return None;
+    }
+    let mut segments = Vec::new();
+    for seg in trimmed.split('/') {
+        let s = seg.trim();
+        if s.is_empty() || !is_single_safe_filename(s) {
+            return None;
+        }
+        segments.push(s.to_string());
+    }
+    if segments.is_empty() || segments.len() > 3 {
+        return None;
+    }
+    let joined = segments.join("/");
+    if !is_card_art_image_ext(&joined) {
+        return None;
+    }
+    Some(joined)
+}
+
+fn card_art_dir_for(root: &Path) -> PathBuf {
+    root.join(CARD_ART_PARENT_DIR).join(CARD_ART_DIR_NAME)
+}
+
+fn read_card_art_sidecar(sidecar_path: &Path) -> CardArtSidecarConfig {
+    let Ok(raw) = fs::read_to_string(sidecar_path) else {
+        return CardArtSidecarConfig::default();
+    };
+    serde_json::from_str::<CardArtSidecarConfig>(&raw)
+        .map(CardArtSidecarConfig::sanitized)
+        .unwrap_or_default()
+}
+
+fn collect_card_art_files(root_dir: &Path, current_dir: &Path, depth: usize, out: &mut Vec<CardArtMediaEntry>) {
+    if depth > 2 || out.len() >= 500 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(current_dir) else {
+        return;
+    };
+    let mut subdirs = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !is_single_safe_filename(name) {
+            continue;
+        }
+        if path.is_dir() {
+            if depth < 2 {
+                subdirs.push(path);
+            }
+            continue;
+        }
+        if !path.is_file() || !is_card_art_image_ext(name) {
+            continue;
+        }
+        let Ok(rel) = path.strip_prefix(root_dir) else {
+            continue;
+        };
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        let Some(clean_rel) = sanitize_card_art_rel_path(&rel_str) else {
+            continue;
+        };
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let modified_at = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        out.push(CardArtMediaEntry {
+            relative_path: clean_rel,
+            file_name: name.to_string(),
+            size_bytes: meta.len(),
+            modified_at,
+        });
+        if out.len() >= 500 {
+            return;
+        }
+    }
+    subdirs.sort();
+    for sub in subdirs {
+        collect_card_art_files(root_dir, &sub, depth + 1, out);
+        if out.len() >= 500 {
+            break;
+        }
+    }
+}
+
+fn scan_modimg_card_keys(root: &Path) -> Vec<String> {
+    let modimg_dir = root.join("modimg");
+    let mut keys = Vec::new();
+    let Ok(entries) = fs::read_dir(&modimg_dir) else {
+        return keys;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() || !is_card_art_image_ext(&path.to_string_lossy()) {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let base = stem
+            .strip_suffix("_sfw")
+            .or_else(|| stem.strip_suffix("_SFW"))
+            .unwrap_or(stem);
+        let lower = base.to_ascii_lowercase();
+        if lower.starts_with("ut_handcard_") || lower.starts_with("ut_event_") {
+            keys.push(base.to_string());
+        }
+    }
+    keys.sort_by(|a, b| a.to_ascii_uppercase().cmp(&b.to_ascii_uppercase()));
+    keys.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    keys
+}
+
+fn scan_card_art_state(root: &Path) -> HubResult<CardArtState> {
+    let canon_root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let cards_dir = card_art_dir_for(&canon_root);
+    let sidecar_path = cards_dir.join(CARD_ART_SIDECAR_NAME);
+    let config = read_card_art_sidecar(&sidecar_path);
+    let mut files = Vec::new();
+    if cards_dir.is_dir() {
+        collect_card_art_files(&cards_dir, &cards_dir, 0, &mut files);
+    }
+    files.sort_by(|a, b| a.relative_path.to_ascii_uppercase().cmp(&b.relative_path.to_ascii_uppercase()));
+    let modimg_keys = scan_modimg_card_keys(&canon_root);
+
+    Ok(CardArtState {
+        game_root: canon_root.to_string_lossy().replace('\\', "/"),
+        cards_dir: cards_dir.to_string_lossy().replace('\\', "/"),
+        sidecar_path: sidecar_path.to_string_lossy().replace('\\', "/"),
+        game_running: is_game_running_at(&canon_root),
+        files,
+        config,
+        modimg_keys,
+    })
+}
+
+fn remove_file_from_card_choices(choices: &str, deleted_rel: &str) -> String {
+    let mut kept = Vec::new();
+    for item in choices.split([';', '\r', '\n']) {
+        let raw = item.trim();
+        if raw.is_empty() {
+            continue;
+        }
+        let mut drop_it = false;
+        if let Some((_, val)) = raw.split_once('=') {
+            if let Some(rest) = val.strip_prefix("C:") {
+                if let Some((_, encoded_file)) = rest.split_once(':') {
+                    if let Some(decoded) = decode_uri_component(encoded_file) {
+                        if decoded.eq_ignore_ascii_case(deleted_rel) {
+                            drop_it = true;
+                        }
+                    }
+                }
+            }
+        }
+        if !drop_it {
+            kept.push(raw);
+        }
+    }
+    kept.join(";")
+}
+
+#[tauri::command]
+pub async fn customize_get_card_art_state(
+    installation_id: String,
+    center: State<'_, ExtensionCenter>,
+) -> HubResult<CardArtState> {
+    let game = extension_center::get_game(&center.db, &installation_id)?;
+    let root = extension_center::game_root(&game)?;
+    tauri::async_runtime::spawn_blocking(move || scan_card_art_state(&root))
+        .await
+        .map_err(|_| err("CARD_ART", "读取自定义手牌状态失败。"))?
+}
+
+#[tauri::command]
+pub async fn customize_save_card_art_config(
+    installation_id: String,
+    config: CardArtSidecarConfig,
+    center: State<'_, ExtensionCenter>,
+) -> HubResult<CardArtState> {
+    let game = extension_center::get_game(&center.db, &installation_id)?;
+    let root = extension_center::game_root(&game)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut clean = config.sanitized();
+        clean.updated_at = unix_ms_now();
+        let cards_dir = card_art_dir_for(&root);
+        fs::create_dir_all(&cards_dir).map_err(|e| err("CARD_ART", e.to_string()))?;
+        let sidecar = cards_dir.join(CARD_ART_SIDECAR_NAME);
+        let bytes = serde_json::to_vec_pretty(&clean).map_err(|e| err("CARD_ART", e.to_string()))?;
+        write_atomic_json(&sidecar, &bytes)?;
+        scan_card_art_state(&root)
+    })
+    .await
+    .map_err(|_| err("CARD_ART", "保存自定义手牌设置失败。"))?
+}
+
+#[tauri::command]
+pub async fn customize_import_card_art_images(
+    installation_id: String,
+    source_paths: Vec<String>,
+    center: State<'_, ExtensionCenter>,
+) -> HubResult<CardArtImportResult> {
+    if source_paths.is_empty() {
+        return Err(err("INVALID_INPUT", "未选择任何卡面图片。"));
+    }
+    let game = extension_center::get_game(&center.db, &installation_id)?;
+    let root = extension_center::game_root(&game)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let cards_dir = card_art_dir_for(&root);
+        fs::create_dir_all(&cards_dir).map_err(|e| err("CARD_ART", e.to_string()))?;
+        let mut imported = Vec::new();
+        for raw in source_paths {
+            let src = PathBuf::from(raw.trim());
+            if !src.is_file() {
+                continue;
+            }
+            let meta = fs::metadata(&src).map_err(|e| err("CARD_ART", e.to_string()))?;
+            if meta.len() == 0 || meta.len() > MAX_CARD_ART_IMAGE_BYTES {
+                return Err(err("FILE_TOO_LARGE", "单张卡面图片不能超过 32 MB。"));
+            }
+            let Some(file_name) = src.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !is_single_safe_filename(file_name) || !is_card_art_image_ext(file_name) {
+                return Err(err(
+                    "UNSUPPORTED_FORMAT",
+                    format!("不支持的卡面图片格式：{file_name}（请使用 PNG 或 JPG 图片）。"),
+                ));
+            }
+            let dest = cards_dir.join(file_name);
+            copy_file_atomic(&src, &dest)?;
+            imported.push(file_name.to_string());
+        }
+        if imported.is_empty() {
+            return Err(err("INVALID_INPUT", "所选图片均不存在或格式不支持。"));
+        }
+        let state = scan_card_art_state(&root)?;
+        Ok(CardArtImportResult { state, imported })
+    })
+    .await
+    .map_err(|_| err("CARD_ART", "导入卡面图片失败。"))?
+}
+
+#[tauri::command]
+pub async fn customize_delete_card_art_image(
+    installation_id: String,
+    relative_path: String,
+    center: State<'_, ExtensionCenter>,
+) -> HubResult<CardArtState> {
+    let clean_rel = sanitize_card_art_rel_path(&relative_path)
+        .ok_or_else(|| err("INVALID_INPUT", "无效的卡面图片路径。"))?;
+    let game = extension_center::get_game(&center.db, &installation_id)?;
+    let root = extension_center::game_root(&game)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let cards_dir = card_art_dir_for(&root);
+        let target = clean_rel
+            .split('/')
+            .fold(cards_dir.clone(), |acc, seg| acc.join(seg));
+        if target.is_file() {
+            fs::remove_file(&target).map_err(|e| err("CARD_ART", e.to_string()))?;
+        }
+        let sidecar = cards_dir.join(CARD_ART_SIDECAR_NAME);
+        if sidecar.is_file() {
+            let mut cfg = read_card_art_sidecar(&sidecar);
+            let next_choices = remove_file_from_card_choices(&cfg.choices, &clean_rel);
+            if next_choices != cfg.choices {
+                cfg.choices = next_choices;
+                cfg.updated_at = unix_ms_now();
+                if let Ok(bytes) = serde_json::to_vec_pretty(&cfg) {
+                    let _ = write_atomic_json(&sidecar, &bytes);
+                }
+            }
+        }
+        scan_card_art_state(&root)
+    })
+    .await
+    .map_err(|_| err("CARD_ART", "删除卡面图片失败。"))?
+}
+
+#[tauri::command]
+pub async fn customize_open_card_art_dir(
+    installation_id: String,
+    center: State<'_, ExtensionCenter>,
+) -> HubResult<()> {
+    let game = extension_center::get_game(&center.db, &installation_id)?;
+    let root = extension_center::game_root(&game)?;
+    let cards_dir = card_art_dir_for(&root);
+    fs::create_dir_all(&cards_dir).map_err(|e| err("CARD_ART", e.to_string()))?;
+    #[cfg(windows)]
+    {
+        Command::new("explorer.exe")
+            .arg(&cards_dir)
+            .spawn()
+            .map_err(|e| err("OPEN_DIR", e.to_string()))?;
+    }
+    Ok(())
+}
+
 fn parse_registry_font_name(raw_key: &str) -> (String, String, String) {
     let cleaned = raw_key
         .replace("(TrueType)", "")
@@ -863,6 +1249,35 @@ fn media_mime_for_filename(name: &str) -> Option<&'static str> {
     }
 }
 
+enum LobbyMediaRoute {
+    LobbyBg { id: String, file_name: String, mime: &'static str },
+    CardArt { id: String, rel_path: String, mime: &'static str },
+}
+
+fn parse_media_route(uri_path: &str) -> Option<LobbyMediaRoute> {
+    if let Some(rest) = uri_path.strip_prefix("/card-art/") {
+        let (raw_id, raw_rel) = rest.split_once('/')?;
+        if raw_id.is_empty()
+            || raw_id.len() > 100
+            || !raw_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return None;
+        }
+        let decoded_rel = decode_uri_component(raw_rel)?;
+        let clean_rel = sanitize_card_art_rel_path(&decoded_rel)?;
+        let mime = media_mime_for_filename(&clean_rel)?;
+        return Some(LobbyMediaRoute::CardArt {
+            id: raw_id.to_string(),
+            rel_path: clean_rel,
+            mime,
+        });
+    }
+    let (id, file_name, mime) = parse_lobby_media_route(uri_path)?;
+    Some(LobbyMediaRoute::LobbyBg { id, file_name, mime })
+}
+
 fn parse_lobby_media_route(uri_path: &str) -> Option<(String, String, &'static str)> {
     let trimmed = uri_path.strip_prefix('/')?;
     let (raw_id, raw_file) = trimmed.split_once('/')?;
@@ -935,18 +1350,37 @@ pub(crate) fn respond_lobby_media(
             .get(http::header::RANGE)
             .and_then(|v| v.to_str().ok())
             .map(ToString::to_string);
-        let parsed = parse_lobby_media_route(request.uri().path());
+        let parsed = parse_media_route(request.uri().path());
         let resp_res = match parsed {
             None => http::Response::builder()
                 .status(http::StatusCode::NOT_FOUND)
                 .body(Vec::new()),
-            Some((id, file_name, mime)) => {
-                let target_path = {
-                    let center = app.state::<ExtensionCenter>();
-                    extension_center::get_game(&center.db, &id)
-                        .and_then(|game| extension_center::game_root(&game))
-                        .map(|root| root.join(LOBBY_BG_DIR_NAME).join(&file_name))
-                        .ok()
+            Some(route) => {
+                let (target_path, mime) = match route {
+                    LobbyMediaRoute::LobbyBg { id, file_name, mime } => {
+                        let p = {
+                            let center = app.state::<ExtensionCenter>();
+                            extension_center::get_game(&center.db, &id)
+                                .and_then(|game| extension_center::game_root(&game))
+                                .map(|root| root.join(LOBBY_BG_DIR_NAME).join(&file_name))
+                                .ok()
+                        };
+                        (p, mime)
+                    }
+                    LobbyMediaRoute::CardArt { id, rel_path, mime } => {
+                        let p = {
+                            let center = app.state::<ExtensionCenter>();
+                            extension_center::get_game(&center.db, &id)
+                                .and_then(|game| extension_center::game_root(&game))
+                                .map(|root| {
+                                    rel_path
+                                        .split('/')
+                                        .fold(card_art_dir_for(&root), |acc, seg| acc.join(seg))
+                                })
+                                .ok()
+                        };
+                        (p, mime)
+                    }
                 };
                 match target_path {
                     Some(path) if path.is_file() => {
@@ -1086,5 +1520,27 @@ mod tests {
         assert_eq!(parse_http_range("bytes=1000-", 2000), Some((1000, 1999)));
         assert_eq!(parse_http_range("bytes=-500", 2000), Some((1500, 1999)));
         assert_eq!(parse_http_range("bytes=3000-4000", 2000), None);
+    }
+
+    #[test]
+    fn card_art_rel_path_and_choice_cleanup() {
+        assert_eq!(
+            sanitize_card_art_rel_path("pack1\\猫猫 (1).png").as_deref(),
+            Some("pack1/猫猫 (1).png")
+        );
+        assert!(sanitize_card_art_rel_path("../secret.png").is_none());
+        assert!(sanitize_card_art_rel_path("C:\\a.png").is_none());
+        assert!(sanitize_card_art_rel_path("evil.exe").is_none());
+
+        assert!(matches!(
+            parse_media_route("/card-art/steam_cn/pack1%2Fcat.png"),
+            Some(LobbyMediaRoute::CardArt { ref id, ref rel_path, mime: "image/png" })
+            if id == "steam_cn" && rel_path == "pack1/cat.png"
+        ));
+        assert!(parse_media_route("/card-art/steam_cn/..%2Fsecret.png").is_none());
+
+        let choices = "UT_HandCard_10001=V;UT_HandCard_10002=C:0:cat%20pic.png;UT_HandCard_10003=C:1:keep.jpg";
+        let cleaned = remove_file_from_card_choices(choices, "cat pic.png");
+        assert_eq!(cleaned, "UT_HandCard_10001=V;UT_HandCard_10003=C:1:keep.jpg");
     }
 }

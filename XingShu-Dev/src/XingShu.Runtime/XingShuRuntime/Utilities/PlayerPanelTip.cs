@@ -145,9 +145,11 @@ internal static class PanelTip
         _seenInFrame = Time.frameCount;
     }
 
-    internal static void Leave(object spot)
+    // owner: the spot, or the part of the interface. A part that is taken away has to say so itself if nobody may
+    // call Tick() afterwards: FairyGUI does not tell that the pointer has left something that is gone.
+    internal static void Leave(object owner)
     {
-        if (_spot == spot && spot != null) End();
+        if (owner != null && (_spot == owner || (object)_part == owner)) End();
     }
 
     private static void Hide()
@@ -161,9 +163,22 @@ internal static class PanelTip
     internal static void Tick()
     {
         if (_part == null && _spot == null) return;
+        if (!PlayerPanelRows.Clickable && !_window) End();
+        else Go();
+    }
+
+    // The same for a module whose tips all belong to a window. It does not need the column of the
+    // players, and so goes on working when an update of the game takes that away.
+    internal static void TickWindow()
+    {
+        if (_window) Go();
+    }
+
+    private static void Go()
+    {
         // Whoever answers for a spot may come after this one in a frame.
         bool there = _part != null ? PanelParts.OnScreen(_part) && _part.touchable : Time.frameCount - _seenInFrame <= 1;
-        if (!there || !PlayerPanelRows.Clickable && !_window)
+        if (!there)
         {
             End();
             return;

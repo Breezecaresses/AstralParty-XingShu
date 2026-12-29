@@ -37,6 +37,7 @@ internal sealed class MonsterHudToggle
     {
         _onBoard = false;
         _move.Leave();
+        PanelTip.Leave(_button);
         if (_button != null && !_button.isDisposed) _button.Dispose();
         _button = null;
     }

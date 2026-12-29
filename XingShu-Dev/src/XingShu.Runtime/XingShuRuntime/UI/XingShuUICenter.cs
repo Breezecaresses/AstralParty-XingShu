@@ -363,6 +363,7 @@ namespace XingShuRuntime.UI
             4,  // 录像回放 (replay-player)
             10, // 大厅背景 (lobby-background)
             44, // 立绘版本 (portrait-choice)
+            45, // 自定义手牌 (card-art-choice)
             3,  // 立绘替换 (static-portraits)
             8,  // 高级设置
             9   // 快捷键
@@ -414,7 +415,8 @@ namespace XingShuRuntime.UI
             "进战详细数据",   // 41
             "局内查看主页",   // 42
             "跳过动画",       // 43
-            "立绘版本"        // 44
+            "立绘版本",       // 44
+            "自定义手牌"      // 45
         };
 
         internal static void Install(GameObject host)
@@ -2218,6 +2220,7 @@ namespace XingShuRuntime.UI
                 case 42: return LauncherModules.CanLoad("BattleProfileRuntime");
                 case 43: return LauncherModules.CanLoad("SkipAnimationRuntime");
                 case 44: return LauncherModules.CanLoad("PortraitChoiceRuntime");
+                case 45: return LauncherModules.CanLoad("CardArtChoiceRuntime");
                 default: return true;
             }
         }

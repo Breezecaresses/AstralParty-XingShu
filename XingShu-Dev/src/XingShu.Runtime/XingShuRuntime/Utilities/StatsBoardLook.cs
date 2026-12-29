@@ -20,6 +20,25 @@ internal struct StatsArea
     internal PanelBox Box;
 }
 
+// Something of the game has unfolded below the board, which fades away until that is gone. All
+// the way: even a trace of its numbers blurs those below.
+internal struct StatsFade
+{
+    internal const float Seconds = .16f;
+
+    private float _away;
+
+    // Of how solid the board is otherwise.
+    internal float Share => 1f - _away;
+
+    // atOnce: it has only just come into sight, so there is nothing to fade from.
+    internal void Step(bool aside, float seconds, bool atOnce)
+    {
+        float to = aside ? 1f : 0f, by = atOnce ? 1f : Math.Max(0f, seconds) / Seconds;
+        _away = to > _away ? Math.Min(to, _away + by) : Math.Max(to, _away - by);
+    }
+}
+
 // What there is to show, and what the pointer is doing.
 internal struct StatsScene
 {

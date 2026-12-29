@@ -35,6 +35,7 @@ internal sealed class CenterGame : CenterWorld
         _inMatch = XingShuHandPanelPeek.IsInBattleScene();
         // Who there is comes with the tables of the game, long after everything else was bound.
         if (CenterCast.Look()) CenterBindings.BindViewPortraitChoice(Store);
+        if (CenterCardCast.Look()) CenterBindings.BindViewCardArtChoice(Store);
     }
 
     internal override bool Available(CenterFeature feature)
@@ -261,6 +262,38 @@ internal sealed class CenterGame : CenterWorld
     internal override bool AngelNow => global::Core.GameSettings.angelMode;
 
     internal override bool ArtLost(string address) => CenterArt.Lost(address);
+
+    internal override List<CenterCard> Cards => CenterCardCast.All;
+
+    internal override string CardsNote => CenterCardCast.Note;
+
+    internal override List<string> CardCustomFiles => CenterCardCast.CustomFiles;
+
+    internal override string CardCustomDir => CardArtChoiceRuntime.ResolveCustomCardsDirectory();
+
+    internal override CardArtChoiceList CardChoices => CardArtChoice.Choices;
+
+    internal override int CardCropMode => CardArtChoice.CropMode;
+
+    internal override void SetCardChoiceFollow(string imageKey) => CardArtChoice.SetFollow(imageKey);
+
+    internal override void SetCardChoiceVanilla(string imageKey) => CardArtChoice.SetVanilla(imageKey);
+
+    internal override void SetCardChoiceCustom(string imageKey, string relativeFile, int crop) => CardArtChoice.SetCustom(imageKey, relativeFile, crop);
+
+    internal override void SetCardChoiceCrop(string imageKey, int crop) => CardArtChoice.SetCrop(imageKey, crop);
+
+    internal override Action KeepCardChoice(string imageKey) => CardArtChoice.Keep(imageKey);
+
+    internal override Action KeepAllCardChoices() => CardArtChoice.KeepAll();
+
+    internal override void RefreshCardFiles()
+    {
+        CenterCardCast.Look(forceFiles: true);
+        CardArtChoiceRuntime.InvalidateTextureCache();
+    }
+
+    internal override string OpenCardFolder() => CardArtChoiceRuntime.OpenCustomCardsFolder();
 
     internal override float WordsWidth(string text, float size, bool plain) => CenterType.Width(text, size, plain);
 

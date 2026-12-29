@@ -37,6 +37,9 @@ namespace XingShuRuntime.UI
         /// <summary>The centre lies over the play. Beside it, or while it steps aside for a moment, the play can be seen.</summary>
         internal static bool Covers => IsOpen && !(BoardActive && Instance._board.LetsSee);
 
+        /// <summary>Somebody is setting things up: the centre is open, over the play or beside it, or parts are being put in place.</summary>
+        internal static bool SettingUp => IsOpen || BoardActive && Instance._board.PlacingNow;
+
         /// <summary>The mouse or active touch is over the window, or over something it says.</summary>
         internal static bool UnderPointer
         {

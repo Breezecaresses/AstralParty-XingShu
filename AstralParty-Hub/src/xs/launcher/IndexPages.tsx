@@ -236,7 +236,7 @@ export function ToolsPage() {
   const daily: Entry[] = [
     { glyph: 'room', to: '/room', zh: '星枢开房', en: 'Rooms', noteZh: '创建房间，并向朋友发送邀请', noteEn: 'Open a room and invite friends' },
     { glyph: 'spectator', to: '/spectator', zh: '星枢观战', en: 'Spectate', noteZh: '用小号观战自己的对局，查看四家手牌', noteEn: 'Watch with an alt, see all four hands' },
-    { glyph: 'look', to: '/customize', zh: '游戏外观', en: 'Game look', noteZh: '将游戏大厅的背景更换为自己的图片或视频', noteEn: 'Your own picture or video in the lobby' },
+    { glyph: 'look', to: '/customize', zh: '游戏外观', en: 'Game look', noteZh: '更换游戏大厅背景，以及为单张手牌自定义卡面', noteEn: 'Lobby background and per-card custom artwork' },
     {
       glyph: 'ball',
       run: () => void launch.openModulePanel().then(setBallProblem),

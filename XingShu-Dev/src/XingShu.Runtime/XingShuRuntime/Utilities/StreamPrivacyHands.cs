@@ -142,7 +142,7 @@ namespace XingShuRuntime.Utilities
                 {
                     if (card == null || card.CardId <= 0) continue;
                     if (known++ > 0) text.Append(" · ");
-                    text.Append(CardRegistryGenerated.FormatCardDisplay(card.CardId));
+                    text.Append(HandCardDock.NameOf(card));
                 }
                 if (total > known)
                 {

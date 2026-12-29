@@ -655,7 +655,11 @@ namespace XingShuRuntime.Utilities
                 {
                     _skipStatusLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
                 }
-                _skipStatusLayer.visible = true;
+                // During a fight there is nothing to skip, and the list it belongs to is folded away: it would lie in the corner.
+                bool fighting = gm.fight != null && gm.fight.fightStatus
+                    || ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst) != null;
+                _skipStatusLayer.visible = !fighting;
+                if (fighting) return;
                 PositionSkipStatusPill(gm);
                 _skipStatusPill.visible = true;
             }

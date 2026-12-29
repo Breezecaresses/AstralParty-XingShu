@@ -385,6 +385,20 @@ internal static class TeamPickTests
         Check(crowded <= 20, "That is rare: " + crowded);
         Console.WriteLine("No room for three tickets: " + crowded);
 
+        // The clues hang down from their button where the tickets are, and the statistics fade away for them.
+        PanelBox clues = new PanelBox(1255f, 33f, 549f, 676f).Grow(-24f);
+        for (int count = 1; count <= 3; count++)
+            foreach (int pictures in new[] { 0, 2, 4 })
+            {
+                List<PanelBox> taken = Messages(pictures, 0);
+                taken.Add(podium);
+                taken.Add(clues);
+                var aside = new StepAside();
+                aside.Choose(Tickets(count, 346f), taken, least, width, false, 0f);
+                PanelBox box = At(Tickets(count, 346f), aside);
+                Check(Clear(box, taken) && box.X >= least && box.Y == 292f, "The clues can be read, and the tickets are next to them");
+            }
+
         // Next to the hands nothing comes up, and there they never leave their row.
         var hands = new PanelBox(591f, 160f, 330f, 480f);
         var rows = new StepAside();

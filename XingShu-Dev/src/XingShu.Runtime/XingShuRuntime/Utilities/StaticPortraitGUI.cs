@@ -346,20 +346,14 @@ internal sealed class StaticPortraitGUI : MonoBehaviour
 
 	private void OpenFolder(string path)
 	{
-		try
+		if (DesktopFolderOpener.TryOpenFolder(path, out string err))
 		{
-			if (!Directory.Exists(path))
-			{
-				Directory.CreateDirectory(path);
-			}
-			string text = Path.GetFullPath(path).Replace("\\", "/");
-			Application.OpenURL("file://" + text);
 			_statusMsg = "<color=#38bdf8>已请求在系统管理器中打开目录</color>";
 			_statusMsgTimer = Time.unscaledTime + 3f;
 		}
-		catch (Exception ex)
+		else
 		{
-			_statusMsg = "<color=#ef4444>打开/访问目录失败: " + ex.Message + "</color>";
+			_statusMsg = "<color=#ef4444>打开/访问目录失败: " + (err ?? "未知错误") + "</color>";
 			_statusMsgTimer = Time.unscaledTime + 5f;
 		}
 	}

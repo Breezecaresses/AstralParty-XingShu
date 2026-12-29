@@ -15,6 +15,16 @@ internal static class CombatDetailAndAndroidHotUpdateTests
         _passed++;
     }
 
+    private static void Describe(CombatUnitSnapshot unit, string text)
+    {
+        for (int i = 0; i < unit.Buffs.Count; i++)
+        {
+            CombatBuffSnapshot buff = unit.Buffs[i];
+            buff.Desc = text;
+            unit.Buffs[i] = buff;
+        }
+    }
+
     private static bool TryFindBadge(List<CombatBadgeItem> items, string shortLabel, out CombatBadgeItem found)
     {
         for (int i = 0; i < items.Count; i++)
@@ -57,7 +67,7 @@ internal static class CombatDetailAndAndroidHotUpdateTests
         moxi.RelicDetails[CombatDetailHudPolicy.RelicAirbag] = new CombatRelicSnapshot
         {
             RelicId = CombatDetailHudPolicy.RelicAirbag,
-            Quality = 3,
+            Quality = 2,
             Name = "安全气囊",
             IconKey = "UT_Relic_50086",
             Desc = "充能达到6时抵挡致命伤害",
@@ -80,17 +90,22 @@ internal static class CombatDetailAndAndroidHotUpdateTests
         };
         monster.Buffs.Add(new CombatBuffSnapshot { BuffId = CombatDetailHudPolicy.BuffMoxiFlawPve, Count = 1, Rounds = 2, Name = "破绽", IconKey = "UT_Buff_Flaw" });
         monster.Buffs.Add(new CombatBuffSnapshot { BuffId = CombatDetailHudPolicy.BuffLanHaiqingMarkPve, Count = 1, Rounds = 3, Name = "虚弱印记", IconKey = "UT_Buff_Weak" });
-        monster.Buffs.Add(new CombatBuffSnapshot { BuffId = 999999, Count = 2, Rounds = 1, Name = "活动自定义增益", IconKey = "UT_Buff_Custom" });
+        monster.Buffs.Add(new CombatBuffSnapshot { BuffId = 999999, Count = 2, Rounds = 1, RoundUnit = "回合", Name = "活动自定义增益", IconKey = "UT_Buff_Custom" });
 
         var moxiBadges = CombatDetailHudPolicy.EvaluateSide(moxi, monster, includeRelics: true, includeAllBuffs: true, isChallengePhase: true);
         Assert(TryFindBadge(moxiBadges, "鼠盾", out var bShield) && bShield.Kind == CombatBadgeKind.Buff && bShield.Tone == CombatTagTone.Green && bShield.RoundText == "1", "mouse shield buff icon");
-        Assert(TryFindBadge(moxiBadges, "气垫✓", out var bAirbag) && bAirbag.Kind == CombatBadgeKind.Relic && bAirbag.IsLit && bAirbag.RelicQuality == 3 && bAirbag.IconKey == "UT_Relic_50086" && bAirbag.CountText == "7" && bAirbag.RoundText == "✓", "airbag ready chip badge");
+        Assert(TryFindBadge(moxiBadges, "气垫✓", out var bAirbag) && bAirbag.Kind == CombatBadgeKind.Relic && bAirbag.IsLit && bAirbag.RelicQuality == 2 && bAirbag.TacticalSummary == "" && bAirbag.OfficialDesc.Length > 0 && bAirbag.Subtitle == "充能 7/6 已就绪" && bAirbag.IconKey == "UT_Relic_50086" && bAirbag.CountText == "7" && bAirbag.RoundText == "✓", "airbag ready chip badge");
         Assert(TryFindBadge(moxiBadges, "充能", out var bEnergy) && bEnergy.Kind == CombatBadgeKind.Buff && bEnergy.CountText == "7", "charge stack buff badge");
         Assert(TryFindBadge(moxiBadges, "精密", out var bPrec) && bPrec.Kind == CombatBadgeKind.Buff && bPrec.CountText == "3/3" && bPrec.RoundText == "2" && bPrec.TacticalSummary.Contains("攻击 +6"), "moxi precision icon badge");
         Assert(TryFindBadge(moxiBadges, "摩西技", out var bSkill) && bSkill.Kind == CombatBadgeKind.Skill && bSkill.IsLit && bSkill.CountText == "✓", "moxi skill ready badge");
         Assert(TryFindBadge(moxiBadges, "反击", out var bCounter) && bCounter.Kind == CombatBadgeKind.Buff && bCounter.CountText == "2", "counter buff badge");
         Assert(TryFindBadge(moxiBadges, "剑盾", out var bSword) && bSword.Kind == CombatBadgeKind.Relic, "sword shield chip badge");
         Assert(TryFindBadge(moxiBadges, "鹰眼", out var bEye) && bEye.Kind == CombatBadgeKind.Relic && bEye.IsLit, "hawkeye synergy chip on attacker");
+        Assert(!TryFindBadge(CombatDetailHudPolicy.EvaluateSide(moxi, monster, true, true, false, attacks: false), "鹰眼", out _), "but not for the one who is attacked");
+        int marks = monster.MarkCount;
+        monster.MarkCount = 0;
+        Assert(TryFindBadge(CombatDetailHudPolicy.EvaluateSide(moxi, monster, true, true, false), "鹰眼", out _), "it needs no marks before");
+        monster.MarkCount = marks;
 
         // 3. Airbag with insufficient charge (< 6) renders dimmed Relic chip with "4/6"
         moxi.EnergyNum = 4;
@@ -98,12 +113,26 @@ internal static class CombatDetailAndAndroidHotUpdateTests
         Assert(TryFindBadge(lowChargeBadges, "气垫", out var bAirDim) && bAirDim.Kind == CombatBadgeKind.Relic && !bAirDim.IsLit && bAirDim.CountText == "4/6" && bAirDim.Tone == CombatTagTone.Purple, "airbag below 6 dimmed chip");
 
         // 4. Monster side: mark + hawkeye synergy + Moxi flaw + Lan Haiqing mark + monster counter + fallback buff
-        var monBadges = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: true, includeAllBuffs: true, isChallengePhase: false);
+        var monBadges = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: true, includeAllBuffs: true, isChallengePhase: false, attacks: false);
         Assert(TryFindBadge(monBadges, "标记!", out var bMark) && bMark.CountText == "2" && bMark.TacticalSummary.Contains("鹰眼瞄具"), "monster mark + hawkeye synergy");
         Assert(TryFindBadge(monBadges, "破绽", out var bFlaw) && bFlaw.RoundText == "2" && bFlaw.Tone == CombatTagTone.Red, "monster moxi flaw");
-        Assert(TryFindBadge(monBadges, "虚弱", out var bWeak) && bWeak.RoundText == "3" && bWeak.TacticalSummary.Contains("+3 星币"), "lan haiqing PVE mark");
+        Assert(TryFindBadge(monBadges, "虚弱", out var bWeak) && bWeak.RoundText == "3" && bWeak.TacticalSummary.Contains("获得 3 星币"), "lan haiqing PVE mark");
         Assert(TryFindBadge(monBadges, "可反击", out var bMonCtr) && bMonCtr.Kind == CombatBadgeKind.Counter && !bMonCtr.IsAntiCounter, "monster counter badge");
-        Assert(TryFindBadge(monBadges, "活动自", out var bCustom) && bCustom.CountText == "2" && bCustom.RoundText == "1", "fallback active buff");
+        Assert(TryFindBadge(monBadges, "活动自", out var bCustom) && bCustom.CountText == "2" && bCustom.RoundText == "1" && bCustom.Subtitle.StartsWith("2 层") && bCustom.TacticalSummary.Length > 0, "fallback active buff");
+        Assert(bCustom.Subtitle.Contains("剩余 1 回合") && bWeak.Subtitle.Contains("剩余 3 轮"), "remaining time in the unit of the buff");
+
+        // What the game itself says about a state is not said again, unless there is more to say.
+        Describe(monster, "游戏原文");
+        Describe(moxi, "游戏原文");
+        var toldMon = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: true, includeAllBuffs: true, isChallengePhase: false, attacks: false);
+        Assert(TryFindBadge(toldMon, "虚弱", out var bTold) && bTold.TacticalSummary == "" && bTold.OfficialDesc == "游戏原文", "the text of the game is enough");
+        Assert(TryFindBadge(toldMon, "破绽", out bTold) && bTold.TacticalSummary == "" && bFlaw.TacticalSummary.Contains("变为 0"), "and stands in for it when there is none");
+        Assert(TryFindBadge(toldMon, "活动自", out bTold) && bTold.TacticalSummary == "" && bTold.OfficialDesc == "游戏原文" && bTold.Subtitle.StartsWith("当前 2 ·"), "also for a state without a rule of ours, and its number need not be layers");
+        Assert(TryFindBadge(toldMon, "标记!", out bTold) && bTold.TacticalSummary.Contains("鹰眼瞄具"), "what the chips make of the marks is more");
+        var toldMoxi = CombatDetailHudPolicy.EvaluateSide(moxi, monster, includeRelics: true, includeAllBuffs: true, isChallengePhase: true);
+        Assert(TryFindBadge(toldMoxi, "精密", out bTold) && bTold.TacticalSummary.Contains("攻击 +6"), "so is what the layers add up to");
+        Describe(monster, "");
+        Describe(moxi, "");
 
         // 5. Excluded Buff IDs filter out both key and fallback buffs
         var excluded = new HashSet<int> { CombatDetailHudPolicy.BuffMoxiFlawPve, 999999 };
@@ -131,6 +160,72 @@ internal static class CombatDetailAndAndroidHotUpdateTests
         var lhqBadges = CombatDetailHudPolicy.EvaluateSide(lhq, monster, includeRelics: true, includeAllBuffs: true, isChallengePhase: false);
         Assert(TryFindBadge(lhqBadges, "禁反击", out var bAnti) && bAnti.Kind == CombatBadgeKind.Counter && bAnti.IsAntiCounter, "anti-counter icon badge");
         Assert(TryFindBadge(lhqBadges, "CD2", out var bLhqCd) && bLhqCd.Kind == CombatBadgeKind.Skill && !bLhqCd.IsLit && bLhqCd.CountText == "2" && bLhqCd.RoundText == "CD", "lan haiqing skill CD badge");
+    }
+
+    private static void TestExcludedNames()
+    {
+        // 1. Names and numbers side by side
+        const string Entered = " #10701102，意外之财、 # 10001;意外之财；好 运\n＃好运计数,Good  Luck,-5,99999999999,#,";
+        var ids = CombatDetailHudPolicy.ParseIdSet(Entered);
+        Assert(ids.Count == 2 && ids.Contains(10701102) && ids.Contains(10001), "numbers among names");
+        var names = CombatDetailHudPolicy.ParseNames(Entered);
+        Assert(names.Count == 3 && names[0] == "意外之财" && names[1] == "好 运" && names[2] == "Good Luck", "names as entered, each once");
+        string stored = CombatDetailHudPolicy.NormalizeExclusions(Entered);
+        Assert(stored == "10001,10701102,意外之财,好 运,Good Luck", "numbers first, then names");
+        Assert(CombatDetailHudPolicy.NormalizeExclusions(stored) == stored, "stored names stay as they are");
+        Assert(CombatDetailHudPolicy.NormalizeExclusions("意外之财") == "意外之财", "a name alone");
+        Assert(CombatDetailHudPolicy.NormalizeExclusions("") == "" && CombatDetailHudPolicy.NormalizeExclusions(null) == "" && CombatDetailHudPolicy.NormalizeExclusions(" ,，# ") == "", "nothing entered");
+
+        // 2. Numbers alone stay what they were
+        Assert(CombatDetailHudPolicy.NormalizeExclusions("10001,10002,999999") == "10001,10002,999999", "stored numbers unchanged");
+        Assert(CombatDetailHudPolicy.NormalizeExclusions("10002 10001\t#10002") == "10001,10002", "numbers separated by spaces");
+        Assert(CombatDetailHudPolicy.ParseNames("10002 10001").Count == 0, "numbers are no names");
+
+        // 3. What does not matter when names are compared
+        Assert(CombatDetailHudPolicy.NameKey("鼠鼠护盾（PVE）") == CombatDetailHudPolicy.NameKey("鼠鼠护盾 (pvp)"), "brackets at the end");
+        Assert(CombatDetailHudPolicy.NameKey("雷霆蓄能计数") == "雷霆蓄能" && CombatDetailHudPolicy.NameKey("雷霆蓄能计数（PVE）") == "雷霆蓄能", "counter at the end");
+        Assert(CombatDetailHudPolicy.NameKey("计数") == "计数" && CombatDetailHudPolicy.NameKey("（PVE）") == "（pve）", "never nothing left");
+
+        // 4. States are left out by their title or their short name. Chips and skills of that name stay.
+        var fighter = new CombatUnitSnapshot { HeroId = 1, ActiveSkillCd = 0, ActiveSkillName = "意外之财", CanNotFightBack = true };
+        fighter.Buffs.Add(new CombatBuffSnapshot { BuffId = 10701102, Count = 2, Rounds = 1, Name = "意外之财" });
+        fighter.Buffs.Add(new CombatBuffSnapshot { BuffId = CombatDetailHudPolicy.BuffMouseShieldPve, Rounds = 2 });
+        fighter.Buffs.Add(new CombatBuffSnapshot { BuffId = 999998, Count = 3, Name = "雷霆蓄能计数" });
+        fighter.Buffs.Add(new CombatBuffSnapshot { BuffId = 999999 });
+        fighter.RelicIds.Add(CombatDetailHudPolicy.RelicSwordShield);
+
+        var all = Without(fighter, "");
+        Assert(TryFindBadge(all, "意外之", out var windfall) && windfall.Subtitle == "2 层 · 剩余 1 轮", "layers and time");
+        Assert(TryFindBadge(all, "鼠盾", out var shield) && shield.Subtitle == "剩余 2 轮", "time alone");
+        Assert(TryFindBadge(all, "雷霆蓄", out var thunder) && thunder.Subtitle == "3 层", "layers alone");
+        Assert(TryFindBadge(all, "未知", out var unknown) && unknown.Subtitle == "生效中" && unknown.Title == "未知状态", "a state without a name");
+        for (int i = 0; i < all.Count; i++)
+        {
+            CombatBadgeItem b = all[i];
+            Assert((b.Title + b.ShortLabel + b.Subtitle + b.TacticalSummary).IndexOf('#') < 0, "no number in the words");
+        }
+
+        var one = Without(fighter, "意外之财");
+        Assert(one.Count == all.Count - 1 && !TryFindBadge(one, "意外之", out _), "one state left out by name");
+        Assert(TryFindBadge(one, "技能✓", out var skill) && skill.Title == "意外之财", "skill of the same name stays");
+        Assert(!TryFindBadge(Without(fighter, "鼠鼠护盾"), "鼠盾", out _) && !TryFindBadge(Without(fighter, "鼠盾"), "鼠盾", out _), "brackets in the title, and the short name");
+        Assert(!TryFindBadge(Without(fighter, "雷霆 蓄能"), "雷霆蓄", out _), "counter and spaces do not matter");
+        Assert(!TryFindBadge(Without(fighter, "禁止反击"), "禁反击", out _), "whether somebody hits back");
+        Assert(Without(fighter, "剑盾,剑盾挂坠").Count == all.Count, "chips stay");
+        var both = Without(fighter, "10701102,鼠盾");
+        Assert(both.Count == all.Count - 2 && !TryFindBadge(both, "意外之", out _) && !TryFindBadge(both, "鼠盾", out _), "a number and a name");
+
+        // 5. What is left out makes room for the rest
+        var crowded = new CombatUnitSnapshot();
+        for (int i = 0; i < CombatDetailHudPolicy.MaxRenderedBadges; i++) crowded.Buffs.Add(new CombatBuffSnapshot { BuffId = 900000 + i, Name = "拥挤" });
+        crowded.Buffs.Add(new CombatBuffSnapshot { BuffId = 910000, Name = "最后" });
+        Assert(!TryFindBadge(Without(crowded, ""), "最后", out _) && TryFindBadge(Without(crowded, "拥挤"), "最后", out _), "room for the rest");
+    }
+
+    private static List<CombatBadgeItem> Without(CombatUnitSnapshot fighter, string entered)
+    {
+        return CombatDetailHudPolicy.EvaluateSide(fighter, null, includeRelics: true, includeAllBuffs: true, isChallengePhase: false,
+            excludedBuffIds: CombatDetailHudPolicy.ParseIdSet(entered), excludedNames: CombatDetailHudPolicy.ParseNameKeys(entered));
     }
 
     private static void TestAndroidHotUpdaterCore()
@@ -270,6 +365,7 @@ internal static class CombatDetailAndAndroidHotUpdateTests
     public static void Main()
     {
         TestCombatDetailPolicy();
+        TestExcludedNames();
         TestAndroidHotUpdaterCore();
         Console.WriteLine($"PASS: CombatDetailAndAndroidHotUpdateTests ({_passed} assertions)");
     }

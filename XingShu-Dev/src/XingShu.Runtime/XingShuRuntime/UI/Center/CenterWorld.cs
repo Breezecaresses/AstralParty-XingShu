@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using XingShuRuntime.UI.Ball;
+using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.UI.Center;
 
@@ -31,6 +32,21 @@ internal sealed class CenterSkin
     internal string Icon, Angel, Usual;
     // It only looks different when it is attacked. The two pictures are those of that moment, and much wider.
     internal bool Fight;
+}
+
+/// <summary>A hand card or event card that can be assigned custom artwork.</summary>
+internal sealed class CenterCard
+{
+    internal const int Attack = 0, Defense = 1, Effect = 2, Dedicated = 3, Event = 4;
+
+    internal int Id;
+    internal string ImageKey;
+    internal string ImageSfw;
+    internal string Name;
+    internal string Desc;
+    internal int Kind;
+    internal int Cost;
+    internal bool HasModImg;
 }
 
 /// <summary>What the window needs from outside: the settings, the keys, the pages of the full settings, and how wide words are.</summary>
@@ -96,6 +112,22 @@ internal abstract class CenterWorld
     internal virtual bool AngelNow => false;
     // The game has not found the picture at this address.
     internal virtual bool ArtLost(string address) => false;
+
+    // Hand cards & event cards for per-card custom artwork replacement (card-art-choice).
+    internal virtual List<CenterCard> Cards { get; } = new List<CenterCard>();
+    internal virtual string CardsNote => "游戏还没有准备好，进入大厅后再来看看。";
+    internal virtual List<string> CardCustomFiles { get; } = new List<string>();
+    internal virtual string CardCustomDir => "";
+    internal virtual CardArtChoiceList CardChoices => null;
+    internal virtual int CardCropMode => 0;
+    internal virtual void SetCardChoiceFollow(string imageKey) { }
+    internal virtual void SetCardChoiceVanilla(string imageKey) { }
+    internal virtual void SetCardChoiceCustom(string imageKey, string relativeFile, int crop) { }
+    internal virtual void SetCardChoiceCrop(string imageKey, int crop) { }
+    internal virtual Action KeepCardChoice(string imageKey) => null;
+    internal virtual Action KeepAllCardChoices() => null;
+    internal virtual void RefreshCardFiles() { }
+    internal virtual string OpenCardFolder() => "";
 
     // The version, and where the source is. Whoever reports a fault needs it.
     internal abstract string About { get; }

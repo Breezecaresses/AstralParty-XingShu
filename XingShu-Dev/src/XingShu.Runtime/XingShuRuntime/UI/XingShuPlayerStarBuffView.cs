@@ -97,7 +97,7 @@ namespace XingShuRuntime.UI
             Button refreshBtn = XingShuViewCardHelper.CreateActionButton(card, "StarBuffRefreshCatalog", "刷新Buff",
                 () => _buffList.Refresh(), 84f, 28f, 12);
             XingShuViewCardHelper.PlaceTopRight(refreshBtn.GetComponent<RectTransform>(), new Vector2(-20f, -443f), new Vector2(84f, 28f));
-            _buffList = new XingShuTickList(card, "PlayerStarBuff", "搜索 Buff 名称、效果或编号（如 疾行 / 狂暴 / 治愈）",
+            _buffList = new XingShuTickList(card, "PlayerStarBuff", "搜索 Buff 名称或效果（如 疾行 / 狂暴 / 治愈）",
                 new[] { "全部", "局内", "疾行", "专属", "战斗", "减益", "事件/其他" }, 476f, ReadBuffs, SetBuff);
         }
 
@@ -126,7 +126,7 @@ namespace XingShuRuntime.UI
 
             _chipPlace = new XingShuPanelPlaceRows(card, "ChipPlace", "关键筹码", PanelPlace.Chips, 104f);
             AddListHeader(card, "KeyChipsListHeader", "选择要标出的筹码（勾选表示标出）", 316f);
-            _chipList = new XingShuTickList(card, "PlayerKeyChips", "搜索筹码名称、效果或编号（如 美工刀 / 充能 / 移动速度）",
+            _chipList = new XingShuTickList(card, "PlayerKeyChips", "搜索筹码名称或效果（如 美工刀 / 充能 / 移动速度）",
                 new[] { "全部", "已选", "推荐", "金色", "紫色", "蓝色" }, 346f, ReadChips, PlayerKeyChips.Mark);
         }
 
@@ -147,8 +147,11 @@ namespace XingShuRuntime.UI
             return lines;
         }
 
-        private static string Describe(PlayerStarBuffHud.BuffCatalogEntry entry) =>
-            $"{(entry.IsActiveInMatch ? "局内 · " : "")}{PlayerStarBuffPolicy.GetCategoryLabel(entry.Category)} · #{entry.BuffId}   {GameTextResolver.StripRichTags(entry.Desc)}";
+        private static string Describe(PlayerStarBuffHud.BuffCatalogEntry entry)
+        {
+            string effect = GameTextResolver.StripRichTags(entry.Desc);
+            return (entry.IsActiveInMatch ? "局内 · " : "") + PlayerStarBuffPolicy.GetCategoryLabel(entry.Category) + (effect.Length > 0 ? " · " + effect : "");
+        }
 
         private void SetBuff(int id, bool shown)
         {
@@ -156,6 +159,7 @@ namespace XingShuRuntime.UI
             {
                 if (entry.BuffId != id) continue;
                 PlayerStarBuffHud.SetBuffOverride(id, entry.Category, shown);
+                if (entry.Others != null) foreach (int other in entry.Others) PlayerStarBuffHud.SetBuffOverride(other, entry.Category, shown);
                 break;
             }
             UpdateSync();

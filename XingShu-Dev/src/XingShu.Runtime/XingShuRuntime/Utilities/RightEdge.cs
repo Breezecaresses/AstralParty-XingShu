@@ -8,7 +8,7 @@ using UnityEngine;
 namespace XingShuRuntime.Utilities;
 
 // What comes up at the right edge of the screen for a while: what the players say, the lists from which
-// one chooses something to say, and the statistics. In units of GRoot.
+// one chooses something to say, the statistics, and the clues of a cooperative match. In units of GRoot.
 internal static class RightEdge
 {
     // The windows of the game are looked for among all that are open.
@@ -24,6 +24,11 @@ internal static class RightEdge
     {
         GObject board = GRoot.inst.GetChild(StatsBoardView.CoverName);
         if (board != null && board.visible && board.width > 0f) into.Add(new PanelBox(board.x, board.y, board.width, board.height));
+    }
+
+    internal static void Clues(List<PanelBox> into)
+    {
+        if (StatsBoardSource.CluesOpen(out PanelBox clues)) into.Add(clues.Grow(-StatsBoardView.ClueEdge));
     }
 
     internal static void Messages(List<PanelBox> into)

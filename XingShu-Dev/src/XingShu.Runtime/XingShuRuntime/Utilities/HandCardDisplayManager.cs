@@ -2824,159 +2824,8 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 		}
 	}
 
-	internal static List<string> GetCardImageCandidates(CardInfoConfigure config, TrackedPlayerHand hand, bool isSelf, out bool isAltArt, out string altArtTitle)
-	{
-		isAltArt = false;
-		altArtTitle = "";
-		List<string> list = new List<string>();
-		if (config == null)
-		{
-			return list;
-		}
-		int altArtCardId = 0;
-		CardView cardView = null;
-		try
-		{
-			if (hand != null && hand.PlayerId != 0L)
-			{
-				cardView = config.GetBattlePlayerCardView(hand.PlayerId);
-				if (cardView != null && cardView.IsAltArtCard && cardView.AltArtCardId != 0)
-				{
-					altArtCardId = cardView.AltArtCardId;
-				}
-			}
-		}
-		catch
-		{
-		}
-		if (altArtCardId == 0 && isSelf)
-		{
-			try
-			{
-				cardView = config.GetMainPlayerCardView();
-				if (cardView != null && cardView.IsAltArtCard && cardView.AltArtCardId != 0)
-				{
-					altArtCardId = cardView.AltArtCardId;
-				}
-			}
-			catch
-			{
-			}
-		}
-		if (altArtCardId == 0)
-		{
-			try
-			{
-				if (hand != null && hand.PlayerId != 0L)
-				{
-					((SimpleSingletonProvider<GameLogicManager>.inst?.battle)?.GetPlayerDataById(hand.PlayerId))?.TryGetAltArtCardId(config.Id, out altArtCardId);
-				}
-			}
-			catch
-			{
-			}
-		}
-		if (altArtCardId == 0 && isSelf)
-		{
-			try
-			{
-				SimpleSingletonProvider<GameLogicManager>.inst?.altArtCardLogic?.TryGetAltArtCardId(config.Id, out altArtCardId);
-			}
-			catch
-			{
-			}
-		}
-		if (altArtCardId != 0 && altArtCardId != config.Id)
-		{
-			isAltArt = true;
-			try
-			{
-				if (StaticConfigure.Card.AltArtDict.TryGetValue(config.Id, out var value) && value != null)
-				{
-					foreach (CardAltArtConfigureItem cardAltArtConfigureItem in value.CardAltArtConfigureItems)
-					{
-						if (cardAltArtConfigureItem.AltArtId == altArtCardId)
-						{
-							if (GameSettings.angelMode && !string.IsNullOrEmpty(cardAltArtConfigureItem.AccountBackgroundSfw))
-							{
-								list.Add(cardAltArtConfigureItem.AccountBackgroundSfw);
-							}
-							if (!string.IsNullOrEmpty(cardAltArtConfigureItem.AccountBackground))
-							{
-								list.Add(cardAltArtConfigureItem.AccountBackground);
-							}
-							break;
-						}
-					}
-				}
-			}
-			catch
-			{
-			}
-			try
-			{
-				if (StaticConfigure.Item.InfoDict.TryGetValue(altArtCardId, out var value2) && value2 != null)
-				{
-					if (!string.IsNullOrEmpty(value2.ShowIcon))
-					{
-						list.Add(value2.ShowIcon);
-					}
-					try
-					{
-						string local = value2.NameID.GetLocal(UIStringType.Item);
-						if (!string.IsNullOrEmpty(local))
-						{
-							altArtTitle = local;
-						}
-					}
-					catch
-					{
-					}
-				}
-			}
-			catch
-			{
-			}
-			if (cardView != null && !cardView.IsVideo && !string.IsNullOrEmpty(cardView.Key))
-			{
-				list.Add(cardView.Key);
-			}
-		}
-		else if (cardView != null && !cardView.IsVideo && !string.IsNullOrEmpty(cardView.Key))
-		{
-			list.Add(cardView.Key);
-		}
-		try
-		{
-			string image = config.GetImage();
-			if (!string.IsNullOrEmpty(image))
-			{
-				list.Add(image);
-			}
-		}
-		catch
-		{
-		}
-		try
-		{
-			if (!string.IsNullOrEmpty(config.Image))
-			{
-				list.Add(config.Image);
-			}
-		}
-		catch
-		{
-		}
-		List<string> list2 = new List<string>();
-		foreach (string item in list)
-		{
-			if (!string.IsNullOrEmpty(item) && !list2.Contains(item))
-			{
-				list2.Add(item);
-			}
-		}
-		return list2;
-	}
+	internal static List<string> GetCardImageCandidates(CardInfoConfigure config, TrackedPlayerHand hand, bool isSelf, out bool isAltArt, out string altArtTitle) =>
+		CardPictures.Of(config, hand != null ? hand.PlayerId : 0L, isSelf, out isAltArt, out altArtTitle);
 
 	internal static void SafeLoadCardTexture(List<string> candidateUrls, GImage targetImg, GComponent parent, int attemptIndex = 0)
 	{
@@ -2992,6 +2841,13 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 		}
 		try
 		{
+			NTexture customCardTex = CardArtChoiceRuntime.TryResolve(text, out _);
+			if (customCardTex != null && !customCardTex.disposed && customCardTex.nativeTexture != null && customCardTex.width > 4 && customCardTex.height > 4)
+			{
+				targetImg.texture = customCardTex;
+				targetImg.visible = true;
+				return;
+			}
 			TextureManager inst = SimpleSingletonProvider<TextureManager>.inst;
 			if (inst != null)
 			{

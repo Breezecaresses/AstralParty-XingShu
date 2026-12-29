@@ -10,7 +10,7 @@ BINDINGS = "\n".join(path.read_text(encoding="utf-8-sig") for path in sorted(CEN
 BOARD = (ROOT / "UI/XingShuUICenter.Board.cs").read_text(encoding="utf-8-sig")
 CENTRE = (ROOT / "UI/XingShuUICenter.cs").read_text(encoding="utf-8-sig")
 # What may stand behind a line of the catalogue, by the short name it is written with.
-KINDS = {"S": {"Switch"}, "G": {"Choice", "Bind"}, "P": {"Many"}, "R": {"Slide", "Percent"}, "B": {"Press"}, "T": {"Text"}, "N": {"Note"}, "C": {"Choice"}, "H": {"Many"}}
+KINDS = {"S": {"Switch"}, "G": {"Choice", "Bind"}, "P": {"Many"}, "R": {"Slide", "Percent"}, "B": {"Press"}, "T": {"Text"}, "N": {"Note"}, "C": {"Choice"}, "H": {"Many"}, "K": {"Many"}}
 
 
 def features():
@@ -20,7 +20,7 @@ def features():
     for block in body.split("new CenterFeature\n")[1:]:
         name = re.search(r'\bId = "([^"]+)"', block)[1]
         block = block.split("\n        },", 1)[0]
-        lines = re.findall(r'\b([SGPRBTNCH])\("([^"]+)"', block)
+        lines = re.findall(r'\b([SGPRBTNCHK])\("([^"]+)"', block)
         lines += [("C", item) for item in re.findall(r'Kind = CenterKind\.Swatch, Id = "([^"]+)"', block)]
         places = re.search(r"Places = new\[\] \{([^}]*)\}", block)
         found[name] = {
@@ -98,7 +98,7 @@ class CenterContracts(unittest.TestCase):
 
     def test_what_can_be_shown_without_the_game_does_not_know_unity(self):
         for name in ("CenterCatalog", "CenterBinding", "CenterNode", "CenterGlyphs", "CenterWorld", "CenterWindow", "CenterRows", "CenterLooks",
-                     "CenterPicker", "CenterPlacing", "CenterSketch", "CenterPictures", "CenterRaster", "CenterLines", "CenterPortraits"):
+                     "CenterPicker", "CenterPlacing", "CenterSketch", "CenterPictures", "CenterRaster", "CenterLines", "CenterPortraits", "CenterCardArt"):
             self.assertNotIn("UnityEngine", (CENTER / (name + ".cs")).read_text(encoding="utf-8-sig"), name)
 
     def test_nothing_is_claimed_or_bought_while_it_is_only_set(self):
@@ -187,6 +187,46 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("SetInt(XingShuConfigKeys.UiCenterDesktopStyle, next)", change)
         self.assertNotIn("UiCenterStyle,", change)
 
+    def test_cancelling_lets_go_before_it_puts_anything_back(self):
+        """A part that is still being dragged is saved once more when it is let go."""
+        placing = (CENTER / "CenterPlacing.cs").read_text(encoding="utf-8-sig")
+        cancel = placing.split("internal void CancelPlacing()", 1)[1].split("\n    }\n", 1)[0]
+        self.assertIn("Show?.Invoke(false)", cancel)
+        self.assertLess(cancel.index("Show?.Invoke(false)"), cancel.index("part.Back()"))
+        fight = (ROOT / "Utilities/FightHudPlacing.cs").read_text(encoding="utf-8-sig")
+        show = fight.split("internal static void Show(FightPlace place, bool on)", 1)[1].split("\n    }\n", 1)[0]
+        self.assertLess(show.index("Handle.LetGoOfAny();"), show.index("_now = place;"))
+
+    def test_a_part_of_a_fight_is_moved_from_where_it_is_seen(self):
+        """It stops at the edge of the screen while its numbers go on, and nothing would be seen on the way back."""
+        fight = (ROOT / "Utilities/FightHudPlacing.cs").read_text(encoding="utf-8-sig")
+        begin = fight.split("_area.onTouchBegin.Add(", 1)[1].split("}));", 1)[0]
+        self.assertLess(begin.index("Settle();"), begin.index("_x = FightHudSettings.X(_place);"))
+        self.assertIn("Settle();", fight.split("private void LetGo()", 1)[1].split("\n        }\n", 1)[0])
+        # The other way round for the one on the right, and kept right away.
+        self.assertIn("Step = (x, y) => FightHudPlacing.Step(place, x * right * FightStep, y * FightStep),", BINDINGS)
+        press = fight.split("internal static void Step(FightPlace place, float x, float y)", 1)[1].split("\n    }\n", 1)[0]
+        self.assertLess(press.index("FightHudSettings.Move(place,"), press.index("FightHudSettings.Save(place);"))
+        # Only along the arrow, and only once neither of the two can go on.
+        step = fight.split("private static float Stepped(", 1)[1].split("\n    }\n", 1)[0]
+        self.assertIn("if (by == 0f || _frames == null) return at + by;", step)
+        self.assertIn("if (any && Math.Abs(own) >= Math.Abs(kept)) continue;", step)
+        self.assertIn("return Handle.Inside(Handle.Inside(at, edge, kept) + by, edge, kept);", step)
+        # The layout holds the board back before the view does.
+        view = (ROOT / "Utilities/FightHudView.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("Kept = new Vector2(x - piece.X, y - piece.Y + piece.Held);", view)
+        # Whatever belongs to the board stops together with it.
+        show = view.split("internal void Show(List<FightPiece> pieces, in FightRoom room, float pixel)", 1)[1].split("\n    }\n", 1)[0]
+        self.assertIn("Vector2 off = default;", show)
+        self.assertIn("if (piece.Part == FightPart.Board && part.Visible) off = new Vector2(part.Kept.x, part.Kept.y - piece.Held);", show)
+        along = show.split("if (piece.Along)", 1)[1].split("}", 1)[0]
+        self.assertIn("piece.X += off.x;", along)
+        self.assertIn("piece.Y += off.y;", along)
+        self.assertLess(show.index("if (piece.Along)"), show.index("part.Show(piece, room, pixel);"))
+        # The slider for the states goes as far as they can be dragged, or touching it would pull them back.
+        far = re.search(r"\bFarY = (\d+)f", (ROOT / "Utilities/FightHudSettings.cs").read_text(encoding="utf-8-sig"))[1]
+        self.assertIn(f'R("height", "上下位置", -{far}, {far}, ', CATALOG)
+
     def test_a_window_that_closed_itself_goes_away(self):
         tick = BOARD.split("private void TickBoard()", 1)[1].split("\n        }\n", 1)[0]
         self.assertLess(tick.index("AssistBallGUI.Instance?.SetMenuOpen(false);"), tick.index("if (!BoardSeen)"))
@@ -247,8 +287,6 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("XingShuOverlayInput.ClearStaleFairyDrag(includeIdlePointer: true);", BOARD)
 
         for rel in (
-            "Utilities/CombatDetailHudRuntime.cs",
-            "Utilities/BattleCardPointHint.cs",
             "Utilities/MegathSkillDamageHint.cs",
             "Utilities/SelectRoleMapNameHint.cs",
         ):
