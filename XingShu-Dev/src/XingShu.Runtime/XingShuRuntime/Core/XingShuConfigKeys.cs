@@ -429,6 +429,11 @@ internal static class XingShuConfigKeys
 	internal const string SelectRoleMapNameLocked = "XINGSHU_SELECT_ROLE_MAP_LOCKED";
 	internal const bool SelectRoleMapNameLockedDefault = false;
 
+	// 战斗里的四种提示共用的样式，和各部件离原位多远，见 FightHudSettings。旧版调过的位置不适用于新的排版，所以不沿用旧键。
+	internal const string FightHudPrefix = "XINGSHU_FIGHT_HUD_";
+	internal const string FightHudStyle = FightHudPrefix + "STYLE";
+	internal const int FightHudStyleDefault = 0;
+
 	// 战斗卡牌打出点数提示 (BattleCardPointHint)
 	internal const string BattleCardPointHintEnabled = "XINGSHU_BATTLE_CARD_POINT_HINT";
 
@@ -726,6 +731,9 @@ internal static class XingShuConfigKeys
 	internal const float DefenseHintScaleDefault = 1.0f;
 	internal const float DefenseHintScaleMin = 0.7f;
 	internal const float DefenseHintScaleMax = 1.6f;
+	// Whether the same feature also says which attack cards to play.
+	internal const string AttackHintEnabled = "XINGSHU_ATTACK_HINT_ENABLED";
+	internal const bool AttackHintEnabledDefault = true;
 
 	// 手牌整理与合并 (HandCardOrganizerRuntime：独立模块 hand-organizer)
 	internal const string HandOrganizerEnabled = "XINGSHU_HAND_ORG_ENABLED";
@@ -883,7 +891,7 @@ internal static class XingShuConfigKeys
 	internal const bool CombatDetailHudShowRelicsDefault = true;
 	internal const string CombatDetailHudExcludedBuffIds = "XINGSHU_COMBAT_DETAIL_EXCLUDED_BUFFS";
 	internal const string CombatDetailHudExcludedVfxIds = "XINGSHU_COMBAT_DETAIL_EXCLUDED_VFX";
-	// 0 = 出牌区下方（默认），1 = 出牌区上方，2 = 两侧中段，3 = 自由拖动位置
+	// 0 = 血条旁边（默认），1 = 点数上方，2 = 两侧中段。旧版的 3（自由拖动位置）按 0 处理
 	internal const string CombatDetailHudPlacement = "XINGSHU_COMBAT_DETAIL_PLACEMENT";
 	internal const int CombatDetailHudPlacementDefault = 0;
 	internal const string CombatDetailHudScale = "XINGSHU_COMBAT_DETAIL_SCALE";

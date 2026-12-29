@@ -41,6 +41,10 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		// What changes the odds of this monster, and with which point it always dodges.
 		public string Note;
 		public int Dodge;
+
+		// Only in a fight. Before: without the card that is being played, and below 0 when there is none.
+		public float Before = -1f;
+		public bool Rolled;
 	}
 
 	private const string ActionId = "xingshu.match.monster-kill";
@@ -65,8 +69,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 
 	private Color _targetColor = new Color(0.957f, 0.969f, 1f, 1f);
 
-	private Prediction _currentFightPrediction;
-
 	private GTextField _fightStyleSummary;
 
 	private GButton _fontSmaller;
@@ -87,7 +89,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 
 	private readonly Dictionary<long, Prediction> _predictions = new Dictionary<long, Prediction>();
 
-	private readonly Dictionary<long, Dictionary<int, CardInfoConfigure>> _cards = new Dictionary<long, Dictionary<int, CardInfoConfigure>>();
 
 	private readonly List<long> _targetOrder = new List<long>();
 
@@ -121,11 +122,13 @@ public sealed class MonsterKillProbability : MonoBehaviour
 
 	private string _lastError = "";
 
-	private GComponent _fightTagRoot;
-	private PanelCanvas _fightTagPlate;
-	private GTextField _fightLabel;
-	private float _fightPlateW;
-	private float _fightPlateH;
+	// What has been handed to the display in a fight last.
+	private FightOdds _odds;
+
+	// The card that is being played, what it is drawn on, and how long to wait for it to count.
+	private HandCardData _pending;
+	private UIHandCard_Button_Card _pendingButton;
+	private float _pendingUntil;
 
 	private Window _panel;
 
@@ -195,6 +198,8 @@ public sealed class MonsterKillProbability : MonoBehaviour
 	}
 
 	internal static int FightFontSize => Instance != null ? Instance._fightFontSize : XingShuConfigService.GetInt(XingShuConfigKeys.MatchKillFightSize, XingShuConfigKeys.MatchKillFightSizeDefault);
+	// As a share of what is usual.
+	internal static float FightSize => (float)FightFontSize / XingShuConfigKeys.MatchKillFightSizeDefault;
 	internal static float FightX => Instance != null ? Instance._fightX : XingShuConfigService.GetFloat(XingShuConfigKeys.MatchKillFightX, XingShuConfigKeys.MatchKillFightXDefault, XingShuConfigKeys.MatchKillFightXMin, XingShuConfigKeys.MatchKillFightXMax);
 	internal static float FightY => Instance != null ? Instance._fightY : XingShuConfigService.GetFloat(XingShuConfigKeys.MatchKillFightY, XingShuConfigKeys.MatchKillFightYDefault, XingShuConfigKeys.MatchKillFightYMin, XingShuConfigKeys.MatchKillFightYMax);
 
@@ -259,7 +264,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			if (Instance != null)
 			{
 				Instance._autoColor = value;
-				Instance.ApplyFightStyle();
 				Instance._nextTick = 0f;
 			}
 			XingShuConfigService.SetBool(XingShuConfigKeys.MatchKillAutoColor, value);
@@ -275,7 +279,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			if (Instance != null)
 			{
 				Instance._rainbow100 = value;
-				Instance.ApplyFightStyle();
 				Instance._nextTick = 0f;
 			}
 			XingShuConfigService.SetBool(XingShuConfigKeys.MatchKillRainbow100, value);
@@ -349,7 +352,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		{
 			Instance._probColorHex = canonicalHex;
 			Instance._probColor = color;
-			Instance.ApplyFightStyle();
 			Instance._nextTick = 0f;
 		}
 		XingShuConfigService.SetString(XingShuConfigKeys.MatchKillProbabilityColor, canonicalHex);
@@ -367,8 +369,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		{
 			Instance._targetColorHex = canonicalHex;
 			Instance._targetColor = color;
-			Instance.ApplyFightStyle();
-			Instance._nextTick = 0f;
 		}
 		XingShuConfigService.SetString(XingShuConfigKeys.MatchKillTargetColor, canonicalHex);
 		XingShuConfigService.Save();
@@ -516,10 +516,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 
 	private void Update()
 	{
-		if (_rainbow100 && _fightLabel != null && !_fightLabel.isDisposed && _currentFightPrediction != null && _currentFightPrediction.Probability >= 0.999f)
-		{
-			ApplyFightStyle();
-		}
 		if (_togglePanelRequested)
 		{
 			_togglePanelRequested = false;
@@ -544,16 +540,11 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		catch (Exception ex2)
 		{
 			RestoreNames();
-			RemoveFightLabel();
+			if (_odds != null) LeaveOdds(null, false);
 			_predictions.Clear();
 			_targetOrder.Clear();
 			_status = "本帧数据不可用，已撤下旧概率";
-			_lastError = ex2.GetType().Name + ": " + ex2.Message;
-			if (Time.unscaledTime >= _nextError)
-			{
-				_nextError = Time.unscaledTime + 10f;
-				Debug.LogWarning("[XingShu KillProbability] " + _lastError);
-			}
+			Report(ex2);
 		}
 		if (!IsPanelOpen())
 		{
@@ -567,6 +558,14 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		{
 			PanelFailed(ex3);
 		}
+	}
+
+	private void Report(Exception ex)
+	{
+		_lastError = ex.GetType().Name + ": " + ex.Message;
+		if (Time.unscaledTime < _nextError) return;
+		_nextError = Time.unscaledTime + 10f;
+		Debug.LogWarning("[XingShu KillProbability] " + _lastError);
 	}
 
 	private static FightWindow ActiveFightWindow()
@@ -615,7 +614,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			_battleId = num;
 			_attackerId = num2;
 			_defenderId = num3;
-			_cards.Clear();
+			_pending = null;
 			_page = 0;
 			_detailPage = 0;
 		}
@@ -624,8 +623,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		_seen.Clear();
 		if (flag2)
 		{
-			CacheCards(attacker);
-			CacheCards(defender);
 			Prediction prediction = Build(attacker, defender, battleFightData);
 			_predictions[prediction.Id] = prediction;
 			_targetOrder.Add(prediction.Id);
@@ -683,14 +680,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 				Decorate(item3.txt_Name, value2);
 			}
 		}
-		if (flag2 && _predictions.TryGetValue(battleFightData.defenderInfo.PlayerId, out var value3))
-		{
-			UpdateFightLabel(value3);
-		}
-		else
-		{
-			RemoveFightLabel();
-		}
+		LeaveOdds(flag2 && _predictions.TryGetValue(battleFightData.defenderInfo.PlayerId, out var value3) ? value3 : null, num2 == playerID);
 		_remove.Clear();
 		foreach (KeyValuePair<GTextField, NameState> name in _names)
 		{
@@ -768,40 +758,11 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		return "[击飞 " + probability.Text + "] ";
 	}
 
-	internal static bool TryBuildRoleDistribution(BattleRole role, bool attack, out KillProbabilityMath.Distribution dist, out string note)
+	// who: whose cards they are. The game keeps what it knows about each of them until the match is over. It works without the
+	// odds: the advice needs it too.
+	internal static KillProbabilityMath.Distribution RoleDistribution(BattleRole role, bool attack, BattlePlayerData who, out string note)
 	{
-		if (Instance == null || role == null)
-		{
-			dist = null;
-			note = "";
-			return false;
-		}
-		dist = Instance.RoleDistribution(role, attack, out note);
-		return dist != null;
-	}
-
-	private void CacheCards(BattlePlayerData player)
-	{
-		if (player == null || player.player == null || player.cardContainer == null || player.cardContainer._HandCardData == null)
-		{
-			return;
-		}
-		if (!_cards.TryGetValue(player.player.Id, out var value))
-		{
-			value = new Dictionary<int, CardInfoConfigure>();
-			_cards[player.player.Id] = value;
-		}
-		foreach (KeyValuePair<int, HandCardData> handCardDatum in player.cardContainer._HandCardData)
-		{
-			if (handCardDatum.Value != null && handCardDatum.Value.Config != null)
-			{
-				value[handCardDatum.Key] = handCardDatum.Value.Config;
-			}
-		}
-	}
-
-	private KillProbabilityMath.Distribution RoleDistribution(BattleRole role, bool attack, out string note)
-	{
+		Dictionary<int, HandCardData> cards = who?.cardContainer?._HandCardData;
 		int num = (attack ? role.MinAtk : role.MinDef);
 		int num2 = (attack ? role.MaxAtk : role.MaxDef);
 		note = "服务器单值";
@@ -830,7 +791,8 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			KillProbabilityMath.Distribution narrowed = KillProbabilityMath.Fixed(attack ? role.InitAtk : role.InitDef);
 			foreach (int useCard in role.UseCards)
 			{
-				if (!_cards.TryGetValue(role.PlayerId, out var value) || !value.TryGetValue(useCard, out var value2) || value2.EffectType != (EffectType)(attack ? 1 : 2) || value2.Params.Count < 1)
+				CardInfoConfigure value2 = cards != null && cards.TryGetValue(useCard, out var value) ? value?.Config : null;
+				if (value2 == null || value2.EffectType != (EffectType)(attack ? 1 : 2) || value2.Params.Count < 1)
 				{
 					note = "存在未知卡牌或特殊效果，按服务器范围整数等概率估计";
 					return null;
@@ -898,7 +860,46 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		}
 	}
 
-	private static MonsterHitRules ReadMonsterRules(BattlePlayerData attacker, BattlePlayerData defender, bool inFight)
+	// Null stands for a fair die. other: whom he fights with.
+	internal static KillProbabilityMath.Distribution DieOf(BattlePlayerData who, bool attack, BattlePlayerData other)
+	{
+		if (who == null) return null;
+		int monster = who.characterType == CharacterType.Monster ? who.player?.Hero?.HeroId ?? 0 : 0;
+		DieLimits limits = LimitsOf(who);
+		limits.Nothing = Has(who, CombatDetailHudPolicy.BuffMoxiFlawPve) && other?.player?.Hero?.HeroId == CombatDetailHudPolicy.HeroMoxi;
+		limits.UpToThree = Has(who, CombatDetailHudPolicy.BuffMoxiFlawPvp);
+		limits.Minded = (other?.Property?.UniqueNum?.property?.Value ?? 0) > 0;
+		return MonsterDice.Thrown(monster, attack, limits);
+	}
+
+	internal static KillProbabilityMath.Distribution DodgeDieOf(BattlePlayerData who) => who == null ? null : MonsterDice.Dodge(LimitsOf(who), Layers(who, CombatDetailHudPolicy.BuffMoxiPrecision));
+
+	private static DieLimits LimitsOf(BattlePlayerData who)
+	{
+		const int oneOrSix = 50057;
+		List<int> chips = who.characterType == CharacterType.Monster ? null : who.GetRelicIds();
+		return new DieLimits { OneOrSix = chips != null && chips.Contains(oneOrSix), Six = chips != null && chips.Contains(CombatDetailHudPolicy.RelicTwinKoi) };
+	}
+
+	private static bool Has(BattlePlayerData who, int buffId)
+	{
+		var buffs = who.buffContainer?._buffDict?.Values ?? who.player?.Hero?.Buffs?.Values;
+		if (buffs != null)
+			foreach (var buff in buffs)
+				if (buff != null && buff.BuffId == buffId) return true;
+		return false;
+	}
+
+	// What an attack card adds to the attack of whoever holds it, and to all of it in percent.
+	internal static void Adds(CardInfoConfigure card, BattlePlayerData who, out int least, out int most, out int more)
+	{
+		least = card.Params[0];
+		most = card.Params[1];
+		more = BattleCardPointsMath.RaisesBy(card.Id, card.Params);
+		if (BattleCardPointsMath.GrowsWithLayers(card.Id, card.Params, out int layersOf, out int highest)) least = most = Math.Min(highest, Layers(who, layersOf) + 1);
+	}
+
+	internal static MonsterHitRules ReadMonsterRules(BattlePlayerData attacker, BattlePlayerData defender, bool inFight)
 	{
 		var rules = new MonsterHitRules();
 		if (!IsPveAttack(attacker, defender)) return rules;
@@ -937,7 +938,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		return attacker.Property?.UniqueNum?.property?.Value ?? 0;
 	}
 
-	private static int Layers(BattlePlayerData who, int buffId)
+	internal static int Layers(BattlePlayerData who, int buffId)
 	{
 		var buffs = who.buffContainer?._buffDict?.Values ?? who.player?.Hero?.Buffs?.Values;
 		int layers = 0;
@@ -997,16 +998,24 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			}
 		}
 		string text3 = "估";
+		KillProbabilityMath.Distribution without = null;
+		int withoutMin = 0;
+		int withoutMax = 0;
+		bool pending = false;
+		// What is added to the whole attack in percent, after the die. The numbers of the fight never have it in them.
+		int more = 0;
+		int withoutMore = 0;
 		if (fight != null)
 		{
 			BattleRole attackerInfo = fight.attackerInfo;
 			BattleRole defenderInfo = fight.defenderInfo;
 			num = attackerInfo.MinAtk;
 			num2 = attackerInfo.MaxAtk;
+			more = withoutMore = Math.Max(0, attackerInfo.AttackBonus);
 			num3 = defenderInfo.MinDef;
 			maxDef = defenderInfo.MaxDef;
-			distribution = RoleDistribution(attackerInfo, attack: true, out note);
-			distribution2 = RoleDistribution(defenderInfo, attack: false, out note2);
+			distribution = RoleDistribution(attackerInfo, attack: true, attacker, out note);
+			distribution2 = RoleDistribution(defenderInfo, attack: false, defender, out note2);
 			if (distribution != null)
 			{
 				num = distribution.Min;
@@ -1030,37 +1039,44 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			text3 = "";
 			if (_previewCards && num4 == 0 && attackerInfo.PlayerId == SimpleSingletonProvider<GameLogicManager>.inst.account.GetPlayerID())
 			{
-				UIHandCard_Button_Card uIHandCard_Button_Card = GObject.draggingObject as UIHandCard_Button_Card;
-				UIFightWindow uIFightWindow2 = activeFightPane;
-				bool flag = uIHandCard_Button_Card != null && uIHandCard_Button_Card.CardData != null && attacker.cardContainer != null && attacker.cardContainer._HandCards.Contains(uIHandCard_Button_Card.CardData);
-				if (uIFightWindow2 != null && uIFightWindow2.step.selectedIndex == 3 && flag && uIHandCard_Button_Card.touchable && !attackerInfo.UseCards.Contains(uIHandCard_Button_Card.CardData.Guid) && uIHandCard_Button_Card._config.EffectType == EffectType.Attack && SimpleSingletonProvider<GameLogicManager>.inst.card.cardActions.TryGetValue(uIHandCard_Button_Card._config.Id, out var value2) && value2.GetCostValue(attacker.player.Id, uIHandCard_Button_Card.CardData) <= attackerInfo.Cost && uIHandCard_Button_Card._config.Params.Count >= 2 && uIHandCard_Button_Card._config.Params[0] <= uIHandCard_Button_Card._config.Params[1])
+				checked
 				{
-					checked
+					try
 					{
-						try
+						CardInfoConfigure card = PendingCard(attacker, attackerInfo, activeFightPane);
+						if (card != null)
 						{
-							KillProbabilityMath.Distribution distribution3 = KillProbabilityMath.Uniform(uIHandCard_Button_Card._config.Params[0], uIHandCard_Button_Card._config.Params[1]);
+							Adds(card, attacker, out int least, out int most, out int raises);
+							KillProbabilityMath.Distribution distribution3 = KillProbabilityMath.Uniform(least, most);
 							KillProbabilityMath.Distribution distribution4 = KillProbabilityMath.Add(distribution ?? KillProbabilityMath.Uniform(num, num2), distribution3);
 							int num6 = num + distribution3.Min;
 							int num7 = num2 + distribution3.Max;
+							without = distribution;
+							withoutMin = num;
+							withoutMax = num2;
+							pending = true;
 							distribution = distribution4;
 							num = num6;
 							num2 = num7;
+							more = Math.Max(more, raises);
 							text3 = "预览估";
-							text = text + "；拖动待出卡 #" + uIHandCard_Button_Card._config.Id + "（未发送请求）";
+							text = text + "；拖动待出卡 #" + card.Id + "（未发送请求）";
 							note += "；待出卡特殊增幅待服务器确认";
 						}
-						catch (ArgumentException)
-						{
-							note += "；待出卡预览范围不支持";
-						}
+					}
+					catch (Exception ex)
+					{
+						note += "；待出卡预览范围不支持";
+						Report(ex);
 					}
 				}
 			}
 		}
 		string text4 = CombatName(defender);
 		var rules = ReadMonsterRules(attacker, defender, fight != null);
-		KillProbabilityMath.Result result2 = rules.Evaluate(num, num2, num3, maxDef, value, distribution, distribution2, num4, estimated, damageBonus);
+		KillProbabilityMath.Distribution attackDie = DieOf(attacker, true, defender);
+		KillProbabilityMath.Distribution defenseDie = DieOf(defender, false, attacker);
+		KillProbabilityMath.Result result2 = rules.Evaluate(num, num2, num3, maxDef, value, distribution, distribution2, num4, estimated, damageBonus, attackDie, defenseDie, more);
 		if (result2 == null)
 		{
 			return new Prediction
@@ -1069,16 +1085,18 @@ public sealed class MonsterKillProbability : MonoBehaviour
 				Detail = rules.Note + "。特殊效果与最低伤害的结算顺序未确认，暂不显示击飞率。"
 			};
 		}
+		KillProbabilityMath.Result before = pending ? rules.Evaluate(withoutMin, withoutMax, num3, maxDef, value, without, distribution2, num4, estimated, damageBonus, attackDie, defenseDie, withoutMore) : null;
 		StringBuilder stringBuilder = new StringBuilder();
 		stringBuilder.AppendLine("攻击方：" + CombatName(attacker) + " [" + attacker.player.Id + "] → 防御方：" + text4 + " [" + defender.player.Id + "]");
 		stringBuilder.AppendLine("状态：" + ((text3 == "") ? "战斗数据" : ((text3 == "估") ? "战前估算" : "待出卡预览估算")));
 		stringBuilder.AppendLine(text);
-		stringBuilder.AppendLine("攻击 " + (num + rules.EntryAttack) + "–" + (num2 + rules.EntryAttack) + " / 防御方DEF " + (num3 + rules.EntryDefense) + "–" + (maxDef + rules.EntryDefense) + " / HP " + value);
+		stringBuilder.AppendLine("攻击 " + (num + rules.EntryAttack) + "–" + (num2 + rules.EntryAttack) + " / 防御方DEF " + (num3 + rules.EntryDefense) + "–" + (maxDef + rules.EntryDefense) + " / HP " + value + (more > 0 ? " / 最终攻击 +" + more + "%" : ""));
 		if (!string.IsNullOrEmpty(rules.Note)) stringBuilder.AppendLine("怪物效果　" + rules.Note);
 		string thrown = "攻击骰 " + ((num4 == 0) ? "1–6 未揭示" : num4.ToString());
 		if (rules.Dodge == 0) stringBuilder.AppendLine(thrown + " / 防御骰 1–6 / " + ((num4 == 0) ? "36种骰组合" : "6种防御骰结果") + " / 防御击飞 " + result2.Text);
 		else stringBuilder.AppendLine(thrown + (rules.Dodge == MonsterHitRules.AnyPoint ? " / 总是闪避，闪避骰 1–6" : " / 总是闪避，闪避点数固定为 " + rules.Dodge) + " / 闪避击飞 " + result2.Text);
-		stringBuilder.AppendLine("概率口径：" + (result2.IsEstimated ? "期望估计（具体假设见下；未知卡牌权重按范围内整数等概率，不代表真实隐藏权重）" : "已知分布加权期望（普通独立1–6骰假设）"));
+		stringBuilder.AppendLine("概率口径：" + (result2.IsEstimated ? "期望估计（具体假设见下；未知卡牌权重按范围内整数等概率，不代表真实隐藏权重）" : "已知分布加权期望"));
+		stringBuilder.AppendLine("骰子：六个点数机会相同；怪物按统计比例，另有状态或筹码限制的按限制算" + Shares("攻", attackDie) + Shares("守", defenseDie));
 		stringBuilder.AppendLine("攻击分布：" + note);
 		stringBuilder.AppendLine("防御分布：" + note2);
 		stringBuilder.AppendLine("筹码补算：" + text2);
@@ -1115,7 +1133,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			}
 		}
 		stringBuilder.AppendLine();
-		stringBuilder.Append("普通独立公平D6。支持上述PVE筹码与标记修正；未计护盾/免伤/复活及其他追加伤害、连击。回合预测只模拟一次治愈回血，其他属性/星币/目标标记假设不变，不预支奖励或再次减半；不是最终胜率保证。");
+		stringBuilder.Append("支持上述PVE筹码与标记修正；未计护盾/免伤/复活及其他追加伤害、连击。回合预测只模拟一次治愈回血，其他属性/星币/目标标记假设不变，不预支奖励或再次减半；不是最终胜率保证。");
 		Prediction prediction = new Prediction
 		{
 			Id = defender.player.Id,
@@ -1125,9 +1143,70 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			Note = rules.Note,
 			Dodge = rules.Dodge,
 			Detail = stringBuilder.ToString(),
-			Probability = (float)result2.Expected
+			Probability = (float)result2.Expected,
+			Before = before == null ? -1f : (float)before.Expected,
+			Rolled = num4 != 0
 		};
 		return prediction;
+	}
+
+	// There are only a few dice, and each of them is always the same object.
+	private static readonly Dictionary<KillProbabilityMath.Distribution, string> _shares = new Dictionary<KillProbabilityMath.Distribution, string>();
+
+	private static string Shares(string side, KillProbabilityMath.Distribution die)
+	{
+		if (die == null)
+		{
+			return "";
+		}
+		if (!_shares.TryGetValue(die, out string text))
+		{
+			text = "方 1–6 点：";
+			for (int i = 1; i <= 6; i++)
+			{
+				text += (i > 1 ? " / " : "") + KillProbabilityMath.Percent(i >= die.Min && i <= die.Max ? die.Weights[i - die.Min] : 0.0);
+			}
+			_shares[die] = text;
+		}
+		return "；" + side + text;
+	}
+
+	// The attack card that is about to count while the numbers of the fight do not have it yet: it is dragged, or it has been
+	// let go over the table. The game waits for half a second then before it asks the server, and is told the numbers last.
+	private CardInfoConfigure PendingCard(BattlePlayerData attacker, BattleRole role, UIFightWindow view)
+	{
+		if (view == null || view.step.selectedIndex != 3)
+		{
+			_pending = null;
+			return null;
+		}
+		// When time runs out the game takes the card from the pointer without ending the drag. It goes on with nobody holding
+		// anything, even after the same button has become another card. One that is held is above all others, in order 100.
+		UIHandCard_Button_Card dragged = Stage.inst.touchCount > 0 ? GObject.draggingObject as UIHandCard_Button_Card : null;
+		if (dragged != null && dragged.sortingOrder == 100 && CanBePlayed(dragged, attacker, role))
+		{
+			_pending = dragged.CardData;
+			_pendingButton = dragged;
+			_pendingUntil = 0f;
+		}
+		else if (_pending != null)
+		{
+			// Back among the others it can be dragged again. A card that is played stays until the server has answered, and the
+			// numbers follow a moment later.
+			if (_pendingButton.CardData != _pending || _pendingButton.draggable || role.UseCards.Contains(_pending.Guid)) _pending = null;
+			else if (_pendingButton.onStage) _pendingUntil = Time.unscaledTime + 3f;
+			else if (Time.unscaledTime >= _pendingUntil) _pending = null;
+		}
+		return _pending?.Config;
+	}
+
+	private static bool CanBePlayed(UIHandCard_Button_Card card, BattlePlayerData attacker, BattleRole role)
+	{
+		HandCardData data = card.CardData;
+		if (data == null || card.IsRelease || !card.onStage || !card.touchable || attacker.cardContainer == null || !attacker.cardContainer._HandCards.Contains(data) || role.UseCards.Contains(data.Guid)) return false;
+		CardInfoConfigure config = data.Config;
+		return config.EffectType == EffectType.Attack && config.Params.Count >= 2 && config.Params[0] <= config.Params[1] &&
+			SimpleSingletonProvider<GameLogicManager>.inst.card.cardActions.TryGetValue(config.Id, out var action) && action.GetCostValue(attacker.player.Id, data) <= role.Cost;
 	}
 
 	private string StatusMarkup(Prediction p, bool includeCooldown = false)
@@ -1220,77 +1299,37 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		_names.Clear();
 	}
 
-	private void UpdateFightLabel(Prediction p)
+	// How likely the defender is knocked out in the fight that is on, or null. The names in the lists and the signs above the
+	// monsters must not suffer when something goes wrong with it.
+	private void LeaveOdds(Prediction p, bool mine)
 	{
-		_currentFightPrediction = p;
-		if (string.IsNullOrEmpty(p.Prefix))
+		try
 		{
-			RemoveFightLabel();
-			return;
+			_odds = OddsOf(p, mine);
+			FightHudRuntime.LeaveOdds(_odds, FightSize);
 		}
-		BattleSceneController inst = BattleSceneController.inst;
-		UIFight_PlayerInfo uIFight_PlayerInfo = ((inst == null || inst.directorManager == null || inst.directorManager.victim == null) ? null : inst.directorManager.victim._UI);
-		if (uIFight_PlayerInfo == null || uIFight_PlayerInfo.isDisposed)
+		catch (Exception ex)
 		{
-			RemoveFightLabel();
-			return;
+			Report(ex);
 		}
-		if (_fightTagRoot == null || _fightTagRoot.isDisposed || _fightTagRoot.parent != uIFight_PlayerInfo || _fightLabel == null || _fightLabel.isDisposed)
-		{
-			RemoveFightLabel();
-			_fightTagRoot = new GComponent
-			{
-				name = "XINGSHU_MonsterKill_Tag",
-				touchable = false,
-				opaque = false,
-			};
-			_fightTagPlate = new PanelCanvas(_fightTagRoot);
-			_fightLabel = new GTextField
-			{
-				name = "XINGSHU_MonsterKill_Name",
-				touchable = false,
-				singleLine = true,
-				autoSize = AutoSizeType.Both,
-				align = AlignType.Center,
-				UBBEnabled = true,
-			};
-			_fightTagRoot.AddChild(_fightLabel);
-			uIFight_PlayerInfo.AddChild(_fightTagRoot);
-			_fightPlateW = 0f;
-			_fightPlateH = 0f;
-		}
-		ApplyFightStyle();
 	}
 
-	private void ApplyFightStyle()
+	// The very same object for as long as nothing changes: for another one the display is drawn anew.
+	private FightOdds OddsOf(Prediction p, bool mine)
 	{
-		if (_fightLabel == null || _fightLabel.isDisposed || _fightTagRoot == null || _fightTagRoot.isDisposed)
-		{
-			return;
-		}
-		ComicChrome.ApplyLabelStyle(_fightLabel, _fightFontSize, ComicChrome.Text, bold: true, stroke: 1.6f);
-		if (_currentFightPrediction != null)
-		{
-			int fontSize = _fightFontSize;
-			string targetColorHex = _targetColorHex;
-			_fightLabel.text = $"[size={fontSize}][b]{StatusMarkup(_currentFightPrediction, false)}  [color={targetColorHex}]{_currentFightPrediction.Name}[/color][/b][/size]";
-		}
-		float padX = Mathf.Max(16f, _fightFontSize * 0.85f);
-		float padY = Mathf.Max(6f, _fightFontSize * 0.30f);
-		float plateW = Mathf.Max(120f, _fightLabel.width + padX * 2f);
-		float plateH = Mathf.Max(30f, _fightLabel.height + padY * 2f);
-		if (Mathf.Abs(plateW - _fightPlateW) > 1.5f || Mathf.Abs(plateH - _fightPlateH) > 1.5f)
-		{
-			_fightPlateW = plateW;
-			_fightPlateH = plateH;
-			_fightTagRoot.SetSize(plateW, plateH);
-			ComicChrome.PaintPill(_fightTagPlate, 0f, 0f, plateW, plateH,
-				faceRgb: ComicChrome.Plate, borderRgb: ComicChrome.Ink, rim: 2.6f, dieCut: true, halftone: true);
-		}
-		_fightLabel.SetXY((plateW - _fightLabel.width) * 0.5f, (plateH - _fightLabel.height) * 0.5f);
-		float centerX = _fightX + 260f;
-		_fightTagRoot.SetXY(centerX - plateW * 0.5f, _fightY);
+		if (p?.Percent == null) return null;
+		// What was before is only told in whole numbers, and must not have been rounded twice then.
+		double percent = InPercent(p.Probability), before = p.Before < 0f || InPercent(p.Before) == percent ? -1.0 : 100.0 * p.Before;
+		Color32 own = _probColor;
+		int ink = _autoColor ? -1 : own.r << 16 | own.g << 8 | own.b;
+		bool rainbow = _autoColor && _rainbow100;
+		FightOdds last = _odds;
+		if (last != null && last.Percent == percent && last.Before == before && last.Rolled == p.Rolled && last.Wished == mine && last.Ink == ink && last.Rainbow == rainbow) return last;
+		return new FightOdds { Percent = percent, Before = before, Rolled = p.Rolled, Wished = mine, Ink = ink, Rainbow = rainbow };
 	}
+
+	// With one digit behind the point. Only what is certain is 0 or 100.
+	private static double InPercent(float share) => share >= 1f ? 100.0 : share <= 0f ? 0.0 : Math.Max(.1, Math.Min(99.9, FightHudDraw.Tenths(share * 100.0) / 10.0));
 
 	private void AdjustFightStyle(int fontDelta, float dx, float dy, bool reset = false)
 	{
@@ -1314,31 +1353,16 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		XingShuConfigService.SetFloat(XingShuConfigKeys.MatchKillFightX, _fightX);
 		XingShuConfigService.SetFloat(XingShuConfigKeys.MatchKillFightY, _fightY);
 		XingShuConfigService.Save();
-		ApplyFightStyle();
 		_nextTick = 0f;
-	}
-
-	private void RemoveFightLabel()
-	{
-		if (_fightTagRoot != null && !_fightTagRoot.isDisposed)
-		{
-			_fightTagRoot.Dispose();
-		}
-		_fightTagRoot = null;
-		_fightTagPlate = null;
-		_fightLabel = null;
-		_fightPlateW = 0f;
-		_fightPlateH = 0f;
-		_currentFightPrediction = null;
 	}
 
 	private void ClearSession()
 	{
 		RestoreNames();
-		RemoveFightLabel();
+		if (_odds != null) LeaveOdds(null, false);
+		_pending = null;
 		_predictions.Clear();
 		_targetOrder.Clear();
-		_cards.Clear();
 		_items.Clear();
 		_seen.Clear();
 		_walk.Clear();

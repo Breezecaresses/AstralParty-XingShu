@@ -173,8 +173,6 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("XingShuOverlayInput.ClearStaleFairyDrag(includeIdlePointer: true);", BOARD)
 
         for rel in (
-            "Utilities/CombatDetailHudRuntime.cs",
-            "Utilities/BattleCardPointHint.cs",
             "Utilities/SelectionShowcaseOverlay.cs",
             "Utilities/MegathSkillDamageHint.cs",
             "Utilities/SelectRoleMapNameHint.cs",

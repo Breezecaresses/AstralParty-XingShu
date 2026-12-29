@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Tools;
+using UI;
 using UnityEngine;
 using XingShuRuntime.Core;
 using XingShuRuntime.Utilities;
@@ -13,35 +15,42 @@ internal static partial class CenterBindings
 
     private static void BindFight(CenterStore s)
     {
+        // The next four features show a fight in the same style, and in two of the styles they share one part.
+        CenterPictures.FightStyle = FightStyle;
+        CenterPlace board = Shared("记分牌", FightPlace.Board, FightHudStyle.Board), shelf = Shared("横条", FightPlace.Shelf, FightHudStyle.Shelf);
+        // Fights are few and short. Between them the window would step aside for nothing.
+        foreach (string id in new[] { "defense-hint", "combat-card-points", "combat-detail-hud", "knockback-preview" })
+        {
+            CenterFeature feature = CenterCatalog.Find(id);
+            foreach (CenterItem item in feature.First) item.Seen = FightOn;
+            foreach (CenterItem item in feature.More) item.Seen = FightOn;
+        }
+
         // ── defense-hint ──
         s.Switch("defense-hint/on", () => DefensePointHint.IsEnabled, DefensePointHint.SetEnabled, true);
+        s.Choice("defense-hint/style", FightStyle, SetFightStyle, XingShuConfigKeys.FightHudStyleDefault);
+        s.Switch("defense-hint/attack", () => DefensePointHint.Attacks, DefensePointHint.SetAttacks, XingShuConfigKeys.AttackHintEnabledDefault);
         s.Percent("defense-hint/size", () => DefensePointHint.Scale, v => DefensePointHint.SetScale(FightScale(v)),
             XingShuConfigKeys.DefenseHintScaleDefault);
+        s.Place("defense-hint/board", board);
+        s.Place("defense-hint/shelf", shelf);
 
         // ── combat-card-points ──
         s.Switch("combat-card-points/on", () => BattleCardPointHint.IsEnabled, BattleCardPointHint.SetEnabled,
             XingShuConfigKeys.BattleCardPointHintEnabledDefault);
+        s.Choice("combat-card-points/style", FightStyle, SetFightStyle, XingShuConfigKeys.FightHudStyleDefault);
         s.Switch("combat-card-points/others", () => BattleCardPointHint.ShowForOthers, BattleCardPointHint.SetShowForOthers,
             XingShuConfigKeys.BattleCardPointShowForOthersDefault);
-        // X is the margin of both sides: the left plate goes right while the right one goes left.
-        s.Place("combat-card-points/points", new CenterPlace
-        {
-            Name = "点数牌",
-            Scale = () => BattleCardPointHint.Scale, SetScale = v => BattleCardPointHint.SetScale(FightScale(v)),
-            LeastScale = XingShuConfigKeys.BattleCardPointScaleMin, MostScale = XingShuConfigKeys.BattleCardPointScaleMax,
-            X = () => Mathf.Clamp(BattleCardPointHint.AtkX, 0f, .45f), SetX = BattleCardPointHint.SetMirrorMarginX,
-            LeastX = 0f, MostX = .45f, StepX = FightShareStep,
-            Y = () => BattleCardPointHint.AtkY, SetY = BattleCardPointHint.SetUnifiedY,
-            LeastY = 0f, MostY = 1f, StepY = FightShareStep,
-            Locked = () => BattleCardPointHint.Locked, SetLocked = BattleCardPointHint.SetLocked,
-            Reset = BattleCardPointHint.ResetLayout,
-            // Dragged one by one, they need not mirror each other.
-            Keep = BattleCardPointHint.KeepLayout,
-        });
+        s.Place("combat-card-points/points", InFight("点数条", FightPlace.Points, FightHudStyle.Beside,
+            () => BattleCardPointHint.Scale, v => BattleCardPointHint.SetScale(FightScale(v)),
+            XingShuConfigKeys.BattleCardPointScaleMin, XingShuConfigKeys.BattleCardPointScaleMax, XingShuConfigKeys.BattleCardPointScaleDefault, true));
+        s.Place("combat-card-points/board", board);
+        s.Place("combat-card-points/shelf", shelf);
 
         // ── combat-detail-hud ──
         s.Switch("combat-detail-hud/on", () => CombatDetailHudRuntime.IsEnabled, CombatDetailHudRuntime.SetEnabled,
             XingShuConfigKeys.CombatDetailHudEnabledDefault);
+        s.Choice("combat-detail-hud/style", FightStyle, SetFightStyle, XingShuConfigKeys.FightHudStyleDefault);
         s.Choice("combat-detail-hud/look", () => CombatDetailHudRuntime.DisplayMode, CombatDetailHudRuntime.SetDisplayMode,
             XingShuConfigKeys.CombatDetailHudDisplayModeDefault);
         s.Switch("combat-detail-hud/early", () => CombatDetailHudRuntime.ShowOnChallenge, CombatDetailHudRuntime.SetShowOnChallenge,
@@ -50,45 +59,32 @@ internal static partial class CenterBindings
             XingShuConfigKeys.CombatDetailHudShowForOthersDefault);
         s.Percent("combat-detail-hud/size", () => CombatDetailHudRuntime.Scale, v => CombatDetailHudRuntime.SetScale(FightScale(v)),
             CombatDetailHudRuntime.DefaultScale);
-        // Only the icons have a name below them.
+        // Only the icons have a name below them. Those on the shelf have none, but those beside the challenge do.
         s.Switch("combat-detail-hud/names", () => CombatDetailHudRuntime.ShowCaptions, CombatDetailHudRuntime.SetShowCaptions,
-            XingShuConfigKeys.CombatDetailHudShowCaptionsDefault).ShownIf(() => CombatDetailHudRuntime.DisplayMode == 0);
+            XingShuConfigKeys.CombatDetailHudShowCaptionsDefault).ShownIf(() => CombatDetailHudRuntime.DisplayMode == 0 && (FightHudSettings.Style != FightHudStyle.Shelf || CombatDetailHudRuntime.ShowOnChallenge));
         s.Switch("combat-detail-hud/chips", () => CombatDetailHudRuntime.ShowRelics, CombatDetailHudRuntime.SetShowRelics,
             XingShuConfigKeys.CombatDetailHudShowRelicsDefault);
         s.Switch("combat-detail-hud/all", () => CombatDetailHudRuntime.ShowAllBuffs, CombatDetailHudRuntime.SetShowAllBuffs,
             XingShuConfigKeys.CombatDetailHudShowAllBuffsDefault);
         s.Switch("combat-detail-hud/glow", () => CombatDetailHudRuntime.ShowVfx, CombatDetailHudRuntime.SetShowVfx,
             XingShuConfigKeys.CombatDetailHudShowVfxDefault);
-        s.Choice("combat-detail-hud/side", () => CombatDetailHudRuntime.Placement, CombatDetailHudRuntime.SetPlacement,
+        s.Choice("combat-detail-hud/side", () => (int)CombatDetailHudRuntime.StatesPlace, CombatDetailHudRuntime.SetPlacement,
             XingShuConfigKeys.CombatDetailHudPlacementDefault);
-        // Where it has been dragged to, this offset is not used.
-        s.Slide("combat-detail-hud/height", () => CombatDetailHudRuntime.OffsetY, v => CombatDetailHudRuntime.SetOffsetY(Mathf.Round(v)),
-            XingShuConfigKeys.CombatDetailHudOffsetYDefault).ShownIf(() => CombatDetailHudRuntime.Placement != 3);
+        s.Slide("combat-detail-hud/height", () => FightHudSettings.Y(FightPlace.States), v => FightHudSettings.SetY(FightPlace.States, Mathf.Round(v)), 0f);
         s.Text("combat-detail-hud/skip", () => CombatDetailHudRuntime.ExcludedBuffIdsRaw, CombatDetailHudRuntime.SetExcludedBuffIds);
         s.Text("combat-detail-hud/still", () => CombatDetailHudRuntime.ExcludedVfxIdsRaw, CombatDetailHudRuntime.SetExcludedVfxIds)
             .ShownIf(() => CombatDetailHudRuntime.ShowVfx);
 
-        s.Place("combat-detail-hud/cards", new CenterPlace
-        {
-            Name = "状态图标",
-            Scale = () => CombatDetailHudRuntime.Scale, SetScale = v => CombatDetailHudRuntime.SetScale(FightScale(v)),
-            LeastScale = XingShuConfigKeys.CombatDetailHudScaleMin, MostScale = XingShuConfigKeys.CombatDetailHudScaleMax,
-            Locked = () => CombatDetailHudRuntime.Locked, SetLocked = CombatDetailHudRuntime.SetLocked,
-            // That also changes how it is shown. Only the places are wanted here.
-            Reset = () =>
-            {
-                int look = CombatDetailHudRuntime.DisplayMode;
-                bool names = CombatDetailHudRuntime.ShowCaptions;
-                CombatDetailHudRuntime.ResetLayout();
-                CombatDetailHudRuntime.SetDisplayMode(look);
-                CombatDetailHudRuntime.SetShowCaptions(names);
-            },
-            Keep = CombatDetailHudRuntime.KeepLayout,
-        });
+        s.Place("combat-detail-hud/cards", InFight("状态图标", FightPlace.States, FightHudStyle.Beside,
+            () => CombatDetailHudRuntime.Scale, v => CombatDetailHudRuntime.SetScale(FightScale(v)),
+            XingShuConfigKeys.CombatDetailHudScaleMin, XingShuConfigKeys.CombatDetailHudScaleMax, CombatDetailHudRuntime.DefaultScale, true));
+        s.Place("combat-detail-hud/board", board);
+        s.Place("combat-detail-hud/shelf", shelf);
 
         // ── knockback-preview ──
         s.Switch("knockback-preview/on", () => MonsterKillProbability.IsEnabled, v => MonsterKillProbability.IsEnabled = v,
             XingShuConfigKeys.MatchKillEnabledDefault);
+        s.Choice("knockback-preview/style", FightStyle, SetFightStyle, XingShuConfigKeys.FightHudStyleDefault);
         // Not saved: it is on again after every start of the game.
         s.Switch("knockback-preview/drag", () => MonsterKillProbability.PreviewCards, v => MonsterKillProbability.PreviewCards = v, true);
         s.Choice("knockback-preview/tint", () => MonsterKillProbability.AutoColorEnabled ? 0 : 1,
@@ -110,19 +106,12 @@ internal static partial class CenterBindings
         });
         // Stored as the size of the letters. 1 is the size it comes with.
         const float letters = XingShuConfigKeys.MatchKillFightSizeDefault;
-        s.Place("knockback-preview/text", new CenterPlace
-        {
-            Name = "击飞字牌",
-            Scale = () => MonsterKillProbability.FightFontSize / letters,
-            SetScale = v => MonsterKillProbability.AdjustStyle(Mathf.RoundToInt(v * letters) - MonsterKillProbability.FightFontSize, 0f, 0f),
-            LeastScale = XingShuConfigKeys.MatchKillFightSizeMin / letters, MostScale = XingShuConfigKeys.MatchKillFightSizeMax / letters,
-            X = () => MonsterKillProbability.FightX, SetX = v => MonsterKillProbability.AdjustStyle(0, v - MonsterKillProbability.FightX, 0f),
-            LeastX = XingShuConfigKeys.MatchKillFightXMin, MostX = XingShuConfigKeys.MatchKillFightXMax, StepX = 4f,
-            Y = () => MonsterKillProbability.FightY, SetY = v => MonsterKillProbability.AdjustStyle(0, 0f, v - MonsterKillProbability.FightY),
-            LeastY = XingShuConfigKeys.MatchKillFightYMin, MostY = XingShuConfigKeys.MatchKillFightYMax, StepY = 4f,
-            Reset = () => MonsterKillProbability.AdjustStyle(XingShuConfigKeys.MatchKillFightSizeDefault - MonsterKillProbability.FightFontSize,
-                XingShuConfigKeys.MatchKillFightXDefault - MonsterKillProbability.FightX, XingShuConfigKeys.MatchKillFightYDefault - MonsterKillProbability.FightY),
-        });
+        s.Place("knockback-preview/text", InFight("击飞概率", FightPlace.Odds, FightHudStyle.Beside,
+            () => MonsterKillProbability.FightFontSize / letters,
+            v => MonsterKillProbability.AdjustStyle(Mathf.RoundToInt(v * letters) - MonsterKillProbability.FightFontSize, 0f, 0f),
+            XingShuConfigKeys.MatchKillFightSizeMin / letters, XingShuConfigKeys.MatchKillFightSizeMax / letters, 1f));
+        s.Place("knockback-preview/board", board);
+        s.Place("knockback-preview/shelf", shelf);
 
         // ── megath-damage ──
         s.Switch("megath-damage/on", () => MegathSkillDamageHint.IsEnabled, MegathSkillDamageHint.SetEnabled,
@@ -172,6 +161,40 @@ internal static partial class CenterBindings
             Locked = () => SelectRoleMapNameHint.Locked, SetLocked = SelectRoleMapNameHint.SetLocked,
             Reset = SelectRoleMapNameHint.ResetLayout,
         });
+    }
+
+    // Its window can also stay open with nothing on it.
+    private static bool FightOn() => SimpleSingletonProvider<UIManager>.hasInstance
+        && ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst)?.contentPane is UIFightWindow fight && fight.step?.selectedIndex > 0;
+
+    private static int FightStyle() => (int)FightHudSettings.Style;
+
+    private static void SetFightStyle(int style) => FightHudSettings.Style = (FightHudStyle)style;
+
+    private static CenterPlace Shared(string name, FightPlace place, FightHudStyle style) => InFight(name, place, style, () => FightHudSettings.Size(place),
+        v => FightHudSettings.SetSize(place, FightScale(v)), FightHudSettings.LeastSize, FightHudSettings.MostSize, 1f);
+
+    // A part of what is shown in a fight. It is only there in this style. twice: there is one on each side, and how far they are
+    // from where they belong counts away from the middle. The arrows are about the left one, and the right one mirrors it.
+    private static CenterPlace InFight(string name, FightPlace place, FightHudStyle style, Func<float> scale, Action<float> setScale, float least, float most, float normal, bool twice = false)
+    {
+        float right = twice ? -1f : 1f;
+        return new CenterPlace
+        {
+            Name = name,
+            Scale = scale, SetScale = setScale, LeastScale = least, MostScale = most,
+            X = () => FightHudSettings.X(place) * right, SetX = v => FightHudSettings.SetX(place, v * right),
+            LeastX = -FightHudSettings.FarX, MostX = FightHudSettings.FarX,
+            Y = () => FightHudSettings.Y(place), SetY = v => FightHudSettings.SetY(place, v),
+            LeastY = -FightHudSettings.FarY, MostY = FightHudSettings.FarY,
+            Reset = () =>
+            {
+                setScale(normal);
+                FightHudSettings.BringHome(place);
+            },
+            Show = on => FightHudPlacing.Show(place, on),
+            There = () => FightHudSettings.Style == style,
+        };
     }
 
     // The old pages keep these sizes in steps of 5%.

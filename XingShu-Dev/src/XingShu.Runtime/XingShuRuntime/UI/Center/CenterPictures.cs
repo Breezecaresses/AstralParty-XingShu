@@ -15,6 +15,8 @@ internal static class CenterPictures
         internal float X, Y, W;
         // Shows only for a moment in a match, so it is not on the board when the window is open.
         internal bool Moment, Lobby, Dark;
+        // Of a fight, and drawn in the style that is chosen for them.
+        internal bool Fight;
         internal Action<CenterSketch> Draw;
     }
 
@@ -41,7 +43,7 @@ internal static class CenterPictures
         ["monster-route"] = Match(430, 110, 330, MonsterRoute),
         ["monster-status"] = Match(680, 230, 260, MonsterStatus),
         ["event-spawn-preview"] = Match(600, 0, 330, EventSpawn),
-        ["knockback-preview"] = Match(640, 220, 300, Knockback),
+        ["knockback-preview"] = Fight(Knockback),
         ["player-combat-hud"] = Match(0, 200, 330, CombatHud),
         ["player-star-buffs"] = Match(0, 50, 260, StarBuffs),
         ["auto-praise"] = Match(0, 50, 260, AutoPraise),
@@ -49,9 +51,9 @@ internal static class CenterPictures
         ["battle-stats"] = Match(660, 20, 300, BattleStats),
         ["shop-tracker"] = Moment(640, 180, 310, ShopTracker),
         ["chip-tracker"] = Moment(640, 180, 310, ChipTracker),
-        ["defense-hint"] = Moment(280, 150, 400, DefenseHint, true),
-        ["combat-card-points"] = Moment(280, 140, 400, CardPoints, true),
-        ["combat-detail-hud"] = Moment(280, 140, 400, CombatDetail, true),
+        ["defense-hint"] = Fight(DefenseHint),
+        ["combat-card-points"] = Fight(CardPoints),
+        ["combat-detail-hud"] = Fight(CombatDetail),
         ["megath-damage"] = Moment(280, 150, 400, Megath, true),
         ["skill-choice-showcase"] = Moment(280, 140, 400, SkillChoice, true),
         ["voice-subtitle"] = Match(280, 330, 400, VoiceSubtitle),
@@ -81,22 +83,28 @@ internal static class CenterPictures
 
     private static Picture Lobby(float x, float y, float w, Action<CenterSketch> draw) => new Picture { X = x, Y = y, W = w, Draw = draw, Lobby = true };
 
+    // Everything is closer together than it is, or nobody could read it. What can be seen is 480 by 210.
+    private static Picture Fight(Action<CenterSketch> draw) => new Picture { X = 0f, Y = -30f, W = 480f, Draw = draw, Moment = true, Fight = true };
+
+    /// <summary>The style in which a fight is shown, as its number among the options. Whoever knows the settings puts it here.</summary>
+    internal static Func<int> FightStyle = () => 0;
+
     internal static bool Has(string id) => Pictures.ContainsKey(id);
 
     /// <summary>It is there all the time during a match, right behind the window.</summary>
     internal static bool OnTheBoard(string id) => Pictures.TryGetValue(id, out Picture picture) && !picture.Lobby && !picture.Moment;
 
-    // The picture does not change while the window is open, so it is drawn only once.
+    // Apart from its style a picture does not change while the window is open, so it is drawn only once.
     private static readonly Dictionary<string, CenterNode> Drawn = new Dictionary<string, CenterNode>();
 
     internal static void Forget() => Drawn.Clear();
 
     internal static void Draw(CenterNode into, string id, bool on, float w, float h)
     {
-        string key = id + (on ? "+" : "-") + (int)w;
+        Picture picture = Pictures[id];
+        string key = id + (on ? "+" : "-") + (picture.Fight ? FightStyle() + "/" : "") + (int)w;
         if (!Drawn.TryGetValue(key, out CenterNode art))
         {
-            Picture picture = Pictures[id];
             Drawn[key] = art = new CenterNode(CenterShape.Group, 0f, 0f, w, h, key) { Clip = true };
             float scale = w / picture.W;
             var sketch = new CenterSketch(art, picture.X, picture.Y + (picture.W * 9f / 16f - h / scale) * .5f, scale, w, h);
@@ -104,6 +112,7 @@ internal static class CenterPictures
             art.Add(new CenterNode(CenterShape.Dots, 0f, 0f, w, h) { Color = 0x2F2942 });
             if (picture.Dark && on) sketch.Light = .42f;
             if (picture.Lobby) TheLobby(sketch);
+            else if (picture.Fight) TheFight(sketch);
             else TheMatch(sketch);
             sketch.Light = 1f;
             // Still there, but clearly not in use.
@@ -182,6 +191,29 @@ internal static class CenterPictures
         s.Head(127, 26f, 492f, 36f, .6f);
         for (int i = 0; i < 4; i++) s.Words(menu[i], 886f, 84f + i * 78f, 26f, CenterInk.Soft, Middle, true);
         s.Words("开始游戏", 833f, 415f, 32f, CenterInk.Soft, Middle, true);
+    }
+
+    private static void TheFight(CenterSketch s)
+    {
+        s.Oval(240f, 138f, 268f, 50f, 0x342D49);
+        s.Oval(240f, 138f, 196f, 34f, 0x3E3756);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            // The plate with the points, the health, and one of the two buttons of whoever is attacked.
+            s.Box(240f + side * 122f - 56f, 77f, 112f, 17f, 0x5C5479, 8.5f);
+            s.Coin(240f + side * 74f, 85.5f, 13f, 0x6D648C);
+            s.Box(240f + side * 151f - 21f, 121f, 42f, 16f, 0x5C5479, 8f);
+            s.Heart(240f + side * 151f - 17f, 122.5f, 13f, 0x9D96B4);
+            s.Coin(240f + side * 34f, 196f, 21f, 0x5C5479, 4f);
+        }
+        Blade(s, 158f, 77.5f, 16f, 0x9D96B4);
+        s.Shield(305.5f, 77f, 17f, 0x9D96B4);
+        s.Head(1071, 112f, 94f, 38f);
+        s.Head(116, 330f, 94f, 38f);
+        s.Words("ATTACK", 106f, 90.5f, 13f, CenterInk.Soft, Middle, true);
+        s.Words("DEFENSE", 374f, 90.5f, 13f, CenterInk.Soft, Middle, true);
+        s.Words("防御", 206f, 201.5f, 15f, CenterInk.Soft, Middle, true);
+        s.Words("闪避", 274f, 201.5f, 15f, CenterInk.Soft, Middle, true);
     }
 
     // ── What is added ──
@@ -301,21 +333,6 @@ internal static class CenterPictures
         s.Words("2 轮后出现 1 只怪", 742f, 39.5f, 15f, CenterSketch.OnViolet);
     }
 
-    private static void Knockback(CenterSketch s)
-    {
-        float x = D4[0], y = D4[1];
-        var arc = new float[26];
-        for (int i = 0; i < 13; i++)
-        {
-            float t = i / 12f, u = 1f - t;
-            arc[i * 2] = x + 24f + 2f * u * t * 34f + t * t * 74f;
-            arc[i * 2 + 1] = y - 26f - 2f * u * t * 42f - t * t * 52f;
-        }
-        s.Lines(10f, Ink, arc);
-        s.Dotted(5f, 10f, Yellow, arc);
-        s.Chip(x + 24f, y - 14f, 96f, "击飞 75%", Yellow, OnYellow, 16f);
-    }
-
     private static void CombatHud(CenterSketch s)
     {
         float x = A2[0], y = A2[1];
@@ -412,50 +429,221 @@ internal static class CenterPictures
         }
     }
 
-    private static void DefenseHint(CenterSketch s)
-    {
-        s.Box(330f, 192f, 142f, 108f, Plate, 10f, 4f, Yellow);
-        s.Box(488f, 192f, 142f, 108f, Plate, 10f, 4f);
-        s.Words("防御", 401f, 226f, 22f, White);
-        s.Words("62%", 401f, 279f, 40f, Yellow);
-        s.Words("闪避", 559f, 226f, 22f, CenterInk.Soft);
-        s.Words("38%", 559f, 279f, 40f, CenterInk.Soft);
-        s.Chip(336f, 312f, 130f, "存活率更高", Yellow, OnYellow, 16f);
-    }
+    // What is added to a fight, in the style that is chosen. Dark strips say what there is, slips of paper how likely something
+    // is and what to do.
+    private enum Part { Points, States, Odds, Advice }
 
-    private static void CardPoints(CenterSketch s)
-    {
-        s.Card(346f, 166f, 100f, 136f, 0);
-        s.Card(514f, 166f, 100f, 136f, 1);
-        s.Box(360f, 288f, 72f, 38f, CenterSketch.Red, 8f);
-        s.Box(528f, 288f, 72f, 38f, CenterSketch.Blue, 8f);
-        s.Words("+5", 396f, 316.5f, 27f, White, Middle, true);
-        s.Words("+3", 564f, 316.5f, 27f, White, Middle, true);
-        s.Words("VS", 480f, 248f, 34f, Yellow, Middle, true);
-    }
+    private const int Good = 0xB9EC5C, Mute = 0x5E5776, Defending = 0x12DDF2, Well = 0x1B1726;
 
-    private static void CombatDetail(CenterSketch s)
+    private static void CardPoints(CenterSketch s) => InFight(s, Part.Points);
+
+    private static void CombatDetail(CenterSketch s) => InFight(s, Part.States);
+
+    private static void Knockback(CenterSketch s) => InFight(s, Part.Odds);
+
+    private static void DefenseHint(CenterSketch s) => InFight(s, Part.Advice);
+
+    // The parts of the other three features are there as well, but not lit: one also chooses the style by this picture.
+    private static void InFight(CenterSketch s, Part own)
     {
-        for (int side = 0; side < 2; side++)
+        int style = FightStyle();
+        // First all shapes and then all words, so the shapes stay one mesh.
+        for (int pass = 0; pass < 2; pass++)
         {
-            float x = side == 0 ? 318f : 506f;
-            s.Box(x, 268f, 136f, 34f, Plate, 9f);
-            for (int i = 0; i < 3; i++)
+            if (style == 1) OnBoard(s, own, pass > 0);
+            else if (style == 2) OnShelf(s, own, pass > 0);
+            else Beside(s, own, pass > 0);
+        }
+    }
+
+    private static void Lit(CenterSketch s, bool lit) => s.Light = lit ? 1f : .42f;
+
+    private static void Beside(CenterSketch s, Part own, bool words)
+    {
+        Lit(s, own == Part.Points);
+        Points(s, 178f, 62f, true, true, true, words);
+        Points(s, 302f, 62f, false, true, true, words);
+        Lit(s, own == Part.States);
+        States(s, 62f, 129f, true, 24f, words);
+        States(s, 418f, 129f, false, 24f, words);
+        Lit(s, own == Part.Odds || own == Part.Advice);
+        // Whoever is told what to do is not told the odds as well.
+        if (own != Part.Advice)
+        {
+            Chance(s, 346f, 153f, 90f, "击飞", "50%", Yellow, words);
+            return;
+        }
+        Paper(s, 22f, 192f, 68f, 23f, Mute, words, "掉 2~7 血");
+        Chance(s, 90f, 192f, 90f, "存活", "83%", Good, words);
+        Advised(s, 96f, 174f, words);
+        Chance(s, 300f, 192f, 90f, "躲开", "33%", White, words);
+        Paper(s, 390f, 192f, 62f, 23f, Mute, words, "失手会倒");
+    }
+
+    private static void OnBoard(CenterSketch s, Part own, bool words)
+    {
+        const float Mid = 28f, Gap = 50f;
+        float left = Gap + Wide(true, false, true) + 7f, right = Gap + Wide(false, false, true) + 7f;
+        Lit(s, own != Part.States);
+        if (!words) Strip(s, 240f - left, Mid - 17f, left + right, 34f, 17f);
+        Lit(s, own == Part.Points);
+        Points(s, 240f - Gap, Mid, true, false, true, words);
+        Points(s, 240f + Gap, Mid, false, false, true, words);
+        Lit(s, own == Part.States);
+        States(s, 115f, 62.5f, true, 24f, words);
+        States(s, 365f, 62.5f, false, 24f, words);
+        Lit(s, own == Part.Odds || own == Part.Advice);
+        if (own != Part.Advice)
+        {
+            Chance(s, 195f, Mid, 90f, "击飞", "50%", Yellow, words);
+            return;
+        }
+        Chance(s, 195f, Mid, 90f, "存活", "83%", Good, words);
+        Paper(s, 122f, 62f, 74f, 20f, Good, words, "建议点防御");
+        Paper(s, 196f, 62f, 162f, 20f, White, words, "掉 2~7 血；闪避躲开 33%");
+    }
+
+    private static void OnShelf(CenterSketch s, Part own, bool words)
+    {
+        const float Mid = 156f, Icon = 20f, Icons = 2f * Icon + 10f;
+        // With both answers on it there is no room for the cards.
+        bool cards = own != Part.Advice;
+        float gap = cards ? 50f : 88f, left = gap + Wide(true, false, cards) + 7f, right = gap + Wide(false, false, cards) + 7f;
+        Lit(s, true);
+        if (!words) Strip(s, 240f - left - Icons, Mid - 16f, left + right + 2f * Icons, 32f, 9f);
+        Lit(s, own == Part.Points);
+        Points(s, 240f - gap, Mid, true, false, cards, words);
+        Points(s, 240f + gap, Mid, false, false, cards, words);
+        Lit(s, own == Part.States);
+        States(s, 240f - left, Mid, true, Icon, words);
+        States(s, 240f + right, Mid, false, Icon, words);
+        Lit(s, own == Part.Odds || own == Part.Advice);
+        if (own != Part.Advice)
+        {
+            Chance(s, 195f, Mid, 90f, "击飞", "50%", Yellow, words);
+            return;
+        }
+        Chance(s, 157f, Mid, 80f, "存活", "83%", Good, words);
+        Advised(s, 163f, Mid - 18f, words);
+        Chance(s, 243f, Mid, 80f, "躲开", "33%", White, words);
+    }
+
+    // What the points of one side are made of, from its inner end at x outwards: the sum, the die, a card with what it adds, and
+    // what he has himself. strip: with a strip of its own. Then the sum is only there once the die has been thrown.
+    private static void Points(CenterSketch s, float x, float y, bool attacker, bool strip, bool cards, bool words)
+    {
+        float side = attacker ? -1f : 1f, at = 7f;
+        if (!words)
+        {
+            float wide = Wide(attacker, strip, cards), left = attacker ? x - wide : x;
+            if (strip) Strip(s, left, y - 11f, wide, 22f, 11f);
+            else s.Rect(left, y - 11f, wide, 22f, 11f, Well);
+        }
+        if (attacker || !strip)
+        {
+            float middle = x + side * 13f, mid = strip ? y - 2f : y;
+            if (words) s.Words(attacker ? (cards ? "15" : "10") : (cards ? "7" : "4"), middle, mid + 6f, 17f, White, Middle, attacker);
+            else
             {
-                s.Box(x + 5f + i * 44f, 184f, 38f, 38f, i == 0 ? 0x7A1C26 : i == 1 ? 0x14556B : 0x6A5312, 7f);
-                if (i == 0) s.Sword(x + 11f, 190f, 26f, 0xFF8A90);
-                else if (i == 1) s.Shield(x + 55f, 190f, 26f, 0x7FE3FA);
-                else s.Star(x + 112f, 203f, 15f, Yellow);
+                s.Rect(middle - 16f, mid - 15f, 32f, 30f, 8.5f, Ink);
+                s.Box(middle - 13f, mid - 12f, 26f, 24f, attacker ? CenterSketch.Red : Plate, 6f, 2f, attacker ? White : Defending);
             }
+            at = 31f;
         }
-        for (int side = 0; side < 2; side++)
+        if (attacker)
         {
-            float x = side == 0 ? 318f : 506f;
-            s.Words("+2", x + 24f, 243f, 20f, White, Middle, true);
-            s.Words("+1", x + 68f, 243f, 20f, White, Middle, true);
-            s.Words("2 轮", x + 112f, 243f, 17f, Yellow, Middle, true);
-            s.Words(side == 0 ? "攻击 6" : "防御 4", x + 68f, 292f, 20f, Yellow);
+            float middle = x - at - 8f;
+            if (!words)
+            {
+                s.Box(middle - 8f, y - 8f, 16f, 16f, White, 3.5f, 2f);
+                for (int i = 0; i < 4; i++) s.Circle(middle + (i % 2 == 0 ? -3.7f : 3.7f), y + (i < 2 ? -3.7f : 3.7f), 1.7f, Ink);
+            }
+            at += 21f;
         }
+        if (cards)
+        {
+            float card = x + side * (at + 13f) - 11.5f, top = y - 19f;
+            if (words) s.Words(attacker ? "+5" : "+3", card + 18f, top + 6.5f, 12f, White);
+            else
+            {
+                s.Card(card, top, 23f, 29f, attacker ? 0 : 1);
+                s.Box(card + 7f, top - 4f, 22f, 14f, attacker ? CenterSketch.Red : 0x1E86F0, 4f, 2f);
+            }
+            at += 32f;
+        }
+        if (words) s.Words(attacker ? "6" : "4", x + side * (at + 6f), y + 6.5f, 19f, White);
+        else if (attacker) Blade(s, x - at - 30f, y - 8f, 16f, CenterSketch.Red);
+        else s.Shield(x + at + 14f, y - 7.5f, 15f);
+    }
+
+    private static float Wide(bool attacker, bool strip, bool cards) => (attacker || !strip ? 31f : 7f) + (attacker ? 21f : 0f) + (cards ? 32f : 0f) + 35f;
+
+    // Two of them, from the inner end at x outwards.
+    private static void States(CenterSketch s, float x, float y, bool attacker, float size, bool words)
+    {
+        float top = y - size * .5f, near = attacker ? x - size : x, far = attacker ? near - size - 5f : near + size + 5f, half = size * .5f;
+        if (words)
+        {
+            s.Words("2", near + size - 1f, top + size + 1.5f, size * .54f, White, Middle, true);
+            s.Words("3", near + size - 1f, top + size * .3f, size * .46f, Yellow, Middle, true);
+            return;
+        }
+        s.Box(near, top, size, size, attacker ? 0xD9202C : 0x1E86F0, 4f, 2.4f);
+        if (attacker)
+        {
+            for (int i = 0; i < 2; i++)
+                s.Lines(size * .14f, i == 0 ? White : Yellow, near + size * .22f, top + size * (.5f + i * .28f), near + half, top + size * (.24f + i * .28f), near + size * .78f, top + size * (.5f + i * .28f));
+            // A skill that is ready.
+            s.Circle(far + half, y, half + 1.4f, Ink);
+            s.Coin(far + half, y, half - 1.6f, Well, 3f, 0x6BE65A);
+            s.Star(far + half, y, size * .32f, Yellow);
+            return;
+        }
+        s.Shield(near + size * .16f, top + size * .16f, size * .68f, White);
+        // He will hit back.
+        s.Box(far, top, size, size, White, 4f, 2.4f);
+        Blade(s, far + size * .12f, top + size * .12f, size * .76f, CenterSketch.Red);
+    }
+
+    private static void Chance(CenterSketch s, float x, float y, float w, string what, string percent, int paper, bool words)
+    {
+        float size = w * .15f;
+        Paper(s, x, y, w, 23f, paper, words);
+        if (!words) return;
+        s.Words(what, x + w * .085f, y + size * .37f, size, Ink, Left);
+        s.Words(percent, x + w * .925f, y + size * .48f, size * 1.36f, Ink, Right);
+    }
+
+    private static void Advised(CenterSketch s, float x, float y, bool words) => Paper(s, x, y, 34f, 15f, Yellow, words, "建议");
+
+    // A slip that leans to the right. y: its middle.
+    private static void Paper(CenterSketch s, float x, float y, float w, float h, int color, bool words, string text = null)
+    {
+        const float Size = 12f;
+        if (words)
+        {
+            if (text != null) s.Words(text, x + w * .5f, y + Size * .37f, Size, color == Mute ? White : Ink);
+            return;
+        }
+        float half = h * .5f, lean = h * .13f;
+        float[] paper = { x + lean, y - half, x + w + lean, y - half, x + w - lean, y + half, x - lean, y + half };
+        s.Shape(paper, 2.2f, Ink);
+        s.Shape(paper, 0f, color);
+    }
+
+    private static void Strip(CenterSketch s, float x, float y, float w, float h, float round)
+    {
+        s.Rect(x - 2.8f, y - 2.8f, w + 5.6f, h + 5.6f, round + 2.8f, Ink);
+        s.Rect(x - 1.4f, y - 1.4f, w + 2.8f, h + 2.8f, round + 1.4f, 0xE4DFEE);
+        s.Rect(x, y, w, h, round, Plate);
+    }
+
+    // The sword of the sketch is made to lie behind a picture. Alone and this small nobody would take it for one.
+    private static void Blade(CenterSketch s, float x, float y, float size, int color)
+    {
+        s.Line(x + size * .12f, y + size * .88f, x + size * .4f, y + size * .6f, size * .16f, color);
+        s.Line(x + size * .16f, y + size * .46f, x + size * .54f, y + size * .84f, size * .15f, color);
+        s.Shape(new[] { x + size * .34f, y + size * .5f, x + size * .8f, y + size * .04f, x + size * .96f, y + size * .04f, x + size * .96f, y + size * .2f, x + size * .5f, y + size * .66f }, 0f, color);
     }
 
     private static void Megath(CenterSketch s)

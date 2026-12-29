@@ -28,6 +28,8 @@ namespace XingShuRuntime.Utilities
         internal int BuffId;
         internal int Count;
         internal int Rounds;
+        // What the game counts there: 轮 or 回合. Empty stands for 轮.
+        internal string RoundUnit;
         internal bool IsProperty;
         internal string Name;
         internal string Desc;
@@ -98,7 +100,7 @@ namespace XingShuRuntime.Utilities
     /// Pure-C# (zero UnityEngine dependency) evaluator for the standalone
     /// "更详细的进战数据" (combat-detail-hud) module.
     /// Produces structured icon-first badge records for native Buff icons, Relic chips,
-    /// active Hero skills, and Counter/Anti-Counter status, supporting excluded buff IDs
+    /// active Hero skills, and Counter/Anti-Counter status, supporting states excluded by number or by name
     /// and rich hover/detail descriptions.
     /// </summary>
     internal static class CombatDetailHudPolicy
@@ -179,22 +181,100 @@ namespace XingShuRuntime.Utilities
         internal const int BuffSuperVigorB = 5009602;
         internal const int BuffBerserk = 2000801;
         internal const int BuffFrenzy = 2002001;
+        internal const int BuffPlumage = 10460101;
 
-        private static readonly char[] IdSeparators = { ',', '，', ';', '；', ' ', '\t', '\r', '\n' };
+        private const string CounterSuffix = "计数";
+        private static readonly char[] ExclusionSeparators = { ',', '，', '、', ';', '；', '\r', '\n' };
+        private static readonly char[] NumberSigns = { '#', '＃' };
+        private static readonly char[] OpeningBrackets = { '(', '（' };
 
+        // The numbers in what somebody has entered. Everything else in there is a name.
         internal static HashSet<int> ParseIdSet(string raw)
         {
             var set = new HashSet<int>();
-            if (string.IsNullOrWhiteSpace(raw)) return set;
-            string[] parts = raw.Split(IdSeparators, StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 0; i < parts.Length; i++)
+            ReadExclusions(raw, set, null);
+            return set;
+        }
+
+        // The names in it, as they were entered. Two that mean the same are there once.
+        internal static List<string> ParseNames(string raw)
+        {
+            var names = new List<string>();
+            ReadExclusions(raw, null, names);
+            return names;
+        }
+
+        // The same names in the form that NameKey gives them, to look something up in.
+        internal static HashSet<string> ParseNameKeys(string raw)
+        {
+            var keys = new HashSet<string>();
+            List<string> names = ParseNames(raw);
+            for (int i = 0; i < names.Count; i++) keys.Add(NameKey(names[i]));
+            return keys;
+        }
+
+        // How it is stored: the numbers first, then the names.
+        internal static string NormalizeExclusions(string raw)
+        {
+            string ids = SerializeIdSet(ParseIdSet(raw));
+            string names = string.Join(",", ParseNames(raw));
+            return ids.Length > 0 && names.Length > 0 ? ids + "," + names : ids + names;
+        }
+
+        private static void ReadExclusions(string raw, HashSet<int> ids, List<string> names)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            HashSet<string> seen = names != null ? new HashSet<string>() : null;
+            string[] items = raw.Split(ExclusionSeparators, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < items.Length; i++)
             {
-                if (int.TryParse(parts[i].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) && id > 0)
+                // A name may have spaces inside. Numbers may be separated by nothing else.
+                string[] words = items[i].Trim().TrimStart(NumberSigns).Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (words.Length == 0) continue;
+                bool numbers = true;
+                for (int j = 0; j < words.Length && numbers; j++) numbers = IsNumber(words[j]);
+                if (!numbers)
                 {
-                    set.Add(id);
+                    if (names == null) continue;
+                    string name = string.Join(" ", words);
+                    if (seen.Add(NameKey(name))) names.Add(name);
+                    continue;
+                }
+                if (ids == null) continue;
+                for (int j = 0; j < words.Length; j++)
+                {
+                    if (int.TryParse(words[j].TrimStart(NumberSigns), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) && id > 0) ids.Add(id);
                 }
             }
-            return set;
+        }
+
+        // One that is too long or below 0 is of no use, but it is no name either.
+        private static bool IsNumber(string word)
+        {
+            string digits = word.TrimStart(NumberSigns);
+            int start = digits.StartsWith("-", StringComparison.Ordinal) ? 1 : 0;
+            if (digits.Length == start) return false;
+            for (int i = start; i < digits.Length; i++)
+            {
+                if (digits[i] < '0' || digits[i] > '9') return false;
+            }
+            return true;
+        }
+
+        // What is left of a name when two are compared: no spaces, no capitals, and neither brackets nor 计数 at the end.
+        internal static string NameKey(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return string.Empty;
+            string key = name.Trim().Replace(" ", "").Replace("\u3000", "").Replace("\u00A0", "").ToLowerInvariant();
+            while (true)
+            {
+                int end = key.Length;
+                if (key[end - 1] == ')' || key[end - 1] == '）') end = key.LastIndexOfAny(OpeningBrackets);
+                else if (key.EndsWith(CounterSuffix, StringComparison.Ordinal)) end -= CounterSuffix.Length;
+                // Nothing at the end, or nothing but that.
+                if (end <= 0 || end == key.Length) return key;
+                key = key.Substring(0, end);
+            }
         }
 
         internal static string SerializeIdSet(IEnumerable<int> ids)
@@ -216,7 +296,9 @@ namespace XingShuRuntime.Utilities
             bool includeRelics,
             bool includeAllBuffs,
             bool isChallengePhase,
-            HashSet<int> excludedBuffIds = null)
+            HashSet<int> excludedBuffIds = null,
+            HashSet<string> excludedNames = null,
+            bool attacks = true)
         {
             var result = new List<CombatBadgeItem>(20);
             if (self == null) return result;
@@ -243,12 +325,12 @@ namespace XingShuRuntime.Utilities
 
             // 1. 绝境保命 / 护盾 / 鼠鼠护盾 (Priority 2..9)
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffInvincible, out var inv))
-                AddBuffBadge(result, inv, "无敌", "无敌", "本次战斗免受伤害", CombatTagTone.Gold, 2, isKey: true);
+                AddBuffBadge(result, inv, "无敌", "无敌", "不会受到伤害", CombatTagTone.Gold, 2, isKey: true);
 
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffMouseShieldPve, out var mShieldPve))
-                AddBuffBadge(result, mShieldPve, "鼠盾", "鼠鼠护盾（PVE）", "受到伤害 -99", CombatTagTone.Green, 4, isKey: true);
+                AddBuffBadge(result, mShieldPve, "鼠盾", "鼠鼠护盾（PVE）", "下次受到的伤害 -99", CombatTagTone.Green, 4, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffMouseShieldPvp, out var mShieldPvp))
-                AddBuffBadge(result, mShieldPvp, "鼠盾", "鼠鼠护盾（PVP）", "受到伤害 -3", CombatTagTone.Green, 4, isKey: true);
+                AddBuffBadge(result, mShieldPvp, "鼠盾", "鼠鼠护盾（PVP）", "下次受到的伤害 -3", CombatTagTone.Green, 4, isKey: true);
 
             // 气垫 (安全气囊 50086) + 充能层数 (10014)
             bool hasAirbag = includeRelics && self.HasRelic(RelicAirbag);
@@ -259,13 +341,13 @@ namespace XingShuRuntime.Utilities
                     result,
                     self,
                     RelicAirbag,
-                    defaultQuality: 3,
+                    defaultQuality: 2,
                     shortLabel: ready ? "气垫✓" : "气垫",
                     fallbackTitle: "安全气囊（气垫）",
                     countText: ready ? Num(energy) : (Num(energy) + "/6"),
                     roundText: ready ? "✓" : "",
-                    subtitle: ready ? $"金色筹码 · 充能 {energy}/6 已就绪" : $"金色筹码 · 充能 {energy}/6 未满",
-                    tactical: ready ? "充能 ≥ 6，本次战斗可免受致命伤害" : $"充能不足 6 层（当前 {energy}），暂不触发免死",
+                    subtitle: ready ? $"充能 {energy}/6 已就绪" : $"充能 {energy}/6 未满",
+                    tactical: "受到超过当前生命值的伤害时，消耗 6 层充能，这次伤害变为 0",
                     tone: ready ? CombatTagTone.Green : CombatTagTone.Purple,
                     priority: ready ? 5 : 17,
                     isLit: ready);
@@ -279,19 +361,19 @@ namespace XingShuRuntime.Utilities
                 string energyTactical = hasAirbag
                     ? (energy >= 6 ? $"当前 {energy} 层（安全气囊已就绪）" : $"当前 {energy} 层（安全气囊还差 {6 - energy} 层）")
                     : $"当前充能 {energy} 层";
-                AddBuffBadge(result, energyBuff, "充能", "充能", energyTactical, CombatTagTone.Cyan, hasAirbag ? 6 : 18, isKey: true);
+                AddBuffBadge(result, energyBuff, "充能", "充能", energyTactical, CombatTagTone.Cyan, hasAirbag ? 6 : 18, isKey: true, adds: hasAirbag);
             }
 
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffBlock, out var block))
-                AddBuffBadge(result, block, "格挡", "格挡", "可格挡伤害", CombatTagTone.Green, 7, isKey: true);
+                AddBuffBadge(result, block, "格挡", "格挡", "不会受到伤害，被挑战后解除", CombatTagTone.Green, 7, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffSturdy, out var sturdy))
-                AddBuffBadge(result, sturdy, "坚固", "坚固", "单次受伤上限为 1", CombatTagTone.Green, 7, isKey: true);
+                AddBuffBadge(result, sturdy, "坚固", "坚固", "单次最多受到 1 点伤害", CombatTagTone.Green, 7, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffIronBarrel, out var barrel))
-                AddBuffBadge(result, barrel, "铁箍", "铁箍", "单次受伤上限为 1", CombatTagTone.Green, 7, isKey: true);
+                AddBuffBadge(result, barrel, "铁箍", "铁箍", "每次最多受到 1 点伤害", CombatTagTone.Green, 7, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffDeepRefit, out var deepRefit))
-                AddBuffBadge(result, deepRefit, "深改", "深度改造", "触发限伤保护", CombatTagTone.Green, 8, isKey: true);
+                AddBuffBadge(result, deepRefit, "深改", "深度改造", "受到的伤害降低为 0", CombatTagTone.Green, 8, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffEvade, out var evade))
-                AddBuffBadge(result, evade, "闪身", "闪身", "闪避相关防御增益", CombatTagTone.Cyan, 9, isKey: true);
+                AddBuffBadge(result, evade, "闪身", "闪身", "战斗时总是选择闪避", CombatTagTone.Cyan, 9, isKey: true);
 
             // 2. 反击 & 禁止反击
             if (self.CanNotFightBack)
@@ -365,7 +447,7 @@ namespace XingShuRuntime.Utilities
                     buffMap.TryGetValue(PropCounter, out var cBuff);
                     if (cBuff.BuffId <= 0) cBuff = new CombatBuffSnapshot { BuffId = PropCounter, Count = counterCount, IsProperty = true, Name = "反击" };
                     else cBuff.Count = Math.Max(cBuff.Count, counterCount);
-                    AddBuffBadge(result, cBuff, "反击", "反击", $"拥有 {counterCount} 层反击计数", CombatTagTone.Gold, 9, isKey: true);
+                    AddBuffBadge(result, cBuff, "反击", "反击", $"拥有 {counterCount} 层反击", CombatTagTone.Gold, 9, isKey: true);
                 }
                 if (includeRelics && self.HasRelic(RelicSwordShield))
                 {
@@ -378,8 +460,8 @@ namespace XingShuRuntime.Utilities
                         fallbackTitle: "剑盾挂坠",
                         countText: "",
                         roundText: "",
-                        subtitle: "反击类关键筹码",
-                        tactical: "满足条件时可触发反击效果",
+                        subtitle: "反击类筹码",
+                        tactical: "每轮第一次被挑战后，立即反击对方；攻击力 +1，防御力 +1",
                         tone: CombatTagTone.Gold,
                         priority: 15,
                         isLit: !self.CanNotFightBack);
@@ -387,17 +469,18 @@ namespace XingShuRuntime.Utilities
             }
 
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffSkyRocket, out var rocket))
-                AddBuffBadge(result, rocket, "禁反", "高升炮", "禁止对手反击", CombatTagTone.Gold, 16, isKey: true);
+                AddBuffBadge(result, rocket, "禁反", "高升炮", "无法反击", CombatTagTone.Gold, 16, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffHideAura, out var hideAura))
-                AddBuffBadge(result, hideAura, "遮蔽", "遮蔽气息", "禁止反击 / 隐蔽状态", CombatTagTone.Cyan, 16, isKey: true);
+                AddBuffBadge(result, hideAura, "遮蔽", "遮蔽气息", "无法被挑战，无法被反击，不会受到伤害", CombatTagTone.Cyan, 16, isKey: true);
 
             if (includeRelics && self.HasRelic(RelicAdrenalineEff))
             {
-                AddRelicBadge(result, self, RelicAdrenalineEff, 2, "肾上腺", "肾上腺素·高效", "", "", "禁反击筹码", "触发期间禁止反击", CombatTagTone.Gold, 25, isLit: true);
+                bool low = self.MaxHp <= 0 || self.Hp * 2 <= self.MaxHp;
+                AddRelicBadge(result, self, RelicAdrenalineEff, 2, "肾上腺", "肾上腺素·高效", "", "", low ? "禁反击筹码" : "生命值高于上限的一半", "生命值不超过上限的一半时，攻击力 +8，且无法被反击", CombatTagTone.Gold, 25, isLit: low);
             }
             if (includeRelics && self.HasRelic(RelicTwinKoi))
             {
-                AddRelicBadge(result, self, RelicTwinKoi, 3, "双鲤", "交错双鲤", "", "", "禁反击筹码", "触发期间禁止反击", CombatTagTone.Gold, 26, isLit: true);
+                AddRelicBadge(result, self, RelicTwinKoi, 3, "双鲤", "交错双鲤", "", "", "禁反击筹码", "攻击骰点只会是 6 点，且无法被反击", CombatTagTone.Gold, 26, isLit: true);
             }
 
             // 3. 摩西 (125) 专属 Buff 层数 & 技能
@@ -406,15 +489,15 @@ namespace XingShuRuntime.Utilities
                 int stacks = Math.Max(1, moxiPrec.Count);
                 moxiPrec.Count = stacks;
                 AddBuffBadge(result, moxiPrec, "精密", "精密技巧",
-                    $"第 {stacks}/3 层：攻击 +{stacks * 2}，闪避保底 +{stacks}",
-                    CombatTagTone.Gold, 10, isKey: true, countOverride: $"{stacks}/3");
+                    $"第 {stacks}/3 层：攻击 +{stacks * 2}，闪避最小骰点 +{stacks}",
+                    CombatTagTone.Gold, 10, isKey: true, countOverride: $"{stacks}/3", adds: true);
             }
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffMoxiPrecisionAtk, out var moxiAtk))
-                AddBuffBadge(result, moxiAtk, "精攻", "精密攻击", "攻击力 +4", CombatTagTone.Gold, 11, isKey: true);
+                AddBuffBadge(result, moxiAtk, "精攻", "精密攻击", "下次交战时攻击力 +4", CombatTagTone.Gold, 11, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffMoxiFlawPve, out var flawPve))
-                AddBuffBadge(result, flawPve, "破绽", "摩西破绽（PVE）", "目标带有摩西破绽标记", CombatTagTone.Red, 10, isKey: true);
+                AddBuffBadge(result, flawPve, "破绽", "摩西破绽（PVE）", "与摩西交战时，攻击和防御骰点变为 0", CombatTagTone.Red, 10, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffMoxiFlawPvp, out var flawPvp))
-                AddBuffBadge(result, flawPvp, "破绽", "摩西破绽（PVP）", "目标带有摩西破绽标记", CombatTagTone.Red, 10, isKey: true);
+                AddBuffBadge(result, flawPvp, "破绽", "摩西破绽（PVP）", "下一次交战时，攻击和防御骰点最大为 3", CombatTagTone.Red, 10, isKey: true);
 
             if (!self.IsMonster && self.HeroId == HeroMoxi && self.ActiveSkillCd >= 0)
             {
@@ -429,9 +512,9 @@ namespace XingShuRuntime.Utilities
 
             // 4. 蓝海晴 (114) 印记 & 技能
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffLanHaiqingMarkPve, out var lhqPve))
-                AddBuffBadge(result, lhqPve, "虚弱", "虚弱印记（蓝海晴）", "受到伤害 +1，击倒额外 +3 星币", CombatTagTone.Red, 10, isKey: true);
+                AddBuffBadge(result, lhqPve, "虚弱", "虚弱印记（蓝海晴）", "受到的伤害 +1，被击倒时蓝海晴获得 3 星币", CombatTagTone.Red, 10, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffLanHaiqingMarkPvp, out var lhqPvp))
-                AddBuffBadge(result, lhqPvp, "宿命", "宿命回响（蓝海晴）", "受到伤害 +1，击倒额外 +4 星币", CombatTagTone.Red, 10, isKey: true);
+                AddBuffBadge(result, lhqPvp, "宿命", "宿命回响（蓝海晴）", "受到的伤害 +1，被击倒时蓝海晴获得 4 星币", CombatTagTone.Red, 10, isKey: true);
 
             if (!self.IsMonster && self.HeroId == HeroLanHaiqing && self.ActiveSkillCd >= 0)
             {
@@ -448,8 +531,8 @@ namespace XingShuRuntime.Utilities
             if (markCount > 0 && !IsExcluded(PropMark))
             {
                 consumedBuffIds.Add(PropMark);
-                bool hasHawkeye = includeRelics && opponent != null && opponent.HasRelic(RelicHawkeye);
-                bool hasShuriken = includeRelics && opponent != null && opponent.HasRelic(RelicShuriken);
+                bool hasHawkeye = includeRelics && !attacks && opponent != null && opponent.HasRelic(RelicHawkeye);
+                bool hasShuriken = includeRelics && self.IsMonster && opponent != null && opponent.HasRelic(RelicShuriken);
                 string syn = hasHawkeye && hasShuriken ? "，对手持有【鹰眼瞄具 + 忍术飞镖】"
                     : hasHawkeye ? "，对手持有【鹰眼瞄具】"
                     : hasShuriken ? "，对手持有【忍术飞镖】"
@@ -458,71 +541,72 @@ namespace XingShuRuntime.Utilities
                 if (mBuff.BuffId <= 0) mBuff = new CombatBuffSnapshot { BuffId = PropMark, Count = markCount, IsProperty = true, Name = "标记" };
                 else mBuff.Count = Math.Max(mBuff.Count, markCount);
                 AddBuffBadge(result, mBuff, hasHawkeye || hasShuriken ? "标记!" : "标记", "标记",
-                    $"当前 {markCount} 层（受伤 +1{syn}）", CombatTagTone.Red, 8, isKey: true);
+                    $"受到的伤害 +1{syn}", CombatTagTone.Red, 8, isKey: true, adds: syn.Length > 0);
             }
 
             // Opponent synergy chips shown on the chip-holder side when relevant
+            // This one puts a mark on whoever it hits, so it always counts, but only for the one who attacks.
+            if (includeRelics && attacks && self.HasRelic(RelicHawkeye))
+                AddRelicBadge(result, self, RelicHawkeye, 2, "鹰眼", "鹰眼瞄具", "", "", "标记联动筹码", "攻击时先施加 1 层标记，再按标记层数的 2 倍增加攻击力", CombatTagTone.Gold, 19, isLit: true);
             if (includeRelics && opponent != null && opponent.MarkCount > 0)
             {
-                if (self.HasRelic(RelicHawkeye))
-                    AddRelicBadge(result, self, RelicHawkeye, 2, "鹰眼", "鹰眼瞄具", "", "", "标记联动筹码", "对手身带标记，鹰眼瞄具生效", CombatTagTone.Gold, 19, isLit: true);
-                if (self.HasRelic(RelicShuriken))
-                    AddRelicBadge(result, self, RelicShuriken, 2, "飞镖", "忍术飞镖", "", "", "标记联动筹码", "对手身带标记，忍术飞镖生效", CombatTagTone.Gold, 20, isLit: true);
+                if (opponent.IsMonster && self.HasRelic(RelicShuriken))
+                    AddRelicBadge(result, self, RelicShuriken, 2, "飞镖", "忍术飞镖", "", "", "标记联动筹码", "出牌数 +1；对怪物使用伤害效果牌时，额外造成标记层数的伤害", CombatTagTone.Gold, 20, isLit: true);
             }
 
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffMealShield, out var meal))
-                AddBuffBadge(result, meal, "餐盾", "餐点护盾", "受到伤害 -3", CombatTagTone.Green, 13, isKey: true);
+                AddBuffBadge(result, meal, "餐盾", "餐点护盾", "受到的伤害 -3，抵挡一次后消失", CombatTagTone.Green, 13, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffEquality, out var eq))
-                AddBuffBadge(result, eq, "平等", "人人平等", "受到伤害 -10", CombatTagTone.Green, 13, isKey: true);
+                AddBuffBadge(result, eq, "平等", "人人平等", "下次受到的伤害 -10", CombatTagTone.Green, 13, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffGuardOrb, out var orb))
-                AddBuffBadge(result, orb, "宝珠", "守护宝珠", "防御力 +9", CombatTagTone.Blue, 13, isKey: true);
+                AddBuffBadge(result, orb, "宝珠", "守护宝珠", "防御力 +9，受伤后移除", CombatTagTone.Blue, 13, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffReverseScaleA, out var rsA))
-                AddBuffBadge(result, rsA, "逆鳞", "逆鳞", "触发逆鳞强化状态", CombatTagTone.Gold, 14, isKey: true);
+                AddBuffBadge(result, rsA, "逆鳞", "逆鳞", "每层攻击力 +2，受到的伤害 -2", CombatTagTone.Gold, 14, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffReverseScaleB, out var rsB))
-                AddBuffBadge(result, rsB, "逆鳞", "逆鳞", "触发逆鳞强化状态", CombatTagTone.Gold, 14, isKey: true);
+                AddBuffBadge(result, rsB, "逆鳞", "逆鳞", "每层攻击力 +2，受到的伤害 -2", CombatTagTone.Gold, 14, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffLakeKing, out var lake))
-                AddBuffBadge(result, lake, "湖沼", "湖沼之王", "湖沼之王战斗加成", CombatTagTone.Blue, 14, isKey: true);
+                AddBuffBadge(result, lake, "湖沼", "湖沼之王", "每层攻击力 +1，受到的伤害 -1", CombatTagTone.Blue, 14, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffGoodLuck, out var luck))
-                AddBuffBadge(result, luck, "好运", "好运", "受到伤害 -2", CombatTagTone.Green, 19, isKey: true);
+                AddBuffBadge(result, luck, "好运", "好运", "下次受到的伤害 -2", CombatTagTone.Green, 19, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffBadLuck, out var badLuck))
-                AddBuffBadge(result, badLuck, "霉运", "霉运", "受到伤害 +2", CombatTagTone.Red, 19, isKey: true);
+                AddBuffBadge(result, badLuck, "霉运", "霉运", "下次受到的伤害 +2", CombatTagTone.Red, 19, isKey: true);
 
             if (TryTakeBuff(buffMap, consumedBuffIds, PropTaunt, out var taunt))
-                AddBuffBadge(result, taunt, "嘲讽", "嘲讽", "嘲讽目标状态", CombatTagTone.Red, 14, isKey: true);
+                AddBuffBadge(result, taunt, "嘲讽", "嘲讽", "只能向嘲讽自己的角色移动，无法攻击其他角色", CombatTagTone.Red, 14, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffPrecisionStrike, out var pStrike))
-                AddBuffBadge(result, pStrike, "精打", "精准打击", "精准打击易伤/强化", CombatTagTone.Red, 12, isKey: true);
+                AddBuffBadge(result, pStrike, "精打", "精准打击", "受到轨道轰炸的伤害 +1", CombatTagTone.Red, 12, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffInvestigateA, out var invA))
-                AddBuffBadge(result, invA, "调查", "调查目标", "被标记为调查目标", CombatTagTone.Red, 12, isKey: true);
+                AddBuffBadge(result, invA, "调查", "调查目标", "被击倒时触发秘密调查", CombatTagTone.Red, 12, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffInvestigateB, out var invB))
-                AddBuffBadge(result, invB, "调查", "调查目标", "被标记为调查目标", CombatTagTone.Red, 12, isKey: true);
+                AddBuffBadge(result, invB, "调查", "调查目标", "被击倒时触发秘密调查", CombatTagTone.Red, 12, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffAbyssMark, out var abyss))
-                AddBuffBadge(result, abyss, "渊蚀", "渊蚀印记", "渊蚀印记效果生效", CombatTagTone.Purple, 12, isKey: true);
+                AddBuffBadge(result, abyss, "渊蚀", "渊蚀印记", "每层使魔渊触须和赛克斯造成的伤害 +1", CombatTagTone.Purple, 12, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffIncorrectA, out var incA))
-                AddBuffBadge(result, incA, "不正", "不正确", "带有不正确减益", CombatTagTone.Red, 13, isKey: true);
+                AddBuffBadge(result, incA, "不正", "不正确", "希罗攻击该单位时攻击力 +3", CombatTagTone.Red, 13, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffIncorrectB, out var incB))
-                AddBuffBadge(result, incB, "不正", "不正确", "带有不正确减益", CombatTagTone.Red, 13, isKey: true);
+                AddBuffBadge(result, incB, "不正", "不正确", "希罗攻击该单位时攻击力 +2", CombatTagTone.Red, 13, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffFragileCore, out var fragile))
-                AddBuffBadge(result, fragile, "脆弱", "脆弱中枢", "受到额外易伤", CombatTagTone.Red, 13, isKey: true);
+                AddBuffBadge(result, fragile, "脆弱", "脆弱中枢", "每次受到伤害后，本轮受到的伤害 +1", CombatTagTone.Red, 13, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffCulprit, out var culprit))
-                AddBuffBadge(result, culprit, "真凶", "真凶", "真凶标记状态", CombatTagTone.Red, 13, isKey: true);
+                AddBuffBadge(result, culprit, "真凶", "真凶", "攻击力 +2，受到的伤害 +2", CombatTagTone.Red, 13, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffArmorBreakA, out var abA))
-                AddBuffBadge(result, abA, "破甲", "护甲击碎", "防御大幅降低", CombatTagTone.Red, 13, isKey: true);
+                AddBuffBadge(result, abA, "破甲", "护甲击碎", "防御力 -3", CombatTagTone.Red, 13, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffArmorBreakB, out var abB))
-                AddBuffBadge(result, abB, "破甲", "护甲击碎", "防御大幅降低", CombatTagTone.Red, 13, isKey: true);
+                AddBuffBadge(result, abB, "破甲", "护甲击碎", "防御力 -2", CombatTagTone.Red, 13, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffDragonRoar, out var roar))
-                AddBuffBadge(result, roar, "龙哮", "龙之咆哮", "龙之咆哮效果", CombatTagTone.Red, 15, isKey: true);
+                AddBuffBadge(result, roar, "龙哮", "龙之咆哮", "防御力 -3，移动速度 -9", CombatTagTone.Red, 15, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffBerserk, out var berserk))
-                AddBuffBadge(result, berserk, "狂暴", "狂暴", "攻击强化狂暴状态", CombatTagTone.Red, 15, isKey: true);
+                AddBuffBadge(result, berserk, "狂暴", "狂暴", "攻击力 +3，受到的伤害 +1", CombatTagTone.Red, 15, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffFrenzy, out var frenzy))
-                AddBuffBadge(result, frenzy, "丧心", "丧心病狂", "极端强化状态", CombatTagTone.Red, 15, isKey: true);
+                AddBuffBadge(result, frenzy, "丧心", "丧心病狂", "攻击力 +5，对方无法闪避；如果没有击倒对方，自己会被击倒", CombatTagTone.Red, 15, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffRedPoison, out var poison))
-                AddBuffBadge(result, poison, "红毒", "赤红之毒", "赤红之毒持续伤害", CombatTagTone.Purple, 16, isKey: true);
+                AddBuffBadge(result, poison, "红毒", "赤红之毒", "每回合受到 1 点伤害", CombatTagTone.Purple, 16, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffBlueCurse, out var curse))
-                AddBuffBadge(result, curse, "蓝咒", "青之诅咒", "青之诅咒减益", CombatTagTone.Purple, 16, isKey: true);
+                AddBuffBadge(result, curse, "蓝咒", "青之诅咒", "防御力 -2", CombatTagTone.Purple, 16, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffSuperVigorA, out var vigA))
-                AddBuffBadge(result, vigA, "精力", "超强精力", "超强精力增益", CombatTagTone.Gold, 17, isKey: true);
+                AddBuffBadge(result, vigA, "精力", "超强精力", "每层攻击力 +2，被挑战后减少 1 层", CombatTagTone.Gold, 17, isKey: true);
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffSuperVigorB, out var vigB))
-                AddBuffBadge(result, vigB, "精力", "超强精力", "超强精力增益", CombatTagTone.Gold, 17, isKey: true);
+                AddBuffBadge(result, vigB, "精力", "超强精力", "每层攻击力 +2，被挑战后减少 1 层", CombatTagTone.Gold, 17, isKey: true);
 
             // 6. 充能衍生筹码 & 防御筹码
             if (includeRelics)
@@ -547,12 +631,12 @@ namespace XingShuRuntime.Utilities
                 if (self.HasRelic(RelicRailgun) && energy >= 4)
                 {
                     AddRelicBadge(result, self, RelicRailgun, 3, "电磁炮", "电磁炮", Num(energy), "✓",
-                        $"充能 {energy}/4 已就绪", "充能 ≥ 4，电磁炮条件满足", CombatTagTone.Gold, 22, isLit: true);
+                        $"充能 {energy}/4 已就绪", "攻击力 +2；挑战怪物后消耗 4 层充能，对该地块所有怪物造成当前攻击力 50% 的伤害", CombatTagTone.Gold, 22, isLit: true);
                 }
                 if (self.HasRelic(RelicBufferShield))
                 {
                     AddRelicBadge(result, self, RelicBufferShield, 2, "缓冲盾", "缓冲盾牌", "", "",
-                        "防御型筹码", "持有缓冲盾牌", CombatTagTone.Blue, 33, isLit: true);
+                        "防御型筹码", "被攻击时，获得 2 层治愈与 3 星币", CombatTagTone.Blue, 33, isLit: true);
                 }
             }
 
@@ -585,9 +669,9 @@ namespace XingShuRuntime.Utilities
             {
                 consumedBuffIds.Add(PropUnique);
                 buffMap.TryGetValue(PropUnique, out var b);
-                if (b.BuffId <= 0) b = new CombatBuffSnapshot { BuffId = PropUnique, Count = uniqueNum, IsProperty = true, Name = "异思" };
+                if (b.BuffId <= 0) b = new CombatBuffSnapshot { BuffId = PropUnique, Count = uniqueNum, IsProperty = true, Name = "心智" };
                 else b.Count = Math.Max(b.Count, uniqueNum);
-                AddBuffBadge(result, b, "异思", "异思", $"当前 {uniqueNum} 层异思", CombatTagTone.Purple, 31, isKey: false);
+                AddBuffBadge(result, b, "心智", "心智", $"当前 {uniqueNum} 层心智", CombatTagTone.Purple, 31, isKey: false);
             }
 
             // 通用英雄主动技能状态（非摩西/蓝海晴，技能就绪或在挑战确认阶段展示）
@@ -621,11 +705,17 @@ namespace XingShuRuntime.Utilities
                     var b = self.Buffs[i];
                     if (b.BuffId <= 0 || consumedBuffIds.Contains(b.BuffId) || IsExcluded(b.BuffId)) continue;
                     if (b.IsProperty && (b.Count <= 0 || b.BuffId == PropSalary)) continue;
-                    string fullName = string.IsNullOrWhiteSpace(b.Name) ? ("Buff#" + b.BuffId) : b.Name.Trim();
-                    string shortName = TrimShortLabel(fullName, 3);
-                    AddBuffBadge(result, b, shortName, fullName, string.Empty, CombatTagTone.Neutral, 60 + i, isKey: false);
+                    string fullName = string.IsNullOrWhiteSpace(b.Name) ? "未知状态" : b.Name.Trim();
+                    string shortName = string.IsNullOrWhiteSpace(b.Name) ? "未知" : TrimShortLabel(fullName, 3);
+                    // What it adds in this fight stands at the very end of what the game says about it.
+                    string tactical = b.BuffId == BuffPlumage ? "与铜盏孔雀交战时，每比它多 1 层，攻击力 +2、防御力 +2" : string.Empty;
+                    bool adds = tactical.Length > 0;
+                    AddBuffBadge(result, b, shortName, fullName, adds ? tactical : "暂时读不到这个状态的说明", CombatTagTone.Neutral, 60 + i, isKey: false, adds: adds);
                 }
             }
+
+            // Before the rest is cut off, so that what is left out takes no place away from anything else.
+            if (excludedNames != null && excludedNames.Count > 0) RemoveNamed(result, excludedNames);
 
             // Stable priority sort
             for (int i = 1; i < result.Count; i++)
@@ -647,6 +737,19 @@ namespace XingShuRuntime.Utilities
             return result;
         }
 
+        // By what the player sees. A chip or a skill of the same name stays.
+        private static void RemoveNamed(List<CombatBadgeItem> badges, HashSet<string> keys)
+        {
+            for (int i = badges.Count - 1; i >= 0; i--)
+            {
+                CombatBadgeItem badge = badges[i];
+                if (badge.Kind != CombatBadgeKind.Buff && badge.Kind != CombatBadgeKind.Counter) continue;
+                if (keys.Contains(NameKey(badge.Title)) || keys.Contains(NameKey(badge.ShortLabel))) badges.RemoveAt(i);
+            }
+        }
+
+        // tactical: what it means in this fight. Where that is no more than what the game itself says about the state, it only
+        // stands in for that text, for when it cannot be read. adds: it is more.
         private static void AddBuffBadge(
             List<CombatBadgeItem> into,
             CombatBuffSnapshot buff,
@@ -656,12 +759,13 @@ namespace XingShuRuntime.Utilities
             CombatTagTone tone,
             int priority,
             bool isKey,
-            string countOverride = null)
+            string countOverride = null,
+            bool adds = false)
         {
             string title = !string.IsNullOrWhiteSpace(buff.Name) ? buff.Name.Trim() : fallbackTitle;
             string countText = countOverride ?? (buff.Count > 0 ? Num(buff.Count) : string.Empty);
             string roundText = buff.Rounds > 0 ? Num(buff.Rounds) : string.Empty;
-            string subtitle = BuildBuffSubtitle(buff.Count, buff.Rounds, buff.BuffId);
+            string subtitle = BuildBuffSubtitle(buff);
 
             into.Add(new CombatBadgeItem
             {
@@ -679,7 +783,7 @@ namespace XingShuRuntime.Utilities
                 RoundText = roundText,
                 Title = title,
                 Subtitle = subtitle,
-                TacticalSummary = tactical ?? string.Empty,
+                TacticalSummary = adds || string.IsNullOrWhiteSpace(buff.Desc) ? tactical ?? string.Empty : string.Empty,
                 OfficialDesc = buff.Desc ?? string.Empty,
             });
         }
@@ -722,7 +826,7 @@ namespace XingShuRuntime.Utilities
                 RoundText = roundText ?? string.Empty,
                 Title = title,
                 Subtitle = subtitle ?? string.Empty,
-                TacticalSummary = tactical ?? string.Empty,
+                TacticalSummary = string.IsNullOrWhiteSpace(officialDesc) ? tactical ?? string.Empty : string.Empty,
                 OfficialDesc = officialDesc,
             });
         }
@@ -754,18 +858,19 @@ namespace XingShuRuntime.Utilities
                 RoundText = ready ? "" : "CD",
                 Title = title,
                 Subtitle = ready ? "主动技能 · 已就绪" : $"主动技能 · 冷却 {self.ActiveSkillCd} 轮",
-                TacticalSummary = tactical ?? string.Empty,
+                TacticalSummary = string.IsNullOrWhiteSpace(self.ActiveSkillDesc) ? tactical ?? string.Empty : string.Empty,
                 OfficialDesc = self.ActiveSkillDesc ?? string.Empty,
             });
         }
 
-        private static string BuildBuffSubtitle(int count, int rounds, int buffId)
+        private static string BuildBuffSubtitle(CombatBuffSnapshot buff)
         {
-            string idTag = buffId > 0 ? $"#{buffId}" : "";
-            if (count > 0 && rounds > 0) return $"{count} 层 · 剩余 {rounds} 轮  {idTag}".Trim();
-            if (count > 0) return $"{count} 层  {idTag}".Trim();
-            if (rounds > 0) return $"剩余 {rounds} 轮  {idTag}".Trim();
-            return string.IsNullOrEmpty(idTag) ? "生效中" : $"生效中  {idTag}";
+            // Not every number means layers. Some count cards, steps or coins, and only the text of the game says which.
+            bool layers = buff.BuffId == PropCure || buff.BuffId == PropMark || buff.BuffId == PropCounter || buff.BuffId == PropUnique || buff.BuffId == PropCrime || buff.BuffId == PropEnergy
+                || string.IsNullOrEmpty(buff.Desc) || buff.Desc.IndexOf('层') >= 0;
+            string count = buff.Count <= 0 ? "" : layers ? $"{buff.Count} 层" : $"当前 {buff.Count}";
+            string rounds = buff.Rounds <= 0 ? "" : $"剩余 {buff.Rounds} {(string.IsNullOrEmpty(buff.RoundUnit) ? "轮" : buff.RoundUnit)}";
+            return count.Length > 0 && rounds.Length > 0 ? count + " · " + rounds : count.Length + rounds.Length > 0 ? count + rounds : "生效中";
         }
 
         private static bool TryTakeBuff(Dictionary<int, CombatBuffSnapshot> map, HashSet<int> consumed, int buffId, out CombatBuffSnapshot snap)

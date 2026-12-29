@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using XingShuRuntime.Utilities;
 
+// Standalone with Utilities/BattleCardPointsMath.cs, KillProbabilityMath.cs, FightHudFacts.cs, CombatDetailHudPolicy.cs,
+// PlayerPanelLayout.cs and PlayerPanelShape.cs.
 internal static class BattleCardPointsMathTests
 {
     private static int _checks;
@@ -22,8 +24,16 @@ internal static class BattleCardPointsMathTests
         TestStandardAndConfigRange();
         TestInferPlayedCardId();
         TestNarrowPlayedRange();
-        TestBadgeFormatting();
-        TestHeaderFormatting();
+        TestReveal();
+        TestBeforeTheDie();
+        TestAfterTheDie();
+        TestAllOutAttack();
+        TestDieOfZero();
+        TestNothingToStartWith();
+        TestDodge();
+        TestSame();
+        TestRaisesBy();
+        TestGrowsWithLayers();
 
         Console.WriteLine($"BattleCardPointsMathTests: {_checks - _failed}/{_checks} passed");
         return _failed == 0 ? 0 : 1;
@@ -170,53 +180,207 @@ internal static class BattleCardPointsMathTests
         Check(Math.Abs(evalRes.Expected - (26.0 / 36.0)) < 1e-6, $"narrowed kill prob expected 26/36 (72.2%), got {evalRes.Expected}");
     }
 
-    private static void TestBadgeFormatting()
+    // ── What the points of one side are made of ──
+
+    private static BattleSideNumbers Attack(int usual, int now, int min, int max, int die = -1, int point = 0, int more = 0) =>
+        new BattleSideNumbers { IsAttack = true, Usual = usual, Now = now, Min = min, Max = max, Die = die, Point = point, More = more };
+
+    private static BattleSideNumbers Defense(int usual, int now, int min, int max, int die = -1, int point = 0) =>
+        new BattleSideNumbers { Usual = usual, Now = now, Min = min, Max = max, Die = die, Point = point };
+
+    private static FightCard Card(int id, int least, int most, bool known = false, bool dodge = false) =>
+        new FightCard { Id = id, Name = "", Least = least, Most = most, Known = known, Dodge = dodge };
+
+    private static FightPoints Read(BattleSideNumbers side, int least, int most, int bare, params FightCard[] cards)
     {
-        Check(BattleCardPointsMath.FormatCardPointBadge(6, 1, 6) == "+6", "revealed positive badge");
-        Check(BattleCardPointsMath.FormatCardPointBadge(-2, 0, 0) == "-2", "revealed negative badge");
-        Check(BattleCardPointsMath.FormatCardPointBadge(null, 1, 10) == "+1~10", "pending estimated range badge");
-        Check(BattleCardPointsMath.FormatCardPointBadge(null, 3, 3) == "+3", "pending fixed estimate badge");
-        Check(BattleCardPointsMath.FormatCardPointBadge(null, 0, 0) == "待结算", "unknown pending badge");
-        Check(BattleCardPointsMath.FormatCardPointBadge(null, 2, 2, isDodgeBonus: true) == "闪避+2", "dodge card badge shows 闪避+2");
+        var points = new FightPoints();
+        points.Cards.AddRange(cards);
+        BattleCardPointsMath.Read(side, least, most, bare, points);
+        return points;
     }
 
-    private static void TestHeaderFormatting()
+    private static void TestReveal()
     {
-        string preAtk = BattleCardPointsMath.FormatCombatHeader(
-            isAttack: true, isDodge: false, unlocked: true,
-            baseStat: 5, currentStat: 5, dice: -1,
-            narrowedMin: 11, narrowedMax: 20,
-            playedCount: 2, hasRevealedBonuses: false, revealedBonusSum: 0,
-            estMinSum: 2, estMaxSum: 16, allOutAttackCount: 2);
-        Check(preAtk.Contains("攻方战斗点数 · 可拖动"), "unlocked header shows draggable hint");
-        Check(preAtk.Contains("判定骰：[/color][color=#B8C4D8]未投"), "pre-dice shows 未投");
-        Check(preAtk.Contains("11～20"), "pre-dice shows narrowed post-card range");
-        Check(preAtk.Contains("就绪后揭示实值"), "pre-ready range clarifies exact points appear after READY");
-        Check(preAtk.Contains("双全力攻击"), "dual all-out attack warning preserved");
+        // Not in the order in which they were played, and one of them is still face down.
+        var cards = new List<FightCard> { Card(10005, 3, 10), Card(0, 0, 0), Card(10003, 2, 6) };
+        BattleCardPointsMath.Reveal(cards, new List<BattleCardBonusEntry>
+        {
+            new BattleCardBonusEntry { CardId = 10003, Bonus = 4 },
+            new BattleCardBonusEntry { CardId = 10011, Bonus = 0 },
+            new BattleCardBonusEntry { CardId = 10005, Bonus = 9 },
+        }, isAttack: true);
+        Check(cards[0].Id == 10005 && cards[0].Least == 9 && cards[0].Most == 9 && cards[0].Known, "a revealed card adds what the server says");
+        Check(cards[2].Id == 10003 && cards[2].Least == 4 && cards[2].Sign == "+4", "a revealed card is found by its number");
+        Check(cards[1].Id == 10011 && cards[1].Known && cards[1].Sign == "+0", "a face-down card is turned over");
 
-        string prePassive = BattleCardPointsMath.FormatCombatHeader(
-            isAttack: true, isDodge: false, unlocked: false,
-            baseStat: 14, currentStat: 14, dice: -1,
-            narrowedMin: 25, narrowedMax: 31,
-            playedCount: 2, hasRevealedBonuses: false, revealedBonusSum: 0,
-            estMinSum: 3, estMaxSum: 9, allOutAttackCount: 0, passiveExtra: 8);
-        Check(prePassive.Contains("(+8)") && prePassive.Contains("25～31"), "passive bonus extra shown beside base attack");
+        // Two of the same kind, of which one has been revealed.
+        var pair = new List<FightCard> { Card(10004, 2, 6), Card(10004, 2, 6) };
+        BattleCardPointsMath.Reveal(pair, new List<BattleCardBonusEntry> { new BattleCardBonusEntry { CardId = 10004, Bonus = 5 } }, isAttack: false);
+        Check(pair[0].Known && pair[0].Least == 5 && !pair[1].Known && pair[1].Sign == "+2-6", "one of two equal cards");
 
-        string postAtk = BattleCardPointsMath.FormatCombatHeader(
-            isAttack: true, isDodge: false, unlocked: false,
-            baseStat: 5, currentStat: 18, dice: 4,
-            narrowedMin: 18, narrowedMax: 18,
-            playedCount: 2, hasRevealedBonuses: true, revealedBonusSum: 13,
-            estMinSum: 0, estMaxSum: 0, allOutAttackCount: 0);
-        Check(postAtk.Contains("攻击：") && postAtk.Contains("18") && postAtk.Contains("判定骰：") && postAtk.Contains("4"), "post-dice shows live attack & dice");
-        Check(postAtk.Contains("+13"), "revealed total card bonus shown");
+        // The server knows of more than has been seen.
+        var none = new List<FightCard>();
+        BattleCardPointsMath.Reveal(none, new List<BattleCardBonusEntry> { new BattleCardBonusEntry { CardId = 10014, Bonus = 2 } }, isAttack: false);
+        Check(none.Count == 1 && none[0].Id == 10014 && none[0].Dodge && none[0].Least == 2, "a card nobody has seen being played");
+    }
 
-        string dodge = BattleCardPointsMath.FormatCombatHeader(
-            isAttack: false, isDodge: true, unlocked: false,
-            baseStat: 3, currentStat: 3, dice: 6,
-            narrowedMin: 3, narrowedMax: 3,
-            playedCount: 0, hasRevealedBonuses: false, revealedBonusSum: 0,
-            estMinSum: 0, estMaxSum: 0, allOutAttackCount: 0);
-        Check(dodge.Contains("闪避") && dodge.Contains("6"), "dodge header shows dodge dice");
+    private static void TestBeforeTheDie()
+    {
+        FightPoints alone = Read(Attack(5, 5, 5, 5), 5, 5, 5);
+        Check(alone.Base == 5 && alone.Change == 0 && alone.Total == "5" && alone.Plain && !alone.Closer && alone.Boost == FightBoost.None, "nothing but its own points");
+
+        FightPoints helped = Read(Attack(14, 22, 22, 22), 22, 22, 22);
+        Check(helped.Base == 22 && helped.Change == 8, "what it has more than usual belongs to its own points");
+
+        // Usually 5, now 7, with 2..6 and 1..3 on top of that.
+        FightPoints played = Read(Attack(5, 12, 10, 16), 10, 16, 7, Card(10003, 2, 6), Card(10001, 1, 3));
+        Check(played.Base == 7 && played.Change == 2 && played.Total == "10-16" && !played.Closer, "cards that have not been revealed");
+
+        FightPoints revealed = Read(Attack(5, 14, 10, 16), 14, 14, 7, Card(10003, 5, 5, known: true), Card(10001, 2, 2, known: true));
+        Check(revealed.Base == 7 && revealed.Change == 2 && revealed.Total == "14" && revealed.Closer && !revealed.Final, "closer than what the game shows");
+
+        // Somebody who has not been there when the first card was played knows it all the same.
+        FightPoints late = Read(Attack(5, 14, 10, 16), 14, 14, 5, Card(10003, 5, 5, known: true), Card(10001, 2, 2, known: true));
+        Check(BattleCardPointsMath.Same(late, revealed), "seen from the middle of a fight");
+
+        // Nobody knows what the one that lies face down adds, so its own points are those from before.
+        FightPoints hidden = Read(Attack(5, 12, 10, 14), 10, 14, 7, Card(0, 0, 0), Card(10003, 2, 6));
+        Check(hidden.Base == 7 && hidden.Change == 2 && hidden.Total == "10-14", "a card of which nothing is known");
+
+        // The game shows more of a range than the cards can account for.
+        FightPoints odd = Read(Attack(5, 12, 10, 20), 10, 20, 6, Card(10003, 2, 6));
+        Check(odd.Base == 6 && odd.Change == 1 && odd.Total == "10-20", "a range that the cards do not explain");
+    }
+
+    private static void TestAfterTheDie()
+    {
+        FightCard first = Card(10003, 5, 5, known: true), second = Card(10001, 2, 2, known: true);
+        // The die has fallen, and the server has not said anything since.
+        FightPoints early = Read(Attack(5, 14, 10, 16, die: 4), 14, 14, 7, first, second);
+        Check(early.Base == 7 && early.Change == 2 && early.Rolled == 4 && early.Least == 14 && early.Total == "18" && early.Final && !early.Closer, "a die the server has not counted yet");
+
+        FightPoints counted = Read(Attack(5, 18, 10, 16, die: 4, point: 4), 14, 14, 7, first, second);
+        Check(BattleCardPointsMath.Same(counted, early), "a die is not counted twice");
+
+        // Whatever comes on top with the die is in there as soon as the server has counted it.
+        FightPoints more = Read(Attack(5, 21, 10, 16, die: 4, point: 4), 14, 14, 7, first, second);
+        Check(more.Base == 7 && more.Total == "21", "the total is what the server says");
+
+        // In the lessons the die is there while the numbers are still those from before.
+        BattleSideNumbers lesson = Attack(5, 14, 10, 16, die: 4, point: 4);
+        lesson.Early = true;
+        Check(BattleCardPointsMath.Same(Read(lesson, 14, 14, 7, first, second), early), "a die that will be counted in the end");
+
+        FightPoints defended = Read(Defense(3, 12, 5, 9, die: 5, point: 5), 7, 7, 3, Card(10004, 4, 4, known: true));
+        Check(defended.Base == 3 && defended.Rolled == 5 && defended.Least == 7 && defended.Total == "12" && defended.Final, "the die of the one who defends");
+    }
+
+    private static void TestAllOutAttack()
+    {
+        FightCard card = Card(10010, 6, 6, known: true);
+        FightPoints before = Read(Attack(4, 10, 10, 10, more: 50), 10, 10, 4, card);
+        Check(before.Base == 4 && before.Total == "10" && before.Boost == FightBoost.ToCome && before.More == 50, "half as much again is still to come");
+
+        FightPoints early = Read(Attack(4, 10, 10, 10, die: 4, more: 50), 10, 10, 4, card);
+        Check(early.Total == "14" && early.Boost == FightBoost.ToCome && !early.Final, "nor does it come with the die at once");
+
+        // 14 and half of it.
+        FightPoints counted = Read(Attack(4, 21, 10, 10, die: 4, point: 4, more: 50), 10, 10, 4, card);
+        Check(counted.Base == 4 && counted.Change == 0 && counted.Total == "21" && counted.Boost == FightBoost.Counted && counted.Final, "then it is in the total");
+
+        FightPoints card50 = Read(Attack(4, 10, 10, 10), 10, 10, 4, Card(10010, 6, 6));
+        Check(card50.Boost == FightBoost.ToCome && card50.More == 50, "the card tells it as well");
+        FightPoints hidden = Read(Attack(4, 10, 10, 10, more: 70), 10, 10, 4, Card(0, 0, 0));
+        Check(hidden.Boost == FightBoost.ToCome && hidden.More == 70, "so does the server, and how much it is");
+
+        BattleSideNumbers other = Defense(4, 4, 4, 4);
+        other.More = 50;
+        Check(Read(other, 4, 4, 4).Boost == FightBoost.None, "nobody defends with it");
+    }
+
+    private static void TestDieOfZero()
+    {
+        FightCard card = Card(10010, 6, 6, known: true);
+        BattleSideNumbers fallen = Attack(4, 10, 10, 10, die: 0, more: 50);
+        fallen.Early = true;
+        FightPoints early = Read(fallen, 10, 10, 4, card);
+        Check(early.Rolled == 0 && early.Total == "10" && early.Boost == FightBoost.ToCome && !early.Plain, "a die of 0 has been thrown all the same");
+
+        FightPoints counted = Read(Attack(4, 15, 10, 10, die: 0, more: 50), 10, 10, 4, card);
+        Check(counted.Rolled == 0 && counted.Total == "15" && counted.Boost == FightBoost.Counted && counted.Final, "a die of 0 that has been counted");
+
+        FightPoints plain = Read(Attack(4, 4, 4, 4, die: 0), 4, 4, 4);
+        Check(plain.Total == "4" && plain.Final && plain.Base == 4, "a die of 0 on its own");
+    }
+
+    private static void TestNothingToStartWith()
+    {
+        FightPoints bare = Read(Defense(0, 0, 0, 0), 0, 0, 0);
+        Check(bare.Base == 0 && bare.Change == 0 && bare.Total == "0", "nothing at all");
+
+        FightPoints played = Read(Defense(0, 4, 2, 6), 2, 6, 0, Card(10004, 2, 6));
+        Check(played.Base == 0 && played.Total == "2-6", "only what the card adds");
+
+        // Its number now has the die in it, which must not become its own.
+        FightPoints thrown = Read(Defense(0, 7, 2, 6, die: 3, point: 3), 4, 4, 0, Card(10004, 4, 4, known: true));
+        Check(thrown.Base == 0 && thrown.Change == 0 && thrown.Least == 4 && thrown.Total == "7", "the die is not its own");
+        FightPoints alone = Read(Attack(0, 5, 0, 0, die: 5, point: 5), 0, 0, 0);
+        Check(alone.Base == 0 && alone.Total == "5", "only the die");
+
+        // What is usual is not known, so nobody can say whether this is more.
+        FightPoints unknown = Read(Attack(0, 6, 6, 6), 6, 6, 6);
+        Check(unknown.Base == 6 && unknown.Change == 0, "nothing to compare it with");
+    }
+
+    private static void TestDodge()
+    {
+        FightCard counter = Card(10014, 2, 2, known: true, dodge: true);
+        FightPoints before = Read(Defense(3, 3, 3, 3), 3, 3, 3, counter);
+        Check(before.Base == 3 && before.Total == "3" && before.Cards[0].Sign == "闪避+2", "what helps to dodge does not defend");
+
+        BattleSideNumbers side = Defense(3, 0, 5, 9, die: 6, point: 6);
+        side.Dodging = true;
+        FightPoints dodged = Read(side, 7, 7, 3, Card(10004, 4, 4, known: true), counter);
+        Check(dodged.Dodging && dodged.Rolled == 6 && dodged.Least == 7 && dodged.Most == 7 && dodged.Base == 3 && !dodged.Final, "the die of a dodge is no defense");
+    }
+
+    private static void TestSame()
+    {
+        Func<FightPoints> make = () => Read(Attack(5, 12, 10, 16), 10, 16, 7, Card(10003, 2, 6), Card(10001, 1, 3));
+        Check(BattleCardPointsMath.Same(make(), make()), "nothing has changed");
+        var changes = new Action<FightPoints>[]
+        {
+            p => p.Base++, p => p.Change++, p => p.Least++, p => p.Most++, p => p.Rolled = 0, p => p.Dodging = true,
+            p => p.Boost = FightBoost.ToCome, p => p.More++, p => p.Closer = true, p => p.Cards.Add(Card(0, 0, 0)), p => p.Cards.RemoveAt(1),
+            p => p.Cards[1] = Card(10003, 1, 3), p => p.Cards[1] = Card(10001, 0, 3), p => p.Cards[1] = Card(10001, 1, 2),
+            p => p.Cards[1] = Card(10001, 1, 3, known: true), p => p.Cards[1] = Card(10001, 1, 3, dodge: true),
+            p => p.Cards[1] = new FightCard { Id = 10001, Name = "攻击(中)", Least = 1, Most = 3 },
+        };
+        for (int i = 0; i < changes.Length; i++)
+        {
+            FightPoints changed = make();
+            changes[i](changed);
+            Check(!BattleCardPointsMath.Same(make(), changed) && !BattleCardPointsMath.Same(changed, make()), "change " + i + " must be seen");
+        }
+    }
+
+    private static void TestRaisesBy()
+    {
+        Check(BattleCardPointsMath.RaisesBy(10010, new[] { 6, 6, 50 }) == 50, "an all-out attack adds half of everything");
+        Check(BattleCardPointsMath.RaisesBy(10010, new[] { 6, 6, 30 }) == 30, "or whatever its third number says");
+        Check(BattleCardPointsMath.RaisesBy(10010, null) == 50 && BattleCardPointsMath.RaisesBy(10010, new int[0]) == 50 && BattleCardPointsMath.RaisesBy(10010, new[] { 6, 6 }) == 50,
+            "half without that number");
+        foreach (int other in new[] { 0, 10001, 10007, 10009, 10011, 10012, 10014 })
+            Check(BattleCardPointsMath.RaisesBy(other, new[] { 6, 6, 50 }) == 0 && BattleCardPointsMath.RaisesBy(other, null) == 0, "no other card does: " + other);
+    }
+
+    private static void TestGrowsWithLayers()
+    {
+        int[] numbers = { 0, 0, 1, 1261201, 1, 1261202, 4 };
+        Check(BattleCardPointsMath.GrowsWithLayers(10012, numbers, out int buff, out int most) && buff == 1261201 && most == 4, "a bite grows with its layers, up to four");
+        foreach (int other in new[] { 0, 10001, 10010, 10011, 10014 })
+            Check(!BattleCardPointsMath.GrowsWithLayers(other, numbers, out buff, out most) && buff == 0 && most == 0, "no other card does: " + other);
+        Check(!BattleCardPointsMath.GrowsWithLayers(10012, null, out buff, out most) && buff == 0 && most == 0, "a bite without numbers");
+        Check(!BattleCardPointsMath.GrowsWithLayers(10012, new[] { 0, 0, 1, 1261201, 1, 1261202 }, out buff, out most) && buff == 0 && most == 0, "a bite with too few numbers");
     }
 }

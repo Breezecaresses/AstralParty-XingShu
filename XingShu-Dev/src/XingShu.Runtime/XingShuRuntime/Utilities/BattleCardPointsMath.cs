@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace XingShuRuntime.Utilities
 {
@@ -19,12 +18,59 @@ namespace XingShuRuntime.Utilities
         public int Bonus;
     }
 
+    // What the server tells about one side, and how its die has fallen.
+    internal struct BattleSideNumbers
+    {
+        public bool IsAttack;
+        // What it usually has, what it has now, and what it can have as long as there is no die.
+        public int Usual;
+        public int Now;
+        public int Min;
+        public int Max;
+        // How many cards it has played, and how many of them have been revealed.
+        public int Played;
+        public int Revealed;
+        // The die that has been counted, and what an all-out attack adds to everything, in percent.
+        public int Point;
+        public int More;
+        // -1 while none has been thrown.
+        public int Die;
+        // All of the above is still from before the die.
+        public bool Early;
+        public bool Dodging;
+
+        public bool Same(in BattleSideNumbers other) =>
+            Usual == other.Usual && Now == other.Now && Min == other.Min && Max == other.Max
+            && Played == other.Played && Revealed == other.Revealed && Point == other.Point && More == other.More
+            && Die == other.Die && Early == other.Early && Dodging == other.Dodging && IsAttack == other.IsAttack;
+    }
+
     /// <summary>
-    /// Pure, deterministic combat-card point range narrowing and formatting helpers
-    /// shared by BattleCardPointHint and unit tests.
+    /// Pure, deterministic combat-card point range narrowing, and what the points of one side
+    /// are made of. Shared by BattleCardPointHint and unit tests.
     /// </summary>
     internal static class BattleCardPointsMath
     {
+        private const int AllOutAttack = 10010; // 全力攻击
+        private const int DodgeCounter = 10014; // 闪避反击
+        private const int Bite = 10012; // 撕咬
+        private const int Charge = 10009; // 蓄力
+
+        // What a card adds to the whole attack in percent.
+        internal static int RaisesBy(int cardId, IList<int> numbers) => cardId == AllOutAttack ? numbers != null && numbers.Count > 2 && numbers[2] > 0 ? numbers[2] : 50 : 0;
+
+        // 蓄力 puts a 全力攻击 into the hand.
+        internal static bool GivesBack(int cardId, IList<int> numbers) => cardId == Charge && numbers != null && numbers.Count > 2 && numbers[2] > 0;
+
+        // 撕咬 adds one for every layer of 觉醒, with the one that it brings itself, up to the last of its numbers.
+        internal static bool GrowsWithLayers(int cardId, IList<int> numbers, out int buffId, out int most)
+        {
+            bool grows = cardId == Bite && numbers != null && numbers.Count > 6;
+            buffId = grows ? numbers[3] : 0;
+            most = grows ? numbers[6] : 0;
+            return grows;
+        }
+
         internal static bool TryGetStandardCardRange(int cardId, bool isAttack, out int min, out int max)
         {
             min = 0;
@@ -269,120 +315,94 @@ namespace XingShuRuntime.Utilities
             return true;
         }
 
-        internal static string FormatRange(int min, int max)
+        // Puts to each card what it has added. The server names the cards it speaks of, but not which of those that have been
+        // played it means.
+        internal static void Reveal(List<FightCard> cards, List<BattleCardBonusEntry> revealed, bool isAttack)
         {
-            return min == max ? min.ToString() : min + "～" + max;
+            while (cards.Count < revealed.Count) cards.Add(default);
+            bool[] used = new bool[revealed.Count];
+            for (int i = 0; i < cards.Count; i++)
+            {
+                FightCard card = cards[i];
+                int match = -1;
+                for (int j = 0; j < used.Length && match < 0 && card.Id > 0; j++)
+                {
+                    if (!used[j] && revealed[j].CardId == card.Id) match = j;
+                }
+                if (match < 0 && i < used.Length && !used[i]) match = i;
+                for (int j = 0; j < used.Length && match < 0; j++)
+                {
+                    if (!used[j]) match = j;
+                }
+                if (match < 0) continue;
+                used[match] = true;
+                if (card.Id <= 0)
+                {
+                    card.Id = revealed[match].CardId;
+                    if (!isAttack && card.Id == DodgeCounter) card.Dodge = true;
+                }
+                card.Least = card.Most = revealed[match].Bonus;
+                card.Known = true;
+                cards[i] = card;
+            }
         }
 
-        internal static string FormatSigned(int value)
+        // Says what the points of one side are made of. Its cards are in there already.
+        // least, most: what it can have as long as there is no die, as far as the cards are known.
+        // bare: what it had before its first card.
+        internal static void Read(in BattleSideNumbers side, int least, int most, int bare, FightPoints points)
         {
-            return value >= 0 ? "+" + value : value.ToString();
+            int cardLeast = 0;
+            int cardMost = 0;
+            bool told = true;
+            bool allOut = false;
+            for (int i = 0; i < points.Cards.Count; i++)
+            {
+                FightCard card = points.Cards[i];
+                if (card.Dodge) continue;
+                if (card.Id == AllOutAttack) allOut = true;
+                if (!card.Known && card.Least == 0 && card.Most == 0) told = false;
+                cardLeast += card.Least;
+                cardMost += card.Most;
+            }
+
+            // Whatever the cards do not account for is its own. That way the parts always add up to what the game shows.
+            points.Base = told && most - least == cardMost - cardLeast ? least - cardLeast : bare;
+            points.Change = side.Usual > 0 ? points.Base - side.Usual : 0;
+            points.Rolled = side.Die;
+            points.Dodging = side.Dodging;
+
+            // The server counts the die, and with it the all-out attack, a moment after it has fallen.
+            bool counted = side.Die >= 0 && side.Point == side.Die && !side.Early && !side.Dodging;
+            points.Least = counted ? side.Now - side.Die : least;
+            points.Most = counted ? side.Now - side.Die : most;
+            points.Boost = !side.IsAttack || side.More <= 0 && !allOut ? FightBoost.None
+                : counted ? FightBoost.Counted
+                : FightBoost.ToCome;
+            points.More = side.More > 0 ? side.More : 50;
+            points.Closer = side.Die < 0 && (least != side.Min || most != side.Max);
         }
 
-        internal static string FormatCardPointBadge(int? revealedBonus, int estMin, int estMax, bool isDodgeBonus = false)
+        // Whether both look the same to whoever shows them.
+        internal static bool Same(FightPoints a, FightPoints b)
         {
-            if (isDodgeBonus)
+            if (a.Base != b.Base || a.Change != b.Change || a.Least != b.Least || a.Most != b.Most
+                || a.Rolled != b.Rolled || a.Dodging != b.Dodging || a.Boost != b.Boost || a.More != b.More
+                || a.Closer != b.Closer || a.Cards.Count != b.Cards.Count)
             {
-                if (revealedBonus.HasValue) return "闪避" + FormatSigned(revealedBonus.Value);
-                if (estMin == estMax && estMin != 0) return "闪避" + FormatSigned(estMin);
-                return "闪避";
+                return false;
             }
-            if (revealedBonus.HasValue)
+            for (int i = 0; i < a.Cards.Count; i++)
             {
-                return FormatSigned(revealedBonus.Value);
-            }
-            if (estMin == estMax)
-            {
-                return estMin != 0 ? FormatSigned(estMin) : "待结算";
-            }
-            if (estMax > estMin)
-            {
-                return (estMin >= 0 ? "+" : "") + estMin + "~" + estMax;
-            }
-            return "待结算";
-        }
-
-        internal static string FormatCombatHeader(
-            bool isAttack,
-            bool isDodge,
-            bool unlocked,
-            int baseStat,
-            int currentStat,
-            int dice,
-            int narrowedMin,
-            int narrowedMax,
-            int playedCount,
-            bool hasRevealedBonuses,
-            int revealedBonusSum,
-            int estMinSum,
-            int estMaxSum,
-            int allOutAttackCount,
-            int passiveExtra = 0)
-        {
-            string accent = isAttack ? "#FFD56A" : "#64D2FF";
-            string titleColor = isAttack ? "#FF84A8" : "#7DD3FC";
-            var sb = new StringBuilder();
-
-            sb.Append("[b][color=").Append(titleColor).Append(']')
-              .Append(isAttack ? "攻方战斗点数" : "防方战斗点数")
-              .Append(unlocked ? " · 可拖动" : "")
-              .Append("[/color][/b]\n");
-
-            if (!isAttack && isDodge)
-            {
-                if (dice >= 0)
+                FightCard x = a.Cards[i];
+                FightCard y = b.Cards[i];
+                if (x.Id != y.Id || x.Name != y.Name || x.Least != y.Least || x.Most != y.Most
+                    || x.Known != y.Known || x.Dodge != y.Dodge)
                 {
-                    sb.Append("[color=#FFFFFF]闪避  判定骰：[/color][color=").Append(accent).Append("][b]").Append(dice).Append("[/b][/color]");
-                }
-                else
-                {
-                    sb.Append("[color=#FFFFFF]闪避  判定骰：[/color][color=#B8C4D8]未投[/color]");
+                    return false;
                 }
             }
-            else if (dice >= 0)
-            {
-                sb.Append("[color=#FFFFFF]").Append(isAttack ? "攻击：" : "防御：").Append("[/color][color=").Append(accent).Append("][b]").Append(currentStat).Append("[/b][/color]")
-                  .Append("  [color=#FFFFFF]判定骰：[/color][color=").Append(accent).Append("][b]").Append(dice).Append("[/b][/color]");
-            }
-            else
-            {
-                sb.Append("[color=#FFFFFF]").Append(isAttack ? "攻击：" : "防御：").Append("[/color][color=").Append(accent).Append("][b]").Append(baseStat).Append("[/b][/color]");
-                if (passiveExtra != 0)
-                {
-                    sb.Append("[color=#9BD1FF](").Append(FormatSigned(passiveExtra)).Append(")[/color]");
-                }
-                sb.Append("  [color=#FFFFFF]判定骰：[/color][color=#B8C4D8]未投[/color]");
-                sb.Append("\n[color=#FFFFFF]牌后数值：[/color][color=").Append(accent).Append("][b]")
-                  .Append(FormatRange(narrowedMin, narrowedMax))
-                  .Append("[/b][/color][color=#B8C4D8]（未含判定骰）[/color]");
-            }
-
-            if (hasRevealedBonuses)
-            {
-                sb.Append("\n[color=#9BD1FF]卡牌总点数：[b]").Append(FormatSigned(revealedBonusSum)).Append("[/b][/color]");
-            }
-            else if (playedCount > 0)
-            {
-                if (estMinSum == estMaxSum && estMinSum != 0)
-                {
-                    sb.Append("\n[color=#9BD1FF]已出 ").Append(playedCount).Append(" 张 · 累计：[b]").Append(FormatSigned(estMinSum)).Append("[/b][/color]");
-                }
-                else if (estMaxSum > estMinSum)
-                {
-                    sb.Append("\n[color=#9BD1FF]已出 ").Append(playedCount).Append(" 张 · 预计：[b]+").Append(estMinSum).Append('~').Append(estMaxSum).Append("[/b][/color][color=#A9B6CE]（就绪后揭示实值）[/color]");
-                }
-                else
-                {
-                    sb.Append("\n[color=#A9B6CE]已出 ").Append(playedCount).Append(" 张 · 等待结算点数[/color]");
-                }
-            }
-
-            if (allOutAttackCount >= 2)
-            {
-                sb.Append("\n[color=#FDE68A]注：双全力攻击仅生效 1 次 +50%[/color]");
-            }
-
-            return sb.ToString();
+            return true;
         }
     }
 }

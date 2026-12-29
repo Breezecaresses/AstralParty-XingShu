@@ -25,13 +25,18 @@ internal sealed partial class CenterWindow
         foreach (CenterFeature feature in Shown())
         {
             if (only != null ? feature != only : HasSwitch(feature) && !IsOn(feature)) continue;
-            foreach (CenterPlace place in PlacesOf(feature)) parts.Add(new Part { Feature = feature, Place = place, Back = Remember(place) });
+            // Features can share a part. It is there once, so it is put in place once.
+            foreach (CenterPlace place in PlacesOf(feature))
+                if (!parts.Exists(part => part.Place == place)) parts.Add(new Part { Feature = feature, Place = place, Back = Remember(place) });
         }
         if (parts.Count == 0)
         {
             Say("现在没有能摆的东西，先启用一个功能");
             return;
         }
+        // To undo something now would move the parts, or take away the one that is just being put in place.
+        _news = null;
+        _undo = null;
         _parts = parts;
         _part = 0;
         foreach (Part part in parts) part.Place.SetLocked?.Invoke(false);
@@ -109,7 +114,7 @@ internal sealed partial class CenterWindow
             }
             y += 58f;
         }
-        string how = !_world.InMatch ? "进入对局后才看得到它，现在可以先调好" : "在画面上直接拖动它，或用右边的按钮";
+        string how = _world.InMatch || place.Show != null ? "在画面上直接拖动它，或用右边的按钮" : "进入对局后才看得到它，现在可以先调好";
         float title = Math.Max(Wide(place.Name, 25f), Wide(how, 16f, true)) + 6f;
         float w = Math.Max(wide, title + 24f + tools) + 48f, h = y + 58f + 36f;
         float barScale = Math.Min(_world.IsMobile ? 1.08f : 1f, (SafeWidth - 24f) / w);
