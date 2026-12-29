@@ -82,8 +82,8 @@ const WORDS: Record<string, Words> = {
   'xingshu.community.nunnan-cards': w('换上 NunNan 的画风', 'play with NunNan’s cards', '卡图 手牌图 表情 汉化 卡面', {
     tile: 'NunNan|卡面',
     brief: [
-      '把手牌和事件卡换成画师 NunNan 的汉化卡面，另有两张手牌暂用原版',
-      'Card faces drawn by NunNan, in Chinese, for hand and event cards; two hand cards still use the original art',
+      '把手牌和事件卡换成画师 NunNan 的汉化卡面',
+      'Card faces drawn by NunNan, in Chinese, for all hand and event cards',
     ],
   }),
   'local.25b0d52e66740e10': w('换上游戏王的卡图', 'play with Yu-Gi-Oh! cards', '卡面 事件卡 手牌的图案', {
