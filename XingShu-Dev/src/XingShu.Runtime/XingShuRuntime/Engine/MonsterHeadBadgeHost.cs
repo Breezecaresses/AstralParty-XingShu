@@ -542,6 +542,21 @@ namespace XingShuRuntime.Engine
             if (OnScreen(statistics)) _placement.Reserve(Bounds(statistics));
         }
 
+        // For a window that looks for a place on the board: what is there already, in units of the interface.
+        internal static void Occupied(List<PanelBox> boxes)
+        {
+            MonsterBadgePlacement placement = BoardPlacement();
+            if (placement != null) foreach (PlateBox box in placement.Taken) Add(box);
+            GObject bar = GRoot.inst.GetChild("__xs_action_nav_bar__");
+            if (OnScreen(bar)) Add(Bounds(bar));
+
+            void Add(PlateBox box)
+            {
+                Vector2 a = GRoot.inst.GlobalToLocal(new Vector2(box.X, box.Y)), b = GRoot.inst.GlobalToLocal(new Vector2(box.Right, box.Bottom));
+                boxes.Add(new PanelBox(a.x, a.y, b.x - a.x, b.y - a.y));
+            }
+        }
+
         // The hero panels (110) and spawn labels (120) can run even when all
         // monster providers are disabled. Share one screen-space pass per frame.
         internal static MonsterBadgePlacement BoardPlacement()

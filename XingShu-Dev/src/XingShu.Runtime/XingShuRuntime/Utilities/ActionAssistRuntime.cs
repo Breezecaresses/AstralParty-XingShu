@@ -48,6 +48,7 @@ namespace XingShuRuntime.Utilities
 
         private readonly ActionAssistRouteNavController _routeNav = new ActionAssistRouteNavController();
         private readonly ActionAssistBattleHelpers _battleHelpers = new ActionAssistBattleHelpers();
+        private LandingBoard _landingBoard;
 
         private CardWindow _attachedWindow;
         private UICardWindow _attachedUi;
@@ -312,6 +313,7 @@ namespace XingShuRuntime.Utilities
 
         private void Awake()
         {
+            _landingBoard = new LandingBoard { Icon = ResolveLandIcon, Name = ResolveLandName, Home = IsSelfBornTile, Point = ResolveScreenPoint, Tile = ResolveTileBox, Others = Engine.MonsterHeadBadgeHost.Occupied, Look = LookAtTile };
             if (_instance != null && _instance != this)
             {
                 Destroy(this);
@@ -390,7 +392,7 @@ namespace XingShuRuntime.Utilities
                 {
                     // Skipping shops and monsters has switches of its own, and goes on without the route. On the phone it is one
                     // of the settings under the switch of the assistant.
-                    if (moduleAllowed && !XingShuMobileUIHelper.IsMobile) _battleHelpers.Tick(false, null, null, null, SetAutoSkipShopEnabled, SetAutoSkipMonsterEnabled);
+                    if (moduleAllowed && !XingShuMobileUIHelper.IsMobile) _battleHelpers.Tick(false, null, null, SetAutoSkipShopEnabled, SetAutoSkipMonsterEnabled);
                     else _battleHelpers.Dispose();
                 }
                 catch { }
@@ -421,8 +423,7 @@ namespace XingShuRuntime.Utilities
                 _battleHelpers.Tick(
                     true,
                     ComputeCurrentPlan,
-                    ResolveLandIcon,
-                    IsSelfBornTile,
+                    _landingBoard,
                     SetAutoSkipShopEnabled,
                     SetAutoSkipMonsterEnabled);
             }
@@ -705,15 +706,7 @@ namespace XingShuRuntime.Utilities
             };
 
             Func<int, ScreenVec2> projector = nodeId =>
-            {
-                if (cam == null || !_tileObjCache.TryGetValue(nodeId, out var l) || l == null)
-                {
-                    return new ScreenVec2(0f, 0f, false);
-                }
-                Vector3 scr = cam.WorldToScreenPoint(l.transform.position);
-                if (scr.z <= 0.1f) return new ScreenVec2(0f, 0f, false);
-                return new ScreenVec2(scr.x, scr.y, true);
-            };
+                cam != null && _tileObjCache.TryGetValue(nodeId, out var l) ? Project(cam, l) : new ScreenVec2(0f, 0f, false);
 
             return MoveAssistMath.BuildPlan(adjacency, standLand.Id, firstForward, maxPoint, extraMove, tileResolver, projector);
         }
@@ -1625,6 +1618,53 @@ namespace XingShuRuntime.Utilities
                 case LandType.PlantBuildingShop: return "建筑商店";
                 default: return "普通格";
             }
+        }
+
+        private ScreenVec2 ResolveScreenPoint(int nodeId)
+        {
+            Camera cam = ResolveBoardCamera();
+            return cam != null && _tileObjCache.TryGetValue(nodeId, out var land) ? Project(cam, land) : new ScreenVec2(0f, 0f, false);
+        }
+
+        private PanelBox ResolveTileBox(int nodeId)
+        {
+            Camera cam = ResolveBoardCamera();
+            if (cam == null || !_tileObjCache.TryGetValue(nodeId, out var land) || land == null) return default;
+            // A tile is a flat block: its upper side is above its origin.
+            float size = land.transform.localScale.y, radius = 7.1f * size;
+            Vector3 middle = land.transform.position + Vector3.up * (1.85f * size), forward = cam.transform.forward;
+            forward.y = 0f;
+            forward = forward.sqrMagnitude > .0001f ? forward.normalized * radius : Vector3.forward * radius;
+            Vector3 at = cam.WorldToScreenPoint(middle), side = cam.WorldToScreenPoint(middle + cam.transform.right * radius);
+            Vector3 near = cam.WorldToScreenPoint(middle - forward), far = cam.WorldToScreenPoint(middle + forward);
+            if (!(at.z > .1f) || !(near.z > .1f)) return default;
+            float wide = Mathf.Abs(side.x - at.x);
+            Vector2 a = GRoot.inst.GlobalToLocal(new Vector2(at.x - wide, Screen.height - far.y));
+            Vector2 b = GRoot.inst.GlobalToLocal(new Vector2(at.x + wide, Screen.height - near.y));
+            return new PanelBox(a.x, a.y, Mathf.Max(0f, b.x - a.x), Mathf.Max(1f, b.y - a.y));
+        }
+
+        // What it looks at is in the middle of the screen. The camera only slides, so the way from there to
+        // another place of the screen is the same wherever it is.
+        private bool LookAtTile(int nodeId, Vector2 place)
+        {
+            if (ActionAssistRouteBridge.IsCameraBlending()) return false;
+            Camera cam = ResolveBoardCamera();
+            if (cam == null || !_tileObjCache.TryGetValue(nodeId, out var land) || land == null || !SimpleSingletonProvider<global::Core.Camera.CameraManager>.hasInstance) return true;
+            Vector3 to = land.transform.position;
+            var board = new Plane(Vector3.up, to);
+            Vector2 at = GRoot.inst.LocalToGlobal(place);
+            Ray middle = cam.ScreenPointToRay(new Vector3(Screen.width * .5f, Screen.height * .5f)), there = cam.ScreenPointToRay(new Vector3(at.x, Screen.height - at.y));
+            if (board.Raycast(middle, out float a) && board.Raycast(there, out float b)) to += middle.GetPoint(a) - there.GetPoint(b);
+            MapCameraGUI.JumpToFreeCameraTarget(SimpleSingletonProvider<global::Core.Camera.CameraManager>.inst, to);
+            return true;
+        }
+
+        private static ScreenVec2 Project(Camera cam, UnitLand land)
+        {
+            if (land == null) return new ScreenVec2(0f, 0f, false);
+            Vector3 scr = cam.WorldToScreenPoint(land.transform.position);
+            return scr.z > 0.1f ? new ScreenVec2(scr.x, scr.y, true) : new ScreenVec2(0f, 0f, false);
         }
 
         private static Camera ResolveBoardCamera()

@@ -45,6 +45,8 @@ namespace XingShuRuntime.Targeting
         internal bool HasSubFork;
         internal int LandingNodeId;
         internal int[] PathNodeIds;
+        // Where the last step comes from. More than one if ways of the same branch meet here.
+        internal readonly List<int> PreviousNodeIds = new List<int>();
         internal readonly List<int> PassThroughStopNodes = new List<int>();
         internal bool LandingHasMonster;
         internal bool PassThroughMonster;
@@ -330,9 +332,10 @@ namespace XingShuRuntime.Targeting
                             dedup[dedupKey] = outcome;
                             slot.Outcomes.Add(outcome);
                         }
-                        else if (st.HasSubFork)
+                        else
                         {
-                            existing.HasSubFork = true;
+                            if (st.HasSubFork) existing.HasSubFork = true;
+                            if (!existing.PreviousNodeIds.Contains(st.PrevNodeId)) existing.PreviousNodeIds.Add(st.PrevNodeId);
                         }
                     }
 
@@ -512,6 +515,7 @@ namespace XingShuRuntime.Targeting
                 LandingNodeId = st.NodeId,
                 PathNodeIds = st.Path,
             };
+            outcome.PreviousNodeIds.Add(st.PrevNodeId);
 
             if (tileInfoResolver != null && st.Path != null && st.Path.Length > 1)
             {
