@@ -27,7 +27,7 @@ namespace XingShu.Runtime
 #if XINGSHU_ANDROID_PREVIEW
         public const string RuntimeVersion = "1.0.0-android-preview9.10";
 #elif XINGSHU_MODULAR_LAUNCHER
-        public const string RuntimeVersion = "1.0.0-game-ui-r9.05";
+        public const string RuntimeVersion = "1.0.0-game-ui-r9.06";
 #else
         public const string RuntimeVersion = "1.0.0-game-ui-r9.06";
 #endif
@@ -285,6 +285,8 @@ namespace XingShu.Runtime
 #if XINGSHU_ANDROID_PREVIEW
             AndroidCloudHands.Tick();
             XingShuRuntime.Engine.AndroidCoreHotUpdater.Tick();
+#elif XINGSHU_MODULAR_LAUNCHER
+            XingShuRuntime.Engine.DesktopCoreUpdateCheck.Tick();
 #endif
             if (Interlocked.Exchange(ref _handshakePending, 0) != 0)
             {
