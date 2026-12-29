@@ -43,7 +43,7 @@ private static void BindAuto(CenterStore s)
 #if !XINGSHU_ANDROID_PREVIEW
     s.Press("auto-screenshot/folder", () =>
     {
-        if (!SettlementScreenshot.OpenFolder()) XingShuUICenter.TellBoard("未能打开存放截图的文件夹");
+        XingShuUICenter.TellBoard(SettlementScreenshot.OpenFolder() ? "已打开截图文件夹" : "未能打开存放截图的文件夹");
     });
 #else
     // OpenFolder is not compiled for the phone.

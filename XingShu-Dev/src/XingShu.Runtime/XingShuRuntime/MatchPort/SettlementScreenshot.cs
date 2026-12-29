@@ -79,10 +79,11 @@ namespace XingShuRuntime.MatchPort
             {
                 string folder = EnsureOutputFolder();
                 if (string.IsNullOrEmpty(folder)) return false;
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder)
+                if (!XingShuRuntime.Utilities.DesktopFolderOpener.TryOpenFolder(folder, out string err))
                 {
-                    UseShellExecute = true
-                });
+                    Debug.LogWarning("[XingShu SettlementScreenshot] 打开截图目录失败: " + (err ?? "未知错误"));
+                    return false;
+                }
                 return true;
             }
             catch (Exception ex)
