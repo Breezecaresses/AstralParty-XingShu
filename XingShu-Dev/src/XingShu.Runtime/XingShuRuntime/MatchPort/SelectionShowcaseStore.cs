@@ -31,9 +31,12 @@ namespace XingShuRuntime.MatchPort
         internal int UnitPrice;
         internal int FreeCardCount;
         internal int CandidateCount;
+        internal long AssistPlayerId;
         internal string AssistPlayerName;
         internal bool IsPending;
         internal bool IsDismissed;
+        // Closed along with the others before anybody has seen it.
+        internal bool ClosedUnseen;
         internal double CreatedRealTime;
         internal double UpdatedRealTime;
         internal double FinalizedRealTime;
@@ -98,7 +101,7 @@ namespace XingShuRuntime.MatchPort
                 : "技能选牌";
 
             var existing = FindPending(SelectionShowcaseKind.EmmaSkillCard, playerId);
-            if (existing != null && existing.Round == round)
+            if (GoesOn(existing, round, realNow))
             {
                 existing.PlayerName = NonEmpty(playerName, existing.PlayerName);
                 existing.HeroName = NonEmpty(heroName, existing.HeroName);
@@ -109,7 +112,6 @@ namespace XingShuRuntime.MatchPort
                 existing.SourceLabel = label;
                 existing.ItemIds = clean;
                 existing.SelectedSlots = new bool[clean.Length];
-                existing.IsDismissed = false;
                 existing.UpdatedRealTime = realNow;
                 MoveToBack(existing);
                 _version++;
@@ -139,10 +141,10 @@ namespace XingShuRuntime.MatchPort
 
         internal SelectionShowcaseEntry RecordSkillCardSelection(long playerId, int chosenCardId, double realNow)
         {
-            if (playerId <= 0 || chosenCardId <= 0) return null;
+            if (playerId <= 0) return null;
             var entry = FindPending(SelectionShowcaseKind.EmmaSkillCard, playerId);
             if (entry == null) return null;
-            MarkSingleSelection(entry, chosenCardId, realNow);
+            Finish(entry, chosenCardId, realNow);
             return entry;
         }
 
@@ -160,11 +162,10 @@ namespace XingShuRuntime.MatchPort
             if (clean.Length == 0) return null;
 
             var existing = FindPending(SelectionShowcaseKind.RewardCard, playerId);
-            if (existing != null && existing.Round == round)
+            if (GoesOn(existing, round, realNow))
             {
                 existing.ItemIds = clean;
                 existing.SelectedSlots = new bool[clean.Length];
-                existing.IsDismissed = false;
                 existing.UpdatedRealTime = realNow;
                 MoveToBack(existing);
                 _version++;
@@ -191,10 +192,10 @@ namespace XingShuRuntime.MatchPort
 
         internal SelectionShowcaseEntry RecordRewardCardSelection(long playerId, int chosenCardId, double realNow)
         {
-            if (playerId <= 0 || chosenCardId <= 0) return null;
+            if (playerId <= 0) return null;
             var entry = FindPending(SelectionShowcaseKind.RewardCard, playerId);
             if (entry == null) return null;
-            MarkSingleSelection(entry, chosenCardId, realNow);
+            Finish(entry, chosenCardId, realNow);
             return entry;
         }
 
@@ -213,7 +214,7 @@ namespace XingShuRuntime.MatchPort
             if (clean.Length == 0) return null;
 
             var existing = FindPending(SelectionShowcaseKind.FannyEvent, playerId);
-            if (existing != null && existing.Round == round)
+            if (GoesOn(existing, round, realNow))
             {
                 existing.PlayerName = NonEmpty(playerName, existing.PlayerName);
                 existing.HeroName = NonEmpty(heroName, existing.HeroName);
@@ -223,7 +224,6 @@ namespace XingShuRuntime.MatchPort
                     existing.ItemIds = clean;
                     existing.SelectedSlots = new bool[clean.Length];
                 }
-                existing.IsDismissed = false;
                 existing.UpdatedRealTime = realNow;
                 MoveToBack(existing);
                 _version++;
@@ -250,10 +250,10 @@ namespace XingShuRuntime.MatchPort
 
         internal SelectionShowcaseEntry RecordFannyEventSelection(long playerId, int chosenEventId, double realNow)
         {
-            if (playerId <= 0 || chosenEventId <= 0) return null;
+            if (playerId <= 0) return null;
             var entry = FindPending(SelectionShowcaseKind.FannyEvent, playerId);
             if (entry == null) return null;
-            MarkSingleSelection(entry, chosenEventId, realNow);
+            Finish(entry, chosenEventId, realNow);
             return entry;
         }
 
@@ -278,7 +278,7 @@ namespace XingShuRuntime.MatchPort
             string label = NonEmpty(shopType, "商店");
 
             var existing = FindPending(SelectionShowcaseKind.ShopCards, playerId);
-            if (existing != null && existing.Round == round && existing.SourceLabel == label)
+            if (GoesOn(existing, round, realNow) && existing.SourceLabel == label)
             {
                 existing.PlayerName = NonEmpty(playerName, existing.PlayerName);
                 existing.HeroName = NonEmpty(heroName, existing.HeroName);
@@ -324,7 +324,8 @@ namespace XingShuRuntime.MatchPort
             IList<bool> alreadys,
             string assistPlayerName,
             bool isClose,
-            double realNow)
+            double realNow,
+            long assistPlayerId = 0L)
         {
             if (playerId <= 0) return null;
             string label = NonEmpty(shopType, "商店");
@@ -389,6 +390,7 @@ namespace XingShuRuntime.MatchPort
             {
                 entry.AssistPlayerName = assistPlayerName;
             }
+            if (assistPlayerId > 0 && assistPlayerId != playerId) entry.AssistPlayerId = assistPlayerId;
             entry.UpdatedRealTime = realNow;
 
             if (isClose)
@@ -433,7 +435,7 @@ namespace XingShuRuntime.MatchPort
             if (clean.Length == 0) return null;
 
             var existing = FindPendingShopByLabel(playerId, PlantShopPromptLabel);
-            if (existing != null && existing.Round == round)
+            if (GoesOn(existing, round, realNow))
             {
                 existing.PlayerName = NonEmpty(playerName, existing.PlayerName);
                 existing.HeroName = NonEmpty(heroName, existing.HeroName);
@@ -485,17 +487,7 @@ namespace XingShuRuntime.MatchPort
             if (playerId <= 0) return null;
             var entry = FindPendingShopByLabel(playerId, "植物商店");
             if (entry == null) return null;
-            if (chosenCardId > 0)
-            {
-                MarkSingleSelection(entry, chosenCardId, realNow);
-            }
-            else
-            {
-                entry.IsPending = false;
-                entry.FinalizedRealTime = realNow;
-                entry.UpdatedRealTime = realNow;
-                _version++;
-            }
+            Finish(entry, chosenCardId, realNow);
             return entry;
         }
 
@@ -514,7 +506,7 @@ namespace XingShuRuntime.MatchPort
             if (clean.Length == 0) return null;
 
             var existing = FindPending(SelectionShowcaseKind.RelicChoices, playerId);
-            if (existing != null && existing.Round == round)
+            if (GoesOn(existing, round, realNow))
             {
                 existing.PlayerName = NonEmpty(playerName, existing.PlayerName);
                 existing.HeroName = NonEmpty(heroName, existing.HeroName);
@@ -525,7 +517,6 @@ namespace XingShuRuntime.MatchPort
                 }
                 existing.ItemIds = clean;
                 existing.SelectedSlots = new bool[clean.Length];
-                existing.IsDismissed = false;
                 existing.UpdatedRealTime = realNow;
                 MoveToBack(existing);
                 _version++;
@@ -569,32 +560,38 @@ namespace XingShuRuntime.MatchPort
                 return entry;
             }
 
-            if (chosenRelicId > 0)
-            {
-                MarkSingleSelection(entry, chosenRelicId, realNow);
-            }
-            else
-            {
-                // Skipped / closed without picking
-                entry.IsPending = false;
-                entry.FinalizedRealTime = realNow;
-                entry.UpdatedRealTime = realNow;
-                _version++;
-            }
+            Finish(entry, chosenRelicId, realNow);
             return entry;
         }
 
+        // 0: left without taking anything.
+        private void Finish(SelectionShowcaseEntry entry, int chosenId, double realNow)
+        {
+            ComeOut(entry);
+            if (chosenId > 0)
+            {
+                MarkSingleSelection(entry, chosenId, realNow);
+                return;
+            }
+            entry.IsPending = false;
+            entry.FinalizedRealTime = realNow;
+            entry.UpdatedRealTime = realNow;
+            _version++;
+        }
+
+        // Stays closed for as long as this player goes on choosing from it. What the same player had
+        // before that must not come out from behind it either.
         internal void Dismiss(long sequenceId)
         {
-            for (int i = _entries.Count - 1; i >= 0; i--)
+            var closed = _entries.Find(e => e.SequenceId == sequenceId);
+            if (closed == null) return;
+            foreach (var e in _entries)
             {
-                if (_entries[i].SequenceId == sequenceId)
-                {
-                    _entries[i].IsDismissed = true;
-                    _version++;
-                    return;
-                }
+                if (e.PlayerId != closed.PlayerId || e.SequenceId > sequenceId) continue;
+                e.IsDismissed = true;
+                e.ClosedUnseen = false;
             }
+            _version++;
         }
 
         internal void DismissMany(IList<long> sequenceIds)
@@ -613,6 +610,8 @@ namespace XingShuRuntime.MatchPort
                 if (_entries[i].SequenceId <= maxSeq && !_entries[i].IsDismissed)
                 {
                     _entries[i].IsDismissed = true;
+                    // Somebody else who is still choosing comes out as soon as there is something new.
+                    _entries[i].ClosedUnseen = _entries[i].IsPending && !sequenceIds.Contains(_entries[i].SequenceId);
                     changed = true;
                 }
             }
@@ -966,8 +965,26 @@ namespace XingShuRuntime.MatchPort
             return entry;
         }
 
+        private static void ComeOut(SelectionShowcaseEntry entry)
+        {
+            if (!entry.ClosedUnseen) return;
+            entry.ClosedUnseen = false;
+            entry.IsDismissed = false;
+        }
+
+        // Whether another offer belongs to the one from before. When nothing has been heard of that for so
+        // long that it is not shown any more, its end has been missed.
+        private static bool GoesOn(SelectionShowcaseEntry existing, int round, double realNow)
+        {
+            return existing != null && existing.Round == round && realNow - existing.UpdatedRealTime <= PendingStaleTimeoutSeconds;
+        }
+
+        // Nothing in the message says that a shop has been left. The game takes it from this as well.
+        internal static bool LeavesShop(ICollection<int> buyCards) => buyCards == null || buyCards.Count == 0;
+
         private void MoveToBack(SelectionShowcaseEntry entry)
         {
+            ComeOut(entry);
             int idx = _entries.IndexOf(entry);
             if (idx >= 0 && idx < _entries.Count - 1)
             {

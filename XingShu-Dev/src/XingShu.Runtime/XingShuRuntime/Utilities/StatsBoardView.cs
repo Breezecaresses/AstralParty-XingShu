@@ -18,10 +18,13 @@ internal sealed class StatsBoardView : StatsTouch
     // From the left end of the buttons at the right edge, and from the upper edge.
     private const float BesideColumn = 92f, FromTop = 84f, Margin = 6f;
     private const float OpenSeconds = .13f, OpenFrom = -26f;
+    private const float BetweenLooks = .1f;
 
     private readonly List<StatsMetric> _all = new List<StatsMetric>(), _ranked = new List<StatsMetric>();
     private readonly float[] _cards = new float[StatsBoardData.Seats], _grown = new float[StatsBoardData.Seats];
     private readonly StatsPainter[] _painters = new StatsPainter[2];
+    private readonly List<PanelBox> _messages = new List<PanelBox>();
+    private readonly StepAside _room = new StepAside();
     private GComponent _layer, _cover;
     private GGraph _frame;
     private StatsBoardLook _look;
@@ -33,7 +36,7 @@ internal sealed class StatsBoardView : StatsTouch
     private PanelBox _resting, _bounds;
     // away: from where the layout has it, as far as the screen lets it.
     private Vector2 _origin, _shift, _away, _grabbed;
-    private float _unit = 1f, _pixel, _opening, _frameWidth, _frameHeight;
+    private float _unit = 1f, _pixel, _opening, _frameWidth, _frameHeight, _nextLook;
     private int _mask = -1, _chosen = -1;
     private bool _open, _shownOpen, _held, _wasMyTurn, _wasBlocked, _laidOut;
 
@@ -75,6 +78,7 @@ internal sealed class StatsBoardView : StatsTouch
     {
         if (_layer == null) return;
         _open = _held = false;
+        _room.Leave();
         PlayerPanelRows.Ribbons.Drop();
         Point(false);
         PanelParts.Show(_layer, false);
@@ -93,6 +97,7 @@ internal sealed class StatsBoardView : StatsTouch
         _look = null;
         _data = null;
         _move.Leave();
+        _room.Leave();
         _open = _held = _wasMyTurn = _wasBlocked = false;
         _opening = 0f;
         _laid = default;
@@ -269,7 +274,11 @@ internal sealed class StatsBoardView : StatsTouch
     {
         GRoot root = GRoot.inst;
         _shift = Vector2.zero;
-        if (_look.OnScreen) _origin = Vector2.zero;
+        if (_look.OnScreen)
+        {
+            _origin = Vector2.zero;
+            _room.Leave();
+        }
         else
         {
             float right = SideColumn.TryPlace(0, out PanelBox column) ? column.X - 13f : root.width - BesideColumn;
@@ -279,6 +288,10 @@ internal sealed class StatsBoardView : StatsTouch
             // What is open is larger, and may have to move to where there is room.
             if (_laid.Open)
                 _shift = new Vector2(Between(_origin.x, _bounds.X, _bounds.Right, root.width), Between(_origin.y, _bounds.Y, _bounds.Bottom, root.height)) - _origin;
+            MakeRoom();
+            var aside = new Vector2(_room.X, _room.Y);
+            _origin += aside;
+            _away += aside;
         }
         var at = new Vector2(PanelGrid.Snap(_origin.x, _pixel), PanelGrid.Snap(_origin.y, _pixel));
         _layer.SetXY(at.x, at.y);
@@ -291,8 +304,35 @@ internal sealed class StatsBoardView : StatsTouch
         // The plates over the heads stay clear of it. The ribbons are only there for a moment.
         bool large = _laid.Open && !_look.OnScreen;
         PanelBox cover = large ? _bounds : _resting;
-        _cover.SetXY(_origin.x + (large ? _shift.x : 0f) + cover.X * _unit, _origin.y + (large ? _shift.y : 0f) + cover.Y * _unit);
+        // Whoever makes room for it goes by where it will be.
+        _cover.SetXY(_origin.x + _room.ToX - _room.X + (large ? _shift.x : 0f) + cover.X * _unit,
+            _origin.y + _room.ToY - _room.Y + (large ? _shift.y : 0f) + cover.Y * _unit);
         _cover.SetSize(cover.W * _unit, cover.H * _unit);
+    }
+
+    // Somebody is about to click. Whoever has the table open mostly has the pointer on it, and reads.
+    private bool Aimed => _laid.Open ? Hover == StatsHit.Close || Hover == StatsHit.Settings : Hover != StatsHit.None;
+
+    // When the players say a lot at once, it reaches up to here. The board holds still for whoever drags it,
+    // is about to click on it or sets it up.
+    private void MakeRoom()
+    {
+        if (Dragging || XingShuUICenter.Covers)
+        {
+            _room.Leave(seen: true);
+            return;
+        }
+        if (!_room.There || Time.unscaledTime >= _nextLook && !Aimed)
+        {
+            _nextLook = Time.unscaledTime + BetweenLooks;
+            PanelBox part = _laid.Open ? _bounds : _resting;
+            Vector2 at = _laid.Open ? _origin + _shift : _origin;
+            _messages.Clear();
+            RightEdge.Messages(_messages);
+            _room.Choose(new PanelBox(at.x + part.X * _unit, at.y + part.Y * _unit, part.W * _unit, part.H * _unit), _messages,
+                TeamPickLook.RowsRight + TeamPickLook.FromHand, GRoot.inst.width, false, Time.unscaledTime);
+        }
+        _room.Move(Time.unscaledDeltaTime);
     }
 
     // Moves an origin so that what reaches from left to right around it stays on the screen.

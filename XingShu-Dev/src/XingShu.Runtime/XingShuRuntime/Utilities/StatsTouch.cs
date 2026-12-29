@@ -20,8 +20,12 @@ internal abstract class StatsTouch : IHitTest
     private bool _dragging;
     private float _nextStep;
 
+    // What has been pressed on, for as long as it is held.
+    protected int PressedIndex => _pressed.Index;
+
     protected StatsHit Hover { get; private set; }
     protected int HoverIndex { get; private set; }
+    protected bool Dragging => _dragging;
 
     // at: in units of GRoot.
     protected abstract StatsArea Find(Vector2 at);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using XingShuRuntime.Core;
+using XingShuRuntime.MatchPort;
 using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.UI.Center;
@@ -156,6 +157,8 @@ internal static partial class CenterBindings
             XingShuConfigKeys.GameInsightFannyCardShowcaseEnabledDefault);
         s.Switch("skill-choice-showcase/after", () => SelectionShowcaseOverlay.AutoHide, SelectionShowcaseOverlay.SetAutoHide,
             XingShuConfigKeys.SelectionShowcaseAutoHideDefault);
+        BindTeamPick(s, "skill-choice-showcase", "选牌弹窗", SelectionShowcaseKind.EmmaSkillCard, 29);
+        s.Also("skill-choice-showcase", TeamPickSettings.BringBothHome);
 
         // ── select-map-name ──
         s.Switch("select-map-name/on", () => SelectRoleMapNameHint.IsEnabled, SelectRoleMapNameHint.SetEnabled,
