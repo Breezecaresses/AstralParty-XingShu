@@ -52,6 +52,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'replay-player': { brief: '在游戏内回放对局录像' },
   'static-portraits': { brief: '使用自定义的角色立绘和卡面' },
   'portrait-choice': { brief: '给单个角色或单套皮肤指定立绘版本' },
+  'card-art-choice': { brief: '给单张手牌或事件牌看图指定自定义卡面或强制原版' },
   'lobby-background': { name: '自定义|大厅背景', brief: '将大厅背景更换为自己的图片或视频' },
   'auto-screenshot': { name: '结算|自动截图', brief: '结算时自动保存战绩截图' },
   'voice-subtitle': { name: '角色语音|字幕', brief: '对局中显示角色语音中文字幕与可选日文对照' },

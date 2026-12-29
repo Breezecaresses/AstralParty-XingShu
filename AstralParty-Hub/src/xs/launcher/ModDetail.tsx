@@ -170,6 +170,16 @@ export function ModCard({ item, onFlip }: DetailProps) {
 
       <div className="xs-mcard-foot">
         <ModWork item={item} />
+        {normalizeModuleSlug(item.id) === 'lobby-background' && (
+          <Link className="xs-btn xs-btn--outline" to="/customize">
+            {zh ? '前往游戏外观 · 大厅背景' : 'Open Lobby background'}
+          </Link>
+        )}
+        {normalizeModuleSlug(item.id) === 'card-art-choice' && (
+          <Link className="xs-btn xs-btn--outline" to="/customize?tab=cards">
+            {zh ? '前往游戏外观 · 自定义手牌' : 'Open Custom card art'}
+          </Link>
+        )}
         {item.workshopId && (
           <Link className="xs-btn xs-btn--outline" to={`/mod/${encodeURIComponent(item.workshopId)}`}>
             {zh ? '查看完整介绍和更新记录' : 'Full description and changelog'}

@@ -241,3 +241,324 @@
   color: var(--xs-pink-text);
   font-weight: 600;
 }
+
+/* -- Top mode switcher inside Game Look (Lobby background | Custom card art) -------- */
+.xs-look-tabs {
+  display: flex;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+/* -- Custom card art section -------------------------------------------------------- */
+.xs-cardart-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-cardart-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 10px;
+}
+
+.xs-cardart-bar > .xs-h-section > .xs-muted {
+  margin-left: 8px;
+  font-family: var(--xs-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xs-cardart-search {
+  flex: 1 1 180px;
+  max-width: 280px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--xs-outline);
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  font-size: 13px;
+}
+
+.xs-cardart-search:focus {
+  outline: none;
+  border-color: var(--xs-pink);
+}
+
+.xs-cardart-filters {
+  margin-bottom: 14px;
+  overflow-x: auto;
+}
+
+.xs-cardart-empty {
+  padding: 20px 0;
+  font-size: 14px;
+}
+
+.xs-cardart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 14px 12px;
+  margin-bottom: 28px;
+}
+
+.xs-cardart-tile {
+  min-width: 0;
+}
+
+.xs-cardart-btn {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--xs-r-btn);
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.xs-cardart-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-tile);
+  overflow: hidden;
+  transition: transform 80ms ease;
+}
+
+.xs-cardart-thumb > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.xs-cardart-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--xs-line);
+  transition: box-shadow var(--xs-fast) ease;
+  pointer-events: none;
+}
+
+.xs-cardart-btn:hover > .xs-cardart-thumb::after {
+  box-shadow: inset 0 0 0 2px var(--xs-outline-strong);
+}
+
+.xs-cardart-btn:active > .xs-cardart-thumb {
+  transform: scale(0.97);
+}
+
+.xs-cardart-tile[data-on] .xs-cardart-thumb::after {
+  box-shadow:
+    inset 0 0 0 3px var(--xs-pink),
+    inset 0 0 0 5px var(--xs-bg);
+}
+
+.xs-cardart-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+.xs-cardart-badge.is-custom {
+  background: var(--xs-pink);
+  color: #fff;
+}
+
+.xs-cardart-badge.is-vanilla {
+  background: var(--xs-ink);
+  color: var(--xs-ink-fg, #fff);
+}
+
+.xs-cardart-badge.is-modimg {
+  background: var(--xs-surface);
+  color: var(--xs-text-2);
+  box-shadow: inset 0 0 0 1px var(--xs-outline);
+}
+
+.xs-cardart-name {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-cardart-meta {
+  color: var(--xs-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-cardart-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.xs-cardart-tools > .xs-link {
+  font-size: 13px;
+}
+
+.xs-cardart-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 16px 12px;
+  margin-bottom: 18px;
+}
+
+.xs-cardart-file-pic {
+  position: relative;
+  display: block;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-tile);
+  overflow: hidden;
+  transition: transform 80ms ease;
+}
+
+.xs-cardart-file-pic > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.xs-cardart-file-pic::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--xs-line);
+  transition: box-shadow var(--xs-fast) ease;
+}
+
+.xs-cardart-file .xs-lobby-pick:hover > .xs-cardart-file-pic::after {
+  box-shadow: inset 0 0 0 2px var(--xs-outline-strong);
+}
+
+.xs-cardart-file[data-on] .xs-cardart-file-pic::after {
+  box-shadow:
+    inset 0 0 0 3px var(--xs-pink),
+    inset 0 0 0 5px var(--xs-bg);
+}
+
+/* Right sticky preview & comparison */
+.xs-cardart-side-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.xs-cardart-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.xs-cardart-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--xs-r-tile);
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.xs-cardart-slot-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--xs-r-launch);
+  background: var(--xs-raised);
+  overflow: hidden;
+  transition: transform 80ms ease;
+}
+
+.xs-cardart-slot-frame[data-empty] {
+  background: var(--xs-cell-blank);
+}
+
+.xs-cardart-slot-frame > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.xs-cardart-slot-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--xs-line);
+  transition: box-shadow var(--xs-fast) ease;
+  pointer-events: none;
+}
+
+.xs-cardart-slot:hover > .xs-cardart-slot-frame::after {
+  box-shadow: inset 0 0 0 2px var(--xs-outline-strong);
+}
+
+.xs-cardart-slot[data-on] > .xs-cardart-slot-frame::after {
+  box-shadow:
+    inset 0 0 0 3px var(--xs-pink),
+    inset 0 0 0 5px var(--xs-bg);
+}
+
+.xs-cardart-slot-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--xs-text-2);
+}
+
+.xs-cardart-slot-label > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xs-cardart-desc {
+  padding: 10px 12px;
+  border-radius: var(--xs-r-tile);
+  background: var(--xs-tile);
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.xs-cardart-side-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 220px;
+  border-radius: var(--xs-r-launch);
+  background: var(--xs-cell-blank);
+  color: var(--xs-text-3);
+  font-size: 14px;
+}

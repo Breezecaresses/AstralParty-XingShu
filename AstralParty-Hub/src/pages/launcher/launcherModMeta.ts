@@ -120,6 +120,7 @@ const MODULE_SPECS: Record<string, { group: ModSubGroup; Icon: LucideIcon }> = {
   'replay-player': { group: 'media', Icon: Film },
   'static-portraits': { group: 'media', Icon: ImageIcon },
   'portrait-choice': { group: 'media', Icon: SquareUserRound },
+  'card-art-choice': { group: 'media', Icon: Layers },
   'lobby-background': { group: 'media', Icon: Wallpaper },
   'settlement-capture': { group: 'media', Icon: Aperture },
   'megath-damage': { group: 'combat', Icon: Zap },
