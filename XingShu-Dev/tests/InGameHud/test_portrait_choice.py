@@ -137,6 +137,16 @@ class PortraitChoiceContracts(unittest.TestCase):
         on, theirs, between = r"\bPortraitChoice\.Enabled\b", r"\bPortraitChoice\.Choices\b", r"[^\f]{0,99}?"
         self.assertRegex(looks, f"(?<!!){on}{between}{theirs}{between}{everybody}|!{on}{between}{everybody}{between}{theirs}", "not when it is switched off")
 
+    def test_a_game_without_the_redraw_only_loses_the_redraw(self):
+        # The compiled module must not refer to it, or keep the panel in a variable of its type. Then the compiler does not
+        # notice either that it is gone, so the check of the game has to.
+        redraw = methods(RUNTIME)["Redraw"]
+        self.assertRegex(redraw, r'\.GetMethod\("AdultMode",new\[\]\{typeof\(bool\)\}\)')
+        self.assertNotRegex(RUNTIME, r"\.AdultMode\(")
+        self.assertNotRegex(RUNTIME, r"(?<!\")\bBattleInfoPanel\b")
+        self.assertNotRegex(RUNTIME, r"=[^;=]*\bbattleInfo;|\bbattleInfo is\b")
+        self.assertRegex(COMPATIBILITY, r"-eq'UI\.BattleInfoPanel'.*-eq'AdultMode'.*\bthrow'Missing reflected method:UI\.BattleInfoPanel::AdultMode\(")
+
     def test_whatever_is_chosen_is_saved(self):
         # The pictures only change with the next version of the choices, and that comes with saving them.
         there = methods(STORE)

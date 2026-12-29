@@ -134,9 +134,14 @@ internal sealed class PortraitChoiceRuntime : MonoBehaviour
         try
         {
             if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
-            BattleInfoPanel panel = SimpleSingletonProvider<GameLogicManager>.inst.battle?.battleInfo;
-            // It only draws the character again. The switch goes with it as it stands.
-            if (panel != null && panel.IsOpen()) panel.AdultMode(GameSettings.angelMode);
+            BattleLogic battle = SimpleSingletonProvider<GameLogicManager>.inst.battle;
+            if (battle?.battleInfo?.IsOpen() != true) return;
+            // It only draws the character again. The switch goes with it as it stands. This is called by its name, and nothing
+            // here is declared with the type of the panel, so that a newer game without one of them does not cost the plugin
+            // its other modules because of this. tools/check_runtime_compatibility.ps1 makes sure that it is there.
+            MethodInfo draw = battle.battleInfo.GetType().GetMethod("AdultMode", new[] { typeof(bool) });
+            if (draw == null) throw new MissingMethodException("BattleInfoPanel", "AdultMode");
+            draw.Invoke(battle.battleInfo, new object[] { GameSettings.angelMode });
         }
         catch (Exception ex)
         {
