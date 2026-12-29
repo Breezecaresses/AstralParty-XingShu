@@ -1,5 +1,5 @@
 import { useLaunch } from './launchController';
-import { absentIssue, conflictIssue, type PluginIssue } from './pluginIssue';
+import { absentIssue, conflictIssue, type PluginIssue, skippedNote, skippedTitle } from './pluginIssue';
 import { useMods } from './modsController';
 
 /**
@@ -30,8 +30,12 @@ export function useLaunchNotes(): {
   error: LaunchNote | null;
   /** 有文件和星枢插件冲突，处理之前插件装不上。 */
   conflict: LaunchNote | null;
+  /** 上一次启动时插件没装上，游戏照常启动了。 */
+  skipped: LaunchNote | null;
   /** 星枢插件现在装不上。 */
   plugin: LaunchNote | null;
+  /** 官方已有新版游戏，要从官方启动器进入一次，星枢才找得到。 */
+  newer: LaunchNote | null;
 } {
   const launch = useLaunch();
   const mods = useMods();
@@ -71,6 +75,30 @@ export function useLaunchNotes(): {
     ? { key: 'conflict', title: conflictTitle, note: conflictNote, line: zh ? `${conflictTitle}。${conflictNote}` : `${conflictTitle}. ${conflictNote}`, ...inspect }
     : null;
 
+  // 冲突的文件、装不上的原因已经有一条在说的，不再列这一条。
+  const why = launch.skipped && !launch.conflict && !pluginIssue ? skippedNote(launch.skipped, zh) : '';
+  const [install, installing] = zh ? ['立即安装', '安装中'] : ['Install now', 'Installing'];
+  const skipped: LaunchNote | null = why
+    ? {
+        key: 'skipped',
+        title: skippedTitle(zh),
+        note: why,
+        line: zh ? `${skippedTitle(zh)}。${why}` : `${skippedTitle(zh)}. ${why}`,
+        action: mods.installingCore ? installing : install,
+        words: [install, installing],
+        waiting: mods.installingCore,
+        locked: launch.action === 'running',
+        run: () => void mods.installCore(),
+      }
+    : null;
+
+  const version = launch.disk?.newerVersion;
+  const newerTitle = zh ? `发现新的游戏版本 ${version}` : `Game version ${version} is available`;
+  const newerNote = zh ? '请先从 TapTap 进入一次游戏，再重新检查。' : 'Start the game from TapTap once, then check again.';
+  const newer: LaunchNote | null = version
+    ? { key: 'newer-game', title: newerTitle, note: newerNote, line: zh ? `${newerTitle}。${newerNote}` : `${newerTitle}. ${newerNote}`, ...recheck }
+    : null;
+
   const plugin: LaunchNote | null = pluginIssue && {
     key: 'plugin-issue',
     title: pluginIssue.title,
@@ -85,7 +113,7 @@ export function useLaunchNotes(): {
         : recheck),
   };
 
-  return { error, conflict, plugin };
+  return { error, conflict, skipped, plugin, newer };
 }
 
 /**

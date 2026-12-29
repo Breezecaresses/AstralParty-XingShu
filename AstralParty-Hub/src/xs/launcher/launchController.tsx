@@ -8,7 +8,7 @@ import { profileRequests } from '../../shared/profileRequests';
 import { isTauriRuntime } from '../../shared/runtime';
 import { sameSnapshot, serialRefresh, sharedCheck } from '../../shared/serialRefresh';
 import { errorText, isCoreConflict, isGameGone, locationError, saysGameGone } from './errorText';
-import { conflictIssue, pluginIssue as explainPluginIssue } from './pluginIssue';
+import { adaptReady, bytesDone, conflictIssue, installStep, missedUpdate, pausedUntil, pluginIssue as explainPluginIssue, skippedDisk, skippedStays, skippedTitle } from './pluginIssue';
 import { warmHotHeroes } from './useHomeStats';
 import { useWindowReturn } from './useWindowReturn';
 import type { GameLaunchResult } from '../../shared/types';
@@ -20,6 +20,7 @@ import {
   type ConflictInspectReport,
   type LauncherDiskState,
   type LauncherSession,
+  type SkippedInstall,
   launchPhaseProgress,
   launcherAction,
   shortFolderName,
@@ -105,6 +106,10 @@ function useLaunchState(active: boolean) {
   const [launchProblem, setLaunchProblem] = useState('');
   /** 在哪个游戏位置查出过和星枢插件冲突的文件。检查插件状态时看不出冲突，所以单独记着，装上插件或者查过没有了才清掉。 */
   const [conflictAt, setConflictAt] = useState('');
+  /** 在哪个游戏位置，上一次从这里启动时插件没装上，以及原因。再次启动、装过插件、换了位置才清掉。 */
+  const [skippedAt, setSkippedAt] = useState<(SkippedInstall & { id: string }) | null>(null);
+  /** 在哪个游戏位置，上一次从这里启动是要带上星枢插件的。 */
+  const [pluginWantedAt, setPluginWantedAt] = useState('');
   const [busy, setBusy] = useState(false);
   const [refreshes, setRefreshes] = useState(0);
   const [checkingFiles, setRechecking] = useState(false);
@@ -116,6 +121,8 @@ function useLaunchState(active: boolean) {
   const launching = useRef(false);
   const waitingForPlugin = useRef<'starting' | 'running' | null>(null);
   const fastStartupUntil = useRef(0);
+  /** 在哪个游戏位置看到过游戏在运行、还没看到它退出。 */
+  const ranAt = useRef('');
   const mounted = useRef(true);
   const here = useRef(installationId);
   const targetRevision = useRef(0);
@@ -192,6 +199,7 @@ function useLaunchState(active: boolean) {
     });
   };
   const noteLiveSession = (id: string, value: LauncherSession) => {
+    if (value.running) ranAt.current = id;
     // 启动较慢时可能还看不到进程。只有本次亲眼看到过运行，之后才把未运行视为退出。
     if (value.runtimeVersion || (!value.running && waitingForPlugin.current === 'running')) {
       waitingForPlugin.current = null;
@@ -212,10 +220,11 @@ function useLaunchState(active: boolean) {
     setDiskProblem('');
     if (value.state === 'installed') clearConflict(id);
   };
-  const readDisk = (id: string, forceRefresh = false, launch?: 'directSteam' | 'full') => {
-    const local = launch === 'directSteam' && !disks.pendingFor(id);
+  // beforeLaunch：后端先问一次官方服务器有没有新的游戏文件，等到回答再给结果。平时的检查不等，见 xingshu:game-release-changed。
+  const readDisk = (id: string, forceRefresh = false, launch?: 'directSteam' | 'beforeLaunch' | 'full') => {
+    const local = (launch === 'directSteam' || launch === 'beforeLaunch') && !disks.pendingFor(id);
     const request = disks.read(id, forceRefresh, local
-      ? () => invoke<LauncherDiskState>('launcher_check', { installationId: id, launchOnly: true })
+      ? () => invoke<LauncherDiskState>('launcher_check', { installationId: id, ...(launch === 'beforeLaunch' ? { beforeLaunch: true } : { launchOnly: true }) })
       : undefined);
     // 请求结束到调用方写入状态之间也可能已经换了目录、装了插件或开始强制刷新。
     const follow = launch ? disks.follow(request) : undefined;
@@ -244,11 +253,13 @@ function useLaunchState(active: boolean) {
     conflicts.invalidate();
     finishRecheck();
     setLaunchProblem('');
+    setPluginWantedAt('');
     return true;
   };
   /** 刚装上或卸掉插件：后端会把新的状态一起带回来，直接用，页面不用等整套检查再跑一遍才改口。 */
   const notePluginChange = (value: LauncherDiskState) => {
     if (!invalidatePlugin(installationId)) return;
+    setSkippedAt(null);
     noteDisk(installationId, value);
     clearConflict(installationId);
   };
@@ -268,6 +279,7 @@ function useLaunchState(active: boolean) {
     setSessionRead(undefined);
     setDiskProblem('');
     setLaunchProblem('');
+    setSkippedAt(null);
     setPhase('idle');
     waitingForPlugin.current = null;
     return () => {
@@ -376,7 +388,15 @@ function useLaunchState(active: boolean) {
       if (!current() || launching.current || here.current !== installationId) return;
       // 开着星枢时游戏被移走或卸载了，要说出来，不能一直写“正在检查”；又回来了（比如重新接上硬盘）就再看一遍。
       if (missing) setDiskProblem(previous => previous || problem);
-      else if (gone && result) void recheck();
+      else if (result) {
+        // 游戏运行时可能更新过自己的文件，退出后重看一遍插件还在不在、要不要重新适配。
+        const quit = !result.running && ranAt.current === installationId;
+        if (quit) {
+          ranAt.current = '';
+          setPluginWantedAt('');
+        }
+        if (gone || quit) void recheck();
+      }
       // 游戏不在时点过启动，留下的也是这一句，找得到了就不作数。别的没启动成的原因照旧留着。
       if (result) setLaunchProblem((said) => (saysGameGone(said) ? '' : said));
       gone = missing || (gone && !result);
@@ -415,6 +435,26 @@ function useLaunchState(active: boolean) {
     };
   }, []);
 
+  // 检查时后端另外去问官方服务器，页面不等它。问出来和刚才显示的不一样，才重看一遍。
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let alive = true;
+    let unlisten: (() => void) | undefined;
+    void listen<string>('xingshu:game-release-changed', ({ payload }) => {
+      cachedDiskByInstallId.delete(payload);
+      if (alive && payload === here.current) void recheck();
+    }).then((fn) => {
+      if (!alive) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      alive = false;
+      if (unlisten) unlisten();
+    };
+    // 只订阅一次；recheck 用到的都是 ref。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const tips = zh ? LAUNCH_TIPS_ZH : LAUNCH_TIPS_EN;
 
   useEffect(() => {
@@ -437,16 +477,20 @@ function useLaunchState(active: boolean) {
     setComponentProgress(null);
     setBusy(true);
     setLaunchProblem('');
+    setSkippedAt(null);
     setPhase('checking');
     try {
       // Steam 直接启动时仍核对文件。优先共用在途检查，否则可沿用已验证的清单，
       // 结果仅用于判断是否等待插件连接，不更新模组页的版本或缓存时间。
       const directSteam = behavior === 'start' && target.channel.startsWith('STEAM_') && !rechecking;
-      let check = readDisk(installationId, false, directSteam ? 'directSteam' : 'full');
+      const withPlugin = behavior === 'both';
+      let check = readDisk(installationId, false, withPlugin ? 'beforeLaunch' : directSteam ? 'directSteam' : 'full');
       let current = await check.value;
       // 检查时若碰上强制刷新或插件变更，跟随最新的检查，不能拿旧状态决定是否安装。
-      if ((!current || !check.current()) && stillHere()) {
-        check = readDisk(installationId, false, 'full');
+      // 跟着页面的检查读到的，没有等官方服务器回答：游戏刚更新的还看不出来，进了游戏插件就被换掉，所以也再查一次。
+      const unasked = withPlugin && !check.local && current?.state !== 'installable';
+      if ((!current || !check.current() || unasked) && stillHere()) {
+        check = readDisk(installationId, false, withPlugin ? 'beforeLaunch' : 'full');
         current = await check.value;
       }
       if (!stillHere()) return;
@@ -454,7 +498,8 @@ function useLaunchState(active: boolean) {
         setPhase('idle');
         return;
       }
-      if (check.local && !sameSnapshot(disk, current)) {
+      if (check.local && withPlugin) noteDisk(installationId, current);
+      else if (check.local && !sameSnapshot(disk, current)) {
         // 直启读到了文件变化。让普通检查独立更新页面，不把旧清单当成刚从服务器取到的。
         cachedDiskByInstallId.delete(installationId);
         void readDisk(installationId).value.catch(() => undefined);
@@ -463,18 +508,24 @@ function useLaunchState(active: boolean) {
       // 点的时候页面上的状态可能已经过时（比如游戏刚更新），以刚读到的为准：装得上才装，装不上就直接启动。
       if (behavior === 'both' && current.state === 'installable') {
         setPhase('installing');
+        // 插件装不上时后端也照常答复，原因在 skipped 里，游戏接着启动。报错的（比如游戏正在运行）才停下。
         const value = await invoke<LauncherDiskState>('launcher_install', { installationId });
         if (!stillHere()) {
           cachedDiskByInstallId.delete(installationId);
           return;
         }
-        notePluginChange(value);
+        notePluginChange(skippedDisk(value));
+        if (value.skipped) {
+          setSkippedAt({ ...value.skipped, id: installationId });
+          if (isCoreConflict(value.skipped)) noteConflict(true);
+        }
         installed = value.state === 'installed';
       }
       setPhase('starting');
       const start = await invoke<GameLaunchResult>('launcher_start', { installationId });
       if (!stillHere()) return;
       if (!start.success && !start.alreadyRunning) throw new Error(start.message);
+      setPluginWantedAt(behavior === 'both' ? installationId : '');
       waitingForPlugin.current = installed || current.state === 'updateAvailable' ? 'starting' : null;
       fastStartupUntil.current = Date.now() + STARTUP_FAST_POLL_MS;
       setPhase('connecting');
@@ -528,7 +579,15 @@ function useLaunchState(active: boolean) {
 
   const channelShort = channelLabel(target.channel, zh);
   // 星枢插件现在装不上的原因，只看文件；已经装了、或者启动时会自动装的，是 null。
-  const diskIssue = explainPluginIssue(disk, { id: target.channel, name: channelShort }, zh);
+  const fileIssue = explainPluginIssue(disk, { id: target.channel, name: channelShort }, zh);
+  const componentUpdate = disk?.state === 'updateAvailable';
+  const hasPlugin = disk?.state === 'installed' || componentUpdate;
+  /** 上一次从这里启动时插件没装上的原因。插件连上了，或者游戏没开着、插件已经在了，就不用再提。 */
+  const skipped = skippedAt?.id === installationId && !session?.runtimeVersion && (session?.running || !hasPlugin) ? skippedAt : null;
+  /** 从这里启动、本该带上插件的这一局，因为游戏刚更新没带上。写明接下来怎么做，别的情况是空串。已经说了没装上的原因时，不再说这一句。 */
+  const missed =
+    session?.running && !session.runtimeVersion && pluginWantedAt === installationId && !(skipped && disk?.state === 'installable') ? missedUpdate(disk, zh) : '';
+  const diskIssue = fileIssue && missed ? { ...fileIssue, note: missed } : fileIssue;
   // 游戏里的插件正连着，说明它在起作用，文件认不认得都不影响。
   const pluginIssue = session?.runtimeVersion ? null : diskIssue;
   // 文件能不能装（diskIssue）已经说清楚的，不再另说冲突；插件已经装着的，冲突只碍着更新，点更新时会说。
@@ -536,10 +595,8 @@ function useLaunchState(active: boolean) {
   /** 要靠插件的功能现在为什么用不了：插件装不上，或者有冲突的文件要先处理。只看文件，游戏连没连着由各页自己看。 */
   const blocker = diskIssue ?? (conflict ? conflictIssue(zh) : null);
   /** 要靠插件的模组现在启用了，也得等插件装上才生效。启动时会自动装上插件的不算。 */
-  const waitsForPlugin = Boolean(pluginIssue) || conflict;
+  const waitsForPlugin = Boolean(pluginIssue) || conflict || skippedStays(skipped);
   const action = launcherAction(disk, session);
-  const componentUpdate = disk?.state === 'updateAvailable';
-  const hasPlugin = disk?.state === 'installed' || componentUpdate;
   const installedComponentVersion = stripComponentPrefix(disk?.version);
   const availableComponentVersion = stripComponentPrefix(disk?.availableVersion);
   const folderShort = shortFolderName(target.selected?.install_path);
@@ -551,10 +608,7 @@ function useLaunchState(active: boolean) {
     startOfficial: zh ? '启动游戏' : 'Launch game',
   }[action];
 
-  const downloaded =
-    componentProgress && componentProgress.totalBytes > 0
-      ? `${(componentProgress.downloadedBytes / 1048576).toFixed(1)} / ${(componentProgress.totalBytes / 1048576).toFixed(1)} MB`
-      : '';
+  const downloaded = componentProgress ? bytesDone(componentProgress) : '';
 
   const progressText = {
     idle: '',
@@ -564,13 +618,11 @@ function useLaunchState(active: boolean) {
       // 后端先联网取清单，取到了才报第一条进度，那时还没开始装。
       !componentProgress || componentProgress.stage === 'downloading'
         ? `${zh ? '正在下载星枢插件' : 'Downloading the XingShu plugin'}${downloaded && (zh ? `（${downloaded}）` : ` (${downloaded})`)}`
-        : zh
-          ? '正在备份并安装星枢插件'
-          : 'Backing up and installing',
+        : installStep(componentProgress.stage, zh, componentProgress),
     starting: zh ? '正在启动游戏' : 'Starting game',
     connecting: zh ? '等待游戏连接星枢' : 'Waiting for XingShu',
     connected: zh ? '星枢插件已连接' : 'XingShu plugin connected',
-    waiting: zh ? '游戏已启动，进入大厅后会自动更新状态' : 'Game launched; status updates in the lobby',
+    waiting: missed || (skipped ? skippedTitle(zh) : zh ? '游戏已启动，进入大厅后会自动更新状态' : 'Game launched; status updates in the lobby'),
   }[phase];
 
   // 装插件占“核对”到“启动”中间那一段，照后端报的百分之几往前走，装完接着往下，不会退回去。
@@ -732,6 +784,8 @@ function useLaunchState(active: boolean) {
     action,
     actionLabel,
     progressText,
+    missed,
+    skipped,
     phasePercent,
     hasPlugin: Boolean(hasPlugin),
     diskIssue,
@@ -739,6 +793,10 @@ function useLaunchState(active: boolean) {
     blocker,
     waitsForPlugin,
     componentUpdate,
+    /** 安装或更新插件时，星枢要先把它适配到当前的游戏版本。 */
+    needsAdapting: adaptReady(disk),
+    /** 暂停使用的模组要等什么。 */
+    pausedUntil: pausedUntil(disk),
     installedComponentVersion,
     availableComponentVersion,
     diskLabel,

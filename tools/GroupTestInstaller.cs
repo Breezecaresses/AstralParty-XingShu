@@ -30,8 +30,11 @@ internal sealed class PlatformInfo
     public string GameVersion;
     public string ResourceVersion;
     public string BundleRelativePath;
+    // "UserCache" when the game keeps the bundle in its user folder; absent for the game folder.
+    public string BundleRoot;
     public string Payload;
     public string PayloadSha256;
+    public string VanillaSha256;
     public string[] AcceptedHashes;
     public override string ToString() { return Label; }
 }
@@ -117,7 +120,7 @@ internal sealed class DiagnosticLog
         if (msg.Contains("游戏版本或渠道不匹配"))
             return "请核对左侧选择的平台渠道（Steam/TapTap/B站/WeGame）是否与所选游戏目录一致，并在官方平台更新游戏到对应版本。";
         if (msg.Contains("当前资源与本发布包不匹配") || msg.Contains("未找到本包对应的资源缓存"))
-            return "请先通过官方平台“验证游戏文件完整性/修复”，启动游戏进入一次大厅使官方资源更新落地，然后退出游戏再试。";
+            return "请先完成游戏更新，启动游戏进入一次大厅，让游戏下载好自己的资源，再退出游戏重试。如果装过其他插件，请先用它自带的方式卸载。";
         if (msg.Contains("发布包清单") || msg.Contains("插件文件校验失败"))
             return "安装包文件不完整或损坏，请重新完整解压原始 ZIP 后从解压目录运行星枢安装助手.exe。";
         return "请将此失败日志发给开发者排查，日志已包含版本指纹、路径与异常诊断信息（不包含密码或账号凭据）。";
@@ -165,7 +168,10 @@ internal sealed class DiagnosticLog
             sb.AppendLine("--- 异常堆栈 ---");
             sb.AppendLine(ExceptionTrace);
         }
-        return sb.ToString();
+        // Players send this log to others, and the folder is named after their Windows account.
+        var home = Environment.GetEnvironmentVariable("USERPROFILE");
+        return String.IsNullOrEmpty(home) ? sb.ToString()
+            : Regex.Replace(sb.ToString(), Regex.Escape(home), "%USERPROFILE%", RegexOptions.IgnoreCase);
     }
 
     public string SaveAutoFailure()
@@ -211,6 +217,33 @@ internal static class GroupTest
         return result;
     }
 
+    private static bool InUserCache(PlatformInfo platform) { return platform.BundleRoot == "UserCache"; }
+
+    private static string LocalLowProduct(PlatformInfo platform) { return platform.Id == "STEAM_CN" ? "AstralParty_CN" : "吉星派对"; }
+
+    internal static string TargetPath(PlatformInfo platform, string root)
+    {
+        if (!InUserCache(platform)) return Within(root, platform.BundleRelativePath);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (String.IsNullOrEmpty(local)) throw new InvalidOperationException("无法定位当前用户的游戏资源文件夹。");
+        return Within(Path.Combine(Path.GetDirectoryName(local), "LocalLow", "Feimo", LocalLowProduct(platform)), platform.BundleRelativePath);
+    }
+
+    // Written to receipts. The same bundle can exist in both places, so the user folder is part of its name.
+    private static string TargetName(PlatformInfo platform)
+    {
+        return InUserCache(platform)
+            ? "LocalLow/Feimo/" + LocalLowProduct(platform) + "/" + NormalizeRel(platform.BundleRelativePath)
+            : platform.BundleRelativePath;
+    }
+
+    // Empty when it is not known. Hand-made packages sort the accepted hashes, so their order says nothing.
+    private static string Original(PlatformInfo platform)
+    {
+        if (!String.IsNullOrEmpty(platform.VanillaSha256)) return platform.VanillaSha256.ToLowerInvariant();
+        return platform.AcceptedHashes != null && platform.AcceptedHashes.Length == 1 ? platform.AcceptedHashes[0] : "";
+    }
+
     internal static void LoadPackage(string expectedManifestSha256 = null)
     {
         var manifest = Within(PackageRoot, "release.json");
@@ -224,7 +257,8 @@ internal static class GroupTest
         Release = Json.Deserialize<ReleaseInfo>(File.ReadAllText(manifest, Encoding.UTF8));
         if (Release == null || Release.FormatVersion != 1 || Release.Platforms == null ||
             Release.Platforms.Length < 1 || Release.Platforms.Length > 4 ||
-            Release.Platforms.Any(p => p == null || !new[] { "STEAM_CN", "TAPTAP", "BILIBILI", "WEGAME" }.Contains(p.Id)) ||
+            Release.Platforms.Any(p => p == null || !new[] { "STEAM_CN", "TAPTAP", "BILIBILI", "WEGAME" }.Contains(p.Id) ||
+                (!String.IsNullOrEmpty(p.BundleRoot) && !InUserCache(p))) ||
             Release.Platforms.Select(p => p.Id).Distinct().Count() != Release.Platforms.Length)
             throw new InvalidOperationException("不支持的发布包格式。");
     }
@@ -350,7 +384,7 @@ internal static class GroupTest
         if (File.Exists(Within(root, apxExtraData))) AddFileConflictIfExists(report, root, apxExtraInfo, "APX 插件");
         AddFileConflictIfExists(report, root, "runtime_dependencies.json", "APX 插件");
         AddFileConflictIfExists(report, root, dataDir + "/runtime_dependencies.json", "APX 插件");
-        if (!String.Equals(NormalizeRel(platform.BundleRelativePath), NormalizeRel(apxLegacyData), StringComparison.OrdinalIgnoreCase))
+        if (!String.Equals(NormalizeRel(TargetName(platform)), NormalizeRel(apxLegacyData), StringComparison.OrdinalIgnoreCase))
         {
             if (File.Exists(Within(root, apxLegacyData)))
             {
@@ -382,7 +416,7 @@ internal static class GroupTest
             {
                 PluginName = bundlePlugin,
                 Category = "target-bundle",
-                RelativePath = NormalizeRel(platform.BundleRelativePath),
+                RelativePath = NormalizeRel(TargetName(platform)),
                 FullPath = target,
                 Sha256 = currentTargetSha256
             });
@@ -391,7 +425,7 @@ internal static class GroupTest
         // Clean LocalLow APX active files too when APX/target conflict is already present in this game directory.
         if (report.HasConflicts && report.Items.Any(i => i.PluginName.Contains("APX")))
         {
-            var localLowProduct = platform.Id == "STEAM_CN" ? "AstralParty_CN" : "吉星派对";
+            var localLowProduct = LocalLowProduct(platform);
             var localLowRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow", "Feimo", localLowProduct);
             foreach (var name in new[] { "runtime_dependencies.json", "apx_modern_assist_ui.bundle" })
             {
@@ -420,11 +454,13 @@ internal static class GroupTest
         return report;
     }
 
+    private const string UnknownTarget = "当前资源与本发布包不匹配，未修改任何游戏文件。请先完成游戏更新并进入一次大厅；如果装过其他插件，请先卸载它，再退出游戏重试。";
+
     internal static ConflictReport InspectConflicts(PlatformInfo platform, string selection, DiagnosticLog diag = null)
     {
         VerifyPayload(platform);
         var root = GameRoot(platform, selection, diag);
-        var target = Within(root, platform.BundleRelativePath);
+        var target = TargetPath(platform, root);
         if (diag != null) diag.TargetPath = target;
         if (!File.Exists(target))
             throw new InvalidOperationException("未找到本包对应的资源缓存（" + CompatibleVersion(platform) + "）。请先完成官方游戏更新并正常进入一次大厅，再退出游戏重试。");
@@ -433,7 +469,7 @@ internal static class GroupTest
         var report = ScanConflicts(platform, root, target, current, diag);
         bool known = current == platform.PayloadSha256 || platform.AcceptedHashes.Contains(current);
         if (!known && !report.TargetIsConflict)
-            throw new InvalidOperationException("当前资源与本发布包不匹配，未修改任何游戏文件。请先通过官方平台校验/修复游戏，完成更新后重试。");
+            throw new InvalidOperationException(UnknownTarget);
         return report;
     }
 
@@ -485,6 +521,7 @@ internal static class GroupTest
             else if (File.Exists(item.FullPath))
             {
                 File.Copy(item.FullPath, backupDest, true);
+                Persist(backupDest);
                 if (!String.IsNullOrEmpty(item.Sha256) && Hash(backupDest) != item.Sha256)
                     throw new IOException("冲突文件备份校验失败：" + item.RelativePath);
                 if (item.Category != "target-bundle")
@@ -553,28 +590,68 @@ internal static class GroupTest
         }
     }
 
+    // The launcher stops a helper that does not answer. Whatever has its final name must be complete by then:
+    // a partial backup or receipt would make every later installation refuse to continue.
+    private static string StageFor(string path) { return path + ".xs" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".t"; }
+
     internal static void WriteAtomic(string path, byte[] bytes)
     {
-        if (!File.Exists(path))
-        {
-            WriteNew(path, bytes);
-            return;
-        }
-        var stage = path + ".xs" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".t";
+        var stage = StageFor(path);
         try
         {
             WriteNew(stage, bytes);
-            File.Replace(stage, path, null);
+            if (File.Exists(path)) File.Replace(stage, path, null);
+            else File.Move(stage, path);
+            Persist(path);
         }
         finally { if (File.Exists(stage)) File.Delete(stage); }
     }
 
-    internal static void ReplaceWith(string source, string target, string expected)
+    // A copy is read-only when its source is, and may still be only in memory when File.Copy returns.
+    // The backup and the bundle of the game must not both be lost when the power fails.
+    private static void Persist(string path)
     {
-        var stage = target + ".xs" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".t";
+        File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Read)) stream.Flush(true);
+    }
+
+    private static void CopyNew(string source, string path, string expected, string failure)
+    {
+        var stage = StageFor(path);
         try
         {
             File.Copy(source, stage, false);
+            Persist(stage);
+            if (Hash(stage) != expected) throw new IOException(failure);
+            File.Move(stage, path);
+            Persist(path);
+        }
+        finally { if (File.Exists(stage)) File.Delete(stage); }
+    }
+
+    // Left behind by a helper that was stopped. Only called while no other one runs.
+    private static void DeleteStages(string path)
+    {
+        try
+        {
+            foreach (var file in Directory.GetFiles(Path.GetDirectoryName(path), Path.GetFileName(path) + ".xs*"))
+                if (Regex.IsMatch(file, @"\.xs[0-9a-f]{8}\.[tb]$"))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                    File.Delete(file);
+                }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    internal static void ReplaceWith(string source, string target, string expected)
+    {
+        var stage = StageFor(target);
+        try
+        {
+            File.Copy(source, stage, false);
+            Persist(stage);
             if (Hash(stage) != expected) throw new IOException("暂存文件校验失败，原文件保持不变。");
             var attributes = File.GetAttributes(target);
             try
@@ -621,7 +698,7 @@ internal static class GroupTest
         catch { return false; }
         if (receipt == null ||
             !String.Equals(receipt.Platform, platform.Id, StringComparison.OrdinalIgnoreCase) ||
-            !String.Equals(NormalizeRel(receipt.Target), NormalizeRel(platform.BundleRelativePath), StringComparison.OrdinalIgnoreCase))
+            !String.Equals(NormalizeRel(receipt.Target), NormalizeRel(TargetName(platform)), StringComparison.OrdinalIgnoreCase))
             return false;
         var backup = Path.Combine(dir, "__data.before");
         var candidate = backup;
@@ -635,7 +712,9 @@ internal static class GroupTest
         var fullCand = Path.GetFullPath(candidate);
         if (!fullCand.StartsWith(fullDir, StringComparison.OrdinalIgnoreCase)) return false;
         bool validBefore = platform.AcceptedHashes.Contains(receipt.BeforeSha256) || receipt.ReplacedConflict;
-        bool validInstalled = receipt.InstalledSha256 == platform.PayloadSha256 || platform.AcceptedHashes.Contains(receipt.InstalledSha256);
+        // The original of this very bundle is worth keeping even if nothing knows any more what replaced it.
+        bool validInstalled = receipt.InstalledSha256 == platform.PayloadSha256 || platform.AcceptedHashes.Contains(receipt.InstalledSha256) ||
+            (!receipt.ReplacedConflict && receipt.BeforeSha256 == Original(platform));
         if (!validBefore || !validInstalled || !String.Equals(Hash(candidate), receipt.BeforeSha256, StringComparison.OrdinalIgnoreCase))
             return false;
         sourcePath = candidate;
@@ -652,9 +731,7 @@ internal static class GroupTest
         foundDir = null;
         foundSource = null;
         foundReceipt = null;
-        var vanillaSha = (platform.AcceptedHashes != null && platform.AcceptedHashes.Length > 0)
-            ? platform.AcceptedHashes[0]
-            : "";
+        var vanillaSha = Original(platform);
         var candidates = new List<Tuple<string, string, InstallReceipt, DateTime>>();
 
         var currentDir = ResolveBackupRoot(root, ResolveBackupKey(Release.Version, platform), platform.Id);
@@ -695,14 +772,12 @@ internal static class GroupTest
     internal static string InspectJson(PlatformInfo platform, string selection)
     {
         var root = GameRoot(platform, selection, null);
-        var target = Within(root, platform.BundleRelativePath);
+        var target = TargetPath(platform, root);
         if (!File.Exists(target))
             throw new InvalidOperationException("未找到本包对应的资源缓存（" + CompatibleVersion(platform) + "）。请先完成官方游戏更新并正常进入一次大厅，再退出游戏重试。");
         var current = Hash(target);
         var conflict = ScanConflicts(platform, root, target, current, null);
-        var vanillaSha = (platform.AcceptedHashes != null && platform.AcceptedHashes.Length > 0)
-            ? platform.AcceptedHashes[0]
-            : "";
+        var vanillaSha = Original(platform);
         bool isInstalled = String.Equals(current, platform.PayloadSha256, StringComparison.OrdinalIgnoreCase);
         bool isVanilla = !String.IsNullOrEmpty(vanillaSha) && String.Equals(current, vanillaSha, StringComparison.OrdinalIgnoreCase);
         bool isAccepted = platform.AcceptedHashes != null && platform.AcceptedHashes.Contains(current);
@@ -739,7 +814,7 @@ internal static class GroupTest
         }
         else
         {
-            summary = platform.Label + "：资源指纹与当前官方基线不一致，建议通过官方启动器校验游戏文件。";
+            summary = platform.Label + "：资源指纹与当前官方基线不一致，可能是游戏刚更新，或被其他插件改过。";
         }
 
         var payload = new Dictionary<string, object>
@@ -769,7 +844,7 @@ internal static class GroupTest
         return Json.Serialize(payload);
     }
 
-    internal static string Perform(PlatformInfo platform, string selection, string action, bool replaceConflicts = false, DiagnosticLog diag = null)
+    internal static string Perform(PlatformInfo platform, string selection, string action, bool replaceConflicts = false, DiagnosticLog diag = null, bool originalOnly = false)
     {
         if (diag != null)
         {
@@ -781,7 +856,7 @@ internal static class GroupTest
             VerifyPayload(platform);
         }
         var root = GameRoot(platform, selection, diag);
-        var target = Within(root, platform.BundleRelativePath);
+        var target = TargetPath(platform, root);
         if (diag != null) diag.TargetPath = target;
         var lockName = "Local\\XingShuGroupTest-" + platform.Id;
         using (var mutex = new Mutex(false, lockName))
@@ -798,7 +873,7 @@ internal static class GroupTest
                 var accepted = platform.AcceptedHashes.Contains(current);
                 var conflict = ScanConflicts(platform, root, target, current, diag);
                 if (current != platform.PayloadSha256 && !accepted && !conflict.TargetIsConflict)
-                    throw new InvalidOperationException("当前资源与本发布包不匹配，未修改任何游戏文件。请先通过官方平台校验/修复游戏，完成更新后重试。");
+                    throw new InvalidOperationException(UnknownTarget);
                 if (action == "check")
                 {
                     if (conflict.HasConflicts)
@@ -818,15 +893,20 @@ internal static class GroupTest
                     string restoreDir;
                     string restoreSource;
                     InstallReceipt receipt;
+                    var original = Original(platform);
                     if (!FindRestorableBackup(platform, root, out restoreDir, out restoreSource, out receipt))
-                        throw new InvalidOperationException("没有可还原的安装前备份。若由其他方式安装，请使用原备份或官方平台校验游戏。");
+                        throw new InvalidOperationException((originalOnly ? "NO_ORIGINAL_BACKUP: " : "") + "没有可还原的安装前备份。若由其他方式安装，请用原来的方式卸载。");
+                    if (originalOnly && original != "" && receipt.BeforeSha256 != original)
+                        throw new InvalidOperationException("NO_ORIGINAL_BACKUP: 安装前的备份不是游戏原版。");
                     if (current == receipt.BeforeSha256) return "已是安装前版本，无需重复还原。";
                     if (current != receipt.InstalledSha256 && current != platform.PayloadSha256 && !platform.AcceptedHashes.Contains(current))
-                        throw new InvalidOperationException("游戏文件已被其他更新修改，不能覆盖还原。请使用官方平台修复。");
+                        throw new InvalidOperationException("游戏文件已被其他程序修改，没有覆盖还原，文件保持不变。");
                     EnsureGameClosed(platform, root);
                     ReplaceWith(restoreSource, target, receipt.BeforeSha256);
                     if (receipt.ReplacedConflict)
-                        return platform.Label + "：已还原至安装星枢前的文件（注意：替换前为冲突插件版本，如需官方原版请通过官方平台修复）。";
+                        return platform.Label + "：已还原至安装星枢前的文件（注意：替换前为冲突插件版本，不是官方原版）。";
+                    if (original != "" && receipt.BeforeSha256 != original)
+                        return platform.Label + "：已还原到安装前版本（注意：安装前是旧版星枢插件，不是官方原版）。";
                     return platform.Label + "：已还原到安装前版本。";
                 }
                 if (action != "install") throw new ArgumentException("未知操作。");
@@ -836,6 +916,9 @@ internal static class GroupTest
                     return platform.Label + "：已是本版，无需重复安装。";
 
                 Directory.CreateDirectory(backupDirectory);
+                DeleteStages(target);
+                DeleteStages(backup);
+                DeleteStages(receiptPath);
                 string conflictBackupRel = "";
                 if (conflict.HasConflicts)
                     conflictBackupRel = ArchiveAndRemoveConflicts(conflict, backupDirectory, diag);
@@ -846,6 +929,27 @@ internal static class GroupTest
                     try { existingReceipt = Json.Deserialize<InstallReceipt>(File.ReadAllText(receiptPath, Encoding.UTF8)); }
                     catch (Exception) { existingReceipt = null; }
                 }
+                // Archiving the backup of another bundle was interrupted before its receipt followed.
+                if (existingReceipt != null && !File.Exists(backup) && !existingReceipt.ReplacedConflict &&
+                    !String.Equals(NormalizeRel(existingReceipt.Target), NormalizeRel(TargetName(platform)), StringComparison.OrdinalIgnoreCase))
+                {
+                    var staleReceipt = Within(backupDirectory, "stale-backups/" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                    Directory.CreateDirectory(staleReceipt);
+                    File.Move(receiptPath, Path.Combine(staleReceipt, "receipt.json"));
+                    existingReceipt = null;
+                }
+                // Whatever was kept while there was no original to keep must not stand in for it any longer.
+                if (current == Original(platform) &&
+                    (File.Exists(backup) && Hash(backup) != current ||
+                     File.Exists(receiptPath) && (existingReceipt == null || existingReceipt.BeforeSha256 != current)))
+                {
+                    var staleDir = Within(backupDirectory, "stale-backups/" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                    Directory.CreateDirectory(staleDir);
+                    if (File.Exists(receiptPath)) File.Move(receiptPath, Path.Combine(staleDir, "receipt.json"));
+                    if (File.Exists(backup)) File.Move(backup, Path.Combine(staleDir, "__data.before"));
+                    existingReceipt = null;
+                    if (diag != null) diag.Add("当前为官方原版，原有备份不是原版，已归档至 " + staleDir + "。");
+                }
 
                 string restoreBackupFile = backup;
                 string effectiveBeforeSha256 = current;
@@ -853,9 +957,7 @@ internal static class GroupTest
                 string preservedConflictRel = "";
                 if (accepted || current == platform.PayloadSha256)
                 {
-                    var vanillaSha = (platform.AcceptedHashes != null && platform.AcceptedHashes.Length > 0)
-                        ? platform.AcceptedHashes[0]
-                        : "";
+                    var vanillaSha = Original(platform);
                     string priorDir, priorSrc;
                     InstallReceipt priorRec;
                     if (!File.Exists(backup) &&
@@ -864,9 +966,7 @@ internal static class GroupTest
                         !priorRec.ReplacedConflict &&
                         platform.AcceptedHashes.Contains(priorRec.BeforeSha256))
                     {
-                        File.Copy(priorSrc, backup, false);
-                        if (Hash(backup) != priorRec.BeforeSha256)
-                            throw new IOException("继承历史安装前原版备份失败，已停止安装以保护原备份。");
+                        CopyNew(priorSrc, backup, priorRec.BeforeSha256, "继承历史安装前原版备份失败，已停止安装以保护原备份。");
                         if (diag != null) diag.Add("检测到历史版本中的原版备份（" + priorRec.Version + "），已完整延续至当前版本备份目录。");
                     }
 
@@ -880,7 +980,7 @@ internal static class GroupTest
                         else if (accepted && platform.AcceptedHashes.Contains(backupHash))
                         {
                             if (existingReceipt != null && (existingReceipt.Platform != platform.Id ||
-                                !String.Equals(NormalizeRel(existingReceipt.Target), NormalizeRel(platform.BundleRelativePath), StringComparison.OrdinalIgnoreCase) ||
+                                !String.Equals(NormalizeRel(existingReceipt.Target), NormalizeRel(TargetName(platform)), StringComparison.OrdinalIgnoreCase) ||
                                 existingReceipt.BeforeSha256 != backupHash))
                             {
                                 throw new IOException("已有安装记录与已有备份不一致，已停止安装以保留原备份。");
@@ -891,15 +991,14 @@ internal static class GroupTest
                         else if (existingReceipt != null &&
                                  String.Equals(existingReceipt.Platform, platform.Id, StringComparison.OrdinalIgnoreCase) &&
                                  !String.IsNullOrEmpty(existingReceipt.Target) &&
-                                 !String.Equals(NormalizeRel(existingReceipt.Target), NormalizeRel(platform.BundleRelativePath), StringComparison.OrdinalIgnoreCase) &&
+                                 !String.Equals(NormalizeRel(existingReceipt.Target), NormalizeRel(TargetName(platform)), StringComparison.OrdinalIgnoreCase) &&
                                  String.Equals(existingReceipt.BeforeSha256, backupHash, StringComparison.OrdinalIgnoreCase))
                         {
                             var staleDir = Within(backupDirectory, "stale-backups/" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6));
                             Directory.CreateDirectory(staleDir);
                             File.Move(backup, Path.Combine(staleDir, "__data.before"));
                             if (File.Exists(receiptPath)) File.Move(receiptPath, Path.Combine(staleDir, "receipt.json"));
-                            File.Copy(target, backup, false);
-                            if (Hash(backup) != current) throw new IOException("安装前备份校验失败，未替换游戏文件。");
+                            CopyNew(target, backup, current, "安装前备份校验失败，未替换游戏文件。");
                             effectiveBeforeSha256 = current;
                             if (diag != null) diag.Add("检测到旧资源版本残留备份，已归档至 " + staleDir + " 并为当前资源建立全新原版备份。");
                         }
@@ -922,14 +1021,12 @@ internal static class GroupTest
                         }
                         else
                         {
-                            File.Copy(target, backup, false);
-                            if (Hash(backup) != current) throw new IOException("安装前备份校验失败，未替换游戏文件。");
+                            CopyNew(target, backup, current, "安装前备份校验失败，未替换游戏文件。");
                         }
                     }
                     else
                     {
-                        File.Copy(target, backup, false);
-                        if (Hash(backup) != current) throw new IOException("安装前备份校验失败，未替换游戏文件。");
+                        CopyNew(target, backup, current, "安装前备份校验失败，未替换游戏文件。");
                     }
                 }
                 else
@@ -942,7 +1039,7 @@ internal static class GroupTest
                 if (accepted || current == platform.PayloadSha256)
                 {
                     var receiptObj = new InstallReceipt {
-                        Version = Release.Version, Platform = platform.Id, Target = platform.BundleRelativePath,
+                        Version = Release.Version, Platform = platform.Id, Target = TargetName(platform),
                         BeforeSha256 = effectiveBeforeSha256, InstalledSha256 = platform.PayloadSha256,
                         ReplacedConflict = preserveReplacedConflict,
                         ConflictBackupRelative = preserveReplacedConflict ? preservedConflictRel : null
@@ -955,7 +1052,7 @@ internal static class GroupTest
                             if (effectiveBeforeSha256 != current && existingReceipt != null &&
                                 existingReceipt.BeforeSha256 == effectiveBeforeSha256 &&
                                 existingReceipt.Platform == platform.Id &&
-                                existingReceipt.Target == platform.BundleRelativePath)
+                                existingReceipt.Target == TargetName(platform))
                             {
                                 WriteAtomic(receiptPath, receiptBytes);
                             }
@@ -965,17 +1062,17 @@ internal static class GroupTest
                             }
                         }
                     }
-                    else WriteNew(receiptPath, receiptBytes);
+                    else WriteAtomic(receiptPath, receiptBytes);
                 }
                 else
                 {
                     var receiptObj = new InstallReceipt {
-                        Version = Release.Version, Platform = platform.Id, Target = platform.BundleRelativePath,
+                        Version = Release.Version, Platform = platform.Id, Target = TargetName(platform),
                         BeforeSha256 = current, InstalledSha256 = platform.PayloadSha256,
                         ReplacedConflict = true, ConflictBackupRelative = conflictBackupRel
                     };
                     var receiptBytes = Encoding.UTF8.GetBytes(Json.Serialize(receiptObj));
-                    if (!File.Exists(receiptPath)) WriteNew(receiptPath, receiptBytes);
+                    if (!File.Exists(receiptPath)) WriteAtomic(receiptPath, receiptBytes);
                 }
 
                 EnsureGameClosed(platform, root);
@@ -988,6 +1085,7 @@ internal static class GroupTest
                         {
                             prevStage = target + ".xs" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".b";
                             File.Copy(target, prevStage, false);
+                            Persist(prevStage);
                             restoreBackupFile = prevStage;
                         }
                         ReplaceWith(Within(PackageRoot, platform.Payload), target, platform.PayloadSha256);
@@ -1036,11 +1134,12 @@ internal static class GroupTest
         try
         {
             var filtered = new List<string>();
-            bool replaceConflicts = false;
+            bool replaceConflicts = false, originalOnly = false;
             string manifestSha256 = null;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--replace-conflicts") { replaceConflicts = true; continue; }
+                if (args[i] == "--original") { originalOnly = true; continue; }
                 if (args[i] == "--export-log" && i + 1 < args.Length) { exportLogPath = args[++i]; continue; }
                 if (args[i] == "--manifest-sha256" && i + 1 < args.Length) { manifestSha256 = args[++i]; continue; }
                 filtered.Add(args[i]);
@@ -1079,9 +1178,9 @@ internal static class GroupTest
                 else if (filtered.Count == 3 && new[] { "--check", "--check-closed", "--install", "--restore" }.Contains(filtered[0]))
                 {
                     var platform = Release.Platforms.Single(p => p.Id == filtered[1]);
-                    result = Perform(platform, filtered[2], filtered[0].Substring(2), replaceConflicts, diag);
+                    result = Perform(platform, filtered[2], filtered[0].Substring(2), replaceConflicts, diag, originalOnly);
                 }
-                else throw new ArgumentException("Usage: --verify-package | [--replace-conflicts] [--export-log PATH] --check/--inspect-json/--install/--restore PLATFORM GAME_ROOT");
+                else throw new ArgumentException("Usage: --verify-package | [--replace-conflicts] [--original] [--export-log PATH] --check/--inspect-json/--install/--restore PLATFORM GAME_ROOT");
                 if (!String.IsNullOrEmpty(exportLogPath))
                     File.WriteAllText(exportLogPath, diag.Render(), new UTF8Encoding(true));
                 Console.WriteLine(result);

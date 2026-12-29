@@ -4,6 +4,7 @@ import { useLaunch } from './launchController';
 import { LaunchWords, useLaunchKey } from './LaunchKey';
 import { useLaunchNotes } from './launchNotes';
 import { applyingText, CORE_KEY, useMods } from './modsController';
+import { notForNow, pausedEffect, skippedRunning } from './pluginIssue';
 import { forwardWheel } from './trail';
 
 /** 启动进度画成几格，一格是百分之五。 */
@@ -54,8 +55,10 @@ export function Dock() {
   const steps = useSteps(finishing ? STEPS : busy ? Math.max(1, Math.round((launch.phasePercent / 100) * STEPS)) : queued ? 1 : 0);
 
   // 星枢插件装不上时，要靠它的模组不会载入，不能算在“启动后载入”里。
-  const blocked = mods.blockedCount;
-  const effect = launch.blocker?.effect;
+  // 插件装着、只是有几个暂停使用的也一样。那时还要等更新的几个一起算进去，不分成两句。
+  const paused = mods.pausedCount;
+  const blocked = mods.blockedCount || (paused && paused + mods.lateCount);
+  const effect = launch.blocker?.effect ?? (paused ? pausedEffect(zh, launch.pausedUntil, mods.lateCount > 0) : blocked ? notForNow(zh) : undefined);
   const modsEn = (n: number) => `${n} ${n === 1 ? 'mod' : 'mods'}`;
   // 插件是旧的，新增的官方模组它还不认识，这次也载入不了。
   const late = mods.lateCount;
@@ -80,7 +83,7 @@ export function Dock() {
     : running
       ? launch.session?.runtimeVersion
         ? zh ? '游戏正在运行，星枢插件已连接' : 'The game is running, plugin connected'
-        : zh ? '游戏正在运行' : 'The game is running'
+        : launch.missed || (launch.skipped ? skippedRunning(zh) : zh ? '游戏正在运行' : 'The game is running')
       : mods.changingFiles
         ? mods.pendingKey === CORE_KEY
           ? zh ? '正在处理星枢插件，完成后才能启动游戏' : 'Working on the plugin. The game can start once it is done'
@@ -117,22 +120,16 @@ export function Dock() {
     return zh ? `${step}，完成后启动游戏` : `${step}, then the game starts`;
   };
 
-  // 有打开的模组却还没装星枢插件：启动时顺手装上，不让玩家多跑一步。页面上的状态可能已经过时，
-  // 所以点启动时只说“用到插件”，装不装由 launch 按刚读到的状态决定。
-  const needCoreFirst = mods.enabledNeedCore && launch.disk?.state === 'installable';
-
-  // 有冲突、或者检查没成功时，不说“启动后载入”，只说还差哪一步，原因主页上方已经写了。
+  // 检查没成功时，不说“启动后载入”，只说还差哪一步，原因主页上方已经写了。
   // 别的页面没有地方写检查、启动失败的原因，就写在这里。启动失败时，主页的启动栏不变，原因在上方的待办里。
   const failure =
     !installationId || running || mods.changingFiles
       ? ''
-      : launch.conflict && needCoreFirst
-        ? zh ? '处理冲突文件后才能启动游戏' : 'Sort out the conflicting files before launching'
-        : !onHome
-          ? error?.line ?? ''
-          : checkFailed
-            ? zh ? '检查完成后才能启动游戏' : 'The game can start once the check finishes'
-            : '';
+      : !onHome
+        ? error?.line ?? ''
+        : checkFailed
+          ? zh ? '检查完成后才能启动游戏' : 'The game can start once the check finishes'
+          : '';
   const gameVersion = launch.disk?.gameVersion;
 
   const shown = busy || finishing ? launch.progressText : queued ? queuedNote() : failure || idleNote;
@@ -164,7 +161,7 @@ export function Dock() {
           )}
         </div>
         <span
-          className={!going && (failure || blocked || pluginIssue?.officialOnly) ? 'xs-dock-note is-long' : 'xs-dock-note'}
+          className={!going && (failure || blocked || pluginIssue?.officialOnly || launch.missed || (running && launch.skipped)) ? 'xs-dock-note is-long' : 'xs-dock-note'}
           aria-live="polite"
         >
           {said === shown ? (

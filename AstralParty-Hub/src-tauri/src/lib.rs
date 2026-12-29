@@ -11,6 +11,7 @@ pub mod install;
 pub mod packages;
 pub mod platform;
 pub mod providers;
+mod runtime_record;
 pub mod security;
 pub mod storage;
 pub mod xing_shu;
@@ -42,6 +43,10 @@ pub mod deep_link;
 mod single_instance;
 #[cfg(feature = "web-ui")]
 pub mod launcher;
+#[cfg(feature = "web-ui")]
+mod runtime_adapt;
+#[cfg(feature = "web-ui")]
+mod runtime_prefetch;
 #[cfg(feature = "web-ui")]
 pub mod setting_fui_patcher;
 #[cfg(feature = "web-ui")]

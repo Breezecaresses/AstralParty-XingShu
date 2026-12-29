@@ -120,6 +120,10 @@ FILES = [
     'tools/build_android_installer.py', 'ANDROID_PHONE_INSTALL.md', 'GROUP_DISTRIBUTION_20261022_2.md',
     'tools/android_payload.py', 'tools/test_android_payload.py', 'HUB_ANDROID_INSTALL_20261023.md',
     'tools/prepare_mod_library.py', 'tools/test_mod_library_package.py', 'MOD_MANAGEMENT_20261023.md',
+    'tools/RuntimeAdapter.cs', 'tools/RuntimeAdapterCompat.cs', 'tools/RuntimeAdapterEnums.cs', 'tools/RuntimeAdapterHooks.cs',
+    'tools/test_runtime_adapter.py', 'tools/test_runtime_adapter_compat.py', 'tools/test_runtime_adapter_enums.py', 'tools/test_runtime_adapter_hooks.py',
+    'tools/vendor/mono-cecil/LICENSE', 'tools/vendor/mono-cecil/README.md',
+    'tools/vendor/mono-cecil/Mono.Cecil.dll', 'tools/vendor/mono-cecil/Mono.Cecil.Rocks.dll',
     'tools/HubUpdater.cs', 'tools/SignUpdate.java', 'tools/update-public-cert.txt',
     'tools/prepare_update_release.py', 'tools/test_app_updates.py', 'tools/test_release_packages.py', 'APP_UPDATES_20261023.md', 'CHANNEL_COMPATIBILITY_20261023.md',
     'XingShu-Dev/tools/test_assist_ball.ps1', 'XingShu-Dev/tools/test_mobile_slider.ps1', 'XingShu-Dev/tools/test_mobile_widgets.ps1',
@@ -227,7 +231,9 @@ def main():
             part in SKIP_DIRS and not (is_rust_bin_source and part == 'bin')
             for part in relative.parts
         )
-        if skipped_dir or source.suffix.lower() in SKIP_SUFFIXES:
+        # The launcher build embeds this library, so a checkout without it does not compile.
+        is_vendored = relative.parts[:3] == ('tools', 'vendor', 'mono-cecil')
+        if skipped_dir or (source.suffix.lower() in SKIP_SUFFIXES and not is_vendored):
             continue
         # Hub is a desktop app; the icon CLI also emits unused mobile launchers.
         if relative.parts[:3] == ('AstralParty-Hub', 'src-tauri', 'icons') and len(relative.parts) > 4 and relative.parts[3] in {'android', 'ios'}:
@@ -267,6 +273,7 @@ def main():
 **/__pycache__/
 .env*
 *.dll
+!/tools/vendor/mono-cecil/*.dll
 *.exe
 *.pdb
 *.bundle

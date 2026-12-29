@@ -7,7 +7,7 @@ import { sameSnapshot, serialRefresh } from '../../shared/serialRefresh';
 import type { ProbeResult, ProviderMetadata } from '../../shared/types';
 import type { Inventory } from '../../pages/extensions/ExtensionWorkspace';
 import { selectedRuntimeSessions } from '../../pages/runtime/selectedRuntimeSessions';
-import { Swap } from './controls';
+import { Sentences, Swap } from './controls';
 import { errorText } from './errorText';
 import { Mark } from './Glyph';
 import { useLaunch, useWatchGame } from './launchController';
@@ -15,7 +15,8 @@ import { LaunchHere } from './LaunchKey';
 import { useNoticeScope } from './ModActions';
 import { WorkBar } from './ModRows';
 import { CORE_KEY, useMods } from './modsController';
-import { conflictIssue, fileWarnings } from './pluginIssue';
+import { someNames } from './ModPresets';
+import { adaptFailed, adaptText, conflictIssue, fileWarnings, installedNote, pausedNote, pausedOff, pausedTitle, readaptWords, skippedNote } from './pluginIssue';
 import { useWindowReturn } from './useWindowReturn';
 import './upkeep.css';
 
@@ -47,7 +48,7 @@ interface Check {
   key: string;
   state: CheckState;
   title: string;
-  note?: string;
+  note?: ReactNode;
   /** 鼠标停在上面才显示的细节。 */
   hint?: string;
   /** main：现在最该点的就是它，用重的那种按钮。 */
@@ -219,6 +220,10 @@ export function DiagnosticsPage() {
   // 装到一半发现有冲突的文件：没装过插件时 blocker 会说；已经装着旧版、只是更新不了的，要自己看提示里有没有列出文件。
   const issue = launch.blocker ?? (said?.files ? conflictIssue(zh) : null);
   const working = mods.installingCore;
+  // 当前的游戏版本用不了的模组。只列启用着的，和首页、启动栏一样；都停用着的话不碍事，只在说明里提一句。
+  const stopped = mods.items.filter((item) => item.paused);
+  const pausedNow = mods.pausedCount > 0;
+  const paused = pausedNow ? stopped.filter((item) => item.enabled) : stopped;
 
   // 处理好一件，它的按钮就没有了。焦点还在那个按钮上的话，放到标题上，读屏会念出现在的情况。
   const title = useRef<HTMLHeadingElement>(null);
@@ -232,7 +237,7 @@ export function DiagnosticsPage() {
   /** 星枢插件这一行。有新版本、没装的，按钮就在这里，进度和结果也写在这里。 */
   const pluginCheck = (): Check => {
     // 刚卸载完，留下的也是一条成功的提示，所以还要看它现在是不是真的装着。
-    if (said?.kind === 'ok' && !working && disk?.state === 'installed') return { key: 'plugin', state: 'ok', title: installed, note: said.text, stay: true };
+    if (said?.kind === 'ok' && !working && !pausedNow && disk?.state === 'installed') return { key: 'plugin', state: 'ok', title: installed, note: said.text, stay: true };
     // 游戏里的插件正连着，说明它在起作用：文件没读成、或者认不出来，都不要紧。
     if (connected && (!disk || launch.diskIssue)) return { key: 'plugin', state: 'ok', title: installed };
     if (!disk) {
@@ -241,11 +246,22 @@ export function DiagnosticsPage() {
         : { key: 'plugin', state: 'busy', title: zh ? '正在检测星枢插件是否已安装…' : 'Checking the XingShu plugin…' };
     }
     if (disk.state === 'installed') {
+      const about = installedNote(disk, launch.installedComponentVersion, zh);
+      if (!paused.length) return { key: 'plugin', state: 'ok', title: installed, note: about || undefined };
+      const names = paused.map((item) => item.name);
+      const notes = [pausedNote(zh, 'release', someNames(names, zh, names.length)), about, pausedOff(stopped.length - paused.length, zh)].filter(Boolean);
       return {
         key: 'plugin',
-        state: 'ok',
-        title: installed,
-        note: launch.installedComponentVersion ? (zh ? `版本 ${launch.installedComponentVersion}` : `Version ${launch.installedComponentVersion}`) : undefined,
+        state: pausedNow ? 'warn' : 'ok',
+        title: pausedNow ? (zh ? `星枢插件已安装，${pausedTitle(names, zh)}` : `The XingShu plugin is installed. ${pausedTitle(names, zh)}`) : installed,
+        note: <Sentences texts={notes} zh={zh} />,
+        action: pausedNow
+          ? (main) => (
+              <Link className={button(main)} to="/extensions/launcher" state={{ xsPick: paused[0].key }}>
+                {zh ? '前往模组页' : 'Open Mods'}
+              </Link>
+            )
+          : undefined,
       };
     }
     if (issue) {
@@ -282,7 +298,16 @@ export function DiagnosticsPage() {
             : mods.pendingKey
               ? zh ? `正在处理其他模组，完成后即可${updating ? '更新' : '安装'}。` : 'Another mod is being changed. Try again once that finishes.'
               : '';
-    const about = updating
+    const readapt = updating && launch.needsAdapting ? readaptWords(zh) : null;
+    // 刚才启动时没装上的，说原因，不再说“启动游戏时会自动安装”。
+    const why = launch.skipped ? skippedNote(launch.skipped, zh) : '';
+    const about = why
+      ? zh ? why : `${why} `
+      : readapt
+      ? wait ? '' : readapt.note
+      : launch.needsAdapting
+      ? adaptText(wait ? 'wait' : mods.enabledNeedCore ? 'launch' : 'now', zh)
+      : updating
       ? zh
         ? `已安装 ${launch.installedComponentVersion ?? '旧版'}，最新为 ${launch.availableComponentVersion ?? '更新版'}。`
         : `Installed ${launch.installedComponentVersion ?? 'older'}, available ${launch.availableComponentVersion ?? 'newer'}. `
@@ -293,7 +318,7 @@ export function DiagnosticsPage() {
     return {
       key: 'plugin',
       state: 'warn',
-      title: updating ? (zh ? '星枢插件有新版本' : 'The XingShu plugin has an update') : notInstalled,
+      title: readapt ? readapt.title : updating ? (zh ? '星枢插件有新版本' : 'The XingShu plugin has an update') : notInstalled,
       note: working ? mods.progress?.detail : failed || about + wait,
       action: (main) => (
         <button
@@ -388,6 +413,8 @@ export function DiagnosticsPage() {
                   ? zh
                     ? '刚启动时需等待十几秒。如果始终无法连接，请退出游戏，再从星枢启动。'
                     : 'Give it ten seconds or so after launch. If it never connects, close the game and launch it from XingShu.'
+                  : adaptFailed(disk)
+                    ? zh ? '星枢插件更新后才能连接。' : 'XingShu can connect once its plugin is updated.'
                   : launch.diskIssue?.kind === 'files'
                     ? zh
                       ? `刚启动时需等待十几秒。如果始终无法连接，请先处理“${blocked}”。`
@@ -468,6 +495,8 @@ export function DiagnosticsPage() {
     : problems > 0
       ? startFailed && problems === 1
         ? zh ? '处理后，再次启动游戏即可。' : 'Sort that out, then launch the game again.'
+        : pausedNow && disk?.state === 'installed' && problems === 1
+          ? zh ? '其他模组不受影响，可以照常启动游戏。' : 'Your other mods are not affected, and the game launches as usual.'
         : zh ? '处理完后，这里会自动重新检查。' : 'Everything is checked again once that is done.'
       : launch.busy
         ? zh ? '游戏运行后，这里会检查星枢是否已连接。' : 'Once it runs, this checks whether XingShu is connected.'

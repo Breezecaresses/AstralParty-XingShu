@@ -7,6 +7,27 @@ export interface LauncherDiskState {
   gameVersion?: string;
   resourceVersion?: string;
   installerAvailable: boolean;
+  /** 官方发布的插件对不上当前的游戏版本时，由星枢在这台电脑上适配。旧的后端没有这一项。 */
+  adaptation?: LauncherAdaptation | null;
+  /** 手里没有原版文件的备份，卸载插件时要重新下载。旧的后端没有这一项。 */
+  originalMissing?: boolean;
+  /** 从启动栏启动时插件没装上的原因，游戏照常启动。只在那一次安装的答复里有，再检查就没有了。 */
+  skipped?: SkippedInstall | null;
+  /** 官方已有、这台电脑上还没找到的新版游戏，例如“3.4.0”。只有 TapTap 渠道会有。 */
+  newerVersion?: string | null;
+}
+
+export interface SkippedInstall {
+  code: string;
+  message: string;
+}
+
+export interface LauncherAdaptation {
+  /** ready 可以适配，active 正在用适配好的插件，failed 试过不成、游戏文件已还原。 */
+  status: 'ready' | 'active' | 'failed';
+  gameVersion: string | null;
+  /** 当前的游戏版本用不了、停下来等插件更新的官方模组。 */
+  pausedModules: string[];
 }
 
 export interface LauncherSession {
@@ -39,6 +60,8 @@ export interface ConflictInspectReport {
   backupIsVanilla: boolean;
   summary: string;
   conflictPrompt: string;
+  /** targetState 是 incompatible 时，“备份后安装”能重新下载原版再装。没有这一项的，按不能处理。 */
+  canReplace?: boolean;
 }
 
 export type LaunchPhase = 'idle' | 'checking' | 'installing' | 'starting' | 'connecting' | 'connected' | 'waiting';

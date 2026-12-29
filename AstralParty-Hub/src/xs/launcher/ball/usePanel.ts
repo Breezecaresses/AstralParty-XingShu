@@ -7,6 +7,7 @@ import { errorMessage } from '../../../pages/launcher/launcherModel';
 import definitions from '../../../shared/launcherModules.json';
 import { isTauriRuntime } from '../../../shared/runtime';
 import { errorText } from '../errorText';
+import type { PausedUntil } from '../pluginIssue';
 
 export type FeatureState = 'enabled' | 'disabled' | 'not_installed';
 
@@ -25,6 +26,8 @@ interface Snapshot {
   gameRoot?: string | null;
   modules?: Array<{ id: string; name: string; description: string }>;
   states: Record<string, FeatureState>;
+  /** 当前的游戏版本用不了、停下来等插件更新的功能。没有用自动适配的插件时是 null，旧的后端没有这一项。 */
+  pausedModules?: string[] | null;
 }
 
 /** 只在浏览器里预览时用的样子；真窗口里一律读后端。 */
@@ -122,6 +125,10 @@ export function usePanel(zh: boolean) {
 
   const stateOf = (id: string): FeatureState => (id in wants ? (wants[id] ? 'enabled' : 'disabled') : snapshot?.states[id] ?? 'not_installed');
 
+  const isPaused = (id: string) => Boolean(snapshot?.pausedModules?.includes(id));
+  /** 后端在插件不是最新时也给 ready 为 false。装着适配过的插件又不是最新，就是可以更新。 */
+  const pausedUntil: PausedUntil = snapshot?.ready ? 'release' : 'launcher';
+
   const work = async () => {
     if (working.current) return;
     working.current = true;
@@ -205,6 +212,8 @@ export function usePanel(zh: boolean) {
     },
     features,
     stateOf,
+    isPaused,
+    pausedUntil,
     flip,
     held,
     problem,

@@ -81,6 +81,30 @@ export function errorText(error: unknown, zh: boolean): string {
         : 'The game settings file could not be read, so nothing was changed. Start the game once, quit it, then try again. You can also change Live Mode in the game settings.';
     case 'INSUFFICIENT_DISK_SPACE':
       return zh ? '磁盘空间不足，请先清理出一些空间，然后重试。' : 'Not enough disk space. Free up some space, then try again.';
+    case 'ORIGINAL_MISSING':
+      return zh
+        ? message
+        : 'There is no original game file to adapt the XingShu plugin to this game version, and your game files were not changed. Remove the XingShu plugin, then install it again.';
+    case 'ORIGINAL_PENDING':
+      return zh
+        ? message
+        : 'The changed game file was moved to “.xingshu-backup” in the game folder, but the original could not be downloaded. Check your network and try again, or launch the game to the lobby once, quit it, then install.';
+    case 'ADAPT_MODIFIED':
+      return zh
+        ? message
+        : 'A game file contains content from another plugin, so the XingShu plugin cannot be adapted, and your game files were not changed. Remove that plugin the way it provides, then try again.';
+    case 'ADAPT_FAILED':
+      return zh
+        ? message
+        : 'The XingShu plugin could not be adapted to this game version. Your game files were not changed, and you can still launch the game.';
+    case 'ADAPT_INCOMPLETE':
+      return zh
+        ? message
+        : 'Adapting the XingShu plugin did not finish, and your game files were not changed. Security software may have blocked it. Try again in a moment.';
+    case 'RUNTIME_PREFETCH':
+      return zh
+        ? message
+        : 'The new game files could not be downloaded. Check your network and disk space, then try again, or launch the game once so it updates itself.';
     case 'INCOMPATIBLE':
       if (message === '所选渠道的版本需要检查。') {
         return zh ? '当前的游戏版本暂时无法安装星枢插件。' : 'The XingShu plugin cannot be installed into this game version right now.';

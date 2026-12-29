@@ -61,6 +61,19 @@ export function readCurrentPresetName(installationId: string): string {
   }
 }
 
+/** 游戏更新后换了文件夹（TapTap 是这样）：把方案带到新位置。那里已经存过方案的不动，删光了也算存过。 */
+export function carryPresets(from: string, to: string): void {
+  try {
+    const saved = localStorage.getItem(presetStorageKey(from));
+    if (from === to || saved === null || localStorage.getItem(presetStorageKey(to)) !== null) return;
+    localStorage.setItem(presetStorageKey(to), saved);
+    const current = localStorage.getItem(presetCurrentKey(from));
+    if (current !== null) localStorage.setItem(presetCurrentKey(to), current);
+  } catch {
+    // 存不进去时，新位置从没有方案开始。
+  }
+}
+
 /** 把现在这套开关记成一个方案。 */
 export function capturePreset(name: string, items: PresetItem[], now?: number): StoredPreset {
   return {

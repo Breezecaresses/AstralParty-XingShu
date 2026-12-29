@@ -46,7 +46,7 @@ function publish(data = fresh(), dir = 'folder', quiet = true) {
 let lists = 0, checks = 0, memoIndex = 0;
 const memo: Array<{ value: any; deps: unknown[] }> = [];
 const fixed = {
-  workshopItems, detailed: new Map(), ready: true, pluginMods: null, target: { channel: 'STEAM_CN' },
+  workshopItems, detailed: new Map(), ready: true, pluginMods: null, pausedMods: [] as string[], target: { channel: 'STEAM_CN' },
   workshopError: '', workshopFresh: true, zh: true, RETIRED: new Map(), NATIVE_ART_ID: 'art',
   isTauriRuntime: () => true, getLauncherModuleMeta: () => ({ group: 'utility' }),
   normalizeModuleSlug: (s: string) => s, withoutTempId: (s: string) => s, readByPlugin, installedFiles,
@@ -60,7 +60,7 @@ const fixed = {
     return memo[n].value;
   },
 };
-const make = Function(...Object.keys(fixed), 'return ({catalog,localStates,dropped,nativeArt},{workshopItems,detailed,workshopFresh})=>{' +
+const make = Function(...Object.keys(fixed), 'return ({catalog,localStates,dropped,nativeArt},{workshopItems,detailed,workshopFresh,pausedMods})=>{' +
   stripTypeScriptTypes(clip('// One anonymous, serial detail read', 'const compared =') +
     clip('// -- 把三种来源合成一张清单', 'const foundNow =')) + 'return {found,variantIds};}'
 )(...Object.values(fixed));
@@ -147,6 +147,15 @@ swapped.rows.push(...tail.reverse());
 publish(swapped);
 assert.notEqual(render(), order);
 assert.deepEqual(render().slice(-3, -1).map((m: any) => m.id), ['b', 'a']);
+// 自动适配时停下的官方模组：只标出来，开关照旧；插件更新后标记就没有了。
+fixed.pausedMods = ['official'];
+const stopped = render().find((m: any) => m.id === 'xingshu.launcher.official');
+assert.equal(stopped.paused, true);
+assert.equal(stopped.enabled, true);
+assert.equal(stopped.hasInGameSettings, false, '暂停的模组在游戏里找不到设置');
+assert.ok(render().filter((m: any) => m.paused).length === 1);
+fixed.pausedMods = [];
+assert.equal(render().find((m: any) => m.id === 'xingshu.launcher.official').paused, false);
 const last = render();
 publish(swapped, 'other');
 assert.notEqual(render(), last);
