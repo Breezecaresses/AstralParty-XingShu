@@ -73,8 +73,9 @@ internal sealed partial class CenterWindow
 
     private void Nudge(CenterPlace place, float x, float y)
     {
-        if (x != 0f) place.SetX?.Invoke(Within(place.X() + x * place.StepX, place.LeastX, place.MostX));
-        if (y != 0f) place.SetY?.Invoke(Within(place.Y() + y * place.StepY, place.LeastY, place.MostY));
+        if (place.Step != null) place.Step(x, y);
+        else if (x != 0f) place.SetX?.Invoke(Within(place.X() + x * place.StepX, place.LeastX, place.MostX));
+        else if (y != 0f) place.SetY?.Invoke(Within(place.Y() + y * place.StepY, place.LeastY, place.MostY));
         Stale = true;
     }
 

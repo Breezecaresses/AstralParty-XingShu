@@ -421,7 +421,7 @@ internal static class XingShuConfigKeys
 	internal const string SelectRoleMapNamePosX = "XINGSHU_SELECT_ROLE_MAP_POS_X";
 	internal const float SelectRoleMapNamePosXDefault = 0.98f;
 	internal const string SelectRoleMapNamePosY = "XINGSHU_SELECT_ROLE_MAP_POS_Y";
-	internal const float SelectRoleMapNamePosYDefault = 0.56f;
+	internal const float SelectRoleMapNamePosYDefault = 0.163f;
 	internal const string SelectRoleMapNameScale = "XINGSHU_SELECT_ROLE_MAP_SCALE";
 	internal const float SelectRoleMapNameScaleDefault = 1.0f;
 	internal const float SelectRoleMapNameScaleMin = 0.60f;
