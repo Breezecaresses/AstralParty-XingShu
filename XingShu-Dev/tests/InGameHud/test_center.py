@@ -288,7 +288,7 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("XingShuOverlayInput.ClearStaleFairyDrag(includeIdlePointer: true);", BOARD)
 
         for rel in (
-            "Utilities/MegathSkillDamageHint.cs",
+            "Utilities/InsightView.cs",
             "Utilities/SelectRoleMapNameHint.cs",
         ):
             src = (ROOT / rel).read_text(encoding="utf-8-sig")

@@ -1289,7 +1289,8 @@ internal sealed class SharedPart
         Of("NativeHideUiHelper ShownNativeWindows HandCardVisibility MonsterHudToggle", "", false),
         Of("MonsterHeadBadgeHost MonsterBadgeView", "monster-status monster-route knockback-preview", true),
         Of("PlayerCardBadgeHost", "party-detector", true),
-        Of("StatsReportView SideColumn", "battle-stats", false),
+        Of("StatsReportView", "battle-stats", false),
+        Of("SideColumn", "battle-stats megath-damage", false),
         Of("ModImgTextureLoader DynamicCardVideoManager", "static-portraits", true),
         Of("XingShuAutoPraiseView", "auto-praise", true),
         Of("XingShuHandPanelPeek", "hand-monitor", true),
@@ -1298,7 +1299,7 @@ internal sealed class SharedPart
 
     // Methods that only look where the game shows something of its own, to keep a panel off it. What is gone is in nobody's way.
     private static readonly HashSet<string> Surroundings = new HashSet<string>(("LandingThreatRuntime::NoteBlocked EventMonsterSpawnRuntime::Opened EventMonsterSpawnRuntime::PresentBar " +
-        "PlayerCombatStatusHud::CollectHeadCovers ScreenReader::Windows ScreenReader::KeepQuiet").Split(' '));
+        "PlayerCombatStatusHud::CollectHeadCovers ScreenReader::Windows ScreenReader::KeepQuiet InsightView::ListTop RightEdge::Tiles").Split(' '));
 
     internal static bool OnlyLooksAround(MethodDefinition method) { return Surroundings.Contains(method.DeclaringType.Name + "::" + method.Name); }
 
@@ -1313,7 +1314,7 @@ internal sealed class SharedPart
         new[] { Observer, "SelectCardC2S", "skill-choice-showcase battle-stats" },
         new[] { Observer, "SelectRewardCard", "skill-choice-showcase" },
         new[] { Observer, "SelectCard", "skill-choice-showcase" },
-        new[] { Observer, "SelectEvent", "megath-damage skill-choice-showcase" },
+        new[] { Observer, "SelectEvent", "skill-choice-showcase" },
         new[] { Observer, "SelectRelic", "chip-tracker megath-damage" },
         new[] { Observer, "BuyRelic", "chip-tracker megath-damage" },
         new[] { Observer, "SyncRelics", "chip-tracker megath-damage" },

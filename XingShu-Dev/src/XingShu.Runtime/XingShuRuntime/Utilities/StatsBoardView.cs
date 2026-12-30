@@ -210,7 +210,11 @@ internal sealed class StatsBoardView : StatsTouch
         if ((_move.Started || !_wasBlocked) && SideColumn.TryPlace(SideColumn.FirstFree, ref _move, out PanelBox box))
         {
             _away = Vector2.zero;
-            if (StatsBoardSettings.AtHome) for (int i = 0; i < _grown.Length; i++) _grown[i] = _move.Grown(i, now);
+            if (StatsBoardSettings.AtHome)
+            {
+                SideColumn.TakeNext();
+                for (int i = 0; i < _grown.Length; i++) _grown[i] = _move.Grown(i, now);
+            }
             else
             {
                 // Somebody has put it elsewhere, so there is nothing it could come out from.
@@ -310,6 +314,7 @@ internal sealed class StatsBoardView : StatsTouch
         _cover.SetXY(_origin.x + _room.ToX - _room.X + (large ? _shift.x : 0f) + cover.X * _unit,
             _origin.y + _room.ToY - _room.Y + (large ? _shift.y : 0f) + cover.Y * _unit);
         _cover.SetSize(cover.W * _unit, cover.H * _unit);
+        _cover.data = _laid.Open ? new PanelBox(at.x + _shift.x + _bounds.X * _unit, at.y + _shift.y + _bounds.Y * _unit, _bounds.W * _unit, _bounds.H * _unit) : (object)null;
     }
 
     // Somebody is about to click. Whoever has the table open mostly has the pointer on it, and reads.

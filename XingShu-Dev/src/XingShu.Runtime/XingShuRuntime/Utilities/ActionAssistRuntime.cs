@@ -313,7 +313,7 @@ namespace XingShuRuntime.Utilities
 
         private void Awake()
         {
-            _landingBoard = new LandingBoard { Icon = ResolveLandIcon, Name = ResolveLandName, Home = IsSelfBornTile, Point = ResolveScreenPoint, Tile = ResolveTileBox, Others = Engine.MonsterHeadBadgeHost.Occupied, Look = LookAtTile };
+            _landingBoard = new LandingBoard { Icon = ResolveLandIcon, Name = ResolveLandName, Home = IsSelfBornTile, Point = ResolveScreenPoint, Tile = ResolveTileBox, Others = NoteTaken, Look = LookAtTile };
             if (_instance != null && _instance != this)
             {
                 Destroy(this);
@@ -1624,6 +1624,14 @@ namespace XingShuRuntime.Utilities
         {
             Camera cam = ResolveBoardCamera();
             return cam != null && _tileObjCache.TryGetValue(nodeId, out var land) ? Project(cam, land) : new ScreenVec2(0f, 0f, false);
+        }
+
+        // What the window with the ways better leaves free, besides the tiles.
+        private static void NoteTaken(List<PanelBox> boxes)
+        {
+            Engine.MonsterHeadBadgeHost.Occupied(boxes);
+            RightEdge.Statistics(boxes);
+            RightEdge.Chips(boxes);
         }
 
         private PanelBox ResolveTileBox(int nodeId)

@@ -358,9 +358,11 @@ class PlayerHeadContracts(unittest.TestCase):
         # below the display of the game.
         hint = read("Utilities/MegathSkillDamageHint.cs")
         self.assertIn('AddHeadCover(ui.GetChild("XINGSHU_MegathSkillDamagePanel"), margin);', covers)
-        self.assertRegex(hint, r'_panel = new GComponent\s+\{\s+name = "XINGSHU_MegathSkillDamagePanel",')
-        self.assertIn("EnsurePanel(battleInfoUi);", hint)
-        self.assertIn("container.AddChild(_panel);", hint)
+        self.assertIn("View.Show(battleInfoUi, scene);", hint)
+        view = read("Utilities/InsightView.cs")
+        self.assertIn('StripName = "XINGSHU_MegathSkillDamagePanel";', view)
+        self.assertIn("_side = new Sheet(home, StripName, true);", view)
+        self.assertIn("home.AddChild(Root);", view)
         # Neither have the statistics. Both the plates of the players and those of the monsters
         # look for the part that is exactly as large as they are.
         board = read("Utilities/StatsBoardView.cs")

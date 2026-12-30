@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using Core;
 using Core.Scene;
 using Core.Unit;
@@ -16,8 +15,7 @@ using XingShuRuntime.MatchPort;
 namespace XingShuRuntime.Utilities;
 
 /// <summary>
-/// Standalone board HUD module ("游戏理解", module ID "megath-damage") displaying:
-/// - Fanny (102) potential skill 2-choice teammate reveal (selected & unselected)
+/// Standalone board HUD module ("游戏理解", module ID "megath-damage"). InsightView shows it:
 /// - Megath (122) active skill ("轨道轰炸") theoretical max damage
 /// - Mimi (108) active skill expected Star Coins & Vitamin Pill Heal stacks
 /// - Universal stacked attack/damage calculator across Utility Knives, Heal, Mark/Target, Starlight & special chips.
@@ -32,7 +30,6 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
     private readonly HashSet<int> _ownedRelicsBuffer = new HashSet<int>();
 
     private bool _enabled = XingShuConfigKeys.MegathDamageHintEnabledDefault;
-    private bool _fannyEnabled = XingShuConfigKeys.GameInsightFannyEnabledDefault;
     private bool _mimiEnabled = XingShuConfigKeys.GameInsightMimiEnabledDefault;
     private bool _stackDamageEnabled = XingShuConfigKeys.GameInsightStackDamageEnabledDefault;
     private float _posX = XingShuConfigKeys.MegathDamageHintPosXDefault;
@@ -44,30 +41,11 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
     private long _lastSessionRoomId;
     private float _nextTick;
 
-    private GComponent _attachedContainer;
-    private GComponent _panel;
-    private PanelCanvas _panelPlate;
-    private GTextField _titleLabel;
-    private GTextField _summaryLabel;
-    private GTextField _formulaLabel;
-    private GComponent _btnCollapse;
-    private GTextField _btnCollapseText;
-    private GComponent _btnSettings;
-    private GComponent _btnClose;
-    private float _panelWidth = 264f;
-    private float _panelHeight = 64f;
-    private string _lastTitle = "";
-    private string _lastFormula = "";
-    private bool _lastCollapsedLayout;
-    private bool _dragging;
+    private InsightView _view;
 
     internal static bool IsEnabled => _instance != null
         ? _instance._enabled
         : XingShuConfigService.GetBool(XingShuConfigKeys.MegathDamageHintEnabled, XingShuConfigKeys.MegathDamageHintEnabledDefault);
-
-    internal static bool FannyEnabled => _instance != null
-        ? _instance._fannyEnabled
-        : XingShuConfigService.GetBool(XingShuConfigKeys.GameInsightFannyEnabled, XingShuConfigKeys.GameInsightFannyEnabledDefault);
 
     internal static bool MimiEnabled => _instance != null
         ? _instance._mimiEnabled
@@ -77,14 +55,15 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         ? _instance._stackDamageEnabled
         : XingShuConfigService.GetBool(XingShuConfigKeys.GameInsightStackDamageEnabled, XingShuConfigKeys.GameInsightStackDamageEnabledDefault);
 
+    // Before it has been moved, the settings start from where it is.
     internal static float PosX => _instance != null
-        ? _instance._posX
+        ? _instance.AtHome() && _instance._view != null ? _instance._view.Spot.x : _instance._posX
         : FloatingHintLayoutMath.FiniteClamp(
             XingShuConfigService.GetFloat(XingShuConfigKeys.MegathDamageHintPosX, XingShuConfigKeys.MegathDamageHintPosXDefault),
             0f, 1f, XingShuConfigKeys.MegathDamageHintPosXDefault);
 
     internal static float PosY => _instance != null
-        ? _instance._posY
+        ? _instance.AtHome() && _instance._view != null ? _instance._view.Spot.y : _instance._posY
         : FloatingHintLayoutMath.FiniteClamp(
             XingShuConfigService.GetFloat(XingShuConfigKeys.MegathDamageHintPosY, XingShuConfigKeys.MegathDamageHintPosYDefault),
             0f, 1f, XingShuConfigKeys.MegathDamageHintPosYDefault);
@@ -126,10 +105,6 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         {
             _instance._collapsed = collapsed;
             _instance._nextTick = 0f;
-            if (_instance._panel != null && !_instance._panel.isDisposed && _instance._attachedContainer != null)
-            {
-                _instance.ApplyLayout(_instance._attachedContainer, _instance._lastTitle, _instance._lastFormula);
-            }
         }
     }
 
@@ -152,17 +127,6 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             return;
         }
         SetSessionHidden(!IsSessionHidden);
-    }
-
-    internal static void SetFannyEnabled(bool value)
-    {
-        XingShuConfigService.SetBool(XingShuConfigKeys.GameInsightFannyEnabled, value);
-        XingShuConfigService.Save();
-        if (_instance != null)
-        {
-            _instance._fannyEnabled = value;
-            _instance._nextTick = 0f;
-        }
     }
 
     internal static void SetMimiEnabled(bool value)
@@ -198,7 +162,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         {
             _instance._posX = x;
             _instance._posY = y;
-            _instance.RefreshTransformOnly();
+            _instance._nextTick = 0f;
         }
     }
 
@@ -211,7 +175,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         if (_instance != null)
         {
             _instance._scale = clamped;
-            _instance.RefreshTransformOnly();
+            _instance._nextTick = 0f;
         }
     }
 
@@ -222,8 +186,6 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         if (_instance != null)
         {
             _instance._locked = locked;
-            _instance._lastTitle = "";
-            _instance.RefreshInteractionState();
             _instance._nextTick = 0f;
         }
     }
@@ -244,10 +206,6 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             _instance._locked = XingShuConfigKeys.MegathDamageHintLockedDefault;
             _instance._collapsed = XingShuConfigKeys.MegathDamageHintCollapsedDefault;
             _instance._sessionHidden = false;
-            _instance._dragging = false;
-            _instance._lastTitle = "";
-            _instance.RefreshInteractionState();
-            _instance.RefreshTransformOnly();
             _instance._nextTick = 0f;
         }
     }
@@ -265,7 +223,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
                 "游戏理解",
                 ToggleSessionVisible,
                 31,
-                "芬妮二选一 · 米米收益 · 梅加斯与叠加伤害浮窗",
+                "攻击力加成、其他筹码和技能预测",
                 "理解",
                 () => IsEnabled && !IsSessionHidden);
         }
@@ -275,7 +233,6 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
     private void LoadConfig()
     {
         _enabled = XingShuConfigService.GetBool(XingShuConfigKeys.MegathDamageHintEnabled, XingShuConfigKeys.MegathDamageHintEnabledDefault);
-        _fannyEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.GameInsightFannyEnabled, XingShuConfigKeys.GameInsightFannyEnabledDefault);
         _mimiEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.GameInsightMimiEnabled, XingShuConfigKeys.GameInsightMimiEnabledDefault);
         _stackDamageEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.GameInsightStackDamageEnabled, XingShuConfigKeys.GameInsightStackDamageEnabledDefault);
         _collapsed = XingShuConfigService.GetBool(XingShuConfigKeys.MegathDamageHintCollapsed, XingShuConfigKeys.MegathDamageHintCollapsedDefault);
@@ -304,6 +261,24 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             RemovePanel();
         }
     }
+
+    private void LateUpdate() => _view?.Tick();
+
+    private InsightView View => _view ??= new InsightView(new InsightHost
+    {
+        Folded = () => _collapsed,
+        Locked = () => _locked,
+        AtHome = AtHome,
+        Place = () => new Vector2(_posX, _posY),
+        Moved = spot => SetPosition(spot.x, spot.y),
+        Scale = () => _scale,
+        Fold = () => SetCollapsed(!_collapsed),
+        Settings = XingShuRuntime.UI.XingShuUICenter.OpenGameInsightPage,
+        Close = () => SetSessionHidden(true),
+    });
+
+    // As long as nobody has moved it.
+    private bool AtHome() => _posX == XingShuConfigKeys.MegathDamageHintPosXDefault && _posY == XingShuConfigKeys.MegathDamageHintPosYDefault;
 
     private void Tick()
     {
@@ -353,45 +328,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             return;
         }
 
-        double realNow = ThinkingClock.RealSeconds();
-        var body = new StringBuilder();
-        string headline = "";
-        int sectionCount = 0;
-
-        // 1. Fanny (10202) 潜能二选一全队透视
-        if (_fannyEnabled && MatchProtocolObserver.FannyEvents.HasVisibleNotice(realNow))
-        {
-            var entry = MatchProtocolObserver.FannyEvents.LatestEntry;
-            if (entry != null)
-            {
-                sectionCount++;
-                if (string.IsNullOrEmpty(headline))
-                {
-                    headline = entry.IsPending ? "芬妮二选一 · 待选" : "芬妮二选一 · 队友透视";
-                }
-                if (body.Length > 0) body.Append('\n');
-                if (entry.IsPending)
-                {
-                    string a = entry.OfferedEventIds != null && entry.OfferedEventIds.Length > 0 ? FormatEventBrief(entry.OfferedEventIds[0]) : "事件?";
-                    string b = entry.OfferedEventIds != null && entry.OfferedEventIds.Length > 1 ? FormatEventBrief(entry.OfferedEventIds[1]) : "";
-                    body.Append($"[color=#7DD3FC]{entry.PlayerName}(R{entry.Round}) 待选[/color]\n");
-                    body.Append($"• 选项1: {a}");
-                    if (!string.IsNullOrEmpty(b)) body.Append($"\n• 选项2: {b}");
-                }
-                else
-                {
-                    string chosen = FormatEventBrief(entry.ChosenEventId);
-                    string other = entry.UnchosenEventId > 0
-                        ? (entry.IsDuplicateOffer
-                            ? $"{FormatEventBrief(entry.UnchosenEventId)} [color=#9FB2C9](同项双抽)[/color]"
-                            : FormatEventBrief(entry.UnchosenEventId))
-                        : "未记录";
-                    body.Append($"[color=#7DD3FC]{entry.PlayerName}(R{entry.Round}) 二选一[/color]\n");
-                    body.Append($"• [color=#6EE7B7]已选: {chosen}[/color]\n");
-                    body.Append($"• [color=#FCA5A5]另一项: {other}[/color]");
-                }
-            }
-        }
+        var scene = new InsightScene { Hand = self.cardContainer?._HandCards?.Count ?? 0 };
 
         // Collect self chips & buff stacks once for Mimi + Stacked Damage
         CollectOwnedRelics(self, _ownedRelicsBuffer);
@@ -401,7 +338,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         int superEnergyStacks = ReadSelfBuffByNameOrIcon(self, "超强精力", "");
         bool hasBlueCurse = HasSelfBuffName(self, "青之诅咒");
 
-        // 2. Megath (122) 轨道轰炸
+        // 1. Megath (122) 轨道轰炸
         int heroId = self.player.Hero.HeroId;
         if (heroId == MegathSkillDamageMath.MegathHeroId)
         {
@@ -440,26 +377,11 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
 
             int maxCd = skillCfg != null ? skillCfg.Round : 3;
             int curCd = self.Property?.activeSkillCD != null ? self.Property.activeSkillCD.Value : self.SkillCD;
-            string cdSuffix = curCd > 0 ? $" [color=#9FB2C9](CD {curCd}/{Math.Max(curCd, maxCd)})[/color]" : "";
-            sectionCount++;
-            if (string.IsNullOrEmpty(headline))
-            {
-                headline = $"梅加斯 理论伤害 [color=#FFD54F]{summary.TotalDamage}[/color]{cdSuffix}";
-            }
-            else
-            {
-                if (body.Length > 0) body.Append('\n');
-                body.Append($"[color=#FFD54F]梅加斯 轨道轰炸: {summary.TotalDamage}[/color]{cdSuffix}\n");
-            }
-            if (body.Length > 0 && headline.StartsWith("梅加斯")) body.Append('\n');
-            body.Append(MegathSkillDamageMath.FormatFormulaLine(summary));
-            if (_ownedRelicsBuffer.Contains(GameInsightMath.ChipSmallFan) || _ownedRelicsBuffer.Contains(GameInsightMath.ChipBigFan))
-            {
-                body.Append("\n• [color=#9FB2C9]提示：先轰炸再触发手持风扇，本次轰炸不吃风扇易伤与发牌[/color]");
-            }
+            scene.Blocks.Add(InsightBlock.Megath(summary, curCd, maxCd,
+                _ownedRelicsBuffer.Contains(GameInsightMath.ChipSmallFan) || _ownedRelicsBuffer.Contains(GameInsightMath.ChipBigFan)));
         }
 
-        // 3. Mimi (108) 商品补货 / 过期回收 / 维生素药丸治愈
+        // 2. Mimi (108) 商品补货 / 过期回收 / 维生素药丸治愈
         if (_mimiEnabled && heroId == GameInsightMath.MimiHeroId)
         {
             var handCards = self.cardContainer?._HandCards;
@@ -482,31 +404,13 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             int knifeCount = (_ownedRelicsBuffer.Contains(GameInsightMath.ChipUtilityKnifeBasic) ? 1 : 0)
                 + (_ownedRelicsBuffer.Contains(GameInsightMath.ChipUtilityKnifeSharp) ? 1 : 0);
             int curCd = self.Property?.activeSkillCD != null ? self.Property.activeSkillCD.Value : self.SkillCD;
-            var mimi = GameInsightMath.ComputeMimiSkill(handCount, battleCount, hasVitamin, healStacks, knifeCount, curCd);
-
-            sectionCount++;
-            if (string.IsNullOrEmpty(headline))
-            {
-                headline = $"米米 开技能: [color=#FFD54F]+{mimi.ExpectedStarCoins}星币[/color]";
-                if (mimi.HasVitaminPill) headline += $" [color=#6EE7B7]+{mimi.ExpectedHealGain}治愈[/color]";
-            }
-            if (body.Length > 0) body.Append('\n');
-            body.Append($"[color=#FDE68A]米米 补货[/color]：弃 {mimi.HandCount} 抽 {mimi.ExpectedDrawCount} · 含 {mimi.BattleCardCount} 张战斗牌 → 预计 [color=#FFD54F]+{mimi.ExpectedStarCoins} 星币[/color]");
-            if (mimi.ExpectedStarCoins <= 2 && mimi.HandCount <= 4)
-            {
-                body.Append("\n• [color=#9FB2C9]提示：当前战斗牌偏少，可等队友开事件或发牌后再补货收益更高[/color]");
-            }
-            if (mimi.HasVitaminPill)
-            {
-                body.Append($"\n• 维生素药丸：[color=#6EE7B7]+{mimi.ExpectedHealGain} 层治愈[/color]（{mimi.CurrentHealStacks} → {mimi.ProjectedHealStacks} 层，回合末约剩 {mimi.ProjectedHealStacks / 2} 层）");
-                if (mimi.UtilityKnifeCount > 0)
-                {
-                    body.Append($" · 美工刀额外 +{mimi.ProjectedKnifeBonusAtk} 攻");
-                }
-            }
+            scene.Blocks.Add(InsightBlock.Mimi(GameInsightMath.ComputeMimiSkill(handCount, battleCount, hasVitamin, healStacks, knifeCount, curCd)));
         }
 
-        // 4. Universal Stacked Damage Calculator (All characters)
+        int panelAtk = self.Property?.ATK != null ? self.Property.ATK.Value : 0;
+        scene.Sum = GameInsightMath.ComputeStackedDamage(new StackedDamageInput { BasePanelAtk = panelAtk });
+
+        // 3. Universal Stacked Damage Calculator (All characters)
         if (_stackDamageEnabled && _ownedRelicsBuffer.Count > 0)
         {
             ReadMonsterSummary(
@@ -517,7 +421,6 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
                 out bool anyTargetSlowed,
                 out string markTargetName);
 
-            int panelAtk = self.Property?.ATK != null ? self.Property.ATK.Value : 0;
             int hp = self.Property?.HP != null ? self.Property.HP.Value : self.player.Hero.Hp;
             int maxHp = self.Property != null && self.Property.maxHP > 0 ? self.Property.maxHP : self.player.Hero.MaxHp;
             int baseHeroMaxHp = 0;
@@ -530,7 +433,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
             int extraMaxHp = baseHeroMaxHp > 0 ? Math.Max(0, maxHp - baseHeroMaxHp) : 0;
             int gold = self.Property?.gold != null ? self.Property.gold.Value : self.player.Hero.Gold;
 
-            var stacked = GameInsightMath.ComputeStackedDamage(new StackedDamageInput
+            scene.Sum = GameInsightMath.ComputeStackedDamage(new StackedDamageInput
             {
                 BasePanelAtk = panelAtk,
                 Hp = hp,
@@ -549,55 +452,10 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
                 MarkTargetName = markTargetName,
                 OwnedRelics = _ownedRelicsBuffer,
             });
-
-            if (stacked.HasAnyRelevantEffect)
-            {
-                sectionCount++;
-                int bonusVsMonster = stacked.TotalAttackVsMonster - stacked.BasePanelAtk;
-                if (string.IsNullOrEmpty(headline))
-                {
-                    headline = bonusVsMonster > 0
-                        ? $"叠加攻击 [color=#FFD54F]{stacked.TotalAttackVsMonster}[/color] [color=#9FB2C9](面板{stacked.BasePanelAtk} +{bonusVsMonster})[/color]"
-                        : $"面板攻击 [color=#FFD54F]{stacked.BasePanelAtk}[/color] · 筹码详情";
-                }
-                else
-                {
-                    if (body.Length > 0) body.Append('\n');
-                    body.Append(bonusVsMonster > 0
-                        ? $"[color=#FDE68A]叠加攻击 {stacked.TotalAttackVsMonster}[/color] (面板{stacked.BasePanelAtk}+{bonusVsMonster})"
-                        : $"[color=#FDE68A]筹码加成[/color] (面板{stacked.BasePanelAtk})");
-                }
-                if (stacked.EffectCardBonusDmg > 0)
-                {
-                    body.Append($"\n• 效果伤害牌附加: [color=#6EE7B7]+{stacked.EffectCardBonusDmg}[/color]");
-                }
-                if (!string.IsNullOrEmpty(stacked.BreakdownText))
-                {
-                    if (body.Length > 0) body.Append('\n');
-                    body.Append(stacked.BreakdownText);
-                }
-            }
         }
 
-        if (sectionCount == 0)
-        {
-            RemovePanel();
-            return;
-        }
-
-        EnsurePanel(battleInfoUi);
-        ApplyLayout(battleInfoUi, headline, body.ToString());
-    }
-
-    private static string FormatEventBrief(int eventId)
-    {
-        string name = GameTextResolver.GetEventName(eventId);
-        string desc = GameTextResolver.GetEventDesc(eventId);
-        if (!string.IsNullOrEmpty(desc) && desc.Length > 26)
-        {
-            desc = desc.Substring(0, 26) + "…";
-        }
-        return string.IsNullOrEmpty(desc) ? name : $"{name}({desc})";
+        if (scene.Empty) RemovePanel();
+        else View.Show(battleInfoUi, scene);
     }
 
     private static void CollectOwnedRelics(BattlePlayerData self, HashSet<int> target)
@@ -770,274 +628,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         return false;
     }
 
-    private static GComponent CreateHeaderButton(string caption, float width, float height, int faceRgb, System.Action onClick, out GTextField labelField)
-    {
-        var btn = new GComponent
-        {
-            name = "XINGSHU_InsightBtn_" + caption,
-            touchable = true,
-            opaque = true,
-        };
-        btn.SetSize(width, height);
-
-        ComicChrome.AddPlate(btn, 0f, 0f, width, height,
-            faceRgb: faceRgb, corner: 6f, rim: 2.0f, halftone: false);
-
-        labelField = new GTextField
-        {
-            touchable = false,
-            autoSize = AutoSizeType.None,
-            align = AlignType.Center,
-            verticalAlign = VertAlignType.Middle,
-            text = caption,
-        };
-        labelField.SetSize(width, height);
-        ComicChrome.ApplyLabelStyle(labelField, Application.isMobilePlatform ? 15 : 12, ComicChrome.Text, bold: true, stroke: 1.2f);
-        btn.AddChild(labelField);
-
-        btn.onTouchBegin.Add((EventCallback1)(ctx =>
-        {
-            if (ctx != null) ctx.StopPropagation();
-        }));
-        btn.onClick.Add((EventCallback1)(ctx =>
-        {
-            if (ctx != null) ctx.StopPropagation();
-            onClick?.Invoke();
-        }));
-        return btn;
-    }
-
-    private void EnsurePanel(GComponent container)
-    {
-        if (_panel != null && !_panel.isDisposed && _panel.parent == container && _attachedContainer == container
-            && _panelPlate != null && !_panelPlate.Graph.isDisposed && _titleLabel != null && _summaryLabel != null
-            && _formulaLabel != null && _btnCollapse != null && _btnSettings != null && _btnClose != null)
-        {
-            return;
-        }
-
-        RemovePanel();
-        _attachedContainer = container;
-
-        _panel = new GComponent
-        {
-            name = "XINGSHU_MegathSkillDamagePanel",
-            touchable = true,
-            opaque = true,
-            draggable = !_locked,
-            sortingOrder = 0,
-        };
-        XingShuOverlayInput.Protect(_panel);
-        _panel.SetPivot(0f, 0f, false);
-        _panel.onDragStart.Set((EventCallback0)delegate
-        {
-            _dragging = true;
-        });
-        _panel.onDragMove.Set((EventCallback0)delegate
-        {
-            ClampCurrentPanelBounds();
-        });
-        _panel.onDragEnd.Set((EventCallback0)delegate
-        {
-            CommitDraggedPosition();
-        });
-
-        _panelPlate = new PanelCanvas(_panel);
-
-        _titleLabel = new GTextField
-        {
-            name = "XINGSHU_MegathDmgTitle",
-            touchable = false,
-            autoSize = AutoSizeType.Both,
-            align = AlignType.Left,
-            UBBEnabled = true,
-            text = "游戏理解",
-        };
-        ComicChrome.ApplyLabelStyle(_titleLabel, Application.isMobilePlatform ? 18 : 14, ComicChrome.Text, bold: true, stroke: 1.4f);
-        _panel.AddChild(_titleLabel);
-
-        _summaryLabel = new GTextField
-        {
-            name = "XINGSHU_MegathDmgSummary",
-            touchable = false,
-            autoSize = AutoSizeType.Both,
-            align = AlignType.Left,
-            UBBEnabled = true,
-        };
-        ComicChrome.ApplyLabelStyle(_summaryLabel, Application.isMobilePlatform ? 14 : 11, ComicChrome.Lit, bold: true, stroke: 1.2f);
-        _panel.AddChild(_summaryLabel);
-
-        bool mobile = Application.isMobilePlatform;
-        float btnH = mobile ? 26f : 22f;
-        _btnCollapse = CreateHeaderButton(_collapsed ? "+" : "−", mobile ? 32f : 26f, btnH, ComicChrome.ButtonIdle, () => SetCollapsed(!_collapsed), out _btnCollapseText);
-        _btnSettings = CreateHeaderButton("设置", mobile ? 52f : 42f, btnH, ComicChrome.SkyDeep, XingShuRuntime.UI.XingShuUICenter.OpenGameInsightPage, out _);
-        _btnClose = CreateHeaderButton("×", mobile ? 32f : 26f, btnH, ComicChrome.CrimsonDeep, () => SetSessionHidden(true), out _);
-        _panel.AddChild(_btnCollapse);
-        _panel.AddChild(_btnSettings);
-        _panel.AddChild(_btnClose);
-
-        _formulaLabel = new GTextField
-        {
-            name = "XINGSHU_MegathDmgFormula",
-            touchable = false,
-            autoSize = AutoSizeType.Both,
-            align = AlignType.Left,
-            UBBEnabled = true,
-        };
-        ComicChrome.ApplyLabelStyle(_formulaLabel, mobile ? 18 : 14, ComicChrome.AmberSoft, bold: false, stroke: 1.3f);
-        _panel.AddChild(_formulaLabel);
-
-        container.AddChild(_panel);
-        _lastTitle = "__init__";
-        _lastFormula = "__init__";
-        _lastCollapsedLayout = !_collapsed;
-    }
-
-    private void ApplyLayout(GComponent container, string summary, string formula)
-    {
-        summary = summary ?? "";
-        formula = formula ?? "";
-        bool changed = _lastCollapsedLayout != _collapsed;
-        if (_lastTitle != summary)
-        {
-            _lastTitle = summary;
-            _summaryLabel.text = summary;
-            changed = true;
-        }
-        if (_lastFormula != formula)
-        {
-            _lastFormula = formula;
-            _formulaLabel.text = formula;
-            changed = true;
-        }
-
-        if (changed)
-        {
-            _lastCollapsedLayout = _collapsed;
-            bool mobile = Application.isMobilePlatform;
-            float headerH = mobile ? 38f : 32f;
-            float btnH = mobile ? 26f : 21f;
-            float wCollapse = mobile ? 32f : 26f;
-            float wSettings = mobile ? 52f : 42f;
-            float wClose = mobile ? 32f : 26f;
-            float btnGroupW = wCollapse + wSettings + wClose + 16f;
-
-            float titleY = (headerH - _titleLabel.height) * 0.5f;
-            float sumY = (headerH - _summaryLabel.height) * 0.5f;
-            _titleLabel.SetXY(16f, titleY);
-            _summaryLabel.SetXY(16f + _titleLabel.width + 8f, sumY);
-
-            float headerNeedW = 16f + _titleLabel.width + 8f + _summaryLabel.width + 10f + btnGroupW;
-            float bodyW = _collapsed ? 0f : (_formulaLabel.width + 24f);
-            float minW = mobile ? 310f : 264f;
-            float width = Mathf.Clamp(Mathf.Max(headerNeedW, bodyW), minW, Mathf.Max(minW, container.width * 0.44f));
-
-            _formulaLabel.visible = !_collapsed;
-            _formulaLabel.SetXY(12f, headerH + 6f);
-            float height = _collapsed ? headerH : (headerH + 6f + _formulaLabel.height + 10f);
-
-            if (_btnCollapseText != null)
-            {
-                _btnCollapseText.text = _collapsed ? "+" : "−";
-            }
-
-            float btnY = (headerH - btnH) * 0.5f;
-            float closeX = width - wClose - 8f;
-            float settingsX = closeX - 4f - wSettings;
-            float collapseX = settingsX - 4f - wCollapse;
-            _btnClose.SetXY(closeX, btnY);
-            _btnSettings.SetXY(settingsX, btnY);
-            _btnCollapse.SetXY(collapseX, btnY);
-
-            _panelWidth = width;
-            _panelHeight = height;
-            _panel.SetSize(width, height);
-            ComicChrome.PaintPlate(_panelPlate, 0f, 0f, width, height,
-                faceRgb: ComicChrome.Plate,
-                corner: 10f,
-                rim: 2.6f,
-                dieCut: true,
-                halftone: !_collapsed,
-                accentRgb: ComicChrome.Cyan,
-                accentLeftW: 4f,
-                headerH: _collapsed ? height : headerH,
-                headerRgb: ComicChrome.Header);
-        }
-
-        RefreshInteractionState();
-        RefreshTransformOnly();
-    }
-
-    private void RefreshInteractionState()
-    {
-        if (_panel == null || _panel.isDisposed) return;
-        if (_locked) _panel.StopDrag();
-        _panel.touchable = true;
-        _panel.opaque = true;
-        _panel.draggable = !_locked;
-    }
-
-    private void RefreshTransformOnly()
-    {
-        if (_panel == null || _panel.isDisposed || _attachedContainer == null || _attachedContainer.isDisposed) return;
-        _panel.SetScale(_scale, _scale);
-        if (_dragging) return;
-        FloatingHintLayoutMath.ComputeClampedXY(
-            _attachedContainer.width, _attachedContainer.height,
-            _panelWidth, _panelHeight,
-            _scale, _posX, _posY,
-            FloatingHintLayoutMath.DefaultScreenMargin,
-            out float posX, out float posY);
-        _panel.SetXY(posX, posY);
-    }
-
-    private void ClampCurrentPanelBounds()
-    {
-        if (_panel == null || _panel.isDisposed || _attachedContainer == null || _attachedContainer.isDisposed) return;
-        FloatingHintLayoutMath.ClampXYToBounds(
-            _attachedContainer.width, _attachedContainer.height,
-            _panelWidth, _panelHeight,
-            _scale, _panel.x, _panel.y,
-            FloatingHintLayoutMath.DefaultScreenMargin,
-            out float cx, out float cy);
-        _panel.SetXY(cx, cy);
-    }
-
-    private void CommitDraggedPosition()
-    {
-        _dragging = false;
-        if (_panel == null || _panel.isDisposed || _attachedContainer == null || _attachedContainer.isDisposed) return;
-        ClampCurrentPanelBounds();
-        FloatingHintLayoutMath.ComputeNormalizedFromXY(
-            _attachedContainer.width, _attachedContainer.height,
-            _panelWidth, _panelHeight,
-            _scale, _panel.x, _panel.y,
-            FloatingHintLayoutMath.DefaultScreenMargin,
-            out float nx, out float ny);
-        SetPosition(nx, ny);
-    }
-
-    private void RemovePanel()
-    {
-        _dragging = false;
-        if (_panel != null && !_panel.isDisposed)
-        {
-            _panel.StopDrag();
-            _panel.Dispose();
-        }
-        _panel = null;
-        _panelPlate = null;
-        _titleLabel = null;
-        _summaryLabel = null;
-        _formulaLabel = null;
-        _btnCollapse = null;
-        _btnCollapseText = null;
-        _btnSettings = null;
-        _btnClose = null;
-        _attachedContainer = null;
-        _lastTitle = "";
-        _lastFormula = "";
-    }
+    private void RemovePanel() => _view?.Drop();
 
     private void OnDestroy()
     {

@@ -20,7 +20,6 @@ namespace XingShuRuntime.MatchPort
     {
         private static MatchProtocolObserver _instance;
 
-        internal static readonly FannyEventChoiceState FannyEvents = new FannyEventChoiceState();
         internal static readonly MatchEconomyLedger EconomyLedger = new MatchEconomyLedger();
         internal static readonly SelectionShowcaseStore Showcase = new SelectionShowcaseStore();
 
@@ -232,7 +231,6 @@ namespace XingShuRuntime.MatchPort
                         _gatePlayer = 0L;
                         _gateSn = 0L;
                         _pendingPlantShopGold.Clear();
-                        FannyEvents.Clear();
                         EconomyLedger.Reset(0L, 0L);
                         Showcase.Clear();
                     }
@@ -250,7 +248,6 @@ namespace XingShuRuntime.MatchPort
                     _gatePlayer = 0L;
                     _lastObservedPveShop = null;
                     _pendingPlantShopGold.Clear();
-                    FannyEvents.Clear();
                     EconomyLedger.Reset(rid, st);
                     Showcase.Clear();
                 }
@@ -393,7 +390,6 @@ namespace XingShuRuntime.MatchPort
                                 if (err == 0 && model != null)
                                 {
                                     double now = ThinkingClock.RealSeconds();
-                                    FannyEvents.RecordSelection(model.PlayerId, model.EventId, now);
                                     Showcase.RecordFannyEventSelection(model.PlayerId, model.EventId, now);
                                 }
                             }
@@ -840,7 +836,6 @@ namespace XingShuRuntime.MatchPort
                             var ev = ByteBuf.ReadObject<SelectEventC2S>(action.Data.ToByteArray());
                             if (ev != null && ev.Events != null && ev.Events.Count > 0)
                             {
-                                FannyEvents.RecordOffer(action.PlayerId, pName, round, ev.Events, now);
                                 Showcase.RecordFannyEventOffer(round, action.PlayerId, pName, hName, seat, ev.Events, now);
                             }
                             break;

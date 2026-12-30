@@ -117,18 +117,18 @@ internal static partial class CenterBindings
         // ── megath-damage ──
         s.Switch("megath-damage/on", () => MegathSkillDamageHint.IsEnabled, MegathSkillDamageHint.SetEnabled,
             XingShuConfigKeys.MegathDamageHintEnabledDefault);
+        s.Switch("megath-damage/fold", () => MegathSkillDamageHint.IsCollapsed, MegathSkillDamageHint.SetCollapsed,
+            XingShuConfigKeys.MegathDamageHintCollapsedDefault);
         s.Many("megath-damage/show",
             CenterStore.SwitchOf(() => MegathSkillDamageHint.StackDamageEnabled, MegathSkillDamageHint.SetStackDamageEnabled,
                 XingShuConfigKeys.GameInsightStackDamageEnabledDefault),
             CenterStore.SwitchOf(() => MegathSkillDamageHint.MimiEnabled, MegathSkillDamageHint.SetMimiEnabled,
-                XingShuConfigKeys.GameInsightMimiEnabledDefault),
-            CenterStore.SwitchOf(() => MegathSkillDamageHint.FannyEnabled, MegathSkillDamageHint.SetFannyEnabled,
-                XingShuConfigKeys.GameInsightFannyEnabledDefault));
+                XingShuConfigKeys.GameInsightMimiEnabledDefault));
         s.Press("megath-damage/back", MegathSkillDamageHint.ToggleSessionVisible)
             .ShownIf(() => MegathSkillDamageHint.IsEnabled && MegathSkillDamageHint.IsSessionHidden);
         s.Place("megath-damage/window", new CenterPlace
         {
-            Name = "伤害小窗",
+            Name = "右边的筹码条",
             Scale = () => MegathSkillDamageHint.Scale, SetScale = v => MegathSkillDamageHint.SetScale(FightScale(v)),
             LeastScale = XingShuConfigKeys.MegathDamageHintScaleMin, MostScale = XingShuConfigKeys.MegathDamageHintScaleMax,
             X = () => MegathSkillDamageHint.PosX, SetX = v => MegathSkillDamageHint.SetPosition(v, MegathSkillDamageHint.PosY),
