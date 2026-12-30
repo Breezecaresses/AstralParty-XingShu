@@ -13,6 +13,8 @@ def read(name):
 
 VIEW = read("Utilities/HeroPickView.cs")
 PARTS = read("Utilities/HeroPickParts.cs")
+NOTE = read("Utilities/HeroPickNote.cs")
+ROOM = read("Utilities/RoomSeatView.cs")
 DRAW = read("Utilities/HeroPickDraw.cs")
 PLATE = read("Utilities/SelectRoleMapNameHint.cs")
 HOST = read("Engine/PlayerCardBadgeHost.cs")
@@ -93,6 +95,22 @@ class HeroPickContracts(unittest.TestCase):
         # The panel turns off and on what lies directly in it.
         self.assertIn("if (!_layer.touchable) _layer.touchable = true;", VIEW)
         self.assertIn("if (!_home.touchable) _home.touchable = true;", PLATE)
+
+    def test_a_tap_on_a_phone_opens_what_there_is_to_say(self):
+        self.assertIn("if (_phone) click = () => TapSeat(at);", ROOM)
+        self.assertIn("TapPlayer(", VIEW)
+        for text in (VIEW, ROOM):
+            self.assertIn("XingShuMobileUIHelper.IsMobile", text)
+            # It goes with the screen it belongs to.
+            self.assertIn("PickCard.Drop();", text)
+            self.assertIn("PickCard.Close();", text)
+
+    def test_the_game_still_gets_every_touch(self):
+        heard = NOTE.split("private static void Hear(", 1)[1].split("private static bool Inside(", 1)[0]
+        for word in ("StopPropagation", "PreventDefault", "CaptureTouch", "_ask", "_where", "_press"):
+            self.assertNotIn(word, heard)
+        self.assertEqual(NOTE.count('AddCapture("onTouchBegin", Heard)'), 1)
+        self.assertEqual(NOTE.count('RemoveCapture("onTouchBegin", Heard)'), 2)
 
     def test_the_plate_starts_at_the_edge_and_level_with_the_tabs(self):
         def usual(name):

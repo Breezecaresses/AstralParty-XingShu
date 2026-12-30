@@ -79,6 +79,8 @@ internal sealed class HeroPickView
     private readonly List<KeyValuePair<string, PickTag>> _told = new List<KeyValuePair<string, PickTag>>();
     private readonly GComponent _above;
     private readonly float _opened;
+    // It is touched: a tap says what the pointer says elsewhere.
+    private readonly bool _phone = XingShuMobileUIHelper.IsMobile;
     private GComponent _layer;
     private object _rest;
     private Vector2 _origin;
@@ -115,6 +117,7 @@ internal sealed class HeroPickView
         if (view == null) return;
         Array.Clear(Tabs, 0, Seats);
         PickTip.Drop();
+        PickCard.Drop();
         foreach (Column column in view._columns) DropEdges(column);
         PanelParts.Drop(ref view._layer);
     }
@@ -145,13 +148,14 @@ internal sealed class HeroPickView
             {
                 int which = slot;
                 Action click = null;
-                if (slot == PickColumn.Credit) click = () => OpenPeople(seat);
+                if (_phone) click = () => TapPlayer(seat);
+                else if (slot == PickColumn.Credit) click = () => OpenPeople(seat);
                 column.Sprites[slot] = new PickSprite(column.Holder, "P" + (i + 1) + "_" + slot, click);
                 column.Says[slot] = () => Say(seat, which);
             }
         }
         _above = PanelParts.Group(_layer, true);
-        _mailSprite = new PickSprite(_above, "Mail", PressMail);
+        _mailSprite = new PickSprite(_above, "Mail", _phone ? TapMail : (Action)PressMail);
         _alarmSprite = new PickSprite(_above, "Alarm", () => _alarm.Leave());
     }
 
@@ -177,7 +181,9 @@ internal sealed class HeroPickView
         for (int i = 0; i < Seats; i++) Follow(i, ask, now);
         if (ask)
         {
-            _covered = now - _opened < LongestWait && Covered();
+            bool covered = (_phone && PickCard.Open || now - _opened < LongestWait) && Covered();
+            if (covered) PickCard.Close();
+            _covered = covered && now - _opened < LongestWait;
             Watch(now);
             Listen(now);
         }
@@ -243,7 +249,7 @@ internal sealed class HeroPickView
         var room = new PickRoom
         {
             Details = card.btn_DetailInfo != null && card.btn_DetailInfo.visible && card.btn_DetailInfo.selected,
-            Medal = card.showSportsMedal != null && card.showSportsMedal.selectedIndex == 1, Monsters = _monsters
+            Medal = card.showSportsMedal != null && card.showSportsMedal.selectedIndex == 1, Monsters = _monsters, Phone = _phone
         };
         bool anew = ask || !column.There || !room.Same(column.Room);
         if (anew)
@@ -266,7 +272,7 @@ internal sealed class HeroPickView
         PanelBox tabs = column.Plan.Tabs;
         Tabs[seat] = tabs.H > 0f ? new PanelBox(x + tabs.X, y + tabs.Y, tabs.W, tabs.H) : default;
         if (holder.alpha != card.alpha) holder.alpha = card.alpha;
-        bool credit = column.Sprites[PickColumn.Credit].Pointed, party = _hoverParty >= 0 && (seat == _hoverParty || column.Player.With.Contains(_hoverParty + 1));
+        bool credit = column.Sprites[PickColumn.Credit].Pointed || PickCard.Shows(column), party = _hoverParty >= 0 && (seat == _hoverParty || column.Player.With.Contains(_hoverParty + 1));
         if (credit != column.PushesCredit || party != column.PushesParty)
         {
             column.PushesCredit = credit;
@@ -357,7 +363,7 @@ internal sealed class HeroPickView
             _alarmSprite.Hide();
             return;
         }
-        HeroPickDraw.Notice(_alarmPiece, title, line);
+        HeroPickDraw.Notice(_alarmPiece, title, line, _phone);
         _due |= _alarmSprite.Take(_alarmPiece, _pixel, now);
     }
 
@@ -421,7 +427,7 @@ internal sealed class HeroPickView
             row.Words = told.Value.Words;
             if (!row.Visit.There && now >= row.Again && PickWords.News(row.Shown, row.Words)) Show(row, now);
             if (row.Visit.There || now >= row.Again) row.Shown = row.Words;
-            HeroPickDraw.Banner(row.Piece, told.Value);
+            HeroPickDraw.Banner(row.Piece, told.Value, _phone);
             if (row.Visit.There) _due |= row.Sprite.Take(row.Piece, _pixel, now);
         }
         for (int i = _rows.Count - 1; i >= 0; i--)
@@ -436,7 +442,7 @@ internal sealed class HeroPickView
             _mailSprite.Hide();
             return;
         }
-        HeroPickDraw.Mail(_mailPiece, _rows.Count);
+        HeroPickDraw.Mail(_mailPiece, _rows.Count, _phone);
         _due |= _mailSprite.Take(_mailPiece, _pixel, now);
     }
 
@@ -455,9 +461,9 @@ internal sealed class HeroPickView
         foreach (Row row in _rows)
         {
             if (!row.Visit.There) continue;
-            float goal = PickStage.Row(_alarm.There, at);
+            float goal = PickStage.Row(_alarm.There, at, _phone);
             // It must not cover the tabs. Whoever has come already may stay, the others wait.
-            bool waits = _covered || row.Y <= 0f && at > 0 && !PickStage.Fits(goal, lower);
+            bool waits = _covered || row.Y <= 0f && at > 0 && !PickStage.Fits(goal, lower, _phone);
             row.Sprite.Held = waits;
             if (waits) continue;
             at++;
@@ -479,7 +485,7 @@ internal sealed class HeroPickView
     }
 
     // In units of the panel.
-    private PanelBox MailBox() => PickStage.Mail(_panel.width, SelectRoleMapNameHint.Rests, Ball(_panel), PickMap.Lower(_panel.height));
+    private PanelBox MailBox() => PickStage.Mail(_panel.width, SelectRoleMapNameHint.Rests, Ball(_panel), PickMap.Lower(_panel.height), _phone);
 
     // Where the floating ball is, in units of the panel. Empty while it is not there.
     internal static PanelBox Ball(GComponent panel)
@@ -528,6 +534,13 @@ internal sealed class HeroPickView
         Func<PickSay> says = null;
         PanelBox box = default;
         _hoverParty = -1;
+        if (_phone)
+        {
+            for (int i = 0; i < Seats; i++) if (PickCard.Shows(_columns[i])) _hoverParty = i;
+            if (XingShuUICenter.Covers) PickCard.Close();
+            PickCard.Tick();
+            return;
+        }
         for (int i = 0; i < Seats; i++)
         {
             Column column = _columns[i];
@@ -566,11 +579,42 @@ internal sealed class HeroPickView
         }
     }
 
-    private PickSay MailSay()
+    // Everything there is to say about whoever has this column.
+    private void TapPlayer(int seat)
+    {
+        Column column = _columns[seat];
+        long id = column.Id;
+        PickCard.Tap(column, () => column.Id != id || !column.There ? null
+            : PickWords.Note(column.Player, null, string.IsNullOrEmpty(column.Player.Party) ? null : PickWords.Party(column.Player)),
+            () => Beside(column), () => { if (column.Id == id) OpenPeople(seat); });
+    }
+
+    // Up to the tabs of the next player, so that one can tap those, and above what one picks from. With
+    // very much to say it goes over them: that hides less than the button that confirms.
+    private PickCard.Spot Beside(Column column)
+    {
+        PanelBox box = new PanelBox(0f, PickColumn.Top, 62f, 0f);
+        float wide = box.W;
+        if (column.Sprites[PickColumn.Credit].Wanted)
+        {
+            PickPiece credit = column.Plan.Pieces[PickColumn.Credit];
+            box = credit.Box;
+            wide = Mathf.Max(box.W, credit.Reach.Right);
+        }
+        float x = _origin.x + column.Holder.x + column.Aside, y = _origin.y + column.Holder.y;
+        return new PickCard.Spot { Beside = new PanelBox(x + box.X, y + PickColumn.Top - 8f, wide, 0f), Most = 344f - (wide - box.W), Wider = 520f, Lowest = y + 734f };
+    }
+
+    private void TapMail() => PickCard.Tap(_mailSprite, () => _rows.Count == 0 ? null : PickWords.MailNote(Said()),
+        () => new PickCard.Spot { Beside = _mailSprite.OnScreen, Most = 580f, Wider = 580f, Lowest = _origin.y + PickMap.Lower(_panel.height) + 734f }, null);
+
+    private PickSay MailSay() => PickWords.Mail(Said());
+
+    private List<string> Said()
     {
         var words = new List<string>();
         foreach (Row row in _rows) words.Add(HeroPickDraw.Plain(row.Words));
-        return PickWords.Mail(words);
+        return words;
     }
 
     // All about this player, where one can like, block or report them.
