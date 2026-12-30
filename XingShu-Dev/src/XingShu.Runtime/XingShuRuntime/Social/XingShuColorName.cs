@@ -21,7 +21,7 @@ namespace XingShuRuntime.Social
     /// 3) Mode 1 (自定义炫彩): 4-tier FairyGUI GRoot local renderer (templateVars -> UICom_PlayerInfo compact ->
     ///    UICom_PlayerName full with remark preservation &amp; label width sync -> generic GTextField fallback),
     ///    zero-flicker LateUpdate guard, and clean RestoreAll().
-    /// 4) Non-destructive AccountInfoWindow sibling pill button ("炫彩名字") opening XingShu Tab 33.
+    /// 4) Non-destructive AccountInfoWindow tab ("彩色名字") above the native tabs on the left, opening XingShu Tab 33.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class XingShuColorName : MonoBehaviour
@@ -95,7 +95,7 @@ namespace XingShuRuntime.Social
         private bool _lastFlowAliasActive;
 
         private GComponent _profileEntryHost;
-        private GComponent _profileEntryPill;
+        private GComponent _profileEntryTab;
 
         public static XingShuColorName Instance => _instance;
 
@@ -278,7 +278,7 @@ namespace XingShuRuntime.Social
         {
             if (!LauncherModules.CanLoad(nameof(XingShuColorName)))
             {
-                if (_flowTracked.Count > 0 || _customBindings.Count > 0 || _profileEntryPill != null)
+                if (_flowTracked.Count > 0 || _customBindings.Count > 0 || _profileEntryTab != null)
                 {
                     RestoreAll();
                 }
@@ -1402,7 +1402,7 @@ namespace XingShuRuntime.Social
         }
 
         // =========================================================================
-        // Non-Destructive AccountInfoWindow Sibling Pill Entry
+        // Non-Destructive AccountInfoWindow Tab Entry
         // =========================================================================
         private void TickProfileEntry(AccountLogic account)
         {
@@ -1435,15 +1435,17 @@ namespace XingShuRuntime.Social
 
                 UIAccountInfoWindow uiAcc = accWin.contentPane as UIAccountInfoWindow;
                 UIAccountInfo_Com_Main main = uiAcc != null ? uiAcc.com_Main : null;
-                GButton renameBtn = main != null ? main.btn_changeName : null;
-                if (renameBtn == null || renameBtn.isDisposed || renameBtn.parent == null || renameBtn.parent.isDisposed)
+                GButton custom = main != null ? main.btn_RefreshSkin : null;
+                if (custom == null || custom.isDisposed || custom.parent == null || custom.parent.isDisposed)
                 {
                     DisposeProfileEntry();
                     return;
                 }
 
-                GComponent host = renameBtn.parent;
-                if (_profileEntryPill == null || _profileEntryPill.isDisposed || _profileEntryHost != host)
+                // Not in every game version, and hidden during a match.
+                GComponent host = custom.parent;
+                GObject guide = host.GetChild("btn_GameProgression");
+                if (_profileEntryTab == null || _profileEntryTab.isDisposed || _profileEntryHost != host)
                 {
                     DisposeProfileEntry();
                     GObject existing = host.GetChild(ProfileEntryName);
@@ -1453,20 +1455,17 @@ namespace XingShuRuntime.Social
                     }
 
                     _profileEntryHost = host;
-                    _profileEntryPill = BuildProfileEntryPill();
-                    host.AddChild(_profileEntryPill);
+                    _profileEntryTab = BuildProfileEntryTab(custom);
+                    // Behind the panel, like the native tabs: it covers their straight ends.
+                    int behind = host.GetChildIndex(custom);
+                    if (guide != null) behind = Math.Min(behind, host.GetChildIndex(guide));
+                    host.AddChildAt(_profileEntryTab, behind);
                 }
 
-                float pillW = Application.isMobilePlatform ? 112f : 94f;
-                float pillH = Mathf.Clamp(renameBtn.height > 8f ? renameBtn.height : 32f, 28f, 44f);
-                float px = renameBtn.x + renameBtn.width + 8f;
-                if (host.width > 0f && px + pillW > host.width - 8f)
-                {
-                    px = Mathf.Max(8f, renameBtn.x - pillW - 8f);
-                }
-                float py = renameBtn.y + (renameBtn.height - pillH) * 0.5f;
-
-                LayoutProfileEntryPill(_profileEntryPill, px, py, pillW, pillH);
+                bool guided = guide != null && guide.visible;
+                _profileEntryTab.SetXY(
+                    guide != null ? guide.x : custom.x,
+                    ColorNamePolicy.EntryTop(guide != null, guided, guide != null ? guide.y : 0f, custom.y));
             }
             catch
             {
@@ -1474,81 +1473,87 @@ namespace XingShuRuntime.Social
             }
         }
 
-        private static GComponent BuildProfileEntryPill()
+        // Drawn like the native tabs "成长指南" and "自定义": same size, corners, text, press and sound.
+        private static GComponent BuildProfileEntryTab(GButton native)
         {
-            var pill = new GComponent
+            const float width = 184f, height = 100f, pressed = .95f;
+            const int face = 0x00E6CB, ink = 0x000000;
+            var tab = new GComponent
             {
                 name = ProfileEntryName,
                 opaque = true,
                 touchable = true,
             };
+            tab.SetSize(width, height);
+            tab.SetPivot(1f, .5f);
 
-            var plate = new PanelCanvas(pill);
-            pill.data = plate;
+            var canvas = new PanelCanvas(tab);
+            PanelMesh mesh = canvas.Mesh;
+            mesh.Clear(1f / Mathf.Max(.1f, UIContentScaler.scaleFactor));
+            var plate = new PanelBox(1f, 2f, 182f, 95f);
+            mesh.RoundRect(plate, 34f, face);
+            // The sign of this feature in the XingShu center: a name plate and three colors.
+            const float left = 37f, top = 2f, unit = 2.3f;
+            void Block(float x, float y, float w, float h, float corner, int color) =>
+                mesh.RoundRect(new PanelBox(left + x * unit, top + y * unit, w * unit, h * unit), corner * unit, color);
+            Block(2f, 3.4f, 20f, 10f, 2.2f, ink);
+            Block(5f, 7f, 5.4f, 2.8f, .6f, face);
+            Block(12f, 7f, 7f, 2.8f, .6f, face);
+            Block(2f, 16f, 5.6f, 5f, 1.2f, ink);
+            Block(9.2f, 16f, 5.6f, 5f, 1.2f, ink);
+            Block(16.4f, 16f, 5.6f, 5f, 1.2f, ink);
+            canvas.Paint(plate);
 
-            var lbl = new GTextField
+            // No font given: the game's own default, as on the native tabs.
+            var label = new GTextField
             {
                 name = "lbl",
                 touchable = false,
                 autoSize = AutoSizeType.None,
                 align = AlignType.Center,
                 verticalAlign = VertAlignType.Middle,
-                text = "炫彩名字",
             };
-            ComicChrome.ApplyLabelStyle(lbl, Application.isMobilePlatform ? 18 : 14, ComicChrome.Text, bold: true, stroke: 1.4f);
-            pill.AddChild(lbl);
+            TextFormat format = label.textFormat;
+            format.size = 28;
+            format.color = PanelParts.Color(ink);
+            label.textFormat = format;
+            label.SetSize(124f, 43f);
+            label.SetXY(5f, 53f);
+            label.text = "彩色名字";
+            tab.AddChild(label);
 
-            pill.onClick.Add(ctx =>
+            tab.onTouchBegin.Add(ctx =>
+            {
+                ctx.CaptureTouch();
+                if (!native.isDisposed && native.sound > 0) Stage.inst.PlayOneShotSound(native.sound);
+                tab.SetScale(pressed, pressed);
+            });
+            tab.onTouchEnd.Add(() => tab.SetScale(1f, 1f));
+            tab.onClick.Add(ctx =>
             {
                 ctx?.StopPropagation();
                 try { XingShuUICenter.OpenColorNamePage(); } catch { }
             });
-
-            return pill;
-        }
-
-        private static void LayoutProfileEntryPill(GComponent pill, float x, float y, float w, float h)
-        {
-            if (pill == null || pill.isDisposed) return;
-            pill.SetSize(w, h);
-            pill.SetXY(x, y);
-            pill.visible = true;
-            pill.touchable = true;
-
-            float r = Mathf.Min(10f, h * 0.45f);
-            var plate = pill.data as PanelCanvas;
-            var lbl = pill.GetChild("lbl") as GTextField;
-
-            if (plate != null && !plate.Graph.isDisposed)
-            {
-                ComicChrome.PaintPlate(plate, 0f, 0f, w, h,
-                    faceRgb: ComicChrome.VioletDeep, corner: r, rim: 2.3f,
-                    dieCut: false, halftone: true, innerRingRgb: ComicChrome.Violet, innerRingW: 1.6f);
-            }
-            if (lbl != null)
-            {
-                lbl.SetSize(Mathf.Max(10f, w - 8f), h);
-                lbl.SetXY(4f, 0f);
-            }
+            return tab;
         }
 
         private void DisposeProfileEntry()
         {
             try
             {
-                if (_profileEntryPill != null)
+                if (_profileEntryTab != null)
                 {
-                    if (!_profileEntryPill.isDisposed)
+                    if (!_profileEntryTab.isDisposed)
                     {
-                        _profileEntryPill.RemoveFromParent();
-                        _profileEntryPill.Dispose();
+                        _profileEntryTab.RemoveFromParent();
+                        _profileEntryTab.Dispose();
                     }
-                    _profileEntryPill = null;
+                    _profileEntryTab = null;
                 }
             }
             catch
             {
-                _profileEntryPill = null;
+                _profileEntryTab = null;
             }
             _profileEntryHost = null;
         }
