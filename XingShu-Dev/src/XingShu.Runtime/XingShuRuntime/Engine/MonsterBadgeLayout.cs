@@ -633,25 +633,25 @@ internal struct BadgePush
     private const float Cut = .2f;
     private const float Settling = .12f;
 
-    private float _home, _lag, _push, _age, _scale;
+    private float _home, _lag, _push, _age, _zoom;
 
     // For a moment after it has appeared a plate stands where it is told to, without a way there.
     internal bool Settles => _age < Settling;
 
-    // The free camera makes the plates smaller, and puts them in their places at once.
-    internal static bool Slides(float scale) => scale >= .999f;
+    // The free camera puts the plates in their places at once while the map is smaller.
+    internal static bool Slides(float zoom) => zoom >= .999f;
 
     // y: where the plate is. away: how far down from there its place over the monster is, give or
-    // take a constant. Both in the units of what the plates lie on. scale: its size, 1 without the
-    // free camera. Tells how much farther down than in the last frame it has been pushed.
-    internal float Step(float y, float away, float scale, bool fresh, float seconds)
+    // take a constant. Both in the units of what the plates lie on. zoom: how large the map is, 1
+    // without the free camera. Not the size of the plate, which stops where it can still be read. Tells how much farther down than in the last frame it has been pushed.
+    internal float Step(float y, float away, float zoom, bool fresh, float seconds)
     {
         float home = y + away, before = _push;
-        if (fresh || Math.Abs(home - _home) > Jump || Math.Abs(scale / _scale - 1f) > Cut) _lag = _age = 0f;
+        if (fresh || Math.Abs(home - _home) > Jump || Math.Abs(zoom / _zoom - 1f) > Cut) _lag = _age = 0f;
         // Where it would be now if nobody had ever pushed it.
-        else _lag = Slides(scale) ? (_lag - (home - _home)) * (1f - Math.Min(1f, seconds * Speed)) : 0f;
+        else _lag = Slides(zoom) ? (_lag - (home - _home)) * (1f - Math.Min(1f, seconds * Speed)) : 0f;
         _home = home;
-        _scale = scale;
+        _zoom = zoom;
         _push = -away - _lag;
         _age += seconds;
         return Settles ? 0f : _push - before;
@@ -702,6 +702,11 @@ internal sealed class BadgeSpread
         _plates.Insert(at, plate);
         _moves.Add(plate.Y);
     }
+
+    // A plate in one part, that is not pushed over the upper edge of the screen or the floor. One
+    // that is below the floor on its own stays there.
+    internal void Add(PanelBox plate, float floor) =>
+        Add(plate.MiddleY, plate, default, plate.Y - 4f, 0f, Math.Max(0f, floor - plate.Bottom));
 
     internal void Solve()
     {
@@ -829,8 +834,8 @@ internal sealed class BadgeStand
     // Its upper left corner on the screen, and how many pixels one of its units has.
     internal float X, Y, ScaleX, ScaleY;
     // In the units of what the plates lie on: how far down it is, how far down from there its place
-    // over the monster is, and its size. See BadgePush.
-    internal float Line, Away, Size;
+    // over the monster is, its size, and how large the map is. See BadgePush.
+    internal float Line, Away, Size, Zoom = 1f;
     // What is above the line under the name and what is below it, in the units of the plate.
     internal PanelBox Upper, Lower;
     // It has not been there in the last frame.
@@ -864,8 +869,8 @@ internal sealed class BadgeStand
     internal void Ask(BadgeSpread spread, MonsterBadgePlacement screen, bool ours, float unit, float floor, float seconds, float ease)
     {
         // If any of it is no number, it has no place, and must not take its neighbours along.
-        _lost = !BadgePlate.Real(X + Y + ScaleX + ScaleY + Line + Away + Size + Upper.Right + Upper.Bottom + Lower.Right + Lower.Bottom);
-        float pushed = _lost ? 0f : _push.Step(Line, Away, Size, Fresh, seconds);
+        _lost = !BadgePlate.Real(X + Y + ScaleX + ScaleY + Line + Away + Size + Zoom + Upper.Right + Upper.Bottom + Lower.Right + Lower.Bottom);
+        float pushed = _lost ? 0f : _push.Step(Line, Away, Zoom, Fresh, seconds);
         if (_lost || !ours)
         {
             _aside = 0f;
@@ -882,7 +887,7 @@ internal sealed class BadgeStand
         // Not below the screen, unless the game itself has put it there.
         _least = 4f - upper.Y;
         _most = Math.Max(0f, floor - lower.Bottom);
-        spread.Add(lower.Y - (BadgePush.Slides(Size) ? .11f * spread.Count : 0f), upper, lower, -_least, _goal, _most);
+        spread.Add(lower.Y - (BadgePush.Slides(Zoom) ? .11f * spread.Count : 0f), upper, lower, -_least, _goal, _most);
     }
 
     // goal: how far down. Tells whether there is such a place.

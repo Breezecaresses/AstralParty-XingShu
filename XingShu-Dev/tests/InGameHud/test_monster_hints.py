@@ -201,22 +201,38 @@ class RoutePaperTests(unittest.TestCase):
     def test_a_smaller_plate_stays_as_long_as_there_is_room(self):
         compact = read("CameraPort/MapCameraProjection.cs").split("private void CompactLabels(", 1)[1].split("internal string Status", 1)[0]
         back, rest = compact.split("if (!label.visible)\n", 1)[1].split("var character =", 1)
-        self.assertLess(back.index("if (!PortMath.LabelFits(position.x, position.y, scale, GRoot.inst.width, GRoot.inst.height)) continue;"),
+        self.assertLess(back.index("if (!PortMath.LabelFits(position.x, position.y, rise, GRoot.inst.width, GRoot.inst.height)) continue;"),
                         back.index("label.visible = true;"))
         # It has its own place at once, and is kept apart from the others like everybody else.
         self.assertLess(rest.index("label.xy = position;"), rest.index("_compactLabels.Add(label);"))
         # Whom the game hides for another reason stays hidden.
         before = compact.split("if (!label.visible)\n", 1)[0]
-        for reason in ("if (scale >= 0.999f ||", "if (owner == Vector3.zero) continue;", "if (screen.z <= 0f) continue;"):
+        for reason in ("if (zoom >= 0.999f ||", "if (owner == Vector3.zero) continue;", "if (screen.z <= 0f) continue;"):
             self.assertIn(reason, before)
 
+    def test_plates_can_be_read_from_far_away(self):
+        # They shrink with the map only down to a size at which they can be read.
+        compact = read("CameraPort/MapCameraProjection.cs").split("private void CompactLabels(", 1)[1].split("internal string Status", 1)[0]
+        self.assertIn("PortMath.LabelSize(zoom)", compact)
+        self.assertIn("label.SetScale(nativeScale.x * size, nativeScale.y * size);", compact)
+        # The distance to the monster still goes with the map.
+        self.assertIn("PortMath.LabelRise(zoom, size)", compact)
+        self.assertIn("PortMath.LabelSide(label.width, zoom, size)", compact)
+        # Kept apart, but not off the screen: the badges skip a plate that is outside as a whole.
+        self.assertIn("GRoot.inst.height - 4f", compact)
+        self.assertRegex(compact, r"_apart\.Add\(new PanelBox\(.*\), floor\);")
+        # Whoever takes back what the free camera has pushed has to know the same distance.
+        arrange = HOST.split("private void Arrange()", 1)[1].split("private void Hover()", 1)[0]
+        self.assertIn("* info.scaleY - PortMath.LabelRise(stand.Zoom, stand.Size);", arrange)
+
     def test_the_other_camera_is_a_cut(self):
-        # Told by the size of a plate, which changes together with the picture. A switch would not
+        # Told by how large the map is, which changes together with the picture. A switch would not
         # do: windows of the game borrow the picture while the free camera stays switched on.
         arrange = HOST.split("private void Arrange()", 1)[1].split("private void Hover()", 1)[0]
         self.assertIn("stand.Size = info.scaleY;", arrange)
+        self.assertIn("stand.Zoom = MapCameraProjection.LabelZoom;", arrange)
         self.assertIn("Time.deltaTime, Time.unscaledDeltaTime", arrange)
-        self.assertIn("_push.Step(Line, Away, Size, Fresh, seconds)", LAYOUT)
+        self.assertIn("_push.Step(Line, Away, Zoom, Fresh, seconds)", LAYOUT)
         self.assertNotIn("IsCameraEnabled", HOST)
         self.assertIn("Math.Max(0f, floor - lower.Bottom)", LAYOUT)
 

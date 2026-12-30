@@ -33,10 +33,19 @@ internal static class MonsterBadgeLayoutTests
     public static void Main()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        foreach (Action part in new Action[] { Values, Words, Sizes, Strips, Papers, Tapes, Heads, Notes, Nobody, Spread, Floor, Crowd, Pushes, Passing, Cuts, Wheel, Whole, Zoom, Near, Nowhere })
+        foreach (Action part in new Action[] { Values, Words, Sizes, Strips, Papers, Tapes, Heads, Notes, Nobody, Spread, Floor, Crowd, Pushes, Passing, Whole, Sizing, Edges })
         {
             part();
             Console.WriteLine("  " + part.Method.Name + " " + clock.ElapsedMilliseconds + " ms");
+        }
+        foreach (bool phone in new[] { false, true })
+        {
+            _phone = phone;
+            foreach (Action part in new Action[] { Cuts, Wheel, Zoom, Near, Nowhere })
+            {
+                part();
+                Console.WriteLine("  " + part.Method.Name + (phone ? " on a phone " : " ") + clock.ElapsedMilliseconds + " ms");
+            }
         }
         Console.WriteLine("PASS: " + _checks + " monster plate checks, at most " + _most + " corners in one mesh");
     }
@@ -741,6 +750,59 @@ internal static class MonsterBadgeLayoutTests
         Check(!push.Settles && push.Step(790f, 20f, .7f, false, Second60) == 0f && push.Settles, "and the free one again");
     }
 
+    private static bool _phone;
+    private static float Size(float scale) => PortMath.LabelSize(scale);
+    // What we put on a plate is 1.3 times as large there. scale: see StripTop.
+    private static float PlateTop(float scale)
+    {
+        float ours = _phone ? 1.3f : 1f;
+        return BadgePlate.NameTop + (StripTop(scale * ours) - BadgePlate.NameTop) * ours;
+    }
+
+    // From far away the map gets small, and the plates stay large enough to be read. Each of them
+    // is still as close to its monster as it can be without standing on it.
+    private static void Sizing()
+    {
+        float before = Size(.35f);
+        for (float scale = .35f; scale <= 1f; scale += .01f)
+        {
+            float size = Size(scale), rise = PortMath.LabelRise(scale, size), side = PortMath.LabelSide(272f, scale, size);
+            string where = "at " + scale + ": ";
+            // The words on the strip are the smallest thing on a plate.
+            Check(BadgeStrip.WordSize * size >= 12f, where + "its smallest words can be read, with " + BadgeStrip.WordSize * size);
+            Check(size >= scale && size <= 1f && size >= before, where + "never smaller than the map, never larger than the game has it: " + size);
+            Check(Math.Abs(rise - 50f * size - 150f * scale) < .01f, where + "what is between a plate and its monster gets smaller with the map: " + rise);
+            Check(Math.Abs(side - 136f * size - 81.6f * scale) < .01f, where + "beside it as well: " + side);
+            before = size;
+        }
+        foreach (bool phone in new[] { false, true })
+        {
+            _phone = phone;
+            Check(Fit(7, .35f, 1f) && Fit(7, .8f, 1f), "seven of them find room from far away" + (phone ? " on a phone" : ""));
+        }
+        _phone = false;
+        Check(Size(1f) == 1f && PortMath.LabelRise(1f, 1f) == BadgePush.Rise && Math.Abs(PortMath.LabelSide(272f, 1f, 1f) - 217.6f) < .01f, "without the free camera it is where the game puts it");
+    }
+
+    // Several monsters on the same tile at the edge of the screen: their plates are pushed apart,
+    // but none of them off the screen. One that is outside as a whole gets no badge any more.
+    private static void Edges()
+    {
+        var random = new Random(9);
+        foreach (float scale in new[] { .35f, .5f, .7f, .9f })
+        for (int count = 1; count < 8; count++)
+        for (int round = 0; round < 200; round++)
+        {
+            float size = Size(scale), rise = PortMath.LabelRise(scale, size), y = round % 2 == 0 ? rise + 60f * (float)random.NextDouble() : 1076f - 60f * (float)random.NextDouble();
+            var plates = new Walker[count];
+            for (int i = 0; i < count; i++) plates[i] = new Walker(960f + 40f * i, 540f + (y - 540f) / scale + 20f * i);
+            Game(plates, Second60, scale);
+            foreach (Walker p in plates)
+                Check(p.Y - 50f * size > 3.9f && p.Y + 50f * size < 1076.1f || p.HomeY + 50f * size > 1076f && p.Y <= p.HomeY + .1f,
+                    count + " plates at the edge at " + scale + ": all of it is on the screen, not at " + p.Y);
+        }
+    }
+
     // A plate with what the game does to it, and what comes on top of that.
     private sealed class Walker
     {
@@ -761,7 +823,7 @@ internal static class MonsterBadgeLayoutTests
 
         // Its place over the monster, as long as nobody pushes it.
         internal float HomeX => 960f + (FeetX - 960f) * Near * Scale;
-        internal float HomeY => 540f + ((FeetY - 540f) * Near - BadgePush.Rise) * Scale;
+        internal float HomeY => 540f + (FeetY - 540f) * Near * Scale - PortMath.LabelRise(Scale, Size(Scale));
         // How far the eye sees it away from there.
         internal float Off => Y + Down - HomeY;
     }
@@ -771,7 +833,7 @@ internal static class MonsterBadgeLayoutTests
     private static void Game(Walker[] plates, float seconds, float scale)
     {
         bool slides = BadgePush.Slides(scale);
-        float wide = 272f * scale, share = slides ? Math.Min(1f, seconds * 35f) : 1f;
+        float size = Size(scale), wide = 272f * size, share = slides ? Math.Min(1f, seconds * 35f) : 1f;
         foreach (Walker p in plates)
         {
             if (p.Gone) continue;
@@ -779,16 +841,36 @@ internal static class MonsterBadgeLayoutTests
             p.X += (p.HomeX - p.X) * share;
             p.Y += (p.HomeY - p.Y) * share;
         }
+        if (!slides)
+        {
+            Apart(plates, size);
+            return;
+        }
         for (int i = 0; i < plates.Length; i++)
         for (int k = i + 1; k < plates.Length; k++)
         {
-            float x = wide - Math.Abs(plates[i].X - plates[k].X), y = 100f * scale - Math.Abs(plates[i].Y - plates[k].Y);
+            float x = wide - Math.Abs(plates[i].X - plates[k].X), y = 100f - Math.Abs(plates[i].Y - plates[k].Y);
             if (x <= 0f || y <= 0f || plates[i].Gone || plates[k].Gone) continue;
-            float way = plates[i].Y + (slides ? .1f : -.001f) < plates[k].Y ? -1f : 1f;
-            if (!slides) y += 4f;
+            float way = plates[i].Y + .1f < plates[k].Y ? -1f : 1f;
             plates[i].Y += way * y * .5f;
             plates[k].Y -= way * y * .5f;
         }
+    }
+
+    // Whether so many of them have room on the screen even if all are in one column. unit: see Eye.
+    private static bool Fit(int count, float scale, float unit) =>
+        count * ((BadgePlate.Height - PlateTop(Size(scale) / unit)) * Size(scale) + 8f) < 1064f;
+
+    // What the free camera does instead.
+    private static void Apart(Walker[] plates, float size)
+    {
+        var spread = new BadgeSpread();
+        foreach (Walker p in plates)
+            if (!p.Gone) spread.Add(new PanelBox(p.X - 136f * size, p.Y - 50f * size, 272f * size, 100f * size), 1076f);
+        spread.Solve();
+        int at = 0;
+        foreach (Walker p in plates)
+            if (!p.Gone) p.Y += spread[at++];
     }
 
     // smooth: a push of the game is taken back and eased.
@@ -796,16 +878,16 @@ internal static class MonsterBadgeLayoutTests
     {
         Game(plates, seconds, scale);
         bool slides = BadgePush.Slides(scale);
-        float wide = 272f * scale, ease = 1f - (float)Math.Exp(-14f * seconds);
+        float size = Size(scale), wide = 272f * size, ease = 1f - (float)Math.Exp(-14f * seconds);
         spread.Clear();
         foreach (Walker p in plates)
         {
             float pushed = p.Push.Step(p.Y, p.HomeY - p.Y, scale, p.Fresh, seconds);
             if (smooth) p.Down -= pushed;
-            float x = p.X - wide * .5f, y = p.Y - 50f * scale;
-            float top = StripTop(scale);
-            var upper = new PanelBox(x, y + top * scale, 306f * scale, (BadgePlate.Split - top) * scale);
-            var lower = new PanelBox(x + 18f * scale, y + BadgePlate.Split * scale, 276f * scale, (BadgePlate.Height - BadgePlate.Split) * scale);
+            float x = p.X - wide * .5f, y = p.Y - 50f * size;
+            float top = PlateTop(size);
+            var upper = new PanelBox(x, y + top * size, 306f * size, (BadgePlate.Split - top) * size);
+            var lower = new PanelBox(x + 18f * size, y + BadgePlate.Split * size, 276f * size, (BadgePlate.Height - BadgePlate.Split) * size);
             spread.Add(lower.Y - (slides ? .11f * spread.Count : 0f), upper, lower, upper.Y - 4f, p.Goal);
         }
         spread.Solve();
@@ -957,6 +1039,7 @@ internal static class MonsterBadgeLayoutTests
         internal void Frame(Walker[] plates, float seconds, float scale, bool ours = true, Action<int, BadgeStand> spoil = null)
         {
             Game(plates, seconds, scale);
+            float size = Size(scale);
             float edge = 5f / Unit;
             _screen.Begin(new PlateBox(edge, edge, 1920f / Unit - 2f * edge, _high - 2f * edge));
             _stands.Clear();
@@ -970,13 +1053,14 @@ internal static class MonsterBadgeLayoutTests
                     continue;
                 }
                 stand.Fresh = p.Fresh;
-                stand.ScaleX = stand.ScaleY = scale / Unit;
-                stand.X = (p.X - 136f * scale) / Unit;
-                stand.Y = (p.Y - 50f * scale) / Unit;
+                stand.ScaleX = stand.ScaleY = size / Unit;
+                stand.X = (p.X - 136f * size) / Unit;
+                stand.Y = (p.Y - 50f * size) / Unit;
                 stand.Line = p.Y;
                 stand.Away = p.HomeY - p.Y;
-                stand.Size = scale;
-                float top = ours ? StripTop(scale / Unit) : BadgePlate.NameTop;
+                stand.Size = size;
+                stand.Zoom = scale;
+                float top = ours ? PlateTop(size / Unit) : BadgePlate.NameTop;
                 stand.Upper = new PanelBox(0f, top, 306f, BadgePlate.Split - top);
                 stand.Lower = new PanelBox(18f, BadgePlate.Split, 276f, BadgePlate.Height - BadgePlate.Split);
                 spoil?.Invoke(i, stand);
@@ -1033,7 +1117,7 @@ internal static class MonsterBadgeLayoutTests
                     if (still > 45) Check(Math.Abs(now.X - last[i].X) < .02f && Math.Abs(now.Y - last[i].Y) < .02f, where + "calm: " + (now.X - last[i].X) + " " + (now.Y - last[i].Y));
                     last[i] = now;
                     if (still <= 45) continue;
-                    for (int k = 0; k < i; k++) Check(!Meet(Box(now), Box(eye.Seen(plates[k]))), where + "nobody covers another one");
+                    for (int k = 0; k < i && Fit(count, scale, eye.Unit); k++) Check(!Meet(Box(now), Box(eye.Seen(plates[k]))), where + "nobody covers another one");
                 }
             }
         }
@@ -1044,12 +1128,12 @@ internal static class MonsterBadgeLayoutTests
     // room left for them. Until then all of a plate is to be seen, also while it is on its way.
     private static void Near()
     {
-        Check(!PortMath.LabelFits(960f, 199f, 1f, 1920f, 1080f) && PortMath.LabelFits(960f, 201f, 1f, 1920f, 1080f), "at its full size as the game has it");
-        Check(PortMath.LabelFits(960f, 101f, .5f, 1920f, 1080f) && !PortMath.LabelFits(960f, 99f, .5f, 1920f, 1080f), "at half the size half as much");
-        Check(!PortMath.LabelFits(-1f, 540f, .5f, 1920f, 1080f) && !PortMath.LabelFits(1921f, 540f, .5f, 1920f, 1080f), "not beside the screen");
-        Check(PortMath.LabelFits(960f, 1179f, .5f, 1920f, 1080f) && !PortMath.LabelFits(960f, 1181f, .5f, 1920f, 1080f), "nor below it");
+        Check(!PortMath.LabelFits(960f, 199f, 200f, 1920f, 1080f) && PortMath.LabelFits(960f, 201f, 200f, 1920f, 1080f), "at its full size as the game has it");
+        Check(PortMath.LabelFits(960f, 101f, 100f, 1920f, 1080f) && !PortMath.LabelFits(960f, 99f, 100f, 1920f, 1080f), "closer to its monster half as much");
+        Check(!PortMath.LabelFits(-1f, 540f, 100f, 1920f, 1080f) && !PortMath.LabelFits(1921f, 540f, 100f, 1920f, 1080f), "not beside the screen");
+        Check(PortMath.LabelFits(960f, 1179f, 100f, 1920f, 1080f) && !PortMath.LabelFits(960f, 1181f, 100f, 1920f, 1080f), "nor below it");
         foreach (float none in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
-            Check(!PortMath.LabelFits(none, 540f, .5f, 1920f, 1080f) && !PortMath.LabelFits(960f, none, .5f, 1920f, 1080f), "nor nowhere: " + none);
+            Check(!PortMath.LabelFits(none, 540f, 100f, 1920f, 1080f) && !PortMath.LabelFits(960f, none, 100f, 1920f, 1080f), "nor nowhere: " + none);
         float notch = (float)Math.Exp(.14f);
         foreach (float high in new[] { 1080f, 1440f })
         foreach (float second in new[] { Second60, 1f / 144f })
@@ -1075,7 +1159,7 @@ internal static class MonsterBadgeLayoutTests
                 foreach (Walker p in plates)
                 {
                     float x = 960f + (p.FeetX - 960f) * next, y = 540f + (p.FeetY - 540f) * next;
-                    bool gone = !PortMath.LabelFits(x, y, scale, 1920f, 1080f);
+                    bool gone = !PortMath.LabelFits(x, y, PortMath.LabelRise(scale, Size(scale)), 1920f, 1080f);
                     Check(!p.Gone || gone || next <= close, where + "nobody comes back while the map comes closer");
                     // The game asks for the room that a plate of full size needs.
                     Check(!gone || !(x > 0f && x < 1920f && y > 200f && y < 1280f * scale), where + "nobody is gone who would be there without us");
@@ -1091,9 +1175,9 @@ internal static class MonsterBadgeLayoutTests
                     PlateBox seen = eye.Seen(plates[i]);
                     Check(seen.Y * eye.Unit > 4f - eye.Unit, where + "all of it is below the upper edge, and not from " + seen.Y + " on");
                     // To the left there is less room than the plate needs next to its monster.
-                    float left = (plates[i].X - 136f * scale) / eye.Unit, wide = 272f * scale / eye.Unit;
+                    float left = (plates[i].X - 136f * Size(scale)) / eye.Unit, wide = 272f * Size(scale) / eye.Unit;
                     if (left + wide > 5f / eye.Unit) Check(seen.X > 5f / eye.Unit - 1f, where + "nor does it stick out at the left: " + seen.X);
-                    for (int k = 0; still > .75f && k < i; k++)
+                    for (int k = 0; still > .75f && k < i && Fit(count, scale, eye.Unit); k++)
                         if (!plates[k].Gone) Check(!Covers(plates[i].Stand, plates[k].Stand), where + "nobody covers another one");
                 }
             }
@@ -1118,7 +1202,7 @@ internal static class MonsterBadgeLayoutTests
         var parts = new Action<BadgeStand, float>[]
         {
             (stand, no) => stand.X = no, (stand, no) => stand.Y = no, (stand, no) => stand.ScaleX = no, (stand, no) => stand.ScaleY = no,
-            (stand, no) => stand.Line = no, (stand, no) => stand.Away = no, (stand, no) => stand.Size = no,
+            (stand, no) => stand.Line = no, (stand, no) => stand.Away = no, (stand, no) => stand.Size = no, (stand, no) => stand.Zoom = no,
             (stand, no) => stand.Upper = new PanelBox(0f, no, 306f, 95.5f), (stand, no) => stand.Upper = new PanelBox(0f, -39f, no, 95.5f),
             (stand, no) => stand.Lower = new PanelBox(18f, BadgePlate.Split, no, 43.5f), (stand, no) => stand.Lower = new PanelBox(18f, BadgePlate.Split, 276f, no)
         };
