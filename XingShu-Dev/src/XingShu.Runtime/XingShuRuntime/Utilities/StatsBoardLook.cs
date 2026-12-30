@@ -543,7 +543,7 @@ internal sealed class StatsPodium : StatsBoardLook
         back.Round(new PanelBox(left, y + 5f, width, 2f), 0f, PanelInk.Ink);
         string words = Scene.Chosen >= 0 && data.Players[Scene.Chosen] != null
             ? Cut(NameOf(Scene.Chosen), 15f, 110f) + "：" + StatsBoardData.Name(Scene.Metric) + data.Gap(Scene.Metric, Scene.Chosen)
-            : StatsBoardData.Meaning(Scene.Metric);
+            : data.Explain(Scene.Metric);
         Word(front, words, left + 16f, y + 29f, 15f, PanelInk.Soft, false, width - 122f);
         Tool(back, StatsHit.Settings, StatsIcon.Gear, left + width - 92f, y + 12f);
         Tool(back, StatsHit.Close, StatsIcon.Close, left + width - 46f, y + 12f);

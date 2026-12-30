@@ -42,7 +42,7 @@ internal static class StatsWidgetPresenter
 		StringBuilder stringBuilder = new StringBuilder();
 		var ratingInputs = new MatchRating.Input[4];
 		bool settled = false;
-		bool estimatedHealing = false;
+		bool estimatedHealing = false, caughtUp = true, somebody = false;
 		for (int i = 0; i < 4; i++)
 		{
 			MatchLedger.Row row = null;
@@ -85,8 +85,12 @@ internal static class StatsWidgetPresenter
 					statsWidgetFrame.Partial = true;
 				}
 				// The server has the rest of it at the end, except for the actual damage.
+				caughtUp &= row.CaughtUp;
+				somebody |= row.CaughtUp;
 				if (ledger.Late) for (int c = 0; c < values.Length; c++)
 				{
+					// What came before has been added. That is all of it, as far as anybody knows it.
+					if (row.CaughtUp && c != 9 && (c != 0 || !row.KillsAtLeast)) continue;
 					if (!player.Values[c].HasValue || player.Least[c] || c == 7 || c == 4 && row.HealingFromServer || c != 9 && row.Settled) continue;
 					player.Metrics[c] = "≥" + player.Metrics[c];
 					player.Least[c] = true;
@@ -161,7 +165,10 @@ internal static class StatsWidgetPresenter
 			statsWidgetFrame.Footer = "治疗 ≥ 为已确认下限 · 评分 ≈ 为估算 · 结算后校准";
 			statsWidgetFrame.Details += "\n治疗仅累计已确认来源的有效生命恢复；来源缺失时显示下限。评分使用这些已确认值估算，不作为官方结算或确定的 MVP。";
 		}
-		if (late) statsWidgetFrame.Footer = since.ToString("HH:mm") + " 起观察，未包含此前的数据 · ≥ 为下限，评分 ≈ 为估算 · 结算后校准";
+		if (late) statsWidgetFrame.Footer = since.ToString("HH:mm") + (caughtUp
+			? " 起观察，此前的数据已补上，实伤除外 · ≥ 为下限，评分 ≈ 为估算 · 结算后校准"
+			: somebody ? " 起观察，此前的数据只补上了一部分 · ≥ 为下限，评分 ≈ 为估算 · 结算后校准"
+			: " 起观察，未包含此前的数据 · ≥ 为下限，评分 ≈ 为估算 · 结算后校准");
 		statsWidgetFrame.Details = statsWidgetFrame.Details + "\n\n精确数值（击倒 / 输出(实伤) / 步数 / 转出）\n" + stringBuilder;
 		return statsWidgetFrame;
 	}

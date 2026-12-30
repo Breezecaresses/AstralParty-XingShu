@@ -53,6 +53,30 @@ internal sealed class MatchLedger
 		internal double SupportEquivAtk;
 
 		internal string SupportSummary;
+
+		// What came before is in it, except for the actual damage.
+		internal bool CaughtUp, KillsAtLeast;
+
+		// Steps that the tracker has not seen, and those it has.
+		internal long MovementBefore, MovementSeen;
+	}
+
+	// What the server has counted for somebody since the match began.
+	internal struct SoFar
+	{
+		internal long Kills, Deaths, Damage, Taken, Healing, Coins, Transferred, Movement;
+
+		// Nobody has checked yet whether it is all of them.
+		internal bool KillsAtLeast;
+
+		internal bool Valid => Kills >= 0 && Deaths >= 0 && Damage >= 0 && Taken >= 0 && Healing >= 0 && Coins >= 0 && Transferred >= 0 && Movement >= 0;
+
+		// Something has happened that is not in the row. The coins are no sign of it: some are there from the start.
+		internal bool Ahead(Row row) => Kills > row.Kills || Deaths > row.Deaths || Damage > row.Damage || Taken > row.Taken ||
+			Healing > row.Healing || Transferred > row.Transferred || Movement > row.Movement;
+
+		internal bool Behind(Row row) => Kills < row.Kills || Deaths < row.Deaths || Damage < row.Damage || Taken < row.Taken ||
+			Healing < row.Healing || Coins < row.Coins || Transferred < row.Transferred || Movement < row.Movement;
 	}
 
 	private sealed class Identity : IEqualityComparer<object>
@@ -101,10 +125,59 @@ internal sealed class MatchLedger
 	// Returns false for somebody who has gone back: what has been added up is not true any more.
 	internal bool Follow(int round, bool replay)
 	{
-		if (_round > 0 && round > _round + 1) Late = true;
+		if (_round > 0 && round > _round + 1)
+		{
+			Late = true;
+			foreach (Row row in Rows.Values) row.CaughtUp = false;
+		}
 		bool back = replay && round < _round;
 		_round = round;
 		return !back;
+	}
+
+	// Less has happened there than has been added up here: somebody has gone back in a replay.
+	internal bool Beyond(Dictionary<long, SoFar> everybody)
+	{
+		foreach (var one in everybody)
+			if (one.Value.Valid && Rows.TryGetValue(one.Key, out Row row) && one.Value.Behind(row)) return true;
+		return false;
+	}
+
+	// Goes on from what the server has counted. everybody: as it was when nothing after it had been added up yet.
+	// fresh: nothing has been added up at all. Returns for how many of those who take part it was there.
+	internal int CatchUp(string key, Dictionary<long, SoFar> everybody, HashSet<long> live, bool fresh)
+	{
+		if (Key == null || key != Key) return 0;
+		int found = 0;
+		bool ahead = false;
+		foreach (long id in live)
+		{
+			if (!Rows.TryGetValue(id, out Row row) || row.Settled) continue;
+			if (!everybody.TryGetValue(id, out SoFar so) || !so.Valid)
+			{
+				row.CaughtUp = false;
+				continue;
+			}
+			found++;
+			ahead |= so.Ahead(row);
+			// Nothing that has been seen here goes away again because the server has left it out.
+			row.Kills = Math.Max(row.Kills, so.Kills);
+			row.Deaths = Math.Max(row.Deaths, so.Deaths);
+			row.Damage = Math.Max(row.Damage, so.Damage);
+			row.Taken = Math.Max(row.Taken, so.Taken);
+			row.Healing = Math.Max(row.Healing, so.Healing);
+			row.Coins = Math.Max(row.Coins, so.Coins);
+			row.Transferred = Math.Max(row.Transferred, so.Transferred);
+			row.Movement = Math.Max(row.Movement, so.Movement);
+			row.MovementBefore = row.Movement - row.MovementSeen;
+			row.KillsKnown = row.DamageKnown = row.HealingKnown = row.TransferKnown = row.MovementKnown = true;
+			row.KillsAtLeast = so.KillsAtLeast;
+			row.CaughtUp = true;
+		}
+		// Somebody can also come back to the very beginning.
+		if (fresh && found > 0 && found == live.Count) Late = ahead;
+		else Late |= ahead;
+		return found;
 	}
 
 	internal void Issue(string text)
@@ -256,6 +329,8 @@ internal sealed class MatchLedger
 	{
 		if (Key != null && !(Key != key) && total >= 0 && Rows.TryGetValue(id, out var value) && !value.Settled)
 		{
+			value.MovementSeen = total;
+			total += value.MovementBefore;
 			if (total < value.Movement)
 			{
 				Issue("步数来源回退");

@@ -17,6 +17,127 @@ class DecisionAndStatsTests
     static MatchRating.Input Player(double kills, double deaths, double damage, double healing, double coins, double transfer, double? realDamage = null, double? buffPoints = null)
         => new MatchRating.Input { Kills = kills, Deaths = deaths, Damage = damage, RealDamage = realDamage, Healing = healing, Coins = coins, Transfer = transfer, BuffPoints = buffPoints };
 
+    // Somebody comes into a match that is under way, and the server has sent what it has counted.
+    static void CatchUpTests()
+    {
+        var live = new HashSet<long> { 1, 2 };
+        Func<MatchLedger> begin = () =>
+        {
+            var made = new MatchLedger(); made.Clear("watched"); made.Late = true;
+            made.Register(1, 0, "A"); made.Register(2, 1, "B");
+            foreach (var row in made.Rows.Values) row.MetricsReady = row.HpReady = row.TransferReady = row.ActualDamageReady = true;
+            made.Movement("watched", 1, 0); made.Movement("watched", 2, 0);
+            return made;
+        };
+        Func<Dictionary<long, MatchLedger.SoFar>> counted = () => new Dictionary<long, MatchLedger.SoFar>
+        {
+            [1] = new MatchLedger.SoFar { Kills = 3, Deaths = 1, Damage = 40, Taken = 12, Healing = 9, Coins = 58, Transferred = 6, Movement = 31 },
+            [2] = new MatchLedger.SoFar { Kills = 1, Deaths = 0, Damage = 22, Taken = 8, Healing = 0, Coins = 47, Transferred = 0, Movement = 28 },
+        };
+        var ledger = begin();
+        Check(ledger.CatchUp("another", counted(), live, true) == 0 && ledger.Rows[1].Damage == 0, "what belongs to another match is left alone");
+        Check(ledger.CatchUp("watched", counted(), live, true) == 2 && ledger.Late, "everybody is caught up with, and the actual damage from before is missing");
+        ledger.Hp("watched", new object(), 2, 1, -4, 4, 0);
+        ledger.Movement("watched", 1, 5);
+        ledger.Rows[1].Coins += 7;
+        var frame = StatsWidgetPresenter.Build(ledger, live, true, DateTime.Now, "live");
+        var a = frame.Players[0]; var b = frame.Players[1];
+        Check(a.Metrics[0] == "4" && a.Metrics[2] == "44" && b.Metrics[1] == "1" && b.Metrics[3] == "12" && a.Metrics[4] == "9" && a.Metrics[5] == "65" && a.Metrics[6] == "6" && a.Metrics[8] == "36",
+            "what happens from now on is added to what the server has counted");
+        bool exact = true; for (int c = 0; c < 9; c++) exact &= !a.Least[c] && !b.Least[c];
+        Check(exact && a.Least[9] && a.Metrics[9] == "≥4", "only the actual damage is a lower limit");
+        Check(a.Estimated && !a.Mvp && !b.Mvp && frame.Footer.Contains("已补上") && frame.Footer.Contains("实伤除外"), "the score stays an estimate, and it says what is missing");
+
+        // Connection lost, and everything sent again
+        var later = counted(); var one = later[1]; one.Movement = 50; one.Damage = 60; one.Coins = 80; later[1] = one;
+        ledger.CatchUp("watched", later, live, false);
+        Check(ledger.Rows[1].Damage == 60 && ledger.Rows[1].Coins == 80 && ledger.Rows[1].ActualDamage == 4 && ledger.Late, "what was missed while somebody was away is filled in");
+        ledger.Movement("watched", 1, 8);
+        Check(ledger.Rows[1].Movement == 53, "the tracker of the steps goes on from where it was");
+        ledger.CatchUp("watched", new Dictionary<long, MatchLedger.SoFar> { [1] = default(MatchLedger.SoFar), [2] = default(MatchLedger.SoFar) }, live, false);
+        ledger.Movement("watched", 1, 9);
+        Check(ledger.Rows[1].Damage == 60 && ledger.Rows[1].Kills == 4 && ledger.Rows[1].Coins == 80 && ledger.Rows[1].Movement == 54, "what has been seen does not go away because the server says less");
+        partlyMissing(ledger, live, counted());
+
+        // Nothing for one of them
+        ledger = begin(); var partly = counted(); partly.Remove(2);
+        Check(ledger.CatchUp("watched", partly, live, true) == 1 && ledger.Late, "somebody can be missing");
+        frame = StatsWidgetPresenter.Build(ledger, live, true, DateTime.Now, "live");
+        Check(!frame.Players[0].Least[2] && frame.Players[1].Least[2] && frame.Footer.Contains("一部分"), "whoever is missing keeps the lower limits");
+        ledger = begin();
+        Check(ledger.CatchUp("watched", new Dictionary<long, MatchLedger.SoFar>(), live, true) == 0 && ledger.Late && !ledger.Rows[1].CaughtUp, "without anything from the server it stays as it was");
+        var broken = counted(); one = broken[1]; one.Damage = -1; broken[1] = one;
+        Check(ledger.CatchUp("watched", broken, live, true) == 1 && !ledger.Rows[1].CaughtUp && ledger.Rows[1].Damage == 0, "numbers that cannot be are not taken");
+
+        // Any single number that is missing makes it late
+        for (int kind = 0; kind < 7; kind++)
+        {
+            ledger = begin(); ledger.Late = false; one = default(MatchLedger.SoFar);
+            if (kind == 0) one.Kills = 1; else if (kind == 1) one.Deaths = 1; else if (kind == 2) one.Damage = 1; else if (kind == 3) one.Taken = 1;
+            else if (kind == 4) one.Healing = 1; else if (kind == 5) one.Transferred = 1; else one.Movement = 1;
+            ledger.CatchUp("watched", new Dictionary<long, MatchLedger.SoFar> { [1] = one, [2] = default(MatchLedger.SoFar) }, live, true);
+            Check(ledger.Late, "something was missed, number " + kind);
+            Check(!ledger.Beyond(new Dictionary<long, MatchLedger.SoFar> { [1] = one }) && ledger.Beyond(new Dictionary<long, MatchLedger.SoFar> { [1] = default(MatchLedger.SoFar) }), "going back is noticed, number " + kind);
+        }
+        ledger = begin(); ledger.Rows[1].HealingKnown = ledger.Rows[1].MovementKnown = false; ledger.Rows[1].MovementReady = false;
+        ledger.CatchUp("watched", counted(), live, true);
+        Check(ledger.Rows[1].HealingKnown && ledger.Rows[1].MovementKnown && !ledger.Rows[1].MovementReady, "steps that nobody goes on counting are not shown as if they were complete");
+
+        // At the very beginning there is nothing yet but the coins everybody starts with
+        ledger = begin();
+        ledger.CatchUp("watched", new Dictionary<long, MatchLedger.SoFar> { [1] = new MatchLedger.SoFar { Coins = 12 }, [2] = new MatchLedger.SoFar { Coins = 6 } }, live, true);
+        Check(!ledger.Late && ledger.Rows[1].Coins == 12, "from the beginning nothing is missing");
+        ledger.Hp("watched", new object(), 2, 1, -4, 9, 5);
+        ledger.CatchUp("watched", new Dictionary<long, MatchLedger.SoFar> { [1] = new MatchLedger.SoFar { Coins = 12, Damage = 4 }, [2] = new MatchLedger.SoFar { Coins = 6, Taken = 4 } }, live, false);
+        Check(!ledger.Late && ledger.Rows[1].ActualDamage == 4, "sent again with nothing missed, the actual damage is complete as well");
+
+        // Rounds are missed afterwards, and no new state of the room comes
+        ledger = begin(); ledger.CatchUp("watched", counted(), live, true);
+        ledger.Follow(4, false); ledger.Follow(8, false);
+        Check(!ledger.Rows[1].CaughtUp && ledger.Late, "a gap that nobody has filled makes them lower limits again");
+
+        // Between players nobody has checked where the server keeps the knockouts
+        ledger = begin(); var versus = counted(); one = versus[1]; one.KillsAtLeast = true; versus[1] = one;
+        ledger.CatchUp("watched", versus, live, true);
+        frame = StatsWidgetPresenter.Build(ledger, live, true, DateTime.Now, "live");
+        Check(frame.Players[0].Least[0] && !frame.Players[0].Least[2] && !frame.Players[1].Least[0], "knockouts that may be incomplete say so");
+        ledger.Settlement(1, 5, 1, 60, 20, 9, 80, 6, 40);
+        ledger.CatchUp("watched", counted(), live, false);
+        Check(ledger.Rows[1].Damage == 60 && ledger.Rows[2].Damage == 22, "the settlement is final");
+        RoomTests();
+    }
+
+    static void partlyMissing(MatchLedger ledger, HashSet<long> live, Dictionary<long, MatchLedger.SoFar> all)
+    {
+        all.Remove(2); ledger.CatchUp("watched", all, live, false);
+        Check(ledger.Rows[1].CaughtUp && !ledger.Rows[2].CaughtUp, "somebody who is not in the newest state has a gap");
+        Check(StatsWidgetPresenter.Build(ledger, live, true, DateTime.Now, "live").Footer.Contains("一部分"), "it says that only a part has been filled in");
+    }
+
+    // What the server has counted, read from the state of the room
+    static void RoomTests()
+    {
+        Func<int, party.model.Room> room = round =>
+        {
+            var made = new party.model.Room { Round = round };
+            for (int i = 1; i <= 2; i++) made.Players.Add(new party.model.Player { Id = i, Hero = new party.model.Hero { Cond = new party.model.ConditionalInfo { Gold = 12, InitGoldCount = 6 } } });
+            return made;
+        };
+        var watched = room(6); var mine = watched.Players[0].Hero.Cond;
+        mine.TotalDamage = 40; mine.TotalInjured = 12; mine.TotalDie = 1; mine.TreatmentScore = 9; mine.TransferGold = 6; mine.MovePoint = 31; mine.KillMonsters[3001] = 2; mine.KillMonsters[3002] = 1;
+        var so = MatchSoFar.Read(watched, true)[1];
+        Check(so.Damage == 40 && so.Taken == 12 && so.Deaths == 1 && so.Healing == 9 && so.Transferred == 6 && so.Movement == 31 && so.Kills == 3 && so.Coins == 18 && !so.KillsAtLeast,
+            "all eight numbers come from the state of the room");
+        mine.KillCount = 1;
+        Check(MatchSoFar.Read(watched, false)[1].Kills == 1 && MatchSoFar.Read(watched, false)[1].KillsAtLeast, "between players only the knockouts of players count");
+        watched.Players[1].Hero.Cond = null;
+        Check(MatchSoFar.Read(watched, true).Count == 1, "whoever has nothing is left out");
+        watched.Players[0].Hero = null;
+        Check(MatchSoFar.Read(watched, true).Count == 0 && MatchSoFar.Read(null, true).Count == 0, "a state without anything is not an error");
+        Check(MatchSoFar.Read(room(6), true).Count == 0, "numbers that nobody has filled in are not taken for zeros");
+        Check(MatchSoFar.Read(room(1), true).Count == 2, "in the first round they really can all be zero");
+    }
+
     static void Main()
     {
         // Cross-platform v3 golden fixture shared with Server, Hub TS, and QQBot.
@@ -358,6 +479,7 @@ class DecisionAndStatsTests
         lateLedger.Clear("match-again");
         Check(lateLedger.Follow(6, false) && !lateLedger.Late && lateLedger.Follow(5, false) && !lateLedger.Late, "a match that is really played is not thrown away for an old round number");
         Check(lateLedger.Follow(8, false) && lateLedger.Late, "rounds that were missed while somebody was away count as missing");
+        CatchUpTests();
 
         Check(CharacterEmoteRegistry.StaticCharacterCount >= 38
             && CharacterEmoteRegistry.PickStaticEmote(101, 0).StartsWith("UT_Item_Emoji_101_")
@@ -484,5 +606,18 @@ class DecisionAndStatsTests
             "MatchLedger combines shop transfer (20) and 3 Hannah skill transfers (+9) to 29 with id dedup");
 
         Console.WriteLine(count + " decision/statistics checks passed");
+    }
+}
+
+// As much of the game as MatchSoFar reads.
+namespace party.model
+{
+    sealed class Room { public int Round; public readonly List<Player> Players = new List<Player>(); }
+    sealed class Player { public long Id; public Hero Hero; }
+    sealed class Hero { public ConditionalInfo Cond; }
+    sealed class ConditionalInfo
+    {
+        public int KillCount, TotalDie, TotalDamage, TotalInjured, TreatmentScore, Gold, InitGoldCount, TransferGold, MovePoint;
+        public readonly Dictionary<int, int> KillMonsters = new Dictionary<int, int>();
     }
 }
