@@ -21,6 +21,9 @@ internal static class LazyHelperPolicyTests
         }
     }
 
+    private static bool Mission(string panel, int status, int progress, int target) =>
+        LazyHelperPolicy.IsMissionClaimable(LazyHelperPolicy.RuleOf(panel), status, progress, target);
+
     private static int Main()
     {
         // 1. Chest filter strictly blocks optional chests
@@ -87,14 +90,43 @@ internal static class LazyHelperPolicyTests
         Check(!LazyHelperPolicy.IsTaskClaimable(finishStatus: true, taskRunning: true),
             "both flags true BaseTaskData is rejected");
 
-        Check(LazyHelperPolicy.IsMissionClaimable(finishStatus: false, status: 2, achieveProgress: 1, taskTarget: 1),
-            "MissionData with Status=2 and !finishStatus is claimable");
-        Check(LazyHelperPolicy.IsMissionClaimable(finishStatus: false, status: 1, achieveProgress: 3, taskTarget: 3),
-            "MissionData reaching TaskTarget without Status=3 is claimable");
-        Check(!LazyHelperPolicy.IsMissionClaimable(finishStatus: true, status: 3, achieveProgress: 1, taskTarget: 1),
-            "claimed MissionData (_FinishStatus=true / Status=3) is rejected");
-        Check(!LazyHelperPolicy.IsMissionClaimable(finishStatus: false, status: 1, achieveProgress: 0, taskTarget: 1),
-            "incomplete MissionData (Status=1, 0/1) is rejected");
+        // The tasks of an activity: a button is only there on the screens we know, and each has its own rule.
+        foreach (string panel in new[] { "Activity", "ActivityRookieTask", "ActivityNgo", "ActivityVa11HallA", "ActivityScratchoff", "ActivityFree" })
+        {
+            Check(Mission(panel, 2, 0, 1), panel + ": done, the button is there");
+            Check(!Mission(panel, 1, 3, 3), panel + ": the progress alone does not make the button");
+        }
+        foreach (string panel in new[] { "ActivityStore", "ActivityStoreTwo", "ActivityStoreSeason", "ActivityReceive",
+                                         "ActivityMgwt", "ActivityCollectCard" })
+        {
+            Check(Mission(panel, 2, 0, 1), panel + ": done, the button is there");
+            Check(Mission(panel, 1, 3, 3), panel + ": the progress is enough");
+            Check(!Mission(panel, 1, 0, 1), panel + ": unfinished, no button");
+        }
+        Check(Mission("ActivityTrial", 1, 1, 1) && !Mission("ActivityTrial", 2, 0, 1), "ActivityTrial only looks at the progress");
+        foreach (string panel in new[] { "ActivityMapPass", "ActivityLevelPass", "ActivityComeback", "ActivityResourceWeek", "ActivityBingo", "ActivityDice", "ActivityAdvert", "None", "", null, "ActivityOfTomorrow" })
+            for (int status = 0; status <= 5; status++)
+                Check(!Mission(panel, status, 9, 1), "nothing is claimed on '" + panel + "' in status " + status);
+        foreach (string panel in new[] { "Activity", "ActivityStore", "ActivityTrial" })
+            for (int status = 3; status <= 5; status++)
+                Check(!Mission(panel, status, 9, 1), panel + ": status " + status + " is claimed or belongs to a pass");
+        Check(LazyHelperPolicy.HasSignIn("ActivitySevenDaySignIn") && LazyHelperPolicy.HasSignIn("SignInModuleOne") && LazyHelperPolicy.HasSignIn("SignInModuleTwo"),
+            "the three screens with a sign-in");
+        Check(!LazyHelperPolicy.HasSignIn("ActivityComeback") && !LazyHelperPolicy.HasSignIn("Activity") && !LazyHelperPolicy.HasSignIn(null),
+            "no sign-in on other screens");
+
+        // Achievements of guest characters are not listed until the player has the character.
+        Check(!LazyHelperPolicy.IsAchievementListed(true, true, false), "guest character that is not owned: not listed");
+        Check(LazyHelperPolicy.IsAchievementListed(true, true, true), "guest character that is owned: listed");
+        Check(LazyHelperPolicy.IsAchievementListed(true, false, false), "other characters are always listed");
+        Check(LazyHelperPolicy.IsAchievementListed(false, true, false), "other achievements are always listed");
+
+        // Activity passes: what the request of their own screen contains.
+        Check(LazyHelperPolicy.IsPassItemClaimable(1, 4) && !LazyHelperPolicy.IsPassItemClaimable(1, 2) && !LazyHelperPolicy.IsPassItemClaimable(1, 5),
+            "without the paid part only the free half");
+        Check(LazyHelperPolicy.IsPassItemClaimable(2, 2) && LazyHelperPolicy.IsPassItemClaimable(2, 4) && !LazyHelperPolicy.IsPassItemClaimable(2, 3),
+            "with the paid part both halves");
+        Check(!LazyHelperPolicy.IsPassItemClaimable(0, 2) && !LazyHelperPolicy.IsPassItemClaimable(0, 4), "no pass, nothing");
 
         // 5. Comeback rewards / sign-ins / activities / chests are strictly excluded
         Check(LazyHelperPolicy.IsComebackActivity(699980, 0), "default comeback activity 699980 is excluded");

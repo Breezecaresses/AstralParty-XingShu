@@ -5,6 +5,7 @@ namespace XingShuRuntime.Utilities;
 
 /// <summary>
 /// Pure-C# policies for LazyHelperRuntime (懒人助手):
+/// - Only what the player can claim by hand on a screen of the game that is open now (see ClaimRule)
 /// - Safe chest filtering (NEVER open optional/selectable chests)
 /// - Lobby shop filtering (free items + star-coin-only items)
 /// - Per-account config key construction & legacy DailyStarCoinShop migration
@@ -109,15 +110,83 @@ internal static class LazyHelperPolicy
         return !finishStatus && !taskRunning;
     }
 
-    /// <summary>
-    /// Matches UI.ActivityBingoPanel::CanClaimTask for MissionData: Status 3 is claimed,
-    /// Status 2 or AchieveProgress >= TaskTarget is ready to claim.
-    /// </summary>
-    internal static bool IsMissionClaimable(bool finishStatus, int status, int achieveProgress, int taskTarget)
+    /// <summary>When the button of a task can be pressed on the screen of its activity.</summary>
+    internal enum ClaimRule
     {
-        if (finishStatus) return false;
-        return status == 2 || (taskTarget > 0 && achieveProgress >= taskTarget);
+        /// <summary>The screen has no such button, or we do not know the screen.</summary>
+        Never,
+        /// <summary>The server says that the task is done.</summary>
+        Done,
+        /// <summary>The server says so, or the progress is there.</summary>
+        DoneOrReached,
+        /// <summary>Only the progress counts.</summary>
+        Reached,
     }
+
+    /// <summary>
+    /// The rule of each activity screen, by the name of its UIPanelType, as the screen itself has it.
+    /// Left out on purpose: the two passes (their screens never ask for a single task, the reward is
+    /// claimed with the pass), the comeback, and three screens that do not show the activity they are
+    /// opened for: ActivityBingo and ActivityDice always show the same one, ActivityResourceWeek the
+    /// first that is open. A screen that comes with an
+    /// update is unknown, and nothing is claimed there until someone has looked at it.
+    /// </summary>
+    internal static ClaimRule RuleOf(string panel)
+    {
+        switch (panel)
+        {
+            case "Activity":
+            case "ActivityRookieTask":
+            case "ActivityNgo":
+            case "ActivityVa11HallA":
+            case "ActivityScratchoff":
+            case "ActivityFree":
+                return ClaimRule.Done;
+            case "ActivityStore":
+            case "ActivityStoreTwo":
+            case "ActivityStoreSeason":
+            case "ActivityReceive":
+            case "ActivityMgwt":
+            case "ActivityCollectCard":
+                return ClaimRule.DoneOrReached;
+            case "ActivityTrial":
+                return ClaimRule.Reached;
+            default:
+                return ClaimRule.Never;
+        }
+    }
+
+    /// <summary>The screens that have a sign-in to press.</summary>
+    internal static bool HasSignIn(string panel) =>
+        panel == "ActivitySevenDaySignIn" || panel == "SignInModuleOne" || panel == "SignInModuleTwo";
+
+    /// <summary>MissionData: status 2 is done, 3 is claimed. 4 and 5 are half done and half claimed, which only the passes have, so they are left alone.</summary>
+    internal static bool IsMissionClaimable(ClaimRule rule, int status, int achieveProgress, int taskTarget)
+    {
+        if (status == 3 || status == 4 || status == 5) return false;
+        bool done = status == 2, reached = taskTarget > 0 && achieveProgress >= taskTarget;
+        switch (rule)
+        {
+            case ClaimRule.Done: return done;
+            case ClaimRule.DoneOrReached: return done || reached;
+            case ClaimRule.Reached: return reached;
+            default: return false;
+        }
+    }
+
+    /// <summary>
+    /// The game does not list an achievement of a guest character that the player does not have.
+    /// shielded: the character is one of those.
+    /// </summary>
+    internal static bool IsAchievementListed(bool aboutOneCharacter, bool shielded, bool owned) =>
+        !aboutOneCharacter || !shielded || owned;
+
+    /// <summary>
+    /// The screen of an activity pass only sends tasks in these states: without the paid part those
+    /// whose free half is done (4), with it also those that are done as a whole (2).
+    /// </summary>
+    internal static bool IsPassItemClaimable(int gear, int status) =>
+        gear == 1 ? status == 4 : gear == 2 && (status == 2 || status == 4);
 
     internal static int ComputeChestOpenBatch(int ownedCount, int useMax)
     {

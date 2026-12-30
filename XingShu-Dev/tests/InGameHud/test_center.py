@@ -111,6 +111,64 @@ class CenterContracts(unittest.TestCase):
         # Putting back the defaults only sets as well.
         self.assertEqual(2, BINDINGS.count("SetSubToggle(part, v > .5f, run: false)"))
 
+    def test_only_what_the_player_can_reach_is_claimed(self):
+        helper = (ROOT / "Utilities/LazyHelperRuntime.cs").read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        def body(name):
+            return helper.split(" " + name + "(", 1)[1].split("\n    }\n", 1)[0]
+        # From the entrances of the game, never from the whole table or from what the server keeps.
+        activities = body("static List<ActivityInfoConfigure> OpenActivities")
+        self.assertIn("GetActivityHubData()", activities)
+        self.assertIn("GetActivityInfos(Lobby)", activities)
+        self.assertIn("info.UiType != UIType.Panel", activities)
+        self.assertIn("LazyHelperPolicy.IsComebackActivity(info.Id, (int)info.PanelType, comebackActId)) continue;", activities)
+        self.assertIn("open.Clear();", activities.split("catch", 1)[1])
+        self.assertNotIn("StaticConfigure.Activity", helper)
+        # Only on the screens that have the button, and only when it can be pressed.
+        claims = body("bool TryDispatchActivityAndSignInClaim")
+        self.assertIn("if (!LazyHelperPolicy.HasSignIn(info.PanelType.ToString())) continue;", claims)
+        self.assertIn("if (rule == LazyHelperPolicy.ClaimRule.Never) continue;", claims)
+        self.assertIn("LazyHelperPolicy.IsMissionClaimable(rule, md.Status, md.AchieveProgress, md.TaskTarget)", claims)
+        self.assertIn("!t.ValidityTime()) continue;", claims)
+        self.assertIn("var rule = LazyHelperPolicy.RuleOf(info.PanelType.ToString());", claims)
+        self.assertIn("if (!ready) continue;", claims)
+        self.assertIn("taskData.GetTaskId(false)", claims)
+        self.assertIn("IsComebackSignInId(signIn, sid, cbSignInId, cbActId) ||", claims)
+        self.assertIn("!signIn.CanSignIn(sid) || !signIn.GetCanSignInToday(sid)) continue;", claims)
+        for gone in ("AdjustActivity(", "activityDict", "Activity?.InfoDict", "GetSignInID", "RequestGetDay7RewardC2S",
+                     "sevenDayData", "task.taskDataDict", "ActivityPassDictField"):
+            self.assertNotIn(gone, helper)
+        # The tabs of the task screen that are closed, and the kinds of tasks behind them.
+        tasks = body("bool TryDispatchTaskClaim")
+        tab = body("static bool TaskTabIsOpen")
+        self.assertIn("if (info != null && info.WelfareType == tab) return info.IsShow;", tab)
+        self.assertNotIn("return true", tab)
+        listed = body("static bool IsAchievementListed")
+        for part in ("ConditionType.TotalCharacterWin", "ConditionType.TotalCharacterDone", "shields == null || shields.ContainsKey(config.Ref)",
+                     "IsAchievementListed(true, shielded, logic.heroCard?.GetCardData(config.Ref)?.IsHas ?? false)"):
+            self.assertIn(part, listed)
+        self.assertIn("bool weekly = TaskTabIsOpen(WelfareType.Weekly);", tasks)
+        self.assertEqual(2, tasks.count("if (weekly && "))
+        self.assertIn("task.achieveDataDict != null && TaskTabIsOpen(WelfareType.Achieve))", tasks)
+        self.assertIn("!IsAchievementListed(logic, t._Config)", tasks)
+        self.assertEqual(["2", "3", "4"], sorted(re.findall(r"RequestTaskRewardC2S\([^,]+, (\d)\)", helper)))
+        # The passes: only while the lobby has the way to them.
+        passes = body("bool TryDispatchPassClaim")
+        self.assertLess(passes.index("TimeHelper.ValidityTime(bpData.BattlePassInfo.BeginTime"), passes.index("RequestBattlePassTaskRewardC2S"))
+        self.assertIn("refresh != TaskRefreshType.Daily && refresh != TaskRefreshType.Weekly) continue;", passes)
+        self.assertIn("if (HasPassLevelReward(bpData) && ", passes)
+        levels = body("static bool HasPassLevelReward")
+        self.assertIn("kv.Value != null && kv.Value.VailReward) return true;", levels)
+        self.assertIn("return data.surpassReward != null && data.surpassReward.VailReward;", levels)
+        extra = body("bool TryDispatchActivityPassClaim")
+        self.assertIn("in OpenActivities(logic, comebackActId))", extra)
+        self.assertLess(extra.index("!HasPassItem(logic.task, pass, gear)) continue;"), extra.index("RequestReceiveReward"))
+        self.assertIn("LazyHelperPolicy.IsPassItemClaimable(gear, mission.Status)", body("static bool HasPassItem"))
+        # The screen of a pass may be open below: what the game had there comes back in any case.
+        self.assertIn("ap.ActivityPassData = opened;", extra.split("finally", 1)[1])
+        # Nothing while the first steps in the lobby cover the rest of it.
+        for window in ("TutorialWindow", "GuideWindow"):
+            self.assertIn("ShownNativeWindows.Find<" + window + ">(ui) != null", helper)
+
     def test_both_styles_of_the_popups_go_back_at_once(self):
         # Only the style that is on has a place in the settings. All three features share the two.
         for feature in ("shop-tracker", "chip-tracker"):
