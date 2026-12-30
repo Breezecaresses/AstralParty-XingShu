@@ -96,6 +96,7 @@ internal static class PortraitEditionArt
     /// <summary>The game is to have this edition. Returns whether it has all of it now, and may be sent to its addresses.</summary>
     internal static bool Want(PortraitEdition edition)
     {
+        if (!Fits) return false;
         bool all = true;
         foreach (PortraitPicture one in edition.Pictures)
         {
@@ -228,7 +229,9 @@ internal static class PortraitEditionArt
         string why;
         try
         {
-            why = request.responseCode == 200 ? null : "code " + request.responseCode + " " + request.error;
+            why = request.result == UnityWebRequest.Result.Success && request.responseCode == 200
+                ? null
+                : "code " + request.responseCode + " " + request.error;
             if (why == null) data = request.downloadHandler.data;
         }
         finally

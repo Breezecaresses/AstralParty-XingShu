@@ -137,7 +137,10 @@ await api.refreshPlatformAccount();
   /** 换成这个凭据。返回读到账号以前，草稿能不能看到。 */
   const elsewhere = async (token: string) => {
     if (token) rows.set('xingshu.platform.token', token);
-    else rows.delete('xingshu.platform.token');
+    else {
+      rows.delete('xingshu.platform.token');
+      rows.delete('xingshu.platform.temporaryLogin');
+    }
     let early: unknown;
     const off = api.subscribePlatformAccount(() => { if (token && !api.getPlatformAccountSnapshot().user) early ??= readDraft(); });
     window.dispatchEvent(Object.assign(new Event('storage'), { key: 'xingshu.platform.token' }));

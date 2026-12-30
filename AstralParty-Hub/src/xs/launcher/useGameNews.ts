@@ -36,7 +36,14 @@ export function useGameNews(): { news: GameNews | null; notice: Notice | null; r
     if (!isTauriRuntime()) return;
     let gone = false;
     invoke<Notice | null>('launcher_notice').then((value) => {
-      if (!gone && value?.id && localStorage.getItem(READ) !== value.id) setNotice(value);
+      if (gone || !value?.id) return;
+      let readId: string | null = null;
+      try {
+        readId = localStorage.getItem(READ);
+      } catch {
+        // 读不到就当没看过。
+      }
+      if (readId !== value.id) setNotice(value);
     }, () => {});
     return () => { gone = true; };
   }, []);

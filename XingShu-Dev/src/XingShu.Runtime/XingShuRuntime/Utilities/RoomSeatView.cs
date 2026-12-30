@@ -101,6 +101,8 @@ internal sealed class RoomSeatView
             && panel.com_Player is UICom_RoomPlayer board && board.list_playerWait != null && !board.list_playerWait.isDisposed ? panel : null;
     }
 
+    private static bool IsSideTab(int slot) => slot == PickColumn.Credit || slot == PickColumn.Star;
+
     private RoomSeatView(UIRoomWaitPanel panel)
     {
         HeroPickDraw.Measure = StatsRuler.Measure;
@@ -132,7 +134,7 @@ internal sealed class RoomSeatView
                 int which = slot;
                 Action click = null;
                 if (slot == PickColumn.Credit) click = () => OpenPeople(at);
-                seat.Sprites[slot] = new PickSprite(PickColumn.IsTab(slot) ? _tabsIn : _tagsIn, "R" + (i + 1) + "_" + slot, click);
+                seat.Sprites[slot] = new PickSprite(IsSideTab(slot) ? _tabsIn : _tagsIn, "R" + (i + 1) + "_" + slot, click);
                 seat.Says[slot] = () => Say(at, which);
             }
         }
@@ -268,7 +270,7 @@ internal sealed class RoomSeatView
             {
                 PickSprite sprite = seat.Sprites[slot];
                 if (sprite == null || !sprite.Wanted) continue;
-                bool tab = PickColumn.IsTab(slot);
+                bool tab = IsSideTab(slot);
                 Pose(sprite, _tops[i], tab && credit, slot == PickColumn.Credit ? pop : 1f, now);
             }
         }
@@ -368,7 +370,7 @@ internal sealed class RoomSeatView
                 if (sprite == null || !sprite.Pointed || !sprite.Wanted) continue;
                 spot = sprite;
                 says = _seats[i].Says[slot];
-                box = PickColumn.IsTab(slot) ? PickTip.Beside(sprite.OnScreen) : sprite.OnScreen;
+                box = IsSideTab(slot) ? PickTip.Beside(sprite.OnScreen) : sprite.OnScreen;
             }
         }
         if (XingShuUICenter.Covers) spot = null;

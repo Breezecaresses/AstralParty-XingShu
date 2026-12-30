@@ -134,6 +134,7 @@ internal sealed class InsightView
             // The game keeps it in here. Moving it back in between would add up with the way of the pointer.
             float over = InsightStrip.Over * SideScale;
             _side.Root.dragBounds = _home.TransformRect(new Rect(Margin, Margin + over, _home.width - 2f * Margin, _home.height - 2f * Margin - over), GRoot.inst);
+            _tapped = null;
             _dragging = true;
         }));
         _side.Root.onDragEnd.Add((EventCallback0)(() =>
@@ -155,6 +156,9 @@ internal sealed class InsightView
 
     private void Draw()
     {
+        bool locked = _host.Locked();
+        _side.Root.draggable = !locked;
+        if (locked && _side.Root.dragging) _side.Root.StopDrag();
         GTextField native = _home.txt_ATK;
         bool folded = _host.Folded(), touch = Stage.touchScreen;
         float side = SideScale, pixel = PlayerPanelRows.Pixel, room = Room(side), end = native.x + native.textWidth;
@@ -356,6 +360,7 @@ internal sealed class InsightView
     // Where the list of all the chips begins, which the button below opens over this corner. 0 while it is closed.
     private float ListTop()
     {
+        if (!SimpleSingletonProvider<UIManager>.hasInstance) return 0f;
         var pane = ShownNativeWindows.Find<BattleRelicInfoWindow>(SimpleSingletonProvider<UIManager>.inst)?.contentPane as UIBattleRelicInfoWindow;
         return pane?.list_RelicGroup == null ? 0f : _home.GlobalToLocal(pane.list_RelicGroup.LocalToGlobal(Vector2.zero)).y;
     }
@@ -446,8 +451,8 @@ internal sealed class InsightView
         Vector2 at = default;
         if (Stage.touchScreen)
         {
-            if (_tapped != null && Time.unscaledTime > _pinned) _tapped = null;
-            over = _tapped;
+            if (_dragging || (_tapped != null && Time.unscaledTime > _pinned)) _tapped = null;
+            over = _dragging ? null : _tapped;
             at = _tapAt;
         }
         else if (!_dragging && GObject.draggingObject == null)
