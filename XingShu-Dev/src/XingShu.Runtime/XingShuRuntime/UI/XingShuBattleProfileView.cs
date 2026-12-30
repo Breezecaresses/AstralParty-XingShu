@@ -12,13 +12,11 @@ namespace XingShuRuntime.UI
     internal sealed class XingShuBattleProfileView
     {
         private readonly GameObject _root;
-        private readonly XingShuHandPanelPeek _peek;
         private Toggle _enabledToggle;
         private Toggle _detailBtnToggle;
         private Toggle _leftCardToggle;
         private Toggle _heroSelectToggle;
         private Text _statusText;
-        private XingShuPanelPlaceRows _place;
         private int _shown = -1;
         private bool _suppressCallbacks;
 
@@ -27,7 +25,6 @@ namespace XingShuRuntime.UI
         internal XingShuBattleProfileView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_BattleProfile", parent.gameObject);
-            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -36,8 +33,7 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "BattleProfileScrollView", out GameObject content);
 
-            const float placeAt = 210f;
-            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "Card_BattleProfile", placeAt + XingShuPanelPlaceRows.Height + 12f);
+            GameObject card = XingShuViewCardHelper.CreateCardContainer(content, "Card_BattleProfile", 210f);
 
             Text title = XingShuUIFactory.CreateText(card, "Title", "局内查看主页", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title.rectTransform, new Vector2(20f, -12f), new Vector2(320f, 26f));
@@ -56,17 +52,15 @@ namespace XingShuRuntime.UI
                 v => { if (!_suppressCallbacks) BattleProfileRuntime.ShowInDetailWindow = v; });
             XingShuViewCardHelper.PlaceTopLeft(_detailBtnToggle.GetComponent<RectTransform>(), new Vector2(20f, -92f), new Vector2(380f, 30f));
 
-            _leftCardToggle = XingShuUIFactory.CreateToggle(card, "LeftCardBtnToggle", "在左侧玩家栏头像旁显示快捷主页角标",
-                BattleProfileRuntime.ShowOnLeftCards,
-                v => { if (!_suppressCallbacks) BattleProfileRuntime.ShowOnLeftCards = v; });
+            _leftCardToggle = XingShuUIFactory.CreateToggle(card, "LeftCardBtnToggle", "在对局菜单（Esc）里显示「主页」按钮",
+                BattleProfileRuntime.ShowInMenu,
+                v => { if (!_suppressCallbacks) BattleProfileRuntime.ShowInMenu = v; });
             XingShuViewCardHelper.PlaceTopLeft(_leftCardToggle.GetComponent<RectTransform>(), new Vector2(20f, -128f), new Vector2(380f, 30f));
 
             _heroSelectToggle = XingShuUIFactory.CreateToggle(card, "HeroSelectBtnToggle", "选人界面也显示「主页」按钮",
                 BattleProfileRuntime.ShowInHeroSelect,
                 v => { if (!_suppressCallbacks) BattleProfileRuntime.ShowInHeroSelect = v; });
             XingShuViewCardHelper.PlaceTopLeft(_heroSelectToggle.GetComponent<RectTransform>(), new Vector2(20f, -164f), new Vector2(320f, 30f));
-
-            _place = new XingShuPanelPlaceRows(card, "ProfilePlace", "主页角标", PanelPlace.Profile, placeAt);
 
             // Card 2: Runtime status & safety guarantee
             GameObject infoCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_BattleProfileInfo", 136f);
@@ -84,7 +78,6 @@ namespace XingShuRuntime.UI
 
         internal void UpdateSync()
         {
-            _place.Sync();
             if (_statusText != null)
             {
                 string st = BattleProfileRuntime.StatusText;
@@ -93,7 +86,7 @@ namespace XingShuRuntime.UI
 
             bool on = BattleProfileRuntime.IsEnabled;
             bool detail = BattleProfileRuntime.ShowInDetailWindow;
-            bool left = BattleProfileRuntime.ShowOnLeftCards;
+            bool left = BattleProfileRuntime.ShowInMenu;
             bool hero = BattleProfileRuntime.ShowInHeroSelect;
             int now = (on ? 1 : 0) | (detail ? 2 : 0) | (left ? 4 : 0) | (hero ? 8 : 0);
             if (_shown == now) return;

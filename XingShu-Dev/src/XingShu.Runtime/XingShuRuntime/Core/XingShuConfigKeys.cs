@@ -386,7 +386,7 @@ internal static class XingShuConfigKeys
 
 	internal const bool AutoPraiseDefaultDefault = true;
 
-	// 点赞图标：false 为原版的点赞图标，true 为“祝”。大小和位置见 PlayerPanelPrefix。
+	// 点赞图标：false 为原版的点赞图标，true 为“祝”。
 	internal const string AutoPraiseBless = "XINGSHU_AUTO_PRAISE_BLESS";
 
 	internal const bool AutoPraiseBlessDefault = false;
@@ -640,7 +640,7 @@ internal static class XingShuConfigKeys
 	internal const string PlayerCombatHudShowFigure = "XINGSHU_PLAYER_HUD_FIGURE";
 	internal const bool PlayerCombatHudShowFigureDefault = true;
 
-	// 局内左侧玩家栏 (PanelPlace)：信息条、状态图标、关键筹码、点赞、手牌各存一份大小和偏移，
+	// 局内左侧玩家栏 (PanelPlace)：信息条、状态图标、关键筹码、手牌各存一份大小和偏移，
 	// 键名是这个前缀加部件名。旧版调过的位置不适用于新的默认排版，所以不沿用旧键。
 	internal const string PlayerPanelPrefix = "XINGSHU_PLAYER_PANEL_";
 	internal const string PlayerPanelNames = "XINGSHU_PLAYER_PANEL_NAMES";
@@ -1057,8 +1057,8 @@ internal static class XingShuConfigKeys
 	internal const bool BattleProfileEnabledDefault = true;
 	internal const string BattleProfileDetailButton = "XINGSHU_BATTLE_PROFILE_DETAIL_BTN";
 	internal const bool BattleProfileDetailButtonDefault = true;
-	internal const string BattleProfileLeftCardButton = "XINGSHU_BATTLE_PROFILE_LEFT_BTN";
-	internal const bool BattleProfileLeftCardButtonDefault = true;
+	internal const string BattleProfileMenuButton = "XINGSHU_BATTLE_PROFILE_MENU_BTN";
+	internal const bool BattleProfileMenuButtonDefault = true;
 	internal const string BattleProfileHeroSelectButton = "XINGSHU_BATTLE_PROFILE_HERO_BTN";
 	internal const bool BattleProfileHeroSelectButtonDefault = true;
 

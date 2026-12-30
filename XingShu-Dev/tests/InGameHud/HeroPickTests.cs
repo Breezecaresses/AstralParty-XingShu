@@ -526,7 +526,7 @@ internal static class HeroPickTests
         {
             party.Tool = tool;
             party.ToolName = "疑似其他工具";
-            Check(!string.IsNullOrEmpty(PickWords.Tool(party).Title) && (PickWords.Tool(party).Small != null) == (tool == PickTool.Other), "a guess is called one");
+            Check(!string.IsNullOrEmpty(PickWords.Tool(party).Title) && (PickWords.Tool(party).Small != null) == (tool != PickTool.Live), "whatever is not sure says so");
         }
         for (int i = 0; i < 4; i++) party.Tags.Add(new PickTag { Words = "[b]牌" + i + "[/b]", Say = i == 0 ? null : "说" + i });
         Check(PickWords.Tag(party, PickColumn.FirstTag).Title == "牌0" && PickWords.Tag(party, PickColumn.FirstTag).Body.Length > 0, "a tag without a word of its own");

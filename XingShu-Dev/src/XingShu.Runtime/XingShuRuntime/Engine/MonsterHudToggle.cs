@@ -103,7 +103,7 @@ internal sealed class MonsterHudToggle
         _caption = new PanelLabel(face, PanelLabel.Words);
         _size = 0f;
         XingShuOverlayInput.Protect(_button);
-        PanelTip.Attach(_button, Say, true);
+        PanelTip.Attach(_button, Say, PanelTip.Side.Left);
         _button.onClick.Add((EventCallback1)OnClick);
         _button.onRollOver.Add((EventCallback0)(() => face.SetScale(1.06f, 1.06f)));
         _button.onRollOut.Add((EventCallback0)(() => face.SetScale(1f, 1f)));

@@ -137,11 +137,10 @@ private static void BindTeam(CenterStore s)
         XingShuConfigKeys.BattleProfileEnabledDefault);
     s.Switch("battle-profile/detail", () => BattleProfileRuntime.ShowInDetailWindow, v => BattleProfileRuntime.ShowInDetailWindow = v,
         XingShuConfigKeys.BattleProfileDetailButtonDefault);
-    s.Switch("battle-profile/left", () => BattleProfileRuntime.ShowOnLeftCards, v => BattleProfileRuntime.ShowOnLeftCards = v,
-        XingShuConfigKeys.BattleProfileLeftCardButtonDefault);
+    s.Switch("battle-profile/left", () => BattleProfileRuntime.ShowInMenu, v => BattleProfileRuntime.ShowInMenu = v,
+        XingShuConfigKeys.BattleProfileMenuButtonDefault);
     s.Switch("battle-profile/hero", () => BattleProfileRuntime.ShowInHeroSelect, v => BattleProfileRuntime.ShowInHeroSelect = v,
         XingShuConfigKeys.BattleProfileHeroSelectButtonDefault);
-    s.Place("battle-profile/badge", TeamPanelPlace("左侧主页角标", PanelPlace.Profile));
 }
 
 // A part of the player panel on the left. Already stored with X to the right and Y downwards.

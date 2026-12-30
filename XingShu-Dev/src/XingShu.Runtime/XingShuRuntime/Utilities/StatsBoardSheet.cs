@@ -8,7 +8,7 @@ internal static class StatsInk
 {
     // By seat, as the game has them everywhere: red, green, blue, orange. Deep: in the shade.
     internal static readonly int[] Seat = { 0xFF4646, 0x94FF46, 0x4386F4, 0xFFB346 }, Deep = { 0xA81F28, 0x4E9A18, 0x1F4FA8, 0xB56A12 };
-    internal const int Chosen = 0x544C74, Mine = 0x5A5278, Button = 0x4A4460, Quiet = 0x9089A8, Bad = 0xFF7A7A;
+    internal const int Chosen = 0x544C74, Mine = 0x5A5278, Button = 0x4A4460, Quiet = 0x9089A8, Bad = 0xFF7A7A, Faint = 0x9DB9F0;
     internal const int LaneLight = 0x5B556E, LaneDark = 0x423D52, Stripe = 0x35304A, Nobody = 0x8F8AA0, NobodyDeep = 0x5F5A70;
     internal const int Paper = 0x221E30, Mvp = 0xE62980, Heal = 0x35D6B4, Coin = 0xFFC21E, CoinMark = 0x8A5A00;
 
@@ -49,7 +49,9 @@ internal enum StatsIcon
     // Drawn here.
     Heart, Skull, Cross, Give, Coin, Grave, Crown, Gear, Close, Left, Right,
     // For the screen on which characters are picked.
-    Star, Warning, Talk
+    Star, Warning, Talk,
+    // The star of somebody nobody has heard from.
+    Faint
 }
 
 // One shape, in the units of the design. Two sheets with the same marks look the same, so
@@ -415,6 +417,9 @@ internal static class StatsIcons
             case StatsIcon.Star:
                 Sparkle(mesh, box, .5f, .5f, .5f, .19f, PanelInk.Edge);
                 break;
+            case StatsIcon.Faint:
+                Sparkle(mesh, box, .5f, .5f, .5f, .19f, StatsInk.Faint);
+                break;
             case StatsIcon.Warning:
                 for (int layer = 0; layer < 2; layer++)
                     Shape(mesh, box, box.W * (layer == 0 ? .135f : .06f), layer == 0 ? PanelInk.Ink : PanelInk.Lit, .5f, .17f, .86f, .79f, .14f, .79f);
@@ -481,7 +486,7 @@ internal static class StatsIcons
     }
 
     // A star with four points.
-    private static void Sparkle(PanelMesh mesh, PanelBox box, float x, float y, float far, float near, int color)
+    internal static void Sparkle(PanelMesh mesh, PanelBox box, float x, float y, float far, float near, int color)
     {
         Poly(mesh, box, color, x, y - far, x + near, y, x, y + far, x - near, y);
         Poly(mesh, box, color, x - far, y, x, y - near, x + far, y, x, y + near);

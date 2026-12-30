@@ -10,7 +10,7 @@ internal static class PanelParts
 {
     // Layers of a card, from the bottom up. Native parts of the card are below them, and the
     // chips hang out from under the strip.
-    internal const int ChipOrder = 10, StripOrder = 11, TagOrder = 12, BuffOrder = 13, MedalOrder = 14, HandOrder = 15,
+    internal const int ChipOrder = 10, StripOrder = 11, TagOrder = 12, BuffOrder = 13, HandOrder = 15,
         TrayOrder = 16, ArrowOrder = 17;
 
     internal static Color32 Color(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);

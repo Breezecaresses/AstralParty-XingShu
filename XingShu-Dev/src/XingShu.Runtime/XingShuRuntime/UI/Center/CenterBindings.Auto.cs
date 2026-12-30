@@ -24,18 +24,6 @@ private static void BindAuto(CenterStore s)
         XingShuConfigKeys.AutoPraiseEnabledDefault);
     s.Choice("auto-praise/look", () => XingShuAutoPraise.Bless ? 1 : 0, v => XingShuAutoPraise.Bless = v == 1,
         XingShuConfigKeys.AutoPraiseBlessDefault ? 1 : 0);
-    PanelPlace like = PanelPlace.Like;
-    s.Place("auto-praise/like", new CenterPlace
-    {
-        Name = "点赞图标",
-        Scale = () => like.Scale, SetScale = v => like.SetScale(Mathf.Round(v * 20f) / 20f),
-        LeastScale = PanelPlace.LeastScale, MostScale = like.MostScale,
-        X = () => like.X, SetX = v => like.SetX(Mathf.Round(v)), LeastX = PanelPlace.LeastX, MostX = PanelPlace.MostX,
-        Y = () => like.Y, SetY = v => like.SetY(Mathf.Round(v)), LeastY = PanelPlace.LeastY, MostY = PanelPlace.MostY,
-        StepX = 4f, StepY = 4f,
-        Locked = () => like.Locked, SetLocked = like.SetLocked,
-        Reset = like.Reset,
-    });
 
     s.Switch("auto-screenshot/on", () => SettlementScreenshot.IsEnabled, SettlementScreenshot.SetEnabled,
         XingShuConfigKeys.AutoSettlementScreenshotEnabledDefault);

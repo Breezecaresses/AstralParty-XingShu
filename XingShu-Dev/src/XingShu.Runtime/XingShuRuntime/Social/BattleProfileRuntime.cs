@@ -37,9 +37,7 @@ namespace XingShuRuntime.Social
 
         private static BattleProfileRuntime _instance;
 
-        private readonly PanelGuard _panelGuard = new PanelGuard("battle-profile");
         private readonly BattleProfileRequestGate _requestGate = new BattleProfileRequestGate();
-        private PlayerPanelProfiles _panelProfiles;
 
         // Entry A: BattlePlayerInfoWindow button
         private GComponent _detailHost;
@@ -66,11 +64,9 @@ namespace XingShuRuntime.Social
         // Mid-match AccountInfoWindow guard state
         private bool _openedByUs;
         private bool _wasInBattleContext;
-        private bool _panelShown;
-        private bool _panelChanged;
         private float _scanAt;
         private float _guardScanAt;
-        private string _status = "局内点击玩家属性窗或左侧头像按钮即可查看个人主页";
+        private string _status = "对局里打开菜单，或者点玩家打开属性窗，就能查看个人主页";
 
         public static BattleProfileRuntime Instance => _instance;
 
@@ -94,12 +90,12 @@ namespace XingShuRuntime.Social
             }
         }
 
-        public static bool ShowOnLeftCards
+        public static bool ShowInMenu
         {
-            get => XingShuConfigService.GetBool(XingShuConfigKeys.BattleProfileLeftCardButton, XingShuConfigKeys.BattleProfileLeftCardButtonDefault);
+            get => XingShuConfigService.GetBool(XingShuConfigKeys.BattleProfileMenuButton, XingShuConfigKeys.BattleProfileMenuButtonDefault);
             set
             {
-                XingShuConfigService.SetBool(XingShuConfigKeys.BattleProfileLeftCardButton, value);
+                XingShuConfigService.SetBool(XingShuConfigKeys.BattleProfileMenuButton, value);
                 XingShuConfigService.Save();
             }
         }
@@ -132,12 +128,10 @@ namespace XingShuRuntime.Social
                 return;
             }
             _instance = this;
-            _panelProfiles = new PlayerPanelProfiles(IsRowEligible, SayRowProfile, ClickRowProfile);
         }
 
         private void OnDestroy()
         {
-            _panelProfiles?.Clear();
             DisposeDetailButton();
             DisposeAllHeroButtons();
             _requestGate.Reset();
@@ -162,7 +156,6 @@ namespace XingShuRuntime.Social
             {
                 if (!IsEnabled)
                 {
-                    _panelShown = false;
                     DisposeDetailButton();
                     DisposeAllHeroButtons();
                     _status = "局内查看主页已关闭";
@@ -170,8 +163,7 @@ namespace XingShuRuntime.Social
                 }
 
                 bool inBattle = IsInBattleScene();
-                _panelShown = inBattle && ShowOnLeftCards && !StreamPrivacyHands.Enabled;
-                _panelChanged = true;
+                if (inBattle && ShowInMenu && !StreamPrivacyHands.Enabled) EscRoster.OfferProfile(OpenFromMenu);
 
                 if (inBattle && ShowInDetailWindow && !StreamPrivacyHands.Enabled)
                 {
@@ -192,60 +184,19 @@ namespace XingShuRuntime.Social
                 }
 
                 _status = inBattle
-                    ? "局内就绪：点属性窗「个人主页」或左栏头像角标即可加好友/拉黑/查战绩"
-                    : (ShowInHeroSelect ? "选人阶段与局内均可一键查看真人玩家主页" : "进入对局后即可随时查看真人玩家个人主页");
+                    ? (XingShuMobileUIHelper.IsMobile ? "点左上角的菜单" : "按 Esc 打开菜单") + "，或者点玩家打开属性窗，就能查看主页"
+                    : (ShowInHeroSelect ? "选人时和对局里都可以查看真人玩家的主页" : "进入对局后可以查看真人玩家的主页");
             }
             catch (Exception ex)
             {
-                _panelShown = false;
                 _status = "局内查看主页暂不可用：" + ex.GetType().Name;
             }
         }
 
-        private void LateUpdate()
+        // Entry B: a button for every player in the menu of the match (EscRoster).
+        private void OpenFromMenu(BattlePlayerData data)
         {
-            if (!_panelGuard.Ready) return;
-            try
-            {
-                if (_panelShown && IsEnabled && ShowOnLeftCards)
-                {
-                    _panelProfiles.Tick(PanelPlace.Profile, _panelChanged);
-                }
-                else
-                {
-                    _panelProfiles.Clear();
-                }
-                _panelChanged = false;
-            }
-            catch (Exception ex)
-            {
-                _panelGuard.Report(ex);
-                _panelProfiles.Clear();
-            }
-        }
-
-        // =========================================================================
-        // Entry B: Left Player Column Quick Button (PlayerPanelProfiles)
-        // =========================================================================
-        private bool IsRowEligible(PanelRow row)
-        {
-            if (row == null || !row.Shown || row.Player == null || row.Player.player == null) return false;
-            RoomPlayer rp = row.Player.player;
-            return BattleProfilePolicy.CanInspectPlayer(rp.Id, rp.IsBot);
-        }
-
-        private string SayRowProfile(PanelRow row)
-        {
-            if (row == null || row.Player?.player == null) return null;
-            RoomPlayer rp = row.Player.player;
-            string nick = SafeNick(rp, isSelf: IsSelf(rp.Id));
-            return PanelTip.Line("查看 " + PanelTip.Plain(nick) + " 的主页", PanelInk.Lit, "点击可加好友 / 备注 / 拉黑 / 查战绩");
-        }
-
-        private void ClickRowProfile(PanelRow row)
-        {
-            if (!IsEnabled || row == null || row.Player?.player == null) return;
-            RequestOpenProfile(row.Player.player, closeDetailWindow: null);
+            if (IsEnabled && data?.player != null) RequestOpenProfile(data.player, closeDetailWindow: null);
         }
 
         // =========================================================================

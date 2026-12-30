@@ -55,7 +55,7 @@ namespace XingShuRuntime.UI
                 v => { if (!_suppressCallbacks) PartyDetectorRuntime.SetShowInRoom(v); });
             XingShuViewCardHelper.PlaceTopLeft(_showRoomToggle.GetComponent<RectTransform>(), new Vector2(20f, -78f), new Vector2(250f, 30f));
 
-            _showBattleToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowBattle", "在对局的左侧玩家栏显示", PartyDetectorRuntime.ShowInBattle,
+            _showBattleToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowBattle", "在对局的最左边显示", PartyDetectorRuntime.ShowInBattle,
                 v => { if (!_suppressCallbacks) PartyDetectorRuntime.SetShowInBattle(v); });
             XingShuViewCardHelper.PlaceTopLeft(_showBattleToggle.GetComponent<RectTransform>(), new Vector2(290f, -78f), new Vector2(250f, 30f));
 

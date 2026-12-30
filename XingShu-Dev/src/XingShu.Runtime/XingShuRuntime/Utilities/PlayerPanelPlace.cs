@@ -11,9 +11,8 @@ internal sealed class PanelPlace
     internal const float LeastScale = .7f, LeastX = -160f, MostX = 400f, LeastY = -140f, MostY = 140f;
 
     internal static readonly PanelPlace Strip = new PanelPlace("STRIP", 2.0f, 1.25f), Buffs = new PanelPlace("BUFFS", 2.0f, 1.25f),
-        Chips = new PanelPlace("CHIPS", 2.0f, 1.25f), Like = new PanelPlace("LIKE", 2.0f, 1.20f), Profile = new PanelPlace("PROFILE", 2.0f, 1.20f),
-        Hand = new PanelPlace("HAND", 2.0f, 1.30f), Tray = new PanelPlace("TRAY", 2.0f, 1.45f);
-    private static readonly PanelPlace[] All = { Strip, Buffs, Chips, Like, Profile, Hand, Tray };
+        Chips = new PanelPlace("CHIPS", 2.0f, 1.25f), Hand = new PanelPlace("HAND", 2.0f, 1.30f), Tray = new PanelPlace("TRAY", 2.0f, 1.45f);
+    private static readonly PanelPlace[] All = { Strip, Buffs, Chips, Hand, Tray };
 
     // Grows with every change, for the pages that show the values.
     internal static int Version { get; private set; }

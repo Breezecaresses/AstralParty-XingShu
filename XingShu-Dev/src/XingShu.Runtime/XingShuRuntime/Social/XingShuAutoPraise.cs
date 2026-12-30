@@ -21,16 +21,14 @@ namespace XingShuRuntime.Social
         private static readonly FieldInfo LockField = typeof(EventBridge).GetField("_isLocking", BindingFlags.Instance | BindingFlags.NonPublic);
         private static XingShuAutoPraise _instance;
         private readonly PraiseSelection _selection = new PraiseSelection();
-        private readonly PanelGuard _likesGuard = new PanelGuard("likes");
-        private PlayerPanelLikes _likes;
         private readonly List<UIBattleSettlement_Com_Item> _items = new List<UIBattleSettlement_Com_Item>();
         private readonly Dictionary<UIBattleSettlement_Com_Item, float> _seenAt = new Dictionary<UIBattleSettlement_Com_Item, float>();
         private BattleLogic _battle;
         private RoomInfo _room;
         private long _self;
-        private bool _settlement, _selfEasterEggLit, _shown, _changed;
+        private bool _settlement, _selfEasterEggLit, _shown;
         private float _scanAt, _sendAt;
-        private string _status = "已默认为本局全部真人玩家点赞，点击玩家的点赞图标可取消";
+        private string _status = "默认给本局全部真人玩家点赞";
 
         public static XingShuAutoPraise Instance { get { return _instance; } }
         public static bool IsEnabled
@@ -54,11 +52,10 @@ namespace XingShuRuntime.Social
         { if (host != null && host.GetComponent<XingShuAutoPraise>() == null) host.AddComponent<XingShuAutoPraise>(); }
         private void Awake()
         {
-            _likes = new PlayerPanelLikes(ReadLike, SayLike, ClickLike);
             if (_instance == null) _instance = this; else if (_instance != this) Destroy(this);
         }
         private void OnDestroy()
-        { _likes.Clear(); if (_instance == this) { _instance = null; NativePraiseAssets.Reset(); } }
+        { if (_instance == this) { _instance = null; NativePraiseAssets.Reset(); } }
 
         private bool SyncContext()
         {
@@ -98,44 +95,27 @@ namespace XingShuRuntime.Social
             return true;
         }
         // Bots cannot get a like, so they have no button.
-        private PanelLike ReadLike(PanelRow row)
+        private PanelLike ReadLike(BattlePlayerData data)
         {
-            bool self = row.Id == _self;
-            if (self ? !Represented(row.Player) : !Eligible(row.Player)) return PanelLike.None;
-            return (self ? _selfEasterEggLit : _selection.IsSelected(row.Id)) ? PanelLike.On : PanelLike.Off;
+            if (!_shown || !IsEnabled || data == null || data.player == null) return PanelLike.None;
+            long id = data.player.Id;
+            if (id == _self) return !Represented(data) ? PanelLike.None : _selfEasterEggLit ? PanelLike.On : PanelLike.Off;
+            if (!Eligible(data)) return PanelLike.None;
+            return _selection.IsConfirmed(id) || _selection.IsSubmitted(id) ? PanelLike.Sent : _selection.IsSelected(id) ? PanelLike.On : PanelLike.Off;
         }
-        private string SayLike(PanelRow row)
+        private void ClickLike(BattlePlayerData data)
         {
-            if (row.Id == _self) return PanelTip.Line("给自己点赞", PanelInk.Text, "小彩蛋，结算时不会生效");
-            if (_selection.IsConfirmed(row.Id)) return PanelTip.Line("已点赞", PanelInk.Lit, "无法撤回");
-            if (_selection.IsSubmitted(row.Id)) return PanelTip.Line("已提交点赞", PanelInk.Lit, "以原版结算为准");
-            return _selection.IsSelected(row.Id) ? PanelTip.Line("结算时会点赞", PanelInk.Lit, "点击可取消")
-                : PanelTip.Line("结算时不会点赞", PanelInk.Text, "点击可开启");
-        }
-        private void ClickLike(PanelRow row)
-        {
-            if (!IsEnabled || !SyncContext() || !Represented(row.Player)) return;
-            _changed = true;
-            if (row.Id == _self)
+            if (!IsEnabled || data == null || !SyncContext() || !Represented(data)) return;
+            long id = data.player.Id;
+            if (id == _self)
             {
                 _selfEasterEggLit = !_selfEasterEggLit;
                 ShowHint(_selfEasterEggLit ? "宝宝你是自恋吗，爱你哦" : "已收起自恋小彩蛋");
                 return;
             }
-            if (!Eligible(row.Player)) return;
-            if (_selection.IsSubmitted(row.Id)) ShowHint("点赞已提交，原版不支持撤回");
-            else if (_selection.Toggle(row.Id, true)) UpdateStatus();
-        }
-        private void LateUpdate()
-        {
-            if (!_likesGuard.Ready) return;
-            try
-            {
-                if (_shown) _likes.Tick(PanelPlace.Like, Bless, _changed);
-                else _likes.Clear();
-                _changed = false;
-            }
-            catch (Exception ex) { _likesGuard.Report(ex); _likes.Clear(); }
+            if (!Eligible(data)) return;
+            if (_selection.IsSubmitted(id)) ShowHint("点赞已提交，原版不支持撤回");
+            else if (_selection.Toggle(id, true)) UpdateStatus();
         }
         private void ShowHint(string text)
         {
@@ -200,14 +180,15 @@ namespace XingShuRuntime.Social
         private void UpdateStatus()
         {
             bool defaultAll = DefaultAllSelected;
+            string where = XingShuMobileUIHelper.IsMobile ? "点左上角的菜单" : "按 Esc 打开菜单";
             _status = _selection.SubmittedCount > 0 ? "本局已尝试提交 " + _selection.SubmittedCount + " 个点赞，以原版结算为准" :
                 _selection.PendingCount > 0
                     ? (defaultAll
-                        ? "已默认为本局全部真人玩家点赞，点击玩家的点赞图标可取消（当前 " + _selection.PendingCount + " 位）"
-                        : "已选择 " + _selection.PendingCount + " 位玩家，结算前可再次点击取消")
+                        ? "结算时会给 " + _selection.PendingCount + " 位玩家点赞，" + where + "可以改"
+                        : "结算时会给选中的 " + _selection.PendingCount + " 位玩家点赞，" + where + "可以改")
                     : (defaultAll
-                        ? "已取消本局的全部点赞，点击玩家的点赞图标可重新开启"
-                        : "本局默认不点赞，点击玩家的点赞图标可开启");
+                        ? "本局的点赞已全部取消，" + where + "可以重新选"
+                        : "本局默认不点赞，" + where + "可以选人");
         }
         private void Update()
         {
@@ -219,7 +200,7 @@ namespace XingShuRuntime.Social
                 if (!SyncContext()) { _self = 0; _shown = false; _selection.Begin(null, 0); _seenAt.Clear(); _status = "等待真人对局（观战和回放不点赞）"; return; }
                 EnsureDefaultSelections();
                 _shown = !StreamPrivacyHands.Enabled;
-                _changed = true;
+                if (_shown) EscRoster.OfferLike(ReadLike, ClickLike, Bless);
                 if (_settlement) SubmitSelected();
                 UpdateStatus();
             }

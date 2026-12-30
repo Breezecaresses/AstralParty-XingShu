@@ -401,12 +401,12 @@ internal static class CenterCatalog
         new CenterFeature
         {
             Group = "team", Id = "party-detector", Tab = 32, Title = "组队|标记", Old = "组队开黑查询 单排 谁和谁一队",
-            What = "标出谁和谁一起组队、可能一起组队，或者在同一个星社。同一组用同一种颜色。",
+            What = "标出谁和谁一起组队、可能一起组队，或者在同一个星社，也标出谁在用星枢。同一组用同一种颜色。对局里组队和星枢写在屏幕最左边：填满颜色的是确定的，只有边框的是推测。",
             First = new[]
             {
                 N("state"),
-                P("where", "标在哪里", "顶部汇总只列组队；选了“房间和选人”，顶部就不再汇总", "房间和选人", "对局左侧头像", "房间顶部汇总"),
-                S("tools", "标出谁在用星枢或其他插件", "有些是推测，可能不准"), B("again", "结果不对时", "重新查询"), N("result"),
+                P("where", "标在哪里", "顶部汇总只列组队；选了“房间和选人”，顶部就不再汇总", "房间和选人", "对局最左边", "房间顶部汇总"),
+                S("tools", "标出谁在用星枢或其他插件", "实心星是正在用星枢，空心星是用过但还没收到信号；其他插件写在信息条右边，是推测，可能不准"), B("again", "结果不对时", "重新查询"), N("result"),
             },
             More = new[]
             {
@@ -421,10 +421,9 @@ internal static class CenterCatalog
             First = new[]
             {
                 S("detail", "玩家属性窗内显示“个人主页”", "点角色打开属性和技能窗口时，在顶部放一个入口"),
-                S("left", "左侧头像旁显示快捷主页角标", "人机玩家不会显示"),
+                S("left", "对局菜单里显示“主页”按钮", "按 Esc 或点左上角的菜单，左边会列出每位玩家，自己也在里面"),
                 S("hero", "选人界面也显示“主页”按钮"),
             },
-            Places = new[] { "badge" },
         },
 
         // ── 自动处理 ──
@@ -446,8 +445,8 @@ internal static class CenterCatalog
         new CenterFeature
         {
             Group = "auto", Id = "auto-praise", Tab = 20, Title = "自动|点赞", Old = "结算自动点赞 祝",
-            What = "结算时自动点赞。不想赞谁，对局中点掉他头像旁的图标。",
-            First = new[] { G("look", "图标", null, "大拇指", "祝") }, Places = new[] { "like" },
+            What = "结算时自动点赞。不想赞谁，对局中按 Esc 或点左上角的菜单，在左边的名单里点一下。",
+            First = new[] { G("look", "图标", null, "大拇指", "祝") },
         },
         new CenterFeature
         {

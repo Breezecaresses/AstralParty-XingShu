@@ -39,11 +39,12 @@ class HeroPickContracts(unittest.TestCase):
         for ours, theirs in (("Mint", "Mint"), ("MintSoft", "MintSoft"), ("Sky", "Sky"), ("SkySoft", "SkySoft"),
                              ("AmberSoft", "AmberSoft"), ("AlarmSoft", "CrimsonSoft"), ("Card", "Card")):
             self.assertEqual(number(DRAW, ours), number(chrome, theirs), ours)
-        groups = PARTY.split("GroupBattleColors =", 1)[1].split("};", 1)[0]
-        ours = [int(found, 16) for found in re.search(r"int\[\] Group = \{([^}]*)\}", DRAW).group(1).replace("0x", "").split(",")]
-        self.assertEqual(ours, colors(groups))
-        for ours, theirs in (("Live", "XingShuLiveBattle"), ("Used", "XingShuUserBattle"), ("Other", "OtherModBattle")):
-            self.assertEqual([number(DRAW, ours)], colors(PARTY.split(theirs + " =", 1)[1].split(";", 1)[0]), ours)
+        self.assertEqual([number(DRAW, "Other")], colors(PARTY.split("OtherModBattle =", 1)[1].split(";", 1)[0]))
+        # A match takes the colors of a team and of XingShu itself from here.
+        mark = PARTY.split("PanelMark Mark(PanelRow", 1)[1].split("internal static string Say(", 1)[0]
+        self.assertIn("PickInk.Group[", mark)
+        self.assertNotIn("new Color(", mark)
+        self.assertIn("PickInk.Live", read("Utilities/PlayerPanelTags.cs"))
 
     def test_showing_somebody_asks_no_server(self):
         credit = CREDIT.split("internal static void Tell(PickPlayer", 1)[1].split("private void DisposeCardOverlays(", 1)[0]

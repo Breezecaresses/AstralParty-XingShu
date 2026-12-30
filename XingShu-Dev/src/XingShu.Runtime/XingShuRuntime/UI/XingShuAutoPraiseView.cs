@@ -1,4 +1,3 @@
-using System;
 using XingShuRuntime.Social;
 using XingShuRuntime.Utilities;
 using FairyGUI;
@@ -21,11 +20,8 @@ namespace XingShuRuntime.UI
         }
 
         private readonly GameObject _root;
-        private readonly XingShuHandPanelPeek _peek;
         private readonly Choice[] _choices = new Choice[2];
-        private Action _afterChoicePeek;
         private Toggle _autoPraiseToggle;
-        private XingShuPanelPlaceRows _place;
         private int _shown = -1;
         private bool _suppressCallbacks;
 
@@ -34,7 +30,6 @@ namespace XingShuRuntime.UI
         internal XingShuAutoPraiseView(Transform parent)
         {
             _root = XingShuUIFactory.CreateUIObject("Page_AutoPraise", parent.gameObject);
-            _peek = XingShuHandPanelPeek.Attach(_root, XingShuHandPanelPeek.IsInBattleScene);
             BuildUI();
             UpdateSync();
         }
@@ -43,13 +38,12 @@ namespace XingShuRuntime.UI
         {
             XingShuViewCardHelper.CreatePageScroll(_root, "AutoPraiseScrollView", out GameObject content);
 
-            const float placeAt = 128f;
-            GameObject praiseCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_AutoPraise", placeAt + XingShuPanelPlaceRows.Height + 6f);
+            GameObject praiseCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_AutoPraise", 134f);
             Text praiseTitle = XingShuUIFactory.CreateText(praiseCard, "PraiseTitle", "结算自动点赞", 18, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(praiseTitle.rectTransform, new Vector2(20f, -12f), new Vector2(320f, 24f));
 
             Text praiseDesc = XingShuUIFactory.CreateText(praiseCard, "PraiseDesc",
-                "在对局里点击玩家的点赞图标，选择结算时是否为其点赞：彩色表示会点赞，再次点击可取消。人机玩家没有点赞图标",
+                "对局中按 Esc 或点左上角的菜单，左边会列出每位玩家，点一下“会点赞”就改成“不点赞”。人机玩家不能点赞",
                 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceStretchTop(praiseDesc.rectTransform, 38f, 20f, 40f);
 
@@ -61,16 +55,13 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopLeft(iconLabel.rectTransform, new Vector2(20f, -70f), new Vector2(76f, 44f));
             _choices[0] = AddChoice(praiseCard, "PraiseIconThumb", "点赞", false, 104f);
             _choices[1] = AddChoice(praiseCard, "PraiseIconBless", "祝", true, 232f);
-            _afterChoicePeek = _peek.After(_choices[0].Button, _choices[1].Button);
-
-            _place = new XingShuPanelPlaceRows(praiseCard, "LikePlace", "点赞图标", PanelPlace.Like, placeAt);
         }
 
         private Choice AddChoice(GameObject card, string id, string label, bool bless, float x)
         {
             var choice = new Choice { Bless = bless };
             choice.Button = XingShuViewCardHelper.CreateActionButton(card, id, label,
-                () => { XingShuAutoPraise.Bless = bless; UpdateSync(); _afterChoicePeek?.Invoke(); }, 120f, 44f, 14);
+                () => { XingShuAutoPraise.Bless = bless; UpdateSync(); }, 120f, 44f, 14);
             XingShuViewCardHelper.PlaceTopLeft(choice.Button.GetComponent<RectTransform>(), new Vector2(x, -70f), new Vector2(120f, 44f));
             choice.Button.GetComponentInChildren<Text>().rectTransform.offsetMin = new Vector2(40f, 0f);
 
@@ -85,7 +76,6 @@ namespace XingShuRuntime.UI
 
         internal void UpdateSync()
         {
-            _place.Sync();
             // The pictures belong to the panel, which lets go of them after a match.
             foreach (Choice choice in _choices)
             {

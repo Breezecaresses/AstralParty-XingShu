@@ -142,7 +142,7 @@ namespace XingShuRuntime.UI
                 () => { PanelPlace.ResetAll(); UpdateSync(); afterWholeReset?.Invoke(); }, 144f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(wholeBtn.GetComponent<RectTransform>(), new Vector2(-20f, -66f), new Vector2(144f, 30f));
             afterWholeReset = _peek.After(wholeBtn);
-            Text wholeHint = XingShuUIFactory.CreateText(card, "ResetPlayerPanelHint", "包括 Buff 图标、关键筹码、点赞和手牌", 12,
+            Text wholeHint = XingShuUIFactory.CreateText(card, "ResetPlayerPanelHint", "包括 Buff 图标、关键筹码和手牌", 12,
                 XingShuUITheme.SecondaryText, TextAnchor.MiddleRight);
             // Up to here from the left, which puts it below its button on a phone.
             wholeHint.rectTransform.anchorMin = new Vector2(0f, 1f);
