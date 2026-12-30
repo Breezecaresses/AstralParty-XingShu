@@ -210,6 +210,8 @@ export function installKindLabel(kind: string): string {
       return 'Bundle 替换';
     case 'plugin_mod':
       return '星枢插件 (.dll)';
+    case 'skin_pack':
+      return '精细皮肤包';
     case 'external_archive':
       return '外部整包';
     default:

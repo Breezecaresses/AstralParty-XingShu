@@ -18,6 +18,8 @@ internal interface IVoiceGame
 
 	bool TryGetVoice(int configId, out VoiceEvent voice);
 
+	bool TryInterceptCustomVoice(int configId);
+
 	uint Play(VoiceEvent voice, VoicePlay play);
 
 	void Forget(VoicePlay play);

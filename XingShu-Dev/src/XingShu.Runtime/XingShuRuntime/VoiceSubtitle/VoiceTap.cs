@@ -242,6 +242,10 @@ internal sealed class VoiceTap
 				}
 				return false;
 			}
+			if (_game.TryInterceptCustomVoice(configId))
+			{
+				return true;
+			}
 			voicePlay = new VoicePlay(voice, _game.Language, _game.Now);
 			voicePlay.Unheard = _cheers.Muted(voice.Name, voicePlay.StartedAt);
 			num = _game.Play(voice, voicePlay);

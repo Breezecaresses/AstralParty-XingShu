@@ -130,6 +130,14 @@ internal sealed class StaticPortraitGUI : MonoBehaviour
 		}
 		try
 		{
+			XingShuRuntime.SkinEngine.XingShuSkinRuntime.Install(host);
+		}
+		catch (Exception ex)
+		{
+			Debug.LogWarning("[XingShu SkinRuntime] 自动挂载精细皮肤框架异常: " + ex.Message);
+		}
+		try
+		{
 			if (XingShuMobileUIHelper.IsMobile)
 			{
 				AssistBall.RegisterAction("static_portrait", "静态立绘配置", Toggle, 30, "自定义基础前缀与 MODIMG/MODOUT 路径", "\ud83d\uddbc\ufe0f", () => IsEnabled);

@@ -43,6 +43,13 @@ namespace XingShuRuntime.UI
         private Button _createModOutBtn;
         private string _stagedModOutPath = "";
 
+        // Card 0.5: 星枢精细皮肤运行框架 (xingshu/skins)
+        private Toggle _skinEngineToggle;
+        private Text _skinEngineSummaryText;
+        private Text _skinEngineDirText;
+        private Button _createSkinDirBtn;
+        private int _lastObservedSkinRev = -1;
+
         // Card 5: 操作栏与状态反馈
         private Text _statusMsgText;
 
@@ -104,6 +111,9 @@ namespace XingShuRuntime.UI
 
             // 0. 特色功能卡片 (Feature Header Card: 76px)
             BuildHeaderCard(contentArea);
+
+            // 0.5 星枢精细皮肤运行框架卡片 (Card 0.5: 178px)
+            BuildSkinEngineCard(contentArea);
 
             // 1. 运行时开关控制 (Card 1: 136px)
             BuildSwitchCard(contentArea);
@@ -200,6 +210,110 @@ namespace XingShuRuntime.UI
             btRt.pivot = new Vector2(0.5f, 0.5f);
             btRt.offsetMin = Vector2.zero;
             btRt.offsetMax = Vector2.zero;
+        }
+
+        private void BuildSkinEngineCard(GameObject parent)
+        {
+            GameObject card = CreateCardContainer(parent, "Card_SkinEngine", 178f);
+
+            Text title = XingShuUIFactory.CreateText(card, "Title", "星枢精细皮肤运行框架 (xingshu/skins)", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            RectTransform tRt = title.rectTransform;
+            tRt.anchorMin = new Vector2(0f, 1f);
+            tRt.anchorMax = new Vector2(1f, 1f);
+            tRt.pivot = new Vector2(0f, 1f);
+            tRt.anchoredPosition = new Vector2(20f, -14f);
+            tRt.sizeDelta = new Vector2(-40f, 22f);
+
+            _skinEngineToggle = XingShuUIFactory.CreateToggle(card, "Toggle_SkinEngine", "启用多页高帧小人、战斗分阶段演出、打击音效与前景视频热载", XingShuRuntime.SkinEngine.XingShuSkinRuntime.IsMasterEnabled, delegate(bool val)
+            {
+                if (_suppressCallbacks) return;
+                XingShuRuntime.SkinEngine.XingShuSkinRuntime.IsMasterEnabled = val;
+                RefreshSkinEngineCard();
+            });
+            FormatToggleLayout(_skinEngineToggle, -42f);
+
+            _skinEngineSummaryText = XingShuUIFactory.CreateText(card, "Summary", XingShuRuntime.SkinEngine.XingShuSkinRuntime.SummaryText, 12, XingShuUITheme.CyanAccent, TextAnchor.MiddleLeft);
+            RectTransform sRt = _skinEngineSummaryText.rectTransform;
+            sRt.anchorMin = new Vector2(0f, 1f);
+            sRt.anchorMax = new Vector2(1f, 1f);
+            sRt.pivot = new Vector2(0f, 1f);
+            sRt.anchoredPosition = new Vector2(20f, -74f);
+            sRt.sizeDelta = new Vector2(-40f, 20f);
+
+            _skinEngineDirText = XingShuUIFactory.CreateText(card, "DirPath", "", 11, XingShuUITheme.MutedText, TextAnchor.MiddleLeft);
+            RectTransform dRt = _skinEngineDirText.rectTransform;
+            dRt.anchorMin = new Vector2(0f, 1f);
+            dRt.anchorMax = new Vector2(1f, 1f);
+            dRt.pivot = new Vector2(0f, 1f);
+            dRt.anchoredPosition = new Vector2(20f, -98f);
+            dRt.sizeDelta = new Vector2(-40f, 20f);
+
+            Button reloadBtn = XingShuViewCardHelper.CreateActionButton(card, "ReloadSkinsBtn", "热重载皮肤包", () =>
+            {
+                XingShuRuntime.SkinEngine.XingShuSkinRuntime.HotReload();
+                RefreshSkinEngineCard();
+                if (StaticPortraitGUI.Instance != null)
+                {
+                    StaticPortraitGUI.Instance.SetStatusMessage("精细皮肤包已热重载", 3f);
+                }
+            }, 130f, 32f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(reloadBtn.GetComponent<RectTransform>(), new Vector2(20f, -130f), new Vector2(130f, 32f));
+
+            Button openDirBtn = XingShuViewCardHelper.CreateActionButton(card, "OpenSkinDirBtn", "打开 skins 目录", () =>
+            {
+                string dir = XingShuRuntime.SkinEngine.XingShuSkinRuntime.SkinsDirectory;
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    try { Directory.CreateDirectory(dir); } catch { }
+                    if (StaticPortraitGUI.Instance != null) StaticPortraitGUI.Instance.OpenFolderInternal(dir);
+                    RefreshSkinEngineCard();
+                }
+            }, 144f, 32f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(openDirBtn.GetComponent<RectTransform>(), new Vector2(160f, -130f), new Vector2(144f, 32f));
+
+            _createSkinDirBtn = XingShuViewCardHelper.CreateActionButton(card, "CreateSkinDirBtn", "创建 skins 目录", () =>
+            {
+                string dir = XingShuRuntime.SkinEngine.XingShuSkinRuntime.SkinsDirectory;
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    if (StaticPortraitGUI.Instance != null) StaticPortraitGUI.Instance.CreateFolderInternal(dir);
+                    else { try { Directory.CreateDirectory(dir); } catch { } }
+                    XingShuRuntime.SkinEngine.XingShuSkinRuntime.HotReload();
+                    RefreshSkinEngineCard();
+                }
+            }, 140f, 32f, 12);
+            XingShuViewCardHelper.PlaceTopLeft(_createSkinDirBtn.GetComponent<RectTransform>(), new Vector2(314f, -130f), new Vector2(140f, 32f));
+
+            RefreshSkinEngineCard();
+        }
+
+        private void RefreshSkinEngineCard()
+        {
+            if (_skinEngineSummaryText != null)
+            {
+                _skinEngineSummaryText.text = XingShuRuntime.SkinEngine.XingShuSkinRuntime.SummaryText;
+            }
+            string dir = XingShuRuntime.SkinEngine.XingShuSkinRuntime.SkinsDirectory ?? "";
+            bool exists = false;
+            try { exists = !string.IsNullOrEmpty(dir) && Directory.Exists(dir); } catch { }
+            if (_skinEngineDirText != null)
+            {
+                _skinEngineDirText.text = $"皮肤包目录（支持 skin.json / content.json）: {dir.Replace('\\', '/')}";
+            }
+            if (_createSkinDirBtn != null)
+            {
+                _createSkinDirBtn.gameObject.SetActive(!exists);
+            }
+            if (_skinEngineToggle != null)
+            {
+                bool on = XingShuRuntime.SkinEngine.XingShuSkinRuntime.IsMasterEnabled;
+                if (_skinEngineToggle.isOn != on)
+                {
+                    _suppressCallbacks = true;
+                    try { _skinEngineToggle.isOn = on; } finally { _suppressCallbacks = false; }
+                }
+            }
+            _lastObservedSkinRev = XingShuRuntime.SkinEngine.XingShuSkinRuntime.Revision;
         }
 
         private void BuildSwitchCard(GameObject parent)
@@ -969,10 +1083,15 @@ namespace XingShuRuntime.UI
             }
 
             // 4. 磁盘目录状态检测节流 (1.0 秒检测一次，规避高频 I/O 顿挫)
+            if (XingShuRuntime.SkinEngine.XingShuSkinRuntime.Revision != _lastObservedSkinRev)
+            {
+                RefreshSkinEngineCard();
+            }
             if (Time.unscaledTime - _lastDiskCheckTime > 1.0f)
             {
                 _lastDiskCheckTime = Time.unscaledTime;
                 RefreshDirectoryStatuses();
+                RefreshSkinEngineCard();
             }
         }
     }

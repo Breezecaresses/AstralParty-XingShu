@@ -61,6 +61,7 @@ def main():
     patcher, bootstrap = shared.build_bootstrap()
     boot_path = out / "AstralParty.Runtime.bootstrap.dll"
     thinking_path = out / "AstralParty.Runtime.thinking.dll"
+    modimg_path = out / "AstralParty.Runtime.modimg.dll"
     patched_path = out / "AstralParty.Runtime.dll"
     subprocess.run([str(patcher), str(runtime_path), str(bootstrap), str(boot_path),
                     shared.sha(runtime_path.read_bytes()), shared.LEGACY['bootstrapType']], check=True)
@@ -70,7 +71,10 @@ def main():
     subprocess.run([shared.PWSH, "-NoProfile", "-File", str(ROOT / "tools/verify_thinking_time.ps1"),
                     "-Before", str(boot_path), "-After", str(thinking_path)], check=True)
     subprocess.run([shared.PWSH, "-NoProfile", "-File", str(ROOT / "tools/patch_modimg_loader.ps1"),
-                    "-InputDll", str(thinking_path), "-OutputDll", str(patched_path),
+                    "-InputDll", str(thinking_path), "-OutputDll", str(modimg_path),
+                    "-HooksDll", str(hooks_path)], check=True)
+    subprocess.run([shared.PWSH, "-NoProfile", "-File", str(ROOT / "tools/patch_skin_engine.ps1"),
+                    "-InputDll", str(modimg_path), "-OutputDll", str(patched_path),
                     "-HooksDll", str(hooks_path)], check=True)
     runtime.m_Script = patched_path.read_bytes().decode("utf8", errors="surrogateescape")
     runtime.save()

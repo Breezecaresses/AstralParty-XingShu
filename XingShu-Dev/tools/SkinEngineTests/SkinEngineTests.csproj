@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net7.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../../src/XingShu.Runtime/XingShu/Bridge/BridgeJson.cs" Link="BridgeJson.cs" />
+    <Compile Include="../../src/XingShu.Runtime/XingShu/Bridge/BridgeEnvelope.cs" Link="BridgeEnvelope.cs" />
+    <Compile Include="../../src/XingShu.Runtime/XingShu/Bridge/BridgeProtocol.cs" Link="BridgeProtocol.cs" />
+    <Compile Include="../../src/XingShu.Runtime/XingShu/Platform/PlatformProfile.cs" Link="PlatformProfile.cs" />
+    <Compile Include="../../src/XingShu.Runtime/XingShu/Platform/PlatformProfiles.Generated.cs" Link="PlatformProfiles.Generated.cs" />
+    <Compile Include="../../src/XingShu.Runtime/XingShu/Spectator/SpectatorHandPayload.cs" Link="SpectatorHandPayload.cs" />
+    <Compile Include="../../src/XingShu.Runtime/XingShuRuntime/SkinEngine/SkinPackModel.cs" Link="SkinPackModel.cs" />
+    <Compile Include="../../src/XingShu.Runtime/XingShuRuntime/SkinEngine/SkinPackParser.cs" Link="SkinPackParser.cs" />
+    <Compile Include="../../src/XingShu.Runtime/XingShuRuntime/SkinEngine/SkinPlaybackCore.cs" Link="SkinPlaybackCore.cs" />
+    <Compile Include="../../src/XingShu.Runtime/XingShuRuntime/SkinEngine/SkinWavDecoder.cs" Link="SkinWavDecoder.cs" />
+  </ItemGroup>
+</Project>

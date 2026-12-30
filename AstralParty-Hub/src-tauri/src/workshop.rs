@@ -80,6 +80,14 @@ const FORBIDDEN_PLUGIN_EXTS: &[&str] = &[
     ".msi", ".msp", ".sh", ".so", ".dex", ".apk", ".jar",
     ".scr", ".com", ".pif", ".lnk", ".module",
 ];
+const MAX_SKIN_PACK_ENTRIES: usize = 1500;
+const MAX_SKIN_PACK_UNCOMPRESSED_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_SINGLE_SKIN_FILE_BYTES: u64 = 128 * 1024 * 1024;
+const ALLOWED_SKIN_PACK_EXTS: &[&str] = &[
+    ".json", ".png", ".jpg", ".jpeg", ".webp",
+    ".wav", ".mp3", ".ogg", ".m4a", ".flac",
+    ".usm", ".mp4", ".webm", ".txt", ".md",
+];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1341,6 +1349,463 @@ fn install_plugin_entries_with_meta(
             .map(|s| s.to_ascii_lowercase()),
     };
     plugin_transaction::install(root, receipt, staged, replace_existing)
+}
+
+fn sanitize_skin_folder_name(raw: &str, mod_id: &str) -> String {
+    let mut clean: String = raw
+        .trim()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') { c } else { '_' })
+        .collect();
+    while clean.starts_with('.') || clean.starts_with('_') {
+        clean.remove(0);
+    }
+    if clean.is_empty()
+        || clean.eq_ignore_ascii_case("xingshu")
+        || clean.eq_ignore_ascii_case("skins")
+        || clean.eq_ignore_ascii_case("plugins")
+        || plugin_transaction::reserved_component(&clean)
+    {
+        clean = mod_id
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') { c } else { '_' })
+            .collect();
+        while clean.starts_with('.') {
+            clean.remove(0);
+        }
+    }
+    if clean.is_empty() {
+        "skin_pack".into()
+    } else {
+        clean.truncate(64);
+        clean
+    }
+}
+
+fn sanitize_skin_rel_under_skins(rel: &str) -> Option<String> {
+    if rel.is_empty() || rel.len() > 260 || rel.contains('\0') || rel.contains(':') || rel.contains('\r') || rel.contains('\n') {
+        return None;
+    }
+    let norm = rel.replace('\\', "/");
+    if norm.starts_with('/') || norm.ends_with('/') {
+        return None;
+    }
+    let parts: Vec<&str> = norm.split('/').collect();
+    if parts.len() < 2 || parts.len() > 6 {
+        return None;
+    }
+    for (i, seg) in parts.iter().enumerate() {
+        if seg.is_empty()
+            || *seg == "."
+            || *seg == ".."
+            || seg.starts_with("._")
+            || seg.starts_with(' ')
+            || plugin_transaction::reserved_component(seg)
+            || seg.eq_ignore_ascii_case("__MACOSX")
+        {
+            return None;
+        }
+        if i == 0 && (seg.starts_with('.') || seg.eq_ignore_ascii_case("xingshu")) {
+            return None;
+        }
+    }
+    let leaf = *parts.last()?;
+    let ext = lower_file_ext(leaf);
+    if ext.is_empty()
+        || FORBIDDEN_ARCHIVE_EXTS.iter().any(|f| *f == ext)
+        || FORBIDDEN_PLUGIN_EXTS.iter().any(|f| *f == ext)
+        || !ALLOWED_SKIN_PACK_EXTS.iter().any(|a| *a == ext)
+    {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+fn validate_skin_pack_target(root: &Path, target_rel: &str) -> HubResult<(String, PathBuf)> {
+    let norm = target_rel.trim().replace('\\', "/");
+    let sub = norm
+        .strip_prefix("xingshu/skins/")
+        .ok_or_else(|| HubError::security_violation("精细皮肤包目标路径不在星枢皮肤目录范围内。"))?;
+    let clean_sub = sanitize_skin_rel_under_skins(sub)
+        .ok_or_else(|| HubError::security_violation("精细皮肤包文件路径不符合安全白名单规范。"))?;
+    let full_rel = format!("xingshu/skins/{clean_sub}");
+    let abs = confined(root, &full_rel)?;
+    Ok((full_rel, abs))
+}
+
+fn extract_skin_pack_entries_from_zip(
+    archive_bytes: &[u8],
+    mod_id: &str,
+) -> HubResult<Vec<StagedPluginFile>> {
+    let cursor = std::io::Cursor::new(archive_bytes);
+    let mut zf = zip::ZipArchive::new(cursor)
+        .map_err(|_| HubError::invalid_manifest("下载的皮肤压缩包已损坏，无法读取。"))?;
+    if zf.is_empty() || zf.len() > MAX_ZIP_ENTRIES {
+        return Err(HubError::security_violation("压缩包文件条目数量异常。"));
+    }
+
+    let mut entries_meta: Vec<(usize, Vec<String>)> = Vec::new();
+    let mut skin_json_dirs: Vec<Vec<String>> = Vec::new();
+    let mut manifest_dirs: HashSet<String> = HashSet::new();
+    let mut content_dirs: Vec<Vec<String>> = Vec::new();
+
+    for idx in 0..zf.len() {
+        let entry = zf
+            .by_index(idx)
+            .map_err(|e| HubError::invalid_manifest(format!("读取压缩包条目失败：{e}")))?;
+        if entry.is_symlink() {
+            return Err(HubError::security_violation("出于安全限制，压缩包禁止包含符号链接。"));
+        }
+        if entry.is_dir() {
+            continue;
+        }
+        let raw_name = crate::security::archive_guard::decode_zip_entry_name(entry.name_raw())
+            .replace('\\', "/");
+        let clean = PathGuard::sanitize_relative_path(&raw_name)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let segs: Vec<String> = clean
+            .split('/')
+            .filter(|s| !s.is_empty() && *s != ".")
+            .map(ToOwned::to_owned)
+            .collect();
+        if segs.is_empty()
+            || segs.iter().any(|s| s == ".." || s.eq_ignore_ascii_case("__MACOSX") || s.starts_with("._"))
+        {
+            continue;
+        }
+        let leaf = segs.last().map(String::as_str).unwrap_or("");
+        let dir_segs = segs[..segs.len() - 1].to_vec();
+        if leaf.eq_ignore_ascii_case("skin.json") {
+            skin_json_dirs.push(dir_segs);
+        } else if leaf.eq_ignore_ascii_case("manifest.json") {
+            manifest_dirs.insert(dir_segs.join("/").to_ascii_lowercase());
+        } else if leaf.eq_ignore_ascii_case("content.json") {
+            content_dirs.push(dir_segs);
+        }
+        entries_meta.push((idx, segs));
+    }
+
+    let root_prefix: Option<Vec<String>> = if let Some(best) = skin_json_dirs.iter().min_by_key(|d| d.len()) {
+        Some(best.clone())
+    } else {
+        content_dirs
+            .iter()
+            .filter(|d| manifest_dirs.contains(&d.join("/").to_ascii_lowercase()))
+            .min_by_key(|d| d.len())
+            .cloned()
+    };
+
+    let Some(root_prefix) = root_prefix else {
+        return Ok(Vec::new());
+    };
+
+    let raw_folder = root_prefix
+        .last()
+        .map(String::as_str)
+        .unwrap_or(mod_id);
+    let pack_folder = sanitize_skin_folder_name(raw_folder, mod_id);
+
+    let mut staged = Vec::new();
+    let mut seen_targets = plugin_transaction::PluginPaths::default();
+    let mut total_uncompressed: u64 = 0;
+
+    for (idx, segs) in entries_meta {
+        if segs.len() <= root_prefix.len() {
+            continue;
+        }
+        let matches_root = root_prefix
+            .iter()
+            .enumerate()
+            .all(|(i, p)| segs[i].eq_ignore_ascii_case(p));
+        if !matches_root {
+            continue;
+        }
+        let tail = &segs[root_prefix.len()..];
+        let leaf = tail.last().map(String::as_str).unwrap_or("");
+        let ext = lower_file_ext(leaf);
+        if FORBIDDEN_ARCHIVE_EXTS.iter().any(|f| *f == ext)
+            || FORBIDDEN_PLUGIN_EXTS.iter().any(|f| *f == ext)
+        {
+            return Err(HubError::security_violation(format!(
+                "安全拦截：精细皮肤包禁止包含可执行程序或脚本（{leaf}）。"
+            )));
+        }
+        if !ALLOWED_SKIN_PACK_EXTS.iter().any(|a| *a == ext) {
+            return Err(HubError::security_violation(format!(
+                "精细皮肤包包含不支持的文件类型：{leaf}"
+            )));
+        }
+
+        let mut rel_parts = Vec::with_capacity(tail.len() + 1);
+        rel_parts.push(pack_folder.clone());
+        rel_parts.extend(tail.iter().cloned());
+        let sub_rel = sanitize_skin_rel_under_skins(&rel_parts.join("/"))
+            .ok_or_else(|| HubError::security_violation(format!("皮肤包路径不符合安全规范：{leaf}")))?;
+        let full_rel = format!("xingshu/skins/{sub_rel}");
+        seen_targets.add(&full_rel, false)?;
+        if staged.len() >= MAX_SKIN_PACK_ENTRIES {
+            return Err(HubError::security_violation("精细皮肤包内文件数量超出上限。"));
+        }
+
+        let mut entry = zf
+            .by_index(idx)
+            .map_err(|e| HubError::invalid_manifest(format!("读取皮肤压缩包条目失败：{e}")))?;
+        let mut data = Vec::new();
+        entry
+            .by_ref()
+            .take(MAX_SINGLE_SKIN_FILE_BYTES + 1)
+            .read_to_end(&mut data)
+            .map_err(|e| HubError::storage_error(e.to_string()))?;
+        if (data.len() as u64) > MAX_SINGLE_SKIN_FILE_BYTES {
+            return Err(HubError::security_violation("皮肤包单文件体积超出安全上限。"));
+        }
+        total_uncompressed = total_uncompressed.saturating_add(data.len() as u64);
+        if total_uncompressed > MAX_SKIN_PACK_UNCOMPRESSED_BYTES {
+            return Err(HubError::security_violation("皮肤压缩包解压总大小超出安全上限。"));
+        }
+
+        if tail.len() == 1 && leaf.eq_ignore_ascii_case("skin.json") {
+            let text = std::str::from_utf8(&data)
+                .map_err(|_| HubError::invalid_manifest("skin.json 不是有效的 UTF-8 文本。"))?;
+            let parsed: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+                .map_err(|_| HubError::invalid_manifest("skin.json JSON 格式无效。"))?;
+            if parsed.get("entries").and_then(|v| v.as_array()).is_none() {
+                return Err(HubError::invalid_manifest("skin.json 缺少有效的 entries 配置。"));
+            }
+        }
+
+        let digest = sha256_hex(&data);
+        staged.push(StagedPluginFile {
+            target_rel: full_rel,
+            expected_sha256: digest,
+            bytes: data,
+        });
+    }
+
+    if staged.is_empty() {
+        return Err(HubError::invalid_manifest("皮肤压缩包中未检测到有效的可安装文件。"));
+    }
+    Ok(staged)
+}
+
+fn skin_pack_folder_from_target(target: &str) -> HubResult<String> {
+    target
+        .strip_prefix("xingshu/skins/")
+        .and_then(|sub| sub.split_once('/'))
+        .map(|(dir, _)| dir.to_owned())
+        .ok_or_else(|| HubError::invalid_manifest("皮肤包目标路径缺少根目录。"))
+}
+
+fn skin_disabled_dir(root: &Path, mod_id: &str) -> HubResult<PathBuf> {
+    let clean_id = sanitize_mod_id(mod_id)?;
+    confined(root, &format!(".xingshu-mods/skin-disabled/{clean_id}"))
+}
+
+fn prune_empty_skin_dirs(root: &Path, target_abs: &Path) {
+    let Ok(skins_root) = confined(root, "xingshu/skins") else {
+        return;
+    };
+    let mut cur = target_abs.parent().map(Path::to_path_buf);
+    while let Some(dir) = cur {
+        if dir == skins_root || !dir.starts_with(&skins_root) {
+            break;
+        }
+        let is_empty = fs::read_dir(&dir)
+            .map(|mut it| it.next().is_none())
+            .unwrap_or(false);
+        if !is_empty || fs::remove_dir(&dir).is_err() {
+            break;
+        }
+        cur = dir.parent().map(Path::to_path_buf);
+    }
+}
+
+fn check_skin_pack_conflicts(root: &Path, mod_id: &str, pack_folder: &str) -> HubResult<()> {
+    let receipts_dir = confined(root, ".xingshu-mods/workshop-receipts")?;
+    if !receipts_dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(&receipts_dir)
+        .map_err(|e| HubError::storage_error(e.to_string()))?
+        .flatten()
+    {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(other_id) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if other_id.eq_ignore_ascii_case(mod_id) {
+            continue;
+        }
+        let Ok(Some(other)) = read_workshop_receipt(root, other_id) else {
+            continue;
+        };
+        if other.install_kind != "skin_pack" || other.phase == "restored" {
+            continue;
+        }
+        for f in &other.files {
+            if let Ok(other_folder) = skin_pack_folder_from_target(&f.target) {
+                if other_folder.eq_ignore_ascii_case(pack_folder) {
+                    return Err(HubError::new(
+                        "MOD_TARGET_CONFLICT",
+                        format!("皮肤目录「{pack_folder}」已由「{}」占用，请先卸载冲突模组。", other.name),
+                        "WORKSHOP",
+                    )
+                    .with_recoverable(true));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn uninstall_skin_pack(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()> {
+    if receipt.phase == "restored" {
+        return Ok(());
+    }
+    let disabled_root = skin_disabled_dir(root, &receipt.mod_id)?;
+    if disabled_root.exists() {
+        fs::remove_dir_all(&disabled_root).map_err(|e| HubError::storage_error(e.to_string()))?;
+    }
+    for f in &receipt.files {
+        let (_, abs) = validate_skin_pack_target(root, &f.target)?;
+        if abs.is_file() {
+            fs::remove_file(&abs).map_err(|e| HubError::storage_error(e.to_string()))?;
+        }
+        prune_empty_skin_dirs(root, &abs);
+    }
+    let mut updated = receipt.clone();
+    updated.phase = "restored".into();
+    save_workshop_receipt(root, &updated)
+}
+
+fn toggle_skin_pack(root: &Path, receipt: &WorkshopReceipt, enabled: bool) -> HubResult<WorkshopReceipt> {
+    let target_phase = if enabled { "installed" } else { "disabled" };
+    if receipt.phase == target_phase {
+        return Ok(receipt.clone());
+    }
+    if !matches!(receipt.phase.as_str(), "installed" | "disabled") || receipt.files.is_empty() {
+        return Err(HubError::invalid_manifest("皮肤包状态异常，请先卸载重装。"));
+    }
+    let pack_folder = skin_pack_folder_from_target(&receipt.files[0].target)?;
+    let live_dir = confined(root, &format!("xingshu/skins/{pack_folder}"))?;
+    let stash_dir = skin_disabled_dir(root, &receipt.mod_id)?.join(&pack_folder);
+
+    if enabled {
+        check_skin_pack_conflicts(root, &receipt.mod_id, &pack_folder)?;
+        if !stash_dir.is_dir() {
+            return Err(HubError::storage_error("停用缓存目录缺失，请重新安装该皮肤包。"));
+        }
+        if live_dir.exists() {
+            fs::remove_dir_all(&live_dir).map_err(|e| HubError::storage_error(e.to_string()))?;
+        }
+        if let Some(parent) = live_dir.parent() {
+            fs::create_dir_all(parent).map_err(|e| HubError::storage_error(e.to_string()))?;
+        }
+        fs::rename(&stash_dir, &live_dir).map_err(|e| HubError::storage_error(e.to_string()))?;
+    } else {
+        if stash_dir.exists() {
+            fs::remove_dir_all(&stash_dir).map_err(|e| HubError::storage_error(e.to_string()))?;
+        }
+        if let Some(parent) = stash_dir.parent() {
+            fs::create_dir_all(parent).map_err(|e| HubError::storage_error(e.to_string()))?;
+        }
+        if live_dir.is_dir() {
+            fs::rename(&live_dir, &stash_dir).map_err(|e| HubError::storage_error(e.to_string()))?;
+        }
+    }
+
+    let mut updated = receipt.clone();
+    updated.phase = target_phase.into();
+    save_workshop_receipt(root, &updated)?;
+    Ok(updated)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install_skin_pack_entries_with_meta(
+    game: &GameInstallation,
+    root: &Path,
+    mod_id: &str,
+    mod_name: &str,
+    version: Option<&str>,
+    version_id: Option<&str>,
+    archive_sha256: Option<&str>,
+    staged: &[StagedPluginFile],
+    replace_existing: bool,
+) -> HubResult<WorkshopReceipt> {
+    let clean_id = sanitize_mod_id(mod_id)?;
+    if staged.is_empty() {
+        return Err(HubError::invalid_manifest("皮肤包不含任何可安装文件。"));
+    }
+    game_closed(game)?;
+    plugin_transaction::recover(root)?;
+
+    let pack_folder = skin_pack_folder_from_target(&staged[0].target_rel)?;
+    check_skin_pack_conflicts(root, &clean_id, &pack_folder)?;
+
+    if let Some(existing) = read_workshop_receipt(root, &clean_id)?.filter(|r| r.phase != "restored") {
+        if !replace_existing {
+            return Err(HubError::invalid_manifest("该模组当前已安装，请先卸载或选择更新覆盖。"));
+        }
+        match existing.install_kind.as_str() {
+            "skin_pack" => uninstall_skin_pack(root, &existing)?,
+            "bundle_mod" => restore_bundle_receipt(root, &existing)?,
+            "plugin_mod" => plugin_transaction::uninstall(root, &existing)?,
+            _ => {
+                let mut cleared = existing.clone();
+                cleared.phase = "restored".into();
+                save_workshop_receipt(root, &cleared)?;
+            }
+        }
+    }
+
+    // Clean any leftover manual copy of the same pack folder so stale files never linger
+    let live_dir = confined(root, &format!("xingshu/skins/{pack_folder}"))?;
+    if live_dir.is_dir() {
+        fs::remove_dir_all(&live_dir).map_err(|e| HubError::storage_error(e.to_string()))?;
+    }
+
+    let mut receipt_files = Vec::with_capacity(staged.len());
+    for (index, entry) in staged.iter().enumerate() {
+        let (target, abs) = validate_skin_pack_target(root, &entry.target_rel)?;
+        atomic_write(&abs, &entry.bytes)?;
+        receipt_files.push(WorkshopReceiptFile {
+            index,
+            target,
+            published: None,
+            verified_keys: Vec::new(),
+            catalog_fingerprint: String::new(),
+            channel: String::new(),
+            group: None,
+            resource_kind: String::new(),
+            mod_sha256: entry.expected_sha256.clone(),
+            baseline_sha256: String::new(),
+        });
+    }
+
+    let receipt = WorkshopReceipt {
+        mod_id: clean_id,
+        name: mod_name.to_string(),
+        version_id: version_id.map(str::to_owned),
+        version: version
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned),
+        install_kind: "skin_pack".into(),
+        phase: "installed".into(),
+        transaction_id: None,
+        downloaded_path: None,
+        files: receipt_files,
+        archive_sha256: archive_sha256
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_ascii_lowercase()),
+    };
+    save_workshop_receipt(root, &receipt)?;
+    Ok(receipt)
 }
 
 fn net_error(msg: impl Into<String>) -> HubError {
@@ -3275,11 +3740,73 @@ async fn run_workshop_download_and_install(
         });
     }
 
-    if selected.install_kind != "external_archive" && selected.install_kind != "plugin_mod" {
+    if selected.install_kind != "external_archive"
+        && selected.install_kind != "plugin_mod"
+        && selected.install_kind != "skin_pack"
+    {
         return Err(HubError::invalid_manifest("服务器提供了无法识别的模组类型。"));
     }
 
     let replace_existing = request.replace_existing;
+    let skin_probe = if selected.install_kind == "plugin_mod" {
+        Vec::new()
+    } else {
+        extract_skin_pack_entries_from_zip(&archive_bytes, mod_id)?
+    };
+    if !skin_probe.is_empty() || selected.install_kind == "skin_pack" {
+        if skin_probe.is_empty() {
+            return Err(HubError::invalid_manifest("压缩包中未检测到有效的星枢精细皮肤清单 (skin.json)。"));
+        }
+        emit_tracked_mod_progress(
+            app,
+            installation_id,
+            task_id,
+            mod_id,
+            "installing",
+            total_bytes,
+            total_bytes,
+            96,
+            if replace_existing {
+                "正在安全更新精细皮肤包…"
+            } else {
+                "正在校验并安装精细皮肤包至 xingshu/skins/…"
+            },
+        );
+        let root_for_skin = root.clone();
+        let name = published.name;
+        let published_ver = selected.version_label;
+        let mod_id_owned = mod_id.to_string();
+        let archive_sha = sha256_hex(&archive_bytes);
+        let receipt = tokio::task::spawn_blocking(move || {
+            let _lock = operation_lock(&root_for_skin)?;
+            install_skin_pack_entries_with_meta(
+                &game,
+                &root_for_skin,
+                &mod_id_owned,
+                &name,
+                (!published_ver.is_empty()).then_some(published_ver.as_str()),
+                selected.version_id.as_deref(),
+                Some(archive_sha.as_str()),
+                &skin_probe,
+                replace_existing,
+            )
+        })
+        .await
+        .map_err(|e| HubError::storage_error(e.to_string()))??;
+        let count = receipt.files.len();
+        return Ok(WorkshopInstallResult {
+            mod_id: receipt.mod_id,
+            phase: receipt.phase,
+            message: if replace_existing {
+                format!("已安全更新星枢精细皮肤包（共 {count} 个文件），重启游戏后生效。")
+            } else {
+                format!("已校验并安装星枢精细皮肤包至 xingshu/skins/（共 {count} 个文件），安装最新星枢核心并启用「立绘替换」后进游戏生效。")
+            },
+            downloaded_path: None,
+            transaction_id: None,
+        });
+    }
+
     let plugin_probe = extract_plugin_entries_from_zip(&archive_bytes, mod_id)?;
     if !plugin_probe.is_empty() || selected.install_kind == "plugin_mod" {
         if plugin_probe.is_empty() {
@@ -3414,6 +3941,10 @@ pub async fn workshop_restore_mod(
             ("plugin_mod", "installed" | "prepared" | "disabled") => {
                 plugin_transaction::uninstall(&root, &receipt)?;
                 return Ok("已移除插件及其离线缓存。".into());
+            }
+            ("skin_pack", "installed" | "prepared" | "disabled") => {
+                uninstall_skin_pack(&root, &receipt)?;
+                return Ok("已移除精细皮肤包及其缓存。".into());
             }
             ("bundle_mod", "disabled") => {
                 if forget {
@@ -3565,6 +4096,9 @@ pub async fn workshop_toggle_mod(
 
         if receipt.install_kind == "plugin_mod" {
             return local_state(&root, plugin_transaction::toggle(&root, &receipt, enabled)?);
+        }
+        if receipt.install_kind == "skin_pack" {
+            return local_state(&root, toggle_skin_pack(&root, &receipt, enabled)?);
         }
         let phase = if enabled { "installed" } else { "disabled" };
         if receipt.phase == phase {
@@ -4796,6 +5330,86 @@ mod tests {
         assert!(check_version_selection(&choice, None, None).is_ok());
         collision.versions[0].id = "PORTRAIT-UI".to_owned();
         assert!(select_published_version(&collision, "STEAM_CN", Some("portrait-ui")).is_err());
+    }
+
+    #[test]
+    fn skin_pack_extract_install_toggle_replace_and_uninstall_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (game, _, _, _) = fixture_game(tmp.path());
+
+        let mut z_buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut z_buf);
+            let opts = zip::write::SimpleFileOptions::default();
+            z.start_file("murasame_115_v4/skin.json", opts).unwrap();
+            z.write_all(br#"{"schemaVersion":"xingshu-skin/1.0","id":"xingshu.skin.murasame.115.v4","entries":[]}"#).unwrap();
+            z.start_file("murasame_115_v4/vfx/murasame_fightbg_B.png", opts).unwrap();
+            z.write_all(b"PNG_BG").unwrap();
+            z.start_file("murasame_115_v4/audio/bgm/murasame_battle_bgm.mp3", opts).unwrap();
+            z.write_all(b"ID3_BGM").unwrap();
+            z.finish().unwrap();
+        }
+
+        let staged = extract_skin_pack_entries_from_zip(z_buf.get_ref(), "xingshu.community.senren-murasame-misaki").unwrap();
+        assert_eq!(staged.len(), 3);
+        assert!(staged.iter().any(|s| s.target_rel == "xingshu/skins/murasame_115_v4/skin.json"));
+        assert!(staged.iter().any(|s| s.target_rel == "xingshu/skins/murasame_115_v4/audio/bgm/murasame_battle_bgm.mp3"));
+
+        let rec = install_skin_pack_entries_with_meta(
+            &game,
+            tmp.path(),
+            "xingshu.community.senren-murasame-misaki",
+            "千恋*万花 · 丛雨 v4.2",
+            Some("4.2.0"),
+            Some("v4.2-universal"),
+            None,
+            &staged,
+            false,
+        )
+        .unwrap();
+        assert_eq!(rec.install_kind, "skin_pack");
+        assert_eq!(rec.phase, "installed");
+        let skin_json_disk = tmp.path().join("xingshu/skins/murasame_115_v4/skin.json");
+        assert!(skin_json_disk.is_file());
+
+        // Cross-mod conflict on the same folder must be rejected
+        assert!(install_skin_pack_entries_with_meta(
+            &game,
+            tmp.path(),
+            "xingshu.community.other-skin",
+            "冲突皮肤",
+            Some("1.0.0"),
+            None,
+            None,
+            &staged,
+            false,
+        ).is_err());
+
+        // Toggle disable moves folder out of xingshu/skins; toggle enable moves it back
+        let disabled = toggle_skin_pack(tmp.path(), &rec, false).unwrap();
+        assert_eq!(disabled.phase, "disabled");
+        assert!(!skin_json_disk.exists());
+        let reenabled = toggle_skin_pack(tmp.path(), &disabled, true).unwrap();
+        assert_eq!(reenabled.phase, "installed");
+        assert!(skin_json_disk.is_file());
+
+        // Uninstall deletes files & empty skin folder
+        uninstall_skin_pack(tmp.path(), &reenabled).unwrap();
+        assert!(!skin_json_disk.exists());
+        assert!(!tmp.path().join("xingshu/skins/murasame_115_v4").exists());
+
+        // Forbidden .dll inside a skin pack MUST be rejected
+        let mut bad_buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut bad_buf);
+            let opts = zip::write::SimpleFileOptions::default();
+            z.start_file("murasame_115_v4/skin.json", opts).unwrap();
+            z.write_all(br#"{"schemaVersion":"xingshu-skin/1.0","entries":[]}"#).unwrap();
+            z.start_file("murasame_115_v4/evil.dll", opts).unwrap();
+            z.write_all(b"MZ").unwrap();
+            z.finish().unwrap();
+        }
+        assert!(extract_skin_pack_entries_from_zip(bad_buf.get_ref(), "xingshu.bad.skin").is_err());
     }
 }
 

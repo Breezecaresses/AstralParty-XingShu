@@ -108,6 +108,19 @@ internal sealed class GameVoice : IVoiceGame
 		return true;
 	}
 
+	public bool TryInterceptCustomVoice(int configId)
+	{
+		try
+		{
+			GameObject host = Stage.inst != null ? Stage.inst.gameObject : null;
+			return XingShuRuntime.SkinEngine.XingShuSkinRuntime.TryInterceptAudioEvent(configId, host);
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
 	public uint Play(VoiceEvent voice, VoicePlay play)
 	{
 		return AkSoundEngine.PostEvent(voice.EventId, Stage.inst.gameObject, 9u, _callback, play);

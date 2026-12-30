@@ -75,6 +75,18 @@ namespace XingShuRuntime.Utilities
 
             if (loader != null)
             {
+                NTexture skinTex = XingShuRuntime.SkinEngine.XingShuSkinRuntime.TryResolveUiTexture(loader, url);
+                if (skinTex != null)
+                {
+                    lock (Sync)
+                    {
+                        _hitCount++;
+                        _lastAttemptedUrl = url;
+                        _lastMatchedKey = "skin:" + url;
+                    }
+                    return skinTex;
+                }
+
                 NTexture dynamicTex = DynamicCardVideoManager.TryResolve(loader, url);
                 if (dynamicTex != null)
                 {
@@ -129,6 +141,18 @@ namespace XingShuRuntime.Utilities
                 if (!LauncherModules.CanLoad("StaticPortraitGUI") || !StaticPortraitGUI.IsEnabled)
                 {
                     return null;
+                }
+
+                NTexture skinTex = XingShuRuntime.SkinEngine.XingShuSkinRuntime.TryResolveUiTexture(null, url);
+                if (skinTex != null)
+                {
+                    lock (Sync)
+                    {
+                        _hitCount++;
+                        _lastAttemptedUrl = url;
+                        _lastMatchedKey = "skin:" + url;
+                    }
+                    return skinTex;
                 }
 
                 lock (Sync)
