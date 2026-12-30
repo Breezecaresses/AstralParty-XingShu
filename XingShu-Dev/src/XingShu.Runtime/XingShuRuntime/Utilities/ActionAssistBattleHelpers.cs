@@ -15,7 +15,7 @@ namespace XingShuRuntime.Utilities
 {
     /// <summary>
     /// Companion QoL helpers bundled cleanly inside `action-assist` (zero Harmony, PC + Android PE):
-    /// 1) Hand-card hover preview for 遥控骰子 (20005) &amp; 命运的指引 (20032) using XingShu's MoveAssistMath;
+    /// 1) Hover preview for 遥控骰子 (20005) &amp; 命运的指引 (20032), and for the skill button of 玲玲 (128), using XingShu's MoveAssistMath;
     /// 2) Own move-speed bonus below the skill button, left of the native move button (see PlayerMoveMark and PlayerMoveSpeed);
     /// 3) Surgical suppression of the star-up top tip (UITipsWindow.com_RoundStart matching localized 1010007);
     /// 4) Auto-skip shop (hotkey O) &amp; auto-skip monster challenge (hotkey K) with zero-lazy ShownNativeWindows
@@ -30,6 +30,7 @@ namespace XingShuRuntime.Utilities
 
         private const int CardIdRemoteDice = 20005;
         private const int CardIdDestinyGuide = 20032;
+        private const int SkillCharge = 12801, SkillChargePve = 12802;
         private const double AutoSkipClickDelay = 0.14;
 
         private bool _handHoverEnabled = XingShuConfigKeys.ActionAssistHandHoverPreviewDefault;
@@ -40,10 +41,11 @@ namespace XingShuRuntime.Utilities
         private float _iconScale = XingShuConfigKeys.ActionAssistIconScaleDefault;
 
         // Hand-card hover preview state
-        private GComponent _hoverLayer;
-        private GComponent _hoverRoot;
-        private string _lastHoverSig = string.Empty;
-        private double _nextHoverTick;
+        private const double HoverRefresh = 0.2;
+        private readonly LandingPreviewView _landingPreview = new LandingPreviewView();
+        private double _nextHoverPlan;
+        // It is about the skill, not about a card.
+        private bool _hoverSkill;
 
         // Own move-speed bonus beside the move button
         private readonly PlayerMoveMark _speedMark = new PlayerMoveMark();
@@ -81,7 +83,8 @@ namespace XingShuRuntime.Utilities
             _autoSkipMonster = autoSkipMonster;
             _iconScale = Mathf.Clamp(iconScale, XingShuConfigKeys.ActionAssistIconScaleMin, XingShuConfigKeys.ActionAssistIconScaleMax);
 
-            if (!_handHoverEnabled) HideHoverPreview();
+            if (!_handHoverEnabled) StopHoverPreview();
+            _nextHoverPlan = 0d;
             if (!_speedBadgeEnabled) _speedMark.Drop();
             _lastSkipPillSig = string.Empty;
         }
@@ -89,14 +92,13 @@ namespace XingShuRuntime.Utilities
         internal void Tick(
             bool masterEnabled,
             Func<int, MoveAssistPlan> planBuilder,
-            Func<int, string> landIconResolver,
-            Func<int, bool> selfBornChecker,
+            LandingBoard board,
             Action<bool> onShopToggleChanged,
             Action<bool> onMonsterToggleChanged)
         {
             if (!masterEnabled)
             {
-                HideHoverPreview();
+                StopHoverPreview();
                 _speedMark.Drop();
             }
 
@@ -160,15 +162,8 @@ namespace XingShuRuntime.Utilities
             TickSkipStatusPill(gm, onShopToggleChanged, onMonsterToggleChanged);
 
             // 6. Hand-card hover preview for 遥控骰子 (20005) & 命运的指引 (20032)
-            if (masterEnabled && _handHoverEnabled && now >= _nextHoverTick)
-            {
-                _nextHoverTick = now + 0.12f;
-                TickHandHoverPreview(gm, planBuilder, landIconResolver, selfBornChecker);
-            }
-            else if (!_handHoverEnabled && _hoverRoot != null)
-            {
-                HideHoverPreview();
-            }
+            if (masterEnabled && _handHoverEnabled) TickHandHoverPreview(gm, now, planBuilder, board);
+            _landingPreview.Tick();
         }
 
         internal void Dispose()
@@ -179,7 +174,8 @@ namespace XingShuRuntime.Utilities
 
         private void DisposeVisuals()
         {
-            HideHoverPreview();
+            _landingPreview.Drop();
+            _nextHoverPlan = 0d;
             _speedMark.Drop();
             DestroySkipStatusPill();
         }
@@ -195,315 +191,118 @@ namespace XingShuRuntime.Utilities
         }
 
         // =====================================================================
-        // 1. Hand-Card Hover Preview (20005 遥控骰子 / 20032 命运的指引)
+        // 1. Hover Preview (cards 20005 遥控骰子 / 20032 命运的指引, skill 12801 / 12802 阻拦冲撞)
         // =====================================================================
 
         private void TickHandHoverPreview(
             GameLogicManager gm,
+            double now,
             Func<int, MoveAssistPlan> planBuilder,
-            Func<int, string> landIconResolver,
-            Func<int, bool> selfBornChecker)
+            LandingBoard board)
         {
-            if (planBuilder == null || GRoot.inst == null)
+            bool card = FindStepControlCard(gm, out bool inHand), free = MayLinger(gm);
+            int most = SkillSteps(gm);
+            float over = -1f;
+            bool skill = !card && free && most > 0 && OnSkillButton(gm, out over);
+            if ((card || skill) && skill != _hoverSkill)
             {
-                HideHoverPreview();
+                _hoverSkill = skill;
+                _nextHoverPlan = 0d;
+            }
+            if (planBuilder == null || GRoot.inst == null
+                || !_landingPreview.Holds(card || skill, free && (_hoverSkill ? most > 0 : inHand))
+                || ActionAssistRouteBridge.IsMidMoveModalOpen()
+                || gm.watch != null && gm.watch.PlayerIsWatcher())
+            {
+                StopHoverPreview();
                 return;
             }
-            if (ActionAssistRouteBridge.IsMidMoveModalOpen())
+            // The board only has to be read again every now and then. Until then it stays as it is.
+            if (now < _nextHoverPlan) return;
+            _nextHoverPlan = now + HoverRefresh;
+            var plan = planBuilder(_hoverSkill ? most : 6);
+            if (plan == null || !plan.Slots.Exists(slot => slot.Outcomes.Count > 0))
             {
-                HideHoverPreview();
+                _landingPreview.Hide();
                 return;
             }
-            if (gm.watch != null && gm.watch.PlayerIsWatcher())
-            {
-                HideHoverPreview();
-                return;
-            }
-
-            UIHandCard_Button_Card hovered = FindHoveredStepControlCard(gm);
-            if (hovered == null)
-            {
-                HideHoverPreview();
-                return;
-            }
-
-            var plan = planBuilder(6);
-            if (plan == null || plan.Slots.Count == 0)
-            {
-                HideHoverPreview();
-                return;
-            }
-
-            string cardTitle = ResolveStepCardTitle(hovered);
-            string sig = $"{cardTitle}|{plan.StartNodeId}|{plan.Slots.Count}|{Mathf.RoundToInt(_iconScale * 100f)}";
-            for (int i = 0; i < plan.Slots.Count; i++)
-            {
-                var slot = plan.Slots[i];
-                sig += "|" + slot.DicePoint + ":";
-                for (int k = 0; k < slot.Outcomes.Count && k < 5; k++)
-                {
-                    var o = slot.Outcomes[k];
-                    sig += o.LandingNodeId + (o.LandingHasMonster ? "M" : "") + (o.LandingHasHazard ? "H" : "") + ",";
-                }
-            }
-
-            if (_hoverLayer != null && !_hoverLayer.isDisposed && _hoverLayer.parent == GRoot.inst
-                && _hoverRoot != null && !_hoverRoot.isDisposed && sig == _lastHoverSig)
-            {
-                _hoverLayer.SetXY(0f, 0f);
-                if (_hoverLayer.width != GRoot.inst.width || _hoverLayer.height != GRoot.inst.height)
-                {
-                    _hoverLayer.SetSize(GRoot.inst.width, GRoot.inst.height);
-                }
-                _hoverLayer.visible = true;
-                _hoverRoot.visible = true;
-                return;
-            }
-            _lastHoverSig = sig;
-            RenderHandHoverMatrix(cardTitle, plan, landIconResolver, selfBornChecker);
+            _landingPreview.Show(plan, Mathf.Clamp(_iconScale, 0.75f, 1.35f), board, over);
         }
 
-        private static UIHandCard_Button_Card FindHoveredStepControlCard(GameLogicManager gm)
+        private void StopHoverPreview()
+        {
+            _nextHoverPlan = 0d;
+            _landingPreview.Hide();
+        }
+
+        // How many steps the own skill lets one choose, while it can be used. The game has a single one of that kind.
+        private static int SkillSteps(GameLogicManager gm)
         {
             try
             {
+                Character self = gm.battle?.GetSelfPlayerData()?.CharacterInst;
+                if (self?.skill == null || self.skill.skillId != SkillCharge && self.skill.skillId != SkillChargePve || !self.activeSkillVail) return 0;
+                var numbers = self.skill.skillConfig?.Params;
+                return numbers != null && numbers.Count > 1 ? Mathf.Clamp(numbers[1], 0, 9) : 0;
+            }
+            catch { return 0; }
+        }
+
+        // A finger does not rest on the button, it presses it. over: its middle, for the window to be near it.
+        private static bool OnSkillButton(GameLogicManager gm, out float over)
+        {
+            over = -1f;
+            GObject button = gm.battle?.handCard?.UIObject?.com_Skill?.btn_Skill;
+            if (Stage.touchScreen || !Engine.MonsterHeadBadgeHost.OnScreen(button)) return false;
+            // The local origin is the pivot when that is the anchor.
+            Vector2 corner = button.pivotAsAnchor ? -Vector2.Scale(button.pivot, button.size) : Vector2.zero;
+            Vector2 at = button.GlobalToLocal(Stage.inst.touchPosition) - corner;
+            if (!(at.x >= 0f && at.y >= 0f && at.x <= button.width && at.y <= button.height)) return false;
+            over = GRoot.inst.GlobalToLocal(button.LocalToGlobal(corner + new Vector2(button.width * .5f, 0f))).x;
+            return true;
+        }
+
+        // Whether one of them is raised.
+        private static bool FindStepControlCard(GameLogicManager gm, out bool inHand)
+        {
+            inHand = false;
+            try
+            {
                 var container = gm.battle?.handCard?.UIObject?.container_Card;
-                if (container == null || container.isDisposed) return null;
+                if (container == null || container.isDisposed) return false;
                 for (int i = 0; i < container.numChildren; i++)
                 {
                     if (!(container.GetChildAt(i) is UIHandCard_Button_Card card)) continue;
                     if (card.isDisposed || !card.visible || card.IsRelease) continue;
-                    if (card.sortingOrder != 100) continue;
                     if (card.com_Card == null || !card.com_Card.visible) continue;
                     if (card.CardData == null) continue;
 
-                    int cid = card.CardData.CardId;
-                    if (cid == CardIdRemoteDice || cid == CardIdDestinyGuide) return card;
-                    if (card._config != null)
+                    bool raised = card.sortingOrder == 100;
+                    int cid = card.CardData.CardId, config = card._config?.Id ?? 0;
+                    bool found = cid == CardIdRemoteDice || cid == CardIdDestinyGuide || config == CardIdRemoteDice || config == CardIdDestinyGuide;
+                    if (!found && raised && card._config != null)
                     {
-                        if (card._config.Id == CardIdRemoteDice || card._config.Id == CardIdDestinyGuide) return card;
                         string loc = UIHelper.GetLocal(card._config.NameID, UIStringType.Card);
-                        if (!string.IsNullOrEmpty(loc) && (loc.Contains("遥控骰子") || loc.Contains("命运的指引") || loc.Contains("命运指引")))
-                        {
-                            return card;
-                        }
+                        found = !string.IsNullOrEmpty(loc) && (loc.Contains("遥控骰子") || loc.Contains("命运的指引") || loc.Contains("命运指引"));
                     }
+                    if (!found) continue;
+                    inHand = true;
+                    if (raised) return true;
                 }
             }
             catch { }
-            return null;
+            return false;
         }
 
-        private static string ResolveStepCardTitle(UIHandCard_Button_Card card)
+        // Without the pointer on the card nothing else would close the preview once something new begins.
+        private static bool MayLinger(GameLogicManager gm)
         {
-            if (card?.CardData?.CardId == CardIdDestinyGuide) return "命运的指引 · 落点预览";
-            if (card?.CardData?.CardId == CardIdRemoteDice) return "遥控骰子 · 落点预览";
             try
             {
-                if (card?._config != null)
-                {
-                    string loc = UIHelper.GetLocal(card._config.NameID, UIStringType.Card);
-                    if (!string.IsNullOrEmpty(loc)) return loc + " · 落点预览";
-                }
+                Character self = gm.battle?.GetSelfPlayerData()?.CharacterInst;
+                return (self == null || self.canStep == 0) && !PlayerPanelRows.Covered;
             }
-            catch { }
-            return "选点卡 · 落点预览";
-        }
-
-        private void RenderHandHoverMatrix(
-            string title,
-            MoveAssistPlan plan,
-            Func<int, string> landIconResolver,
-            Func<int, bool> selfBornChecker)
-        {
-            HideHoverPreview();
-            if (GRoot.inst == null) return;
-
-            float sc = Mathf.Clamp(_iconScale, 0.75f, 1.35f);
-            float colW = 64f * sc;
-            float colGap = 8f * sc;
-            float iconSz = 42f * sc;
-            float iconGap = 6f * sc;
-            float headerH = 30f * sc;
-            float diceBadgeH = 24f * sc;
-            float pad = 12f * sc;
-            int maxIconsPerCol = 5;
-
-            int maxRows = 1;
-            for (int i = 0; i < plan.Slots.Count; i++)
-            {
-                int distinct = CountDistinctLandings(plan.Slots[i].Outcomes);
-                if (distinct > maxRows) maxRows = distinct;
-            }
-            maxRows = Mathf.Clamp(maxRows, 1, maxIconsPerCol);
-
-            int cols = plan.Slots.Count;
-            float totalW = pad * 2f + cols * colW + Mathf.Max(0, cols - 1) * colGap;
-            float totalH = pad * 2f + headerH + diceBadgeH + 8f * sc + maxRows * (iconSz + iconGap);
-
-            var layer = new GComponent
-            {
-                name = "__xs_action_hand_hover_layer__",
-                opaque = false,
-                touchable = false,
-                sortingOrder = 480,
-            };
-            layer.SetSize(GRoot.inst.width, GRoot.inst.height);
-            GRoot.inst.AddChild(layer);
-
-            var root = new GComponent
-            {
-                name = "__xs_action_hand_hover__",
-                opaque = false,
-                touchable = false,
-            };
-            root.SetSize(totalW, totalH);
-
-            ComicChrome.AddPlate(root, 0f, 0f, totalW, totalH,
-                faceRgb: ComicChrome.Face, corner: 12f, rim: 2.8f, dieCut: true, halftone: true,
-                headerH: headerH + pad * 0.6f, headerRgb: ComicChrome.Header);
-
-            var titleLbl = new GTextField
-            {
-                touchable = false,
-                autoSize = AutoSizeType.None,
-                align = AlignType.Center,
-                verticalAlign = VertAlignType.Middle,
-                text = title,
-            };
-            ComicChrome.ApplyLabelStyle(titleLbl, Mathf.RoundToInt(14f * sc), ComicChrome.SkySoft, bold: true, stroke: 1.4f);
-            titleLbl.SetSize(totalW - pad * 2f, headerH);
-            titleLbl.SetXY(pad, pad * 0.6f);
-            root.AddChild(titleLbl);
-
-            for (int c = 0; c < cols; c++)
-            {
-                var slot = plan.Slots[c];
-                float cx = pad + c * (colW + colGap);
-                float dy = pad + headerH;
-
-                // Dice number pill
-                ComicChrome.AddPlate(root, cx, dy, colW, diceBadgeH,
-                    faceRgb: ComicChrome.Card, corner: 7f, rim: 2.0f, halftone: false);
-
-                var dLbl = new GTextField
-                {
-                    touchable = false,
-                    autoSize = AutoSizeType.None,
-                    align = AlignType.Center,
-                    verticalAlign = VertAlignType.Middle,
-                    text = $"{slot.DicePoint} 步",
-                };
-                ComicChrome.ApplyLabelStyle(dLbl, Mathf.RoundToInt(13f * sc), ComicChrome.Lit, bold: true, stroke: 1.3f);
-                dLbl.SetSize(colW, diceBadgeH);
-                dLbl.SetXY(cx, dy);
-                root.AddChild(dLbl);
-
-                // Deduplicate landing nodes per column while keeping risk flags
-                var seenNodes = new HashSet<int>();
-                var dedup = new List<MoveRouteOutcome>(slot.Outcomes.Count);
-                for (int k = 0; k < slot.Outcomes.Count; k++)
-                {
-                    if (seenNodes.Add(slot.Outcomes[k].LandingNodeId))
-                    {
-                        dedup.Add(slot.Outcomes[k]);
-                    }
-                }
-
-                float startY = dy + diceBadgeH + 8f * sc;
-                int showCount = Mathf.Min(dedup.Count, maxIconsPerCol);
-                for (int r = 0; r < showCount; r++)
-                {
-                    var o = dedup[r];
-                    float ix = cx + (colW - iconSz) * 0.5f;
-                    float iy = startY + r * (iconSz + iconGap);
-                    bool isBorn = selfBornChecker != null && selfBornChecker(o.LandingNodeId);
-
-                    int ringRgb = isBorn
-                        ? ComicChrome.Lit
-                        : o.LandingHasMonster
-                            ? ComicChrome.Crimson
-                            : ComicChrome.Sky;
-
-                    ComicChrome.AddRingCircle(root, ix + iconSz * 0.5f, iy + iconSz * 0.5f, iconSz,
-                        faceRgb: ComicChrome.Plate, ringRgb: ringRgb, ringWidth: 2.6f, outerInk: true);
-
-                    string url = landIconResolver != null ? landIconResolver(o.LandingNodeId) : string.Empty;
-                    if (!string.IsNullOrEmpty(url))
-                    {
-                        GLoader loader = new global::UI.TextureLoader
-                        {
-                            touchable = false,
-                            autoSize = false,
-                            fill = FillType.Scale,
-                            align = AlignType.Center,
-                            verticalAlign = VertAlignType.Middle,
-                            url = url,
-                        };
-                        float inner = iconSz - 8f * sc;
-                        loader.SetSize(inner, inner);
-                        loader.SetXY(ix + 4f * sc, iy + 4f * sc);
-                        root.AddChild(loader);
-                    }
-
-                    // Compact corner risk badge (怪 / 障 / 人)
-                    string risk = o.LandingHasMonster ? "怪" : (o.LandingHasHazard ? "障" : (o.LandingHasPlayer ? "人" : string.Empty));
-                    if (!string.IsNullOrEmpty(risk))
-                    {
-                        int rRgb = o.LandingHasMonster
-                            ? ComicChrome.Crimson
-                            : o.LandingHasHazard
-                                ? ComicChrome.Amber
-                                : ComicChrome.Sky;
-                        float bSz = 17f * sc;
-                        ComicChrome.AddRingCircle(root, ix + iconSz - bSz * 0.5f + 2f, iy - 2f + bSz * 0.5f, bSz,
-                            faceRgb: rRgb, ringRgb: ComicChrome.Edge, ringWidth: 1.4f, outerInk: true);
-
-                        var bTxt = new GTextField
-                        {
-                            touchable = false,
-                            autoSize = AutoSizeType.None,
-                            align = AlignType.Center,
-                            verticalAlign = VertAlignType.Middle,
-                            text = risk,
-                        };
-                        ComicChrome.ApplyLabelStyle(bTxt, Mathf.Max(9, Mathf.RoundToInt(10f * sc)), ComicChrome.Text, bold: true, stroke: 1.2f);
-                        bTxt.SetSize(bSz, bSz);
-                        bTxt.SetXY(ix + iconSz - bSz + 2f, iy - 2f);
-                        root.AddChild(bTxt);
-                    }
-                }
-            }
-
-            float x = Mathf.Clamp((GRoot.inst.width - totalW) * 0.5f, 12f, Mathf.Max(12f, GRoot.inst.width - totalW - 12f));
-            float y = Mathf.Clamp(GRoot.inst.height * 0.24f, 76f, Mathf.Max(76f, GRoot.inst.height - totalH - 290f));
-            root.SetXY(x, y);
-            layer.AddChild(root);
-            _hoverLayer = layer;
-            _hoverRoot = root;
-        }
-
-        private static int CountDistinctLandings(List<MoveRouteOutcome> outcomes)
-        {
-            if (outcomes == null || outcomes.Count == 0) return 0;
-            var set = new HashSet<int>();
-            for (int i = 0; i < outcomes.Count; i++) set.Add(outcomes[i].LandingNodeId);
-            return set.Count;
-        }
-
-        private void HideHoverPreview()
-        {
-            if (_hoverRoot != null)
-            {
-                try { if (!_hoverRoot.isDisposed) _hoverRoot.Dispose(); } catch { }
-                _hoverRoot = null;
-            }
-            if (_hoverLayer != null)
-            {
-                try { if (!_hoverLayer.isDisposed) _hoverLayer.Dispose(); } catch { }
-                _hoverLayer = null;
-            }
-            _lastHoverSig = string.Empty;
+            catch { return false; }
         }
 
         // =====================================================================

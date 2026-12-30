@@ -43,7 +43,10 @@ class GRootFullscreenIsolationTests(unittest.TestCase):
 
     def test_action_assist_helpers_and_dropdown_mount_inside_fullscreen_layers(self):
         helpers = read("Utilities/ActionAssistBattleHelpers.cs")
-        self.assertIn('name = "__xs_action_hand_hover_layer__"', helpers)
+        preview = read("Utilities/LandingPreviewView.cs")
+        self.assertIn('_layer = PanelParts.Layer(GRoot.inst, "__xs_action_hand_hover_layer__", 480);', preview)
+        self.assertIn("_layer.SetSize(GRoot.inst.width, GRoot.inst.height);", preview)
+        self.assertNotIn("GRoot.inst.AddChild", preview)
         self.assertIn('name = "__xs_action_skip_pill_layer__"', helpers)
         self.assertIn("GRoot.inst.AddChild(layer);", helpers)
         self.assertIn("layer.AddChild(root);", helpers)
