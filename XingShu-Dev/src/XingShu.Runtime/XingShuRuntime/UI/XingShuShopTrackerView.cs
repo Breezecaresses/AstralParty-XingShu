@@ -54,7 +54,7 @@ namespace XingShuRuntime.UI
 
             // Card 1: 逛店原生选卡弹窗与幽魂暗巷糖果商店己方透视（自动关闭秒数 / 大小缩放 / 拖动定位 / 确认锁定）
             GameObject card1 = XingShuViewCardHelper.CreateCardContainer(content, "Card_ShopShowcaseControl", 374f);
-            Text title1 = XingShuUIFactory.CreateText(card1, "Title", "逛店弹窗与糖果商店透视（原生选卡框）", 17, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text title1 = XingShuUIFactory.CreateText(card1, "Title", "逛店弹窗与糖果商店透视", 17, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(title1.rectTransform, new Vector2(20f, -12f), new Vector2(340f, 28f));
 
             _shopShowcaseToggle = XingShuUIFactory.CreateToggle(card1, "ShopShowcaseToggle", "开启他人逛店弹窗", SelectionShowcaseOverlay.ShopEnabled,
@@ -62,7 +62,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopRight(_shopShowcaseToggle.GetComponent<RectTransform>(), new Vector2(-20f, -12f), new Vector2(180f, 28f));
 
             Text desc1 = XingShuUIFactory.CreateText(card1, "Description",
-                "他人逛 PVE/PVP/贩卖机/植物商店时弹出原生选卡框；自己进幽魂暗巷糖果商店时透视在售卡，进森秋幻境植物建筑商店时展示可购卡池与建筑效果。",
+                "他人逛 PVE/PVP/贩卖机/植物商店时弹出货架；自己进幽魂暗巷糖果商店时透视在售卡，进森秋幻境植物建筑商店时展示可购卡池与建筑效果。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(desc1.rectTransform, 46f, 38f, 40f);
 
@@ -93,11 +93,11 @@ namespace XingShuRuntime.UI
                 });
             XingShuViewCardHelper.PlaceTopLeft(_autoHideToggle.GetComponent<RectTransform>(), new Vector2(20f, -128f), new Vector2(240f, 30f));
 
-            _showcaseLockToggle = XingShuUIFactory.CreateToggle(card1, "ShopShowcaseLockToggle", "锁定弹窗位置（防误触拖动）", SelectionShowcaseOverlay.ShopPosLocked,
+            _showcaseLockToggle = XingShuUIFactory.CreateToggle(card1, "ShopShowcaseLockToggle", "锁定弹窗位置（防误触拖动）", TeamPickSettings.Locked,
                 v =>
                 {
                     if (_suppressCallbacks) return;
-                    SelectionShowcaseOverlay.SetShopPosLocked(v);
+                    TeamPickSettings.Locked = v;
                     UpdateSync();
                 });
             XingShuViewCardHelper.PlaceTopLeft(_showcaseLockToggle.GetComponent<RectTransform>(), new Vector2(276f, -128f), new Vector2(260f, 30f));
@@ -114,12 +114,12 @@ namespace XingShuRuntime.UI
                 out _autoHideSecSlider, out _autoHideSecValueText);
             if (_autoHideSecSlider != null) _autoHideSecSlider.wholeNumbers = true;
 
-            XingShuViewCardHelper.AddPercentSliderRow(card1, "ShopShowcaseScale", "弹窗大小缩放（50%–135%）", 228f,
-                SelectionShowcaseLayoutPolicy.ScaleMin, SelectionShowcaseLayoutPolicy.ScaleMax,
-                SelectionShowcaseOverlay.ShopScale,
+            XingShuViewCardHelper.AddPercentSliderRow(card1, "ShopShowcaseScale", "弹窗大小（70%–200%）", 228f,
+                TeamPickSettings.LeastSize, TeamPickSettings.MostSize,
+                TeamPickSettings.Size,
                 v =>
                 {
-                    SelectionShowcaseOverlay.SetShopScale(Mathf.Round(v * 20f) / 20f);
+                    TeamPickSettings.Size = Mathf.Round(v * 20f) / 20f;
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
@@ -136,7 +136,7 @@ namespace XingShuRuntime.UI
             Button resetShowcaseBtn = XingShuViewCardHelper.CreateActionButton(card1, "ResetShopShowcaseLayout", "重置弹窗位置与大小",
                 () =>
                 {
-                    SelectionShowcaseOverlay.ResetShopLayout();
+                    TeamPickSettings.BringHome();
                     UpdateSync();
                     afterResetShowcase?.Invoke();
                 }, 162f, 34f, 12);
@@ -235,8 +235,8 @@ namespace XingShuRuntime.UI
             if (_selfBuildShopToggle != null) _selfBuildShopToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ShopSelfBuildShop);
             if (_autoHideToggle != null) _autoHideToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ShopAutoHide);
             if (_autoHideSecSlider != null) _autoHideSecSlider.SetValueWithoutNotify(SelectionShowcaseOverlay.ShopAutoHideSeconds);
-            if (_showcaseScaleSlider != null) _showcaseScaleSlider.SetValueWithoutNotify(SelectionShowcaseOverlay.ShopScale);
-            if (_showcaseLockToggle != null) _showcaseLockToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ShopPosLocked);
+            if (_showcaseScaleSlider != null) _showcaseScaleSlider.SetValueWithoutNotify(TeamPickSettings.Size);
+            if (_showcaseLockToggle != null) _showcaseLockToggle.SetIsOnWithoutNotify(TeamPickSettings.Locked);
             if (_shopColorToggle != null) _shopColorToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopColorByCardType);
             if (_shopCostToggle != null) _shopCostToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopShowCardCost);
             if (_shopUnboughtToggle != null) _shopUnboughtToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ShopShowUnboughtShelf);
@@ -246,14 +246,12 @@ namespace XingShuRuntime.UI
             _suppressCallbacks = false;
 
             if (_autoHideSecValueText != null) _autoHideSecValueText.text = FormatAutoHideSeconds(SelectionShowcaseOverlay.ShopAutoHide, SelectionShowcaseOverlay.ShopAutoHideSeconds);
-            if (_showcaseScaleValueText != null) _showcaseScaleValueText.text = $"{Mathf.RoundToInt(SelectionShowcaseOverlay.ShopScale * 100f)}%";
+            if (_showcaseScaleValueText != null) _showcaseScaleValueText.text = $"{Mathf.RoundToInt(TeamPickSettings.Size * 100f)}%";
             if (_panelScaleValueText != null) _panelScaleValueText.text = $"{Mathf.RoundToInt(MatchShopPanel.Scale * 100f)}%";
             if (_showcasePosStatusText != null)
             {
-                string posLabel = SelectionShowcaseOverlay.ShopPosCustom
-                    ? $"自定义 ({Mathf.RoundToInt(SelectionShowcaseOverlay.ShopPosX * 100f)}%, {Mathf.RoundToInt(SelectionShowcaseOverlay.ShopPosY * 100f)}%)"
-                    : "默认居中";
-                string lockLabel = SelectionShowcaseOverlay.ShopPosLocked ? "已锁定位置" : "未锁定（可直接拖动）";
+                string posLabel = TeamPickSettings.AtHome ? "默认位置" : "自定义位置";
+                string lockLabel = TeamPickSettings.Locked ? "已锁定位置" : "未锁定（可直接拖动）";
                 _showcasePosStatusText.text = $"弹窗当前状态：{posLabel} · {lockLabel}";
             }
             if (_fontValueText != null) _fontValueText.text = FormatFontDelta(MatchEconomyPreferences.FontDelta);

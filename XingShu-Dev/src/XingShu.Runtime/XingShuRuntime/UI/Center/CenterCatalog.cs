@@ -115,6 +115,12 @@ internal static class CenterCatalog
     private static readonly string[] After = { "1–10 秒", "30 秒", "不收" };
     private static readonly string[] FightStyles = { "贴着原版", "顶上记分牌", "手边一条" };
 
+    // The windows that show what the others choose from are the same in three features.
+    private const string PickHow = "电脑上单击右键关闭：点中哪个关哪个，点在别处全部关闭。也可以点右上角的“×”";
+    private const string PickShared = "商店、筹码和选牌的弹窗一起变。两种样式的大小和位置分别保存。表情、消息或统计面板占到弹窗的位置时，弹窗会尽量让开";
+    private const string PickWheel = "电脑上也可以把鼠标停在弹窗上滚动滚轮。商店、筹码和选牌的弹窗一起变";
+    private const string PickLocked = "锁定后不能拖动，也不能用滚轮调节。左键会穿过弹窗，只有“×”能点。商店、筹码和选牌的弹窗一起变";
+
     internal static readonly CenterFeature[] Features =
     {
         // ── 走棋时 ──
@@ -340,35 +346,39 @@ internal static class CenterCatalog
         new CenterFeature
         {
             Group = "team", Id = "shop-tracker", Tab = 30, Title = "商店|记录", Old = "商店购牌追踪 货架",
-            What = "别人逛商店时弹出货架，标出他买了哪张牌。你自己进糖果商店或植物商店时，付钱前先列出卖什么。",
+            What = "别人逛商店时，在他的头像旁或屏幕右侧列出货架，标出他买了哪张牌、把钱转给了谁。你自己进糖果商店或植物商店时，付钱前先列出卖什么。",
             First = new[]
             {
+                S("shelf", "别人逛店时弹出货架", PickHow), G("look", "弹窗样式", PickShared, "贴着手牌", "右侧小票"), R("solid", "弹窗不透明度", 30, 100, 5, "%", true, PickWheel),
                 S("log", "一直显示购牌记录", "列出每个人买过的牌"),
                 P("own", "自己进店，付钱前先看卖什么", "糖果商店在幽魂暗巷，植物商店在森秋幻境。植物商店列的是可能出现的牌", "糖果商店", "植物商店"),
-                G("after", "对方逛完多久后收起", "选“1–10 秒”可自由调节秒数；选“不收”时，点弹窗下方的“点我关闭”才收起", After),
+                G("after", "对方逛完多久后收起", "选“1–10 秒”可自由调节秒数；选“不收”时，要自己关闭", After),
                 When("after", 0, R("after-sec", "自动收起秒数", 1, 10, 1, " 秒", false)),
             },
             More = new[]
             {
-                S("shelf", "别人逛店时弹出货架", "你自己正在选择或战斗时，先不弹出"), P("also", "记录里还显示", null, "牌的费用", "没买的牌", "什么都没买的那几次", "按种类上色"),
+                S("locked", "锁定弹窗", PickLocked),
+                P("also", "记录里还显示", null, "牌的费用", "没买的牌", "什么都没买的那几次", "按种类上色"),
                 R("log-solid", "记录窗不透明度", 25, 100, 5, "%", true, "筹码记录也一起变"),
                 G("log-font", "记录窗字号", "筹码记录也一起变", "小", "标准", "大", "特大"),
             },
-            Places = new[] { "shelf", "log" },
+            Places = new[] { "popup", "log" },
         },
         new CenterFeature
         {
             Group = "team", Id = "chip-tracker", Tab = 31, Title = "筹码|记录", Old = "筹码选择追踪 品质 刷新",
-            What = "别人选筹码时，弹出他能选的几个和最后拿的那个。你自己选完以后才弹出。",
+            What = "别人选筹码时，在他的头像旁或屏幕右侧列出他能选的几个，选完标出他拿了哪个。你自己选完以后才弹出。",
             First = new[]
             {
+                S("popup", "别人选筹码时弹出选项", PickHow), G("look", "弹窗样式", PickShared, "贴着手牌", "右侧小票"), R("solid", "弹窗不透明度", 30, 100, 5, "%", true, PickWheel),
                 S("log", "一直显示筹码记录", "列出每个人拿过的筹码"),
-                G("after", "大家选完多久后收起", "选“1–10 秒”可自由调节秒数；选“不收”时，点弹窗下方的“点我关闭”才收起", After),
+                G("after", "大家选完多久后收起", "选“1–10 秒”可自由调节秒数；选“不收”时，要自己关闭", After),
                 When("after", 0, R("after-sec", "自动收起秒数", 1, 10, 1, " 秒", false)),
             },
             More = new[]
             {
-                S("popup", "别人选筹码时弹出选项"), P("also", "记录里还显示", null, "没选的筹码", "刷新和跳过", "按品质上色", "关键词"),
+                S("locked", "锁定弹窗", PickLocked),
+                P("also", "记录里还显示", null, "没选的筹码", "刷新和跳过", "按品质上色", "关键词"),
                 R("log-solid", "记录窗不透明度", 25, 100, 5, "%", true, "购牌记录也一起变"),
                 G("log-font", "记录窗字号", "购牌记录也一起变", "小", "标准", "大", "特大"),
             },
@@ -377,12 +387,15 @@ internal static class CenterCatalog
         new CenterFeature
         {
             Group = "team", Id = "skill-choice-showcase", Tab = 29, Title = "选牌|结果", Old = "技能选牌透视 艾玛 芬妮", SumOf = new[] { "cards", "fanny" },
-            What = "别人用技能或领奖励时选牌，弹出他有哪些选项、最后选了哪张。",
+            What = "别人用技能或领奖励时选牌，在他的头像旁或屏幕右侧列出有哪些选项，选完标出他选了哪张。艾玛给队友选牌时，还会标出给了谁。",
             First = new[]
             {
-                S("cards", "技能和奖励选牌时弹出"), S("fanny", "芬妮二选一时弹出"),
-                S("after", "对方选完 10 秒后收起", "关掉以后，点一下才收起"),
+                S("cards", "技能和奖励选牌时弹出", PickHow), S("fanny", "芬妮二选一时弹出"),
+                G("look", "弹窗样式", PickShared, "贴着手牌", "右侧小票"), R("solid", "弹窗不透明度", 30, 100, 5, "%", true, PickWheel),
+                S("after", "对方选完 10 秒后收起", "停用以后，要自己关闭"),
             },
+            More = new[] { S("locked", "锁定弹窗", PickLocked) },
+            Places = new[] { "popup" },
         },
         new CenterFeature
         {

@@ -93,11 +93,11 @@ namespace XingShuRuntime.UI
                 });
             XingShuViewCardHelper.PlaceTopLeft(_autoHideToggle.GetComponent<RectTransform>(), new Vector2(20f, -92f), new Vector2(240f, 30f));
 
-            _showcaseLockToggle = XingShuUIFactory.CreateToggle(card1, "ChipShowcaseLockToggle", "锁定弹窗位置（防误触拖动）", SelectionShowcaseOverlay.ChipPosLocked,
+            _showcaseLockToggle = XingShuUIFactory.CreateToggle(card1, "ChipShowcaseLockToggle", "锁定弹窗位置（防误触拖动）", TeamPickSettings.Locked,
                 v =>
                 {
                     if (_suppressCallbacks) return;
-                    SelectionShowcaseOverlay.SetChipPosLocked(v);
+                    TeamPickSettings.Locked = v;
                     UpdateSync();
                 });
             XingShuViewCardHelper.PlaceTopLeft(_showcaseLockToggle.GetComponent<RectTransform>(), new Vector2(276f, -92f), new Vector2(260f, 30f));
@@ -114,12 +114,12 @@ namespace XingShuRuntime.UI
                 out _autoHideSecSlider, out _autoHideSecValueText);
             if (_autoHideSecSlider != null) _autoHideSecSlider.wholeNumbers = true;
 
-            XingShuViewCardHelper.AddPercentSliderRow(card1, "ChipShowcaseScale", "弹窗大小缩放（50%–135%）", 192f,
-                SelectionShowcaseLayoutPolicy.ScaleMin, SelectionShowcaseLayoutPolicy.ScaleMax,
-                SelectionShowcaseOverlay.ChipScale,
+            XingShuViewCardHelper.AddPercentSliderRow(card1, "ChipShowcaseScale", "弹窗大小（70%–200%）", 192f,
+                TeamPickSettings.LeastSize, TeamPickSettings.MostSize,
+                TeamPickSettings.Size,
                 v =>
                 {
-                    SelectionShowcaseOverlay.SetChipScale(Mathf.Round(v * 20f) / 20f);
+                    TeamPickSettings.Size = Mathf.Round(v * 20f) / 20f;
                     UpdateSync();
                 },
                 () => _suppressCallbacks,
@@ -136,7 +136,7 @@ namespace XingShuRuntime.UI
             Button resetShowcaseBtn = XingShuViewCardHelper.CreateActionButton(card1, "ResetChipShowcaseLayout", "重置弹窗位置与大小",
                 () =>
                 {
-                    SelectionShowcaseOverlay.ResetChipLayout();
+                    TeamPickSettings.BringHome();
                     UpdateSync();
                     afterResetShowcase?.Invoke();
                 }, 162f, 34f, 12);
@@ -375,8 +375,8 @@ namespace XingShuRuntime.UI
             if (_chipShowcaseToggle != null) _chipShowcaseToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ChipEnabled);
             if (_autoHideToggle != null) _autoHideToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ChipAutoHide);
             if (_autoHideSecSlider != null) _autoHideSecSlider.SetValueWithoutNotify(SelectionShowcaseOverlay.ChipAutoHideSeconds);
-            if (_showcaseScaleSlider != null) _showcaseScaleSlider.SetValueWithoutNotify(SelectionShowcaseOverlay.ChipScale);
-            if (_showcaseLockToggle != null) _showcaseLockToggle.SetIsOnWithoutNotify(SelectionShowcaseOverlay.ChipPosLocked);
+            if (_showcaseScaleSlider != null) _showcaseScaleSlider.SetValueWithoutNotify(TeamPickSettings.Size);
+            if (_showcaseLockToggle != null) _showcaseLockToggle.SetIsOnWithoutNotify(TeamPickSettings.Locked);
             if (_chipColorToggle != null) _chipColorToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipColorByQuality);
             if (_chipBoldToggle != null) _chipBoldToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipBoldFont);
             if (_chipBadgeToggle != null) _chipBadgeToggle.SetIsOnWithoutNotify(MatchEconomyPreferences.ChipShowQualityBadge);
@@ -391,14 +391,12 @@ namespace XingShuRuntime.UI
             _suppressCallbacks = false;
 
             if (_autoHideSecValueText != null) _autoHideSecValueText.text = FormatAutoHideSeconds(SelectionShowcaseOverlay.ChipAutoHide, SelectionShowcaseOverlay.ChipAutoHideSeconds);
-            if (_showcaseScaleValueText != null) _showcaseScaleValueText.text = $"{Mathf.RoundToInt(SelectionShowcaseOverlay.ChipScale * 100f)}%";
+            if (_showcaseScaleValueText != null) _showcaseScaleValueText.text = $"{Mathf.RoundToInt(TeamPickSettings.Size * 100f)}%";
             if (_panelScaleValueText != null) _panelScaleValueText.text = $"{Mathf.RoundToInt(MatchChipPanel.Scale * 100f)}%";
             if (_showcasePosStatusText != null)
             {
-                string posLabel = SelectionShowcaseOverlay.ChipPosCustom
-                    ? $"自定义 ({Mathf.RoundToInt(SelectionShowcaseOverlay.ChipPosX * 100f)}%, {Mathf.RoundToInt(SelectionShowcaseOverlay.ChipPosY * 100f)}%)"
-                    : "默认居中";
-                string lockLabel = SelectionShowcaseOverlay.ChipPosLocked ? "已锁定位置" : "未锁定（可直接拖动）";
+                string posLabel = TeamPickSettings.AtHome ? "默认位置" : "自定义位置";
+                string lockLabel = TeamPickSettings.Locked ? "已锁定位置" : "未锁定（可直接拖动）";
                 _showcasePosStatusText.text = $"弹窗当前状态：{posLabel} · {lockLabel}";
             }
             if (_fontValueText != null) _fontValueText.text = FormatFontDelta(MatchEconomyPreferences.FontDelta);

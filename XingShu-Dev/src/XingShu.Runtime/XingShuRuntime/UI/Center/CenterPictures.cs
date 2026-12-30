@@ -50,13 +50,13 @@ internal static class CenterPictures
         ["party-detector"] = Match(0, 50, 260, PartyDetector),
         ["battle-profile"] = Moment(240, 110, 480, BattleProfile, true),
         ["battle-stats"] = Match(660, 20, 300, BattleStats),
-        ["shop-tracker"] = Moment(640, 180, 310, ShopTracker),
-        ["chip-tracker"] = Moment(640, 180, 310, ChipTracker),
+        ["shop-tracker"] = Moment(0, 62, 330, ShopTracker),
+        ["chip-tracker"] = Moment(0, 62, 330, ChipTracker),
         ["defense-hint"] = Fight(DefenseHint),
         ["combat-card-points"] = Fight(CardPoints),
         ["combat-detail-hud"] = Fight(CombatDetail),
         ["megath-damage"] = Moment(280, 150, 400, Megath, true),
-        ["skill-choice-showcase"] = Moment(280, 140, 400, SkillChoice, true),
+        ["skill-choice-showcase"] = Moment(0, 134, 330, SkillChoice),
         ["voice-subtitle"] = Match(280, 330, 400, VoiceSubtitle),
         ["auto-thanks"] = Match(0, 60, 300, AutoThanks),
         ["game-speed"] = Match(720, 330, 240, GameSpeed),
@@ -443,26 +443,48 @@ internal static class CenterPictures
         }
     }
 
+    // A strip of paper beside the row of whoever chooses, in the color of the row.
+    private static void Strip(CenterSketch s, int row, float block, float wide, int color)
+    {
+        float x = StripX, y = Row(row) + 16f;
+        s.Shape(new[] { x - 11f, y + 1f, x + 3f, y - 8f, x + 3f, y + 10f }, 3f, Ink);
+        s.Shape(new[] { x + 7f, y - 19f, x + wide + 7f, y - 19f, x + wide, y + 19f, x, y + 19f }, 3f, Ink);
+        s.Shape(new[] { x + 7f, y - 19f, x + wide + 7f, y - 19f, x + wide, y + 19f, x, y + 19f }, 0f, White);
+        s.Shape(new[] { x + 7f, y - 19f, x + block + 7f, y - 19f, x + block, y + 19f, x, y + 19f }, 0f, color);
+        s.Shape(new[] { x - 11f, y + 1f, x + 3f, y - 8f, x + 3f, y + 10f }, 0f, color);
+    }
+
+    private const float StripX = 168f;
+
+    private static void StripCards(CenterSketch s, int row, float block, int taken, params int[] kinds)
+    {
+        for (int i = 0; i < kinds.Length; i++)
+        {
+            float x = StripX + block + 12f + i * 36f, y = Row(row) - 3f;
+            if (i == taken)
+            {
+                s.Rect(x - 6f, y - 6f, 42f, 50f, 9f, Ink);
+                s.Rect(x - 4f, y - 4f, 38f, 46f, 8f, Yellow);
+            }
+            s.Card(x, y, 30f, 38f, kinds[i]);
+        }
+    }
+
     private static void ShopTracker(CenterSketch s)
     {
-        s.Panel(712f, 208f, 236f, 128f, "商店货架");
-        int[] kinds = { 0, 1, 2, 3, 0 };
-        for (int i = 0; i < 5; i++) s.Card(722f + i * 44f, 240f, 40f, 54f, kinds[i]);
-        s.Head(116, 766f, 303f, 26f);
-        s.Words("买了这张", 798f, 322f, 14f, Yellow, Left);
+        Strip(s, 1, 24f, 146f, CenterSketch.Green);
+        s.Coin(StripX + 15f, Row(1) + 7f, 8f, Yellow, 2.5f);
+        s.Words("4", StripX + 13f, Row(1) + 31f, 15f, White, Middle, true);
+        StripCards(s, 1, 24f, 1, 0, 1, 2);
     }
 
     private static void ChipTracker(CenterSketch s)
     {
-        s.Panel(712f, 208f, 236f, 128f, "筹码三选一");
-        string[] notes = { "换过 1 次", "没换", "没换", "换过 2 次" };
-        for (int row = 0; row < 4; row++)
-            for (int i = 0; i < 3; i++) s.Coin(768f + i * 32f, 246f + row * 24f, 10f, i == (row * 2 + 1) % 3 ? Yellow : CenterInk.Lift, 2.5f);
-        for (int row = 0; row < 4; row++)
-        {
-            s.Head(Heads[row], 722f, 236f + row * 24f, 20f);
-            s.Words(notes[row], 900f, 250.5f + row * 24f, 13f, CenterInk.Soft);
-        }
+        Strip(s, 1, 14f, 124f, CenterSketch.Green);
+        for (int i = 0; i < 3; i++) s.Coin(StripX + 44f + i * 33f, Row(1) + 16f, 13f, i == 1 ? CenterSketch.Violet : CenterSketch.Blue, 3f);
+        Strip(s, 3, 14f, 62f, 0xFFAB3A);
+        s.Coin(StripX + 41f, Row(3) + 16f, 16f, Yellow, 3f);
+        s.Coin(StripX + 41f, Row(3) + 16f, 11f, CenterSketch.Blue, 0f);
     }
 
     // What is added to a fight, in the style that is chosen. Dark strips say what there is, slips of paper how likely something
@@ -695,13 +717,8 @@ internal static class CenterPictures
 
     private static void SkillChoice(CenterSketch s)
     {
-        s.Card(340f, 180f, 80f, 108f, 2);
-        s.Rect(429f, 160f, 102f, 136f, 10f, Yellow);
-        s.Card(436f, 167f, 88f, 122f, 3);
-        s.Card(540f, 180f, 80f, 108f, 0);
-        s.Box(400f, 302f, 160f, 34f, Plate, 9f);
-        s.Head(116, 408f, 306f, 26f);
-        s.Words("选了这张", 494f, 325.5f, 19f, Yellow);
+        Strip(s, 2, 14f, 136f, CenterSketch.Blue);
+        StripCards(s, 2, 14f, 1, 2, 3, 0);
     }
 
     private static void VoiceSubtitle(CenterSketch s)

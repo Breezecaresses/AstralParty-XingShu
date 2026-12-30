@@ -992,6 +992,7 @@ namespace XingShuRuntime.Targeting
             Block(GRoot.inst.GetChild("__xs_action_nav_bar__"));
             Block(window);
             Block(GRoot.inst.GetChild("XINGSHU_EventSpawnBannerRoot"));
+            BlockParts(TeamPickView.Cover);
             // What is left of the window that asks for a monster while it is out of the way: a line of text and the eye.
             var asks = ShownNativeWindows.Find<BattleSelectMonsterWindow>(SimpleSingletonProvider<UIManager>.inst)?.contentPane as UIBattleSelectMonsterWindow;
             Block(asks?.txt_HideTip);

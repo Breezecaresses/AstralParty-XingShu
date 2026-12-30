@@ -37,9 +37,11 @@ def features():
 def bound():
     """Every line that something is bound to, with the way it is bound."""
     found = {}
-    # These lines are the same for two features.
-    shared = re.search(r"static void BindRecordsWindow\(CenterStore s, string feature\)(.*?)\n\}", BINDINGS, re.S)[1]
-    text = BINDINGS + "".join(shared.replace('feature + "/', '"' + name + "/") for name in ("shop-tracker", "chip-tracker"))
+    # These lines are the same for two or three features.
+    text = BINDINGS
+    for method in ("BindRecordsWindow", "BindTeamPick"):
+        shared = re.search(r"static void %s\(CenterStore s, string feature.*?\)\n\{(.*?)\n\}" % method, BINDINGS, re.S)[1]
+        text += "".join(shared.replace('feature + "/', '"' + name + "/") for name in re.findall(r'\b%s\(s, "([^"]+)"' % method, BINDINGS))
     for kind, line in re.findall(r'\bs\.(\w+)\(\s*"([^"]+/[^"]+)"', text):
         found.setdefault(line, set()).add(kind)
     # The credit guard keeps its settings in an object of its own.
@@ -107,6 +109,20 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("self._manualRunRequested = false;", helper.split("static void SetMasterEnabled(", 1)[1].split("\n    }\n", 1)[0])
         # Putting back the defaults only sets as well.
         self.assertEqual(2, BINDINGS.count("SetSubToggle(part, v > .5f, run: false)"))
+
+    def test_both_styles_of_the_popups_go_back_at_once(self):
+        # Only the style that is on has a place in the settings. All three features share the two.
+        for feature in ("shop-tracker", "chip-tracker"):
+            self.assertRegex(BINDINGS, re.compile(r's\.Also\(\s*"%s"\s*,.{0,200}?popupsBack = TeamPickSettings\.BringBothHome\(\).{0,1800}?popupsBack\?\.Invoke\(\);' % feature, re.S), feature)
+        self.assertIn('s.Also("skill-choice-showcase", TeamPickSettings.BringBothHome);', BINDINGS)
+        # An arrow starts from where the popup is seen.
+        self.assertIn("Step = TeamPickView.Step,", BINDINGS)
+
+    def test_leaving_a_shop_is_noticed(self):
+        observer = (ROOT / "MatchPort/MatchProtocolObserver.cs").read_text(encoding="utf-8-sig")
+        body = observer.split("static void HandleShopBuy(", 1)[1].split("\n        }\n", 1)[0]
+        self.assertIn("bool isClose = SelectionShowcaseStore.LeavesShop(model.BuyCards);", body)
+        self.assertEqual(2, len(re.findall(r"^\s+isClose,$", body, re.M)))
 
     def test_the_versions_of_all_characters_go_back_at_once(self):
         # One by one each of them would be saved on its own, and whoever is not on the page would keep theirs.
@@ -271,7 +287,6 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("XingShuOverlayInput.ClearStaleFairyDrag(includeIdlePointer: true);", BOARD)
 
         for rel in (
-            "Utilities/SelectionShowcaseOverlay.cs",
             "Utilities/MegathSkillDamageHint.cs",
             "Utilities/SelectRoleMapNameHint.cs",
         ):

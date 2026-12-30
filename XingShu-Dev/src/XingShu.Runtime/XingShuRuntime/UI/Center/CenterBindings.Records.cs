@@ -54,26 +54,7 @@ private static void BindRecords(CenterStore s)
             XingShuConfigKeys.ShopColorByCardTypeDefault, MatchShopPanel.RefreshAppearance));
     BindRecordsWindow(s, "shop-tracker");
 
-    s.Place("shop-tracker/shelf", new CenterPlace
-    {
-        Name = "货架弹窗",
-        Scale = () => SelectionShowcaseOverlay.ShopScale,
-        SetScale = v => SelectionShowcaseOverlay.SetShopScale(RecordsScale(v)),
-        LeastScale = SelectionShowcaseLayoutPolicy.ScaleMin,
-        MostScale = SelectionShowcaseLayoutPolicy.ScaleMax,
-        // The middle of the popup, as a share of the screen.
-        X = () => SelectionShowcaseOverlay.ShopPosX,
-        SetX = v => SelectionShowcaseOverlay.SetShopPosition(v, SelectionShowcaseOverlay.ShopPosY, true),
-        Y = () => SelectionShowcaseOverlay.ShopPosY,
-        SetY = v => SelectionShowcaseOverlay.SetShopPosition(SelectionShowcaseOverlay.ShopPosX, v, true),
-        LeastX = 0f, MostX = 1f, LeastY = 0f, MostY = 1f,
-        StepX = .005f, StepY = .005f,
-        Locked = () => SelectionShowcaseOverlay.ShopPosLocked,
-        SetLocked = SelectionShowcaseOverlay.SetShopPosLocked,
-        Reset = SelectionShowcaseOverlay.ResetShopLayout,
-        Keep = KeepShelf,
-        Show = on => RecordsPreview(on, SelectionShowcaseKind.ShopCards, 30),
-    });
+    BindTeamPick(s, "shop-tracker", "货架弹窗", SelectionShowcaseKind.ShopCards, 30);
     s.Place("shop-tracker/log", new CenterPlace
     {
         Name = "购牌记录窗",
@@ -121,25 +102,7 @@ private static void BindRecords(CenterStore s)
             XingShuConfigKeys.ChipShowKeywordDefault, MatchChipPanel.RefreshAppearance));
     BindRecordsWindow(s, "chip-tracker");
 
-    s.Place("chip-tracker/popup", new CenterPlace
-    {
-        Name = "筹码弹窗",
-        Scale = () => SelectionShowcaseOverlay.ChipScale,
-        SetScale = v => SelectionShowcaseOverlay.SetChipScale(RecordsScale(v)),
-        LeastScale = SelectionShowcaseLayoutPolicy.ScaleMin,
-        MostScale = SelectionShowcaseLayoutPolicy.ScaleMax,
-        X = () => SelectionShowcaseOverlay.ChipPosX,
-        SetX = v => SelectionShowcaseOverlay.SetChipPosition(v, SelectionShowcaseOverlay.ChipPosY, true),
-        Y = () => SelectionShowcaseOverlay.ChipPosY,
-        SetY = v => SelectionShowcaseOverlay.SetChipPosition(SelectionShowcaseOverlay.ChipPosX, v, true),
-        LeastX = 0f, MostX = 1f, LeastY = 0f, MostY = 1f,
-        StepX = .005f, StepY = .005f,
-        Locked = () => SelectionShowcaseOverlay.ChipPosLocked,
-        SetLocked = SelectionShowcaseOverlay.SetChipPosLocked,
-        Reset = SelectionShowcaseOverlay.ResetChipLayout,
-        Keep = KeepPopup,
-        Show = on => RecordsPreview(on, SelectionShowcaseKind.RelicChoices, 31),
-    });
+    BindTeamPick(s, "chip-tracker", "筹码弹窗", SelectionShowcaseKind.RelicChoices, 31);
     s.Place("chip-tracker/log", new CenterPlace
     {
         Name = "筹码记录窗",
@@ -162,30 +125,32 @@ private static void BindRecords(CenterStore s)
     // The old pages had more of these. Whoever has changed them can still get back.
     s.Also("shop-tracker", () =>
     {
-        Action textBack = ResetSharedRecordsTextAlpha();
+        Action textBack = ResetSharedRecordsTextAlpha(), popupsBack = TeamPickSettings.BringBothHome();
         bool sumsChanged = MatchEconomyPreferences.ShopAggregateCards != XingShuConfigKeys.ShopAggregateCardsDefault;
-        if (!sumsChanged && textBack == null) return null;
+        if (!sumsChanged && textBack == null && popupsBack == null) return null;
         if (sumsChanged) KeepShopSums(XingShuConfigKeys.ShopAggregateCardsDefault);
         return () =>
         {
             if (sumsChanged) KeepShopSums(!XingShuConfigKeys.ShopAggregateCardsDefault);
             textBack?.Invoke();
+            popupsBack?.Invoke();
         };
     });
     s.Also("chip-tracker", () =>
     {
-        Action textBack = ResetSharedRecordsTextAlpha();
+        Action textBack = ResetSharedRecordsTextAlpha(), popupsBack = TeamPickSettings.BringBothHome();
         string[] inks = { MatchEconomyPreferences.GetChipColorHex(0), MatchEconomyPreferences.GetChipColorHex(1), MatchEconomyPreferences.GetChipColorHex(2), MatchEconomyPreferences.GetChipColorHex(3) };
         bool bold = MatchEconomyPreferences.ChipBoldFont, badge = MatchEconomyPreferences.ChipShowQualityBadge, sorted = MatchEconomyPreferences.ChipSortByQuality;
         string[] normal = { XingShuConfigKeys.ChipColorNoneDefault, XingShuConfigKeys.ChipColorBlueDefault, XingShuConfigKeys.ChipColorPurpleDefault, XingShuConfigKeys.ChipColorOrangeDefault };
         bool lookChanged = !(string.Join("", inks).ToUpperInvariant() == string.Join("", normal) && bold == XingShuConfigKeys.ChipBoldFontDefault
             && badge == XingShuConfigKeys.ChipShowQualityBadgeDefault && sorted == XingShuConfigKeys.ChipSortByQualityDefault);
-        if (!lookChanged && textBack == null) return null;
+        if (!lookChanged && textBack == null && popupsBack == null) return null;
         if (lookChanged) KeepChipLook(normal, XingShuConfigKeys.ChipBoldFontDefault, XingShuConfigKeys.ChipShowQualityBadgeDefault, XingShuConfigKeys.ChipSortByQualityDefault);
         return () =>
         {
             if (lookChanged) KeepChipLook(inks, bold, badge, sorted);
             textBack?.Invoke();
+            popupsBack?.Invoke();
         };
     });
 
@@ -239,29 +204,26 @@ private static void KeepChipLook(string[] inks, bool bold, bool badge, bool sort
     MatchChipPanel.RefreshAppearance();
 }
 
-// As long as neither popup has been moved, it is where the game leaves room for it.
-private static Action KeepShelf()
+// What the others choose from is shown in the same way by three features. The names of the bindings are
+// put together here, so the tests read this method by its name.
+private static void BindTeamPick(CenterStore s, string feature, string name, SelectionShowcaseKind kind, int tab)
 {
-    float x = SelectionShowcaseOverlay.ShopPosX, y = SelectionShowcaseOverlay.ShopPosY, scale = SelectionShowcaseOverlay.ShopScale;
-    bool moved = SelectionShowcaseOverlay.ShopPosCustom, locked = SelectionShowcaseOverlay.ShopPosLocked;
-    return () =>
+    s.Choice(feature + "/look", () => (int)TeamPickSettings.Style, i => TeamPickSettings.Style = (TeamPickStyle)i, (int)TeamPickStyle.Beside);
+    s.Percent(feature + "/solid", () => TeamPickSettings.Alpha, v => TeamPickSettings.Alpha = v, 1f);
+    s.Switch(feature + "/locked", () => TeamPickSettings.Locked, on => TeamPickSettings.Locked = on, false);
+    // Size and position belong to the style that is on. While it is being put in place it can be moved
+    // even if it is locked, and saving does not lock it.
+    s.Place(feature + "/popup", new CenterPlace
     {
-        SelectionShowcaseOverlay.SetShopScale(scale);
-        SelectionShowcaseOverlay.SetShopPosition(x, y, moved);
-        SelectionShowcaseOverlay.SetShopPosLocked(locked);
-    };
-}
-
-private static Action KeepPopup()
-{
-    float x = SelectionShowcaseOverlay.ChipPosX, y = SelectionShowcaseOverlay.ChipPosY, scale = SelectionShowcaseOverlay.ChipScale;
-    bool moved = SelectionShowcaseOverlay.ChipPosCustom, locked = SelectionShowcaseOverlay.ChipPosLocked;
-    return () =>
-    {
-        SelectionShowcaseOverlay.SetChipScale(scale);
-        SelectionShowcaseOverlay.SetChipPosition(x, y, moved);
-        SelectionShowcaseOverlay.SetChipPosLocked(locked);
-    };
+        Name = name,
+        Scale = () => TeamPickSettings.Size, SetScale = v => TeamPickSettings.Size = RecordsScale(v),
+        LeastScale = TeamPickSettings.LeastSize, MostScale = TeamPickSettings.MostSize,
+        X = () => TeamPickSettings.X, SetX = TeamPickSettings.SetX, LeastX = -TeamPickSettings.Far, MostX = TeamPickSettings.Far,
+        Y = () => TeamPickSettings.Y, SetY = TeamPickSettings.SetY, LeastY = -TeamPickSettings.Far, MostY = TeamPickSettings.Far,
+        Step = TeamPickView.Step,
+        Reset = TeamPickSettings.BringHome,
+        Show = on => RecordsPreview(on, kind, tab),
+    });
 }
 
 private static void RecordsPreview(bool on, SelectionShowcaseKind kind, int tab)

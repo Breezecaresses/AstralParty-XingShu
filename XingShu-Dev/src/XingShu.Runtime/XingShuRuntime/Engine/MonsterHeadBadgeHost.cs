@@ -540,6 +540,9 @@ namespace XingShuRuntime.Engine
             if (button != null) _placement.Reserve(Bounds(button));
             var statistics = GRoot.inst?.GetChild(StatsBoardView.CoverName);
             if (OnScreen(statistics)) _placement.Reserve(Bounds(statistics));
+            GComponent choices = TeamPickView.Cover;
+            for (int i = 0; choices != null && i < choices.numChildren; i++)
+                if (OnScreen(choices.GetChildAt(i))) _placement.Reserve(Bounds(choices.GetChildAt(i)));
         }
 
         // The hero panels (110) and spawn labels (120) can run even when all

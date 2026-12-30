@@ -365,6 +365,12 @@ internal static class XingShuConfigKeys
 	internal const bool StatsBoardKeepDuringFightDefault = false;
 	internal const string StatsBoardHoldHotkey = StatsBoardPrefix + "HOLD_HOTKEY";
 
+	// What the others choose from, see TeamPickSettings.
+	internal const string TeamPickPrefix = "XINGSHU_TEAM_PICK_";
+	internal const string TeamPickStyle = TeamPickPrefix + "STYLE";
+	internal const string TeamPickLocked = TeamPickPrefix + "LOCKED";
+	internal const string TeamPickAlpha = TeamPickPrefix + "ALPHA";
+
 	// Phase 2D-5B: 原生快捷社交增强 (Track A)
 	internal const string AutoThanksEnabled = "XINGSHU_AUTO_THANKS_ENABLED";
 
@@ -817,44 +823,20 @@ internal static class XingShuConfigKeys
 	internal const bool EconomyChipCardShowcaseEnabledDefault = true;
 	internal const string SelectionShowcaseAutoHide = "XINGSHU_SELECTION_SHOWCASE_AUTO_HIDE";
 	internal const bool SelectionShowcaseAutoHideDefault = true;
-	internal const string SelectionShowcaseScale = "XINGSHU_SELECTION_SHOWCASE_SCALE";
-	internal const float SelectionShowcaseScaleDefault = 0.92f;
-	internal const float SelectionShowcaseScaleMin = 0.50f;
-	internal const float SelectionShowcaseScaleMax = 1.35f;
 
-	// 筹码追踪弹窗独立配置（自动关闭秒数 / 大小缩放 / 拖动位置 / 确认锁定）
+	// 筹码弹窗多久后自动收起。样式、大小和位置见 TeamPickPrefix
 	internal const string ChipShowcaseAutoHide = "XINGSHU_CHIP_SHOWCASE_AUTO_HIDE";
 	internal const bool ChipShowcaseAutoHideDefault = true;
 	internal const string ChipShowcaseAutoHideSec = "XINGSHU_CHIP_SHOWCASE_AUTO_HIDE_SEC";
 	internal const int ChipShowcaseAutoHideSecDefault = 10;
 	internal const int ShowcaseAutoHideSecMin = 1;
 	internal const int ShowcaseAutoHideSecMax = 60;
-	internal const string ChipShowcaseScale = "XINGSHU_CHIP_SHOWCASE_SCALE";
-	internal const float ChipShowcaseScaleDefault = 0.92f;
-	internal const string ChipShowcasePosX = "XINGSHU_CHIP_SHOWCASE_POS_X";
-	internal const float ChipShowcasePosXDefault = 0.50f;
-	internal const string ChipShowcasePosY = "XINGSHU_CHIP_SHOWCASE_POS_Y";
-	internal const float ChipShowcasePosYDefault = 0.48f;
-	internal const string ChipShowcasePosCustom = "XINGSHU_CHIP_SHOWCASE_POS_CUSTOM";
-	internal const bool ChipShowcasePosCustomDefault = false;
-	internal const string ChipShowcasePosLocked = "XINGSHU_CHIP_SHOWCASE_POS_LOCKED";
-	internal const bool ChipShowcasePosLockedDefault = false;
 
-	// 商店追踪弹窗独立配置（自动关闭秒数 / 大小缩放 / 拖动位置 / 确认锁定）
+	// 商店弹窗多久后自动收起。样式、大小和位置见 TeamPickPrefix
 	internal const string ShopShowcaseAutoHide = "XINGSHU_SHOP_SHOWCASE_AUTO_HIDE";
 	internal const bool ShopShowcaseAutoHideDefault = true;
 	internal const string ShopShowcaseAutoHideSec = "XINGSHU_SHOP_SHOWCASE_AUTO_HIDE_SEC";
 	internal const int ShopShowcaseAutoHideSecDefault = 10;
-	internal const string ShopShowcaseScale = "XINGSHU_SHOP_SHOWCASE_SCALE";
-	internal const float ShopShowcaseScaleDefault = 0.92f;
-	internal const string ShopShowcasePosX = "XINGSHU_SHOP_SHOWCASE_POS_X";
-	internal const float ShopShowcasePosXDefault = 0.50f;
-	internal const string ShopShowcasePosY = "XINGSHU_SHOP_SHOWCASE_POS_Y";
-	internal const float ShopShowcasePosYDefault = 0.47f;
-	internal const string ShopShowcasePosCustom = "XINGSHU_SHOP_SHOWCASE_POS_CUSTOM";
-	internal const bool ShopShowcasePosCustomDefault = false;
-	internal const string ShopShowcasePosLocked = "XINGSHU_SHOP_SHOWCASE_POS_LOCKED";
-	internal const bool ShopShowcasePosLockedDefault = false;
 	internal const string ShopShowcaseSelfVendor = "XINGSHU_SHOP_SHOWCASE_SELF_VENDOR";
 	internal const bool ShopShowcaseSelfVendorDefault = true;
 	internal const string ShopShowcaseSelfBuildShop = "XINGSHU_SHOP_SHOWCASE_SELF_BUILD_SHOP";

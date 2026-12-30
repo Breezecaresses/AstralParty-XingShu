@@ -26,7 +26,12 @@ internal static class SelectionShowcaseStoreTests
         TestDismissAndAutoHidePolicy();
         TestSimultaneousMultiPlayerRelics();
         TestPerCategoryAutoHideSeconds();
-        TestLayoutPolicyClampingAndRoundTrip();
+        TestAutoHideSecondsClamping();
+        TestClosedStaysClosed();
+        TestLeavingWithoutChoosing();
+        TestClosedBeforeAnybodySawIt();
+        TestAnEndThatWasMissed();
+        TestWhoWasPaidFor();
         TestSelfVendorPreviewPolicy();
         TestPlantBuildShopFlowAndPoolPolicy();
 
@@ -240,49 +245,84 @@ internal static class SelectionShowcaseStoreTests
             "Disabling Chip auto-hide keeps Chip pinned while Shop still respects auto-hide");
     }
 
-    private static void TestLayoutPolicyClampingAndRoundTrip()
+    private static void TestAutoHideSecondsClamping()
     {
         Check(SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(-5) == 1, "Auto-hide seconds clamps low to 1s");
         Check(SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(1) == 1, "Auto-hide seconds accepts 1s");
         Check(SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(15) == 15, "Auto-hide seconds preserves valid value");
         Check(SelectionShowcaseLayoutPolicy.ClampAutoHideSeconds(120) == 60, "Auto-hide seconds clamps high to 60s");
+    }
 
-        Check(Math.Abs(SelectionShowcaseLayoutPolicy.ClampScale(float.NaN) - SelectionShowcaseLayoutPolicy.ScaleDefault) < 0.001f,
-            "NaN scale falls back to default");
-        Check(Math.Abs(SelectionShowcaseLayoutPolicy.ClampScale(0.1f) - SelectionShowcaseLayoutPolicy.ScaleMin) < 0.001f,
-            "Scale clamps low to 50%");
-        Check(Math.Abs(SelectionShowcaseLayoutPolicy.ClampScale(2.5f) - SelectionShowcaseLayoutPolicy.ScaleMax) < 0.001f,
-            "Scale clamps high to 135%");
+    private static int Seen(SelectionShowcaseStore store, double now) =>
+        store.GetActiveEntries(999, false, now, true, true, true, true, true, 10.0).Count;
 
-        // Default uncustomized origin stays at defaultX/defaultY when inside bounds
-        SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(1920f, 1080f, 800f, 400f, 560f, 340f, false, 0.2f, 0.2f, 14f, out float defX, out float defY);
-        Check(Math.Abs(defX - 560f) < 0.01f && Math.Abs(defY - 340f) < 0.01f,
-            "Uncustomized position uses canonical default origin");
+    private static void TestClosedStaysClosed()
+    {
+        // Every new offer of the same round belongs to what has been closed.
+        var store = new SelectionShowcaseStore();
+        var chips = store.RecordRelicOffer(3, 505, "Bot5", "阿兰娜", 3, new[] { 60001, 60002, 60003 }, false, 100.0);
+        store.Dismiss(chips.SequenceId);
+        store.RecordRelicOffer(3, 505, "Bot5", "阿兰娜", 3, new[] { 60004, 60005, 60006 }, true, 101.0);
+        Check(Seen(store, 101.5) == 0, "Drawing other chips does not bring a closed offer back");
+        store.RecordRelicSelection(505, 60005, isReroll: false, realNow: 102.0);
+        Check(Seen(store, 102.5) == 0, "Neither does the choice itself");
+        store.RecordRelicOffer(6, 505, "Bot5", "阿兰娜", 3, new[] { 60007, 60008, 60009 }, false, 200.0);
+        Check(Seen(store, 200.5) == 1, "The next time it is there again");
 
-        // Dragging to (120, 40) round-trips cleanly through normalized center
-        SelectionShowcaseLayoutPolicy.ComputeNormalizedCenter(1920f, 1080f, 120f, 40f, 800f, 400f, 14f, out float rx, out float ry);
-        SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(1920f, 1080f, 800f, 400f, 560f, 340f, true, rx, ry, 14f, out float rtX, out float rtY);
-        Check(Math.Abs(rtX - 120f) < 0.1f && Math.Abs(rtY - 40f) < 0.1f,
-            "Normalized center round-trips dragged position accurately");
+        // What the same player had before must not come out from behind the one that was closed.
+        store = new SelectionShowcaseStore();
+        var first = store.RecordShopOffer(4, 303, "队友三楼", "邦妮", 3, "PVE商店", new[] { 10011, 20015 }, null, 4, 0, 100.0);
+        store.RecordShopBuy(4, 303, "队友三楼", "邦妮", 3, "PVE商店", new[] { 10011, 20015 }, new int[0], null, "", true, 101.0);
+        var second = store.RecordRelicOffer(4, 303, "队友三楼", "邦妮", 3, new[] { 60001, 60002, 60003 }, false, 102.0);
+        var other = store.RecordRelicOffer(4, 404, "队友四楼", "小叮", 4, new[] { 60004, 60005, 60006 }, false, 102.0);
+        store.Dismiss(second.SequenceId);
+        Check(first.IsDismissed && second.IsDismissed && !other.IsDismissed, "Closing one also closes what the same player had before, and nothing of the others");
+    }
 
-        // Dragging past extreme screen edges clamps strictly inside margin
-        SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(1920f, 1080f, 800f, 400f, 560f, 340f, true, 0.99f, 0.99f, 14f, out float maxX, out float maxY);
-        Check(Math.Abs(maxX - (1920f - 14f - 800f)) < 0.1f && Math.Abs(maxY - (1080f - 14f - 400f)) < 0.1f,
-            "Extreme bottom-right custom ratio clamps safely inside screen margin");
+    private static void TestLeavingWithoutChoosing()
+    {
+        var store = new SelectionShowcaseStore();
+        var cards = store.RecordSkillCardOffer(2, 101, "队友一楼", "艾玛", 1, 0, "", 30802, new[] { 30010, 30012, 30013 }, 100.0);
+        store.RecordSkillCardSelection(101, 0, 103.0);
+        Check(!cards.IsPending && cards.FinalizedRealTime == 103.0 && cards.SelectedCount == 0, "Leaving Emma's cards ends the offer without a choice");
+    }
 
-        SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(1920f, 1080f, 800f, 400f, 560f, 340f, true, 0.0f, 0.0f, 14f, out float minX, out float minY);
-        Check(Math.Abs(minX - 14f) < 0.1f && Math.Abs(minY - 14f) < 0.1f,
-            "Extreme top-left custom ratio clamps safely inside screen margin");
+    private static void TestClosedBeforeAnybodySawIt()
+    {
+        // Two players at once, of whom only the later one is shown.
+        var store = new SelectionShowcaseStore();
+        var shop = store.RecordShopOffer(4, 303, "队友三楼", "邦妮", 3, "PVE商店", new[] { 10011, 20015 }, null, 4, 0, 100.0);
+        var cards = store.RecordSkillCardOffer(4, 101, "队友一楼", "艾玛", 1, 0, "", 30802, new[] { 30010, 30012, 30013 }, 101.0);
+        store.DismissMany(new[] { cards.SequenceId });
+        Check(Seen(store, 101.5) == 0, "Closing what is there does not bring out what lies behind it");
+        store.RecordShopBuy(4, 303, "队友三楼", "邦妮", 3, "PVE商店", new[] { 10011, 20015 }, new[] { 0 }, null, "", false, 103.0);
+        Check(Seen(store, 103.5) == 1 && !shop.IsDismissed, "It comes out as soon as that player buys something");
+        store.DismissMany(new[] { shop.SequenceId });
+        store.RecordShopBuy(4, 303, "队友三楼", "邦妮", 3, "PVE商店", new[] { 10011, 20015 }, new[] { 1 }, null, "", false, 104.0);
+        Check(Seen(store, 104.5) == 0, "Once it has been seen and closed it stays closed");
+    }
 
-        // Scaling up near edge keeps panel inside screen bounds without clipping
-        SelectionShowcaseLayoutPolicy.ComputeGroupOrigin(1280f, 720f, 1100f, 650f, 90f, 35f, true, 0.95f, 0.95f, 14f, out float scaledX, out float scaledY);
-        Check(scaledX >= 14f && scaledX + 1100f <= 1280f - 14f + 0.1f
-            && scaledY >= 14f && scaledY + 650f <= 720f - 14f + 0.1f,
-            "Enlarged panel stays completely within screen bounds at smaller resolution");
+    private static void TestAnEndThatWasMissed()
+    {
+        var store = new SelectionShowcaseStore();
+        var first = store.RecordRelicOffer(3, 505, "Bot5", "阿兰娜", 3, new[] { 60001, 60002, 60003 }, false, 100.0);
+        store.Dismiss(first.SequenceId);
+        double late = 100.0 + SelectionShowcaseStore.PendingStaleTimeoutSeconds + 1.0;
+        var second = store.RecordRelicOffer(3, 505, "Bot5", "阿兰娜", 3, new[] { 60004, 60005, 60006 }, false, late);
+        Check(second.SequenceId != first.SequenceId && Seen(store, late + .5) == 1, "What was closed long ago does not hide the next offer");
 
-        Check(SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(15.0, 0.1) == 15, "Countdown ceiling 14.9 -> 15s");
-        Check(SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(15.0, 14.99) == 1, "Countdown ceiling 0.01 -> 1s");
-        Check(SelectionShowcaseLayoutPolicy.ComputeRemainingCountdownSeconds(15.0, 18.0) == 1, "Countdown never drops below 1s");
+        Check(SelectionShowcaseStore.LeavesShop(null) && SelectionShowcaseStore.LeavesShop(new int[0]), "Buying nothing is how a shop is left");
+        Check(!SelectionShowcaseStore.LeavesShop(new[] { 0 }), "The first card on the shelf is a card");
+    }
+
+    private static void TestWhoWasPaidFor()
+    {
+        var store = new SelectionShowcaseStore();
+        var shop = store.RecordShopOffer(4, 303, "队友三楼", "邦妮", 3, "PVE商店", new[] { 10011, 20015 }, null, 4, 0, 100.0);
+        store.RecordShopBuy(4, 303, "队友三楼", "邦妮", 3, "PVE商店", new[] { 10011, 20015 }, new[] { 0 }, null, "", false, 101.0, 303);
+        Check(shop.AssistPlayerId == 0, "Buying for oneself is not a transfer");
+        store.RecordShopBuy(4, 303, "队友三楼", "邦妮", 3, "PVE商店", new[] { 10011, 20015 }, new int[0], null, "队友四楼", true, 102.0, 404);
+        Check(shop.AssistPlayerId == 404 && !shop.IsPending, "Who got the money is known after the shop has closed");
     }
 
     private static void TestSelfVendorPreviewPolicy()

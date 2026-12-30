@@ -619,6 +619,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         }
         AddHeadCover(GRoot.inst?.GetChild("__xs_action_nav_bar__"), margin);
         AddHeadCover(GRoot.inst?.GetChild(StatsBoardView.CoverName), margin);
+        AddHeadCovers(TeamPickView.Cover, margin);
     }
 
     private void AddHeadCovers(GComponent parts, float margin)

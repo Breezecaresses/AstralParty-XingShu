@@ -956,11 +956,13 @@ namespace XingShuRuntime.MatchPort
                 model.Alreadys,
                 assistName,
                 model.IsClose,
-                now);
+                now,
+                model.AssistPlayer);
         }
 
         private static void HandleShopBuy(ShopBuyS2C model)
         {
+            bool isClose = SelectionShowcaseStore.LeavesShop(model.BuyCards);
             int round = ResolveCurrentRound(0);
             double now = ThinkingClock.RealSeconds();
             GameTextResolver.ResolvePlayerLabels(model.PlayerId, out string pName, out string hName);
@@ -975,7 +977,7 @@ namespace XingShuRuntime.MatchPort
                 model.BuyCards,
                 0L,
                 model.Alreadys,
-                false,
+                isClose,
                 now);
             Showcase.RecordShopBuy(
                 round,
@@ -988,7 +990,7 @@ namespace XingShuRuntime.MatchPort
                 model.BuyCards,
                 model.Alreadys,
                 "",
-                false,
+                isClose,
                 now);
         }
 
