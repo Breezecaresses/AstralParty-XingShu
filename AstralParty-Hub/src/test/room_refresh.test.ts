@@ -72,8 +72,9 @@ function unmount() {
   cleanups.clear();
   slots.length = 0;
 }
+let season: number[] = [];
 const hooks = runInNewContext(stripTypeScriptTypes(code) + '\n({useRoom, useAsk, useChanges, useSaid})', {
-  ...templates, window, invoke, sameSnapshot, Date: { now: () => now }, isTauriRuntime: () => true,
+  ...templates, inExtremeSeason: (mapId: number) => season.includes(mapId), window, invoke, sameSnapshot, Date: { now: () => now }, isTauriRuntime: () => true,
   useState, useMemo, useRef, useEffect, useLayoutEffect: useEffect,
   useCallback: (fn: any, deps: any[]) => useMemo(() => fn, deps),
   serialRefresh(load: typeof poll, interval: number) {
@@ -423,6 +424,88 @@ assert.ok(room.said?.bad, 'subsequent automatic sync preserves the failure too')
 room.setDraft({ ...room.draft, difficulty: 2 });
 room = await settle();
 assert.equal(room.said, null, 'a real user edit dismisses the refusal');
+
+// 极限：游戏报了哪张图开着，那张图才能选；换到没有的图按疯狂发；极限房改别的规则仍是极限。
+{
+  const open = { ...idle, snapshot: { inRoom: false, roomId: 0, mode: 0, mapId: 0, difficulty: 0, players: [], extremeMaps: [82012] } };
+  room = await read(open);
+  room.setDraft({ ...room.draft, modeId: 4, mapId: 82012, difficulty: 4 });
+  room = await settle();
+  assert.equal(room.extremeOpen, true);
+  assert.equal(room.draft.difficulty, 4);
+  room.setDraft((previous: typeof draft) => ({ ...previous, mapId: 82017 }));
+  room = await settle();
+  assert.equal(room.extremeOpen, false);
+  assert.equal(room.draft.difficulty, 3, 'a map without it falls back to the highest it has');
+  void room.create();
+  const plain = take('in_game_room_create');
+  plain.resolve('no-extreme');
+  assert.equal(plain.args.request.difficulty, 3);
+  room = await settle();
+  room = await read({ ...open, lastResult: { ...received('no-extreme', false), roomId: 0 } });
+  room.setDraft((previous: typeof draft) => ({ ...previous, mapId: 82012 }));
+  room = await settle();
+  assert.equal(room.draft.difficulty, 3, 'extreme does not come back by itself');
+
+  const extremeRoom = { ...host, snapshot: { ...host.snapshot, roomId: 104, mapId: 82012, difficulty: 4, extremeMaps: [] } };
+  room = await read(extremeRoom);
+  room = await settle();
+  assert.equal(room.draft.difficulty, 4, 'a room that is one stays one after the event ends');
+  assert.equal(room.changed, false);
+  assert.equal(room.invite.difficultyName, '极限');
+  room.setDraft({ ...room.draft, password: '1' });
+  room = await settle();
+  void room.modify();
+  const change = take('in_game_room_modify');
+  change.resolve('keeps-extreme');
+  assert.equal(change.args.request.difficulty, 4);
+  room = await settle();
+  room = await read({ ...extremeRoom, lastResult: { ...received('keeps-extreme'), roomId: 104 } });
+  // 换到没有极限的图并应用以后，游戏里再改难度、换回来，单子都跟着房间，不会自己变回极限。
+  room.setDraft({ ...room.draft, mapId: 82017 });
+  room = await settle();
+  assert.equal(room.changed, true);
+  void room.track(room.modify);
+  const moved = take('in_game_room_modify');
+  moved.resolve('leaves-extreme');
+  assert.equal(moved.args.request.difficulty, 3);
+  room = await settle();
+  const at = (mapId: number, difficulty: number) => ({ ...extremeRoom, snapshot: { ...extremeRoom.snapshot, roomPwd: '1', mapId, difficulty, extremeMaps: [82012] } });
+  room = await read({ ...at(82017, 3), lastResult: { ...received('leaves-extreme'), roomId: 104 } });
+  assert.equal(room.changed, false);
+  room = await read(at(82017, 1));
+  assert.deepEqual([room.draft.difficulty, room.changed], [1, false]);
+  room = await read(at(82012, 1));
+  assert.deepEqual([room.draft.difficulty, room.changed], [1, false]);
+  room = await read({ ...idle });
+
+  // 没开游戏也能先选极限；登录过程中不丢，进了大厅以后听游戏的。
+  season = [82012];
+  const offline = { connected: false, matchState: 'OFFLINE', inRoom: false };
+  const pick = async (next: object) => { room.setDraft((previous: typeof draft) => ({ ...previous, ...next })); room = await settle(); return [room.extremeOpen, room.draft.difficulty]; };
+  room = await read(offline);
+  assert.deepEqual(await pick({ mapId: 82012, difficulty: 4 }), [true, 4]);
+  assert.equal(room.extremeReported, false);
+  assert.deepEqual(await pick({ mapId: 82017 }), [false, 3]);
+  assert.deepEqual(await pick({ mapId: 82012 }), [true, 3], 'nor without the game');
+  await pick({ difficulty: 4 });
+  room = await read({ ...offline, connected: true, matchState: 'MAIN_MENU' });
+  assert.equal(room.draft.difficulty, 4);
+  room = await read({ ...idle });
+  assert.equal(room.draft.difficulty, 4, 'the lobby has not said anything yet');
+  room = await read(open);
+  assert.deepEqual([room.draft.difficulty, room.extremeReported], [4, true]);
+  room = await read({ ...open, snapshot: { ...open.snapshot, extremeMaps: [] } });
+  assert.deepEqual([room.extremeOpen, room.draft.difficulty], [false, 3], 'the game knows better');
+  // 开放期没写进启动器的图：游戏报过就能选，断线时单子不动。
+  season = [];
+  room = await read(open);
+  await pick({ difficulty: 4 });
+  room = await read(offline);
+  room = await read(open);
+  assert.equal(room.draft.difficulty, 4);
+  room = await read({ ...idle });
+}
 
 let creations = 0;
 async function createThenLeave(delay = 500, start: object = signedLobby, resultId = 100) {

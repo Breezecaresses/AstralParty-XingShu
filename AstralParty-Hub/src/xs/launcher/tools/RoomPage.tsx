@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type InputHTMLAtt
 import { Link } from 'react-router-dom';
 import {
   DIFFICULTY_OPTIONS,
+  EXTREME_DIFFICULTY,
   OFFICIAL_MAPS,
   OFFICIAL_MODES,
   SPEED_OPTIONS,
@@ -9,6 +10,7 @@ import {
   UPGRADE_PLAN_OPTIONS,
   applyModeSelection,
   buildInviteCopyText,
+  clampDifficulty,
   getModeSpec,
   type LobbyRoomSummary,
   type OfficialRoomDraft,
@@ -155,7 +157,7 @@ function whoIsMissing({ players, maxPlayers, isHost }: RoomSnapshot, fillBots: b
 
 /** 新房间的规则。进了房间以后房主可以接着改，只有玩法和房间名改不了。 */
 function Rules({ room, zh }: { room: RoomController; zh: boolean }) {
-  const { draft, mode, maps, map, inRoom, modeOpen } = room;
+  const { draft, mode, maps, map, inRoom, extremeOpen, extremeReported, modeOpen } = room;
   const set = (next: Partial<OfficialRoomDraft>) => room.setDraft((previous) => ({ ...previous, ...next }));
   const named = (options: ReadonlyArray<{ id: number; label: string; enLabel: string }>) =>
     options.map((option): [number, string] => [option.id, zh ? option.label : option.enLabel]);
@@ -233,8 +235,26 @@ function Rules({ room, zh }: { room: RoomController; zh: boolean }) {
         </Row>
       )}
       {mode.hasDifficulty && (
-        <Row name={labels.difficulty} note={zh ? '“极限”只在官方限时活动期间开放，这里不提供。' : 'Extreme only opens during official events, so it is not offered here.'}>
-          <Options label={labels.difficulty} value={draft.difficulty} options={named(DIFFICULTY_OPTIONS)} onChange={(id) => set({ difficulty: id })} />
+        <Row
+          name={labels.difficulty}
+          note={
+            mode.id !== 4 || (extremeOpen && extremeReported)
+              ? undefined
+              : extremeOpen
+                ? zh ? '“极限”限时开放，且账号需要先在游戏里解锁。进入游戏大厅后，以游戏内的实际情况为准。' : 'Extreme is open for a limited time and has to be unlocked in the game first. Once the game is in the lobby, what it reports counts.'
+                : zh ? '这张地图目前没有“极限”。它只在部分地图的限时开放期内提供。' : 'This map has no Extreme right now. It is open on some maps for a limited time.'
+          }
+        >
+          <Options
+            label={labels.difficulty}
+            value={draft.difficulty}
+            options={DIFFICULTY_OPTIONS.filter((option) => extremeOpen || option.id !== EXTREME_DIFFICULTY).map((option) => [
+              option.id,
+              zh ? option.label : option.enLabel,
+              option.id === EXTREME_DIFFICULTY ? (zh ? '限时' : 'event') : undefined,
+            ])}
+            onChange={(id) => set({ difficulty: id })}
+          />
         </Row>
       )}
       {mode.hasUpgrade && (
@@ -355,10 +375,10 @@ type Unreported = Pick<OfficialRoomDraft, 'speedType' | 'roomLabel' | 'skipStory
 /** 只记成功回话和游戏明确报过的值。回话可能先于新快照，旧快照没变时不覆盖回话。 */
 let known: { roomKey: string; confirmed: Partial<Unreported>; seen: Unreported } | null = null;
 
-/** 游戏报上来的规则。报 0 是“不知道”，不写进来；难度只有这里的四档。 */
+/** 游戏报上来的规则。报 0 是“不知道”，不写进来；难度例外，0 是普通。 */
 function reported({ mode, mapId, difficulty, upgradePlan, timePlan, roomPwd }: RoomSnapshot): Partial<OfficialRoomDraft> {
   return {
-    difficulty: Math.min(3, Math.max(0, difficulty)),
+    difficulty: clampDifficulty(difficulty),
     password: roomPwd,
     ...(mode > 0 && { modeId: mode }),
     ...(mapId > 0 && { mapId }),
@@ -563,9 +583,9 @@ function Said({ said, children }: { said: { text: string; bad?: boolean }; child
   );
 }
 
-/** 大厅里的规则，服务器只给中文名：英文界面换成单子上的叫法，认不出的照原样写。“极限”自己开房时不提供，别人的房间里会有。 */
+/** 大厅里的规则，服务器只给中文名：英文界面换成单子上的叫法，认不出的照原样写。 */
 const LOBBY_WORDS = new Map<string, string>(
-  [...DIFFICULTY_OPTIONS, { label: '极限', enLabel: 'Extreme' }, ...SPEED_OPTIONS, ...OFFICIAL_MODES.flatMap((mode) => mode.labels)].map((word) => [word.label, word.enLabel]),
+  [...DIFFICULTY_OPTIONS, ...SPEED_OPTIONS, ...OFFICIAL_MODES.flatMap((mode) => mode.labels)].map((word) => [word.label, word.enLabel]),
 );
 
 /** 官方大厅里的一间房。整行都能点，点了复制房间号。 */

@@ -28,6 +28,9 @@ fn clean_text(raw: &str, max_chars: usize) -> String {
         .collect()
 }
 
+/// Extreme. The game itself refuses it on maps where it is not open.
+pub(crate) const MAX_DIFFICULTY: i32 = 4;
+
 fn valid_mode(mode: i32) -> bool {
     matches!(mode, 1 | 3 | 4 | 7 | 11 | 12)
 }
@@ -91,6 +94,9 @@ pub struct RuntimeRoomSnapshot {
     pub max_players: i32,
     #[serde(default)]
     pub players: Vec<RuntimeRoomPlayer>,
+    /// Maps on which the highest difficulty is open right now and unlocked for this account.
+    #[serde(default)]
+    pub extreme_maps: Vec<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -438,7 +444,7 @@ pub fn in_game_room_create(
         "roomName": clean_text(&request.room_name, 36),
         "mode": request.mode,
         "mapId": request.map_id,
-        "difficulty": request.difficulty.clamp(0, 3),
+        "difficulty": request.difficulty.clamp(0, MAX_DIFFICULTY),
         "upgradePlan": request.upgrade_plan.clamp(1, 6),
         "timePlan": request.time_plan.clamp(1, 3),
         "speedType": request.speed_type.clamp(1, 2),
@@ -464,7 +470,7 @@ pub fn in_game_room_modify(
         "requestId": req_id,
         "roomPwd": clean_text(&request.room_pwd, 12),
         "mapId": request.map_id,
-        "difficulty": request.difficulty.clamp(0, 3),
+        "difficulty": request.difficulty.clamp(0, MAX_DIFFICULTY),
         "upgradePlan": request.upgrade_plan.clamp(1, 6),
         "timePlan": request.time_plan.clamp(1, 3),
         "speedType": request.speed_type.clamp(1, 2),
@@ -651,6 +657,17 @@ mod tests {
     }
 
     #[test]
+    fn extreme_maps_are_passed_on_and_may_be_missing() {
+        let lobby: RuntimeRoomSnapshot = serde_json::from_value(serde_json::json!({
+            "inRoom": false, "roomId": 0, "roomState": "NONE", "players": [], "extremeMaps": [82012]
+        })).unwrap();
+        assert_eq!(lobby.extreme_maps, vec![82012]);
+        assert_eq!(serde_json::to_value(&lobby).unwrap()["extremeMaps"], serde_json::json!([82012]));
+        let older: RuntimeRoomSnapshot = serde_json::from_value(serde_json::json!({ "inRoom": false })).unwrap();
+        assert!(older.extreme_maps.is_empty());
+    }
+
+    #[test]
     fn snapshot_and_result_track_connection_lifecycle() {
         let store = InGameRoomStore::default();
         let snap = RuntimeRoomSnapshot {
@@ -681,6 +698,7 @@ mod tests {
                 is_host: true,
                 is_self: true,
             }],
+            extreme_maps: vec![82012],
         };
 
         store.update_snapshot("conn-1", 1, snap);

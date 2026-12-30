@@ -265,7 +265,7 @@ namespace XingShuRuntime.Utilities
             "森秋幻境", "异变图书馆", "园林中庭", "幽魂暗巷", "龙宫游乐园",
             "魔法学院", "水乡古镇", "御魂庆典", "星趴·梦想号"
         };
-        internal static readonly string[] FleetDifficultyNames = { "普通", "困难", "噩梦", "疯狂" };
+        internal static readonly string[] FleetDifficultyNames = { "普通", "困难", "噩梦", "疯狂", "极限" };
         private int _fleetMapId = 82017;
         private int _fleetDifficulty = 2;
 
@@ -397,8 +397,9 @@ namespace XingShuRuntime.Utilities
         }
         internal int FleetDifficulty
         {
-            get => _fleetDifficulty;
-            set => _fleetDifficulty = Mathf.Clamp(value, 0, 3);
+            // The highest one lasts only as long as the map has it.
+            get => Math.Min(_fleetDifficulty, FleetLevels - 1);
+            set => _fleetDifficulty = Mathf.Clamp(value, 0, FleetLevels - 1);
         }
         internal string FleetMapName
         {
@@ -408,7 +409,11 @@ namespace XingShuRuntime.Utilities
                 return idx >= 0 ? FleetPveMapNames[idx] : "森秋幻境";
             }
         }
-        internal string FleetDifficultyName => FleetDifficultyNames[Mathf.Clamp(_fleetDifficulty, 0, 3)];
+        internal string FleetDifficultyName => FleetDifficultyNames[FleetDifficulty];
+
+        // How many of the difficulties the chosen map has for this account now.
+        internal int FleetLevels => ExtremeDifficulty.OpenMaps(SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst : null).Contains(_fleetMapId)
+            ? FleetDifficultyNames.Length : FleetDifficultyNames.Length - 1;
 
         internal long LocalUid => _localUid > 0 ? _localUid : XingShuRuntimeHost.CurrentLocalPlayerId;
         internal bool InRoom => _inRoom;
@@ -1316,7 +1321,7 @@ namespace XingShuRuntime.Utilities
                 return;
             }
             int effectiveMapId = mapId > 0 ? mapId : _fleetMapId;
-            int effectiveDiff = difficulty >= 0 ? Mathf.Clamp(difficulty, 0, 3) : _fleetDifficulty;
+            int effectiveDiff = difficulty >= 0 ? Mathf.Clamp(difficulty, 0, ExtremeDifficulty.Index) : FleetDifficulty;
             int upgradePlan = mode == 4 ? (effectiveDiff == 0 ? 5 : 4) : 1;
 
             string pwd = (customPwd ?? string.Empty).Trim();

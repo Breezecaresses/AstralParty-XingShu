@@ -239,7 +239,32 @@ export const DIFFICULTY_OPTIONS = [
   { id: 1, label: '困难', enLabel: 'Hard' },
   { id: 2, label: '噩梦', enLabel: 'Nightmare' },
   { id: 3, label: '疯狂', enLabel: 'Insane' },
+  { id: 4, label: '极限', enLabel: 'Extreme' },
 ] as const;
+
+/** 最后一档只在一部分地图的限时开放期内有。游戏在大厅时以它报的为准（extremeMaps）。 */
+export const EXTREME_DIFFICULTY = 4;
+
+/** 游戏还没连上时用的开放期，抄自游戏的 FixMap 表。漏了新的一期也只是要等进了大厅才显示。 */
+const EXTREME_SEASONS = [{ mapId: 82012, from: '2026-12-30T20:00:00Z', to: '2027-01-27T15:59:59Z' }];
+
+export function inExtremeSeason(mapId: number, now = Date.now()): boolean {
+  return EXTREME_SEASONS.some((season) => season.mapId === mapId && now > Date.parse(season.from) && now < Date.parse(season.to));
+}
+
+export function hasExtreme(
+  mapId: number,
+  game?: { inRoom: boolean; mapId: number; difficulty: number; extremeMaps?: number[] } | null,
+): boolean {
+  if (!game) return false;
+  return Boolean(game.extremeMaps?.includes(mapId))
+    // 房间本来就是极限的，期限到了也照实写。
+    || (game.inRoom && game.mapId === mapId && game.difficulty === EXTREME_DIFFICULTY);
+}
+
+export function clampDifficulty(difficulty: number, extreme = true): number {
+  return Math.max(0, Math.min(extreme ? EXTREME_DIFFICULTY : EXTREME_DIFFICULTY - 1, Math.trunc(difficulty)));
+}
 
 export const THINK_TIME_OPTIONS = [
   { id: 1, label: '短', enLabel: 'Fast' },
@@ -320,7 +345,7 @@ export function buildCreateRoomPayload(
     pwd: sanitizeRoomPassword(draft.password),
   };
   if (mode.hasDifficulty) {
-    payload.difficulty = Math.max(0, Math.min(3, Math.trunc(draft.difficulty)));
+    payload.difficulty = clampDifficulty(draft.difficulty);
   } else if (mode.hasUpgrade) {
     payload.upgradePlan = draft.upgradePlan;
   }

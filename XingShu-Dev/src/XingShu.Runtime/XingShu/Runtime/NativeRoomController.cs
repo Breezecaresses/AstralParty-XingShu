@@ -10,6 +10,7 @@ using UI;
 using UnityEngine;
 using party.protocol;
 using XingShu.Bridge;
+using XingShuRuntime.Utilities;
 
 namespace XingShu.Runtime
 {
@@ -96,7 +97,7 @@ namespace XingShu.Runtime
                 RoomPwd = Truncate(ParseStr(data, "roomPwd"), 12),
                 Mode = mode,
                 MapId = mapId,
-                Difficulty = ClampInt(ParseInt(data, "difficulty", 2), 0, 3),
+                Difficulty = ClampInt(ParseInt(data, "difficulty", 2), 0, ExtremeDifficulty.Index),
                 UpgradePlan = ClampInt(ParseInt(data, "upgradePlan", 1), 1, 6),
                 TimePlan = ClampInt(ParseInt(data, "timePlan", 2), 1, 3),
                 SpeedType = ClampInt(ParseInt(data, "speedType", 2), 1, 2),
@@ -178,6 +179,13 @@ namespace XingShu.Runtime
                             return;
                         }
 
+                        string closed = ExtremeDifficulty.Refusal(logic, cmd.MapId, cmd.Difficulty);
+                        if (closed != null)
+                        {
+                            SendCommandResult(cmd, false, -1, 0, closed);
+                            return;
+                        }
+
                         DismissOverlaysBeforeEnter();
                         string roomName = !string.IsNullOrEmpty(cmd.RoomName)
                             ? cmd.RoomName
@@ -217,6 +225,13 @@ namespace XingShu.Runtime
                         if (!logic.account.IsSelf(info.MasterId))
                         {
                             SendCommandResult(cmd, false, -1, info.Id, "只有当前房主才能修改房间配置。");
+                            return;
+                        }
+                        // A room that is one already stays one, whatever the time.
+                        string closed = info.MapId == cmd.MapId && info.Difficulty == cmd.Difficulty ? null : ExtremeDifficulty.Refusal(logic, cmd.MapId, cmd.Difficulty);
+                        if (closed != null)
+                        {
+                            SendCommandResult(cmd, false, -1, info.Id, closed);
                             return;
                         }
                         _rpc = room.RequestChangeRoomC2S(
@@ -457,6 +472,9 @@ namespace XingShu.Runtime
                     }
                 }
 
+                List<int> extremeMaps = ExtremeDifficulty.OpenMaps(logic);
+                fp.Append("|x").Append(string.Join(",", extremeMaps));
+
                 string nextFp = fp.ToString();
                 if (!force && nextFp == _lastSnapshotFingerprint && (!inRoom || now - _lastSnapshotAt < 2.5f))
                 {
@@ -473,7 +491,8 @@ namespace XingShu.Runtime
                         inRoom = false,
                         roomId = 0L,
                         roomState = "NONE",
-                        players = playersList
+                        players = playersList,
+                        extremeMaps = extremeMaps
                     });
                     return;
                 }
@@ -497,7 +516,8 @@ namespace XingShu.Runtime
                     masterId = info.MasterId,
                     isHost = logic.account != null && logic.account.IsSelf(info.MasterId),
                     maxPlayers = info.RoomPlayerMaxCount,
-                    players = playersList
+                    players = playersList,
+                    extremeMaps = extremeMaps
                 });
             }
             catch { }
