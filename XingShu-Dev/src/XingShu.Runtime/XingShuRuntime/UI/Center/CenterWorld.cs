@@ -113,6 +113,9 @@ internal abstract class CenterWorld
     // The game has not found the picture at this address.
     internal virtual bool ArtLost(string address) => false;
 
+    // The credit of the players and what can be done about it. Null while that is not loaded.
+    internal virtual CenterCreditSource Credit => null;
+
     // Hand cards & event cards for per-card custom artwork replacement (card-art-choice).
     internal virtual List<CenterCard> Cards { get; } = new List<CenterCard>();
     internal virtual string CardsNote => "游戏还没有准备好，进入大厅后再来看看。";

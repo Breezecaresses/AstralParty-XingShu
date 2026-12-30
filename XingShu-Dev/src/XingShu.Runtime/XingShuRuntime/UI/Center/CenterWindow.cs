@@ -131,6 +131,7 @@ internal sealed partial class CenterWindow
     {
         _page = null;
         _picking = _casting = _cardCasting = false;
+        if (_crediting) LeaveCredit();
         if (_world.IsMobile && id == KeysPage) id = LookPage;
         if (id != LookPage && id != KeysPage && Find(id) == null) return;
         if (Chosen == KeysPage && id != KeysPage) _world.CancelKey();
@@ -235,6 +236,7 @@ internal sealed partial class CenterWindow
 
     internal void Tick(float seconds, bool pressed)
     {
+        TickCredit(seconds);
         if (_held != null || _sizeBefore != null)
         {
             if (!pressed) _heldLeft -= seconds;
@@ -269,6 +271,8 @@ internal sealed partial class CenterWindow
         else if (_casting) EndCasting();
         else if (_cardCasting && _cardWords.Length > 0) _cardWords = "";
         else if (_cardCasting) EndCardCasting();
+        else if (_crediting && _reporting) CancelReport();
+        else if (_crediting) EndCrediting();
         else if (QuickOpen) QuickOpen = false;
         else if (Query.Length > 0) Query = "";
         else _world.Close();
@@ -279,6 +283,7 @@ internal sealed partial class CenterWindow
     {
         _page = name;
         _picking = _casting = _cardCasting = false;
+        if (_crediting) LeaveCredit();
         Stale = true;
     }
 
@@ -293,6 +298,7 @@ internal sealed partial class CenterWindow
     {
         ClosePage();
         _picking = _casting = _cardCasting = false;
+        if (_crediting) LeaveCredit();
         _drafts.Clear();
         if (Query.Length > 0) Search("");
     }
@@ -393,6 +399,7 @@ internal sealed partial class CenterWindow
             else if (_picking) DrawPicker(root);
             else if (_casting) DrawCasting(root);
             else if (_cardCasting) DrawCardCasting(root);
+            else if (_crediting && _world.Credit != null) DrawCrediting(root);
             else if (_world.Look == Beside) DrawBeside(root);
             else DrawTiles(root);
         }

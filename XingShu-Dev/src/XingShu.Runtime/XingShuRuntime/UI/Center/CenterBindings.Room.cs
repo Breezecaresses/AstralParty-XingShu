@@ -24,9 +24,6 @@ private static readonly int[] RoomQuitRates = { 10, 15, 20, 30 };
 // 0 is without a limit.
 private static readonly int[] RoomWaitLimits = { 15, 30, 60, 180, 0 };
 
-// Shared: signed in by the launcher or by the phone, which the runtime cannot sign out.
-private enum RoomAccount { SignedOut, Waiting, Own, Shared }
-
 private static string _roomPasswordNews;
 private static float _roomPasswordNewsUntil;
 
@@ -36,8 +33,8 @@ private static void BindRoom(CenterStore s)
     RoomCreditSwitch(s, "credit-guard/on", c => c.IsEnabled, (c, on) => c.IsEnabled = on, XingShuConfigKeys.CreditGuardEnabledDefault);
     RoomCreditChoice(s, "credit-guard/low", RoomLowScores, c => c.MinCredit, (c, v) => c.MinCredit = v, XingShuConfigKeys.CreditGuardMinCreditDefault);
     RoomCreditSwitch(s, "credit-guard/kick", c => c.AutoKick, (c, on) => c.AutoKick = on, XingShuConfigKeys.CreditGuardAutoKickDefault);
-    s.Press("credit-guard/people", () => RoomOpenCredit(0)).SaysNow(RoomPeopleSays);
-    s.Press("credit-guard/teams", () => RoomOpenCredit(1));
+    s.Press("credit-guard/people", () => XingShuUICenter.OpenCredit(0)).SaysNow(RoomPeopleSays);
+    s.Press("credit-guard/teams", () => XingShuUICenter.OpenCredit(1));
     RoomCreditChoice(s, "credit-guard/quit", RoomQuitRates, c => c.MaxGiveUpRate, (c, v) => c.MaxGiveUpRate = v, XingShuConfigKeys.CreditGuardMaxGiveUpRateDefault);
     RoomCreditSwitch(s, "credit-guard/stay", c => c.ExtendRoomWait, (c, on) => c.ExtendRoomWait = on, XingShuConfigKeys.CreditGuardExtendRoomWaitDefault);
     RoomCreditChoice(s, "credit-guard/wait", RoomWaitLimits, c => Math.Max(0, c.RoomWaitMinutes), (c, v) => c.RoomWaitMinutes = v, XingShuConfigKeys.CreditGuardRoomWaitMinutesDefault);
@@ -109,13 +106,6 @@ private static void RoomCreditChoice(CenterStore s, string key, int[] values, Fu
         Array.IndexOf(values, normal));
 }
 
-// 0 the people, 1 the rooms of the teams, 2 following and the squad, 3 the blacklist and the account.
-private static void RoomOpenCredit(int part)
-{
-    XingShuUICenter.OpenFullPage(19);
-    XingShuUICenter.ShowCreditPart(part);
-}
-
 // Outside a room the page lists the people of the last one.
 private static string RoomPeopleSays()
 {
@@ -123,38 +113,40 @@ private static string RoomPeopleSays()
     return credit != null && !credit.InRoom && credit.ActivePeers.Count > 0 ? "上一间房里的人" : "房间里的人";
 }
 
-private static RoomAccount RoomAccountNow()
+internal static CenterAccount CreditAccount()
 {
     CreditGuardRuntime credit = CreditGuardRuntime.Instance;
-    if (credit == null) return RoomAccount.SignedOut;
-    if (credit.IsUsingHubProxy) return RoomAccount.Shared;
-    if (credit.IsDeviceLoginPending) return RoomAccount.Waiting;
-    if (!credit.HasAuthToken) return RoomAccount.SignedOut;
+    if (credit == null) return CenterAccount.SignedOut;
+    if (credit.IsUsingHubProxy) return CenterAccount.Shared;
+    if (credit.IsDeviceLoginPending) return CenterAccount.Waiting;
+    if (!credit.HasAuthToken) return CenterAccount.SignedOut;
 #if XINGSHU_ANDROID_PREVIEW
-    if (!string.IsNullOrEmpty(global::XingShu.Runtime.AndroidCloudHands.ActiveSessionToken)) return RoomAccount.Shared;
+    if (!string.IsNullOrEmpty(global::XingShu.Runtime.AndroidCloudHands.ActiveSessionToken)) return CenterAccount.Shared;
 #endif
-    return RoomAccount.Own;
+    return CenterAccount.Own;
 }
 
 private static string RoomAccountSays()
 {
     CreditGuardRuntime credit = CreditGuardRuntime.Instance;
-    switch (RoomAccountNow())
+    switch (CreditAccount())
     {
-        case RoomAccount.Shared: return credit.IsUsingHubProxy ? "星枢账号：已跟着启动器登录" : "星枢账号：已登录";
-        case RoomAccount.Own: return "星枢账号：已登录";
-        case RoomAccount.Waiting: return "星枢账号：请在浏览器里完成登录";
-        default: return credit != null && credit.IsHubProxyReachable ? "星枢账号：启动器里还没登录" : "星枢账号：未登录";
+        case CenterAccount.Shared: return credit.IsUsingHubProxy ? "星枢账号：已跟着启动器登录" : "星枢账号：已登录";
+        case CenterAccount.Own: return "星枢账号：已登录";
+        case CenterAccount.Waiting: return "星枢账号：请在浏览器里完成登录";
+        default:
+            if (credit?.SignInTrouble != null) return "星枢账号：" + credit.SignInTrouble;
+            return credit != null && credit.IsHubProxyReachable ? "星枢账号：启动器里还没登录" : "星枢账号：未登录";
     }
 }
 
 private static string RoomAccountLabel()
 {
-    switch (RoomAccountNow())
+    switch (CreditAccount())
     {
-        case RoomAccount.Shared: return "查看";
-        case RoomAccount.Own: return "退出登录";
-        case RoomAccount.Waiting: return "重新打开浏览器";
+        case CenterAccount.Shared: return "怎么换账号";
+        case CenterAccount.Own: return "退出登录";
+        case CenterAccount.Waiting: return "重新打开浏览器";
         default: return "登录";
     }
 }
@@ -163,12 +155,12 @@ private static void RoomPressAccount()
 {
     CreditGuardRuntime credit = CreditGuardRuntime.Instance;
     if (credit == null) return;
-    switch (RoomAccountNow())
+    switch (CreditAccount())
     {
-        case RoomAccount.Shared:
-            RoomOpenCredit(3);
+        case CenterAccount.Shared:
+            XingShuUICenter.TellBoard(credit.IsUsingHubProxy ? "账号跟着启动器走，要换账号或退出，请在启动器里操作" : "账号跟着星枢手机版走，要换账号或退出，请在那里操作");
             break;
-        case RoomAccount.Own:
+        case CenterAccount.Own:
             credit.ClearManualAuthToken();
             break;
         default:

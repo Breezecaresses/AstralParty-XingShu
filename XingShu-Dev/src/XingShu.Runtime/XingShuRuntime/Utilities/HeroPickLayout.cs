@@ -432,19 +432,24 @@ internal static class PickWords
 
     internal static string Number(int number) => number.ToString(CultureInfo.InvariantCulture);
 
+    // Everything that speaks against a player, a line for each.
+    internal static List<string> Against(PickPlayer player)
+    {
+        var lines = new List<string>();
+        if (player.Me || player.Asking) return lines;
+        if (player.Blacklisted) lines.Add("你拉黑过这名玩家");
+        if (player.Barred) lines.Add("这名玩家被限制进车队");
+        if (player.TooLow) lines.Add("低于设定的 " + Number(player.LeastScore) + " 分");
+        if (player.TooMany) lines.Add("拔线率 " + Percent(player.QuitRate) + "，超过设定的 " + Number(player.MostQuits) + "%");
+        return lines;
+    }
+
     internal static PickSay Credit(PickPlayer player)
     {
         if (player.Asking)
             return new PickSay { Title = "星枢信誉", Ink = PanelInk.Text, Body = player.Failed ? "上次没有查到，正在重试" : "正在查询" };
-        var lines = new List<string>();
-        if (!player.Me)
-        {
-            if (player.Blacklisted) lines.Add("你拉黑过这名玩家");
-            if (player.Barred) lines.Add("这名玩家被限制进车队");
-            if (player.TooLow) lines.Add("低于设定的 " + Number(player.LeastScore) + " 分");
-        }
+        List<string> lines = Against(player);
         bool many = player.TooMany && !player.Me;
-        if (many) lines.Add("拔线率 " + Percent(player.QuitRate) + "，超过设定的 " + Number(player.MostQuits) + "%");
         if (player.Observed) lines.Add("记录的对局还少，先放在观察期");
         lines.Add("记录了 " + Number(player.Matches) + " 局" + (many ? "" : "，拔线率 " + Percent(player.QuitRate)));
         return new PickSay
@@ -452,7 +457,7 @@ internal static class PickWords
             Title = "信誉 " + Number(player.Score) + " 分" + (string.IsNullOrEmpty(player.Level) ? "" : "，" + player.Level),
             Ink = player.Reason != PickReason.None ? PickInk.AlarmSoft : PickInk.Soft(player.Score),
             Body = string.Join("\n", lines.ToArray()),
-            Small = player.Me ? "这是你自己的信誉" : player.Blacklisted ? "点开名单可以解除拉黑或反馈" : "点开名单可以点赞、拉黑或反馈"
+            Small = player.Me ? "这是你自己的信誉" : player.Blacklisted ? "点开可以解除拉黑或反馈" : "点开可以点赞、拉黑或反馈"
         };
     }
 

@@ -71,6 +71,9 @@ namespace XingShuRuntime.Utilities
             public bool IsHost;
             public bool IsSelf;
             public bool IsReady;
+            // From 1 on, as the game numbers them. The character is 0 until one has been picked.
+            public int Seat;
+            public int HeroId;
         }
 
         internal sealed class FleetRoomModel
@@ -190,10 +193,18 @@ namespace XingShuRuntime.Utilities
         private bool _autoFollowActive;
         private string _autoFollowHostUid = string.Empty;
         private string _lastFollowJoinedRoomId = string.Empty;
+        private string _autoFollowTrouble;
+        private bool _fleetRoomsKnown, _blacklistKnown;
+        private string _fleetRoomsTrouble, _fleetOfferTrouble, _blacklistTrouble, _signInTrouble;
+        // The game never made the room that was to be offered. Another one that is made much later is not meant.
+        private const double PendingRoomSeconds = 30d;
+        private double _pendingCreateAt;
         private double _lastFollowPollAt;
 
         private SquadModel _currentSquad;
         private string _lastSquadJoinedRoomId = string.Empty;
+        // The room that was told about, and the one the player was in last: whoever leaves it does not want to be back.
+        private string _toldFollowRoomId, _toldSquadRoomId, _beenInRoomId;
         private double _lastSquadPollAt;
         private long _autoReadyDoneRoomId;
 
@@ -430,8 +441,14 @@ namespace XingShuRuntime.Utilities
         internal string LastProfileError => _lastProfileError;
         internal bool IsProfileFetchInFlight => _profileFetchInFlight;
         internal IList<RoomPeerModel> ActivePeers => _currentPeers.Count > 0 ? _currentPeers : _recentPeers;
-        internal IList<FleetRoomModel> FleetRooms => _fleetRooms;
-        internal IList<BlacklistEntryModel> BlacklistEntries => _blacklistEntries;
+        internal string AutoFollowTrouble => _autoFollowTrouble;
+        // Null as long as nobody has answered.
+        internal IList<FleetRoomModel> FleetRooms => _fleetRoomsKnown ? _fleetRooms : null;
+        internal string FleetOfferTrouble => _fleetOfferTrouble;
+        internal string FleetRoomsTrouble => _fleetRoomsTrouble;
+        internal string BlacklistTrouble => _blacklistTrouble;
+        internal string SignInTrouble => _signInTrouble;
+        internal IList<BlacklistEntryModel> BlacklistEntries => _blacklistKnown ? _blacklistEntries : null;
 
         public static void Install(GameObject host)
         {
@@ -554,24 +571,6 @@ namespace XingShuRuntime.Utilities
             return PlayerPrefs.GetString(PrefTokenFallback, string.Empty);
         }
 
-        internal void SaveManualAuthToken(string token)
-        {
-            string clean = (token ?? string.Empty).Trim();
-            if (clean.Length < 16)
-            {
-                _statusMessage = "授权令牌格式过短，请粘贴有效的星枢会话令牌";
-                return;
-            }
-            if (_localUid > 0)
-            {
-                PlayerPrefs.SetString(PrefTokenPrefix + _localUid.ToString(CultureInfo.InvariantCulture), clean);
-            }
-            PlayerPrefs.SetString(PrefTokenFallback, clean);
-            PlayerPrefs.Save();
-            _statusMessage = "已保存星枢授权令牌";
-            RefreshBlacklist();
-        }
-
         internal void ClearManualAuthToken()
         {
             CancelDeviceLogin();
@@ -581,6 +580,8 @@ namespace XingShuRuntime.Utilities
             }
             PlayerPrefs.DeleteKey(PrefTokenFallback);
             PlayerPrefs.Save();
+            _blacklistEntries.Clear();
+            _blacklistKnown = false;
             _statusMessage = "已退出星枢账号授权";
         }
 
@@ -602,6 +603,7 @@ namespace XingShuRuntime.Utilities
             _deviceLoginRequestId = string.Empty;
             _deviceLoginUrl = string.Empty;
             _deviceLoginPending = true;
+            _signInTrouble = null;
             _devicePollInFlight = false;
             _deviceLoginDeadline = ThinkingClock.RealSeconds() + 180d;
             _lastDevicePollAt = ThinkingClock.RealSeconds();
@@ -615,10 +617,12 @@ namespace XingShuRuntime.Utilities
             };
             SendJsonRequest("POST", "/auth/device", body, requireAuth: false, (ok, code, text) =>
             {
+                // It was cancelled meanwhile, or begun anew.
+                if (!_deviceLoginPending || _deviceLoginVerifier != verifier) return;
                 if (!ok)
                 {
                     _deviceLoginPending = false;
-                    _statusMessage = ExtractError(text, "发起星枢登录失败，请稍后重试");
+                    _signInTrouble = _statusMessage = ExtractError(text, "没有连上星枢，请稍后再试");
                     return;
                 }
                 var d = BridgeJson.Parse(text) as Dictionary<string, object>;
@@ -627,7 +631,7 @@ namespace XingShuRuntime.Utilities
                 if (string.IsNullOrEmpty(reqId) || string.IsNullOrEmpty(loginUrl))
                 {
                     _deviceLoginPending = false;
-                    _statusMessage = "服务器未返回有效登录链接";
+                    _signInTrouble = _statusMessage = "没有连上星枢，请稍后再试";
                     return;
                 }
                 _deviceLoginRequestId = reqId;
@@ -642,6 +646,7 @@ namespace XingShuRuntime.Utilities
         internal void CancelDeviceLogin()
         {
             _deviceLoginPending = false;
+            _signInTrouble = null;
             _deviceLoginRequestId = string.Empty;
             _deviceLoginVerifier = string.Empty;
             _deviceLoginUrl = string.Empty;
@@ -654,10 +659,11 @@ namespace XingShuRuntime.Utilities
             if (ThinkingClock.RealSeconds() > _deviceLoginDeadline)
             {
                 CancelDeviceLogin();
-                _statusMessage = "星枢登录已超时，请重新点击「浏览器一键登录」";
+                _signInTrouble = _statusMessage = "登录超时，请重新登录";
                 return;
             }
             _devicePollInFlight = true;
+            string asked = _deviceLoginRequestId;
             var body = new Dictionary<string, object>
             {
                 ["request_id"] = _deviceLoginRequestId,
@@ -665,6 +671,7 @@ namespace XingShuRuntime.Utilities
             };
             SendJsonRequest("POST", "/auth/device/poll", body, requireAuth: false, (ok, code, text) =>
             {
+                if (_deviceLoginRequestId != asked) return;
                 _devicePollInFlight = false;
                 if (!_deviceLoginPending || !ok) return;
                 var d = BridgeJson.Parse(text) as Dictionary<string, object>;
@@ -689,7 +696,7 @@ namespace XingShuRuntime.Utilities
                 else if (st == "expired" || st == "rejected" || st == "failed")
                 {
                     CancelDeviceLogin();
-                    _statusMessage = "登录已过期或取消，请重新点击「浏览器一键登录」";
+                    _signInTrouble = _statusMessage = "登录没有完成，请重新登录";
                 }
             });
         }
@@ -893,6 +900,7 @@ namespace XingShuRuntime.Utilities
                 _isRoomHost = logic.account != null && logic.account.IsSelf(info.MasterId);
                 _inWaitRoom = room.roomController != null && room.roomController.roomStateType == RoomStateType.WAIT;
 
+                if (_currentRoomId > 0) _beenInRoomId = _currentRoomId.ToString(CultureInfo.InvariantCulture);
                 if (prevRoomId != _currentRoomId)
                 {
                     _kickedInRoom.Clear();
@@ -904,10 +912,12 @@ namespace XingShuRuntime.Utilities
                     }
                 }
 
+                if (_pendingCreateAndPublish && now - _pendingCreateAt > PendingRoomSeconds) _pendingCreateAndPublish = false;
                 if (_pendingCreateAndPublish && _isRoomHost && _currentRoomId > 0)
                 {
                     _pendingCreateAndPublish = false;
                     _hostingFleetRoom = true;
+                    _fleetOfferTrouble = null;
                     _hostedRoomId = _currentRoomId.ToString(CultureInfo.InvariantCulture);
                     _hostedRoomPwd = !string.IsNullOrEmpty(_pendingHostPwd) ? _pendingHostPwd : _currentRoomPwd;
                     _lastHeartbeatAt = now;
@@ -932,7 +942,9 @@ namespace XingShuRuntime.Utilities
                             PlainNick = StripRichTags(rawNick),
                             IsHost = p.Id == info.MasterId,
                             IsSelf = p.Id == _localUid,
-                            IsReady = p.RoomReady
+                            IsReady = p.RoomReady,
+                            Seat = p.Slot + 1,
+                            HeroId = p.serverPlayer?.Hero?.HeroId ?? 0
                         };
                         _currentPeers.Add(peer);
                         if (!_profiles.TryGetValue(uidStr, out CreditProfileModel cached) || (now - cached.FetchedAt) > ProfileCacheTtl)
@@ -962,7 +974,11 @@ namespace XingShuRuntime.Utilities
                         {
                             _kickedInRoom.Add(peer.UidStr);
                             _lastKickAt = now;
-                            KickPeer(peer.Uid, reason);
+                            if (KickPeer(peer.Uid, reason) != null) break;
+                            var known = new PickPlayer();
+                            Rate(known, peer.Uid);
+                            List<string> against = PickWords.Against(known);
+                            TellPlayer("已自动移出 " + (peer.PlainNick.Length > 0 ? peer.PlainNick : "一名玩家") + (against.Count > 0 ? "：" + against[0] : ""));
                             break;
                         }
                     }
@@ -987,7 +1003,8 @@ namespace XingShuRuntime.Utilities
             FetchProfiles(list, manual);
         }
 
-        internal void EnsureActivePeersLoaded()
+        // also: somebody who is looked at and has left.
+        internal void EnsureActivePeersLoaded(string also = null)
         {
             double now = ThinkingClock.RealSeconds();
             if (_profileFetchInFlight || now < _nextProfileRetryAt || (now - _lastProfileFetchAt) < 2.0d) return;
@@ -1002,6 +1019,7 @@ namespace XingShuRuntime.Utilities
                     needed.Add(p.UidStr);
                 }
             }
+            if (!string.IsNullOrEmpty(also) && seen.Add(also) && (!_profiles.TryGetValue(also, out CreditProfileModel known) || now - known.FetchedAt > ProfileCacheTtl)) needed.Add(also);
             if (needed.Count > 0)
             {
                 FetchProfiles(needed, manual: false);
@@ -1109,9 +1127,14 @@ namespace XingShuRuntime.Utilities
             return _lastReplayId;
         }
 
-        internal void LikePlayer(long targetUid)
+        // Whoever asks for something is told at the end what went wrong, or null.
+        internal void LikePlayer(long targetUid, Action<string> done = null)
         {
-            if (targetUid <= 0) return;
+            if (targetUid <= 0)
+            {
+                done?.Invoke("没有点成，请稍后再试");
+                return;
+            }
             string replayId = ResolveReplayIdForPeer(targetUid, out _);
             var body = new Dictionary<string, object>
             {
@@ -1123,7 +1146,7 @@ namespace XingShuRuntime.Utilities
             {
                 if (!ok)
                 {
-                    _statusMessage = ExtractError(text, "点赞未完成 (" + code + ")");
+                    done?.Invoke(_statusMessage = ExtractError(text, "没有点成，请稍后再试"));
                     return;
                 }
                 var root = BridgeJson.Parse(text) as Dictionary<string, object>;
@@ -1137,26 +1160,32 @@ namespace XingShuRuntime.Utilities
                 {
                     _statusMessage = "点赞成功";
                 }
+                done?.Invoke(null);
             });
         }
 
-        internal void ToggleBlacklist(long targetUid, string note = "")
+        internal void SetBlacklisted(long targetUid, bool blacklisted, string note = "", Action<string> done = null)
         {
-            if (targetUid <= 0) return;
+            if (targetUid <= 0)
+            {
+                done?.Invoke("没有成功，请稍后再试");
+                return;
+            }
             string uidStr = targetUid.ToString(CultureInfo.InvariantCulture);
-            CreditProfileModel cached = GetCachedProfile(uidStr);
-            if (cached != null && cached.BlacklistedByMe)
+            if (!blacklisted)
             {
                 SendJsonRequest("DELETE", "/api/credit/blacklist/" + uidStr, null, requireAuth: true, (ok, code, text) =>
                 {
                     if (!ok)
                     {
-                        _statusMessage = ExtractError(text, "解除拉黑失败");
+                        done?.Invoke(_statusMessage = ExtractError(text, "没有解除，请稍后再试"));
                         return;
                     }
                     UpdateCachedProfileFromResponse(text);
+                    _blacklistEntries.RemoveAll(entry => entry.TargetUid == uidStr);
                     _statusMessage = "已将该玩家移出你的星枢个人黑名单";
                     RefreshBlacklist();
+                    done?.Invoke(null);
                 });
             }
             else
@@ -1170,12 +1199,13 @@ namespace XingShuRuntime.Utilities
                 {
                     if (!ok)
                     {
-                        _statusMessage = ExtractError(text, "拉黑失败");
+                        done?.Invoke(_statusMessage = ExtractError(text, "没有拉黑，请稍后再试"));
                         return;
                     }
                     UpdateCachedProfileFromResponse(text);
-                    _statusMessage = "已拉黑 UID " + uidStr + "，高信誉开房将自动避雷";
+                    _statusMessage = "已拉黑，发布到车队大厅的房间不会放进来";
                     RefreshBlacklist();
+                    done?.Invoke(null);
                 });
             }
         }
@@ -1185,10 +1215,16 @@ namespace XingShuRuntime.Utilities
             if (!HasAuthToken) return;
             SendJsonRequest("GET", "/api/credit/blacklist", null, requireAuth: true, (ok, code, text) =>
             {
-                if (!ok) return;
+                if (!ok)
+                {
+                    _blacklistTrouble = ExtractError(text, "没有连上星枢");
+                    return;
+                }
                 var root = BridgeJson.Parse(text) as Dictionary<string, object>;
                 if (root == null || !(root.TryGetValue("items", out object itemsObj) && itemsObj is List<object> list)) return;
                 _blacklistEntries.Clear();
+                _blacklistKnown = true;
+                _blacklistTrouble = null;
                 double ts = ThinkingClock.RealSeconds();
                 foreach (object item in list)
                 {
@@ -1211,11 +1247,13 @@ namespace XingShuRuntime.Utilities
             });
         }
 
-        internal void SubmitFeedback(long targetUid, string targetNick, string reason, string detail)
+        internal bool HasReplayWith(long targetUid) => ResolveReplayIdForPeer(targetUid, out _).Length > 0;
+
+        internal void SubmitFeedback(long targetUid, string targetNick, string reason, string detail, Action<string> done = null)
         {
             if (targetUid <= 0)
             {
-                _statusMessage = "请先选择要反馈的玩家";
+                done?.Invoke(_statusMessage = "请先选择要反馈的玩家");
                 return;
             }
             var parts = new List<Dictionary<string, object>>(4);
@@ -1243,13 +1281,20 @@ namespace XingShuRuntime.Utilities
             {
                 _statusMessage = ok
                     ? "已提交星枢官方反馈工单（非游戏官方），管理员审核后会同步处理"
-                    : ExtractError(text, "提交反馈工单失败 (" + code + ")");
+                    : ExtractError(text, "没有提交成功，请稍后再试");
+                done?.Invoke(ok ? null : _statusMessage);
             });
         }
 
-        internal void KickPeer(long targetUid, string reason = "")
+        // What happens by itself, and nobody would know why.
+        private static void TellPlayer(string news)
         {
-            if (!_inRoom || !_isRoomHost || !_inWaitRoom || targetUid <= 0 || targetUid == _localUid) return;
+            try { XingShuRuntime.UI.XingShuUICenter.TellBoard(news); } catch { }
+        }
+
+        internal string KickPeer(long targetUid, string reason = "")
+        {
+            if (!_inRoom || !_isRoomHost || !_inWaitRoom || targetUid <= 0 || targetUid == _localUid) return "只有房主能在开局前移出玩家";
             try
             {
                 GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst : null;
@@ -1257,28 +1302,30 @@ namespace XingShuRuntime.Utilities
                 _statusMessage = string.IsNullOrEmpty(reason)
                     ? "已请求移出玩家 UID " + targetUid
                     : "已自动踢出 UID " + targetUid + "（" + reason + "）";
+                return null;
             }
             catch (Exception ex)
             {
-                _statusMessage = "移出玩家失败: " + ex.Message;
+                XingShuRuntimeHost.LogLifecycle("[XingShu CreditGuard] A player could not be removed: " + ex);
+                return _statusMessage = "没有移出，请在游戏里再试";
             }
         }
 
-        internal void CreateHighCreditRoom(string roomName = "", string customPwd = "", int mode = 4, int mapId = -1, int difficulty = -1)
+        internal void CreateHighCreditRoom(string roomName = "", string customPwd = "", int mode = 4, int mapId = -1, int difficulty = -1, Action<string> done = null)
         {
             if (!HasAuthToken)
             {
-                _statusMessage = "请先在星枢 Hub（或下方授权页）登录星枢账号后再发起高信誉密码车队";
+                done?.Invoke(_statusMessage = "请先登录星枢账号");
                 return;
             }
             if (!ValidateLobby(out GameLogicManager logic, out string err))
             {
-                _statusMessage = err;
+                done?.Invoke(_statusMessage = err);
                 return;
             }
             if (_inRoom || logic.room.IsInRoom)
             {
-                PublishCurrentRoomToFleet(customPwd);
+                PublishCurrentRoomToFleet(customPwd, done);
                 return;
             }
             int effectiveMapId = mapId > 0 ? mapId : _fleetMapId;
@@ -1296,6 +1343,7 @@ namespace XingShuRuntime.Utilities
             if (rName.Length > 32) rName = rName.Substring(0, 32);
 
             _pendingCreateAndPublish = true;
+            _pendingCreateAt = ThinkingClock.RealSeconds();
             _pendingHostPwd = pwd;
             _pendingHostName = rName;
             try
@@ -1307,26 +1355,29 @@ namespace XingShuRuntime.Utilities
             {
                 logic.room.RequestCreateC2S(rName, pwd, effectiveMapId, 0, upgradePlan, 2, 0UL, 2, mode, effectiveDiff, false, 0);
                 _statusMessage = "正在创建高信誉密码房（" + FleetMapName + " · " + FleetDifficultyName + " · 门槛 " + _minCredit + " 分）…";
+                done?.Invoke(null);
             }
             catch (Exception ex)
             {
                 _pendingCreateAndPublish = false;
-                _statusMessage = "开房失败: " + ex.Message;
+                XingShuRuntimeHost.LogLifecycle("[XingShu CreditGuard] A room could not be made: " + ex);
+                done?.Invoke(_statusMessage = "没有开成房，请稍后再试");
             }
         }
 
-        internal void PublishCurrentRoomToFleet(string overridePwd = "")
+        internal void PublishCurrentRoomToFleet(string overridePwd = "", Action<string> done = null)
         {
             if (!_inRoom || !_isRoomHost)
             {
-                _statusMessage = "请先以房主身份进入房间，或点击「一键开高信誉密码房」";
+                done?.Invoke(_statusMessage = "只有房主能把房间放进车队大厅");
                 return;
             }
             _hostingFleetRoom = true;
+            _fleetOfferTrouble = null;
             _hostedRoomId = _currentRoomId.ToString(CultureInfo.InvariantCulture);
             _hostedRoomPwd = !string.IsNullOrEmpty(overridePwd) ? overridePwd.Trim() : _currentRoomPwd;
             _lastHeartbeatAt = ThinkingClock.RealSeconds();
-            SendFleetRoomHeartbeat();
+            SendFleetRoomHeartbeat(done);
         }
 
         internal void StopHostingFleetRoom()
@@ -1350,9 +1401,13 @@ namespace XingShuRuntime.Utilities
             SendJsonRequest("DELETE", "/api/credit/fleet/rooms/" + rid, null, requireAuth: true, null);
         }
 
-        private void SendFleetRoomHeartbeat()
+        private void SendFleetRoomHeartbeat(Action<string> done = null)
         {
-            if (!_inRoom || !_isRoomHost || _currentRoomId <= 0 || !HasAuthToken) return;
+            if (!_inRoom || !_isRoomHost || _currentRoomId <= 0 || !HasAuthToken)
+            {
+                done?.Invoke("请先登录星枢账号");
+                return;
+            }
             var uids = new List<string>(4);
             foreach (RoomPeerModel p in _currentPeers) uids.Add(p.UidStr);
             if (uids.Count == 0 && _localUid > 0) uids.Add(_localUid.ToString(CultureInfo.InvariantCulture));
@@ -1377,27 +1432,43 @@ namespace XingShuRuntime.Utilities
             };
             SendJsonRequest("POST", "/api/credit/fleet/rooms", body, requireAuth: true, (ok, code, text) =>
             {
+                if (!_hostingFleetRoom)
+                {
+                    done?.Invoke("已停止招人");
+                    return;
+                }
                 if (!ok)
                 {
-                    _statusMessage = ExtractError(text, "车队心跳上报失败 (" + code + ")");
+                    _fleetOfferTrouble = _statusMessage = ExtractError(text, "没有连上星枢");
+                    done?.Invoke(_statusMessage);
                     return;
                 }
                 _statusMessage = "车队广播中 · 房间 #" + _currentRoomId + " (最低信誉 " + _minCredit + ")";
+                _fleetOfferTrouble = null;
+                done?.Invoke(null);
             });
         }
 
-        internal void RefreshFleetRooms()
+        internal void RefreshFleetRooms(Action<string> done = null)
         {
             SendJsonRequest("GET", "/api/credit/fleet/rooms", null, requireAuth: false, (ok, code, text) =>
             {
                 if (!ok)
                 {
-                    _statusMessage = ExtractError(text, "拉取高信誉车队失败");
+                    _fleetRoomsTrouble = _statusMessage = ExtractError(text, "没有连上星枢，请稍后再试");
+                    done?.Invoke(_fleetRoomsTrouble);
                     return;
                 }
                 var root = BridgeJson.Parse(text) as Dictionary<string, object>;
-                if (root == null || !(root.TryGetValue("rooms", out object roomsObj) && roomsObj is List<object> list)) return;
+                if (root == null || !(root.TryGetValue("rooms", out object roomsObj) && roomsObj is List<object> list))
+                {
+                    _fleetRoomsTrouble = "没有连上星枢，请稍后再试";
+                    done?.Invoke(_fleetRoomsTrouble);
+                    return;
+                }
                 _fleetRooms.Clear();
+                _fleetRoomsKnown = true;
+                _fleetRoomsTrouble = null;
                 foreach (object item in list)
                 {
                     if (!(item is Dictionary<string, object> d)) continue;
@@ -1419,56 +1490,58 @@ namespace XingShuRuntime.Utilities
                         MaxPlayers = Int(d, "maxPlayers", 4),
                         AvgCredit = Dbl(d, "avgCredit", 90.0),
                         Eligible = Bool(d, "eligible", true),
-                        IneligibleReason = Str(d, "ineligibleReason"),
+                        IneligibleReason = Readable(Str(d, "ineligibleReason")) ?? "",
                         HasBlacklistedMember = Bool(d, "hasBlacklistedMember", false),
                     });
                 }
                 _statusMessage = _fleetRooms.Count > 0
                     ? "已刷新 " + _fleetRooms.Count + " 个星枢高信誉车队"
                     : "当前暂无在线高信誉车队（可点击一键开房当车头）";
+                done?.Invoke(null);
             });
         }
 
-        internal void JoinFleetRoom(string roomId)
+        internal void JoinFleetRoom(string roomId, Action<string> done = null)
         {
-            if (string.IsNullOrEmpty(roomId)) return;
+            if (string.IsNullOrEmpty(roomId))
+            {
+                done?.Invoke("没有进去，请刷新后再试");
+                return;
+            }
             SendJsonRequest("POST", "/api/credit/fleet/rooms/" + roomId + "/join-ticket", new Dictionary<string, object>(), requireAuth: true, (ok, code, text) =>
             {
                 if (!ok)
                 {
-                    _statusMessage = ExtractError(text, "未通过车队门禁 (" + code + ")");
+                    done?.Invoke(_statusMessage = ExtractError(text, "没有进去，请刷新后再试"));
                     return;
                 }
                 var t = BridgeJson.Parse(text) as Dictionary<string, object>;
-                if (t == null) return;
                 long rid = Lng(t, "roomId");
                 int srvId = Int(t, "roomServerId");
                 string pwd = Str(t, "roomPwd");
-                if (rid > 0)
-                {
-                    JoinGameRoom(rid, pwd, srvId, "车队门禁通过");
-                }
+                done?.Invoke(rid > 0 ? JoinGameRoom(rid, pwd, srvId, "车队门禁通过") : "没有进去，请刷新后再试");
             });
         }
 
-        internal void StartAutoFollowHost(string hostUid)
+        // Says what is wrong with the number, or null.
+        internal string StartAutoFollowHost(string hostUid)
         {
             string clean = (hostUid ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(clean) || !Regex.IsMatch(clean, @"\A\d{1,20}\z"))
             {
-                _statusMessage = "请输入车头玩家的数字 UID";
-                return;
+                return _statusMessage = "请填对方的玩家编号，只有数字";
             }
             if (_localUid > 0 && clean == _localUid.ToString(CultureInfo.InvariantCulture))
             {
-                _statusMessage = "不能自动跟房自己";
-                return;
+                return _statusMessage = "这是你自己的编号";
             }
             _autoFollowHostUid = clean;
             _autoFollowActive = true;
             _lastFollowPollAt = 0f;
             _lastFollowJoinedRoomId = _currentRoomId > 0 ? _currentRoomId.ToString(CultureInfo.InvariantCulture) : string.Empty;
+            _autoFollowTrouble = null;
             _statusMessage = "已开启自动跟房 · 正在盯防车头 UID " + clean;
+            return null;
         }
 
         internal void StopAutoFollowHost()
@@ -1480,22 +1553,24 @@ namespace XingShuRuntime.Utilities
         private void PollFollowHost()
         {
             if (!HasAuthToken || string.IsNullOrEmpty(_autoFollowHostUid)) return;
-            string path = "/api/credit/fleet/follow/" + _autoFollowHostUid;
+            string asked = _autoFollowHostUid, path = "/api/credit/fleet/follow/" + asked;
             if (!string.IsNullOrEmpty(_lastFollowJoinedRoomId))
             {
                 path += "?lastRoomId=" + Uri.EscapeDataString(_lastFollowJoinedRoomId);
             }
             SendJsonRequest("GET", path, null, requireAuth: true, (ok, code, text) =>
             {
-                if (!ok) return;
+                if (!ok || !_autoFollowActive || _autoFollowHostUid != asked) return;
                 var d = BridgeJson.Parse(text) as Dictionary<string, object>;
                 if (d == null) return;
                 string status = Str(d, "status");
                 if (status == "ineligible")
                 {
-                    _statusMessage = "跟房被门槛拦截：" + Str(d, "reason");
+                    _autoFollowTrouble = Readable(Str(d, "reason")) ?? "不符合对方的要求";
+                    _statusMessage = "跟房被门槛拦截：" + _autoFollowTrouble;
                     return;
                 }
+                _autoFollowTrouble = null;
                 if (status == "join_ready" && d.TryGetValue("ticket", out object tObj) && tObj is Dictionary<string, object> t)
                 {
                     long rid = Lng(t, "roomId");
@@ -1503,14 +1578,13 @@ namespace XingShuRuntime.Utilities
                     string pwd = Str(t, "roomPwd");
                     if (rid > 0)
                     {
-                        _lastFollowJoinedRoomId = rid.ToString(CultureInfo.InvariantCulture);
-                        JoinGameRoom(rid, pwd, srvId, "自动跟房命中车头房间");
+                        JoinByItself(rid, pwd, srvId, "跟的人开房了", ref _lastFollowJoinedRoomId, ref _toldFollowRoomId);
                     }
                 }
             });
         }
 
-        internal void CreateSquad(string title = "")
+        internal void CreateSquad(string title = "", Action<string> done = null)
         {
             var body = new Dictionary<string, object>
             {
@@ -1523,7 +1597,7 @@ namespace XingShuRuntime.Utilities
             {
                 if (!ok)
                 {
-                    _statusMessage = ExtractError(text, "创建小队失败");
+                    done?.Invoke(_statusMessage = ExtractError(text, "没有建成，请稍后再试"));
                     return;
                 }
                 UpdateSquadFromResponse(text);
@@ -1531,26 +1605,33 @@ namespace XingShuRuntime.Utilities
                 {
                     _statusMessage = "已创建小队 · 邀请码 " + _currentSquad.JoinCode;
                 }
+                done?.Invoke(_currentSquad != null ? null : "没有建成，请稍后再试");
             });
         }
 
-        internal void JoinSquadByCode(string code)
+        internal void JoinSquadByCode(string code, Action<string> done = null)
         {
             string clean = (code ?? string.Empty).Trim().ToUpperInvariant();
             if (string.IsNullOrEmpty(clean))
             {
-                _statusMessage = "请输入 6 位小队邀请码";
+                done?.Invoke(_statusMessage = "请先填邀请码");
+                return;
+            }
+            if (!Regex.IsMatch(clean, @"\A[A-Z0-9]{1,16}\z"))
+            {
+                done?.Invoke(_statusMessage = "邀请码只有字母和数字，请核对");
                 return;
             }
             SendJsonRequest("POST", "/api/credit/squad/" + Uri.EscapeDataString(clean) + "/join", new Dictionary<string, object>(), requireAuth: true, (ok, httpCode, text) =>
             {
                 if (!ok)
                 {
-                    _statusMessage = ExtractError(text, "加入小队失败");
+                    done?.Invoke(_statusMessage = ExtractError(text, "没有加入，请核对邀请码"));
                     return;
                 }
                 UpdateSquadFromResponse(text);
                 _statusMessage = "已加入星枢高信誉小队";
+                done?.Invoke(_currentSquad != null ? null : "没有加入，请核对邀请码");
             });
         }
 
@@ -1563,9 +1644,13 @@ namespace XingShuRuntime.Utilities
             _statusMessage = "已退出星枢小队";
         }
 
-        internal void ToggleSquadReady()
+        internal void ToggleSquadReady(Action<string> done = null)
         {
-            if (_currentSquad == null) return;
+            if (_currentSquad == null)
+            {
+                done?.Invoke("小队已经解散了");
+                return;
+            }
             string selfUid = _localUid > 0 ? _localUid.ToString(CultureInfo.InvariantCulture) : string.Empty;
             bool curReady = false;
             foreach (SquadMemberModel m in _currentSquad.Members)
@@ -1576,19 +1661,20 @@ namespace XingShuRuntime.Utilities
                 new Dictionary<string, object> { ["ready"] = !curReady }, requireAuth: true, (ok, code, text) =>
                 {
                     if (ok) UpdateSquadFromResponse(text);
+                    done?.Invoke(ok ? null : ExtractError(text, "没有改成，请稍后再试"));
                 });
         }
 
-        internal void PublishSquadRoomToTeam()
+        internal void PublishSquadRoomToTeam(Action<string> done = null)
         {
             if (_currentSquad == null)
             {
-                _statusMessage = "请先创建或加入小队";
+                done?.Invoke(_statusMessage = "请先建一个小队");
                 return;
             }
             if (!_inRoom || !_isRoomHost || _currentRoomId <= 0)
             {
-                _statusMessage = "请队长先在游戏内开好房间，再一键拉全员进房";
+                done?.Invoke(_statusMessage = "先在游戏里开好房间，再叫队员");
                 return;
             }
             string pwd = !string.IsNullOrEmpty(_hostedRoomPwd) ? _hostedRoomPwd : _currentRoomPwd;
@@ -1606,20 +1692,23 @@ namespace XingShuRuntime.Utilities
             {
                 if (!ok)
                 {
-                    _statusMessage = ExtractError(text, "推送房间指令给队员失败");
+                    done?.Invoke(_statusMessage = ExtractError(text, "没有通知到队员，请稍后再试"));
                     return;
                 }
                 UpdateSquadFromResponse(text);
                 _statusMessage = "已通知小队全员自动跟进房间 #" + _currentRoomId;
+                done?.Invoke(null);
             });
         }
 
         internal void PollSquadState()
         {
             if (!HasAuthToken) return;
+            bool had = _currentSquad != null;
             SendJsonRequest("GET", "/api/credit/squad/me", null, requireAuth: true, (ok, code, text) =>
             {
-                if (!ok) return;
+                // It was left meanwhile.
+                if (!ok || had && _currentSquad == null) return;
                 UpdateSquadFromResponse(text);
                 if (_currentSquad != null && !string.IsNullOrEmpty(_currentSquad.ActiveRoomId) && !_inRoom)
                 {
@@ -1628,30 +1717,50 @@ namespace XingShuRuntime.Utilities
                     {
                         if (long.TryParse(_currentSquad.ActiveRoomId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long rid) && rid > 0)
                         {
-                            _lastSquadJoinedRoomId = _currentSquad.ActiveRoomId;
-                            JoinGameRoom(rid, _currentSquad.ActiveRoomPwd, _currentSquad.ActiveRoomServerId, "收到队长发车指令");
+                            JoinByItself(rid, _currentSquad.ActiveRoomPwd, _currentSquad.ActiveRoomServerId, "队长叫队员进房", ref _lastSquadJoinedRoomId, ref _toldSquadRoomId);
                         }
                     }
                 }
             });
         }
 
-        private void JoinGameRoom(long roomId, string pwd, int serverId, string tag)
+        // As long as the player is somewhere else this is tried again, and told once for every room.
+        private void JoinByItself(long roomId, string pwd, int serverId, string why, ref string joined, ref string told)
+        {
+            string room = roomId.ToString(CultureInfo.InvariantCulture);
+            if (room == _beenInRoomId) joined = room;
+            if (!_enabled || joined == room) return;
+            if (!ValidateLobby(out GameLogicManager logic, out string wait))
+            {
+                if (told == room) return;
+                told = room;
+                TellPlayer(why + "，现在进不去：" + wait + "，之后会自动进去");
+                return;
+            }
+            if (logic.room.IsInRoom) return;
+            joined = room;
+            string wrong = JoinGameRoom(roomId, pwd, serverId, why);
+            TellPlayer(wrong == null ? why + "，正在进去" : why + "，但是没有进去：" + wrong);
+        }
+
+        private string JoinGameRoom(long roomId, string pwd, int serverId, string tag)
         {
             if (!ValidateLobby(out GameLogicManager logic, out string err))
             {
                 _statusMessage = tag + "，但当前无法直接进房：" + err;
-                return;
+                return err;
             }
             try
             {
                 try { XingShuRuntime.UI.XingShuUICenter.Close(); } catch { }
                 logic.room.RequestJoinRoomC2S(roomId, pwd ?? string.Empty, serverId);
                 _statusMessage = tag + " · 正在进入房间 #" + roomId;
+                return null;
             }
             catch (Exception ex)
             {
-                _statusMessage = "进房调用失败: " + ex.Message;
+                XingShuRuntimeHost.LogLifecycle("[XingShu CreditGuard] A room could not be entered: " + ex);
+                return _statusMessage = "没有进去，请稍后再试";
             }
         }
 
@@ -1662,18 +1771,18 @@ namespace XingShuRuntime.Utilities
                 SimpleSingletonProvider<SceneManager>.inst?.currentType == null ||
                 SimpleSingletonProvider<SceneManager>.inst.currentType.Value != SceneType.Home)
             {
-                reason = "请先进入游戏主大厅";
+                reason = "先回到游戏大厅";
                 return false;
             }
             if (logic == null || logic.account == null || !logic.account.online || logic.room == null)
             {
-                reason = "账号尚未连线官服大厅";
+                reason = "游戏还没有连上服务器";
                 return false;
             }
             NetManager net = MonoSingletonProvider<NetManager>.inst;
             if (net == null || !net.IsConnected)
             {
-                reason = "游戏服务器连接已断开";
+                reason = "游戏和服务器断开了";
                 return false;
             }
             reason = string.Empty;
@@ -1871,15 +1980,21 @@ namespace XingShuRuntime.Utilities
         {
             CreditGuardRuntime self = _instance;
             if (self == null || !self._enabled) return;
+            self.Rate(player, playerId);
+        }
+
+        // Its own page shows what is known even while it is off.
+        internal void Rate(PickPlayer player, long playerId)
+        {
             player.Rated = true;
-            player.Me |= playerId == self._localUid;
-            player.LeastScore = self._minCredit;
-            player.MostQuits = self._maxGiveUpRate;
-            CreditProfileModel p = self.GetCachedProfile(playerId.ToString(CultureInfo.InvariantCulture));
+            player.Me |= playerId == _localUid;
+            player.LeastScore = _minCredit;
+            player.MostQuits = _maxGiveUpRate;
+            CreditProfileModel p = GetCachedProfile(playerId.ToString(CultureInfo.InvariantCulture));
             if (p == null)
             {
                 player.Asking = true;
-                player.Failed = !string.IsNullOrEmpty(self._lastProfileError);
+                player.Failed = !string.IsNullOrEmpty(_lastProfileError);
                 return;
             }
             player.Score = p.Score;
@@ -2349,7 +2464,7 @@ namespace XingShuRuntime.Utilities
             string token = useProxy ? string.Empty : GetAuthToken();
             if (requireAuth && !useProxy && string.IsNullOrEmpty(token))
             {
-                callback?.Invoke(false, 401, "{\"error\":\"请先在星枢 Hub 登录账号或完成一键授权\"}");
+                callback?.Invoke(false, 401, "{\"error\":\"请先登录星枢账号\"}");
                 return;
             }
             if (_httpInFlight.Count >= 10)
@@ -2550,14 +2665,14 @@ namespace XingShuRuntime.Utilities
                 var d = BridgeJson.Parse(json) as Dictionary<string, object>;
                 if (d != null)
                 {
-                    string err = Str(d, "error");
-                    if (!string.IsNullOrEmpty(err)) return err;
-                    string msg = Str(d, "message");
-                    if (!string.IsNullOrEmpty(msg)) return msg;
+                    return Readable(Str(d, "error")) ?? Readable(Str(d, "message")) ?? fallback;
                 }
             }
             return fallback;
         }
+
+        // Some answers are words for programs.
+        private static string Readable(string said) => Regex.IsMatch(said ?? "", @"\p{IsCJKUnifiedIdeographs}") ? said : null;
 
         private static string Str(Dictionary<string, object> d, string key, string def = "")
         {

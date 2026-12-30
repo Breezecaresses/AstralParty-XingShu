@@ -16,6 +16,7 @@ internal sealed class CenterGame : CenterWorld
     private readonly XingShuUICenter _center;
     private readonly Dictionary<int, bool> _loaded = new Dictionary<int, bool>();
     private List<CenterFeature> _plugins;
+    private CenterCreditGame _credit;
     private bool _inMatch;
 
     internal CenterGame(XingShuUICenter center)
@@ -48,6 +49,8 @@ internal sealed class CenterGame : CenterWorld
     internal override List<CenterFeature> Plugins() => _plugins ??= CenterPlugins.List(Store);
 
     internal override bool InMatch => _inMatch;
+
+    internal override CenterCreditSource Credit => CreditGuardRuntime.HasInstance ? _credit ??= new CenterCreditGame(this) : null;
 
     internal override bool IsMobile => XingShuMobileUIHelper.IsMobile;
 
