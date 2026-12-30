@@ -49,6 +49,7 @@ $taskTests = [ordered]@{
     'InGameHud/DesktopCoreReleaseTests' = 'Engine/DesktopCoreRelease', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'
     'InGameHud/DesktopCoreUpdateCheckTests' = 'Engine/DesktopCoreUpdateCheck', 'Engine/DesktopCoreRelease', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'
     'InGameHud/BattleProfileTests' = 'Social/BattleProfilePolicy'
+    'InGameHud/RoomQuickBarPlaceTests' = 'Social/RoomQuickBarPlace', 'Utilities/PlayerPanelLayout'
     'InGameHud/EscRosterTests' = 'Utilities/EscRosterLayout', 'Utilities/PlayerPanelLayout'
     'InGameHud/SkipAnimationTests' = 'Utilities/SkipAnimationPolicy'
     'InGameHud/PortraitChoiceTests' = 'Utilities/PortraitChoicePolicy'

@@ -23,18 +23,11 @@ namespace XingShuRuntime.Social
         internal string Key => string.Join("|", Title, Line, Password, Rooms, Chosen, SettingUp, CanOpen, Busy, FillSeats);
     }
 
-    // Where the bar belongs: in this panel, under one of these two buttons of it.
-    internal readonly struct QuickBarHome
+    // Where the bar belongs: in this panel, under one of two buttons of it and clear of what is beside them.
+    internal sealed class QuickBarHome
     {
-        internal readonly GComponent Panel;
-        internal readonly Func<GObject> InList, SettingUp;
-
-        internal QuickBarHome(GComponent panel, Func<GObject> inList, Func<GObject> settingUp)
-        {
-            Panel = panel;
-            InList = inList;
-            SettingUp = settingUp;
-        }
+        internal GComponent Panel;
+        internal Func<GObject> InList, Join, SettingUp, Rules, Map;
     }
 
     /// <summary>
@@ -43,8 +36,8 @@ namespace XingShuRuntime.Social
     /// </summary>
     internal sealed class RoomQuickBar
     {
-        private const float Pad = 8f, Gap = 6f, ButtonHigh = 64f, High = ButtonHigh + 2f * Pad;
-        private const float ArrowWide = 64f, KeepWide = 168f, SeatsWide = 132f;
+        private const float Pad = RoomQuickBarPlace.Pad, Gap = RoomQuickBarPlace.Gap, ButtonHigh = RoomQuickBarPlace.ButtonHigh, High = RoomQuickBarPlace.High;
+        private const float ArrowWide = RoomQuickBarPlace.ArrowWide, KeepWide = RoomQuickBarPlace.KeepWide;
         private const float ListWide = 420f, RowHigh = 56f, RowStep = 60f, ListPad = 12f, Edge = 8f;
         private const int LitOver = 0xFFDA7A, Button = 0x4A4460, ButtonOver = 0x5D5678, Row = 0x3B3552, Off = 0x8D8A9C;
 
@@ -65,11 +58,12 @@ namespace XingShuRuntime.Social
         private QuickBarState _now;
         private string _key = "";
         private GComponent _list;
+        private float _openWide = RoomQuickBarPlace.OpenMost;
 
-        // Thumbs need more room than a pointer.
-        private static float Scale => Stage.touchScreen ? 1.22f : 1f;
+        // Of the list that opens. The bar itself is as large as the room for it allows.
+        private static float Scale => Stage.touchScreen ? RoomQuickBarPlace.TouchScale : 1f;
 
-        private static float OpenWide => Stage.touchScreen ? 300f : 336f;
+        private bool Choose => !_now.SettingUp && _now.Rooms > 1;
 
         internal RoomQuickBar(QuickBarHome home, string name, Action open, Action keep, Action seats, Func<List<QuickRoom>> rooms, Action<int> choose)
         {
@@ -102,7 +96,8 @@ namespace XingShuRuntime.Social
                 if (state.Rooms != _now.Rooms || state.Chosen != _now.Chosen || state.SettingUp != _now.SettingUp) Close();
                 _key = key;
                 _now = state;
-                Draw();
+                if (!Place()) Draw();
+                return;
             }
             Place();
         }
@@ -113,42 +108,51 @@ namespace XingShuRuntime.Social
             if (!Root.isDisposed) Root.Dispose();
         }
 
-        private void Place()
+        // Whether it has drawn the bar anew.
+        private bool Place()
         {
-            GObject by = _now.SettingUp ? _home.SettingUp() : _home.InList();
-            GComponent panel = _home.Panel;
-            if (by == null || by.isDisposed)
-            {
-                Root.visible = false;
-                return;
-            }
-            Root.visible = true;
-            // The middle stays where it is while the button shrinks under a click.
-            Vector2 middle = panel.GlobalToLocal(by.LocalToGlobal(by.pivotAsAnchor
-                ? new Vector2(by.width * (.5f - by.pivotX), by.height * (.5f - by.pivotY))
-                : new Vector2(by.width * .5f, by.height * .5f)));
-            float wide = Root.width * Scale, high = High * Scale;
-            float x = Mathf.Clamp(middle.x + by.width * .5f - wide, Edge, Mathf.Max(Edge, panel.width - wide - Edge));
-            float y = Mathf.Min(middle.y + by.height * .5f + 14f, panel.height - high - Edge);
-            Root.SetScale(Scale, Scale);
-            if (Mathf.Abs(Root.x - x) > .5f || Mathf.Abs(Root.y - y) > .5f)
-            {
-                Root.SetXY(x, y);
-                if (_list == null) return;
-                Close();
-                Draw();
-            }
+            QuickBarHome home = _home;
+            GComponent panel = home.Panel;
+            GObject button = _now.SettingUp ? home.SettingUp() : home.InList(), left = _now.SettingUp ? home.Rules() : home.Join(), right = _now.SettingUp ? home.Map() : null;
+            Root.visible = Here(button) && Here(left) && (!_now.SettingUp || Here(right));
+            if (!Root.visible) return false;
+            RoomQuickBarPlace place = _now.SettingUp
+                ? RoomQuickBarPlace.SettingUp(Box(button), Box(left), Box(right), panel.height, Stage.touchScreen)
+                : RoomQuickBarPlace.InList(Box(button), Box(left), panel.width, panel.height, Choose, Stage.touchScreen);
+            bool wider = Mathf.Abs(place.Open - _openWide) > .5f;
+            bool moved = wider || Mathf.Abs(Root.scaleX - place.Scale) > .001f || Mathf.Abs(Root.x - place.X) > .5f || Mathf.Abs(Root.y - place.Y) > .5f;
+            if (!moved) return false;
+            bool open = _list != null;
+            Close();
+            _openWide = place.Open;
+            Root.SetScale(place.Scale, place.Scale);
+            Root.SetXY(place.X, place.Y);
+            if (!wider && !open) return false;
+            Draw();
+            return true;
+        }
+
+        private static bool Here(GObject part) => part != null && !part.isDisposed;
+
+        // In the panel, from the middle: that stays where it is while a button shrinks under a click.
+        private PanelBox Box(GObject part)
+        {
+            Vector2 middle = _home.Panel.GlobalToLocal(part.LocalToGlobal(part.pivotAsAnchor
+                ? new Vector2(part.width * (.5f - part.pivotX), part.height * (.5f - part.pivotY))
+                : new Vector2(part.width * .5f, part.height * .5f)));
+            return new PanelBox(middle.x - part.width * .5f, middle.y - part.height * .5f, part.width, part.height);
         }
 
         private void Draw()
         {
             QuickBarState now = _now;
-            bool choose = !now.SettingUp && now.Rooms > 1, press = now.CanOpen && !now.Busy;
+            float wide = _openWide, seats = RoomQuickBarPlace.SeatsWide(now.SettingUp);
+            bool choose = Choose, press = now.CanOpen && !now.Busy;
             float x = Pad;
-            Set(_open, ref x, OpenWide, true);
+            Set(_open, ref x, wide, true);
             Set(_arrow, ref x, ArrowWide, choose);
             Set(_keep, ref x, KeepWide, now.SettingUp);
-            Set(_seats, ref x, SeatsWide, true);
+            Set(_seats, ref x, seats, true);
             Root.SetSize(x - Gap + Pad, High);
             _open.Root.touchable = press;
 
@@ -158,14 +162,18 @@ namespace XingShuRuntime.Social
 
             bool locked = !string.IsNullOrEmpty(now.Password);
             int face = press ? _open.Over ? LitOver : PanelInk.Lit : Off;
-            float end = WriteEnd(_password, locked ? now.Password : "", OpenWide - 16f, 34f, 26f, 18, PanelInk.Ink) - 13f;
+            float room = wide - 32f;
+            Write(_title, now.Title, 16f, 4f, room, 32f, 22, PanelInk.Ink, 0f);
+            Write(_line, now.Line, 16f, 34f, room, 26f, 18, PanelInk.Ink, 0f);
+            float end = WriteEnd(_password, locked ? now.Password : "", wide - 16f, 7f, 26f, 18, PanelInk.Ink) - 13f;
+            // Without room for the password the lock alone says that there is one.
+            bool told = end - 14f > 16f + _title.textWidth;
+            _password.visible = told;
+            if (!told) end = wide - 24f;
             mesh = Start(_open.Plate);
-            Key(mesh, OpenWide, ButtonHigh, face);
-            if (locked) Lock(mesh, end, 47f, 17f, PanelInk.Ink, face);
-            Done(_open.Plate, OpenWide, ButtonHigh);
-            float room = OpenWide - 32f;
-            Write(_title, now.Title, 16f, 4f, room, 32f, 24, PanelInk.Ink, 0f);
-            Write(_line, now.Line, 16f, 34f, locked ? end - 32f : room, 26f, 18, PanelInk.Ink, 0f);
+            Key(mesh, wide, ButtonHigh, face);
+            if (locked) Lock(mesh, end, 20f, 17f, PanelInk.Ink, face);
+            Done(_open.Plate, wide, ButtonHigh);
 
             if (choose)
             {
@@ -173,7 +181,8 @@ namespace XingShuRuntime.Social
                 Key(mesh, ArrowWide, ButtonHigh, _arrow.Over ? ButtonOver : Button);
                 bool up = _list != null;
                 float tip = up ? 26f : 39f, flat = up ? 37f : 28f;
-                mesh.Rounded(up ? new[] { 32f, tip, 43f, flat, 21f, flat } : new[] { 21f, flat, 43f, flat, 32f, tip }, 1.5f, PanelInk.Text);
+                const float Middle = ArrowWide * .5f;
+                mesh.Rounded(up ? new[] { Middle, tip, Middle + 11f, flat, Middle - 11f, flat } : new[] { Middle - 11f, flat, Middle + 11f, flat, Middle, tip }, 1.5f, PanelInk.Text);
                 Done(_arrow.Plate, ArrowWide, ButtonHigh);
             }
             if (now.SettingUp)
@@ -185,12 +194,12 @@ namespace XingShuRuntime.Social
             }
 
             mesh = Start(_seats.Plate);
-            float left = SeatsWide * .5f - 28f;
+            float left = seats * .5f - 28f;
             mesh.RoundRect(new PanelBox(left, 34f, 56f, 26f), 9f, PanelInk.Ink);
             mesh.RoundRect(new PanelBox(left + 2.5f, 36.5f, 51f, 21f), 7f, now.FillSeats ? _seats.Over ? LitOver : PanelInk.Lit : _seats.Over ? ButtonOver : Button);
             mesh.RoundRect(new PanelBox(now.FillSeats ? left + 35f : left + 6f, 39.5f, 15f, 15f), 4f, now.FillSeats ? PanelInk.Ink : PanelInk.Soft);
-            Done(_seats.Plate, SeatsWide, ButtonHigh);
-            Write(_seatWords, "空位补人机", 0f, 4f, SeatsWide, 26f, 18, PanelInk.Text, 1.2f);
+            Done(_seats.Plate, seats, ButtonHigh);
+            Write(_seatWords, now.SettingUp ? "空位补人机" : "补人机", 0f, 4f, seats, 26f, 18, PanelInk.Text, 1.2f);
         }
 
         // ── the rooms to choose from ──
