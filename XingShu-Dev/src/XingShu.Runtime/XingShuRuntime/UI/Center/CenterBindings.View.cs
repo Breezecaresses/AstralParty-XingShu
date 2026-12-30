@@ -425,17 +425,25 @@ internal static void BindViewPortraitChoice(CenterStore s)
     });
 }
 
-// One for the whole character, with one for each of the skins in it. When these are not the same, the character has none.
+// One for the whole character, with one for each of the skins in it. When these are not the same, the character has none. Older
+// editions are only chosen for a skin: another one has others.
 private static CenterBinding PortraitChoiceOf(CenterPortrait who)
 {
-    int[] skins = who.Both.ConvertAll(one => one.Id).ToArray();
-    CenterBinding[] each = Array.ConvertAll(skins, skin => new CenterBinding
+    int[] told = who.Told, none = new int[0];
+    CenterBinding[] each = who.Both.ConvertAll(skin => new CenterBinding
     {
-        Read = () => PortraitChoice.Choices.Of(who.Id, skin), Write = choice => PortraitChoice.Set(who.Id, skin, (int)Math.Round(choice), skins), Normal = PortraitChoicePolicy.Follow, Picks = true,
-    });
+        Read = () => skin.Numbered(PortraitChoice.Choices.Of(who.Id, skin.Id), PortraitChoice.Editions.Of(who.Id, skin.Id)),
+        Write = choice => PortraitChoice.Set(who.Id, skin.Id, (int)Math.Round(choice) % CenterEdition.Step, Array.IndexOf(told, skin.Id) < 0 ? none : told, skin.IdOf((int)Math.Round(choice))), Normal = PortraitChoicePolicy.Follow, Picks = true,
+    }).ToArray();
     return new CenterBinding
     {
-        Read = () => Array.TrueForAll(each, one => one.Read() == each[0].Read()) ? each[0].Read() : -1f, Write = choice => PortraitChoice.Set(who.Id, (int)Math.Round(choice)), Normal = PortraitChoicePolicy.Follow, Picks = true,
+        Read = () => who.Common(i => each[i].Read()),
+        Write = choice =>
+        {
+            if (choice < CenterEdition.Step) PortraitChoice.Set(who.Id, (int)Math.Round(choice));
+            else each[0].Write(choice);
+        },
+        Normal = PortraitChoicePolicy.Follow, Picks = true,
         Each = each, Keep = () => PortraitChoice.Keep(who.Id),
     };
 }

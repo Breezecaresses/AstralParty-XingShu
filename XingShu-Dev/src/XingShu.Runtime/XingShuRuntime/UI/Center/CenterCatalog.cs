@@ -631,8 +631,8 @@ internal static class CenterCatalog
         },
         new CenterFeature
         {
-            Group = "view", Id = "portrait-choice", Tab = 44, Title = "立绘|版本", Old = "纯真天使 正常版 原版立绘 直播模式 总开关 角色 分皮肤 全部皮肤",
-            What = "给单个角色或单套皮肤指定用纯真天使还是正常版立绘，其他的仍按游戏的设置显示。其他玩家看到的不变。",
+            Group = "view", Id = "portrait-choice", Tab = 44, Title = "立绘|版本", Old = "纯真天使 正常版 原版立绘 旧版立绘 历史版本 直播模式 总开关 角色 分皮肤 全部皮肤",
+            What = "给单个角色或单套皮肤指定用纯真天使还是正常版立绘，官方改过的旧版也能选，其他的仍按游戏的设置显示。旧版图片在查看或选用时从吉星派对 bwiki 下载。其他玩家看到的不变。",
             First = new[] { H("who", "每个角色用哪一版") },
         },
         new CenterFeature

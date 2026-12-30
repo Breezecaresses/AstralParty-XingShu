@@ -146,20 +146,23 @@ class CenterContracts(unittest.TestCase):
     def test_a_version_is_kept_for_the_skin_it_was_chosen_for(self):
         # CenterPortraitsTests.cs presses the window with bindings of its own that are like these.
         one = re.sub(r"\s+", "", BINDINGS.split("static CenterBinding PortraitChoiceOf(CenterPortrait who)", 1)[1].split("\n}\n", 1)[0])
-        self.assertIn("int[]skins=who.Both.ConvertAll(one=>one.Id).ToArray();", one)
-        self.assertIn("Read=()=>PortraitChoice.Choices.Of(who.Id,skin),Write=choice=>PortraitChoice.Set(who.Id,skin,(int)Math.Round(choice),skins)", one)
+        self.assertIn("int[]told=who.Told,none=newint[0];", one)
+        self.assertIn("Read=()=>skin.Numbered(PortraitChoice.Choices.Of(who.Id,skin.Id),PortraitChoice.Editions.Of(who.Id,skin.Id)),"
+                      "Write=choice=>PortraitChoice.Set(who.Id,skin.Id,(int)Math.Round(choice)%CenterEdition.Step,Array.IndexOf(told,skin.Id)<0?none:told,skin.IdOf((int)Math.Round(choice)))", one)
         # Without a version of its own while the skins differ. To give it one takes theirs away, so that has to be remembered.
-        self.assertIn("Read=()=>Array.TrueForAll(each,one=>one.Read()==each[0].Read())?each[0].Read():-1f,Write=choice=>PortraitChoice.Set(who.Id,(int)Math.Round(choice))", one)
+        self.assertIn("Read=()=>who.Common(i=>each[i].Read()),"
+                      "Write=choice=>{if(choice<CenterEdition.Step)PortraitChoice.Set(who.Id,(int)Math.Round(choice));elseeach[0].Write(choice);}", one)
         self.assertIn("Each=each,Keep=()=>PortraitChoice.Keep(who.Id),", one)
 
     def test_a_change_of_anything_about_a_skin_is_seen(self):
         # What is not compared stays as it was until the game is started again.
         world = (CENTER / "CenterWorld.cs").read_text(encoding="utf-8-sig")
         cast = (CENTER / "CenterCast.cs").read_text(encoding="utf-8-sig")
-        for kind in ("CenterPortrait", "CenterSkin"):
-            fields = [name.strip() for names in re.findall(r"internal (?:int|string|bool|List<CenterSkin>) ([^;=(]+)", world.split("class " + kind + "\n", 1)[1].split("\n}\n", 1)[0]) for name in names.split(",")]
+        for kind in ("CenterPortrait", "CenterSkin", "CenterEdition"):
+            text = re.sub(r"\binternal \w+ \w+(?:\([^)]*\))? =>", "", world.split("class " + kind + "\n", 1)[1].split("\n}\n", 1)[0])
+            fields = [re.sub(r" =.*", "", name.strip()) for names in re.findall(r"internal (?:int|string|bool|List<CenterSkin>|List<CenterEdition>) ([^;(]+)", text) for name in names.split(",")]
             self.assertIn("Id", fields)
-            same = cast.split("static bool Same(%s a, %s b)" % (kind, kind) if kind == "CenterSkin" else "static bool Same(List<%s> a, List<%s> b)" % (kind, kind), 1)[1]
+            same = cast.split("static bool Same(%s a, %s b)" % (kind, kind) if kind != "CenterPortrait" else "static bool Same(List<%s> a, List<%s> b)" % (kind, kind), 1)[1]
             for field in fields:
                 self.assertRegex(same, r"\b(?:a|one)\.%s\b(?:\.Count)? [!=]= (?:b|other)\.%s\b" % (field, field), kind)
 

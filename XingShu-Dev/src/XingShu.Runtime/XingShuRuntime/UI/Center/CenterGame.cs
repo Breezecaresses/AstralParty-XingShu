@@ -269,6 +269,12 @@ internal sealed class CenterGame : CenterWorld
 
     internal override bool ArtLost(string address) => CenterArt.Lost(address);
 
+    internal override bool EditionReady(string id) => PortraitEditions.Find(id) is PortraitEdition one && PortraitEditionArt.Has(one);
+
+    internal override bool EditionLost(string id) => PortraitEditions.Find(id) is PortraitEdition one && PortraitEditionArt.Lacks(one);
+
+    internal override bool EditionsFit => PortraitEditionArt.Fits;
+
     internal override List<CenterCard> Cards => CenterCardCast.All;
 
     internal override string CardsNote => CenterCardCast.Note;

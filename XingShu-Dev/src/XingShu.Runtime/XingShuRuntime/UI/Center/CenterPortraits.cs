@@ -6,7 +6,8 @@ namespace XingShuRuntime.UI.Center;
 /// <summary>
 /// Which of the two pictures each character has, or each skin of a character. The page only says who has a choice of their
 /// own. The two pictures are often hard to tell apart when they are small, so they are chosen in a window as large as the
-/// one of the ball. There it goes from left to right: the character, the skin, the picture.
+/// one of the ball. There it goes from left to right: the character, the skin, the picture. Where the pictures of a skin were
+/// replaced over time, all editions stand below them: a click on one shows it, a click on the picture takes what it shows.
 /// </summary>
 internal sealed partial class CenterWindow
 {
@@ -23,6 +24,8 @@ internal sealed partial class CenterWindow
     private const float CastSide = SkinWide + CastGap + CastCards + 52f;
     // Where the little figure and the words are while there is no picture to be seen.
     private const float CoverHead = 172f, CoverWords = 320f;
+    // Between a picture and what it is called: which edition it is in two lines, and all of them to choose from.
+    private const float EditionLine = 21f, EditionHigh = 48f, EditionGap = 6f, EditionRoom = 2f * EditionLine + EditionHigh + 2f * EditionGap;
     private const int CastAcross = 5, CastShown = 5;
 
     // What the three choices are called, by their number.
@@ -33,6 +36,8 @@ internal sealed partial class CenterWindow
     private int _castWho, _castSkin;
     // The skin whose usual picture was asked for while the game is on the angels. The picture of any other is covered.
     private int _castBare;
+    // The edition that is looked at in each version, by its Choice. 0 is the one that was chosen, or that of the game.
+    private readonly int[] _castSeen = new int[3];
 
     private CenterBinding[] Choices() => _world.Store.Item(CastFeature, CastItem)?.Each ?? new CenterBinding[0];
 
@@ -48,7 +53,18 @@ internal sealed partial class CenterWindow
     }
 
     // The skins of one character do not have the same version.
-    private static string Version(int choice) => choice < 0 ? "分皮肤" : Versions[choice];
+    private static string Version(int choice) => choice < 0 ? "分皮肤" : choice < CenterEdition.Step ? Versions[choice] : Versions[choice % CenterEdition.Step] + "第 " + choice / CenterEdition.Step + " 版";
+
+    // The same for a badge.
+    private static string Short(int choice) => choice < CenterEdition.Step ? Version(choice) : (choice % CenterEdition.Step == 1 ? "天使" : "正常") + "·第" + choice / CenterEdition.Step + "版";
+
+    // What the game shows of a skin with a choice. Without an angel version it is always the usual one.
+    private int Shows(CenterSkin skin, int choice, bool idle)
+    {
+        if (idle || choice == 0) choice = CastGame;
+        else if (choice >= CenterEdition.Step && !_world.EditionReady(skin.IdOf(choice))) choice %= CenterEdition.Step;
+        return skin.Single && choice == 1 ? 2 : choice;
+    }
 
     // Whoever was searched for by name, or by that of a skin, alone or after the name. When several skins are called like that it is none of them, and
     // there is only something to be found (any).
@@ -82,6 +98,7 @@ internal sealed partial class CenterWindow
         _casting = _castSeek = true;
         // Anew every time: others may be watching the screen, and that is what the switch of the game is on for.
         _castBare = 0;
+        Array.Clear(_castSeen, 0, _castSeen.Length);
         if (who != 0) LookAt(who, skin);
         Stale = true;
     }
@@ -89,7 +106,11 @@ internal sealed partial class CenterWindow
     // Every other picture is covered again, that of another skin as well.
     private void LookAt(int who, int skin)
     {
-        if (_castWho != who || _castSkin != skin) _castBare = 0;
+        if (_castWho != who || _castSkin != skin)
+        {
+            _castBare = 0;
+            Array.Clear(_castSeen, 0, _castSeen.Length);
+        }
         _castWho = who;
         _castSkin = skin;
         Stale = true;
@@ -120,7 +141,7 @@ internal sealed partial class CenterWindow
         else if (own.Count == 0)
         {
             name = "全部跟随游戏";
-            hint = count + " 个角色现在都是" + game;
+            hint = count + " 个角色都按游戏的设置，现在是" + game;
             empty = "单独设置的角色会显示在这里";
         }
         else
@@ -184,10 +205,12 @@ internal sealed partial class CenterWindow
         }
         if (choice != 0)
         {
-            float wide = Math.Min(w - 12f, 78f);
+            string badge = Short(choice);
+            float most = w - 12f, wide = Math.Min(most, Math.Max(78f, Wide(badge, 14f) + 12f));
+            if (choice >= CenterEdition.Step && Wide(badge, 14f) > most) badge = "第" + choice / CenterEdition.Step + "版";
             CenterNode tag = cell.Group((w - wide) * .5f, top + head - 8f, wide, small ? 22f : 24f);
             tag.Plate = idle ? CenterPlate.PickedIdle : CenterPlate.Picked;
-            tag.Words(Version(choice), 0f, 0f, wide, tag.H, 14f, idle ? CenterInk.White : CenterInk.OnYellow, CenterAlign.Middle);
+            tag.Words(badge, 0f, 0f, wide, tag.H, 14f, idle ? CenterInk.White : CenterInk.OnYellow, CenterAlign.Middle);
         }
         cell.Words(Cut(name, words, w - 8f), 3f, top + head + 18f, w - 6f, 22f, words, choice != 0 || now ? CenterInk.White : CenterInk.Soft, CenterAlign.Middle);
         if (now) cell.Box(CenterPlate.PartRing, 0f, 0f, w, h);
@@ -269,7 +292,7 @@ internal sealed partial class CenterWindow
             window.Add(new CenterNode(CenterShape.Text, at, y, wide + 4f, 36f) { Text = text, Size = size, Plain = !number, Color = !number ? CenterInk.Soft : idle ? CenterInk.White : CenterInk.Yellow });
             at += wide + 5f;
         }
-        const string Others = "未列出的角色只有一个版本";
+        const string Others = "未列出的角色没有其他版本";
         float others = Wide(Others, HintSize, true) + 4f;
         window.Add(new CenterNode(CenterShape.Text, x + w - bar - others, y, others, 36f) { Text = Others, Size = HintSize, Color = CenterInk.Soft, Plain = true });
         y += 44f;
@@ -301,17 +324,17 @@ internal sealed partial class CenterWindow
         // It is no longer there, or the only one.
         if (at < 0 && _castSkin != 0) LookAt(who.Id, 0);
         // For all of them, one where the difference can be seen without a fight.
-        CenterSkin shown = at >= 0 ? who.Both[at] : who.Both.Find(one => !one.Fight && one.Angel != one.Usual) ?? who.Both[0];
+        CenterSkin shown = at >= 0 ? who.Both[at] : who.Both.Find(one => !one.Fight && one.Angel != one.Usual) ?? who.Both.Find(one => !one.Single) ?? who.Both[0];
         // With all of them it can become another one by itself, when the game reads its tables again.
         if (_castBare != shown.Id) _castBare = 0;
         CenterBinding choice = at >= 0 ? whole.Each[at] : whole;
 
         string name = Cut(who.Name, 29f, w * .5f), some = !many
-            ? who.Skins > 1 ? who.Skins + " 套皮肤里，只有这套有两个版本" : "只有一套皮肤"
-            : (both >= who.Skins ? who.Skins + " 套皮肤都有两个版本" : who.Skins + " 套皮肤里，这 " + both + " 套有两个版本") + "，可以分别选择";
+            ? who.Skins > 1 ? who.Skins + " 套皮肤里，只有这套有其他版本" : "只有一套皮肤"
+            : (both >= who.Skins ? who.Skins + " 套皮肤都有其他版本" : who.Skins + " 套皮肤里，这 " + both + " 套有其他版本") + "，可以分别选择";
         string about = many && at < 0
             ? (Now(whole) < 0 ? "各套皮肤的设置不同，在这里选择会全部改成一样，图中是" : "正在设置全部皮肤，图中是") + shown.Name
-            : "正在设置" + shown.Name + (shown.Fight ? "，只有应战时的画面不同" : shown.Angel == shown.Usual ? "，只有技能动画等画面不同" : "");
+            : "正在设置" + shown.Name + (shown.Single ? "，没有纯真天使版本" : shown.Fight ? shown.Elsewhere ? "，图中是应战时的画面" : "，只有应战时的画面不同" : shown.Angel == shown.Usual ? "，只有技能动画等画面不同" : "");
         float wide = Wide(name, 29f) + 2f;
         window.Words(name, x, y - 3f, wide, 36f, 29f, CenterInk.White);
         window.Add(new CenterNode(CenterShape.Text, x + wide + 12f, y + 2f, w - wide - 12f, 32f) { Text = some, Size = HintSize, Color = CenterInk.Soft, Plain = true });
@@ -321,8 +344,10 @@ internal sealed partial class CenterWindow
         DrawSkins(window, x, y, CastCard + 12f + CastFollow, who, whole, both, many, at, idle);
         x += SkinWide + CastGap;
         float card = CastWide + 2f * CastEdge;
-        DrawVersion(window, x, y, card, who, shown, choice, 1, idle);
-        DrawVersion(window, x + card + CastGap, y, card, who, shown, choice, 2, idle);
+        // With several skins at once there is no edition to choose: another skin has others.
+        bool each = !many || at >= 0;
+        DrawVersion(window, x, y, card, who, shown, choice, 1, each, idle);
+        DrawVersion(window, x + card + CastGap, y, card, who, shown, choice, 2, each, idle);
 
         y += CastCard + 12f;
         bool follows = Now(choice) == 0;
@@ -331,12 +356,12 @@ internal sealed partial class CenterWindow
         follow.Plate = !follows ? CenterPlate.PickOn : idle ? CenterPlate.TrackIdle : CenterPlate.TrackOn;
         follow.Click(() => Take(who, choice, 0), Versions[0]);
         follow.Words(Versions[0], 18f, 0f, 100f, CastFollow, 22f, ink);
-        follow.Add(new CenterNode(CenterShape.Text, 124f, 0f, 200f, CastFollow) { Text = "现在是" + Versions[CastGame], Size = 17f, Color = follows ? ink : CenterInk.Soft, Plain = true });
+        follow.Add(new CenterNode(CenterShape.Text, 124f, 0f, 200f, CastFollow) { Text = "现在是" + Versions[each ? Shows(shown, 0, true) : CastGame], Size = 17f, Color = follows ? ink : CenterInk.Soft, Plain = true });
         if (follows) follow.Glyph("check", CastCards - 44f, 19f, 22f, ink);
         else follow.Words(choice.Each != null && many ? "全部跟随" : "用这个", CastCards - 138f, 0f, 120f, CastFollow, 17f, CenterInk.Soft, CenterAlign.Right);
     }
 
-    // The skins that come in two versions, and before them all of these at once.
+    // The skins that come in two versions or in older editions, and before them all of these at once.
     private void DrawSkins(CenterNode window, float x, float y, float h, CenterPortrait who, CenterBinding whole, int both, bool many, int at, bool idle)
     {
         // The ring around a cell needs a little room.
@@ -361,38 +386,118 @@ internal sealed partial class CenterWindow
     }
 
     // One of the two pictures. Only what was chosen is yellow. What the game shows without that says so in words.
-    private void DrawVersion(CenterNode window, float x, float y, float w, CenterPortrait who, CenterSkin skin, CenterBinding choice, int version, bool idle)
+    private void DrawVersion(CenterNode window, float x, float y, float w, CenterPortrait who, CenterSkin skin, CenterBinding choice, int version, bool each, bool idle)
     {
-        bool own = Now(choice) == version, used = Array.TrueForAll(choice.Each ?? new[] { choice }, one => (idle || Now(one) == 0 ? CastGame : Now(one)) == version);
-        CenterNode card = window.Group(x, y, w, CastCard, version == 1 ? "angel" : "usual");
-        card.Plate = !own ? CenterPlate.PickOn : idle ? CenterPlate.TrackIdle : CenterPlate.TrackOn;
-        card.Click(() => Take(who, choice, version), Versions[version]);
-        if (version == 2 && _world.AngelNow && _castBare != skin.Id)
+        const float Middle = CastWide * .5f;
+        string key = version == 1 ? "angel" : "usual";
+        // Both pictures are as high, also when only one of them has older editions.
+        bool row = skin.Editions.Count > 0;
+        float tall = row ? CastHigh - EditionRoom : CastHigh;
+        if (version == 1 && skin.Single)
         {
-            DrawCovered(card, who, skin);
+            CenterNode none = window.Group(x, y, w, CastCard, key);
+            none.Plate = CenterPlate.PickOff;
+            none.Add(new CenterNode(CenterShape.Head, w * .5f - 64f, CoverHead, 128f, 128f) { Value = who.Id, Alpha = .45f });
+            none.Words("这套皮肤没有纯真天使版本", 0f, CoverWords, w, 28f, 19f, CenterInk.White, CenterAlign.Middle);
+            none.Add(new CenterNode(CenterShape.Text, 0f, CoverWords + 32f, w, 26f) { Text = "游戏设为纯真天使时也显示正常版", Size = HintSize, Color = CenterInk.Soft, Plain = true, Align = CenterAlign.Middle });
+            return;
+        }
+        List<CenterEdition> editions = skin.Editions.FindAll(one => one.Version == version);
+        CenterEdition seen = editions.Find(one => one.Choice == version);
+        if (each) seen = editions.Find(one => one.Choice == _castSeen[version]) ?? editions.Find(one => one.Choice == Now(choice)) ?? seen;
+        int take = seen?.Choice ?? version;
+        bool own = Now(choice) == take, used = true;
+        CenterBinding[] all = choice.Each ?? new[] { choice };
+        for (int i = 0; i < all.Length && used; i++)
+        {
+            CenterSkin one = all.Length == 1 ? skin : who.Both[i];
+            // Among several, one without an angel version does not speak against it.
+            used = Shows(one, Now(all[i]), idle) == take || take == 1 && one.Single;
+        }
+        CenterNode card = window.Group(x, y, w, CastCard, key);
+        card.Plate = !own ? CenterPlate.PickOn : idle ? CenterPlate.TrackIdle : CenterPlate.TrackOn;
+        card.Click(() => Take(who, choice, take), Version(take));
+        // The one that the game shows anyway when there is no other is no secret.
+        bool covered = version == 2 && _world.AngelNow && _castBare != skin.Id && !(skin.Single && take == version);
+        if (covered)
+        {
+            DrawCovered(card, who, skin, tall);
         }
         else
         {
-            CenterNode picture = card.Group(CastEdge, CastEdge, CastWide, CastHigh, "picture");
+            CenterNode picture = card.Group(CastEdge, CastEdge, CastWide, tall, "picture");
             picture.Plate = CenterPlate.Bar;
             picture.Clip = true;
-            string address = version == 1 ? skin.Angel : skin.Usual;
-            float k = skin.Fight ? CastHigh / FightHigh : CastWide / (ArtWide - 2f * ArtEdgeX);
-            CenterNode art = picture.Add(skin.Fight
-                ? new CenterNode(CenterShape.Art, CastWide * .5f - FightWide * k * FightMiddle, 0f, FightWide * k, CastHigh) { Text = address }
+            string address = seen?.Art ?? (version == 1 ? skin.Angel : skin.Usual);
+            float k = skin.Fight ? tall / FightHigh : CastWide / (ArtWide - 2f * ArtEdgeX);
+            CenterNode art = picture.Add(skin.Fight ? new CenterNode(CenterShape.Art, Middle - FightWide * k * FightMiddle, 0f, FightWide * k, tall) { Text = address }
+                : row ? new CenterNode(CenterShape.Art, 0f, 0f, CastWide, tall) { Text = address }
                 : new CenterNode(CenterShape.Art, -ArtEdgeX * k, -ArtEdgeY * k, ArtWide * k, ArtHigh * k) { Text = address });
             // Seen until the game has read it, with the figure where it was before the picture was uncovered.
-            art.Add(new CenterNode(CenterShape.Head, CastWide * .5f - 64f - art.X, CoverHead - art.Y, 128f, 128f) { Value = who.Id, Alpha = .45f });
-            art.Add(new CenterNode(CenterShape.Text, -art.X, CoverWords - art.Y, CastWide, 28f) { Text = _world.ArtLost(address) ? "没有读到这张立绘，稍后会自动再试" : "正在读取立绘", Size = 17f, Color = CenterInk.Soft, Plain = true, Align = CenterAlign.Middle });
+            art.Add(new CenterNode(CenterShape.Head, Middle - 64f - art.X, CoverHead - Up(tall) - art.Y, 128f, 128f) { Value = who.Id, Alpha = .45f });
+            bool lost = _world.ArtLost(address), older = seen != null && seen.Older;
+            string says = older ? lost ? "没有下载到这张立绘，稍后会自动再试" : "正在下载立绘" : lost ? "没有读到这张立绘，稍后会自动再试" : "正在读取立绘";
+            art.Add(new CenterNode(CenterShape.Text, -art.X, CoverWords - Up(tall) - art.Y, CastWide, 28f) { Text = says, Size = 17f, Color = CenterInk.Soft, Plain = true, Align = CenterAlign.Middle });
         }
+        int ink = own && !idle ? CenterInk.OnYellow : CenterInk.White;
+        if (row) DrawEditions(card, CastEdge + tall, editions, seen, choice, each, covered, idle, version, ink);
 
         float foot = CastEdge + CastHigh, high = CastFoot - 6f;
-        int ink = own && !idle ? CenterInk.OnYellow : CenterInk.White;
         card.Words(Versions[version], CastEdge + 10f, foot, 140f, high, 22f, ink);
-        string state = used ? "正在使用" : own ? "启用后生效" : choice.Each != null && choice.Each.Length > 1 ? "全部用这版" : "用这张";
+        bool lack = own && !idle && take >= CenterEdition.Step && !used;
+        string state = used ? "正在使用" : lack ? !_world.EditionsFit ? "游戏不支持" : _world.EditionLost(skin.IdOf(take)) ? "没有下载到" : "正在下载" : own ? "启用后生效" : choice.Each != null && choice.Each.Length > 1 ? "全部用这版" : "用这张";
         float wide = Wide(state, 17f) + 2f;
         card.Words(state, w - CastEdge - 10f - wide, foot, wide, high, 17f, own || used ? ink : CenterInk.Soft);
         if (own) card.Glyph("check", w - CastEdge - 40f - wide, foot + 11f, 22f, ink);
+    }
+
+    // Which edition the picture shows, and all that there are. To look at one does not choose it.
+    private void DrawEditions(CenterNode card, float y, List<CenterEdition> editions, CenterEdition seen, CenterBinding choice, bool each, bool covered, bool idle, int version, int ink)
+    {
+        const float Gap = 6f;
+        string about = "只有这一版", note = "官方没有改过";
+        if (seen != null)
+        {
+            // The month on its own would be taken for the one in which the game got it.
+            about = seen.Name + (seen.Older || seen.When.Length == 0 ? "" : " · 现用") + (seen.When.StartsWith("20", StringComparison.Ordinal) ? " · " + seen.When + " 传到 bwiki" : "");
+            note = seen.Note;
+        }
+        // A click that misses one of them must not take the picture above: in a match the choice is seen at once. Nor may one
+        // near a picture that is covered.
+        CenterNode around = card.Group(0f, y, card.W, EditionRoom, "editions");
+        if (each && seen != null || covered)
+        {
+            around.Click(() => { }, Versions[version] + "，" + about);
+            around.Quiet = true;
+        }
+        CenterNode row = around.Group(CastEdge, EditionGap, CastWide, EditionRoom - EditionGap);
+        int soft = ink == CenterInk.White ? CenterInk.Soft : ink;
+        row.Words(Cut(about, 16f, CastWide), 0f, 0f, CastWide, note.Length > 0 ? EditionLine : 2f * EditionLine, 16f, ink, CenterAlign.Middle);
+        if (note.Length > 0) row.Add(new CenterNode(CenterShape.Text, 0f, EditionLine, CastWide, EditionLine) { Text = Cut(note, HintSize, CastWide), Size = HintSize, Color = soft, Plain = true, Align = CenterAlign.Middle });
+        if (seen == null) return;
+        y = 2f * EditionLine + EditionGap;
+        if (!each)
+        {
+            row.Add(new CenterNode(CenterShape.Text, 0f, y, CastWide, EditionHigh) { Text = "要选择其他版，请先点左边的一套皮肤", Size = 16f, Color = soft, Plain = true, Align = CenterAlign.Middle });
+            return;
+        }
+        float wide = (CastWide - (editions.Count - 1) * Gap) / editions.Count;
+        for (int i = 0; i < editions.Count; i++)
+        {
+            CenterEdition one = editions[i];
+            bool now = one == seen, own = Now(choice) == one.Choice;
+            string when = one.Older || one.When.Length == 0 ? one.When : "现用";
+            CenterNode button = row.Group(i * (wide + Gap), y, wide, EditionHigh, "edition-" + one.Choice);
+            button.Plate = now ? CenterPlate.Bar : CenterPlate.Button;
+            button.Click(() =>
+            {
+                _castSeen[version] = one.Choice;
+                Stale = true;
+            }, "看" + Versions[version] + one.Name + (when.Length > 0 ? "，" + when : ""));
+            button.Words(Cut(one.Name, 16f, wide), 0f, when.Length > 0 ? 4f : 0f, wide, when.Length > 0 ? 22f : EditionHigh, 16f, own && !idle ? CenterInk.Yellow : CenterInk.White, CenterAlign.Middle);
+            if (when.Length > 0) button.Add(new CenterNode(CenterShape.Text, 0f, 25f, wide, 18f) { Text = Cut(when, 13f, wide), Size = 13f, Color = own && !idle ? CenterInk.Yellow : CenterInk.Soft, Plain = true, Align = CenterAlign.Middle });
+            if (now) button.Box(CenterPlate.PartRing, 0f, 0f, wide, EditionHigh);
+        }
     }
 
     // What was chosen for single skins is gone when all of them are given the same.
@@ -404,28 +509,32 @@ internal sealed partial class CenterWindow
         if (_undo != null) _news = null;
         _undo = null;
         Write(choice, version);
-        if (back != null) Say(who.Name + "已全部改为" + Versions[version], back);
+        if (back != null) Say(who.Name + "已全部改为" + Version(version), back);
     }
+
+    // What stands in place of a picture is as much higher as the picture is lower with editions below it.
+    private static float Up(float tall) => (CastHigh - tall) * .5f;
 
     // Who has the switch of the game on the angels may be showing the screen to others. The usual picture of each character waits
     // for a click on the button. One beside it does nothing: in a match the choice is seen at once. Whoever wants this version
     // without looking at it presses what stands below. The switch has another name in some editions of the game, or is hidden.
-    private void DrawCovered(CenterNode card, CenterPortrait who, CenterSkin skin)
+    private void DrawCovered(CenterNode card, CenterPortrait who, CenterSkin skin, float tall)
     {
         const string Show = "显示正常版立绘";
         const float Button = 232f, Middle = CastWide * .5f;
-        CenterNode cover = card.Group(CastEdge, CastEdge, CastWide, CastHigh, "cover");
+        float up = Up(tall);
+        CenterNode cover = card.Group(CastEdge, CastEdge, CastWide, tall, "cover");
         cover.Plate = CenterPlate.Night;
         cover.Click(() => { }, "正常版立绘已隐藏");
         cover.Quiet = true;
-        cover.Add(new CenterNode(CenterShape.Head, Middle - 64f, CoverHead, 128f, 128f) { Value = who.Id, Alpha = .45f });
-        cover.Words("游戏当前设为纯真天使", 0f, CoverWords, CastWide, 28f, 19f, CenterInk.White, CenterAlign.Middle);
-        cover.Words("正常版立绘暂时隐藏", 0f, CoverWords + 28f, CastWide, 28f, 19f, CenterInk.White, CenterAlign.Middle);
-        ButtonAt(cover, Show, Middle - Button * .5f, 394f, Button, 52f, false, () =>
+        cover.Add(new CenterNode(CenterShape.Head, Middle - 64f, CoverHead - up, 128f, 128f) { Value = who.Id, Alpha = .45f });
+        cover.Words("游戏当前设为纯真天使", 0f, CoverWords - up, CastWide, 28f, 19f, CenterInk.White, CenterAlign.Middle);
+        cover.Words("正常版立绘暂时隐藏", 0f, CoverWords + 28f - up, CastWide, 28f, 19f, CenterInk.White, CenterAlign.Middle);
+        ButtonAt(cover, Show, Middle - Button * .5f, 394f - up, Button, 52f, false, () =>
         {
             _castBare = skin.Id;
             Stale = true;
         });
-        cover.Add(new CenterNode(CenterShape.Text, 0f, 456f, CastWide, 26f) { Text = "换角色、换皮肤或关闭窗口后会重新隐藏", Size = HintSize, Color = CenterInk.Soft, Plain = true, Align = CenterAlign.Middle });
+        cover.Add(new CenterNode(CenterShape.Text, 0f, 456f - up, CastWide, 26f) { Text = "换角色、换皮肤或关闭窗口后会重新隐藏", Size = HintSize, Color = CenterInk.Soft, Plain = true, Align = CenterAlign.Middle });
     }
 }

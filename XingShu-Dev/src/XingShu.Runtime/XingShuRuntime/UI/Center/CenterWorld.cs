@@ -13,17 +13,37 @@ internal sealed class CenterDeed
     internal Action Press;
 }
 
-/// <summary>A character that comes in two versions.</summary>
+/// <summary>A character that comes in more than one version.</summary>
 internal sealed class CenterPortrait
 {
     internal int Id;
     internal string Name;
-    // How many skins there are, and those of them that come in two versions. There is always one.
+    // How many skins there are, and those of them that come in two versions or in older editions. There is always one.
     internal int Skins;
     internal List<CenterSkin> Both = new List<CenterSkin>();
+
+    // Those that say which version the character has: the ones with both. One without an angel version looks the same with
+    // either. Only where there are no others it is that one.
+    private bool Tells(CenterSkin skin) => !skin.Single || Both.TrueForAll(one => one.Single);
+
+    /// <summary>The numbers of the skins whose version is that of the character once they all have the same.</summary>
+    internal int[] Told => Both.FindAll(Tells).ConvertAll(one => one.Id).ToArray();
+
+    /// <summary>What all of the skins have, out of what each has (<paramref name="chosen"/>), or -1. An older edition is only that of its skin.</summary>
+    internal float Common(Func<int, float> chosen)
+    {
+        if (Both.Count == 1) return chosen(0);
+        float all = chosen(Both.FindIndex(Tells));
+        for (int i = 0; i < Both.Count; i++)
+        {
+            float one = chosen(i);
+            if (one >= CenterEdition.Step || one != all && Tells(Both[i])) return -1f;
+        }
+        return all;
+    }
 }
 
-/// <summary>A skin that comes in two versions.</summary>
+/// <summary>A skin that comes in two versions, or in older editions of the only one.</summary>
 internal sealed class CenterSkin
 {
     internal int Id;
@@ -32,6 +52,41 @@ internal sealed class CenterSkin
     internal string Icon, Angel, Usual;
     // It only looks different when it is attacked. The two pictures are those of that moment, and much wider.
     internal bool Fight;
+    // That is only so because an older edition has no other pictures. It looks different in other places, too.
+    internal bool Elsewhere;
+    // There is no angel version. Its place has the usual picture then.
+    internal bool Single;
+    // Every edition of a version whose pictures were replaced, the oldest first, with the one of the game among them. First those
+    // of the angel version. Without older ones there is nothing in it for a version.
+    internal List<CenterEdition> Editions = new List<CenterEdition>();
+
+    /// <summary>
+    /// What was chosen as one number: the version, and which edition of it unless that is the one of the game. Without an
+    /// angel version it cannot have that, also if the character does. It is as the game has it then.
+    /// </summary>
+    internal int Numbered(int version, string id) =>
+        Editions.Find(one => one.Older && one.Id == id && one.Version == version)?.Choice ?? (Single && version == 1 ? 0 : version);
+
+    /// <summary>The edition that is meant by such a number. Empty for the one of the game.</summary>
+    internal string IdOf(int choice) => Editions.Find(one => one.Older && one.Choice == choice)?.Id ?? "";
+}
+
+/// <summary>One edition of the pictures of a skin in one of its versions.</summary>
+internal sealed class CenterEdition
+{
+    // Below this a choice is only a version, with the pictures that the game has. Above it is the number of the edition.
+    internal const int Step = 10;
+
+    // The version alone, or with the number of the edition: 21 is the second one of the angel version.
+    internal int Choice;
+    // The name says which one it is. When is the month in which the wiki got it, another word for the time, or nothing.
+    internal string Id = "", Name, When = "", Note = "";
+    // The picture to know it by.
+    internal string Art;
+
+    internal int Version => Choice % Step;
+    // The game no longer has it.
+    internal bool Older => Choice >= Step;
 }
 
 /// <summary>A hand card or event card that can be assigned custom artwork.</summary>
@@ -102,9 +157,10 @@ internal abstract class CenterWorld
     // How much larger the ball has to be set for it to grow. It is made of cells of whole pixels.
     internal abstract float BallStep { get; }
 
-    // The characters that come in two versions. What was chosen for them is in Store "portrait-choice/who", one of Each for
+    // The characters that come in two versions or in older editions. What was chosen for them is in Store "portrait-choice/who", one of Each for
     // every one of these, which has one of its own Each for every skin in Both: 0 follows the switch of the game, 1 is the
-    // angel version, 2 the usual one. It is below 0 for a character whose skins do not have the same.
+    // angel version, 2 the usual one, and with an older edition it is the Choice of that. It is below 0 for a character whose
+    // skins do not have the same.
     internal virtual List<CenterPortrait> Portraits { get; } = new List<CenterPortrait>();
     // Why there are none.
     internal virtual string PortraitsNote => "游戏还没有准备好，进入大厅后再来看看。";
@@ -112,6 +168,11 @@ internal abstract class CenterWorld
     internal virtual bool AngelNow => false;
     // The game has not found the picture at this address.
     internal virtual bool ArtLost(string address) => false;
+    // The older editions are read from the wiki once they are chosen: whether one has come, and whether it cannot be read.
+    internal virtual bool EditionReady(string id) => true;
+    internal virtual bool EditionLost(string id) => false;
+    // A newer game may keep its pictures in a way that is not known yet. Then it shows none of the older editions.
+    internal virtual bool EditionsFit => true;
 
     // The credit of the players and what can be done about it. Null while that is not loaded.
     internal virtual CenterCreditSource Credit => null;

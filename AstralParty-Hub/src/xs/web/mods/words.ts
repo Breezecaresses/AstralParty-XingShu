@@ -74,7 +74,7 @@ const WORDS: Record<string, Words> = {
   'action-guard': w('接上卡住的对局', 'get a stuck match going again', '卡死 断线 重连 掉线 没反应 卡住后重开'),
   'replay-player': w('重看刚才那一局', 'watch your last match again', '录像 回放 复盘 重看 上一局 打过的对局'),
   'static-portraits': w('换上自己的立绘', 'use your own character art', '自定义 皮肤 图片 角色的立绘'),
-  'portrait-choice': w('挑选立绘的版本', 'pick which art a character uses', '纯真天使 正常版 直播模式 单独 某个角色 某套皮肤 分皮肤 两个版本'),
+  'portrait-choice': w('挑选立绘的版本', 'pick which art a character uses', '纯真天使 正常版 直播模式 单独 某个角色 某套皮肤 分皮肤 两个版本 旧版 改版前 第几版'),
   'card-art-choice': w('换上自己的卡面', 'use your own card art', '自定义手牌 手牌替换 卡面替换 事件牌 图片 裁剪 强制原版 custom_cards'),
   'lobby-background': w('换掉大厅的背景', 'change the lobby background', '壁纸 主界面 动态背景 自定义背景'),
   'auto-screenshot': w('存下每局的战绩', 'keep the result of every match', '自动截图 保存战绩 结算 手动截图'),

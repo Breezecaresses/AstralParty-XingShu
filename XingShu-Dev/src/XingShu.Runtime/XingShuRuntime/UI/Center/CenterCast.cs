@@ -10,7 +10,7 @@ using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.UI.Center;
 
-/// <summary>Who comes in two versions, as the page shows them. Nobody and no skin is in it that the game itself does not show yet.</summary>
+/// <summary>Who comes in two versions or in older editions, as the page shows them. Nobody and no skin is in it that the game itself does not show yet.</summary>
 internal static class CenterCast
 {
     // In seconds. Skins come out while the game is running.
@@ -27,7 +27,7 @@ internal static class CenterCast
     /// <summary>Why there is nobody.</summary>
     internal static string Note =>
         PortraitChoiceRecords.Missing.Length > 0 ? "这个版本的游戏不支持单独指定立绘版本。" :
-        _table != null ? "这个版本的游戏里，没有角色带两个版本的立绘。" : "游戏还没有准备好，进入大厅后再来看看。";
+        _table != null ? "这个版本的游戏里，没有角色带其他版本的立绘。" : "游戏还没有准备好，进入大厅后再来看看。";
 
     /// <summary>Returns whether there is another list.</summary>
     internal static bool Look()
@@ -71,14 +71,45 @@ internal static class CenterCast
             {
                 if (!Out(skin.ItemId, out ItemInfoConfigure item) || !item.IsClientShow) continue;
                 one.Skins++;
-                if (!skin.Both) continue;
+                PortraitEdition[] angels = skin.Editions(PortraitChoicePolicy.Angel), usuals = skin.Editions(PortraitChoicePolicy.Usual);
+                if (!skin.Both && angels.Length + usuals.Length == 0) continue;
                 skin.Pair(out string angel, out string usual, out bool fight);
-                one.Both.Add(new CenterSkin { Id = skin.ItemId, Name = NameOf(item), Icon = string.IsNullOrEmpty(item.IconSfw) ? item.Icon : item.IconSfw, Angel = angel, Usual = usual, Fight = fight });
+                // Some of the older ones only have their large picture left, so that of the others is beside it.
+                skin.Largest(out string angelLarge, out string usualLarge);
+                bool whole = !fight && (Array.Exists(angels, edition => edition.At(angelLarge) != null) || Array.Exists(usuals, edition => edition.At(usualLarge) != null));
+                if (whole)
+                {
+                    angel = angelLarge;
+                    usual = usualLarge;
+                }
+                PortraitEdition old = Array.Find(angels, edition => !PortraitChoiceRuntime.Runs(edition)) ?? Array.Find(usuals, edition => !PortraitChoiceRuntime.Runs(edition));
+                bool struck = !fight && !whole && old != null && old.At(angel) == null && old.At(usual) == null && skin.Struck(old, out _, out _);
+                if (struck) skin.Struck(old, out angel, out usual);
+                var worn = new CenterSkin { Id = skin.ItemId, Name = NameOf(item), Icon = string.IsNullOrEmpty(item.IconSfw) ? item.Icon : item.IconSfw, Angel = angel, Usual = usual, Fight = fight || struck, Elsewhere = struck, Single = !skin.HasAngel };
+                AddEditions(worn, PortraitChoicePolicy.Angel, angels, angel);
+                AddEditions(worn, PortraitChoicePolicy.Usual, usuals, usual);
+                one.Both.Add(worn);
             }
             if (one.Both.Count > 0) all.Add(one);
         }
         all.Sort((a, b) => a.Id.CompareTo(b.Id));
         return all;
+    }
+
+    private static void AddEditions(CenterSkin skin, int version, PortraitEdition[] editions, string now)
+    {
+        if (editions.Length == 0) return;
+        foreach (PortraitEdition one in editions)
+        {
+            bool runs = PortraitChoiceRuntime.Runs(one);
+            skin.Editions.Add(new CenterEdition
+            {
+                Id = one.Id, Choice = runs ? version : version + CenterEdition.Step * one.Number, Name = one.Name, When = one.When, Note = one.Note,
+                Art = runs ? now : (one.At(now) ?? one.Pictures[0]).Address,
+            });
+        }
+        // The game has another one than these, or cannot be asked.
+        if (!Array.Exists(editions, PortraitChoiceRuntime.Runs)) skin.Editions.Add(new CenterEdition { Choice = version, Name = "现用", Note = "游戏现在的图，尚未核对是第几版", Art = now });
     }
 
     private static bool Out(int id, out ItemInfoConfigure item) => StaticConfigure.Item.InfoDict.TryGetValue(id, out item) && item != null && item.IsVailItem();
@@ -105,5 +136,9 @@ internal static class CenterCast
     }
 
     private static bool Same(CenterSkin a, CenterSkin b) =>
-        a.Id == b.Id && a.Name == b.Name && a.Icon == b.Icon && a.Angel == b.Angel && a.Usual == b.Usual && a.Fight == b.Fight;
+        a.Id == b.Id && a.Name == b.Name && a.Icon == b.Icon && a.Angel == b.Angel && a.Usual == b.Usual && a.Fight == b.Fight && a.Elsewhere == b.Elsewhere
+        && a.Single == b.Single && a.Editions.Count == b.Editions.Count && a.Editions.TrueForAll(one => Same(one, b.Editions[a.Editions.IndexOf(one)]));
+
+    private static bool Same(CenterEdition a, CenterEdition b) =>
+        a.Id == b.Id && a.Choice == b.Choice && a.Name == b.Name && a.When == b.When && a.Note == b.Note && a.Art == b.Art;
 }

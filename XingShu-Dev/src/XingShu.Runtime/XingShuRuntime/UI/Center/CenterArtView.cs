@@ -33,6 +33,8 @@ internal static class CenterArt
     internal static NTexture Get(string address)
     {
         if (string.IsNullOrEmpty(address)) return null;
+        // Those of older editions are kept by whoever reads them.
+        if (PortraitEditionArt.Mine(address)) return PortraitEditionArt.Look(address);
         if (!Pictures.TryGetValue(address, out Picture picture)) Pictures[address] = picture = new Picture();
         float now = picture.Seen = Time.unscaledTime;
         if (picture.Texture != null)
@@ -55,7 +57,8 @@ internal static class CenterArt
     }
 
     /// <summary>It was asked for and did not come. It is asked for again as long as somebody looks at it.</summary>
-    internal static bool Lost(string address) => !string.IsNullOrEmpty(address) && Pictures.TryGetValue(address, out Picture picture) && picture.Lost;
+    internal static bool Lost(string address) => !string.IsNullOrEmpty(address)
+        && (PortraitEditionArt.Mine(address) ? PortraitEditionArt.Lost(address) : Pictures.TryGetValue(address, out Picture picture) && picture.Lost);
 
     /// <summary>Gives back what nobody has looked at for a while.</summary>
     internal static void Tidy()

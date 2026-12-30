@@ -53,7 +53,10 @@ POLICY = code("Utilities/PortraitChoicePolicy.cs")
 STORE = code("Utilities/PortraitChoice.cs")
 RECORDS = code("Utilities/PortraitChoiceRecords.cs")
 RUNTIME = code("Utilities/PortraitChoiceRuntime.cs")
-MODULE = {"PortraitChoicePolicy": POLICY, "PortraitChoice": STORE, "PortraitChoiceRecords": RECORDS, "PortraitChoiceRuntime": RUNTIME}
+EDITIONS = code("Utilities/PortraitEditions.cs") + code("Utilities/PortraitEditions.Table.cs")
+MODULE = {"PortraitChoicePolicy": POLICY, "PortraitChoice": STORE, "PortraitChoiceRecords": RECORDS, "PortraitChoiceRuntime": RUNTIME, "PortraitEditions": EDITIONS}
+# The only one that reads something from outside and keeps it on the disk.
+ART = code("Utilities/PortraitEditionArt.cs")
 COMPATIBILITY = flat((REPO / "tools/check_runtime_compatibility.ps1").read_text(encoding="utf-8-sig"))
 # The places of a skin, each usual one followed by that of its angel version, and the numbers that some of these pairs are known by.
 FIELDS = re.findall(r'"(\w+_)"', RECORDS)
@@ -97,7 +100,7 @@ class PortraitChoiceContracts(unittest.TestCase):
         self.assertEqual(set(), known - set(NUMBERS.values()))
 
     def test_the_rules_and_the_records_can_be_looked_at_without_the_game_running(self):
-        for name in ("PortraitChoicePolicy", "PortraitChoiceRecords"):
+        for name in ("PortraitChoicePolicy", "PortraitChoiceRecords", "PortraitEditions"):
             self.assertNotIn("UnityEngine", MODULE[name], name)
         # The rules do not even know its tables.
         for used in re.findall(r"\busing (?:static )?([\w.]+);", POLICY):
@@ -115,8 +118,9 @@ class PortraitChoiceContracts(unittest.TestCase):
 
     def test_nothing_else_of_it_is_taken_for_a_module(self):
         # Without the launcher everything is started that has such a method.
-        for name in ("PortraitChoicePolicy", "PortraitChoice", "PortraitChoiceRecords"):
+        for name in ("PortraitChoicePolicy", "PortraitChoice", "PortraitChoiceRecords", "PortraitEditions"):
             self.assertNotRegex(MODULE[name], r"\bInstall\b", name)
+        self.assertNotRegex(ART, r"\bInstall\b")
 
     def test_the_records_are_put_back(self):
         there = methods(RUNTIME)
@@ -153,13 +157,53 @@ class PortraitChoiceContracts(unittest.TestCase):
         self.assertRegex(there["Save"], r"\bVersion\+\+")
         self.assertRegex(there["Change"], r"\bchange\(\);.*\bSave\(\);")
         # Whatever changes the list does it in there, also when something is put back.
-        self.assertRegex(STORE, r"\bset=>Change\(\(\)=>Choices\.Text=value\);")
-        self.assertRegex(there["Set"], r"^=>Change\(\(\)=>Choices\.Set\(character,choice\)\);=>Change\(\(\)=>Choices\.Set\(character,skin,choice,seen\)\);$")
-        self.assertRegex(there["Keep"], r"\bAction (\w+)=Choices\.Keep\(character\);return\(\)=>Change\(\1\);")
+        self.assertRegex(STORE, r"\bset=>Change\(\(\)=>\{[^{}]*\bChoices\.Text=and<0\?value:[^;]*;Editions\.Text=and<0\?\"\":[^;]*;\}\);")
+        # Without an edition the skin has the pictures of the game, so choosing a version takes the edition away.
+        self.assertRegex(there["Set"], r"^=>Change\(\(\)=>\{Choices\.Set\(character,choice\);Editions\.Clear\(character\);\}\);"
+                                       r"=>Change\(\(\)=>\{Choices\.Set\(character,skin,choice,Editions\.Alike\(character,skin,id,seen\)\);Editions\.Set\(character,skin,id\);\}\);$")
+        self.assertRegex(there["Keep"], r"\bAction (\w+)=Choices\.Keep\(character\),(\w+)=Editions\.Keep\(character\);return\(\)=>Change\(\(\)=>\{\1\(\);\2\(\);\}\);")
         self.assertEqual(4, len(re.findall(r"(?<!void )\bChange\(", STORE)))
         # The settings of players are read once, and what they say about skins comes from the same text.
         self.assertRegex(there["Save"], r"\bPortraitChoices,_choices\.Text\)")
         self.assertRegex(there["Load"], r"_choices=new PortraitChoiceList\([^;]*\bPortraitChoices\b")
+        self.assertRegex(there["Save"], r"\bPortraitEditions,_editions\.Text\)")
+        self.assertRegex(there["Load"], r"_editions=new PortraitEditionList\([^;]*\bPortraitEditions\b")
+
+    def test_older_pictures_only_come_from_the_wiki(self):
+        # Everything that is asked for begins with one of these two, whatever the wiki answers.
+        self.assertRegex(EDITIONS, r'\bSource="https://patchwiki\.biligame\.com/images/starengine/",Wiki="https://wiki\.biligame\.com/starengine/"')
+        asked = re.findall(r"(?<!void )\bAsk\(shot,([^,]+),", ART)
+        self.assertEqual(3, len(asked))
+        for url in asked:
+            self.assertRegex(url, r"^PortraitEditions\.(?:Source\+(?:shot\.Picture\.Path|path)|History\(shot\.Picture\))$")
+        self.assertEqual(1, len(re.findall(r"\bUnityWebRequest\.\w+\(", ART)))
+        self.assertIn("redirectLimit=0", ART)
+        # Neither can the wiki send more than there is on the list, nor keep somebody waiting who gets nothing.
+        self.assertRegex(ART, r"\bWatch\(shot,now\);if\(shot\.Request\.isDone")
+        self.assertRegex(ART, r"\bshot\.Picture\.Bytes\)\|\|now-shot\.Moved>Stall\)shot\.Request\.Abort\(\)")
+        # Nothing is shown or kept that is not what the list says.
+        there = methods(ART)
+        self.assertRegex(there["Came"], r"\bRight\(data,shot\.Picture\)\)\{if\(Decode\(shot,data\)\)\{Save\(")
+        self.assertRegex(there["FromDisk"], r"\bRight\(data,shot\.Picture\)&&Decode\(shot,data\)")
+        self.assertEqual(2, len(re.findall(r"(?<!bool )\bDecode\(", ART)))
+        self.assertRegex(there["Right"], r"data\.Length!=picture\.Bytes.*\bSHA256\.Create\(\)")
+        # The files of the game are left alone.
+        self.assertEqual(1, len(re.findall(r"\bApplication\.\w+", ART)))
+        self.assertIn("Application.persistentDataPath", there["FileOf"])
+
+    def test_an_older_picture_is_there_before_the_game_is_sent_to_it(self):
+        # The game does not find it anywhere else, and would show nothing.
+        there = methods(RUNTIME)
+        self.assertRegex(there["Older"], r"\bPortraitEditionArt\.Want\(one\)\?one:null")
+        self.assertRegex(there["Put"], r"^\{PortraitEditionArt\.WantNothing\(\);bool changed=_records\.Put\(")
+        want = methods(ART)["Want"]
+        self.assertLess(want.index("if(!all)return false;"), want.index("Give("))
+        self.assertLess(want.index("Give("), want.index("return true;"))
+        # Between two scenes the game forgets it. It is given back in every frame, not only when something is looked at.
+        self.assertRegex(there["Update"], r"^\{try\{PortraitEditionArt\.Tick\(\);\}.*\b_next\b")
+        for name in ("_cachedTextureDict", "imageName_", "offsetX_", "offsetY_", "characterStateSkinOffsetX_", "characterStateSkinOffsetY_", "characterStateSkinScale_"):
+            self.assertIn('"%s"' % name, ART)
+            self.assertRegex(COMPATIBILITY, "'%s'" % name)
 
     def test_a_match_can_always_begin(self):
         # It waits for the skill videos of everybody in it. One that the game does not have must not be put in its place.
@@ -177,20 +221,20 @@ class PortraitChoiceContracts(unittest.TestCase):
         self.assertRegex(there, r"\bcatch\b(?:(?!\breturn true\b).)*$")
         # It says yes when it was found, now or before, and in no other place.
         self.assertRegex(there, r"\bif\(Found\.Contains\(address\)\)\{?return true;")
-        self.assertRegex(there, r"\bif\(Locate\(address\)\)\{[^{}]*\breturn true;\}")
+        self.assertRegex(there, r"\bif\(Locate\(address,out _\)\)\{[^{}]*\breturn true;\}")
         self.assertEqual(2, there.count("return true"))
         self.assertRegex(there, r"\breturn false;\}$")
         # One of those that are asked says yes to whatever it is asked, and with nobody to ask there is no answer.
         self.assertRegex(locate, r'\bif\([^{};]*"LegacyResourcesLocator"[^{};]*\)\{?continue;')
         self.assertRegex(locate, r"\bif\(!asked\)\{?throw\b")
-        self.assertRegex(locate, r"\bif\(\(bool\)_locate\.Invoke\([^;]*\)\)\{?return true;")
+        self.assertRegex(locate, r"\bif\(!\(bool\)_locate\.Invoke\([^;]*\)\)continue;found=asks\[2\];return true;")
         self.assertEqual(1, locate.count("return true"))
         self.assertRegex(locate, r"\breturn false;\}$")
 
     def test_what_was_chosen_is_found_again(self):
         # Under another name, or under one that something else uses as well, the choices of the players would be gone.
         keys = code("Core/XingShuConfigKeys.cs")
-        for key in ("XINGSHU_PORTRAIT_CHOICE_ENABLED", "XINGSHU_PORTRAIT_CHOICES"):
+        for key in ("XINGSHU_PORTRAIT_CHOICE_ENABLED", "XINGSHU_PORTRAIT_CHOICES", "XINGSHU_PORTRAIT_EDITIONS"):
             self.assertEqual(1, keys.count('"' + key + '"'), key)
 
     def test_the_launcher_starts_this_class(self):
