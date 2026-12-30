@@ -67,6 +67,8 @@ namespace XingShuRuntime.Social
         }
 
         private const string NoBotRowName = "XingShuNoBotRow";
+        // What becomes of the seats nobody has taken. The label of the row has room for four characters.
+        private static readonly string[] NoBotChoices = { "开局补人机", "不补，直接开" };
         private const string QuickBarName = "XingShuRoomQuickBar";
         private const float PollIntervalSeconds = 0.20f;
         private const float RpcGuardIntervalSeconds = 1.0f;
@@ -92,6 +94,8 @@ namespace XingShuRuntime.Social
         private static readonly MethodInfo MethodMapInfoChange = typeof(UICom_RoomSetting).GetMethod("MapInfoChange", AnyInst);
         private static readonly MethodInfo MethodRefreshSetStory = typeof(UICom_RoomSetting).GetMethod("RefreshSetItem_SetStory", AnyInst);
         private static readonly MethodInfo MethodModifyRoomSetting = typeof(UICom_RoomSetting).GetMethod("ModifyRoomSetting", AnyInst);
+        private static readonly MethodInfo MethodShowSettingPopup = typeof(UICom_RoomSetting).GetMethod("ShowRoomSetting_ComboBox_popup", AnyInst, null,
+            new[] { typeof(GGraph), typeof(int), typeof(List<string>), typeof(Action<UIRoomSetting_Button_Info, int>) }, null);
         private static readonly MethodInfo MethodSwitchGameMode = typeof(RoomListPanel).GetMethod("SwitchGameMode", AnyInst);
         // IsVailDifficulty moved from MatchLogic (old ref) to RoomLogic (r232) — resolve via reflection for dual-version safety.
         private static readonly MethodInfo MethodRoomIsVailDifficulty = typeof(RoomLogic).GetMethod("IsVailDifficulty", AnyInst, null, new[] { typeof(int) }, null);
@@ -380,7 +384,7 @@ namespace XingShuRuntime.Social
             _instance.RefreshNoBotRowVisual();
             if (showToast)
             {
-                ShowToast(value ? "缺人不补人机：已开启（自定义房直接开局）" : "缺人不补人机：已关闭（按原版补人机）");
+                ShowToast(value ? "空位不补人机，人不满也能直接开局" : "开局时，空位会补上人机");
             }
         }
 
@@ -1432,13 +1436,13 @@ namespace XingShuRuntime.Social
             UIRoomSetting_Com_SetItem row = UIRoomSetting_Com_SetItem.CreateInstance();
             if (row == null) return;
             row.name = NoBotRowName;
-            if (row.txt_Type != null) row.txt_Type.text = "缺人补人机";
+            if (row.txt_Type != null) row.txt_Type.text = "空位";
             if (row.image_Arrow != null) row.image_Arrow.visible = true;
             if (row.btn_Explain != null) row.btn_Explain.visible = false;
             if (row.com_MapTag != null) row.com_MapTag.visible = false;
             if (row.btn_Click != null)
             {
-                row.btn_Click.onClick.Set(() => SetNoBotEnabled(!_noBotEnabled, showToast: true));
+                row.btn_Click.onClick.Set(() => AskNoBot(settings, row.btn_Click));
             }
             settings.AddChild(row);
             _noBotRow = row;
@@ -1447,10 +1451,26 @@ namespace XingShuRuntime.Social
         private void RefreshNoBotRowVisual()
         {
             if (_noBotRow == null || _noBotRow.isDisposed || _noBotRow.txt_Content == null) return;
-            _noBotRow.txt_Content.UBBEnabled = true;
-            _noBotRow.txt_Content.text = _noBotEnabled
-                ? "[color=#36E3B0]不补(直接开)[/color]"
-                : "补全人机";
+            _noBotRow.txt_Content.text = NoBotChoices[_noBotEnabled ? 1 : 0];
+        }
+
+        // Like every other row: the game opens its list with what there is to choose from.
+        private void AskNoBot(UICom_RoomSetting settings, GGraph row)
+        {
+            try
+            {
+                if (MethodShowSettingPopup != null)
+                {
+                    Action<UIRoomSetting_Button_Info, int> chosen = (_, index) =>
+                    {
+                        if (index == 1 != _noBotEnabled) SetNoBotEnabled(index == 1, showToast: true);
+                    };
+                    MethodShowSettingPopup.Invoke(settings, new object[] { row, 0, new List<string>(NoBotChoices), chosen });
+                    return;
+                }
+            }
+            catch { }
+            SetNoBotEnabled(!_noBotEnabled, showToast: true);
         }
 
         private void RepositionNoBotRow(UICom_RoomSetting settings)
@@ -1463,12 +1483,14 @@ namespace XingShuRuntime.Social
                 return;
             }
             _noBotRow.visible = true;
+            // Rows that have just been added are put in their places later in the frame.
+            list.EnsureBoundsCorrect();
             GObject first = list.GetChildAt(0);
             GObject last = list.GetChildAt(list.numChildren - 1);
             float rowX = list.x + (first != null ? first.x : 0f);
             float rowW = first != null && first.width > 20f ? first.width : list.width;
             float listBottom = list.y + (last != null ? (last.y + last.height) : list.height);
-            float rowY = RoomRecordPolicy.ComputeNoBotRowY(listBottom, settings.height, _noBotRow.height);
+            float rowY = RoomRecordPolicy.ComputeNoBotRowY(listBottom, settings.height, _noBotRow.height, list.lineGap);
             _noBotRow.SetSize(rowW, _noBotRow.height);
             _noBotRow.SetXY(rowX, rowY);
         }
@@ -1594,7 +1616,7 @@ namespace XingShuRuntime.Social
                 ? ("一键建房 · " + FormatPresetShort(active))
                 : (isCreateTab ? "选好右侧参数点「存为预设」即可一键建房" : "先建一次房或进建房页保存快捷预设");
             string cycleText = presetCount > 1 ? $"切换 {_activePresetIndex + 1}/{presetCount}" : "";
-            string noBotText = _noBotEnabled ? "不补人机:开" : "不补人机:关";
+            string noBotText = _noBotEnabled ? "空位：不补人机" : "空位：补人机";
 
             float scale = XingShuMobileUIHelper.IsMobile ? 1.08f : 1.0f;
             string key = $"{mainText}|{cycleText}|{noBotText}|{isCreateTab}|{hasPreset}|{Mathf.RoundToInt(ui.width)}x{Mathf.RoundToInt(ui.height)}";

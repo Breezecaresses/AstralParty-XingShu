@@ -95,15 +95,19 @@ internal struct PickRoom
     // character has been chosen, so nothing may stand in its way in either place.
     internal bool Details, Medal, Monsters;
 
+    // The room before that, where a card lies. Beneath: how far the plate of a tab goes on below it.
+    internal bool Waiting;
+    internal float Beneath;
+
     // Where the tabs begin, from the left edge of the column. They get out of the way.
     internal float Aside => Medal ? -62f : Details || Monsters ? -50f : -36f;
 
     // Something at the left edge of the column that a wide tab must not cover: the numbers of the
     // character, the medal, or who asks to change places. It grows to the other side then.
-    internal bool Tight => Details || Medal || Monsters;
+    internal bool Tight => Details || Medal || Monsters || Waiting;
 
     // How far the label of a red tab may reach, from where the tabs begin.
-    internal float LabelEnd => Details ? 12f - Aside : Medal ? 4f - Aside : 200f;
+    internal float LabelEnd => Waiting ? 62f : Details ? 12f - Aside : Medal ? 4f - Aside : 200f;
 
     internal bool Same(PickRoom other) => Details == other.Details && Medal == other.Medal && Monsters == other.Monsters;
 }
@@ -531,7 +535,11 @@ internal static class PickWords
     private static bool Counts(char c) => c >= '0' && c <= '9' || c == '.' || c == ':' || c == ' ';
 
     // What is said about players to look out for as soon as they are known. False if there are none.
-    internal static bool Alarm(IList<PickPlayer> players, out string title, out string line)
+    internal static bool Alarm(IList<PickPlayer> players, out string title, out string line) =>
+        Alarm(players, seat => "P" + Number(seat), "", out title, out line);
+
+    // name: of a place, from 1 on. more: what else can be done about somebody.
+    internal static bool Alarm(IList<PickPlayer> players, Func<int, string> name, string more, out string title, out string line)
     {
         PickPlayer first = null;
         string all = "";
@@ -544,21 +552,21 @@ internal static class PickWords
                 first = players[i];
                 seat = i + 1;
             }
-            all += (all.Length > 0 ? "，P" : "P") + Number(i + 1) + " " + Reason(players[i]);
+            all += (all.Length > 0 ? "，" : "") + name(i + 1) + " " + Reason(players[i]);
         }
         title = line = null;
         if (count == 0) return false;
         if (count > 1)
         {
             title = all;
-            line = "点各自的红色标签看详情，可以拉黑或反馈";
+            line = "点各自的红色标签看详情，可以" + more + "拉黑或反馈";
             return true;
         }
-        string who = "P" + Number(seat);
+        string who = name(seat);
         title = first.Reason == PickReason.Blacklisted ? "你拉黑过 " + who
             : first.Reason == PickReason.Barred ? who + " 被限制进车队"
             : who + " 信誉 " + Number(first.Score) + " 分，" + (first.TooMany ? "拔线 " + Percent(first.QuitRate) : "低于设定的 " + Number(first.LeastScore) + " 分");
-        line = "点 " + who + " 旁边的红色标签，可以" + (first.Blacklisted ? "解除拉黑或反馈" : "拉黑或反馈");
+        line = "点 " + who + " 旁边的红色标签，可以" + more + (first.Blacklisted ? "解除拉黑或反馈" : "拉黑或反馈");
         return true;
     }
 }

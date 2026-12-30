@@ -1178,8 +1178,8 @@ namespace XingShuRuntime.Utilities
                 return null;
             if (scene != PlayerCardScene.RoomWait && scene != PlayerCardScene.HeroSelect)
                 return null;
-            // There it stands next to every player already.
-            if (scene == PlayerCardScene.HeroSelect && _showInRoom)
+            // It stands next to every player already.
+            if (_showInRoom)
                 return null;
             if (_snapshot.Groups.Count == 0 && !_showSoloTag)
                 return null;

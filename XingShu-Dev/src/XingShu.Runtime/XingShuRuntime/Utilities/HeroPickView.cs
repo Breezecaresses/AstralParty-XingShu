@@ -209,7 +209,7 @@ internal sealed class HeroPickView
             column.Player.Beat = _beat / 2 % 3;
             CreditGuardRuntime.Tell(column.Player, column.Id);
             PartyDetectorRuntime.Tell(column.Player, column.Id, SeatOf);
-            PlayerCardBadgeHost.Tell(column.Id, column.Player.Tags);
+            PlayerCardBadgeHost.Tell(column.Id, column.Player.Tags, PlayerCardScene.HeroSelect);
         }
         RoomInfo room = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst?.room?.curRoomInfo : null;
         if (room == null || room.MapType == _mapType) return;
@@ -323,14 +323,17 @@ internal sealed class HeroPickView
     }
 
     // A window of the game lies over the screen, for instance the one with the terms of a room.
-    private bool Covered()
+    internal static bool Covered()
     {
+        if (XingShuUICenter.Covers) return true;
         GRoot root = GRoot.inst;
         float half = root.width * root.height * .5f;
         for (int i = root.numChildren - 1; i >= 0; i--)
         {
             GObject part = root.GetChildAt(i);
             if (part.sortingOrder < WindowOrder) break;
+            // Once they have said something these stay there for good, over everything and empty.
+            if (part is TipsWindow || part is SystemTipsWindow) continue;
             if (part.visible && part.alpha > .01f && part.width * part.height >= half && !(part.name ?? "").StartsWith("XINGSHU", StringComparison.Ordinal)) return true;
         }
         return false;
