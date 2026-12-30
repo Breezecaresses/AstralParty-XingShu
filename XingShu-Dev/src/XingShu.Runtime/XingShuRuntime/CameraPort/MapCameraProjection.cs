@@ -6,6 +6,8 @@ using GameLogic;
 using Tools;
 using UI;
 using UnityEngine;
+using XingShuRuntime.Engine;
+using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.CameraPort;
 
@@ -40,12 +42,16 @@ internal sealed class MapCameraProjection
 	private readonly Dictionary<UICom_AttrInfo, Vector2> _nativeScales = new Dictionary<UICom_AttrInfo, Vector2>();
 	private readonly Dictionary<GComponent, SavedOverheadCounter> _nativeCounters = new Dictionary<GComponent, SavedOverheadCounter>();
 	private readonly List<UICom_AttrInfo> _compactLabels = new List<UICom_AttrInfo>();
+	private readonly BadgeSpread _apart = new BadgeSpread();
 	private readonly List<GComponent> _staleCounters = new List<GComponent>();
+	// How large the map was when the plates of the monsters got their places, 1 without the free camera.
+	internal static float LabelZoom { get; private set; } = 1f;
 	internal float AnnotationScale = 1f;
 	internal float OverheadIconScale = 1f;
 
 	private void RestoreLabelScales()
 	{
+		LabelZoom = 1f;
 		foreach (var entry in _nativeScales)
 		{
 			try
@@ -170,7 +176,10 @@ internal sealed class MapCameraProjection
 	private void CompactLabels(GComponent container, Camera camera)
 	{
 		_compactLabels.Clear();
-		float scale = Mathf.Clamp(AnnotationScale, 0.35f, 1f);
+		float zoom = Mathf.Clamp(AnnotationScale, 0.35f, 1f);
+		float size = PortMath.LabelSize(zoom);
+		float rise = PortMath.LabelRise(zoom, size);
+		LabelZoom = zoom;
 		for (int i = 0; i < container.numChildren; i++)
 		{
 			if (!(container.GetChildAt(i) is UICom_AttrInfo label) || label.isDisposed) continue;
@@ -179,8 +188,8 @@ internal sealed class MapCameraProjection
 				nativeScale = new Vector2(label.scaleX, label.scaleY);
 				_nativeScales.Add(label, nativeScale);
 			}
-			label.SetScale(nativeScale.x * scale, nativeScale.y * scale);
-			if (scale >= 0.999f || label.parent?.displayObject == null) continue;
+			label.SetScale(nativeScale.x * size, nativeScale.y * size);
+			if (zoom >= 0.999f || label.parent?.displayObject == null) continue;
 			Vector3 owner = label.GetOwnerPos();
 			if (owner == Vector3.zero) continue;
 			Vector3 screen = camera.WorldToScreenPoint(owner);
@@ -189,7 +198,7 @@ internal sealed class MapCameraProjection
 			if (!label.visible)
 			{
 				if (GRoot.inst == null) continue;
-				if (!PortMath.LabelFits(position.x, position.y, scale, GRoot.inst.width, GRoot.inst.height)) continue;
+				if (!PortMath.LabelFits(position.x, position.y, rise, GRoot.inst.width, GRoot.inst.height)) continue;
 				// Whom the game hides, it does not tell on which side the leader line starts.
 				label.UpdateOffset(position);
 				label.visible = true;
@@ -197,29 +206,25 @@ internal sealed class MapCameraProjection
 			var character = label.PlayerData?.CharacterInst;
 			bool right = character != null && character.standLand != null && character.canStep == 0
 				&& (character.transform.localPosition - character.standLand.transform.localPosition).x > 0.1f;
-			// The native layout uses a fixed 200px rise and 0.8 * width side offset.
-			// Scale both offsets with the label, so the leader line also gets shorter.
-			position.x += (right ? 1f : -1f) * label.width * 0.8f * scale;
-			position.y -= 200f * scale;
+			// The native layout uses a fixed 200px rise and 0.8 * width side offset. The gap to the
+			// monster shrinks with the map, so the leader line also gets shorter.
+			position.x += (right ? 1f : -1f) * PortMath.LabelSide(label.width, zoom, size);
+			position.y -= rise;
 			label.xy = position;
 			_compactLabels.Add(label);
 		}
-		// The native collision pass uses unscaled sizes; repeat only for compact labels
-		// using their actual visible sizes to avoid spreading them across the board.
-		for (int i = 0; i < _compactLabels.Count; i++)
-			for (int j = i + 1; j < _compactLabels.Count; j++)
-			{
-				var a = _compactLabels[i];
-				var b = _compactLabels[j];
-				float overlapX = (a.width * Math.Abs(a.scaleX) + b.width * Math.Abs(b.scaleX)) * 0.5f - Math.Abs(a.x - b.x);
-				float overlapY = (a.height * Math.Abs(a.scaleY) + b.height * Math.Abs(b.scaleY)) * 0.5f - Math.Abs(a.y - b.y);
-				if (overlapX > 0f && overlapY > 0f)
-				{
-					float offset = (overlapY + 4f) * 0.5f;
-					if (a.y <= b.y) { a.y -= offset; b.y += offset; }
-					else { a.y += offset; b.y -= offset; }
-				}
-			}
+		// The native collision pass moves every pair once and for its full size. A small map brings
+		// many monsters together, so all plates are set apart at once, by the size they really have.
+		// Whoever is pushed off the screen as a whole would be lost there, with all that is on it.
+		float floor = GRoot.inst != null ? GRoot.inst.height - 4f : float.MaxValue;
+		_apart.Clear();
+		foreach (UICom_AttrInfo label in _compactLabels)
+		{
+			float wide = label.width * Math.Abs(label.scaleX), high = label.height * Math.Abs(label.scaleY);
+			_apart.Add(new PanelBox(label.x - wide * 0.5f, label.y - high * 0.5f, wide, high), floor);
+		}
+		_apart.Solve();
+		for (int i = 0; i < _compactLabels.Count; i++) _compactLabels[i].y += _apart[i];
 	}
 
 	internal string Status => "头顶定位 v7 / 标注投影 v2 · " + ((_failure != null) ? ("异常：" + _failure) : ((_panel == null) ? "等待有效面板" : ("已校正 " + _corrected + "，锚点组件 " + _anchored + "，原生飘字锚点 " + _playerAnchors + "，坐标回算误差 " + _maxError.ToString("0.00") + " px")));

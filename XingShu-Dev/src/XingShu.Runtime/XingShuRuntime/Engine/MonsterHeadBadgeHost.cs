@@ -7,6 +7,7 @@ using GameLogic;
 using Tools;
 using UI;
 using UnityEngine;
+using XingShuRuntime.CameraPort;
 using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.Engine
@@ -670,8 +671,9 @@ namespace XingShuRuntime.Engine
                 UICom_AttrInfo info = view.Info;
                 BadgeStand stand = view.Stand;
                 stand.Line = info.y;
-                stand.Away = (info.graph_Sign.y - BadgePlate.Height * .5f - BadgePush.Rise) * info.scaleY;
+                stand.Zoom = MapCameraProjection.LabelZoom;
                 stand.Size = info.scaleY;
+                stand.Away = (info.graph_Sign.y - BadgePlate.Height * .5f) * info.scaleY - PortMath.LabelRise(stand.Zoom, stand.Size);
                 stand.Upper = view.Upper;
                 stand.Lower = view.Lower;
                 _stands.Add(stand);
