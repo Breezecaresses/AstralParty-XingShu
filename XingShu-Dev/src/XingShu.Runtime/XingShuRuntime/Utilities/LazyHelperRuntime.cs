@@ -16,14 +16,14 @@ namespace XingShuRuntime.Utilities;
 /// <summary>
 /// Standalone official module `lazy-helper` (懒人助手):
 /// Sequentially claims idle-lobby rewards per account with 7 independent toggles and
-/// strict safety guards (free/star-coin shop, daily/weekly/achieve/guild tasks, passes,
+/// strict safety guards (free/star-coin shop, weekly/achieve/guild tasks, passes,
 /// mail attachments, non-optional random chests, and activities/sign-ins).
+/// Nothing is asked for that the player could not claim by hand: each part first checks what
+/// the game checks before it shows the way there. What we cannot check is left alone.
 /// </summary>
 internal sealed class LazyHelperRuntime : MonoBehaviour
 {
     private static LazyHelperRuntime _instance;
-    private static readonly FieldInfo ActivityPassDictField =
-        typeof(ActivityPassLogic).GetField("activityPass", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
     private static readonly PropertyInfo SignInInfoActivityIdProp =
         typeof(SignInInfoConfigure).GetProperty("ActivityId", BindingFlags.Instance | BindingFlags.Public);
 
@@ -372,7 +372,10 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
         if (ui == null || (!(ui.currentPanel is HomePanel) && !(ui.currentPanel is ProductRecommendationPanel)) ||
             ShownNativeWindows.Find<PurchaseWindow>(ui) != null ||
             ShownNativeWindows.Find<MessageBoxWindow>(ui) != null ||
-            ShownNativeWindows.Find<MatchInfoWindow>(ui) != null)
+            ShownNativeWindows.Find<MatchInfoWindow>(ui) != null ||
+            // The first steps in the lobby cover everything but the button to start a match.
+            ShownNativeWindows.Find<TutorialWindow>(ui) != null ||
+            ShownNativeWindows.Find<GuideWindow>(ui) != null)
         {
             _status = "等待返回主大厅界面后再自动领取";
             return;
@@ -459,28 +462,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
     {
         if (_shopBlocked || logic.store == null || logic.bag == null) return false;
 
-        // 1. Free 7-day gift rewards (never create paid orders)
-        if (_freeShopEnabled)
-        {
-            ShopTabType[] tabs = { ShopTabType.Day7GiftPackage, ShopTabType.Day7GiftPackagePve, ShopTabType.Day7GiftPackagePveYear };
-            foreach (var tab in tabs)
-            {
-                string ck = "7day:" + (int)tab;
-                if (IsCoolingDown(ck)) continue;
-                try
-                {
-                    var gift = logic.store.Get7DailyGiftPackageConfig(tab);
-                    if (gift != null && logic.store.Get7DailyGiftStatus(tab) && gift.RewardStatus && !gift.NoAvailTime && gift.giftConfig != null && gift.SalePrice == 0)
-                    {
-                        BeginClaim(ck, logic.store.RequestGetDay7RewardC2S(gift.goodsId));
-                        return true;
-                    }
-                }
-                catch { }
-            }
-        }
-
-        // 2. Daily refresh shelf
+        // The daily shelf. The gift packages of 7 days are left alone, all of them cost money.
         if (_completedShopDay == day) return false;
         List<DailRefreshGoods> shelf;
         try { shelf = logic.store.GetDailyRefresh(); }
@@ -521,32 +503,39 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
 
     private static bool IsTaskClaimable(BaseTaskData t)
     {
-        if (t == null) return false;
-        if (t is MissionData md)
-        {
-            return LazyHelperPolicy.IsMissionClaimable(md._FinishStatus, md.Status, md.AchieveProgress, md.TaskTarget);
-        }
-        return LazyHelperPolicy.IsTaskClaimable(t._FinishStatus, t.TaskRunning);
+        return t != null && LazyHelperPolicy.IsTaskClaimable(t._FinishStatus, t.TaskRunning);
     }
 
+    /// <summary>Whether the task screen of the game has this tab. The tasks of closed tabs still exist, and the server may still pay them.</summary>
+    private static bool TaskTabIsOpen(WelfareType tab)
+    {
+        var infos = StaticConfigure.Welfare?.Infos;
+        if (infos == null) return false;
+        foreach (var info in infos)
+        {
+            if (info != null && info.WelfareType == tab) return info.IsShow;
+        }
+        return false;
+    }
+
+    private static bool IsAchievementListed(GameLogicManager logic, AchieveGlobalConfigure config)
+    {
+        bool aboutOneCharacter = config.ConditionType == ConditionType.TotalCharacterWin ||
+                                 config.ConditionType == ConditionType.TotalCharacterDone;
+        if (!aboutOneCharacter) return true;
+        var shields = StaticConfigure.Achieve?.ShieldDict;
+        bool shielded = shields == null || shields.ContainsKey(config.Ref);
+        return LazyHelperPolicy.IsAchievementListed(true, shielded, logic.heroCard?.GetCardData(config.Ref)?.IsHas ?? false);
+    }
+
+    // The tasks for beginners and those of the first seven days are not here: the game has closed both tabs.
     private bool TryDispatchTaskClaim(GameLogicManager logic)
     {
         var task = logic.task;
         if (task != null)
         {
-            if (task.taskDataDict != null)
-            {
-                foreach (var kv in task.taskDataDict)
-                {
-                    var t = kv.Value;
-                    if (t == null || t._Config == null || !IsTaskClaimable(t)) continue;
-                    string ck = "任务(日常)#" + t._Config.Id;
-                    if (IsCoolingDown(ck)) continue;
-                    BeginClaim(ck, task.RequestTaskRewardC2S(t._Config.Id, 1));
-                    return true;
-                }
-            }
-            if (task.weekTaskDataDict != null)
+            bool weekly = TaskTabIsOpen(WelfareType.Weekly);
+            if (weekly && task.weekTaskDataDict != null)
             {
                 int liveness = logic.bag != null ? logic.bag.GetItemCount(52) : 0;
                 int maxWeeklyProgress = 0;
@@ -568,19 +557,19 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                     }
                 }
             }
-            if (task.achieveDataDict != null)
+            if (task.achieveDataDict != null && TaskTabIsOpen(WelfareType.Achieve))
             {
                 foreach (var kv in task.achieveDataDict)
                 {
                     var t = kv.Value;
-                    if (t == null || t._Config == null || !IsTaskClaimable(t)) continue;
+                    if (t == null || t._Config == null || !IsTaskClaimable(t) || !IsAchievementListed(logic, t._Config)) continue;
                     string ck = "成就#" + t._Config.Id;
                     if (IsCoolingDown(ck)) continue;
                     BeginClaim(ck, task.RequestTaskRewardC2S(t._Config.Id, 3));
                     return true;
                 }
             }
-            if (logic.bag != null && StaticConfigure.Task?.WeeklyProgresss != null && task.weekLivenessFinishIds != null)
+            if (weekly && logic.bag != null && StaticConfigure.Task?.WeeklyProgresss != null && task.weekLivenessFinishIds != null)
             {
                 int liveness = logic.bag.GetItemCount(52);
                 foreach (var wp in StaticConfigure.Task.WeeklyProgresss)
@@ -590,24 +579,6 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                     if (IsCoolingDown(ck)) continue;
                     BeginClaim(ck, task.RequestTaskRewardC2S(wp.Id, 4));
                     return true;
-                }
-            }
-            if (task.sevenDayData != null)
-            {
-                int unlockedDay = Math.Min(7, task.sevenDayData.SystemProgress);
-                for (int d = 1; d <= unlockedDay; d++)
-                {
-                    var list = task.sevenDayData.GetSevenDayTaskByDay(d);
-                    if (list == null) continue;
-                    for (int i = 0; i < list.Count; i++)
-                    {
-                        var t = list[i];
-                        if (t == null || t._Config == null || !IsTaskClaimable(t)) continue;
-                        string ck = "七日任务#" + t._Config.Id;
-                        if (IsCoolingDown(ck)) continue;
-                        BeginClaim(ck, task.RequestTaskRewardC2S(t._Config.Id, 5));
-                        return true;
-                    }
                 }
             }
         }
@@ -633,7 +604,8 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
     {
         var bp = logic.battlePass;
         var bpData = bp?.BattlePassData;
-        if (bp != null && bpData != null)
+        // The lobby has the way to the pass only during its season.
+        if (bpData?.BattlePassInfo != null && TimeHelper.ValidityTime(bpData.BattlePassInfo.BeginTime, bpData.BattlePassInfo.EndTime))
         {
             if (bpData.taskDataDict != null)
             {
@@ -641,6 +613,9 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                 {
                     var t = kv.Value;
                     if (!IsTaskClaimable(t)) continue;
+                    // The screen has a list for each of these two and none for others.
+                    var refresh = (t as BattlePassTaskData)?.taskConfig?.TaskRefreshType;
+                    if (refresh != TaskRefreshType.Daily && refresh != TaskRefreshType.Weekly) continue;
                     int id = t._Id;
                     string ck = "通行证任务#" + id;
                     if (IsCoolingDown(ck)) continue;
@@ -648,56 +623,78 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                     return true;
                 }
             }
-            bool hasFree = bpData.LV > bp.GetFinishRewardLV(BattlePassGearType.FREE);
-            bool hasPaid = bpData.gearType != BattlePassGearType.FREE &&
-                           bpData.gearType != BattlePassGearType.NONE &&
-                           bpData.LV > bp.GetFinishRewardLV(bpData.gearType);
-            if ((hasFree || hasPaid) && !IsCoolingDown("通行证等级奖励"))
+            if (HasPassLevelReward(bpData) && !IsCoolingDown("通行证等级奖励"))
             {
                 BeginClaim("通行证等级奖励", bp.RequestBattlePassGetRewardC2S());
                 return true;
             }
         }
 
+        return TryDispatchActivityPassClaim(logic);
+    }
+
+    /// <summary>The passes in the activity centre. The game only fills in the one whose screen was opened last, so the tasks are read from the table of the pass.</summary>
+    private bool TryDispatchActivityPassClaim(GameLogicManager logic)
+    {
         var ap = logic.activityPass;
-        if (ap != null)
+        var passes = StaticConfigure.BattlePassNew?.InfoDict;
+        if (ap?.PassGearData == null || passes == null || logic.task == null) return false;
+        ResolveComebackIds(out int comebackActId, out _, out _);
+        foreach (var info in OpenActivities(logic, comebackActId))
         {
-            var apDict = ActivityPassDictField?.GetValue(ap) as Dictionary<int, ActivityPassData>;
-            if (apDict != null)
+            if (info.PanelType != UIPanelType.ActivityMapPass && info.PanelType != UIPanelType.ActivityLevelPass) continue;
+            // Throws for an activity without a pass, but these two screens would not open for it either.
+            int passId;
+            try { passId = ap.GetPassIdByActivityId(info.Id); }
+            catch (KeyNotFoundException) { continue; }
+            string key = "活动通行证#" + passId;
+            if (IsCoolingDown(key) || !ap.PassGearData.TryGetValue(passId, out int gear) ||
+                !passes.TryGetValue(passId, out var pass) || !HasPassItem(logic.task, pass, gear)) continue;
+
+            // The request takes its tasks from the pass that is open. Put back what the game had there.
+            var opened = ap.ActivityPassData;
+            try
             {
-                foreach (var kv in apDict)
-                {
-                    if (TryDispatchSingleActivityPass(ap, kv.Value)) return true;
-                }
+                ap.ChangePass(passId);
+                BeginClaim(key, ap.RequestReceiveReward(passId));
             }
-            else if (ap.ActivityPassData != null)
+            catch (Exception ex)
             {
-                if (TryDispatchSingleActivityPass(ap, ap.ActivityPassData)) return true;
+                // A pass the game can not read must not keep the rest from being claimed.
+                _cooldownUntil[key] = Time.realtimeSinceStartup + 600f;
+                Debug.LogWarning("[XingShu LazyHelper] The pass " + passId + " can not be read: " + ex.GetType().Name);
+                continue;
             }
+            finally
+            {
+                ap.ActivityPassData = opened;
+            }
+            return true;
         }
         return false;
     }
 
-    private bool TryDispatchSingleActivityPass(ActivityPassLogic ap, ActivityPassData passData)
+    private static bool HasPassItem(TaskLogic task, BattlePassNewInfoConfigure pass, int gear)
     {
-        if (passData?.PassInfoConfig == null || passData.PassItemData == null) return false;
-        int passId = passData.PassInfoConfig.Id;
-        string ck = "活动通行证#" + passId;
-        if (IsCoolingDown(ck)) return false;
-
-        foreach (var kv in passData.PassItemData)
+        foreach (var item in pass.BattlePassNewInfoConfigureItems)
         {
-            var item = kv.Value;
-            if (item == null) continue;
-            bool freeReady = item.FreeReward != null && item.FreeReward.GetRewardType() == ActivityPassItemReward.RewardType.Completed;
-            bool premReady = item.PremiumReward != null && item.PremiumReward.GetRewardType() == ActivityPassItemReward.RewardType.Completed;
-            if (freeReady || premReady)
-            {
-                BeginClaim(ck, ap.RequestReceiveReward(passId));
-                return true;
-            }
+            var mission = item == null ? null : task.TryGetMissionById(item.TaskId);
+            if (mission != null && LazyHelperPolicy.IsPassItemClaimable(gear, mission.Status)) return true;
         }
         return false;
+    }
+
+    /// <summary>Whether the screen of the pass has at least one level to press. Each level knows whether its part is unlocked.</summary>
+    private static bool HasPassLevelReward(BattlePassData data)
+    {
+        if (data.battlePassRewardDict != null)
+        {
+            foreach (var kv in data.battlePassRewardDict)
+            {
+                if (kv.Value != null && kv.Value.VailReward) return true;
+            }
+        }
+        return data.surpassReward != null && data.surpassReward.VailReward;
     }
 
     private bool TryDispatchMailClaim(GameLogicManager logic)
@@ -724,21 +721,6 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
             }
         }
         catch { }
-    }
-
-    private static bool IsComebackActivityId(int actId, int comebackActId)
-    {
-        int panelType = 0;
-        try
-        {
-            var infoDict = StaticConfigure.Activity?.InfoDict;
-            if (infoDict != null && infoDict.TryGetValue(actId, out var info) && info != null)
-            {
-                panelType = (int)info.PanelType;
-            }
-        }
-        catch { }
-        return LazyHelperPolicy.IsComebackActivity(actId, panelType, comebackActId);
     }
 
     private static bool IsComebackSignInId(SignInLogic signIn, int signInId, int comebackSignInId, int comebackActId)
@@ -770,109 +752,82 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
         return false;
     }
 
-    private static List<int> CollectActiveActivityIds(GameLogicManager logic, int comebackActId)
+    /// <summary>
+    /// The activities the player can open: those in the activity centre and those that take turns in
+    /// the lobby. The game itself leaves out what is over or not meant for the language of the
+    /// player. An activity that is only in the table, without a way to it, is not here.
+    /// </summary>
+    private static List<ActivityInfoConfigure> OpenActivities(GameLogicManager logic, int comebackActId)
     {
-        var ids = new List<int>();
-        var seen = new HashSet<int>();
-        if (logic.activity?.activityDict != null)
+        const int Lobby = 2;
+        var open = new List<ActivityInfoConfigure>();
+        if (logic.activity == null) return open;
+        try
         {
-            foreach (var kv in logic.activity.activityDict)
+            var seen = new HashSet<int>();
+            foreach (var entrances in new[] { logic.activity.GetActivityHubData(), logic.activity.GetActivityInfos(Lobby) })
             {
-                if (IsComebackActivityId(kv.Key, comebackActId)) continue;
-                if (seen.Add(kv.Key)) ids.Add(kv.Key);
-            }
-        }
-        var infoDict = StaticConfigure.Activity?.InfoDict;
-        if (logic.activity != null && infoDict != null)
-        {
-            foreach (var kv in infoDict)
-            {
-                if (kv.Value == null) continue;
-                if (LazyHelperPolicy.IsComebackActivity(kv.Key, (int)kv.Value.PanelType, comebackActId)) continue;
-                try
+                foreach (var entrance in entrances)
                 {
-                    if (logic.activity.AdjustActivity(kv.Value) && seen.Add(kv.Key))
-                    {
-                        ids.Add(kv.Key);
-                    }
+                    var info = entrance?.InfoConfig;
+                    if (info == null || info.UiType != UIType.Panel) continue;
+                    if (LazyHelperPolicy.IsComebackActivity(info.Id, (int)info.PanelType, comebackActId)) continue;
+                    if (seen.Add(info.Id)) open.Add(info);
                 }
-                catch { }
             }
         }
-        return ids;
+        catch (Exception ex)
+        {
+            // Not knowing what is open is no reason to try everything.
+            open.Clear();
+            Debug.LogWarning("[XingShu LazyHelper] The activities can not be read: " + ex.GetType().Name);
+        }
+        return open;
     }
 
     private bool TryDispatchActivityAndSignInClaim(GameLogicManager logic)
     {
         ResolveComebackIds(out int cbActId, out int cbSignInId, out _);
-        List<int> activeActIds = CollectActiveActivityIds(logic, cbActId);
+        List<ActivityInfoConfigure> activities = OpenActivities(logic, cbActId);
 
         var signIn = logic.signIn;
         if (signIn != null)
         {
-            int? baseId = signIn.GetSignInID();
-            if (baseId.HasValue && baseId.Value > 0 &&
-                !IsComebackSignInId(signIn, baseId.Value, cbSignInId, cbActId) &&
-                signIn.CanSignIn(baseId.Value) && signIn.GetCanSignInToday(baseId.Value))
+            foreach (var info in activities)
             {
-                string ck = "每日签到#" + baseId.Value;
-                if (!IsCoolingDown(ck))
-                {
-                    BeginClaim(ck, signIn.SignIn(baseId.Value));
-                    return true;
-                }
-            }
-            for (int i = 0; i < activeActIds.Count; i++)
-            {
-                int sid = signIn.GetSignInByActivityId(activeActIds[i]);
-                if (sid > 0 &&
-                    !IsComebackSignInId(signIn, sid, cbSignInId, cbActId) &&
-                    signIn.CanSignIn(sid) && signIn.GetCanSignInToday(sid))
-                {
-                    string ck = "活动签到#" + sid;
-                    if (!IsCoolingDown(ck))
-                    {
-                        BeginClaim(ck, signIn.SignIn(sid));
-                        return true;
-                    }
-                }
+                if (!LazyHelperPolicy.HasSignIn(info.PanelType.ToString())) continue;
+                int sid = signIn.GetSignInByActivityId(info.Id);
+                if (sid <= 0 || IsComebackSignInId(signIn, sid, cbSignInId, cbActId) ||
+                    !signIn.CanSignIn(sid) || !signIn.GetCanSignInToday(sid)) continue;
+                string ck = "活动签到#" + sid;
+                if (IsCoolingDown(ck)) continue;
+                BeginClaim(ck, signIn.SignIn(sid));
+                return true;
             }
         }
 
-        if (logic.activity != null)
+        foreach (var info in activities)
         {
-            for (int i = 0; i < activeActIds.Count; i++)
+            var rule = LazyHelperPolicy.RuleOf(info.PanelType.ToString());
+            if (rule == LazyHelperPolicy.ClaimRule.Never) continue;
+            var taskData = logic.activity.GetTaskActivityData(info.Id);
+            if (taskData?.taskDataDict == null) continue;
+            // Without the tasks that wait for another one, which the screen does not list yet.
+            List<int> listed;
+            try { listed = taskData.GetTaskId(false); }
+            catch { continue; }
+            if (listed == null) continue;
+            for (int j = 0; j < listed.Count; j++)
             {
-                int actId = activeActIds[i];
-                if (IsComebackActivityId(actId, cbActId)) continue;
-                var taskData = logic.activity.GetTaskActivityData(actId);
-                if (taskData?.taskDataDict == null) continue;
-                List<int> visibleIds = null;
-                try { visibleIds = taskData.GetTaskId(false); } catch { }
-                if (visibleIds != null)
-                {
-                    for (int j = 0; j < visibleIds.Count; j++)
-                    {
-                        if (!taskData.taskDataDict.TryGetValue(visibleIds[j], out var t)) continue;
-                        if (!IsTaskClaimable(t) || !t.ValidityTime()) continue;
-                        string ck = "活动任务#" + actId + "_" + t._Id;
-                        if (IsCoolingDown(ck)) continue;
-                        BeginClaim(ck, logic.activity.OnRequestTaskReward(actId, t));
-                        return true;
-                    }
-                }
-                else
-                {
-                    foreach (var tkv in taskData.taskDataDict)
-                    {
-                        var t = tkv.Value;
-                        if (!IsTaskClaimable(t) || !t.ValidityTime()) continue;
-                        string ck = "活动任务#" + actId + "_" + t._Id;
-                        if (IsCoolingDown(ck)) continue;
-                        BeginClaim(ck, logic.activity.OnRequestTaskReward(actId, t));
-                        return true;
-                    }
-                }
+                if (!taskData.taskDataDict.TryGetValue(listed[j], out var t) || t == null || !t.ValidityTime()) continue;
+                bool ready = t is MissionData md
+                    ? LazyHelperPolicy.IsMissionClaimable(rule, md.Status, md.AchieveProgress, md.TaskTarget)
+                    : IsTaskClaimable(t);
+                if (!ready) continue;
+                string ck = "活动任务#" + info.Id + "_" + t._Id;
+                if (IsCoolingDown(ck)) continue;
+                BeginClaim(ck, logic.activity.OnRequestTaskReward(info.Id, t));
+                return true;
             }
         }
 

@@ -42,6 +42,7 @@ $taskTests = [ordered]@{
     'InGameHud/LandingPreviewLayoutTests' = 'Utilities/LandingPreviewLayout', 'Utilities/LandingPreviewPlace', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath', 'Targeting/MoveAssistMath'
     'InGameHud/InsightLayoutTests' = 'Utilities/InsightLayout', 'Utilities/GameInsightMath', 'Utilities/MegathSkillDamageMath', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     '../tools/MatchLifecycleTests/GameInsightMathTests' = 'Utilities/GameInsightMath'
+    '../tools/MatchLifecycleTests/LazyHelperPolicyTests' = 'Utilities/LazyHelperPolicy', 'Utilities/DailyStarCoinShopPolicy'
     'InGameHud/FightHudLayoutTests' = 'Utilities/FightHudInk', 'Utilities/FightHudFacts', 'Utilities/FightHudDraw', 'Utilities/FightHudLayout', 'Utilities/CombatDetailHudPolicy', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/SideColumnTests' = 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/CombatDetailAndAndroidHotUpdateTests' = 'Utilities/CombatDetailHudPolicy', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'

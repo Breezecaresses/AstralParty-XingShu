@@ -6,7 +6,7 @@ namespace XingShuRuntime.UI
 {
     /// <summary>
     /// Page view for Lazy Helper (懒人助手, Tab 24):
-    /// Free/star-coin daily shop, daily/weekly/achieve/guild tasks, battle passes,
+    /// Free/star-coin daily shop, weekly/achieve/guild tasks, battle passes,
     /// mail attachment claim, activity sign-ins, and safe non-optional chest opening.
     /// </summary>
     internal sealed class XingShuLazyHelperView
@@ -65,7 +65,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopLeft(shopTitle.rectTransform, new Vector2(20f, -12f), new Vector2(360f, 24f));
 
             Text freeDesc = XingShuUIFactory.CreateText(shopCard, "FreeDesc",
-                "自动领取每日商店免费商品与官方免费 7 日礼包",
+                "自动领取每日商店里的免费商品",
                 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceTopLeft(freeDesc.rectTransform, new Vector2(20f, -48f), new Vector2(460f, 28f));
 
@@ -88,7 +88,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopLeft(claimTitle.rectTransform, new Vector2(20f, -12f), new Vector2(460f, 24f));
 
             AddFeatureRow(claimCard, "Tasks", 46f,
-                "自动领取日常、周常、周常活跃度进度箱、七日/成就及社团已完成任务",
+                "自动领取已完成的周常、周常活跃度、成就和社团任务",
                 "任务与活跃度", LazyHelperRuntime.IsTasksEnabled,
                 v => LazyHelperRuntime.SetSubToggle(LazyHelperPolicy.KeyTasks, v), out _tasksToggle);
 
@@ -103,7 +103,7 @@ namespace XingShuRuntime.UI
                 v => LazyHelperRuntime.SetSubToggle(LazyHelperPolicy.KeyMail, v), out _mailToggle);
 
             AddFeatureRow(claimCard, "Activities", 184f,
-                "自动完成每日签到与常规活动任务领奖（不含回归奖励）",
+                "自动签到、领取大厅有入口的活动任务；回归、宾果、集卡册要自己领",
                 "活动与签到奖励", LazyHelperRuntime.IsActivitiesEnabled,
                 v => LazyHelperRuntime.SetSubToggle(LazyHelperPolicy.KeyActivities, v), out _activitiesToggle);
 

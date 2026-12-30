@@ -457,7 +457,7 @@ internal static class CenterCatalog
         new CenterFeature
         {
             Group = "auto", Id = "lazy-helper", Tab = 24, Title = "自动|领奖", Old = "懒人助手 签到 通行证 邮件",
-            What = "在大厅空闲时，自动领取每天能领的奖励。",
+            What = "在大厅空闲时，替你领取下面选中的几类奖励，只领游戏里已经能点到的，没有开放的不会领。",
             First = new[]
             {
                 N("login"), P("take", "领取哪些", "启用后，打开任何一项都会马上处理一次", "免费商品", "任务奖励", "通行证", "邮件附件", "签到和活动"),
