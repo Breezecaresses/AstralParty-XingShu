@@ -82,15 +82,15 @@ internal sealed class XingShuSkipAnimationView
         }, 96f, 30f, 12);
         XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-18f, -12f), new Vector2(96f, 30f));
 
-        _battleToggle = AddRuleToggle(rulesCard, "ToggleBattle", "跳过战斗对拼演出、受击顿帧与大招 / Boss 合体 / 轨道炮全屏视频", -52f,
+        _battleToggle = AddRuleToggle(rulesCard, "ToggleBattle", "跳过进出战斗的过场、对拼演出、受击停顿与大招、Boss 合体视频", -52f,
             SkipAnimationRuntime.SkipBattleCutscene, v => SkipAnimationRuntime.SkipBattleCutscene = v);
-        _skillToggle = AddRuleToggle(rulesCard, "ToggleSkill", "跳过技能、卡牌特效、筹码 / Buff、召唤物与地图机关等待", -92f,
+        _skillToggle = AddRuleToggle(rulesCard, "ToggleSkill", "跳过开局登场、技能视频、出牌翻面、事件与特效的等待", -92f,
             SkipAnimationRuntime.SkipSkillPerform, v => SkipAnimationRuntime.SkipSkillPerform = v);
         _diceMoveToggle = AddRuleToggle(rulesCard, "ToggleDiceMove", "极速掷骰与角色棋盘走棋（“仅跳过长演出”模式下保留原速手感）", -132f,
             SkipAnimationRuntime.SkipDiceAndMove, v => SkipAnimationRuntime.SkipDiceAndMove = v);
         _cameraToggle = AddRuleToggle(rulesCard, "ToggleCamera", "镜头瞬切（消除玩家 / 怪物 / 事件间的慢速摇镜头过渡）", -172f,
             SkipAnimationRuntime.SkipCameraBlend, v => SkipAnimationRuntime.SkipCameraBlend = v);
-        _bannerToggle = AddRuleToggle(rulesCard, "ToggleBanner", "跳过回合切换、升星、被动触发与抽奖提示横幅停留", -212f,
+        _bannerToggle = AddRuleToggle(rulesCard, "ToggleBanner", "缩短升星、胜利字样、被动触发与抽奖提示的停留", -212f,
             SkipAnimationRuntime.SkipBanners, v => SkipAnimationRuntime.SkipBanners = v);
         _spectateReplayToggle = AddRuleToggle(rulesCard, "ToggleSpectate", "观战和观看录像回放时也生效", -252f,
             SkipAnimationRuntime.SkipInSpectateOrReplay, v => SkipAnimationRuntime.SkipInSpectateOrReplay = v);
@@ -105,7 +105,7 @@ internal sealed class XingShuSkipAnimationView
         Text infoBody = XingShuUIFactory.CreateText(
             infoCard,
             "InfoBody",
-            "• 绝不跳过任何玩家交互步骤（出牌、选方向、商店、筹码三选一、是否挑战、防御/闪避选择），也不改变服务器同步与思考倒计时。\n• 基于游戏原生 BattleConfig / DelaySignalManager / BattleShowDirector 机制实现，关掉开关立即恢复原版节奏，与「游戏变速」和平共存。",
+            "• 不会跳过需要玩家操作的步骤（出牌、选方向、商店、筹码三选一、是否挑战、防御或闪避），也不改变思考倒计时。\n• 打出的牌、骰子点数和事件结果会留出看清的时间。关闭后，正在播放的演出会恢复原速。某一项出错时只停用这一项，本局按原版播放。",
             12,
             XingShuUITheme.SecondaryText,
             TextAnchor.UpperLeft);

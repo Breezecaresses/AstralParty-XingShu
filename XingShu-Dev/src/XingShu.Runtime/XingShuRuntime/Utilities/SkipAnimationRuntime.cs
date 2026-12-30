@@ -28,11 +28,24 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     private static int _shortenedDelays;
     private static int _boostedTimelines;
 
+    private static readonly SkipAnimationGuards Guards = new SkipAnimationGuards(
+        message => Debug.LogWarning("[XingShu SkipAnimation] 这一项已恢复原版播放: " + message));
+    private static readonly SkipAnimationWatch Watch = new SkipAnimationWatch(Guards);
+
+    private static SkipAnimationContext _frameContext;
+    private static int _contextFrame = -1;
+
+    /// <summary>The game's own battle speed, seen the last time it was asked for.</summary>
+    private static float _nativeRoleSpeed = 1f;
+
     // Cinemachine blend state ownership (restored immediately when disabled or leaving battle).
     private CinemachineBrain _ownedBrain;
     private float _savedBlendTime = 0.5f;
     private bool _ownsBlend;
     private PlayableDirector _lastBoostedDirector;
+
+    private bool _wasInBattleScene;
+    private bool _touched;
 
     internal static int StateRevision => _revision;
 
@@ -72,7 +85,6 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         set
         {
             SetFlag(ref _config.SkipCameraBlend, XingShuConfigKeys.SkipAnimationCameraBlend, value);
-            if (!value && _instance != null) _instance.RestoreCameraBlend();
         }
     }
 
@@ -100,12 +112,14 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         {
             EnsureConfigLoaded();
             if (!_config.Enabled) return "已暂停 · 对局动画保持原版播放";
+            if (Guards.TrippedCount > 0) return Guards.Summary();
             string mode = SkipAnimationPolicy.ModeLabel(_config.Mode);
-            if (_skippedVideos == 0 && _shortenedDelays == 0 && _boostedTimelines == 0)
+            int videos = _skippedVideos + Watch.SkippedVideos;
+            if (videos == 0 && _shortenedDelays == 0 && _boostedTimelines == 0)
             {
                 return $"运行中（{mode}）· 进入对局后自动跳过冗长演出，不影响出牌和思考倒计时";
             }
-            return $"运行中（{mode}）· 已跳过视频 {_skippedVideos} 次、加速过场 {_boostedTimelines} 次、缩短等待 {_shortenedDelays} 次";
+            return $"运行中（{mode}）· 已跳过或加速视频 {videos} 次、加速过场 {_boostedTimelines} 次、缩短等待 {_shortenedDelays} 次";
         }
     }
 
@@ -145,8 +159,19 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         _config.Enabled = value;
         XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationEnabled, value);
         XingShuConfigService.Save();
+        SettingsChanged();
+    }
+
+    /// <summary>
+    /// Takes effect at once: whatever is on screen goes back to its own speed first, and the pieces that are
+    /// still wanted pick it up again on the next frame. A piece that had failed gets another try.
+    /// </summary>
+    private static void SettingsChanged()
+    {
         _revision++;
-        if (!value && _instance != null) _instance.RestoreCameraBlend();
+        _contextFrame = -1;
+        Guards.Reset();
+        if (_instance != null) _instance.RestoreOriginal();
     }
 
     internal static void SetMode(SkipAnimationMode mode)
@@ -157,7 +182,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         _config.Mode = clean;
         XingShuConfigService.SetInt(XingShuConfigKeys.SkipAnimationMode, (int)clean);
         XingShuConfigService.Save();
-        _revision++;
+        SettingsChanged();
     }
 
     internal static void ResetDefaults()
@@ -174,7 +199,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationSpectateReplay, _config.SkipInSpectateOrReplay);
         XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationPreserveOwnBattle, _config.PreserveOwnBattle);
         XingShuConfigService.Save();
-        _revision++;
+        SettingsChanged();
     }
 
     // -------------------------------------------------------------------------
@@ -183,115 +208,114 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     public static float ResolveRoleSpeed(float original)
     {
-        if (!ModuleAvailableFast()) return original;
+        _nativeRoleSpeed = SkipAnimationPolicy.SanitizeSpeed(original);
+        if (!HookAvailable(SkipItem.Speeds)) return original;
         try
         {
-            SkipAnimationContext ctx = CaptureContext();
-            return SkipAnimationPolicy.ResolveRoleSpeed(original, in _config, in ctx);
+            return SkipAnimationPolicy.ResolveRoleSpeed(original, in _config, in FrameContext());
         }
-        catch { return original; }
+        catch (Exception ex) { Guards.Trip(SkipItem.Speeds, ex); return original; }
     }
 
     public static float ResolveDiceSpeed(float original)
     {
-        if (!ModuleAvailableFast()) return original;
+        if (!HookAvailable(SkipItem.Speeds)) return original;
         try
         {
-            SkipAnimationContext ctx = CaptureContext();
-            return SkipAnimationPolicy.ResolveDiceSpeed(original, in _config, in ctx);
+            float resolved = SkipAnimationPolicy.ResolveDiceSpeed(original, in _config, in FrameContext());
+            Watch.NoteDiceRead(resolved > original);
+            return resolved;
         }
-        catch { return original; }
+        catch (Exception ex) { Guards.Trip(SkipItem.Speeds, ex); return original; }
     }
 
     public static float ResolveEffectSpeed(float original)
     {
-        if (!ModuleAvailableFast()) return original;
+        if (!HookAvailable(SkipItem.Speeds)) return original;
         try
         {
-            SkipAnimationContext ctx = CaptureContext();
-            return SkipAnimationPolicy.ResolveEffectSpeed(original, in _config, in ctx);
+            return SkipAnimationPolicy.ResolveEffectSpeed(original, in _config, in FrameContext());
         }
-        catch { return original; }
+        catch (Exception ex) { Guards.Trip(SkipItem.Speeds, ex); return original; }
     }
 
     public static float ResolvePerformSpeed(float original)
     {
-        if (!ModuleAvailableFast()) return original;
+        if (!HookAvailable(SkipItem.Speeds)) return original;
         try
         {
-            SkipAnimationContext ctx = CaptureContext();
-            return SkipAnimationPolicy.ResolvePerformSpeed(original, in _config, in ctx);
+            float resolved = SkipAnimationPolicy.ResolvePerformSpeed(original, in _config, in FrameContext());
+            if (resolved > original) Watch.NotePerformRead();
+            return resolved;
         }
-        catch { return original; }
+        catch (Exception ex) { Guards.Trip(SkipItem.Speeds, ex); return original; }
     }
 
     public static int ResolveDelayMs(int originalMs)
     {
-        if (originalMs <= SkipAnimationPolicy.MinSkipDelayMs || !ModuleAvailableFast()) return originalMs;
-        try
-        {
-            SkipAnimationContext ctx = CaptureContext();
-            int resolved = SkipAnimationPolicy.ResolveDelayMs(originalMs, in _config, in ctx);
-            if (resolved < originalMs) _shortenedDelays++;
-            return resolved;
-        }
-        catch { return originalMs; }
+        if (originalMs <= SkipAnimationPolicy.MinSkipDelayMs || !HookAvailable(SkipItem.Waits)) return originalMs;
+        try { return ShortenWait(originalMs, isSpan: false); }
+        catch (Exception ex) { Guards.Trip(SkipItem.Waits, ex); return originalMs; }
     }
 
     public static TimeSpan ResolveDelayTimeSpan(TimeSpan original)
     {
-        if (original.TotalMilliseconds <= SkipAnimationPolicy.MinSkipDelayMs || !ModuleAvailableFast()) return original;
+        int originalMs = SkipAnimationPolicy.ToMs(original);
+        if (originalMs <= SkipAnimationPolicy.MinSkipDelayMs || !HookAvailable(SkipItem.Waits)) return original;
         try
         {
-            SkipAnimationContext ctx = CaptureContext();
-            TimeSpan resolved = SkipAnimationPolicy.ResolveDelayTimeSpan(original, in _config, in ctx);
-            if (resolved < original) _shortenedDelays++;
-            return resolved;
+            int resolved = ShortenWait(originalMs, isSpan: true);
+            return resolved < originalMs ? TimeSpan.FromMilliseconds(resolved) : original;
         }
-        catch { return original; }
+        catch (Exception ex) { Guards.Trip(SkipItem.Waits, ex); return original; }
+    }
+
+    private static int ShortenWait(int originalMs, bool isSpan)
+    {
+        SkipAnimationContext ctx = CaptureContext();
+        if (!SkipAnimationPolicy.IsActive(in _config, in ctx) && !SkipAnimationPolicy.IsOpening(in _config, in ctx)) return originalMs;
+        SkipWait wait = Watch.Classify(originalMs, isSpan, in ctx, SimpleSingletonProvider<UIManager>.inst);
+        int resolved = SkipAnimationPolicy.ResolveDelayMs(originalMs, wait, in _config, in ctx);
+        Watch.NoteResolved(originalMs, resolved);
+        if (resolved < originalMs) _shortenedDelays++;
+        return resolved;
     }
 
     public static bool ShouldSkipFullScreenVideo()
     {
-        if (!ModuleAvailableFast()) return false;
+        if (!HookAvailable(SkipItem.Videos)) return false;
         try
         {
             SkipAnimationContext ctx = CaptureContext();
-            if (SkipAnimationPolicy.ShouldSkipFullScreenVideo(in _config, in ctx))
-            {
-                _skippedVideos++;
-                return true;
-            }
-            return false;
+            if (!SkipAnimationPolicy.ShouldSkipFullScreenVideo(in _config, in ctx)) return false;
+            _skippedVideos++;
+            return true;
         }
-        catch { return false; }
+        catch (Exception ex) { Guards.Trip(SkipItem.Videos, ex); return false; }
     }
 
     public static bool ShouldSkipBattleVideo()
     {
-        if (!ModuleAvailableFast()) return false;
+        if (!HookAvailable(SkipItem.Videos)) return false;
         try
         {
             SkipAnimationContext ctx = CaptureContext();
-            if (SkipAnimationPolicy.ShouldSkipBattleVideo(in _config, in ctx))
-            {
-                _skippedVideos++;
-                return true;
-            }
-            return false;
+            if (!SkipAnimationPolicy.ShouldSkipBattleVideo(in _config, in ctx)) return false;
+            _skippedVideos++;
+            return true;
         }
-        catch { return false; }
+        catch (Exception ex) { Guards.Trip(SkipItem.Videos, ex); return false; }
     }
 
     public static bool ShouldSkipBattleHitStop()
     {
-        if (!ModuleAvailableFast()) return false;
+        if (!HookAvailable(SkipItem.BattleTimelines)) return false;
         try
         {
             SkipAnimationContext ctx = CaptureContext();
             return SkipAnimationPolicy.ShouldSkipBattleHitStop(in _config, in ctx);
         }
-        catch { return false; }
+        catch (Exception ex) { Guards.Trip(SkipItem.BattleTimelines, ex); return false; }
     }
 
     // -------------------------------------------------------------------------
@@ -306,12 +330,12 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     private void OnDisable()
     {
-        RestoreCameraBlend();
+        RestoreOriginal();
     }
 
     private void OnDestroy()
     {
-        RestoreCameraBlend();
+        RestoreOriginal();
         if (_instance == this) _instance = null;
     }
 
@@ -329,26 +353,82 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     {
         if (!LauncherModules.CanLoad(nameof(SkipAnimationRuntime)))
         {
-            RestoreCameraBlend();
+            RestoreOriginal();
             return;
         }
 
         EnsureConfigLoaded();
-        SkipAnimationContext ctx = CaptureContext();
-
-        if (!SkipAnimationPolicy.IsActive(in _config, in ctx))
+        SkipAnimationContext ctx;
+        try { ctx = FrameContext(); }
+        catch (Exception ex)
         {
-            RestoreCameraBlend();
-            _lastBoostedDirector = null;
+            Guards.Trip(SkipItem.Speeds, ex);
+            RestoreOriginal();
             return;
         }
 
+        if (_wasInBattleScene && !ctx.InBattleScene)
+        {
+            RestoreOriginal();
+            Watch.Forget();
+            Guards.Reset();
+        }
+        _wasInBattleScene = ctx.InBattleScene;
+
+        bool active = SkipAnimationPolicy.IsActive(in _config, in ctx);
+        if (!active && !SkipAnimationPolicy.IsOpening(in _config, in ctx) && !SkipAnimationPolicy.IsSettling(in _config, in ctx))
+        {
+            RestoreOriginal();
+            return;
+        }
+
+        _touched = true;
+        Watch.Tick(in _config, in ctx, SimpleSingletonProvider<UIManager>.inst, SimpleSingletonProvider<GameLogicManager>.inst);
+        if (!active)
+        {
+            RestoreCameraBlend();
+            return;
+        }
         ApplyCameraBlend(in ctx);
         BoostActiveBattleDirectors(in ctx);
     }
 
+    /// <summary>
+    /// Puts back everything that keeps its speed until told otherwise: camera, interface transitions, the video on
+    /// screen, battle timelines, and the effects and characters that are already moving.
+    /// </summary>
+    private void RestoreOriginal()
+    {
+        RestoreCameraBlend();
+        if (!_touched) return;
+        _touched = false;
+        _lastBoostedDirector = null;
+        Watch.Release();
+        try
+        {
+            BattleSceneController ctrl = BattleSceneController.inst;
+            global::BattleShowDirector show = ctrl != null ? ctrl.directorManager : null;
+            if (show != null)
+            {
+                CalmDirector(show.director);
+                CalmDirector(show.attacker != null ? show.attacker.player : null);
+                CalmDirector(show.victim != null ? show.victim.player : null);
+                CalmDirector(show.ChainAttacker != null ? show.ChainAttacker.player : null);
+            }
+
+            // The game's own "speed changed" signal: every effect and character reads its speed again.
+            GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
+            logic?.replay?.Session?.Signal?.speedChanged?.Dispatch();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[XingShu SkipAnimation] 恢复原速时出错: " + ex.Message);
+        }
+    }
+
     private void ApplyCameraBlend(in SkipAnimationContext ctx)
     {
+        if (!Guards.Ok(SkipItem.Camera)) return;
         try
         {
             BattleSceneController ctrl = BattleSceneController.inst;
@@ -385,7 +465,11 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
                 brain.m_DefaultBlend = blend;
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Guards.Trip(SkipItem.Camera, ex);
+            RestoreCameraBlend();
+        }
     }
 
     private void RestoreCameraBlend()
@@ -410,6 +494,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     private void BoostActiveBattleDirectors(in SkipAnimationContext ctx)
     {
+        if (!Guards.Ok(SkipItem.BattleTimelines)) return;
         float targetSpeed = SkipAnimationPolicy.ResolveBattleTimelineSpeed(in _config, in ctx);
         if (targetSpeed <= 0f)
         {
@@ -446,31 +531,40 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
             BoostActor(show.victim, targetSpeed);
             BoostActor(show.ChainAttacker, targetSpeed);
         }
-        catch { }
+        catch (Exception ex) { Guards.Trip(SkipItem.BattleTimelines, ex); }
     }
 
     private static void BoostActor(BattleActor actor, float targetSpeed)
     {
-        if (actor == null) return;
-        PlayableDirector dir = actor.player;
-        if (dir != null && dir.state == PlayState.Playing)
-        {
-            SetDirectorMinSpeed(dir, targetSpeed);
-        }
+        PlayableDirector dir = actor != null ? actor.player : null;
+        if (dir == null || dir.state != PlayState.Playing) return;
+
+        // Standing, winning and lying down are loops nobody waits for; sped up they only look like a fit.
+        if (dir.extrapolationMode == DirectorWrapMode.Loop) CalmDirector(dir);
+        else SetDirectorMinSpeed(dir, targetSpeed);
+    }
+
+    private static bool TryGetRoot(PlayableDirector dir, out Playable root)
+    {
+        root = default;
+        if (dir == null) return false;
+        PlayableGraph graph = dir.playableGraph;
+        if (!graph.IsValid() || graph.GetRootPlayableCount() <= 0) return false;
+        root = graph.GetRootPlayable(0);
+        return root.IsValid();
     }
 
     private static void SetDirectorMinSpeed(PlayableDirector dir, float minSpeed)
     {
-        if (dir == null) return;
-        PlayableGraph graph = dir.playableGraph;
-        if (!graph.IsValid() || graph.GetRootPlayableCount() <= 0) return;
-        Playable root = graph.GetRootPlayable(0);
-        if (!root.IsValid()) return;
+        // Zero is a deliberate pause (skins hold a frame this way), not a slow timeline.
+        if (!TryGetRoot(dir, out Playable root)) return;
         double current = root.GetSpeed();
-        if (current < minSpeed)
-        {
-            root.SetSpeed(minSpeed);
-        }
+        if (current > 0d && current < minSpeed) root.SetSpeed(minSpeed);
+    }
+
+    private static void CalmDirector(PlayableDirector dir)
+    {
+        if (TryGetRoot(dir, out Playable root) && root.GetSpeed() > _nativeRoleSpeed) root.SetSpeed(_nativeRoleSpeed);
     }
 
     // -------------------------------------------------------------------------
@@ -482,6 +576,20 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         if (!LauncherModules.CanLoad(nameof(SkipAnimationRuntime))) return false;
         EnsureConfigLoaded();
         return _config.Enabled;
+    }
+
+    private static bool HookAvailable(SkipItem item) => ModuleAvailableFast() && Guards.Ok(item);
+
+    /// <summary>Speeds are asked for many times a frame; the match does not change within one.</summary>
+    private static ref readonly SkipAnimationContext FrameContext()
+    {
+        int frame = Time.frameCount;
+        if (_contextFrame != frame)
+        {
+            _frameContext = CaptureContext();
+            _contextFrame = frame;
+        }
+        return ref _frameContext;
     }
 
     private static void EnsureConfigLoaded()
@@ -509,7 +617,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         field = value;
         XingShuConfigService.SetBool(key, value);
         XingShuConfigService.Save();
-        _revision++;
+        SettingsChanged();
     }
 
     private static SkipAnimationContext CaptureContext()
@@ -532,7 +640,8 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
         UIManager ui = SimpleSingletonProvider<UIManager>.inst;
         bool loading = ui != null && ShownNativeWindows.Find<LoadingWindow>(ui) != null;
-        bool fightOpen = ui != null && ShownNativeWindows.Find<FightWindow>(ui) != null;
+        FightWindow fightWindow = ui != null ? ShownNativeWindows.Find<FightWindow>(ui) : null;
+        bool fightOpen = fightWindow != null;
 
         BattleSceneController ctrl = BattleSceneController.inst;
         global::BattleShowDirector show = ctrl != null ? ctrl.directorManager : null;
@@ -548,31 +657,29 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
             long selfId = self != null && self.player != null ? self.player.Id : 0L;
             if (selfId > 0L)
             {
-                if (show != null && (show.attackerId == selfId || show.defendeId == selfId))
+                // The window knows who is fighting from the opening video on. The fight data follows after that video,
+                // and the director once the stage is set; until then both still name the previous fighters.
+                BattleFightData fd = logic.fight != null ? logic.fight.battleFightData : null;
+                if (SkipAnimationWatch.TryGetFighters(fightWindow, out long attacker, out long defender))
                 {
-                    isOwnBattle = true;
+                    isOwnBattle = attacker == selfId || defender == selfId
+                        || (fd != null && fd.attackerInfo != null && fd.defenderInfo != null
+                            && fd.attackerInfo.PlayerId == attacker && fd.defenderInfo.PlayerId == defender
+                            && fd.defenderInfo.ChainAttacker == selfId);
+                }
+                else if (fd != null && fd.attackerInfo != null && fd.defenderInfo != null)
+                {
+                    isOwnBattle = fd.attackerInfo.PlayerId == selfId || fd.defenderInfo.PlayerId == selfId
+                        || fd.defenderInfo.ChainAttacker == selfId;
                 }
                 else
                 {
-                    BattleFightData fd = logic != null && logic.fight != null ? logic.fight.battleFightData : null;
-                    if (fd != null && ((fd.attackerInfo != null && fd.attackerInfo.PlayerId == selfId)
-                        || (fd.defenderInfo != null && fd.defenderInfo.PlayerId == selfId)))
-                    {
-                        isOwnBattle = true;
-                    }
+                    isOwnBattle = show != null && (show.attackerId == selfId || show.defendeId == selfId);
                 }
             }
         }
 
-        bool bannerShowing = false;
-        if (ui != null && !inBattleShow)
-        {
-            bannerShowing = ShownNativeWindows.Find<TipsWindow>(ui) != null
-                || ShownNativeWindows.Find<UpgradeWindow>(ui) != null
-                || ShownNativeWindows.Find<LuckyStarMissionWindow>(ui) != null
-                || ShownNativeWindows.Find<RoomTermsWindow>(ui) != null
-                || ShownNativeWindows.Find<BattleHintWindow>(ui) != null;
-        }
+        RoomInfo room = logic != null && logic.room != null ? logic.room.curRoomInfo : null;
 
         return new SkipAnimationContext
         {
@@ -584,7 +691,9 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
             IsReplay = isReplay,
             InBattleShow = inBattleShow,
             IsOwnBattle = isOwnBattle,
-            BannerShowing = bannerShowing,
+            OpeningShow = !ready && battle != null && battle.battleInfo != null,
+            SettlementShowing = ui != null && ui.currentPanel is BattleSettlementPanel,
+            Guided = room != null && (room.MapType == 2 || room.MapType == 10),
         };
     }
 }
