@@ -12,6 +12,15 @@ namespace XingShuRuntime.Social
         Finished = 4
     }
 
+    public enum WatchBadgeTone
+    {
+        // A click leads to the match, as far as is known.
+        Open,
+        Busy,
+        // The last click has shown that there is nothing to watch for now. Another one asks again.
+        Closed
+    }
+
     public sealed class WatchRoomSnapshot
     {
         public long RoomId;
@@ -189,26 +198,40 @@ namespace XingShuRuntime.Social
             return incomingRoomId <= 0L || incomingRoomId == suppressedRoomId;
         }
 
-        public static string FormatShortBadge(WatchRoomSnapshot snap)
+        public const string WatchWord = "观战";
+
+        // How long the answer of the server stays on a button. A match goes on, and people finish picking.
+        public const double RoundShownSeconds = 60.0, ReasonShownSeconds = 15.0;
+
+        public static string BadgeText(WatchRoomSnapshot snap, bool asking, bool entering, double now, out WatchBadgeTone tone)
         {
-            if (snap == null) return string.Empty;
+            tone = WatchBadgeTone.Busy;
+            if (entering) return "进入中";
+            if (asking) return "查询中";
+            tone = WatchBadgeTone.Open;
+            if (snap == null) return WatchWord;
+            double age = now - snap.LastProbeAt;
             if (snap.CanSpectateNow)
             {
-                return snap.Round > 0 ? $"观战 · R{snap.Round}" : "一键观战";
+                return snap.Round > 0 && age < RoundShownSeconds ? $"第 {snap.Round} 轮" : WatchWord;
             }
-            if (snap.LastErrId != 0) return string.Empty;
-            switch (snap.Phase)
+            if (age >= ReasonShownSeconds) return WatchWord;
+            tone = WatchBadgeTone.Closed;
+            if (snap.LastErrId == 0)
             {
-                case WatchRoomPhase.Picking: return "选人中";
-                case WatchRoomPhase.Waiting: return "等待中";
-                case WatchRoomPhase.Finished: return "已结束";
-                default: return string.Empty;
+                switch (snap.Phase)
+                {
+                    case WatchRoomPhase.Picking: return "选人中";
+                    case WatchRoomPhase.Waiting: return "未开局";
+                    case WatchRoomPhase.Finished: return "已结束";
+                }
             }
+            return "无法观战";
         }
 
         public static string FormatPhaseSummary(WatchRoomSnapshot snap, string mapName, int watchLimit)
         {
-            if (snap == null) return "未探测（点击刷新或直接观战）";
+            if (snap == null) return "尚未查询（点击刷新或直接观战）";
             if (snap.LastErrId != 0) return $"房间状态不可用（错误 {snap.LastErrId}）";
             string mapPart = string.IsNullOrEmpty(mapName) ? string.Empty : $" · {mapName}";
             string watchPart = watchLimit > 0 ? $" · 观战 {snap.WatchCount}/{watchLimit}" : string.Empty;

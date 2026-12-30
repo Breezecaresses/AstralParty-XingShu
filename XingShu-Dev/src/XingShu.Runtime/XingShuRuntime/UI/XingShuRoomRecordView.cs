@@ -76,7 +76,7 @@ namespace XingShuRuntime.UI
             });
             XingShuViewCardHelper.PlaceTopLeft(_noBotToggle.GetComponent<RectTransform>(), new Vector2(20f, -86f), new Vector2(560f, 32f));
 
-            _quickBarToggle = XingShuUIFactory.CreateToggle(headerCard, "RoomRecordQuickBar", "在房间列表与创建房间页顶部显示「一键建房」漫画快捷条", RoomRecordRuntime.ShowQuickBar, val =>
+            _quickBarToggle = XingShuUIFactory.CreateToggle(headerCard, "RoomRecordQuickBar", "在房间列表和创建房间页下方显示「一键建房」快捷条", RoomRecordRuntime.ShowQuickBar, val =>
             {
                 if (_suppressCallbacks) return;
                 RoomRecordRuntime.SetShowQuickBar(val);
@@ -313,7 +313,7 @@ namespace XingShuRuntime.UI
                 Text emptyTxt = XingShuUIFactory.CreateText(
                     emptyGo,
                     "EmptyText",
-                    "暂无快捷预设。正常建房一次会自动记录「上次建房」，或在创建房间页点击「＋ 存为预设」固定常用配置与密码。",
+                    "暂无快捷预设。正常建房一次会自动记录「上次建房」，或在创建房间页点击「存为预设」固定常用配置与密码。",
                     12,
                     XingShuUITheme.SecondaryText,
                     TextAnchor.MiddleLeft);

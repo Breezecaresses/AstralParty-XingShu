@@ -127,14 +127,22 @@ internal static class WatchAndRouteNavTests
     private static void TestWatchBadgeAndSummaryFormatting()
     {
         var running = new WatchRoomSnapshot { RoomId = 1, Phase = WatchRoomPhase.Running, WatchCode = "ABC", Round = 5, PlayerCount = 4, WatchCount = 1 };
-        Check(WatchAssistantPolicy.FormatShortBadge(running) == "观战 · R5", "running badge includes round");
         string summary = WatchAssistantPolicy.FormatPhaseSummary(running, "森秋幻境", 10);
         Check(summary.Contains("第5回合") && summary.Contains("森秋幻境") && summary.Contains("观战 1/10"), "running summary formatted cleanly");
 
         var picking = new WatchRoomSnapshot { RoomId = 2, Phase = WatchRoomPhase.Picking, PlayerCount = 4 };
-        Check(WatchAssistantPolicy.FormatShortBadge(picking) == "选人中", "picking badge");
+        string Badge(WatchRoomSnapshot snap, double now, bool asking = false, bool entering = false) =>
+            WatchAssistantPolicy.BadgeText(snap, asking, entering, now, out WatchBadgeTone tone) + "/" + tone;
+        Check(Badge(null, 0) == "观战/Open", "a room nobody has asked about can be tried");
+        Check(Badge(running, 5) == "第 5 轮/Open", "a running match shows its round");
+        Check(Badge(running, 61) == "观战/Open", "an old round is not shown");
+        Check(Badge(running, 5, asking: true) == "查询中/Busy" && Badge(running, 5, true, true) == "进入中/Busy", "what is going on comes first");
+        Check(Badge(picking, 14) == "选人中/Closed" && Badge(picking, 15) == "观战/Open", "a reason goes away, people finish picking");
+        Check(Badge(new WatchRoomSnapshot { Phase = WatchRoomPhase.Waiting }, 1) == "未开局/Closed", "waiting badge");
+        Check(Badge(new WatchRoomSnapshot { Phase = WatchRoomPhase.Finished }, 1) == "已结束/Closed", "finished badge");
         var errored = new WatchRoomSnapshot { RoomId = 3, Phase = WatchRoomPhase.Running, WatchCode = "ABC", LastErrId = 11001 };
-        Check(!errored.CanSpectateNow && WatchAssistantPolicy.FormatShortBadge(errored) == string.Empty, "errored snapshot hides spectate badge");
+        Check(!errored.CanSpectateNow && Badge(errored, 1) == "无法观战/Closed", "an error says so");
+        Check(Badge(new WatchRoomSnapshot { Phase = WatchRoomPhase.Running }, 1) == "无法观战/Closed", "a match without a code cannot be watched");
     }
 
     // ---- RouteNavigationMath tests ----

@@ -887,9 +887,9 @@ internal static class CenterPictures
     private static void FriendWatch(CenterSketch s)
     {
         People(s);
-        for (int i = 0; i < 2; i++) s.Box(562f, 148f + i * 73f, 98f, 42f, Yellow, 8f);
+        for (int i = 0; i < 2; i++) s.Box(562f, 148f + i * 73f, 98f, 42f, 0xFF1C93, 8f);
         Faces(s);
-        for (int i = 0; i < 2; i++) s.Words("观战", 611f, 177.5f + i * 73f, 24f, OnYellow);
+        for (int i = 0; i < 2; i++) s.Words("观战", 611f, 177.5f + i * 73f, 24f, White);
         s.Words("在大厅", 656f, 323.5f, 21f, CenterSketch.Gone, Right);
     }
 

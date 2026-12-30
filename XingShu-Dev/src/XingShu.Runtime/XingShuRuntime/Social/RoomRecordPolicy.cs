@@ -258,6 +258,17 @@ namespace XingShuRuntime.Social
             return tight <= maxY ? tight : Math.Max(listBottomY + 2f, maxY);
         }
 
+        internal static string QuickBarTitle(bool busy, bool failed) => busy ? "正在创建" : failed ? "没有建成" : "一键建房";
+
+        // A room in as few words as tell it apart: the name it was given, or how hard it is and where.
+        internal static string QuickRoomName(RoomQuickPreset p, string modeLabel, string mapLabel, string diffLabel)
+        {
+            if (p == null) return "";
+            if (!string.IsNullOrEmpty(p.Name)) return p.Name;
+            string first = IsPveLobbyMode(p.Mode) ? diffLabel : modeLabel;
+            return string.IsNullOrEmpty(first) ? mapLabel : first + " " + mapLabel;
+        }
+
         internal static string FormatPresetLine(RoomQuickPreset p, string modeLabel, string mapLabel, string diffLabel)
         {
             if (p == null) return "未记录";
@@ -409,9 +420,10 @@ namespace XingShuRuntime.Social
             return dict;
         }
 
-        internal static bool UpsertPreset(List<RoomQuickPreset> presets, RoomQuickPreset item)
+        // Where it is now, or -1 for one that names no room.
+        internal static int UpsertPreset(List<RoomQuickPreset> presets, RoomQuickPreset item)
         {
-            if (presets == null || item == null || item.Mode <= 0 || item.MapId <= 0) return false;
+            if (presets == null || item == null || item.Mode <= 0 || item.MapId <= 0) return -1;
             RoomQuickPreset copy = item.Clone();
             copy.Password = SanitizePassword(copy.Password);
             for (int i = 0; i < presets.Count; i++)
@@ -421,7 +433,7 @@ namespace XingShuRuntime.Social
                     && string.Equals(cur.Password ?? "", copy.Password ?? "", StringComparison.Ordinal))
                 {
                     presets[i] = copy;
-                    return true;
+                    return i;
                 }
             }
             if (presets.Count >= MaxSavedPresets)
@@ -429,7 +441,7 @@ namespace XingShuRuntime.Social
                 presets.RemoveAt(presets.Count - 1);
             }
             presets.Insert(0, copy);
-            return true;
+            return 0;
         }
 
         private static int ParseInt(string s, int fallback)
