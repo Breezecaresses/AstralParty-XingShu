@@ -37,6 +37,7 @@ import {
   type PresetItem,
   type StoredPreset,
 } from '../../pages/launcher/modPresets';
+import { carrySeen } from './gameNews';
 import { useLaunch } from './launchController';
 
 /**
@@ -215,6 +216,8 @@ export interface ModsController {
   zh: boolean;
   /** 本机的数据读到了没有。没选游戏位置时一直是 false。 */
   ready: boolean;
+  /** 官方模组的清单读到了。ready 在读取失败时也是 true。 */
+  listed: boolean;
   loading: boolean;
   items: ModItem[];
   mine: ModItem[];
@@ -770,6 +773,7 @@ function useModsState(): ModsController {
       if (busy.current || live.current.starting) setFoundPlace(foundPlace);
       else {
         carryPresets(installationId, foundPlace);
+        carrySeen(installationId, foundPlace);
         target.select(foundPlace);
       }
     });
@@ -1887,6 +1891,7 @@ function useModsState(): ModsController {
   return {
     zh,
     ready,
+    listed: ready && Boolean(catalog),
     loading,
     items,
     mine,

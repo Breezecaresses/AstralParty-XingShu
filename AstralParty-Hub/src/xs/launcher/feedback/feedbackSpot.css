@@ -1,0 +1,199 @@
+/* 右下角的小猫和它打开的面板。
+   .xs-spot 是页面和启动栏之间高度为零的一条：小猫从它后面探出头，不用知道启动栏有多高。 */
+.xs-spot {
+  position: relative;
+  flex: 0 0 0;
+  height: 0;
+}
+
+.xs-spot-cat {
+  position: absolute;
+  right: 44px;
+  bottom: 0;
+  /* 看得见的只有上半截，能点的有 56×44。 */
+  width: 60px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--xs-text);
+}
+
+/* 只露出启动栏上面的那一截，下面的切掉：启动栏是圆角的，挡不全。 */
+.xs-spot-peek {
+  position: absolute;
+  inset: -20px 0 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.xs-cat {
+  position: absolute;
+  left: 0;
+  bottom: -24px;
+  width: 60px;
+  height: 56px;
+  transition: transform 220ms var(--xs-ease);
+}
+
+.xs-spot-cat:is(:hover, :focus-visible) .xs-cat,
+.xs-spot-cat[data-news] .xs-cat {
+  transform: translateY(-20px);
+}
+
+.xs-spot-cat:active .xs-cat {
+  transform: translateY(-12px);
+}
+
+.xs-cat-body {
+  fill: var(--xs-cat, #fff);
+  stroke: var(--xs-cat-line, #221e2e);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.xs-cat-ear {
+  fill: var(--xs-pink);
+}
+
+.xs-cat-cheek {
+  fill: #f7a8c4;
+}
+
+.xs-cat-eyes {
+  fill: #221e2e;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.xs-cat-mouth {
+  fill: none;
+  stroke: #221e2e;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-xs-scheme='dark'] .xs-cat-body {
+  fill: #f4f1f9;
+  stroke: #14111c;
+}
+
+.xs-spot-cat:focus-visible {
+  outline: none;
+}
+
+.xs-spot-cat:focus-visible .xs-spot-peek {
+  outline: 2px solid var(--xs-pink-text);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
+/* 移过来时说一句是干什么的。 */
+.xs-spot-say {
+  position: absolute;
+  right: 64px;
+  bottom: 10px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(6px);
+  transition: opacity var(--xs-fast) ease, transform var(--xs-fast) ease;
+  pointer-events: none;
+}
+
+.xs-spot-cat:is(:hover, :focus-visible) .xs-spot-say {
+  opacity: 1;
+  transform: none;
+}
+
+.xs-spot-dot {
+  position: absolute;
+  top: -18px;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid #221e2e;
+  border-radius: 3px;
+  background: var(--xs-yellow);
+}
+
+/* -- 打开以后 -- */
+.xs-spot[data-open] {
+  z-index: 40;
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  height: min(660px, calc(100dvh - 72px - 24px - 40px));
+  width: 440px;
+}
+
+.xs-spot-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-card);
+  background: var(--xs-bg);
+  transform-origin: right bottom;
+  animation: xs-spot-open 180ms var(--xs-ease);
+}
+
+@keyframes xs-spot-open {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+/* 面板开着时小猫坐在它上面，再点一下收起来。 */
+.xs-spot[data-open] > .xs-spot-cat {
+  right: 24px;
+  bottom: 100%;
+  height: 40px;
+}
+
+.xs-spot[data-open] > .xs-spot-cat .xs-cat {
+  bottom: -20px;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .xs-cat-eyes {
+    animation: xs-cat-blink 6s infinite;
+  }
+
+  .xs-spot-cat:hover .xs-cat-eyes {
+    animation-duration: 2.4s;
+  }
+}
+
+@keyframes xs-cat-blink {
+  0%,
+  94%,
+  100% {
+    transform: none;
+  }
+
+  97% {
+    transform: scaleY(0.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xs-cat,
+  .xs-spot-say {
+    transition: none;
+  }
+
+  .xs-spot-card {
+    animation: none;
+  }
+}

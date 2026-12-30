@@ -11,6 +11,7 @@ import {
   type ModWishSort,
   type ModWishStatus,
 } from '../../../shared/platformAccountClient';
+import { pagesOf } from '../../feedback/facts';
 import { Mark } from '../../launcher/Glyph';
 import { Head } from '../account/Head';
 import { Avatar } from '../Avatar';
@@ -25,7 +26,6 @@ import { useZh } from '../shell';
 import { TwoStep } from '../TwoStep';
 import { whyNot } from '../whyNot';
 import {
-  pagesOf,
   WISH_CATEGORIES,
   WISH_SORTS,
   WISH_STATUSES,

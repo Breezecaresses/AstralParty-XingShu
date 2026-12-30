@@ -6,10 +6,12 @@
 //! - `xingshu://mod/<slug-or-id>?version=<ver>`
 //! - `xingshu://open/mod/<slug-or-id>`
 //! - `xingshu://open`
+//! - `xingshu://feedback`
 //!
 //! Security boundary: deep links NEVER trigger silent downloads or installs.
 //! They only bring the main Hub window to the foreground and open the target
 //! mod's detail modal so the user can review and explicitly confirm installation.
+//! `feedback` only opens the form; nothing is filled in from the address or sent.
 
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -22,6 +24,7 @@ const MAX_DEEP_LINK_LEN: usize = 512;
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum DeepLinkTarget {
     Open,
+    Feedback,
     Mod {
         id: String,
         version: Option<String>,
@@ -167,6 +170,7 @@ pub fn parse_deep_link_url(raw: &str) -> Option<DeepLinkTarget> {
                 None
             }
         }
+        "feedback" if rest.is_empty() => Some(DeepLinkTarget::Feedback),
         "mod" => {
             let raw_id = *rest.first()?;
             let decoded = percent_decode_ascii(raw_id)?;
@@ -200,6 +204,12 @@ pub fn build_payload(raw_uri: &str) -> Option<DeepLinkPayload> {
         DeepLinkTarget::Open => Some(DeepLinkPayload {
             uri: raw_uri.trim().to_string(),
             route: "/extensions/launcher".to_string(),
+            mod_id: None,
+            version: None,
+        }),
+        DeepLinkTarget::Feedback => Some(DeepLinkPayload {
+            uri: raw_uri.trim().to_string(),
+            route: "/feedback".to_string(),
             mod_id: None,
             version: None,
         }),
@@ -348,6 +358,8 @@ mod tests {
         let open_p = build_payload("xingshu://open").unwrap();
         assert_eq!(open_p.route, "/extensions/launcher");
         assert_eq!(open_p.mod_id, None);
+        assert_eq!(build_payload("xingshu://feedback").unwrap().route, "/feedback");
+        assert_eq!(build_payload("xingshu://feedback/x"), None);
     }
 
     #[test]

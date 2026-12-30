@@ -22,6 +22,7 @@ import { Dock } from '../../xs/launcher/Dock';
 import { LaunchProvider } from '../../xs/launcher/launchController';
 import { ModsProvider } from '../../xs/launcher/modsController';
 import { LocationDialog } from '../../xs/launcher/LocationDialog';
+import { FeedbackSpot } from '../../xs/launcher/feedback/FeedbackSpot';
 import { enqueueDroppedModPaths } from '../../shared/modDropBridge';
 import { isReplayDrop, REPLAY_DROP_HINT } from '../../shared/replayDrop';
 
@@ -340,6 +341,7 @@ export const DesktopLayout: React.FC = () => {
             )}
           </main>
 
+          <FeedbackSpot />
           {showDock && <Dock />}
           <LocationDialog />
 

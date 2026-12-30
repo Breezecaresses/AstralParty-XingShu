@@ -5276,6 +5276,7 @@ dependencies = [
  "hex",
  "lzma-rs",
  "png 0.17.16",
+ "regex",
  "reqwest",
  "rusqlite",
  "serde",

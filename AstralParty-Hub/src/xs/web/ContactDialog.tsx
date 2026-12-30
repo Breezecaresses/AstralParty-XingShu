@@ -1,17 +1,9 @@
 import { useEffect, useState, type MouseEvent } from 'react';
+import { QQ_GROUPS } from '../../shared/contact';
 import { Mark } from '../launcher/Glyph';
 import { copyText } from './copyText';
 import { Dialog } from './Dialog';
 import { useZh } from './shell';
-
-export const DISCORD_URL = 'https://discord.gg/dxVS6ZF393';
-export const CONTACT_EMAIL = 'breezecaresses@gmail.com';
-
-const GROUPS = [
-  { zh: '一群', en: 'Group 1', value: '1080908767' },
-  { zh: '二群', en: 'Group 2', value: '1022045661' },
-  { zh: '测试群', en: 'Beta testers', value: '540929823' },
-];
 
 /** QQ 群号。整行可点，点了就复制；没复制上就照实说，请用户自己选中。 */
 export function ContactDialog({ onClose }: { onClose: () => void }) {
@@ -39,7 +31,7 @@ export function ContactDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
     >
       <ul className="xsw-groups">
-        {GROUPS.map((group) => (
+        {QQ_GROUPS.map((group) => (
           <li key={group.value}>
             <button type="button" onClick={(event) => void copy(event, group.value)}>
               <span>{zh ? group.zh : group.en}</span>

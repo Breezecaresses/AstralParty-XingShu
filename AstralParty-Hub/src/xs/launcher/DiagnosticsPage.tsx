@@ -16,6 +16,7 @@ import { useNoticeScope } from './ModActions';
 import { WorkBar } from './ModRows';
 import { CORE_KEY, useMods } from './modsController';
 import { someNames } from './ModPresets';
+import { HelpBlock } from './HelpBlock';
 import { adaptFailed, adaptText, conflictIssue, fileWarnings, installedNote, pausedNote, pausedOff, pausedTitle, readaptWords, skippedNote } from './pluginIssue';
 import { useWindowReturn } from './useWindowReturn';
 import './upkeep.css';
@@ -413,7 +414,7 @@ export function DiagnosticsPage() {
                   ? zh
                     ? '刚启动时需等待十几秒。如果始终无法连接，请退出游戏，再从星枢启动。'
                     : 'Give it ten seconds or so after launch. If it never connects, close the game and launch it from XingShu.'
-                  : adaptFailed(disk)
+                  : adaptFailed(disk) && !disk?.gameBehind
                     ? zh ? '星枢插件更新后才能连接。' : 'XingShu can connect once its plugin is updated.'
                   : launch.diskIssue?.kind === 'files'
                     ? zh
@@ -542,6 +543,8 @@ export function DiagnosticsPage() {
             </Link>
           </div>
         )}
+
+        {desktop && <HelpBlock zh={zh} installationId={game?.id} />}
 
         {desktop && !lost && (
           <footer className="xs-exam-foot">

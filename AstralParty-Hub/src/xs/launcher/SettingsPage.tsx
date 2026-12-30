@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import fontLicense from '@fontsource-variable/noto-serif-sc/LICENSE?raw';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from '../../i18n';
@@ -10,7 +11,11 @@ import { useScheme, type SchemePreference } from '../scheme';
 import { Choice, Range, SettingRow, Swap, SwitchRow, formatBytes } from './controls';
 import { counted } from './counted';
 import { errorText } from './errorText';
+import { feedbackDesk, useCatShown } from './feedback/feedbackDesk';
+import { CopyButton, Groups } from './HelpBlock';
+import { versionLine } from './help';
 import { useLaunch } from './launchController';
+import { useVersions } from './useVersions';
 import { UpdateSettings } from './UpdateSettings';
 import './settings.css';
 
@@ -378,12 +383,33 @@ function CacheRow({ zh }: { zh: boolean }) {
 /* -- 关于 -------------------------------------------------------------------- */
 
 function AboutSection({ zh }: { zh: boolean }) {
+  const line = versionLine(useVersions(), zh);
+  const [cat, setCat] = useCatShown();
   return (
     <section aria-labelledby="xs-set-about">
       <h2 className="xs-h-section xs-page-section" id="xs-set-about">
-        {zh ? '关于星枢' : 'About XingShu'}
+        {zh ? '反馈与关于' : 'Feedback and about'}
       </h2>
       <div className="xs-rows">
+        <SettingRow
+          title={zh ? '反馈问题' : 'Report a problem'}
+          note={zh ? '可以先检查一遍，常见的问题当场就能处理。' : 'Run the checks first: common problems can be fixed right there.'}
+        >
+          <Link className="xs-btn xs-btn--quiet xs-btn--sm" to="/diagnostics">{zh ? '检查问题' : 'Run checks'}</Link>
+          <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={() => feedbackDesk.open({ platform: 'pc' })}>{zh ? '写反馈' : 'Write'}</button>
+        </SettingRow>
+        <SwitchRow
+          title={zh ? '右下角的小猫' : 'The cat in the corner'}
+          note={zh ? '点击即可写反馈、看进度。关闭后仍可从这里和“检查与反馈”页打开。' : 'Click it to report a problem or see progress. With it off, use this page or Checks & feedback.'}
+          checked={cat}
+          onChange={setCat}
+        />
+        <SettingRow title={zh ? '版本信息' : 'Versions'} note={line}>
+          <CopyButton zh={zh} className="xs-btn xs-btn--outline xs-btn--sm" text={line} words={zh ? '复制' : 'Copy'} />
+        </SettingRow>
+        <SettingRow stack title={zh ? 'QQ 群' : 'QQ groups'} note={zh ? '点击群号即可复制。' : 'Click a number to copy it.'}>
+          <Groups zh={zh} />
+        </SettingRow>
         <SettingRow
           title={zh ? '源代码公开' : 'The source is open'}
           note={zh ? `${PROJECT_SOURCE_LABEL}，许可见仓库中的 LICENSE。` : `${PROJECT_SOURCE_LABEL}; see LICENSE there.`}

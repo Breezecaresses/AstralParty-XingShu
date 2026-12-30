@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import type { BotCommandItem, BotFaqItem } from '../../../pages/workshop-atelier/botGuideData';
+import { DISCORD_URL } from '../../../shared/contact';
 import { Head } from '../account/Head';
 import { Clauses } from '../Clauses';
-import { DISCORD_URL } from '../ContactDialog';
 import { usePointed } from '../mods/Rows';
 import { Lens } from '../shapes';
 import { useShell, useZh } from '../shell';

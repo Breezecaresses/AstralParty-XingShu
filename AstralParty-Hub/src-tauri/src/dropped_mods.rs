@@ -3923,6 +3923,17 @@ pub(crate) fn toggle_dropped_in_locked_root(
     Ok(receipt.into())
 }
 
+/// 诊断包里列装了什么。只读收据，不核对文件。
+pub(crate) fn installed_records(root: &Path) -> Vec<DroppedModRecord> {
+    let Ok(folder) = confined(root, ".xingshu-mods/dropped-receipts") else { return Vec::new() };
+    fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| {
+        let path = entry.path();
+        if path.extension()? != "json" { return None; }
+        let receipt = read_receipt(root, path.file_stem()?.to_str()?).ok()??;
+        (receipt.phase != "restored").then(|| receipt.into())
+    }).collect()
+}
+
 #[tauri::command]
 pub async fn list_dropped_mods(
     installation_id: String,

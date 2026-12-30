@@ -424,6 +424,8 @@ async function apiJson<T = Record<string, unknown>>(
     token?: string;
     headers?: Record<string, string>;
     signal?: AbortSignal;
+    /** 最多等多少毫秒。只给没有别的时限的接口用。 */
+    within?: number;
   } = {},
 ): Promise<T> {
   const base = webApiBaseUrl();
@@ -454,7 +456,7 @@ async function apiJson<T = Record<string, unknown>>(
       method: options.method || (options.body !== undefined ? 'POST' : 'GET'),
       signal: bot ? combineAbortSignals([timeoutSignal(15_000), ...(options.signal ? [options.signal] : [])])
         : /^\/api\/platform\/(me|login|register|logout|reactions\/set|favorites\/toggle|collections(?:\/[^/]+(?:\/mods)?)?)$/.test(path)
-          ? timeoutSignal(15_000) : undefined,
+          ? timeoutSignal(15_000) : options.within ? timeoutSignal(options.within) : undefined,
       ...(clockSource ? { cache: 'no-store' as const } : {}),
       headers,
       body: reqBody,
@@ -516,7 +518,8 @@ async function apiJson<T = Record<string, unknown>>(
     if (res.status === 413) {
       throw new Error('上传文件体积过大，请选择较小的图片重试（HTTP 413）');
     }
-    throw new Error(`平台服务返回无效数据（HTTP ${res.status}）`);
+    // 提交反馈时要分清是服务器拒绝了，还是中间断了。
+    throw Object.assign(new Error(`平台服务返回无效数据（HTTP ${res.status}）`), { answered: res.status });
   }
 
   if (!res.ok) {
@@ -2485,6 +2488,8 @@ export async function fetchPluginFeedback(options: {
   q?: string;
   page?: number;
   limit?: number;
+  /** 最多等多少毫秒，不写就不限。 */
+  within?: number;
 } = {}): Promise<PluginFeedbackListResponse> {
   const params = new URLSearchParams();
   if (options.status && options.status !== 'all') params.set('status', options.status);
@@ -2499,9 +2504,12 @@ export async function fetchPluginFeedback(options: {
   }
   return await apiJson<PluginFeedbackListResponse>(
     `/api/workshop/feedback?${params.toString()}`,
-    { token: snapshot.token ? undefined : '' },
+    { token: snapshot.token ? undefined : '', within: options.within },
   );
 }
+
+/** 提交反馈最多等这么久：一直没有答复时，不能让人一直等着。 */
+const FEEDBACK_SEND_LIMIT = 20_000;
 
 export async function createPluginFeedback(payload: {
   kind: PluginFeedbackKind;
@@ -2533,6 +2541,7 @@ export async function createPluginFeedback(payload: {
     method: 'POST',
     token: isGuest ? '' : undefined,
     body,
+    within: FEEDBACK_SEND_LIMIT,
   });
 }
 

@@ -2683,6 +2683,18 @@ fn downloaded_archive_path(root: &Path, id: &str) -> HubResult<PathBuf> {
     confined(root, &format!(".xingshu-mods/downloads/{id}/{id}.zip"))
 }
 
+/// 诊断包里列装了什么。只读收据，不收拾没装完的，也不核对文件。
+pub(crate) fn installed_items(root: &Path) -> Vec<WorkshopLocalItemState> {
+    let Ok(folder) = confined(root, ".xingshu-mods/workshop-receipts") else { return Vec::new() };
+    fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| {
+        let path = entry.path();
+        if path.extension()? != "json" { return None; }
+        let receipt = read_workshop_receipt(root, path.file_stem()?.to_str()?).ok()??;
+        if receipt.phase == "restored" { return None; }
+        local_state(root, receipt).ok()
+    }).collect()
+}
+
 fn local_state(root: &Path, receipt: WorkshopReceipt) -> HubResult<WorkshopLocalItemState> {
     let mut phase = if plugin_transaction::game_disabled(root, &receipt) {
         "disabled".to_owned()

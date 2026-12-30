@@ -373,7 +373,10 @@ pub(crate) fn official_client() -> reqwest::ClientBuilder {
 pub(crate) async fn fetch(client: &reqwest::Client, url: &str, limit: usize, progress: impl Fn(u64)) -> HubResult<Vec<u8>> {
     let failed = || official_error("无法连接游戏官方服务器，请检查网络后重试。");
     let mut response = client.get(url).send().await.map_err(|_| failed())?;
-    if response.status() != reqwest::StatusCode::OK { return Err(failed()); }
+    // Said apart from "not reached": the network of the player is fine.
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(official_error("游戏官方服务器暂时没有给出答复，请稍后重试。"));
+    }
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| failed())? {
         if chunk.len() > limit - data.len() {

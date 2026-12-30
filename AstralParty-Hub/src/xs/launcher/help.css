@@ -1,0 +1,168 @@
+/* 求助：检查问题页下面那一段、导出诊断包的对话框、主页说“游戏更新后能不能用”的一行。 */
+.xs-help .xs-page-section {
+  margin-top: 0;
+}
+
+.xs-help-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.xs-help-parts {
+  display: grid;
+}
+
+.xs-help-parts > .xs-check + .xs-check {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-help-parts > .xs-check > span {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+}
+
+.xs-help-parts strong {
+  color: var(--xs-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xs-help-parts > .xs-check > span > span {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-help-parts em {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.xs-help-safe {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.xs-help-file {
+  display: grid;
+  gap: 2px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.xs-help-file > strong {
+  color: var(--xs-text);
+  font-size: 15px;
+}
+
+/* 标题只是让焦点跟过去，不是能点的东西，不画框。 */
+#xs-bundle-title:focus-visible {
+  outline: none;
+}
+
+/* 窗口矮的时候中间滚动，“导出”和没导出来的原因一直看得见。 */
+.xs-help-bundle > .xs-help-foot {
+  position: sticky;
+  bottom: -32px;
+  z-index: 2;
+  display: grid;
+  gap: 12px;
+  margin: -16px -32px -32px;
+  padding: 16px 32px 28px;
+  border-top: 1px solid transparent;
+  background: var(--xs-surface);
+}
+
+/* 还有内容被这一条盖着时才画线，滚到底就没有了。 */
+@supports (animation-timeline: scroll()) {
+  .xs-help-bundle > .xs-help-foot {
+    animation: xs-help-covered linear both;
+    animation-timeline: scroll();
+  }
+}
+
+@keyframes xs-help-covered {
+  0%,
+  92% {
+    border-top-color: var(--xs-outline);
+  }
+
+  100% {
+    border-top-color: transparent;
+  }
+}
+
+@media (max-height: 700px) {
+  .xs-dialog.xs-help-bundle {
+    gap: 20px;
+    /* 用 Tab 走到下面的格子时，滚到按钮那一条的上面，不被它盖住。 */
+    scroll-padding-bottom: 104px;
+  }
+
+  .xs-help-bundle > .xs-help-foot {
+    padding-bottom: 20px;
+  }
+}
+
+/* -- 主页：游戏更新以后 -- */
+.xs-news {
+  display: grid;
+  gap: 8px;
+}
+
+.xs-news-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  color: var(--xs-text-2);
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+/* 四种情况不只靠颜色分：实心、半格、空心、感叹号。 */
+.xs-news-row > i {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  margin-top: 7px;
+  border: 1.5px solid var(--xs-outline-strong);
+  border-radius: 3px;
+}
+
+.xs-news-row[data-mood='ok'] > i {
+  background: var(--xs-outline-strong);
+}
+
+.xs-news-row[data-mood='part'] > i {
+  background: linear-gradient(90deg, var(--xs-outline-strong) 50%, transparent 50%);
+}
+
+.xs-news-row[data-mood='down'] > i,
+.xs-news-row[data-mood='author'] > i {
+  border-color: var(--xs-outline-strong);
+  background: var(--xs-yellow);
+}
+
+.xs-news-row > p {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.xs-news-row > .xs-btn {
+  margin: -4px -13px 0 0;
+}
+
+.xs-news-row strong {
+  color: var(--xs-text);
+}

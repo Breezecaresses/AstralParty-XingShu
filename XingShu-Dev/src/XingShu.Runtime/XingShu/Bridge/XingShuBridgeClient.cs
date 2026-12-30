@@ -95,6 +95,7 @@ namespace XingShu.Bridge
         private volatile bool _isRunning;
         private volatile bool _isConnected;
         private volatile bool _isHandshakeComplete;
+        private volatile bool _hubHasFeedbackForm;
 
         private string _currentSessionChallenge;
         private long? _currentSessionGeneration;
@@ -113,6 +114,8 @@ namespace XingShu.Bridge
         public bool IsRunning => _isRunning;
         public bool IsConnected => _isConnected;
         public bool IsHandshakeComplete => _isHandshakeComplete;
+        /// <summary>The launcher is open, and new enough to know xingshu://feedback.</summary>
+        public bool HubHasFeedbackForm => _isConnected && _isHandshakeComplete && _hubHasFeedbackForm;
         public long LastHeartbeatTimestamp => _lastHeartbeatTimestamp;
         public long LastLatencyMs => _lastLatencyMs;
         public long TotalMessagesSent => _totalMessagesSent;
@@ -790,6 +793,7 @@ namespace XingShu.Bridge
                         break;
                     }
 
+                    _hubHasFeedbackForm = HubCan(env, "feedback_form");
                     _isHandshakeComplete = true;
 
                     // 提取可能存在的 generation 与 Hub 校验后的权威 platformId
@@ -1116,6 +1120,15 @@ namespace XingShu.Bridge
         /// 5. sessionChallenge 必须与本地匹配 (若存在预期 challenge)
         /// 若任一条件不满足（状态非 ACCEPTED、协议版本不匹配或缺少必需字段），均判定为握手认证失败。
         /// </summary>
+        private static bool HubCan(BridgeEnvelope env, string what)
+        {
+            if (!(env.payload is Dictionary<string, object> dict) || !dict.TryGetValue("capabilities", out object told)) return false;
+            if (!(told is System.Collections.IEnumerable each) || told is string) return false;
+            foreach (object one in each)
+                if (string.Equals(one as string, what, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
         public static bool ValidateHelloAck(BridgeEnvelope env, out string failureReason)
         {
             return ValidateHelloAck(env, null, out failureReason);

@@ -201,6 +201,50 @@ internal sealed class CenterGame : CenterWorld
 
     internal override string About => "星枢局内版本 " + XingShuUICenter.GetShortRuntimeVersion() + "。源代码在 github.com/Breezecaresses/AstralParty-XingShu";
 
+    internal override Action Report => () =>
+    {
+        // The launcher has a form of its own, with more filled in. The website is for when it is closed, old or missing.
+        if (OpenLauncherForm())
+        {
+            XingShuUICenter.TellBoard("已在星枢启动器里打开反馈页");
+            return;
+        }
+#if XINGSHU_ANDROID_PREVIEW
+        const bool android = true;
+#else
+        const bool android = false;
+#endif
+        string runtime = XingShuUICenter.GetShortRuntimeVersion(), game = Application.version;
+        // On the clipboard too, for whoever asks in a group instead or finds the form empty.
+        GUIUtility.systemCopyBuffer = "插件 " + FeedbackLink.Versions(runtime, game);
+        Application.OpenURL(FeedbackLink.Address(runtime, game, android));
+        XingShuUICenter.TellBoard("已在浏览器打开反馈页，版本信息也复制好了");
+    };
+
+    private static bool OpenLauncherForm()
+    {
+#if XINGSHU_ANDROID_PREVIEW
+        // Only a launcher that knows this address answers to it. Otherwise startActivityIfNeeded throws.
+        try
+        {
+            using (var unity = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+            using (var activity = unity.GetStatic<AndroidJavaObject>("currentActivity"))
+            using (var uris = new AndroidJavaClass("android.net.Uri"))
+            using (var uri = uris.CallStatic<AndroidJavaObject>("parse", FeedbackLink.InLauncher))
+            using (var intent = new AndroidJavaObject("android.content.Intent", "android.intent.action.VIEW", uri))
+                return activity.Call<bool>("startActivityIfNeeded", intent, -1);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+#else
+        if (!XingShu.Bridge.XingShuBridgeClient.Instance.HubHasFeedbackForm) return false;
+        Application.OpenURL(FeedbackLink.InLauncher);
+        return true;
+#endif
+    }
+
     internal override List<CenterDeed> QuickDeeds()
     {
         var deeds = new List<CenterDeed>();

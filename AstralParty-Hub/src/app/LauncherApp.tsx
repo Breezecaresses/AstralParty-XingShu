@@ -10,6 +10,7 @@ import { DataPage, ToolsPage } from '../xs/launcher/IndexPages';
 import { ImportModsPage } from '../xs/launcher/ImportPage';
 import { SettingsPage } from '../xs/launcher/SettingsPage';
 import { PageTrouble } from '../xs/launcher/PageTrouble';
+import { feedbackDesk } from '../xs/launcher/feedback/feedbackDesk';
 import { DesktopLayout } from './layout/Layout';
 import '../App.css';
 import '../pages/player/library.css';
@@ -38,7 +39,7 @@ function LauncherLayout() {
     return () => { active = false; stop?.(); };
   }, [navigate]);
 
-  // 网页上的“用星枢启动器安装”会用 xingshu:// 唤起启动器，后端把它换成启动器里的一个地址交过来。
+  // 网页上的“用星枢启动器安装”、游戏里的“写反馈”会用 xingshu:// 唤起启动器，后端把它换成启动器里的一个地址交过来。
   // 这里只负责转到那个地址，装不装由用户在页面上决定。
   // 启动器原本没开时，地址先存在后端，等页面准备好了来取；已经开着时，后端直接发事件。
   // 先听事件、再去取，两步之间来的也不会漏。
@@ -47,7 +48,9 @@ function LauncherLayout() {
     let active = true;
     let stop: (() => void) | undefined;
     const open = (link: DeepLinkPayload | null | undefined) => {
-      if (active && link?.route?.startsWith('/extensions/launcher')) navigate(link.route);
+      if (!active || !link?.route) return;
+      if (link.route === '/feedback') feedbackDesk.open({ mod: 'system.runtime', platform: 'pc' });
+      else if (link.route.startsWith('/extensions/launcher')) navigate(link.route);
     };
     void listen<DeepLinkPayload>('xingshu:deep-link', ({ payload }) => {
       open(payload);

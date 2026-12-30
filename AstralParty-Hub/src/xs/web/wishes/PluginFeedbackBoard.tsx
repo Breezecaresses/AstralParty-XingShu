@@ -1,29 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import {
-  deletePluginFeedback,
-  fetchPluginFeedback,
-  togglePluginFeedbackVote,
-  usePlatformAccount,
-  type PluginFeedbackItem,
-  type PluginFeedbackKind,
-  type PluginFeedbackListResponse,
-  type PluginFeedbackPlatform,
-  type PluginFeedbackStatus,
-} from '../../../shared/platformAccountClient';
-import { Mark } from '../../launcher/Glyph';
-import { Head } from '../account/Head';
-import { Avatar } from '../Avatar';
-import { Clauses } from '../Clauses';
-import { Ago } from '../mod/Ago';
-import { useCatalog } from '../mods/catalog';
-import { usePointed, useStuck } from '../mods/Rows';
-import { Once } from '../Once';
-import { Pick } from '../Pick';
-import { Lens } from '../shapes';
-import { useZh } from '../shell';
-import { TwoStep } from '../TwoStep';
-import { whyNot } from '../whyNot';
+import { readFeedbackSeed, type FeedbackSeed } from '../../../shared/feedbackLink';
+import type { PluginFeedbackItem, PluginFeedbackKind, PluginFeedbackPlatform } from '../../../shared/platformAccountClient';
 import {
   FB_KINDS,
   FB_PLATFORMS,
@@ -32,224 +10,106 @@ import {
   fbLeadOf,
   fbPlatformName,
   fbStatusName,
-  pagesOf,
-  SYSTEM_TARGETS,
-} from './facts';
+  hasNews,
+} from '../../feedback/facts';
+import { FeedbackDetail } from '../../feedback/FeedbackDetail';
+import { lostText, MineLost } from '../../feedback/MineLost';
+import { NewDot } from '../../feedback/NewDot';
+import { hushFailed, hushSent, useSending } from '../../feedback/sending';
+import { modOf, targetOptions } from '../../feedback/targets';
+import { useFeedbackBoard, useFull, useSeen } from '../../feedback/useFeedbackBoard';
+import type { MineRow } from '../../feedback/useMine';
+import { writeWords } from '../../feedback/writeWords';
+import { Mark } from '../../launcher/Glyph';
+import { Head } from '../account/Head';
+import { Clauses } from '../Clauses';
+import { mainSpot, useHandOver } from '../focus';
+import { Ago } from '../mod/Ago';
+import { useCatalog } from '../mods/catalog';
+import { usePointed, useStuck } from '../mods/Rows';
+import { Once } from '../Once';
+import { Pick } from '../Pick';
+import { Lens } from '../shapes';
+import { useShell, useZh } from '../shell';
 import { HandleFeedback } from './HandleFeedback';
 import { WriteFeedback } from './WriteFeedback';
 
-const LINES = { zh: ['哪个插件不对，', '集中写这里。'], en: ['Plugin issue?', 'Report it here.'] };
-const PAGE_SIZE = 15;
-
-function FeedbackDetail({
-  item,
-  busy,
-  onVote,
-  onHandle,
-  onDelete,
-  hasModPage,
-}: {
-  item: PluginFeedbackItem;
-  busy: boolean;
-  onVote: () => void;
-  onHandle: () => void;
-  onDelete: () => void;
-  hasModPage: boolean;
-}) {
-  const zh = useZh();
-  return (
-    <>
-      <div className="xsws-ins-head">
-        <span className="xsws-badge" data-status={item.status}>
-          <i className="xsws-step" data-status={item.status} aria-hidden="true" />
-          {fbStatusName(item.status, zh)}
-        </span>
-        <span className="xsws-badge">{fbKindName(item.kind, zh)}</span>
-      </div>
-      <h3 className="xs-serif">{item.title}</h3>
-      <div className="xsws-ins-author">
-        <span className="xsws-ins-author-who">
-          <Avatar name={item.authorName} url={item.authorAvatarUrl} size={22} />
-          {item.authorName}
-          {item.canManage && item.authorUid !== null && <span>UID {item.authorUid}</span>}
-        </span>
-        <span>{fbPlatformName(item.platform, zh)}</span>
-        {item.appVersion && <span>{item.appVersion}</span>}
-        <Ago at={item.createdAt} />
-      </div>
-      {item.targetModName && (
-        <div className="xsws-ins-ref">
-          <strong>{zh ? '涉及插件' : 'Plugin'}</strong>
-          {hasModPage && item.targetModId ? (
-            <Link className="xs-link" to={`/mod/${encodeURIComponent(item.targetModId)}`}>
-              {item.targetModName}
-              <Mark name="go" />
-            </Link>
-          ) : (
-            item.targetModName
-          )}
-        </div>
-      )}
-      <p className="xsws-ins-detail">{item.detail}</p>
-      {item.adminReply ? (
-        <div className="xsws-ins-reply">
-          <div className="xsws-ins-reply-head">
-            <span>{item.repliedBy || (zh ? '星枢官方' : 'XingShu')}</span>
-            {item.repliedAt > 0 && <Ago at={item.repliedAt} />}
-          </div>
-          <p>{item.adminReply}</p>
-        </div>
-      ) : (
-        <div className="xsws-ins-ref">
-          {item.status === 'open'
-            ? zh ? '已收到这条反馈，等待排查回复。' : 'Received. Waiting for investigation.'
-            : zh ? `当前状态：${fbStatusName(item.status, zh)}。` : `Status: ${fbStatusName(item.status, zh)}.`}
-        </div>
-      )}
-      {item.canManage && item.contact && (
-        <div className="xsws-ins-contact">
-          <strong>{zh ? '联系方式（仅管理员可见）：' : 'Contact (admins only): '}</strong>
-          {item.contact}
-        </div>
-      )}
-      <div className="xsws-ins-acts">
-        <Once className="xsws-vote" aria-pressed={item.viewerVoted} aria-busy={busy || undefined} onPick={onVote}>
-          <Mark name={item.viewerVoted ? 'check' : 'plus'} />
-          {item.viewerVoted ? (zh ? '已标记同感' : 'Me too') : zh ? '我也是' : 'Me too'}
-          <b>{item.upvotes}</b>
-        </Once>
-        {item.canManage && (
-          <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={onHandle}>
-            {item.adminReply ? (zh ? '修改回复' : 'Edit reply') : zh ? '处理这一条' : 'Respond'}
-          </button>
-        )}
-        {item.canDelete && (
-          <TwoStep
-            className="xs-btn xs-btn--quiet xs-btn--sm"
-            label={zh ? '删除' : 'Delete'}
-            sure={zh ? '确定删除？' : 'Delete?'}
-            busy={busy}
-            onSure={onDelete}
-          />
-        )}
-      </div>
-    </>
-  );
-}
+const LINES = { zh: ['模组、启动器、网页，', '哪里不对写这里。'], en: ['Mods, launcher, site:', 'report it here.'] };
+/** 回复画出来这么久才算看过：一换过去黄点就没了，会不知道是哪一条有新进展。 */
+const READ = 1500;
+/** 指着已经了结的一条这么久才去读全文，一扫而过的不读。 */
+const REST = 300;
 
 export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null> }) {
   const zh = useZh();
-  const { user, token } = usePlatformAccount();
-  const authKey = `${user?.id ?? ''}:${token ? '1' : '0'}`;
+  const { openContact } = useShell();
   const [params, setParams] = useSearchParams();
   const { items: catalogMods } = useCatalog();
-  const initMod = params.get('mod') ?? '';
   const initWrite = params.get('write') === '1';
+  /** 从启动器、游戏或模组介绍页带来的，只在打开时读一次。 */
+  const [seed, setSeed] = useState<FeedbackSeed>(() => (initWrite ? readFeedbackSeed(params) : {}));
 
-  const [data, setData] = useState<PluginFeedbackListResponse | null>(null);
-  const [status, setStatus] = useState<'all' | PluginFeedbackStatus>('all');
-  const [kind, setKind] = useState<'all' | PluginFeedbackKind>('all');
-  const [platform, setPlatform] = useState<'all' | PluginFeedbackPlatform>('all');
-  const [modFilter, setModFilter] = useState<string>(initMod);
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [trouble, setTrouble] = useState('');
-  const [busyIds, setBusyIds] = useState<readonly string[]>([]);
+  // 是来写反馈的，清单不跟着筛：要看得到别人写过的。
+  const [startMod] = useState(() => (initWrite ? '' : (params.get('mod') ?? '')));
+  const board = useFeedbackBoard(startMod);
+  const { data, rows, mine, mineNews, showMine, status, look, kind, platform, modFilter, q, page, pages, loading, trouble, load, patch } = board;
   const [writing, setWriting] = useState(initWrite);
   const [handling, setHandling] = useState<PluginFeedbackItem | null>(null);
-  const [sent, setSent] = useState(false);
   const [expanded, setExpanded] = useState('');
   const [pickedId, setPickedId] = useState('');
   const barWatch = useRef<HTMLDivElement>(null);
   const stuck = useStuck(barWatch);
-  const reqSeq = useRef(0);
+  const hand = useHandOver();
 
   useEffect(() => {
     if (initWrite) {
       const next = new URLSearchParams(params);
-      next.delete('write');
+      // 模组也一起去掉：留着的话，刷新以后清单就被它筛了。
+      for (const name of ['write', 'mod', 'kind', 'on', 'v']) next.delete(name);
       setParams(next, { replace: true });
     }
-    // Only clear ?write=1 once on entry
+    // 只在打开时去掉一次。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const load = useCallback(async () => {
-    const seq = ++reqSeq.current;
-    setLoading(true);
-    setTrouble('');
-    try {
-      const res = await fetchPluginFeedback({
-        status,
-        kind,
-        platform,
-        mod: modFilter,
-        q,
-        page,
-        limit: PAGE_SIZE,
-      });
-      if (seq !== reqSeq.current) return;
-      setData(res);
-    } catch (err) {
-      if (seq !== reqSeq.current) return;
-      setTrouble(whyNot(err, zh, zh ? '插件反馈列表暂时没有读到，请稍后重试。' : 'Could not load feedback reports.'));
-    } finally {
-      if (seq === reqSeq.current) setLoading(false);
-    }
-  }, [status, kind, platform, modFilter, q, page, zh, authKey]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => void load(), q ? 220 : 0);
-    return () => window.clearTimeout(timer);
-  }, [load, q]);
-
   const { at, wide, hear, cross } = usePointed(box, '');
-  const items = data?.items ?? [];
-  const activeId = at || pickedId || items[0]?.id || '';
-  const selected = items.find((fb) => fb.id === activeId) ?? items[0];
-  const pages = data ? pagesOf(data.total, data.pageSize) : 1;
+  const activeId = at || pickedId || rows[0]?.id || '';
+  const selected = rows.find((row) => row.id === activeId) ?? rows[0];
 
-  const markBusy = (id: string, on: boolean) =>
-    setBusyIds((cur) => (on ? (cur.includes(id) ? cur : [...cur, id]) : cur.filter((x) => x !== id)));
+  // 看过了：右边正写着它，或者手机上展开了它。看全部时默认写着的第一条不算，不是自己要看的。
+  const reading = wide ? (showMine || (at || pickedId) === selected?.id ? selected : undefined) : rows.find((row) => row.id === expanded);
+  useSeen(reading, mine.see, READ);
+  useFull(wide ? selected : reading, mine.want, REST);
 
-  const vote = async (item: PluginFeedbackItem) => {
-    if (busyIds.includes(item.id)) return;
-    markBusy(item.id, true);
-    try {
-      const res = await togglePluginFeedbackVote(item.id);
-      setData((cur) =>
-        cur
-          ? {
-              ...cur,
-              items: cur.items.map((it) =>
-                it.id === item.id ? { ...it, upvotes: res.upvotes, viewerVoted: res.viewerVoted } : it,
-              ),
-            }
-          : cur,
-      );
-    } catch (err) {
-      setTrouble(whyNot(err, zh, zh ? '操作失败，请稍后重试。' : 'Vote failed.'));
-    } finally {
-      markBusy(item.id, false);
+  // 接着再写一条时，版本和在哪里多半还是一样的；哪里有问题就不一定了。
+  const forgetSeed = () => setSeed(({ platform: on, version }) => ({ platform: on, version }));
+  const sending = useSending((done) => {
+    if (done.at === 'failed') {
+      // 说不准有没有交上去的，要去清单里看，清单得是新的。
+      if (done.unsure) void load();
+      return;
     }
-  };
+    setWriting(false);
+    forgetSeed();
+    board.sent();
+  });
+  // 离开这一页，“已提交”就不再写着。
+  useEffect(() => hushSent, []);
 
-  const remove = async (item: PluginFeedbackItem) => {
-    if (busyIds.includes(item.id)) return;
-    markBusy(item.id, true);
-    try {
-      await deletePluginFeedback(item.id);
-      await load();
-    } catch (err) {
-      setTrouble(whyNot(err, zh, zh ? '删除失败，请稍后重试。' : 'Delete failed.'));
-    } finally {
-      markBusy(item.id, false);
-    }
-  };
-
-  const hasCatalogMod = (modId: string) => Boolean(modId && catalogMods.some((m) => m.id === modId || m.slug === modId));
-  const initialModName = catalogMods.find((m) => m.id === modFilter || m.slug === modFilter)?.name;
+  const hasCatalogMod = (modId: string) => Boolean(modOf(catalogMods, modId));
+  const detailOf = (id: string, item: PluginFeedbackItem | null, own: MineRow | undefined) =>
+    item ? (
+      <FeedbackDetail
+        item={item}
+        busy={board.isBusy(id)}
+        hasModPage={hasCatalogMod(item.targetModId)}
+        onVote={() => void board.vote(item)}
+        onHandle={() => setHandling(item)}
+        onDelete={() => void board.remove(item)}
+      />
+    ) : (
+      own && <MineLost row={own} onAgain={() => mine.again(id)} onForget={() => { mine.forget(id); hand(mainSpot); }} />
+    );
 
   return (
     <>
@@ -260,14 +120,17 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
               <Clauses text={fbLeadOf(data?.counts, zh)} />
             </p>
             <div className="xsw-acts">
-              <button type="button" className="xs-btn xs-btn--primary" onClick={() => { setSent(false); setWriting(true); }}>
+              <button type="button" className="xs-btn xs-btn--primary" onClick={() => { hushSent(); setWriting(true); }}>
                 <Mark name="plus" />
-                {zh ? '提交插件问题' : 'Report an issue'}
+                {zh ? '写问题反馈' : 'Report an issue'}
+              </button>
+              <button type="button" className="xs-btn xs-btn--quiet" onClick={openContact}>
+                {zh ? '急着解决，可以加 QQ 群问' : 'In a hurry? Ask in the QQ groups'}
               </button>
             </div>
           </Head>
           <p className="xsws-fine" role="status">
-            {sent ? (zh ? '问题反馈已提交，处理进度和回复会显示在列表里。' : 'Report submitted. Updates will appear here.') : ''}
+            {sending.at === 'sent' ? writeWords(zh).sent : ''}
           </p>
         </div>
 
@@ -277,24 +140,25 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
             <div className="xsl-types" role="group" aria-label={zh ? '按处理进度筛选' : 'Filter by status'}>
               <button
                 type="button"
-                aria-pressed={status === 'all'}
-                onClick={() => {
-                  setStatus('all');
-                  setPage(1);
-                }}
+                aria-pressed={!showMine && status === 'all'}
+                onClick={() => look('all')}
               >
                 {zh ? '全部' : 'All'}
                 <b>{data?.counts?.all ?? 0}</b>
               </button>
+              {mine.rows.length > 0 && (
+                <button type="button" className="xsws-own" aria-pressed={showMine} onClick={() => look('mine')}>
+                  {zh ? '我提交的' : 'Mine'}
+                  <b>{mine.rows.length}</b>
+                  {mineNews && <NewDot />}
+                </button>
+              )}
               {FB_STATUSES.map((st) => (
                 <button
                   key={st}
                   type="button"
-                  aria-pressed={status === st}
-                  onClick={() => {
-                    setStatus((cur) => (cur === st ? 'all' : st));
-                    setPage(1);
-                  }}
+                  aria-pressed={!showMine && status === st}
+                  onClick={() => look(st)}
                 >
                   <i className="xsws-step" data-status={st} aria-hidden="true" />
                   {fbStatusName(st, zh)}
@@ -304,45 +168,25 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
             </div>
           </div>
 
-          <div className="xsws-filters" data-id="">
+          {/* 自己写的没有几条，不用筛。 */}
+          {!showMine && <div className="xsws-filters" data-id="">
             <Pick
               boxed
-              label={zh ? '按插件筛选' : 'Plugin'}
+              label={zh ? '按哪里有问题筛选' : 'What has the problem'}
               value={modFilter}
-              onChange={(val) => {
-                setModFilter(val);
-                setPage(1);
-              }}
+              onChange={board.setModFilter}
             >
-              <option value="">{zh ? '全部插件' : 'All plugins'}</option>
-              <optgroup label={zh ? '星枢本体' : 'XingShu Core'}>
-                {SYSTEM_TARGETS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {zh ? s.zh : s.en}
-                  </option>
-                ))}
-              </optgroup>
-              {catalogMods.length > 0 && (
-                <optgroup label={zh ? '工坊模组与官方模块' : 'Workshop mods & modules'}>
-                  {catalogMods.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
+              <option value="">{zh ? '全部模组' : 'All mods'}</option>
+              {targetOptions(catalogMods, zh)}
             </Pick>
 
             <Pick
               boxed
-              label={zh ? '按端别筛选' : 'Platform'}
+              label={zh ? '按在哪里遇到的筛选' : 'Where it happened'}
               value={platform}
-              onChange={(val) => {
-                setPlatform(val as 'all' | PluginFeedbackPlatform);
-                setPage(1);
-              }}
+              onChange={(val) => board.setPlatform(val as 'all' | PluginFeedbackPlatform)}
             >
-              <option value="all">{zh ? '全部端别' : 'All platforms'}</option>
+              <option value="all">{zh ? '全部平台' : 'All platforms'}</option>
               {FB_PLATFORMS.map((p) => (
                 <option key={p} value={p}>
                   {fbPlatformName(p, zh)}
@@ -354,10 +198,7 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
               boxed
               label={zh ? '按类型筛选' : 'Issue type'}
               value={kind}
-              onChange={(val) => {
-                setKind(val as 'all' | PluginFeedbackKind);
-                setPage(1);
-              }}
+              onChange={(val) => board.setKind(val as 'all' | PluginFeedbackKind)}
             >
               <option value="all">{zh ? '全部类型' : 'All types'}</option>
               {FB_KINDS.map((k) => (
@@ -372,43 +213,42 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
               <input
                 type="search"
                 value={q}
-                placeholder={zh ? '搜插件或现象' : 'Search reports'}
-                aria-label={zh ? '搜索插件问题' : 'Search reports'}
-                onChange={(e) => {
-                  setQ(e.target.value);
-                  setPage(1);
-                }}
+                placeholder={zh ? '搜索反馈' : 'Search reports'}
+                aria-label={zh ? '搜索反馈' : 'Search reports'}
+                onChange={(e) => board.setQ(e.target.value)}
               />
             </label>
-          </div>
+          </div>}
 
           {trouble && (
             <p className="xsw-error" role="alert" style={{ marginTop: 12 }}>
-              {trouble}
+              {trouble.text}
             </p>
           )}
 
-          {data && !items.length && !trouble && (
+          {data && !rows.length && !trouble && (
             <p className="xsws-empty">
-              {q || status !== 'all' || kind !== 'all' || platform !== 'all' || modFilter
+              {board.filtered
                 ? zh ? '没有找到符合条件的反馈记录。' : 'No matching reports found.'
-                : zh ? '还没有人提交插件问题，遇到异常可以随时写第一条。' : 'No plugin issues reported yet.'}
+                : zh ? '暂无反馈。遇到问题可以写下第一条。' : 'No reports yet. You can write the first one.'}
             </p>
           )}
 
-          <ul className="xsws-list" data-old={(loading && items.length > 0) || undefined}>
-            {items.map((item) => {
-              const isOpen = !wide && expanded === item.id;
+          <ul className="xsws-list" data-old={(loading && !showMine && rows.length > 0) || undefined}>
+            {rows.map(({ id, item, own }) => {
+              const isOpen = !wide && expanded === id;
+              const now = item?.status ?? own?.mine.status ?? 'open';
               return (
                 <li
-                  key={item.id}
+                  key={id}
                   className="xsws-row"
-                  data-id={item.id}
-                  data-on={(wide && selected?.id === item.id) || undefined}
+                  data-id={id}
+                  data-on={(wide && selected?.id === id) || undefined}
                 >
                   <div className="xsws-row-head">
-                    <span className="xsws-step-box" aria-hidden="true">
-                      <i className="xsws-step" data-status={item.status} />
+                    <span className="xsws-step-box">
+                      <i className="xsws-step" data-status={now} aria-hidden="true" />
+                      {own && hasNews(own.mine) && <NewDot />}
                     </span>
                     <div className="xsws-row-body">
                       <button
@@ -416,34 +256,34 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
                         className="xsws-row-btn"
                         aria-expanded={wide ? undefined : isOpen}
                         onClick={() => {
-                          setPickedId(item.id);
-                          if (!wide) setExpanded((cur) => (cur === item.id ? '' : item.id));
+                          setPickedId(id);
+                          if (!wide) setExpanded((cur) => (cur === id ? '' : id));
                         }}
                       >
-                        {item.title}
+                        {item?.title ?? own?.mine.title}
                       </button>
-                      <p className="xsws-row-brief">{item.detail}</p>
+                      <p className="xsws-row-brief">{item ? item.detail : own && lostText(own, zh)}</p>
                       <div className="xsws-row-meta">
-                        <span className="xsws-badge" data-status={item.status}>
-                          {fbStatusName(item.status, zh)}
+                        <span className="xsws-badge" data-status={now}>
+                          {fbStatusName(now, zh)}
                         </span>
-                        {item.targetModName && (
+                        {item?.targetModName && (
                           <span className="xsws-badge xsws-badge--mod" data-type="tool">
                             {item.targetModName}
                           </span>
                         )}
-                        <span>{fbPlatformName(item.platform, zh)}</span>
-                        <span>{fbKindName(item.kind, zh)}</span>
-                        {item.adminReply && <span className="xsws-replied-dot">{zh ? '官方已回复' : 'Official reply'}</span>}
-                        <Ago at={item.createdAt} />
+                        {item && <span>{fbPlatformName(item.platform, zh)}</span>}
+                        {item && <span>{fbKindName(item.kind, zh)}</span>}
+                        {item?.adminReply && <span className="xsws-replied-dot">{zh ? '官方已回复' : 'Official reply'}</span>}
+                        <Ago at={item?.createdAt ?? own?.mine.at ?? 0} />
                       </div>
                     </div>
-                    {wide ? (
+                    {wide ? item && (
                       <Once
                         className="xsws-vote"
                         aria-pressed={item.viewerVoted}
-                        aria-busy={busyIds.includes(item.id) || undefined}
-                        onPick={() => void vote(item)}
+                        aria-busy={board.isBusy(item.id) || undefined}
+                        onPick={() => void board.vote(item)}
                       >
                         <Mark name={item.viewerVoted ? 'check' : 'plus'} />
                         {zh ? '我也是' : 'Me too'}
@@ -454,29 +294,20 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
                     )}
                   </div>
                   {isOpen && (
-                    <div className="xsws-inline">
-                      <FeedbackDetail
-                        item={item}
-                        busy={busyIds.includes(item.id)}
-                        hasModPage={hasCatalogMod(item.targetModId)}
-                        onVote={() => void vote(item)}
-                        onHandle={() => setHandling(item)}
-                        onDelete={() => void remove(item)}
-                      />
-                    </div>
+                    <div className="xsws-inline">{detailOf(id, item, own)}</div>
                   )}
                 </li>
               );
             })}
           </ul>
 
-          {pages > 1 && (
+          {!showMine && pages > 1 && (
             <nav className="xsws-pages" aria-label={zh ? '反馈页码' : 'Feedback pages'}>
               <button
                 type="button"
                 className="xs-btn xs-btn--outline"
                 aria-disabled={page <= 1 || undefined}
-                onClick={() => page > 1 && setPage(page - 1)}
+                onClick={() => page > 1 && board.setPage(page - 1)}
               >
                 {zh ? '上一页' : 'Previous'}
               </button>
@@ -485,7 +316,7 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
                 type="button"
                 className="xs-btn xs-btn--outline"
                 aria-disabled={page >= pages || undefined}
-                onClick={() => page < pages && setPage(page + 1)}
+                onClick={() => page < pages && board.setPage(page + 1)}
               >
                 {zh ? '下一页' : 'Next'}
               </button>
@@ -498,28 +329,21 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
         <aside className="xsl-side" aria-label={zh ? '正在看的反馈' : 'Selected report'} onKeyDown={(event) => cross(event, selected?.id)}>
           <div className="xsws-inspector">
             {selected ? (
-              <FeedbackDetail
-                item={selected}
-                busy={busyIds.includes(selected.id)}
-                hasModPage={hasCatalogMod(selected.targetModId)}
-                onVote={() => void vote(selected)}
-                onHandle={() => setHandling(selected)}
-                onDelete={() => void remove(selected)}
-              />
+              detailOf(selected.id, selected.item, selected.own)
             ) : (
               <div className="xsws-ins-empty">
                 <h3 className="xs-serif" style={{ fontSize: 22, marginBottom: 8 }}>
-                  {zh ? '这样写，修起来最快' : 'How to get issues fixed faster'}
+                  {zh ? '这样写，修起来最快' : 'How to get it fixed faster'}
                 </h3>
-                <p>{zh ? '提交插件或启动器异常时，带上这三项最省排查时间：' : 'Including these three details helps us reproduce quickly:'}</p>
+                <p>{zh ? '写上这三样：' : 'These three things help the most:'}</p>
                 <ul>
-                  <li>{zh ? '出问题的具体插件名称与运行端别（PC 四渠 / 安卓 PE）' : 'Exact plugin name and platform (PC channel or Android PE)'}</li>
-                  <li>{zh ? '启动器与核心版本号（如 v0.3.4 / r8.95）' : 'Launcher and runtime version (e.g. v0.3.4 / r8.95)'}</li>
-                  <li>{zh ? '触发步骤、局内模式以及是否有报错弹窗或画面错位' : 'Steps to reproduce, game mode, and visible error or overlap'}</li>
+                  <li>{zh ? '哪个模组，在电脑还是手机上，哪个游戏渠道' : 'Which mod, on PC or phone, and which game channel'}</li>
+                  <li>{zh ? '版本号，在启动器“检查与反馈”页可以一键复制' : 'The version. Copy it in one click from “Checks & feedback” in the launcher'}</li>
+                  <li>{zh ? '做了什么以后出现，有没有报错' : 'What you did before it happened, and any error shown'}</li>
                 </ul>
                 <p style={{ marginTop: 14 }}>
                   <Link className="xs-link" to="/bot?section=feedback">
-                    {zh ? '如果是 QQ 机器人指令问题，前往 Bot 反馈' : 'For QQ Bot command issues, use Bot Feedback'}
+                    {zh ? 'QQ 机器人的问题，前往 Bot 反馈' : 'For the QQ bot, use Bot feedback'}
                     <Mark name="go" />
                   </Link>
                 </p>
@@ -531,15 +355,12 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
 
       {writing && (
         <WriteFeedback
-          initialModId={modFilter || undefined}
-          initialModName={initialModName}
-          onClose={() => setWriting(false)}
-          onSent={() => {
+          seed={{ ...seed, mod: modFilter || seed.mod }}
+          onVoted={patch}
+          onClose={() => {
             setWriting(false);
-            setSent(true);
-            setStatus('all');
-            setPage(1);
-            void load();
+            forgetSeed();
+            if (hushFailed()) void load();
           }}
         />
       )}
@@ -548,11 +369,8 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
         <HandleFeedback
           item={handling}
           onClose={() => setHandling(null)}
-          onDone={(patch) => {
-            const id = handling.id;
-            setData((cur) =>
-              cur ? { ...cur, items: cur.items.map((it) => (it.id === id ? { ...it, ...patch } : it)) } : cur,
-            );
+          onDone={(next) => {
+            patch(handling.id, next);
             setHandling(null);
             void load();
           }}
