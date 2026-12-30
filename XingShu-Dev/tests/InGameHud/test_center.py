@@ -348,6 +348,11 @@ class CenterContracts(unittest.TestCase):
 
         self.assertIn("XingShuOverlayInput.ClearStaleFairyDrag(includeIdlePointer: true);", BOARD)
 
+        # The hand has to hear of it: otherwise the drop zone stays lit after a dragged card was taken away.
+        self.assertIn("HandCardOrganizerRuntime.NoteStoppedDrag(dragging);", overlay_input)
+        organizer = (ROOT / "Utilities/HandCardOrganizerRuntime.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("if (card == null) card = _stoppedCard;", organizer)
+
         for rel in (
             "Utilities/InsightView.cs",
             "Utilities/SelectRoleMapNameHint.cs",

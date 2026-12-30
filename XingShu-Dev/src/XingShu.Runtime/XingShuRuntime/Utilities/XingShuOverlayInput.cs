@@ -241,6 +241,7 @@ public sealed class XingShuOverlayInput : MonoBehaviour
 			catch
 			{
 			}
+			HandCardOrganizerRuntime.NoteStoppedDrag(dragging);
 		}
 	}
 
