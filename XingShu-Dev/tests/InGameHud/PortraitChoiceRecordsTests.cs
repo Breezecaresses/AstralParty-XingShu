@@ -4,7 +4,7 @@ using System.Linq;
 using Google.Protobuf.Collections;
 using XingShuRuntime.Utilities;
 
-// Standalone with Utilities/PortraitChoiceRecords.cs and Utilities/PortraitChoicePolicy.cs. The tables are stand-ins with the
+// Standalone with Utilities/PortraitChoiceRecords.cs, Utilities/PortraitChoicePolicy.cs and Utilities/PortraitEditions*.cs. The tables are stand-ins with the
 // names of the game, and its seven functions look into them the way they do there. Something else may write into the same
 // records: what it has put there has to survive, and whatever was only borrowed has to be put back.
 
@@ -114,7 +114,87 @@ internal static class PortraitChoiceRecordsTests
         EmptiedBefore();
         Pairs();
         WhichPair();
+        OlderEditions();
+        OlderWithoutAngel();
         Console.WriteLine("PASS: " + _checks + " portrait record checks");
+    }
+
+    // ── Older editions ──
+
+    // 108 has older ones of both versions, and the skin has nothing but these two pictures of the list.
+    private const string Large108 = "UT_Hero_Card_108", LargeAngel108 = "UT_Hero_Card_108_sfw";
+
+    private static SkinConfigure OneSkin(int skin, string large, string largeAngel, out SkinStandingPaintingConfigureItem item)
+    {
+        item = new SkinStandingPaintingConfigureItem(skin, largeAngel.Length > 0) { Large = large, LargeAngel = largeAngel };
+        var group = new SkinStandingPaintingConfigure { Id = 7 };
+        group.SkinStandingPaintingConfigureItems.Add(item);
+        var table = new SkinConfigure();
+        table.StandingPaintings.Add(group);
+        return table;
+    }
+
+    private static PortraitChoiceRecords Of(SkinConfigure table) =>
+        new PortraitChoiceRecords(table, new[] { new CharacterInfoConfigure { Id = Both, StandingPainting = 7, HeroType = CharacterType.Hero } });
+
+    private static void OlderEditions()
+    {
+        SkinConfigure table = OneSkin(5, Large108, LargeAngel108, out SkinStandingPaintingConfigureItem item);
+        PortraitChoiceRecords records = Of(table);
+        PortraitChoiceRecords.Skin skin = records.Of(Both).Single();
+        string before = item.Whole;
+        Check(skin.HasAngel, "the angel version is not seen");
+        // Of the pictures of a fight, those in the place that an edition has one for.
+        var struck = new PortraitEdition("", "") { Pictures = new[] { new PortraitPicture("bust5b_sfw", "", new string('0', 64), 1) } };
+        Check(skin.Struck(struck, out string hitAngel, out string hitUsual) && hitAngel == "bust5b_sfw" && hitUsual == item.Bust[1], "the pictures of a fight: " + hitAngel + ", " + hitUsual);
+        Check(!skin.Struck(PortraitEditions.All.First()[0], out _, out _), "an edition without a picture of a fight");
+        skin.Largest(out string angel, out string usual);
+        Check(angel == LargeAngel108 && usual == Large108, "the large pictures");
+        PortraitEdition[] angels = skin.Editions(Angel), usuals = skin.Editions(Usual);
+        Check(angels.Length == 3 && usuals.Length == 2 && angels[0] != usuals[0], "the editions of both versions");
+        foreach (int version in new[] { Angel, Usual })
+        {
+            PortraitEdition old = skin.Editions(version)[0];
+            string expected = old.At(version == Angel ? LargeAngel108 : Large108).Address;
+            var choices = new PortraitChoiceList();
+            choices.Set(Both, version);
+            Check(records.Put(choices, address => true, out int foreign, (one, asked) => asked == version && one == skin ? old : null) && foreign == 0, "the older edition is not put there");
+            foreach (bool on in new[] { true, false })
+            {
+                string[] shown = item.Shown(on);
+                Check(shown[0] == expected && shown[1] == expected, "the older edition of " + version + " is not shown with the switch " + on + ": " + shown[0]);
+                Check(shown[2] == "ready5" + (version == Angel ? "_sfw" : ""), "a picture without an older edition: " + shown[2]);
+                Check(shown[6] == "video5" + (version == Angel ? "_sfw" : ""), "the skill video was changed: " + shown[6]);
+            }
+            Check(!records.Put(choices, address => true, out _, (one, asked) => old), "the same again is something new");
+            Check(records.Put(choices, address => true, out _), "back to the edition of the game");
+            Check(item.Shown(false)[0] == (version == Angel ? LargeAngel108 : Large108), "the edition of the game is not shown again");
+            records.Put(choices, address => true, out _, (one, asked) => old);
+            // Whoever follows the game is never asked for an edition.
+            records.Put(new PortraitChoiceList(), address => true, out foreign, (one, asked) => old);
+            Check(item.Whole == before && foreign == 0, "not everything was put back");
+        }
+    }
+
+    private static void OlderWithoutAngel()
+    {
+        SkinConfigure table = OneSkin(6, "UT_Hero_Card_101", "", out SkinStandingPaintingConfigureItem item);
+        PortraitChoiceRecords records = Of(table);
+        PortraitChoiceRecords.Skin skin = records.Of(Both).Single();
+        string before = item.Whole;
+        Check(!skin.HasAngel && !skin.Both && skin.Editions(Angel).Length == 0 && skin.Editions(Usual).Length == 2, "a skin with only one version that was replaced");
+        skin.Largest(out string angel, out string usual);
+        Check(angel == usual && usual == "UT_Hero_Card_101", "its large picture");
+        PortraitEdition old = skin.Editions(Usual)[0];
+        var choices = new PortraitChoiceList();
+        choices.Set(Both, Usual);
+        Check(!records.Put(choices, address => true, out _), "there is nothing to change without an edition");
+        Check(records.Put(choices, address => true, out _, (one, asked) => old), "the older edition is not put there");
+        foreach (bool on in new[] { true, false }) Check(item.Shown(on)[0] == old.Pictures[0].Address, "the older edition is not shown with the switch " + on);
+        Check(records.Put(new PortraitChoiceList(), address => true, out int foreign) && foreign == 0 && item.Whole == before, "it was not put back");
+        // Somebody else changes it: it stays, but only what is of concern here is counted.
+        item.Large = "theirs";
+        Check(!records.Put(new PortraitChoiceList(), address => true, out foreign) && foreign == 0 && item.Large == "theirs", "a picture that is none of ours");
     }
 
     // ── The tables ──

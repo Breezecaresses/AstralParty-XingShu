@@ -46,6 +46,17 @@ internal static class CenterPortraitsTests
         SearchedByItsSkin();
         MoreSkinsThanFit();
         FoundFarBelow();
+        EveryEditionIsThere();
+        LookedAtAndTaken();
+        StillOnItsWay();
+        OnlyTheUsualVersion();
+        OnlyThatOfAFight();
+        WithoutAngelAmongOthers();
+        NothingToMiss();
+        NothingNearACover();
+        EditionsOfAllSkins();
+        OlderOnesAreCovered();
+        AGameNobodyKnows();
         EverythingHasItsRoom();
         Console.WriteLine("PASS: " + _checks + " checks of the window with the two pictures");
     }
@@ -271,11 +282,11 @@ internal static class CenterPortraitsTests
         var outside = new Outside();
         CenterWindow window = Opened(outside);
         Check(!Says(window, "图中是"), "there is only one");
-        Check(Says(window, "3 套皮肤里，只有这套有两个版本"), "nobody says why there is only one skin");
+        Check(Says(window, "3 套皮肤里，只有这套有其他版本"), "nobody says why there is only one skin");
         Press(window, "二号");
         Check(Says(window, "图中是乙"), "nobody says which of the skins the pictures are of");
-        Check(Says(window, "4 套皮肤里，这 3 套有两个版本"), "nobody says how many of the skins come in two versions");
-        Check(Says(window, "未列出的角色只有一个版本"), "nobody says why the others are not here");
+        Check(Says(window, "4 套皮肤里，这 3 套有其他版本"), "nobody says how many of the skins come in two versions");
+        Check(Says(window, "未列出的角色没有其他版本"), "nobody says why the others are not here");
     }
 
     // ── One skin and all of them ──
@@ -576,6 +587,315 @@ internal static class CenterPortraitsTests
         Same(LookSays(Page(outside, "丙")), "看图选择“丙”的版本", "a character is not found before a skin");
     }
 
+    // ── Older editions ──
+
+    // The editions in the row below a picture, each with what it says.
+    private static string Row(CenterWindow window, string card) => string.Join(" ", All(Named(window, card)).Where(node => node.Key != null && node.Key.StartsWith("edition-", StringComparison.Ordinal)).Select(node => node.Key.Substring("edition-".Length) + ":" + node.Says));
+
+    private static bool SaysIn(CenterWindow window, string card, string words) => All(Named(window, card)).Any(node => node.Text != null && node.Text.Contains(words));
+
+    private static string StateOf(CenterWindow window, string card) => string.Join(" ", Named(window, card).Children.Where(node => node.Text == "正在使用" || node.Text == "正在下载" || node.Text == "没有下载到" || node.Text == "游戏不支持" || node.Text == "启用后生效" || node.Text == "用这张" || node.Text == "全部用这版").Select(node => node.Text));
+
+    private static void PressEdition(CenterWindow window, int choice) => Named(window, "edition-" + choice).Press();
+
+    private static void EveryEditionIsThere()
+    {
+        var outside = new Outside();
+        outside.People[0].Both[0] = Outside.Older(11, "甲");
+        outside.Bind();
+        CenterWindow window = Opened(outside);
+        Pictures(window, "angel-11 usual-11", "the ones of the game come first");
+        Same(Row(window, "angel"), "11:看纯真天使第 1 版，2024-06 21:看纯真天使第 2 版，2025-06 1:看纯真天使第 3 版，现用", "the editions of the angel version");
+        Same(Row(window, "usual"), "12:看正常版第 1 版，3.1 版本 2:看正常版第 2 版，现用", "the editions of the usual version");
+        Check(SaysIn(window, "angel", "第 3 版 · 现用 · 2026-04"), "nobody says which one the picture shows");
+        foreach (CenterEdition one in outside.People[0].Both[0].Editions)
+        {
+            string card = one.Version == 1 ? "angel" : "usual";
+            PressEdition(window, one.Choice);
+            Check(All(Named(window, card)).Any(node => node.Shape == CenterShape.Art && node.Text == one.Art), one.Art + " cannot be seen");
+            Check(SaysIn(window, card, " · " + one.When) == one.When.StartsWith("20"), "what is no month is said to be one: " + one.When);
+            Check(SaysIn(window, card, one.Name) && (one.Note.Length == 0 || SaysIn(window, card, one.Note)), one.Art + " is not marked");
+            CenterNode art = All(Named(window, card)).Single(node => node.Shape == CenterShape.Art), place = Named(window, card).Children.Single(node => node.Key == "picture");
+            Check(art.X == 0f && art.Y == 0f && art.W == place.W && art.H == place.H, "an edition is not shown as a whole");
+        }
+        // All of the card below the picture belongs to them.
+        foreach (string card in new[] { "angel", "usual" })
+        {
+            CenterNode whole = Named(window, card), picture = whole.Children.Single(node => node.Key == "picture"), around = whole.Children.Single(node => node.Key == "editions");
+            Check(around.X == 0f && around.W == whole.W && Math.Abs(around.Y - picture.Y - picture.H) < .01f, "there is a gap around the editions where a click chooses the picture");
+        }
+        // Neither does a click between two of them.
+        foreach (string card in new[] { "angel", "usual" }) Named(window, card).Children.Single(node => node.Key == "editions").Press();
+        Same(outside.Saved, "|", "looking at an edition chose it");
+        // Nobody replaced those of this one.
+        Press(window, "二号");
+        PressSkin(window, 22);
+        Check(Row(window, "angel") == "" && !Says(window, "官方没有改过"), "there is a row for a skin that was never replaced");
+    }
+
+    private static void LookedAtAndTaken()
+    {
+        var outside = new Outside("2:1");
+        outside.People[1].Both[1] = Outside.Older(22, "乙");
+        outside.Bind();
+        CenterWindow window = Opened(outside, "二号");
+        PressSkin(window, 22);
+        PressEdition(window, 11);
+        Same(Marked(window), "", "what is only looked at is marked as chosen");
+        Same(StateOf(window, "angel"), "用这张", "what a click does");
+        Named(window, "angel").Press();
+        Same(outside.Saved, "2:1|2/22=a1", "the edition was not chosen");
+        Same(Marked(window), "angel", "the edition is not marked");
+        Same(Used(window), "angel", "the edition is not said to be shown");
+        CenterNode cell = Named(window, "skin-22");
+        Same(cell.Says, "乙，纯真天使第 1 版", "what is said of the skin");
+        // Less room for it there than in words.
+        Check(All(cell).Any(node => node.Text == "天使·第1版" || node.Text == "第1版"), "the badge of the skin");
+        Same(Badge(window, "二号"), "分皮肤", "the badge of the character");
+        // Every one of them, one after another.
+        foreach (int choice in new[] { 21, 1, 12, 2 })
+        {
+            PressEdition(window, choice);
+            Named(window, choice % 10 == 1 ? "angel" : "usual").Press();
+            Same(outside.Saved, choice == 21 ? "2:1|2/22=a2" : choice == 1 ? "2:1|" : choice == 12 ? "2:1,2/22:2|2/22=u1" : "2:1,2/22:2|", "the edition " + choice);
+            Same(Used(window), choice % 10 == 1 ? "angel" : "usual", "what is shown with the edition " + choice);
+        }
+        PressEdition(window, 12);
+        Named(window, "usual").Press();
+        // The window begins with what was chosen.
+        PressSkin(window, 23);
+        PressSkin(window, 22);
+        Check(All(Named(window, "usual")).Any(node => node.Shape == CenterShape.Art && node.Text == "usual-22-1"), "what was chosen is not what is shown first");
+        // All at once takes it away, and it comes back.
+        PressSkin(window, 0);
+        Press(window, Angel);
+        Same(outside.Saved, "2:1|", "all of the skins");
+        Press(window, Undo);
+        Same(outside.Saved, "2:1,2/22:2|2/22=u1", "the edition did not come back");
+        PressSkin(window, 22);
+        Press(window, Follow);
+        Same(outside.Saved, "2:1,2/22:0|", "one that follows the game has an edition");
+    }
+
+    private static void StillOnItsWay()
+    {
+        var outside = new Outside();
+        outside.People[0].Both[0] = Outside.Older(11, "甲");
+        outside.Bind();
+        CenterWindow window = Opened(outside);
+        PressEdition(window, 12);
+        Check(SaysIn(window, "usual", "正在下载立绘"), "nobody says that the picture is on its way");
+        outside.Ready = false;
+        Named(window, "usual").Press();
+        // An edition is for this skin alone. Another one that comes later still follows the game.
+        Same(outside.Saved, "1/11:2|1/11=u1", "the only skin of somebody");
+        Same(StateOf(window, "usual"), "正在下载", "it is said to be shown before it is there");
+        Same(Marked(window), "usual", "it is not marked while it is on its way");
+        outside.Lost = true;
+        Same(StateOf(window, "usual"), "没有下载到", "nobody says that it did not come");
+        Check(SaysIn(window, "usual", "没有下载到这张立绘，稍后会自动再试"), "nobody says why there is no picture");
+        outside.Fits = false;
+        Same(StateOf(window, "usual"), "游戏不支持", "nobody says that the game cannot show it");
+        outside.Fits = true;
+        // Until then the game shows its own.
+        PressEdition(window, 2);
+        Same(Used(window), "usual", "what the game shows until then");
+        outside.Ready = true;
+        PressEdition(window, 12);
+        Same(StateOf(window, "usual"), "正在使用", "it has come");
+        outside.On = false;
+        Same(StateOf(window, "usual"), "启用后生效", "it is turned off");
+        // Whoever has only one skin has the badge itself.
+        Press(window, "关闭");
+        Check(All(Seen(window).First(node => node.Says == "一号，正常版第 1 版")).Any(node => node.Text == "正常·第1版" || node.Text == "第1版"), "the badge on the page");
+    }
+
+    // There are only pictures of a fight for the older one, so all of them are shown as they are then.
+    private static void OnlyThatOfAFight()
+    {
+        var outside = new Outside();
+        CenterSkin skin = outside.People[0].Both[0] = Outside.Skin(11, "甲", true);
+        outside.Bind();
+        Check(Says(Opened(outside), "只有应战时的画面不同"), "nobody says that it only looks different in a fight");
+        skin.Elsewhere = true;
+        CenterWindow window = Opened(outside);
+        Check(Says(window, "图中是应战时的画面") && !Says(window, "只有应战时的画面不同"), "it is said to look different in a fight only");
+    }
+
+    private static void OnlyTheUsualVersion()
+    {
+        foreach (bool angels in new[] { false, true })
+        {
+            var outside = new Outside { Angels = angels };
+            CenterSkin skin = outside.People[0].Both[0] = Outside.Older(11, "甲");
+            skin.Single = true;
+            skin.Angel = skin.Usual;
+            skin.Editions.RemoveAll(one => one.Version == 1);
+            outside.Bind();
+            CenterWindow window = Opened(outside);
+            Check(Says(window, "这套皮肤没有纯真天使版本") && Named(window, "angel").Press == null, "a version that is not there can be chosen");
+            Pictures(window, "usual-11", "the only version there is, as the game shows it");
+            Same(Used(window), "usual", "the only version is not the one that is shown");
+            Check(Says(window, "现在是正常版"), "it follows the game to a version that is not there");
+            PressEdition(window, 12);
+            // Nobody asked for this one while the game is on the angels.
+            Pictures(window, angels ? "" : "usual-11-1", "an older one");
+            Named(window, "usual").Press();
+            Same(outside.Saved, "1/11:2|1/11=u1", "the older one was not chosen");
+            // Saved in another way, or before it lost its angel version.
+            outside.Choices.Text = "1:1";
+            outside.Editions.Text = "";
+            PressEdition(window, 2);
+            Same(Used(window), "usual", "what is shown for a version that is not there");
+            Same(Skins(window), "0:甲，跟随游戏", "the skin is marked with a version that it does not have");
+            Same(Marked(window), "follow", "the skin says one thing and its pictures another");
+        }
+    }
+
+    // It looks the same with either version, so it neither keeps the others from being the version of the character nor
+    // changes that. What the page says of all skins is also true for one that comes later.
+    private static void WithoutAngelAmongOthers()
+    {
+        foreach (int[] order in new[] { new[] { 21, 22, 23 }, new[] { 22, 23, 21 }, new[] { 22, 21, 23 } })
+            foreach (int version in new[] { 1, 2 })
+            {
+                var outside = new Outside();
+                CenterSkin single = outside.People[1].Both[0] = Outside.Older(21, "初始");
+                single.Single = true;
+                single.Angel = single.Usual;
+                single.Editions.RemoveAll(one => one.Version == 1);
+                outside.Bind();
+                CenterWindow window = Opened(outside, "二号");
+                foreach (int skin in order)
+                {
+                    if (skin == 21 && version == 1) continue;
+                    PressSkin(window, skin);
+                    Named(window, version == 1 ? "angel" : "usual").Press();
+                }
+                PressSkin(window, 0);
+                string what = string.Join(" ", order) + " with " + version;
+                Same(Marked(window), version == 1 ? "angel" : "usual", "what all of them have: " + what);
+                Same(Used(window), version == 1 ? "angel" : "usual", "what is shown of all of them: " + what);
+                Check(outside.Choices.Of(2, 99) == version, "a skin that comes later has another version than the page says: " + what + ": " + outside.Saved);
+                PressSkin(window, 21);
+                if (version == 1) Same(Marked(window), "follow", "it is marked with a version that it does not have: " + what);
+                // To choose something for it does not speak for the others.
+                Named(window, "usual").Press();
+                Check(outside.Choices.Of(2, 99) == version && outside.Choices.Of(2, 22) == version, "it changed the others: " + outside.Saved);
+                PressSkin(window, 0);
+                Same(Marked(window), version == 1 ? "angel" : "usual", "it speaks against the others: " + what);
+                // An older edition does make a difference.
+                PressSkin(window, 21);
+                PressEdition(window, 12);
+                Named(window, "usual").Press();
+                PressSkin(window, 0);
+                Same(Marked(window), "", "an older edition among them: " + what);
+            }
+    }
+
+    // Where there is no button a click below the picture is one for it, as everywhere else on the card.
+    private static void NothingToMiss()
+    {
+        var outside = new Outside();
+        CenterSkin skin = outside.People[1].Both[1] = Outside.Older(22, "乙");
+        skin.Editions.RemoveAll(one => one.Version == 2);
+        outside.Bind();
+        CenterWindow window = Opened(outside, "二号");
+        Func<string, bool> stops = card => Named(window, card).Children.Single(node => node.Key == "editions").Press != null;
+        PressSkin(window, 22);
+        Check(stops("angel") && !stops("usual"), "the only edition there is cannot be chosen below its picture");
+        PressSkin(window, 0);
+        foreach (string card in new[] { "angel", "usual" })
+            if (Named(window, card).Children.Any(node => node.Key == "editions")) Check(!stops(card), "nothing happens below the " + card + " picture of all skins");
+    }
+
+    // Near a picture that is covered a click must not choose it either. Only the line at the bottom does.
+    private static void NothingNearACover()
+    {
+        var outside = new Outside { Angels = true };
+        CenterSkin skin = outside.People[1].Both[1] = Outside.Older(22, "乙");
+        skin.Editions.RemoveAll(one => one.Version == 2);
+        outside.Bind();
+        CenterWindow window = Opened(outside, "二号");
+        foreach (int id in new[] { 22, 0 })
+        {
+            PressSkin(window, id);
+            CenterNode card = Named(window, "usual");
+            Check(card.Children.Any(node => node.Key == "cover"), "the usual version is not covered: " + id);
+            Check(card.Children.Where(node => node.Key == "editions").All(node => node.Press != null), "a click below the cover chooses the usual version: " + id);
+        }
+    }
+
+    private static void EditionsOfAllSkins()
+    {
+        var outside = new Outside();
+        outside.People[1].Both[1] = Outside.Older(22, "乙");
+        outside.People[1].Both.Add(Outside.Older(24, "戊"));
+        outside.People[1].Both[3].Single = true;
+        outside.People[1].Both[3].Angel = outside.People[1].Both[3].Usual;
+        outside.Bind();
+        CenterWindow window = Opened(outside, "二号");
+        Check(Row(window, "angel") == "" && Row(window, "usual") == "", "an edition of one skin can be given to all of them");
+        Check(SaysIn(window, "angel", "先点左边的一套皮肤") && SaysIn(window, "usual", "先点左边的一套皮肤"), "nobody says how to get to the editions");
+        Press(window, Angel);
+        Same(outside.Saved, "2:1|", "all of the skins");
+        Same(StateOf(window, "angel"), "正在使用", "one skin without an angel version speaks against all the others");
+        // A skin without an angel version says nothing about those that have both.
+        outside.Choices.Text = "2/21:2,2/22:2,2/23:2";
+        PressSkin(window, 24);
+        Named(window, "usual").Press();
+        Same(outside.Saved, "2/21:2,2/22:2,2/23:2,2/24:2|", "the version of a skin without an angel version became that of the character");
+        PressSkin(window, 0);
+        Press(window, Angel);
+        outside.Editions.Set(2, 22, "a1");
+        Same(Marked(window), "", "one of them has an older edition");
+        Check(Says(window, "各套皮肤的设置不同"), "nobody says that they are not the same");
+        // Nor are they when the last of them gets the version of the others.
+        outside.Choices.Text = "2:2,2/21:1,2/22:1";
+        outside.Editions.Text = "2/22=a1";
+        PressSkin(window, 23);
+        Named(window, "angel").Press();
+        Same(outside.Saved, "2:2,2/21:1,2/22:1,2/23:1|2/22=a1", "the version of all the skins became that of the character in spite of an edition");
+    }
+
+    private static void OlderOnesAreCovered()
+    {
+        var outside = new Outside { Angels = true };
+        outside.People[0].Both[0] = Outside.Older(11, "甲");
+        outside.Bind();
+        CenterWindow window = Opened(outside);
+        Pictures(window, "angel-11", "the usual picture is there before anybody asked for it");
+        PressEdition(window, 12);
+        Pictures(window, "angel-11", "an older usual picture is there before anybody asked for it");
+        Press(window, Uncover);
+        Pictures(window, "angel-11 usual-11-1", "the older one was asked for");
+        PressEdition(window, 11);
+        Pictures(window, "angel-11-1 usual-11-1", "an older one of the angel version");
+        Press(window, "关闭");
+        Press(window, Look);
+        Pictures(window, "angel-11", "the window was opened again");
+    }
+
+    // Which of them the game has cannot be said then. All are there, and the one of the game besides.
+    private static void AGameNobodyKnows()
+    {
+        var outside = new Outside();
+        CenterSkin skin = outside.People[0].Both[0] = Outside.Older(11, "甲");
+        CenterEdition last = skin.Editions.Find(one => one.Choice == 1);
+        last.Choice = 31;
+        last.Art = "angel-11-3";
+        skin.Editions.Insert(3, new CenterEdition { Choice = 1, Name = "现用", Note = "还没核对", Art = "angel-11" });
+        outside.Bind();
+        CenterWindow window = Opened(outside);
+        Same(Row(window, "angel"), "11:看纯真天使第 1 版，2024-06 21:看纯真天使第 2 版，2025-06 31:看纯真天使第 3 版，2026-04 1:看纯真天使现用", "all of them and the one of the game");
+        Pictures(window, "angel-11 usual-11", "the one of the game comes first");
+        Check(SaysIn(window, "angel", "还没核对"), "nobody says why it has no number");
+        PressEdition(window, 31);
+        Named(window, "angel").Press();
+        Same(outside.Saved, "1/11:1|1/11=a3", "the last one that is known");
+        HasRoom(Named(window, "window"), "four of them");
+    }
+
     // ── Room for all of it ──
 
     private static void MoreSkinsThanFit()
@@ -640,6 +960,8 @@ internal static class CenterPortraitsTests
         {
             var outside = new Outside(saved) { Mobile = mobile, Angels = angels, On = on };
             outside.People[2] = Outside.Many(8);
+            outside.People[0].Both[0] = Outside.Older(11, "甲");
+            outside.People[1].Both[1] = Outside.Older(22, "乙");
             // Nobody has a name like that, but words may be long in other ways.
             outside.People.Add(new CenterPortrait { Id = 4, Name = "名字特别长的一位角色还要更长", Skins = 6, Both = { Outside.Skin(41, "名字也特别长的一套皮肤还要更长"), Outside.Skin(42, "应战", true), Outside.Skin(43, "丁") } });
             outside.Bind();
@@ -721,7 +1043,10 @@ internal static class CenterPortraitsTests
     private sealed class Outside : CenterWorld
     {
         internal bool Angels, Mobile, On = true;
+        internal bool Ready = true, Lost, Fits = true;
         internal readonly PortraitChoiceList Choices;
+        internal readonly PortraitEditionList Editions = new PortraitEditionList();
+        internal string Saved => Choices.Text + "|" + Editions.Text;
         // The first one has a single skin to choose for. Of the others some only look different in a fight.
         internal readonly List<CenterPortrait> People = new List<CenterPortrait>
         {
@@ -731,6 +1056,21 @@ internal static class CenterPortraitsTests
         };
 
         internal static CenterSkin Skin(int id, string name, bool fight = false) => new CenterSkin { Id = id, Name = name, Icon = "icon-" + id, Angel = "angel-" + id, Usual = "usual-" + id, Fight = fight };
+
+        // Two older ones of the angel version and one of the usual.
+        internal static CenterSkin Older(int id, string name)
+        {
+            CenterSkin skin = Skin(id, name);
+            skin.Editions = new List<CenterEdition>
+            {
+                new CenterEdition { Choice = 11, Id = "a1", Name = "第 1 版", When = "2024-06", Note = "等待室的图没找到，不换", Art = "angel-" + id + "-1" },
+                new CenterEdition { Choice = 21, Id = "a2", Name = "第 2 版", When = "2025-06", Art = "angel-" + id + "-2" },
+                new CenterEdition { Choice = 1, Id = "a3", Name = "第 3 版", When = "2026-04", Art = "angel-" + id },
+                new CenterEdition { Choice = 12, Id = "u1", Name = "第 1 版", When = "3.1 版本", Note = "游戏 3.1 版本时在用", Art = "usual-" + id + "-1" },
+                new CenterEdition { Choice = 2, Id = "u2", Name = "第 2 版", When = "2026-09", Art = "usual-" + id },
+            };
+            return skin;
+        }
 
         internal static CenterPortrait Many(int count) => new CenterPortrait { Id = 3, Name = "三号", Skins = count, Both = Enumerable.Range(301, count).Select(id => Skin(id, "第" + (id - 300) + "套")).ToList() };
 
@@ -744,12 +1084,40 @@ internal static class CenterPortraitsTests
         // Like PortraitChoiceOf in CenterBindings.View.cs, which needs the game. test_center.py looks at that one.
         internal void Bind() => Store.Many("portrait-choice/who", People.ConvertAll(who =>
         {
-            int[] skins = who.Both.ConvertAll(one => one.Id).ToArray();
-            CenterBinding[] each = Array.ConvertAll(skins, skin => new CenterBinding { Read = () => Choices.Of(who.Id, skin), Write = choice => Choices.Set(who.Id, skin, (int)choice, skins), Picks = true });
+            int[] told = who.Told, none = new int[0];
+            CenterBinding[] each = who.Both.ConvertAll(skin => new CenterBinding
+            {
+                Read = () => skin.Numbered(Choices.Of(who.Id, skin.Id), Editions.Of(who.Id, skin.Id)), Picks = true,
+                Write = choice =>
+                {
+                    string id = skin.IdOf((int)choice);
+                    Choices.Set(who.Id, skin.Id, (int)choice % CenterEdition.Step, Editions.Alike(who.Id, skin.Id, id, Array.IndexOf(told, skin.Id) < 0 ? none : told));
+                    Editions.Set(who.Id, skin.Id, id);
+                },
+            }).ToArray();
             return new CenterBinding
             {
-                Read = () => Array.TrueForAll(each, one => one.Read() == each[0].Read()) ? each[0].Read() : -1f, Write = choice => Choices.Set(who.Id, (int)choice), Picks = true,
-                Each = each, Keep = () => Choices.Keep(who.Id),
+                Read = () => who.Common(i => each[i].Read()), Picks = true,
+                Write = choice =>
+                {
+                    if (choice >= CenterEdition.Step)
+                    {
+                        each[0].Write(choice);
+                        return;
+                    }
+                    Choices.Set(who.Id, (int)choice);
+                    Editions.Clear(who.Id);
+                },
+                Each = each,
+                Keep = () =>
+                {
+                    Action back = Choices.Keep(who.Id), editions = Editions.Keep(who.Id);
+                    return () =>
+                    {
+                        back();
+                        editions();
+                    };
+                },
             };
         }).ToArray());
 
@@ -757,6 +1125,10 @@ internal static class CenterPortraitsTests
 
         internal override List<CenterPortrait> Portraits => People;
         internal override bool AngelNow => Angels;
+        internal override bool ArtLost(string address) => Lost;
+        internal override bool EditionReady(string id) => Ready;
+        internal override bool EditionLost(string id) => Lost;
+        internal override bool EditionsFit => Fits;
         internal override bool IsMobile => Mobile;
         internal override bool Available(CenterFeature feature) => feature.Id == "portrait-choice";
         internal override List<CenterFeature> Plugins() => new List<CenterFeature>();

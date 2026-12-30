@@ -75,13 +75,18 @@ internal sealed class PortraitChoiceRecords
     /// Has every skin shown in the version that was chosen for it. What is neither as it was left here nor as the game
     /// had it was changed by somebody else, and stays: their number is <paramref name="foreign"/>. A skill video is only given
     /// another address when the game has <paramref name="there"/> something, because a match does not begin without it.
+    /// A skin can have an older edition of its version (<paramref name="editions"/>, by its character and number), or null.
     /// Returns whether the game has other pictures than before.
     /// </summary>
-    internal bool Put(PortraitChoiceList choices, Func<string, bool> there, out int foreign)
+    internal bool Put(PortraitChoiceList choices, Func<string, bool> there, out int foreign, Func<Skin, int, PortraitEdition> editions = null)
     {
         bool changed = false;
         foreign = 0;
-        foreach (Skin skin in _all) changed |= skin.Put(choices.Of(skin.Character, skin.ItemId), there, ref foreign);
+        foreach (Skin skin in _all)
+        {
+            int choice = choices.Of(skin.Character, skin.ItemId);
+            changed |= skin.Put(choice, PortraitChoicePolicy.Fixed(choice) ? editions?.Invoke(skin, choice) : null, there, ref foreign);
+        }
         return changed;
     }
 
@@ -138,6 +143,33 @@ internal sealed class PortraitChoiceRecords
             }
         }
 
+        /// <summary>There is an angel version of it at all.</summary>
+        internal bool HasAngel
+        {
+            get
+            {
+                for (int kind = 0; kind < Kinds; kind++)
+                    if (_was[kind * 2 + 1].Length > 0) return true;
+                return false;
+            }
+        }
+
+        /// <summary>The large pictures of both versions, as the game has them.</summary>
+        internal void Largest(out string angel, out string usual)
+        {
+            usual = First(_was[Large * 2]);
+            angel = _was[Large * 2 + 1].Length > 0 ? First(_was[Large * 2 + 1]) : usual;
+        }
+
+        /// <summary>All editions there were of one of its versions, or none if its pictures were never replaced.</summary>
+        internal PortraitEdition[] Editions(int version)
+        {
+            var addresses = new List<string>();
+            for (int kind = 0; kind < Kinds; kind++)
+                if (kind != Video) addresses.AddRange(_was[kind * 2 + (version == PortraitChoicePolicy.Angel ? 1 : 0)]);
+            return PortraitEditions.Of(addresses);
+        }
+
         /// <summary>
         /// Two pictures to tell the versions apart by: those of the waiting room, or the large ones where only these are
         /// different. A skin that only looks different when it is attacked has those of that moment (<paramref name="fight"/>).
@@ -155,16 +187,32 @@ internal sealed class PortraitChoiceRecords
             return usual != angel;
         }
 
+        /// <summary>The two pictures of a fight in the place of one of these, for an edition that has no others.</summary>
+        internal bool Struck(PortraitEdition edition, out string angel, out string usual)
+        {
+            string[] usuals = _was[Busts * 2], angels = _was[Busts * 2 + 1];
+            int at = Array.FindIndex(usuals, one => edition.At(one) != null);
+            if (at < 0) at = Array.FindIndex(angels, one => edition.At(one) != null);
+            usual = At(usuals, Math.Max(at, 0));
+            angel = angels.Length > 0 ? At(angels, Math.Max(at, 0)) : usual;
+            return at >= 0;
+        }
+
         private static string At(string[] place, int at) => place.Length > 0 ? place[Math.Min(at, place.Length - 1)] : "";
 
-        internal bool Put(int choice, Func<string, bool> there, ref int foreign)
+        internal bool Put(int choice, PortraitEdition edition, Func<string, bool> there, ref int foreign)
         {
             bool changed = false;
             for (int kind = 0; kind < Kinds; kind++)
             {
                 string[] usual = _was[kind * 2], angel = _was[kind * 2 + 1];
-                // There is only one version of this.
-                if (angel.Length == 0) continue;
+                if (edition != null && kind != Video)
+                {
+                    if (choice == PortraitChoicePolicy.Angel) angel = edition.Swap(angel);
+                    else usual = edition.Swap(usual);
+                }
+                // There is only one version of this, and it is that of the game, now and before.
+                if (angel.Length == 0 && Same(usual, _now[kind * 2]) && Same(usual, _was[kind * 2])) continue;
                 int put = choice;
                 if (kind == Video && PortraitChoicePolicy.Fixed(put) && !there(First(put == PortraitChoicePolicy.Angel ? angel : usual))) put = PortraitChoicePolicy.Follow;
                 PortraitChoicePolicy.Places(put, usual, angel, out string[] inUsual, out string[] inAngel);

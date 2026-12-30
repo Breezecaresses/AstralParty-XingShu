@@ -680,6 +680,9 @@ internal static class XingShuConfigKeys
 	internal const bool PortraitChoiceEnabledDefault = true;
 	internal const string PortraitChoices = "XINGSHU_PORTRAIT_CHOICES";
 	internal const string PortraitChoicesDefault = "";
+	// 其中选了官方旧版立绘的皮肤。写成“角色编号/皮肤编号=版本编号”，版本编号见 PortraitEditions.Table.cs。只在皮肤选了那一版所属的纯真天使或正常版时有效。
+	internal const string PortraitEditions = "XINGSHU_PORTRAIT_EDITIONS";
+	internal const string PortraitEditionsDefault = "";
 
 	// 功能中心界面风格 (0=原版精致 UI 皮肤, 1=毛玻璃圆角通透框架, 2=漫画贴纸风皮肤)
 	internal const string UiCenterStyle = "XINGSHU_UI_CENTER_STYLE";
