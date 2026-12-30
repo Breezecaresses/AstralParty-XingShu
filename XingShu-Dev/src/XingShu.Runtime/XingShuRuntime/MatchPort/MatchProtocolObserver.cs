@@ -42,6 +42,9 @@ namespace XingShuRuntime.MatchPort
         private SelectEventS2CRPC.OnSelectEventS2CServerDelegate _prevSelectEvent;
         private SelectEventS2CRPC.OnSelectEventS2CServerDelegate _wrapSelectEvent;
 
+        private TriggerEventS2CRPC.OnTriggerEventS2CServerDelegate _prevTriggerEvent;
+        private TriggerEventS2CRPC.OnTriggerEventS2CServerDelegate _wrapTriggerEvent;
+
         private SelectRelicS2CRPC.OnSelectRelicS2CServerDelegate _prevSelectRelic;
         private SelectRelicS2CRPC.OnSelectRelicS2CServerDelegate _wrapSelectRelic;
 
@@ -391,6 +394,7 @@ namespace XingShuRuntime.MatchPort
                                 {
                                     double now = ThinkingClock.RealSeconds();
                                     Showcase.RecordFannyEventSelection(model.PlayerId, model.EventId, now);
+                                    OwnShops.Happened(model.EventId);
                                 }
                             }
                             catch { }
@@ -403,6 +407,28 @@ namespace XingShuRuntime.MatchPort
                     {
                         _prevSelectEvent = cur;
                         rpc.SelectEventS2C.OnSelectEventS2CServerCallBackAsync = _wrapSelectEvent;
+                    }
+                }
+
+                // 3b. TriggerEventS2C
+                if (rpc.TriggerEventS2C != null)
+                {
+                    var cur = rpc.TriggerEventS2C.OnTriggerEventS2CServerCallBackAsync;
+                    if (_wrapTriggerEvent == null)
+                    {
+                        _wrapTriggerEvent = (TriggerEventS2C model, int err, bool dispatch) =>
+                        {
+                            if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
+                            try { if (err == 0 && model != null) OwnShops.Happened(model.EventId); } catch { }
+                            return _prevTriggerEvent != null
+                                ? ShieldRpcCallback(() => _prevTriggerEvent(model, err, dispatch), "MatchProtocolObserver.TriggerEvent")
+                                : UniTask.CompletedTask;
+                        };
+                    }
+                    if (cur != _wrapTriggerEvent && cur != null)
+                    {
+                        _prevTriggerEvent = cur;
+                        rpc.TriggerEventS2C.OnTriggerEventS2CServerCallBackAsync = _wrapTriggerEvent;
                     }
                 }
 
@@ -721,6 +747,8 @@ namespace XingShuRuntime.MatchPort
                     _rpc.PVEShopBuyS2C.OnPVEShopBuyS2CServerCallBackAsync = _prevPveShopBuy;
                 if (_rpc.SelectEventS2C != null && _wrapSelectEvent != null && _rpc.SelectEventS2C.OnSelectEventS2CServerCallBackAsync == _wrapSelectEvent)
                     _rpc.SelectEventS2C.OnSelectEventS2CServerCallBackAsync = _prevSelectEvent;
+                if (_rpc.TriggerEventS2C != null && _wrapTriggerEvent != null && _rpc.TriggerEventS2C.OnTriggerEventS2CServerCallBackAsync == _wrapTriggerEvent)
+                    _rpc.TriggerEventS2C.OnTriggerEventS2CServerCallBackAsync = _prevTriggerEvent;
                 if (_rpc.SelectRelicS2C != null && _wrapSelectRelic != null && _rpc.SelectRelicS2C.OnSelectRelicS2CServerCallBackAsync == _wrapSelectRelic)
                     _rpc.SelectRelicS2C.OnSelectRelicS2CServerCallBackAsync = _prevSelectRelic;
                 if (_rpc.ShopBuyS2C != null && _wrapShopBuy != null && _rpc.ShopBuyS2C.OnShopBuyS2CServerCallBackAsync == _wrapShopBuy)
@@ -783,6 +811,7 @@ namespace XingShuRuntime.MatchPort
             if (model == null || ReferenceEquals(_lastObservedPredict, model)) return;
             _lastObservedPredict = model;
             ObserveMonsterGate(model);
+            OwnShops.Observe(model);
 
             int round = ResolveCurrentRound(model.RoomRound);
             double now = ThinkingClock.RealSeconds();
@@ -1054,6 +1083,7 @@ namespace XingShuRuntime.MatchPort
 
         private static void HandleBuyRelic(BuyRelicS2C model)
         {
+            OwnShops.Bought(model);
             if (model.Select <= 0) return;
             int round = ResolveCurrentRound(0);
             double now = ThinkingClock.RealSeconds();

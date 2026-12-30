@@ -42,7 +42,7 @@ namespace XingShuRuntime.Core
     internal enum XingShuInputCaptureMode { KeyboardOnly }
     internal static class XingShuConfigKeys
     {
-        internal const string SpeedHotkey = "XINGSHU_CONFIG_SPEED_HOTKEY", StaticPortraitHotkey = "XINGSHU_STATIC_HOTKEY", AssistHotkey = "XINGSHU_ASSIST_HOTKEY", HandOrganizerHotkey = "XINGSHU_HAND_ORG_HOTKEY", ActionAssistSkipShopHotkey = "XINGSHU_ACTION_ASSIST_SKIP_SHOP_HOTKEY", ActionAssistSkipMonsterHotkey = "XINGSHU_ACTION_ASSIST_SKIP_MONSTER_HOTKEY", StatsBoardHoldHotkey = "XINGSHU_STATS_BOARD_HOLD_HOTKEY", SkipAnimationHotkey = "XINGSHU_SKIP_ANIMATION_HOTKEY";
+        internal const string SpeedHotkey = "XINGSHU_CONFIG_SPEED_HOTKEY", StaticPortraitHotkey = "XINGSHU_STATIC_HOTKEY", AssistHotkey = "XINGSHU_ASSIST_HOTKEY", HandOrganizerHotkey = "XINGSHU_HAND_ORG_HOTKEY", StatsBoardHoldHotkey = "XINGSHU_STATS_BOARD_HOLD_HOTKEY", SkipAnimationHotkey = "XINGSHU_SKIP_ANIMATION_HOTKEY";
     }
     internal static class XingShuConfigService
     {
@@ -84,14 +84,13 @@ internal static class HotkeySettingsTests
     {
         XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey] = KeyCode.F6;
         Check(XingShuHotkeys.Get(XingShuShortcut.SpeedPanel).Key == KeyCode.F6, "legacy binding survives migration");
-        Check(XingShuHotkeys.Count == 17
+        Check(XingShuHotkeys.Count == 15
             && XingShuHotkeys.Display(XingShuShortcut.HandCardDebug) == "Ctrl + Shift + H"
             && XingShuHotkeys.Display(XingShuShortcut.HandOrganizerToggle) == "Tab"
-            && XingShuHotkeys.Display(XingShuShortcut.ActionAssistSkipShop) == "O"
-            && XingShuHotkeys.Display(XingShuShortcut.ActionAssistSkipMonster) == "K"
+            && !Array.Exists(Enum.GetNames(typeof(XingShuShortcut)), name => name.Contains("Skip") && name != "SkipAnimationToggle")
             && XingShuHotkeys.Display(XingShuShortcut.StatsBoardHold) == "V"
             && XingShuHotkeys.Display(XingShuShortcut.SkipAnimationToggle) == "未绑定",
-            "all bindings and default chords including HandOrganizerToggle, ActionAssist, StatsBoard & SkipAnimation hotkeys");
+            "all bindings and default chords including HandOrganizerToggle, StatsBoard & SkipAnimation hotkeys");
         Check(Set(XingShuShortcut.SpeedPanel, KeyCode.K, XingShuHotkeyModifiers.Ctrl), "set chord");
         Check((KeyCode)XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey] == KeyCode.K &&
             (int)XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey + "_MODIFIERS"] == 1 && XingShuConfigService.Saves == 1, "key and modifiers saved together");

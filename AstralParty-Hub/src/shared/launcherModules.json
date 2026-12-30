@@ -1,7 +1,7 @@
 [
   {"id":"hand-monitor","name":"手牌监视","description":"局内实时查看合作局队友的手牌：点击左侧玩家栏的卡背即可展开牌面，也可以使用独立的悬浮窗","types":["HandCardDisplayManager","HandCardDock"]},
   {"id":"hand-organizer","name":"手牌整理","description":"在手牌上方显示手牌张数，以及攻、守、效各有几张，点击其中一类可以只看这一类；支持合并相同的牌、按类型排列，面板有书签、横条、浮标三种样式可选。只改变显示，不改变手牌的实际顺序（灵感致谢原作者 一路走来 / Glyceryl6）","types":["HandCardOrganizerRuntime"]},
-  {"id":"action-assist","name":"行动辅助","description":"全面行动寻路辅助：移动顶部目的地导航条（点一下预览，再点一下自动走到目的地）、镜头选点预览、遥控骰子/命运的指引手牌悬浮与选点分色落点预览、移动按钮旁的移动速度加成、隐藏升星提示，以及自动跳过商店（O）与自动放过怪物（K）（默认关闭，按 O / K 开关）","types":["ActionAssistRuntime"]},
+  {"id":"action-assist","name":"行动辅助","description":"全面行动寻路辅助：移动顶部目的地导航条（点一下预览，再点一下自动走到目的地）、镜头选点预览、遥控骰子/命运的指引手牌悬浮与选点分色落点预览、移动按钮旁的移动速度加成、隐藏升星提示，以及星币不够时自动离开卡牌、筹码、糖果和植物商店（默认开启，买得起任何一样时不会离开；可在星枢面板的「自动跳过」里关闭）","types":["ActionAssistRuntime"]},
   {"id":"landing-threat-count","name":"落点受击预警","description":"选择方向或用遥控骰子选点时，在每个落点旁边写出停在那里被怪物打到的可能性，并显示最可能打到你的怪物头像；指着落点会列出每只怪物隔几格、掷出几点才会打到你。用怪物突击门选怪物时，也会在每只怪物下面写出突击后的可能性。只在有怪物的对局中显示","types":["LandingThreatRuntime"]},
   {"id":"friend-watch","name":"好友一键观战","description":"好友列表与房间列表按需点击「观战」直进已开局房间（零后台串房探测），内置 5 层防卡死引擎、全量战斗/筹码/事件串房隔离与 RPC 异常护盾、自动跟随被点好友视角、房号/观战码直达与顶部安全退出条，PC 与安卓 PE 通用","types":["WatchAssistantRuntime"]},
   {"id":"battle-stats","name":"对局伤害统计","description":"局内实时统计各玩家输出、实际伤害、承伤、治疗、星币、转账（含商店代付与角色技能转账）与星枢综合评分；领奖台、赛跑、左栏拉开三种样式可切换，大小和位置可调，结算后可查看本局战报并保存图片","types":["BattleStatsOverlay"]},
@@ -40,5 +40,6 @@
   {"id":"room-record-helper","name":"房间记录助手","description":"跨重启记忆并预填充建房模式、地图、难度、思考时间、剧情跳过与 1–6 位纯数字密码；提供最多 4 组「一键快捷建房」漫画预设条，并内置自定义房间房主「缺人不补人机直接开局」开关与等待房原生切换行（灵感致谢：AutoDifficulty / NoBotMod）","types":["RoomRecordRuntime"]},
   {"id":"popup-skip-boost","name":"弹窗跳过加速","description":"冷启动一次性状态机：通过原生关闭回调自动跳过官方登录公告、等待 SDK 静默登录就绪后自动点击「开始游戏」，并在首进大厅时通用清理联动与推荐弹窗；完成后永久停机且绝不关闭信誉警告、支付与匹配确认弹窗（灵感致谢：AutoDismiss）","types":["PopupSkipRuntime"]},
   {"id":"battle-profile","name":"局内查看主页","description":"对局、观战、回放与选人阶段直接打开任意真人玩家的官方个人主页，支持一键加好友、修改备注、拉黑、复制 UID 与查看生涯战绩；局内自动隐藏播放回放、跳转进度与聊天等易中断战局的危险按钮，并支持调整左侧头像角标大小与位置","types":["BattleProfileRuntime"]},
-  {"id":"skip-animation","name":"跳过动画","description":"跳过或极速快进局内冗长演出：含战斗对拼、受击顿帧、大招/Boss合体/轨道炮全屏视频、技能与事件等待、横幅停留、掷骰走棋与镜头瞬切；不改变全局倍速与思考倒计时，支持疾速/秒过/仅长演出三档与保护己方战斗","types":["SkipAnimationRuntime"]}
+  {"id":"skip-animation","name":"跳过动画","description":"跳过或极速快进局内冗长演出：含战斗对拼、受击顿帧、大招/Boss合体/轨道炮全屏视频、技能与事件等待、横幅停留、掷骰走棋与镜头瞬切；不改变全局倍速与思考倒计时，支持疾速/秒过/仅长演出三档与保护己方战斗","types":["SkipAnimationRuntime"]},
+  {"id":"chip-price","name":"筹码价格","description":"在地图的筹码商店下面标出你现在买一枚筹码要多少星币，星币不够时写出还差多少；每买一枚涨价和活动减价都会算进去，价格牌大小可以调整","types":["ChipPriceRuntime"]}
 ]

@@ -45,6 +45,8 @@ namespace XingShuRuntime.Utilities
         private bool _hideUpgradeTipEnabled = XingShuConfigKeys.ActionAssistHideUpgradeTipDefault;
         private bool _autoSkipShopEnabled = XingShuConfigKeys.ActionAssistAutoSkipShopDefault;
         private bool _autoSkipMonsterEnabled = XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault;
+        // By ShopKind.
+        private readonly bool[] _skipPoor = new bool[4];
 
         private readonly ActionAssistRouteNavController _routeNav = new ActionAssistRouteNavController();
         private readonly ActionAssistBattleHelpers _battleHelpers = new ActionAssistBattleHelpers();
@@ -277,6 +279,17 @@ namespace XingShuRuntime.Utilities
             if (_instance != null) { _instance._hideUpgradeTipEnabled = value; _instance.SyncSubsystems(); }
         }
 
+        internal static bool SkipsPoor(ShopKind kind) => _instance != null
+            ? _instance._skipPoor[(int)kind]
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistSkipPoor[(int)kind], XingShuConfigKeys.ActionAssistSkipPoorDefault);
+
+        internal static void SetSkipsPoor(ShopKind kind, bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistSkipPoor[(int)kind], value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._skipPoor[(int)kind] = value; _instance.SyncSubsystems(); }
+        }
+
         internal static void SetAutoSkipShopEnabled(bool value)
         {
             XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistAutoSkipShop, value);
@@ -309,6 +322,7 @@ namespace XingShuRuntime.Utilities
             SetHideUpgradeTipEnabled(XingShuConfigKeys.ActionAssistHideUpgradeTipDefault);
             SetAutoSkipShopEnabled(XingShuConfigKeys.ActionAssistAutoSkipShopDefault);
             SetAutoSkipMonsterEnabled(XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault);
+            for (int i = 0; i < XingShuConfigKeys.ActionAssistSkipPoor.Length; i++) SetSkipsPoor((ShopKind)i, XingShuConfigKeys.ActionAssistSkipPoorDefault);
         }
 
         private void Awake()
@@ -346,20 +360,20 @@ namespace XingShuRuntime.Utilities
             _hideUpgradeTipEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistHideUpgradeTip, XingShuConfigKeys.ActionAssistHideUpgradeTipDefault);
             _autoSkipShopEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoSkipShop, XingShuConfigKeys.ActionAssistAutoSkipShopDefault);
             _autoSkipMonsterEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoSkipMonster, XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault);
-            SeparateSkips();
+            AskAboutSkipsAgain();
+            for (int i = 0; i < _skipPoor.Length; i++)
+                _skipPoor[i] = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistSkipPoor[i], XingShuConfigKeys.ActionAssistSkipPoorDefault);
         }
 
-        // Whoever had switched the assistant off had switched off these two as well, and did not have to know that they were still set.
-        private void SeparateSkips()
+        // Most of those who had these two on had touched a key by accident. They are turned off once, and are only on again for whoever
+        // chooses them on their page.
+        private void AskAboutSkipsAgain()
         {
-            if (XingShuMobileUIHelper.IsMobile || XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistSkipSeparate, false)) return;
-            if (!_enabled)
-            {
-                _autoSkipShopEnabled = _autoSkipMonsterEnabled = false;
-                XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistAutoSkipShop, false);
-                XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistAutoSkipMonster, false);
-            }
-            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistSkipSeparate, true);
+            if (XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistSkipAskedAgain, false)) return;
+            _autoSkipShopEnabled = _autoSkipMonsterEnabled = false;
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistAutoSkipShop, false);
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistAutoSkipMonster, false);
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistSkipAskedAgain, true);
             XingShuConfigService.Save();
         }
 
@@ -372,6 +386,7 @@ namespace XingShuRuntime.Utilities
                 _hideUpgradeTipEnabled,
                 _autoSkipShopEnabled,
                 _autoSkipMonsterEnabled,
+                _skipPoor,
                 _iconScale);
         }
 
@@ -390,9 +405,8 @@ namespace XingShuRuntime.Utilities
                 try { _routeNav.Tick(false); } catch { }
                 try
                 {
-                    // Skipping shops and monsters has switches of its own, and goes on without the route. On the phone it is one
-                    // of the settings under the switch of the assistant.
-                    if (moduleAllowed && !XingShuMobileUIHelper.IsMobile) _battleHelpers.Tick(false, null, null, SetAutoSkipShopEnabled, SetAutoSkipMonsterEnabled);
+                    // Skipping shops and monsters is a feature of its own with its own switches, and goes on without the route.
+                    if (moduleAllowed) _battleHelpers.Tick(false, null, null, SetAutoSkipShopEnabled, SetAutoSkipMonsterEnabled);
                     else _battleHelpers.Dispose();
                 }
                 catch { }

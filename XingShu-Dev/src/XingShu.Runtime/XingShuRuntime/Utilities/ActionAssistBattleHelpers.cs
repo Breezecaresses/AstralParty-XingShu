@@ -18,8 +18,9 @@ namespace XingShuRuntime.Utilities
     /// 1) Hover preview for 遥控骰子 (20005) &amp; 命运的指引 (20032), and for the skill button of 玲玲 (128), using XingShu's MoveAssistMath;
     /// 2) Own move-speed bonus below the skill button, left of the native move button (see PlayerMoveMark and PlayerMoveSpeed);
     /// 3) Surgical suppression of the star-up top tip (UITipsWindow.com_RoundStart matching localized 1010007);
-    /// 4) Auto-skip shop (hotkey O) &amp; auto-skip monster challenge (hotkey K) with zero-lazy ShownNativeWindows
-    ///    and a clickable/tappable in-battle quick status pill (works without a keyboard on Android PE!).
+    /// 4) Leaving the shops in which the player can buy nothing (see ShopSkipPolicy), and, only for whoever asks for it, always
+    ///    leaving the card shop and never fighting a monster by choice. As long as one of these two is on, a small mark on the
+    ///    board says so and turns it off.
     /// </summary>
     internal sealed class ActionAssistBattleHelpers
     {
@@ -59,6 +60,9 @@ namespace XingShuRuntime.Utilities
         private long _seenShopSn;
         private double _seenShopAt;
         private long _handledShopSn;
+        private readonly bool[] _skipPoor = new bool[4];
+        private readonly ShopSkip[] _poorShops = { new ShopSkip(), new ShopSkip(), new ShopSkip(), new ShopSkip() };
+        private readonly PanelGuard _shopGuard = new PanelGuard("shops");
         private long _seenChallengeSn;
         private double _seenChallengeAt;
         private long _handledChallengeSn;
@@ -74,6 +78,7 @@ namespace XingShuRuntime.Utilities
             bool hideUpgradeTip,
             bool autoSkipShop,
             bool autoSkipMonster,
+            bool[] skipPoor,
             float iconScale)
         {
             _handHoverEnabled = handHover;
@@ -81,6 +86,7 @@ namespace XingShuRuntime.Utilities
             _hideUpgradeTipEnabled = hideUpgradeTip;
             _autoSkipShop = autoSkipShop;
             _autoSkipMonster = autoSkipMonster;
+            Array.Copy(skipPoor, _skipPoor, _skipPoor.Length);
             _iconScale = Mathf.Clamp(iconScale, XingShuConfigKeys.ActionAssistIconScaleMin, XingShuConfigKeys.ActionAssistIconScaleMax);
 
             if (!_handHoverEnabled) StopHoverPreview();
@@ -121,22 +127,6 @@ namespace XingShuRuntime.Utilities
 
             double now = ThinkingClock.RealSeconds();
 
-            // 1. Hotkeys for Auto-Skip Shop (O) and Auto-Skip Monster (K) — guarded by fixed IsTextEntryActive!
-            if (XingShuHotkeys.TryConsume(XingShuShortcut.ActionAssistSkipShop, "XingShu.ActionAssist.SkipShop"))
-            {
-                bool next = !_autoSkipShop;
-                _autoSkipShop = next;
-                onShopToggleChanged?.Invoke(next);
-                ShowToast(next ? "行动辅助：已开启「自动跳过商店」" : "行动辅助：已关闭「自动跳过商店」");
-            }
-            if (XingShuHotkeys.TryConsume(XingShuShortcut.ActionAssistSkipMonster, "XingShu.ActionAssist.SkipMonster"))
-            {
-                bool next = !_autoSkipMonster;
-                _autoSkipMonster = next;
-                onMonsterToggleChanged?.Invoke(next);
-                ShowToast(next ? "行动辅助：已开启「自动放过怪物」" : "行动辅助：已关闭「自动放过怪物」");
-            }
-
             // 2. Suppress star-up top tip (non-lazy via ShownNativeWindows)
             if (masterEnabled && _hideUpgradeTipEnabled)
             {
@@ -145,6 +135,7 @@ namespace XingShuRuntime.Utilities
 
             // 3. Auto-skip shop & monster challenge
             if (_autoSkipShop) TickAutoSkipShop(gm, now);
+            TickPoorShops(gm, now);
             if (_autoSkipMonster) TickAutoSkipMonster(gm, now);
 
             // 4. Own move-speed bonus below the skill button, left of the move button
@@ -186,6 +177,7 @@ namespace XingShuRuntime.Utilities
             _handledShopSn = 0L;
             _seenChallengeSn = 0L;
             _handledChallengeSn = 0L;
+            foreach (ShopSkip skip in _poorShops) skip.End();
             _moveSpeed.Clear();
             _speedMark.Set(0, 0);
         }
@@ -348,24 +340,21 @@ namespace XingShuRuntime.Utilities
         }
 
         // =====================================================================
-        // 4. Auto-Skip Shop (O) & Auto-Skip Monster Challenge (K)
+        // 4. Auto-Skip Shop & Auto-Skip Monster Challenge
         // =====================================================================
 
+        // The player goes on and on, whatever there is. Only the card shop has that.
         private void TickAutoSkipShop(GameLogicManager gm, double now)
         {
             try
             {
-                var uiMgr = SimpleSingletonProvider<UIManager>.inst;
-                if (uiMgr == null) return;
-                // Never auto-leave shop while ATM / transfer window is open!
-                if (ShownNativeWindows.Find<ATMWindow>(uiMgr) != null) return;
-
-                var shopWin = ShownNativeWindows.Find<LandShopWindow>(uiMgr);
-                if (shopWin == null) return;
-
                 var act = gm.land?.CardShopAction;
                 if (act == null || act.Sn == 0L || gm.account == null || !gm.account.IsSelf(act.PlayerId)) return;
-                if (act.Sn == _handledShopSn) return;
+                // Whoever has opened it from afar wants to see it.
+                ShopOffer offer = OwnShops.Get(ShopKind.Cards);
+                if (offer != null && offer.Sn == act.Sn && offer.Remote) return;
+                GObject leave = ShopExit(ShopKind.Cards);
+                if (leave == null || act.Sn == _handledShopSn) return;
 
                 if (_seenShopSn != act.Sn)
                 {
@@ -375,14 +364,74 @@ namespace XingShuRuntime.Utilities
                 }
                 if (now - _seenShopAt < AutoSkipClickDelay) return;
 
-                if (!(shopWin.contentPane is UILandShopWindow ui) || ui.isDisposed) return;
-                var btn = ui.btn_Leave;
-                if (btn == null || btn.isDisposed || !btn.visible || !btn.touchable) return;
-
                 _handledShopSn = act.Sn;
-                btn.onClick.Call();
+                leave.onClick.Call();
             }
             catch { }
+        }
+
+        // The shops in which there is nothing to be had for the coins of the player.
+        private void TickPoorShops(GameLogicManager gm, double now)
+        {
+            for (int i = 0; i < _poorShops.Length; i++)
+            {
+                if (!_skipPoor[i])
+                {
+                    _poorShops[i].End();
+                    continue;
+                }
+                try { TickPoorShop(gm, (ShopKind)i, _poorShops[i], now); }
+                catch (Exception ex) { _shopGuard.Report(ex); }
+            }
+        }
+
+        private static void TickPoorShop(GameLogicManager gm, ShopKind kind, ShopSkip skip, double now)
+        {
+            // While coins are being given away, the shop is hidden, but the visit goes on.
+            if (ShownNativeWindows.Find<ATMWindow>(SimpleSingletonProvider<UIManager>.inst) != null) return;
+            ShopOffer offer = OwnShops.Get(kind);
+            if (kind == ShopKind.Cards)
+            {
+                // The number becomes 0 as soon as something has been asked of the server, and all of it goes when the shop closes.
+                var act = gm.land?.CardShopAction;
+                if (act == null)
+                {
+                    skip.End();
+                    return;
+                }
+                if (offer == null || act.Sn != offer.Sn) return;
+            }
+            else if (offer == null || OwnShops.Answered(offer.Sn))
+            {
+                skip.End();
+                return;
+            }
+            GObject leave = ShopExit(kind);
+            BattlePlayerData self = gm.battle.GetSelfPlayerData();
+            if (leave == null || self?.Property?.gold == null) return;
+            int gold = self.Property.gold.Value;
+            if (!skip.Leaves(offer, gold, now, out bool first)) return;
+            leave.onClick.Call();
+            if (first) ShowToast("星币不够，已离开" + ShopName(kind) + "（最低 " + offer.Cheapest + "，你有 " + gold + "）");
+        }
+
+        private static string ShopName(ShopKind kind) =>
+            kind == ShopKind.Cards ? "卡牌商店" : kind == ShopKind.Chips ? "筹码商店" : kind == ShopKind.Candy ? "糖果商店" : "植物商店";
+
+        // The button for leaving a shop that is open, or null as long as it cannot be pressed.
+        private static GObject ShopExit(ShopKind kind)
+        {
+            UIManager ui = SimpleSingletonProvider<UIManager>.inst;
+            if (ui == null || ShownNativeWindows.Find<ATMWindow>(ui) != null) return null;
+            GObject button = null;
+            switch (kind)
+            {
+                case ShopKind.Cards: button = (ShownNativeWindows.Find<LandShopWindow>(ui)?.contentPane as UILandShopWindow)?.btn_Leave; break;
+                case ShopKind.Chips: button = (ShownNativeWindows.Find<LandRelicWindow>(ui)?.contentPane as UILandRelicWindow)?.btn_Cancel; break;
+                case ShopKind.Candy: button = (ShownNativeWindows.Find<LandVendorWindow>(ui)?.contentPane as UILandVendorWindow)?.btn_Cancel; break;
+                case ShopKind.Plants: button = (ShownNativeWindows.Find<LandBuildShopWindow>(ui)?.contentPane as UILandBuildShopWindow)?.btn_Cancel; break;
+            }
+            return button != null && !button.isDisposed && button.visible && button.touchable ? button : null;
         }
 
         private void TickAutoSkipMonster(GameLogicManager gm, double now)
@@ -437,14 +486,12 @@ namespace XingShuRuntime.Utilities
             }
             if (GRoot.inst == null) return;
 
-            string shopKey = XingShuHotkeys.Display(XingShuShortcut.ActionAssistSkipShop);
-            string monKey = XingShuHotkeys.Display(XingShuShortcut.ActionAssistSkipMonster);
-            string sig = $"{_autoSkipShop}|{_autoSkipMonster}|{shopKey}|{monKey}";
+            string sig = $"{_autoSkipShop}|{_autoSkipMonster}";
             if (_skipStatusLayer == null || _skipStatusLayer.isDisposed || _skipStatusLayer.parent != GRoot.inst
                 || _skipStatusPill == null || _skipStatusPill.isDisposed || sig != _lastSkipPillSig)
             {
                 _lastSkipPillSig = sig;
-                RebuildSkipStatusPill(shopKey, monKey, onShopToggle, onMonsterToggle);
+                RebuildSkipStatusPill(onShopToggle, onMonsterToggle);
             }
 
             if (_skipStatusLayer != null && !_skipStatusLayer.isDisposed && _skipStatusPill != null && !_skipStatusPill.isDisposed)
@@ -464,7 +511,7 @@ namespace XingShuRuntime.Utilities
             }
         }
 
-        private void RebuildSkipStatusPill(string shopKey, string monKey, Action<bool> onShopToggle, Action<bool> onMonsterToggle)
+        private void RebuildSkipStatusPill(Action<bool> onShopToggle, Action<bool> onMonsterToggle)
         {
             DestroySkipStatusPill();
             if (GRoot.inst == null) return;
@@ -495,22 +542,20 @@ namespace XingShuRuntime.Utilities
             var chips = new List<GComponent>(2);
             if (_autoSkipShop)
             {
-                string label = mobile ? "自动跳店 ✓" : $"自动跳店 [{shopKey}]";
-                chips.Add(BuildMiniToggleChip(label, h - 6f, ComicChrome.CyanDeep, ComicChrome.Cyan, () =>
+                chips.Add(BuildMiniToggleChip("总是跳店 ✓", h - 6f, ComicChrome.CyanDeep, ComicChrome.Cyan, () =>
                 {
                     _autoSkipShop = false;
                     onShopToggle?.Invoke(false);
-                    ShowToast("行动辅助：已关闭「自动跳过商店」");
+                    ShowToast("自动跳过：已停用“总是离开卡牌商店”");
                 }));
             }
             if (_autoSkipMonster)
             {
-                string label = mobile ? "自动放怪 ✓" : $"自动放怪 [{monKey}]";
-                chips.Add(BuildMiniToggleChip(label, h - 6f, ComicChrome.AmberDeep, ComicChrome.Amber, () =>
+                chips.Add(BuildMiniToggleChip("总是放怪 ✓", h - 6f, ComicChrome.AmberDeep, ComicChrome.Amber, () =>
                 {
                     _autoSkipMonster = false;
                     onMonsterToggle?.Invoke(false);
-                    ShowToast("行动辅助：已关闭「自动放过怪物」");
+                    ShowToast("自动跳过：已停用“总是放过怪物”");
                 }));
             }
 

@@ -43,6 +43,7 @@ internal static class CenterPictures
         ["monster-route"] = Match(430, 110, 330, MonsterRoute),
         ["monster-status"] = Match(680, 230, 260, MonsterStatus),
         ["event-spawn-preview"] = Match(600, 0, 330, EventSpawn),
+        ["chip-price"] = Match(560, 60, 340, ChipPrice),
         ["knockback-preview"] = Fight(Knockback),
         ["player-combat-hud"] = Match(0, 200, 330, CombatHud),
         ["player-star-buffs"] = Match(0, 50, 260, StarBuffs),
@@ -326,6 +327,20 @@ internal static class CenterPictures
         s.Head(1071, x - 57f, y - 75f, 26f);
         s.Words("2", x - 17f, y - 57f, 14f, White);
         s.Words("+6", x + 39f, y - 56f, 17f, Yellow);
+    }
+
+    private static void ChipPrice(CenterSketch s)
+    {
+        PriceTag(s, U3[0], U3[1] + 20f, "够买", 10, true);
+    }
+
+    private static void PriceTag(CenterSketch s, float x, float y, string word, int price, bool enough)
+    {
+        s.Box(x - 62f, y, 124f, 32f, Plate, 8f);
+        s.Box(x - 62f, y, 58f, 32f, enough ? Yellow : CenterInk.Lift, 8f);
+        s.Words(word, x - 33f, y + 22f, 17f, enough ? OnYellow : White);
+        s.Coin(x + 16f, y + 16f, 9f, Yellow, 2.5f);
+        s.Words(price.ToString(), x + 41f, y + 23.5f, 21f, White);
     }
 
     private static void EventSpawn(CenterSketch s)
@@ -764,9 +779,7 @@ internal static class CenterPictures
     private static void AutoSkip(CenterSketch s)
     {
         s.Line(U3[0], U3[1] - 34f, U3[0], U3[1] - 16f, 5f, Ink);
-        s.Chip(U3[0] - 62f, U3[1] - 62f, 136f, "商店，已离开", Yellow, OnYellow, 17f);
-        s.Line(D3[0], D3[1] - 34f, D3[0], D3[1] - 16f, 5f, Ink);
-        s.Chip(U2[0] - 12f, U2[1] + 26f, 136f, "怪物，已放过", Yellow, OnYellow, 17f);
+        s.Chip(U3[0] - 84f, U3[1] - 62f, 168f, "买不起，已离开", Yellow, OnYellow, 17f);
     }
 
     private static void FpsUnlock(CenterSketch s)

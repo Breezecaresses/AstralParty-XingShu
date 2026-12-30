@@ -193,6 +193,10 @@ internal static partial class CenterBindings
         s.Percent("monster-status/size", () => MonsterCooldownRuntime.Scale, MonsterCooldownRuntime.SetScale,
             MonsterCooldownRuntime.DefaultScale);
 
+        // chip-price
+        s.Switch("chip-price/on", () => ChipPriceRuntime.IsEnabled, ChipPriceRuntime.SetEnabled, XingShuConfigKeys.ChipPriceEnabledDefault);
+        s.Percent("chip-price/size", () => ChipPriceRuntime.Scale, ChipPriceRuntime.SetScale, XingShuConfigKeys.ChipPriceScaleDefault);
+
         // event-spawn-preview
         s.Switch("event-spawn-preview/on", () => EventMonsterSpawnRuntime.IsEnabled, EventMonsterSpawnRuntime.SetEnabled,
             XingShuConfigKeys.EventSpawnPreviewEnabledDefault);

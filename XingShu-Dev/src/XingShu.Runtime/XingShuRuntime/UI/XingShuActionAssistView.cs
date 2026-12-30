@@ -41,8 +41,6 @@ namespace XingShuRuntime.UI
         private Toggle _hideUpgradeTipToggle;
         private Toggle _autoSkipShopToggle;
         private Toggle _autoSkipMonsterToggle;
-        private Text _autoSkipShopLabel;
-        private Text _autoSkipMonsterLabel;
 
         private Text _statusText;
         private bool _suppressCallbacks;
@@ -51,7 +49,6 @@ namespace XingShuRuntime.UI
         private bool _lastHandHover, _lastIcons, _lastFilter, _lastBoard, _lastSummary;
         private bool _lastSpeedBadge, _lastHideTip, _lastSkipShop, _lastSkipMonster;
         private float _lastNavScale, _lastNavOffsetY, _lastIconScale;
-        private int _lastHotkeyRev = -1;
 
         internal GameObject Root => _root;
 
@@ -237,7 +234,7 @@ namespace XingShuRuntime.UI
                 });
             XingShuViewCardHelper.PlaceTopLeft(_hideUpgradeTipToggle.GetComponent<RectTransform>(), new Vector2(20f, -88f), new Vector2(440f, 32f));
 
-            _autoSkipShopToggle = XingShuUIFactory.CreateToggle(qolCard, "AutoSkipShopToggle", "自动跳过常规商店", ActionAssistRuntime.AutoSkipShopEnabled,
+            _autoSkipShopToggle = XingShuUIFactory.CreateToggle(qolCard, "AutoSkipShopToggle", "总是离开卡牌商店（买得起也不停留）", ActionAssistRuntime.AutoSkipShopEnabled,
                 val =>
                 {
                     if (_suppressCallbacks) return;
@@ -245,9 +242,8 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 });
             XingShuViewCardHelper.PlaceTopLeft(_autoSkipShopToggle.GetComponent<RectTransform>(), new Vector2(20f, -126f), new Vector2(468f, 32f));
-            _autoSkipShopLabel = _autoSkipShopToggle.GetComponentInChildren<Text>();
 
-            _autoSkipMonsterToggle = XingShuUIFactory.CreateToggle(qolCard, "AutoSkipMonsterToggle", "自动放过主动挑战怪物", ActionAssistRuntime.AutoSkipMonsterEnabled,
+            _autoSkipMonsterToggle = XingShuUIFactory.CreateToggle(qolCard, "AutoSkipMonsterToggle", "总是放过可以不打的怪物", ActionAssistRuntime.AutoSkipMonsterEnabled,
                 val =>
                 {
                     if (_suppressCallbacks) return;
@@ -255,12 +251,11 @@ namespace XingShuRuntime.UI
                     UpdateSync();
                 });
             XingShuViewCardHelper.PlaceTopLeft(_autoSkipMonsterToggle.GetComponent<RectTransform>(), new Vector2(20f, -164f), new Vector2(468f, 32f));
-            _autoSkipMonsterLabel = _autoSkipMonsterToggle.GetComponentInChildren<Text>();
 
             Text gBody = XingShuUIFactory.CreateText(qolCard, "GuideBody",
                 "• 移动阶段：顶部导航条按格型聚合全部可达终点与途经加油站/己方出生点；单击预览 3D 路线与落点，再点一次自动沿岔路直达。\n" +
                 "• 遥控骰子 / 命运的指引：悬停手牌或打开选点面板均可预览 1–6 固定步数落点（不叠加当前移速）；红「怪」/橙「障」/蓝「人」/右下黄点标注风险与途经可停格。\n" +
-                "• 自动跳店 / 放怪：默认关闭；PC 端可按自定义快捷键（默认 O / K，可在「快捷键设置」修改）随时切换，开启后局内亦会显示可点击胶囊（手机端可直接触控开关）。",
+                "• 总是离开卡牌商店、总是放过怪物：默认停用；启用后一直有效，对局左下角会显示标签，点标签可以停用。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(gBody.rectTransform, 204f, 108f, 40f);
         }
@@ -286,10 +281,6 @@ namespace XingShuRuntime.UI
             bool skipShop = ActionAssistRuntime.AutoSkipShopEnabled;
             bool skipMonster = ActionAssistRuntime.AutoSkipMonsterEnabled;
 
-            string shopKey = XingShuHotkeys.Display(XingShuShortcut.ActionAssistSkipShop);
-            string monsterKey = XingShuHotkeys.Display(XingShuShortcut.ActionAssistSkipMonster);
-            int hkRev = XingShuHotkeys.Revision;
-
             if (_hasSynced
                 && _lastEnabled == enabled
                 && _lastNavBar == navBar
@@ -306,8 +297,7 @@ namespace XingShuRuntime.UI
                 && _lastSpeedBadge == speedBadge
                 && _lastHideTip == hideTip
                 && _lastSkipShop == skipShop
-                && _lastSkipMonster == skipMonster
-                && _lastHotkeyRev == hkRev)
+                && _lastSkipMonster == skipMonster)
             {
                 return;
             }
@@ -329,7 +319,6 @@ namespace XingShuRuntime.UI
             _lastHideTip = hideTip;
             _lastSkipShop = skipShop;
             _lastSkipMonster = skipMonster;
-            _lastHotkeyRev = hkRev;
 
             _suppressCallbacks = true;
             if (_enabledToggle != null && _enabledToggle.isOn != enabled) _enabledToggle.isOn = enabled;
@@ -354,8 +343,6 @@ namespace XingShuRuntime.UI
             if (_hideUpgradeTipToggle != null && _hideUpgradeTipToggle.isOn != hideTip) _hideUpgradeTipToggle.isOn = hideTip;
             if (_autoSkipShopToggle != null && _autoSkipShopToggle.isOn != skipShop) _autoSkipShopToggle.isOn = skipShop;
             if (_autoSkipMonsterToggle != null && _autoSkipMonsterToggle.isOn != skipMonster) _autoSkipMonsterToggle.isOn = skipMonster;
-            if (_autoSkipShopLabel != null) _autoSkipShopLabel.text = $"自动跳过常规商店（快捷键：{shopKey} · 聊天打字自动屏蔽）";
-            if (_autoSkipMonsterLabel != null) _autoSkipMonsterLabel.text = $"自动放过主动挑战怪物（快捷键：{monsterKey} · 聊天打字自动屏蔽）";
 
             if (_statusText != null)
             {

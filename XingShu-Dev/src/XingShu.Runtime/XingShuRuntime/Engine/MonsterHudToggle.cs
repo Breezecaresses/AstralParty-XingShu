@@ -30,6 +30,7 @@ internal sealed class MonsterHudToggle
     private static bool HasHints => MonsterHeadBadgeHost.HasPluginHints || PlayerCombatStatusHud.HasBoardHints ||
         MonsterTargetRuntime.HasBoardHints || MonsterCooldownRuntime.HasBoardHints ||
         EventMonsterSpawnRuntime.HasBoardHints || MonsterForkArrowRuntime.HasBoardHints || LandingThreatRuntime.HasBoardHints ||
+        ChipPriceRuntime.HasBoardHints ||
         (MonsterKillProbability.Instance != null &&
         MonsterKillProbability.Instance.isActiveAndEnabled && MonsterKillProbability.IsEnabled);
 
