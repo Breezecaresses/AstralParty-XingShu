@@ -9,18 +9,18 @@ const FeedbackBody = lazy(() => import('./FeedbackBody'));
 /** 小猫：一个长了耳朵的对话框。眼睛会眨，鼠标移过来就冒出来。 */
 function Cat() {
   return (
-    <svg className="xs-cat" viewBox="0 0 64 60" aria-hidden="true">
+    <svg className="xs-kitty" viewBox="0 0 64 60" aria-hidden="true">
       <path
-        className="xs-cat-body"
+        className="xs-kitty-body"
         d="M9 24V7.2c0-2 2.3-3.1 3.9-1.8L23.4 14h17.2L51.1 5.4c1.6-1.3 3.9-.2 3.9 1.8V24c3 2.6 4.5 6 4.5 10.3 0 9.7-8 15.2-18.3 15.2H29l-8.6 7.2c-1.3 1-3.2.1-3.2-1.5v-6.6C9.3 46.8 4.5 41.6 4.5 34.3 4.5 30 6 26.6 9 24Z"
       />
-      <path className="xs-cat-ear" d="M14 12.5V20l5.5-3.200zM50 12.500V20l-5.5-3.200z" />
-      <g className="xs-cat-eyes">
+      <path className="xs-kitty-ear" d="M14 12.5V20l5.5-3.200zM50 12.500V20l-5.5-3.200z" />
+      <g className="xs-kitty-eyes">
         <rect x="19.5" y="25" width="6" height="9" rx="3" />
         <rect x="38.5" y="25" width="6" height="9" rx="3" />
       </g>
-      <path className="xs-cat-mouth" d="M28 36.500c1 1.8 3.2 1.8 4 0 .8 1.8 3 1.8 4 0" />
-      <path className="xs-cat-cheek" d="M13.5 35h3a2 2 0 0 1 0 4h-3a2 2 0 0 1 0-4zM47.5 35h3a2 2 0 0 1 0 4h-3a2 2 0 0 1 0-4z" />
+      <path className="xs-kitty-mouth" d="M28 36.500c1 1.8 3.2 1.8 4 0 .8 1.8 3 1.8 4 0" />
+      <path className="xs-kitty-cheek" d="M13.5 35h3a2 2 0 0 1 0 4h-3a2 2 0 0 1 0-4zM47.5 35h3a2 2 0 0 1 0 4h-3a2 2 0 0 1 0-4z" />
     </svg>
   );
 }
