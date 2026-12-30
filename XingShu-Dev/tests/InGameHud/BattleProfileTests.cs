@@ -1,6 +1,5 @@
 using System;
 using XingShuRuntime.Social;
-using XingShuRuntime.Utilities;
 
 internal static class BattleProfileTests
 {
@@ -61,40 +60,10 @@ internal static class BattleProfileTests
         Check(!gate.IsBusy(14.5), "matching callback clears gate immediately");
     }
 
-    private static void TestPanelProfileLayout()
-    {
-        for (int percent = 70; percent <= 140; percent += 5)
-        {
-            foreach (bool phone in new[] { false, true })
-            {
-                float scale = percent / 100f;
-                float size = PanelProfile.Size(scale, phone);
-                PanelBox icon = PanelProfile.Around(PanelProfile.Picture * size);
-                PanelBox reach = PanelProfile.Reach(scale, phone);
-                Check(reach.X <= icon.X && reach.Right >= icon.Right && reach.Y <= icon.Y && reach.Bottom >= icon.Bottom,
-                    "click reach covers entire profile badge");
-                Check(!phone || (reach.W >= 52f && reach.H >= 52f), "mobile tap target >= 52u");
-                Check(reach.Y >= 0f && reach.Bottom <= PanelGrid.Pitch, "stays inside its own player row");
-            }
-        }
-
-        // Default placement does not collide with Like medal, Hand card, or Strip left edge
-        PanelBox profileIcon = PanelProfile.Around(PanelProfile.Picture);
-        PanelBox profileReach = PanelProfile.Reach(1f, false);
-        PanelBox medalReach = PanelMedal.Reach(1f, false);
-        PanelBox handReach = PanelHand.Reach(1f, false);
-        Check(!profileReach.Meets(medalReach), "profile button never overlaps like medal");
-        Check(!profileReach.Meets(handReach), "profile button never overlaps hand card");
-        Check(profileIcon.Right <= 112f, "profile badge stays left of the strip/chips/name column");
-        Check(profileIcon.Y >= PanelOffline.MiddleY + PanelOffline.Height * 0.5f, "profile badge stays below offline tape");
-        Check(PanelProfile.Size(1f, true) > PanelProfile.Size(1f, false), "mobile icon scales larger than desktop");
-    }
-
     private static void Main()
     {
         TestEligibilityAndSafetyPolicy();
         TestRequestGate();
-        TestPanelProfileLayout();
-        Console.WriteLine("PASS: " + _checks + " battle-profile policy, gate & layout checks");
+        Console.WriteLine("PASS: " + _checks + " battle-profile policy & gate checks");
     }
 }

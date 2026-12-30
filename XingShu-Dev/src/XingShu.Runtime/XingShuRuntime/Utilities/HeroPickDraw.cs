@@ -9,7 +9,7 @@ internal static class PickInk
 {
     internal const int Mint = 0x1FB886, MintSoft = 0x92F7CE, Sky = 0x2AA0EC, SkySoft = 0x9BD9FF, Amber = 0xF27A1A, AmberSoft = 0xFFE5A6;
     internal const int Alarm = PanelInk.Attack, AlarmSoft = 0xFFD4D8, AlarmDeep = 0x8E1420, OnLit = 0x2A1B00;
-    internal const int Quiet = 0x6A6482, Card = 0x3B3552, Live = 0x1C73E0, Used = 0x475C8F, Other = 0xD64D24;
+    internal const int Quiet = 0x6A6482, Card = 0x3B3552, Live = 0x1C73E0, Other = 0xD64D24;
     // By the letter of the group, as in a match.
     internal static readonly int[] Group = { 0x0E9C96, 0xC2459B, 0xC98317, 0x5866D6 };
 
@@ -188,8 +188,10 @@ internal static class HeroPickDraw
         float half = radius + Line, reach = radius * .78f;
         StatsPart part = piece.Start(x - half, y - half, 2f * half, 2f * half);
         Spot(part, half, half, half, PanelInk.Ink);
-        Spot(part, half, half, radius, live ? PickInk.Live : PickInk.Used);
-        part.Icon(StatsIcon.Star, half - reach, half - reach, 2f * reach);
+        Spot(part, half, half, radius, PickInk.Live);
+        // Only an outline for somebody who has used it, but has not been heard from.
+        if (!live) Spot(part, half, half, radius - Math.Max(2.4f, radius * .15f), PanelInk.Plate);
+        part.Icon(live ? StatsIcon.Star : StatsIcon.Faint, half - reach, half - reach, 2f * reach);
         if (finger > 0f) piece.Add(new PanelBox(0f, 0f, 2f * half, 2f * half).Grow(finger));
     }
 

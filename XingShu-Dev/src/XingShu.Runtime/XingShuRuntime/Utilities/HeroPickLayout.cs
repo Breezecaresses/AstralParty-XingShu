@@ -573,8 +573,9 @@ internal static class PickWords
     {
         Title = player.Tool == PickTool.Live ? "正在用星枢" : player.Tool == PickTool.Used ? "用过星枢" : player.ToolName,
         Ink = PanelInk.Text,
-        Body = player.Tool == PickTool.Used ? "现在没有连着" : player.ToolSay,
-        Small = player.Tool == PickTool.Other ? "这是推测，可能不准" : null
+        Body = player.Tool == PickTool.Used ? "还没收到他的信号" : player.ToolSay,
+        Small = player.Tool == PickTool.Other ? "这是推测，可能不准"
+            : player.Tool == PickTool.Used ? "版本旧、没开组队查询也会这样，不等于他没在用" : null
     };
 
     internal static PickSay Tag(PickPlayer player, int slot)

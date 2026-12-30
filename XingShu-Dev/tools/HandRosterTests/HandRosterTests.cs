@@ -158,7 +158,6 @@ internal static class HandRosterTests
             Check(desktop.Right <= PanelTray.Start(PanelHand.Size(scale, false))
                 && phone.Right <= PanelTray.Start(PanelHand.Size(Math.Max(1f, scale), true)), "a click on the first picture never folds the hand");
         }
-        Check(PanelHand.Reach(1f, false).X >= PanelMedal.Reach(1f, false).Right, "the card back leaves the like button alone");
     }
 
     private static PanelTray Tray(int count, float room) =>

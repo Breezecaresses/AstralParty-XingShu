@@ -31,7 +31,7 @@
   {"id":"card-art-choice","name":"自定义手牌","description":"给单张手牌或事件牌指定自定义图片或强制恢复原版卡面；支持在星枢「游戏外观」与局内功能中心看图点选、原版与自定义同屏对比、自动裁剪适配与局内实时刷新。其他玩家看到的不变","types":["CardArtChoiceRuntime"]},
   {"id":"lobby-background","name":"自定义大厅背景","description":"无损挂载自定义大厅与背景页动态视频/静态图/USM/VKVLoop 素材，独立按需安装，不再内置绑定核心框架","types":["CustomLobbyBackground"]},
   {"id":"auto-thanks","name":"自动快捷致谢","description":"收到队友赠送卡牌、星币转账或治疗时，自动触发游戏原生快捷感谢表情与语音回应","types":["XingShuAutoThanks"]},
-  {"id":"auto-praise","name":"结算自动点赞","description":"对局中点击左侧玩家栏的点赞图标，选择结算时为哪些真人玩家点赞；图标可以换成“祝”，也可以调整大小和位置","types":["XingShuAutoPraise"]},
+  {"id":"auto-praise","name":"结算自动点赞","description":"对局中按 Esc 或点左上角的菜单，在左边的名单里选择结算时为哪些真人玩家点赞；图标可以换成“祝”","types":["XingShuAutoPraise"]},
   {"id":"auto-screenshot","name":"结算自动截图","description":"对局结算战绩界面稳定后自动保存高清 PNG 战绩截图，每局仅自动保存一次","types":["SettlementScreenshot"]},
   {"id":"color-nickname","name":"彩色动态名字","description":"修复局内与统计界面彩色昵称截断；提供「动态流光」与「自定义炫彩」双模式，内置 55 种纯色、49 组渐变、6 种特效、11 档字号、3 种渐变方向、6 种花字与分段字号/透明度，支持按账号 UID 独立保存自定义本地显示名并全界面零闪烁生效","types":["XingShuColorName"]},
   {"id":"lazy-helper","name":"懒人助手","description":"回到大厅空闲时按账号独立开关自动购买每日免费与星币商品，并领取游戏里能点到的周常、成就、通行证、邮件、活动签到与非自选随机箱；没有开放的不会领","types":["LazyHelperRuntime","DailyStarCoinShop"]},
@@ -39,6 +39,6 @@
   {"id":"fps-unlock","name":"帧率解锁","description":"解除游戏帧率上限与垂直同步限制，可选 90 / 120 / 144 / 240 / 不限，选关闭即恢复游戏默认设置；支持 F10 与悬浮球快捷切换，不读取或修改任何对局数据（作者致谢：南瓜马车）","types":["FpsUnlockRuntime"]},
   {"id":"room-record-helper","name":"房间记录助手","description":"跨重启记忆并预填充建房模式、地图、难度、思考时间、剧情跳过与 1–6 位纯数字密码；提供最多 4 组「一键快捷建房」漫画预设条，并内置自定义房间房主「缺人不补人机直接开局」开关与等待房原生切换行（灵感致谢：AutoDifficulty / NoBotMod）","types":["RoomRecordRuntime"]},
   {"id":"popup-skip-boost","name":"弹窗跳过加速","description":"冷启动一次性状态机：通过原生关闭回调自动跳过官方登录公告、等待 SDK 静默登录就绪后自动点击「开始游戏」，并在首进大厅时通用清理联动与推荐弹窗；完成后永久停机且绝不关闭信誉警告、支付与匹配确认弹窗（灵感致谢：AutoDismiss）","types":["PopupSkipRuntime"]},
-  {"id":"battle-profile","name":"局内查看主页","description":"对局、观战、回放与选人阶段直接打开任意真人玩家的官方个人主页，支持一键加好友、修改备注、拉黑、复制 UID 与查看生涯战绩；局内自动隐藏播放回放、跳转进度与聊天等易中断战局的危险按钮，并支持调整左侧头像角标大小与位置","types":["BattleProfileRuntime"]},
+  {"id":"battle-profile","name":"局内查看主页","description":"对局、观战、回放与选人阶段直接打开任意真人玩家的官方个人主页，支持一键加好友、修改备注、拉黑、复制 UID 与查看生涯战绩；入口在对局菜单（Esc）的玩家名单和玩家属性窗里；局内自动隐藏播放回放、跳转进度与聊天等易中断战局的危险按钮","types":["BattleProfileRuntime"]},
   {"id":"skip-animation","name":"跳过动画","description":"跳过或极速快进局内冗长演出：含战斗对拼、受击顿帧、大招/Boss合体/轨道炮全屏视频、技能与事件等待、横幅停留、掷骰走棋与镜头瞬切；不改变全局倍速与思考倒计时，支持疾速/秒过/仅长演出三档与保护己方战斗","types":["SkipAnimationRuntime"]}
 ]

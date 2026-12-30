@@ -53,10 +53,10 @@ namespace XingShuRuntime.Engine
 
         private readonly Dictionary<string, PillVisual> _bannerVisuals = new Dictionary<string, PillVisual>(StringComparer.Ordinal);
         private readonly PanelTagLine[] _battleTags = { new PanelTagLine(), new PanelTagLine(), new PanelTagLine(), new PanelTagLine() };
-        private readonly PanelTeamRibbon[] _battleTeams =
+        private readonly PanelEdgeTab[] _battleTabs =
         {
-            new PanelTeamRibbon(PartyDetectorRuntime.Say), new PanelTeamRibbon(PartyDetectorRuntime.Say),
-            new PanelTeamRibbon(PartyDetectorRuntime.Say), new PanelTeamRibbon(PartyDetectorRuntime.Say)
+            new PanelEdgeTab(PartyDetectorRuntime.Say), new PanelEdgeTab(PartyDetectorRuntime.Say),
+            new PanelEdgeTab(PartyDetectorRuntime.Say), new PanelEdgeTab(PartyDetectorRuntime.Say)
         };
         private readonly HashSet<string> _seenBanners = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<string> _removeKeys = new List<string>();
@@ -297,8 +297,8 @@ namespace XingShuRuntime.Engine
             return c.r << 16 | c.g << 8 | c.b;
         }
 
-        // The player cards of a match: who came together at the left edge of the screen, and
-        // what plugins have to say in tags behind the strip.
+        // The player cards of a match: who uses XingShu and who came together at the left edge
+        // of the screen, and what plugins have to say in tags behind the strip.
         private void RenderBattleTags(CardProviderEntry[] providers)
         {
             if (!PlayerPanelRows.Look()) return;
@@ -307,20 +307,18 @@ namespace XingShuRuntime.Engine
             {
                 PanelRow row = PlayerPanelRows.All[i];
                 PanelTagLine line = _battleTags[i];
-                PlayerCardBadgeSpec team = null;
                 line.Begin();
                 // As in the room: nobody is asked about a player without an account.
                 for (int k = 0; row.Shown && row.Id > 0L && k < providers.Length; k++)
                 {
                     PlayerCardBadgeSpec spec = Ask(providers[k], row.Id, PlayerCardScene.Battle);
-                    if (spec == null) continue;
-                    if (providers[k].Id == PartyDetectorRuntime.ProviderId) team = spec;
-                    else line.Add(spec.Text, spec.BackgroundColor, spec.TextColor, spec.Tooltip);
+                    if (spec != null) line.Add(spec.Text, spec.BackgroundColor, spec.TextColor, spec.Tooltip);
                 }
                 any |= line.End(row);
-                if (team == null) _battleTeams[i].Hide();
-                else _battleTeams[i].Show(row, team.Text, team.BackgroundColor, team.TextColor);
-                any |= team != null;
+                PanelMark mark = row.Shown && row.Id > 0L ? PartyDetectorRuntime.Mark(row) : default;
+                if (mark.Empty) _battleTabs[i].Hide();
+                else _battleTabs[i].Show(row, mark);
+                any |= !mark.Empty;
             }
             // Makes room for them beside the native parts of the cards.
             if (any) PlayerPanelRows.Find();
@@ -329,7 +327,7 @@ namespace XingShuRuntime.Engine
         private void ClearBattleTags()
         {
             foreach (PanelTagLine line in _battleTags) line.Clear();
-            foreach (PanelTeamRibbon team in _battleTeams) team.Clear();
+            foreach (PanelEdgeTab tab in _battleTabs) tab.Clear();
         }
 
         private void RenderBannerStack(GComponent panelUi, PlayerCardScene scene, BannerProviderEntry[] providers)

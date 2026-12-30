@@ -17,8 +17,23 @@ internal static class PanelTip
 {
     // A finger that only taps must not open it.
     private const float Delay = .18f, Hold = .4f, Warm = .4f;
-    private const float MostWidth = 360f, PadX = 12f, PadY = 9f, Away = 8f, Corner = 9f, Rim = 2.4f, Margin = 8f;
-    private const int TitleSize = 22, SmallSize = 15, BodySize = 18, PictureSize = 23;
+    private const float PadX = 12f, PadY = 9f, Away = 8f, Corner = 9f, Rim = 2.4f, Margin = 8f;
+    private const int PictureSize = 23;
+    // How long it stays after a tap if nobody touches the screen.
+    private const float Pinned = 8f;
+
+    // Where it goes: below the part, or beside it.
+    internal enum Side { Below, Left, Right }
+
+    // Somebody has tapped to read it on a phone, so it is larger.
+    private static bool _pinned;
+    private static float MostWidth => _pinned ? 480f : 360f;
+    private static int TitleSize => _pinned ? 28 : 22;
+    private static int SmallSize => _pinned ? 20 : 15;
+    private static int BodySize => _pinned ? 23 : 18;
+    // What the last touch has closed. The same one does not open it again.
+    private static GObject _closed;
+    private static float _closedAt;
 
     private static GComponent _box;
     private static PanelCanvas _plate;
@@ -32,7 +47,7 @@ internal static class PanelTip
     // answers for.
     private static GObject _part;
     private static object _spot;
-    private static bool _beside;
+    private static Side _side;
     private static PanelBox _where;
     private static int _seenInFrame;
     private static Func<string> _say;
@@ -42,11 +57,33 @@ internal static class PanelTip
     internal static bool Open => _said != null;
 
     // say: what there is to say, asked again while it is open. Nothing keeps it closed.
-    // beside: to the left of it instead of below, where the next button is.
-    internal static void Attach(GObject part, Func<string> say, bool beside = false)
+    // side: beside it instead of below, where the next button is.
+    internal static void Attach(GObject part, Func<string> say, Side side = Side.Below)
     {
-        part.onRollOver.Add((EventCallback0)(() => Over(part, say, beside)));
+        part.onRollOver.Add((EventCallback0)(() => Over(part, say, side)));
         part.onRollOut.Add((EventCallback0)(() => Out(part)));
+    }
+
+    // Opens it at once and keeps it open until the next touch, wherever that is.
+    internal static void Pin(GObject part, Func<string> say, Side side = Side.Below)
+    {
+        if (_closed == part && Time.unscaledTime - _closedAt < .6f)
+        {
+            _closed = null;
+            return;
+        }
+        Begin(say);
+        _part = part;
+        _side = side;
+        _pinned = true;
+        _from = Time.unscaledTime;
+    }
+
+    private static bool Touched()
+    {
+        for (int i = 0; i < Input.touchCount; i++)
+            if (Input.GetTouch(i).phase == TouchPhase.Began) return true;
+        return Input.GetMouseButtonDown(0);
     }
 
     // body: in the markup of FairyGUI. alert: what keeps it from working right now.
@@ -81,20 +118,20 @@ internal static class PanelTip
     // What somebody else has written, a name for instance, is no markup.
     internal static string Plain(string text) => (text ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace("[", "\\[");
 
-    private static string Ink(string text, int color) => "[color=#" + color.ToString("X6") + "]" + text + "[/color]";
+    internal static string Ink(string text, int color) => "[color=#" + color.ToString("X6") + "]" + text + "[/color]";
 
     private static string Small(string text, int color) => "[size=" + SmallSize + "]" + Ink(text, color) + "[/size]";
 
-    private static void Over(GObject part, Func<string> say, bool beside)
+    private static void Over(GObject part, Func<string> say, Side side)
     {
         Begin(say);
         _part = part;
-        _beside = beside;
+        _side = side;
     }
 
     private static void Out(GObject part)
     {
-        if (_part == part) End();
+        if (_part == part && !_pinned) End();
     }
 
     private static void Begin(Func<string> say)
@@ -110,7 +147,8 @@ internal static class PanelTip
         Hide();
         _part = null;
         _spot = null;
-        _beside = false;
+        _side = Side.Below;
+        _pinned = false;
         _say = null;
         _fill = null;
         _window = false;
@@ -184,6 +222,13 @@ internal static class PanelTip
             return;
         }
         float now = Time.unscaledTime;
+        if (_pinned && (Touched() || now > _from + Pinned))
+        {
+            _closed = _part;
+            _closedAt = now;
+            End();
+            return;
+        }
         if (now < _from) return;
         if (_said != null && now < _again)
         {
@@ -226,6 +271,12 @@ internal static class PanelTip
         }
         else
         {
+            if (_text.textFormat.size != BodySize)
+            {
+                TextFormat format = _text.textFormat;
+                format.size = BodySize;
+                _text.textFormat = format;
+            }
             _text.SetSize(MostWidth - 2f * PadX, 10f);
             _text.text = text;
             _w = PanelGrid.Snap(_text.textWidth + 2f * PadX, pixel);
@@ -272,8 +323,9 @@ internal static class PanelTip
         }
         float pixel = PlayerPanelRows.Pixel, y = box.Bottom + Away;
         if (y + _h > root.height - Margin) y = box.Y - Away - _h;
-        float x = PanelGrid.Clamp(_beside ? box.X - Away - _w : box.X, Margin, root.width - _w - Margin);
-        if (_beside) y = PanelGrid.Clamp(box.MiddleY - _h * .5f, Margin, root.height - _h - Margin);
+        float x = _side == Side.Left ? box.X - Away - _w : _side == Side.Right ? box.Right + Away : box.X;
+        x = PanelGrid.Clamp(x, Margin, root.width - _w - Margin);
+        if (_side != Side.Below) y = PanelGrid.Clamp(box.MiddleY - _h * .5f, Margin, root.height - _h - Margin);
         _box.SetXY(PanelGrid.Snap(x, pixel), PanelGrid.Snap(Mathf.Max(Margin, y), pixel));
         PanelParts.Show(_box, true);
     }
@@ -335,17 +387,21 @@ internal sealed class PanelButton
 
     // face: what grows, with its middle in its origin. say: null if there is nothing to say.
     internal PanelButton(GComponent layer, GComponent face, PanelRow row, Func<string> say, Action click)
+        : this(layer, face, () => row.Id, say, click) { }
+
+    // id: whom it is about. A click that begins on one player does not end on the next.
+    internal PanelButton(GComponent layer, GComponent face, Func<long> id, Func<string> say, Action click)
     {
         _face = face;
         XingShuOverlayInput.Protect(_area);
         if (say != null) PanelTip.Attach(_area, say);
         _area.onRollOver.Add((EventCallback0)(() => Grow(Grown)));
         _area.onRollOut.Add((EventCallback0)(() => Grow(1f)));
-        _area.onTouchBegin.Add((EventCallback0)(() => _pressed = row.Id));
+        _area.onTouchBegin.Add((EventCallback0)(() => _pressed = id()));
         _area.onClick.Add((EventCallback0)(() =>
         {
             // On a phone one holds a finger on it to read, and lets go of it again.
-            if (_pressed != row.Id || MarkInputConsume.IsConsumed() || Stage.touchScreen && PanelTip.Open) return;
+            if (_pressed != id() || MarkInputConsume.IsConsumed() || Stage.touchScreen && PanelTip.Open) return;
             _face.SetScale(Pushed, Pushed);
             Grow(_size);
             click();

@@ -38,6 +38,9 @@ namespace XingShuRuntime.Utilities
         internal const string ToolProviderId = "xingshu.party-detector.tool";
         private const string ApiOrigin = "https://astralparty-xingshu.lanxichaxu.cn";
         private const double CloudPollCooldownSec = 30.0d;
+        // Whoever enters the room reports at about the same time as we ask. So somebody who has not been
+        // heard from is asked about once more soon.
+        private const double AskAgainSec = 9.0d;
         private const double HttpTimeoutSec = 16.0d;
         private const double ExpressionBurstWindowSec = 0.30d;
         private const int ExpressionBurstThreshold = 3;
@@ -66,28 +69,15 @@ namespace XingShuRuntime.Utilities
             new Color(0.60f, 0.66f, 1.00f, 0.96f),
         };
 
-        // In a match the tag is an opaque ribbon with a dark outline, so the fill carries the hue.
-        private static readonly Color[] GroupBattleColors =
-        {
-            new Color(0.055f, 0.612f, 0.588f),
-            new Color(0.761f, 0.271f, 0.608f),
-            new Color(0.788f, 0.514f, 0.090f),
-            new Color(0.345f, 0.400f, 0.839f),
-        };
-
-        private static readonly Color SoloBattleColor = new Color(0.416f, 0.392f, 0.510f);
-
         private static readonly Color SoloBgColor = new Color(0.12f, 0.14f, 0.19f, 0.78f);
         private static readonly Color SoloBorderColor = new Color(0.45f, 0.52f, 0.62f, 0.65f);
         private static readonly Color SoloTextColor = new Color(0.78f, 0.84f, 0.90f, 0.95f);
 
         private static readonly Color XingShuLiveBg = new Color(0.06f, 0.22f, 0.46f, 0.94f);
         private static readonly Color XingShuLiveBorder = new Color(0.42f, 0.85f, 1.00f, 0.98f);
-        private static readonly Color XingShuLiveBattle = new Color(0.11f, 0.45f, 0.88f);
 
         private static readonly Color XingShuUserBg = new Color(0.14f, 0.19f, 0.30f, 0.90f);
         private static readonly Color XingShuUserBorder = new Color(0.62f, 0.74f, 0.96f, 0.92f);
-        private static readonly Color XingShuUserBattle = new Color(0.28f, 0.36f, 0.56f);
 
         private static readonly Color OtherModBg = new Color(0.38f, 0.12f, 0.06f, 0.94f);
         private static readonly Color OtherModBorder = new Color(1.00f, 0.60f, 0.32f, 0.98f);
@@ -118,7 +108,8 @@ namespace XingShuRuntime.Utilities
         private double _nextScanAt;
         private bool _cloudInFlight;
         // The players in the room have not been asked about since they changed.
-        private bool _queryDue;
+        private bool _queryDue, _askedAgain;
+        private double _askAgainAt;
         // What is shown comes from the last query, not only from the data of the game.
         private bool _cloudAnswered;
         private string _cloudStatus = "等待进入房间或对局";
@@ -600,6 +591,8 @@ namespace XingShuRuntime.Utilities
                 // Instant 0ms local analysis first
                 _snapshot = PartyDetectorMath.AnalyzeLocal(roomId, isMatchRoom, inputs);
                 _queryDue = true;
+                _askedAgain = false;
+                _askAgainAt = 0d;
                 _cloudAnswered = false;
                 _cloudStatus = _cloudEnabled ? "正在联网查询近期同场战绩、星社与星枢在线状态…" : "只根据游戏数据判断（联网查询已关闭）";
             }
@@ -624,9 +617,11 @@ namespace XingShuRuntime.Utilities
             }
 
             // While a query about other players is still on its way, this one waits for it.
-            if (_cloudEnabled && !_cloudInFlight && (_queryDue || (now - _lastCloudQueryAt) >= CloudPollCooldownSec))
+            bool again = _askAgainAt > 0d && now >= _askAgainAt;
+            if (_cloudEnabled && !_cloudInFlight && (_queryDue || again || (now - _lastCloudQueryAt) >= CloudPollCooldownSec))
             {
                 _queryDue = false;
+                _askAgainAt = 0d;
                 StartCloudPartyQuery(roomId, isMatchRoom, rosterKey, inputs, now, forceDirect: false);
             }
         }
@@ -922,7 +917,8 @@ namespace XingShuRuntime.Utilities
                 bool ok = req.result == UnityWebRequest.Result.Success && code >= 200 && code < 300;
                 if (!ok || string.IsNullOrEmpty(body))
                 {
-                    if (usedProxy && !retriedDirect && (code == 0 || code == 403 || code == 502 || code == 503 || code == 504))
+                    // A launcher that is out of date cannot pass this on. Too many requests stay too many.
+                    if (usedProxy && !retriedDirect && code != 429)
                     {
                         triggerDirectRetry = true;
                         return;
@@ -948,6 +944,11 @@ namespace XingShuRuntime.Utilities
                     }
                     _snapshot = PartyDetectorMath.MergeCloudResponse(roomId, isMatch, inputs, parsed);
                     _cloudAnswered = true;
+                    if (!_askedAgain && _snapshot.OrderedPlayers.Exists(p => p.ToolKind == PartyDetectorMath.ClientToolKind.XingShuUser))
+                    {
+                        _askedAgain = true;
+                        _askAgainAt = now + AskAgainSec;
+                    }
                     _cloudStatus = BuildCloudSuccessStatus(_snapshot);
                 }
                 else
@@ -1042,8 +1043,8 @@ namespace XingShuRuntime.Utilities
         private PlayerCardBadgeSpec ProvidePlayerBadge(long playerId, PlayerCardScene scene)
         {
             if (!_enabled || _snapshot == null) return null;
-            if (scene == PlayerCardScene.Battle && !_showInBattle) return null;
-            if ((scene == PlayerCardScene.RoomWait || scene == PlayerCardScene.HeroSelect) && !_showInRoom) return null;
+            // Mark() tells what a match shows.
+            if (scene == PlayerCardScene.Battle || !_showInRoom) return null;
 
             if (!_snapshot.PlayersByUid.TryGetValue(playerId, out PartyDetectorMath.PlayerResult pr) || pr == null)
                 return null;
@@ -1051,16 +1052,14 @@ namespace XingShuRuntime.Utilities
             bool isGrouped = !string.IsNullOrEmpty(pr.GroupId);
             if (!isGrouped && !_showSoloTag) return null;
 
-            bool battle = scene == PlayerCardScene.Battle;
             if (!isGrouped)
             {
                 return new PlayerCardBadgeSpec
                 {
                     Text = PartyDetectorMath.SoloBadge,
-                    BackgroundColor = battle ? SoloBattleColor : SoloBgColor,
-                    // In a match every tag has the same dark outline.
+                    BackgroundColor = SoloBgColor,
                     BorderColor = SoloBorderColor,
-                    TextColor = battle ? Color.white : SoloTextColor,
+                    TextColor = SoloTextColor,
                     Order = 20,
                 };
             }
@@ -1069,7 +1068,7 @@ namespace XingShuRuntime.Utilities
             return new PlayerCardBadgeSpec
             {
                 Text = pr.Badge,
-                BackgroundColor = battle ? GroupBattleColors[colorIdx] : GroupBgColors[colorIdx],
+                BackgroundColor = GroupBgColors[colorIdx],
                 BorderColor = GroupBorderColors[colorIdx],
                 TextColor = Color.white,
                 Order = 20,
@@ -1087,6 +1086,8 @@ namespace XingShuRuntime.Utilities
             if (pr.ToolKind == PartyDetectorMath.ClientToolKind.Unknown) return null;
 
             bool battle = scene == PlayerCardScene.Battle;
+            // What a match shows of XingShu itself is on the tab.
+            if (battle && pr.ToolKind != PartyDetectorMath.ClientToolKind.OtherMod) return null;
             string label = battle ? pr.ToolBattleBadge : pr.ToolBadge;
             if (string.IsNullOrEmpty(label)) return null;
 
@@ -1094,12 +1095,12 @@ namespace XingShuRuntime.Utilities
             Color border;
             if (pr.ToolKind == PartyDetectorMath.ClientToolKind.XingShuLive)
             {
-                bg = battle ? XingShuLiveBattle : XingShuLiveBg;
+                bg = XingShuLiveBg;
                 border = XingShuLiveBorder;
             }
             else if (pr.ToolKind == PartyDetectorMath.ClientToolKind.XingShuUser)
             {
-                bg = battle ? XingShuUserBattle : XingShuUserBg;
+                bg = XingShuUserBg;
                 border = XingShuUserBorder;
             }
             else
@@ -1110,7 +1111,7 @@ namespace XingShuRuntime.Utilities
 
             string desc = PartyDetectorMath.DescribeTool(pr);
             string tip = !string.IsNullOrEmpty(desc)
-                ? PanelTip.Compose(pr.ToolBadge, PanelInk.Text, null, PanelTip.Plain(desc))
+                ? PanelTip.Compose(pr.ToolBadge, PanelInk.Text, null, PanelTip.Plain(desc + (pr.ToolKind == PartyDetectorMath.ClientToolKind.OtherMod ? "。这是推测，可能不准。" : "")))
                 : null;
 
             return new PlayerCardBadgeSpec
@@ -1125,21 +1126,79 @@ namespace XingShuRuntime.Utilities
             };
         }
 
-        // The same tag in a few more words. Null if there is nothing to add.
+        private static readonly string[] Places = { "1st", "2nd", "3rd", "4th" };
+
+        // What the tab at the left edge of a match shows about a player.
+        internal static PanelMark Mark(PanelRow row)
+        {
+            var mark = new PanelMark();
+            PartyDetectorRuntime self = _instance;
+            if (self == null || !self._enabled || !self._showInBattle || self._snapshot == null) return mark;
+            if (!self._snapshot.PlayersByUid.TryGetValue(row.Id, out PartyDetectorMath.PlayerResult pr) || pr == null) return mark;
+            if (self._showToolTag)
+            {
+                mark.Star = pr.ToolKind == PartyDetectorMath.ClientToolKind.XingShuLive ? PanelStar.Live
+                    : pr.ToolKind == PartyDetectorMath.ClientToolKind.XingShuUser ? PanelStar.Used : PanelStar.None;
+            }
+            if (string.IsNullOrEmpty(pr.GroupId))
+            {
+                if (!self._showSoloTag) return mark;
+                mark.Team = PartyDetectorMath.SoloBadge;
+                mark.Color = PickInk.Quiet;
+                return mark;
+            }
+            mark.Color = PickInk.Group[GroupColorIndex(pr.GroupId)];
+            mark.Sure = pr.Evidence == PartyDetectorMath.PartyEvidence.Queued;
+            int with = 0;
+            for (int i = 0; i < PlayerPanelRows.All.Length; i++)
+            {
+                if (!PlayerPanelRows.All[i].Shown || !pr.PartnerUids.Contains(PlayerPanelRows.All[i].Id)) continue;
+                with++;
+                if (with == 1) mark.First = i + 1;
+                else if (with == 2) mark.Second = i + 1;
+            }
+            bool guild = pr.Evidence == PartyDetectorMath.PartyEvidence.SameGuild;
+            mark.Team = guild ? "星社" : with >= 3 ? "全队" : "组队";
+            // All of them: there is nobody to tell apart.
+            if (with >= 3) mark.First = mark.Second = 0;
+            return mark;
+        }
+
+        // The same in words, for whoever points at it. Null if there is nothing to say.
         internal static string Say(PanelRow row)
         {
-            PartyDetectorMath.RoomSnapshot snap = _instance != null ? _instance._snapshot : null;
-            if (snap == null || !snap.PlayersByUid.TryGetValue(row.Id, out PartyDetectorMath.PlayerResult pr) || pr == null) return null;
-            string body = PartyDetectorMath.Describe(snap, pr);
-            if (_instance != null && _instance._showToolTag)
+            PanelMark mark = Mark(row);
+            if (mark.Empty || !_instance._snapshot.PlayersByUid.TryGetValue(row.Id, out PartyDetectorMath.PlayerResult pr)) return null;
+            var words = new StringBuilder();
+            if (mark.Team == PartyDetectorMath.SoloBadge) words.Append(PanelTip.Compose("没有发现他和别人组队", PanelInk.Text, null, null));
+            else if (mark.Team != null)
             {
-                string toolDesc = PartyDetectorMath.DescribeTool(pr);
-                if (!string.IsNullOrEmpty(toolDesc))
-                {
-                    body = string.IsNullOrEmpty(body) ? toolDesc : (body + "\n" + toolDesc);
-                }
+                bool guild = pr.Evidence == PartyDetectorMath.PartyEvidence.SameGuild;
+                string title = guild ? "和 " + Partners(pr) + " 在同一个星社"
+                    : mark.Team == "全队" ? (mark.Sure ? "四个人是一队" : "四个人可能是一队")
+                    : (mark.Sure ? "和 " : "可能和 ") + Partners(pr) + " 组队";
+                words.Append(PanelTip.Compose(title, PanelInk.Text, guild ? "不一定组队" : PartyDetectorMath.Why(pr), null));
             }
-            return PanelTip.Compose(pr.Badge, PanelInk.Text, null, PanelTip.Plain(body));
+            if (mark.Star == PanelStar.None) return words.ToString();
+            if (words.Length > 0) words.Append('\n');
+            words.Append(mark.Star == PanelStar.Live
+                ? PanelTip.Compose("正在用星枢", PanelInk.Text, PartyDetectorMath.Platform(pr), null)
+                : PanelTip.Compose("用过星枢", PanelInk.Text, PartyDetectorMath.NotHeard, null));
+            return words.ToString();
+        }
+
+        // With their places in the column, in the colors they have there.
+        private static string Partners(PartyDetectorMath.PlayerResult pr)
+        {
+            var names = new StringBuilder();
+            for (int i = 0; i < PlayerPanelRows.All.Length; i++)
+            {
+                PanelRow row = PlayerPanelRows.All[i];
+                if (!row.Shown || !pr.PartnerUids.Contains(row.Id)) continue;
+                if (names.Length > 0) names.Append("、");
+                names.Append(PanelTip.Ink(Places[i] + " " + PanelTip.Plain(ColorNamePolicy.StripRichTags(row.Player.player.GetNick())), StatsInk.Seat[i]));
+            }
+            return names.Length > 0 ? names.ToString() : "别人";
         }
 
         // What HeroPickView shows about a player. seatOf: from 1 on, 0 for somebody who is not there.

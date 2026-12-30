@@ -46,8 +46,8 @@ internal static class CenterPictures
         ["knockback-preview"] = Fight(Knockback),
         ["player-combat-hud"] = Match(0, 200, 330, CombatHud),
         ["player-star-buffs"] = Match(0, 50, 260, StarBuffs),
-        ["auto-praise"] = Match(0, 50, 260, AutoPraise),
-        ["party-detector"] = Match(0, 50, 260, PartyDetector),
+        ["auto-praise"] = Moment(10, 104, 400, AutoPraise, true),
+        ["party-detector"] = Match(-7, 116, 230, PartyDetector),
         ["battle-profile"] = Moment(240, 110, 480, BattleProfile, true),
         ["battle-stats"] = Match(660, 20, 300, BattleStats),
         ["shop-tracker"] = Moment(0, 62, 330, ShopTracker),
@@ -384,17 +384,33 @@ internal static class CenterPictures
 
     private static void AutoPraise(CenterSketch s)
     {
-        foreach (int row in new[] { 1, 3 })
+        // The list in the menu of a match.
+        s.Box(40f, 122f, 340f, 190f, Plate, 18f, 4f);
+        for (int i = 0; i < 3; i++)
         {
-            s.Coin(158f, Row(row) + 17f, 13f, Yellow);
-            s.Glyph("auto-praise", 149.5f, Row(row) + 8f, 17f, OnYellow);
+            float y = 132f + i * 58f;
+            bool on = i != 1;
+            s.Head(Heads[i], 58f, y + 3f, 46f);
+            s.Box(122f, y + 6f, 84f, 40f, 0x5C5479, 11f, 3f);
+            s.Words("主页", 164f, y + 33f, 19f, White);
+            s.Box(222f, y + 6f, 136f, 40f, on ? Pink : 0x5C5479, 11f, 3f);
+            s.Glyph("auto-praise", 234f, y + 14f, 24f, White);
+            s.Words(on ? "会点赞" : "不点赞", 306f, y + 33f, 19f, White);
         }
     }
 
     private static void PartyDetector(CenterSketch s)
     {
-        s.Box(2f, Row(0) - 8f, 9f, 118f, Pink, 3f, 2f);
-        s.Box(2f, Row(2) - 8f, 9f, 118f, Yellow, 3f, 2f);
+        for (int i = 0; i < 4; i++)
+        {
+            float y = Row(i) - 12f;
+            int color = i % 2 == 0 ? 0x0E9C96 : 0xC2459B;
+            s.Box(-16f, y, 32f, 16f, 0x1C73E0, 4f, 2f);
+            s.Star(5f, y + 8f, 6f, White);
+            s.Box(-16f, y + 17f, 32f, 34f, color, 4f, 2f);
+            s.Words("组", 5f, y + 32f, 12f, White);
+            s.Words("队", 5f, y + 46f, 12f, White);
+        }
     }
 
     private static void BattleProfile(CenterSketch s)
