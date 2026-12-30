@@ -1,131 +1,37 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace XingShuRuntime.Utilities
 {
-    internal sealed class FannyEventChoiceEntry
+    internal enum InsightState
     {
-        internal long PlayerId;
-        internal string PlayerName;
-        internal int Round;
-        internal int[] OfferedEventIds;
-        internal int ChosenEventId;
-        internal int UnchosenEventId;
-        internal bool IsDuplicateOffer;
-        internal bool IsPending;
-        internal double UpdatedRealTime;
+        // Comes on top of the attack that the game shows, as soon as there is a fight.
+        Adds,
+        // Would do so, but its condition is not met.
+        Waits,
+        // The game has added it already.
+        Counted,
+        // Neither: something to know about the chip.
+        Note,
+        // The same, but with a drawback.
+        Warns
     }
 
-    internal sealed class FannyEventChoiceState
+    // One chip of one's own, and what it does at the moment.
+    internal sealed class InsightChip
     {
-        internal const double DefaultNoticeHoldSeconds = 20.0d;
-        private readonly List<FannyEventChoiceEntry> _entries = new List<FannyEventChoiceEntry>();
-
-        internal FannyEventChoiceEntry LatestEntry => _entries.Count > 0 ? _entries[_entries.Count - 1] : null;
-        internal int Count => _entries.Count;
-
-        internal void Clear()
-        {
-            _entries.Clear();
-        }
-
-        internal void RecordOffer(long playerId, string playerName, int round, IList<int> offeredEventIds, double realNow)
-        {
-            if (playerId <= 0 || offeredEventIds == null || offeredEventIds.Count == 0) return;
-            var ids = new List<int>(offeredEventIds.Count);
-            for (int i = 0; i < offeredEventIds.Count; i++)
-            {
-                int id = offeredEventIds[i];
-                // Preserve duplicate slots: the official server draws Fanny's 2 events with replacement
-                // (e.g. [30013, 30013]), so deduplicating would erase the second option.
-                if (id > 0) ids.Add(id);
-            }
-            if (ids.Count == 0) return;
-
-            for (int i = _entries.Count - 1; i >= 0; i--)
-            {
-                var existing = _entries[i];
-                if (existing.PlayerId == playerId && existing.IsPending && existing.Round == round)
-                {
-                    existing.PlayerName = string.IsNullOrEmpty(playerName) ? existing.PlayerName : playerName;
-                    if (existing.OfferedEventIds == null || ids.Count >= existing.OfferedEventIds.Length)
-                    {
-                        existing.OfferedEventIds = ids.ToArray();
-                    }
-                    existing.UpdatedRealTime = realNow;
-                    return;
-                }
-            }
-
-            _entries.Add(new FannyEventChoiceEntry
-            {
-                PlayerId = playerId,
-                PlayerName = string.IsNullOrEmpty(playerName) ? ("P" + playerId) : playerName,
-                Round = round,
-                OfferedEventIds = ids.ToArray(),
-                ChosenEventId = 0,
-                UnchosenEventId = 0,
-                IsDuplicateOffer = false,
-                IsPending = true,
-                UpdatedRealTime = realNow,
-            });
-            if (_entries.Count > 12) _entries.RemoveAt(0);
-        }
-
-        internal FannyEventChoiceEntry RecordSelection(long playerId, int chosenEventId, double realNow)
-        {
-            if (playerId <= 0 || chosenEventId <= 0) return null;
-            for (int i = _entries.Count - 1; i >= 0; i--)
-            {
-                var e = _entries[i];
-                if (e.PlayerId != playerId) continue;
-                if (e.IsPending)
-                {
-                    e.ChosenEventId = chosenEventId;
-                    e.IsPending = false;
-                    e.UpdatedRealTime = realNow;
-                    e.UnchosenEventId = ResolveOtherEventId(e.OfferedEventIds, chosenEventId);
-                    e.IsDuplicateOffer = e.UnchosenEventId > 0 && e.UnchosenEventId == chosenEventId;
-                    return e;
-                }
-            }
-            return null;
-        }
-
-        internal static int ResolveOtherEventId(int[] offeredEventIds, int chosenEventId)
-        {
-            if (offeredEventIds == null || offeredEventIds.Length < 2) return 0;
-            bool consumedChosen = false;
-            int fallbackOther = 0;
-            for (int i = 0; i < offeredEventIds.Length; i++)
-            {
-                int id = offeredEventIds[i];
-                if (id <= 0) continue;
-                if (!consumedChosen && id == chosenEventId)
-                {
-                    consumedChosen = true;
-                    continue;
-                }
-                if (id != chosenEventId)
-                {
-                    return id;
-                }
-                if (fallbackOther == 0)
-                {
-                    fallbackOther = id;
-                }
-            }
-            return fallbackOther;
-        }
-
-        internal bool HasVisibleNotice(double realNow, double holdSeconds = DefaultNoticeHoldSeconds)
-        {
-            var latest = LatestEntry;
-            if (latest == null) return false;
-            if (latest.IsPending) return true;
-            return realNow - latest.UpdatedRealTime <= holdSeconds;
-        }
+        internal int Id;
+        // Beside the attack of the game, or on the strip at the right.
+        internal bool Attack;
+        internal InsightState State;
+        // What the number on the picture says. 0: there is none.
+        internal int Bonus;
+        // How much of the attack that the game shows comes from it.
+        internal int Inside;
+        // Only against the monster that it has been worked out for.
+        internal bool Aimed;
+        // A few letters below the picture, and the whole sentence.
+        internal string Word = "", Tell = "";
     }
 
     internal struct MimiSkillSummary
@@ -165,7 +71,6 @@ namespace XingShuRuntime.Utilities
 
     internal struct StackedDamageSummary
     {
-        internal bool HasAnyRelevantEffect;
         internal int BasePanelAtk;
         internal int NonTargetCombatBonusAtk;
         internal int MonsterAttackBonusAtk;
@@ -175,13 +80,11 @@ namespace XingShuRuntime.Utilities
         internal int EffectCardBonusDmg;
         internal int GoldenStarBossBonusDmg;
         internal int RailgunAoeDmg;
-        internal string BreakdownText;
+        internal List<InsightChip> Chips;
     }
 
     internal static class GameInsightMath
     {
-        internal const int FannyHeroId = 102;
-        internal const int FannyPotentialSkillId = 10202;
         internal const int MimiHeroId = 108;
 
         // Verified chip IDs from gameCatalog / StaticConfigure
@@ -248,301 +151,179 @@ namespace XingShuRuntime.Utilities
             };
         }
 
+        // The chips, in the order in which they are shown, and what they come to.
         internal static StackedDamageSummary ComputeStackedDamage(StackedDamageInput input)
         {
-            var relics = input.OwnedRelics;
-            if (relics == null || relics.Count == 0)
+            var chips = new List<InsightChip>();
+            var sum = new StackedDamageSummary
             {
-                return new StackedDamageSummary
-                {
-                    HasAnyRelevantEffect = false,
-                    BasePanelAtk = input.BasePanelAtk,
-                    TotalAttackGeneral = input.BasePanelAtk,
-                    TotalAttackVsMonster = input.BasePanelAtk,
-                    BreakdownText = "",
-                };
-            }
-
-            bool hasKnifeBasic = relics.Contains(ChipUtilityKnifeBasic);
-            bool hasKnifeSharp = relics.Contains(ChipUtilityKnifeSharp);
-            bool hasFlashlight = relics.Contains(ChipFlashlightStrong);
-            bool hasHawkeye = relics.Contains(ChipHawkeyeSight);
-            bool hasBasicSight = relics.Contains(ChipBasicSight);
-            bool hasDart = relics.Contains(ChipNinjutsuDart);
-            bool hasTarget = relics.Contains(ChipTargetMark);
-            bool hasQuiver = relics.Contains(ChipMagicQuiver);
-            bool hasMarkSpray = relics.Contains(ChipMarkSpray);
-            bool hasSmallFan = relics.Contains(ChipSmallFan);
-            bool hasBigFan = relics.Contains(ChipBigFan);
-            bool hasGoldenStar = relics.Contains(ChipGoldenShootingStar);
-            bool hasHammer = relics.Contains(ChipStarCoinHammer);
-            bool hasAdrenaline = relics.Contains(ChipAdrenaline);
-            bool hasWhetstone = relics.Contains(ChipWhetstone);
-            bool hasSandwich = relics.Contains(ChipSandwichDelicious);
-            bool hasBranch = relics.Contains(ChipPerfectBranch);
-            bool hasVengeance = relics.Contains(ChipVengeanceHalberd);
-            bool hasElectricSword = relics.Contains(ChipElectricSword);
-            bool hasRailgun = relics.Contains(ChipRailgun);
-            bool hasWristband = relics.Contains(ChipSportWristband);
-            bool hasPiercing = relics.Contains(ChipPiercingGun);
-            bool hasBookmark = relics.Contains(ChipBookmark);
-            bool hasVitamin = relics.Contains(ChipVitaminPill);
-            bool hasMedkitBasic = relics.Contains(ChipMedkitBasic);
-            bool hasMedkitFull = relics.Contains(ChipMedkitFull);
-            bool hasCandy = relics.Contains(ChipDeliciousCandy);
-            bool hasStew = relics.Contains(ChipBigMeatStew);
-            bool hasBadge = relics.Contains(ChipFriendshipBadge);
-            bool hasWard = relics.Contains(ChipSurgingWard);
-            bool hasIronAnchor = relics.Contains(ChipIronAnchor);
-            bool hasSnakeDoll = relics.Contains(ChipSnakeDoll);
-
-            bool any = hasKnifeBasic || hasKnifeSharp || hasFlashlight || hasHawkeye || hasBasicSight || hasDart
-                || hasTarget || hasQuiver || hasMarkSpray || hasSmallFan || hasBigFan || hasGoldenStar || hasHammer
-                || hasAdrenaline || hasWhetstone || hasSandwich || hasBranch || hasVengeance || hasElectricSword
-                || hasRailgun || hasWristband || hasPiercing || hasBookmark || hasVitamin || hasMedkitBasic
-                || hasMedkitFull || hasCandy || hasStew || hasIronAnchor || hasSnakeDoll;
-
-            if (!any)
-            {
-                return new StackedDamageSummary
-                {
-                    HasAnyRelevantEffect = false,
-                    BasePanelAtk = input.BasePanelAtk,
-                    TotalAttackGeneral = input.BasePanelAtk,
-                    TotalAttackVsMonster = input.BasePanelAtk,
-                    BreakdownText = "",
-                };
-            }
-
-            var sb = new StringBuilder();
-            int nonTargetCombat = 0;
-            int monsterOnlyBonus = 0;
-            int markAttackBonus = 0;
-            int effectCardBonus = 0;
-            int heal = Math.Max(0, input.HealStacks);
-            int starlight = Math.Max(0, input.StarlightStacks);
-            int curMark = Math.Max(0, input.MaxMonsterMarkStacks);
-            bool fullHp = input.MaxHp > 0 && input.Hp >= input.MaxHp;
-            bool halfHp = input.MaxHp > 0 && input.Hp * 2 <= input.MaxHp;
-
-            // Utility Knives (v3.3.0): BOTH the flat +2/+4 and the +HealStacks combat bonus require full HP!
-            if (hasKnifeBasic)
-            {
-                if (fullHp)
-                {
-                    nonTargetCombat += heal;
-                    AppendLine(sb, $"美工刀-初级：满血生效，攻击 +{heal}（当前治愈 {heal} 层，战前锁定）· 满血 +2 已入面板");
-                }
-                else
-                {
-                    AppendLine(sb, $"美工刀-初级：未满血暂未触发（满血时面板 +2 且攻击额外 +{heal} 治愈层数）");
-                }
-            }
-            if (hasKnifeSharp)
-            {
-                if (fullHp)
-                {
-                    nonTargetCombat += heal;
-                    AppendLine(sb, $"美工刀-锋利：满血生效，攻击 +{heal}（当前治愈 {heal} 层，战前锁定）· 满血 +4 已入面板");
-                }
-                else
-                {
-                    AppendLine(sb, $"美工刀-锋利：未满血暂未触发（满血时面板 +4 且攻击额外 +{heal} 治愈层数）");
-                }
-            }
-            if (hasVitamin && !hasKnifeBasic && !hasKnifeSharp)
-            {
-                AppendLine(sb, $"维生素药丸：每获 1 牌 +1 治愈（当前 {heal} 层，回合末衰减后约剩 {heal / 2} 层）");
-            }
-            if (hasStew && hasBadge)
-            {
-                AppendLine(sb, "大碗炖肉+友情徽章：回合开始 5 格内 +1 治愈并回 1 血，自疗可触发徽章额外叠治愈");
-            }
-            else if (hasStew)
-            {
-                AppendLine(sb, $"大碗炖肉：回合开始时 5 格内所有角色 +1 层治愈并回 1 血（当前治愈 {heal} 层）");
-            }
-            if (hasCandy)
-            {
-                AppendLine(sb, fullHp
-                    ? $"可口糖果：已满血，打出手牌 +1 层治愈且本回合出牌数 +1（每回合最多 1 次，当前治愈 {heal} 层）"
-                    : $"可口糖果：未满血，打出手牌仅 +1 层治愈（满血时出牌额外 +1 出牌数，每回合最多 1 次）");
-            }
-
-            // Target / Mark series
-            if (hasHawkeye)
-            {
-                int afterMark = curMark + 1 + (hasBasicSight ? 1 : 0);
-                markAttackBonus += afterMark * 2;
-                string tgt = string.IsNullOrEmpty(input.MarkTargetName) ? "目标" : input.MarkTargetName;
-                AppendLine(sb, $"鹰眼瞄具：出手先叠标至 {afterMark} 层 → 攻击 +{afterMark * 2}（{tgt}当前 {curMark} 层）");
-            }
-            if (hasBasicSight)
-            {
-                AppendLine(sb, $"普通瞄具：面板 +2 已生效，攻击时施加 1 层标记（场内最高 {curMark} 层）");
-            }
-            if (hasTarget)
-            {
-                AppendLine(sb, $"标靶：面板 +1 已生效 · 场内最高标记 {curMark} 层");
-            }
-            if (hasMarkSpray)
-            {
-                AppendLine(sb, "标记喷罐：效果牌命中怪物后叠加 1 层标记");
-            }
-            if (hasSmallFan || hasBigFan)
-            {
-                AppendLine(sb, hasBigFan
-                    ? "手持风扇-大：释放主动技能后 +1 牌并对 6 格内怪物施加 1 层标记"
-                    : "手持风扇-小：释放主动技能后对 6 格内怪物施加 1 层标记");
-            }
-            if (hasMedkitFull || hasMedkitBasic)
-            {
-                int medHeal = (hasMedkitFull ? 3 : 0) + (hasMedkitBasic ? 1 : 0);
-                AppendLine(sb, $"医疗箱：回合开始 +{medHeal} 层治愈（当前 {heal} 层，回合末衰减后约剩 {heal / 2} 层）");
-            }
-            if (hasIronAnchor)
-            {
-                AppendLine(sb, "大铁锚：受伤 +1 攻，回合开始 -1（倒地起身保留当前加成）");
-            }
-            if (hasDart)
-            {
-                // Per Fenjue v1.3 Chips #11: when holding Magic Quiver, the first effect card on a marked monster
-                // applies +1 mark BEFORE Ninjutsu Dart resolves damage!
-                int dartBonus = (hasQuiver && curMark > 0) ? (curMark + 1) : curMark;
-                effectCardBonus += dartBonus;
-                if (hasQuiver && curMark > 0)
-                {
-                    AppendLine(sb, $"忍术飞镖+箭袋：首张效果牌先叠 1 标，额外 +{dartBonus} 伤（后续 +{curMark}）");
-                }
-                else
-                {
-                    AppendLine(sb, $"忍术飞镖：伤害效果牌额外 +{curMark} 伤（目标标记 {curMark} 层）");
-                }
-            }
-            else if (hasQuiver && curMark > 0)
-            {
-                AppendLine(sb, $"魔法箭袋：本回合首次对标记怪用效果牌将先叠 1 标并复制返手");
-            }
-
-            // Starlight series
-            if (hasFlashlight)
-            {
-                int starAtk = starlight / 4;
-                monsterOnlyBonus += starAtk;
-                AppendLine(sb, $"手电筒-强光：攻怪 +{starAtk} 攻（星光 {starlight} 层，每 4 层 +1）");
-            }
-            int goldenStarBossDmg = 0;
-            if (hasGoldenStar)
-            {
-                goldenStarBossDmg = 2 + (input.HasBossMonster ? starlight : 0);
-                AppendLine(sb, input.HasBossMonster
-                    ? $"金色飞星：放过首领造成 {goldenStarBossDmg} 点伤害（基础 2 + 星光 {starlight}）"
-                    : $"金色飞星：放过普通怪造成 2 点伤害（当前星光 {starlight} 层）");
-            }
-
-            // Economy & conditional combat ATK chips
-            if (hasHammer)
-            {
-                int hammerAtk = input.Gold > 20 ? (input.Gold * 3) / 10 : 0;
-                nonTargetCombat += hammerAtk;
-                AppendLine(sb, input.Gold > 20
-                    ? $"星币锤：攻击 +{hammerAtk}（持有 {input.Gold} 星币 × 30%，战后扣 6 币）"
-                    : $"星币锤：当前 {input.Gold} 星币（需 >20 才触发加攻）");
-            }
-            if (hasWristband)
-            {
-                if (input.AnyTargetSlowed)
-                {
-                    monsterOnlyBonus += 4;
-                    AppendLine(sb, "运动手环：目标移速受影响，攻击 +4");
-                }
-                else
-                {
-                    AppendLine(sb, "运动手环：目标移速受影响时触发攻击 +4");
-                }
-            }
-            if (hasAdrenaline)
-            {
-                string wardWarn = (halfHp && hasWard) ? " · 注意惊涛御守蓄力回血超半血会失去免反击" : "";
-                AppendLine(sb, halfHp
-                    ? $"肾上腺素：血量 ≤50%，面板 +8 且免反击已生效{wardWarn}"
-                    : "肾上腺素：血量 >50%，暂未触发（半血以下 +8 且免反击）");
-            }
-            if (hasWhetstone)
-            {
-                AppendLine(sb, halfHp ? "磨刀石：血量 ≤50%，面板 +4 且受伤 -1 已生效" : "磨刀石：血量 >50%，暂未触发（半血以下 +4）");
-            }
-            if (hasSnakeDoll)
-            {
-                AppendLine(sb, "小蛇玩偶：受伤后本回合减伤 2、加攻 2（持续至下次行动开始）");
-            }
-            if (hasSandwich && input.ExtraMaxHp >= 2)
-            {
-                AppendLine(sb, $"夹心饼干-美味：额外上限 +{input.ExtraMaxHp} → 面板 +{input.ExtraMaxHp / 2} 已生效");
-            }
-            if (hasBranch && input.SuperEnergyStacks > 0)
-            {
-                AppendLine(sb, $"完美的树枝：{input.SuperEnergyStacks} 层超强精力 → 面板 +{input.SuperEnergyStacks * 2} 已生效");
-            }
-            if (hasVengeance && input.HasBlueCurse)
-            {
-                AppendLine(sb, "复仇之戟：携带青之诅咒，面板 +5 已生效");
-            }
-            if (hasElectricSword)
-            {
-                AppendLine(sb, input.ElectricStacks > 7
-                    ? $"电流剑：电流 {input.ElectricStacks} > 7 → 面板 +2 已生效"
-                    : $"电流剑：当前电流 {input.ElectricStacks}（>7 层触发 +2）");
-            }
-
-            int totalGeneral = input.BasePanelAtk + nonTargetCombat;
-            int totalVsMonster = totalGeneral + monsterOnlyBonus + markAttackBonus;
-
-            int railgunDmg = 0;
-            if (hasRailgun)
-            {
-                if (input.ElectricStacks >= 4)
-                {
-                    railgunDmg = totalVsMonster / 2;
-                    AppendLine(sb, $"电磁炮：挑战后耗 4 电流（当前 {input.ElectricStacks}），对同格怪造成 {railgunDmg} 点群伤（50% 攻）");
-                }
-                else
-                {
-                    AppendLine(sb, $"电磁炮：当前电流 {input.ElectricStacks}/4（满 4 层触发 50% 攻群伤）");
-                }
-            }
-
-            if (hasBookmark)
-            {
-                effectCardBonus += 2;
-                AppendLine(sb, "书签：效果牌伤害额外 +2");
-            }
-            if (hasPiercing && input.MaxMonsterDefense > 0)
-            {
-                effectCardBonus += input.MaxMonsterDefense;
-                AppendLine(sb, $"贯穿之铳：效果牌附加目标当前防御 +{input.MaxMonsterDefense} 点伤害");
-            }
-
-            return new StackedDamageSummary
-            {
-                HasAnyRelevantEffect = sb.Length > 0,
                 BasePanelAtk = input.BasePanelAtk,
-                NonTargetCombatBonusAtk = nonTargetCombat,
-                MonsterAttackBonusAtk = monsterOnlyBonus,
-                MarkBonusVsTargetAtk = markAttackBonus,
-                TotalAttackGeneral = totalGeneral,
-                TotalAttackVsMonster = totalVsMonster,
-                EffectCardBonusDmg = effectCardBonus,
-                GoldenStarBossBonusDmg = goldenStarBossDmg,
-                RailgunAoeDmg = railgunDmg,
-                BreakdownText = sb.ToString(),
+                TotalAttackGeneral = input.BasePanelAtk,
+                TotalAttackVsMonster = input.BasePanelAtk,
+                Chips = chips,
             };
-        }
+            ICollection<int> owned = input.OwnedRelics;
+            if (owned == null || owned.Count == 0) return sum;
 
-        private static void AppendLine(StringBuilder sb, string line)
-        {
-            if (sb.Length > 0) sb.Append('\n');
-            sb.Append("• ").Append(line);
+            int heal = Math.Max(0, input.HealStacks), starlight = Math.Max(0, input.StarlightStacks);
+            int electric = Math.Max(0, input.ElectricStacks), mark = Math.Max(0, input.MaxMonsterMarkStacks);
+            bool full = input.MaxHp > 0 && input.Hp >= input.MaxHp, half = input.MaxHp > 0 && input.Hp * 2 <= input.MaxHp;
+            bool sight = owned.Contains(ChipBasicSight), quiver = owned.Contains(ChipMagicQuiver);
+            string target = string.IsNullOrEmpty(input.MarkTargetName) ? "标记最多的怪物" : input.MarkTargetName;
+
+            Knife(ChipUtilityKnifeBasic, "美工刀-初级", 2);
+            Knife(ChipUtilityKnifeSharp, "美工刀-锋利", 4);
+            if (owned.Contains(ChipHawkeyeSight))
+            {
+                // It puts a mark on the target before it counts them, and so does the other sight.
+                int before = 1 + (sight ? 1 : 0), after = mark + before;
+                Attack(ChipHawkeyeSight, InsightState.Adds, after * 2, "标记 " + after,
+                    mark > 0 ? $"鹰眼瞄具：先叠到 {after} 层标记，打{target}攻击力 +{after * 2}，打没有标记的怪物 +{before * 2}"
+                        : $"鹰眼瞄具：先叠到 {after} 层标记，打怪物攻击力 +{after * 2}").Aimed = mark > 0;
+                sum.MarkBonusVsTargetAtk = after * 2;
+            }
+            if (owned.Contains(ChipStarCoinHammer))
+            {
+                bool rich = input.Gold > 20;
+                int more = rich ? input.Gold * 3 / 10 : 0;
+                Attack(ChipStarCoinHammer, rich ? InsightState.Adds : InsightState.Waits, more, "星币 " + input.Gold,
+                    rich ? $"星币锤：攻击力 +{more}，是 {input.Gold} 星币的 30%，战后扣 6 星币" : $"星币锤：星币超过 20 才加攻击力，现在 {input.Gold}");
+                sum.NonTargetCombatBonusAtk += more;
+            }
+            if (owned.Contains(ChipFlashlightStrong))
+            {
+                int more = starlight / 4;
+                Attack(ChipFlashlightStrong, more > 0 ? InsightState.Adds : InsightState.Waits, more, more > 0 ? "星光 " + starlight : $"星光 {starlight}/4",
+                    more > 0 ? $"手电筒-强光：{starlight} 层星光，打怪物攻击力 +{more}" : $"手电筒-强光：每 4 层星光，打怪物攻击力 +1，现在 {starlight} 层");
+                sum.MonsterAttackBonusAtk += more;
+            }
+            if (owned.Contains(ChipSportWristband))
+            {
+                bool slowed = input.AnyTargetSlowed;
+                InsightChip chip = Attack(ChipSportWristband, slowed ? InsightState.Adds : InsightState.Waits, 4, slowed ? "已减速" : "要减速",
+                    slowed ? "运动手环：打移动速度受影响的怪物攻击力 +4" : "运动手环：打移动速度受影响的目标攻击力 +4，现在场上没有");
+                chip.Aimed = slowed;
+                chip.Inside = 1;
+                if (slowed) sum.MonsterAttackBonusAtk += 4;
+            }
+            if (owned.Contains(ChipAdrenaline))
+            {
+                // Healing by the ward can end what makes it impossible to strike back.
+                bool ward = half && owned.Contains(ChipSurgingWard);
+                InsightChip chip = Attack(ChipAdrenaline, ward ? InsightState.Warns : half ? InsightState.Note : InsightState.Waits, half ? 0 : 8,
+                    ward ? "别回过半" : half ? "免反击" : "要半血", ward ? "肾上腺素：半血以下，攻击力 +8，不会被反击。惊涛御守回血超过一半就会失效"
+                        : half ? "肾上腺素：半血以下，攻击力 +8，不会被反击" : "肾上腺素：生命值不超过一半时攻击力 +8，不会被反击");
+                chip.Inside = half ? 8 : 0;
+            }
+            if (owned.Contains(ChipWhetstone))
+                Attack(ChipWhetstone, half ? InsightState.Note : InsightState.Waits, half ? 0 : 4, half ? "少受 1 伤" : "要半血",
+                    half ? "磨刀石：半血以下，攻击力 +4，受到的伤害 -1" : "磨刀石：生命值不超过一半时攻击力 +4，受到的伤害 -1").Inside = half ? 4 : 0;
+            if (owned.Contains(ChipElectricSword))
+            {
+                bool on = electric > 7;
+                Attack(ChipElectricSword, on ? InsightState.Counted : InsightState.Waits, on ? 0 : 2, $"电流 {electric}/8",
+                    on ? $"电流剑：{electric} 层电流，攻击力 +2" : $"电流剑：超过 7 层电流时攻击力 +2，现在 {electric} 层").Inside = on ? 2 : 0;
+            }
+            if (owned.Contains(ChipVengeanceHalberd))
+                Attack(ChipVengeanceHalberd, input.HasBlueCurse ? InsightState.Counted : InsightState.Waits, input.HasBlueCurse ? 0 : 5, "青之诅咒",
+                    input.HasBlueCurse ? "复仇之戟：带着青之诅咒，攻击力 +5" : "复仇之戟：带着青之诅咒时攻击力 +5").Inside = input.HasBlueCurse ? 5 : 0;
+            if (owned.Contains(ChipPerfectBranch))
+            {
+                int layers = Math.Max(0, input.SuperEnergyStacks);
+                Attack(ChipPerfectBranch, layers > 0 ? InsightState.Counted : InsightState.Waits, layers > 0 ? 0 : 2, "精力 " + layers,
+                    layers > 0 ? $"完美的树枝：{layers} 层超强精力，攻击力 +{layers * 2}" : "完美的树枝：回合开始时得到 1 层超强精力，每层攻击力 +2").Inside = layers * 2;
+            }
+            if (owned.Contains(ChipSandwichDelicious) && input.ExtraMaxHp >= 2)
+                Attack(ChipSandwichDelicious, InsightState.Counted, 0, "", $"夹心饼干-美味：额外生命上限 {input.ExtraMaxHp}，攻击力 +{input.ExtraMaxHp / 2}").Inside = input.ExtraMaxHp / 2;
+            // Whether one has been hurt since is not to be seen from here, and the game counts both itself.
+            if (owned.Contains(ChipSnakeDoll)) Attack(ChipSnakeDoll, InsightState.Note, 2, "受伤后", "小蛇玩偶：受到伤害后攻击力 +2，受到的伤害 -2，到下次行动开始");
+            if (owned.Contains(ChipIronAnchor)) Attack(ChipIronAnchor, InsightState.Note, 1, "受伤后", "大铁锚：每次受到伤害攻击力 +1，回合开始时 -1");
+
+            sum.TotalAttackGeneral = input.BasePanelAtk + sum.NonTargetCombatBonusAtk;
+            sum.TotalAttackVsMonster = sum.TotalAttackGeneral + sum.MonsterAttackBonusAtk + sum.MarkBonusVsTargetAtk;
+
+            // What is added to cards with an effect.
+            if (owned.Contains(ChipNinjutsuDart))
+            {
+                // With the quiver the first card puts one more mark on a target that has some, before the dart counts them.
+                int more = mark + (quiver && mark > 0 ? 1 : 0);
+                Other(ChipNinjutsuDart, more > 0 ? InsightState.Adds : InsightState.Waits, more, "标记 " + mark,
+                    more > mark ? $"忍术飞镖：魔法箭袋先叠 1 层标记，第一张伤害效果牌 +{more}，之后 +{mark}"
+                        : more > 0 ? $"忍术飞镖：伤害效果牌打{target} +{more}" : "忍术飞镖：目标有几层标记，伤害效果牌就加几点，现在没有标记").Aimed = true;
+                sum.EffectCardBonusDmg += more;
+            }
+            if (owned.Contains(ChipBookmark))
+            {
+                Other(ChipBookmark, InsightState.Adds, 2, "效果牌", "书签：效果牌伤害 +2");
+                sum.EffectCardBonusDmg += 2;
+            }
+            if (owned.Contains(ChipPiercingGun))
+            {
+                int more = Math.Max(0, input.MaxMonsterDefense);
+                Other(ChipPiercingGun, more > 0 ? InsightState.Adds : InsightState.Waits, more, "防御 " + more,
+                    $"贯穿之铳：效果牌加上目标的防御力，场上最高 {more}").Aimed = true;
+                sum.EffectCardBonusDmg += more;
+            }
+            // Damage of their own.
+            if (owned.Contains(ChipRailgun))
+            {
+                bool on = electric >= 4;
+                sum.RailgunAoeDmg = on ? sum.TotalAttackVsMonster / 2 : 0;
+                Other(ChipRailgun, on ? InsightState.Note : InsightState.Waits, sum.RailgunAoeDmg, on ? "同格怪" : $"电流 {electric}/4",
+                    on ? $"电磁炮：挑战后用掉 4 层电流，对同一格的怪物造成 {sum.RailgunAoeDmg} 点伤害" : $"电磁炮：挑战后用掉 4 层电流，对同一格的怪物造成一半攻击力的伤害，现在 {electric} 层").Inside = 2;
+            }
+            if (owned.Contains(ChipGoldenShootingStar))
+            {
+                sum.GoldenStarBossBonusDmg = 2 + (input.HasBossMonster ? starlight : 0);
+                Other(ChipGoldenShootingStar, InsightState.Note, sum.GoldenStarBossBonusDmg, input.HasBossMonster ? "放过首领" : "放过怪",
+                    input.HasBossMonster ? $"金色飞星：放过首领造成 {sum.GoldenStarBossBonusDmg} 点伤害，放过其他怪物 2 点" : "金色飞星：放过怪物造成 2 点伤害，首领再加星光的层数");
+            }
+            // Marks.
+            if (owned.Contains(ChipTargetMark))
+                Other(ChipTargetMark, InsightState.Note, 0, "标记 " + mark, $"标靶：每回合给 4 格内的一个怪物叠 1 层标记，场上最高 {mark} 层").Inside = 1;
+            if (sight) Other(ChipBasicSight, InsightState.Note, 0, "标记 " + mark, $"普通瞄具：攻击时给目标叠 1 层标记，场上最高 {mark} 层").Inside = 2;
+            if (quiver)
+                Other(ChipMagicQuiver, mark > 0 ? InsightState.Note : InsightState.Waits, 0, mark > 0 ? "可复制" : "要标记",
+                    "魔法箭袋：每回合第一次对有标记的怪物用效果牌，先叠 1 层标记，再把这张牌复制回手里");
+            if (owned.Contains(ChipMarkSpray)) Other(ChipMarkSpray, InsightState.Note, 0, "效果牌", "标记喷罐：效果牌伤到怪物后叠 1 层标记");
+            if (owned.Contains(ChipSmallFan)) Other(ChipSmallFan, InsightState.Note, 0, "技能后", "手持风扇-小：用主动技能后，给 6 格内的怪物叠 1 层标记");
+            if (owned.Contains(ChipBigFan)) Other(ChipBigFan, InsightState.Note, 0, "技能后", "手持风扇-大：用主动技能后得到 1 张牌，给 6 格内的怪物叠 1 层标记");
+            // Healing. Half of the layers are gone at the end of a turn.
+            string left = $"现在治愈 {heal} 层，回合结束后约剩 {heal / 2} 层";
+            if (owned.Contains(ChipMedkitBasic)) Other(ChipMedkitBasic, InsightState.Note, 1, "每回合", "医疗箱-紧急治疗：回合开始时治愈 +1，" + left);
+            if (owned.Contains(ChipMedkitFull)) Other(ChipMedkitFull, InsightState.Note, 3, "每回合", "医疗箱-完备治疗：回合开始时治愈 +3，" + left);
+            if (owned.Contains(ChipVitaminPill)) Other(ChipVitaminPill, InsightState.Note, 1, "每张牌", "维生素药丸：每得到 1 张牌治愈 +1，" + left);
+            if (owned.Contains(ChipBigMeatStew))
+                Other(ChipBigMeatStew, InsightState.Note, 1, "每回合", "大碗炖肉：回合开始时 5 格内的角色治愈 +1、回 1 点生命"
+                    + (owned.Contains(ChipFriendshipBadge) ? "，会触发友情徽章再叠治愈" : ""));
+            if (owned.Contains(ChipDeliciousCandy))
+                Other(ChipDeliciousCandy, InsightState.Note, 1, full ? "出牌 +1" : "出牌后", full ? "可口糖果：打出手牌治愈 +1。现在满血，本回合还能多出 1 张，每回合一次"
+                    : "可口糖果：打出手牌治愈 +1，满血时本回合还能多出 1 张，每回合一次");
+            return sum;
+
+            // Both what it always adds and what the healing adds need all of the health.
+            void Knife(int id, string name, int always)
+            {
+                if (!owned.Contains(id)) return;
+                InsightChip chip = Attack(id, full && heal > 0 ? InsightState.Adds : InsightState.Waits, full ? heal : always + heal, full ? "治愈 " + heal : "要满血",
+                    full ? $"{name}：满血，{heal} 层治愈，攻击力 +{heal}" : $"{name}：满血时攻击力 +{always + heal}，其中治愈 {heal} 层");
+                chip.Inside = full ? always : 0;
+                if (full) sum.NonTargetCombatBonusAtk += heal;
+            }
+
+            InsightChip Attack(int id, InsightState state, int bonus, string word, string tell)
+            {
+                InsightChip chip = Other(id, state, bonus, word, tell);
+                chip.Attack = true;
+                return chip;
+            }
+
+            InsightChip Other(int id, InsightState state, int bonus, string word, string tell)
+            {
+                var chip = new InsightChip { Id = id, State = state, Bonus = bonus, Word = word, Tell = tell };
+                chips.Add(chip);
+                return chip;
+            }
         }
     }
 }

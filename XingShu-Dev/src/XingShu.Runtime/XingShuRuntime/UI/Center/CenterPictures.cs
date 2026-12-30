@@ -704,15 +704,22 @@ internal static class CenterPictures
         s.Shape(new[] { x + size * .34f, y + size * .5f, x + size * .8f, y + size * .04f, x + size * .96f, y + size * .04f, x + size * .96f, y + size * .2f, x + size * .5f, y + size * .66f }, 0f, color);
     }
 
+    // The attack of the game, what is added to it, and the chips that do so.
     private static void Megath(CenterSketch s)
     {
-        s.Head(115, 366f, 186f, 92f);
-        s.Head(1020, 512f, 184f, 96f);
-        s.Dotted(9f, 15f, Yellow, 470f, 240f, 502f, 240f);
-        s.Box(346f, 290f, 130f, 38f, Plate, 9f);
-        s.Box(496f, 290f, 130f, 38f, Plate, 9f);
-        s.Words("治疗 3", 411f, 317f, 22f, CenterSketch.Green);
-        s.Words("伤害 12", 561f, 317f, 22f, Yellow);
+        s.Box(318f, 218f, 78f, 74f, Ink, 12f);
+        s.Words("7", 356f, 275f, 54f, White, Middle, true);
+        s.Box(440f, 224f, 208f, 62f, Plate, 10f);
+        s.Box(402f, 232f, 80f, 46f, Yellow, 9f);
+        s.Words("+16", 442f, 268f, 32f, OnYellow);
+        int[] inks = { CenterSketch.Red, CenterSketch.Blue, CenterSketch.Violet };
+        string[] adds = { "+4", "+8", "+4" };
+        for (int i = 0; i < 3; i++)
+        {
+            float x = 517f + i * 52f;
+            s.Coin(x, 249f, 15f, inks[i], 3f);
+            s.Words(adds[i], x + 4f, 278f, 18f, CenterSketch.Green, Middle, true);
+        }
     }
 
     private static void SkillChoice(CenterSketch s)

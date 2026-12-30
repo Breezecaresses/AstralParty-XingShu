@@ -511,7 +511,7 @@ internal static class XingShuConfigKeys
 	internal const string CustomLobbyBgMuteVanillaBgm = "XINGSHU_CUSTOM_LOBBY_BG_MUTE_VANILLA_BGM";
 	internal const bool CustomLobbyBgMuteVanillaBgmDefault = false;
 
-	// 游戏理解面板 (原梅加斯伤害计算，含芬妮二选一透视 / 米米收益 / 全角色叠加伤害)
+	// 游戏理解面板 (原梅加斯伤害计算，含米米收益 / 全角色叠加伤害)
 	internal const string MegathDamageHintEnabled = "XINGSHU_MEGATH_DMG_HINT";
 	internal const bool MegathDamageHintEnabledDefault = true;
 	internal const string MegathDamageHintPosX = "XINGSHU_MEGATH_DMG_X";
@@ -526,8 +526,6 @@ internal static class XingShuConfigKeys
 	internal const bool MegathDamageHintLockedDefault = false;
 	internal const string MegathDamageHintCollapsed = "XINGSHU_MEGATH_DMG_COLLAPSED";
 	internal const bool MegathDamageHintCollapsedDefault = false;
-	internal const string GameInsightFannyEnabled = "XINGSHU_INSIGHT_FANNY";
-	internal const bool GameInsightFannyEnabledDefault = true;
 	internal const string GameInsightMimiEnabled = "XINGSHU_INSIGHT_MIMI";
 	internal const bool GameInsightMimiEnabledDefault = true;
 	internal const string GameInsightStackDamageEnabled = "XINGSHU_INSIGHT_STACK_DMG";

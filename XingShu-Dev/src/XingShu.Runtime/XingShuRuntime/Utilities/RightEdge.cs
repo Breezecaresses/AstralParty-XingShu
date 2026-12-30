@@ -12,18 +12,43 @@ namespace XingShuRuntime.Utilities;
 internal static class RightEdge
 {
     // The windows of the game are looked for among all that are open.
-    private const float LookAgain = .5f;
+    private const float LookAgain = .2f;
     // The plates behind the lists are a little larger than those: at the left, above and below.
     private const float ListLeft = 35f, ListAbove = 21f, ListBelow = 14f;
 
     private static ExpressionListWindow _said;
     private static ExpressionWindow _saying;
+    private static BattleLandTipWindow _tile;
     private static float _look;
 
     internal static void Statistics(List<PanelBox> into)
     {
         GObject board = GRoot.inst.GetChild(StatsBoardView.CoverName);
         if (board != null && board.visible && board.width > 0f) into.Add(new PanelBox(board.x, board.y, board.width, board.height));
+    }
+
+    // The large table of it, as long as somebody has it open.
+    internal static void Table(List<PanelBox> into)
+    {
+        GObject board = GRoot.inst.GetChild(StatsBoardView.CoverName);
+        if (board != null && board.visible && board.data is PanelBox table) into.Add(table);
+    }
+
+    // The strip with the chips, which is a part of the board of the game.
+    internal static GObject Strip;
+
+    internal static void Chips(List<PanelBox> into)
+    {
+        if (Seen(Strip) && Strip.alpha > 0f) into.Add(On(Strip));
+    }
+
+    // What a tile or the building on it does.
+    internal static void Tiles(List<PanelBox> into)
+    {
+        LookForWindows();
+        if (!Open(_tile) || !(_tile.contentPane is UIBattleLandTipWindow tile)) return;
+        if (Seen(tile.com_land)) into.Add(On(tile.com_land));
+        if (Seen(tile.com_landBuilding)) into.Add(On(tile.com_landBuilding));
     }
 
     internal static void Clues(List<PanelBox> into)
@@ -49,11 +74,12 @@ internal static class RightEdge
 
     private static void LookForWindows()
     {
-        if (Open(_said) && Open(_saying) || Time.unscaledTime < _look || !SimpleSingletonProvider<UIManager>.hasInstance) return;
+        if (Open(_said) && Open(_saying) && Open(_tile) || Time.unscaledTime < _look || !SimpleSingletonProvider<UIManager>.hasInstance) return;
         _look = Time.unscaledTime + LookAgain;
         UIManager manager = SimpleSingletonProvider<UIManager>.inst;
         _said = ShownNativeWindows.Find<ExpressionListWindow>(manager);
         _saying = ShownNativeWindows.Find<ExpressionWindow>(manager);
+        _tile = ShownNativeWindows.Find<BattleLandTipWindow>(manager);
     }
 
     private static bool Open(BaseWindow window) => window != null && !window.isDisposed && window.isShowing && window.contentPane != null;

@@ -97,7 +97,7 @@ class LandingPreview(unittest.TestCase):
 
     def test_it_knows_the_board(self):
         for part in ("Icon = ResolveLandIcon", "Name = ResolveLandName", "Home = IsSelfBornTile", "Point = ResolveScreenPoint",
-                     "Tile = ResolveTileBox", "Others = Engine.MonsterHeadBadgeHost.Occupied"):
+                     "Tile = ResolveTileBox", "Others = NoteTaken", "Engine.MonsterHeadBadgeHost.Occupied(boxes)", "RightEdge.Statistics(boxes)", "RightEdge.Chips(boxes)"):
             self.assertIn(part, RUNTIME)
 
 

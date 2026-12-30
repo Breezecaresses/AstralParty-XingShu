@@ -13,7 +13,7 @@ internal static class SideColumn
     private const int LookAgain = 10;
 
     private static ExpressionWindow _window;
-    private static int _look, _taken = -100;
+    private static int _look, _taken = -100, _next = -100;
     private static SideColumnPlace _seen;
     private static float _width, _height;
     private static SideColumnWait _wait;
@@ -25,6 +25,12 @@ internal static class SideColumn
 
     // The first place that others may have.
     internal static int FirstFree => Time.frameCount - _taken <= 2 ? 1 : 0;
+
+    // The button of the statistics takes that one in the same way, as long as it is there.
+    internal static void TakeNext() => _next = Time.frameCount;
+
+    // Where the column ends, for what is no button but goes on below it.
+    internal static int End => FirstFree + (Time.frameCount - _next <= 2 ? 1 : 0);
 
     // The same, with the way it gets there. To come out from behind those above, it has to have
     // a lower sortingOrder than they have: 521 for the first place, 520 for the next.

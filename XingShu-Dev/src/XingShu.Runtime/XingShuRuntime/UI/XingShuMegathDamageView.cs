@@ -15,7 +15,7 @@ namespace XingShuRuntime.UI
         private readonly GameObject _root;
         private readonly XingShuHandPanelPeek _peek;
         private Toggle _megathEnabledToggle;
-        private Toggle _fannyEnabledToggle;
+        private Toggle _foldToggle;
         private Toggle _mimiEnabledToggle;
         private Toggle _stackDamageToggle;
         private Toggle _megathLockToggle;
@@ -94,11 +94,11 @@ namespace XingShuRuntime.UI
             Text subTitle = XingShuUIFactory.CreateText(subCard, "SubTitle", "推演子项开关", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(subTitle.rectTransform, new Vector2(20f, -12f), new Vector2(320f, 24f));
 
-            _fannyEnabledToggle = XingShuUIFactory.CreateToggle(subCard, "EnableFannyReveal",
-                "芬妮二选一浮窗文字摘要（原生选卡框已独立为「技能选牌透视」模块）",
-                MegathSkillDamageHint.FannyEnabled,
-                value => { if (!_suppressCallbacks) MegathSkillDamageHint.SetFannyEnabled(value); });
-            XingShuViewCardHelper.PlaceTopLeft(_fannyEnabledToggle.GetComponent<RectTransform>(), new Vector2(20f, -44f), new Vector2(540f, 30f));
+            _foldToggle = XingShuUIFactory.CreateToggle(subCard, "FoldGameInsight",
+                "只留加成（只在攻击力后面留一个数字）",
+                MegathSkillDamageHint.IsCollapsed,
+                value => { if (!_suppressCallbacks) MegathSkillDamageHint.SetCollapsed(value); });
+            XingShuViewCardHelper.PlaceTopLeft(_foldToggle.GetComponent<RectTransform>(), new Vector2(20f, -44f), new Vector2(540f, 30f));
 
             _mimiEnabledToggle = XingShuUIFactory.CreateToggle(subCard, "EnableMimiInsight",
                 "米米「商品补货」预计星币与「维生素药丸」治愈层数预测",
@@ -131,8 +131,8 @@ namespace XingShuRuntime.UI
             _suppressCallbacks = true;
             if (_megathEnabledToggle != null && _megathEnabledToggle.isOn != MegathSkillDamageHint.IsEnabled)
                 _megathEnabledToggle.isOn = MegathSkillDamageHint.IsEnabled;
-            if (_fannyEnabledToggle != null && _fannyEnabledToggle.isOn != MegathSkillDamageHint.FannyEnabled)
-                _fannyEnabledToggle.isOn = MegathSkillDamageHint.FannyEnabled;
+            if (_foldToggle != null && _foldToggle.isOn != MegathSkillDamageHint.IsCollapsed)
+                _foldToggle.isOn = MegathSkillDamageHint.IsCollapsed;
             if (_mimiEnabledToggle != null && _mimiEnabledToggle.isOn != MegathSkillDamageHint.MimiEnabled)
                 _mimiEnabledToggle.isOn = MegathSkillDamageHint.MimiEnabled;
             if (_stackDamageToggle != null && _stackDamageToggle.isOn != MegathSkillDamageHint.StackDamageEnabled)

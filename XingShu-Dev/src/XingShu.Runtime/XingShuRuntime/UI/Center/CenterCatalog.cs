@@ -270,12 +270,12 @@ internal static class CenterCatalog
         },
         new CenterFeature
         {
-            Group = "fight", Id = "megath-damage", Tab = 15, Title = "技能|伤害", Old = "角色伤害理解 梅加斯 米米 芬妮",
-            What = "按你的角色和筹码，算出技能能打多少、治多少、拿多少星币，比如梅加斯的轰炸。",
+            Group = "fight", Id = "megath-damage", Tab = 15, Title = "技能|伤害", Old = "角色伤害理解 游戏理解 梅加斯 米米 筹码 加成",
+            What = "在你的攻击力后面写出筹码还会加多少，其他筹码和技能能打多少放在屏幕右边。",
             First = new[]
             {
-                P("show", "还要算哪些", null, "加成叠起来的攻击力", "米米补货能拿多少", "芬妮二选一的结果"),
-                B("back", "这一局关掉了小窗", "再显示"),
+                S("fold", "只留加成", "只在攻击力后面留一个数字，对局里点它也能切换"), P("show", "还要算哪些", null, "筹码的效果", "米米补货能拿多少"),
+                B("back", "这一局关掉了", "再显示"),
             },
             Places = new[] { "window" },
         },
