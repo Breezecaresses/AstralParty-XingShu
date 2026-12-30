@@ -30,6 +30,8 @@ private static void BindTeam(CenterStore s)
     s.Note("hand-monitor/login", TeamLoginNote);
     s.Press("hand-monitor/sync", () => XingShuUICenter.OpenFullPage(1));
     s.Switch("hand-monitor/backs", () => HandCardRoster.Enabled, on => HandCardRoster.Enabled = on, true);
+    s.Choice("hand-monitor/lines", () => HandCardRoster.OneLine ? 1 : 0, i => HandCardRoster.OneLine = i == 1,
+        XingShuConfigKeys.HandRosterOneLineDefault ? 1 : 0);
     s.Choice("hand-monitor/close", () => Array.IndexOf(TeamCloseAfter, HandCardRoster.AutoCollapseSeconds),
         i => { if (i >= 0 && i < TeamCloseAfter.Length) HandCardRoster.AutoCollapseSeconds = TeamCloseAfter[i]; },
         Array.IndexOf(TeamCloseAfter, XingShuConfigKeys.HandRosterAutoCollapseSecondsDefault));

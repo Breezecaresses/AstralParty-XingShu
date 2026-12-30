@@ -135,6 +135,8 @@ internal static class XingShuConfigKeys
 	// 大小和位置见 PlayerPanelPrefix。
 	internal const string HandRosterShowNames = "XINGSHU_HAND_ROSTER_SHOW_NAMES";
 	internal const bool HandRosterShowNamesDefault = true;
+	internal const string HandRosterOneLine = "XINGSHU_HAND_ROSTER_ONE_LINE";
+	internal const bool HandRosterOneLineDefault = false;
 	internal const string HandRosterAutoExpandOnEnter = "XINGSHU_HAND_ROSTER_AUTO_EXPAND";
 	internal const bool HandRosterAutoExpandOnEnterDefault = false;
 	internal const string HandRosterAutoCollapseSeconds = "XINGSHU_HAND_ROSTER_AUTO_COLLAPSE";

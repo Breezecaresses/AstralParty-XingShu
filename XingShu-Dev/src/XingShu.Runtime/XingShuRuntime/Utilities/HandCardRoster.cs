@@ -67,6 +67,17 @@ public sealed class HandCardRoster : MonoBehaviour
         }
     }
 
+    // One line of larger pictures, which scrolls, in place of two lines.
+    internal static bool OneLine
+    {
+        get => XingShuConfigService.GetBool(XingShuConfigKeys.HandRosterOneLine, XingShuConfigKeys.HandRosterOneLineDefault);
+        set
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.HandRosterOneLine, value);
+            XingShuConfigService.Save();
+        }
+    }
+
     internal static bool MergeSameCards
     {
         get => XingShuConfigService.GetBool(XingShuConfigKeys.HandRosterMergeSameCards, XingShuConfigKeys.HandRosterMergeSameCardsDefault);
@@ -158,7 +169,7 @@ public sealed class HandCardRoster : MonoBehaviour
             _nextLook = now + Pause;
             Look(now);
         }
-        _panel.Tick(ShowNames, look);
+        _panel.Tick(ShowNames, OneLine, look);
         return true;
     }
 

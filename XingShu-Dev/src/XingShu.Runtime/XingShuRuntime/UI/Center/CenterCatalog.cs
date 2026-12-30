@@ -283,11 +283,12 @@ internal static class CenterCatalog
         // ── 玩家信息 ──
         new CenterFeature
         {
-            Group = "team", Id = "hand-monitor", Tab = 1, Title = "队友|手牌", Old = "手牌监视 手牌同步 悬浮窗",
+            Group = "team", Id = "hand-monitor", Tab = 1, Title = "队友|手牌", Old = "手牌监视 手牌同步 悬浮窗 单排 两排 大图",
             What = "合作和观战时，看到队友手里有什么牌。点头像旁的卡背就会展开。",
             First = new[]
             {
-                N("login"), S("backs", "在头像旁显示卡背"), G("close", "展开后自动收起", null, "不收", "5 秒", "8 秒", "15 秒"),
+                N("login"), S("backs", "在头像旁显示卡背"),
+                G("lines", "展开后怎么排", "单排的牌更大，放不下时左右拖动。三张以内都只有一排", "两排", "单排大图"), G("close", "展开后自动收起", null, "不收", "5 秒", "8 秒", "15 秒"),
                 B("window", "一次看一个人的大图", "打开大窗口", "进合作局或观战后才会出现"),
             },
             More = new[]

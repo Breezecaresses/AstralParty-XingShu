@@ -306,11 +306,12 @@ internal static class PlayerPanelRows
 
     // How far to the right something between these two lines of a card may reach. The bar
     // in the middle of the screen covers the first card there, and the open list of tasks
-    // in a PVE match hangs down over the upper ones.
-    internal static float Room(PanelRow row, float top, float bottom, float most)
+    // in a PVE match hangs down over the upper ones. bar: whether it has to stay clear of the
+    // bar, which is there only now and then.
+    internal static float Room(PanelRow row, float top, float bottom, float most, bool bar = true)
     {
         Vector2 card = row.Origin;
-        if (card.y + top < PanelNative.BarBottom && card.y + bottom > PanelNative.BarTop)
+        if (bar && card.y + top < PanelNative.BarBottom && card.y + bottom > PanelNative.BarTop)
             most = Mathf.Min(most, Mathf.Floor(GRoot.inst.width * .5f - PanelNative.BarHalfWidth - card.x - 3f));
         GObject list = OpenTasks;
         if (list == null) return most;
