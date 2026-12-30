@@ -27,7 +27,7 @@
   pointer-events: none;
 }
 
-.xs-cat {
+.xs-kitty {
   position: absolute;
   left: 0;
   bottom: -24px;
@@ -36,37 +36,37 @@
   transition: transform 220ms var(--xs-ease);
 }
 
-.xs-spot-cat:is(:hover, :focus-visible) .xs-cat,
-.xs-spot-cat[data-news] .xs-cat {
+.xs-spot-cat:is(:hover, :focus-visible) .xs-kitty,
+.xs-spot-cat[data-news] .xs-kitty {
   transform: translateY(-20px);
 }
 
-.xs-spot-cat:active .xs-cat {
+.xs-spot-cat:active .xs-kitty {
   transform: translateY(-12px);
 }
 
-.xs-cat-body {
-  fill: var(--xs-cat, #fff);
-  stroke: var(--xs-cat-line, #221e2e);
+.xs-kitty-body {
+  fill: var(--xs-kitty, #fff);
+  stroke: var(--xs-kitty-line, #221e2e);
   stroke-width: 3;
   stroke-linejoin: round;
 }
 
-.xs-cat-ear {
+.xs-kitty-ear {
   fill: var(--xs-pink);
 }
 
-.xs-cat-cheek {
+.xs-kitty-cheek {
   fill: #f7a8c4;
 }
 
-.xs-cat-eyes {
+.xs-kitty-eyes {
   fill: #221e2e;
   transform-box: fill-box;
   transform-origin: center;
 }
 
-.xs-cat-mouth {
+.xs-kitty-mouth {
   fill: none;
   stroke: #221e2e;
   stroke-width: 2.4;
@@ -74,7 +74,7 @@
   stroke-linejoin: round;
 }
 
-[data-xs-scheme='dark'] .xs-cat-body {
+[data-xs-scheme='dark'] .xs-kitty-body {
   fill: #f4f1f9;
   stroke: #14111c;
 }
@@ -160,22 +160,22 @@
   height: 40px;
 }
 
-.xs-spot[data-open] > .xs-spot-cat .xs-cat {
+.xs-spot[data-open] > .xs-spot-cat .xs-kitty {
   bottom: -20px;
   transform: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .xs-cat-eyes {
-    animation: xs-cat-blink 6s infinite;
+  .xs-kitty-eyes {
+    animation: xs-kitty-blink 6s infinite;
   }
 
-  .xs-spot-cat:hover .xs-cat-eyes {
+  .xs-spot-cat:hover .xs-kitty-eyes {
     animation-duration: 2.4s;
   }
 }
 
-@keyframes xs-cat-blink {
+@keyframes xs-kitty-blink {
   0%,
   94%,
   100% {
@@ -188,7 +188,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .xs-cat,
+  .xs-kitty,
   .xs-spot-say {
     transition: none;
   }
