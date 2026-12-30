@@ -1090,4 +1090,9 @@ internal static class XingShuConfigKeys
 	internal const string CardArtChoicesDefault = "";
 	internal const string CardArtCropMode = "XINGSHU_CARD_ART_CROP_MODE";
 	internal const int CardArtCropModeDefault = 0; // 0=居中铺满裁剪, 1=完整显示留边
+
+	// 自动置前独立模块（bring-to-front：游戏在后台、需要玩家操作时，请启动器把游戏窗口提到最前面；仅电脑端）
+	internal const string AutoFrontEnabled = "XINGSHU_AUTO_FRONT_ENABLED";
+	internal const bool AutoFrontEnabledDefault = true;
+	internal const string AutoFrontMoments = "XINGSHU_AUTO_FRONT_MOMENTS"; // 每一位对应一种时刻，默认值见 AutoFrontPolicy.DefaultMoments
 }

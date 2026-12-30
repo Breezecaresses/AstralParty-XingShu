@@ -51,6 +51,7 @@ $taskTests = [ordered]@{
     'InGameHud/BattleProfileTests' = 'Social/BattleProfilePolicy'
     'InGameHud/EscRosterTests' = 'Utilities/EscRosterLayout', 'Utilities/PlayerPanelLayout'
     'InGameHud/SkipAnimationTests' = 'Utilities/SkipAnimationPolicy'
+    'InGameHud/AutoFrontTests' = 'Utilities/AutoFrontPolicy'
     'InGameHud/PortraitChoiceTests' = 'Utilities/PortraitChoicePolicy'
     'InGameHud/PortraitChoiceRecordsTests' = 'Utilities/PortraitChoiceRecords', 'Utilities/PortraitChoicePolicy', 'Utilities/PortraitEditions', 'Utilities/PortraitEditions.Table'
     'InGameHud/PortraitEditionsTests' = 'Utilities/PortraitEditions', 'Utilities/PortraitEditions.Table'

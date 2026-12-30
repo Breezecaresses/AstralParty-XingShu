@@ -42,6 +42,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'lazy-helper': { brief: '在大厅自动领取奖励、购买每日商品' },
   'room-record-helper': { name: '房间记录|助手', brief: '记录一键建房模式与密码，支持缺人不补人机直接开局' },
   'popup-skip-boost': { name: '弹窗跳过|加速', brief: '启动自动跳过官方公告与首进大厅联动弹窗，快速进入游戏' },
+  'bring-to-front': { name: '自动|置前', brief: '需要你操作时，把后台的游戏窗口跳到最前面' },
   'friend-watch': { name: '好友一键|观战', brief: '从好友和房间列表直接进入观战' },
   // 画面与控制
   'hand-organizer': { brief: '筛选、合并和排序自己的手牌' },

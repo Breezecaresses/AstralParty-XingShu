@@ -355,6 +355,11 @@ class CenterContracts(unittest.TestCase):
             src = (ROOT / rel).read_text(encoding="utf-8-sig")
             self.assertIn("StopDrag()", src, rel)
 
+    def test_phones_do_not_show_what_only_a_computer_can_do(self):
+        """A game in the background stands still on a phone: nothing there can bring it to the front."""
+        self.assertRegex(CENTRE, r"#if XINGSHU_ANDROID_PREVIEW\s+case 47: return false;\s+#else\s+case 47: ")
+        self.assertEqual(47, features()["bring-to-front"]["tab"])
+
 
 if __name__ == "__main__":
     unittest.main()

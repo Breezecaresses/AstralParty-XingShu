@@ -1310,7 +1310,7 @@ internal sealed class SharedPart
     private const string Observer = "MatchProtocolObserver", Choices = "SelectionShowcaseOverlay";
     private static readonly string[][] Topics =
     {
-        new[] { Observer, "PredictAction", "shop-tracker chip-tracker skill-choice-showcase megath-damage battle-stats landing-threat-count friend-watch" },
+        new[] { Observer, "PredictAction", "shop-tracker chip-tracker skill-choice-showcase megath-damage battle-stats landing-threat-count friend-watch bring-to-front" },
         new[] { Observer, "SelectCardC2S", "skill-choice-showcase battle-stats" },
         new[] { Observer, "SelectRewardCard", "skill-choice-showcase" },
         new[] { Observer, "SelectCard", "skill-choice-showcase" },
@@ -1327,7 +1327,7 @@ internal sealed class SharedPart
         new[] { Observer, "BattleS2C", "friend-watch" },
         new[] { Observer, "BattleUseCard", "friend-watch" },
         new[] { Observer, "StopOrContinue", "friend-watch" },
-        new[] { Observer, "", "shop-tracker chip-tracker skill-choice-showcase megath-damage battle-stats landing-threat-count friend-watch combat-card-points" },
+        new[] { Observer, "", "shop-tracker chip-tracker skill-choice-showcase megath-damage battle-stats landing-threat-count friend-watch combat-card-points bring-to-front" },
         new[] { Choices, "LandBuildShop", "shop-tracker" },
         new[] { Choices, "LandRBuildShop", "shop-tracker" },
         new[] { Choices, "LandVendor", "shop-tracker" },

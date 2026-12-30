@@ -34,6 +34,8 @@ namespace XingShu.Bridge
         public const string TypeHandTruthMirror = "HAND_TRUTH_MIRROR";
         public const string TypeCloudHandStatus = "CLOUD_HAND_STATUS";
         public const string TypeRuntimeMatchContext = "RUNTIME_MATCH_CONTEXT";
+        public const string TypeGameFrontRequest = "GAME_FRONT_REQUEST";
+        public const string TypeGameFrontResult = "GAME_FRONT_RESULT";
 
         /// <summary>
         /// 安全规范：网桥协议严禁传输敏感凭据（密码、Steam Ticket、访问令牌、刷新令牌等）

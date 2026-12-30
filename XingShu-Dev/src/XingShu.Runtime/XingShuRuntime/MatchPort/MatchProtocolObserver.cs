@@ -783,6 +783,7 @@ namespace XingShuRuntime.MatchPort
             if (model == null || ReferenceEquals(_lastObservedPredict, model)) return;
             _lastObservedPredict = model;
             ObserveMonsterGate(model);
+            try { AutoFrontRuntime.Observe(model); } catch { }
 
             int round = ResolveCurrentRound(model.RoomRound);
             double now = ThinkingClock.RealSeconds();

@@ -69,6 +69,8 @@ MODULE_GROUP_BY_ID = {
     "room-record-helper": "快捷与娱乐",
     "popup-skip-boost": "快捷与娱乐",
 }
+# A game in the background stands still on a phone, so there is no window to bring to the front.
+DESKTOP_ONLY_MODULES = {"bring-to-front"}
 
 
 def load_official_modules(modules_path: Path | None) -> list[dict]:
@@ -88,6 +90,8 @@ def load_official_modules(modules_path: Path | None) -> list[dict]:
         group = str(item.get("group") or MODULE_GROUP_BY_ID.get(mod_id, "扩展功能")).strip()
         if not SAFE_MODULE_ID_RE.match(mod_id) or mod_id in seen_ids:
             raise ValueError(f"Invalid or duplicate official module id: {mod_id!r}")
+        if mod_id in DESKTOP_ONLY_MODULES:
+            continue
         if not name or len(name) > 64 or len(desc) > 256 or len(group) > 32:
             raise ValueError(f"Invalid official module metadata for {mod_id!r}")
         seen_ids.add(mod_id)

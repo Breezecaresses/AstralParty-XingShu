@@ -66,6 +66,9 @@ const WORDS: Record<string, Words> = {
   'popup-skip-boost': w('省去开头的弹窗', 'skip the pop-ups at the start', '公告 登录 自动开始游戏 联动 推荐 广告 启动 加速 快速进入', {
     brief: ['启动游戏时自动关闭公告和推荐弹窗，直接进入大厅', 'Skips the notices and pop-ups at startup and presses Start for you'],
   }),
+  'bring-to-front': w('轮到你自动跳回', 'come back on your turn', '回合置前 切回游戏 切出去 窗口 后台 切屏 提醒 轮到我 全部准备 准备好 开局', {
+    brief: ['游戏在后台时，轮到你操作、房间里都准备好了就跳回最前面；要开着启动器，只有电脑版有', 'Brings the game back to the front when it is your turn or everybody in the room is ready. Needs the launcher running; PC only'],
+  }),
 
   'hand-organizer': w('理好自己的手牌', 'sort your own hand', '整理 排序 合并 手牌太多 翻找手牌'),
   'free-camera': w('看清整张棋盘', 'see the whole board', '镜头 视角 放大 缩小 拖动'),
@@ -182,6 +185,7 @@ const OFFICIAL_EN: Record<string, Two> = {
   'lazy-helper': ['Daily Helper', 'Collects rewards and buys the daily items while you are in the lobby'],
   'room-record-helper': ['Room Presets', 'Remembers your room settings and password, opens a room in one click, and can start without bots'],
   'popup-skip-boost': ['Pop-up Skipper', 'Skips the notices and pop-ups at startup and presses Start for you'],
+  'bring-to-front': ['Bring to Front', 'Brings the game window back when it is your turn or everybody in the room is ready'],
   'hand-organizer': ['Hand Organizer', 'Filter, stack and sort your own hand'],
   'free-camera': ['Free Camera', 'Drag and zoom the board'],
   'game-speed': ['Game Speed', 'Adjust match speed and thinking time'],

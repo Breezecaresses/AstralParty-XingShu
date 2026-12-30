@@ -3,6 +3,7 @@ pub mod commands;
 pub mod diagnostics;
 pub mod domain;
 pub mod game;
+mod game_front;
 pub mod game_library;
 pub mod game_replay;
 pub mod room_auto_enter;
