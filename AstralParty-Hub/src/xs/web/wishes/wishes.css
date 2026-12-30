@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Mod 许愿台 & 插件问题总反馈（.xsws）
+   Mod 许愿台 & 问题反馈（.xsws）
    完全沿用 XingShu UI v2 扁平印刷与棋盘色块体系：四类粉彩底色、实边无虚影、
    左列表 + 右侧 400px 吸顶详情板。
    ========================================================================== */
@@ -253,7 +253,7 @@
   transform: translateY(-2px);
 }
 
-/* 插件反馈左侧进度格 */
+/* 问题反馈左侧进度格 */
 .xsws-step-box {
   display: grid;
   place-items: center;
@@ -270,32 +270,6 @@
   color: #fff;
   box-shadow: 0 4px 0 var(--xsw-piece-side);
   transform: translateY(-2px);
-}
-
-.xsws-step {
-  display: inline-block;
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  border: 2px solid currentColor;
-  border-radius: 5px;
-  background: none;
-}
-
-.xsws-step[data-status='investigating'],
-.xsws-step[data-status='planned'],
-.xsws-step[data-status='building'] {
-  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
-}
-
-.xsws-step[data-status='resolved'],
-.xsws-step[data-status='shipped'] {
-  background: currentColor;
-}
-
-.xsws-step[data-status='closed'],
-.xsws-step[data-status='declined'] {
-  background: linear-gradient(transparent 5px, currentColor 5px 7px, transparent 7px);
 }
 
 .xsws-row-body {
@@ -340,82 +314,19 @@
   font-size: 12.5px;
 }
 
-.xsws-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 8px;
-  border-radius: 6px;
-  background: var(--xs-tile);
-  color: var(--xs-tile-fg);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.xsws-badge[data-status='shipped'],
-.xsws-badge[data-status='resolved'] {
-  background: color-mix(in srgb, #158f68 14%, var(--xs-surface));
-  color: #127857;
-}
-
-[data-xs-scheme='dark'] .xsws-badge[data-status='shipped'],
-[data-xs-scheme='dark'] .xsws-badge[data-status='resolved'] {
-  background: color-mix(in srgb, #3dc699 20%, var(--xs-surface));
-  color: #5ee2b7;
-}
-
-.xsws-badge[data-status='building'],
-.xsws-badge[data-status='planned'],
-.xsws-badge[data-status='investigating'] {
-  background: var(--xs-note-bg);
-  color: var(--xs-note-fg);
-}
-
 .xsws-badge--mod {
   background: var(--c, var(--xs-tile));
   color: var(--f, var(--xs-text));
 }
 
-.xsws-replied-dot {
-  color: var(--xs-pink-text);
-  font-weight: 600;
+.xsws-own,
+.xsws-step-box {
+  position: relative;
 }
 
-/* 投票按钮 */
-.xsws-vote {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 13px;
-  border: 1px solid var(--xs-outline);
-  border-radius: 999px;
-  background: var(--xs-surface);
-  color: var(--xs-text-2);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--xs-fast) ease, border-color var(--xs-fast) ease, color var(--xs-fast) ease;
-}
-
-.xsws-vote:hover {
-  border-color: var(--xs-text);
-  color: var(--xs-text);
-}
-
-.xsws-vote[aria-pressed='true'] {
-  border-color: var(--xs-pink);
-  background: var(--xs-pink);
-  color: #fff;
-}
-
-.xsws-vote > b {
-  font-variant-numeric: tabular-nums;
-}
-
-.xsws-vote > .xs-sign {
-  font-size: 12px;
+.xsws-step-box > .xsws-new {
+  top: -4px;
+  right: -4px;
 }
 
 /* -- 右侧 400px 吸顶详情板 ----------------------------------------------------- */
@@ -429,13 +340,6 @@
   border: 1px solid var(--xs-line);
   border-radius: 22px;
   background: var(--xs-surface);
-}
-
-.xsws-ins-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
 }
 
 .xsws-ins-cat {
@@ -454,87 +358,6 @@
   font-size: 24px;
   line-height: 1.32;
   overflow-wrap: anywhere;
-}
-
-.xsws-ins-author {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  color: var(--xs-text-3);
-  font-size: 13px;
-}
-
-.xsws-ins-author-who {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--xs-text-2);
-  font-weight: 600;
-}
-
-.xsws-ins-detail {
-  color: var(--xs-text-2);
-  font-size: 14.5px;
-  line-height: 1.75;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-.xsws-ins-ref {
-  padding: 10px 13px;
-  border-radius: 12px;
-  background: var(--xs-tile);
-  color: var(--xs-text-2);
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.xsws-ins-ref > strong {
-  color: var(--xs-text);
-  margin-right: 6px;
-}
-
-.xsws-ins-reply {
-  padding: 13px 15px;
-  border-left: 3px solid var(--xs-pink);
-  border-radius: 10px;
-  background: var(--xs-bg);
-  color: var(--xs-text);
-  font-size: 14px;
-  line-height: 1.68;
-}
-
-.xsws-ins-reply-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 5px;
-  color: var(--xs-pink-text);
-  font-size: 12.5px;
-  font-weight: 700;
-}
-
-.xsws-ins-reply > p {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-.xsws-ins-contact {
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: var(--xs-note-bg);
-  color: var(--xs-note-fg);
-  font-size: 12.5px;
-}
-
-.xsws-ins-acts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--xs-line);
 }
 
 .xsws-ins-empty {

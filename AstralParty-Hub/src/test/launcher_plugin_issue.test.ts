@@ -242,6 +242,34 @@ for (const channel of [steam, { id: 'TAPTAP', name: 'TapTap' }]) {
   assert.doesNotMatch(pluginIssue(failed, channel, false)?.note ?? '', /original|restored/);
   assert.doesNotMatch(issue?.note ?? '', /官方启动器/);
 }
+// 没做成、游戏又比插件旧的：请人更新游戏，不叫人等插件。
+for (const channel of [steam, { id: 'TAPTAP', name: 'TapTap' }]) {
+  const [cn, en] = [true, false].map((chinese) => pluginIssue({ ...failed, gameBehind: true }, channel, chinese));
+  assert.match(cn?.note ?? '', /请先更新游戏。.*从星枢启动游戏，不会载入星枢插件。$/);
+  assert.match(en?.note ?? '', /Update the game first\..*without the plugin\.$/);
+  assert.doesNotMatch(`${cn?.note}${en?.note}`, /等待插件|Wait for a plugin/);
+  assert.deepEqual({ ...cn, note: '' }, { ...zh(failed, channel), note: '' });
+  assert.deepEqual(zh({ ...failed, gameBehind: false }, channel), zh(failed, channel));
+}
+// 没有连上服务器：还不知道支不支持，不能说“暂不支持”，也不叫人等插件。连上了、认不出来的照原来说。
+{
+  const tap = { id: 'TAPTAP', name: 'TapTap' };
+  const offline = { ...version, channelOffline: true };
+  assert.deepEqual(zh({ ...version, channelOffline: false }, tap), zh(version, tap));
+  for (const chinese of [true, false]) {
+    const issue = pluginIssue(offline, tap, chinese);
+    assert.ok(issue && issue.kind === 'version' && issue.officialOnly, '后端仍不让从星枢启动');
+    assert.match(issue.title, chinese ? /没有连上.*还不能确认/ : /not reached.*not confirmed yet/);
+    assert.match(issue.note, chinese ? /连接网络后重新检查。.*官方启动器启动游戏。$/ : /check again\..*official launcher\.$/);
+    assert.doesNotMatch(issue.title + issue.note, /暂不支持|等待插件|does not support|wait for the plugin/i);
+    assert.doesNotMatch(issue.title, /[。.]$/);
+    // 适配没做成的、文件不认得的，原因是另外的。
+    assert.deepEqual(pluginIssue({ ...failed, channelOffline: true }, tap, chinese), pluginIssue(failed, tap, chinese));
+    const files = { state: 'incompatible', installerAvailable: true } as const;
+    assert.deepEqual(pluginIssue({ ...files, channelOffline: true }, tap, chinese), pluginIssue(files, tap, chinese));
+  }
+}
+for (const text of ['game_behind: bool', 'channel_offline: bool']) assert.ok(backend.includes(text), `后端没有这一项了：${text}`);
 const failedIssue = zh(failed);
 assert.ok(failedIssue);
 assert.equal(pluginBlocks(failedIssue, { zh: '开房', en: 'rooms' }, true), '星枢插件未能适配当前的游戏版本，暂时无法开房。');

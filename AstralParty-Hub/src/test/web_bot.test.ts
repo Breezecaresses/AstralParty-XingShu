@@ -160,7 +160,7 @@ for (const { categories, faqs, groups: qq } of guides) {
   assert.equal(g.findFaqs(asked, '加群')[0].id, 'faq-join');
 
   // 群号和下载窗口、页脚那边的一样。
-  const contact = text('../xs/web/ContactDialog.tsx');
+  const contact = text('../shared/contact.ts');
   assert.deepEqual([...contact.matchAll(/value: '(\d+)'/gu)].map(([, value]) => value), qq.map((one) => one.qq), '两处的群号不一样');
   assert.ok(contact.includes(BOT_DISCORD_INVITE));
 }

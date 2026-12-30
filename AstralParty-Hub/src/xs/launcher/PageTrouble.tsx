@@ -1,7 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { Link, useLocation, useRouteError } from 'react-router-dom';
 import { useTranslation } from '../../i18n';
+import { openExternalUrl } from '../../shared/runtime';
 import { useScheme } from '../scheme';
+import { feedbackDesk } from './feedback/feedbackDesk';
+import { CopyButton } from './HelpBlock';
+import { feedbackUrl } from './help';
+import { WEB_BASE_URL } from './useHomeStats';
+import { useLauncherVersion } from './useVersions';
 
 /** 报错原文，给反馈问题的人看。 */
 function said(error: unknown): string {
@@ -23,6 +29,13 @@ export function PageTrouble({ shell = false }: { shell?: boolean }) {
   const { scheme } = useScheme();
   const { pathname } = useLocation();
   const detail = said(useRouteError());
+  const version = useLauncherVersion();
+  const report = () => {
+    const seed = { mod: 'system.launcher', kind: 'crash', platform: 'pc' } as const;
+    // 外壳出错时小猫和面板也没了，改到浏览器里写。
+    if (shell) void openExternalUrl(feedbackUrl(WEB_BASE_URL, { ...seed, version: version && `v${version}` }));
+    else feedbackDesk.open(seed);
+  };
 
   const body = (
     <div className="xs-page">
@@ -55,12 +68,16 @@ export function PageTrouble({ shell = false }: { shell?: boolean }) {
                 </Link>
               )
             )}
+            <button type="button" className="xs-btn xs-btn--quiet" onClick={report}>
+              {zh ? '写反馈' : 'Report it'}
+            </button>
           </div>
         </div>
         {detail && (
           <details className="xs-fold">
             <summary>{zh ? '报错原文，反馈问题时请附上' : 'Error text, to include when you report this'}</summary>
             <p className="xs-look-file">{detail}</p>
+            <CopyButton zh={zh} className="xs-btn xs-btn--outline xs-btn--sm" text={`${detail}\n${pathname}\n${zh ? '启动器' : 'Launcher'} ${version || '?'}`} words={zh ? '复制报错' : 'Copy the error'} />
           </details>
         )}
       </div>

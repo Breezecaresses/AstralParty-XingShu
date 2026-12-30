@@ -1906,6 +1906,8 @@ impl BridgeServer {
                 "spectator_hand_snapshot".to_string(),
                 "status".to_string(),
                 "events".to_string(),
+                // `xingshu://feedback` opens the form in this launcher; without it the game opens the website.
+                "feedback_form".to_string(),
             ]),
         };
         let ack_envelope = BridgeEnvelope::with_request_id(

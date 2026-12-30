@@ -5,6 +5,7 @@ import { SHAPES } from '../shapes';
 import { useZh } from '../shell';
 import { Way, type Step } from '../Way';
 import '../mods/rows.css';
+import '../../feedback/feedback.css';
 import './wishes.css';
 import { PluginFeedbackBoard } from './PluginFeedbackBoard';
 import { WishBoard } from './WishBoard';
@@ -12,7 +13,7 @@ import { WishBoard } from './WishBoard';
 /**
  * 社区共创两格：
  * 1. Mod 许愿台（/wishes）—— 玩家许愿最想实装的模组，按“我也想要”票数排行；
- * 2. 插件问题总反馈（/feedback 或 /wishes?tab=feedback）—— 汇总全部官方模块、社区模组与双端启动器的故障反馈。
+ * 2. 问题反馈（/feedback 或 /wishes?tab=feedback）—— 启动器、模组和网页的问题都写在这里。
  */
 export function WishesPage() {
   const zh = useZh();
@@ -25,7 +26,7 @@ export function WishesPage() {
 
   const steps: Step[] = [
     { id: 'wishes', label: zh ? 'Mod 许愿台' : 'Mod Wishlist', to: '/wishes', glyph: SHAPES.wish },
-    { id: 'feedback', label: zh ? '插件总反馈' : 'Plugin Issues', to: '/feedback', glyph: SHAPES.flag },
+    { id: 'feedback', label: zh ? '问题反馈' : 'Feedback', to: '/feedback', glyph: SHAPES.flag },
   ];
 
   const [seen, setSeen] = useState({ tab, turned: false });
@@ -34,7 +35,7 @@ export function WishesPage() {
   const title =
     tab === 'wishes'
       ? zh ? 'Mod 许愿台' : 'Mod Wishlist'
-      : zh ? '插件问题总反馈' : 'Plugin Issue Tracker';
+      : zh ? '问题反馈' : 'Feedback';
 
   return (
     <Page title={title} className="xsws">

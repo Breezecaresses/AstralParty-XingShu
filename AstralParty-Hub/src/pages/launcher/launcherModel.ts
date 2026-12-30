@@ -9,6 +9,10 @@ export interface LauncherDiskState {
   installerAvailable: boolean;
   /** 官方发布的插件对不上当前的游戏版本时，由星枢在这台电脑上适配。旧的后端没有这一项。 */
   adaptation?: LauncherAdaptation | null;
+  /** 已发布的插件是给更新版本的游戏做的，这台电脑上的游戏还没更新。旧的后端没有这一项。 */
+  gameBehind?: boolean;
+  /** 没有连上游戏官方服务器，还没确认是哪个渠道，支不支持也就还不知道。旧的后端没有这一项。 */
+  channelOffline?: boolean;
   /** 手里没有原版文件的备份，卸载插件时要重新下载。旧的后端没有这一项。 */
   originalMissing?: boolean;
   /** 从启动栏启动时插件没装上的原因，游戏照常启动。只在那一次安装的答复里有，再检查就没有了。 */

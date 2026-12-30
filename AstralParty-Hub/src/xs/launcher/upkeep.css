@@ -419,6 +419,7 @@
     display: contents;
   }
 
+  .xs-exam .xs-help,
   .xs-exam-foot {
     order: 1;
   }

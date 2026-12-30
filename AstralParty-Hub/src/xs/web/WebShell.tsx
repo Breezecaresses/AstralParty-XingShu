@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, ScrollRestoration, useLocation, useNavigate, useNavigation } from 'react-router-dom';
 import { useTranslation } from '../../i18n';
+import { CONTACT_EMAIL, DISCORD_URL } from '../../shared/contact';
 import { openPlatformAuthModal, refreshPlatformAccount, usePlatformAccount } from '../../shared/platformAccountClient';
 import { PROJECT_SOURCE } from '../../shared/projectSource';
 import { PAGE_GLYPHS } from '../launcher/glyphPaths';
@@ -10,7 +11,7 @@ import '../base.css';
 import './web.css';
 import { AccountMenu } from './AccountMenu';
 import { AccountDialogs } from './AuthDialog';
-import { CONTACT_EMAIL, ContactDialog, DISCORD_URL } from './ContactDialog';
+import { ContactDialog } from './ContactDialog';
 import { DownloadDialog } from './DownloadDialog';
 import { Downloading } from './Downloading';
 import { openInLauncher, type Installable } from './install';
@@ -206,7 +207,7 @@ function Footer() {
       <p>{zh ? '星枢是玩家自己做的《吉星派对》社区工具，与游戏官方无关。' : 'XingShu is made by players of Astral Party. It is not affiliated with the game’s developers.'}</p>
       <ul>
         <li><Link to="/wishes">{zh ? 'Mod 许愿台' : 'Mod Wishlist'}</Link></li>
-        <li><Link to="/feedback">{zh ? '插件总反馈' : 'Plugin Issues'}</Link></li>
+        <li><Link to="/feedback">{zh ? '问题反馈' : 'Feedback'}</Link></li>
         <li><Link to="/extensions/creator">{zh ? '开发者投稿' : 'Creators'}</Link></li>
         <li><button type="button" onClick={openContact}>{zh ? 'QQ 群' : 'QQ groups'}</button></li>
         <li><a href={DISCORD_URL} target="_blank" rel="noreferrer">Discord</a></li>

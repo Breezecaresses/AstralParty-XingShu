@@ -196,6 +196,9 @@ internal abstract class CenterWorld
     // The version, and where the source is. Whoever reports a fault needs it.
     internal abstract string About { get; }
 
+    // Opens the form for reporting a problem. Nothing to press where there is none.
+    internal virtual Action Report => null;
+
     internal abstract float WordsWidth(string text, float size, bool plain);
     internal abstract float WordsHeight(string text, float size, bool plain, float width);
 }

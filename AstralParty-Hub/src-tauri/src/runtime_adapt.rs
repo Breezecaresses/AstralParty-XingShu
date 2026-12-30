@@ -77,6 +77,8 @@ pub(crate) struct LocalPlan {
     pub(crate) game_version: Option<String>,
     /// Version of a published plugin in the current bundle.
     pub(crate) version: Option<String>,
+    /// The published plugin is for a later version of the game than this one.
+    pub(crate) behind: bool,
     target: RuntimeTarget,
     assembly: String,
     vanilla: Option<String>,
@@ -262,6 +264,13 @@ fn saved_original(root: &Path, platform: &str, target: &RuntimeTarget, installed
     })
 }
 
+/// Whether the plugin is for a game this player has not updated to yet. An
+/// unknown version does not count.
+pub(crate) fn is_behind(platform: &ReleasePlatform, game_version: Option<&str>) -> bool {
+    platform.game_version.as_deref().zip(game_version)
+        .is_some_and(|(published, current)| runtime_version_key(published) > runtime_version_key(current))
+}
+
 // None leaves the decision to the published manifest.
 fn local(
     root: &Path, official: &CoreManifestBundle, platform: &ReleasePlatform, target: &RuntimeTarget,
@@ -272,9 +281,7 @@ fn local(
     let failed = |vanilla: &str| here.iter().any(|r| r.state == LocalRuntimeState::Failed
         && same_attempt(r) && r.vanilla_sha256.eq_ignore_ascii_case(vanilla));
 
-    // The manifest is for a game this player has not updated to yet.
-    let ahead = platform.game_version.as_deref().zip(target.game_version.as_deref())
-        .is_some_and(|(published, current)| runtime_version_key(published) > runtime_version_key(current));
+    let ahead = is_behind(platform, target.game_version.as_deref());
 
     let mut actual = None;
     let mut installed = None;
@@ -327,7 +334,7 @@ fn local(
     };
     let restorable = vanilla.as_deref().is_some_and(|v| has_backup(root, &platform.id, v));
     let plan = LocalPlan {
-        status, game_version: target.game_version.clone(), target: target.clone(), assembly, vanilla,
+        status, game_version: target.game_version.clone(), behind: ahead, target: target.clone(), assembly, vanilla,
         plugin: published.is_some().then(|| actual.clone()).flatten(), version: published,
     };
     let kept = plan.plugin.as_deref().filter(|_| status == LocalStatus::Kept)
@@ -453,7 +460,7 @@ fn refused(reason: &str, detail: impl std::fmt::Display) -> Failure {
     if reason == "already-modified" {
         return error("ADAPT_MODIFIED", "游戏资源文件中含有其他插件的内容，无法自动适配星枢插件，游戏文件保持不变。请先用该插件自带的方式卸载它，再重试。").into();
     }
-    Failure { error: error("ADAPT_FAILED", "星枢插件未能适配当前的游戏版本，游戏文件未改动，可以照常启动。请等待插件更新。"), cause: Cause::Lasting }
+    Failure { error: error("ADAPT_FAILED", "星枢插件未能适配当前的游戏版本，游戏文件未改动，可以照常启动。"), cause: Cause::Lasting }
 }
 
 fn unsupported_bundle(e: HubError) -> Failure {
@@ -673,7 +680,7 @@ fn boot_mark_path(root: &Path, platform: &str) -> PathBuf {
     root.join(".xingshu-backup").join(format!("local-{platform}.json"))
 }
 
-fn boot_log_path(game: &GameInstallation, _root: &Path) -> Option<PathBuf> {
+pub(crate) fn boot_log_path(game: &GameInstallation, _root: &Path) -> Option<PathBuf> {
     #[cfg(not(test))]
     let app_data = dirs::data_local_dir()?.parent()?.to_owned();
     #[cfg(test)]
@@ -796,6 +803,25 @@ pub(crate) fn kept_for(result: &HubResult<()>, answered: bool) -> Option<Duratio
     }
 }
 
+// What `runtime_record::fetch` says when the official service was not reached. Its
+// other answers have the same code.
+const UNREACHABLE: &str = "无法连接游戏官方服务器，请检查网络后重试。";
+
+// Games whose last check did not reach the official service. Kept apart from
+// CHANNEL_CHECKS, which stays locked while another check is asking.
+static UNREACHED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
+
+/// Whether the channel is only unknown because the official service was not reached.
+pub(crate) fn channel_offline(root: &Path) -> bool {
+    UNREACHED.lock().unwrap_or_else(|e| e.into_inner()).contains(root)
+}
+
+fn note_reached(root: &Path, result: &HubResult<()>) {
+    let mut unreached = UNREACHED.lock().unwrap_or_else(|e| e.into_inner());
+    if result.as_ref().is_err_and(|e| e.message == UNREACHABLE) { unreached.insert(root.to_owned()); }
+    else { unreached.remove(root); }
+}
+
 /// Tries to establish the channel of a shared executable whose program is new.
 /// `force` asks again although the last answer is recent.
 pub(crate) async fn confirm_channel(game: &GameInstallation, root: &Path, force: bool) -> bool {
@@ -815,6 +841,7 @@ pub(crate) async fn confirm_channel(game: &GameInstallation, root: &Path, force:
     if let Err(e) = &result {
         tracing::warn!(code = %e.code, "The channel of this game could not be confirmed: {}", e.message);
     }
+    note_reached(root, &result);
     if let Some(kept) = kept_for(&result, answered) {
         checks.retain(|c| c.root != root);
         if checks.len() >= 16 { checks.remove(0); }
@@ -884,6 +911,36 @@ mod tests {
         assert!(failure.cause == Cause::Stopped && can_wait(&failure.error), "{}", failure.error);
         assert!(started.elapsed() < Duration::from_secs(20));
         assert_eq!(run_adapter(b"not a program", work.path(), Duration::from_secs(1)).err().unwrap().cause, Cause::Stopped);
+    }
+
+    #[tokio::test]
+    async fn only_a_service_that_was_not_reached_counts_as_offline() {
+        let root = Path::new("offline test");
+        let client = runtime_record::official_client().no_proxy().build().unwrap();
+        // Nothing listens on this port.
+        let unreached = runtime_record::fetch(&client, "https://127.0.0.1:1/", 16, |_| {}).await.unwrap_err();
+        let failed = |e: HubError| Err(e);
+        note_reached(root, &failed(unreached.clone()));
+        assert!(channel_offline(root) && !channel_offline(Path::new("another game")), "{unreached}");
+        let unknown = runtime_record::parse_catalog_hash(b"<html>").unwrap_err();
+        assert_eq!(unknown.code, unreached.code);
+        // An answer without the file, such as too many requests, is not a broken connection either.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let busy = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0; 1024]).await;
+            let _ = stream.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        });
+        let plain = reqwest::Client::builder().no_proxy().build().unwrap();
+        let refused = runtime_record::fetch(&plain, &busy, 16, |_| {}).await.unwrap_err();
+        assert_eq!(refused.code, unreached.code);
+        for other in [failed(unknown), failed(refused), failed(error("GAME_CATALOG_INVALID", "not this channel")), Ok(())] {
+            note_reached(root, &failed(unreached.clone()));
+            note_reached(root, &other);
+            assert!(!channel_offline(root), "{other:?}");
+        }
     }
 
     // The same steps as the build script, over whatever is in the folder now.

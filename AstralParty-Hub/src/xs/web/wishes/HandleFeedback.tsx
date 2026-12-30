@@ -1,14 +1,9 @@
-import { useState, type FormEvent } from 'react';
-import {
-  updatePluginFeedbackAdmin,
-  type PluginFeedbackItem,
-  type PluginFeedbackStatus,
-} from '../../../shared/platformAccountClient';
+import type { PluginFeedbackItem } from '../../../shared/platformAccountClient';
+import { FB_STATUSES, fbStatusName } from '../../feedback/facts';
+import { useHandleFeedback } from '../../feedback/useHandleFeedback';
 import { Dialog } from '../Dialog';
 import { Field, Result } from '../form/parts';
-import { useSaving } from '../form/useSaving';
 import { useZh } from '../shell';
-import { FB_STATUSES, fbStatusName } from './facts';
 
 export function HandleFeedback({
   item,
@@ -20,25 +15,10 @@ export function HandleFeedback({
   onDone: (next: Partial<PluginFeedbackItem>) => void;
 }) {
   const zh = useZh();
-  const [status, setStatus] = useState<PluginFeedbackStatus>(item.status);
-  const [adminReply, setAdminReply] = useState(item.adminReply);
-  const { busy, said, run } = useSaving();
-
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
-    if (busy) return;
-    const next = await run(() => updatePluginFeedbackAdmin(item.id, { status, adminReply: adminReply.trim() }), '');
-    if (!next) return;
-    onDone({
-      status: next.status,
-      adminReply: next.adminReply,
-      repliedBy: next.repliedBy,
-      repliedAt: next.repliedAt,
-    });
-  };
+  const { status, setStatus, adminReply, setAdminReply, busy, said, save } = useHandleFeedback(item, onDone);
 
   return (
-    <Dialog title={zh ? '处理插件问题反馈' : 'Respond to report'} lead={item.title} busy={busy} onClose={onClose}>
+    <Dialog title={zh ? '处理问题反馈' : 'Respond to report'} lead={item.title} busy={busy} onClose={onClose}>
       <form className="xsf-form" onSubmit={(event) => void save(event)}>
         <div className="xsw-field">
           <span>{zh ? '处理进度' : 'Status'}</span>

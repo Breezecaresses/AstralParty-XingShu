@@ -189,7 +189,7 @@ export function Look({ item, mod, detail, children }: { item: WorkshopModItem; m
           <Facts mod={mod} />
           <div className="xsd-report-link">
             <Link className="xs-link" to={`/feedback?mod=${encodeURIComponent(item.id)}&write=1`}>
-              {zh ? '这个插件遇到问题？去插件总反馈' : 'Issue with this mod? Report it'}
+              {zh ? '这个模组遇到问题？前往问题反馈' : 'Issue with this mod? Report it'}
               <Mark name="go" />
             </Link>
           </div>

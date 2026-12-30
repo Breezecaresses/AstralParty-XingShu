@@ -36,14 +36,19 @@ static CORE_MANIFEST_CACHE: LazyLock<CoreManifestCache> = LazyLock::new(CoreMani
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherDiskState {
-    state: &'static str,
-    version: Option<String>,
-    available_version: Option<String>,
-    game_version: Option<String>,
-    resource_version: Option<String>,
+    pub(crate) state: &'static str,
+    pub(crate) version: Option<String>,
+    pub(crate) available_version: Option<String>,
+    pub(crate) game_version: Option<String>,
+    pub(crate) resource_version: Option<String>,
     installer_available: bool,
     manifest_source: &'static str,
-    adaptation: Option<Adaptation>,
+    pub(crate) adaptation: Option<Adaptation>,
+    /// The plugin is for a later version of the game: the player has to update it.
+    game_behind: bool,
+    /// The channel could not be confirmed because the official service was not
+    /// reached, so it is still open whether the plugin supports this game.
+    channel_offline: bool,
     /// Nothing to put back is at hand. Removing the plugin then moves the bundle
     /// away, and the official one is downloaded again.
     original_missing: bool,
@@ -671,6 +676,12 @@ fn disk_state(game: &GameInstallation, bundle: &CoreManifestBundle) -> HubResult
     disk_state_with_reads(game, bundle, None)
 }
 
+/// For the diagnostic bundle: uses no network, and leaves an adaptation that
+/// did not start as it is.
+pub(crate) fn offline_state(game: &GameInstallation) -> HubResult<LauncherDiskState> {
+    disk_state(game, &cached_or_embedded_core_manifest()?)
+}
+
 fn disk_state_with_reads(
     game: &GameInstallation,
     bundle: &CoreManifestBundle,
@@ -688,7 +699,8 @@ fn inspect_disk(
     let (root, _) = canonical_game(game)?;
     let mut state = LauncherDiskState { state: "packageMissing", version: None, available_version: None,
         game_version: None, resource_version: None, installer_available: false,
-        manifest_source: bundle.source, adaptation: None, original_missing: false, skipped: None, newer_version: None };
+        manifest_source: bundle.source, adaptation: None, game_behind: false, channel_offline: false,
+        original_missing: false, skipped: None, newer_version: None };
     if bundle.platform(&game.platform).is_none() {
         state.state = "unsupported";
         return Ok((state, None));
@@ -730,6 +742,7 @@ fn describe_disk(state: &mut LauncherDiskState, found: &Effective, channel: &str
         state.available_version = (plan.status != LocalStatus::Kept).then(|| release.runtime_version.clone());
         state.original_missing = matches!(state.state, "installed" | "updateAvailable") && !found.restorable;
         state.game_version = plan.game_version.clone();
+        state.game_behind = plan.behind;
         state.version = match (plan.status, made) {
             (LocalStatus::Active | LocalStatus::Outdated, Some(record)) => Some(record.runtime_version.clone()),
             (LocalStatus::Kept | LocalStatus::Outdated, None) => plan.version.clone(),
@@ -780,6 +793,7 @@ fn describe_next(state: &mut LauncherDiskState, found: &Effective, bundle: &Core
     state.version = None;
     state.available_version = Some(bundle.release.runtime_version.clone());
     state.game_version = game_version.clone();
+    state.game_behind = bundle.platform(channel).is_some_and(|platform| runtime_adapt::is_behind(platform, game_version.as_deref()));
     state.resource_version = None;
     state.installer_available = true;
     state.original_missing = false;
@@ -932,6 +946,8 @@ async fn with_next(
         if let Some(next) = next_runtime(&game).filter(|_| !is_game_running(&game)) {
             describe_next(&mut state, &found, &bundle, &game.platform, &next);
             if found.given_up(&bundle, &game.platform, &next) { state = without_plugin(state); }
+        } else if found.channel_unknown && !found.same_game {
+            state.channel_offline = canonical_game(&game).is_ok_and(|(root, _)| runtime_adapt::channel_offline(&root));
         }
         state
     }).await
@@ -2713,7 +2729,54 @@ mod start_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{adapt_tests::{A, B, World, original, published, status}, *};
+
+    #[test]
+    fn a_failed_adaptation_tells_whether_the_game_has_to_be_updated() {
+        for platform in ["STEAM_CN", "TAPTAP"] {
+            let world = World::new(platform);
+            let (vanilla, payload) = (original("REFUSE"), published("plugin one"));
+            world.release("3.3.0", "assembly one", A, vanilla.len());
+            world.download(A, false, &vanilla);
+            let same = world.manifest("r1", "assembly two", B, &original("game two"), &payload, &[]);
+            let of = |version: Option<&str>| same.with_release(platform, |_, entry| entry["GameVersion"] = version.into()).unwrap();
+            assert!(world.install(&same, &payload).0.is_err_and(|e| e.code == "ADAPT_FAILED"));
+            for (version, behind) in [(Some("3.10.0"), true), (Some("3.3.0"), false), (Some("3.2.0"), false), (None, false)] {
+                let (state, _) = world.state(&of(version));
+                assert_eq!((state.state, status(&state), state.game_behind), ("incompatible", Some(AdaptationStatus::Failed), behind), "{version:?}");
+                let page = serde_json::to_value(&state).unwrap();
+                assert!(page["gameBehind"] == behind && page["channelOffline"] == false, "{page}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unconfirmed_channel_is_offline_only_when_the_service_was_not_reached() {
+        type Answer = fn(&GameInstallation, &Path) -> HubResult<()>;
+        let unreached: Answer = |_, _| Err(error("CHANNEL_CHECK", "无法连接游戏官方服务器，请检查网络后重试。"));
+        let answered: Answer = |_, _| Err(error("GAME_CATALOG_INVALID", "当前资源清单与所选渠道的官方版本不一致。"));
+        for platform in ["TAPTAP", "BILIBILI", "WEGAME"] {
+            let world = World::new(platform);
+            let vanilla = original("game two");
+            let manifest = world.manifest("r1", "assembly one", A, &original("game one"), &published("plugin one"), &[]);
+            world.release("3.4.0", "assembly two", B, vanilla.len());
+            std::fs::write(world.root.join("GameAssembly.dll"), b"assembly three").unwrap();
+            world.download(B, false, &vanilla);
+            for (answer, offline) in [(unreached, true), (answered, false), (unreached, true)] {
+                runtime_adapt::TEST_CHANNEL.set(Some(answer));
+                let page = checked_state(&world.game, &manifest, true, None::<std::future::Ready<bool>>).await.unwrap();
+                let launch = checked_state(&world.game, &manifest, false, Some(look(&world.game, false, true))).await.unwrap();
+                runtime_adapt::TEST_CHANNEL.set(None);
+                for state in [page, launch] {
+                    assert_eq!((state.state, state.installer_available, state.channel_offline), ("incompatible", false, offline), "{platform}");
+                    assert_eq!(serde_json::to_value(&state).unwrap()["channelOffline"], offline);
+                }
+            }
+            // A game that is known needs no answer.
+            let known = world.manifest("r1", "assembly three", B, &vanilla, &published("plugin one"), &[]);
+            assert!(!checked_state(&world.game, &known, false, None::<std::future::Ready<bool>>).await.unwrap().channel_offline);
+        }
+    }
 
     #[test]
     fn cold_view_reads_queue_only_for_the_same_game_root() {

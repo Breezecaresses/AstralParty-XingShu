@@ -44,6 +44,8 @@ mod single_instance;
 #[cfg(feature = "web-ui")]
 pub mod launcher;
 #[cfg(feature = "web-ui")]
+pub mod launcher_notice;
+#[cfg(feature = "web-ui")]
 mod runtime_adapt;
 #[cfg(feature = "web-ui")]
 mod runtime_prefetch;
@@ -680,6 +682,8 @@ pub fn run() {
             list_backups,
             // Diagnostic commands
             get_diagnostic_report,
+            diagnostic_bundle_parts,
+            export_diagnostic_bundle,
             list_providers,
             probe_providers,
             sync_provider_data,
@@ -714,6 +718,7 @@ pub fn run() {
             check_game_process_status,
             launch_game_uri,
             launcher::launcher_check,
+            launcher_notice::launcher_notice,
             launcher::launcher_session,
             launcher::launcher_install,
             launcher::launcher_inspect_conflicts,

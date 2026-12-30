@@ -1,7 +1,7 @@
 import type { LauncherDiskState, SkippedInstall } from '../../pages/launcher/launcherModel.ts';
 import { errorText } from './errorText.ts';
 
-type PluginDisk = Pick<LauncherDiskState, 'state' | 'installerAvailable' | 'adaptation'>;
+type PluginDisk = Pick<LauncherDiskState, 'state' | 'installerAvailable' | 'adaptation' | 'gameBehind' | 'channelOffline'>;
 
 /**
  * 星枢插件现在为什么装不上，以及该怎么办。
@@ -10,7 +10,7 @@ type PluginDisk = Pick<LauncherDiskState, 'state' | 'installerAvailable' | 'adap
  * 其余几种情况启动游戏也不会装它，这些模组开着也不生效，凡是说“会载入几个模组”的地方都要照实说。
  *
  * - version   游戏程序和插件支持的版本对不上：游戏刚更新、插件还没适配，或者游戏自己还没更新；
- *             星枢试过自动适配、没有成功的也算，只是说法不同
+ *             星枢试过自动适配、没有成功的，和没有连上服务器、还不能确认的也算，只是说法不同
  * - files     版本对得上，但插件要替换的那个文件不认得：多半是别的插件改过，备份后可以装
  * - resource  那个文件不在：这台电脑上还没进过大厅，或者游戏更新后换了位置
  * - channel   插件不支持这个渠道（现在是 Steam 国际服）
@@ -65,15 +65,31 @@ export function pluginIssue(
       kind,
       title: zh ? '星枢插件未能适配当前的游戏版本' : 'The XingShu plugin could not be adapted to this game version',
       // 不说“已恢复原版”：自动还原可能还没做成。从星枢启动时后端会再还原一次，不成就拦下并说明原因。
-      note: zh
-        ? '自动适配没有成功，请等待插件更新。在此之前从星枢启动游戏，不会载入星枢插件。'
-        : 'Automatic adapting did not work. Wait for a plugin update. Until then, launching from XingShu starts the game without the plugin.',
+      note: disk?.gameBehind
+        ? zh
+          ? '当前的游戏版本低于星枢插件支持的版本，请先更新游戏。在此之前从星枢启动游戏，不会载入星枢插件。'
+          : 'This game version is older than the one the plugin supports. Update the game first. Until then, launching from XingShu starts the game without the plugin.'
+        : zh
+          ? '自动适配没有成功，请等待插件更新。在此之前从星枢启动游戏，不会载入星枢插件。'
+          : 'Automatic adapting did not work. Wait for a plugin update. Until then, launching from XingShu starts the game without the plugin.',
       effect,
       officialOnly: false,
     };
   }
   // Steam 渠道由 Steam 启动，不核对版本；其他渠道的版本不认得时，后端不让从星枢启动。
   const officialOnly = kind === 'version' && !channel.id.startsWith('STEAM_');
+  // 连上以后可能就能用，不能说成“不支持”。
+  if (kind === 'version' && disk?.channelOffline) {
+    return {
+      kind,
+      title: zh ? '没有连上游戏官方服务器，还不能确认星枢插件是否支持当前的游戏版本' : 'The game’s official server was not reached, and support for this game version is not confirmed yet',
+      note: zh
+        ? '请连接网络后重新检查。在此之前，请从官方启动器启动游戏。'
+        : 'Connect to the internet, then check again. Until then, start the game from its official launcher.',
+      effect,
+      officialOnly,
+    };
+  }
   switch (kind) {
     case 'version':
       return {

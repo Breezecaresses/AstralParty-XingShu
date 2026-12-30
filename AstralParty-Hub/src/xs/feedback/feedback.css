@@ -1,0 +1,274 @@
+/* 问题反馈里网页和启动器都要用的几样：进度的小记号和标签、“我也是”、一条的全文和回复、相似的几条。
+   在各自那边的样式之前载入，那边再按自己的地方改。许愿台也用其中几样。 */
+.xsws-step {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-radius: 5px;
+  background: none;
+}
+
+.xsws-step[data-status='investigating'],
+.xsws-step[data-status='planned'],
+.xsws-step[data-status='building'] {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+
+.xsws-step[data-status='resolved'],
+.xsws-step[data-status='shipped'] {
+  background: currentColor;
+}
+
+.xsws-step[data-status='closed'],
+.xsws-step[data-status='declined'] {
+  background: linear-gradient(transparent 5px, currentColor 5px 7px, transparent 7px);
+}
+
+.xsws-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.xsws-badge[data-status='shipped'],
+.xsws-badge[data-status='resolved'] {
+  background: color-mix(in srgb, #158f68 14%, var(--xs-surface));
+  color: #127857;
+}
+
+[data-xs-scheme='dark'] .xsws-badge[data-status='shipped'],
+[data-xs-scheme='dark'] .xsws-badge[data-status='resolved'] {
+  background: color-mix(in srgb, #3dc699 20%, var(--xs-surface));
+  color: #5ee2b7;
+}
+
+.xsws-badge[data-status='building'],
+.xsws-badge[data-status='planned'],
+.xsws-badge[data-status='investigating'] {
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+}
+
+.xsws-replied-dot {
+  color: var(--xs-pink-text);
+  font-weight: 600;
+}
+
+/* 自己写的有新进展：角上一个黄色小方点。描边两种配色都用深色：选中的那一格在夜间是浅底。 */
+.xsws-new {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--xs-on-yellow);
+  border-radius: 4px;
+  background: var(--xs-yellow);
+}
+
+/* 投票按钮 */
+.xsws-vote {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--xs-outline);
+  border-radius: 999px;
+  background: var(--xs-surface);
+  color: var(--xs-text-2);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--xs-fast) ease, border-color var(--xs-fast) ease, color var(--xs-fast) ease;
+}
+
+.xsws-vote:hover {
+  border-color: var(--xs-text);
+  color: var(--xs-text);
+}
+
+.xsws-vote[aria-pressed='true'] {
+  border-color: var(--xs-pink);
+  background: var(--xs-pink);
+  color: #fff;
+}
+
+.xsws-vote > b {
+  font-variant-numeric: tabular-nums;
+}
+
+.xsws-vote > .xs-sign {
+  font-size: 12px;
+}
+
+.xsws-ins-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.xsws-ins-author {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xsws-ins-author-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--xs-text-2);
+  font-weight: 600;
+}
+
+.xsws-ins-detail {
+  color: var(--xs-text-2);
+  font-size: 14.5px;
+  line-height: 1.75;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.xsws-ins-ref {
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: var(--xs-tile);
+  color: var(--xs-text-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.xsws-ins-ref > strong {
+  color: var(--xs-text);
+  margin-right: 6px;
+}
+
+.xsws-ins-reply {
+  padding: 13px 15px;
+  border-left: 3px solid var(--xs-pink);
+  border-radius: 10px;
+  background: var(--xs-bg);
+  color: var(--xs-text);
+  font-size: 14px;
+  line-height: 1.68;
+}
+
+.xsws-ins-reply-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+  color: var(--xs-pink-text);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.xsws-ins-reply > p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.xsws-ins-contact {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--xs-note-bg);
+  color: var(--xs-note-fg);
+  font-size: 12.5px;
+}
+
+.xsws-ins-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--xs-line);
+}
+
+/* 写反馈时，标题下面：可能已经有人写过的几条 */
+.xsws-titled {
+  display: grid;
+  gap: 12px;
+}
+
+.xsws-alike {
+  min-width: 0;
+  padding: 12px 14px 6px;
+  border-radius: 12px;
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+}
+
+.xsws-alike > strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.xsws-alike li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.xsws-alike li > div {
+  min-width: 0;
+}
+
+/* 一条平时就是两行，换了一批高度也不变，下面的输入框不会跳。 */
+.xsws-alike p {
+  overflow: hidden;
+  color: var(--xs-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xsws-alike small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.xsws-alike :is(.xsws-badge, .xsws-vote) {
+  flex: 0 0 auto;
+}
+
+/* 底已经是浅紫，待处理和已关闭的底要换成别的才看得出来。 */
+.xsws-alike .xsws-badge:is([data-status='open'], [data-status='closed']) {
+  background: var(--xs-surface);
+}
+
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 499px) {
+  /* 手机上标题一行写不下几个字，给两行；加过的那条把进度让出来，写明已经加上。 */
+  .xsws-alike p {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .xsws-alike li[data-voted] .xsws-badge {
+    display: none;
+  }
+}

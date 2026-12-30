@@ -495,6 +495,15 @@ internal sealed partial class CenterWindow
         }
         if (!_world.IsMobile) y = DrawKeyLine(into, "显示或隐藏悬浮球", "AssistVisibility", x, y, w);
         y = DrawQuickPicks(into, x, y, w);
+        Action report = _world.Report;
+        if (report != null)
+        {
+            CenterNode line = into.Group(x, y, w, 0f, "report");
+            float wide = ButtonWidth("写反馈");
+            float next = Begin(line, 0f, 0f, w, "遇到问题", "打开反馈页，版本自动填好", w - wide - 14f, 48f, false, out float middle);
+            ButtonAt(line, "写反馈", w - wide, middle - 24f, wide, 48f, false, report);
+            y += next;
+        }
         Rule(into, x, y, w);
         Link(into, "外观恢复默认", x, y + 8f, 44f, 17f, ResetLook);
         return DrawFoot(into, _world.About, x, y + 52f, w);
@@ -675,6 +684,9 @@ internal sealed partial class CenterWindow
         float words = High(Try, 17f, w, true);
         into.Prose(Try, x, y, w, words, 17f, CenterInk.Soft);
         ButtonAt(into, "清空搜索", x, y + words + 16f, ButtonWidth("清空搜索"), 48f, false, () => Search(""));
+        // Whoever looks for something that does not work ends up here as well.
+        Action report = _world.Report;
+        if (report != null) ButtonAt(into, "写反馈", x + ButtonWidth("清空搜索") + 10f, y + words + 16f, ButtonWidth("写反馈"), 48f, false, report);
         return y + words + 80f;
     }
 

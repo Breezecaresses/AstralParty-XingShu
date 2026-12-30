@@ -12,8 +12,10 @@ import { fromTodos, ModsNotices, NoteButton, useNoticeScope } from './ModActions
 import { ModBoard } from './ModBoard';
 import { pluginNews, someNames } from './ModPresets';
 import { useMods, versionChoicePrompt } from './modsController';
+import { useGameNews } from './useGameNews';
 import { pausedAfter, pausedNote, pausedTitle, readaptWords } from './pluginIssue';
 import { useCareer } from './useHomeStats';
+import './help.css';
 
 /**
  * 启动器主页（第二版）。
@@ -70,6 +72,8 @@ export function HomePage() {
   const blocked = mods.blockedCount;
   // 这个版本多半不能从星枢启动，没有受影响的模组也要说。游戏已经开着就不用了。
   const officialOnly = Boolean(launch.pluginIssue?.officialOnly) && !session?.running;
+  // 游戏更新以后，先说星枢现在能不能用。
+  const { news, notice, read, readNotice } = useGameNews();
   // 没有启用要靠插件的模组时，启动不会去装插件，冲突就不碍事。
   const stuck = launch.conflict && blocked > 0;
 
@@ -89,6 +93,8 @@ export function HomePage() {
             ? zh ? ['游戏正在运行。'] : ['The game is running.']
             : launch.action === 'checking' || (!mods.ready && mods.loading)
               ? zh ? ['正在检查游戏，', '稍等一下。'] : ['Checking the game.']
+              : news
+                ? news.headline
               : blocked > 0 && launch.pluginIssue
                 ? zh ? [`有 ${blocked} 个模组`, `${launch.pluginIssue.effect}。`] : [`${blocked} of your mods`, `${launch.pluginIssue.effect}.`]
                 : officialOnly
@@ -227,6 +233,12 @@ export function HomePage() {
     ? todos.length === 1 ? '有一件事需要你处理' : todos.length === 2 ? '有两件事需要你处理' : `有 ${todos.length} 件事需要你处理`
     : todos.length === 1 ? 'One thing needs you' : `${todos.length} things need you`;
 
+  // 用不了、有模组停着时，下面“需要你处理”已经写了原因和怎么办，标题下就不再说一遍。
+  const explained = news?.mood === 'down' ? ['plugin-issue'] : news?.mood === 'part' ? ['mod-paused', 'plugin-update'] : [];
+  // 启动出错、有冲突、这一次没带上插件时，标题已经在说那件事，这里不能还写“都会生效”。
+  const unsure = launch.busy || Boolean(error || stuck || skipped) || Boolean(session?.running && !session.runtimeVersion);
+  const newsRow = unsure || todos.some((todo) => explained.includes(todo.key)) ? null : news;
+
   return (
     <div className="xs-home" ref={home}>
       <div className="xs-home-main">
@@ -239,6 +251,32 @@ export function HomePage() {
             </>
           )}
         </h1>
+
+        {(newsRow || notice) && (
+          <section className="xs-news" aria-label={zh ? '游戏更新说明' : 'About the game update'}>
+            {newsRow && (
+              <div className="xs-news-row" data-mood={newsRow.mood}>
+                <i aria-hidden="true" />
+                <p>{newsRow.note}</p>
+                <button type="button" className="xs-btn xs-btn--quiet xs-btn--sm" onClick={read}>
+                  {zh ? '知道了' : 'Got it'}
+                </button>
+              </div>
+            )}
+            {notice && (
+              <div className="xs-news-row" data-mood="author">
+                <i aria-hidden="true" />
+                <p>
+                  <strong>{zh ? `作者说明：${notice.title}` : `From the author: ${notice.title}`}</strong>
+                  {notice.body && <><br />{notice.body}</>}
+                </p>
+                <button type="button" className="xs-btn xs-btn--quiet xs-btn--sm" onClick={readNotice}>
+                  {zh ? '知道了' : 'Got it'}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
 
         {todos.length > 0 && (
           <section aria-label={zh ? '待处理' : 'To do'}>
