@@ -582,6 +582,14 @@ namespace XingShuRuntime.Social
             return list.ToArray();
         }
 
+        // Where the entry stands on the left edge of the own profile: one row above the native
+        // tabs. During a match the upper one, the guide, is hidden and leaves its place to it.
+        internal static float EntryTop(bool hasGuide, bool guideShown, float guideTop, float customTop)
+        {
+            float row = hasGuide && customTop > guideTop ? customTop - guideTop : 112f;
+            return (guideShown ? guideTop : customTop) - row;
+        }
+
         private static string SampleGradientHex(string[] stops, float t01)
         {
             if (stops.Length == 1) return stops[0];

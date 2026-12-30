@@ -62,6 +62,11 @@ internal static class ColorNamePolicyTests
             Check((r0 | g0 | b0) != 0 && (r2 | g2 | b2) != 0, "preset " + p + " produces bright colors");
         }
 
+        // 6. The entry on the own profile stands above the native tabs, without a gap
+        Check(ColorNamePolicy.EntryTop(true, true, 703f, 815f) == 591f, "one row above the guide");
+        Check(ColorNamePolicy.EntryTop(true, false, 703f, 815f) == 703f, "takes the place of the hidden guide");
+        Check(ColorNamePolicy.EntryTop(false, false, 0f, 815f) == 703f, "without a guide it is right above the other tab");
+
         Console.WriteLine("PASS: " + _checks + " color name policy checks");
         return 0;
     }
