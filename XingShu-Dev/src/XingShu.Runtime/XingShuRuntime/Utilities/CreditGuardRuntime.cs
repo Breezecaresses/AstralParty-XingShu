@@ -39,8 +39,6 @@ namespace XingShuRuntime.Utilities
         private const double DevicePollInterval = 2.5d;
         private const double HttpRequestTimeoutSeconds = 15.0d;
         private const double HubProbeTimeoutSeconds = 4.0d;
-        private const string CardBadgeName = "XINGSHU_CreditCardBadge";
-        private const string RoomWarnBannerName = "XINGSHU_RoomLowCreditBanner";
 
         internal sealed class CreditProfileModel
         {
@@ -232,24 +230,6 @@ namespace XingShuRuntime.Utilities
         private static readonly FieldInfo HeroPlayerDataField =
             typeof(UIRoomHero_Com_Player).GetField("playerData", BindingFlags.Instance | BindingFlags.NonPublic);
         private static MethodInfo _timerCancelMethod;
-
-        // Native FairyGUI player card credit badges & low-credit warning frame
-        private sealed class CardBadgeVisual
-        {
-            public GComponent HostCard;
-            public GComponent Root;
-            public PanelCanvas PillPlate;
-            public GTextField PillText;
-            public GGraph BorderTop;
-            public GGraph BorderBottom;
-            public GGraph BorderLeft;
-            public GGraph BorderRight;
-            public bool IsRisky;
-        }
-        private readonly List<CardBadgeVisual> _cardBadges = new List<CardBadgeVisual>(8);
-        private GComponent _roomWarnBanner;
-        private PanelCanvas _roomWarnPlate;
-        private GTextField _roomWarnText;
 
         // Native FairyGUI fallback room strip (replaces legacy unscaled IMGUI box)
         private GComponent _fallbackStripLayer;
@@ -790,7 +770,7 @@ namespace XingShuRuntime.Utilities
 
             if (!_enabled)
             {
-                if (_cardBadges.Count > 0 || _roomWarnBanner != null || _fallbackStripRoot != null)
+                if (_fallbackStripRoot != null)
                 {
                     DisposeCardOverlays();
                 }
@@ -809,10 +789,6 @@ namespace XingShuRuntime.Utilities
                 _lastCardOverlayAt = now;
                 TickRoomWaitKeepAlive();
                 TickNativeCardOverlays();
-            }
-            else if (_cardBadges.Count > 0)
-            {
-                PulseRiskyBorders(now);
             }
 
             if (_hostingFleetRoom && _inRoom && _isRoomHost && now - _lastHeartbeatAt >= FleetHeartbeatInterval)
@@ -1906,8 +1882,8 @@ namespace XingShuRuntime.Utilities
                     UIRoomWaitPanel waitUi = waitPanel.UIObject;
                     if (waitUi != null && !waitUi.isDisposed && waitUi.visible && waitUi.onStage)
                     {
-                        RenderRoomWaitCardOverlays(waitUi);
-                        _cardOverlayActive = true;
+                        PrepareRoomWait(waitUi);
+                        _cardOverlayActive = !RoomSeatView.InTrouble;
                         SyncFallbackRoomStrip();
                         return;
                     }
@@ -1932,53 +1908,41 @@ namespace XingShuRuntime.Utilities
             catch { }
         }
 
-        private void RenderRoomWaitCardOverlays(UIRoomWaitPanel waitUi)
+        // RoomSeatView shows it there. This only asks the server for whoever is missing.
+        private void PrepareRoomWait(UIRoomWaitPanel waitUi)
         {
-            var activeCards = new HashSet<GComponent>();
-            var riskySummaries = new List<string>(4);
             var missingUids = new List<string>(4);
-
-            UICom_RoomPlayer comPlayer = waitUi.com_Player as UICom_RoomPlayer;
-            GList list = comPlayer != null ? comPlayer.list_playerWait : null;
+            GList list = (waitUi.com_Player as UICom_RoomPlayer)?.list_playerWait;
             if (list != null && !list.isDisposed)
             {
-                int count = list.numChildren;
-                for (int i = 0; i < count; i++)
+                for (int i = 0; i < list.numChildren; i++)
                 {
                     UIRoomPlayer_Com_PlayerLabel card = list.GetChildAt(i) as UIRoomPlayer_Com_PlayerLabel;
                     if (card == null || card.isDisposed || !card.visible) continue;
-                    RoomPlayer rp = card.playerInfo;
-                    if (rp == null || rp.IsBot || rp.Id <= 0) continue;
-
-                    activeCards.Add(card);
-                    string uidStr = rp.Id.ToString(CultureInfo.InvariantCulture);
-                    if (!_profiles.ContainsKey(uidStr)) missingUids.Add(uidStr);
-                    bool isSelf = rp.Id == _localUid;
-                    string riskReason = string.Empty;
-                    bool risky = !isSelf && IsPeerRisky(uidStr, out riskReason);
-                    string displayNick = string.Empty;
-                    try { displayNick = StripRichTags(rp.GetNick(false) ?? string.Empty); } catch { }
-                    if (string.IsNullOrEmpty(displayNick)) displayNick = uidStr;
-                    if (risky)
-                    {
-                        riskySummaries.Add(displayNick + "(" + riskReason + ")");
-                    }
-                    UpdateSingleCardBadge(card, uidStr, isSelf);
+                    AddMissing(missingUids, card.playerInfo);
                 }
             }
+            FetchMissing(missingUids);
+            PlayerCardBadgeHost.Mount();
+        }
 
+        private void AddMissing(List<string> missingUids, RoomPlayer rp)
+        {
+            if (rp == null || rp.IsBot || rp.Id <= 0) return;
+            string uidStr = rp.Id.ToString(CultureInfo.InvariantCulture);
+            if (!_profiles.ContainsKey(uidStr)) missingUids.Add(uidStr);
+        }
+
+        private void FetchMissing(List<string> missingUids)
+        {
             double now = ThinkingClock.RealSeconds();
             if (missingUids.Count > 0 && !_profileFetchInFlight && now >= _nextProfileRetryAt && now - _lastProfileFetchAt >= 2.0d)
             {
                 FetchProfiles(missingUids, manual: false);
             }
-
-            CleanupUnusedCardBadges(activeCards);
-            UpdateRoomRiskBanner(waitUi, riskySummaries);
         }
 
-        // HeroPickView shows it there. This only asks the server for whoever is missing, and
-        // clears away what is left of the waiting room.
+        // The same for HeroPickView.
         private void PrepareHeroSelect(UIRoomHeroPanel heroUi)
         {
             var missingUids = new List<string>(4);
@@ -1989,23 +1953,13 @@ namespace XingShuRuntime.Utilities
                 UIRoomHero_Com_Player card = slots[i];
                 if (card == null || card.isDisposed || !card.visible) continue;
                 RoomPlayer rp = HeroPlayerDataField != null ? HeroPlayerDataField.GetValue(card) as RoomPlayer : null;
-                if (rp == null || rp.IsBot || rp.Id <= 0) continue;
-                string uidStr = rp.Id.ToString(CultureInfo.InvariantCulture);
-                if (!_profiles.ContainsKey(uidStr)) missingUids.Add(uidStr);
+                AddMissing(missingUids, rp);
             }
-
-            double now = ThinkingClock.RealSeconds();
-            if (missingUids.Count > 0 && !_profileFetchInFlight && now >= _nextProfileRetryAt && now - _lastProfileFetchAt >= 2.0d)
-            {
-                FetchProfiles(missingUids, manual: false);
-            }
-
-            CleanupUnusedCardBadges(new HashSet<GComponent>());
-            UpdateRoomRiskBanner(heroUi, null);
+            FetchMissing(missingUids);
             PlayerCardBadgeHost.Mount();
         }
 
-        // What HeroPickView shows about a player. Nothing if this is switched off.
+        // What HeroPickView and RoomSeatView show about a player. Nothing if this is switched off.
         internal static void Tell(PickPlayer player, long playerId)
         {
             CreditGuardRuntime self = _instance;
@@ -2036,258 +1990,8 @@ namespace XingShuRuntime.Utilities
             player.Barred = p.FleetBanned;
         }
 
-        private void UpdateSingleCardBadge(GComponent card, string uidStr, bool isSelf)
-        {
-            CardBadgeVisual vis = null;
-            for (int i = 0; i < _cardBadges.Count; i++)
-            {
-                if (_cardBadges[i].HostCard == card && _cardBadges[i].Root != null && !_cardBadges[i].Root.isDisposed && _cardBadges[i].Root.parent == card)
-                {
-                    vis = _cardBadges[i];
-                    break;
-                }
-            }
-            if (vis == null)
-            {
-                GObject existing = card.GetChild(CardBadgeName);
-                if (existing != null && !existing.isDisposed) existing.Dispose();
-
-                var root = new GComponent { name = CardBadgeName, touchable = false, opaque = false };
-                var borderTop = new GGraph { touchable = false };
-                var borderBottom = new GGraph { touchable = false };
-                var borderLeft = new GGraph { touchable = false };
-                var borderRight = new GGraph { touchable = false };
-                root.AddChild(borderTop);
-                root.AddChild(borderBottom);
-                root.AddChild(borderLeft);
-                root.AddChild(borderRight);
-
-                var pillPlate = new PanelCanvas(root);
-                var pillText = new GTextField
-                {
-                    name = "CreditLabel",
-                    touchable = false,
-                    autoSize = AutoSizeType.Both,
-                    align = AlignType.Left,
-                };
-                ComicChrome.ApplyLabelStyle(pillText, Application.isMobilePlatform ? 22 : 18, ComicChrome.Text, bold: true, stroke: 1.4f);
-                root.AddChild(pillText);
-                card.AddChild(root);
-
-                vis = new CardBadgeVisual
-                {
-                    HostCard = card,
-                    Root = root,
-                    PillPlate = pillPlate,
-                    PillText = pillText,
-                    BorderTop = borderTop,
-                    BorderBottom = borderBottom,
-                    BorderLeft = borderLeft,
-                    BorderRight = borderRight
-                };
-                _cardBadges.Add(vis);
-            }
-
-            if (vis.Root.parent == card)
-            {
-                card.SetChildIndex(vis.Root, card.numChildren - 1);
-            }
-
-            float cw = Mathf.Max(180f, card.width);
-            float ch = Mathf.Max(60f, card.height);
-            vis.Root.SetSize(cw, ch);
-            vis.Root.SetXY(0f, 0f);
-
-            CreditProfileModel p = GetCachedProfile(uidStr);
-            string cardRiskReason = string.Empty;
-            bool risky = !isSelf && IsPeerRisky(uidStr, out cardRiskReason);
-            vis.IsRisky = risky;
-
-            string labelText;
-            int pillFaceRgb;
-            int pillRingRgb;
-            int textRgb;
-            bool pillDieCut = false;
-            if (p == null)
-            {
-                labelText = !string.IsNullOrEmpty(_lastProfileError) ? "★ 星枢信誉 重试中…" : "★ 星枢信誉 查询中…";
-                pillFaceRgb = ComicChrome.Plate;
-                pillRingRgb = ComicChrome.Sky;
-                textRgb = ComicChrome.Soft;
-            }
-            else if (risky)
-            {
-                string prefix = p.BlacklistedByMe ? "⚠ 黑名单警告" : (p.FleetBanned ? "⚠ 车队受限" : "⚠ 低信誉警告");
-                labelText = string.Format(CultureInfo.InvariantCulture, "{0} · {1}分 · 拔线{2:F0}%", prefix, p.Score, p.GiveUpRate);
-                pillFaceRgb = ComicChrome.Crimson;
-                pillRingRgb = -1;
-                textRgb = ComicChrome.AmberSoft;
-                pillDieCut = true;
-            }
-            else if (p.Score >= 90)
-            {
-                string tier = p.Observing ? "观察期" : p.TierLabel;
-                labelText = string.Format(CultureInfo.InvariantCulture, "★ 信誉 {0} · {1} | 拔线{2:F0}%", p.Score, tier, p.GiveUpRate);
-                pillFaceRgb = ComicChrome.MintDeep;
-                pillRingRgb = ComicChrome.Mint;
-                textRgb = ComicChrome.MintSoft;
-            }
-            else if (p.Score >= 80)
-            {
-                labelText = string.Format(CultureInfo.InvariantCulture, "★ 信誉 {0} · {1} | 拔线{2:F0}%", p.Score, p.TierLabel, p.GiveUpRate);
-                pillFaceRgb = ComicChrome.SkyDeep;
-                pillRingRgb = ComicChrome.Sky;
-                textRgb = ComicChrome.SkySoft;
-            }
-            else
-            {
-                labelText = string.Format(CultureInfo.InvariantCulture, "★ 信誉 {0} · {1} | 拔线{2:F0}%", p.Score, p.TierLabel, p.GiveUpRate);
-                pillFaceRgb = ComicChrome.AmberDeep;
-                pillRingRgb = ComicChrome.Amber;
-                textRgb = ComicChrome.AmberSoft;
-            }
-
-            Color textColor = PanelParts.Color(textRgb);
-            TextFormat curFmt = vis.PillText.textFormat;
-            if (curFmt.color != textColor)
-            {
-                curFmt.color = textColor;
-                vis.PillText.textFormat = curFmt;
-            }
-            if (vis.PillText.text != labelText)
-            {
-                vis.PillText.text = labelText;
-            }
-
-            const float padX = 14f, padY = 5f, leftReserve = 130f, rightReserve = 116f;
-            float maxPillW = Mathf.Max(136f, cw - leftReserve - rightReserve);
-            float naturalW = vis.PillText.width + padX * 2f;
-            float pillW = Mathf.Clamp(naturalW, Mathf.Min(140f, maxPillW), maxPillW);
-            float pillH = Mathf.Max(28f, vis.PillText.height + padY * 2f);
-            float pillX = Mathf.Clamp(cw * 0.28f, leftReserve, Mathf.Max(leftReserve, cw - pillW - rightReserve));
-            const float pillY = 6f;
-
-            float textScale = naturalW > pillW ? Mathf.Clamp((pillW - padX * 2f) / Mathf.Max(1f, vis.PillText.width), 0.72f, 1f) : 1f;
-            vis.PillText.SetScale(textScale, textScale);
-
-            ComicChrome.PaintPlate(vis.PillPlate, pillX, pillY, pillW, pillH,
-                faceRgb: pillFaceRgb, corner: 9f, rim: pillDieCut ? 2.6f : 2.3f,
-                dieCut: pillDieCut, halftone: true, innerRingRgb: pillRingRgb, innerRingW: 1.6f);
-            vis.PillText.SetXY(pillX + padX, pillY + (pillH - vis.PillText.height * textScale) * 0.5f);
-
-            vis.BorderTop.visible = risky;
-            vis.BorderBottom.visible = risky;
-            vis.BorderLeft.visible = risky;
-            vis.BorderRight.visible = risky;
-            if (risky)
-            {
-                float t = 5f;
-                Color warnCol = new Color(1.0f, 0.16f, 0.22f, 0.92f);
-                float[] r0 = { 4f, 4f, 4f, 4f };
-                vis.BorderTop.SetXY(2f, 2f);
-                vis.BorderTop.SetSize(cw - 4f, t);
-                vis.BorderTop.DrawRoundRect(cw - 4f, t, warnCol, r0);
-
-                vis.BorderBottom.SetXY(2f, ch - t - 2f);
-                vis.BorderBottom.SetSize(cw - 4f, t);
-                vis.BorderBottom.DrawRoundRect(cw - 4f, t, warnCol, r0);
-
-                vis.BorderLeft.SetXY(2f, 2f);
-                vis.BorderLeft.SetSize(t, ch - 4f);
-                vis.BorderLeft.DrawRoundRect(t, ch - 4f, warnCol, r0);
-
-                vis.BorderRight.SetXY(cw - t - 2f, 2f);
-                vis.BorderRight.SetSize(t, ch - 4f);
-                vis.BorderRight.DrawRoundRect(t, ch - 4f, warnCol, r0);
-            }
-        }
-
-        private void PulseRiskyBorders(double now)
-        {
-            float alpha = 0.58f + 0.40f * Mathf.Abs(Mathf.Sin((float)((now % 628.0d) * 4.5d)));
-            for (int i = 0; i < _cardBadges.Count; i++)
-            {
-                CardBadgeVisual vis = _cardBadges[i];
-                if (!vis.IsRisky || vis.Root == null || vis.Root.isDisposed) continue;
-                vis.BorderTop.alpha = alpha;
-                vis.BorderBottom.alpha = alpha;
-                vis.BorderLeft.alpha = alpha;
-                vis.BorderRight.alpha = alpha;
-            }
-        }
-
-        private void UpdateRoomRiskBanner(GComponent panelUi, List<string> riskySummaries)
-        {
-            if (panelUi == null || panelUi.isDisposed || riskySummaries == null || riskySummaries.Count == 0)
-            {
-                if (_roomWarnBanner != null && !_roomWarnBanner.isDisposed) _roomWarnBanner.visible = false;
-                return;
-            }
-            if (_roomWarnBanner == null || _roomWarnBanner.isDisposed || _roomWarnBanner.parent != panelUi)
-            {
-                if (_roomWarnBanner != null && !_roomWarnBanner.isDisposed) _roomWarnBanner.Dispose();
-                GObject old = panelUi.GetChild(RoomWarnBannerName);
-                if (old != null && !old.isDisposed) old.Dispose();
-
-                _roomWarnBanner = new GComponent { name = RoomWarnBannerName, touchable = false, opaque = false };
-                _roomWarnPlate = new PanelCanvas(_roomWarnBanner);
-                _roomWarnText = new GTextField
-                {
-                    name = "WarnText",
-                    touchable = false,
-                    autoSize = AutoSizeType.Both,
-                    align = AlignType.Center,
-                };
-                ComicChrome.ApplyLabelStyle(_roomWarnText, Application.isMobilePlatform ? 24 : 20, ComicChrome.AmberSoft, bold: true, stroke: 1.5f);
-                _roomWarnBanner.AddChild(_roomWarnText);
-                panelUi.AddChild(_roomWarnBanner);
-            }
-
-            panelUi.SetChildIndex(_roomWarnBanner, panelUi.numChildren - 1);
-            string text = "⚠ 低信誉风险警告：" + string.Join("、", riskySummaries.ToArray()) + "  |  按 " + XingShuHotkeys.Display(XingShuShortcut.Center) + (XingShuRuntime.UI.XingShuUICenter.BoardActive ? "，在“信誉和车队”里可以拉黑或移出" : " →「信誉与车队」可拉黑或踢出");
-            if (_roomWarnText.text != text) _roomWarnText.text = text;
-            float bw = Mathf.Clamp(_roomWarnText.width + 40f, 360f, Mathf.Max(360f, panelUi.width - 80f));
-            float bh = Mathf.Max(42f, _roomWarnText.height + 16f);
-            _roomWarnBanner.SetSize(bw, bh);
-            _roomWarnBanner.SetXY((panelUi.width - bw) * 0.5f, 18f);
-            ComicChrome.PaintPlate(_roomWarnPlate, 0f, 0f, bw, bh,
-                faceRgb: ComicChrome.Crimson, corner: 11f, rim: 2.8f, dieCut: true, halftone: true);
-            _roomWarnText.SetXY((bw - _roomWarnText.width) * 0.5f, (bh - _roomWarnText.height) * 0.5f);
-            _roomWarnBanner.visible = true;
-        }
-
-        private void CleanupUnusedCardBadges(HashSet<GComponent> activeCards)
-        {
-            for (int i = _cardBadges.Count - 1; i >= 0; i--)
-            {
-                CardBadgeVisual vis = _cardBadges[i];
-                if (vis.HostCard == null || vis.HostCard.isDisposed || !activeCards.Contains(vis.HostCard))
-                {
-                    if (vis.Root != null && !vis.Root.isDisposed) vis.Root.Dispose();
-                    _cardBadges.RemoveAt(i);
-                }
-            }
-        }
-
         private void DisposeCardOverlays()
         {
-            for (int i = 0; i < _cardBadges.Count; i++)
-            {
-                try
-                {
-                    if (_cardBadges[i].Root != null && !_cardBadges[i].Root.isDisposed) _cardBadges[i].Root.Dispose();
-                }
-                catch { }
-            }
-            _cardBadges.Clear();
-            try
-            {
-                if (_roomWarnBanner != null && !_roomWarnBanner.isDisposed) _roomWarnBanner.Dispose();
-            }
-            catch { }
-            _roomWarnBanner = null;
-            _roomWarnPlate = null;
-            _roomWarnText = null;
             DisposeFallbackRoomStrip();
         }
 

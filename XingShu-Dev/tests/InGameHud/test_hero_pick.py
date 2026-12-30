@@ -44,15 +44,15 @@ class HeroPickContracts(unittest.TestCase):
             self.assertEqual([number(DRAW, ours)], colors(PARTY.split(theirs + " =", 1)[1].split(";", 1)[0]), ours)
 
     def test_showing_somebody_asks_no_server(self):
-        credit = CREDIT.split("internal static void Tell(PickPlayer", 1)[1].split("private void UpdateSingleCardBadge(", 1)[0]
+        credit = CREDIT.split("internal static void Tell(PickPlayer", 1)[1].split("private void DisposeCardOverlays(", 1)[0]
         party = PARTY.split("internal static void Tell(PickPlayer", 1)[1].split("private RoomBannerSpec ProvideRoomBanner(", 1)[0]
         for text in (credit, party, VIEW):
             for word in ("Fetch", "UnityWebRequest", "StartCoroutine", "Upload"):
                 self.assertNotIn(word, text)
         # Whoever is missing is asked for by the module itself, as before.
         prepare = CREDIT.split("private void PrepareHeroSelect(", 1)[1].split("internal static void Tell(", 1)[0]
-        self.assertIn("FetchProfiles(missingUids, manual: false);", prepare)
-        self.assertNotIn("UpdateSingleCardBadge(", prepare)
+        self.assertIn("FetchMissing(missingUids);", prepare)
+        self.assertIn("FetchProfiles(missingUids, manual: false);", CREDIT.split("private void FetchMissing(", 1)[1].split("private void PrepareHeroSelect(", 1)[0])
 
     def test_everybody_answers_for_their_own_switches(self):
         self.assertIn("if (self == null || !self._enabled) return;", CREDIT.split("internal static void Tell(PickPlayer", 1)[1])
@@ -68,10 +68,11 @@ class HeroPickContracts(unittest.TestCase):
         self.assertIn("_guard.Report(ex);", PLATE)
 
     def test_plugins_keep_their_say(self):
-        self.assertIn("private void LateUpdate() => HeroPickView.Tick();", HOST)
+        self.assertIn("HeroPickView.Tick();", HOST.split("private void LateUpdate()", 1)[1].split("private void Update()", 1)[0])
         self.assertIn("HeroPickView.Close();", HOST.split("private void OnDestroy()", 1)[1].split("private void LateUpdate()", 1)[0])
         tell = HOST.split("internal static void Tell(", 1)[1].split("internal static void TellRoom(", 1)[0]
-        self.assertIn("PlayerCardScene.HeroSelect", tell)
+        self.assertIn("Ask(entry, playerId, scene)", tell)
+        self.assertIn("PlayerCardBadgeHost.Tell(column.Id, column.Player.Tags, PlayerCardScene.HeroSelect);", VIEW)
         self.assertIn("entry.Id == PartyDetectorRuntime.ProviderId || entry.Id == PartyDetectorRuntime.ToolProviderId", tell)
         self.assertIn("PlayerCardScene.HeroSelect", HOST.split("internal static void TellRoom(", 1)[1].split("private static PickTag Tag(", 1)[0])
         # It also has to come without a plugin and without the party module.

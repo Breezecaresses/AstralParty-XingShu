@@ -16,6 +16,7 @@ $taskTests = [ordered]@{
     'InGameHud/TeamPickTests' = 'Utilities/StepAside', 'Utilities/TeamPickLook', 'Utilities/TeamPickSettings', 'Utilities/StatsBoardData', 'Utilities/StatsBoardSheet', 'Utilities/StatsBoardLook', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     '../tools/MatchLifecycleTests/SelectionShowcaseStoreTests' = 'MatchPort/SelectionShowcaseStore', 'MatchPort/SelectionShowcaseLayoutPolicy'
     'InGameHud/HeroPickTests' = 'Utilities/HeroPickLayout', 'Utilities/HeroPickDraw', 'Utilities/StatsBoardSheet', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
+    'InGameHud/RoomSeatTests' = 'Utilities/RoomSeatLayout', 'Utilities/HeroPickLayout', 'Utilities/HeroPickDraw', 'Utilities/StatsBoardSheet', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/BallTests' = 'UI/Ball/BallCells', 'UI/Ball/BallLook', 'UI/Ball/BallMotion', 'UI/Ball/BallDuck', 'UI/Ball/BallUfo', 'UI/Ball/BallCarton', 'UI/Ball/BallMug', 'UI/Ball/BallSign', 'UI/Ball/BallPatch', 'UI/Ball/BallTile', 'UI/Ball/BallHandheld'
     'InGameHud/PlayerHeadLayoutTests' = $taskHead
     'InGameHud/PlayerHeadShapeTests' = $taskHead

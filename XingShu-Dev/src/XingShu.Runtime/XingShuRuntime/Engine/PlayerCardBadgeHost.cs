@@ -13,14 +13,13 @@ namespace XingShuRuntime.Engine
     /// <summary>
     /// Engine-level composable badge host for RoomWait (<see cref="UIRoomPlayer_Com_PlayerLabel"/>),
     /// HeroSelect (<see cref="UIRoomHero_Com_Player"/>), and Battle (<see cref="UIBattleInfo_Button_PlayerInfo"/>)
-    /// player cards plus room-top summary banners. HeroSelect is drawn by <see cref="HeroPickView"/>, together with
-    /// what XingShu itself shows there.
+    /// player cards plus room-top summary banners. HeroSelect is drawn by <see cref="HeroPickView"/> and the cards of
+    /// RoomWait by <see cref="RoomSeatView"/>, together with what XingShu itself shows there.
     /// Allows <c>party-detector</c>, <c>credit-guard</c>, and third-party plugins to mount badges
     /// independently without colliding with each other.
     /// </summary>
     public sealed class PlayerCardBadgeHost : MonoBehaviour
     {
-        private const string CardBadgePrefix = "XINGSHU_CardBadge_";
         private const string RoomBannerPrefix = "XINGSHU_RoomBanner_";
 
         private sealed class CardProviderEntry
@@ -52,7 +51,6 @@ namespace XingShuRuntime.Engine
         private static readonly List<BannerProviderEntry> BannerProviders = new List<BannerProviderEntry>();
         private static PlayerCardBadgeHost _instance;
 
-        private readonly Dictionary<string, PillVisual> _cardVisuals = new Dictionary<string, PillVisual>(StringComparer.Ordinal);
         private readonly Dictionary<string, PillVisual> _bannerVisuals = new Dictionary<string, PillVisual>(StringComparer.Ordinal);
         private readonly PanelTagLine[] _battleTags = { new PanelTagLine(), new PanelTagLine(), new PanelTagLine(), new PanelTagLine() };
         private readonly PanelTeamRibbon[] _battleTeams =
@@ -60,7 +58,6 @@ namespace XingShuRuntime.Engine
             new PanelTeamRibbon(PartyDetectorRuntime.Say), new PanelTeamRibbon(PartyDetectorRuntime.Say),
             new PanelTeamRibbon(PartyDetectorRuntime.Say), new PanelTeamRibbon(PartyDetectorRuntime.Say)
         };
-        private readonly HashSet<string> _seenCards = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenBanners = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<string> _removeKeys = new List<string>();
         private float _nextTick;
@@ -174,14 +171,18 @@ namespace XingShuRuntime.Engine
 
         private void OnDestroy()
         {
-            DisposeAll(_cardVisuals);
             DisposeAll(_bannerVisuals);
             ClearBattleTags();
             HeroPickView.Close();
+            RoomSeatView.Close();
             if (_instance == this) _instance = null;
         }
 
-        private void LateUpdate() => HeroPickView.Tick();
+        private void LateUpdate()
+        {
+            HeroPickView.Tick();
+            RoomSeatView.Tick();
+        }
 
         private void Update()
         {
@@ -198,13 +199,11 @@ namespace XingShuRuntime.Engine
 
             if (cardSnap.Length == 0 && bannerSnap.Length == 0)
             {
-                if (_cardVisuals.Count > 0) DisposeAll(_cardVisuals);
                 if (_bannerVisuals.Count > 0) DisposeAll(_bannerVisuals);
                 ClearBattleTags();
                 return;
             }
 
-            _seenCards.Clear();
             _seenBanners.Clear();
 
             try
@@ -219,17 +218,6 @@ namespace XingShuRuntime.Engine
                     {
                         bannerHost = waitPanel.UIObject;
                         bannerScene = PlayerCardScene.RoomWait;
-                        UICom_RoomPlayer comPlayer = waitPanel.UIObject.com_Player as UICom_RoomPlayer;
-                        if (comPlayer != null && comPlayer.list_playerWait != null && !comPlayer.list_playerWait.isDisposed)
-                        {
-                            GList list = comPlayer.list_playerWait;
-                            for (int i = 0; i < list.numChildren; i++)
-                            {
-                                UIRoomPlayer_Com_PlayerLabel card = list.GetChildAt(i) as UIRoomPlayer_Com_PlayerLabel;
-                                if (card == null || card.isDisposed || !card.visible || card.playerInfo == null || card.playerInfo.Id <= 0) continue;
-                                RenderCardStack(card, card.playerInfo.Id, PlayerCardScene.RoomWait, cardSnap);
-                            }
-                        }
                     }
                 }
 
@@ -244,7 +232,6 @@ namespace XingShuRuntime.Engine
             {
             }
 
-            CleanupUnseen(_cardVisuals, _seenCards);
             CleanupUnseen(_bannerVisuals, _seenBanners);
         }
 
@@ -262,16 +249,16 @@ namespace XingShuRuntime.Engine
             }
         }
 
-        // What plugins say about a player on the screen with the characters. What our own two
-        // modules know is told by them.
-        internal static void Tell(long playerId, List<PickTag> tags)
+        // What plugins say about a player in the room or on the screen with the characters. What our own
+        // two modules know is told by them.
+        internal static void Tell(long playerId, List<PickTag> tags, PlayerCardScene scene)
         {
             CardProviderEntry[] providers;
             lock (SyncRoot) providers = CardProviders.ToArray();
             foreach (CardProviderEntry entry in providers)
             {
                 if (entry.Id == PartyDetectorRuntime.ProviderId || entry.Id == PartyDetectorRuntime.ToolProviderId) continue;
-                PlayerCardBadgeSpec spec = Ask(entry, playerId, PlayerCardScene.HeroSelect);
+                PlayerCardBadgeSpec spec = Ask(entry, playerId, scene);
                 if (spec != null) tags.Add(Tag(spec.Text, spec.Tooltip, spec.BackgroundColor, spec.TextColor));
             }
         }
@@ -345,49 +332,11 @@ namespace XingShuRuntime.Engine
             foreach (PanelTeamRibbon team in _battleTeams) team.Clear();
         }
 
-        private void RenderCardStack(GComponent card, long playerId, PlayerCardScene scene, CardProviderEntry[] providers)
-        {
-            const int fontSize = 15;
-            const float pillH = 26f, horizPad = 16f;
-            float cardW = Math.Max(80f, card.width), stackOffsetY = 8f;
-
-            for (int i = 0; i < providers.Length; i++)
-            {
-                PlayerCardBadgeSpec spec = Ask(providers[i], playerId, scene);
-                if (spec == null) continue;
-
-                string key = providers[i].Id + "|" + (int)scene + "|" + card.id;
-                _seenCards.Add(key);
-
-                PillVisual vis = EnsureVisual(_cardVisuals, key, card, CardBadgePrefix + providers[i].Id, fontSize);
-                ApplyPillStyle(vis, spec.Text, spec.BackgroundColor, spec.BorderColor, spec.TextColor, pillH, fontSize, horizPad);
-
-                vis.Root.SetXY(Math.Max(8f, cardW - vis.Root.width - 10f), stackOffsetY);
-                stackOffsetY += pillH + 4f;
-
-                if (card.numChildren > 0 && card.GetChildIndex(vis.Root) < card.numChildren - 1)
-                {
-                    card.SetChildIndex(vis.Root, card.numChildren - 1);
-                }
-            }
-        }
-
         private void RenderBannerStack(GComponent panelUi, PlayerCardScene scene, BannerProviderEntry[] providers)
         {
             const float bannerH = 32f;
             const int fontSize = 16;
-            float y = 76f;
-
-            // Anchor below CreditGuard's warning banner if one is visible.
-            try
-            {
-                GObject creditWarn = panelUi.GetChild("XINGSHU_RoomLowCreditBanner");
-                if (creditWarn != null && !creditWarn.isDisposed && creditWarn.visible)
-                {
-                    y = Math.Max(y, creditWarn.y + creditWarn.height + 6f);
-                }
-            }
-            catch { }
+            float y = 76f, end = scene == PlayerCardScene.RoomWait ? RoomSeatView.NoticeLeft - 12f : float.MaxValue;
 
             float panelW = Math.Max(640f, panelUi.width);
             for (int i = 0; i < providers.Length; i++)
@@ -410,7 +359,10 @@ namespace XingShuRuntime.Engine
                 ApplyPillStyle(vis, spec.Text, spec.BackgroundColor, spec.BorderColor, spec.TextColor, bannerH, fontSize, 24f);
 
                 float x = Math.Max(16f, (panelW - vis.Root.width) * 0.5f);
-                vis.Root.SetXY(x, y);
+                // It gives way to the notice beside it, and waits for that to go if it is too long.
+                float aside = Math.Max(0f, x + vis.Root.width - end);
+                vis.Root.visible = aside <= 120f && x - aside >= 16f;
+                vis.Root.SetXY(x - aside, y);
                 if (panelUi.numChildren > 0 && panelUi.GetChildIndex(vis.Root) < panelUi.numChildren - 1)
                 {
                     panelUi.SetChildIndex(vis.Root, panelUi.numChildren - 1);

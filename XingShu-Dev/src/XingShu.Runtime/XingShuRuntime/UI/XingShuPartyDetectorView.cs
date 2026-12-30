@@ -59,7 +59,7 @@ namespace XingShuRuntime.UI
                 v => { if (!_suppressCallbacks) PartyDetectorRuntime.SetShowInBattle(v); });
             XingShuViewCardHelper.PlaceTopLeft(_showBattleToggle.GetComponent<RectTransform>(), new Vector2(290f, -78f), new Vector2(250f, 30f));
 
-            _showBannerToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowBanner", "在房间顶部列出全部组队", PartyDetectorRuntime.ShowRoomBanner,
+            _showBannerToggle = XingShuUIFactory.CreateToggle(ctrlCard, "PartyShowBanner", "上一项关掉时，在房间顶部汇总", PartyDetectorRuntime.ShowRoomBanner,
                 v => { if (!_suppressCallbacks) PartyDetectorRuntime.SetShowRoomBanner(v); });
             XingShuViewCardHelper.PlaceTopLeft(_showBannerToggle.GetComponent<RectTransform>(), new Vector2(20f, -114f), new Vector2(260f, 30f));
 

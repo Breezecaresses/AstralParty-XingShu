@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
 namespace XingShuRuntime.Utilities;
@@ -105,7 +106,7 @@ internal static class HeroPickDraw
         // Three letters need more room than there is beside the numbers or the medal.
         float w = level.Length <= 2 ? Wide : room.Tight ? 76f : 84f, m = w * .5f;
         StatsPart part = piece.Start(room.Tight ? Wide - w : 0f, PickColumn.Top, w, PickColumn.Tall);
-        Plate(part, new PanelBox(0f, 0f, w, PickColumn.Tall), 12f, PanelInk.Plate, 4);
+        Plate(part, new PanelBox(0f, 0f, w + room.Beneath, PickColumn.Tall), 12f, PanelInk.Plate, 4);
         part.Text(level, false, m, 69f, Fit(level, false, 22f, w - 16f), asking ? PanelInk.Soft : PickInk.Soft(player.Score), 2f, StatsAlign.Middle);
         Rule(part, 10f, w - 10f, 85f, 2.6f, StatsInk.Chosen);
         part.Text("拔线", false, m, 101f, 22f, PanelInk.Soft, 2f, StatsAlign.Middle);
@@ -129,7 +130,7 @@ internal static class HeroPickDraw
         string level = player.Level ?? "", score = PickWords.Number(player.Score), rate = PickWords.Percent(player.QuitRate), label = PickWords.Reason(player);
         float w = level.Length > 2 ? 84f : 70f, m = w * .5f, x = room.Tight ? 67f - w : -3f, wide = Measure(label, false, 23f) + (room.Medal ? 18f : 28f);
         StatsPart part = piece.Start(x, PickColumn.Top - 4f, w, 152f);
-        Sticker(part, new PanelBox(0f, 0f, w, 152f), 15f, PickInk.Alarm, 4, 6.4f);
+        Sticker(part, new PanelBox(0f, 0f, w + room.Beneath, 152f), 15f, PickInk.Alarm, 4, 6.4f);
         part.Text(score, true, m, 44f, Fit(score, true, 40f, 49f), PanelInk.Text, 3.2f, StatsAlign.Middle);
         part.Text(level, false, m, 74f, Fit(level, false, 22f, w - 18f), PickInk.AlarmSoft, 2.4f, StatsAlign.Middle);
         Rule(part, 13f, w - 13f, 90f, 3f, PickInk.AlarmDeep);
@@ -172,6 +173,27 @@ internal static class HeroPickDraw
             part.Round(new PanelBox(6f, top, 32f, 25f), 7f, PanelInk.Black);
             part.Text("P" + PickWords.Number(player.With[i]), false, 22f, top + 12.5f, 20f, StatsInk.Seat[(player.With[i] - 1) & 3], 0f, StatsAlign.Middle);
         }
+    }
+
+    // The same for a room in which the players stand below each other: it goes from the first of them to
+    // the last, with an arm to each. ys: the middle of every card, ends: how far the arms go. words: there is
+    // room for the name.
+    internal static void Team(PickPiece piece, string name, int group, bool sure, IList<int> seats, float left, float wide, float beyond, bool words, float[] ys, float[] ends)
+    {
+        const float arm = 13f, thin = 7f, most = 27f;
+        int color = group < 0 ? PickInk.Quiet : PickInk.Group[group % PickInk.Group.Length];
+        float first = ys[seats[0]], last = ys[seats[seats.Count - 1]], step = Math.Min(most, 118f / Math.Max(1, name.Length));
+        float high = Math.Max(last - first + 2f * beyond, words ? name.Length * step + 24f : 0f), top = (first + last - high) * .5f;
+        StatsPart part = piece.Start(left, top, wide, high);
+        for (int layer = 0; layer < 2; layer++)
+            foreach (int seat in seats)
+            {
+                float thick = layer == 0 ? arm : thin, y = ys[seat] - top;
+                part.Round(new PanelBox(wide * .5f, y - thick * .5f, ends[seat] + 9f - left - wide * .5f, thick), 2f, layer == 0 ? PanelInk.Ink : color);
+            }
+        bool filled = sure || !words;
+        Plate(part, new PanelBox(0f, 0f, wide, high), Math.Min(11f, wide * .5f), filled ? color : PanelInk.Plate, words ? 4 : 0, filled ? -1 : color);
+        if (words) Down(part, name, wide * .5f, (high - name.Length * step) * .5f, Math.Min(25f, step), step, PanelInk.Text, sure ? 2.4f : 1.8f);
     }
 
     // As much of it as there is room for.
