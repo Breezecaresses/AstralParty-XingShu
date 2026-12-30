@@ -38,8 +38,9 @@ internal sealed class RoomSeat
         for (int i = 0; i < Pieces.Length; i++) Pieces[i] = new PickPiece();
     }
 
-    internal void Lay(PickPlayer player, bool bonus)
+    internal void Lay(PickPlayer player, bool bonus, bool phone = false)
     {
+        PickSize size = PickSize.Of(phone);
         foreach (PickPiece piece in Pieces) piece.Clear();
         float right = bonus ? Bonus : Right, x = right - Wide;
         Tab = CardLeft + 5f;
@@ -49,19 +50,19 @@ internal sealed class RoomSeat
         {
             PickPiece credit = Pieces[PickColumn.Credit];
             // The plate goes on below the card, so that it looks as if it was fastened there.
-            var room = new PickRoom { Waiting = true, Beneath = Under - right };
+            var room = new PickRoom { Waiting = true, Phone = phone, Beneath = Under - right };
             if (player.Reason != PickReason.None) HeroPickDraw.Alarm(credit, player, room);
             else HeroPickDraw.Credit(credit, player, room);
             credit.Box.X += x;
-            credit.Box.Y += Top - PickColumn.Top;
+            credit.Box.Y += TopOf(phone) - PickColumn.Top;
             Tab = credit.Box.X;
         }
-        if (player.Tool == PickTool.Other) HeroPickDraw.Chip(Pieces[PickColumn.Chip], ChipX, TagTop - 1f, player.ToolShort);
+        if (player.Tool == PickTool.Other) HeroPickDraw.Chip(Pieces[PickColumn.Chip], ChipX, TagTop - 1f, player.ToolShort, phone);
         else if (player.Tool != PickTool.None)
         {
             bool live = player.Tool == PickTool.Live;
-            if (player.Rated) HeroPickDraw.Star(Pieces[PickColumn.Star], x - 1f, Top + PickColumn.Tall - 3f, 13f, live);
-            else HeroPickDraw.Star(Pieces[PickColumn.Star], right - 20f, Middle, 17f, live);
+            if (player.Rated) HeroPickDraw.Star(Pieces[PickColumn.Star], phone ? Tab + Pieces[PickColumn.Credit].Box.W * .5f - PickSize.StarOut : right - size.Wide - 1f, TopOf(phone) + size.Tall - (phone ? 18f : 3f), size.Star, live);
+            else HeroPickDraw.Star(Pieces[PickColumn.Star], right - 3f - size.StarAlone, Middle, size.StarAlone, live, size.Finger);
         }
         for (int slot = 0; slot < PickColumn.FirstTag; slot++)
         {
@@ -69,17 +70,30 @@ internal sealed class RoomSeat
             if (!piece.Part.Empty && slot != PickColumn.Chip) Left = Math.Min(Left, piece.Box.X + piece.Reach.X);
         }
         int count = player.Tags.Count;
-        if (count > 0) HeroPickDraw.Tag(Pieces[PickColumn.FirstTag], TagX, TagTop, TagWidth, player.Tags[0]);
+        if (count > 0) HeroPickDraw.Tag(Pieces[PickColumn.FirstTag], TagX, TagTop, TagWidth, player.Tags[0], size.Tag, size.TagHigh, size.Finger);
         if (count > 1)
             HeroPickDraw.Tag(Pieces[PickColumn.SecondTag], Pieces[PickColumn.FirstTag].Box.Right + 8f, TagTop, TagWidth, count == 2 ? player.Tags[1]
-                : new PickTag { Words = "还有 " + (count - 1) + " 个", Face = PanelInk.Plate, Ink = PanelInk.Soft });
+                : new PickTag { Words = "还有 " + (count - 1) + " 个", Face = PanelInk.Plate, Ink = PanelInk.Soft }, size.Tag, size.TagHigh, size.Finger);
+        // The card of the next one and its label begin right below.
+        for (int slot = PickColumn.Chip; slot < PickColumn.Slots; slot++) Trim(Pieces[slot]);
     }
+
+    private static void Trim(PickPiece piece)
+    {
+        if (piece.Part.Empty) return;
+        PanelBox reach = piece.Reach;
+        float x = Math.Max(reach.X, -2f);
+        piece.Reach = new PanelBox(x, reach.Y, reach.Right - x, Math.Min(reach.Bottom, piece.Box.H) - reach.Y);
+    }
+
+    // A tall one is in the middle of its card all the same.
+    private static float TopOf(bool phone) => phone ? 7f : Top;
 }
 
 // Players who belong together, or somebody on their own.
 internal sealed class RoomTeam
 {
-    internal const float Wide = 42f, Thin = 13f, Beside = 3f, Beyond = 16f;
+    internal const float Thin = 13f, Beside = 3f, Beyond = 16f;
     // The settings of the room end here: the box for the password beside the first card, and the marks
     // of the rows beside the others.
     private const float Password = -204f, Rows = -217f;
@@ -157,12 +171,13 @@ internal sealed class RoomTeam
 
     // In the order in which Find has them. edges: the leftmost of what hangs at each card, tabs: where
     // the arms end, ys: the middle of every card.
-    internal static void Lay(List<RoomTeam> teams, float[] edges, float[] tabs, float[] ys)
+    internal static void Lay(List<RoomTeam> teams, float[] edges, float[] tabs, float[] ys, bool phone = false)
     {
+        float wide = PickSize.Of(phone).Clamp;
         foreach (RoomTeam team in teams) team._slim = 0;
         for (int i = 0; i < teams.Count; i++)
         {
-            if (teams[i].Fit(teams, i, edges, tabs)) continue;
+            if (teams[i].Fit(teams, i, edges, tabs, wide)) continue;
             // The one beside it has to leave more room.
             RoomTeam wider = null;
             for (int k = 0; k < i; k++) if (teams[k].Meets(teams[i]) && teams[k]._slim < 2 && (wider == null || teams[k]._slim < wider._slim)) wider = teams[k];
@@ -171,22 +186,32 @@ internal sealed class RoomTeam
             i = -1;
         }
         foreach (RoomTeam team in teams)
-            HeroPickDraw.Team(team.Piece, team.Name, team.Group, team.Sure, team.Seats, team.Left, team._wide, Beyond, team._wide >= Wide, ys, tabs);
+            HeroPickDraw.Team(team.Piece, team.Name, team.Group, team.Sure, team.Seats, team.Left, team._wide, Beyond, team._wide >= wide, ys, tabs, phone, phone ? team.Finger(teams) : 0f);
     }
+
+    // How far to the left of it one may tap as well: up to the next one, or to the settings of the room.
+    private float Finger(List<RoomTeam> teams)
+    {
+        float free = Math.Min(PickSize.Hand.Finger, Left - End);
+        foreach (RoomTeam other in teams) if (other != this && other.Meets(this) && other.Left < Left) free = Math.Min(free, Left - other.Left - other._wide);
+        return Math.Max(0f, free);
+    }
+
+    private float End => First == 0 ? Password : Rows;
 
     private bool Meets(RoomTeam other) => First <= other.Last && other.First <= Last;
 
     // False if it lies on one that is closer to the cards.
-    private bool Fit(List<RoomTeam> teams, int at, float[] edges, float[] tabs)
+    private bool Fit(List<RoomTeam> teams, int at, float[] edges, float[] tabs, float wide)
     {
-        float all = RoomSeat.Right, own = RoomSeat.Right, taken = RoomSeat.Right, end = First == 0 ? Password : Rows;
+        float all = RoomSeat.Right, own = RoomSeat.Right, taken = RoomSeat.Right, end = End;
         foreach (float edge in edges) all = Math.Min(all, edge);
         for (int seat = First; seat <= Last; seat++) own = Math.Min(own, _slim > 1 ? tabs[seat] : edges[seat]);
         for (int k = 0; k < at; k++) if (teams[k].Meets(this)) taken = Math.Min(taken, teams[k].Left);
-        _wide = Wide;
+        _wide = wide;
         // Below each other they are in line, if there is room for that.
-        Left = Math.Min(all, taken) - Beside - Wide;
-        if (Left < end) Left = Math.Min(own, taken) - Beside - Wide;
+        Left = Math.Min(all, taken) - Beside - wide;
+        if (Left < end) Left = Math.Min(own, taken) - Beside - wide;
         if (_slim == 0 && Left >= end) return true;
         // Only for a line. It still says everything to whoever points at it.
         _wide = Thin;
@@ -200,7 +225,11 @@ internal sealed class RoomTeam
 internal static class RoomStage
 {
     // Above the players, and below the band that the game has there in a fast room.
-    internal static float Top(bool fast) => fast ? 60f : 34f;
+    internal static float Top(bool fast, bool phone = false) => fast ? phone ? 57f : 60f : 34f;
+
+    // The button for quick messages sticks out of the first card here. On a phone the notice is larger,
+    // and stays beside it.
+    internal const float Quick = 645f;
 }
 
 internal static class RoomWords

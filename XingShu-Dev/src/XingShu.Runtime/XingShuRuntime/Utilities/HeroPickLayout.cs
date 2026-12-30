@@ -95,6 +95,9 @@ internal struct PickRoom
     // character has been chosen, so nothing may stand in its way in either place.
     internal bool Details, Medal, Monsters;
 
+    // It is touched, and seen on a small screen.
+    internal bool Phone;
+
     // The room before that, where a card lies. Beneath: how far the plate of a tab goes on below it.
     internal bool Waiting;
     internal float Beneath;
@@ -109,7 +112,7 @@ internal struct PickRoom
     // How far the label of a red tab may reach, from where the tabs begin.
     internal float LabelEnd => Waiting ? 62f : Details ? 12f - Aside : Medal ? 4f - Aside : 200f;
 
-    internal bool Same(PickRoom other) => Details == other.Details && Medal == other.Medal && Monsters == other.Monsters;
+    internal bool Same(PickRoom other) => Details == other.Details && Medal == other.Medal && Monsters == other.Monsters && Phone == other.Phone;
 }
 
 // Something that is drawn, moves and is pointed at as a whole. Its marks count from the upper
@@ -169,42 +172,43 @@ internal sealed class PickColumn
         foreach (PickPiece piece in Pieces) piece.Clear();
         Tabs = default;
         if (!player.There) return;
+        PickSize size = PickSize.Of(room.Phone);
         float next = Top;
         if (player.Rated)
         {
             if (player.Reason != PickReason.None) HeroPickDraw.Alarm(Pieces[Credit], player, room);
             else HeroPickDraw.Credit(Pieces[Credit], player, room);
             // Also while nothing is known, so that nothing jumps when the answer comes.
-            next = Party;
+            next = Top + size.Tall + 17f;
         }
         if (player.Tool == PickTool.Other)
         {
             // Hangs on the tab, or takes its place.
-            float y = player.Rated ? Top + Tall + 1f : Top - 3f;
-            HeroPickDraw.Chip(Pieces[Chip], 2f, y, player.ToolShort);
+            float y = player.Rated ? Top + size.Tall + 1f : Top - 3f;
+            HeroPickDraw.Chip(Pieces[Chip], 60f - size.ChipWide, y, player.ToolShort, room.Phone);
             next = y + 40f;
         }
         else if (player.Tool != PickTool.None)
         {
             bool live = player.Tool == PickTool.Live;
-            if (player.Rated) HeroPickDraw.Star(Pieces[Star], -2f, Top + Tall - 1f, 13f, live);
+            if (player.Rated) HeroPickDraw.Star(Pieces[Star], room.Phone ? Pieces[Credit].Box.X + Pieces[Credit].Box.W * .5f - PickSize.StarOut : 60f - size.Wide, Top + size.Tall + (room.Phone ? 2f : -1f), size.Star, live);
             else
             {
-                HeroPickDraw.Star(Pieces[Star], 31f, Top + 10f, 17f, live);
-                next = Top + 42f;
+                HeroPickDraw.Star(Pieces[Star], 31f, Top + 10f, size.StarAlone, live, size.Finger);
+                next = Top + 25f + size.StarAlone;
             }
         }
-        if (!string.IsNullOrEmpty(player.Party)) HeroPickDraw.Ribbon(Pieces[Ribbon], 9f, next, player);
+        if (!string.IsNullOrEmpty(player.Party)) HeroPickDraw.Ribbon(Pieces[Ribbon], 53f - size.Ribbon, next, player, room.Phone);
         Tabs = Around(room.Aside);
         // The details have the whole column.
         if (room.Details) return;
         // Beside the medal there is less room before the stamp.
         float aside = room.Medal ? 18f : 0f, x = TagX + aside, most = TagWidth - aside;
         int count = player.Tags.Count;
-        if (count > 0) HeroPickDraw.Tag(Pieces[FirstTag], x, TagTop, most, player.Tags[0]);
-        if (count == 2) HeroPickDraw.Tag(Pieces[SecondTag], x, TagTop + TagStep, most, player.Tags[1]);
+        if (count > 0) HeroPickDraw.Tag(Pieces[FirstTag], x, TagTop, most, player.Tags[0], size.Tag, size.TagHigh, size.Finger);
+        if (count == 2) HeroPickDraw.Tag(Pieces[SecondTag], x, TagTop + TagStep, most, player.Tags[1], size.Tag, size.TagHigh, size.Finger);
         else if (count > 2)
-            HeroPickDraw.Tag(Pieces[SecondTag], x, TagTop + TagStep, most, new PickTag { Words = "还有 " + (count - 1) + " 个", Face = PanelInk.Plate, Ink = PanelInk.Soft });
+            HeroPickDraw.Tag(Pieces[SecondTag], x, TagTop + TagStep, most, new PickTag { Words = "还有 " + (count - 1) + " 个", Face = PanelInk.Plate, Ink = PanelInk.Soft }, size.Tag, size.TagHigh, size.Finger);
     }
 
     private PanelBox Around(float aside)
@@ -314,20 +318,25 @@ internal static class PickStage
 {
     internal const float Top = 14f, Step = 62f, High = 52f, Button = 60f;
 
+    // The same for fingers.
+    internal static float HighOf(bool phone) => phone ? 54f : High;
+
+    internal static float ButtonOf(bool phone) => phone ? 82f : Button;
+
     // notice: the one about players to look out for is there as well, above all others.
-    internal static float Row(bool notice, int row) => Top + (notice ? 94f : 0f) + row * Step;
+    internal static float Row(bool notice, int row, bool phone = false) => Top + (notice ? phone ? 98f : 94f : 0f) + row * (phone ? 60f : Step);
 
     // Whether a row ends above the tabs. One that does not waits until the others have gone.
-    internal static bool Fits(float y, float lower) => y + High <= PickColumn.Top - 26f + lower;
+    internal static bool Fits(float y, float lower, bool phone = false) => y + HighOf(phone) <= PickColumn.Top - 26f + lower;
 
     // plate: the one with the map, empty if there is none. The button is below it if it stands at
     // the same edge, and out of its way if it lies there.
-    internal static PanelBox Mail(float right, PanelBox plate, PanelBox ball, float lower)
+    internal static PanelBox Mail(float right, PanelBox plate, PanelBox ball, float lower, bool phone = false)
     {
-        float top = lower + 206f;
+        float button = ButtonOf(phone), top = lower + 206f;
         if (plate.H > 0f && plate.Right >= right - 1f) top = plate.Bottom + PickMap.Margin;
-        else if (plate.Right > right - Button - 14f - PickMap.Margin) top = PickMap.Past(top, Button, plate, lower);
-        return new PanelBox(right - Button - 14f, PickMap.Past(top, Button, ball, lower), Button, Button);
+        else if (plate.Right > right - button - 14f - PickMap.Margin) top = PickMap.Past(top, button, plate, lower);
+        return new PanelBox(right - button - 14f, PickMap.Past(top, button, ball, lower), button, button);
     }
 }
 
@@ -416,15 +425,98 @@ internal sealed class PickSay
 {
     internal string Title, Body, Small;
     internal int Ink;
-    // Always PickTip.Wide, whatever it says: something at the right edge has to know that before.
+    // Always as wide as PickTip.Wide, whatever it says: something at the right edge has to know that before.
     // The others are as wide as they need to be, but no wider than up to the tabs of the next player.
     internal bool Wide;
 
     internal string Key => Title + "\n" + Body + "\n" + Small + "\n" + Ink;
 }
 
+// What a tap on a phone opens: everything about a player at once, so that nobody has to hit the
+// small signs one by one.
+internal sealed class PickNote
+{
+    internal readonly List<PickSay> Parts = new List<PickSay>();
+    // Which place it is about, and what the button below does. Null for none.
+    internal string Place, Button;
+    // The part with a line for each of several things.
+    internal PickSay Lines;
+    private int _cut;
+
+    // Says less, for a screen on which it does not fit: a number instead of the last lines, then nothing
+    // about how something was guessed. False if there is nothing left that one can do without.
+    internal bool Shorten()
+    {
+        string[] lines = Lines?.Body?.Split('\n');
+        int whole = lines == null ? 0 : _cut > 0 ? lines.Length - 1 : lines.Length;
+        if (whole > 1)
+        {
+            _cut++;
+            Lines.Body = string.Join("\n", lines, 0, whole - 1) + "\n还有 " + _cut.ToString(CultureInfo.InvariantCulture) + " 条";
+            return true;
+        }
+        for (int i = Parts.Count - 1; i >= 0; i--)
+        {
+            if (string.IsNullOrEmpty(Parts[i].Small)) continue;
+            Parts[i].Small = null;
+            return true;
+        }
+        return false;
+    }
+
+    internal string Key
+    {
+        get
+        {
+            string all = Place + "\n" + Button;
+            foreach (PickSay part in Parts) all += "\n\n" + part.Key;
+            return all;
+        }
+    }
+
+    internal void Add(PickSay say)
+    {
+        if (say != null && !string.IsNullOrEmpty(say.Title)) Parts.Add(say);
+    }
+}
+
 internal static class PickWords
 {
+    // party: who they came with, null for nothing to say. more: what else the page behind the button can do.
+    internal static PickNote Note(PickPlayer player, string place, PickSay party, string more = "")
+    {
+        var note = new PickNote { Place = place };
+        if (player.Rated)
+        {
+            PickSay credit = Credit(player);
+            // What it says there is on the button.
+            if (!player.Me && !player.Asking) credit.Small = null;
+            note.Add(credit);
+            if (!player.Me) note.Button = more + (player.Blacklisted ? "解除拉黑、反馈" : "点赞、拉黑、反馈");
+        }
+        note.Add(party);
+        if (player.Tool != PickTool.None) note.Add(Tool(player));
+        note.Add(note.Lines = Others(player.Tags));
+        return note;
+    }
+
+    // What other plugins show about somebody, a line for each.
+    private static PickSay Others(List<PickTag> tags)
+    {
+        if (tags.Count == 0) return null;
+        var lines = new List<string>();
+        foreach (PickTag tag in tags) lines.Add(OneLine(tag.Words) + (string.IsNullOrEmpty(tag.Say) ? "" : "：" + OneLine(tag.Say)));
+        return new PickSay { Title = "其他插件的信息", Ink = PanelInk.Text, Body = string.Join("\n", lines.ToArray()) };
+    }
+
+    private static string OneLine(string words) => HeroPickDraw.Plain(words).Replace("\r", "").Replace('\n', ' ').Trim();
+
+    private static PickSay One(PickTag tag) => new PickSay
+    {
+        Title = HeroPickDraw.Plain(tag.Words), Ink = PanelInk.Text,
+        Body = string.IsNullOrEmpty(tag.Say) ? "这块小牌是别的插件显示的" : HeroPickDraw.Plain(tag.Say)
+    };
+
     internal static string Label(PickReason reason) =>
         reason == PickReason.Blacklisted ? "已拉黑" : reason == PickReason.Barred ? "车队受限" : reason == PickReason.LowScore ? "低信誉" : "常拔线";
 
@@ -495,12 +587,7 @@ internal static class PickWords
             return new PickSay { Title = "还有这些", Ink = PanelInk.Text, Body = string.Join("\n", rest.ToArray()) };
         }
         if (first >= player.Tags.Count) return new PickSay();
-        PickTag tag = player.Tags[first];
-        return new PickSay
-        {
-            Title = HeroPickDraw.Plain(tag.Words), Ink = PanelInk.Text,
-            Body = string.IsNullOrEmpty(tag.Say) ? "这块小牌是别的插件显示的" : HeroPickDraw.Plain(tag.Say)
-        };
+        return One(player.Tags[first]);
     }
 
     internal static PickSay Map(string name, string mode, string level) => new PickSay
@@ -515,6 +602,15 @@ internal static class PickWords
         var lines = new List<string>();
         for (int i = 0; i < words.Count; i++) lines.Add(words.Count > 1 ? Number(i + 1) + ". " + words[i] : words[i]);
         return new PickSay { Title = "插件消息", Ink = PanelInk.Text, Wide = true, Body = string.Join("\n", lines.ToArray()), Small = "点一下再显示一次" };
+    }
+
+    internal static PickNote MailNote(List<string> words)
+    {
+        var note = new PickNote();
+        PickSay say = Mail(words);
+        say.Small = null;
+        note.Add(note.Lines = say);
+        return note;
     }
 
     // Whether there is something new in what a plugin says. Numbers that go on counting are not.

@@ -29,6 +29,11 @@ class RoomSeatContracts(unittest.TestCase):
         for gone in ("UpdateSingleCardBadge", "RenderRoomWaitCardOverlays", "XINGSHU_CreditCardBadge", "XINGSHU_RoomLowCreditBanner"):
             self.assertNotIn(gone, CREDIT)
 
+    def test_the_chip_can_be_pointed_at(self):
+        # It lies below the card. In the layer below the list of the game it would never hear of the pointer.
+        self.assertIn("IsSideTab(int slot) => slot == PickColumn.Credit || slot == PickColumn.Star;", VIEW)
+        self.assertIn("IsSideTab(slot) ? _tabsIn : _tagsIn", VIEW)
+
     def test_it_runs_and_ends_with_the_host(self):
         self.assertIn("RoomSeatView.Tick();", HOST.split("private void LateUpdate()", 1)[1].split("private void Update()", 1)[0])
         self.assertIn("RoomSeatView.Close();", HOST.split("private void OnDestroy()", 1)[1].split("private void LateUpdate()", 1)[0])

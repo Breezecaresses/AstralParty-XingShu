@@ -251,8 +251,10 @@ internal sealed class PickSprite
 // What is said about a piece: larger than the tips of a match, because there is room for it here.
 internal static class PickTip
 {
-    internal const float Wide = 430f;
+    internal static float Wide => Phone ? 474f : 430f;
     private const float Most = 364f, PadX = 18f, PadY = 13f, Between = 7f;
+
+    private static bool Phone => XingShuMobileUIHelper.IsMobile;
 
     private static readonly Func<string> Key = () => (_say = _ask()).Key;
     private static readonly Func<GComponent, Vector2> Fill = Write;
@@ -283,9 +285,9 @@ internal static class PickTip
     {
         if (_title == null || _title.isDisposed || _title.parent != inside)
         {
-            _title = Label(inside, 27);
-            _body = Label(inside, 22);
-            _small = Label(inside, 20);
+            _title = Label(inside, Phone ? 32 : 27);
+            _body = Label(inside, Phone ? 27 : 22);
+            _small = Label(inside, Phone ? 25 : 20);
         }
         float y = PadY, wide = 0f;
         Put(_title, _say.Title, _say.Ink, ref y, ref wide);

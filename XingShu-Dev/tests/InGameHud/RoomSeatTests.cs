@@ -61,14 +61,24 @@ internal static class RoomSeatTests
 
     private static PanelBox All(PickPiece piece) => new PanelBox(piece.Box.X + piece.Reach.X, piece.Box.Y + piece.Reach.Y, piece.Reach.W, piece.Reach.H);
 
+    // The star on the corner of the tab leaves the rate alone.
+    private static bool Clear(PickPiece tab, PickPiece star)
+    {
+        StatsText rate = tab.Part.Texts.Last(text => text.Words.EndsWith("%"));
+        float half = HeroPickDraw.Measure(rate.Words, true, rate.Size) * .5f, x = tab.Box.X + rate.X, y = tab.Box.Y + rate.Middle, high = rate.Size * .37f;
+        float dx = Math.Max(0f, x - half - (star.Box.X + star.Box.W * .5f)), dy = Math.Max(0f, star.Box.Y + star.Box.H * .5f - y - high);
+        return dx * dx + dy * dy >= star.Box.W * star.Box.W * .25f - 6f;
+    }
+
     // Nothing lies on what the game has on a card or beside it.
     private static void Seats()
     {
         foreach (PickPlayer player in Everybody())
         foreach (bool bonus in new[] { false, true })
+        foreach (bool phone in new[] { false, true })
         {
             var seat = new RoomSeat();
-            seat.Lay(player, bonus);
+            seat.Lay(player, bonus, phone);
             Check(seat.Pieces[PickColumn.Ribbon].Part.Empty, "the ribbon belongs to the other screen");
             Check(seat.Pieces[PickColumn.Credit].Part.Empty == !player.Rated, "a tab for whoever is rated");
             for (int slot = 0; slot < PickColumn.FirstTag; slot++)
@@ -81,6 +91,13 @@ internal static class RoomSeatTests
             Check(seat.Tab <= RoomSeat.CardLeft + 5f, "an arm ends at the tab or at the card");
             // The next card begins one item further down. Its label sticks out at the left.
             PickPiece chip = seat.Pieces[PickColumn.Chip];
+            if (phone)
+            {
+                PickPiece star = seat.Pieces[PickColumn.Star], credit = seat.Pieces[PickColumn.Credit];
+                if (!star.Part.Empty && player.Rated && !player.Asking) Check(Clear(credit, star), "the star is clear of the rate: " + player.Level + " " + player.QuitRate);
+                for (int slot = PickColumn.Chip; slot < PickColumn.Slots; slot++)
+                    if (!seat.Pieces[slot].Part.Empty) Check(All(seat.Pieces[slot]).Bottom <= seat.Pieces[slot].Box.Bottom && All(seat.Pieces[slot]).X >= RoomSeat.Right, "a tap on the next card is one on the next card");
+            }
             if (!chip.Part.Empty) Check(chip.Box.X > RoomSeat.Right && chip.Box.Y >= RoomSeat.CardTop + RoomSeat.CardHigh && chip.Box.Bottom <= Every + RoomSeat.CardTop + 2.5f, "the chip lies between two cards");
         }
         var empty = new RoomSeat();
@@ -92,9 +109,10 @@ internal static class RoomSeatTests
     private static void Below()
     {
         foreach (PickPlayer player in Everybody())
+        foreach (bool phone in new[] { false, true })
         {
             var seat = new RoomSeat();
-            seat.Lay(player, false);
+            seat.Lay(player, false, phone);
             PickPiece chip = seat.Pieces[PickColumn.Chip], first = seat.Pieces[PickColumn.FirstTag], second = seat.Pieces[PickColumn.SecondTag];
             Check(first.Part.Empty == (player.Tags.Count == 0) && second.Part.Empty == (player.Tags.Count < 2), "one tag for each, two at most");
             if (!first.Part.Empty && !chip.Part.Empty) Check(chip.Box.Right <= first.Box.X, "the chip is before the tags");
@@ -153,6 +171,7 @@ internal static class RoomSeatTests
         foreach (int[] with in pairs)
         foreach (int kind in new[] { 0, 1, 3, 6, 7 })
         foreach (int bonus in Enumerable.Range(0, 16))
+        foreach (bool phone in new[] { false, true })
         {
             var players = new PickPlayer[4];
             for (int i = 0; i < 4; i++)
@@ -169,25 +188,28 @@ internal static class RoomSeatTests
             for (int i = 0; i < 4; i++)
             {
                 var seat = new RoomSeat();
-                seat.Lay(players[i], (bonus >> i & 1) != 0);
+                seat.Lay(players[i], (bonus >> i & 1) != 0, phone);
                 edges[i] = seat.Left;
                 tabs[i] = seat.Tab;
             }
             List<RoomTeam> teams = RoomTeam.Find(players);
-            RoomTeam.Lay(teams, edges, tabs, Middles);
-            string what = string.Join("", with) + " " + kind + " " + bonus;
+            RoomTeam.Lay(teams, edges, tabs, Middles, phone);
+            string what = string.Join("", with) + " " + kind + " " + bonus + (phone ? " phone" : "");
             Check(teams.Count == 2, "two pairs: " + what);
             foreach (RoomTeam team in teams)
             {
                 Check(team.Left >= -217.01f, "clear of the settings: " + what);
                 Check(team.First > 0 || team.Left >= -204.01f, "and of the box for the password: " + what);
+                Check(All(team.Piece).X >= (team.First > 0 ? -217.01f : -204.01f), "a finger as well: " + what);
                 Check(team.Piece.Box.Y >= 0f && team.Piece.Box.Bottom <= 4f * Every, "beside the cards: " + what);
                 // With the longest of all labels there is only a line left for the second one.
                 if (bonus == 0 && (kind != 7 || team.Lane == 0)) Check(team.Piece.Part.Texts.Count > 0, "its name can be read: " + what);
                 for (int seat = team.First; seat <= team.Last; seat++)
-                    if (team.Piece.Box.W >= RoomTeam.Wide) Check(team.Piece.Box.Right <= edges[seat] + .01f, "beside the tabs: " + what);
+                    if (team.Piece.Box.W >= PickSize.Of(phone).Clamp) Check(team.Piece.Box.Right <= edges[seat] + .01f, "beside the tabs: " + what);
             }
-            if (teams[0].Lane != teams[1].Lane) Check(!teams[0].Piece.Box.Meets(teams[1].Piece.Box), "beside each other: " + what);
+            if (teams[0].Lane == teams[1].Lane) continue;
+            Check(!teams[0].Piece.Box.Meets(teams[1].Piece.Box), "beside each other: " + what);
+            Check(!All(teams[0].Piece).Meets(teams[1].Piece.Box) && !All(teams[1].Piece).Meets(teams[0].Piece.Box), "a tap on one is not one on the other: " + what);
         }
     }
 

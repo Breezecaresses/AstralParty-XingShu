@@ -18,10 +18,52 @@ internal static class PickInk
     internal static int Soft(int score) => score >= 90 ? MintSoft : score >= 80 ? SkySoft : AmberSoft;
 }
 
+// How large everything is. A finger needs more room than a mouse, and a phone shows a unit much
+// smaller than a monitor does. Y: from the upper edge of the plate, Most: how wide a number may be.
+internal sealed class PickSize
+{
+    internal float Wide, Long, Tight, Tall, Label, LabelHigh, Score, ScoreY, ScoreMost, Level, LevelY, RuleY, Caption, CaptionY, Rate, RateY, RateMost;
+    // The red one.
+    internal float RedWide, RedLong, RedTall, RedLabel, RedLabelHigh, RedScore, RedScoreY, RedScoreMost, RedLevel, RedLevelY, RedRuleY, RedCaption, RedCaptionY, RedRate, RedRateY, RedRateMost;
+    internal float Star, StarAlone, ChipWide, ChipWords, Ribbon, RibbonWords, RibbonStep, RibbonSeat, Tag, TagHigh, Clamp, ClampWords, ClampStep;
+    // How far around something small a finger may land.
+    internal float Finger;
+
+    internal static readonly PickSize Desk = new PickSize
+    {
+        Wide = 62f, Long = 84f, Tight = 76f, Tall = PickColumn.Tall, Label = 22f, LabelHigh = 29f, Score = 38f, ScoreY = 40f, ScoreMost = 48f,
+        Level = 22f, LevelY = 69f, RuleY = 85f, Caption = 22f, CaptionY = 101f, Rate = 25f, RateY = 125f, RateMost = 49f,
+        RedWide = 70f, RedLong = 84f, RedTall = 152f, RedLabel = 23f, RedLabelHigh = 33f, RedScore = 40f, RedScoreY = 44f, RedScoreMost = 49f,
+        RedLevel = 22f, RedLevelY = 74f, RedRuleY = 90f, RedCaption = 22f, RedCaptionY = 107f, RedRate = 26f, RedRateY = 132f, RedRateMost = 48f,
+        Star = 13f, StarAlone = 17f, ChipWide = 58f, ChipWords = 22f, Ribbon = 44f, RibbonWords = 24f, RibbonStep = 24.5f, RibbonSeat = 29f,
+        Tag = 20f, TagHigh = 31f, Clamp = 42f, ClampWords = 25f, ClampStep = 27f
+    };
+
+    internal static readonly PickSize Hand = new PickSize
+    {
+        Wide = 80f, Long = 94f, Tight = 94f, Tall = 156f, Label = 27f, LabelHigh = 34f, Score = 47f, ScoreY = 45f, ScoreMost = 64f,
+        Level = 27f, LevelY = 79f, RuleY = 97f, Caption = 26f, CaptionY = 114f, Rate = 31f, RateY = 139f, RateMost = 66f,
+        RedWide = 86f, RedLong = 92f, RedTall = 164f, RedLabel = 24f, RedLabelHigh = 36f, RedScore = 48f, RedScoreY = 49f, RedScoreMost = 64f,
+        RedLevel = 27f, RedLevelY = 84f, RedRuleY = 102f, RedCaption = 26f, RedCaptionY = 119f, RedRate = 31f, RedRateY = 144f, RedRateMost = 64f,
+        Star = 14f, StarAlone = 24f, ChipWide = 68f, ChipWords = 25f, Ribbon = 54f, RibbonWords = 29f, RibbonStep = 29.5f, RibbonSeat = 34f,
+        Tag = 22f, TagHigh = 31f, Clamp = 46f, ClampWords = 28f, ClampStep = 32f, Finger = 14f
+    };
+
+    internal static PickSize Of(bool phone) => phone ? Hand : Desk;
+
+    // The star lies on the corner of a tab. On a phone both are larger: the star goes as far to the left
+    // of the middle as it must, and the rate beside it is no wider than that allows.
+    internal const float StarOut = 45f, RateByStar = 56f;
+
+    internal static float RateIn(PickPlayer player, float most, bool phone) =>
+        phone && (player.Tool == PickTool.Live || player.Tool == PickTool.Used) ? Math.Min(most, RateByStar) : most;
+}
+
 // Draws all of it with the plates, leaning labels and printed dots of the statistics.
 internal static class HeroPickDraw
 {
-    private const float Line = 3f, Wide = 62f;
+    // Tab: where the right edge of a tab is, from where the tabs begin. Larger ones grow to the left.
+    private const float Line = 3f, Tab = 62f, Lowest = 572f;
     // What a plugin may write between brackets. Anything else there is meant to be read.
     private static readonly Regex Markup = new Regex("\\[/?(color|size|font|b|i|u|sup|sub|strike|align|url|img)(=[^\\[\\]]*)?\\]", RegexOptions.IgnoreCase);
 
@@ -101,88 +143,103 @@ internal static class HeroPickDraw
     // Score, level and how often somebody gives up: all three, all the time.
     internal static void Credit(PickPiece piece, PickPlayer player, PickRoom room)
     {
+        PickSize size = PickSize.Of(room.Phone);
         bool asking = player.Asking;
         string level = asking ? player.Failed ? "重试" : "查询" : player.Level ?? "";
         // Three letters need more room than there is beside the numbers or the medal.
-        float w = level.Length <= 2 ? Wide : room.Tight ? 76f : 84f, m = w * .5f;
-        StatsPart part = piece.Start(room.Tight ? Wide - w : 0f, PickColumn.Top, w, PickColumn.Tall);
-        Plate(part, new PanelBox(0f, 0f, w + room.Beneath, PickColumn.Tall), 12f, PanelInk.Plate, 4);
-        part.Text(level, false, m, 69f, Fit(level, false, 22f, w - 16f), asking ? PanelInk.Soft : PickInk.Soft(player.Score), 2f, StatsAlign.Middle);
-        Rule(part, 10f, w - 10f, 85f, 2.6f, StatsInk.Chosen);
-        part.Text("拔线", false, m, 101f, 22f, PanelInk.Soft, 2f, StatsAlign.Middle);
+        float w = level.Length <= 2 ? size.Wide : room.Tight ? size.Tight : size.Long, m = w * .5f;
+        StatsPart part = piece.Start(room.Tight || room.Phone ? Tab - w : 0f, PickColumn.Top, w, size.Tall);
+        Plate(part, new PanelBox(0f, 0f, w + room.Beneath, size.Tall), 12f, PanelInk.Plate, 4);
+        part.Text(level, false, m, size.LevelY, Fit(level, false, size.Level, w - 16f), asking ? PanelInk.Soft : PickInk.Soft(player.Score), 2f, StatsAlign.Middle);
+        Rule(part, 10f, w - 10f, size.RuleY, 2.6f, StatsInk.Chosen);
+        part.Text("拔线", false, m, size.CaptionY, size.Caption, PanelInk.Soft, 2f, StatsAlign.Middle);
         if (asking)
         {
-            for (int i = 0; i < 3; i++) Spot(part, m + (i - 1) * 12f, 41f, 4f, i == player.Beat ? PanelInk.Soft : PickInk.Quiet, true);
-            for (int i = 0; i < 3; i++) Spot(part, m + (i - 1) * 9f, 125f, 2.4f, PickInk.Quiet);
+            for (int i = 0; i < 3; i++) Spot(part, m + (i - 1) * 12f, size.ScoreY + 1f, 4f, i == player.Beat ? PanelInk.Soft : PickInk.Quiet, true);
+            for (int i = 0; i < 3; i++) Spot(part, m + (i - 1) * 9f, size.RateY, 2.4f, PickInk.Quiet);
         }
         else
         {
             string score = PickWords.Number(player.Score), rate = PickWords.Percent(player.QuitRate);
-            part.Text(score, true, m, 40f, Fit(score, true, 38f, 48f), PanelInk.Text, 3f, StatsAlign.Middle);
-            part.Text(rate, true, m, 125f, Fit(rate, true, 25f, 49f), PanelInk.Text, 2.4f, StatsAlign.Middle);
+            part.Text(score, true, m, size.ScoreY, Fit(score, true, size.Score, size.ScoreMost), PanelInk.Text, 3f, StatsAlign.Middle);
+            part.Text(rate, true, m, size.RateY, Fit(rate, true, size.Rate, PickSize.RateIn(player, size.RateMost, room.Phone)), PanelInk.Text, 2.4f, StatsAlign.Middle);
         }
-        Label(piece, m - Wide * .5f, 1f, Wide, 29f, asking ? PickInk.Quiet : PickInk.Level(player.Score), "信誉", 22f, PanelInk.Text, 2.4f);
+        Label(piece, m - size.Wide * .5f, 1f, size.Wide, size.LabelHigh, asking ? PickInk.Quiet : PickInk.Level(player.Score), "信誉", size.Label, PanelInk.Text, 2.4f);
     }
 
     // The same for somebody to look out for.
     internal static void Alarm(PickPiece piece, PickPlayer player, PickRoom room)
     {
+        PickSize size = PickSize.Of(room.Phone);
         string level = player.Level ?? "", score = PickWords.Number(player.Score), rate = PickWords.Percent(player.QuitRate), label = PickWords.Reason(player);
-        float w = level.Length > 2 ? 84f : 70f, m = w * .5f, x = room.Tight ? 67f - w : -3f, wide = Measure(label, false, 23f) + (room.Medal ? 18f : 28f);
-        StatsPart part = piece.Start(x, PickColumn.Top - 4f, w, 152f);
-        Sticker(part, new PanelBox(0f, 0f, w + room.Beneath, 152f), 15f, PickInk.Alarm, 4, 6.4f);
-        part.Text(score, true, m, 44f, Fit(score, true, 40f, 49f), PanelInk.Text, 3.2f, StatsAlign.Middle);
-        part.Text(level, false, m, 74f, Fit(level, false, 22f, w - 18f), PickInk.AlarmSoft, 2.4f, StatsAlign.Middle);
-        Rule(part, 13f, w - 13f, 90f, 3f, PickInk.AlarmDeep);
-        part.Text("拔线", false, m, 107f, 22f, player.TooMany ? PanelInk.Text : PickInk.AlarmSoft, 2.4f, StatsAlign.Middle);
-        part.Text(rate, true, m, 132f, Fit(rate, true, 26f, 48f), player.TooMany ? PanelInk.Lit : PanelInk.Text, 2.6f, StatsAlign.Middle);
-        Label(piece, Math.Min(-5f, room.LabelEnd - x - wide), 0f, wide, 33f, PanelInk.Lit, label, 23f, PickInk.OnLit, 0f, true);
+        float w = level.Length > 2 ? size.RedLong : size.RedWide, m = w * .5f, x = room.Tight || room.Phone ? Tab + 5f - w : -3f, wide = Measure(label, false, size.RedLabel) + (room.Medal ? 18f : room.Phone && room.Waiting ? 24f : 28f);
+        StatsPart part = piece.Start(x, PickColumn.Top - 4f, w, size.RedTall);
+        Sticker(part, new PanelBox(0f, 0f, w + room.Beneath, size.RedTall), 15f, PickInk.Alarm, 4, 6.4f);
+        part.Text(score, true, m, size.RedScoreY, Fit(score, true, size.RedScore, size.RedScoreMost), PanelInk.Text, 3.2f, StatsAlign.Middle);
+        part.Text(level, false, m, size.RedLevelY, Fit(level, false, size.RedLevel, w - 18f), PickInk.AlarmSoft, 2.4f, StatsAlign.Middle);
+        Rule(part, 13f, w - 13f, size.RedRuleY, 3f, PickInk.AlarmDeep);
+        part.Text("拔线", false, m, size.RedCaptionY, size.RedCaption, player.TooMany ? PanelInk.Text : PickInk.AlarmSoft, 2.4f, StatsAlign.Middle);
+        part.Text(rate, true, m, size.RedRateY, Fit(rate, true, size.RedRate, PickSize.RateIn(player, size.RedRateMost, room.Phone)), player.TooMany ? PanelInk.Lit : PanelInk.Text, 2.6f, StatsAlign.Middle);
+        Label(piece, Math.Min(-5f, room.LabelEnd - x - wide), 0f, wide, size.RedLabelHigh, PanelInk.Lit, label, size.RedLabel, PickInk.OnLit, 0f, true);
     }
 
-    internal static void Star(PickPiece piece, float x, float y, float radius, bool live)
+    internal static void Star(PickPiece piece, float x, float y, float radius, bool live, float finger = 0f)
     {
         float half = radius + Line, reach = radius * .78f;
         StatsPart part = piece.Start(x - half, y - half, 2f * half, 2f * half);
         Spot(part, half, half, half, PanelInk.Ink);
         Spot(part, half, half, radius, live ? PickInk.Live : PickInk.Used);
         part.Icon(StatsIcon.Star, half - reach, half - reach, 2f * reach);
+        if (finger > 0f) piece.Add(new PanelBox(0f, 0f, 2f * half, 2f * half).Grow(finger));
     }
 
-    internal static void Chip(PickPiece piece, float x, float y, string words)
+    internal static void Chip(PickPiece piece, float x, float y, string words, bool phone = false)
     {
         words ??= "";
-        StatsPart part = piece.Start(x, y, 58f, 32f);
-        Plate(part, new PanelBox(0f, 0f, 58f, 32f), 10f, PickInk.Other);
-        part.Text(words, false, 29f, 16f, Fit(words, false, 22f, 46f), PanelInk.Text, 1.6f, StatsAlign.Middle);
+        PickSize size = PickSize.Of(phone);
+        float w = size.ChipWide;
+        StatsPart part = piece.Start(x, y, w, 32f);
+        Plate(part, new PanelBox(0f, 0f, w, 32f), 10f, PickInk.Other);
+        if (phone) piece.Add(new PanelBox(-size.Finger, -4f, w + size.Finger, 32f + size.Finger));
+        part.Text(words, false, w * .5f, 16f, Fit(words, false, size.ChipWords, w - 12f), PanelInk.Text, 1.6f, StatsAlign.Middle);
     }
 
     // Filled if the game says so, only a colored line if it is a guess, a gray one for somebody on
     // their own. Below it the seats of the others.
-    internal static void Ribbon(PickPiece piece, float x, float y, PickPlayer player)
+    internal static void Ribbon(PickPiece piece, float x, float y, PickPlayer player, bool phone = false)
     {
-        const float step = 24.5f, seat = 29f;
+        PickSize size = PickSize.Of(phone);
+        float step = size.RibbonStep, seat = size.RibbonSeat, w = size.Ribbon;
         string name = player.PartyName;
         int count = player.With.Count, color = player.Group < 0 ? PickInk.Quiet : PickInk.Group[player.Group % PickInk.Group.Length];
+        // The game says YOU further down. Only the longest name with everybody else below it gets there.
+        float fit = Math.Min(1f, (Lowest - y - 20f) / (name.Length * step + count * seat));
+        if (phone && fit < 1f)
+        {
+            step *= fit;
+            seat *= fit;
+        }
         float letters = 11f + name.Length * step, h = letters + count * seat + 9f;
-        StatsPart part = piece.Start(x, y, 44f, h);
-        Plate(part, new PanelBox(0f, 0f, 44f, h), 11f, player.Sure ? color : PanelInk.Plate, 4, player.Sure ? -1 : color);
-        Down(part, name, 22f, 11f, 24f, step, player.Sure ? PanelInk.Text : PanelInk.Soft, player.Sure ? 2.4f : 1.6f);
+        StatsPart part = piece.Start(x, y, w, h);
+        Plate(part, new PanelBox(0f, 0f, w, h), 11f, player.Sure ? color : PanelInk.Plate, 4, player.Sure ? -1 : color);
+        Down(part, name, w * .5f, 11f, Math.Min(size.RibbonWords, step), step, player.Sure ? PanelInk.Text : PanelInk.Soft, player.Sure ? 2.4f : 1.6f);
         for (int i = 0; i < count; i++)
         {
             float top = letters + 2f + i * seat;
-            part.Round(new PanelBox(6f, top, 32f, 25f), 7f, PanelInk.Black);
-            part.Text("P" + PickWords.Number(player.With[i]), false, 22f, top + 12.5f, 20f, StatsInk.Seat[(player.With[i] - 1) & 3], 0f, StatsAlign.Middle);
+            part.Round(new PanelBox(6f, top, w - 12f, seat - 4f), 7f, PanelInk.Black);
+            part.Text("P" + PickWords.Number(player.With[i]), false, w * .5f, top + (seat - 4f) * .5f, phone ? 25f : 20f, StatsInk.Seat[(player.With[i] - 1) & 3], 0f, StatsAlign.Middle);
         }
     }
 
     // The same for a room in which the players stand below each other: it goes from the first of them to
     // the last, with an arm to each. ys: the middle of every card, ends: how far the arms go. words: there is
-    // room for the name.
-    internal static void Team(PickPiece piece, string name, int group, bool sure, IList<int> seats, float left, float wide, float beyond, bool words, float[] ys, float[] ends)
+    // room for the name. finger: how far beside it one may tap as well.
+    internal static void Team(PickPiece piece, string name, int group, bool sure, IList<int> seats, float left, float wide, float beyond, bool words, float[] ys, float[] ends, bool phone = false, float finger = 0f)
     {
-        const float arm = 13f, thin = 7f, most = 27f;
+        const float arm = 13f, thin = 7f;
+        PickSize size = PickSize.Of(phone);
         int color = group < 0 ? PickInk.Quiet : PickInk.Group[group % PickInk.Group.Length];
-        float first = ys[seats[0]], last = ys[seats[seats.Count - 1]], step = Math.Min(most, 118f / Math.Max(1, name.Length));
+        float first = ys[seats[0]], last = ys[seats[seats.Count - 1]], step = Math.Min(size.ClampStep, (phone ? 128f : 118f) / Math.Max(1, name.Length));
         float high = Math.Max(last - first + 2f * beyond, words ? name.Length * step + 24f : 0f), top = (first + last - high) * .5f;
         StatsPart part = piece.Start(left, top, wide, high);
         for (int layer = 0; layer < 2; layer++)
@@ -193,11 +250,12 @@ internal static class HeroPickDraw
             }
         bool filled = sure || !words;
         Plate(part, new PanelBox(0f, 0f, wide, high), Math.Min(11f, wide * .5f), filled ? color : PanelInk.Plate, words ? 4 : 0, filled ? -1 : color);
-        if (words) Down(part, name, wide * .5f, (high - name.Length * step) * .5f, Math.Min(25f, step), step, PanelInk.Text, sure ? 2.4f : 1.8f);
+        if (words) Down(part, name, wide * .5f, (high - name.Length * step) * .5f, Math.Min(size.ClampWords, step), step, PanelInk.Text, sure ? 2.4f : 1.8f);
+        if (finger > 0f) piece.Add(new PanelBox(-finger, 0f, wide + finger, high));
     }
 
     // As much of it as there is room for.
-    internal static void Tag(PickPiece piece, float x, float y, float most, PickTag tag, float size = 20f, float height = 31f)
+    internal static void Tag(PickPiece piece, float x, float y, float most, PickTag tag, float size = 20f, float height = 31f, float finger = 0f)
     {
         const float pad = 11f;
         string words = tag.Words ?? "", plain = Plain(words);
@@ -217,37 +275,41 @@ internal static class HeroPickDraw
         StatsPart part = piece.Start(x, y, w, height);
         Plate(part, new PanelBox(0f, 0f, w, height), height * .5f, tag.Face, 0, -1, 2.8f);
         part.Text(words, false, pad, height * .5f, size, tag.Ink, 0f);
+        if (finger > 0f) piece.Add(new PanelBox(-2f, -finger * .5f, w + 4f, height + finger));
     }
 
     // At the top of the screen for a moment: who to look out for, and what one can do.
-    internal static void Notice(PickPiece piece, string title, string line)
+    // low: there is less room for it, on a phone.
+    internal static void Notice(PickPiece piece, string title, string line, bool phone = false, bool low = false)
     {
-        float w = Math.Max(Measure(title, false, 28f), Measure(line, false, 22f)) + 104f;
-        StatsPart part = piece.Start(0f, 0f, w, 84f);
-        Sticker(part, new PanelBox(0f, 0f, w, 84f), 17f, PickInk.Alarm, 2, 11f);
-        part.Icon(StatsIcon.Warning, 19f, 16f, 50f);
-        part.Text(title, false, 78f, 31f, 28f, PanelInk.Text, 2.8f);
-        part.Text(line, false, 78f, 60f, 22f, PickInk.AlarmSoft, 2f);
+        float large = phone ? 33f : 28f, small = phone ? 27f : 22f, high = low ? 74f : phone ? 90f : 84f, left = phone ? 86f : 78f, side = low ? 50f : phone ? 56f : 50f;
+        float w = Math.Max(Measure(title, false, large), Measure(line, false, small)) + left + 26f;
+        StatsPart part = piece.Start(0f, 0f, w, high);
+        Sticker(part, new PanelBox(0f, 0f, w, high), 17f, PickInk.Alarm, 2, 11f);
+        part.Icon(StatsIcon.Warning, 19f, low ? 11f : 16f, side);
+        part.Text(title, false, left, low ? 26f : phone ? 32f : 31f, large, PanelInk.Text, 2.8f);
+        part.Text(line, false, left, low ? 56f : phone ? 65f : 60f, small, PickInk.AlarmSoft, 2f);
     }
 
     // What a plugin says about the whole room.
-    internal static void Banner(PickPiece piece, PickTag tag)
+    internal static void Banner(PickPiece piece, PickTag tag, bool phone = false)
     {
         const float most = 1100f;
-        Tag(piece, 0f, 0f, most, tag, Math.Max(20f, Fit(Plain(tag.Words), false, 24f, most - 22f)), PickStage.High);
+        Tag(piece, 0f, 0f, most, tag, Math.Max(20f, Fit(Plain(tag.Words), false, phone ? 29f : 24f, most - 22f)), PickStage.HighOf(phone));
     }
 
     // Keeps the banners when they have gone.
-    internal static void Mail(PickPiece piece, int count)
+    internal static void Mail(PickPiece piece, int count, bool phone = false)
     {
-        StatsPart part = piece.Start(0f, 0f, PickStage.Button, PickStage.Button);
-        Spot(part, 30f, 30f, 30f, PanelInk.Ink);
-        Spot(part, 30f, 30f, 27f, PanelInk.Plate);
-        part.Icon(StatsIcon.Talk, 11f, 13f, 38f);
-        Spot(part, 50f, 10f, 13.5f, PanelInk.Ink);
-        Spot(part, 50f, 10f, 11f, PanelInk.Lit);
-        part.Text(PickWords.Number(count), true, 50f, 10f, 17f, PickInk.OnLit, 0f, StatsAlign.Middle);
-        piece.Add(new PanelBox(36f, -4f, 28f, 28f));
+        float side = PickStage.ButtonOf(phone), k = side / PickStage.Button;
+        StatsPart part = piece.Start(0f, 0f, side, side);
+        Spot(part, 30f * k, 30f * k, 30f * k, PanelInk.Ink);
+        Spot(part, 30f * k, 30f * k, 30f * k - 3f, PanelInk.Plate);
+        part.Icon(StatsIcon.Talk, 11f * k, 13f * k, 38f * k);
+        Spot(part, 50f * k, 10f * k, 13.5f * k, PanelInk.Ink);
+        Spot(part, 50f * k, 10f * k, 13.5f * k - 2.5f, PanelInk.Lit);
+        part.Text(PickWords.Number(count), true, 50f * k, 10f * k, 17f * k, PickInk.OnLit, 0f, StatsAlign.Middle);
+        piece.Add(new PanelBox(36f * k, -4f * k, 28f * k, 28f * k));
     }
 
     // The map, standing at the edge of the screen. beyond: from there to where the display ends.
