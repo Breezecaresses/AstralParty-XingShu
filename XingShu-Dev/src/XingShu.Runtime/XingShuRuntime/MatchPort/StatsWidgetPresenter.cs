@@ -165,7 +165,7 @@ internal static class StatsWidgetPresenter
 			statsWidgetFrame.Footer = "治疗 ≥ 为已确认下限 · 评分 ≈ 为估算 · 结算后校准";
 			statsWidgetFrame.Details += "\n治疗仅累计已确认来源的有效生命恢复；来源缺失时显示下限。评分使用这些已确认值估算，不作为官方结算或确定的 MVP。";
 		}
-		if (late) statsWidgetFrame.Footer = since.ToString("HH:mm") + (caughtUp
+		if (late) statsWidgetFrame.Footer = since.ToString("HH:mm") + (somebody && caughtUp
 			? " 起观察，此前的数据已补上，实伤除外 · ≥ 为下限，评分 ≈ 为估算 · 结算后校准"
 			: somebody ? " 起观察，此前的数据只补上了一部分 · ≥ 为下限，评分 ≈ 为估算 · 结算后校准"
 			: " 起观察，未包含此前的数据 · ≥ 为下限，评分 ≈ 为估算 · 结算后校准");

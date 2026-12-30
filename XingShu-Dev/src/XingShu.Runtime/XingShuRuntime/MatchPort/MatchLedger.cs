@@ -75,7 +75,7 @@ internal sealed class MatchLedger
 		internal bool Ahead(Row row) => Kills > row.Kills || Deaths > row.Deaths || Damage > row.Damage || Taken > row.Taken ||
 			Healing > row.Healing || Transferred > row.Transferred || Movement > row.Movement;
 
-		internal bool Behind(Row row) => Kills < row.Kills || Deaths < row.Deaths || Damage < row.Damage || Taken < row.Taken ||
+		internal bool Behind(Row row) => (!KillsAtLeast && Kills < row.Kills) || Deaths < row.Deaths || Damage < row.Damage || Taken < row.Taken ||
 			Healing < row.Healing || Coins < row.Coins || Transferred < row.Transferred || Movement < row.Movement;
 	}
 

@@ -38,6 +38,7 @@ namespace XingShuRuntime.Utilities
         internal const string ToolProviderId = "xingshu.party-detector.tool";
         private const string ApiOrigin = "https://astralparty-xingshu.lanxichaxu.cn";
         private const double CloudPollCooldownSec = 30.0d;
+        private const double RateLimitCooldownSec = 60.0d;
         // Whoever enters the room reports at about the same time as we ask. So somebody who has not been
         // heard from is asked about once more soon.
         private const double AskAgainSec = 9.0d;
@@ -110,6 +111,7 @@ namespace XingShuRuntime.Utilities
         // The players in the room have not been asked about since they changed.
         private bool _queryDue, _askedAgain;
         private double _askAgainAt;
+        private double _rateLimitedUntil;
         // What is shown comes from the last query, not only from the data of the game.
         private bool _cloudAnswered;
         private string _cloudStatus = "等待进入房间或对局";
@@ -618,7 +620,7 @@ namespace XingShuRuntime.Utilities
 
             // While a query about other players is still on its way, this one waits for it.
             bool again = _askAgainAt > 0d && now >= _askAgainAt;
-            if (_cloudEnabled && !_cloudInFlight && (_queryDue || again || (now - _lastCloudQueryAt) >= CloudPollCooldownSec))
+            if (_cloudEnabled && !_cloudInFlight && now >= _rateLimitedUntil && (_queryDue || again || (now - _lastCloudQueryAt) >= CloudPollCooldownSec))
             {
                 _queryDue = false;
                 _askAgainAt = 0d;
@@ -917,6 +919,10 @@ namespace XingShuRuntime.Utilities
                 bool ok = req.result == UnityWebRequest.Result.Success && code >= 200 && code < 300;
                 if (!ok || string.IsNullOrEmpty(body))
                 {
+                    if (code == 429)
+                    {
+                        _rateLimitedUntil = Math.Max(_rateLimitedUntil, now + RateLimitCooldownSec);
+                    }
                     // A launcher that is out of date cannot pass this on. Too many requests stay too many.
                     if (usedProxy && !retriedDirect && code != 429)
                     {

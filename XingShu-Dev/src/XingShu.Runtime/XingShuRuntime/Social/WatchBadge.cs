@@ -56,7 +56,8 @@ namespace XingShuRuntime.Social
             {
                 // What it lies on is a button too.
                 context.StopPropagation();
-                clicked(this);
+                try { clicked(this); }
+                catch (Exception ex) { UnityEngine.Debug.LogWarning("[XingShu WatchBadge] click error: " + ex.Message); }
             }));
             Root.onRollOver.Add((EventCallback0)(() => { _over = !Stage.touchScreen; Draw(); }));
             Root.onRollOut.Add((EventCallback0)(() => { _over = false; Draw(); }));

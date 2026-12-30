@@ -1960,6 +1960,7 @@ namespace XingShuRuntime.Social
                 DisposeRoomSearchBtn();
                 badge = new WatchBadge(ui, RoomSearchWatchTag, WatchBadgeShape.Above, _ =>
                 {
+                    if (searchBox == null || searchBox.isDisposed) return;
                     SpectateByInput(searchBox.text);
                     _nextPanelScanAt = 0.0;
                 });
@@ -1974,7 +1975,7 @@ namespace XingShuRuntime.Social
             badge.Show(
                 text,
                 tone,
-                join.x - WatchBadge.Width * scale * .5f,
+                Mathf.Clamp(join.x - WatchBadge.Width * scale * .5f, 4f, Mathf.Max(4f, ui.width - WatchBadge.Width * scale - 4f)),
                 Mathf.Min(join.y + joinBtn.height * .5f + 12f + WatchBadge.Tail * scale, ui.height - WatchBadge.Height * scale - 4f),
                 scale);
         }

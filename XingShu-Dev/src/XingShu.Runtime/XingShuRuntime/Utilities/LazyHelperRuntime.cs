@@ -57,6 +57,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
     private RPCAsyncResult _shopRequest;
     private RPCAsyncResult _activeClaimRequest;
     private string _activeClaimLabel = "";
+    private bool _activeClaimRefreshesRookie;
 
     internal static bool CanConfigure => _instance != null && _instance._online && _instance._uid > 0;
     internal static bool IsMasterEnabled => _instance != null && _instance._masterEnabled;
@@ -314,9 +315,14 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                     {
                         _chestFailures = 0;
                     }
+                    if (_activeClaimRefreshesRookie)
+                    {
+                        try { logic.task?.rookieTaskData?.UpdateRookieTask(); } catch { }
+                    }
                 }
                 _activeClaimRequest = null;
                 _activeClaimLabel = "";
+                _activeClaimRefreshesRookie = false;
                 _nextClaimAt = Time.realtimeSinceStartup + 0.85f;
                 return;
             }
@@ -328,6 +334,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
             _cooldownUntil[_activeClaimLabel] = Time.realtimeSinceStartup + 30f;
             _activeClaimRequest = null;
             _activeClaimLabel = "";
+            _activeClaimRefreshesRookie = false;
         }
 
         if (!_masterEnabled && !_manualRunRequested)
@@ -375,7 +382,8 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
             ShownNativeWindows.Find<MatchInfoWindow>(ui) != null ||
             // The first steps in the lobby cover everything but the button to start a match.
             ShownNativeWindows.Find<TutorialWindow>(ui) != null ||
-            ShownNativeWindows.Find<GuideWindow>(ui) != null)
+            ShownNativeWindows.Find<GuideWindow>(ui) != null ||
+            (logic.tutorial != null && logic.tutorial.IsNovice))
         {
             _status = "等待返回主大厅界面后再自动领取";
             return;
@@ -826,6 +834,7 @@ internal sealed class LazyHelperRuntime : MonoBehaviour
                 if (!ready) continue;
                 string ck = "活动任务#" + info.Id + "_" + t._Id;
                 if (IsCoolingDown(ck)) continue;
+                _activeClaimRefreshesRookie = info.PanelType == UIPanelType.ActivityRookieTask;
                 BeginClaim(ck, logic.activity.OnRequestTaskReward(info.Id, t));
                 return true;
             }

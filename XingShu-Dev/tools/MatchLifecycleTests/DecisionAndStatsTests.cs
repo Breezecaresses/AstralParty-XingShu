@@ -101,6 +101,13 @@ class DecisionAndStatsTests
         ledger.CatchUp("watched", versus, live, true);
         frame = StatsWidgetPresenter.Build(ledger, live, true, DateTime.Now, "live");
         Check(frame.Players[0].Least[0] && !frame.Players[0].Least[2] && !frame.Players[1].Least[0], "knockouts that may be incomplete say so");
+        // Forward PVP jump where client saw a monster/thief knockout (row.Kills > server player-only Kills) must not falsely trigger Beyond
+        ledger.Rows[1].Kills = 5;
+        Check(!ledger.Beyond(versus), "PVP player-only KillsAtLeast does not falsely trigger replay rollback");
+        // Empty roster in late mode must not claim data was caught up
+        var emptyLate = new MatchLedger(); emptyLate.Clear("empty-late"); emptyLate.Late = true;
+        var emptyFrame = StatsWidgetPresenter.Build(emptyLate, new HashSet<long>(), true, DateTime.Now, "live");
+        Check(emptyFrame.Footer.Contains("未包含此前的数据"), "empty roster in late mode does not report caught-up");
         ledger.Settlement(1, 5, 1, 60, 20, 9, 80, 6, 40);
         ledger.CatchUp("watched", counted(), live, false);
         Check(ledger.Rows[1].Damage == 60 && ledger.Rows[2].Damage == 22, "the settlement is final");
@@ -124,10 +131,16 @@ class DecisionAndStatsTests
             return made;
         };
         var watched = room(6); var mine = watched.Players[0].Hero.Cond;
-        mine.TotalDamage = 40; mine.TotalInjured = 12; mine.TotalDie = 1; mine.TreatmentScore = 9; mine.TransferGold = 6; mine.MovePoint = 31; mine.KillMonsters[3001] = 2; mine.KillMonsters[3002] = 1;
+        mine.TotalDamage = 40; mine.TotalInjured = 12; mine.TotalDie = 1; mine.SelfDie = 2; mine.TreatmentScore = 9; mine.TransferGold = 6; mine.MovePoint = 31; mine.KillMonsters[3001] = 2; mine.KillMonsters[3002] = 1;
         var so = MatchSoFar.Read(watched, true)[1];
-        Check(so.Damage == 40 && so.Taken == 12 && so.Deaths == 1 && so.Healing == 9 && so.Transferred == 6 && so.Movement == 31 && so.Kills == 3 && so.Coins == 18 && !so.KillsAtLeast,
-            "all eight numbers come from the state of the room");
+        Check(so.Damage == 40 && so.Taken == 12 && so.Deaths == 3 && so.Healing == 9 && so.Transferred == 6 && so.Movement == 31 && so.Kills == 3 && so.Coins == 18 && !so.KillsAtLeast,
+            "all eight numbers (including SelfDie) come from the state of the room");
+        // Negative raw component must be rejected even if sum is non-negative
+        var badRoom = room(6); badRoom.Players[0].Hero.Cond.Gold = -2; badRoom.Players[0].Hero.Cond.InitGoldCount = 10;
+        badRoom.Players[1].Hero.Cond.SelfDie = 1;
+        var badRead = MatchSoFar.Read(badRoom, true);
+        Check(!badRead.ContainsKey(1) && badRead.ContainsKey(2) && badRead[2].Deaths == 1,
+            "negative raw Gold component is rejected while SelfDie-only counts as non-zero activity");
         mine.KillCount = 1;
         Check(MatchSoFar.Read(watched, false)[1].Kills == 1 && MatchSoFar.Read(watched, false)[1].KillsAtLeast, "between players only the knockouts of players count");
         watched.Players[1].Hero.Cond = null;
@@ -617,7 +630,7 @@ namespace party.model
     sealed class Hero { public ConditionalInfo Cond; }
     sealed class ConditionalInfo
     {
-        public int KillCount, TotalDie, TotalDamage, TotalInjured, TreatmentScore, Gold, InitGoldCount, TransferGold, MovePoint;
+        public int KillCount, TotalDie, SelfDie, TotalDamage, TotalInjured, TreatmentScore, Gold, InitGoldCount, TransferGold, MovePoint;
         public readonly Dictionary<int, int> KillMonsters = new Dictionary<int, int>();
     }
 }

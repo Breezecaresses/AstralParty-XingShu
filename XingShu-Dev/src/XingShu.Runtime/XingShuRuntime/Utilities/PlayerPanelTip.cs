@@ -26,10 +26,11 @@ internal static class PanelTip
     internal enum Side { Below, Left, Right }
 
     // Somebody has tapped to read it on a phone, so it is larger.
-    private static bool _pinned;
+    private static bool _pinned, _saying;
+    private static int _pinnedFrame;
     private static float MostWidth => _pinned ? 480f : 360f;
-    private static int TitleSize => _pinned ? 28 : 22;
-    private static int SmallSize => _pinned ? 20 : 15;
+    private static int TitleSize => _pinned && _saying ? 28 : 22;
+    private static int SmallSize => _pinned && _saying ? 20 : 15;
     private static int BodySize => _pinned ? 23 : 18;
     // What the last touch has closed. The same one does not open it again.
     private static GObject _closed;
@@ -76,6 +77,7 @@ internal static class PanelTip
         _part = part;
         _side = side;
         _pinned = true;
+        _pinnedFrame = Time.frameCount;
         _from = Time.unscaledTime;
     }
 
@@ -222,7 +224,7 @@ internal static class PanelTip
             return;
         }
         float now = Time.unscaledTime;
-        if (_pinned && (Touched() || now > _from + Pinned))
+        if (_pinned && ((Touched() && Time.frameCount != _pinnedFrame) || now > _from + Pinned))
         {
             _closed = _part;
             _closedAt = now;
@@ -237,7 +239,10 @@ internal static class PanelTip
             return;
         }
         _again = now + .25f;
-        string text = _say();
+        string text;
+        _saying = true;
+        try { text = _say(); }
+        finally { _saying = false; }
         if (string.IsNullOrEmpty(text))
         {
             Hide();
@@ -341,6 +346,7 @@ internal static class PanelTip
     internal static void Reset()
     {
         End();
+        _closed = null;
         _filledBy = null;
         _inside = null;
         PanelParts.Drop(ref _box);

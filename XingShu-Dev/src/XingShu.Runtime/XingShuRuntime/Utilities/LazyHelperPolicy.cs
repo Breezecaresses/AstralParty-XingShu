@@ -126,9 +126,9 @@ internal static class LazyHelperPolicy
     /// <summary>
     /// The rule of each activity screen, by the name of its UIPanelType, as the screen itself has it.
     /// Left out on purpose: the two passes (their screens never ask for a single task, the reward is
-    /// claimed with the pass), the comeback, and three screens that do not show the activity they are
-    /// opened for: ActivityBingo and ActivityDice always show the same one, ActivityResourceWeek the
-    /// first that is open. A screen that comes with an
+    /// claimed with the pass), the comeback, and four screens that do not show the activity they are
+    /// opened for: ActivityBingo, ActivityDice and ActivityNgo always show a hardcoded activity ID,
+    /// ActivityResourceWeek the first that is open. A screen that comes with an
     /// update is unknown, and nothing is claimed there until someone has looked at it.
     /// </summary>
     internal static ClaimRule RuleOf(string panel)
@@ -137,7 +137,6 @@ internal static class LazyHelperPolicy
         {
             case "Activity":
             case "ActivityRookieTask":
-            case "ActivityNgo":
             case "ActivityVa11HallA":
             case "ActivityScratchoff":
             case "ActivityFree":

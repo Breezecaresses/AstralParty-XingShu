@@ -150,25 +150,26 @@ public sealed class EscRoster : MonoBehaviour
             Clear();
             return;
         }
-        if (PanelParts.Lost(_root, pane))
-        {
-            Clear();
-            Build(pane);
-        }
-        while (_rows.Count < _players.Count) AddRow();
         bool any = false, anyLike = false;
         for (int i = 0; i < _players.Count; i++)
         {
-            Row row = _rows[i];
-            Read(row, _players[i], self && i == others, like);
-            any |= profile && !row.Bot;
-            anyLike |= row.Like != PanelLike.None;
+            BattlePlayerData data = _players[i];
+            any |= profile && Human(data);
+            if (!anyLike && like && _readLike != null) anyLike = _readLike(data) != PanelLike.None;
         }
         if (!any && !anyLike)
         {
             Clear();
             return;
         }
+        if (PanelParts.Lost(_root, pane))
+        {
+            Clear();
+            Build(pane);
+        }
+        while (_rows.Count < _players.Count) AddRow();
+        for (int i = 0; i < _players.Count; i++)
+            Read(_rows[i], _players[i], self && i == others, like);
         GObject bar = pane.GetChild("n62");
         float scale = UIContentScaler.scaleFactor, top = bar != null ? PanelParts.Origin(bar).y : 187f;
         GList heads = pane.list_lockExpression;

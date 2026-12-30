@@ -18,19 +18,31 @@ internal static class MatchSoFar
 		{
 			ConditionalInfo counted = player?.Hero?.Cond;
 			if (counted == null) continue;
+			if (counted.KillCount < 0 || counted.TotalDie < 0 || counted.SelfDie < 0 || counted.Gold < 0 || counted.InitGoldCount < 0) continue;
 			long kills = counted.KillCount;
 			if (cooperative)
 			{
 				// There it stays at zero. The settlement adds up the kinds of monsters.
+				// Iterate KeyValuePairs via GetEnumerator() rather than .Values (avoids uninstantiated MapField<int,int>.Values on Android IL2CPP).
 				long monsters = 0;
-				foreach (int number in counted.KillMonsters.Values) monsters += number;
+				bool badMonster = false;
+				if (counted.KillMonsters != null)
+				{
+					foreach (var entry in counted.KillMonsters)
+					{
+						if (entry.Value < 0) { badMonster = true; break; }
+						monsters += entry.Value;
+					}
+				}
+				if (badMonster) continue;
 				kills = Math.Max(kills, monsters);
 			}
-			anything |= kills != 0 || counted.TotalDie != 0 || counted.TotalDamage != 0 || counted.TotalInjured != 0 ||
+			long deaths = (long)counted.TotalDie + counted.SelfDie;
+			anything |= kills != 0 || deaths != 0 || counted.TotalDamage != 0 || counted.TotalInjured != 0 ||
 				counted.TreatmentScore != 0 || counted.TransferGold != 0 || counted.MovePoint != 0;
 			all[player.Id] = new MatchLedger.SoFar
 			{
-				Kills = kills, KillsAtLeast = !cooperative, Deaths = counted.TotalDie, Damage = counted.TotalDamage, Taken = counted.TotalInjured,
+				Kills = kills, KillsAtLeast = !cooperative, Deaths = deaths, Damage = counted.TotalDamage, Taken = counted.TotalInjured,
 				Healing = counted.TreatmentScore, Coins = (long)counted.Gold + counted.InitGoldCount, Transferred = counted.TransferGold,
 				Movement = counted.MovePoint
 			};

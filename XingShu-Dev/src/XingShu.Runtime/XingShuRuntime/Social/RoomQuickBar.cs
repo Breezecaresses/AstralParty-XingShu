@@ -109,7 +109,7 @@ namespace XingShuRuntime.Social
 
         internal void Dispose()
         {
-            Close();
+            Close(immediate: true);
             if (!Root.isDisposed) Root.Dispose();
         }
 
@@ -117,7 +117,12 @@ namespace XingShuRuntime.Social
         {
             GObject by = _now.SettingUp ? _home.SettingUp() : _home.InList();
             GComponent panel = _home.Panel;
-            if (by == null || by.isDisposed) return;
+            if (by == null || by.isDisposed)
+            {
+                Root.visible = false;
+                return;
+            }
+            Root.visible = true;
             // The middle stays where it is while the button shrinks under a click.
             Vector2 middle = panel.GlobalToLocal(by.LocalToGlobal(by.pivotAsAnchor
                 ? new Vector2(by.width * (.5f - by.pivotX), by.height * (.5f - by.pivotY))
@@ -200,17 +205,19 @@ namespace XingShuRuntime.Social
         private void Open()
         {
             List<QuickRoom> rooms = _rooms();
+            if (rooms == null || rooms.Count == 0) return;
             GComponent panel = _home.Panel;
             // Lies over everything else: a click beside the list closes it and does nothing more.
             _list = new GComponent { name = Root.name + "List", opaque = true, touchable = true, sortingOrder = 41 };
+            XingShuOverlayInput.Protect(_list);
             _list.SetSize(panel.width, panel.height);
-            _list.onClick.Add((EventCallback0)(() => { Close(); Draw(); }));
+            _list.onClick.Add((EventCallback1)(context => { context.StopPropagation(); Close(); Draw(); }));
 
             float high = 2f * ListPad + rooms.Count * RowStep - (RowStep - RowHigh);
             var sheet = new GComponent { opaque = true, touchable = true };
             sheet.SetSize(ListWide, high);
             sheet.SetScale(Scale, Scale);
-            sheet.SetXY(Mathf.Min(Root.x, panel.width - ListWide * Scale - Edge), Mathf.Max(Edge, Root.y - high * Scale - Edge));
+            sheet.SetXY(Mathf.Clamp(Root.x, Edge, Mathf.Max(Edge, panel.width - ListWide * Scale - Edge)), Mathf.Max(Edge, Root.y - high * Scale - Edge));
             sheet.onClick.Add((EventCallback1)(context => context.StopPropagation()));
             var plate = new PanelCanvas(sheet);
             Sheet(Start(plate), ListWide, high);
@@ -249,22 +256,34 @@ namespace XingShuRuntime.Social
             Write(Label(row.Root, AlignType.Left), room.Name, 18f, 0f, end - (locked ? 46f : 34f), RowHigh, 21, ink, 0f);
         }
 
-        private void Close()
+        private static readonly List<GComponent> PendingDrops = new List<GComponent>();
+
+        private void Close(bool immediate = false)
         {
             if (_list == null) return;
             GComponent list = _list;
             _list = null;
-            // Closed from within a click on it: it has to outlast the click.
-            if (!list.isDisposed)
+            if (list.isDisposed) return;
+            list.visible = false;
+            if (immediate)
             {
-                list.visible = false;
-                Timers.inst.CallLater(Drop, list);
+                list.Dispose();
+                return;
             }
+            // Closed from within a click on it: it has to outlast the click.
+            // Timers.CallLater keys on callback delegate equality, so queue into a list instead of param.
+            PendingDrops.Add(list);
+            Timers.inst.CallLater(DropPending);
         }
 
-        private static void Drop(object list)
+        private static void DropPending(object _)
         {
-            if (list is GComponent part && !part.isDisposed) part.Dispose();
+            for (int i = 0; i < PendingDrops.Count; i++)
+            {
+                GComponent part = PendingDrops[i];
+                if (part != null && !part.isDisposed) part.Dispose();
+            }
+            PendingDrops.Clear();
         }
 
         // ── parts ──

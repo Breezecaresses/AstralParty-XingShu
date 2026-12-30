@@ -91,7 +91,7 @@ internal static class LazyHelperPolicyTests
             "both flags true BaseTaskData is rejected");
 
         // The tasks of an activity: a button is only there on the screens we know, and each has its own rule.
-        foreach (string panel in new[] { "Activity", "ActivityRookieTask", "ActivityNgo", "ActivityVa11HallA", "ActivityScratchoff", "ActivityFree" })
+        foreach (string panel in new[] { "Activity", "ActivityRookieTask", "ActivityVa11HallA", "ActivityScratchoff", "ActivityFree" })
         {
             Check(Mission(panel, 2, 0, 1), panel + ": done, the button is there");
             Check(!Mission(panel, 1, 3, 3), panel + ": the progress alone does not make the button");
@@ -104,7 +104,7 @@ internal static class LazyHelperPolicyTests
             Check(!Mission(panel, 1, 0, 1), panel + ": unfinished, no button");
         }
         Check(Mission("ActivityTrial", 1, 1, 1) && !Mission("ActivityTrial", 2, 0, 1), "ActivityTrial only looks at the progress");
-        foreach (string panel in new[] { "ActivityMapPass", "ActivityLevelPass", "ActivityComeback", "ActivityResourceWeek", "ActivityBingo", "ActivityDice", "ActivityAdvert", "None", "", null, "ActivityOfTomorrow" })
+        foreach (string panel in new[] { "ActivityMapPass", "ActivityLevelPass", "ActivityComeback", "ActivityResourceWeek", "ActivityBingo", "ActivityDice", "ActivityNgo", "ActivityAdvert", "None", "", null, "ActivityOfTomorrow" })
             for (int status = 0; status <= 5; status++)
                 Check(!Mission(panel, status, 9, 1), "nothing is claimed on '" + panel + "' in status " + status);
         foreach (string panel in new[] { "Activity", "ActivityStore", "ActivityTrial" })

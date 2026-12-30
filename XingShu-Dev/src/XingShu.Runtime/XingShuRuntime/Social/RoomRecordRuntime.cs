@@ -1808,9 +1808,17 @@ namespace XingShuRuntime.Social
                     preset.SkipStory,
                     preset.RoomLabelIndex);
                 _createFailedAt = float.NegativeInfinity;
-                _creating = sent;
                 _createSentAt = Time.unscaledTime;
-                sent?.OnFinished?.AddOnce(OnCreateAnswered);
+                if (sent == null || !sent.keepWaiting)
+                {
+                    _creating = null;
+                    if (sent == null || sent.errId != 0) _createFailedAt = Time.unscaledTime;
+                }
+                else
+                {
+                    _creating = sent;
+                    sent.OnFinished?.AddOnce(OnCreateAnswered);
+                }
 
                 _lastCreated = preset.Clone();
                 _lastCreated.NoBot = _noBotEnabled;
