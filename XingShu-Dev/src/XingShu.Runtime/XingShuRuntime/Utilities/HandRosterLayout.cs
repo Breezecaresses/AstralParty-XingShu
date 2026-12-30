@@ -12,6 +12,7 @@ namespace XingShuRuntime.Utilities
         private readonly HashSet<long> _expanded = new HashSet<long>();
         private readonly HashSet<long> _hovered = new HashSet<long>();
         private readonly Dictionary<long, float> _offsets = new Dictionary<long, float>();
+        private readonly Dictionary<long, float> _steps = new Dictionary<long, float>();
         private readonly Dictionary<long, float> _closeAt = new Dictionary<long, float>();
         private readonly Dictionary<long, float> _remainingOnPause = new Dictionary<long, float>();
         private readonly Dictionary<long, int> _activeCollapseSec = new Dictionary<long, int>();
@@ -24,6 +25,7 @@ namespace XingShuRuntime.Utilities
             _expanded.Clear();
             _hovered.Clear();
             _offsets.Clear();
+            _steps.Clear();
             _closeAt.Clear();
             _remainingOnPause.Clear();
             _activeCollapseSec.Clear();
@@ -165,6 +167,15 @@ namespace XingShuRuntime.Utilities
             _closeAt.Remove(player);
             _remainingOnPause.Remove(player);
             _activeCollapseSec.Remove(player);
+        }
+
+        // step: from one card to the next. When that changes, the same card stays the first one.
+        internal void Measure(long player, float step)
+        {
+            if (!(step > 0f)) return;
+            if (_steps.TryGetValue(player, out float before) && before != step && _offsets.TryGetValue(player, out float offset))
+                _offsets[player] = (float)Math.Round(offset / before) * step;
+            _steps[player] = step;
         }
 
         internal float Offset(long player, float maximum)

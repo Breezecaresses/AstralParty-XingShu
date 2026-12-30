@@ -158,13 +158,13 @@ internal sealed class PlayerPanelHands
         private float Limit(PanelRow row, int line)
         {
             float scale = _all._trayScale;
-            return Math.Min(PanelTray.Start(_all._size) + PanelTray.Most * scale, Room(row, PanelTray.Line(line, scale)));
+            return Math.Min(PanelTray.Start(_all._size) + PanelTray.Reach(scale, _all._large), Room(row, PanelTray.Line(line, scale, _all._large), !_all._large));
         }
 
-        private static float Room(PanelRow row, PanelBox line)
+        private static float Room(PanelRow row, PanelBox line, bool bar)
         {
             float x = PanelPlace.Hand.X + PanelPlace.Tray.X, y = PanelPlace.Hand.Y + PanelPlace.Tray.Y;
-            return PlayerPanelRows.Room(row, line.Y + y, line.Bottom + y, float.MaxValue) - x;
+            return PlayerPanelRows.Room(row, line.Y + y, line.Bottom + y, float.MaxValue, bar) - x;
         }
 
         protected override void Build(PanelRow row)
@@ -243,7 +243,8 @@ internal sealed class PlayerPanelHands
             int count = Count, known = Empty ? 0 : _hand.Cards.Count;
             _limit = Limit(row);
             PanelParts.Show(_area, !Empty);
-            _at = PanelTray.Build(count, scale, from, _limit, pixel);
+            _at = _all._large ? PanelTray.BuildLarge(count, scale, from, _limit, pixel) : PanelTray.Build(count, scale, from, _limit, pixel);
+            _all._state.Measure(row.Id, _at.Step);
             float q = _at.Size / PanelTray.Tile, rim = PanelGrid.Thick(PanelTray.Rim * q, pixel);
             if (_boxes.Length < count) _boxes = new PanelBox[count + 4];
             for (int i = 0; i < count; i++) _boxes[i] = _at.At(i, 0f);
@@ -434,7 +435,7 @@ internal sealed class PlayerPanelHands
                 float width = _status.Write(_hand.Status, PanelTags.FontSize, _hand.Alarm ? PanelInk.Notice : PanelInk.Soft);
                 PanelBox last = _at.Last;
                 pill = PanelTray.Beside(last.Grow(rim), width + 2f * PanelTags.Pad, PanelTags.Height, pixel);
-                if (pill.Right + PanelTags.Rim > Room(row, pill))
+                if (pill.Right + PanelTags.Rim > Room(row, pill, !_all._large))
                 {
                     pill = PanelTray.Over(last, pill, PanelTags.Rim, pixel);
                     shown = pill.X - PanelTags.Rim >= _at.X;
@@ -551,7 +552,7 @@ internal sealed class PlayerPanelHands
     private readonly Tray[] _trays = new Tray[4];
     private readonly Arrow[] _arrows = { new Arrow(), new Arrow(), new Arrow(), new Arrow() };
     private float _scale, _size, _trayScale, _pixel;
-    private bool _phone, _names, _used;
+    private bool _phone, _names, _large, _used;
 
     // hands: one for every row. state: which ones are open, and how far they are scrolled.
     // The rest says what a hand, a card and the cards nobody has seen are, for whoever
@@ -572,20 +573,22 @@ internal sealed class PlayerPanelHands
         }
     }
 
-    // names: on the pictures. fresh: the hands may have changed.
-    internal void Tick(bool names, bool fresh)
+    // names: on the pictures. large: one line of larger pictures. fresh: the hands may have
+    // changed.
+    internal void Tick(bool names, bool large, bool fresh)
     {
         if (!PlayerPanelRows.Find()) return;
         _used = true;
         float pixel = PlayerPanelRows.Pixel, scale = PanelPlace.Hand.Scale, trayScale = PanelPlace.Tray.Scale;
         bool phone = XingShuMobileUIHelper.IsMobile;
         bool backs = _pixel != pixel || _scale != scale || _phone != phone;
-        bool trays = backs || _trayScale != trayScale || _names != names;
+        bool trays = backs || _trayScale != trayScale || _names != names || _large != large;
         _pixel = pixel;
         _scale = scale;
         _trayScale = trayScale;
         _phone = phone;
         _names = names;
+        _large = large;
         _size = PanelHand.Size(scale, phone);
         bool any = false;
         for (int i = 0; i < _backs.Length; i++)

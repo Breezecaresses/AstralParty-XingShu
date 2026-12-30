@@ -354,11 +354,14 @@ internal struct PanelRoom
 // that a full hand neither shrinks to slivers nor reaches across the board. The bar in
 // the middle of the screen is in the way of the upper line of the first player only,
 // so the two can be of different length.
+// Or, for whoever finds those too small, one line of larger ones. It shows a few of them
+// at a time and scrolls to the rest.
 internal struct PanelTray
 {
     internal const float Tile = 62f, Least = 40f, Gap = 3f, Corner = 6.3f, Rim = 3f, AfterHand = 10.5f;
-    // The middle of the two lines. Below the bar there is room for the lower one.
-    internal const float MiddleY = 85f;
+    // The middle of the two lines. Below the bar there is room for the lower one: in the
+    // first card the bar ends at BarEnd.
+    internal const float MiddleY = 85f, BarEnd = 83.5f;
     // As far as it goes from its left edge: five pictures side by side, or seven smaller ones.
     internal const float Most = 331f;
     internal const float NameSize = 14.5f, LeastName = 10f, NameRise = 5f, NameRim = 2.4f, NameSide = 1.2f;
@@ -372,6 +375,11 @@ internal struct PanelTray
     internal const float MoreSize = 1.35f;
     internal const float StatusGap = 8f;
     internal const int InOneLine = 3;
+    // The larger ones: how much larger, and how many of them lie side by side. Where the open
+    // list of tasks is in the way they shrink a little rather than show one less, and more
+    // than that to show Enough of them.
+    internal const float Large = 87f / Tile, Shrunk = .85f;
+    internal const int Abreast = 4, Enough = 3;
 
     // First: how many of them are on the upper line. Shown: how many columns can be seen.
     internal int Count, Lines, First, Columns, Shown;
@@ -382,14 +390,21 @@ internal struct PanelTray
     // The left edge of the first picture.
     internal static float Start(float handSize) => PanelHand.End(handSize) + AfterHand;
 
+    // How far it goes from its left edge.
+    internal static float Reach(float scale, bool large) =>
+        (large ? Abreast * (Tile * Large + Gap) - Gap + Rim : Most) * scale;
+
     // Where a line of pictures is at its full size. line: 0 for the only one, 1 and 2 for
     // the upper and the lower one of two.
-    internal static PanelBox Line(int line, float scale)
+    internal static PanelBox Line(int line, float scale, bool large = false)
     {
-        float size = Tile * scale;
-        float y = line == 0 ? PanelHand.MiddleY - size * .5f : line == 1 ? MiddleY - Gap * .5f * scale - size : MiddleY + Gap * .5f * scale;
+        float size = Tile * (large ? Large : 1f) * scale;
+        float y = line == 0 ? PanelHand.MiddleY - size * .5f : line == 1 ? Second(scale) - Gap * scale - size : Second(scale);
         return new PanelBox(0f, y, 0f, size).Grow(Rim * scale);
     }
+
+    // Where the lower line starts. Enlarged, its rim would lie on the end of the bar.
+    private static float Second(float scale) => Math.Max(MiddleY + Gap * .5f * scale, BarEnd + Rim * scale);
 
     // from: the left edge of the first picture. room: what the last ones must not reach,
     // unless that leaves no room even for the first.
@@ -440,9 +455,45 @@ internal struct PanelTray
         tray.Width = tray.Shown * tray.Step - gap;
         tray.Height = tray.Lines * tray.Step - gap;
         // Smaller ones keep the same middle, so that the lower line stays below the bar.
-        float second = PanelGrid.Snap(MiddleY + gap * .5f, pixel);
+        float second = PanelGrid.Snap(Second(scale), pixel);
         tray.Y = below ? second : tray.Lines == 1 ? PanelGrid.Snap(PanelHand.MiddleY - tray.Size * .5f, pixel) : second - tray.Step;
         return tray;
+    }
+
+    // The same in one line of larger pictures. They stay level with the card back in every row.
+    // The bar comes and goes, and leaves the names below it to be read.
+    internal static PanelTray BuildLarge(int count, float scale, float from, PanelRoom room, float pixel)
+    {
+        var tray = new PanelTray { Count = Math.Max(1, count), Lines = 1, Scale = scale, X = PanelGrid.Snap(from, pixel) };
+        float gap = PanelGrid.Snap(Gap * scale, pixel), full = PanelGrid.Snap(Tile * Large * scale, pixel);
+        if (gap <= 0f) gap = Gap * scale;
+        float plain = Math.Min(full, PanelGrid.Snap(Tile * scale, pixel)), used = tray.X + Rim * scale - gap;
+        tray.First = tray.Columns = tray.Count;
+        tray.Shown = Abreastly(room.Single - used, tray.Count, gap, full, plain, pixel, out tray.Size);
+        tray.Step = tray.Size + gap;
+        tray.MostScroll = (tray.Columns - tray.Shown) * tray.Step;
+        tray.Width = tray.Shown * tray.Step - gap;
+        tray.Height = tray.Size;
+        tray.Y = PanelGrid.Snap(PanelHand.MiddleY - tray.Size * .5f, pixel);
+        return tray;
+    }
+
+    // How many of them are seen side by side, and at which size. There is always one, even
+    // without any room.
+    private static int Abreastly(float free, int count, float gap, float full, float plain, float pixel, out float size)
+    {
+        size = full;
+        int shown = Math.Min(count, Math.Max(0, (int)Math.Floor(free / (full + gap) + .001f)));
+        for (int more = shown + 1; more <= Math.Min(count, Abreast); more++)
+        {
+            float smaller = Fit(free, more, gap, full, pixel);
+            if (smaller < (more <= Enough ? plain : full * Shrunk)) break;
+            size = smaller;
+            shown = more;
+        }
+        if (shown > 0) return shown;
+        size = Math.Max(Math.Min(plain, PanelGrid.Snap(plain * Least / Tile, pixel)), Math.Min(plain, Fit(free, 1, gap, full, pixel)));
+        return 1;
     }
 
     // The size at which so many of them fit side by side.

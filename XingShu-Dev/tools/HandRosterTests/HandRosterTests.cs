@@ -43,10 +43,82 @@ internal static class HandRosterTests
             Check(box.Right + rim <= limit + slack || limit < first + slack && (tray.Shown == 1 || column == 0), "pictures stay inside their room");
             if (i > 0 && tray.MostScroll <= 0f) Check(box.X >= tray.At(i - 1, 0f).Right || box.Y >= tray.At(0, 0f).Bottom, "no picture lies on another one");
         }
-        Check(tray.Y - rim >= PanelBuffs.Bottom - PanelBuffs.Step - PanelBuffs.Tile, "pictures leave the end of the row above alone");
-        Check(tray.Bounds.Bottom + rim <= PanelGrid.Pitch + tray.Y - rim + slack, "two open hands do not touch");
+        // Somebody who enlarges them, or a phone, trades that for the size.
+        if (trayScale <= 1f) Check(tray.Y - rim >= PanelBuffs.Bottom - PanelBuffs.Step - PanelBuffs.Tile, "pictures leave the end of the row above alone");
+        if (trayScale <= 1f) Check(tray.Bounds.Bottom + rim <= PanelGrid.Pitch + tray.Y - rim + slack, "two open hands do not touch");
         Check(tray.MostScroll > 0f || upper == lower || tray.Size >= PanelTray.Build(count, trayScale, from,
             new PanelRoom { Single = single, Upper = Math.Min(upper, lower), Lower = Math.Min(upper, lower) }, pixel).Size - .01f, "more room on one line never makes them smaller");
+    }
+
+    // What the four rows leave for the pictures. x: where the cards begin. wide: the screen.
+    private static PanelRoom RoomFor(int row, float x, float wide, float hand, float scale, bool large)
+    {
+        float Limit(int line)
+        {
+            PanelBox at = PanelTray.Line(line, scale, large);
+            float top = 87f + row * PanelGrid.Pitch + at.Y, most = PanelTray.Start(hand) + PanelTray.Reach(scale, large);
+            bool bar = !large && top < PanelNative.BarBottom && top + at.H > PanelNative.BarTop;
+            return bar ? Math.Min(most, (float)Math.Floor(wide * .5f - PanelNative.BarHalfWidth - x - 3f)) : most;
+        }
+        return new PanelRoom { Single = Limit(0), Upper = Limit(1), Lower = Limit(2) };
+    }
+
+    // One line of larger pictures.
+    private static void CheckLarge()
+    {
+        foreach (float pixel in new[] { 1f, 1 / 1.25f, 1 / 1.5f, 1 / 2f, 1 / .75f })
+            foreach (bool phone in new[] { false, true })
+                foreach (float scale in new[] { .7f, 1f, 1.45f, 2f })
+                    foreach (float wide in new[] { 1440f, 1920f, 2400f })
+                        foreach (float x in new[] { 60f, 130f })
+                            for (int row = 0; row < 2; row++)
+                                foreach (int count in new[] { 0, 1, 2, 3, 4, 5, 8, 14, 30 }) CheckLargeTray(pixel, phone, scale, wide, x, row, count);
+
+        // On a phone as it is: 40 percent larger, four at a time, and clear of the next open hand.
+        float hand = PanelHand.Size(1.3f, true), from = PanelTray.Start(hand);
+        PanelTray at = PanelTray.BuildLarge(8, 1.45f, from, RoomFor(1, 130f, 2400f, hand, 1.45f, true), 1f);
+        PanelTray small = PanelTray.Build(8, 1.45f, from, RoomFor(1, 130f, 2400f, hand, 1.45f, false), 1f);
+        Check(at.Shown == 4 && at.Size == 126f && small.Size == 90f, "on a phone four large ones are seen at a time");
+        Check(at.Height + 2f * PanelTray.Rim * 1.45f <= PanelGrid.Pitch, "large pictures of two players do not touch");
+        // The bar comes and goes: the first player has the same, and the names are below it.
+        PanelTray first = PanelTray.BuildLarge(8, 1.45f, from, RoomFor(0, 60f, 1920f, hand, 1.45f, true), 1f);
+        Check(first.Y == at.Y && first.Size == at.Size && first.Shown == at.Shown, "the first player has them like everybody else");
+        Check(87f + first.Bounds.Bottom - 30f * 1.45f >= PanelNative.BarBottom && 87f + PanelTray.Line(0, 1f, true).Bottom - 30f >= PanelNative.BarBottom, "the bar never covers the names");
+        // Beside the open list of tasks.
+        foreach (float left in new[] { 400f, 320f, 250f, 190f, 100f, 20f, -50f })
+        {
+            PanelTray narrow = PanelTray.BuildLarge(8, 1.45f, from, new PanelRoom { Single = from + left, Upper = from + left, Lower = from + 900f }, 1f);
+            Check(narrow.Shown == (left >= 320f ? 3 : left >= 190f ? 2 : 1), "beside the tasks fewer of them are shown");
+            Check(Math.Abs(narrow.Bounds.MiddleY - PanelHand.MiddleY) <= 1f && narrow.Size >= PanelTray.Least * 1.45f - 1f, "and they stay level and large enough to read");
+        }
+        // Enlarged as well, the lower line of the first player is below the bar.
+        foreach (float scale in new[] { 1f, 1.3f, 1.45f, 2f })
+        {
+            Check(87f + PanelTray.Line(2, scale).Y >= PanelNative.BarBottom && 87f + PanelTray.Line(2, scale, true).Y >= PanelNative.BarBottom,
+                "the bar is not in the way of the lower line at any size");
+            Check(Near(PanelTray.Line(2, scale).Y - PanelTray.Line(1, scale).Bottom, (PanelTray.Gap - 2f * PanelTray.Rim) * scale), "the two lines keep their distance");
+        }
+        Check(PanelTray.Build(5, 1.45f, from, RoomFor(0, 60f, 1920f, hand, 1.45f, false), 1f).Size == 90f, "so on a phone of 16:9 the first player has pictures as large as the others");
+    }
+
+    private static void CheckLargeTray(float pixel, bool phone, float scale, float wide, float x, int row, int count)
+    {
+        float hand = PanelHand.Size(1f, phone), from = PanelTray.Start(hand), slack = pixel + .01f, rim = PanelTray.Rim * scale;
+        PanelRoom room = RoomFor(row, x, wide, hand, scale, true);
+        PanelTray tray = PanelTray.BuildLarge(count, scale, from, room, pixel);
+        Check(tray.Lines == 1 && tray.First == tray.Count && tray.Columns == tray.Count && tray.Count == Math.Max(1, count), "large pictures are on one line");
+        Check(tray.Shown >= 1 && tray.Shown <= tray.Count && tray.MostScroll > 0f == tray.Columns > tray.Shown, "and scroll only when there are more than fit");
+        Check(tray.Size <= PanelTray.Tile * PanelTray.Large * scale + slack && tray.Size >= PanelTray.Least * scale - slack, "they are never larger than meant nor too small to read");
+        Check(Math.Abs(tray.Bounds.MiddleY - PanelHand.MiddleY) <= slack, "they are level with the card back, for the first player as well");
+        Check(tray.Shown == Math.Min(tray.Count, PanelTray.Abreast) && tray.Size >= PanelTray.Tile * PanelTray.Large * scale - 2f * slack, "everybody sees four at the full size");
+        Check(tray.X + tray.Width + rim <= room.Single + slack || tray.Shown == 1, "they stay inside their room");
+        for (int i = 0; i < tray.Count; i++)
+        {
+            PanelBox box = tray.At(i, Math.Min(i * tray.Step, tray.MostScroll));
+            Check(box.X >= tray.X - .01f && box.Right <= tray.X + tray.Width + .01f && box.Y == tray.Y, "each of them can be scrolled into full view");
+        }
+        PanelTray two = PanelTray.Build(count, scale, from, RoomFor(row, x, wide, hand, scale, false), pixel);
+        Check(tray.Size >= two.Size - slack, "they are never smaller than in two lines");
     }
 
     private static void CheckHand()
@@ -54,7 +126,7 @@ internal static class HandRosterTests
         foreach (float pixel in new[] { 1f, 1 / 1.25f, 1 / 1.5f, 1 / 2f, 1 / .75f })
             foreach (bool phone in new[] { false, true })
                 foreach (float handScale in new[] { .7f, 1f, 1.3f })
-                    foreach (float trayScale in new[] { .7f, .85f, 1f })
+                    foreach (float trayScale in new[] { .7f, .85f, 1f, 1.45f, 2f })
                         foreach (float upper in new[] { 336f, 460f, 576f, 731f })
                             foreach (float lower in new[] { 336f, 520f, 731f })
                                 foreach (int count in new[] { 0, 1, 3, 4, 5, 7, 12, 14, 30 }) CheckTray(pixel, phone, handScale, trayScale, upper, lower, count);
@@ -95,6 +167,7 @@ internal static class HandRosterTests
     public static int Main()
     {
         CheckHand();
+        CheckLarge();
 
         var state = new HandRosterState();
         Check(state.BeginSession("room/match1"), "first match establishes state");
@@ -107,6 +180,13 @@ internal static class HandRosterTests
         state.Scroll(11, 200, 100); Check(Near(state.Offset(11, 100), 100), "drag cannot exceed the last card");
         Check(Near(state.Offset(11, 0), 0), "discarded cards clamp vanished overflow");
         state.Scroll(11, float.NaN, 100); Check(Near(state.Offset(11, 100), 0), "invalid gesture does not corrupt offsets");
+        state.Measure(11, 50); state.Scroll(11, 100, 400); state.Measure(11, 50);
+        Check(Near(state.Offset(11, 400), 100), "the same size of cards leaves it where it is");
+        state.Measure(11, 71); Check(Near(state.Offset(11, 400), 142), "with cards of another size the same card stays the first one");
+        state.Scroll(11, 20, 400); state.Measure(11, 90); Check(Near(state.Offset(11, 400), 180), "and it never stays between two of them");
+        state.Measure(11, 0); state.Measure(11, float.NaN); Check(Near(state.Offset(11, 400), 180), "a step that makes no sense changes nothing");
+        state.Measure(11, 300); Check(Near(state.Offset(11, 400), 400), "nor does it go beyond the last card");
+        state.Scroll(11, -400, 400);
         state.Scroll(11, 80, 100); state.Toggle(11);
         Check(!state.IsExpanded(11) && state.IsExpanded(33), "closing one player leaves the other expanded");
         state.Toggle(11); Check(Near(state.Offset(11, 100), 0), "reopening begins at the first card");
