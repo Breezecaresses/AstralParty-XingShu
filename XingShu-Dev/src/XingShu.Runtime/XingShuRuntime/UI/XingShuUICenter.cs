@@ -284,7 +284,6 @@ namespace XingShuRuntime.UI
         private XingShuAutoScreenshotView _autoScreenshotView;
         private XingShuColorNameView _colorNameView;
         private XingShuLazyHelperView _lazyHelperView;
-        private XingShuCreditView _creditView;
         private XingShuSelectRoleMapView _selectRoleMapView;
         private XingShuBattleStatsView _battleStatsView;
         private XingShuShopTrackerView _shopTrackerView;
@@ -2080,8 +2079,6 @@ namespace XingShuRuntime.UI
                 () => _colorNameView?.UpdateSync());
             RegisterTabView(24, TabAvailable(24) ? (_lazyHelperView = new XingShuLazyHelperView(_contentArea.transform)).Root : null,
                 () => _lazyHelperView?.UpdateSync());
-            RegisterTabView(19, TabAvailable(19) ? (_creditView = new XingShuCreditView(_contentArea.transform)).Root : null,
-                () => _creditView?.UpdateSync());
             RegisterTabView(22, TabAvailable(22) ? (_selectRoleMapView = new XingShuSelectRoleMapView(_contentArea.transform)).Root : null,
                 () => _selectRoleMapView?.UpdateSync());
             RegisterTabView(7, TabAvailable(7) ? (_battleStatsView = new XingShuBattleStatsView(_contentArea.transform)).Root : null,

@@ -368,9 +368,17 @@ namespace XingShuRuntime.UI
             }
         }
 
-        internal static void ShowCreditPart(int part)
+        /// <summary>
+        /// The page about the credit of the players. Part: 0 the people, 1 the rooms, 2 the squad, 3 the blacklist. Whoever comes
+        /// from a screen of the game (alone) is back there as soon as it is closed.
+        /// </summary>
+        internal static void OpenCredit(int part, string who = null, bool alone = false)
         {
-            if (Instance != null) Instance._creditView?.SelectSubTab(part);
+            if (!BoardActive) return;
+            XingShuUICenter center = Instance;
+            center._board.BeginCrediting(part, who, alone && !center._isOpen);
+            if (center._board.Picking && !center._isOpen) center.SetBoardOpen(true);
+            else center.ShowBoard();
         }
 
         internal void ShowBoardPage(int tab, IXingShuExternalPage external)
@@ -438,9 +446,6 @@ namespace XingShuRuntime.UI
                     return true;
                 case 17:
                     RegisterTabView(tab, (_playerStarBuffView = new XingShuPlayerStarBuffView(into)).Root, () => _playerStarBuffView?.UpdateSync());
-                    return true;
-                case 19:
-                    RegisterTabView(tab, (_creditView = new XingShuCreditView(into)).Root, () => _creditView?.UpdateSync());
                     return true;
                 case 23:
                     RegisterTabView(tab, (_pluginHubView = new XingShuPluginHubView(into, null)).Root, () => _pluginHubView?.UpdateSync());
@@ -541,7 +546,6 @@ namespace XingShuRuntime.UI
                 case 7: _battleStatsView = null; break;
                 case 10: _lobbyBgView = null; break;
                 case 17: _playerStarBuffView = null; break;
-                case 19: _creditView = null; break;
                 case 33: _colorNameView = null; break;
                 case 36: _watchAssistantView = null; break;
                 case 39: _roomRecordView = null; break;

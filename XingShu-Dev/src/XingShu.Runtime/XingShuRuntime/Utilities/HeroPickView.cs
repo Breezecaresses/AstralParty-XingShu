@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using FairyGUI;
 using GameLogic;
@@ -569,15 +570,14 @@ internal sealed class HeroPickView
         return PickWords.Mail(words);
     }
 
-    // The list of everybody in the room, where one can like, block or report them.
+    // All about this player, where one can like, block or report them.
     private void OpenPeople(int seat)
     {
         PickPlayer player = _columns[seat].Player;
         if (player.Me || !player.Rated) return;
         try
         {
-            XingShuUICenter.OpenFullPage(19);
-            XingShuUICenter.ShowCreditPart(0);
+            XingShuUICenter.OpenCredit(0, _columns[seat].Id.ToString(CultureInfo.InvariantCulture), alone: true);
         }
         catch (Exception ex)
         {

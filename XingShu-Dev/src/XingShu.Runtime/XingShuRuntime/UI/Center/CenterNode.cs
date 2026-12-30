@@ -15,7 +15,7 @@ internal enum CenterAlign { Left, Middle, Right }
 internal static class CenterInk
 {
     internal const int Ink = 0x0E0B15, Plate = 0x2C273B, Deep = 0x221D2F, Well = 0x1A1624, Cell = 0x454059, Lift = 0x5E5776, Edge = 0x8B84A3;
-    internal const int White = 0xFFFFFF, Soft = 0xCBC5DB, Faint = 0x9D96B4, Line = 0x181422;
+    internal const int White = 0xFFFFFF, Alarm = 0xF0323C, AlarmDeep = 0x8E1420, AlarmSoft = 0xFFD4D8, Soft = 0xCBC5DB, Faint = 0x9D96B4, Line = 0x181422;
     internal const int Yellow = 0xFFC83D, OnYellow = 0x2A1B00, Pink = 0xF0307F, Idle = 0x6E6787, Dots = 0x4B4463;
 }
 
@@ -70,6 +70,7 @@ internal sealed class CenterPlate
     internal static readonly CenterPlate BoxOff = new CenterPlate(None, 6f, 0f, All, CenterInk.Faint, 2.5f);
     internal static readonly CenterPlate BoxOn = Inked(CenterInk.Yellow, 6f, 2.5f), BoxIdle = Inked(CenterInk.Idle, 6f, 2.5f);
     internal static readonly CenterPlate PickOff = Inked(CenterInk.Deep, 9f), PickOn = Inked(CenterInk.Cell, 9f);
+    internal static readonly CenterPlate Alarm = Inked(CenterInk.Alarm, 9f), AlarmBox = Inked(CenterInk.AlarmDeep, 12f);
     internal static readonly CenterPlate Groove = new CenterPlate(CenterInk.Well, 6f, 1f, All, CenterInk.Lift, 1f, CenterInk.Ink, 3f);
     internal static readonly CenterPlate Filled = Inked(CenterInk.Yellow, 6f), FilledIdle = Inked(CenterInk.Idle, 6f), Handle = Inked(CenterInk.White, 7f);
     internal static readonly CenterPlate KeyCap = Inked(CenterInk.White, 6f, 2.5f);
@@ -88,7 +89,7 @@ internal sealed class CenterPlate
     {
         Window, Header, Side, Rail, Ruler, Hairline, Bar, Button, Bright, Well, Tray, Picked, PickedIdle, TrackOff, TrackOn, TrackIdle, KnobOff, KnobOn,
         TileOff, TileOn, Chosen, BoxOff, BoxOn, BoxIdle, PickOff, PickOn, Groove, Filled, FilledIdle, Handle, KeyCap, Hint, Stripe, Underline, Notice, Item,
-        RailOn, Frame, Night, Thumb, Toast, Hollow, PickedTab, Found, SwatchRing, PartRing,
+        RailOn, Frame, Night, Thumb, Toast, Hollow, PickedTab, Found, SwatchRing, PartRing, Alarm, AlarmBox,
     };
 
     private static readonly Dictionary<int, CenterPlate> Swatches = new Dictionary<int, CenterPlate>();
