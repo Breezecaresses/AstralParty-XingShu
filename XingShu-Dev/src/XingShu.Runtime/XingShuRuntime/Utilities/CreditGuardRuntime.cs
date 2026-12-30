@@ -206,6 +206,8 @@ namespace XingShuRuntime.Utilities
         // The room that was told about, and the one the player was in last: whoever leaves it does not want to be back.
         private string _toldFollowRoomId, _toldSquadRoomId, _beenInRoomId;
         private double _lastSquadPollAt;
+        private int _squadEpoch;
+        private bool _squadLeaveInFlight;
         private long _autoReadyDoneRoomId;
 
         private double _lastRoomScanAt;
@@ -428,7 +430,7 @@ namespace XingShuRuntime.Utilities
         }
         internal string FleetDifficultyName => FleetDifficultyNames[Mathf.Clamp(_fleetDifficulty, 0, 3)];
 
-        internal long LocalUid => _localUid;
+        internal long LocalUid => _localUid > 0 ? _localUid : XingShuRuntimeHost.CurrentLocalPlayerId;
         internal bool InRoom => _inRoom;
         internal bool InWaitRoom => _inWaitRoom;
         internal bool IsRoomHost => _isRoomHost;
@@ -1221,7 +1223,11 @@ namespace XingShuRuntime.Utilities
                     return;
                 }
                 var root = BridgeJson.Parse(text) as Dictionary<string, object>;
-                if (root == null || !(root.TryGetValue("items", out object itemsObj) && itemsObj is List<object> list)) return;
+                if (root == null || !(root.TryGetValue("items", out object itemsObj) && itemsObj is List<object> list))
+                {
+                    _blacklistTrouble = "服务器返回异常";
+                    return;
+                }
                 _blacklistEntries.Clear();
                 _blacklistKnown = true;
                 _blacklistTrouble = null;
@@ -1313,6 +1319,11 @@ namespace XingShuRuntime.Utilities
 
         internal void CreateHighCreditRoom(string roomName = "", string customPwd = "", int mode = 4, int mapId = -1, int difficulty = -1, Action<string> done = null)
         {
+            if (!_enabled)
+            {
+                done?.Invoke(_statusMessage = "请先启用信誉和车队");
+                return;
+            }
             if (!HasAuthToken)
             {
                 done?.Invoke(_statusMessage = "请先登录星枢账号");
@@ -1403,9 +1414,14 @@ namespace XingShuRuntime.Utilities
 
         private void SendFleetRoomHeartbeat(Action<string> done = null)
         {
-            if (!_inRoom || !_isRoomHost || _currentRoomId <= 0 || !HasAuthToken)
+            if (!HasAuthToken)
             {
                 done?.Invoke("请先登录星枢账号");
+                return;
+            }
+            if (!_inRoom || !_isRoomHost || _currentRoomId <= 0)
+            {
+                done?.Invoke("当前不在自己创建的房间里");
                 return;
             }
             var uids = new List<string>(4);
@@ -1586,6 +1602,8 @@ namespace XingShuRuntime.Utilities
 
         internal void CreateSquad(string title = "", Action<string> done = null)
         {
+            int epoch = ++_squadEpoch;
+            _squadLeaveInFlight = false;
             var body = new Dictionary<string, object>
             {
                 ["title"] = string.IsNullOrEmpty(title) ? ((string.IsNullOrEmpty(_localNick) ? "星枢" : _localNick) + "的小队") : title.Trim(),
@@ -1595,6 +1613,7 @@ namespace XingShuRuntime.Utilities
             };
             SendJsonRequest("POST", "/api/credit/squad/create", body, requireAuth: true, (ok, code, text) =>
             {
+                if (_squadEpoch != epoch) { done?.Invoke(null); return; }
                 if (!ok)
                 {
                     done?.Invoke(_statusMessage = ExtractError(text, "没有建成，请稍后再试"));
@@ -1622,8 +1641,11 @@ namespace XingShuRuntime.Utilities
                 done?.Invoke(_statusMessage = "邀请码只有字母和数字，请核对");
                 return;
             }
+            int epoch = ++_squadEpoch;
+            _squadLeaveInFlight = false;
             SendJsonRequest("POST", "/api/credit/squad/" + Uri.EscapeDataString(clean) + "/join", new Dictionary<string, object>(), requireAuth: true, (ok, httpCode, text) =>
             {
+                if (_squadEpoch != epoch) { done?.Invoke(null); return; }
                 if (!ok)
                 {
                     done?.Invoke(_statusMessage = ExtractError(text, "没有加入，请核对邀请码"));
@@ -1639,8 +1661,13 @@ namespace XingShuRuntime.Utilities
         {
             if (_currentSquad == null) return;
             string sid = _currentSquad.SquadId;
+            int epoch = ++_squadEpoch;
+            _squadLeaveInFlight = true;
             _currentSquad = null;
-            SendJsonRequest("POST", "/api/credit/squad/" + sid + "/leave", new Dictionary<string, object>(), requireAuth: true, null);
+            SendJsonRequest("POST", "/api/credit/squad/" + sid + "/leave", new Dictionary<string, object>(), requireAuth: true, (ok, code, text) =>
+            {
+                if (_squadEpoch == epoch) _squadLeaveInFlight = false;
+            });
             _statusMessage = "已退出星枢小队";
         }
 
@@ -1651,7 +1678,9 @@ namespace XingShuRuntime.Utilities
                 done?.Invoke("小队已经解散了");
                 return;
             }
-            string selfUid = _localUid > 0 ? _localUid.ToString(CultureInfo.InvariantCulture) : string.Empty;
+            int epoch = _squadEpoch;
+            long uid = LocalUid;
+            string selfUid = uid > 0 ? uid.ToString(CultureInfo.InvariantCulture) : string.Empty;
             bool curReady = false;
             foreach (SquadMemberModel m in _currentSquad.Members)
             {
@@ -1660,7 +1689,7 @@ namespace XingShuRuntime.Utilities
             SendJsonRequest("POST", "/api/credit/squad/" + _currentSquad.SquadId + "/ready",
                 new Dictionary<string, object> { ["ready"] = !curReady }, requireAuth: true, (ok, code, text) =>
                 {
-                    if (ok) UpdateSquadFromResponse(text);
+                    if (ok && _squadEpoch == epoch) UpdateSquadFromResponse(text);
                     done?.Invoke(ok ? null : ExtractError(text, "没有改成，请稍后再试"));
                 });
         }
@@ -1677,6 +1706,7 @@ namespace XingShuRuntime.Utilities
                 done?.Invoke(_statusMessage = "先在游戏里开好房间，再叫队员");
                 return;
             }
+            int epoch = _squadEpoch;
             string pwd = !string.IsNullOrEmpty(_hostedRoomPwd) ? _hostedRoomPwd : _currentRoomPwd;
             var body = new Dictionary<string, object>
             {
@@ -1695,7 +1725,7 @@ namespace XingShuRuntime.Utilities
                     done?.Invoke(_statusMessage = ExtractError(text, "没有通知到队员，请稍后再试"));
                     return;
                 }
-                UpdateSquadFromResponse(text);
+                if (_squadEpoch == epoch) UpdateSquadFromResponse(text);
                 _statusMessage = "已通知小队全员自动跟进房间 #" + _currentRoomId;
                 done?.Invoke(null);
             });
@@ -1703,16 +1733,16 @@ namespace XingShuRuntime.Utilities
 
         internal void PollSquadState()
         {
-            if (!HasAuthToken) return;
-            bool had = _currentSquad != null;
+            if (!HasAuthToken || _squadLeaveInFlight) return;
+            int epoch = _squadEpoch;
             SendJsonRequest("GET", "/api/credit/squad/me", null, requireAuth: true, (ok, code, text) =>
             {
-                // It was left meanwhile.
-                if (!ok || had && _currentSquad == null) return;
+                // Squad changed or was left meanwhile.
+                if (!ok || _squadEpoch != epoch || _squadLeaveInFlight) return;
                 UpdateSquadFromResponse(text);
                 if (_currentSquad != null && !string.IsNullOrEmpty(_currentSquad.ActiveRoomId) && !_inRoom)
                 {
-                    string selfUid = _localUid.ToString(CultureInfo.InvariantCulture);
+                    string selfUid = LocalUid.ToString(CultureInfo.InvariantCulture);
                     if (_currentSquad.LeaderUid != selfUid && _currentSquad.ActiveRoomId != _lastSquadJoinedRoomId)
                     {
                         if (long.TryParse(_currentSquad.ActiveRoomId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long rid) && rid > 0)
