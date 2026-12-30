@@ -68,6 +68,15 @@ internal sealed class StatsBoardData
     internal static string Meaning(StatsMetric metric) => Meanings[(int)metric];
     internal static string Word(StatsMetric metric) => Words[(int)metric];
 
+    // What it says below the table. Healing always explains its plus.
+    internal string Explain(StatsMetric metric)
+    {
+        if (metric != StatsMetric.Healing)
+            foreach (StatsPlayer player in Players)
+                if (player != null && player.Least[(int)metric]) return "这一项从中途开始统计，“+”表示至少";
+        return Meaning(metric);
+    }
+
     // More of it is better. Nobody stands on a podium for having died.
     internal static bool Ranked(StatsMetric metric) => metric != StatsMetric.Deaths;
 

@@ -46,6 +46,8 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 	private bool _settled;
 	// When the match ended, in seconds as the server has it.
 	private long _finished;
+	// The state of the room that has been looked at last. It is only true for the moment it arrives.
+	private Room _looked;
 	private readonly Queue<object> _goldSeen = new Queue<object>();
 	private readonly Queue<object> _skillTransferSeen = new Queue<object>();
 	private long _skillTransferSeq;
@@ -382,10 +384,15 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 				_state = "等待有效对局（不读取旧缓存或离线历史）";
 				return;
 			}
-			if (_ledger.Key != key || _battle != battle || !_settled && !_ledger.Follow(room.Round, IsReplay))
+			bool again = false, fresh = false;
+			var soFar = _settled || ReferenceEquals(room.info, _looked) ? null : MatchSoFar.Read(room.info, BattleConfig.IsPVE(room.MapType));
+			// Going back within a round of a replay shows as well: all of it is about to come once more.
+			if (_ledger.Key != key || _battle != battle || !_settled && !_ledger.Follow(room.Round, IsReplay)
+				|| soFar != null && IsReplay && _ledger.Beyond(soFar))
 			{
 				_lastSettlement.Read(CurrentAccountId(), key);
-				bool num = _ledger.Key == key;
+				bool num = again = _ledger.Key == key;
+				fresh = true;
 				ResetObservation();
 				_battle = battle;
 				_ledger.Clear(key);
@@ -395,10 +402,6 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 				_synergyAttrSeen.Clear();
 				_observedSince = DateTime.Now;
 				_nextBind = 0f;
-				if (num)
-				{
-					_ledger.Issue("同局采集对象更换：已重新开始观察，不拼接缺口");
-				}
 			}
 			if (_settled) return;
 			MovementBridge.Pump();
@@ -451,13 +454,29 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 			{
 				_ledger.Issue("部分转账无法唯一确认");
 			}
-			_state = "仅统计开启监听后已确认事件；非服务器整局结算";
+			if ((soFar == null || !CatchUp(room, key, soFar, fresh)) && again)
+			{
+				_ledger.Issue("同局采集对象更换：已重新开始观察，不拼接缺口");
+			}
+			_state = "统计开始观察后已确认的事件，中途进入时加上服务器给出的整局累计；非服务器整局结算";
 		}
 		catch (Exception ex)
 		{
 			_ledger.Issue("来源异常: " + ex.GetType().Name);
 			_state = "统计不完整，详见来源诊断";
 		}
+	}
+
+	// Goes on from what the server has counted, whenever it has sent the whole room. The game holds back what
+	// happens after it until the board is set up. Returns whether everybody was in it.
+	private bool CatchUp(RoomInfo room, string key, Dictionary<long, MatchLedger.SoFar> soFar, bool fresh)
+	{
+		_looked = room.info;
+		int found = _ledger.CatchUp(key, soFar, _live, fresh);
+		_nextRefresh = 0f;
+		XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[Stats] Counted by the server so far: players=" + found + "/" + _live.Count + ", round=" + room.Round +
+			", late=" + _ledger.Late + ", watching=" + (SimpleSingletonProvider<GameLogicManager>.inst.watch?.PlayerIsWatcher() == true) + ", replay=" + IsReplay);
+		return found > 0 && found == _live.Count;
 	}
 
 	private void SyncHealing(BattleLogic battle, string key)
@@ -1071,6 +1090,8 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		if (_enabled != value)
 		{
 			_enabled = value;
+			// By now more has happened than is in there.
+			_looked = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst?.room?.curRoomInfo?.info : null;
 			if (!value) _lastSettlement.Clear();
 			ResetObservation();
 			_nextRefresh = 0f;
