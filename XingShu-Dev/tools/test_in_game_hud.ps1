@@ -41,6 +41,8 @@ $taskTests = [ordered]@{
     'InGameHud/FightHudLayoutTests' = 'Utilities/FightHudInk', 'Utilities/FightHudFacts', 'Utilities/FightHudDraw', 'Utilities/FightHudLayout', 'Utilities/CombatDetailHudPolicy', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/SideColumnTests' = 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/CombatDetailAndAndroidHotUpdateTests' = 'Utilities/CombatDetailHudPolicy', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'
+    'InGameHud/DesktopCoreReleaseTests' = 'Engine/DesktopCoreRelease', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'
+    'InGameHud/DesktopCoreUpdateCheckTests' = 'Engine/DesktopCoreUpdateCheck', 'Engine/DesktopCoreRelease', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'
     'InGameHud/BattleProfileTests' = 'Social/BattleProfilePolicy', 'Utilities/PlayerPanelLayout'
     'InGameHud/SkipAnimationTests' = 'Utilities/SkipAnimationPolicy'
     'InGameHud/PortraitChoiceTests' = 'Utilities/PortraitChoicePolicy'
@@ -54,7 +56,7 @@ try {
     foreach ($taskName in $taskTests.Keys) {
         $taskExe = Join-Path $taskOutput "$(Split-Path -Leaf $taskName).exe"
         $taskFiles = @(Join-Path $taskTestRoot "$taskName.cs") + @($taskTests[$taskName] | ForEach-Object { Join-Path $taskSource "$_.cs" })
-        & $Compiler /nologo /langversion:latest /optimize+ /nowarn:0649 "/out:$taskExe" $taskFiles
+        & $Compiler /nologo /langversion:latest /optimize+ /nowarn:0649 /define:XINGSHU_MODULAR_LAUNCHER "/out:$taskExe" $taskFiles
         if ($LASTEXITCODE -ne 0) { throw "$taskName compilation failed" }
         & $taskExe
         if ($LASTEXITCODE -ne 0) { throw "$taskName failed" }

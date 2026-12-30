@@ -178,6 +178,12 @@ internal sealed partial class AssistBallGUI
 	private static readonly CenterPlate TipPlate = new CenterPlate(CenterInk.Plate, 9f, 0f, CenterPlate.All, CenterInk.Ink, 3f);
 	private const float TipSide = 13f, TipTop = 10f, TipTitleHigh = 21f, TipLineHigh = 19f, TipAway = 10f;
 
+#if XINGSHU_ANDROID_PREVIEW
+	private const string NewsSays = "有新版本，在功能中心更新";
+#else
+	private const string NewsSays = "有新版本，退出后在启动器更新";
+#endif
+
 	private void ShowTip()
 	{
 		if (_uguiTooltipObj == null)
@@ -201,7 +207,7 @@ internal sealed partial class AssistBallGUI
 			_tipKeyNews = _coreUpdateShortVersion;
 			_tipKeySpeed = _ballSpeed;
 			var lines = new List<string>(4);
-			if (_coreUpdateShortVersion.Length > 0) lines.Add("有新版本，在功能中心更新");
+			if (_coreUpdateShortVersion.Length > 0) lines.Add(NewsSays);
 			if (_ballSpeed.Length > 0) lines.Add("加速 " + _ballSpeed.Replace("x", "") + " 倍");
 			lines.Add("左键：常用开关");
 			lines.Add("右键：功能中心");

@@ -79,6 +79,8 @@ internal sealed class CenterGame : CenterWorld
                 return string.IsNullOrEmpty(shortVer) ? "有新版" : "更新 " + shortVer;
             }
             if (AndroidCoreHotUpdater.IsPendingRestart) return "重启生效";
+#elif XINGSHU_MODULAR_LAUNCHER
+            if (DesktopCoreUpdateCheck.NewVersion.Length > 0) return "有新版 " + DesktopCoreUpdateCheck.NewVersion;
 #endif
             return null;
         }
@@ -89,7 +91,8 @@ internal sealed class CenterGame : CenterWorld
 #if XINGSHU_ANDROID_PREVIEW
         AndroidCoreUpdatePrompt.OpenManual();
 #else
-        OpenPage(23, null);
+        // The files of the plugin are in use as long as the game runs.
+        XingShuUICenter.TellBoard("退出游戏后，在星枢启动器里更新");
 #endif
     }
 

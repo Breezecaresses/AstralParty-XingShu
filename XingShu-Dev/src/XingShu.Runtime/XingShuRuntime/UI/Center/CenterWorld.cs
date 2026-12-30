@@ -64,7 +64,7 @@ internal abstract class CenterWorld
     internal virtual bool IsMobile => false;
     // Insets from the four screen edges in 1080-height logical units (notches, camera cutouts, gesture bar).
     internal virtual void SafeMargins(out float left, out float top, out float right, out float bottom) { left = top = right = bottom = 0f; }
-    // Optional badge shown in the header when an in-game core hot-update is ready (Android).
+    // Optional badge shown in the header when there is a newer plugin. A phone updates it in the game, a computer in the launcher.
     internal virtual string UpdateBadge => null;
     internal virtual void OpenUpdate() { }
 
