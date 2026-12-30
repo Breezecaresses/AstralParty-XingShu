@@ -68,7 +68,7 @@ namespace XingShuRuntime.UI
             _targetInput = XingShuUIFactory.CreateInputField(
                 quickCard,
                 "WatchTargetInput",
-                "输入数字房间号（自动探测观战码）或直接粘贴观战码…",
+                "输入数字房间号（自动查询观战码）或直接粘贴观战码…",
                 string.Empty,
                 "friend_watch_target",
                 null,
@@ -166,11 +166,11 @@ namespace XingShuRuntime.UI
             }, 104f, 30f, 12);
             XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-18f, -12f), new Vector2(104f, 30f));
 
-            _friendListToggle = XingShuUIFactory.CreateToggle(settingsCard, "WatchFriendListToggle", "在好友列表中房间内好友旁显示「观战」按钮（按需点击探测防串房）", WatchAssistantRuntime.FriendListEnabled,
+            _friendListToggle = XingShuUIFactory.CreateToggle(settingsCard, "WatchFriendListToggle", "在好友列表中房间内好友旁显示「观战」按钮（点击后才查询）", WatchAssistantRuntime.FriendListEnabled,
                 val => { if (!_suppressCallbacks) WatchAssistantRuntime.SetFriendListEnabled(val); });
             XingShuViewCardHelper.PlaceTopLeft(_friendListToggle.GetComponent<RectTransform>(), new Vector2(20f, -50f), new Vector2(480f, 32f));
 
-            _roomListToggle = XingShuUIFactory.CreateToggle(settingsCard, "WatchRoomListToggle", "房间列表满员房间显示「探测观战」与房号搜索观战按钮", WatchAssistantRuntime.RoomListEnabled,
+            _roomListToggle = XingShuUIFactory.CreateToggle(settingsCard, "WatchRoomListToggle", "在房间列表的满员房间和房号搜索处显示「观战」按钮", WatchAssistantRuntime.RoomListEnabled,
                 val => { if (!_suppressCallbacks) WatchAssistantRuntime.SetRoomListEnabled(val); });
             XingShuViewCardHelper.PlaceTopLeft(_roomListToggle.GetComponent<RectTransform>(), new Vector2(20f, -88f), new Vector2(480f, 32f));
 

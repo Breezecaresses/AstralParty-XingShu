@@ -36,8 +36,8 @@ namespace XingShuRuntime.Social
     /// Standalone official module `friend-watch` (好友观战助手):
     /// Re-architected, zero-Harmony, PC + Android PE dual-platform spectate assistant inspired by WatchProbe,
     /// fixing all mid-match spectate deadlocks &amp; Steam lobby hangs and adding:
-    /// 1) Proactive rate-limited room probing on FriendPanel &amp; RoomListPanel (using real RoomServerId);
-    /// 2) Zero-reflection native FairyGUI [观战 · R#] pill injection on in-match friends &amp; rooms;
+    /// 1) Asks about a room only when its button is clicked (using real RoomServerId);
+    /// 2) A <see cref="WatchBadge"/> on friends in a room, on full rooms &amp; at the box for a room number;
     /// 3) Auto-follow clicked friend (sets SubscribePlayerId to the friend you chose);
     /// 4) 5-layer anti-stuck entry (pre-refresh clientFinishReady drain + RoundStartS2C drop guard +
     ///    ActionListener dispose + zero SteamMatchmaking.JoinLobbyAsync + guaranteed error/timeout rollback);
@@ -68,6 +68,8 @@ namespace XingShuRuntime.Social
         private const double JoinTimeoutSeconds = 12.0;
         private const double RefreshTimeoutSeconds = 15.0;
 
+        // How far in from the right the game puts the lock of a room.
+        private const float RoomLockRoom = 84f;
         private const string FriendWatchTag = "__xs_friend_watch_btn__";
         private const string RoomWatchTag = "__xs_room_watch_btn__";
         private const string RoomSearchWatchTag = "__xs_room_search_watch_btn__";
@@ -509,7 +511,7 @@ namespace XingShuRuntime.Social
                 {
                     if (expired[i].AutoEnterOnReply)
                     {
-                        _statusMessage = $"探测房间 {expired[i].RoomId} 超时，请稍后重试";
+                        _statusMessage = $"查询房间 {expired[i].RoomId} 超时，请稍后重试";
                         ShowToast(_statusMessage);
                     }
                 }
@@ -1131,7 +1133,7 @@ namespace XingShuRuntime.Social
                     else
                     {
                         _statusMessage = errId != 0
-                            ? $"无法探测房间 {keyRoomId}（错误码 {errId}，可能已关闭或禁止观战）"
+                            ? $"无法观战房间 {keyRoomId}（错误码 {errId}，可能已关闭或禁止观战）"
                             : $"房间 {keyRoomId} 暂不可观战";
                         ShowToast(_statusMessage);
                     }
@@ -1196,7 +1198,7 @@ namespace XingShuRuntime.Social
         {
             var entries = GetInRoomFriendsSnapshot();
             _statusMessage = entries.Count > 0
-                ? $"已同步最新好友列表：发现 {entries.Count} 位在房间/对局中的好友（点击即可即时探测并观战）"
+                ? $"已同步最新好友列表：发现 {entries.Count} 位在房间/对局中的好友（点击即可查询并观战）"
                 : "已刷新好友列表：当前暂无处于房间或对局中的在线好友";
         }
 
@@ -1229,10 +1231,10 @@ namespace XingShuRuntime.Social
 
             if (errId == 0 && model != null)
             {
-                _statusMessage = $"正在探测房间 {ticket.RoomId} 的观战码…";
+                _statusMessage = $"正在查询房间 {ticket.RoomId} 能否观战…";
                 if (!SendProbe(ticket.RoomId, model.RoomServerId, autoEnterOnReply: true, preferredFriendId: ticket.PreferredFriendId))
                 {
-                    _statusMessage = "网络未连接或暂不可探测房间";
+                    _statusMessage = "网络未连接或暂不可查询房间";
                     ShowToast(_statusMessage);
                 }
                 return true;
@@ -1298,6 +1300,9 @@ namespace XingShuRuntime.Social
                 return;
             }
 
+            // The answer to the last click is still on its way.
+            if (IsAsking(roomId)) return;
+
             double now = Now();
             var snap = _tracker.GetSnapshot(roomId);
             if (snap != null && _tracker.IsFresh(roomId, now, 4.0) && snap.CanSpectateNow)
@@ -1331,11 +1336,11 @@ namespace XingShuRuntime.Social
                 return;
             }
 
-            _statusMessage = $"正在探测房间 {roomId} 的观战码…";
+            _statusMessage = $"正在查询房间 {roomId} 能否观战…";
             ShowToast(_statusMessage);
             if (!SendProbe(roomId, roomServerId, autoEnterOnReply: true, preferredFriendId: preferredFriendId))
             {
-                _statusMessage = "网络未连接或暂不可探测房间";
+                _statusMessage = "网络未连接或暂不可查询房间";
                 ShowToast(_statusMessage);
             }
         }
@@ -1822,44 +1827,56 @@ namespace XingShuRuntime.Social
                     int serverId = fd.roomInfo.roomServerId;
 
                     // ZERO background WatchRefreshRoomStateC2S probing!
-                    // Show a compact [观战] pill cleanly beside native [加入房间] for every in-room friend
-                    // so joining a waiting friend stays 1-click native and clicking [观战] probes & enters ONLY that room.
-                    var snap = _tracker.GetSnapshot(roomId);
-                    bool knownRunning = snap != null && snap.CanSpectateNow;
-                    bool knownPicking = snap != null && snap.Phase == WatchRoomPhase.Picking;
-                    string label = knownRunning
-                        ? WatchAssistantPolicy.FormatShortBadge(snap)
-                        : (knownPicking ? "选人中" : "观战");
-                    Rect targetRect = ResolveFriendStatusButtonRect(item, compact: !knownRunning && !knownPicking);
-                    ShowOrUpdateWatchPill(
-                        item,
-                        FriendWatchTag,
-                        label,
-                        targetRect,
-                        isSpectateAction: !knownPicking,
-                        () => RequestSpectateRoom(roomId, serverId, pid));
+                    // Joining stays the click on the button of the game below, and a click on this one asks for
+                    // ONLY that room and enters it.
+                    WatchBadge badge = WatchBadge.Of(item, FriendWatchTag) ?? AddBadge(item, FriendWatchTag, WatchBadgeShape.Below);
+                    badge.RoomId = roomId;
+                    badge.ServerId = serverId;
+                    badge.PlayerId = pid;
+                    string text = BadgeText(roomId, now, out WatchBadgeTone tone);
+                    float scale = BadgeScale;
+                    Vector2 join = MiddleOf(item.btn_PlayerLabel?.btn_FriendStatus, item, new Vector2(item.width - 95f, item.height * .6f));
+                    badge.Show(
+                        text,
+                        tone,
+                        Mathf.Min(join.x + 16f - WatchBadge.Width * scale * .5f, item.width - WatchBadge.Width * scale),
+                        Mathf.Max(0f, join.y - 22f - (WatchBadge.Height + WatchBadge.Tail) * scale),
+                        scale);
                 }
             }
             catch { }
         }
 
-        private static Rect ResolveFriendStatusButtonRect(UIFriend_Com_FriendItem item, bool compact)
+        // Thumbs need more room than a pointer.
+        private static float BadgeScale => Stage.touchScreen ? 1.16f : 1f;
+
+        private WatchBadge AddBadge(GComponent container, string tag, WatchBadgeShape shape)
         {
-            var labelComp = item.btn_PlayerLabel;
-            var statusBtn = labelComp?.btn_FriendStatus;
-            float targetW = compact
-                ? (Application.isMobilePlatform ? 76f : 62f)
-                : (Application.isMobilePlatform ? 112f : 98f);
-            float targetH = Application.isMobilePlatform ? 40f : 32f;
-            if (statusBtn != null && !statusBtn.isDisposed && statusBtn.width > 12f && statusBtn.height > 12f)
+            var badge = new WatchBadge(container, tag, shape, clicked =>
             {
-                // Tuck neatly to the LEFT of native "加入房间" so both Join and Spectate stay directly clickable!
-                float x = labelComp.x + statusBtn.x - targetW - 8f;
-                float y = labelComp.y + statusBtn.y + (statusBtn.height - targetH) * 0.5f;
-                x = Mathf.Clamp(x, 8f, Mathf.Max(8f, item.width - targetW - 8f));
-                return new Rect(x, y, targetW, targetH);
-            }
-            return new Rect(Mathf.Max(8f, item.width - targetW - 118f), (item.height - targetH) * 0.5f, targetW, targetH);
+                // The item it lies on may have been given to someone else since the last look.
+                TickLobbyPanels(Now());
+                if (clicked.Root.isDisposed || !clicked.Root.visible) return;
+                RequestSpectateRoom(clicked.RoomId, clicked.ServerId, clicked.PlayerId);
+                // What it says now shows at once.
+                _nextPanelScanAt = 0.0;
+            });
+            _injectedWidgets.Add(badge.Root);
+            return badge;
+        }
+
+        private bool IsAsking(long roomId) => _tracker.IsPendingProbe(roomId) || _pendingRoomSearches.ContainsKey(roomId);
+
+        private string BadgeText(long roomId, double now, out WatchBadgeTone tone) =>
+            WatchAssistantPolicy.BadgeText(_tracker.GetSnapshot(roomId), IsAsking(roomId), _entryBusy && _entryRoomId == roomId, now, out tone);
+
+        // The middle of a button, which stays where it is while the button shrinks under a click.
+        private static Vector2 MiddleOf(GObject button, GComponent within, Vector2 otherwise)
+        {
+            if (button == null || button.isDisposed) return otherwise;
+            return within.GlobalToLocal(button.LocalToGlobal(button.pivotAsAnchor
+                ? new Vector2(button.width * (.5f - button.pivotX), button.height * (.5f - button.pivotY))
+                : new Vector2(button.width * .5f, button.height * .5f)));
         }
 
         private void TickRoomListPanel(RoomListPanel panel, double now)
@@ -1897,25 +1914,19 @@ namespace XingShuRuntime.Social
                     catch { }
 
                     // NEVER auto-probe stranger rooms on RoomListPanel in the background (avoids leaking
-                    // WatchRefreshRoomStateC2S pushes from unrelated rooms!). Show an on-demand [观战] pill
-                    // on full rooms (state==2) or already-probed running rooms, probing ONLY on explicit click!
+                    // WatchRefreshRoomStateC2S pushes from unrelated rooms!). The button is on full rooms and on
+                    // those a click has shown to be running, and asks ONLY when it is clicked.
                     var snap = _tracker.GetSnapshot(roomId);
                     bool isFullRoom = btn.state != null && btn.state.selectedIndex == 2;
                     if ((snap != null && snap.CanSpectateNow) || isFullRoom)
                     {
-                        string label = (snap != null && snap.CanSpectateNow)
-                            ? WatchAssistantPolicy.FormatShortBadge(snap)
-                            : "探测观战";
-                        float pw = Application.isMobilePlatform ? 116f : 96f;
-                        float ph = Application.isMobilePlatform ? 38f : 30f;
-                        Rect rect = new Rect(Mathf.Max(6f, btn.width - pw - 12f), 8f, pw, ph);
-                        ShowOrUpdateWatchPill(
-                            btn,
-                            RoomWatchTag,
-                            label,
-                            rect,
-                            isSpectateAction: true,
-                            () => RequestSpectateRoom(roomId, serverId, 0L));
+                        WatchBadge badge = WatchBadge.Of(btn, RoomWatchTag) ?? AddBadge(btn, RoomWatchTag, WatchBadgeShape.Camera);
+                        badge.RoomId = roomId;
+                        badge.ServerId = serverId;
+                        string text = BadgeText(roomId, now, out WatchBadgeTone tone);
+                        // Left of where the game puts the lock of a room, which stays free for it.
+                        float scale = BadgeScale;
+                        badge.Show(text, tone, btn.width - RoomLockRoom - WatchBadge.CameraWidth * scale, (btn.height - WatchBadge.CameraHeight * scale) * .5f, scale);
                     }
                     else
                     {
@@ -1923,128 +1934,49 @@ namespace XingShuRuntime.Social
                     }
                 }
 
-                // Companion [观战房号] button next to RoomListPanel.btn_JoinTargetRoom when search input has a room ID
-                TickRoomSearchWatchButton(ui);
+                // Companion [观战] button under RoomListPanel.btn_JoinTargetRoom when search input has a room ID
+                TickRoomSearchWatchButton(ui, now);
             }
             catch { }
         }
 
-        private void TickRoomSearchWatchButton(UIRoomListPanel ui)
+        private void TickRoomSearchWatchButton(UIRoomListPanel ui, double now)
         {
             var joinBtn = ui.btn_JoinTargetRoom;
             var searchBox = ui.txtField_Search;
-            if (joinBtn == null || joinBtn.isDisposed || searchBox == null || searchBox.isDisposed)
+            // The page where a room is set up covers both of them.
+            if (joinBtn == null || joinBtn.isDisposed || searchBox == null || searchBox.isDisposed || (ui.tab != null && ui.tab.selectedIndex != 0)
+                || !WatchAssistantPolicy.TryParseTargetInput(searchBox.text ?? string.Empty, out long rid, out string code))
             {
-                DisposeRoomSearchBtn();
+                if (_roomSearchWatchBtn != null && !_roomSearchWatchBtn.isDisposed) _roomSearchWatchBtn.visible = false;
                 return;
             }
 
-            string raw = searchBox.text ?? string.Empty;
-            bool hasTarget = WatchAssistantPolicy.TryParseTargetInput(raw, out long rid, out string code);
-            if (!hasTarget)
+            WatchBadge badge = _roomSearchWatchBtn == null || _roomSearchWatchBtn.isDisposed || _roomSearchWatchBtn.parent != ui
+                ? null
+                : _roomSearchWatchBtn.data as WatchBadge;
+            if (badge == null)
             {
-                if (_roomSearchWatchBtn != null && !_roomSearchWatchBtn.isDisposed)
+                DisposeRoomSearchBtn();
+                badge = new WatchBadge(ui, RoomSearchWatchTag, WatchBadgeShape.Above, _ =>
                 {
-                    _roomSearchWatchBtn.visible = false;
-                }
-                return;
+                    SpectateByInput(searchBox.text);
+                    _nextPanelScanAt = 0.0;
+                });
+                _roomSearchWatchBtn = badge.Root;
             }
 
-            var parent = joinBtn.parent;
-            if (parent == null || parent.isDisposed) return;
-
-            if (_roomSearchWatchBtn == null || _roomSearchWatchBtn.isDisposed || _roomSearchWatchBtn.parent != parent)
-            {
-                DisposeRoomSearchBtn();
-                _roomSearchWatchBtn = BuildWatchPill(RoomSearchWatchTag, "观战此房", true);
-                parent.AddChild(_roomSearchWatchBtn);
-            }
-
-            float w = Application.isMobilePlatform ? 112f : 94f;
-            float h = Mathf.Max(32f, joinBtn.height);
-            _roomSearchWatchBtn.SetSize(w, h);
-            _roomSearchWatchBtn.SetXY(joinBtn.x + joinBtn.width + 8f, joinBtn.y);
-            _roomSearchWatchBtn.visible = joinBtn.visible;
-            _roomSearchWatchBtn.onClick.Clear();
-            _roomSearchWatchBtn.onClick.Add(ctx =>
-            {
-                ctx?.StopPropagation();
-                SpectateByInput(searchBox.text);
-            });
-        }
-
-        private void ShowOrUpdateWatchPill(
-            GComponent container,
-            string tag,
-            string label,
-            Rect rect,
-            bool isSpectateAction,
-            System.Action onClick)
-        {
-            if (container == null || container.isDisposed) return;
-            var pill = container.GetChild(tag) as GComponent;
-            if (pill == null || pill.isDisposed)
-            {
-                pill = BuildWatchPill(tag, label, isSpectateAction);
-                container.AddChild(pill);
-                _injectedWidgets.Add(pill);
-            }
-
-            pill.SetSize(rect.width, rect.height);
-            pill.SetXY(rect.x, rect.y);
-            pill.visible = true;
-            pill.touchable = true;
-
-            var plate = pill.data as PanelCanvas;
-            var txt = pill.GetChild("lbl") as GTextField;
-            if (plate != null && !plate.Graph.isDisposed)
-            {
-                ComicChrome.PaintPlate(plate, 0f, 0f, rect.width, rect.height,
-                    faceRgb: isSpectateAction ? ComicChrome.Mint : ComicChrome.Amber,
-                    corner: 8f, rim: 2.3f, dieCut: false, halftone: true);
-            }
-            if (txt != null)
-            {
-                txt.SetSize(rect.width - 8f, rect.height);
-                txt.SetXY(4f, 0f);
-                txt.text = label;
-            }
-
-            pill.onClick.Clear();
-            pill.onClick.Add(ctx =>
-            {
-                ctx?.StopPropagation();
-                try { onClick?.Invoke(); } catch { }
-            });
-        }
-
-        private static GComponent BuildWatchPill(string name, string text, bool isSpectateAction)
-        {
-            var comp = new GComponent
-            {
-                name = name,
-                opaque = true,
-                touchable = true,
-            };
-            var plate = ComicChrome.AddPlate(comp, 0f, 0f, 104f, 34f,
-                faceRgb: isSpectateAction ? ComicChrome.Mint : ComicChrome.Amber,
-                corner: 8f, rim: 2.3f, dieCut: false, halftone: true);
-            comp.data = plate;
-
-            var lbl = new GTextField
-            {
-                name = "lbl",
-                touchable = false,
-                autoSize = AutoSizeType.None,
-                align = AlignType.Center,
-                verticalAlign = VertAlignType.Middle,
-                text = text,
-            };
-            ComicChrome.ApplyLabelStyle(lbl, Application.isMobilePlatform ? 18 : 15, ComicChrome.Text, bold: true, stroke: 1.4f);
-            lbl.SetSize(96f, 34f);
-            lbl.SetXY(4f, 0f);
-            comp.AddChild(lbl);
-            return comp;
+            float scale = BadgeScale;
+            Vector2 join = MiddleOf(joinBtn, ui, Vector2.zero);
+            WatchBadgeTone tone;
+            string text = rid > 0L ? BadgeText(rid, now, out tone)
+                : WatchAssistantPolicy.BadgeText(null, false, _entryBusy && _entryWatchCode == code, now, out tone);
+            badge.Show(
+                text,
+                tone,
+                join.x - WatchBadge.Width * scale * .5f,
+                Mathf.Min(join.y + joinBtn.height * .5f + 12f + WatchBadge.Tail * scale, ui.height - WatchBadge.Height * scale - 4f),
+                scale);
         }
 
         private static void HideWatchPillOnContainer(GComponent container, string tag)

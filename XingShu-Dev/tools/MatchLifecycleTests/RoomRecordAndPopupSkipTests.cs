@@ -34,6 +34,18 @@ internal static class RoomRecordAndPopupSkipTests
         Assert(!RoomRecordPolicy.ShouldAutoFillPassword(RoomPasswordStrategy.Fixed, false, false), "never refill on create click");
         Assert(!RoomRecordPolicy.ShouldAutoFillPassword(RoomPasswordStrategy.Off, true, false), "off never fills");
 
+        // The bar under the button that sets up a room
+        var kept = new RoomQuickPreset { Mode = 4 };
+        Assert(RoomRecordPolicy.QuickRoomName(kept, "合作挑战", "异变图书馆", "疯狂") == "疯狂 异变图书馆", "co-op rooms are told apart by how hard they are");
+        kept.Mode = 1;
+        Assert(RoomRecordPolicy.QuickRoomName(kept, "标准模式", "魔法学院", "疯狂") == "标准模式 魔法学院", "other rooms by their mode");
+        Assert(RoomRecordPolicy.QuickRoomName(kept, "", "魔法学院", "") == "魔法学院", "no gap for a mode without a name");
+        kept.Name = "周五车队";
+        Assert(RoomRecordPolicy.QuickRoomName(kept, "标准模式", "魔法学院", "") == "周五车队", "a name of its own comes first");
+        Assert(RoomRecordPolicy.QuickRoomName(null, "", "", "") == "", "no room, no name");
+        Assert(RoomRecordPolicy.QuickBarTitle(true, true) == "正在创建" && RoomRecordPolicy.QuickBarTitle(false, true) == "没有建成"
+            && RoomRecordPolicy.QuickBarTitle(false, false) == "一键建房", "titles of the bar");
+
         // 3. Longest think time selection + tie breaker
         int bestThink = RoomRecordPolicy.PickLongestThinkTimeIndex(new[]
         {
@@ -91,6 +103,12 @@ internal static class RoomRecordAndPopupSkipTests
             });
         }
         Assert(presets.Count == RoomRecordPolicy.MaxSavedPresets, "preset list capped at MaxSavedPresets=4");
+        RoomQuickPreset kept2 = presets[2].Clone();
+        kept2.ThinkTimeIndex = 0;
+        Assert(RoomRecordPolicy.UpsertPreset(presets, kept2) == 2 && presets[2].ThinkTimeIndex == 0, "a room that is kept again stays in its place");
+        kept2.ThinkTimeIndex = 2;
+        RoomRecordPolicy.UpsertPreset(presets, kept2);
+        Assert(RoomRecordPolicy.UpsertPreset(presets, new RoomQuickPreset()) == -1, "no room, no place");
         string serialized = RoomRecordPolicy.SerializePresets(presets);
         List<RoomQuickPreset> restored = RoomRecordPolicy.DeserializePresets(serialized);
         Assert(restored.Count == 4, "deserialized count matches 4");

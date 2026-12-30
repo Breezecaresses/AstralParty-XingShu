@@ -20,7 +20,7 @@ namespace XingShuRuntime.Social
     /// 1) Persists room creation &amp; lobby preferences across restarts and pre-hydrates r232
     ///    <c>RoomController.roomDefaultSetting</c> via cached reflection for zero-flicker restore.
     /// 2) One-click Quick Create presets (mode, map, difficulty, password, think time, speed,
-    ///    skip story, no-bot) rendered with PR #13 <see cref="ComicChrome"/> on RoomListPanel
+    ///    skip story, no-bot) in <see cref="RoomQuickBar"/> on RoomListPanel
     ///    and manageable in the F1 Function Center.
     /// 3) Optional smart helpers (difficulty, think time, skip story, password) that never
     ///    clobber manual edits/clears in the current visit.
@@ -70,6 +70,7 @@ namespace XingShuRuntime.Social
         // What becomes of the seats nobody has taken. The label of the row has room for four characters.
         private static readonly string[] NoBotChoices = { "开局补人机", "不补，直接开" };
         private const string QuickBarName = "XingShuRoomQuickBar";
+        private const float CreateAnswerSeconds = 12f, CreateFailedSeconds = 3f;
         private const float PollIntervalSeconds = 0.20f;
         private const float RpcGuardIntervalSeconds = 1.0f;
 
@@ -167,21 +168,10 @@ namespace XingShuRuntime.Social
         private string _matchVisitKey = "";
 
         // Comic Quick-Create Bar on RoomListPanel
-        private GComponent _quickBar;
-        private PanelCanvas _quickBarPlate;
-        private GComponent _quickCreateBtn;
-        private PanelCanvas _quickCreatePlate;
-        private GTextField _quickCreateLabel;
-        private GComponent _quickCycleBtn;
-        private PanelCanvas _quickCyclePlate;
-        private GTextField _quickCycleLabel;
-        private GComponent _quickSaveBtn;
-        private PanelCanvas _quickSavePlate;
-        private GTextField _quickSaveLabel;
-        private GComponent _quickNoBotBtn;
-        private PanelCanvas _quickNoBotPlate;
-        private GTextField _quickNoBotLabel;
-        private string _lastQuickBarKey = "";
+        private RoomQuickBar _quickBar;
+        // What the server has not answered yet, and how the last one went.
+        private RPCAsyncResult _creating;
+        private float _createSentAt, _createFailedAt = float.NegativeInfinity;
 
         private float _nextPollAt;
         private float _nextRpcGuardAt;
@@ -314,7 +304,6 @@ namespace XingShuRuntime.Social
             XingShuConfigService.SetInt(XingShuConfigKeys.RoomRecordLastMode, _lastRoomListMode);
             XingShuConfigService.Save();
             _stateRevision++;
-            _lastQuickBarKey = "";
         }
 
         private void ClampActivePresetIndex()
@@ -340,7 +329,6 @@ namespace XingShuRuntime.Social
             if (_instance == null) return;
             _instance._enabled = value;
             _instance._stateRevision++;
-            _instance._lastQuickBarKey = "";
             if (!value)
             {
                 _instance.DisposeQuickBar();
@@ -369,7 +357,6 @@ namespace XingShuRuntime.Social
             _instance._showQuickBar = value;
             _instance._stateRevision++;
             if (!value) _instance.DisposeQuickBar();
-            else _instance._lastQuickBarKey = "";
         }
 
         internal static void SetNoBotEnabled(bool value, bool showToast = false)
@@ -379,7 +366,6 @@ namespace XingShuRuntime.Social
             if (_instance == null) return;
             _instance._noBotEnabled = value;
             _instance._stateRevision++;
-            _instance._lastQuickBarKey = "";
             _instance.EnsureNoBotRpcHook();
             _instance.RefreshNoBotRowVisual();
             if (showToast)
@@ -453,7 +439,6 @@ namespace XingShuRuntime.Social
                 {
                     _instance._fixedPassword = "";
                     _instance._stateRevision++;
-                    _instance._lastQuickBarKey = "";
                 }
                 message = "已清空固定房间密码";
                 return true;
@@ -470,7 +455,6 @@ namespace XingShuRuntime.Social
                 _instance._fixedPassword = trimmed;
                 _instance._passwordEditedThisVisit = false;
                 _instance._stateRevision++;
-                _instance._lastQuickBarKey = "";
                 if (_instance._passwordStrategy == RoomPasswordStrategy.Fixed) _instance.QueueWork();
             }
             message = "固定密码已保存：" + trimmed;
@@ -498,14 +482,27 @@ namespace XingShuRuntime.Social
             if (_instance == null || index < 0 || index >= _instance._presets.Count) return;
             _instance._activePresetIndex = index;
             _instance.SavePresetsAndMemories();
+            _instance.AdoptSeatsOfPreset();
+        }
+
+        // The switch takes on what was kept with the room that is chosen now, where one can see it and change it back.
+        private void AdoptSeatsOfPreset()
+        {
+            if (_presets.Count == 0) return;
+            bool noBot = _presets[_activePresetIndex].NoBot;
+            if (noBot != _noBotEnabled) SetNoBotEnabled(noBot, showToast: false);
         }
 
         internal static void DeletePreset(int index)
         {
             if (_instance == null || index < 0 || index >= _instance._presets.Count) return;
+            bool chosen = index == _instance._activePresetIndex;
             _instance._presets.RemoveAt(index);
+            // The rooms after it move up, and the chosen one stays the chosen one.
+            if (index < _instance._activePresetIndex) _instance._activePresetIndex--;
             _instance.ClampActivePresetIndex();
             _instance.SavePresetsAndMemories();
+            if (chosen) _instance.AdoptSeatsOfPreset();
             ShowToast("已删除该快捷建房预设");
         }
 
@@ -527,8 +524,7 @@ namespace XingShuRuntime.Social
                 ShowToast("请先打开「创建房间」页面或进入自定义等待房后再保存预设");
                 return false;
             }
-            RoomRecordPolicy.UpsertPreset(_instance._presets, captured);
-            _instance._activePresetIndex = 0;
+            _instance._activePresetIndex = Math.Max(0, RoomRecordPolicy.UpsertPreset(_instance._presets, captured));
             _instance.SavePresetsAndMemories();
             _instance._statusMessage = "已保存快捷预设：" + FormatPresetDisplay(captured);
             ShowToast("已保存快捷建房预设：" + FormatPresetShort(captured));
@@ -542,7 +538,7 @@ namespace XingShuRuntime.Social
                 ShowToast("暂无可用的快捷建房预设，请先建房或保存预设");
                 return false;
             }
-            return _instance.ExecuteQuickCreate(preset);
+            return _instance.ExecuteQuickCreate(preset, fromBar: false);
         }
 
         internal static void ResetDefaults()
@@ -1018,7 +1014,6 @@ namespace XingShuRuntime.Social
         {
             _createVisitKey = "";
             _passwordEditedThisVisit = false;
-            _lastQuickBarKey = "";
             QueueWork();
         }
 
@@ -1026,7 +1021,6 @@ namespace XingShuRuntime.Social
         {
             _createVisitKey = "";
             _passwordEditedThisVisit = false;
-            _lastQuickBarKey = "";
             QueueWork();
         }
 
@@ -1594,7 +1588,7 @@ namespace XingShuRuntime.Social
         }
 
         // ============================================================
-        // Comic-Sticker Quick-Create Bar on RoomListPanel (PR #13 Style)
+        // Quick-Create Bar on RoomListPanel
         // ============================================================
 
         private RoomQuickPreset GetActiveOrLastPreset()
@@ -1609,199 +1603,80 @@ namespace XingShuRuntime.Social
 
         private void RefreshQuickBar(UIRoomListPanel ui, bool isCreateTab)
         {
+            if (_quickBar == null || !_quickBar.On(ui))
+            {
+                DisposeQuickBar();
+                _quickBar = new RoomQuickBar(
+                    new QuickBarHome(ui, () => ui.btn_OpenCreateRoom, () => (ui.com_CreateRoom as UICom_CreateRoom)?.btn_CreateRoom),
+                    QuickBarName,
+                    () => FromBar(() =>
+                    {
+                        RoomQuickPreset preset = GetActiveOrLastPreset();
+                        if (preset != null) ExecuteQuickCreate(preset, fromBar: true);
+                    }),
+                    () => FromBar(() => SaveCurrentAsPreset(null)),
+                    () => FromBar(() => SetNoBotEnabled(!_noBotEnabled, showToast: true)),
+                    ListQuickRooms,
+                    index => FromBar(() => SelectActivePreset(index)));
+            }
+
             RoomQuickPreset active = GetActiveOrLastPreset();
-            bool hasPreset = active != null;
-            int presetCount = _presets.Count;
-            string mainText = hasPreset
-                ? ("一键建房 · " + FormatPresetShort(active))
-                : (isCreateTab ? "选好右侧参数点「存为预设」即可一键建房" : "先建一次房或进建房页保存快捷预设");
-            string cycleText = presetCount > 1 ? $"切换 {_activePresetIndex + 1}/{presetCount}" : "";
-            string noBotText = _noBotEnabled ? "空位：不补人机" : "空位：补人机";
-
-            float scale = XingShuMobileUIHelper.IsMobile ? 1.08f : 1.0f;
-            string key = $"{mainText}|{cycleText}|{noBotText}|{isCreateTab}|{hasPreset}|{Mathf.RoundToInt(ui.width)}x{Mathf.RoundToInt(ui.height)}";
-            if (_quickBar != null && !_quickBar.isDisposed && _quickBar.parent == ui && _lastQuickBarKey == key)
+            bool busy = IsCreating(), failed = Time.unscaledTime - _createFailedAt < CreateFailedSeconds;
+            _quickBar.Show(new QuickBarState
             {
-                return;
-            }
-            _lastQuickBarKey = key;
-
-            EnsureQuickBar(ui);
-            if (_quickBar == null || _quickBar.isDisposed) return;
-
-            float pad = 8f * scale;
-            float gap = 6f * scale;
-            float btnH = 32f * scale;
-            int fontSz = Mathf.RoundToInt(13f * scale);
-
-            // Layout child comic pills left-to-right
-            float curX = pad;
-
-            // 1. Main Quick-Create Pill
-            ComicChrome.ApplyLabelStyle(_quickCreateLabel, fontSz, hasPreset ? ComicChrome.InkText : ComicChrome.Soft, bold: true, stroke: hasPreset ? 0f : 1.2f);
-            _quickCreateLabel.text = mainText;
-            float mainW = Mathf.Clamp(_quickCreateLabel.textWidth + 24f * scale, 148f * scale, 350f * scale);
-            _quickCreateBtn.SetSize(mainW, btnH);
-            _quickCreateBtn.SetXY(curX, pad);
-            _quickCreateBtn.touchable = hasPreset;
-            _quickCreateLabel.SetSize(mainW - 12f * scale, btnH);
-            _quickCreateLabel.SetXY(6f * scale, 0f);
-            ComicChrome.PaintPill(
-                _quickCreatePlate, 0f, 0f, mainW, btnH,
-                faceRgb: hasPreset ? ComicChrome.Lit : ComicChrome.ButtonIdle,
-                borderRgb: ComicChrome.Ink,
-                rim: 2.2f,
-                halftone: true);
-            curX += mainW + gap;
-
-            // 2. Cycle Preset Pill (only when >1 saved presets)
-            if (presetCount > 1)
-            {
-                _quickCycleBtn.visible = true;
-                ComicChrome.ApplyLabelStyle(_quickCycleLabel, fontSz, ComicChrome.SkySoft, bold: true, stroke: 1.2f);
-                _quickCycleLabel.text = cycleText;
-                float cycW = Mathf.Max(78f * scale, _quickCycleLabel.textWidth + 18f * scale);
-                _quickCycleBtn.SetSize(cycW, btnH);
-                _quickCycleBtn.SetXY(curX, pad);
-                _quickCycleLabel.SetSize(cycW, btnH);
-                _quickCycleLabel.SetXY(0f, 0f);
-                ComicChrome.PaintPill(_quickCyclePlate, 0f, 0f, cycW, btnH, faceRgb: ComicChrome.SkyDeep, borderRgb: ComicChrome.Ink, rim: 2.0f, innerRingRgb: ComicChrome.Sky, innerRingW: 1.4f);
-                curX += cycW + gap;
-            }
-            else
-            {
-                _quickCycleBtn.visible = false;
-            }
-
-            // 3. Save Current Form Pill (shown on Create Room tab)
-            if (isCreateTab)
-            {
-                _quickSaveBtn.visible = true;
-                ComicChrome.ApplyLabelStyle(_quickSaveLabel, fontSz, ComicChrome.MintSoft, bold: true, stroke: 1.2f);
-                _quickSaveLabel.text = "＋ 存为预设";
-                float saveW = Mathf.Max(92f * scale, _quickSaveLabel.textWidth + 18f * scale);
-                _quickSaveBtn.SetSize(saveW, btnH);
-                _quickSaveBtn.SetXY(curX, pad);
-                _quickSaveLabel.SetSize(saveW, btnH);
-                _quickSaveLabel.SetXY(0f, 0f);
-                ComicChrome.PaintPill(_quickSavePlate, 0f, 0f, saveW, btnH, faceRgb: ComicChrome.MintDeep, borderRgb: ComicChrome.Ink, rim: 2.0f, innerRingRgb: ComicChrome.Mint, innerRingW: 1.4f);
-                curX += saveW + gap;
-            }
-            else
-            {
-                _quickSaveBtn.visible = false;
-            }
-
-            // 4. No-Bot Quick Toggle Pill
-            ComicChrome.ApplyLabelStyle(_quickNoBotLabel, fontSz, _noBotEnabled ? ComicChrome.MintSoft : ComicChrome.Soft, bold: true, stroke: 1.2f);
-            _quickNoBotLabel.text = noBotText;
-            float nbW = Mathf.Max(94f * scale, _quickNoBotLabel.textWidth + 18f * scale);
-            _quickNoBotBtn.SetSize(nbW, btnH);
-            _quickNoBotBtn.SetXY(curX, pad);
-            _quickNoBotLabel.SetSize(nbW, btnH);
-            _quickNoBotLabel.SetXY(0f, 0f);
-            ComicChrome.PaintPill(
-                _quickNoBotPlate, 0f, 0f, nbW, btnH,
-                faceRgb: _noBotEnabled ? ComicChrome.MintDeep : ComicChrome.Card,
-                borderRgb: ComicChrome.Ink,
-                rim: 2.0f,
-                innerRingRgb: _noBotEnabled ? ComicChrome.Mint : -1,
-                innerRingW: 1.4f);
-            curX += nbW + pad;
-
-            float totalW = curX;
-            float totalH = btnH + pad * 2f;
-            _quickBar.SetSize(totalW, totalH);
-            ComicChrome.PaintPlate(
-                _quickBarPlate, 0f, 0f, totalW, totalH,
-                faceRgb: ComicChrome.Plate,
-                corner: 12f * scale,
-                rim: 2.6f,
-                dieCut: true,
-                halftone: true);
-
-            // Position cleanly in the top header clear band, right of Return button and clamped within screen
-            float targetX = Mathf.Clamp((ui.width - totalW) * 0.5f, 180f, Math.Max(180f, ui.width - totalW - 24f));
-            float targetY = 14f;
-            _quickBar.SetXY(targetX, targetY);
+                SettingUp = isCreateTab,
+                CanOpen = active != null,
+                Busy = busy,
+                FillSeats = !_noBotEnabled,
+                Title = RoomRecordPolicy.QuickBarTitle(busy, failed),
+                Line = active != null
+                    ? RoomRecordPolicy.QuickRoomName(active, ResolveModeLabel(active.Mode), ResolveMapLabel(active.MapId), ResolveDifficultyLabel(active.Difficulty))
+                    : isCreateTab ? "先存一个预设" : "先建一次房，或存一个预设",
+                Password = active != null ? active.Password : "",
+                Rooms = _presets.Count,
+                Chosen = _activePresetIndex
+            });
         }
 
-        private void EnsureQuickBar(UIRoomListPanel ui)
+        // What a click has changed shows at once instead of with the next look at the panel.
+        private void FromBar(System.Action click)
         {
-            if (_quickBar != null && !_quickBar.isDisposed && _quickBar.parent == ui) return;
-            DisposeQuickBar();
-
-            _quickBar = new GComponent { name = QuickBarName, touchable = true, opaque = true, sortingOrder = 40 };
-            XingShuOverlayInput.Protect(_quickBar);
-            _quickBarPlate = new PanelCanvas(_quickBar);
-
-            _quickCreateBtn = CreateComicButton(_quickBar, "QuickCreateBtn", out _quickCreatePlate, out _quickCreateLabel, () =>
-            {
-                RoomQuickPreset preset = GetActiveOrLastPreset();
-                if (preset != null) ExecuteQuickCreate(preset);
-            });
-            _quickCycleBtn = CreateComicButton(_quickBar, "QuickCycleBtn", out _quickCyclePlate, out _quickCycleLabel, () =>
-            {
-                if (_presets.Count <= 1) return;
-                _activePresetIndex = (_activePresetIndex + 1) % _presets.Count;
-                SavePresetsAndMemories();
-            });
-            _quickSaveBtn = CreateComicButton(_quickBar, "QuickSaveBtn", out _quickSavePlate, out _quickSaveLabel, () =>
-            {
-                SaveCurrentAsPreset(null);
-            });
-            _quickNoBotBtn = CreateComicButton(_quickBar, "QuickNoBotBtn", out _quickNoBotPlate, out _quickNoBotLabel, () =>
-            {
-                SetNoBotEnabled(!_noBotEnabled, showToast: true);
-            });
-
-            ui.AddChild(_quickBar);
+            try { click(); }
+            catch (Exception ex) { Debug.LogWarning("[XingShu RoomRecord] 快捷条异常: " + ex.Message); }
+            QueueWork();
         }
 
-        private static GComponent CreateComicButton(GComponent parent, string name, out PanelCanvas plate, out GTextField label, System.Action onClick)
+        private List<QuickRoom> ListQuickRooms()
         {
-            var btn = new GComponent { name = name, touchable = true, opaque = true };
-            plate = new PanelCanvas(btn);
-            label = ComicChrome.CreateComicLabel("", 13, ComicChrome.Text);
-            label.autoSize = AutoSizeType.None;
-            label.align = AlignType.Center;
-            label.verticalAlign = VertAlignType.Middle;
-            label.singleLine = true;
-            btn.AddChild(label);
-            btn.onClick.Add(() =>
+            var rooms = new List<QuickRoom>(_presets.Count);
+            foreach (RoomQuickPreset preset in _presets)
             {
-                try { onClick?.Invoke(); } catch { }
-            });
-            parent.AddChild(btn);
-            return btn;
+                rooms.Add(new QuickRoom
+                {
+                    Name = RoomRecordPolicy.QuickRoomName(preset, ResolveModeLabel(preset.Mode), ResolveMapLabel(preset.MapId), ResolveDifficultyLabel(preset.Difficulty)),
+                    Password = preset.Password
+                });
+            }
+            return rooms;
         }
 
         private void DisposeQuickBar()
         {
-            try
-            {
-                if (_quickBar != null && !_quickBar.isDisposed)
-                {
-                    _quickBar.RemoveFromParent();
-                    _quickBar.Dispose();
-                }
-            }
+            try { _quickBar?.Dispose(); }
             catch { }
             _quickBar = null;
-            _quickBarPlate = null;
-            _quickCreateBtn = null;
-            _quickCreatePlate = null;
-            _quickCreateLabel = null;
-            _quickCycleBtn = null;
-            _quickCyclePlate = null;
-            _quickCycleLabel = null;
-            _quickSaveBtn = null;
-            _quickSavePlate = null;
-            _quickSaveLabel = null;
-            _quickNoBotBtn = null;
-            _quickNoBotPlate = null;
-            _quickNoBotLabel = null;
-            _lastQuickBarKey = "";
+        }
+
+        private bool IsCreating() => _creating != null && Time.unscaledTime - _createSentAt < CreateAnswerSeconds;
+
+        private void OnCreateAnswered(RPCAsyncResult answer)
+        {
+            // An answer that comes after the next click is not about that one.
+            if (answer != _creating) return;
+            _creating = null;
+            // The game says why.
+            if (answer.errId != 0) _createFailedAt = Time.unscaledTime;
+            if (_enabled) QueueWork();
         }
 
         // ============================================================
@@ -1819,7 +1694,9 @@ namespace XingShuRuntime.Social
             // 2. Otherwise if currently in a Wait Room, capture live RoomInfo
             if (SimpleSingletonProvider<GameLogicManager>.hasInstance)
             {
-                RoomInfo info = SimpleSingletonProvider<GameLogicManager>.inst?.room?.curRoomInfo;
+                RoomLogic room = SimpleSingletonProvider<GameLogicManager>.inst?.room;
+                // The game keeps the last room after one has left it.
+                RoomInfo info = room != null && room.IsInRoom ? room.curRoomInfo : null;
                 if (info != null && info.MapId > 0 && info.MapType > 0)
                 {
                     return new RoomQuickPreset
@@ -1869,8 +1746,9 @@ namespace XingShuRuntime.Social
             };
         }
 
-        private bool ExecuteQuickCreate(RoomQuickPreset preset)
+        private bool ExecuteQuickCreate(RoomQuickPreset preset, bool fromBar)
         {
+            if (IsCreating()) return false;
             try
             {
                 if (!SimpleSingletonProvider<GameLogicManager>.hasInstance)
@@ -1885,7 +1763,9 @@ namespace XingShuRuntime.Social
                     ShowToast("请先登录进入大厅后再使用一键建房");
                     return false;
                 }
-                if (room.curRoomInfo != null || room.IsInRoom)
+                // curRoomInfo stays behind after leaving a room and says nothing. In the list of rooms one is in
+                // none, whatever is left of the last one: the button of the game does not ask there either.
+                if (_attachedRoomList == null && room.IsInRoom)
                 {
                     ShowToast("当前已在房间中，请先退出当前房间后再一键建房");
                     return false;
@@ -1901,11 +1781,8 @@ namespace XingShuRuntime.Social
                     return false;
                 }
 
-                // Sync NoBot preference if preset explicitly recorded NoBot
-                if (preset.NoBot != _noBotEnabled)
-                {
-                    SetNoBotEnabled(preset.NoBot, showToast: false);
-                }
+                // The bar shows the switch. Elsewhere the room brings its own.
+                if (!fromBar && preset.NoBot != _noBotEnabled) SetNoBotEnabled(preset.NoBot, showToast: false);
 
                 string nick = logic.account.GetName() ?? "";
                 if (nick.Length > 24) nick = nick.Substring(0, 24);
@@ -1917,7 +1794,7 @@ namespace XingShuRuntime.Social
                 int upgradePlan = preset.UpgradePlan > 0 ? preset.UpgradePlan : (RoomRecordPolicy.IsPveLobbyMode(preset.Mode) ? (preset.Difficulty == 0 ? 5 : 4) : 1);
                 int speedType = preset.SpeedType > 0 ? preset.SpeedType : 2;
 
-                room.RequestCreateC2S(
+                RPCAsyncResult sent = room.RequestCreateC2S(
                     roomName,
                     pwd,
                     preset.MapId,
@@ -1930,13 +1807,19 @@ namespace XingShuRuntime.Social
                     preset.Difficulty,
                     preset.SkipStory,
                     preset.RoomLabelIndex);
+                _createFailedAt = float.NegativeInfinity;
+                _creating = sent;
+                _createSentAt = Time.unscaledTime;
+                sent?.OnFinished?.AddOnce(OnCreateAnswered);
 
                 _lastCreated = preset.Clone();
+                _lastCreated.NoBot = _noBotEnabled;
                 _lastRoomListMode = preset.Mode;
                 SavePresetsAndMemories();
                 TryHydrateDefaultSettingForMode(preset.Mode);
                 _statusMessage = "已发起一键建房：" + FormatPresetDisplay(preset);
-                ShowToast("正在一键创建：" + FormatPresetShort(preset));
+                // The button in the bar says so itself.
+                if (!fromBar) ShowToast("正在创建房间：" + FormatPresetShort(preset));
                 return true;
             }
             catch (Exception ex)
