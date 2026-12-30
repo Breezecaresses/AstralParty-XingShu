@@ -60,6 +60,7 @@ internal static class TeamPickTests
         Rows();
         Aside();
         AsideAnywhere();
+        AsideForChips();
         Slips();
         Screen();
         Moves();
@@ -435,6 +436,53 @@ internal static class TeamPickTests
             Check(!rows || aside.Y == 0f, "Not out of their row");
             Check(box.Y >= Math.Min(StepAside.Highest, home.Y) && box.Bottom <= Math.Max(StepAside.Lowest, home.Bottom), "Not off the screen");
         }
+    }
+
+    // The strip with the chips hangs below the buttons, where it leaves the tickets alone. When it is too long
+    // for that it goes to their left, which is where the third ticket is.
+    private static void AsideForChips()
+    {
+        const float width = 1920f, height = 1080f, wide = 78f, over = 14f;
+        int met = 0;
+        foreach (bool phone in new[] { false, true })
+            foreach (bool versus in new[] { false, true })
+                for (int end = 0; end <= 2; end++)
+                    for (int count = 1; count <= 3; count++)
+                        foreach (TeamPickOffer offer in new[] { Offer(TeamPickKind.Chips, 3), Offer(TeamPickKind.Shop, 4) })
+                        {
+                            float size = phone ? 1.2f : 1f, scale = phone ? 1.22f : 1f, half = wide * scale * .5f;
+                            SideColumnPlace column = SideColumnPlace.Usual(width, phone, versus);
+                            var sheets = new List<TeamPickSheet>();
+                            for (int i = 0; i < count; i++) sheets.Add(Lay(offer, TeamPickStyle.Slip, size));
+                            var tops = new float[count];
+                            TeamPickStack.Down(sheets, TeamPickLook.SlipTop, size, tops);
+                            PanelBox bounds = sheets[0].Bounds;
+                            float x = column.Below(0).X - 13f - sheets[0].Paper.Right + bounds.X, y = tops[0] + bounds.Y;
+                            var home = new PanelBox(x, y, bounds.W, tops[count - 1] + sheets[count - 1].Bounds.Bottom - y);
+                            string where = (phone ? "phone" : "desktop") + (versus ? ", versus" : "") + ", " + end + " buttons, " + count + " tickets";
+
+                            PanelBox below = column.Below(end);
+                            float left = Math.Min(width - 2f * half - 4f, below.MiddleX - half), top = below.Y + over * scale + 6f;
+                            var usual = new StepAside();
+                            usual.Choose(home, new[] { new PanelBox(left, top - over * scale, 2f * half, height - 252f - top + over * scale) }, 609f, width, false, 0f);
+                            Check(usual.X == 0f && usual.Y == 0f, "Below the buttons it is not in the way: " + where);
+
+                            for (float high = 60f; high <= 480f; high += 20f)
+                                foreach (int pictures in new[] { 0, 2, 4 })
+                                {
+                                    float at = Math.Min(below.Y, height - 252f - high);
+                                    List<PanelBox> taken = Messages(pictures, 0);
+                                    taken.Add(new PanelBox(below.X - 2f * half - 8f, at - over * scale, 2f * half, high + over * scale));
+                                    if (!Clear(home, taken)) met++;
+                                    var aside = new StepAside();
+                                    aside.Choose(home, taken, 609f, width, false, 0f);
+                                    PanelBox box = At(home, aside);
+                                    Check(Clear(box, taken), "They make room for the chips: " + where + ", " + high + ", " + pictures + " pictures");
+                                    Check(box.X >= 609f && box.Y >= StepAside.Highest && box.Bottom <= StepAside.Lowest, "They stay where there is room: " + where);
+                                    Check((aside.X == 0f && aside.Y == 0f) == Clear(home, taken), "They only move if they have to: " + where);
+                                }
+                        }
+        Check(met > 100, "It does get in their way: " + met);
     }
 
     private static TeamPickMove[] Laid(TeamPickStyle style)

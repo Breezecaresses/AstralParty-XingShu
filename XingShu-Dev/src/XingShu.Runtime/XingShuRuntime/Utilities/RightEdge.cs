@@ -39,7 +39,11 @@ internal static class RightEdge
 
     internal static void Chips(List<PanelBox> into)
     {
-        if (Seen(Strip) && Strip.alpha > 0f) into.Add(On(Strip));
+        if (!Seen(Strip) || Strip.alpha <= 0f) return;
+        PanelBox strip = On(Strip);
+        // The tag stands out above it.
+        float over = strip.W * InsightStrip.Over / InsightStrip.Width;
+        into.Add(new PanelBox(strip.X, strip.Y - over, strip.W, strip.H + over));
     }
 
     // What a tile or the building on it does.
