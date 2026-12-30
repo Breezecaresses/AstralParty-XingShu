@@ -25,9 +25,9 @@
 </p>
 
 <p align="center">
-  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.13/XingShu_Hub_0.3.13_x64-setup.exe">⚡ 国内高速直链（桌面端安装版 v0.3.13）</a> ·
-  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.13/XingShu_Desktop_0.3.13.zip">桌面端便携包 ZIP</a> ·
-  <a href="https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.13">GitHub Releases</a> ·
+  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.14/XingShu_Hub_0.3.14_x64-setup.exe">⚡ 国内高速直链（桌面端安装版 v0.3.14）</a> ·
+  <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.14/XingShu_Desktop_0.3.14.zip">桌面端便携包 ZIP</a> ·
+  <a href="https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.14">GitHub Releases</a> ·
   <a href="https://github.com/Breezecaresses/AstralParty-XingShu-Android">📱 安卓手机版独立仓库</a> ·
   <a href="https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/">在线网页版</a> ·
   <a href="docs/README.md">文档与验证记录</a> ·
@@ -41,16 +41,16 @@
 
 ## 正式版本
 
-[⚡ 自有服务器 CDN 直链下载 v0.3.13（推荐）](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.13/XingShu_Hub_0.3.13_x64-setup.exe) · [GitHub Release v0.3.13](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.13)（详见[发布记录](docs/records/RELEASE_0.3.13.md)），同步适配《吉星派对》`3.3.0`（资源版本 `232`）。
+[⚡ 自有服务器 CDN 直链下载 v0.3.14（推荐）](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.14/XingShu_Hub_0.3.14_x64-setup.exe) · [GitHub Release v0.3.14](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.14)（详见[发布记录](docs/records/RELEASE_0.3.14.md)），同步适配《吉星派对》`3.3.0`（资源版本 `232`）。
 
 | 平台 | 获取方式 | 说明 |
 | --- | --- | --- |
-| **Windows 桌面端** | [⚡ 国内直链 setup.exe](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.13/XingShu_Hub_0.3.13_x64-setup.exe) / [⚡ 国内直链便携 ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.13/XingShu_Desktop_0.3.13.zip)（[GitHub 备选](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.13)） | **纯启动器 + 原生精细皮肤包管理（`skin_pack`）+ 游戏更新本地自动适配**：原生支持星枢精细皮肤运行框架（`xingshu/skins/` 单包跨 PC 四渠道/PE 通用安装、启停、无损替换旧版与一键卸载），内置 **42 项独立官方模块**（线上热更核心 `r9.09`）、全栈星枢评分 v3、社区 SDK `1.4.0`、星枢云端托管观战池、**「格子 / 靠边」局内设置中心**与 **8 种像素小人悬浮球**。 |
+| **Windows 桌面端** | [⚡ 国内直链 setup.exe](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.14/XingShu_Hub_0.3.14_x64-setup.exe) / [⚡ 国内直链便携 ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/desktop-releases/v0.3.14/XingShu_Desktop_0.3.14.zip)（[GitHub 备选](https://github.com/Breezecaresses/AstralParty-XingShu/releases/tag/v0.3.14)） | **纯启动器 + 原生精细皮肤包管理（`skin_pack`）+ 游戏更新本地自动适配**：原生支持星枢精细皮肤运行框架（`xingshu/skins/` 单包跨 PC 四渠道/PE 通用安装、启停、无损替换旧版与一键卸载），内置 **42 项独立官方模块**（线上热更核心 `r9.10`）、全栈星枢评分 v3、社区 SDK `1.4.0`、星枢云端托管观战池、**「格子 / 靠边」局内设置中心**与 **8 种像素小人悬浮球**。 |
 | **在线网页版** | [astralparty-xingshu.lanxichaxu.cn/xingshu-hub](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/) | 首屏预取加速与缓存复用：社区**模组 / 卡牌 / 皮肤 / C# 插件工坊**与启动器一键拉起安装、合作局默认口径全 18 项外层排行统计与海报导出、`.rep` / 对局编号回放深度复盘（含星枢评分 v3 与团队增益拆解）、UID 个人档案、星枢平台账号与 QQ 机器人接入指南。 |
-| **安卓手机端（独立仓库）** | [⚡ 国内直链 v0.4.2 APK](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.4.2/XingShu_Android_0.4.2.apk) / [⚡ 国内直链 ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.4.2/XingShu_Android_0.4.2.zip) / **[GitHub Releases](https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases)** | 手机端源码与更新已独立拆分至 **[AstralParty-XingShu-Android](https://github.com/Breezecaresses/AstralParty-XingShu-Android)**（启动器 `v0.4.2` 原生支持精细皮肤包 / 线上热更核心 `android-preview9.13`）：**星枢精细皮肤运行框架（SkinEngine，后台 JNI 音频线程 + 贴图内存减半 + 对象池零卡顿）**、**立绘版本按角色/单皮指定**、**局内跳过冗长动画演出**、**星枢评分 v3**、游戏内大厅交互式更新弹窗与免权限直连热更新、多渠道与 Root/无线 ADB/Shizuku 三通道、42 项官方模块。详见[手机安装说明](docs/guides/ANDROID_PHONE_INSTALL.md)。 |
+| **安卓手机端（独立仓库）** | [⚡ 国内直链 v0.4.2 APK](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.4.2/XingShu_Android_0.4.2.apk) / [⚡ 国内直链 ZIP](https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime/android-releases/v0.4.2/XingShu_Android_0.4.2.zip) / **[GitHub Releases](https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases)** | 手机端源码与更新已独立拆分至 **[AstralParty-XingShu-Android](https://github.com/Breezecaresses/AstralParty-XingShu-Android)**（启动器 `v0.4.2` 原生支持精细皮肤包 / 线上热更核心 `android-preview9.14`）：**星枢精细皮肤运行框架（SkinEngine，后台 JNI 音频线程 + 贴图内存减半 + 对象池零卡顿）**、**立绘版本按角色/单皮指定**、**局内跳过冗长动画演出**、**星枢评分 v3**、游戏内大厅交互式更新弹窗与免权限直连热更新、多渠道与 Root/无线 ADB/Shizuku 三通道、42 项官方模块。详见[手机安装说明](docs/guides/ANDROID_PHONE_INSTALL.md)。 |
 
 > [!NOTE]
-> 核心框架（**星枢官方插件 Mod**）已彻底解耦并独立托管：发布新版核心插件或适配游戏新版本时，电脑 Hub 与手机 APK 均可在「模组」页直接在线热更核心插件，手机端自 `preview8.99` 起更支持游戏内免权限直连热更，无需重装启动器。详见[v0.3.13 发布记录](docs/records/RELEASE_0.3.13.md)与[发布打包说明](docs/guides/RELEASE_PACKAGING.md)。
+> 核心框架（**星枢官方插件 Mod**）已彻底解耦并独立托管：发布新版核心插件或适配游戏新版本时，电脑 Hub 与手机 APK 均可在「模组」页直接在线热更核心插件，手机端自 `preview8.99` 起更支持游戏内免权限直连热更，无需重装启动器。详见[v0.3.14 发布记录](docs/records/RELEASE_0.3.14.md)与[发布打包说明](docs/guides/RELEASE_PACKAGING.md)。
 
 ---
 
@@ -59,15 +59,17 @@
 **AstralParty-XingShu（星枢）** 是面向《Astral Party》（吉星派对）的多端纯启动器、模组工坊、回放分析平台与模块化游戏增强套件：
 
 1. **AstralParty-Hub（桌面端 & 网页版）**：基于 Tauri 2 + Rust + React 19 + TypeScript 构建。桌面端默认以纯净启动器运行，内置游戏更新本地自动适配引擎（官方热更/版本更新后无需等待发版即可在本地迁移核心与挂钩）、万能本地 Mod 自动适配引擎（跨版本 Catalog 反查、中文改名 `CAB-*` 指纹匹配、RML `mod.json` 原生补丁解析、贴图无损转 `modimg`、`.rar`/加密包安全预检解压与托管程序集校验）、远端核心清单独立热更新、星枢云端托管观战池、全 PC 端口双开观战、`.rep` 逐帧回放复盘与社区工坊联动。
-2. **星枢官方插件 Mod（`r9.09` 电脑端 / `android-preview9.13` 手机端，C# / Unity）**：独立可热更新游戏内插件核心，内置 **SkinEngine 精细皮肤运行框架**与 **42 项**可单独开关或一键安装的官方功能模块及双端统一的**「格子 / 靠边」局内功能中心**。
-3. **安卓纯启动器（独立仓库 `AstralParty-XingShu-Android`，Kotlin / Jetpack Compose）**：`v0.4.2` 全新「纸 / 夜」UI v2 与原生精细皮肤包支持，支持 Root / 本机无线 ADB / Shizuku 三特权通道、远端 `android-core-manifest.json` 核心热更（搭配 `preview9.13` 游戏内免权限直连热更新）、平板横屏适配、42 项官方模块与 PE 模组工坊。
+2. **星枢官方插件 Mod（`r9.10` 电脑端 / `android-preview9.14` 手机端，C# / Unity）**：独立可热更新游戏内插件核心，内置 **SkinEngine 精细皮肤运行框架**与 **42 项**可单独开关或一键安装的官方功能模块及双端统一的**「格子 / 靠边」局内功能中心**。
+3. **安卓纯启动器（独立仓库 `AstralParty-XingShu-Android`，Kotlin / Jetpack Compose）**：`v0.4.2` 全新「纸 / 夜」UI v2 与原生精细皮肤包支持，支持 Root / 本机无线 ADB / Shizuku 三特权通道、远端 `android-core-manifest.json` 核心热更（搭配 `preview9.14` 游戏内免权限直连热更新）、平板横屏适配、42 项官方模块与 PE 模组工坊。
 
 ---
 
-## v0.3.13 核心功能亮点
+## v0.3.14 核心功能亮点
 
-- **星枢精细皮肤运行框架（SkinEngine · PC `r9.09` / 安卓 `preview9.13` 全栈上线）**：无需改动任何原版 AssetBundle，通过标准 `xingshu/skins/` 目录实现 30fps 骨骼小人、手绘攻击连招、自定义战斗舞台、动态樱花/粒子/刀光特效导演（`SkinVfxDirector`）、角色配音与自定义战斗 BGM 接管（PC 零 P/Invoke 并发音频后端 + 安卓独立后台 JNI 线程 `MediaPlayer` 池），配套移动端 `markNonReadable` 显存减半、错峰预热与对象池化实现进出战斗零卡顿。
-- **双端启动器原生支持精细皮肤包（PC `v0.3.13` / 安卓 `v0.4.2`）**：桌面 Hub 与安卓启动器均已支持工坊及本地 `skin.json` 精细皮肤包的安全白名单校验、一键安装、无损启停与一键卸载，支持从旧版 `bundle_mod` 平滑自动还原并切换为精细皮肤包（PC 四渠道与 PE 手机端单包通用）。
+- **桌面端「数据 / 工具与记录」界面修复（PR #49）**：修复反馈小猫 `.xs-cat` 全局样式碰撞导致的目录网格错位，并内置样式防重名自动化测试。
+- **局内安全领奖、观战统计补全与界面清爽重构（PR #46–#48 / #50）**：懒人助手严格只领取游戏官方开放入口可点到的奖励（同步对齐 QQ 机器人与工坊说明）；中途观战/重连补全整局对局统计；房间观战按钮与快捷建房栏重绘；局内组队与星枢标记移至屏边、点赞与查看主页统一收进对局 Esc 菜单。
+- **星枢精细皮肤运行框架（SkinEngine · PC `r9.10` / 安卓 `preview9.14` 全栈上线）**：无需改动任何原版 AssetBundle，通过标准 `xingshu/skins/` 目录实现 30fps 骨骼小人、手绘攻击连招、自定义战斗舞台、动态樱花/粒子/刀光特效导演（`SkinVfxDirector`）、角色配音与自定义战斗 BGM 接管（PC 零 P/Invoke 并发音频后端 + 安卓独立后台 JNI 线程 `MediaPlayer` 池），配套移动端 `markNonReadable` 显存减半、错峰预热与对象池化实现进出战斗零卡顿。
+- **双端启动器原生支持精细皮肤包（PC `v0.3.14` / 安卓 `v0.4.2`）**：桌面 Hub 与安卓启动器均已支持工坊及本地 `skin.json` 精细皮肤包的安全白名单校验、一键安装、无损启停与一键卸载，支持从旧版 `bundle_mod` 平滑自动还原并切换为精细皮肤包（PC 四渠道与 PE 手机端单包通用）。
 
 - **三端一体化反馈与脱敏诊断包（PR #42 / 安卓 PR #2）**：桌面端、安卓端与网页端共享反馈清单与管理员处理，支持一键导出自动脱敏的诊断 ZIP、按账号隔离草稿、游戏更新状态细化与可选主页公告。
 - **局内 8 项核心模块升级（PR #37–#41 / #43–#45）**：队友手牌「单排大图」、彩色名字个人资料原生左侧标签页、信誉和车队页面重构、角色伤害理解攻击旁黄色加成标与右侧窄条、立绘版本支持 39 组 89 版历史立绘按需下载与 SHA-256 校验、开局前等待房卡片与手机点按详情卡重做，以及自由镜头缩小全图保持怪物名牌可读。
