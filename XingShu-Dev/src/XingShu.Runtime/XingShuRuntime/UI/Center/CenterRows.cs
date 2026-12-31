@@ -23,6 +23,8 @@ internal sealed partial class CenterWindow
 
     private float DrawFeature(CenterNode into, CenterFeature feature, float x, float y, float w, bool picture, bool head)
     {
+        CenterOwner owner = OwnerOf(feature);
+        if (owner != null) return DrawOwner(into, feature, owner, x, y, w, picture);
         bool on = IsOn(feature), has = HasSwitch(feature);
         bool idle = !on && has && feature.SumOf == null;
         List<CenterItem> first = ShownOf(feature, feature.First), more = ShownOf(feature, feature.More);
@@ -50,6 +52,7 @@ internal sealed partial class CenterWindow
         into.Prose(feature.What, x, y, w, what, 17f, CenterInk.Soft);
         y += what + 12f;
 
+        if (feature.Owners.Length > 0) return DrawOwners(into, feature, x, y, w);
         if (idle && (first.Count > 0 || places.Count > 0)) y = DrawIdle(into, feature, x, y, w);
         foreach (CenterItem item in first) y = DrawItem(into, feature, item, x, y, w, idle);
         if (more.Count == 1) y = DrawItem(into, feature, more[0], x, y, w, idle);
@@ -64,6 +67,72 @@ internal sealed partial class CenterWindow
             y += 52f;
         }
         return feature.Thanks == null ? y : DrawFoot(into, feature.Thanks, x, y, w);
+    }
+
+    // ── The characters of a feature ──
+
+    // Only those that something has been made for.
+    private float DrawOwners(CenterNode into, CenterFeature feature, float x, float y, float w)
+    {
+        const float High = 92f;
+        foreach (CenterOwner owner in feature.Owners)
+        {
+            CenterOwner own = owner;
+            CenterNode line = into.Group(x, y, w, High, owner.Id);
+            line.Plate = CenterPlate.PickOff;
+            line.Click(() => ShowOwner(own.Id), owner.Name);
+            DrawFigure(line, owner, 11f, 11f, High - 22f);
+            line.Words(Cut(owner.Name, 22f, w - High - 60f), High + 4f, 15f, w - High - 56f, 32f, 22f, CenterInk.White);
+            string what = null;
+            foreach (CenterItem item in feature.First)
+                if (item.Owner == owner.Id && item.Kind == CenterKind.Switch)
+                    what = (what == null ? "" : what + "、") + item.Name + (_world.Store.Item(feature.Id, item.Id)?.On == true ? "" : "（已停用）");
+            line.Add(new CenterNode(CenterShape.Text, High + 4f, 49f, w - High - 56f, 26f) { Text = Cut(what ?? "", 16f, w - High - 60f), Size = 16f, Color = CenterInk.Soft, Plain = true });
+            line.Glyph("right", w - 40f, (High - 24f) * .5f, 24f, CenterInk.Soft);
+            y += High + 10f;
+        }
+        return y;
+    }
+
+    // The pixel figure on a square of the board.
+    private static void DrawFigure(CenterNode into, CenterOwner owner, float x, float y, float size)
+    {
+        CenterNode square = into.Group(x, y, size, size, "figure");
+        square.Plate = Tile;
+        float head = size * .8f;
+        square.Add(new CenterNode(CenterShape.Head, (size - head) * .5f, (size - head) * .5f, head, head) { Value = owner.Hero });
+    }
+
+    private void ShowOwner(string id)
+    {
+        _owner = id;
+        // Its head stands where the line was. That has to be in view.
+        _keep++;
+        Stale = true;
+    }
+
+    private float DrawOwner(CenterNode into, CenterFeature feature, CenterOwner owner, float x, float y, float w, bool picture)
+    {
+        const float High = 60f;
+        Square(into, "back", x, y + 6f, "返回全部角色", () => ShowOwner(null));
+        DrawFigure(into, owner, x + 62f, y, High);
+        into.Words(Cut(owner.Name, 29f, w - 140f), x + 138f, y, w - 138f, High, 29f, CenterInk.White);
+        y += High + 14f;
+        string seen = feature.Id + "/" + owner.Id;
+        List<CenterItem> items = ShownOf(feature, feature.First).FindAll(item => item.Owner == owner.Id);
+        if (picture && CenterPictures.Has(seen))
+        {
+            float high = (float)Math.Round(w * 7f / 16f);
+            CenterNode frame = into.Group(x, y, w, high, "picture");
+            CenterPictures.Draw(frame, seen, items.Exists(item => item.Kind == CenterKind.Switch && _world.Store.Item(feature.Id, item.Id)?.On == true), w, high);
+            frame.Box(CenterPlate.Frame, 0f, 0f, w, high);
+            y += high + 14f;
+        }
+        foreach (CenterItem item in items) y = DrawItem(into, feature, item, x, y, w, false);
+        if (!CanReset(feature, items, new List<CenterItem>())) return y;
+        Rule(into, x, y, w);
+        Link(into, "恢复默认", x, y + 8f, 44f, 17f, () => Reset(feature));
+        return y + 52f;
     }
 
     private bool CanReset(CenterFeature feature, List<CenterItem> first, List<CenterItem> more)

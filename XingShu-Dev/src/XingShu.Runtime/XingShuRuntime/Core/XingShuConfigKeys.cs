@@ -1119,4 +1119,10 @@ internal static class XingShuConfigKeys
 	internal const bool MissionPanelMenuDefault = true;
 	internal const string MissionPanelRoom = "XINGSHU_MISSION_PANEL_ROOM";
 	internal const bool MissionPanelRoomDefault = true;
+
+	// 角色专属模块（hero-tools）里的邦妮事件进度：合作模式里显示“隐匿调查”的阶段
+	internal const string BonnieStagesEnabled = "XINGSHU_BONNIE_STAGES_ENABLED";
+	internal const bool BonnieStagesEnabledDefault = true;
+	internal const string BonnieStagesStyle = "XINGSHU_BONNIE_STAGES_STYLE";
+	internal const string BonnieStagesSize = "XINGSHU_BONNIE_STAGES_SIZE";
 }

@@ -81,6 +81,9 @@ namespace XingShuRuntime.Utilities
         private HandPanelCell _click;
         private bool _moved;
 
+        // The one in the hand, for whoever else puts something there.
+        private static HandPanelView _latest;
+
         /// <summary>It is there, or on its way.</summary>
         internal bool Visible => _look != null && _order.Visible;
 
@@ -108,6 +111,26 @@ namespace XingShuRuntime.Utilities
             lift = home ? 0f : _lift;
             _moved = false;
             return moved;
+        }
+
+        /// <summary>
+        /// Whether the panel lies over some of this box, in units of the screen, wherever it has been moved to and with its second
+        /// row. It is bent, so the box around all of it would be far too large.
+        /// </summary>
+        internal static bool Over(PanelBox box)
+        {
+            HandPanelView panel = _latest;
+            if (panel == null || !panel.Visible || !PanelParts.OnScreen(panel._board)) return false;
+            const int across = 14, down = 6;
+            for (int i = 0; i <= across; i++)
+            {
+                for (int k = 0; k <= down; k++)
+                {
+                    Vector2 at = panel._cards.GlobalToLocal(GRoot.inst.LocalToGlobal(new Vector2(box.X + box.W * i / across, box.Y + box.H * k / down)));
+                    if (panel._look.At(at.x, at.y, false) != HandPanelCell.None) return true;
+                }
+            }
+            return false;
         }
 
         // ---------- The pointer ----------
@@ -387,6 +410,7 @@ namespace XingShuRuntime.Utilities
             Hide();
             _board?.Dispose();
             _catcher?.Dispose();
+            if (_latest == this) _latest = null;
             _hand = null;
             _cards = _board = _catcher = null;
             _painters.Clear();
@@ -406,6 +430,7 @@ namespace XingShuRuntime.Utilities
             Dispose();
             _order = order;
             _hand = hand;
+            _latest = this;
             _cards = hand.container_Card;
 
             _board = new GComponent { name = "XINGSHU_HandPanel", touchable = false, visible = false };

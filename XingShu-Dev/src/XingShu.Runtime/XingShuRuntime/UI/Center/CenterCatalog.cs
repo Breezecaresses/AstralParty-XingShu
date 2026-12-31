@@ -25,6 +25,15 @@ internal sealed class CenterItem
     internal string Shortcut;
     // Cannot be undone, so the button asks once more.
     internal bool Twice;
+    // The character it belongs to.
+    internal string Owner;
+}
+
+/// <summary>A character that something has been made for. Its picture is made by the name of the feature and its own, as "hero-tools/bonnie".</summary>
+internal sealed class CenterOwner
+{
+    internal string Id, Name;
+    internal int Hero;
 }
 
 /// <summary>A feature of the centre: a tile of the board, a line of the side list.</summary>
@@ -40,6 +49,8 @@ internal sealed class CenterFeature
     // Those of them that its switch never turns on by itself, only back on after it has turned them off.
     internal string[] ByHand = new string[0];
     internal CenterItem[] First = new CenterItem[0], More = new CenterItem[0];
+    // It is about characters: these are shown first, and the settings of each after a click.
+    internal CenterOwner[] Owners = new CenterOwner[0];
     // The parts of it that can be put somewhere else on the screen, under Feature/Id.
     internal string[] Places = new string[0];
     // Name, shortcut.
@@ -100,6 +111,12 @@ internal static class CenterCatalog
         item.When = choice;
         item.WhenOption = option;
         return item;
+    }
+
+    private static CenterItem[] For(string owner, params CenterItem[] items)
+    {
+        foreach (CenterItem item in items) item.Owner = owner;
+        return items;
     }
 
     private static CenterItem Twice(CenterItem item)
@@ -432,6 +449,18 @@ internal static class CenterCatalog
                 S("left", "对局菜单里显示“主页”按钮", "按 Esc 或点左上角的菜单，左边会列出每位玩家，自己也在里面"),
                 S("hero", "选人界面也显示“主页”按钮"),
             },
+        },
+
+        // What has been made for one character. The page shows the characters, and the settings of one after a click.
+        // Another character is one more line of Owners, with its settings in For; what it does is a switch, also in SumOf.
+        new CenterFeature
+        {
+            Group = "team", Id = "hero-tools", Tab = 49, Title = "角色|专属", Old = "隐匿调查 真相揭露 调查目标 阶段", SumOf = new[] { "bonnie" },
+            What = "为某一个角色单独做的功能，不玩那个角色时不会显示。选一个角色来设置。",
+            Owners = new[] { new CenterOwner { Id = "bonnie", Hero = 127, Name = "邦妮" } },
+            First = For("bonnie",
+                S("bonnie", "事件进度", "合作模式里显示“隐匿调查”到了哪个阶段，下次击倒调查目标会推进到哪里。鼠标停在上面，或在手机上点一下，可以看每个阶段的效果"),
+                Live(G("bonnie-style", "样式", null, "四瓣花", "旗子楼梯", "案件剪报")), R("bonnie-size", "大小", 60, 130, 5, hint: "会挡住手牌时自动缩小")),
         },
 
         // ── 自动处理 ──
