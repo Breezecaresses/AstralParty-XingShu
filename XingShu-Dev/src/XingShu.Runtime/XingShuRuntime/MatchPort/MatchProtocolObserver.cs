@@ -162,6 +162,12 @@ namespace XingShuRuntime.MatchPort
         /// </summary>
         internal static Func<long, bool> ShouldSuppressForeignPlayer;
 
+        /// <summary>
+        /// The server has triggered an event: for whom, and which one. Whoever wants to know listens here. A second module
+        /// that wraps the same message would wrap this one and be wrapped by it, and they would call each other for ever.
+        /// </summary>
+        internal static event Action<long, int> EventTriggered;
+
         internal static bool IsForeignPlayerSuppressed(long playerId)
         {
             if (playerId <= 0L) return false;
@@ -420,6 +426,7 @@ namespace XingShuRuntime.MatchPort
                         {
                             if (model != null && IsForeignPlayerSuppressed(model.PlayerId)) return UniTask.CompletedTask;
                             try { if (err == 0 && model != null) OwnShops.Happened(model.EventId); } catch { }
+                            try { if (err == 0 && model != null) EventTriggered?.Invoke(model.PlayerId, model.EventId); } catch { }
                             return _prevTriggerEvent != null
                                 ? ShieldRpcCallback(() => _prevTriggerEvent(model, err, dispatch), "MatchProtocolObserver.TriggerEvent")
                                 : UniTask.CompletedTask;

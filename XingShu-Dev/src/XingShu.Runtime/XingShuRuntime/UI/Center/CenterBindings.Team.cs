@@ -101,6 +101,12 @@ private static void BindTeam(CenterStore s)
     s.Place("player-star-buffs/buffs", TeamPanelPlace("状态图标", PanelPlace.Buffs));
     s.Place("player-star-buffs/chips", TeamPanelPlace("重点筹码", PanelPlace.Chips));
 
+    // ── hero-tools ──
+    CenterPictures.BonnieStyle = () => (int)BonnieStagesRuntime.Style;
+    s.Switch("hero-tools/bonnie", () => BonnieStagesRuntime.IsEnabled, on => BonnieStagesRuntime.IsEnabled = on, XingShuConfigKeys.BonnieStagesEnabledDefault);
+    s.Choice("hero-tools/bonnie-style", () => (int)BonnieStagesRuntime.Style, i => BonnieStagesRuntime.Style = (BonnieStyle)i, 0);
+    s.Percent("hero-tools/bonnie-size", () => BonnieStagesRuntime.Size, v => BonnieStagesRuntime.Size = v, 1f);
+
     // ── battle-stats ──
     s.Switch("battle-stats/on",
         () => XingShuConfigService.GetBool(XingShuConfigKeys.MatchObserveEnabled, XingShuConfigKeys.MatchObserveEnabledDefault),

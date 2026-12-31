@@ -23,6 +23,8 @@ internal sealed partial class CenterWindow
     // Something changed that is not in the settings, so it has to be drawn again.
     internal bool Stale = true;
 
+    // The character whose settings are shown, in a feature that is about characters.
+    private string _owner;
     // The page of the full settings in front of the window, with its name.
     private string _page;
     private string _news;
@@ -145,6 +147,7 @@ internal sealed partial class CenterWindow
         if ((id == LookPage || id == KeysPage) && Query.Length > 0 && !AnyHit()) Query = "";
         if (Chosen != id) _drafts.Clear();
         Chosen = id;
+        _owner = null;
         _keep++;
         Stale = true;
     }
@@ -157,6 +160,7 @@ internal sealed partial class CenterWindow
             if (id == KeysPage) _world.CancelKey();
             if (id == KeysPage || id == LookPage) _railGroup = null;
             Chosen = "";
+            _owner = null;
             Stale = true;
         }
         else
@@ -181,6 +185,7 @@ internal sealed partial class CenterWindow
         }
         if (best == null) return;
         if (Chosen != best.Id) Choose(best.Id);
+        if (OwnerOf(best) == null) _owner = Sought(best)?.Id;
         // What was looked for is under the fold.
         if (most == 1)
             foreach (CenterItem item in best.More)
@@ -207,7 +212,7 @@ internal sealed partial class CenterWindow
     {
         string looked = Bare(Query);
         if (looked.Length == 0 || Bare(feature.Title).Contains(looked)) return 3;
-        if (Bare(feature.Old).Contains(looked)) return 2;
+        if (Bare(feature.Old).Contains(looked) || Array.Exists(feature.Owners, one => Bare(one.Name).Contains(looked))) return 2;
         if (Bare(feature.What).Contains(looked)) return 1;
         foreach (CenterItem item in feature.First)
             if (Mentions(item)) return 1;
@@ -215,6 +220,17 @@ internal sealed partial class CenterWindow
             if (Mentions(item)) return 1;
         return 0;
     }
+
+    // The character that is looked for, by its name or by one of its settings.
+    private CenterOwner Sought(CenterFeature feature)
+    {
+        string looked = Bare(Query);
+        if (looked.Length == 0) return null;
+        return Array.Find(feature.Owners, one => Bare(one.Name).Contains(looked)) ??
+            Array.Find(feature.Owners, one => Array.Exists(feature.First, item => item.Owner == one.Id && Mentions(item)));
+    }
+
+    private CenterOwner OwnerOf(CenterFeature feature) => Array.Find(feature.Owners, one => one.Id == _owner);
 
     private bool AnyHit()
     {
@@ -281,6 +297,7 @@ internal sealed partial class CenterWindow
         else if (_crediting) EndCrediting();
         else if (QuickOpen) QuickOpen = false;
         else if (Query.Length > 0) Query = "";
+        else if (_owner != null) _owner = null;
         else _world.Close();
         Stale = true;
     }
@@ -313,6 +330,8 @@ internal sealed partial class CenterWindow
 
     private void Reset(CenterFeature feature)
     {
+        CenterOwner owner = OwnerOf(feature);
+        string name = "“" + (owner?.Name ?? feature.Name) + "”";
         _parted.Remove(feature.Id);
         var back = new List<Action>();
         CenterBinding on = feature.SumOf == null ? _world.Store.Item(feature.Id, "on") : null;
@@ -325,7 +344,7 @@ internal sealed partial class CenterWindow
         foreach (CenterItem item in items)
         {
             CenterBinding binding = _world.Store.Item(feature.Id, item.Id);
-            if (binding == null) continue;
+            if (binding == null || owner != null && item.Owner != owner.Id) continue;
             Restore(binding, back);
             if (binding.Each != null)
                 foreach (CenterBinding each in binding.Each) Restore(each, back);
@@ -347,10 +366,10 @@ internal sealed partial class CenterWindow
         }
         if (back.Count == 0)
         {
-            Say("“" + feature.Name + "”已经是默认设置");
+            Say(name + "已经是默认设置");
             return;
         }
-        Say("“" + feature.Name + "”已恢复默认", () =>
+        Say(name + "已恢复默认", () =>
         {
             // The last change first: a choice may decide what the others mean.
             for (int i = back.Count - 1; i >= 0; i--) back[i]();

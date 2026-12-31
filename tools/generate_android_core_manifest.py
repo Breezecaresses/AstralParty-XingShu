@@ -33,6 +33,7 @@ MODULE_GROUP_BY_ID = {
     "skill-choice-showcase": "对局信息",
     "party-detector": "对局信息",
     "battle-profile": "对局信息",
+    "hero-tools": "对局信息",
     "mission-panel": "对局信息",
     "action-guard": "对局信息",
     "replay-player": "对局信息",

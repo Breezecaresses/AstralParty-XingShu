@@ -515,6 +515,11 @@ internal sealed class ScreenReader
 				Add(s, On(uIBattleInfo_Com_PVEProgress.list_Task, 0f, 0f, uIBattleInfo_Com_PVEProgress.list_Task.width, uIBattleInfo_Com_PVEProgress.list_Task.height));
 			}
 		}
+		GObject stages = uIBattleInfoPanel.GetChild(BonnieView.LayerName);
+		if (stages != null && Seen(stages))
+		{
+			Add(s, On(stages, 0f, 0f, stages.width, stages.height));
+		}
 		Players(uIBattleInfoPanel, s);
 	}
 
