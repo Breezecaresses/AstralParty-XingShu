@@ -403,7 +403,9 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
             if (!Open(offer)) return;
             At(cards, (cards.contentPane as UILandShopWindow)?.btn_Leave);
             int cheapest = offer.Prices.Count == 0 ? NoCards : offer.Cheapest;
-            if (fee && !offer.Remote && MutatorAidPolicy.Fee(Param(MutatorAid.Fee, 0, -2), gold, cheapest, offer.Bought, out MutatorSaying lost)) _till.Sayings.Add(lost);
+            // When the auto-skip question is already standing beside the leave button with the fee, do not repeat it on top of it.
+            bool askShown = GRoot.inst?.GetChild("XINGSHU_SkipAsk") is GComponent ask && PanelParts.OnScreen(ask);
+            if (fee && !offer.Remote && !askShown && MutatorAidPolicy.Fee(Param(MutatorAid.Fee, 0, -2), gold, cheapest, offer.Bought, out MutatorSaying lost)) _till.Sayings.Add(lost);
             // Whether or not that is said, it is taken before the end of the turn.
             if (!offer.Remote && !offer.Bought && _info.RoomTerms.Contains(MutatorAidPolicy.Term(MutatorAid.Fee))) owed = Param(MutatorAid.Fee, 0, -2);
         }
@@ -697,6 +699,10 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
             {
                 Block(chips.btn_Cancel, _around);
                 Block(chips.btn_Sure, _around);
+            }
+            else if (_shop is LandShopWindow && GRoot.inst.GetChild("XINGSHU_SkipAsk") is GComponent ask && PanelParts.OnScreen(ask) && ask.numChildren > 0)
+            {
+                Block(ask.GetChildAt(0), _around);
             }
             return;
         }

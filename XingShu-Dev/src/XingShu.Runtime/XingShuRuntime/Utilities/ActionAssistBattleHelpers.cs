@@ -180,6 +180,7 @@ namespace XingShuRuntime.Utilities
         internal void Dispose()
         {
             DisposeVisuals();
+            CardClock.Ready(null, false, 0d);
             ResetBattleSessionState();
         }
 
@@ -402,8 +403,11 @@ namespace XingShuRuntime.Utilities
             try
             {
                 if (gm.room.curRoomInfo?.RoomTerms == null || !gm.room.curRoomInfo.RoomTerms.Contains(ShopFeeMutator)) return 0;
-                if (StaticConfigure.Mutator?.InfoDict == null || !StaticConfigure.Mutator.InfoDict.TryGetValue(ShopFeeMutator, out var mutator) || mutator.Params.Count == 0) return 0;
-                int gold = gm.battle.GetSelfPlayerData()?.Property?.gold?.Value ?? 0, fee = Math.Abs(mutator.Params[0]);
+                int fee = StaticConfigure.Mutator?.InfoDict != null
+                    && StaticConfigure.Mutator.InfoDict.TryGetValue(ShopFeeMutator, out var mutator)
+                    && mutator?.Params != null && mutator.Params.Count > 0
+                    ? Math.Abs(mutator.Params[0]) : 2;
+                int gold = gm.battle.GetSelfPlayerData()?.Property?.gold?.Value ?? 0;
                 return SkipAsk.FeeMatters(fee, gold, offer, _ask.Asked) ? Math.Min(fee, gold) : 0;
             }
             catch (Exception ex)
@@ -421,7 +425,9 @@ namespace XingShuRuntime.Utilities
                 if (monster.player?.Hero == null || StaticConfigure.Monster?.InfoDict == null
                     || !StaticConfigure.Monster.InfoDict.TryGetValue(monster.player.Hero.HeroId, out var info)
                     || info.GetBattlePassiveSkills()?.Contains(LetGoSkill) != true) return null;
-                string name = StaticConfigure.Skill.InfoDict.TryGetValue(LetGoSkill, out var skill) && skill.Params.Count > 0
+                string name = StaticConfigure.Skill?.InfoDict != null
+                    && StaticConfigure.Skill.InfoDict.TryGetValue(LetGoSkill, out var skill)
+                    && skill?.Params != null && skill.Params.Count > 0
                     ? GameTextResolver.GetBuffName(skill.Params[0]) : "";
                 return string.IsNullOrEmpty(name) ? "问题学生" : name.Trim('【', '】');
             }
@@ -508,8 +514,8 @@ namespace XingShuRuntime.Utilities
             long sn = gm?.land?.CardShopAction?.Sn ?? 0L;
             RoomInfo room = gm?.room?.curRoomInfo;
             if (sn == 0L || room == null) return false;
-            // In these the game sets no clock, see OperationTimer.ActionDownTime.
-            if (FieldClocks == null || room.IsCampaign() || room.MapType == 10 || room.MapType == 13) return true;
+            // In these the game sets no clock, see OperationTimer.ActionDownTime and TutorialLandPveshop.
+            if (FieldClocks == null || room.IsCampaign() || room.MapType == 2 || room.MapType == 10 || room.MapType == 13) return true;
             return FieldClocks.GetValue(null) is IDictionary clocks && clocks.Contains(sn);
         }
 

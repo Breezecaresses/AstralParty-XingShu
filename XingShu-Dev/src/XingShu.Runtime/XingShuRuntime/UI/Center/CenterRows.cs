@@ -88,7 +88,7 @@ internal sealed partial class CenterWindow
                 if (item.Owner == owner.Id && item.Kind == CenterKind.Switch)
                     what = (what == null ? "" : what + "、") + item.Name + (_world.Store.Item(feature.Id, item.Id)?.On == true ? "" : "（已停用）");
             line.Add(new CenterNode(CenterShape.Text, High + 4f, 49f, w - High - 56f, 26f) { Text = Cut(what ?? "", 16f, w - High - 60f), Size = 16f, Color = CenterInk.Soft, Plain = true });
-            line.Glyph("right", w - 40f, (High - 24f) * .5f, 24f, CenterInk.Soft);
+            line.Glyph("chevron-right", w - 40f, (High - 24f) * .5f, 24f, CenterInk.Soft);
             y += High + 10f;
         }
         return y;

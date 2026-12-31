@@ -119,16 +119,19 @@ internal struct SkipAskSlip
     }
 
     // On all of the paper. Nothing may be pressed through it by mistake.
-    internal bool Covers(float x, float y) => Holds(Corners(Top, Top + Tall, Rim), x, y);
+    internal bool Covers(float x, float y)
+    {
+        float y0 = Top - Rim, y1 = Top + Tall + Rim;
+        if (y < y0 || y > y1) return false;
+        float lean = Slant * Scale / Tall, away = Rim * (float)Math.Sqrt(1f + lean * lean);
+        float down = Tall * lean, more = Rim * lean;
+        float t = (y - y0) / (y1 - y0);
+        float x0 = Left - away + more, x2 = Right + away + more;
+        float x6 = Left - down - away - more, x4 = Right - down + away - more;
+        return x >= x0 + (x6 - x0) * t && x <= x2 + (x4 - x2) * t;
+    }
 
     internal bool OnButton(float x, float y) => Covers(x, y) && y >= ButtonTop - Gap * .5f * Scale;
-
-    private static bool Holds(float[] corners, float x, float y)
-    {
-        if (y < corners[1] || y > corners[5]) return false;
-        float down = (y - corners[1]) / (corners[5] - corners[1]);
-        return x >= corners[0] + (corners[6] - corners[0]) * down && x <= corners[2] + (corners[4] - corners[2]) * down;
-    }
 
     // The corners of the part between two heights, clockwise from the upper left. Its sides lean like those of the other papers.
     private float[] Corners(float from, float to, float grow)

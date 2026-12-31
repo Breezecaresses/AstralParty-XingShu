@@ -58,6 +58,8 @@ internal sealed class SkipAskView : StatsTouch
         _shown = _hot = _wanted = false;
         _button = null;
         _drawn = null;
+        _paper = null;
+        _say = _press = null;
         Remove();
         PanelParts.Drop(ref _layer);
     }
@@ -74,6 +76,13 @@ internal sealed class SkipAskView : StatsTouch
         }
         GObject window = _button;
         while (window.parent != null && window.parent != GRoot.inst) window = window.parent;
+        if (window is Window win && NativeHideUiHelper.IsWindowInHideUi(win))
+        {
+            _shown = false;
+            PanelParts.Show(_layer, false);
+            Point(false);
+            return;
+        }
         int order = window.sortingOrder + 1;
         if (PanelParts.Lost(_layer, GRoot.inst)) Build(order);
         else if (_layer.sortingOrder != order) _layer.sortingOrder = order;
@@ -86,8 +95,9 @@ internal sealed class SkipAskView : StatsTouch
         bool hot = Hover == StatsHit.Open;
         if (_drawn != _text || _pixel != pixel || _hot != hot) Draw(pixel, hot);
 
-        Vector2 top = GRoot.inst.GlobalToLocal(_button.LocalToGlobal(Vector2.zero));
-        Vector2 foot = GRoot.inst.GlobalToLocal(_button.LocalToGlobal(new Vector2(0f, _button.height)));
+        Vector2 corner = _button.pivotAsAnchor ? -Vector2.Scale(_button.pivot, _button.size) : Vector2.zero;
+        Vector2 top = GRoot.inst.GlobalToLocal(_button.LocalToGlobal(corner));
+        Vector2 foot = GRoot.inst.GlobalToLocal(_button.LocalToGlobal(corner + new Vector2(0f, _button.height)));
         PanelBox box = _slip.Bounds;
         float x = Mathf.Max(Mathf.Min(top.x, foot.x) - Away, Margin - box.X);
         float y = PanelGrid.Clamp((top.y + foot.y) * .5f, Margin - box.Y, GRoot.inst.height - Margin - box.Bottom);
@@ -126,7 +136,8 @@ internal sealed class SkipAskView : StatsTouch
     {
         if (!_shown || _drawn == null || _layer == null || _layer.isDisposed) return default;
         float x = at.x - _layer.x, y = at.y - _layer.y;
-        return new StatsArea { Hit = _slip.OnButton(x, y) ? StatsHit.Open : _slip.Covers(x, y) ? StatsHit.Block : StatsHit.None, Index = (int)_what };
+        if (!_slip.Covers(x, y)) return default;
+        return new StatsArea { Hit = _slip.OnButton(x, y) ? StatsHit.Open : StatsHit.Block, Index = (int)_what };
     }
 
     protected override void Click(StatsArea area)
