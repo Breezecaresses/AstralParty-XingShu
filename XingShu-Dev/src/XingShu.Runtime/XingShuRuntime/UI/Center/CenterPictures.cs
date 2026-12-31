@@ -59,6 +59,7 @@ internal static class CenterPictures
         ["megath-damage"] = Moment(280, 150, 400, Megath, true),
         ["skill-choice-showcase"] = Moment(0, 134, 330, SkillChoice),
         ["voice-subtitle"] = Match(280, 330, 400, VoiceSubtitle),
+        ["mission-panel"] = Moment(240, 110, 480, MissionPanel, true),
         ["auto-thanks"] = Match(0, 60, 300, AutoThanks),
         ["game-speed"] = Match(720, 330, 240, GameSpeed),
         ["skip-animation"] = Moment(240, 120, 480, SkipAnimation, true),
@@ -766,6 +767,33 @@ internal static class CenterPictures
         s.Box(310f, 368f, 78f, 25f, 0x4485F3, 6f);
         s.Words("小町", 349f, 386f, 16f, White);
         s.Words("这一把，交给我吧！", 492f, 408.5f, 20f, 0x17141F);
+    }
+
+    // One square for every time: yellow what was there before, pink what this match has added.
+    private static void MissionPanel(CenterSketch s)
+    {
+        s.Box(266f, 148f, 428f, 194f, Plate, 16f, 4f);
+        int[] most = { 6, 3, 4 }, before = { 3, 1, 1 }, now = { 4, 2, 1 };
+        for (int row = 0; row < 3; row++)
+        {
+            bool faint = row == 2;
+            float y = 158f + row * 60f, wide = (244f - (most[row] - 1) * 6f) / most[row];
+            s.Rect(278f, y, 404f, 54f, 10f, faint ? 0x363049 : CenterInk.Cell);
+            s.Box(289f, y + 8f, 38f, 38f, faint ? CenterInk.Cell : 0x6D648C, 8f);
+            for (int i = 0; i < most[row]; i++)
+            {
+                float x = 342f + i * (wide + 6f);
+                bool done = i < now[row];
+                s.Box(x, y + 14f, wide, 26f, faint ? done ? CenterInk.Idle : Plate : i < before[row] ? Yellow : done ? Pink : Plate, 5f);
+                if (i == most[row] - 1) s.Star(x + wide * .5f, y + 27f, 10f, faint ? CenterInk.Idle : White);
+            }
+        }
+        for (int row = 0; row < 3; row++)
+        {
+            float y = 158f + row * 60f;
+            s.Head(row == 1 ? 1071 : 1001, 291f, y + 10f, 34f, row == 2 ? .4f : 1f);
+            s.Words(row == 2 ? "要选极限" : now[row] + "/" + most[row], 672f, y + 35f, row == 2 ? 18f : 24f, row == 2 ? CenterInk.Faint : White, Right);
+        }
     }
 
     private static void AutoThanks(CenterSketch s)

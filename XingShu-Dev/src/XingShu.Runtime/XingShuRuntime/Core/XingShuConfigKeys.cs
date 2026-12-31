@@ -1108,4 +1108,12 @@ internal static class XingShuConfigKeys
 	internal const string AutoFrontEnabled = "XINGSHU_AUTO_FRONT_ENABLED";
 	internal const bool AutoFrontEnabledDefault = true;
 	internal const string AutoFrontMoments = "XINGSHU_AUTO_FRONT_MOMENTS"; // 每一位对应一种时刻，默认值见 AutoFrontPolicy.DefaultMoments
+
+	// 任务面板独立模块（mission-panel：局内菜单和建房页里查看活动任务的进度）
+	internal const string MissionPanelEnabled = "XINGSHU_MISSION_PANEL_ENABLED";
+	internal const bool MissionPanelEnabledDefault = true;
+	internal const string MissionPanelMenu = "XINGSHU_MISSION_PANEL_MENU";
+	internal const bool MissionPanelMenuDefault = true;
+	internal const string MissionPanelRoom = "XINGSHU_MISSION_PANEL_ROOM";
+	internal const bool MissionPanelRoomDefault = true;
 }
