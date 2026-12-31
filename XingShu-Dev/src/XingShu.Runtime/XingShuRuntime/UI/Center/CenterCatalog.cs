@@ -25,6 +25,15 @@ internal sealed class CenterItem
     internal string Shortcut;
     // Cannot be undone, so the button asks once more.
     internal bool Twice;
+    // The character it belongs to.
+    internal string Owner;
+}
+
+/// <summary>A character that something has been made for. Its picture is made by the name of the feature and its own, as "hero-tools/bonnie".</summary>
+internal sealed class CenterOwner
+{
+    internal string Id, Name;
+    internal int Hero;
 }
 
 /// <summary>A feature of the centre: a tile of the board, a line of the side list.</summary>
@@ -40,6 +49,8 @@ internal sealed class CenterFeature
     // Those of them that its switch never turns on by itself, only back on after it has turned them off.
     internal string[] ByHand = new string[0];
     internal CenterItem[] First = new CenterItem[0], More = new CenterItem[0];
+    // It is about characters: these are shown first, and the settings of each after a click.
+    internal CenterOwner[] Owners = new CenterOwner[0];
     // The parts of it that can be put somewhere else on the screen, under Feature/Id.
     internal string[] Places = new string[0];
     // Name, shortcut.
@@ -100,6 +111,12 @@ internal static class CenterCatalog
         item.When = choice;
         item.WhenOption = option;
         return item;
+    }
+
+    private static CenterItem[] For(string owner, params CenterItem[] items)
+    {
+        foreach (CenterItem item in items) item.Owner = owner;
+        return items;
     }
 
     private static CenterItem Twice(CenterItem item)
@@ -168,7 +185,7 @@ internal static class CenterCatalog
         new CenterFeature
         {
             Group = "walk", Id = "landing-threat-count", Tab = 35, Title = "落点|预警", Old = "落点受击预警 胶囊 纸条 危险 可能性 概率",
-            What = "你选方向时，在每个落点旁边写出停在那里被怪物打到的可能性。用怪物突击门选怪物时，写在每只怪物下面。红纸表示五成以上。只在有怪物的对局里有。",
+            What = "你选方向时，在每个落点旁边写出停在那里被怪物打到的可能性。用怪物突击门选怪物时，写在每只怪物下面。红纸表示五成以上。怪物的技能不算在内。只在有怪物的对局里有。",
             First = new[]
             {
                 S("which", "指着落点时列出是哪几只"), S("team", "队友选方向时也显示"), S("dice", "用遥控骰子选点时也显示"),
@@ -207,6 +224,17 @@ internal static class CenterCatalog
             Group = "walk", Id = "chip-price", Tab = 46, Title = "筹码|价格", Old = "筹码商店 买筹码 多少星币 价钱 涨价",
             What = "在地图的筹码商店上，标出你现在买一枚筹码要多少星币。星币不够时，写出还差多少。每买一枚，下一枚贵 5 星币。只在有筹码商店的地图里有。",
             First = new[] { R("size", "价格牌大小", 70, 160, 5) },
+        },
+        new CenterFeature
+        {
+            Group = "walk", Id = "mutator-aid", Tab = 50, Title = "畸变|辅助", Old = "畸变提醒 异变 强制会费 抢断 晕船 狂风 复制卡牌 竞选募款 海盗王的号令 谜之物体 暴雨 神秘宝藏 宝藏桶 意外之财 转账 套利 接力棒 检查作业 临时牌",
+            What = "这一局的畸变会影响你当前的选择时，把后果写在你要点的地方。没有相关畸变时什么也不显示。",
+            First = new[]
+            {
+                G("style", "样式", "详细是一句完整的话，简化只有图标和数字", "详细", "简化"),
+                P("show", "提醒哪些畸变", "晕船：走 9 点以上只会留下谜之物体，之后停在上面的人才受伤。走过去会被击倒的，标成红色。暴雨：生命不高于 3 点时才提醒", "强制会费", "抢断", "晕船", "狂风", "复制卡牌", "竞选募款", "海盗王的号令", "暴雨", "神秘宝藏", "意外之财", "套利", "接力棒", "检查作业"),
+                R("size", "提醒大小", 70, 160, 5, "%", true, "“海盗王的号令”和“神秘宝藏”写在怪物头顶，大小跟着“怪物名牌”。“海盗王的号令”还需要启用它"),
+            },
         },
         new CenterFeature
         {
@@ -434,6 +462,18 @@ internal static class CenterCatalog
             },
         },
 
+        // What has been made for one character. The page shows the characters, and the settings of one after a click.
+        // Another character is one more line of Owners, with its settings in For; what it does is a switch, also in SumOf.
+        new CenterFeature
+        {
+            Group = "team", Id = "hero-tools", Tab = 49, Title = "角色|专属", Old = "隐匿调查 真相揭露 调查目标 阶段", SumOf = new[] { "bonnie" },
+            What = "为某一个角色单独做的功能，不玩那个角色时不会显示。选一个角色来设置。",
+            Owners = new[] { new CenterOwner { Id = "bonnie", Hero = 127, Name = "邦妮" } },
+            First = For("bonnie",
+                S("bonnie", "事件进度", "合作模式里显示“隐匿调查”到了哪个阶段，下次击倒调查目标会推进到哪里。鼠标停在上面，或在手机上点一下，可以看每个阶段的效果"),
+                Live(G("bonnie-style", "样式", null, "四瓣花", "旗子楼梯", "案件剪报")), R("bonnie-size", "大小", 60, 130, 5, hint: "会挡住手牌时自动缩小")),
+        },
+
         // ── 自动处理 ──
         new CenterFeature
         {
@@ -449,8 +489,9 @@ internal static class CenterCatalog
             },
             More = new[]
             {
-                S("shop", "总是离开卡牌商店", "买得起也不停留，什么也不买"),
-                S("monster", "总是放过怪物", "碰到可以不打的怪物时，自动选择不打"),
+                S("shop", "总是离开卡牌商店", "买得起也不停留，什么也不买；不买牌要扣星币时先提醒"),
+                S("monster", "总是放过怪物", "碰到可以不打的怪物时，自动选择不打；放过会得到坏状态时先提醒"),
+                S("ask", "会吃亏时先提醒", "以上两项停下来等你决定，提醒上可以选本局照样执行；停用后直接执行"),
             },
         },
         new CenterFeature

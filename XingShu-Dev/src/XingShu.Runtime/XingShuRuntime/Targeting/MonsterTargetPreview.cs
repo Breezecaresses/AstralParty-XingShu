@@ -175,7 +175,14 @@ namespace XingShuRuntime.Targeting
             // Empirically verified 4,311/4,324 = 99.70% (turn start) and 48/48 = 100.0% (on-fork post-battle):
             // server ALWAYS takes Red > Yellow > Green default exit without running pursuit!
             // Exception: Taunt (allowUTurn) overrides toward the taunting player if standing on a fork.
-            if (validSteps.Count > 1 && !allowUTurn && input.BranchPriorities != null)
+            bool onlyAtForks = allowUTurn && MonsterTargetMath.TurnsOnlyAtForks(input, eligiblePlayers);
+            List<int> chase = null;
+            // Nobody has recorded yet which of the two rules the officer follows when it starts on a
+            // fork, so both ways stay open. Whoever stands right there gives it no direction.
+            if (onlyAtForks && input.MoveSegment == null && adjacent.Count > 2 && eligiblePlayers.Exists(p => p.NodeId != input.CurrentNode))
+                chase = MonsterTargetMath.ResolveMidMoveForkDecision(
+                    input.GraphEdges, input.BranchPriorities, input.CurrentNode, -1, eligiblePlayers, true).ChosenExits;
+            if (validSteps.Count > 1 && (!allowUTurn || onlyAtForks) && input.BranchPriorities != null)
             {
                 BranchPriorityEntry forkEntry;
                 if (input.BranchPriorities.TryGetValue(input.CurrentNode, out forkEntry))
@@ -209,7 +216,7 @@ namespace XingShuRuntime.Targeting
                     }
                 }
             }
-            else if (validSteps.Count > 1 && allowUTurn && eligiblePlayers.Count > 0)
+            else if (validSteps.Count > 1 && allowUTurn && !onlyAtForks && eligiblePlayers.Count > 0)
             {
                 var tauntFork = MonsterTargetMath.ResolveMidMoveForkDecision(
                     input.GraphEdges, input.BranchPriorities, input.CurrentNode, -1, eligiblePlayers, true);
@@ -220,6 +227,8 @@ namespace XingShuRuntime.Targeting
                 }
                 if (filtered.Count > 0) validSteps = filtered;
             }
+            for (int i = 0; chase != null && i < chase.Count; i++)
+                if (!validSteps.Contains(chase[i])) validSteps.Add(chase[i]);
 
             preview.AmbiguousFirstStep = validSteps.Count > 1;
 
@@ -363,7 +372,7 @@ namespace XingShuRuntime.Targeting
                 {
                     int nxt = nextNeighbors[i];
                     if (nxt < 0 || nxt == branch.CurrNode) continue;
-                    if (nxt == branch.PrevNode && (!allowUTurn || decided && nextNeighbors.Count == 2)) continue;
+                    if (nxt == branch.PrevNode && (!allowUTurn || decided && nextNeighbors.Count == 2 || onlyAtForks && nextNeighbors.Count <= 2)) continue;
                     if (!input.GraphEdges.ContainsKey(nxt)) continue;
                     if (!legalNext.Contains(nxt)) legalNext.Add(nxt);
                 }

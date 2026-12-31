@@ -167,12 +167,16 @@ namespace XingShuRuntime.Targeting
         public bool IsValid;
         public int CrimeNum;
         public bool IsProblemStudent;
+        // Holds the card for which the officer (1018) makes everybody a problem student before it moves.
+        public bool WillBeBlamed;
         public bool IsUntargetable;
         public bool IsTauntingMonster;
         // Carries the mark (Buff 10470101) that the mandarin duck goes after.
         public bool IsPairMarked;
         // Whoever comes past starts no fight (MonsterTargetMath.PassedInPeace). It may still steer there.
         public bool IsPassedInPeace;
+
+        internal bool IsStudentForOfficer => IsProblemStudent || WillBeBlamed;
 
         internal void ReadBattleState(int? liveCrime, bool? liveNotSelectable,
             int initialCrime, bool initialNotSelectable)

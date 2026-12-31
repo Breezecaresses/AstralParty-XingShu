@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using Core.Scene;
@@ -9,6 +10,7 @@ using Tools;
 using UI;
 using UnityEngine;
 using XingShuRuntime.Core;
+using XingShuRuntime.MatchPort;
 using XingShuRuntime.Targeting;
 
 namespace XingShuRuntime.Utilities
@@ -20,7 +22,7 @@ namespace XingShuRuntime.Utilities
     /// 3) Surgical suppression of the star-up top tip (UITipsWindow.com_RoundStart matching localized 1010007);
     /// 4) Leaving the shops in which the player can buy nothing (see ShopSkipPolicy), and, only for whoever asks for it, always
     ///    leaving the card shop and never fighting a monster by choice. As long as one of these two is on, a small mark on the
-    ///    board says so and turns it off.
+    ///    board says so and turns it off. When one of them would cost the player something, it asks first (see SkipAsk).
     /// </summary>
     internal sealed class ActionAssistBattleHelpers
     {
@@ -28,11 +30,15 @@ namespace XingShuRuntime.Utilities
         private static readonly FieldInfo FieldChallengeSn = typeof(FightWindow).GetField("challengeActionSn", NonPubInst);
         private static readonly FieldInfo FieldAttacker = typeof(FightWindow).GetField("_AttackerData", NonPubInst);
         private static readonly FieldInfo FieldDefender = typeof(FightWindow).GetField("_DefenderData", NonPubInst);
+        // The game hands these out as well, but only as a type from an assembly that is not referenced here.
+        private static readonly FieldInfo FieldClocks = typeof(OperationTimer).GetField("timerDict", BindingFlags.Static | BindingFlags.NonPublic);
 
         private const int CardIdRemoteDice = 20005;
         private const int CardIdDestinyGuide = 20032;
         private const int SkillCharge = 12801, SkillChargePve = 12802;
         private const double AutoSkipClickDelay = 0.14;
+        // The skill of a monster that gives a bad state to whoever lets it go, and the mutator under which leaving the card shop without a card costs coins.
+        private const int LetGoSkill = 107712, ShopFeeMutator = 60253;
 
         private bool _handHoverEnabled = XingShuConfigKeys.ActionAssistHandHoverPreviewDefault;
         private bool _speedBadgeEnabled = XingShuConfigKeys.ActionAssistMoveSpeedBadgeDefault;
@@ -61,11 +67,20 @@ namespace XingShuRuntime.Utilities
         private double _seenShopAt;
         private long _handledShopSn;
         private readonly bool[] _skipPoor = new bool[4];
+        private static readonly ShopClock CardClock = new ShopClock();
         private readonly ShopSkip[] _poorShops = { new ShopSkip(), new ShopSkip(), new ShopSkip(), new ShopSkip() };
         private readonly PanelGuard _shopGuard = new PanelGuard("shops");
         private long _seenChallengeSn;
         private double _seenChallengeAt;
         private long _handledChallengeSn;
+
+        // Asking before one of the two costs something
+        private bool _asksFirst = XingShuConfigKeys.ActionAssistSkipAsksFirstDefault;
+        private readonly SkipAsk _ask = new SkipAsk();
+        private readonly SkipAskView _askView;
+        private readonly PanelGuard _askGuard = new PanelGuard("skip costs");
+
+        internal ActionAssistBattleHelpers() => _askView = new SkipAskView(_ask.Anyway);
 
         // Clickable/tappable status pill for Auto-Skip toggles
         private GComponent _skipStatusLayer;
@@ -78,6 +93,7 @@ namespace XingShuRuntime.Utilities
             bool hideUpgradeTip,
             bool autoSkipShop,
             bool autoSkipMonster,
+            bool asksFirst,
             bool[] skipPoor,
             float iconScale)
         {
@@ -86,6 +102,7 @@ namespace XingShuRuntime.Utilities
             _hideUpgradeTipEnabled = hideUpgradeTip;
             _autoSkipShop = autoSkipShop;
             _autoSkipMonster = autoSkipMonster;
+            _asksFirst = asksFirst;
             Array.Copy(skipPoor, _skipPoor, _skipPoor.Length);
             _iconScale = Mathf.Clamp(iconScale, XingShuConfigKeys.ActionAssistIconScaleMin, XingShuConfigKeys.ActionAssistIconScaleMax);
 
@@ -134,9 +151,12 @@ namespace XingShuRuntime.Utilities
             }
 
             // 3. Auto-skip shop & monster challenge
+            _ask.Follow(gm.room.curRoomInfo?.info?.Id ?? 0L, gm.room.curRoomInfo?.info?.StartTime ?? 0L);
             if (_autoSkipShop) TickAutoSkipShop(gm, now);
+            else _ask.EndVisit();
             TickPoorShops(gm, now);
             if (_autoSkipMonster) TickAutoSkipMonster(gm, now);
+            _askView.Tick();
 
             // 4. Own move-speed bonus below the skill button, left of the move button
             if (masterEnabled && _speedBadgeEnabled)
@@ -160,12 +180,14 @@ namespace XingShuRuntime.Utilities
         internal void Dispose()
         {
             DisposeVisuals();
+            CardClock.Ready(null, false, 0d);
             ResetBattleSessionState();
         }
 
         private void DisposeVisuals()
         {
             _landingPreview.Drop();
+            _askView.Close();
             _nextHoverPlan = 0d;
             _speedMark.Drop();
             DestroySkipStatusPill();
@@ -349,6 +371,7 @@ namespace XingShuRuntime.Utilities
             try
             {
                 var act = gm.land?.CardShopAction;
+                if (act == null || gm.account != null && !gm.account.IsSelf(act.PlayerId)) _ask.EndVisit();
                 if (act == null || act.Sn == 0L || gm.account == null || !gm.account.IsSelf(act.PlayerId)) return;
                 // Whoever has opened it from afar wants to see it.
                 ShopOffer offer = OwnShops.Get(ShopKind.Cards);
@@ -364,10 +387,55 @@ namespace XingShuRuntime.Utilities
                 }
                 if (now - _seenShopAt < AutoSkipClickDelay) return;
 
+                int fee = ShopFee(gm, offer != null && offer.Sn == act.Sn ? offer : null);
+                if (_ask.AsksForShop(_asksFirst, fee > 0, out bool stays)) _askView.Ask(SkipCost.Shop, leave, SkipAskSlip.ShopSays(fee));
+                if (stays) return;
+
                 _handledShopSn = act.Sn;
                 leave.onClick.Call();
             }
             catch { }
+        }
+
+        // What the player loses by leaving the card shop now, or 0.
+        private int ShopFee(GameLogicManager gm, ShopOffer offer)
+        {
+            try
+            {
+                if (gm.room.curRoomInfo?.RoomTerms == null || !gm.room.curRoomInfo.RoomTerms.Contains(ShopFeeMutator)) return 0;
+                int fee = StaticConfigure.Mutator?.InfoDict != null
+                    && StaticConfigure.Mutator.InfoDict.TryGetValue(ShopFeeMutator, out var mutator)
+                    && mutator?.Params != null && mutator.Params.Count > 0
+                    ? Math.Abs(mutator.Params[0]) : 2;
+                int gold = gm.battle.GetSelfPlayerData()?.Property?.gold?.Value ?? 0;
+                return SkipAsk.FeeMatters(fee, gold, offer, _ask.Asked) ? Math.Min(fee, gold) : 0;
+            }
+            catch (Exception ex)
+            {
+                _askGuard.Report(ex);
+                return 0;
+            }
+        }
+
+        // The bad state the player gets for letting this monster go, or null.
+        private string LetGoState(BattlePlayerData monster)
+        {
+            try
+            {
+                if (monster.player?.Hero == null || StaticConfigure.Monster?.InfoDict == null
+                    || !StaticConfigure.Monster.InfoDict.TryGetValue(monster.player.Hero.HeroId, out var info)
+                    || info.GetBattlePassiveSkills()?.Contains(LetGoSkill) != true) return null;
+                string name = StaticConfigure.Skill?.InfoDict != null
+                    && StaticConfigure.Skill.InfoDict.TryGetValue(LetGoSkill, out var skill)
+                    && skill?.Params != null && skill.Params.Count > 0
+                    ? GameTextResolver.GetBuffName(skill.Params[0]) : "";
+                return string.IsNullOrEmpty(name) ? "问题学生" : name.Trim('【', '】');
+            }
+            catch (Exception ex)
+            {
+                _askGuard.Report(ex);
+                return null;
+            }
         }
 
         // The shops in which there is nothing to be had for the coins of the player.
@@ -411,7 +479,7 @@ namespace XingShuRuntime.Utilities
             BattlePlayerData self = gm.battle.GetSelfPlayerData();
             if (leave == null || self?.Property?.gold == null) return;
             int gold = self.Property.gold.Value;
-            if (!skip.Leaves(offer, gold, now, out bool first)) return;
+            if (!skip.Leaves(offer, gold, now, SkipAnimationRuntime.ClockSpeed, out bool first)) return;
             leave.onClick.Call();
             if (first) ShowToast("星币不够，已离开" + ShopName(kind) + "（最低 " + offer.Cheapest + "，你有 " + gold + "）");
         }
@@ -432,7 +500,23 @@ namespace XingShuRuntime.Utilities
                 case ShopKind.Candy: button = (ShownNativeWindows.Find<LandVendorWindow>(ui)?.contentPane as UILandVendorWindow)?.btn_Cancel; break;
                 case ShopKind.Plants: button = (ShownNativeWindows.Find<LandBuildShopWindow>(ui)?.contentPane as UILandBuildShopWindow)?.btn_Cancel; break;
             }
-            return button != null && !button.isDisposed && button.visible && button.touchable ? button : null;
+            if (button == null || button.isDisposed || !button.visible || !button.touchable) return null;
+            GameLogicManager gm = SimpleSingletonProvider<GameLogicManager>.inst;
+            LandLogic land = gm?.land;
+            if (kind == ShopKind.Cards && !CardClock.Ready(land?.CardShopAction, ClockRuns(gm), ThinkingClock.RealSeconds())) return null;
+            return button;
+        }
+
+        // The card shop can be left before the game has set the clock for it, because an effect is loaded in between. That clock would then
+        // run for a request that is over already, and when it ends, it answers for whichever card shop is open by then.
+        private static bool ClockRuns(GameLogicManager gm)
+        {
+            long sn = gm?.land?.CardShopAction?.Sn ?? 0L;
+            RoomInfo room = gm?.room?.curRoomInfo;
+            if (sn == 0L || room == null) return false;
+            // In these the game sets no clock, see OperationTimer.ActionDownTime and TutorialLandPveshop.
+            if (FieldClocks == null || room.IsCampaign() || room.MapType == 2 || room.MapType == 10 || room.MapType == 13) return true;
+            return FieldClocks.GetValue(null) is IDictionary clocks && clocks.Contains(sn);
         }
 
         private void TickAutoSkipMonster(GameLogicManager gm, double now)
@@ -467,6 +551,13 @@ namespace XingShuRuntime.Utilities
                 var btn = ui.com_LaunchPK?.btn_Leave;
                 // Respect forced fights where btn_Leave is grayed or hidden
                 if (btn == null || btn.isDisposed || !btn.visible || !btn.touchable || btn.grayed) return;
+
+                string state = LetGoState(defender);
+                if (_ask.AsksForMonster(_asksFirst, state != null))
+                {
+                    _askView.Ask(SkipCost.Monster, btn, SkipAskSlip.MonsterSays(state));
+                    return;
+                }
 
                 _handledChallengeSn = sn;
                 btn.onClick.Call();

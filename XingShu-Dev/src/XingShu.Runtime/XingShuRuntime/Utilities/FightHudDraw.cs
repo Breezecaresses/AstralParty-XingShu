@@ -533,6 +533,8 @@ internal static class FightHudDraw
             {
                 line.Why = FightWords.Hitting(a);
                 line.To = -1;
+                // Both do not fit beside the numbers, and this already says that he stays on his feet.
+                if (a.Held.Length > 0) line.Do = a.Held;
             }
         }
         return line;

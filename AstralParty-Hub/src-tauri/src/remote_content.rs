@@ -23,6 +23,26 @@ pub async fn read(client: &reqwest::Client, path: &str, limit: usize) -> HubResu
     read_with_progress(client, path, limit, |_, _| {}).await
 }
 
+fn is_valid_remote_path(path: &str) -> bool {
+    let (base, query) = match path.split_once('?') {
+        Some((b, q)) => (b, Some(q)),
+        None => (path, None),
+    };
+    let base_ok = base.starts_with('/')
+        && !base.starts_with("//")
+        && !base.split('/').any(|part| part == ".." || part == ".")
+        && base.bytes().all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c));
+    if !base_ok {
+        return false;
+    }
+    match query {
+        None => true,
+        Some(q) => q
+            .strip_prefix("h=")
+            .is_some_and(|tag| (4..=64).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_hexdigit())),
+    }
+}
+
 pub async fn read_with_progress<F>(
     client: &reqwest::Client,
     path: &str,
@@ -32,9 +52,7 @@ pub async fn read_with_progress<F>(
 where
     F: FnMut(u64, Option<u64>),
 {
-    if !path.starts_with('/') || path.split('/').any(|part| part == ".." || part == ".")
-        || path.starts_with("//") || !path.bytes().all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c))
-    {
+    if !is_valid_remote_path(path) {
         return Err(HubError::security_violation("星枢下载路径无效。"));
     }
 
@@ -96,9 +114,15 @@ where
     {
         return Err(HubError::security_violation("下载清单缺少有效的大小或 SHA-256。"));
     }
-    let data = read_with_progress(client, path, size as usize, |dl, _| on_progress(dl, size)).await?;
-    if data.len() as u64 != size || !crate::security::hash::compute_sha256_bytes(&data).eq_ignore_ascii_case(digest) {
-        return Err(HubError::security_violation("下载文件与清单的大小或 SHA-256 不一致。"));
+    let mut size_mismatch = false;
+    let data = read_with_progress(client, path, limit, |dl, content_len| {
+        if content_len.is_some_and(|len| len != size) {
+            size_mismatch = true;
+        }
+        on_progress(dl.min(size), size);
+    }).await?;
+    if size_mismatch || data.len() as u64 != size || !crate::security::hash::compute_sha256_bytes(&data).eq_ignore_ascii_case(digest) {
+        return Err(HubError::security_violation("下载文件与清单的大小或 SHA-256 不一致（CDN 缓存可能未刷新），请稍后重试。"));
     }
     Ok(data)
 }

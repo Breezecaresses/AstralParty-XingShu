@@ -264,7 +264,8 @@ internal static class SpawnShape
     }
 }
 
-internal enum SpawnBarState { Off, Calm, Waves }
+// Vote: nothing is announced because the players still have to choose the boss.
+internal enum SpawnBarState { Off, Calm, Vote, Waves }
 
 internal enum SpawnPiece { When, Head, Text }
 
@@ -351,7 +352,7 @@ internal sealed class SpawnBar
         Zones.Add(new SpawnBarZone { Wave = -1, Box = new PanelBox(0f, 0f, x, Height) });
         if (State != SpawnBarState.Waves)
         {
-            string say = State == SpawnBarState.Off ? "刷怪预警已停用" : "近 2 轮无刷怪";
+            string say = State == SpawnBarState.Off ? "刷怪预警已停用" : SpawnNotice.Nothing(State == SpawnBarState.Vote);
             int size = PanelGrid.Font(MessageSize * s);
             x = Write(say, size, State == SpawnBarState.Off ? PanelInk.Soft : PanelInk.IconBack, -1, -1, x, width);
             Width = x + 4f * s;
@@ -393,7 +394,10 @@ internal sealed class SpawnBar
             if (wave.Faces.Count == 0 && heads < most)
             {
                 float from = x;
-                x = Write(wave.Event + (wave.Place == SpawnPlace.Random ? " 落点随机" : " 落点未知"), note, PanelInk.Soft, w, 0, x, width);
+                // Who comes says more than the name of the event, but is mostly longer.
+                bool brief = full && wave.Brief.Length > 0;
+                names |= brief;
+                x = Write((brief ? wave.Brief : wave.Event) + (wave.Place == SpawnPlace.Random ? " 落点随机" : " 落点未知"), note, PanelInk.Soft, w, 0, x, width);
                 Zones.Add(new SpawnBarZone { Wave = w, Face = -1, Box = new PanelBox(from, 0f, x - from, Height) });
                 x += Gap * s;
             }

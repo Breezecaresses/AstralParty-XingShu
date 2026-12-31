@@ -599,6 +599,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			_status = "等待进入对局";
 			return;
 		}
+		WatchMonsters(inst);
 		long playerID = inst.account.GetPlayerID();
 		BattlePlayerData battlePlayerData = FindPlayer(inst.battle.PlayerDatas, playerID);
 		BattleFightData battleFightData = ((inst.fight == null) ? null : inst.fight.battleFightData);
@@ -886,7 +887,71 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			}
 		}
 		rules.OnChallenge(monster, inFight, passive, tagged);
+		ReadLock(ref rules, monster, defender);
 		if (!inFight) rules.OnLayers(LayersAgainst(monster, attacker, defender));
+	}
+
+	private static void ReadLock(ref MonsterHitRules rules, int monster, BattlePlayerData defender)
+	{
+		int skill = monster == 1018 ? 101813 : monster == 1019 ? 101913 : 0;
+		if (skill == 0 || defender.Property?.HP == null) return;
+		var values = PassiveParams(monster, skill);
+		if (values == null || values.Count < 3) return;
+		var logic = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst : null;
+		if (logic?.room?.curRoomInfo == null) return;
+		WatchMonsters(logic);
+		rules.OnLock(values, defender.Property.HP.Value, defender.Property.maxHP, logic.room.curRoomInfo.Round, _met.Contains(values[2]), CarriesPassive(defender, skill), _metFrom <= 1);
+	}
+
+	// The numbers of a passive skill, if the monster has it at this difficulty. Null otherwise.
+	internal static IReadOnlyList<int> PassiveParams(int monster, int skill)
+	{
+		var monsters = StaticConfigure.Monster?.InfoDict;
+		if (monsters == null || !monsters.TryGetValue(monster, out var info) || info?.GetBattlePassiveSkills()?.Contains(skill) != true) return null;
+		SkillInfoConfigure config = null;
+		StaticConfigure.Skill?.InfoDict?.TryGetValue(skill, out config);
+		return config?.Params;
+	}
+
+	// Whether it has the states that come with the skill. They go when it loses the skill.
+	private static bool CarriesPassive(BattlePlayerData who, int skill)
+	{
+		SkillInfoConfigure config = null;
+		StaticConfigure.Skill?.InfoDict?.TryGetValue(skill, out config);
+		var states = who.buffContainer?._buffDict;
+		if (states == null || config?.BuffId == null || config.BuffId.Count == 0) return false;
+		for (int i = 0; i < config.BuffId.Count; i++)
+		{
+			bool there = false;
+			foreach (var kv in states)
+				if (kv.Value?.BuffId == config.BuffId[i]) { there = true; break; }
+			if (!there) return false;
+		}
+		return true;
+	}
+
+	// Which monsters have been in this match, and from which round on somebody has kept track of them.
+	private static readonly HashSet<int> _met = new HashSet<int>();
+	private static long _metRoom, _metStart;
+	private static int _metFrom, _metRound;
+
+	internal static void WatchMonsters(GameLogicManager logic)
+	{
+		var room = logic?.room?.curRoomInfo;
+		if (room?.info == null || logic.battle?.PlayerDatas == null) return;
+		if (_metRoom != room.info.Id || _metStart != room.info.StartTime)
+		{
+			_metRoom = room.info.Id;
+			_metStart = room.info.StartTime;
+			_metFrom = _metRound = room.Round;
+			_met.Clear();
+		}
+		// A replay can be moved to another round, and rounds are missed while the connection is lost.
+		if (room.Round < _metRound) _met.Clear();
+		if (room.Round < _metRound || room.Round > _metRound + 1) _metFrom = room.Round;
+		_metRound = room.Round;
+		foreach (BattlePlayerData each in logic.battle.PlayerDatas)
+			if (each?.characterType == CharacterType.Monster && each.player?.Hero != null) _met.Add(each.player.Hero.HeroId);
 	}
 
 	// Every layer of these gives the attacker two more ATK in a fight against that monster.

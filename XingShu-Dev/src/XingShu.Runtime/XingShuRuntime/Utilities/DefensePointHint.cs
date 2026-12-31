@@ -156,6 +156,8 @@ internal sealed class DefensePointHint : MonoBehaviour
         // On the board already, so that the display is there when a fight begins.
         FightHudRuntime.Want();
         var logic = SimpleSingletonProvider<GameLogicManager>.inst;
+        // A deputy can come and be gone again between two fights.
+        MonsterKillProbability.WatchMonsters(logic);
         // Everything has been chosen already in a replay.
         if (logic.replay?.Session?.IsReplay == true)
         {
@@ -273,7 +275,7 @@ internal sealed class DefensePointHint : MonoBehaviour
         long key = Mix(Mix(Mix(Mix(fight.battleId, 3L), hp), mark), more);
         long ruleFlags = (rules.Immune ? 1L : 0L) | (rules.CapOne ? 2L : 0L);
         key = Mix(Mix(Mix(Mix(key, cost), rules.Dodge), ruleFlags), rival ? 1L : 0L);
-        key = Mix(Mix(Mix(Mix(key, rules.Less), rules.More), rules.EntryAttack), rules.EntryDefense);
+        key = Mix(Mix(Mix(Mix(Mix(key, rules.Less), rules.More), rules.EntryAttack), rules.EntryDefense), rules.LockPercent);
         if (!HasChanged(MixTable(key, fight), fight, attacker, defender, out var atkDist, out var defDist)) return _advice;
 
         KillProbabilityMath.Distribution attackDie = MonsterKillProbability.DieOf(attacker, true, defender), defenseDie = MonsterKillProbability.DieOf(defender, false, attacker);
@@ -290,6 +292,7 @@ internal sealed class DefensePointHint : MonoBehaviour
             Best = FightHudDraw.Whole(100.0 * plan.Best),
             Least = told ? least : -1L,
             Most = told ? most : -1L,
+            Held = rules.LockNote,
             TooDear = plan.HasTooDear && !plan.HasPlayable,
             HasCards = plan.HasPlayable,
         };
@@ -432,7 +435,7 @@ internal sealed class DefensePointHint : MonoBehaviour
             a.Airbag != b.Airbag || a.MissAirbag != b.MissAirbag || a.Poisoned != b.Poisoned || a.Strikes != b.Strikes || a.TooDear != b.TooDear || a.HasCards != b.HasCards ||
             a.Survive != b.Survive || a.After != b.After || a.Escape != b.Escape || a.Health != b.Health ||
             a.Least != b.Least || a.Most != b.Most || a.MissLeast != b.MissLeast || a.MissMost != b.MissMost ||
-            a.Play.Count != b.Play.Count) return false;
+            a.Held != b.Held || a.Play.Count != b.Play.Count) return false;
         for (int i = 0; i < a.Play.Count; i++)
         {
             if (a.Play[i].Id != b.Play[i].Id) return false;

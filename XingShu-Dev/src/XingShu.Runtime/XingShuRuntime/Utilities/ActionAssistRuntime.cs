@@ -45,6 +45,7 @@ namespace XingShuRuntime.Utilities
         private bool _hideUpgradeTipEnabled = XingShuConfigKeys.ActionAssistHideUpgradeTipDefault;
         private bool _autoSkipShopEnabled = XingShuConfigKeys.ActionAssistAutoSkipShopDefault;
         private bool _autoSkipMonsterEnabled = XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault;
+        private bool _skipAsksFirst = XingShuConfigKeys.ActionAssistSkipAsksFirstDefault;
         // By ShopKind.
         private readonly bool[] _skipPoor = new bool[4];
 
@@ -304,6 +305,17 @@ namespace XingShuRuntime.Utilities
             if (_instance != null) { _instance._autoSkipMonsterEnabled = value; _instance.SyncSubsystems(); }
         }
 
+        internal static bool SkipAsksFirst => _instance != null
+            ? _instance._skipAsksFirst
+            : XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistSkipAsksFirst, XingShuConfigKeys.ActionAssistSkipAsksFirstDefault);
+
+        internal static void SetSkipAsksFirst(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.ActionAssistSkipAsksFirst, value);
+            XingShuConfigService.Save();
+            if (_instance != null) { _instance._skipAsksFirst = value; _instance.SyncSubsystems(); }
+        }
+
         internal static void ResetDefaults()
         {
             SetEnabled(XingShuConfigKeys.ActionAssistEnabledDefault);
@@ -322,6 +334,7 @@ namespace XingShuRuntime.Utilities
             SetHideUpgradeTipEnabled(XingShuConfigKeys.ActionAssistHideUpgradeTipDefault);
             SetAutoSkipShopEnabled(XingShuConfigKeys.ActionAssistAutoSkipShopDefault);
             SetAutoSkipMonsterEnabled(XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault);
+            SetSkipAsksFirst(XingShuConfigKeys.ActionAssistSkipAsksFirstDefault);
             for (int i = 0; i < XingShuConfigKeys.ActionAssistSkipPoor.Length; i++) SetSkipsPoor((ShopKind)i, XingShuConfigKeys.ActionAssistSkipPoorDefault);
         }
 
@@ -361,6 +374,7 @@ namespace XingShuRuntime.Utilities
             _autoSkipShopEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoSkipShop, XingShuConfigKeys.ActionAssistAutoSkipShopDefault);
             _autoSkipMonsterEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistAutoSkipMonster, XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault);
             AskAboutSkipsAgain();
+            _skipAsksFirst = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistSkipAsksFirst, XingShuConfigKeys.ActionAssistSkipAsksFirstDefault);
             for (int i = 0; i < _skipPoor.Length; i++)
                 _skipPoor[i] = XingShuConfigService.GetBool(XingShuConfigKeys.ActionAssistSkipPoor[i], XingShuConfigKeys.ActionAssistSkipPoorDefault);
         }
@@ -386,6 +400,7 @@ namespace XingShuRuntime.Utilities
                 _hideUpgradeTipEnabled,
                 _autoSkipShopEnabled,
                 _autoSkipMonsterEnabled,
+                _skipAsksFirst,
                 _skipPoor,
                 _iconScale);
         }

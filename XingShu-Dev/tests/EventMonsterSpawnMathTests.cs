@@ -179,6 +179,30 @@ public static class EventMonsterSpawnMathTests
             && plans[1].Points.Count == 0 && EventMonsterSpawnMath.FormatPlanSummaryLine(plans[1]).Contains("落点待定"),
             "Unobserved server groups keep the event in F1 without highlighting generic tiles");
 
+        // 7b. What the card of the event says stands beside a place that is not known
+        plans[1].EventDesc = "刷新2个果冻护卫。\n所有怪物攻击力+1";
+        Assert(EventMonsterSpawnMath.FormatPlanSummaryLine(plans[1]).EndsWith("（落点待定）：刷新2个果冻护卫。 所有怪物攻击力+1"), "The card is on the page: " + EventMonsterSpawnMath.FormatPlanSummaryLine(plans[1]));
+        plans[1].EventDesc = "";
+        Assert(EventMonsterSpawnMath.FormatPlanSummaryLine(plans[1]).EndsWith("（落点待定）"), "Nothing to add without a card");
+
+        // 7c. A boss that waits for the vote. No event is known by its number here
+        var elected = new EventSpawnSpec { EventId = 40001, ActiveBossIds = { 1018 } };
+        var wakes = new EventSpawnSpec { EventId = 40002, HasCreateMonsterEffect = true };
+        Assert(EventMonsterSpawnMath.IsElectedBossEvent(new[] { 1021 }, elected, 18), "A monster as the trigger and a boss to activate");
+        Assert(!EventMonsterSpawnMath.IsElectedBossEvent(new[] { 1021 }, wakes, 18) && !EventMonsterSpawnMath.IsElectedBossEvent(new[] { 7 }, elected, 18)
+            && !EventMonsterSpawnMath.IsElectedBossEvent(new[] { 32151, 3 }, elected, 18) && !EventMonsterSpawnMath.IsElectedBossEvent(new int[0], elected, 18)
+            && !EventMonsterSpawnMath.IsElectedBossEvent(null, elected, 18) && !EventMonsterSpawnMath.IsElectedBossEvent(new[] { 1021 }, elected, 0),
+            "No boss, a progress, another event, or nothing at all is no vote");
+        var candidates = new List<EventSpawnSpec> { elected, new EventSpawnSpec { EventId = 40003, ActiveBossIds = { 1019 } } };
+        var begun = new Dictionary<int, int>();
+        var scheduled = new List<EventSpawnSpec> { ev32132, ev32133 };
+        Assert(EventMonsterSpawnMath.AwaitsElectedBoss(candidates, scheduled, begun), "Nobody has been elected yet");
+        Assert(!EventMonsterSpawnMath.AwaitsElectedBoss(new List<EventSpawnSpec>(), scheduled, begun) && !EventMonsterSpawnMath.AwaitsElectedBoss(null, null, null), "Other maps have no vote");
+        scheduled.Add(new EventSpawnSpec { EventId = 40010, AfterEventId = 40003, TriggerProgress = 9 });
+        Assert(!EventMonsterSpawnMath.AwaitsElectedBoss(candidates, scheduled, begun), "What follows one of them is scheduled already");
+        begun[40001] = 5;
+        Assert(!EventMonsterSpawnMath.AwaitsElectedBoss(candidates, null, begun), "One of them has begun");
+
         // 8. Tile badge grouping & formatting
         var groups = EventMonsterSpawnMath.GroupByTile(plans);
         var tile15 = groups.Find(g => g.NodeId == 15);

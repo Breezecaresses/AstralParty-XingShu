@@ -75,6 +75,21 @@ class MonsterRouteIntegration(unittest.TestCase):
         self.assertNotIn("hero.ReviveRoundNum", RUNTIME)
         self.assertIn("MonsterCooldownRuntime.IsWardenRevealed(monster)", RUNTIME)
 
+    def test_the_officer_is_told_who_holds_the_card(self):
+        landing = (SOURCE / "Targeting/LandingThreatRuntime.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("int blamed = CardToBlame(data);", RUNTIME)
+        self.assertIn("cp.WillBeBlamed = Holds(bpd, blamed);", RUNTIME)
+        self.assertIn("int blamed = MonsterTargetRuntime.CardToBlame(data);", landing)
+        self.assertIn("cp.WillBeBlamed = MonsterTargetRuntime.Holds(bpd, blamed);", landing)
+        card = section("internal static int CardToBlame(", "internal static bool Holds(")
+        self.assertIn("PveTurnContext.CurrentPlayerId() == monster.player.Id", card)
+        self.assertIn("skill.Params[0]", card)
+        # Only his own hand is read from the game. That of a teammate may be old or covered there.
+        holds = section("internal static bool Holds(", "private static bool HasBuff(")
+        self.assertLess(holds.index("logic.account.IsSelf("), holds.index("_HandCards"))
+        self.assertLess(holds.index("return false;\n            }"), holds.index("TryGetAuthoritativeRemoteHand("))
+        self.assertEqual(holds.count("_HandCards"), 1)
+
     def test_both_read_who_is_passed_in_peace(self):
         landing = (SOURCE / "Targeting/LandingThreatRuntime.cs").read_text(encoding="utf-8-sig")
         for source in (RUNTIME, landing):

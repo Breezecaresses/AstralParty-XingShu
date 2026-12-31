@@ -205,12 +205,12 @@ fn resolve_hosted_download_path(
     if let Some(vid) = version_id.filter(|v| is_safe_version_segment(v)) {
         let ver_path = format!("/api/workshop/mods/{mod_id}/versions/{vid}/download");
         if matches_hosted_mod_download_url(download_url, &ver_path) {
-            return Some(ver_path);
+            return Some(download_url.unwrap_or(&ver_path).to_string());
         }
     }
     let default_path = format!("/api/workshop/mods/{mod_id}/download");
     if matches_hosted_mod_download_url(download_url, &default_path) {
-        return Some(default_path);
+        return Some(download_url.unwrap_or(&default_path).to_string());
     }
     None
 }
@@ -354,6 +354,12 @@ fn select_published_version(
             };
             let platform_count = if v.platforms.is_empty() {
                 usize::MAX
+            } else if !game_platform.eq_ignore_ascii_case("ANDROID_CN") {
+                v.platforms
+                    .iter()
+                    .filter(|p| !p.eq_ignore_ascii_case("ANDROID_CN"))
+                    .count()
+                    .max(1)
             } else {
                 v.platforms.len()
             };
@@ -1682,6 +1688,79 @@ fn uninstall_skin_pack(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()> 
     save_workshop_receipt(root, &updated)
 }
 
+fn ensure_static_portraits_enabled(root: &Path) -> bool {
+    let Ok(active) = confined(root, "xingshu/plugins/xingshu.launcher.static-portraits.module") else {
+        return false;
+    };
+    let already_valid = fs::symlink_metadata(&active)
+        .is_ok_and(|m| m.is_file() && m.len() <= 256)
+        && fs::read_to_string(&active).is_ok_and(|text| {
+            text.strip_prefix('\u{feff}')
+                .unwrap_or(&text)
+                .trim_end_matches(&['\r', '\n'][..])
+                == "xingshu-module-v1:static-portraits"
+        });
+    if already_valid {
+        return false;
+    }
+    if atomic_write(&active, b"xingshu-module-v1:static-portraits\n").is_err() {
+        return false;
+    }
+    if let Ok(disabled) = confined(
+        root,
+        ".xingshu-mods/disabled-modules/xingshu.launcher.static-portraits.module",
+    ) {
+        if disabled.is_file() {
+            let _ = fs::remove_file(&disabled);
+        }
+    }
+    true
+}
+
+fn shared_workshop_archive_cache_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(PathBuf::from))?;
+    Some(base.join("XingShu-Hub").join("workshop-archive-cache"))
+}
+
+fn read_verified_shared_archive(expected_sha256: &str, expected_size: u64) -> Option<Vec<u8>> {
+    if expected_sha256.len() != 64 || !expected_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let dir = shared_workshop_archive_cache_dir()?;
+    let path = dir.join(format!("{}.bin", expected_sha256.to_ascii_lowercase()));
+    if !path.is_file() {
+        return None;
+    }
+    let meta = fs::metadata(&path).ok()?;
+    if expected_size > 0 && meta.len() != expected_size {
+        let _ = fs::remove_file(&path);
+        return None;
+    }
+    let bytes = fs::read(&path).ok()?;
+    if sha256_hex(&bytes).eq_ignore_ascii_case(expected_sha256) {
+        Some(bytes)
+    } else {
+        let _ = fs::remove_file(&path);
+        None
+    }
+}
+
+fn write_shared_archive_cache(expected_sha256: &str, bytes: &[u8]) {
+    if expected_sha256.len() != 64 || !expected_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return;
+    }
+    let Some(dir) = shared_workshop_archive_cache_dir() else {
+        return;
+    };
+    if fs::create_dir_all(&dir).is_ok() {
+        let path = dir.join(format!("{}.bin", expected_sha256.to_ascii_lowercase()));
+        let _ = atomic_write(&path, bytes);
+    }
+}
+
 fn toggle_skin_pack(root: &Path, receipt: &WorkshopReceipt, enabled: bool) -> HubResult<WorkshopReceipt> {
     let target_phase = if enabled { "installed" } else { "disabled" };
     if receipt.phase == target_phase {
@@ -1706,6 +1785,7 @@ fn toggle_skin_pack(root: &Path, receipt: &WorkshopReceipt, enabled: bool) -> Hu
             fs::create_dir_all(parent).map_err(|e| HubError::storage_error(e.to_string()))?;
         }
         fs::rename(&stash_dir, &live_dir).map_err(|e| HubError::storage_error(e.to_string()))?;
+        let _ = ensure_static_portraits_enabled(root);
     } else {
         if stash_dir.exists() {
             fs::remove_dir_all(&stash_dir).map_err(|e| HubError::storage_error(e.to_string()))?;
@@ -1805,6 +1885,7 @@ fn install_skin_pack_entries_with_meta(
             .map(|s| s.to_ascii_lowercase()),
     };
     save_workshop_receipt(root, &receipt)?;
+    let _ = ensure_static_portraits_enabled(root);
     Ok(receipt)
 }
 
@@ -2325,7 +2406,7 @@ fn prepare_images(staged: &mut [StagedBundle]) -> HubResult<()> {
 fn install_message(files: &[WorkshopReceiptFile], mut message: String) -> String {
     let count = files.iter().filter(|f| f.target.starts_with("modimg/")).count();
     if count > 0 {
-        message.push_str(&format!("其中 {count} 张贴图已适配为独立立绘，需启用「立绘替换」并使用默认目录。"));
+        message.push_str(&format!("其中 {count} 张贴图已适配为独立立绘，并已自动开启「立绘替换」模块。"));
     }
     message
 }
@@ -2413,7 +2494,12 @@ fn install_resolved(
         active,
         published,
         mod_resources::targets::validate_payload,
-    )
+    ).map(|(receipt, skipped)| {
+        if receipt.files.iter().any(|f| f.target.starts_with("modimg/")) {
+            let _ = ensure_static_portraits_enabled(root);
+        }
+        (receipt, skipped)
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2895,7 +2981,11 @@ fn switch_bundle_files(
             game_closed(game)?;
             save_workshop_receipt(root, &updated)
         },
-    )
+    )?;
+    if enabled && receipt.files.iter().any(|f| f.target.starts_with("modimg/")) {
+        let _ = ensure_static_portraits_enabled(root);
+    }
+    Ok(())
 }
 
 fn verify_disabled_targets(root: &Path, receipt: &WorkshopReceipt) -> HubResult<()> {
@@ -3577,19 +3667,35 @@ async fn run_workshop_download_and_install(
         .download_path
         .ok_or_else(|| HubError::invalid_manifest("该条目没有星枢服务器托管包。"))?;
     let total_bytes = selected.size_bytes;
-    emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "downloading", 0, total_bytes, 4, "正在连接星枢工坊下载模组包…");
-    let archive_bytes = remote_content::verified_with_progress(
-        &client,
-        &path,
-        &selected.sha256,
-        selected.size_bytes,
-        MAX_ARCHIVE_BYTES,
-        |dl, total| {
-            let pct = scaled_download_percent(dl, total);
-            emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "downloading", dl, total, pct, "正在下载模组包…");
-        },
-    )
-    .await?;
+    let cached_hit = tokio::task::spawn_blocking({
+        let sha = selected.sha256.clone();
+        move || read_verified_shared_archive(&sha, total_bytes)
+    })
+    .await
+    .ok()
+    .flatten();
+    let archive_bytes = if let Some(cached) = cached_hit {
+        emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "downloading", total_bytes, total_bytes, 90, "已命中本地共享缓存，跳过重复下载…");
+        cached
+    } else {
+        emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "downloading", 0, total_bytes, 4, "正在连接星枢工坊下载模组包…");
+        let downloaded = remote_content::verified_with_progress(
+            &client,
+            &path,
+            &selected.sha256,
+            selected.size_bytes,
+            MAX_ARCHIVE_BYTES,
+            |dl, total| {
+                let pct = scaled_download_percent(dl, total);
+                emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "downloading", dl, total, pct, "正在下载模组包…");
+            },
+        )
+        .await?;
+        let sha_for_cache = selected.sha256.clone();
+        let bytes_for_cache = downloaded.clone();
+        let _ = tokio::task::spawn_blocking(move || write_shared_archive_cache(&sha_for_cache, &bytes_for_cache)).await;
+        downloaded
+    };
 
     emit_tracked_mod_progress(app, installation_id, task_id, mod_id, "verifying", total_bytes, total_bytes, 93, "正在校验 SHA-256 与资源清单…");
 
@@ -3798,9 +3904,9 @@ async fn run_workshop_download_and_install(
             mod_id: receipt.mod_id,
             phase: receipt.phase,
             message: if replace_existing {
-                format!("已安全更新星枢精细皮肤包（共 {count} 个文件），重启游戏后生效。")
+                format!("已安全更新星枢精细皮肤包（共 {count} 个文件，已确保「立绘替换」开启），重启游戏后生效。")
             } else {
-                format!("已校验并安装星枢精细皮肤包至 xingshu/skins/（共 {count} 个文件），安装最新星枢核心并启用「立绘替换」后进游戏生效。")
+                format!("已校验并安装星枢精细皮肤包至 xingshu/skins/（共 {count} 个文件，已自动开启「立绘替换」模块），重启游戏生效。")
             },
             downloaded_path: None,
             transaction_id: None,
@@ -5288,17 +5394,17 @@ mod tests {
         assert_eq!(steam.sha256, sha_steam);
         assert_eq!(steam.version_id.as_deref(), Some("full-steam"));
 
-        // TapTap & Bilibili pick exact single-platform full packs over shared portrait-ui, with clean path (no ?h=)
+        // TapTap & Bilibili pick exact single-platform full packs over shared portrait-ui, preserving ?h= for CDN cache busting
         let taptap = select_published_version(&published, "TAPTAP", None).unwrap();
         assert!(!taptap.use_top_level_files);
         assert_eq!(taptap.sha256, sha_taptap);
         assert_eq!(taptap.version_id.as_deref(), Some("full-taptap"));
-        assert_eq!(taptap.download_path.as_deref(), Some("/api/workshop/mods/local.658bfbc2cf723c8b/versions/full-taptap/download"));
+        assert_eq!(taptap.download_path.as_deref(), Some("/api/workshop/mods/local.658bfbc2cf723c8b/versions/full-taptap/download?h=cccccccccccc"));
 
         let bili = select_published_version(&published, "BILIBILI", None).unwrap();
         assert!(!bili.use_top_level_files);
         assert_eq!(bili.sha256, sha_bili);
-        assert_eq!(bili.download_path.as_deref(), Some("/api/workshop/mods/local.658bfbc2cf723c8b/versions/full-bilibili/download"));
+        assert_eq!(bili.download_path.as_deref(), Some("/api/workshop/mods/local.658bfbc2cf723c8b/versions/full-bilibili/download?h=dddddddddddd"));
 
         // WeGame falls back to shared portrait-ui (only version matching WEGAME)
         let wegame = select_published_version(&published, "WEGAME", None).unwrap();
@@ -5371,6 +5477,10 @@ mod tests {
         assert_eq!(rec.phase, "installed");
         let skin_json_disk = tmp.path().join("xingshu/skins/murasame_115_v4/skin.json");
         assert!(skin_json_disk.is_file());
+        // Installing a skin pack MUST auto-enable static-portraits module
+        let sp_mod = tmp.path().join("xingshu/plugins/xingshu.launcher.static-portraits.module");
+        assert!(sp_mod.is_file());
+        assert_eq!(fs::read_to_string(&sp_mod).unwrap().trim(), "xingshu-module-v1:static-portraits");
 
         // Cross-mod conflict on the same folder must be rejected
         assert!(install_skin_pack_entries_with_meta(
@@ -5385,13 +5495,15 @@ mod tests {
             false,
         ).is_err());
 
-        // Toggle disable moves folder out of xingshu/skins; toggle enable moves it back
+        // Toggle disable moves folder out of xingshu/skins; toggle enable moves it back and re-enables static-portraits
         let disabled = toggle_skin_pack(tmp.path(), &rec, false).unwrap();
         assert_eq!(disabled.phase, "disabled");
         assert!(!skin_json_disk.exists());
+        fs::remove_file(&sp_mod).unwrap();
         let reenabled = toggle_skin_pack(tmp.path(), &disabled, true).unwrap();
         assert_eq!(reenabled.phase, "installed");
         assert!(skin_json_disk.is_file());
+        assert!(sp_mod.is_file());
 
         // Uninstall deletes files & empty skin folder
         uninstall_skin_pack(tmp.path(), &reenabled).unwrap();
@@ -5410,6 +5522,80 @@ mod tests {
             z.finish().unwrap();
         }
         assert!(extract_skin_pack_entries_from_zip(bad_buf.get_ref(), "xingshu.bad.skin").is_err());
+    }
+
+    #[test]
+    fn select_published_version_prefers_primary_universal_skin_pack_over_pc_lite_portrait() {
+        let sha_full = "1".repeat(64);
+        let sha_lite = "2".repeat(64);
+        let sha_pe = "3".repeat(64);
+        let mod_id = "xingshu.community.senren-murasame-misaki";
+        let published = PublishedMod {
+            id: mod_id.into(),
+            name: "丛雨".into(),
+            version: "4.3.0".into(),
+            install_kind: "external_archive".into(),
+            platforms: vec![
+                "STEAM_CN".into(),
+                "TAPTAP".into(),
+                "BILIBILI".into(),
+                "WEGAME".into(),
+                "ANDROID_CN".into(),
+            ],
+            download_url: Some(format!("/api/workshop/mods/{mod_id}/download")),
+            sha256: sha_full.clone(),
+            size_bytes: 34_239_545,
+            files: vec![],
+            versions: vec![
+                PublishedVersion {
+                    id: "v4.3-universal".into(),
+                    version: "4.3.0".into(),
+                    channel: "release".into(),
+                    platforms: vec![
+                        "STEAM_CN".into(),
+                        "TAPTAP".into(),
+                        "BILIBILI".into(),
+                        "WEGAME".into(),
+                        "ANDROID_CN".into(),
+                    ],
+                    download_url: Some(format!("/api/workshop/mods/{mod_id}/versions/v4.3-universal/download?h=111111111111")),
+                    sha256: sha_full.clone(),
+                    size_bytes: 34_239_545,
+                    install_kind: Some("external_archive".into()),
+                },
+                PublishedVersion {
+                    id: "portrait-ui".into(),
+                    version: "1.2.0".into(),
+                    channel: "release".into(),
+                    platforms: vec!["STEAM_CN".into(), "TAPTAP".into(), "BILIBILI".into(), "WEGAME".into()],
+                    download_url: Some(format!("/api/workshop/mods/{mod_id}/versions/portrait-ui/download?h=222222222222")),
+                    sha256: sha_lite.clone(),
+                    size_bytes: 3_515_675,
+                    install_kind: Some("bundle_mod".into()),
+                },
+                PublishedVersion {
+                    id: "v1.2-pe".into(),
+                    version: "1.2.0".into(),
+                    channel: "release".into(),
+                    platforms: vec!["ANDROID_CN".into()],
+                    download_url: Some(format!("/api/workshop/mods/{mod_id}/versions/v1.2-pe/download?h=333333333333")),
+                    sha256: sha_pe,
+                    size_bytes: 5_810_663,
+                    install_kind: Some("external_archive".into()),
+                },
+            ],
+            downloadable: true,
+        };
+
+        for plat in ["STEAM_CN", "TAPTAP", "BILIBILI", "WEGAME"] {
+            let picked = select_published_version(&published, plat, None).unwrap();
+            assert_eq!(picked.version_id.as_deref(), Some("v4.3-universal"), "channel {plat} must pick universal v4.3");
+            assert_eq!(picked.sha256, sha_full);
+            assert_eq!(
+                picked.download_path.as_deref(),
+                Some("/api/workshop/mods/xingshu.community.senren-murasame-misaki/versions/v4.3-universal/download?h=111111111111")
+            );
+        }
     }
 }
 

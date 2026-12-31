@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using XingShuRuntime.Core;
 using XingShuRuntime.UI;
@@ -121,6 +122,12 @@ namespace XingShuRuntime.VoiceSubtitle
             {
                 Log("初始化失败：" + VoiceTap.OneLine(ex));
             }
+        }
+
+        // Where lines are on the screen now, in units of GRoot.
+        internal static void Occupied(List<PanelBox> boxes)
+        {
+            if (Instance != null) Instance._stage?.Occupied(boxes);
         }
 
         internal void AttachViewTick(Action tick)

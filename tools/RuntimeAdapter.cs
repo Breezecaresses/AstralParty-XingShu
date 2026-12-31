@@ -841,7 +841,7 @@ internal sealed class GamePatches
         yield return Observer("stats-healing", stats, Stats, "GameLogic.ActionLogic", "OnUpdateHeroAttrS2CServerCallBack", "ObserveHealingSources", true);
         // MonsterCooldownRuntime passes the replies on to the player status display and, for uses and rounds, to the statistics.
         var status = new[] { "monster-status", "player-combat-hud" };
-        var statusAndStats = new[] { "monster-status", "player-combat-hud", "battle-stats" };
+        var statusAndStats = new[] { "monster-status", "player-combat-hud", "battle-stats", "mutator-aid" };
         yield return Observer("cooldown-hero-info", status, Cooldown, "GameLogic.BattleLogic", "OnGetHeroInfoS2CServerCallBackAsync", "ObserveHeroInfo", true);
         yield return Observer("cooldown-attributes", status, Cooldown, "GameLogic.ActionLogic", "OnUpdateHeroAttrS2CServerCallBack", "ObserveAttributes", true);
         yield return Observer("cooldown-use", statusAndStats, Cooldown, "GameLogic.CardLogic", "OnUseEffectCardS2CServerCallBack", "ObserveUse", true);

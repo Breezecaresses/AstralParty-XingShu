@@ -47,6 +47,7 @@ namespace XingShuRuntime.Engine
         private static ProviderEntry[] _snapshot;
 
         private static readonly MonsterBadgePlacement _placement = new MonsterBadgePlacement();
+        private static readonly List<PanelBox> _slips = new List<PanelBox>();
         private static int _placementFrame = -1;
         private static readonly List<Rect> _rowParts = new List<Rect>(32);
         private readonly MonsterHudToggle _toggle = new MonsterHudToggle();
@@ -544,6 +545,13 @@ namespace XingShuRuntime.Engine
             GComponent choices = TeamPickView.Cover;
             for (int i = 0; choices != null && i < choices.numChildren; i++)
                 if (OnScreen(choices.GetChildAt(i))) _placement.Reserve(Bounds(choices.GetChildAt(i)));
+            _slips.Clear();
+            MutatorAidRuntime.Occupied(_slips);
+            foreach (PanelBox slip in _slips)
+            {
+                Vector2 a = GRoot.inst.LocalToGlobal(new Vector2(slip.X, slip.Y)), b = GRoot.inst.LocalToGlobal(new Vector2(slip.Right, slip.Bottom));
+                _placement.Reserve(new PlateBox(a.x, a.y, b.x - a.x, b.y - a.y));
+            }
         }
 
         // For a window that looks for a place on the board: what is there already, in units of the interface.

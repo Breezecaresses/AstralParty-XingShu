@@ -16,7 +16,7 @@ namespace XingShuRuntime.Utilities
             "AccountInfoWindow", "PlayerRenameWindow",
             "ExplainWindow", "LandEventWindow", "LandLotteryWindow", "LandGambleWindow", "LandBatteryWindow",
             "LandHospitalWindow", "LandDivinationWindow", "LandFillingStationWindow", "LandRollGoldWindow",
-            "LandPursuitWindow", "LandPrayWindow", "LandRelicWindow", "RelicWindow", "DisplayCardWindow", "ATMWindow"
+            "LandPursuitWindow", "LandPrayWindow", "LandRelicWindow", "RelicWindow", "DisplayCardWindow", "ATMWindow", "ElectionWindow"
         };
         internal static bool ShouldHide => StreamPrivacyHands.Enabled || BlockingWindow != null;
         internal static string BlockingWindow

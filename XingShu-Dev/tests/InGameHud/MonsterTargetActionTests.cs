@@ -175,6 +175,78 @@ internal static class MonsterTargetActionTests
     }
 
     // "No fight when others come past": it walks on, but the forks still lead to that player.
+    private static void Officer()
+    {
+        // The officer (1018) makes for the nearest problem student.
+        var near = Player(1, 8);
+        var student = Player(2, 0);
+        Check(Names(MonsterTargetPreview.Calculate(Street(1018, near, student), new[] {4}, 10)) == "1", "everybody counts while nobody is one");
+        student.IsProblemStudent = true;
+        MonsterTargetPreview preview = MonsterTargetPreview.Calculate(Street(1018, near, student), new[] {4}, 10);
+        Check(Names(preview) == "2" && preview.Candidates[0].Distance == 5 && preview.SpecialAiTag == "问题学生", "past somebody who is nearer");
+        Check(Names(MonsterTargetPreview.Calculate(Street(1018, Player(1, 3), student), new[] {4}, 10)) == "1", "it fights whoever is in its way");
+        var other = Player(3, 8);
+        other.IsProblemStudent = true;
+        Check(Names(MonsterTargetPreview.Calculate(Street(1018, student, other), new[] {4}, 10)) == "3", "the nearest of two");
+        // Whoever holds the card is one as soon as it moves.
+        var holder = Player(4, 0);
+        holder.WillBeBlamed = true;
+        Check(Names(MonsterTargetPreview.Calculate(Street(1018, near, holder), new[] {4}, 10)) == "4", "whoever holds the card counts already");
+        Check(Names(MonsterTargetPreview.Calculate(Street(1002, near, holder), new[] {4}, 10)) == "1", "but not for the others");
+
+        // It turns around at a fork, and nowhere else.
+        var behind = Player(2, 7);
+        behind.IsProblemStudent = true;
+        preview = MonsterTargetPreview.Calculate(Street(1018, behind), new[] {4}, 10);
+        Check(Names(preview) == "2" && preview.Candidates[0].Distance == 8 && !preview.AmbiguousFirstStep, "back from the fork");
+        Check(Names(MonsterTargetPreview.Calculate(Street(1018, behind), new[] {4}, 7)) == "", "not on the road to it");
+        var ahead = Player(2, 2);
+        ahead.IsProblemStudent = true;
+        Check(Names(MonsterTargetPreview.Calculate(Street(1018, ahead), new[] {6}, 10)) == "", "and not where the road ends");
+        Check(!MonsterTargetMath.TurnsFreely(Street(1018, behind)), "the arrows of the game are still there for it");
+
+        // It comes back from the fork for whoever stands on its own tile as well.
+        var beside = Player(2, 5);
+        beside.IsProblemStudent = true;
+        preview = MonsterTargetPreview.Calculate(Street(1018, beside), new[] {4}, 10);
+        Check(Names(preview) == "2" && preview.Candidates[0].Distance == 6 && !preview.AmbiguousFirstStep, "back to where it started");
+        Check(Names(MonsterTargetPreview.Calculate(Street(1018, beside), new[] {4}, 5)) == "", "not with fewer steps");
+        beside.IsProblemStudent = false;
+        Check(Names(MonsterTargetPreview.Calculate(Street(1018, beside), new[] {4}, 10)) == "", "for nobody else");
+        beside.IsProblemStudent = true;
+        TargetPredictionInput together = Street(1018, beside);
+        together.CurrentNode = beside.NodeId = 2;
+        together.Players = new[] { beside };
+        Check(!MonsterTargetPreview.Calculate(together, new[] {1}, 10).AmbiguousFirstStep, "he gives it no direction on a fork");
+
+        // The server knows better whom it goes for.
+        TargetPredictionInput told = Street(1018, near, student);
+        told.BossTargetPlayerId = 1;
+        Check(Names(MonsterTargetPreview.Calculate(told, new[] {4}, 10)) == "1", "the one the server names comes first");
+        told = Street(1018, behind, Player(1, 1));
+        told.BossTargetPlayerId = 2;
+        Check(Names(MonsterTargetPreview.Calculate(told, new[] {4}, 10)) == "2", "it turns around for that one too, if he is a student");
+        told.Players = new[] { Player(2, 7), Player(1, 1) };
+        Check(Names(MonsterTargetPreview.Calculate(told, new[] {4}, 10)) == "1", "and for nobody else: it walks on, and may meet somebody");
+
+        // After its fight it walks on like the others.
+        TargetPredictionInput fought = Street(1018, near, student);
+        fought.HasAttackedKnown = fought.HasAttackedThisTurn = true;
+        MonsterTargetMath.FilterEligibleTargets(fought, out string tag, out bool turns);
+        Check(tag == "" && !turns, "one fight, then the way it was going");
+
+        // Nobody has recorded what it does when it starts on a fork: the way of all monsters, or after him.
+        TargetPredictionInput start = Street(1018, behind);
+        start.CurrentNode = 2;
+        preview = MonsterTargetPreview.Calculate(start, new[] {1}, 10);
+        Check(preview.AmbiguousFirstStep && Names(preview) == "2", "both ways stay open at the start");
+        preview = MonsterTargetPreview.Calculate(start, new[] {3}, 10);
+        Check(!preview.AmbiguousFirstStep && Names(preview) == "2", "unless they are the same");
+        // A taunt lets it turn around anywhere, like every other monster.
+        ahead.IsTauntingMonster = true;
+        Check(Names(MonsterTargetPreview.Calculate(Street(1018, ahead), new[] {6}, 10)) == "2", "a taunt is stronger");
+    }
+
     private static void Floating()
     {
         foreach (int buff in new[] {3050101, 20003})
@@ -284,6 +356,7 @@ internal static class MonsterTargetActionTests
         Paths();
         Routes();
         Rules();
+        Officer();
         Floating();
         Console.WriteLine("MonsterTargetActionTests passed");
     }

@@ -88,6 +88,7 @@ internal static class MonsterHitRulesTests
         Counted();
         Rules();
         Damage();
+        Locked();
         States();
         Replays();
         Console.WriteLine("PASS: " + _checks + " monster hit checks");
@@ -437,6 +438,54 @@ internal static class MonsterHitRulesTests
         var broken = new MonsterHitRules();
         broken.Observe(10551101, -1);
         Check(!broken.TryDamage(10, 10, 5, 5, 0, null, null, 0, out _, out _), "nobody can count layers below 0");
+    }
+
+    // The two bosses that cannot fall below a share of their HP until their deputy is there.
+    private static void Locked()
+    {
+        int[] officer = { 700, 8, 1077 }, dean = { 600, 8, 1078 };
+        MonsterHitRules Lock(int[] values, int hp, int round = 3, bool called = false, bool watched = true, int max = 100, bool carried = false)
+        {
+            var rules = new MonsterHitRules();
+            rules.OnLock(values, hp, max, round, called, carried, watched);
+            return rules;
+        }
+        void Takes(MonsterHitRules rules, long least, long most, string scenario) =>
+            Check(rules.TryDamage(30, 30, 5, 5, 0, null, null, 0, out long a, out long b) && a == least && b == most, scenario + ": " + a + " to " + b);
+
+        Takes(default, 20, 30, "without a limit");
+        Takes(Lock(officer, 100), 20, 30, "far above it");
+        Takes(Lock(officer, 95), 20, 25, "no more than down to 70%");
+        Takes(Lock(officer, 72), 2, 2, "only what is left above it");
+        Takes(Lock(officer, 70), 0, 0, "nothing once it is there");
+        Takes(Lock(dean, 72), 12, 12, "60% for the other one");
+        Takes(Lock(officer, 72, max: 101), 2, 2, "a share that is not whole");
+        Check(Lock(officer, 100).LockNote == "锁血，最多降到 70%" && Lock(dean, 100).LockNote == "锁血，最多降到 60%" && Lock(officer, 100).Note == "锁血，最多降到 70%", "and says so");
+        // Whatever is not certain counts as no limit.
+        foreach (MonsterHitRules free in new[]
+        {
+            Lock(officer, 69), Lock(officer, 72, 8), Lock(officer, 72, 9), Lock(officer, 72, 0), Lock(officer, 72, called: true), Lock(officer, 72, called: true, carried: true), Lock(officer, 70, watched: false),
+            Lock(officer, 72, watched: false), Lock(officer, 100, watched: false), Lock(officer, 69, carried: true), Lock(officer, 72, 8, carried: true),
+            Lock(null, 72), Lock(new int[0], 72), Lock(new[] { 700, 8 }, 72), Lock(new[] { 0, 8, 1077 }, 72), Lock(new[] { 1000, 8, 1077 }, 100), Lock(officer, 72, max: 0)
+        })
+        {
+            Takes(free, 20, 30, "no limit");
+            Check(free.LockPercent == 0 && free.LockNote == "" && free.Note == "", "and nothing is said about it");
+        }
+        Takes(Lock(officer, 72, 7), 2, 2, "the last round of it");
+        Takes(Lock(officer, 72, watched: false, carried: true), 2, 2, "the state tells without having watched");
+        Takes(Lock(officer, 70, watched: false, carried: true), 0, 0, "down there as well, until the round ends");
+
+        // The states count as well, and it cannot be knocked out.
+        MonsterHitRules both = Lock(officer, 72);
+        both.Observe(5007002, 1);
+        Check(both.Note == "受到的伤害 -1；锁血，最多降到 70%", both.Note);
+        both.Observe(20000, 1);
+        Check(both.Note == "当前不会受到伤害", "nothing gets through anyway");
+        Takes(both, 0, 0, "immune");
+        for (int hp = 70; hp <= 100; hp += 5)
+            Outcomes(Lock(officer, hp), 0, "never knocked out", 1);
+        Outcomes(Lock(officer, 72, called: true), 36, "until the deputy is there", 1);
     }
 
     // What the texts of the states say, for players and for monsters. Written down here a second time on purpose.

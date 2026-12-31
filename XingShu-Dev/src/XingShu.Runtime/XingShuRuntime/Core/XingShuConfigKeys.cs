@@ -988,7 +988,10 @@ internal static class XingShuConfigKeys
 	internal const bool ActionAssistAutoSkipShopDefault = false;
 	internal const string ActionAssistAutoSkipMonster = "XINGSHU_ACTION_ASSIST_AUTO_SKIP_MONSTER";
 	internal const bool ActionAssistAutoSkipMonsterDefault = false;
-	// The two above used to have a key each, and many had turned them on by accident. Whether they have been turned off once since.
+	// Whether these two ask first when they would cost the player something.
+	internal const string ActionAssistSkipAsksFirst = "XINGSHU_ACTION_ASSIST_SKIP_ASKS_FIRST";
+	internal const bool ActionAssistSkipAsksFirstDefault = true;
+	// They used to have a key each, and many had turned them on by accident. Whether they have been turned off once since.
 	internal const string ActionAssistSkipAskedAgain = "XINGSHU_ACTION_ASSIST_SKIP_ASKED_AGAIN";
 	// Leaving a shop in which nothing can be bought: cards, chips, candy, plants, in the order of ShopKind.
 	internal static readonly string[] ActionAssistSkipPoor =
@@ -1005,6 +1008,26 @@ internal static class XingShuConfigKeys
 	internal const float ChipPriceScaleDefault = 1.0f;
 	internal const float ChipPriceScaleMin = 0.70f;
 	internal const float ChipPriceScaleMax = 1.60f;
+
+	// Mutator aid (mutator-aid): what the mutators of the match do to the choice at hand.
+	internal const string MutatorAidEnabled = "XINGSHU_MUTATOR_AID_ENABLED";
+	internal const bool MutatorAidEnabledDefault = true;
+	// 0: slips with a sentence. 1: numbers on what the game shows.
+	internal const string MutatorAidStyle = "XINGSHU_MUTATOR_AID_STYLE";
+	internal const int MutatorAidStyleDefault = 0;
+	internal const string MutatorAidScale = "XINGSHU_MUTATOR_AID_SCALE";
+	internal const float MutatorAidScaleDefault = 1.0f;
+	internal const float MutatorAidScaleMin = 0.70f;
+	internal const float MutatorAidScaleMax = 1.60f;
+	// In the order of MutatorAid.
+	internal static readonly string[] MutatorAidShow =
+	{
+		"XINGSHU_MUTATOR_AID_FEE", "XINGSHU_MUTATOR_AID_STEAL", "XINGSHU_MUTATOR_AID_SEASICK", "XINGSHU_MUTATOR_AID_WIND",
+		"XINGSHU_MUTATOR_AID_COPY", "XINGSHU_MUTATOR_AID_VOTE", "XINGSHU_MUTATOR_AID_BOSS", "XINGSHU_MUTATOR_AID_RAIN",
+		"XINGSHU_MUTATOR_AID_BARREL", "XINGSHU_MUTATOR_AID_GIFT", "XINGSHU_MUTATOR_AID_INTEREST", "XINGSHU_MUTATOR_AID_BATON",
+		"XINGSHU_MUTATOR_AID_HOMEWORK"
+	};
+	internal const bool MutatorAidShowDefault = true;
 
 	// 角色语音字幕独立模块（voice-subtitle：对局中显示角色语音中文字幕与可选日文对照）
 	internal const string VoiceSubtitleEnabled = "XINGSHU_VOICE_SUBTITLE_ENABLED";
@@ -1116,4 +1139,10 @@ internal static class XingShuConfigKeys
 	internal const bool MissionPanelMenuDefault = true;
 	internal const string MissionPanelRoom = "XINGSHU_MISSION_PANEL_ROOM";
 	internal const bool MissionPanelRoomDefault = true;
+
+	// 角色专属模块（hero-tools）里的邦妮事件进度：合作模式里显示“隐匿调查”的阶段
+	internal const string BonnieStagesEnabled = "XINGSHU_BONNIE_STAGES_ENABLED";
+	internal const bool BonnieStagesEnabledDefault = true;
+	internal const string BonnieStagesStyle = "XINGSHU_BONNIE_STAGES_STYLE";
+	internal const string BonnieStagesSize = "XINGSHU_BONNIE_STAGES_SIZE";
 }

@@ -44,9 +44,12 @@ internal static class CenterPictures
         ["monster-status"] = Match(680, 230, 260, MonsterStatus),
         ["event-spawn-preview"] = Match(600, 0, 330, EventSpawn),
         ["chip-price"] = Match(560, 60, 340, ChipPrice),
+        ["mutator-aid"] = Match(450, 98, 320, MutatorAid),
         ["knockback-preview"] = Fight(Knockback),
         ["player-combat-hud"] = Match(0, 200, 330, CombatHud),
         ["player-star-buffs"] = Match(0, 50, 260, StarBuffs),
+        ["hero-tools"] = Moment(290, 130, 380, HeroTools, true),
+        ["hero-tools/bonnie"] = Match(196, 296, 250, BonnieStages),
         ["auto-praise"] = Moment(10, 104, 400, AutoPraise, true),
         ["party-detector"] = Match(-7, 116, 230, PartyDetector),
         ["battle-profile"] = Moment(240, 110, 480, BattleProfile, true),
@@ -96,6 +99,9 @@ internal static class CenterPictures
     /// <summary>The style in which a fight is shown, as its number among the options. Whoever knows the settings puts it here.</summary>
     internal static Func<int> FightStyle = () => 0;
 
+    /// <summary>The same for the stages of Bonnie.</summary>
+    internal static Func<int> BonnieStyle = () => 0;
+
     internal static bool Has(string id) => Pictures.ContainsKey(id);
 
     /// <summary>It is there all the time during a match, right behind the window.</summary>
@@ -109,7 +115,7 @@ internal static class CenterPictures
     internal static void Draw(CenterNode into, string id, bool on, float w, float h)
     {
         Picture picture = Pictures[id];
-        string key = id + (on ? "+" : "-") + (picture.Fight ? FightStyle() + "/" : "") + (int)w;
+        string key = id + (on ? "+" : "-") + (picture.Fight ? FightStyle() + "/" : id == "hero-tools/bonnie" ? BonnieStyle() + "/" : "") + (int)w;
         if (!Drawn.TryGetValue(key, out CenterNode art))
         {
             Drawn[key] = art = new CenterNode(CenterShape.Group, 0f, 0f, w, h, key) { Clip = true };
@@ -334,6 +340,18 @@ internal static class CenterPictures
     private static void ChipPrice(CenterSketch s)
     {
         PriceTag(s, U3[0], U3[1] + 20f, "够买", 10, true);
+    }
+
+    private static void MutatorAid(CenterSketch s)
+    {
+        // A teammate on the way to the next tile.
+        s.Head(102, U1[0] - 22f, U1[1] - 40f, 44f, 1f);
+        float x = U2[0] + 20f, y = U2[1] + 40f;
+        float[] paper = { x - 86f, y - 18f, x + 94f, y - 18f, x + 86f, y + 18f, x - 94f, y + 18f };
+        s.Shape(paper, 3f, Ink);
+        s.Shape(paper, 0f, Yellow);
+        s.Words("路过队友 -1", x - 15f, y + 7f, 20f, OnYellow);
+        s.Heart(x + 66f, y - 9f, 22f);
     }
 
     private static void PriceTag(CenterSketch s, float x, float y, string word, int price, bool enough)
@@ -767,6 +785,89 @@ internal static class CenterPictures
         s.Box(310f, 368f, 78f, 25f, 0x4485F3, 6f);
         s.Words("小町", 349f, 386f, 16f, White);
         s.Words("这一把，交给我吧！", 492f, 408.5f, 20f, 0x17141F);
+    }
+
+    // Nobody in particular: with ears, with a hat, with buns. f is the face, e an eye.
+    private static readonly string[][] Anybody =
+    {
+        new[] { "##........##", "###......###", "############", "############", "##ffffffff##", "##feffffef##", "##feffffef##", ".#ffffffff#.", "..########..", "...######...", "..########..", "..########..", "...##..##..." },
+        new[] { ".....###....", "....#####...", "...#######..", "...#######..", "############", "############", "##ffffffff##", "##feffffef##", "##feffffef##", ".#ffffffff#.", "..########..", "..########..", ".##########.", "...##..##..." },
+        new[] { ".##......##.", "####....####", "####....####", ".##########.", "############", "##ffffffff##", "##feffffef##", "##feffffef##", ".#ffffffff#.", "...######...", "..########..", "..########..", "...##..##..." },
+    };
+
+    private static void Figure(CenterSketch s, string[] rows, float x, float foot, float cell, int color, int face)
+    {
+        float left = x - 6f * cell, top = foot - rows.Length * cell;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            float rim = pass == 0 ? 3f : 0f;
+            for (int row = 0; row < rows.Length; row++)
+                for (int from = 0, to; from < rows[row].Length; from = to)
+                {
+                    char kind = rows[row][from];
+                    for (to = from + 1; to < rows[row].Length && rows[row][to] == kind; to++) { }
+                    if (kind != '.') s.Rect(left + from * cell - rim, top + row * cell - rim, (to - from) * cell + 2f * rim, cell + 2f * rim, 0f, pass == 0 || kind == 'e' ? Ink : kind == 'f' ? face : color);
+                }
+        }
+    }
+
+    // Three of the cast, and the light on one of them: this one has something of its own.
+    private static void HeroTools(CenterSketch s)
+    {
+        // Somebody of the game stands on the board. Here is only a road.
+        s.Rect(280f, 120f, 400f, 240f, 0f, CenterInk.Deep);
+        s.Line(270f, 292f, 690f, 292f, 70f, Ink);
+        s.Line(270f, 292f, 690f, 292f, 62f, 0x3E3756);
+        for (int i = 0; i < 3; i++)
+        {
+            bool lit = i == 1;
+            float x = 380f + i * 100f, y = lit ? 298f : 288f, wide = lit ? 56f : 40f;
+            s.Oval(x, y + 6f, wide, wide * .5f, Ink);
+            s.Oval(x, y, wide, wide * .5f, Ink);
+            s.Oval(x, y, wide - 3.5f, wide * .5f - 3.5f, lit ? Yellow : 0x5C5479);
+            s.Oval(x, y, wide - 13f, wide * .5f - 8f, lit ? 0xFFE08A : 0x6D648C);
+            Figure(s, Anybody[i], x, y + 5f, lit ? 8f : 5.6f, lit ? Pink : 0x8A829E, lit ? 0xFFE9D6 : 0xB9B1CB);
+        }
+        s.Star(545f, 190f, 24f, Ink);
+        s.Star(545f, 190f, 19f, Yellow);
+        s.Star(417f, 206f, 11f, Yellow);
+    }
+
+    // Two of four steps are done, the third is next.
+    private static void BonnieStages(CenterSketch s)
+    {
+        const float x = 226f, y = 344f;
+        int style = BonnieStyle();
+        if (style == 2)
+        {
+            s.Turned(x + 97f, y + 28f, 202f, 66f, -1f, 2f, Ink);
+            s.Turned(x + 95f, y + 26f, 196f, 60f, -1f, 1f, 0xEBF1F4);
+            s.Box(x + 6f, y + 4f, 44f, 44f, Pink, 1f, 2.5f);
+            s.Rect(x + 57f, y + 27f, 128f, 22f, 0f, 0xE52266);
+        }
+        else
+        {
+            s.Box(x + 60f, y + 27f, 128f, 24f, Ink, 7f, 2f, style == 1 ? 0xE52266 : Pink);
+            if (style == 1)
+            {
+                int[] steps = { White, White, Pink, 0xCAD0D8, 0xCAD0D8 };
+                for (int i = 0; i < 5; i++) s.Box(x + i * 11f, y + 44f - i * 7f, 12.5f, 8f + i * 7f, steps[i], 0f, 2f);
+                s.Line(x + 26f, y + 30f, x + 26f, y + 2f, 2f, Ink);
+                s.Shape(new[] { x + 26f, y + 1f, x + 42f, y + 7f, x + 26f, y + 13f }, 1.5f, Ink);
+                s.Shape(new[] { x + 26f, y + 1f, x + 42f, y + 7f, x + 26f, y + 13f }, 0f, 0xE52266);
+            }
+            else
+            {
+                float[] petals = { 0f, -12f, 12f, 0f, 0f, 12f, -12f, 0f };
+                for (int i = 0; i < 4; i++) s.Circle(x + 27f + petals[i * 2], y + 26f + petals[i * 2 + 1], 16f, Ink);
+                for (int i = 0; i < 4; i++) s.Circle(x + 27f + petals[i * 2], y + 26f + petals[i * 2 + 1], 13.5f, i < 2 ? Pink : 0xEBF1F4);
+                s.Star(x + 27f, y + 26f, 13f, Ink);
+                s.Star(x + 27f, y + 26f, 10f, 0xFBE09C);
+            }
+        }
+        if (style == 2) s.Head(127, x + 10f, y + 8f, 36f);
+        s.Words("阶段 2", x + (style == 2 ? 58f : 62f), y + 21f, 21f, style == 2 ? Ink : White, Left, style != 2);
+        s.Words("击倒后 → 阶段 3", x + (style == 2 ? 121f : 124f), y + (style == 2 ? 43f : 44f), 14f, White);
     }
 
     // One square for every time: yellow what was there before, pink what this match has added.

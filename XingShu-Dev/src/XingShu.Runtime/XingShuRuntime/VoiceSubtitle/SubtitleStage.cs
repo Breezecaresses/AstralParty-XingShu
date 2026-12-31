@@ -6,6 +6,7 @@ using FairyGUI;
 using Tools;
 using UI;
 using UnityEngine;
+using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.VoiceSubtitle;
 
@@ -643,6 +644,20 @@ internal sealed class SubtitleStage
 		else
 		{
 			card.Drawing.Fade(opacity);
+		}
+	}
+
+	// Where lines are on the screen now, in units of GRoot.
+	internal void Occupied(List<PanelBox> boxes)
+	{
+		if (_layer == null || _layer.isDisposed || !_layer.visible) return;
+		for (int i = 0; i < _cards.Count; i++)
+		{
+			Card card = _cards[i];
+			if (card.Line == null || card.Plan == null || !card.Body.visible) continue;
+			Rect at = card.Body.displayObject.TransformRect(new Rect(0f, 0f, card.Plan.Width, card.Plan.Height), GRoot.inst.displayObject);
+			// Its rim and its slanted ends reach a little further.
+			boxes.Add(new PanelBox(at.x, at.y, at.width, at.height).Grow(14f));
 		}
 	}
 

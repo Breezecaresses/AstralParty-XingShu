@@ -43,6 +43,16 @@ internal static class LandingNoteLayoutTests
         Check(LandingNote.Say(Result(.7, true, 1003, 1006)) == LandingWord.Number, "what is known is said");
         Check(LandingNote.Sign(Result(.7, true, 1003, 1006)) == "%+" && LandingNote.Sign(Result(.7, false, 1003)) == "%" && LandingNote.Sign(Result(1, true, 1003, 1006)) == "%", "the least it can be has a plus");
         Check(LandingNote.Text(LandingWord.Number) == "" && LandingNote.Text(LandingWord.Maybe).Length == 2, "words");
+        // The officer needs no way to anybody. Then nobody is out of reach, and a number is only the least.
+        LandingThreatResult Afar(LandingLockdown lockdown, double chance, params int[] monsters)
+        {
+            LandingThreatResult result = Result(chance, false, monsters);
+            result.Lockdown = lockdown;
+            return result;
+        }
+        Check(LandingNote.Text(LandingNote.Say(Afar(LandingLockdown.Sure, 0))) == "会被挑战" && LandingNote.Text(LandingNote.Say(Afar(LandingLockdown.Maybe, 0))) == "可能被挑战", "challenged from afar");
+        Check(LandingNote.TextOnCard(LandingWord.MaybeCalled) == "之后可能被挑战" && LandingNote.Text(LandingWord.MaybeCalled).Length <= LandingNote.Text(LandingWord.OutOfReach).Length, "no longer than the other words");
+        Check(LandingNote.Say(Afar(LandingLockdown.Sure, .3, 1003)) == LandingWord.Number && LandingNote.Sign(Afar(LandingLockdown.Sure, .3, 1003)) == "%+", "besides those that walk there");
         Check(!LandingNote.Alarms(Result(.49, false, 1)) && LandingNote.Alarms(Result(.5, false, 1)) && !LandingNote.Alarms(Result(0, true, 1)), "red from one half on");
         // The odds to knock the monster out are on its card too.
         Check(LandingNote.TextOnCard(LandingWord.OutOfReach) == "之后怪物打不到" && LandingNote.TextOnCard(LandingWord.LeftAlone) == "之后不会被打" && LandingNote.TextOnCard(LandingWord.Maybe) == "可能" && LandingNote.TextOnCard(LandingWord.Number) == "", "what the note on a card is about");
@@ -157,6 +167,10 @@ internal static class LandingNoteLayoutTests
         float with = card.Height;
         card.Arrange(260f, rows, 0f, 2f);
         Check(card.Height < with, "no room for what is not there");
+        card.Arrange(260f, rows, 180f, 2f, 240f);
+        Check(card.Height > with && card.ExtraMiddle < card.RemarkMiddle - LandingCard.SaySize && card.ExtraMiddle > card.Rows[2].HeadY + BadgePaper.FaceCells * 2f && card.RemarkMiddle < card.Height, "one more line above the remark");
+        card.Arrange(100f, new List<LandingCard.Texts>(), 120f, 2f, 400f);
+        Check(card.Width > 400f, "and room for it");
         card.Arrange(300f, new List<LandingCard.Texts>(), 280f, 2f);
         Check(card.Rows.Count == 0 && card.Width > 300f && card.RemarkMiddle > card.TitleMiddle, "only words");
     }

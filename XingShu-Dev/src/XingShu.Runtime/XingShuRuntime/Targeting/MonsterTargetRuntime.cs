@@ -424,6 +424,41 @@ namespace XingShuRuntime.Targeting
             return hero == 1068 && ((monster.Property?.HP != null && monster.Property.maxHP - monster.Property.HP.Value >= 5) || HasBuff(monster, BuffIdGuardUnbound));
         }
 
+        // "Instruction": before the officer moves it makes everybody who holds this card a problem
+        // student (STRSkill 101802). 0 while it is not going to do that.
+        internal static int CardToBlame(List<BattlePlayerData> data)
+        {
+            const int instruction = 101802;
+            foreach (var monster in data)
+            {
+                if (monster?.player?.Hero == null || monster.characterType != CharacterType.Monster || monster.Property?.HP == null ||
+                    monster.player.Hero.HeroId != MonsterTargetMath.MonsterHeroIdOfficer || monster.Property.HP.Value <= 0) continue;
+                // During its own turn it has done so already, or is about to: then the state itself tells.
+                if (monster.player.GetBattleActiveSkillId() != instruction || PveTurnContext.CurrentPlayerId() == monster.player.Id ||
+                    MonsterCooldownRuntime.Read(monster.player.Id, instruction, out _) > 0) return 0;
+                SkillInfoConfigure skill = null;
+                StaticConfigure.Skill?.InfoDict?.TryGetValue(instruction, out skill);
+                return skill?.Params != null && skill.Params.Count > 0 ? skill.Params[0] : 0;
+            }
+            return 0;
+        }
+
+        // Only what is known for certain. The local cards of a teammate can be old or covered.
+        internal static bool Holds(BattlePlayerData who, int card)
+        {
+            if (card <= 0 || who?.player == null || !SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
+            var logic = SimpleSingletonProvider<GameLogicManager>.inst;
+            if (logic?.account != null && logic.account.IsSelf(who.player.Id))
+            {
+                var hand = who.cardContainer?._HandCards;
+                for (int i = 0; hand != null && i < hand.Count; i++)
+                    if (hand[i] != null && hand[i].CardId == card) return true;
+                return false;
+            }
+            return HandCardDisplayManager.TryGetAuthoritativeRemoteHand(logic?.room?.curRoomInfo?.info?.Id ?? 0L, who.player.Id, out var cards, out _) &&
+                cards.Exists(each => each != null && each.CardId == card);
+        }
+
         private static bool HasBuff(BattlePlayerData monster, int id, int least = int.MinValue)
         {
             var buffs = monster.buffContainer?._buffDict;
@@ -521,10 +556,11 @@ namespace XingShuRuntime.Targeting
                 }
         }
 
-        private static List<CandidatePlayer> EnrichLivePlayers(IReadOnlyList<CandidatePlayer> basePlayers, IList<BattlePlayerData> data)
+        private static List<CandidatePlayer> EnrichLivePlayers(IReadOnlyList<CandidatePlayer> basePlayers, List<BattlePlayerData> data)
         {
             var enriched = new List<CandidatePlayer>(basePlayers != null ? basePlayers.Count : 0);
             if (basePlayers == null || data == null) return enriched;
+            int blamed = CardToBlame(data);
 
             var byId = new Dictionary<long, BattlePlayerData>();
             for (int i = 0; i < data.Count; i++)
@@ -564,6 +600,7 @@ namespace XingShuRuntime.Targeting
                             if (MonsterTargetMath.PassedInPeace(bid)) cp.IsPassedInPeace = true;
                         }
                     }
+                    cp.WillBeBlamed = Holds(bpd, blamed);
                 }
                 enriched.Add(cp);
             }

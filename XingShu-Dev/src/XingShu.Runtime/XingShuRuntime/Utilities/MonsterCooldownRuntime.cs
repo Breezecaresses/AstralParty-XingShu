@@ -139,6 +139,14 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         return _instance == null || !_instance.Context() ? -1 : _instance._ledger.Read(monster, skill, out estimated);
     }
 
+    // Rounds until this monster can use its skill. Below zero: nobody knows, or it may not use it in this round.
+    internal static int UntilSkill(BattlePlayerData monster)
+    {
+        if (_instance == null || monster?.player?.Hero == null || !_instance.Context()) return -1;
+        int skill = _instance.ActiveSkill(monster.player);
+        return skill <= 0 || _instance._ledger.SkillBlocked(monster.player.Id, skill) ? -1 : _instance._ledger.Read(monster.player.Id, skill, out _);
+    }
+
     // Match BattleMonsterWindow. A live false overrides the spawn snapshot, including
     // after a boss heals. Static character defaults cannot represent phase changes.
     private static bool CanCounter(BattlePlayerData monster) =>
@@ -487,6 +495,7 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         try
         {
             PlayerCombatStatusHud.ObserveUse(model);
+            MutatorAidRuntime.ObserveUse(model);
             BattleStatsOverlay.ObserveCardOrSkillUse(model);
             if (model != null && model.UseSkill)
             {
@@ -515,6 +524,7 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
         try
         {
             PlayerCombatStatusHud.ObserveRound(model);
+            MutatorAidRuntime.ObserveRound(model);
             if (model != null)
             {
                 BattleStatsOverlay.ObserveRoundStart(model.Round);

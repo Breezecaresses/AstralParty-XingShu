@@ -13,6 +13,8 @@ internal sealed class ShopOffer
     internal bool Remote;
     // Something has been bought or given away on this visit already.
     internal bool Used;
+    // A card has been bought on this visit.
+    internal bool Bought;
     // What it takes to give coins to a teammate here. Below zero: not possible, or done already.
     internal int GiftFrom = -1;
     // Of everything that is still to be had.
@@ -42,16 +44,20 @@ internal sealed class ShopOffer
 /// <summary>
 /// When to leave a shop in which nothing can be bought. It is only decided on the way in: whoever could have bought something, and be it
 /// for a moment, is left alone until they go. Coins may still be on their way, so nothing happens before they have been the same for a while.
+/// That while is shorter when the game runs faster, but some of it is always left. Asking again waits for the server, which does not run faster.
 /// </summary>
 internal sealed class ShopSkip
 {
-    internal const double Settle = .5, Again = .7;
+    internal const double Settle = .5, Least = .15, Again = .7;
     internal const int Most = 6;
 
     private bool _open, _stays;
     private long _sn;
     private int _gold, _tries;
     private double _since, _next;
+
+    // speed: how many times as fast the game runs.
+    private static double Wait(float speed) => speed > 1f && !float.IsInfinity(speed) ? System.Math.Max(Least, Settle / speed) : Settle;
 
     // The shop is closed. The next offer belongs to another visit.
     internal void End()
@@ -62,7 +68,7 @@ internal sealed class ShopSkip
 
     // True: press its button for leaving now. It is said again when nothing came of that, because the window may not have been ready.
     // first: it has not been said before on this visit.
-    internal bool Leaves(ShopOffer offer, int gold, double now, out bool first)
+    internal bool Leaves(ShopOffer offer, int gold, double now, float speed, out bool first)
     {
         first = false;
         if (offer == null || offer.Sn == 0L) return false;
@@ -86,10 +92,36 @@ internal sealed class ShopSkip
             _gold = gold;
             _since = now;
         }
-        if (now - _since < Settle || now < _next || _tries >= Most) return false;
+        if (now - _since < Wait(speed) || now < _next || _tries >= Most) return false;
         first = _tries++ == 0;
         _next = now + Again;
         return true;
+    }
+}
+
+/// <summary>
+/// Whether the game is done with opening a shop. It sets a clock as the last thing, and whoever leaves before that is answered for later on,
+/// in whichever shop is open by then. It is enough to have seen the clock once, and one that never comes does not hold anybody forever.
+/// </summary>
+internal sealed class ShopClock
+{
+    internal const double Longest = 8;
+
+    private object _visit;
+    private bool _seen;
+    private double _since;
+
+    // visit: what the shop has asked, null without one. runs: whether its clock runs now.
+    internal bool Ready(object visit, bool runs, double now)
+    {
+        if (!ReferenceEquals(visit, _visit))
+        {
+            _visit = visit;
+            _seen = false;
+            _since = now;
+        }
+        if (runs) _seen = true;
+        return visit != null && (_seen || now - _since >= Longest);
     }
 }
 

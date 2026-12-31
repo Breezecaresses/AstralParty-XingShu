@@ -56,6 +56,8 @@ namespace XingShuRuntime.UI
 
             _summaryText = XingShuUIFactory.CreateText(card, "Summary", "", 13, XingShuUITheme.PrimaryText, TextAnchor.UpperLeft);
             _summaryText.supportRichText = false;
+            // With the card of an event a line can be longer than the page.
+            _summaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
             XingShuViewCardHelper.PlaceStretchTop(_summaryText.rectTransform, 100f, 92f, 40f);
 
             _barToggle = XingShuUIFactory.CreateToggle(card, "EventSpawnShowBar", "显示顶部提示条", EventMonsterSpawnRuntime.ShowBar,

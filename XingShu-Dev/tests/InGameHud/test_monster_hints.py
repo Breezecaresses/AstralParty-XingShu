@@ -357,6 +357,26 @@ class HitRuleTests(unittest.TestCase):
         self.assertIn("rules.Observe(buff.BuffId, buff.Progress, bySykes)", rules)
         self.assertIn("rules.OnMark()", rules)
 
+    def test_the_limit_of_the_bosses_comes_from_the_tables(self):
+        lock = KILL.split("static void ReadLock(", 1)[1].split("static IReadOnlyList<int> PassiveParams(", 1)[0]
+        self.assertIn("_met.Contains(values[2])", lock)
+        for number in ("700", "600", "1077", "1078"):
+            self.assertNotIn(number, lock + HIT.split("void OnLock(", 1)[1].split("internal void OnChallenge(", 1)[0])
+        # A deputy that came and went between two fights has been seen by either of them.
+        hint = read("Utilities/DefensePointHint.cs")
+        tick = hint.split("private void Tick()", 1)[1]
+        self.assertLess(tick.index("MonsterKillProbability.WatchMonsters(logic);"), tick.index("logic.fight?.battleFightData"))
+        self.assertIn("a.Held != b.Held", hint)
+        self.assertIn("rules.LockPercent);", hint)
+        self.assertIn("CarriesPassive(defender, skill)", lock)
+        # Nobody can say who came and went in the rounds that were skipped.
+        self.assertIn("room.Round > _metRound + 1) _metFrom = room.Round", KILL)
+        # It cannot be knocked out for as long.
+        self.assertIn("LockPercent > 0", HIT.split("KillProbabilityMath.Result Evaluate(", 1)[1].split("internal bool TryDamage(", 1)[0])
+
+    def test_the_window_of_the_election_covers_the_match(self):
+        self.assertIn('"ElectionWindow"', read("Utilities/HandCardVisibility.cs"))
+
     def test_layers_come_from_the_properties(self):
         insight = read("Utilities/MegathSkillDamageHint.cs")
         self.assertIn("starlightStacks = ReadLayers(self.Property?.SalaryCount)", insight)

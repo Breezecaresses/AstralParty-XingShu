@@ -174,6 +174,8 @@ internal sealed class FightAdvice
     internal int Survive, After, Escape;
     // What defending costs, and a dodge that fails.
     internal long Least, Most, MissLeast, MissMost, Health;
+    // Why the hit cannot take more than that, or nothing.
+    internal string Held = "";
     // A hit that would be too much can be caught by the airbag, when he defends and when a dodge fails.
     internal bool Airbag, MissAirbag;
     // The next hit is his after a dodge.
