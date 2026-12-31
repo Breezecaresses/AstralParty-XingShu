@@ -521,6 +521,7 @@ html.xsw-html:has(dialog[open]) {
 }
 
 .xsw-nav > a {
+  position: relative;
   display: flex;
   align-items: center;
   height: 44px;
@@ -538,6 +539,18 @@ html.xsw-html:has(dialog[open]) {
 
 .xsw-nav > a[aria-current] {
   font-weight: 700;
+}
+
+/* 自己写的反馈、许的愿有新进展：角上一个黄点。 */
+.xsw-news {
+  position: absolute;
+  top: 7px;
+  right: 5px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--xs-on-yellow);
+  border-radius: 3px;
+  background: var(--xs-yellow);
 }
 
 .xsw-gap {
@@ -1637,7 +1650,13 @@ html[data-xs-scheme='dark'] .xsw-first-load {
     background: var(--xs-surface);
   }
 
+  .xsw-tabs .xsw-news {
+    top: 6px;
+    right: calc(50% - 20px);
+  }
+
   .xsw-tabs > :is(a, button) {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;

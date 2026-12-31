@@ -4,6 +4,7 @@ import { useTranslation } from '../../i18n';
 import { CONTACT_EMAIL, DISCORD_URL } from '../../shared/contact';
 import { openPlatformAuthModal, refreshPlatformAccount, usePlatformAccount } from '../../shared/platformAccountClient';
 import { PROJECT_SOURCE } from '../../shared/projectSource';
+import { useAskReplies, useReplyNews } from '../feedback/useReplyNews';
 import { PAGE_GLYPHS } from '../launcher/glyphPaths';
 import { useScheme, type SchemePreference } from '../scheme';
 import '../tokens.css';
@@ -16,7 +17,7 @@ import { DownloadDialog } from './DownloadDialog';
 import { Downloading } from './Downloading';
 import { openInLauncher, type Installable } from './install';
 import { goOut } from './leaving';
-import { isHome, PLACES, placeOf } from './places';
+import { isHome, PLACES, placeOf, type PlaceId } from './places';
 import { Pick } from './Pick';
 import { replayAt } from './replay/rules.ts';
 import { BrandMark, SHAPES, Shape } from './shapes';
@@ -105,6 +106,14 @@ function useHere() {
   return { place: placeOf(next ?? pathname), waiting: next !== undefined && next !== pathname };
 }
 
+/** 自己写的反馈、许的愿有新进展：“许愿反馈”角上一个黄点。 */
+function News({ of }: { of: PlaceId }) {
+  const zh = useZh();
+  const { feedback, wishes } = useReplyNews();
+  if (of !== 'wishes' || !(feedback || wishes)) return null;
+  return <em className="xsw-news"><b className="xs-sr">{zh ? '你写的有新进展' : 'News on what you wrote'}</b></em>;
+}
+
 function TopBar() {
   const zh = useZh();
   const { scheme, setPreference } = useScheme();
@@ -145,6 +154,7 @@ function TopBar() {
           return (
             <Link key={item.id} to={item.to} aria-current={place === item.id ? 'page' : undefined}>
               <span className="xs-hold" data-label={label}>{label}</span>
+              <News of={item.id} />
             </Link>
           );
         })}
@@ -186,6 +196,7 @@ function Tabs() {
         <Link key={item.id} to={item.to} aria-current={place === item.id ? 'page' : undefined}>
           <Shape paths={item.glyph} />
           {zh ? item.zh : item.en}
+          <News of={item.id} />
         </Link>
       ))}
       {known ? (
@@ -246,6 +257,7 @@ export function WebShell() {
   const [missed, setMissed] = useState<Installable | null>(null);
   const main = useRef<HTMLDivElement>(null);
   usePaintScheme(scheme);
+  useAskReplies();
   useOneClick(screenOf({ pathname, search, state }));
 
   useEffect(() => {

@@ -1,17 +1,19 @@
 import type { FeedbackSeed } from '../../../shared/feedbackLink';
 import { LIMITS } from '../../feedback/facts.ts';
-import type { FeedbackRow } from '../../feedback/useFeedbackBoard';
+import type { PluginFeedbackItem } from '../../../shared/platformAccountClient';
+import type { Told } from '../../feedback/facts';
+import type { ItemRow } from '../../feedback/useItems';
 
 /** 面板里同一时间只有一步：看清单，看一条，写一条。row 是点开时的样子，清单换了一批以后还靠它画。 */
-export type Step = { at: 'list' } | { at: 'one'; row: FeedbackRow } | { at: 'write' };
+export type Step<T extends Told = PluginFeedbackItem> = { at: 'list' } | { at: 'one'; row: ItemRow<T> } | { at: 'write' };
 
-export const LIST: Step = { at: 'list' };
+export const LIST = { at: 'list' } as const;
 
 /** 带着已经知道的来的，直接写。 */
 export const firstStep = (seed: FeedbackSeed | null): Step => (seed ? { at: 'write' } : LIST);
 
 /** 往回退一步。已经在清单上了是空的，再退就是关掉面板。 */
-export const stepBack = (step: Step): Step | null => (step.at === 'list' ? null : LIST);
+export const stepBack = <T extends Told>(step: Step<T>): Step<T> | null => (step.at === 'list' ? null : LIST);
 
 /** 这一下 Esc 归不归面板。 */
 export function escIsMine({ dialog, prevented, composing, inside }: {

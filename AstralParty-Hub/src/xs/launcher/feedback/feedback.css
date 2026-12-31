@@ -1,4 +1,4 @@
-/* 启动器里的问题反馈，填在小猫打开的面板里（外框在 feedbackSpot.css）。
+/* 启动器里的问题反馈和许愿台，填在小猫打开的面板里（外框在 feedbackSpot.css）。
    进度的标签、一条的全文、相似的几条是和网页共用的，在 xs/feedback/feedback.css，这里只改成启动器的样子。 */
 .xs-fb,
 .xs-fb-step {
@@ -29,6 +29,53 @@
 
 .xs-fb-head:has(> .xs-fb-icon:first-child) {
   padding-left: 8px;
+}
+
+/* 问题反馈、MOD 许愿两块的切换：就是两个标题，看着的那个下面有粉色的一道。 */
+.xs-fb-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 4px;
+  margin-left: -8px;
+}
+
+.xs-fb-tabs > button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-serif);
+  font-size: 18px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: color var(--xs-fast) ease;
+}
+
+.xs-fb-tabs > button:hover,
+.xs-fb-tabs > button[aria-pressed='true'] {
+  color: var(--xs-text);
+}
+
+.xs-fb-tabs > button:active {
+  background: var(--xs-press);
+}
+
+/* 粉色的一道画在字下面，两个标题的位置都不动。 */
+.xs-fb-tabs > button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  left: 8px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--xs-pink);
 }
 
 .xs-fb-icon {
@@ -228,7 +275,7 @@
   gap: 8px;
 }
 
-.xs-fb-filters > :first-child {
+.xs-fb-filters:not([data-pair]) > :first-child {
   grid-column: 1 / -1;
 }
 
@@ -333,7 +380,7 @@
 
 .xs-fb-meta > .xs-fb-mod {
   flex: 0 1 auto;
-  min-width: 3em;
+  min-width: 2em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -422,7 +469,7 @@
   color: var(--xs-tile-fg);
 }
 
-.xs-fb .xsws-badge[data-status='investigating'] {
+.xs-fb .xsws-badge:is([data-status='investigating'], [data-status='planned'], [data-status='building']) {
   background: var(--xs-note-bg);
   color: var(--xs-note-fg);
 }
@@ -434,7 +481,7 @@
   border-radius: 3px;
 }
 
-.xs-fb .xsws-badge > .xsws-step[data-status='closed'] {
+.xs-fb .xsws-badge > .xsws-step:is([data-status='closed'], [data-status='declined']) {
   background: linear-gradient(transparent 3.25px, currentColor 3.25px 4.75px, transparent 4.75px);
 }
 
@@ -480,6 +527,17 @@
   font-size: 21px;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/* 愿望是哪一类。 */
+.xs-fb-one .xsws-ins-cat {
+  order: 1;
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-fb-one > .xs-btn {
+  align-self: flex-start;
 }
 
 .xs-fb-one > .xsws-ins-detail {

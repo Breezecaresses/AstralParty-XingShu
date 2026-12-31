@@ -1,39 +1,42 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { FeedbackSeed } from '../../../shared/feedbackLink';
-import { platformSessionGeneration, usePlatformAccount, type PluginFeedbackItem } from '../../../shared/platformAccountClient';
-import { freshItem, whoOf } from '../../feedback/facts';
-import '../../feedback/feedback.css';
+import { platformSessionGeneration, type PluginFeedbackItem } from '../../../shared/platformAccountClient';
+import { fbStatusName, freshItem } from '../../feedback/facts';
 import { FeedbackDetail } from '../../feedback/FeedbackDetail';
 import { MineLost } from '../../feedback/MineLost';
 import { hushFailed, hushSent, useSending } from '../../feedback/sending';
 import { modOf } from '../../feedback/targets';
-import { useFeedbackBoard, useFull, useSeen, type FeedbackRow } from '../../feedback/useFeedbackBoard';
+import { useFeedbackBoard, type FeedbackRow } from '../../feedback/useFeedbackBoard';
+import { useFull, useSeen } from '../../feedback/useItems';
 import { sendTrouble } from '../../feedback/useWriteFeedback';
 import { writeWords } from '../../feedback/writeWords';
 import { useZh } from '../../web/shell';
-import { Mark } from '../Glyph';
 import { versionShort } from '../help';
 import { useMods } from '../modsController';
 import { useVersions } from '../useVersions';
-import './feedback.css';
-import { feedbackDesk } from './feedbackDesk';
 import { FeedbackList } from './FeedbackList';
 import { FeedbackWrite } from './FeedbackWrite';
 import { Foot } from './Foot';
 import { HandleDialog } from './HandleDialog';
-import { escIsMine, firstStep, LIST, seedOf, stepBack, type Step } from './steps';
-
-/** 外框和小猫在 FeedbackSpot，这里填它里面的。 */
-const SPOT = '.xs-spot';
-const DIALOG = '.xs-dialog-backdrop';
+import { PanelHead } from './PanelHead';
+import { firstStep, LIST, seedOf, stepBack, type Step } from './steps';
+import { usePanel } from './usePanel';
 
 /**
  * 启动器里的问题反馈，和网页上的是同一份：看清单，看一条，写一条，同一时间只画一步。
  * 不是对话框，开着时后面的页面照常能用。
  */
-export default function FeedbackBody({ seed, onClose }: { seed: FeedbackSeed | null; onClose: () => void }) {
+export function FeedbackBody({ seed, startMine, switched, tabs, onClose }: {
+  seed: FeedbackSeed | null;
+  /** 有新进展时，先看自己写的。 */
+  startMine: boolean;
+  /** 是从许愿台换过来的。 */
+  switched: boolean;
+  /** 清单这一步的标题：问题反馈和许愿台两块的切换。 */
+  tabs: ReactNode;
+  onClose: () => void;
+}) {
   const zh = useZh();
-  const who = whoOf(usePlatformAccount());
   const versions = useVersions();
   const { items: allMods } = useMods();
   /** 工坊清单里有的才能选、才能点过去；自己从文件装的，别人不知道是什么。 */
@@ -41,7 +44,7 @@ export default function FeedbackBody({ seed, onClose }: { seed: FeedbackSeed | n
     () => allMods.filter((mod) => mod.source !== 'local').map((mod) => ({ id: mod.workshopId ?? mod.id, slug: mod.slug, name: mod.name })),
     [allMods],
   );
-  const board = useFeedbackBoard();
+  const board = useFeedbackBoard({ startMine });
   const [step, setStep] = useState<Step>(() => firstStep(seed));
   const [brought, setBrought] = useState(seed);
   const [handling, setHandling] = useState<PluginFeedbackItem | null>(null);
@@ -62,17 +65,6 @@ export default function FeedbackBody({ seed, onClose }: { seed: FeedbackSeed | n
   useSeen(row, board.mine.see, 0);
   useFull(row, board.mine.want, 0);
 
-  const { mineNews } = board;
-  useEffect(() => {
-    if (who !== null) feedbackDesk.setNews(mineNews);
-  }, [who, mineNews]);
-
-  const root = useRef<HTMLDivElement>(null);
-  const title = useRef<HTMLHeadingElement>(null);
-  const body = useRef<HTMLDivElement>(null);
-  /** 清单滚到哪，点开的是哪一条：退回来时还在原处。 */
-  const left = useRef({ top: 0, id: '' });
-
   const sending = useSending((done) => {
     if (done.at === 'failed') {
       // 说不准有没有交上去的，要去清单里看，清单得是新的。
@@ -83,12 +75,12 @@ export default function FeedbackBody({ seed, onClose }: { seed: FeedbackSeed | n
     // 接着再写的多半是另一个问题。
     setBrought(null);
     if (step.at !== 'write') return;
-    left.current = { top: 0, id: '' };
+    panel.toTop();
     setStep(LIST);
   });
 
   const go = (next: Step) => {
-    if (step.at === 'list') left.current = { top: body.current?.scrollTop ?? 0, id: next.at === 'one' ? next.row.id : '' };
+    if (step.at === 'list') panel.leave(next.at === 'one' ? next.row.id : '');
     hushSent();
     if (step.at === 'write') {
       if (hushFailed()) void board.load();
@@ -103,49 +95,7 @@ export default function FeedbackBody({ seed, onClose }: { seed: FeedbackSeed | n
     else onClose();
   };
 
-  // 换了一步：清单回到原来的地方。焦点等外框记下是从哪里打开的以后再放，不然关掉时回不去。
-  useLayoutEffect(() => {
-    if (body.current) body.current.scrollTop = step.at === 'list' ? left.current.top : 0;
-    const timer = window.setTimeout(() => {
-      const from = step.at === 'list' && left.current.id ? root.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(left.current.id)}"]`) : null;
-      (from ?? title.current)?.focus({ preventScroll: true });
-    });
-    return () => window.clearTimeout(timer);
-    // 只看换没换步，同一步里的变化不动焦点。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step.at]);
-
-  // 翻了页，从头看起。
-  const { page } = board;
-  const turned = useRef(page);
-  useEffect(() => {
-    if (turned.current !== page && body.current) body.current.scrollTop = 0;
-    turned.current = page;
-  }, [page, board.data]);
-
-  const latest = useRef(back);
-  useEffect(() => {
-    latest.current = back;
-  });
-  useEffect(() => {
-    let dialog = false;
-    // 对话框自己收到 Esc 就关掉了，轮到这里时已经看不出它开着过，所以在它之前先记下。
-    const before = () => {
-      dialog = Boolean(document.querySelector(DIALOG));
-    };
-    const press = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      const at = document.activeElement;
-      const inside = !at || at === document.body || Boolean(at.closest(SPOT)) || Boolean(root.current?.contains(at));
-      if (escIsMine({ dialog, prevented: event.defaultPrevented, composing: event.isComposing, inside })) latest.current();
-    };
-    window.addEventListener('keydown', before, true);
-    window.addEventListener('keydown', press);
-    return () => {
-      window.removeEventListener('keydown', before, true);
-      window.removeEventListener('keydown', press);
-    };
-  }, []);
+  const panel = usePanel({ step: step.at, switched, page: board.page, data: board.data, back });
 
   /** 正看着的这一条换上新的。按进度筛着的清单里可能已经没有它了，光改清单不够。 */
   const renew = (id: string, next: Partial<PluginFeedbackItem>) =>
@@ -158,24 +108,17 @@ export default function FeedbackBody({ seed, onClose }: { seed: FeedbackSeed | n
   const trouble = board.trouble && (board.data || board.showMine) && step.at !== 'write' ? board.trouble : null;
 
   return (
-    <div ref={root} className="xs-fb" tabIndex={-1}>
-      <header className="xs-fb-head">
-        {step.at !== 'list' && (
-          <button type="button" className="xs-fb-icon" aria-label={zh ? '返回反馈清单' : 'Back to the list'} title={zh ? '返回反馈清单' : 'Back to the list'} onClick={back}>
-            <Mark name="back" />
-          </button>
-        )}
-        <h2 ref={title} className="xs-h-section" tabIndex={-1}>{names[step.at]}</h2>
-        {step.at === 'list' && (
-          <button type="button" className="xs-btn xs-btn--primary xs-btn--sm" onClick={() => go({ at: 'write' })}>
-            <Mark name="plus" />
-            {zh ? '写反馈' : 'Report'}
-          </button>
-        )}
-        <button type="button" className="xs-fb-icon" aria-label={zh ? '关闭' : 'Close'} title={zh ? '关闭' : 'Close'} onClick={onClose}>
-          <Mark name="close" />
-        </button>
-      </header>
+    <div ref={panel.root} className="xs-fb" tabIndex={-1}>
+      <PanelHead
+        titleRef={panel.title}
+        title={names[step.at]}
+        tabs={step.at === 'list' ? tabs : null}
+        backTo={zh ? '返回反馈清单' : 'Back to the list'}
+        onBack={back}
+        write={zh ? '写反馈' : 'Report'}
+        onWrite={() => go({ at: 'write' })}
+        onClose={onClose}
+      />
 
       {/* 读屏软件要求这一行先在页面上，话是后写进去的。 */}
       <p className="xs-fb-sent" role="status">
@@ -191,7 +134,7 @@ export default function FeedbackBody({ seed, onClose }: { seed: FeedbackSeed | n
         />
       ) : (
         <>
-          <div ref={body} className="xs-fb-body">
+          <div ref={panel.body} className="xs-fb-body">
             {step.at === 'list' && <FeedbackList board={board} mods={mods} zh={zh} onOpen={(next) => go({ at: 'one', row: next })} />}
             {row && (
               <article className="xs-fb-one">
@@ -205,7 +148,7 @@ export default function FeedbackBody({ seed, onClose }: { seed: FeedbackSeed | n
                     onDelete={() => void board.remove(row.item!).then((done) => done && go(LIST))}
                   />
                 ) : (
-                  row.own && <MineLost row={row.own} onAgain={() => board.mine.again(row.id)} onForget={() => { board.mine.forget(row.id); go(LIST); }} />
+                  row.own && <MineLost row={row.own} statusName={fbStatusName} onAgain={() => board.mine.again(row.id)} onForget={() => { board.mine.forget(row.id); go(LIST); }} />
                 )}
               </article>
             )}
@@ -222,7 +165,7 @@ export default function FeedbackBody({ seed, onClose }: { seed: FeedbackSeed | n
               {trouble.at === 'load' && <button type="button" className="xs-link" onClick={() => void board.load()}>{zh ? '重试' : 'Try again'}</button>}
             </p>
           )}
-          <Foot zh={zh} />
+          <Foot zh={zh} page="/feedback" />
         </>
       )}
 

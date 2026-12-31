@@ -1,96 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { PluginFeedbackKind, PluginFeedbackPlatform } from '../../../shared/platformAccountClient';
-import { FB_KINDS, FB_PLATFORMS, FB_STATUSES, fbKindName, fbPlatformName, fbStatusName, hasNews } from '../../feedback/facts';
-import { lostText } from '../../feedback/MineLost';
-import { NewDot } from '../../feedback/NewDot';
+import { FB_KINDS, FB_PLATFORMS, FB_STATUSES, fbKindName, fbPlatformName, fbStatusName } from '../../feedback/facts';
 import { targetOptions, type TargetMod } from '../../feedback/targets';
-import type { FeedbackBoard, FeedbackRow, Look } from '../../feedback/useFeedbackBoard';
-import { Ago } from '../../web/mod/Ago';
-import { Once } from '../../web/Once';
+import type { FeedbackBoard, FeedbackRow } from '../../feedback/useFeedbackBoard';
 import { Mark } from '../Glyph';
 import { SearchBox } from '../SearchBox';
-
-/** 按进度看。横着放不下，滚轮也能左右滚。 */
-function Looks({ board, zh }: { board: FeedbackBoard; zh: boolean }) {
-  const box = useRef<HTMLDivElement>(null);
-  const on: Look = board.showMine ? 'mine' : board.status;
-
-  useEffect(() => {
-    const strip = box.current;
-    if (!strip) return undefined;
-    const wheel = (event: WheelEvent) => {
-      if (!event.deltaY || strip.scrollWidth <= strip.clientWidth) return;
-      event.preventDefault();
-      strip.scrollLeft += event.deltaY;
-    };
-    // 要拦住面板跟着上下滚，只能这样挂。
-    strip.addEventListener('wheel', wheel, { passive: false });
-    return () => strip.removeEventListener('wheel', wheel);
-  }, []);
-  useEffect(() => {
-    const strip = box.current;
-    const chosen = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (strip && chosen) strip.scrollLeft = chosen.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2;
-  }, [on]);
-
-  const counts = board.data?.counts;
-  /** 还没有读到时不写数字，写 0 会当成一条都没有。 */
-  const looks: Array<[Look, string, number | undefined]> = [
-    ['all', zh ? '全部' : 'All', counts && (counts.all ?? 0)],
-    ...(board.mine.rows.length > 0 ? [['mine', zh ? '我提交的' : 'Mine', board.mine.rows.length] as [Look, string, number]] : []),
-    ...FB_STATUSES.map((step): [Look, string, number | undefined] => [step, fbStatusName(step, zh), counts && (counts[step] ?? 0)]),
-  ];
-  return (
-    <div ref={box} className="xs-fb-looks" role="group" aria-label={zh ? '按处理进度筛选' : 'Filter by status'}>
-      {looks.map(([id, text, count]) => (
-        <button key={id} type="button" aria-pressed={on === id} onClick={() => board.look(id)}>
-          <span className="xs-hold" data-label={text}>{text}</span>
-          {count !== undefined && <small>{count}</small>}
-          {id === 'mine' && board.mineNews && <NewDot />}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Row({ row: { id, item, own }, busy, zh, onOpen, onVote }: {
-  row: FeedbackRow;
-  busy: boolean;
-  zh: boolean;
-  onOpen: () => void;
-  onVote: () => void;
-}) {
-  const now = item?.status ?? own?.mine.status ?? 'open';
-  return (
-    <li className="xs-fb-row">
-      <button type="button" className="xs-fb-open" data-row={id} onClick={onOpen}>
-        <span className="xs-fb-title">
-          {own && hasNews(own.mine) && <NewDot />}
-          {item?.title ?? own?.mine.title}
-        </span>
-        <span className="xs-fb-brief">{item ? item.detail : own && lostText(own, zh)}</span>
-        <span className="xs-fb-meta">
-          <span className="xsws-badge" data-status={now}>
-            <i className="xsws-step" data-status={now} aria-hidden="true" />
-            {fbStatusName(now, zh)}
-          </span>
-          {item?.adminReply && <span className="xsws-replied-dot">{zh ? '官方已回复' : 'Replied'}</span>}
-          {item?.targetModName && <span className="xs-fb-mod" title={item.targetModName}>{item.targetModName}</span>}
-          <Ago at={item?.createdAt ?? own?.mine.at ?? 0} />
-        </span>
-      </button>
-      {item && (
-        <Once className="xs-fb-me" aria-pressed={item.viewerVoted} aria-busy={busy || undefined} onPick={onVote}>
-          <span>
-            <Mark name={item.viewerVoted ? 'check' : 'plus'} />
-            {item.upvotes}
-          </span>
-          <small>{zh ? '我也是' : 'Me too'}</small>
-        </Once>
-      )}
-    </li>
-  );
-}
+import { Looks, MineNote, Pages, Row } from './listParts';
 
 /** 清单这一步：进度、搜索、收起来的筛选，然后是一条一条的。 */
 export function FeedbackList({ board, mods, zh, onOpen }: {
@@ -116,12 +31,12 @@ export function FeedbackList({ board, mods, zh, onOpen }: {
 
   return (
     <>
-      {(!bare || board.mine.rows.length > 0) && <Looks board={board} zh={zh} />}
+      {(!bare || board.mine.rows.length > 0) && (
+        <Looks board={board} steps={FB_STATUSES} statusName={fbStatusName} own={zh ? '我提交的' : 'Mine'} zh={zh} />
+      )}
 
       {showMine ? (
-        <p className="xs-fb-fine">
-          {zh ? '只列出在这台电脑的启动器里写的，网页上写的请到网页查看。' : 'Written in the launcher on this PC. Website reports are listed there.'}
-        </p>
+        <MineNote zh={zh} />
       ) : !bare && (
         <div className="xs-fb-find">
           <SearchBox
@@ -181,22 +96,22 @@ export function FeedbackList({ board, mods, zh, onOpen }: {
       {rows.length > 0 && (
         <ul ref={list} className="xs-fb-rows" data-old={(loading && !showMine) || undefined}>
           {rows.map((row) => (
-            <Row key={row.id} row={row} busy={board.isBusy(row.id)} zh={zh} onOpen={() => onOpen(row)} onVote={() => row.item && void board.vote(row.item)} />
+            <Row
+              key={row.id}
+              row={row}
+              statusName={fbStatusName}
+              about={row.item?.targetModName}
+              busy={board.isBusy(row.id)}
+              me={zh ? '我也是' : 'Me too'}
+              zh={zh}
+              onOpen={() => onOpen(row)}
+              onVote={() => row.item && void board.vote(row.item)}
+            />
           ))}
         </ul>
       )}
 
-      {!showMine && pages > 1 && (
-        <nav className="xs-fb-pages" aria-label={zh ? '反馈页码' : 'Report pages'}>
-          <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" aria-disabled={page <= 1 || undefined} onClick={() => page > 1 && board.setPage(page - 1)}>
-            {zh ? '上一页' : 'Previous'}
-          </button>
-          <span>{zh ? `第 ${page} 页，共 ${pages} 页` : `Page ${page} of ${pages}`}</span>
-          <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" aria-disabled={page >= pages || undefined} onClick={() => page < pages && board.setPage(page + 1)}>
-            {zh ? '下一页' : 'Next'}
-          </button>
-        </nav>
-      )}
+      {!showMine && <Pages page={page} pages={pages} zh={zh} onTurn={board.setPage} />}
     </>
   );
 }

@@ -5,7 +5,7 @@ import { Groups } from '../HelpBlock';
 import { WEB_BASE_URL } from '../useHomeStats';
 
 /** 面板最下面一行：等不及的去群里问。右边平时是网页上的同一份，写反馈时换成“提交”。 */
-export function Foot({ zh, children }: { zh: boolean; children?: ReactNode }) {
+export function Foot({ zh, page = '', children }: { zh: boolean; page?: string; children?: ReactNode }) {
   const [groups, setGroups] = useState(false);
   return (
     <footer className="xs-fb-foot">
@@ -16,7 +16,7 @@ export function Foot({ zh, children }: { zh: boolean; children?: ReactNode }) {
           <Mark name="down" />
         </button>
         {children ?? (
-          <button type="button" className="xs-link" onClick={() => void openExternalUrl(`${WEB_BASE_URL}/feedback`)}>
+          <button type="button" className="xs-link" onClick={() => void openExternalUrl(`${WEB_BASE_URL}${page}`)}>
             {zh ? '在网页上打开' : 'Open on the web'}
             <Mark name="out" />
           </button>
