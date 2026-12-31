@@ -192,6 +192,10 @@ internal static partial class CenterBindings
                 XingShuConfigKeys.MonsterStatusShowRewardDefault));
         s.Percent("monster-status/size", () => MonsterCooldownRuntime.Scale, MonsterCooldownRuntime.SetScale,
             MonsterCooldownRuntime.DefaultScale);
+        s.Many("monster-status/order",
+            CenterStore.SwitchOf(() => MonsterOrderRuntime.LinesUp, MonsterOrderRuntime.SetLinesUp, XingShuConfigKeys.MonsterOrderLinesDefault),
+            CenterStore.SwitchOf(() => MonsterOrderRuntime.ShowsTurns, MonsterOrderRuntime.SetShowsTurns, XingShuConfigKeys.MonsterOrderTurnsDefault));
+        s.Percent("monster-status/turns", () => MonsterOrderRuntime.Scale, MonsterOrderRuntime.SetScale, XingShuConfigKeys.MonsterOrderScaleDefault);
 
         // chip-price
         s.Switch("chip-price/on", () => ChipPriceRuntime.IsEnabled, ChipPriceRuntime.SetEnabled, XingShuConfigKeys.ChipPriceEnabledDefault);

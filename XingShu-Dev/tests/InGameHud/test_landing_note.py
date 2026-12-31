@@ -66,8 +66,8 @@ class LandingNoteContracts(unittest.TestCase):
     def test_only_real_parts_are_in_its_way(self):
         # Among the cards is a panel as large as the screen. With that in the way no place would be free.
         blocked = RUNTIME.split("void NoteBlocked(", 1)[1].split("void NoteFigures(", 1)[0]
-        self.assertIn("cards.GetChildAt(i) is UIHandCard_Button_Card card) Block(card)", blocked)
-        self.assertIn('Block(hand.GetChild("XINGSHU_HandPanelTouch"))', blocked)
+        self.assertIn("cards.GetChildAt(i) is UIHandCard_Button_Card card) Block(into, card)", blocked)
+        self.assertIn('Block(into, hand.GetChild("XINGSHU_HandPanelTouch"))', blocked)
         self.assertIn('name = "XINGSHU_HandPanelTouch"', read("Utilities/HandPanelView.cs"))
         self.assertIn("box.W < GRoot.inst.width * .6f || box.H < GRoot.inst.height * .6f", blocked)
 
