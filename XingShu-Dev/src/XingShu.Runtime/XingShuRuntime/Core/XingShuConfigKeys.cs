@@ -1067,16 +1067,16 @@ internal static class XingShuConfigKeys
 	internal const bool SkipAnimationEnabledDefault = true;
 	internal const string SkipAnimationMode = "XINGSHU_SKIP_ANIM_MODE";
 	internal const int SkipAnimationModeDefault = 0; // Fast
+	// 逐项保留原版动画的名单，一项一位；没存过时按下面五个旧开关换算
+	internal const string SkipAnimationKept = "XINGSHU_SKIP_ANIM_KEPT";
+	internal const string SkipAnimationCardsPassBy = "XINGSHU_SKIP_ANIM_CARDS_PASS";
+	internal const bool SkipAnimationCardsPassByDefault = false;
+	// 旧的五个分组开关，只用来换算
 	internal const string SkipAnimationBattleCutscene = "XINGSHU_SKIP_ANIM_BATTLE";
-	internal const bool SkipAnimationBattleCutsceneDefault = true;
 	internal const string SkipAnimationSkillPerform = "XINGSHU_SKIP_ANIM_SKILL";
-	internal const bool SkipAnimationSkillPerformDefault = true;
 	internal const string SkipAnimationDiceAndMove = "XINGSHU_SKIP_ANIM_DICE_MOVE";
-	internal const bool SkipAnimationDiceAndMoveDefault = true;
 	internal const string SkipAnimationCameraBlend = "XINGSHU_SKIP_ANIM_CAMERA";
-	internal const bool SkipAnimationCameraBlendDefault = true;
 	internal const string SkipAnimationBanners = "XINGSHU_SKIP_ANIM_BANNERS";
-	internal const bool SkipAnimationBannersDefault = true;
 	internal const string SkipAnimationSpectateReplay = "XINGSHU_SKIP_ANIM_SPECTATE_REPLAY";
 	internal const bool SkipAnimationSpectateReplayDefault = true;
 	internal const string SkipAnimationPreserveOwnBattle = "XINGSHU_SKIP_ANIM_PRESERVE_OWN";

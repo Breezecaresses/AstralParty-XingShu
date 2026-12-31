@@ -9,14 +9,20 @@ namespace XingShuRuntime.UI;
 /// </summary>
 internal sealed class XingShuSkipAnimationView
 {
+    private static readonly (SkipPart Part, string Name)[] Parts =
+    {
+        (SkipPart.BattleIntro, "进入战斗"), (SkipPart.Battle, "对拼和大招"), (SkipPart.BossVideo, "首领合体视频"),
+        (SkipPart.BattleEnding, "离开战斗"), (SkipPart.Opening, "开局登场"), (SkipPart.OpeningVideo, "开局皮肤视频"),
+        (SkipPart.MonsterShow, "怪物登场"), (SkipPart.SkillVideo, "技能视频"), (SkipPart.PlayedCard, "出牌翻面"),
+        (SkipPart.Skill, "技能和事件"), (SkipPart.DiceMove, "掷骰和走棋"), (SkipPart.Camera, "镜头移动"),
+        (SkipPart.StarUp, "升星"), (SkipPart.Victory, "胜利字样"), (SkipPart.Banner, "提示横幅"),
+    };
+
     private readonly GameObject _root;
     private Toggle _enabledToggle;
     private Button[] _modeButtons;
-    private Toggle _battleToggle;
-    private Toggle _skillToggle;
-    private Toggle _diceMoveToggle;
-    private Toggle _cameraToggle;
-    private Toggle _bannerToggle;
+    private readonly Toggle[] _partToggles = new Toggle[Parts.Length];
+    private Toggle _cardsToggle;
     private Toggle _spectateReplayToggle;
     private Toggle _preserveOwnToggle;
     private Text _statusText;
@@ -56,14 +62,13 @@ internal sealed class XingShuSkipAnimationView
         _statusText = XingShuUIFactory.CreateText(headerCard, "Status", "", 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
         XingShuViewCardHelper.PlaceStretchTop(_statusText.rectTransform, 48f, 36f, 40f);
 
-        string[] labels = { "疾速跳过", "极致秒过", "仅跳过长演出" };
         _modeButtons = new Button[3];
         for (int i = 0; i < 3; i++)
         {
-            int idx = i;
-            Button btn = XingShuViewCardHelper.CreateActionButton(headerCard, "ModeBtn_" + i, labels[i], () =>
+            SkipAnimationMode mode = SkipAnimationPolicy.ModesByStrength[i];
+            Button btn = XingShuViewCardHelper.CreateActionButton(headerCard, "ModeBtn_" + mode, SkipAnimationPolicy.ModeLabel(mode), () =>
             {
-                SkipAnimationRuntime.SetMode((SkipAnimationMode)idx);
+                SkipAnimationRuntime.SetMode(mode);
                 UpdateSync();
             }, 126f, 32f, 13);
             XingShuViewCardHelper.PlaceTopLeft(btn.GetComponent<RectTransform>(), new Vector2(20f + i * 136f, -104f), new Vector2(126f, 32f));
@@ -71,7 +76,7 @@ internal sealed class XingShuSkipAnimationView
         }
 
         // Card 2: Granular Toggles
-        GameObject rulesCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_SkipAnimRules", 342f);
+        GameObject rulesCard = XingShuViewCardHelper.CreateCardContainer(content, "Card_SkipAnimRules", 382f);
         Text rTitle = XingShuUIFactory.CreateText(rulesCard, "RulesTitle", "可跳过项目（实时生效，不改全局倍速与思考时间）", 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
         XingShuViewCardHelper.PlaceTopLeft(rTitle.rectTransform, new Vector2(20f, -14f), new Vector2(440f, 26f));
 
@@ -82,19 +87,17 @@ internal sealed class XingShuSkipAnimationView
         }, 96f, 30f, 12);
         XingShuViewCardHelper.PlaceTopRight(resetBtn.GetComponent<RectTransform>(), new Vector2(-18f, -12f), new Vector2(96f, 30f));
 
-        _battleToggle = AddRuleToggle(rulesCard, "ToggleBattle", "跳过战斗对拼演出、受击顿帧与大招 / Boss 合体 / 轨道炮全屏视频", -52f,
-            SkipAnimationRuntime.SkipBattleCutscene, v => SkipAnimationRuntime.SkipBattleCutscene = v);
-        _skillToggle = AddRuleToggle(rulesCard, "ToggleSkill", "跳过技能、卡牌特效、筹码 / Buff、召唤物与地图机关等待", -92f,
-            SkipAnimationRuntime.SkipSkillPerform, v => SkipAnimationRuntime.SkipSkillPerform = v);
-        _diceMoveToggle = AddRuleToggle(rulesCard, "ToggleDiceMove", "极速掷骰与角色棋盘走棋（“仅跳过长演出”模式下保留原速手感）", -132f,
-            SkipAnimationRuntime.SkipDiceAndMove, v => SkipAnimationRuntime.SkipDiceAndMove = v);
-        _cameraToggle = AddRuleToggle(rulesCard, "ToggleCamera", "镜头瞬切（消除玩家 / 怪物 / 事件间的慢速摇镜头过渡）", -172f,
-            SkipAnimationRuntime.SkipCameraBlend, v => SkipAnimationRuntime.SkipCameraBlend = v);
-        _bannerToggle = AddRuleToggle(rulesCard, "ToggleBanner", "跳过回合切换、升星、被动触发与抽奖提示横幅停留", -212f,
-            SkipAnimationRuntime.SkipBanners, v => SkipAnimationRuntime.SkipBanners = v);
-        _spectateReplayToggle = AddRuleToggle(rulesCard, "ToggleSpectate", "观战和观看录像回放时也生效", -252f,
+        for (int i = 0; i < Parts.Length; i++)
+        {
+            SkipPart part = Parts[i].Part;
+            _partToggles[i] = AddRuleToggle(rulesCard, "Toggle" + part, Parts[i].Name, -52f - i / 3 * 40f,
+                SkipAnimationRuntime.Skips(part), on => SkipAnimationRuntime.SetSkips(part, on), 20f + i % 3 * 200f, 190f);
+        }
+        _cardsToggle = AddRuleToggle(rulesCard, "ToggleCards", "出牌不停留（看不到别人出了什么，可以反制的牌仍会显示）", -252f,
+            SkipAnimationRuntime.CardsPassBy, on => SkipAnimationRuntime.CardsPassBy = on);
+        _spectateReplayToggle = AddRuleToggle(rulesCard, "ToggleSpectate", "观战和观看录像回放时也生效", -292f,
             SkipAnimationRuntime.SkipInSpectateOrReplay, v => SkipAnimationRuntime.SkipInSpectateOrReplay = v);
-        _preserveOwnToggle = AddRuleToggle(rulesCard, "ToggleOwnBattle", "不跳过自己的战斗（仅跳过队友和怪物回合演出）", -292f,
+        _preserveOwnToggle = AddRuleToggle(rulesCard, "ToggleOwnBattle", "不跳过自己的战斗（仅跳过队友和怪物回合演出）", -332f,
             SkipAnimationRuntime.PreserveOwnBattle, v => SkipAnimationRuntime.PreserveOwnBattle = v);
 
         // Card 3: Safety Notes
@@ -105,14 +108,15 @@ internal sealed class XingShuSkipAnimationView
         Text infoBody = XingShuUIFactory.CreateText(
             infoCard,
             "InfoBody",
-            "• 绝不跳过任何玩家交互步骤（出牌、选方向、商店、筹码三选一、是否挑战、防御/闪避选择），也不改变服务器同步与思考倒计时。\n• 基于游戏原生 BattleConfig / DelaySignalManager / BattleShowDirector 机制实现，关掉开关立即恢复原版节奏，与「游戏变速」和平共存。",
+            "• 不会跳过需要玩家操作的步骤（出牌、选方向、商店、筹码三选一、是否挑战、防御或闪避），也不改变思考倒计时。\n• 打出的牌、骰子点数和事件结果会留出看清的时间。关闭后，正在播放的演出会恢复原速。某一项出错时只停用这一项，本局按原版播放。",
             12,
             XingShuUITheme.SecondaryText,
             TextAnchor.UpperLeft);
         XingShuViewCardHelper.PlaceStretchTop(infoBody.rectTransform, 40f, 70f, 40f);
     }
 
-    private Toggle AddRuleToggle(GameObject parent, string name, string label, float y, bool initial, System.Action<bool> setter)
+    private Toggle AddRuleToggle(GameObject parent, string name, string label, float y, bool initial, System.Action<bool> setter,
+        float x = 20f, float width = 580f)
     {
         Toggle t = XingShuUIFactory.CreateToggle(parent, name, label, initial, val =>
         {
@@ -120,7 +124,7 @@ internal sealed class XingShuSkipAnimationView
             setter(val);
             UpdateSync();
         });
-        XingShuViewCardHelper.PlaceTopLeft(t.GetComponent<RectTransform>(), new Vector2(20f, y), new Vector2(580f, 32f));
+        XingShuViewCardHelper.PlaceTopLeft(t.GetComponent<RectTransform>(), new Vector2(x, y), new Vector2(width, 32f));
         return t;
     }
 
@@ -145,15 +149,17 @@ internal sealed class XingShuSkipAnimationView
         try
         {
             if (_enabledToggle != null) _enabledToggle.SetIsOnWithoutNotify(SkipAnimationRuntime.IsEnabled);
-            if (_battleToggle != null) _battleToggle.SetIsOnWithoutNotify(SkipAnimationRuntime.SkipBattleCutscene);
-            if (_skillToggle != null) _skillToggle.SetIsOnWithoutNotify(SkipAnimationRuntime.SkipSkillPerform);
-            if (_diceMoveToggle != null) _diceMoveToggle.SetIsOnWithoutNotify(SkipAnimationRuntime.SkipDiceAndMove);
-            if (_cameraToggle != null) _cameraToggle.SetIsOnWithoutNotify(SkipAnimationRuntime.SkipCameraBlend);
-            if (_bannerToggle != null) _bannerToggle.SetIsOnWithoutNotify(SkipAnimationRuntime.SkipBanners);
+            for (int i = 0; i < Parts.Length; i++)
+            {
+                if (_partToggles[i] == null) continue;
+                _partToggles[i].SetIsOnWithoutNotify(SkipAnimationRuntime.Skips(Parts[i].Part));
+                _partToggles[i].interactable = SkipAnimationPolicy.HasSay(Parts[i].Part, SkipAnimationRuntime.Mode);
+            }
+            if (_cardsToggle != null) _cardsToggle.SetIsOnWithoutNotify(SkipAnimationRuntime.CardsPassBy);
             if (_spectateReplayToggle != null) _spectateReplayToggle.SetIsOnWithoutNotify(SkipAnimationRuntime.SkipInSpectateOrReplay);
             if (_preserveOwnToggle != null) _preserveOwnToggle.SetIsOnWithoutNotify(SkipAnimationRuntime.PreserveOwnBattle);
 
-            int curMode = (int)SkipAnimationRuntime.Mode;
+            int curMode = System.Array.IndexOf(SkipAnimationPolicy.ModesByStrength, SkipAnimationRuntime.Mode);
             if (_modeButtons != null)
             {
                 for (int i = 0; i < _modeButtons.Length; i++)

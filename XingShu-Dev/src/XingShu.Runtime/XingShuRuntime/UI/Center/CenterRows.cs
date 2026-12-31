@@ -289,7 +289,7 @@ internal sealed partial class CenterWindow
                 for (int i = 0; i < item.Options.Length && i < binding.Each.Length; i++)
                 {
                     CenterBinding each = binding.Each[i];
-                    if (each == null) continue;
+                    if (each == null || each.Shown != null && !each.Shown()) continue;
                     float wide = (float)Math.Ceiling(Wide(item.Options[i], 17f)) + 54f;
                     if (x > 0f && x + wide > w + .5f)
                     {
