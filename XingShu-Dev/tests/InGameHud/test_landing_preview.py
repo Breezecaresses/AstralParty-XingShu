@@ -11,6 +11,8 @@ def read(name):
 VIEW = read("Utilities/LandingPreviewView.cs")
 HELPERS = read("Utilities/ActionAssistBattleHelpers.cs")
 RUNTIME = read("Utilities/ActionAssistRuntime.cs")
+PICKS = read("Utilities/TeamPickView.cs")
+STRIP = read("Utilities/InsightLayout.cs")
 
 
 def body(text, start):
@@ -99,6 +101,13 @@ class LandingPreview(unittest.TestCase):
         for part in ("Icon = ResolveLandIcon", "Name = ResolveLandName", "Home = IsSelfBornTile", "Point = ResolveScreenPoint",
                      "Tile = ResolveTileBox", "Others = NoteTaken", "Engine.MonsterHeadBadgeHost.Occupied(boxes)", "RightEdge.Statistics(boxes)", "RightEdge.Chips(boxes)"):
             self.assertIn(part, RUNTIME)
+
+    def test_the_tickets_of_the_others_leave_the_chips_free(self):
+        room = PICKS.split("private void MakeRoom(", 1)[1].split("_aside.Choose(", 1)[0]
+        self.assertIn("RightEdge.Chips(_others)", room.split("if (!_preview)", 1)[1])
+        # TeamPickTests has these two written out.
+        self.assertIn("Width = 78f", STRIP)
+        self.assertIn("Over = 14f", STRIP)
 
 
 if __name__ == "__main__":
