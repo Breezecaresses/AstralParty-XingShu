@@ -23,7 +23,7 @@ internal sealed partial class AssistBallGUI
 	private const double ClickAgain = .45;
 	private const int ClicksToGreet = 5;
 	// How long until the next small thing, in the lobby and elsewhere.
-	private const double TreatAgain = 45, TreatInMatch = 240;
+	private const double TreatAgain = 180, TreatInMatch = 240;
 	// How long to wait for what a show can do without, and for a show that somebody has clicked for.
 	private const double WaitsInLobby = 6, WaitsForClicks = 2, WantedFor = 4;
 	// The last day tells how much the player has won. The server mostly answers at once, but it can take ten seconds; if it
