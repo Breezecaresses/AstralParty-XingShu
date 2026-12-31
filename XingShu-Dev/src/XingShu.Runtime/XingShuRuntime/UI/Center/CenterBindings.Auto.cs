@@ -16,6 +16,8 @@ private static void BindAuto(CenterStore s)
         XingShuConfigKeys.ActionAssistAutoSkipShopDefault);
     s.Switch("auto-skip/monster", () => ActionAssistRuntime.AutoSkipMonsterEnabled, ActionAssistRuntime.SetAutoSkipMonsterEnabled,
         XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault);
+    s.Switch("auto-skip/ask", () => ActionAssistRuntime.SkipAsksFirst, ActionAssistRuntime.SetSkipAsksFirst,
+        XingShuConfigKeys.ActionAssistSkipAsksFirstDefault);
     s.Switch("auto-skip/cards", () => ActionAssistRuntime.SkipsPoor(ShopKind.Cards), v => ActionAssistRuntime.SetSkipsPoor(ShopKind.Cards, v),
         XingShuConfigKeys.ActionAssistSkipPoorDefault);
     s.Switch("auto-skip/chips", () => ActionAssistRuntime.SkipsPoor(ShopKind.Chips), v => ActionAssistRuntime.SetSkipsPoor(ShopKind.Chips, v),

@@ -20,11 +20,13 @@ internal static class AutoSkipPageTests
     private sealed class FakeWorld : CenterWorld
     {
         internal readonly HashSet<string> On = new HashSet<string>();
+        internal bool Asks = true;
 
         internal FakeWorld()
         {
             foreach (string id in Poor.Concat(ByHand))
                 Store.Switch("auto-skip/" + id, () => On.Contains(id), v => { if (v) On.Add(id); else On.Remove(id); }, Array.IndexOf(Poor, id) >= 0);
+            Store.Switch("auto-skip/ask", () => Asks, v => Asks = v, true);
         }
 
         internal override bool Available(CenterFeature feature) => feature.Id == "auto-skip";
@@ -64,13 +66,14 @@ internal static class AutoSkipPageTests
         window.Choose(page.Id);
         bool Only(params string[] ids) => world.On.SetEquals(ids);
 
-        Check(!window.IsOn(page), "nothing is on at first");
+        Check(!window.IsOn(page), "nothing is on at first, whether it would ask or not");
         window.Flip(page);
         Check(Only(Poor), "the main switch turns on what never costs anybody anything, and nothing else");
         window.Flip(page);
-        Check(Only(), "and off");
+        Check(Only() && world.Asks, "and off, but not the question");
+        world.Asks = false;
         window.Flip(page);
-        Check(Only(Poor), "and on");
+        Check(Only(Poor) && !world.Asks, "and on, and the question stays as the player wants it");
 
         world.On.Clear();
         world.On.Add("shop");
@@ -80,7 +83,7 @@ internal static class AutoSkipPageTests
 
         window.Flip(page);
         Reset(window);
-        Check(Only(Poor), "the defaults are the four that never cost anybody anything");
+        Check(Only(Poor) && world.Asks, "the defaults are the four that never cost anybody anything, and to be asked");
         world.On.Clear();
         window.Flip(page);
         Check(Only(Poor), "and what was on before them is forgotten");

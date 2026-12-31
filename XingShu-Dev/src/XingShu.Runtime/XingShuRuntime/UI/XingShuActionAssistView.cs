@@ -255,7 +255,7 @@ namespace XingShuRuntime.UI
             Text gBody = XingShuUIFactory.CreateText(qolCard, "GuideBody",
                 "• 移动阶段：顶部导航条按格型聚合全部可达终点与途经加油站/己方出生点；单击预览 3D 路线与落点，再点一次自动沿岔路直达。\n" +
                 "• 遥控骰子 / 命运的指引：悬停手牌或打开选点面板均可预览 1–6 固定步数落点（不叠加当前移速）；红「怪」/橙「障」/蓝「人」/右下黄点标注风险与途经可停格。\n" +
-                "• 总是离开卡牌商店、总是放过怪物：默认停用；启用后一直有效，对局左下角会显示标签，点标签可以停用。",
+                "• 总是离开卡牌商店、总是放过怪物：默认停用；启用后一直有效，会吃亏时先提醒；对局左下角会显示标签，点标签可以停用。",
                 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(gBody.rectTransform, 204f, 108f, 40f);
         }

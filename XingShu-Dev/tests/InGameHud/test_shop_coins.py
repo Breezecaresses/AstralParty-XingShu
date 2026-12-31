@@ -31,6 +31,19 @@ class ShopCoins(unittest.TestCase):
         self.assertNotIn("ActionAssistSkipMonster", read("Core/XingShuHotkeys.cs"))
         self.assertNotIn("XingShuHotkeys", HELPERS)
 
+    def test_what_costs_something_is_asked_first(self):
+        self.assertIn("internal const bool ActionAssistSkipAsksFirstDefault = true;", KEYS)
+        shop = HELPERS.split("private void TickAutoSkipShop(", 1)[1].split("private int ShopFee(", 1)[0]
+        self.assertLess(shop.index("_ask.AsksForShop("), shop.index("leave.onClick.Call()"))
+        self.assertLess(shop.index("if (stays) return;"), shop.index("leave.onClick.Call()"))
+        monster = HELPERS.split("private void TickAutoSkipMonster(", 1)[1].split("private void TickSkipStatusPill(", 1)[0]
+        self.assertLess(monster.index("_ask.AsksForMonster("), monster.index("btn.onClick.Call()"))
+        # What the player has decided is for the match, not for as long as the window is there.
+        self.assertNotIn("_ask", HELPERS.split("private void ResetBattleSessionState()", 1)[1].split("private void TickHandHoverPreview(", 1)[0])
+        page = read("UI/Center/CenterCatalog.cs").split('Id = "auto-skip"', 1)[1].split("new CenterFeature", 1)[0]
+        self.assertIn('S("ask",', page)
+        self.assertNotIn('"ask"', page.split("SumOf", 1)[1].split("}", 1)[0])
+
     def test_what_was_turned_on_by_accident_is_turned_off_once(self):
         load = ASSIST.split("_autoSkipMonsterEnabled = XingShuConfigService.GetBool", 1)[1]
         self.assertIn("AskAboutSkipsAgain();", load[:400])
