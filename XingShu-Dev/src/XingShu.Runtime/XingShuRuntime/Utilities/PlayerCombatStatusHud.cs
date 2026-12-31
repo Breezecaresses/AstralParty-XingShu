@@ -35,6 +35,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     // The owner of a plate has to be in sight for this long before it comes back. Somebody who
     // passes from behind one button to behind the next would only have it for a blink.
     private const float ReturnDelaySeconds = 0.2f;
+    private const float HeadRestSeconds = 0.25f;
 
     internal const string HpIconUrl = "ui://xuaw6o8jmmmw3s";
     internal const string AtkIconUrl = "ui://xuaw6o8jmmmw3v";
@@ -48,6 +49,8 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         internal PlayerHeadTop Top;
         internal HeadSpot Spot;
         internal float NextText, ThoughtUntil, HiddenUntil;
+        // Its full size for PlateCrowd.
+        internal Vector2 Full;
         internal GComponent Panel;
         internal bool ActiveInFrame;
     }
@@ -101,6 +104,12 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
 
     private GComponent _attachedHeadLayer;
     private float _nextTextRefresh, _nextErrorLog;
+    // How large the plates over the heads are because of the camera, since when that is so, and
+    // the one of these sizes they are drawn for.
+    private float _headZoom = 1f, _headZoomFrom, _headDrawnZoom = 1f;
+    // When there have been plates over the heads, and what makes a screen pixel of them full size.
+    private int _headFrame;
+    private float _headFull = 1f;
 
     internal static bool HasBoardHints => _instance != null && _instance.isActiveAndEnabled &&
         _instance._enabled && _instance._showHead &&
@@ -493,7 +502,8 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         }
 
         BeginFrame(_headPills);
-        float headScale = _scale * PlayerHeadView.DeviceScale;
+        float shrink = HeadZoom();
+        float usual = _scale * PlayerHeadView.DeviceScale, headScale = usual * shrink;
         var display = headLayer.displayObject;
         var unit = (display.LocalToGlobal(new Vector2(100f, 100f)) - display.LocalToGlobal(Vector2.zero)) / 100f;
         if (!PortMath.Finite(unit.x) || !PortMath.Finite(unit.y) || unit.x <= .01f || unit.y <= .01f)
@@ -505,9 +515,9 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         var screen = new PlateBox(margin, margin, Screen.width - margin * 2f, Screen.height - margin * 2f);
         var native = battleInfoUi.com_BattlePlayer?.com_Container?.com_Player_1?.com_player as UICom_PlayerInfo;
         string font = native?.txt_Gold != null && !native.txt_Gold.isDisposed ? native.txt_Gold.textFormat.font : null;
-        float pixel = 1f / (headScale * unit.x);
+        float pixel = PlayerHeadLayout.Coarser(1f / (usual * unit.x), _headDrawnZoom);
         if (refreshText || _headCovers.Count == 0) CollectHeadCovers(battleInfoUi, margin);
-        bool busy = false;
+        bool busy = false, drawn = false;
 
         for (int i = 0; i < players.Count; i++)
         {
@@ -533,7 +543,9 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             }
             if (Time.unscaledTime < slot.HiddenUntil) continue;
 
-            slot.Head.Fit(pixel, font);
+            // Also in turns, except for a plate that is about to be drawn for the first time. Texts
+            // do not count here: with few frames per second there is one in each of them.
+            if ((!drawn || !slot.Head.Initialized || !slot.Panel.visible) && slot.Head.Fit(pixel, font)) busy = drawn = true;
             // The end of a round changes all plates at once. They take turns, one in every
             // frame, unless somebody has waited for too long.
             float late = Time.unscaledTime - slot.NextText;
@@ -559,6 +571,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             spot.Width = panel.width * scale * unit.x;
             spot.Height = panel.height * scale * unit.y;
             spot.Crest = slot.Head.Crest * scale * unit.y;
+            spot.Reach = (spot.Width + spot.Height) / shrink;
             spot.Carry(ref spot.Mark, HeadMark(p.CharacterInst, cam, feet.x, margin), 1.5f * margin);
             if (refreshText || !spot.Settled) CarrySigns(slot, p.CharacterInst, cam, margin);
             _headsThisFrame.Add(slot);
@@ -567,7 +580,9 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
 
         HideInactive(_headPills);
         if (_headsThisFrame.Count == 0) return;
-        _headPlacement.Arrange(_headSpots, screen, margin, (PlayerHeadLayout.HeadGap - _headOffsetY) * unit.y,
+        _headFrame = Time.frameCount;
+        _headFull = 1f / (shrink * unit.y);
+        _headPlacement.Arrange(_headSpots, screen, margin, (PlayerHeadLayout.HeadGap - _headOffsetY) * shrink * unit.y,
             PlayerHeadShape.TipReach * headScale * unit.y, MonsterHeadBadgeHost.BoardPlacement(), _headCovers);
         foreach (var slot in _headsThisFrame)
         {
@@ -586,6 +601,40 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
                 new PlateBox(spot.Box.X + figure.X * zoom, spot.Box.Y, figure.W * zoom, spot.Crest), _headCovers, margin));
             panel.SetXY(pos.x, pos.y);
             panel.visible = true;
+        }
+    }
+
+    // The player says how small the plates may get while the free camera is far away. Every step
+    // of it would draw all of them again: until it rests, they are only stretched.
+    private float HeadZoom()
+    {
+        float zoom = MapCameraProjection.HeadSize(MapCameraGUI.LeastHead);
+        float now = Time.unscaledTime;
+        if (Mathf.Abs(zoom - _headZoom) > .001f)
+        {
+            _headZoom = zoom;
+            _headZoomFrom = now;
+        }
+        else if (now - _headZoomFrom >= HeadRestSeconds) _headDrawnZoom = _headZoom;
+        return zoom;
+    }
+
+    // Where the plates belong and how large they usually are, for whoever decides how small they get.
+    // That comes first in a frame, so it is what the last one had. Nobody has to make room for
+    // somebody who only walks by.
+    internal static void AddTo(PlateCrowd crowd, GComponent layer)
+    {
+        if (_instance == null || Time.frameCount - _instance._headFrame > 1) return;
+        foreach (PillSlot slot in _instance._headsThisFrame)
+        {
+            HeadSpot spot = slot.Spot;
+            if (spot.Walking) continue;
+            // Drawn for another size a plate is a pixel larger or smaller, which must not count:
+            // it could go on for ever.
+            Vector2 full = new Vector2(spot.Width, spot.Height) * _instance._headFull;
+            if (Mathf.Abs(full.x - slot.Full.x) > 8f || Mathf.Abs(full.y - slot.Full.y) > 8f) slot.Full = full;
+            Vector2 at = layer.displayObject.GlobalToLocal(new Vector2(spot.X, spot.Head));
+            crowd.AddHead(at.x, at.y, slot.Full.x, slot.Full.y, PlayerHeadLayout.HeadGap - _instance._headOffsetY);
         }
     }
 

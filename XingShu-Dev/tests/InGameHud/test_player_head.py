@@ -79,9 +79,32 @@ class PlayerHeadContracts(unittest.TestCase):
                                ("HeadLabel.AttackChange or HeadLabel.DefenseChange", 17)):
             size = int(re.search(re.escape(label) + r" => (\d+)", sizes)[1])
             self.assertGreaterEqual(size, minimum, label)
-        self.assertIn("float headScale = _scale * PlayerHeadView.DeviceScale;", BOARD)
+        self.assertIn("float usual = _scale * PlayerHeadView.DeviceScale, headScale = usual * shrink;", BOARD)
         self.assertIn("isMobilePlatform ? 26f / 24f : 1f", VIEW)
-        self.assertIn("(PlayerHeadLayout.HeadGap - _headOffsetY) * unit.y,", BOARD)
+        self.assertIn("(PlayerHeadLayout.HeadGap - _headOffsetY) * shrink * unit.y,", BOARD)
+
+    def test_the_free_camera_makes_plates_smaller_only_if_the_player_wants_it(self):
+        self.assertIn("MapLeastHeadDefault = 1f;", read("Core/XingShuConfigKeys.cs"))
+        size = HUD.split("private float HeadZoom()", 1)[1].split("\n    }\n", 1)[0]
+        # Without the free camera they are as large as ever.
+        self.assertIn("float zoom = MapCameraProjection.HeadSize(MapCameraGUI.LeastHead);", size)
+        self.assertIn("LabelZoom >= 0.999f ? 1f : PortMath.LabelSize(LabelZoom, least, _headShare);", read("CameraPort/MapCameraProjection.cs"))
+        # While the camera moves they are stretched, and drawn again once it rests. A slow
+        # camera moves as well, so it is compared with where it was at first.
+        self.assertRegex(size, r"if \(Mathf\.Abs\(zoom - _headZoom\) > \.001f\)\s+\{\s+_headZoom = zoom;\s+_headZoomFrom = now;\s+\}\s+"
+                               r"else if \(now - _headZoomFrom >= HeadRestSeconds\) _headDrawnZoom = _headZoom;")
+        # One in a frame. A plate that comes into view has to be right at once.
+        # Texts keep one plate after the other busy when there are few frames per second. The last
+        # plate would never be drawn for its new size if it had to wait for them.
+        self.assertIn("if ((!drawn || !slot.Head.Initialized || !slot.Panel.visible) && "
+                      "slot.Head.Fit(pixel, font)) busy = drawn = true;", BOARD)
+        self.assertLess(BOARD.index("bool busy = false, drawn = false;"), BOARD.index("slot.Head.Fit("))
+        camera = read("Utilities/MapCameraGUI.cs")
+        self.assertIn("_projection.LeastHead = XingShuConfigService.GetFloat(XingShuConfigKeys.MapLeastHead,", camera.split("private void Awake()", 1)[1].split("\n\t}", 1)[0])
+        change = camera.split("internal static float LeastHead", 1)[1].split("internal static void RequestFit()", 1)[0]
+        self.assertIn("Instance._projection.LeastHead = clamped;", change)
+        self.assertIn("XingShuConfigService.Save();", change)
+        self.assertIn('R("head", "角色头顶牌最小缩到", 35, 100, 5,', read("UI/Center/CenterCatalog.cs"))
 
     def test_one_opaque_plate_with_digits_on_top(self):
         # The game blends in linear light: a translucent plate turns grey on bright tiles.
@@ -114,12 +137,14 @@ class PlayerHeadContracts(unittest.TestCase):
             self.assertEqual(VIEW.count(line), 1, line)
 
     def test_edges_and_digits_fall_on_whole_screen_pixels(self):
-        self.assertIn("float pixel = 1f / (headScale * unit.x);", BOARD)
-        self.assertIn("slot.Head.Fit(pixel, font);", BOARD)
+        self.assertIn("float pixel = PlayerHeadLayout.Coarser(1f / (usual * unit.x), _headDrawnZoom);", BOARD)
+        # A small plate still goes as far as a large one to keep off the name of a monster.
+        self.assertIn("spot.Reach = (spot.Width + spot.Height) / shrink;", BOARD)
+        self.assertIn("private const float FigureCell = 2f", MODEL)
         self.assertIn("float left = Mathf.Round(box.X), top = Mathf.Round(box.Y);", BOARD)
         self.assertIn("display.GlobalToLocal(new Vector2(left, top))", BOARD)
         # A different font or window size rebuilds the plate, the same one does not.
-        fit = VIEW.split("void Fit(", 1)[1].split("void Show(", 1)[0]
+        fit = VIEW.split("bool Fit(", 1)[1].split("void Show(", 1)[0]
         self.assertIn("_font == font", fit)
         self.assertLess(fit.index("if (string.IsNullOrEmpty(font)) font = _font;"), fit.index("_font == font"))
         self.assertIn("Rebuild()", fit)
@@ -279,7 +304,7 @@ class PlayerHeadContracts(unittest.TestCase):
         self.assertEqual(BOARD.count("HiddenUntil"), 2)
         self.assertLess(BOARD.index("slot.HiddenUntil) continue;"), BOARD.index("slot.ActiveInFrame = true;"))
         self.assertRegex(BOARD, r"_headPlacement\.Arrange\(_headSpots, screen, margin, "
-                                r"\(PlayerHeadLayout\.HeadGap - _headOffsetY\) \* unit\.y,\s+"
+                                r"\(PlayerHeadLayout\.HeadGap - _headOffsetY\) \* shrink \* unit\.y,\s+"
                                 r"PlayerHeadShape\.TipReach \* headScale \* unit\.y, "
                                 r"MonsterHeadBadgeHost\.BoardPlacement\(\), _headCovers\);")
         self.assertRegex(BOARD, r"panel\.SetXY\(pos\.x, pos\.y\);\s+panel\.visible = true;")
@@ -298,8 +323,9 @@ class PlayerHeadContracts(unittest.TestCase):
                                 r"late > TextRefreshIntervalSeconds \|\| \(late >= 0f && !busy\)\)\s+\{\s+"
                                 r"RefreshHead\(p, slot\.Head\);\s+"
                                 r"slot\.NextText = Time\.unscaledTime \+ TextRefreshIntervalSeconds;\s+busy = true;\s+\}")
-        self.assertEqual(BOARD.count("busy"), 3)
-        self.assertLess(BOARD.index("bool busy = false;"), BOARD.index("for (int i = 0; i < players.Count; i++)"))
+        # Once more where a plate is drawn for another size.
+        self.assertEqual(BOARD.count("busy"), 4)
+        self.assertLess(BOARD.index("bool busy = false, drawn = false;"), BOARD.index("for (int i = 0; i < players.Count; i++)"))
 
     def test_plates_keep_clear_of_what_the_game_draws_over_them(self):
         covers = BOARD.split("void CollectHeadCovers(", 1)[1].split("bool HeadOwnerHidden(", 1)[0]

@@ -24,13 +24,21 @@ internal static class PortMath
 
 	// The plates of the monsters get smaller with the map only as long as they can be read. More
 	// than that would cover the plates of the players when many monsters come together. What we
-	// add to them is larger on a phone anyway, see MonsterCooldownRuntime.DefaultScale.
+	// add to them is larger on a phone anyway, see MonsterCooldownRuntime.DefaultScale. This is
+	// where they stop at first. Whoever wants to see more of the map can let them get smaller.
 	internal const float LeastLabel = 0.8f;
 
 	// zoom: how large the map is, 1 as the game shows it and less from farther away.
-	internal static float LabelSize(float zoom)
+	internal static float LabelSize(float zoom, float least)
 	{
-		return Math.Min(1f, Math.Max(zoom, LeastLabel));
+		return Math.Min(1f, Math.Max(zoom, least));
+	}
+
+	// share: how much of the way down to that it goes, see PlateCrowd.
+	internal static float LabelSize(float zoom, float least, float share)
+	{
+		float size = LabelSize(zoom, least);
+		return share >= 1f ? size : 1f - share * (1f - size);
 	}
 
 	// The game puts the middle of a plate 200px above the feet and 0.8 of its width beside them.

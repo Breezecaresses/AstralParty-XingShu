@@ -213,7 +213,7 @@ class RoutePaperTests(unittest.TestCase):
     def test_plates_can_be_read_from_far_away(self):
         # They shrink with the map only down to a size at which they can be read.
         compact = read("CameraPort/MapCameraProjection.cs").split("private void CompactLabels(", 1)[1].split("internal string Status", 1)[0]
-        self.assertIn("PortMath.LabelSize(zoom)", compact)
+        self.assertIn("PortMath.LabelSize(zoom, LeastLabel, WhenCrowded ? _crowd.Share : 1f)", compact)
         self.assertIn("label.SetScale(nativeScale.x * size, nativeScale.y * size);", compact)
         # The distance to the monster still goes with the map.
         self.assertIn("PortMath.LabelRise(zoom, size)", compact)
@@ -224,6 +224,44 @@ class RoutePaperTests(unittest.TestCase):
         # Whoever takes back what the free camera has pushed has to know the same distance.
         arrange = HOST.split("private void Arrange()", 1)[1].split("private void Hover()", 1)[0]
         self.assertIn("* info.scaleY - PortMath.LabelRise(stand.Zoom, stand.Size);", arrange)
+
+    def test_plates_can_wait_with_that_until_they_crowd_each_other(self):
+        self.assertIn("MapPlatesWhenCrowdedDefault = false;", read("Core/XingShuConfigKeys.cs"))
+        camera = read("Utilities/MapCameraGUI.cs")
+        self.assertIn("_projection.WhenCrowded = XingShuConfigService.GetBool(XingShuConfigKeys.MapPlatesWhenCrowded,", camera.split("private void Awake()", 1)[1].split("\n\t}", 1)[0])
+        change = camera.split("internal static bool PlatesWhenCrowded", 1)[1].split("internal static void RequestFit()", 1)[0]
+        for line in ("Instance._projection.WhenCrowded = value;", "XingShuConfigService.SetBool(XingShuConfigKeys.MapPlatesWhenCrowded, value);", "XingShuConfigService.Save();"):
+            self.assertIn(line, change)
+        self.assertIn('S("crowd", "名牌挤在一起时才缩小",', read("UI/Center/CenterCatalog.cs"))
+        self.assertIn('s.Switch("free-camera/crowd", () => MapCameraGUI.PlatesWhenCrowded,', read("UI/Center/CenterBindings.View.cs"))
+        projection = read("CameraPort/MapCameraProjection.cs")
+        compact = projection.split("private void CompactLabels(", 1)[1].split("internal string Status", 1)[0]
+        # The place of the monster is looked at, not where its plate has been pushed to.
+        self.assertRegex(compact, r"if \(WhenCrowded\) _crowd\.AddMonster\(position\.x, position\.y, label\.width, right, zoom\);\s+position\.x \+=")
+        # All monsters first, then the players, then the size for the next frame.
+        order = [compact.index(part) for part in ("_crowd.Share : 1f", "_crowd.Clear();", "_crowd.AddMonster(", "if (zoom < 0.999f) PlayerCombatStatusHud.AddTo(_crowd, container);", "_crowd.Tick(")]
+        self.assertEqual(sorted(order), order)
+        # Neither the next match nor the option when it comes back starts with an old size.
+        self.assertRegex(projection, r"LabelZoom = 1f;\s+_crowd\.Forget\(\);")
+        self.assertIn("if (!WhenCrowded) _crowd.Forget();", compact)
+        # Players on their way are left out, and so are plates from an earlier frame.
+        players = read("Utilities/PlayerCombatStatusHud.cs").split("internal static void AddTo(PlateCrowd crowd, GComponent layer)", 1)[1].split("\n    }\n", 1)[0]
+        self.assertIn("if (spot.Walking) continue;", players)
+        self.assertIn("Time.frameCount - _instance._headFrame > 1) return;", players)
+
+    def test_how_small_a_plate_gets_is_up_to_the_player(self):
+        camera = read("Utilities/MapCameraGUI.cs")
+        # Kept for the next start, and read before the first match.
+        self.assertIn("_projection.LeastLabel = XingShuConfigService.GetFloat(XingShuConfigKeys.MapLeastLabel,", camera.split("private void Awake()", 1)[1].split("\n\t}", 1)[0])
+        change = camera.split("internal static float LeastLabel", 1)[1].split("internal static void RequestFit()", 1)[0]
+        self.assertIn("Instance._projection.LeastLabel = clamped;", change)
+        self.assertIn("XingShuConfigService.Save();", change)
+        # The slider goes as far as the setting does, and that is as far as the map gets smaller.
+        keys = read("Core/XingShuConfigKeys.cs")
+        self.assertIn("MapLeastLabelMin = 0.35f;", keys)
+        self.assertIn("MapLeastLabelMax = 1f;", keys)
+        self.assertIn("Mathf.Clamp(AnnotationScale, 0.35f, 1f)", read("CameraPort/MapCameraProjection.cs"))
+        self.assertIn('R("plate", "怪物名牌最小缩到", 35, 100, 5,', read("UI/Center/CenterCatalog.cs"))
 
     def test_the_other_camera_is_a_cut(self):
         # Told by how large the map is, which changes together with the picture. A switch would not

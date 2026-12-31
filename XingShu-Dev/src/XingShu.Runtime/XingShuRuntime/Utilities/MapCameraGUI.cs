@@ -132,6 +132,50 @@ public sealed class MapCameraGUI : MonoBehaviour
 		}
 	}
 
+	internal static float LeastLabel
+	{
+		get
+		{
+			return Instance != null ? Instance._projection.LeastLabel : XingShuConfigService.GetFloat(XingShuConfigKeys.MapLeastLabel, XingShuConfigKeys.MapLeastLabelDefault, XingShuConfigKeys.MapLeastLabelMin, XingShuConfigKeys.MapLeastLabelMax);
+		}
+		set
+		{
+			float clamped = Mathf.Clamp(value, XingShuConfigKeys.MapLeastLabelMin, XingShuConfigKeys.MapLeastLabelMax);
+			if (Instance != null) Instance._projection.LeastLabel = clamped;
+			XingShuConfigService.SetFloat(XingShuConfigKeys.MapLeastLabel, clamped, XingShuConfigKeys.MapLeastLabelMin, XingShuConfigKeys.MapLeastLabelMax);
+			XingShuConfigService.Save();
+		}
+	}
+
+	internal static float LeastHead
+	{
+		get
+		{
+			return Instance != null ? Instance._projection.LeastHead : XingShuConfigService.GetFloat(XingShuConfigKeys.MapLeastHead, XingShuConfigKeys.MapLeastHeadDefault, XingShuConfigKeys.MapLeastLabelMin, XingShuConfigKeys.MapLeastLabelMax);
+		}
+		set
+		{
+			float clamped = Mathf.Clamp(value, XingShuConfigKeys.MapLeastLabelMin, XingShuConfigKeys.MapLeastLabelMax);
+			if (Instance != null) Instance._projection.LeastHead = clamped;
+			XingShuConfigService.SetFloat(XingShuConfigKeys.MapLeastHead, clamped, XingShuConfigKeys.MapLeastLabelMin, XingShuConfigKeys.MapLeastLabelMax);
+			XingShuConfigService.Save();
+		}
+	}
+
+	internal static bool PlatesWhenCrowded
+	{
+		get
+		{
+			return Instance != null ? Instance._projection.WhenCrowded : XingShuConfigService.GetBool(XingShuConfigKeys.MapPlatesWhenCrowded, XingShuConfigKeys.MapPlatesWhenCrowdedDefault);
+		}
+		set
+		{
+			if (Instance != null) Instance._projection.WhenCrowded = value;
+			XingShuConfigService.SetBool(XingShuConfigKeys.MapPlatesWhenCrowded, value);
+			XingShuConfigService.Save();
+		}
+	}
+
 	internal static void RequestFit()
 	{
 		if (Instance != null)
@@ -252,6 +296,9 @@ public sealed class MapCameraGUI : MonoBehaviour
 		Instance = this;
 		_requested = XingShuConfigService.GetBool(XingShuConfigKeys.MapFreeCameraEnabled, XingShuConfigKeys.MapFreeCameraEnabledDefault);
 		_camera.ScrollSpeed = XingShuConfigService.GetFloat(XingShuConfigKeys.MapScrollSpeed, XingShuConfigKeys.MapScrollSpeedDefault, XingShuConfigKeys.MapScrollSpeedMin, XingShuConfigKeys.MapScrollSpeedMax);
+		_projection.LeastLabel = XingShuConfigService.GetFloat(XingShuConfigKeys.MapLeastLabel, XingShuConfigKeys.MapLeastLabelDefault, XingShuConfigKeys.MapLeastLabelMin, XingShuConfigKeys.MapLeastLabelMax);
+		_projection.LeastHead = XingShuConfigService.GetFloat(XingShuConfigKeys.MapLeastHead, XingShuConfigKeys.MapLeastHeadDefault, XingShuConfigKeys.MapLeastLabelMin, XingShuConfigKeys.MapLeastLabelMax);
+		_projection.WhenCrowded = XingShuConfigService.GetBool(XingShuConfigKeys.MapPlatesWhenCrowded, XingShuConfigKeys.MapPlatesWhenCrowdedDefault);
 		XingShuOverlayInput.Register(this, () => _showUI, () => XingShuOverlayInput.ScaledRect(XingShuMobileUIHelper.FitRect(_windowRect, XingShuMobileUIHelper.SafeGUIRect(XingShuMobileUIHelper.ScaleFactor)), XingShuMobileUIHelper.ScaleFactor));
 	}
 

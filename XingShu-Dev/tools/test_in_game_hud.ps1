@@ -29,6 +29,7 @@ $taskTests = [ordered]@{
     'InGameHud/PlayerHeadPlacementTests' = 'Utilities/PlayerHeadPlacement', 'Engine/MonsterBadgeModel'
     'InGameHud/PlayerHeadColumnTests' = 'Utilities/PlayerHeadPlacement', 'Engine/MonsterBadgeModel', 'Utilities/PlayerPanelLayout'
     'InGameHud/MonsterBadgeLayoutTests' = 'Engine/MonsterBadgeLayout', 'Engine/MonsterBadgeWords', 'Engine/MonsterBadgeModel', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
+    'InGameHud/PlateCrowdTests' = 'CameraPort/PlateCrowd', 'CameraPort/PortMath', 'Engine/MonsterBadgeLayout', 'Engine/MonsterBadgeWords', 'Engine/MonsterBadgeModel', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/MonsterBadgeModelTests' = 'Engine/MonsterBadgeModel', 'Utilities/MonsterCooldownLedger'
     'InGameHud/MonsterBadgeColumnTests' = 'Engine/MonsterBadgeModel'
     'InGameHud/MonsterHitRulesTests' = 'Utilities/MonsterHitRules', 'Utilities/MonsterDice', 'Utilities/KillProbabilityMath'

@@ -73,7 +73,7 @@ internal sealed class PlayerHeadLayout
     // right end, its feet a bit inside the plate. Its cells are whole screen pixels
     // wide, or it would blur.
     internal const int FigureCells = 16, FigureSink = 2;
-    private const float FigureCell = 2f, FigureInset = 10f;
+    private const float FigureCell = 2f, FigureInset = 10f, Coarsest = 2.2f;
     // Digits of the number font reach from the baseline to 0.758 em.
     private const float HalfDigit = .379f;
 
@@ -129,6 +129,20 @@ internal sealed class PlayerHeadLayout
         return Math.Max(Snap(FigureInset), (float)Math.Ceiling(least / Pixel) * Pixel);
     }
 
+    // How many screen pixels a cell of the figure takes.
+    private static float CellPixels(float pixel) => Math.Max(1f, (float)Math.Floor(FigureCell / pixel + .41f));
+
+    // What to draw a plate for that is shown smaller than usual. The figure would jump to another
+    // size as soon as its cells took another number of pixels, so only those sizes are used that
+    // leave it as large as before, compared to its plate. From Coarsest on it is only stretched:
+    // the parts of a plate would no longer fall into place.
+    internal static float Coarser(float pixel, float zoom)
+    {
+        float cells = CellPixels(pixel);
+        float fewer = Math.Max((float)Math.Round(cells * zoom), (float)Math.Ceiling(cells * pixel / Coarsest));
+        return pixel * (cells / Math.Min(cells, fewer));
+    }
+
     // widths: advance of each label, 0 when absent. pixel: panel units per screen pixel.
     // figure: with the character on top.
     internal void Measure(HeadReading reading, float[] widths, float pixel, bool figure)
@@ -181,7 +195,7 @@ internal sealed class PlayerHeadLayout
         // Whole pixels, so the origin of the plate is as sharp as that of the panel.
         float left = (float)Math.Ceiling(outLeft / Pixel) * Pixel, top = (float)Math.Ceiling(outTop / Pixel) * Pixel;
         // .4 would put the common sizes of 80%, 130% and 180% right between two results.
-        float cell = Math.Max(1f, (float)Math.Floor(FigureCell / Pixel + .41f)) * Pixel;
+        float cell = CellPixels(Pixel) * Pixel;
         // Room for the figure between both round corners, even for a bonus that is alone. The
         // width is the same without it: the option only changes the height.
         float least = FigureCells * cell + 2f * Inset();

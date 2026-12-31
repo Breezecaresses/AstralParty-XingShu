@@ -192,6 +192,9 @@ private static void BindViewCamera(CenterStore s)
         value => MapCameraGUI.ScrollSpeed = value * .02f,
         Mathf.Round(XingShuConfigKeys.MapScrollSpeedDefault * 50f))
         .ShownIf(() => !XingShuMobileUIHelper.IsMobile);
+    s.Switch("free-camera/crowd", () => MapCameraGUI.PlatesWhenCrowded, on => MapCameraGUI.PlatesWhenCrowded = on, XingShuConfigKeys.MapPlatesWhenCrowdedDefault);
+    s.Percent("free-camera/plate", () => MapCameraGUI.LeastLabel, value => MapCameraGUI.LeastLabel = value, XingShuConfigKeys.MapLeastLabelDefault);
+    s.Percent("free-camera/head", () => MapCameraGUI.LeastHead, value => MapCameraGUI.LeastHead = value, XingShuConfigKeys.MapLeastHeadDefault);
 }
 
 // ── fps-unlock ──
