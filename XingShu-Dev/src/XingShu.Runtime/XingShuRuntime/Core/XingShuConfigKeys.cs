@@ -1006,6 +1006,24 @@ internal static class XingShuConfigKeys
 	internal const float ChipPriceScaleMin = 0.70f;
 	internal const float ChipPriceScaleMax = 1.60f;
 
+	// Mutator aid (mutator-aid): what the mutators of the match do to the choice at hand.
+	internal const string MutatorAidEnabled = "XINGSHU_MUTATOR_AID_ENABLED";
+	internal const bool MutatorAidEnabledDefault = true;
+	// 0: slips with a sentence. 1: numbers on what the game shows.
+	internal const string MutatorAidStyle = "XINGSHU_MUTATOR_AID_STYLE";
+	internal const int MutatorAidStyleDefault = 0;
+	internal const string MutatorAidScale = "XINGSHU_MUTATOR_AID_SCALE";
+	internal const float MutatorAidScaleDefault = 1.0f;
+	internal const float MutatorAidScaleMin = 0.70f;
+	internal const float MutatorAidScaleMax = 1.60f;
+	// In the order of MutatorAid.
+	internal static readonly string[] MutatorAidShow =
+	{
+		"XINGSHU_MUTATOR_AID_FEE", "XINGSHU_MUTATOR_AID_STEAL", "XINGSHU_MUTATOR_AID_SEASICK", "XINGSHU_MUTATOR_AID_WIND",
+		"XINGSHU_MUTATOR_AID_COPY", "XINGSHU_MUTATOR_AID_VOTE", "XINGSHU_MUTATOR_AID_BOSS"
+	};
+	internal const bool MutatorAidShowDefault = true;
+
 	// 角色语音字幕独立模块（voice-subtitle：对局中显示角色语音中文字幕与可选日文对照）
 	internal const string VoiceSubtitleEnabled = "XINGSHU_VOICE_SUBTITLE_ENABLED";
 	internal const bool VoiceSubtitleEnabledDefault = true;

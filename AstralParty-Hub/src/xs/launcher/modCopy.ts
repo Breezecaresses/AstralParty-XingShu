@@ -19,6 +19,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'party-detector': { name: '组队开黑|查询', brief: '识别其他玩家中谁与谁组队' },
   'battle-profile': { name: '局内查看|主页', brief: '对局与选人时直接查看真人玩家个人主页，加好友、拉黑与查战绩' },
   'mission-panel': { brief: '在对局菜单、建房页和房间里查看活动任务还差多少' },
+  'mutator-aid': { brief: '这一局的畸变会影响你当前的选择时，提前说明后果' },
   'skill-choice-showcase': { name: '技能选牌|透视', brief: '队友用技能选牌时，显示选项和结果' },
   'select-map-name': { name: '选人地图|提示', brief: '选人时显示本局的地图和模式' },
   'player-combat-hud': { name: '角色状态|头顶显示', brief: '在角色头顶显示血量、攻防和技能冷却' },

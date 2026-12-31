@@ -74,7 +74,7 @@ internal static class OwnShops
             case CardsPvp:
             {
                 ShopBuyC2S shop = ByteBuf.ReadObject<ShopBuyC2S>(action.Data.ToByteArray());
-                var offer = new ShopOffer { Kind = ShopKind.Cards, Sn = action.Sn, Remote = shop.IsRemote, Used = AnySold(shop.Alreadys) };
+                var offer = new ShopOffer { Kind = ShopKind.Cards, Sn = action.Sn, Remote = shop.IsRemote, Used = AnySold(shop.Alreadys), Bought = AnySold(shop.Alreadys) };
                 for (int i = 0; i < shop.Cards.Count; i++) if (!Sold(shop.Alreadys, i)) offer.Prices.Add(shop.FreeCard > 0 || shop.FreeCardNum > 0 ? 0 : shop.Gold);
                 return offer;
             }
@@ -84,7 +84,7 @@ internal static class OwnShops
                 var offer = new ShopOffer
                 {
                     Kind = ShopKind.Cards, Sn = action.Sn, Remote = shop.IsRemote, GiftFrom = shop.AssistPlayer == 0L && shop.AssistGold > 0 ? shop.AssistGold : -1,
-                    Used = shop.AssistPlayer != 0L || AnySold(shop.Alreadys)
+                    Used = shop.AssistPlayer != 0L || AnySold(shop.Alreadys), Bought = AnySold(shop.Alreadys)
                 };
                 int single = 0;
                 if (StaticConfigure.Skill.InfoDict.TryGetValue(SinglePriceSkill, out var skill) && skill.Params.Count > 0) single = skill.Params[skill.Params.Count - 1];

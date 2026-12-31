@@ -604,7 +604,7 @@ class SmallPrograms(unittest.TestCase):
         self.assertEqual({s['id'] for s in result['skippedPatches']},
                          {'decision-clock', 'stats-gold', 'cooldown-use', 'turn-progress', 'ping-timers', 'mark-effects', 'camera-jumps'})
         self.assertTrue(all(s['detail'] for s in result['skippedPatches']))
-        self.assertEqual(set(result['pausedModules']), {'game-speed', 'battle-stats', 'monster-status', 'player-combat-hud', 'free-camera'})
+        self.assertEqual(set(result['pausedModules']), {'game-speed', 'battle-stats', 'monster-status', 'player-combat-hud', 'mutator-aid', 'free-camera'})
         plugin = self.adapter.inspect(self.root / f'broken/out/{PLUGIN}.dll')
         self.assertIn('paused-game-speed', plugin['strings'])
         self.assertNotIn('game-speed', plugin['strings'])
