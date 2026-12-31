@@ -110,7 +110,7 @@ namespace XingShuRuntime.Social
             if (id == _self)
             {
                 _selfEasterEggLit = !_selfEasterEggLit;
-                ShowHint(_selfEasterEggLit ? "宝宝你是自恋吗，爱你哦" : "已收起自恋小彩蛋");
+                ShowHint(!_selfEasterEggLit ? "已收起自恋小彩蛋" : Bless ? "宝宝你是小猪" : "宝宝你是自恋吗，爱你哦");
                 return;
             }
             if (!Eligible(data)) return;
