@@ -271,7 +271,9 @@ internal sealed class DefensePointHint : MonoBehaviour
         // A player can still play cards himself, until he is READY.
         bool rival = defender.characterType != CharacterType.Monster && !(fight.isFinishCard != null && fight.isFinishCard.TryGetValue(defender.player.Id, out bool ready) && ready);
         long key = Mix(Mix(Mix(Mix(fight.battleId, 3L), hp), mark), more);
-        key = Mix(Mix(Mix(Mix(key, cost), rules.Dodge), rules.Note.GetHashCode()), rival ? 1L : 0L);
+        long ruleFlags = (rules.Immune ? 1L : 0L) | (rules.CapOne ? 2L : 0L);
+        key = Mix(Mix(Mix(Mix(key, cost), rules.Dodge), ruleFlags), rival ? 1L : 0L);
+        key = Mix(Mix(Mix(Mix(key, rules.Less), rules.More), rules.EntryAttack), rules.EntryDefense);
         if (!HasChanged(MixTable(key, fight), fight, attacker, defender, out var atkDist, out var defDist)) return _advice;
 
         KillProbabilityMath.Distribution attackDie = MonsterKillProbability.DieOf(attacker, true, defender), defenseDie = MonsterKillProbability.DieOf(defender, false, attacker);
@@ -484,8 +486,9 @@ internal sealed class DefensePointHint : MonoBehaviour
         };
         var dict = defender.buffContainer?._buffDict;
         if (dict == null) return ctx;
-        foreach (var b in dict.Values)
+        foreach (var kv in dict)
         {
+            var b = kv.Value;
             if (b != null) ctx.ObservePoison(b.BuffId);
         }
         return ctx;

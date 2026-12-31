@@ -51,6 +51,7 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
     private RPCMsgManager _rpc;
     private FriendInviteNotifyS2CRPC.OnFriendInviteNotifyS2CServerDelegate _roomInvite, _roomInviteBefore;
     private MatchTeamInviteNotifyRPC.OnMatchTeamInviteNotifyServerDelegate _teamInvite, _teamInviteBefore;
+    private bool _inRoomInvite, _inTeamInvite;
 
     // For the settings: when and why it was last asked for, and what came of it.
     private string _lastWhy, _lastAt, _lastResult;
@@ -94,7 +95,7 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
         if (_instance != null) _instance._trialAt = ThinkingClock.RealSeconds() + TrialAfter;
     }
 
-    internal static bool CanTry => XingShuBridgeClient.Instance.HubCanBringToFront;
+    internal static bool CanTry => _instance != null && XingShuBridgeClient.Instance.HubCanBringToFront;
 
     internal static string Status
     {
@@ -143,16 +144,23 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
 
     private void OnShortChat(long player, int message)
     {
-        // In a match the game sends the same signal for the player's own messages.
-        if (_enabled && InHall() && !SimpleSingletonProvider<GameLogicManager>.inst.account.IsSelf(player)) _told.Add(FrontMoment.Call);
+        try
+        {
+            if (!_enabled || !InHall() || !SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
+            GameLogicManager game = SimpleSingletonProvider<GameLogicManager>.inst;
+            // In a match the game sends the same signal for the player's own messages.
+            if (game?.account != null && !IsAside(game) && !game.account.IsSelf(player)) _told.Add(FrontMoment.Call);
+        }
+        catch (Exception ex) { _guard.Report(ex); }
     }
 
     private void OnInvited()
     {
-        if (!_enabled || !InHall()) return;
+        if (!_enabled || !InHall() || !SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
         GameLogicManager game = SimpleSingletonProvider<GameLogicManager>.inst;
+        if (game == null || IsAside(game)) return;
         // The game shows no sign of an invitation then either.
-        if (game.room.IsInRoom || game.match.matchData.InTeam || game.account.GetPlayerInfo()?.OnlineStatus == 1) return;
+        if (game.room?.IsInRoom == true || game.match?.matchData?.InTeam == true || game.account?.GetPlayerInfo()?.OnlineStatus == 1) return;
         _told.Add(FrontMoment.Invite);
     }
 
@@ -202,9 +210,9 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
             _room = sight.Room;
             if (_asks.Count > 0)
             {
-                List<long> done = game.room.curRoomInfo._finishSn;
+                List<long> done = game.room?.curRoomInfo?._finishSn;
                 var clocks = Clocks?.GetValue(null) as IDictionary;
-                _asks.Look(sn => clocks != null && clocks.Contains(sn), sn => done.Contains(sn), now, _told);
+                _asks.Look(sn => clocks != null && clocks.Contains(sn), sn => done != null && done.Contains(sn), now, _told);
             }
             _watch.Look(sight, now, _told);
             // Looked at while the player is here as well: what they have seen begin does not call them later.
@@ -285,7 +293,7 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
                 sight.AllReady = sight.People > 1 && others && mine;
                 sight.OnlyMe = sight.People > 1 && others && !mine;
             }
-            else if (sight.Stage == FrontStage.Choose)
+            else if (sight.Stage == FrontStage.Choose && control.ChangeSlotData != null)
             {
                 foreach (ApplySlotData one in control.ChangeSlotData)
                     if (one.targetId == me && !one.Reject) sight.Swaps++;
@@ -294,7 +302,7 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
         }
 
         MatchData team = game.match?.matchData;
-        if (team == null || !team.InTeam || team.TeamPlayers.Count < 2 || team.MatchLeaderId != me) return sight;
+        if (team == null || !team.InTeam || team.TeamPlayers == null || team.TeamPlayers.Count < 2 || team.MatchLeaderId != me) return sight;
         if (team.MatchStatus == MatchTeamInfo.Types.State.Matching || team.MatchStatus == MatchTeamInfo.Types.State.Playing) return sight;
         sight.TeamReady = true;
         foreach (RoomPlayer one in team.TeamPlayers)
@@ -322,9 +330,9 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
         CommunicateSignal chat = game.communicate?.Signal;
         if (chat != null && !ReferenceEquals(chat, _chat))
         {
-            _chat?.shortChat.RemoveListener(OnShortChat);
+            _chat?.shortChat?.RemoveListener(OnShortChat);
             _chat = chat;
-            chat.shortChat.AddListener(OnShortChat);
+            chat.shortChat?.AddListener(OnShortChat);
         }
 
         NetManager net = MonoSingletonProvider<NetManager>.inst;
@@ -338,25 +346,37 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
         if (_roomInvite == null)
             _roomInvite = (model, error, dispatch) =>
             {
-                if (error == 0) Safely(OnInvited);
-                return _roomInviteBefore != null
-                    ? MatchProtocolObserver.ShieldRpcCallback(() => _roomInviteBefore(model, error, dispatch), "AutoFront.RoomInvite") : UniTask.CompletedTask;
+                if (_inRoomInvite) return UniTask.CompletedTask;
+                _inRoomInvite = true;
+                try
+                {
+                    if (error == 0) Safely(OnInvited);
+                    return _roomInviteBefore != null
+                        ? MatchProtocolObserver.ShieldRpcCallback(() => _roomInviteBefore(model, error, dispatch), "AutoFront.RoomInvite") : UniTask.CompletedTask;
+                }
+                finally { _inRoomInvite = false; }
             };
         if (_teamInvite == null)
             _teamInvite = (model, error, dispatch) =>
             {
-                if (error == 0) Safely(OnInvited);
-                return _teamInviteBefore != null
-                    ? MatchProtocolObserver.ShieldRpcCallback(() => _teamInviteBefore(model, error, dispatch), "AutoFront.TeamInvite") : UniTask.CompletedTask;
+                if (_inTeamInvite) return UniTask.CompletedTask;
+                _inTeamInvite = true;
+                try
+                {
+                    if (error == 0) Safely(OnInvited);
+                    return _teamInviteBefore != null
+                        ? MatchProtocolObserver.ShieldRpcCallback(() => _teamInviteBefore(model, error, dispatch), "AutoFront.TeamInvite") : UniTask.CompletedTask;
+                }
+                finally { _inTeamInvite = false; }
             };
         var room = rpc.FriendInviteNotifyS2C?.OnFriendInviteNotifyS2CServerCallBackAsync;
-        if (room != null && room != _roomInvite)
+        if (room != null && room != _roomInvite && room.Method.DeclaringType?.Assembly == typeof(RPCMsgManager).Assembly)
         {
             _roomInviteBefore = room;
             rpc.FriendInviteNotifyS2C.OnFriendInviteNotifyS2CServerCallBackAsync = _roomInvite;
         }
         var team = rpc.MatchTeamInviteNotify?.OnMatchTeamInviteNotifyServerCallBackAsync;
-        if (team != null && team != _teamInvite)
+        if (team != null && team != _teamInvite && team.Method.DeclaringType?.Assembly == typeof(RPCMsgManager).Assembly)
         {
             _teamInviteBefore = team;
             rpc.MatchTeamInviteNotify.OnMatchTeamInviteNotifyServerCallBackAsync = _teamInvite;
@@ -391,7 +411,7 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
 
     private void Unhook()
     {
-        _chat?.shortChat.RemoveListener(OnShortChat);
+        _chat?.shortChat?.RemoveListener(OnShortChat);
         _chat = null;
         UnhookInvites();
     }

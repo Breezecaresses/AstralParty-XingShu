@@ -1473,6 +1473,7 @@ async fn sync_android_module_over_adb(
             .filter(|id| {
                 id != "original-artwork"
                     && id != "native-anti-censor"
+                    && id != "bring-to-front"
                     && id.len() >= 2
                     && id.len() <= 48
                     && id
@@ -1493,6 +1494,9 @@ async fn sync_android_module_over_adb(
             return Err(error(
                 "「原版立绘反和谐」需要改写手机本地资源配置，请在手机端星枢启动器的「模组」页直接开启。",
             ));
+        }
+        if clean == "bring-to-front" {
+            return Err(error("「自动置前」为电脑端专属模块，手机端不支持开启。"));
         }
         vec![clean]
     };

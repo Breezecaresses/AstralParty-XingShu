@@ -136,7 +136,9 @@ internal sealed class MissionWaitPage
         GComponent settings = _page.com_SetRoom;
         float pixel = PlayerPanelRows.Pixel, top = settings.y + Panel;
         float width = PanelGrid.Snap(Mathf.Min(size.Widest, Right - settings.x + Edge), pixel);
-        _view.Show(_board, size, width, _page.btn_Return.y + Rim - Gap - top, true, false);
+        float high = _page.btn_Return.y + Rim - Gap - top;
+        if (width < 260f || high < 120f) return;
+        _view.Show(_board, size, width, high, true, false);
         _view.Root.SetXY(PanelGrid.Snap(Right - width, pixel), PanelGrid.Snap(top, pixel));
         PanelParts.Show(_view.Root, true);
     }

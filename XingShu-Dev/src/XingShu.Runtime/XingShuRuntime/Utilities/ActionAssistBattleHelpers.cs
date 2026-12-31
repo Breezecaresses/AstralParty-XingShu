@@ -403,6 +403,7 @@ namespace XingShuRuntime.Utilities
             }
             else if (offer == null || OwnShops.Answered(offer.Sn))
             {
+                if (offer != null) OwnShops.Forget(kind, offer.Sn);
                 skip.End();
                 return;
             }

@@ -254,5 +254,5 @@ internal static class FightWords
     // What is lost, or won, by a dodge.
     internal static string Dodging(FightAdvice a) =>
         a.Escape >= 100 && a.Strikes ? "成功后有反击" : a.Escape >= 100 ? "不掉血" :
-        a.MissLeast >= a.Health ? "失手会倒" : a.MissMost >= a.Health ? "失手可能倒" : a.MissAirbag ? "失手有气囊" : "失手" + Costs(a.MissLeast, a.MissMost);
+        a.MissLeast > 0 && a.MissLeast >= a.Health ? "失手会倒" : a.MissMost > 0 && a.MissMost >= a.Health ? "失手可能倒" : a.MissAirbag ? "失手有气囊" : "失手" + Costs(a.MissLeast, a.MissMost);
 }

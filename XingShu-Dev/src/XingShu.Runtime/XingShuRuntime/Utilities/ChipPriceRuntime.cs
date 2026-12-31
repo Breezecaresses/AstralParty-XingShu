@@ -196,7 +196,7 @@ internal sealed class ChipPriceRuntime : MonoBehaviour
         if (!BadgePlate.Real(at.x + near.y + far.y + wide) || wide < 4f) return false;
         Vector2 a = GRoot.inst.GlobalToLocal(new Vector2(at.x - wide, Screen.height - far.y));
         Vector2 b = GRoot.inst.GlobalToLocal(new Vector2(at.x + wide, Screen.height - near.y));
-        box = new PanelBox(a.x, a.y, b.x - a.x, b.y - a.y);
+        box = new PanelBox(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Abs(b.x - a.x), Mathf.Abs(b.y - a.y));
         return true;
     }
 

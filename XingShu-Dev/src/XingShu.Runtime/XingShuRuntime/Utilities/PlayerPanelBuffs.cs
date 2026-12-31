@@ -15,7 +15,7 @@ internal struct PanelBuff
     internal bool Idle;
 
     internal bool Same(PanelBuff other) =>
-        Id == other.Id && Count == other.Count && Rounds == other.Rounds && Icon == other.Icon;
+        Id == other.Id && Count == other.Count && Rounds == other.Rounds && Idle == other.Idle && Icon == other.Icon;
 }
 
 // The square buffs right of a name. The last of them that there is room for stands for

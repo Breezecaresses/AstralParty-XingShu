@@ -53,11 +53,13 @@ namespace XingShuRuntime.Utilities
             Maps.Clear();
             try
             {
-                if (StaticConfigure.Map?.MapLevelDict != null && IsUnlocked(logic))
+                var all = StaticConfigure.Map?.MapLevels;
+                if (all != null && IsUnlocked(logic))
                 {
-                    foreach (int map in StaticConfigure.Map.MapLevelDict.Keys)
+                    for (int i = 0; i < all.Count; i++)
                     {
-                        if (IsOpen(map)) Maps.Add(map);
+                        var entry = all[i];
+                        if (entry != null && IsOpen(entry.Id)) Maps.Add(entry.Id);
                     }
                 }
             }

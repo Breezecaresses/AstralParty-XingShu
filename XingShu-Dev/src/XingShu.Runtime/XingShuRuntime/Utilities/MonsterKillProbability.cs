@@ -834,10 +834,27 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		if (IsPveAttack(attacker, defender)) ReadEntry(ref rules, attacker, defender, inFight);
 		else if (defender.characterType == CharacterType.Hero && defender.Property?.MarkCount?.property?.Value > 0) rules.OnMark();
 		bool bySykes = attacker?.characterType == CharacterType.Hero && attacker.player?.Hero?.HeroId == MonsterHitRules.Sykes;
-		var buffs = defender.buffContainer?._buffDict?.Values ?? defender.player?.Hero?.Buffs?.Values;
-		if (buffs != null)
-			foreach (var buff in buffs)
+		var dict = defender.buffContainer?._buffDict;
+		if (dict != null)
+		{
+			foreach (var kv in dict)
+			{
+				var buff = kv.Value;
 				if (buff != null) rules.Observe(buff.BuffId, buff.Progress, bySykes);
+			}
+		}
+		else
+		{
+			var heroBuffs = defender.player?.Hero?.Buffs;
+			if (heroBuffs != null)
+			{
+				foreach (var kv in heroBuffs)
+				{
+					var buff = kv.Value;
+					if (buff != null) rules.Observe(buff.BuffId, buff.Progress, bySykes);
+				}
+			}
+		}
 		return rules;
 	}
 
@@ -853,10 +870,19 @@ public sealed class MonsterKillProbability : MonoBehaviour
 				passive = info.GetBattlePassiveSkills()?.Contains(monster == MonsterHitRules.SwordSpirit ? 104111 : 104711) == true;
 			if (monster == MonsterHitRules.MandarinDuck)
 			{
-				var marks = attacker.buffContainer?._buffDict?.Values ?? attacker.player?.Hero?.Buffs?.Values;
-				if (marks != null)
-					foreach (var buff in marks)
-						if (buff?.BuffId == MonsterHitRules.PairDebuff) { tagged = true; break; }
+				var markDict = attacker.buffContainer?._buffDict;
+				if (markDict != null)
+				{
+					foreach (var kv in markDict)
+						if (kv.Value?.BuffId == MonsterHitRules.PairDebuff) { tagged = true; break; }
+				}
+				else
+				{
+					var heroMarks = attacker.player?.Hero?.Buffs;
+					if (heroMarks != null)
+						foreach (var kv in heroMarks)
+							if (kv.Value?.BuffId == MonsterHitRules.PairDebuff) { tagged = true; break; }
+				}
 			}
 		}
 		rules.OnChallenge(monster, inFight, passive, tagged);

@@ -354,6 +354,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     {
         if (!LauncherModules.CanLoad(nameof(SkipAnimationRuntime)))
         {
+            Watch.PollPendingIntro();
             ApplyEntrances(null);
             RestoreOriginal();
             return;
@@ -365,6 +366,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         catch (Exception ex)
         {
             Guards.Trip(SkipItem.Speeds, ex);
+            Watch.PollPendingIntro();
             ApplyEntrances(null);
             RestoreOriginal();
             return;
@@ -382,6 +384,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         bool active = SkipAnimationPolicy.IsActive(in _config, in ctx);
         if (!active && !SkipAnimationPolicy.IsOpening(in _config, in ctx) && !SkipAnimationPolicy.IsSettling(in _config, in ctx))
         {
+            Watch.PollPendingIntro();
             RestoreOriginal();
             return;
         }
@@ -713,10 +716,11 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
                 BattleFightData fd = logic.fight != null ? logic.fight.battleFightData : null;
                 if (SkipAnimationWatch.TryGetFighters(fightWindow, out long attacker, out long defender))
                 {
+                    bool pairMatches = fd != null && fd.attackerInfo != null && fd.defenderInfo != null
+                        && ((fd.attackerInfo.PlayerId == attacker && fd.defenderInfo.PlayerId == defender)
+                            || (fd.attackerInfo.PlayerId == defender && fd.defenderInfo.PlayerId == attacker));
                     isOwnBattle = attacker == selfId || defender == selfId
-                        || (fd != null && fd.attackerInfo != null && fd.defenderInfo != null
-                            && fd.attackerInfo.PlayerId == attacker && fd.defenderInfo.PlayerId == defender
-                            && fd.defenderInfo.ChainAttacker == selfId);
+                        || (pairMatches && fd.defenderInfo.ChainAttacker == selfId);
                 }
                 else if (fd != null && fd.attackerInfo != null && fd.defenderInfo != null)
                 {

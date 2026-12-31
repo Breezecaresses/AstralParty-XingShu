@@ -43,6 +43,8 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
     private readonly HashSet<int> _cachedBaseIdSet = new HashSet<int>();
     private readonly Dictionary<int, StarBuffCategory> _categoryCache = new Dictionary<int, StarBuffCategory>();
     private readonly Dictionary<int, bool> _idleCache = new Dictionary<int, bool>();
+    private LanguageType _language;
+    private bool _languageKnown;
     private bool _catalogBuilt;
     private List<BuffCatalogEntry> _sharedLines;
     private static readonly List<BuffCatalogEntry> NoEntries = new List<BuffCatalogEntry>();
@@ -522,8 +524,19 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
         into.Add(new PanelBuff { Id = buffId, Icon = cfg.Icon, Count = count, Rounds = rounds, Idle = count <= 0 && IsIdle(buffId, cfg) });
     }
 
+    private void SyncLanguage()
+    {
+        LanguageType current = GameSettings.languageType;
+        if (_languageKnown && _language == current) return;
+        _language = current;
+        _languageKnown = true;
+        _idleCache.Clear();
+        _categoryCache.Clear();
+    }
+
     private bool IsIdle(int buffId, BuffInfoConfigure cfg)
     {
+        SyncLanguage();
         if (_idleCache.TryGetValue(buffId, out bool idle)) return idle;
         string text = SafeGetLocal(cfg.DescId);
         idle = CombatDetailHudPolicy.IsIdle(buffId, 0, text);
@@ -552,6 +565,7 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
 
     private StarBuffCategory GetCategoryForBuff(int buffId, BuffInfoConfigure cfg, bool isPropertyBuff)
     {
+        SyncLanguage();
         if (_categoryCache.TryGetValue(buffId, out var cached))
         {
             return cached;

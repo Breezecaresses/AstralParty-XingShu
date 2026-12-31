@@ -198,7 +198,7 @@ export function useRoom(installationId: string, uid: string, zh: boolean) {
   // 只在显示时改、单子里仍留着“极限”的话，应用以后单子和房间对不上，换回那张图还会自己变成极限。
   // 只是断线时不动单子：游戏连回来，那张图可能仍开着。
   const lastMap = useRef(writtenMap);
-  const lowered = draft !== written && (Boolean(state?.snapshot) || lastMap.current !== writtenMap);
+  const lowered = draft !== written && (reported || lastMap.current !== writtenMap);
   useLayoutEffect(() => {
     lastMap.current = writtenMap;
     if (lowered) setDraft((previous) => ({ ...previous, difficulty: clampDifficulty(previous.difficulty, false) }));

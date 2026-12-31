@@ -1003,7 +1003,7 @@ namespace XingShuRuntime.Utilities
             if (card == null) card = _stoppedCard;
             _stoppedCard = null;
             if (card == null) return;
-            card.StopDrag();
+            if (!card.isDisposed) card.StopDrag();
             if (_ui == null || _ui.isDisposed) return;
             _ui.launchHotZone.selectedIndex = 0;
             if (card.isDisposed || card.IsRelease || card.parent != _ui.container_Card || card.sortingOrder != 100) return;

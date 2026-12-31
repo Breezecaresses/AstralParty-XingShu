@@ -650,6 +650,8 @@ namespace XingShu.Bridge
         {
             _isConnected = false;
             _isHandshakeComplete = false;
+            _hubHasFeedbackForm = false;
+            _hubCanBringToFront = false;
             lock (_mainThreadMessages) { _mainThreadMessages.Clear(); }
 #if !XINGSHU_ANDROID_PREVIEW
             try

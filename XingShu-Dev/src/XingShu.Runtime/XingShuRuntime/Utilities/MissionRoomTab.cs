@@ -154,7 +154,9 @@ internal sealed class MissionRoomTab
         MissionSize size = MissionSize.Of(false, XingShuMobileUIHelper.IsMobile);
         float pixel = PlayerPanelRows.Pixel, x = _page.com_MapInfo.x, width = Mathf.Min(size.Widest, _page.width - x - 16f);
         float below = x + width > _page.width - SettingsWide ? Settings : Strip;
-        _view.Show(_board, size, PanelGrid.Snap(width, pixel), _page.height - Top - below, true, false);
+        float high = _page.height - Top - below;
+        if (width < 260f || high < 120f) return;
+        _view.Show(_board, size, PanelGrid.Snap(width, pixel), high, true, false);
         _view.Root.SetXY(PanelGrid.Snap(x, pixel), PanelGrid.Snap(Top, pixel));
         PanelParts.Show(_view.Root, true);
     }
@@ -189,11 +191,14 @@ internal sealed class MissionRoomTab
             _page.btn_MapInfo.onClick.Remove(_picked);
             _page.btn_MonsterInfo.onClick.Remove(_picked);
         }
-        foreach (KeyValuePair<GObject, Rect> part in _native)
+        if (!_page.isDisposed && _page.com_MapInfo != null && !_page.com_MapInfo.isDisposed)
         {
-            if (!PanelParts.Alive(part.Key)) continue;
-            part.Key.SetSize(part.Value.width, part.Value.height);
-            part.Key.SetXY(part.Value.x + (part.Key.parent == _page ? _page.com_MapInfo.x : 0f), part.Value.y);
+            foreach (KeyValuePair<GObject, Rect> part in _native)
+            {
+                if (!PanelParts.Alive(part.Key)) continue;
+                part.Key.SetSize(part.Value.width, part.Value.height);
+                part.Key.SetXY(part.Value.x + (part.Key.parent == _page ? _page.com_MapInfo.x : 0f), part.Value.y);
+            }
         }
         _native.Clear();
         if (_view != null && !_view.Root.isDisposed) _view.Root.Dispose();

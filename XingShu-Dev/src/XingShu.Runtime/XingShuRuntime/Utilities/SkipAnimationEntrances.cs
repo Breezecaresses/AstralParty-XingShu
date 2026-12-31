@@ -41,9 +41,11 @@ internal sealed class SkipAnimationEntrances
                 Write(skin, nameof(skin.FanfarePerform), _nowId);
             }
         }
-        if (!opening) return;
-        foreach (SkinSkinPendantConfigure pendant in StaticConfigure.Skin.SkinPendantDict.Values)
+        if (!opening || StaticConfigure.Skin.SkinPendants == null) return;
+        for (int i = 0; i < StaticConfigure.Skin.SkinPendants.Count; i++)
         {
+            SkinSkinPendantConfigure pendant = StaticConfigure.Skin.SkinPendants[i];
+            if (pendant == null) continue;
             int own = pendant.ReplacePerform;
             if (!OnlyAppears(own)) continue;
             _pendants.Add(new KeyValuePair<SkinSkinPendantConfigure, int>(pendant, own));
@@ -94,8 +96,12 @@ internal sealed class SkipAnimationEntrances
     /// <summary>A performance that changes points or does more than bringing somebody in has to be played.</summary>
     private static bool OnlyAppears(int performId)
     {
-        if (performId <= 0 || !StaticConfigure.Perform.InfoDict.TryGetValue(performId, out PerformInfoConfigure perform)) return false;
-        if (perform.UpdateAttribute != 0 || perform.CustomShows.Count != 1) return false;
-        return perform.CustomShows.ContainsKey("FlashShow") || perform.CustomShows.ContainsKey("ComeBackLand");
+        if (performId <= 0 || !StaticConfigure.Perform.InfoDict.TryGetValue(performId, out PerformInfoConfigure perform) || perform == null) return false;
+        if (perform.UpdateAttribute != 0 || perform.CustomShows == null || perform.CustomShows.Count != 1) return false;
+        foreach (KeyValuePair<string, int> kv in perform.CustomShows)
+        {
+            if (kv.Key == "FlashShow" || kv.Key == "ComeBackLand") return true;
+        }
+        return false;
     }
 }

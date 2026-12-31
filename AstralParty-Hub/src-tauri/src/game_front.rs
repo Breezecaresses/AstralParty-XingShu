@@ -24,13 +24,17 @@ pub enum Outcome {
 #[cfg(windows)]
 pub fn bring(pid: u32) -> Outcome {
     use win32::*;
+    if pid == 0 {
+        return Outcome::NoWindow;
+    }
     let Some(window) = main_window(pid) else { return Outcome::NoWindow };
+    let was_iconic = unsafe { IsIconic(window) != 0 };
     unsafe {
-        if IsIconic(window) == 0 && pid_of(GetForegroundWindow()) == pid {
+        if !was_iconic && pid_of(GetForegroundWindow()) == pid {
             return Outcome::Already;
         }
         // Async: a game that is loading does not answer for seconds, and this must not wait for it.
-        if IsIconic(window) != 0 {
+        if was_iconic {
             ShowWindowAsync(window, SW_RESTORE);
         }
         // Only the process that got the last input may set the foreground window. A mouse event that neither moves
@@ -39,12 +43,27 @@ pub fn bring(pid: u32) -> Outcome {
         SendInput(1, &nothing, std::mem::size_of::<Input>() as i32);
         SetForegroundWindow(window);
     }
-    // The switch happens on the threads of the two windows.
+    // The switch happens on the threads of the two windows; when restoring from minimized, re-try once un-minimized.
+    let mut retried_after_restore = !was_iconic;
     for _ in 0..10 {
         std::thread::sleep(std::time::Duration::from_millis(30));
-        if unsafe { pid_of(GetForegroundWindow()) } == pid {
-            return Outcome::Front;
+        unsafe {
+            if pid_of(GetForegroundWindow()) == pid && IsIconic(window) == 0 {
+                return Outcome::Front;
+            }
+            if !retried_after_restore && pid_of(window) == pid && IsIconic(window) == 0 {
+                retried_after_restore = true;
+                let nothing = Input { kind: INPUT_MOUSE, mouse: MouseInput::default() };
+                SendInput(1, &nothing, std::mem::size_of::<Input>() as i32);
+                SetForegroundWindow(window);
+                if pid_of(GetForegroundWindow()) == pid {
+                    return Outcome::Front;
+                }
+            }
         }
+    }
+    if unsafe { pid_of(window) } != pid {
+        return Outcome::NoWindow;
     }
     let flash = FlashInfo {
         size: std::mem::size_of::<FlashInfo>() as u32,
@@ -66,6 +85,9 @@ pub fn bring(_pid: u32) -> Outcome {
 #[cfg(windows)]
 fn main_window(pid: u32) -> Option<win32::Window> {
     use win32::*;
+    if pid == 0 {
+        return None;
+    }
 
     struct Search {
         pid: u32,
@@ -80,10 +102,12 @@ fn main_window(pid: u32) -> Option<win32::Window> {
                 return 1;
             }
             let mut name = [0u16; 64];
-            let length = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
+            let length = (GetClassNameW(window, name.as_mut_ptr(), name.len() as i32).max(0) as usize).min(name.len());
             let mut area = Rect::default();
             GetWindowRect(window, &mut area);
-            let score = score(&String::from_utf16_lossy(&name[..length]), area.right - area.left, area.bottom - area.top);
+            let width = (i64::from(area.right) - i64::from(area.left)).clamp(0, i64::from(i32::MAX)) as i32;
+            let height = (i64::from(area.bottom) - i64::from(area.top)).clamp(0, i64::from(i32::MAX)) as i32;
+            let score = score(&String::from_utf16_lossy(&name[..length]), width, height);
             if score > search.score {
                 search.best = window;
                 search.score = score;

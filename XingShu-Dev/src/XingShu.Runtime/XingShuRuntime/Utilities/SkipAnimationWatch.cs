@@ -68,6 +68,8 @@ internal sealed class SkipAnimationWatch
     private FightWindow _intro;
     private object _introPlayer;
     private int _introFrame;
+    private float _introStartTime;
+    private const float IntroTimeoutSeconds = 5f;
 
     internal SkipAnimationWatch(SkipAnimationGuards guards)
     {
@@ -297,7 +299,7 @@ internal sealed class SkipAnimationWatch
             BattlePlayerData data = players[i];
             if (data == null || data.characterType != CharacterType.Monster || data.CharacterInst == null) continue;
             CharacterAnimator animator = data.CharacterInst.characterAnimator;
-            if (animator == null || !Mathf.Approximately(animator.transform.localScale.x, 0f) || data.Property.HP.Value <= 0) continue;
+            if (animator == null || !Mathf.Approximately(animator.transform.localScale.x, 0f) || data.Property?.HP == null || data.Property.HP.Value <= 0 || data.player == null) continue;
             long id = data.player.Id;
             if (!_hiddenSince.TryGetValue(id, out float since)) _hiddenSince[id] = since = now;
             if (now - since < EntranceSeconds) return true;
@@ -351,7 +353,7 @@ internal sealed class SkipAnimationWatch
     {
         _crabDirector = null;
         if (!(Gimmick() is MapGimmickManager015 owner)) return false;
-        if (_crabOwner != owner)
+        if (_crabOwner != owner || _crab == null)
         {
             _crabOwner = owner;
             _crab = UnityEngine.Object.FindObjectOfType<CrabManager>();
@@ -583,14 +585,23 @@ internal sealed class SkipAnimationWatch
         if (firstSight) _skillWindow = shown;
         if (_skillWindow == null) return;
         object cts = SkillCts.GetValue(_skillWindow);
-        // What the window holds when it opens is left over from the previous video.
-        if (shown == null || firstSight)
+        // What the window holds when it opens is left over from the previous video, unless OnVideoReady already started this one.
+        if (shown == null)
         {
             _skillCts = cts;
             _skillPending = false;
             return;
         }
-        if (cts != null && !ReferenceEquals(cts, _skillCts))
+        if (firstSight)
+        {
+            _skillCts = cts;
+            GGraph loader = (shown.contentPane as UISkillWindow)?.loader_Character;
+            bool alreadyReady = cts is CtsInfo info && !info.IsCancellationRequested && loader != null && !loader.isDisposed && loader.visible && PlayingVideo(loader) != null;
+            _skillPending = alreadyReady;
+            if (alreadyReady) _skillSince = Time.unscaledTime;
+            else return;
+        }
+        else if (cts != null && !ReferenceEquals(cts, _skillCts))
         {
             _skillCts = cts;
             _skillPending = true;
@@ -618,21 +629,26 @@ internal sealed class SkipAnimationWatch
         _ = CueType;
         FieldInfo callback = player.GetType().GetField("cuePointCallback", BindingFlags.Instance | BindingFlags.Public)
             ?? throw new MissingFieldException("CriMana cuePointCallback");
+        FieldInfo statusCb = player.GetType().GetField("statusChangeCallback", BindingFlags.Instance | BindingFlags.Public);
         object original = callback.GetValue(player);
+        object originalStatus = statusCb != null ? statusCb.GetValue(player) : null;
         try
         {
-            // The video must not raise the same cue points again. The game sets this anew for every video.
+            // The video must not raise the same cue points or auto-finish before cue 1 runs. The game sets these anew for every video.
             callback.SetValue(player, null);
+            if (statusCb != null) statusCb.SetValue(player, null);
             RaiseCue(window, player, 0);
         }
         catch
         {
             callback.SetValue(player, original);
+            if (statusCb != null) statusCb.SetValue(player, originalStatus);
             throw;
         }
         _intro = window;
         _introPlayer = player;
         _introFrame = Time.frameCount;
+        _introStartTime = Time.unscaledTime;
         return true;
     }
 
@@ -659,13 +675,21 @@ internal sealed class SkipAnimationWatch
         return attacker != 0L && defender != 0L;
     }
 
+    /// <summary>Continues any taken-over battle intro even while skipping is temporarily paused.</summary>
+    internal void PollPendingIntro()
+    {
+        if (_intro != null) ContinueIntro(force: false);
+    }
+
     /// <summary>The game pauses the video while it prepares the stage; once it runs again, the rest can follow.</summary>
     private void ContinueIntro(bool force)
     {
         if (_intro == null) return;
+        bool timedOut = Time.unscaledTime - _introStartTime >= IntroTimeoutSeconds;
+        bool windowGone = _intro.isDisposed || !_intro.isShowing;
         try
         {
-            if (!force && (Time.frameCount == _introFrame || IsPaused(_introPlayer))) return;
+            if (!force && !timedOut && !windowGone && (Time.frameCount == _introFrame || IsPaused(_introPlayer))) return;
         }
         catch (Exception ex) { _guards.Trip(SkipItem.BattleIntro, ex); }
 
@@ -673,6 +697,7 @@ internal sealed class SkipAnimationWatch
         object player = _introPlayer;
         _intro = null;
         _introPlayer = null;
+        if (window.isDisposed) return;
         try
         {
             if (window.isShowing) RaiseCue(window, player, 1);
@@ -681,8 +706,11 @@ internal sealed class SkipAnimationWatch
         // Whatever happened above, the match is waiting for this.
         try
         {
-            FightFinish.Invoke(window, new object[] { null, VideoFinished });
-            SkippedVideos++;
+            if (!window.isDisposed)
+            {
+                FightFinish.Invoke(window, new object[] { null, VideoFinished });
+                SkippedVideos++;
+            }
         }
         catch (Exception ex) { _guards.Trip(SkipItem.BattleIntro, ex); }
     }
@@ -816,9 +844,11 @@ internal sealed class SkipAnimationWatch
         if (target != null && rate > 1f) GTween.GetTween(target)?.SetTimeScale(rate);
     }
 
-    internal void Release()
+    internal void Release(bool forceIntro = false)
     {
-        ContinueIntro(force: true);
+        // Only force-finish an in-progress battle intro when leaving the match (Forget); while paused mid-SyncBuffEffect,
+        // PollPendingIntro() will finish it safely once FightCuePoint unpauses the CriMana.Player.
+        ContinueIntro(force: forceIntro);
         Unveil();
         if (_rates.Count > 0)
         {
@@ -851,7 +881,7 @@ internal sealed class SkipAnimationWatch
     /// <summary>Forget everything that belonged to the match that just ended.</summary>
     internal void Forget()
     {
-        Release();
+        Release(forceIntro: true);
         _skillWindow = null;
         _skillCts = null;
         _crab = null;

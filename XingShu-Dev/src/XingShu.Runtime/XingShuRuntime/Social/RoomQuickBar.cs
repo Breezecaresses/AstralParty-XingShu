@@ -115,7 +115,11 @@ namespace XingShuRuntime.Social
             GComponent panel = home.Panel;
             GObject button = _now.SettingUp ? home.SettingUp() : home.InList(), left = _now.SettingUp ? home.Rules() : home.Join(), right = _now.SettingUp ? home.Map() : null;
             Root.visible = Here(button) && Here(left) && (!_now.SettingUp || Here(right));
-            if (!Root.visible) return false;
+            if (!Root.visible)
+            {
+                Close();
+                return false;
+            }
             RoomQuickBarPlace place = _now.SettingUp
                 ? RoomQuickBarPlace.SettingUp(Box(button), Box(left), Box(right), panel.height, Stage.touchScreen)
                 : RoomQuickBarPlace.InList(Box(button), Box(left), panel.width, panel.height, Choose, Stage.touchScreen);

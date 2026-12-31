@@ -101,14 +101,14 @@ internal struct MonsterHitRules
         get
         {
             if (_immune) return "当前不会受到伤害";
-            if (_capOne) return "单次伤害至多 1 点";
             if (_unresolved) return "效果层数异常";
-            string entry = EntryDefense > 0 ? "被挑战时防御 +" + EntryDefense
+            string head = _capOne ? "单次伤害至多 1 点"
+                : EntryDefense > 0 ? "被挑战时防御 +" + EntryDefense
                 : EntryAttack > 0 ? "攻击它时攻击力 +" + EntryAttack : "";
-            if (_reduction == 0 && _amplification == 0) return entry;
+            if (_reduction == 0 && _amplification == 0) return head;
             string taken = "受到的伤害 " + (_reduction == 0 ? "+" + _amplification
                 : "-" + _reduction + (_amplification == 0 ? "" : "，另有 +" + _amplification));
-            return entry.Length == 0 ? taken : entry + "，" + taken;
+            return head.Length == 0 ? taken : head + "，" + taken;
         }
     }
 

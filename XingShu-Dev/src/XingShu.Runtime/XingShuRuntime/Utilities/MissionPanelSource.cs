@@ -41,7 +41,7 @@ internal sealed class MissionPanelSource : IMissionNames
         _changed = () => _dirty = true;
         _died = Died;
         // Some get up again where they fell, and nothing else is told about those.
-        _hurt = (change, fight) => Died(change.PlayerId);
+        _hurt = (change, fight) => { if (change != null) Died(change.PlayerId); };
     }
 
     private static GameLogicManager Logic =>
@@ -86,17 +86,17 @@ internal sealed class MissionPanelSource : IMissionNames
     {
         if (_task != task)
         {
-            _task?.OnTaskChange.RemoveListener(_changed);
+            _task?.OnTaskChange?.RemoveListener(_changed);
             _task = task;
-            _task?.OnTaskChange.AddListener(_changed);
+            _task?.OnTaskChange?.AddListener(_changed);
             _dirty = true;
         }
         if (_signal == signal) return;
-        _signal?.deadDeal.RemoveListener(_died);
-        _signal?.playerHpChange.RemoveListener(_hurt);
+        _signal?.deadDeal?.RemoveListener(_died);
+        _signal?.playerHpChange?.RemoveListener(_hurt);
         _signal = signal;
-        _signal?.deadDeal.AddListener(_died);
-        _signal?.playerHpChange.AddListener(_hurt);
+        _signal?.deadDeal?.AddListener(_died);
+        _signal?.playerHpChange?.AddListener(_hurt);
     }
 
     // The game calls this in the middle of its own work, and twice for most of them.
@@ -107,7 +107,7 @@ internal sealed class MissionPanelSource : IMissionNames
             if (Aside.Length > 0 || !PlayerPanelRows.InMatch) return;
             BattlePlayerData data = Logic?.battle?.GetPlayerDataById(id);
             if (data?.player?.Hero == null || data.characterType != CharacterType.Monster) return;
-            if (data.Property != null && data.Property.HP.Value > 0) Tally.Rise(id);
+            if (data.Property?.HP != null && data.Property.HP.Value > 0) Tally.Rise(id);
             else Tally.Defeat(id, data.player.Hero.HeroId);
         }
         catch (Exception ex)
@@ -137,7 +137,8 @@ internal sealed class MissionPanelSource : IMissionNames
 
     private void Read(ActivityInfoConfigure info)
     {
-        if (info.MissionIDs.Count == 0 || info.BeginTime == null || info.EndTime == null) return;
+        if (info == null || info.MissionIDs == null || info.MissionIDs.Count == 0 || info.BeginTime == null || info.EndTime == null) return;
+        if (StaticConfigure.Mission?.DataDict == null) return;
         if ((info.EndTime.ToDateTime() - info.BeginTime.ToDateTime()).TotalDays > LongestDays) return;
         if (!TimeHelper.ValidityTime(info.BeginTime, info.EndTime)) return;
         foreach (int id in info.MissionIDs)
@@ -155,8 +156,9 @@ internal sealed class MissionPanelSource : IMissionNames
     // Some only begin once the ones before them have been collected.
     private bool Open(MissionDataConfigure config)
     {
+        if (config?.FrontID == null || StaticConfigure.Mission?.DataDict == null) return true;
         foreach (int front in config.FrontID)
-            if (StaticConfigure.Mission.DataDict.ContainsKey(front) && _task.TryGetMissionById(front)?.Status != MissionFact.Claimed) return false;
+            if (StaticConfigure.Mission.DataDict.TryGetValue(front, out _) && _task.TryGetMissionById(front)?.Status != MissionFact.Claimed) return false;
         return true;
     }
 
@@ -201,7 +203,7 @@ internal sealed class MissionPanelSource : IMissionNames
         foreach (KeyValuePair<int, int> reward in config.Reward)
         {
             if (fact.Reward.Length == 0) fact.Reward = reward.Key.GetItemInfoConfigure()?.NameID.GetLocal(UIStringType.Item) ?? "";
-            if (StaticConfigure.Fashion.AccountHeadShotDict.TryGetValue(reward.Key, out FashionAccountHeadShotConfigure head)) fact.Head = head.ProfilePicture;
+            if (StaticConfigure.Fashion?.AccountHeadShotDict != null && StaticConfigure.Fashion.AccountHeadShotDict.TryGetValue(reward.Key, out FashionAccountHeadShotConfigure head)) fact.Head = head.ProfilePicture;
         }
         return fact;
     }
@@ -285,5 +287,5 @@ internal sealed class MissionPanelSource : IMissionNames
     private static string Local(int id, UIStringType type) => id.GetLocal(type) ?? "";
 
     internal static string Avatar(int monster) =>
-        StaticConfigure.Monster.InfoDict.TryGetValue(monster, out MonsterInfoConfigure info) ? info.CharacterMap ?? "" : "";
+        StaticConfigure.Monster?.InfoDict != null && StaticConfigure.Monster.InfoDict.TryGetValue(monster, out MonsterInfoConfigure info) ? info.CharacterMap ?? "" : "";
 }

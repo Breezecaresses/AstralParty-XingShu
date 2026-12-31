@@ -57,7 +57,8 @@ public sealed class MissionPanelRuntime : MonoBehaviour
 
     public static void Install(GameObject host)
     {
-        if (host != null && host.GetComponent<MissionPanelRuntime>() == null) host.AddComponent<MissionPanelRuntime>();
+        if (host == null || !LauncherModules.CanLoad(nameof(MissionPanelRuntime))) return;
+        if (host.GetComponent<MissionPanelRuntime>() == null) host.AddComponent<MissionPanelRuntime>();
     }
 
     private void Awake()
@@ -77,7 +78,7 @@ public sealed class MissionPanelRuntime : MonoBehaviour
         if (!_guard.Ready || _tab == null) return;
         try
         {
-            if (!IsEnabled)
+            if (!IsEnabled || !LauncherModules.CanLoad(nameof(MissionPanelRuntime)))
             {
                 if (!_stopped) Clear();
                 return;
@@ -128,11 +129,17 @@ public sealed class MissionPanelRuntime : MonoBehaviour
         bool phone = XingShuMobileUIHelper.IsMobile;
         MissionSize size = MissionSize.Of(true, phone);
         // Between the buttons in the middle and the heads at the right edge.
+        if (pane.btn_OpenSetting == null || pane.btn_OpenSetting.isDisposed)
+        {
+            ClearMenu();
+            return;
+        }
         GObject bar = pane.GetChild("n62");
         bool heads = bar != null && bar.visible;
         float scale = UIContentScaler.scaleFactor, notch = Mathf.Max(0f, (GRoot.inst.width - Screen.safeArea.width / scale) * .5f);
         float left = pane.btn_OpenSetting.x + pane.btn_OpenSetting.width + Gap, right = (heads ? bar.x : pane.width - notch) - Gap;
-        if (_board.Lines.Count == 0 || right - left < Narrowest)
+        float most = pane.height - Top - Below;
+        if (_board.Lines.Count == 0 || right - left < Narrowest || most < 120f)
         {
             ClearMenu();
             return;
@@ -143,7 +150,7 @@ public sealed class MissionPanelRuntime : MonoBehaviour
             _menu = new MissionPanelView(pane, "XINGSHU_MissionPanel");
             _shownAt = Time.unscaledTime;
         }
-        float pixel = PlayerPanelRows.Pixel, most = pane.height - Top - Below;
+        float pixel = PlayerPanelRows.Pixel;
         float width = PanelGrid.Snap(Mathf.Min(size.Widest, right - left), pixel);
         _menu.Show(_board, size, width, most, true, true);
         float coming = Mathf.Clamp01((Time.unscaledTime - _shownAt) / Coming), left01 = 1f - coming, eased = 1f - left01 * left01;

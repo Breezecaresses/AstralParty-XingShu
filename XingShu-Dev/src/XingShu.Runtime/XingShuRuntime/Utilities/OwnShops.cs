@@ -23,7 +23,7 @@ internal static class OwnShops
 
     private static readonly ShopOffer[] Last = new ShopOffer[4];
     private static readonly ChipPriceBook Book = new ChipPriceBook();
-    private static long _room, _started;
+    private static long _room = -1L, _started;
     private static object _player;
 
     internal static ShopOffer Get(ShopKind kind) => Last[(int)kind];
@@ -43,13 +43,19 @@ internal static class OwnShops
         return done != null && done.Contains(sn);
     }
 
+    internal static void Forget(ShopKind kind, long sn)
+    {
+        int i = (int)kind;
+        if (i >= 0 && i < Last.Length && Last[i] != null && Last[i].Sn == sn) Last[i] = null;
+    }
+
     internal static void Observe(PredictActionS2C model)
     {
         RepeatedField<global::party.model.Action> actions = model?.Actions;
         for (int i = 0; actions != null && i < actions.Count; i++)
         {
             global::party.model.Action action = actions[i];
-            if (action?.Data == null || !Own(action.PlayerId)) continue;
+            if (action?.Data == null || action.Data.Length == 0 || !Own(action.PlayerId)) continue;
             ShopOffer offer = null;
             try
             {
@@ -68,7 +74,7 @@ internal static class OwnShops
             case CardsPvp:
             {
                 ShopBuyC2S shop = ByteBuf.ReadObject<ShopBuyC2S>(action.Data.ToByteArray());
-                var offer = new ShopOffer { Kind = ShopKind.Cards, Sn = action.Sn, Remote = shop.IsRemote, Used = shop.Alreadys.Contains(true) };
+                var offer = new ShopOffer { Kind = ShopKind.Cards, Sn = action.Sn, Remote = shop.IsRemote, Used = AnySold(shop.Alreadys) };
                 for (int i = 0; i < shop.Cards.Count; i++) if (!Sold(shop.Alreadys, i)) offer.Prices.Add(shop.FreeCard > 0 || shop.FreeCardNum > 0 ? 0 : shop.Gold);
                 return offer;
             }
@@ -77,8 +83,8 @@ internal static class OwnShops
                 PVEShopBuyC2S shop = ByteBuf.ReadObject<PVEShopBuyC2S>(action.Data.ToByteArray());
                 var offer = new ShopOffer
                 {
-                    Kind = ShopKind.Cards, Sn = action.Sn, Remote = shop.IsRemote, GiftFrom = shop.AssistPlayer == 0L ? shop.AssistGold : -1,
-                    Used = shop.AssistPlayer != 0L || shop.Alreadys.Contains(true)
+                    Kind = ShopKind.Cards, Sn = action.Sn, Remote = shop.IsRemote, GiftFrom = shop.AssistPlayer == 0L && shop.AssistGold > 0 ? shop.AssistGold : -1,
+                    Used = shop.AssistPlayer != 0L || AnySold(shop.Alreadys)
                 };
                 int single = 0;
                 if (StaticConfigure.Skill.InfoDict.TryGetValue(SinglePriceSkill, out var skill) && skill.Params.Count > 0) single = skill.Params[skill.Params.Count - 1];
@@ -101,6 +107,13 @@ internal static class OwnShops
             default:
                 return null;
         }
+    }
+
+    private static bool AnySold(RepeatedField<bool> sold)
+    {
+        if (sold == null) return false;
+        for (int i = 0; i < sold.Count; i++) if (sold[i]) return true;
+        return false;
     }
 
     private static bool Sold(RepeatedField<bool> sold, int at) => sold != null && at < sold.Count && sold[at];

@@ -625,6 +625,8 @@ pub struct BridgeServer {
     game_library: Arc<Mutex<Option<crate::game_library::GameLibraryStore>>>,
     game_replay: Arc<Mutex<Option<crate::game_replay::GameReplayStore>>>,
     room_auto_enter: Arc<Mutex<Option<crate::room_auto_enter::RoomAutoEnterStore>>>,
+    game_front_last: Arc<Mutex<HashMap<String, std::time::Instant>>>,
+    game_front_in_flight: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(feature = "web-ui")]
     in_game_room: Arc<Mutex<Option<crate::in_game_room::InGameRoomStore>>>,
 }
@@ -664,6 +666,8 @@ impl BridgeServer {
             game_library: Arc::new(Mutex::new(None)),
             game_replay: Arc::new(Mutex::new(None)),
             room_auto_enter: Arc::new(Mutex::new(None)),
+            game_front_last: Arc::new(Mutex::new(HashMap::new())),
+            game_front_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             #[cfg(feature = "web-ui")]
             in_game_room: Arc::new(Mutex::new(None)),
         }
@@ -2178,15 +2182,35 @@ impl BridgeServer {
                 // The process that was verified for this connection, never one the message names.
                 let Some(connection) = self.connection_manager.get(connection_id) else { return; };
                 if connection.generation != generation || connection.platform_id != platform_id { return; }
+                let now = std::time::Instant::now();
+                {
+                    let mut guard = self.game_front_last.lock().unwrap();
+                    guard.retain(|_, ts| now.saturating_duration_since(*ts) < std::time::Duration::from_secs(60));
+                    if let Some(prev) = guard.get(connection_id) {
+                        if now.saturating_duration_since(*prev) < std::time::Duration::from_millis(800) {
+                            return;
+                        }
+                    }
+                    guard.insert(connection_id.to_string(), now);
+                }
+                if self.game_front_in_flight.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                    return;
+                }
                 let pid = connection.game_pid;
-                let outcome = tokio::task::spawn_blocking(move || crate::game_front::bring(pid)).await
-                    .unwrap_or(crate::game_front::Outcome::NoWindow);
-                info!("Game window of PID {} brought to the front on request: {:?}", pid, outcome);
-                self.send_envelope_to(connection_id, &BridgeEnvelope::with_request_id(
-                    crate::game_front::RESULT,
-                    envelope.request_id.clone(),
-                    serde_json::json!({ "outcome": outcome }),
-                ));
+                let server = self.clone();
+                let conn_id = connection_id.to_string();
+                let req_id = envelope.request_id.clone();
+                tokio::spawn(async move {
+                    let outcome = tokio::task::spawn_blocking(move || crate::game_front::bring(pid)).await
+                        .unwrap_or(crate::game_front::Outcome::NoWindow);
+                    server.game_front_in_flight.store(false, std::sync::atomic::Ordering::Release);
+                    info!("Game window of PID {} brought to the front on request: {:?}", pid, outcome);
+                    server.send_envelope_to(&conn_id, &BridgeEnvelope::with_request_id(
+                        crate::game_front::RESULT,
+                        req_id,
+                        serde_json::json!({ "outcome": outcome }),
+                    ));
+                });
             }
             "GAME_REPLAY_STATUS" => {
                 if self.connection_manager.get_generation(connection_id)!=Some(generation){return;}

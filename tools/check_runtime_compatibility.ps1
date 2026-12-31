@@ -44,6 +44,8 @@ $taskRequirements = @(
     @('UI.FightWindow', 'challengeActionSn'),
     @('UI.FightWindow', '_AttackerData'),
     @('UI.FightWindow', '_DefenderData'),
+    @('UI.SkillWindow', 'skillShowCts'),
+    @('UI.BattleInfoPanel', 'showTimeTsc'),
     @('Core.Net.RPCMsgManager', '_OnPushRPCMsg'),
     @('Core.Net.RPCMsgManager', '_lockObj'),
     @('Core.Net.NetManager', '_Reconnecting'),
@@ -111,6 +113,23 @@ $taskPanelRedraw = @($taskPanelType.Methods | Where-Object {
     $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.FullName -eq 'System.Boolean'
 })
 if ($taskPanelRedraw.Count -ne 1) { throw 'Missing reflected method: UI.BattleInfoPanel::AdultMode(System.Boolean)' }
+$taskFightType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'UI.FightWindow'
+foreach ($mName in @('FightCuePoint', 'FightFinish')) {
+    if (!($taskFightType.Methods | Where-Object { $_.Name -eq $mName -and !$_.IsStatic })) {
+        throw "Missing reflected method: UI.FightWindow::$mName"
+    }
+}
+$taskSkillType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'UI.SkillWindow'
+if (!($taskSkillType.Methods | Where-Object { $_.Name -eq 'OnVideoFinished' -and !$_.IsStatic })) {
+    throw 'Missing reflected method: UI.SkillWindow::OnVideoFinished'
+}
+if (!($taskSkinType.Fields | Where-Object Name -eq 'fanfarePerform_')) {
+    throw 'Missing reflected field: SkinStandingPaintingConfigureItem::fanfarePerform_'
+}
+$taskPendantType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'SkinSkinPendantConfigure'
+if (!$taskPendantType -or !($taskPendantType.Fields | Where-Object Name -eq 'replacePerform_')) {
+    throw 'Missing reflected field: SkinSkinPendantConfigure::replacePerform_'
+}
 Write-Output "PASS: $taskCount game member references resolve; $($taskRequirements.Count) reflected fields, native artwork callback and match redraw exist; all $($taskSfwFound.Count) SFW pictures of skins are known"
 $taskHooks.Dispose()
 $taskRuntime.Dispose()

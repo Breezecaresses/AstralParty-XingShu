@@ -393,7 +393,11 @@ namespace XingShuRuntime.Utilities
         internal int FleetMapId
         {
             get => _fleetMapId;
-            set => _fleetMapId = Array.IndexOf(FleetPveMapIds, value) >= 0 ? value : 82017;
+            set
+            {
+                _fleetMapId = Array.IndexOf(FleetPveMapIds, value) >= 0 ? value : 82017;
+                _fleetDifficulty = Math.Min(_fleetDifficulty, FleetLevels - 1);
+            }
         }
         internal int FleetDifficulty
         {
@@ -1322,6 +1326,12 @@ namespace XingShuRuntime.Utilities
             }
             int effectiveMapId = mapId > 0 ? mapId : _fleetMapId;
             int effectiveDiff = difficulty >= 0 ? Mathf.Clamp(difficulty, 0, ExtremeDifficulty.Index) : FleetDifficulty;
+            string refusal = mode == 4 ? ExtremeDifficulty.Refusal(logic, effectiveMapId, effectiveDiff) : null;
+            if (refusal != null)
+            {
+                done?.Invoke(_statusMessage = refusal);
+                return;
+            }
             int upgradePlan = mode == 4 ? (effectiveDiff == 0 ? 5 : 4) : 1;
 
             string pwd = (customPwd ?? string.Empty).Trim();

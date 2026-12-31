@@ -66,12 +66,12 @@ namespace XingShuRuntime.Social
 
         private static RoomQuickBarPlace Fit(PanelBox button, float left, float right, float floor, bool arrow, bool keep, bool touch)
         {
-            float top = button.Bottom - ButtonRim, room = floor - top, wide = right - left;
+            float top = button.Bottom - ButtonRim, room = floor - top, wide = Math.Max(0f, right - left);
             float scale = Math.Min(touch ? TouchScale : 1f, Math.Min((room - 2f * Near) / High, wide / Wide(OpenLeast, arrow, keep)));
             scale = Math.Max(scale, .75f);
-            float open = Math.Min(OpenMost, (float)Math.Floor(wide / scale - Wide(0f, arrow, keep)));
+            float open = Math.Max(OpenLeast, Math.Min(OpenMost, (float)Math.Floor(wide / scale - Wide(0f, arrow, keep))));
             float all = Wide(open, arrow, keep) * scale;
-            float x = Math.Max(left, Math.Min(button.Right - ButtonRim, right) - all);
+            float x = Math.Max(0f, Math.Max(left, Math.Min(button.Right - ButtonRim, right) - all));
             return new RoomQuickBarPlace(x, top + Math.Min(Far, (room - High * scale) * .5f), scale, open);
         }
     }
