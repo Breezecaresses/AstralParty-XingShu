@@ -93,6 +93,7 @@ internal sealed partial class AssistBallGUI
 		if (!_ballRootObj.activeInHierarchy)
 		{
 			_ballView.Miss();
+			_onlookers.Ended(_ballView.Greeting);
 			_ballView.Greeting = null;
 			// Nobody tells it that the mouse has left meanwhile.
 			_isHoveringUGUI = false;

@@ -30,6 +30,8 @@ internal sealed class BallView
     private Color32[] _greetPixels;
     private double _greetDrawn;
     private BallShow _greetShown;
+    private bool _greetTurned, _greetOver;
+    private double _greetBroken = -1;
 
     /// <summary>What goes on beside it, or null.</summary>
     internal BallShow Greeting;
@@ -151,7 +153,7 @@ internal sealed class BallView
         Put(_ballAt, _sheet, _sheet.Fit(_ball, part), _motion.Look, x, bottom, size, pose.Dock != 0 ? _mirror ? 1f : 0f : .5f, place.Scale);
         if (_drawnPuff != 0) Put(_puffAt, _smoke, _smoke.Fit(_puff, part), null, x, bottom, size, .5f, place.Scale);
 
-        Greet(greets, off < 0f, left, bottom, part, place.Scale);
+        Greet(now, greets, off < 0f, left, bottom, part, place.Scale);
 
         // Where it goes in and out, the mouse would lose it between the ball and the edge.
         float from = x, to = x + size;
@@ -181,13 +183,29 @@ internal sealed class BallView
         Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(Screen.width * GreetWide / show.Wide, Screen.height * GreetHigh / show.High)), 1, part);
 
     // Behind the ball, and only looked at: what lies under it can still be clicked.
-    private void Greet(double at, bool turned, float left, float bottom, int part, float scale)
+    private void Greet(double now, double at, bool turned, float left, float bottom, int part, float scale)
     {
         if (Greeting == null)
         {
-            if (_greet.enabled) _greet.enabled = false;
+            if (!_greet.enabled) return;
+            // Broken off, its last picture fades away. It moves along with the ball and does nothing else.
+            if (_greetBroken < 0) _greetBroken = now;
+            float seen = _greetOver ? 0f : BallShow.Fade(now - _greetBroken);
+            if (seen <= 0f)
+            {
+                _greet.enabled = false;
+                return;
+            }
+            _greet.color = new Color(1f, 1f, 1f, seen);
+            PlaceGreeting(_greetShown, _greetTurned, left, bottom, part, scale);
             return;
         }
+        if (_greetBroken >= 0)
+        {
+            _greetBroken = -1;
+            _greet.color = Color.white;
+        }
+        _greetOver = at >= Greeting.Length - 2 * GreetStep;
         int wide = Greeting.Wide, high = Greeting.High, cell = CellOf(Greeting, part);
         float top = bottom + part * BallLook.Parts;
         if (_scene == null || _scene.Wide != wide || _scene.High != high)
@@ -214,11 +232,19 @@ internal sealed class BallView
             _greetPicture.Apply(false, false);
             _greetDrawn = step;
             _greetShown = Greeting;
+            _greetTurned = turned;
             _greet.enabled = true;
         }
+        PlaceGreeting(Greeting, turned, left, bottom, part, scale);
+    }
+
+    private void PlaceGreeting(BallShow show, bool turned, float left, float bottom, int part, float scale)
+    {
+        int cell = CellOf(show, part);
+        float top = bottom + part * BallLook.Parts;
         // Turned, it keeps to the right edge of the ball, in case its cells are smaller than those of the ball.
         float from = turned ? left + (part - cell) * BallLook.Parts : left;
-        Set(_greetAt, from + _scene.Left * cell, top - (_scene.Top + high) * cell, wide * cell, high * cell, scale);
+        Set(_greetAt, from + _scene.Left * cell, top - (_scene.Top + show.High) * cell, show.Wide * cell, show.High * cell, scale);
     }
 
     // side is where it keeps to when its cells do not add up to the size: 0 left, 1 right.

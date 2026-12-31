@@ -42,6 +42,10 @@ internal abstract class BallShow
     protected const int Ink = 0x0E0B15, Yellow = 0xFFC83D, Amber = 0xE09A1C, Cream = 0xFFE9A0, Pink = 0xF0307F, Orange = 0xFF5A36, Blue = 0x4FD8E8, White = 0xFFFFFF;
     protected const double RiseTime = 480, BurstTime = 900, Circle = 6.2832;
     protected const double SeatFrom = 200;
+    internal const double FadeTime = 300;
+
+    /// <summary>How much is still seen of one that was broken off, so long after that: from 1 down to 0.</summary>
+    internal static float Fade(double after) => after < 0 || after >= FadeTime ? 0f : (float)(1 - after / FadeTime);
 
     // How many cells it takes, how many of them are above the ball and how many on its far side.
     internal readonly int Wide, High;

@@ -532,6 +532,38 @@ internal static class BallTests
         for (int i = 0; i < 100000; i++) if (BallTreat.IsRare(i * 7919 - 300000000)) rares++;
         Check(rares > 900 && rares < 1100, "one in a hundred");
 
+        // It waits for somebody to look, is drawn only once meanwhile, and comes again if they left before the best of it.
+        var eyes = new BallOnlookers();
+        Check(!eyes.Looking(0), "nobody was seen yet");
+        eyes.Look(10, true, true);
+        Check(eyes.Looking(10) && eyes.Looking(15.9) && !eyes.Looking(16) && !eyes.Looking(9), "for a while after they moved");
+        eyes.Look(11, false, true);
+        Check(!eyes.Looking(11), "not behind another window");
+        eyes.Look(17, true, false);
+        Check(!eyes.Looking(17), "back in front, but nobody moved");
+        Check(eyes.NextIsRare(0) && eyes.NextIsRare(1), "drawn once");
+        BallTreat phoenix = BallTreat.GetRare(0, 0), sparkler = BallTreat.Get(0, 0, 0);
+        Check(!eyes.Began(), "a new one");
+        eyes.Watch(phoenix, phoenix.Length * .5);
+        eyes.Ended(phoenix);
+        Check(eyes.NextIsRare(1), "it was cut short");
+        Check(eyes.Began(), "the same one once more");
+        eyes.Look(20, false, false);
+        for (double t = 0; t < phoenix.Length; t += 50) eyes.Watch(phoenix, t);
+        eyes.Ended(phoenix);
+        Check(eyes.NextIsRare(1), "nobody was there");
+        Check(eyes.Began(), "and once more, until somebody sees it");
+        eyes.Look(30, true, false);
+        for (double t = 0; t < phoenix.Length; t += 50) eyes.Watch(phoenix, t);
+        eyes.Ended(phoenix);
+        Check(!eyes.NextIsRare(1), "it was seen");
+        Check(!eyes.Began(), "then another one");
+        eyes.Ended(sparkler);
+        eyes.Ended(null);
+        Check(!eyes.NextIsRare(1), "the ordinary ones do not come again");
+        Check(!eyes.Began(), "nor as the same one");
+        Check(BallShow.Fade(0) == 1f && BallShow.Fade(BallShow.FadeTime / 2) == .5f && BallShow.Fade(BallShow.FadeTime) == 0f && BallShow.Fade(-1) == 0f, "it fades away");
+
         // None of them again before all the others were there.
         int left = 0, last = -1;
         for (int round = 0, chance = 7; round < 200; round++)

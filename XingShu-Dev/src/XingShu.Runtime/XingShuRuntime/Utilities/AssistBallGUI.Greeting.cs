@@ -4,6 +4,7 @@ using GameLogic;
 using party.protocol;
 using Tools;
 using UI;
+using UnityEngine;
 using XingShuRuntime.Core;
 using XingShuRuntime.Engine;
 using XingShuRuntime.UI;
@@ -37,10 +38,15 @@ internal sealed partial class AssistBallGUI
 
 	private bool _greetRead, _greetOn, _won;
 	private int _treat = -1, _treatsLeft;
+	private readonly BallOnlookers _onlookers = new BallOnlookers();
+	private Vector3 _mouseWas;
 
 	private void TickGreeting()
 	{
 		double now = ThinkingClock.RealSeconds();
+		Vector3 mouse = Input.mousePosition;
+		_onlookers.Look(now, Application.isFocused, Input.anyKey || Input.touchCount > 0 || mouse != _mouseWas);
+		_mouseWas = mouse;
 		if (_lobbyLooked < 0 || Math.Abs(now - _lobbyLooked) >= LobbyLookAgain)
 		{
 			_lobbyLooked = now;
@@ -59,6 +65,7 @@ internal sealed partial class AssistBallGUI
 			double at = show.At(now * 1000.0);
 			if (show.Small)
 			{
+				_onlookers.Watch(show, at);
 				if (!calm || !_greetOn || MyTurnNow || at < 0 || at >= show.Length) EndGreeting(now);
 				return;
 			}
@@ -94,6 +101,7 @@ internal sealed partial class AssistBallGUI
 
 	private void EndGreeting(double now)
 	{
+		_onlookers.Ended(_ballView.Greeting);
 		_ballView.Greeting = null;
 		_treatFrom = now;
 		// The next one waits as if the lobby had just been opened.
@@ -202,7 +210,24 @@ internal sealed partial class AssistBallGUI
 	// The game does not forget whose turn it was when the match is over.
 	private bool MyTurnNow => _lobbySince < 0 && StatsBoardSource.MyTurn;
 
-	// Never while it is put away or somebody is busy with it, and not in the turn of the player.
+	// A fight has a picture of its own, and that is where everybody looks.
+	private static bool Fighting
+	{
+		get
+		{
+			try
+			{
+				return SimpleSingletonProvider<UIManager>.hasInstance && ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst) != null;
+			}
+			catch (Exception)
+			{
+				return false;
+			}
+		}
+	}
+
+	// Never while it is put away or somebody is busy with it, and not in the turn of the player. A rare one waits for
+	// somebody to look, and the others wait for it.
 	private void Treat(DateTime day, double now)
 	{
 		if (!_greetOn || !BallDays.Party(day)) return;
@@ -212,9 +237,11 @@ internal sealed partial class AssistBallGUI
 			return;
 		}
 		if (now - _treatFrom < (_lobbySince >= 0 ? TreatAgain : TreatInMatch) || _isHoveringUGUI || BallAway || MyTurnNow) return;
+		bool rare = _onlookers.NextIsRare(Guid.NewGuid().GetHashCode());
+		if (rare && (!_onlookers.Looking(now) || Fighting)) return;
 		int seed = Guid.NewGuid().GetHashCode();
-		_treat = BallTreat.Next(ref _treatsLeft, _treat, seed);
-		_ballView.Greeting = BallTreat.IsRare(Guid.NewGuid().GetHashCode()) ? BallTreat.GetRare(now * 1000.0, _treat) : BallTreat.Get(now * 1000.0, _treat, seed);
+		if (!_onlookers.Began()) _treat = BallTreat.Next(ref _treatsLeft, _treat, seed);
+		_ballView.Greeting = rare ? BallTreat.GetRare(now * 1000.0, _treat) : BallTreat.Get(now * 1000.0, _treat, seed);
 	}
 
 	private static int DayNumber(DateTime day) => day.Year * 10000 + day.Month * 100 + day.Day;
