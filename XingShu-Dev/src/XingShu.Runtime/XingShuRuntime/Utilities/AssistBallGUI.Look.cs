@@ -61,7 +61,9 @@ internal sealed partial class AssistBallGUI
 
 	internal static void RefreshLook()
 	{
-		if (Instance != null) Instance._ballLook = null;
+		if (Instance == null) return;
+		Instance._ballLook = null;
+		Instance._greetRead = false;
 	}
 
 	private float EdgeX(AssistDockSide side)
@@ -91,6 +93,7 @@ internal sealed partial class AssistBallGUI
 		if (!_ballRootObj.activeInHierarchy)
 		{
 			_ballView.Miss();
+			_ballView.Greeting = null;
 			// Nobody tells it that the mouse has left meanwhile.
 			_isHoveringUGUI = false;
 			return;
@@ -117,13 +120,14 @@ internal sealed partial class AssistBallGUI
 			float y = Mathf.Clamp(_ballPos.y, minY, maxY);
 			_ballButtonRt.anchoredPosition = Vector2.Lerp(_ballButtonRt.anchoredPosition, new Vector2(x, y), Time.unscaledDeltaTime * 15f);
 		}
+		TickGreeting();
 		DrawBall();
 
-		bool lit = (_isDragging || _isHoveringUGUI || BallOpen) && Time.unscaledTime >= _ballSolidUntil;
+		bool greets = _ballView.Greeting != null && !_ballView.Greeting.Small, lit = (_isDragging || _isHoveringUGUI || BallOpen || greets) && Time.unscaledTime >= _ballSolidUntil;
 		float solid = lit ? 1f : _ballAlpha;
 		if (_ballCg.alpha != solid) _ballCg.alpha = Mathf.MoveTowards(_ballCg.alpha, solid, Time.unscaledDeltaTime / FadeTime);
 
-		if (_isHoveringUGUI && !_isDragging && !BallOpen) _uguiHoverTimer += Time.unscaledDeltaTime;
+		if (_isHoveringUGUI && !_isDragging && !BallOpen && !greets) _uguiHoverTimer += Time.unscaledDeltaTime;
 		else _uguiHoverTimer = 0f;
 		if (_uguiHoverTimer >= TipWait) ShowTip();
 		else if (_uguiTooltipObj != null && _uguiTooltipObj.activeSelf) _uguiTooltipObj.SetActive(false);
@@ -139,9 +143,12 @@ internal sealed partial class AssistBallGUI
 	/// <summary>How much larger it has to be set for the ball to grow: each of its cells has to be a pixel larger.</summary>
 	internal static float SizeStep => BallLook.Parts / (Instance != null ? Instance.EffectiveScale : XingShuMobileUIHelper.IsMobile ? XingShuMobileUIHelper.ScaleFactor : 1f);
 
+	// Only a part of it looks out from the edge.
+	private bool BallAway => AssistBallPolicy.ShouldHide(_autoHide, _autoHide && _dockSide != AssistDockSide.None, XingShuMobileUIHelper.IsMobile,
+		_isDragging, _isHoveringUGUI, BallOpen, Time.unscaledTime, _lastBallInteraction);
+
 	private void DrawBall()
 	{
-		bool mobile = XingShuMobileUIHelper.IsMobile;
 		if (_ballLook == null) _ballLook = BallLook.Find(XingShuConfigService.GetString(XingShuConfigKeys.AssistLook, XingShuConfigKeys.AssistLookDefault));
 		if (_ballSpeedRead < 0f || Mathf.Abs(Time.unscaledTime - _ballSpeedRead) >= SpeedReadAgain)
 		{
@@ -158,7 +165,7 @@ internal sealed partial class AssistBallGUI
 			Press = _isDragging,
 			Drag = _isDragging && _hasMoved,
 			Hover = _isHoveringUGUI,
-			Dock = AssistBallPolicy.ShouldHide(_autoHide, docked, mobile, _isDragging, _isHoveringUGUI, BallOpen, Time.unscaledTime, _lastBallInteraction),
+			Dock = BallAway,
 			News = _coreUpdateShortVersion.Length > 0,
 			Speed = _ballSpeed,
 		}, BallFigures.Now, new BallView.Place

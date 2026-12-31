@@ -20,6 +20,7 @@ internal static class BallTests
             Carries();
             Changes();
             Hides();
+            Greets();
             Console.WriteLine("Ball: " + _done + " checks passed");
             return 0;
         }
@@ -457,5 +458,155 @@ internal static class BallTests
         mBack.Step(250, back);
         mBack.Step(50, back);
         Check(mBack.Pose.Carry >= 1 && mBack.Pose.Carry <= 2, "clock step-back produced invalid carry frame");
+    }
+
+    // ── The fireworks for the new year ──
+
+    private static void Greets()
+    {
+        Check(!BallDays.Party(new DateTime(2026, 12, 31, 23, 59, 59)) && BallDays.NewYear(new DateTime(2027, 1, 1)), "it begins with the year");
+        Check(BallDays.NewYear(new DateTime(2027, 1, 7, 23, 59, 59)) && !BallDays.Party(new DateTime(2027, 1, 8)), "it ends after the 7th");
+        Check(!BallDays.Party(new DateTime(2028, 1, 1)), "the next year is another one");
+        Check(!BallDays.Party(new DateTime(2027, 2, 4)) && BallDays.Spring(new DateTime(2027, 2, 5)) && BallDays.Spring(new DateTime(2027, 2, 11)) && !BallDays.Party(new DateTime(2027, 2, 12)), "the lunar new year");
+        var born = new System.Collections.Generic.HashSet<int>();
+        int days = 0;
+        for (var day = new DateTime(2028, 1, 1); day.Year == 2028; day = day.AddDays(1))
+        {
+            if (BallDays.Birthday(day) == 0) continue;
+            days++;
+            born.Add(BallDays.Birthday(day));
+        }
+        Check(days == 28 && born.Count == days, "everybody has one birthday, and nobody shares it");
+        Check(BallDays.Birthday(new DateTime(2030, 1, 1)) == 127 && BallDays.Birthday(new DateTime(2027, 6, 6)) == 129 && BallDays.Birthday(new DateTime(2027, 6, 7)) == 0, "whose it is");
+
+        Fireworks();
+        for (int day = 1; day <= 7; day++) Playlet(day);
+
+        // The candles wait for a click, or go out after a while.
+        var cake = new BallBirthday(5000, 127);
+        double alone = cake.Length;
+        Check(cake.Seat(0) == 0 && cake.Seat(1000) == 127 && cake.Seat(alone) == 0, "who has the birthday sits in it");
+        Check(cake.Reach(0) == 0 && cake.Reach(2000) > 20, "the cake can be clicked");
+        Check(cake.Click(300) && cake.Length == alone, "a click before the candles are lit is not lost to the menu");
+        Check(cake.Click(3000) && cake.Length < alone && cake.Kicks(3050) && cake.Reach(3100) > 20 && cake.Reach(3700) == 0, "a click blows them out");
+        Check(cake.Click(3300) && !cake.Click(4000), "after that the ball opens again");
+        Check(!new BallBirthday(0, 127).Click(alone - 100), "they went out by themselves");
+        Whole(() => new BallBirthday(0, 127), new double[0]);
+        Whole(() => new BallBirthday(0, 127), new double[] { 2500 });
+
+        // The lion spits three packets at most.
+        var lion = new BallLion(0);
+        alone = lion.Length;
+        Check(lion.Seat(1000) == BallLion.Lion && lion.Click(100) && lion.Length == alone, "it is not ready yet");
+        Check(lion.Click(1500) && lion.Length < alone, "the first packet");
+        double first = lion.Length;
+        Check(lion.Click(1550) && lion.Length == first, "not two at once");
+        Check(lion.Click(2000) && lion.Click(2500) && lion.Length == first + 1000, "three of them");
+        Check(lion.Click(2600) && lion.Length == first + 1000 && !lion.Click(4000), "and no more");
+        lion = new BallLion(0);
+        Check(lion.Click(5600) && lion.Length == alone + 600, "one by itself and one for the click");
+        Whole(() => new BallLion(0), new double[0]);
+        Whole(() => new BallLion(0), new double[] { 1000, 1500, 2000 });
+
+        foreach (bool drink in new[] { false, true })
+        {
+            var treat = new BallTreat(0, drink);
+            Check(treat.Small && treat.Seat(1000) == 0 && !treat.Click(1000) && treat.Reach(1000) == 0, "a small thing takes nothing from the player");
+            Whole(() => new BallTreat(0, drink), new double[0]);
+        }
+    }
+
+    private static BallFigure Someone()
+    {
+        var ink = new int[BallFigure.Side * BallFigure.Side];
+        for (int i = 0; i < ink.Length; i++) ink[i] = i % 16 > 1 && i % 16 < 14 && i / 16 > 0 ? 0x8040C0 + i : -1;
+        return new BallFigure(129, ink);
+    }
+
+    // Nothing of a show is cut off beside the ball, whichever side it is on. What comes from above may be, and what bursts
+    // with no room above.
+    private static void Whole(Func<BallShow> begin, double[] clicks)
+    {
+        foreach (bool turned in new[] { false, true })
+        foreach (int room in new[] { 100, 30, 12, 0 })
+        {
+            BallShow show = begin();
+            var scene = new BallScene(show.Wide, show.High);
+            int next = 0, seen = 0;
+            for (double t = 0; t < show.Length; t += 33)
+            {
+                if (next < clicks.Length && t >= clicks[next]) show.Click(clicks[next++]);
+                show.Paint(scene, t, turned, room);
+                for (int i = 0; i < scene.Ink.Length; i++)
+                {
+                    if (scene.Ink[i] < 0) continue;
+                    seen++;
+                    int x = i % scene.Wide, y = i / scene.Wide;
+                    Check(x > 0 && x < scene.Wide - 1 && y < scene.High - 1, show.GetType().Name + " is cut off at " + t + ", " + x + ", " + y + (turned ? ", turned" : "") + ", room " + room);
+                }
+            }
+            Check(seen > 0 && scene.Top >= -room, "it is seen");
+            show.Paint(scene, show.Length - 10, turned, room);
+            Check(Array.TrueForAll(scene.Ink, color => color < 0) || show.Small, show.GetType().Name + " breaks off");
+            show.Paint(scene, show.Length, turned, room);
+            Check(Array.TrueForAll(scene.Ink, color => color < 0), "nothing of it stays");
+        }
+    }
+
+    private static void Fireworks()
+    {
+        var greeting = new BallGreeting(5000);
+        int kicks = 0;
+        Check(greeting.At(5000) == 0, "its time begins with it");
+        Check(greeting.Seat(0) == 0 && greeting.Seat(1000) == BallPlaylet.Cracker && greeting.Seat(greeting.Length) == 0, "whoever sat in it comes back");
+        for (int t = 1; t < greeting.Length; t++) if (greeting.Kicks(t) && !greeting.Kicks(t - 1)) kicks++;
+        Check(kicks == 1 && !greeting.Click(2000), "one rocket, and the ball opens as ever");
+        Whole(() => new BallGreeting(0), new double[0]);
+    }
+
+    private static BallShow NewYear(int day, int seed, int wins, Func<int, BallFigure> who)
+    {
+        BallFigure me = Someone();
+        switch (day)
+        {
+            case 1: return new BallYearCards(0, me, who, seed);
+            case 2: return new BallDiceThrow(0, me, who, seed);
+            case 3: return new BallCoinRain(0, me, who, seed);
+            case 4: return new BallDuckWalk(0, me, who, seed);
+            case 5: return new BallParachute(0, me, who, seed);
+            case 6: return new BallGiftBox(0, me, who, seed);
+            default: return new BallFinale(0, me, who, seed, wins);
+        }
+    }
+
+    private static void Playlet(int day)
+    {
+        string name = "day " + day;
+        BallFigure someone = Someone();
+        Func<int, BallFigure> all = id => someone, nobody = id => null;
+        var often = new double[60];
+        for (int i = 0; i < often.Length; i++) often[i] = 300 + i * 211;
+        Whole(() => NewYear(day, 1, 7616, all), new double[0]);
+        Whole(() => NewYear(day, 2, 999999, nobody), often);
+
+        foreach (int wins in new[] { -1, 0, 5, 1000000 })
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            BallShow show = NewYear(day, seed, wins, all);
+            Check(show.Seat(0) == 0 && show.Seat(1000) == (day == 7 ? BallPlaylet.Triple : BallPlaylet.Cracker) && show.Seat(show.Length) == 0, name + ": whoever sat in it comes back");
+            Check(show.Reach(2000) == 0 && !show.Small, name + ": it takes no click away from the game");
+            Check(show.Length > 6000 && show.Told < show.Length, name + ": it has its time");
+            // Once a click is left to the ball, all that follow are as well, and that comes before the end.
+            bool left = false, clicked = false;
+            for (double t = 100; t < show.Length; t += 97)
+            {
+                bool taken = show.Click(t);
+                Check(!taken || !left, name + ": a click at " + t + " is taken again");
+                Check(show.Length <= 13000, name + ": it goes on for " + show.Length);
+                left |= !taken;
+                clicked |= taken;
+            }
+            Check(left && clicked, name + ": some clicks are for it, and then the ball opens again");
+        }
     }
 }

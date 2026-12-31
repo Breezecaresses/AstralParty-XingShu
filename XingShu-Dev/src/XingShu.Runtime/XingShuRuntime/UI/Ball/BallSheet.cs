@@ -44,20 +44,24 @@ internal sealed class BallSheet
             };
             _pixels = new Color32[wide * wide];
         }
-        int[] ink = _cells.Ink;
-        for (int row = 0, at = 0; row < wide; row++)
-        {
-            // The rows of a texture start at the bottom.
-            int to = (wide - 1 - row) * wide;
-            for (int column = 0; column < wide; column++, at++, to++)
-            {
-                int color = ink[at];
-                _pixels[to] = color < 0 ? default : new Color32((byte)(color >> 16), (byte)(color >> 8), (byte)color, 255);
-            }
-        }
+        Copy(_cells.Ink, _pixels, wide, wide);
         _picture.SetPixels32(_pixels);
         _picture.Apply(false, false);
         _changed = true;
+    }
+
+    internal static void Copy(int[] ink, Color32[] pixels, int wide, int high)
+    {
+        for (int row = 0, at = 0; row < high; row++)
+        {
+            // The rows of a texture start at the bottom.
+            int to = (high - 1 - row) * wide;
+            for (int column = 0; column < wide; column++, at++, to++)
+            {
+                int color = ink[at];
+                pixels[to] = color < 0 ? default : new Color32((byte)(color >> 16), (byte)(color >> 8), (byte)color, 255);
+            }
+        }
     }
 
     /// <summary>

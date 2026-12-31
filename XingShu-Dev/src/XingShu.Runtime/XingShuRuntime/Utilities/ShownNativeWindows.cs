@@ -10,6 +10,15 @@ internal static class ShownNativeWindows
     // The native Stack<T> is emitted against a different Unity System facade.
     // Enumerate its public field without binding that facade into the plugin.
     private static readonly FieldInfo Windows = typeof(UIManager).GetField("propUpWindows", BindingFlags.Instance | BindingFlags.Public);
+
+    internal static bool Any(UIManager manager)
+    {
+        if (manager == null || !(Windows?.GetValue(manager) is IEnumerable windows)) return false;
+        foreach (var item in windows)
+            if (item is BaseWindow window && !window.isDisposed && window.isShowing) return true;
+        return false;
+    }
+
     internal static T Find<T>(UIManager manager) where T : BaseWindow
     {
         if (manager == null) return null;
