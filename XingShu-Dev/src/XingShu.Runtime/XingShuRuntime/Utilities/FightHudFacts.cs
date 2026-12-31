@@ -174,6 +174,8 @@ internal sealed class FightAdvice
     internal int Survive, After, Escape;
     // What defending costs, and a dodge that fails.
     internal long Least, Most, MissLeast, MissMost, Health;
+    // A hit that would be too much can be caught by the airbag, when he defends and when a dodge fails.
+    internal bool Airbag, MissAirbag;
     // The next hit is his after a dodge.
     internal bool Strikes;
     // There are cards that would help, but not enough of what they cost.
@@ -247,10 +249,10 @@ internal static class FightWords
 
     // What is lost by defending.
     internal static string Defending(FightAdvice a) =>
-        a.Poisoned ? "扛住也会毒发" : a.Survive <= 0 ? "至少掉 " + a.Least + " 血" : Costs(a.Least, a.Most);
+        a.Poisoned ? "扛住也会毒发" : a.Survive <= 0 ? "至少掉 " + a.Least + " 血" : a.Airbag ? "气囊可挡" : Costs(a.Least, a.Most);
 
     // What is lost, or won, by a dodge.
     internal static string Dodging(FightAdvice a) =>
         a.Escape >= 100 && a.Strikes ? "成功后有反击" : a.Escape >= 100 ? "不掉血" :
-        a.MissLeast >= a.Health ? "失手会倒" : a.MissMost >= a.Health ? "失手可能倒" : "失手" + Costs(a.MissLeast, a.MissMost);
+        a.MissLeast >= a.Health ? "失手会倒" : a.MissMost >= a.Health ? "失手可能倒" : a.MissAirbag ? "失手有气囊" : "失手" + Costs(a.MissLeast, a.MissMost);
 }

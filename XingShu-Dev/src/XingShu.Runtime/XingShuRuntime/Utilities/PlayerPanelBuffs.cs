@@ -11,6 +11,8 @@ internal struct PanelBuff
     internal int Id;
     internal string Icon;
     internal int Count, Rounds;
+    // It is there, but has no layers and does nothing.
+    internal bool Idle;
 
     internal bool Same(PanelBuff other) =>
         Id == other.Id && Count == other.Count && Rounds == other.Rounds && Icon == other.Icon;
@@ -125,6 +127,7 @@ internal sealed class PlayerPanelBuffs
             }
             PanelBuff buff = _buffs[index];
             _icons[index].Show(Wait.Need(PlayerPanelArt.Load(buff.Icon)), box, corner, _all._pixel);
+            _icons[index].Dim(buff.Idle);
             // Like the game: a buff that counts something says so from the first one on.
             float w = count.Write(buff.Count > 0 ? Number(buff.Count) : "", size, PanelInk.Text, line);
             count.Place(right - w, box.Bottom - PanelBuffs.CountRise * scale + size * PanelLabel.HalfDigit);

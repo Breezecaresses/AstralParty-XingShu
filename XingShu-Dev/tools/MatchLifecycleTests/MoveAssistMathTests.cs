@@ -23,6 +23,7 @@ internal static class MoveAssistMathTests
         TestForkOneStepAheadLikeScreenshot();
         TestStandingDirectlyOnThreeWayFork();
         TestPassThroughStopsAndEntities();
+        TestHazardKinds();
         TestDiagonalDisambiguation();
 
         Console.WriteLine($"MoveAssistMathTests: {_checks - _failed}/{_checks} passed");
@@ -147,6 +148,18 @@ internal static class MoveAssistMathTests
         Check(o4.PassThroughMonster && o4.LandingHasMonster && o4.LandingHasHazard, "detects pass-through monster and landing monster+hazard");
         var o2 = plan.GetSlot(2).Outcomes[0];
         Check(o2.PassThroughStopNodes.Count == 0, "landing directly on shop is not counted as intermediate pass-through");
+    }
+
+    // The kinds are those of SummonType, the numbers those of the Summon table (3.3.0).
+    private static void TestHazardKinds()
+    {
+        Check(MoveAssistMath.IsHazard(2001, 1) && MoveAssistMath.IsHazard(2100, 2), "a trap and a barricade are");
+        Check(!MoveAssistMath.IsHazard(2200, 3) && !MoveAssistMath.IsHazard(2007, 4) && !MoveAssistMath.IsHazard(12912, 5),
+            "coins, pickups and tentacles are not");
+        Check(MoveAssistMath.IsHazard(11111, 4), "a shadow is called a pickup, but hurts");
+        Check(MoveAssistMath.IsHazard(12921, 1) && !MoveAssistMath.IsHazard(12922, 1), "the PVE abyss only slows monsters");
+        Check(MoveAssistMath.IsHazard(9999, -1) && MoveAssistMath.IsHazard(9999, 0) && MoveAssistMath.IsHazard(9999, 6),
+            "unknown ones stay marked");
     }
 
     private static void TestDiagonalDisambiguation()

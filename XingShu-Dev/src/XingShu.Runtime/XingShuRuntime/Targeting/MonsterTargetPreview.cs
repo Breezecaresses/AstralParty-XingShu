@@ -10,6 +10,7 @@ namespace XingShuRuntime.Targeting
     public sealed class MonsterTargetPreview
     {
         public const int MaximumDiceBudget = 10;
+        private const int MostSteps = 24;
         private const int MaxRandomForkSplits = 2;
 
         public bool IsValid;
@@ -28,16 +29,26 @@ namespace XingShuRuntime.Targeting
         public bool DifferentDistances;
         private bool _missingDirection;
 
-        // Once the dice have landed, use the actual budget (including zero).
+        // Once the dice have landed, use the actual budget (including zero). Before that it may get as
+        // far as the highest throw takes it, with what speeds it up or slows it down.
+        internal static int Budget(int hero, int remaining, bool provoked = true, int extraMovePoint = 0)
+        {
+            int always = FixedSteps(hero, provoked);
+            if (always == 0) return 0;
+            if (remaining >= 0) return Math.Min(remaining, 64);
+            if (always > 0) return always;
+            return Math.Max(1, Math.Min(MostSteps, MaximumDiceBudget + extraMovePoint));
+        }
+
+        // It always walks this far, 0 when it stays where it is, or -1 when it throws the die.
         // STRSkill 100811 / 104011 specify the final movement, not an ATK bonus.
-        internal static int Budget(int hero, int remaining, bool provoked = true)
+        internal static int FixedSteps(int hero, bool provoked)
         {
             if (hero == 1059) return 0; // 宝藏桶
-            if (remaining >= 0) return Math.Min(remaining, 64);
             if (hero == 1008) return 3;
             if (hero == 1040) return 4;
             if (hero == 1061) return provoked ? 6 : 2; // STRSkill 106111, before and after it joins in.
-            return MaximumDiceBudget;
+            return -1;
         }
 
         internal static bool PassesPlayers(int hero)
@@ -214,18 +225,10 @@ namespace XingShuRuntime.Targeting
 
             // Index whoever stops it by tile for O(1) encounter checks along the walk
             var inTheWay = MonsterTargetMath.FilterPlayersInTheWay(input, eligiblePlayers);
-            var playersByNode = new Dictionary<int, List<CandidatePlayer>>();
-            for (int i = 0; i < inTheWay.Count; i++)
-            {
-                var p = inTheWay[i];
-                if (p.PlayerId == 0) continue;
-                List<CandidatePlayer> bucket;
-                if (!playersByNode.TryGetValue(p.NodeId, out bucket))
-                {
-                    playersByNode[p.NodeId] = bucket = new List<CandidatePlayer>();
-                }
-                bucket.Add(p);
-            }
+            var aimsByNode = IndexByTile(inTheWay);
+            // It still steers to somebody it will only walk past, so the forks keep them.
+            var stopsIt = PassesPlayers(input.MonsterHeroId) ? inTheWay : MonsterTargetMath.WithoutPassedInPeace(inTheWay);
+            var playersByNode = ReferenceEquals(stopsIt, inTheWay) ? aimsByNode : IndexByTile(stopsIt);
 
             var targets = new Dictionary<long, MonsterTargetPrediction>();
             var recordedForks = new HashSet<long>();
@@ -453,7 +456,7 @@ namespace XingShuRuntime.Targeting
                     foreach (int tile in forkDecision.TargetTiles)
                     {
                         List<CandidatePlayer> group;
-                        if (!playersByNode.TryGetValue(tile, out group)) continue;
+                        if (!aimsByNode.TryGetValue(tile, out group)) continue;
                         direction.TargetNodeId = tile;
                         foreach (var player in group)
                         {
@@ -546,6 +549,23 @@ namespace XingShuRuntime.Targeting
             // Display ordering is stable only; it does not break target-selection ties.
             preview.Candidates.Sort((a, b) => a.TargetPlayerId.CompareTo(b.TargetPlayerId));
             return preview;
+        }
+
+        private static Dictionary<int, List<CandidatePlayer>> IndexByTile(List<CandidatePlayer> players)
+        {
+            var byNode = new Dictionary<int, List<CandidatePlayer>>();
+            for (int i = 0; i < players.Count; i++)
+            {
+                var p = players[i];
+                if (p.PlayerId == 0) continue;
+                List<CandidatePlayer> bucket;
+                if (!byNode.TryGetValue(p.NodeId, out bucket))
+                {
+                    byNode[p.NodeId] = bucket = new List<CandidatePlayer>();
+                }
+                bucket.Add(p);
+            }
+            return byNode;
         }
 
         private void AddSteering(MonsterTargetPrediction direction)

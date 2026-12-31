@@ -303,20 +303,9 @@ namespace XingShuRuntime.Utilities
                         else if (p.characterType == CharacterType.Hero && p.player.Id != selfId) playerTiles.Add(nid);
                     }
                 }
-                var summons = gm.battle?.summon?._landSummonDict;
-                if (summons != null)
-                {
-                    foreach (var kv in summons)
-                    {
-                        var lbd = kv.Value;
-                        if (lbd != null && lbd.LandId >= 0 && (lbd.FinishSummon || (lbd.buffData != null && lbd.buffData.KeepRound != 0)))
-                        {
-                            hazardTiles.Add(lbd.LandId);
-                        }
-                    }
-                }
             }
             catch { }
+            ActionAssistRuntime.CollectHazardTiles(gm.battle, hazardTiles);
 
             List<int> allowedFirst = null;
             if (isFork)

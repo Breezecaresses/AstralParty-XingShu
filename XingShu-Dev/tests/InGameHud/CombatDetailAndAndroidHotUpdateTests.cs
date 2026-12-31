@@ -131,6 +131,25 @@ internal static class CombatDetailAndAndroidHotUpdateTests
         Assert(TryFindBadge(toldMon, "标记!", out bTold) && bTold.TacticalSummary.Contains("鹰眼瞄具"), "what the chips make of the marks is more");
         var toldMoxi = CombatDetailHudPolicy.EvaluateSide(moxi, monster, includeRelics: true, includeAllBuffs: true, isChallengePhase: true);
         Assert(TryFindBadge(toldMoxi, "精密", out bTold) && bTold.TacticalSummary.Contains("攻击 +6"), "so is what the layers add up to");
+
+        // A passive without layers stays with its player, but adds nothing.
+        CombatBuffSnapshot precision = moxi.Buffs[0];
+        precision.Count = 0;
+        precision.Rounds = 0;
+        precision.Desc = "每层使自身攻击力+2、闪避最小骰点+1。回合结束时减少1层";
+        moxi.Buffs[0] = precision;
+        var idleMoxi = CombatDetailHudPolicy.EvaluateSide(moxi, monster, includeRelics: true, includeAllBuffs: true, isChallengePhase: true);
+        Assert(TryFindBadge(idleMoxi, "精密", out bTold) && !bTold.IsLit && bTold.CountText == "" && bTold.Subtitle == "0 层" && !bTold.TacticalSummary.Contains("+"), "no layers, no bonus");
+        Assert(idleMoxi[idleMoxi.Count - 1].Title == "精密技巧", "and behind everything that does something");
+        precision.Count = 1;
+        moxi.Buffs[0] = precision;
+        Assert(TryFindBadge(CombatDetailHudPolicy.EvaluateSide(moxi, monster, true, true, true), "精密", out bTold) && bTold.IsLit && bTold.CountText == "1/3" && bTold.TacticalSummary.Contains("攻击 +2"), "the first layer counts");
+        precision.Count = 3;
+        moxi.Buffs[0] = precision;
+        Assert(CombatDetailHudPolicy.IsIdle(1241201, 0, "每层使自身追击攻击力+1") && !CombatDetailHudPolicy.IsIdle(1241201, 1, "每层使自身追击攻击力+1"), "the same for any state that works by layers");
+        Assert(CombatDetailHudPolicy.IsIdle(5009901, 0, "累计增加攻击力") && CombatDetailHudPolicy.IsIdle(10651101, 0, "3层时，自身和思维飞艇获得攻击力+1"), "or counts something up");
+        Assert(!CombatDetailHudPolicy.IsIdle(5008401, 0, "累计移动点数") && !CombatDetailHudPolicy.IsIdle(5003601, 0, "每累计8点移动点数，获得1星光"), "a counter that starts over is at work at 0");
+        Assert(!CombatDetailHudPolicy.IsIdle(2000801, 0, "攻击力+3，受到伤害+1") && !CombatDetailHudPolicy.IsIdle(1301203, 0, "每层【金鳞】额外使自身攻击力+1") && !CombatDetailHudPolicy.IsIdle(999999, 0, ""), "but most states never have a number and work all the same");
         Describe(monster, "");
         Describe(moxi, "");
 
@@ -143,9 +162,9 @@ internal static class CombatDetailAndAndroidHotUpdateTests
 
         // 6. Monster no-counter shown ONLY in challenge phase, hidden in active combat
         monster.CanCounter = false;
-        var monNoCtrCombat = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: false, includeAllBuffs: false, isChallengePhase: false);
+        var monNoCtrCombat = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: false, includeAllBuffs: false, isChallengePhase: false, attacks: false);
         Assert(!TryFindBadge(monNoCtrCombat, "不反击", out _), "no-counter hidden in combat");
-        var monNoCtrChallenge = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: false, includeAllBuffs: false, isChallengePhase: true);
+        var monNoCtrChallenge = CombatDetailHudPolicy.EvaluateSide(monster, moxi, includeRelics: false, includeAllBuffs: false, isChallengePhase: true, attacks: false);
         Assert(TryFindBadge(monNoCtrChallenge, "不反击", out var bNoCtr) && bNoCtr.Kind == CombatBadgeKind.Counter && bNoCtr.IsAntiCounter, "no-counter shown on challenge");
 
         // 7. Lan Haiqing hero skill CD + anti-counter
@@ -158,7 +177,21 @@ internal static class CombatDetailAndAndroidHotUpdateTests
             CanNotFightBack = true,
         };
         var lhqBadges = CombatDetailHudPolicy.EvaluateSide(lhq, monster, includeRelics: true, includeAllBuffs: true, isChallengePhase: false);
-        Assert(TryFindBadge(lhqBadges, "禁反击", out var bAnti) && bAnti.Kind == CombatBadgeKind.Counter && bAnti.IsAntiCounter, "anti-counter icon badge");
+        Assert(TryFindBadge(lhqBadges, "禁反击", out var bAnti) && bAnti.Kind == CombatBadgeKind.Counter && bAnti.IsAntiCounter && bAnti.IsLit && bAnti.Tone == CombatTagTone.Gold, "anti-counter icon badge is good for the one who has it");
+
+        // 8. The one who is attacked cannot hit back then, whether monster or player
+        monster.CanCounter = true;
+        Assert(!TryFindBadge(CombatDetailHudPolicy.EvaluateSide(monster, lhq, true, true, false, attacks: false), "可反击", out _), "the monster cannot hit back at this attack");
+        Assert(!TryFindBadge(CombatDetailHudPolicy.EvaluateSide(monster, moxi, true, true, false), "可反击", out _), "nor does it hit back when it attacks");
+        Assert(TryFindBadge(CombatDetailHudPolicy.EvaluateSide(moxi, lhq, true, true, false, attacks: false), "反击", out var bHeld) && !bHeld.IsLit && bHeld.TacticalSummary.Contains("无法被反击"), "layers that are of no use now");
+        Assert(TryFindBadge(CombatDetailHudPolicy.EvaluateSide(moxi, lhq, true, true, false, attacks: false), "剑盾", out var bHeldChip) && !bHeldChip.IsLit, "the same for the chip");
+        Assert(TryFindBadge(CombatDetailHudPolicy.EvaluateSide(moxi, monster, true, true, false, attacks: false), "反击", out var bFree) && bFree.IsLit, "otherwise they are");
+        lhq.RelicIds.Add(CombatDetailHudPolicy.RelicTwinKoi);
+        lhq.RelicIds.Add(CombatDetailHudPolicy.RelicBufferShield);
+        var strikes = CombatDetailHudPolicy.EvaluateSide(lhq, monster, true, true, false);
+        var struck = CombatDetailHudPolicy.EvaluateSide(lhq, monster, true, true, false, attacks: false);
+        Assert(TryFindBadge(strikes, "双鲤", out var koi) && koi.IsLit && TryFindBadge(struck, "双鲤", out koi) && !koi.IsLit, "this chip is for attacks");
+        Assert(TryFindBadge(strikes, "缓冲盾", out var buffer) && !buffer.IsLit && TryFindBadge(struck, "缓冲盾", out buffer) && buffer.IsLit, "this one for being attacked");
         Assert(TryFindBadge(lhqBadges, "CD2", out var bLhqCd) && bLhqCd.Kind == CombatBadgeKind.Skill && !bLhqCd.IsLit && bLhqCd.CountText == "2" && bLhqCd.RoundText == "CD", "lan haiqing skill CD badge");
     }
 

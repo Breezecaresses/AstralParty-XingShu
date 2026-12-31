@@ -55,6 +55,14 @@ class LandingPreview(unittest.TestCase):
         self.assertLess(tick.index("FindStepControlCard(gm, out bool inHand)"), tick.index("if (now < _nextHoverPlan) return;"))
         self.assertLess(tick.index("if (now < _nextHoverPlan) return;"), tick.index("planBuilder(_hoverSkill ? most : 6)"))
 
+    def test_the_traps_are_told_from_the_rest_in_one_place(self):
+        nav = read("Utilities/ActionAssistRouteNavController.cs")
+        self.assertIn("CollectHazardTiles(battle, hazardTiles);", RUNTIME)
+        self.assertIn("ActionAssistRuntime.CollectHazardTiles(gm.battle, hazardTiles);", nav)
+        self.assertNotIn("_landSummonDict", nav)
+        self.assertEqual(RUNTIME.count("_landSummonDict"), 1)
+        self.assertIn("if (info != null) SummonHazards[id] = hazard;", RUNTIME)
+
     def test_nothing_of_it_stays_once_something_new_begins(self):
         self.assertIn("free = MayLinger(gm);", HELPERS)
         self.assertIn("free && (_hoverSkill ? most > 0 : inHand)", HELPERS)

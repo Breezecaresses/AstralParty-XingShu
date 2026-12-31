@@ -57,20 +57,67 @@ internal sealed class DefenseAdvicePlan
     internal long HealthAfterPoison;
     /// <summary>He could stand the hit itself, but not with the poison after it, whatever is rolled.</summary>
     internal bool PoisonDecides;
+    /// <summary>The airbag can catch a hit when he defends, or when a dodge fails, for six layers of energy. The losses count that hit as nothing.</summary>
+    internal bool AirbagDefends, AirbagDodges;
+    internal bool UsesAirbag => AirbagDefends || AirbagDodges;
 }
 
 internal struct DefenseHazardContext
 {
-    /// <summary>Unresolved start-of-turn poison damage (e.g. 赤红之毒 / 食品安全) not covered by 以毒攻毒.</summary>
+    /// <summary>Unresolved start-of-turn poison damage (e.g. 赤红之毒 / 致命病毒) not covered by 以毒攻毒.</summary>
     internal int PendingPoisonDamage;
-    /// <summary>Active flat damage reduction (e.g. 小蛇玩偶 -2 / 鼠鼠护盾).</summary>
-    internal int FlatDamageReduction;
+    /// <summary>What his states take off each hit (e.g. 圣剑守护 -2), and what they add to it (e.g. 狂暴 +1).</summary>
+    internal int FlatDamageReduction, FlatDamageIncrease;
+    /// <summary>One hit takes 1 at most, or nothing at all.</summary>
+    internal bool CapOne, Immune;
+    /// <summary>安全气囊 with enough energy: a hit above his HP takes nothing.</summary>
+    internal bool Airbag;
     /// <summary>True when 以毒攻毒 is active (heals BEFORE 赤红之毒 deals damage per Fenjue v1.3).</summary>
     internal bool HasCounterPoison;
+
+    // How many poisons there are that take one, and two, and what adds to each of them.
+    private int _ones, _twos, _more;
+
+    /// <summary>
+    /// Once for every state he has. In a replay 圣剑守护 and 磨刀石 together took the poison away, but nobody has seen what one of them
+    /// does alone, or whether it lasts until his turn. So nothing is taken off here: a warning too many is better than one too few.
+    /// </summary>
+    internal void ObservePoison(int buffId)
+    {
+        switch (buffId)
+        {
+            case 3000601: // 致命病毒
+            case 10081102: _ones++; break; // 赤红之毒
+            case 2001901: _twos++; break; // 过期便当
+            case 2000601: HasCounterPoison = true; return; // 以毒攻毒
+            case 1101101: _more++; break; // A passive skill, it always stays
+            default: return;
+        }
+        PendingPoisonDamage = _ones * (1 + _more) + _twos * (2 + _more);
+    }
+
+    /// <summary>The most that one hit can take.</summary>
+    internal long Limit => Immune ? 0L : CapOne ? 1L : long.MaxValue;
+
+    /// <summary>Hits above this are caught by the airbag. Those that take exactly his HP are not.</summary>
+    internal long CaughtAbove(long hp) => Airbag && hp < Limit
+        ? hp + Math.Max(0, FlatDamageReduction) - Math.Max(0, FlatDamageIncrease)
+        : long.MaxValue;
+
+    /// <summary>What a hit takes from him. hit: after the defense, and not below the least damage.</summary>
+    internal long Taken(long hit, long hp) => hit > CaughtAbove(hp)
+        ? 0L
+        : Math.Min(Limit, Math.Max(0L, hit - Math.Max(0, FlatDamageReduction) + Math.Max(0, FlatDamageIncrease)));
 }
 
 internal static class DefensePointMath
 {
+    internal const int AirbagChip = 50086, AirbagEnergy = 6;
+
+    /// <summary>安全气囊 works with six layers of energy, and uses them up.</summary>
+    internal static bool AirbagReady(ICollection<int> chips, int energy) =>
+        energy >= AirbagEnergy && chips != null && chips.Contains(AirbagChip);
+
     internal static long MinimumDamage(long bonus) => checked(1L + Math.Max(0L, bonus));
     internal static long MinimumDamageDefense(long attack) => Math.Max(0L, attack - 1L);
 
@@ -164,7 +211,15 @@ internal static class DefensePointMath
         // Start-of-turn order is 以毒攻毒回血 > 赤红之毒扣血 > 治愈回血.
         // If carrying unresolved poison (no 以毒攻毒), surviving on 1 HP causes a start-of-turn poison KO!
         int effectivePoison = hazard.HasCounterPoison ? 0 : Math.Max(0, hazard.PendingPoisonDamage);
-        long effectiveHp = Math.Max(1L, hp + Math.Max(0, hazard.FlatDamageReduction) - effectivePoison);
+        long lethal = Math.Max(1L, hp - effectivePoison);
+        int less = Math.Max(0, hazard.FlatDamageReduction), extra = Math.Max(0, hazard.FlatDamageIncrease);
+        // States change a hit after the least damage of 1, so that they can count on the side of the HP.
+        long effectiveHp = lethal > hazard.Limit ? int.MaxValue : lethal + less - extra;
+        long caughtAbove = hazard.CaughtAbove(hp);
+        bool airbag = caughtAbove != long.MaxValue;
+        long leastHit = MinimumDamage(bonusDamage), leastLoss = Math.Min(hazard.Limit, Math.Max(0L, leastHit - less + extra));
+        // Every hit up to this one takes no more than the weakest.
+        long easyHit = leastLoss >= hazard.Limit ? long.MaxValue : Math.Max(leastHit, (long)less - extra);
         bool poisonLethalAtOneHp = effectivePoison > 0 && hp <= 1L + effectivePoison;
 
         var d6 = defenseDie ?? KillProbabilityMath.Uniform(1, 6);
@@ -175,7 +230,7 @@ internal static class DefensePointMath
         var atkTotal = KillProbabilityMath.Thrown(attackBeforeDice, atkDieDist, attackMore);
         var baseDefTotal = KillProbabilityMath.Add(defenseBeforeDice, d6);
 
-        EvaluateDamageOutcomes(atkTotal, baseDefTotal, effectiveHp, bonusDamage, out double baseKo, out double baseMinDmgProb);
+        EvaluateDamageOutcomes(atkTotal, baseDefTotal, effectiveHp, caughtAbove, easyHit, bonusDamage, out double baseKo, out double baseMinDmgProb);
         double dodgeProb = ComputeDodgeSuccessProbability(revealedAttackPoint, dodgeAvailable, attackDie, dodgeDie, dodgeMore);
         double defSurvive = Math.Max(0.0, Math.Min(1.0, 1.0 - baseKo));
 
@@ -190,12 +245,32 @@ internal static class DefensePointMath
         long minAtk = atkTotal.Min;
         long floorDef = MinimumDamageDefense(maxAtk);
         long surviveDef = SurviveDefense(maxAtk, effectiveHp, bonusDamage);
+        // Too hard a hit is as good as none with the airbag, so that there is always a chance.
+        bool hopeless = surviveDef < 0 && !airbag;
 
-        long flat = bonusDamage - Math.Max(0, hazard.FlatDamageReduction);
-        plan.DefendLossMin = Math.Max(0L, Math.Max(1L, minAtk - baseDefTotal.Max) + flat);
-        plan.DefendLossMax = Math.Max(0L, Math.Max(1L, maxAtk - baseDefTotal.Min) + flat);
-        plan.DodgeFailLossMin = Math.Max(0L, minAtk + flat);
-        plan.DodgeFailLossMax = Math.Max(0L, maxAtk + flat);
+        long weakest = Math.Max(1L, minAtk - baseDefTotal.Max) + bonusDamage, strongest = Math.Max(1L, maxAtk - baseDefTotal.Min) + bonusDamage;
+        plan.AirbagDefends = strongest > caughtAbove;
+        plan.AirbagDodges = dodgeAvailable && maxAtk + bonusDamage > caughtAbove;
+        if (strongest > caughtAbove)
+        {
+            CaughtRange(atkTotal, baseDefTotal, hp, bonusDamage, hazard, out plan.DefendLossMin, out plan.DefendLossMax);
+        }
+        else
+        {
+            plan.DefendLossMin = hazard.Taken(weakest, hp);
+            plan.DefendLossMax = hazard.Taken(strongest, hp);
+        }
+        if (maxAtk + bonusDamage > caughtAbove)
+        {
+            CaughtRange(atkTotal, null, hp, bonusDamage, hazard, out plan.DodgeFailLossMin, out plan.DodgeFailLossMax);
+        }
+        else
+        {
+            plan.DodgeFailLossMin = hazard.Taken(minAtk + bonusDamage, hp);
+            plan.DodgeFailLossMax = hazard.Taken(maxAtk + bonusDamage, hp);
+        }
+        // Nothing can happen to him if the airbag catches every hit that a dodge lets through.
+        double dodgeSurvive = airbag && dodgeAvailable && plan.DodgeFailLossMax == 0 ? 1.0 : dodgeProb;
         plan.HealthAfterPoison = hp - effectivePoison;
         plan.PoisonDecides = effectivePoison > 0 && baseKo >= 0.9999 && plan.DefendLossMin < hp;
 
@@ -204,14 +279,15 @@ internal static class DefensePointMath
             : "本次不可闪避";
 
         string hpSuffix = "";
-        if (effectivePoison > 0)
+        if (effectivePoison > 0) hpSuffix += $"[color=#FF6B81]（带毒-{effectivePoison}→等效{lethal}血）[/color]";
+        if (hazard.Immune) hpSuffix += "[color=#67E480]（不会受到伤害）[/color]";
+        else if (hazard.CapOne) hpSuffix += "[color=#67E480]（单次伤害至多 1 点）[/color]";
+        else
         {
-            hpSuffix += $"[color=#FF6B81]（带毒-{effectivePoison}→等效{effectiveHp}血）[/color]";
+            if (less > 0) hpSuffix += $"[color=#67E480]（含减伤-{less}）[/color]";
+            if (extra > 0) hpSuffix += $"[color=#FF6B81]（含加伤+{extra}）[/color]";
         }
-        else if (hazard.FlatDamageReduction > 0)
-        {
-            hpSuffix += $"[color=#67E480]（含减伤-{hazard.FlatDamageReduction}）[/color]";
-        }
+        if (plan.UsesAirbag) hpSuffix += $"[color=#67E480]（安全气囊：伤害超过当前生命值时变为 0，消耗 {AirbagEnergy} 层充能）[/color]";
 
         plan.SummaryLine = $"敌方总攻 [color=#FF937B]{FormatRange(minAtk, maxAtk)}[/color] · 你 [color=#FF8DA1]{hp}血[/color]{hpSuffix} · 当前防 [color=#7ECBFF]{FormatRange(defenseBeforeDice.Min, defenseBeforeDice.Max)}[/color]";
 
@@ -231,7 +307,7 @@ internal static class DefensePointMath
                 return plan;
             }
 
-            if (surviveDef < 0)
+            if (hopeless)
             {
                 plan.Tone = DefenseVerdictTone.DangerDodge;
                 plan.RecommendDodge = dodgeAvailable;
@@ -260,13 +336,13 @@ internal static class DefensePointMath
                 return plan;
             }
 
-            bool preferDodgeDice = dodgeAvailable && (baseKo >= 0.9999 || dodgeProb > defSurvive + 0.02);
+            bool preferDodgeDice = dodgeAvailable && (baseKo >= 0.9999 || dodgeSurvive > defSurvive + 0.02);
             if (preferDodgeDice)
             {
                 plan.Tone = DefenseVerdictTone.DangerDodge;
                 plan.RecommendDodge = true;
                 plan.Headline = "建议点闪避（存活率更高）";
-                plan.CardActionLine = $"闪避存活 [color=#73DAFF]{FormatPercent(dodgeProb)}[/color] > 防御存活 [color=#FF937B]{FormatPercent(defSurvive)}[/color]（击飞 {FormatPercent(baseKo)}）";
+                plan.CardActionLine = $"闪避存活 [color=#73DAFF]{FormatPercent(dodgeSurvive)}[/color] > 防御存活 [color=#FF937B]{FormatPercent(defSurvive)}[/color]（击飞 {FormatPercent(baseKo)}）";
             }
             else
             {
@@ -326,7 +402,7 @@ internal static class DefensePointMath
         // NEVER suggest playing or saving defense cards — only show clean survival / dodge outlook.
         if (candidates.Count == 0)
         {
-            if (surviveDef < 0)
+            if (hopeless)
             {
                 plan.Tone = DefenseVerdictTone.DangerDodge;
                 plan.RecommendDodge = dodgeAvailable;
@@ -353,7 +429,7 @@ internal static class DefensePointMath
                 return plan;
             }
 
-            bool preferDodgeNoCard = dodgeAvailable && (baseKo >= 0.9999 || dodgeProb > defSurvive + 0.03);
+            bool preferDodgeNoCard = dodgeAvailable && (baseKo >= 0.9999 || dodgeSurvive > defSurvive + 0.03);
             plan.Tone = preferDodgeNoCard || baseKo >= 0.50 ? DefenseVerdictTone.DangerDodge : DefenseVerdictTone.PlayCards;
             plan.RecommendDodge = preferDodgeNoCard;
             plan.Headline = preferDodgeNoCard
@@ -376,7 +452,7 @@ internal static class DefensePointMath
         }
 
         // Rule 1 (with defense cards in hand): Effective HP too low to survive minimum damage
-        if (surviveDef < 0)
+        if (hopeless)
         {
             plan.Tone = DefenseVerdictTone.DangerDodge;
             plan.RecommendDodge = dodgeAvailable;
@@ -408,7 +484,7 @@ internal static class DefensePointMath
                 {
                     var cand = candidates[i];
                     var withCard = TryAddCard(defenseBeforeDice, cand);
-                    EvaluateDamageOutcomes(atkTotal, KillProbabilityMath.Add(withCard, d6), effectiveHp, bonusDamage, out _, out double newMinDmgProb);
+                    EvaluateDamageOutcomes(atkTotal, KillProbabilityMath.Add(withCard, d6), effectiveHp, caughtAbove, easyHit, bonusDamage, out _, out double newMinDmgProb);
                     if (newMinDmgProb >= 0.999)
                     {
                         singleHelpCard = cand;
@@ -417,7 +493,7 @@ internal static class DefensePointMath
                 }
             }
             plan.CardActionLine = singleHelpCard.HasValue
-                ? $"不交牌击飞 0%；想压至最低 {MinimumDamage(bonusDamage)} 血可补 1 张「{singleHelpCard.Value.Name}」"
+                ? $"不交牌击飞 0%；想压至最低 {leastLoss} 血可补 1 张「{singleHelpCard.Value.Name}」"
                 : "不交防御牌也 100% 稳扛，可省下手牌";
             plan.DiceAndDodgeLine = $"{FormatFloorRollText(floorDef, defenseBeforeDice.Min)} · {dodgeText}";
             return plan;
@@ -462,7 +538,7 @@ internal static class DefensePointMath
             if (!ok) continue;
 
             var defTotal = KillProbabilityMath.Add(defCards, d6);
-            EvaluateDamageOutcomes(atkTotal, defTotal, effectiveHp, bonusDamage, out double koProb, out _);
+            EvaluateDamageOutcomes(atkTotal, defTotal, effectiveHp, caughtAbove, easyHit, bonusDamage, out double koProb, out _);
 
             if (koProb <= 0.0001)
             {
@@ -508,7 +584,7 @@ internal static class DefensePointMath
         bool hasHelpfulCards = bestMinKoSubset.Count > 0 && minKo < baseKo - 0.005;
 
         // Check whether hard defense even with hand cards + max roll 6 is still worse than dodging
-        if (bestSurvive <= 0.0001 || (dodgeAvailable && (sure || dodgeProb > bestSurvive + 0.03 && (minKo >= 0.40 || dodgeProb > SureDodge))))
+        if (bestSurvive <= 0.0001 || (dodgeAvailable && (sure || dodgeSurvive > bestSurvive + 0.03 && (minKo >= 0.40 || dodgeSurvive > SureDodge))))
         {
             plan.Tone = DefenseVerdictTone.DangerDodge;
             plan.RecommendDodge = dodgeAvailable;
@@ -543,7 +619,7 @@ internal static class DefensePointMath
         }
 
         // Playable defense cards exist but don't meaningfully reduce KO risk
-        bool preferDodge = dodgeAvailable && dodgeProb > defSurvive + 0.03;
+        bool preferDodge = dodgeAvailable && dodgeSurvive > defSurvive + 0.03;
         plan.Tone = preferDodge || baseKo >= 0.50 ? DefenseVerdictTone.DangerDodge : DefenseVerdictTone.PlayCards;
         plan.RecommendDodge = preferDodge;
         plan.Headline = preferDodge
@@ -566,6 +642,8 @@ internal static class DefensePointMath
 
     private static string FormatNeedRollText(long surviveDef, long curMinDef, string dodgeText, bool allowCardHint)
     {
+        // Without a defense that is high enough there is only the airbag.
+        if (surviveDef < 0) return dodgeText;
         long needDie = surviveDef - curMinDef;
         string needStr = needDie <= 1
             ? "保底防骰全过"
@@ -607,17 +685,45 @@ internal static class DefensePointMath
         return string.Join("+", arr);
     }
 
+    // The least and the most that can be lost where the airbag catches some of the hits. defTotal: null for a dodge that fails.
+    private static void CaughtRange(
+        KillProbabilityMath.Distribution atkTotal,
+        KillProbabilityMath.Distribution defTotal,
+        long hp,
+        long bonusDamage,
+        in DefenseHazardContext hazard,
+        out long least,
+        out long most)
+    {
+        least = long.MaxValue;
+        most = 0L;
+        for (int ai = 0; ai < atkTotal.Weights.Length; ai++)
+        {
+            if (atkTotal.Weights[ai] <= 0.0) continue;
+            long a = (long)atkTotal.Min + ai;
+            for (int di = 0; di < (defTotal == null ? 1 : defTotal.Weights.Length); di++)
+            {
+                if (defTotal != null && defTotal.Weights[di] <= 0.0) continue;
+                long loss = hazard.Taken((defTotal == null ? a : Math.Max(1L, a - defTotal.Min - di)) + bonusDamage, hp);
+                least = Math.Min(least, loss);
+                most = Math.Max(most, loss);
+            }
+        }
+    }
+
+    // hp: a hit of this much is the end, and caughtAbove: unless it is above this. easyHit: up to this one nobody loses more than need be.
     private static void EvaluateDamageOutcomes(
         KillProbabilityMath.Distribution atkTotal,
         KillProbabilityMath.Distribution defTotal,
         long hp,
+        long caughtAbove,
+        long easyHit,
         long bonusDamage,
         out double koProb,
         out double minDmgProb)
     {
         koProb = 0.0;
         minDmgProb = 0.0;
-        long minDamage = MinimumDamage(bonusDamage);
         for (int ai = 0; ai < atkTotal.Weights.Length; ai++)
         {
             double pa = atkTotal.Weights[ai];
@@ -630,8 +736,8 @@ internal static class DefensePointMath
                 long d = (long)defTotal.Min + di;
                 long dmg = Math.Max(1L, a - d) + bonusDamage;
                 double weight = pa * pd;
-                if (dmg >= hp) koProb += weight;
-                if (dmg <= minDamage) minDmgProb += weight;
+                if (dmg >= hp && dmg <= caughtAbove) koProb += weight;
+                if (dmg <= easyHit || dmg > caughtAbove) minDmgProb += weight;
             }
         }
     }

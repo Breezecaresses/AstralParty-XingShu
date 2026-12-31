@@ -106,6 +106,7 @@ namespace XingShuRuntime.Utilities
     internal static class CombatDetailHudPolicy
     {
         internal const int MaxRenderedBadges = 24;
+        private const int IdlePriority = 1000;
 
         // Heroes
         internal const int HeroMoxi = 125;
@@ -376,29 +377,31 @@ namespace XingShuRuntime.Utilities
                 AddBuffBadge(result, evade, "闪身", "闪身", "战斗时总是选择闪避", CombatTagTone.Cyan, 9, isKey: true);
 
             // 2. 反击 & 禁止反击
+            // The game marks the one who cannot be hit back, not the one who cannot hit back.
+            bool stopped = !attacks && opponent != null && opponent.CanNotFightBack;
             if (self.CanNotFightBack)
             {
                 result.Add(new CombatBadgeItem
                 {
                     Kind = CombatBadgeKind.Counter,
-                    Tone = CombatTagTone.Red,
+                    Tone = CombatTagTone.Gold,
                     Priority = 6,
                     SourceId = 0,
-                    IsLit = false,
+                    IsLit = true,
                     IsAntiCounter = true,
                     IsKey = true,
                     ShortLabel = "禁反击",
                     CountText = "",
                     RoundText = "",
                     Title = "禁止反击",
-                    Subtitle = "反击机制受限",
-                    TacticalSummary = "本场战斗受击后无法发起反击",
+                    Subtitle = "本次攻击生效",
+                    TacticalSummary = "本次攻击不会被对方反击",
                     OfficialDesc = string.Empty,
                 });
             }
-            if (self.IsMonster)
+            if (self.IsMonster && !attacks)
             {
-                if (self.CanCounter && !self.CanNotFightBack)
+                if (self.CanCounter && !stopped)
                 {
                     result.Add(new CombatBadgeItem
                     {
@@ -439,7 +442,7 @@ namespace XingShuRuntime.Utilities
                     });
                 }
             }
-            else
+            else if (!self.IsMonster)
             {
                 if (counterCount > 0 && !IsExcluded(PropCounter))
                 {
@@ -447,7 +450,7 @@ namespace XingShuRuntime.Utilities
                     buffMap.TryGetValue(PropCounter, out var cBuff);
                     if (cBuff.BuffId <= 0) cBuff = new CombatBuffSnapshot { BuffId = PropCounter, Count = counterCount, IsProperty = true, Name = "反击" };
                     else cBuff.Count = Math.Max(cBuff.Count, counterCount);
-                    AddBuffBadge(result, cBuff, "反击", "反击", $"拥有 {counterCount} 层反击", CombatTagTone.Gold, 9, isKey: true);
+                    AddBuffBadge(result, cBuff, "反击", "反击", stopped ? "对方的本次攻击无法被反击" : $"拥有 {counterCount} 层反击", CombatTagTone.Gold, 9, isKey: true, blocked: stopped);
                 }
                 if (includeRelics && self.HasRelic(RelicSwordShield))
                 {
@@ -464,7 +467,7 @@ namespace XingShuRuntime.Utilities
                         tactical: "每轮第一次被挑战后，立即反击对方；攻击力 +1，防御力 +1",
                         tone: CombatTagTone.Gold,
                         priority: 15,
-                        isLit: !self.CanNotFightBack);
+                        isLit: !stopped);
                 }
             }
 
@@ -480,14 +483,13 @@ namespace XingShuRuntime.Utilities
             }
             if (includeRelics && self.HasRelic(RelicTwinKoi))
             {
-                AddRelicBadge(result, self, RelicTwinKoi, 3, "双鲤", "交错双鲤", "", "", "禁反击筹码", "攻击骰点只会是 6 点，且无法被反击", CombatTagTone.Gold, 26, isLit: true);
+                AddRelicBadge(result, self, RelicTwinKoi, 3, "双鲤", "交错双鲤", "", "", "禁反击筹码", "攻击骰点只会是 6 点，且无法被反击", CombatTagTone.Gold, 26, isLit: attacks);
             }
 
             // 3. 摩西 (125) 专属 Buff 层数 & 技能
             if (TryTakeBuff(buffMap, consumedBuffIds, BuffMoxiPrecision, out var moxiPrec))
             {
-                int stacks = Math.Max(1, moxiPrec.Count);
-                moxiPrec.Count = stacks;
+                int stacks = moxiPrec.Count;
                 AddBuffBadge(result, moxiPrec, "精密", "精密技巧",
                     $"第 {stacks}/3 层：攻击 +{stacks * 2}，闪避最小骰点 +{stacks}",
                     CombatTagTone.Gold, 10, isKey: true, countOverride: $"{stacks}/3", adds: true);
@@ -617,7 +619,7 @@ namespace XingShuRuntime.Utilities
                     if (active || energy > 0)
                     {
                         AddRelicBadge(result, self, RelicElectricSword, 2,
-                            shortLabel: active ? "电流剑" : "电流",
+                            shortLabel: "电流剑",
                             fallbackTitle: "电流剑",
                             countText: active ? "+2" : (Num(energy) + "/8"),
                             roundText: "",
@@ -636,7 +638,7 @@ namespace XingShuRuntime.Utilities
                 if (self.HasRelic(RelicBufferShield))
                 {
                     AddRelicBadge(result, self, RelicBufferShield, 2, "缓冲盾", "缓冲盾牌", "", "",
-                        "防御型筹码", "被攻击时，获得 2 层治愈与 3 星币", CombatTagTone.Blue, 33, isLit: true);
+                        "防御型筹码", "被攻击时，获得 2 层治愈与 3 星币", CombatTagTone.Blue, 33, isLit: !attacks);
                 }
             }
 
@@ -760,12 +762,22 @@ namespace XingShuRuntime.Utilities
             int priority,
             bool isKey,
             string countOverride = null,
-            bool adds = false)
+            bool adds = false,
+            bool blocked = false)
         {
             string title = !string.IsNullOrWhiteSpace(buff.Name) ? buff.Name.Trim() : fallbackTitle;
             string countText = countOverride ?? (buff.Count > 0 ? Num(buff.Count) : string.Empty);
             string roundText = buff.Rounds > 0 ? Num(buff.Rounds) : string.Empty;
             string subtitle = BuildBuffSubtitle(buff);
+            bool idle = IsIdle(buff.BuffId, buff.Count, buff.Desc);
+            if (idle)
+            {
+                // Behind everything that does something, and without the bonus of layers that are not there.
+                countText = string.Empty;
+                if (adds) tactical = "当前没有层数，暂无加成";
+                priority += IdlePriority;
+                isKey = false;
+            }
 
             into.Add(new CombatBadgeItem
             {
@@ -775,7 +787,7 @@ namespace XingShuRuntime.Utilities
                 SourceId = buff.BuffId,
                 IconKey = buff.IconKey ?? string.Empty,
                 RelicQuality = 0,
-                IsLit = true,
+                IsLit = !idle && !blocked,
                 IsAntiCounter = false,
                 IsKey = isKey,
                 ShortLabel = shortLabel,
@@ -783,7 +795,7 @@ namespace XingShuRuntime.Utilities
                 RoundText = roundText,
                 Title = title,
                 Subtitle = subtitle,
-                TacticalSummary = adds || string.IsNullOrWhiteSpace(buff.Desc) ? tactical ?? string.Empty : string.Empty,
+                TacticalSummary = adds || blocked || string.IsNullOrWhiteSpace(buff.Desc) ? tactical ?? string.Empty : string.Empty,
                 OfficialDesc = buff.Desc ?? string.Empty,
             });
         }
@@ -863,12 +875,23 @@ namespace XingShuRuntime.Utilities
             });
         }
 
+        // Some states stay with a player after their last layer is gone, and passives are there before the first one. Without layers
+        // they do nothing. The number alone does not tell: most states that work have none either, only their text does.
+        internal static bool IsIdle(int buffId, int count, string desc) => count <= 0 && (buffId == BuffMoxiPrecision || CountsUp(desc));
+
+        // A counter that starts over ("累计移动点数") is not one of these: at 0 it may just have given what it gives.
+        internal static bool CountsUp(string desc) => !string.IsNullOrEmpty(desc)
+            && (desc.IndexOf("每层使", StringComparison.Ordinal) >= 0 || desc.IndexOf("层时", StringComparison.Ordinal) >= 0 || desc.IndexOf("累计增加", StringComparison.Ordinal) >= 0);
+
+        // Not every number means layers. Some count cards, steps or coins, and only the text of the game says which.
+        // It does not for these six, but speaks of their layers elsewhere.
+        internal static bool CountsLayers(int buffId, string desc) => buffId == PropCure || buffId == PropMark || buffId == PropCounter || buffId == PropUnique || buffId == PropCrime || buffId == PropEnergy
+            || string.IsNullOrEmpty(desc) || desc.IndexOf('层') >= 0;
+
         private static string BuildBuffSubtitle(CombatBuffSnapshot buff)
         {
-            // Not every number means layers. Some count cards, steps or coins, and only the text of the game says which.
-            bool layers = buff.BuffId == PropCure || buff.BuffId == PropMark || buff.BuffId == PropCounter || buff.BuffId == PropUnique || buff.BuffId == PropCrime || buff.BuffId == PropEnergy
-                || string.IsNullOrEmpty(buff.Desc) || buff.Desc.IndexOf('层') >= 0;
-            string count = buff.Count <= 0 ? "" : layers ? $"{buff.Count} 层" : $"当前 {buff.Count}";
+            bool layers = CountsLayers(buff.BuffId, buff.Desc);
+            string count = buff.Count <= 0 && !IsIdle(buff.BuffId, buff.Count, buff.Desc) ? "" : layers ? $"{buff.Count} 层" : $"当前 {buff.Count}";
             string rounds = buff.Rounds <= 0 ? "" : $"剩余 {buff.Rounds} {(string.IsNullOrEmpty(buff.RoundUnit) ? "轮" : buff.RoundUnit)}";
             return count.Length > 0 && rounds.Length > 0 ? count + " · " + rounds : count.Length + rounds.Length > 0 ? count + rounds : "生效中";
         }

@@ -376,6 +376,12 @@ internal static class DefensePointMathTests
         // 13. Monsters throw other dice, and an all-out attack raises everything
         CheckMonsterDice();
 
+        // 14. His own states change what a hit takes, poison comes on top of it, and an airbag can catch it
+        CheckStates();
+        CheckPoison();
+        CheckAirbag();
+        CheckStatesCounted();
+
         Console.WriteLine($"DefensePointMathTests: {_checks} checks, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
     }
@@ -525,6 +531,188 @@ internal static class DefensePointMathTests
             double survive = (1.0 - plan.BaseKoProbability) * 100.0;
             Check(Math.Abs(survive - survives[above]) <= 0.6, $"{who} attacks, {above} above: survives {survives[above]}% (got {survive:0.0})");
         }
+    }
+
+    // ---- states of his own, poison and the airbag
+
+    private static DefenseAdvicePlan With(DefenseHazardContext hazard, int attack, int defense, int rolled, long hp, bool dodge = true, DefenseAdvicePhase phase = DefenseAdvicePhase.DiceChoice, params HandFightCard[] hand)
+    {
+        return DefensePointMath.BuildAdvicePlan(KillProbabilityMath.Fixed(attack), KillProbabilityMath.Fixed(defense), rolled, hp, 0, hand, 9, dodge, hazard, phase);
+    }
+
+    private static void CheckStates()
+    {
+        // Whole hits from a replay.
+        Check(new DefenseHazardContext { FlatDamageReduction = 2 }.Taken(11 - 5, 9) == 4, "11 on 5 takes 4 with 圣剑守护");
+        Check(new DefenseHazardContext { FlatDamageReduction = 3 }.Taken(7 - 4, 9) == 0, "7 on 4 takes nothing with 磨刀石 as well");
+        Check(new DefenseHazardContext { FlatDamageReduction = 2 }.Taken(1, 9) == 0, "11 on 12 takes nothing, the least damage is not spared");
+
+        // 9 on 1 to 6 takes 3 to 8.
+        var plan = With(default, 7, 0, 2, 6);
+        CheckLoss(plan, "without states", 3, 8, 9, 9);
+        CheckOdds(plan, "without states", 50, 50, 66.7);
+        plan = With(new DefenseHazardContext { FlatDamageReduction = 2 }, 7, 0, 2, 6);
+        CheckLoss(plan, "two less", 1, 6, 7, 7);
+        CheckOdds(plan, "two less", 83.3, 83.3, 66.7);
+        Check(!plan.RecommendDodge && plan.SummaryLine.Contains("含减伤-2"), "two less: defending is better then");
+        plan = With(new DefenseHazardContext { FlatDamageIncrease = 2 }, 7, 0, 2, 6);
+        CheckLoss(plan, "two more", 5, 10, 11, 11);
+        CheckOdds(plan, "two more", 16.7, 16.7, 66.7);
+        Check(plan.RecommendDodge && plan.SummaryLine.Contains("含加伤+2"), "two more: dodging is better then");
+        plan = With(new DefenseHazardContext { FlatDamageReduction = 3, FlatDamageIncrease = 1 }, 7, 0, 2, 6);
+        CheckLoss(plan, "less and more", 1, 6, 7, 7);
+        plan = With(new DefenseHazardContext { FlatDamageIncrease = 1 }, 0, 20, 1, 2);
+        CheckLoss(plan, "one more than the least damage", 2, 2, 2, 2);
+        CheckOdds(plan, "one more than the least damage", 0, 0, 83.3);
+        plan = With(new DefenseHazardContext { FlatDamageReduction = 1 }, 0, 20, 1, 1);
+        CheckLoss(plan, "the least damage is taken off", 0, 0, 0, 0);
+        CheckOdds(plan, "the least damage is taken off", 100, 100, 83.3);
+        plan = With(new DefenseHazardContext { FlatDamageReduction = 99 }, 30, 0, 6, 1);
+        CheckLoss(plan, "a shield", 0, 0, 0, 0);
+        Check(!plan.RecommendDodge && plan.BaseKoProbability == 0, "a shield holds everything");
+
+        plan = With(new DefenseHazardContext { CapOne = true, FlatDamageIncrease = 2 }, 30, 0, 6, 2);
+        CheckLoss(plan, "one at most", 1, 1, 1, 1);
+        CheckOdds(plan, "one at most", 100, 100, 16.7);
+        plan = With(new DefenseHazardContext { CapOne = true }, 30, 0, 6, 1);
+        CheckOdds(plan, "one at most, and he has one", 0, 0, 16.7);
+        plan = With(new DefenseHazardContext { CapOne = true, FlatDamageReduction = 1 }, 0, 20, 1, 1);
+        CheckLoss(plan, "one at most and one less", 0, 0, 0, 0);
+        plan = With(new DefenseHazardContext { Immune = true }, 30, 0, 6, 1);
+        CheckLoss(plan, "nothing at all", 0, 0, 0, 0);
+        CheckOdds(plan, "nothing at all", 100, 100, 16.7);
+
+        // With what is taken off he can keep his cards.
+        plan = With(new DefenseHazardContext { FlatDamageReduction = 2 }, 5, 3, 0, 6, true, DefenseAdvicePhase.CardSelect, Middle, Large);
+        CheckCards(plan, "two less, and cards", new int[0]);
+        CheckOdds(plan, "two less, and cards", 100, 100, 44.4);
+    }
+
+    private static DefenseHazardContext Poisoned(params int[] states)
+    {
+        var hazard = new DefenseHazardContext();
+        foreach (int state in states) hazard.ObservePoison(state);
+        return hazard;
+    }
+
+    private static void CheckPoison()
+    {
+        const int Virus = 3000601, Red = 10081102, Lunch = 2001901, Cure = 2000601, Whetstone = 5008202, Sword = 8000001;
+        Check(Poisoned(Virus).PendingPoisonDamage == 1 && Poisoned(Red).PendingPoisonDamage == 1 && Poisoned(Lunch).PendingPoisonDamage == 2, "what each of the poisons takes");
+        Check(Poisoned(Virus, Red, Lunch, Virus).PendingPoisonDamage == 5, "every one of them counts");
+        Check(Poisoned(1071101, 4000301, 6020102, 10009, 10490101).PendingPoisonDamage == 0, "others are no poison");
+        Check(Poisoned(Cure).HasCounterPoison && !Poisoned(Virus).HasCounterPoison, "the antidote is known by its number");
+        // Nobody has seen what one of these does to poison alone, so the warning stays.
+        Check(Poisoned(Virus, Whetstone).PendingPoisonDamage == 1 && Poisoned(Virus, Sword).PendingPoisonDamage == 1, "nothing is taken off for certain");
+        Check(Poisoned(1101101, Virus).PendingPoisonDamage == 2 && Poisoned(Virus, 1101101).PendingPoisonDamage == 2, "one more always stays, in any order");
+
+        var plan = With(Poisoned(Virus), 5, 6, 1, 2);
+        Check(plan.PoisonDecides && plan.BaseKoProbability >= 1 && plan.HealthAfterPoison == 1, "the virus takes the last HP");
+        plan = With(Poisoned(Virus, Cure), 5, 6, 1, 2);
+        Check(!plan.PoisonDecides && plan.BaseKoProbability == 0, "but not with the antidote");
+        var spared = Poisoned(Virus);
+        spared.FlatDamageReduction = 1;
+        plan = With(spared, 5, 6, 1, 2);
+        Check(!plan.PoisonDecides && plan.BaseKoProbability == 0, "nor if the hit takes nothing");
+    }
+
+    private static void CheckAirbag()
+    {
+        var chips = new List<int> { 50001, DefensePointMath.AirbagChip };
+        Check(DefensePointMath.AirbagReady(chips, 6) && DefensePointMath.AirbagReady(chips, 9), "six layers are enough");
+        Check(!DefensePointMath.AirbagReady(chips, 5) && !DefensePointMath.AirbagReady(chips, 0), "five are not");
+        Check(!DefensePointMath.AirbagReady(new List<int> { 50085 }, 9) && !DefensePointMath.AirbagReady(null, 9), "nor any without the chip");
+
+        var bag = new DefenseHazardContext { Airbag = true };
+        Check(bag.Taken(4, 5) == 4 && bag.Taken(5, 5) == 5 && bag.Taken(6, 5) == 0 && bag.Taken(60, 5) == 0, "only what is more than his HP is caught");
+        var less = new DefenseHazardContext { Airbag = true, FlatDamageReduction = 2 };
+        Check(less.Taken(7, 5) == 5 && less.Taken(8, 5) == 0, "counted after what states take off");
+        var more = new DefenseHazardContext { Airbag = true, FlatDamageIncrease = 2 };
+        Check(more.Taken(3, 5) == 5 && more.Taken(4, 5) == 0, "and after what they add");
+        var capped = new DefenseHazardContext { Airbag = true, CapOne = true };
+        Check(capped.Taken(60, 1) == 1, "one point is not more than one HP");
+
+        // 9 on 1 to 6 takes 3 to 8, and with 5 HP only a 4 is the end.
+        var plan = With(bag, 7, 0, 2, 5);
+        CheckLoss(plan, "airbag, 5 HP", 0, 5, 0, 0);
+        Check(Math.Abs(plan.BaseKoProbability - 1.0 / 6.0) < 1e-9 && plan.UsesAirbag, "airbag, 5 HP: exactly his HP is still the end");
+        Check(plan.SummaryLine.Contains("安全气囊") && plan.SummaryLine.Contains("消耗 6 层充能"), "and it says what that costs");
+        Check(plan.RecommendDodge, "a dodge is survived either way");
+        plan = With(bag, 7, 0, 2, 5, false);
+        Check(!plan.RecommendDodge && Math.Abs(plan.BaseKoProbability - 1.0 / 6.0) < 1e-9, "and he defends if he may not dodge");
+        plan = With(bag, 20, 0, 3, 5);
+        CheckLoss(plan, "airbag, a hard hit", 0, 0, 0, 0);
+        Check(plan.BaseKoProbability == 0 && plan.UsesAirbag, "a hit that is too hard for certain is survived for certain");
+        plan = With(bag, 5, 6, 1, 9);
+        CheckLoss(plan, "airbag, a weak hit", 1, 1, 6, 6);
+        Check(!plan.UsesAirbag && !plan.SummaryLine.Contains("安全气囊"), "nothing is said about it while no hit reaches that far");
+        plan = With(bag, 0, 20, 1, 1, false);
+        Check(plan.BaseKoProbability >= 0.9999 && plan.DefendLossMin == 1 && !plan.UsesAirbag, "the last HP is lost to the least damage");
+    }
+
+    // Every way the dice and the cards can fall, with any states.
+    private static void CheckStatesCounted()
+    {
+        var random = new Random(40012);
+        const int rounds = 3000;
+        int wrong = 0, wrongLoss = 0, wrongCards = 0, caught = 0, poisoned = 0;
+        string first = "";
+        for (int round = 0; round < rounds; round++)
+        {
+            int attack = random.Next(0, 20), defense = random.Next(0, 10), rolled = random.Next(3) == 0 ? random.Next(1, 7) : 0;
+            int hp = Math.Max(1, attack - defense + random.Next(-6, 7)), poison = random.Next(3) == 0 ? random.Next(1, 4) : 0;
+            int less = random.Next(2) == 0 ? random.Next(1, 5) : 0, extra = random.Next(2) == 0 ? random.Next(1, 4) : 0, cap = random.Next(8);
+            bool airbag = random.Next(2) == 0;
+            var hazard = new DefenseHazardContext { FlatDamageReduction = less, FlatDamageIncrease = extra, PendingPoisonDamage = poison, Airbag = airbag, CapOne = cap == 0, Immune = cap == 1 };
+            var hand = new List<HandFightCard>();
+            for (int i = random.Next(0, 3); i > 0; i--) hand.Add(random.Next(2) == 0 ? Middle : Large);
+            var plan = DefensePointMath.BuildAdvicePlan(KillProbabilityMath.Fixed(attack), KillProbabilityMath.Fixed(defense), rolled, hp, 0, hand, 9, true, hazard);
+            Func<int, int> loss = hit =>
+            {
+                int left = Math.Max(0, hit - less + extra);
+                if (cap == 0) left = Math.Min(1, left);
+                if (cap == 1) left = 0;
+                return airbag && left > hp ? 0 : left;
+            };
+            int lossMin = int.MaxValue, lossMax = 0, failMin = int.MaxValue, failMax = 0;
+            bool caughtOne = false;
+            Func<List<HandFightCard>, double> count = with =>
+            {
+                var guards = new List<int>();
+                Sums(guards, defense, with, 0);
+                int knocks = 0, all = 0;
+                lossMin = failMin = int.MaxValue;
+                lossMax = failMax = 0;
+                for (int a = 1; a <= 6; a++)
+                {
+                    if (rolled != 0 && a != rolled) continue;
+                    failMin = Math.Min(failMin, loss(attack + a));
+                    failMax = Math.Max(failMax, loss(attack + a));
+                    foreach (int guard in guards)
+                    for (int d = 1; d <= 6; d++)
+                    {
+                        int lost = loss(Math.Max(1, attack + a - guard - d));
+                        caughtOne |= airbag && cap > 1 && Math.Max(1, attack + a - guard - d) - less + extra > hp;
+                        lossMin = Math.Min(lossMin, lost);
+                        lossMax = Math.Max(lossMax, lost);
+                        all++;
+                        // What the poison takes after it, but with as little as nothing he is no worse off than after a dodge.
+                        if (lost > 0 && hp - lost - poison <= 0) knocks++;
+                    }
+                }
+                return knocks / (double)all;
+            };
+            string what = $"attack {attack} rolled {rolled} on {defense}, {hp} HP, poison {poison}, less {less}, more {extra}, cap {cap}, airbag {airbag}, {hand.Count} cards; ";
+            double bare = count(new List<HandFightCard>());
+            if (Math.Abs(plan.BaseKoProbability - bare) >= 1e-9) { wrong++; first += "odds: " + what; }
+            if (plan.DefendLossMin != lossMin || plan.DefendLossMax != lossMax || plan.DodgeFailLossMin != failMin || plan.DodgeFailLossMax != failMax) { wrongLoss++; first += "loss: " + what; }
+            if (caughtOne) caught++;
+            if (poison > 0) poisoned++;
+            if (plan.RecommendedCards.Count > 0 && Math.Abs(count(plan.RecommendedCards) - plan.BestCardKoProbability) > 0.0001) { wrongCards++; first += "cards: " + what; }
+        }
+        if (first.Length > 400) first = first.Substring(0, 400);
+        Check(wrong == 0 && wrongLoss == 0 && wrongCards == 0, $"{rounds} fights with states counted out, {wrong} with other odds, {wrongLoss} with other losses, {wrongCards} with other cards {first}");
+        Check(caught > 200 && poisoned > 200, $"enough of each kind: {caught} caught, {poisoned} poisoned");
     }
 
     private static void CheckMonsterDice()

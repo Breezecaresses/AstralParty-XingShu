@@ -171,6 +171,8 @@ namespace XingShuRuntime.Targeting
         public bool IsTauntingMonster;
         // Carries the mark (Buff 10470101) that the mandarin duck goes after.
         public bool IsPairMarked;
+        // Whoever comes past starts no fight (MonsterTargetMath.PassedInPeace). It may still steer there.
+        public bool IsPassedInPeace;
 
         internal void ReadBattleState(int? liveCrime, bool? liveNotSelectable,
             int initialCrime, bool initialNotSelectable)

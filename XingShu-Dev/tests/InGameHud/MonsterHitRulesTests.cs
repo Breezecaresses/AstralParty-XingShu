@@ -58,7 +58,10 @@ internal static class MonsterHitRulesTests
         scales.Observe(10261101, 1);
         Outcomes(scales, 10, "one scale absorbs two");
         Outcomes(scales, 15, "one scale with mark", mark: 1);
-        Check(Predict(scales, 1) == null && Predict(scales, 2, mark: 1) == null, "uncertain damage floor");
+        // It takes off from the least damage as well, down to nothing (counted in replays).
+        Outcomes(scales, 30, "the last HP behind a scale", 1);
+        Outcomes(scales, 30, "and with a mark", 2, mark: 1);
+        Outcomes(scales, 0, "the least damage does not get through", 1, 20);
         foreach (int buff in new[] { 10531201, 10551101 })
         {
             var shield = new MonsterHitRules();
@@ -69,12 +72,12 @@ internal static class MonsterHitRulesTests
             shield.Observe(buff, 5);
             Outcomes(shield, 0, "six reductions");
             shield.Observe(10141101, 1);
-            Check(Predict(shield) == null, "unknown simultaneous modifier order");
+            Outcomes(shield, 1, "less and more at once");
         }
         var platform = new MonsterHitRules();
         platform.Observe(10141101, 1);
         Outcomes(platform, 26, "platform vulnerability");
-        Check(Predict(platform, 2) == null, "amplification near floor");
+        Outcomes(platform, 36, "it adds to the least damage", 2, 20);
         platform.Observe(10141101, -1);
         Check(Predict(platform) == null, "malformed layer count");
         Dodges();
@@ -85,6 +88,8 @@ internal static class MonsterHitRulesTests
         Counted();
         Rules();
         Damage();
+        States();
+        Replays();
         Console.WriteLine("PASS: " + _checks + " monster hit checks");
     }
 
@@ -204,7 +209,8 @@ internal static class MonsterHitRulesTests
         var both = new MonsterHitRules();
         both.Observe(6020102, 1);
         both.Observe(10141101, 2);
-        Check(both.Note.Contains("-3") && both.Note.Contains("+2") && Predict(both) == null, "less and more at once");
+        Check(both.Note.Contains("-3") && both.Note.Contains("+2"), "less and more at once");
+        Outcomes(both, 15, "one less is left of them");
         var weak = new MonsterHitRules();
         weak.Observe(10141101, 2);
         Check(weak.Note.Contains("+2") && !weak.Note.Contains("-"), "only more");
@@ -282,7 +288,8 @@ internal static class MonsterHitRulesTests
                 if (fight.Dodge != 0 && fight.Dodge != MonsterHitRules.AnyPoint && d != fight.Dodge) continue;
                 double weight = (fight.Point != 0 ? 1 : fight.AttackDie[a]) * (fight.Dodge != 0 ? 1 : fight.DefenseDie[d]);
                 int damage = fight.Dodge == 0 ? Math.Max(1, attack - defense - d) + fight.Mark : d > a || d == 6 ? 0 : attack + fight.Mark;
-                if (damage > 0) damage += fight.Plus - fight.Less;
+                // Counted in replays: after the least damage of 1, and never below 0.
+                if (damage > 0) damage = Math.Max(0, damage + fight.Plus - fight.Less);
                 all += weight;
                 if (damage >= fight.Hp) knocks += weight;
                 least = Math.Min(least, damage);
@@ -373,25 +380,24 @@ internal static class MonsterHitRulesTests
     private static void Rules()
     {
         var random = new Random(30012);
-        int dodged = 0, disputed = 0;
+        int dodged = 0, near = 0;
         for (int round = 0; round < 4000; round++)
         {
             Fight fight = Any(random);
             MonsterHitRules rules = Ruled(random, fight);
             int layer = random.Next(1, 4), change = random.Next(6);
-            if (change == 0) { rules.Observe(10551101, layer); fight.Less = layer; }
-            if (change == 1) { rules.Observe(10141101, layer); fight.Plus = layer; }
+            if (change == 0 || change == 2) { rules.Observe(10551101, layer); fight.Less = layer; }
+            if (change == 1 || change == 2) { rules.Observe(10141101, change); fight.Plus = change; }
             var attack = Known(fight.Attack, fight.Attacks);
             var defense = Known(fight.Defense, fight.Defenses);
             var result = rules.Evaluate(attack.Min, attack.Max, defense.Min, defense.Max, fight.Hp, attack, defense, fight.Point, false, fight.Mark, fight.AttackDie == Fair ? null : Die(fight.AttackDie), Die(fight.DefenseDie), fight.More);
+            // Where the least damage and the states come together.
             int floor = 1 + fight.Mark;
-            bool unsure = fight.Less > 0 && fight.Hp <= floor || fight.Plus > 0 && fight.Hp > floor && fight.Hp - fight.Plus <= floor;
-            Check(result == null == unsure, "only near the least damage nobody can say: " + fight);
-            if (unsure) { disputed++; continue; }
+            if (fight.Less > 0 && fight.Hp <= floor || fight.Plus > 0 && fight.Hp > floor && fight.Hp - fight.Plus <= floor) near++;
             Check(Math.Abs(result.Expected - Fought(fight, out _, out _)) < 1e-9, "counted out: " + fight);
             if (fight.Dodge != 0 && fight.More > 0) dodged++;
         }
-        Check(dodged > 300 && disputed > 20, "enough of each kind: " + dodged + ", " + disputed);
+        Check(dodged > 300 && near > 20, "enough of each kind: " + dodged + ", " + near);
     }
 
     private static void Damage()
@@ -414,7 +420,11 @@ internal static class MonsterHitRulesTests
             {
                 var changed = rules;
                 changed.Observe(buff, 1);
-                Check(!changed.TryDamage(fight.MinAttack, fight.MaxAttack, fight.MinDefense, fight.MaxDefense, fight.Mark, Die(fight.AttackDie), Die(fight.DefenseDie), fight.More, out _, out _), "not certain with " + buff);
+                fight.Less = buff == 10551101 ? 1 : buff == 6020102 ? 3 : 0;
+                fight.Plus = buff == 10141101 ? 1 : 0;
+                Fought(fight, out least, out most);
+                Check(changed.TryDamage(fight.MinAttack, fight.MaxAttack, fight.MinDefense, fight.MaxDefense, fight.Mark, Die(fight.AttackDie), Die(fight.DefenseDie), fight.More, out from, out to) &&
+                    from == least && to == most, "takes " + least + " to " + most + ", not " + from + " to " + to + " with " + buff + ": " + fight);
                 changed.Observe(20000, 1);
                 Check(changed.TryDamage(fight.MinAttack, fight.MaxAttack, fight.MinDefense, fight.MaxDefense, fight.Mark, Die(fight.AttackDie), Die(fight.DefenseDie), fight.More, out from, out to) && from == 0 && to == 0, "nothing gets through: " + fight);
             }
@@ -424,5 +434,87 @@ internal static class MonsterHitRulesTests
         Check(plain.TryDamage(10, 10, 5, 5, 2, null, null, 0, out a, out b) && a == 3 && b == 12, "and two more with the mark");
         Check(plain.TryDamage(7, 7, 0, 0, 0, null, null, 50, out a, out b) && a == 6 && b == 19, "all-out on nothing takes 6 to 19");
         Check(Monster(1030).TryDamage(10, 10, 5, 5, 1, null, null, 0, out a, out b) && a == 0 && b == 17, "nothing or all of it");
+        var broken = new MonsterHitRules();
+        broken.Observe(10551101, -1);
+        Check(!broken.TryDamage(10, 10, 5, 5, 0, null, null, 0, out _, out _), "nobody can count layers below 0");
+    }
+
+    // What the texts of the states say, for players and for monsters. Written down here a second time on purpose.
+    private static void States()
+    {
+        foreach (int[] state in new[]
+        {
+            new[] { 8000001, -2 }, new[] { 5008202, -1 }, new[] { 5007002, -1 }, new[] { 5007502, -1 }, new[] { 4000301, -2 }, new[] { 1071101, -99 }, new[] { 1071102, -3 },
+            new[] { 6020102, -3 }, new[] { 3002001, -10 }, new[] { 2000801, 1 }, new[] { 4000401, 2 }, new[] { 3200501, 2 }, new[] { 1140101, 1 }, new[] { 1140102, 1 },
+            new[] { 10671302, 2 }, new[] { 1101101, 1 },
+        })
+        {
+            // Most of them come without a number of layers.
+            var rules = new MonsterHitRules();
+            rules.Observe(state[0], 0);
+            Check(rules.More - rules.Less == state[1] && (rules.More == 0 || rules.Less == 0), state[0] + " changes a hit by " + state[1]);
+            rules.Observe(state[0], 5);
+            Check(rules.More - rules.Less == state[1] * 2, state[0] + ": two of a kind count twice, layers do not");
+        }
+        foreach (int[] state in new[] { new[] { 5006001, -2 }, new[] { 1261101, -1 }, new[] { 10261101, -2 }, new[] { 10531201, -1 }, new[] { 10551101, -1 }, new[] { 10141101, 1 } })
+        {
+            var rules = new MonsterHitRules();
+            rules.Observe(state[0], 0);
+            Check(rules.More == 0 && rules.Less == 0 && rules.Note.Length == 0, state[0] + ": no layers are none");
+            rules.Observe(state[0], 3);
+            Check(rules.More - rules.Less == state[1] * 3, state[0] + " counts for every layer");
+        }
+        // Not in a fight, gone with the challenge, only at a distance, and what does not touch the damage.
+        foreach (int buff in new[] { 10781201, 20001, 1201302, 2000701, 3000601, 10081102, 2001901, 10006 })
+        {
+            var rules = new MonsterHitRules();
+            rules.Observe(buff, 1);
+            Check(rules.More == 0 && rules.Less == 0 && !rules.CapOne && !rules.Immune, buff + " changes no hit");
+        }
+        var marked = new MonsterHitRules();
+        marked.OnMark();
+        Check(marked.More == 1 && marked.Less == 0, "a mark on a player");
+        var hidden = new MonsterHitRules();
+        hidden.Observe(1030201, 0);
+        Check(hidden.Immune, "takes no damage");
+
+        // Only for one who attacks, and then for every layer.
+        var abyss = new MonsterHitRules();
+        abyss.Observe(1291202, 3);
+        Outcomes(abyss, 21, "the mark of the abyss is nothing to others");
+        abyss.Observe(1291202, 0, true);
+        Outcomes(abyss, 21, "and nothing without layers");
+        abyss.Observe(1291202, 1, true);
+        Outcomes(abyss, 26, "one layer adds one");
+        abyss.Observe(1291202, 2, true);
+        Check(abyss.More == 3, "and the others as well");
+        var weak = new MonsterHitRules();
+        weak.Observe(1140102, 0);
+        Outcomes(weak, 26, "one more for everybody");
+        Outcomes(weak, 36, "after the least damage", 2, 60);
+        Outcomes(weak, 0, "but no more than that", 3, 60);
+    }
+
+    // Whole hits from a replay: both sides with their dice, what the defender had, and what he lost.
+    private static void Replays()
+    {
+        Hit(11, 4, 5, 1, 4, 8000001);
+        Hit(7, 3, 4, 2, 0, 8000001, 5008202);
+        Hit(11, 5, 12, 3, 0, 8000001);
+    }
+
+    private static void Hit(int attack, int attackDie, int defense, int defenseDie, int lost, params int[] states)
+    {
+        var rules = new MonsterHitRules();
+        foreach (int state in states) rules.Observe(state, 0);
+        KillProbabilityMath.Distribution a = KillProbabilityMath.Fixed(attackDie), d = KillProbabilityMath.Fixed(defenseDie);
+        int points = attack - attackDie, guard = defense - defenseDie;
+        string what = attack + " on " + defense + " with " + string.Join(" and ", states);
+        Check(rules.TryDamage(points, points, guard, guard, 0, a, d, 0, out long least, out long most) && least == lost && most == lost, what + " takes " + lost + ", not " + least + " to " + most);
+        for (int hp = 1; hp <= 6; hp++)
+        {
+            var result = rules.Evaluate(points, points, guard, guard, hp, KillProbabilityMath.Fixed(points), KillProbabilityMath.Fixed(guard), attackDie, false, 0, null, d);
+            Check(result.Expected == (lost >= hp ? 1 : 0), what + " and " + hp + " HP");
+        }
     }
 }

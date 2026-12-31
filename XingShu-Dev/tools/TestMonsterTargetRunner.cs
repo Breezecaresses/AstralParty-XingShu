@@ -1492,6 +1492,37 @@ namespace XingShu.Tests
             AssertCheck("Case 85: 停在突击门上时，说明会换到怪物那一格",
                 LandingThreatMath.Title(atGate) == "停在这一格，怪物打不到" &&
                 LandingThreatMath.Remark(atGate, false) == "这一格是怪物突击门，选了怪物会换到它那一格。怪物的技能和新出现的怪物不算在内。", LandingThreatMath.Remark(atGate, false));
+
+            // Case 86: "No fight when others come past": nobody fights, but what does harm in passing still does
+            var floatingPlayers = new List<CandidatePlayer>
+            {
+                new CandidatePlayer(100L, 12, 0f, false, 0, true, true, true) { IsPassedInPeace = true },
+                new CandidatePlayer(200L, 5, 0f, false, 1, true, true, true),
+            };
+            LandingThreatResult Float(int hero, int node, long who = 100L) => LandingThreatMath.EvaluateLandingTile(line12, null, floatingPlayers, who, node,
+                new List<LandingMonsterActor> { new LandingMonsterActor { MonsterId = 9030L, HeroId = hero, Name = "怪", CurrentNode = 0, ForwardSteps = new[] { 1 } } });
+            AssertCheck("Case 86: 飘浮、交战回避时怪物经过不打，说明状态消失以后会变；狂躁红灵(1008)、糖果皮纳塔(1040)照样提醒",
+                Float(1003, 3).TargetUntargetable && Float(1003, 3).Threats.Count == 0 &&
+                LandingThreatMath.Title(Float(1003, 3)) == "停在这一格，不会被怪物挑战" &&
+                LandingThreatMath.Remark(Float(1003, 3), false) == "不能被挑战的状态消失以后，结果会变。怪物的技能不算在内。" &&
+                Float(1008, 3).Percent == 100 && Float(1040, 3).Percent == 100,
+                Describe(Float(1003, 3)) + " / " + Describe(Float(1008, 3)));
+
+            // Case 87: They do not shield whoever stands behind them
+            floatingPlayers[0] = new CandidatePlayer(100L, 2, 0f, false, 0, true, true, true) { IsPassedInPeace = true };
+            AssertCheck("Case 87: 飘浮的人不挡路，后面的队友照样会被打到",
+                Float(1003, 5, 200L).Percent == 60 && !Float(1003, 5, 200L).TargetUntargetable, Describe(Float(1003, 5, 200L)));
+
+            // Case 88: The badge and the landing note look as far as each other
+            bool sameRange = true;
+            foreach (int extra in new[] { -12, -9, -2, 0, 2 })
+            {
+                int reach = MonsterTargetPreview.Budget(1006, -1, true, extra);
+                slowMonster[0].ExtraMovePoint = extra;
+                for (int node = 1; node <= 12; node++)
+                    sameRange &= (LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, node, slowMonster).Threats.Count == 1) == (node <= reach);
+            }
+            AssertCheck("Case 88: 名牌投骰前推演的格数和落点预告最远能到的格数一致，带上移动加减", sameRange, "reach");
         }
 
         private static bool Near(double a, double b) => Math.Abs(a - b) < 1e-9;

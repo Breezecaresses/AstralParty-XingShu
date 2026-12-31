@@ -48,15 +48,19 @@ internal static class PlayerStarBuffPolicy
         string desc)
     {
         string text = (name ?? "") + "\n" + (desc ?? "");
+        if (Harms(buffId))
+        {
+            return StarBuffCategory.Debuff;
+        }
         if (ContainsAny(text, MoveKeywords))
         {
             return StarBuffCategory.Move;
         }
-        if (hasPoisonOrCurseTag || ContainsAny(text, DebuffKeywords))
+        if (hasPoisonOrCurseTag || buffId != CursedSwordCounter && ContainsAny(text, DebuffKeywords))
         {
             return StarBuffCategory.Debuff;
         }
-        if (isPropertyBuff || buffTypeValue == 2 || buffTypeValue == 3 || buffId >= 100000)
+        if (isPropertyBuff || buffTypeValue == 2 || buffTypeValue == 3 || buffTypeValue != 5 && ComesFromHero(buffId))
         {
             return StarBuffCategory.Hero;
         }
@@ -70,6 +74,33 @@ internal static class PlayerStarBuffPolicy
         }
         return StarBuffCategory.Other;
     }
+
+    // Counts what the sword has struck down. It is named after a curse, but is none.
+    private const int CursedSwordCounter = 5003701;
+
+    // Their texts say what they do, but not in words that are only used for something bad.
+    private static bool Harms(int buffId)
+    {
+        switch (buffId)
+        {
+            case 1140101: // 宿命回响
+            case 1280101: // 护甲击碎
+            case 1280201:
+            case 2001901: // 过期便当
+            case 3000601: // 致命病毒
+            case 3001801: // 口袋漏了
+            case 4000401: // 霉运
+            case 6015202: // 关注2
+            case 6015203: // 红牌惩罚
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // A state of a hero has the number of the hero in front. Those of cards, chips, events and maps lie between.
+    private static bool ComesFromHero(int buffId) =>
+        buffId >= 1000000 && buffId < 2000000 || buffId >= 3010000 && buffId < 3100000 || buffId >= 10000000;
 
     internal static string GetCategoryLabel(StarBuffCategory category)
     {

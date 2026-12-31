@@ -333,8 +333,9 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         // Collect self chips & buff stacks once for Mimi + Stacked Damage
         CollectOwnedRelics(self, _ownedRelicsBuffer);
         int healStacks = ReadSelfHealStacks(self);
-        int starlightStacks = ReadSelfBuffByNameOrIcon(self, "星光", "kva0b2");
-        int electricStacks = ReadSelfBuffByNameOrIcon(self, "电流", "y4hks8r");
+        // These two are never in the list of states, only in the properties.
+        int starlightStacks = ReadLayers(self.Property?.SalaryCount);
+        int energyStacks = ReadLayers(self.Property?.EnergyNum);
         int superEnergyStacks = ReadSelfBuffByNameOrIcon(self, "超强精力", "");
         bool hasBlueCurse = HasSelfBuffName(self, "青之诅咒");
 
@@ -441,7 +442,7 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
                 Gold = gold,
                 HealStacks = healStacks,
                 StarlightStacks = starlightStacks,
-                ElectricStacks = electricStacks,
+                ElectricStacks = energyStacks,
                 SuperEnergyStacks = superEnergyStacks,
                 HasBlueCurse = hasBlueCurse,
                 MaxMonsterMarkStacks = maxMonsterMark,
@@ -517,6 +518,8 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         return Math.Max(propCure, dictCure);
     }
 
+    private static int ReadLayers(PropertyData<int> data) => data?.property != null ? Math.Max(0, data.property.Value) : 0;
+
     private static int ReadSelfBuffByNameOrIcon(BattlePlayerData unit, string nameMatch, string iconToken)
     {
         int best = 0;
@@ -531,7 +534,8 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
                 || (!string.IsNullOrEmpty(iconToken) && bIcon.IndexOf(iconToken, StringComparison.OrdinalIgnoreCase) >= 0);
             if (hit)
             {
-                best = Math.Max(best, Math.Max(1, b.Progress));
+                // A state can stay with no layers left, and then it adds nothing.
+                best = Math.Max(best, b.Progress);
             }
         }
         return best;
