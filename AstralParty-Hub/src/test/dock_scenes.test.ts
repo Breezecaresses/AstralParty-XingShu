@@ -3,6 +3,7 @@ import { draw, rareSeen, sceneNow } from '../xs/launcher/scenes/dockFigures.ts';
 import { RARE } from '../xs/launcher/scenes/rare/index.ts';
 import { beatOf, pokesOf } from '../xs/launcher/scenes/scene.ts';
 import type { Scene } from '../xs/launcher/scenes/scene.ts';
+import { album, noteSeen, readAlbum } from '../xs/launcher/scenes/album.ts';
 import { SCENES, scenesOn } from '../xs/launcher/scenes/scenes.ts';
 import { seasonOf } from '../xs/launcher/scenes/season.ts';
 import { HIGH, Stage, WIDE, figureInks } from '../xs/launcher/scenes/stage.ts';
@@ -121,5 +122,13 @@ for (let i = 0; i < 20000; i += 1) {
   if (one.season === 'spring') springs += 1;
 }
 assert.ok(Math.abs(springs / 20000 - 0.7) < 0.02, `春节的占了 ${springs / 200}%`);
+
+// 看过哪些：只记第一次的日子；记录坏了、混进别的东西时不出错。
+noteSeen(['teru'], on('2027-01-01'));
+noteSeen(['teru', 'foxfire'], on('2027-01-09'));
+assert.deepEqual(album(), { teru: '2027-01-01', foxfire: '2027-01-09' });
+for (const text of [null, '', '{', '[]', '1', 'null']) assert.deepEqual(readAlbum(text), {});
+assert.deepEqual(readAlbum('{"teru":"2027-01-01","owl":5,"a b":"2027-01-01","lion":"<b>"}'), { teru: '2027-01-01' });
+for (const scene of [...SCENES, ...RARE]) assert.ok(readAlbum(JSON.stringify({ [scene.id]: '2027-01-01' }))[scene.id], scene.id);
 
 console.log(`dock scenes passed: ${SCENES.length} + ${RARE.length}`);

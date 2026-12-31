@@ -1,24 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDot } from '../../web/figures/Figure';
+import { noteSeen } from './album';
 import { rareSeen, sceneNow } from './dockFigures';
+import { paint } from './paint';
 import { beatOf, pokesOf, type Scene } from './scene';
 import { scenesOn } from './scenes';
-import { HIGH, Stage, WIDE } from './stage';
+import { HIGH, WIDE } from './stage';
 import { facing, watchHands } from './watching';
 import './dockScene.css';
 
-function paint(canvas: HTMLCanvasElement, scene: Scene, beat: number, poke?: number) {
-  const ink = canvas.getContext('2d');
-  if (!ink) return;
-  const stage = new Stage();
-  scene.draw(stage, beat, poke);
-  ink.clearRect(0, 0, WIDE, HIGH);
-  stage.cells.forEach((cell, i) => {
-    if (!cell) return;
-    ink.fillStyle = cell;
-    ink.fillRect(i % WIDE, Math.floor(i / WIDE), 1, 1);
-  });
-}
+/** 看了这么多秒，就算看过平常的场景。 */
+const ENOUGH = 3;
 
 /**
  * 一个会动的小场景。点一下，里面的人有个反应。
@@ -59,7 +51,7 @@ export function SceneView({ scene, rare, resting, zh }: { scene: Scene; rare?: S
       if (now.poke !== undefined) now.poke = now.poke + 1 < pokesOf(on) ? now.poke + 1 : undefined;
       if (!still) now.beat = (now.beat + 1) % on.beats;
       const next = waiting.current;
-      if (on === scene && next && !still && now.beat === (next.joins ?? 0) && hands?.busy() && facing()) {
+      if (on === scene && next && !still && now.beat === (next.joins ?? 0) && hands?.busy() && box.offsetWidth && facing()) {
         at.current = { beat: 0, poke: now.poke === undefined ? undefined : now.poke * 2 };
         setOn(next);
         return;
@@ -70,9 +62,10 @@ export function SceneView({ scene, rare, resting, zh }: { scene: Scene; rare?: S
         return;
       }
       // 最好看的那一下人还在，才算看到了。
-      if (on !== scene && now.beat === on.still && facing()) {
+      if (on !== scene && now.beat === on.still && box.offsetWidth && facing()) {
         waiting.current = undefined;
         rareSeen();
+        noteSeen([scene.id, on.id]);
       }
       // 停着的时候点的，演完那一下就停。
       const done = still && now.poke === undefined;
@@ -88,6 +81,19 @@ export function SceneView({ scene, rare, resting, zh }: { scene: Scene; rare?: S
     };
     return stop;
   }, [scene, on, resting, pokes]);
+
+  // 窗口在最前面，这个场景也露着，才算在看。窗口窄时它是收起来的。
+  useEffect(() => {
+    let seen = 0;
+    const timer = window.setInterval(() => {
+      if (!canvas.current?.offsetWidth || !facing()) return;
+      seen += 1;
+      if (seen < ENOUGH) return;
+      window.clearInterval(timer);
+      noteSeen([scene.id]);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [scene]);
 
   const name = zh ? on.name.zh : on.name.en;
   return (
