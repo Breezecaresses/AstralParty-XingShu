@@ -60,6 +60,20 @@ class ShopCoins(unittest.TestCase):
         self.assertIn("ATMWindow", HELPERS.split("private static void TickPoorShop(", 1)[1][:400])
         self.assertIn("ATMWindow", HELPERS.split("private static GObject ShopExit(", 1)[1][:300])
 
+    def test_the_card_shop_is_not_left_before_its_clock_runs(self):
+        # Its clock is set last. Left before that, it would run for a request that is over, and end the visit to another shop.
+        exit_ = HELPERS.split("private static GObject ShopExit(", 1)[1].split("private static bool ClockRuns(", 1)[0]
+        self.assertIn("kind == ShopKind.Cards && !CardClock.Ready(land?.CardShopAction, ClockRuns(", exit_)
+        clock = HELPERS.split("private static bool ClockRuns(", 1)[1][:700]
+        for part in ("IsCampaign()", "MapType == 10", "MapType == 13", ".Contains("):
+            self.assertIn(part, clock)
+        # Not every build of the game has this one.
+        self.assertNotIn("IsHeroTrial", clock)
+
+    def test_the_wait_follows_the_speed_of_the_game(self):
+        poor = HELPERS.split("private static void TickPoorShop(", 1)[1][:2200]
+        self.assertIn("skip.Leaves(offer, gold, now, SkipAnimationRuntime.ClockSpeed, out bool first)", poor)
+
     def test_every_offer_and_every_chip_reaches_the_book(self):
         self.assertIn("OwnShops.Observe(model);", OBSERVER)
         self.assertIn("OwnShops.Bought(model);", OBSERVER)
