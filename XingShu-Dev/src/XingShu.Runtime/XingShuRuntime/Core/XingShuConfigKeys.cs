@@ -1090,4 +1090,12 @@ internal static class XingShuConfigKeys
 	internal const string CardArtChoicesDefault = "";
 	internal const string CardArtCropMode = "XINGSHU_CARD_ART_CROP_MODE";
 	internal const int CardArtCropModeDefault = 0; // 0=居中铺满裁剪, 1=完整显示留边
+
+	// 任务面板独立模块（mission-panel：局内菜单和建房页里查看活动任务的进度）
+	internal const string MissionPanelEnabled = "XINGSHU_MISSION_PANEL_ENABLED";
+	internal const bool MissionPanelEnabledDefault = true;
+	internal const string MissionPanelMenu = "XINGSHU_MISSION_PANEL_MENU";
+	internal const bool MissionPanelMenuDefault = true;
+	internal const string MissionPanelRoom = "XINGSHU_MISSION_PANEL_ROOM";
+	internal const bool MissionPanelRoomDefault = true;
 }

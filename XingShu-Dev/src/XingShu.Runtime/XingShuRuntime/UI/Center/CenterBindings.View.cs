@@ -28,6 +28,7 @@ private static void BindView(CenterStore s)
     BindViewCamera(s);
     BindViewFps(s);
     BindViewSubtitles(s);
+    BindViewMissionPanel(s);
     BindViewNickname(s);
     BindViewLobby(s);
     BindViewPortraitChoice(s);
@@ -280,6 +281,15 @@ private static void BindViewSubtitles(CenterStore s)
         VoiceSubtitle.VoiceSubtitleRuntime runtime = VoiceSubtitle.VoiceSubtitleRuntime.Instance;
         if (runtime != null) runtime.OpenAdjustBar();
     });
+}
+
+// ── mission-panel ──
+
+private static void BindViewMissionPanel(CenterStore s)
+{
+    s.Switch("mission-panel/on", () => MissionPanelRuntime.IsEnabled, on => MissionPanelRuntime.IsEnabled = on, XingShuConfigKeys.MissionPanelEnabledDefault);
+    s.Switch("mission-panel/esc", () => MissionPanelRuntime.ShowInMenu, on => MissionPanelRuntime.ShowInMenu = on, XingShuConfigKeys.MissionPanelMenuDefault);
+    s.Switch("mission-panel/room", () => MissionPanelRuntime.ShowInRoom, on => MissionPanelRuntime.ShowInRoom = on, XingShuConfigKeys.MissionPanelRoomDefault);
 }
 
 // ── color-nickname ──

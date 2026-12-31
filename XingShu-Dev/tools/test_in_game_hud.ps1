@@ -14,6 +14,7 @@ $taskHead = 'Utilities/PlayerHeadLayout', 'Utilities/PlayerHeadShape', 'Engine/M
 $taskTests = [ordered]@{
     'InGameHud/StatsBoardTests' = 'Utilities/StatsBoardData', 'Utilities/StatsBoardSheet', 'Utilities/StatsBoardLook', 'Utilities/StatsReport', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/TeamPickTests' = 'Utilities/StepAside', 'Utilities/TeamPickLook', 'Utilities/TeamPickSettings', 'Utilities/StatsBoardData', 'Utilities/StatsBoardSheet', 'Utilities/StatsBoardLook', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
+    'InGameHud/MissionPanelTests' = 'Utilities/MissionPanelRules', 'Utilities/MissionPanelLook', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     '../tools/MatchLifecycleTests/SelectionShowcaseStoreTests' = 'MatchPort/SelectionShowcaseStore', 'MatchPort/SelectionShowcaseLayoutPolicy'
     'InGameHud/HeroPickTests' = 'Utilities/HeroPickLayout', 'Utilities/HeroPickDraw', 'Utilities/StatsBoardSheet', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/RoomSeatTests' = 'Utilities/RoomSeatLayout', 'Utilities/HeroPickLayout', 'Utilities/HeroPickDraw', 'Utilities/StatsBoardSheet', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'

@@ -341,6 +341,7 @@ namespace XingShuRuntime.UI
             29, // 技能选牌透视 (skill-choice-showcase)
             32, // 组队开黑查询 (party-detector)
             42, // 局内查看主页 (battle-profile)
+            48, // 任务面板 (mission-panel)
             19, // 信誉与车队 (credit-guard)
             16, // 角色状态 (player-combat-hud)
             17, // 角色Buff (player-star-buffs)
@@ -415,7 +416,10 @@ namespace XingShuRuntime.UI
             "局内查看主页",   // 42
             "跳过动画",       // 43
             "立绘版本",       // 44
-            "自定义手牌"      // 45
+            "自定义手牌",     // 45
+            "",               // 46
+            "",               // 47
+            "任务面板"        // 48
         };
 
         internal static void Install(GameObject host)
@@ -2218,6 +2222,7 @@ namespace XingShuRuntime.UI
                 case 43: return LauncherModules.CanLoad("SkipAnimationRuntime");
                 case 44: return LauncherModules.CanLoad("PortraitChoiceRuntime");
                 case 45: return LauncherModules.CanLoad("CardArtChoiceRuntime");
+                case 48: return LauncherModules.CanLoad("MissionPanelRuntime");
                 default: return true;
             }
         }

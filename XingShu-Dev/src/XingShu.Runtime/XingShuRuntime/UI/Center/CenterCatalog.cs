@@ -598,6 +598,15 @@ internal static class CenterCatalog
         },
         new CenterFeature
         {
+            Group = "view", Id = "mission-panel", Tab = 48, Title = "任务|面板", Old = "任务进度 活动任务 极限学院 刷任务",
+            What = "查看当前活动的任务还差几次。格子表示次数：黄色是以前刷的，粉色是这一局打到的，带星的有奖励。",
+            First = new[]
+            {
+                S("esc", "局内菜单里显示", "电脑按 Esc，手机点左上角的菜单"), S("room", "建房和等人时显示", "建房页多一个“任务”页签，房间里在房间号旁边多一个按钮"),
+            },
+        },
+        new CenterFeature
+        {
             Group = "view", Id = "color-nickname", Tab = 33, Title = "彩色|名字", Old = "彩色动态名字 炫彩 流光",
             What = "把你的名字变成彩色，也可以给所有玩家用。只有你自己看得到。",
             First = new[]
