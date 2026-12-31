@@ -1607,7 +1607,15 @@ namespace XingShuRuntime.Social
             {
                 DisposeQuickBar();
                 _quickBar = new RoomQuickBar(
-                    new QuickBarHome(ui, () => ui.btn_OpenCreateRoom, () => (ui.com_CreateRoom as UICom_CreateRoom)?.btn_CreateRoom),
+                    new QuickBarHome
+                    {
+                        Panel = ui,
+                        InList = () => ui.btn_OpenCreateRoom,
+                        Join = () => ui.com_QuickJoin,
+                        SettingUp = () => (ui.com_CreateRoom as UICom_CreateRoom)?.btn_CreateRoom,
+                        Rules = () => (ui.com_CreateRoom as UICom_CreateRoom)?.com_RoomSetting,
+                        Map = () => (ui.com_CreateRoom as UICom_CreateRoom)?.com_MapInfo
+                    },
                     QuickBarName,
                     () => FromBar(() =>
                     {

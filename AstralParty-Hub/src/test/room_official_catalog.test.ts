@@ -8,8 +8,11 @@ import {
   applyModeSelection,
   buildCreateRoomPayload,
   buildInviteCopyText,
+  clampDifficulty,
   createDefaultOfficialDraft,
   getMapsForMode,
+  hasExtreme,
+  inExtremeSeason,
 } from '../pages/room/roomTemplateData.ts';
 
 // 1. Strictly expose the 6 game-supported official modes (4, 1, 3, 7, 11, 12).
@@ -30,9 +33,22 @@ assert.deepEqual(
 );
 assert.deepEqual(
   DIFFICULTY_OPTIONS.map((d) => d.id),
-  [0, 1, 2, 3],
-  'Co-op difficulties must expose permanent 0..3 tiers without seasonal Extreme (4)',
+  [0, 1, 2, 3, 4],
+  'Co-op difficulties are the four permanent tiers and Extreme (4)',
 );
+
+// Extreme is only offered where the game reports it open, or where the room already is one.
+const lobbyNow = { inRoom: false, mapId: 0, difficulty: 0, extremeMaps: [82012] };
+assert.equal(hasExtreme(82012, lobbyNow), true);
+assert.equal(hasExtreme(82017, lobbyNow), false);
+assert.equal(hasExtreme(82012, null), false, 'nothing is known before the game connects');
+assert.equal(hasExtreme(82012, { inRoom: false, mapId: 0, difficulty: 0 }), false, 'an older plugin does not report it');
+assert.equal(hasExtreme(82007, { inRoom: true, mapId: 82007, difficulty: 4, extremeMaps: [] }), true);
+assert.equal(hasExtreme(82008, { inRoom: true, mapId: 82007, difficulty: 4, extremeMaps: [] }), false);
+assert.deepEqual(['2026-12-30T19:00:00Z', '2026-12-31T00:00:00Z', '2027-01-27T15:00:00Z', '2027-01-27T17:00:00Z'].map((at) => inExtremeSeason(82012, Date.parse(at))), [false, true, true, false]);
+assert.equal(inExtremeSeason(82017, Date.parse('2026-12-31T00:00:00Z')), false);
+assert.deepEqual([-1, 2, 4, 9].map((level) => clampDifficulty(level)), [0, 2, 4, 4]);
+assert.deepEqual([-1, 2, 4, 9].map((level) => clampDifficulty(level, false)), [0, 2, 3, 3]);
 
 // 2. Mode 4 Co-op Challenge includes all 9 official maps including 82017 森秋幻境.
 const coopMaps = getMapsForMode(4);

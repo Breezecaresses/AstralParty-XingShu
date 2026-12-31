@@ -29,6 +29,21 @@ SOURCE_CATALOG = None
 GAME_DATA = Path('E:/Steam/steamapps/common/Astral Party/8vJXn6CN/AstralParty_CN_Data')
 
 
+def map_difficulties(row, sets):
+    """The difficulties of a map. It names one set of them or several, one of which is drawn for each match:
+    what differs between them is listed together. Most sets go by the number of their map, not all do."""
+    merged = {}
+    for set_id in row.get('DifficultyIds') or [row['Id']]:
+        for level in sets.get(set_id, []):
+            known = merged.setdefault(level.get('Index', 0), {**level, 'MonsterIds': {}, 'PveMissions': [], 'ProgressEvents': [], 'MutatorPool': []})
+            for key, weight in level.get('MonsterIds', {}).items():
+                known['MonsterIds'].setdefault(key, weight)
+            for field in ('PveMissions', 'ProgressEvents', 'MutatorPool'):
+                value = level.get(field, [])
+                known[field] += [i for i in (value if isinstance(value, list) else [value]) if i not in known[field]]
+    return [merged[index] for index in sorted(merged)]
+
+
 def varint(data, pos):
     value = shift = 0
     while pos < len(data) and shift < 70:
@@ -253,7 +268,7 @@ def main():
     for r in tables['Map']['Infos']:
         mid = r['Id']
         ds = []
-        for d in difficulties.get(mid, []):
+        for d in map_difficulties(r, difficulties):
             index = d.get('Index', 0)
             ds.append(dict(index=index, name=f'难度 {index + 1}', description=text('GameMode', 20001 + index), turnLimit=d.get('ProgressLimit', 0),
                            monsters=[monster(int(i)) for i in d.get('MonsterIds', {})],

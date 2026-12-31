@@ -146,7 +146,7 @@ pub(crate) fn build_bridge_payload(
         "roomName": clean_text(&req.room_name, 36),
         "mode": req.mode,
         "mapId": req.map_id,
-        "difficulty": req.difficulty.clamp(0, 3),
+        "difficulty": req.difficulty.clamp(0, crate::in_game_room::MAX_DIFFICULTY),
         "upgradePlan": req.upgrade_plan.clamp(1, 6),
         "timePlan": req.time_plan.clamp(1, 3),
         "speedType": req.speed_type.clamp(1, 2),
@@ -449,6 +449,15 @@ mod tests {
             ..Default::default()
         });
         sess
+    }
+
+    #[test]
+    fn every_difficulty_of_the_game_reaches_it() {
+        for (asked, sent) in [(-1, 0), (0, 0), (3, 3), (4, 4), (9, 4)] {
+            let mut req = sample_req();
+            req.difficulty = asked;
+            assert_eq!(build_bridge_payload("id", &req, "create", 0)["difficulty"], sent);
+        }
     }
 
     #[test]

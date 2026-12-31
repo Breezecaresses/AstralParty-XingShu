@@ -8,8 +8,11 @@ import {
   THINK_TIME_OPTIONS,
   UPGRADE_PLAN_OPTIONS,
   applyModeSelection,
+  clampDifficulty,
   createDefaultOfficialDraft,
   getMapForMode,
+  hasExtreme,
+  inExtremeSeason,
   getMapsForMode,
   getModeSpec,
   type ActiveOfficialRoom,
@@ -54,6 +57,8 @@ export interface RoomSnapshot {
   isHost: boolean;
   maxPlayers: number;
   players: RoomPlayer[];
+  /** 现在能开“极限”的地图，账号已解锁的才算。旧版插件不报。 */
+  extremeMaps?: number[];
 }
 
 interface RoomCommandResult {
@@ -181,7 +186,23 @@ export function useRoom(installationId: string, uid: string, zh: boolean) {
   // 切目录的这次渲染也不能让页面把旧快照里的密码写回新单。
   const concealed = checkingPlayer || switching;
   const state = concealed ? null : currentState;
-  const draft = concealed ? createDefaultOfficialDraft() : currentDraft;
+  const written = concealed ? createDefaultOfficialDraft() : currentDraft;
+  const writtenMap = getMapForMode(written.modeId, written.mapId).id;
+  // 游戏在大厅里就听它的。没开、还在登录或在对局里时按开放期算，不然没开游戏的人看不到这一档。
+  const reported = Boolean(state?.connected && state.matchState === 'LOBBY' && state.snapshot);
+  const extremeOpen = hasExtreme(writtenMap, state?.snapshot) || (!reported && inExtremeSeason(writtenMap));
+  // 选了“极限”又换到没有这一档的地图：当场按“疯狂”算，下面的 effect 再写进单子。
+  const draft = !extremeOpen && written.difficulty > clampDifficulty(written.difficulty, false)
+    ? { ...written, difficulty: clampDifficulty(written.difficulty, false) }
+    : written;
+  // 只在显示时改、单子里仍留着“极限”的话，应用以后单子和房间对不上，换回那张图还会自己变成极限。
+  // 只是断线时不动单子：游戏连回来，那张图可能仍开着。
+  const lastMap = useRef(writtenMap);
+  const lowered = draft !== written && (Boolean(state?.snapshot) || lastMap.current !== writtenMap);
+  useLayoutEffect(() => {
+    lastMap.current = writtenMap;
+    if (lowered) setDraft((previous) => ({ ...previous, difficulty: clampDifficulty(previous.difficulty, false) }));
+  }, [lowered, writtenMap]);
   const [fillBots, setFillBots] = useState(false);
   const [lobbyMode, setLobbyMode] = useState(4);
   const [lobbyRooms, setLobbyRooms] = useState<LobbyRoomSummary[] | null>(null);
@@ -395,7 +416,7 @@ export function useRoom(installationId: string, uid: string, zh: boolean) {
             ...previous,
             modeId: room.mode > 0 ? room.mode : previous.modeId,
             mapId: room.mapId > 0 ? room.mapId : previous.mapId,
-            difficulty: Math.max(0, Math.min(3, room.difficulty ?? previous.difficulty)),
+            difficulty: clampDifficulty(room.difficulty ?? previous.difficulty),
             upgradePlan: room.upgradePlan > 0 ? room.upgradePlan : previous.upgradePlan,
             timePlan: room.timePlan > 0 ? room.timePlan : previous.timePlan,
             speedType: typeof room.speedType === 'number' && room.speedType > 0 ? room.speedType : previous.speedType,
@@ -587,7 +608,7 @@ export function useRoom(installationId: string, uid: string, zh: boolean) {
   const rules = () => ({
     roomPwd: draft.password.trim().slice(0, 12),
     mapId: map.id,
-    difficulty: mode.hasDifficulty ? Math.max(0, Math.min(3, Math.trunc(draft.difficulty))) : 0,
+    difficulty: mode.hasDifficulty ? clampDifficulty(draft.difficulty, extremeOpen) : 0,
     upgradePlan: mode.hasUpgrade ? draft.upgradePlan : mode.defaultUpgrade,
     timePlan: draft.timePlan,
     speedType: draft.speedType,
@@ -754,6 +775,8 @@ export function useRoom(installationId: string, uid: string, zh: boolean) {
     mode,
     maps,
     map,
+    extremeOpen,
+    extremeReported: reported,
     modeOpen,
     fillBots: concealed ? false : fillBots,
     setFillBots,

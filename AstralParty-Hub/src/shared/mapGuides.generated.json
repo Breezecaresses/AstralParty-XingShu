@@ -3311,7 +3311,1639 @@
       "image": "UT_MapPreview_012",
       "sceneImage": "UT_MapScene_012",
       "source": "official-config",
-      "difficulties": [],
+      "difficulties": [
+        {
+          "index": 0,
+          "name": "难度 1",
+          "description": "适合新手的入门难度<img src='ui://m6sn3r22gyhsq3m' width='50' height='50'/>\n轻松友好的游戏体验\n敌人为标准强度",
+          "progressLimit": 18,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1023,
+              "name": "魔法茶壶",
+              "image": "UT_AccountHeadShot_Monster_11",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "生气的时候会咕嘟咕嘟冒泡，那可是开水！",
+              "priority": null,
+              "baseHp": 10,
+              "baseAttack": 3,
+              "baseDefense": 1,
+              "skills": [
+                {
+                  "id": 102311,
+                  "name": "热茶饮品",
+                  "description": "被击倒后，恢复击倒者[color=#91e1ff]2[/color]点生命值。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 32042,
+              "name": "学院戒严！",
+              "description": "刷新1个果冻战士，3个魔法茶壶",
+              "image": "UT_MapEvent_32042",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 32048,
+              "name": "明胶追击",
+              "description": "刷新1个果冻巫师，1个魔法茶壶。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                4
+              ]
+            },
+            {
+              "id": 32045,
+              "name": "原罪现身",
+              "description": "代理院长登场",
+              "image": "UT_MapEvent_32045",
+              "triggerParams": []
+            },
+            {
+              "id": 32049,
+              "name": "茶话会",
+              "description": "刷新2个果冻护卫，2个魔法茶壶。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                10
+              ]
+            },
+            {
+              "id": 32043,
+              "name": "严阵以待",
+              "description": "刷新1个果冻战士，2个果冻护卫",
+              "image": "UT_MapEvent_32043",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 32046,
+              "name": "检举揭发",
+              "description": "学院安全官登场，所有玩家获得一张【是他干的】",
+              "image": "UT_MapEvent_32046",
+              "triggerParams": []
+            }
+          ],
+          "missionIds": [
+            320390,
+            320410,
+            320420,
+            320430,
+            320400,
+            320450
+          ],
+          "missions": [
+            {
+              "id": 320390,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "进入魔法图书馆，所有角色获得6星币",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 320390,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1020
+                ],
+                "MissionParam": [
+                  1
+                ],
+                "RewardDescID": 3203901,
+                "RewardParam": [
+                  2,
+                  32045,
+                  6
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320410,
+              "name": "击倒 魔法茶壶 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 320410,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1023
+                ],
+                "MissionParam": [
+                  3
+                ],
+                "RewardDescID": 3202101,
+                "RewardParam": [
+                  1
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320420,
+              "name": "击倒 魔法茶壶 ×8",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1，进度-1",
+              "failure": "",
+              "count": 8,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 320420,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1023
+                ],
+                "MissionParam": [
+                  8
+                ],
+                "RewardDescID": 3203801,
+                "RewardParam": [
+                  2,
+                  -1
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320430,
+              "name": "击倒 果冻护卫 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 320430,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1021
+                ],
+                "MissionParam": [
+                  2
+                ],
+                "RewardDescID": 3203601,
+                "RewardParam": [
+                  2
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320400,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "进入魔法图书馆，所有角色获得6星币",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 320400,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1020
+                ],
+                "MissionParam": [
+                  1
+                ],
+                "RewardDescID": 3203901,
+                "RewardParam": [
+                  1,
+                  32046,
+                  6
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320450,
+              "name": "击倒 果冻护卫 ×4",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 4,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 320450,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1021
+                ],
+                "MissionParam": [
+                  4
+                ],
+                "RewardDescID": 3203601,
+                "RewardParam": [
+                  2
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 1,
+          "name": "难度 2",
+          "description": "适合有经验的玩家<img src='ui://m6sn3r22gyhsq3h' width='50' height='50'/>\n需要熟悉基础玩法\n敌人小幅加强",
+          "progressLimit": 17,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1023,
+              "name": "魔法茶壶",
+              "image": "UT_AccountHeadShot_Monster_11",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "生气的时候会咕嘟咕嘟冒泡，那可是开水！",
+              "priority": null,
+              "baseHp": 10,
+              "baseAttack": 3,
+              "baseDefense": 1,
+              "skills": [
+                {
+                  "id": 102311,
+                  "name": "热茶饮品",
+                  "description": "被击倒后，恢复击倒者[color=#91e1ff]2[/color]点生命值。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 32042,
+              "name": "学院戒严！",
+              "description": "刷新1个果冻战士，3个魔法茶壶",
+              "image": "UT_MapEvent_32042",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 32048,
+              "name": "明胶追击",
+              "description": "刷新1个果冻巫师，1个魔法茶壶。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                4
+              ]
+            },
+            {
+              "id": 32045,
+              "name": "原罪现身",
+              "description": "代理院长登场",
+              "image": "UT_MapEvent_32045",
+              "triggerParams": []
+            },
+            {
+              "id": 32049,
+              "name": "茶话会",
+              "description": "刷新2个果冻护卫，2个魔法茶壶。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                10
+              ]
+            },
+            {
+              "id": 32043,
+              "name": "严阵以待",
+              "description": "刷新1个果冻战士，2个果冻护卫",
+              "image": "UT_MapEvent_32043",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 32046,
+              "name": "检举揭发",
+              "description": "学院安全官登场，所有玩家获得一张【是他干的】",
+              "image": "UT_MapEvent_32046",
+              "triggerParams": []
+            }
+          ],
+          "missionIds": [
+            320390,
+            320410,
+            320420,
+            320430,
+            320400,
+            320450
+          ],
+          "missions": [
+            {
+              "id": 320390,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "进入魔法图书馆，所有角色获得6星币",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 320390,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1020
+                ],
+                "MissionParam": [
+                  1
+                ],
+                "RewardDescID": 3203901,
+                "RewardParam": [
+                  2,
+                  32045,
+                  6
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320410,
+              "name": "击倒 魔法茶壶 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 320410,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1023
+                ],
+                "MissionParam": [
+                  3
+                ],
+                "RewardDescID": 3202101,
+                "RewardParam": [
+                  1
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320420,
+              "name": "击倒 魔法茶壶 ×8",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1，进度-1",
+              "failure": "",
+              "count": 8,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 320420,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1023
+                ],
+                "MissionParam": [
+                  8
+                ],
+                "RewardDescID": 3203801,
+                "RewardParam": [
+                  2,
+                  -1
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320430,
+              "name": "击倒 果冻护卫 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 320430,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1021
+                ],
+                "MissionParam": [
+                  2
+                ],
+                "RewardDescID": 3203601,
+                "RewardParam": [
+                  2
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320400,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "进入魔法图书馆，所有角色获得6星币",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 320400,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1020
+                ],
+                "MissionParam": [
+                  1
+                ],
+                "RewardDescID": 3203901,
+                "RewardParam": [
+                  1,
+                  32046,
+                  6
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320450,
+              "name": "击倒 果冻护卫 ×4",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 4,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 320450,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1021
+                ],
+                "MissionParam": [
+                  4
+                ],
+                "RewardDescID": 3203601,
+                "RewardParam": [
+                  2
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 2,
+          "name": "难度 3",
+          "description": "进阶者推荐挑战<img src='ui://m6sn3r22gyhsq3i' width='50' height='50'/>\n获取的星币和卡牌减少↓\n敌人中幅加强",
+          "progressLimit": 16,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1023,
+              "name": "魔法茶壶",
+              "image": "UT_AccountHeadShot_Monster_11",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "生气的时候会咕嘟咕嘟冒泡，那可是开水！",
+              "priority": null,
+              "baseHp": 10,
+              "baseAttack": 3,
+              "baseDefense": 1,
+              "skills": [
+                {
+                  "id": 102311,
+                  "name": "热茶饮品",
+                  "description": "被击倒后，恢复击倒者[color=#91e1ff]2[/color]点生命值。"
+                }
+              ]
+            },
+            {
+              "id": 1024,
+              "name": "变异茶壶",
+              "image": "UT_AccountHeadShot_Monster_15",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "放的时间太长了以至于里面的饮品都变质了！",
+              "priority": null,
+              "baseHp": 7,
+              "baseAttack": 4,
+              "baseDefense": 3,
+              "skills": [
+                {
+                  "id": 102411,
+                  "name": "变质的饮品",
+                  "description": "被击倒后，给予击倒者[color=#91e1ff]1[/color]张卡牌。代理院长吸收此茶壶无法获得增益。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 32042,
+              "name": "学院戒严！",
+              "description": "刷新1个果冻战士，3个魔法茶壶",
+              "image": "UT_MapEvent_32042",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 32048,
+              "name": "明胶追击",
+              "description": "刷新1个果冻巫师，1个魔法茶壶。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                4
+              ]
+            },
+            {
+              "id": 32045,
+              "name": "原罪现身",
+              "description": "代理院长登场",
+              "image": "UT_MapEvent_32045",
+              "triggerParams": []
+            },
+            {
+              "id": 32047,
+              "name": "茶话会",
+              "description": "刷新2个果冻护卫，2个果冻巫师。所有怪物攻击力+1，防御力+2",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                10
+              ]
+            },
+            {
+              "id": 32043,
+              "name": "严阵以待",
+              "description": "刷新1个果冻战士，2个果冻护卫",
+              "image": "UT_MapEvent_32043",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 32046,
+              "name": "检举揭发",
+              "description": "学院安全官登场，所有玩家获得一张【是他干的】",
+              "image": "UT_MapEvent_32046",
+              "triggerParams": []
+            }
+          ],
+          "missionIds": [
+            320390,
+            320410,
+            320420,
+            320430,
+            320400,
+            320450,
+            320440
+          ],
+          "missions": [
+            {
+              "id": 320390,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "进入魔法图书馆，所有角色获得6星币",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 320390,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1020
+                ],
+                "MissionParam": [
+                  1
+                ],
+                "RewardDescID": 3203901,
+                "RewardParam": [
+                  2,
+                  32045,
+                  6
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320410,
+              "name": "击倒 魔法茶壶 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 320410,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1023
+                ],
+                "MissionParam": [
+                  3
+                ],
+                "RewardDescID": 3202101,
+                "RewardParam": [
+                  1
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320420,
+              "name": "击倒 魔法茶壶 ×8",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1，进度-1",
+              "failure": "",
+              "count": 8,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 320420,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1023
+                ],
+                "MissionParam": [
+                  8
+                ],
+                "RewardDescID": 3203801,
+                "RewardParam": [
+                  2,
+                  -1
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320430,
+              "name": "击倒 果冻护卫 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 320430,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1021
+                ],
+                "MissionParam": [
+                  2
+                ],
+                "RewardDescID": 3203601,
+                "RewardParam": [
+                  2
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320400,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "进入魔法图书馆，所有角色获得6星币",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 320400,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1020
+                ],
+                "MissionParam": [
+                  1
+                ],
+                "RewardDescID": 3203901,
+                "RewardParam": [
+                  1,
+                  32046,
+                  6
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320450,
+              "name": "击倒 果冻护卫 ×4",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 4,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 320450,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1021
+                ],
+                "MissionParam": [
+                  4
+                ],
+                "RewardDescID": 3203601,
+                "RewardParam": [
+                  2
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320440,
+              "name": "击倒 果冻巫师 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1，进度-1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 320440,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1022
+                ],
+                "MissionParam": [
+                  3
+                ],
+                "RewardDescID": 3202301,
+                "RewardParam": [
+                  3,
+                  -1
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 3,
+          "name": "难度 4",
+          "description": "仅推荐高手尝试<img src='ui://m6sn3r22gyhsq3j' width='50' height='50'/>\n获取的星币和卡牌减少↓\n敌人大幅加强",
+          "progressLimit": 16,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1023,
+              "name": "魔法茶壶",
+              "image": "UT_AccountHeadShot_Monster_11",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "生气的时候会咕嘟咕嘟冒泡，那可是开水！",
+              "priority": null,
+              "baseHp": 10,
+              "baseAttack": 3,
+              "baseDefense": 1,
+              "skills": [
+                {
+                  "id": 102311,
+                  "name": "热茶饮品",
+                  "description": "被击倒后，恢复击倒者[color=#91e1ff]2[/color]点生命值。"
+                }
+              ]
+            },
+            {
+              "id": 1024,
+              "name": "变异茶壶",
+              "image": "UT_AccountHeadShot_Monster_15",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "放的时间太长了以至于里面的饮品都变质了！",
+              "priority": null,
+              "baseHp": 7,
+              "baseAttack": 4,
+              "baseDefense": 3,
+              "skills": [
+                {
+                  "id": 102411,
+                  "name": "变质的饮品",
+                  "description": "被击倒后，给予击倒者[color=#91e1ff]1[/color]张卡牌。代理院长吸收此茶壶无法获得增益。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 32042,
+              "name": "学院戒严！",
+              "description": "刷新1个果冻战士，3个魔法茶壶",
+              "image": "UT_MapEvent_32042",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 32044,
+              "name": "明胶追击",
+              "description": "刷新1个果冻巫师，1个果冻护卫。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                4
+              ]
+            },
+            {
+              "id": 32045,
+              "name": "原罪现身",
+              "description": "代理院长登场",
+              "image": "UT_MapEvent_32045",
+              "triggerParams": []
+            },
+            {
+              "id": 32047,
+              "name": "茶话会",
+              "description": "刷新2个果冻护卫，2个果冻巫师。所有怪物攻击力+1，防御力+2",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                10
+              ]
+            },
+            {
+              "id": 32043,
+              "name": "严阵以待",
+              "description": "刷新1个果冻战士，2个果冻护卫",
+              "image": "UT_MapEvent_32043",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 32046,
+              "name": "检举揭发",
+              "description": "学院安全官登场，所有玩家获得一张【是他干的】",
+              "image": "UT_MapEvent_32046",
+              "triggerParams": []
+            }
+          ],
+          "missionIds": [
+            320390,
+            320410,
+            320420,
+            320430,
+            320400,
+            320450,
+            320440
+          ],
+          "missions": [
+            {
+              "id": 320390,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "进入魔法图书馆，所有角色获得6星币",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 320390,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1020
+                ],
+                "MissionParam": [
+                  1
+                ],
+                "RewardDescID": 3203901,
+                "RewardParam": [
+                  2,
+                  32045,
+                  6
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320410,
+              "name": "击倒 魔法茶壶 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 320410,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1023
+                ],
+                "MissionParam": [
+                  3
+                ],
+                "RewardDescID": 3202101,
+                "RewardParam": [
+                  1
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320420,
+              "name": "击倒 魔法茶壶 ×8",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1，进度-1",
+              "failure": "",
+              "count": 8,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 320420,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1023
+                ],
+                "MissionParam": [
+                  8
+                ],
+                "RewardDescID": 3203801,
+                "RewardParam": [
+                  2,
+                  -1
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320430,
+              "name": "击倒 果冻护卫 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 320430,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1021
+                ],
+                "MissionParam": [
+                  2
+                ],
+                "RewardDescID": 3203601,
+                "RewardParam": [
+                  2
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320400,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "进入魔法图书馆，所有角色获得6星币",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 320400,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1020
+                ],
+                "MissionParam": [
+                  1
+                ],
+                "RewardDescID": 3203901,
+                "RewardParam": [
+                  1,
+                  32046,
+                  6
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320450,
+              "name": "击倒 果冻护卫 ×4",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 4,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 320450,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1021
+                ],
+                "MissionParam": [
+                  4
+                ],
+                "RewardDescID": 3203601,
+                "RewardParam": [
+                  2
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 320440,
+              "name": "击倒 果冻巫师 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1，进度-1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 320440,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTarget": [
+                  1022
+                ],
+                "MissionParam": [
+                  3
+                ],
+                "RewardDescID": 3202301,
+                "RewardParam": [
+                  3,
+                  -1
+                ]
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 4,
+          "name": "难度 5",
+          "description": "为极限玩家量身定制<img src='ui://m6sn3r22gyhsq3k' width='50' height='50'/>\n获取的星币和卡牌减少↓\n敌人的强度达到顶峰\n难度专属挑战内容",
+          "progressLimit": 16,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1023,
+              "name": "魔法茶壶",
+              "image": "UT_AccountHeadShot_Monster_11",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "生气的时候会咕嘟咕嘟冒泡，那可是开水！",
+              "priority": null,
+              "baseHp": 10,
+              "baseAttack": 3,
+              "baseDefense": 1,
+              "skills": [
+                {
+                  "id": 102311,
+                  "name": "热茶饮品",
+                  "description": "被击倒后，恢复击倒者[color=#91e1ff]2[/color]点生命值。"
+                }
+              ]
+            },
+            {
+              "id": 1024,
+              "name": "变异茶壶",
+              "image": "UT_AccountHeadShot_Monster_15",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "放的时间太长了以至于里面的饮品都变质了！",
+              "priority": null,
+              "baseHp": 7,
+              "baseAttack": 4,
+              "baseDefense": 3,
+              "skills": [
+                {
+                  "id": 102411,
+                  "name": "变质的饮品",
+                  "description": "被击倒后，给予击倒者[color=#91e1ff]1[/color]张卡牌。代理院长吸收此茶壶无法获得增益。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 32141,
+              "name": "选举开始！",
+              "description": "刷新1个果冻护卫，1个果冻巫师，3个魔法茶壶",
+              "image": "UT_MapEvent_32042",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 32142,
+              "name": "选举警戒",
+              "description": "刷新1个果冻护卫，1个果冻巫师",
+              "image": "UT_MapEvent_32043",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 32151,
+              "name": "舞弊警告！",
+              "description": "危机统辖安全官登场。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32046",
+              "triggerParams": [
+                1021
+              ]
+            },
+            {
+              "id": 32152,
+              "name": "间歇休息",
+              "description": "刷新2个果冻护卫",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                32151,
+                3
+              ]
+            },
+            {
+              "id": 32153,
+              "name": "大规模压制",
+              "description": "刷新1个果冻战士，1个果冻巫师。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                32151,
+                5
+              ]
+            },
+            {
+              "id": 32154,
+              "name": "间歇休息",
+              "description": "刷新1个果冻战士，1个果冻护卫。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                32151,
+                8
+              ]
+            },
+            {
+              "id": 32161,
+              "name": "院长登场",
+              "description": "众望所归大院长登场。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32045",
+              "triggerParams": [
+                1022
+              ]
+            },
+            {
+              "id": 32162,
+              "name": "间歇休息",
+              "description": "刷新1个果冻护卫，1个果冻巫师",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                32161,
+                3
+              ]
+            },
+            {
+              "id": 32163,
+              "name": "大规模压制",
+              "description": "刷新2个果冻巫师，2个魔法茶壶。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                32161,
+                5
+              ]
+            },
+            {
+              "id": 32164,
+              "name": "大规模压制",
+              "description": "刷新2个果冻巫师，1个果冻护卫。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                32161,
+                8
+              ]
+            }
+          ],
+          "missionIds": [
+            321310,
+            321320,
+            321330
+          ],
+          "missions": [
+            {
+              "id": 321310,
+              "name": "击倒 魔法茶壶 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 321310,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320350,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      3,
+                      1023
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 321320,
+              "name": "击倒 果冻护卫 / 果冻巫师 ×3",
+              "description": "击倒{0}或{1}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "果冻护卫",
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 321320,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320220,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      3,
+                      1021,
+                      1022
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 321330,
+              "name": "击倒 果冻护卫 / 果冻巫师 ×6",
+              "description": "击倒{0}或{1}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 6,
+              "targetNames": [
+                "果冻护卫",
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 321330,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320220,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      6,
+                      1021,
+                      1022
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        }
+      ],
       "specialCardIds": [
         21010
       ],
@@ -10566,7 +12198,1666 @@
       "image": "UT_MapPreview_019",
       "sceneImage": "UT_MapScene_019",
       "source": "official-config",
-      "difficulties": [],
+      "difficulties": [
+        {
+          "index": 0,
+          "name": "难度 1",
+          "description": "适合新手的入门难度<img src='ui://m6sn3r22gyhsq3m' width='50' height='50'/>\n轻松友好的游戏体验\n敌人为标准强度",
+          "progressLimit": 17,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1023,
+              "name": "魔法茶壶",
+              "image": "UT_AccountHeadShot_Monster_11",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "生气的时候会咕嘟咕嘟冒泡，那可是开水！",
+              "priority": null,
+              "baseHp": 10,
+              "baseAttack": 3,
+              "baseDefense": 1,
+              "skills": [
+                {
+                  "id": 102311,
+                  "name": "热茶饮品",
+                  "description": "被击倒后，恢复击倒者[color=#91e1ff]2[/color]点生命值。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 35001,
+              "name": "学院戒严！",
+              "description": "裁判艾米登场，刷新2个魔法茶壶，1个果冻战士",
+              "image": "UT_MapEvent_32042",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35002,
+              "name": "原罪现身",
+              "description": "代理院长登场，刷新1个果冻巫师",
+              "image": "UT_MapEvent_32045",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35003,
+              "name": "狂躁的皮纳塔",
+              "description": "刷新2个糖果皮纳塔。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32066",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35004,
+              "name": "茶话会",
+              "description": "刷新1个果冻护卫，1个果冻巫师",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                9
+              ]
+            },
+            {
+              "id": 35011,
+              "name": "严阵以待",
+              "description": "裁判艾米登场，刷新2个果冻护卫，1个魔法茶壶",
+              "image": "UT_MapEvent_32043",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35012,
+              "name": "检举揭发",
+              "description": "学院安全官登场，刷新1个果冻巫师",
+              "image": "UT_MapEvent_32046",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35013,
+              "name": "茶话会",
+              "description": "刷新2个果冻护卫。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35014,
+              "name": "明胶追击",
+              "description": "刷新1个果冻护卫，1个果冻巫师",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                9
+              ]
+            }
+          ],
+          "missionIds": [
+            350010,
+            350020,
+            350030,
+            350040,
+            350110,
+            350120,
+            350130
+          ],
+          "missions": [
+            {
+              "id": 350010,
+              "name": "击倒 魔法茶壶 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 350010,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1023
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350020,
+              "name": "击倒 果冻巫师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 350020,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1022
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350030,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 350030,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1020
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350040,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350040,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350110,
+              "name": "击倒 果冻护卫 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 350110,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1021
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350120,
+              "name": "击倒 果冻巫师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 350120,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1022
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350130,
+              "name": "击倒 果冻护卫 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 350130,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      3,
+                      1021
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 1,
+          "name": "难度 2",
+          "description": "适合有经验的玩家<img src='ui://m6sn3r22gyhsq3h' width='50' height='50'/>\n需要熟悉基础玩法\n敌人小幅加强",
+          "progressLimit": 16,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1023,
+              "name": "魔法茶壶",
+              "image": "UT_AccountHeadShot_Monster_11",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "生气的时候会咕嘟咕嘟冒泡，那可是开水！",
+              "priority": null,
+              "baseHp": 10,
+              "baseAttack": 3,
+              "baseDefense": 1,
+              "skills": [
+                {
+                  "id": 102311,
+                  "name": "热茶饮品",
+                  "description": "被击倒后，恢复击倒者[color=#91e1ff]2[/color]点生命值。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 35001,
+              "name": "学院戒严！",
+              "description": "裁判艾米登场，刷新2个魔法茶壶，1个果冻战士",
+              "image": "UT_MapEvent_32042",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35002,
+              "name": "原罪现身",
+              "description": "代理院长登场，刷新1个果冻巫师",
+              "image": "UT_MapEvent_32045",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35003,
+              "name": "狂躁的皮纳塔",
+              "description": "刷新2个糖果皮纳塔。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32066",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35004,
+              "name": "茶话会",
+              "description": "刷新1个果冻护卫，1个果冻巫师",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                9
+              ]
+            },
+            {
+              "id": 35011,
+              "name": "严阵以待",
+              "description": "裁判艾米登场，刷新2个果冻护卫，1个魔法茶壶",
+              "image": "UT_MapEvent_32043",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35012,
+              "name": "检举揭发",
+              "description": "学院安全官登场，刷新1个果冻巫师",
+              "image": "UT_MapEvent_32046",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35013,
+              "name": "茶话会",
+              "description": "刷新2个果冻护卫。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35014,
+              "name": "明胶追击",
+              "description": "刷新1个果冻护卫，1个果冻巫师",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                9
+              ]
+            }
+          ],
+          "missionIds": [
+            350010,
+            350020,
+            350030,
+            350040,
+            350110,
+            350120,
+            350130
+          ],
+          "missions": [
+            {
+              "id": 350010,
+              "name": "击倒 魔法茶壶 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 350010,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1023
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350020,
+              "name": "击倒 果冻巫师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 350020,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1022
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350030,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 350030,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1020
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350040,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350040,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350110,
+              "name": "击倒 果冻护卫 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 350110,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1021
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350120,
+              "name": "击倒 果冻巫师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 350120,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1022
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350130,
+              "name": "击倒 果冻护卫 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 350130,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      3,
+                      1021
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 2,
+          "name": "难度 3",
+          "description": "进阶者推荐挑战<img src='ui://m6sn3r22gyhsq3i' width='50' height='50'/>\n获取的星币和卡牌减少↓\n敌人中幅加强",
+          "progressLimit": 15,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1023,
+              "name": "魔法茶壶",
+              "image": "UT_AccountHeadShot_Monster_11",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "生气的时候会咕嘟咕嘟冒泡，那可是开水！",
+              "priority": null,
+              "baseHp": 10,
+              "baseAttack": 3,
+              "baseDefense": 1,
+              "skills": [
+                {
+                  "id": 102311,
+                  "name": "热茶饮品",
+                  "description": "被击倒后，恢复击倒者[color=#91e1ff]2[/color]点生命值。"
+                }
+              ]
+            },
+            {
+              "id": 1024,
+              "name": "变异茶壶",
+              "image": "UT_AccountHeadShot_Monster_15",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "放的时间太长了以至于里面的饮品都变质了！",
+              "priority": null,
+              "baseHp": 7,
+              "baseAttack": 4,
+              "baseDefense": 3,
+              "skills": [
+                {
+                  "id": 102411,
+                  "name": "变质的饮品",
+                  "description": "被击倒后，给予击倒者[color=#91e1ff]1[/color]张卡牌。代理院长吸收此茶壶无法获得增益。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 35001,
+              "name": "学院戒严！",
+              "description": "裁判艾米登场，刷新2个魔法茶壶，1个果冻战士",
+              "image": "UT_MapEvent_32042",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35002,
+              "name": "原罪现身",
+              "description": "代理院长登场，刷新1个果冻巫师",
+              "image": "UT_MapEvent_32045",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35003,
+              "name": "狂躁的皮纳塔",
+              "description": "刷新2个糖果皮纳塔。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32066",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35004,
+              "name": "茶话会",
+              "description": "刷新1个果冻护卫，1个果冻巫师",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                9
+              ]
+            },
+            {
+              "id": 35011,
+              "name": "严阵以待",
+              "description": "裁判艾米登场，刷新2个果冻护卫，1个魔法茶壶",
+              "image": "UT_MapEvent_32043",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35012,
+              "name": "检举揭发",
+              "description": "学院安全官登场，刷新1个果冻巫师",
+              "image": "UT_MapEvent_32046",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35013,
+              "name": "茶话会",
+              "description": "刷新2个果冻护卫。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35014,
+              "name": "明胶追击",
+              "description": "刷新1个果冻护卫，1个果冻巫师",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                9
+              ]
+            }
+          ],
+          "missionIds": [
+            350010,
+            350020,
+            350030,
+            350040,
+            350110,
+            350120,
+            350130
+          ],
+          "missions": [
+            {
+              "id": 350010,
+              "name": "击倒 魔法茶壶 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 350010,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1023
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350020,
+              "name": "击倒 果冻巫师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 350020,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1022
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350030,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 350030,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1020
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350040,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350040,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350110,
+              "name": "击倒 果冻护卫 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 350110,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1021
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350120,
+              "name": "击倒 果冻巫师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 350120,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1022
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350130,
+              "name": "击倒 果冻护卫 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 350130,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      3,
+                      1021
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 3,
+          "name": "难度 4",
+          "description": "仅推荐高手尝试<img src='ui://m6sn3r22gyhsq3j' width='50' height='50'/>\n获取的星币和卡牌减少↓\n敌人大幅加强",
+          "progressLimit": 15,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1023,
+              "name": "魔法茶壶",
+              "image": "UT_AccountHeadShot_Monster_11",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "生气的时候会咕嘟咕嘟冒泡，那可是开水！",
+              "priority": null,
+              "baseHp": 10,
+              "baseAttack": 3,
+              "baseDefense": 1,
+              "skills": [
+                {
+                  "id": 102311,
+                  "name": "热茶饮品",
+                  "description": "被击倒后，恢复击倒者[color=#91e1ff]2[/color]点生命值。"
+                }
+              ]
+            },
+            {
+              "id": 1024,
+              "name": "变异茶壶",
+              "image": "UT_AccountHeadShot_Monster_15",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "放的时间太长了以至于里面的饮品都变质了！",
+              "priority": null,
+              "baseHp": 7,
+              "baseAttack": 4,
+              "baseDefense": 3,
+              "skills": [
+                {
+                  "id": 102411,
+                  "name": "变质的饮品",
+                  "description": "被击倒后，给予击倒者[color=#91e1ff]1[/color]张卡牌。代理院长吸收此茶壶无法获得增益。"
+                }
+              ]
+            },
+            {
+              "id": 1040,
+              "name": "糖果皮纳塔",
+              "image": "UT_AccountHeadShot_Monster_28",
+              "mechanism": "1.不会主动攻击。\n2.总是闪避，且可以反击。",
+              "biography": "肚子里装满了奇怪的糖果，但是感觉这东西马上要炸了？",
+              "priority": null,
+              "baseHp": 10,
+              "baseAttack": 4,
+              "baseDefense": 4,
+              "skills": [
+                {
+                  "id": 104011,
+                  "name": "特殊装备",
+                  "description": "移动与闪避的最终点数固定为[color=#91e1ff]4[/color]，且移动时对经过的角色造成[color=#91e1ff]2[/color]点伤害。\n被击倒后，给予击倒者[color=#91e1ff]1[/color]张随机糖果卡牌。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 35001,
+              "name": "学院戒严！",
+              "description": "裁判艾米登场，刷新2个魔法茶壶，1个果冻战士",
+              "image": "UT_MapEvent_32042",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35002,
+              "name": "原罪现身",
+              "description": "代理院长登场，刷新1个果冻巫师",
+              "image": "UT_MapEvent_32045",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35003,
+              "name": "狂躁的皮纳塔",
+              "description": "刷新2个糖果皮纳塔。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32066",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35004,
+              "name": "茶话会",
+              "description": "刷新1个果冻护卫，1个果冻巫师",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                9
+              ]
+            },
+            {
+              "id": 35011,
+              "name": "严阵以待",
+              "description": "裁判艾米登场，刷新2个果冻护卫，1个魔法茶壶",
+              "image": "UT_MapEvent_32043",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35012,
+              "name": "检举揭发",
+              "description": "学院安全官登场，刷新1个果冻巫师",
+              "image": "UT_MapEvent_32046",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35013,
+              "name": "茶话会",
+              "description": "刷新2个果冻护卫。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32047",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35014,
+              "name": "明胶追击",
+              "description": "刷新1个果冻护卫，1个果冻巫师",
+              "image": "UT_MapEvent_32044",
+              "triggerParams": [
+                9
+              ]
+            }
+          ],
+          "missionIds": [
+            350010,
+            350020,
+            350030,
+            350040,
+            350110,
+            350120,
+            350130
+          ],
+          "missions": [
+            {
+              "id": 350010,
+              "name": "击倒 魔法茶壶 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "魔法茶壶"
+              ],
+              "rawConfig": {
+                "Id": 350010,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1023
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350020,
+              "name": "击倒 果冻巫师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 350020,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1022
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350030,
+              "name": "击倒 果冻战士 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻战士"
+              ],
+              "rawConfig": {
+                "Id": 350030,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1020
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350040,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350040,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350110,
+              "name": "击倒 果冻护卫 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 350110,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1021
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350120,
+              "name": "击倒 果冻巫师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "果冻巫师"
+              ],
+              "rawConfig": {
+                "Id": 350120,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1022
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350130,
+              "name": "击倒 果冻护卫 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "果冻护卫"
+              ],
+              "rawConfig": {
+                "Id": 350130,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      3,
+                      1021
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        }
+      ],
       "specialCardIds": [
         21010
       ],
@@ -10585,7 +13876,1512 @@
       "image": "UT_MapPreview_019",
       "sceneImage": "UT_MapScene_019",
       "source": "official-config",
-      "difficulties": [],
+      "difficulties": [
+        {
+          "index": 0,
+          "name": "难度 1",
+          "description": "适合新手的入门难度<img src='ui://m6sn3r22gyhsq3m' width='50' height='50'/>\n轻松友好的游戏体验\n敌人为标准强度",
+          "progressLimit": 17,
+          "monsters": [
+            {
+              "id": 1028,
+              "name": "蟹布罗",
+              "image": "UT_AccountHeadShot_Monster_17",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "其实是个工作人员客串的消防员。",
+              "priority": null,
+              "baseHp": 9,
+              "baseAttack": 3,
+              "baseDefense": 2,
+              "skills": [
+                {
+                  "id": 102811,
+                  "name": "逆势而上",
+                  "description": "受到伤害后，攻击力永久[color=#94FF46]+1[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1002,
+              "name": "海盗鲨鱼",
+              "image": "UT_AccountHeadShot_Monster_02",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "海盗鲨鱼只会傻乎乎的往前攻击，对于别人的反击毫不在意。他们一般听从于他们的老大海盗精锐的命令。",
+              "priority": null,
+              "baseHp": 9,
+              "baseAttack": 4,
+              "baseDefense": 1,
+              "skills": []
+            },
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 35031,
+              "name": "水上乐园",
+              "description": "裁判艾米登场，刷新1个大嗓门，1个练家子",
+              "image": "UT_MapEvent_32050",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35032,
+              "name": "真梦梓出击！",
+              "description": "天川真梦梓登场，刷新2个蟹布罗",
+              "image": "UT_MapEvent_32051",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35033,
+              "name": "独木难支",
+              "description": "刷新1个虾布罗，2个海盗鲨鱼。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32052",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35034,
+              "name": "鲨手降临",
+              "description": "刷新1个海王鲨，1个虾布罗",
+              "image": "UT_MapEvent_32005",
+              "triggerParams": [
+                9
+              ]
+            },
+            {
+              "id": 35041,
+              "name": "水上乐园",
+              "description": "裁判艾米登场，刷新1个大嗓门，1个练家子",
+              "image": "UT_MapEvent_32050",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35042,
+              "name": "苍鲤登场！",
+              "description": "天川苍鲤登场，刷新2个海盗鲨鱼",
+              "image": "UT_MapEvent_32053",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35043,
+              "name": "酩酊丑态",
+              "description": "刷新1个金小鱼，1个海盗鲨鱼。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32054",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35044,
+              "name": "大逃鲨",
+              "description": "刷新1个海盗鲨鱼，1个海王鲨，1个金小鱼",
+              "image": "UT_MapEvent_32002",
+              "triggerParams": [
+                9
+              ]
+            }
+          ],
+          "missionIds": [
+            350310,
+            350320,
+            350330,
+            350340,
+            350410,
+            350420
+          ],
+          "missions": [
+            {
+              "id": 350310,
+              "name": "击倒 大嗓门 / 练家子 ×2",
+              "description": "击倒{0}或{1}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "大嗓门",
+                "练家子"
+              ],
+              "rawConfig": {
+                "Id": 350310,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320220,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1031,
+                      1032
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350320,
+              "name": "击倒 蟹布罗 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "蟹布罗"
+              ],
+              "rawConfig": {
+                "Id": 350320,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1028
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350330,
+              "name": "击倒 虾布罗 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "虾布罗"
+              ],
+              "rawConfig": {
+                "Id": 350330,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1029
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350340,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350340,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350410,
+              "name": "击倒 海盗鲨鱼 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "海盗鲨鱼"
+              ],
+              "rawConfig": {
+                "Id": 350410,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1002
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350420,
+              "name": "击倒 金小鱼 ×4",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 4,
+              "targetNames": [
+                "金小鱼"
+              ],
+              "rawConfig": {
+                "Id": 350420,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      4,
+                      3051
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 1,
+          "name": "难度 2",
+          "description": "适合有经验的玩家<img src='ui://m6sn3r22gyhsq3h' width='50' height='50'/>\n需要熟悉基础玩法\n敌人小幅加强",
+          "progressLimit": 16,
+          "monsters": [
+            {
+              "id": 1028,
+              "name": "蟹布罗",
+              "image": "UT_AccountHeadShot_Monster_17",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "其实是个工作人员客串的消防员。",
+              "priority": null,
+              "baseHp": 9,
+              "baseAttack": 3,
+              "baseDefense": 2,
+              "skills": [
+                {
+                  "id": 102811,
+                  "name": "逆势而上",
+                  "description": "受到伤害后，攻击力永久[color=#94FF46]+1[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1002,
+              "name": "海盗鲨鱼",
+              "image": "UT_AccountHeadShot_Monster_02",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "海盗鲨鱼只会傻乎乎的往前攻击，对于别人的反击毫不在意。他们一般听从于他们的老大海盗精锐的命令。",
+              "priority": null,
+              "baseHp": 9,
+              "baseAttack": 4,
+              "baseDefense": 1,
+              "skills": []
+            },
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 35031,
+              "name": "水上乐园",
+              "description": "裁判艾米登场，刷新1个大嗓门，1个练家子",
+              "image": "UT_MapEvent_32050",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35032,
+              "name": "真梦梓出击！",
+              "description": "天川真梦梓登场，刷新2个蟹布罗",
+              "image": "UT_MapEvent_32051",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35033,
+              "name": "独木难支",
+              "description": "刷新1个虾布罗，2个海盗鲨鱼。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32052",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35034,
+              "name": "鲨手降临",
+              "description": "刷新1个海王鲨，1个虾布罗",
+              "image": "UT_MapEvent_32005",
+              "triggerParams": [
+                9
+              ]
+            },
+            {
+              "id": 35041,
+              "name": "水上乐园",
+              "description": "裁判艾米登场，刷新1个大嗓门，1个练家子",
+              "image": "UT_MapEvent_32050",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35042,
+              "name": "苍鲤登场！",
+              "description": "天川苍鲤登场，刷新2个海盗鲨鱼",
+              "image": "UT_MapEvent_32053",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35043,
+              "name": "酩酊丑态",
+              "description": "刷新1个金小鱼，1个海盗鲨鱼。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32054",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35044,
+              "name": "大逃鲨",
+              "description": "刷新1个海盗鲨鱼，1个海王鲨，1个金小鱼",
+              "image": "UT_MapEvent_32002",
+              "triggerParams": [
+                9
+              ]
+            }
+          ],
+          "missionIds": [
+            350310,
+            350320,
+            350330,
+            350340,
+            350410,
+            350420
+          ],
+          "missions": [
+            {
+              "id": 350310,
+              "name": "击倒 大嗓门 / 练家子 ×2",
+              "description": "击倒{0}或{1}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "大嗓门",
+                "练家子"
+              ],
+              "rawConfig": {
+                "Id": 350310,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320220,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1031,
+                      1032
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350320,
+              "name": "击倒 蟹布罗 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "蟹布罗"
+              ],
+              "rawConfig": {
+                "Id": 350320,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1028
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350330,
+              "name": "击倒 虾布罗 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "虾布罗"
+              ],
+              "rawConfig": {
+                "Id": 350330,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1029
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350340,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350340,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350410,
+              "name": "击倒 海盗鲨鱼 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "海盗鲨鱼"
+              ],
+              "rawConfig": {
+                "Id": 350410,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1002
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350420,
+              "name": "击倒 金小鱼 ×4",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 4,
+              "targetNames": [
+                "金小鱼"
+              ],
+              "rawConfig": {
+                "Id": 350420,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      4,
+                      3051
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 2,
+          "name": "难度 3",
+          "description": "进阶者推荐挑战<img src='ui://m6sn3r22gyhsq3i' width='50' height='50'/>\n获取的星币和卡牌减少↓\n敌人中幅加强",
+          "progressLimit": 15,
+          "monsters": [
+            {
+              "id": 1028,
+              "name": "蟹布罗",
+              "image": "UT_AccountHeadShot_Monster_17",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "其实是个工作人员客串的消防员。",
+              "priority": null,
+              "baseHp": 9,
+              "baseAttack": 3,
+              "baseDefense": 2,
+              "skills": [
+                {
+                  "id": 102811,
+                  "name": "逆势而上",
+                  "description": "受到伤害后，攻击力永久[color=#94FF46]+1[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1002,
+              "name": "海盗鲨鱼",
+              "image": "UT_AccountHeadShot_Monster_02",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "海盗鲨鱼只会傻乎乎的往前攻击，对于别人的反击毫不在意。他们一般听从于他们的老大海盗精锐的命令。",
+              "priority": null,
+              "baseHp": 9,
+              "baseAttack": 4,
+              "baseDefense": 1,
+              "skills": []
+            },
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 35031,
+              "name": "水上乐园",
+              "description": "裁判艾米登场，刷新1个大嗓门，1个练家子",
+              "image": "UT_MapEvent_32050",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35032,
+              "name": "真梦梓出击！",
+              "description": "天川真梦梓登场，刷新2个蟹布罗",
+              "image": "UT_MapEvent_32051",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35033,
+              "name": "独木难支",
+              "description": "刷新1个虾布罗，2个海盗鲨鱼。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32052",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35034,
+              "name": "鲨手降临",
+              "description": "刷新1个海王鲨，1个虾布罗",
+              "image": "UT_MapEvent_32005",
+              "triggerParams": [
+                9
+              ]
+            },
+            {
+              "id": 35041,
+              "name": "水上乐园",
+              "description": "裁判艾米登场，刷新1个大嗓门，1个练家子",
+              "image": "UT_MapEvent_32050",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35042,
+              "name": "苍鲤登场！",
+              "description": "天川苍鲤登场，刷新2个海盗鲨鱼",
+              "image": "UT_MapEvent_32053",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35043,
+              "name": "酩酊丑态",
+              "description": "刷新1个金小鱼，1个海盗鲨鱼。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32054",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35044,
+              "name": "大逃鲨",
+              "description": "刷新1个海盗鲨鱼，1个海王鲨，1个金小鱼",
+              "image": "UT_MapEvent_32002",
+              "triggerParams": [
+                9
+              ]
+            }
+          ],
+          "missionIds": [
+            350310,
+            350320,
+            350330,
+            350340,
+            350410,
+            350420
+          ],
+          "missions": [
+            {
+              "id": 350310,
+              "name": "击倒 大嗓门 / 练家子 ×2",
+              "description": "击倒{0}或{1}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "大嗓门",
+                "练家子"
+              ],
+              "rawConfig": {
+                "Id": 350310,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320220,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1031,
+                      1032
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350320,
+              "name": "击倒 蟹布罗 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "蟹布罗"
+              ],
+              "rawConfig": {
+                "Id": 350320,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1028
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350330,
+              "name": "击倒 虾布罗 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "虾布罗"
+              ],
+              "rawConfig": {
+                "Id": 350330,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1029
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350340,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350340,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350410,
+              "name": "击倒 海盗鲨鱼 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "海盗鲨鱼"
+              ],
+              "rawConfig": {
+                "Id": 350410,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1002
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350420,
+              "name": "击倒 金小鱼 ×4",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 4,
+              "targetNames": [
+                "金小鱼"
+              ],
+              "rawConfig": {
+                "Id": 350420,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      4,
+                      3051
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 3,
+          "name": "难度 4",
+          "description": "仅推荐高手尝试<img src='ui://m6sn3r22gyhsq3j' width='50' height='50'/>\n获取的星币和卡牌减少↓\n敌人大幅加强",
+          "progressLimit": 15,
+          "monsters": [
+            {
+              "id": 1028,
+              "name": "蟹布罗",
+              "image": "UT_AccountHeadShot_Monster_17",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "其实是个工作人员客串的消防员。",
+              "priority": null,
+              "baseHp": 9,
+              "baseAttack": 3,
+              "baseDefense": 2,
+              "skills": [
+                {
+                  "id": 102811,
+                  "name": "逆势而上",
+                  "description": "受到伤害后，攻击力永久[color=#94FF46]+1[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1002,
+              "name": "海盗鲨鱼",
+              "image": "UT_AccountHeadShot_Monster_02",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "海盗鲨鱼只会傻乎乎的往前攻击，对于别人的反击毫不在意。他们一般听从于他们的老大海盗精锐的命令。",
+              "priority": null,
+              "baseHp": 9,
+              "baseAttack": 4,
+              "baseDefense": 1,
+              "skills": []
+            },
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            }
+          ],
+          "events": [
+            {
+              "id": 35031,
+              "name": "水上乐园",
+              "description": "裁判艾米登场，刷新1个大嗓门，1个练家子",
+              "image": "UT_MapEvent_32050",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35032,
+              "name": "真梦梓出击！",
+              "description": "天川真梦梓登场，刷新2个蟹布罗",
+              "image": "UT_MapEvent_32051",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35033,
+              "name": "独木难支",
+              "description": "刷新1个虾布罗，2个海盗鲨鱼。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32052",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35034,
+              "name": "鲨手降临",
+              "description": "刷新1个海王鲨，1个虾布罗",
+              "image": "UT_MapEvent_32005",
+              "triggerParams": [
+                9
+              ]
+            },
+            {
+              "id": 35041,
+              "name": "水上乐园",
+              "description": "裁判艾米登场，刷新1个大嗓门，1个练家子",
+              "image": "UT_MapEvent_32050",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35042,
+              "name": "苍鲤登场！",
+              "description": "天川苍鲤登场，刷新2个海盗鲨鱼",
+              "image": "UT_MapEvent_32053",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35043,
+              "name": "酩酊丑态",
+              "description": "刷新1个金小鱼，1个海盗鲨鱼。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_32054",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35044,
+              "name": "大逃鲨",
+              "description": "刷新1个海盗鲨鱼，1个海王鲨，1个金小鱼",
+              "image": "UT_MapEvent_32002",
+              "triggerParams": [
+                9
+              ]
+            }
+          ],
+          "missionIds": [
+            350310,
+            350320,
+            350330,
+            350340,
+            350410,
+            350420
+          ],
+          "missions": [
+            {
+              "id": 350310,
+              "name": "击倒 大嗓门 / 练家子 ×2",
+              "description": "击倒{0}或{1}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "大嗓门",
+                "练家子"
+              ],
+              "rawConfig": {
+                "Id": 350310,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320220,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1031,
+                      1032
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350320,
+              "name": "击倒 蟹布罗 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "蟹布罗"
+              ],
+              "rawConfig": {
+                "Id": 350320,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1028
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350330,
+              "name": "击倒 虾布罗 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "虾布罗"
+              ],
+              "rawConfig": {
+                "Id": 350330,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1029
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350340,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350340,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350410,
+              "name": "击倒 海盗鲨鱼 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "海盗鲨鱼"
+              ],
+              "rawConfig": {
+                "Id": 350410,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1002
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350420,
+              "name": "击倒 金小鱼 ×4",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 4,
+              "targetNames": [
+                "金小鱼"
+              ],
+              "rawConfig": {
+                "Id": 350420,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      4,
+                      3051
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        }
+      ],
       "specialCardIds": [],
       "specialChipIds": [
         50073,
@@ -10602,7 +15398,1176 @@
       "image": "UT_MapPreview_020",
       "sceneImage": "UT_MapScene_020",
       "source": "official-config",
-      "difficulties": [],
+      "difficulties": [
+        {
+          "index": 0,
+          "name": "难度 1",
+          "description": "适合新手的入门难度<img src='ui://m6sn3r22gyhsq3m' width='50' height='50'/>\n轻松友好的游戏体验\n敌人为标准强度",
+          "progressLimit": 17,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1062,
+              "name": "机械投手",
+              "image": "UT_AccountHeadShot_Monster_42",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "高科技公司最新研发的机械体，原本设计用于近距离搬运，但如今穿上了运动服，正投掷标枪。这表明其本体对环境的适应能力极强。",
+              "priority": null,
+              "baseHp": 11,
+              "baseAttack": 4,
+              "baseDefense": 1,
+              "skills": []
+            }
+          ],
+          "events": [
+            {
+              "id": 35061,
+              "name": "万众期待",
+              "description": "科技巨头嘎呜登场，裁判艾米登场，刷新3个机械投手",
+              "image": "UT_MapEvent_35061",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35062,
+              "name": "幕间狂欢",
+              "description": "刷新1个机械监控师",
+              "image": "UT_MapEvent_35062",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35063,
+              "name": "准备上场",
+              "description": "刷新1个机械四分卫，1个机械监控师。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_35063",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35064,
+              "name": "绝对冲撞",
+              "description": "刷新1个机械四分卫，2个机械监控师",
+              "image": "UT_MapEvent_35064",
+              "triggerParams": [
+                10
+              ]
+            }
+          ],
+          "missionIds": [
+            350610,
+            350620,
+            350630,
+            350640,
+            350650
+          ],
+          "missions": [
+            {
+              "id": 350610,
+              "name": "击倒 机械投手 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "机械投手"
+              ],
+              "rawConfig": {
+                "Id": 350610,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      3,
+                      1062
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350620,
+              "name": "击倒 机械监控师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "机械监控师"
+              ],
+              "rawConfig": {
+                "Id": 350620,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1064
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350630,
+              "name": "击倒 机械四分卫 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "机械四分卫"
+              ],
+              "rawConfig": {
+                "Id": 350630,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1063
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      3
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350640,
+              "name": "击倒 思维飞艇 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1，进度-1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "思维飞艇"
+              ],
+              "rawConfig": {
+                "Id": 350640,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1066
+                    ]
+                  }
+                },
+                "RewardDescID": 3203801,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  },
+                  "3": {
+                    "Values": [
+                      -1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350650,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350650,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 1,
+          "name": "难度 2",
+          "description": "适合有经验的玩家<img src='ui://m6sn3r22gyhsq3h' width='50' height='50'/>\n需要熟悉基础玩法\n敌人小幅加强",
+          "progressLimit": 16,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1062,
+              "name": "机械投手",
+              "image": "UT_AccountHeadShot_Monster_42",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "高科技公司最新研发的机械体，原本设计用于近距离搬运，但如今穿上了运动服，正投掷标枪。这表明其本体对环境的适应能力极强。",
+              "priority": null,
+              "baseHp": 11,
+              "baseAttack": 4,
+              "baseDefense": 1,
+              "skills": []
+            }
+          ],
+          "events": [
+            {
+              "id": 35061,
+              "name": "万众期待",
+              "description": "科技巨头嘎呜登场，裁判艾米登场，刷新3个机械投手",
+              "image": "UT_MapEvent_35061",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35062,
+              "name": "幕间狂欢",
+              "description": "刷新1个机械监控师",
+              "image": "UT_MapEvent_35062",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35063,
+              "name": "准备上场",
+              "description": "刷新1个机械四分卫，1个机械监控师。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_35063",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35064,
+              "name": "绝对冲撞",
+              "description": "刷新1个机械四分卫，2个机械监控师",
+              "image": "UT_MapEvent_35064",
+              "triggerParams": [
+                10
+              ]
+            }
+          ],
+          "missionIds": [
+            350610,
+            350620,
+            350630,
+            350640,
+            350650
+          ],
+          "missions": [
+            {
+              "id": 350610,
+              "name": "击倒 机械投手 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "机械投手"
+              ],
+              "rawConfig": {
+                "Id": 350610,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      3,
+                      1062
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350620,
+              "name": "击倒 机械监控师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "机械监控师"
+              ],
+              "rawConfig": {
+                "Id": 350620,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1064
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350630,
+              "name": "击倒 机械四分卫 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "机械四分卫"
+              ],
+              "rawConfig": {
+                "Id": 350630,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1063
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      3
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350640,
+              "name": "击倒 思维飞艇 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1，进度-1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "思维飞艇"
+              ],
+              "rawConfig": {
+                "Id": 350640,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1066
+                    ]
+                  }
+                },
+                "RewardDescID": 3203801,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  },
+                  "3": {
+                    "Values": [
+                      -1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350650,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350650,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 2,
+          "name": "难度 3",
+          "description": "进阶者推荐挑战<img src='ui://m6sn3r22gyhsq3i' width='50' height='50'/>\n获取的星币和卡牌减少↓\n敌人中幅加强",
+          "progressLimit": 15,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1062,
+              "name": "机械投手",
+              "image": "UT_AccountHeadShot_Monster_42",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "高科技公司最新研发的机械体，原本设计用于近距离搬运，但如今穿上了运动服，正投掷标枪。这表明其本体对环境的适应能力极强。",
+              "priority": null,
+              "baseHp": 11,
+              "baseAttack": 4,
+              "baseDefense": 1,
+              "skills": []
+            },
+            {
+              "id": 1056,
+              "name": "智械海盗鲨",
+              "image": "UT_AccountHeadShot_Monster_37",
+              "mechanism": "1.会主动攻击。\n2.可以反击。",
+              "biography": "其实，它只是一个有着鲨鱼外貌的机器人，被远程操控着。",
+              "priority": null,
+              "baseHp": 12,
+              "baseAttack": 4,
+              "baseDefense": 1,
+              "skills": []
+            }
+          ],
+          "events": [
+            {
+              "id": 35061,
+              "name": "万众期待",
+              "description": "科技巨头嘎呜登场，裁判艾米登场，刷新3个机械投手",
+              "image": "UT_MapEvent_35061",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35062,
+              "name": "幕间狂欢",
+              "description": "刷新1个机械监控师",
+              "image": "UT_MapEvent_35062",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35063,
+              "name": "准备上场",
+              "description": "刷新1个机械四分卫，1个机械监控师。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_35063",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35064,
+              "name": "绝对冲撞",
+              "description": "刷新1个机械四分卫，2个机械监控师",
+              "image": "UT_MapEvent_35064",
+              "triggerParams": [
+                10
+              ]
+            }
+          ],
+          "missionIds": [
+            350610,
+            350620,
+            350630,
+            350640,
+            350650
+          ],
+          "missions": [
+            {
+              "id": 350610,
+              "name": "击倒 机械投手 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "机械投手"
+              ],
+              "rawConfig": {
+                "Id": 350610,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      3,
+                      1062
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350620,
+              "name": "击倒 机械监控师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "机械监控师"
+              ],
+              "rawConfig": {
+                "Id": 350620,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1064
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350630,
+              "name": "击倒 机械四分卫 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "机械四分卫"
+              ],
+              "rawConfig": {
+                "Id": 350630,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1063
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      3
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350640,
+              "name": "击倒 思维飞艇 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1，进度-1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "思维飞艇"
+              ],
+              "rawConfig": {
+                "Id": 350640,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1066
+                    ]
+                  }
+                },
+                "RewardDescID": 3203801,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  },
+                  "3": {
+                    "Values": [
+                      -1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350650,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350650,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        },
+        {
+          "index": 3,
+          "name": "难度 4",
+          "description": "仅推荐高手尝试<img src='ui://m6sn3r22gyhsq3j' width='50' height='50'/>\n获取的星币和卡牌减少↓\n敌人大幅加强",
+          "progressLimit": 15,
+          "monsters": [
+            {
+              "id": 1001,
+              "name": "小偷",
+              "image": "UT_AccountHeadShot_Monster_01",
+              "mechanism": "1.不会主动攻击。\n2.不会反击。\n3.小偷经过角色时，夺取4星币。\n4.小偷夺取的星币会累计在身上，当被击倒的时候全部的星币都会给到击倒小偷的角色。\n5.小偷刷新时自身携带5枚星币。",
+              "biography": "小浣熊\n对于小浣熊而言，星币并不是什么非常有价值的东西，只是小浣熊对亮晶晶的东西很有占有欲罢了。",
+              "priority": null,
+              "baseHp": 6,
+              "baseAttack": 0,
+              "baseDefense": 0,
+              "skills": [
+                {
+                  "id": 100111,
+                  "name": "偷窃",
+                  "description": "经过角色时，夺取[color=#91e1ff]4[/color]星币，不挑战角色。"
+                },
+                {
+                  "id": 100112,
+                  "name": "健步如飞",
+                  "description": "6格内没有角色时，移动点数[color=#94FF46]+3[/color]。"
+                }
+              ]
+            },
+            {
+              "id": 1062,
+              "name": "机械投手",
+              "image": "UT_AccountHeadShot_Monster_42",
+              "mechanism": "1.会主动攻击。\n2.无法反击。",
+              "biography": "高科技公司最新研发的机械体，原本设计用于近距离搬运，但如今穿上了运动服，正投掷标枪。这表明其本体对环境的适应能力极强。",
+              "priority": null,
+              "baseHp": 11,
+              "baseAttack": 4,
+              "baseDefense": 1,
+              "skills": []
+            },
+            {
+              "id": 1056,
+              "name": "智械海盗鲨",
+              "image": "UT_AccountHeadShot_Monster_37",
+              "mechanism": "1.会主动攻击。\n2.可以反击。",
+              "biography": "其实，它只是一个有着鲨鱼外貌的机器人，被远程操控着。",
+              "priority": null,
+              "baseHp": 12,
+              "baseAttack": 4,
+              "baseDefense": 1,
+              "skills": []
+            }
+          ],
+          "events": [
+            {
+              "id": 35061,
+              "name": "万众期待",
+              "description": "科技巨头嘎呜登场，裁判艾米登场，刷新3个机械投手",
+              "image": "UT_MapEvent_35061",
+              "triggerParams": [
+                1
+              ]
+            },
+            {
+              "id": 35062,
+              "name": "幕间狂欢",
+              "description": "刷新1个机械监控师",
+              "image": "UT_MapEvent_35062",
+              "triggerParams": [
+                3
+              ]
+            },
+            {
+              "id": 35063,
+              "name": "准备上场",
+              "description": "刷新1个机械四分卫，1个机械监控师。所有怪物攻击力+1，防御力+1",
+              "image": "UT_MapEvent_35063",
+              "triggerParams": [
+                6
+              ]
+            },
+            {
+              "id": 35064,
+              "name": "绝对冲撞",
+              "description": "刷新1个机械四分卫，2个机械监控师",
+              "image": "UT_MapEvent_35064",
+              "triggerParams": [
+                10
+              ]
+            }
+          ],
+          "missionIds": [
+            350610,
+            350620,
+            350630,
+            350640,
+            350650
+          ],
+          "missions": [
+            {
+              "id": 350610,
+              "name": "击倒 机械投手 ×3",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 3,
+              "targetNames": [
+                "机械投手"
+              ],
+              "rawConfig": {
+                "Id": 350610,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      3,
+                      1062
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350620,
+              "name": "击倒 机械监控师 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "机械监控师"
+              ],
+              "rawConfig": {
+                "Id": 350620,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1064
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350630,
+              "name": "击倒 机械四分卫 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "机械四分卫"
+              ],
+              "rawConfig": {
+                "Id": 350630,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1063
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      3
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350640,
+              "name": "击倒 思维飞艇 ×2",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1，进度-1",
+              "failure": "",
+              "count": 2,
+              "targetNames": [
+                "思维飞艇"
+              ],
+              "rawConfig": {
+                "Id": 350640,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      2,
+                      1066
+                    ]
+                  }
+                },
+                "RewardDescID": 3203801,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  },
+                  "3": {
+                    "Values": [
+                      -1
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            },
+            {
+              "id": 350650,
+              "name": "击倒 裁判艾米 ×1",
+              "description": "击倒{0}",
+              "reward": "所有角色获得 强化筹码*1",
+              "failure": "",
+              "count": 1,
+              "targetNames": [
+                "裁判艾米"
+              ],
+              "rawConfig": {
+                "Id": 350650,
+                "IsActive": true,
+                "PveMissionTriggerType": 1,
+                "Triggerparams": [
+                  1
+                ],
+                "MissionDescID": 320020,
+                "MissionTargetConfigs": {
+                  "1": {
+                    "Values": [
+                      1,
+                      1061
+                    ]
+                  }
+                },
+                "RewardDescID": 3203501,
+                "RewardConfigs": {
+                  "1": {
+                    "Values": [
+                      2
+                    ]
+                  }
+                }
+              },
+              "conditionResolved": true,
+              "source": "official-config"
+            }
+          ],
+          "source": "official-config"
+        }
+      ],
       "specialCardIds": [
         21024
       ],

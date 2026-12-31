@@ -151,7 +151,15 @@ internal sealed class CenterCreditGame : CenterCreditSource
         get => Array.IndexOf(CreditGuardRuntime.FleetPveMapIds, Guard.FleetMapId);
         set => Guard.FleetMapId = CreditGuardRuntime.FleetPveMapIds[value];
     }
-    internal override string[] Levels => CreditGuardRuntime.FleetDifficultyNames;
+    internal override string[] Levels
+    {
+        get
+        {
+            var levels = new string[Guard.FleetLevels];
+            Array.Copy(CreditGuardRuntime.FleetDifficultyNames, levels, levels.Length);
+            return levels;
+        }
+    }
     internal override int Level { get => Guard.FleetDifficulty; set => Guard.FleetDifficulty = value; }
     internal override void Offer(Action<string> done) => Guard.CreateHighCreditRoom(done: done);
     internal override void StopOffering() => Guard.StopHostingFleetRoom();

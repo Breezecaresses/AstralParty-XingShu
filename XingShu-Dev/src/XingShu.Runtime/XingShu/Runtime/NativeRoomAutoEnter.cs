@@ -9,6 +9,7 @@ using UI;
 using UnityEngine;
 using party.protocol;
 using XingShu.Bridge;
+using XingShuRuntime.Utilities;
 
 namespace XingShu.Runtime
 {
@@ -111,7 +112,7 @@ namespace XingShu.Runtime
                 RoomName = Truncate(ParseStr(data, "roomName"), 36),
                 Mode = mode,
                 MapId = ParseInt(data, "mapId", 0),
-                Difficulty = ClampInt(ParseInt(data, "difficulty", 2), 0, 3),
+                Difficulty = ClampInt(ParseInt(data, "difficulty", 2), 0, ExtremeDifficulty.Index),
                 UpgradePlan = ClampInt(ParseInt(data, "upgradePlan", 1), 1, 6),
                 TimePlan = ClampInt(ParseInt(data, "timePlan", 2), 1, 3),
                 SpeedType = ClampInt(ParseInt(data, "speedType", 2), 1, 2),
@@ -413,6 +414,12 @@ namespace XingShu.Runtime
 
         private static void StartCreateRpc(float now, GameLogicManager logic)
         {
+            string closed = ExtremeDifficulty.Refusal(logic, _active.MapId, _active.Difficulty);
+            if (closed != null)
+            {
+                Complete("error", 0, closed);
+                return;
+            }
             try
             {
                 string name = _active.RoomName;
